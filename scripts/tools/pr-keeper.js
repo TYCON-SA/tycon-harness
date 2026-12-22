@@ -335,7 +335,16 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
     if (e.causes.includes('behind')) lineas.behind = `${nombre} le falta lo último de su destino: traé ${limpio(p.baseBranch || 'main', 60)} a su rama; ${porQue} · ${rama}`;
     return { lineas, extras };
   }
-  if (e.causes.includes('behind')) {
+  // el motivo del rojo se lee una vez, antes de todo: con la CI de la punta cancelada a propósito (para dejarle lugar a la
+  // cola) no se trae main, que la correría de nuevo (T-2047)
+  let por = null;
+  if (e.causes.includes('ci-red')) {
+    try { por = await ops.why(repo, { commit: e.head }); } catch (err) { por = { ok: false, detail: err.message }; }
+  }
+  const v = por && por.ok && por.value ? por.value : null;
+  if (e.causes.includes('behind') && v && v.kind === 'cancelado') {
+    lineas.behind = `${nombre} le falta lo último de su destino y tiene la CI cancelada: no traigo ${limpio(p.baseBranch || 'main', 60)} (la cortó alguien a propósito; correría de nuevo) · ${rama}`;
+  } else if (e.causes.includes('behind')) {
     let archivos;
     try { archivos = await ops.files(repo, { number: e.number }); } catch (err) { archivos = { ok: false, detail: err.message }; }
     // una plataforma sin la operación avisa como siempre, sin arreglar
@@ -361,9 +370,6 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
   // CI de nuevo, y un choque lo decide una persona)
   const atrasado = e.causes.includes('behind') || e.causes.includes('conflict');
   if (e.causes.includes('ci-red')) {
-    let por;
-    try { por = await ops.why(repo, { commit: e.head }); } catch (err) { por = { ok: false, detail: err.message }; }
-    const v = por && por.ok && por.value ? por.value : null;
     if (v && v.kind === 'constancia') {
       lineas['ci-red'] = `${nombre} tiene la CI en rojo porque falta la constancia del dueño: en su copia, ${PENDING}, y pedí la firma · ${rama}`;
     } else if (v && v.kind === 'azar' && atrasado) {
@@ -397,7 +403,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
         if (cupo.quedan <= 0) return { lineas, extras };
         anotar('rerun');
         let r;
-        try { r = await ops.rerun(repo, { commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
+        try { r = await ops.rerun(repo, { number: e.number, commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
         lineas['ci-red'] = r && r.ok
           ? `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): relancé lo que falló (lo hizo el cuidador) · ${rama}`
           : `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) y no pude relanzarlo (${detalleDe(r)}) · ${rama}`;
@@ -862,13 +868,25 @@ function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nom
   return { designada, esta, otra: Boolean(esta && base(designada) !== base(esta)) };
 }
 
-/** El bucle de la máquina. `{ code, text }`. `coordinadora`, `maquina`, `vuelta`, `sleep` y `vueltas` se pasan en las pruebas. */
-async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora, maquina = () => maquinaDelCuidador({ home }), vuelta = (h) => pass({ home: h }), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), vueltas = Infinity } = {}) {
+// el renglón con que termina cuando su código cambió en el disco: dice que no es una caída (T-2042)
+const CODIGO_NUEVO = 'el arnés se actualizó mientras corría (mi código cambió en el disco): termino para que el turno de la coordinadora me relance con la versión nueva; no es una caída';
+
+/**
+ * El bucle de la máquina. `{ code, text }`. `coordinadora`, `maquina`, `vuelta`, `sleep`, `vueltas` y `codigoCambio` se
+ * pasan en las pruebas.
+ *
+ * EL CÓDIGO NUEVO (T-2042): node carga los archivos una vez, al arrancar, y un cuidador vivo por días seguía con el código
+ * de ese día aunque el arnés se actualizara. Antes de cada vuelta mira si su código cambió en el disco, con la misma pieza
+ * que la espera de pedidos (coordination.js `codeChangedSince`). Si cambió, suelta el puesto y termina con `CODIGO_NUEVO`.
+ * No se relanza solo: cada actualización dejaría otro proceso esperando al nuevo, por días.
+ */
+async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora, maquina = () => maquinaDelCuidador({ home }), vuelta = (h) => pass({ home: h }), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), vueltas = Infinity, codigoCambio } = {}) {
   let m = null;
   try { m = maquina(); } catch { m = null; }
   if (m && m.otra) return { code: 0, text: `el cuidador de pedidos de la organización corre en la máquina ${m.designada} (coordination.pr_keeper_machine): en ésta no lanzo otro` };
   if (!reserve({ home })) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${duenoDelPuesto(home) || 'sin leer'}): no lanzo otro` };
   const hayCoordinadora = coordinadora || (() => Boolean(require(path.join(__dirname, 'coordination.js')).confirmedCoordinator(home)));
+  const cambio = codigoCambio || require(path.join(__dirname, 'coordination.js')).codeChangedSince();
   // `respetaPausa` con el propio número de proceso: el freno de firmas deja firmar sólo con un cuidador que mira la pausa
   // (uno de una versión anterior hereda el campo del archivo, pero no su número)
   latir(home, intervalo, { startedAt: new Date().toISOString(), respetaPausa: process.pid });
@@ -881,6 +899,7 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
   try {
     for (let i = 0; i < vueltas; i++) {
       if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
+      if (cambio()) return { code: 0, text: CODIGO_NUEVO };
       // con el dueño firmando, la vuelta espera a la siguiente (T-831, scripts/lib/pr-keeper-pause.js): una vuelta trae main
       // o encola, y eso cambiaría lo firmado
       const entra = PAUSA.entrar({ home });

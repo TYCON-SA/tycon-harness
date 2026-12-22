@@ -67,7 +67,7 @@ const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const { resolveSessionId } = require('./lib/session-id.js');
-const { nativeEvent, nativeRecord } = require('./lib/path-resolver.js');
+const { nativeEvent, nativeRecord, slashPath } = require('./lib/path-resolver.js');
 
 const CAP = 6;               // máx iteraciones del loop antes de escalar
 const MAX_NO_PROGRESS = 1;   // la primera vuelta que no resuelve ningún fallo escala: repetir el mismo intento no aprende nada
@@ -176,9 +176,11 @@ function markerPath(sessionId) {
 function waiverCommand(marker) {
   const raw = marker && marker.storyPath ? String(marker.storyPath) : '<historia>';
   const story = path.isAbsolute(raw) || !marker.repoPath ? raw : path.join(marker.repoPath, raw);
-  // marker.js vive al lado de este guion: la ruta sale de acá, sin escribir la carpeta de la herramienta
-  const cmd = `node "${path.join(__dirname, 'marker.js')}"`;
-  return `${cmd} runtime-waiver ${/\s/.test(story) ? `"${story}"` : story}`;
+  // marker.js vive al lado de este guion: la ruta sale de acá, sin escribir la carpeta de la herramienta. Las dos rutas,
+  // con `/`: en Windows el bash de Git lee cada `\` sin comillas como un escape, y la historia llegaba rota
+  const cmd = `node "${slashPath(path.join(__dirname, 'marker.js'))}"`;
+  const enElComando = slashPath(story);
+  return `${cmd} runtime-waiver ${/\s/.test(enElComando) ? `"${enElComando}"` : enElComando}`;
 }
 
 /**

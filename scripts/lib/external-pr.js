@@ -118,8 +118,10 @@ function real(p) { try { return fs.realpathSync(p); } catch (_) { return null; }
 
 /** `cd -P`: cada parte de la ruta resuelta en el disco, el `..` sobre la carpeta real; null si una parte no está. */
 function porElDisco(desde, texto) {
-  let actual = path.isAbsolute(texto) ? path.parse(texto).root : desde;
-  for (const parte of texto.split(/[\\/]+/)) {
+  // la raíz sale del texto antes de partirlo: en Windows trae la unidad, y `C:` contaba otra vez como la primera parte
+  const raiz = path.isAbsolute(texto) ? path.parse(texto).root : '';
+  let actual = raiz || desde;
+  for (const parte of texto.slice(raiz.length).split(/[\\/]+/)) {
     if (!parte || parte === '.') continue;
     actual = parte === '..' ? path.dirname(actual) : real(path.join(actual, parte));
     if (actual === null) return null;
