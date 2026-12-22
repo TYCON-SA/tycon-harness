@@ -46,14 +46,7 @@ no(){ echo "❌ pedidos: $1"; fallos=$((fallos+1)); }
 # cada ayudante era casi todo el tiempo de la suite. El T0 lo compara contra el `az` de mentira de siempre y contra node.
 # Los ayudantes que cargan un módulo del arnés siguen siendo `node -e`: un proceso nuevo, sin caché de una vez a otra.
 RES="$TMP/residente"
-# Windows: el residente habla por FIFO de `mkfifo`, que el bash de Git emula y un node de Windows no puede abrir. Ahí el
-# `az` de mentira es el de siempre (con su lanzador .exe) y cada ayudante es un `node -e`: más lento, el mismo resultado.
-SIN_RESIDENTE=""
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) SIN_RESIDENTE=1 ;; esac
-if [ -f "$DOBLE" ] && [ -n "$SIN_RESIDENTE" ]; then
-  cp "$DOBLE" "$TMP/az"; chmod +x "$TMP/az"
-  node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1
-elif [ -f "$DOBLE" ]; then
+if [ -f "$DOBLE" ]; then
   mkdir -p "$RES"
   node "$AQUI/scripts/tests/lib/fake-az-resident.js" "$RES" "$DOBLE" & RES_PID=$!
   disown "$RES_PID" 2>/dev/null   # al cerrar lo mata la trampa; sin esto bash anuncia «Terminated» en la salida
@@ -64,15 +57,11 @@ elif [ -f "$DOBLE" ]; then
   # Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
   node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1
 fi
-if [ -n "$SIN_RESIDENTE" ]; then nodo(){ node -e "$@"; }
-else nodo(){ residente e "$@"; }; fi # como `node -e '<código>' <args…>`, sin arrancar un node
+nodo(){ residente e "$@"; } # como `node -e '<código>' <args…>`, sin arrancar un node
 
 # ── T0. el node residente contesta lo mismo que el `az` de mentira de siempre y que `node -e` ──────────
 # Las mismas llamadas por los dos caminos: la misma salida, los mismos errores, el mismo código y el mismo registro de
 # llamadas. Sin la foto de llamadas (TYCON_AZ_SNAPSHOT): estas llamadas no son de la suite.
-if [ -n "$SIN_RESIDENTE" ]; then
-  echo "  ⏭    — T0 NO MEDIDO en Windows: un node de Windows no abre los FIFO del bash de Git, y la suite corre sin el residente"
-else
 t0=$(
   unset TYCON_AZ_SNAPSHOT
   D="$TMP/t0"; mkdir -p "$D/fix-res" "$D/fix-siempre"; cp "$DOBLE" "$D/az-de-siempre"; chmod +x "$D/az-de-siempre"
@@ -102,7 +91,6 @@ t0=$(
 )
 [ "$t0" = igual ] && ok "T0: el node residente contesta lo mismo que el az de mentira de siempre y que node -e (salida, errores, código y registro)" \
   || no "T0: distinto en:$t0"
-fi
 HOY=2026-09-10
 export BACKUP_OWNER_ID=7bb1c00b-0000-0000-0000-00000000a41e
 BACKUP_OWNER_MAIL=respaldo@prueba   # el fixture de la API de identidades se llama por el mail
