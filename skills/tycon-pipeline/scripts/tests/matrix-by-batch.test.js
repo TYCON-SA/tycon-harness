@@ -1119,7 +1119,9 @@ const renglonesDeGates = (E) => [path.join(E.home, '.tycon', 'state'), path.join
 const firmar = (E, args, sid, via = 'click') => E.correr('marker.js', ['runtime-waiver', E.story, ...args], sid, conVentana({}, { via }));
 const owLib = () => require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const cuadro = (E, args, sid) => {
-  const cmd = `node ${path.join(SCRIPTS, 'marker.js')} runtime-waiver ${E.story}${args.length ? ` ${args.join(' ')}` : ''}`;
+  // las rutas dentro del texto del comando: en Windows, con `/` (lib/shell-path.js)
+  const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+  const cmd = `node ${shellPath(path.join(SCRIPTS, 'marker.js'))} runtime-waiver ${shellPath(E.story)}${args.length ? ` ${args.join(' ')}` : ''}`;
   return owLib().cuadroPara({ firma: 'runtime-waiver', comando: cmd, palabras: owLib().canonica(cmd), destino: sid, sesion: sid, cwd: E.repo, casa: E.home });
 };
 
