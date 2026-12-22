@@ -345,6 +345,12 @@ olvidaba de otra cosa.
 - Lo que no ve: una prueba que no toca `HOME` y llama a un código que lee la casa real. Para ésas, el lanzador de las
   suites les da a todas una carpeta de repos vacía y una configuración de git propia, y a las portables una HOME
   vacía. Corrida suelta, fuera del lanzador, no tiene esa red: ahí manda esta regla.
+- En Windows, los corredores hacen que `USERPROFILE` siga a `HOME` cuando una prueba cambia sólo `HOME`
+  (`scripts/lib/suite-home-follow.js`, que carga `entornoDeSuite`). Es una red para las pruebas viejas, no un permiso:
+  cada vez que actúa deja en la salida un renglón `HOME-SIN-USERPROFILE` con la suite, el programa y las dos carpetas, y
+  ésa es la lista de lo que falta pasar a la casa de prueba. No alcanza a un programa que no recibe `NODE_OPTIONS`
+  (`env -i`, un ambiente armado a mano, una prueba que la pisa) ni a una suite corrida suelta: en Windows, ésas leen y
+  escriben en la carpeta personal de verdad.
 
 ## La carpeta temporal de una prueba
 

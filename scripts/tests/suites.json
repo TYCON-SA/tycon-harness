@@ -7964,6 +7964,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, Node lee la carpeta personal de USERPROFILE y no de HOME: entornoDeSuite carga scripts/lib/suite-home-follow.js para que una prueba que cambia sólo HOME no lea ni escriba en la de quien corre, y anota cada vez que actúa. Imita a Windows desde cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/suite-home-follow.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",

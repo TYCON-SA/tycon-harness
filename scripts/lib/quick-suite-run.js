@@ -227,6 +227,7 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(carpeta.dir, { tope: cortada ? 0 : LAB.topeDeEspera(env) }) : null;
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, ruta) : null;
       if (dijoEspera) logLine(stateDir, dijoEspera.trim());
+      for (const renglon of LAB.casasSeguidas(carpeta.dir, ruta)) logLine(stateDir, renglon);
       const j = LAB.juzgarLoQueQueda(carpeta.dir, ruta, base);
       if (j.noBorrada) logLine(stateDir, `no pude borrar la carpeta temporal de ${ruta} (${carpeta.dir}): ${j.noBorrada}`);
       if (cortada) {
