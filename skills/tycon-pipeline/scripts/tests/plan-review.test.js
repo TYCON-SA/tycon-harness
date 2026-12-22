@@ -169,7 +169,8 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
     evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
     escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: AHORA,
     delegacion: delegada ? () => ({ ok: true, maquina: HUELLA }) : () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
-  lab.comando = (args) => `node ${MARKER} ${args.map(comillas).join(' ')}`;
+  // la ruta de marker.js entre comillas, como en un comando de verdad: sin ellas, en Windows bash se come cada «\»
+  lab.comando = (args) => `node '${MARKER}' ${args.map(comillas).join(' ')}`;
   /** El guion que corre ses-coord después del freno: la verificación de verdad, con el árbol de la prueba. */
   lab.correr = (args) => lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, lab.comando(args)), pid: 301, ahora: AHORA + 60000 } });
   lab.vigentes = () => { try { return fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
@@ -1066,7 +1067,7 @@ test('Carril_ConAprobadoDelDueno_SeDeclara', (t) => {
   const lab = laboratorio(t);
   const json = JSON.stringify({ reason: 'el arreglo de la prueba', maxFiles: 3, datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
   const args = ['adhoc', 'set', json, '--for-session', DESTINO];
-  const cmd = `node ${MARKER} adhoc set '${json}' --for-session ${DESTINO}`;
+  const cmd = `node '${MARKER}' adhoc set '${json}' --for-session ${DESTINO}`;
   // la sesión destino trabaja en el repo: su transcripción lo dice, y la lista se resuelve contra esa carpeta (8.276)
   const suya = path.join(lab.home, '.claude', 'projects', '-r-destino');
   fs.mkdirSync(suya, { recursive: true });
@@ -1130,7 +1131,7 @@ test('NoRegresion_PersonaYOtrasFirmas (T19) @story-1.29 @ac-19 @ac-20', (t) => {
   }
   // otra firma delegada (eximir de la comparación con main) firma sin pedir revisión: owner-window no la condiciona
   const casa = lab.home;
-  const cmd = `node ${MARKER} compare-waiver --story 9.9 --command test-x --reason probado --for-session ${DESTINO}`;
+  const cmd = `node '${MARKER}' compare-waiver --story 9.9 --command test-x --reason probado --for-session ${DESTINO}`;
   const pedido = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
     escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true, maquina: HUELLA }), clasificar: () => null });
   assert.strictEqual(pedido.decision, 'allow');
