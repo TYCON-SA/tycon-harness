@@ -103,6 +103,8 @@ ORIG_PATH="$PATH"
 # Lo que en Windows es distinto a propósito: el arnés pide pwsh y no python3 (harness.js#requirementsFor), y pone un ajuste
 # más en settings.json, env.NoDefaultCurrentDirectoryInExePath (shared.js#ENV_CANONICAL_WINDOWS)
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1; REQUISITO=pwsh; N_AJUSTES=3 ;; *) EN_WINDOWS=0; REQUISITO=python3; N_AJUSTES=2 ;; esac
+# el Python de Windows no tiene pty.fork ni termios: lo que se contesta en una terminal se saltea ahí con su motivo
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; suite_check; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 # ¿las dos rutas son la misma, escritas en la forma de node (`C:\…`), la de git (`C:/…`) o la del bash (`/tmp/…`)?
 same_path() { [ -n "$1" ] && [ -n "$2" ] && [ "$(native_path "$1")" = "$(native_path "$2")" ]; }
 # settings.json con la ruta como la anota el aplicador real (path.resolve; en Windows, `C:\…`): el de juguete anota la que
@@ -551,7 +553,8 @@ if suite_part 1 && corre LAB; then
     FF="$BASE/lab-$kind-straight"; harness_lab_git "$BASE" clone -q "$LAB_REMOTE_SKILLS" "$FF" && harness_lab_git "$FF" fetch -q "$LAB_REMOTE_UNIFIED" refs/heads/lab/union \
       && harness_lab_git "$FF" merge -q --ff-only FETCH_HEAD && [ "$(harness_lab_git "$FF" rev-parse HEAD)" = "$LAB_COMMIT_UNION" ] && [ -f "$FF/scripts/install-tycon-hooks.sh" ] && [ -d "$FF/skills/tycon-pipeline" ] \
       && ok "LAB ($kind) un clon del repo viejo avanza en línea recta (merge --ff-only) al repo unido" || mal "LAB ($kind) el clon viejo no avanza en línea recta al unido"
-    [ "$(harness_lab_links)" = "$(printf 'tycon-claude-guides -> %s\nagent-skills = carpeta\nskills -> %s\nagents -> %s' "$LAB_TREE" "$LAB_SKILLS/skills" "$LAB_SKILLS/agents")" ] \
+    LINKS="$(harness_lab_links | while IFS= read -r line; do case "$line" in *" -> "*) printf '%s -> %s\n' "${line%% -> *}" "$(native_path "${line#* -> }")" ;; *) printf '%s\n' "$line" ;; esac; done)"
+    [ "$LINKS" = "$(printf 'tycon-claude-guides -> %s\nagent-skills = carpeta\nskills -> %s\nagents -> %s' "$LAB_TREE" "$LAB_SKILLS/skills" "$LAB_SKILLS/agents")" ] \
       && ok "LAB ($kind) la forma de la máquina: agent-skills es una carpeta real; skills y agents, enlaces a su interior" || mal "LAB ($kind) enlaces: $(harness_lab_links | tr '\n' ' ')"
     OLD_STATUS="$(harness_lab_git "$LAB_SKILLS" status --porcelain --ignored | LC_ALL=C sort | tr '\n' '|')"
     [ "$OLD_STATUS" = '!! .advisors/|!! skills/lab-third-party/|?? lab-notes.txt|?? skills/lab-own/|' ] && [ "$(harness_lab_git "$LAB_SKILLS" stash list | grep -c .)" = 1 ] \
@@ -638,7 +641,7 @@ if suite_part 1 && corre T29; then
   for i in 1 2 3; do
     AFTER="$(harness_lab_real_applier 2>&1)"; RC=$?
     [ "$RC" = 0 ] && [ "$AFTER" = "$BEFORE" ] && ok "T29 arranque $i con skills/ en el clon: sale 0 y dice, línea por línea, lo mismo que antes del corte" \
-      || mal "T29 arranque $i (rc $RC) dice otra cosa: $(diff <(printf '%s\n' "$BEFORE") <(printf '%s\n' "$AFTER") | head -6)"
+      || mal "T29 arranque $i (rc $RC) dice otra cosa: $(diff <(printf '%s\n' "$BEFORE") <(printf '%s\n' "$AFTER") | head -14 | cut -c1-160 | tr '\n' '|')"
   done
   S1="$(sha_de "$TYCON_SETTINGS_PATH")$(sha_de "$CLAUDE_MD_PATH")"
   AFTER_CHECK="$(harness_lab_real_applier --check 2>&1)"; RC=$?
@@ -699,7 +702,7 @@ if suite_part 1 && corre T30; then
   if ! harness_lab_team_machine "$BASE/t30" real >/dev/null; then mal "T30 no pude armar la máquina del equipo de laboratorio"; else
   fixed_path_hooks() { python3 -c 'import json,sys
 s=json.load(open(sys.argv[1], encoding="utf-8"))
-for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","")): print(c)' "$TYCON_SETTINGS_PATH" "$LAB_HOME/.claude/agent-skills/"; }
+for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","").replace(chr(92), "/")): print(c)' "$TYCON_SETTINGS_PATH" "$LAB_HOME/.claude/agent-skills/"; }
   harness_lab_seed_codex_links || mal "T30 no pude sembrar los enlaces de ~/.codex/skills"
   TYCON_CODEX=1 harness_lab_real_applier >/dev/null 2>&1; TYCON_CODEX=1 harness_lab_real_applier >/dev/null 2>&1; RC=$?
   if [ "$RC" = 0 ] && [ -s "$CODEX_HOME/hooks.json" ] && slash_text < "$CODEX_HOME/hooks.json" | grep -F "$LAB_HOME/.claude/agent-skills" >/dev/null; then
@@ -748,7 +751,7 @@ if suite_part 2 && corre CANARY; then
   # los comandos de settings.json que nombran esa carpeta, ordenados (uno por línea)
   hooks_naming() { python3 -c 'import json,sys
 s=json.load(open(sys.argv[1], encoding="utf-8"))
-for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","")): print(c)' "$TYCON_SETTINGS_PATH" "$1"; }
+for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","").replace(chr(92), "/")): print(c)' "$TYCON_SETTINGS_PATH" "$1"; }
   if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/canary" real >/dev/null; then mal "CANARY no pude armar la máquina del equipo de laboratorio"; else
   INSTALLED="$LAB_HOME/.claude/agent-skills/skills"
   [ -f "$LAB_SKILLS/$CANARY_REL" ] && grep -qF "/${CANARY_REL#skills/}" "$LAB_TREE/scripts/install-tycon-hooks.sh" \
@@ -859,6 +862,8 @@ fi
 if suite_part 1 && corre T37; then
   # «<total> <repetidos>»: repetido = mismo evento, mismo matcher y el MISMO archivo (por su ruta real: el enlace y la
   # carpeta del clon son dos rutas al mismo archivo)
+  # Cuentan todos los archivos que nombra el comando, no el primero: en Windows, y en los frenos de consola, el primero es
+  # el lanzador, que muchos hooks comparten
   hooks_census() { python3 - "$TYCON_SETTINGS_PATH" <<'PY'
 import collections, json, os, re, sys
 try:
@@ -871,12 +876,12 @@ for ev, bucket in (s.get("hooks") or {}).items():
         matcher = "|".join(sorted(t.strip() for t in (entry.get("matcher") or "").split("|") if t.strip()))
         for h in entry.get("hooks", []):
             cmd = h.get("command", ""); total += 1
-            q = re.search(r'"(/[^"]+)"', cmd)
-            seen[(ev, matcher, os.path.realpath(q.group(1)) if q else cmd)] += 1
+            files = re.findall(r'"((?:/|[A-Za-z]:)[^"]+)"', cmd)
+            seen[(ev, matcher, tuple(os.path.realpath(f) for f in files) or cmd)] += 1
 print(total, sum(v - 1 for v in seen.values() if v > 1))
 PY
   }
-  n_hooks_with() { settings "sum(1 for ev in d['hooks'].values() for h in ev for c in h.get('hooks', []) if '$1' in c.get('command', ''))"; }
+  n_hooks_with() { settings "sum(1 for ev in d['hooks'].values() for h in ev for c in h.get('hooks', []) if '$1' in c.get('command', '').replace(chr(92), '/'))"; }
   # el orden de los hooks, uno por línea («evento|matcher|archivo real»): dos settings.json con los mismos hooks en el
   # mismo orden dan lo mismo aunque nombren el archivo por rutas distintas
   hooks_order() { python3 - "$TYCON_SETTINGS_PATH" <<'PY'
@@ -885,8 +890,8 @@ s = json.load(open(sys.argv[1], encoding="utf-8"))
 for ev, bucket in (s.get("hooks") or {}).items():
     for entry in bucket:
         for h in entry.get("hooks", []):
-            q = re.search(r'"(/[^"]+)"', h.get("command", ""))
-            print("%s|%s|%s" % (ev, entry.get("matcher", ""), os.path.realpath(q.group(1)) if q else h.get("command", "")))
+            files = re.findall(r'"((?:/|[A-Za-z]:)[^"]+)"', h.get("command", ""))
+            print("%s|%s|%s" % (ev, entry.get("matcher", ""), " ".join(os.path.realpath(f) for f in files) or h.get("command", "")))
 PY
   }
   # los cuatro enlaces, cada uno a su lugar del clon (por la ruta real); si alguno no, lo nombra y devuelve 1
@@ -912,6 +917,8 @@ PY
     mkdir -p "$1/home" "$1/src" || return 1
     harness_lab_git "$1/src" clone -q --shared "$T37_ORIGIN" "$1/src/harness" || return 1
     export HOME="$1/home" LAB_HOME="$1/home" LAB_TREE="$1/src/harness"
+    # en Windows, Node saca la casa de USERPROFILE: sin esto instalaría en la del laboratorio de antes (harness-lab.sh)
+    export USERPROFILE="$(cygpath -w "$HOME" 2>/dev/null || printf '%s' "$HOME")"
     export TYCON_SETTINGS_PATH="$HOME/.claude/settings.json" CLAUDE_MD_PATH="$HOME/.claude/CLAUDE.md"
     export CODEX_HOME="$HOME/.codex" TYCON_GIT_HOOKS_DIR="$HOME/.git-hooks"
   }
@@ -1028,7 +1035,7 @@ PY
   mkdir -p "$HOME/.claude" "$LAB/elsewhere"
   printf 'process.exit(0);\n' > "$LAB/elsewhere/response-style-meter.js"   # OTRO archivo con el nombre de un hook del arnés
   printf '{\n  "hooks": {\n    "Stop": [\n      { "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] }\n    ]\n  }\n}\n' "$LAB/elsewhere/response-style-meter.js" > "$TYCON_SETTINGS_PATH"
-  ln -s "$LAB_TREE" "$HOME/.claude/$PLACE_NAME"   # una máquina nueva, pasos a mano: el enlace es el lugar (tanda C)
+  make_link "$LAB_TREE" "$HOME/.claude/$PLACE_NAME"   # una máquina nueva, pasos a mano: el enlace es el lugar (tanda C)
   SALIDA="$(by_link 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T37 el aplicador solo, por el enlace, sobre una HOME sin instalar: sale 0" || mal "T37 el aplicador solo por el enlace salió $RC: $(printf '%s' "$SALIDA" | tail -3)"
   BAD="$(links_to_clone)" && ok "T37 …y deja los enlaces agent-skills, skills y agents (los pasos a mano ya no dejan a Claude Code sin skills)" || mal "T37 tras el aplicador solo, el enlace ~/.claude/${BAD} falta: $(harness_lab_links | tr '\n' ' ')"
@@ -1421,7 +1428,7 @@ if suite_part 2 && corre RELOCATE; then
     harness_lab_isolated node "$LAB_TREE/scripts/lib/legacy-names.js" --migrate-machine --reroot "$d" "$REL_OLD" --home "$LAB_HOME" >/dev/null 2>&1
   done
   # el nombre viejo en los HOOKS: las reglas de permiso conservan la forma vieja al lado de la nueva (legacy-names.js), a propósito
-  old_in_hooks() { python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(json.dumps(d.get("hooks", {})).count(sys.argv[2]))' "$TYCON_SETTINGS_PATH" "/.claude/$LEGACY_PLACE_NAME/"; }
+  old_in_hooks() { python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(json.dumps(d.get("hooks", {})).replace(chr(92) * 2, "/").count(sys.argv[2]))' "$TYCON_SETTINGS_PATH" ".claude/$LEGACY_PLACE_NAME/"; }   # sin la barra de adelante: MSYS la tomaría por una ruta
   N_OLD="$(old_in_hooks)"
   cp "$TYCON_SETTINGS_PATH" "$BASE/trel-before.json"
   HOOKS_BEFORE="$(harness_lab_settings_commands | wc -l | tr -d ' ')"
@@ -1435,7 +1442,7 @@ if suite_part 2 && corre RELOCATE; then
   EQ="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/trel-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
   # los mismos hooks del arnés (por evento, matcher, nombre y valor): lo único que cambia es la raíz del comando, del
   # nombre viejo al lugar (en esta máquina estaban todos por el viejo; en una real, los de la ruta real dan 0)
-  EQ_OTHER="$(printf '%s\n' "$EQ" | grep '^❌' | grep -v 'diferencia(s) en los hooks' | grep -v "cambió el comando: «[^»]*/\.claude/$LEGACY_PLACE_NAME/[^»]*» → «[^»]*/\.claude/$PLACE_NAME/" | head -3)"
+  EQ_OTHER="$(printf '%s\n' "$EQ" | grep '^❌' | grep -v 'diferencia(s) en los hooks' | tr '\\' '/' | grep -v "cambió el comando: «[^»]*/\.claude/$LEGACY_PLACE_NAME/[^»]*» → «[^»]*/\.claude/$PLACE_NAME/" | head -3)"
   EQ_COUNTS="$(printf '%s\n' "$EQ" | grep -o 'antes [0-9]* (.*después [0-9]*' | sed -E 's/antes ([0-9]+) .*después ([0-9]+)/\1 \2/')"
   [ "$RC" -le 1 ] && [ -z "$EQ_OTHER" ] && [ "${EQ_COUNTS% *}" = "${EQ_COUNTS#* }" ] && [ -n "$EQ_COUNTS" ] \
     && ok "RELOCATE profile-equivalence --settings: los mismos hooks del arnés ($EQ_COUNTS); sólo cambió la raíz, del viejo al lugar" || mal "RELOCATE profile-equivalence (rc $RC, $EQ_COUNTS): $EQ_OTHER"
@@ -1462,7 +1469,9 @@ fi
 # El gemelo de Windows se mide en installer-ps1.test.sh, sección (gh).
 if suite_part 2 && corre T79; then
   echo "T79 · el aviso de la carpeta global de hooks de git: cuatro respuestas, y nunca la cambia"
-  if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
+  if [ "$EN_WINDOWS" = 1 ]; then
+    suite_check; echo "  ⏭    — T79 NO MEDIDO en Windows: corre el instalador .sh, y ahí el arnés usa el .ps1; los mismos casos los mide installer-ps1.test.sh, sección (gh)"
+  elif ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
   [ "$HOME" = "$LAB_HOME" ] && [ "$HOME" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: T79 la HOME no es la de juguete (${HOME})"; exit 1; }
   # las carpetas y la configuración de git de cada caso, fuera de la HOME de juguete
   GH_DIR="$LAB/global-hooks"; mkdir -p "$GH_DIR" || mal "T79 no pude crear la carpeta de los casos"
@@ -1649,9 +1658,11 @@ if suite_part 2 && corre HP; then
   TYCON_UPDATE_APPLY=ask hp startup --force
   [ -z "$(hp_value)" ] && case "$(hp_notice)" in *"falta la carpeta global de hooks de git"*"update --yes la pone"*) true ;; *) false ;; esac \
     && ok "HP con ask, el arranque no la pone y el aviso la pide (update --yes)" || mal "HP ask: core.hooksPath=«$(hp_value)» aviso=«$(hp_notice)»"
-  SALIDA="$(harness_lab_pty - env GIT_CONFIG_GLOBAL="${HP_CFG}" TYCON_UPDATE_APPLY=ask TYCON_THIRD_PARTY=0 TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 node "${LAB_TREE}/scripts/setup/harness.js" update --yes 2>&1)"; RC=$?
-  [ "$(hp_value)" = "${HP_OURS}" ] && [ "$(hp_said_set)" = 1 ] && case "$(hp_notice)" in *"falta la carpeta global"*) false ;; *) true ;; esac \
-    && ok "HP con ask, update --yes la pone, lo dice, y el aviso deja de pedirla" || mal "HP ask update --yes (rc ${RC}, core.hooksPath=«$(hp_value)», aviso «$(hp_notice)»): ${SALIDA}"
+  if con_terminal "HP con ask, update --yes la pone"; then
+    SALIDA="$(harness_lab_pty - env GIT_CONFIG_GLOBAL="${HP_CFG}" TYCON_UPDATE_APPLY=ask TYCON_THIRD_PARTY=0 TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 node "${LAB_TREE}/scripts/setup/harness.js" update --yes 2>&1)"; RC=$?
+    [ "$(hp_value)" = "${HP_OURS}" ] && [ "$(hp_said_set)" = 1 ] && case "$(hp_notice)" in *"falta la carpeta global"*) false ;; *) true ;; esac \
+      && ok "HP con ask, update --yes la pone, lo dice, y el aviso deja de pedirla" || mal "HP ask update --yes (rc ${RC}, core.hooksPath=«$(hp_value)», aviso «$(hp_notice)»): ${SALIDA}"
+  fi
   hp_repin
   # con la política auto (la del perfil del equipo): la pone el arranque y lo dice UNA vez en el aviso
   hp_unset; hp_forget
@@ -1687,6 +1698,8 @@ if suite_part 2 && corre HP; then
   # un git que no deja escribir la configuración: no se dice «✓», se avisa con el comando a mano, y apply sale 0
   if [ "$(id -u)" = 0 ]; then suite_check; echo "  ⏭ NO MEDIDO — HP la configuración que no se deja escribir: corriendo como root no hay"; else
     mkdir -p "${LAB}/hp-cerrada" && : > "${LAB}/hp-cerrada/gitconfig" && chmod 555 "${LAB}/hp-cerrada"
+    # Windows no tiene modos de Unix: ahí no la deja escribir el candado de otro git que quedó puesto
+    [ "$EN_WINDOWS" = 0 ] || : > "${LAB}/hp-cerrada/gitconfig.lock"
     SALIDA="$(GIT_CONFIG_GLOBAL="${LAB}/hp-cerrada/gitconfig" harness_lab_isolated harness apply 2>&1 < /dev/null)"; RC=$?
     chmod 755 "${LAB}/hp-cerrada"
     [ "${RC}" = 0 ] && [ "$(hp_said_set)" = 0 ] && printf '%s' "${SALIDA}" | grep 'no pude ponerla' >/dev/null && printf '%s' "${SALIDA}" | grep -F "git config --global core.hooksPath \"${HP_OURS}\"" >/dev/null && [ ! -s "${LAB}/hp-cerrada/gitconfig" ] \
