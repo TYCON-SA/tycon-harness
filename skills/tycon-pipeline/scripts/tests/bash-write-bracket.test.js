@@ -311,8 +311,9 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   const oculta = correr(c, `sed -i '' 's/a/b/' \\.oculta/st*.md`);
   assert.strictEqual(oculta.salida, 2, oculta.stderr);
   assert.match(oculta.stderr, HISTORIA);
+  // ahí no hay ocultos que nombren una historia (el `..` que también nombra, lo mide T15d)
   const tramo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.*`);
-  assert.strictEqual(tramo.salida, 0, `ahí no hay ocultos que nombren una historia: ${tramo.stderr}`);
+  assert.doesNotMatch(tramo.stderr, HISTORIA, `ahí no hay ocultos que nombren una historia: ${tramo.stderr}`);
   fs.copyFileSync(path.join(c.dir, 'specs', 'story-1.1.md'), path.join(c.dir, '.oculta', '.story-1.3.md'));
   const archivo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.st*`);
   assert.strictEqual(archivo.salida, 2, archivo.stderr);
@@ -323,19 +324,15 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
 });
 
 // T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere
-// 🔴 Falla con: en Windows, leer `.oculta/\.*` como `.oculta/.*` (la ruta resuelta pierde la barra del escape): el `.*`
-//    nombra `..`, sube hasta la raíz y frena por el estado del pipeline, cosa que en los demás no pasa. También con dejar
-//    de leer el `.*` sin escape, solo o en el mismo comando que uno escapado (también entre comillas o en llaves), como un
-//    comodín que puede subir.
+// 🔴 Falla con: leer `nueva/\.*` distinto de `nueva/.*`. El shell no saltea los puntos por la barra del escape: los dos
+//    nombran `..`, suben hasta la raíz y frenan por el estado del pipeline, en todos los sistemas (en Windows la ruta
+//    resuelta ya perdió esa barra). Lo mismo con el punto escapado en otro lugar, entre comillas o adentro de llaves.
 test('T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere', () => {
   const c = corral();
   const estado = /ESTADO DEL PIPELINE/;
   fs.mkdirSync(path.join(c.dir, 'nueva'));
   fs.mkdirSync(path.join(c.home, '.claude', '.tycon-pipeline'), { recursive: true });
-  const escapado = correr(c, 'cp README nueva/\\.*');
-  assert.strictEqual(escapado.salida, 0, `\\.* se lee igual en todas: ${escapado.stderr}`);
-  // también con el mismo tramo sin escape por otro camino: entre comillas o adentro de llaves
-  for (const cmd of ['cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x', 'cp README nueva/\\.* nueva/"."*',
+  for (const cmd of ['cp README nueva/\\.*', 'cp README nueva/\\..*', 'cp README nueva/.\\.*', 'cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x', 'cp README nueva/\\.* nueva/"."*',
     "cp README nueva/\\.* nueva/.''*", 'cp README nueva/{\\.*,.*}']) {
     const r = correr(c, cmd);
     assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);

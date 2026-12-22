@@ -1179,7 +1179,8 @@ function borraEjecucionAbierta(event) {
       const dir = lb ? resolver(lb, null, desde).abs : desde;
       if (!dir) { motivos.push('no pude resolver la carpeta del `git worktree prune`'); continue; }
       // una carpeta que no existe (en Windows, la lectura de bash de `C:\x\repo` es `C:xrepo`): git no entra y no poda,
-      // salvo que el comando la cree adentro de un repo. Se mira la de más arriba que existe; sin repo, no se poda nada.
+      // salvo que el comando la cree adentro de un repo. Si la de más arriba que existe no está en un repo, no se poda nada;
+      // en cualquier otro caso se lee la carpeta nombrada, que no se puede leer y frena.
       // Con otro tramo en el comando (`mkdir -p X && …`, `ln -s <repo> X; …`), la carpeta puede aparecer y ser un repo:
       // ahí no se saltea. Tampoco con algo que el shell expande y el freno no (`rep?`, `rep[o]`, `~otro/repo`), con un `..`
       // (git lo sigue después de cruzar un enlace) ni, en Windows, con una ruta sin letra de unidad (un montaje de Git Bash
@@ -1189,7 +1190,7 @@ function borraEjecucionAbierta(event) {
       const solo = !/[;&|\n(`]|\$\(/.test(String(cmd).trim()) && !/[*?[{$]|^~|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(lb)
         && (process.platform !== 'win32' || /^[A-Za-z]:/.test(lb));
       if (arriba !== dir && solo && !require('./bash-gate-expansions.js').dentroDeUnRepo(arriba)) continue;
-      const r = lasQuePoda(arriba);
+      const r = lasQuePoda(dir);
       if (!r.ok) motivos.push(r.motivo);
       else for (const c of r.carpetas) carpetas.add(c);
     }

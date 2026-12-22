@@ -285,13 +285,9 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
   const zonaDeLosTramos = (partes, abs, texto, desconocidoEntero) => {
     const i = partes.findIndex((p) => /[*?[{(]/.test(p));
     if (i < 0) return null;
-    // en Windows la ruta ya resuelta perdió la barra del escape (`.oculta/\.*` llega como `.oculta\.*`): un tramo que el
-    // comando trae sólo escapado se lee como en los demás, donde `\.*` no empieza con `.`. En PowerShell, donde esa barra
-    // separa carpetas, `.*` tampoco nombra `..`
-    const sinEscape = (p) => new RegExp(`(?:^|[\\s/'"=])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(String(cmd));
-    // con comillas o llaves en el comando, el tramo puede llegar sin escape por otro camino (`"."*`, `{\.*,.*}`): no cuenta
-    const soloEscapado = (p) => process.platform === 'win32' && !/["'{}]/.test(String(cmd)) && String(cmd).includes(`\\${p}`) && !sinEscape(p);
-    const nombraPadre = (p) => /^\./.test(p) && /[*?[]/.test(p) && !soloEscapado(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
+    // un tramo con punto al principio, escapado o no (`.*`, `\.*`), puede nombrar `..`: el shell no saltea los puntos por
+    // la barra del escape. Se lee igual en todos los sistemas, también donde la ruta resuelta ya perdió esa barra
+    const nombraPadre = (p) => /^\\?\./.test(p) && /[*?[]/.test(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
     const P = process.platform === 'win32' ? path.win32 : path;
     // un `..` después del comodín sube desde donde el comodín cayó (un enlace: `l?/../x` sube desde el destino del enlace)
     // unas llaves con una barra adentro Y otras llaves anidadas (`{x,l{1..1}/active}`: la expansión de llaves con coma no
