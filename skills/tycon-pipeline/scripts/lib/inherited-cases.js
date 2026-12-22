@@ -288,9 +288,24 @@ function entornoDeLaBase(casa) {
 // El filtro de vstest: una barra invertida delante de lo que el filtro lee como sintaxis
 const escaparFiltro = (s) => String(s).replace(/[\\()&|=!~,]/g, (c) => `\\${c}`);
 
-/** Una corrida con tope de tiempo: `{ status, salida }`. `lanzar` es el `spawnSync` con que se lanza. */
+const opcionesDeCorrida = (cwd, env) => ({ cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
+
+/** Una corrida de un programa (npx, dotnet), sin consola de por medio, con tope de tiempo: `{ status, salida }`. */
 function correr(cmd, args, { cwd, env, lanzar = spawnSync }) {
-  const r = lanzar(cmd, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
+  return resultadoDeCorrida(lanzar(cmd, args, opcionesDeCorrida(cwd, env)));
+}
+
+/**
+ * El comando de una herramienta genérica en `bash -c`, con tope de tiempo: `{ status, salida }`. `comando` sale sólo de la
+ * tabla de herramientas; las rutas le llegan aparte, como sus argumentos (`args`) y por el entorno. Va separado de
+ * `correr()` para que los argumentos de los otros programas nunca vayan a una consola.
+ */
+function correrEnBash(comando, args, { cwd, env, lanzar = spawnSync }) {
+  return resultadoDeCorrida(lanzar('bash', ['-c', comando, 'bash', ...args], opcionesDeCorrida(cwd, env)));
+}
+
+/** Lo que dejó una corrida: `{ status, salida }`, con el motivo si se cortó por el tope o no arrancó. */
+function resultadoDeCorrida(r) {
   const salida = `${r.stdout || ''}${r.stderr || ''}`;
   if (r.error && r.error.code === 'ETIMEDOUT') return { status: null, salida: `se cortó a los ${TIEMPO_BASE_S()} s (TYCON_INHERITED_BASE_TIMEOUT_S)` };
   if (r.error) return { status: null, salida: String(r.error.message || r.error) };
@@ -421,7 +436,7 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
     // en Windows, `bash` a secas puede ser el de WSL: spawnTool lo cambia por el bash de Git
     const lanzar = process.platform === 'win32' ? require('./portable-tools.js').spawnTool : spawnSync;
     // las rutas van como argumentos y por el entorno, nunca dentro del comando
-    const r = correr('bash', ['-c', comando.cmd, 'bash', ...comando.args], { cwd: dir, env: { ...env, ...comando.env }, lanzar });
+    const r = correrEnBash(comando.cmd, comando.args, { cwd: dir, env: { ...env, ...comando.env }, lanzar });
     const defin = { ...generico, results: generico.results ? { ...generico.results, path: String(generico.results.path || '').replace(/\{results\}/g, res) } : null };
     const leidos = casosDeLaCorrida({ runner, resultsDir: res, repoRun: dir, generico: defin });
     if (leidos.error) return { motivo: `${leidos.error} en la base (${r.status === null ? r.salida : `salió ${r.status}`}) · ${ultimas(r.salida)}` };
