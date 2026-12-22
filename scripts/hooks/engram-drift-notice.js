@@ -28,7 +28,7 @@
  *     por nada, y un aviso que aparece siempre se lee como ruido.
  *   · El arranque NO la espera (T-2068: tardaba de 13 a 58 s, y la sesión esperaba). Dice lo que vio la
  *     revisión anterior, con su fecha, y cuando toca la lanza de fondo (`--background`): el resultado sale
- *     en un arranque siguiente. La foto, el intento y el candado son los de scripts/lib/startup-snapshot.js,
+ *     en un arranque siguiente. La foto, el intento y el candado son los de scripts/lib/deferred-notice.js,
  *     la misma pieza que usa el aviso de lo terminado sin cerrar. Lo que se avisaba se sigue avisando:
  *       - los problemas de una revisión completa salen UNA vez (como antes, una por día);
  *       - lo que NO se pudo verificar sale en CADA arranque, hasta que una revisión verifique todo;
@@ -392,7 +392,7 @@ function revisar() {
 
 // ── El arranque no espera la revisión (T-2068) ──────────────────────────────────────────────────────────────────
 // La pieza de la foto vive en scripts/lib/; sin ella al lado (el gancho suelto), la revisión corre en línea como antes.
-const SNAP = (() => { const lib = path.join(__dirname, '..', 'lib', 'startup-snapshot.js'); return fs.existsSync(lib) ? require(lib) : null; })();
+const SNAP = (() => { const lib = path.join(__dirname, '..', 'lib', 'deferred-notice.js'); return fs.existsSync(lib) ? require(lib).snapshot : null; })();
 const NOMBRE = 'engram-drift-notice';
 // sin verificar, o con una vuelta lanzada que no entregó, se reintenta como mucho una vez por hora
 const REINTENTO_MS = 60 * 60 * 1000;

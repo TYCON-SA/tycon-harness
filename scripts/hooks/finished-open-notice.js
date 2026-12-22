@@ -34,7 +34,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'finished-open.js');
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 // la foto, el intento y el candado de la vuelta de fondo: la pieza común de los avisos lentos del arranque
-const SNAP = require(path.join(ROOT, 'scripts', 'lib', 'startup-snapshot.js'));
+const SNAP = require(path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js')).snapshot;
 const NOMBRE = 'finished-open-notice';
 // cuánto vale la foto, desde cuándo no hace falta otra, y el tope de la mirada de fondo
 const FOTO_VIGENTE_MS = 3 * 3600 * 1000;

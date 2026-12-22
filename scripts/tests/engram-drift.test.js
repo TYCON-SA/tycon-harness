@@ -645,7 +645,7 @@ test('T-707 Aviso_AtadoAlTextoRealDeEngramUpgrade', () => {
 
 // ── T-2068: el arranque no espera la revisión diaria ─────────────────────────────────────────────────────────────────
 // Tardaba de 13 a 58 s y la sesión la esperaba. Ahora el arranque dice lo que vio la revisión anterior, con su fecha, y
-// cuando toca la lanza de fondo (scripts/lib/startup-snapshot.js, la pieza del aviso de lo terminado sin cerrar).
+// cuando toca la lanza de fondo (scripts/lib/deferred-notice.js, la pieza del aviso de lo terminado sin cerrar).
 // reloj: el gancho mide la edad de la foto contra su propio reloj, así que las fotos de prueba se fechan con el de ahora
 function labFondo({ conRaiz }) {
   const raiz = tmp();
@@ -754,8 +754,8 @@ test('T-2068 Force_EnLinea_RenuevaLaFoto_Y_SinLaPiezaCorreEnLinea @T-2068', () =
     const f = L.leer(L.foto);
     assert.ok(f && !f.sinVerificar && f.dicha, 'la foto queda al día y ya dicha');
     assert.doesNotMatch(L.correr(), /no sé dónde están tus repos/, 'el «no sé» viejo no se repite');
-    // sin scripts/lib/startup-snapshot.js al lado: en línea, como antes
-    fs.rmSync(path.join(L.raiz, 'tcg', 'scripts', 'lib', 'startup-snapshot.js'));
+    // sin scripts/lib/deferred-notice.js al lado: en línea, como antes
+    fs.rmSync(path.join(L.raiz, 'tcg', 'scripts', 'lib', 'deferred-notice.js'));
     fs.rmSync(L.sello);
     assert.match(L.correr(), /SIN nombre de proyecto fijado/);
   } finally { L.fin(); }
