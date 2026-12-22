@@ -261,16 +261,17 @@ test('ControlesDelDia_ElParteNoDiceCeroDeLoQueNoMidio', (t) => {
   assert.strictEqual(JSON.parse(cli.stdout).repos_sin_medir.length, 1);
 });
 
-// 🔴 Falla con: la línea del resumen que el resumen no reconoce (saldría «?» cada mañana), un clon recortado que dice 0, o
+// 🔴 Falla con: la línea del resumen que el resumen no reconoce, o la noche que le pide la historia al repo de operaciones
+//    (saldría «?» cada mañana); el commit local de la noche contado como un cambio de main; un clon recortado que dice 0; o
 //    un nombre de repo o de archivo en un mensaje que sale a un servicio de afuera.
 test('ControlesDelDia_LaLineaDelParteEntraEnElResumenDeLaManana', (t) => {
   const { seccionExtra } = require(path.join(__dirname, '..', 'nightly', 'dependencies', 'daily-summary.js'));
   const { casa } = casaNueva(t);
   const r = repoConControles(t, casa);
   r.pedido({ rama: 'wt/a', mensaje: 'Merge pull request #2 from acme-org/wt/a', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T09:00:00Z', archivos: { 'scripts/freno-b.js': '// dos\n' } });
-  const linea = (repo) => {
+  const linea = (repo, ...mas) => {
     const out = path.join(casa, 'linea.txt');
-    const cli = spawnSync(process.execPath, [GUION, '--line', '--repo', repo, '--home', casa, '--since', '2026-11-09', '--until', '2026-11-09', '--out', out], { encoding: 'utf8' });
+    const cli = spawnSync(process.execPath, [GUION, '--line', '--repo', repo, ...mas, '--home', casa, '--since', '2026-11-09', '--until', '2026-11-09', '--out', out], { encoding: 'utf8' });
     assert.strictEqual(cli.status, 0, cli.stderr);
     const texto = fs.readFileSync(out, 'utf8').trim();
     assert.strictEqual(seccionExtra(out, 1), texto, 'el resumen la toma tal cual');
@@ -280,11 +281,21 @@ test('ControlesDelDia_LaLineaDelParteEntraEnElResumenDeLaManana', (t) => {
   const corto = path.join(casa, 'repos', 'corto');
   execFileSync('git', ['clone', '-q', '--depth', '1', require('url').pathToFileURL(r.repo).href, corto]);
   assert.strictEqual(linea(corto), 'Controles que cambiaron en main: ?');
-  // lo que hace la noche (pipelines/operations/dependency-audit.yml): trae la historia sin los contenidos, y ya se mide
+  // la noche (pipelines/operations/): origin pasa a ser otro repo, el del arnés queda como «harness» y HEAD es un commit local
+  // con los datos. Trae la historia de «harness» sin los contenidos y mide el commit del arnés
+  const deLaNoche = r.git(['rev-parse', 'main']);
+  const enCorto = (...args) => execFileSync('git', ['-C', corto, '-c', 'user.name=Dev A', '-c', 'user.email=dev-a@example.com', ...args], { env: { ...process.env, GIT_COMMITTER_DATE: '2026-11-09T23:00:00Z' } });
+  enCorto('remote', 'rename', 'origin', 'harness');
+  enCorto('remote', 'add', 'origin', path.join(casa, 'operaciones'));
+  fs.writeFileSync(path.join(corto, 'scripts', 'freno-a.js'), '// datos locales\n');
+  enCorto('commit', '-q', '-am', 'datos de operaciones [local]');
   r.git(['config', 'uploadpack.allowFilter', 'true']);
   r.git(['config', 'uploadpack.allowAnySHA1InWant', 'true']);
-  execFileSync('git', ['-C', corto, 'fetch', '-q', '--unshallow', '--filter=blob:none', 'origin', 'main']);
-  assert.strictEqual(linea(corto), linea(r.repo));
+  const paso = fs.readFileSync(path.join(__dirname, '..', '..', 'pipelines', 'operations', 'dependency-audit.yml'), 'utf8');
+  const traer = /git (fetch .+? main)\b/.exec(paso);
+  assert.ok(traer && /daily-control-changes\.js --line --repo \. --ref "\$\{HARNESS_COMMIT:-HEAD\}"/.test(paso), 'el paso trae la historia y mide el commit del arnés');
+  enCorto(...traer[1].split(' '));
+  assert.strictEqual(linea(corto, '--ref', deLaNoche), linea(r.repo));
   const mala = path.join(casa, 'mala.txt');
   fs.writeFileSync(mala, 'Controles que cambiaron en main: acme-secreto 3\n');
   assert.strictEqual(seccionExtra(mala, 1), 'Controles que cambiaron en main: ?');

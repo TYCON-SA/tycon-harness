@@ -559,14 +559,16 @@ jobs:
           # hoy; si esa noche no dejó el suyo, el resumen lo dice. Sin su carpeta, el resumen no los nombra
           AP=(); [ -d "$(Build.SourcesDirectory)/.dashboard/instincts" ] && AP=(--instincts "$(Build.SourcesDirectory)/.dashboard/instincts/instintos-$HOY.json")
           # los controles que cambiaron ayer en main del arnés, sólo números. El arnés viene con un solo commit
-          # (fetch-harness.yml): se le trae la historia sin los contenidos. Sin poder traerla, la línea dice «?»
+          # (fetch-harness.yml): se le trae la historia sin los contenidos. Va de `harness`, no de origin, que acá es el repo
+          # de operaciones, y se mide HARNESS_COMMIT, no HEAD, que es el commit local con sus datos (templates/ops-data.yml).
+          # No recibe credencial: sin poder leer la historia (un arnés privado), la línea dice «?»
           CM=(); CMF="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/controls-line.txt"; rm -f "$CMF"
           trap 'rm -f "$ERR" "$CMF"' EXIT   # los dos se borran al salir, también si el resumen no se entregó
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            GIT_TERMINAL_PROMPT=0 timeout 300 git fetch --quiet --unshallow --filter=blob:none origin main \
+            GIT_TERMINAL_PROMPT=0 timeout 300 git fetch --quiet --unshallow --filter=blob:none harness main \
               || echo "##vso[task.logissue type=warning]No pude traer la historia del arnés: la línea de los controles sale «?»."
           fi
-          GIT_TERMINAL_PROMPT=0 timeout 300 node scripts/metrics/daily-control-changes.js --line --repo . --ref HEAD --out "$CMF" \
+          GIT_TERMINAL_PROMPT=0 timeout 300 node scripts/metrics/daily-control-changes.js --line --repo . --ref "${HARNESS_COMMIT:-HEAD}" --out "$CMF" \
             || echo "##vso[task.logissue type=warning]No pude armar la línea de los controles: el resumen va sin ella."
           [ -s "$CMF" ] && CM=(--extra "$CMF")
           node scripts/nightly/dependencies/daily-summary.js deliver --source dependencies --today "$HOY" ${SU[@]+"${SU[@]}"} ${SEM[@]+"${SEM[@]}"} ${RR[@]+"${RR[@]}"} ${WO[@]+"${WO[@]}"} ${PF[@]+"${PF[@]}"} ${AP[@]+"${AP[@]}"} ${CM[@]+"${CM[@]}"} \

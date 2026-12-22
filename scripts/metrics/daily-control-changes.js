@@ -142,7 +142,7 @@ function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
     const d = dia(cuando);
     if (d < desde || d > hasta) continue;
     const pr = pedidoDelMensaje(asunto);
-    // GitHub deja el título del pedido abajo del «Merge pull request»; Azure DevOps lo pone en el mismo renglón
+    // el título del pedido: una plataforma lo deja abajo del «Merge pull request»; otra, en el mismo renglón
     const titulo = (pr && cuerpo.trim().split('\n')[0]) || asunto;
     const cambios = crudos.split('\n').map((l) => /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) (\w)\t(.+)$/.exec(l)).filter(Boolean)
       // la constancia de un control que se borra lleva «borrado» en lugar del contenido (run-base-controls.sh)
