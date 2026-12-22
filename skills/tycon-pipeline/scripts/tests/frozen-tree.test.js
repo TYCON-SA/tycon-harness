@@ -33,6 +33,8 @@ const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const ft = () => require(path.join(SCRIPTS, 'lib', 'frozen-tree.js'));
+// Niega la escritura también en Windows, donde chmod no la saca.
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 // La primera aparición de un texto literal, como `replace` con un texto; con corchetes, `replace` se lee como si el
 // texto quisiera ser una expresión regular (CodeQL lo marca).
 const reemplazarTexto = (s, de, a) => { const i = s.indexOf(de); return i < 0 ? s : s.slice(0, i) + a + s.slice(i + de.length); };
@@ -124,14 +126,14 @@ test('T12 Freeze_CopyFails_Blocks @story-8.161 @ac-11 — sin poder armar la cop
   const r = repoDeJuguete('codigo', { 'src/a.js': '1\n' });
   const s = ft().seal(r.repo);
   const padre = tmp('ft-sinpermiso-');
-  fs.chmodSync(padre, 0o500);
+  NA.sinEscritura(padre);
   try {
     const f = ft().freeze(r.repo, s.tree, path.join(padre, 'copia'));
     assert.ok(f.error, 'sin permiso no hay copia');
     assert.ok(!f.copy);
     assert.doesNotMatch(f.error, /\n/, 'una línea');
   } finally {
-    fs.chmodSync(padre, 0o700);
+    NA.devolver(padre, 0o700);
   }
 });
 
@@ -546,9 +548,12 @@ test('T14 Smoke_TreeFails_NotCountedAsCurrent @story-8.161 @ac-13 — sin poder 
   // un archivo cambiado y la base de objetos sin permiso: git no puede escribir el árbol
   fs.writeFileSync(path.join(R.repo, 'src', 'a.js'), 'module.exports = 3;\n');
   const objetos = path.join(R.repo, '.git', 'objects');
-  execFileSync('chmod', ['-R', 'a-w', objetos]);
+  // en Mac y Linux, toda la base sin escritura; en Windows, donde chmod no la saca, la niega la lista de permisos (lo de
+  // adentro hereda el no borrar, y git no puede mover un objeto nuevo a su lugar)
+  const enWindows = process.platform === 'win32';
+  if (enWindows) NA.sinEscritura(objetos); else execFileSync('chmod', ['-R', 'a-w', objetos]);
   let r;
-  try { r = humoReal(R); } finally { execFileSync('chmod', ['-R', 'u+w', objetos]); }
+  try { r = humoReal(R); } finally { if (enWindows) NA.devolver(objetos); else execFileSync('chmod', ['-R', 'u+w', objetos]); }
   assert.strictEqual(r.status, 0, r.stderr);
   const [e] = renglones(R);
   assert.strictEqual(e.tree, null);
@@ -1210,6 +1215,8 @@ test('Seal_ModeOrSubmoduleChangedByRun_CountsEvenAfterMain @story-8.272 @ac-10 �
   fs.writeFileSync(path.join(sub, 'x'), '2\n');
   enSub('commit', '-qam', 'dos');
   R.git('add', 'quieto.sh', 'sub');
+  // el bit de ejecución también en el índice: en Windows git no lo lee del disco (core.filemode=false)
+  R.git('update-index', '--cacheinfo', `100755,${R.git('rev-parse', ':quieto.sh')},quieto.sh`);
   R.git('commit', '-qm', 'cambios sin revisar');
   const d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
   assert.deepStrictEqual([d.files.sort(), d.deMain], [['quieto.sh', 'sub'], ['otro.js']]);

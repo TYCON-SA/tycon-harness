@@ -1320,13 +1320,15 @@ JSON="$(TYCON_REPOS_ROOT="$BASE/t221/no-existe" harness doctor --json 2>/dev/nul
 { [ -n "$(t221_lines "$JSON" warn)" ] && [ -z "$(t221_lines "$JSON" fail)" ]; } \
   && ok "$T221 T22 sin raíz de repos: un aviso con el motivo, nunca un rojo" || mal "$T221 T22 sin raíz: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)» fail=«$(t221_lines "$JSON" fail)»"
 # un repo cuya configuración no se puede leer no se cuenta como «no declarado» en silencio: aviso con el código
-# («no pude leer» no es «no está»). Sin efecto si corre como root (chmod no le quita nada).
-chmod 000 "$T221_ROOT/Acme/FE/.git/config"
+# («no pude leer» no es «no está»). Sin efecto si corre como root (el permiso no le quita nada). La lectura se niega
+# con no-access.js, que también la saca en Windows; allí el código que llega es EPERM en vez de EACCES.
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"
+node "$NO_ACCESS" sin-lectura "$T221_ROOT/Acme/FE/.git/config"
 JSON="$(TYCON_REPOS_ROOT="$T221_ROOT" harness doctor --json 2>/dev/null)"
-chmod 644 "$T221_ROOT/Acme/FE/.git/config"
-if [ "$(id -u)" = 0 ]; then echo "  ⏭ $T221 T22 configuración ilegible: NO MEDIDO como root"
+node "$NO_ACCESS" devolver "$T221_ROOT/Acme/FE/.git/config" 644
+if ! node "$NO_ACCESS" frenan; then echo "  ⏭ $T221 T22 configuración ilegible: NO MEDIDO como root"
 else
-  case "$(t221_lines "$JSON" warn)" in *"2 de 3 en este disco"*"no se pudieron leer (EACCES)"*) ok "$T221 T22 una configuración que no se puede leer: aviso con el código y los números «pueden quedar cortos», nunca un rojo" ;; *) mal "$T221 T22 configuración ilegible: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)»" ;; esac
+  case "$(t221_lines "$JSON" warn)" in *"2 de 3 en este disco"*"no se pudieron leer (EACCES)"*|*"2 de 3 en este disco"*"no se pudieron leer (EPERM)"*) ok "$T221 T22 una configuración que no se puede leer: aviso con el código y los números «pueden quedar cortos», nunca un rojo" ;; *) mal "$T221 T22 configuración ilegible: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)»" ;; esac
   [ "$(printf '%s' "$JSON" | jtxt "(d['declared_repos'].get('unreadable'), len([t for t in d['fail'] if 'repos declarados' in t]))")" = "(1, 0)" ] \
     && ok "$T221 T22 --json la cuenta en declared_repos.unreadable" || mal "$T221 T22 declared_repos: $(printf '%s' "$JSON" | jtxt "d.get('declared_repos')")"
 fi

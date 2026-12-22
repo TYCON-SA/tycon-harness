@@ -2341,14 +2341,16 @@ rm -rf "$T"
 # ── T42b (8.132) · una carpeta de merges que no se puede leer no es una carpeta vacía, en las dos fichas del capturador ──
 # 🔴 rojo previo: las dos lecturas de la familia del capturador ignoraban `unreadableDirs`: un merges/ ilegible salía
 #    como «sin registros» o como un número con menos registros.
-if [ "$(id -u)" != "0" ]; then
-  T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/merges"; chmod 000 "$T/merges"
+# La carpeta se cierra con no-access.js, que también niega la lectura en Windows, donde chmod no la saca.
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"
+if node "$NO_ACCESS" frenan; then
+  T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/merges"; node "$NO_ACCESS" sin-lectura "$T/merges"
   R="$(node "$TABLERO" --dir "$T" --dry-run --json 2>/dev/null | python3 -c "
 import json,sys
 s=sys.stdin.read()
 d=json.JSONDecoder().raw_decode(s[s.index('\n{')+1:])[0]
 print(d['mejora']['revisores'].get('_error',{}).get('motivo'), '|', d['extra']['contrato_v2'].get('motivo'))")"
-  chmod 755 "$T/merges"; rm -rf "$T"
+  node "$NO_ACCESS" devolver "$T/merges" 755; rm -rf "$T"
   [[ "$R" == *"merges"*"no se puede leer"*"|"*"merges"*"no se puede leer"* ]] && ok "T42b merges/ ilegible: las dos fichas del capturador «no medido» con la carpeta" || mal "T42b: $R"
 else
   echo "  ⚠️   — T42b NO MEDIDO: como root, chmod 000 no impide leer. No es un verde."

@@ -683,7 +683,11 @@ test('SignatureQuestion_ControlChange_EmptyDiff_NoBox (T45) @fix-T-227 @story-8.
 //    de un archivo vacío): se siguen firmando como hoy.
 test('SignatureQuestion_ControlChange_ZeroLinesButDiff_StillAsks (T46) @fix-T-227 @story-8.235 @ac-2', (t) => {
   const casos = [
-    ['modo', (c, git) => { fs.chmodSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 0o755); git('add', 'scripts/ci/ctl.sh'); }, 'scripts/ci/ctl.sh'],
+    ['modo', (c, git) => {
+      fs.chmodSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 0o755); git('add', 'scripts/ci/ctl.sh');
+      // en Windows el disco no guarda el bit de ejecución y git no ve el cambio de modo: se anota en el índice
+      if (process.platform === 'win32') git('update-index', '--cacheinfo', `100755,${git('rev-parse', ':scripts/ci/ctl.sh').stdout.trim()},scripts/ci/ctl.sh`);
+    }, 'scripts/ci/ctl.sh'],
     ['renombre', (c, git) => git('mv', 'scripts/ci/ctl.sh', 'scripts/ci/otro.sh'), 'scripts/ci/otro.sh'],
     ['borrado de un vacío', (c, git) => git('rm', '-q', 'scripts/ci/vacio.sh'), 'scripts/ci/vacio.sh'],
   ];

@@ -28,6 +28,8 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SNAPSHOT = path.join(RAIZ, 'scripts', 'setup', 'harness', 'snapshot.js');
 const INSTALLER = path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh');
+// Niega la escritura también en Windows, donde chmod no la saca.
+const NA = require('./lib/no-access.js');
 
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-harness-snapshot-'));
 require('./lib/lab-guard.js').labGuard(BASE, 'harness-snapshot');
@@ -727,9 +729,11 @@ test('T55 · el aplicador deja el pre-push global del arnés, y el que la person
   assert.strictEqual(r.rc, 0, `el aplicador salió ${r.rc}: ${r.all.slice(-2000)}`);
   const placed = fs.readFileSync(path.join(r.gitHooks, 'pre-push'), 'utf8');
   assert.strictEqual(placed, fs.readFileSync(path.join(RAIZ, 'scripts', 'hooks', 'git-pre-push-global.sh'), 'utf8'), 'el pre-push global es el del arnés, byte a byte');
-  assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push')).mode & 0o111) !== 0, 'el pre-push global quedó ejecutable');
+  // Windows no tiene el bit de ejecución: ahí git corre el gancho igual, y el modo no dice nada.
+  const conBitDeEjecucion = process.platform !== 'win32';
+  if (conBitDeEjecucion) assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push')).mode & 0o111) !== 0, 'el pre-push global quedó ejecutable');
   assert.strictEqual(fs.readFileSync(path.join(r.gitHooks, 'pre-push.local'), 'utf8'), own, 'el propio sigue, como pre-push.local');
-  assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push.local')).mode & 0o111) !== 0, 'y sigue ejecutable');
+  if (conBitDeEjecucion) assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push.local')).mode & 0o111) !== 0, 'y sigue ejecutable');
   assert.match(r.all, /tu pre-push global anterior sigue corriendo desde/);
   assert.deepStrictEqual(listBak(r.gitHooks, 'pre-push'), [], 'no queda un pre-push.bak-*: el propio no se perdió, pasó a .local');
 });
@@ -860,16 +864,16 @@ test('T15 Close_CannotClose_SaysSo @story-8.224 @ac-1 — close con el manifiest
   assert.strictEqual(S.close(broken.dir, { closedBy: 'failed', log: (l) => said.push(l) }), null);
   assert.ok(said.some((l) => l.includes(nameOf(broken.dir)) && /no pude/.test(l)), `close no dijo que no pudo cerrar ${nameOf(broken.dir)}: ${JSON.stringify(said)}`);
   // (b) closeOlder: la vieja abierta está en una carpeta que no se deja escribir
-  if (typeof process.getuid === 'function' && process.getuid() === 0) return;   // root escribe igual: no se puede medir
+  if (!NA.frenan()) return;   // root escribe igual: no se puede medir
   write(settings, '{"v":1}\n');
   const old = S.take({ home, env: {}, tree, reason: 'update', now: now() });
   write(settings, '{"v":2}\n');
   const later = S.take({ home, env: {}, tree, reason: 'startup', force: true, now: now() });
-  fs.chmodSync(old.dir, 0o555);
+  NA.sinEscritura(old.dir);
   const said2 = [];
   try {
     assert.doesNotThrow(() => S.finish(later.dir, { home, env: {}, closedBy: 'startup', older: true, log: (l) => said2.push(l) }));
-  } finally { fs.chmodSync(old.dir, 0o755); }
+  } finally { NA.devolver(old.dir, 0o755); }
   assert.strictEqual(manifestOf(old.dir).open, true, 'la vieja se cerró aunque su carpeta no se dejaba escribir');
   assert.ok(said2.some((l) => l.includes(nameOf(old.dir)) && /sigue abierta/.test(l)), `closeOlder no dijo que ${nameOf(old.dir)} sigue abierta: ${JSON.stringify(said2)}`);
 });

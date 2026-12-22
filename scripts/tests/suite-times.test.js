@@ -28,6 +28,7 @@ const RUNNER = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'ru
 const CLI = path.join(ROOT, 'scripts', 'tools', 'suite-times.js');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
 const lib = () => require(LIB);
+const NA = require('./lib/no-access.js');
 
 // Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
 const creadas = [];
@@ -114,9 +115,9 @@ test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa
   //    anotar nada (o anotar la que estaba corriendo).
   const t = toy([{ name: 'a.test.js', body: 'process.exit(0)' }]);
   const ro = tmp('suite-times-ro-');
-  fs.chmodSync(ro, 0o500);
+  NA.sinEscritura(ro);
   const r = runGate(t, { TYCON_SUITE_TIMES: path.join(ro, 'x', 'suite-times.jsonl') });
-  fs.chmodSync(ro, 0o700);
+  NA.devolver(ro, 0o700);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /no pude anotar los tiempos/);
 
@@ -489,10 +490,10 @@ test('T13 Repeats_NoLogOrNoRuns_Exit3 @story-8.297 @ac-11 — sin registro, ileg
   const dir = tmp('suite-times-sin-');
   const ilegible = path.join(dir, 'gates.log');
   fs.writeFileSync(ilegible, `${JSON.stringify(run(local(10, 9), 's1', '8.1', 'entera', 'x', 5))}\n`);
-  fs.chmodSync(ilegible, 0o000);
-  t.after(() => fs.chmodSync(ilegible, 0o644));
+  NA.sinLectura(ilegible);
+  t.after(() => NA.devolver(ilegible));
   // como root el archivo sin permisos se lee igual: ese caso no se puede armar, los otros sí
-  const root = typeof process.getuid === 'function' && process.getuid() === 0;
+  const root = !NA.frenan();
   const fuera = gatesLog([run(local(10, 9), 's1', '8.1', 'entera', 'x', 5)]);
   for (const args of [['--log', path.join(dir, 'no-existe.log')], ...(root ? [] : [['--log', ilegible]]), ['--log', fuera, '--since', '2026-11-20']]) {
     const r = cli('repeats', ...args);

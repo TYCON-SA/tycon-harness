@@ -30,6 +30,8 @@ HOME="$(mktemp -d)"; export HOME
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RECOLECTOR="${RAIZ}/scripts/metrics/collect-findings.js"
+# Niega la lectura de una carpeta también en Windows, donde chmod no la saca.
+NO_ACCESS="${RAIZ}/scripts/tests/lib/no-access.js"
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
@@ -342,10 +344,11 @@ repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[{"rule
 repo "${C}/raiz/repoB"; corrida "${C}/raiz/repoB" "1.2-20260902T090000" '[]'
 corrida "${C}/raiz/repoB" "1.3-20260903T090000" '[]'
 mkdir -p "${C}/raiz/grupo-cerrado/repoC/.git"
-chmod 000 "${C}/raiz/grupo-cerrado"                                   # un subárbol ilegible
-chmod 000 "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" # una corrida ilegible
+node "${NO_ACCESS}" sin-lectura "${C}/raiz/grupo-cerrado"                                   # un subárbol ilegible
+node "${NO_ACCESS}" sin-lectura "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" # una corrida ilegible
 recolectar "${C}" --json; RC=$?
-chmod 755 "${C}/raiz/grupo-cerrado" "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000"
+node "${NO_ACCESS}" devolver "${C}/raiz/grupo-cerrado" 755
+node "${NO_ACCESS}" devolver "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" 755
 CI="$(jq_out carpetas_ilegibles)"
 [ "${RC}" = "0" ] && [ "${CI}" = "2" ] && ok "T9 el subárbol y la ejecución ilegibles se cuentan (2)" \
   || mal "T9 rc=${RC} carpetas_ilegibles=${CI} — rojo previo: desaparecían sin sumar a nada"
@@ -594,9 +597,9 @@ TYCON_REPOS_ROOT="${C}/no-existe" TYCON_FINDINGS_OUTPUT="${C}/gates.log" TYCON_T
 # ── T26 · un enlace y una carpeta de último nivel ilegible se cuentan ────────────────────────────
 C="$(nuevo t26)"; repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[]'
 ln -s "${C}/raiz/repoA" "${C}/raiz/enlace"
-mkdir -p "${C}/raiz/Cont/Dos/.git"; chmod 000 "${C}/raiz/Cont/Dos"
+mkdir -p "${C}/raiz/Cont/Dos/.git"; node "${NO_ACCESS}" sin-lectura "${C}/raiz/Cont/Dos"
 recolectar "${C}" --json; RC=$?
-chmod 755 "${C}/raiz/Cont/Dos"
+node "${NO_ACCESS}" devolver "${C}/raiz/Cont/Dos" 755
 [ "$(jq_out enlaces_salteados)" = "1" ] && [ "$(jq_out carpetas_ilegibles)" = "1" ] && [ "$(jq_out repos)" = "1" ] \
   && ok "T26 el enlace se saltea y se cuenta; la carpeta de nivel 2 ilegible se cuenta" \
   || mal "T26 enlaces=$(jq_out enlaces_salteados) ilegibles=$(jq_out carpetas_ilegibles) repos=$(jq_out repos) — rojo previo: desaparecían sin sumar"

@@ -32,6 +32,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const MOD = path.resolve(__dirname, '..', 'metrics', 'agents-per-run.js');
+// niega la lectura también en Windows, donde chmod no se la saca a una carpeta; ahí el error llega como EPERM
+const NA = require('./lib/no-access.js');
+const SIN_PERMISO = /^(EACCES|EPERM)$/;
 const CONVERSATION_TEXT = 'TEXTO-DE-CONVERSACION-QUE-NO-SALE';
 
 let n = 0;
@@ -286,20 +289,20 @@ t('T11b AdversarialPass_FromWorkflowRunId: el pase es el último runId; los otro
   // la carpeta de workflows de la sesión del pase que no se puede leer: el pase lo dice con su código
   const wfLocked = path.join(s9, 'workflows');
   writeDump(other.historyDir, { story: '1.1', sid: 's1', startedAt: '2026-10-20T10:00:00.000Z', archivedAt: '2026-10-20T12:00:00.000Z', runId: 'wf-9', passSid: 's9' });
-  fs.chmodSync(wfLocked, 0o000);
+  NA.sinLectura(wfLocked);
   try {
-    assert.match(measure(other).runs[0].adversarial.reason, /no se pudo leer la carpeta de workflows \(EACCES\)/);
+    assert.match(measure(other).runs[0].adversarial.reason, /no se pudo leer la carpeta de workflows \((EACCES|EPERM)\)/);
   } finally {
-    fs.chmodSync(wfLocked, 0o755);
+    NA.devolver(wfLocked, 0o755);
   }
   const locked = path.join(sc.s1, 'subagents', 'workflows', 'wf-1');
-  fs.chmodSync(locked, 0o000);
+  NA.sinLectura(locked);
   try {
     const lr = measure(sc);
-    assert.ok(lr.readErrors.some((e) => e.where === 'subagents' && e.name === 'wf-1' && e.reason === 'EACCES'));
-    assert.match(lr.runs[0].adversarial.reason, /agentCount o totalTokens.*EACCES/);
+    assert.ok(lr.readErrors.some((e) => e.where === 'subagents' && e.name === 'wf-1' && SIN_PERMISO.test(e.reason)));
+    assert.match(lr.runs[0].adversarial.reason, /agentCount o totalTokens.*(EACCES|EPERM)/);
   } finally {
-    fs.chmodSync(locked, 0o755);
+    NA.devolver(locked, 0o755);
   }
 });
 
@@ -386,8 +389,8 @@ function overlapsAndUnreadable() {
   // una carpeta que no se puede leer no es «no hay»
   if (typeof process.getuid === 'function' && process.getuid() === 0) return;
   const project = path.join(sc.projectsDir, '-proyecto-falso');
-  fs.chmodSync(project, 0o000);
-  fs.chmodSync(sc.historyDir, 0o000);
+  NA.sinLectura(project);
+  NA.sinLectura(sc.historyDir);
   try {
     r = measure(sc, { session: null, all: true });
     assert.ok(r.readErrors.some((e) => e.where === 'project' && /EACCES|EPERM/.test(e.reason)), 'el proyecto ilegible se dice');
@@ -397,8 +400,8 @@ function overlapsAndUnreadable() {
     assert.strictEqual(lost.status, 1);
     assert.match(lost.stderr, /no se pudo leer: project/, 'el «no se encontró» dice qué no se pudo leer');
   } finally {
-    fs.chmodSync(project, 0o755);
-    fs.chmodSync(sc.historyDir, 0o755);
+    NA.devolver(project, 0o755);
+    NA.devolver(sc.historyDir, 0o755);
   }
 }
 
@@ -454,28 +457,28 @@ function edgesOfTheRun() {
   // una carpeta de sesión sin permiso no desaparece: se dice con su código
   const closed = path.join(sc.projectsDir, '-proyecto-falso', 's-cerrada');
   fs.mkdirSync(path.join(closed, 'subagents'), { recursive: true });
-  fs.chmodSync(closed, 0o000);
+  NA.sinLectura(closed);
   try {
-    assert.ok(measure(sc, { session: null, all: true }).readErrors.some((e) => e.where === 'session' && e.name === 's-cerrada' && e.reason === 'EACCES'));
+    assert.ok(measure(sc, { session: null, all: true }).readErrors.some((e) => e.where === 'session' && e.name === 's-cerrada' && SIN_PERMISO.test(e.reason)));
   } finally {
-    fs.chmodSync(closed, 0o755);
+    NA.devolver(closed, 0o755);
   }
   // la carpeta de agentes de la sesión que no se puede leer: la ejecución no se mide, con su código
   const s1sub = path.join(sc.s1, 'subagents');
-  fs.chmodSync(s1sub, 0o000);
+  NA.sinLectura(s1sub);
   try {
     const u = measure(sc).unmeasuredRuns.find((x) => x.story === '1.1');
     assert.ok(u, 'la ejecución queda a la vista');
-    assert.match(u.reason, /no se pudo leer la carpeta de agentes \(EACCES\)/);
+    assert.match(u.reason, /no se pudo leer la carpeta de agentes \((EACCES|EPERM)\)/);
   } finally {
-    fs.chmodSync(s1sub, 0o755);
+    NA.devolver(s1sub, 0o755);
   }
   const meta = path.join(sc.s1, 'subagents', 'agent-help.meta.json');
-  fs.chmodSync(meta, 0o000);
+  NA.sinLectura(meta);
   try {
     assert.strictEqual(measure(sc).runs[0].agents.find((a) => a.id === 'help').type, '(meta ilegible)');
   } finally {
-    fs.chmodSync(meta, 0o644);
+    NA.devolver(meta, 0o644);
   }
 }
 
@@ -615,12 +618,12 @@ t('T14 ReadsOnlyUsageFields: la salida no trae ningún texto de conversación', 
     fs.mkdirSync(path.join(markSession, 'subagents'), { recursive: true });
     fs.mkdirSync(path.join(markSession, 'workflows'));
     locked.push(markProject, path.join(markSession, 'subagents'), path.join(markSession, 'workflows'));
-    for (const d of locked) fs.chmodSync(d, 0o000);
+    for (const d of locked) NA.sinLectura(d);
   }
   try {
     readsOnlyUsage(sc, locked.length > 0);
   } finally {
-    for (const d of locked) fs.chmodSync(d, 0o755);
+    for (const d of locked) NA.devolver(d, 0o755);
   }
 });
 

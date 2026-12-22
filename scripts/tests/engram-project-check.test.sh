@@ -10,6 +10,8 @@
 # Correr: bash scripts/tests/engram-project-check.test.sh
 set -uo pipefail
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/setup/check-engram-project.sh"
+# Niega la escritura de una carpeta también en Windows, donde chmod no la saca.
+NO_ACCESS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/no-access.js"
 fallos=0
 check() { # check <nombre> <esperado> <obtenido>
   if [ "$2" = "$3" ]; then echo "✅ $1"; else echo "❌ $1 — esperaba [$2], obtuvo [$3]"; fallos=$((fallos+1)); fi
@@ -128,10 +130,10 @@ out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
 check "dentro de un repo: sin aviso" "" "$out"; check "dentro de un repo: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
 
 # 18. La madre no deja escribir → avisa, --strict sale 1 y no queda ningún temporal.
-r="$(madre)"; chmod 555 "$r"
+r="$(madre)"; node "$NO_ACCESS" sin-escritura "$r"
 out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
-chmod 755 "$r"
-if [ "$(id -u)" != "0" ]; then
+node "$NO_ACCESS" devolver "$r" 755
+if node "$NO_ACCESS" frenan; then
   check "sin permiso: exit 1 en --strict" 1 "$rc"; contiene "sin permiso: lo dice" "No pude escribir" "$out"
   check "sin permiso: sin temporales" "" "$(ls -A "$r" | grep -F .engram)"
 fi

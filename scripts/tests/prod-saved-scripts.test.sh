@@ -26,6 +26,8 @@
 # Correr: bash scripts/tests/prod-saved-scripts.test.sh
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de un archivo
+NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 PUERTA_REPO="$AQUI/scripts/production/tycon-prod-sql"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -62,7 +64,8 @@ if [ -z "$FUERA" ]; then
   echo "⏭ prod-saved: NO MEDIDO — no encontré una carpeta que el freno no tome por temporal (ni la copia del repo ni el HOME)."
   exit 3
 fi
-trap 'chmod -R u+r "$TMP" "$FUERA" 2>/dev/null; rm -rf "$TMP" "$FUERA"' EXIT
+# los dos guiones sin lectura se devuelven antes de borrar: en Windows el chmod no saca lo que negó icacls
+trap 'node "$NO_ACCESS" devolver "$FUERA/juguete/scripts/cerrado.sh" 2>/dev/null; node "$NO_ACCESS" devolver "$TMP/cerrado-temporal.sh" 2>/dev/null; chmod -R u+r "$TMP" "$FUERA" 2>/dev/null; rm -rf "$TMP" "$FUERA"' EXIT
 CASA="$TMP/casa"; REPOS="$TMP/repos"; JUG="$FUERA/juguete"
 mkdir -p "$CASA/.claude/.tycon-pipeline" "$REPOS/backend-acme/.tycon" "$JUG/scripts" "$JUG/sub/dir"
 ( cd "$REPOS/backend-acme" && git init -q . ) >/dev/null 2>&1
@@ -129,7 +132,7 @@ mk sh-call-llave "X := \${call shell,$LEE_CLAVE}\nnada:\n\t@true\n"
 printf 'leer:\n\t@%s\n\ncompilar:\n\techo compilando\n\ndelega: ayuda\n\techo listo\n\nayuda:\n\t-%s\n' "$LEE_CLAVE" "$LEE_CLAVE" > "$JUG/Makefile"
 # lo que no se puede mirar: más grande que el tope (64 KB) y sin permiso de lectura
 { printf '#!/usr/bin/env bash\n%s\n' "$LEE_CLAVE"; head -c 70000 /dev/zero | tr '\0' '#'; printf '\n'; } > "$JUG/scripts/grande.sh"
-cp "$JUG/scripts/leer.sh" "$JUG/scripts/cerrado.sh"; chmod 000 "$JUG/scripts/cerrado.sh"
+cp "$JUG/scripts/leer.sh" "$JUG/scripts/cerrado.sh"; node "$NO_ACCESS" sin-lectura "$JUG/scripts/cerrado.sh"
 
 REGISTRO="$CASA/.claude/.tycon-pipeline/production.log"
 corre(){ # $1 = comando, corrido desde el repo de juguete; imprime el exit code
@@ -270,7 +273,7 @@ n="$(grep -c '"tipo":"no-mirado"' "$REGISTRO" 2>/dev/null)"
 if [ "${n:-0}" = 2 ]; then ok "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · las dos quedan como «no-mirado»"
 else no "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · el registro: $(tr '\n' ' ' < "$REGISTRO" | head -c 300)"; fi
 : > "$REGISTRO"
-cp "$JUG/scripts/leer.sh" "$TMP/cerrado-temporal.sh"; chmod 000 "$TMP/cerrado-temporal.sh"
+cp "$JUG/scripts/leer.sh" "$TMP/cerrado-temporal.sh"; node "$NO_ACCESS" sin-lectura "$TMP/cerrado-temporal.sh"
 pasa "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · un guion temporal sin permiso de lectura pasa" "bash $TMP/cerrado-temporal.sh"
 if grep -q 'cerrado-temporal' "$REGISTRO" && grep -q 'sin permiso de lectura' "$REGISTRO"; then ok "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · y queda como «no-mirado»"
 else no "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · sin anotar: $(head -c 200 "$REGISTRO")"; fi

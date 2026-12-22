@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const NA = require('./lib/no-access.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'pipelines', 'operations');
@@ -1191,12 +1192,13 @@ test('TeamRepos_DistintoDelPerfil_Avisa: iguales, nada; distintos, las claves si
     fs.mkdirSync(path.dirname(viejo), { recursive: true });
     fs.writeFileSync(viejo, '{ a medias');
     // la carpeta de sólo lectura: el viejo no se puede sacar ni pisar
-    fs.chmodSync(path.dirname(viejo), 0o555);
+    NA.sinEscritura(path.dirname(viejo));
     const { body } = namedStep(model, 'El perfil de la organización y su team-repos.json', { 'Build.SourcesDirectory': lab.job, 'Agent.TempDirectory': lab.tmp, 'System.AccessToken': 'token-de-prueba' });
     const s = spawnSync('bash', ['-c', body], { cwd: lab.job, env: cleanEnv(lab.env), encoding: 'utf8' });
-    fs.chmodSync(path.dirname(viejo), 0o755);
+    NA.devolver(path.dirname(viejo));
     assert.strictEqual(s.status, 0, `${model}: ${s.stdout}${s.stderr}`);
-    assert.match(s.stdout, /task\.logissue type=warning\]no pude dejar el perfil en [^\n]*: EACCES$/m, `${model}: lo dice, con el código`);
+    // en Windows el acceso negado llega como EPERM
+    assert.match(s.stdout, /task\.logissue type=warning\]no pude dejar el perfil en [^\n]*: (?:EACCES|EPERM)$/m, `${model}: lo dice, con el código`);
     assert.doesNotMatch(s.stdout, /variable=TEAM_PROFILE/, `${model}: no anuncia el que no pudo escribir`);
   }
 });
@@ -1580,10 +1582,10 @@ test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependen
   if (COMO_ROOT) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_COMO_ROOT}`);
   else {
     // la carpeta de sólo lectura: el viejo no se puede sacar ni pisar
-    fs.chmodSync(path.dirname(viejo), 0o555);
+    NA.sinEscritura(path.dirname(viejo));
     const body = stepScript(M, PASO, { 'Build.SourcesDirectory': lab.job, 'Agent.TempDirectory': lab.tmp });
     const s = spawnSync('bash', ['-c', body], { cwd: lab.job, env: cleanEnv(lab.env), encoding: 'utf8' });
-    fs.chmodSync(path.dirname(viejo), 0o755);
+    NA.devolver(path.dirname(viejo));
     assert.strictEqual(s.status, 0, `${s.stdout}${s.stderr}`);
     assert.doesNotMatch(s.stdout, /variable=TEAM_REPOS_PROFILE/, 'no anuncia el que no pudo escribir');
     assert.match(s.stdout, /task\.logissue type=warning\]no pude dejar el perfil en /, 'y lo dice');

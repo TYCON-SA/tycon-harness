@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 
 const R = require(path.join(__dirname, '..', 'lib', 'resumed-sessions.js'));
+const NA = require('./lib/no-access.js');
 
 const estado = () => fs.mkdtempSync(path.join(os.tmpdir(), 'resumed-'));
 
@@ -103,8 +104,14 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
   try {
     assert.deepStrictEqual([...R.leer(dir)], [], 'sin archivo, ninguna');
     assert.strictEqual(R.leer(dir).problema, undefined, 'sin archivo no hay problema');
-    // el registro es una carpeta: está, y no se lee
-    fs.mkdirSync(path.join(dir, 'coordination', 'resumed.jsonl'), { recursive: true });
+    // el registro está y no se deja leer; con root, que lee igual, una carpeta en su lugar (en Windows una carpeta se
+    // abre y se lee vacía: no sirve para esto)
+    const registro = path.join(dir, 'coordination', 'resumed.jsonl');
+    if (NA.frenan()) {
+      fs.mkdirSync(path.dirname(registro), { recursive: true });
+      fs.writeFileSync(registro, `${JSON.stringify({ de: 'S1', a: 'S2' })}\n`);
+      NA.sinLectura(registro);
+    } else fs.mkdirSync(registro, { recursive: true });
     const filas = R.leer(dir);
     assert.strictEqual(filas.length, 0);
     assert.match(String(filas.problema), /no pude leer el registro de retomadas/);
@@ -118,7 +125,10 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
     assert.match(JSON.parse(fs.readFileSync(path.join(dir, 'adhoc', 'S2.json.toma-negada'), 'utf8')).motivo, /no pude leer el registro de retomadas/);
     const negadas = fs.readFileSync(path.join(dir, 'adhoc.log'), 'utf8').split('\n').filter((l) => l.includes('ADHOC_TAKE_REFUSED'));
     assert.strictEqual(negadas.length, 1, 'una vez, no en cada lectura');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    NA.devolver(path.join(dir, 'coordination', 'resumed.jsonl'));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 @ac-10', (t) => {

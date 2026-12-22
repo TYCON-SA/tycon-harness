@@ -29,6 +29,8 @@ set -uo pipefail
 # rojo. Los comandos medidos corren con `env -i`; el único que hereda el ambiente es `estado`, que la saca.
 export TYCON_HOME="/una/casa/heredada/que/ningun/caso/tiene/que/usar"
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura ni la escritura de una carpeta
+NA="$TCG/scripts/tests/lib/no-access.js"
 fallos=0
 ok()  { echo "✅ $1"; }
 bad() { echo "❌ $1 — $2"; fallos=$((fallos+1)); }
@@ -226,9 +228,9 @@ else bad "T11 (d) resumen con dos lugares" "rc=$RC $(echo "$SAL" | tail -4 | tr 
 if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T11 (e) descartados ilegible: NO MEDIDO — como root los permisos no impiden leer"; else
   A=$(arbol t11e sobrante); casa casa-t11e; B=$(modelo t11e dos-cubiertas)
   decidido_aprobado "$CASA"
-  mkdir -p "$A/inbox/instincts/descartados"; chmod 000 "$A/inbox/instincts/descartados"
+  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura "$A/inbox/instincts/descartados"
   observar "$A" "$H" "$B"
-  chmod 755 "$A/inbox/instincts/descartados"
+  node "$NA" devolver "$A/inbox/instincts/descartados"
   if [ "$RC" = 0 ] && grep -F "no pude leer inbox/instincts/descartados" "$LAB/t11e.log" | grep -F "contador" >/dev/null \
     && [ "$(grep -c "no pude leer inbox/instincts/descartados" "$LAB/t11e.log")" = 1 ] \
     && grep -qF 'veces_descartada: 1' "$CASA/descartados/"*"-$H_CUB.yaml" 2>/dev/null && ls "$CASA/descartados/"*"-$H_CUB2.yaml" > /dev/null 2>&1 && grep -qF "Done." "$LAB/t11e.log"; then
@@ -239,9 +241,9 @@ fi
 if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T11 (g) decididos ilegibles: NO MEDIDO — como root los permisos no impiden leer"; else
   A=$(arbol t11g sobrante); casa casa-t11g; B=$(modelo t11g nueva)
   instinto "$A/inbox/instincts/promoted/20260902-y-$H_NUEVA.yaml" "$T_NUEVA" "hash: $H_NUEVA"
-  chmod 000 "$A/inbox/instincts/promoted"
+  node "$NA" sin-lectura "$A/inbox/instincts/promoted"
   observar "$A" "$H" "$B"
-  chmod 755 "$A/inbox/instincts/promoted"
+  node "$NA" devolver "$A/inbox/instincts/promoted"
   if [ "$RC" = 0 ] && grep -F "no pude leer inbox/instincts/promoted" "$LAB/t11g.log" | grep -F "puede volver a proponerse" >/dev/null \
     && [ "$(grep -c "no pude leer inbox/instincts/promoted" "$LAB/t11g.log")" = 1 ] && ls "$CASA/pending/"*"-$H_NUEVA.yaml" > /dev/null 2>&1; then
     ok "T11 (g) con las aprobadas de un lugar de lectura ilegibles, el observador lo dice una vez (puede volver a proponerse) y sigue"
@@ -308,21 +310,21 @@ if [ "$RC" = 0 ] && echo "$SAL" | grep -F "$CASA" | grep -E '^\* .*pending 2 · 
 else bad "T12 status" "rc=$RC $(echo "$SAL" | tr '\n' '|' | cut -c1-500)"; fi
 # una carpeta de pendientes que EXISTE y no se deja leer no es «no hay pendientes»: list lo dice y status pone «?»
 if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T12 carpeta ilegible: NO MEDIDO — como root los permisos no impiden leer"; else
-  chmod 000 "$A/inbox/instincts/pending"
+  node "$NA" sin-lectura "$A/inbox/instincts/pending"
   revisar "$A" "$H" list; L_SAL="$SAL"; L_RC=$RC
   revisar "$A" "$H" status
-  chmod 755 "$A/inbox/instincts/pending"
+  node "$NA" devolver "$A/inbox/instincts/pending"
   if [ "$L_RC" = 0 ] && echo "$L_SAL" | grep -F "no pude leer inbox/instincts/pending" >/dev/null && echo "$L_SAL" | grep -F "MARCA-DE-LA-CASA" >/dev/null \
     && [ "$RC" = 0 ] && echo "$SAL" | grep -F "inbox/instincts — " | grep -v "$CASA" | grep -F "pending ? ·" >/dev/null && echo "$SAL" | grep -F "? = esa carpeta existe y no la pude leer" >/dev/null; then
     ok "T12 una carpeta de pendientes ilegible se dice: list avisa (y muestra lo de la casa) y status pone «?» en vez de 0"
   else bad "T12 carpeta ilegible" "list rc=$L_RC [$(echo "$L_SAL" | grep -c 'no pude leer')] status=[$(echo "$SAL" | tr '\n' '|' | cut -c1-400)]"; fi
   # lo mismo para los demás comandos que leen: show y approve avisan y dicen «no encontrado», sin traza; y el resumen
   # de descartadas de list avisa su carpeta ilegible
-  mkdir -p "$A/inbox/instincts/descartados"; chmod 000 "$A/inbox/instincts/pending" "$A/inbox/instincts/descartados"
+  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura "$A/inbox/instincts/pending"; node "$NA" sin-lectura "$A/inbox/instincts/descartados"
   revisar "$A" "$H" show b1b1b1b1b1; S_SAL="$SAL"; S_RC=$RC
   revisar "$A" "$H" approve b1b1b1b1b1; A_SAL="$SAL"; A_RC=$RC
   revisar "$A" "$H" list
-  chmod 755 "$A/inbox/instincts/pending" "$A/inbox/instincts/descartados"; rmdir "$A/inbox/instincts/descartados"
+  node "$NA" devolver "$A/inbox/instincts/pending"; node "$NA" devolver "$A/inbox/instincts/descartados"; rmdir "$A/inbox/instincts/descartados"
   if [ "$S_RC" = 1 ] && echo "$S_SAL" | grep -F "no pude leer inbox/instincts/pending" >/dev/null && echo "$S_SAL" | grep -F "no encontrado" >/dev/null && ! echo "$S_SAL" | grep -E '^\s+at ' >/dev/null \
     && [ "$A_RC" = 1 ] && echo "$A_SAL" | grep -F "no pude leer inbox/instincts/pending" >/dev/null && ! echo "$A_SAL" | grep -E '^\s+at ' >/dev/null \
     && [ -f "$A/inbox/instincts/pending/20261001-arbol-b1b1b1b1b1.yaml" ] && echo "$SAL" | grep -F "no pude leer inbox/instincts/descartados" >/dev/null; then
@@ -402,18 +404,18 @@ else bad "T13 hash repetido" "rc=$RC $(echo "$SAL" | grep -i 'copia' | head -2 |
 if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T13 borrado que falla: NO MEDIDO — como root los permisos no impiden borrar"; else
   A=$(arbol t13-borrado); casa casa-t13-borrado
   instinto "$CASA/pending/20261005-bo-b8b8b8b8b8.yaml" "MARCA-SIN-BORRAR" "hash: b8b8b8b8b8" "engram_promoted: false"
-  mkdir -p "$CASA/promoted"; chmod 555 "$CASA/pending"
+  mkdir -p "$CASA/promoted"; node "$NA" sin-escritura "$CASA/pending"
   revisar "$A" "$H" approve b8b8b8b8b8
-  chmod 755 "$CASA/pending"
+  node "$NA" devolver "$CASA/pending"
   if [ "$RC" = 0 ] && [ -f "$CASA/promoted/20261005-bo-b8b8b8b8b8.yaml" ] && echo "$SAL" | grep -F "no pude borrar" >/dev/null \
     && echo "$SAL" | grep -F "Borrala a mano" >/dev/null && echo "$SAL" | grep -F 'topic_key: "instinct-b8b8b8b8b8"' >/dev/null && ! echo "$SAL" | grep -E '^\s+at ' >/dev/null; then
     ok "T13 si la pendiente no se puede borrar, la aprobación queda escrita, se dice y la memoria a guardar sale igual (sin traza)"
   else bad "T13 borrado que falla" "rc=$RC $(echo "$SAL" | head -6 | tr '\n' '|' | cut -c1-400)"; fi
   # y lo mismo al rechazar
   instinto "$CASA/pending/20261006-re-c9c9c9c9c9.yaml" "MARCA-SIN-BORRAR-AL-RECHAZAR" "hash: c9c9c9c9c9"
-  mkdir -p "$CASA/archived"; chmod 555 "$CASA/pending"
+  mkdir -p "$CASA/archived"; node "$NA" sin-escritura "$CASA/pending"
   revisar "$A" "$H" reject c9c9c9c9c9 --reason "prueba"
-  chmod 755 "$CASA/pending"
+  node "$NA" devolver "$CASA/pending"
   if [ "$RC" = 0 ] && grep -qF 'rejection_reason: "prueba"' "$CASA/archived/20261006-re-c9c9c9c9c9.yaml" 2>/dev/null && echo "$SAL" | grep -F "no pude borrar" >/dev/null \
     && echo "$SAL" | grep -F "Borrala a mano" >/dev/null && ! echo "$SAL" | grep -E '^\s+at ' >/dev/null; then
     ok "T13 lo mismo al rechazar: el rechazo queda escrito con su motivo, y se dice que la pendiente no se pudo borrar"

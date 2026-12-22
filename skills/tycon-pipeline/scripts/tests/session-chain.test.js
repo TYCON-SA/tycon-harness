@@ -272,10 +272,15 @@ test('T7i CoordinadoraVivaDe_RegistroIlegible_NoSeSabe_ConfirmadaYViva_LaDa (T-8
   // la sesión terminó: no hay
   fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: 2147483646 }));
   assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null });
-  // el registro no se lee: no se sabe
-  fs.rmSync(path.join(estado, 'gates.log'));
-  fs.mkdirSync(path.join(estado, 'gates.log'));
-  assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+  // el registro no se lee: no se sabe. Con root, que lee igual, una carpeta en su lugar (en Windows una carpeta se abre
+  // y se lee vacía: no sirve para esto)
+  const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
+  const registro = path.join(estado, 'gates.log');
+  if (NA.frenan()) NA.sinLectura(registro);
+  else { fs.rmSync(registro); fs.mkdirSync(registro); }
+  try {
+    assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+  } finally { if (NA.frenan()) NA.devolver(registro); }
 });
 
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────

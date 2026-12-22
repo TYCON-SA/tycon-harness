@@ -25,6 +25,7 @@ const RAIZ = path.resolve(SKILL, '..', '..');
 const GUION = path.join(SKILL, 'scripts', 'story-without-bmad.js');
 const LINT = path.join(RAIZ, 'scripts', 'lib', 'lint-story-frontmatter.js');
 const DISCOVERY = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js');
+const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
 const STATE_DIR = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `historia-${p}-`));
@@ -577,17 +578,17 @@ test('T35 Write_OtroLugar_Sale2: no escribe acá si las historias están en el r
 });
 
 test('T36 Mode_CarpetaIlegible_LoDice: un lugar cuyas historias no se pueden leer se nombra, no se cuenta como vacío', (t) => {
-  if (process.getuid && process.getuid() === 0) return t.skip('como root los permisos no frenan la lectura');
+  if (!NA.frenan()) return t.skip('como root los permisos no frenan la lectura');
   const prod = producto();
   const proj = repoDe(prod, 'Project', { historias: ['1.1'] });
   const back = repoDe(prod, 'Backend', { yaml: YAML_HISTORIAS('../Project') });
-  fs.chmodSync(path.join(proj, 'specs'), 0o000);
+  NA.sinLectura(path.join(proj, 'specs'));
   try {
     const r = correr(['mode', '--repo', back]);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.json.mode, 'existing');
     assert.match(r.json.message, /no pude contarlas/);
-  } finally { fs.chmodSync(path.join(proj, 'specs'), 0o755); }
+  } finally { NA.devolver(path.join(proj, 'specs')); }
 });
 
 test('T37 Mode_YamlEntreLlavesYConComillas: la forma que sugiere el mensaje también se lee', () => {
@@ -602,16 +603,16 @@ test('T37 Mode_YamlEntreLlavesYConComillas: la forma que sugiere el mensaje tamb
 });
 
 test('T38 Mode_YamlIlegible_Sale2: un advisors.yaml que existe y no se lee no se toma por «sin declaración»', (t) => {
-  if (process.getuid && process.getuid() === 0) return t.skip('como root los permisos no frenan la lectura');
+  if (!NA.frenan()) return t.skip('como root los permisos no frenan la lectura');
   const back = repoDe(producto(), 'Backend', { yaml: YAML_HISTORIAS('../Project') });
   const f = path.join(back, '.tycon', 'advisors.yaml');
-  fs.chmodSync(f, 0o000);
+  NA.sinLectura(f);
   try {
     const r = correr(['mode', '--repo', back]);
     assert.strictEqual(r.status, 2, r.stdout);
     assert.match(r.stderr, /no pude leer/);
     assert.doesNotMatch(r.stdout, /first-time/);
-  } finally { fs.chmodSync(f, 0o644); }
+  } finally { NA.devolver(f); }
 });
 
 test('T39 Mode_RutaDeclaradaAfuera_Sale2: el repo declarado tiene que estar al lado, no en cualquier carpeta', () => {

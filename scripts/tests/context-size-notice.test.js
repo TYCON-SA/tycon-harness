@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const NA = require('./lib/no-access.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'context-size-notice.js');
@@ -139,8 +140,12 @@ test('ContextNotice_MachineOverOrg_BadValueSaid @story-7.54 @ac-3 — la máquin
 test('ContextNotice_Unreadable_SaysNotMeasured @story-7.54 @ac-4 — lo que no se puede medir se dice, sin inventar; sale 0', () => {
   // 🔴 rojo: inventa un número, calla, o frena el mensaje.
   const home = tmp('ctx-home-');
-  const carpeta = tmp('ctx-t4dir-');
-  const noLee = correr(prompt('t4-a', carpeta), { home });
+  // un transcript que está y no se deja leer; con root, que lee igual, una carpeta en su lugar (en Windows una carpeta
+  // se abre y se lee vacía: no sirve para esto)
+  const ilegible = NA.frenan() ? transcript(tmp('ctx-t4a-'), [pedido(), turno(310000)]) : tmp('ctx-t4dir-');
+  if (NA.frenan()) NA.sinLectura(ilegible);
+  let noLee;
+  try { noLee = correr(prompt('t4-a', ilegible), { home }); } finally { if (NA.frenan()) NA.devolver(ilegible); }
   assert.strictEqual(noLee.code, 0, noLee.err);
   assert.match(noLee.out, /no pude medir/);
   const sinUsage = transcript(tmp('ctx-t4b-'), [pedido(), JSON.stringify({ type: 'assistant', timestamp: VIEJO, message: { role: 'assistant', content: [] } })]);

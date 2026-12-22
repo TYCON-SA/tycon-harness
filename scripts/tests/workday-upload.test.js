@@ -27,6 +27,7 @@ const WT = path.join(ROOT, 'scripts', 'lib', 'worked-time.js');
 const WU = path.join(ROOT, 'scripts', 'metrics', 'workday-upload.js');
 const UPLOAD = path.join(ROOT, 'scripts', 'metrics', 'upload-runs.js');
 const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const NA = require('./lib/no-access.js');
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const DAY = 86400000;
@@ -228,19 +229,19 @@ test('T21 Dia_ParteIlegible_NoMedidoConMotivo @story-8.209 @ac-11', () => {
   span(w, '2026-11-09', 's1', '2026-11-09 09:00', '2026-11-09 10:00');
   const spans = path.join(workedDir(w), '2026-11-09.jsonl');
   const conv = claudeConv(w, 'c21', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
-  fs.chmodSync(spans, 0o000);
+  NA.sinLectura(spans);
   try {
     prepare(w, at('2026-11-10 09:00'));
     const d = dayFile(w, '2026-11-09');
     assert.strictEqual(d.horas.medido, false);
     assert.ok(d.horas.motivo && !d.horas.motivo.includes(w.home) && !d.horas.motivo.includes('/'), d.horas.motivo);
     assert.strictEqual(d.tokens.medido, true, 'la otra parte va igual');
-  } finally { fs.chmodSync(spans, 0o600); }
+  } finally { NA.devolver(spans, 0o600); }
   const w2 = world();
   opened(w2, '2026-11-09', '2026-11-09 08:00');
   span(w2, '2026-11-09', 's1', '2026-11-09 09:00', '2026-11-09 10:00');
   const bad = claudeConv(w2, 'c21', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
-  fs.chmodSync(bad, 0o000);
+  NA.sinLectura(bad);
   try {
     prepare(w2, at('2026-11-10 09:00'));
     const d = dayFile(w2, '2026-11-09');
@@ -248,16 +249,16 @@ test('T21 Dia_ParteIlegible_NoMedidoConMotivo @story-8.209 @ac-11', () => {
     assert.ok(d.tokens.motivo && !d.tokens.motivo.includes('/'), d.tokens.motivo);
     assert.strictEqual(d.horas.medido, true);
     // los otros días que cubría la conversación rota, si se arman por otro rastro, tampoco salen medidos
-  } finally { fs.chmodSync(bad, 0o600); }
+  } finally { NA.devolver(bad, 0o600); }
   assert.ok(conv);
   const w3 = world();
   opened(w3, '2026-11-08', '2026-11-08 08:00');
   const rota = claudeConv(w3, 'c21b', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
-  fs.chmodSync(rota, 0o000);
+  NA.sinLectura(rota);
   try {
     prepare(w3, at('2026-11-10 09:00'));
     assert.strictEqual(dayFile(w3, '2026-11-08').tokens.medido, false, 'el 8 se arma por su apertura y la conversación rota lo cubría');
-  } finally { fs.chmodSync(rota, 0o600); }
+  } finally { NA.devolver(rota, 0o600); }
   // los totales guardados de Codex rotos: los tokens de Codex no se restan de otro lado, van sin medir
   const w4 = world();
   opened(w4, '2026-11-09', '2026-11-09 08:00');

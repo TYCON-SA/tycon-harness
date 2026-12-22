@@ -14,6 +14,8 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const LIB = path.join(__dirname, '..', 'lib', 'live-sessions.js');
 const LS = require(LIB);
+// niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
+const NA = require('./lib/no-access.js');
 
 const MIN = 60 * 1000;
 function toy() {
@@ -133,13 +135,13 @@ test('LS4 Unreadable_GoesToProblems @story-8.292 @ac-1 @ac-11', { skip: process.
   const checkout = repo(t, 'producto');
   marker(t, 'roto', '{ esto no es json', { name: 'roto.json' });
   const projects = path.join(t.home, '.claude', 'projects');
-  fs.chmodSync(projects, 0o000);
+  NA.sinLectura(projects);
   try {
     const r = others(t, checkout);
     assert.deepStrictEqual(r.sessions, []);
     assert.ok(r.problems.some((p) => /transcripciones/.test(p)), r.problems.join('\n'));
     assert.ok(r.problems.some((p) => /roto\.json/.test(p)), r.problems.join('\n'));
-  } finally { fs.chmodSync(projects, 0o755); }
+  } finally { NA.devolver(projects, 0o755); }
 });
 
 test('LS6 Transcript_RepoPathWithUnderscoreOrSpace_IsFound @story-8.292 @ac-1', () => {

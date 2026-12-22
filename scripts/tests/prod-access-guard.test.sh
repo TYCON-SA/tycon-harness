@@ -27,6 +27,8 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
+# niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
+NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -1001,9 +1003,9 @@ i=1; while [ "$i" -le 301 ]; do mkdir -p "$LAB/many/d$i"; i=$((i+1)); done; mkdi
 frena "8.14 FindDelete_ReposFolder_FewChildren_Blocks (control)" "find $LAB/few -name '*.json' -delete"
 frena "8.14 FindDelete_ReposFolder_Child301_Blocks" "find $LAB/many -name '*.json' -delete"
 frena_indecidible "8.14 FindDelete_ReposFolder_TooManyChildren_IsUndecidable" "find $LAB/huge -name '*.json' -delete"
-chmod 000 "$LAB/locked"
+node "$NO_ACCESS" sin-lectura "$LAB/locked"
 frena_indecidible "8.14 FindDelete_UnreadableFolder_IsUndecidable" "find $LAB/locked -name '*.json' -delete"
-chmod 755 "$LAB/locked"
+node "$NO_ACCESS" devolver "$LAB/locked"
 pasa "8.14 FindDelete_TooManyChildren_PatternCannotBeCatalog_Passes" "find $LAB/huge -name '*.log' -delete"
 pasa "8.14 FindDelete_MissingFolder_Passes" "find $LAB/no-existe -name '*.json' -delete"
 
@@ -1038,9 +1040,9 @@ frena "Caches_ForLoop_UnresolvedWords_Blocks (for d in \$(ls))" "for d in \$(ls 
 mkdir -p "$CASA/Library/Caches/proyecto/.tycon"
 frena "Caches_ForLoop_FindOverFolderWithRepo_Blocks" 'for d in Caches; do find "$HOME/Library/$d" -mindepth 1 -maxdepth 1 -exec rm -rf {} + ; done'
 rm -rf "$CASA/Library/Caches/proyecto"
-mkdir -p "$TMP/cerrada/.x"; chmod 000 "$TMP/cerrada"
+mkdir -p "$TMP/cerrada/.x"; node "$NO_ACCESS" sin-lectura "$TMP/cerrada"
 frena "Caches_DotGlob_UnreadableFolder_Blocks" "rm -rf $TMP/cerrada/.[!.]*"
-chmod 755 "$TMP/cerrada"
+node "$NO_ACCESS" devolver "$TMP/cerrada"
 
 # (4b) Con la carpeta de trabajo en la raíz del pipeline: `sed` sin -i no escribe sus archivos, y lo que un intérprete
 # recibe de una variable o sustitución sin resolver es dato de su programa (el programa calcula qué abre).

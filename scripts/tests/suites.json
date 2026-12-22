@@ -6812,6 +6812,12 @@
       "requiere": []
     },
     {
+      "__nota": "épica 11 (Windows): el ayudante que les saca la lectura o la escritura a un archivo o una carpeta en las pruebas (scripts/tests/lib/no-access.js) — chmod en Mac y Linux, la lista de permisos (icacls) en Windows, donde chmod no saca la lectura; frena de verdad desde node y desde el bash, y devolverla la devuelve. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/no-access.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los frenos de Codex en Windows: el lanzador que falla cerrado, la forma escrita en hooks.json, la medición viva de la auditoría y el enchufe sin Git",
       "raiz": "arnes",
       "ruta": "tests/run-sh-hook.test.js",

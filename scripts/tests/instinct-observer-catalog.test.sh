@@ -334,9 +334,12 @@ else
   instinto "$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "MARCA-ILEGIBLE" "Totora" "hash: aaaaaaaaaa"
   instinto "$U/inbox/instincts/promoted/20260911-b-bbbbbbbbbb.yaml" "MARCA-LEGIBLE-AL-LADO" "Totora" "hash: bbbbbbbbbb"
   printf '// x.js — MARCA-CI-ILEGIBLE\n' > "$U/scripts/ci/x.js"
-  chmod 000 "$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "$U/scripts/ci/x.js" "$U/inbox/instincts/archived" "$U/home/.claude/agent-skills/agents" "$U/.githooks"
+  # la lectura se niega con el ayudante común: en Windows `chmod 000` no saca la lectura
+  ILEGIBLES=("$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "$U/scripts/ci/x.js" "$U/inbox/instincts/archived" "$U/home/.claude/agent-skills/agents" "$U/.githooks")
+  for p in "${ILEGIBLES[@]}"; do node "$TCG/scripts/tests/lib/no-access.js" sin-lectura "$p"; done
   RU="$LAB/ilegible.revision.txt"
   revision_de "$U" > "$RU" 2>"$LAB/ilegible.err"; RC=$?
+  for p in "${ILEGIBLES[@]}"; do node "$TCG/scripts/tests/lib/no-access.js" devolver "$p"; done
   if [ "$RC" = 0 ] && tiene "$RU" "hook-legible" && tiene "$RU" "MARCA-LEGIBLE-AL-LADO" && no_tiene "$RU" "MARCA-ILEGIBLE" \
     && tiene "$RU" "- x.js" && no_tiene "$RU" "MARCA-CI-ILEGIBLE" && [ ! -s "$LAB/ilegible.err" ]; then
     ok "C-17 archivos y carpetas ilegibles: no revienta y la revisión sale con lo que sí pudo leer"

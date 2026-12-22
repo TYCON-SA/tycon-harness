@@ -35,6 +35,8 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const LIB = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
 const SPANISH = path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js');
 const lib = () => require(LIB);
+// niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura ni la escritura de una carpeta
+const NA = require('./lib/no-access.js');
 
 // palabras castellanas de los ejemplos, armadas para que el freno no las vea como nombres de esta prueba
 const W = { bajar: 'baj' + 'ar', copia: 'co' + 'pia', sin: 'si' + 'n', vieja: 'vie' + 'ja', viejo: 'vie' + 'jo', limpiar: 'limp' + 'iar', todo: 'to' + 'do', nucleo: 'nuc' + 'leo', paquete: 'paqu' + 'ete', motivo: 'moti' + 'vo', datos: 'dat' + 'os' };
@@ -186,14 +188,14 @@ test('LegacyNames_UnreadableMap_WarnsNotSilent', { skip: process.getuid && proce
   assert.strictEqual(missing.status, 0, missing.stderr);
   assert.strictEqual(missing.stdout, 'null');
   assert.strictEqual(missing.stderr, '', 'sin mapa no se avisa nada');
-  fs.chmodSync(path.join(dir, 'locked'), 0o000);
+  NA.sinLectura(path.join(dir, 'locked'));
   try {
     const locked = run(path.join(dir, 'locked', 'renames.json'));
     assert.strictEqual(locked.status, 0, `paso directo: ${locked.stderr}`);
     assert.strictEqual(locked.stdout, 'null', 'paso directo: sin mapa en tiempo de ejecución');
     assert.match(locked.stderr, /no se deja leer/, `un permiso denegado se avisa: ${locked.stderr}`);
   } finally {
-    fs.chmodSync(path.join(dir, 'locked'), 0o755);
+    NA.devolver(path.join(dir, 'locked'), 0o755);
   }
 });
 
@@ -504,11 +506,11 @@ test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', (t) => {
   write(H, { '.codex/hooks.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } } });
   const claude = path.join(H, '.claude');
   const before = fs.readFileSync(path.join(claude, 'settings.json'), 'utf8');
-  fs.chmodSync(claude, 0o555);
+  NA.sinEscritura(claude);
   let res;
   try {
     res = lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: {} });
-  } finally { fs.chmodSync(claude, 0o755); }
+  } finally { NA.devolver(claude, 0o755); }
   assert.strictEqual(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8'), before, 'sin respaldo, settings.json queda como estaba');
   assert.ok(res.notes.some((n) => n.includes('settings.json') && /no pude respaldarlo/.test(n)), `y lo dice (${res.notes.join(' · ')})`);
   assert.ok(!res.files.some((f) => f.endsWith('settings.json')), 'no cuenta como reescrito');

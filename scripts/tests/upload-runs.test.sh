@@ -291,8 +291,8 @@ en_registro "${T}" | grep rechazado >/dev/null && mal "T-E el rechazado quedó a
 subir "${T}" "${T}/no-hay-registro" "maq-a"
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" estado)" = "sin_corridas" ] && [ "$(pedidos "${T}/b")" = "0" ] || true
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" estado)" = "sin_corridas" ] && ok "T-E sin timing-history (máquina que nunca corrió el pipeline) → exit 0, sin_corridas" || mal "T-E sin timing-history rc=${RC} estado=$(campo "${T}" estado)"
-mkdir -p "${T}/cerrado"; chmod 000 "${T}/cerrado"
-subir "${T}" "${T}/cerrado" "maq-a"; chmod 755 "${T}/cerrado"
+mkdir -p "${T}/cerrado"; node "${RAIZ}/scripts/tests/lib/no-access.js" sin-lectura "${T}/cerrado"
+subir "${T}" "${T}/cerrado" "maq-a"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/cerrado"
 [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "sin_registro" ] && ok "T-E timing-history que existe y no se puede leer → sin_registro, exit 1" || mal "T-E registro ilegible rc=${RC} estado=$(campo "${T}" estado)"
 subir "${T}" "${T}/h" "..."
 [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "sin_maquina" ] && ok "T-E nombre de máquina que queda vacío → sin_maquina, exit 1" || mal "T-E sin máquina rc=${RC} estado=$(campo "${T}" estado)"

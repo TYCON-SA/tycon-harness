@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { emptyGitConfig } = require('./lib/empty-git-config.js');
+// Niega la lectura también en Windows, donde chmod no la saca.
+const NA = require('./lib/no-access.js');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -20,7 +22,7 @@ const REAL_GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bas
 const temporales = [];
 after(() => {
   for (const d of temporales) {
-    try { fs.chmodSync(path.join(d, 'scripts', 'ci', 'cerrado.js'), 0o644); } catch { /* no estaba */ }
+    try { NA.devolver(path.join(d, 'scripts', 'ci', 'cerrado.js'), 0o644); } catch { /* no estaba */ }
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
@@ -212,10 +214,10 @@ test('T2 ControlSize_OverLimit_WarnsNotBlocks — @story-8.163 @ac-2: con --rang
 test('T9 ControlSize_Unreadable_NotMeasured — @story-8.163 @ac-9: lo que no se lee es «no medido» con el motivo', () => {
   const root = arbol({ 'scripts/ci/bueno.js': '// se lee\n' });
   fs.symlinkSync(path.join(root, 'no-existe.js'), path.join(root, 'scripts', 'ci', 'roto.js'));
-  const comoRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const comoRoot = !NA.frenan();
   if (!comoRoot) {
     escribir(root, 'scripts/ci/cerrado.js', '// sin permiso de lectura\n');
-    fs.chmodSync(path.join(root, 'scripts', 'ci', 'cerrado.js'), 0o000);
+    NA.sinLectura(path.join(root, 'scripts', 'ci', 'cerrado.js'));
   }
   const j = datos(root);
   const esperados = comoRoot ? ['scripts/ci/roto.js'] : ['scripts/ci/cerrado.js', 'scripts/ci/roto.js'];
@@ -307,16 +309,16 @@ test('ControlSize_WarningText_SaysAboveThreshold — @story-8.163 @ac-2: el avis
 });
 
 // ── regresiones de los revisores: lo que no se pudo leer se dice, nunca sale como medido ───────────────────────────
-const comoRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+const comoRoot = !NA.frenan();
 
 test('ControlSize_Callers_UnreadableFileIsSaid — @story-8.163 @ac-9: un archivo que no se pudo leer al buscar quién llama se dice', { skip: comoRoot && 'como root todo se lee' }, () => {
   const root = arbol({ 'scripts/hooks/chico.js': '// un control\n', 'config/cerrado.json': '{ "c": "scripts/hooks/chico.js" }\n' });
-  fs.chmodSync(path.join(root, 'config', 'cerrado.json'), 0o000);
+  NA.sinLectura(path.join(root, 'config', 'cerrado.json'));
   try {
     const j = datos(root);
     assert.match(String(j.llamadores_motivo), /1 archivo\(s\) que no se pudieron leer/);
     assert.match(correr(root).out, /^⚠️ control-size: no medido del todo: quién llama — 1 archivo\(s\) que no se pudieron leer/m);
-  } finally { fs.chmodSync(path.join(root, 'config', 'cerrado.json'), 0o644); }
+  } finally { NA.devolver(path.join(root, 'config', 'cerrado.json'), 0o644); }
 });
 
 test('ControlSize_Walk_UnreadableModuleIsSaid — @story-8.163 @ac-9: un módulo que no se pudo leer deja el recorrido «no medido»', { skip: comoRoot && 'como root todo se lee' }, () => {
@@ -327,24 +329,24 @@ test('ControlSize_Walk_UnreadableModuleIsSaid — @story-8.163 @ac-9: un módulo
     [`${PIPE}/lib/otro.js`]: '',
     [`${PIPE}/pipeline.js`]: '',
   });
-  fs.chmodSync(path.join(root, PIPE, 'lib', 'cerrado.js'), 0o000);
+  NA.sinLectura(path.join(root, PIPE, 'lib', 'cerrado.js'));
   try {
     const j = datos(root);
     const marker = j.recorrido.despachadores.find((x) => x.ruta === `${PIPE}/marker.js`);
     assert.deepStrictEqual(marker.no_leidos, [`${PIPE}/lib/cerrado.js`]);
     assert.ok(j.avisos.some((a) => /no medido: .*marker\.js.*lib\/cerrado\.js/.test(a)), j.avisos.join('\n'));
-  } finally { fs.chmodSync(path.join(root, PIPE, 'lib', 'cerrado.js'), 0o644); }
+  } finally { NA.devolver(path.join(root, PIPE, 'lib', 'cerrado.js'), 0o644); }
 });
 
 test('ControlSize_Folder_UnreadableIsNotMeasured — @story-8.163 @ac-9: una carpeta de controles que no se puede leer es «no medido»', { skip: comoRoot && 'como root todo se lee' }, () => {
   const root = arbol({ 'scripts/hooks/uno.js': '// uno\n', 'scripts/ci/dos.js': '// dos\n' });
-  fs.chmodSync(path.join(root, 'scripts', 'hooks'), 0o000);
+  NA.sinLectura(path.join(root, 'scripts', 'hooks'));
   try {
     const j = datos(root);
     const n = j.no_medidos.find((x) => x.ruta === 'scripts/hooks');
     assert.ok(n, JSON.stringify(j.no_medidos));
     assert.match(n.motivo, /no se pudo leer la carpeta/);
-  } finally { fs.chmodSync(path.join(root, 'scripts', 'hooks'), 0o755); }
+  } finally { NA.devolver(path.join(root, 'scripts', 'hooks'), 0o755); }
 });
 
 test('ControlSize_Walk_MissingDispatcherIsSaid — @story-8.163 @ac-9: un despachador que falta se dice, no desaparece', () => {
