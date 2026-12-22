@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { partialSuites } = require('../ci/windows-pr.js');
+const { findGitBash } = require('../lib/git-bash.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
@@ -131,22 +132,22 @@ test('LosCorredores_MuestranLoAnotado', () => {
   }
 });
 
-// 🔴 mutación: imprimirlo sin sangría, sin «ℹ» o lejos del renglón de su suite → queda en un registro que se borra con la
+// 🔴 mutación: imprimirlo sin sangría, sin «ℹ» o, en una roja, después de una línea vacía de su salida → queda en un registro que se borra con la
 //    máquina, y en el de la CI de Windows la búsqueda da vacío.
 test('RegistroDeLaCIDeWindows_LoTrae — de una suite verde y de una roja', () => {
   const root = carpeta('corredor');
-  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/lab-home.js']) {
+  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/lab-home.js', 'scripts/lib/git-bash.js']) {
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     fs.copyFileSync(path.join(RAIZ, f), path.join(root, f));
   }
   // cada suite deja lo que anotaría la pieza, que sólo se carga en Windows
-  const suite = (sale) => `require('fs').writeFileSync(process.env.TMPDIR + '.home-follow.jsonl', JSON.stringify({ program: 'x.js', from: 'a', to: 'b' }) + '\\n');\nconsole.log('✅ bien');\nprocess.exit(${sale});\n`;
+  const suite = (sale) => `require('fs').writeFileSync(process.env.TMPDIR + '.home-follow.jsonl', JSON.stringify({ program: 'x.js', from: 'a', to: 'b' }) + '\\n');\nconsole.log('✅ bien\\n\\nfin');\nprocess.exit(${sale});\n`;
   const nombres = { 'verde.js': 0, 'roja.js': 1 };
   for (const [n, sale] of Object.entries(nombres)) fs.writeFileSync(path.join(root, 'scripts', 'tests', n), suite(sale));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: Object.keys(nombres).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [] }));
   const env = { ...process.env, HOME: carpeta('casa del corredor'), USERPROFILE: carpeta('casa del corredor'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'SUITE_HOME_LOG']) delete env[k];
-  const r = spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { env, encoding: 'utf8', timeout: 120000 });
+  const r = spawnSync(findGitBash().path || 'bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { env, encoding: 'utf8', timeout: 120000 });
   const vistas = partialSuites(r.stdout);
   const citado = `${r.stdout}${r.stderr}`.replace(/^/gm, '| ');
   const busca = (bloque) => bloque.filter((l) => l.includes('HOME-SIN-USERPROFILE'));
