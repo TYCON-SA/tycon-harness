@@ -736,6 +736,9 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     if (contar(pedidosPorClave, huella, TOPES.mensajesPorSegundo)) return demasiados('demasiados pedidos de esta clave');
     let doc;
     try { doc = JSON.parse(leido.buf.toString('utf8')); } catch { return contestar(400, { ok: false, codigo: 'cuerpo', motivo: 'el cuerpo no es JSON' }); }
+    // lo que declaran las sesiones de las otras máquinas (T-2097): una lectura de las fotos en memoria, no del tablero.
+    // Con la misma firma que el tablero (una máquina sin la clave aprobada no lo lee) y sólo de las oficinas que ve su persona
+    if (doc && typeof doc === 'object' && doc.comando === 'archivos') return contestar(200, { ok: true, value: centro.archivosDeOtras({ maquina: quien.maquina, persona: quien.persona }) });
     const r = await tablero.atender(doc, { persona: quien.persona, maquina: quien.maquina, huella });
     return contestar(r.status, r.cuerpo);
   }

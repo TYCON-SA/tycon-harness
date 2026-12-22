@@ -27,6 +27,21 @@
  *   T17 · un archivo a crear no se manda al hermano; una ruta con espacios coincide consigo misma; el nombre de una
  *         sesión que no se lee no apaga a las demás;
  *   T18 · el archivo de un submódulo coincide entre el principal y una copia.
+ * Lo de afuera (T-2097):
+ *   T19 · una sesión de la otra máquina, de lo leído del sitio, con el mismo archivo: el renglón dice la sesión y la
+ *         máquina; con `others: false` (la foto) no cuenta;
+ *   T20 · lo leído hace más de 15 minutos no cuenta; dos sesiones de afuera sin ninguna de acá, tampoco;
+ *   T21 · el camino corto con el sitio caído dice «no pude mirar la otra máquina» y avisa lo de acá igual; la sesión que
+ *         pide no choca consigo misma;
+ *   T22 · el camino corto nombra la sesión y la máquina que ya tiene el archivo;
+ *   T23 · `refreshOthers` pregunta por el pedido firmado del tablero y guarda lo que contesta; sin la clave aprobada no
+ *         pregunta;
+ *   T24 · con el sitio caído o de una versión anterior: el motivo, y no guarda nada;
+ *   T25 · una rama empujada que no entró a main con el mismo archivo avisa (git de verdad); la propia, una de más de 7
+ *         días y una ya en main, no;
+ *   T26 · las líneas de base y el censo de crecimiento no avisan, tampoco con la otra máquina;
+ *   T27 · lo que viaja en la foto: el nombre de la sesión y rutas del repo, nada de fuera de un repo ni de otras máquinas;
+ *   T28 · en un repo cuya rama principal es master, las ramas empujadas se comparan contra ella y avisan igual.
  *
  * 🔴 Sin `scripts/lib/shared-files.js` todo falla.
  * 🔴 Nada acá toca la HOME real: las carpetas de estado, de sesiones y de repos son de mkdtemp.
@@ -368,4 +383,232 @@ test('T18 SharedFiles_Submodule_MainVsCopy', () => {
   adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'sub', 'lib.js')] });
   adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(a, 'sub', 'lib.js')] });
   assert.match(avisos(m).join('\n'), /Backend\/sub\/lib\.js/);
+});
+
+// ── Lo de afuera (T-2097): la otra máquina y las ramas empujadas ──────────────────────────────────────────────────────
+
+const AHORA = Date.parse('2026-12-22T15:00:00Z');
+/** Lo último que esta máquina leyó del sitio: lo que declaran las sesiones de las otras. */
+function leidoDelSitio(m, maquinas, at = AHORA - 60 * 1000) {
+  fs.mkdirSync(path.join(m.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(m.state, 'coordination', 'archivos-otras.json'), JSON.stringify({ at, maquinas }));
+}
+const conAfuera = (m, opciones = {}) => lib().overlapLines(lib().collect({ stateDir: m.state, isLive: (sid) => Object.keys(nombres).includes(sid), labelOf: (sid) => nombres[sid] || sid, now: AHORA, ...opciones }));
+
+// T19 SharedFiles_OtherMachine_SameFile_NamesSessionAndMachine
+test('T19 SharedFiles_OtherMachine_SameFile_NamesSessionAndMachine', () => {
+  const m = maquina();
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  leidoDelSitio(m, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js', 'Backend/src/otro.js'] }] }]);
+  const l = conAfuera(m);
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /Pepe y Kiko \(máquina maquina-b\) declaran Backend\/src\/app\.js\./);
+  assert.doesNotMatch(l[0], /otro\.js/);
+  // con `others: false` (la foto de la oficina) lo de afuera no cuenta
+  assert.deepEqual(conAfuera(m, { others: false }), []);
+});
+
+// T20 SharedFiles_OtherMachine_OldReadOrOnlyOthers_NoLine
+test('T20 SharedFiles_OtherMachine_OldReadOrOnlyOthers_NoLine', () => {
+  const m = maquina();
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  leidoDelSitio(m, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] }], AHORA - 16 * 60 * 1000);
+  assert.deepEqual(conAfuera(m), [], 'lo leído hace más de 15 minutos ya no dice qué tiene la otra máquina');
+  // dos sesiones de otras máquinas con el mismo archivo y ninguna de acá: no es asunto de esta máquina
+  const n = maquina();
+  adhoc(n, 'aaaa1111-1', { allowedFiles: [path.join(n.backend, 'src', 'solo-aca.js')] });
+  leidoDelSitio(n, [
+    { maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] },
+    { maquina: 'maquina-c', sesiones: [{ sesion: 'Lalo', archivos: ['Backend/src/app.js'] }] },
+  ]);
+  assert.deepEqual(conAfuera(n), []);
+});
+
+// T21 SharedFiles_ListNotice_SiteDown_SaysAndContinues
+test('T21 SharedFiles_ListNotice_SiteDown_SaysAndContinues', () => {
+  const m = maquina();
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  const casa = tmp('shared-files-casa-');
+  const sesiones = path.join(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).claudeDir(casa), 'sessions');
+  fs.mkdirSync(sesiones, { recursive: true });
+  // la sesión de Lola, viva (el proceso de esta prueba)
+  fs.writeFileSync(path.join(sesiones, 'lola.json'), JSON.stringify({ sessionId: 'bbbb2222-2', pid: process.pid, name: 'Lola' }));
+  const l = lib().listNotice([path.join(m.backend, 'src', 'app.js')], { stateDir: m.state, session: 'aaaa1111-1', home: casa, now: AHORA, ask: true, askOthers: () => ({ problem: 'sin conexión con el sitio (ECONNREFUSED)' }), fetch: () => null });
+  assert.match(l.join('\n'), /no pude mirar la otra máquina \(sin conexión con el sitio \(ECONNREFUSED\)\): sigo sin ella/);
+  assert.match(l.join('\n'), /Mismo archivo: Lola y esta lista declaran Backend\/src\/app\.js/, 'lo de esta máquina se avisa igual');
+  // la sesión que pide la lista no choca consigo misma, y sin nada que mirar afuera no se dice nada de más
+  const propia = lib().listNotice([path.join(m.backend, 'src', 'app.js')], { stateDir: m.state, session: 'bbbb2222-2', home: casa, now: AHORA, ask: true, askOthers: () => ({ skipped: true }), fetch: () => null });
+  assert.deepEqual(propia, []);
+});
+
+// T22 SharedFiles_ListNotice_OtherMachine_NamesWho
+test('T22 SharedFiles_ListNotice_OtherMachine_NamesWho', () => {
+  const m = maquina();
+  const casa = tmp('shared-files-casa-');
+  const l = lib().listNotice([path.join(m.backend, 'src', 'app.js')], {
+    stateDir: m.state, session: 'aaaa1111-1', home: casa, now: AHORA, ask: true, fetch: () => null,
+    // lo que trae el sitio queda guardado, como en `refreshOthers`
+    askOthers: () => { leidoDelSitio(m, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] }]); return { ok: true }; },
+  });
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /esta lista y Kiko \(máquina maquina-b\) declaran Backend\/src\/app\.js/);
+});
+
+/** Un sitio de mentira para `refreshOthers`: contesta el pedido firmado del tablero con su encabezado. */
+async function sitioDePrueba(contestar) {
+  const http = require('http');
+  const { SITE_HEADER, BOARD_HEADERS } = require(path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'));
+  const pedidos = [];
+  const server = http.createServer((req, res) => {
+    let cuerpo = '';
+    req.on('data', (c) => { cuerpo += c; });
+    req.on('end', () => {
+      pedidos.push({ url: req.url, cuerpo: JSON.parse(cuerpo), firmado: Boolean(req.headers[BOARD_HEADERS.signature] && req.headers[BOARD_HEADERS.key]) });
+      const [status, doc] = contestar();
+      res.writeHead(status, { 'content-type': 'application/json', [SITE_HEADER]: '1' });
+      res.end(JSON.stringify(doc));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}`, pedidos, cerrar: () => new Promise((r) => server.close(r)) };
+}
+function maquinaAprobada() {
+  const m = maquina();
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  SL.ensureKey(m.state);
+  SL.writeLinkState(m.state, 'aprobada');
+  return m;
+}
+
+// T23 SharedFiles_RefreshOthers_SignedAskAndSaved
+test('T23 SharedFiles_RefreshOthers_SignedAskAndSaved', async () => {
+  const m = maquinaAprobada();
+  const sitio = await sitioDePrueba(() => [200, { ok: true, value: [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] }] }]);
+  try {
+    const r = await lib().refreshOthers(m.state, { site: sitio.url, now: AHORA });
+    assert.equal(r.problem, undefined, JSON.stringify(r));
+    assert.equal(sitio.pedidos.length, 1);
+    assert.equal(sitio.pedidos[0].url, '/live/board');
+    assert.deepEqual(sitio.pedidos[0].cuerpo, { comando: 'archivos' });
+    assert.ok(sitio.pedidos[0].firmado, 'va firmado con la clave de la máquina');
+    const guardado = JSON.parse(fs.readFileSync(path.join(m.state, 'coordination', 'archivos-otras.json'), 'utf8'));
+    assert.equal(guardado.at, AHORA);
+    assert.equal(guardado.maquinas[0].sesiones[0].sesion, 'Kiko');
+  } finally { await sitio.cerrar(); }
+  // sin la clave aprobada no pregunta: no hay otra máquina que mirar
+  const sinAlta = maquina();
+  assert.deepEqual(await lib().refreshOthers(sinAlta.state, { site: 'http://127.0.0.1:9' }), { skipped: true });
+});
+
+// T24 SharedFiles_RefreshOthers_SiteDownOrOld_Problem
+test('T24 SharedFiles_RefreshOthers_SiteDownOrOld_Problem', async () => {
+  const m = maquinaAprobada();
+  // un sitio que no contesta: el puerto de un servidor ya cerrado
+  const caido = await sitioDePrueba(() => [200, {}]);
+  await caido.cerrar();
+  const r = await lib().refreshOthers(m.state, { site: caido.url, now: AHORA, timeoutMs: 1500 });
+  assert.match(String(r.problem), /sin conexión con el sitio|no contestó a tiempo/);
+  assert.equal(fs.existsSync(path.join(m.state, 'coordination', 'archivos-otras.json')), false, 'no guarda nada');
+  // un sitio de antes de T-2097: el tablero no conoce el comando
+  const viejo = await sitioDePrueba(() => [422, { ok: false, codigo: 'regla', motivo: 'el cambio rompe una regla del tablero', reglas: ['no conozco el comando «archivos»: van read, add'] }]);
+  try {
+    const v = await lib().refreshOthers(m.state, { site: viejo.url, now: AHORA });
+    assert.equal(v.problem, 'el sitio es de una versión que todavía no los da');
+  } finally { await viejo.cerrar(); }
+});
+
+/** Un repo de verdad con su «origin»: git con una casa propia y fechas fijas, sin la configuración de la persona. */
+function repoConOrigen(principal = 'main') {
+  const { spawnSync } = require('child_process');
+  // la casa de prueba del arnés: git sin la configuración de la máquina ni la identidad de quien corre
+  const casa = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js')).casaDePrueba('shared-files-git');
+  const raiz = fs.realpathSync(casa.dir);
+  const env = { ...casa.env, GIT_AUTHOR_DATE: '2026-12-20T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-20T10:00:00Z' };
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=prueba', '-c', 'user.email=prueba@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const origen = path.join(raiz, 'origen.git');
+  git(raiz, 'init', '-q', '--bare', '-b', principal, origen);
+  const repo = path.join(raiz, 'Backend');
+  git(raiz, 'clone', '-q', origen, repo);
+  git(repo, 'checkout', '-q', '-b', principal);
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  for (const a of ['app.js', 'otro.js', 'mio.js']) fs.writeFileSync(path.join(repo, 'src', a), '//\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'base');
+  git(repo, 'push', '-q', 'origin', principal);
+  const rama = (nombre, archivo) => {
+    git(repo, 'checkout', '-q', '-b', nombre, principal);
+    fs.writeFileSync(path.join(repo, 'src', archivo), `// ${nombre}\n`);
+    git(repo, 'commit', '-q', '-am', nombre);
+    git(repo, 'push', '-q', 'origin', `${nombre}:wt/${nombre}`);
+    git(repo, 'checkout', '-q', principal);
+  };
+  rama('otra', 'app.js');
+  rama('mia', 'mio.js');
+  // la copia de trabajo de la rama propia, como la de una sesión
+  const copiaMia = path.join(raiz, 'Backend--mia');
+  git(repo, 'worktree', 'add', '-q', copiaMia, 'mia');
+  git(repo, 'fetch', '-q', 'origin');
+  return { raiz, repo, copiaMia, git };
+}
+
+// T25 SharedFiles_PushedBranch_SameFile_Warns_OwnAndOldDoNot
+test('T25 SharedFiles_PushedBranch_SameFile_Warns_OwnAndOldDoNot', () => {
+  const g = repoConOrigen();
+  const state = path.join(g.raiz, 'state');
+  for (const d of ['active', 'adhoc']) fs.mkdirSync(path.join(state, d), { recursive: true });
+  const casa = tmp('shared-files-casa-');
+  const cuando = Date.parse('2026-12-22T10:00:00Z');
+  const lista = [path.join(g.copiaMia, 'src', 'app.js'), path.join(g.copiaMia, 'src', 'mio.js')];
+  const l = lib().listNotice(lista, { stateDir: state, session: 'aaaa1111-1', home: casa, now: cuando, ask: false });
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /esta lista y la rama wt\/otra \(empujada, sin entrar a main\) declaran Backend\/src\/app\.js\./);
+  assert.doesNotMatch(l[0], /wt\/mia|mio\.js/, 'la rama cuya punta ya está en la copia es la del propio trabajo');
+  // lo medido de cada punta queda guardado: la segunda vez no vuelve a medir y dice lo mismo
+  assert.ok(fs.existsSync(path.join(state, 'coordination', 'archivos-ramas.json')));
+  assert.deepEqual(lib().listNotice(lista, { stateDir: state, session: 'aaaa1111-1', home: casa, now: cuando, ask: false }), l);
+  // una rama sin commits en 7 días no cuenta
+  assert.deepEqual(lib().listNotice(lista, { stateDir: state, session: 'aaaa1111-1', home: casa, now: Date.parse('2027-01-05T10:00:00Z'), ask: false }), []);
+  // con la rama ya en main, tampoco
+  g.git(g.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/wt/otra');
+  g.git(g.repo, 'push', '-q', 'origin', 'main');
+  g.git(g.repo, 'fetch', '-q', 'origin');
+  assert.deepEqual(lib().listNotice(lista, { stateDir: state, session: 'aaaa1111-1', home: casa, now: cuando, ask: false }), []);
+});
+
+// T28 SharedFiles_PushedBranch_PrincipalNotMain_StillWarns
+test('T28 SharedFiles_PushedBranch_PrincipalNotMain_StillWarns', () => {
+  // un repo cuya rama principal es master: las ramas se comparan contra ella, sin decir que no se pudieron leer
+  const g = repoConOrigen('master');
+  const state = path.join(g.raiz, 'state');
+  for (const d of ['active', 'adhoc']) fs.mkdirSync(path.join(state, d), { recursive: true });
+  const lista = [path.join(g.copiaMia, 'src', 'app.js'), path.join(g.copiaMia, 'src', 'mio.js')];
+  const l = lib().listNotice(lista, { stateDir: state, session: 'aaaa1111-1', home: tmp('shared-files-casa-'), now: Date.parse('2026-12-22T10:00:00Z'), ask: false });
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /la rama wt\/otra .* declaran Backend\/src\/app\.js\./);
+});
+
+// T26 SharedFiles_BaselinesAndCensus_NoLine
+test('T26 SharedFiles_BaselinesAndCensus_NoLine', () => {
+  const m = maquina();
+  const todos = ['scripts/tests/fixtures/leftover-tmp-baseline.json', 'scripts/ci/baseline.json', 'scripts/tests/growth-census.json'];
+  adhoc(m, 'aaaa1111-1', { allowedFiles: todos.map((f) => path.join(m.backend, f)) });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: todos.map((f) => path.join(m.backend, f)) });
+  assert.deepEqual(avisos(m), []);
+  leidoDelSitio(m, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: todos.map((f) => `Backend/${f}`) }] }]);
+  assert.deepEqual(conAfuera(m), [], 'tampoco con la otra máquina');
+});
+
+// T27 SharedFiles_ForPhoto_OnlyRepoPaths
+test('T27 SharedFiles_ForPhoto_OnlyRepoPaths', () => {
+  const m = maquina();
+  const fuera = path.join(m.root, 'fuera-de-un-repo.txt');
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'src', 'app.js'), fuera] });
+  leidoDelSitio(m, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] }]);
+  const foto = lib().forPhoto(lib().collect({ stateDir: m.state, isLive: () => true, labelOf: (sid) => nombres[sid], now: AHORA }));
+  assert.deepEqual(foto, [{ sesion: 'Pepe', archivos: ['Backend/src/app.js'] }], 'sin la ruta de fuera de un repo ni lo leído de otras máquinas');
+  assert.doesNotMatch(JSON.stringify(foto), new RegExp(m.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'ninguna ruta de la máquina');
 });

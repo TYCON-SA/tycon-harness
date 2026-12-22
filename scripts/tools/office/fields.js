@@ -53,6 +53,13 @@ const hour = { form: 'hour' };
 const action = { form: 'action' };
 const oneOf = (values) => ({ form: 'state', values });
 const longText = { form: 'longText' };
+// una ruta dentro de un repo (`<repo>/<ruta>`): no pasa por el saneador, que taparía una carpeta del repo llamada Users,
+// home o tmp y la otra máquina ya no la emparejaría; viaja sólo entera, relativa, sin «..» ni «~» (validRepoPath)
+const repoPath = { form: 'repoPath' };
+const REPO_PATH_MAX = 400;
+/** Si `value` es una ruta del repo que puede viajar: relativa, sin subir de carpeta, sin caracteres de control y sin cortarse. */
+const validRepoPath = (value) => typeof value === 'string' && value.length > 0 && value.length <= REPO_PATH_MAX
+  && !/^([\\/]|[A-Za-z]:|~)/.test(value) && !value.split(/[\\/]/).includes('..') && !/[\u0000-\u001f]/.test(value);
 const list = (of) => ({ form: 'list', of });
 const record = (fields) => ({ form: 'object', fields });
 // un objeto cuyas claves son nombres de sesión (como los tokens): la clave se sanea y se corta como un texto
@@ -129,6 +136,10 @@ const FIELDS = {
   // el tema de cada fila del tablero del sitio, por su número, historia o pedido (nunca por su título): el sitio no tiene
   // modelo para elegirlo y agrupa las filas con éstos
   temasTablero: byName(text),
+  // los archivos que declara cada trabajo vivo (shared-files.js `forPhoto`, T-2097): el nombre de la sesión y rutas
+  // `<repo>/<ruta>`, nunca de fuera de un repo. El sitio no los dibuja: se los da a las otras máquinas, que avisan si
+  // declaran lo mismo
+  archivos: list(record({ sesion: text, archivos: list(repoPath) })),
 };
 
 /** Lo que la foto trae y no viaja, con por qué. La prueba que compara las listas (T47) exige que cada campo esté acá o arriba. */
@@ -239,6 +250,8 @@ function cleaned(spec, value, home, sanitize) {
       } catch { return null; }
     }
     case 'folder': return typeof value === 'string' ? cut(folderName(value)) : undefined;
+    // la carpeta personal no viaja aunque aparezca adentro de una ruta relativa
+    case 'repoPath': return validRepoPath(value) && !(home && value.includes(home)) ? value : null;
     case 'action': return typeof value === 'string' ? cut(withoutFile(value)) : undefined;
     case 'number': return Number.isFinite(value) ? value : undefined;
     case 'percent': return Number.isInteger(value) && value >= 0 && value <= 100 ? value : undefined;
@@ -327,6 +340,8 @@ function fitPhoto(data, max = MAX_MESSAGE_BYTES) {
     o[key] = all.slice(0, lo);
     if (lo < all.length) cut.push(`${all.length - lo} de ${all.length} ${name}`);
   }
+  // lo último que se saca: sin ellos, la otra máquina no ve qué archivos declara esta (T-2097), pero la foto sale
+  if (!fits() && Array.isArray(d.archivos) && d.archivos.length) { delete d.archivos; cut.push('los archivos declarados'); }
   if (!fits()) return null;
   d.meta = Object.assign({}, d.meta, { recorte: `foto achicada para el sitio: no viajaron ${cut.join(', ')}`.slice(0, TEXT_MAX) });
   return size(d) <= max ? { data: d, cut } : null;
@@ -390,4 +405,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, pickAsignados, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };
+module.exports = { validRepoPath, FIELDS, LOCAL_ONLY, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, pickAsignados, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };

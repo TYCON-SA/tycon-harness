@@ -1075,6 +1075,12 @@ function cmdAdhoc(sub, payloadJson) {
     const conRiesgo = riesgoDeLaLista ? `${LISTA.textoDelRiesgo(riesgoDeLaLista)} · ` : '';
     const renglon = require('./adhoc-screen.js').enUnRenglon;
     console.error(`marker.js adhoc set: la lista (${allowedFiles.length} archivos): ${relLista.map(renglon).join(', ')}`);
+    // quién más declara estos archivos: otra sesión de esta máquina, una de la otra o una rama empujada que no entró a
+    // main (T-2097). Sólo un aviso, antes de la firma: no frena
+    try {
+      const SF = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'shared-files.js'));
+      for (const l of SF.listNotice(allowedFiles, { stateDir: STATE_DIR, session: destino })) console.error(`marker.js adhoc set: ⚠️ ${l}`);
+    } catch (e) { console.error(`marker.js adhoc set: no pude mirar quién más declara estos archivos (${e.message}): sigo`); }
     // en la terminal el dueño ve este resumen: el motivo y el cupo, como en la ventana
     const cupoPedido = payload.maxFiles !== undefined ? `hasta ${payload.maxFiles} archivos de implementación, sin pruebas ni guías` : `el cupo de la organización (${topes.maximo} archivos de implementación, o el que ya tenía)`;
     // el arreglo de un rojo de CI (lib/ci-red-lane.js): se valida más abajo, con la firma que pide el comando

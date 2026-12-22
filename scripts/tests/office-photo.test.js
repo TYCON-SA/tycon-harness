@@ -1679,3 +1679,33 @@ test('OF-RENGLON Card_CarriesTheStepLine — la tarjeta de una ejecución lleva 
   assert.strictEqual('renglon' in byName(data, 'SinRenglon'), false, 'sin renglón no se inventa uno');
   assert.strictEqual('renglon' in byName(data, 'Marcada'), false, 'la marca manda: la tarjeta dice la marca');
 });
+
+test('T2097 Foto_LlevaLosArchivosDeclarados_SoloRutasDelRepo @ficha-T-2097 — la foto dice qué archivos declara cada sesión viva, con rutas del repo', async () => {
+  const { collect } = require(OFFICE);
+  const home = emptyHome();
+  const repo = path.join(home, 'repos', 'Backend');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'app.js'), '//\n');
+  const sessions = path.join(home, 'sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+  liveSession({ sessions }, 'aaaa1111-viva', 'Pepe');
+  fs.writeFileSync(path.join(sessions, 'bbbb2222-muerta.json'), JSON.stringify({ pid: 999999999, sessionId: 'bbbb2222-muerta', name: 'Lola' }));
+  const lane = (sid, files) => fs.writeFileSync(path.join(stateDir(home), 'adhoc', `${sid}.json`), JSON.stringify({ reason: 'arreglo', allowedFiles: files }));
+  lane('aaaa1111-viva', [path.join(repo, 'src', 'app.js'), path.join(home, 'fuera-de-un-repo.txt')]);
+  lane('bbbb2222-muerta', [path.join(repo, 'src', 'otro.js')]);
+  const data = await collect({ home, sessionsDir: sessions, now: new Date(NOW).toISOString(), siteUrl: noSite, machine: false });
+  assert.deepStrictEqual(data.archivos, [{ sesion: 'Pepe', archivos: ['Backend/src/app.js'] }], 'sólo la sesión viva y sólo lo de adentro de un repo');
+  assert.ok(!JSON.stringify(data.archivos).includes(home), 'ninguna ruta de la casa');
+  // al salir hacia el sitio, una carpeta del repo llamada Users, home o tmp viaja entera (el saneador no la tapa);
+  // una ruta absoluta, con «..» o con la casa adentro no viaja
+  const { pick, fitPhoto } = require(path.join(path.dirname(OFFICE), 'office', 'fields.js'));
+  const propias = ['Backend/src/Features/Users/UserController.cs', 'web/home/index.tsx', 'repo/tmp/a.js'];
+  const sale = pick({ archivos: [{ sesion: 'Pepe', archivos: [...propias, '/etc/passwd', 'a/../b.js', `x${home}/y.js`] }] }, home);
+  assert.deepStrictEqual(sale.archivos, [{ sesion: 'Pepe', archivos: propias }]);
+  // si la foto no entra en el mensaje, los archivos son lo último que se saca, y la foto sale igual
+  const muchos = { archivos: [{ sesion: 'Pepe', archivos: Array.from({ length: 200 }, (_, i) => `Backend/src/${'c'.repeat(300)}${i}.js`) }] };
+  const chica = fitPhoto(pick(muchos, home), 20000);
+  assert.ok(chica && !('archivos' in chica.data), 'la foto salió sin los archivos');
+  assert.ok(chica.cut.includes('los archivos declarados'));
+});
