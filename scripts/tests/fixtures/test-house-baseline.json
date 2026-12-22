@@ -213,7 +213,6 @@
     "scripts/tests/night-notices.test.js",
     "scripts/tests/nightly-dod-notice.test.sh",
     "scripts/tests/nightly-sources.test.js",
-    "scripts/tests/no-hardcoded-paths.test.js",
     "scripts/tests/node-old-real.test.sh",
     "scripts/tests/notice-commands.test.js",
     "scripts/tests/notify-channels.test.js",
