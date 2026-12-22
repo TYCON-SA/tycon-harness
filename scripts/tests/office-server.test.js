@@ -137,6 +137,18 @@ async function exited(pid, ms) {
   return !alive(pid);
 }
 
+// Lo que queda después de una señal. En Windows `process.kill` corta el proceso sin correr su cierre y el candado sigue
+// en el disco: ahí lo que importa es que la apertura siguiente vea que su proceso murió y ponga una oficina viva.
+function assertNextOpenIsFree(m, dead) {
+  if (!WIN) { assert.strictEqual(readLock(m), null, 'borró su candado'); return; }
+  assert.strictEqual(readLock(m).token, dead.token, 'el candado que queda es el del proceso muerto');
+  const r = openSync(m);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const fresh = readLock(m);
+  assert.notStrictEqual(fresh.token, dead.token, 'la apertura siguiente lo reemplaza');
+  assert.ok(alive(fresh.pid), 'y deja una oficina viva');
+}
+
 test('T1 Server_StartsOnLoopback_WritesLock: arranca aparte, sólo en 127.0.0.1, con candado privado', async () => {
   const m = toy();
   const r = openSync(m);
@@ -763,7 +775,7 @@ test('T12 Shutdown_EightHourCap_AndSignals: el tope y las señales lo cierran; u
   const l2 = readLock(n);
   process.kill(l2.pid, 'SIGTERM');
   assert.ok(await exited(l2.pid, PLAZO));
-  assert.strictEqual(readLock(n), null);
+  assertNextOpenIsFree(n, l2);
   // un candado que dice otro pid no se borra
   const o = toy();
   openSync(o);
@@ -811,7 +823,8 @@ if (!wt.isMainThread && wt.workerData && wt.workerData.officePhoto) wt.parentPor
   require('fs').writeFileSync(${JSON.stringify(`${flag}.on`)}, '');
   require('child_process').spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, ${PLAZO * 3})']);
 });\n`);
-  openSync(m, { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(preload)}`.trim() });
+  // en Windows una señal corta el proceso sin correr su cierre: ahí lo cierra el tope, con lugar para que la foto lenta arranque
+  openSync(m, { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(preload)}`.trim(), ...(WIN ? { TYCON_WAIT_TIMES: 'office.max_ms=6000' } : {}) });
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
@@ -819,7 +832,7 @@ if (!wt.isMainThread && wt.workerData && wt.workerData.officePhoto) wt.parentPor
   marker(m, 's1', '7.1', 'La oficina viva');
   await until(() => fs.existsSync(`${flag}.on`), PLAZO);
   assert.ok(fs.existsSync(`${flag}.on`), 'la foto lenta arrancó');
-  process.kill(lock.pid, 'SIGTERM');
+  if (!WIN) process.kill(lock.pid, 'SIGTERM');
   // la foto lenta dura el triple del plazo: cerrar dentro del plazo es no haberla esperado
   assert.strictEqual(typeof await Promise.race([p.closed, sleep(PLAZO).then(() => 'no')]), 'number', 'la página ve el cierre sin esperar a la foto');
   assert.ok(await exited(lock.pid, PLAZO), 'sale sin esperar a la foto');
