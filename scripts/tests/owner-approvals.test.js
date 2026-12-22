@@ -14,6 +14,8 @@ const path = require('path');
 
 const oa = require('../lib/owner-approvals.js');
 const { registroDe, conElProceso } = require('../hooks/owner-approval-record.js');
+// una ruta dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
 
 const AHORA = Date.parse('2026-11-01T23:30:00Z');
 const hace = (min) => new Date(AHORA - min * 60000).toISOString();
@@ -900,8 +902,17 @@ test('Transcripcion_EnOtraCasa_LaNegativaDiceLaCausaPrimeroYNoVale', (t) => {
   assert.match(r2.motivo.slice(0, 200), /guarda su conversación en CLAUDE_CONFIG_DIR.*abrí la sesión sin esa variable/);
   assert.ok(r2.motivo.includes(`está en ${config}, no en ${cuenta}`), r2.motivo);
   assert.doesNotMatch(r2.motivo, /USERPROFILE/);
-  // una CLAUDE_CONFIG_DIR relativa no se resuelve contra ninguna carpeta: la negativa de siempre
-  const r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), config) } }));
+  // una CLAUDE_CONFIG_DIR relativa no se resuelve contra ninguna carpeta: la negativa de siempre. Relativa de verdad: en
+  // Windows la carpeta de trabajo y la temporal pueden estar en discos distintos, y entre discos path.relative da la
+  // absoluta. Por eso se mide desde la casa de la cuenta, y se vuelve enseguida (la llamada no espera nada)
+  const antes = process.cwd();
+  let r3;
+  try {
+    process.chdir(cuenta);
+    const relativa = path.relative(cuenta, config);
+    assert.ok(!path.isAbsolute(relativa), relativa);
+    r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: relativa } }));
+  } finally { process.chdir(antes); }
   assert.strictEqual(r3.motivo, 'no encontré la transcripción de la sesión ses-a');
   // sin la transcripción en ninguna otra casa, la negativa de siempre
   const r4 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: {} }));
@@ -1068,7 +1079,8 @@ test('Escuchas_CadaGanchoDelArnesSobreElCuadro_EstaEnLaLista', () => {
 test('Escuchas_LosGanchosDelArnesInstalados_ElClickVale', (t) => {
   const casa = casaNueva(t);
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
-  const instalado = (n) => `/x/node "${path.join(casa, '.tycon', 'harness', 'scripts', 'hooks', n)}"`;
+  // la configuración escribe la ruta del gancho con barras normales, también en Windows
+  const instalado = (n) => `/x/node "${shellPath(path.join(casa, '.tycon', 'harness', 'scripts', 'hooks', n))}"`;
   fs.writeFileSync(path.join(casa, '.claude', 'settings.json'), JSON.stringify({ hooks: {
     PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', hooks: ['wait-notice.js', 'session-state.js'].map((n) => ({ type: 'command', command: instalado(n) })) }],
   } }));
@@ -1264,13 +1276,15 @@ test('FrenoDelRegistro_NoSeEscribeMueveNiBorra', (t) => {
   }
   assert.strictEqual(sg.signedRecordKind('/r/scripts/lib/owner-approvals.js'), null, 'el código del módulo se edita');
   assert.strictEqual(sg.signedRecordKind('/r/scripts/tests/owner-approvals.test.js'), null);
-  // por consola
+  // por consola: las rutas en el texto del comando, en la forma que lee la consola (en Windows, con `/`)
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: casa, tool_input: { command } });
+  const regCmd = shellPath(reg);
+  const stateCmd = shellPath(stateDir);
   const frena = [
-    `rm ${reg}/usadas/abc`, `rm -rf ${reg}/usadas`, `rm -rf ${reg}`, `rm ${stateDir}/own*`, `rm ${reg}/usadas/*`,
-    `mv ${reg}/usadas/abc /tmp/x`, `mv ${reg} /tmp/x`, `unlink ${reg}/usadas/abc`, `find ${reg} -delete`,
-    `echo '{}' > ${reg}/ses.jsonl`, `echo '{}' >> ${reg}/ses.jsonl`, `printf x | tee ${reg}/ses.jsonl`,
-    `cp /tmp/x ${reg}/ses.jsonl`, `mv /tmp/x ${reg}/ses.jsonl`, `ln -s /tmp/x ${reg}/ses.jsonl`,
+    `rm ${regCmd}/usadas/abc`, `rm -rf ${regCmd}/usadas`, `rm -rf ${regCmd}`, `rm ${stateCmd}/own*`, `rm ${regCmd}/usadas/*`,
+    `mv ${regCmd}/usadas/abc /tmp/x`, `mv ${regCmd} /tmp/x`, `unlink ${regCmd}/usadas/abc`, `find ${regCmd} -delete`,
+    `echo '{}' > ${regCmd}/ses.jsonl`, `echo '{}' >> ${regCmd}/ses.jsonl`, `printf x | tee ${regCmd}/ses.jsonl`,
+    `cp /tmp/x ${regCmd}/ses.jsonl`, `mv /tmp/x ${regCmd}/ses.jsonl`, `ln -s /tmp/x ${regCmd}/ses.jsonl`,
     `node -e "require('fs').rmSync(require('path').join(st, 'owner-approvals', 'usadas', id))"`,
     `python3 -c "import os; os.remove(os.path.join(st, 'owner-approvals', 'usadas', i))"`,
   ];
@@ -1278,10 +1292,10 @@ test('FrenoDelRegistro_NoSeEscribeMueveNiBorra', (t) => {
     const b = bash.handle(ev(c), { stateDir });
     assert.ok(b && b.block, `tenía que frenar: ${c}`);
   }
-  const b = bash.handle(ev(`rm ${reg}/usadas/abc`), { stateDir });
+  const b = bash.handle(ev(`rm ${regCmd}/usadas/abc`), { stateDir });
   assert.match(b.block, /registro de las aprobaciones de la persona/);
   // leerlo o tocar el código del módulo no frena
-  for (const c of [`cat ${reg}/ses.jsonl`, `ls ${reg}/usadas`, `grep -c . ${reg}/ses.jsonl`, 'rm /tmp/owner-approvals.test.js.bak', 'rm /tmp/owner-approvals-1.txt']) {
+  for (const c of [`cat ${regCmd}/ses.jsonl`, `ls ${regCmd}/usadas`, `grep -c . ${regCmd}/ses.jsonl`, 'rm /tmp/owner-approvals.test.js.bak', 'rm /tmp/owner-approvals-1.txt']) {
     assert.strictEqual(bash.handle(ev(c), { stateDir }), null, c);
   }
 });
