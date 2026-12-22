@@ -1356,8 +1356,11 @@ test('TestGate_OldResultFolders_Pruned — al arrancar, la puerta borra sus carp
   fs.symlinkSync(afuera, path.join(root, 'test-gate-Enlace'));
   fs.lutimesSync(path.join(root, 'test-gate-Enlace'), viejo, viejo);
   const deOtro = mk('test-gate-Otro01', true);
-  pruneOldResults(root, { uid: process.getuid() + 1, now: Date.now() });
-  assert.ok(fs.existsSync(deOtro), 'la de otro usuario no se toca');
+  // sólo donde hay número de usuario: Windows no lo tiene, y ahí el programa no mira de quién es la carpeta
+  if (process.getuid) {
+    pruneOldResults(root, { uid: process.getuid() + 1, now: Date.now() });
+    assert.ok(fs.existsSync(deOtro), 'la de otro usuario no se toca');
+  }
   const borradas = pruneOldResults(root);
   assert.deepEqual(borradas.sort(), [deOtro, vieja].sort());
   for (const d of [nueva, otroNombre, ajena]) assert.ok(fs.existsSync(d), `${path.basename(d)} queda`);
@@ -1798,7 +1801,9 @@ test('T4 Porton_AcotadoArranca_BorraLaEspera @story-8.274 @ac-5: un portón sin 
 test('T-vigia SuiteDeJuguete_RutaConComillas_ElCodigoNoCambia: la suite que mira los portones lee sus rutas de su .json, no de su código', () => {
   // 🔴 mutación: volver a pegar las rutas en el código de la suite (una ruta con comillas o `${` lo rompe o lo cambia)
   const f = armar({ diarias: [] });
-  const raro = path.join(f.root, "dir 'con' \"comillas\" y ${x} `fin`");
+  // Windows no admite la comilla doble en un nombre: ahí van todas simples, y sigue siendo un nombre difícil
+  const comillas = process.platform === 'win32' ? "'comillas'" : '"comillas"';
+  const raro = path.join(f.root, `dir 'con' ${comillas} y \${x} \`fin\``);
   const gates = path.join(raro, 'gates');
   const visto = path.join(raro, 'visto.json');
   fs.mkdirSync(gates, { recursive: true });
@@ -2075,7 +2080,7 @@ test('T4 RunSuites_Reactivated_PastFiltersOrAbsent @story-8.299 @ac-3 @ac-4 @ac-
   assert.ok(res.suites.some((s) => s.entrada.ruta === 'tests/g.test.js' && s.exit === 0), `g corrió aunque no nombra lo tocado\n${r.stdout}`);
   assert.deepEqual(res.ausentes, ['arnes:tests/zz.test.js']);
   assert.match(r.stdout, /^AUSENTE\s+arnes:tests\/zz\.test\.js — lo cambiado la vuelve a hacer correr, pero ya no está en la lista de suites$/m, r.stdout);
-  const h = res.deferred_suites.find((d) => d.suite.endsWith('/tests/h.test.js'));
+  const h = res.deferred_suites.find((d) => d.suite.split(path.sep).join('/').endsWith('/tests/h.test.js'));
   assert.deepEqual(h && h.entrada, { raiz: 'arnes', ruta: 'tests/h.test.js' }, JSON.stringify(res.deferred_suites));
   // con --suite de otra: sólo esa, y ninguna ausente por las reactivadas
   r = spawnSync('node', [...base('o2.json'), '--suite', 'tests/a.test.js'], { encoding: 'utf8' });

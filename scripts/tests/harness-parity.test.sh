@@ -10,6 +10,9 @@
 # Corre en la pasada diaria del instalador (BASH_TESTS). Manual: bash scripts/tests/harness-parity.test.sh
 
 set -uo pipefail
+# va en 3 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-parity.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 3
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PARITY="$TCG/scripts/lib/harness-parity.js"
 
@@ -35,16 +38,19 @@ trap 'rm -rf "$BENCHLAB"' EXIT
 unset TYCON_CODEX
 
 fallos=0
-ok()  { echo "✅ $1"; }
-bad() { echo "❌ $1 — $2"; fallos=$((fallos+1)); }
+ok()  { suite_check; echo "✅ $1"; }
+bad() { suite_check; echo "❌ $1 — $2"; fallos=$((fallos+1)); }
 
+if suite_part 1; then
 # ── 1. Máquina SIN lado Codex → "no desplegado", 0 rojos, exit 0 ─────────────────────────────
 LAB=$(mktemp -d); mkdir -p "$LAB/codex"
 OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" node "$PARITY" 2>&1); RC=$?
 [ $RC -eq 0 ] && ok "sin despliegue → exit 0" || bad "sin despliegue → exit 0" "exit=$RC"
 case "$OUT" in *"NO tiene el lado Codex desplegado"*) ok "sin despliegue → lo dice";; *) bad "sin despliegue → lo dice" "$OUT";; esac
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 2. Máquina rota a propósito → superficies concretas en ROJO y exit 1 ─────────────────────
 # CODEX_HOME con hooks.json vacío (dispara "desplegado") y nada más; HOME de laboratorio sin rc.
 LAB=$(mktemp -d); mkdir -p "$LAB/codex"; echo '{"hooks":{}}' > "$LAB/codex/hooks.json"
@@ -59,14 +65,18 @@ grep -q '"deployed": true' "$BENCHLAB/harness-parity.json" \
 grep -q '"kind": "harness-parity"' "$BENCHLAB/harness-parity.json" \
   && ok "el reporte declara su kind" || bad "kind del reporte" "falta"
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 3. Insumo CORRUPTO → rojo con causa, no auditoría muerta ─────────────────────────────────
 LAB=$(mktemp -d); mkdir -p "$LAB/codex"; printf '{esto no es json' > "$LAB/codex/hooks.json"
 OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" node "$PARITY" 2>&1); RC=$?
 [ $RC -eq 1 ] && ok "hooks.json corrupto → exit 1 (no crash)" || bad "hooks.json corrupto" "exit=$RC · $(echo "$OUT" | head -1)"
 case "$OUT" in *"ilegible"*) ok "hooks.json corrupto → la causa se reporta";; *) bad "causa reportada" "$(echo "$OUT" | head -3)";; esac
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 3b. Un gancho sin aprobar → el aviso dice cuál y cómo se aprueba ─────────────────────────
 # Dos ganchos de arranque desplegados y sólo el primero aprobado en config.toml: el rojo de trust nombra el segundo (el
 # archivo, sin la ruta) y dice que se aprueba con /hooks en Codex. Sin el nombre, nadie sabe qué aprobar.
@@ -104,7 +114,9 @@ for nunca in node-floor.js run-sh-hook.js Perez valor-secreto; do
 done
 [ "$(echo "$LINEA" | grep -o 'aviso-lanzado.js' | wc -l | tr -d ' ')" = 1 ] && ok "el repetido se nombra una vez" || bad "el repetido se nombra una vez" "$LINEA"
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 3c. T69: la tabla de Codex se compara con las filas de la herramienta de horas ELEGIDA ─────────────────────────────
 # Las filas de cada herramienta viven en su integración; con otra elegida (o ninguna), su servidor no se registra y la
 # tabla tampoco lo nombra: no es un «fantasma». Con la suya elegida y registrada, no queda «oculto».
@@ -120,7 +132,9 @@ case "$OUT" in *"que la tabla no nombra"*"$TT_ONE"*) bad "T69 con ${TT_ONE} eleg
 OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" TYCON_TIME_TRACKING=none node "$PARITY" 2>&1)
 case "$OUT" in *"que la tabla no nombra"*"$TT_ONE"*) bad "T69 con ${TT_ONE} registrada y apagada, no cuenta como oculta" "$(echo "$OUT" | grep -m1 'tabla-vs-realidad')" ;; *) ok "T69 con ${TT_ONE} registrada y apagada, no cuenta como oculta" ;; esac
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 3d. T70: el índice de código sin instalar no es un servidor «fantasma» ───────────────────────────────────────────
 # El despliegue registra codebase_memory sólo si su programa está en el PATH: la fila de la tabla lo dice.
 LAB=$(mktemp -d); mkdir -p "$LAB/codex"; echo '{"hooks":{}}' > "$LAB/codex/hooks.json"
@@ -129,7 +143,10 @@ case "$(echo "$OUT" | grep -m1 'tabla-vs-realidad')" in *"NO registrados"*codeba
 # T71: lo mismo con la memoria (engram): el despliegue la registra sólo con la integración prendida.
 case "$(echo "$OUT" | grep -m1 'tabla-vs-realidad')" in *"NO registrados"*engram*) bad "T71 sin engram registrado, la tabla no lo promete" "$(echo "$OUT" | grep -m1 'tabla-vs-realidad')" ;; *) ok "T71 sin engram registrado, la tabla no lo promete" ;; esac
 rm -rf "$LAB"
+fi
 
+# la máquina de T25 y de T25b: cada una la arma en su parte (T25b la deja como estaba, y ninguna mira lo que hizo la otra)
+if suite_part 1 || suite_part 2; then
 # ── 3b. T25: la paridad mide POR HERRAMIENTA ENCHUFADA ─────────
 # Una máquina que sólo enchufa a Codex no puede dar rojo por piezas de Claude Code que no tiene (ni su CLAUDE.md, ni su
 # ~/.claude.json, ni la llave en el rc): la paridad mide cada herramienta por separado.
@@ -140,6 +157,7 @@ lab() { HOME="$LAB" USERPROFILE="$LAB" CODEX_HOME="$LAB/.codex" TYCON_PROFILE=0 
 printf '{ "tools": ["codex"], "tree": "%s" }\n' "$TCG" > "$LAB/.tycon/state/harness-state.json"
 lab node "$TCG/build/deploy-codex-all.js" --force >/dev/null 2>&1
 lab node "$TCG/scripts/setup/agents-md-blocks.js" >/dev/null 2>&1
+if suite_part 1; then
 OUT=$(lab node "$PARITY" 2>&1); RC=$?
 case "$OUT" in *"esta máquina no enchufa a Claude Code"*) ok "T25 sólo Codex → el reporte dice que mide sólo a Codex";; *) bad "T25 sólo Codex → lo dice" "$(echo "$OUT" | head -2)";; esac
 for surf in agents-md llave-en-rc writable-roots mcp hooks skills; do
@@ -148,6 +166,8 @@ done
 case "$OUT" in *CLAUDE.md*|*.claude.json*|*"TYCON_CODEX=1 NO está"*) bad "T25 sólo Codex → no pide piezas de Claude" "$(echo "$OUT" | grep -E 'CLAUDE.md|claude.json|TYCON_CODEX' | head -2)";; *) ok "T25 sólo Codex → no pide ninguna pieza de Claude Code";; esac
 [ ! -e "$LAB/.claude" ] && ok "T25 sólo Codex → medir no crea nada en la carpeta de Claude Code" || bad "T25 medir creó ~/.claude" "$(ls -A "$LAB/.claude" | head -3)"
 grep -q '"tools"' "$BENCHLAB/harness-parity.json" && ok "T25 el reporte dice qué herramientas midió" || bad "T25 herramientas en el reporte" "falta"
+fi
+if suite_part 2; then
 # T25b · una raíz de escritura que pasa por un enlace deja a Codex sin shell («symlinked writable roots are
 # not supported»: rechaza TODOS los comandos y no lo dice al arrancar). Es lo que deja la mudanza a ~/.tycon: la carpeta
 # vieja del estado pasa a ser un enlace al estado nuevo y, si sigue en writable_roots al lado de la ruta real, esta
@@ -179,6 +199,8 @@ node -e 'const fs=require("fs");const D=require(process.argv[1]);const f=process
 rm -rf "$LAB/.claude" "$LAB/del-dev" "$LAB/otra"
 OUT=$(lab node "$PARITY" 2>&1)
 case "$OUT" in *"✅ writable-roots"*) ok "T25b el laboratorio vuelve a ✅ writable-roots";; *) bad "T25b laboratorio sin restaurar" "$(echo "$OUT" | grep writable-roots | head -1)";; esac
+fi
+if suite_part 1; then
 # un ~/.claude.json roto: con sólo Codex no es problema de esta máquina; con las dos, es un rojo
 printf '{ roto' > "$LAB/.claude.json"
 OUT=$(lab node "$PARITY" 2>&1)
@@ -192,12 +214,15 @@ case "$OUT" in *"esta máquina no enchufa a Claude Code"*) bad "T25 con las dos 
 printf '{ "tools": ["claude"], "tree": "%s" }\n' "$TCG" > "$LAB/.tycon/state/harness-state.json"
 OUT=$(lab node "$PARITY" 2>&1); RC=$?
 [ $RC -eq 0 ] && case "$OUT" in *"no enchufa a Codex"*) true;; *) false;; esac && ok "T25 el estado sin Codex → 0 superficies, exit 0, y lo dice" || bad "T25 estado sin Codex" "exit=$RC · $(echo "$OUT" | head -1)"
+fi
 rm -rf "$LAB"
+fi
 
 # ── 4. El reporte REAL nunca se tocó: los labs escriben en su propio bench ───────────────────
 # (la aserción es la ausencia de efecto: si el real cambió durante esta red, el aislamiento
 # está roto — el modo de falla que deja rojos de laboratorio sonando como reales)
 
+if suite_part 1; then
 # ── 4b. T48: dónde vive el reporte de paridad ──────────────────────────────────
 # En un clon, donde siempre (.bench/ del árbol, que git ignora). En una versión BAJADA (el árbol trae .tycon-release.json)
 # el árbol es de sólo lectura para la máquina: el reporte va a la carpeta del estado (<estado>/controls-bench/), si no
@@ -256,7 +281,9 @@ case "$OUT" in *"live-fire-codex.json: hook de PostToolUse NO SE DISPARÓ"*) ok 
 # (una TYCON_HOME relativa NO hace fallar `stateDir(home)` —la pieza la ignora y usa la casa—: medido acá; el `catch` que sólo
 # calla «falta la pieza» queda sin un error forzable sin simular el sistema de archivos, que esta suite evita)
 rm -rf "$LAB"
+fi
 
+if suite_part 3; then
 # ── 4c. T26: lo desplegado con el modelo de la organización está al día ────────────────────────
 # Con `team-repos.json → models`, lo desplegado a Codex lleva el modelo resuelto de la organización (no el de adapters/):
 # la paridad lo compara con la misma resolución y da ✅; con el archivo ilegible se despliega lo de adapters/ y también da ✅;
@@ -287,7 +314,9 @@ cmp -s "$LAB/.codex/agents/tycon-plugin-security-basics.toml" "$LAB/tree/adapter
 OUT=$(lab7 node "$LAB/tree/scripts/lib/harness-parity.js" 2>&1)
 case "$OUT" in *"✅ advisors"*) ok "T26 con el archivo ilegible → ✅ advisors";; *) bad "T26 ilegible → ✅ advisors" "$(echo "$OUT" | grep advisors | head -1)";; esac
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── T49 · el config.toml de Codex respeta las integraciones elegidas ─────────────────────────
 # Un servidor de una integración apagada no se declara en ~/.codex/config.toml: Codex intenta arrancar todo lo que está
 # declarado, también lo que el dev no eligió.
@@ -317,11 +346,16 @@ grep -q '^\[mcp_servers\.clockify\]' "$CFG" && ok "T49 clockify prendido y escri
 lab49 env TYCON_ENGRAM=0 TYCON_CODEGRAPH=0 TYCON_CLOCKIFY=0 node "$TCG/build/deploy-codex-mcp.js" >/dev/null 2>&1
 ! grep -q '^\[mcp_servers\.clockify\]' "$CFG" && ok "T49 clockify apagado: el desplegador saca su tabla" || bad "T49 clockify apagado" "quedó la tabla"
 rm -rf "$LAB"
+fi
 
+if suite_part 1; then
 # ── 5. Los selftests de las piezas que esta red integra ──────────────────────────────────────
 node "$PARITY" --selftest >/dev/null 2>&1 && ok "selftest de paridad verde" || bad "selftest de paridad" "rojo"
 node "$TCG/build/deploy-codex-mcp.js" --selftest >/dev/null 2>&1 && ok "selftest del deployer MCP verde" || bad "selftest deployer MCP" "rojo"
 node "$TCG/build/deploy-codex-all.js" --selftest >/dev/null 2>&1 && ok "selftest del orquestador verde" || bad "selftest orquestador" "rojo"
+fi
+
+suite_parts_end
 
 if [ "$fallos" -eq 0 ]; then echo "✅ harness-parity: todo verde"; exit 0; fi
 echo "❌ harness-parity: $fallos rojos"; exit 1
