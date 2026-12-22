@@ -1249,14 +1249,16 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
 //    carpeta sólo importa si el guion le pega un nombre, y eso sigue frenando (T-1937, casos 2 y 17 de la MacBook)
 test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa con la raíz del arnés en otro argumento (T-1937)', () => {
   const tcg = tcgDeMentira('harness-repo.js');
-  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  // sin guion antes de las letras al azar: con uno, `trabajo-Oxxxxx` trae `-O…`, que el freno lee como la opción de git
+  // que escribe, y el caso frenaba una de cada tantas veces
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton_')), 'ES-ARNES', 'clon'));
   fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
   fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
   for (const rel of ['.githooks/pre-commit-checks', 'scripts/setup/hooks-list.json', 'docs/nota.md']) {
     fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
     fs.writeFileSync(path.join(clon, rel), '{}\n');
   }
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo-'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo_'));
   const parteReal = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
   // las opciones como las lee owner-cost.js: cada valor por `v()`, el destino en `a.out`
   const opciones = (cuerpo, destino) => "const fs = require('fs');\nconst path = require('path');\nfunction parseArgs(argv) {\n"
@@ -1385,9 +1387,10 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
   for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(work, name), text);
   const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
   const result = {};
+  // la clave, entera: cortada, dos comandos con la misma ruta larga quedaban en una y el segundo tapaba al primero
   const cuenta = (cmd, esperado) => {
     const frena = !consola(cmd).pasa;
-    result[cmd.split(work).join('W').split(clon).join('CLON').replace(/\s+/g, ' ').slice(0, 90)] = frena === (esperado === 'frena') ? esperado : (frena ? 'FRENA' : 'PASA');
+    result[cmd.split(work).join('W').split(clon).join('CLON').replace(/\s+/g, ' ')] = frena === (esperado === 'frena') ? esperado : (frena ? 'FRENA' : 'PASA');
   };
   for (const cmd of [
     // el caso 17 y el 12 (la raíz con `.`, con su ruta entera y con "$PWD"), el 16 (con --out a la carpeta temporal)
