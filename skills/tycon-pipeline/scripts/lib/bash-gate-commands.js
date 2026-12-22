@@ -1073,7 +1073,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
     if (!st.isFile()) return;
     let real = archivo;
     try { real = fs.realpathSync.native(archivo); } catch (_) { /* queda la escrita */ }
-    if ((instalados || []).some((r) => r && (real === r || real.startsWith(`${String(r).replace(/[\\/]+$/, '')}${path.sep}`)))) return;
+    if ((instalados || []).some((r) => r && require('./path-resolver.js').isInside(real, String(r)))) return;
     let texto = '';
     try {
       const fd = fs.openSync(archivo, 'r');
@@ -1390,7 +1390,7 @@ function comandosPorOtroPrograma(cmd, cwd) {
   }
   // los bucles que recorren lo que lista un `find` (A50)
   out.push(...require('./bash-gate-folders.js').ordenesDeBucles(s, { palabras, alcanzadas: (w, recursivo) => alcanzadasPorFind(w, absoluta, { recursivo }),
-    citar: citarParaElShell, ruta: (a) => (path.relative(cwd, a).startsWith('..') ? a : path.relative(cwd, a)) }));
+    citar: citarParaElShell, ruta: (a) => { const rel = require('./path-resolver.js').relativeInside(cwd, a); return rel === null ? a : rel; } }));
   return [...new Set(out)];
 }
 
