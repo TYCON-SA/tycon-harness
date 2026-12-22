@@ -111,6 +111,9 @@ qlab() {
 home_now() { harness_lab_home_hash; }
 # lo mismo, sin resumir: una línea por archivo y por enlace, para nombrar en la falla qué cambió
 home_list() { ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune ); }
+# home_changed <lista de antes>  — los archivos de la HOME que cambiaron desde esa lista (home_list), por su nombre y sin
+# su huella: es larga, y el registro de la CI recorta el renglón antes de llegar al nombre
+home_changed() { diff <(printf '%s\n' "$1") <(home_list) | sed -nE 's/^([<>]) (\\?[0-9a-f]{64} [ *])?/\1 /p' | head -6 | tr '\n' '|'; }
 # la casa de juguete de los planes que se arman por función, en la forma de este sistema (`path` parte las rutas con su separador)
 TOY_HOME="$(node -p 'process.platform === "win32" ? "C:\\h" : "/h"')"
 # En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
@@ -441,7 +444,7 @@ if corre PACKS; then
   if [ "$RC" = "$REFDRY" ] && [ "$RC" = 0 ] && grep -q 'el perfil del equipo lo fija en none' "$T/packs-dry.out" && grep -q -- '--packs all no se escribe' "$T/packs-dry.out" \
      && grep -q '^paquete del stack por defecto: none (perfil)' "$T/packs-dry.out" && [ "$(home_list)" = "$ANTES" ]; then
     ok "T7 --packs all contra un perfil en none, con --dry-run: el plan dice que el perfil lo fija y que no se escribe, y sale como sin la opción (${RC})"
-  else mal "T7 con --dry-run: rc ${RC} (sin la opción: ${REFDRY}); $(grep -e 'perfil del equipo' -e '^paquete' "$T/packs-dry.out" | head -3 | tr '\n' '|'); cambió en la casa: $(diff <(printf '%s\n' "$ANTES") <(home_list) | grep '^[<>]' | head -6 | tr '\n' '|')"; fi
+  else mal "T7 con --dry-run: cambió en la casa «$(home_changed "$ANTES")»; rc ${RC} (sin la opción: ${REFDRY}); $(grep -e 'perfil del equipo' -e '^paquete' "$T/packs-dry.out" | head -3 | tr '\n' '|')"; fi
   ! grep -q 'no se escribe' "$T/packs-refdry.out" && ok "T7 sin la opción no hay nada que avisar" || mal "T7 sin --packs igual avisa: $(grep -m1 'no se escribe' "$T/packs-refdry.out")"
   # de verdad: instala, no escribe los paquetes, y sale como la instalación sin la opción
   RC=0; harness install --profile full --integrations none --packs all --yes > "$T/packs-yes.out" 2>&1 < /dev/null || RC=$?
