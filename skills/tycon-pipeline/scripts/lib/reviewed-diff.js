@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { relativeInside, slashPath } = require('./path-resolver.js');
+const { posixRelative } = require('./path-forms.js');
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
 
@@ -38,7 +39,8 @@ function dondeViveLaHistoria(storyPath) {
     const dir = path.dirname(storyPath);
     const [raiz, comun] = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel', '--git-common-dir'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim().split('\n');
-    return { storyRel: path.relative(real(raiz), real(storyPath)), repoCommon: path.resolve(dir, comun) };
+    // con `/` en todos los sistemas: la constancia anotada se compara con la que arma la corrida y con la de las pruebas
+    return { storyRel: posixRelative(real(raiz), real(storyPath)), repoCommon: path.resolve(dir, comun) };
   } catch (_e) {
     return {};
   }
