@@ -30,9 +30,8 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { LOG_FORMAT, closesOf, commitsOfLog } = require('../lib/pr-messages.js');
-const { sinGitDelPadre } = require('../lib/clean-git-env.js');
+const { sinGitDelPadre, gitOut, gitOrThrow } = require('../lib/clean-git-env.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const BASE = 'scripts/metrics/quality-on-touch.json';
@@ -224,8 +223,9 @@ const ES_MEDIDO = (rel) => /^(?:scripts|skills)\//.test(rel) && rel.endsWith('.j
   && !rel.split('/').slice(0, -1).some((d) => d === 'tests' || d === 'test' || d === '__tests__' || d === 'vendor');
 
 function gitTop(root) {
+  const top = gitOut(root, ['rev-parse', '--show-toplevel'], { env: sinGitDelPadre() });
+  if (top === null) return false;
   try {
-    const top = execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: sinGitDelPadre(), windowsHide: true }).trim();
     return fs.realpathSync.native(top) === fs.realpathSync.native(root);
   } catch { return false; }
 }
@@ -258,7 +258,7 @@ function archivosMedidos(root) {
   if (gitTop(root)) {
     let lista;
     try {
-      lista = execFileSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: sinGitDelPadre(), windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+      lista = gitOrThrow(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { env: sinGitDelPadre() })
         .split('\0').filter(Boolean).map(aBarras);
     } catch (e) { throw new Error(`git ls-files falló (${String(e.stderr || e.message).trim().split('\n')[0]})`); }
     const medidos = [...new Set(lista)].filter(ES_MEDIDO);
@@ -401,7 +401,7 @@ function mensajeDe(f) {
 // El aviso de un pedido.
 
 function git(root, args) {
-  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: sinGitDelPadre(), windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return gitOrThrow(root, args, { env: sinGitDelPadre() });
 }
 const primerRenglon = (e) => String((e && (e.stderr || e.message)) || e).trim().split('\n')[0];
 

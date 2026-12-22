@@ -23,7 +23,7 @@ no(){ echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }
 
 # El comando externo, de mentira: elige el fixture por el nombre de la carpeta del repo, así cada
 # repo del mundo de prueba puede devolver algo distinto.
-cat > "$TMP/doble.sh" <<'DOBLE'
+cat > "$TMP/doble" <<'DOBLE'
 #!/usr/bin/env bash
 # 🔴 El nocturno audita un árbol temporal parado en origin/main, así que la carpeta NO se llama
 # como el repo: el fixture se elige por un archivo versionado, que sí viaja al árbol.
@@ -38,7 +38,10 @@ case "${TYCON_DEP_REAL}:$1" in
 esac
 exit 0
 DOBLE
-chmod +x "$TMP/doble.sh"
+chmod +x "$TMP/doble"
+# 🔴 sin extensión y con su .exe (lib/fake-tool.js): node no lanza un `.sh` en Windows (EFTYPE), ni un guion sin
+# extensión que no tenga su .exe al lado (ENOENT). Cada doble de abajo va igual.
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble" || exit 1
 
 LIMPIO='{"vulnerabilities":{},"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'
 UNA='{"vulnerabilities":{"browserslist":{"severity":"high","via":[{"url":"https://x/GHSA-73wf"}]}},"metadata":{"vulnerabilities":{"critical":0,"high":1,"moderate":0,"low":0}}}'
@@ -67,7 +70,7 @@ CFG
 OPS_N1="$TMP/operations-n1.json"
 echo '{ "version": 1, "owners": { "default": "quien@acme.example" }, "findings": { "resolve_after_nights": 1 } }' > "$OPS_N1"
 noche(){ # <config> <fecha> [<operations.json>]
-  FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble.sh" node "$NOC" run --config "$1" \
+  FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble" node "$NOC" run --config "$1" \
     --out "$TMP/out" --pending "$TMP/pend" --today "$2" --operations "${3:-$OPS_N1}" >"$TMP/o.txt" 2>&1; echo $?; }
 anunciados(){ sed -n '/^--- anunciar ---$/,$p' "$TMP/o.txt" | tail -n +2 | grep -c . || true; }
 
@@ -194,7 +197,7 @@ grep -qi "ignorado" "$TMP/rep.txt" && grep -qi "descartado" "$TMP/rep.txt" \
 # árbol de trabajo, o sea la rama en la que quedó el checkout de cada repo (en las máquinas del
 # equipo suele ser `dev`), se reportarían vulnerabilidades que producción no tiene, o peor, se
 # PERDERÍAN las que sí.
-cat > "$TMP/doble2.sh" <<'DOBLE2'
+cat > "$TMP/doble2" <<'DOBLE2'
 #!/usr/bin/env bash
 # elige el fixture por un archivo VERSIONADO del repo, así main y dev pueden diferir
 F="$FIX/$(cat "$PWD/QUE-SOY" 2>/dev/null || echo desconocido).json"
@@ -203,7 +206,8 @@ case "${TYCON_DEP_REAL}:$1" in
 esac
 exit 0
 DOBLE2
-chmod +x "$TMP/doble2.sh"
+chmod +x "$TMP/doble2"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble2" || exit 1
 
 repogit(){ # <ruta> — main con una vulnerabilidad, dev limpio y CHECKEADO
   rm -rf "$1"; mkdir -p "$1"; ( cd "$1"
@@ -213,7 +217,7 @@ repogit(){ # <ruta> — main con una vulnerabilidad, dev limpio y CHECKEADO
     git remote add origin . && git update-ref refs/remotes/origin/main HEAD
     git checkout -q -b dev && echo dev > QUE-SOY && git commit -qam "trabajo en curso" ) >/dev/null 2>&1
 }
-noche2(){ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble2.sh" node "$NOC" run --config "$1" \
+noche2(){ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble2" node "$NOC" run --config "$1" \
     --out "$TMP/out" --pending "$TMP/pend" --today "${2:-2026-09-10}" --operations "$OPS_N1" >"$TMP/o.txt" 2>&1; echo $?; }
 
 rm -rf "$TMP/mundo" "$TMP/fix"; mkdir -p "$TMP/fix"
@@ -922,7 +926,7 @@ rm -rf "$TMP/out" "$TMP/pend"; mundo A; echo "$LIMPIO" > "$TMP/fix/A.json"; conf
 noche "$TMP/c-t22.json" 2026-09-01 >/dev/null
 echo "$UNA" > "$TMP/fix/A.json"; noche "$TMP/c-t22.json" 2026-09-02 >/dev/null
 antes=$(find "$TMP/pend" "$TMP/out" -type f 2>/dev/null | sort | xargs shasum -a 256 2>/dev/null | shasum -a 256)
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble.sh" node "$NOC" run --config "$TMP/c-t22.json" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble" node "$NOC" run --config "$TMP/c-t22.json" \
   --out "$TMP/out" --pending "$TMP/pend" --today 2026-09-03 --dry-run --operations "$OPS_N1" > "$TMP/dry.txt" 2>&1
 rcdry=$?
 despues=$(find "$TMP/pend" "$TMP/out" -type f 2>/dev/null | sort | xargs shasum -a 256 2>/dev/null | shasum -a 256)
@@ -2064,34 +2068,36 @@ node "$NOC" clone-list --config "$TMP/c401c.json" --with-platform > "$TMP/clp.tx
   && ok "A401 \`clone-list --with-branch\` suma la rama declarada (vacía si no hay); una rama fuera de forma no se clona; sin la opción, como antes" \
   || no "A401 clone-list con rama: rc=$RC · $(tr '\n' '|' < "$TMP/clb.txt") · $(head -c 300 "$TMP/clb.err")"
 # (2) el tope de npm de la entrada llega a la auditoría
-cat > "$TMP/doble401.sh" <<'DOBLE401'
+cat > "$TMP/doble401" <<'DOBLE401'
 #!/usr/bin/env bash
 echo "${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes.txt"
 case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
 exit 0
 DOBLE401
-chmod +x "$TMP/doble401.sh"
+chmod +x "$TMP/doble401"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble401" || exit 1
 rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes.txt"; repogit "$TMP/mundo/T"; repogit "$TMP/mundo/U"
 configsub "$TMP/c401d.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}, {"producto":"U","ruta":"U","tipo":"npm","activo":true}'
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401.sh" node "$NOC" run --config "$TMP/c401d.json" --out "$TMP/out" --pending "$TMP/pend" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401" node "$NOC" run --config "$TMP/c401d.json" --out "$TMP/out" --pending "$TMP/pend" \
   --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
 { grep -qx 90000 "$TMP/fix/topes.txt" && grep -qx sin "$TMP/fix/topes.txt"; } \
   && ok "A401 «tope_npm_s» de la entrada llega como su tope de npm, y sólo para ella" \
   || no "A401 tope de npm: $(tr '\n' ' ' < "$TMP/fix/topes.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (2b) A421: un formulario descubierto dentro de esa entrada NO hereda su tope (con el registro caído, N formularios por un
 # tope largo pasarían el techo de la noche)
-cat > "$TMP/doble421.sh" <<'DOBLE421'
+cat > "$TMP/doble421" <<'DOBLE421'
 #!/usr/bin/env bash
 echo "${PWD##*/}:${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes421.txt"
 case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
 exit 0
 DOBLE421
-chmod +x "$TMP/doble421.sh"
+chmod +x "$TMP/doble421"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble421" || exit 1
 rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes421.txt"; repogit "$TMP/mundo/T"
 ( cd "$TMP/mundo/T" && git checkout -q main && mkdir -p form421 && : > form421/package-lock.json && git add -A && git commit -qm "un formulario" \
   && git update-ref refs/remotes/origin/main HEAD ) >/dev/null 2>&1
 configsub "$TMP/c421.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}'
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421.sh" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
   --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
 { grep -q ':90000$' "$TMP/fix/topes421.txt" && grep -q '^form421:sin$' "$TMP/fix/topes421.txt" && ! grep -q '^form421:90000$' "$TMP/fix/topes421.txt"; } \
   && ok "A421 un formulario descubierto no hereda el «tope_npm_s» de su entrada" \
