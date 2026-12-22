@@ -284,7 +284,7 @@ function doctorItems({ env = process.env, platform = process.platform, run = spa
     return { level: 'ok', text: `Claude — ${NAMES[p.key]}: ${p.version}` };
   });
   // en la app no se mide el cuadro (`boxNotice`): una versión al día no dice que la firma con cuadro ande ahí
-  if (entrypoint === DESKTOP_ENTRYPOINT) items.push({ level: 'warn', text: `Claude — ${NAMES.desktop}: no medí si el cuadro de firma sale ni si tu click se anota; las firmas siguen por la terminal` });
+  if (entrypoint === DESKTOP_ENTRYPOINT) items.push({ level: 'warn', text: `Claude — ${NAMES.desktop}: no medí si el cuadro de firma sale ni si tu click se anota; ahí aprobá escribiendo «aprobado», o firmá por la terminal` });
   return items;
 }
 
