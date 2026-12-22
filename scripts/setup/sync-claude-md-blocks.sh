@@ -102,6 +102,15 @@ command -v python3 >/dev/null 2>&1 || exit 0
 python3 - "$BLOCKS_DIR" "$TARGET" "$CHECK_ONLY" "$SCRIPT_DIR/../lib/tycon-config.js" "$SCRIPT_DIR/../lib/pack-pieces.js" <<'PYEOF'
 import os, sys, glob, datetime, tempfile, re, json, subprocess
 
+# La salida en UTF-8 aunque la consola no lo sea: en Windows, Python escribe a una tubería o un archivo en cp1252, que no
+# tiene «⚠» ni «✓»; el primer aviso tiraba un error, el `except` de abajo lo callaba y el plan quedaba a medias. Quien
+# lee esta salida (harness.js, el arranque) la lee en UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 blocks_dir, target, check_only = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 config_reader = sys.argv[4]
 packs_reader = sys.argv[5]
@@ -512,6 +521,18 @@ def marker_start(name):
 def marker_end(name):
     return "<!-- TYCON_BLOCK:%s END -->" % name
 
+def cut(why, what="las reglas pueden no estar al día"):
+    """Un corte se dice (fail-open: sale 0 igual). Por stdout, que el instalador descarta el stderr; con --check y plan,
+    además la frase que harness.js lee como plan incompleto, para que no lo muestre entero."""
+    try:
+        print("⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (%s): %s — corré sync-claude-md-blocks.sh"
+              % (why, what))
+        if check_only and plan_path:
+            print("⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: el sincronizador cortó a mitad (%s)" % why)
+    except Exception:
+        pass
+    sys.exit(0)
+
 def atomic_write(path, content, original, label):
     """Backup (si había contenido) + escritura atómica. Devuelve el path del backup o None."""
     backup = None
@@ -565,8 +586,8 @@ try:
             original = fh.read()
     except FileNotFoundError:
         original = ""
-    except OSError:
-        sys.exit(0)
+    except OSError as e:
+        cut("no pude leer %s: %s" % (target, e), "las reglas no se sincronizaron")
 
     content = original
     changed = []
@@ -731,8 +752,8 @@ try:
         else:
             try:
                 backup = atomic_write(target, content, original, "CLAUDE.md")
-            except OSError:
-                sys.exit(0)
+            except OSError as e:
+                cut("no pude escribir %s: %s" % (target, e), "las reglas no se actualizaron")
             for name, what in real_changes:
                 print("✓ tycon: bloque CLAUDE.md '%s' %s" % (name, what))
             if backup:
@@ -753,9 +774,11 @@ try:
     for name in sorted(n for n in removed if n not in set(e[0] for e in entries)):
         plan("block", target, "TYCON_BLOCK:%s" % name, "remove")   # los de un paquete que ya no corresponde
 
-except Exception:
-    # Fail-open: este script jamás debe romper el arranque de una sesión.
-    sys.exit(0)
+except Exception as e:
+    # Fail-open: este script jamás debe romper el arranque de una sesión. Pero el corte se dice, por stdout (el instalador
+    # descarta el stderr de este guion): callado, las reglas quedaban viejas o el plan a medias y nadie lo veía.
+    cut("%s: %s" % (type(e).__name__, str(e).splitlines()[0] if str(e) else "sin detalle"),
+        "las reglas de %s pueden no estar al día" % target)
 PYEOF
 
 # ============================================================

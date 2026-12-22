@@ -586,6 +586,42 @@ if command -v pwsh >/dev/null 2>&1; then
 else echo "  ⏭   — T69 Windows: NO MEDIDO (sin pwsh en esta máquina; lo mide la 182)"; fi
 rm -rf "$P"
 
+# ── T70 · con la consola en cp1252 (la de Windows) el sync no corta, y si corta lo dice ────────────────────────────────
+# En Windows, Python escribe a una tubería o un archivo en cp1252, que no tiene «⚠» ni «✓»: el primer aviso tiraba un
+# error, el fail-open lo callaba y el plan quedaba vacío (visto en harness-plan REG-819). PYTHONIOENCODING=cp1252 hace lo
+# mismo en cualquier máquina.
+# 🔴 sin la salida en UTF-8, el plan sale vacío y la salida también; sin el aviso del corte, un CLAUDE.md ilegible pasa
+# callado.
+echo "T70 · Sync_ConsoleCp1252_NoCorta_YElCorteSeDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+H="$P/h-cp1252"; mkdir -p "$H"
+for f in "$RAIZ"/claude-md-blocks/*.md; do
+  n="$(basename "$f" .md)"
+  printf '<!-- TYCON_BLOCK:%s START — generado por una marca de antes · NO EDITAR A MANO -->\nviejo\n<!-- TYCON_BLOCK:%s END -->\n\n' "$n" "$n" >> "$H/CLAUDE.md"
+done
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+UPDS="$(grep -c 'TYCON_BLOCK:.*[[:space:]]update$' "$P/plan.tsv")"
+[ "$UPDS" -gt 0 ] && grep -q "⚠ tycon: bloque CLAUDE.md '.*' desactualizado" "$P/sync.out" \
+  && ok "T70 cp1252: el plan trae ${UPDS} update y la salida dice «⚠ … desactualizado» en UTF-8" \
+  || mal "T70 cp1252: ${UPDS} update en el plan; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+H="$P/h-ilegible"; mkdir -p "$H"
+printf 'mis reglas \xff\xfe que no son UTF-8\n' > "$H/CLAUDE.md"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252
+RC=$?
+[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (UnicodeDecodeError' "$P/sync.out" \
+  && grep -q 'mis reglas' "$H/CLAUDE.md" \
+  && ok "T70 un CLAUDE.md que no se lee: sale 0, lo dice con el motivo y no lo toca" \
+  || mal "T70 CLAUDE.md ilegible: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+# con --check y plan, el corte deja el plan incompleto: lo dice con la frase que harness.js lee («no pude anotar … en el
+# plan»), para que no lo muestre como si estuviera entero
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+  && ok "T70 con --check y plan, el corte dice que el plan quedó incompleto" \
+  || mal "T70 corte con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+rm -rf "$P"
+
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi
 echo "todo verde"; exit 0

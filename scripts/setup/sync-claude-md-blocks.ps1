@@ -664,6 +664,8 @@ try {
         Move-Item -Path $tmp -Destination $target -Force
     } catch {
         if (Test-Path $tmp) { Remove-Item -Path $tmp -Force }
+        # como el .sh: si no se pudo escribir, las reglas no se actualizaron, y eso se dice
+        try { Write-Host "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (no pude escribir ${target}: $((($_.Exception.Message) -split "`n")[0])): las reglas no se actualizaron — corré sync-claude-md-blocks.ps1" } catch { }
         exit 0
     }
 
@@ -673,7 +675,10 @@ try {
     }
     if ($backup) { Write-Host "✓ tycon: backup en $backup" }
 } catch {
-    # Fail-open: este script jamás debe romper el arranque de una sesión.
+    # Fail-open: este script jamás debe romper el arranque de una sesión. Pero el corte se dice, como en el .sh: callado,
+    # las reglas quedaban viejas o el plan a medias y nadie lo veía.
+    $why = "$($_.Exception.GetType().Name): $((($_.Exception.Message) -split "`n")[0])"
+    try { Write-Host "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad ($why): las reglas de $target pueden no estar al día — corré sync-claude-md-blocks.ps1" } catch { }
     exit 0
 }
 
