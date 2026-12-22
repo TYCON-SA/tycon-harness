@@ -233,14 +233,18 @@ function deUnHermano(s, cwd, hermanos) {
   return { raiz: h.raiz, nombre: h.nombre, resto: p.resto };
 }
 
-/** La entrada de la lista como se escribe: `<Nombre>/<ruta>` para un hermano de `hermanos`, o relativa a `cwd`. */
+/**
+ * La entrada de la lista como se escribe: `<Nombre>/<ruta>` para un hermano de `hermanos`, o relativa a `cwd`. Siempre con
+ * `/`, también en Windows: así la pide una sesión, la lee quien firma y la nombra git.
+ */
 function relDeLaLista(abs, cwd, hermanos = new Map()) {
   for (const [raiz, nombre] of hermanos) {
     const rel = R.relativeInside(raiz, abs);
     if (rel) return `${nombre}/${rel}`;
   }
   // contra la carpeta real: la lista guarda rutas reales, y una carpeta pedida por un enlace daría `../…`
-  return path.relative(sinEnlaces(cwd), abs) || abs;
+  // sólo la barra del sistema: en Mac y Linux una `\` es parte del nombre
+  return path.relative(sinEnlaces(cwd), abs).split(path.sep).join('/') || abs;
 }
 
 /**
@@ -827,9 +831,9 @@ function clasificarCarril({ lista, datos, cwd = null, riesgo = riesgoDeLaLista, 
   // el criterio del repo del arnés, sin el aviso del portón cuando el arnés no está instalado: en duda, no es del arnés
   const esDelArnes = delArnes || esDelRepoDelArnes;
   const decide = archivos.find((f) => esDelArnes(f) && decideElCarril(f));
-  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${path.relative(cwd || process.cwd(), decide) || decide} decide qué abre el camino corto o quién firma` };
+  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${relDeLaLista(decide, cwd || process.cwd())} decide qué abre el camino corto o quién firma` };
   const deProducto = archivos.find((f) => !esBajo(f) && !esDelArnes(f));
-  if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${path.relative(cwd || process.cwd(), deProducto) || deProducto} es de un producto y no es una prueba ni documentación` };
+  if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${relDeLaLista(deProducto, cwd || process.cwd())} es de un producto y no es una prueba ni documentación` };
   return { nivel: 'bajo', motivo: 'sólo pruebas, documentación o guiones del arnés, sin riesgo alto ni cambio de datos' };
 }
 
@@ -845,7 +849,7 @@ function negativaDeFabrica({ via, clasificacion, deFabrica }) {
 /** El renglón del riesgo alto para el resumen de la firma y los rechazos: la regla y el archivo. */
 function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
   if (!riesgo) return '';
-  const rel = path.relative(cwd, riesgo.archivo || '') || riesgo.archivo;
+  const rel = riesgo.archivo ? relDeLaLista(riesgo.archivo, cwd) : riesgo.archivo;
   return `riesgo alto (regla: ${riesgo.regla}, ${rel}${riesgo.deLaRama ? ', que la rama ya cambió' : ''})`;
 }
 

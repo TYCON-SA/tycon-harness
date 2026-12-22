@@ -10,6 +10,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { openRegularFile } = require('./jsonl-lines.js');
 
 const FILE = 'critical-waivers.jsonl';
 
@@ -443,12 +444,12 @@ function plegarDelArchivo(fd, estado, desde, hasta) {
 function estadoDelRegistro({ home, dir } = {}) {
   const log = path.join(dir || require('./state-dir.js').stateDir(home), 'gates.log');
   let fd;
-  try { fd = fs.openSync(log, 'r'); } catch (e) {
+  let st;
+  try { ({ fd, st } = openRegularFile(log)); } catch (e) {
     LEIDO.delete(log);
     return e.code === 'ENOENT' ? estadoInicial() : { error: `no pude leer el registro del arnés (${e.code || e.message})` };
   }
   try {
-    const st = fs.fstatSync(fd);
     const antes = LEIDO.get(log);
     let base = null;
     let desde = 0;

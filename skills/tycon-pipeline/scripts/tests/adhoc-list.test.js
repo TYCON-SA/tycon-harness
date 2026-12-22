@@ -44,6 +44,10 @@ const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+// los frenos nombran la ruta entera, en Windows con `\`: se busca en cualquiera de sus formas. En un comando va como la
+// lee bash
+const { hasPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
+const { sh } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commitear = (dir, msg = 'x') => git(dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', msg);
@@ -344,7 +348,7 @@ test('T32 Lista_FueraFrena_DentroPasa — @story-8.174 @ac-30', () => {
       const r = ev(state, 's32', path.join(dir, rel), dir);
       assert.equal(r.verdict.action, 'block', `${nombre} ${rel}`);
       assert.equal(r.verdict.kind, 'adhoc-out-of-list', `${nombre} ${rel}`);
-      assert.match(r.message, /src\/a\.js/);
+      assert.ok(hasPath(r.message, path.join(dir, 'src/a.js')), r.message);
       assert.match(r.message, /adhoc set/);
     }
     assert.notEqual(ev(state, 's32', path.join(dir, 'src/a.js'), dir).verdict.kind, 'adhoc-out-of-list');
@@ -400,7 +404,7 @@ test('T33 Lista_PorLaRutaReal — @story-8.174 @ac-31', () => {
   fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
   git(dir, 'mv', 'src/a.js', 'lib/a.js');
   const g = guardar(dir, 's33', h);
-  assert.ok(g && g.texto && /lib\/a\.js/.test(g.texto), JSON.stringify(g));
+  assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'lib/a.js')), JSON.stringify(g));
 });
 
 test('T34 Lista_PruebaDelArchivoPasa — @story-8.174 @ac-32', () => {
@@ -581,7 +585,7 @@ test('T38 Guardar_FueraDeLaLista_Frena — @story-8.174 @ac-36', () => {
   git(dir, 'add', '.');
   for (const command of ['git commit -m x', 'git push origin HEAD', 'gh pr create --fill']) {
     const g = guardar(dir, 's38', h, command);
-    assert.ok(g && g.texto && /src\/otro\.js/.test(g.texto) && /lista/.test(g.texto), `${command}: ${JSON.stringify(g)}`);
+    assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'src/otro.js')) && /lista/.test(g.texto), `${command}: ${JSON.stringify(g)}`);
   }
   // lo exento y la prueba del archivo no frenan
   git(dir, 'reset', '-q');
@@ -690,7 +694,7 @@ test('T51 Guardar_EntradaQueSale_Frena — @story-8.174 @ac-48', () => {
   // la persona sacó src/b.js de la lista y b tenía cambios
   conCarril(h, 's51', { allowedFiles: [a], files: [a, b] });
   const g = guardar(dir, 's51', h);
-  assert.ok(g && g.texto && /src\/b\.js/.test(g.texto), JSON.stringify(g));
+  assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'src/b.js')), JSON.stringify(g));
 });
 
 test('T52 CarrilViejoSinLista_ComoHoyHastaElSet — @story-8.174 @ac-49', () => {
@@ -1513,7 +1517,7 @@ test('T65 Lista_LaboratorioDelCazador_Pasa — el de hunter-lab pasa; uno con el
     const sonda = path.join(fs.realpathSync(n.repo), 'src', 'sonda.js');
     for (const [state, sid] of [[per, 'per'], [del, 'del']]) {
       assert.notEqual(ev(state, sid, sonda, dir).verdict.kind, 'adhoc-out-of-list', `${sid}: la sonda en el laboratorio`);
-      assert.equal(porConsola(state, sid, dir, `echo x > ${sonda}`), null, `${sid}: por la consola también`);
+      assert.equal(porConsola(state, sid, dir, sh`echo x > ${sonda}`), null, `${sid}: por la consola también`);
       // un archivo nuevo con el nombre de un laboratorio, adentro de uno: manda el de afuera
       assert.notEqual(ev(state, sid, path.join(fs.realpathSync(n.repo), 'tycon-lab.cfg'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: tycon-lab.cfg adentro`);
       assert.equal(ev(state, sid, path.join(falso, 'repo', 'a.js'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: el laboratorio falso frena`);
