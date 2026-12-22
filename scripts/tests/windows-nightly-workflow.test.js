@@ -89,3 +89,38 @@ test('T5 WindowsNightly_Shape_Evasions_SignOnChange @fix-T-1101', () => {
   const forma = inv.controls.find((c) => c.name === 'workflow-shape');
   assert.ok(forma.rules.some((r) => r.path === '.github/workflows/windows-nightly.yml' && r.sign_on_change), 'cambiar el workflow de la noche pide la firma del dueño');
 });
+
+// 🔴 Falla con: el nocturno sin el banco de controles. El banco de Windows corría sólo en la cola, y lo que cambia sin un
+// pedido (la máquina de Windows de la nube, el bash de Git, una fecha que vence) no se veía hasta el próximo pedido que tocara un freno
+test('T31 NocturnoWindows_CorreElBancoDeFrenos @story-10.25 @ac-32', () => {
+  // el real cumple, con el banco en todas las partes de windows-pr.js, avisando sin frenar
+  assert.deepStrictEqual(WF.check(text(), { nightly: true }), []);
+  const bench = /^ {2}bench:\n[\s\S]*?^ {8}scenario: \[(.+)\]$/m.exec(text());
+  assert.ok(bench, 'el trabajo del banco, con su matriz');
+  assert.deepStrictEqual(bench[1].split(', '), W.BENCH_SCENARIOS, 'todas las partes del banco de windows-pr.js, en orden');
+  for (const sc of W.BENCH_SCENARIOS) assert.ok(W.benchPart(sc), `${sc} es una parte del banco que el guion corre`);
+  const job = text().slice(text().indexOf('\n  bench:\n'));
+  assert.match(job, /--work "\$env:WORK" --mode warn\n/, 'el banco de la noche avisa y no frena');
+  // copias: sin el trabajo, con una parte menos o repetida, o el banco frenando: rojo con la regla
+  assert.ok(WF.check(text().slice(0, text().indexOf('\n  bench:\n') + 1), { nightly: true }).map((b) => b.rule).includes('nightly-bench'), 'sin el banco: rojo');
+  assert.ok(broken(', bench-6-of-6]', ']').includes('nightly-bench'), 'una parte menos: rojo');
+  assert.ok(broken('bench-1-of-6, ', 'bench-1-of-6, bench-1-of-6, ').includes('nightly-bench'), 'una parte dos veces: rojo');
+  assert.ok(broken('\\windows-bench\n        run: |\n          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn', '\\windows-bench\n        run: |\n          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block').includes('shape'), 'el banco frenando de noche: rojo');
+});
+
+// 🔴 Falla con: una parte del banco de la noche que no corrió ningún caso saliendo verde (el modo warn no la tapa)
+test('T32 NocturnoBanco_NoMidio_NoEsVerde @story-10.25 @ac-32', () => {
+  const rep = { ran: 0, failed: 0, skipped: 0, skippedOs: 0, nomedido: 0, results: {} };
+  for (const [code, r] of [[0, rep], [2, null], [0, { ...rep, ran: 3, nomedido: 3 }]]) {
+    const o = W.benchOutcome({ code, rep: r, out: '🟡 NO MEDIDO: falta Git for Windows', what: 'el banco' });
+    assert.strictEqual(o.status, 'not_measured', `salió ${code}`);
+    if (!r || !r.ran) assert.match(o.detail, /no corrió ningún caso|no midió/);
+    const report = W.newReport(W.BENCH_SCENARIOS[0], W.modeFor(W.BENCH_SCENARIOS[0], 'warn'));
+    W.step(report, 'bench', o.status, o.detail);
+    // en Windows, una parte que no midió es roja aunque la noche avise: nunca verde
+    assert.strictEqual(W.verdict(report, { isWin: true }).code, 1);
+  }
+  // y la que midió cuenta los salteados por sistema en su resumen
+  const ok = W.benchOutcome({ code: 0, rep: { ...rep, ran: 10, skippedOs: 4 }, out: '', what: 'el banco' });
+  assert.deepStrictEqual([ok.status, /4 salteados por sistema/.test(ok.detail)], ['ok', true]);
+});

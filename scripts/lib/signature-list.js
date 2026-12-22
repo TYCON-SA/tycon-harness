@@ -10,7 +10,9 @@
  * repite la sesión que lo pidió. Por eso un renglón no guarda la pregunta: se arma de nuevo con `cuadroPara`.
  *
  * Un renglón `firma` se cierra por lo que pasó, al leerlo: el registro común tiene esa firma para ese destino después de
- * su hora, o su sesión ya no vive; no vence por tiempo. Leer no escribe nada; lo cerrado lo borra `owner-next`.
+ * su hora, o su sesión ya no vive; no vence por tiempo. Leer no escribe nada; lo cerrado lo borra `owner-next`. Una sesión
+ * de fondo que Claude Code paró (a las 8 h quieta, y la que espera una firma está quieta) no deja su archivo pero se
+ * relanza con su mismo número: su renglón sigue, y `owner-next` dice cómo relanzarla (`paradaDe`, T-1874).
  *
  * Un renglón `permiso` que anotó el gancho de permisos (scripts/hooks/permission-relay.js, `relay: true`) es de ese
  * gancho, que espera vivo hasta decidir y lo saca al irse. Se cierra al leerlo si su proceso ya no vive, si la persona dijo
@@ -152,6 +154,34 @@ function vive(s, sid) {
 }
 
 /**
+ * La sesión de fondo parada que se puede relanzar con su mismo número (`coordination.js relaunch --id <job>`), o null:
+ * `{ job, nombre }`. Claude Code deja la ficha de cada sesión de fondo en `<carpeta de Claude>/jobs/<job>/state.json`, con
+ * el comienzo del número de la sesión como `<job>`; parada (por quieta, o por `coordination.js stop`) dice `stopped`, y
+ * terminada `done`. Se lee sólo la ficha de esa sesión, no la carpeta entera, que crece con cada sesión. Quedan afuera la
+ * que ya no tiene su carpeta (no se relanza) y la que se retomó con otro número (coordination/resumed.jsonl): esa no
+ * vuelve. Lo que no se lee no cuenta. No tira.
+ */
+function paradaDe(casa, sid) {
+  if (!SESION.test(String(sid || ''))) return null;
+  const job = String(sid).slice(0, 8);
+  let j;
+  try { j = JSON.parse(fs.readFileSync(path.join(claudeDir(casa), 'jobs', job, 'state.json'), 'utf8')); } catch (_) { return null; }
+  if (!j || j.state !== 'stopped' || String(j.resumeSessionId || j.sessionId || '') !== String(sid)) return null;
+  if (typeof j.cwd !== 'string' || !j.cwd) return null;
+  try { if (!fs.statSync(j.cwd).isDirectory()) return null; } catch (_) { return null; }
+  // el registro entero (una retomada vieja no queda fuera de la cuenta); si no se lee, el renglón cierra como antes
+  let retomadas;
+  try { retomadas = require('./resumed-sessions.js').leer(stateDir(casa), { entero: true }); } catch (_) { return null; }
+  if (retomadas.problema || retomadas.some((r) => r.de === sid)) return null;
+  return { job, nombre: typeof j.name === 'string' && j.name ? una(j.name).slice(0, 40) : null };
+}
+/** `paradaDe` con memoria, para una pasada: cada sesión se lee una vez. */
+function paradasDeUnaPasada(casa) {
+  const vistas = new Map();
+  return (sid) => { if (!vistas.has(sid)) vistas.set(sid, paradaDe(casa, sid)); return vistas.get(sid); };
+}
+
+/**
  * La coordinadora confirmada por el dueño y con su sesión viva, o null. Es el único criterio, y lo usan el freno, el aviso
  * y `owner-next`: sin dato de si vive, cuenta como cerrada. `donde` ({ env, arnes }) es el perfil que se lee: el de la
  * llave de la lista, para que las dos digan lo mismo; sin él, el de la máquina.
@@ -256,17 +286,18 @@ function juegoQueFirma(p) {
 // la carpeta de quien lee juntaría pedidos de carpetas distintas
 function raizNormalizada(raiz, cwd, plataforma = process.platform) {
   const win = plataforma === 'win32';
-  // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
-  const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
-  const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
+  const R = require(path.join(SKILL_LIB, 'path-resolver.js'));
+  // la forma nativa: Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
+  const nativa = (x) => R.nativePath(String(x), 'win32');
+  const absoluta = win ? path.win32.isAbsolute(nativa(raiz)) : path.isAbsolute(raiz);
   if (!absoluta && !cwd) return null;
-  let r = win ? path.win32.resolve(deGitBash(cwd || ''), deGitBash(raiz)) : path.resolve(cwd || '', raiz);
+  let r = win ? path.win32.resolve(nativa(cwd || ''), nativa(raiz)) : path.resolve(cwd || '', raiz);
   // la ruta que da el sistema: resuelve los enlaces y, donde el disco no distingue mayúsculas, da las suyas (en Windows
   // también expande los nombres cortos, C:\PROGRA~1). Sólo si la plataforma pedida es la de este proceso: una ruta de
   // Windows leída en otro sistema no se busca en su disco
   if (win === (process.platform === 'win32')) { try { r = fs.realpathSync.native(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
-  // en Windows la misma carpeta se escribe con otras mayúsculas o barras
-  if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  // en Windows la misma carpeta se escribe con otras mayúsculas o barras: la clave de la regla común
+  if (win) r = R.pathKey(r, 'win32');
   return r;
 }
 
@@ -320,10 +351,12 @@ function criterioDeCierre(casa, ahora, s, problemas, lista = []) {
   // el pedido de cada fila se lee una vez por pasada, no una por cada par de filas
   const pedidos = new Map();
   const pedidoDe = (x) => { if (!pedidos.has(x)) pedidos.set(x, pedidoDeLaFila(x)); return pedidos.get(x); };
+  // las paradas se leen una vez por pasada, y sólo si un renglón es de una sesión que no vive
+  const parada = paradasDeUnaPasada(casa);
   return (f) => {
     if (esDelGancho(f)) return permisoCerrado(f, ahora);
     if (tipoDe(f) !== 'firma') return false;
-    if (vive(s, f.destino) === false) return true;
+    if (vive(s, f.destino) === false && !parada(f.destino)) return true;
     if (lista.some((x) => tipoDe(x) === 'firma' && x.destino === f.destino && x.at > f.at && reemplaza(x.firma, f))) return true;
     const pedido = pedidoDe(f);
     if (pedido && lista.some((x) => x !== f && tipoDe(x) === 'firma' && x.at > f.at && pedidoDe(x) === pedido)) return true;
@@ -522,7 +555,7 @@ function guionInstalado({ home = require('os').homedir() } = {}) {
     const it = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'installed-tree.js'));
     const raiz = it.roots({ home })[0];
     const g = raiz ? path.join(raiz, 'scripts', 'ci', GUION_DE_CONSTANCIAS) : null;
-    return g && fs.existsSync(g) ? g.replace(/\\/g, '/') : null;
+    return g && fs.existsSync(g) ? require(path.join(SKILL_LIB, 'path-resolver.js')).slashPath(g) : null;
   } catch (_) { return null; }
 }
 
@@ -800,8 +833,18 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   const viva = plazo ? coordinadoraViva(casa, s) : null;
 
   let plazoLargoAgotado = false;
+  const paradaDeLaPasada = paradasDeUnaPasada(casa);
   for (const f of enOrden.slice(desde)) {
     const tipo = tipoDe(f);
+    // el renglón de una sesión que Claude Code paró: nadie puede repetir el pedido hasta relanzarla (T-1874)
+    if (tipo === 'firma' && vive(s, f.destino) === false) {
+      const p = paradaDeLaPasada(f.destino);
+      if (p) {
+        const nombre = p.nombre || nombreDe(f.destino);
+        return sale({ tipo: 'parada', id: f.id, destino: f.destino, nombre, job: p.job, sigue: `owner-next --after ${f.id}`,
+          texto: `«${una(f.title).slice(0, 120)}» lo pidió ${nombre}, que está parada (la paró Claude Code por quieta, o alguien a mano) mientras esperaba la firma: el renglón sigue. Relanzala con coordination.js relaunch --id ${p.job}; al volver repite el pedido y sale el cuadro de nuevo. Si ya no hace falta: coordination.js owner-reject ${f.id}.` });
+      }
+    }
     if (tipo === 'permiso') {
       const c = cuadroDePermiso(f);
       return sale({ tipo, id: f.id, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Permiso', permisos.indexOf(f) + 1, permisos.length), ...c });

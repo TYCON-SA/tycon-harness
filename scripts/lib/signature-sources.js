@@ -25,6 +25,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 // la lectura única de los commits de un pedido: qué cambia un control, por qué y su riesgo (y qué fichas cierra)
 const PR_MESSAGES = require('./pr-messages.js');
+// la regla común de rutas del pipeline (nativeRecord, isInside): se pide al usarla
+const rutas = () => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 
 const PIPELINE = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
 const PLAN_FILE = 'step-02-bmad-plan.md';
@@ -958,7 +960,7 @@ function reposDelPedido(palabras, p, { cwd, casa, sesion = null }) {
     const RG = require(path.join(lib, 'repo-group.js'));
     const repos = L.reposDeLaLista(n.lista).map((raiz) => ({
       raiz, nombre: n.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz),
-      archivos: n.lista.filter((f) => f.startsWith(raiz + path.sep)).length,
+      archivos: n.lista.filter(rutas().insideOf(raiz, { strict: true })).length,
     }));
     return { repos, resueltos: n.lista, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
   } catch (e) {
