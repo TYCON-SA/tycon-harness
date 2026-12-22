@@ -45,7 +45,8 @@ FALLOS=0; NO_MEDIDOS=0
 ok()  { suite_check; echo "  ok   — $1"; }
 mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 no_medido() { suite_check; echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")"
+# en Windows, `C:/…` (native-path.sh): la forma en que el arnés escribe las rutas que la prueba compara (el origin de T9/repoint)
+BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-failures || exit 1
 GRUPOS=""   # los grupos de procesos que lanzó esta prueba: se matan al salir (sólo los propios, por su número)
 trap 'for g in $GRUPOS; do kill -9 -- "-$g" 2>/dev/null; done; chmod -R u+w "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
