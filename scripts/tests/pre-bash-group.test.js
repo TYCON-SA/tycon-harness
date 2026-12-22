@@ -557,9 +557,11 @@ test('T26 PreBash_Readers_SeeTheEntry @story-10.27 @ac-15 @ac-16', (t) => {
   if (/node-missing-launcher\.sh/.test(G)) assert.deepStrictEqual(R.repeatedHooks(conOtro, [ROOT]), [], 'dos ganchos con el mismo lanzador no son repetidos');
   // desinstalar saca la entrada entera; con texto agregado detrás, es de la persona y queda
   const RM = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js'));
-  assert.ok(RM.isHarnessCommand(G, '@tcg:pre-bash.js', [ROOT], C.home), 'la entrada con sus frenos es del arnés');
-  assert.ok(!RM.isHarnessCommand(`${G} # mío`, '@tcg:pre-bash.js', [ROOT], C.home), 'con texto agregado, no');
-  assert.ok(!RM.isHarnessCommand(`node "${fwd(path.join(hooks, 'session-cap-guard.js'))}" --member "x" "Bash"`, '@tcg:session-cap-guard.js', [ROOT], C.home), 'los pares de frenos sólo detrás de pre-bash.js');
+  // las raíces, con `/`: quien desinstala se las pasa así también en Windows (hookRoots)
+  const raices = [fwd(ROOT)];
+  assert.ok(RM.isHarnessCommand(G, '@tcg:pre-bash.js', raices, C.home), 'la entrada con sus frenos es del arnés');
+  assert.ok(!RM.isHarnessCommand(`${G} # mío`, '@tcg:pre-bash.js', raices, C.home), 'con texto agregado, no');
+  assert.ok(!RM.isHarnessCommand(`node "${fwd(path.join(hooks, 'session-cap-guard.js'))}" --member "x" "Bash"`, '@tcg:session-cap-guard.js', raices, C.home), 'los pares de frenos sólo detrás de pre-bash.js');
   // el informe de piezas nombra la entrada y, aparte, cada freno que lleva: el estado del arnés los ve como antes
   const hookIds = fs.readFileSync(piezas, 'utf8').split('\n').filter((l) => l.startsWith('hook\t')).map((l) => l.split('\t')[2]);
   const enLaEntrada = [...G.matchAll(/--member\s+"([^"]*)"/g)].map((m) => path.basename(m[1]));

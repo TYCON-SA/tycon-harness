@@ -44,7 +44,7 @@ for a in "$@"; do
 done
 if [ -n "$COV" ] && [ "$FAKE_SIN_COV" = "1" ]; then echo "pytest: error: unrecognized arguments: --cov --cov-report=xml:$C" >&2; exit 4; fi
 ${nodeEscribe} "$J"
-if [ -n "$C" ]; then printf '<coverage><sources><source>%s</source></sources><packages><package><classes><class filename="app/util.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/><line number="3" hits="1"/><line number="4" hits="1"/></lines></class></classes></package></packages></coverage>' "$PWD" > "$C"; fi
+if [ -n "$C" ]; then printf '<coverage><sources><source>%s</source></sources><packages><package><classes><class filename="app/util.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/><line number="3" hits="1"/><line number="4" hits="1"/></lines></class></classes></package></packages></coverage>' "$(pwd -W 2>/dev/null || pwd)" > "$C"; fi
 echo x >> "\${FAKE_LANZAMIENTOS:-/dev/null}"
 [ "\${FAKE_FAILURES:-0}" = "0" ]`);
   sh('gotestsum', `
@@ -88,7 +88,7 @@ function correr(dir, { bin, extra = {}, path: PATH } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}:${process.env.PATH}`, ...extra },
+    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -142,6 +142,9 @@ test('@story-8.48 @ac-9 T11 TestGate_DeclaredRunner_UsedWithPlaceholder', () => 
   const arbol = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-arbol-')));
   fs.mkdirSync(path.join(arbol, 'scripts'));
   fs.writeFileSync(path.join(arbol, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  // el comando declarado corre con el bash de Git que encuentra el arnés: en Windows, el árbol trae su buscador como el de verdad
+  fs.mkdirSync(path.join(arbol, 'scripts', 'lib'));
+  fs.copyFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'git-bash.js'), path.join(arbol, 'scripts', 'lib', 'git-bash.js'));
   fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ version: 1,
     public: { platform: 'github', org: 'acme', repo: 'h' }, profile: { platform: 'github', org: 'acme', repo: 'p' }, operations: { platform: 'github', org: 'acme', repo: 'o' },
     stack: { code_extensions: ['.ex'], test_runners: [{ name: 'elixir', detect: 'mix.exs', command: 'mix test --junit {results}/j.xml', results: { format: 'junit', path: '{results}/j.xml' } }] } }));
@@ -189,10 +192,19 @@ test('@story-8.48 @ac-10 T12 TestGate_NewRunners_ZeroTests_NotGreen', () => {
 test('@story-8.48 @ac-11 T13 TestGate_NewRunners_MissingTool_Exit5', () => {
   // un PATH con node y git pero sin python ni gotestsum
   const vacio = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-vacio-'));
+  // en Windows un enlace no sirve: la ruta que da el bash de Git no es de Windows y el enlace no lleva `.exe`. Ahí el PATH
+  // son las carpetas de esas herramientas (Git, node), que no traen python, gotestsum, mvn ni gradle
+  const carpetas = new Set();
   for (const t of ['node', 'git', 'bash', 'env', 'mktemp', 'dirname', 'basename', 'find', 'head', 'grep', 'ls', 'cat', 'rm', 'mkdir', 'date', 'sed', 'tr', 'sort', 'cp', 'awk', 'wc', 'pwd', 'tee', 'touch']) {
+    if (process.platform === 'win32') {
+      const c = spawnSync('bash', ['-c', `cygpath -w "$(dirname "$(command -v ${t})")"`], { encoding: 'utf8' }).stdout.trim();
+      if (c) carpetas.add(c);
+      continue;
+    }
     const w = spawnSync('bash', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
     if (w) fs.symlinkSync(w, path.join(vacio, t));
   }
+  const sinHerramientas = process.platform === 'win32' ? [...carpetas].join(path.delimiter) : vacio;
   for (const [archivos, tocar, falta] of [
     [{ 'pytest.ini': '[pytest]\n', 'app/util.py': 'a\n' }, ['app/util.py'], 'python'],
     [{ 'go.mod': 'module acme.io/x\n', 'main.go': 'x\n' }, ['main.go'], 'gotestsum'],
@@ -200,7 +212,7 @@ test('@story-8.48 @ac-11 T13 TestGate_NewRunners_MissingTool_Exit5', () => {
     [{ 'build.gradle': '', 'gradlew': '', 'src/main/java/a/App.java': 'x\n' }, ['src/main/java/a/App.java'], './gradlew'],
   ]) {
     const d = repo(archivos, tocar);
-    const r = correr(d, { path: vacio });
+    const r = correr(d, { path: sinHerramientas });
     assert.equal(r.status, 5, r.out);
     assert.equal(r.art.missing_tool, falta);
     assert.equal(r.art.halted, true, 'no corrió nada');
@@ -328,7 +340,7 @@ test('@story-8.48 @ac-12 TestGate_Parts_SealedCopyIsTheTotal', () => {
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
   const r = spawnSync('bash', [TEST_GATE, d, path.join(d, 'specs', 'story-9.48.md')], { encoding: 'utf8', cwd: d,
-    env: { ...env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-')), CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}:${process.env.PATH}`, FAKE_FAILURES: '1' } });
+    env: { ...env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-')), CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
   assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const sello = path.join(d, '.advisors', 'dod-runtime', '9.48-tests-result.json');
   assert.ok(fs.existsSync(sello), `${r.stdout}\n${r.stderr}`);
