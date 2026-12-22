@@ -494,3 +494,38 @@ test('@story-8.329 @ac-7 T22 InheritedCases_FailureOutsideTests_And_RepeatedKeys
   assert.equal(out.exit, 1);
   assert.match(out.resultado.blocking[0].detail, /más de una prueba con este nombre/);
 });
+
+test('@story-8.329 @ac-3 T23 InheritedCases_WindowsNpx_PathFirstThenNextToNode', () => {
+  const W = path.win32;
+  const NODE = 'D:\\nodes\\v24\\node.exe';
+  const NPM_DE_NODE = W.join('D:\\nodes\\v24', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const CMD = 'C:\\Program Files\\nodejs\\npx.cmd';
+  const NPM_DEL_PATH = W.join('C:\\Program Files\\nodejs', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const con = (hallado, existen) => H.npxDeWindows({ PATH: 'x' }, {
+    lookup: (nombre, ctx) => { assert.equal(nombre, 'npx'); assert.equal(typeof ctx.exists, 'function'); return { exe: null, script: null, shim: null, ...hallado }; },
+    exists: (p) => existen.includes(p), execPath: NODE,
+  });
+  // el npx.cmd del PATH, aunque el node que corre no traiga npm: su guion de npm, con este node
+  assert.deepEqual(con({ script: CMD }, [NPM_DEL_PATH]), { cmd: NODE, pre: [NPM_DEL_PATH] });
+  // los dos: gana el del PATH
+  assert.deepEqual(con({ script: CMD }, [NPM_DEL_PATH, NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DEL_PATH] });
+  // un npx.cmd sin su guion al lado: el de junto a node
+  assert.deepEqual(con({ script: CMD }, [NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DE_NODE] });
+  // sin npx en el PATH: el de junto a node, como antes
+  assert.deepEqual(con({}, [NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DE_NODE] });
+  // un npx.exe del PATH se lanza tal cual
+  assert.deepEqual(con({ exe: 'C:\\volta\\npx.exe' }, []), { cmd: 'C:\\volta\\npx.exe', pre: [] });
+  // ninguno: el motivo nombra las dos rutas que miró
+  const nada = con({ script: CMD }, []);
+  assert.ok(nada.motivo && nada.motivo.includes(NPM_DEL_PATH) && nada.motivo.includes(NPM_DE_NODE), JSON.stringify(nada));
+  assert.ok(con({}, []).motivo.includes(NPM_DE_NODE));
+});
+
+test('@story-8.329 @ac-3 T24 InheritedCases_WindowsNpx_RealLookupReadsThePath', () => {
+  // la búsqueda de verdad (windowsLookup) con un PATH de Windows: halla el npx.cmd del PATH y su guion
+  const CMD_DIR = 'C:\\tools\\nodejs';
+  const GUION = path.win32.join(CMD_DIR, 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const existen = new Set([path.win32.join(CMD_DIR, 'npx.cmd'), GUION]);
+  const r = H.npxDeWindows({ Path: `C:\\otra;${CMD_DIR}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, { exists: (p) => existen.has(p), execPath: 'D:\\n\\node.exe' });
+  assert.deepEqual(r, { cmd: 'D:\\n\\node.exe', pre: [GUION] });
+});

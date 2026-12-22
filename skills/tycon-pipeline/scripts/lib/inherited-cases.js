@@ -300,6 +300,23 @@ function correr(cmd, args, { cwd, env }) {
 const ultimas = (s, n = 3) => String(s || '').trim().split('\n').slice(-n).join(' · ').slice(0, 400);
 
 /**
+ * Con qué se corre `npx` en Windows, sin consola: `{ cmd, pre }` o `{ motivo }`. Se busca como lo busca Windows, en el
+ * PATH: un `npx.exe` (el de Volta, o uno de juguete) se lanza tal cual; un `npx.cmd`, que sólo arranca por la consola,
+ * se cambia por su guion de npm (`node_modules/npm/bin/npx-cli.js` al lado) corrido con este mismo node, para que el
+ * nombre de un archivo nunca se lea como un comando. Si el PATH no lo da, el guion de npm que viene junto a node.
+ * El node que corre el arnés puede no traer npm (en la CI de Windows, uno suelto): el del PATH va primero.
+ */
+function npxDeWindows(env, { lookup, exists = fs.existsSync, execPath = process.execPath } = {}) {
+  const win = path.win32;
+  const enElPath = (lookup || require('./portable-tools.js').windowsLookup)('npx', { env, exists });
+  if (enElPath.exe) return { cmd: enElPath.exe, pre: [] };
+  const delPath = enElPath.script ? win.join(win.dirname(enElPath.script), 'node_modules', 'npm', 'bin', 'npx-cli.js') : null;
+  const deNode = win.join(win.dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  for (const guion of [delPath, deNode]) if (guion && exists(guion)) return { cmd: execPath, pre: [guion] };
+  return { motivo: `no encontré npx: ni en el PATH (${delPath || 'no hay npx'}) ni junto a node (${deNode})` };
+}
+
+/**
  * Corre en la copia de la base lo que falló y devuelve `{ casos }` (lo que corrió, con su resultado) o `{ motivo }`.
  * A una falla que la base no pudo correr se le pone el motivo (`f.motivo`) y queda no medida.
  */
@@ -312,13 +329,12 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
       const args = runner === 'jest'
         ? ['jest', '--ci', '--json', '--outputFile', salidaJson, '--runTestsByPath', ...archivos]
         : ['vitest', 'run', '--coverage.enabled=false', '--reporter=json', '--outputFile', salidaJson, ...archivos];
-      // en Windows npx es un .cmd, que sólo arranca por la consola: se corre su guion de npm con este mismo node, sin
-      // consola, para que el nombre de un archivo nunca se lea como un comando
-      const npxCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
       let r;
       if (process.platform !== 'win32') r = correr('npx', args, { cwd: dir, env });
-      else if (fs.existsSync(npxCli)) r = correr(process.execPath, [npxCli, ...args], { cwd: dir, env });
-      else r = { status: null, salida: `no encontré npx junto a node (${npxCli})` };
+      else {
+        const npx = npxDeWindows(env);
+        r = npx.motivo ? { status: null, salida: npx.motivo } : correr(npx.cmd, [...npx.pre, ...args], { cwd: dir, env });
+      }
       if (!fs.existsSync(salidaJson)) {
         return { motivo: `${runner} no dejó su reporte en la base (${r.status === null ? r.salida : `salió ${r.status}`}): las dependencias de ahora no sirven para la base, o falta algo que git no guarda · ${ultimas(r.salida)}` };
       }
@@ -483,4 +499,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
+module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, npxDeWindows, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
