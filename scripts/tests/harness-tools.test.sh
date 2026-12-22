@@ -853,7 +853,7 @@ if suite_part 2 && runs T26; then
   ! grep -q 'TYCON_BLOCK\|^@' "$CLAUDE_MD_PATH" && grep -q 'lo mío' "$CLAUDE_MD_PATH" && ok "CLAUDE.md quedó sin bloques ni @import, con lo de la persona" || bad "CLAUDE.md: $(cat "$CLAUDE_MD_PATH")"
   # el lugar se va; el enlace de las skills SE QUEDA: los enlaces de ~/.codex/skills y los hooks ${SKILLS} de Codex apuntan
   # ahí (sacarlo dejaría a Codex colgado y doctor no lo vería)
-  [ ! -e "$LAB_HOME/.claude/$(node -p "require('$ROOT/scripts/setup/harness/tycon-home.js').PLACE_NAME")" ] && [ -L "$LAB_HOME/.claude/agent-skills" ] && ok "sin el lugar en su carpeta, y con el enlace de las skills (lo usa Codex)" || bad "quedaron enlaces: $(ls -la "$LAB_HOME/.claude" | tr '\n' ' ')"
+  [ ! -e "$LAB_HOME/.claude/$(node -p "require(process.argv[1]).PLACE_NAME" "$ROOT/scripts/setup/harness/tycon-home.js")" ] && [ -L "$LAB_HOME/.claude/agent-skills" ] && ok "sin el lugar en su carpeta, y con el enlace de las skills (lo usa Codex)" || bad "quedaron enlaces: $(ls -la "$LAB_HOME/.claude" | tr '\n' ' ')"
   [ "$(sha "$CODEX_HOME/hooks.json")" = "$hooks1" ] && [ "$(sha "$CODEX_HOME/AGENTS.md")" = "$agents1" ] && [ -L "$CODEX_HOME/skills/tycon-pipeline" ] && ok "Codex quedó intacto (hooks.json y AGENTS.md, byte a byte; skills)" || bad "uninstall --tool claude tocó a Codex"
   [ -f "$LAB_HOME/.tycon/harness/version.json" ] && [ -n "$(harness_lab_state)" ] && ok "y el arnés sigue instalado" || bad "se fue el arnés"
   OUT="$(harness_release doctor 2>&1)"; RC=$?

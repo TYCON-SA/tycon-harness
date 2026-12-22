@@ -54,6 +54,8 @@
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/base-controls-lab.sh"
 . "${ROOT}/scripts/tests/lib/native-path.sh"
+# en Windows node lee la casa de USERPROFILE: la misma carpeta de prueba, en la forma de Windows
+export USERPROFILE="$(native_path "${HOME}")"
 
 # en_windows: el bash de Git para Windows
 en_windows() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
@@ -699,8 +701,14 @@ lacks "T125 …y no avisa de otro guion" "${T}/t125-sin.out" "guion del arnés i
 CASA125="${T}/casa125"
 INST125="${T}/instalado125"
 mkdir -p "${CASA125}/.tycon/state" "${CASA125}/.claude" "${INST125}/scripts/ci"
+# la ruta real, sin nombres cortos de Windows (`RUNNER~1`): así la escribe el guion cuando encuentra la instalación
+INST125="$(bash_path "$(node -e 'process.stdout.write(require("fs").realpathSync.native(process.argv[1]))' "${INST125}")")"
 printf '#!/bin/sh\n' > "${INST125}/scripts/install-tycon-hooks.sh"
 cp "${SCRIPT}" "${INST125}/scripts/ci/run-base-controls.sh"
+# con lo que busca la instalación: corrido desde ahí, el guion la encuentra y se reconoce
+for P in scripts/setup/harness/tycon-home.js skills/tycon-pipeline/scripts/lib/installed-tree.js; do
+  mkdir -p "$(dirname "${INST125}/${P}")"; cp "${ROOT}/${P}" "${INST125}/${P}"
+done
 # el enlace, con node: en Windows `ln -s` del bash de Git copia la carpeta, y la instalación de verdad crea un junction
 node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$(native_path "${INST125}")" "$(native_path "${CASA125}/.claude/tycon-harness")"
 printf '%s\n' '{"sources":[{"kind":"release"}]}' > "${CASA125}/.tycon/state/harness-state.json"
@@ -709,7 +717,12 @@ has_firma "T125 con el arnés instalado, pending firma con el guion instalado" "
 has_firma "T125 …también la firma por rango" "${T}/t125-con.out" "(la lista la arma el guion desde el pedido): " "${INST125}/scripts/ci/run-base-controls.sh" real
 has "T125 …y dice por qué no va con el de la copia" "${T}/t125-con.out" "la firma va con el guion del arnés instalado"
 lacks_firma "T125 …y nunca con el guion de la copia" "${T}/t125-con.out" "" "${SCRIPT}"
-HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" bash "${INST125}/scripts/ci/run-base-controls.sh" pending --root "${R}" --base main --range main...pedido > "${T}/t125-inst.out" 2>&1
+lacks "T125 …ni por bash ni por node" "${T}/t125-con.out" "'$(native_path "${SCRIPT%.sh}")"
+# corrido por el enlace, su ruta y la de la instalación son dos textos distintos del mismo guion: tiene que reconocerse
+ENLACE125="${CASA125}/.claude/tycon-harness"
+is "T125 la copia instalada encuentra la instalación" "1" "$(HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" node -e 'process.stdout.write(String(require(process.argv[1]).roots().length))' "$(native_path "${INST125}")/skills/tycon-pipeline/scripts/lib/installed-tree.js")"
+HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" bash "${ENLACE125}/scripts/ci/run-base-controls.sh" pending --root "${R}" --base main --range main...pedido > "${T}/t125-inst.out" 2>&1
+has_firma "T125 corrido con el instalado, firma con ése" "${T}/t125-inst.out" "" "${ENLACE125}/scripts/ci/run-base-controls.sh"
 lacks "T125 corrido con el instalado, no avisa de nada" "${T}/t125-inst.out" "la firma va con el guion del arnés instalado"
 
 # T126 (T-469) · la misma huella con otra base es el mismo pedido. El caso del 4/12: la firma por rango se pidió con la
@@ -883,6 +896,7 @@ is "8.347-T16 un submódulo sin la constancia: rojo" "1" "${RC}"
 has "8.347-T16 …no se sabe qué carga" "${T}/s347-t16b.out" "es un submódulo: no sé qué carga"
 R="${T}/s347-t16c"; s347_base "${R}"; pr "${R}"
 enlace_en_git "${R}" docs/fuera.js /etc/hosts
+is "8.347-T16 el de afuera llega al pedido como enlace" "120000" "$(lab_git -C "${R}" ls-tree pedido docs/fuera.js | cut -d' ' -f1)"
 run "${R}" "${T}/s347-t16c.out"
 is "8.347-T16 un enlace afuera del repo: verde" "0" "${RC}"
 
