@@ -434,6 +434,15 @@ test('SuitesShard_CapsFromWeightWithFloor', () => {
     /suite_cap/, 'plan con un suite_cap roto');
 });
 
+/** Lo que pesa una suite de consola partida: la suma de sus partes, que tienen que estar todas (las declara el archivo). */
+function partsWeight(weights, suite) {
+  const declared = fs.readFileSync(path.join(__dirname, `${suite}.test.sh`), 'utf8').match(/^suite_parts (\d+)$/m);
+  assert.ok(declared, `${suite} no declara sus partes`);
+  const each = Array.from({ length: Number(declared[1]) }, (_, i) => weights[`${suite}.p${i + 1}.test.sh`]);
+  assert.ok(each.every((w) => typeof w === 'number' && w > 0), `${suite}: una parte sin peso (${each.join(', ')})`);
+  return each.reduce((a, b) => a + b, 0);
+}
+
 test('SuitesWeights_NightlySetMeasuredAndCapped', () => {
   // El tope por suite rige también en el nocturno. Sus pesos son lo medido (harness-update tarda ~350 s: con un peso
   // viejo de 96 s, su tope la cortaría todas las noches). Ninguna suite lleva tope propio en el nocturno: el tope de
@@ -445,8 +454,8 @@ test('SuitesWeights_NightlySetMeasuredAndCapped', () => {
   assert.ok(typeof real.__job_warn_minutes === 'string' && /16213/.test(real.__job_warn_minutes), 'el umbral dice de qué medición sale');
   assert.ok(typeof real.__suite_cap_measured === 'string' && real.__suite_cap_measured.length > 0, 'la regla medida del nocturno dice por qué');
   assert.deepStrictEqual(real.runs, [14049, 14101, 14135, 14281], 'el nocturno cita los bancos de donde salen sus pesos');
-  const hu = real.weights['harness-update.test.sh'];
-  assert.ok(hu >= 300 && hu <= 1200, `harness-update pesa lo medido en el nocturno (~350 s): ${hu}`);
+  const hu = partsWeight(real.weights, 'harness-update');
+  assert.ok(hu >= 300 && hu <= 1200, `harness-update pesa, entre sus partes, lo medido en el nocturno (~350 s): ${hu}`);
 
   // `caps` sin juego: el tope del nocturno. per_suite manda sobre el doble del peso.
   const dir = lab({ weights: { ...LAB_WEIGHTS, suite_cap: { factor: 2, floor: 90, per_suite: { 'a-slow.test.sh': 1000 } } } });
@@ -489,7 +498,8 @@ test('SuitesWeights_PrSetHasTheConfirmedSuiteCap', () => {
   assert.deepStrictEqual(own, { 'clean-machine.test.sh': 60, 'instinct-executor.test.sh': 60 });
   // Con pesos bajos (161 y 95 s), el tope cortaría sanas a harness-update y harness-doctor, que en el nocturno tardan
   // ~870 y ~275 s. Su tope tiene que pasar lo que tardan.
-  assert.ok(pr.weights['harness-update.test.sh'] * pr.suite_cap.factor > 1373, `harness-update: ${pr.weights['harness-update.test.sh']}`);
+  const hu = partsWeight(pr.weights, 'harness-update');
+  assert.ok(hu * pr.suite_cap.factor > 1373, `harness-update, entre sus partes: ${hu}`);
   assert.ok(pr.weights['harness-doctor.test.sh'] * pr.suite_cap.factor > 416, `harness-doctor: ${pr.weights['harness-doctor.test.sh']}`);
 });
 
