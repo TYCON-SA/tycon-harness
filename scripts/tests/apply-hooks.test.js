@@ -1388,6 +1388,131 @@ test('ApplyHooks_LanzadoDesdeLaCarpetaNumerada_ElPisoNombraElEnlace', (t) => {
   assert.ok(M.comandos().every((c) => !c.includes('versions')), `al actualizar: ${JSON.stringify(M.comandos())}`);
 });
 
+// Una máquina con el lugar (~/.claude/tycon-harness) y sin el enlace de la casa propia (~/.tycon/harness). El aplicador
+// corre desde la carpeta del clon y los ganchos ya nombran el lugar, como los deja `relocate`.
+function placeOnlyMachine(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-lugar-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const place = path.join(home, '.claude', 'tycon-harness');
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const listPath = path.join(base, 'hooks-list.json');
+  fs.writeFileSync(listPath, JSON.stringify(LIST_OF([
+    H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks', launcher: 'node-missing-launcher.sh' }),
+    H('PreToolUse', 'Bash', '@tcg:freno.sh', { effect: 'blocks' }),
+    H('Stop', '', '@tcg:aviso.js'),
+  ])));
+  const clone = (name) => {
+    const root = path.join(base, name);
+    for (const d of ['setup', 'lib']) fs.cpSync(path.join(ROOT, 'scripts', d), path.join(root, 'scripts', d), { recursive: true });
+    fs.mkdirSync(path.join(root, 'scripts', 'hooks'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'skills'), { recursive: true });
+    for (const f of ['freno.js', 'freno.sh', 'aviso.js', 'node-missing-launcher.sh']) fs.writeFileSync(path.join(root, 'scripts', 'hooks', f), '# de juguete\n');
+    return root;
+  };
+  const point = (root) => {
+    if (fs.lstatSync(place, { throwIfNoEntry: false })) fs.unlinkSync(place);
+    fs.symlinkSync(root, place, 'junction');
+  };
+  const apply = (root, platform) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'setup', 'apply-hooks.js'), '--settings', settingsPath, '--hooks-dir', path.join(root, 'scripts', 'hooks'), '--skills', path.join(root, 'skills'),
+      '--list', listPath, '--effects', EFFECTS, '--platform', platform], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_HARNESS_SHARED_DONE: '1' } });
+    assert.strictEqual(r.status, 0, r.stderr);
+  };
+  const read = () => JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  // cambia una carpeta por otra en todos los comandos, con la barra con que cada plataforma la escribe
+  const reroot = (from, to) => {
+    const s = read();
+    const slash = (p) => p.replace(/\\/g, '/');
+    for (const g of Object.values(s.hooks).flat()) for (const h of g.hooks) h.command = h.command.split(from).join(to).split(slash(from)).join(slash(to));
+    fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2));
+  };
+  const commands = () => Object.values(read().hooks).flat().flatMap((g) => g.hooks.map((h) => h.command));
+  // qué queda registrado, sin mirar por qué carpeta: evento, filtro y guion, en su orden
+  const registered = () => Object.entries(read().hooks).flatMap(([ev, groups]) => groups.flatMap((g) => g.hooks.map((h) => `${ev}|${g.matcher || ''}|${path.basename(mod.scriptOf(h.command))}`)));
+  return { base, place, clone, point, apply, reroot, commands, registered };
+}
+const quotedOf = (c) => [...c.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+// 🔴 Falla con: el lanzador o el piso de Node por la ruta real del clon mientras el guion va por el lugar.
+for (const platform of ['windows', 'posix']) {
+  test(`PlaceOnly_LanzadorYPiso_SalenPorElLugarDelGuion ${platform} @T-2080`, (t) => {
+    const M = placeOnlyMachine(t);
+    const root = M.clone('clon');
+    M.point(root);
+    M.apply(root, platform);
+    const before = M.registered();
+    assert.strictEqual(before.length, 3, `${platform}, la vara: los tres quedan registrados`);
+    M.reroot(root, M.place);
+    M.apply(root, platform);
+    const cmds = M.commands();
+    assert.ok(cmds.some((c) => c.includes('node-floor.js')), `${platform}, la vara: hay piso de Node`);
+    if (platform === 'windows') assert.ok(cmds.some((c) => c.includes('run-sh-hook.js')), 'la vara: hay lanzador');
+    for (const p of cmds.flatMap(quotedOf)) assert.ok(hasPath(p, M.place), `${platform}: por el lugar, no por el clon: ${p}`);
+    assert.deepStrictEqual(M.registered(), before, `${platform}: los mismos ganchos, en el mismo orden`);
+    M.apply(root, platform);
+    assert.deepStrictEqual(M.commands(), cmds, `${platform}: otra vez, nada cambia`);
+    // una línea a medias: el guion por el lugar y lo que va delante todavía por el clon
+    const ahead = platform === 'windows' ? path.join('scripts', 'lib') : path.join('scripts', 'hooks', 'node-missing-launcher.sh');
+    M.reroot(path.join(M.place, ahead), path.join(root, ahead));
+    assert.notDeepStrictEqual(M.commands(), cmds, `${platform}, la vara: la línea quedó a medias`);
+    M.apply(root, platform);
+    assert.deepStrictEqual(M.commands(), cmds, `${platform}: la línea a medias se pone al día`);
+  });
+}
+
+// 🔴 Falla con: una ruta a la carpeta vieja en settings.json; el lanzador no arranca y el freno no frena.
+for (const platform of ['windows', 'posix']) {
+  test(`PlaceOnly_ElClonCambiaDeCarpeta_NingunaRutaALaVieja ${platform} @T-2080`, (t) => {
+    const M = placeOnlyMachine(t);
+    const old = M.clone('clon-viejo');
+    M.point(old);
+    M.apply(old, platform);
+    const before = M.registered();
+    M.reroot(old, M.place);
+    M.apply(old, platform);
+    const now = path.join(M.base, 'clon-nuevo');
+    fs.renameSync(old, now);
+    M.point(now);
+    for (const p of M.commands().flatMap(quotedOf)) assert.ok(fs.existsSync(p), `${platform}, antes de reinstalar todo sigue llevando a un archivo: ${p}`);
+    M.apply(now, platform);
+    const cmds = M.commands();
+    assert.ok(cmds.every((c) => !c.includes('clon-viejo')), `${platform}, después de reinstalar: ${JSON.stringify(cmds)}`);
+    for (const p of cmds.flatMap(quotedOf)) assert.ok(fs.existsSync(p), `${platform}, después de reinstalar: ${p}`);
+    assert.deepStrictEqual(M.registered(), before, `${platform}: los mismos ganchos, en el mismo orden`);
+  });
+}
+
+// Con el Node del arnés un `.sh` también va por el lanzador, y la línea nueva y la ya escrita se arman por caminos
+// distintos. Si por el árbol del guion el lanzador es OTRO archivo, o no está, queda el del aplicador.
+// 🔴 Falla con: un lanzador elegido por parecido de ruta, sin mirar que sea el mismo archivo.
+test('PlaceOnly_ElMismoArchivoOElDelAplicador @T-2080', (t) => {
+  const M = placeOnlyMachine(t);
+  const root = M.clone('clon');
+  M.point(root);
+  const listPath = path.join(M.base, 'dos.json');
+  fs.writeFileSync(listPath, JSON.stringify(LIST_OF([H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }), H('PreToolUse', 'Bash', '@tcg:freno.sh', { effect: 'blocks' })])));
+  const list = mod.loadList(listPath);
+  const d = mod.decide(list, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const slash = (p) => p.replace(/\\/g, '/');
+  const launcherIn = (tree) => path.join(tree, 'scripts', 'lib', 'run-sh-hook.js');
+  const apply = (s, tree) => {
+    mod.applyToSettings(s, { list, decision: d, platform: 'windows', hooksDir: path.join(tree, 'scripts', 'hooks'), skills: path.join(tree, 'skills'), env: {}, check: false, settingsPath: path.join(M.base, 'no-se-escribe.json'), floor: null, runSh: launcherIn(root), interp: { own: true, prefix: 'C:/n/node.exe', switch: 'on' } });
+    return commandsOf(s, 'PreToolUse');
+  };
+  const s = { hooks: {} };
+  const fresh = apply(s, M.place);
+  assert.strictEqual(fresh.length, 2);
+  for (const c of fresh) assert.ok(c.includes(`"${slash(launcherIn(M.place))}" --gate`), `una línea nueva, por el lugar: ${c}`);
+  assert.deepStrictEqual(apply(s, root), fresh, 'la ya escrita por el lugar queda igual al correr por el clon');
+  const other = path.join(M.base, 'otro');
+  fs.cpSync(root, other, { recursive: true });
+  const own = `"${slash(launcherIn(root))}" --gate`;
+  for (const c of apply({ hooks: {} }, other)) assert.ok(c.includes(own), `el lanzador de ese árbol es otro archivo: ${c}`);
+  fs.rmSync(launcherIn(other));
+  for (const c of apply({ hooks: {} }, other)) assert.ok(c.includes(own), `en ese árbol no hay lanzador: ${c}`);
+});
 
 test('T36 ApplyHooks_AsyncRewake_SeEscribeYNoSeRepite @story-8.183 @ac-7: asyncRewake y timeout quedan; dos veces no duplica; los demás no cambian', (t) => {
   const list = LIST_OF([
