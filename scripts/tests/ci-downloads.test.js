@@ -881,6 +881,8 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     assert.ok(pieza, `no encontré ${PIEZA}`);
     assert.deepStrictEqual(revisarPieza(pieza), [], 'la pieza real tiene sus fuentes bien');
     assert.deepStrictEqual(real.imgs.malas.filter((m) => m.archivo === PIEZA), []);
+    // La variable del guion, armada en partes: escrita entera en un texto parece una plantilla olvidada.
+    const BACKUPS_VAR = '$' + '{RESPALDOS}';
     for (const [nombre, alterado] of [
       ['principal de Docker Hub', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=docker.io/library')],
       ['principal sin registro', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=library')],
@@ -888,7 +890,7 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
       ['respaldo sin registro', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library library"')],
       ['respaldos sin valor escrito', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="$1"')],
       ['sin respaldos', pieza.replace(/^RESPALDOS=.*$/m, '')],
-      ['un registro más en el bucle', pieza.replace('${RESPALDOS}; do', '${RESPALDOS} quay.io/library; do')],
+      ['un registro más en el bucle', pieza.replace(`${BACKUPS_VAR}; do`, `${BACKUPS_VAR} quay.io/library; do`)],
       ['un docker pull suelto', pieza.replace(/^set -u$/m, 'set -u\ndocker pull docker.io/library/bash:3.2')],
     ]) {
       assert.notStrictEqual(alterado, pieza, `${nombre}: el reemplazo no encontró el renglón`);
