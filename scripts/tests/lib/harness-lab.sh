@@ -355,6 +355,10 @@ param(
     [Alias('plan-json')][string]$PlanJson,
     [Parameter(ValueFromRemainingArguments = $true)]$Rest
 )
+# su «lista canónica», la misma de LAB_SPEC en el de bash: en Windows doctor la lee de acá (managed.js#ps1Hooks)
+$LabSpec = @(
+    @{ event='SessionStart'; matcher=$null; source='tcg'; relpath='lab-hook.js'; label='hook de juguete del laboratorio' }
+)
 $bash = $env:CLAUDE_CODE_GIT_BASH_PATH
 if (-not $bash) {
     $git = Get-Command git -ErrorAction SilentlyContinue
