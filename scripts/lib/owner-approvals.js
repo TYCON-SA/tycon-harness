@@ -1137,11 +1137,13 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
   };
   // el encargo de una sesión de fondo queda anotado como un mensaje tipeado, aunque lo haya escrito quien la abrió: no es
   // una frase de la persona (la misma regla que signature-list.js `esDeLaPersona`)
-  const primero = rs.find((r) => r && r.type === 'user' && dichoPorLaPersona(r) !== null);
-  const encargo = primero && (primero.sessionKind === 'bg' || primero.sessionKind === 'background') ? dichoPorLaPersona(primero) : null;
+  // una sesión de fondo; el encargo es su primer renglón de origen humano, aunque su texto no se pueda leer como de la persona
+  const primero = rs.find((r) => r && r.type === 'user' && r.isMeta !== true && r.isSidechain !== true && r.origin && r.origin.kind === 'human');
+  const deFondo = Boolean(primero) && (primero.sessionKind === 'bg' || primero.sessionKind === 'background');
+  const encargo = deFondo ? textoDe(primero) : null;
   const tipeada = rs.some((r) => {
     const texto = dichoPorLaPersona(r);
-    if (texto === null || (encargo !== null && texto === encargo)) return false;
+    if (texto === null || (deFondo && (r === primero || (encargo !== null && texto.trim() === String(encargo).trim())))) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
   });

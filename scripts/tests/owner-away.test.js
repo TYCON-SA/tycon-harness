@@ -695,6 +695,14 @@ test('T-2066 OwnerAway_EncargoDeUnaSesionDeFondo_NoEsUnaFraseDeLaPersona @t-2066
   assert.match(r.motivo, /tipeado por la persona/);
   assert.ok(!OA.get({ estado: L.estado, ahora: T0 }).mark);
   assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy a dormir', ahora: T0, verificar }).codigo, 0);
+  // un encargo que no se lee como de la persona (cita una etiqueta) sigue siendo el encargo: el mensaje que viene después cuenta
+  const E = lab(t);
+  transcripcionDe(E.home, 'ses-encargo-citado', [
+    { texto: 'revisá el aviso <task-notification> de anoche', min: 10, como: deFondo },
+    { texto: 'me voy a dormir', min: 2, como: deFondo },
+  ]);
+  const verificarCitado = (frase) => AP.fraseTipeadaReciente({ casa: E.home, sesion: 'ses-encargo-citado', frase, ahora: T0 });
+  assert.strictEqual(OA.set({ estado: E.estado, quien: 'coordinadora', frase: 'me voy a dormir', ahora: T0, verificar: verificarCitado }).codigo, 0);
   // en una sesión que no es de fondo, el primer mensaje cuenta como siempre
   const M = lab(t);
   transcripcionDe(M.home, 'ses-comun', [{ texto: 'revisá los pedidos y después seguí sola', min: 10, como: TIPEADO }]);
