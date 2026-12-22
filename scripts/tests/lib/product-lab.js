@@ -24,8 +24,9 @@
  * no lanza un guion de sh. Las marcas son un `.exe` (lib/fake-tool.js) en una carpeta que va primera en el `PATH`, con las
  * carpetas de verdad detrás. A git no se le pone un guion en el medio, que en miles de llamadas cuesta minutos: su propia
  * configuración rechaza todo remoto que no sea local y anota cada llamada, y el laboratorio lee esas notas al terminar el
- * caso. Sin notas, o con notas que no se leen, el caso da «no medido». Límite propio de Windows: el bash de Git pone sus
- * carpetas primeras en el `PATH`, así que un cliente de red llamado desde un guion de bash no pasa por su marca.
+ * caso. Sin notas, o con notas que no se leen, el caso da «no medido». Dos límites propios de Windows: el bash de Git pone
+ * sus carpetas primeras en el `PATH`, así que un cliente de red llamado desde un guion de bash no pasa por su marca; y un
+ * comando que saca todas las variables de git y además pone su propia configuración global corre git sin notas ni rechazo.
  *
  * Uso: node scripts/tests/lib/product-lab.js [--harness <carpeta>] [--json] [--with-mode]
  * Con `--with-mode`, una segunda pasada con el registro del modo «Funcionalidad nueva» de fábrica en cada repo:
@@ -210,6 +211,8 @@ function entornoDe(c, extra = {}) {
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ALLOW_PROTOCOL: 'file',
     GIT_TERMINAL_PROMPT: '0',
+    // la variable vale más que la configuración: un comando que sólo cambia la global sigue anotado
+    ...(c.notasDeGit ? { GIT_TRACE2_EVENT: shellPath(c.notasDeGit) } : {}),
     ...extra,
   };
 }
@@ -385,8 +388,8 @@ function armarBase(c) {
   correrGit(c, historias, ['push', '-q', 'origin', 'main'], T0 + 60);
 }
 
-/** Lo que cada corrida y cada caso necesitan, en una carpeta propia. `gitAnota`: git anota sus llamadas (en Windows). */
-function contexto(dir, herramientas, topeMs, harness, gitAnota = WIN) {
+/** Lo que cada corrida y cada caso necesitan, en una carpeta propia. `gitAnota`: git anota sus llamadas también fuera de Windows. */
+function contexto(dir, herramientas, topeMs, harness, gitAnota = false) {
   const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), gitconfig: path.join(dir, 'gitconfig'), pedido: 100, repos: {} };
   fs.mkdirSync(c.home, { recursive: true });
   fs.mkdirSync(c.tmp, { recursive: true });
@@ -394,7 +397,7 @@ function contexto(dir, herramientas, topeMs, harness, gitAnota = WIN) {
   // la configuración global de git, vacía y en la carpeta del caso: os.devNull no anda en el git de Windows, y una en el
   // temporal del proceso ensuciaría la carpeta temporal que el caso exige vacía
   fs.writeFileSync(c.gitconfig, '');
-  if (gitAnota) {
+  if (WIN || gitAnota) {
     c.notasDeGit = path.join(dir, 'notas-de-git');
     fs.writeFileSync(c.notasDeGit, '');
     // también en la casa del caso: un comando que saca las variables de git lee la de ahí
@@ -1098,7 +1101,7 @@ function correrCaso(caso, c, { conModo = false } = {}) {
  * `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos (la segunda pasada). `gitAnota`: git
  * anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas sólo si una prueba lo pide.
  */
-function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, gitAnota = WIN } = {}) {
+function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, gitAnota = false } = {}) {
   const lista = solo ? casos.filter((k) => solo.includes(k.id)) : casos;
   return conCarpeta(tmp, 'lab-producto-', (raiz) => {
     let base;

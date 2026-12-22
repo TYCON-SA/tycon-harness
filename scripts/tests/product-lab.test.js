@@ -492,6 +492,9 @@ test('T63 Lab_NotasDeGit_FaltanVaciasORotas_NoMedido @fix-T-2011', () => {
   // el control: con las notas como las dejó git, el caso se mide
   const sana = con('');
   assert.notStrictEqual(sana.estado, 'no-medido', sana.motivo);
+  // con otra configuración global, git sigue anotando en el mismo lugar
+  const otraGlobal = con('const antes = fs.statSync(notas).size; require("child_process").spawnSync("git", ["--version"], { env: { ...process.env, GIT_CONFIG_GLOBAL: notas + ".otra" } }); if (fs.statSync(notas).size <= antes) fs.rmSync(notas);');
+  assert.notStrictEqual(otraGlobal.estado, 'no-medido', otraGlobal.motivo);
   for (const [nombre, hace, motivo] of [
     ['falta', 'fs.rmSync(notas);', /no pude leer lo que anotó git: ENOENT/],
     ['no se lee', 'fs.rmSync(notas); fs.mkdirSync(notas);', /no pude leer lo que anotó git: EISDIR/],
@@ -731,9 +734,13 @@ test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () 
     const tmpdir = carpeta();
     const r = await hijoLabVivo(armarYEsperar, { dirGit: gitQueCuenta(path.join(carpeta(), 'git.log')), tmpdir, datos: { tmp: carpeta() } }, senal);
     assert.ok(!r.colgado, `${senal}: el hijo no terminó`);
-    // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal
-    if (WIN) assert.strictEqual(r.code, 1, `${senal}: terminó de otra forma ${r.err}`);
-    else assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
+    // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal. Con
+    // SIGHUP, que Windows no deja mandar, el proceso termina por ese error, con el mismo código
+    if (WIN) {
+      assert.strictEqual(r.code, 1, `${senal}: terminó de otra forma ${r.err}`);
+      assert.match(r.out, /listo/, `${senal}: el hijo cayó antes de armar la plantilla ${r.err}`);
+      assert.match(r.err, senal === 'SIGHUP' ? /kill ENOSYS/ : /^$/, `${senal}: terminó por otro motivo`);
+    } else assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
     assert.deepStrictEqual(fs.readdirSync(tmpdir), [], `${senal}: quedó la plantilla`);
   }
   // con un manejador propio que sólo anota la señal y sale: la plantilla no se la traga
