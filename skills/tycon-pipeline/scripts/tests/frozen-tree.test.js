@@ -61,13 +61,14 @@ after(() => {
 
 const FECHA = '2026-01-01T10:00:00';
 // Un `.git` recién creado y con su identidad, armado una sola vez: cada repo de juguete lo copia en vez de arrancar un
-// `git init` y dos `git config`. Sin las plantillas de git (los ganchos de ejemplo), que serían quince archivos por copia
+// `git init` y dos `git config`. Sin las plantillas de git (los ganchos de ejemplo), que serían quince archivos por copia,
+// y sin convertir los finales de línea: Git para Windows trae `core.autocrlf=true`, y la copia congelada saldría con «\r\n»
 let gitRecienCreado = null;
 function copiarGitRecienCreado(repo) {
   if (!gitRecienCreado) {
     const d = tmp('ft-git-');
     execFileSync('git', ['init', '-q', '--template=', '-b', 'feat/x', d], { stdio: ['ignore', 'pipe', 'pipe'] });
-    fs.appendFileSync(path.join(d, '.git', 'config'), '[user]\n\temail = t@t\n\tname = t\n');
+    fs.appendFileSync(path.join(d, '.git', 'config'), '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n');
     gitRecienCreado = path.join(d, '.git');
   }
   fs.cpSync(gitRecienCreado, path.join(repo, '.git'), { recursive: true });
@@ -134,6 +135,14 @@ test('T1 Freeze_SealsEachRepo_AndCopiesReadOnly @story-8.161 @ac-1 — sello com
   assert.strictEqual(fs.readFileSync(path.join(copiaCodigo, 'src', 'a.js'), 'utf8'), 'module.exports = 2;\n');
   // el índice real y el árbol de trabajo, sin cambios
   assert.deepStrictEqual([estado(historia), estado(codigo)], antes);
+  // con la configuración de fábrica de Git para Windows la copia sale con «\r\n», y sigue siendo la del mismo sello
+  codigo.git('config', 'core.autocrlf', 'true');
+  const { tree } = ft().seal(codigo.repo);
+  assert.strictEqual(tree, selloDeReferencia(codigo.repo));
+  const crlfCopy = path.join(estadoDir, 'frozen', 's1', 'iter2', 'codigo');
+  assert.deepStrictEqual(ft().freeze(codigo.repo, tree, crlfCopy), { copy: crlfCopy });
+  assert.strictEqual(fs.readFileSync(path.join(crlfCopy, 'src', 'a.js'), 'utf8'), 'module.exports = 2;\r\n');
+  assert.deepStrictEqual(ft().verify(codigo.repo, crlfCopy, tree), { ok: true });
 });
 
 test('T11 Freeze_TreeFails_Blocks @story-8.161 @ac-10 — sin poder sellar, el motivo en una línea', () => {
@@ -2369,8 +2378,13 @@ test('T22 ReviewersRound_NoComparable_PideVuelta @story-8.217 @ac-15 — lo que 
   // permisos cambiados
   C = corridaRevisada('s-ft-8217-t22b');
   C.editar('src/a.js', A_MOVIDO);
+  const beforeMode = ft().seal(C.codigo.repo).tree;
   fs.chmodSync(path.join(C.codigo.repo, 'src', 'a.js'), 0o755);
-  assert.deepStrictEqual((C.ronda() || {}).archivos, ['src/a.js'], 'permisos');
+  // el disco de Windows no guarda el permiso de ejecución: ahí la edición es sólo el comentario movido
+  assert.deepStrictEqual((C.ronda() || {}).archivos, process.platform === 'win32' ? undefined : ['src/a.js'], 'permisos');
+  // anotado en el índice, la comparación de los sellos lo ve en todos los sistemas
+  C.codigo.git('update-index', '--cacheinfo', `100755,${C.codigo.git('hash-object', '-w', 'src/a.js')},src/a.js`);
+  assert.deepStrictEqual(ft().changed(C.codigo.repo, beforeMode, ft().seal(C.codigo.repo).tree, { comentarios: true }).files, ['src/a.js'], 'permisos en el sello');
   // vuelta de otra historia
   C = corridaRevisada('s-ft-8217-t22c');
   C.editar('src/a.js', A_MOVIDO);
@@ -2793,7 +2807,9 @@ test('PrepareCommit_SubmoduloDelPrincipal_FrenaSiCambiaAdentro — lo sin commit
   assert.strictEqual(v.r.status, 0, salida(v.r));
   let r = prepararCommit(C);
   assert.doesNotMatch(salida(r), MISMATCH, salida(r));
-  // editado sin commitear adentro del submódulo: frena con la carpeta adelante y dice cómo salir
+  // editado sin commitear adentro del submódulo: frena con la carpeta adelante y dice cómo salir. El
+  // archivo se devuelve con sus mismos bytes: el submódulo es un clon, y en Windows baja con «\r\n»
+  const originalBytes = fs.readFileSync(path.join(C.codigo.repo, 'vend', 's.js'));
   fs.writeFileSync(path.join(C.codigo.repo, 'vend', 's.js'), 'module.exports = 2;\n');
   r = prepararCommit(C);
   assert.strictEqual(r.status, 2, salida(r));
@@ -2802,7 +2818,7 @@ test('PrepareCommit_SubmoduloDelPrincipal_FrenaSiCambiaAdentro — lo sin commit
   assert.match(salida(r), /submódulo/);
   assert.ok(gatesDe(C).some((g) => g.name === 'reviewed-tree-mismatch'));
   // nuevo adentro del repo anidado: también
-  fs.writeFileSync(path.join(C.codigo.repo, 'vend', 's.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(C.codigo.repo, 'vend', 's.js'), originalBytes);
   fs.writeFileSync(path.join(anidado, 'nuevo.js'), 'module.exports = 3;\n');
   r = prepararCommit(C);
   assert.strictEqual(r.status, 2, salida(r));
@@ -3119,14 +3135,18 @@ test('ListaDelPase_LoQuitado_SinRetornoDeCarro — un archivo con fin de rengló
 // (una carpeta, un submódulo, un permiso, un enlace, un nombre con espacios, comodines o «:», una ruta que no está), y el
 // freno de guardar decide distinto que antes de leer cada árbol una vez (T-1016).
 test('EntradasDelArbol_RutaPorRuta_IgualQueLsTreeDeAUna (T-1016)', () => {
-  const r = repoDeJuguete('arbol', { 'a.js': 'a\n', 'src/b.js': 'b\n', 'src/hondo/c.js': 'c\n', 'con espacio.txt': 'e\n', 'raro[*]?.md': 'r\n', 'ñandú/ü.txt': 'u\n', 'run.sh': 'echo\n' });
+  const r = repoDeJuguete('arbol', { 'a.js': 'a\n', 'src/b.js': 'b\n', 'src/hondo/c.js': 'c\n', 'con espacio.txt': 'e\n', 'ñandú/ü.txt': 'u\n', 'run.sh': 'echo\n' });
   // el permiso de ejecución, anotado directo en el índice (en Windows el disco no lo guarda)
   const ejecutable = execFileSync('git', ['-C', r.repo, 'hash-object', '-w', path.join(r.repo, 'run.sh')], { encoding: 'utf8' }).trim();
   r.git('update-index', '--cacheinfo', `100755,${ejecutable},run.sh`);
   r.git('update-index', '--add', '--cacheinfo', `160000,${r.git('rev-parse', 'HEAD')},sub`);
   if (process.platform !== 'win32') { fs.symlinkSync('a.js', path.join(r.repo, 'enlace')); r.git('add', 'enlace'); }
   r.git('commit', '-qm', 'variedad');
-  const arbol = r.git('rev-parse', 'HEAD^{tree}');
+  // un nombre que Windows no admite ni en el disco ni en el índice entra directo al árbol
+  const blobOf = (txt) => execFileSync('git', ['-C', r.repo, 'hash-object', '-w', '--stdin'], { input: txt, encoding: 'utf8' }).trim();
+  const treeWith = (tree, rel, txt) => execFileSync('git', ['-C', r.repo, 'mktree', '-z'], { encoding: 'utf8',
+    input: `${execFileSync('git', ['-C', r.repo, 'ls-tree', '-z', tree], { encoding: 'utf8' })}100644 blob ${blobOf(txt)}\t${rel}\0` }).trim();
+  const arbol = treeWith('HEAD', 'raro[*]?.md', 'r\n');
   const deAUna = (rel) => execFileSync('git', ['-C', r.repo, '--literal-pathspecs', 'ls-tree', arbol, '--', rel], { encoding: 'utf8' }).trim().split('\t')[0];
   const rutas = ['a.js', 'src', 'src/b.js', 'src/hondo', 'src/hondo/c.js', 'con espacio.txt', 'raro[*]?.md', 'ñandú', 'ñandú/ü.txt', 'run.sh', 'sub',
     'no-esta.js', 'a.js/adentro', 'src/no-esta', ...(process.platform !== 'win32' ? ['enlace'] : [])];
@@ -3135,12 +3155,10 @@ test('EntradasDelArbol_RutaPorRuta_IgualQueLsTreeDeAUna (T-1016)', () => {
   assert.match(ft().entradaEnElArbol(r.repo, arbol, 'run.sh'), /^100755 blob /);
   assert.match(ft().entradaEnElArbol(r.repo, arbol, 'src'), /^040000 tree /);
   assert.strictEqual(ft().entradaEnElArbol(r.repo, arbol, 'no-esta.js'), '');
-  // un nombre que empieza con «:» se leía como una ruta mágica de git y daba «», como si no estuviera: un cambio propio
-  // ahí pasaba por igual a main. Ahora se lee su entrada (revisión de Fable). Sólo en el índice: Windows no lo deja escribir
-  const blob = execFileSync('git', ['-C', r.repo, 'hash-object', '-w', '--stdin'], { input: 'dos puntos\n', encoding: 'utf8' }).trim();
-  r.git('update-index', '--add', '--cacheinfo', `100644,${blob},:raro.js`);
-  const conDosPuntos = r.git('write-tree');
-  assert.strictEqual(ft().entradaEnElArbol(r.repo, conDosPuntos, ':raro.js'), `100644 blob ${blob}`);
+  // un nombre que empieza con «:» se lee por su entrada: leído como una ruta mágica de git daría «», como si no estuviera, y
+  // un cambio propio ahí pasaría por igual a main
+  const conDosPuntos = treeWith(arbol, ':raro.js', 'dos puntos\n');
+  assert.strictEqual(ft().entradaEnElArbol(r.repo, conDosPuntos, ':raro.js'), `100644 blob ${blobOf('dos puntos\n')}`);
   // un árbol que no existe no se lee: null, como cuando fallaba el `ls-tree` de cada ruta
   assert.strictEqual(ft().entradaEnElArbol(r.repo, '0'.repeat(40), 'a.js'), null);
   assert.match(ft().entradasDelArbol(r.repo, '0'.repeat(40)).error, /no pude leer el árbol/);
