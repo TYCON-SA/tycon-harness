@@ -415,6 +415,7 @@ let left = [];
 if (WIN) {
   const toolOf = (name) => VOCABULARY_TOOLS.find((t) => name.toLowerCase().replace(/\.[^.]*$/, '') === t);
   const kept = [];
+  let bashDir = '';
   for (const entry of (process.env.PATH || '').split(';').filter(Boolean)) {
     let dir = path.resolve(ROOT, entry);
     let names = [];
@@ -430,10 +431,14 @@ if (WIN) {
       dir = clean; names = fs.readdirSync(clean);
     }
     kept.push(dir);
-    left.push(...names.map(toolOf).filter(Boolean));
     for (const name of names) if (/\.exe$/i.test(name)) linked.add(name.toLowerCase().slice(0, -4));
+    if (!bashDir && names.some((n) => n.toLowerCase() === 'bash.exe')) bashDir = dir;
   }
   BIN = kept.join(';');
+  // se le pregunta al disco por cada forma que Windows ejecuta, sin pasar por el filtro de arriba
+  left = VOCABULARY_TOOLS.filter((t) => kept.some((d) => ['', '.com', '.exe', '.bat', '.cmd', '.ps1'].some((x) => fs.existsSync(path.join(d, t + x)))));
+  // el bash de esas dos carpetas es el lanzador de WSL: abre un Linux con otro PATH, y ahí no se mide nada
+  if (/[\\/](system32|windowsapps)$/i.test(bashDir)) blocked(`el primer bash del PATH es el de WSL (${bashDir}): corré este guion desde el bash de Git`);
 } else {
   for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) {
     const dir = path.resolve(ROOT, entry);
@@ -521,9 +526,18 @@ function launch() {
     // `detached`: la suite es el líder de su grupo de procesos; al agotarse el tope se mata EL GRUPO (matar sólo a la
     // suite deja vivos a sus hijos, que retienen la salida, y el cierre no llega nunca)
     const p = spawn(/\.js$/.test(e.ruta) ? process.execPath : 'bash', [abs], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    // En Windows no hay grupos: se mata el árbol entero con taskkill y se cierran sus salidas, como en portable-suites.test.sh
+    // En Windows no hay grupos: se mata el árbol entero con taskkill y se cierran sus salidas, como en portable-suites.test.sh.
+    // Antes, el grupo del bash de Git: lo que una suite deja de fondo (`algo &`) ya no cuelga de ella y taskkill no lo ve;
+    // `ps` da el grupo por el pid de Windows (cuarta columna)
+    const MSYS_KILL = "g=$(ps -e | awk -v w=$1 '{ sub(/^[^0-9]*/, _) } $4 == w { print $3 }'); [ -z $g ] || kill -9 -- -$g";
+    const quiet = { env, stdio: 'ignore', windowsHide: true, timeout: 15000 };
     const kill = WIN
-      ? () => { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } try { p.stdout.destroy(); p.stderr.destroy(); } catch (_) { /* ya cerradas */ } }
+      ? () => {
+        const { spawnSync } = require('child_process');
+        spawnSync('bash', ['-c', MSYS_KILL, 'kill', String(p.pid)], quiet);
+        spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { ...quiet, env: process.env });
+        p.stdout.destroy(); p.stderr.destroy();
+      }
       : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     const timer = setTimeout(() => { capped = true; kill(); }, CAP_MS);
     let closed = false;
