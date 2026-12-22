@@ -105,6 +105,14 @@ ORIG_PATH="$PATH"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1; REQUISITO=pwsh; N_AJUSTES=3 ;; *) EN_WINDOWS=0; REQUISITO=python3; N_AJUSTES=2 ;; esac
 # el Python de Windows no tiene pty.fork ni termios: lo que se contesta en una terminal se saltea ahí con su motivo
 con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; suite_check; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
+# own_applier <harness_lab_isolated|on_machine> <clon> [--check | --report-json <archivo>]: el instalador que el arnés corre
+# en este sistema. En Windows es el .ps1: el .sh registraría ahí los hooks que la lista excluye (platforms.windows: false)
+own_applier() {
+  local run="$1" tree="$2" a; shift 2
+  if [ "$EN_WINDOWS" = 0 ]; then "$run" bash "$tree/scripts/install-tycon-hooks.sh" "$@"; return; fi
+  local args=(); for a in "$@"; do case "$a" in --check) args+=(-Check) ;; --report-json) args+=(-ReportJson) ;; *) args+=("$a") ;; esac; done
+  "$run" pwsh -NoProfile -ExecutionPolicy Bypass -File "$tree/scripts/install-tycon-hooks.ps1" ${args[@]+"${args[@]}"}
+}
 # ¿las dos rutas son la misma, escritas en la forma de node (`C:\…`), la de git (`C:/…`) o la del bash (`/tmp/…`)?
 same_path() { [ -n "$1" ] && [ -n "$2" ] && [ "$(native_path "$1")" = "$(native_path "$2")" ]; }
 # settings.json con la ruta como la anota el aplicador real (path.resolve; en Windows, `C:\…`): el de juguete anota la que
@@ -538,6 +546,14 @@ fi
 # y el retorno. Un laboratorio que no fuera así daría verde en T29 y en la llave sin haber probado nada.
 if suite_part 1 && corre LAB; then
   top_names() { harness_lab_git "$LAB_REMOTE_TREE" ls-tree --name-only "$1" | tr '\n' ' '; }
+  # harness_lab_links con cada destino en la forma de LAB_TREE (en Windows, `readlink` lo da en la del bash)
+  links_native() {
+    local line
+    harness_lab_links | while IFS= read -r line; do
+      case "$line" in *" -> "*) line="${line%% -> *} -> $(native_path "${line#* -> }")" ;; esac
+      printf '%s\n' "$line"
+    done
+  }
   for kind in toy real; do
     if ! harness_lab_team_machine "$BASE/lab-$kind" "$kind" >/dev/null; then mal "LAB ($kind) no se pudo armar la máquina del equipo"; continue; fi
     harness_lab_git "$LAB_REMOTE_UNIFIED" merge-base --is-ancestor "$LAB_COMMIT_SKILLS" "$LAB_COMMIT_UNION" && harness_lab_git "$LAB_REMOTE_UNIFIED" merge-base --is-ancestor "$LAB_COMMIT_BEFORE" "$LAB_COMMIT_UNION" \
@@ -553,8 +569,7 @@ if suite_part 1 && corre LAB; then
     FF="$BASE/lab-$kind-straight"; harness_lab_git "$BASE" clone -q "$LAB_REMOTE_SKILLS" "$FF" && harness_lab_git "$FF" fetch -q "$LAB_REMOTE_UNIFIED" refs/heads/lab/union \
       && harness_lab_git "$FF" merge -q --ff-only FETCH_HEAD && [ "$(harness_lab_git "$FF" rev-parse HEAD)" = "$LAB_COMMIT_UNION" ] && [ -f "$FF/scripts/install-tycon-hooks.sh" ] && [ -d "$FF/skills/tycon-pipeline" ] \
       && ok "LAB ($kind) un clon del repo viejo avanza en línea recta (merge --ff-only) al repo unido" || mal "LAB ($kind) el clon viejo no avanza en línea recta al unido"
-    LINKS="$(harness_lab_links | while IFS= read -r line; do case "$line" in *" -> "*) printf '%s -> %s\n' "${line%% -> *}" "$(native_path "${line#* -> }")" ;; *) printf '%s\n' "$line" ;; esac; done)"
-    [ "$LINKS" = "$(printf 'tycon-claude-guides -> %s\nagent-skills = carpeta\nskills -> %s\nagents -> %s' "$LAB_TREE" "$LAB_SKILLS/skills" "$LAB_SKILLS/agents")" ] \
+    [ "$(links_native)" = "$(printf 'tycon-claude-guides -> %s\nagent-skills = carpeta\nskills -> %s\nagents -> %s' "$LAB_TREE" "$LAB_SKILLS/skills" "$LAB_SKILLS/agents")" ] \
       && ok "LAB ($kind) la forma de la máquina: agent-skills es una carpeta real; skills y agents, enlaces a su interior" || mal "LAB ($kind) enlaces: $(harness_lab_links | tr '\n' ' ')"
     OLD_STATUS="$(harness_lab_git "$LAB_SKILLS" status --porcelain --ignored | LC_ALL=C sort | tr '\n' '|')"
     [ "$OLD_STATUS" = '!! .advisors/|!! skills/lab-third-party/|?? lab-notes.txt|?? skills/lab-own/|' ] && [ "$(harness_lab_git "$LAB_SKILLS" stash list | grep -c .)" = 1 ] \
@@ -622,11 +637,11 @@ if suite_part 1 && corre T29; then
   SALIDA="$(harness_lab_isolated harness install --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(estado "','.join(s['name'] for s in d['sources'])")" = "harness,agent_skills" ] && [ ! -e "$LAB_TREE/skills" ] \
     && ok "T29 la máquina del equipo, instalada con el clon de antes (sin skills/): dos fuentes" || mal "T29 install (rc $RC): fuentes $(estado "d['sources']") — $(printf '%s' "$SALIDA" | tail -3)"
-  harness_lab_real_applier >/dev/null 2>&1   # lo que haya que decir una sola vez se dice acá
-  BEFORE="$(harness_lab_real_applier 2>&1)"; RC=$?
+  own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1   # lo que haya que decir una sola vez se dice acá
+  BEFORE="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(printf '%s\n' "$BEFORE" | transition_said)" = 0 ] && ok "T29 antes del corte el aplicador no dice nada de los enlaces (la vara)" || mal "T29 la vara (rc $RC): $BEFORE"
-  BEFORE_CHECK="$(harness_lab_real_applier --check 2>&1)"
-  harness_lab_real_applier --report-json "$BASE/t29-pieces-before.json" >/dev/null 2>&1
+  BEFORE_CHECK="$(own_applier harness_lab_isolated "$LAB_TREE" --check 2>&1)"
+  own_applier harness_lab_isolated "$LAB_TREE" --report-json "$BASE/t29-pieces-before.json" >/dev/null 2>&1
   LINKS_BEFORE="$(harness_lab_links)"; EXTRAS_BEFORE="$(harness_lab_clone_extras "$LAB_SKILLS")"
   OLD_HEAD="$(harness_lab_git "$LAB_SKILLS" rev-parse HEAD)"; OLD_ORIGIN="$(harness_lab_git "$LAB_SKILLS" remote get-url origin)"
   DOCTOR_BEFORE="$(harness_lab_isolated harness doctor 2>&1)"
@@ -639,19 +654,19 @@ if suite_part 1 && corre T29; then
   [ "$(printf '%s\n' "$SALIDA" | transition_said)" = 0 ] && ok "T29 la actualización que trae skills/ no dice nada de los enlaces" || mal "T29 la actualización habla de los enlaces: $SALIDA"
   [ "$(transition_said < "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log")" = 0 ] && ok "T29 …y tampoco queda en el registro del mecanismo" || mal "T29 el registro del mecanismo: $(grep -e 'carpeta real' -e 'no lo muevo' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log" | head -3)"
   for i in 1 2 3; do
-    AFTER="$(harness_lab_real_applier 2>&1)"; RC=$?
+    AFTER="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"; RC=$?
     [ "$RC" = 0 ] && [ "$AFTER" = "$BEFORE" ] && ok "T29 arranque $i con skills/ en el clon: sale 0 y dice, línea por línea, lo mismo que antes del corte" \
       || mal "T29 arranque $i (rc $RC) dice otra cosa: $(diff <(printf '%s\n' "$BEFORE") <(printf '%s\n' "$AFTER") | head -14 | cut -c1-160 | tr '\n' '|')"
   done
   S1="$(sha_de "$TYCON_SETTINGS_PATH")$(sha_de "$CLAUDE_MD_PATH")"
-  AFTER_CHECK="$(harness_lab_real_applier --check 2>&1)"; RC=$?
+  AFTER_CHECK="$(own_applier harness_lab_isolated "$LAB_TREE" --check 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$AFTER_CHECK" = "$BEFORE_CHECK" ] && ok "T29 con --check: lo mismo que antes del corte" \
     || mal "T29 --check (rc $RC) dice otra cosa: $(diff <(printf '%s\n' "$BEFORE_CHECK") <(printf '%s\n' "$AFTER_CHECK") | head -6)"
   [ "$(sha_de "$TYCON_SETTINGS_PATH")$(sha_de "$CLAUDE_MD_PATH")" = "$S1" ] && [ "$(harness_lab_links)" = "$LINKS_BEFORE" ] && ok "T29 …y --check no escribió settings.json ni CLAUDE.md, ni movió un enlace" || mal "T29 --check escribió algo"
   [ "$(harness_lab_links)" = "$LINKS_BEFORE" ] && ok "T29 nada se movió: los cuatro enlaces de ~/.claude están como estaban" || mal "T29 enlaces: antes «$(printf '%s' "$LINKS_BEFORE" | tr '\n' ' ')» · ahora «$(harness_lab_links | tr '\n' ' ')»"
   [ "$(harness_lab_git "$LAB_SKILLS" rev-parse HEAD)" = "$OLD_HEAD" ] && [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$OLD_ORIGIN" ] && [ "$(harness_lab_clone_extras "$LAB_SKILLS")" = "$EXTRAS_BEFORE" ] \
     && ok "T29 el clon viejo quedó como estaba: mismo commit, mismo origin; lo sin versionar, lo ignorado y el stash, idénticos" || mal "T29 el clon viejo cambió: HEAD $(harness_lab_git "$LAB_SKILLS" rev-parse --short HEAD) origin $(harness_lab_git "$LAB_SKILLS" remote get-url origin)"
-  harness_lab_real_applier --report-json "$BASE/t29-pieces-after.json" >/dev/null 2>&1
+  own_applier harness_lab_isolated "$LAB_TREE" --report-json "$BASE/t29-pieces-after.json" >/dev/null 2>&1
   PIECES="$(python3 - "$BASE/t29-pieces-before.json" "$BASE/t29-pieces-after.json" <<'PY'
 import json, sys
 key = lambda p: (p["kind"], p["where"], p["id"])
@@ -672,13 +687,13 @@ PY
 
   # (error) callar vale sólo para el estado conocido: el mismo clon viejo SIN su .git es una carpeta real cualquiera
   mv "$LAB_SKILLS/.git" "$BASE/t29-old-git" || mal "T29 no pude sacar el .git del clon viejo"
-  ODD="$(harness_lab_real_applier 2>&1)"; RC=$?
+  ODD="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(printf '%s\n' "$ODD" | grep -c 'hay una carpeta real, no un enlace: no la piso')" = 1 ] && [ -d "$LAB_SKILLS/skills" ] && [ ! -L "$LAB_SKILLS" ] \
     && ok "T29 (error) una carpeta real que NO es un clon de agent-skills sigue avisando, y no se pisa" || mal "T29 (error) carpeta desconocida (rc $RC): $(printf '%s\n' "$ODD" | head -4)"
-  ODD="$(harness_lab_real_applier --check 2>&1)"
+  ODD="$(own_applier harness_lab_isolated "$LAB_TREE" --check 2>&1)"
   [ "$(printf '%s\n' "$ODD" | grep -c 'hay una carpeta real, no un enlace: no la piso')" = 1 ] && ok "T29 (error) …también con --check" || mal "T29 (error) --check con carpeta desconocida: $(printf '%s\n' "$ODD" | head -4)"
   mv "$BASE/t29-old-git" "$LAB_SKILLS/.git"
-  AFTER="$(harness_lab_real_applier 2>&1)"
+  AFTER="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"
   [ "$AFTER" = "$BEFORE" ] && ok "T29 (espejo) de vuelta el clon, de vuelta el silencio" || mal "T29 con el clon de vuelta: $(diff <(printf '%s\n' "$BEFORE") <(printf '%s\n' "$AFTER") | head -6)"
   fi
 
@@ -923,9 +938,9 @@ PY
     export CODEX_HOME="$HOME/.codex" TYCON_GIT_HOOKS_DIR="$HOME/.git-hooks"
   }
   on_machine() { harness_lab_isolated env "${TP_ENV[@]}" "$@"; }
-  by_clone() { on_machine bash "$LAB_TREE/scripts/install-tycon-hooks.sh" "$@"; }
-  by_link() { on_machine bash "$HOME/.claude/$PLACE_NAME/scripts/install-tycon-hooks.sh" "$@"; }   # el enlace de una máquina nueva: el lugar (tanda C)
-  by_place() { on_machine bash "$HOME/.claude/$PLACE_NAME/scripts/install-tycon-hooks.sh" "$@"; }   # story 8.19 (T12)
+  by_clone() { own_applier on_machine "$LAB_TREE" "$@"; }
+  by_link() { own_applier on_machine "$HOME/.claude/$PLACE_NAME" "$@"; }   # el enlace de una máquina nueva: el lugar (tanda C)
+  by_place() { own_applier on_machine "$HOME/.claude/$PLACE_NAME" "$@"; }   # story 8.19 (T12)
   tp_on_disk() { node -e '
     const fs = require("fs"); const path = require("path");
     const m = JSON.parse(fs.readFileSync(path.join(process.argv[1], "scripts", "publishing", "third-party-skills.json"), "utf8"));
@@ -1063,7 +1078,9 @@ PY
   SALIDA="$(on_machine node "$LAB_TREE/scripts/setup/harness.js" install --yes 2>&1)"; RC=$?
   [ ! -e "$LAB_TREE/skills" ] && [ "$RC" = 1 ] && ok "T37 (error) un clon sin skills/ y sin ~/.claude/agent-skills: install sale 1" || mal "T37 (error) un clon sin skills/ salió $RC: $SALIDA"
   [ "$(printf '%s\n' "$SALIDA" | grep -c .)" = 1 ] && case "$SALIDA" in *agent-skills*) ok "T37 (error) …con UNA línea que nombra agent-skills" ;; *) mal "T37 (error) la línea no nombra agent-skills: $SALIDA" ;; esac || mal "T37 (error) más de una línea: $SALIDA"
-  [ -z "$(ls -A "$HOME")" ] && ok "T37 (error) …y sin escribir nada: la HOME sigue vacía" || mal "T37 (error) escribió en la HOME: $(ls -A "$HOME" | tr '\n' ' ')"
+  # en Windows, pwsh guarda su caché en la casa apenas se le pregunta la versión: no es del arnés
+  if [ "$EN_WINDOWS" = 1 ]; then WROTE="$(find "$HOME" -type f ! -path '*/AppData/Local/Microsoft/PowerShell/*')"; else WROTE="$(ls -A "$HOME")"; fi
+  [ -z "$WROTE" ] && ok "T37 (error) …y sin escribir nada: la HOME sigue vacía" || mal "T37 (error) escribió en la HOME: $(printf '%s' "$WROTE" | tr '\n' ' ')"
   fi
 fi
 
