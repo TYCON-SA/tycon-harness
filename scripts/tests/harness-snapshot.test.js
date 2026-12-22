@@ -699,6 +699,9 @@ function runApplier(name, extraEnv) {
     TYCON_CODEX: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_NO_GUI_ENV: '1', TYCON_BENCH_DAILY: '0', TYCON_STAGE_METRICS: '0',
     // el chequeo de paridad que el instalador lanza de fondo deja su reporte en scripts/controls-bench/.bench/ del clon
     TYCON_PARITY_BENCH_DIR: path.join(home, 'parity-bench'),
+    // el paso de terceros restituye las skills ajenas en el clon: con él prendido, a las suites que corren a la vez les
+    // cambia skills/. Esta suite no lo mide
+    TYCON_THIRD_PARTY: '0',
     TYCON_NO_CANONICAL_PATH: '1', TYCON_NO_AZ_PROJECTS_REFRESH: '1', TYCON_NO_CLAUDEMD_SYNC: '1',
     TYCON_NO_COMMANDS_SYNC: '1', TYCON_NO_ENGRAM_PROJECT_CHECK: '1', TYCON_NO_ENGRAM_VERSION_CHECK: '1', TYCON_NO_SQLITE_CHECK: '1',
     TYCON_NO_AGENTSMD_POINTER: '1', TYCON_NO_THREAD_RESCUE: '1', TYCON_NO_UPLOAD_RUNS: '1', TYCON_NO_DOWNLOAD_RUNS: '1',
