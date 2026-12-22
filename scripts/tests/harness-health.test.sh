@@ -457,7 +457,9 @@ if corre T38; then
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     skills_hook tycon-pipeline/lab-t38.js "process.exit(0);"
     SALIDA="$(harness update 2>&1)"; RC=$?
-    RUTA="$(hooks_settings | grep 'lab-t38.js')"
+    # en Windows el instalador escribe la ruta con barras de los dos tipos (`…\agent-skills\skills\…/lab-t38.js`): se
+    # compara con las barras normalizadas (slash_text, de native-path.sh); en Mac y Linux queda tal cual
+    RUTA="$(hooks_settings | grep 'lab-t38.js' | slash_text)"
     [ "$RC" = 0 ] && case "$RUTA" in "PreToolUse|"*"/.claude/agent-skills/skills/tycon-pipeline/lab-t38.js"*) true ;; *) false ;; esac \
       && ok "T38 ($shape) un hook nuevo de skills llega, pasa la salud y queda registrado con la ruta fija ~/.claude/agent-skills" || mal "T38 ($shape) update (rc $RC), hook «${RUTA}»: $SALIDA"
     estado_set "d['last_health']=None"
