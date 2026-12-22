@@ -815,7 +815,12 @@ function noteWait(home, sid, what, now) {
   }
 }
 function dropWait(home, sid) {
-  try { fs.unlinkSync(waitFileOf(home, sid)); return true; } catch { return false; /* no estaba */ }
+  // con los dos nombres a la vez, se sacan los dos: la fila lee la carpeta entera y mostraría el que queda
+  let saco = false;
+  for (const f of new Set([waitFile(home, sid), oldWaitFile(home, sid)])) {
+    try { fs.unlinkSync(f); saco = true; } catch { /* no estaba */ }
+  }
+  return saco;
 }
 
 // La espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js

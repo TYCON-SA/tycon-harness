@@ -328,7 +328,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         const d = path.join(dir, 'inbox', reg.carpeta, carpeta);
         let nombres;
         try { nombres = fs.readdirSync(d).filter((n) => n.endsWith(reg.extension)).sort(); } catch (e) {
-          if (!(e && e.code === 'ENOENT')) ilegibles.add(fuente);
+          if (!noEsta(e, d)) ilegibles.add(fuente);
           continue;
         }
         for (const n of nombres) {
