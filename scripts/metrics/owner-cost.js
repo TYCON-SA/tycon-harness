@@ -565,13 +565,16 @@ function renglonesSumados(antes, despues) {
   return [...[...b.listas].filter((x) => !a.listas.has(x)), ...[...b.sueltos].filter(([k]) => !a.sueltos.has(k)).map(([k, v]) => `${k}: ${v}`)];
 }
 
-const FORMAS = path.join(__dirname, '..', 'lib', 'signature-forms.js');
+// El sitio carga este archivo sólo por `medir`: nunca arma el parte, y su imagen no trae todo lo que piden el detector,
+// topics.js y save-ok.js. Por eso los tres se cargan tarde, desde una carpeta en una constante, y T6b de
+// site-server.test.js no los sigue. Si el sitio llega a armar el parte, su imagen tiene que copiarlos.
+const LIB_COMUN = path.join(__dirname, '..', 'lib');
 const CASOS_DEL_BANCO = 'scripts/controls-bench/cases';
 
 /** Lo que hace falta para medir las formas en `repo`: una función de la entrada y sus controles, `{ formas }` o `{ motivo }`. */
 function medidorDeFormas(repo) {
   const medir1 = (commit, controles) => {
-    const { detectar, archivosDeCi, leerLista } = require(FORMAS);
+    const { detectar, archivosDeCi, leerLista } = require(path.join(LIB_COMUN, 'signature-forms.js'));
     // los controles y los conectores salen del disco: con uno de antes de la entrada, un control nuevo no se vería
     try { git(repo, ['merge-base', '--is-ancestor', commit, 'HEAD']); } catch (_) { return { formas: null, motivo: 'la copia en el disco es de antes de la entrada: hay que traer main' }; }
     const lista = leerLista();
@@ -756,7 +759,10 @@ function detalleDeFormas(entradas) {
   const vistas = new Set(entradas.flatMap((e) => e.formas || []));
   // sin la lista no hay textos, pero el parte sale igual
   let lista = { forms: [], also: { publish: { text: 'no pude leer la lista de las formas' } } };
-  if (vistas.size) try { lista = require(FORMAS).leerLista(); } catch (_) { /* quedan los números de la tabla */ }
+  try {
+    const { leerLista } = require(path.join(LIB_COMUN, 'signature-forms.js'));
+    if (vistas.size) lista = leerLista();
+  } catch (_) { /* quedan los números de la tabla */ }
   const l = lista.forms.filter((f) => vistas.has(f.id)).map((f) => `- ${f.id}: ${f.text}.`);
   if (vistas.has('publish')) l.push(`- publicar: ${lista.also.publish.text}.`);
   const motivos = new Set(entradas.filter((e) => !Array.isArray(e.formas)).map((e) => `- ${NO_MEDIDO} en ${e.repo}: ${e.motivo || 'no se pidió'}.`));
