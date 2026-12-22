@@ -1393,6 +1393,14 @@ const casos = [
   ["D:\\otro\\Temp\\x.txt", "<ruta>"],
 ];
 const distintos = casos.map(([txt, esperado]) => ({ txt, sale: sanear(txt, "/home/dev-a"), esperado })).filter((x) => x.sale !== x.esperado);
+// una temporal que empieza por «/» (la de Mac y Linux) con una tirada larga de barras: lineal, con un tope de 3 s
+for (const k of ["TMPDIR", "TEMP", "TMP"]) process.env[k] = "/lab/tmp";
+const lentas = ["/", "\\"].map((barra) => {
+  const a = process.hrtime.bigint();
+  sanear(barra.repeat(80000), "/home/dev-a");
+  return { barra, ms: Math.round(Number(process.hrtime.bigint() - a) / 1e6) };
+}).filter((x) => x.ms > 3000);
+if (lentas.length) distintos.push({ lentas });
 console.log(JSON.stringify({ temporal: t, distintos }));
 ' "$DIGEST")"
 case "$r47" in

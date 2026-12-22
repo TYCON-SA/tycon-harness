@@ -538,9 +538,10 @@ test('T39 InformeRelativo_NombraOtroArchivoQueExiste_NoVale @story-8.324 @ac-2',
 });
 
 // En Windows el sistema acorta el «..» por el texto antes de seguir un enlace: `enl\..\prd.md` abre `prd.md` aunque
-// `enl` sea un enlace, y la ruta le llega al control ya acortada. Texto y disco dicen lo mismo, así que no hay nada que
-// frenar: ahí se mide que el «..» no frena.
+// `enl` sea un enlace. El control lee la ruta igual (la acorta al pasarla a su forma de Windows), así que texto y disco
+// dicen lo mismo y no hay nada que frenar: ahí se mide que con «..» el control decide lo mismo que con la ruta acortada.
 const DOS_PUNTOS_POR_EL_TEXTO = process.platform === 'win32';
+const decision = (r) => (r && r.block ? `frena: ${r.block}` : 'pasa');
 
 test('T40 Informe_ConDosPuntos_Frena @story-8.324 @ac-2', (t) => {
   const d = repo(t);
@@ -551,8 +552,11 @@ test('T40 Informe_ConDosPuntos_Frena @story-8.324 @ac-2', (t) => {
   for (const destino of ['specs/planning-artifacts/enl/../prd.md', `${pa.split(path.sep).join('/')}/enl/../prd.md`, 'specs/planning-artifacts/../planning-artifacts/prd.md']) {
     informeCon(d, destino);
     const r = aprobar(prd);
-    if (DOS_PUNTOS_POR_EL_TEXTO) assert.doesNotMatch((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
-    else assert.match((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
+    if (DOS_PUNTOS_POR_EL_TEXTO) {
+      informeCon(d, path.posix.normalize(destino));
+      assert.strictEqual(decision(r).startsWith('pasa'), decision(aprobar(prd)).startsWith('pasa'), `${destino}: ${JSON.stringify(r)}`);
+      assert.doesNotMatch(decision(r), /«\.\.»/, destino);
+    } else assert.match((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
   }
 });
 
@@ -575,8 +579,9 @@ test('T42 RutaDelDocumento_ConDosPuntos_Frena @story-8.324 @ac-1', (t) => {
   try { fs.symlinkSync(path.join(d, 'otro', 'dir'), path.join(pa, 'enl'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
   escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/prd.md' }));
   // por texto es specs/planning-artifacts/prd.md; por el disco, otro/prd.md
-  const r = write(`${pa.split(path.sep).join('/')}/enl/../prd.md`, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
-  if (DOS_PUNTOS_POR_EL_TEXTO) assert.doesNotMatch((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
+  const prd = cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' });
+  const r = write(`${pa.split(path.sep).join('/')}/enl/../prd.md`, prd);
+  if (DOS_PUNTOS_POR_EL_TEXTO) assert.strictEqual(decision(r), decision(write(`${pa.split(path.sep).join('/')}/prd.md`, prd)), JSON.stringify(r));
   else assert.match((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
 });
 
