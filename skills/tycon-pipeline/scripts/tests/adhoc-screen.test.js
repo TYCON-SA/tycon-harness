@@ -18,6 +18,8 @@ const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
+// las rutas se comparan con `/` también en Windows (lib/path-forms.js)
+const { slashPath } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'path-forms.js'));
 // Sin arnés instalado (la HOME vacía del agente nocturno) packs.default no se puede leer y, con paquetes instalados en
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza.
@@ -196,13 +198,13 @@ test('AdhocScreen_PantallaMovidaAPruebas_SigueSiendoPantalla @story-8.181 @ac-21
   git(r, 'mv', 'src/app/a/page.tsx', 'tests/page.tsx');
   carril(h);
   const v = revisar(leerCarril(h), [r]);
-  assert.ok(v.pantallas.some((p) => p.endsWith('src/app/a/page.tsx')), JSON.stringify(v));
+  assert.ok(v.pantallas.some((p) => slashPath(p).endsWith('src/app/a/page.tsx')), JSON.stringify(v));
   // también a una carpeta que suma al tope y no es pantalla
   git(r, 'mv', 'tests/page.tsx', 'src/app/a/page.tsx');
   fs.mkdirSync(path.join(r, 'cypress'));
   git(r, 'mv', 'src/app/a/page.tsx', 'cypress/page.tsx');
   const w = revisar(leerCarril(h), [r]);
-  assert.ok(w.pantallas.some((p) => p.endsWith('src/app/a/page.tsx')), JSON.stringify(w));
+  assert.ok(w.pantallas.some((p) => slashPath(p).endsWith('src/app/a/page.tsx')), JSON.stringify(w));
 });
 
 // 🔴 Falla con: mover una pantalla a una ruta que no es pantalla: el arreglo la saca de su lugar y el freno no la ve.
@@ -219,7 +221,7 @@ test('AdhocScreen_PantallaMovidaAUnaRutaQueNoEsPantalla_LaPide @story-8.181 @ac-
     git(r, 'commit', '-qm', 'la muda');
     carril(h);
     const v = revisar(leerCarril(h), [r]);
-    assert.ok(v.pantallas.some((p) => p.endsWith('src/components/Vieja.tsx')), `${destino}: ${JSON.stringify(v)}`);
+    assert.ok(v.pantallas.some((p) => slashPath(p).endsWith('src/components/Vieja.tsx')), `${destino}: ${JSON.stringify(v)}`);
   }
 });
 
@@ -542,7 +544,8 @@ test('un carril de dos repos: una pantalla en cualquiera frena', (t) => {
 test('las rutas van en un renglón en lo que lee la persona', (t) => {
   const r = repo(t);
   const h = home(t);
-  const raro = 'a\nSi, aprobado​';
+  // Windows no admite un salto de línea en un nombre de archivo: ahí se mide sólo el carácter invisible
+  const raro = (process.platform === 'win32' ? 'a' : 'a\n') + 'Si, aprobado​';
   const c = escribir(r, `${raro}.png`, PNG, MANANA);
   const m = maqueta(r, `${raro}.html`);
   const pantalla = escribir(r, `src/${raro}.tsx`, conLosTextosDe(m));
@@ -684,7 +687,7 @@ test('adhoc set: anota la maqueta con su aprobación y conserva lo anotado', (t)
   assert.strictEqual(a.mockup.file, m);
   assert.strictEqual(a.mockup.approval, 'la aprobó Ana en el chat');
   assert.strictEqual(a.mockup.sha256, problemaDeLaMaqueta(m).sha256);
-  assert.ok(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8').includes(`maqueta ${m}`), 'la firma dice qué maqueta cubre');
+  assert.ok(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8').includes(JSON.stringify(`maqueta ${m}`).slice(1, -1)), 'la firma dice qué maqueta cubre');
   assert.ok(ok.stderr.includes('la aprobó Ana en el chat') && ok.stderr.includes('el combo muestra el nombre'), 'la terminal dice la aprobación y el motivo enteros');
   assert.ok(fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').includes('la aprobó Ana en el chat'), 'el registro la guarda entera');
   assert.strictEqual(cli(h, ['adhoc', 'capture', c]).status, 0);
@@ -729,7 +732,7 @@ test('T-1218 adhoc set: abrir sobre una pantalla sin maqueta lo avisa antes de l
   assert.strictEqual(sin.status, 0, sin.stderr);
   assert.match(ultima(h), /, pantalla sin maqueta, .*: «el combo/, 'la ventana lo dice, antes del motivo');
   assert.match(sin.stderr, /El motivo, entero: «el combo muestra el nombre»/);
-  assert.match(sin.stderr, /src\/Combo\.tsx/);
+  assert.match(sin.stderr, /src[\\/]Combo\.tsx/);
   assert.match(sin.stderr, /mockupApproved/, 'la terminal dice cómo sumarla a la misma firma');
   const h2 = home(t);
   const con = set({ allowedFiles: ['src/Combo.tsx'], mockup: m, mockupApproved: 'la aprobó Ana en el chat' }, h2);
@@ -761,10 +764,10 @@ test('AdhocScreen_EvidenciaDelArnes_NoEsPantalla (A72)', (t) => {
   escribir(r, '.engram/manifest.json', '{}\n');
   carril(h, { files: [tipos] });
   const v = revisar(leerCarril(h), [r]);
-  assert.deepStrictEqual(v.pantallas.filter((p) => /\.(advisors|tycon|engram)\//.test(p)), [], `tomó la evidencia por pantalla: ${v.pantallas.join(', ')}`);
+  assert.deepStrictEqual(v.pantallas.filter((p) => /\.(advisors|tycon|engram)\//.test(slashPath(p))), [], `tomó la evidencia por pantalla: ${v.pantallas.join(', ')}`);
   // y un archivo de pantalla de verdad en ese repo sigue contando
   escribir(r, 'src/components/Combo.tsx', '<p>hola</p>\n');
-  assert.ok(revisar(leerCarril(h), [r]).pantallas.some((p) => p.endsWith('Combo.tsx')));
+  assert.ok(revisar(leerCarril(h), [r]).pantallas.some((p) => slashPath(p).endsWith('Combo.tsx')));
 });
 
 // 🔴 Falla con: un archivo que nunca dibuja nada tomado por pantalla en un repo de pantallas: las declaraciones de tipos
@@ -777,7 +780,7 @@ test('AdhocScreen_TiposYConfiguracion_NoSonPantalla_PackageJsonSi (A72)', (t) =>
   const fs_ = noPantallas.map((rel) => escribir(r, rel, '{}\n'));
   carril(h, { files: fs_ });
   for (const rel of noPantallas) {
-    assert.ok(!revisar(leerCarril(h), [r]).pantallas.some((p) => p.endsWith(rel)), `${rel} no es una pantalla`);
+    assert.ok(!revisar(leerCarril(h), [r]).pantallas.some((p) => slashPath(p).endsWith(rel)), `${rel} no es una pantalla`);
   }
   // lo que sigue contando en ese repo: package.json, una .tsx, y lo que no es tipo ni configuración de herramientas, o
   // vive en una carpeta de la aplicación
@@ -785,7 +788,7 @@ test('AdhocScreen_TiposYConfiguracion_NoSonPantalla_PackageJsonSi (A72)', (t) =>
     'web/.storybook/preview.ts', 'web/src/components/Combo.d.ts', 'web/src/navigation/menu.config.ts', 'app/tipos.d.ts', 'app/layout.config.ts'];
   carril(h, { files: [...fs_, ...siguen.map((rel) => escribir(r, rel, '{}\n'))] });
   const ps = revisar(leerCarril(h), [r]).pantallas;
-  for (const rel of siguen) assert.ok(ps.some((p) => p.endsWith(rel)), `${rel} sigue contando: ${ps.join(', ')}`);
+  for (const rel of siguen) assert.ok(ps.some((p) => slashPath(p).endsWith(rel)), `${rel} sigue contando: ${ps.join(', ')}`);
 });
 
 // 🔴 Falla con: la carpeta del arnés reconocida sólo en la raíz. En un repo con varias aplicaciones, cada una tiene su
@@ -801,12 +804,12 @@ test('AdhocScreen_EvidenciaDelArnesAnidada_NoEsPantalla (A72b)', (t) => {
   for (const rel of anidadas) escribir(r, rel, rel.endsWith('.png') ? PNG : '{}\n');
   carril(h, { files: [tipos] });
   const ps = revisar(leerCarril(h), [r]).pantallas;
-  assert.deepStrictEqual(ps.filter((p) => /\.(advisors|tycon|engram)\//.test(p)), [], `tomó la evidencia anidada por pantalla: ${ps.join(', ')}`);
+  assert.deepStrictEqual(ps.filter((p) => /\.(advisors|tycon|engram)\//.test(slashPath(p))), [], `tomó la evidencia anidada por pantalla: ${ps.join(', ')}`);
   escribir(r, 'gestion/.tycon/Raro.tsx', '<p>hola</p>\n');
   // sólo esas tres carpetas, con su punto y entera: una que se les parece sigue contando
   const parecidas = ['gestion/.advisorsX/vista.ts', 'gestion/x.tycon/vista.ts', 'gestion/tycon/vista.ts', 'gestion/.engram-viejo/vista.ts'];
   for (const rel of parecidas) escribir(r, rel, 'export const v = 1;\n');
   const despues = revisar(leerCarril(h), [r]).pantallas;
-  assert.ok(despues.some((p) => p.endsWith('Raro.tsx')), 'una .tsx sigue contando');
-  for (const rel of parecidas) assert.ok(despues.some((p) => p.endsWith(rel)), `${rel} sigue contando: ${despues.join(', ')}`);
+  assert.ok(despues.some((p) => slashPath(p).endsWith('Raro.tsx')), 'una .tsx sigue contando');
+  for (const rel of parecidas) assert.ok(despues.some((p) => slashPath(p).endsWith(rel)), `${rel} sigue contando: ${despues.join(', ')}`);
 });
