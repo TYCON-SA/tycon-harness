@@ -347,6 +347,21 @@ test('ReviewersRun_Timeout_CutsOneAndTheRestFinish @story-8.97 @ac-11', () => {
 });
 
 test('ReviewersRun_Rerun_KillsLeftoversSkipsDone @story-8.97 @ac-4b', async () => {
+  if (process.platform === 'win32') {
+    // En Windows el revisor anotado muere con el lanzador (Node lo mete en un grupo que Windows cierra con él) y lo que
+    // él lanzó puede seguir corriendo: el relanzado no lo corta, avisa. Se arma a mano: el archivo de pids de una corrida
+    // anterior con el pid de un revisor que ya murió.
+    const e = mkEnv();
+    assert.strictEqual(runReviewers(e).status, 0);
+    const muerto = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore', windowsHide: true });
+    await new Promise((res) => muerto.on('exit', res));
+    fs.writeFileSync(path.join(path.dirname(reportsDir(e)), 'reviewers-run.pids.json'),
+      JSON.stringify({ iter: 1, procs: { 'tycon-spec-first-checker': { pid: muerto.pid, startedAt: new Date().toISOString() } } }));
+    const r = runReviewers(e);
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout + r.stderr, /no pude mirar si siguen vivos los procesos anteriores de tycon-spec-first-checker/);
+    return;
+  }
   const e = mkEnv({ behavior: { 'tycon-spec-first-checker': { hang: true } } });
   const first = spawn(process.execPath, [PIPELINE, 'reviewers-run', '--repo', e.repo, '--story', e.storyPath], { cwd: e.repo, env: e.env, stdio: 'ignore' });
   // espera a que los dos rápidos terminen y el colgado esté vivo
@@ -380,6 +395,18 @@ test('ReviewersRun_Rerun_KillsLeftoversSkipsDone @story-8.97 @ac-4b', async () =
     let vive = true; try { process.kill(ajeno.pid, 0); } catch { vive = false; }
     assert.ok(vive, 'cortó un proceso que no era el revisor');
   } finally { ajeno.kill('SIGKILL'); }
+});
+
+test('ReviewersRun_DeadRecordedPid_Windows_MarksUnchecked T-2031 — en Windows, un revisor anotado que ya murió no se corta: queda sin mirar (de ahí sale el aviso)', async () => {
+  const CR = require(path.join(SCRIPTS, 'lib', 'codex-reviewers.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-t2031-'));
+  const pidsFile = path.join(dir, 'reviewers-run.pids.json');
+  const muerto = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore', windowsHide: true });
+  await new Promise((res) => muerto.on('exit', res));
+  fs.writeFileSync(pidsFile, JSON.stringify({ iter: 1, procs: { 'tycon-a': { pid: muerto.pid, startedAt: new Date().toISOString() } } }));
+  assert.deepStrictEqual(CR.killLeftovers(pidsFile, { platform: 'win32' }), { cut: [], unchecked: ['tycon-a'] });
+  // fuera de Windows no cambia: un revisor anotado que ya murió se saltea, sin aviso
+  assert.deepStrictEqual(CR.killLeftovers(pidsFile, { platform: 'linux' }), { cut: [], unchecked: [] });
 });
 
 test('ClaudeCode_StepUnchanged_NoDoubleLaunch @story-8.97 @ac-4 @ac-13', () => {
