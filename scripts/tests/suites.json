@@ -5321,6 +5321,12 @@
       "requiere": []
     },
     {
+      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-forms.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las firmas de trámite (scripts/lib/automatic-signing.js): lo que el perfil pone en approvals.delegated_signing lo da el arnés solo, sin ventana ni coordinadora, después del control previo del guion; la constancia dice vía automatic y firmante el arnés; owner_only, el nivel 3 y la designación nunca salen solos.",
       "raiz": "arnes",
       "ruta": "tests/automatic-signing.test.js",
