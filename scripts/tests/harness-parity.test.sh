@@ -145,7 +145,8 @@ case "$(echo "$OUT" | grep -m1 'tabla-vs-realidad')" in *"NO registrados"*engram
 rm -rf "$LAB"
 fi
 
-if suite_part 2; then
+# la máquina de T25 y de T25b: cada una la arma en su parte (T25b la deja como estaba, y ninguna mira lo que hizo la otra)
+if suite_part 1 || suite_part 2; then
 # ── 3b. T25: la paridad mide POR HERRAMIENTA ENCHUFADA ─────────
 # Una máquina que sólo enchufa a Codex no puede dar rojo por piezas de Claude Code que no tiene (ni su CLAUDE.md, ni su
 # ~/.claude.json, ni la llave en el rc): la paridad mide cada herramienta por separado.
@@ -156,6 +157,7 @@ lab() { HOME="$LAB" USERPROFILE="$LAB" CODEX_HOME="$LAB/.codex" TYCON_PROFILE=0 
 printf '{ "tools": ["codex"], "tree": "%s" }\n' "$TCG" > "$LAB/.tycon/state/harness-state.json"
 lab node "$TCG/build/deploy-codex-all.js" --force >/dev/null 2>&1
 lab node "$TCG/scripts/setup/agents-md-blocks.js" >/dev/null 2>&1
+if suite_part 1; then
 OUT=$(lab node "$PARITY" 2>&1); RC=$?
 case "$OUT" in *"esta máquina no enchufa a Claude Code"*) ok "T25 sólo Codex → el reporte dice que mide sólo a Codex";; *) bad "T25 sólo Codex → lo dice" "$(echo "$OUT" | head -2)";; esac
 for surf in agents-md llave-en-rc writable-roots mcp hooks skills; do
@@ -164,6 +166,8 @@ done
 case "$OUT" in *CLAUDE.md*|*.claude.json*|*"TYCON_CODEX=1 NO está"*) bad "T25 sólo Codex → no pide piezas de Claude" "$(echo "$OUT" | grep -E 'CLAUDE.md|claude.json|TYCON_CODEX' | head -2)";; *) ok "T25 sólo Codex → no pide ninguna pieza de Claude Code";; esac
 [ ! -e "$LAB/.claude" ] && ok "T25 sólo Codex → medir no crea nada en la carpeta de Claude Code" || bad "T25 medir creó ~/.claude" "$(ls -A "$LAB/.claude" | head -3)"
 grep -q '"tools"' "$BENCHLAB/harness-parity.json" && ok "T25 el reporte dice qué herramientas midió" || bad "T25 herramientas en el reporte" "falta"
+fi
+if suite_part 2; then
 # T25b · una raíz de escritura que pasa por un enlace deja a Codex sin shell («symlinked writable roots are
 # not supported»: rechaza TODOS los comandos y no lo dice al arrancar). Es lo que deja la mudanza a ~/.tycon: la carpeta
 # vieja del estado pasa a ser un enlace al estado nuevo y, si sigue en writable_roots al lado de la ruta real, esta
@@ -195,6 +199,8 @@ node -e 'const fs=require("fs");const D=require(process.argv[1]);const f=process
 rm -rf "$LAB/.claude" "$LAB/del-dev" "$LAB/otra"
 OUT=$(lab node "$PARITY" 2>&1)
 case "$OUT" in *"✅ writable-roots"*) ok "T25b el laboratorio vuelve a ✅ writable-roots";; *) bad "T25b laboratorio sin restaurar" "$(echo "$OUT" | grep writable-roots | head -1)";; esac
+fi
+if suite_part 1; then
 # un ~/.claude.json roto: con sólo Codex no es problema de esta máquina; con las dos, es un rojo
 printf '{ roto' > "$LAB/.claude.json"
 OUT=$(lab node "$PARITY" 2>&1)
@@ -208,6 +214,7 @@ case "$OUT" in *"esta máquina no enchufa a Claude Code"*) bad "T25 con las dos 
 printf '{ "tools": ["claude"], "tree": "%s" }\n' "$TCG" > "$LAB/.tycon/state/harness-state.json"
 OUT=$(lab node "$PARITY" 2>&1); RC=$?
 [ $RC -eq 0 ] && case "$OUT" in *"no enchufa a Codex"*) true;; *) false;; esac && ok "T25 el estado sin Codex → 0 superficies, exit 0, y lo dice" || bad "T25 estado sin Codex" "exit=$RC · $(echo "$OUT" | head -1)"
+fi
 rm -rf "$LAB"
 fi
 
@@ -215,7 +222,7 @@ fi
 # (la aserción es la ausencia de efecto: si el real cambió durante esta red, el aislamiento
 # está roto — el modo de falla que deja rojos de laboratorio sonando como reales)
 
-if suite_part 2; then
+if suite_part 1; then
 # ── 4b. T48: dónde vive el reporte de paridad ──────────────────────────────────
 # En un clon, donde siempre (.bench/ del árbol, que git ignora). En una versión BAJADA (el árbol trae .tycon-release.json)
 # el árbol es de sólo lectura para la máquina: el reporte va a la carpeta del estado (<estado>/controls-bench/), si no

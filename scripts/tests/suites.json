@@ -91,13 +91,13 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): las secciones 1, 2, 3, 3b (un gancho), 3c, 3d, T49 y 5.",
+      "__nota": "Parte 1 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): todo menos T25b y T26.",
       "raiz": "arnes",
       "ruta": "tests/harness-parity.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T25 y T48.",
+      "__nota": "Parte 2 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T25b, la raíz de escritura que pasa por un enlace.",
       "raiz": "arnes",
       "ruta": "tests/harness-parity.p2.test.sh",
       "requiere": []
@@ -5846,39 +5846,51 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): S16. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 1 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): S16 y T79. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T36 y LAB. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 2 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): LAB y T5. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 3 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9 y CANARY. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 3 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9 y T36. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p3.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 4 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T29 y HP. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 4 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T29. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p4.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 5 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T5, T37 y T79. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 5 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T37. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p5.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 6 de 6 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T12, T11, T30, T39, REG, S16B y RELOCATE. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "__nota": "Parte 6 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T12, T11, T30, T39, REG y S16B. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p6.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 7 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): CANARY. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p7.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 8 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): HP y RELOCATE. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p8.test.sh",
       "requiere": []
     },
     {

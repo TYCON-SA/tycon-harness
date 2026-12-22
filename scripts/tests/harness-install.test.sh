@@ -71,9 +71,9 @@
 #         `startup`, `apply`, `rollback` y `uninstall` sin terminal hacen lo de siempre. Toda llamada a
 #         `install` sin terminal de esta suite pasa `--yes` escrita acá (el ayudante `harness` no lo agrega solo).
 set -uo pipefail
-# va en 6 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-install.p<k>.test.sh; a mano corre todo
+# va en 8 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-install.p<k>.test.sh; a mano corre todo
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
-suite_parts 6
+suite_parts 8
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # El arranque corre en el lugar: desprendido, con la máquina cargada (la puerta de pruebas corre varias suites a la vez)
@@ -127,7 +127,7 @@ path_con() { # path_con <carpeta> <cmd…>
 }
 
 # ═══ T5 · Harness_Install_LinkStateBootstrapLineImportApplier_Idempotent ═════════════════════════════════════════════
-if suite_part 5 && corre T5; then
+if suite_part 2 && corre T5; then
   harness_lab_create "$BASE/t5" >/dev/null
   SALIDA="$(harness install --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T5 install sale 0" || mal "T5 install salió $RC: $SALIDA"
@@ -352,7 +352,7 @@ fi
 #    que no las hace (el `.ps1`) no quedan en la máquina ni en `managed`; y —con `runApplier` ya enganchado y
 #    rollback.js sin tocar— el rollback QUITA de la máquina las piezas que harness.js acaba de hacer («quitada (esta
 #    versión ya no la trae): setting cleanupPeriodDays»).
-if suite_part 2 && corre T36; then
+if suite_part 3 && corre T36; then
   VAR_ENV="CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
   APPLIER_LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/lab-applier.log"; }
   last_run() { tail -1 "$(APPLIER_LOG)" 2>/dev/null; }
@@ -721,7 +721,7 @@ fi
 # 🔴 Sin el arreglo, con la canario rota SÓLO en el clon de trabajo el aplicador no
 #    dice nada (corre la instalada, verde); la línea del rojo no dice de qué raíz salió; y con la variable
 #    apuntando al clon de trabajo seguía corriendo la instalada.
-if suite_part 3 && corre CANARY; then
+if suite_part 7 && corre CANARY; then
   CANARY_REL="skills/tycon-pipeline/scripts/tests/ledger-honesty.test.js"   # una de las suites rápidas
   break_canary() { printf "'use strict';\nconst { test } = require('node:test');\ntest('canario: rota a propósito (harness-install.test.sh)', () => { throw new Error('canario'); });\n" > "$1/$CANARY_REL"; }
   suite_line() { printf '%s\n' "$1" | grep 'la suite de la capa determinista FALLÓ'; }   # <salida>: la línea del rojo, si está
@@ -1385,7 +1385,7 @@ fi
 # que el aplicador no reconoce y registra otra vez». La máquina registra los hooks
 # por el nombre viejo como la de una persona que corrió el aplicador por el enlace viejo: se arma con `--reroot` de la
 # ruta real al nombre viejo.
-if suite_part 6 && corre RELOCATE; then
+if suite_part 8 && corre RELOCATE; then
   if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/trel" real >/dev/null; then mal "RELOCATE no pude armar la máquina del equipo de laboratorio"; else
   harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "RELOCATE install previo falló"
   harness_lab_real_applier >/dev/null 2>&1
@@ -1434,7 +1434,7 @@ fi
 #   · con los hooks de git apagados (TYCON_NO_GIT_HOOKS=1) no se mira nada, como el aviso de siempre;
 #   · y en NINGÚN caso el instalador cambia la configuración: el archivo queda byte a byte.
 # El gemelo de Windows se mide en installer-ps1.test.sh, sección (gh).
-if suite_part 5 && corre T79; then
+if suite_part 1 && corre T79; then
   echo "T79 · el aviso de la carpeta global de hooks de git: cuatro respuestas, y nunca la cambia"
   if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
   [ "$HOME" = "$LAB_HOME" ] && [ "$HOME" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: T79 la HOME no es la de juguete (${HOME})"; exit 1; }
@@ -1569,7 +1569,7 @@ fi
 #   · otra carpeta, `TYCON_NO_GIT_HOOKS=1` y un git que no deja escribir la configuración: no se pisa nada (con el último,
 #     el aviso dice que no pudo, con el comando a mano);
 #   · el perfil mínimo y `uninstall` la sacan si sigue siendo la que puso el arnés; si la persona la cambió, no.
-if suite_part 4 && corre HP; then
+if suite_part 8 && corre HP; then
   echo "HP · la carpeta global de hooks de git: install y apply la ponen, y nada más"
   if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "${BASE}/hp" real >/dev/null; then mal "HP no pude armar la máquina del equipo de laboratorio"; else
   [ "${HOME}" = "${LAB_HOME}" ] && [ "${HOME}" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: HP la HOME no es la de juguete (${HOME})"; exit 1; }
