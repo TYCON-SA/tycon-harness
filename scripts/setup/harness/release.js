@@ -412,6 +412,14 @@ function withTag(target, tags) {
 
 /** Cuántas etiquetas se prueban, de la más nueva a la más vieja, cuando una no está en la rama. */
 const NUMBERED_TRIES = 3;
+/**
+ * No se pudo comprobar qué hay publicado (`failure`: `{ status, reason, limitedUntil? }`): la punta queda esperando —una
+ * instalación nueva sigue con ella— y lleva la falla en `unchecked`, que es lo que contesta `check`.
+ */
+const unchecked = (tip, what, failure, after = '') => {
+  const reason = `${what} (${failure.reason || 'sin motivo'})`;
+  return Object.assign(tip, { unchecked: { status: failure.status || 'unknown', reason, limitedUntil: failure.limitedUntil || null }, note: reason + after });
+};
 /** ¿El commit `head` contiene a `sha`? Por la comparación de la API: `{ ok, contained }` o el motivo. */
 function contains(c, repo, sha, head) {
   // la página 2 no trae la lista de archivos, que en un rango largo pesa
@@ -423,7 +431,7 @@ function contains(c, repo, sha, head) {
  * Con la punta sin número, lo que se sigue es la última versión numerada de la rama. Una etiqueta la puede poner cualquiera
  * que escriba en el repo, y ésta decide qué se instala: antes de ofrecerla se comprueba que la rama la contenga. Lo que no
  * es más nuevo que lo instalado no se comprueba: no se baja. Sin ninguna, o sin poder comprobarlo, queda la punta,
- * esperando (`pending`), y se dice.
+ * esperando (`pending`), y se dice; `unchecked` lleva el motivo cuando fue por no poder comprobarlo.
  */
 function followNumbered(c, repo, tip, tags, installed) {
   if (!tip.pending || !isObject(tags)) return tip;
@@ -434,7 +442,7 @@ function followNumbered(c, repo, tip, tags, installed) {
       note: `la punta de ${tip.ref} (${sha7(tip.commit)}) todavía no tiene su número: la última versión numerada es ${version}` };
     if (installed && VO.compare(version, installed) <= 0) return target;
     const r = contains(c, repo, commit, tip.commit);
-    if (!r.ok) return Object.assign(tip, { note: `no pude comprobar que la versión ${version} esté en ${tip.ref} (${r.reason || 'sin motivo'})` });
+    if (!r.ok) return unchecked(tip, `no pude comprobar que la versión ${version} esté en ${tip.ref}`, r);
     if (r.contained) return target;
   }
   return tip;
@@ -465,7 +473,7 @@ function resolveChannel(c, repo, channel, { installed = null, tips = null, log =
     // «sin número todavía» —una instalación nueva sigue con el piso; una instalada no baja y, si dura, lo dice— y se anota
     const t = tagsFor(c, repo);
     withTag(atMain, t.ok ? t.tags : {});
-    if (!t.ok) atMain.note = `no pude leer las etiquetas de versión (${t.reason || 'sin motivo'}): sigo con el número de version.json`;
+    if (!t.ok) unchecked(atMain, 'no pude leer las etiquetas de versión', t, ': sigo con el número de version.json');
     else atMain = followNumbered(c, repo, atMain, t.tags, installed);
   }
   if (channel !== 'latest') return atMain;
@@ -478,7 +486,7 @@ function resolveChannel(c, repo, channel, { installed = null, tips = null, log =
   if (!syncVersion.ok) return syncVersion;
   const cmp = VO.compare(syncVersion.absent ? null : syncVersion.version, atMain.version);
   if (cmp === null || cmp < 0) return Object.assign(atMain, { note: `latest lee ${MAIN_REF}: ${SYNC_REF} no trae nada más nuevo que ${MAIN_REF}` });
-  return { status: 'ok', ref: SYNC_REF, commit: sync.sha, etag: sync.etag, version: syncVersion.version, note: null };
+  return { status: 'ok', ref: SYNC_REF, commit: sync.sha, etag: sync.etag, version: syncVersion.version, note: null, unchecked: atMain.unchecked };
 }
 
 /**
@@ -507,7 +515,7 @@ function resolvePublic(c, repo, channel, { installed = null, tips = null } = {})
   if (!syncV.ok) return syncV;
   const cmp = VO.compare(syncV.version, atMain.version);
   if (cmp === null || cmp < 0) return Object.assign(atMain, { note: `latest lee ${MAIN_REF}: ${SYNC_REF} no trae nada más nuevo que ${MAIN_REF}` });
-  return { status: 'ok', ref: SYNC_REF, commit: syncSha, etag: null, version: syncV.version, note: null };
+  return { status: 'ok', ref: SYNC_REF, commit: syncSha, etag: null, version: syncV.version, note: null, unchecked: atMain.unchecked };
 }
 
 /**
@@ -576,12 +584,15 @@ function check(ctx, state, { channel, log = null, deadlineAt = null, waitUntil =
     t = resolveChannel(c, repo(src), ch, { installed: src.version, tips, log });
     if (t.status !== 'ok') return { status: t.status, code: 2, lines: [`harness.js update: ${t.reason}`], limitedUntil: t.limitedUntil || null };
     // una punta que espera su etiqueta no se recuerda con su ETag: el próximo 304 la daría sin número para siempre
-    if (t.etag && !t.pending) src.etags = Object.assign({}, etags, { [`ref:${t.ref}`]: { etag: t.etag, sha: t.commit, version: t.version, tagged: Boolean(t.tagged) } });
+    if (t.etag && !t.pending && !t.unchecked) src.etags = Object.assign({}, etags, { [`ref:${t.ref}`]: { etag: t.etag, sha: t.commit, version: t.version, tagged: Boolean(t.tagged) } });
     if (c.public) src.etags = Object.assign({}, src.etags || etags, { tips: keepTips(tips) });
   }
   if (log && t.note) log(`update: ${t.note}`);
+  // sin saber qué hay publicado nadie está «al día», y las cuentas de la espera quedan como estaban. Con la punta de main
+  // instalada no hace falta saberlo: no hay nada después
+  if (t.unchecked && !(t.ref === MAIN_REF && t.commit === src.commit)) return { status: t.unchecked.status, code: 2, lines: [`harness.js update: ${t.unchecked.reason}`], limitedUntil: t.unchecked.limitedUntil };
   const notes = t.note ? [t.note] : [];
-  const stuck = unnumberedFor(src, t);
+  const stuck = t.unchecked ? null : unnumberedFor(src, t);
   if (t.commit === src.commit) {
     if (isObject(src.etags)) delete src.etags.pending;
     if (stuck) return { status: 'blocked', code: 2, lines: [`harness.js update: ${stuck}`, ...notes] };
