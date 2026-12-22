@@ -76,9 +76,12 @@ function expectAll(m, commands, expected) {
   assert.deepStrictEqual(wrong, [], `tenían que salir ${expected}`);
 }
 
+// el freno de producción se instala sólo en una Mac (guides/production-with-permission.md): en Windows no se mide
+const SKIP_WIN = process.platform === 'win32' && 'NO MEDIDO en Windows: el freno de producción se instala sólo en una Mac';
+
 const list = (files) => `'${JSON.stringify({ reason: 'un arreglo', datos: 'sin-cambio', allowedFiles: files })}'`;
 
-test('ListaDelCaminoCorto_NombraElArchivoDeLaPuerta — el camino corto del arnés instalado pasa', (t) => {
+test('ListaDelCaminoCorto_NombraElArchivoDeLaPuerta — el camino corto del arnés instalado pasa', { skip: SKIP_WIN }, (t) => {
   const m = world(t);
   expectAll(m, [
     `node ${m.marker} adhoc set ${list([GATE_FILE, 'scripts/tests/a.test.js'])} --repo ${m.repo}`,
@@ -86,7 +89,7 @@ test('ListaDelCaminoCorto_NombraElArchivoDeLaPuerta — el camino corto del arn�
   ], 0);
 });
 
-test('GitNombraElArchivoDeLaPuerta — git lo lee o lo registra, y pasa', (t) => {
+test('GitNombraElArchivoDeLaPuerta — git lo lee o lo registra, y pasa', { skip: SKIP_WIN }, (t) => {
   const m = world(t);
   expectAll(m, [
     `git add ${GATE_FILE}`,
@@ -97,7 +100,7 @@ test('GitNombraElArchivoDeLaPuerta — git lo lee o lo registra, y pasa', (t) =>
   ], 0);
 });
 
-test('ListaDelCaminoCorto_FormasParecidas — siguen frenadas', (t) => {
+test('ListaDelCaminoCorto_FormasParecidas — siguen frenadas', { skip: SKIP_WIN }, (t) => {
   const m = world(t);
   const files = list([GATE_FILE]);
   expectAll(m, [
