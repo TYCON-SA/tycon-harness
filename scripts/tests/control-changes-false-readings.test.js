@@ -63,21 +63,32 @@ const RASTRO = [];
   const orig = E.resolveTarget;
   E.resolveTarget = function (target, cwd, ...rest) {
     const out = orig.call(this, target, cwd, ...rest);
-    if (/^[Aa]:|agent-skills/.test(String(out)) && RASTRO.length < 30) RASTRO.push({ f: 'resolveTarget', target: String(target), cwd: String(cwd), out: String(out), pila: new Error().stack.split('\n').slice(2, 7).map((l) => l.trim()) });
+    if (/^[Aa]:/.test(String(out)) && RASTRO.length < 30) RASTRO.push({ f: 'resolveTarget', target: String(target), cwd: String(cwd), out: String(out), pila: new Error().stack.split('\n').slice(2, 7).map((l) => l.trim()) });
     return out;
   };
   const IO = require(path.join(LIBS, 'story-gate-io.js'));
   const o2 = IO.primeraGraveSinCarril;
   IO.primeraGraveSinCarril = function (lista, ...rest) {
     const r = o2.call(this, lista, ...rest);
-    const raras = (lista || []).filter((x) => /^[Aa]:|agent-skills/.test(String(x)));
+    const raras = (lista || []).filter((x) => /^[Aa]:/.test(String(x)));
     if (raras.length && RASTRO.length < 30) RASTRO.push({ f: 'primeraGrave', raras: raras.slice(0, 5), r, pila: new Error().stack.split('\n').slice(2, 9).map((l) => l.trim()) });
     return r;
   };
   RASTRO.push({ env: ['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH'].map((k) => `${k}=${process.env[k]}`), homedir: os.homedir(), cwd: process.cwd() });
 }
 const frena = (r) => !!(r && r.block);
-const motivo = (r) => (r && r.block ? `${String(r.block).split('\n').slice(1, 3).join(' / ')} RASTRO=${JSON.stringify(RASTRO)}` : '');
+const corto = (s) => String(s).replace(/[A-Za-z]:\\a\\tycon-harness\\tycon-harness\\/g, '~R~').replace(/\(([^()]*[\\/])([^\\/()]+)\)/g, '($2)').slice(0, 240);
+const rastroCorto = () => {
+  const rt = RASTRO.find((x) => x.f === 'resolveTarget' && /^[Aa]:/.test(x.out));
+  const pg = RASTRO.find((x) => x.f === 'primeraGrave');
+  const env = RASTRO.find((x) => x.env);
+  return [
+    rt ? corto(`RT ${JSON.stringify(rt.target)} @ ${JSON.stringify(rt.cwd)} -> ${rt.out}`) : 'RT ninguno',
+    rt ? corto(`PILA ${rt.pila.join(' < ')}`) : (pg ? corto(`PG ${JSON.stringify(pg.raras)} PILA ${pg.pila.join(' < ')}`) : 'PG ninguno'),
+    env ? corto(`ENV ${env.env.join(' ')} homedir=${env.homedir}`) : 'ENV ninguno',
+  ].join('\n');
+};
+const motivo = (r) => (r && r.block ? `${rastroCorto()}\n${String(r.block).split('\n').slice(1, 3).join(' / ')}` : '');
 
 // 🔴 Falla con (T-1021, caso 2): `git archive origin/main <rutas sin .github> | tar -x -C $T` frenaba con «no se puede
 // ver si trae una constancia»: el freno no listaba lo que llega por la entrada. Lo que trae `git archive` se lista con

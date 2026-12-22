@@ -462,7 +462,7 @@ test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
     sh`cd ${c.lab} && set -- s9001.md; eval \\\nnode -e '1; for f in "$@"; do echo x > "$f"; done'`,
     // un guion que escribe y nombra una historia en un texto sigue frenando: no se sabe a qué escribe (por diseño)
     sh`cd ${c.lab} && python - <<'PY'\nimport json, io\np = "findings.json"\nd = {"file": "s9001.md"}\njson.dump(d, io.open(p, "w", encoding="utf-8"))\nPY`,
-  ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe en la historia o no se sabe: ${cmd.slice(0, 90)}`);
+  ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe en la historia o no se sabe: ${cmd.split(c.lab).join('LAB').split(c.lab.split('\\').join('/')).join('LAB').replace(/\n/g, ' ⏎ ').slice(0, 200)}`);
   // el cartel da la salida de un guion que escribe otro archivo, y las dos salidas pasan
   const r = juzgar(c, sh`cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write("s9001.md")\nPY`);
   assert.match(r.block, /como argumento/);
