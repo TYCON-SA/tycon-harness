@@ -482,8 +482,11 @@ function codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados 
     try { texto = fs.readFileSync(f.abs, 'utf8'); } catch (_) { noPude(); continue; }
     if (!marca.test(texto)) continue;
     const criterios = [...new Set([...texto.matchAll(/@ac-(\d+)\b/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
-    // la raíz desde la que se nombra la prueba: la ruta del aviso del archivo cargado se cuenta desde la misma
-    const raiz = f.abs.endsWith(f.rel) ? f.abs.slice(0, -f.rel.length) : path.dirname(f.abs);
+    // la raíz desde la que se nombra la prueba: la ruta del aviso del archivo cargado se cuenta desde la misma. Las dos
+    // se miran con `/`: en Windows la ruta entera viene con `\` y la de la historia con `/`
+    const abs = pathResolver.slashPath(f.abs);
+    const rel = pathResolver.slashPath(f.rel);
+    const raiz = abs.endsWith(`/${rel}`) ? abs.slice(0, -rel.length) : path.dirname(f.abs);
     // una carga en un comentario no es una carga, y un comentario adentro de la llamada no la esconde: todo se lee sin
     // comentarios. Una llamada cuyo primer argumento no es un texto entero (una variable, una plantilla, una suma de
     // textos) es una carga que no se puede seguir
@@ -505,7 +508,7 @@ function codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados 
       // un archivo de la lista lo juzga el recorrido de la lista; lo que la prueba carga de ahí lo ejercita igual que si
       // la tabla lo dijera (columna Archivos), y gana a la tabla
       if (enLaLista.has(destino)) { declaradosCargados.push({ abs: destino, criterios: criterios.length ? criterios : null }); continue; }
-      out.push({ abs: destino, rel: path.relative(raiz, destino), mt: mtimeMs(destino), prueba: f.rel, criterios: criterios.length ? criterios : null });
+      out.push({ abs: destino, rel: pathResolver.slashPath(path.relative(raiz, destino)), mt: mtimeMs(destino), prueba: f.rel, criterios: criterios.length ? criterios : null });
     }
     if (dudosa) noPude();
   }
@@ -3523,7 +3526,7 @@ function sinLoQueTrajoMain(repo, changed) {
 // `acEsDeAccion` se exporta para poder testear la heurística de DODRT-C8 como función PURA
 // (mismo criterio que lib/atdd-order.js): sus falsos positivos se miden con texto de ACs
 // reales, no armando un workspace entero.
-module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado, baseComunConElClon };
+module.exports = { isCodeFile, compute, codigoQueCarganLasPruebas, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado, baseComunConElClon };
 
 if (require.main === module) {
   main();

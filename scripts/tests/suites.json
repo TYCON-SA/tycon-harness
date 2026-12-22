@@ -275,10 +275,11 @@
       "requiere": []
     },
     {
-      "__nota": "el tamaño de los controles (scripts/ci/control-size.js): el orden por tamaño, la cuenta de subcomandos y de quién llama, el aviso por tamaño y por recorrido del freno (con el tope leído del freno real), el rango y lo que no se puede leer. Árboles de juguete con su propio git; sin red.",
+      "__nota": "el censo del arnés (scripts/ci/growth-census.js): cuenta líneas, copias, controles, ganchos y bibliotecas en el árbol real y sale en rojo si un contador pasa su techo (scripts/ci/growth-census.json). Lo demás, en árboles de juguete con su propio git; sin red.",
       "raiz": "arnes",
-      "ruta": "tests/control-size.test.js",
-      "requiere": []
+      "ruta": "tests/growth-census.test.js",
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "el aviso del pedido cuando un archivo que los casos del banco copian a mano suma una dependencia que no copian (scripts/ci/bench-copied-deps.js): avisa con el caso y la dependencia, no avisa lo copiado, lo viejo ni lo de un try, y nunca frena. Árboles de juguete con su propio git; sin red.",
@@ -5220,6 +5221,12 @@
       "requiere": []
     },
     {
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/daily-control-changes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/dashboard-owner-cost.test.js",
@@ -7274,6 +7281,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2004 (rojas de Windows): la consola con que una prueba de Node corre un guion y un PATH sin un programa (tests/lib/real-shell.js: /bin/bash en Mac y Linux, el bash de adentro de Git en Windows), y un nombre raro que el disco admite (tests/lib/disk-names.js). Las ramas de Windows se miden desde cualquier máquina. Lanza dos bash y un git de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/real-shell-and-names.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.115 (T12): los tres frenos de shell que leen la entrada (safety-guard-pre.sh, test-scope-guard-pre.sh, engram-pre-commit.sh) con un jq que imita al de Windows (escribe \\r\\n salvo con -b), uno que no conoce -b y el respaldo con node: los comandos de varios renglones frenan como en la Mac, todo \\r en el comando (y en PowerShell los separadores raros) frena por CMD-C1 en los tres, también con el freno de seguridad apagado, y el freno no se relanza a sí mismo. Cada llamada con tope de 60 s.",
       "raiz": "arnes",
       "ruta": "tests/jq-carriage-return.test.js",
@@ -7955,6 +7968,12 @@
       "__nota": "cada prueba aislada de la máquina: la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja.",
       "raiz": "arnes",
       "ruta": "tests/test-isolation.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "en Windows, Node lee la carpeta personal de USERPROFILE y no de HOME: entornoDeSuite carga scripts/lib/suite-home-follow.js para que una prueba que cambia sólo HOME no lea ni escriba en la de quien corre, y anota cada vez que actúa. Imita a Windows desde cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/suite-home-follow.test.js",
       "requiere": []
     },
     {

@@ -155,7 +155,14 @@ harness_own_home() {
     _ho="${_ho#$'\xef\xbb\xbf'}"; _ho="${_ho#$'\xc2\xa0'}"; _ho="${_ho%$'\xc2\xa0'}"
     [ "$_ho" = "$_ho_antes" ] && break
   done
-  case "$_ho" in /*) ;; *) _ho="${HOME:-}/.tycon" ;; esac
+  # la misma lectura que `_tycon_home_root` de state-dir.sh (este gancho corre copiado y todavía no sabe dónde está el
+  # arnés para cargarlo): una ruta de Windows con su unidad vale en Git Bash, que la pasa a `/c/…`
+  case "$_ho" in
+    /*) ;;
+    # tolera: si cygpath no puede leer la ruta, queda como llegó y el `-d` de abajo decide
+    [A-Za-z]:[\\/]*) if command -v cygpath >/dev/null 2>&1; then _ho="$(cygpath -u "$_ho" 2>/dev/null || printf '%s' "$_ho")"; else _ho="${HOME:-}/.tycon"; fi ;;
+    *) _ho="${HOME:-}/.tycon" ;;
+  esac
   if [ -d "$_ho/harness/scripts" ]; then printf '%s' "$_ho/harness"; fi
 }
 _TCG_DIR="$(harness_dir)"

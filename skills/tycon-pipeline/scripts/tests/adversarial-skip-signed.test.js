@@ -12,7 +12,9 @@
  * las que cambian `HOME` lo hacen para probar que no cuenta.
  *
  * Un árbol es una lista `{ pid, ppid, inicio, comando }`. El del freno: la herramienta (100), el freno (200) y su
- * consulta (201). El del guion: la herramienta (100), la consola con la envoltura medida (300) y el guion (301).
+ * consulta (201). El del guion: la herramienta (100), la consola con la envoltura medida (300) y el guion (301). Los que
+ * se juzgan con `plataforma: 'darwin'` tienen la forma de Mac en cualquier máquina; los que van a `ow.exigir`, que juzga
+ * con la plataforma de la máquina, son los de scripts/tests/lib/window-passed.js: en Windows, con su consola medida.
  *
  * stable-data: las horas son fijas; ninguna se compara con el reloj.
  */
@@ -27,6 +29,8 @@ const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 // los guiones dentro del texto de un comando de consola: en Windows, con `/` (scripts/tests/lib/shell-path.js)
 const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+// el árbol del guion con la consola de la plataforma, para `ow.exigir` (que no recibe la plataforma)
+const { arbolDelGuion: arbolDelGuionDeLaMaquina } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const MARKER = shellPath(path.join(SCRIPTS, 'marker.js'));
 const PIPELINE = shellPath(path.join(SCRIPTS, 'pipeline.js'));
 const sk = require('../lib/adversarial-skip.js');
@@ -108,7 +112,7 @@ function firmarPorVentana(casa, { motivo = MOTIVO } = {}) {
   assert.strictEqual(r.decision, 'ask', r.texto);
   return sk.firmarSalteo({
     story: '9.99', motivo, argv: firmaArgv(motivo), sesion: 'ses-a', casa, ahora: AHORA, maquina: 'mmmmmmmmmmmmmmmm',
-    exigir: (o) => ow.exigir({ ...o, pid: 301, arbol: arbolDelGuion(casa, cmd), ahora: AHORA }),
+    exigir: (o) => ow.exigir({ ...o, pid: 301, arbol: arbolDelGuionDeLaMaquina(casa, cmd), ahora: AHORA }),
   });
 }
 
@@ -163,7 +167,7 @@ test('AdversarialSkip_FirmaPorTerminal_EscribeEnOrden (T2)', async (t) => {
       exigir: (o) => {
         pedir(casa, firmaCmd());
         orden.push(lineas(carpeta).length ? 'linea-antes-del-renglon' : 'renglon');
-        return ow.exigir({ ...o, pid: 301, arbol: arbolDelGuion(casa, firmaCmd()), ahora: AHORA });
+        return ow.exigir({ ...o, pid: 301, arbol: arbolDelGuionDeLaMaquina(casa, firmaCmd()), ahora: AHORA });
       },
       aprobar: () => orden.push(lineas(carpeta).length ? 'aprobacion' : 'aprobacion-sin-linea'),
     });
@@ -208,7 +212,7 @@ test('AdversarialSkip_FirmaPorTerminal_EscribeEnOrden (T2)', async (t) => {
     const { carpeta } = repoNuevo(tt);
     mostrar(casa, carpeta);
     const r = sk.firmarSalteo({ story: '9.99', motivo: MOTIVO, argv: firmaArgv(), sesion: 'ses-a', casa, ahora: AHORA,
-      exigir: (o) => ow.exigir({ ...o, pid: 301, arbol: arbolDelGuion(casa, firmaCmd()), ahora: AHORA }) });
+      exigir: (o) => ow.exigir({ ...o, pid: 301, arbol: arbolDelGuionDeLaMaquina(casa, firmaCmd()), ahora: AHORA }) });
     assert.strictEqual(r.codigo, 1);
     assert.deepStrictEqual(lineas(carpeta), []);
     assert.deepStrictEqual(gates(casa).filter((g) => g.name === 'adversarial-skip-signed'), []);
@@ -746,9 +750,11 @@ test('AdversarialSkip_ConsolaSinInterprete_NoEscribeLaConstancia', (t) => {
   const bash = require('../on-bash-write-gate.js');
   const estado = carpetaTemporal(t, 'adv-skip-estado-');
   const { repo, carpeta } = repoNuevo(t);
-  const registro = path.join(estado, 'gates.log');
-  const constancia = path.join(carpeta, 'adversarial-skips.jsonl');
-  const afuera = path.join(carpetaTemporal(t, 'adv-skip-afuera-'), 'x.txt');
+  // las rutas, como las escribe un agente en un comando: en Windows con `/` (bash lee cada `\` sin comillas como un escape)
+  const registro = shellPath(path.join(estado, 'gates.log'));
+  const constancia = shellPath(path.join(carpeta, 'adversarial-skips.jsonl'));
+  const afuera = shellPath(path.join(carpetaTemporal(t, 'adv-skip-afuera-'), 'x.txt'));
+  const carpetaEnLaConsola = shellPath(carpeta);
   const formas = (d) => [
     `/bin/cp /tmp/g ${d}`, `command cp /tmp/g ${d}`, `install -m 644 /tmp/g ${d}`, `ditto /tmp/g ${d}`,
     `rsync /tmp/g ${d}`, `curl -s -o ${d} https://ejemplo.test/g`, `curl -so ${d} https://ejemplo.test/g`, `curl -o${d} https://ejemplo.test/g`,
@@ -759,13 +765,13 @@ test('AdversarialSkip_ConsolaSinInterprete_NoEscribeLaConstancia', (t) => {
   for (const d of [registro, constancia]) {
     for (const cmd of formas(d)) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
   }
-  for (const cmd of [`tar -xzf /tmp/g.tgz -C ${carpeta}`, `unzip -o /tmp/g.zip -d ${carpeta}`]) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
+  for (const cmd of [`tar -xzf /tmp/g.tgz -C ${carpetaEnLaConsola}`, `unzip -o /tmp/g.zip -d ${carpetaEnLaConsola}`]) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
   // 🔴 Falla con: la carpeta pegada a `-d` leída como opciones de listar (A330): en `-dout/…` la `t` de «out» parecía
   // un `-t` (probar), el comando contaba como que no extrae y pasaba sin mirar adónde escribe
-  const pegada = `out/../${path.relative(repo, carpeta)}`;
+  const pegada = `out/../${path.relative(repo, carpeta).split(path.sep).join('/')}`;
   for (const cmd of [`unzip -o /tmp/g.zip -d${pegada}`, `unzip -o -d${pegada} /tmp/g.zip`]) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
   for (const cmd of [`unzip -l /tmp/g.zip -d${pegada}`, `unzip -qql /tmp/g.zip`, `unzip -Z1 /tmp/g.zip`]) assert.ok(!corre(cmd)?.block, `listar pasa: ${cmd}`);
-  for (const cmd of [...formas(afuera), `tar -xzf /tmp/g.tgz -C ${path.dirname(afuera)}`, `tar -czf /tmp/g.tgz ${carpeta}`]) {
+  for (const cmd of [...formas(afuera), `tar -xzf /tmp/g.tgz -C ${path.posix.dirname(afuera)}`, `tar -czf /tmp/g.tgz ${carpetaEnLaConsola}`]) {
     assert.ok(!corre(cmd)?.block, `pasa: ${cmd}`);
   }
 });

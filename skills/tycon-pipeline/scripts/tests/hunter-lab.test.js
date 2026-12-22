@@ -184,6 +184,28 @@ test('T8 New_DesdeUnCommitSinTocarElRepo — el índice y el árbol del origen q
   assert.equal(fs.readFileSync(path.join(origen, 'v.txt'), 'utf8'), 'dos (sin commitear)\n');
 });
 
+// T-1952 New_DesdeUnCommit_ConservaSusBytes
+// 🔴 Falla con: un volcado que obedece la configuración de git de la máquina (`core.autocrlf=true`, la de Git for Windows):
+// el laboratorio mediría archivos con otros saltos de línea que los del commit.
+test('T-1952 New_DesdeUnCommit_ConservaSusBytes — con autocrlf o eol=crlf en la máquina, los saltos de línea son los del commit', () => {
+  const { ctx } = corral();
+  const origen = tmp('hunter-lab-origen-');
+  gitOut(origen, 'init', '-q');
+  fs.writeFileSync(path.join(origen, 'v.txt'), 'uno\ndos\n');
+  fs.writeFileSync(path.join(origen, 'auto.md'), 'uno\ndos\n');
+  fs.writeFileSync(path.join(origen, '.gitattributes'), '*.md text=auto\n');
+  gitOut(origen, '-c', 'core.autocrlf=false', 'add', '-A');
+  gitOut(origen, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'uno');
+  const rev = gitOut(origen, 'rev-parse', 'HEAD');
+  for (const [clave, valor] of [['core.autocrlf', 'true'], ['core.eol', 'crlf']]) {
+    gitOut(origen, 'config', 'core.autocrlf', 'false');
+    gitOut(origen, 'config', clave, valor);
+    const r = lab.nuevo({ repo: origen, rev }, ctx);
+    assert.ok(!r.error, r.error);
+    for (const f of ['v.txt', 'auto.md']) assert.equal(fs.readFileSync(path.join(r.repo, f), 'utf8'), 'uno\ndos\n', `${f} con ${clave}=${valor}`);
+  }
+});
+
 // T9 LosFrenos_NoVenUnCommitEnLosComandosDelLaboratorio
 // 🔴 Falla con: el comando del cazador leído como un `git commit` (los frenos del commit y de las sesiones lo ubican en el
 // repo de la sesión cuando no saben adónde va). La forma vieja sí se lee como uno: es la que frenaba.
@@ -275,7 +297,8 @@ function matarSiVive(pid, grupo = false) {
 function vivo(pid) {
   for (let i = 0; i < 200; i++) {
     try { process.kill(pid, 0); } catch (_) { return false; }
-    spawnSync('sleep', ['0.1']);
+    // sin lanzar `sleep`, que en Windows puede no estar en el PATH: la espera sería ninguna
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   }
   return true;
 }
@@ -313,6 +336,98 @@ test('T14 Test_AlCortarMataElGrupoEntero — el hijo de fondo muere al vencer el
     assert.equal(fondo.cortado, false);
     assert.ok(hijo, 'el comando de fondo no anotó su hijo');
     assert.equal(vivo(hijo), false, 'lo lanzado de fondo quedó vivo después del comando');
+  } finally {
+    matarSiVive(hijo);
+  }
+});
+
+/**
+ * Un programa como los instala npm, en `dir`: un guion de sh sin extensión y, para Windows, su `.cmd` al lado. Los dos
+ * corren `cuerpo` con node.
+ */
+function programaDeNpm(dir, cuerpo) {
+  fs.writeFileSync(path.join(dir, 'cuerpo.js'), cuerpo);
+  fs.writeFileSync(path.join(dir, 'juguete-npm'), '#!/bin/sh\nexec node "$(dirname "$0")/cuerpo.js" "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'juguete-npm.cmd'), '@echo off\r\nnode "%~dp0cuerpo.js" %*\r\n');
+}
+
+/** El mismo programa, primero en el PATH mientras corre `fn`. */
+function conProgramaDeNpm(cuerpo, fn) {
+  const dir = tmp('hunter-lab-npm-');
+  programaDeNpm(dir, cuerpo);
+  const clave = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+  const previo = process.env[clave];
+  process.env[clave] = `${dir}${path.delimiter}${previo || ''}`;
+  try { return fn(); } finally {
+    if (previo === undefined) delete process.env[clave]; else process.env[clave] = previo;
+  }
+}
+
+// lo que una consola leería como otra cosa: espacios, `&`, `|`, una variable, comillas, una ruta que empieza con `/`, nada
+const ARGUMENTOS = ['con espacio', 'a & echo INYECTADO', 'x|y', '%PATH%', '$HOME', 'di "hola"', '/una/ruta', ''];
+
+// T-1952 Probar_ArgumentosEnterosYSalidaLimpia
+// 🔴 Falla con: el comando lanzado por la consola de Windows, que lee los argumentos otra vez, y con el aviso DEP0190 de
+// Node mezclado en la salida que el laboratorio mide.
+test('T-1952 Probar_ArgumentosEnterosYSalidaLimpia — un ejecutable y un programa de npm reciben cada argumento tal cual, y la salida es sólo la suya', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const guion = (desde) => `console.log(JSON.stringify(process.argv.slice(${desde})))`;
+  const directo = lab.probar(r.lab, { out: cazaDir(), sonda: true, comando: [process.execPath, '-e', guion(1), '--', ...ARGUMENTOS] }, ctx);
+  assert.equal(directo.codigo, 0, directo.salida);
+  assert.equal(directo.salida.trim(), JSON.stringify(ARGUMENTOS));
+  const npm = conProgramaDeNpm(guion(2), () => lab.probar(r.lab, { out: cazaDir(), sonda: true, comando: ['juguete-npm', ...ARGUMENTOS] }, ctx));
+  assert.equal(npm.codigo, 0, npm.salida);
+  assert.equal(npm.salida.trim(), JSON.stringify(ARGUMENTOS));
+  // y uno del propio repo, nombrado por su ruta relativa (`./gradlew`)
+  programaDeNpm(r.repo, guion(2));
+  const relativo = lab.probar(r.lab, { out: cazaDir(), sonda: true, comando: ['./juguete-npm', ...ARGUMENTOS] }, ctx);
+  assert.equal(relativo.codigo, 0, relativo.salida);
+  assert.equal(relativo.salida.trim(), JSON.stringify(ARGUMENTOS));
+});
+
+// T-1952 Lanzar_EnWindowsSinConsola
+// 🔴 Falla con: `shell: true` en Windows. Se mira en cualquier sistema, con un Windows de mentira.
+test('T-1952 Lanzar_EnWindowsSinConsola — el .exe directo, el .cmd por el bash de Git, y sin bash no se lanza', () => {
+  const lanzados = [];
+  const spawn = (file, args, opts) => { lanzados.push({ file, args, opts }); return { pid: 1 }; };
+  const hay = new Set(['C:\\n\\npx.cmd', 'C:\\n\\npx', 'C:\\d\\dotnet.exe']);
+  const win = { platform: 'win32', spawn, env: { PATH: 'C:\\n;C:\\d' }, exists: (p) => hay.has(p), findGitBash: () => ({ path: 'C:\\Git\\bin\\bash.exe' }) };
+  const opts = { stdio: 'inherit', env: { A: '1' } };
+  lab.lanzar(['dotnet', ...ARGUMENTOS], opts, win);
+  lab.lanzar(['npx', ...ARGUMENTOS], opts, win);
+  assert.equal(lanzados.length, 2);
+  assert.equal(lanzados[0].file, 'dotnet');
+  assert.deepEqual(lanzados[0].args, ARGUMENTOS);
+  assert.equal(lanzados[1].file, 'C:\\Git\\bin\\bash.exe');
+  assert.deepEqual(lanzados[1].args, ['-c', 'exec "$0" "$@"', 'C:/n/npx', ...ARGUMENTOS]);
+  for (const l of lanzados) { assert.ok(!l.opts.shell, 'sin consola'); assert.equal(l.opts.windowsHide, true); assert.equal(l.opts.env.A, '1'); }
+  const sinBash = lab.lanzar(['npx', 'jest'], opts, { ...win, findGitBash: () => ({ path: null, reason: 'falta Git for Windows' }) });
+  assert.match(sinBash.error.message, /falta Git for Windows/);
+  assert.equal(lanzados.length, 2, 'sin bash no lanza otra cosa');
+  // fuera de Windows, el comando va tal cual; la ventana oculta se pide en todos los sistemas
+  lab.lanzar(['npx', ...ARGUMENTOS], opts, { ...win, platform: 'linux' });
+  assert.deepEqual(lanzados[2], { file: 'npx', args: ARGUMENTOS, opts: { ...opts, windowsHide: true } });
+});
+
+// T-1952 Probar_ElTopeMataAlProgramaDeNpm
+// 🔴 Falla con: un tope que mata al bash que lanzó el programa y deja vivo al programa.
+test('T-1952 Probar_ElTopeMataAlProgramaDeNpm — al vencer el tope no queda corriendo', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const archivoPid = path.join(r.casa, 'pid');
+  const cuerpo = `require('fs').writeFileSync(${JSON.stringify(archivoPid)}, String(process.pid)); setTimeout(() => {}, 470000);`;
+  let hijo = null;
+  try {
+    // con la máquina cargada el tope puede vencer antes de que el programa anote su número: se repite con el doble
+    for (let tope = 2; ; tope *= 2) {
+      const t = conProgramaDeNpm(cuerpo, () => lab.probar(r.lab, { out: cazaDir(), sonda: true, timeoutS: tope, comando: ['juguete-npm'] }, ctx));
+      assert.equal(t.codigo, 124, t.salida);
+      hijo = pidAnotado(archivoPid);
+      if (hijo) break;
+      assert.ok(tope < 32, 'el programa no llegó a arrancar ni con un tope de 32 s');
+    }
+    assert.equal(vivo(hijo), false, 'el programa quedó vivo después del tope');
   } finally {
     matarSiVive(hijo);
   }

@@ -20,6 +20,9 @@ const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const espera = require(path.join(SCRIPTS, 'lib', 'pr-build-wait.js'));
 const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 const MARKER = path.join(SCRIPTS, 'marker.js');
+// las rutas dentro del texto de un comando: en Windows, con `/` (lib/shell-path.js); el proceso recibe la misma ruta
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const MARKER_IN_COMMAND = shellPath(MARKER);
 
 const FECHA = '2026-11-21T10:00:00Z';
 const git = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', '-c', 'maintenance.auto=false', ...a],
@@ -108,7 +111,7 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   const renglones = () => (fs.existsSync(firmaLog) ? fs.readFileSync(firmaLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   // el freno no le pide firma a la sesión para su propio rojo; para otra sesión, sí
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
-  const cmd = `node ${MARKER} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca la clave" --data sin-cambio --file plugin.json`;
+  const cmd = `node ${MARKER_IN_COMMAND} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca la clave" --data sin-cambio --file plugin.json`;
   const decide = (c, o = {}) => ow.decidir({ evento: { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: c } }, casa: m.home,
     delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, ...o }).decision;
   assert.deepStrictEqual(ow.firmasDelComando(cmd), [firmas.CI_ROJO], 'se lee como su firma');
@@ -119,7 +122,7 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   for (const c of [`CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `env CLAUDE_CODE_SESSION_ID=s1 ${cmd}`, `export CLAUDE_CODE_SESSION_ID=s1; ${cmd}`]) {
     assert.notStrictEqual(decide(c), 'none', c);
   }
-  for (const c of [`${cmd} --for-session s1`, `${cmd} --terminal --for-session s1`, `cd ${m.repo} && ${cmd}`]) assert.notStrictEqual(decide(c), 'none', c);
+  for (const c of [`${cmd} --for-session s1`, `${cmd} --terminal --for-session s1`, `cd ${shellPath(m.repo)} && ${cmd}`]) assert.notStrictEqual(decide(c), 'none', c);
   // el perfil que la deja al dueño vuelve a pedir la firma
   const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
   assert.strictEqual(DS.soloDelDueno(firmas.CI_ROJO, { perfil: () => ({ owner_only: [firmas.CI_ROJO] }) }), true);
@@ -133,7 +136,7 @@ test('CiRedLane_PropioSinFirma_OtraSesionConFirma (T15) @story-8.322 @ac-12 @T-9
   assert.ok(!renglones().some((l) => l.name === 'ci-red-lane' || l.name === 'adhoc-lane:ci-rojo-open'), 'para otra sesión no abre sin firma');
   // la sesión del pedido, para sí: el freno ve el comando y deja su constancia (T-985); el guion abre sin firma, con su
   // renglón, y el portón lo toma como firmado
-  const exacto = `node ${MARKER} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin.json`;
+  const exacto = `node ${MARKER_IN_COMMAND} adhoc set --ci-red 6910 --check "Manifest check" --reason "saca defaultSettings del manifiesto" --data sin-cambio --file plugin.json`;
   assert.strictEqual(decide(exacto, { evento: { session_id: 's1', cwd: m.repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: exacto } } }), 'none');
   const r = pedir('s1');
   assert.strictEqual(r.status, 0, r.stderr);
@@ -167,7 +170,7 @@ test('CiRedLane_RojoPropio_SinConstanciaDelFreno_NoAbre @T-985', (t) => {
   assert.ok(!fs.existsSync(path.join(m.state, 'adhoc', 's1.json')), 'quedó el carril abierto');
   // la constancia: de la sesión del evento, del comando exacto, en su carpeta, de un solo uso y por diez minutos
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
-  const comando = `node ${MARKER} ${args.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' ')}`;
+  const comando = `node ${MARKER_IN_COMMAND} ${args.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' ')}`;
   const decide = (sid, cwd = m.repo) => ow.decidir({ evento: { session_id: sid, cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } }, casa: m.home,
     delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null }).decision;
   assert.strictEqual(decide('s1'), 'none');
@@ -368,9 +371,9 @@ test('CiRedLane_Push_RelaunchesWait_ClosesOnGreen (T21) @story-8.322 @ac-17 @ac-
   // y de verdad: el arreglo abierto de la sesión queda cerrado
   fs.mkdirSync(path.join(m.state, 'adhoc'), { recursive: true });
   fs.writeFileSync(path.join(m.state, 'adhoc', 's1.json'), JSON.stringify({ reason: 'saca defaultSettings del manifiesto', ciRojo: r.ciRojo }));
-  const antes = process.env.HOME;
-  process.env.HOME = m.home;
-  try { assert.strictEqual(espera.cerrarArreglo('s1'), true); } finally { process.env.HOME = antes; }
+  // la casa de juguete en HOME y USERPROFILE: el guion que lanza cerrarArreglo, en Windows, la saca de USERPROFILE
+  const { conCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
+  conCarpetaPersonal(m.home, () => assert.strictEqual(espera.cerrarArreglo('s1'), true));
   assert.ok(!fs.existsSync(path.join(m.state, 'adhoc', 's1.json')), 'el arreglo quedó abierto');
   // ci-wait sin el arreglo abierto no lanza nada
   const w = spawnSync(process.execPath, [MARKER, 'adhoc', 'ci-wait'], { cwd: m.repo, encoding: 'utf8', env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: 's1' } });

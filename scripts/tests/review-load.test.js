@@ -182,7 +182,9 @@ test('T22 ReviewLoadSync_LaCasaDelHijoSaleDelEnv @story-8.326 @ac-3', () => {
   const lab = laboratorio();
   const eco = path.join(lab.root, 'eco.js');
   fs.writeFileSync(eco, `process.stdout.write(JSON.stringify({ total: 0, partes: { firmas: 0, terminados: 0, carpetas: 0, pedidos: 0 }, noMedido: { terminados: 0, carpetas: 0 }, tope: { value: 8, origin: 'sin-valor' }, problems: [process.env.TYCON_HOME + '|' + process.env.HOME] }))`);
-  const hijo = (o) => RL.reviewLoadSync({ topeMs: 2000, script: eco, ...o }).problems[0];
+  // en Windows la HOME de un ambiente es su USERPROFILE: cada `env` que dice su HOME dice la misma en USERPROFILE
+  const conPerfil = (env) => (env && env.HOME !== undefined ? { ...env, USERPROFILE: env.HOME } : env);
+  const hijo = (o) => RL.reviewLoadSync({ topeMs: 2000, script: eco, ...o, env: conPerfil(o.env) }).problems[0];
   const propia = path.join(lab.root, 'propia');
   const otra = path.join(lab.root, 'otra');
   const custom = path.join(lab.root, 'custom');

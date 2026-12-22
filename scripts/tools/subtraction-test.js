@@ -328,7 +328,8 @@ function rutaDelGancho(spec, copia) {
  */
 function settingsDelLaboratorio({ ganchos, lista, copia, casa, env = {}, aviso = null }) {
   // el arnés de la copia: sin él, un gancho busca el de la casa (que no tiene) y avisa que no lo encuentra
-  const prefijo = [`HOME=${comillas(casa)}`, `TYCON_GUIDES_DIR=${comillas(copia)}`, `TYCON_EVAL_SANDBOX=${comillas('1')}`,
+  // USERPROFILE va con HOME: en Windows, Node lee la carpeta personal de ésa
+  const prefijo = [`HOME=${comillas(casa)}`, `USERPROFILE=${comillas(casa)}`, `TYCON_GUIDES_DIR=${comillas(copia)}`, `TYCON_EVAL_SANDBOX=${comillas('1')}`,
     ...Object.entries(env).map(([k, v]) => `${k}=${comillas(v)}`)].join(' ');
   const hooks = {};
   for (const spec of ganchos) {
@@ -347,7 +348,7 @@ function settingsDelLaboratorio({ ganchos, lista, copia, casa, env = {}, aviso =
   }
   // `env` de la configuración: los comandos que corre el agente también ven la casa del laboratorio. El agente mismo arranca
   // con la HOME de quien corre, porque con otra no encuentra su sesión iniciada
-  return { effortLevel: 'high', env: { HOME: casa, TYCON_GUIDES_DIR: copia, TYCON_EVAL_SANDBOX: '1' }, hooks };
+  return { effortLevel: 'high', env: { HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: copia, TYCON_EVAL_SANDBOX: '1' }, hooks };
 }
 
 /** El árbol de trabajo de una corrida, en una carpeta temporal. */
@@ -489,7 +490,7 @@ function ambienteDelAgente(sinLlaves = [], base = process.env, { casa = null } =
     // lo que hereda de la sesión de Claude que lanzó el corredor (sus complementos, su canal de mensajes): la corrida
     // arrancaría como hija de esa sesión, y los dos lados medirían algo que no es la pieza
     for (const k of Object.keys(env)) if (HEREDADAS_DE_LA_CLI.test(k)) delete env[k];
-    Object.assign(env, { HOME: casa, CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
+    Object.assign(env, { HOME: casa, USERPROFILE: casa, CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
   }
   return env;
 }
