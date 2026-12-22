@@ -422,17 +422,15 @@ function copyOlderThan(dir, ms, now = Date.now()) {
 const SHORTEST_PHOTO_LIFE_MS = 2 * 24 * 60 * 60 * 1000;
 /**
  * El renglón que dice cómo traer la copia. Se dice una vez por arranque. La ruta va entre comillas (se copia y se pega:
- * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, un `$`, un acento grave o (fuera de
- * Windows, donde es parte del nombre) una barra invertida, no se arma un comando para pegar: se nombra la carpeta.
+ * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, un `$`, un acento grave o una barra
+ * invertida (en Windows, sólo dos seguidas o una al final), no se arma un comando para pegar: se nombra la carpeta.
  */
 function fetchHint(dir, platform = process.platform) {
-  // en Windows, con `/`: git, bash y PowerShell la leen igual, y toda ruta trae `\`
-  let d = clean(dir, 400);
-  if (platform === 'win32') {
-    const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
-    d = slashPath(d, platform);
-  }
-  return /["\\$`]/.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
+  const d = clean(dir, 400);
+  // en Windows toda ruta trae `\`, y entre comillas anda igual en PowerShell, cmd y el bash de Git; ahí sólo rompen dos
+  // seguidas (bash las deja en una) y una al final (escapa la comilla que cierra)
+  const breaks = platform === 'win32' ? /["$`]|\\{2}|\\$/ : /["\\$`]/;
+  return breaks.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
 }
 
 module.exports = { PUBLISHED, SET_COMMAND, SET_OPERATIONS_COMMAND, SHORTEST_PHOTO_LIFE_MS, resolve, resolveOperations, operationsClone, cloneName, problemLine, machineDashboard, machineDashboardDir, machineDashboardDirs, readPublished, copyAge, copyAfter, copyOlderThan, fetchHint, unfit, clean };

@@ -593,11 +593,12 @@ test('T29 Notice_StaleCopy_SaysItDoesNotKnow @story-8.312 @ac-19', () => {
   assert.match(n.out, /git -C .* fetch origin/, 'con el comando para traerla');
 });
 
-// 🔴 Falla con: en Windows nombrar sólo la carpeta (toda ruta trae `\`), o armar el comando con una ruta que lo rompe.
+// 🔴 Falla con: en Windows nombrar sólo la carpeta (toda ruta trae `\`), o armar el comando con una ruta que lo rompe:
+// en el bash de Git, dos `\` seguidas entre comillas quedan en una, y una `\` al final escapa la comilla que cierra.
 test('T29b FetchHint_WindowsPath_GivesTheCommand', () => {
   const win = 'C:\\Users\\x\\una carpeta';
-  assert.strictEqual(fetchHint(win, 'win32'), '   Para traerla: git -C "C:/Users/x/una carpeta" fetch origin');
-  for (const mala of ['C:\\a"b', 'C:\\a$b', 'C:\\a`b']) assert.match(fetchHint(mala, 'win32'), /git fetch origin, parado en /, mala);
+  assert.strictEqual(fetchHint(win, 'win32'), '   Para traerla: git -C "C:\\Users\\x\\una carpeta" fetch origin');
+  for (const mala of ['C:\\a"b', 'C:\\a$b', 'C:\\a`b', '\\\\servidor\\carpeta', 'C:\\a\\']) assert.match(fetchHint(mala, 'win32'), /git fetch origin, parado en /, mala);
   // en Mac y Linux, como siempre: una `\` es parte del nombre, y no se arma el comando
   for (const p of ['darwin', 'linux']) {
     assert.strictEqual(fetchHint('/una/carpeta', p), '   Para traerla: git -C "/una/carpeta" fetch origin');
