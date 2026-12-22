@@ -147,17 +147,23 @@ t3_caso() {
 case " \$* " in
   *" reset "*|*" stash "*|*" checkout "*|*" checkout-index "*|*" read-tree "*)
     n=\$(( \$(cat "$CUENTA" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "$CUENTA"
-    if [ "\$n" -ge "$tope" ]; then : > "$SENAL"; sleep 120; fi ;;
+    if [ "\$n" -ge "$tope" ]; then echo \$\$ > "$d/git.pid"; : > "$SENAL"; exec sleep 120; fi ;;
 esac
 exit \$rc
 SH
   chmod +x "$d/bin/git"
+  # En Windows, node no lanza un guion sin extensión (busca git.exe): el testigo lleva su .exe al lado. Ese .exe y el
+  # bash que lo corre no son del grupo que corta `corta`: el testigo anota su número para cortarlo aparte.
+  if ! node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$d/bin/git" > /dev/null 2> "$d/shim.err"; then
+    no_medido "T3/$et" "no pude armar el .exe del git de juguete: $(tail -1 "$d/shim.err")"; unset TYCON_UPDATE_APPLY; return 0
+  fi
   set -m
   ( PATH="$d/bin:$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
   local CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
   set +m
   if espera_archivo "$SENAL" 60; then
     corta "$CORTADO"
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) [ -s "$d/git.pid" ] && kill -9 "$(cat "$d/git.pid")" 2>/dev/null ;; esac
     local BR DESTINO
     BR="$(abiertas | awk '$2=="before-rollback" {print $1; exit}')"
     DESTINO="$(abiertas | awk '$2=="before-rollback" {print $3; exit}')"
@@ -208,7 +214,7 @@ if corre T2; then
   for p in scripts/setup scripts/lib scripts/hooks scripts/install-tycon-hooks.sh scripts/install-tycon-hooks.ps1 scripts/publishing claude-md-blocks; do
     [ -e "$RAIZ/$p" ] && { rm -rf "${DEV:?}/$p"; cp -R "$RAIZ/$p" "$DEV/$p"; }
   done
-  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; ln -s "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"
+  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; make_link "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"
   harness_lab_old_line canonical
   # todo lo que sale a la red o a la máquina, apagado; los bloques del CLAUDE.md, PRENDIDOS (el corte es antes de ellos)
   AISLADO=(env TYCON_NO_CANONICAL_PATH=1 TYCON_NO_AZ_PROJECTS_REFRESH=1
@@ -230,9 +236,10 @@ for ev, groups in (s.get("hooks") or {}).items():
     for g in groups:
         for h in list(g.get("hooks") or []):
             # uno de los ganchos de scripts/hooks/ (los escribe apply-hooks.js, antes de los bloques); no la línea de
-            # arranque, que la escribe otro paso
-            if gone is None and "/scripts/hooks/" in str(h.get("command", "")):
-                g["hooks"].remove(h); gone = os.path.basename(str(h.get("command")).split("/scripts/hooks/", 1)[1].split('"')[0])
+            # arranque, que la escribe otro paso. En Windows la ruta llega con la barra de Windows: se compara con la normal
+            cmd = str(h.get("command", "")).replace("\\", "/")
+            if gone is None and "/scripts/hooks/" in cmd:
+                g["hooks"].remove(h); gone = os.path.basename(cmd.split("/scripts/hooks/", 1)[1].split('"')[0])
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
 print(gone or "")
 PY
@@ -243,6 +250,12 @@ PY
   SIN_GANCHO="$(veces)"
   [ -n "$GANCHO" ] || mal "T2 no encontré un gancho del arnés en settings.json para sacar"
   CLAUDE_ANTES="$(cat "$CLAUDE_MD_PATH" 2>/dev/null)"
+  # En Windows `harness.js apply` corre install-tycon-hooks.ps1, que arma los bloques sin python: el testigo no se
+  # dispara nunca, y entre settings.json y los bloques no hay otro comando del PATH que marque el momento del corte.
+  T2_WINDOWS=""; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) T2_WINDOWS=1 ;; esac
+  if [ -n "$T2_WINDOWS" ]; then
+    no_medido "T2 el corte entre settings.json y los bloques" "en Windows el aplicador (.ps1) arma los bloques sin un comando del PATH donde cortarlo"
+  else
   # el testigo: pasa todo al python3 real; la llamada de los bloques (`python3 - <bloques> <destino> 0 …/tycon-config.js`)
   # deja la señal y espera ANTES de pasarla: settings.json ya está escrito y los bloques todavía no
   mkdir -p "$BASE/t2/bin"; SENAL="$BASE/t2/bloques.llego"
@@ -272,6 +285,7 @@ SH
     case "$AVISO" in *"a medias:"*"rollback --to $COPIA"*"por piezas"*) ok "T2 el arranque siguiente nombra la copia, da rollback --to $COPIA y dice «por piezas»" ;;
       *) mal "T2 aviso del arranque (rc $RC): «${AVISO}» — $(printf '%s' "$SALIDA" | tail -3)" ;; esac
   else mal "T2 el aplicador no llegó a los bloques en 180 s: $(tail -5 "$BASE/t2/apply.out")"; corta "$CORTADO"; fi
+  fi
 fi
 
 # ═══ T10 · Startup_AfterCut_ClearsNotice_StaysGone ══════════════════════════════════════════════════════════════════
@@ -456,6 +470,10 @@ case " \$* " in *" merge -q --ff-only --no-overwrite-ignore "*) echo "fatal: no 
 exec "$REAL_GIT" "\$@"
 SH
     chmod +x "$BASE/t9r-bin/git"
+    # en Windows node busca git.exe: el testigo lleva su .exe al lado (como el de T3)
+    if ! node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t9r-bin/git" > /dev/null 2> "$BASE/t9r-shim.err"; then
+      no_medido "T9/repoint" "no pude armar el .exe del git de juguete: $(tail -1 "$BASE/t9r-shim.err")"
+    else
     corte_apply t9-repoint
     if [ -n "$CORTADA" ]; then
       t9_antes
@@ -465,6 +483,7 @@ SH
       t9_falla repoint 1
       t9_nuevas | awk '{print $2}' | grep -x repoint >/dev/null && ok "T9/repoint la que quedó «failed» es la del repoint" || mal "T9/repoint sin copia del repoint: $(t9_nuevas | tr '\n' ';')"
     else mal "T9/repoint el corte no dejó ninguna copia abierta"; fi
+    fi
     corte_apply t9-repoint-ok
     if [ -n "$CORTADA" ]; then
       t9_antes
@@ -626,7 +645,7 @@ p = sys.argv[1]; s = json.load(open(p, encoding="utf-8"))
 s.setdefault("hooks", {}).setdefault("SessionStart", []).append({"hooks": [{"type": "command", "command": 'node "%s"' % sys.argv[2]}]})
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2) + "\n")
 PY
-    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || ln -s "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
+    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || make_link "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
     t11_antes
     SALIDA="$(harness relocate 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"total: 1 cambio"*) true ;; *) false ;; esac && ok "T11/relocate sale 0 y mudó lo registrado por el nombre viejo" || mal "T11/relocate rc $RC: $(printf '%s' "$SALIDA" | tail -3)"
