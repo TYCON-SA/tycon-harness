@@ -1609,7 +1609,8 @@ function Install-GitHookCore([string]$SrcName, [string]$Name, [string]$Marker, [
             # un archivo.
             $tmp = Join-Path $script:GitHooksDir ".$Name.tmp.$PID"
             $link = Get-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
-            if ($link -and $link.LinkType) {
+            # el enlace simbólico es un punto de reanálisis; un enlace duro no (LinkType también dice HardLink)
+            if ($link -and ($link.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 [IO.File]::WriteAllBytes($dst, $want)
             } else {
                 try {
