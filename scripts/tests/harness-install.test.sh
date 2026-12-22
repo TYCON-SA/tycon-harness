@@ -105,7 +105,7 @@ ORIG_PATH="$PATH"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1; REQUISITO=pwsh; N_AJUSTES=3 ;; *) EN_WINDOWS=0; REQUISITO=python3; N_AJUSTES=2 ;; esac
 # el Python de Windows no tiene pty.fork ni termios: lo que se contesta en una terminal se saltea ahí con su motivo
 con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; suite_check; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
-# own_applier <harness_lab_isolated|on_machine> <clon> [--check | --report-json <archivo>]: el instalador que el arnés corre
+# own_applier <función que corre un comando> <clon> [--check | --report-json <archivo>]: el instalador que el arnés corre
 # en este sistema. En Windows es el .ps1: el .sh registraría ahí los hooks que la lista excluye (platforms.windows: false)
 own_applier() {
   local run="$1" tree="$2" a; shift 2
@@ -281,7 +281,8 @@ if suite_part 1 && corre T9; then
     TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_ENGRAM_PROJECT_CHECK=1 TYCON_NO_ENGRAM_VERSION_CHECK=1 TYCON_NO_GIT_HOOKS=1
     TYCON_NO_SQLITE_CHECK=1 TYCON_NO_AGENTSMD_POINTER=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1
     TYCON_NO_COLLECT_FINDINGS=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_THIRD_PARTY=0)
-  aplicador() { "${AISLADO[@]}" "$@" bash "$DEV/scripts/install-tycon-hooks.sh"; }
+  aislado() { "${AISLADO[@]}" "$@"; }
+  aplicador() { own_applier aislado "$DEV" "$@"; }
   SALIDA="$(aplicador 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T9 el aplicador real sale 0" || mal "T9 el aplicador real salió $RC: $(printf '%s' "$SALIDA" | tail -5)"
   [ -f "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" ] && ok "T9 el aplicador creó el estado (--from-existing)" || mal "T9 no hay estado tras el aplicador: $(printf '%s' "$SALIDA" | tail -5)"
@@ -299,9 +300,9 @@ if suite_part 1 && corre T9; then
   # con --check y con TYCON_NO_AUTOINSTALL=1: no se llama
   harness_lab_create "$BASE/t9b" >/dev/null; DEV="$BASE/t9b/clones/dev"; arma_dev "$DEV" main
   rm -f "$LAB_HOME/.claude/tycon-claude-guides"; make_link "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"; harness_lab_old_line canonical
-  "${AISLADO[@]}" bash "$DEV/scripts/install-tycon-hooks.sh" --check >/dev/null 2>&1
+  aplicador --check >/dev/null 2>&1
   [ ! -f "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" ] && ok "T9 con --check no se crea el estado" || mal "T9 --check creó el estado"
-  "${AISLADO[@]}" TYCON_NO_AUTOINSTALL=1 bash "$DEV/scripts/install-tycon-hooks.sh" >/dev/null 2>&1
+  TYCON_NO_AUTOINSTALL=1 aplicador >/dev/null 2>&1
   [ ! -f "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" ] && ok "T9 con TYCON_NO_AUTOINSTALL=1 no se crea el estado" || mal "T9 NO_AUTOINSTALL creó el estado"
 
   # clon en otra rama, y clon con commit propio: managed igual; update no toca y avisa
@@ -719,7 +720,7 @@ if suite_part 1 && corre T30; then
 s=json.load(open(sys.argv[1], encoding="utf-8"))
 for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h in ev for c in h.get("hooks",[]) if sys.argv[2] in c.get("command","").replace(chr(92), "/")): print(c)' "$TYCON_SETTINGS_PATH" "$LAB_HOME/.claude/agent-skills/"; }
   harness_lab_seed_codex_links || mal "T30 no pude sembrar los enlaces de ~/.codex/skills"
-  TYCON_CODEX=1 harness_lab_real_applier >/dev/null 2>&1; TYCON_CODEX=1 harness_lab_real_applier >/dev/null 2>&1; RC=$?
+  TYCON_CODEX=1 own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1; TYCON_CODEX=1 own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1; RC=$?
   if [ "$RC" = 0 ] && [ -s "$CODEX_HOME/hooks.json" ] && slash_text < "$CODEX_HOME/hooks.json" | grep -F "$LAB_HOME/.claude/agent-skills" >/dev/null; then
     ok "T30 la vara: el lado Codex desplegado, con hooks.json nombrando ~/.claude/agent-skills"
   else mal "T30 NO MEDIDO — el lado Codex no se desplegó en el laboratorio (rc $RC): $(ls "$CODEX_HOME" 2>&1 | tr '\n' ' ')"; fi
@@ -734,7 +735,7 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
 
   harness_lab_cut && harness_lab_pull_tree || mal "T30 el corte del laboratorio falló"
   [ -d "$LAB_TREE/skills/tycon-pipeline" ] && [ -d "$LAB_TREE/agents" ] || mal "T30 el clon del arnés no trae skills/ después del corte"
-  for i in 1 2 3; do TYCON_CODEX=1 harness_lab_real_applier >/dev/null 2>&1 || mal "T30 el aplicador salió con error después del corte (ejecución $i)"; done
+  for i in 1 2 3; do TYCON_CODEX=1 own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1 || mal "T30 el aplicador salió con error después del corte (ejecución $i)"; done
   cmp -s "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" && ok "T30 settings.json: byte a byte el de antes del corte" \
     || mal "T30 settings.json cambió: $(diff "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" | head -6)"
   SALIDA="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
@@ -763,6 +764,10 @@ if suite_part 2 && corre CANARY; then
   CANARY_REL="skills/tycon-pipeline/scripts/tests/ledger-honesty.test.js"   # una de las suites rápidas
   break_canary() { printf "'use strict';\nconst { test } = require('node:test');\ntest('canario: rota a propósito (harness-install.test.sh)', () => { throw new Error('canario'); });\n" > "$1/$CANARY_REL"; }
   suite_line() { printf '%s\n' "$1" | grep 'la suite de la capa determinista FALLÓ'; }   # <salida>: la línea del rojo, si está
+  # también en Windows corre el .sh: el .ps1 dice la raíz pero no de dónde salió (sus suites rápidas las cuida
+  # installer-ps1-quick-suites.test.js)
+  # says_root <línea> <ruta> <de dónde salió>: la línea nombra la ruta y, detrás, de dónde salió
+  says_root() { case "$1" in *"$3"*) has_path "${1%"$3"*}" "$2" ;; *) return 1 ;; esac; }
   # los comandos de settings.json que nombran esa carpeta, ordenados (uno por línea)
   hooks_naming() { python3 -c 'import json,sys
 s=json.load(open(sys.argv[1], encoding="utf-8"))
@@ -786,7 +791,7 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
   SALIDA="$(harness_lab_real_applier 2>&1)"; RC=$?; LINE="$(suite_line "$SALIDA")"
   [ "$RC" = 0 ] && [ "$(printf '%s\n' "$LINE" | grep -c .)" = 1 ] && ok "CANARY (dos repos físicos) la canario rota en el agent-skills instalado: el aplicador del clon sin skills/ da rojo (corre lo instalado)" \
     || mal "CANARY (dos repos físicos) con la canario instalada rota (rc $RC) no hay UNA línea de rojo: $(printf '%s\n' "$SALIDA" | tail -3 | cut -c1-300)"
-  has_path "$LINE" "$INSTALLED" && case "$LINE" in *"installed"*) true ;; *) false ;; esac \
+  says_root "$LINE" "$INSTALLED" installed \
     && ok "CANARY (dos repos físicos) …y la línea dice de qué raíz salió: lo instalado" || mal "CANARY (dos repos físicos) la línea no dice la raíz ni «installed»: ${LINE}"
   harness_lab_git "$LAB_SKILLS" checkout -q -- "$CANARY_REL" || mal "CANARY no pude devolver la canario instalada a su verde"
 
@@ -817,7 +822,7 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
   SALIDA="$(work_applier 2>&1)"; RC=$?; LINE="$(suite_line "$SALIDA")"
   [ "$RC" = 0 ] && [ "$(printf '%s\n' "$LINE" | grep -c .)" = 1 ] && ok "CANARY la canario rota SÓLO en el clon de trabajo, sin variables: el aplicador de ese clon da rojo (corre SU suite, no la instalada)" \
     || mal "CANARY con la canario rota en el clon de trabajo (rc $RC) el aplicador no da rojo: corrió la instalada — $(printf '%s\n' "$SALIDA" | tail -2 | cut -c1-300)"
-  has_path "$LINE" "$WORK_REAL/skills" && case "$LINE" in *"own-clone"*) true ;; *) false ;; esac \
+  says_root "$LINE" "$WORK_REAL/skills" own-clone \
     && ok "CANARY …y la línea dice de qué raíz salió: el propio clon" || mal "CANARY la línea no dice la raíz del clon de trabajo ni «own-clone»: ${LINE}"
   [ "$(hooks_naming "$WORK/skills/" | grep -c .)" = 0 ] && [ "$(hooks_naming "$WORK_REAL/skills/" | grep -c .)" = 0 ] && [ -n "$FIXED_BEFORE" ] && [ "$(hooks_naming "$INSTALLED/")" = "$FIXED_BEFORE" ] \
     && ok "CANARY (espejo, I12) lo que ESCRIBE sigue apuntando a lo instalado: los $(printf '%s\n' "$FIXED_BEFORE" | grep -c .) hooks de las skills nombran ~/.claude/agent-skills, ninguno el clon de trabajo" \
@@ -832,7 +837,7 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
     || mal "CANARY con la variable en lo instalado (rc $RC) el clon de trabajo sigue en rojo: $(suite_line "$SALIDA" | cut -c1-300)"
   cp "$TYCON_SETTINGS_PATH" "$BASE/canary-settings.json"
   SALIDA="$(TYCON_SKILLS_DIR="$WORK/skills" harness_lab_real_applier 2>&1)"; RC=$?; LINE="$(suite_line "$SALIDA")"
-  [ "$RC" = 0 ] && has_path "$LINE" "$WORK/skills" && case "$LINE" in *"variable"*) true ;; *) false ;; esac \
+  [ "$RC" = 0 ] && says_root "$LINE" "$WORK/skills" variable \
     && ok "CANARY con TYCON_SKILLS_DIR en el clon de trabajo, el aplicador de la máquina corre la canario de ahí (rojo) y dice «variable»" \
     || mal "CANARY con la variable en el clon de trabajo (rc $RC) la línea no lo dice: «${LINE}»"
   cmp -s "$BASE/canary-settings.json" "$TYCON_SETTINGS_PATH" && [ "$(hooks_naming "$WORK/skills/" | grep -c .)" = 0 ] \
@@ -1079,7 +1084,8 @@ PY
   [ ! -e "$LAB_TREE/skills" ] && [ "$RC" = 1 ] && ok "T37 (error) un clon sin skills/ y sin ~/.claude/agent-skills: install sale 1" || mal "T37 (error) un clon sin skills/ salió $RC: $SALIDA"
   [ "$(printf '%s\n' "$SALIDA" | grep -c .)" = 1 ] && case "$SALIDA" in *agent-skills*) ok "T37 (error) …con UNA línea que nombra agent-skills" ;; *) mal "T37 (error) la línea no nombra agent-skills: $SALIDA" ;; esac || mal "T37 (error) más de una línea: $SALIDA"
   # en Windows, pwsh guarda su caché en la casa apenas se le pregunta la versión: no es del arnés
-  if [ "$EN_WINDOWS" = 1 ]; then WROTE="$(find "$HOME" -type f ! -path '*/AppData/Local/Microsoft/PowerShell/*')"; else WROTE="$(ls -A "$HOME")"; fi
+  WROTE="$(ls -A "$HOME")"
+  if [ "$EN_WINDOWS" = 1 ]; then WROTE="$(ls -A "$HOME" | grep -v '^AppData$'; find "$HOME/AppData" -type f ! -path '*/AppData/Local/Microsoft/PowerShell/*' 2>/dev/null)"; fi
   [ -z "$WROTE" ] && ok "T37 (error) …y sin escribir nada: la HOME sigue vacía" || mal "T37 (error) escribió en la HOME: $(printf '%s' "$WROTE" | tr '\n' ' ')"
   fi
 fi
@@ -1218,7 +1224,8 @@ if suite_part 2 && corre REG; then
   # REG-D12 · los requisitos se comprueban con su versión: uno que no responde a --version cuenta como faltante. Se rompe
   # python3 y, en Windows, pwsh: ahí el arnés no pide python3
   harness_lab_create "$BASE/reg-d12" >/dev/null
-  if [ "$EN_WINDOWS" = 1 ]; then printf '@exit /b 1\r\n' > "$LAB_BIN/pwsh.cmd"
+  # (un .exe: a un .cmd, Node no lo lanza sin shell y daría lo mismo aunque contestara)
+  if [ "$EN_WINDOWS" = 1 ]; then cp "$(bash_path "$SYSTEMROOT")/System32/where.exe" "$LAB_BIN/pwsh.exe"
   else printf '#!/bin/sh\nexit 1\n' > "$LAB_BIN/python3"; chmod +x "$LAB_BIN/python3"; fi
   ANTES="$(harness_lab_home_hash)"
   SALIDA="$(PATH="$(bash_path "$LAB_BIN"):$PATH" harness install --yes 2>&1)"; RC=$?
@@ -1279,7 +1286,7 @@ if suite_part 2 && corre S16; then
   case "$SALIDA" in *"lab-applier: registrando hooks"*|*"lab-applier: listo"*) mal "S16-T8 volcó líneas del aplicador que no son avisos" ;; *) ok "S16-T8 no vuelca el resto de la salida del aplicador" ;; esac
   case "$SALIDA" in *"piezas escritas:"*) mal "S16-T8 sigue la línea vieja «piezas escritas: link, state…»" ;; *) ok "S16-T8 ya no imprime «piezas escritas: link, state…»" ;; esac
   COPIA="$(printf '%s\n' "$SALIDA" | sed -n 's/^copia de respaldo: \(.*\) · volver: .*$/\1/p' | head -1)"
-  [ -n "$COPIA" ] && [ -d "$COPIA" ] && { has_path "$COPIA" "$LAB_HOME/.claude/.tycon-pipeline/harness/backups" && ok "S16-T8 dice dónde quedó la copia de respaldo, y la carpeta existe" || mal "S16-T8 la copia no está bajo backups/: $COPIA"; } \
+  [ -n "$COPIA" ] && [ -d "$COPIA" ] && { same_path "$(dirname "$(native_path "$COPIA")")" "$LAB_HOME/.claude/.tycon-pipeline/harness/backups" && ok "S16-T8 dice dónde quedó la copia de respaldo, y la carpeta existe" || mal "S16-T8 la copia no está bajo backups/: $COPIA"; } \
     || mal "S16-T8 no dice una carpeta de copia que exista («${COPIA}»): $SALIDA"
   case "$SALIDA" in *"volver: node \"\$HOME/.claude/$PLACE_NAME/scripts/setup/harness.js\" rollback --list"*) ok "S16-T8 …y cómo volver (por el lugar: story 8.19)" ;; *) mal "S16-T8 no dice cómo volver: $SALIDA" ;; esac
   says_log && ok "S16-T8 dice la ruta del registro" || mal "S16-T8 no dice la ruta del registro: $SALIDA"
@@ -1438,7 +1445,7 @@ fi
 if suite_part 2 && corre RELOCATE; then
   if ! LAB_QUICK_SUITES=toy harness_lab_team_machine "$BASE/trel" real >/dev/null; then mal "RELOCATE no pude armar la máquina del equipo de laboratorio"; else
   harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "RELOCATE install previo falló"
-  harness_lab_real_applier >/dev/null 2>&1
+  own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1
   REL_OLD="$LAB_HOME/.claude/$LEGACY_PLACE_NAME"; REL_PLACE="$LAB_HOME/.claude/$PLACE_NAME"
   node -e 'const fs=require("fs");const [t,p,o]=process.argv.slice(1);const ty=process.platform==="win32"?"junction":"dir";for(const a of [p,o]){try{fs.unlinkSync(a)}catch(_){try{fs.rmdirSync(a)}catch(_){}}}fs.symlinkSync(t,p,ty);fs.symlinkSync(p,o,ty)' "$LAB_TREE" "$REL_PLACE" "$REL_OLD"
   for d in "$LAB_TREE" "$(node -p 'require("fs").realpathSync(process.argv[1])' "$LAB_TREE")"; do
@@ -1452,7 +1459,7 @@ if suite_part 2 && corre RELOCATE; then
   SALIDA="$(harness_lab_isolated harness relocate 2>&1)"; RC=$?
   [ "${N_OLD:-0}" -gt 0 ] && [ "$RC" = 0 ] && [ "$(old_in_hooks)" = 0 ] \
     && ok "RELOCATE la máquina con $N_OLD línea(s) por el nombre viejo: relocate 0 y ninguna queda" || mal "RELOCATE relocate (rc $RC, por el viejo antes $N_OLD): $SALIDA"
-  APPLIED="$(harness_lab_real_applier 2>&1)"; RC=$?
+  APPLIED="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ! printf '%s\n' "$APPLIED" | grep '^ADDED:' >/dev/null && [ "$(harness_lab_settings_commands | wc -l | tr -d ' ')" = "$HOOKS_BEFORE" ] \
     && ok "RELOCATE el aplicador real después de relocate: no agrega ningún hook ($HOOKS_BEFORE, los mismos)" || mal "RELOCATE el aplicador (rc $RC) agregó: $(printf '%s\n' "$APPLIED" | grep -A3 '^ADDED:' | head -4) · hooks $(harness_lab_settings_commands | wc -l | tr -d ' ') (antes $HOOKS_BEFORE)"
   [ "$(harness_lab_settings_commands | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && ok "RELOCATE ningún hook repetido" || mal "RELOCATE repetidos: $(harness_lab_settings_commands | sort | uniq -d | head -3)"
