@@ -53,6 +53,8 @@ const PUBLIC_REMOTES_FILE = path.join('scripts', 'setup', 'public-remotes.json')
 const VERSION_FILE = 'version.json';
 /** Cuánto puede esperar una punta su etiqueta antes de que se diga (la pone un proceso de GitHub en un minuto). */
 const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
+/** Cuántos días puede seguir main con merges sin número, ya con una versión numerada, antes de que se diga (UNNUMBERED_SAY_MS de release.js). */
+const UNNUMBERED_SAY_DAYS = 7;
 const THIRD_PARTY_STATE = 'third-party-state.json';   // en la carpeta del estado (tycon-home.js stateDir())
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
@@ -437,6 +439,21 @@ function versionAt(dir, rev, { env } = {}) {
   // sin etiqueta y con la marca: el merge recién entró y su número (la etiqueta) todavía no llegó; `version` es el piso
   return versionOrder.numberedByTag(j) ? { status: 'ok', version: v, reason: null, pending: true } : { status: 'ok', version: v, reason: null };
 }
+/**
+ * El commit con el número más alto entre los que `tip` contiene (etiquetas livianas `v<número>`): el que se sigue mientras
+ * la punta espera el suyo. `{ sha, version }`, los dos `null` si no hay ninguna; `{ problem }` si git no contestó.
+ */
+function lastNumbered(dir, tip, env) {
+  const r = git(dir, ['for-each-ref', '--merged', tip, '--format=%(objecttype) %(objectname) %(refname)', `refs/tags/${versionOrder.TAG_PREFIX}*`], { env, timeout: 10000 });
+  if (!r.ok) return { problem: `no pude listar las versiones que contiene ${String(tip).slice(0, 7)} (${why(r)})` };
+  const bySha = new Map();
+  for (const l of lines(r.out)) {
+    const [type, sha, name] = l.split(' ');
+    if (type === 'commit') bySha.set(name.replace(/^refs\/tags\//, ''), sha);
+  }
+  const version = versionOrder.bestTag([...bySha.keys()]);
+  return version ? { sha: bySha.get(versionOrder.tagName(version)), version } : { sha: null, version: null };
+}
 /** El motivo, para la persona, de un `version.json` que no se pudo leer: nombra la ref y el archivo. */
 function unreadableVersion(label, rev, v) {
   return `no pude leer ${VERSION_FILE} de ${label}${label.includes(String(rev).slice(0, 7)) ? '' : ` (${String(rev).slice(0, 7)})`}: ${v.reason} — sin su número no se sabe si es más nueva o más vieja: no se aplica`;
@@ -616,8 +633,27 @@ function check(src, { budgetS, env = process.env, channel } = {}) {
   src.ref = ref;
   const a = assess(src, from, to, { env, channel, labels: { to: `origin/${ref}` } });
   if (a.status === 'unknown') return out({ reason: `no pude mirar ${src.name}: ${a.reason}`, to, ref, mainTip: m.to });
+  const numbered = a.pending ? lastNumbered(src.dir, to, env) : null;
+  if (numbered && numbered.problem) return out({ reason: `no pude mirar ${src.name}: ${numbered.problem}`, to, ref, mainTip: m.to });
+  if (numbered && numbered.sha) {
+    // la punta todavía no tiene número: se sigue la última versión numerada que contiene, nunca la punta
+    const waiting = `la punta de origin/${ref} (${to.slice(0, 7)}) todavía no tiene su número: la última versión numerada es ${numbered.version}`;
+    const contained = ancestor(src.dir, numbered.sha, from, env);
+    if (contained === null) return out({ reason: `no pude mirar ${src.name}: ${cannotCompare(`la versión ${numbered.version}`, 'lo instalado (HEAD)')}`, to: numbered.sha, ref, mainTip: m.to });
+    if (contained) {
+      // el primer merge después de esa versión, por su hora: si lleva días, el proceso que numera no corre y se dice
+      const first = git(src.dir, ['log', '--first-parent', '--format=%ct', `${numbered.sha}..${to}`], { env, timeout: 10000 });
+      const since = first.ok ? Number(lines(first.out).pop()) * 1000 : NaN;
+      const days = Math.floor((Date.now() - since) / 86400000);
+      if (days >= UNNUMBERED_SAY_DAYS) return out({ reason: `no pude mirar ${src.name}: origin/${ref} lleva ${days} días con merges sin número (la última versión numerada es ${numbered.version}): ninguna máquina se actualiza — avisá a quien mantiene el arnés`, to: numbered.sha, ref, mainTip: m.to });
+    }
+    if (contained) return out({ status: 'up_to_date', to: numbered.sha, ref, mainTip: m.to, numbers: { from: a.numbers.from, to: numbered.version }, note: waiting });
+    const b = assess(src, from, numbered.sha, { env, channel, labels: { to: `la versión ${numbered.version}` } });
+    if (b.status === 'unknown') return out({ reason: `no pude mirar ${src.name}: ${b.reason}`, to: numbered.sha, ref, mainTip: m.to });
+    return out({ status: b.status, to: numbered.sha, ref, mainTip: m.to, numbers: b.numbers, note: waiting });
+  }
   if (a.pending) {
-    // la punta espera su etiqueta: recién entró, o el proceso que etiqueta no corrió. Se mide por la hora del commit (el
+    // ninguna versión numerada que seguir, y la punta espera su etiqueta: recién entró, o el proceso que etiqueta no corrió. Se mide por la hora del commit (el
     // merge): pasadas unas horas ninguna máquina se actualiza, y eso se dice como algo que no se pudo mirar
     const ct = git(src.dir, ['log', '-1', '--format=%ct', to], { env, timeout: 10000 });
     const ageMs = ct.ok ? Date.now() - Number(ct.out) * 1000 : 0;
@@ -641,7 +677,7 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   const from = head(src.dir, { env });
   // lo traído, en tres estados: una ref remota que no se deja leer no es «todavía no se trajo nada»
   const tip = refState(src.dir, `refs/remotes/origin/${src.ref}`, { env });
-  const to = tip.sha;
+  let to = tip.sha;
   const base = { from, to, dirty: false, divergent: false, upToDate: false, setAside: [], excluded: [] };
   if (!from) {
     if (!isRepo(src.dir, { env })) return Object.assign(base, { ok: false, reason: `${src.name}: ${src.dir} no es un clon de git` });
@@ -670,6 +706,19 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
       return Object.assign(base, { ok: false, reason: `${src.name}: lo publicado agrega archivos que acá existen sin trackear: ${blocking.join(', ')} — movelos o borralos (${g} stash push -u -- ${blocking.join(' ')})` });
     }
     return Object.assign(base, { ok: true, reason: null, setAside: colliding });
+  }
+  // con la punta sin número se va a la última versión numerada que contiene, la misma que ofreció `check`; si lo instalado
+  // ya la contiene, no hay a dónde ir (el reset lo haría retroceder)
+  if (from !== to && versionAt(src.dir, to, { env }).pending) {
+    const numbered = lastNumbered(src.dir, to, env);
+    if (numbered.problem) return Object.assign(base, { ok: false, reason: `${src.name}: ${numbered.problem}: no se toca nada` });
+    if (numbered.sha) {
+      to = numbered.sha;
+      base.to = to;
+      const contained = ancestor(src.dir, to, from, env);
+      if (contained === null) return Object.assign(base, { ok: false, reason: `${src.name}: ${cannotCompare(`la versión ${numbered.version}`, 'lo instalado (HEAD)')}` });
+      if (contained) return Object.assign(base, { ok: true, reason: null, upToDate: true });
+    }
   }
   const excluded = [...excludedFor(src, { home }), ...also];
   base.excluded = excluded;
@@ -817,7 +866,7 @@ function advance(src, { env = process.env, home = os.homedir() } = {}) {
       const co = git(src.dir, ['checkout', '-q', '-B', INSTALLED_BRANCH], { env });
       if (!co.ok) return Object.assign(out, { reason: `${src.name}: no pude pararme en ${INSTALLED_BRANCH}: ${firstLine(co.err)}` });
     }
-    const rs = git(src.dir, ['reset', '-q', '--hard', `refs/remotes/origin/${src.ref}`], { env, timeout: 60000 });
+    const rs = git(src.dir, ['reset', '-q', '--hard', p.to], { env, timeout: 60000 });
     if (!rs.ok) return Object.assign(out, { reason: `${src.name}: el reset a ${p.to.slice(0, 7)} falló: ${firstLine(rs.err)} (volver: ${g} reset --hard ${p.from})` });
     return Object.assign(out, { ok: true, reason: null });
   }

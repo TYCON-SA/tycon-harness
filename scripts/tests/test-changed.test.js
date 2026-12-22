@@ -964,6 +964,95 @@ test('T10i Reglas_LoQueNoSePudo_SeDice @story-10.33 @ac-3', { skip: (process.pla
   } finally { process.execPath = bin; }
 });
 
+// 🔴 Falla con: una regla del repo sin tope (T-1916: un proceso de node-floor.test.js quedó 21 min quieto y retuvo el
+// turno de la máquina), cortar sólo la regla y dejar vivo lo que lanzó, o contar la cortada como roja o verde. El tope
+// de 15 s deja arrancar la regla y su nieto aunque la máquina esté cargada.
+test('T-1916 Reglas_ColgadaConUnNietoVivo_SeCortaYQuedaNoMedida', { timeout: 120000 }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  const pidDelNieto = path.join(repo, 'nieto.pid');
+  // como el colgado: la regla lanza un node con su salida heredada y los dos quedan quietos, sin terminar nunca
+  fs.writeFileSync(path.join(repo, regla), [
+    "const { spawn } = require('child_process');",
+    "const n = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'inherit', windowsHide: true });",
+    `require('fs').writeFileSync(${JSON.stringify(pidDelNieto)}, String(n.pid));`,
+    'setInterval(() => {}, 1e9);',
+  ].join('\n'));
+  const d = tc.realDeps(repo, { ...process.env, TYCON_WAIT_TIMES: 'test_changed.repo_rule_cap_ms=15000' });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 77, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /pasó su tope de 15 s: la corté/);
+  // dice que cortó lo que lanzó sólo donde ve sus procesos; en Windows avisa que puede seguir vivo
+  assert.match(r.tail, process.platform === 'win32' ? /puede seguir vivo/ : /con lo que vi que había lanzado/);
+  const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  // en Windows no se ve el ambiente de los procesos: el nieto no se reconoce como de la regla (como T-1893)
+  if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
+  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+});
+
+// 🔴 Falla con: una regla que terminó en rojo, con un nieto que le retenía la salida hasta el tope, contada como cortada
+// («no medido») en vez de roja: su código vale, y lo que lanzó se corta igual.
+test('T-1916 Reglas_TerminaEnRojoConUnNietoVivo_EsRojaNoCortada', { timeout: 120000 }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  const pidDelNieto = path.join(repo, 'nieto.pid');
+  fs.writeFileSync(path.join(repo, regla), [
+    "const { spawn } = require('child_process');",
+    "const n = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'inherit', windowsHide: true });",
+    `require('fs').writeFileSync(${JSON.stringify(pidDelNieto)}, String(n.pid));`,
+    "console.log('regla en rojo');",
+    'process.exit(1);',
+  ].join('\n'));
+  const d = tc.realDeps(repo, { ...process.env, TYCON_WAIT_TIMES: 'test_changed.repo_rule_cap_ms=15000' });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 1, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /regla en rojo/);
+  const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
+  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+});
+
+// 🔴 Falla con: una regla que sale sola con 77 tomada por cortada («no medido»): ese código es el de la cortada, y
+// una regla que lo usa es roja.
+test('T-1916 Reglas_SaleSolaCon77_EsRoja', (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  fs.writeFileSync(path.join(repo, regla), "console.log('regla con 77'); process.exit(77);");
+  const d = tc.realDeps(repo, { ...process.env });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 1, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /regla con 77/);
+});
+
+// 🔴 Falla con: la regla cortada por su tope contada como roja (o como verde), en el camino de siempre y en el corto.
+test('T-1916 Reglas_Cortada_SaleNoMedido_NiRojaNiVerde', () => {
+  const cortada = () => ({ code: 77, failed: 'scripts/tests/node-floor.test.js', notes: [], tail: 'pasó su tope de 300 s: la corté, con lo que vi que había lanzado' });
+  const comun = tc.runAll(OPTS, deps({ runRules: cortada }));
+  assert.strictEqual(comun.code, 77, comun.lines.join('\n'));
+  assert.match(comun.lines.join('\n'), /no medido — .*la regla del repo scripts\/tests\/node-floor\.test\.js pasó su tope de 300 s/);
+  assert.doesNotMatch(comun.lines.join('\n'), /❌/);
+  let verde = 0;
+  const corto = tc.runAll({ ...OPTS, lane: true }, deps({ runRules: cortada, changedFiles: () => ({ files: ['scripts/lib/a.js'] }),
+    savedPoint: { since: () => ({ files: [], desde: 'x' }), markGreen: () => { verde += 1; } }, laneSuites: () => ({ run: [] }) }));
+  assert.strictEqual(corto.code, 77, corto.lines.join('\n'));
+  assert.match(corto.lines.join('\n'), /no medido — la regla del repo scripts\/tests\/node-floor\.test\.js pasó su tope/);
+  assert.strictEqual(verde, 0, 'no se guarda como verde');
+});
+
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true, all: false } });
   assert.match(tc.parseArgs(['--all']).error, /--all va con --lane/);

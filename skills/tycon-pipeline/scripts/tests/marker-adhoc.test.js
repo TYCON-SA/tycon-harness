@@ -435,6 +435,35 @@ test('Toma_CandadoVencido_SeReemplaza (@story-10.34)', () => {
   assert.ok(!fs.existsSync(candado), 'el candado se suelta al terminar');
 });
 
+// 🔴 Falla con: `adhoc get` elegía el único carril tomable por la clave y, si la toma fallaba después (el estante del
+// viejo no se podía mudar), callaba la falla o no decía quién lo lleva ni por qué, o dejaba a la sesión con un carril a
+// medias y al viejo sin su pase (T-1921)
+test('AdhocGet_TomaPorLaClaveFallaDespuesDeElegir_DiceQuienYPorQue_YNoMueveNada (@story-10.34 T-1921)', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'sin permisos de carpeta que frenen el renombre' : false }, () => {
+  const T = trabajo('s1034fga');
+  const antes = fs.readFileSync(T.archivo('s1034fga'), 'utf8');
+  const { llevaDesde } = JSON.parse(antes);
+  const estante = path.join(T.state, 'adhoc-shelf');
+  // el único candidato se elige (sesión terminada, vigente, con la clave de esta copia) y la mudanza del estante falla
+  fs.chmodSync(estante, 0o500);
+  let r;
+  try { r = T.como('s1034fgb', ['adhoc', 'get']); } finally { fs.chmodSync(estante, 0o755); }
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  // nombra quién lo lleva (y desde cuándo) y el motivo de la falla de la toma
+  assert.ok(r.stderr.includes(`adhoc: no tomé el camino corto: el camino corto de tu trabajo lo lleva s1034fga (desde ${llevaDesde}): no pude mudar el camino corto de s1034fga`), r.stderr);
+  assert.match(r.stderr, /no lo tomé/);
+  assert.doesNotMatch(r.stderr, /esta sesión tomó el camino corto/);
+  // el carril viejo queda donde estaba, igual, con su pase y su estante
+  assert.equal(fs.readFileSync(T.archivo('s1034fga'), 'utf8'), antes, 'el carril viejo no se movió ni se borró');
+  assert.ok(fs.existsSync(path.join(T.state, 'adhoc', 's1034fga-pase', 'resultado.json')), 'su pase volvió');
+  assert.ok(fs.existsSync(path.join(estante, 's1034fga.json')), 'su estante sigue');
+  // la sesión propia no queda con carril
+  assert.ok(!fs.existsSync(T.archivo('s1034fgb')), 'la nueva no queda con uno a medias');
+  assert.deepEqual(io.carrilesQueLleva(T.state, 's1034fgb').carriles, []);
+  assert.ok(!fs.existsSync(path.join(T.state, 'adhoc', 's1034fgb-pase')));
+  assert.equal(r.stdout.trim(), 'null');
+  assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_FAILED' && l.de === 's1034fga' && l.via === 'clave'), 'queda anotado');
+});
+
 // 🔴 Falla con: con el segundo carril de la sesión roto, `adhoc get` daba el primero como si fuera el único y no decía
 // nada, mientras el portón frenaba lo de la otra copia nombrando el ilegible (Fable, B4)
 test('AdhocGet_SegundoCarrilIlegible_LoDice (@story-10.34)', () => {
