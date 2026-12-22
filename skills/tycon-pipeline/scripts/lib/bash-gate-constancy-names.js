@@ -1,6 +1,6 @@
 'use strict';
-// Los nombres de constancia adentro de una carpeta. Vive aparte para que bash-gate-expansions.js, que lo exporta,
-// quede debajo del tope de tamaño.
+// Los nombres de constancia adentro de una carpeta, y si las de una copia son las de su último commit. Vive aparte
+// para que los módulos del freno de escrituras que lo cargan queden debajo del tope de tamaño.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -65,26 +65,68 @@ function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias, antes = 
     if (archivos.length + pendientes.length > 5000) return false;
   }
   if (!archivos.length) return false;
-  // lo que tiene el último commit, sin dejar que la configuración de esa copia corra nada
-  // (ni lo que le falte a la copia se pide a un remoto: el pedido corre comandos de su configuración)
-  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']) delete env[k];
-  const r = require('child_process').spawnSync('git', ['--literal-pathspecs', '-C', o, '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--',
-    ...archivos.map((a) => a.split(path.sep).join('/'))], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env });
-  if (r.error || r.status !== 0) return false;
-  const deGit = new Map();
-  for (const e of String(r.stdout).split('\0')) {
-    const m = /^\d+ blob ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
-    if (m) deGit.set(m[2], m[1]);
-  }
-  return archivos.every((rel) => {
-    const id = deGit.get(rel.split(path.sep).join('/'));
-    if (!id) return false;
-    let datos;
-    try { datos = fs.readFileSync(path.join(o, rel)); } catch (_) { return false; }
-    const hash = require('crypto').createHash(id.length === 64 ? 'sha256' : 'sha1');
-    return hash.update(`blob ${datos.length}\0`).update(datos).digest('hex') === id;
-  });
+  const distintas = distintasDeHead(o, archivos);
+  return Array.isArray(distintas) && distintas.length === 0;
 }
 
-module.exports = { nombresDeConstancia, vuelveDeLaPapelera };
+const barra = (rel) => rel.split(path.sep).join('/');
+
+/**
+ * De `archivos` (rutas relativas a `copia`), los que no están en el último commit de esa copia o tienen otro contenido;
+ * null si git no pudo leer ese commit. Compara los bytes con el objeto de git sin pedirle a git que lea la copia: así no
+ * corre ningún filtro de sus atributos. Con `finDeLinea`, un archivo que sólo cambia `\n` por `\r\n` (una copia con
+ * `core.autocrlf`) cuenta como igual.
+ */
+function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = {}) {
+  if (!archivos.length && !bajo) return [];
+  const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const r = gitEnCopiaAjena(copia, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', ...(bajo || archivos.map(barra))], { timeout: 5000 });
+  if (!r.ok) return null;
+  const deGit = new Map();
+  for (const e of String(r.raw).split('\0')) {
+    const m = /^100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
+    if (m) deGit.set(m[2], m[1]);
+  }
+  const huella = (id, datos) => require('crypto').createHash(id.length === 64 ? 'sha256' : 'sha1')
+    .update(`blob ${datos.length}\0`).update(datos).digest('hex');
+  const distintas = archivos.filter((rel) => {
+    const id = deGit.get(barra(rel));
+    if (!id) return true;
+    let datos;
+    try { datos = fs.readFileSync(path.join(copia, rel)); } catch (_) { return true; }
+    if (huella(id, datos) === id) return false;
+    return !(finDeLinea && datos.includes('\r\n') && huella(id, Buffer.from(datos.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id);
+  });
+  // con `bajo`, también las del commit que ya no están en la copia
+  const enLaCopia = new Set(archivos.map(barra));
+  return bajo ? [...distintas, ...[...deGit.keys()].filter((k) => !enLaCopia.has(k))] : distintas;
+}
+
+const LUGARES_DE_CONSTANCIAS = ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl', '.tycon/exemptions',
+  '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl'];
+
+/**
+ * Las constancias de una copia de trabajo que no son las de su último commit: nuevas, cambiadas, borradas, o que no se
+ * pueden leer (un enlace, una carpeta de más de 5000 entradas). Si no se puede leer el commit, todas las que hay.
+ */
+function sinCommitear(dir) {
+  if (!fs.existsSync(path.join(dir, '.git'))) return [];
+  const archivos = [];
+  const raras = [];
+  const pendientes = [...LUGARES_DE_CONSTANCIAS];
+  while (pendientes.length) {
+    const rel = pendientes.shift();
+    let st;
+    try { st = fs.lstatSync(path.join(dir, rel)); } catch (_) { continue; }
+    if (st.isFile()) archivos.push(rel);
+    else if (!st.isDirectory()) raras.push(rel);
+    else {
+      try { pendientes.push(...fs.readdirSync(path.join(dir, rel)).map((h) => `${rel}/${h}`)); } catch (_) { raras.push(rel); }
+    }
+    if (archivos.length + pendientes.length > 5000) return [...raras, ...archivos, ...pendientes];
+  }
+  const distintas = distintasDeHead(dir, archivos, { finDeLinea: true, bajo: LUGARES_DE_CONSTANCIAS });
+  return [...raras, ...(distintas || archivos)];
+}
+
+module.exports = { nombresDeConstancia, vuelveDeLaPapelera, distintasDeHead, sinCommitear };

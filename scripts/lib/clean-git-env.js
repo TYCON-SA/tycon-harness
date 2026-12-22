@@ -192,4 +192,24 @@ function gitOrThrow(dir, args, opts) {
   return require('child_process').execFileSync('git', argv, { ...options, timeout, windowsHide: true });
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, runGit, gitOut, gitOrThrow };
+/**
+ * `runGit` sobre una copia de trabajo que armó quien escribe el comando que se juzga (la que un comando mueve, borra,
+ * devuelve de la Papelera o nombra con `-C`): su `.git/config` y sus atributos no los eligió el arnés. Es la forma en que
+ * los frenos leen una copia así:
+ *   · sin el monitor de archivos de la copia (`core.fsmonitor`), que es un programa;
+ *   · sin ningún transporte ni pedido de objetos que falten (un remoto «promisor» corre lo que nombre su configuración);
+ *   · sin candados ni escrituras de paso en el índice (`GIT_OPTIONAL_LOCKS=0`);
+ *   · con los objetos de verdad y sin las variables de git del proceso padre.
+ * Sirve para lo que lee el repo y no el contenido de la copia: `rev-parse`, `ls-tree`, `ls-files` sin `-m`/`-d`,
+ * `worktree list`, `remote`, `for-each-ref`, `log`, `diff` entre commits (con `--no-ext-diff --no-textconv`). Lo que
+ * compara la copia con el repo (`status`, `diff` contra la copia, `ls-files -m`, `hash-object` de un archivo) pasa por
+ * los filtros de sus atributos, que también son programas: eso no se le pide a git, se compara a mano contra el commit.
+ * Las opciones son las de `runGit`.
+ */
+function gitEnCopiaAjena(dir, args, opts = {}) {
+  const env = objetosDeVerdad(sinGitDelPadre(opts.env), { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
+  for (const k of ['GIT_NAMESPACE', 'GIT_EXTERNAL_DIFF']) delete env[k];
+  return runGit(dir, ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args], { ...opts, env });
+}
+
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, runGit, gitOut, gitOrThrow, gitEnCopiaAjena };

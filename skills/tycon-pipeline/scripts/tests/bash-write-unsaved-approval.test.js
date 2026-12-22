@@ -70,3 +70,45 @@ test('T2 SacarWorktree_ConLaConstanciaCommiteada_Pasa — y sin constancia tampo
   fs.rmSync(path.join(otro.wt, '.github'), { recursive: true });
   assert.ok(!(decidir(otro, `git worktree remove --force ${otro.wt}`) || {}).block, 'sin constancia: pasa');
 });
+
+// La copia que se saca la arma quien escribe el comando: el freno la lee sin correr nada de su configuración ni de sus
+// atributos, y decide igual que antes.
+test('T3 SacarWorktree_LaLecturaDeLaCopiaNoCorreNadaSuyo — commiteada pasa, cambiada frena, y ningún testigo aparece', () => {
+  const lab = laboratorio();
+  const testigos = path.join(lab.raiz, 'testigos');
+  fs.mkdirSync(testigos);
+  const barra = (p) => p.split(path.sep).join('/');
+  fs.writeFileSync(path.join(lab.wt, '.gitattributes'), '.github/control-changes/* filter=testigo\n');
+  lab.git(lab.wt, 'add', '-A');
+  lab.git(lab.wt, 'commit', '-qm', 'la constancia');
+  lab.git(lab.repo, 'config', 'filter.testigo.clean', `touch '${barra(path.join(testigos, 'filtro'))}'; cat`);
+  if (process.platform !== 'win32') {
+    const monitor = path.join(lab.raiz, 'monitor.sh');
+    fs.writeFileSync(monitor, `#!/bin/sh\ntouch '${path.join(testigos, 'monitor')}'\nexit 1\n`, { mode: 0o755 });
+    lab.git(lab.repo, 'config', 'core.fsmonitor', monitor);
+  }
+  // el mismo contenido con otra fecha: git tiene que leerlo para saber si cambió
+  const constancia = path.join(lab.wt, '.github', 'control-changes', 'abc.json');
+  const despues = new Date(Date.parse('2026-01-02T10:00:00Z'));
+  fs.utimesSync(constancia, despues, despues);
+  assert.ok(!(decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'igual a la commiteada: pasa');
+  // cambiada, del mismo largo: frena
+  fs.writeFileSync(constancia, '{"firma":"del duefo"}\n');
+  const r = decidir(lab, `rm -rf ${lab.wt}`);
+  assert.ok(r && r.block && /CONSTANCIA SIN COMMITEAR/.test(r.block), `cambiada: frena (${r && r.block})`);
+  assert.deepStrictEqual(fs.readdirSync(testigos), [], 'leer la copia no corrió nada de su configuración');
+});
+
+test('T4 SacarWorktree_ConstanciaBorradaFrena_SoloFinDeLineaPasa — como lo decía git status', () => {
+  const lab = laboratorio();
+  lab.git(lab.wt, 'add', '-A');
+  lab.git(lab.wt, 'commit', '-qm', 'la constancia');
+  const constancia = path.join(lab.wt, '.github', 'control-changes', 'abc.json');
+  // la misma con \r\n (una copia con core.autocrlf): es la commiteada
+  fs.writeFileSync(constancia, '{"firma":"del dueño"}\r\n');
+  assert.ok(!(decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'sólo cambia el fin de línea: pasa');
+  // borrada de la copia y todavía en el commit: frena, como antes
+  fs.rmSync(constancia);
+  const r = decidir(lab, `rm -rf ${lab.wt}`);
+  assert.ok(r && r.block && /abc\.json/.test(r.block), `borrada: frena (${r && r.block})`);
+});
