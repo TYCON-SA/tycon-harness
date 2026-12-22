@@ -196,4 +196,16 @@ function guionEnDisco(valor, base, real) {
   return null;
 }
 
-module.exports = { nativePath, nativeEvent, slashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };
+/**
+ * Las lecturas de una ruta escrita en un comando, sin las comillas pegadas a la palabra (`wt-"a"` es `wt-a`). Fuera de
+ * Windows, una: la de bash, donde `\` escapa (`wt\-a` es `wt-a`). En Windows `\` separa para PowerShell y escapa para
+ * el bash de Git: las dos, primero la que separa. Quien frena por una ruta mira todas.
+ */
+function lecturasDeLaRuta(raw, platform = process.platform) {
+  const sinComillas = String(raw).replace(/["']/g, '');
+  const deBash = sinComillas.replace(/\\(.)/g, '$1');
+  if (platform !== 'win32') return [deBash];
+  return deBash === sinComillas ? [sinComillas] : [sinComillas, deBash];
+}
+
+module.exports = { nativePath, nativeEvent, slashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola, lecturasDeLaRuta };

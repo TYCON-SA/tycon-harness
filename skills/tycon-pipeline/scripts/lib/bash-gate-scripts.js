@@ -1137,10 +1137,10 @@ function borraEjecucionAbierta(event) {
     const pre = String(raw).slice(0, i);
     return /[\\/]$/.test(pre) ? pre : path.dirname(pre);
   };
-  const resolver = (raw, base, desde) => {
-    // comillas y escapes pegados a la palabra (`wt-"a"`, `wt\-a`) son la misma ruta; en Windows la barra invertida separa
-    const limpia = String(raw).replace(/["']/g, '').replace(process.platform === 'win32' ? /^$/ : /\\(.)/g, '$1');
-    const conPwd = limpia.replace(/\$\{?PWD\}?|\$\(\s*pwd\s*\)/g, () => desde);
+  // cada lectura de la ruta escrita, sin comillas ni escapes: en Windows, la de PowerShell y la del bash de Git
+  const { lecturasDeLaRuta } = require('./path-shape.js');
+  const resolver = (limpia, base, desde) => {
+    const conPwd = String(limpia).replace(/\$\{?PWD\}?|\$\(\s*pwd\s*\)/g, () => desde);
     let dir = desde;
     if (base) { const b = expandirRuta(cmd, base); if (b.sinResolver.length) return { sinResolver: true }; dir = resolveTarget(b.valor, desde, process.platform, { homeVariable: true }); }
     const ruta = expandirRuta(cmd, conPwd);
@@ -1156,8 +1156,8 @@ function borraEjecucionAbierta(event) {
   let sueltas = 0;
   for (const desde of cwds) {
     for (const d of rutas) {
-      for (const raw of expandirLlaves(conRangos(d.raw))) {
-        const r = resolver(raw, d.base, desde);
+      for (const raw of expandirLlaves(conRangos(d.raw))) for (const lectura of lecturasDeLaRuta(raw)) {
+        const r = resolver(lectura, d.base, desde);
         if (!r.abs) { sueltas += 1; continue; }
         // un comodín no se expande: se compara con cada ejecución
         if (/[*?[]/.test(r.abs)) comodines.push(r.abs);
@@ -1176,7 +1176,7 @@ function borraEjecucionAbierta(event) {
   const motivos = [];
   if (prune.length) {
     for (const desde of cwds) for (const b of prune) {
-      const dir = b ? resolver(b, null, desde).abs : desde;
+      const dir = b ? resolver(lecturasDeLaRuta(b)[0], null, desde).abs : desde;
       if (!dir) { motivos.push('no pude resolver la carpeta del `git worktree prune`'); continue; }
       const r = lasQuePoda(dir);
       if (!r.ok) motivos.push(r.motivo);
