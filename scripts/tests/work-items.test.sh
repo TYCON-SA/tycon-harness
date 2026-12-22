@@ -729,14 +729,20 @@ mundo
 ficha pending abc12345 browserslist high 4 "A/A,B/B"
 snapshot $HOY "[$(p1 abc12345 browserslist A/A B/B)]"
 rc=$(correr)
-{ [ "$rc" -eq 0 ] \
-  && llamada crear 0 'arg("--title") === "Dependencia vulnerable: browserslist (high) en A/A"' \
-  && llamada crear 0 'b.includes("A/A") && !b.includes("B/B") && b.includes("GHSA-73wf-abc12345") && /4 noche/.test(b) && b.includes("pending-vulnerabilities.json")' \
-  && llamada crear 0 'a.some((x) => /^System\.Tags=arnes-hallazgo; ?arnes:abc12345; arnes-gravedad:high$/.test(x))' \
-  && llamada crear 1 'b.includes("B/B") && !b.includes("A/A")' \
-  && llamada comentario 0 'b.includes(`data-vss-mention="version:2.0,${process.env.BACKUP_OWNER_ID}"`) && b.includes("@Respaldo Prueba")'; } \
-  && ok "T13: el Bug lleva los repos de su proyecto (no los del otro), avisos, noches, la deuda, las etiquetas y la mención" \
-  || no "T13: rc=$rc · $(pie)"
+# cada condición con su nombre: el rojo dice cuál no se cumplió
+t13=""
+[ "$rc" -eq 0 ] || t13="$t13 rc=$rc"
+llamada crear 0 'arg("--title") === "Dependencia vulnerable: browserslist (high) en A/A"' || t13="$t13 título"
+llamada crear 0 'b.includes("A/A") && !b.includes("B/B")' || t13="$t13 repos-de-A"
+llamada crear 0 'b.includes("GHSA-73wf-abc12345")' || t13="$t13 aviso"
+llamada crear 0 '/4 noche/.test(b)' || t13="$t13 noches"
+llamada crear 0 'b.includes("pending-vulnerabilities.json")' || t13="$t13 deuda"
+llamada crear 0 'a.some((x) => /^System\.Tags=arnes-hallazgo; ?arnes:abc12345; arnes-gravedad:high$/.test(x))' || t13="$t13 etiquetas"
+llamada crear 1 'b.includes("B/B") && !b.includes("A/A")' || t13="$t13 repos-de-B"
+llamada comentario 0 'b.includes(`data-vss-mention="version:2.0,${process.env.BACKUP_OWNER_ID}"`)' || t13="$t13 mención-del-respaldo"
+llamada comentario 0 'b.includes("@Respaldo Prueba")' || t13="$t13 nombre-del-respaldo"
+[ -z "$t13" ] && ok "T13: el Bug lleva los repos de su proyecto (no los del otro), avisos, noches, la deuda, las etiquetas y la mención" \
+  || no "T13: no se cumplió:${t13} · $(pie)"
 
 # ── T13b. 🔴 el texto va a Repro Steps, en HTML, por archivo, y en UN solo --fields ───────────────
 # El formulario del Bug no muestra Descripción. Y `--fields` repetido pierde
