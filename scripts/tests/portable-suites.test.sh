@@ -741,6 +741,8 @@ function siguiente() {
       const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(casa.tmp, { tope: agotado ? 0 : LAB.topeDeEspera(process.env) }) : null;
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, e.ruta) : null;
       if (dijoEspera) console.log(dijoEspera);
+      // en Windows, los programas que recibieron HOME cambiada sin USERPROFILE (lab-home.js, `casasSeguidas`)
+      for (const renglon of LAB.casasSeguidas(casa.tmp, e.ruta)) console.log(renglon);
       // el corte de los que seguían vivos queda a la vista: en la salida de la suite y en el renglón CORTE-DE-FONDO
       if (espera && espera.cortados.length) {
         salida += `\n${dijoEspera.trim()}\n`;

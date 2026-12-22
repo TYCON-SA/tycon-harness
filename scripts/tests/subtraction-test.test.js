@@ -316,9 +316,12 @@ test('T16 Subtraction_NeverTouchesRealMachine @story-8.325 @ac-16: el control se
   // los ganchos del laboratorio apuntan a la copia del arnés y a la casa del laboratorio
   const s = R.settingsDelLaboratorio({ ganchos: ['@tcg:juguete-guard.js'], lista: JSON.parse(fs.readFileSync(path.join(arnes, 'scripts/setup/hooks-list.json'), 'utf8')), copia: '/lab/arnes', casa: '/lab/casa', env: { TYCON_TOY_SWITCH: 'off' } });
   // los comandos del agente también ven la casa del laboratorio; la llave de quitar va sólo a los ganchos
-  assert.deepStrictEqual(s.env, { HOME: '/lab/casa', TYCON_GUIDES_DIR: '/lab/arnes', TYCON_EVAL_SANDBOX: '1' });
+  // 🔴 rojo si: USERPROFILE no va con HOME. En Windows, Node lee ésa: los ganchos y los comandos escribirían en la casa real
+  assert.deepStrictEqual(s.env, { HOME: '/lab/casa', USERPROFILE: '/lab/casa', TYCON_GUIDES_DIR: '/lab/arnes', TYCON_EVAL_SANDBOX: '1' });
   const cmd = s.hooks.PreToolUse[0].hooks[0].command;
-  assert.match(cmd, /HOME='\/lab\/casa'/);
+  assert.match(cmd, /^HOME='\/lab\/casa' USERPROFILE='\/lab\/casa' /);
+  const conCasa = R.ambienteDelAgente([], { HOME: home, USERPROFILE: home }, { casa: '/lab/casa' });
+  assert.deepStrictEqual([conCasa.HOME, conCasa.USERPROFILE], ['/lab/casa', '/lab/casa'], 'el agente con el token tampoco ve la casa real');
   assert.match(cmd, /TYCON_TOY_SWITCH='off'/);
   assert.match(cmd, /TYCON_GUIDES_DIR='\/lab\/arnes'/);
   assert.match(cmd, /'\/lab\/arnes\/scripts\/hooks\/juguete-guard\.js'/);

@@ -23,7 +23,6 @@
     "scripts/tests/bmad-notice.test.js",
     "scripts/tests/bmad-switch.test.js",
     "scripts/tests/branch-approval.test.js",
-    "scripts/tests/branch-guard-notice.test.sh",
     "scripts/tests/build-selftests.test.sh",
     "scripts/tests/card-intake.test.js",
     "scripts/tests/carry-night-results.test.js",

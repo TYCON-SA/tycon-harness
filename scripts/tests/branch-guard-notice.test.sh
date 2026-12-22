@@ -27,16 +27,20 @@ HOOK_DIR="$BASE/sin-repo/scripts/hooks"; mkdir -p "$HOOK_DIR" "$BASE/sin-repo/sc
 cp "$TCG/scripts/lib/clean-git-env.js" "$BASE/sin-repo/scripts/lib/"
 ( cd "$BASE/sin-repo" && git rev-parse --git-dir >/dev/null 2>&1 ) && { echo "❌ branch-guard-notice: ${BASE} quedó dentro de un repo"; exit 1; }
 
+# shellcheck disable=SC1091
+source "$TCG/scripts/tests/lib/fake-home.sh"
+# con_casa <home> <comando…>: el comando con HOME y USERPROFILE en <home> (Windows lee la segunda), sin cambiar las de acá
+con_casa() { ( fake_home_create "$1" && shift && "$@" ); }
 # el aviso, como lo corre el arranque, con un HOME de juguete
 notice() { # notice <home>
-  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE HOME="$1" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  con_casa "$1" env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     node "$HOOK_DIR/branch-guard-notice.js"
 }
 # corre, en orden, las líneas `git -C …` del consejo; devuelve el primer exit code distinto de 0
 run_advice() { # run_advice <home> <salida del aviso>
   local line rc=0
   while IFS= read -r line; do
-    env HOME="$1" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null bash -c "$line" >/dev/null 2>&1 || { rc=$?; break; }
+    con_casa "$1" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null bash -c "$line" >/dev/null 2>&1 || { rc=$?; break; }
   done < <(sed -n 's/^  \(git -C .*\)$/\1/p' <<<"$2")
   return "$rc"
 }
@@ -285,7 +289,7 @@ first_update() { # first_update <home>
 }
 # el aviso del PROPIO clon, por el enlace estable, como lo llama la línea de arranque
 notice_at() { # notice_at <home>
-  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR HOME="$1" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  con_casa "$1" env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     node "$1/.claude/tycon-harness/scripts/hooks/branch-guard-notice.js"
 }
 # corre la línea «Volver: git -C …» del aviso tal cual; sin esa línea, falla
@@ -605,7 +609,7 @@ RDIR="$BASE/sin-repo-lib/scripts"; mkdir -p "$RDIR/hooks" "$RDIR/lib"
 cp "$TCG/scripts/hooks/branch-guard-notice.js" "$RDIR/hooks/"; cp "$TCG/scripts/lib/legacy-names.js" "$TCG/scripts/lib/clean-git-env.js" "$RDIR/lib/"
 printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [ { "kind": "env", "old": "%s", "new": "TYCON_TODAY", "batch": "lab" }, %s ] }\n' "$HOY_VIEJA" "$RENTRIES" > "$RMAP"
 usos "$U_ENV"
-out="$(env -u TYCON_TODAY "$HOY_VIEJA=2026-11-21" TYCON_LEGACY_NAMES_MAP="$RMAP" HOME="$RH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$RDIR/hooks/branch-guard-notice.js")"
+out="$(con_casa "$RH" env -u TYCON_TODAY "$HOY_VIEJA=2026-11-21" TYCON_LEGACY_NAMES_MAP="$RMAP" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$RDIR/hooks/branch-guard-notice.js")"
 grep -q 'TYCON_NO_LAB_OLD' <<<"$out" && ok "T57 el día con el nombre viejo de la variable sigue valiendo (por la biblioteca de nombres viejos)" || bad "T57 día con el nombre viejo: «${out}»"
 
 # ═══ T36 · las tres formas de máquina, al día: ni «atrasado» ni «fuera de main» ═════════════════
@@ -665,7 +669,7 @@ PW_BIN="$BASE/con-pwsh"; mkdir -p "$PW_BIN"; printf '#!/bin/sh\nexit 0\n' > "$PW
 # lo que Windows no puede ejecutar no cuenta: una carpeta llamada pwsh.exe, o un `pwsh` sin extensión
 PW_FAKE="$BASE/pwsh-falso"; mkdir -p "$PW_FAKE/pwsh.exe"; printf 'x\n' > "$PW_FAKE/pwsh"
 pw_notice() { # pw_notice <home> <PATH> [plataforma]: el hook con un PATH dado y, si se pide, Windows simulado
-  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE HOME="$1" PATH="$2" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  con_casa "$1" env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE PATH="$2" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     ${3:+TYCON_BRANCH_GUARD_PLATFORM=$3} "$NODE_BIN" "$HOOK_DIR/branch-guard-notice.js"
 }
 H="$BASE/h-pw"; mkdir -p "$H/.claude"
@@ -692,16 +696,16 @@ else bad "T12 con un pwsh que Windows no ejecuta calló: «${o7}»"; fi
 # arreglo; sano, calla. 🔴 Falla con: el aviso sin bareCloneLines (el clon pelado pasa callado, y las sesiones leen
 # archivos viejos)
 BH="$BASE/h-pelado"; BC="$BASE/clon-pelado"; mkdir -p "$BH/.tycon" "$BC"
-env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
   git -C "$BC" init -q -b main >/dev/null 2>&1
 printf '{"paths":{"maintained":"%s"}}\n' "$BC" > "$BH/.tycon/config.json"
 bare_notice() {
-  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u TYCON_HOME -u TYCON_BRANCH_GUARD HOME="$BH" \
+  con_casa "$BH" env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u TYCON_HOME -u TYCON_BRANCH_GUARD \
     TYCON_MAINTAINERS_SYNC=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$TCG/scripts/hooks/branch-guard-notice.js" 2>/dev/null
 }
-env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare true
+env -u GIT_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare true
 o8="$(bare_notice)"
-env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare false
+env -u GIT_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare false
 o9="$(bare_notice)"
 if grep -q "el clon $BC quedó pelado" <<<"$o8" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
   ok "T14 el clon mantenido pelado se avisa con su arreglo; sano, calla"
