@@ -53,6 +53,7 @@ function conAz(m, pedidos = []) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   return {
     fix,
@@ -435,6 +436,7 @@ test('AdoList_AuthorAndCiRunning @story-8.85 @ac-16', async () => {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   const r = await listar(m, AZ);
   assert.strictEqual(r.ok, true, JSON.stringify(r));
@@ -682,6 +684,7 @@ function nocheAzure() {
   const az = path.join(d, 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const home = path.join(d, 'casa');
   fs.mkdirSync(home);
   return { d, fix, env: { PATH: process.env.PATH, HOME: home, FIXAZ: fix, TYCON_ADO_CMD: az } };
