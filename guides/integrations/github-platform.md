@@ -21,7 +21,7 @@ El conector vive en `integrations/github/`. Habla con GitHub por el `gh` de la m
 | la estimación | el campo numérico de un proyecto de GitHub, o un comentario «Estimación: 16 h (historia, versión 2)» |
 | el pedido de cambio | un pull request |
 | que entre solo | el auto-merge, o la cola de merge si la rama tiene una |
-| la CI | los controles de la punta: los check-runs y los estados de commit, de cada uno el más nuevo |
+| la CI | los controles de la punta: los check-runs y los estados de commit, de cada uno el más nuevo. Una ejecución lanzada a mano (`workflow_dispatch`) no cuenta |
 | la cola | las ejecuciones de Actions esperando o en curso en los repos del equipo |
 
 Lo que un issue no tiene (la prioridad, un campo propio, el Epic padre) no se carga en silencio: el paso lo recibe como

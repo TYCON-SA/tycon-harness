@@ -457,7 +457,7 @@ function diferencia(antes, despues) {
 const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
 const LIB = path.join(SCRIPTS, 'lib');
 // el texto del freno de escrituras: el despachador y sus partes (lib/bash-gate-*.js)
-const textoDelFreno = () => require(path.join(RAIZ_ARNES, 'scripts', 'ci', 'control-size.js')).textoDelFreno(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+const textoDelFreno = () => require(path.join(RAIZ_ARNES, 'scripts', 'tests', 'lib', 'bash-gate-text.js')).bashGateText(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 /** Los módulos de la partición que hay hoy: `lib/marker-*.js` (sin marker-command.js, que ya existía y es otra cosa). */
 const modulosDeLaParticion = (lib = LIB) => {
   try { return fs.readdirSync(lib).filter((f) => /^marker-.+\.js$/.test(f) && f !== 'marker-command.js').sort(); } catch { return []; }

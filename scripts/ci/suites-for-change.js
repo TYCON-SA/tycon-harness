@@ -152,11 +152,12 @@ function nightlyMeasured(file, now = Date.now()) {
 // deja pasar: el pipeline (también el de la CI pública, que elige las pruebas del pedido público), el instalador
 // (también el del freno de producción), el portón de CI y la regla con que elige las carpetas, o los ganchos de git.
 const DIRECT_RUNS_ALL = /^(pipelines\/|scripts\/setup\/|\.githooks\/)|^\.github\/workflows\/ci\.yml$|(^|\/)install-tycon-hooks\.[^/]+$|(^|\/)tycon-ci-gate\.js$|^scripts\/production\/install-guard\.[^/]+$|^skills\/tycon-pipeline\/scripts\/lib\/touched-files\.js$/;
-// Los YAML de `pipelines/` que no eligen ni corren las pruebas de un pedido, ni lo dejan pasar: los nocturnos, el de
-// Windows (se lanza a mano sobre una rama), el de los índices (corre al empujar a main) y los de operaciones. Siguen la
-// regla común: corren las suites que los nombran. La lista es la de los que NO, cerrada: un YAML que no está acá (el de
-// la validación del pedido, el pre-commit que exige la política de rama, las plantillas, uno nuevo) corre todo.
-const DIRECT_PIPELINE_OWN_SUITES = /^pipelines\/(operations\/|azure-pipelines(-(banco|dependencias|indices|public-leak-check|tablero|vigilante|windows))?\.yml$)/;
+// Los YAML de `pipelines/` que no eligen ni corren las pruebas de un pedido, ni lo dejan pasar: los nocturnos, el
+// semanal de las sondas de comportamiento, el de Windows (se lanza a mano sobre una rama), el de los índices (corre al
+// empujar a main) y los de operaciones. Siguen la regla común: corren las suites que los nombran. La lista es la de los
+// que NO, cerrada: un YAML que no está acá (el de la validación del pedido, el pre-commit que exige la política de rama,
+// las plantillas, uno nuevo) corre todo.
+const DIRECT_PIPELINE_OWN_SUITES = /^pipelines\/(operations\/|azure-pipelines(-(banco|comportamiento|dependencias|indices|public-leak-check|tablero|vigilante|windows))?\.yml$)/;
 const runsAllDirect = (f) => DIRECT_RUNS_ALL.test(f) && !DIRECT_PIPELINE_OWN_SUITES.test(f);
 // el código de una suite que nombra la carpeta `pipelines` (`pipelines/…` o `'pipelines'` armado con path.join)
 const WALKS_PIPELINES = /(^|[^A-Za-z0-9_-])pipelines(\/|['"`])/;

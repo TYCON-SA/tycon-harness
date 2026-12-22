@@ -144,16 +144,25 @@ test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa
   ]);
   const arranco = path.join(cut.repo, 'scripts', 'tests', 'b.test.sh.arranco');
   const fc = path.join(cut.root, 'times.jsonl');
+  // En Windows node no le puede mandar una señal a otro proceso (kill lo termina de golpe y el corredor no anota): ahí se
+  // corta por la otra vía del corredor, la del portón que lo lanzó y desaparece (TYCON_GATE_PROCESS). En Mac, la señal.
+  const WIN = process.platform === 'win32';
+  const porton = WIN ? spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true }) : null;
   const child = spawn(process.execPath, [RUNNER, cut.repo, path.join(cut.root, 'out.json'), '--skills', cut.skills],
-    { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    // con la marca del portón el corredor se anota en la fila de turnos de la máquina: en una casa de prueba, no en la real
+    { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2', ...(porton ? { TYCON_GATE_PROCESS: String(porton.pid), HOME: cut.root, USERPROFILE: cut.root } : {}) }),
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
   const cerrado = new Promise((resolve) => child.on('close', resolve));
   const hasta = Date.now() + 60000;   // stable-data: plazo de la espera; ninguna fecha entra al resultado
   while (!(/ok\s+a\.test\.js/.test(out) && fs.existsSync(arranco)) && child.exitCode === null && Date.now() < hasta) await new Promise((r) => setTimeout(r, 50));
-  child.kill('SIGINT');
+  const corte = Date.now();   // stable-data: plazo del corte; ninguna fecha entra al resultado
+  if (porton) porton.kill(); else child.kill('SIGINT');
   await cerrado;
+  // 🔴 el corte mata las suites que corren: si no, el corredor espera los 30 s de b.test.sh (el portón se mira cada 2 s)
+  assert.ok(Date.now() - corte < 15000, `el corredor tardó ${Date.now() - corte} ms en cerrar después del corte:\n${out}`);
   assert.ok(fs.existsSync(fc), `la cortada no anotó nada:\n${out}`);
   const [e] = lines(fc);
   assert.equal(e.cortada, true, out);
@@ -213,6 +222,8 @@ function portablesToy() {
   // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
   fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
+  // en Windows las portables buscan el bash de Git con esta pieza (no carga otras del arnés)
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'git-bash.js'), path.join(root, 'scripts', 'lib', 'git-bash.js'));
   fs.symlinkSync(path.join(ROOT, 'skills'), path.join(root, 'skills'));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [
     { raiz: 'arnes', ruta: 'tests/p1.test.js', requiere: [] },
