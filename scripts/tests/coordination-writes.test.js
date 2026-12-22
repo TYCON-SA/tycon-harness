@@ -37,8 +37,8 @@ function conEnv(vars, fn) {
 }
 
 /** La casa de juguete: un repo `acme`, su worktree, la copia instalada del arnés con un enlace a ella, y notas fuera. */
-function casaNueva(t) {
-  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coord-writes-')));
+function casaNueva(t, base = os.tmpdir()) {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(base, 'coord-writes-')));
   t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
   const casa = path.join(raiz, 'casa');
   const estado = stateDir(casa);
@@ -581,4 +581,114 @@ test('T16 Coordinadora_SigueElCdDelComando @T-1048', (t) => {
     `cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
     `echo hola; cd ${toy.arnes}; echo x > a.txt`,
   ]) assert.ok(negada(consola(toy, cmd, COORD, toy.notas)), cmd);
+});
+
+// El freno de escrituras con el click del dueño: lo que el comando dispara entero, antes de pedir el cuadro o gastar el click
+const CLICK_DE_PRUEBA = { pid: 4242, inicio: 'jue 21 nov 10:00' };
+const sinClick = () => ({ ok: false, motivo: 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar' });
+const conClick = (id) => () => ({ ok: true, aprobacion: { id }, via: 'click' });
+const clickUsado = (toy, id) => fs.existsSync(path.join(toy.estado, 'owner-approvals', 'usadas', id));
+const CONSTANCIA_A_MANO = /constancia de cambio de control no se escribe a mano/;
+// la que se lleva una constancia sin commitear la frena otra regla, antes: cualquiera de las dos vale
+const FRENA_LA_CONSTANCIA = /constancia de cambio de control no se escribe a mano|CONSTANCIA SIN COMMITEAR/;
+// La carpeta temporal del sistema ya está exenta (lo que cae ahí no es un repo): la casa de las pruebas de la Papelera
+// vive en otra, y la del sistema apunta, durante la prueba, a una carpeta suya. Sin una así, esas pruebas no se corren
+const FUERA_DE_LA_TEMPORAL = (() => {
+  if (process.platform === 'win32') return os.tmpdir();
+  try { fs.accessSync('/var/tmp', fs.constants.W_OK); return '/var/tmp'; } catch (_) { return null; }
+})();
+// casa-de-prueba: la casa de juguete de casaNueva (mkdtemp, sin nada de la máquina); el freno busca la Papelera en HOME
+const conElClick = (toy, cmd, buscar, sid = COORD) => conEnv({ ...SOLO_ESTE, HOME: toy.casa, USERPROFILE: toy.casa, ...(toy.tmp ? { TMPDIR: toy.tmp, TMP: toy.tmp, TEMP: toy.tmp } : {}) }, () => BASH.handle(
+  { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: cmd }, cwd: toy.raiz },
+  { ...opts(toy), casa: toy.casa, buscarAprobacion: buscar, herramienta: CLICK_DE_PRUEBA }));
+
+// 🔴 Falla con: un comando que el freno para por dos motivos, uno que se destraba con el click del dueño y otro que no, y
+//    que pide el cuadro o gasta el click antes de decir el otro: el dueño clickea y el comando sigue frenado.
+test('T17 Coordinadora_DosMotivos_DiceElQueNoSeFirmaYNoGastaElClick @T-1957', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  fs.writeFileSync(path.join(toy.notas, 'c.json'), '{}\n');
+  const dos = 'cp notas/c.json acme/.github/control-changes/c.json';
+  const sin = conElClick(toy, dos, sinClick);
+  assert.ok(sin && sin.block, 'frena');
+  assert.match(sin.block, CONSTANCIA_A_MANO);
+  assert.ok(!sin.block.includes('Pregunta:'), `no pide el cuadro: el click no lo destrabaría\n${sin.block}`);
+  const con = conElClick(toy, dos, conClick('click-dos'));
+  assert.ok(con && con.block, 'con el click, frena igual por la constancia');
+  assert.match(con.block, CONSTANCIA_A_MANO);
+  assert.ok(!clickUsado(toy, 'click-dos'), 'el click no se gastó');
+  // con un solo motivo, el de la coordinadora, el mismo click se gasta una vez
+  const uno = 'cp notas/c.json acme/guias/c.json';
+  assert.strictEqual(conElClick(toy, uno, conClick('click-dos')), null, 'con el click, pasa');
+  assert.ok(clickUsado(toy, 'click-dos'), 'el click quedó usado');
+  assert.ok(negada(conElClick(toy, uno, conClick('click-dos'))), 'el mismo click, otra vez: se niega');
+});
+
+/** La casa de juguete fuera de la carpeta temporal del sistema, con la suya propia. */
+function casaFueraDeLaTemporal(t) {
+  const toy = casaNueva(t, FUERA_DE_LA_TEMPORAL);
+  toy.tmp = path.join(toy.raiz, 'tmp');
+  fs.mkdirSync(toy.tmp);
+  return toy;
+}
+
+/** Una copia de trabajo en la Papelera de la casa de juguete, con una constancia commiteada. */
+function copiaEnLaPapelera(toy) {
+  const copia = path.join(toy.casa, '.Trash', 'acme--wt');
+  fs.mkdirSync(path.join(copia, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'a.json'), '{"a":1}\n');
+  const env = { ...process.env, HOME: toy.casa, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(toy.casa, 'gitconfig') };
+  const git = (...a) => {
+    const r = require('child_process').spawnSync('git', ['-C', copia, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${path.join(toy.casa, 'sin-ganchos')}`, ...a], { encoding: 'utf8', windowsHide: true, env });
+    assert.strictEqual(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+  };
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'inicial');
+  return copia;
+}
+
+// 🔴 Falla con: una copia de trabajo que vuelve entera desde la Papelera a un lugar fuera de los repos, con las
+//    constancias que git ya conoce, frenada como si las escribiera a mano: el click del dueño no la destrababa.
+test('T18 CarpetaQueVuelveDeLaPapelera_ConLasConstanciasDeGit_SeFirma @T-1957', { skip: !FUERA_DE_LA_TEMPORAL && 'sin una carpeta fuera de la temporal' }, (t) => {
+  const toy = casaFueraDeLaTemporal(t);
+  designar(toy);
+  const copia = copiaEnLaPapelera(toy);
+  const vuelve = `mv ${copia} ${toy.raiz}/`;
+  // otra sesión: pasa sin nada
+  assert.strictEqual(conElClick(toy, vuelve, sinClick, OTRA), null, 'otra sesión, pasa');
+  // la coordinadora: es su regla la que pide el click, y con él pasa y lo gasta
+  const sin = conElClick(toy, vuelve, sinClick);
+  assert.ok(negada(sin) && sin.block.includes('Pregunta:'), sin && sin.block);
+  assert.strictEqual(conElClick(toy, vuelve, conClick('click-vuelve')), null, 'con el click, pasa');
+  assert.ok(clickUsado(toy, 'click-vuelve'), 'el click quedó usado');
+});
+
+// 🔴 Falla con: una copia en la Papelera que trae una constancia distinta de la que git conoce, o que vuelve adentro de
+//    un repo, devuelta sin frenar: volver no es una forma de escribir una constancia.
+test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Frena @T-1957', { skip: !FUERA_DE_LA_TEMPORAL && 'sin una carpeta fuera de la temporal' }, (t) => {
+  const toy = casaFueraDeLaTemporal(t);
+  designar(toy);
+  const copia = copiaEnLaPapelera(toy);
+  // adentro de un repo
+  const adentro = conElClick(toy, `mv ${copia} acme/`, conClick('click-adentro'), OTRA);
+  assert.ok(adentro && adentro.block && CONSTANCIA_A_MANO.test(adentro.block), adentro && adentro.block);
+  // una constancia cambiada u otra nueva
+  for (const [archivo, texto] of [['a.json', '{"a":2}\n'], ['b.json', '{}\n']]) {
+    const ruta = path.join(copia, '.github', 'control-changes', archivo);
+    const antes = fs.existsSync(ruta) ? fs.readFileSync(ruta, 'utf8') : null;
+    fs.writeFileSync(ruta, texto);
+    for (const sid of [OTRA, COORD]) {
+      const r = conElClick(toy, `mv ${copia} ${toy.raiz}/`, conClick(`click-${archivo}`), sid);
+      assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${archivo} ${sid}: ${r && r.block}`);
+      assert.ok(!clickUsado(toy, `click-${archivo}`), 'el click no se gastó');
+    }
+    if (antes == null) fs.rmSync(ruta); else fs.writeFileSync(ruta, antes);
+  }
+  // una que git ignora tampoco es una que git conoce
+  fs.writeFileSync(path.join(copia, '.gitignore'), 'c.json\n');
+  fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'c.json'), '{}\n');
+  const ignorada = conElClick(toy, `mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  assert.ok(ignorada && ignorada.block && FRENA_LA_CONSTANCIA.test(ignorada.block), ignorada && ignorada.block);
 });

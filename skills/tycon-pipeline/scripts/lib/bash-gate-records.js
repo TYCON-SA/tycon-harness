@@ -117,6 +117,53 @@ function parcheNombraConstancia(texto, isControlApproval, { directorios = [], so
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
 
 /**
+ * ¿Una copia de trabajo que vuelve entera desde la Papelera, a un lugar que no existe y no está dentro de un repo, con
+ * cada constancia que trae idéntica a la del último commit de esa copia? Así no escribe ninguna: trae las que git ya
+ * conoce. Una cambiada, nueva, ignorada por git, un enlace, o una copia que git no puede leer: no.
+ */
+function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias) {
+  const casa = process.env.HOME || os.homedir();
+  const o = path.resolve(String(origen));
+  if (![path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => o.startsWith(p + path.sep))) return false;
+  if (fs.existsSync(lugar) || dentroDeUnRepo(lugar) || !fs.existsSync(path.join(o, '.git')) || !constancias || !constancias.length) return false;
+  // los archivos que trae, también los de adentro de una carpeta de constancias
+  const archivos = [];
+  const pendientes = [...constancias];
+  while (pendientes.length) {
+    const rel = pendientes.shift();
+    let st;
+    try { st = fs.lstatSync(path.join(o, rel)); } catch (_) { return false; }
+    if (st.isDirectory()) {
+      let hijos;
+      try { hijos = fs.readdirSync(path.join(o, rel)); } catch (_) { return false; }
+      pendientes.push(...hijos.map((h) => path.join(rel, h)));
+    } else if (st.isFile()) archivos.push(rel);
+    else return false;
+    if (archivos.length + pendientes.length > 5000) return false;
+  }
+  if (!archivos.length) return false;
+  // lo que tiene el último commit, sin dejar que la configuración de esa copia corra nada
+  const env = { ...process.env };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']) delete env[k];
+  const r = require('child_process').spawnSync('git', ['--literal-pathspecs', '-C', o, '-c', 'core.fsmonitor=false', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--',
+    ...archivos.map((a) => a.split(path.sep).join('/'))], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env });
+  if (r.error || r.status !== 0) return false;
+  const deGit = new Map();
+  for (const e of String(r.stdout).split('\0')) {
+    const m = /^\d+ blob ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
+    if (m) deGit.set(m[2], m[1]);
+  }
+  return archivos.every((rel) => {
+    const id = deGit.get(rel.split(path.sep).join('/'));
+    if (!id) return false;
+    let datos;
+    try { datos = fs.readFileSync(path.join(o, rel)); } catch (_) { return false; }
+    const hash = require('crypto').createHash(id.length === 64 ? 'sha256' : 'sha1');
+    return hash.update(`blob ${datos.length}\0`).update(datos).digest('hex') === id;
+  });
+}
+
+/**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
  * movimiento o un enlace (`cp`, `git mv`, `install`, `rsync`, `ditto`, `scp`, `ln`) en su destino (el último argumento o
  * el de `-t`), también adentro de lo que copia una carpeta entera; lo que se repone desde otra rama (`git checkout <ref>
@@ -622,6 +669,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         // escribe una constancia. Un `..` que sale de ellas se resuelve antes (bash-gate-folders.js)
         if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
+        // una copia de trabajo que vuelve entera desde la Papelera con las constancias que git ya conoce no escribe ninguna
+        if (c === 'mv' && !adentro && vuelveDeLaPapelera(abs(o), lugar, dentroDeUnRepo, hallados)) continue;
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }
           continue;
@@ -1069,8 +1118,8 @@ function coordinadoraPorConsola(event, opts = {}) {
   };
   return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'coordination-writes.js')).judge({
     sessionId: event.session_id, files: archivos, home: opts.home, stateDir: opts.stateDir, installedRoots: opts.installedRoots,
-    // con el click del dueño a este comando exacto, pasa una vez
-    comando: original, cwd: baseCwd, casa: opts.casa, buscar: opts.buscarAprobacion, herramienta: opts.herramienta,
+    // con el click del dueño a este comando exacto, pasa una vez: el freno lo gasta cuando el comando entero pasa
+    comando: original, cwd: baseCwd, casa: opts.casa, buscar: opts.buscarAprobacion, herramienta: opts.herramienta, diferir: true,
   });
 }
 
