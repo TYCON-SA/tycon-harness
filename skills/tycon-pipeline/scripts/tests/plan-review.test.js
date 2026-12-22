@@ -164,10 +164,13 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
     if (PR().cuartaVuelta({ estado, destino: DESTINO, marker: JSON.parse(lab.leer(DESTINO)) }).falta) PR().anotarRespuesta({ estado, sesion: DESTINO, kind: 'plan', choice: 'review', quien: 'la persona de la prueba', via: 'click', ahora: Date.now() + 1 });
   };
   lab.constancia = (lanza = COORD) => path.join(estado, 'plan-review', lanza, `${DESTINO}.json`);
-  /** El pedido de la ventana, como lo arma el freno ante el comando de ses-coord (con la delegación concedida o no). */
+  /**
+   * El pedido de la ventana, como lo arma el freno ante el comando de ses-coord (con la delegación concedida o no). El
+   * árbol del freno es de Mac, y la plataforma lo dice: en Windows se juzga con las reglas de Mac, como en la Mac.
+   */
   lab.pedir = (cmd, { delegada = false } = {}) => ow.decidir({
     evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: AHORA,
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: home, ahora: AHORA,
     delegacion: delegada ? () => ({ ok: true, maquina: HUELLA }) : () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
   // la ruta de marker.js entre comillas, como en un comando de verdad: sin ellas, en Windows bash se come cada «\»
   lab.comando = (args) => `node '${MARKER}' ${args.map(comillas).join(' ')}`;
@@ -1006,7 +1009,7 @@ test('Aprobado_ParaOtraSesion_NoFirmaElPlanDeLaPestana', (t) => {
   aprobadoDelDueno(lab, `Firma plan-approval, sesión ses-otra. ¿Lo aprobás?\n\n${plan}`);
   const cmd = lab.comando(['complete-step', 'approve-plan', '--approved', 'el plan']);
   const p = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'bypassPermissions', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'la sesión que implementa no se firma sola sin ventana' }), clasificar: () => null, comprobar: () => null });
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'la sesión que implementa no se firma sola sin ventana' }), clasificar: () => null, comprobar: () => null });
   assert.notStrictEqual(p.via, 'mensaje', p.texto);
 });
 
@@ -1133,10 +1136,10 @@ test('NoRegresion_PersonaYOtrasFirmas (T19) @story-1.29 @ac-19 @ac-20', (t) => {
   const casa = lab.home;
   const cmd = `node '${MARKER}' compare-waiver --story 9.9 --command test-x --reason probado --for-session ${DESTINO}`;
   const pedido = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true, maquina: HUELLA }), clasificar: () => null });
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true, maquina: HUELLA }), clasificar: () => null });
   assert.strictEqual(pedido.decision, 'allow');
   // el guion pasa su control previo; acá deja pasar
-  const e = ow.exigir({ firma: 'compare-waiver', argv: [MARKER, 'compare-waiver', '--story', '9.9', '--command', 'test-x', '--reason', 'probado', '--for-session', DESTINO], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: COORD, antes: () => null });
+  const e = ow.exigir({ firma: 'compare-waiver', argv: [MARKER, 'compare-waiver', '--story', '9.9', '--command', 'test-x', '--reason', 'probado', '--for-session', DESTINO], pid: 301, arbol: arbolDelGuion(casa, cmd, 'darwin'), plataforma: 'darwin', casa, ahora: AHORA + 60000, propia: COORD, antes: () => null });
   assert.deepStrictEqual([e.codigo, e.via], [0, 'delegacion']);
 });
 
