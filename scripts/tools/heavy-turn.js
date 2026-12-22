@@ -778,8 +778,14 @@ const reserveFile = (home) => path.join(coordDir(home), 'suite-reserve.json');
 const safeSid = (sid) => String(sid).replace(/[/\\]/g, '_');
 const sessionAlive = (home, sid) => { const s = sid && sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(String(sid)); return Boolean(s && s.alive); };
 
-// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe.
-const writeWhole = (file, value) => writeAtomic(file, JSON.stringify(value));
+// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe. No usa writeAtomic: la oficina
+// vigila coordination/ e ignora second-turn-dip.json y los temporales que terminan en `.tmp`; el de writeAtomic no termina
+// así, y cada anotación con poca memoria dispararía una foto (T-1503).
+function writeWhole(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try { fs.writeFileSync(tmp, JSON.stringify(value)); fs.renameSync(tmp, file); } finally { try { fs.unlinkSync(tmp); } catch { /* ya renombrado */ } }
+}
 
 /**
  * La espera anotada de `sid` (`{ sid, what, at }`), o null. Una de más de TURN_MAX_MS ya no cuenta, y se borra; con

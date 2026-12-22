@@ -172,7 +172,6 @@ function saidShown(said, known) {
   return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX)}…` : t;
 }
 
-/** El ambiente de la casa de juguete: nada de la sesión salvo el PATH y el idioma. */
 /**
  * Corre el guion de un freno con el evento por la entrada; `{ status, stdout, stderr, error }` como spawnSync. Corre en
  * su propio grupo de procesos: al vencer el plazo se corta el grupo entero, no sólo el intérprete (un `sleep` o un `git`
