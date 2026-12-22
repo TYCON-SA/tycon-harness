@@ -58,12 +58,8 @@ const CASOS = {
       fs.writeFileSync(path.join(L.estado, 'coordination', 'opened.json'), '{roto');
       return L.correr(SESSION_CAP, bash('claude --bg x', L.dir));
     },
-    'no-pude-anotar': (L) => {
-      const coord = path.join(L.estado, 'coordination');
-      fs.mkdirSync(coord, { recursive: true });
-      fs.chmodSync(coord, 0o555);
-      return L.correr(SESSION_CAP, bash('claude --bg x', L.dir));
-    },
+    // la sesión no se puede anotar en opened.json: se niega escribir su temporal (en Windows, chmod no lo impedía)
+    'no-pude-anotar': (L) => L.correr(SESSION_CAP, bash('claude --bg x', L.dir), { extra: L.sinEscritura('opened\\.json\\.[0-9]+\\.tmp$') }),
   },
   'on-bash-write-gate.js': {
     'red-del-freno-caido-escribe-historia': (L) => [
