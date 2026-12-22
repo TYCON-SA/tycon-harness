@@ -417,7 +417,14 @@ else
     HOME="$HB" node "$AQUI/scripts/controls-bench/runner.js" --tool claude --only "$o" > "$TMP/banco-$o.out" 2>&1; r=$?
     linea="$(grep -E 'corridos' "$TMP/banco-$o.out" | tail -1)"
     # en Windows el resumen intercala «N rojos conocidos (known-gaps.json)»: la misma suposición pondría rojo a T19e
-    echo "$linea" | grep -E ' 0 rojos · ([0-9]+ rojos conocidos \(known-gaps\.json\) · )?0 NO MEDIDOS' >/dev/null && [ "$r" = "0" ] || res11="$res11 $o(rc=$r: $linea)"
+    if ! { echo "$linea" | grep -E ' 0 rojos · ([0-9]+ rojos conocidos \(known-gaps\.json\) · )?0 NO MEDIDOS' >/dev/null && [ "$r" = "0" ]; }; then
+      res11="$res11 $o(rc=$r: $linea)"
+      # los casos rojos con su motivo, para saber qué los pone en rojo en esa máquina; las rutas se tapan (la casa
+      # de la prueba y la de la máquina no dicen nada del caso)
+      echo "   T11 casos rojos del banco de $o:"
+      grep -E '^❌ ' "$TMP/banco-$o.out" | grep -v ' corridos · ' | head -40 \
+        | sed -E 's#(^|[ "(=])([A-Za-z]:)?[\\/][^ "|]*[\\/][^ "|]*#\1<ruta>#g' | cut -c1-300 | sed 's/^/     /'
+    fi
   done
   if [ -z "$res11" ]; then ok "T11 el banco de on-pre-commit, on-frontmatter-write y on-dod-evidence-guard sigue verde"
   else no "T11 banco:$res11"; fi

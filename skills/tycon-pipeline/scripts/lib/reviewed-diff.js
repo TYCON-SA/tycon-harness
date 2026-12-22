@@ -38,7 +38,8 @@ function dondeViveLaHistoria(storyPath) {
     const dir = path.dirname(storyPath);
     const [raiz, comun] = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel', '--git-common-dir'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim().split('\n');
-    return { storyRel: path.relative(real(raiz), real(storyPath)), repoCommon: path.resolve(dir, comun) };
+    // la ruta dentro del repo va con `/` en toda máquina: es la forma en que la comparan los que leen el registro
+    return { storyRel: slashPath(path.relative(real(raiz), real(storyPath))), repoCommon: path.resolve(dir, comun) };
   } catch (_e) {
     return {};
   }
