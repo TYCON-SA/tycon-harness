@@ -100,7 +100,10 @@ put "$INTERNO" scripts/publishing/allowlist.json '{ "packages": { "core": {
     { "glob": "scripts/herramienta-privada.sh", "reason": "una herramienta privada suelta en scripts/" } ] },
   "agent-skills": { "in": ["**"], "out": [] } } } }'
 cp "$RAIZ/scripts/tests/fixtures/layer-lab-table.json" "$INTERNO/scripts/publishing/replacements.json"
-g "$INTERNO" add -A; g "$INTERNO" commit -q -m 'interno v1'
+g "$INTERNO" add -A
+# en Windows git no ve el chmod (core.filemode=false) y guardaría 100644: el bit de ejecución se fija en git, de donde lo lee la capa
+printf '100755 %s 0\tscripts/herramienta-privada.sh\n' "$(g "$INTERNO" rev-parse :scripts/herramienta-privada.sh)" | g "$INTERNO" update-index --index-info
+g "$INTERNO" commit -q -m 'interno v1'
 C1="$(g "$INTERNO" rev-parse HEAD)"
 PRIVADOS="tasks/,.dashboard/,guides/guide-update-proposals.md,guides/despues-igual.md,guides/despues-distinto.md,scripts/herramienta-privada.sh"
 node "$TOY" --internal "$INTERNO" --out "$BASE/publico" --leave-out "$PRIVADOS" --transform scripts/tests/suites.json:suites-json >/dev/null \
