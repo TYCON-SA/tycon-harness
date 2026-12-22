@@ -2369,6 +2369,17 @@
       "requiere": []
     },
     {
+      "__nota": "T-1960 y T-1936: el freno de producción contesta siempre dentro de su reloj (con la carga simulada a 5, 10 y 30 veces); un guion negado con EPERM es «sin permiso de lectura».",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-answers-in-time.test.js",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "scripts/production/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
       "requiere": []
