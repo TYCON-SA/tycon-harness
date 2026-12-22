@@ -21,7 +21,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *
  * Sólo lee. La base y la punta llegan a git una sola vez, en `aSha`, detrás de `--end-of-options`; de ahí en más los
  * comandos reciben su sha, que git no puede tomar por una opción (`git diff --output=<archivo>` escribe). Tampoco corre los
- * programas de diff que declare la configuración del repo.
+ * programas que declare la configuración del repo (los de diff y el vigía de archivos).
  *
  *   detectar({ repo, base, punta }) → { estado: 'medido', base, punta, archivos, formas: [id], hallazgos: [{ forma, archivo, motivo }] }
  *                                    · { estado: 'no_medido', motivo }
@@ -62,19 +62,25 @@ function aExpresion(patron) {
     .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*')}$`);
 }
 
+// una referencia al índice (`:ruta`) lo lee, y al leerlo git corre el vigía de archivos que declare el repo
+const SIN_VIGIA = ['-c', 'core.fsmonitor=false'];
+
+/** El error de una lectura que git no terminó: `detectar` lo contesta como «no medido». */
+const sinMedir = (motivo) => Object.assign(new Error(motivo), { sinMedir: true });
+
 /**
  * El sha de una referencia, o `{ error }` con lo que dijo git. Lo que no es un sha solo (`^HEAD` sale con su `^`) no sirve
  * para comparar. `--end-of-options` lo entiende rev-parse desde git 2.30.
  */
 function aSha(repo, ref) {
-  const r = runGit(repo, ['rev-parse', '--verify', '--end-of-options', String(ref)]);
+  const r = runGit(repo, [...SIN_VIGIA, 'rev-parse', '--verify', '--end-of-options', String(ref)]);
   if (r.ok && /^[0-9a-f]{40,64}$/.test(r.out)) return { sha: r.out };
   return { error: r.err || 'no nombra un objeto del repo' };
 }
 
 /** Los archivos que cambian entre dos puntas, dadas por su sha: `[{ estado: 'A'|'M'|'D', archivo }]`, o `{ error }`. */
 function cambios(repo, base, punta) {
-  const r = runGit(repo, ['diff', '--name-status', '--no-renames', '-z', base, punta, '--']);
+  const r = runGit(repo, [...SIN_VIGIA, 'diff', '--name-status', '--no-renames', '-z', base, punta, '--']);
   if (!r.ok) return { error: `git diff ${base} ${punta} no corrió: ${r.err || r.status}` };
   const partes = r.raw.split('\0').filter((x) => x !== '');
   const out = [];
@@ -82,10 +88,10 @@ function cambios(repo, base, punta) {
   return { lista: out };
 }
 
-/** Los renglones agregados y sacados de un archivo entre dos puntas, sin el contexto. */
+/** Los renglones agregados y sacados de un archivo entre dos puntas, sin el contexto. Tira si git no contestó. */
 function renglones(repo, base, punta, archivo) {
-  const r = runGit(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-U0', base, punta, '--', archivo]);
-  if (!r.ok) return { error: `git diff de ${archivo} no corrió`, mas: [], menos: [] };
+  const r = runGit(repo, [...SIN_VIGIA, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '-U0', '--inter-hunk-context=0', base, punta, '--', archivo]);
+  if (!r.ok) throw sinMedir(`git diff de ${archivo} no corrió: ${r.err || r.status}`);
   // la cabecera del diff (`--- a/…`, `+++ b/…`) va antes del primer `@@`; después, un renglón que empieza con `--` es
   // contenido (sacar `--no-verify` de una lista)
   const trozos = [];
@@ -133,8 +139,12 @@ function netos(mas, menos) {
   return { mas: masNetos, menos: menosNetos, crudos: { mas, menos } };
 }
 
-/** El texto de un archivo en una punta, dada por su sha, o null si no está. */
-const mostrar = (repo, sha, archivo) => { const r = runGit(repo, ['show', '--no-textconv', `${sha}:${archivo}`]); return r.ok ? r.raw : null; };
+/** El texto de un archivo en una punta, dada por su sha, o null si no está. Tira si a git lo cortaron antes de contestar. */
+function mostrar(repo, sha, archivo) {
+  const r = runGit(repo, [...SIN_VIGIA, 'show', '--no-textconv', `${sha}:${archivo}`]);
+  if (r.status === null) throw sinMedir(`git show de ${archivo} no terminó${r.err ? `: ${r.err}` : ''}`);
+  return r.ok ? r.raw : null;
+}
 
 /** Los archivos de control del inventario de una punta que no está en el disco: sólo los que nombra (sin el cierre). */
 function controlesNombradosEn(repo, ref) {
@@ -221,7 +231,14 @@ function textoDelBanco(repo) {
  * archivos de la CI por clase, como los devuelve `archivosDeCi`) también; si no, salen de los conectores del repo. Una
  * regla con `ci_files` mira además los archivos de esa clase, y una con `except_ci_files` los deja afuera.
  */
-function detectar({ repo, base, punta = 'HEAD', lista = null, controles = null, banco = null, ci = null }) {
+function detectar(pedido) {
+  try { return medir(pedido); } catch (e) {
+    if (!e || !e.sinMedir) throw e;
+    return { estado: 'no_medido', motivo: e.message };
+  }
+}
+
+function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, banco = null, ci = null }) {
   if (!repo || !base) return { estado: 'no_medido', motivo: 'falta el repo o la base' };
   let formas;
   try { formas = lista || leerLista(); } catch (e) { return { estado: 'no_medido', motivo: `no pude leer la lista de las formas: ${e.message}` }; }
@@ -293,7 +310,7 @@ function detectar({ repo, base, punta = 'HEAD', lista = null, controles = null, 
         case 'old_test_verdict': {
           if (estado === 'A') break;
           const vieja = mostrar(repo, shaBase.sha, rel);
-          if (vieja == null) break;
+          if (vieja == null) throw sinMedir(`git show de ${rel} en la base no lo pudo leer`);
           const nombra = basesDeControl.filter((b) => vieja.includes(b));
           if (!nombra.length) break;
           if (estado === 'D') { if (vieja.split('\n').some(esVeredicto)) anota(`borra una prueba que mira el veredicto de ${nombra[0]}`); break; }

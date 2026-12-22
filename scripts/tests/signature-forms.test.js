@@ -300,3 +300,56 @@ test('T21 SignatureForms_TreeAndTagBase_StillMeasured — una base que es un ár
     assert.deepEqual([r.base, r.punta], [b, 'HEAD']);
   }
 });
+
+test('T22 SignatureForms_RepoConfigAndAttributes_DoNotHideTheChange — ni el color de la configuración ni un atributo que da el archivo por binario esconden los renglones, y una referencia al índice no corre el vigía de archivos', () => {
+  const rel = 'scripts/lib/sensitive-paths.json';
+  const { repo, base } = labRepo({ [rel]: '[\n  "a.js",\n  "b.js"\n]\n' }, (r) => {
+    write(r, rel, '[\n  "a.js"\n]\n');
+    write(r, '.gitattributes', '*.json -diff\n');
+  });
+  const medir = (b) => SF.detectar({ repo, base: b, punta: 'HEAD', controles: CONTROLS, banco: 'sensitive-paths.json', ci: CI });
+  assert.ok(formsOf(medir(base), rel).includes(1), 'con el atributo -diff');
+  git(repo, ['config', 'color.ui', 'always']);
+  assert.ok(formsOf(medir(base), rel).includes(1), 'con color.ui=always');
+  const antes = fs.readdirSync(repo).sort();
+  git(repo, ['config', 'core.fsmonitor', 'echo x > VIGIA; true']);
+  assert.equal(medir(`:${rel}`).estado, 'no_medido');
+  assert.deepEqual(fs.readdirSync(repo).sort(), antes, 'corrió el vigía de archivos del repo');
+});
+
+test('T23 SignatureForms_GitCutMidway_NotMeasured — si a git lo cortan leyendo un archivo, sale «no medido», no «no toca»', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de shell' : false }, () => {
+  const guard = 'scripts/tests/guard.test.js';
+  const { repo, base } = labRepo({ [guard]: '// guard.sh\nassert.equal(r.status, 2);\n' }, (r) => write(r, guard, '// guard.sh\nassert.equal(r.status, 0);\n'));
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8', env: process.env }).stdout.trim();
+  const bin = fs.mkdtempSync(path.join(labHome, 'bin-'));
+  const pathAntes = process.env.PATH;
+  try {
+    for (const cortado of ['show', '-U0']) {
+      fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${cortado} "*) kill -9 $$ ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+      process.env.PATH = `${bin}${path.delimiter}${pathAntes}`;
+      const r = SF.detectar({ repo, base, punta: 'HEAD', controles: CONTROLS, banco: '', ci: CI });
+      assert.equal(r.estado, 'no_medido', `git ${cortado} cortado`);
+      assert.ok(r.motivo.includes(guard), r.motivo);
+    }
+  } finally { process.env.PATH = pathAntes; }
+});
+
+test('T24 SignatureForms_MergedHunksOrMissingObject_NotHidden — la configuración que junta los trozos del diff no esconde un renglón que pasa de una lista a otra, y un archivo de la base que git no puede leer sale «no medido»', () => {
+  const rel = 'scripts/lib/rules.json';
+  const guard = 'scripts/tests/guard.test.js';
+  const { repo, base } = labRepo({
+    [rel]: '{\n  "deny": [\n    "foo",\n    "bar"\n  ],\n  "x": 1,\n  "y": 2,\n  "z": 3,\n  "allow": [\n    "baz"\n  ]\n}\n',
+    [guard]: '// guard.sh\nassert.equal(r.status, 2);\n',
+  }, (r) => {
+    write(r, rel, '{\n  "deny": [\n    "bar"\n  ],\n  "x": 1,\n  "y": 2,\n  "z": 3,\n  "allow": [\n    "foo",\n    "baz"\n  ]\n}\n');
+    write(r, guard, '// guard.sh\nassert.equal(r.status, 0);\n');
+  });
+  const medir = () => SF.detectar({ repo, base, punta: 'HEAD', controles: CONTROLS, banco: 'rules.json', ci: CI });
+  git(repo, ['config', 'diff.interHunkContext', '1000']);
+  assert.ok(formsOf(medir(), rel).includes(1), 'con diff.interHunkContext');
+  const blob = git(repo, ['rev-parse', `${base}:${guard}`]);
+  fs.rmSync(path.join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+  const r = medir();
+  assert.equal(r.estado, 'no_medido', JSON.stringify(r));
+  assert.ok(r.motivo.includes(guard), r.motivo);
+});
