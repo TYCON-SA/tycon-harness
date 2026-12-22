@@ -27,7 +27,8 @@ const COPIA = require('./lib/harness-copy.js').harnessCopy();
 fs.writeFileSync(path.join(COPIA, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
 const confirmadaSinClave = oa.coordinadoraConfirmada;
 oa.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: COPIA, ...o });
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// va dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-11-02T15:00:00.000Z');
 const antes = (min) => AHORA - min * 60000;
 

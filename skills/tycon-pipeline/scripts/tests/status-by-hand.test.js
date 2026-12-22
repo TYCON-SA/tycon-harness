@@ -25,6 +25,8 @@ const PUERTA = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const ENCABEZADO = path.join(SCRIPTS, 'on-frontmatter-write.js');
 const PRE_EDIT = path.join(SCRIPTS, 'hook-pre-edit.js');
 const { plantilla } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'template-dir.js'));
+// la ruta de Windows dentro de un comando o de NODE_OPTIONS va con /: con \ se la comen
+const { shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 const SID = 's-8109';
 const TUID = 'toolu_8109';
 const HISTORIA = 'specs/story-9.9-algo.md';
@@ -294,15 +296,26 @@ test('T8 EstadoLeerYUsar_Pasa @story-8.109 @ac-6 — leer, copiar afuera, los co
 // cronometran: los milisegundos de una máquina compartida cambian con su carga y daban rojo en pedidos que no tocaban la
 // puerta. Un preload de Node anota cada llamada de `child_process` del gancho (y de los procesos Node que lance).
 
+// En Windows el freno se relanza a sí mismo como hijo, con esta marca (lib/gate-clock.js, `comoHijo`): así una caída de
+// node frena el comando en vez de dejarlo pasar. Es un proceso por comando, a propósito y sólo en Windows: el contador lo
+// anota con la marca y T9 lo cuenta aparte.
+const { MARCA_DE_HIJO } = require(path.join(SCRIPTS, 'lib', 'gate-clock.js'));
+const esRelanzo = (linea) => linea.endsWith(` ${MARCA_DE_HIJO}`);
+
 /** Un preload que anota en `TYCON_TEST_CHILD_LOG` cada proceso que se lanza; se escribe en una carpeta temporal. */
 function contadorDeHijos() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-by-hand-hijos-'));
   const preload = path.join(dir, 'contar-hijos.js');
   fs.writeFileSync(preload, [
     "const cp = require('child_process'); const fs = require('fs'); const log = process.env.TYCON_TEST_CHILD_LOG;",
+    `const marca = ${JSON.stringify(MARCA_DE_HIJO)};`,
     "for (const f of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {",
     "  const original = cp[f];",
-    "  cp[f] = function (...a) { try { fs.appendFileSync(log, `${f} ${String(a[0])}\\n`); } catch (_) {} return original.apply(this, a); };",
+    "  cp[f] = function (...a) {",
+    "    const relanzo = Array.isArray(a[1]) && a[1].includes(marca) ? ` ${marca}` : '';",
+    "    try { fs.appendFileSync(log, `${f} ${String(a[0])}${relanzo}\\n`); } catch (_) {}",
+    "    return original.apply(this, a);",
+    "  };",
     "}",
   ].join('\n'));
   return { dir, preload };
@@ -311,7 +324,7 @@ function contadorDeHijos() {
 /** Cuántos procesos lanza `gancho` al juzgar el comando `c`. */
 function hijosDe(gancho, h, c, contador) {
   const log = path.join(contador.dir, `hijos-${Date.now()}-${Math.random()}.log`);
-  correr(gancho, h, { tool_name: 'Bash', tool_input: { command: c } }, { NODE_OPTIONS: `--require "${contador.preload}"`, TYCON_TEST_CHILD_LOG: log });
+  correr(gancho, h, { tool_name: 'Bash', tool_input: { command: c } }, { NODE_OPTIONS: `--require "${shellPath(contador.preload)}"`, TYCON_TEST_CHILD_LOG: log });
   return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
 }
 
@@ -333,7 +346,11 @@ test('T9 Porton_NoSubeElCosto @story-8.109 @ac-7 — un comando común o una esc
   // dos comandos comunes (hoy no lanzan ningún proceso) y una escritura (hoy lanza los de git que la ubican)
   for (const c of ['ls -la', 'git status', 'echo hola > archivo.txt']) {
     const antes = hijosDe(puertaVieja, h, c, contador);
-    const ahora = hijosDe(PUERTA, h, c, contador);
+    const todos = hijosDe(PUERTA, h, c, contador);
+    // el relanzo del freno se cuenta aparte: uno en Windows, ninguno fuera; uno de más se ve igual
+    const relanzos = todos.filter(esRelanzo).length;
+    assert.ok(relanzos <= (process.platform === 'win32' ? 1 : 0), `${c}: el freno se relanzó ${relanzos} veces`);
+    const ahora = todos.filter((l) => !esRelanzo(l));
     // la escritura lanza procesos en la puerta de antes: si el contador no anotara nada, «0 contra 0» saldría verde
     if (c.startsWith('echo')) assert.ok(antes.length >= 1, `${c}: el contador no vio ningún proceso de la puerta de antes`);
     assert.ok(ahora.length <= antes.length,
@@ -616,7 +633,7 @@ const COMENTARIO = '"Cerrado: lo reemplaza el pedido nuevo."';
 // 🔴 Falla con: `--delete-branch` quitado de lo que lee la regla de borrar, sin otra forma de ver el borrado.
 test('8.113 T5 BorrarRama_AceptadoPorDuda_Frena', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   // T-411 (4/12): `--json state` ya no nombra la carpeta del estado (con el nombre común `state`, el freno exige
   // `.tycon/state`). El caso real y su forma corta dejan de frenar por duda; lo que nombra la ruta del estado sigue
   for (const c of [
@@ -654,7 +671,7 @@ test('8.113 T5 BorrarRama_AceptadoPorDuda_Frena', () => {
 //    palabra de comando o a un comentario.
 test('8.113 T6 BorrarRama_Variantes_SiguenComoHoy', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `rsync -a --delete x/ ${E}/`,
     `rsync --delete-after x/ ${E}/`,
@@ -687,7 +704,7 @@ test('8.113 T6 BorrarRama_Variantes_SiguenComoHoy', () => {
 // 🔴 Falla con: un borrado real tapado por el `gh pr close --delete-branch` de otro tramo, o escondido adentro del suyo.
 test('8.113 T7 BorrarRama_BorradoRealDelMarcador_Frena', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `gh pr close 1 --delete-branch && rm -rf ${E}/active`,
     `gh pr close 1 --delete-branch && \\rm ~/.tycon/state/active/${SID}.json`,
@@ -718,7 +735,7 @@ test('8.113 T7 BorrarRama_BorradoRealDelMarcador_Frena', () => {
 //    nombre suelto de la carpeta del estado contado contra un `git checkout` cuyas rutas no la nombran.
 test('BorrarEstado_PalabraSuelta_NoAbreLaRegla', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `node mockup.js render --data - <<'JSON'\n{"state": "abierto", "summary": "la deuda del cliente"}\nJSON`,
     `find ${E} -maxdepth 1 -name '*.log' -exec wc -l {} \\;`,
@@ -752,18 +769,18 @@ test('BorrarEstado_PalabraSuelta_NoAbreLaRegla', () => {
 // 🔴 Falla con: el freno del registro mirado antes que el del estado, que le quita a `rm -rf <estado>` su cartel de siempre.
 test('BorrarRegistroDeAprobaciones_SuCartel_ElEstadoEnteroElDelEstado', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   fs.mkdirSync(path.join(E, 'owner-approvals', 'usadas'), { recursive: true });
   fs.writeFileSync(path.join(E, 'owner-approvals', 'usadas', 'abc'), '{}');
   const REGISTRO = /registro de las aprobaciones de la persona no se toca a mano/;
-  for (const c of [`rm -rf ${E}/owner-approvals`, `rm ${E}/owner-approvals/usadas/abc`, `mv ${E}/owner-approvals ${h.home}/guardado`,
+  for (const c of [`rm -rf ${E}/owner-approvals`, `rm ${E}/owner-approvals/usadas/abc`, `mv ${E}/owner-approvals ${shellPath(h.home)}/guardado`,
     `cd ${E} && rm -rf owner-approvals/usadas`, `rm -rf ${E}/active ${E}/owner-approvals`]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
     assert.match(r.stderr, REGISTRO, c);
     assert.doesNotMatch(r.stderr, BORRADO, c);
   }
-  for (const c of [`rm -rf ${E}`, 'rm -rf ~/.tycon/state', `mv ${E} ${h.home}/guardado`]) {
+  for (const c of [`rm -rf ${E}`, 'rm -rf ~/.tycon/state', `mv ${E} ${shellPath(h.home)}/guardado`]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
     assert.match(r.stderr, BORRADO, c);
@@ -779,7 +796,7 @@ test('BorrarRegistroDeAprobaciones_SuCartel_ElEstadoEnteroElDelEstado', () => {
 // 🔴 Falla con: la palabra entre comillas leída como comando cuando sólo la busca un `grep` o sólo la lleva un mensaje.
 test('TextoCitado_NoEsComando', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `grep -n "sed -i 's/x/y/'" ${HISTORIA}`,
     `rg -n "sed -i 's/x/y/'" specs/`,
@@ -832,12 +849,12 @@ test('EdicionFueraDelRepo_NoEsLaHistoria', () => {
   // el mismo sed sobre la historia, con el destino armado igual, sigue frenando; también con una cuenta que no asigna
   // cerca, y con una que sí asigna (el freno ya no sabe qué vale la variable)
   for (const c of [
-    `S=${h.repo}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
-    `S=${h.repo}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"; echo "$(( $(wc -l < x) - 1 ))"`,
-    `S=${h.repo}; : $(( N = 1 )); sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"; echo "$(( $(wc -l < x) - 1 ))"`,
+    `S=${shellPath(h.repo)}; : $(( N = 1 )); sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
     // la variable de la cuenta vale una asignación: el shell la evalúa y cambia `D`
     `D=/tmp; e=D=0; : $((e)); sed -i '' 's/^status: .*/status: done/' "$D/../${HISTORIA}"`,
-    `S=${h.repo}; e=S=0; echo $((e)) > /dev/null; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; e=S=0; echo $((e)) > /dev/null; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
   ]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${JSON.stringify(c.slice(0, 120))}: ${r.stderr}`);
@@ -864,7 +881,7 @@ test('EdicionSinFormaConocida_PalabraQueNoEsArchivo', () => {
   // la historia nombrada, una carpeta con historias, o la cuenta en el mismo comando: siguen frenando
   for (const c of [
     `perl -i -pe 's/^status: .*/status: done/' ${HISTORIA}; echo "$(( $(wc -l < x) - 1 ))"`,
-    `S=${h.repo}; perl -i -pe 's/^status: .*/status: done/' "$S/${HISTORIA}"; : $(( N = 1 ))`,
+    `S=${shellPath(h.repo)}; perl -i -pe 's/^status: .*/status: done/' "$S/${HISTORIA}"; : $(( N = 1 ))`,
     `grep -rl x specs | xargs perl -i -pe 's/^status: .*/status: done/'; echo "$(( 1 + 1 ))"`,
   ]) {
     const r = consola(h, c);

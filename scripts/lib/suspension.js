@@ -120,7 +120,9 @@ function nombreDelRepo(cwd) {
   // ellas un repo de producto diría que su origin es el del arnés
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
   env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = require('os').devNull;
+  // escrito así en los tres sistemas: git para Windows toma este texto por un archivo vacío, y no abre el `\\.\nul` de
+  // os.devNull (sale con 128, y la suspensión no regiría en ningún repo)
+  env.GIT_CONFIG_GLOBAL = '/dev/null';
   let url;
   try {
     url = execFileSync('git', ['-C', cwd, 'config', 'remote.origin.url'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 }).trim();

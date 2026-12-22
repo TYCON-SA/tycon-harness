@@ -41,6 +41,7 @@ process.stderr.write('gh de juguete: no sé contestar ' + a.join(' ') + '\\n'); 
 function mundo(t, estado, perfil = { pull_requests: { team_authors: ['cuenta-del-equipo', 'app/robot-del-equipo'] } }) {
   const d = carpeta(t, 'outside-');
   fs.writeFileSync(path.join(d, 'gh'), GH, { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(path.join(d, 'gh')); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   fs.writeFileSync(path.join(d, 'estado.json'), JSON.stringify(estado));
   const arbol = path.join(d, 'arbol');
   fs.mkdirSync(arbol);

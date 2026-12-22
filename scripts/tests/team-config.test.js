@@ -17,6 +17,8 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows la carpeta guardada puede venir con / y node la arma con \
+const { samePath } = require('./lib/path-forms.js');
 
 const TC = require(path.join(__dirname, '..', 'setup', 'harness', 'team-config.js'));
 
@@ -139,7 +141,8 @@ test('T4 Clone_AskedOnce_ValidatedAndSavedByTheCaller', async () => {
     assert.strictEqual(saved.length, 0, 'nada se guarda si la carpeta no sirve');
     const ok = (await api(p, 'clone', { target: 'repos', dir: `~/${path.basename(dir)}` })).json;
     assert.strictEqual(ok.ok, true, '~ se lee como la carpeta personal');
-    assert.deepStrictEqual(saved, [['paths.team', dir]]);
+    assert.deepStrictEqual(saved.map(([key]) => key), ['paths.team'], JSON.stringify(saved));
+    assert.ok(samePath(saved[0][1], dir), `guardó ${saved[0][1]}, esperaba ${dir}`);
     assert.strictEqual((await api(p, 'state')).json.targets[0].state, 'new');
     assert.strictEqual((await api(p, 'clone', { target: 'nada', dir })).status, 400, 'un archivo que no existe en la página');
   });

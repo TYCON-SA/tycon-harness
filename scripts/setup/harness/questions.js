@@ -264,10 +264,19 @@ const SHORT_WHAT = Object.freeze({
   full: 'todo lo de la mínima y los frenos de los repos que trabajan con el arnés',
 });
 
+// «¿está adentro de esta carpeta, y con qué tramo?» es la regla común de rutas del pipeline: con `/` o con `\`, y con
+// una letra de unidad en cualquier sistema. La copia fija del programa no trae las skills: ahí se compara como texto
+const relativeInside = (() => {
+  const lib = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  if (require('fs').existsSync(lib)) return require(lib).relativeInside;
+  return (root, p) => (p === root ? '' : (p.startsWith(root + path.sep) ? p.slice(root.length + 1).split(path.sep).join('/') : null));
+})();
+
 /** Una carpeta como se le dice a una persona: con `~` por su carpeta personal. */
 function homeRelative(dir, home) {
   if (!home || !dir) return dir;
-  return dir === home ? '~' : (dir.startsWith(home + path.sep) ? `~/${dir.slice(home.length + 1).split(path.sep).join('/')}` : dir);
+  const rel = relativeInside(home, dir);
+  return rel === null ? dir : (rel === '' ? '~' : `~/${rel}`);
 }
 
 /**

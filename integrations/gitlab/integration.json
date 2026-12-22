@@ -14,5 +14,6 @@
     "rules": {
       "host": { "name": "^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$", "flags": "", "nameHint": "el nombre del servidor, sin «https://» ni ruta (por ejemplo «gitlab.example.com»)" },
       "namespace": { "parts": "/", "partsHint": "el grupo y sus subgrupos separados por «/», sin «/» al principio ni al final y sin «//» (por ejemplo «grupo/subgrupo»)", "nameHint": "cada grupo lleva letras sin tilde, números, punto, guion o guion bajo, y no empieza con punto ni con guion (por ejemplo «grupo/subgrupo»)" }
-    } }
+    } },
+  "ciFiles": { "workflows": [".gitlab-ci.yml", ".gitlab/ci/**"] }
 }

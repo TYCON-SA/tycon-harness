@@ -291,8 +291,8 @@ en_registro "${T}" | grep rechazado >/dev/null && mal "T-E el rechazado quedó a
 subir "${T}" "${T}/no-hay-registro" "maq-a"
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" estado)" = "sin_corridas" ] && [ "$(pedidos "${T}/b")" = "0" ] || true
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" estado)" = "sin_corridas" ] && ok "T-E sin timing-history (máquina que nunca corrió el pipeline) → exit 0, sin_corridas" || mal "T-E sin timing-history rc=${RC} estado=$(campo "${T}" estado)"
-mkdir -p "${T}/cerrado"; chmod 000 "${T}/cerrado"
-subir "${T}" "${T}/cerrado" "maq-a"; chmod 755 "${T}/cerrado"
+mkdir -p "${T}/cerrado"; node "${RAIZ}/scripts/tests/lib/no-access.js" sin-lectura "${T}/cerrado"
+subir "${T}" "${T}/cerrado" "maq-a"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/cerrado"
 [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "sin_registro" ] && ok "T-E timing-history que existe y no se puede leer → sin_registro, exit 1" || mal "T-E registro ilegible rc=${RC} estado=$(campo "${T}" estado)"
 subir "${T}" "${T}/h" "..."
 [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "sin_maquina" ] && ok "T-E nombre de máquina que queda vacío → sin_maquina, exit 1" || mal "T-E sin máquina rc=${RC} estado=$(campo "${T}" estado)"
@@ -1467,14 +1467,13 @@ process.exit(r.folder.previous_runs_sha256 === null && r.folder.code_regenerated
 # 🔴 Atrapa: que cualquier error de lectura regenere el código y mude la máquina para siempre.
 T="${BASE}/t228-adv-ilegible"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg"; corrida "${T}/h" "9.1-2026-10-15T0900"; casa228 "${T}/casa" "${T}/clon"
 subir_base "${T}" "MacBook-Pro"; ANTES="$(codigo_de "${T}")"
-chmod 000 "${T}/casa/.claude/.tycon-pipeline/machine-code.json"
-if [ -r "${T}/casa/.claude/.tycon-pipeline/machine-code.json" ]; then echo "  SALTEADO — 2.28-adv machine-code.json ilegible: esta cuenta lee igual un archivo sin permisos (¿root?)"
-else
-  corrida "${T}/h" "9.2-2026-10-16T0900"; DIA=2026-10-16 subir_base "${T}" "MacBook-Pro"
-  chmod 644 "${T}/casa/.claude/.tycon-pipeline/machine-code.json"
-  [ "${RC}" -ne 0 ] && [ "$(codigo_de "${T}")" = "${ANTES}" ] && [ ! -f "${T}/b/blobs/corridas/${ANTES}/9.2-2026-10-16T0900.json" ] \
-    && ok "2.28-adv un machine-code.json que no se deja leer no se pisa: la pasada falla (rc=${RC}) y la carpeta sigue" || mal "2.28-adv ilegible: rc=${RC} antes ${ANTES} después $(codigo_de "${T}")"
-fi
+# La lectura se niega con el ayudante común, que no usa permisos: el archivo pasa a ser una carpeta con su nombre y
+# leerlo da EISDIR en los tres sistemas, también como root o con el privilegio de respaldo de Windows.
+node "${RAIZ}/scripts/tests/lib/no-access.js" sin-lectura "${T}/casa/.claude/.tycon-pipeline/machine-code.json"
+corrida "${T}/h" "9.2-2026-10-16T0900"; DIA=2026-10-16 subir_base "${T}" "MacBook-Pro"
+node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/casa/.claude/.tycon-pipeline/machine-code.json" 644
+[ "${RC}" -ne 0 ] && [ "$(codigo_de "${T}")" = "${ANTES}" ] && [ ! -f "${T}/b/blobs/corridas/${ANTES}/9.2-2026-10-16T0900.json" ] \
+  && ok "2.28-adv un machine-code.json que no se deja leer no se pisa: la pasada falla (rc=${RC}) y la carpeta sigue" || mal "2.28-adv ilegible: rc=${RC} antes ${ANTES} después $(codigo_de "${T}")"
 # El correo se lee como lo lee git: un comentario pegado al valor, comillas en el medio y una línea continuada.
 # 🔴 Atrapa: informar «dev@x.test#c», «dev@"x.test"» y «dev@x.\», tres correos que no existen.
 for caso in 'email=dev@x.test#c' 'email=dev@x.test;c' 'email = dev@"x.test"' 'email = dev@x.\\\ntest' 'email = "Dev@X.test" # comentario'; do

@@ -28,6 +28,7 @@ const RUNNER = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'ru
 const CLI = path.join(ROOT, 'scripts', 'tools', 'suite-times.js');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
 const lib = () => require(LIB);
+const NA = require('./lib/no-access.js');
 
 // Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
 const creadas = [];
@@ -109,16 +110,19 @@ test('T1 — fuera del portón el corredor no anota, y a sus suites les pasa TYC
   assert.equal(fs.readFileSync(path.join(t.repo, 'scripts', 'tests', 'a.test.js.env'), 'utf8'), 'off');
 });
 
-test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa; la ocupada no anota; la cortada anota lo que terminó', async () => {
+test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa; la ocupada no anota; la cortada anota lo que terminó', async (tt) => {
   // 🔴 mutación: que un registro roto cambie la salida de las suites; anotar la corrida que no arrancó; o, cortada, no
   //    anotar nada (o anotar la que estaba corriendo).
-  const t = toy([{ name: 'a.test.js', body: 'process.exit(0)' }]);
-  const ro = tmp('suite-times-ro-');
-  fs.chmodSync(ro, 0o500);
-  const r = runGate(t, { TYCON_SUITE_TIMES: path.join(ro, 'x', 'suite-times.jsonl') });
-  fs.chmodSync(ro, 0o700);
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /no pude anotar los tiempos/);
+  // negar escribir en una carpeta depende de los permisos: donde no frenan, esa parte no se mide y las otras sí
+  if (NA.frenan()) {
+    const t = toy([{ name: 'a.test.js', body: 'process.exit(0)' }]);
+    const ro = tmp('suite-times-ro-');
+    NA.sinEscritura(ro);
+    const r = runGate(t, { TYCON_SUITE_TIMES: path.join(ro, 'x', 'suite-times.jsonl') });
+    NA.devolver(ro, 0o700);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /no pude anotar los tiempos/);
+  } else tt.diagnostic(`registro sin escritura: no medido, ${NA.SIN_FRENO}`);
 
   // ocupada: 100 suites (el corte del turno) y un módulo de turno de mentira que dice que lo tiene otro
   const many = Array.from({ length: 100 }, (_, i) => ({ name: `s${i}.test.js`, body: 'process.exit(0)' }));
@@ -140,16 +144,25 @@ test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa
   ]);
   const arranco = path.join(cut.repo, 'scripts', 'tests', 'b.test.sh.arranco');
   const fc = path.join(cut.root, 'times.jsonl');
+  // En Windows node no le puede mandar una señal a otro proceso (kill lo termina de golpe y el corredor no anota): ahí se
+  // corta por la otra vía del corredor, la del portón que lo lanzó y desaparece (TYCON_GATE_PROCESS). En Mac, la señal.
+  const WIN = process.platform === 'win32';
+  const porton = WIN ? spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true }) : null;
   const child = spawn(process.execPath, [RUNNER, cut.repo, path.join(cut.root, 'out.json'), '--skills', cut.skills],
-    { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    // con la marca del portón el corredor se anota en la fila de turnos de la máquina: en una casa de prueba, no en la real
+    { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2', ...(porton ? { TYCON_GATE_PROCESS: String(porton.pid), HOME: cut.root, USERPROFILE: cut.root } : {}) }),
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
   const cerrado = new Promise((resolve) => child.on('close', resolve));
   const hasta = Date.now() + 60000;   // stable-data: plazo de la espera; ninguna fecha entra al resultado
   while (!(/ok\s+a\.test\.js/.test(out) && fs.existsSync(arranco)) && child.exitCode === null && Date.now() < hasta) await new Promise((r) => setTimeout(r, 50));
-  child.kill('SIGINT');
+  const corte = Date.now();   // stable-data: plazo del corte; ninguna fecha entra al resultado
+  if (porton) porton.kill(); else child.kill('SIGINT');
   await cerrado;
+  // 🔴 el corte mata las suites que corren: si no, el corredor espera los 30 s de b.test.sh (el portón se mira cada 2 s)
+  assert.ok(Date.now() - corte < 15000, `el corredor tardó ${Date.now() - corte} ms en cerrar después del corte:\n${out}`);
   assert.ok(fs.existsSync(fc), `la cortada no anotó nada:\n${out}`);
   const [e] = lines(fc);
   assert.equal(e.cortada, true, out);
@@ -209,6 +222,8 @@ function portablesToy() {
   // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
   fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
+  // en Windows las portables buscan el bash de Git con esta pieza (no carga otras del arnés)
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'git-bash.js'), path.join(root, 'scripts', 'lib', 'git-bash.js'));
   fs.symlinkSync(path.join(ROOT, 'skills'), path.join(root, 'skills'));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [
     { raiz: 'arnes', ruta: 'tests/p1.test.js', requiere: [] },
@@ -489,12 +504,10 @@ test('T13 Repeats_NoLogOrNoRuns_Exit3 @story-8.297 @ac-11 — sin registro, ileg
   const dir = tmp('suite-times-sin-');
   const ilegible = path.join(dir, 'gates.log');
   fs.writeFileSync(ilegible, `${JSON.stringify(run(local(10, 9), 's1', '8.1', 'entera', 'x', 5))}\n`);
-  fs.chmodSync(ilegible, 0o000);
-  t.after(() => fs.chmodSync(ilegible, 0o644));
-  // como root el archivo sin permisos se lee igual: ese caso no se puede armar, los otros sí
-  const root = typeof process.getuid === 'function' && process.getuid() === 0;
+  NA.sinLectura(ilegible);
+  t.after(() => NA.devolver(ilegible));
   const fuera = gatesLog([run(local(10, 9), 's1', '8.1', 'entera', 'x', 5)]);
-  for (const args of [['--log', path.join(dir, 'no-existe.log')], ...(root ? [] : [['--log', ilegible]]), ['--log', fuera, '--since', '2026-11-20']]) {
+  for (const args of [['--log', path.join(dir, 'no-existe.log')], ['--log', ilegible], ['--log', fuera, '--since', '2026-11-20']]) {
     const r = cli('repeats', ...args);
     assert.equal(r.status, 3, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.match(`${r.stdout}${r.stderr}`, /no hay ejecuciones que leer/);

@@ -24,6 +24,13 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const A = () => require(path.join(ROOT, 'scripts', 'setup', 'agents-md-blocks.js'));
 const SKILL = path.join(ROOT, 'skills', 'tycon-pipeline');
+// la misma ruta en cualquier forma: en Windows el bloque la da con `\` y la cola con `/`
+const { samePath } = require('./lib/path-forms.js');
+// el comando llegó entero: un solo argumento, y es la ruta esperada
+function assertSinglePath(args, expected, message) {
+  assert.strictEqual(args.length, 1, `${message}: ${JSON.stringify(args)}`);
+  assert.ok(samePath(args[0], expected), `${message}: ${args[0]} no es ${expected}`);
+}
 
 // Una orden del pipeline es un texto entre comillas invertidas, o una línea de un bloque de código, que empieza con el
 // nombre del guion (con `node ` delante o sin él): sin carpeta delante, el modelo no sabe dónde está.
@@ -84,7 +91,7 @@ test('Bloque_CarpetaConEspacios_ElComandoAnda @story-8.110 @ac-1', () => {
     const m = b.match(/`(node [^`]*pipeline\.js[^`]*) <subcomando>`/);
     assert.ok(m, b);
     const a = argumentos(m[1], l.home);
-    assert.deepStrictEqual(a, [path.join(codexHome, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js')], `${sub[0]}: ${m[1]}`);
+    assertSinglePath(a, path.join(codexHome, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js'), `${sub[0]}: ${m[1]}`);
   }
   // sin espacios queda la forma corta con ~
   assert.ok(bloque(lab(), { platform: 'linux' }).includes('`node ~/.codex/skills/tycon-pipeline/scripts/pipeline.js <subcomando>`'));
@@ -100,7 +107,7 @@ test('Bloque_RutaConDolarOAcento_NoEjecutaNada @story-8.110 @ac-1 @ac-2', () => 
   const m = b.match(/`` (node '.*?pipeline\.js') <subcomando> ``/);
   assert.ok(m, b);
   const a = spawnSync('bash', ['-c', m[1].replace(/^node /, 'printf "%s\\n" ')], { encoding: 'utf8', env: { ...process.env, HOME: l.home } }).stdout.split('\n').filter(Boolean);
-  assert.deepStrictEqual(a, [path.join(raro, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js')], m[1]);
+  assertSinglePath(a, path.join(raro, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js'), m[1]);
   assert.strictEqual(fs.existsSync(testigo), false, 'el comando pegado no ejecutó nada');
   // en Windows, la misma ruta va entre comillas simples de PowerShell (literales), con la comilla simple doblada
   const w = bloque(lab(), { platform: 'win32', env: { CODEX_HOME: 'D:\\otro\\a $(calc) `b c\'d' } });

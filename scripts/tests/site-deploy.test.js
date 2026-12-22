@@ -205,7 +205,7 @@ test('T23 Candado_DejaLibreLaPaginaDeSalida @story-2.46 @ac-18', async () => {
       } else if (r === '/live/machine') assert.strictEqual(res.status, 426, '/live/machine pide la conexión de la máquina');
       else assert.strictEqual(res.status, 200, `${r} contesta sin sesión`);
     }
-  } finally { await h.cerrar(); await emisor.cerrar(); }
+  } finally { await h.cerrar(); await emisor.cerrar(); fs.rmSync(dirLlaves, { recursive: true, force: true }); }
 });
 
 test('PruebaSinSesion_SalidaDetrasDelCandado_AvisaSinFallar @story-2.48 @ac-7 @story-2.51 @ac-8', async () => {

@@ -51,6 +51,8 @@ function mundo(raiz = ROOT) {
   const bin = tmp('bin-');
   const curl = path.join(bin, 'curl.log');
   fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> "${curl}"\nexit 7\n`, { mode: 0o755 });
+  // con su .exe: en Windows, un guion de Node que llama a curl encontraría el curl.exe de verdad y no este
+  require('./lib/fake-tool.js').windowsShim(path.join(bin, 'curl'));
   env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   return { env, curl };
 }
@@ -385,6 +387,7 @@ function despliegues({ provider, deployments, fixaz = {}, ghState = {} }) {
   const az = path.join(d, 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const repos = path.join(d, 'repos.json');
   fs.writeFileSync(repos, JSON.stringify({ azure: { org: 'https://dev.azure.com/prueba' }, repos: [{ producto: 'Acme', ado: 'Proy/Back', ruta: 'x', activo: true }] }));
   const ops = path.join(d, 'operations.json');

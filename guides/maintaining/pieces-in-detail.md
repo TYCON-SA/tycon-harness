@@ -623,7 +623,7 @@ Frena Edit y Write de la coordinadora sobre un archivo de un repo, con un mensaj
 
 ## skills/tycon-pipeline/scripts/on-controls-off.js
 
-Editar la configuración de la herramienta para sacar un control del arnés frena antes de escribir (HARNESS-C2), con el control que se saca en el mensaje y sin decir cómo apagar el freno. Corre en la cadena de antes de editar del despachador, primero y en cualquier paso. Cada caso que frena tiene su gemelo inofensivo que pasa: otra clave, un hook agregado, una variable que no apaga, otro archivo.
+Editar la configuración de la herramienta para sacar un control del arnés, o para ampliarle a la IA lo que hace sola (un permiso permitido o una carpeta más, un negado o un «preguntar» menos, un modo de las sesiones más amplio, el salto del aviso del modo sin permisos), frena antes de escribir (HARNESS-C2), con lo que se saca o se amplía en el mensaje y sin decir cómo apagar el freno. Corre en la cadena de antes de editar del despachador, primero y en cualquier paso. Cada caso que frena tiene su gemelo inofensivo que pasa: otra clave, un hook agregado, una variable que no apaga, un permiso sacado o un negado sumado, otro archivo.
 
 ## scripts/hooks/cover-secrets.js
 

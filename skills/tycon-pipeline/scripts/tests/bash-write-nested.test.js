@@ -11,6 +11,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { crecimientoEstable } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'growth-ratio.js'));
+// una ruta de Windows dentro de un comando va con `/`, como la escribe un agente; en Mac y Linux queda igual
+const { shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const GATE = path.join(__dirname, '..', 'on-bash-write-gate.js');
 const BENCH = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'controls-bench', 'runner.js');
@@ -128,12 +130,12 @@ test('T7 Script_HeredocToAbsolutePath_IsRead', () => {
   const sh = path.join(c.raiz, 'propio', 'x.sh');
   fs.mkdirSync(path.dirname(sh), { recursive: true });
   for (const corre of ['sh', 'bash', '.']) {
-    const r = correr(c, `cat <<'EOF' > ${sh}\nrm ${H}\nEOF\n${corre} ${sh}`);
+    const r = correr(c, `cat <<'EOF' > ${shellPath(sh)}\nrm ${H}\nEOF\n${corre} ${shellPath(sh)}`);
     assert.strictEqual(r.salida, 2, `con ${corre}\n${r.stderr}`);
     assert.match(r.stderr, HISTORIA);
   }
   const py = path.join(c.raiz, 'propio', 'x.py');
-  const r = correr(c, `cat <<'EOF' > ${py}\nopen('${H}','w').write('x')\nEOF\npython3 ${py}`);
+  const r = correr(c, `cat <<'EOF' > ${shellPath(py)}\nopen('${H}','w').write('x')\nEOF\npython3 ${shellPath(py)}`);
   assert.strictEqual(r.salida, 2, r.stderr);
 });
 
@@ -971,7 +973,7 @@ test('T51 HeredocConDelimitadorRaro_AUnShell @A245 — el cuerpo que corre otro 
   // por una tubería, y con lo que va a otro programa que no es un shell, que no corre el cuerpo
   const r = correr(enEstado, "cat << 'E F' | dash\necho hi <>nota.txt\nE F");
   assert.strictEqual(r.salida, 2, `frena por la tubería\n${r.stderr}`);
-  const fuera = path.join(c.raiz, 'ok.txt');
+  const fuera = shellPath(path.join(c.raiz, 'ok.txt'));
   const r2 = correr(enEstado, `cat << 'E F' > ${fuera}\necho hi <>nota.txt\nE F`);
   assert.strictEqual(r2.salida, 0, `pasa: el cuerpo de un cat es texto\n${r2.stderr}`);
   // revisión de Fable: el descriptor delante, varios heredocs raros, un comentario detrás, la tubería o el grupo en otro
@@ -1110,7 +1112,7 @@ test('T49 CuentaSinPesos_DesdeLaCarpetaDeEstado @A227 — el > de (( … )) comp
   const estado = path.join(c.home, '.claude', '.tycon-pipeline');
   fs.mkdirSync(estado, { recursive: true });
   const enEstado = { home: c.home, dir: estado };
-  const fuera = path.join(c.raiz, 'ok.txt');
+  const fuera = shellPath(path.join(c.raiz, 'ok.txt'));
   for (const cmd of [`(( n > 1 )) && echo x > ${fuera}`, `if (( n >= 2 )); then echo x > ${fuera}; fi`,
     `for ((i=0;i<3;i++)); do echo $i >> ${fuera}; done`]) {
     const r = correr(enEstado, cmd);
@@ -1132,7 +1134,7 @@ test('T50 CuentaQueElShellNoLee_SeLeeComoComando @A227 — corchete suelto, here
   const estado = path.join(c.home, '.claude', '.tycon-pipeline');
   fs.mkdirSync(estado, { recursive: true });
   const enEstado = { home: c.home, dir: estado };
-  const fuera = path.join(c.raiz, 'ok.txt');
+  const fuera = shellPath(path.join(c.raiz, 'ok.txt'));
   for (const cmd of [`((: ] && echo hi > nota.txt)); echo x > ${fuera}`, `((: a] && echo hi > nota.txt))`,
     `dash << 'E F'\n((echo hi > nota.txt))\nE F\necho x > ${fuera}`, `dash << "E F"\n((echo hi > nota.txt))\nE F\necho x > ${fuera}`,
     // bash une `<\⏎<` en `<<` (segunda vuelta de Fable)
