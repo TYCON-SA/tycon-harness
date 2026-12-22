@@ -39,6 +39,7 @@ function mundo({ platform, ghState = { user: 'arnes-bot', now: '2026-10-22T05:00
   const az = path.join(tmp('bin-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_TREE: tree, TYCON_HOME: path.join(home, '.tycon'), TYCON_ADO_CMD: az, FIXAZ: fixaz, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: ghFile };
   // lo que trae quien corre la prueba no entra: TYCON_PROFILE (las portables lo ponen en 0) apagaría el perfil del caso
   for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|ADO_PROJECT|PLATFORM|PROFILE|INTEGRATIONS_DIR|AZ_FAIL|AZ_WITHOUT_SESSION)$|^GH_TOKEN$/.test(k)) delete env[k];

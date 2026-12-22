@@ -48,6 +48,7 @@ function mundo({ pending, place, gh = {}, azEstados = null } = {}) {
   const az = path.join(tmp('bin-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   if (azEstados) for (const [nombre, filas] of Object.entries(azEstados)) fs.writeFileSync(path.join(fixaz, nombre), JSON.stringify({ count: filas.length, value: filas }));
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_TREE: tree, TYCON_HOME: path.join(home, '.tycon'), TYCON_ADO_CMD: az, FIXAZ: fixaz, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: ghFile };
   for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|ADO_PROJECT|PLATFORM|PROFILE|INTEGRATIONS_DIR|AZ_FAIL|AZ_GARBAGE|AZ_WITHOUT_SESSION)$|^GH_TOKEN$/.test(k)) delete env[k];

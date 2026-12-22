@@ -409,6 +409,30 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: un texto de afuera que llega a un comando o a la salida sin escapar; una ruta que no es de la lista; o una
+// corrida de suites sueltas que no dice que es parcial
+test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {
+  const two = [1, 2].flatMap((i) => W.namedSuites('tests/windows-pr.test.js, tests/ci-downloads.test.js\ntests/windows-pr.test.js', i).run);
+  assert.deepStrictEqual(two.sort(), ['tests/ci-downloads.test.js', 'tests/windows-pr.test.js'], 'entre las dos partes, cada una una vez');
+  for (const bad of ['', '  ', ',', undefined]) assert.match(W.namedSuites(bad).problem, /ninguna suite/);
+  for (const bad of ['windows-pr.test.js', '../tests/windows-pr.test.js', 'tests/windows-pr.test.js;whoami', '$(whoami)', '__proto__', 'tests/no-existe.test.js']) {
+    assert.match(W.namedSuites(bad).problem, /no es la ruta de una suite portable/, bad);
+  }
+  // una buena no tapa a una mala, y un carácter de control no sale crudo (la plataforma lee órdenes de la salida)
+  assert.ok(W.namedSuites('tests/windows-pr.test.js,nada').problem);
+  assert.doesNotMatch(W.namedSuites('a\u001b[31m\u0007é').problem.replace(/^[^"]*/, ''), /[^\x20-\x7e]/);
+  assert.match(W.namedSuites('tests/install-guard.test.sh').problem, /no corre en Windows por diseño/);
+  const many = Array.from({ length: W.NAMED_MAX + 1 }, (_, i) => `tests/x${i}.test.js`).join(',');
+  assert.match(W.namedSuites(many).problem, /tope/);
+  // la corrida entera: sin nombrar nada no es verde, y el resultado dice que es parcial
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'named-suites-'));
+  try {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'ci', 'windows-pr.js'), '--scenario', W.NAMED_SCENARIOS[0], '--work', path.join(dir, 'w'), '--mode', 'block', '--suites', 'nada'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md') } });
+    assert.notStrictEqual(r.status, 0, r.stdout);
+    assert.ok(r.stdout.includes(W.PARTIAL_NOTE) && fs.readFileSync(path.join(dir, 'summary.md'), 'utf8').includes(W.PARTIAL_NOTE), r.stdout + r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
   assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
   // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz
@@ -448,6 +472,10 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
   // el catálogo de producción sí se revisa en Windows: su suite corre
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
+});
+
+test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
+  for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
 });
 
 test('NotOnWindows_BrakeSuites_LeftOutBeforeTheParts (10.6) una suite de los frenos que no corre en Windows no va en ninguna parte', () => {

@@ -1216,13 +1216,14 @@ test('T98 Vigilante_FilasCortadas_CuentaLos5xxDeLasEstadisticas', () => {
 // T97 Vigilante_PedidoCerradoFallaViva_Cableado @story-4.11 @ac-29
 // 🔴 Falla con: que la noche del vigilante no lea el estado del pedido que creó, no le comente al cerrado, le mande un
 //    estado, o que el resumen de esa noche no lo diga.
-test('T97 Vigilante_PedidoCerradoFallaViva_Cableado @story-4.11 @ac-29', { skip: process.platform === 'win32' }, () => {
+test('T97 Vigilante_PedidoCerradoFallaViva_Cableado @story-4.11 @ac-29', () => {
   const tree = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-arbol-'));
   _fs.writeFileSync(_path.join(tree, 'team-profile.json'), JSON.stringify({ integrations: { platform: { default: 'azure-devops' } } }));
   const fixaz = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-fixaz-'));
   const az = _path.join(_fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-bin-')), 'az');
   _fs.copyFileSync(_path.join(__dirname, 'lib', 'fake-az.sh'), az);
   _fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   _fs.writeFileSync(_path.join(fixaz, 'wi-903.json'), JSON.stringify({ id: 903, fields: { 'System.State': 'Done', 'System.WorkItemType': 'Task', 'System.TeamProject': 'Operaciones' } }));
   _fs.writeFileSync(_path.join(fixaz, 'estados-Operaciones-Task.json'), JSON.stringify({ value: [{ name: 'To Do', category: 'Proposed' }, { name: 'Done', category: 'Completed' }] }));
   const envExtra = { TYCON_TREE: tree, TYCON_ADO_CMD: az, FIXAZ: fixaz, TYCON_PROFILE: null, TYCON_PLATFORM: null, TYCON_AZ_FAIL: null, TYCON_ADO_ORG: null, TYCON_ADO_PROJECT: null };
@@ -1256,13 +1257,14 @@ test('T97 Vigilante_PedidoCerradoFallaViva_Cableado @story-4.11 @ac-29', { skip:
 // T97b Vigilante_PedidoCerrado_FallaBajoElUmbral @story-4.11 @ac-29
 // 🔴 Falla con: no avisarle al pedido cerrado mientras la falla sigue llegando por debajo del umbral (la noche la da por
 //    vista y no la resuelve, pero la fecha de la ficha sólo se mueve cuando pasa el umbral).
-test('T97b Vigilante_PedidoCerrado_FallaBajoElUmbral @story-4.11 @ac-29', { skip: process.platform === 'win32' }, () => {
+test('T97b Vigilante_PedidoCerrado_FallaBajoElUmbral @story-4.11 @ac-29', () => {
   const tree = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-arbol-'));
   _fs.writeFileSync(_path.join(tree, 'team-profile.json'), JSON.stringify({ integrations: { platform: { default: 'azure-devops' } } }));
   const fixaz = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-fixaz-'));
   const az = _path.join(_fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-bin-')), 'az');
   _fs.copyFileSync(_path.join(__dirname, 'lib', 'fake-az.sh'), az);
   _fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   _fs.writeFileSync(_path.join(fixaz, 'wi-903.json'), JSON.stringify({ id: 903, fields: { 'System.State': 'Done', 'System.WorkItemType': 'Task', 'System.TeamProject': 'Operaciones' } }));
   _fs.writeFileSync(_path.join(fixaz, 'estados-Operaciones-Task.json'), JSON.stringify({ value: [{ name: 'To Do', category: 'Proposed' }, { name: 'Done', category: 'Completed' }] }));
   const envExtra = { TYCON_TREE: tree, TYCON_ADO_CMD: az, FIXAZ: fixaz, TYCON_PROFILE: null, TYCON_PLATFORM: null, TYCON_AZ_FAIL: null, TYCON_ADO_ORG: null, TYCON_ADO_PROJECT: null };
