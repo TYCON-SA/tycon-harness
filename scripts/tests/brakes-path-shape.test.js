@@ -18,11 +18,11 @@
 // (`scripts/production/guard-libs/sources.json`): se instala con contraseña, y cambiarlas pide reinstalarlo.
 //
 // Lo que recorre, para que el camino corto la elija al tocar cualquiera (una prueba de abajo mira que alcance):
-// lane-covers: scripts/hooks/*.js lane-covers: skills/tycon-pipeline/scripts/*.js
-// lane-covers: skills/tycon-pipeline/scripts/lib/*.js lane-covers: skills/tycon-pipeline/scripts/lib/*/*.js
-// lane-covers: scripts/lib/*.js lane-covers: scripts/lib/*/*.js lane-covers: scripts/lib/*/*/*.js
+// (los `require` de cada archivo recorrido deciden qué se mira, y llegan a casi todo el código del repo)
+// lane-covers: *.js lane-covers: */*.js lane-covers: */*/*.js lane-covers: */*/*/*.js lane-covers: */*/*/*/*.js
+// lane-covers: */*/*/*/*/*.js lane-covers: */*/*/*/*/*/*.js lane-covers: */*/*/*/*/*/*/*.js
 // lane-covers: scripts/setup/hooks-list.json lane-covers: scripts/production/guard-libs/sources.json
-// lane-covers: scripts/controls-bench/cases/hooks/*.json
+// lane-covers: scripts/controls-bench/cases/hooks/*.json lane-covers: scripts/tests/fixtures/brakes-path-shape-baseline.json
 //
 // Uso: node --test scripts/tests/brakes-path-shape.test.js
 //      node scripts/tests/brakes-path-shape.test.js --list    (imprime los renglones contados, sin correr la prueba)
@@ -542,8 +542,14 @@ test('Frenos_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite 
   const { laneCovers } = require(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'));
   const cubre = laneCovers(fs.readFileSync(__filename, 'utf8'));
   const banco = fs.readdirSync(BANK_DIR).filter((f) => f.endsWith('.json')).map((f) => `scripts/controls-bench/cases/hooks/${f}`);
-  const recorre = [...new Set([...brakeFiles(), ...watchedFiles(), ...banco,
-    'scripts/setup/hooks-list.json', 'scripts/production/guard-libs/sources.json'])];
+  // todo lo que lee el recorrido, no sólo lo que cuenta: un archivo intermedio decide con sus `require` qué se mira
+  const leidos = new Set(brakeFiles());
+  const cola = [...leidos];
+  while (cola.length) for (const f of loadedBy(cola.shift())) if (!leidos.has(f) && f !== PRODUCTION) { leidos.add(f); cola.push(f); }
+  // una ruta armada que sale del repo no es de este repo: no la elige ningún cambio suyo
+  for (const f of leidos) if (f.startsWith('../')) leidos.delete(f);
+  const recorre = [...new Set([...leidos, ...banco, 'scripts/setup/hooks-list.json',
+    'scripts/production/guard-libs/sources.json', 'scripts/tests/fixtures/brakes-path-shape-baseline.json'])];
   assert.ok(recorre.length > 50, `muy pocos archivos (${recorre.length}): la lista no es la del repo`);
   const sinCubrir = recorre.filter((f) => !cubre.some((re) => re.test(f)));
   assert.deepStrictEqual(sinCubrir, [], `sumá un renglón «lane-covers:» para: ${sinCubrir.join(', ')}`);
