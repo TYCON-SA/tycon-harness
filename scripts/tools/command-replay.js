@@ -172,16 +172,6 @@ function saidShown(said, known) {
   return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX)}…` : t;
 }
 
-/** El ambiente de la casa de juguete: nada de la sesión salvo el PATH y el idioma. */
-function toyEnv(home, env = process.env) {
-  const out = { PATH: env.PATH || '', HOME: home, TMPDIR: home, LANG: env.LANG || 'en_US.UTF-8' };
-  if (process.platform === 'win32') {
-    for (const k of ['SystemRoot', 'ComSpec', 'PATHEXT', 'windir']) if (env[k]) out[k] = env[k];
-    Object.assign(out, { USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), TEMP: home, TMP: home });
-  }
-  return out;
-}
-
 /**
  * Corre el guion de un freno con el evento por la entrada; `{ status, stdout, stderr, error }` como spawnSync. Corre en
  * su propio grupo de procesos: al vencer el plazo se corta el grupo entero, no sólo el intérprete (un `sleep` o un `git`
@@ -268,7 +258,7 @@ function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs =
   // desde una copia frenaba los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no
   // lee porque son suyos, y la comparación «instalado contra mi copia» mostraba frenados nuevos que no venían del cambio
   try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
-  const toyRun = toyEnv(toy, env);
+  const toyRun = WHY.toyEnv(toy, env);
   return {
     name: `${WHY.DECIDERS[base]} (${file})`,
     decide: (entry) => askHook(file, entry, toy, toyRun, timeoutMs),
@@ -316,7 +306,7 @@ function loadSet(kind, root, env, home, timeoutMs) {
   const group = path.join(root, 'scripts', 'hooks', 'pre-bash.js');
   if (kind === 'group' && !fs.existsSync(group)) throw new Error(`no existe ${group}: ese clon no trae la entrada única`);
   const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
-  const toyRun = toyEnv(toy, env);
+  const toyRun = WHY.toyEnv(toy, env);
   // la misma casa de juguete que la de un freno suelto: sabe dónde está instalado el arnés
   try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
   const close = () => { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } };
