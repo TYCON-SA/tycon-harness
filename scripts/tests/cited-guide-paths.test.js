@@ -21,7 +21,9 @@
  * mantenimiento sin historias da rojo.
  *
  * Lo que no se mide, con su motivo: la copia propia del freno de producción (`scripts/production/guard-libs/`), que se
- * actualiza sólo al reinstalar el freno y cuya diferencia con la compartida decide `guard-libs-check.js`.
+ * actualiza sólo al reinstalar el freno y cuya diferencia con la compartida decide `guard-libs-check.js`; y, del mapa de
+ * renombres (`scripts/lib/renames.json`), la ruta vieja de cada entrada («"old":»), que a propósito es una guía que ya no
+ * existe. Su ruta nueva sí se mira.
  *
  * Correr: node --test scripts/tests/cited-guide-paths.test.js
  *         TYCON_PRIVATE_TREE=<clon del repo de mantenimiento> node --test scripts/tests/cited-guide-paths.test.js
@@ -53,6 +55,9 @@ const KNOWN_SHIM_CITATIONS = [
   { file: 'scripts/lib/tycon-config.js', mention: 'guides/firmas-del-arnes.md', reason: 'T-680: el arreglo cambia un archivo que el freno de producción copia' },
 ];
 const GUIDE_MENTION = /(?<![\w./-])guides\/[\w./-]+?\.md\b/g;
+// el mapa de renombres: el renglón de la ruta vieja de una entrada nombra, a propósito, una guía que ya no existe
+const RENAMES = 'scripts/lib/renames.json';
+const OLD_NAME = /^\s*"old"\s*:/;
 const SHIM_MARK = /<!--\s*tycon-legacy-shim:\s*(\S+?)\s*-->/;
 const CLOSED = /^status:\s*["']?(done|cancelled|canceled|superseded|abandoned)\b/m;
 
@@ -174,6 +179,7 @@ function checkCitations(root, env = process.env, known = KNOWN_SHIM_CITATIONS) {
   out.scanned = files.length;
   for (const rel of files) {
     fs.readFileSync(path.join(root, rel), 'utf8').split('\n').forEach((line, i) => {
+      if (rel === RENAMES && OLD_NAME.test(line)) return;
       for (const m of line.matchAll(GUIDE_MENTION)) judge(`${rel}:${i + 1}`, m[0], rel);
     });
   }
