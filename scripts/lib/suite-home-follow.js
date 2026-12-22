@@ -41,7 +41,9 @@ function same(a, b) {
 
 function note(from, to) {
   if (!env.SUITE_HOME_LOG) return;
-  const program = process.argv[1] ? path.basename(process.argv[1]) : 'node -e';
+  // con `-e`, argv[1] es el primer argumento y no un programa
+  const inline = process.execArgv.some((a) => /^(-e|-p|-pe|--eval|--print)(=|$)/.test(a));
+  const program = process.argv[1] && !inline ? path.basename(process.argv[1]) : 'node -e';
   // sin poder anotar, la prueba sigue: un renglón de menos no cambia lo que mide
   try { appendFileSync(env.SUITE_HOME_LOG, `${JSON.stringify({ program, from, to })}\n`); } catch { /* ver arriba */ }
 }
@@ -59,5 +61,5 @@ function follow() {
 }
 
 follow();
+// se carga antes que cualquier módulo, así que un `import` de `os` ya encuentra ésta
 os.homedir = () => { follow(); return env.USERPROFILE || homedir(); };
-require('module').syncBuiltinESMExports();

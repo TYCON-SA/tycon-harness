@@ -15,6 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { partialSuites } = require('../ci/windows-pr.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
@@ -64,6 +65,16 @@ test('HomeCambiadaVariasVeces_SigueCadaCambio — en otro proceso, en el mismo, 
     process.env.HOME = ${JSON.stringify(CASA_B)}; ${DICE}
     process.env.HOME = antes; ${DICE}`, { ...env, HOME: CASA_A });
   assert.deepStrictEqual(vistas, [CASA_A, CASA_B, CASA_B, CASA_A]);
+  // 🔴 mutación: no mover SUITE_HOME_SEEN → al volver a la primera, USERPROFILE queda en la de juguete
+  assert.deepStrictEqual(correr(`process.env.HOME = ${JSON.stringify(CASA_A)}; ${DICE} process.env.HOME = ${JSON.stringify(REAL)}; ${DICE}`, env), [CASA_A, REAL]);
+});
+
+// 🔴 mutación: comparar las rutas sólo como texto → la misma carpeta escrita de otra forma parece puesta por la prueba.
+test('MismaCarpetaConOtroNombre_CuentaComoLaMisma — como el nombre corto de Windows, acá con un enlace', () => {
+  const { env } = enWindows('otro-nombre');
+  const enlace = path.join(BASE, 'enlace');
+  fs.symlinkSync(REAL, enlace, 'junction');
+  assert.deepStrictEqual(correr(DICE, { ...env, HOME: CASA_A, USERPROFILE: enlace }), [CASA_A]);
 });
 
 // 🔴 mutación: copiar HOME siempre que difiere de USERPROFILE → pisa la que puso la prueba, o la de una máquina que ya
@@ -78,11 +89,14 @@ test('UserprofilePropia_NoSePisa — la que puso la prueba, y la máquina con la
   assert.deepStrictEqual(LAB.casasSeguidas(dir, 'tests/x.test.js'), [], 'lo que no hizo no se anota');
 });
 
-// 🔴 mutación: parchar sólo el objeto `os` y no lo que ve un `import` → un programa .mjs lee la casa real.
+// 🔴 mutación: seguir a HOME sólo al arrancar y no en cada `homedir()` → el módulo que la cambia adentro lee la casa real.
 test('ImportDeModulo_TambienLaSigue', () => {
   const { env } = enWindows('modulo');
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', "import { homedir } from 'os'; console.log(homedir());"], { env: { ...env, HOME: CASA_A }, encoding: 'utf8' });
   assert.strictEqual(r.stdout.trim(), CASA_A, r.stderr);
+  // el cambio hecho adentro del módulo, después de cargarlo
+  const adentro = spawnSync(process.execPath, ['--input-type=module', '-e', `import { homedir } from 'os'; process.env.HOME = ${JSON.stringify(CASA_A)}; console.log(homedir());`], { env, encoding: 'utf8' });
+  assert.strictEqual(adentro.stdout.trim(), CASA_A, adentro.stderr);
 });
 
 // 🔴 mutación: no traducir la forma de Git Bash → USERPROFILE queda en `/c/…`, que Windows no entiende.
@@ -98,7 +112,8 @@ test('CadaVezQueActua_LoAnota — programa, casa anterior y nueva, en un rengló
   const programa = path.join(BASE, 'programa.js');
   fs.writeFileSync(programa, DICE);
   for (const HOME of [CASA_A, CASA_B]) assert.strictEqual(spawnSync(process.execPath, [programa], { env: { ...env, HOME }, encoding: 'utf8' }).stdout.trim(), HOME);
-  correr(DICE, { ...env, HOME: CASA_A });
+  // con `-e`, lo que sigue al código es un argumento, no el nombre del programa
+  assert.strictEqual(spawnSync(process.execPath, ['-e', DICE, 'un-argumento'], { env: { ...env, HOME: CASA_A }, encoding: 'utf8' }).stdout.trim(), CASA_A);
   assert.deepStrictEqual(fs.readdirSync(dir), [], 'la carpeta de la suite queda como estaba');
   const notas = fs.readFileSync(env.SUITE_HOME_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepStrictEqual(notas[1], { program: 'programa.js', from: REAL, to: CASA_B });
@@ -114,6 +129,29 @@ test('LosCorredores_MuestranLoAnotado', () => {
   for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/quick-suite-run.js', 'skills/tycon-pipeline/scripts/lib/run-suites-json.js']) {
     assert.match(fs.readFileSync(path.join(RAIZ, f), 'utf8'), /LAB\.casasSeguidas\(/, f);
   }
+});
+
+// 🔴 mutación: imprimirlo sin sangría, sin «ℹ» o lejos del renglón de su suite → queda en un registro que se borra con la
+//    máquina, y en el de la CI de Windows la búsqueda da vacío.
+test('RegistroDeLaCIDeWindows_LoTrae — de una suite verde y de una roja', () => {
+  const root = carpeta('corredor');
+  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/lab-home.js']) {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.copyFileSync(path.join(RAIZ, f), path.join(root, f));
+  }
+  // cada suite deja lo que anotaría la pieza, que sólo se carga en Windows
+  const suite = (sale) => `require('fs').writeFileSync(process.env.TMPDIR + '.home-follow.jsonl', JSON.stringify({ program: 'x.js', from: 'a', to: 'b' }) + '\\n');\nconsole.log('✅ bien');\nprocess.exit(${sale});\n`;
+  const nombres = { 'verde.js': 0, 'roja.js': 1 };
+  for (const [n, sale] of Object.entries(nombres)) fs.writeFileSync(path.join(root, 'scripts', 'tests', n), suite(sale));
+  fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: Object.keys(nombres).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [] }));
+  const env = { ...process.env, HOME: carpeta('casa del corredor'), USERPROFILE: carpeta('casa del corredor'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'SUITE_HOME_LOG']) delete env[k];
+  const r = spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')], { env, encoding: 'utf8', timeout: 120000 });
+  const vistas = partialSuites(r.stdout);
+  const citado = `${r.stdout}${r.stderr}`.replace(/^/gm, '| ');
+  const busca = (bloque) => bloque.filter((l) => l.includes('HOME-SIN-USERPROFILE'));
+  assert.ok(vistas.measured.some((x) => x.name === 'verde.js' && busca(x.lines).length === 1), citado);
+  assert.ok(vistas.red.some((x) => x.name === 'roja.js' && busca(x.block).length === 1), citado);
 });
 
 // 🔴 mutación: cargar la pieza dos veces (una casa de prueba dentro de una suite), o perder el registro del corredor.

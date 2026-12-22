@@ -741,8 +741,6 @@ function siguiente() {
       const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(casa.tmp, { tope: agotado ? 0 : LAB.topeDeEspera(process.env) }) : null;
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, e.ruta) : null;
       if (dijoEspera) console.log(dijoEspera);
-      // en Windows, los programas que recibieron HOME cambiada sin USERPROFILE (lab-home.js, `casasSeguidas`)
-      for (const renglon of LAB.casasSeguidas(casa.tmp, e.ruta)) console.log(renglon);
       // el corte de los que seguían vivos queda a la vista: en la salida de la suite y en el renglón CORTE-DE-FONDO
       if (espera && espera.cortados.length) {
         salida += `\n${dijoEspera.trim()}\n`;
@@ -884,6 +882,9 @@ function siguiente() {
           try { fs.writeFileSync(path.join(process.env.TYCON_PUBLIC_CI_OUT, `portable-${b}.log`), salida); } catch (err) { console.log(`     (no pude guardar su salida completa: ${err.code || err.message})`); }
         }
       }
+      // en Windows, los programas que recibieron HOME cambiada sin USERPROFILE (lab-home.js, `casasSeguidas`). Van debajo
+      // de su suite, con sangría y «ℹ»: windows-pr.js pasa al registro de la CI sólo esos renglones
+      for (const renglon of LAB.casasSeguidas(casa.tmp, e.ruta)) console.log(`     ℹ ${renglon}`);
       siguiente();
     });
   }
