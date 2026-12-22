@@ -29,7 +29,10 @@ test(`suite ${suite}`, () => {
     process.stderr.write(`[coverage-wrapper] no pude lanzar ${ejecutable} ${suite}: ${r.error.message}\n`);
     status = 127;
   } else {
-    status = r.status === null ? 124 : r.status;
+    // en Windows, un bash de Git que cortó una señal no trae `signal`: sale con el número de la señal corrido 8 bits
+    // (9 es 2304). Tal cual, quien lea sólo los 8 bits bajos vería un 0
+    const corrida = process.platform === 'win32' && r.status > 255 && r.status % 256 === 0 && r.status / 256 <= 64;
+    status = r.status === null || corrida ? 124 : r.status;
   }
 });
 

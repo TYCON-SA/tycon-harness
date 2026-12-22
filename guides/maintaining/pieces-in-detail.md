@@ -299,20 +299,19 @@ El freno que impide **promover a producción un paquete MENOR que el instalado**
 
 ¿Un merge de **sólo documentación** construye, despliega y pide producción? Por qué: un pull request sin una línea de código —una story, su evidencia y la guía del tester— que entra a `main` hace que el CI compile, despliegue a staging, **suba la versión** y encole el pedido de aprobación de **producción** sin que nadie lo pida. Parchar a mano un pipeline es el arreglo en un repo con el problema en todos. 🔴 Dos causas, ninguna de un repo: `.tycon/**` en `paths.include` —por paridad y no por necesidad: ningún paso del build lee `.tycon/`, y el pipeline TYCON escribe `.tycon/runtime-waivers.jsonl` en casi toda story— y los sitios **sin filtro de rutas**, que construyen con cualquier commit (para Azure, sin filtro la raíz está incluida). El control toma el `trigger:` de push de cada pipeline **publicado** (`origin/main`, como el de paridad) y le enfrenta el juego de archivos de un merge de sólo documentación —la lista **real** de un pull request así, más lo que toca un commit de documentación en un sitio— aplicando las reglas de Azure citadas en su cabecera (raíz incluida por defecto, gana el patrón más específico, `*` no cruza carpetas); si algún archivo queda incluido, dice **por cuál y por qué patrón**, y qué cambiar. 🔴 Después la **contra-prueba**: el mismo pipeline tiene que disparar con código; un filtro que apaga todo también está roto, y sin esa mitad un `include` vacío saldría verde. `trigger: none` (producción) no se mide: lo encola el CI, así que hereda su veredicto. Un repo ausente se **dice**, no se cuenta como «no construye». Los repos salen de `product-parity.json` (los sitios entran como grupo `sitio`). Casos en `scripts/tests/trigger-without-docs.test.sh` (suite diaria). El arreglo en los repos va en un pull request por repo: sacar `.tycon/**` del include, o agregar el `paths.exclude` canónico donde no hay filtro.
 
-## scripts/ci/control-size.js
+## scripts/ci/growth-census.js
 
-_(scripts/ci/control-size.js + el paso `control-size` de scripts/ci/public-ci.sh)_
+_(scripts/ci/growth-census.js + scripts/ci/growth-census.json + scripts/tests/growth-census.test.js)_
 
-¿Qué control creció de más? Lista los controles del arnés del más grande al más chico, con sus letras, cuántos
-subcomandos leen de sus argumentos y cuántos archivos los nombran. Avisa cuando uno pasa las 90.000 letras, y cuando
-`marker.js`, `pipeline.js` o el freno de guiones cargan más módulos de los que ese freno recorre. Por qué: un control
-muy grande cuesta demostrar que anda solo y junto a los demás, y deja ciego al freno de guiones. El freno tiene dos
-cortes, que el guion lee de su texto, nunca copiados. Desde el módulo 21 de cada cuenta del comando (los del arnés y los
-demás llevan cuentas aparte), el módulo no entra. Lo que cargan los módulos del nivel 2 no se mira. Si el texto cambia y
-no los encuentra, lo dice («no medido»). La cuenta es por comando: con dos de estos archivos en el mismo comando, el tope
-llega antes. 🔴 **Avisa y nunca frena**: un aviso nuevo se mide antes de volverlo freno. La CI pública lo corre en cada
-pedido y avisa sólo por lo que el pedido toca; si no puede medir, también lo dice como aviso. A mano, sin argumentos,
-lista todo. Red: `scripts/tests/control-size.test.js` y `scripts/tests/public-ci.test.sh`.
+¿El arnés creció? Cuenta el árbol real —líneas y archivos de código, renglones copiados, funciones repetidas, archivos
+que llaman a git por su cuenta, controles, ganchos, bibliotecas del freno de escrituras, los cuatro archivos más
+grandes— y compara cada número con su techo. 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en
+rojo si un contador pasa su techo. Por qué: la regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los
+controles subieron de 29 a 32 sin que nadie contara. Un techo sólo baja: el pedido que saca algo corre
+`node scripts/ci/growth-census.js --lower` y guarda el renglón nuevo. Subir uno es aflojar un control y pide la firma
+del dueño. En la lista de techos hay un renglón en blanco entre contador y contador, para que dos pedidos que bajan
+contadores distintos no choquen. Límite: ve copias iguales, no código parecido. Red: `scripts/tests/growth-census.test.js`.
+
 
 ## skills/tycon-pipeline/scripts/lib/models.js — el modelo de cada trabajo del pipeline
 

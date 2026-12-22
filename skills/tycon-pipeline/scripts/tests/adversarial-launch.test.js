@@ -469,7 +469,7 @@ test('T12 Next_UnreadableStory — sin ruta de story o con una que no existe: no
   enPaso5(home, { dir: '/tmp/no-existe-7190', story: fantasma }, { adversarialGate: { run: true, early_launch: true, files: ['x.js'], at: hace(1), sessionId: SID } });
   let out = siguiente(home);
   assert.ok(!out.pending_action || !['lanzar-pase', 'consultar-porton'].includes(out.pending_action.kind), 'no pide lanzar');
-  assert.ok(out.adversarial_note && out.adversarial_note.includes(fantasma), `dice la ruta (${out.adversarial_note})`);
+  assert.ok(out.adversarial_note && out.adversarial_note.includes(path.normalize(fantasma)), `dice la ruta (${out.adversarial_note})`);
 
   const home2 = casa();
   enPaso5(home2, null, { adversarialGate: { run: true, early_launch: true, files: ['x.js'], at: hace(1), sessionId: SID } });

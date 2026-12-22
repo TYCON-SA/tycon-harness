@@ -36,6 +36,7 @@ const MOCKUP = path.join(COPIA, 'mockup.js');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
 const { conVentana, arbolDelGuion } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 const PR = () => require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
 const or = require(path.join(SCRIPTS, 'lib', 'open-runs.js'));
 const bt = require(path.join(SCRIPTS, 'lib', 'browser-test.js'));
@@ -130,13 +131,14 @@ function maqueta(t, { sensible = false } = {}) {
     const a = PR().anotar({ lanza, destino: DEST, estado, resultado: { pedido: p.args.pedido, ...APROBADO }, modelo: 'opus', proveedor: 'anthropic' });
     return a;
   };
+  // el guion dentro del texto del comando: en Windows, con `/` (lib/shell-path.js); el proceso recibe la misma ruta
+  L.comando = (args) => `node ${shellPath(MARKER)} ${args.map(comillas).join(' ')}`;
   /** El guion de verdad, con el registro de la ventana verificado contra el árbol de la prueba. */
   L.correr = (sid, args, extra = {}) => {
-    const cmd = `node ${MARKER} ${args.map(comillas).join(' ')}`;
+    const cmd = L.comando(args);
     return spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
       env: conVentana(ambiente(home, sid, extra), { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: AHORA + 60000 } }) });
   };
-  L.comando = (args) => `node ${MARKER} ${args.map(comillas).join(' ')}`;
   return L;
 }
 const PROPIA_PANTALLA = /la revisión que lanzó la propia sesión no cuenta para una pantalla/;

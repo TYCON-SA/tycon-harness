@@ -195,7 +195,7 @@ test('T46 PackManifest_PathsStayInTree_BrokenPackNotAbsent · AgentDirInPacks', 
   assert.equal(PP.agentDirInPacks(ok.packsDir, 'no-esta'), null);
   W(path.join(ok.packsDir, 'roto', 'pack.json'), '{ esto no es json');
   assert.equal(PP.agentDirInPacks(ok.packsDir, 'rev-propio'), path.join(ok.dir, 'agents'), 'el que está, se encuentra igual');
-  assert.throws(() => PP.agentDirInPacks(ok.packsDir, 'no-esta'), /roto\/pack\.json/, 'si no está y hay un paquete roto, se dice');
+  assert.throws(() => PP.agentDirInPacks(ok.packsDir, 'no-esta'), /roto[\\/]pack\.json/, 'si no está y hay un paquete roto, se dice');
 });
 
 // ── T5 ────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -13,7 +13,10 @@ set -uo pipefail
 
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
 DEPLOY="${DEPLOY_HOOKS_JS:-$RAIZ/build/deploy-codex-hooks.js}"
-T="$(mktemp -d)"
+# los enlaces como los arma el arnés (make_link) y, en Windows, las rutas en la forma en que el despliegue las escribe (`C:/…`)
+source "$RAIZ/scripts/tests/lib/make-link.sh"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN="" ;; esac
+T="$(native_path "$(mktemp -d)")"
 FUERA="$HOME/.cache/tycon-prueba-codex-$$"
 trap 'rm -rf "$T" "$FUERA"' EXIT
 
@@ -92,8 +95,8 @@ unida "$T/u"
 CASA="$T/casa"; INSTALADAS="$CASA/.claude/agent-skills"
 mkdir -p "$INSTALADAS/skills/tycon-pipeline" "$INSTALADAS/agents"
 # el control: en esta copia la regla general SÍ contesta «el propio clon» (si no, el caso no distingue nada)
-PROPIO="$(env -u TYCON_SKILLS_DIR HOME="$CASA" node "$T/u/scripts/lib/skills-dir.js" --source 2>&1)"
-env -u TYCON_SKILLS_DIR HOME="$CASA" CODEX_HOME="$T/h6" node "$T/u/build/deploy-codex-hooks.js" > "$T/out" 2>&1
+PROPIO="$(env -u TYCON_SKILLS_DIR HOME="$CASA" USERPROFILE="$CASA" node "$T/u/scripts/lib/skills-dir.js" --source 2>&1)"
+env -u TYCON_SKILLS_DIR HOME="$CASA" USERPROFILE="$CASA" CODEX_HOME="$T/h6" node "$T/u/build/deploy-codex-hooks.js" > "$T/out" 2>&1
 cuenta() { local n; n="$(grep -c -- "$1" "$2" 2>/dev/null)"; echo "${n:-0}"; }   # grep -c ya imprime 0 cuando no hay
 A_INSTALADAS=$(cuenta "$INSTALADAS/skills/" "$T/h6/hooks.json")
 AL_CLON=$(cuenta "$T/u/skills/" "$T/h6/hooks.json")
@@ -102,8 +105,8 @@ if [ "$PROPIO" = "own-clone" ] && [ "$A_INSTALADAS" -gt 0 ] && [ "$AL_CLON" = 0 
 else
   mal "C-06 hooks de Codex: $A_INSTALADAS a las instaladas y $AL_CLON al clon del arnés (la regla general dijo «${PROPIO}»)"; tail -3 "$T/out"
 fi
-SALE="$(env -u TYCON_SKILLS_DIR HOME="$CASA" CODEX_HOME="$T/h7" node "$T/u/build/deploy-shared-skills.js" --dry-run 2>&1)"
-case "$SALE" in
+SALE="$(env -u TYCON_SKILLS_DIR HOME="$CASA" USERPROFILE="$CASA" CODEX_HOME="$T/h7" node "$T/u/build/deploy-shared-skills.js" --dry-run 2>&1)"
+case "$(printf '%s\n' "$SALE" | slash_text)" in
   *"$INSTALADAS/skills →"*) ok "C-07 los enlaces de las skills de Codex salen de las instaladas, no del clon del arnés" ;;
   *) mal "C-07 deploy-shared-skills tomó otra carpeta: $SALE" ;;
 esac
@@ -205,18 +208,22 @@ esac
 
 # ── los hooks de Codex con el Node propio del arnés ─────────────────────────────────────────────────────
 # Un Node del arnés de juguete en la HOME de prueba: un GUION que dice la versión de la lista y si no llama al node real
-# por su ruta absoluta (nunca un enlace a un binario real), con el enlace `current`.
+# por su ruta absoluta (nunca un enlace a un binario real), con el enlace `current`. En Windows el Node del arnés es
+# `current/node.exe`, sin `bin/`: el guion va ahí y fake-tool.js le pone al lado el `.exe` que lo corre.
 CASA39="$T/casa39"; NODE_V="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$RAIZ/scripts/production/node-official.json")"
+NODE_REL="bin/node"; [ -n "$WIN" ] && NODE_REL="node"
 nodo_de_juguete() { # <casa> [versión]
-  local v="${2:-$NODE_V}"
-  mkdir -p "$1/.tycon/node/versions/$v/bin"
-  printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$(command -v node)" > "$1/.tycon/node/versions/$v/bin/node"
-  chmod +x "$1/.tycon/node/versions/$v/bin/node"
-  rm -f "$1/.tycon/node/current"; ln -s "versions/$v" "$1/.tycon/node/current"
+  local v="${2:-$NODE_V}" n
+  n="$1/.tycon/node/versions/$v/$NODE_REL"
+  mkdir -p "$(dirname "$n")"
+  printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$(command -v node)" > "$n"
+  chmod +x "$n"
+  [ -z "$WIN" ] || node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$n" || mal "no pude armar el node.exe de juguete"
+  rm -f "$1/.tycon/node/current"; make_link "versions/$v" "$1/.tycon/node/current"
 }
 desplegar39() { env -u TYCON_ENGRAM_HOOK -u TYCON_HOME -u TYCON_NODE_BIN TYCON_TIME_TRACKING=none HOME="$CASA39" USERPROFILE="$CASA39" CODEX_HOME="$1" node "$RAIZ/build/deploy-codex-hooks.js" > "$T/out39" 2>&1; }
 mkdir -p "$CASA39"; nodo_de_juguete "$CASA39"
-BIN39="$CASA39/.tycon/node/current/bin/node"
+BIN39="$CASA39/.tycon/node/current/$NODE_REL${WIN:+.exe}"
 
 # T19 @story-8.39 @ac-7 · CodexHooks_NodeDelArnes_SeReemplazaSinDuplicar: un hooks.json con hooks del arnés en las dos
 # formas y uno del dev → sólo la forma que decide el intérprete, una vez; el del dev intacto; el aviso de /hooks una vez
@@ -248,7 +255,7 @@ if [ "$(grep -c "\"$BIN39 " "$T/h39/hooks.json")" = 0 ] && [ "$(grep -c '"node [
 # cambia cuando aparece current y cuando se rompe, sin tocar ningún repo; la autoprueba sigue con sus cinco insumos
 huella() { env -u TYCON_HOME -u TYCON_NODE_BIN HOME="$CASA39" USERPROFILE="$CASA39" node -e 'process.stdout.write(require(process.argv[1]).fingerprint())' "$RAIZ/build/deploy-codex-all.js" 2>/dev/null; }
 H_SIN="$(huella)"; nodo_de_juguete "$CASA39"; H_CON="$(huella)"
-printf '#!/bin/sh\nexit 1\n' > "$CASA39/.tycon/node/versions/$NODE_V/bin/node"; H_ROTO="$(huella)"
+printf '#!/bin/sh\nexit 1\n' > "$CASA39/.tycon/node/versions/$NODE_V/$NODE_REL"; H_ROTO="$(huella)"
 if [ -n "$H_SIN" ] && [ "$H_SIN" != "$H_CON" ] && [ "$H_CON" != "$H_ROTO" ] && [ "$(printf '%s' "$H_CON" | tr '|' '\n' | wc -l | tr -d ' ')" = 4 ]; then ok "T20 la huella cambia al aparecer current y al romperse, y sigue con cinco partes"
 else mal "T20 huellas: sin «${H_SIN}» · con «${H_CON}» · roto «${H_ROTO}»"; fi
 # T20b @story-8.39 @ac-7 · CodexHooks_InterpreteNode_HuellaSinN: con `node` la huella es la de antes (sin campo `n`)
