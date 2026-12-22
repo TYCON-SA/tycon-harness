@@ -68,16 +68,19 @@ function bloque(l, extra = {}) {
 }
 
 test('Bloque_DaElComandoEntero @story-8.110 @ac-1', () => {
+  // la forma de macOS y Linux, pedida a propósito: en Windows el bloque sale con la de PowerShell (la prueba siguiente)
   const l = lab();
-  const b = bloque(l);
+  const b = bloque(l, { platform: 'linux' });
   assert.ok(b.includes('`node ~/.codex/skills/tycon-pipeline/scripts/pipeline.js <subcomando>`'), b);
   assert.ok(b.includes('`node ~/.codex/skills/tycon-pipeline/scripts/marker.js <subcomando>`'), b);
   assert.match(b, /enlaces/);
   assert.match(b, /find -L/);
   // con CODEX_HOME, las skills de esa carpeta
   const l2 = lab();
-  const b2 = bloque(l2, { env: { CODEX_HOME: path.join(l2.home, 'codex-propio') } });
+  const b2 = bloque(l2, { platform: 'linux', env: { CODEX_HOME: path.join(l2.home, 'codex-propio') } });
   assert.ok(b2.includes('`node ~/codex-propio/skills/tycon-pipeline/scripts/pipeline.js <subcomando>`'), b2);
+  // sin pedir ninguna, la de la máquina
+  assert.strictEqual(bloque(l), bloque(l, { platform: process.platform }), 'sin pedir la plataforma, la de la máquina');
 });
 
 test('Bloque_CarpetaConEspacios_ElComandoAnda @story-8.110 @ac-1', () => {
@@ -137,23 +140,28 @@ test('Bloque_EnWindows_UsaUSERPROFILE @story-8.110 @ac-2', () => {
 
 test('RutaDada_AndaAtravesDeUnEnlace @story-8.110 @ac-3', () => {
   const l = lab();
-  // la skill desplegada como enlace, como build/deploy-shared-skills.js
+  // la skill desplegada como enlace, como build/deploy-shared-skills.js (en Windows, una unión)
   fs.mkdirSync(path.join(l.home, '.codex', 'skills'), { recursive: true });
-  fs.symlinkSync(SKILL, path.join(l.home, '.codex', 'skills', 'tycon-pipeline'));
-  const b = bloque(l);
-  const comando = (guion) => {
-    const m = b.match(new RegExp('`node (~/\\.codex/skills/tycon-pipeline/scripts/' + guion + ') <subcomando>`'));
-    assert.ok(m, `el bloque da el comando de ${guion}`);
-    return m[1].replace(/^~/, l.home);
-  };
+  fs.symlinkSync(SKILL, path.join(l.home, '.codex', 'skills', 'tycon-pipeline'), 'junction');
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cmd-paths-repo-'));
   const env = { ...process.env, HOME: l.home, USERPROFILE: l.home, CODEX_SESSION_ID: 'cmd-paths' };
   delete env.CLAUDE_CODE_SESSION_ID; delete env.TYCON_SESSION_ID; delete env.CLAUDE_CONFIG_DIR;
-  const marker = spawnSync(process.execPath, [comando('marker.js'), 'get'], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
-  assert.strictEqual(marker.status, 0, marker.stderr);
-  const next = spawnSync(process.execPath, [comando('pipeline.js'), 'next'], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
-  assert.doesNotMatch(next.stderr + next.stdout, /Cannot find module/, 'el guion se encontró por la ruta dada');
-  assert.ok(next.stdout.trim().length > 0, `pipeline.js next contestó: ${next.stderr}`);
+  // las dos formas del comando, en cualquier máquina: la carpeta de la persona es `~`, o `$env:USERPROFILE` en PowerShell
+  for (const platform of ['linux', 'win32']) {
+    const b = bloque(l, { platform });
+    const comando = (guion) => {
+      const m = platform === 'win32'
+        ? b.match(new RegExp('`node "\\$env:USERPROFILE(\\\\\\.codex\\\\skills\\\\tycon-pipeline\\\\scripts\\\\' + guion + ')" <subcomando>`'))
+        : b.match(new RegExp('`node ~(/\\.codex/skills/tycon-pipeline/scripts/' + guion + ') <subcomando>`'));
+      assert.ok(m, `${platform}: el bloque da el comando de ${guion}`);
+      return l.home + m[1].split(/[\\/]/).join(path.sep);
+    };
+    const marker = spawnSync(process.execPath, [comando('marker.js'), 'get'], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(marker.status, 0, `${platform}: ${marker.stderr}`);
+    const next = spawnSync(process.execPath, [comando('pipeline.js'), 'next'], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
+    assert.doesNotMatch(next.stderr + next.stdout, /Cannot find module/, `${platform}: el guion se encontró por la ruta dada`);
+    assert.ok(next.stdout.trim().length > 0, `${platform}: pipeline.js next contestó: ${next.stderr}`);
+  }
   // el caso de gemma: find sin -L no entra en el enlace; con -L sí
   const sinL = spawnSync('find', [path.join(l.home, '.codex', 'skills', 'tycon-pipeline'), '-name', 'pipeline.js'], { encoding: 'utf8' });
   const conL = spawnSync('find', ['-L', path.join(l.home, '.codex', 'skills', 'tycon-pipeline'), '-name', 'pipeline.js'], { encoding: 'utf8' });

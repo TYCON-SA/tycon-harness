@@ -42,9 +42,15 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-BASE="$(mktemp -d)"
+# make_link (en Windows, una unión: `ln -s` del bash de Git copia) y native_path
+source "$RAIZ/scripts/tests/lib/make-link.sh"
+# en Windows, `C:/…`: una ruta que node lee también adentro de NODE_OPTIONS o de una lista
+BASE="$(native_path "$(mktemp -d)")"
+# el separador de una lista de rutas, el de node (`;` en Windows, donde `:` es parte de la ruta)
+SEP="$(node -p 'path.delimiter')"
 # (los nombres del lugar salen de su definición: no se escriben a mano)
-LEGACY_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').LEGACY_PLACE_NAME")"
+LEGACY_NAME="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
+[ -n "$LEGACY_NAME" ] || { echo "❌ repo-links-real-folders: no pude leer el nombre viejo del lugar: no sé si el laboratorio cae afuera"; rm -rf "$BASE"; exit 1; }
 case "$BASE" in *"$LEGACY_NAME"*|*agent-skills*|*/.claude*) echo "❌ repo-links-real-folders: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
 trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
 CP="$RAIZ/scripts/lib/canonical-path.js"
@@ -86,13 +92,16 @@ enlaza() { # enlaza <tree> <home> [más variables]: corre la pieza que usa el ap
   node "$CP" --ensure-repo-links --clone "$1" --only entries --home "$2"
 }
 es_carpeta() { [ -d "$1" ] && [ ! -L "$1" ]; }
-destino() { [ -L "$1" ] && readlink "$1"; }
+# a dónde apunta un enlace, sin seguirlo; en Windows, en la forma de $BASE (`C:/…`)
+destino() { [ -L "$1" ] && native_path "$(readlink "$1")"; }
+# la ruta real de una carpeta, como la ve node
+real_dir() { native_path "$(cd "$1" && pwd -P)"; }
 # ¿`$1` es un enlace que lleva a `$2`? Por la ruta real (en Mac /var es /private/var)
 lleva() { [ -L "$1" ] && [ "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1")" = "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$2")" ]; }
 siembra_vieja() { # siembra_vieja <tree> <home>: la forma vieja con lo propio adentro del árbol
   local t="$1" h="$2"
   mkdir -p "$h/.claude"
-  ln -s "$t/skills" "$h/.claude/skills"; ln -s "$t/agents" "$h/.claude/agents"
+  make_link "$t/skills" "$h/.claude/skills"; make_link "$t/agents" "$h/.claude/agents"
   mkdir -p "$t/skills/mia" "$t/skills/synced/org_cuenta/de-la-cuenta" "$t/skills/.trash/vieja"
   printf 'mia\n' > "$t/skills/mia/SKILL.md"
   printf 'cuenta\n' > "$t/skills/synced/org_cuenta/de-la-cuenta/SKILL.md"
@@ -157,7 +166,7 @@ if corre T6; then
   echo "T6 · Convert_HeldOwn_RetriesNoBlock — algo propio tomado: no frena, lo dice, se reintenta"
   T="$BASE/t6/arbol"; H="$BASE/t6/home"; arbol "$T" release; siembra_vieja "$T" "$H"
   # (la envoltura compara rutas tal cual: se nombra por la ruta real, como la ve la pieza)
-  out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$(cd "$T" && pwd -P)/skills/mia" enlaza "$T" "$H" 2>&1)"; rc=$?
+  out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$(real_dir "$T")/skills/mia" enlaza "$T" "$H" 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "sale 0" || mal "salió $rc"
   [ -L "$H/.claude/skills" ] && [ "$(destino "$H/.claude/skills")" = "$T/skills" ] && ok "el enlace entero quedó como estaba" || mal "el enlace cambió: $(ls -la "$H/.claude" | tr '\n' ' ')"
   [ -f "$T/skills/mia/SKILL.md" ] && [ -d "$T/skills/synced" ] && ok "nada se perdió (lo movido volvió)" || mal "se perdió algo: $(ls -a "$T/skills" | tr '\n' ' ')"
@@ -180,7 +189,7 @@ fi
 if corre T8; then
   echo "T8 · OtherCloneLink_NotConverted — un enlace entero a OTRO clon del arnés no se toca"
   T="$BASE/t8/arbol"; O="$BASE/t8/otro"; H="$BASE/t8/home"; arbol "$T" release; arbol "$O" release; mkdir -p "$H/.claude"
-  ln -s "$O/skills" "$H/.claude/skills"
+  make_link "$O/skills" "$H/.claude/skills"
   enlaza "$T" "$H" >/dev/null 2>&1
   [ "$(destino "$H/.claude/skills")" = "$O/skills" ] && ok "el enlace al otro clon quedó" || mal "se tocó: $(ls -la "$H/.claude" | tr '\n' ' ')"
 fi
@@ -189,13 +198,13 @@ fi
 if corre T9; then
   echo "T9 · Update_KeepsOwnAndSynced — después de convertir, una versión nueva no se lleva nada (forma de enlaces de la 8.33)"
   OWN="$BASE/t9/home/.tycon"; H="$BASE/t9/home"; mkdir -p "$OWN/versions"
-  arbol "$OWN/versions/v1" release; ln -s "$OWN/versions/v1" "$OWN/harness"
+  arbol "$OWN/versions/v1" release; make_link "$OWN/versions/v1" "$OWN/harness"
   siembra_vieja "$OWN/harness" "$H"
   enlaza "$OWN/harness" "$H" >/dev/null 2>&1
   [ "$(destino "$H/.claude/skills/otra")" = "$OWN/harness/skills/otra" ] && ok "las entradas nombran ~/.tycon/harness (no la carpeta numerada)" || mal "la entrada nombra $(destino "$H/.claude/skills/otra")"
   # una versión nueva, con una skill más; el enlace pasa a ella
   cp -R "$OWN/versions/v1" "$OWN/versions/v2"; mkdir -p "$OWN/versions/v2/skills/nueva"; printf 'nueva\n' > "$OWN/versions/v2/skills/nueva/SKILL.md"
-  rm "$OWN/harness"; ln -s "$OWN/versions/v2" "$OWN/harness"
+  rm "$OWN/harness"; make_link "$OWN/versions/v2" "$OWN/harness"
   enlaza "$OWN/harness" "$H" >/dev/null 2>&1
   [ -f "$H/.claude/skills/mia/SKILL.md" ] && [ -d "$H/.claude/skills/synced" ] && [ -f "$H/.claude/agents/mio.md" ] && ok "lo propio y synced/ siguen" || mal "se perdió algo propio: $(ls -a "$H/.claude/skills" | tr '\n' ' ')"
   [ "$(cat "$H/.claude/skills/nueva/SKILL.md" 2>/dev/null)" = nueva ] && ok "la skill nueva quedó enlazada" || mal "la skill nueva no se ve"
@@ -231,7 +240,7 @@ if corre T16; then
   # un `.tycon-aparte` que es un ENLACE (lo puso otro): no se escribe a través de él; lo repetido queda en la temporal
   T="$BASE/t15d/arbol"; H="$BASE/t15d/home"; arbol "$T" release; mkdir -p "$H/.claude/skills/mia" "$H/.claude/skills.tycon-new-988/mia" "$BASE/t15d/otro-lado"
   printf 'nueva\n' > "$H/.claude/skills/mia/SKILL.md"; printf 'vieja\n' > "$H/.claude/skills.tycon-new-988/mia/SKILL.md"
-  ln -s "$BASE/t15d/otro-lado" "$H/.claude/skills.tycon-aparte"
+  make_link "$BASE/t15d/otro-lado" "$H/.claude/skills.tycon-aparte"
   out="$(enlaza "$T" "$H" 2>&1)"
   [ -z "$(ls -A "$BASE/t15d/otro-lado")" ] && [ "$(cat "$H/.claude/skills.tycon-new-988/mia/SKILL.md" 2>/dev/null)" = vieja ] && ok "aparte enlazado: no escribió a través del enlace; la versión quedó en la temporal" || mal "aparte enlazado: $(ls -aR "$BASE/t15d" | tr '\n' ' ')"
   case "$out" in *"no es una carpeta"*) ok "aparte enlazado: lo dice" ;; *) mal "aparte enlazado: $out" ;; esac
@@ -253,8 +262,8 @@ if corre T17; then
   # lo movido no puede volver: queda en la temporal (de un corte anterior), se dice, y la corrida siguiente termina
   T="$BASE/t16b/arbol"; H="$BASE/t16b/home"; arbol "$T" release; siembra_vieja "$T" "$H"
   TMPD="$H/.claude/skills.tycon-new-991"; mkdir -p "$TMPD"
-  HT="$(cd "$T" && pwd -P)"
-  out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$HT/skills/mia:$TMPD/synced" enlaza "$T" "$H" 2>&1)"
+  HT="$(real_dir "$T")"
+  out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$HT/skills/mia${SEP}$TMPD/synced" enlaza "$T" "$H" 2>&1)"
   case "$out" in *"no pude devolver"*) ok "dice lo que no pudo devolver" ;; *) mal "no lo dice: $out" ;; esac
   [ -f "$TMPD/synced/org_cuenta/de-la-cuenta/SKILL.md" ] && [ -f "$T/skills/mia/SKILL.md" ] && ok "nada se perdió" || mal "se perdió algo"
   enlaza "$T" "$H" >/dev/null 2>&1
@@ -265,7 +274,7 @@ fi
 if corre T18; then
   echo "T18 · Convert_TmpBesideOwnLink_Untouched — una temporal al lado de un enlace propio: no se toca ninguno"
   T="$BASE/t17/arbol"; H="$BASE/t17/home"; arbol "$T" release; mkdir -p "$H/mis-skills/propia" "$H/.claude/skills.tycon-new-990/mia"
-  printf 'mia\n' > "$H/.claude/skills.tycon-new-990/mia/SKILL.md"; ln -s "$H/mis-skills" "$H/.claude/skills"
+  printf 'mia\n' > "$H/.claude/skills.tycon-new-990/mia/SKILL.md"; make_link "$H/mis-skills" "$H/.claude/skills"
   out="$(enlaza "$T" "$H" 2>&1)"
   [ "$(destino "$H/.claude/skills")" = "$H/mis-skills" ] && [ -d "$H/mis-skills/propia" ] && ok "el enlace propio quedó" || mal "se tocó el enlace propio: $(ls -la "$H/.claude" | tr '\n' ' ')"
   [ -f "$H/.claude/skills.tycon-new-990/mia/SKILL.md" ] && ok "la temporal quedó" || mal "se tocó la temporal"
@@ -288,7 +297,7 @@ if corre T19; then
   printf '{ "thirdParty": [ { "target": "skills/tercera" } ] }\n' > "$T/scripts/publishing/third-party-skills.json"
   printf '{ "files": [ {"path":"skills/del-equipo/SKILL.md"} ] }\n' > "$T/.tycon-team.json"
   siembra_vieja "$T" "$H"
-  HT="$(cd "$T" && pwd -P)"
+  HT="$(real_dir "$T")"
   out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_OTHER_DISK="$HT/skills/mia" enlaza "$T" "$H" 2>&1)"
   [ -f "$T/skills/tercera/SKILL.md" ] && [ -f "$T/skills/del-equipo/SKILL.md" ] && ok "terceros y equipo quedan en el árbol" || mal "se movió lo de terceros o del equipo"
   lleva "$H/.claude/skills/tercera" "$T/skills/tercera" && lleva "$H/.claude/skills/del-equipo" "$T/skills/del-equipo" && ok "y quedan enlazadas" || mal "no quedaron enlazadas: $out"
@@ -300,7 +309,7 @@ if corre T20; then
   echo "T20 · TwoClonesTransition_Untouched — la máquina con el clon viejo de agent-skills aparte no se convierte"
   T="$BASE/t19/arbol"; H="$BASE/t19/home"; arbol "$T" release; mkdir -p "$H/.claude"
   arbol "$H/.claude/agent-skills" git
-  ln -s "$H/.claude/agent-skills/skills" "$H/.claude/skills"; ln -s "$H/.claude/agent-skills/agents" "$H/.claude/agents"
+  make_link "$H/.claude/agent-skills/skills" "$H/.claude/skills"; make_link "$H/.claude/agent-skills/agents" "$H/.claude/agents"
   out="$(enlaza "$T" "$H" 2>&1)"; rc=$?
   [ "$rc" = 0 ] && [ "$(destino "$H/.claude/skills")" = "$H/.claude/agent-skills/skills" ] && [ "$(destino "$H/.claude/agents")" = "$H/.claude/agent-skills/agents" ] && ok "los enlaces al clon viejo quedan" || mal "se tocaron: rc $rc, $(ls -la "$H/.claude" | tr '\n' ' ') — $out"
 fi
@@ -310,14 +319,14 @@ if corre T21; then
   echo "T21 · Update_OwnInPreviousVersion_Moved — la primera conversión corre DESPUÉS del cambio de versión: lo propio quedó en la anterior"
   for forma in enlaces copia; do
     OWN="$BASE/t21-$forma/home/.tycon"; H="$BASE/t21-$forma/home"; mkdir -p "$OWN/versions" "$H/.claude"
-    if [ "$forma" = enlaces ]; then arbol "$OWN/versions/v1" release; ln -s "$OWN/versions/v1" "$OWN/harness"; else arbol "$OWN/harness" release; fi
+    if [ "$forma" = enlaces ]; then arbol "$OWN/versions/v1" release; make_link "$OWN/versions/v1" "$OWN/harness"; else arbol "$OWN/harness" release; fi
     # la forma vieja, y lo propio escrito a través del enlace entero (cae en la versión activa)
-    ln -s "$OWN/harness/skills" "$H/.claude/skills"; ln -s "$OWN/harness/agents" "$H/.claude/agents"
+    make_link "$OWN/harness/skills" "$H/.claude/skills"; make_link "$OWN/harness/agents" "$H/.claude/agents"
     mkdir -p "$H/.claude/skills/mia" "$H/.claude/skills/synced/org_cuenta/de-la-cuenta"
     printf 'mia\n' > "$H/.claude/skills/mia/SKILL.md"; printf 'cuenta\n' > "$H/.claude/skills/synced/org_cuenta/de-la-cuenta/SKILL.md"; printf 'mio\n' > "$H/.claude/agents/mio.md"
     # el cambio de versión que trae la conversión: la activa pasa a `previous`, la nueva a `harness`
     if [ "$forma" = enlaces ]; then
-      arbol "$OWN/versions/v2" release; ln -s "$OWN/versions/v1" "$OWN/previous"; rm "$OWN/harness"; ln -s "$OWN/versions/v2" "$OWN/harness"
+      arbol "$OWN/versions/v2" release; make_link "$OWN/versions/v1" "$OWN/previous"; rm "$OWN/harness"; make_link "$OWN/versions/v2" "$OWN/harness"
     else
       mv "$OWN/harness" "$OWN/previous"; arbol "$OWN/harness" release
     fi
@@ -330,7 +339,7 @@ if corre T21; then
   # un CLON que se llama `harness` con una carpeta `previous` al lado (sin manifiesto): no es una versión anterior
   B="$BASE/t21-clon"; H="$B/home"; arbol "$B/harness" git; arbol "$B/previous" git; mkdir -p "$B/previous/skills/ajena" "$H/.claude"
   printf 'ajena\n' > "$B/previous/skills/ajena/SKILL.md"
-  ln -s "$B/harness/skills" "$H/.claude/skills"; ln -s "$B/harness/agents" "$H/.claude/agents"
+  make_link "$B/harness/skills" "$H/.claude/skills"; make_link "$B/harness/agents" "$H/.claude/agents"
   enlaza "$B/harness" "$H" >/dev/null 2>&1
   [ -f "$B/previous/skills/ajena/SKILL.md" ] && [ ! -e "$H/.claude/skills/ajena" ] && ok "clon llamado harness: su vecino previous no se toca" || mal "clon: se movió algo del vecino: $(ls -a "$H/.claude/skills" | tr '\n' ' ')"
 fi
@@ -339,7 +348,7 @@ fi
 if corre T22; then
   echo "T22 · Dangling_BecomesRealFolder — un enlace colgado pasa a carpeta real en la primera ejecución (nunca la forma vieja)"
   T="$BASE/t22/arbol"; H="$BASE/t22/home"; arbol "$T" release; mkdir -p "$H/.claude"
-  ln -s "$BASE/t22/borrado/skills" "$H/.claude/skills"; ln -s "$BASE/t22/borrado/agents" "$H/.claude/agents"
+  make_link "$BASE/t22/borrado/skills" "$H/.claude/skills"; make_link "$BASE/t22/borrado/agents" "$H/.claude/agents"
   out="$(enlaza "$T" "$H" 2>&1)"
   es_carpeta "$H/.claude/skills" && es_carpeta "$H/.claude/agents" && ok "carpetas reales en la primera ejecución" || mal "no: $(ls -la "$H/.claude" | tr '\n' ' ') — $out"
   lleva "$H/.claude/skills/tycon-pipeline" "$T/skills/tycon-pipeline" && lleva "$H/.claude/agents/rev-a.md" "$T/agents/rev-a.md" && ok "con un enlace por entrada" || mal "faltan los enlaces por entrada"
@@ -353,7 +362,7 @@ if corre T23; then
   echo "T23 · HeldResume_ReturnsAll — retomando un corte, si algo no se puede mover, TODO vuelve (también lo del corte)"
   T="$BASE/t23/arbol"; H="$BASE/t23/home"; arbol "$T" release; siembra_vieja "$T" "$H"
   TMPD="$H/.claude/skills.tycon-new-989"; mkdir -p "$TMPD/vieja-mia"; printf 'v\n' > "$TMPD/vieja-mia/SKILL.md"
-  HT="$(cd "$T" && pwd -P)"
+  HT="$(real_dir "$T")"
   out="$(NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$HT/skills/mia" enlaza "$T" "$H" 2>&1)"
   lleva "$H/.claude/skills" "$T/skills" && ok "el enlace entero queda" || mal "el enlace cambió"
   [ -f "$T/skills/vieja-mia/SKILL.md" ] && [ ! -e "$TMPD" ] && ok "lo del corte volvió con lo demás; no quedó temporal escondida" || mal "quedó escondido: $(ls -a "$H/.claude" "$T/skills" 2>&1 | tr '\n' ' ')"
@@ -390,7 +399,7 @@ if corre T26; then
   T="$BASE/t26/arbol"; H="$BASE/t26/home"; arbol "$T" release; siembra_vieja "$T" "$H"
   OTRA="$BASE/t26/ARBOL"
   if [ "$(uname)" = Darwin ] && [ -d "$OTRA/skills" ]; then
-    rm "$H/.claude/skills"; ln -s "$OTRA/skills" "$H/.claude/skills"
+    rm "$H/.claude/skills"; make_link "$OTRA/skills" "$H/.claude/skills"
     enlaza "$T" "$H" >/dev/null 2>&1
     es_carpeta "$H/.claude/skills" && [ -f "$H/.claude/skills/mia/SKILL.md" ] && ok "convirtió el enlace escrito con otras mayúsculas" || mal "no lo reconoció: $(ls -la "$H/.claude" | tr '\n' ' ')"
   else
@@ -432,7 +441,7 @@ if corre T11; then
   echo "T11 · Doctor_OldForm_SaysConversion · Migrate_BornReal"
   harness_lab_release_fresh_home
   harness install --version latest --yes >/dev/null 2>&1
-  rm -rf "$LAB_HOME/.claude/skills"; ln -s "$TR/skills" "$LAB_HOME/.claude/skills"
+  rm -rf "$LAB_HOME/.claude/skills"; make_link "$TR/skills" "$LAB_HOME/.claude/skills"
   out="$(harness_release doctor 2>&1)"
   case "$out" in *"forma vieja"*) ok "doctor dice la forma vieja" ;; *) mal "doctor no la dice: $out" ;; esac
   rm "$LAB_HOME/.claude/skills"; mkdir -p "$LAB_HOME/.claude/skills"

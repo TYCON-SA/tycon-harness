@@ -42,8 +42,9 @@ function clon() {
 function enlaceEn(home, destino) { fs.symlinkSync(destino, path.join(home, '.claude', lib().LEGACY_PLACE_NAME)); }
 function lugarEn(home, destino) { fs.symlinkSync(destino, path.join(home, '.claude', lib().PLACE_NAME)); }
 function lib() { return require(LIB); }
-function cli(args, env) {
-  return spawnSync(process.execPath, [LIB, ...args], { encoding: 'utf8', env: Object.assign({ PATH: process.env.PATH }, env) });
+// la casa va por las dos variables: en Windows node la lee de USERPROFILE, y sin ella toma la de la máquina
+function cli(args, { HOME }) {
+  return spawnSync(process.execPath, [LIB, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME, USERPROFILE: HOME } });
 }
 
 test('T5 RutaArnes_EnvEnlaceOFallaVisible — TYCON_GUIDES_DIR definida: resuelve por la variable', () => {

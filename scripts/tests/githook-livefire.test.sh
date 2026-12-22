@@ -623,9 +623,10 @@ else
   mal "C-18 T8 exit $RC · commits ${ANTES}→$(cuantos "$T")"; sed -n '1,12p' "$T/out.txt"
 fi
 # el caso del banco va directo al freno: un caso nuevo dispara en el pre-commit el control de paridad con Codex, que en
-# el laboratorio (sin build/) no tiene de dónde leer y no es lo que se prueba acá
+# el laboratorio (sin build/) no tiene de dónde leer y no es lo que se prueba acá. La salida que se mide es sólo la del
+# freno: en Windows `git add` avisa del fin de línea, y ese aviso no es del freno
 mkdir -p "$T/repo/scripts/controls-bench/cases/hooks"; printf '{"cases":[{"id":"%s"}]}\n' "caso-nue""vo" > "$T/repo/scripts/controls-bench/cases/hooks/lab.json"
-( cd "$T/repo" && git add -A && HOME="$T/casa" USERPROFILE="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) > "$T/out.txt" 2>&1; RC=$?
+( cd "$T/repo" && git add -A ) && ( cd "$T/repo" && HOME="$T/casa" USERPROFILE="$T/casa" TYCON_SKILLS_DIR="$T/skills" node scripts/publishing/spanish-names.js --repo . ) > "$T/out.txt" 2>&1; RC=$?
 if [ "$RC" = "0" ] && [ ! -s "$T/out.txt" ]; then ok "C-18 T8 un caso nuevo del banco con id en castellano: el freno calla"
 else mal "C-18 T8 el caso del banco: exit $RC"; sed -n '1,8p' "$T/out.txt"; fi
 rm -rf "$T"

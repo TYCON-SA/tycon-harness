@@ -24,10 +24,11 @@ function casa(t) {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   return { home, sdir: stateDir(home) };
 }
-// el gancho de verdad, con las esperas escaladas (1 min → 6 ms) y armado aunque no lo lance la herramienta
+// el gancho de verdad, con las esperas escaladas (1 min → 6 ms) y armado aunque no lo lance la herramienta. La casa va por
+// las dos variables: en Windows node la lee de USERPROFILE, y sin ella todos los casos sumarían sus cortes en la misma
 const correr = (home, ev, extra = {}) => spawnSync(process.execPath, [HOOK], {
   input: JSON.stringify({ hook_event_name: 'StopFailure', session_id: SID, ...ev }), encoding: 'utf8', timeout: 20000,
-  env: { PATH: process.env.PATH, HOME: home, CLAUDE_CODE_ENTRYPOINT: 'cli', TYCON_PROVIDER_RETRY_ANY_PARENT: '1', TYCON_PROVIDER_RETRY_SCALE: '0.0001', ...extra },
+  env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, CLAUDE_CODE_ENTRYPOINT: 'cli', TYCON_PROVIDER_RETRY_ANY_PARENT: '1', TYCON_PROVIDER_RETRY_SCALE: '0.0001', ...extra },
 });
 
 test('T1 Plan_UnoDosCuatroOchoYDespuesSeCalla — cada corte seguido es el intento siguiente; pasada media hora vuelve a cero', (t) => {
