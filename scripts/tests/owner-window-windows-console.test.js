@@ -171,6 +171,8 @@ const forma = (id) => R.FORMAS_DE_CONSOLA.find((f) => f.id === id);
 // 🔴 Falla con: la forma con el bloque que protege rm escrita adentro de `desenvolver`, sin entrada en la tabla: una
 //    versión nueva se medía sin dejar dicho en qué versión ni con qué línea.
 test('T8 ReconocerConsola_FormaConGuardaDeRm @story-10.35 @ac-8', (t) => {
+  // la carpeta del bloque de rm sale de la casa con la barra del sistema que corre: en Windows no tiene la forma de Mac
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: es la consola de Mac'); return; }
   const casa = casaTemporal(t);
   const f = forma('mac-rm-guard');
   assert.ok(f, 'la tabla tiene la forma con el bloque de rm');
