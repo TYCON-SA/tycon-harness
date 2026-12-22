@@ -312,7 +312,7 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   assert.strictEqual(oculta.salida, 2, oculta.stderr);
   assert.match(oculta.stderr, HISTORIA);
   const tramo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.*`);
-  assert.strictEqual(tramo.salida, 0, 'ahí no hay ocultos que nombren una historia');
+  assert.strictEqual(tramo.salida, 0, `ahí no hay ocultos que nombren una historia: ${tramo.stderr}`);
   fs.copyFileSync(path.join(c.dir, 'specs', 'story-1.1.md'), path.join(c.dir, '.oculta', '.story-1.3.md'));
   const archivo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.st*`);
   assert.strictEqual(archivo.salida, 2, archivo.stderr);
@@ -320,6 +320,24 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   // la clase sigue siendo una clase: la que no tiene el carácter no nombra la historia
   const r = correr(c, `sed -i '' 's/a/b/' specs/story-[2\\]].1.md`);
   assert.doesNotMatch(r.stderr, HISTORIA, 'esa clase no nombra story-1.1.md');
+});
+
+// T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere
+// 🔴 Falla con: en Windows, leer `.oculta/\.*` como `.oculta/.*` (la ruta resuelta pierde la barra del escape): el `.*`
+//    nombra `..`, sube hasta la raíz y frena por el estado del pipeline, cosa que en los demás no pasa. También con dejar
+//    de leer el `.*` sin escape, solo o en el mismo comando que uno escapado, como un comodín que puede subir.
+test('T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere', () => {
+  const c = corral();
+  const estado = /ESTADO DEL PIPELINE/;
+  fs.mkdirSync(path.join(c.dir, 'nueva'));
+  fs.mkdirSync(path.join(c.home, '.claude', '.tycon-pipeline'), { recursive: true });
+  const escapado = correr(c, 'cp README nueva/\\.*');
+  assert.strictEqual(escapado.salida, 0, `\\.* se lee igual en todas: ${escapado.stderr}`);
+  for (const cmd of ['cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x']) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);
+    assert.match(r.stderr, estado, cmd);
+  }
 });
 
 // T15b Glob_EscapedBracket_BothWindowsReadings
