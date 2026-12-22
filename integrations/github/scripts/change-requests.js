@@ -540,9 +540,9 @@ function conAnalisis(ctx, repo, pedidos, llamar = gh, { hasta = Infinity, ahora 
 // Lo que dice el registro de un trabajo de la cola que salió en rojo: que falta la constancia del dueño, otro rojo de
 // base-controls, un hallazgo de calidad nuevo, las suites en rojo o el paso rojo de la CI pública. null si no dice
 // ninguna de esas cosas.
-// El trabajo «Calidad del pedido» (pr-quality-gate.js) dice su rojo en una línea de error, que el registro trae como
-// `##[error]`: un hallazgo nuevo, la cuenta del análisis que no es cero o una página de anotaciones llena es del pedido, y
-// relanzarlo da el mismo rojo.
+// El paso «Calidad del pedido» del trabajo public-ci (pr-quality-gate.js) dice su rojo en una línea de error, que el
+// registro de public-ci trae como `##[error]`: un hallazgo nuevo, la cuenta del análisis que no es cero o una página de
+// anotaciones llena es del pedido, y relanzarlo da el mismo rojo. public-ci se lee al final, después de los demás rojos.
 // Que la calidad no se midió no es del pedido: queda sin motivo.
 const ERROR_DE_CALIDAD = /^(?:##\[error\]|::error[^:]*::)\s*(\d+ hallazgo\(s\) de calidad nuevo\(s\) .+|la cuenta del análisis no es cero.+|el análisis tiene \d+ anotaciones o más.+)$/;
 function motivoDelRegistro(texto) {

@@ -1055,7 +1055,7 @@ else
   altered "con un uses por tag" "uses-by-sha" 'return t.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/, "actions/checkout@v7");'
   altered "sin permissions" "permissions" 'return t.replace(/^permissions:\n  contents: read\n/m, "");'
   altered "sin fetch-depth 0" "fetch-depth" 'return t.replace(/^\s*fetch-depth: 0\n/m, "");'
-  altered "sin el job public-ci" "aggregate-job" 'return t.replace(/^  public-ci:\n(?:(?:    .*)?\n)*/m, "");'
+  altered "sin el job public-ci" "aggregate-job fast-path quality" 'return t.replace(/^  public-ci:\n(?:(?:    .*)?\n)*/m, "");'
   # una por cada regla que queda, y las otras formas de romper las de arriba
   altered "con un disparador de más" "triggers" 'return t.replace(/^  pull_request:/m, "  workflow_dispatch:\n  pull_request:");'
   altered "con push a cualquier rama" "triggers" 'return t.replace(/^    branches: \[main\]\n/m, "");'
@@ -1074,7 +1074,7 @@ else
   altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: 22");'
   # T-1886: instalar el de la matriz es instalar «la última 24.x», no el Node fijo del arnés
   altered "con la última 24.x en vez del Node fijo" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: ${{ matrix.node }}");'
-  altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, windows, windows-pr, windows-bench, quality, coverage-xml]");'
+  altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, windows, windows-pr, windows-bench]");'
   # el ensayo de Windows: el job, en windows-latest, con los cuatro escenarios, y el chequeo final esperándolo
   altered "sin el job windows" "windows" 'return t.replace(/^  windows:\n(?:(?:    .*)?\n)*/m, "");'
   altered "el ensayo de Windows sin un escenario" "windows" 'return t.replace("scenario: [all, waiver, old-node, npx]", "scenario: [all, waiver, old-node]");'
@@ -1083,7 +1083,7 @@ else
   # los comandos de la ejecución perdida en las tres consolas (8.318, AC 12): el paso existe y sale con el código de la prueba
   altered "sin el paso de las tres consolas de Windows" "windows" 'return t.replace(/ *node --test --test-name-pattern "T13 " skills\/tycon-pipeline\/scripts\/tests\/lost-run-loop\.test\.js\n/, "");'
   altered "el paso de las tres consolas no sale con el código de la prueba" "windows" 'return t.replace(/(lost-run-loop\.test\.js\n) *exit \$LASTEXITCODE\n/, "$1");'
-  altered "el chequeo final no espera al ensayo de Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows-pr, quality, coverage-xml]");'
+  altered "el chequeo final no espera al ensayo de Windows" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows-pr]");'
   altered "una parte fija fuera del piso del instalador" "parts" 'return t.replace(/TYCON_PUBLIC_CI_PART: \$\{\{ matrix\.part \}\}/, "TYCON_PUBLIC_CI_PART: installer-floor");'
   altered "con un Node fijo" "node-matrix" 'return t.replace(/node-version: .*$/m, "node-version: 22");'
   altered "sin --range en el pull request" "range base-controls" 'return t.replace(/ --range "[^"]*"/g, "");'
@@ -1094,11 +1094,11 @@ else
   altered "clase 5: un filtro bajo merge_group" "" 'return t.replace(/^  merge_group:$/m, "  merge_group:\n    types: [destroyed]");'
   altered "sin --clean-machine en una llamada" "clean-machine" 'return t.replace(/(public-ci\.sh) --clean-machine$/m, "$1");'
   altered "con el job public-ci sin if always" "aggregate-job after-queue" 'return t.replace(/^    if: always\(\) && .*\n/m, "");'
-  altered "con el job public-ci que no espera a los demás" "aggregate-job" 'return t.replace("    needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]\n", "");'
+  altered "con el job public-ci que no espera a los demás" "aggregate-job" 'return t.replace("    needs: [checks, installer-floor, windows, windows-pr, windows-bench]\n", "");'
   altered "con el job public-ci con otro nombre visible" "aggregate-job" 'return t.replace(/^  public-ci:\n/m, "  public-ci:\n    name: all green\n");'
   altered "con el job public-ci que no mira los resultados" "aggregate-job" 'return t.replace(/needs\.\*\.result/, "needs.*.outputs");'
   altered "con un job que deja pasar su rojo" "aggregate-job" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
-  # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en public-ci
+  # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en coverage-main
   altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
   altered "las suites dejan pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
   # T-1555: un paso que baja algo de la red sin reintento (el go install de shfmt, un curl nuevo) tira el pedido de la cola
@@ -1106,19 +1106,26 @@ else
   altered "un curl sin reintento" "fast-path network-retry" 'return t.replace("        run: npm ci --ignore-scripts", "        run: curl -fsSL -o x https://example.org/x && npm ci --ignore-scripts");'
   altered "un paso de la cobertura con una expresión" "aggregate-job" 'return t.replace(/^        continue-on-error: true$/m, "        continue-on-error: ${{ true }}");'
   altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
-  altered "public-ci con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
-  altered "public-ci escribiendo el repo" "permissions" 'return t.replace(/^      contents: read\n(      code-quality: write)$/m, "      contents: write\n$1");'
-  # T-597: el XML lo arma coverage-xml sin permisos; la cobertura de main la sube coverage-main, sólo en el push de la cola
-  altered "el trabajo que arma la cobertura con el permiso de subirla" "permissions" 'return t.replace(/^(  coverage-xml:\n(?:    .*\n)*?    timeout-minutes: 20)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
-  altered "el chequeo final no espera a la cobertura en XML" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows, windows-pr]");'
+  altered "coverage-main con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
+  altered "coverage-main escribiendo el repo" "permissions" 'return t.replace(/^      contents: read\n(      code-quality: write)$/m, "      contents: write\n$1");'
+  # T-2091: ningún trabajo de un pedido escribe nada. public-ci (el que corre con el checkout del pedido) con el permiso
+  # de subir, o coverage-xml (el que corre el conversor) con él, son rojos
+  altered "public-ci con el permiso de subir la cobertura @ficha-T-2091" "permissions" 'return t.replace(/^(      checks: read)$/m, "$1\n      code-quality: write");'
+  altered "public-ci escribiendo el repo @ficha-T-2091" "permissions" 'return t.replace(/^(  public-ci:\n(?:.*\n)*?)      contents: read\n/m, "$1      contents: write\n");'
+  # T-597: el XML lo arma coverage-xml de sólo lectura; la cobertura de main la sube coverage-main, sólo en el push de la cola
+  altered "el trabajo que arma la cobertura con el permiso de subirla" "permissions" 'return t.replace(/^(      actions: read)\n(    outputs:)$/m, "$1\n      code-quality: write\n$2");'
+  altered "el chequeo final vuelve a esperar a la cobertura en XML @ficha-T-2091" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, coverage-xml]");'
+  altered "el chequeo final espera a la subida de la cobertura @ficha-T-2091" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, coverage-main]");'
   altered "la cobertura de main en todo push" "after-queue" 'return t.replace("    if: github.event_name == \x27push\x27 && github.actor == \x27github-merge-queue[bot]\x27", "    if: github.event_name == \x27push\x27");'
   altered "la cobertura de main con un permiso de más" "permissions" 'return t.replace(/^(      actions: read)$/m, "$1\n      pull-requests: write");'
   altered "el token de la cobertura de main en otro trabajo" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "GH_TOKEN: ${{ github.token }}");'
-  altered "el trabajo que sube la cobertura vuelve a hacer checkout" "permissions" 'return t.replace(/^(    steps:\n      - name: Todos los jobs terminaron bien)$/m, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          fetch-depth: 0\n      - name: Todos los jobs terminaron bien");'
-  altered "el trabajo que sube la cobertura corre el conversor" "permissions" 'return t.replace(/^(          fail-on-error: false\n\n  # La cobertura de main)/m, "          fail-on-error: false\n      - run: node scripts/ci/lcov-to-xml.js x.lcov --out coverage.xml\n\n  # La cobertura de main");'
-  altered "el token de la cobertura de main con otro nombre" "secrets" 'return t.replace(/^(  coverage-main:\n(?:.*\n)*?)          GH_TOKEN: /m, "$1          GITHUB_TOKEN: ");'
+  altered "el trabajo que sube la cobertura vuelve a hacer checkout" "permissions" 'return t.replace(/^(  coverage-main:\n(?:.*\n)*?    steps:\n)/m, "$1      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          fetch-depth: 0\n");'
+  altered "el trabajo que sube la cobertura corre el conversor" "permissions" 'return t.replace(/(          fail-on-error: false\n)$/, "$1      - run: node scripts/ci/lcov-to-xml.js x.lcov --out coverage.xml\n");'
+  altered "el token en el paso que corre el conversor del repo @ficha-T-2091" "secrets" 'return t.replace(/^(        id: xml\n)/m, "$1        env:\n          GH_TOKEN: ${{ github.token }}\n");'
+  altered "el token de la cobertura de la cola con otro nombre" "secrets" 'return t.replace(/^(  coverage-xml:\n(?:.*\n)*?)          GH_TOKEN: /m, "$1          GITHUB_TOKEN: ");'
   altered "la cobertura en XML con un if propio" "after-queue" 'return t.replace(/^(  coverage-xml:)$/m, "$1\n    if: always()");'
-  altered "la cobertura en XML esperando otro trabajo" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    needs: \[checks\]$/m, "$1    needs: [checks, windows]");'
+  altered "la cobertura en XML en un pedido @ficha-T-2091" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true");'
+  altered "la subida de la cobertura en un pedido @ficha-T-2091" "after-queue" 'return t.replace(/^(  coverage-main:\n)    if: .*$/m, "$1    if: always()");'
   altered "un paso de la cobertura sin su tope" "aggregate-job" 'return t.replace(/^(        continue-on-error: true\n)        timeout-minutes: 3\n/m, "$1");'
   # T-737: el commit que sólo suma una constancia hereda el verde de la punta anterior; cada forma de abrirlo de más es roja
   altered "el paso que decide corre el guion del pedido" "fast-path" 'return t.replace("node ci-fast-path.js --root", "node \"${GITHUB_WORKSPACE}/integrations/github/scripts/ci-fast-path.js\" --root");'
@@ -1167,7 +1174,7 @@ else
   altered "clase 3: un job salteado cuenta como aprobado" "" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || [ \"${r}\" = \"skipped\" ] || exit 1");'
   altered "clase 4: un exclude en la matriz" "" 'return t.replace(/^(        node: \[24\])$/m, "$1\n        exclude:\n          - node: 24");'
   altered "clase 5: un filtro bajo pull_request" "triggers" 'return t.replace(/^    types: \[opened, synchronize, reopened, ready_for_review\]$/m, "    types: [closed]");'
-  altered "clase 8: un job en estilo flujo con permisos de escritura" "after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, permissions: write-all, steps: [ { run: \"echo hola\" } ] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml, extra]");'
+  altered "clase 8: un job en estilo flujo con permisos de escritura" "after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, permissions: write-all, steps: [ { run: \"echo hola\" } ] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
   altered "clase 9: un if propio en el paso del job public-ci" "" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        if: github.event_name == \x27push\x27");'
   altered "clase 10: la llamada escrita de otra forma" "" 'return t.replace(/bash scripts\/ci\/public-ci\.sh --clean-machine$/m, "bash ./scripts/ci/public-ci.sh");'
   altered "clase 11: el rojo de la llamada se pierde con || true" "" 'return t.replace(/(public-ci\.sh --clean-machine)$/m, "$1 || true");'
@@ -1182,7 +1189,7 @@ else
   altered "clase 17: fetch-depth 0 fuera de with" "" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
   altered "clase 20: exit 1 sólo dentro de un echo" "" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
   # lo que el pase dejó «a verificar aparte» (otra regla u otro mecanismo que el de su clase)
-  altered "aparte: un uses por rama dentro de una lista en estilo flujo" "uses-by-sha after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml, extra]");'
+  altered "aparte: un uses por rama dentro de una lista en estilo flujo" "uses-by-sha after-queue" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
   altered "aparte: la condición del pull request invertida" "" 'return t.replace("= \"pull_request\" ]", "!= \"pull_request\" ]");'
   altered "aparte: un if en el paso que corre el guion" "" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        if: ${{ false }}");'
   altered "aparte: sin persist-credentials false en el checkout" "" 'return t.replace(/^          persist-credentials: false\n/m, "");'
@@ -1215,7 +1222,7 @@ else
   altered "un paso de Windows vuelve a mirar el evento" "windows" 'return t.replace(/^( *)(node scripts\/ci\/windows-rehearsal\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27merge_group\x27) { exit 0 }\n$1$2");'
   # T29 · Windows en cada pedido (T-712): el job, sus escenarios, el modo del dueño, que corra en un pedido y que el
   #       veredicto lo exija en verde
-  altered "sin el job windows-pr" "fast-path windows-pr" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, windows-bench, quality, coverage-xml]", "windows, windows-bench, quality, coverage-xml]");'
+  altered "sin el job windows-pr" "fast-path windows-pr" 'return t.replace(/^  windows-pr:\n(?:(?:    .*)?\n)*/m, "").replace("windows, windows-pr, windows-bench]", "windows, windows-bench]");'
   altered "windows-pr sin un escenario" "windows-pr" 'return t.replace("scenario: [install-pwsh, install-gitbash, update-published, edges,", "scenario: [install-pwsh, install-gitbash, edges,");'
   altered "windows-pr sin las suites de los frenos" "windows-pr" 'return t.replace(", edges, brakes-by-shell, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]", ", edges, brakes-by-shell]");'
   altered "windows-pr con una sola parte de las suites de los frenos" "windows-pr" 'return t.replace(", brake-suites-4-of-4]", "]");'
@@ -1224,7 +1231,7 @@ else
   altered "windows-bench sin una parte @story-10.25 @ac-15" "windows-bench" 'return t.replace(", bench-6-of-6]", "]");'
   altered "windows-bench en cada pedido @story-10.25 @ac-14" "windows-bench after-queue" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?)    if: .*\n/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
   altered "windows-bench en modo avisar @story-10.25 @ac-15" "windows-bench" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?          TYCON_WINDOWS_PR_MODE: )block/m, "$1warn");'
-  altered "el veredicto no espera al banco de Windows @story-10.25 @ac-14" "aggregate-job" 'return t.replace("windows-pr, windows-bench, quality", "windows-pr, quality");'
+  altered "el veredicto no espera al banco de Windows @story-10.25 @ac-14" "aggregate-job" 'return t.replace("windows-pr, windows-bench]", "windows-pr]");'
   altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
   altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
   altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'
@@ -1236,20 +1243,22 @@ else
   altered "windows-pr sin la condición de checks" "after-queue windows-pr" 'return t.replace(/^(  windows-pr:\n    name: .*\n)    if: .*\n/m, "$1");'
   altered "un paso de windows-pr mira el evento" "windows-pr" 'return t.replace(/^( *)(node scripts\/ci\/windows-pr\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27pull_request\x27) { exit 0 }\n$1$2");'
   altered "el veredicto acepta windows-pr salteado en un pedido" "windows-pr" 'return t.replace(/^ *\[ "\$\{WINDOWS_PR\}" = "success" \] \|\| exit 1\n/m, "");'
-  # T30 · la calidad del pedido (T-862): el trabajo, su paso con el guion de la base, sus permisos, cuándo corre, y que el
-  #       veredicto la exija en verde
+  # T30 · la calidad del pedido (T-862): su paso en public-ci, antes del veredicto, con el guion de la base, sus
+  #       permisos, cuándo corre, y que el veredicto la exija en verde en cualquier evento
   # 🔴 Falla con: un ci.yml que deja entrar a main un hallazgo de calidad que el análisis anotó en verde
-  altered "sin el job quality" "fast-path quality" 'return t.replace(/^  quality:\n(?:(?:    .*)?\n)*/m, "").replace("windows-bench, quality, coverage-xml]", "windows-bench, coverage-xml]");'
-  altered "el veredicto no espera a quality" "aggregate-job" 'return t.replace("windows-bench, quality, coverage-xml]", "windows-bench, coverage-xml]");'
-  altered "el veredicto acepta quality salteado en un pedido" "quality" 'return t.replace(/^ *\[ "\$\{QUALITY\}" = "success" \] \|\| exit 1\n/m, "");'
-  altered "el veredicto no lee el resultado de quality" "quality" 'return t.replace(/^ *QUALITY: \$\{\{ needs\.quality\.result \}\}\n/m, "");'
-  altered "quality corre el guion del pedido" "quality" 'return t.replace("cd \"${RUNNER_TEMP}\" && node pr-quality-gate.js", "node integrations/github/scripts/pr-quality-gate.js");'
-  altered "quality que se traga el rojo" "quality" 'return t.replace("&& node pr-quality-gate.js", "&& node pr-quality-gate.js || true");'
-  altered "quality con una base que no se encuentra sale verde" "quality" 'return t.replace("no pude correr: no encuentro la base\"; exit 1;", "no pude correr: no encuentro la base\"; exit 0;");'
-  altered "quality tolera su rojo" "aggregate-job quality" 'return t.replace(/^(      - name: Los hallazgos de calidad que agrega el pedido)$/m, "$1\n        continue-on-error: true");'
-  altered "quality con un permiso de escribir" "permissions" 'return t.replace(/^      checks: read$/m, "      checks: write");'
-  altered "quality se saltea si checks sale rojo" "after-queue" 'return t.replace(" && !cancelled()", "");'
-  altered "quality con el token en otro paso" "fast-path secrets" 'return t.replace(/^(      - name: Los hallazgos de calidad que agrega el pedido)$/m, "      - run: echo hola\n        env:\n          GH_TOKEN: ${{ github.token }}\n$1");'
+  altered "sin el paso de la calidad" "fast-path quality" 'return t.replace(/^      - name: Calidad del pedido\n(?:        .*\n)*/m, "");'
+  altered "la calidad después del veredicto @ficha-T-2091" "fast-path quality" 'const m = /^      - name: Calidad del pedido\n(?:        .*\n)*/m.exec(t); return t.replace(m[0], "").replace("          done\n\n  # La cobertura de main", "          done\n" + m[0] + "\n  # La cobertura de main");'
+  altered "el veredicto acepta la calidad salteada" "quality" 'return t.replace(/^ *\[ "\$\{QUALITY\}" = "success" \] \|\| exit 1\n/m, "");'
+  altered "el veredicto exige la calidad sólo en un pedido @ficha-T-2091" "quality" 'return t.replace("          [ \"${QUALITY}\" = \"success\" ] || exit 1\n", "").replace("            [ \"${CHECKS}\" = \"success\" ] || exit 1\n", "            [ \"${CHECKS}\" = \"success\" ] || exit 1\n            [ \"${QUALITY}\" = \"success\" ] || exit 1\n");'
+  altered "el veredicto no lee el resultado de la calidad" "quality" 'return t.replace(/^ *QUALITY: \$\{\{ steps\.calidad\.conclusion \}\}\n/m, "");'
+  altered "el veredicto lee el resultado de la calidad antes de la falla" "quality" 'return t.replace("QUALITY: ${{ steps.calidad.conclusion }}", "QUALITY: ${{ steps.calidad.outcome }}");'
+  altered "la calidad corre el guion del pedido" "quality" 'return t.replace("cd \"${RUNNER_TEMP}\" && node pr-quality-gate.js", "node integrations/github/scripts/pr-quality-gate.js");'
+  altered "la calidad se traga el rojo" "quality" 'return t.replace("&& node pr-quality-gate.js", "&& node pr-quality-gate.js || true");'
+  altered "la calidad con una base que no se encuentra sale verde" "quality" 'return t.replace("no pude correr: no encuentro la base\"; exit 1;", "no pude correr: no encuentro la base\"; exit 0;");'
+  altered "la calidad tolera su rojo" "aggregate-job quality" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "$1\n        continue-on-error: true");'
+  altered "public-ci con un permiso de escribir" "permissions" 'return t.replace(/^      checks: read$/m, "      checks: write");'
+  altered "la calidad se saltea si checks sale rojo" "quality" 'return t.replace("        if: needs.checks.result != \x27skipped\x27", "        if: needs.checks.result == \x27success\x27");'
+  altered "la calidad con el token en otro paso" "fast-path secrets" 'return t.replace(/^(      - name: Calidad del pedido)$/m, "      - run: echo hola\n        env:\n          GH_TOKEN: ${{ github.token }}\n$1");'
   altered "el veredicto no lee el resultado de windows-pr" "windows-pr" 'return t.replace(/^ *WINDOWS_PR: \$\{\{ needs\.windows-pr\.result \}\}\n/m, "");'
   # fila 281: el banco de la base ya no se saltea en el pedido desde el ci.yml (lo decide el public-ci.sh de la base), y
   # el guion tiene que saber en qué evento corre
@@ -1453,7 +1462,7 @@ is "T27 los escenarios del guion" "all,waiver,old-node,npx" "$(node -e 'process.
 #       una base que todavía no lo trae sale verde y lo dice
 # 🔴 Falla con: un pedido que se aprueba a sí mismo con su propia versión del guion
 QSTEP="${T}/quality-step.sh"
-awk '/^      - name: Los hallazgos de calidad que agrega el pedido$/ { s = 1; next }
+awk '/^      - name: Calidad del pedido$/ { s = 1; next }
   s && /^        run: \|$/ { r = 1; next }
   r && /^          / { sub(/^          /, ""); print; next }
   r { exit }' "${CI_YML}" > "${QSTEP}"
@@ -1498,10 +1507,10 @@ awk '/^      - name: Todos los jobs terminaron bien$/ { s = 1; next }
   r { exit }' "${CI_YML}" > "${T}/verdict.sh"
 grep -q 'DRAFT' "${T}/verdict.sh" || no "T28 no encuentro el bloque run del veredicto en ${CI_YML#${ROOT}/}"
 # verdict <draft> <evento> <checks> <installer-floor> <windows> [otro]: RESULTS es la junta, como `needs.*.result`; el de
-# `windows-pr` sale de WPR y el de `quality` de QLT (verdes si no se dicen)
+# `windows-pr` sale de WPR, y el del paso de la calidad (no es un trabajo: no está en la junta) de QLT (verdes si no se dicen)
 verdict() {
-  local wpr="${WPR:-success}" qlt="${QLT:-success}"
-  DRAFT="$1" GITHUB_EVENT_NAME="$2" CHECKS="$3" WINDOWS_PR="${wpr}" QUALITY="${qlt}" RESULTS="$3 $4 $5 ${wpr} ${qlt}${6:+ $6}" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"
+  local wpr="${WPR:-success}" qlt="${QLT-success}"
+  DRAFT="$1" GITHUB_EVENT_NAME="$2" CHECKS="$3" WINDOWS_PR="${wpr}" QUALITY="${qlt}" RESULTS="$3 $4 $5 ${wpr}${6:+ $6}" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"
 }
 is "T28 en borrador, con todo salteado, el veredicto es rojo" 1 "$(verdict true pull_request skipped skipped skipped)"
 grep -q 'borrador' "${T}/verdict.out" && ok "T28 el rojo del borrador dice que la CI corre al sacarlo del borrador" || no "T28 el rojo del borrador no lo explica: $(cat "${T}/verdict.out")"
@@ -1526,9 +1535,17 @@ is "T29 en un pedido, windows-pr salteado es rojo" 1 "$(WPR=skipped verdict fals
 is "T29 en un pedido, windows-pr rojo es rojo" 1 "$(WPR=failure verdict false pull_request success skipped skipped)"
 is "T29 en un pedido, windows-pr cancelado es rojo" 1 "$(WPR=cancelled verdict false pull_request success skipped skipped)"
 # T-862: la calidad del pedido manda en el pedido, y ahí tampoco vale salteada
-is "T30 en un pedido, quality rojo es rojo" 1 "$(QLT=failure verdict false pull_request success skipped skipped)"
-is "T30 en un pedido, quality salteado es rojo" 1 "$(QLT=skipped verdict false pull_request success skipped skipped)"
-is "T30 en la cola, quality salteado es rojo" 1 "$(QLT=skipped verdict false merge_group success success success)"
+is "T30 en un pedido, la calidad roja es rojo" 1 "$(QLT=failure verdict false pull_request success skipped skipped)"
+is "T30 en un pedido, la calidad salteada es rojo" 1 "$(QLT=skipped verdict false pull_request success skipped skipped)"
+is "T30 en la cola, la calidad salteada es rojo" 1 "$(QLT=skipped verdict false merge_group success success success)"
+# T-2091: la calidad es un paso de public-ci. En la cola y en el pedido que sólo suma una constancia (hereda: el paso sale
+# verde sin mirar) tiene que medir o heredar, nunca saltearse: lo que no corrió no llega como «success»
+is "T30 en la cola, la calidad medida en verde es verde @ficha-T-2091" 0 "$(QLT=success verdict false merge_group success success success)"
+is "T30 en la cola, la calidad cancelada es rojo @ficha-T-2091" 1 "$(QLT=cancelled verdict false merge_group success success success)"
+is "T30 en un pedido que sólo suma una constancia, la calidad heredada es verde @ficha-T-2091" 0 "$(QLT=success verdict false pull_request success skipped skipped)"
+is "T30 en un pedido que sólo suma una constancia, la calidad salteada es rojo @ficha-T-2091" 1 "$(QLT=skipped verdict false pull_request success skipped skipped)"
+is "T30 sin resultado de la calidad (el paso no existió) es rojo @ficha-T-2091" 1 "$(QLT= verdict false pull_request success skipped skipped)"
+is "T30 en un push a main, la calidad salteada es rojo @ficha-T-2091" 1 "$(QLT=skipped verdict false push success success success)"
 is "T29 en la cola, windows-pr salteado es rojo" 1 "$(WPR=skipped verdict false merge_group success success success)"
 is "T29 en borrador, windows-pr salteado: rojo por el borrador, como siempre" 1 "$(WPR=skipped verdict true pull_request skipped skipped skipped)"
 

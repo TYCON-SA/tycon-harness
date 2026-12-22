@@ -24,9 +24,10 @@
  *      misma rama del mismo repo, y con el título terminado en `· pedido <n> → <base>` (el `run-name` del workflow; la
  *      API no dice de qué pedido es una ejecución), terminada, y no más vieja que MAX_AGE_H. Si hay varias, vale la
  *      última;
- *   5. en el último intento de esa ejecución, el trabajo con el mismo nombre que esta parte salió `success`, y también
- *      cada otro trabajo heredable que tuvo: si algo heredable estaba rojo, la punta anterior no estaba «verde salvo la
- *      firma».
+ *   5. en el último intento de esa ejecución, la parte con el mismo nombre que ésta salió `success`, y también cada otra
+ *      parte heredable que tuvo: si algo heredable estaba rojo, la punta anterior no estaba «verde salvo la firma». Una
+ *      parte es un trabajo o un paso con nombre de parte heredable: la calidad del pedido es el paso «Calidad del pedido»
+ *      de `public-ci`, o un trabajo con ese nombre.
  * El verde que se hereda es el de la ejecución de esa punta anterior y de nadie más. La cola de merge corre todo siempre:
  * es la red de abajo.
  *
@@ -117,6 +118,21 @@ function porElCambio(root, before, after) {
   return null;
 }
 
+/**
+ * Las partes de una ejecución: cada trabajo, y cada paso de un trabajo cuyo nombre es el de una parte heredable (la
+ * calidad del pedido es un paso de `public-ci`; una ejecución que la tiene como trabajo propio vale igual). Un paso trae
+ * su `status` y su `conclusion` como un trabajo.
+ */
+function partesDe(jobs) {
+  const partes = [];
+  for (const j of jobs) {
+    if (!j) continue;
+    partes.push(j);
+    for (const s of Array.isArray(j.steps) ? j.steps : []) if (s && heredable(String(s.name))) partes.push(s);
+  }
+  return partes;
+}
+
 /** 4 y 5: la ejecución de la punta anterior, de este pedido, con lo heredable en verde. */
 async function porLaEjecucion({ api, repository, before, numero, base, rama, job, ahora }) {
   const final = tituloDelPedido(numero, base);
@@ -139,9 +155,10 @@ async function porLaEjecucion({ api, repository, before, numero, base, rama, job
   if (!jobs || !Array.isArray(jobs.jobs) || typeof jobs.total_count !== 'number' || jobs.total_count > jobs.jobs.length) {
     return { porque: `no pude leer todos los trabajos de la ejecución ${run.id}` };
   }
-  const propio = jobs.jobs.filter((j) => j && j.name === job);
+  const partes = partesDe(jobs.jobs);
+  const propio = partes.filter((j) => j.name === job);
   if (propio.length !== 1) return { porque: `la ejecución ${run.id} no tiene un único trabajo «${job}»` };
-  const rojos = jobs.jobs.filter((j) => j && heredable(String(j.name)) && !(j.status === 'completed' && j.conclusion === 'success'));
+  const rojos = partes.filter((j) => heredable(String(j.name)) && !(j.status === 'completed' && j.conclusion === 'success'));
   if (rojos.length) return { porque: `en la ejecución ${run.id} no salió verde: ${rojos.map((j) => j.name).join(', ')}` };
   return { hereda: run.id };
 }
