@@ -97,7 +97,8 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
     { pid: 100, ppid: 1, inicio, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
     { pid: 200, ppid: 100, inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
     { pid: 201, ppid: 200, inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
-  const d = ow.decidir({ evento, escapes: [], arbol, pid: 201, casa: E.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+  // el árbol es de Mac: en Windows también se juzga con sus reglas
+  const d = ow.decidir({ evento, escapes: [], arbol, plataforma: 'darwin', pid: 201, casa: E.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
     tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null, aprobador: () => APPROVERS.maintainers });
   assert.deepStrictEqual(d.firmas, ['runtime-waiver'], JSON.stringify(d));
   // el renglón queda en la lista del dueño, con la historia y el criterio, y su pasada lo arma como cuadro
