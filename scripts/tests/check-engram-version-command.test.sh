@@ -10,7 +10,8 @@
 # nombra `brew trust`; la alarma sale en cada arranque, con la vuelta atrás y el --acknowledge; sin el guion, la ruta de
 # `go install` lleva la versión mayor (/v3); y el par de Windows hace lo mismo.
 # Cómo mide: un árbol de laboratorio con el chequeo, sus bibliotecas, un `engram-version` de juguete y un engram-upgrade.js
-# de mentira que anota si lo llamaron. `env -i`, HOME de laboratorio, engram de mentira.
+# de mentira que anota si lo llamaron. `env -i`, HOME de laboratorio, engram de mentira. El chequeo de Windows recibe
+# la misma casa también como USERPROFILE: en Windows pwsh arma su `$HOME` con ella, y sin ella queda vacío.
 # Correr: bash scripts/tests/check-engram-version-command.test.sh   (~4 s)
 
 set -uo pipefail
@@ -37,6 +38,15 @@ correr() { # <casa> [VAR=valor…] → corre el chequeo de bash; deja SAL
   mkdir -p "$casa"
   SAL="$(env -i HOME="$casa" PATH="$T/bin:/usr/bin:/bin" "$@" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
 }
+por_que_calla() { # <casa> → para el mensaje de una falla: qué programas encuentra el chequeo en su PATH y en qué renglón
+  # termina. Sale «en silencio» ante cualquier problema, así que una salida vacía sola no dice por qué
+  local p v
+  for p in node python3 engram; do
+    v="$(env -i HOME="$1" PATH="$T/bin:/usr/bin:/bin" "$p" --version 2>&1 | head -1)"
+    printf '%s: %s (salida %s) · ' "$p" "${v:-nada}" "$?"
+  done
+  printf 'termina en: %s' "$(env -i HOME="$1" PATH="$T/bin:/usr/bin:/bin" bash -x "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1 | tail -3 | tr '\n' ' ')"
+}
 alarma() { # <casa> → deja la alarma de una actualización que perdió memoria en la carpeta del estado de esa casa
   mkdir -p "$1/.claude/.tycon-pipeline"
   printf '{"motivo":"BAJÓ LA MEMORIA CONTADA (observaciones: 3 → 2)","volver":"node x/engram-upgrade.js --restore \\"/r\\""}\n' \
@@ -50,7 +60,7 @@ if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js"
    && [ ! -e "$T/h1/.claude/.tycon-pipeline/.tycon-engram-upgrade-failed" ] && [ ! -e "$T/h1/.claude/.tycon-engram-upgrade-failed" ]; then
   ok "T1 atrasado: da el comando del guion y no lo lanza (sin brew trust, sin marca de falla)"
 else
-  no "T1 esperaba el comando, ninguna llamada y ninguna marca — llamadas: $(cat "$T/upgrader.log") — salida: $SAL"
+  no "T1 esperaba el comando, ninguna llamada y ninguna marca — llamadas: $(cat "$T/upgrader.log") — salida: $SAL — $(por_que_calla "$T/h1")"
 fi
 
 # ── T2: la alarma sale en cada arranque, con la vuelta atrás y el --acknowledge ──
@@ -89,7 +99,7 @@ mv "$T/upgrader.js.aparte" "$ARBOL/scripts/setup/engram-upgrade.js"
 # ── T5: el par de Windows hace lo mismo (con el pwsh de esta máquina; sin pwsh: NO MEDIDO) ──
 if command -v pwsh >/dev/null 2>&1; then
   : > "$T/upgrader.log"; alarma "$T/h5"
-  SAL="$(env -i HOME="$T/h5" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  SAL="$(env -i HOME="$T/h5" USERPROFILE="$T/h5" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
   if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
      && printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && ! printf '%s\n' "$SAL" | grep -i "brew trust" >/dev/null; then
     ok "T5 el chequeo de Windows da el comando sin lanzarlo y muestra la alarma"
@@ -153,7 +163,7 @@ fi
 if command -v pwsh >/dev/null 2>&1; then
   : > "$T/b7.log"; alarma "$T/h9"; mkdir -p "$T/h9/.tycon/node/current/bin"
   ln -s "$(command -v node)" "$T/h9/.tycon/node/current/bin/node"
-  SAL="$(env -i HOME="$T/h9" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  SAL="$(env -i HOME="$T/h9" USERPROFILE="$T/h9" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
   if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
      && ! grep 'go install' "$T/b7.log" >/dev/null; then
     ok "T9 el chequeo de Windows, con Go y sin node en el PATH: alarma y comando, sin compilar"
@@ -174,7 +184,7 @@ alarma_con_respaldo "$T/h10"; correr "$T/h10"; SH="$SAL"
 PS="(sin pwsh)"
 if command -v pwsh >/dev/null 2>&1; then
   alarma_con_respaldo "$T/h10b"
-  PS="$(env -i HOME="$T/h10b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i HOME="$T/h10b" USERPROFILE="$T/h10b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 fi
 if printf '%s\n' "$SH" | grep "$ARBOL/scripts/setup/engram-upgrade.js\" --restore \"/resp/A9\"" >/dev/null && ! printf '%s\n' "$SH" | grep "ruta/vieja" >/dev/null \
    && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep 'engram-upgrade.js" --restore "/resp/A9"' >/dev/null && ! printf '%s\n' "$PS" | grep "ruta/vieja" >/dev/null; }; }; then
@@ -194,7 +204,7 @@ printf '{"motivo":"la actualización no terminó","respaldo":"/resp/A9","fase":"
 correr "$T/h12"; SH="$SAL"; PS="(sin pwsh)"
 if command -v pwsh >/dev/null 2>&1; then
   mkdir -p "$T/h12b/.claude/.tycon-pipeline"; cp "$T/h12/.claude/.tycon-pipeline/engram-upgrade-alarm.json" "$T/h12b/.claude/.tycon-pipeline/"
-  PS="$(env -i HOME="$T/h12b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i HOME="$T/h12b" USERPROFILE="$T/h12b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 fi
 if printf '%s\n' "$SH" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$SH" | grep -- "--restore" >/dev/null \
    && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$PS" | grep -- "--restore" >/dev/null; }; }; then
@@ -211,7 +221,7 @@ estado_auto() { # <casa> <json>
 pwsh_de() { # <casa> [VAR=valor…] → corre el chequeo de Windows; deja PS (o «(sin pwsh)»)
   local casa="$1"; shift; PS="(sin pwsh)"
   command -v pwsh >/dev/null 2>&1 || return 0
-  PS="$(env -i HOME="$casa" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i HOME="$casa" USERPROFILE="$casa" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 }
 # T13: atrasado: dice que se actualiza sola; con el interruptor en 0, que está apagada (y el comando sigue en los dos)
 correr "$T/h13"; ON="$SAL"; correr "$T/h13b" TYCON_ENGRAM_AUTO_UPGRADE=0; OFF="$SAL"
@@ -253,7 +263,7 @@ DESPUES15B="$(cat "$T/h15b/.claude/.tycon-pipeline/engram-auto-upgrade.json")"
 mkdir -p "$T/h15c"; estado_auto "$T/h15c" "$F15A"; pwsh_de "$T/h15c"; PS1C="$PS"
 # con --check / -Check se dice siempre, también con `avisado`: es una persona que lo pide
 AVISADOC="$(env -i HOME="$T/h15a" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
-PS1D="(sin pwsh)"; command -v pwsh >/dev/null 2>&1 && PS1D="$(env -i HOME="$T/h15c" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" -Check 2>&1)"
+PS1D="(sin pwsh)"; command -v pwsh >/dev/null 2>&1 && PS1D="$(env -i HOME="$T/h15c" USERPROFILE="$T/h15c" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" -Check 2>&1)"
 if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
    && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
    && printf '%s\n%s\n%s\n' "$DOS" "$TRES" "$CUATRO" | grep -c "se actualizó solo" | grep -x 3 >/dev/null \
