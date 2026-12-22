@@ -5220,6 +5220,12 @@
       "requiere": []
     },
     {
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/daily-control-changes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/dashboard-owner-cost.test.js",
