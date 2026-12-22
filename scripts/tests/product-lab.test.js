@@ -16,6 +16,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { emptyGitConfig } = require('./lib/empty-git-config.js');
+const { fakeTool } = require('./lib/fake-tool.js');
+const { WIN, shellPath } = require('./lib/shell-path.js');
 const { spawn, spawnSync } = require('child_process');
 
 const lab = require('./lib/product-lab.js');
@@ -437,7 +439,7 @@ test('T44 Lab_LlamaALaRed_NoMedido @story-8.193 @ac-31', () => {
   assert.strictEqual(sinMarca.estado, 'no-medido');
   assert.match(sinMarca.motivo, /salió 86/);
   // un socket local, conectado por su ruta y con devolución de llamada, no es la red
-  const local = `const net = require("net"); const ruta = "/tmp/lab-" + process.pid + ".sock";
+  const local = `const net = require("net"); const ruta = ${JSON.stringify(WIN ? '\\\\.\\pipe\\lab-' : '/tmp/lab-')} + process.pid + ".sock";
     const srv = net.createServer((c) => c.end()).listen(ruta, () => {
       const c = new net.Socket(); c.on("error", () => {});
       c.connect(ruta, () => { ${resto} c.destroy(); srv.close(); });
@@ -481,6 +483,46 @@ test('T56 Lab_LecturaRota_NoMedido @story-8.193 @ac-28', () => {
   const b = correrUno('dev-local-vieja', juguete({ retro: registroRoto }));
   assert.strictEqual(b.estado, 'no-medido');
   assert.match(b.motivo, /no pude leer lo que anotó retro-pending/);
+});
+
+// En Windows git anota sus llamadas y el caso las lee al terminar; acá se pide en los tres sistemas.
+test('T63 Lab_NotasDeGit_FaltanVaciasORotas_NoMedido @fix-T-2011', () => {
+  const resto = 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
+  const con = (hace) => correrUno('cambio-real', juguete({ matriz: `const fs = require("fs"); const notas = require("path").join(require("path").dirname(process.env.LAB_CALLS), "notas-de-git"); ${hace} ${resto}` }), { gitAnota: true });
+  // el control: con las notas como las dejó git, el caso se mide
+  const sana = con('');
+  assert.notStrictEqual(sana.estado, 'no-medido', sana.motivo);
+  for (const [nombre, hace, motivo] of [
+    ['falta', 'fs.rmSync(notas);', /no pude leer lo que anotó git: ENOENT/],
+    ['no se lee', 'fs.rmSync(notas); fs.mkdirSync(notas);', /no pude leer lo que anotó git: EISDIR/],
+    ['a medio escribir', 'fs.appendFileSync(notas, "{roto");', /no pude leer lo que anotó git: SyntaxError/],
+    ['vacía', 'fs.writeFileSync(notas, "");', /git no anotó ninguna llamada/],
+    ['sin llamadas', 'fs.writeFileSync(notas, JSON.stringify({ event: "exit" }));', /git no anotó ninguna llamada/],
+  ]) {
+    const r = con(hace);
+    assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado}`);
+    assert.match(r.motivo, motivo, nombre);
+  }
+});
+
+test('T64 Lab_NotasDeGit_RechazaYAnotaLoDeAfuera @fix-T-2011', () => {
+  const dir = carpeta();
+  const notas = path.join(dir, 'notas');
+  // sólo con la configuración de la casa: las variables de git no están, como en un comando que las saca
+  fs.writeFileSync(path.join(dir, '.gitconfig'), lab.gitQueAnota(notas));
+  const { PATH } = process.env;
+  const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { PATH, HOME: dir, USERPROFILE: dir, GIT_CONFIG_NOSYSTEM: '1' } });
+  assert.strictEqual(git('init', '-q', '--bare', 'remoto.git').status, 0);
+  assert.strictEqual(git('ls-remote', path.join(dir, 'remoto.git')).status, 0, 'un remoto local tiene que andar');
+  // una dirección fuera de un subcomando que sale a un remoto no es una llamada afuera
+  git('-C', dir, 'log', '-S', 'https://ejemplo.invalid/app');
+  assert.deepStrictEqual(lab.llamadasDeGit(notas), []);
+  for (const url of ['https://ejemplo.invalid/x.git', 'ssh://ejemplo.invalid/x.git', 'git@ejemplo.invalid:x.git']) {
+    const r = git('-c', 'color.ui=false', '-C', dir, 'ls-remote', url);
+    assert.strictEqual(r.status, 128, `${url}: ${r.stderr}`);
+    assert.match(r.stderr, /not allowed/, url);
+    assert.ok(lab.llamadasDeGit(notas).includes(`git -c color.ui=false -C ${dir} ls-remote ${url}`), `${url} no quedó anotada`);
+  }
 });
 
 test('T45 Lab_ArnesReal_NoLlamaAzGhNiRed @story-8.193 @ac-31', () => {
@@ -533,13 +575,16 @@ test('T48 Lab_ConVariablesDeGit_NoTocaElRepoDelPadre @story-8.193 @ac-31', () =>
 // Cada prueba corre el laboratorio en un proceso hijo propio: la base vive una vez por proceso, y sólo un proceso nuevo
 // deja contar cuántas veces se arma. El hijo tiene su TMPDIR (ahí va la plantilla) y un `git` que anota cada llamada.
 
-const GIT_REAL = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+const GIT_REAL = process.env.PATH.split(path.delimiter).filter(Boolean).map((d) => path.join(d, WIN ? 'git.exe' : 'git'))
+  .find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch (_) { return false; } });
+// el bash de Git cambia los argumentos que parecen rutas de Unix al lanzar un programa de Windows: acá pasan como llegaron
+const ARGUMENTOS_TAL_CUAL = WIN ? "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'\n" : '';
 
 /** Una carpeta con un `git` que anota cada llamada en `registro` y sigue al de verdad; con `fallaEn`, ese subcomando sale 1. */
 function gitQueCuenta(registro, { fallaEn } = {}) {
   const dir = carpeta();
   const falla = fallaEn ? `case " $* " in *" ${fallaEn} "*) echo "git ${fallaEn}: falla a propósito" >&2; exit 1 ;; esac\n` : '';
-  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${registro}'\n${falla}exec '${GIT_REAL}' "$@"\n`, { mode: 0o755 });
+  fakeTool(dir, 'git', `#!/bin/sh\nprintf '%s\\n' "$*" >> '${shellPath(registro)}'\n${falla}${ARGUMENTOS_TAL_CUAL}exec '${shellPath(GIT_REAL)}' "$@"\n`);
   return dir;
 }
 const cuantas = (registro, sub) => (fs.existsSync(registro)
@@ -571,24 +616,29 @@ ${codigo}
 `);
   return guion;
 }
-const entornoDelHijo = (dirGit, tmpdir, datos) => ({ ...process.env, PATH: `${dirGit}${path.delimiter}${process.env.PATH}`, TMPDIR: tmpdir,
+const entornoDelHijo = (dirGit, tmpdir, datos) => ({ ...process.env, PATH: `${dirGit}${path.delimiter}${process.env.PATH}`, TMPDIR: tmpdir, TEMP: tmpdir, TMP: tmpdir,
   LAB_DATA: JSON.stringify(datos || {}) });
 
 function hijoLab(codigo, { dirGit, tmpdir, datos }) {
   return spawnSync(process.execPath, [guionDelHijo(codigo)], { encoding: 'utf8', timeout: 180000, env: entornoDelHijo(dirGit, tmpdir, datos) });
 }
 
-/** El hijo arma la plantilla, dice «listo» y queda vivo; recibe `senal` en ese momento. Un hijo que no termina da `colgado`. */
+/**
+ * El hijo arma la plantilla, dice «listo» y queda vivo; recibe `senal` en ese momento. Un hijo que no termina da `colgado`.
+ * En Windows, una señal mandada desde otro proceso lo corta en seco, sin que corra ningún manejador: ahí el hijo se la
+ * entrega a sí mismo, y lo que se mide es lo mismo, qué hace la plantilla al recibirla.
+ */
 function hijoLabVivo(codigo, { dirGit, tmpdir, datos }, senal) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [guionDelHijo(codigo)], { env: entornoDelHijo(dirGit, tmpdir, datos) });
+    const entrega = WIN && senal ? `\nprocess.emit('${senal}', '${senal}');` : '';
+    const p = spawn(process.execPath, [guionDelHijo(codigo + entrega)], { env: entornoDelHijo(dirGit, tmpdir, datos) });
     let out = '';
     let err = '';
     let colgado = false;
     const tope = setTimeout(() => { colgado = true; p.kill('SIGKILL'); }, 120000);
     p.stdout.on('data', (d) => {
       out += d;
-      if (senal && /listo/.test(out) && !p.killed) p.kill(senal);
+      if (senal && !WIN && /listo/.test(out) && !p.killed) p.kill(senal);
     });
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code, signal) => { clearTimeout(tope); resolve({ code, signal, out, err, colgado }); });
@@ -681,7 +731,9 @@ test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () 
     const tmpdir = carpeta();
     const r = await hijoLabVivo(armarYEsperar, { dirGit: gitQueCuenta(path.join(carpeta(), 'git.log')), tmpdir, datos: { tmp: carpeta() } }, senal);
     assert.ok(!r.colgado, `${senal}: el hijo no terminó`);
-    assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
+    // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal
+    if (WIN) assert.strictEqual(r.code, 1, `${senal}: terminó de otra forma ${r.err}`);
+    else assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
     assert.deepStrictEqual(fs.readdirSync(tmpdir), [], `${senal}: quedó la plantilla`);
   }
   // con un manejador propio que sólo anota la señal y sale: la plantilla no se la traga
