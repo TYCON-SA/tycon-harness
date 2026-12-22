@@ -18,6 +18,7 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RR = require('../lib/review-runner.js');
+const FAKE_TOOL = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'fake-tool.js'));
 const LITE = path.join(SCRIPTS, 'workflow-lite.js');
 const FIX = path.join(__dirname, 'fixtures', 'review-runner');
 
@@ -50,6 +51,7 @@ function laboratorio(t, { uno, dos, labelUno = 'uno' }) {
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const integracion = {
     name: 'review-runner',
@@ -374,6 +376,9 @@ test('T9 ReviewRunner_BinFueraDelPath_CorreDesdeSuLugar_YSiNoEstaDiceLaSalida �
   const lugar = path.join(a.lab, 'ext', `${nombre}-3.2`);
   fs.mkdirSync(lugar, { recursive: true });
   fs.renameSync(path.join(a.lab, 'bin', 'uno'), path.join(lugar, nombre));
+  // en Windows el .exe del falso no se mudó con él: se arma otro en su lugar nuevo y el viejo se borra
+  FAKE_TOOL.removeFakeTool(path.join(a.lab, 'bin', 'uno'));
+  FAKE_TOOL.windowsShim(path.join(lugar, nombre));
   integ.runners.uno.bin = nombre;
   integ.runners.uno.bin_paths = { [process.platform]: [path.join(a.lab, 'ext', `${nombre}-*`, nombre)] };
   fs.writeFileSync(archivo, JSON.stringify(integ));
@@ -580,6 +585,7 @@ test('T16 WorkflowLite_PasaElEsfuerzoDelAgenteAlCorredor (T-769) — el esfuerzo
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const file = path.join(lab, 'integration.json');
   fs.writeFileSync(file, JSON.stringify({ name: 'review-runner', runners: {

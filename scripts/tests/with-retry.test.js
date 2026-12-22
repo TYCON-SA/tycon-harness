@@ -78,7 +78,10 @@ test('T25 WithRetry_ReintentaYPropaga @story-10.33 @ac-23', async (t) => {
   await t.test('un comando que no existe sale 127, lo dice y no se reintenta', () => {
     const r = correr(['--tries', '3', '--pause', '0', '--', 'comando-que-no-existe-de-prueba']);
     assert.strictEqual(r.status, 127, r.stderr);
-    assert.match(r.stderr, /no encontré «comando-que-no-existe-de-prueba»/);
+    // en Windows lo dice con la causa más común allá: un npm, un npx o un .cmd que no se lanzan sin `cmd /c`
+    assert.match(r.stderr, process.platform === 'win32'
+      ? /no pude lanzar «comando-que-no-existe-de-prueba»: en Windows, npm, npx y los \.cmd o \.bat van con `cmd \/c`/
+      : /no encontré «comando-que-no-existe-de-prueba»/);
     assert.strictEqual(intentosDichos(r.stderr), 1, r.stderr);
   });
 
