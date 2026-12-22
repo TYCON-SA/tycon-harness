@@ -925,9 +925,10 @@ printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 run "${R}" "${T}/plataforma-pedido.out"
 is "PLATAFORMA que trae el pedido: no apaga nada, rojo" "1" "${RC}"
 lacks "PLATAFORMA que trae el pedido: no dice que lo aprueba la plataforma" "${T}/plataforma-pedido.out" "lo aprueba el dueño del código"
-# lo que firma en cada cambio (el inventario con «sign_on_change») tampoco pide la constancia con el modo en la base
+# lo que firma en cada cambio (el inventario en una forma de la base) tampoco pide la constancia con el modo en la base
 R="${T}/plataforma-firma"; make_base "${R}"
-inv "${R}" 'j.control_change_approval = "platform"; j.controls.find((c) => c.name === "base-controls").rules = [{ path: "scripts/ci/controls-from-base.json", sign_on_change: true }]'
+inv "${R}" 'j.control_change_approval = "platform"'
+formas_de_juguete "${R}" "$(firma_siempre_json scripts/ci/controls-from-base.json)"
 commit "${R}" "el modo en la base"; pr "${R}"; inv "${R}" 'j.content = ["docs/"]'; commit "${R}"
 run "${R}" "${T}/plataforma-firma.out"
 is "PLATAFORMA lo que firma en cada cambio entra sin constancia" "0" "${RC}"

@@ -3,7 +3,7 @@
 #
 # Lo que se prueba es scripts/ci/run-base-controls.sh sobre repos de juguete armados con git: dónde vive la firma del
 # dueño (un archivo por constancia, el jsonl viejo), lo que no firma nada, la línea delegada y la refirma, lo que entra
-# en lo que se firma y las reglas con «sign_on_change».
+# en lo que se firma y lo que pide la firma en cada cambio (las formas de scripts/lib/signature-forms.json).
 #
 # Una de las tres partes de base-controls.test.sh (T-1244: entera tardaba de 6 a 11 min en una Mac, y con la máquina
 # cargada pasaba el tope de 900 s del corredor). El juguete, los ayudantes y la ventana de prueba son los de las tres:
@@ -32,16 +32,16 @@
 #   T56 BaseControls_Passes_RunInPullRequestMode — el pre-commit de las pasadas corre con TYCON_CHECKS_ON_PR aunque el
 #       ambiente no lo traiga (acá no está el registro de la máquina que commiteó), y un control frena igual
 #   T55 BaseControls_SignOnChangeRule_NoPassReadsIt_AsksForSignature — una regla que ninguna pasada lee (el alcance del
-#       portón) con «sign_on_change»: cambiarla es rojo sin la constancia aunque la base y el pedido pasen, verde con
-#       ella; sin la marca, el mismo cambio entraba sin constancia
-#   T57 BaseControls_JudgeFiles_SignOnEveryChange — el inventario real marca con «sign_on_change» lo que decide la
+#       portón) en una forma de la base que firma en cada cambio: cambiarla es rojo sin la constancia aunque la base y
+#       el pedido pasen, verde con ella; sin la forma, el mismo cambio entra sin constancia
+#   T57 BaseControls_JudgeFiles_SignOnEveryChange — la lista de las formas firma en cada cambio lo que decide la
 #       revisión (el juez, el inventario, el clasificador de la refirma, las bibliotecas de la firma y su ventana en
 #       Windows), y un pedido que cambia el juez o la ventana sin poner a prueba lo que afloja es rojo sin la constancia
-#   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
-#       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
-#   T127 (T-512) BaseControls_WorkflowSignOnChange_AlwaysAsksTheOwner — un workflow con «sign_on_change» pide la
-#       constancia en cada cambio aunque la base y el pedido pasen (verde con ella); sin la marca, el mismo cambio entra
-#       sin constancia; el inventario real marca el ci.yml del público y el guion de su control
+#   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla,
+#       la lista de las formas lo firma en cada cambio, y un pedido que lo cambia sin la constancia es rojo
+#   T127 (T-512) BaseControls_WorkflowSignOnChange_AlwaysAsksTheOwner — un workflow en una forma de la base que firma en
+#       cada cambio pide la constancia aunque la base y el pedido pasen (verde con ella); sin la forma, el mismo cambio
+#       entra sin constancia; la lista de las formas firma el ci.yml del público y el guion de su control
 #   T125 (T-469) BaseControls_PendingFromACopy_PrintsTheInstalledScript — con el arnés instalado, `pending` corrido con
 #       el guion de una copia imprime la firma con el guion instalado (y lo dice); sin instalación, con el propio
 #   T126 (T-469) BaseControls_SameFingerprintOtherBase_SameRowAndSameQuestion — la firma por huella con la base vieja y
@@ -508,13 +508,13 @@ is "T54 un control nuevo que endurece: verde" "0" "${RC}"
 has "T54 …sin constancia" "${T}/t54c.out" "la base y el pedido pasan: entra sin constancia"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# T55 · una regla que ninguna pasada lee, con «sign_on_change»: su cambio pide la constancia
+# T55 · una regla que ninguna pasada lee, en una forma que firma en cada cambio: su cambio pide la constancia
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# 🔴 mutación: sin la marca, el pedido que acota el portón sale «entra sin constancia» (el gemelo de abajo lo muestra)
+# 🔴 mutación: sin leer las formas, el pedido que acota el portón sale «entra sin constancia» (el gemelo de abajo lo muestra)
 # (t55_base está en lib/base-controls-lab.sh: la usa también base-controls-signed-rules.test.sh)
 R="${T}/t55"; t55_base "${R}" 1
 run "${R}" "${T}/t55a.out"
-is "T55 cambiar la regla con «sign_on_change» sin constancia: rojo" "1" "${RC}"
+is "T55 cambiar la regla de una forma sin constancia: rojo" "1" "${RC}"
 has "T55 …pide la firma del dueño" "${T}/t55a.out" "afloja un control sin la constancia del dueño: docs/modo.yaml"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t55-pending.out" 2>&1
 ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t55-pending.out" | head -n 1)"
@@ -524,23 +524,24 @@ is "T55 con la constancia del dueño: verde" "0" "${RC}"
 has "T55 …y lo dice" "${T}/t55b.out" "cambio de control aprobado: docs/modo.yaml"
 R="${T}/t55c"; t55_base "${R}" 0
 run "${R}" "${T}/t55c.out"
-is "T55 sin la marca, el mismo cambio: verde" "0" "${RC}"
+is "T55 sin la forma, el mismo cambio: verde" "0" "${RC}"
 has "T55 …entra sin constancia" "${T}/t55c.out" "la base y el pedido pasan: entra sin constancia"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# T127 (T-512) · un workflow con «sign_on_change»: su cambio pide la constancia aunque la base y el pedido pasen
+# T127 (T-512) · un workflow en una forma que firma en cada cambio: su cambio pide la constancia aunque la base y el pedido
+# pasen
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # El workflow corre del pedido: el que lo cambia puede sacar el control que lo frenaría, y sus marcas («must_contain»)
-# no prueban lo que hace. 🔴 mutación: sin la marca, el pedido que cambia el workflow sale «entra sin constancia»
+# no prueban lo que hace. 🔴 mutación: sin leer las formas, el pedido que cambia el workflow sale «entra sin constancia»
 t127_base() {
   make_base "$1"
-  [ "$2" = 1 ] && inv "$1" 'j.workflows.find(w=>w.path===".github/workflows/ci.yml").sign_on_change=true'
-  commit "$1" "workflow marcado"
+  [ "$2" = 1 ] && formas_de_juguete "$1" "$(firma_siempre_json .github/workflows/ci.yml)"
+  commit "$1" "workflow en una forma"
   pr "$1"; printf '%s\n' '# un paso más, con las marcas intactas' >> "$1/.github/workflows/ci.yml"; commit "$1"
 }
 R="${T}/t127"; t127_base "${R}" 1
 run "${R}" "${T}/t127a.out"
-is "T127 cambiar el workflow con «sign_on_change» sin constancia: rojo" "1" "${RC}"
+is "T127 cambiar el workflow de una forma sin constancia: rojo" "1" "${RC}"
 has "T127 …pide la firma del dueño" "${T}/t127a.out" "afloja un control sin la constancia del dueño: .github/workflows/ci.yml"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t127-pending.out" 2>&1
 ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t127-pending.out" | head -n 1)"
@@ -550,10 +551,11 @@ is "T127 con la constancia del dueño: verde" "0" "${RC}"
 has "T127 …y lo dice" "${T}/t127b.out" "cambio de control aprobado: .github/workflows/ci.yml"
 R="${T}/t127c"; t127_base "${R}" 0
 run "${R}" "${T}/t127c.out"
-is "T127 sin la marca, el mismo cambio: verde" "0" "${RC}"
+is "T127 sin la forma, el mismo cambio: verde" "0" "${RC}"
 has "T127 …entra sin constancia" "${T}/t127c.out" "la base y el pedido pasan: entra sin constancia"
-MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const w=(j.workflows||[]).find(x=>x.path===".github/workflows/ci.yml");const c=j.controls.find(x=>x.name==="workflow-shape");console.log(w&&w.sign_on_change===true&&(c.rules||[]).some(r=>r&&r.path==="scripts/ci/check-public-workflow.js"&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "T127 el inventario real marca el ci.yml del público y el guion de su control con «sign_on_change»" "si" "${MARKED}"
+for p in .github/workflows/ci.yml scripts/ci/check-public-workflow.js; do
+  is "T127 la lista de las formas firma ${p} en cada cambio (el ci.yml del público y el guion de su control)" "si" "$(firma_siempre "${p}")"
+done
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T56 · las pasadas corren en modo pedido: el pre-commit lo sabe por TYCON_CHECKS_ON_PR, y los controles frenan igual
@@ -581,15 +583,18 @@ has "T56 …con el motivo del control" "${T}/t56b.out" "toy: PROHIBIDO en docs/m
 # 🔴 mutación: sin la marca en el inventario real, el pedido que cambia el juez sale «entra sin constancia»
 JUDGE_FILES="scripts/ci/run-base-controls.sh scripts/ci/controls-from-base.json scripts/lib/refresh-after-main.js scripts/lib/owner-window.js scripts/lib/delegated-signing.js scripts/ci/run-base-controls-window.js"
 for p in ${JUDGE_FILES}; do
-  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
-  is "T57 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"
+  MARKED="$(firma_siempre "${p}")"
+  is "T57 la lista de las formas firma ${p} con una forma que firma en cada cambio" "si" "${MARKED}"
 done
 R="${T}/t57"; make_base "${R}"
 mkdir -p "${R}/scripts/lib"
 for p in refresh-after-main owner-window delegated-signing; do printf 'module.exports = {};\n' > "${R}/scripts/lib/${p}.js"; done
 printf 'module.exports = {};\n' > "${R}/scripts/ci/run-base-controls-window.js"
 printf 'module.exports = {};\n' > "${R}/scripts/ci/bench-against-base.js"
-node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const j=JSON.parse(fs.readFileSync(f,"utf8"));j.controls.find(x=>x.name==="base-controls").rules=real.rules.filter(r=>typeof r==="object"&&r.path!==".test-gate.yaml");fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json"
+# el juguete lleva de la regla real sólo las entradas de los archivos que mide, y la lista real de las formas: el rojo
+# que se mide es el de la forma que firma en cada cambio, no el de un archivo que el juguete no trae
+node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");for(const r of real.rules){const p=typeof r==="object"?r.path:r;if(mios.includes(p)&&!c.rules.some(x=>(x.path||x)===p))c.rules.push(r);}fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${JUDGE_FILES} scripts/ci/bench-against-base.js"
+formas_de_juguete "${R}" "$(cat "${ROOT}/scripts/lib/signature-forms.json")"
 commit "${R}" "el juez con las marcas del inventario real"
 pr "${R}"; printf '\n// un cambio del juez que este pedido no pone a prueba\n' >> "${R}/scripts/ci/run-base-controls.sh"; commit "${R}"
 run "${R}" "${T}/t57.out"
@@ -606,8 +611,8 @@ has "T57 …pide la firma del dueño" "${T}/t57w.out" "afloja un control sin la 
 # T9 (8.152) · el banco de la base es una regla del inventario: cambiar su guion pide la firma del dueño
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: sin la marca, un pedido que vacía el guion del banco de la base entra sin constancia
-MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path==="scripts/ci/bench-against-base.js"&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "T9 el inventario real tiene scripts/ci/bench-against-base.js como regla, con «sign_on_change»" "si" "${MARKED}"
+MARKED="$(firma_siempre scripts/ci/bench-against-base.js)"
+is "T9 el inventario real tiene scripts/ci/bench-against-base.js como regla, con una forma que firma en cada cambio" "si" "${MARKED}"
 lab_git -C "${R}" checkout -q -b banco main
 printf '\n// el banco de la base, aflojado\n' >> "${R}/scripts/ci/bench-against-base.js"; commit "${R}"
 bash "${SCRIPT}" run --root "${R}" --base main --range main...banco > "${T}/t9b.out" 2>&1; RC=$?

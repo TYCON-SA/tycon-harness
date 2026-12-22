@@ -11,8 +11,18 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  * y por qué. No lee el código para saber si afloja: mira la forma del cambio (qué archivo, si sale, qué renglones suma o
  * saca). Lo que ninguna regla nombra no toca ninguna forma.
  *
- * Todavía nada decide con esto: la huella de la constancia sigue cubriendo el inventario entero. Lo usan el parte
- * diario (qué forma tocó cada entrada a main) y la comparación con lo que hoy se firma.
+ * Decide qué pide la constancia del dueño en la revisión de un pedido: scripts/ci/run-base-controls.sh lo carga de la
+ * BASE y cada archivo que toca una forma firma en cada cambio. Lo usan también el parte diario (qué forma tocó cada
+ * entrada a main) y la medición de cuántas firmas pide.
+ *
+ * La red de un archivo de control (la forma 8): un caso del banco de antes que lo nombra, y con «net»:
+ * "bench_or_tests" en la regla, también una prueba vieja que lo nombra y mira un veredicto en el mismo archivo
+ * (aflojarla es la forma 9). Un archivo de control que el cambio crea es código que carga un control viejo: busca su
+ * caso en el banco de antes, no en el que trae el cambio. Nombrar no es probar: un caso o una prueba que lo nombran sin
+ * recorrer el camino que se afloja son red igual (límite conocido).
+ *
+ * Una lista de datos con una clave repetida (la forma 1, «duplicate_keys») pide la firma: `JSON.parse` se queda con la
+ * última, y sumar `"frenos": []` al final vacía la lista sin sacar un renglón.
  *
  * El conjunto de los archivos de control es el que arma el inventario (scripts/ci/controls-from-base.json) con su
  * cierre de `require`, el mismo que usa la regla de riesgo alto (archivosDeControles de topics.js), leído en la punta
@@ -49,6 +59,43 @@ const RE_ASERCION = /\bassert\b|\bexpect\b|\bok\b|\bmal\b|\bno\b\s+["']|deepEqua
 // Una prueba vieja que se saltea deja de mirar su veredicto aunque no saque ninguna aserción.
 const RE_SALTEA = /\b(?:test|it|describe)\.(?:skip|todo)\s*\(|[{,]\s*(?:skip|todo)\s*:\s*(?!false\b)/;
 const esVeredicto = (l) => RE_AYUDA.test(l) || (RE_VEREDICTO.test(l) && RE_ASERCION.test(l));
+
+// Una entrada de la lista de interruptores (`{ entradas: [{ nombre, apagan, firma, clase }] }`) apaga un control como lo
+// lee su lector (env-switches.js, controls-off.js), que no mira la clase: valores que apagan, una firma, una clase que
+// no es de configuración, «en_configuracion» (apaga con cualquier valor), «noche» (la cuenta la revisión de la noche) o
+// una fecha de corte («enforce_from»). Una variable de configuración no apaga nada.
+const apaga = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true
+  || (typeof e.clase === 'string' && e.clase !== 'configuracion')
+  || (e.en_configuracion !== undefined && e.en_configuracion !== null) || e.noche === true
+  || (e.enforce_from !== undefined && e.enforce_from !== null));
+
+/**
+ * ¿Cambia una entrada que apaga un control? Se suma, cambia, pasa de configuración a «apaga» o se saca una que apagaba.
+ * Una lista que no se lee de un lado cuenta, como si apagara; también una con un nombre repetido: el lector toma la
+ * primera entrada, y comparar por nombre se quedaría con otra.
+ */
+function cambiaUnaQueApaga(antes, despues) {
+  const entradas = (texto) => {
+    if (texto === null) return new Map();
+    const j = JSON.parse(texto);
+    if (!j || !Array.isArray(j.entradas)) throw new Error('sin «entradas»');
+    const m = new Map();
+    for (const e of j.entradas) {
+      const n = e && e.nombre;
+      if (m.has(n)) throw new Error(`nombre repetido: ${n}`);
+      m.set(n, e);
+    }
+    return m;
+  };
+  let a;
+  let b;
+  try { a = entradas(antes); b = entradas(despues); } catch (_e) { return true; }
+  for (const n of new Set([...a.keys(), ...b.keys()])) {
+    if (JSON.stringify(a.get(n)) === JSON.stringify(b.get(n))) continue;
+    if (apaga(a.get(n)) || apaga(b.get(n))) return true;
+  }
+  return false;
+}
 
 /** La lista de las formas, leída del archivo de al lado. */
 function leerLista(ruta = LISTA) {
@@ -225,6 +272,70 @@ function textoDelBanco(repo) {
   return partes.join('\n');
 }
 
+/** Los archivos de `carpetas` tal como están en `ref` (los que `filtro` deja): `[{ archivo, texto }]`, o `null` si git falla. */
+function archivosEnRef(repo, ref, carpetas, filtro = () => true) {
+  const sha = aSha(repo, ref).sha;
+  if (!sha) return null;
+  const ls = runGit(repo, [...SIN_VIGIA, 'ls-tree', '-r', '-z', '--name-only', sha, '--', ...carpetas]);
+  if (!ls.ok) return null;
+  const archivos = ls.raw.split('\0').filter((f) => f && filtro(f));
+  if (!archivos.length) return [];
+  const r = runGit(repo, [...SIN_VIGIA, 'cat-file', '--batch'], { input: `${archivos.map((f) => `${sha}:${f}`).join('\n')}\n`, binary: true });
+  if (!r.ok) return null;
+  const salida = r.raw;
+  // cada uno llega como «<sha> blob <bytes>\n<contenido>\n»: se corta por bytes, no por renglones
+  const out = [];
+  let i = 0;
+  for (const archivo of archivos) {
+    const fin = salida.indexOf(10, i);
+    if (fin < 0) return null;
+    const cabeza = salida.toString('utf8', i, fin).split(' ');
+    if (cabeza[1] !== 'blob') { i = fin + 1; continue; }
+    const n = Number(cabeza[2]);
+    out.push({ archivo, texto: salida.toString('utf8', fin + 1, fin + 1 + n) });
+    i = fin + 1 + n + 1;
+  }
+  return out;
+}
+
+/** Las pruebas que ya estaban en `ref` (las viejas: las que cuida la forma 9), `[{ archivo, texto }]`. */
+const pruebasEnRef = (repo, ref) => archivosEnRef(repo, ref, ['.'], (f) => RE_PRUEBA.test(f));
+
+/** El texto de los casos del banco tal como están en `ref`, todo junto ('' sin ninguno, null si git falla). */
+const bancoEnRef = (repo, ref) => { const a = archivosEnRef(repo, ref, ['scripts/controls-bench/cases']); return a && a.map((x) => x.texto).join('\n'); };
+
+/**
+ * Las claves repetidas de un objeto en un texto JSON (`JSON.parse` se queda con la última: sumar `"frenos": []` al final
+ * de una lista la vacía sin sacar un renglón). `[]` si no hay ninguna o el texto no se lee.
+ */
+function clavesRepetidas(texto) {
+  const pila = [];
+  const out = [];
+  let i = 0;
+  const n = texto.length;
+  while (i < n) {
+    const c = texto[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < n && texto[j] !== '"') j += texto[j] === '\\' ? 2 : 1;
+      const cadena = texto.slice(i + 1, j);
+      let k = j + 1;
+      while (k < n && /\s/.test(texto[k])) k++;
+      const tope = pila[pila.length - 1];
+      if (texto[k] === ':' && tope instanceof Set) {
+        if (tope.has(cadena)) out.push(cadena); else tope.add(cadena);
+      }
+      i = j + 1;
+      continue;
+    }
+    if (c === '{') pila.push(new Set());
+    else if (c === '[') pila.push('[');
+    else if (c === '}' || c === ']') pila.pop();
+    i++;
+  }
+  return out;
+}
+
 /**
  * Las formas que toca el cambio de `base` a `punta` en `repo`. `controles` (un Set de rutas) y `banco` (el texto de los
  * casos) se pueden pasar ya armados; si no, se leen del disco del repo, que tiene que estar en la punta nueva. `ci` (los
@@ -238,7 +349,7 @@ function detectar(pedido) {
   }
 }
 
-function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, banco = null, ci = null }) {
+function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, banco = null, pruebas = null, ci = null }) {
   if (!repo || !base) return { estado: 'no_medido', motivo: 'falta el repo o la base' };
   let formas;
   try { formas = lista || leerLista(); } catch (e) { return { estado: 'no_medido', motivo: `no pude leer la lista de las formas: ${e.message}` }; }
@@ -261,9 +372,10 @@ function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, ban
     } catch (e) { return { estado: 'no_medido', motivo: `no pude armar los archivos de control: ${e.message}` }; }
     ctl = new Set([...ctl, ...controlesNombradosEn(repo, shaBase.sha)]);
   }
-  const textoBanco = banco != null ? banco : null;
-  let bancoLeido = textoBanco;
+  let bancoLeido = banco;
   const elBanco = () => { if (bancoLeido == null) bancoLeido = textoDelBanco(repo); return bancoLeido; };
+  let pruebasLeidas = pruebas;
+  const lasPruebas = () => { if (pruebasLeidas == null) pruebasLeidas = pruebasEnRef(repo, shaBase.sha) || []; return pruebasLeidas; };
   const basesDeControl = [...ctl].map((f) => path.posix.basename(f)).filter((b) => b.length > 4);
   const deCi = ci || archivosDeCi(repo);
   if (deCi.error) return { estado: 'no_medido', motivo: deCi.error };
@@ -301,10 +413,19 @@ function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, ban
           if (n) anota(`cambia ${n} renglón(es) que calzan con la regla`);
           break;
         }
+        case 'turns_off_switch': {
+          if (cambiaUnaQueApaga(mostrar(repo, shaBase.sha, rel), mostrar(repo, shaPunta.sha, rel))) anota('cambia una variable que apaga un control');
+          break;
+        }
         case 'no_bench_case': {
           if (estado === 'D' || RE_CASOS.test(rel)) break;
           const b = path.posix.basename(rel);
-          if (!elBanco().includes(b)) anota('ningún caso del banco lo nombra');
+          // el banco de antes, también para un archivo nuevo: es código que carga un control viejo, y un caso que trae el
+          // mismo pedido no prueba que no afloje lo que se mudó ahí
+          if (elBanco().includes(b)) break;
+          // la red de una prueba vieja: que lo nombre y mire un veredicto en el mismo archivo; nombrarlo sólo no alcanza
+          if (r.net === 'bench_or_tests' && estado !== 'A' && lasPruebas().some((x) => x.texto.includes(b) && x.texto.split('\n').some(esVeredicto))) break;
+          anota(r.net === 'bench_or_tests' ? 'ningún caso del banco ni prueba vieja con veredicto lo nombra' : 'ningún caso del banco lo nombra');
           break;
         }
         case 'old_test_verdict': {
@@ -314,8 +435,21 @@ function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, ban
           const nombra = basesDeControl.filter((b) => vieja.includes(b));
           if (!nombra.length) break;
           if (estado === 'D') { if (vieja.split('\n').some(esVeredicto)) anota(`borra una prueba que mira el veredicto de ${nombra[0]}`); break; }
+          // con «lines»: "any", cualquier renglón que saca o cambia cuenta: la entrada de una prueba vale tanto como su aserción
+          if (r.lines === 'any') {
+            const n = losRenglones(rel).menos.filter((l) => l.trim()).length;
+            if (n) anota(`saca o cambia ${n} renglón(es) de una prueba de ${nombra[0]}`);
+            break;
+          }
           const cambiadas = veredictosQueCambian(losRenglones(rel).crudos);
           if (cambiadas.length) anota(`saca o cambia ${cambiadas.length} aserción(es) de veredicto (prueba de ${nombra[0]})`);
+          break;
+        }
+        case 'duplicate_keys': {
+          if (estado === 'D' || !/\.json$/i.test(rel)) break;
+          const texto = mostrar(repo, shaPunta.sha, rel);
+          const rep = texto == null ? [] : clavesRepetidas(texto);
+          if (rep.length) anota(`repite la clave «${rep[0]}»: vale la última`);
           break;
         }
         default: break;
@@ -326,7 +460,26 @@ function medir({ repo, base, punta = 'HEAD', lista = null, controles = null, ban
   return { estado: 'medido', base, punta, archivos: c.lista.length, formas: ids, hallazgos };
 }
 
-module.exports = { detectar, leerLista, aExpresion, archivosDeCi, veredictosQueCambian, RE_VEREDICTO };
+/**
+ * Si la lista pide la constancia en CADA cambio de `ruta` (una regla «touches» que la nombra, por ruta o por clase de
+ * archivos de la CI), y con qué forma: `{ forma }` o null. Para las pruebas que cuidan que un archivo siga firmando.
+ */
+function firmaEnCadaCambio(ruta, { repo = path.join(__dirname, '..', '..'), lista = null } = {}) {
+  const l = lista || leerLista();
+  const ci = archivosDeCi(repo);
+  const p = String(ruta).replace(/\\/g, '/').toLowerCase();
+  const filas = [...l.forms.map((f) => [f.id, f.rules]), ...(l.also && l.also.publish ? [['publish', l.also.publish.rules || []]] : [])];
+  for (const [forma, reglas] of filas) {
+    for (const r of reglas) {
+      if (r.change !== 'touches') continue;
+      const globs = [...(r.paths || []), ...((r.ci_files && Array.isArray(ci[r.ci_files])) ? ci[r.ci_files] : [])];
+      if (globs.some((g) => aExpresion(g).test(p))) return { forma };
+    }
+  }
+  return null;
+}
+
+module.exports = { detectar, leerLista, aExpresion, archivosDeCi, veredictosQueCambian, cambiaUnaQueApaga, clavesRepetidas, bancoEnRef, pruebasEnRef, firmaEnCadaCambio, RE_VEREDICTO };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

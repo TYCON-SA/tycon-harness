@@ -5,8 +5,8 @@
  * del dueño cada vez que cambia.
  *
  * Esa copia es lo que se instala en /opt, y ningún banco la corre: el banco prueba el freno con las bibliotecas compartidas.
- * Un pedido que afloja la copia de `shell-parse.js` pasaría la base y el pedido igual, así que el único freno es que el
- * inventario de la revisión la declare como regla con «sign_on_change».
+ * Un pedido que afloja la copia de `shell-parse.js` pasaría la base y el pedido igual, así que el único freno es que la
+ * lista de las formas (scripts/lib/signature-forms.json) pida la constancia en cada cambio.
  */
 
 const test = require('node:test');
@@ -16,13 +16,11 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const INVENTARIO = path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json');
+const SF = require(path.join(ROOT, 'scripts', 'lib', 'signature-forms.js'));
 const COPIA = path.join(ROOT, 'scripts', 'production', 'guard-libs');
 
-// 🔴 Falla con: un archivo de la copia (o su lista, sources.json) que el inventario no declara como regla firmada.
+// 🔴 Falla con: un archivo de la copia (o su lista, sources.json) que la lista de las formas no firma en cada cambio.
 test('GuardLibs_EveryCopy_IsASignedRule', () => {
-  const inventario = JSON.parse(fs.readFileSync(INVENTARIO, 'utf8'));
-  const firmadas = new Set(inventario.controls.flatMap((c) => c.rules || [])
-    .filter((r) => r && typeof r === 'object' && r.sign_on_change).map((r) => r.path));
   const fuentes = JSON.parse(fs.readFileSync(path.join(COPIA, 'sources.json'), 'utf8'));
   const enDisco = [];
   const recorrer = (dir) => {
@@ -34,7 +32,7 @@ test('GuardLibs_EveryCopy_IsASignedRule', () => {
   recorrer(COPIA);
   const esperadas = [...new Set([...enDisco, ...fuentes.files.map((f) => `scripts/production/guard-libs/${f.copy}`)])];
   assert.ok(esperadas.includes('scripts/production/guard-libs/lib/shell-parse.js'), 'la copia de shell-parse existe');
-  const faltan = esperadas.filter((p) => !firmadas.has(p));
+  const faltan = esperadas.filter((p) => !SF.firmaEnCadaCambio(p, { repo: ROOT }));
   assert.deepStrictEqual(faltan, [], `la copia del freno de producción sin constancia del dueño al cambiar:\n${faltan.join('\n')}`);
 });
 

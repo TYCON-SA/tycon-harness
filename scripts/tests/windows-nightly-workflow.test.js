@@ -85,9 +85,8 @@ test('T5 WindowsNightly_Shape_Evasions_SignOnChange @fix-T-1101', () => {
     ['name: windows-nightly\n', 'name: windows-nightly\r# esconde una línea\n'],
   ];
   for (const [from, to] of evasiones) assert.ok(broken(from, to).includes('shape'), `no la frena la forma: ${JSON.stringify(to)}`);
-  const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
-  const forma = inv.controls.find((c) => c.name === 'workflow-shape');
-  assert.ok(forma.rules.some((r) => r.path === '.github/workflows/windows-nightly.yml' && r.sign_on_change), 'cambiar el workflow de la noche pide la firma del dueño');
+  const SF = require(path.join(ROOT, 'scripts', 'lib', 'signature-forms.js'));
+  assert.ok(SF.firmaEnCadaCambio('.github/workflows/windows-nightly.yml', { repo: ROOT }), 'cambiar el workflow de la noche pide la firma del dueño');
 });
 
 // 🔴 Falla con: el nocturno sin el banco de controles. El banco de Windows corría sólo en la cola, y lo que cambia sin un

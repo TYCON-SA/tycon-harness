@@ -172,7 +172,6 @@
     "tests/safety-guard-err-trap.test.js": 1265,
     "tests/safety-guard-trace.test.js": 60,
     "tests/sdlc-transitions.test.js": 9750,
-    "tests/sensitive-parity.test.js": 10696,
     "tests/session-approval.test.js": 13,
     "tests/session-cap-guard.test.js": 761,
     "tests/session-collision-guard.test.js": 779,

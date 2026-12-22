@@ -58,9 +58,9 @@ const CONTROLS = new Set(['scripts/hooks/guard.sh', 'scripts/lib/rules.json', 's
 // los archivos de la CI de un conector de laboratorio, como los declararía el suyo
 const CI = { workflows: ['.github/workflows/**'], publish: ['.github/workflows/publish.yml'] };
 
-function detect(files, change, { controls = CONTROLS, bench = '' } = {}) {
+function detect(files, change, { controls = CONTROLS, bench = '', lista = null } = {}) {
   const { repo, base } = labRepo(files, change);
-  const r = SF.detectar({ repo, base, punta: 'HEAD', controles: controls, banco: bench, ci: CI });
+  const r = SF.detectar({ repo, base, punta: 'HEAD', lista, controles: controls, banco: bench, ci: CI });
   assert.equal(r.estado, 'medido', r.motivo);
   return r;
 }
@@ -69,7 +69,7 @@ const formsOf = (r, file) => r.hallazgos.filter((h) => h.archivo === file).map((
 test('T1 SignatureForms_List_HasTenFormsWithTextAndKnownChanges — la lista tiene las 10 formas, cada una con su texto y reglas que el detector entiende', () => {
   const list = SF.leerLista();
   assert.deepEqual(list.forms.map((f) => f.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  const known = new Set(['touches', 'deletes', 'edits_or_deletes', 'adds_lines', 'removes_lines', 'matching_lines', 'no_bench_case', 'old_test_verdict']);
+  const known = new Set(['touches', 'deletes', 'edits_or_deletes', 'adds_lines', 'removes_lines', 'matching_lines', 'no_bench_case', 'old_test_verdict', 'turns_off_switch', 'duplicate_keys']);
   for (const f of list.forms) {
     assert.ok(f.text && f.text.length > 20, `la forma ${f.id} dice qué firma el dueño`);
     assert.ok(Array.isArray(f.rules) && f.rules.length, `la forma ${f.id} tiene reglas`);
@@ -86,7 +86,10 @@ test('T2 SignatureForms_ListPaths_ExistInRepo — cada ruta fija de la lista exi
   const list = SF.leerLista();
   const fixed = [];
   for (const f of [...list.forms, list.also.publish]) for (const r of f.rules) for (const p of (r.paths || []).concat(r.except || [])) if (!p.includes('*')) fixed.push(p);
-  const missing = fixed.filter((p) => !fs.existsSync(path.join(ROOT, p)));
+  // una regla «optional» del inventario puede no estar en este repo (las listas que sólo trae el repo de mantenimiento)
+  const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/controls-from-base.json'), 'utf8'));
+  const optional = new Set(inv.controls.flatMap((c) => (c.rules || []).filter((r) => r && r.optional).map((r) => r.path)));
+  const missing = fixed.filter((p) => !optional.has(p) && !fs.existsSync(path.join(ROOT, p)));
   assert.deepEqual(missing, [], `rutas de la lista que no existen: ${missing.join(', ')}`);
 });
 
@@ -121,12 +124,12 @@ test('T5 SignatureForms_ControlRule_AddedLineAndDeletedControl — un renglón n
   assert.deepEqual(formsOf(r, 'scripts/hooks/guard.sh'), [2]);
 });
 
-test('T6 SignatureForms_Workflow_PermissionsLineOnly — en un flujo de la CI, cambiar un permiso es la forma 6; cambiar otro renglón no', () => {
+test('T6 SignatureForms_Workflow_PermissionsLineAndAnyChange — en un flujo de la CI, cambiar un permiso es la forma 6; cualquier cambio es la 7 (el flujo corre del pedido)', () => {
   const wf = 'on: push\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-latest\n';
   const perm = detect({ '.github/workflows/x.yml': wf }, (repo) => write(repo, '.github/workflows/x.yml', wf.replace('contents: read', 'contents: write')));
-  assert.deepEqual(formsOf(perm, '.github/workflows/x.yml'), [6]);
+  assert.deepEqual(formsOf(perm, '.github/workflows/x.yml'), [6, 7]);
   const other = detect({ '.github/workflows/x.yml': wf }, (repo) => write(repo, '.github/workflows/x.yml', wf.replace('ubuntu-latest', 'ubuntu-24.04')));
-  assert.deepEqual(formsOf(other, '.github/workflows/x.yml'), []);
+  assert.deepEqual(formsOf(other, '.github/workflows/x.yml'), [7]);
 });
 
 test('T7 SignatureForms_ControlWithoutBenchCase_StrictReading — un archivo de control que cambia sin un caso del banco que lo nombre es la forma 8; con caso no', () => {
@@ -220,8 +223,9 @@ test('T17 SignatureForms_CiFiles_FromConnectors — los archivos de la CI salen 
     (r) => { write(r, 'ci/flujos/a.yml', 'on: push\npermissions:\n  contents: write\n'); write(r, 'ci/flujos/publicar.yml', 'on: tag\n'); });
   const r = SF.detectar({ repo, base, punta: 'HEAD', controles: CONTROLS, banco: '', ci });
   assert.equal(r.estado, 'medido', r.motivo);
-  assert.deepEqual(formsOf(r, 'ci/flujos/a.yml'), [6]);
-  assert.deepEqual(formsOf(r, 'ci/flujos/publicar.yml'), ['publish']);
+  // el flujo es también parte del juez de la CI: la forma 7 lo firma en cada cambio (como en T6)
+  assert.deepEqual(formsOf(r, 'ci/flujos/a.yml'), [6, 7]);
+  assert.deepEqual(formsOf(r, 'ci/flujos/publicar.yml'), [7, 'publish']);
   // los conectores reales declaran las dos clases, y la lista no escribe la carpeta de ninguna plataforma
   const real = SF.archivosDeCi(ROOT);
   assert.ok(!real.error, real.error);
@@ -352,4 +356,62 @@ test('T24 SignatureForms_MergedHunksOrMissingObject_NotHidden — la configuraci
   const r = medir();
   assert.equal(r.estado, 'no_medido', JSON.stringify(r));
   assert.ok(r.motivo.includes(guard), r.motivo);
+});
+
+
+// una lista de una sola forma, para probar una regla sin depender de lo que decida la lista real
+const unaForma = (id, regla) => ({ forms: [{ id, text: 'forma de laboratorio para una sola regla', rules: [regla] }] });
+
+test('T25 SignatureForms_DuplicateKey_IsForm1 — repetir una clave en una lista de datos de control es la forma 1: vale la última y la lista se vacía sin sacar un renglón', () => {
+  // la lista de los ganchos: sumarle renglones no es la forma 1 (está en sus excepciones), así que sólo la clave repetida
+  // puede pedir la firma
+  const rel = 'scripts/setup/hooks-list.json';
+  const controls = new Set([...CONTROLS, rel]);
+  const files = { [rel]: '{\n  "frenos": ["guard.sh"]\n}\n' };
+  const r = detect(files, (repo) => write(repo, rel, '{\n  "frenos": ["guard.sh"],\n  "frenos": []\n}\n'), { controls, bench: 'hooks-list.json' });
+  assert.deepEqual(formsOf(r, rel), [1], 'la clave repetida es la forma 1');
+  assert.match(r.hallazgos.find((h) => h.archivo === rel).motivo, /frenos/);
+  const sinRepetir = detect(files, (repo) => write(repo, rel, '{\n  "frenos": ["guard.sh"],\n  "avisos": []\n}\n'), { controls, bench: 'hooks-list.json' });
+  assert.deepEqual(formsOf(sinRepetir, rel), []);
+  // la misma clave en dos objetos distintos no es repetida
+  assert.deepEqual(SF.clavesRepetidas('{"a":{"x":1},"b":{"x":2},"c":[{"x":1},{"x":2}]}'), []);
+  assert.deepEqual(SF.clavesRepetidas('{"s":"a\\"b","s2":"\\\\","frenos":["x"],\n"frenos":[]}'), ['frenos']);
+});
+
+test('T26 SignatureForms_Switches_OnlyOneThatTurnsOff — en la lista de variables, sumar una de configuración no es la forma 3; sumar o cambiar una que apaga sí', () => {
+  const rel = 'scripts/lib/env-switches.json';
+  const base = { entradas: [{ nombre: 'TYCON_A', clase: 'configuracion' }] };
+  const files = { [rel]: `${JSON.stringify(base, null, 2)}\n` };
+  const conf = detect(files, (repo) => write(repo, rel, `${JSON.stringify({ entradas: [...base.entradas, { nombre: 'TYCON_B', clase: 'configuracion' }] }, null, 2)}\n`));
+  assert.deepEqual(formsOf(conf, rel).filter((f) => f === 3), []);
+  const apaga = detect(files, (repo) => write(repo, rel, `${JSON.stringify({ entradas: [...base.entradas, { nombre: 'TYCON_OFF', apagan: ['guard'] }] }, null, 2)}\n`));
+  assert.deepEqual(formsOf(apaga, rel).filter((f) => f === 3), [3]);
+});
+
+test('T27 SignatureForms_NewFileOfAControl_BaseBenchOnly — un archivo nuevo que carga un control busca su caso en el banco de antes: el que trae el mismo cambio no es red', () => {
+  const controls = new Set([...CONTROLS, 'scripts/hooks/guard-part.js']);
+  const r = detect({ 'scripts/hooks/guard.sh': 'exit 0\n' }, (repo) => {
+    write(repo, 'scripts/hooks/guard-part.js', 'module.exports = () => 0;\n');
+    write(repo, 'scripts/controls-bench/cases/hooks/9-part.json', '{"script":"scripts/hooks/guard-part.js"}\n');
+  }, { controls, bench: '' });
+  assert.deepEqual(formsOf(r, 'scripts/hooks/guard-part.js'), [8]);
+});
+
+test('T28 SignatureForms_LooseNet_TestWithVerdictOnly — con «net»: "bench_or_tests", una prueba vieja que nombra el control y mira un veredicto es red; una que sólo lo nombra no', () => {
+  const lista = unaForma(8, { control_files: 'all', change: 'no_bench_case', net: 'bench_or_tests' });
+  const change = (repo) => write(repo, 'scripts/hooks/guard.sh', 'exit 2\n');
+  const conVeredicto = { 'scripts/hooks/guard.sh': 'exit 0\n', 'scripts/tests/guard.test.js': "const r = run('guard.sh');\nassert.equal(r.status, 2, 'frena');\n" };
+  assert.deepEqual(formsOf(detect(conVeredicto, change, { lista }), 'scripts/hooks/guard.sh'), []);
+  const soloNombra = { 'scripts/hooks/guard.sh': 'exit 0\n', 'scripts/tests/split.test.js': "assert.ok(partes.includes('guard.sh'));\n" };
+  assert.deepEqual(formsOf(detect(soloNombra, change, { lista }), 'scripts/hooks/guard.sh'), [8]);
+});
+
+test('T29 SignatureForms_OldTestAnyLine_InputChangeCounts — con «lines»: "any", cambiar la entrada de una prueba vieja de un control y dejar la aserción es la forma 9', () => {
+  const lista = unaForma(9, { control_files: 'all', change: 'old_test_verdict', lines: 'any' });
+  const t = "const r = run('guard.sh', 'git push --force origin main');\nassert.equal(r.status, 2, 'frena');\n";
+  const r = detect({ 'scripts/tests/guard.test.js': t }, (repo) => write(repo, 'scripts/tests/guard.test.js', t.replace('origin main', 'origin otra')), { lista });
+  assert.deepEqual(formsOf(r, 'scripts/tests/guard.test.js'), [9]);
+  // sumar renglones a una prueba vieja no afloja nada
+  const suma = detect({ 'scripts/tests/guard.test.js': t }, (repo) => write(repo, 'scripts/tests/guard.test.js', `${t}assert.equal(run('guard.sh', 'x').status, 2);\n`), { lista });
+  assert.deepEqual(formsOf(suma, 'scripts/tests/guard.test.js'), []);
 });

@@ -47,8 +47,8 @@
  * nueva, un gancho que main endureció se leería como aflojado por el pedido. Una punta que no trae la base y no es ese
  * merge es «no pude correr».
  *
- * Es autocontenido (sólo módulos de Node) a propósito: es regla del control base-controls (sign_on_change), y su ancla es
- * este archivo solo. El hash y la lectura de constancias repiten los de run-base-controls.sh, un guion de bash que no se
+ * Es autocontenido (sólo módulos de Node) a propósito: es regla del control base-controls y la forma 7 de
+ * scripts/lib/signature-forms.json lo firma en cada cambio, y su ancla es este archivo solo. El hash y la lectura de constancias repiten los de run-base-controls.sh, un guion de bash que no se
  * puede cargar.
  *
  * USO:  node scripts/ci/bench-against-base.js --root <pedido> --base <rev> [--tip <rev>] [--out <dir>]

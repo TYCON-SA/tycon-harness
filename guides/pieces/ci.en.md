@@ -222,11 +222,11 @@ _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts
 
 **What it is:** The script that reviews a pull request with the base's controls, according to `scripts/ci/controls-from-base.json`, and the bench with the base's cases.
 
-**Why it exists:** A pull request could loosen the control that was blocking it and skip it. Loosening it requires the owner's signature record; if it cannot be run, it is red. What is sensitive (`sensitive-paths.json`) always requires it.
+**Why it exists:** A pull request could loosen the control that was blocking it and skip it. Loosening it requires the owner's signature record; if it cannot be run, it is red. The forms in `scripts/lib/signature-forms.json` say which changes always require it.
 
 **Who uses it:** The GitHub CI (`ci.yml` through `public-ci.sh --base`) and the validation of pull requests in the maintenance repo.
 
-**Where it is tested:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`, `scripts/tests/sensitive-parity.test.js`
+**Where it is tested:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`, `scripts/tests/signature-forms.test.js`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscirun-base-controlssh)
 

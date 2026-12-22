@@ -99,7 +99,7 @@ CARPETA='.tycon/control-changes/'
 # pendiente <repo> <salida>: lo que la revisión va a pedir firmar (`pending`); deja la salida en el archivo
 pendiente() { bash "${SCRIPT}" pending --root "$1" --base main --range main...pedido > "$2" 2>&1; }
 # inv <carpeta> <cuerpo JS sobre j>: edita el inventario del juguete
-inv() { node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));new Function("j",process.argv[2])(j);require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"; }
+inv() { node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));new Function("j","f","require",process.argv[2])(j,f,require);require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"; }
 # la ventana de prueba (8.176): una copia de scripts/ donde lib/owner-window.js contesta el click de la persona
 V="${T}/ventana-de-prueba"; mkdir -p "${V}/scripts"; cp -R "${ROOT}/scripts/ci" "${ROOT}/scripts/lib" "${V}/scripts/"
 cat > "${V}/scripts/lib/owner-window.js" <<'JS'
@@ -115,11 +115,31 @@ aprobar_con_click() {
   eval "set -- ${args}"
   TEST_WINDOW_SEEN="${T}/ventana-vista.json" bash "${V}/scripts/ci/run-base-controls.sh" approve "$@" > "${T}/click.out" 2>&1; RC=$?
 }
-# t55_base <carpeta> <1|0>: el juguete con una regla que ninguna pasada lee (con o sin «sign_on_change»), y el pedido que la cambia
+# formas_de_juguete <carpeta> '<json de las formas>': le pone al juguete el detector real (con la biblioteca de git que
+# carga) y una lista propia de formas
+# (`{ "forms": [ … ] }`); sin ella el juguete no trae la lista y las formas «no aplican»
+formas_de_juguete() {
+  mkdir -p "$1/scripts/lib"
+  cp "${ROOT}/scripts/lib/signature-forms.js" "${ROOT}/scripts/lib/clean-git-env.js" "$1/scripts/lib/"
+  printf '%s\n' "$2" > "$1/scripts/lib/signature-forms.json"
+  # como en el inventario real, la lista y su detector son reglas del juez: el juez las nombra, y sin clasificar el
+  # inventario no cuadra
+  node -e 'const fs=require("fs");const f=process.argv[1];const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find((x)=>x.name==="base-controls");for(const p of ["scripts/lib/signature-forms.js","scripts/lib/signature-forms.json"]) if(!c.rules.some((r)=>(r.path||r)===p)) c.rules.push({path:p});fs.writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json"
+}
+# una forma que firma en cada cambio los archivos que nombra
+firma_siempre_json() { node -e 'console.log(JSON.stringify({forms:[{id:7,text:"forma de juguete: firma en cada cambio",rules:[{paths:process.argv.slice(1),change:"touches"}]}]}))' "$@"; }
+# firma_siempre <ruta>: «si» si la lista REAL de las formas pide la constancia en cada cambio de esa ruta (una regla
+# «touches» que la nombra), «no» si no
+firma_siempre() {
+  node -e 'const sf = require(require("path").join(process.argv[1], "scripts/lib/signature-forms.js")); console.log(sf.firmaEnCadaCambio(process.argv[2], { repo: process.argv[1] }) ? "si" : "no");' "${ROOT}" "$1"
+}
+# t55_base <carpeta> <1|0>: el juguete con una regla que ninguna pasada lee (con o sin una forma que la firma siempre), y
+# el pedido que la cambia
 t55_base() {
   make_base "$1"
+  [ "$2" = 1 ] && formas_de_juguete "$1" "$(firma_siempre_json docs/modo.yaml)"
   printf 'scope: all\n' > "$1/docs/modo.yaml"
-  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules.push(Object.assign({path:"docs/modo.yaml",optional:true},process.argv[2]==="1"?{sign_on_change:true}:{}));require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"
+  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules.push({path:"docs/modo.yaml",optional:true});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"
   commit "$1" "regla sin pasada"
   pr "$1"; printf 'scope: touched\n' > "$1/docs/modo.yaml"; commit "$1"
 }

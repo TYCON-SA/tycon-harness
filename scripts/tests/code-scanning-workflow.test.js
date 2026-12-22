@@ -100,22 +100,16 @@ test('T6 CodeScanning_Languages_ThreeNoBuild @story-8.331 @ac-1 @ac-6', () => {
 
 // 🔴 Falla con: un workflow público que un pedido (o un fork) puede cambiar sin la constancia del dueño.
 test('T9 Workflows_PublicOnesSignOnChange @story-8.331 @ac-11', () => {
-  const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
-  const forma = (inv.controls || []).find((c) => c.name === 'workflow-shape');
-  assert.ok(forma, 'el inventario de la base tiene el control workflow-shape');
-  const firmados = (forma.rules || []).filter((r) => r && r.sign_on_change).map((r) => r.path).sort();
-  // más los guiones que esos workflows corren desde el pedido (el aviso de calidad nueva de code-scanning.yml), desde
-  // T-512 el guion del control mismo y, desde T-712, el guion de Windows en cada pedido
-  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js'].sort();
-  assert.deepStrictEqual(firmados, publicos, 'cada workflow público que no es ci.yml pide la constancia al cambiar');
-  // su lista de fallas conocidas es una carpeta, un archivo por falla (T-1146): una regla nombra archivos, así que la
-  // constancia en cada cambio, también al sumar un archivo, la pide la lista de lo sensible (scripts/ci/**)
-  const sens = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'sensitive-paths.json'), 'utf8'));
-  const patrones = sens.sensitive.flatMap((g) => g.paths);
-  assert.ok(patrones.includes('scripts/ci/**'), 'la carpeta de fallas conocidas de Windows pide la constancia del dueño en cada cambio');
-  // ci.yml no es regla (la pasada de la base lo juzga en su versión del pedido): firma por su entrada de «workflows»
-  const ci = (inv.workflows || []).find((w) => w && w.path === '.github/workflows/ci.yml');
-  assert.strictEqual(ci && ci.sign_on_change, true, 'ci.yml pide la constancia en cada cambio (T-512)');
+  const SF = require(path.join(ROOT, 'scripts', 'lib', 'signature-forms.js'));
+  // cada workflow público (ci.yml también, T-512) y los guiones que corren desde el pedido (el aviso de calidad nueva de
+  // code-scanning.yml, el guion del control mismo y, desde T-712, el de Windows en cada pedido): la lista de las formas
+  // pide la constancia en cada cambio
+  const publicos = [...WF.WORKFLOWS.map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js'];
+  const sinFirma = publicos.filter((p) => !SF.firmaEnCadaCambio(p, { repo: ROOT }));
+  assert.deepStrictEqual(sinFirma, [], 'cada workflow público y su guion piden la constancia al cambiar');
+  // su lista de fallas conocidas es una carpeta, un archivo por falla (T-1146): sumarle una falla es la forma 1
+  const lista = SF.leerLista();
+  assert.ok(lista.forms.some((f) => f.id === 1 && f.rules.some((r) => (r.paths || []).includes('scripts/ci/windows-pr-known/**'))), 'sumar una falla conocida de Windows pide la constancia del dueño');
 });
 
 // 🔴 Falla con: una forma de evasión que la regla con nombre no ve y la forma exacta sí, o la credencial del checkout guardada.
@@ -150,9 +144,8 @@ test('T10 CodeScanning_QualityWarning_NeverRed — el aviso de calidad nueva est
   const t = text();
   assert.ok(t.includes('node scripts/ci/new-quality-findings.js --sarif'), 'el paso corre el aviso');
   // el guion que corre pide firma al cambiar, como el flujo
-  const cfb = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
-  const forma = cfb.controls.find((c) => c.name === 'workflow-shape');
-  assert.ok(forma.rules.some((r) => r.path === 'scripts/ci/new-quality-findings.js' && r.sign_on_change), 'new-quality-findings.js pide firma al cambiar');
+  const SF = require(path.join(ROOT, 'scripts', 'lib', 'signature-forms.js'));
+  assert.ok(SF.firmaEnCadaCambio('scripts/ci/new-quality-findings.js', { repo: ROOT }), 'new-quality-findings.js pide firma al cambiar');
   for (const [de, a] of [
     ['        continue-on-error: true\n', ''],
     ["(github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix", 'matrix'],

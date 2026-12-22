@@ -35,20 +35,21 @@
 #     no ve porque los vuelve a los dos. Límites conocidos: una excepción escrita en el código mismo de un control no se
 #     separa así (el código se vuelve entero, no de a un archivo); y sacar una excepción de la lista junto con el código
 #     que ya no la necesita puede frenar y pedir la constancia;
-#   · una lista de interruptores con «sign_on_change: "turns-off"» (la de las variables) pide la constancia sólo si
-#     cambia una entrada que apaga un control: se suma, cambia, pasa de configuración a «apaga» o se saca una que apagaba;
+#   · LAS FORMAS: un archivo que el pedido cambia de una de las formas de la lista de la BASE
+#     (scripts/lib/signature-forms.json, con su detector signature-forms.js, también de la base) pide la constancia del
+#     dueño en cada cambio, aunque la base y el pedido pasen: aflojar una lista o un caso del banco, borrar un control,
+#     una variable que apaga, quién aprueba, los permisos de la CI, producción y la firma, un control sin red, una prueba
+#     vieja que pierde un veredicto, lo que la IA hace sola, publicar. Cuenta lo que cambia entre el ancestro y lo medido,
+#     sin renombres: lo que trajo main no es del pedido. La constancia ancla sólo esos archivos (la huella): cambiar
+#     otra cosa después no la vence. Si además la base frena, ancla todo lo que cambia, como siempre. Una base sin la
+#     lista no aplica, y lo dice (la lista es de la forma 5: un pedido que la saca pide la firma);
 #   · borrar una regla o un workflow que la base tiene es un aflojamiento;
 #   · borrar o cambiar una constancia del dueño que el ancestro tiene (un archivo de una carpeta de constancias, o un
-#     renglón de un registro .jsonl) pide la constancia del dueño, como una regla con «sign_on_change»: se compara lo que
-#     guarda git, así que mudarla tal cual no cuenta y sumar renglones al final tampoco;
+#     renglón de un registro .jsonl) pide la constancia del dueño, como una forma: se compara lo que guarda git, así que
+#     mudarla tal cual no cuenta y sumar renglones al final tampoco;
 #   · un pedido de una copia ajena del repo (un fork; la CI lo marca con TYCON_FROM_FORK=true) que trae constancias
 #     nuevas → rojo: se escribieron en la máquina de otra persona y no hay llave que diga quién las aprobó. Sólo valen las
 #     que ya están en la base; la firma del dueño va por una rama del repo, con los commits del pedido;
-#   · lo sensible del freno local (scripts/lib/sensitive-paths.json de la base: lo que el ok de guardar por delegación no
-#     cubre) pide la constancia del dueño en cada cambio, como una regla con «sign_on_change», sin ser regla: no cambia
-#     lo que corren las pasadas. Cuenta lo que cambia entre el ancestro y lo medido, sin renombres; por la ruta, por el
-#     destino de un enlace, un submódulo, o un archivo que carga uno de firmas o de avisos. Una base sin la lista no
-#     aplica, y lo dice;
 #   · el pedido que DECLARA un cambio de control (un renglón `Cambia-control: …` en uno de sus commits, el que la sesión
 #     escribe para el cuadro de la firma), con «declared_control_change» del inventario de la base en «block», pide la
 #     constancia del dueño para todo lo que cambia, aunque la base y el pedido pasen: anunció una constancia, y no entra
@@ -94,8 +95,6 @@
 #   bash scripts/ci/run-base-controls.sh unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>]
 #        (los controles del inventario del arnés que su gancho público llama y la copia propia del pre-commit de otro
 #        repo no; la copia los corre con el gancho público y TYCON_CHECKS_ONLY. Uno que el arnés no trae sale 1)
-#   bash scripts/ci/run-base-controls.sh sensitive --root <dir> --ref <rev> --files-from <archivo>
-#        (de las rutas del archivo, las sensibles en <rev> con su motivo, en JSON: la prueba de paridad con save-ok.js)
 #   bash scripts/ci/run-base-controls.sh code-owners --root <dir> [--ref <rev>] [--check <archivo>]
 #        (el CODEOWNERS de los controles de <rev>, o del árbol de trabajo sin --ref; con --check sale 1 si no cuadra)
 #
@@ -164,7 +163,7 @@ const [cmd, ...rest] = enLaVentana ? JSON.parse(process.env.BASE_CONTROLS_WINDOW
 delete process.env.BASE_CONTROLS_WINDOW_ARGS;
 
 function usage(code) {
-  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending|approval-state --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo> · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
+  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending|approval-state --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
   process.exit(code);
 }
 // las opciones que son rutas: ninguna empieza con «~»
@@ -328,111 +327,6 @@ const asPath = (r) => (typeof r === 'string' ? r : r && r.path);
 const isOptional = (r) => typeof r === 'object' && r !== null && r.optional === true;
 // una regla que ninguna pasada lee (un modo que sólo mira la máquina, como el alcance del portón): con «sign_on_change» su
 // cambio pide la constancia aunque la base y el pedido pasen
-const signsOnChange = (r) => typeof r === 'object' && r !== null && r.sign_on_change === true;
-// Lo sensible del freno local: lo que el ok de guardar por delegación no cubre (skills/tycon-pipeline/scripts/lib/save-ok.js)
-// pide la constancia del dueño en cada cambio, aunque la base y el pedido pasen. Sin eso, un pedido que afloja la lógica
-// de un freno que no es regla del inventario entraba en verde. Las dos funciones repiten `patron` y `requiereSensible` de
-// save-ok.js, porque este guion no carga código del árbol: scripts/tests/sensitive-parity.test.js vigila que decidan lo
-// mismo.
-function patronSensible(p) {
-  const re = String(p).toLowerCase().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*/g, '\u0002').replace(/\*/g, '[^/]*')
-    .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*');
-  return new RegExp(`^${re}$`);
-}
-function requiereSensible(texto, lista) {
-  const nombres = lista.map((n) => n.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
-  const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
-  if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
-  // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
-  // el nombre es el último argumento (con o sin coma final), y los argumentos pueden traer llamadas adentro, hasta dos
-  // niveles (`path.dirname(path.resolve(r))`)
-  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*?${nombre}\\s*,?\\s*\\)`, 'i').test(texto);
-}
-/**
- * La lista de lo sensible de `rev`: `{ patrones, requiere }`, o null si ese árbol no la trae (el pedido que la introduce).
- * Ilegible es «no pude correr»: sin la lista no hay verde.
- */
-function sensitiveOf(root, rev) {
-  const txt = show(root, rev, SENSITIVE_LIST);
-  if (txt === null) return null;
-  let j;
-  try { j = JSON.parse(txt); } catch (e) { notRun(`${SENSITIVE_LIST} de ${short(rev)} no es JSON válido (${e.message}): sin la lista de lo sensible no sé qué pide la constancia`); }
-  const grupos = j && Array.isArray(j.sensitive) ? j.sensitive : null;
-  const rutas = grupos && grupos.every((g) => g && Array.isArray(g.paths) && g.paths.every((x) => typeof x === 'string')) ? grupos.flatMap((g) => g.paths) : null;
-  const requiere = j && Array.isArray(j.requires_sensitive) && j.requires_sensitive.every((x) => typeof x === 'string') ? j.requires_sensitive : null;
-  if (!rutas || !requiere) notRun(`${SENSITIVE_LIST} de ${short(rev)} no trae «sensitive» (grupos con «paths») y «requires_sensitive»: sin la lista de lo sensible no sé qué pide la constancia`);
-  return { patrones: rutas.map(patronSensible), requiere };
-}
-const esRutaSensible = (lista, p) => lista.patrones.some((re) => re.test(String(p).toLowerCase()));
-/**
- * Por qué un archivo de `rev` es sensible, como lo decide save-ok.js en la máquina, o null. Por la ruta; un enlace por
- * su destino dentro del repo (save-ok.js mira la ruta real); un submódulo no tiene texto: no se sabe qué carga, como un
- * archivo que no se puede leer; y por el texto, si carga un archivo de firmas o de avisos. Uno borrado cuenta sólo por
- * su ruta. Lo que git no puede mostrar es «no pude correr».
- */
-function sensitiveReason(root, rev, p, lista) {
-  if (esRutaSensible(lista, p)) return 'está en la lista de lo sensible';
-  // el modo, del árbol que ya se leyó entero; con una ruta rara o sin versión fija, preguntándole a git
-  const t = rutaSimple(p) ? arbol(root, rev) : null;
-  let modo;
-  if (t) {
-    const e = t.entradas.get(p);
-    if (!e) return null;
-    modo = e.modo;
-  } else {
-    const ls = git(root, ['ls-tree', '-z', rev, '--', p], { allowFail: true });
-    if (ls.status !== 0) notRun(`no pude leer ${p} en ${short(rev)}: no sé si es sensible`);
-    const m = /^(\d+) (\w+) ([0-9a-f]+)\t/.exec(ls.stdout);
-    if (!m) return null;
-    modo = m[1];
-  }
-  if (modo === '160000') return 'es un submódulo: no sé qué carga';
-  if (modo === '040000') return null;
-  const texto = show(root, rev, p);
-  if (texto === null) notRun(`no pude leer ${p} en ${short(rev)}: no sé qué carga`);
-  if (modo === '120000') {
-    const destino = path.posix.normalize(path.posix.join(path.posix.dirname(p), texto.trim()));
-    if (!texto.trim().startsWith('/') && !destino.startsWith('../') && destino !== '..' && esRutaSensible(lista, destino)) return `es un enlace a ${destino}, que es sensible`;
-    return null;
-  }
-  return requiereSensible(texto, lista.requiere) ? 'carga un archivo de firmas o de avisos' : null;
-}
-// una lista de interruptores (`{ entradas: [{ nombre, apagan, firma, clase }] }`) con «sign_on_change: "turns-off"»: pide la
-// constancia sólo si cambia una entrada que apaga un control —se suma, cambia, pasa de configuración a «apaga» o se saca
-// una que apagaba—. Una variable de configuración entra sin firma: con la firma en cada cambio, cada pedido que traía
-// main perdía la suya aunque sólo sumara configuración. Una lista que no se lee de un lado firma, como si apagara; y
-// también una con un nombre repetido: el lector (env-switches.js) toma la primera entrada, y comparar por nombre se
-// quedaría con otra
-const signsOnTurnOff = (r) => typeof r === 'object' && r !== null && r.sign_on_change === 'turns-off';
-// «apaga» como lo lee el lector (env-switches.js, controls-off.js), que no mira la clase: valores que apagan, una firma,
-// una clase que no es de configuración, «en_configuracion» (apaga con cualquier valor), «noche» (la cuenta la revisión de
-// la noche) o una fecha de corte («enforce_from»)
-const turnsOff = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true
-  || (typeof e.clase === 'string' && e.clase !== 'configuracion')
-  || (e.en_configuracion !== undefined && e.en_configuracion !== null) || e.noche === true
-  || (e.enforce_from !== undefined && e.enforce_from !== null));
-function switchesChangeTurnOff(before, after) {
-  const entries = (text) => {
-    if (text === null) return new Map();
-    const j = JSON.parse(text);
-    if (!j || !Array.isArray(j.entradas)) throw new Error('sin «entradas»');
-    const m = new Map();
-    for (const e of j.entradas) {
-      const n = e && e.nombre;
-      if (m.has(n)) throw new Error(`nombre repetido: ${n}`);
-      m.set(n, e);
-    }
-    return m;
-  };
-  let a;
-  let b;
-  try { a = entries(before); b = entries(after); } catch (_e) { return true; }
-  for (const n of new Set([...a.keys(), ...b.keys()])) {
-    if (JSON.stringify(a.get(n)) === JSON.stringify(b.get(n))) continue;
-    if (turnsOff(a.get(n)) || turnsOff(b.get(n))) return true;
-  }
-  return false;
-}
 const approvalFiles = (inv) => [].concat(inv.approvals || []).filter((x) => typeof x === 'string' && x);
 
 // ── el inventario ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -555,7 +449,6 @@ function resolveInventory(root, rev, inv) {
   const owner = new Map();
   const rules = new Set();
   const signOnChange = new Set();
-  const signOnTurnOff = new Set();
   const add = (p, who) => { if (!p) return; rules.add(p); if (!owner.has(p)) owner.set(p, who); };
   add(inv.hook, 'el pre-commit');
   add(INVENTORY, 'el inventario');
@@ -564,8 +457,6 @@ function resolveInventory(root, rev, inv) {
     add(c.script, `control ${c.name}`);
     for (const r of c.rules || []) {
       add(asPath(r), `control ${c.name}`);
-      if (signsOnChange(r) && asPath(r)) signOnChange.add(asPath(r));
-      if (signsOnTurnOff(r) && asPath(r)) signOnTurnOff.add(asPath(r));
     }
   }
   const closure = codeClosure(root, rev, [inv.hook, ...scripts]);
@@ -575,13 +466,10 @@ function resolveInventory(root, rev, inv) {
   const hookText = show(root, rev, inv.hook);
   if (hookText !== null) for (const p of scriptsCalledByHook(hookText)) add(p, 'el pre-commit');
   const workflows = (inv.workflows || []).filter((w) => w && w.path);
-  // un workflow con «sign_on_change» pide la constancia en cada cambio (T-512): corre del pedido, así que el pedido que
-  // lo cambia puede sacar el control que lo frenaría, y sus marcas no prueban lo que hace
-  for (const w of workflows) {
-    if (!owner.has(w.path)) owner.set(w.path, 'workflow');
-    if (signsOnChange(w)) signOnChange.add(w.path);
-  }
-  return { rules, owner, closure, workflows, signOnChange, signOnTurnOff };
+  // un workflow de la CI pide la constancia en cada cambio por la forma 7 (T-512): corre del pedido, así que el pedido
+  // que lo cambia puede sacar el control que lo frenaría, y sus marcas no prueban lo que hace
+  for (const w of workflows) if (!owner.has(w.path)) owner.set(w.path, 'workflow');
+  return { rules, owner, closure, workflows, signOnChange };
 }
 
 /**
@@ -951,6 +839,64 @@ function classifierOfBase(root, base, work) {
   // sin clasificador ninguna refirma vale: se dice por qué, para que el rojo no parezca una firma mal hecha
   try { return require(file); } catch (e) { console.log(`     ⚠️ no pude cargar el clasificador de la refirma de la base: ${e.message}`); return null; }
 }
+// LAS FORMAS: la lista de la base (scripts/lib/signature-forms.json) con su detector (signature-forms.js), también de la
+// base: un pedido no trae los suyos. El detector se escribe en una carpeta temporal y se carga de ahí, como el
+// clasificador de la refirma. El banco de la base (también para un archivo nuevo que carga un control) y los archivos de
+// la CI que declaran los conectores de la base se le pasan leídos de git: el disco es el pedido.
+const FORMS_JS = 'scripts/lib/signature-forms.js';
+const FORMS_LIST = 'scripts/lib/signature-forms.json';
+// el texto de los archivos de `carpetas` en `rev`, todo junto, o '' sin ninguno
+function textoEnRev(root, rev, carpetas, filtro = () => true) {
+  const ls = git(root, ['ls-tree', '-r', '-z', '--name-only', rev, '--', ...carpetas], { allowFail: true });
+  if (ls.status !== 0) notRun(`no pude listar ${carpetas.join(', ')} en ${short(rev)}`);
+  const archivos = ls.stdout.split('\0').filter((f) => f && filtro(f));
+  if (!archivos.length) return '';
+  return git(root, ['cat-file', '--batch'], { input: `${archivos.map((f) => `${rev}:${f}`).join('\n')}\n` }).stdout;
+}
+// los archivos de la CI por clase (`ciFiles` del integration.json de cada conector de plataforma) en `rev`
+function ciDeLaRev(root, rev) {
+  const out = {};
+  const ls = git(root, ['ls-tree', '--name-only', `${rev}:integrations`], { allowFail: true });
+  if (ls.status !== 0) return out;
+  for (const nombre of ls.stdout.split('\n').filter(Boolean)) {
+    const texto = show(root, rev, `integrations/${nombre}/integration.json`);
+    if (texto === null) continue;
+    let m;
+    try { m = JSON.parse(texto); } catch (e) { notRun(`integrations/${nombre}/integration.json de ${short(rev)} no se lee (${e.message}): sin él no sé qué archivos de la CI son de una forma`); }
+    if (!m || m.kind !== 'platform' || !m.ciFiles || typeof m.ciFiles !== 'object') continue;
+    for (const [clase, globs] of Object.entries(m.ciFiles)) if (Array.isArray(globs)) out[clase] = (out[clase] || []).concat(globs.map(String));
+  }
+  return out;
+}
+// las formas que toca el pedido de `mb` a `tip`, con la lista de la base: `{ hallazgos: [{ forma, archivo, motivo }] }`;
+// `{ noAplica: true }` si la base no trae la lista o el detector; `{ todo: motivo }` si no se pudieron medir: ahí pide la
+// constancia todo lo que cambia el pedido, el lado seguro
+function formasDelPedido(root, base, mb, tip, controles) {
+  const js = show(root, base, FORMS_JS);
+  const lista = show(root, base, FORMS_LIST);
+  if (js === null || lista === null) return { noAplica: true };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'base-controls-forms-'));
+  try {
+    // el detector con todo lo que carga (sus `require` relativos), de la base y con las mismas carpetas
+    for (const f of codeClosure(root, base, [FORMS_JS])) {
+      const destino = path.join(dir, ...f.split('/'));
+      fs.mkdirSync(path.dirname(destino), { recursive: true });
+      fs.writeFileSync(destino, show(root, base, f));
+    }
+    const detector = require(path.join(dir, ...FORMS_JS.split('/')));
+    if (!detector || typeof detector.detectar !== 'function') return { todo: `${FORMS_JS} de la base no trae el detector` };
+    const casos = ['scripts/controls-bench/cases'];
+    const r = detector.detectar({ repo: root, base: mb, punta: tip, lista: JSON.parse(lista), controles, banco: textoEnRev(root, base, casos), ci: ciDeLaRev(root, base) });
+    if (!r || r.estado !== 'medido') return { todo: (r && r.motivo) || 'el detector no contestó' };
+    return { hallazgos: r.hallazgos };
+  } catch (e) {
+    return { todo: e.message };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+// lo que ancla la constancia: cada archivo con su blob en la rama del pedido
+const anclar = (root, rev, rutas) => rutas.map((p) => ({ path: p, blob: blobOf(root, rev, p) || 'borrado' }));
 // el hash de la constancia del dueño si lo que pide firma es lo que firmó más lo que trajo main con fusión limpia (lo
 // comprueba el clasificador de la base sobre el pedido); null si no, o si no se puede comprobar
 // `entries`: lo que se comprueba, por omisión todo lo que cambia; con firmas por archivo, sólo lo que falta firmar
@@ -1131,7 +1077,7 @@ function analyze() {
   if (read.missing) notRun(`la base ${short(base)} no trae ${INVENTORY}: no sé qué controles correr desde ella`);
   if (read.error) notRun(`el inventario de la base (${INVENTORY}) no se lee: ${read.error}`);
   const inv = read.inv;
-  const { rules, owner, workflows, signOnChange, signOnTurnOff } = resolveInventory(root, base, inv);
+  const { rules, owner, workflows, signOnChange } = resolveInventory(root, base, inv);
   // la copia que delega en el gancho público (delegatesUnnamed): su llamada se lee como texto, así que cambiarla pide la
   // constancia del dueño aunque la base y el pedido pasen. También la del pedido que empieza a delegar: con la
   // declaración de la base, podría sumar una delegación que nunca corre y sacar un control en el mismo pedido
@@ -1155,28 +1101,31 @@ function analyze() {
     owner.set(p, 'constancia del dueño');
     signOnChange.add(p);
   }
-  // lo sensible del freno local que cambia el pedido: la lista de la base, nunca la del pedido. Lo que cambia entre el
-  // ancestro y lo medido (la mezcla, si se armó): lo que trajo main no es del pedido. Sin renombres, así cuentan el
-  // origen y el destino. Un archivo que ya es regla conserva su motivo
-  const sensibles = sensitiveOf(root, base);
-  if (sensibles) {
-    const cambiados = git(root, ['diff', '--name-only', '-z', '--no-renames', mb, tip]).stdout.split('\0').filter(Boolean);
-    for (const p of cambiados) {
-      const por = sensitiveReason(root, tip, p, sensibles);
-      if (!por) continue;
-      if (!changed.includes(p)) {
-        changed.push(p);
-        owner.set(p, `lo sensible del freno local (${por}): pide la constancia del dueño en cada cambio`);
-      }
-      signOnChange.add(p);
+  // las formas que toca el pedido (la lista de la base y su detector, nunca los del pedido): cada archivo que toca una
+  // pide la constancia en cada cambio. Lo que cambia entre el ancestro y lo medido (la mezcla, si se armó): lo que trajo
+  // main no es del pedido. Un archivo que ya es regla conserva su motivo
+  const formas = formasDelPedido(root, base, mb, tip, new Set([...controlFiles, ...added]));
+  for (const h of formas.hallazgos || []) {
+    if (!changed.includes(h.archivo)) {
+      changed.push(h.archivo);
+      owner.set(h.archivo, `forma ${h.forma} (${h.motivo}): pide la constancia del dueño en cada cambio`);
     }
+    signOnChange.add(h.archivo);
+  }
+  // sin medir las formas, pide la constancia todo lo que cambia el pedido, no sólo los archivos de control: una forma
+  // mira también rutas que el inventario no nombra (producción, el instalador)
+  if (formas.todo) {
+    for (const p of git(root, ['diff', '--name-only', '--no-renames', '-z', mb, tip]).stdout.split('\0').filter(Boolean)) {
+      if (!changed.includes(p)) { changed.push(p); owner.set(p, 'las formas no se pudieron medir: pide la constancia del dueño'); }
+    }
+    for (const p of changed) signOnChange.add(p);
   }
   changed.sort();
   // la constancia ancla lo que el dueño ve en su rama: el pedido, no el merge que arma GitHub
   const signedRev = prHead || tip;
-  // una lista de interruptores firma sólo si el pedido cambia una entrada que apaga un control (signsOnTurnOff)
-  for (const p of changed) if (signOnTurnOff.has(p) && switchesChangeTurnOff(show(root, mb, p), show(root, signedRev, p))) signOnChange.add(p);
-  const entries = changed.map((p) => ({ path: p, blob: blobOf(root, signedRev, p) || 'borrado' }));
+  // la huella: lo que toca una forma; sin ninguna, todo lo que cambia (la base que frena lo pide entero: cmdRun la ensancha)
+  const porForma = changed.filter((p) => signOnChange.has(p));
+  const entries = anclar(root, signedRev, porForma.length ? porForma : changed);
   // con la mezcla, la firma ancla lo del pedido y se mide lo mezclado: si en una regla difieren (main la cambió o la
   // renombró también), lo firmado no sería lo medido, y la constancia serviría después para otra cosa. Ahí no se firma
   const desparejos = mezclado ? changed.filter((p) => blobOf(root, signedRev, p) !== blobOf(root, tip, p)) : [];
@@ -1184,7 +1133,7 @@ function analyze() {
   const target = approvalsTarget(changed, files, opt('--approvals-out'), files[0] || '.tycon/control-changes.jsonl');
   // el pedido que declara un cambio de control lo firma el dueño entero (T-575), si el inventario de la base trae la regla
   const declara = declaredRule(inv) ? declaredControlChange(root, mb, signedRev) : [];
-  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, sinListaSensible: !sensibles, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta, declara };
+  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, sinFormas: !!formas.noAplica, formasSinMedir: formas.todo || null, formasTocadas: new Set((formas.hallazgos || []).map((h) => String(h.forma))), signedRev, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta, declara };
 }
 
 /**
@@ -1231,25 +1180,28 @@ function approvalByPlatform(inv) {
   if (m === 'platform') return true;
   return notRun('«control_change_approval» del inventario de la base no se entiende: va "constancia" o "platform"');
 }
-// lo que un inventario cuida, con cuánta firma pide: 1, sólo si afloja (una regla, un guion, un workflow); 2, si apaga
-// («turns-off»); 3, en cada cambio («sign_on_change»)
+// lo que un inventario cuida: el gancho, cada guion, cada regla y cada workflow. Lo que pide firma en cada cambio lo
+// dicen las formas, que la pausa mira aparte
 function loQueCuida(inv) {
-  const out = new Map([[inv.hook, 1]]);
-  const poner = (ruta, n) => { if (ruta) out.set(ruta, Math.max(n, out.get(ruta) || 0)); };
-  for (const c of inv.controls) poner(c && c.script, 1);
-  for (const r of [...inv.controls.flatMap((c) => (c && Array.isArray(c.rules) ? c.rules : [])), ...(Array.isArray(inv.workflows) ? inv.workflows : [])]) {
-    poner(asPath(r), signsOnChange(r) ? 3 : signsOnTurnOff(r) ? 2 : 1);
-  }
+  const out = new Set([inv.hook]);
+  for (const c of inv.controls) if (c && c.script) out.add(c.script);
+  for (const r of [...inv.controls.flatMap((c) => (c && Array.isArray(c.rules) ? c.rules : [])), ...(Array.isArray(inv.workflows) ? inv.workflows : [])]) if (asPath(r)) out.add(asPath(r));
   return out;
 }
 // la pausa no cubre al pedido que deja algo sin firma para cuando vence: un inventario que no se lee, una hora posterior a
 // la de la base o que no se entiende, la aprobación dejada a la plataforma (una pausa sin hora), o algo que la base cuida y
 // el pedido saca o pide con menos firma (una ruta, una pasada, o la regla del pedido que declara). Entraría sin firma
 // durante la pausa y la exigencia no volvería nunca. Sumar controles, y acortar o sacar la pausa, sí entra.
+// la pausa no cubre al pedido que toca quién aprueba (forma 5, con la lista de las formas misma), producción, la firma
+// o el juez (forma 7), ni al que no se pudo medir: entraría sin firma y la exigencia no volvería igual
+function pausaNoCubreLasFormas(a) {
+  const cambiaLasFormas = [FORMS_JS, FORMS_LIST].some((f) => blobOf(a.root, a.mb, f) !== blobOf(a.root, a.tip, f));
+  return cambiaLasFormas || a.formasTocadas.has('5') || a.formasTocadas.has('7') || !!a.formasSinMedir;
+}
 function extendsPause(baseInv, tipRead, paused) {
   if (!tipRead.inv) return true;
   const cuida = loQueCuida(tipRead.inv);
-  for (const [ruta, n] of loQueCuida(baseInv)) if ((cuida.get(ruta) || 0) < n) return true;
+  for (const ruta of loQueCuida(baseInv)) if (!cuida.has(ruta)) return true;
   const pasadas = new Set((Array.isArray(tipRead.inv.passes) ? tipRead.inv.passes : []).map((x) => JSON.stringify(x)));
   if ((baseInv.passes || []).some((x) => !pasadas.has(JSON.stringify(x)))) return true;
   const declara = (inv) => (inv.declared_control_change || {}).mode;
@@ -1306,7 +1258,8 @@ function declaraEn(lineas) {
   return dice();
 }
 function printChanges(a) {
-  if (a.sinListaSensible) console.log(`base-controls: la base no trae ${SENSITIVE_LIST}: lo sensible del freno local no pide la constancia (no aplica)`);
+  if (a.formasSinMedir) console.log(`base-controls: no pude medir las formas del pedido (${a.formasSinMedir}): todo lo que cambia el pedido pide la constancia`);
+  if (a.sinFormas) console.log(`base-controls: la base no trae ${FORMS_LIST} con su detector: las formas no piden la constancia (no aplica)`);
   if (!a.changed.length) {
     console.log('base-controls: el pedido no cambia ningún archivo de regla ni workflow del inventario');
     // declarar sin nada que firmar no frena: la constancia no tendría qué anclar. Se dice, por si el control que la sesión
@@ -1532,7 +1485,7 @@ function cmdApprovalState() {
   const base = fs.existsSync(rootArg) ? resolveCommit(path.resolve(rootArg), baseArg) : null;
   if (base && readInventory(path.resolve(rootArg), base).missing) { decir({ estado: 'no-aplica', archivos: [], exige: false }); return; }
   const a = analyze();
-  const exige = !approvalByPlatform(a.inv) && !pausedUntil(a.inv);
+  const exige = !approvalByPlatform(a.inv) && (!pausedUntil(a.inv) || pausaNoCubreLasFormas(a));
   if (!a.changed.length) { decir({ estado: 'no-hace-falta', archivos: [], exige }); return; }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'base-controls-'));
   try {
@@ -1561,8 +1514,10 @@ function cmdRun() {
     // con la aprobación en la plataforma, lo cubre la regla de la base sin hora: el pedido que la prende lo mide la base
     const platform = approvalByPlatform(a.inv);
     if (platform) console.log('⚠️ base-controls: un cambio de control no pide la constancia del dueño: lo aprueba el dueño del código en la plataforma (CODEOWNERS), por «control_change_approval» del inventario de la base');
-    const pauseCovers = platform || (!!paused && !extendsPause(a.inv, tipRead, paused));
-    if (paused && !platform && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia, le deja la aprobación a la plataforma, saca algo que la base cuida o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
+    // la pausa no cubre al pedido que toca quién aprueba (forma 5, con la lista misma), producción, la firma o el juez
+    // (forma 7), ni al que no se pudo medir: entraría sin firma y la exigencia no volvería igual
+    const pauseCovers = platform || (!!paused && !pausaNoCubreLasFormas(a) && !extendsPause(a.inv, tipRead, paused));
+    if (paused && !platform && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia, le deja la aprobación a la plataforma, saca algo que la base cuida, deja el inventario sin leer o toca quién aprueba, producción, la firma o el juez: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
     // Un problema de la base que el pedido deja bien no frena: cuando el público suma un control que la copia propia del
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
@@ -1631,6 +1586,8 @@ function cmdRun() {
       }
     }
     const baseRed = baseYaFrena || unaRed;
+    // la base frena: la constancia ancla todo lo que cambia, no sólo lo que toca una forma
+    if (baseRed && a.entries.length < a.changed.length) { a.entries = anclar(a.root, a.signedRev, a.changed); a.hash = hashOf(a.entries); }
     // una pasada con «not_covered_by_approval» (la regla del cuadro del dueño) mira las constancias mismas: si la tapara una
     // constancia, una escrita a mano junto con el cambio que la deja pasar se aprobaría sola. Su rojo en la base es rojo
     const sinConstancia = new Set((a.inv.passes || []).filter((p) => p && p.not_covered_by_approval === true).map((p) => p.name));
@@ -1712,30 +1669,6 @@ function cmdRun() {
     git(a.root, ['worktree', 'prune'], { allowFail: true });
     if (!outArg) fs.rmSync(work, { recursive: true, force: true });
   }
-}
-
-/**
- * `sensitive --root <dir> --ref <rev> --files-from <archivo>`: de las rutas del archivo (una por renglón), las que piden
- * la constancia del dueño por lo sensible en `rev`, con su motivo, en JSON. Con la lista de `rev`. Lo usa la prueba de
- * paridad con save-ok.js.
- */
-function cmdSensitive() {
-  const rootArg = opt('--root'); const ref = opt('--ref'); const from = opt('--files-from');
-  if (!rootArg || !ref || !from) usage(2);
-  if (!fs.existsSync(rootArg)) notRun(`--root ${rootArg} no existe`);
-  const root = path.resolve(rootArg);
-  const rev = resolveCommit(root, ref);
-  if (!rev) notRun(`${ref} no resuelve a un commit en ${root}`);
-  const lista = sensitiveOf(root, rev);
-  if (!lista) notRun(`${short(rev)} no trae ${SENSITIVE_LIST}`);
-  let rutas;
-  try { rutas = fs.readFileSync(from, 'utf8').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean); } catch (e) { notRun(`no pude leer ${from} (${e.code || e.message})`); }
-  const out = [];
-  for (const p of rutas) {
-    const motivo = sensitiveReason(root, rev, p, lista);
-    if (motivo) out.push({ path: p, motivo });
-  }
-  console.log(JSON.stringify(out));
 }
 
 const DESPAREJOS = (ps) => `el pedido y main cambian la misma regla (${ps.map(safe).join(', ')}): la firma ancla lo que tiene tu rama, y ahí no está lo de main. Traé main y pedí la firma después`;
@@ -2471,7 +2404,6 @@ try {
   else if (cmd === 'entries') cmdEntries();
   else if (cmd === 'removed-approvals') cmdRemovedApprovals();
   else if (cmd === 'unnamed') cmdUnnamed();
-  else if (cmd === 'sensitive') cmdSensitive();
   else if (cmd === 'code-owners') cmdCodeowners();
   else if (cmd === '-h' || cmd === '--help') usage(0);
   else usage(2);

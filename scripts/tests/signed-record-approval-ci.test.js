@@ -448,9 +448,8 @@ test('T24 Modo_FijoEnElCodigo: un valor desconocido frena; ninguna variable ni o
   assert.doesNotMatch(texto, /\bargv\b/);
   assert.doesNotMatch(texto, /require\(\s*['"](?:node:)?fs['"]\s*\)/);
   // el modo cambia con un commit y su constancia: la revisión pide la firma del dueño en cada cambio de la biblioteca
-  const inventario = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
-  const reglas = inventario.controls.find((c) => c.name === 'base-controls').rules;
-  assert.ok(reglas.some((x) => x && x.path === 'scripts/lib/signed-record-approval.js' && x.sign_on_change === true));
+  const SF = require(path.join(RAIZ, 'scripts', 'lib', 'signature-forms.js'));
+  assert.ok(SF.firmaEnCadaCambio('scripts/lib/signed-record-approval.js', { repo: RAIZ }));
 });
 
 test('T25 Guias_DicenLaRegla: las dos guías nombran el cuadro, la regla, los modos, qué se mira y lo que no protege', () => {

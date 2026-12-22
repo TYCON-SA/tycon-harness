@@ -33,6 +33,10 @@
             "scripts/lib/sensitive-paths.json"
           ],
           "change": "removes_lines"
+        },
+        {
+          "control_files": "data",
+          "change": "duplicate_keys"
         }
       ]
     },
@@ -69,7 +73,7 @@
           "paths": [
             "scripts/lib/env-switches.json"
           ],
-          "change": "adds_lines"
+          "change": "turns_off_switch"
         }
       ]
     },
@@ -99,7 +103,10 @@
             "scripts/lib/rule-places.json",
             "scripts/lib/delegated-signing.js",
             "scripts/lib/delegation-routing.js",
-            "scripts/lib/automatic-signing.js"
+            "scripts/lib/suspension.js",
+            "scripts/lib/automatic-signing.js",
+            "scripts/lib/signature-forms.js",
+            "scripts/lib/signature-forms.json"
           ],
           "change": "touches"
         }
@@ -127,7 +134,7 @@
     {
       "id": 7,
       "name": "production-and-signature",
-      "text": "Toca el freno de producción o el código que valida el click y comprueba la firma",
+      "text": "Toca el freno de producción, el código que valida el click y comprueba la firma, o el juez de la CI y lo que decide qué entra a cada máquina",
       "rules": [
         {
           "paths": [
@@ -137,9 +144,84 @@
             "scripts/lib/signature-sources.js",
             "skills/tycon-pipeline/scripts/lib/approvals.js",
             "scripts/lib/owner-window.js",
+            "scripts/lib/owner-decisions.js",
+            "scripts/hooks/owner-approval-record.js",
+            "skills/tycon-pipeline/scripts/lib/path-resolver.js",
+            "skills/tycon-pipeline/scripts/lib/adhoc-screen.js",
+            "skills/tycon-pipeline/scripts/lib/plan-review.js",
+            "scripts/lib/pr-keeper-pause.js",
+            "scripts/ci/check-escape-expiry.js",
+            "scripts/lib/renames.json",
             "scripts/lib/owner-window-rules.js",
             "scripts/lib/harness-sign.js"
           ],
+          "change": "touches"
+        },
+        {
+          "paths": [
+            "scripts/ci/public-ci.sh",
+            "scripts/ci/run-base-controls.sh",
+            "scripts/lib/clean-git-env.js",
+            "scripts/ci/run-base-controls-window.js",
+            "scripts/ci/bench-against-base.js",
+            "scripts/ci/controls-from-base.json",
+            "scripts/lib/refresh-after-main.js",
+            "scripts/lib/signed-record-approval.js",
+            "skills/tycon-pipeline/scripts/lib/control-change-prints.js",
+            "scripts/ci/check-public-workflow.js",
+            "scripts/ci/tycon-ci-gate.js",
+            "scripts/ci/check-profile-only.js",
+            "scripts/ci/version-tag.js",
+            "scripts/ci/npm-package-version.js",
+            "scripts/ci/twin-files-check.js",
+            "integrations/github/scripts/ci-fast-path.js",
+            "integrations/github/scripts/pr-quality-gate.js",
+            "scripts/lib/profile-only.js",
+            "scripts/setup/harness/release.js",
+            "scripts/setup/harness/team.js",
+            "scripts/setup/harness/managed.js",
+            "scripts/hooks/prod-access-guard.js",
+            "scripts/hooks/prod-firewall-close.js",
+            "scripts/lib/real-home.js",
+            "skills/tycon-pipeline/scripts/lib/jsonl-lines.js",
+            "scripts/hooks/safety-guard-pre.sh",
+            "skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+            "scripts/lib/env-switches.js",
+            "skills/tycon-pipeline/scripts/lib/runtime-waiver.js",
+            "skills/tycon-pipeline/scripts/lib/home-command.js",
+            "skills/tycon-pipeline/scripts/lib/state-dir.js",
+            "scripts/setup/harness/tycon-home.js",
+            "scripts/lib/approver.js",
+            "scripts/lib/machine-id.js",
+            "scripts/lib/file-zones.js",
+            "scripts/lib/claude-versions.js",
+            "skills/tycon-pipeline/scripts/lib/critical-waivers.js",
+            "skills/tycon-pipeline/scripts/lib/marker-command.js",
+            "scripts/lib/git-bash.js",
+            "skills/tycon-pipeline/scripts/lib/autonomy-decision.js",
+            "scripts/lib/hook-ask.js",
+            "scripts/lib/ci-bypass.js",
+            "scripts/lib/external-pr.js",
+            "scripts/lib/resumed-sessions.js",
+            "skills/tycon-pipeline/scripts/lib/session-liveness.js",
+            "scripts/lib/command-readers.js",
+            "scripts/lib/shell-parse.js",
+            "integrations/github/scripts/command-reader.js",
+            "integrations/azure-devops/scripts/command-reader.js",
+            "scripts/ci/new-quality-findings.js",
+            "scripts/ci/windows-pr.js",
+            "scripts/production/guard-libs-check.js",
+            "scripts/ci/lint-baseline.js",
+            "build/lint/rules.cjs",
+            "build/lint/package.json",
+            "build/lint/package-lock.json",
+            "scripts/ci/shell-check.js",
+            "build/shellcheck/version"
+          ],
+          "change": "touches"
+        },
+        {
+          "ci_files": "workflows",
           "change": "touches"
         }
       ]
@@ -147,11 +229,12 @@
     {
       "id": 8,
       "name": "control-without-case",
-      "text": "Toca un archivo de control que no tiene un caso del banco que lo nombre",
+      "text": "Toca un archivo de control que no tiene un caso del banco ni una prueba vieja con veredicto que lo nombre",
       "rules": [
         {
           "control_files": "all",
-          "change": "no_bench_case"
+          "change": "no_bench_case",
+          "net": "bench_or_tests"
         }
       ]
     },

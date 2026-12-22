@@ -800,7 +800,7 @@ controls_bench() {
 # ── paso 7b · el banco con los casos de la base ──────────────────────────────────────────────────────────────────────
 # Casos: scripts/tests/public-ci.test.sh (T10) y scripts/tests/bench-against-base.test.js
 # El guion sale de la base (`git show`), como el de la revisión: un pedido que lo vacía no lo saltea. Lo que el pedido
-# cambie en él lo frena la revisión de la base (es regla de controls-from-base.json, con sign_on_change).
+# cambie en él lo frena la revisión de la base (es regla de controls-from-base.json, y la forma 7 lo firma en cada cambio).
 bench_against_base() {
   local bab
   range_ends || return $?

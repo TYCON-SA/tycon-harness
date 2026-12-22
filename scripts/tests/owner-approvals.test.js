@@ -1682,10 +1682,9 @@ test('T4 OwnerApprovals_LongTranscript_ReadByLines @story-8.287 @ac-6 @ac-7 @ac-
   transcripcion(casa, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
   assert.ok(oa.validarEnClaude(click(), CTX(casa)).ok, 'el click no depende del tope');
   // el lector decide qué renglones ve el freno: cambiarlo pide la firma del dueño, como cambiar este módulo
-  const inventario = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ci', 'controls-from-base.json'), 'utf8'));
-  const reglas = inventario.controls.flatMap((c) => c.rules || []);
+  const SF = require(path.join(__dirname, '..', 'lib', 'signature-forms.js'));
   for (const p of ['scripts/lib/owner-approvals.js', 'skills/tycon-pipeline/scripts/lib/jsonl-lines.js']) {
-    assert.ok(reglas.some((x) => x.path === p && x.sign_on_change === true), `${p} en el inventario, con firma al cambiar`);
+    assert.ok(SF.firmaEnCadaCambio(p, { repo: path.join(__dirname, '..', '..') }), `${p} pide la firma al cambiar (la lista de las formas)`);
   }
 });
 

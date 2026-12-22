@@ -349,7 +349,6 @@
     "scripts/tests/safety-guard-sign.test.sh",
     "scripts/tests/safety-guard-trace.test.js",
     "scripts/tests/sandbox-home.test.js",
-    "scripts/tests/sensitive-parity.test.js",
     "scripts/tests/session-cap-guard.test.js",
     "scripts/tests/session-collision-guard.test.js",
     "scripts/tests/session-peek.test.js",

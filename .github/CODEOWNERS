@@ -296,6 +296,8 @@
 /scripts/lib/shared-files.js @TYCON-SA/harness-owners
 /scripts/lib/shell-parse.js @TYCON-SA/harness-owners
 /scripts/lib/sibling-copy.js @TYCON-SA/harness-owners
+/scripts/lib/signature-forms.js @TYCON-SA/harness-owners
+/scripts/lib/signature-forms.json @TYCON-SA/harness-owners
 /scripts/lib/signature-list.js @TYCON-SA/harness-owners
 /scripts/lib/signature-log.js @TYCON-SA/harness-owners
 /scripts/lib/signature-sources.js @TYCON-SA/harness-owners
