@@ -20,6 +20,7 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # USERPROFILE va en la forma de Windows (el bash de Git traduce HOME y PATH, no USERPROFILE); T queda en la de bash,
 # porque arma el PATH de cada caso y la letra de unidad lo partiría en el «:»
 . "$RAIZ/scripts/tests/lib/native-path.sh"
+. "$RAIZ/scripts/tests/lib/windows-env.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 FALLOS=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ check-engram-version-command: $1"; }
@@ -27,6 +28,7 @@ no() { TOTAL=$((TOTAL+1)); FALLOS=$((FALLOS+1)); echo "❌ check-engram-version-
 
 ARBOL="$T/arbol"
 mkdir -p "$ARBOL/scripts/setup" "$T/bin"
+windows_env "$(native_path "$T/tmp")"
 cp "$RAIZ/scripts/setup/check-engram-version.sh" "$RAIZ/scripts/setup/check-engram-version.ps1" "$ARBOL/scripts/setup/"
 cp -R "$RAIZ/scripts/setup/harness" "$ARBOL/scripts/setup/harness"
 cp -R "$RAIZ/scripts/lib" "$ARBOL/scripts/lib"
@@ -34,7 +36,10 @@ printf '# de juguete\n9.9.9\n' > "$ARBOL/engram-version"
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"; chmod +x "$T/bin/engram"
 ln -s "$(command -v node)" "$T/bin/node"
 # Windows: el chequeo de pwsh busca node.exe; un `node` sin extensión lo corre bash, pero no Windows
-EN_WINDOWS=""; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
+EN_WINDOWS=""; on_windows && EN_WINDOWS=1
+# y a engram tampoco: cada `engram` de mentira lleva su .exe, que corre el guion de al lado como esté en ese momento
+engram_exe() { windows_exes "$@" || { echo "❌ check-engram-version-command: no pude armar el engram de mentira para Windows"; exit 1; }; }
+engram_exe "$T/bin/engram"
 [ -n "$EN_WINDOWS" ] && cp "$(command -v node)" "$T/bin/node.exe"
 # El chequeo de bash pide python3. Se le da el de la máquina, o `python` si no hay un python3 que arranque (la máquina de
 # Windows de GitHub), con un lanzador y no con `ln -s`: en el bash de Git el enlace es una copia del .exe, que sin sus
@@ -118,7 +123,7 @@ mv "$T/upgrader.js.aparte" "$ARBOL/scripts/setup/engram-upgrade.js"
 # ── T5: el par de Windows hace lo mismo (con el pwsh de esta máquina; sin pwsh: NO MEDIDO) ──
 if command -v pwsh >/dev/null 2>&1; then
   : > "$T/upgrader.log"; alarma "$T/h5"
-  SAL="$(env -i HOME="$T/h5" USERPROFILE="$(native_path "$T/h5")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  SAL="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h5" USERPROFILE="$(native_path "$T/h5")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
   if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
      && printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && ! printf '%s\n' "$SAL" | grep -i "brew trust" >/dev/null; then
     ok "T5 el chequeo de Windows da el comando sin lanzarlo y muestra la alarma"
@@ -149,7 +154,7 @@ fi
 mkdir -p "$T/b7" "$T/g7/bin"
 printf '#!/bin/sh\necho "$*" >> "%s"\ncase "$1 $2" in "list --formula") exit 0 ;; "list --cask") exit 1 ;; esac\nexit 0\n' "$T/b7.log" > "$T/b7/brew"
 printf '#!/bin/sh\necho "go $*" >> "%s"\n[ "$1 $2" = "env GOPATH" ] && echo "%s"\nexit 0\n' "$T/b7.log" "$T/g7" > "$T/b7/go"
-chmod +x "$T/b7/brew" "$T/b7/go"; cp "$T/bin/engram" "$T/g7/bin/engram"
+chmod +x "$T/b7/brew" "$T/b7/go"; cp "$T/bin/engram" "$T/g7/bin/engram"; engram_exe "$T/g7/bin/engram"
 : > "$T/b7.log"
 SAL_B="$(env -i HOME="$T/h7" USERPROFILE="$(native_path "$T/h7")" PATH="$T/b7:$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
 SAL_G="$(env -i HOME="$T/h7b" USERPROFILE="$(native_path "$T/h7b")" PATH="$T/g7/bin:$T/b7:$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
@@ -184,7 +189,7 @@ if command -v pwsh >/dev/null 2>&1; then
   ln -s "$(command -v node)" "$T/h9/.tycon/node/current/bin/node"
   # en Windows el Node propio del arnés vive en current/node.exe, que es donde lo busca el chequeo de pwsh
   [ -n "$EN_WINDOWS" ] && cp "$(command -v node)" "$T/h9/.tycon/node/current/node.exe"
-  SAL="$(env -i HOME="$T/h9" USERPROFILE="$(native_path "$T/h9")" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  SAL="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h9" USERPROFILE="$(native_path "$T/h9")" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
   if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
      && ! grep 'go install' "$T/b7.log" >/dev/null; then
     ok "T9 el chequeo de Windows, con Go y sin node en el PATH: alarma y comando, sin compilar"
@@ -205,7 +210,7 @@ alarma_con_respaldo "$T/h10"; correr "$T/h10"; SH="$SAL"
 PS="(sin pwsh)"
 if command -v pwsh >/dev/null 2>&1; then
   alarma_con_respaldo "$T/h10b"
-  PS="$(env -i HOME="$T/h10b" USERPROFILE="$(native_path "$T/h10b")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h10b" USERPROFILE="$(native_path "$T/h10b")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 fi
 if printf '%s\n' "$SH" | grep "$ARBOL/scripts/setup/engram-upgrade.js\" --restore \"/resp/A9\"" >/dev/null && ! printf '%s\n' "$SH" | grep "ruta/vieja" >/dev/null \
    && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep 'engram-upgrade.js" --restore "/resp/A9"' >/dev/null && ! printf '%s\n' "$PS" | grep "ruta/vieja" >/dev/null; }; }; then
@@ -225,7 +230,7 @@ printf '{"motivo":"la actualización no terminó","respaldo":"/resp/A9","fase":"
 correr "$T/h12"; SH="$SAL"; PS="(sin pwsh)"
 if command -v pwsh >/dev/null 2>&1; then
   mkdir -p "$T/h12b/.claude/.tycon-pipeline"; cp "$T/h12/.claude/.tycon-pipeline/engram-upgrade-alarm.json" "$T/h12b/.claude/.tycon-pipeline/"
-  PS="$(env -i HOME="$T/h12b" USERPROFILE="$(native_path "$T/h12b")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h12b" USERPROFILE="$(native_path "$T/h12b")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 fi
 if printf '%s\n' "$SH" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$SH" | grep -- "--restore" >/dev/null \
    && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$PS" | grep -- "--restore" >/dev/null; }; }; then
@@ -242,7 +247,7 @@ estado_auto() { # <casa> <json>
 pwsh_de() { # <casa> [VAR=valor…] → corre el chequeo de Windows; deja PS (o «(sin pwsh)»)
   local casa="$1"; shift; PS="(sin pwsh)"
   command -v pwsh >/dev/null 2>&1 || return 0
-  PS="$(env -i HOME="$casa" USERPROFILE="$(native_path "$casa")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  PS="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$casa" USERPROFILE="$(native_path "$casa")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 }
 # T13: atrasado: dice que se actualiza sola; con el interruptor en 0, que está apagada (y el comando sigue en los dos)
 correr "$T/h13"; ON="$SAL"; correr "$T/h13b" TYCON_ENGRAM_AUTO_UPGRADE=0; OFF="$SAL"
@@ -284,7 +289,7 @@ DESPUES15B="$(cat "$T/h15b/.claude/.tycon-pipeline/engram-auto-upgrade.json")"
 mkdir -p "$T/h15c"; estado_auto "$T/h15c" "$F15A"; pwsh_de "$T/h15c"; PS1C="$PS"
 # con --check / -Check se dice siempre, también con `avisado`: es una persona que lo pide
 AVISADOC="$(env -i HOME="$T/h15a" USERPROFILE="$(native_path "$T/h15a")" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
-PS1D="(sin pwsh)"; command -v pwsh >/dev/null 2>&1 && PS1D="$(env -i HOME="$T/h15c" USERPROFILE="$(native_path "$T/h15c")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" -Check 2>&1)"
+PS1D="(sin pwsh)"; command -v pwsh >/dev/null 2>&1 && PS1D="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h15c" USERPROFILE="$(native_path "$T/h15c")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" -Check 2>&1)"
 if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
    && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
    && printf '%s\n%s\n%s\n' "$DOS" "$TRES" "$CUATRO" | grep -c "se actualizó solo" | grep -x 3 >/dev/null \
@@ -326,7 +331,7 @@ dos_chequeos a '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"
 SHA="$SH"; PSA="$PS"
 dos_chequeos b '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":4,"resumen":"⛔ x"}'
 SHB="$SH"; PSB="$PS"
-VIVO="$$"
+VIVO="$(live_pid)"; [ -n "$VIVO" ] || { no "T17: no pude leer el número de proceso de esta prueba"; VIVO=sin-numero; }
 mkdir -p "$T/h17c/.claude/.tycon-pipeline" "$T/h17cb/.claude/.tycon-pipeline"
 printf '%s' "$VIVO" > "$T/h17c/.claude/.tycon-pipeline/engram-auto-upgrade.lock"; printf '%s' "$VIVO" > "$T/h17cb/.claude/.tycon-pipeline/engram-auto-upgrade.lock"
 dos_chequeos c '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"corriendo"}'

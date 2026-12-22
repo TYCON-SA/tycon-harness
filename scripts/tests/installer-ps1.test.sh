@@ -66,7 +66,15 @@ fi
 
 T="$(mktemp -d /tmp/installer-ps1.XXXXXX)" && T="$(cd "$T" && pwd -P)" || { echo "❌ installer-ps1: no pude crear la carpeta temporal"; exit 1; }
 trap 'rm -rf "$T"' EXIT
+# En Windows, T va en la forma `C:/…`: es la que escriben node y pwsh, y así cada ruta de la suite se compara como está. El
+# PATH es la excepción, porque bash lo parte en cada `:`: ahí va T_PATH, la misma carpeta en la forma de bash.
+LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
+# el laboratorio: harness_lab_home_list, make_link, native_path y bash_path (sólo define funciones; no arma ninguna máquina)
+. "$LIB/harness-lab.sh"
+. "$LIB/windows-env.sh"
+T_PATH="$T"; T="$(native_path "$T")"
 mkdir -p "$T/tmp" "$T/xdg" "$T/bin"
+windows_env "$T/tmp"
 FAILURES=0; TOTAL=0
 ok() { suite_check; TOTAL=$((TOTAL+1)); echo "✅ installer-ps1: $1"; }
 no() { suite_check; TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ installer-ps1: $1"; }
@@ -100,13 +108,27 @@ NODE_CALLS="$T/node-calls.log"; : > "$NODE_CALLS"
 # A la tanda del aplicador (`applier-batch.js --plan <archivo>`) le anota además cada paso de su plan como
 # la llamada suelta que reemplaza («(tanda) scripts/…/<guion>.js <argumentos>»): lo que se mira acá es a quién se le
 # pregunta y con qué, no cuántos procesos lo hacen. El que lee el plan no hereda NODE_OPTIONS (no lo cuenta el T4).
+# en Windows, los argumentos con `\` se anotan con `/`, la forma en que los busca cada caso
+CALL_LINE='$*'; on_windows && CALL_LINE='${*//\\//}'
 cat > "$T/bin/node" <<EOF
 #!/bin/sh
-printf "%s\\n" "\$*" >> "$NODE_CALLS"
+printf "%s\\n" "$CALL_LINE" >> "$NODE_CALLS"
 case "\$1 \$2" in *applier-batch.js\ --plan) env -u NODE_OPTIONS "$REAL_NODE" -e 'const at = { "skills-dir": "lib", "tycon-config": "lib", "legacy-names": "lib", "canonical-path": "lib", "apply-hooks": "setup", "install-third-party": "publishing", "loose-logs": "lib" }; for (const s of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).steps) console.log("(tanda) scripts/" + at[s.script] + "/" + s.script + ".js " + s.args.join(" "))' "\$3" >> "$NODE_CALLS" 2>/dev/null ;; esac
 exec "$REAL_NODE" "\$@"
 EOF
 chmod +x "$T/bin/node"
+exes() { windows_exes "$@" || { echo "❌ installer-ps1: no pude armar los programas de mentira"; exit 1; }; }
+exes "$T/bin/node"
+link_tools() { # <carpeta> <programa>…: esos programas de la máquina, y ninguno más, en una carpeta para un PATH armado a mano
+  # en Windows un enlace a un .exe no encuentra sus bibliotecas: va un programa de mentira que lanza el de verdad
+  local d="$1" t real made=(); shift
+  for t in "$@"; do
+    if [ "$t" = node ]; then real="$REAL_NODE"; else real="$(command -v "$t" 2>/dev/null)" || continue; fi
+    if on_windows; then printf '#!/bin/sh\nexec "%s" "$@"\n' "$real" > "$d/$t" && chmod +x "$d/$t"; made+=("$d/$t")
+    else ln -sf "$real" "$d/$t"; fi
+  done
+  [ "${#made[@]}" = 0 ] || exes "${made[@]}"
+}
 # cómo empieza el comando de un .sh registrado: `bash "<ruta del guion>"`. No es la ruta
 # absoluta del bash de Git entre comillas: lanzado
 # por PowerShell esa forma es un error de sintaxis, y Claude Code lanza los hooks con el bash de Git, donde `bash` ya es ése.
@@ -129,7 +151,7 @@ lab_env() { # <home> [VAR=val ...] -- <comando…>: el comando, con la HOME de l
   local h="$1"; shift
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; [ $# -gt 0 ] && shift
   # TYCON_HARNESS_NODE=0: el laboratorio no baja el Node del arnés de nodejs.org
-  ( cd "$h" && env -i HOME="$h" USERPROFILE="$h" PATH="$T/bin:$PATH" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" TYCON_HARNESS_NODE=0 \
+  ( cd "$h" && plain_out env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$h" USERPROFILE="$h" PATH="$T_PATH/bin:$PATH" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" TYCON_HARNESS_NODE=0 \
       XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" \
       "${SAFE[@]}" ${extra[@]+"${extra[@]}"} "$@" )
 }
@@ -142,6 +164,13 @@ installer() { # <home> [VAR=val ...] [-- <args del instalador>] → corre el .ps
   lab_env "$h" ${extra[@]+"${extra[@]}"} -- pwsh -NoProfile -NonInteractive -File "${LAB_INSTALLER:-${PS1_ENTRY:-$CLONE/scripts/install-tycon-hooks.ps1}}" "$@"
 }
 new_home() { local h; h="$(mktemp -d "$T/home-$1.XXXXXX")" && echo "$h"; }   # <nombre> → una HOME vacía (ni `.claude` trae)
+home_listing() { # <home>: lo mismo para una HOME por la que pasó pwsh. Los archivos y los enlaces, con
+  # harness_lab_home_list, que ya descuenta la caché de arranque de PowerShell; las carpetas, menos PWSH_DIRS: las que pwsh
+  # crea con sólo arrancar, medidas en esta máquina por el candado de abajo. En Mac y Linux no crea ninguna.
+  LAB_HOME="$1" harness_lab_home_list
+  ( cd "$1" && find . -mindepth 1 -type d | LC_ALL=C sort ) | grep -vxF -- "${PWSH_DIRS:-/}"
+  return 0
+}
 listing() { # <carpeta>: todo lo que hay, con la suma de cada archivo — «no escribió nada» se prueba comparando dos
   ( cd "$1" && { find . -mindepth 1 \( -type d -o -type l \) | LC_ALL=C sort; find . -type f -exec cksum {} + | LC_ALL=C sort; } )
 }
@@ -150,15 +179,16 @@ listing() { # <carpeta>: todo lo que hay, con la suma de cada archivo — «no e
 GUARD="$(new_home guard)"
 printf '"$HOME|$env:USERPROFILE"\n' > "$T/guard.ps1"
 SEEN="$(lab_env "$GUARD" -- pwsh -NoProfile -NonInteractive -File "$T/guard.ps1" 2>&1)"
-# pwsh la ve en la forma de Windows (`C:/…`); bash la escribe `/c/…`: se compara la misma forma
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/native-path.sh"
-GUARD_NATIVE="$(native_path "$GUARD")"
-if [ "$SEEN" != "$GUARD|$GUARD" ] && [ "$SEEN" != "$GUARD_NATIVE|$GUARD_NATIVE" ]; then
-  echo "❌ installer-ps1: pwsh no ve la HOME de laboratorio (ve «${SEEN}», esperaba «${GUARD_NATIVE}|${GUARD_NATIVE}») — no corro el instalador"
+# pwsh la ve en la forma de Windows y con la barra que eligió Windows: se compara con barras normales
+if [ "${SEEN//\\//}" != "$GUARD|$GUARD" ]; then
+  echo "❌ installer-ps1: pwsh no ve la HOME de laboratorio (ve «${SEEN}», esperaba «${GUARD}|${GUARD}») — no corro el instalador"
   exit 1
 fi
-if [ -n "$(find "$GUARD" -mindepth 1 | head -1)" ]; then
-  echo "❌ installer-ps1: pwsh escribe en la HOME al arrancar ($(find "$GUARD" -mindepth 1 | head -3 | tr '\n' ' ')) — el «no escribió nada» no se podría medir"
+# lo que pwsh deja en una HOME vacía sin que nadie se lo pida: las carpetas se descuentan en home_listing; un archivo fuera de
+# su caché no se puede separar de uno del instalador, y ahí no se mide
+PWSH_DIRS="$(cd "$GUARD" && find . -mindepth 1 -type d | LC_ALL=C sort)"
+if [ -n "$(home_listing "$GUARD")" ]; then
+  echo "❌ installer-ps1: pwsh escribe en la HOME al arrancar ($(home_listing "$GUARD" | head -3 | tr '\n' ' ')) — el «no escribió nada» no se podría medir"
   exit 1
 fi
 
@@ -299,10 +329,10 @@ if suite_part 1; then   # ── parte 1 de 2: de (a) a (k) ──
 
 # ═══ (a) -Check sobre una HOME vacía: exit 0, lista lo que falta, no escribe nada ═══════════════════════════════
 HA="$(new_home check-empty)"
-BEFORE="$(listing "$HA")"
+BEFORE="$(home_listing "$HA")"
 : > "$NODE_CALLS"
 installer "$HA" -- -Check > "$T/a.out" 2>&1; RC=$?
-AFTER="$(listing "$HA")"
+AFTER="$(home_listing "$HA")"
 if [ "$RC" -eq 0 ]; then ok "(a) -Check sobre una HOME sin settings.json sale 0"
 else no "(a) -Check sobre una HOME sin settings.json salió $RC: $(brief "$T/a.out")"; fi
 R="$(check listing "$T/a.out")"; CK=$?
@@ -344,9 +374,9 @@ else no "(b) -Check sobre lo ya instalado (rc $RC): $(grep -c 'hooks faltan' "$T
 # el hermano del caso de la HOME vacía: un settings.json que EXISTE y está vacío (0 bytes: una escritura truncada, un
 # `touch`). El .sh y startup-line.js lo leen como `{}`; el .ps1 salía 1 con un error de PowerShell, con y sin -Check.
 HZ="$(new_home zero-bytes)"; mkdir -p "$HZ/.claude"; : > "$HZ/.claude/settings.json"; echo '{"hooks": {}}' > "$T/z.left.json"
-BEFORE="$(listing "$HZ")"
+BEFORE="$(home_listing "$HZ")"
 installer "$HZ" -- -Check > "$T/z1.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && grep -q 'hooks faltan' "$T/z1.out" && [ "$(listing "$HZ")" = "$BEFORE" ]; then ok "(b) -Check sobre un settings.json de 0 bytes: sale 0, lista lo que falta y no escribe nada"
+if [ "$RC" -eq 0 ] && grep -q 'hooks faltan' "$T/z1.out" && [ "$(home_listing "$HZ")" = "$BEFORE" ]; then ok "(b) -Check sobre un settings.json de 0 bytes: sale 0, lista lo que falta y no escribe nada"
 else no "(b) -Check sobre un settings.json de 0 bytes (rc $RC): $(brief "$T/z1.out")"; fi
 installer "$HZ" > "$T/z2.out" 2>&1; RC=$?
 R="$(check settings "$HZ/.claude/settings.json" "$T/z.left.json")"; CK=$?
@@ -367,7 +397,7 @@ JS
 if lab_env "$HC" -- "$REAL_NODE" "$T/make-settings.js" "$CLONE" "$HC" > "$T/c.make.out" 2>&1 \
    && [ "$(node -e 'const s=require(process.argv[1]);console.log(Object.keys(s).join()+"/"+Object.keys(s.hooks).join()+"/"+s.hooks.SessionStart.length)' "$HC/.claude/settings.json")" = "hooks/SessionStart/1" ]; then
   cp "$HC/.claude/settings.json" "$T/c.left.json"
-  ln -s "$CLONE" "$HC/.claude/agent-skills"   # harness.js install deja el enlace antes de lanzar el aplicador
+  make_link "$CLONE" "$HC/.claude/agent-skills"   # harness.js install deja el enlace antes de lanzar el aplicador
   installer "$HC" TYCON_HARNESS_LOCK_HELD=1 TYCON_HARNESS_GIT_BASH_HEALTH=1 "TYCON_HARNESS_SNAPSHOT_DIR=$T/tmp" > "$T/c.out" 2>&1; RC=$?
   R="$(check settings "$HC/.claude/settings.json" "$T/c.left.json")"; CK=$?
   if [ "$RC" -eq 0 ] && [ "$CK" -eq 0 ]; then ok "(c) sobre el settings.json de una instalación limpia (sólo hooks.SessionStart): sale 0, registra los ${R% } y la línea de arranque queda intacta"
@@ -380,7 +410,7 @@ else
 fi
 
 # ═══ (d) el espejo: un settings.json con hooks en varios eventos y claves propias no pierde nada ════════════════
-HD="$(new_home team-settings)"; mkdir -p "$HD/.claude"; ln -s "$CLONE" "$HD/.claude/agent-skills"
+HD="$(new_home team-settings)"; mkdir -p "$HD/.claude"; make_link "$CLONE" "$HD/.claude/agent-skills"
 cat > "$HD/.claude/settings.json" <<'JSON'
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
@@ -410,7 +440,7 @@ else no "(d) un settings.json con hooks y claves propias (rc $RC): ${R}·$(brief
 
 # ═══ (e) la clase entera: bloques sin `hooks`, hooks sin `command` ══════════════════════════════════════════════
 # las otras guardas de la misma forma: un bloque sin `hooks` se conserva; uno con el matcher de un hook del arnés lo recibe
-HE="$(new_home odd-shapes)"; mkdir -p "$HE/.claude"; ln -s "$CLONE" "$HE/.claude/agent-skills"
+HE="$(new_home odd-shapes)"; mkdir -p "$HE/.claude"; make_link "$CLONE" "$HE/.claude/agent-skills"
 cat > "$HE/.claude/settings.json" <<'JSON'
 {
   "hooks": {
@@ -456,7 +486,7 @@ else
   no "(f) la instalación de (b) no dejó el enlace ~/.claude/tycon-harness: no hay por dónde llamarlo"
 fi
 # el orden inverso: una HOME que sólo tiene el enlace; primero por el enlace, después por la carpeta del clon
-HF="$(new_home by-link)"; mkdir -p "$HF/.claude"; ln -s "$CLONE" "$HF/.claude/tycon-harness"
+HF="$(new_home by-link)"; mkdir -p "$HF/.claude"; make_link "$CLONE" "$HF/.claude/tycon-harness"
 PS1_ENTRY="$HF/.claude/tycon-harness/scripts/install-tycon-hooks.ps1" installer "$HF" > "$T/f3.out" 2>&1; RC=$?
 N_BY_LINK="$(grep -c "\"node \\\\\"$HF/.claude/tycon-harness/scripts/hooks/" "$HF/.claude/settings.json" 2>/dev/null || true)"
 if [ "$RC" -eq 0 ] && [ "${N_BY_LINK:-0}" -ge 10 ]; then ok "(f) la vara del orden inverso: llamado por el enlace, registra sus hooks con la ruta del enlace ($N_BY_LINK)"
@@ -474,7 +504,7 @@ else no "(f) orden inverso (rc $RC): ${R}·$(brief "$T/f4.out")"; fi
 # se ejecuta el `.ps1`. En Windows los enlaces son junctions: eso sigue NO MEDIDO.
 HT="$(new_home transition)"; OLD_CLONE="$HT/.claude/agent-skills"
 mkdir -p "$OLD_CLONE/.git" && cp -R "$CLONE/skills" "$OLD_CLONE/skills" && cp -R "$CLONE/agents" "$OLD_CLONE/agents"
-ln -s "$OLD_CLONE/skills" "$HT/.claude/skills"; ln -s "$OLD_CLONE/agents" "$HT/.claude/agents"; ln -s "$CLONE" "$HT/.claude/tycon-claude-guides"
+make_link "$OLD_CLONE/skills" "$HT/.claude/skills"; make_link "$OLD_CLONE/agents" "$HT/.claude/agents"; make_link "$CLONE" "$HT/.claude/tycon-claude-guides"
 said_links() { grep -c -e 'hay una carpeta real' -e 'no lo muevo' -e 'apunta a otro lado' "$1" || true; }   # <salida>: las líneas de los enlaces del repo único
 links_of() { ( cd "$1/.claude" && for n in agent-skills skills agents; do if [ -L "$n" ]; then echo "$n -> $(readlink "$n")"; elif [ -d "$n" ]; then echo "$n = carpeta"; else echo "$n = falta"; fi; done ); }
 LINKS_BEFORE="$(links_of "$HT")"
@@ -527,7 +557,7 @@ else no "(h) un instalador nombra la llave o cambia un remoto: $(grep -n -e 'set
 # 🔴 Si el .ps1 no llama a skills-dir.js, esto da rojo.
 HV="$(new_home skills-rule)"; OLD_V="$HV/.claude/agent-skills"
 mkdir -p "$OLD_V/.git" && cp -R "$CLONE/skills" "$OLD_V/skills" && cp -R "$CLONE/agents" "$OLD_V/agents"
-ln -s "$OLD_V/skills" "$HV/.claude/skills"; ln -s "$OLD_V/agents" "$HV/.claude/agents"; ln -s "$CLONE" "$HV/.claude/tycon-claude-guides"
+make_link "$OLD_V/skills" "$HV/.claude/skills"; make_link "$OLD_V/agents" "$HV/.claude/agents"; make_link "$CLONE" "$HV/.claude/tycon-claude-guides"
 : > "$NODE_CALLS"
 installer "$HV" "TYCON_SKILLS_DIR=$CLONE/skills" > "$T/i1.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -qF "scripts/lib/skills-dir.js --skills --installed" "$NODE_CALLS"; then ok "(i) el .ps1 le pregunta a skills-dir.js dónde están las skills, con la variante de quien escribe (--skills --installed)"
@@ -541,7 +571,7 @@ BARE="$T/clone-bare"; mkdir -p "$BARE"; cp -R "$CLONE/scripts" "$BARE/scripts"; 
 HN="$(new_home no-skills)"
 PS1_ENTRY="$BARE/scripts/install-tycon-hooks.ps1" installer "$HN" > "$T/i2.out" 2>&1; RC=$?
 # (pwsh parte el texto de un Write-Error en varios renglones: la frase y la ruta se buscan en la salida, no en un renglón)
-if [ "$RC" -eq 1 ] && grep -q 'agent-skills no encontrado' "$T/i2.out" && grep -qF "$HN/.claude/agent-skills/skills" "$T/i2.out" \
+if [ "$RC" -eq 1 ] && grep -q 'agent-skills no encontrado' "$T/i2.out" && has_path "$(cat "$T/i2.out")" "$HN/.claude/agent-skills/skills" \
    && ! grep -q '"command": "node ' "$HN/.claude/settings.json" 2>/dev/null; then
   ok "(i) (error) un clon sin skills/ y sin ~/.claude/agent-skills: el .ps1 sale 1, dice «agent-skills no encontrado» con dónde las buscó, y no registra ningún hook"
 else no "(i) (error) sin skills en ningún lado (rc $RC): $(grep -c 'agent-skills no encontrado' "$T/i2.out") mención(es) — $(brief "$T/i2.out" 240)"; fi
@@ -595,7 +625,7 @@ mkdir -p "$OLD_P/.githooks" && cp -R "$CLONE/skills" "$OLD_P/skills" && cp -R "$
   && printf '#!/bin/sh\n# hook del repo viejo (laboratorio)\nexit 0\n' > "$OLD_P/.githooks/pre-commit" \
   && gq -C "$OLD_P" init -q -b main && gq -C "$OLD_P" add -A >/dev/null 2>&1 && gq -C "$OLD_P" commit -q -m "lab: el repo viejo, con .githooks/pre-commit" \
   && gq -C "$OLD_P" config --local core.hooksPath .githooks || no "(k) no pude armar el clon viejo de laboratorio con .githooks/ y su hooksPath local"
-ln -s "$OLD_P/skills" "$HP/.claude/skills"; ln -s "$OLD_P/agents" "$HP/.claude/agents"; ln -s "$CLONE" "$HP/.claude/tycon-claude-guides"
+make_link "$OLD_P/skills" "$HP/.claude/skills"; make_link "$OLD_P/agents" "$HP/.claude/agents"; make_link "$CLONE" "$HP/.claude/tycon-claude-guides"
 hooks_path() { gq -C "$OLD_P" config --local --get core.hooksPath; }
 said_hooks_path() { grep -e 'core.hooksPath LOCAL' -e 'core.hooksPath local' "$1" | tr '\n' ' ' | cut -c1-320; }   # <salida>: lo que el lazo dijo del clon
 fresh_run() { printf '{ "hooks": {} }\n' > "$HP/.claude/settings.json"; installer "$HP" > "$1" 2>&1; }   # <salida>: una corrida que registra hooks (llega al lazo)
@@ -634,7 +664,7 @@ rm -f "$HP/.claude/tycon.json"; rmdir "$OLD_P/.vacia" 2>/dev/null; gq -C "$OLD_P
 # (no pude mirar) una carpeta que ESTÁ y no se deja leer no es «sin hooks»
 if [ "$(id -u)" = 0 ]; then echo "⏭ installer-ps1: NO MEDIDO — (k) «no pude mirar»: corriendo como root no hay carpeta que no se deje leer"; else
   mkdir -p "$OLD_P/.githooks" && gq -C "$OLD_P" config --local core.hooksPath .githooks   # de nuevo: este caso no depende de cómo salieron los de arriba
-  chmod 000 "$OLD_P/.githooks"; fresh_run "$T/k3.out"; RC=$?; chmod 755 "$OLD_P/.githooks"
+  unreadable_dir "$OLD_P/.githooks"; fresh_run "$T/k3.out"; RC=$?; readable_dir "$OLD_P/.githooks"
   if [ "$RC" -eq 0 ] && grep -q 'core.hooksPath LOCAL.*no pude mirar.*no lo toco' "$T/k3.out" && [ "$(hooks_path)" = .githooks ]; then ok "(k) (no pude mirar) una carpeta que no se deja leer: sale 0, dice que no pudo mirar y no toca la clave"
   else no "(k) (no pude mirar) (rc $RC): «$(said_hooks_path "$T/k3.out")» · hooksPath: «$(hooks_path)»"; fi
 fi
@@ -816,7 +846,7 @@ case "$DC" in "$TEAM_HOOKS 1 PostToolUse [Bash|PowerShell] @tcg:rebuild-before-v
   *) no "(n) sin la fila Bash de rebuild-before-verify.js doctor dice «${DC}» (esperaba «$TEAM_HOOKS 1 PostToolUse [Bash|PowerShell] @tcg:rebuild-before-verify.js»); -Check la nombra $CK vez/veces" ;; esac
 [ "$CK" = 1 ] || no "(n) -Check no nombra la fila Bash de rebuild-before-verify.js que falta ($CK)"
 # una máquina que YA trae los dos reemplazados (los registraba este mismo instalador): se sacan, y lo ajeno de ese bloque queda
-HU="$(new_home had-duplicates)"; mkdir -p "$HU/.claude"; ln -s "$CLONE" "$HU/.claude/agent-skills"
+HU="$(new_home had-duplicates)"; mkdir -p "$HU/.claude"; make_link "$CLONE" "$HU/.claude/agent-skills"
 printf '{\n  "hooks": {\n    "PostToolUse": [ { "matcher": "Write", "hooks": [\n      { "type": "command", "command": "node \\"%s/tycon-ado-story-wi/scripts/on-story-create.js\\"" },\n      { "type": "command", "command": "node \\"%s/tycon-story-followup-link/scripts/on-story-create.js\\"" },\n      { "type": "command", "command": "echo lab-post-write" } ] } ]\n  }\n}\n' \
   "$HU/.claude/agent-skills/skills" "$HU/.claude/agent-skills/skills" > "$HU/.claude/settings.json"
 if [ "$(wrong_counts "$HU/.claude/settings.json" 1 "${DUPLICATES[@]}")" != "" ]; then no "(n) T90 no pude armar la máquina que ya trae los dos reemplazados"; fi
@@ -856,7 +886,7 @@ else no "(o) T91 con un espacio en la carpeta, la segunda corrida (rc $RC) cambi
 # decide por la ruta del guion dentro del repo, no se duplica, y pasa al matcher nuevo (`Bash|PowerShell`,
 # sección v); el espejo, en la misma máquina: el .sh que no estaba, entra. Su comando queda tal cual estaba (no
 # se reescribe a la ruta del bash de Git) y la corrida siguiente no toca nada.
-HO="$(new_home other-path-form)"; mkdir -p "$HO/.claude"; ln -s "$CLONE" "$HO/.claude/agent-skills"
+HO="$(new_home other-path-form)"; mkdir -p "$HO/.claude"; make_link "$CLONE" "$HO/.claude/agent-skills"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \\"/c/lab/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh\\"" } ] } ]\n  }\n}\n' > "$HO/.claude/settings.json"
 installer "$HO" "${HELD[@]}" > "$T/o.out" 2>&1; RC=$?
 SO="$HO/.claude/settings.json"
@@ -873,7 +903,7 @@ if [ "$RC" -eq 0 ] && same_cmd "$T/o.settings.json" PreToolUse "$BRAKE_M" safety
 else no "(o) un .sh con otra forma de ruta y el matcher de antes: tras la primera ejecución quedó «$(hook_cmd "$T/o.settings.json" PreToolUse '*' safety-guard-pre.sh)» (esperaba el del clon, dentro de la entrada única); la segunda (rc $RC2) $(cmp -s "$SO" "$T/o.settings.json" && echo 'no cambió nada' || echo "lo cambió a «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»")"; fi
 # la forma actual: los .sh con el matcher nuevo y `bash "<ruta>"`, entre dos hooks ajenos. Quedan
 # una vez cada uno, en su mismo lugar y con su mismo matcher; lo ajeno queda; la segunda corrida no cambia nada.
-HW3A="$(new_home w3a-bare-bash)"; mkdir -p "$HW3A/.claude"; ln -s "$CLONE" "$HW3A/.claude/agent-skills"; SW3A="$HW3A/.claude/settings.json"
+HW3A="$(new_home w3a-bare-bash)"; mkdir -p "$HW3A/.claude"; make_link "$CLONE" "$HW3A/.claude/agent-skills"; SW3A="$HW3A/.claude/settings.json"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash|PowerShell|Monitor", "hooks": [\n      { "type": "command", "command": "echo lab-antes" },\n      { "type": "command", "command": "bash \\"%s/scripts/hooks/safety-guard-pre.sh\\"" } ] },\n      { "matcher": "Bash|PowerShell", "hooks": [\n      { "type": "command", "command": "bash \\"%s/scripts/hooks/test-scope-guard-pre.sh\\"" },\n      { "type": "command", "command": "echo lab-despues" } ] } ]\n  }\n}\n' "$CLONE" "$CLONE" > "$SW3A"
 w3a_order() { node -e 'const s=require(process.argv[1]);const b=(s.hooks.PreToolUse||[]).filter((e)=>/^Bash\|PowerShell(\|Monitor)?$/.test(e.matcher));console.log(b.length?b.flatMap((e)=>e.hooks).flatMap((h)=>/^echo /.test(h.command)?[h.command.slice(5)]:/\/pre-bash\.js" /.test(h.command)?[...h.command.matchAll(/--member "([^"]*)"/g)].map((m)=>m[1].split("/").pop()):[h.command.split("/").pop().replace(/"$/,"")]).filter((x)=>/^lab-|guard-pre/.test(x)).join(" "):"sin bloque")' "$1" 2>&1; }   # <settings>: lo ajeno y los dos frenos, en su orden (dentro de la entrada única, historia 10.27, en el orden de sus frenos)
 installer "$HW3A" "${HELD[@]}" > "$T/w3a1.out" 2>&1; RC=$?
@@ -959,7 +989,7 @@ else no "(p) T92 con la configuración rota sobre la máquina del equipo (rc $RC
 team_run TYCON_ENGRAM_HOOK=0; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(n_of PreToolUse engram-pre-commit.sh)$(n_of SessionStart engram-drift-notice.js)" = 01 ]; then ok "(p) T92 con la configuración rota y TYCON_ENGRAM_HOOK=0: la variable manda, se saca; el aviso de engram queda como estaba"
 else no "(p) T92 con la configuración rota y TYCON_ENGRAM_HOOK=0 (rc $RC): engram-pre-commit $(n_of PreToolUse engram-pre-commit.sh), engram-drift-notice $(n_of SessionStart engram-drift-notice.js)"; fi
-HB="$(new_home broken-config)"; mkdir -p "$HB/.claude"; ln -s "$CLONE" "$HB/.claude/agent-skills"; printf '{ "integrations": { "engram": "si" } }' > "$HB/.claude/tycon.json"
+HB="$(new_home broken-config)"; mkdir -p "$HB/.claude"; make_link "$CLONE" "$HB/.claude/agent-skills"; printf '{ "integrations": { "engram": "si" } }' > "$HB/.claude/tycon.json"
 installer "$HB" "${HELD[@]}" > "$T/hb.out" 2>&1; RC=$?
 SB="$HB/.claude/settings.json"
 # los dos frenos dependen del perfil de instalación (en minimal no entran sin su
@@ -1002,7 +1032,7 @@ if [ "$RC" -eq 0 ] && cmp -s "$SR" "$T/r.settings.json" && [ "$(crlf_notice "$T/
 else no "(q) T93 la segunda ejecución con un .sh con \\r\\n (rc $RC): $(crlf_notice "$T/r2.out") aviso(s) de \\r\\n, $(grep -c 'no está en el disco' "$T/r2.out") de guion que falta · $(brief "$T/r2.out" 200)"; fi
 # ya estaba registrado (con el matcher de antes): queda —pasa al matcher nuevo— y avisa. Su comando, `bash "<ruta>"`,
 # queda tal cual
-HK="$(new_home crlf-registered)"; mkdir -p "$HK/.claude"; ln -s "$CRLF_CLONE" "$HK/.claude/agent-skills"; SK="$HK/.claude/settings.json"
+HK="$(new_home crlf-registered)"; mkdir -p "$HK/.claude"; make_link "$CRLF_CLONE" "$HK/.claude/agent-skills"; SK="$HK/.claude/settings.json"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \\"%s/scripts/hooks/safety-guard-pre.sh\\"" } ] } ]\n  }\n}\n' "$CRLF_CLONE" > "$SK"
 crlf_installer "$HK" "${HELD[@]}" > "$T/k.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(hook_n "$SK" PreToolUse '*' safety-guard-pre.sh)" = 1 ] && same_cmd "$SK" PreToolUse "$BRAKE_M" safety-guard-pre.sh "bash \"$CRLF_CLONE/scripts/hooks/safety-guard-pre.sh\"" && [ "$(crlf_notice "$T/k.out")" = 1 ]; then
@@ -1011,7 +1041,7 @@ else no "(q) T93 un .sh con \\r\\n ya registrado (rc $RC): está $(hook_n "$SK" 
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
 HV="$(new_home crlf-check)"
 crlf_installer "$HV" "${HELD[@]}" -- -Check > "$T/v.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(crlf_notice "$T/v.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/v.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/v.out" && [ -z "$(listing "$HV")" ]; then
+if [ "$RC" -eq 0 ] && [ "$(crlf_notice "$T/v.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/v.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/v.out" && [ -z "$(home_listing "$HV")" ]; then
   ok "(q) T93 -Check con un .sh con \\r\\n: lo dice con su remedio, no lo cuenta entre los que faltan (el sano va en la entrada única) y no escribe nada"
 else no "(q) T93 -Check con un .sh con \\r\\n (rc $RC): $(crlf_notice "$T/v.out") aviso(s) · $(brief "$T/v.out" 200)"; fi
 # el espejo: en el clon sano, ni un aviso de finales de línea ni de guion que falta
@@ -1051,7 +1081,7 @@ else no "(s) el espejo en la misma ejecución: test-scope $(hook_n "$SQ" PreTool
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
 HQC="$(new_home unreadable-check)"
 unread_installer "$HQC" "${HELD[@]}" -- -Check > "$T/qc.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(unread_notice "$T/qc.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/qc.out" && [ -z "$(listing "$HQC")" ]; then
+if [ "$RC" -eq 0 ] && [ "$(unread_notice "$T/qc.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/qc.out" && [ -z "$(home_listing "$HQC")" ]; then
   ok "(s) -Check con un .sh que no se puede leer: lo dice con el motivo, no lo cuenta entre los que faltan (el legible va en la entrada única) y no escribe nada"
 else no "(s) -Check con un .sh que no se puede leer (rc $RC): $(unread_notice "$T/qc.out") aviso(s) · contado entre los que faltan: $(grep -c '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out") · $(brief "$T/qc.out" 200)"; fi
 # el espejo: el mismo guion, legible y sano, en la corrida siguiente → registrado, sin aviso (era «se vuelve a intentar»)
@@ -1129,7 +1159,7 @@ fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash',
 JS
 OWN_DIR="$T/own-hooks"
 legacy_home() { # <nombre> <with-legacy|own-only> → una HOME con ese settings.json y el enlace a las skills
-  local h; h="$(new_home "$1")" && mkdir -p "$h/.claude" && ln -s "$CLONE" "$h/.claude/agent-skills" && node "$T/legacy.js" "$h/.claude/settings.json" "$h" "$OWN_DIR" "$2" && echo "$h"
+  local h; h="$(new_home "$1")" && mkdir -p "$h/.claude" && make_link "$CLONE" "$h/.claude/agent-skills" && node "$T/legacy.js" "$h/.claude/settings.json" "$h" "$OWN_DIR" "$2" && echo "$h"
 }
 legacy_state() { # <settings>: «<copia vieja> <variante a mano> <la del arnés> <la propia> <el otro ajeno>», cuántas veces está cada una
   local s="$1"
@@ -1234,15 +1264,15 @@ lab_env "$HLK" -- node -e 'const r=require(process.argv[1]).acquire(require("os"
 # el que lo tomó ya terminó: a nombre de un proceso VIVO (esta prueba), que es «otra sesión»; el de un
 # proceso muerto se pisa en el acto
 printf '%s\n' "$$" > "$HLK/.claude/.tycon-pipeline/harness/harness.lock/pid"
-LK_BEFORE="$(listing "$HLK")"
+LK_BEFORE="$(home_listing "$HLK")"
 installer "$HLK" "${TEAM[@]}" > "$T/lk1.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && grep -q 'otra sesión está instalando' "$T/lk1.out" && [ ! -e "$HLK/.claude/settings.json" ] && [ "$(listing "$HLK")" = "$LK_BEFORE" ]; then
+if [ "$RC" -eq 0 ] && grep -q 'otra sesión está instalando' "$T/lk1.out" && [ ! -e "$HLK/.claude/settings.json" ] && [ "$(home_listing "$HLK")" = "$LK_BEFORE" ]; then
   ok "(u) AC 34 · con el candado tomado por otra sesión, corrido suelto sale 0, dice «otra sesión está instalando» y no escribe nada"
 else no "(u) AC 34 · con el candado tomado (rc $RC): $(grep -c 'otra sesión está instalando' "$T/lk1.out") línea(s), settings.json $([ -e "$HLK/.claude/settings.json" ] && echo ESCRITO || echo 'sin escribir') · $(brief "$T/lk1.out" 200)"; fi
 # -Check no se juzga con ninguna salud: lista los .sh entre los que faltan aunque lo lance un harness.js anterior
 HMC="$(new_home old-harness-check)"
 installer "$HMC" "$OLD_HARNESS" "${TEAM[@]}" -- -Check > "$T/m5.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/m5.out" && [ "$(deferred_notice "$T/m5.out")" = 0 ] && [ -z "$(listing "$HMC")" ]; then ok "(u) -Check lanzado por un harness.js de antes: lista los .sh entre los que faltan (dentro de la entrada única, historia 10.27), sin la línea, y no escribe nada"
+if [ "$RC" -eq 0 ] && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/m5.out" && [ "$(deferred_notice "$T/m5.out")" = 0 ] && [ -z "$(home_listing "$HMC")" ]; then ok "(u) -Check lanzado por un harness.js de antes: lista los .sh entre los que faltan (dentro de la entrada única, historia 10.27), sin la línea, y no escribe nada"
 else no "(u) -Check lanzado por un harness.js de antes (rc $RC): $(grep -c '+ PreToolUse .*@tcg:pre-bash\.js' "$T/m5.out") entrada(s) única(s) listada(s), $(deferred_notice "$T/m5.out") línea(s) · $(brief "$T/m5.out" 200)"; fi
 
 # ── (v) Ps1_ShellMatcherWidened_OneEntryPerScript ────────────────────────────────────────────────────
@@ -1334,7 +1364,7 @@ if [ "$RC" -eq 0 ] && [ -z "$(wrong_counts "$SW2" 1 "${SHELL_ROWS[@]}")" ] && gr
   ok "(v) el viejo y el nuevo a la vez: queda uno, y se dice"
 else no "(v) el viejo y el nuevo a la vez (rc $RC):$(wrong_counts "$SW2" 1 "${SHELL_ROWS[@]}") · $(grep 'safety-guard' "$T/n4.out" | head -1 | cut -c1-200)"; fi
 # -Check sobre la de antes: sale 0, no escribe, y nombra lo que falta con su matcher nuevo
-HW3="$(new_home widen-check)"; mkdir -p "$HW3/.claude"; ln -s "$CLONE" "$HW3/.claude/agent-skills"; cp "$T/n.old.json" "$HW3/.claude/settings.json"
+HW3="$(new_home widen-check)"; mkdir -p "$HW3/.claude"; make_link "$CLONE" "$HW3/.claude/agent-skills"; cp "$T/n.old.json" "$HW3/.claude/settings.json"
 installer "$HW3" "${HELD[@]}" "${TEAM[@]}" -- -Check > "$T/n5.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && grep -q "+ PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:pre-bash.js" "$T/n5.out"; then
   ok "(v) -Check sobre la de antes: sale 0, no escribe y nombra la entrada única que lleva al freno"
@@ -1668,7 +1698,7 @@ PS
   installer "$h" "USERPROFILE=$u" TYCON_NO_CLAUDEMD_SYNC=0 -- > "$W/x3.out" 2>&1; rc=$?
   # una máquina nueva recibe el lugar del arnés (no el nombre viejo); el nombre, de place.js
   local place; place="$(node -p "require(process.argv[1]).PLACE_NAME" "$ROOT/scripts/setup/harness/place.js")"
-  if [ "$rc" -eq 0 ] && [ -f "$h/.claude/settings.json" ] && [ -f "$h/.claude/CLAUDE.md" ] && [ -L "$h/.claude/$place" ] && [ -z "$(find "$u" -mindepth 1 | head -1)" ]; then
+  if [ "$rc" -eq 0 ] && [ -f "$h/.claude/settings.json" ] && [ -f "$h/.claude/CLAUDE.md" ] && [ -L "$h/.claude/$place" ] && [ -z "$(home_listing "$u")" ]; then
     ok "(x) AC 33 · HOME distinta de USERPROFILE: settings.json, CLAUDE.md y los enlaces, todos en la carpeta de os.homedir(); la otra, vacía"
   else no "(x) AC 33 · HOME distinta de USERPROFILE (rc $rc): en HOME $(cd "$h" && find . -maxdepth 2 -mindepth 2 | LC_ALL=C sort | head -6 | tr '\n' ' ') · en USERPROFILE $(cd "$u" && find . -mindepth 1 -maxdepth 2 | head -4 | tr '\n' ' ') · $(brief "$W/x3.out" 200)"; fi
 }
@@ -1678,9 +1708,9 @@ w4_defects_section() {
   # (x4) el refresco de fondo (la lista de proyectos de Azure DevOps) con una carpeta de usuario con espacio y
   # acento: la ruta del guion llega entera. 🔴 Start-Process con un arreglo junta los argumentos con
   # espacios sin comillas (la ruta se parte en dos); y -WindowStyle, fuera de Windows, corta el instalador.
-  h="$(new_home 'w4 espacio acentó')"; mkdir -p "$h/.claude" "$W/bin-az"; ln -s "$CLONE" "$h/.claude/tycon-claude-guides"
-  printf '#!/bin/sh\n# az de mentira: sólo la lista de proyectos\ncase "$*" in *"project list"*) echo %s ;; *) exit 1 ;; esac\n' "'[{\"name\":\"Lab\"}]'" > "$W/bin-az/az"; chmod +x "$W/bin-az/az"
-  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$W/bin-az:$T/bin:$PATH" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4.out" 2>&1; rc=$?
+  h="$(new_home 'w4 espacio acentó')"; mkdir -p "$h/.claude" "$W/bin-az"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
+  printf '#!/bin/sh\n# az de mentira: sólo la lista de proyectos\ncase "$*" in *"project list"*) echo %s ;; *) exit 1 ;; esac\n' "'[{\"name\":\"Lab\"}]'" > "$W/bin-az/az"; chmod +x "$W/bin-az/az"; exes "$W/bin-az/az"
+  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$T_PATH/w4/bin-az:$T_PATH/bin:$PATH" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4.out" 2>&1; rc=$?
   # el refresco corre de fondo: con la máquina cargada (la suite entera en CI) tarda más de 15 s; se espera hasta 60 s y
   # se sigue apenas aparece la lista
   local cache="$h/.claude/.tycon-pipeline/az-projects.json" i=0
@@ -1692,7 +1722,7 @@ w4_defects_section() {
   # ventana oculta y su registro agregado (`--log`). Con la carpeta de usuario con espacio y acento, la ruta llega
   # entera. Sin la llave del buzón la subida dice `sin_config` en su registro: ésa es la prueba de que se lanzó.
   # 🔴 Si el .ps1 no nombra upload-runs.js, no queda ningún registro.
-  h="$(new_home 'w4 buzón espacio')"; mkdir -p "$h/.claude"; ln -s "$CLONE" "$h/.claude/tycon-claude-guides"
+  h="$(new_home 'w4 buzón espacio')"; mkdir -p "$h/.claude"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
   printf '{ "integrations": { "mailbox": true } }\n' > "$h/.claude/tycon.json"
   # (el laboratorio apaga el buzón y la subida para el resto de la suite: acá se prenden, que es lo que se mide)
   PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_MAILBOX_JSON="$W/no-esta.json" -- > "$W/x4b.out" 2>&1; rc=$?
@@ -1704,9 +1734,9 @@ w4_defects_section() {
   # (x4c) con Claude Code, en una máquina que ya vive en la casa propia (~/.tycon/state), el registro de la subida y la
   # lista de proyectos de Azure van a la carpeta del estado, donde los leen los guiones (la regla de tycon-home.js), como
   # en el .sh. 🔴 Si el .ps1 fija el estado en la carpeta de Claude Code, quedan donde nadie los lee.
-  h="$(new_home 'w4 casa propia')"; mkdir -p "$h/.claude" "$h/.tycon/state"; ln -s "$CLONE" "$h/.claude/tycon-claude-guides"
+  h="$(new_home 'w4 casa propia')"; mkdir -p "$h/.claude" "$h/.tycon/state"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
   printf '{ "integrations": { "mailbox": true } }\n' > "$h/.claude/tycon.json"
-  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$W/bin-az:$T/bin:$PATH" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_MAILBOX_JSON="$W/no-esta.json" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4c.out" 2>&1; rc=$?
+  PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" "PATH=$T_PATH/w4/bin-az:$T_PATH/bin:$PATH" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_MAILBOX_JSON="$W/no-esta.json" TYCON_NO_AZ_PROJECTS_REFRESH=0 TYCON_ADO_ORG=https://dev.azure.com/acme -- > "$W/x4c.out" 2>&1; rc=$?
   up="$h/.tycon/state/upload-runs.log"; cache="$h/.tycon/state/az-projects.json"; i=0
   while { ! grep -q 'sin_config' "$up" 2>/dev/null || [ ! -s "$cache" ]; } && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i+1)); done
   if [ "$rc" -eq 0 ] && grep -q 'sin_config' "$up" 2>/dev/null && grep -q '"Lab"' "$cache" 2>/dev/null && [ ! -e "$h/.claude/.tycon-pipeline/upload-runs.log" ] && [ ! -e "$h/.claude/.tycon-pipeline/az-projects.json" ]; then
@@ -1716,7 +1746,7 @@ w4_defects_section() {
   # hoy sube hoy), con su registro agregado. En el laboratorio la recolección dice en su registro por qué no junta nada
   # (sin repos, sin catálogo): un registro con algo es la prueba de que corrió. 🔴 Sin la recolección en el .ps1, no
   # queda collect-findings.log.
-  h="$(new_home 'w4 hallazgos')"; mkdir -p "$h/.claude" "$h/repos"; ln -s "$CLONE" "$h/.claude/tycon-claude-guides"
+  h="$(new_home 'w4 hallazgos')"; mkdir -p "$h/.claude" "$h/repos"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
   printf '{ "integrations": { "mailbox": true } }\n' > "$h/.claude/tycon.json"
   : > "$NODE_CALLS"
   PS1_ENTRY="$h/.claude/tycon-claude-guides/scripts/install-tycon-hooks.ps1" installer "$h" TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0 TYCON_NO_COLLECT_FINDINGS=0 TYCON_REPOS_ROOT="$h/repos" TYCON_MAILBOX_JSON="$W/no-esta.json" -- > "$W/x4d.out" 2>&1; rc=$?
@@ -1731,15 +1761,15 @@ w4_defects_section() {
   # (x4f) el chequeo de sqlite3 corre con el PowerShell 7 de la misma consola, también fuera de Windows: con engram
   # prendido, sin sqlite3 y sin instalar, deja su sello. 🔴 Lanzado con `pwsh.exe`, fuera de Windows no corría.
   h="$(new_home w4-sqlite)"; mkdir -p "$W/bin-sqlite"
-  printf '#!/bin/sh\nexit 1\n' > "$W/bin-sqlite/sqlite3"; chmod +x "$W/bin-sqlite/sqlite3"
-  installer "$h" "PATH=$W/bin-sqlite:$T/bin:$PATH" TYCON_ENGRAM=1 TYCON_NO_SQLITE_CHECK=0 TYCON_SQLITE_AUTO_INSTALL=0 -- > "$W/x4f.out" 2>&1; rc=$?
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin-sqlite/sqlite3"; chmod +x "$W/bin-sqlite/sqlite3"; exes "$W/bin-sqlite/sqlite3"
+  installer "$h" "PATH=$T_PATH/w4/bin-sqlite:$T_PATH/bin:$PATH" TYCON_ENGRAM=1 TYCON_NO_SQLITE_CHECK=0 TYCON_SQLITE_AUTO_INSTALL=0 -- > "$W/x4f.out" 2>&1; rc=$?
   local sello; sello="$(find "$h" -name 'sqlite3-install-last-try' 2>/dev/null | head -1)"
   if [ "$rc" -eq 0 ] && [ -n "$sello" ]; then ok "(x) el chequeo de sqlite3 corre con el PowerShell de la misma consola (deja su sello en ${sello#"$h"/})"
   else no "(x) el chequeo de sqlite3 no corrió (rc $rc): sin sello · $(grep -i sqlite "$W/x4f.out" | head -2 | tr '\n' ' ' | cut -c1-200) · $(brief "$W/x4f.out" 160)"; fi
   # …y no se lanza con la llave de apagado, con -Check, dentro de un agente de CI ni con el buzón apagado
   local variante lanzadas=""
   for variante in apagada check ci sin-buzon; do
-    h="$(new_home "w4-buzon-$variante")"; mkdir -p "$h/.claude"; ln -s "$CLONE" "$h/.claude/tycon-claude-guides"
+    h="$(new_home "w4-buzon-$variante")"; mkdir -p "$h/.claude"; make_link "$CLONE" "$h/.claude/tycon-claude-guides"
     [ "$variante" = sin-buzon ] && printf '{ "integrations": { "mailbox": false } }\n' > "$h/.claude/tycon.json" || printf '{ "integrations": { "mailbox": true } }\n' > "$h/.claude/tycon.json"
     : > "$NODE_CALLS"
     # cada variante con la subida prendida salvo por SU motivo: si no, el «no se lanza» no probaría nada
@@ -1760,7 +1790,7 @@ w4_defects_section() {
   h="$(new_home w4-no-skills)"
   PS1_ENTRY="$bare/scripts/install-tycon-hooks.ps1" installer "$h" > "$W/x5.out" 2>&1; rc=$?
   local esc; esc="$(printf '\033')"
-  if [ "$rc" -eq 1 ] && [ "$(grep -c 'agent-skills no encontrado' "$W/x5.out")" = 1 ] && grep -q "^✗ tycon: agent-skills no encontrado — .*$h/.claude/agent-skills/skills.* — ver el README.md del arnés, 'Instalación'\$" "$W/x5.out" \
+  if [ "$rc" -eq 1 ] && [ "$(grep -c 'agent-skills no encontrado' "$W/x5.out")" = 1 ] && grep -q "^✗ tycon: agent-skills no encontrado — .* — ver el README.md del arnés, 'Instalación'\$" "$W/x5.out" && has_path "$(cat "$W/x5.out")" "$h/.claude/agent-skills/skills" \
      && ! grep -qE 'Write-Error|Line \||~~~~|CategoryInfo' "$W/x5.out" && ! grep -qF "$esc" "$W/x5.out"; then
     ok "(x) AC 36 · sin agent-skills: sale 1 con UNA línea limpia («✗ tycon: agent-skills no encontrado — … — ver …»), sin el formato de error de PowerShell"
   else no "(x) AC 36 · sin agent-skills (rc $rc): $(grep -c '' "$W/x5.out") renglón(es) · $(brief "$W/x5.out" 240)"; fi
@@ -1864,17 +1894,14 @@ PS
   api="$(sed -n 's/^API=//p' "$gl/ports.env" 2>/dev/null)"
   [ -n "$api" ] || { no "get-harness.ps1 · el GitHub de juguete no arrancó: $(brief "$gl/server.out")"; kill "$srv" 2>/dev/null; return; }
   local t real
-  for t in pwsh bash; do real="$(command -v "$t")" && ln -sf "$real" "$gl/bin-notar/$t" && ln -sf "$real" "$gl/bin-oldnode/$t" && ln -sf "$real" "$gl/bin-full/$t"; done
-  ln -sf "$REAL_NODE" "$gl/bin-notar/node"; ln -sf "$REAL_NODE" "$gl/bin-full/node"
-  for t in tar python3; do real="$(command -v "$t")" && ln -sf "$real" "$gl/bin-oldnode/$t" && ln -sf "$real" "$gl/bin-full/$t"; done
-  real="$(command -v gzip)" && ln -sf "$real" "$gl/bin-full/gzip"   # el tar de GNU (Linux) descomprime llamando a gzip por el PATH; el de Mac y Windows lo trae adentro
-  real="$(command -v python3)" && ln -sf "$real" "$gl/bin-notar/python3"
-  printf '#!/usr/bin/env bash\nif [ "${1:-}" = --version ]; then echo v20.19.0; exit 0; fi\nexec "%s" "$@"\n' "$REAL_NODE" > "$gl/bin-oldnode/node"; chmod +x "$gl/bin-oldnode/node"
+  link_tools "$gl/bin-notar" pwsh bash node python3; link_tools "$gl/bin-oldnode" pwsh bash tar python3
+  link_tools "$gl/bin-full" pwsh bash node tar python3 gzip   # gzip: el tar de GNU (Linux) descomprime llamándolo por el PATH; el de Mac y Windows lo trae adentro
+  printf '#!/usr/bin/env bash\nif [ "${1:-}" = --version ]; then echo v20.19.0; exit 0; fi\nexec "%s" "$@"\n' "$REAL_NODE" > "$gl/bin-oldnode/node"; chmod +x "$gl/bin-oldnode/node"; exes "$gl/bin-oldnode/node"
   # ps_gh <home> <bin> [VAR=valor …] -- <args…> — el guion con un PATH de mentira (sólo esa carpeta), la HOME de laboratorio
   # y el GitHub de juguete como API (TYCON_RELEASE_API: la variable de prueba que entiende el guion, como release.js)
   ps_gh() { local hh="$1" bin="$2"; shift 2
     local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; [ $# -gt 0 ] && shift
-    ( cd "$hh" && env -i HOME="$hh" USERPROFILE="$hh" PATH="$bin" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
+    ( cd "$hh" && plain_out env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$hh" USERPROFILE="$hh" PATH="$(bash_path "$bin")" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
         XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" \
         GET_HARNESS_CALLS="$calls" TYCON_RELEASE_API="$api" ${extra[@]+"${extra[@]}"} \
         POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off "$bin/pwsh" -NoProfile -NonInteractive -File "$gh" "$@" ) < /dev/null; }
@@ -1884,7 +1911,7 @@ PS
   local INSTALL_CALL='["install","--version","latest","--repo","example-org/example-harness"'
   h="$(new_home gh-help)"
   ps_gh "$h" "$gl/bin-full" -- --help > "$gl/help.out" 2>&1; rc=$?
-  if [ "$rc" -eq 0 ] && grep -q 'uso: pwsh -File get-harness.ps1' "$gl/help.out" && grep -qF 'sin terminal (instalación desatendida): agregá `-- --profile minimal --yes`' "$gl/help.out" && [ -z "$(find "$h" -mindepth 1 | head -1)" ] && [ ! -s "$gl/requests.log" ]; then
+  if [ "$rc" -eq 0 ] && grep -q 'uso: pwsh -File get-harness.ps1' "$gl/help.out" && grep -qF 'sin terminal (instalación desatendida): agregá `-- --profile minimal --yes`' "$gl/help.out" && [ -z "$(home_listing "$h")" ] && [ ! -s "$gl/requests.log" ]; then
     ok "get-harness.ps1 · --help: el uso y la línea de la instalación desatendida, sale 0 sin escribir nada ni tocar la red"
   else no "get-harness.ps1 · --help (rc $rc): $(brief "$gl/help.out")"; fi
   if grep -qF './get-harness.ps1 --profile minimal --yes' "$gl/help.out"; then ok "get-harness.ps1 · la ayuda dice la forma que anda desde una sesión (./get-harness.ps1 --profile minimal --yes)"
@@ -1892,7 +1919,7 @@ PS
   # C1 · desde una sesión de PowerShell el `--` no llega al guion: las opciones de install tienen que andar igual sin él
   h="$(new_home gh-session)"
   printf '& $args[0] -- --yes\n' > "$gl/session.ps1"
-  ( cd "$h" && env -i HOME="$h" USERPROFILE="$h" PATH="$gl/bin-full" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
+  ( cd "$h" && plain_out env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$h" USERPROFILE="$h" PATH="$T_PATH/get-harness/bin-full" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
       XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" \
       GET_HARNESS_CALLS="$calls" TYCON_RELEASE_API="$api" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off \
       "$gl/bin-full/pwsh" -NoProfile -NonInteractive -File "$gl/session.ps1" "$gh" ) < /dev/null > "$gl/session.out" 2>&1; rc=$?
@@ -1901,12 +1928,12 @@ PS
   # sin tar: una línea que lo nombra, nada bajado, nada escrito
   h="$(new_home gh-notar)"; n_calls="$(wc -l < "$calls" 2>/dev/null | tr -d ' ')"; : > "$gl/requests.log"
   ps_gh "$h" "$gl/bin-notar" -- -- --yes > "$gl/notar.out" 2>&1; rc=$?
-  if [ "$rc" -eq 1 ] && [ "$(grep -c 'falta tar' "$gl/notar.out")" = 1 ] && ! grep -q 'falta node\|falta git' "$gl/notar.out" && [ -z "$(find "$h" -mindepth 1 | head -1)" ] && [ "$(wc -l < "$calls" 2>/dev/null | tr -d ' ')" = "$n_calls" ] && [ ! -s "$gl/requests.log" ]; then
+  if [ "$rc" -eq 1 ] && [ "$(grep -c 'falta tar' "$gl/notar.out")" = 1 ] && ! grep -q 'falta node\|falta git' "$gl/notar.out" && [ -z "$(home_listing "$h")" ] && [ "$(wc -l < "$calls" 2>/dev/null | tr -d ' ')" = "$n_calls" ] && [ ! -s "$gl/requests.log" ]; then
     ok "get-harness.ps1 · con un PATH sin tar: sale 1 con UNA línea que lo nombra (y su sugerencia), sin bajar nada ni escribir en la HOME; git no está entre los requisitos"
   else no "get-harness.ps1 · sin tar (rc $rc): $(brief "$gl/notar.out")"; fi
   h="$(new_home gh-oldnode)"
   ps_gh "$h" "$gl/bin-oldnode" -- > "$gl/oldnode.out" 2>&1; rc=$?
-  if [ "$rc" -eq 1 ] && grep -q "20\.19\.0.*${floor}" "$gl/oldnode.out" && [ -z "$(find "$h" -mindepth 1 | head -1)" ]; then
+  if [ "$rc" -eq 1 ] && grep -q "20\.19\.0.*${floor}" "$gl/oldnode.out" && [ -z "$(home_listing "$h")" ]; then
     ok "get-harness.ps1 · con node 20: sale 1 nombrando la versión que hay y la que pide (${floor}), sin bajar nada"
   else no "get-harness.ps1 · con node 20 (rc $rc): $(brief "$gl/oldnode.out")"; fi
   # repo público, con todo en su lugar: baja por la API (la redirección a codeload sin credencial), corre install y borra la temporal
@@ -1921,7 +1948,7 @@ PS
   h="$(new_home gh-private)"; n_calls="$(wc -l < "$calls" | tr -d ' ')"; : > "$gl/requests.log"
   ps_gh "$h" "$gl/bin-full" -- -- --yes > "$gl/private.out" 2>&1; rc=$?
   if [ "$rc" -eq 1 ] && grep -q 'TYCON_GITHUB_TOKEN' "$gl/private.out" && grep -q 'github.com/settings/' "$gl/private.out" && [ "$(wc -l < "$calls" | tr -d ' ')" = "$n_calls" ] \
-     && ! grep -q '/tarball/' "$gl/requests.log" && [ -z "$(find "$h" -mindepth 1 | head -1)" ]; then
+     && ! grep -q '/tarball/' "$gl/requests.log" && [ -z "$(home_listing "$h")" ]; then
     ok "get-harness.ps1 · repo privado, sin permiso y sin terminal: sale 1 con la única acción (el enlace para crearlo, TYCON_GITHUB_TOKEN), no baja nada y no escribe"
   else no "get-harness.ps1 · privado sin permiso (rc $rc): $(brief "$gl/private.out")"; fi
   # con TYCON_GITHUB_TOKEN: guarda el permiso (config set github.token, por stdin) e instala; el valor no queda en la salida ni viaja a codeload
@@ -1976,11 +2003,11 @@ PS
   else no "get-harness.ps1 · redirección a file:// en la bajada (rc $rc): $(brief "$gl/redir2.out")"; fi
   h="$(new_home gh-badapi)"
   ps_gh "$h" "$gl/bin-full" TYCON_RELEASE_API="file:///tmp/no-es-una-api" -- -- --yes > "$gl/badapi.out" 2>&1; rc=$?
-  if [ "$rc" -eq 2 ] && grep -q 'TYCON_RELEASE_API tiene que empezar con http' "$gl/badapi.out" && [ -z "$(find "$h" -mindepth 1 | head -1)" ]; then ok "get-harness.ps1 · una TYCON_RELEASE_API que no es http(s): sale 2 diciéndolo, antes de tocar la red o la HOME"
+  if [ "$rc" -eq 2 ] && grep -q 'TYCON_RELEASE_API tiene que empezar con http' "$gl/badapi.out" && [ -z "$(home_listing "$h")" ]; then ok "get-harness.ps1 · una TYCON_RELEASE_API que no es http(s): sale 2 diciéndolo, antes de tocar la red o la HOME"
   else no "get-harness.ps1 · API con otro esquema (rc $rc): $(brief "$gl/badapi.out")"; fi
   # el PRIMER listado del tar (-tvzf, el que ve los enlaces) falla y el segundo (-tzf) anda: el guion tiene que frenar igual —cada
   # listado guarda su código; el segundo no tapa al primero—. Un tar de mentira que sólo falla en -tvzf
-  mkdir -p "$gl/bin-tarshim"; for f in "$gl"/bin-full/*; do ln -sf "$(readlink "$f")" "$gl/bin-tarshim/$(basename "$f")"; done
+  mkdir -p "$gl/bin-tarshim"; cp -RP "$gl/bin-full/." "$gl/bin-tarshim/"
   real="$(command -v tar)"; rm -f "$gl/bin-tarshim/tar"   # era un enlace al tar real: escribir a través de él es escribir en /usr/bin
   # el tar de mentira imprime UNA línea antes de fallar: así lo que frena es el código (-tvzf salió 1), no un listado vacío
   printf '#!/bin/bash\ncase " $* " in *" -tvzf "*) echo "-rw-r--r-- 0 0 0 0 Jan 1 00:00 x/roto"; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" > "$gl/bin-tarshim/tar"; chmod +x "$gl/bin-tarshim/tar"
@@ -1993,7 +2020,7 @@ PS
   # con `-- --tool codex` (sólo Codex) bash y python3 no hacen falta fuera de Windows: el guion pasa los requisitos y baja.
   # Un PATH con pwsh, node y tar, sin python3 ni bash
   printf '{ "auth": "none" }\n' > "$gl/control.json"
-  mkdir -p "$gl/bin-codex"; for t in pwsh tar gzip; do real="$(command -v "$t")" && ln -sf "$real" "$gl/bin-codex/$t"; done; ln -sf "$REAL_NODE" "$gl/bin-codex/node"   # gzip: el tar de GNU lo llama (170 #12461)
+  mkdir -p "$gl/bin-codex"; link_tools "$gl/bin-codex" pwsh tar gzip node   # gzip: el tar de GNU lo llama (170 #12461)
   h="$(new_home gh-codex)"; : > "$gl/requests.log"
   ps_gh "$h" "$gl/bin-codex" -- -- --tool codex --yes > "$gl/codex.out" 2>&1; rc=$?
   if ! grep -q 'falta python3\|falta bash' "$gl/codex.out" && grep -q '/tarball/' "$gl/requests.log" && [ "$(tail -1 "$calls" 2>/dev/null)" = "${INSTALL_CALL},\"--tool\",\"codex\",\"--yes\"]" ]; then
@@ -2066,15 +2093,15 @@ if ! grep -q 'pre-push global de git actualizado' "$T/y1c.out" && grep -q 'echo 
 else no "(y) el pre-push global en Windows, segunda instalación: $(ls "$HGP/git-hooks" | tr '\n' ' ')"; fi
 # (2) el esqueleto de settings.json no se puede escribir (~/.claude sin permiso de escritura; el candado vive más adentro
 # y sí se toma). 🔴 Sin esto: Set-Content tira y el candado queda tomado.
-HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; chmod 555 "$HSK/.claude"
-if [ -w "$HSK/.claude" ]; then echo "⏭ installer-ps1: NO MEDIDO — (y) esqueleto que no se puede escribir: corre como root"
+HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; no_new_files "$HSK/.claude"
+if ! on_windows && [ -w "$HSK/.claude" ]; then echo "⏭ installer-ps1: NO MEDIDO — (y) esqueleto que no se puede escribir: corre como root"
 else
   installer "$HSK" > "$T/y2.out" 2>&1; RC=$?
   if [ "$RC" -eq 1 ] && [ "$(grep -c 'no pude crear .*settings.json' "$T/y2.out")" = 1 ] && no_ps_error "$T/y2.out" && [ ! -e "$HSK/.claude/.tycon-pipeline/harness/harness.lock" ] && lock_free "$HSK"; then
     ok "(y) el esqueleto de settings.json que no se puede escribir: UNA línea, sale 1 por Exit-Installer y suelta el candado"
   else no "(y) esqueleto que falla (rc $RC): $(grep -c 'no pude crear' "$T/y2.out") línea(s), candado $([ -e "$HSK/.claude/.tycon-pipeline/harness/harness.lock" ] && echo TOMADO || echo suelto) · $(brief "$T/y2.out" 240)"; fi
 fi
-chmod 755 "$HSK/.claude"
+new_files_again "$HSK/.claude"
 # (3) sin scripts/setup/harness/lock.js el instalador sigue sin candado y LO DICE. 🔴 Sin esto sigue callado.
 NOLOCK_CLONE="$T/clone-nolock"; cp -R "$CLONE" "$NOLOCK_CLONE"; rm -f "$NOLOCK_CLONE/scripts/setup/harness/lock.js"
 HNL="$(new_home nolock)"
@@ -2159,7 +2186,7 @@ else no "(gh) ninguna con -Check (rc $RC): dijo «$(gh_brief)»"; fi
 # es la del instalador: calla
 gh_set "$GH_OURS"; gh_run; gh_quiet "es la del instalador (la ruta entera)"
 gh_set '~/git-hooks'; gh_run; gh_quiet "es la del instalador (escrita con ~)"
-ln -s "$GH_OURS" "$GH_LAB/enlace" || no "(gh) no pude crear el enlace a la carpeta del instalador"
+make_link "$GH_OURS" "$GH_LAB/enlace" || no "(gh) no pude crear el enlace a la carpeta del instalador"
 gh_set "$GH_LAB/enlace"; gh_run; gh_quiet "es un enlace a la del instalador (la misma carpeta)"
 # puesta desde un archivo incluido: `git config --global` no sigue los `include` si no se le pide
 git config --file "$GH_LAB/incluido" core.hooksPath "$GH_OURS" && : > "$GH_CFG" && git config --file "$GH_CFG" include.path "$GH_LAB/incluido" && cp "$GH_CFG" "$GH_CFG.before" \
@@ -2168,8 +2195,8 @@ gh_run; gh_quiet "es la del instalador, puesta desde un archivo incluido"
 # un git de antes de 2.18 no conoce `--type=path`: el valor se toma tal cual, y el `~` lo expande el .ps1
 mkdir -p "$GH_LAB/old-git" \
   && printf '#!/bin/sh\n# un git que no conoce --type=path (laboratorio)\nfor a in "$@"; do case "$a" in --type=path) echo "error: unknown option" >&2; exit 129 ;; esac; done\nexec "%s" "$@"\n' "$(command -v git)" > "$GH_LAB/old-git/git" \
-  && chmod +x "$GH_LAB/old-git/git" || no "(gh) no pude armar el git de antes"
-gh_set '~/git-hooks'; gh_run "PATH=$GH_LAB/old-git:$T/bin:$PATH"; gh_quiet "es la del instalador escrita con ~, con un git que no conoce --type=path"
+  && chmod +x "$GH_LAB/old-git/git" && exes "$GH_LAB/old-git/git" || no "(gh) no pude armar el git de antes"
+gh_set '~/git-hooks'; gh_run "PATH=$T_PATH/gh/old-git:$T_PATH/bin:$PATH"; gh_quiet "es la del instalador escrita con ~, con un git que no conoce --type=path"
 # git ya apunta a la carpeta del instalador y esa carpeta todavía no existe (se mira antes de instalar): es la del
 # instalador, no «otra» ni «una que no existe» (el .ps1 ya dice aparte que sus hooks faltan)
 gh_set "$GH_LAB/todavia-no"; gh_run "TYCON_GIT_HOOKS_DIR=$GH_LAB/todavia-no" -- -Check
@@ -2223,7 +2250,7 @@ $ours = 'C:\herramientas\git-hooks'
 PS
 # el laboratorio del enlace intermedio: la carpeta de usuario de juguete alcanzada por un enlace, por uno relativo y por
 # un enlace a ese enlace; y, dentro de ella, otra carpeta de hooks que NO es la del instalador
-mkdir -p "$HGH/otros-hooks" && ln -s "$HGH" "$GH_LAB/casa" && ln -s "../$(basename "$HGH")" "$GH_LAB/casa-relativa" && ln -s "$GH_LAB/casa" "$GH_LAB/casa-encadenada" \
+mkdir -p "$HGH/otros-hooks" && make_link "$HGH" "$GH_LAB/casa" && make_link "../$(basename "$HGH")" "$GH_LAB/casa-relativa" && make_link "$GH_LAB/casa" "$GH_LAB/casa-encadenada" \
   || no "(gh) no pude armar los enlaces intermedios"
 lab_env "$HGH" -- pwsh -NoProfile -NonInteractive -File "$GH_LAB/compare-fn.ps1" -Src "$PS1_INSTALLER" -Other "$GH_LAB/otra" -Installed "$GH_OURS" \
   -Via "$GH_LAB/casa/git-hooks" -ViaRelative "$GH_LAB/casa-relativa/git-hooks" -ViaChain "$GH_LAB/casa-encadenada/git-hooks" -ViaOther "$GH_LAB/casa/otros-hooks" > "$T/gh-fn.out" 2>&1
@@ -2272,20 +2299,18 @@ gh_unread() { # <caso> <texto de la cabecera>…: UN aviso «no pude leer», sin
 }
 mkdir -p "$GH_LAB/broken-git" \
   && printf '#!/bin/sh\n# un git cuya lectura de la carpeta global de hooks falla (laboratorio)\ncase "$*" in *config*--global*core.hooksPath*) echo "fatal: configuracion rota (laboratorio)" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$GH_LAB/broken-git/git" \
-  && chmod +x "$GH_LAB/broken-git/git" || no "(gh) no pude armar el git que falla"
-gh_set "$GH_LAB/otra"; gh_run "PATH=$GH_LAB/broken-git:$T/bin:$PATH"
+  && chmod +x "$GH_LAB/broken-git/git" && exes "$GH_LAB/broken-git/git" || no "(gh) no pude armar el git que falla"
+gh_set "$GH_LAB/otra"; gh_run "PATH=$T_PATH/gh/broken-git:$T_PATH/bin:$PATH"
 gh_unread "git falla al leer la clave (sale 128)" "git config salió 128"
 if [ "$(gh_said | grep -c -x -F -- '    git dijo:            fatal: configuracion rota (laboratorio)')" = 1 ]; then ok "(gh) …y trae lo que git dijo"
 else no "(gh) git falla al leer la clave: no trae lo que git dijo: «$(gh_brief)»"; fi
-gh_run "PATH=$GH_LAB/broken-git:$T/bin:$PATH" -- -Check
+gh_run "PATH=$T_PATH/gh/broken-git:$T_PATH/bin:$PATH" -- -Check
 gh_unread "git falla al leer la clave, con -Check" "git config salió 128"
 # git no está: tampoco es «no tiene». Un PATH armado a mano con lo que el .ps1 necesita para arrancar, y sin git
-mkdir -p "$GH_LAB/no-git" && for tool in pwsh bash sh python3 env; do
-  p="$(command -v "$tool" 2>/dev/null)" && ln -sf "$p" "$GH_LAB/no-git/$tool"
-done && cp "$T/bin/node" "$T/bin/launchctl" "$GH_LAB/no-git/" || no "(gh) no pude armar el PATH sin git"
-if env -i "PATH=$GH_LAB/no-git" /bin/sh -c 'command -v git' >/dev/null 2>&1; then no "(gh) git sigue en el PATH armado: el caso «git no está» no mide nada"
+mkdir -p "$GH_LAB/no-git" && link_tools "$GH_LAB/no-git" pwsh bash sh python3 env && cp "$T/bin/launchctl" "$T/bin/node"* "$GH_LAB/no-git/" || no "(gh) no pude armar el PATH sin git"
+if env -i "PATH=$T_PATH/gh/no-git" /bin/sh -c 'command -v git' >/dev/null 2>&1; then no "(gh) git sigue en el PATH armado: el caso «git no está» no mide nada"
 else
-  gh_set "$GH_LAB/otra"; gh_run "PATH=$GH_LAB/no-git" -- -Check
+  gh_set "$GH_LAB/otra"; gh_run "PATH=$T_PATH/gh/no-git" -- -Check
   gh_unread "git no está en el PATH (con -Check)" "no pude lanzar git"
 fi
 
@@ -2471,7 +2496,7 @@ for side in a b; do
 done
 BL_OUT_A="$(ab_norm "$T/ab-badlink-a.out" "$BL_H_a" | sed "s#$T/no-esta-a#<NO-ESTA>#g")"; BL_OUT_B="$(ab_norm "$T/ab-badlink-b.out" "$BL_H_b" | sed "s#$T/no-esta-b#<NO-ESTA>#g")"
 if [ "$BL_RC_a" = 2 ] && [ "$BL_RC_b" = 2 ] && [ "$BL_OUT_A" = "$BL_OUT_B" ] && ! grep -q 'applier-batch.js' "$T/ab-badlink-a.counted" \
-   && [ "$(listing "$BL_H_a" | sed "s#$BL_H_a##g")" = "$(listing "$BL_H_b" | sed "s#$BL_H_b##g")" ]; then
+   && [ "$(home_listing "$BL_H_a" | sed "s#$BL_H_a##g")" = "$(home_listing "$BL_H_b" | sed "s#$BL_H_b##g")" ]; then
   ok "T7d un -Link imposible sale 2, sin tanda de lectura, con la misma salida y la misma HOME que sin la tanda"
 else no "T7d -Link imposible: rc $BL_RC_a/$BL_RC_b · tanda: $(grep -c applier-batch.js "$T/ab-badlink-a.counted") · $(brief "$T/ab-badlink-a.out" 160)"; fi
 
