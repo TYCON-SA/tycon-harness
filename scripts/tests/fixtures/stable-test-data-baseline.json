@@ -117,7 +117,6 @@
     "scripts/tests/trigger-without-docs.test.sh",
     "scripts/tests/trimmed-close.test.sh",
     "scripts/tests/tycon-config.test.js",
-    "scripts/tests/union-check.test.js",
     "scripts/tests/upload-runs.test.sh",
     "scripts/tests/windows-guided-lab.test.js",
     "scripts/tests/windows-guided.test.js",

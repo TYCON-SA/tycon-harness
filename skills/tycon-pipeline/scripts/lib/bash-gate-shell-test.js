@@ -451,7 +451,7 @@ function motivoDelGuionGrande(archivo, cmd, cwd, sesion) {
  */
 function cdDesde(carpeta, desde, platform = process.platform) {
   const win = platform === 'win32';
-  const conBarras = (x) => (win ? String(x).split('\\').join('/') : String(x));
+  const conBarras = (x) => (win ? require('./path-resolver.js').slashPath(String(x), 'win32') : String(x));
   const sinGuion = (x) => (x.startsWith('-') ? `./${x}` : x);
   const relativa = sinGuion(conBarras((win ? path.win32 : path.posix).relative(String(desde), String(carpeta))) || '.');
   const entera = conBarras(carpeta);
