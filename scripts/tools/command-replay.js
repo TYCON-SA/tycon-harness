@@ -377,13 +377,13 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 
 /**
  * La carpeta viva donde se pregunta por un comando del corpus: la suya, si existe. Si era una copia de trabajo que ya se
- * borró (`<repo>/.claude/worktrees/<copia>/…`), la misma subcarpeta del repo, que sigue vivo. Si no hay una así, null:
+ * borró (`<repo>/<carpeta>/worktrees/<copia>/…`), la misma subcarpeta del repo, que sigue vivo. Si no hay una así, null:
  * en una carpeta de juguete sus rutas relativas caen en otro lado, y la respuesta de los frenos no compara nada.
  */
 function liveFolder(cwd) {
   if (isDir(cwd)) return cwd;
   // una copia dentro de otra: primero la más de adentro, después la de afuera
-  for (const re of [/^(.*)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/, /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/]) {
+  for (const re of [/^(.*)[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/, /^(.*?)[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/]) {
     const m = re.exec(String(cwd));
     if (!m || !isDir(m[1]) || !fs.existsSync(path.join(m[1], '.git'))) continue;
     const repo = path.resolve(m[1]);
