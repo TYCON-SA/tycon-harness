@@ -413,13 +413,15 @@ if [ -z "$AS_RAIZ" ] || [ ! -d "$AS_RAIZ/agents" ]; then
   no "T11 NO MEDIDO: no encontré la raíz de agent-skills a partir de $SKILLS"
 else
   res11=""
-  # la temporal del banco, en la forma que lee node: en el bash de Git, TEMP es `/tmp/…`, y node la leería sin unidad
-  # (`\tmp\…`); cada proceso la buscaría en la unidad de su carpeta y el git de los casos no encontraría su repo
+  # la casa y la temporal del banco, en la forma que lee node: en el bash de Git son `/tmp/…`, y node las leería sin
+  # unidad (`\tmp\…`); cada proceso las buscaría en la unidad de su carpeta y el git de los casos no encontraría su repo.
+  # USERPROFILE va con la casa: en Windows node la toma de ahí, no de HOME
   . "$AQUI/scripts/tests/lib/native-path.sh"
   mkdir -p "$TMP/temporal-banco"
   TB="$(native_path "$TMP/temporal-banco")"
+  CB="$(native_path "$HB")"
   for o in on-pre-commit frontmatter dod-evidence; do
-    HOME="$HB" TMPDIR="$TB" TEMP="$TB" TMP="$TB" node "$AQUI/scripts/controls-bench/runner.js" --tool claude --only "$o" > "$TMP/banco-$o.out" 2>&1; r=$?
+    HOME="$CB" USERPROFILE="$CB" TMPDIR="$TB" TEMP="$TB" TMP="$TB" node "$AQUI/scripts/controls-bench/runner.js" --tool claude --only "$o" > "$TMP/banco-$o.out" 2>&1; r=$?
     linea="$(grep -E 'corridos' "$TMP/banco-$o.out" | tail -1)"
     # en Windows el resumen intercala «N rojos conocidos (known-gaps.json)»: la misma suposición pondría rojo a T19e
     if ! { echo "$linea" | grep -E ' 0 rojos · ([0-9]+ rojos conocidos \(known-gaps\.json\) · )?0 NO MEDIDOS' >/dev/null && [ "$r" = "0" ]; }; then
