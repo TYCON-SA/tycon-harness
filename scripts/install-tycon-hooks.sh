@@ -1585,6 +1585,20 @@ fi
 # ============================================================
 GIT_HOOK_SRC="$SCRIPT_DIR/hooks/git-pre-commit-global.sh"
 GIT_HOOKS_DIR="${TYCON_GIT_HOOKS_DIR:-$HOME/.git-hooks}"
+# replace_hook_file <origen> <destino>: deja el gancho igual al del arnés y ejecutable, de una sola vez. Escribe un
+# temporal en la misma carpeta y lo renombra encima: un git que corre el gancho mientras tanto lee el viejo entero o el
+# nuevo entero, nunca uno a medio escribir. Con una carpeta en el destino no hace nada (mv la metería adentro) y sale 1;
+# si algo falla, no deja el temporal. Un gancho que es un enlace se escribe a través del enlace, como siempre: renombrar
+# encima cambiaría el enlace de la persona por un archivo.
+replace_hook_file() {
+  local src="$1" dst="$2" tmp
+  [[ -d "$dst" ]] && return 1
+  if [[ -L "$dst" ]]; then cp "$src" "$dst" 2>/dev/null && chmod +x "$dst" 2>/dev/null; return; fi
+  tmp="$(dirname "$dst")/.$(basename "$dst").tmp.$$"
+  if cp "$src" "$tmp" 2>/dev/null && chmod +x "$tmp" 2>/dev/null && mv -f "$tmp" "$dst" 2>/dev/null; then return 0; fi
+  rm -f "$tmp" 2>/dev/null
+  return 1
+}
 # Sólo en full: fuera de full ni se instalan ni se mira el core.hooksPath de ningún repo; si estaban, los
 # saca el cambio de perfil de harness.js (vuelve el propio desde su .local), o quedan como están.
 if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HOOK_SRC" ]]; then
@@ -1608,8 +1622,11 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       elif [[ -f "$GIT_HOOK_DST" && -z "${TYCON_HARNESS_SNAPSHOT_DIR:-}" ]]; then
         cp "$GIT_HOOK_DST" "$GIT_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
       fi
-      cp "$GIT_HOOK_SRC" "$GIT_HOOK_DST" && chmod +x "$GIT_HOOK_DST"
-      echo "✓ pre-commit global de git actualizado ($GIT_HOOK_DST) — ahora delega en el .githooks/ de cada repo"
+      if replace_hook_file "$GIT_HOOK_SRC" "$GIT_HOOK_DST"; then
+        echo "✓ pre-commit global de git actualizado ($GIT_HOOK_DST) — ahora delega en el .githooks/ de cada repo"
+      else
+        echo "✗ no pude dejar el pre-commit global de git en $GIT_HOOK_DST — revisá esa carpeta y volvé a correr el instalador"
+      fi
     fi
   fi
   if cmp -s "$GIT_HOOK_SRC" "$GIT_HOOK_DST" 2>/dev/null; then record git-hook "$GIT_HOOK_DST" pre-commit; fi
@@ -1653,8 +1670,11 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       elif [[ -f "$POST_HOOK_DST" && -z "${TYCON_HARNESS_SNAPSHOT_DIR:-}" ]]; then
         cp "$POST_HOOK_DST" "$POST_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
       fi
-      cp "$POST_HOOK_SRC" "$POST_HOOK_DST" && chmod +x "$POST_HOOK_DST"
-      echo "✓ post-commit global de git instalado ($POST_HOOK_DST) — avisa en una línea lo que quedó afuera de cada commit"
+      if replace_hook_file "$POST_HOOK_SRC" "$POST_HOOK_DST"; then
+        echo "✓ post-commit global de git instalado ($POST_HOOK_DST) — avisa en una línea lo que quedó afuera de cada commit"
+      else
+        echo "✗ no pude dejar el post-commit global de git en $POST_HOOK_DST — revisá esa carpeta y volvé a correr el instalador"
+      fi
     fi
   fi
   if [[ -f "$POST_HOOK_SRC" ]] && cmp -s "$POST_HOOK_SRC" "$POST_HOOK_DST" 2>/dev/null; then record git-hook "$POST_HOOK_DST" post-commit; fi
@@ -1683,8 +1703,11 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       elif [[ -f "$PCM_HOOK_DST" && -z "${TYCON_HARNESS_SNAPSHOT_DIR:-}" ]]; then
         cp "$PCM_HOOK_DST" "$PCM_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
       fi
-      cp "$PCM_HOOK_SRC" "$PCM_HOOK_DST" && chmod +x "$PCM_HOOK_DST"
-      echo "✓ prepare-commit-msg global de git instalado ($PCM_HOOK_DST) — pone el rastro de la ejecución en cada commit"
+      if replace_hook_file "$PCM_HOOK_SRC" "$PCM_HOOK_DST"; then
+        echo "✓ prepare-commit-msg global de git instalado ($PCM_HOOK_DST) — pone el rastro de la ejecución en cada commit"
+      else
+        echo "✗ no pude dejar el prepare-commit-msg global de git en $PCM_HOOK_DST — revisá esa carpeta y volvé a correr el instalador"
+      fi
     fi
   fi
   if [[ -f "$PCM_HOOK_SRC" ]] && cmp -s "$PCM_HOOK_SRC" "$PCM_HOOK_DST" 2>/dev/null; then record git-hook "$PCM_HOOK_DST" prepare-commit-msg; fi
@@ -1702,9 +1725,8 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       echo "⚠ el pre-push global de git está desactualizado (o falta): $PUSH_HOOK_DST"
     else
       mkdir -p "$GIT_HOOKS_DIR"
-      # 🔴 Lo ajeno se conserva ANTES de copiar encima, y si no se pudo conservar NO se copia: si no, el instalador diría
-      # «no pude conservar tu pre-push» y en la línea siguiente lo pisaría (con la carpeta sin permiso de escritura el
-      # `mv` falla y el `cp` sobre el archivo que ya existe no).
+      # 🔴 Lo ajeno se conserva ANTES de dejar el nuestro, y si no se pudo conservar NO se deja: si no, el instalador
+      # diría «no pude conservar tu pre-push» y en la línea siguiente lo pisaría.
       PUSH_KEPT=1
       if [[ -f "$PUSH_HOOK_DST" ]] && ! grep -q 'git-pre-push-global.sh' "$PUSH_HOOK_DST" 2>/dev/null; then
         # el pre-push que la persona ya tenía no se pisa: queda como pre-push.local y el nuestro lo invoca primero
@@ -1729,11 +1751,10 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       fi
       # el «✓» sólo si de verdad quedó puesto: decir «instalado» con la copia fallida deja a la máquina creyendo que
       # tiene un freno que no tiene (`harness.js doctor` y `public-push-guard.js status` lo dirían, pero nadie los corre)
-      # Se comprueba el RESULTADO (el archivo quedó igual al del arnés), no sólo que `cp` no se quejó: con una carpeta
-      # en ese lugar `cp` copia ADENTRO y sale 0.
+      # Se comprueba el RESULTADO (el archivo quedó igual al del arnés), no sólo que la copia no se quejó.
       if [[ "$PUSH_KEPT" != "1" ]]; then
         echo "✗ NO instalé el pre-push global de git: no pude conservar el tuyo ($PUSH_HOOK_DST sigue como estaba, no lo pisé). El freno antes de publicar NO está puesto en esta máquina: revisá los permisos de $GIT_HOOKS_DIR y volvé a correr el instalador"
-      elif cp "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST" 2>/dev/null && chmod +x "$PUSH_HOOK_DST" 2>/dev/null && [[ -f "$PUSH_HOOK_DST" ]] && cmp -s "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST"; then
+      elif replace_hook_file "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST" && [[ -f "$PUSH_HOOK_DST" ]] && cmp -s "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST"; then
         echo "✓ pre-push global de git instalado ($PUSH_HOOK_DST) — el freno antes de publicar corre en cualquier clon del arnés"
       else
         echo "✗ NO pude instalar el pre-push global de git ($PUSH_HOOK_DST): el freno antes de publicar NO está puesto en esta máquina"

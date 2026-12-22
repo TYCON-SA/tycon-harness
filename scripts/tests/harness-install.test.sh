@@ -1626,6 +1626,26 @@ if suite_part 1 && corre T79; then
     chmod 755 "$GH_DIR/cerrada"
     gh_warned "es otra que no se deja leer" "$GH_DIR/cerrada" "apunta a OTRA carpeta" "NO corren"
   fi
+
+  # T-2023: el instalador cambia cada gancho global de una sola vez (un temporal en la misma carpeta, renombrado encima),
+  # así un git que lo corre mientras tanto no lee uno a medio escribir. La señal: un enlace duro a la versión vieja sigue
+  # con el texto viejo (escrito encima del vivo, cambiaría también); el nuevo queda ejecutable; no queda ningún temporal.
+  gh_set "$OURS"; gh_old_ok=1
+  for gh_hook in pre-commit post-commit prepare-commit-msg pre-push; do
+    printf '#!/bin/sh\n# git-%s-global.sh (versión vieja, laboratorio)\n' "$gh_hook" > "$OURS/$gh_hook" \
+      && ln -f "$OURS/$gh_hook" "$GH_DIR/$gh_hook.vieja" || gh_old_ok=0
+  done
+  gh_run
+  gh_bad=""
+  for gh_hook in pre-commit post-commit prepare-commit-msg pre-push; do
+    grep -q 'versión vieja, laboratorio' "$GH_DIR/$gh_hook.vieja" 2>/dev/null || gh_bad="$gh_bad $gh_hook:escrito-encima"
+    { grep -q "git-$gh_hook-global.sh" "$OURS/$gh_hook" && ! grep -q 'versión vieja, laboratorio' "$OURS/$gh_hook" && [ -x "$OURS/$gh_hook" ]; } \
+      || gh_bad="$gh_bad $gh_hook:sin-cambiar"
+  done
+  gh_tmp="$(ls -A "$OURS" | grep -c '\.tmp\.' || true)"
+  [ "$RC" = 0 ] && [ "$gh_old_ok" = 1 ] && [ -z "$gh_bad" ] && [ "$gh_tmp" = 0 ] \
+    && ok "T79 cada gancho global se cambia de una sola vez: la versión vieja queda entera, la nueva ejecutable y sin temporales" \
+    || mal "T79 cambiar los ganchos de una sola vez (rc $RC, armado $gh_old_ok, temporales $gh_tmp):$gh_bad"
   fi
 fi
 
