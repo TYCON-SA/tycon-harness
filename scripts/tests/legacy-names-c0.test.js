@@ -28,6 +28,7 @@ const SPANISH = path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js');
 const MAP = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const STORY = path.join(RAIZ, 'specs', 'story-8.9-nombres-en-ingles.md');
 const LEGACY = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
+const { isRetired } = require('./lib/kept-shims.js');
 
 const EXEC = /\.(js|mjs|cjs|sh|ps1|py|command)$/;
 const isTest = (f) => /(^|\/)(tests?|__tests__)\/|\.test\./.test(f);
@@ -104,7 +105,8 @@ test('T63 PreC1_CallersMeasuredForEveryMove — los llamadores de afuera medidos
     'scripts/publishing/third-party-coverage.js', 'scripts/nightly/dependencies', 'scripts/nightly/dependencies/nightly-dependencies.js']) {
     const e = byNew.get(n);
     assert.ok(e, `${n}: tiene entrada`);
-    assert.ok(e.callers.includes('other-repo'), `${n}: lo llama agent-skills (${e.callers.join(', ')})`);
+    // el que ya se retiró no lo llama nadie de afuera: su entrada queda sólo para traducir el nombre
+    if (!isRetired(e)) assert.ok(e.callers.includes('other-repo'), `${n}: lo llama agent-skills (${e.callers.join(', ')})`);
   }
 });
 

@@ -29,16 +29,22 @@ const MAP = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP);
 const SKIP_PUBLIC = !TEAM && 'copia pública: sin el mapa';
 const SHIM_MARK = 'tycon-legacy-shim:';
+const { isKept, shimProblem } = require('./lib/kept-shims.js');
 
 // Los ejecutables renombrados: 30, 15 de ellos en scripts/ci.
 const EXPECTED_FILES = 30;
 const EXPECTED_CI = 14;
+// Los que conservan su reemplazo: 13 guiones de scripts/ci y el tablero.
+const EXPECTED_KEPT = 14;
+const EXPECTED_KEPT_CI = 13;
 
 const entries = () => (TEAM ? JSON.parse(fs.readFileSync(MAP, 'utf8')).entries : []);
 const c2Files = () => entries().filter((e) => e.kind === 'file' && e.batch === 'C2' && (e.repo || 'arnes') === 'arnes'
   && !/^scripts\/tests\//.test(e.old));
 // los que viajan en el artefacto arnes-ci: el viejo y el nuevo en scripts/ci (el que se mudó a su conector no viaja ahí)
 const c2Ci = () => c2Files().filter((e) => e.old.startsWith('scripts/ci/') && e.new.startsWith('scripts/ci/'));
+// los que hoy llevan reemplazo en el artefacto: los que quedan, siempre; los demás, hasta que se retiran
+const c2CiShims = () => c2Ci().filter((e) => fs.existsSync(path.join(RAIZ, e.old)));
 const isShim = (abs) => fs.existsSync(abs) && fs.readFileSync(abs, 'utf8').split('\n').slice(0, 3).some((l) => l.includes(SHIM_MARK));
 
 function cleanEnv(extra) {
@@ -53,26 +59,26 @@ function artifact() {
   return dir;
 }
 
-test('T39 · BatchC2_AllMoved — los 30 de la tanda están en el mapa y mudados: el nuevo existe, el viejo es su reemplazo', { skip: SKIP_PUBLIC }, () => {
+test('T39 · BatchC2_AllMoved — los 30 de la tanda están en el mapa y mudados: el nuevo existe, y el viejo es su reemplazo o ya se retiró', { skip: SKIP_PUBLIC }, () => {
   const files = c2Files();
   assert.strictEqual(files.length, EXPECTED_FILES, `ejecutables con batch C2 en el mapa: ${files.map((e) => e.old).join(', ')}`);
   assert.strictEqual(c2Ci().length, EXPECTED_CI, 'guiones de scripts/ci con batch C2');
+  assert.strictEqual(files.filter(isKept).length, EXPECTED_KEPT, 'los que conservan su reemplazo');
+  const all = entries();
   for (const e of files) {
     assert.ok(fs.existsSync(path.join(RAIZ, e.new)), `${e.new} no existe`);
-    assert.ok(isShim(path.join(RAIZ, e.old)), `${e.old} no es el reemplazo generado`);
-    const second = fs.readFileSync(path.join(RAIZ, e.old), 'utf8').split('\n').slice(0, 3).join('\n');
-    assert.ok(second.includes(`${SHIM_MARK} ${e.new}`), `${e.old}: el reemplazo no apunta a ${e.new}`);
+    assert.strictEqual(shimProblem(RAIZ, e, all), null);
   }
 });
 
-test('T39a · BatchC2_ArtifactCarriesShims — el artefacto arnes-ci trae, por cada guion renombrado, el nuevo y el reemplazo', { skip: SKIP_PUBLIC }, () => {
+test('T39a · BatchC2_ArtifactCarriesShims — el artefacto arnes-ci trae, por cada guion renombrado, el nuevo, y el reemplazo de los que lo conservan', { skip: SKIP_PUBLIC }, () => {
   const art = artifact();
   try {
-    assert.ok(c2Ci().length > 0, 'la tanda no tiene guiones de scripts/ci');
+    assert.strictEqual(c2Ci().filter(isKept).length, EXPECTED_KEPT_CI, 'guiones de scripts/ci que conservan su reemplazo');
     for (const e of c2Ci()) {
       const rel = (p) => path.posix.relative('scripts/ci', p);
       assert.ok(fs.existsSync(path.join(art, rel(e.new))), `el artefacto no trae ${rel(e.new)}`);
-      assert.ok(isShim(path.join(art, rel(e.old))), `el artefacto no trae el reemplazo ${rel(e.old)}`);
+      if (isKept(e)) assert.ok(isShim(path.join(art, rel(e.old))), `el artefacto no trae el reemplazo ${rel(e.old)}`);
     }
   } finally { fs.rmSync(art, { recursive: true, force: true }); }
 });
@@ -80,9 +86,9 @@ test('T39a · BatchC2_ArtifactCarriesShims — el artefacto arnes-ci trae, por c
 test('T39b · BatchC2_ShimRunsAloneInArtifact — en el artefacto solo, el nombre viejo corre el nuevo con los mismos argumentos y su código', { skip: SKIP_PUBLIC }, () => {
   const art = artifact();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'c2-home-'));
-  assert.strictEqual(c2Ci().length, EXPECTED_CI, 'guiones de scripts/ci con batch C2 (sin ellos no hay nada que correr)');
+  assert.strictEqual(c2CiShims().filter(isKept).length, EXPECTED_KEPT_CI, 'guiones de scripts/ci con reemplazo (sin ellos no hay nada que correr)');
   try {
-    for (const e of c2Ci()) {
+    for (const e of c2CiShims()) {
       const rel = (p) => path.posix.relative('scripts/ci', p);
       const target = path.join(art, rel(e.new));
       // el guion nuevo, cambiado por un doble que dice qué recibió y sale con un código propio
@@ -130,7 +136,8 @@ test('T39d · BatchC2_GuidesShowNewName — ninguna guía ni el README nombra un
   const list = found.findings;
   assert.ok(Array.isArray(list), `--stale-mentions --json sin «findings»: ${r.stdout.slice(0, 200)}`);
   // --stale-mentions sólo marca lo ya mudado: si nada está mudado, «nada que marcar» no dice nada
-  assert.strictEqual(c2Files().filter((e) => isShim(path.join(RAIZ, e.old))).length, EXPECTED_FILES, 'la tanda no está mudada');
+  const all = entries();
+  assert.deepStrictEqual(c2Files().filter((e) => !fs.existsSync(path.join(RAIZ, e.new)) || shimProblem(RAIZ, e, all)), [], 'la tanda no está mudada');
   const olds = new Set(c2Files().map((e) => e.old));
   const bases = new Set(c2Files().map((e) => path.posix.basename(e.old)));
   // cada hallazgo trae su archivo en `rel` (la forma de --stale-mentions): si el campo cambiara de nombre, este filtro
