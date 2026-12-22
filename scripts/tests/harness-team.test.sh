@@ -51,6 +51,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+source "$RAIZ/scripts/tests/lib/native-path.sh"
 export TYCON_UPDATE_APPLY=auto
 # el arranque corre en el lugar: desprendido, si tarda más de 20 s sigue de fondo con el candado y el comando siguiente sale 3
 export TYCON_STARTUP_DETACH=0
@@ -78,6 +79,10 @@ ESTADO() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"; }
 estado() { j "$(ESTADO)" "$1"; }
 TYCON_DIR() { printf '%s' "$LAB_HOME/.tycon"; }
 NEW() { printf '%s' "$LAB_HOME/.tycon/harness"; }
+# Una ruta del laboratorio como la dice el programa, y lo que el programa dice, con las rutas en esa misma forma: en Windows
+# acá una ruta es `/tmp/…` y el programa escribe `C:\…` (las dos quedan `C:/…`). En Mac y Linux, tal cual.
+said_path() { printf '%s%s' "$(native_path "$LAB_HOME")" "${1#"$LAB_HOME"}"; } # <ruta adentro de LAB_HOME>
+said() { printf '%s\n' "$1" | slash_text; }
 pedidos() { local n; n="$(grep -c -- "$1" "$LAB_RELEASE_LOG" 2>/dev/null)"; printf '%s' "${n:-0}"; }
 explain_key() { # explain_key <árbol> <sección> <clave> → «valor origen»
   node "$1/scripts/lib/tycon-config.js" explain --json 2>/dev/null | python3 -c '
@@ -114,7 +119,7 @@ if corre T7; then
   [ "$(harness_lab_home_hash)" = "$H0" ] && ok "--dry-run no escribió nada" || mal "--dry-run escribió"
   instala_team
   [ "$INSTALL_RC" = 0 ] && ok "install --version latest --team sale 0" || mal "install --team salió $INSTALL_RC: $INSTALL_OUT"
-  case "$INSTALL_OUT" in *"capa del equipo $LAB_TEAM @ "*"apilada en $(NEW)"*) ok "la salida cuenta la capa apilada" ;; *) mal "la salida no cuenta la capa: $INSTALL_OUT" ;; esac
+  case "$(said "$INSTALL_OUT")" in *"capa del equipo $LAB_TEAM @ "*"apilada en $(said_path "$(NEW)")"*) ok "la salida cuenta la capa apilada" ;; *) mal "la salida no cuenta la capa: $INSTALL_OUT" ;; esac
   [ -f "$(NEW)/perfil-equipo.json" ] && [ -f "$(NEW)/scripts/metrics/corridas-buzon.json" ] && [ -f "$(NEW)/.tycon-team.json" ] && ok "los dos archivos de la capa y .tycon-team.json están en ~/.tycon/harness" || mal "falta algo de la capa: $(ls -a "$(NEW)" 2>/dev/null | tr '\n' ' ')"
   cmp -s "$(NEW)/perfil-equipo.json" "$LAB_AUTHOR_TEAM/perfil-equipo.json" && ok "el perfil apilado es byte a byte el del repo del equipo" || mal "el perfil apilado difiere del repo del equipo"
   case "$(explain_key "$(NEW)" ado org)" in *acme*" perfil") ok "explain: ado.org del equipo con origen perfil" ;; *) mal "explain ado.org: $(explain_key "$(NEW)" ado org)" ;; esac
@@ -859,7 +864,7 @@ if corre T12; then
   printf '{ "integrations": { "engram": false } }\n' > "$(TYCON_DIR)/previous/perfil-equipo.json"
   OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ ! -d "$(NEW)" ] && ok "uninstall --yes sale 0 y quita harness/" || mal "uninstall: rc $RC $OUT"
-  case "$OUT" in *"deja:"*"$(TYCON_DIR)/team"*) ok "la línea «deja» nombra ~/.tycon/team" ;; *) mal "no nombra ~/.tycon/team: $OUT" ;; esac
+  case "$(said "$OUT")" in *"deja:"*"$(said_path "$(TYCON_DIR)")/team"*) ok "la línea «deja» nombra ~/.tycon/team" ;; *) mal "no nombra ~/.tycon/team: $OUT" ;; esac
   [ -d "$(TYCON_DIR)/team" ] && ok "~/.tycon/team quedó" || mal "~/.tycon/team se borró"
   KEPT="$(ls -d "$(TYCON_DIR)"/team/kept-* 2>/dev/null | head -n 1)"
   [ -n "$KEPT" ] && [ "$(cat "$KEPT/harness/perfil-equipo.json" 2>/dev/null)" = '{ "integrations": { "engram": true, "nightly": true } }' ] && [ "$(cat "$KEPT/previous/perfil-equipo.json" 2>/dev/null)" = '{ "integrations": { "engram": false } }' ] && ok "los dos editados quedaron en $(basename "${KEPT:-kept}")/{harness,previous}/ sin pisarse" || mal "lo editado no se conservó: $(ls -R "$(TYCON_DIR)/team" 2>/dev/null | tr '\n' ' ')"
@@ -882,7 +887,7 @@ if corre T12; then
   printf '{ "integrations": { "engram": true, "nightly": false } }\n' > "$(NEW)/perfil-equipo.json"
   rm -rf "$(TYCON_DIR)/team"; printf 'no soy una carpeta\n' > "$(TYCON_DIR)/team"
   OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
-  case "$OUT" in *"no pude conservar"*"$(NEW)"*"sin quitar"*) ok "sin poder copiar lo editado, uninstall lo dice y nombra el árbol que deja" ;; *) mal "no lo dice: $OUT" ;; esac
+  case "$(said "$OUT")" in *"no pude conservar"*"$(said_path "$(NEW)")"*"sin quitar"*) ok "sin poder copiar lo editado, uninstall lo dice y nombra el árbol que deja" ;; *) mal "no lo dice: $OUT" ;; esac
   [ "$(cat "$(NEW)/perfil-equipo.json" 2>/dev/null)" = '{ "integrations": { "engram": true, "nightly": false } }' ] && ok "…y el editado sigue en harness/ (no se borró)" || mal "el editado se perdió"
   rm -f "$(TYCON_DIR)/team"
   # rollback a una versión SIN capa: queda el repo sin commit
@@ -901,8 +906,8 @@ if corre T12; then
   harness_lab_release_fresh_home
   OUT="$(harness install --version latest --profile full --yes 2>&1)"
   OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
-  case "$OUT" in *"deja: $(TYCON_DIR)/config.json (el permiso de GitHub) y $(TYCON_DIR)/third-party (la caché de skills de terceros) — borralos a mano si no los querés"*) ok "sin capa: la línea «deja» de hoy" ;; *) mal "sin capa, la línea «deja» cambió: $OUT" ;; esac
-  case "$OUT" in *"/team"*|*"kept-"*) mal "sin capa nombra la capa: $OUT" ;; *) ok "sin capa: nada de la capa en la salida" ;; esac
+  case "$(said "$OUT")" in *"deja: $(said_path "$(TYCON_DIR)")/config.json (el permiso de GitHub) y $(said_path "$(TYCON_DIR)")/third-party (la caché de skills de terceros) — borralos a mano si no los querés"*) ok "sin capa: la línea «deja» de hoy" ;; *) mal "sin capa, la línea «deja» cambió: $OUT" ;; esac
+  case "$(said "$OUT")" in *"/team"*|*"kept-"*) mal "sin capa nombra la capa: $OUT" ;; *) ok "sin capa: nada de la capa en la salida" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
@@ -983,7 +988,7 @@ if corre T33; then
   mkdir -p "$LAB_HOME/.claude/.tycon-pipeline"
   printf '{ "lab": true }\n' > "$LAB_HOME/${OLD_STATE#\~/}"; rm -f "$LAB_HOME/${NEW_STATE#\~/}"
   INTERNO="$(sondas "$REF_T33")"; MAQUINA="$(sondas "$(NEW)")"
-  case "$INTERNO" in "2026-01-02"*"igual al nuevo"*"$LAB_HOME/${OLD_STATE#\~/}") ok "el interno traduce los tres (la referencia)" ;; *) mal "la referencia del interno no es la esperada: $INTERNO" ;; esac
+  case "$(said "$INTERNO")" in "2026-01-02"*"igual al nuevo"*"$(said_path "$LAB_HOME")/${OLD_STATE#\~/}") ok "el interno traduce los tres (la referencia)" ;; *) mal "la referencia del interno no es la esperada: $INTERNO" ;; esac
   [ "$MAQUINA" = "$INTERNO" ] && ok "la máquina con el mapa en la capa se comporta como el interno" || mal "la máquina difiere del interno:
 $MAQUINA
 --- interno:
@@ -997,7 +1002,7 @@ $INTERNO"
   SIN="$(sondas "$(NEW)")"
   # el control tiene que fallar por lo que mide, no por un error de la sonda: la variable vieja
   # no se lee (undefined), el estado se busca en su nombre nuevo, y ninguna traza de Node en la salida
-  case "$SIN" in "undefined"*"subcomando viejo: distinto"*"$LAB_HOME/${NEW_STATE#\~/}") ok "(control) sin el mapa la máquina ya no traduce los nombres viejos" ;; *) mal "(control) sin el mapa no da lo esperado: $SIN" ;; esac
+  case "$(said "$SIN")" in "undefined"*"subcomando viejo: distinto"*"$(said_path "$LAB_HOME")/${NEW_STATE#\~/}") ok "(control) sin el mapa la máquina ya no traduce los nombres viejos" ;; *) mal "(control) sin el mapa no da lo esperado: $SIN" ;; esac
   case "$SIN" in *"at Module."*|*"node:internal"*|*"Error: Cannot find module"*) mal "(control) la sonda tiró: $SIN" ;; *) ok "(control) …sin trazas de error en las sondas" ;; esac
   case "$SIN" in *"subcomando viejo: distinto"*) ok "(control) …el subcomando viejo deja de andar" ;; *) mal "(control) el subcomando viejo sigue: $SIN" ;; esac
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null

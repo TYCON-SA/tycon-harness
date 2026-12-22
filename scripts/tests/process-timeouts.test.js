@@ -47,7 +47,6 @@ const PENDIENTES = {
   'scripts/ci/check-publishable-tree.js': 1,
   'scripts/ci/check-test-machine-paths.js': 1,
   'scripts/ci/check-trigger-without-docs.js': 6,
-  'scripts/ci/control-size.js': 1,
   'scripts/ci/core-pack-names.js': 1,
   'scripts/ci/harness-tree.js': 1,
   'scripts/ci/integration-guide-pairs.js': 1,

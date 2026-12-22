@@ -64,12 +64,20 @@ function todas(ctx, ruta, de = (v) => v) {
  * trae el número de su grupo (`check_suite.id`): de qué vuelta es lo dicen las corridas de la punta, que se leen sólo si
  * hay un rojo. Entre ellas está la vuelta nueva que todavía no creó ningún control. Si no se pueden leer, no se sabe cuál
  * es la más nueva: quedan todos.
+ * Con `sinLasDeMano` tampoco quedan los de una corrida lanzada a mano (`workflow_dispatch`), en rojo, en verde o en curso:
+ * GitHub no la cuenta en el estado del pedido. Ahí las corridas se leen siempre; si no se pueden leer, también quedan todos.
  */
-function sinRunsViejos(ctx, repo, runs) {
-  const conPunta = runs.find((c) => c && c.head_sha);
-  if (!conPunta || !runs.some((c) => c && esRojo(c))) return runs;
-  const l = todas(ctx, `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(conPunta.head_sha)}`, (v) => v && v.workflow_runs);
-  if (l.problem) return runs;
+function sinRunsViejos(ctx, repo, todos, { sinLasDeMano = false } = {}) {
+  const conPunta = todos.find((c) => c && c.head_sha);
+  const hayRojo = (lista) => lista.some((c) => c && esRojo(c));
+  if (!conPunta || !(sinLasDeMano || hayRojo(todos))) return todos;
+  const leidas = todas(ctx, `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(conPunta.head_sha)}`, (v) => v && v.workflow_runs);
+  if (leidas.problem) return todos;
+  const deMano = (w) => Boolean(sinLasDeMano && w && w.event === 'workflow_dispatch');
+  const gruposDeMano = new Set(leidas.value.filter((w) => deMano(w) && w.check_suite_id).map((w) => w.check_suite_id));
+  const runs = todos.filter((c) => !(c && c.check_suite && gruposDeMano.has(c.check_suite.id)));
+  if (!hayRojo(runs)) return runs;
+  const l = { value: leidas.value.filter((w) => !deMano(w)) };
   const nodo = (c, w) => ({ __typename: 'CheckRun', name: c.name, status: c.status, conclusion: c.conclusion, startedAt: c.started_at, run: c, checkSuite: {
     app: c.app, ...(w ? { status: w.status, conclusion: w.conclusion, workflowRun: { databaseId: w.id, event: w.event, createdAt: w.created_at, startedAt: w.run_started_at, workflow: { name: w.path } } } : {}) } });
   const grupo = (c) => (c && c.check_suite ? c.check_suite.id : null);
@@ -87,10 +95,10 @@ function sinRunsViejos(ctx, repo, runs) {
  * estados —Azure Pipelines por OAuth, Jenkins— no aparece en los check-runs). De cada contexto vale su estado más nuevo
  * por fecha (y por id, a igual fecha) cuando todos la traen; si no, el orden en que GitHub los da, del más nuevo al más viejo. Los
  * check-runs vienen de a uno por nombre dentro de cada vuelta (`filter=latest`, lo de fábrica de la API), y los de una
- * vuelta vieja no cuentan (`sinRunsViejos`). Cada estado se ve como un check-run: `{ name, status, conclusion }`. Si
+ * vuelta vieja no cuentan (`sinRunsViejos`, que recibe `opciones`). Cada estado se ve como un check-run: `{ name, status, conclusion }`. Si
  * alguna de las dos no se pudo leer es un «no»: lo que no se leyó nunca es verde.
  */
-function controles(ctx, repo, sha) {
+function controles(ctx, repo, sha, opciones) {
   const runs = todas(ctx, `repos/${repo}/commits/${sha}/check-runs`, (v) => v && v.check_runs);
   if (runs.problem) return runs;
   const estados = todas(ctx, `repos/${repo}/commits/${sha}/statuses`);
@@ -110,7 +118,7 @@ function controles(ctx, repo, sha) {
       ? { name: s.context, status: 'in_progress', conclusion: null }
       : { name: s.context, status: 'completed', conclusion: s.state === 'success' ? 'success' : (s.state === 'error' ? 'error' : 'failure') });
   }
-  return { value: [...sinRunsViejos(ctx, repo, runs.value), ...comoRun] };
+  return { value: [...sinRunsViejos(ctx, repo, runs.value, opciones), ...comoRun] };
 }
 
 /** El freno de publicación sobre el pedido, antes de que salga: null si pasa, o el «no». */
@@ -217,11 +225,18 @@ async function abrirPedido(args, ctx) {
   }
 }
 
-/** Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. */
+/**
+ * Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. Una corrida
+ * lanzada a mano no cuenta (`sinRunsViejos`). Las corridas se leen sólo si hay un control en curso: la lista pregunta por
+ * cada pedido abierto. Si no se pueden leer es true, como si ninguna fuera a mano: con null, el freno que la lee no
+ * contaría el pedido. Van sólo los que están en curso: sin ningún rojo, ahí no se saca una vuelta vieja que todavía corre.
+ */
 function corriendo(ctx, repo, sha) {
   if (!sha) return null;
   const c = controles(ctx, repo, sha);
-  return c.problem ? null : c.value.some((x) => x && x.status !== 'completed');
+  if (c.problem) return null;
+  const enCurso = c.value.filter((x) => x && x.status !== 'completed');
+  return enCurso.length > 0 && sinRunsViejos(ctx, repo, enCurso, { sinLasDeMano: true }).length > 0;
 }
 
 /**

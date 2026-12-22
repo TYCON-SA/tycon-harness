@@ -72,13 +72,16 @@ if (plugin) m.third_party.push({ target: "skills/acme-docs", origin, commit, lic
   license_source: "LICENSE.txt de la carpeta", copyright: "(c) AcmeCorp", install: "official-plugin", plugin: "acme-docs@acme-marketplace", used_by: [], why: "propietaria de prueba" });
 require("fs").writeFileSync(file, JSON.stringify(m, null, 2));' "$@"
 }
-# el paso, como lo corre el instalador: HOME de laboratorio, red bloqueada salvo lo que el caso pida
+# el paso, como lo corre el instalador: HOME de laboratorio, red bloqueada salvo lo que el caso pida. La casa va también
+# como USERPROFILE: en Windows node toma de ahí la carpeta personal, y sin ella el estado caería en la casa real.
 step() { # step <home> <repo> <manifest> [VAR=valor...]
   local h="$1" r="$2" m="$3"; shift 3
-  env -i HOME="$h" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
+  env -i HOME="$h" USERPROFILE="$h" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@" node "$STEP" --repo "$r" --manifest "$m"
 }
 mkdir -p "$BASE/tmp"
+# enlace a una carpeta, creado por node (en Windows, una unión de carpetas): el `ln -s` del bash de Git copia la carpeta
+link_dir() { node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.platform === "win32" ? "junction" : "dir")' "$1" "$2"; }
 
 # ── el origen: AcmeCorp publica su skill con dos archivos de desarrollo que agent-skills nunca tuvo ─────────────────
 O="$BASE/origin-work"; g init -q -b main "$O"
@@ -285,17 +288,24 @@ else bad "T18: 1=[$o1] 2=[$o2] 3=[$o3] 4=[$o4]"; fi
 
 # ═══ Regresiones ═══════════════════════════════════════════════════════════════════════════════════════════════════
 # A · una skill rota en el disco no deja sin restituir a las demás, y el aviso la nombra
+# Negar la escritura de la carpeta pasa por no-access.js: `chmod 555` no frena en Windows, y donde negarla tampoco frena
+# (root, o el administrador con el privilegio de respaldo de la máquina de Windows de GitHub) el caso no se mide.
+NA="$TCG/scripts/tests/lib/no-access.js"
+if ! node "$NA" frenan >/dev/null 2>&1; then
+  echo "⏭️  adv-A carpeta sin permiso en una skill: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+else
 H="$BASE/hA"; mkdir -p "$H"; R="$BASE/rA"; with_history "$R"; M="$BASE/mA.json"; EXTRA_TREE="$TX" manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
 step "$H" "$R" "$M" >/dev/null 2>&1
-rm -f "$R/skills/acme-helper/ref/a.md"; chmod 555 "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
+rm -f "$R/skills/acme-helper/ref/a.md"; node "$NA" sin-escritura "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-chmod 755 "$R/skills/acme-helper/ref"
+node "$NA" devolver "$R/skills/acme-helper/ref" 755
 if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-extra")" = "$TX" ] && grep -q 'skills/acme-helper' <<<"$out" && grep -q 'ref/a.md' <<<"$out"; then
   ok "adv-A una carpeta sin permiso en una skill no frena a la siguiente, y el aviso nombra skill y archivo"
 else bad "adv-A (rc=$rc): $out"; fi
+fi
 # B · el paso no escribe a través de un enlace simbólico del disco (la carpeta de la skill enlazada a otro checkout)
 H="$BASE/hB"; mkdir -p "$H" "$BASE/otro-checkout"; R="$BASE/rB"; with_history "$R"; M="$BASE/mB.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
-ln -s "$BASE/otro-checkout" "$R/skills/acme-helper"
+link_dir "$BASE/otro-checkout" "$R/skills/acme-helper"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$(ls -A "$BASE/otro-checkout")" ] && grep -q 'enlace' <<<"$out"; then
   ok "adv-B con la carpeta de la skill enlazada a otro lado, no escribe nada ahí y lo dice"
@@ -331,7 +341,7 @@ else bad "adv-H (rc=$rc): $out"; fi
 # I · --check con el retiro pendiente dice lo que falta aunque el aviso del día ya haya salido
 H="$BASE/hI"; mkdir -p "$H"; R="$BASE/rI"; without_history "$R"; M="$BASE/mI.json"; manifest "$M" pending "$UNREACHABLE" "$C1" "$T1"
 step "$H" "$R" "$M" >/dev/null 2>&1
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'faltan' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out"; then ok "adv-I --check nombra lo que falta aunque el aviso diario ya haya salido"
 else bad "adv-I (rc=$rc): $out"; fi
 
@@ -339,7 +349,7 @@ else bad "adv-I (rc=$rc): $out"; fi
 H="$BASE/hJ"; mkdir -p "$H"; R="$BASE/rJ"; without_history "$R"; M="$BASE/mJ.json"; manifest "$M" pending "$UNREACHABLE" "$C1" "$T1"
 mkdir -p "$R/skills/acme-helper"; printf 'otra cosa\n' > "$R/skills/acme-helper/SKILL.md"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-out2="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
+out2="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
 if [ "$rc" -eq 0 ] && grep -q 'skills/acme-helper' <<<"$out" && grep -q 'no puedo verificar' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out2"; then
   ok "rev-J un destino con otro contenido y sin su árbol en la historia se nombra (en el arranque y en --check), no se saltea callado"
 else bad "rev-J (rc=$rc): [$out] [$out2]"; fi
@@ -351,7 +361,7 @@ H="$BASE/hK"; mkdir -p "$H"; R="$BASE/rK"; without_history "$R"; M="$BASE/mK.jso
 step "$H" "$R" "$M" >/dev/null 2>&1
 printf 'la pisó otro instalador\n' > "$R/skills/acme-helper/SKILL.md"
 out="$(step "$H" "$R" "$M" 2>&1)"
-out2="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out2="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'modificado localmente' <<<"$out" && grep -q 'modificado localmente' <<<"$out2" && grep -q 'SKILL.md' <<<"$out2"; then
   ok "K --check nombra lo modificado localmente aunque el arranque ya haya dado el aviso del día"
 else bad "K (rc=$rc): [$out] [$out2]"; fi
@@ -426,7 +436,7 @@ if [ "$u0" -gt 0 ] && [ "$(unmerged "$R")" = "$u0" ] && grep -q 'no los trae a t
 else bad "T28 stash ajeno (conflictos ${u0} → $(unmerged "$R")): $out"; fi
 # --check no escribe, y git rm --cached que falla (el índice tomado por otro git) deja todo como estaba
 R="$BASE/r28f"; retired_du "$R"; u0="$(unmerged "$R")"; mkdir -p "$BASE/h28f"
-out="$(env -i HOME="$BASE/h28f" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
+out="$(env -i HOME="$BASE/h28f" USERPROFILE="$BASE/h28f" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
 touch "$R/.git/index.lock"; out2="$(step "$BASE/h28f" "$R" "$M" 2>&1)"; rm -f "$R/.git/index.lock"
 if [ "$u0" -gt 0 ] && [ "$(unmerged "$R")" = "$u0" ] && grep -q -- '--check no escribe' <<<"$out" && grep -q 'rm --cached falló' <<<"$out2" \
    && [ "$(cat "$R/skills/acme-helper/SKILL.md")" = 'lo cambió un BMAD más nuevo' ]; then
@@ -470,7 +480,7 @@ else bad "T28 destrabe con carpeta con espacio (comando [$cmd] rc=$rcc, conflict
 # ═══ retiro hecho, sin historia ni estado: --check nombra una carpeta a medias, no sólo la que falta entera ═══════
 H="$BASE/hB1"; mkdir -p "$H"; R="$BASE/rB1"; without_history "$R"; M1="$BASE/mB1.json"; manifest "$M1" done "$UNREACHABLE" "$C1" "$T1"
 mkdir -p "$R/skills/acme-helper"; printf 'name: acme-helper\n' > "$R/skills/acme-helper/SKILL.md"
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M1" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M1" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'faltan' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out"; then
   ok "adv-B1 --check con el retiro hecho nombra una skill a medias que no está en la historia local"
 else bad "adv-B1 (rc=$rc): $out"; fi
@@ -499,13 +509,13 @@ if [ "$rc" -eq 0 ] && [ -f "$R/scripts/tool.txt" ] && [ "$(tree_of "$R/skills/ac
    && grep -q 'desde la historia local' <<<"$out" && ! grep -qi 'no pude preguntar' <<<"$out"; then
   ok "T26 un clon nuevo del repo unido, red caída: restituido desde la historia unida, en skills/ de la misma raíz"
 else bad "T26 clon nuevo del repo unido (rc=$rc, árbol $(tree_of "$R/skills/acme-helper" 2>/dev/null)): $out"; fi
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "T26 --check sobre ese clon, ya restituido: no falta nada"
 else bad "T26 --check tras restituir (rc=$rc): $out"; fi
 
 # Contrato C11: la llamada de los instaladores (`--repo "$HOME/.claude/agent-skills"`) sigue valiendo cuando esa ruta es
 # un ENLACE al clon unido…
-H="$BASE/h26b"; mkdir -p "$H/.claude"; R="$BASE/r26b"; unified_clone "$R"; ln -s "$R" "$H/.claude/agent-skills"
+H="$BASE/h26b"; mkdir -p "$H/.claude"; R="$BASE/r26b"; unified_clone "$R"; link_dir "$R" "$H/.claude/agent-skills"
 out="$(step "$H" "$H/.claude/agent-skills" "$M" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ] && ! grep -qiE 'enlace|no pude preguntar|no es un clon' <<<"$out"; then
   ok "T26 C11 --repo <HOME>/.claude/agent-skills como enlace al clon unido: restituye en el clon, sin red"
@@ -519,7 +529,7 @@ if [ "$rc" -eq 0 ] && [ -f "$R/scripts/tool.txt" ] && [ "$(tree_of "$R/skills/ac
   ok "T26 C11 el clon viejo re-apuntado al repo unido: restituye igual, sin red"
 else bad "T26 C11 clon viejo re-apuntado (rc=$rc, árbol $(tree_of "$R/skills/acme-helper" 2>/dev/null)): $out"; fi
 # El mismo clon por sus dos rutas (el enlace y la real) es UN repo para el cerrojo: dos pasos a la vez no escriben los dos
-H="$BASE/h26d"; mkdir -p "$H/.claude"; R="$BASE/r26d"; unified_clone "$R"; ln -s "$R" "$H/.claude/agent-skills"
+H="$BASE/h26d"; mkdir -p "$H/.claude"; R="$BASE/r26d"; unified_clone "$R"; link_dir "$R" "$H/.claude/agent-skills"
 step "$H" "$H/.claude/agent-skills" "$M" TYCON_THIRD_PARTY_TEST_DELAY_MS=300 > "$BASE/t26a.out" 2>&1 &
 PA=$!; sleep 0.3
 step "$H" "$R" "$M" TYCON_THIRD_PARTY_TEST_DELAY_MS=300 > "$BASE/t26b.out" 2>&1; rcb=$?
@@ -534,7 +544,7 @@ without_history "$H/.claude/agent-skills"; mkdir -p "$H/.claude/agent-skills/ski
 printf '#!/bin/sh\nexit 0\n' > "$BASE/fake/launchctl"; chmod +x "$BASE/fake/launchctl"
 instalar() { # stderr descartado, como la línea de arranque
   # TYCON_PARITY_BENCH_DIR: el chequeo de paridad que el instalador lanza de fondo dejaría su reporte en .bench/ del árbol
-  env -i HOME="$H" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
+  env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
     TYCON_PROFILE=0 TYCON_PARITY_BENCH_DIR="$BASE/parity-bench" TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_GUI_ENV=1 \
     TYCON_NO_SQLITE_CHECK=1 TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 \
     TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 \

@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { fakeTool } = require('./lib/fake-tool.js');
+const { shellPath } = require('./lib/shell-path.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PRE_COMMIT = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-pre-commit.js');
@@ -20,7 +22,8 @@ const CORTE_MS = 25000;
 
 function lab(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reloj-frenos-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // con reintentos: en Windows, un proceso recién cortado suelta la carpeta un instante después
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const casa = path.join(dir, 'casa');
   const estado = path.join(casa, '.claude', '.tycon-pipeline');
   fs.mkdirSync(estado, { recursive: true });
@@ -43,33 +46,40 @@ function lab(t) {
 /** Un `git` (y `gh`, `az`) que se duerme: lo que deja trabado a un freno que les pregunta. */
 function binTrabado(dir) {
   const bin = path.join(dir, 'bin-trabado');
-  fs.mkdirSync(bin, { recursive: true });
+  const pids = path.join(bin, 'pids');
   // cada uno anota su número de proceso y se duerme con un hijo propio (`sleep`): lo que el reloj tiene que cortar al
-  // frenar es el árbol entero
-  for (const p of ['git', 'gh', 'az']) {
-    fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho $$ >> "${path.join(bin, 'pids')}"\nsleep 60 &\necho $! >> "${path.join(bin, 'pids')}"\nwait\n`);
-    fs.chmodSync(path.join(bin, p), 0o755);
-  }
+  // frenar es el árbol entero. En Windows lo hace un guion de node: los números que da el bash de Git no son los de Windows,
+  // y `vivos` los daría por terminados sin mirarlos
+  const cuerpo = process.platform === 'win32'
+    ? `#!/usr/bin/env node
+const hijo = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true });
+require('fs').appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n' + hijo.pid + '\\n');
+setTimeout(() => {}, 60000);
+`
+    : `#!/bin/sh\necho $$ >> "${pids}"\nsleep 60 &\necho $! >> "${pids}"\nwait\n`;
+  for (const p of ['git', 'gh', 'az']) fakeTool(bin, p, cuerpo);
   return `${bin}${path.delimiter}${process.env.PATH}`;
 }
 
 /**
  * Los procesos que lanzó el git falso y siguen vivos. Un proceso recién cortado puede quedar un instante como zombi (en
  * Linux, hasta que el proceso que lo heredó lo recoge): ya no corre, pero `kill(pid, 0)` lo sigue viendo. No cuenta como
- * vivo, y se espera hasta 2 s a que los demás terminen de irse antes de decir que quedan.
+ * vivo, y se espera hasta 2 s a que los demás terminen de irse antes de decir que quedan. Si ninguno anotó su número
+ * todavía, también se espera: uno cortado antes de anotarse no aparece, y uno que siguió vivo se anota en ese rato.
  */
 function vivos(dir) {
-  let pids = [];
-  try { pids = fs.readFileSync(path.join(dir, 'bin-trabado', 'pids'), 'utf8').split('\n').filter(Boolean).map(Number); } catch (_) { return []; }
+  const anotados = () => {
+    try { return fs.readFileSync(path.join(dir, 'bin-trabado', 'pids'), 'utf8').split('\n').filter(Boolean).map(Number); } catch (_) { return []; }
+  };
   const zombi = (pid) => { try { return /^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (_) { return false; } };
   const corre = (pid) => { try { process.kill(pid, 0); } catch (_) { return false; } return !zombi(pid); };
   const hasta = Date.now() + 2000;
-  let quedan = pids.filter(corre);
-  while (quedan.length && Date.now() < hasta) {
+  for (;;) {
+    const pids = anotados();
+    const quedan = pids.filter(corre);
+    if ((pids.length && !quedan.length) || Date.now() >= hasta) return quedan;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    quedan = quedan.filter(corre);
   }
-  return quedan;
 }
 
 /**
@@ -150,16 +160,15 @@ function binLento(dir, { pedidos = [], construyen = [], demora = 2, lista = 0 } 
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'lista.json'), JSON.stringify(pedidos.map((n) => ({ pullRequestId: n, title: `pedido ${n}`, sourceRefName: `refs/heads/otra/${n}` }))));
   const politica = (s) => JSON.stringify([{ configuration: { type: { displayName: 'Build' } }, status: s }]);
-  fs.writeFileSync(path.join(bin, 'az'), `#!/bin/sh
+  fakeTool(bin, 'az', `#!/bin/sh
 case " $* " in
   *" policy "*)
     for n in ${construyen.join(' ') || 'ninguno'}; do case " $* " in *" --id $n "*) echo '${politica('running')}'; exit 0;; esac; done
     sleep ${demora}; echo '${politica('approved')}';;
-  *) [ "${lista}" = 0 ] || exec sleep ${lista}; cat "${path.join(bin, 'lista.json')}";;
+  *) [ "${lista}" = 0 ] || exec sleep ${lista}; cat "${shellPath(path.join(bin, 'lista.json'))}";;
 esac
 `);
-  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nexec sleep 60\n');
-  for (const p of ['az', 'gh']) fs.chmodSync(path.join(bin, p), 0o755);
+  fakeTool(bin, 'gh', '#!/bin/sh\nexec sleep 60\n');
   return `${bin}${path.delimiter}${process.env.PATH}`;
 }
 const crearAz = (repo) => `az repos pr create --org https://dev.azure.com/acme --project p --repository ${repo} --source-branch feat/x --target-branch main --title t`;

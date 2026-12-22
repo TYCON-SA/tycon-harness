@@ -159,18 +159,21 @@ test('T6 GateRead_LeerEnBash_ComoConSubstitucion — `_tg_leer` deja cada valor 
   assert.ok(def, 'test-gate.sh define _tg_leer en una línea');
   // 🔴 mutación: leer sin `-d ''` (por renglón) parte un valor con un salto adentro y corre los demás
   const valores = ['uno', 'con espacios  y\ttab', 'dos\nrenglones', '', '  bordes  ', 'último'];
+  // los valores van adentro del guion, entre comillas simples: en Windows, el bash de Git parte en dos un argumento con un
+  // salto y sin espacios, porque Node no le pone comillas
+  const citados = valores.map((v) => `'${v}'`).join(' ');
   const guion = [
     'set -uo pipefail',
     def[0],
     'f() { local A B C D E F; _tg_leer A B C D E F < <(printf "%s\\0" "$@"); printf "<%s>" "$A" "$B" "$C" "$D" "$E" "$F"; }',
-    'f "$@"',
+    `f ${citados}`,
     // 🔴 mutación: dar por leído lo que no llegó (menos valores que variables, o nada) deja la decisión con un vacío
     'g() { local X=antes Y=antes; if _tg_leer X Y < <(printf "%s\\0" solo); then echo leyo; else echo falta; fi; }',
     'g',
     'h() { local Z; if _tg_leer Z < <(exit 1); then echo leyo; else echo falta; fi; }',
     'h',
   ].join('\n');
-  const r = spawnSync('bash', ['-c', guion, 'bash', ...valores], { encoding: 'utf8' });
+  const r = spawnSync('bash', ['-c', guion], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `${valores.map((v) => `<${v}>`).join('')}falta\nfalta\n`);
 });
