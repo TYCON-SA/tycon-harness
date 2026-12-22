@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-e2e-realness-checker.md
-# source_sha256: c7d56e74d7bb92623c1dcc423ecff9e0ff5781579323e2d792f3e97996701050
+# source_sha256: 3cc3fa12b54da68eb0c7aa6dd2996067779a742e3ada923ec65d5eadca8a523c
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-e2e-realness-checker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-e2e-realness-checker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -127,6 +127,7 @@ Por spec (y, cuando aplica, por `test()` block). **Se cuentan también los helpe
 3. **Orden declarado**: exclusión gana sobre inclusión. `/api/` a secas matchea todo, incluidas las exclusiones — por eso el orden no es opcional: sin él, Claude y Codex pueden leerlo distinto y las dos corridas pasan el banco.
 4. Una intercepción excluida sigue necesitando su comentario inline diciendo por qué ese path no es de negocio (ej. `// auth refresh only`, `// static asset`) — sin el comentario, se reporta como `REAL-W3` (exención sin razón auditable), no como CRITICAL.
 5. **La lista entera**, con su copia exacta en `skills/tycon-pipeline/scripts/lib/simulated-server.js` (la matriz de verificación la usa y una prueba compara las dos): segmentos `auth` `login` `logout` `token` `refresh` `session` `me` `health` `healthz` `ping` `ready` `metrics` `telemetry` `analytics`; prefijos `/assets/` `/static/` `/_next/`; extensiones `.png` `.jpg` `.jpeg` `.gif` `.svg` `.webp` `.ico` `.avif` `.woff` `.woff2` `.ttf` `.otf` `.eot` `.css` `.map`; inclusión `/(api|graphql|rpc)/`.
+6. **El patrón que no es un texto literal** (una variable, una función) cuenta como de negocio, con dos salvedades que la matriz aplica igual. Primera: un nombre que el archivo define **una sola vez, con `const`, fuera de toda función o bloque**, como un texto literal entero (`const PORTAL = '…/portal.html';`), y que no aparece en otro lado que como primer argumento de `route(` o `goto(`, se juzga por ese texto. Segunda: con un patrón que es un nombre que no se puede leer (una variable o un campo), un manejador que sólo lee el pedido o la página del disco y cuyos `route.fulfill({…})` contestan **todos** una página: un objeto sin propagaciones con sólo `status: 200`, el tipo `text/html` (`contentType` o el encabezado `content-type`) y un cuerpo que es un texto que empieza con una etiqueta o un nombre de página (`html`, `marco`, `portal`…), o `path: '….html'`. Eso sirve la página que contiene a la app, no un endpoint: no es finding. Cualquier otra forma (datos, un error, un cuerpo abreviado, una llamada a otra función, un patrón escrito en la llamada) cuenta aunque declare HTML.
 
 ### `REAL-C3` — por qué es PROJECT-gated
 

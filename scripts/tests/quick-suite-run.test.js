@@ -341,6 +341,29 @@ test('QuickSuite_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — no se sella el ver
   assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')), 'una suite que deja algo no se sella como verde');
 });
 
+// 🔴 mutación: medir apenas termina la suite, sin esperar a sus procesos de fondo → la copia que el de fondo borra más
+//    tarde cuenta como resto: verde con la máquina libre, rojo con la máquina cargada (T-1893, como T-1700).
+// el de fondo borra la copia 1,5 s después: más que cualquier medida inmediata, es la máquina cargada, siempre
+const DEFONDO = "setTimeout(() => { require('fs').rmSync(require('path').join(require('os').tmpdir(), 'copia.json'), { force: true }); }, 1500);";
+test('T-1893 QuickSuite_EsperaAlDeFondoDeLaSuite_AntesDeMedir @story-10.33 @ac-2', { skip: SIN_GRUPOS && 'en Windows no se ve el ambiente de los procesos: el corredor no espera' }, () => {
+  const c = armar();
+  const f = path.join(c.watch, 'tests', 'fondo.test.js');
+  // tmp-de-la-maquina: la suite de juguete escribe en SU os.tmpdir(), la carpeta que le da el corredor bajo prueba
+  fs.writeFileSync(f, `'use strict';
+const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
+const { test } = require('node:test');
+test('fondo', () => {
+  fs.writeFileSync(path.join(os.tmpdir(), 'copia.json'), '{}');
+  spawn(process.execPath, ['-e', ${JSON.stringify(DEFONDO)}], { detached: true, stdio: 'ignore' }).unref();
+});
+`);
+  const r = correr(c, [f], maquina(c).env);
+  const log = fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8');
+  assert.strictEqual(r.status, 0, log + r.stderr);
+  assert.doesNotMatch(log, /dejó \d+ entradas/, 'lo que el de fondo borra al terminar no es un resto');
+  assert.match(log, /tests\/fondo\.test\.js: esperé 1 proceso\(s\) de fondo de la suite/);
+});
+
 // 🔴 mutación: sin tope por suite → una colgada traba el arranque; o cortar sólo al hijo directo → su nieto queda.
 test('QuickSuite_TopePorSuite_CortaSuGrupo @story-10.33 @ac-5 — pasado su tope, el grupo entero muere y la suite es roja', { skip: SIN_GRUPOS }, async () => {
   const c = armar();

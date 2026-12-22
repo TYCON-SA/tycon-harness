@@ -6,7 +6,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
 //  - Un nombre de variable se juntaba con todos sus valores del archivo, también los de otro bloque: una prueba que sólo
 //    compara la ruta del registro de aprobaciones frenaba corrida sola, y pasaba por el corredor de pruebas (T-1760).
 //  - Un git que corre después de un `cd` se miraba también en la carpeta de partida, que no es un repo: git fallaba ahí y
-//    el freno frenaba por las dudas (T-1752).
+//    el freno frenaba por las dudas (T-1752). Con dos `cd`, el freno de historias también juzgaba la carpeta de partida
+//    y frenaba por una historia de ahí (T-1887).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -97,6 +98,95 @@ test('T-1752 GitDespuesDeUnCd_DesdeUnaCarpetaSinRepo_NoFrenaPorLaCarpetaDePartid
   assert.notStrictEqual(freno(limpio, `git clone -q ${repo} r && git -C r checkout otra -- .tycon/control-changes.jsonl`), '', 'con -C también');
   // cualquier otro programa antes del git puede crear el repo: sólo `cd` y git que no crea dejan saltar la carpeta
   assert.notStrictEqual(freno(limpio, './armar.sh && cd r && git checkout otra -- .'), '', 'un guion propio antes del git');
+});
+
+// T-1887 GitDespuesDeDosCd_DesdeUnaCarpetaSinRepo_ElFrenoDeHistoriasNoMiraLaCarpetaDePartida
+// 🔴 Falla con: el freno de historias por consola resuelve la ruta de `git checkout <ref> -- .` en cada carpeta donde
+//    puede correr el comando, también en la de partida, que no es un repo: git no escribe nada ahí, pero la carpeta
+//    tiene una historia adentro y el freno frena con «HISTORIA ESCRITA POR CONSOLA». Con un solo `cd` no pasaba (una sola
+//    carpeta posible); con dos, sí. La misma causa que T-1752, en el lector de borrados y reposiciones
+test('T-1887 GitDespuesDeDosCd_DesdeUnaCarpetaSinRepo_ElFrenoDeHistoriasNoMiraLaCarpetaDePartida', () => {
+  // la carpeta de partida no es un repo y tiene una historia; el repo, adentro, no tiene ninguna
+  const afuera = tmp('sin-repo-');
+  const repo = path.join(afuera, 'acme');
+  const historia = (estado) => `---\nstory: 1.1\nstatus: ${estado}\n---\n# Historia\n`;
+  fs.mkdirSync(path.join(afuera, 'notas'));
+  fs.writeFileSync(path.join(afuera, 'notas', 'story-1-1.md'), historia('ready-for-dev'));
+  execFileSync('git', ['init', '-q', '-b', 'main', repo], { stdio: 'ignore' });
+  git(repo, 'config', 'user.email', 'prueba@example.com');
+  git(repo, 'config', 'user.name', 'Prueba');
+  fs.writeFileSync(path.join(repo, 'a.md'), 'uno\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'uno');
+  git(repo, 'switch', '-q', '-c', 'otra');
+  fs.writeFileSync(path.join(repo, 'a.md'), 'dos\n');
+  git(repo, 'commit', '-q', '-am', 'dos');
+  git(repo, 'switch', '-q', 'main');
+  const otra = tmp('otra-');
+  // en el comando, las rutas como las escribe Git Bash: con barras invertidas (`cd C:\Users\…`) bash se come las barras,
+  // la carpeta no existe y el freno de constancias frena por las dudas
+  const b = (p) => p.split(path.sep).join('/');
+  const respuestas = {};
+  for (const cmd of [
+    `cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`,
+    `cd ${b(otra)} && cd acme && git checkout otra -- .`,
+    `cd ${b(afuera)} && cd acme && git switch main && git checkout otra -- .`,
+    `cd ${b(otra)} && cd ${b(repo)} && git restore --source otra .`,
+  ]) respuestas[cmd] = freno(afuera, cmd);
+  assert.deepStrictEqual(Object.entries(respuestas).filter(([, r]) => r), [], 'ninguno frena');
+  // el freno de historias solo (en el freno entero, el de las constancias puede frenar antes por la misma carpeta)
+  const historias = (cmd) => conEnv(ENV, () => require(path.join(SCRIPTS, 'lib', 'bash-gate-records.js')).historiasPorConsola(cmd, afuera, [], afuera));
+  for (const cmd of Object.keys(respuestas)) assert.deepStrictEqual(historias(cmd), [], `el freno de historias no ve una historia en: ${cmd}`);
+  const frena = (cmd, porque) => {
+    assert.notStrictEqual(freno(afuera, cmd), '', porque);
+    assert.ok(historias(cmd).some((h) => h.endsWith(path.join('notas', 'story-1-1.md'))), `el freno de historias, ${porque}`);
+  };
+  // lo que puede crear el repo en la carpeta de partida, o traerlo de otro lado: se mira como antes
+  frena(`./armar.sh && cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'un guion propio antes del git');
+  frena(`cd ${b(otra)} && cd ${b(repo)} && GIT_DIR=${b(repo)}/.git git checkout otra -- .`, 'con GIT_DIR');
+  frena(`cd ${b(otra)} && cd ${b(repo)} && git --work-tree=${b(afuera)} checkout otra -- .`, 'con --work-tree');
+  frena(`cd ${b(otra)} && cd ${b(repo)} && git -c core.worktree=${b(afuera)} checkout otra -- .`, 'con -c');
+  frena(`cd ${b(otra)} && git init -q && cd ${b(repo)} && git checkout otra -- .`, 'un git init antes');
+  frena(`cd ${b(otra)} && x=$(./armar.sh) && cd ${b(repo)} && git checkout otra -- .`, 'una sustitución antes');
+  // el mismo git dos veces: no se sabe cuál de los dos es el que corre después de lo que crea el repo
+  frena(`git checkout otra -- . ; ./armar.sh && cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'el mismo tramo dos veces');
+  // lo que escribe un archivo donde se le pide (`--output=`) puede dejar un `.git` en la carpeta de partida
+  frena(`cd ${b(repo)} && git log -1 --format=x --output=${b(afuera)}/.git && cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'un git log --output antes');
+  frena(`cd ${b(repo)} && git stash list -1 --output=${b(afuera)}/.git ; cd ${b(otra)} ; cd ${b(repo)} ; git checkout otra -- .`, 'un git stash list --output antes');
+  frena(`cd ${b(repo)} && git fetch --upload-pack='git init' origin ; cd ${b(otra)} ; cd ${b(repo)} ; git checkout otra -- .`, 'un git fetch --upload-pack antes');
+  // una sustitución entre comillas dobles también corre otro programa
+  frena(`cd "$(./armar.sh)" ; cd ${b(otra)} ; cd ${b(repo)} ; git checkout otra -- .`, 'una sustitución entre comillas');
+  // lo que el lector puede no partir bien: un heredoc abierto en un comentario se come el renglón que crea el repo
+  frena(`cd ${b(otra)} # <<XX\nprintf 'gitdir: ${b(repo)}/.git\\n' > ${b(afuera)}/.git\nXX\ncd ${b(repo)} ; cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'un heredoc en un comentario');
+  // el mismo tramo otra vez, entre comillas, después de crear el repo
+  frena(`cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- . ; printf 'gitdir: ${b(repo)}/.git\\n' > ${b(afuera)}/.git ; sh -c 'git checkout otra -- .'`, 'el tramo repetido entre comillas');
+  // un calificador de zsh corre código sin `$(`
+  frena(`cd ${b(otra)}(e{'true'}) ; cd ${b(repo)} && git checkout otra -- .`, 'un calificador de zsh');
+  // una opción de git con valor antes de la orden: `status` es el valor de --namespace, la orden es `init`
+  frena(`git --namespace status init -q && cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'el valor de --namespace no es la orden');
+  // la historia que el comando borra o nombra fuera del git cuenta igual
+  frena(`cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- . && rm -r ${b(afuera)}/notas`, 'un rm de la carpeta con la historia');
+  // una carpeta que por un enlace simbólico está adentro de otro repo: ahí el git sí escribe
+  const otroRepo = path.join(tmp('otro-repo-'), 'beta');
+  execFileSync('git', ['init', '-q', '-b', 'main', otroRepo], { stdio: 'ignore' });
+  git(otroRepo, 'config', 'user.email', 'prueba@example.com');
+  git(otroRepo, 'config', 'user.name', 'Prueba');
+  fs.mkdirSync(path.join(otroRepo, 'specs'));
+  fs.writeFileSync(path.join(otroRepo, 'specs', 'story-2-1.md'), historia('ready-for-dev'));
+  git(otroRepo, 'add', '-A');
+  git(otroRepo, 'commit', '-q', '-m', 'uno');
+  const enlace = path.join(afuera, 'enlace');
+  let conEnlace = true;
+  try { fs.symlinkSync(path.join(otroRepo, 'specs'), enlace, 'dir'); } catch { conEnlace = false; /* sin permiso de enlaces (Windows) */ }
+  if (conEnlace) {
+    const cmd = `cd ${b(repo)} && cd ${b(enlace)} && git checkout HEAD -- .`;
+    assert.notStrictEqual(freno(afuera, cmd), '', 'por el enlace');
+    assert.ok(historias(cmd).some((h) => h.endsWith('story-2-1.md')), 'el freno de historias, por el enlace');
+    fs.unlinkSync(enlace);
+  }
+  // con la carpeta de partida en un repo, el git sí escribe ahí
+  git(afuera, 'init', '-q', '-b', 'main');
+  frena(`cd ${b(otra)} && cd ${b(repo)} && git checkout otra -- .`, 'la carpeta de partida también es un repo');
 });
 
 // ── el repo de juguete del arnés: los guiones que escriben un control armando su ruta, y cómo preguntarle al freno ──

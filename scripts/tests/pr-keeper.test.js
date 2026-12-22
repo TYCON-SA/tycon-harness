@@ -1254,3 +1254,27 @@ test('Keeper_RandomRed_GreenAfterBring_NextRedIsNew (10.9) — si traer main dej
   assert.doesNotMatch(avisos, /no es azar/, avisos);
   assert.ok(a.llamadas.some((l) => l.startsWith('update') || l.startsWith('rerun')), a.llamadas.join('\n'));
 });
+
+// 🔴 Falla con: al entrar el pedido traspasado, la carpeta de la sesión que lo traspasó quedaba en el disco para siempre;
+// se juntaban decenas y la oficina las recorría con git (T-1905).
+test('T-1905 PrKeeper_PedidoTraspasadoQueEntro_MandaSuCarpetaALaPapelera @ficha-T-1905 — al verlo entrar pide mandar su carpeta a la Papelera; uno cerrado sin entrar, no', async () => {
+  const w = mundo();
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(31), pr(32)]), readOne: sinLeer });
+  const traspasos = path.join(K.dirDe(w.home), 'handoffs');
+  fs.mkdirSync(traspasos, { recursive: true });
+  for (const n of [31, 32]) fs.writeFileSync(path.join(traspasos, `${encodeURIComponent(REPO)}#${n}.json`), JSON.stringify({ repo: REPO, number: n, folder: `/repos/harness--wt-${n}`, branch: `wt/${n}`, session: `S${n}`, at: new Date().toISOString() }));
+  const pedidas = [];
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []),
+    readOne: async (repo, n) => ({ ok: true, value: { state: n === 31 ? 'merged' : 'closed', mergeCommit: n === 31 ? 'c'.repeat(40) : null, commitMessages: [] } }),
+    aLaPapelera: (folder, o) => { pedidas.push({ folder, home: o.home }); return { trashed: true }; } });
+  assert.ok(r.ok, r.problems.join(' · '));
+  assert.deepStrictEqual(pedidas, [{ folder: '/repos/harness--wt-31', home: w.home }]);
+  // la falla al moverla se dice y no corta la vuelta
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(33)]), readOne: sinLeer });
+  fs.writeFileSync(path.join(traspasos, `${encodeURIComponent(REPO)}#33.json`), JSON.stringify({ repo: REPO, number: 33, folder: '/repos/harness--wt-33', branch: 'wt/33', at: new Date().toISOString() }));
+  const r2 = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []),
+    readOne: async () => ({ ok: true, value: { state: 'merged', mergeCommit: 'd'.repeat(40), commitMessages: [] } }),
+    aLaPapelera: () => { throw new Error('disco lleno'); } });
+  assert.strictEqual(r2.closed, 1);
+  assert.match(r2.problems.join(' · '), /pedido 33: no pude mandar su carpeta a la Papelera \(disco lleno\)/);
+});

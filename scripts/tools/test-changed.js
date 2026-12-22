@@ -1100,8 +1100,13 @@ function realDeps(repo, env) {
         if (carpeta.problem) return { code: 1, failed: s, tail: carpeta.problem };
         const suyo = LAB.entornoDeSuite(LAB.sinMarcasDeLaSesion(cleanEnv(env)), carpeta.dir);
         const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        // los procesos de fondo de la regla terminan antes de medir (o se cortan pasado el tope, y se dice): lo que
+        // escriben o borran tarde no cambia el veredicto según la carga (T-1893)
+        const espera = LAB.esperarALaSuiteSync ? LAB.esperarALaSuiteSync(carpeta.dir, { tope: LAB.topeDeEspera(env) }) : null;
+        const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, s) : null;
         const queda = LAB.juzgarLoQueQueda(carpeta.dir, s.replace(/^(scripts|skills)\//, ''), base);
         if (queda.noBorrada) notes.push(`no pude borrar la carpeta temporal de ${s} (${carpeta.dir}): ${queda.noBorrada}`);
+        if (dijoEspera) notes.push(dijoEspera.trim());
         if (r.error) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
         if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
         if (queda.rojo) return { code: 1, failed: s, notes, tail: LAB.detalleDeLoQueDejo(queda) };

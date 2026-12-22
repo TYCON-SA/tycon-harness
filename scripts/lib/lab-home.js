@@ -283,6 +283,23 @@ async function procesosDeLaSuite(dir, { plataforma = process.platform, leer = nu
 
 /** Los procesos del usuario con su ambiente, o null si este sistema no lo deja ver. */
 async function leerProcesos(plataforma) {
+  if (plataforma === 'darwin') {
+    const { execFile } = require('child_process');
+    const texto = await new Promise((ok) => execFile('ps', PS_ARGS, { maxBuffer: PS_MAX, windowsHide: true }, (e, so) => ok(e ? null : so)));
+    return texto === null ? null : deLaSalidaDePs(texto);
+  }
+  return leerProcesosSync(plataforma);
+}
+const PS_ARGS = ['-Eww', '-x', '-o', 'pid=,command='];
+const PS_MAX = 256 * 1024 * 1024;
+// `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
+const deLaSalidaDePs = (texto) => texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
+  .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+/** Lo mismo, sin esperar: para el corredor que lanza sus suites con spawnSync. */
+function leerProcesosSync(plataforma) {
+  if (plataforma === 'darwin') {
+    try { return deLaSalidaDePs(require('child_process').execFileSync('ps', PS_ARGS, { encoding: 'utf8', maxBuffer: PS_MAX, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return null; }
+  }
   if (plataforma === 'linux') {
     let pids;
     try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch { return null; }
@@ -295,15 +312,6 @@ async function leerProcesos(plataforma) {
       out.push({ pid: Number(d), cmd, env });
     }
     return out;
-  }
-  if (plataforma === 'darwin') {
-    const { execFile } = require('child_process');
-    const texto = await new Promise((ok) => execFile('ps', ['-Eww', '-x', '-o', 'pid=,command='], { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
-      (e, so) => ok(e ? null : so)));
-    if (texto === null) return null;
-    // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
-    return texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-      .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
   }
   return null;
 }
@@ -333,6 +341,33 @@ async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = pro
   }
   // lo cortado suelta sus archivos al morir: se le da un momento antes de medir
   if (cortados.length) await dormir(paso);
+  return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
+}
+
+/**
+ * `esperarALaSuite` sin esperar con promesas, para el corredor que lanza sus suites con spawnSync: la misma espera, el
+ * mismo tope y el mismo corte. `leer` devuelve la lista sin promesa; `dormir` duerme sin soltar el proceso.
+ */
+function esperarALaSuiteSync(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
+  dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
+  const listar = () => {
+    const lista = leer ? leer() : leerProcesosSync(plataforma);
+    return lista ? lista.filter((p) => p.pid !== process.pid && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd })) : null;
+  };
+  const t0 = ahora();
+  let vivos = listar();
+  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  const esperados = new Map(vivos.map((p) => [p.pid, p]));
+  while (vivos.length && ahora() - t0 < tope) {
+    dormir(paso);
+    vivos = listar() || [];
+    for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
+  }
+  const cortados = [];
+  for (const p of vivos) {
+    try { matar(p.pid); cortados.push(p); } catch { /* terminó entre la lectura y el corte */ }
+  }
+  if (cortados.length) dormir(paso);
   return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
 }
 
@@ -439,7 +474,7 @@ module.exports = {
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
   MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
-  procesosDeLaSuite, esperarALaSuite, detalleDeLaEspera, topeDeEspera,
+  procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {
