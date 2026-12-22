@@ -561,6 +561,7 @@ jobs:
           # los controles que cambiaron ayer en main del arnés, sólo números. El arnés viene con un solo commit
           # (fetch-harness.yml): se le trae la historia sin los contenidos. Sin poder traerla, la línea dice «?»
           CM=(); CMF="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/controls-line.txt"; rm -f "$CMF"
+          trap 'rm -f "$ERR" "$CMF"' EXIT   # los dos se borran al salir, también si el resumen no se entregó
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
             GIT_TERMINAL_PROMPT=0 timeout 300 git fetch --quiet --unshallow --filter=blob:none origin main \
               || echo "##vso[task.logissue type=warning]No pude traer la historia del arnés: la línea de los controles sale «?»."
