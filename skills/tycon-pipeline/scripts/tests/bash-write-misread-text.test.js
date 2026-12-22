@@ -688,10 +688,12 @@ test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
   // los de abajo frenan por lo que nombran: con un archivo suelto adentro, `$( … )` no habla del estado
   const ESTADO = 'ESTADO DEL PIPELINE';
   assert.ok(!enCasa(`pwsh -NoProfile -Command 'Set-Content -Path $("notas.txt") -Value x'`).includes(ESTADO), 'un archivo suelto adentro de $( … )');
+  assert.ok(!enCasa(`pwsh -NoProfile -Command 'Set-Content -Path:notas.txt -Value x'`).includes(ESTADO), 'un archivo suelto con -Path:');
   for (const c of ['Set-Content -Path $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/settings.json") -InputObject x',
     'Add-Content -LiteralPath $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/.tycon-pipeline/x.json") -InputObject x',
     'Set-Content -Encoding utf8 $HOME/.claude/.tycon-pipeline/x.json x',
-    'if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x }']) {
+    'if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x }',
+    'Set-Content -Path:$HOME/.claude/.tycon-pipeline/x.json -Value x', 'Out-File -FilePath:$HOME/.claude/.tycon-pipeline/x.json -InputObject x']) {
     const r = enCasa(`pwsh -NoProfile -Command '${c}'`);
     assert.ok(r.includes(ESTADO), `sigue frenando por lo que nombra: ${c}: ${r.split('\n')[0]}`);
   }

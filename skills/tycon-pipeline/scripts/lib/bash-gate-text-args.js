@@ -185,7 +185,9 @@ function sinMayoresDeEcho(cmd) {
 function rutasDePowerShell(texto, soloVariables) {
   const out = [];
   for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?=([^\n;|&]*))/gi)) {
-    for (const w of palabrasDePowerShell(p[1])) {
+    for (const palabra of palabrasDePowerShell(p[1])) {
+      // `-Path:<ruta>`: el valor pegado a la opción con dos puntos cuenta como una palabra más
+      const w = /^-\w+:(?!$)/.test(palabra) ? palabra.slice(palabra.indexOf(':') + 1) : palabra;
       const m = soloVariables ? /^[$(][^\s'"]*/.exec(w) : /^(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/.exec(w) || /^(['"]?)([^\s'"-][^\s'"]*)/.exec(w);
       if (m) out.push(soloVariables ? m[0] : m[2]);
     }
