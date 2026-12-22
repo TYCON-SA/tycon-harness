@@ -1604,22 +1604,29 @@ function Install-GitHookCore([string]$SrcName, [string]$Name, [string]$Marker, [
             }
             # de una sola vez: un temporal en la misma carpeta, renombrado encima. Un git que corre el gancho mientras tanto
             # lee el viejo entero o el nuevo entero, nunca uno a medio escribir. Fuera de Windows el temporal hereda el
-            # modo del que reemplaza (el permiso de ejecución); si algo falla, no queda el temporal.
+            # modo del que reemplaza (el permiso de ejecución); si algo falla, no queda el temporal. Un gancho que es un
+            # enlace se escribe a través del enlace, como en el .sh: renombrar encima cambiaría el enlace de la persona por
+            # un archivo.
             $tmp = Join-Path $script:GitHooksDir ".$Name.tmp.$PID"
-            try {
-                [IO.File]::WriteAllBytes($tmp, $want)
-                if (Test-Path -LiteralPath $dst -PathType Leaf) {
-                    if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
-                        # SetUnixFileMode es de pwsh 7.3 en adelante; antes, chmod: un gancho sin permiso de ejecución git no lo corre
-                        try { [IO.File]::SetUnixFileMode($tmp, [IO.File]::GetUnixFileMode($dst)) } catch { & chmod +x -- $tmp 2>$null }
+            $link = Get-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+            if ($link -and $link.LinkType) {
+                [IO.File]::WriteAllBytes($dst, $want)
+            } else {
+                try {
+                    [IO.File]::WriteAllBytes($tmp, $want)
+                    if (Test-Path -LiteralPath $dst -PathType Leaf) {
+                        if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+                            # SetUnixFileMode es de pwsh 7.3 en adelante; antes, chmod: un gancho sin permiso de ejecución git no lo corre
+                            try { [IO.File]::SetUnixFileMode($tmp, [IO.File]::GetUnixFileMode($dst)) } catch { & chmod +x -- $tmp 2>$null }
+                        }
+                        [IO.File]::Replace($tmp, $dst, [NullString]::Value)
+                    } else {
+                        [IO.File]::Move($tmp, $dst)
                     }
-                    [IO.File]::Replace($tmp, $dst, [NullString]::Value)
-                } else {
-                    [IO.File]::Move($tmp, $dst)
+                } catch {
+                    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+                    throw
                 }
-            } catch {
-                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-                throw
             }
             Write-Host "✓ $Name global de git actualizado ($dst) — $What"
             $same = $true

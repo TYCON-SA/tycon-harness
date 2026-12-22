@@ -2073,6 +2073,15 @@ if [ "$RC" -eq 0 ] && grep -q 'versión vieja, laboratorio' "$HGP/pre-push.vieja
    && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && grep -q 'pre-push global de git actualizado' "$T/y1d.out" && no_ps_error "$T/y1d.out"; then
   ok "(y) el pre-push global en Windows se cambia de una sola vez: la versión vieja queda entera y no quedan temporales"
 else no "(y) cambiar el pre-push de una sola vez (rc $RC): vieja $(grep -c 'versión vieja' "$HGP/pre-push.vieja" 2>/dev/null) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1d.out" 240)"; fi
+# (1d) un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace, como
+# en el .sh: renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/pre-push.suyo" && rm -f "$HGP/git-hooks/pre-push" \
+  && ln -s "$HGP/pre-push.suyo" "$HGP/git-hooks/pre-push"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1e.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && [ -L "$HGP/git-hooks/pre-push" ] && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/pre-push.suyo" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && no_ps_error "$T/y1e.out"; then
+  ok "(y) el pre-push global que es un enlace se escribe a través del enlace y el enlace queda"
+else no "(y) el pre-push que es un enlace (rc $RC): enlace $([ -L "$HGP/git-hooks/pre-push" ] && echo sí || echo no) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1e.out" 240)"; fi
 # (2) el esqueleto de settings.json no se puede escribir (~/.claude sin permiso de escritura; el candado vive más adentro
 # y sí se toma). 🔴 Sin esto: Set-Content tira y el candado queda tomado.
 HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; chmod 555 "$HSK/.claude"

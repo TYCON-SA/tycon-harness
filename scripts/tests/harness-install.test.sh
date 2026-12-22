@@ -1646,6 +1646,16 @@ if suite_part 1 && corre T79; then
   [ "$RC" = 0 ] && [ "$gh_old_ok" = 1 ] && [ -z "$gh_bad" ] && [ "$gh_tmp" = 0 ] \
     && ok "T79 cada gancho global se cambia de una sola vez: la versión vieja queda entera, la nueva ejecutable y sin temporales" \
     || mal "T79 cambiar los ganchos de una sola vez (rc $RC, armado $gh_old_ok, temporales $gh_tmp):$gh_bad"
+
+  # Un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace:
+  # renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
+  printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$GH_DIR/pre-push.suyo" \
+    && rm -f "$OURS/pre-push" && ln -s "$GH_DIR/pre-push.suyo" "$OURS/pre-push"
+  gh_run
+  { [ "$RC" = 0 ] && [ -L "$OURS/pre-push" ] && grep -q 'git-pre-push-global.sh' "$GH_DIR/pre-push.suyo" \
+      && ! grep -q 'versión vieja, laboratorio' "$GH_DIR/pre-push.suyo" && [ -x "$GH_DIR/pre-push.suyo" ]; } \
+    && ok "T79 el gancho global que es un enlace se escribe a través del enlace y el enlace queda" \
+    || mal "T79 el gancho que es un enlace (rc $RC): enlace $([ -L "$OURS/pre-push" ] && echo sí || echo no)"
   fi
 fi
 
