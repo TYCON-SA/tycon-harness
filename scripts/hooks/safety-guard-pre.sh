@@ -1864,6 +1864,7 @@ git_c4_mask() {
 #     `cat <<'X' > doc` o `tee [-a] doc > /dev/null <<'X'`: el `cat` o el `tee` arranca el renglón y nada lo sigue (ni
 #     un `|`, ni un `&&`, ni otro heredoc). Dentro de unas comillas o del cuerpo de otro heredoc la máscara tapa el `<<`,
 #     y ahí no se saca nada. El `tee` sin `> /dev/null` repite el cuerpo por su salida, que un `( … ) | sh` lee: no;
+#     también `git commit|tag … -F - <<'X'` (o `--file=-`): el cuerpo es el mensaje, sin un documento que nombrar;
 #   · la palabra de cierre va entre comillas o con barra: sin comillas, un `$(…)` del cuerpo corre;
 #   · el documento termina en .md o .txt (un guion que se escribe y después se corre se sigue leyendo entero), y el
 #     comando no lo vuelve a nombrar en ningún lado, ni entre comillas (`bash notas.md`, `ssh h "$(cat notas.md)"`);
@@ -1879,6 +1880,9 @@ FS_DOC='[A-Za-z0-9_./~+@%,:=-]+\.([Mm][Dd]|[Tt][Xx][Tt])'
 FS_OPEN_CAT1="^([[:blank:]]*cat[[:blank:]]+>>?[[:blank:]]*(${FS_DOC})[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]*\$"
 FS_OPEN_CAT2="^([[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]+>>?[[:blank:]]*(${FS_DOC})[[:blank:]]*\$"
 FS_OPEN_TEE="^([[:blank:]]*tee[[:blank:]]+(-a[[:blank:]]+)?(${FS_DOC})[[:blank:]]+>[[:blank:]]*/dev/null[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]*\$"
+# GIT 1 apertura · 6 guion · 7 palabra; las opciones, sólo palabras sin comillas ni `$`
+FS_GIT_OPT='([[:blank:]]+[A-Za-z0-9_.=-]+)*'
+FS_OPEN_GIT="^([[:blank:]]*git[[:blank:]]+(commit|tag)${FS_GIT_OPT}[[:blank:]]+(-F[[:blank:]]*-|--file[=[:blank:]]-)${FS_GIT_OPT}[[:blank:]]+<<(-?)[[:blank:]]*)(x+)[[:blank:]]*\$"
 fs_strip_text_heredocs() {
   FS_CMD="$CMD"
   case "$CMD" in *'<<'*$'\n'*) ;; *) return 1 ;; esac
@@ -1901,6 +1905,8 @@ fs_strip_text_heredocs() {
       open="${BASH_REMATCH[1]}"; dash="${BASH_REMATCH[2]}"; tag="${BASH_REMATCH[3]}"; doc="${BASH_REMATCH[4]}"
     elif [[ "$mline" =~ $FS_OPEN_TEE ]]; then
       open="${BASH_REMATCH[1]}"; doc="${BASH_REMATCH[3]}"; dash="${BASH_REMATCH[5]}"; tag="${BASH_REMATCH[6]}"
+    elif [[ "$mline" =~ $FS_OPEN_GIT ]]; then
+      open="${BASH_REMATCH[1]}"; doc=""; dash="${BASH_REMATCH[6]}"; tag="${BASH_REMATCH[7]}"
     else
       continue
     fi
@@ -1914,9 +1920,11 @@ fs_strip_text_heredocs() {
     [[ "$real" =~ $GIT_C4_HEREDOC_TAG ]] && (( ${#BASH_REMATCH[0]} == ${#tag} )) || continue
     word="${BASH_REMATCH[1]}"
     # el documento no se vuelve a nombrar: en el comando entero, comillas y cuerpos incluidos, sólo en este renglón
-    base="${doc##*/}"
-    others="${CMD//"$base"/}"
-    (( (${#CMD} - ${#others}) / ${#base} == 1 )) || continue
+    if [[ -n "$doc" ]]; then
+      base="${doc##*/}"
+      others="${CMD//"$base"/}"
+      (( (${#CMD} - ${#others}) / ${#base} == 1 )) || continue
+    fi
     body=""; mbody=""; r2="$rest"; m2="$mrest"; closed=0
     while [[ -n "$r2" ]]; do
       bline="${r2%%${nl}*}"

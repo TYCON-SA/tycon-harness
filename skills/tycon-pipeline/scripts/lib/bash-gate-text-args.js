@@ -139,4 +139,33 @@ function taparSimples(s, f) {
   return q ? null : out;
 }
 
-module.exports = { paraVerSiCorreTexto };
+// `echo` o `printf` con sus palabras: las comillas sin `$(` ni comillas invertidas adentro, que sí corren
+const ARGS_DE_ECHO = /(^|[\s;&|(])((?:echo|printf)(?:[ \t]+(?:'[^'\n]*'|"(?:[^"\\$`\n]|\\.|\$(?!\())*"|[^\s;&|<>'"`$()]+|\$\{?\w+\}?))+)/g;
+
+/**
+ * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
+ * (`echo "$p => $d"`), no una redirección. Los de afuera de las comillas quedan como están.
+ */
+function sinMayoresDeEcho(cmd) {
+  return String(cmd).replace(ARGS_DE_ECHO, (m, antes, resto) => antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')));
+}
+
+/**
+ * Las palabras de los `sed` sin `-i` del comando, cuando son los únicos que pueden editar: uno así escribe sólo lo que
+ * diga su guion (`w`), aunque el guion llegue en una variable, y las palabras de los otros comandos del renglón no son
+ * suyas. null si corre otro editor en el lugar, un `-i` o algo anidado: entonces cuentan todas.
+ */
+function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
+  if (anidados) return null;
+  const out = [];
+  for (const t of tramos(cmd)) {
+    if (!editaEnSitio(t)) continue;
+    const w = palabras(t).filter(Boolean);
+    const editores = w.filter((x) => /^(?:g?sed|perl|ruby|g?awk|ed|ex)$/.test(path.basename(x)));
+    if (editores.length !== 1 || !/sed$/.test(editores[0]) || w.some((x) => /^(?:-[A-Za-z0-9]*i|--in-place)/.test(x))) return null;
+    out.push(...w);
+  }
+  return out.length ? out : null;
+}
+
+module.exports = { paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI };

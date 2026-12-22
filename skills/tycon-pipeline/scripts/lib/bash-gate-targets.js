@@ -599,7 +599,8 @@ function destinosDeEscritura(raw, s, keep, out) {
     const reRubyWrite = /\b(?:File|IO)\.(?:write|binwrite)\(\s*(['"])([^'"]+)\1/g;
     while ((m = reRubyWrite.exec(texto))) out.add(m[2]);
   }
-  const rePs = /\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+(['"]?)([^\s'"]+)\1/gi;
+  // la ruta, sin las opciones (`-Append`)
+  const rePs = /\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-\w+)*\s+(['"]?)([^\s'"-][^\s'"]*)\1/gi;
   while ((m = rePs.exec(raw))) out.add(m[2]);
   // [IO.File]::WriteAllText / AppendAllText / WriteAllLines('f', …): escriben como Set-Content
   const reDotNet = /\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\(\s*(['"])([^'"]+)\1/gi;
@@ -831,7 +832,7 @@ function destinosArmados(cmd, guiones = scriptsInline(cmd)) {
     // perl: open(my $fh, '>', <destino>)
     for (const m of script.matchAll(/\bopen\s*\(?\s*(?:my\s+)?\$\w+\s*,\s*['"]\+?>{1,2}['"]\s*,\s*/g)) add(primerArgumento(script, m.index + m[0].length).arg.replace(/\)\s*;?$/, ''));
     // powershell: Set-Content / Out-File / Add-Content con una variable o una expresión, y [IO.File]::Write*
-    for (const m of script.matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+([$(][^\s'"]*)/gi)) add(m[1]);
+    for (const m of script.matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-\w+)*\s+([$(][^\s'"]*)/gi)) add(m[1]);
     llamadas(/\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\s*\(/gi);
   }
   return [...vistos.values()];

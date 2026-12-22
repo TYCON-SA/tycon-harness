@@ -541,3 +541,69 @@ test('T18 ComillasInvertidas_QueCorrenDeVerdad_SiguenFrenando', () => {
   ].map((t) => t.replace(/~/g, tilde));
   for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
 });
+
+// T19 SedSinGuionEscrito_LaHistoriaDeOtroComando_NoEsSuya
+// 🔴 Falla con: atribuirle a un `sed` sin `-i`, cuyo guion llega en una variable, las historias que nombra otro comando
+//    del mismo renglón (un `grep` que sólo las lee).
+test('T19 SedSinGuionEscrito_LaHistoriaDeOtroComando_NoEsSuya', () => {
+  const e = escena();
+  for (const c of ['sed -n "$A,$Bp" a.txt; grep -n x specs/story-9.1-x.md', 'p(){ sed -n "$2,$3p" "$1"; }; p a.txt 1 2; grep -n x specs/story-9.1-x.md']) {
+    assert.ok(!juzgar(e, c, e.producto).includes(HISTORIA), `sólo lee: ${c}`);
+  }
+});
+
+// T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando
+// 🔴 Falla con: dejar pasar la historia que el `sed` recibe como argumento, un `sed -i` o un `perl -pi` en el renglón, o
+//    los archivos que le llegan a un editor en el lugar por `xargs` o por `find -exec`.
+test('T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando', () => {
+  const e = escena();
+  const frenan = [
+    'sed -n "$A,$Bp" specs/story-9.1-x.md',
+    `sed ${EN_LUGAR} "$A" a.txt; grep -n x specs/story-9.1-x.md`,
+    'sed -n "$A" a.txt; perl -pi -e s/a/b/ specs/story-9.1-x.md',
+    'ls specs/story-9.1-x.md | xargs perl -pi -e "$A"',
+    'find specs -name "*.md" -exec sed -n "$A" {} \\; -exec perl -pi -e s/a/b/ {} \\;',
+  ];
+  for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
+
+// T21 EchoConFlechaEnUnFor_EsTexto
+// 🔴 Falla con: leer el `>` de un texto entre comillas de `echo` o `printf` como una redirección, y con eso tomar por
+//    escritas todas las historias que el comando nombra antes del `for`.
+test('T21 EchoConFlechaEnUnFor_EsTexto', () => {
+  const e = escena();
+  const leen = [
+    'E=specs; sed -n 1,75p $E/story-9.1*.md; for p in A; do d=$(find . -maxdepth 3 -type d -name "$p" | head -1); echo "$p => $d"; done',
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => $d"; done',
+    "cat specs/story-9.1-x.md; for p in A; do printf '%s -> %s\\n' \"$p\" x; done",
+  ];
+  for (const c of leen) assert.ok(!juzgar(e, c, e.producto).includes(HISTORIA), `sólo lee: ${c}`);
+});
+
+// T22 RedireccionDeVerdadEnElFor_SigueFrenando
+// 🔴 Falla con: tapar un `>` que redirige de verdad (fuera de las comillas, o adentro de un `$(…)` del texto).
+test('T22 RedireccionDeVerdadEnElFor_SigueFrenando', () => {
+  const e = escena();
+  const frenan = [
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => x" > specs/story-9.1-x.md; done',
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => x" >> "specs/story-9.1-x.md"; done',
+    'for p in specs/*.md; do echo "x => y" > "$p"; done',
+    'echo "a => $(echo x > specs/story-9.1-x.md)"',
+  ];
+  for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
+
+// T23 OpcionDePowerShell_NoEsUnArchivo
+// 🔴 Falla con: tomar `-Append` (u otra opción) que sigue a Out-File, Set-Content o Add-Content como el archivo que
+//    escribe, también dentro de un texto; o perder el archivo de verdad que viene después de las opciones.
+test('T23 OpcionDePowerShell_NoEsUnArchivo', () => {
+  const { extractWriteTargets } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const destinos = (c) => extractWriteTargets(c, { keep: () => true });
+  for (const c of ['echo "Out-File -Append"', 'node x.js --detail "el guion usa Out-File -Append en la VM"',
+    "ssh vm 'Get-Date | Out-File -Append -NoNewline'"]) {
+    assert.ok(!destinos(c).some((d) => d.startsWith('-')), `una opción no es un archivo: ${c} → ${destinos(c)}`);
+  }
+  assert.ok(destinos('Get-Date | Out-File -Append notas.md').includes('notas.md'), 'el archivo después de la opción');
+  assert.ok(destinos('Set-Content -Force -Path notas.md -Value x').includes('notas.md'), 'con -Path después de otra opción');
+  assert.ok(destinos("Add-Content 'notas.md' x").includes('notas.md'), 'sin opciones, como siempre');
+});

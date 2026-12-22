@@ -87,6 +87,20 @@ const MUST_PASS = [
     '\trm -rf .',
     '\tEOF',
   )],
+  // stable-data: los comandos de git de estos casos son texto que se le pasa al freno; no corren ni crean commits
+  ['el mensaje de un git commit -F - con renglones que empiezan con del', lines(
+    "git commit -F - <<'EOF'",
+    'fix: copia de carpetas',
+    '',
+    'del C: al D: se copia la carpeta',
+    'del / al final queda la raíz',
+    'EOF',
+  )],
+  ['el mensaje de un git tag por --file=-, con comillas dobles en la palabra', lines(
+    'git tag -a v1 --file=- <<"FIN"',
+    'Remove-Item / -Recurse no se corre nunca',
+    'FIN',
+  )],
 ];
 
 const MUST_BLOCK = [
@@ -163,6 +177,27 @@ const MUST_BLOCK = [
     '"',
   ), 'FS-C2'],
   ['rm -rf / fuera de todo heredoc', 'rm -rf /', 'FS-C2'],
+  ['el mensaje de un git commit sin comillas en la palabra: su $(…) corre', lines(
+    'git commit -F - <<EOF',
+    '$(rm -rf /)',
+    'EOF',
+  ), 'FS-C2'],
+  ['un borrado real después del mensaje de un git commit', lines(
+    "git commit -F - <<'EOF'",
+    'fix: x',
+    'EOF',
+    'rm -rf /',
+  ), 'FS-C2'],
+  ['un borrado real en el renglón que abre el mensaje de un git commit', lines(
+    "git commit -F - <<'EOF' && rm -rf ~",
+    'fix: x',
+    'EOF',
+  ), 'FS-C3'],
+  ['un git commit que toma el mensaje de un archivo: el heredoc va a otro lado', lines(
+    "git commit -F msg.txt <<'EOF' | sh",
+    'rm -rf /',
+    'EOF',
+  ), 'FS-C2'],
 ];
 
 for (const [name, command] of MUST_PASS) {

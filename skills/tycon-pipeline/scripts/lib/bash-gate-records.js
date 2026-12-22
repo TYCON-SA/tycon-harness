@@ -802,7 +802,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (h.length) return h;
     }
   }
-  if (!enSitio && !destinosB.length && !deGit.length && !ESCRIBE.test(String(cmd || ''))) return [];
+  if (!enSitio && !destinosB.length && !deGit.length && !ESCRIBE.test(TA.sinMayoresDeEcho(cmd || ''))) return [];
   // con todos los editores en el lugar escritos como `sed` que nombra sus archivos, lo que escriben es lo que nombran:
   // la carpeta de un `cd` es desde dónde se leen, y una historia que tocan se ensaya para ver si le cambia el estado
   const seds = enSitio ? sedsLiterales(cmd) : null;
@@ -873,7 +873,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? nombradas : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? ((!seds && TA.palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados: anidadosHasta(cmd).leidos.length })) || nombradas) : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)
