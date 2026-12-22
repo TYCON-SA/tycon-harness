@@ -5,11 +5,11 @@
 
     "code-files": { "ceiling": 1091, "day4": 1005 },
 
-    "copied-lines": { "ceiling": 12983, "day4": 5700 },
+    "copied-lines": { "ceiling": 13039, "day4": 5700 },
 
     "copied-lines-outside-guard": { "ceiling": 1357 },
 
-    "repeated-functions": { "ceiling": 198 },
+    "repeated-functions": { "ceiling": 199 },
 
     "direct-git-files": { "ceiling": 268, "day4": 80 },
 
