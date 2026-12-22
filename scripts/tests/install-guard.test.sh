@@ -169,7 +169,7 @@ if [ -f "$SHIM" ]; then
   ( cd "$REPOS2/backend-acme" && git init -q . ) >/dev/null 2>&1
   printf '{"servers":[{"host":"acme-sql.database.windows.net","environment":"produccion","keychain":"tycon-prod-acme"}]}'     > "$REPOS2/backend-acme/.tycon/production.json"
   cp "$AQUI/scripts/hooks/prod-access-guard.js" "$RAIZ2/opt/tycon/hooks/"
-  cp "$AQUI/scripts/production/guard-libs/lib/shell-parse.js" "$AQUI/scripts/production/guard-libs/lib/repos-root.js" "$RAIZ2/opt/tycon/lib/"
+  cp "$AQUI/scripts/lib/shell-parse.js" "$AQUI/scripts/production/guard-libs/lib/repos-root.js" "$RAIZ2/opt/tycon/lib/"
   # tycon-home.js viaja con el freno (el instalador lo deja en setup/harness/): el freno le pide la carpeta del estado
   mkdir -p "$RAIZ2/opt/tycon/setup/harness" && cp "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js" "$RAIZ2/opt/tycon/setup/harness/"
   cp "$AQUI/scripts/production/production-index.js" "$RAIZ2/opt/tycon/production/"
@@ -1167,7 +1167,8 @@ except Exception as e: print("no se lee la constancia: %s" % e); sys.exit(1)
 m = {f["path"]: f["blob"] for f in json.load(open(sys.argv[2], encoding="utf-8"))["files"]}
 dejado = {f["path"]: f["blob"] for f in c.get("files") or []}
 archivos = re.findall(r"^  (scripts/\S+)$", re.search(r"^ARCHIVOS=\(\n(.*?)^\)", open(sys.argv[3], encoding="utf-8").read(), re.S | re.M).group(1), re.M)
-faltan = [a for a in archivos if a not in dejado]
+# guard-libs/sources.json viaja para verificar el lector de comandos, pero no se instala
+faltan = [a for a in archivos if a not in dejado and a != "scripts/production/guard-libs/sources.json"]
 distintos = [a for a in dejado if m.get(a) != dejado[a]]
 if faltan: print("la constancia no trae: " + ", ".join(faltan))
 if distintos: print("blob distinto del manifiesto: " + ", ".join(distintos))
@@ -1683,12 +1684,19 @@ const bloque = /^ARCHIVOS=\(\n([\s\S]*?)^\)/m.exec(fs.readFileSync(inst, 'utf8')
 if (!bloque) { console.log('no encuentro ARCHIVOS en el instalador'); process.exit(1); }
 const archivos = bloque[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 const errores = [];
-for (const a of archivos) if (/^scripts\/(lib|setup)\//.test(a)) errores.push(`ARCHIVOS instala ${a}, una biblioteca compartida`);
 const copias = JSON.parse(fs.readFileSync(sources, 'utf8')).files;
-const deDonde = new Map(copias.map((f) => [`scripts/production/guard-libs/${f.copy}`, f.source]));
+// la única compartida que viaja es la de una pieza armada al instalar (`built`): el instalador la compara con `reviewed`
+const armadas = new Set(copias.filter((f) => f.built).map((f) => f.source));
+for (const a of archivos) if (/^scripts\/(lib|setup)\//.test(a) && !armadas.has(a)) errores.push(`ARCHIVOS instala ${a}, una biblioteca compartida`);
+for (const a of armadas) if (!archivos.includes(a)) errores.push(`${a} se arma al instalar y no está en ARCHIVOS: no se instala`);
+const deDonde = new Map(copias.filter((f) => !f.built).map((f) => [`scripts/production/guard-libs/${f.copy}`, f.source]));
 for (const c of deDonde.keys()) if (!archivos.includes(c)) errores.push(`la copia ${c} no está en ARCHIVOS: no se instala`);
 const m = require(notice);
 for (const b of m.BIBLIOTECAS_DEL_FRENO) {
+  if (b.built) {
+    if (!armadas.has(b.repo)) errores.push(`el aviso compara ${b.repo} como armado al instalar, y sources.json no lo declara así`);
+    continue;
+  }
   if (!b.repo.startsWith(m.COPIA_PROPIA)) {
     if (!b.repo.startsWith('scripts/production/') || b.antes) errores.push(`el aviso compara ${b.repo}, que no es ni de la copia propia ni una pieza del freno`);
     continue;
@@ -1709,13 +1717,12 @@ node "$CHECK34" >"$TMP/chk34-repo" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T34b · la copia propia está al día con lo que decidió quien mantiene (guard-libs-check.js sale 0)"
 else no "T34b · guard-libs-check.js sobre el repo salió $rc: $(tr '\n' ' ' < "$TMP/chk34-repo" | cut -c1-400)"; fi
 
-# ── el lector de comandos del freno es una sola copia ───────────────────────────────────────────────────────────────
-# La copia de shell-parse.js que lleva el freno instalado es byte a byte la compartida que prueban las suites del repo: si
-# se aleja, el freno instalado lee los comandos distinto de lo que se probó. El control la exige igual a la versión
-# revisada, frena ante cualquier cambio de la compartida y acepta una sola espera, con motivo, que vence a los 7 días.
-# Las otras piezas de la copia se miden como siempre.
+# ── el lector de comandos del freno se arma al instalar ─────────────────────────────────────────────────────────────
+# El freno instalado lleva la compartida shell-parse.js, la que prueban las suites del repo, en su versión revisada: no
+# hay copia que pueda alejarse. El control frena ante cualquier cambio de la compartida hasta mover `reviewed`, no acepta
+# espera y frena una copia que haya quedado en el repo. Las otras piezas de la copia se miden como siempre.
 salida="$(node - "$CHECK34" "$AQUI" <<'JS' 2>&1
-// la copia del lector de comandos es una sola: byte a byte, y con una espera que vence
+// el lector de comandos se arma al instalar: la compartida en su versión revisada, sin copia ni espera
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const { spawnSync } = require('child_process');
 const [CHECK, AQUI] = process.argv.slice(2);
@@ -1735,105 +1742,58 @@ const COMUN = path.join(LAB, 'scripts/lib/shell-parse.js'); const COPIA = path.j
 const ORIGINAL = fs.readFileSync(COMUN, 'utf8');
 const leer = () => JSON.parse(fs.readFileSync(SOURCES, 'utf8'));
 const entrada = () => leer().files.find((f) => f.copy === LECTOR);
-const conKeep = (keep) => { const d = leer(); const f = d.files.find((x) => x.copy === LECTOR); if (keep) f.keep = keep; else delete f.keep; fs.writeFileSync(SOURCES, JSON.stringify(d, null, 2)); };
-const estado = (today) => { chk.useRoot(LAB); return chk.examine(chk.readSources(), { today }).results.find((r) => r.copy === LECTOR); };
+const estado = () => { chk.useRoot(LAB); return chk.examine(chk.readSources()).results.find((r) => r.copy === LECTOR); };
 const cli = (...args) => spawnSync(process.execPath, [path.join(LAB, 'scripts/production/guard-libs-check.js'), '--repo', LAB, ...args], { encoding: 'utf8' });
-const D0 = '2026-03-10'; const mas = (n) => new Date(Date.parse(`${D0}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-// T24 · en el repo, la copia del lector es la compartida, y la revisada es ésa
-caso('T24 ProdGuard_SuitesConLaCopiaIgualada_IgualQueConLaComun @story-10.32 @ac-13', () => {
-  const comun = fs.readFileSync(path.join(AQUI, 'scripts/lib/shell-parse.js')); const copia = fs.readFileSync(path.join(AQUI, GL, LECTOR));
-  if (!comun.equals(copia)) throw new Error('la copia del lector no es byte a byte la compartida: el freno instalado leería distinto de lo que prueban las suites');
-  igual(fuentes.find((f) => f.copy === LECTOR).reviewed, chk.blobOf(comun), 'reviewed de la copia del lector');
+// T24 · en el repo, el lector no tiene copia y la versión revisada es la compartida de hoy
+caso('T24 ProdGuard_SuitesConElLectorRevisado_IgualQueConLaComun @story-10.32 @ac-13', () => {
+  if (fs.existsSync(path.join(AQUI, GL, LECTOR))) throw new Error('el lector tiene copia en el repo: se arma al instalar');
+  const f = fuentes.find((x) => x.copy === LECTOR);
+  igual(f.built, true, 'el lector marcado como armado al instalar');
+  igual(f.reviewed, chk.blobOf(fs.readFileSync(path.join(AQUI, 'scripts/lib/shell-parse.js'))), 'reviewed del lector');
 });
 
-// T12 · la copia igual al blob de reviewed pasa; con un renglón cambiado, rojo y la nombra
-caso('T12 GuardLibs_CopiaDelLector_ByteAByte @story-10.32 @ac-11', () => {
-  igual(estado(D0).state, 'same', 'la copia igual');
-  const antes = fs.readFileSync(COPIA, 'utf8');
-  fs.writeFileSync(COPIA, `${antes}\n// un renglón de más\n`);
+// T12 · una copia del lector que quedó en el repo sobra: frena y la nombra (la que se instala es la compartida)
+caso('T12 GuardLibs_LectorArmado_CopiaSobranteFrena @story-10.32 @ac-11', () => {
+  igual(estado().state, 'same', 'el lector igual a reviewed');
+  fs.writeFileSync(COPIA, ORIGINAL);
   try {
-    igual(estado(D0).state, 'copy-drift', 'la copia con un renglón cambiado');
-    const r = cli();
-    igual(r.status, 1, 'la salida con la copia cambiada');
-    if (!/lib\/shell-parse\.js: no es byte a byte/.test(r.stdout)) throw new Error(`no nombra la pieza: ${r.stdout.slice(0, 300)}`);
-    // y una espera no la tapa: la copia no se edita a mano
-    conKeep({ reason: 'x', since: D0, until: mas(7) });
-    igual(estado(D0).state, 'copy-drift', 'la copia cambiada, con una espera');
-  } finally { fs.writeFileSync(COPIA, antes); conKeep(null); }
+    chk.useRoot(LAB);
+    const { problems } = chk.examine(chk.readSources());
+    if (!problems.some((p) => /lib\/shell-parse\.js se arma al instalar/.test(p))) throw new Error(`no nombra la copia que sobra: ${problems.join(' | ').slice(0, 300)}`);
+    igual(cli().status, 1, 'la salida con una copia que sobra');
+  } finally { fs.rmSync(COPIA, { force: true }); }
 });
 
-// T13 · la compartida cambió y la copia no lo trae: la espera de 7 días que vence
-caso('T13 GuardLibs_LectorComunCambiado_KeepDeSieteDias @story-10.32 @ac-12', () => {
+// T13 · la compartida cambió y nadie movió reviewed: rojo, también por un comentario; no hay espera, y refresh mueve
+// reviewed sin escribir ninguna copia
+caso('T13 GuardLibs_LectorComunCambiado_SinEspera @story-10.32 @ac-12', () => {
   const revisada = entrada().reviewed;
-  // sin cambio en la compartida no hay nada que esperar: keep se niega, y una espera que quedó anotada frena
-  igual(cli('keep', LECTOR, '--reason', 'antes de tiempo').status, 2, 'keep sin cambio en la compartida');
-  if (entrada().keep) throw new Error('keep sin cambio anotó una espera');
-  conKeep({ reason: 'quedó de antes', since: D0, until: mas(7) });
-  igual(estado(mas(1)).state, 'leftover-keep', 'una espera anotada sin cambio en la compartida');
-  igual(cli().status, 1, 'la salida con una espera que sobra');
-  conKeep(null);
-  // sólo un comentario también cuenta: es una sola copia
   fs.writeFileSync(COMUN, `${ORIGINAL}\n// un comentario nuevo\n`);
-  igual(estado(D0).state, 'stale', 'sólo un comentario, sin espera');
-  // una función que el freno usa
+  igual(estado().state, 'built-stale', 'sólo un comentario');
   fs.writeFileSync(COMUN, ORIGINAL.replace(/^(function leerComando\(.*\{)$/m, '$1\n  const cambioDePrueba = 1; void cambioDePrueba;'));
   if (fs.readFileSync(COMUN, 'utf8') === ORIGINAL) throw new Error('el laboratorio no cambió leerComando');
-  igual(estado(D0).state, 'stale', 'una función cambiada, sin espera');
-  igual(cli().status, 1, 'la salida sin espera');
-  // la espera vigente de 7 días pasa, y reviewed no se mueve
-  conKeep({ reason: 'se junta con los cambios de la semana', since: D0, until: mas(7) });
-  igual(estado(mas(3)).state, 'waiting', 'la espera vigente, al tercer día');
-  igual(estado(mas(7)).state, 'waiting', 'la espera vigente, el último día');
-  igual(entrada().reviewed, revisada, 'reviewed con la espera');
-  // vencida: frena y pide refrescar
-  const vencida = estado(mas(8));
-  igual(vencida.state, 'stale', 'la espera vencida');
-  if (!vencida.keep.expired) throw new Error('la vencida no dice que venció');
-  // sin until, sin motivo, de 10 días, y con el since en el futuro: no valen
-  for (const [nombre, keep] of [['sin until', { reason: 'x', since: D0 }], ['sin motivo', { reason: ' ', since: D0, until: mas(7) }],
-    ['de 10 días', { reason: 'x', since: D0, until: mas(10) }], ['que empieza mañana', { reason: 'x', since: mas(4), until: mas(11) }], ['sin since', { reason: 'x', until: mas(7) }]]) {
-    conKeep(keep);
-    igual(estado(mas(3)).state, 'stale', `una espera ${nombre}`);
+  igual(estado().state, 'built-stale', 'una función cambiada');
+  const r = cli();
+  igual(r.status, 1, 'la salida con el lector cambiado');
+  if (!/lib\/shell-parse\.js: .*nadie lo revisó/.test(r.stdout)) throw new Error(`no nombra el lector: ${r.stdout.slice(0, 300)}`);
+  // una pieza armada no admite espera: sin una versión revisada no hay nada que instalar
+  igual(cli('keep', LECTOR, '--reason', 'se junta con los de la semana').status, 2, 'keep del lector armado');
+  igual(entrada().reviewed, revisada, 'reviewed después de un keep negado');
+  if (entrada().keep) throw new Error('keep anotó una espera en el lector armado');
+  // una entrada del lector sin `built`, o con una espera anotada a mano, no se lee
+  for (const [nombre, cambio] of [['sin built', (f) => { delete f.built; }], ['con keep', (f) => { f.keep = { reason: 'x', since: '2026-03-10', until: '2026-03-17' }; }]]) {
+    const d = leer(); const antes = JSON.stringify(d, null, 2); cambio(d.files.find((x) => x.copy === LECTOR));
+    fs.writeFileSync(SOURCES, JSON.stringify(d, null, 2));
+    try { igual(cli().status, 2, `una entrada del lector ${nombre}`); } finally { fs.writeFileSync(SOURCES, antes); }
   }
-  // el comando: sin motivo no anota; con motivo anota 7 días desde hoy y no mueve reviewed
-  conKeep(null);
-  igual(cli('keep', LECTOR).status, 2, 'keep sin --reason');
-  if (entrada().keep) throw new Error('keep sin motivo anotó una espera');
-  // (`--reason` seguido de otra opción tampoco tiene motivo: la opción no se toma como motivo)
-  // (con un --until válido: sin el arreglo, el motivo sería «--until» y la espera se anotaría)
-  const enTres = new Date(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10);
-  igual(cli('keep', LECTOR, '--reason', '--until', enTres).status, 2, 'keep con --reason seguido de otra opción');
-  if (entrada().keep) throw new Error('keep con otra opción como motivo anotó una espera');
-  // (un valor vacío, o una opción que el comando no conoce, tampoco caen callados al valor de por defecto)
-  igual(cli('keep', LECTOR, '--reason', 'x', '--until', '').status, 2, 'keep con --until vacío');
-  igual(cli('keep', LECTOR, '--reason', 'x', '--untill', enTres).status, 2, 'keep con una opción mal escrita');
-  if (entrada().keep) throw new Error('keep con un --until vacío o una opción mal escrita anotó una espera');
-  // la forma con igual vale lo mismo que la de dos palabras: la espera queda hasta esa fecha
-  igual(cli('keep', LECTOR, '--reason', 'x', `--until=${enTres}`).status, 0, 'keep con --until=FECHA');
-  igual(entrada().keep && entrada().keep.until, enTres, 'la espera de --until=FECHA');
-  conKeep(null);
-  const hoy = new Date().toISOString().slice(0, 10);
-  // (el motivo lleva comillas y una llave: lo escrito lo conserva tal cual)
-  igual(cli('keep', LECTOR, '--reason', 'una "semana" } más').status, 0, 'keep con --reason');
-  igual(JSON.stringify(entrada().keep), JSON.stringify({ reason: 'una "semana" } más', since: hoy, until: new Date(Date.parse(`${hoy}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10) }), 'la espera anotada');
-  igual(entrada().reviewed, revisada, 'reviewed después de keep');
-  igual(cli().status, 0, 'la salida con la espera vigente');
-  igual(cli('keep', LECTOR, '--reason', 'más', '--until', new Date(Date.parse(`${hoy}T00:00:00Z`) + 10 * 86400000).toISOString().slice(0, 10)).status, 2, 'keep con un --until de 10 días');
-  // un segundo keep al sexto día conserva el since: el plazo no se renueva
-  conKeep({ reason: 'primera', since: D0, until: mas(7) });
-  chk.useRoot(LAB);
-  chk.decide('keep', { which: LECTOR, reason: 'segunda', until: null, today: mas(6) });
-  igual(entrada().keep.since, D0, 'el since tras el segundo keep');
-  igual(entrada().keep.until, mas(7), 'el until tras el segundo keep');
-  igual(estado(mas(8)).state, 'stale', 'al octavo día, con el segundo keep');
-  // refresh: la copia pasa a ser la compartida, se borra la espera y queda en verde
+  // refresh: reviewed pasa a ser la compartida, sin escribir copia, y queda en verde
   igual(cli('refresh', LECTOR).status, 0, 'refresh');
-  if (entrada().keep) throw new Error('refresh dejó la espera');
-  igual(fs.readFileSync(COPIA, 'utf8'), fs.readFileSync(COMUN, 'utf8'), 'la copia tras refresh');
-  igual(estado(mas(30)).state, 'same', 'tras refresh');
+  igual(entrada().reviewed, chk.blobOf(fs.readFileSync(COMUN)), 'reviewed tras refresh');
+  if (fs.existsSync(COPIA)) throw new Error('refresh escribió una copia del lector');
+  igual(estado().state, 'same', 'tras refresh');
   // lo que escribe el control conserva las demás entradas y su forma
-  if (leer().files.length !== fuentes.length || !/^ {4}\{ "copy": "lib\/shell-parse\.js", /m.test(fs.readFileSync(SOURCES, 'utf8'))) throw new Error('sources.json perdió entradas o su forma');
+  if (leer().files.length !== fuentes.length || !/^ {4}\{ "copy": "lib\/shell-parse\.js", .*"built": true \}/m.test(fs.readFileSync(SOURCES, 'utf8'))) throw new Error('sources.json perdió entradas o su forma');
 });
 
 // T14 · las otras piezas se miden como antes: su diferencia querida sigue decidida, y su keep pide motivo y piezas (no espera ni vence)
@@ -1841,7 +1801,7 @@ caso('T14 GuardLibs_OtrasPiezas_ComoHoy @story-10.32 @ac-11', () => {
   chk.useRoot(AQUI);
   const enRepo = chk.examine(chk.readSources()).results;
   igual(enRepo.find((r) => r.copy === 'lib/tycon-config.js').state, 'decided', 'tycon-config.js en el repo');
-  if (enRepo.some((r) => ['decide', 'copy-drift', 'stale'].includes(r.state))) throw new Error(`el repo tiene piezas en rojo: ${enRepo.filter((r) => ['decide', 'copy-drift', 'stale'].includes(r.state)).map((r) => r.copy).join(', ')}`);
+  if (enRepo.some((r) => ['decide', 'built-stale'].includes(r.state))) throw new Error(`el repo tiene piezas en rojo: ${enRepo.filter((r) => ['decide', 'built-stale'].includes(r.state)).map((r) => r.copy).join(', ')}`);
   const otra = path.join(LAB, 'scripts/lib/repos-root.js');
   fs.writeFileSync(otra, fs.readFileSync(otra, 'utf8').replace(/^(function resolveReposRoot\(.*\{)$/m, '$1\n  const cambioDePrueba = 1; void cambioDePrueba;'));
   chk.useRoot(LAB);
@@ -1868,8 +1828,8 @@ while IFS= read -r linea; do
 done <<LINEAS
 $salida
 LINEAS
-if [ "$rc" -ne 0 ] && [ "$vistos" -eq 0 ]; then no "la copia del lector: la prueba no llegó a correr — $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
-if [ "$rc" -eq 0 ] && [ "$vistos" -ne 4 ]; then no "la copia del lector: corrieron $vistos de 4 casos"; fi
+if [ "$rc" -ne 0 ] && [ "$vistos" -eq 0 ]; then no "el lector armado: la prueba no llegó a correr — $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
+if [ "$rc" -eq 0 ] && [ "$vistos" -ne 4 ]; then no "el lector armado: corrieron $vistos de 4 casos"; fi
 
 LAB34="$TMP/lab-34"; rm -rf "$LAB34"
 for f in "$GL34" scripts/production/guard-libs-check.js scripts/hooks/prod-access-guard.js scripts/production/production-index.js scripts/production/tycon-prod-sql $(node -e 'for (const f of require(process.argv[1]).files) console.log(f.source)' "$AQUI/$GL34/sources.json"); do
@@ -2064,6 +2024,48 @@ JS
 )"
 if [ $? -eq 0 ]; then ok "T35e BuiltReader_NoticeComparesInstalledAgainstReviewed · el lector se juzga contra reviewed"
 else no "T35e · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# sources.json sin el lector armado (sin `built`) o ilegible: el instalador no sabe qué versión instalar y no instala nada
+for caso35 in sin-built roto; do
+  arma35
+  case "$caso35" in
+    sin-built) node -e 'const fs=require("fs"),p=process.argv[1],d=JSON.parse(fs.readFileSync(p,"utf8"));for(const f of d.files)if(f.copy==="lib/shell-parse.js")delete f.built;fs.writeFileSync(p,JSON.stringify(d,null,1))' "$H35/$GL35/sources.json"; espera35="no declara el lector" ;;
+    roto) printf '{ roto' > "$H35/$GL35/sources.json"; espera35="no pude comparar el lector" ;;
+  esac
+  ( cd "$H35" && git -c user.email=t@example.com -c user.name=t commit -qam "$caso35" ) >/dev/null 2>&1
+  instala35; rc35=$?
+  if [ "$rc35" != 0 ] && [ ! -e "$S35/opt/tycon/lib/shell-parse.js" ] && [ ! -e "$S35/opt/tycon/hooks/prod-access-guard.js" ] && grep -q "$espera35" "$TMP/inst-35"; then
+    ok "T35f BuiltReader_SourcesWithoutReaderOrUnreadable_InstallsNothing · ${caso35}: no instala nada y dice por qué"
+  else no "T35f · ${caso35}: rc=$rc35 · instalado: $(ls "$S35/opt/tycon/lib" 2>/dev/null | tr '\n' ' ') · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
+done
+
+# los estados del aviso con una versión bajada: igual a reviewed, al día; distinto e igual a lo que dejó el instalador,
+# viejo; distinto de los dos, alguien lo cambió; sin sources.json o sin el lector armado, no lo pudo comparar
+salida="$(node - "$AQUI/scripts/hooks/production-notice.js" "$TMP/aviso-35" <<'JS' 2>&1
+const fs = require('fs'); const path = require('path'); const crypto = require('crypto');
+const [notice, lab] = process.argv.slice(2);
+const m = require(notice);
+const blob = (t) => { const d = Buffer.from(t); return crypto.createHash('sha1').update(`blob ${d.length}\0`).update(d).digest('hex'); };
+fs.rmSync(lab, { recursive: true, force: true });
+const bajada = path.join(lab, 'bajada'); const fuentes = path.join(bajada, 'scripts/production/guard-libs/sources.json');
+fs.mkdirSync(path.dirname(fuentes), { recursive: true });
+const instalado = path.join(lab, 'shell-parse.js'); fs.writeFileSync(instalado, 'lector instalado\n');
+const b = m.BIBLIOTECAS_DEL_FRENO.find((x) => x.opt === 'lib/shell-parse.js');
+const publicar = (reviewed, built = true) => fs.writeFileSync(fuentes, JSON.stringify({ files: [{ copy: 'lib/shell-parse.js', source: 'scripts/lib/shell-parse.js', reviewed, ...(built ? { built: true } : {}) }] }));
+const errores = [];
+const mira = (que, esperado, dejado) => { const e = m.estadoDelLectorArmado(instalado, b, { bajada, dejado }); if (e !== esperado) errores.push(`${que}: «${e}», esperaba «${esperado}»`); };
+publicar(blob('lector instalado\n')); mira('igual a reviewed', 'al-dia', new Map());
+publicar(blob('otro lector\n')); mira('instalado igual a lo que dejó el instalador', 'vieja', new Map([[b.repo, blob('lector instalado\n')]]));
+mira('instalado distinto de reviewed y de lo dejado', 'alterada', new Map([[b.repo, blob('lo que dejó\n')]]));
+publicar(blob('lector instalado\n'), false); mira('sources.json sin built', 'sin-publicado', new Map());
+fs.rmSync(fuentes); mira('sin sources.json', 'sin-publicado', new Map());
+fs.rmSync(lab, { recursive: true, force: true });
+for (const e of errores) console.log(e);
+process.exit(errores.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T35g BuiltReader_NoticeStates_AgainstReviewed · al día, viejo, alguien lo cambió y no comparado, contra reviewed"
+else no "T35g · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
 
 # ── RetireD_OldMemoryMergedBeforeDelete · el instalador borra lo de antes del renombre sólo si ya está en lo nuevo ──
 # Sin esto, reinstalar borraría una memoria vieja con un servidor de producción que la nueva todavía no tiene, y ese

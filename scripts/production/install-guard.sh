@@ -465,10 +465,14 @@ fi
 # por motivos que no son del freno, y cada cambio pedía reinstalar con la contraseña del Mac. La copia cambia sólo cuando
 # alguien lo decide (scripts/production/guard-libs-check.js); en /opt quedan donde siempre (lib/, setup/harness/), así el
 # freno instalado las encuentra por las mismas rutas relativas.
+# El lector de comandos es la excepción: se arma al instalar (`built` en guard-libs/sources.json). Viaja la compartida,
+# scripts/lib/shell-parse.js —la única compartida de esta lista—, y sources.json, que se verifica como todo lo de acá y
+# no se instala en /opt: dice qué versión del lector se revisó para el freno. Ver «el lector de comandos, armado al instalar».
 ARCHIVOS=(
   scripts/hooks/prod-access-guard.js
   scripts/hooks/prod-firewall-close.js
-  scripts/production/guard-libs/lib/shell-parse.js
+  scripts/lib/shell-parse.js
+  scripts/production/guard-libs/sources.json
   scripts/production/guard-libs/lib/repos-root.js
   scripts/production/guard-libs/lib/tycon-config.js
   scripts/production/guard-libs/lib/skills-dir.js
@@ -967,6 +971,48 @@ else
   for f in "${ARCHIVOS[@]}" $(extras_del_equipo) $(extras_de_setup); do [ -f "$ORIGEN/$f" ] || muere "lo publicado (origin/main $REF) no tiene $f: ¿el freno ya está mergeado a main?"; done
   ok "arnés: origin/main ${REF:0:10} (traído recién, exportado con git archive)"
 fi
+# ── el lector de comandos, armado al instalar ───────────────────────────────────────────────────────────────────
+# No tiene copia en el repo: se instala la compartida (scripts/lib/shell-parse.js) sólo si su blob es el que se revisó
+# para el freno (`reviewed` en guard-libs/sources.json). Los dos se leen de la copia verificada ($ORIGEN), nunca del clon.
+# Distinto: no se instala nada, tampoco en el ensayo ni en la actualización sin contraseña, que pasan por acá.
+# El mismo python deja calculada la constancia de lo instalado (el blob de cada archivo de $ORIGEN, que ya no cambia):
+# al final sólo se copia a su lugar. Así la instalación no suma un intérprete por el lector.
+CONSTANCIA_CALCULADA="$ORIGEN/installed-files.json"
+# shellcheck disable=SC2046
+LECTOR_REVISADO="$(/usr/bin/python3 -I - "$ORIGEN" "$CONSTANCIA_CALCULADA" "${ARCHIVOS[@]}" $(extras_del_equipo) <<'PY'
+import hashlib, json, os, sys
+origen, salida, rutas = sys.argv[1], sys.argv[2], sys.argv[3:]
+def blob_de(rel):
+    with open(os.path.join(origen, *rel.split("/")), "rb") as fh: data = fh.read()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+try:
+    with open(os.path.join(origen, "scripts", "production", "guard-libs", "sources.json"), encoding="utf-8") as fh: doc = json.load(fh)
+    f = [x for x in doc.get("files", []) if x.get("copy") == "lib/shell-parse.js"]
+    if len(f) != 1 or f[0].get("built") is not True or not isinstance(f[0].get("reviewed"), str): print("sin-entrada"); sys.exit(0)
+    blob = blob_de("scripts/lib/shell-parse.js")
+except Exception as e:
+    print("ilegible " + str(e).replace("\n", " ")[:160]); sys.exit(0)
+if blob != f[0]["reviewed"]: print("distinto " + blob[:7] + " " + f[0]["reviewed"][:7]); sys.exit(0)
+try:
+    # sources.json viaja para verificar el lector, pero no se instala: no va en la constancia de lo instalado (el aviso
+    # reconoce un freno de la copia propia por las rutas de guard-libs/ que trae)
+    files = [{"path": rel, "blob": blob_de(rel)} for rel in rutas if rel != "scripts/production/guard-libs/sources.json"]
+    doc = "Lo que dejó install-guard.sh: el blob de git de cada archivo del arnés que copió a /opt/tycon. El aviso de arranque lo lee en una máquina con una versión bajada, para distinguir «quedó viejo» de «alguien lo cambió»."
+    with open(salida, "w", encoding="utf-8") as fh:
+        json.dump({"__doc": doc, "files": files}, fh, indent=1, ensure_ascii=False)
+        fh.write("\n")
+except Exception as e:
+    print("constancia " + str(e).replace("\n", " ")[:160]); sys.exit(0)
+print("ok")
+PY
+)" || LECTOR_REVISADO="ilegible el intérprete falló"
+case "$LECTOR_REVISADO" in
+  ok) ok "lector de comandos: la versión revisada para el freno" ;;
+  distinto*) muere "el lector del arnés (scripts/lib/shell-parse.js, blob ${LECTOR_REVISADO#distinto }) cambió y nadie lo revisó para el freno: no instalo nada, y el freno de antes sigue frenando. Lo revisa quien mantiene el arnés: node scripts/production/guard-libs-check.js refresh lib/shell-parse.js" ;;
+  sin-entrada) muere "guard-libs/sources.json no declara el lector de comandos como armado al instalar (built, con su reviewed): no sé qué versión del lector instalar, así que no instalo nada." ;;
+  constancia*) muere "no pude calcular la constancia de lo instalado (${LECTOR_REVISADO#constancia }): no instalo nada." ;;
+  *) muere "no pude comparar el lector de comandos con la versión revisada (${LECTOR_REVISADO#ilegible }): no instalo nada." ;;
+esac
 # ── el ensayo antes de reemplazar ────────────────────────────────────────────────────────────────────────────────
 # En una carpeta temporal de root se arma la disposición de /opt/tycon con el freno nuevo y sus bibliotecas, desde la copia
 # verificada, y se lo corre directo con el intérprete de root que ya está, como la persona de la máquina (SUDO_USER), con
@@ -988,6 +1034,8 @@ ensayar_freno_nuevo(){
   /bin/mkdir -p "$opt/hooks" "$opt/lib" "$opt/production" "$opt/setup/harness" "$ENSAYO/casa" "$ENSAYO/aca" || muere "no pude armar la carpeta del ensayo"
   /bin/cp "$ORIGEN/scripts/hooks/prod-access-guard.js" "$opt/hooks/" || muere "no pude copiar el freno nuevo al ensayo"
   for f in shell-parse repos-root tycon-config skills-dir guard-record legacy-names; do
+    # el lector, armado: la compartida ya comparada con su versión revisada
+    if [ "$f" = shell-parse ]; then /bin/cp "$ORIGEN/scripts/lib/shell-parse.js" "$opt/lib/" || muere "no pude copiar shell-parse.js al ensayo"; continue; fi
     /bin/cp "$ORIGEN/scripts/production/guard-libs/lib/$f.js" "$opt/lib/" || muere "no pude copiar $f.js al ensayo"
   done
   /bin/cp "$ORIGEN/scripts/production/guard-libs/setup/harness/tycon-home.js" "$opt/setup/harness/" || muere "no pude copiar tycon-home.js al ensayo"
@@ -1247,7 +1295,7 @@ instalar scripts/hooks/prod-access-guard.js       "$DESTINO/hooks/prod-access-gu
 # el hook que cierra las reglas de firewall de la puerta, en el fin de sesión y en el barrido de arranque
 instalar scripts/hooks/prod-firewall-close.js     "$DESTINO/hooks/prod-firewall-close.js" 644
 # las bibliotecas, de la copia propia del freno (scripts/production/guard-libs/, ver ARCHIVOS)
-instalar scripts/production/guard-libs/lib/shell-parse.js "$DESTINO/lib/shell-parse.js" 644
+instalar scripts/lib/shell-parse.js "$DESTINO/lib/shell-parse.js" 644   # el lector, armado: ya comparado con su versión revisada
 instalar scripts/production/guard-libs/lib/repos-root.js  "$DESTINO/lib/repos-root.js" 644
 # las dos vecinas que repos-root.js requiere desde la story 8.3 (sin ellas el freno instalado no leía el índice)
 instalar scripts/production/guard-libs/lib/tycon-config.js "$DESTINO/lib/tycon-config.js" 644
@@ -1496,19 +1544,8 @@ fi
 # anterior entera (lo que ya se copió coincide con la versión que corre; lo que no, con esa constancia), nunca una a medias.
 CONSTANCIA_INSTALADO="$DESTINO/production/installed-files.json"
 INCOMPLETA="la instalación quedó INCOMPLETA: el freno y la puerta ya están copiados, falta su constancia — volvé a correr el instalador"
-# shellcheck disable=SC2046
-/usr/bin/python3 -I - "$ORIGEN" "$CONSTANCIA_INSTALADO.new" "${ARCHIVOS[@]}" $(extras_del_equipo) <<'PY' || muere "no pude escribir la constancia de lo instalado ($CONSTANCIA_INSTALADO) — $INCOMPLETA"
-import hashlib, json, os, sys
-origen, salida, rutas = sys.argv[1], sys.argv[2], sys.argv[3:]
-files = []
-for rel in rutas:
-    with open(os.path.join(origen, *rel.split("/")), "rb") as fh: data = fh.read()
-    files.append({"path": rel, "blob": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()})
-doc = "Lo que dejó install-guard.sh: el blob de git de cada archivo del arnés que copió a /opt/tycon. El aviso de arranque lo lee en una máquina con una versión bajada, para distinguir «quedó viejo» de «alguien lo cambió»."
-with open(salida, "w", encoding="utf-8") as f:
-    json.dump({"__doc": doc, "files": files}, f, indent=1, ensure_ascii=False)
-    f.write("\n")
-PY
+# (la calculó el control del lector, de la misma $ORIGEN: acá sólo se copia)
+/bin/cp "$CONSTANCIA_CALCULADA" "$CONSTANCIA_INSTALADO.new" || muere "no pude escribir la constancia de lo instalado ($CONSTANCIA_INSTALADO) — $INCOMPLETA"
 chmod 644 "$CONSTANCIA_INSTALADO.new" || muere "no pude poner permisos a $CONSTANCIA_INSTALADO.new — $INCOMPLETA"
 if [ "$SIN_SUDO" = 0 ]; then chown root:wheel "$CONSTANCIA_INSTALADO.new" || muere "no pude dejar $CONSTANCIA_INSTALADO.new como root:wheel — $INCOMPLETA"; fi
 if cmp -s "$CONSTANCIA_INSTALADO.new" "$CONSTANCIA_INSTALADO" 2>/dev/null; then

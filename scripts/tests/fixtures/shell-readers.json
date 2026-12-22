@@ -1,14 +1,9 @@
 {
-  "__doc": "Los catorce lectores de comandos del arnés y cómo se comparan contra el corpus (scripts/tests/fixtures/shell-corpus.jsonl). Cada lector tiene un adaptador en scripts/tests/lib/shell-readers.js o el motivo de por qué no lo tiene. Cada excepción es una forma del corpus en la que un lector parte distinto, con su motivo y su clase: «a-proposito» (es su contrato) o «defecto-conocido» (lee mal, y se arregla en su freno; al arreglarlo, la prueba pide sacar la excepción). Casos: scripts/tests/shell-readers-differential.test.js",
+  "__doc": "Los trece lectores de comandos del arnés y cómo se comparan contra el corpus (scripts/tests/fixtures/shell-corpus.jsonl). Cada lector tiene un adaptador en scripts/tests/lib/shell-readers.js o el motivo de por qué no lo tiene. Cada excepción es una forma del corpus en la que un lector parte distinto, con su motivo y su clase: «a-proposito» (es su contrato) o «defecto-conocido» (lee mal, y se arregla en su freno; al arreglarlo, la prueba pide sacar la excepción). Casos: scripts/tests/shell-readers-differential.test.js",
   "lectores": [
     {
       "nombre": "shell-parse",
       "archivo": "scripts/lib/shell-parse.js",
-      "adaptador": true
-    },
-    {
-      "nombre": "shell-parse-copia-produccion",
-      "archivo": "scripts/production/guard-libs/lib/shell-parse.js",
       "adaptador": true
     },
     {
@@ -1122,57 +1117,6 @@
       ]
     },
     {
-      "lector": "shell-parse-copia-produccion",
-      "forma": "comilla-invertida",
-      "clase": "a-proposito",
-      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
-      "casos": [
-        "echo `date` y"
-      ]
-    },
-    {
-      "lector": "shell-parse-copia-produccion",
-      "forma": "grupo",
-      "clase": "defecto-conocido",
-      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
-      "casos": [
-        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
-      ]
-    },
-    {
-      "lector": "shell-parse-copia-produccion",
-      "forma": "punto-y-coma",
-      "clase": "defecto-conocido",
-      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
-      "casos": [
-        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
-      ]
-    },
-    {
-      "lector": "shell-parse-copia-produccion",
-      "forma": "sustitucion",
-      "clase": "a-proposito",
-      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
-      "casos": [
-        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
-        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
-        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
-        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
-        "echo x > out/run-$(date +%s).log",
-        "echo x > src/x-$(date +%s).ts",
-        "echo $(git rev-parse HEAD) listo"
-      ]
-    },
-    {
-      "lector": "shell-parse-copia-produccion",
-      "forma": "sustitucion-anidada",
-      "clase": "a-proposito",
-      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
-      "casos": [
-        "echo $(dirname $(pwd)) x"
-      ]
-    },
-    {
       "lector": "save-brake",
       "forma": "comilla-invertida",
       "clase": "a-proposito",
@@ -1386,15 +1330,6 @@
     },
     {
       "lector": "shell-parse",
-      "forma": "sin-leer-coproc",
-      "clase": "defecto-conocido",
-      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
-      "casos": [
-        "coproc cat"
-      ]
-    },
-    {
-      "lector": "shell-parse-copia-produccion",
       "forma": "sin-leer-coproc",
       "clase": "defecto-conocido",
       "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",

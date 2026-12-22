@@ -9,8 +9,9 @@
  *
  *   node session-approval.js [--kind <forma>] --host <host> --session <id> [--max-rows N] -- '<lo que se aprueba>'
  *
- * La forma es una de las de la puerta que piden cuadro (consulta, la de siempre; open-firewall, azure, reclasificar,
- * borrar-grupo): todas se aprueban con el click en la sesión (fila 286, decisión del dueño).
+ * La forma es una de las de la puerta que piden cuadro (consulta, la de siempre; consulta-con-firewall, la de un Azure SQL;
+ * open-firewall, azure, reclasificar, borrar-grupo): todas se aprueban con el click en la sesión (fila 286, decisión del
+ * dueño).
  *
  * Salidas: 0 = hay un click vigente para esta sentencia y quedó usado (imprime el id de la aprobación) · 1 = no lo hay
  * (imprime qué mostrarle al dueño y cómo seguir) · 2 = no se puede verificar (imprime por qué).
@@ -42,6 +43,11 @@ const FORMAS = {
   consulta: { que: (h) => `correr esta sentencia en la base de producción ${h}`,
     siSaleMal: 'un cambio queda hecho en producción; una lectura trae datos de producción a esta conversación',
     si: 'la puerta corre esta sentencia una vez' },
+  // Un click por consulta en un Azure SQL (2.6): la misma pregunta cubre abrir el firewall de la máquina si no la deja
+  // entrar. Lo dice entero, con cuánto dura la regla; su código lleva la forma, así que un click a `consulta` no abre nada.
+  'consulta-con-firewall': { que: (h) => `correr esta sentencia en la base de producción ${h}; si el firewall no deja entrar a esta máquina, abrir su regla para esta IP hasta que termine la sesión, o 8 h`,
+    siSaleMal: 'un cambio queda hecho en producción; una lectura trae datos de producción a esta conversación; esta máquina queda habilitada en ese servidor hasta que termine la sesión, o 8 h',
+    si: 'la puerta abre el firewall si hace falta y corre esta sentencia una vez' },
   'open-firewall': { que: (h) => `abrir el firewall de producción ${h} para la IP de esta máquina`,
     siSaleMal: 'esta máquina queda habilitada en ese servidor hasta que termine la sesión, o 8 h',
     si: 'la puerta abre la regla una vez' },

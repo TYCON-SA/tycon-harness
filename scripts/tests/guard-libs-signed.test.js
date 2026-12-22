@@ -5,8 +5,9 @@
  * del dueño cada vez que cambia.
  *
  * Esa copia es lo que se instala en /opt, y ningún banco la corre: el banco prueba el freno con las bibliotecas compartidas.
- * Un pedido que afloja la copia de `shell-parse.js` pasaría la base y el pedido igual, así que el único freno es que el
- * inventario de la revisión la declare como regla con «sign_on_change».
+ * Un pedido que afloja una copia pasaría la base y el pedido igual, así que el único freno es que el inventario de la
+ * revisión la declare como regla con «sign_on_change». El lector de comandos no tiene copia (se arma al instalar desde
+ * `scripts/lib/shell-parse.js`): lo que se firma es esa compartida y `sources.json`, que guarda la versión revisada.
  */
 
 const test = require('node:test');
@@ -32,8 +33,9 @@ test('GuardLibs_EveryCopy_IsASignedRule', () => {
     }
   };
   recorrer(COPIA);
-  const esperadas = [...new Set([...enDisco, ...fuentes.files.map((f) => `scripts/production/guard-libs/${f.copy}`)])];
-  assert.ok(esperadas.includes('scripts/production/guard-libs/lib/shell-parse.js'), 'la copia de shell-parse existe');
+  // una pieza armada al instalar no tiene copia: lo que se instala es su compartida, que también va firmada
+  const esperadas = [...new Set([...enDisco, ...fuentes.files.map((f) => (f.built ? f.source : `scripts/production/guard-libs/${f.copy}`))])];
+  assert.ok(esperadas.includes('scripts/lib/shell-parse.js'), 'el lector de comandos, armado desde la compartida, está entre las firmadas');
   const faltan = esperadas.filter((p) => !firmadas.has(p));
   assert.deepStrictEqual(faltan, [], `la copia del freno de producción sin constancia del dueño al cambiar:\n${faltan.join('\n')}`);
 });

@@ -504,6 +504,17 @@ c_ls="$(corre_freno "$SYS/opt/tycon" ls)"; c_db="$(corre_freno "$SYS/opt/tycon" 
 if [ "$(foto_sin_registro "$SYS")" = "$F1" ] && [ "$c_ls" = 0 ] && [ "$c_db" = 2 ]; then ok "T27 · tras el intento fallido el freno que quedó deja pasar el común (0) y frena el de base (2)"
 else no "T27 · freno que quedó: ls=$c_ls base=$c_db"; fi
 
+# ── T27b · AutoUpdate_LectorSinRevisar_NoInstala ─────────────────────────────────────────────────────────────────────
+# el lector de comandos se arma al instalar desde la compartida: una versión que lo cambia sin mover `reviewed` en
+# guard-libs/sources.json no se instala sola, y el freno de antes queda
+freno_que good
+cp "$SRC/scripts/lib/shell-parse.js" "$TMP/lector.bak"; printf '\n// otro lector\n' >> "$SRC/scripts/lib/shell-parse.js"
+G add -A >/dev/null; G commit -q -m "otro lector" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+F1="$(foto_sin_registro "$SYS")"; auto; rc=$?
+if [ "$rc" != 0 ] && [ "$(foto_sin_registro "$SYS")" = "$F1" ] && sin_to && ultimo reason | grep "nadie lo revisó" >/dev/null; then ok "T27b · un lector que nadie revisó no se instala solo: /opt igual y el motivo anotado"
+else no "T27b · lector sin revisar: rc=$rc, «$(tail -1 "$REGISTRO" 2>/dev/null | cut -c1-200)» — $(salida)"; fi
+cp "$TMP/lector.bak" "$SRC/scripts/lib/shell-parse.js"; G add -A >/dev/null; G commit -q -m "lector de vuelta" >/dev/null; git -C "$SRC" push -q "$BARE" main 2>/dev/null; bajar
+
 # ── T32 · AutoUpdate_OtroInterprete_PideContrasena (y el lanzador y la puerta: el ensayo no los corre) ────────────────
 for pieza in scripts/production/node-official.json scripts/production/node-shim.sh scripts/production/tycon-prod-sql; do
   freno_que good

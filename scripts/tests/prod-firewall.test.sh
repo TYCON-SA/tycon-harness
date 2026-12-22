@@ -870,11 +870,15 @@ const argv = process.argv.slice(2);
 fs.writeFileSync('$TMP/aprobacion-argv.json', JSON.stringify(argv));
 fs.appendFileSync('$TMP/cuadro.log', 'cuadro\n');
 const forma = argv[argv.indexOf('--kind') + 1];
+// con verificador-viejo, contesta como el de un arnés atrasado, que no conoce la forma con firewall
+if (fs.existsSync('$TMP/verificador-viejo') && forma === 'consulta-con-firewall') { process.stdout.write('uso: session-approval.js [--kind <forma>] --host <host> --session <id> -- x\n'); process.exit(2); }
+// con verificador-roto, sale 2 con otro texto: no es un arnés atrasado, y no se baja a la consulta sola
+if (fs.existsSync('$TMP/verificador-roto')) { process.stdout.write('no pude leer las firmas\n'); process.exit(2); }
 let aprobada = null; try { aprobada = fs.readFileSync('$TMP/forma-aprobada', 'utf8').trim(); } catch (_) { /* cualquiera */ }
 if (aprobada === null || aprobada === forma) { process.stdout.write('id-de-prueba\n'); process.exit(0); }
 process.stdout.write('Mostrale AskUserQuestion con una sola pregunta (firma production-query · sesión s · código c)\n'); process.exit(1);
 JS
-  rm -f "$TMP/orden.log" "$TMP/sentencias.log" "$TMP/cuadro-sistema.txt" "$TMP/aprobacion-argv.json" "$TMP/forma-aprobada" "$TMP/security-modo" "$TMP/sonda-modo"
+  rm -f "$TMP/orden.log" "$TMP/sentencias.log" "$TMP/cuadro-sistema.txt" "$TMP/aprobacion-argv.json" "$TMP/forma-aprobada" "$TMP/security-modo" "$TMP/sonda-modo" "$TMP/verificador-viejo" "$TMP/verificador-roto"
 }
 pidio_forma(){ grep -q "\"$1\"" "$TMP/aprobacion-argv.json" 2>/dev/null; }
 
@@ -932,16 +936,20 @@ else no "U7 · rc=$rc · security: $(tr '\n' ' ' < "$TMP/security.log" 2>/dev/nu
 # U8 · falta la clave en el Llavero: no se abre la regla
 mundo_consulta; SES=$SES_A; viva $SES_A; echo sin-entrada > "$TMP/security-modo"
 rc="$(puerta "$PROD" 'select 1')"
-if [ "$rc" != 0 ] && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null && ! grep -q '^intento$' "$TMP/orden.log" 2>/dev/null; then
-  ok "U8 OneClick_MissingKey_NoRuleOpened · sin la entrada del Llavero, ni intento ni regla"
+# (sale 3: el código de la puerta para «falta en el Llavero»)
+if [ "$rc" = 3 ] && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null && ! grep -q '^intento$' "$TMP/orden.log" 2>/dev/null \
+   && ! grep -q '^consulta$' "$TMP/orden.log" 2>/dev/null && [ ! -s "$TMP/sentencias.log" ]; then
+  ok "U8 OneClick_MissingKey_NoRuleOpened · sin la entrada del Llavero, sale 3: ni intento, ni regla, ni consulta"
 else no "U8 · rc=$rc · az: $(cat "$TMP/az.log" 2>/dev/null) · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null)"; fi
 
 # U9 · el rechazo trae una IP privada, o el intento no contesta: no abre nada
 for modo in privada vencida; do
   mundo_consulta; SES=$SES_A; viva $SES_A; echo "$modo" > "$TMP/sonda-modo"
   rc="$(puerta "$PROD" 'select 1')"
-  if grep -q '^intento$' "$TMP/orden.log" 2>/dev/null && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null; then
-    ok "U9 OneClick_ProbeUnclear_NoRuleOpened · «${modo}»: probó la entrada y no abrió nada"
+  # la consulta va una sola vez (no se reintenta), el firewall la rechaza y la puerta lo dice con su salida de error
+  if [ "$rc" != 0 ] && grep -q '^intento$' "$TMP/orden.log" 2>/dev/null && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null \
+     && [ "$(grep -c '^consulta$' "$TMP/orden.log")" = 1 ] && [ ! -s "$TMP/sentencias.log" ] && grep -q "40615\|is not allowed" "$TMP/out" "$TMP/err"; then
+    ok "U9 OneClick_ProbeUnclear_NoRuleOpened · «${modo}»: probó la entrada, no abrió nada y la consulta falló una sola vez, diciéndolo"
   else no "U9 · «${modo}» rc=$rc · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null) · az: $(cat "$TMP/az.log" 2>/dev/null)"; fi
 done
 
@@ -955,15 +963,34 @@ else no "U10 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) 
 # U11 · el servidor escrito con mayúsculas es el mismo: misma forma, y la regla queda con el nombre normalizado
 mundo_consulta; SES=$SES_A; viva $SES_A
 rc="$(puerta "$(printf '%s' "$PROD" | tr '[:lower:]' '[:upper:]')" 'select 1')"
-if pidio_forma consulta-con-firewall && estado | grep "\"host\":\"$PROD\"" >/dev/null; then
+if pidio_forma consulta-con-firewall && estado | grep "\"host\": *\"$PROD\"" >/dev/null; then
   ok "U11 OneClick_HostCase_NormalizedBeforeForm · la forma con firewall y el estado con el nombre normalizado"
 else no "U11 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · estado: $(estado) · $(cat "$TMP/err" | tr '\n' ' ' | cut -c1-200)"; fi
+
+# U12 · con un arnés atrasado, que no conoce la forma con firewall: la consulta se aprueba sola, como antes, sin el
+# intento sin clave ni la regla, y lo dice. Falla cerrado sobre el firewall, no sobre la consulta.
+mundo_consulta; SES=$SES_A; viva $SES_A; touch "$TMP/verificador-viejo"
+rc="$(puerta "$PROD" 'select 1')"
+if pidio_forma consulta && ! grep -q '^intento$' "$TMP/orden.log" 2>/dev/null && [ ! -s "$TMP/az-reglas" ] \
+   && grep -q "consulta$" "$TMP/orden.log" && grep -q "Actualizá el arnés" "$TMP/err"; then
+  ok "U12 OneClick_OutdatedHarnessVerifier_FallsBackToPlainQuery · la consulta sola, sin intento ni regla, y avisa"
+else no "U12 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null) · reglas: $(cat "$TMP/az-reglas" 2>/dev/null) · $(cat "$TMP/err" | tr '\n' ' ' | cut -c1-200)"; fi
+
+# U13 · el verificador sale 2 con otro texto: no se baja a la consulta sola; sale 2 sin intento, sin regla ni consulta,
+# y queda anotada como rechazada
+mundo_consulta; SES=$SES_A; viva $SES_A; touch "$TMP/verificador-roto"
+rc="$(puerta "$PROD" 'select 1')"
+if [ "$rc" = 2 ] && pidio_forma consulta-con-firewall && [ ! -s "$TMP/orden.log" ] && [ ! -s "$TMP/az-reglas" ] && [ ! -s "$TMP/sentencias.log" ] \
+   && registro | grep '"accion":"rechazada"' | grep '"forma":"consulta-con-firewall"' >/dev/null && grep -q "no pude verificar el click" "$TMP/err"; then
+  ok "U13 OneClick_VerifierFailsOtherwise_NoFallback · otra falla del verificador no baja a la consulta sola: sale 2 sin tocar nada"
+else no "U13 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null) · $(cat "$TMP/err" | tr '\n' ' ' | cut -c1-200)"; fi
 
 # U5 · desde una terminal, el cuadro del sistema de una consulta a Azure dice que puede abrir el firewall
 mundo_consulta; SES=""
 rc="$(puerta "$PROD" 'select 1')"
-if grep -q "$PROD" "$TMP/cuadro-sistema.txt" 2>/dev/null && grep -qi "firewall" "$TMP/cuadro-sistema.txt" 2>/dev/null; then
-  ok "U5 OneClick_SystemDialog_AzureShowsFirewallLine · el servidor, la sentencia y la línea del firewall"
+if grep -q "$PROD" "$TMP/cuadro-sistema.txt" 2>/dev/null && grep -qi "firewall" "$TMP/cuadro-sistema.txt" 2>/dev/null \
+   && grep -q "próximo arranque de una sesión" "$TMP/cuadro-sistema.txt" && ! grep -q "hasta que termine la sesión" "$TMP/cuadro-sistema.txt"; then
+  ok "U5 OneClick_SystemDialog_AzureShowsFirewallLine · el servidor, la sentencia y la línea del firewall (sin sesión: hasta el próximo arranque)"
 else no "U5 · rc=$rc · cuadro: $(tr '\n' ' ' < "$TMP/cuadro-sistema.txt" 2>/dev/null | cut -c1-300)"; fi
 mundo_consulta; SES=""
 puerta "$PROPIO" 'select 1' >/dev/null

@@ -378,7 +378,6 @@
 /scripts/production/guard-libs/lib/guard-record.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/legacy-names.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/repos-root.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/shell-parse.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/skills-dir.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/tycon-config.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/setup/harness/tycon-home.js @TYCON-SA/harness-owners

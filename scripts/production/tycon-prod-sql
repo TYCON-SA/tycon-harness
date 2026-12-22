@@ -276,7 +276,7 @@ $1"; then TENGO_TURNO=1; return 0; fi
   done
 }
 
-aprobar(){ # $1 = lo que muestra el cuadro, $2 = la forma (consulta | reclasificar | open-firewall | azure | borrar-grupo)
+aprobar(){ # $1 = lo que muestra el cuadro, $2 = la forma (consulta | consulta-con-firewall | reclasificar | open-firewall | azure | borrar-grupo)
   # pedida por una sesión de Claude Code, el click en la sesión y nunca el cuadro del sistema: un solo cuadro por operación
   if en_una_sesion; then aprobar_en_la_sesion "$2" "$1"; return 0; fi
   # SSH: el cuadro se abriría en la pantalla de la Mac, donde quizá no hay nadie, o no se abriría
@@ -296,7 +296,7 @@ $1" 2>/dev/null)" || { salida=$?; respuesta=""; }
   [ "$respuesta" = "button returned:Aprobar, gave up:false" ] && { APROBACION=',"aprobacion":"cuadro-propio"'; return 0; }
   # Lo que no aprueba se dice con su causa: con una frase para las tres, quien pide no sabe si alguien vio el cuadro. Se
   # reconocen sólo las dos respuestas exactas; lo que no se entiende cuenta como un cuadro que no se pudo abrir.
-  [ "$2" = consulta ] && que=sentencia || que=operación
+  case "$2" in consulta|consulta-con-firewall) que=sentencia ;; *) que=operación ;; esac
   case "$respuesta" in
     "button returned:, gave up:true")
       motivo=vencido
@@ -331,9 +331,9 @@ fi
 # Vale para todas las formas que piden cuadro (fila 286, decisión del dueño): la consulta, abrir el firewall, un cambio de
 # Azure, bajar un servidor a no producción y borrar un grupo. La pregunta de las dos últimas empieza diciendo que apaga
 # el freno o que no tiene vuelta atrás, con el servidor o el recurso exactos (session-approval.js).
-aprobar_en_la_sesion(){ # $1 = la forma (consulta | open-firewall | azure | reclasificar | borrar-grupo), $2 = lo que se aprueba
+aprobar_en_la_sesion(){ # $1 = la forma (consulta | consulta-con-firewall | open-firewall | azure | reclasificar | borrar-grupo), $2 = lo que se aprueba
   local forma="$1" lo="$2" sesion="${CLAUDE_CODE_SESSION_ID:-}" arnes salida=0 texto que=operación
-  [ "$forma" = consulta ] && { lo="$SENTENCIA"; que=sentencia; }
+  case "$forma" in consulta|consulta-con-firewall) lo="$SENTENCIA"; que=sentencia ;; esac
   # borrar un grupo no tiene servidor: lo que la pregunta nombra primero es el grupo. Un cambio de Azure tampoco: el
   # comando entero va en lo que se aprueba, y el verificador pide un lugar no vacío
   local donde="$HOST"; [ "$forma" = borrar-grupo ] && donde="${GRUPO_B:-}"; [ "$forma" = azure ] && donde=azure
@@ -346,6 +346,13 @@ aprobar_en_la_sesion(){ # $1 = la forma (consulta | open-firewall | azure | recl
   [ -f "$APROBAR_JS" ] || muere "no encuentro el arnés para verificar el click del dueño ($APROBAR_JS): sin él no se aprueba desde la sesión. Corré la puerta desde tu terminal, fuera de la sesión."
   # con un entorno limpio, como el cuadro del sistema: una variable de la sesión no le cambia nada al verificador
   texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
+  # un arnés atrasado (sin actualizar, o vuelto atrás) no conoce la forma con firewall y contesta con su uso: la
+  # consulta se pide sola, como antes, y no se abre nada. Si el firewall la rechaza, el camino es --open-firewall.
+  if [ "$salida" = 2 ] && [ "$forma" = consulta-con-firewall ] && [ "${texto#uso: session-approval.js}" != "$texto" ]; then
+    forma=consulta; FORMA_CONSULTA=consulta; salida=0
+    echo "ℹ️  el arnés de esta máquina no conoce todavía el click que también abre el firewall: la consulta se aprueba sola. Actualizá el arnés para tenerlo." >&2
+    texto="$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 "$NODE" "$APROBAR_JS" --kind "$forma" --host "$donde" --session "$sesion" --max-rows "$MAX_FILAS" -- "$lo" 2>&1)" || salida=$?
+  fi
   if [ "$salida" = 0 ]; then
     APROBACION=",\"aprobacion\":\"click-en-la-sesion\",\"sesion\":\"$sesion\""
     return 0
@@ -884,16 +891,10 @@ EST="$("$NODE" -e '
 ' "$INDICE_JS" "$HOST" 2>/dev/null)" || EST="ilegible|el intérprete falló|"
 ESTADO="${EST%%|*}"; RESTO="${EST#*|}"; LLAVERO="${RESTO%%|*}"; RESTO="${RESTO#*|}"; BASE="${RESTO%%|*}"; PUERTO="${RESTO#*|}"
 
-# ── el firewall: abrir y cerrar la regla de esta máquina ─────────────────────────────────────────
-if [ "$MODO" = open-firewall ] || [ "$MODO" = close-firewall ]; then
+# ── el firewall: las piezas de abrir y cerrar la regla de esta máquina ───────────────────────────
+# Las usan --open-firewall, --close-firewall y la consulta a un Azure SQL de producción, que con un solo click abre la
+# regla si el firewall no deja entrar a esta máquina (2.6). Van con la sangría del bloque del firewall, donde vivían.
   FIREWALL="$_ESTADO/production-firewall.json"
-  SESION="${CLAUDE_CODE_SESSION_ID:-}"; [[ "$SESION" =~ $SESION_VALIDA ]] || SESION=""
-  [ -n "$SESION_CIERRE" ] && SESION="$SESION_CIERRE"
-  [ -n "$SESION_ABRE" ] && SESION="$SESION_ABRE"
-  # el host como lo escribe el índice (minúsculas, sin punto final, el nombre corto con su dominio): el mismo servidor
-  # escrito de otra forma es la misma regla y la misma entrada del estado
-  HOST="$("$NODE" -e 'const m = require(process.argv[1]); process.stdout.write(m.normalizar(process.argv[2]) || "")' "$INDICE_JS" "$HOST" 2>/dev/null)"
-  [[ "$HOST" =~ $HOST_VALIDO ]] || muere "el host no tiene forma de nombre de host."
 
   # El estado de las reglas abiertas: host, regla, IP, suscripción del servidor, desde cuándo, qué sesiones la usan y
   # una versión (`rev`) que sube con cada apertura. Lo escriben sólo la puerta y su hook, de a uno (un candado): dos puertas a la vez se
@@ -972,11 +973,77 @@ if [ "$MODO" = open-firewall ] || [ "$MODO" = close-firewall ]; then
       }
     ' "$FIREWALL" "$@"
   }
-  ACCION="$MODO"; POR=""; [ -n "$SESION_CIERRE" ] && POR=',"por":"fin-de-sesion"'
+  ACCION=""; POR=""; REGLA=""
   fallo_fw(){ # $1 = motivo · anota el intento y sale 2
     anotar "\"host\":\"$HOST\",\"accion\":\"$ACCION\",\"regla\":\"${REGLA:-}\",\"sesion\":\"$SESION\"$POR$APROBACION,\"exit\":2"
     muere "$1"
   }
+
+  # el nombre de la regla: fijo por máquina, sin el nombre del equipo ni de la persona
+  regla_de_la_maquina(){
+    UUID="$("$RAIZ/usr/sbin/ioreg" -rd1 -c IOPlatformExpertDevice 2>/dev/null | sed -n 's/.*"IOPlatformUUID" = "\([^"]*\)".*/\1/p' | head -1)"
+    [ -n "$UUID" ] || muere "no pude leer el identificador de esta máquina: sin él la regla no tendría un nombre propio."
+    REGLA="tycon-gate-$(printf '%s' "$UUID" | shasum -a 256 | cut -c1-8)"
+  }
+  regla_az(){ correr_az sql server firewall-rule "$1" --subscription "$SUB" -g "$RG" -s "$CORTO" -n "$REGLA" "${@:2}"; }
+  ip_publica(){ # una IPv4 pública, una sola dirección, sin ceros adelante (`010.1.2.3` es otra forma de escribir una privada)
+    [[ "$1" =~ ^((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})$ ]] || return 1
+    local IFS=.; set -- $1
+    for o in "$@"; do [ "$o" -le 255 ] || return 1; done
+    case "$1" in 0|10|127) return 1 ;; esac
+    [ "$1" = 172 ] && [ "$2" -ge 16 ] && [ "$2" -le 31 ] && return 1
+    [ "$1" = 192 ] && [ "$2" = 168 ] && return 1
+    [ "$1" = 169 ] && [ "$2" = 254 ] && return 1
+    return 0
+  }
+
+  # Abrir la regla para la IP de esta máquina. La IP sale del rechazo del propio Azure SQL al intentar entrar, con un
+  # usuario que no existe y sin la clave. La clave del intento es el nombre del usuario de prueba, que no es ninguna
+  # clave: con la clave vacía sqlcmd la pide por teclado y, sin teclado, falla antes de conectarse, así que Azure nunca
+  # llega a decir la IP. El rechazo 40615 llega antes de que Azure mire la clave.
+  # Deja PRUEBA (lo que contestó el intento) e IP. Devuelve 0 si abrió la regla, 10 si esta IP ya tiene acceso (la
+  # sesión queda anotada como usuaria de la regla) y 11 si el intento no trajo una IPv4 pública (rechazo con una IP
+  # privada, red, tiempo vencido): ahí no abre nada. Lo que falla al abrirla sale 2 por fallo_fw.
+  abrir_para_esta_ip(){ # $1 = «consulta» si la abre la consulta con su click, vacío con --open-firewall
+    local via="${1:-}" rc salida OP
+    verificar_binario "$CLIENTE" "/opt/tycon/bin/sqlcmd" "el cliente de base"
+    SONDA=tycon-gate-probe
+    PRUEBA="$(HOME=/var/empty SQLCMDPASSWORD="$SONDA" "$CLIENTE" -x -S "$HOST" -U "$SONDA" -Q 'select 1' -l 15 -b 2>&1)"
+    IP="$(printf '%s' "$PRUEBA" | sed -n "s/.*Client with IP address '\([^']*\)' is not allowed.*/\1/p" | head -1)"
+    if [ -z "$IP" ] && printf '%s' "$PRUEBA" | grep -qi 'Login failed'; then
+      # la conexión llegó a la etapa de la clave: esta IP ya tiene acceso (por la regla de la puerta o por otra)
+      estado_fw use "$HOST" "$SESION" || true
+      return 10
+    fi
+    ip_publica "$IP" || return 11
+    [ -n "$REGLA" ] || regla_de_la_maquina
+    [ -n "$AZ" ] || fallo_fw "no encuentro az en las rutas fijas (/opt/homebrew/bin, /usr/local/bin, /usr/bin). NO uso el del PATH. Instalalo con: brew install azure-cli"
+    FALLA_AZ=fallo_fw; TOPE_DICE="no sé si el firewall cambió"   # ubicar_servidor (el bloque común) sale por acá
+    ubicar_servidor
+    regla_az show >/dev/null 2>&1; rc=$?
+    [ "$rc" = 142 ] && fallo_fw "az no contestó en ${AZ_TOPE} s (tope): no sé si la regla existe. Reintentá."
+    if [ "$rc" = 0 ]; then OP=update; else OP=create; fi
+    # 🔴 Se anota ANTES de pedirla: si az llega al tope o falla después de crearla, la regla puede existir en Azure, y
+    # el fin de sesión o el barrido la tienen que encontrar. Sin poder anotarla, no se abre.
+    estado_fw open "$HOST" "$REGLA" "$IP" "$SESION" "$SUB" "$RG" || fallo_fw "no pude anotar la regla en el estado del firewall: no la abro sin poder cerrarla después."
+    salida="$(regla_az "$OP" --start-ip-address "$IP" --end-ip-address "$IP" 2>&1)"; rc=$?
+    [ "$rc" = 142 ] && fallo_fw "az no contestó en ${AZ_TOPE} s (tope): no sé si la regla quedó. Queda anotada: se cierra al terminar la sesión, o ya: /opt/tycon/bin/tycon-prod-sql --close-firewall $HOST"
+    [ "$rc" = 0 ] || fallo_fw "az no pudo $([ "$OP" = create ] && echo crear || echo actualizar) la regla (código $rc): $(printf '%s' "$salida" | head -1). Queda anotada por si quedó a medias: se cierra al terminar la sesión."
+    anotar "\"host\":\"$HOST\",\"accion\":\"open-firewall\",\"regla\":\"$REGLA\",\"ip\":\"$IP\",\"sub\":\"$SUB\",\"rg\":\"$RG\",\"sesion\":\"$SESION\"${via:+,\"via\":\"$via\"}$APROBACION,\"exit\":0"
+    if [ -n "$SESION" ]; then echo "regla $REGLA abierta para $IP en $CORTO — se cierra sola cuando termina la sesión $SESION, o a las 8 h"
+    else echo "regla $REGLA abierta para $IP en $CORTO — sin una sesión a su nombre: se cierra en el próximo arranque de una sesión de esta máquina"; fi
+    return 0
+  }
+
+if [ "$MODO" = open-firewall ] || [ "$MODO" = close-firewall ]; then
+  SESION="${CLAUDE_CODE_SESSION_ID:-}"; [[ "$SESION" =~ $SESION_VALIDA ]] || SESION=""
+  [ -n "$SESION_CIERRE" ] && SESION="$SESION_CIERRE"
+  [ -n "$SESION_ABRE" ] && SESION="$SESION_ABRE"
+  # el host como lo escribe el índice (minúsculas, sin punto final, el nombre corto con su dominio): el mismo servidor
+  # escrito de otra forma es la misma regla y la misma entrada del estado
+  HOST="$("$NODE" -e 'const m = require(process.argv[1]); process.stdout.write(m.normalizar(process.argv[2]) || "")' "$INDICE_JS" "$HOST" 2>/dev/null)"
+  [[ "$HOST" =~ $HOST_VALIDO ]] || muere "el host no tiene forma de nombre de host."
+  ACCION="$MODO"; [ -n "$SESION_CIERRE" ] && POR=',"por":"fin-de-sesion"'
 
   # Cerrar es la dirección segura: un host del estado se cierra aunque hoy esté reclasificado o sin declarar.
   EN_ESTADO=0; estado_fw has "$HOST" 2>/dev/null && EN_ESTADO=1
@@ -996,15 +1063,11 @@ if [ "$MODO" = open-firewall ] || [ "$MODO" = close-firewall ]; then
   # abrir lo aprueba una persona antes de hacer nada; cerrar es la dirección segura y no pide cuadro (también al terminar la sesión)
   [ "$MODO" = open-firewall ] && aprobar "Abrir el firewall de $HOST para esta máquina (se cierra solo cuando termina la sesión que lo pidió, o a las 8 h)." open-firewall
 
-  # el nombre de la regla: fijo por máquina, sin el nombre del equipo ni de la persona
-  UUID="$("$RAIZ/usr/sbin/ioreg" -rd1 -c IOPlatformExpertDevice 2>/dev/null | sed -n 's/.*"IOPlatformUUID" = "\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$UUID" ] || muere "no pude leer el identificador de esta máquina: sin él la regla no tendría un nombre propio."
-  REGLA="tycon-gate-$(printf '%s' "$UUID" | shasum -a 256 | cut -c1-8)"
+  regla_de_la_maquina
 
   [ -n "$AZ" ] || fallo_fw "no encuentro az en las rutas fijas (/opt/homebrew/bin, /usr/local/bin, /usr/bin). NO uso el del PATH. Instalalo con: brew install azure-cli"
 
   FALLA_AZ=fallo_fw; TOPE_DICE="no sé si el firewall cambió"   # ubicar_servidor (el bloque común) sale por acá
-  regla_az(){ correr_az sql server firewall-rule "$1" --subscription "$SUB" -g "$RG" -s "$CORTO" -n "$REGLA" "${@:2}"; }
 
   if [ "$MODO" = close-firewall ]; then
     REV=""
@@ -1088,44 +1151,11 @@ if [ "$MODO" = open-firewall ] || [ "$MODO" = close-firewall ]; then
     exit 0
   fi
 
-  # abrir: la IP sale del rechazo del propio Azure SQL al intentar entrar, con un usuario que no existe y sin la clave
-  # La clave del intento es el nombre del usuario de prueba, que no es ninguna clave: con la clave vacía sqlcmd la pide por teclado y,
-  # sin teclado, falla antes de conectarse, así que Azure nunca llega a decir la IP. El rechazo 40615 llega antes de
-  # que Azure mire la clave.
-  verificar_binario "$CLIENTE" "/opt/tycon/bin/sqlcmd" "el cliente de base"
-  SONDA=tycon-gate-probe
-  PRUEBA="$(HOME=/var/empty SQLCMDPASSWORD="$SONDA" "$CLIENTE" -x -S "$HOST" -U "$SONDA" -Q 'select 1' -l 15 -b 2>&1)"
-  IP="$(printf '%s' "$PRUEBA" | sed -n "s/.*Client with IP address '\([^']*\)' is not allowed.*/\1/p" | head -1)"
-  if [ -z "$IP" ] && printf '%s' "$PRUEBA" | grep -qi 'Login failed'; then
-    # la conexión llegó a la etapa de la clave: esta IP ya tiene acceso (por la regla de la puerta o por otra)
-    estado_fw use "$HOST" "$SESION" || true
-    echo "ya tenés acceso a $CORTO desde esta máquina: no hace falta abrir nada"
-    exit 0
-  fi
-  ip_publica(){ # una IPv4 pública, una sola dirección, sin ceros adelante (`010.1.2.3` es otra forma de escribir una privada)
-    [[ "$1" =~ ^((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})$ ]] || return 1
-    local IFS=.; set -- $1
-    for o in "$@"; do [ "$o" -le 255 ] || return 1; done
-    case "$1" in 0|10|127) return 1 ;; esac
-    [ "$1" = 172 ] && [ "$2" -ge 16 ] && [ "$2" -le 31 ] && return 1
-    [ "$1" = 192 ] && [ "$2" = 168 ] && return 1
-    [ "$1" = 169 ] && [ "$2" = 254 ] && return 1
-    return 0
-  }
-  ip_publica "$IP" || fallo_fw "no pude saber la IP de esta máquina: el rechazo de Azure no trajo una IPv4 pública ($(printf '%s' "$PRUEBA" | head -1 | cut -c1-160)). No la adivino."
-  ubicar_servidor
-  regla_az show >/dev/null 2>&1; rc=$?
-  [ "$rc" = 142 ] && fallo_fw "az no contestó en ${AZ_TOPE} s (tope): no sé si la regla existe. Reintentá."
-  if [ "$rc" = 0 ]; then OP=update; else OP=create; fi
-  # 🔴 Se anota ANTES de pedirla: si az llega al tope o falla después de crearla, la regla puede existir en Azure, y
-  # el fin de sesión o el barrido la tienen que encontrar. Sin poder anotarla, no se abre.
-  estado_fw open "$HOST" "$REGLA" "$IP" "$SESION" "$SUB" "$RG" || fallo_fw "no pude anotar la regla en el estado del firewall: no la abro sin poder cerrarla después."
-  salida="$(regla_az "$OP" --start-ip-address "$IP" --end-ip-address "$IP" 2>&1)"; rc=$?
-  [ "$rc" = 142 ] && fallo_fw "az no contestó en ${AZ_TOPE} s (tope): no sé si la regla quedó. Queda anotada: se cierra al terminar la sesión, o ya: /opt/tycon/bin/tycon-prod-sql --close-firewall $HOST"
-  [ "$rc" = 0 ] || fallo_fw "az no pudo $([ "$OP" = create ] && echo crear || echo actualizar) la regla (código $rc): $(printf '%s' "$salida" | head -1). Queda anotada por si quedó a medias: se cierra al terminar la sesión."
-  anotar "\"host\":\"$HOST\",\"accion\":\"open-firewall\",\"regla\":\"$REGLA\",\"ip\":\"$IP\",\"sub\":\"$SUB\",\"rg\":\"$RG\",\"sesion\":\"$SESION\"$APROBACION,\"exit\":0"
-  if [ -n "$SESION" ]; then echo "regla $REGLA abierta para $IP en $CORTO — se cierra sola cuando termina la sesión $SESION, o a las 8 h"
-  else echo "regla $REGLA abierta para $IP en $CORTO — sin una sesión a su nombre: se cierra en el próximo arranque de una sesión de esta máquina"; fi
+  # abrir (abrir_para_esta_ip, arriba): con el acceso ya abierto no toca nada; sin una IPv4 pública en el rechazo, no la
+  # adivina
+  abrir_para_esta_ip; rc=$?
+  [ "$rc" = 10 ] && { echo "ya tenés acceso a $CORTO desde esta máquina: no hace falta abrir nada"; exit 0; }
+  [ "$rc" = 11 ] && fallo_fw "no pude saber la IP de esta máquina: el rechazo de Azure no trajo una IPv4 pública ($(printf '%s' "$PRUEBA" | head -1 | cut -c1-160)). No la adivino."
   exit 0
 fi
 
@@ -1134,6 +1164,29 @@ case "$ESTADO" in
   no-produccion) muere "«${HOST}» está declarado como NO producción: consultalo directo, la puerta es para producción." ;;
   ilegible) muere "no pude leer el índice de servidores (${LLAVERO}). No abro nada sin saber qué es producción." ;;
   *) muere "«${HOST}» no está declarado como producción en ningún proyecto de esta máquina. La puerta sólo abre bases declaradas." ;;
+esac
+# ── un click por consulta en un Azure SQL (2.6) ────────────────────────────────────────────────────────────────
+# Con el firewall cerrado, una consulta pedía dos o tres clicks: la sentencia, abrir el firewall y la sentencia otra vez.
+# En un Azure SQL, la consulta se aprueba con la forma `consulta-con-firewall`, que lo dice en su pregunta, y con ese
+# click la puerta abre la regla si hace falta (abrir_para_esta_ip, más abajo, antes de leer la clave). El servidor se
+# normaliza antes de elegir la forma, como al abrir: la forma, el click y el estado del firewall hablan del mismo nombre.
+# Un servidor que no es de Azure sigue con `consulta`: su cuadro no nombra el firewall y no hay intento sin clave.
+SESION="${CLAUDE_CODE_SESSION_ID:-}"; [[ "$SESION" =~ $SESION_VALIDA ]] || SESION=""
+FORMA_CONSULTA=consulta; LINEA_FW=""
+HOST_N="$("$NODE" -e 'const m = require(process.argv[1]); process.stdout.write(m.normalizar(process.argv[2]) || "")' "$INDICE_JS" "$HOST" 2>/dev/null)"
+case "$HOST_N" in
+  *.database.windows.net)
+    CORTO="${HOST_N%.database.windows.net}"
+    if [[ "$HOST_N" =~ $HOST_VALIDO ]] && [[ "$CORTO" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+      HOST="$HOST_N"; FORMA_CONSULTA=consulta-con-firewall
+      # desde una terminal no hay sesión a cuyo nombre quede la regla: se cierra en el próximo arranque de una sesión
+      if [ -n "$SESION" ]; then LINEA_FW="
+
+Si el firewall no deja entrar a esta máquina, se abre su regla para esta IP hasta que termine la sesión, o 8 h."
+      else LINEA_FW="
+
+Si el firewall no deja entrar a esta máquina, se abre su regla para esta IP hasta el próximo arranque de una sesión de esta máquina, o 8 h."; fi
+    fi ;;
 esac
 [ -n "$LLAVERO" ] || muere "«${HOST}» está declarado como producción pero sin «keychain» en su .tycon/production.json"
 printf '%s' "$LLAVERO" | grep -qE "$LLAVERO_VALIDO" || muere "la entrada del Llavero de «${HOST}» («${LLAVERO}») no empieza con tycon-prod-: no la leo."
@@ -1188,7 +1241,7 @@ fi
 aprobar "Servidor: $HOST
 
 Sentencia:
-$SENTENCIA" consulta
+$SENTENCIA$LINEA_FW" "$FORMA_CONSULTA"
 
 # (AC 21) la entrada tiene que confiar SÓLO en la herramienta del sistema. Si no se puede mirar, NO se
 # lee: «no pude verificar» no es «está bien» (revisores del Step 5, 2026-09-15).
@@ -1218,6 +1271,16 @@ case "$rc_attr" in
 esac
 USUARIO="$(printf '%s' "$atributos" | sed -n 's/.*"acct"<blob>="\([^"]*\)".*/\1/p' | head -1)"
 [ -n "$USUARIO" ] || muere "la entrada «${LLAVERO}» del Llavero no tiene usuario. Borrala y volvé a cargarla con el .command."
+# El intento sin la clave va acá: después de lo que se mira del Llavero sin leer el secreto (si eso frena, frena sin haber
+# abierto el firewall) y antes de leerlo. Con el rechazo del firewall y una IPv4 pública, abre la regla a nombre de la
+# sesión con el mismo click de la sentencia. Con el acceso ya abierto, sólo anota la sesión. Sin una respuesta clara
+# (red, tiempo vencido, una IP privada), no abre nada y la consulta dirá su error.
+# 🔴 No se reintenta la consulta después de un rechazo: el rechazo se reconoce por su texto, y una sentencia que ya corrió
+# puede devolver ese mismo texto como error propio. El intento no corre la sentencia ni lee la clave: corre una sola vez.
+if [ "$FORMA_CONSULTA" = consulta-con-firewall ]; then
+  ACCION=open-firewall
+  abrir_para_esta_ip consulta || true
+fi
 # 🔴 Acá la entrada EXISTE (sus atributos se leyeron recién): si la contraseña no sale, es que el
 # llavero está bloqueado o el permiso cambió — NO que falte. Salía 3, el mismo código que «falta la
 # clave, cargala», y el que llama mandaba a cargar de nuevo una clave que ya está (Step 5).

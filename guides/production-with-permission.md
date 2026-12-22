@@ -58,12 +58,15 @@ No hace falta el portal de Azure ni que alguien te dicte los comandos. Cada paso
 persona** que tiene que poder autorizar ese cambio en esa base: con su click en la sesión (también desde el celular), o
 en el cuadro del sistema si corre la puerta desde su terminal.
 
-1. **Probá la conexión**: `/opt/tycon/bin/tycon-prod-sql <host> 'select 1'`.
-2. **Si la rechaza el firewall** (error 40615, «is not allowed to access the server»), la puerta lo dice y da el
-   comando: `/opt/tycon/bin/tycon-prod-sql --open-firewall <host>`. **Lo corre la sesión** y la persona lo aprueba con su
-   click en la sesión. Abre la regla de esta máquina a nombre de esa sesión, y la regla se cierra sola cuando
-   la sesión termina, o a las 8 h. Si el modo automático de Claude Code no deja correrlo, la sesión se lo dice a la
-   persona en una línea, con el comando para su terminal: el mismo con `--session <id>`.
+1. **Probá la conexión**: `/opt/tycon/bin/tycon-prod-sql <host> 'select 1'`. En un Azure SQL, el mismo click de la
+   sentencia cubre el firewall: si no deja entrar a esta máquina, la puerta abre su regla a nombre de la sesión y
+   después corre la sentencia, una sola vez. La pregunta lo dice entero, con cuánto dura la regla.
+2. **Si igual la rechaza el firewall** (error 40615, «is not allowed to access the server»; por ejemplo, la regla
+   todavía no llegó al servidor), la puerta lo dice y da el comando: `/opt/tycon/bin/tycon-prod-sql --open-firewall
+   <host>`. **Lo corre la sesión** y la persona lo aprueba con su click en la sesión. Abre la regla de esta máquina a
+   nombre de esa sesión, y la regla se cierra sola cuando la sesión termina, o a las 8 h. Si el modo automático de
+   Claude Code no deja correrlo, la sesión se lo dice a la persona en una línea, con el comando para su terminal: el
+   mismo con `--session <id>`.
 3. **Mirá el estado** por la puerta, no por `az`: el tamaño y el tope con
    `'select name, size/128 as mb, max_size/128 as max_mb from sys.database_files'`, y la edición y el nivel con
    `'select edition, service_objective from sys.database_service_objectives'`. Miden la base a la que entra la
@@ -417,6 +420,13 @@ el comando de Azure que crearía la regla, aunque lo autorices en el chat. El ca
 /opt/tycon/bin/tycon-prod-sql --close-firewall <host>    # cuadro; la cierra
 ```
 
+- **Con una consulta, el mismo click** (desde 2026-12-22): una sentencia a un Azure SQL de producción se aprueba con
+  una pregunta que también cubre abrir el firewall. Con ese click, la puerta mira el Llavero sin leer la clave, prueba
+  la entrada sin la clave y, si el firewall la rechaza con una IP pública, abre la regla de la sesión. Recién ahí lee
+  la clave y corre la sentencia, una sola vez. Si abrir la regla falla, no lee la clave ni corre nada. Si la prueba no
+  da una respuesta clara (red, tiempo vencido, una IP privada), no abre nada y la sentencia dice su error. Un servidor
+  que no es de Azure no hace la prueba, y su pregunta no nombra el firewall.
+
 - **Una sola regla por máquina y por servidor**, con nombre fijo `tycon-gate-<id>` (un hash del
   identificador del equipo: no dice de quién es la máquina), para una sola IP. Si tu IP cambió, la
   misma regla se actualiza; nunca hay dos. La puerta no acepta rangos, `0.0.0.0`, «permitir servicios
@@ -747,6 +757,11 @@ freno que molesta sin motivo es el que alguien termina apagando.
   ser la compartida; el freno cambia y cada máquina reinstala una vez) o `keep` (queda la copia; se anota que se miró).
   Lo que difiere sólo en lo que el freno no usa se dice y no frena. Un freno instalado antes de la copia propia pide
   reinstalar una sola vez más, y ese aviso lo explica.
+- **El lector de comandos se arma al instalar** (desde 2026-12-22): no tiene copia. `guard-libs/sources.json` guarda
+  la versión revisada (`reviewed`) y lo marca `built`. El instalador copia `scripts/lib/shell-parse.js` sólo si es esa
+  versión; si no, no instala nada, lo dice, y el freno de antes sigue frenando. Cualquier cambio del lector pone en
+  rojo el control hasta que quien mantiene lo revisa y corre `refresh`, que mueve `reviewed` sin copiar nada. No hay
+  espera: sin una versión revisada no habría nada que instalar.
 - Red: `scripts/tests/prod-access-guard.test.sh`, `tycon-prod-sql.test.sh`, `install-guard.test.sh`
   y los casos `40-prod-access-guard.json` / `41-production-notice.json` del banco.
 - Registro de ayuda: `~/.claude/.tycon-pipeline/production.log` (nunca la sentencia, sólo su huella).
