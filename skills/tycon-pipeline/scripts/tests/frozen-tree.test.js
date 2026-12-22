@@ -937,6 +937,32 @@ test('T9d Seal_CleanMergeOfMainOverReviewed_IsNamed — lo revisado más una fus
   assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], []], 'sin traer main');
 });
 
+// 🔴 Falla con: `git hash-object --stdin` de la fusión limpia sin tope; un git que no termina deja colgado al gancho
+test('T9j Seal_CleanMergeHashThatNeverEnds_IsCutAndNotNamed — si git no termina de calcular la fusión, se corta y no se nombra como limpia', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, (t) => {
+  const R = conMain();
+  const antes = ft().seal(R.repo).tree;
+  const mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  R.git('merge', '-q', '--no-edit', 'origin/main');
+  const fakeDir = tmp('ft-git-colgado-');
+  fs.writeFileSync(path.join(fakeDir, 'git'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const cut = [];
+  // la de la fusión va por runGit: con su tope, y acá un git que no termina y un tope corto para no esperar dos minutos
+  t.mock.method(cp, 'spawnSync', (cmd, args, opts) => {
+    if (cmd !== 'git' || !args.includes('hash-object')) return original(cmd, args, opts);
+    assert.ok(Number.isInteger(opts.timeout) && opts.timeout > 0, 'la llamada lleva tope');
+    const r = original(cmd, args, { ...opts, timeout: 500, env: { ...opts.env, PATH: fakeDir } });
+    cut.push(r.error && r.error.code);
+    return r;
+  });
+  const d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual(cut, ['ETIMEDOUT'], 'git se cortó por el tope');
+  // cortado, no es una fusión limpia: cuenta como cambio y no se nombra aparte
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], []]);
+});
+
 // Los revisores de una vuelta, lanzados de verdad: el renglón que escribe el gancho de cada lanzamiento en el registro
 // de la sesión (la vuelta de main sólo vale sobre una vuelta vista entera, review-rounds.js rondaVistaEntera)
 function lanzarLaVuelta(C, json) {

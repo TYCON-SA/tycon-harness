@@ -1198,8 +1198,9 @@ function fusionLimpia(repo, rel, { revisado, antes, main, ahora }) {
     const m = spawnSync('git', ['merge-file', '-p', '-q', archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)],
       { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
     if (m.error || m.status !== 0) return false;
-    const h = spawnSync('git', ['-C', repo, 'hash-object', '--stdin'], { windowsHide: true, env, input: m.stdout, encoding: 'buffer' });
-    return !h.error && h.status === 0 && String(h.stdout).trim() === b.obj;
+    // con tope y la entrada por un archivo (runGit): cortado, no es una fusión limpia
+    const h = e.runGit(repo, ['hash-object', '--stdin'], { env, input: m.stdout });
+    return h.ok && h.out === b.obj;
   } catch (_) {
     return false;
   } finally {

@@ -557,9 +557,48 @@ test('T17 RunGit_LasOpcionesConQueLanzaGit', (t) => {
   assert.deepStrictEqual(b[2], ['--version'], 'sin carpeta, la del proceso');
   assert.strictEqual(b[3].timeout, 1501, 'Node rechaza un tope con decimales');
   assert.deepStrictEqual(b[3].env, { A: '1' });
-  assert.deepStrictEqual(b[3].stdio, ['pipe', 'pipe', 'pipe']);
+  // la entrada va por un archivo: git lee de un descriptor, no de un caño
+  assert.strictEqual(typeof b[3].stdio[0], 'number');
+  assert.deepStrictEqual(b[3].stdio.slice(1), ['pipe', 'pipe']);
+  assert.strictEqual(b[3].input, undefined);
   assert.strictEqual(c[3].timeout, 1, 'un plazo agotado no es «sin tope»');
   assert.strictEqual(d[0], 'execFileSync');
   assert.strictEqual(d[3].windowsHide, true);
   assert.strictEqual(d[3].timeout, 10);
+});
+
+/** Corre `fn` con la carpeta temporal del proceso en `dir`: ahí se ve si quedó algún archivo de la entrada. */
+function withTempDir(dir, fn) {
+  const keys = ['TMPDIR', 'TEMP', 'TMP'];
+  const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) process.env[k] = dir;
+  try { return fn(); } finally {
+    for (const k of keys) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
+  }
+}
+
+// 🔴 Falla con: la entrada por un caño; con más de 64 KB, Node a veces no termina de pasarla y git espera para siempre
+test('T18 RunGit_EntradaGrande_GitLaLeeEnteraYNoQuedaElArchivo', (t) => {
+  const repo = repoChico(t);
+  const scratch = tmp(t, 'run-git-entrada-');
+  const content = Buffer.alloc(300 * 1024, 'a');
+  const expected = require('crypto').createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${content.length}\0`), content])).digest('hex');
+  const r = withTempDir(scratch, () => runGit(repo, ['hash-object', '--stdin'], { env: entornoLimpio(), input: content }));
+  assert.strictEqual(r.ok, true, r.err);
+  assert.strictEqual(r.out, expected);
+  assert.strictEqual(withTempDir(scratch, () => gitOrThrow(repo, ['hash-object', '--stdin'], { env: entornoLimpio(), input: content })).trim(), expected);
+  assert.deepStrictEqual(fs.readdirSync(scratch), [], 'la entrada no queda en el disco');
+});
+
+test('T19 RunGit_GitQueNoTermina_SeCortaAlTopeYBorraLaEntrada', { skip: WINDOWS ? 'el git de mentira es un guion de sh' : false }, (t) => {
+  const fakeDir = tmp(t, 'run-git-colgado-');
+  fs.writeFileSync(path.join(fakeDir, 'git'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
+  const scratch = tmp(t, 'run-git-entrada-');
+  const env = entornoLimpio({ PATH: fakeDir });
+  const r = withTempDir(scratch, () => runGit(scratch, ['hash-object', '--stdin'], { env, input: 'contenido\n', timeout: 500 }));
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.timedOut, true);
+  assert.strictEqual(r.status, null);
+  assert.throws(() => withTempDir(scratch, () => gitOrThrow(scratch, ['hash-object', '--stdin'], { env, input: 'contenido\n', timeout: 500 })), { code: 'ETIMEDOUT' });
+  assert.deepStrictEqual(fs.readdirSync(scratch), [], 'la entrada se borra también al cortarse');
 });

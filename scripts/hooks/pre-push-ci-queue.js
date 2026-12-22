@@ -24,6 +24,11 @@
  * cuenta, porque pudo arrancar antes de pasar a borrador, y sin estado también. Un empuje de varias ramas suma cada una,
  * y uno con más ramas que el tope no sale nunca: se empuja de a menos.
  *
+ * SÓLO SU CI. Un pedido ocupa lugar por una ejecución de su CI. Cuando la plataforma dice que una ejecución que nombra
+ * el pedido no es su CI (`changeRequestCi: false`: un análisis que la plataforma lanza sola, una corrida a mano), ésa no
+ * cuenta (22/12: con la CI de tres pedidos cortada, sus análisis de calidad en espera seguían ocupando tres lugares y un
+ * empuje esperó 10 minutos). Si la plataforma no lo dice, cuenta como siempre.
+ *
  * LAS COLGADAS. Una ejecución que lleva más de 2 horas en cola mientras la plataforma ya puso en curso otra más nueva
  * no cuenta: la plataforma reparte máquinas y a ésa la salteó (8/12: dos así, de dos pedidos, en cola desde el día
  * anterior y sin poder cancelarse, dejaron un solo lugar durante horas). Es como si no estuviera: su pedido no ocupa
@@ -173,6 +178,9 @@ function countRunning({ runs, open, pushed, now = Date.now() }) {
   for (const r of runs) {
     if (!r || r.mergeQueue === true) continue;
     if (r.changeRequest === undefined && r.branch === undefined) { unknown++; continue; }
+    // una corrida que la plataforma dice que no es la CI del pedido (un análisis que la plataforma lanza sola, una a
+    // mano) no le ocupa lugar. Si no lo dice, cuenta como siempre
+    if (r.changeRequestCi === false) continue;
     // una ejecución de `main` que no nombra un pedido es la de un merge: no se le carga a un pedido abierto desde el
     // `main` de una copia ajena del repo
     if (r.changeRequest === undefined && r.branch === 'main') continue;
@@ -242,6 +250,8 @@ async function askPlatform(repo, { env = process.env, P = require(path.join(ROOT
   const slim = (r) => (r && typeof r === 'object' ? {
     ...(r.branch !== undefined ? { branch: r.branch } : {}), ...(r.changeRequest !== undefined ? { changeRequest: r.changeRequest } : {}),
     ...(r.mergeQueue === true ? { mergeQueue: true } : {}), ...(r.since ? { since: r.since } : {}),
+    // sólo el «no es su CI» dicho por la plataforma; cualquier otra cosa cuenta
+    ...(r.changeRequestCi === false ? { changeRequestCi: false } : {}),
     // en cola o en curso: sólo una en cola puede estar colgada
     ...(r.state === 'queued' || r.state === 'running' ? { state: r.state } : {}),
   } : null);

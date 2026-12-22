@@ -38,10 +38,11 @@ const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !
 
 class NoSe extends Error {}
 
+// con tope y la entrada por un archivo (clean-git-env.js, runGit): un git cortado o que no corre es «no sé»
 function git(root, args, input) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { windowsHide: true, encoding: 'utf8', input, env: GIT_ENV, maxBuffer: 256 * 1024 * 1024 });
+  const r = require(path.join(__dirname, 'clean-git-env.js')).runGit(root, ['-c', 'core.quotePath=false', ...args], { env: GIT_ENV, input });
   if (r.error) throw new NoSe(`git ${args[0]}: ${r.error.message}`);
-  return r;
+  return { status: r.status, stdout: r.raw, stderr: r.err };
 }
 function una(root, args) {
   const r = git(root, args);

@@ -78,6 +78,30 @@ test('RefreshAfterMain_TraerMain_EsRefirma (T40)', () => {
   assert.strictEqual(r.refirma_de, anterior.hash);
 });
 
+// 🔴 Falla con: `git hash-object --stdin` de la fusión sin tope; un git que no termina deja colgado al freno de firmas
+test('RefreshAfterMain_GitQueNoTermina_SeCortaYEsControl (T-2111)', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, (t) => {
+  const { dir, anterior, entrada } = refirmaReal();
+  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-colgado-'));
+  LABS.push(fakeDir);
+  fs.writeFileSync(path.join(fakeDir, 'git'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const cut = [];
+  // la del blob de la fusión va por runGit: con su tope, y acá un git que no termina y un tope corto
+  t.mock.method(cp, 'spawnSync', (cmd, args, opts) => {
+    if (cmd !== 'git' || !args.includes('hash-object')) return original(cmd, args, opts);
+    assert.ok(Number.isInteger(opts.timeout) && opts.timeout > 0, 'la llamada lleva tope');
+    const r = original(cmd, args, { ...opts, timeout: 500, env: { ...opts.env, PATH: fakeDir } });
+    cut.push(r.error && r.error.code);
+    return r;
+  });
+  const r = clasificar(dir, { entries: [entrada], approvals: [anterior] });
+  assert.deepStrictEqual(cut, ['ETIMEDOUT'], 'git se cortó por el tope');
+  // cortado es «no sé»: cambio de control, con la firma del dueño
+  assert.strictEqual(r.clase, 'control-change');
+  assert.match(r.motivo, /git hash-object/);
+});
+
 /**
  * Dos archivos de control firmados juntos; `main` cambia sólo el segundo y el pedido lo trae: el primero queda tal cual
  * lo firmó el dueño y el segundo es la fusión. Devuelve el repo, la constancia y las dos entradas de ahora.

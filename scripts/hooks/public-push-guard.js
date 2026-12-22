@@ -173,11 +173,11 @@ const CHUNK = 200;   // cuántos archivos se leen de git por vez: un empuje enor
 const short = (sha) => String(sha).slice(0, 10);
 
 function git(cwd, args, { input, binary = false, env = null } = {}) {
-  // la entrada va como bytes: con `encoding: 'buffer'` Node no sabe convertir un texto
   // GIT_NO_REPLACE_OBJECTS: se lee el objeto de VERDAD. Con un reemplazo (`git replace`) git muestra otro objeto en su
   // lugar, pero el empuje manda el original: un commit sucio «arreglado» con un reemplazo se miraría limpio y saldría tal cual.
-  return spawnSync('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], {
-    input: input === undefined ? undefined : Buffer.from(input), ...(binary ? {} : { encoding: 'utf8' }), maxBuffer: 1024 * 1024 * 1024, windowsHide: true,
+  // Con tope y la entrada por un archivo (spawnGit): un git cortado sale sin código, y eso es «no pude mirar»
+  return gitLanguage().spawnGit(cwd, ['-c', 'core.quotePath=false', ...args], {
+    input, binary, maxBuffer: 1024 * 1024 * 1024,
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', ...env },
   });
 }
