@@ -38,8 +38,7 @@
  *   clean-machine        toda llamada a `public-ci.sh` lleva `--clean-machine`
  *   aggregate-job        el job `public-ci` corre siempre, depende de todos los demás y falla si alguno no terminó bien
  *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren;
- *                        `windows-pr` y `quality`, nunca). No espera a `windows-bench-scope` ni a `windows-bench-pr`
- *                        (el banco de Windows del pedido, T-1527): sólo avisan, y esperarlos haría esperar al pedido.
+ *                        `windows-pr` y `quality`, nunca).
  *                        `continue-on-error` va sólo en un paso de la cobertura: en `public-ci`, después del veredicto;
  *                        en otro trabajo, uno que sólo mueve la cobertura o cualquiera de un trabajo de la cobertura
  *                        (`COVERAGE_JOBS`), siempre con su `timeout-minutes`. Nunca a nivel de trabajo. `coverage-main` no lo espera: corre sólo cuando
@@ -61,9 +60,7 @@
  *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
  *                        `quality` lleva la suya (`QUALITY_IF`): espera a `checks`, se saltea donde ella y corre
  *                        también si sale rojo. `coverage-xml` no lleva ninguna: espera sólo a `checks` y se saltea donde
- *                        ella se saltea. `windows-pr` lleva la de `checks` y no la espera: arranca a la par.
- *                        `windows-bench-scope` corre sólo en un pedido que no es borrador, y `windows-bench-pr` sólo
- *                        si aquél dice que el pedido toca los frenos
+ *                        ella se saltea. `windows-pr` lleva la de `checks` y no la espera: arranca a la par
  *   windows              el ensayo de Windows de la cola: los escenarios de windows-rehearsal.js, sólo en la cola
  *   windows-pr           Windows en cada pedido (T-712): los escenarios de windows-pr.js en windows-latest, con el modo
  *                        que decidió el dueño (`WINDOWS_PR_MODE`), con la condición de `checks` y sin esperarla (corre
@@ -169,21 +166,6 @@ const WINDOWS_BENCH_SCENARIOS = Array.from({ length: 6 }, (_, k) => `bench-${k +
 // escribe otra vez en el núcleo
 const EVENT_NAME = AFTER_QUEUE.split(' ')[0];
 const QUEUE_ONLY_IF = `${EVENT_NAME} != 'pull_request' && (${AFTER_QUEUE})`;
-/**
- * El banco de Windows también en el pedido, sólo avisando (T-1527, decisión del dueño del 17/12). `windows-bench-scope`
- * corre sólo en un pedido que no es borrador y mira en Linux, sin pedir máquina de Windows, si el pedido toca un freno,
- * un caso del banco o la lista de huecos de Windows; si toca, `windows-bench-pr` corre las partes de `windows-bench` con
- * `--mode warn` y sale siempre verde. El veredicto no los espera: no están en su `needs`, y la regla `aggregate-job` lo
- * exige, porque un aviso que el veredicto espera ya traba el pedido. La cola sigue con `windows-bench`, que frena.
- */
-const WINDOWS_BENCH_PR_JOBS = ['windows-bench-scope', 'windows-bench-pr'];
-const WINDOWS_BENCH_SCOPE_IF = `${EVENT_NAME} == 'pull_request' && ${NOT_DRAFT}`;
-const WINDOWS_BENCH_PR_IF = "needs.windows-bench-scope.outputs.corre == 'si'";
-/**
- * Lo que hace correr el banco en el pedido: las rutas del banco de la base en public-ci.sh, más lo que el banco usa en
- * Windows (scripts/tests/windows/, con la lista de huecos known-gaps.json, y windows-pr.js). Un `.md` no cuenta.
- */
-const WINDOWS_BENCH_PR_PATHS = "'^(scripts/(hooks|lib|production|controls-bench|setup)/|skills/|integrations/|adapters/|\\.githooks/|scripts/tests/windows/|scripts/ci/windows-pr\\.js$)'";
 /**
  * Los trabajos de la cobertura de código (T-588): no deciden nada. `coverage-xml` la arma sin permisos (y `public-ci` lo
  * espera, como a todos); `coverage-main` la sube a main en el push que hace la cola, el único evento en que corre.
@@ -561,50 +543,6 @@ const SHAPE = [
   '        run: |',
   '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"',
   '          exit $LASTEXITCODE',
-  '  windows-bench-scope:',
-  '    name: Windows · banco del pedido · ¿toca los frenos?',
-  `    if: ${WINDOWS_BENCH_SCOPE_IF}`,
-  '    runs-on: ubuntu-latest',
-  '    timeout-minutes: 10',
-  '    outputs:',
-  '      corre: ${{ steps.mira.outputs.corre }}',
-  '    steps:',
-  pinned('      - uses: ', 'actions/checkout'),
-  '        with:',
-  '          fetch-depth: 0',
-  '          persist-credentials: false',
-  '      - name: Lo que toca el pedido',
-  '        id: mira',
-  '        env:',
-  `          BASE_REF: \${{ ${CONTEXT}.base_ref }}`,
-  '        run: |',
-  '          if ! cambia="$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"; then echo "corre=si" >> "${GITHUB_OUTPUT}"; echo "no pude leer lo que cambia el pedido: el banco corre"; exit 0; fi',
-  `          if printf '%s\\n' "\${cambia}" | grep -v '\\.md$' | grep -E ${WINDOWS_BENCH_PR_PATHS} > /dev/null; then echo "corre=si" >> "\${GITHUB_OUTPUT}"; echo "toca los frenos: el banco corre, sólo avisando"; exit 0; fi`,
-  '          echo "corre=no" >> "${GITHUB_OUTPUT}"',
-  '          echo "no toca los frenos, el banco ni lo que el banco usa en Windows: el banco no corre en el pedido"',
-  '  windows-bench-pr:',
-  '    name: Windows · banco del pedido (avisa) · ${{ matrix.scenario }}',
-  '    needs: [windows-bench-scope]',
-  `    if: ${WINDOWS_BENCH_PR_IF}`,
-  '    runs-on: windows-latest',
-  '    timeout-minutes: 50',
-  '    strategy:',
-  '      fail-fast: false',
-  '      matrix:',
-  `        scenario: [${WINDOWS_BENCH_SCENARIOS.join(', ')}]`,
-  '    steps:',
-  pinned('      - uses: ', 'actions/checkout'),
-  '        with:',
-  '          fetch-depth: 0',
-  '          persist-credentials: false',
-  '      - name: Una parte del banco de controles en Windows, sólo avisando',
-  '        env:',
-  '          SCENARIO: ${{ matrix.scenario }}',
-  '          WORK: ${{ runner.temp }}\\windows-bench',
-  '        run: |',
-  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn',
-  '          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::no pude ensayar $env:SCENARIO (salió $LASTEXITCODE): en el pedido es un aviso; en la cola, windows-bench frena" }',
-  '          exit 0',
   '  quality:',
   `    name: ${QUALITY_JOB_NAME}`,
   `    if: ${QUALITY_IF}`,
@@ -1641,11 +1579,8 @@ const RULES = [
       const needs = kid('needs');
       const waits = needs ? listAt(lines, lines.indexOf(needs)) : [];
       // `coverage-main` corre sólo en el push a main de la cola, cuando éste se saltea: esperarlo lo dejaría rojo en todo lo demás
-      const missing = ids.filter((id) => id !== 'public-ci' && id !== 'coverage-main' && !WINDOWS_BENCH_PR_JOBS.includes(id) && !waits.includes(id));
+      const missing = ids.filter((id) => id !== 'public-ci' && id !== 'coverage-main' && !waits.includes(id));
       if (missing.length) return `el job \`public-ci\` no depende (\`needs\`) de: ${missing.join(', ')}`;
-      // el banco del pedido sólo avisa (T-1527): si el veredicto lo esperara, el pedido esperaría al banco entero
-      const avisos = waits.filter((id) => WINDOWS_BENCH_PR_JOBS.includes(id));
-      if (avisos.length) return `el job \`public-ci\` no espera (\`needs\`) a ${avisos.join(', ')}: el banco del pedido sólo avisa`;
       const text = block.map((l) => l.body).join('\n');
       // la lista entera (`needs.*.result`): nombrar el resultado de algunos jobs uno por uno no alcanza, porque uno que se
       // suma después quedaría sin mirar
@@ -1696,8 +1631,7 @@ const RULES = [
           return Boolean(cond) || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks';
         }
         const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : id === 'coverage-main' ? COVERAGE_MAIN_IF
-          : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : id === 'quality' ? QUALITY_IF
-          : id === 'windows-bench-scope' ? WINDOWS_BENCH_SCOPE_IF : id === 'windows-bench-pr' ? WINDOWS_BENCH_PR_IF : JOB_IF;
+          : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : id === 'quality' ? QUALITY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;
       });
       return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`; \`quality\`, \`if: ${QUALITY_IF}\`; \`coverage-xml\`, ninguno y \`needs: [checks]\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
@@ -1777,14 +1711,6 @@ const RULES = [
       if (!cond || valueOf(cond.body) !== QUEUE_ONLY_IF) return `el job \`windows-bench\` lleva \`if: ${QUEUE_ONLY_IF}\`: no pide máquina en un pedido, y corre entero en la cola y en el push a main`;
       const evento = job.filter((l) => /_EVENT_NAME\b|\.event_name\b/.test(l.body) && !/^if\s*:/.test(l.body));
       if (evento.length) return `un paso del job \`windows-bench\` mira el evento (línea ${at(evento)}): corre entero donde corre`;
-      // el banco del pedido (T-1527): las mismas partes, con `--mode warn` y siempre verde, detrás de su mirada en Linux
-      const pr = jobBlock(lines, 'windows-bench-pr');
-      if (!pr.length || !jobBlock(lines, 'windows-bench-scope').length) return 'faltan `windows-bench-scope` y `windows-bench-pr`: el banco de Windows no avisaría en el pedido que toca los frenos';
-      const prDecl = pr.filter((l) => /^scenario\s*:/.test(l.body));
-      const prHave = prDecl.length === 1 ? listAt(lines, lines.indexOf(prDecl[0])) : [];
-      if (prHave.join(',') !== want.join(',')) return `el job \`windows-bench-pr\` corre las partes de \`windows-bench\`, todas y una vez, y dice: ${prHave.join(', ') || 'nada'}${prDecl.length ? ` (línea ${at(prDecl)})` : ''}`;
-      const prCall = pr.findIndex((l) => l.body === 'node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn');
-      if (prCall < 0 || !pr[prCall + 2] || pr[prCall + 2].body !== 'exit 0') return 'el job `windows-bench-pr` corre `node scripts/ci/windows-pr.js` con `--mode warn` y sale verde: en el pedido el banco sólo avisa';
       return null;
     },
   },

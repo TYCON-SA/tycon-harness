@@ -23,6 +23,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const NA = require('./lib/no-access.js');
 
 const MOD = path.resolve(__dirname, '..', 'metrics', 'steps-per-run.js');
 
@@ -290,14 +291,16 @@ t('@story-7.12 @ac-3 en el nocturno, sin el buzón leído entero, la ficha dice 
 // ─────────────── lo que NO se pudo leer se cuenta y se dice ───────────────
 // Si el medidor saltara callado una carpeta sin permiso y un volcado cortado, la ficha publicaría la mediana «del
 // equipo» faltándole una máquina, con un denominador más chico, sin rastro. «No pude preguntar» no es «no hay».
-const sinPermiso = (dir, fn) => { fs.chmodSync(dir, 0o000); try { return fn(); } finally { fs.chmodSync(dir, 0o755); } };
-// A root el chmod no lo frena: esos dos casos se SALTEAN y lo dicen (no salen «ok»). Los agentes del nocturno
-// (Azure, ubuntu-latest sin contenedor) no corren como root, así que las dos ramas se prueban de verdad ahí.
-const esRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+// La carpeta de máquina ilegible tiene que seguir siendo una carpeta: se le niega la lectura por permiso, que no frena a
+// root ni al administrador de Windows con el privilegio de respaldo (la máquina de GitHub). Ahí el caso se SALTEA y lo
+// dice (no sale «ok»); los agentes del nocturno de Azure no corren como root, así que la rama se prueba de verdad ahí.
+// El buzón ilegible se niega sin permisos (`sinLectura`: la carpeta pasa a ser un archivo), y frena en todos lados.
+const sinPermiso = (dir, fn) => { NA.sinLecturaPorPermiso(dir); try { return fn(); } finally { NA.devolver(dir, 0o755); } };
+const sinLectura = (dir, fn) => { NA.sinLectura(dir); try { return fn(); } finally { NA.devolver(dir); } };
 
 t('@story-7.12 @ac-2 una carpeta de máquina que no se puede leer se CUENTA, y la ficha se calla en vez de publicar sin ella', () => {
   // 🔴 rojo: `catch (_e) { return out; }` en caminar() → la máquina desaparece y sale un número igual.
-  if (esRoot) return salteado('corriendo como root: chmod 000 no le quita la lectura, la rama «carpeta de máquina ilegible» NO se probó');
+  if (!NA.frenan()) return salteado(`${NA.SIN_FRENO}: la rama «carpeta de máquina ilegible» NO se probó`);
   const { medir } = require(MOD);
   const { pasosPorCorrida } = require(TABLERO);
   const b = escenario();
@@ -315,14 +318,13 @@ t('@story-7.12 @ac-2 una carpeta de máquina que no se puede leer se CUENTA, y l
 
 t('@story-7.12 @ac-5 un buzón que EXISTE pero no se puede leer no es un buzón vacío', () => {
   // 🔴 rojo: existsSync da true, caminar() traga el EACCES → «el buzón está vacío», que es falso.
-  if (esRoot) return salteado('corriendo como root: chmod 000 no le quita la lectura, la rama «buzón ilegible» NO se probó');
   const { medir } = require(MOD);
   const { pasosPorCorrida } = require(TABLERO);
   const b = escenario();
-  sinPermiso(b, () => {
+  sinLectura(b, () => {
     const r = medir({ buzon: b });
     assert.strictEqual(r.legible, false, 'el medidor dice que no pudo leer la carpeta');
-    assert.strictEqual(r.motivo_ilegible, 'EACCES', 'con el código del error, nunca su mensaje (trae rutas)');
+    assert.strictEqual(r.motivo_ilegible, 'ENOTDIR', 'con el código del error, nunca su mensaje (trae rutas)');
     const f = pasosPorCorrida(cfgReal(), { estado: 'no_aplica' }, { dir: b, hoy: HOY });
     assert.strictEqual(f.estado, 'no_medido');
     assert.ok(/no se pudo leer/.test(f.motivo) && !/está vacío/.test(f.motivo), `no afirma que está vacío — dice: ${f.motivo}`);
