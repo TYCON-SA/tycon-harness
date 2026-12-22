@@ -156,7 +156,6 @@ test('desde una carpeta con blancos, los avisos de coordination.js, marker-signa
       ['designate-relay', 'withdraw-relay']],
     [correr(marker, 'designate-relay', '--approved-by', 'Dev de Prueba', '--quote', 'hola'), ['designate-relay --approved-by']],
     [correr(marker, 'runtime-waiver'), ['runtime-waiver /abs/path']],
-    [correr(marker, 'runtime-waiver', historia, '--terminal'), [`runtime-waiver ${consolePath(historia)} --terminal`]],
     [correr(marker, 'complete-step', 'approve-plan', '--for-session', 'ses-b'),
       ["complete-step approve-plan --approved '<la cita de la persona>' --for-session ses-b", 'complete-step approve-plan --terminal --for-session ses-b']],
   ];
@@ -164,6 +163,21 @@ test('desde una carpeta con blancos, los avisos de coordination.js, marker-signa
     for (const c of comandos) assert.ok(salida.includes(`node ${cli} ${c}`), `falta «node ${cli} ${c}» en:\n${salida}`);
     sinRutaSuelta(salida, marker);
   }
+});
+
+// En Windows `runtime-waiver --terminal` abre la ventana de la firma antes de mirar si hay terminal, y espera ahí. Ese
+// camino lo miden skills/tycon-pipeline/scripts/tests/runtime-waiver-windows.test.js y scripts/tests/windows/waiver-probe.js
+test('desde una carpeta con blancos, runtime-waiver --terminal cita la ruta de la historia', {
+  skip: process.platform === 'win32' && 'NO MEDIDO en Windows: ahí runtime-waiver --terminal abre la ventana de la firma y la espera; lo miden runtime-waiver-windows.test.js y windows/waiver-probe.js',
+}, (t) => {
+  const { marker, cli } = copia();
+  const { dir: lab, env } = casaNueva(t, 'avisos-de-firma-rutas-terminal');
+  const historia = path.join(lab, 'mi historia.md');
+  fs.writeFileSync(historia, '---\nstory_id: "1.1"\n---\n# Historia\n');
+  const salida = correrEn(lab, env)(marker, 'runtime-waiver', historia, '--terminal').salida;
+  const c = `runtime-waiver ${consolePath(historia)} --terminal`;
+  assert.ok(salida.includes(`node ${cli} ${c}`), `falta «node ${cli} ${c}» en:\n${salida}`);
+  sinRutaSuelta(salida, marker);
 });
 
 test('los pedidos de saltear el pase adversarial y las pruebas de aceptación citan la ruta y la story (T-1155)', () => {
