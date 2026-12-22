@@ -1588,10 +1588,12 @@ GIT_HOOKS_DIR="${TYCON_GIT_HOOKS_DIR:-$HOME/.git-hooks}"
 # replace_hook_file <origen> <destino>: deja el gancho igual al del arnés y ejecutable, de una sola vez. Escribe un
 # temporal en la misma carpeta y lo renombra encima: un git que corre el gancho mientras tanto lee el viejo entero o el
 # nuevo entero, nunca uno a medio escribir. Con una carpeta en el destino no hace nada (mv la metería adentro) y sale 1;
-# si algo falla, no deja el temporal.
+# si algo falla, no deja el temporal. Un gancho que es un enlace se escribe a través del enlace, como siempre: renombrar
+# encima cambiaría el enlace de la persona por un archivo.
 replace_hook_file() {
   local src="$1" dst="$2" tmp
   [[ -d "$dst" ]] && return 1
+  if [[ -L "$dst" ]]; then cp "$src" "$dst" 2>/dev/null && chmod +x "$dst" 2>/dev/null; return; fi
   tmp="$(dirname "$dst")/.$(basename "$dst").tmp.$$"
   if cp "$src" "$tmp" 2>/dev/null && chmod +x "$tmp" 2>/dev/null && mv -f "$tmp" "$dst" 2>/dev/null; then return 0; fi
   rm -f "$tmp" 2>/dev/null
@@ -1723,9 +1725,8 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       echo "⚠ el pre-push global de git está desactualizado (o falta): $PUSH_HOOK_DST"
     else
       mkdir -p "$GIT_HOOKS_DIR"
-      # 🔴 Lo ajeno se conserva ANTES de copiar encima, y si no se pudo conservar NO se copia: si no, el instalador diría
-      # «no pude conservar tu pre-push» y en la línea siguiente lo pisaría (con la carpeta sin permiso de escritura el
-      # `mv` falla y el `cp` sobre el archivo que ya existe no).
+      # 🔴 Lo ajeno se conserva ANTES de dejar el nuestro, y si no se pudo conservar NO se deja: si no, el instalador
+      # diría «no pude conservar tu pre-push» y en la línea siguiente lo pisaría.
       PUSH_KEPT=1
       if [[ -f "$PUSH_HOOK_DST" ]] && ! grep -q 'git-pre-push-global.sh' "$PUSH_HOOK_DST" 2>/dev/null; then
         # el pre-push que la persona ya tenía no se pisa: queda como pre-push.local y el nuestro lo invoca primero
@@ -1750,8 +1751,7 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
       fi
       # el «✓» sólo si de verdad quedó puesto: decir «instalado» con la copia fallida deja a la máquina creyendo que
       # tiene un freno que no tiene (`harness.js doctor` y `public-push-guard.js status` lo dirían, pero nadie los corre)
-      # Se comprueba el RESULTADO (el archivo quedó igual al del arnés), no sólo que `cp` no se quejó: con una carpeta
-      # en ese lugar `cp` copia ADENTRO y sale 0.
+      # Se comprueba el RESULTADO (el archivo quedó igual al del arnés), no sólo que la copia no se quejó.
       if [[ "$PUSH_KEPT" != "1" ]]; then
         echo "✗ NO instalé el pre-push global de git: no pude conservar el tuyo ($PUSH_HOOK_DST sigue como estaba, no lo pisé). El freno antes de publicar NO está puesto en esta máquina: revisá los permisos de $GIT_HOOKS_DIR y volvé a correr el instalador"
       elif replace_hook_file "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST" && [[ -f "$PUSH_HOOK_DST" ]] && cmp -s "$PUSH_HOOK_SRC" "$PUSH_HOOK_DST"; then

@@ -1610,7 +1610,8 @@ function Install-GitHookCore([string]$SrcName, [string]$Name, [string]$Marker, [
                 [IO.File]::WriteAllBytes($tmp, $want)
                 if (Test-Path -LiteralPath $dst -PathType Leaf) {
                     if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
-                        try { [IO.File]::SetUnixFileMode($tmp, [IO.File]::GetUnixFileMode($dst)) } catch { }
+                        # SetUnixFileMode es de pwsh 7.3 en adelante; antes, chmod: un gancho sin permiso de ejecución git no lo corre
+                        try { [IO.File]::SetUnixFileMode($tmp, [IO.File]::GetUnixFileMode($dst)) } catch { & chmod +x -- $tmp 2>$null }
                     }
                     [IO.File]::Replace($tmp, $dst, [NullString]::Value)
                 } else {
