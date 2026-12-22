@@ -1802,7 +1802,8 @@ product's. Each one, with its why.
   for. Each push launches about 14 CI jobs, and GitHub runs about 20 at a time. If `main` does not move, the waiting
   jobs are counted before blaming a pull request. Why: extra pushes fill everyone's queue, and a pull request that waits
   is not a broken one. The push brake allows up to 3 pull requests with their CI running; an organization with more CI
-  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile).
+  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile). A draft pull
+  request takes a place only while its run is in progress: a queued one does not count.
 - **A turn is never closed with «shall we go on?».** A session that waits gets work. Why: with the owner away, nobody
   answers that question and the session stays stopped.
 - **With the owner away, no box is opened.** The owner is told through the team's notice channel, if the profile asks
