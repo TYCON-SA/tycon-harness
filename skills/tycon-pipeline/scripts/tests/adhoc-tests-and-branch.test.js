@@ -32,6 +32,8 @@ process.env.TYCON_PACKS_DEFAULT = 'all';
 require('./lib/core-signals-pack.js').instalar();
 const MARKER = path.join(SCRIPTS, 'marker.js');
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
+// el texto del freno nombra cada archivo con su ruta entera: en Windows, con `\`; se compara en la forma con `/`
+const { slashText } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'path-forms.js'));
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commitear = (dir, msg = 'x') => git(dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', msg);
@@ -304,7 +306,7 @@ test('T19 Guardar_DosRepos_PruebasPorRepo — @story-8.316 @ac-14', () => {
   // verde sólo en B: frena y nombra F
   assert.equal(verdeEn(h, 's19', c.R, 'B').status, 0);
   g = guardar(c.B, 's19', h);
-  assert.ok(g && /faltan las pruebas de F/.test(g.texto) && /src\/b\.js/.test(g.texto), JSON.stringify(g));
+  assert.ok(g && /faltan las pruebas de F/.test(g.texto) && /src\/b\.js/.test(slashText(g.texto)), JSON.stringify(g));
   // verde en los dos: pasa
   assert.equal(verdeEn(h, 's19', c.R, 'F').status, 0);
   g = guardar(c.B, 's19', h);

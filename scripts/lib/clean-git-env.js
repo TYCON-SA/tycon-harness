@@ -1,6 +1,7 @@
 'use strict';
 /**
- * clean-git-env.js —el git de un sandbox no puede terminar escribiendo en el repo de verdad.
+ * clean-git-env.js — la única forma de llamar a git (`runGit`, `gitOut`, `gitOrThrow`), y el entorno con que corre: el
+ * git de un sandbox no puede terminar escribiendo en el repo de verdad.
  *
  * 🔴 QUÉ EVITA. Un chequeo del pre-commit (como `advisor-liveness-on-change.js`) que arma un fixture con
  * `git init && git add -A && git commit -qm fixture` sin este env escribe SOBRE LA RAMA DEL DEV: deja commits
@@ -119,4 +120,76 @@ function useRealObjects(env = process.env) {
   return env;
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects };
+// El tope por defecto de Node es 1 MB: con él, un listado de un repo grande vuelve cortado y con error.
+const GIT_MAX_BUFFER = 256 * 1024 * 1024;
+// Sin tope, un git colgado (un candado, un disco de red, un remoto mudo) deja esperando para siempre a quien lo llamó. Es
+// holgado a propósito: corta al que se colgó, no al que tarda.
+const GIT_TIMEOUT_MS = 2 * 60 * 1000;
+
+/** Los argumentos, el tope de tiempo y las demás opciones con que las tres funciones de abajo lanzan git. */
+function gitCall(dir, args, { env, timeout = GIT_TIMEOUT_MS, killSignal, input, binary = false, maxBuffer = GIT_MAX_BUFFER, ...unknown } = {}) {
+  // callada, una opción de spawnSync que acá no vale cambia lo que pasa: con `cwd`, git correría sobre otro repo
+  const extra = Object.keys(unknown);
+  if (extra.length) throw new TypeError(`git: opción que esta función no conoce: ${extra.join(', ')}`);
+  // lo que queda de un plazo puede traer decimales, que Node rechaza, o llegar a 0, que para Node es «sin tope»; lo que no
+  // es un número finito vale como no haberlo dado
+  const limit = Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : GIT_TIMEOUT_MS;
+  return [[...(dir ? ['-C', dir] : []), ...args], limit, {
+    // sin `encoding`, Node devuelve un Buffer; con 'buffer' escrito, rechaza un `input` de texto
+    encoding: binary ? undefined : 'utf8',
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    killSignal,
+    env,
+    input,
+    maxBuffer,
+  }];
+}
+
+/**
+ * LA forma de llamar a git desde el arnés: corre `git -C <dir> <args>` y no tira cuando git falla o no
+ * está. Contesta `{ ok, status, out, raw, err, error, timedOut }`:
+ *   · `ok`        git corrió y salió 0;
+ *   · `status`    su código de salida, o null si no corrió o lo cortaron;
+ *   · `out`       la salida recortada; `raw`, la salida tal cual (`status --porcelain` empieza con un espacio que cuenta);
+ *   · `err`       el motivo en texto: el de Node si no corrió o lo cortaron, si no lo que git dijo por stderr;
+ *   · `error`     el error de Node (`error.code`: ENOENT, ETIMEDOUT, ENOBUFS), o null;
+ *   · `timedOut`  se le agotó el tope.
+ *
+ * Opciones, todas a la vista en quien llama:
+ *   · `env`       sin él, git hereda el entorno del proceso, como en `spawnSync`. En un laboratorio va `sinGitDelPadre()`;
+ *                 si se lee el texto del error, `idiomaFijo()`. Las dos se componen;
+ *   · `timeout`   en milisegundos; sin él, dos minutos. Siempre hay uno: lo que puede tardar más (un empuje, un clon) pide el suyo;
+ *   · `killSignal` la señal con que se lo corta al agotarse; sin ella, la de Node (SIGTERM);
+ *   · `input`     lo que va por stdin; sin él, stdin cerrado;
+ *   · `binary`    `raw` es un Buffer y `out` queda vacío: para `-z` con nombres que no son UTF-8, o `cat-file --batch`;
+ *   · `maxBuffer` si hace falta otro que el de acá.
+ * Una opción que no está en esta lista tira un TypeError. Sin `dir`, corre en la carpeta del proceso. No reintenta.
+ */
+function runGit(dir, args, opts) {
+  const [argv, timeout, options] = gitCall(dir, args, opts);
+  const r = require('child_process').spawnSync('git', argv, { ...options, timeout, windowsHide: true });
+  const raw = r.stdout || (opts && opts.binary ? Buffer.alloc(0) : '');
+  return {
+    ok: r.status === 0 && !r.error,
+    status: r.status,
+    out: typeof raw === 'string' ? raw.trim() : '',
+    raw,
+    err: r.error ? r.error.message : String(r.stderr || '').trim(),
+    error: r.error || null,
+    timedOut: Boolean(r.error && r.error.code === 'ETIMEDOUT'),
+  };
+}
+
+/** La salida recortada de `runGit`, o null si git no salió 0. Para una pregunta en la que el motivo de la falla no importa. */
+function gitOut(dir, args, opts) {
+  const r = runGit(dir, args, opts);
+  return r.ok ? r.out : null;
+}
+
+/** La salida tal cual, o tira el error de `execFileSync` (`status`, `stderr`, `code`). Mismas opciones que `runGit`. */
+function gitOrThrow(dir, args, opts) {
+  const [argv, timeout, options] = gitCall(dir, args, opts);
+  return require('child_process').execFileSync('git', argv, { ...options, timeout, windowsHide: true });
+}
+
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, runGit, gitOut, gitOrThrow };

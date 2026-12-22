@@ -16,6 +16,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el arnés arma la del gancho con \
+const { hasPath } = require('./lib/path-forms.js');
 
 const TCG = path.resolve(__dirname, '..', '..');
 const RUNNER = path.join(TCG, 'scripts', 'tools', 'subtraction-test.js');
@@ -321,7 +323,7 @@ test('T16 Subtraction_NeverTouchesRealMachine @story-8.325 @ac-16: el control se
   assert.match(cmd, /HOME='\/lab\/casa'/);
   assert.match(cmd, /TYCON_TOY_SWITCH='off'/);
   assert.match(cmd, /TYCON_GUIDES_DIR='\/lab\/arnes'/);
-  assert.match(cmd, /'\/lab\/arnes\/scripts\/hooks\/juguete-guard\.js'/);
+  assert.ok(hasPath(cmd, '/lab/arnes/scripts/hooks/juguete-guard.js'), cmd);
   assert.doesNotMatch(cmd, new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 

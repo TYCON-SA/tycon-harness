@@ -26,6 +26,8 @@ const { expandirRuta, cadenaAnsiC, ASIGNACION_DE_ENV } = require('./command-vars
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 const { guionDeSedSinEfectos } = require('./bash-gate-sed-script.js');
+// un nombre que se busca en el texto de un guion, tal cual: ningún carácter suyo cuenta como parte de la expresión
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // la regla común de rutas (nativePath, samePath, isInside): se pide al usarla
 const rutas = () => require('./path-resolver.js');
@@ -932,7 +934,7 @@ function literalesDe(expr) {
  */
 function vecesAsignado(script, nombre) {
   const s = String(script || '');
-  const n = String(nombre).replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   let veces = (s.match(new RegExp(`(?<![\\w$.])${n}[ \\t]*=(?!=)`, 'gm')) || []).length;
   veces += (s.match(new RegExp(`(?<![\\w$.])${n}[ \\t]*(?:\\*\\*|\\/\\/|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^:])=(?!=)`, 'gm')) || []).length;
   // con anotación de tipo: `nombre: str = …` · `let nombre: string = …`
@@ -964,7 +966,7 @@ function leerArmado(expr, script, argv) {
   const directos = literalesDe(expr);
   if (directos) return { literales: directos };
   if (/^\$?[A-Za-z_][\w$]*$/.test(expr)) {
-    const nombre = expr.replace(/\$/g, '\\$');
+    const nombre = escRe(expr);
     // cuántas veces se le asigna algo al nombre en el script. Con una, su lado derecho; con varias `nombre = …`, todas:
     // si cada una sale de literales, se juzgan todas las rutas (un script que edita dos archivos con la misma variable);
     // un desempaquetado o un bucle entre ellas no se sabe

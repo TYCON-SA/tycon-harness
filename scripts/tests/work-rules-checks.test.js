@@ -18,6 +18,7 @@ const CLI = path.join(ROOT, 'scripts', 'lib', 'work-rules.js');
 const WR = () => require(CLI);
 const T = () => require(path.join(LIB, 'topics.js'));
 const scope = () => require(path.join(LIB, 'batch-scope.js'));
+const NA = require('./lib/no-access.js');
 
 const temps = [];
 test.after(() => {
@@ -84,16 +85,19 @@ test('T13 WorkRules_Convertir_CadaReglaSuCopia @story-9.26 @ac-11', () => {
 });
 
 // 🔴 Falla con: un advisors.yml que existe y no se lee, convertido como si no tuviera nada.
-test('T14 WorkRules_Convertir_AdvisorsYmlIlegible @story-9.26 @ac-12', (t) => {
-  if (process.getuid && process.getuid() === 0) { t.skip('NO MEDIDO: como root, el permiso de lectura no se puede sacar'); return; }
+// el archivo pasa a ser una carpeta con su nombre: leerlo da EISDIR en cualquier sistema, también como root
+test('T14 WorkRules_Convertir_AdvisorsYmlIlegible @story-9.26 @ac-12', () => {
   for (const tycon of [{ 'advisors.yml': 'deep_review_always_paths: [lib/**]\n' }, { 'advisors.yaml': 'x: 1\n', 'advisors.yml': 'x: 1\n' }]) {
     const dir = clon('uno', tycon);
-    fs.chmodSync(path.join(dir, '.tycon', 'advisors.yml'), 0o000);
-    const r = cli(['convert', '--tree', perfil(goodTeam()), '--repo', dir]);
+    const yml = path.join(dir, '.tycon', 'advisors.yml');
+    NA.sinLectura(yml);
+    let r;
+    try { r = cli(['convert', '--tree', perfil(goodTeam()), '--repo', dir]); } finally { NA.devolver(yml); }
     assert.equal(r.status, 2, `${Object.keys(tycon)}: ${r.stderr}`);
     assert.ok(r.stderr.includes(dir), r.stderr);
     assert.match(r.stderr, /advisors\.yml\b/);
-    assert.match(r.stderr, /EACCES/);
+    // sin permiso es EACCES (EPERM en Windows); una carpeta en lugar del archivo, EISDIR
+    assert.match(r.stderr, /EACCES|EPERM|EISDIR/);
   }
 });
 

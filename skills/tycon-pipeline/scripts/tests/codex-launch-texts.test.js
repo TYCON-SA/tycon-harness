@@ -18,6 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+// la misma ruta escrita de otra forma (en Windows, entre comillas o con otra barra) cuenta como la misma
+const { hasPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
@@ -69,7 +71,9 @@ test('Advisors_BajoCodex_NombraReviewersRun @story-8.108 @ac-1', () => {
     assert.ok(set.launch, `${args[0]}: falta el campo launch`);
     assert.match(set.launch, /reviewers-run/);
     assert.ok(set.launch.includes(path.resolve(PIPELINE)), `${args[0]}: el comando trae la ruta absoluta del pipeline.js: ${set.launch}`);
-    assert.ok(set.launch.includes(`--repo ${r.repo}`), `${args[0]}: ${set.launch}`);
+    // lo que sigue a `--repo` nombra el repo (en Windows la ruta llega entre comillas)
+    const afterRepo = set.launch.includes('--repo ') ? set.launch.slice(set.launch.indexOf('--repo ') + 7).split(' --')[0] : '';
+    assert.ok(hasPath(afterRepo, r.repo), `${args[0]}: ${set.launch}`);
     assert.ok(set.launch.includes('--story specs/story-1.1.md'), `${args[0]}: ${set.launch}`);
     assert.match(set.batch_rule, /reviewers-run/, `${args[0]}: batch_rule`);
     assert.doesNotMatch(set.batch_rule, /subagentes/i, `${args[0]}: batch_rule le pide al modelo que lance subagentes`);

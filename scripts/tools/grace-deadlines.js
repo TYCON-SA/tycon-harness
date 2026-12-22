@@ -33,6 +33,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
+const { writeAtomic } = require('../setup/harness/state.js');
 
 const DIA_MS = 86400000;
 const CONSTANTE = /^\s*const ([A-Z][A-Z0-9_]*)\s*=\s*'(\d{4}-\d{2}-\d{2})(?:T[0-9:.]+Z)?';/;
@@ -168,8 +169,7 @@ async function conCortesCorridos(root, lista, f) {
   // Los originales quedan primero en un diario fuera del árbol: si al proceso lo matan a mitad (el tope de la noche, un
   // Ctrl-C), la corrida siguiente los repone antes de medir, en vez de tomar el corte corrido por el de verdad
   const diario = diarioDe(root);
-  fs.writeFileSync(`${diario}.tmp`, JSON.stringify(originales));
-  fs.renameSync(`${diario}.tmp`, diario);
+  writeAtomic(diario, JSON.stringify(originales));
   const reponer = () => {
     for (const [abs, texto] of Object.entries(originales)) fs.writeFileSync(abs, texto);
     fs.rmSync(diario, { force: true });
