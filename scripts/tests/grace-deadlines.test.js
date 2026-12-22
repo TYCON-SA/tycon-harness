@@ -182,6 +182,16 @@ test('T5 GraceDeadlines_TwoDeadlines_EachItsOwn — con dos plazos, cada rota va
   assert.deepStrictEqual(r.combinadas, []);
 });
 
+/** Un proceso que corre los cortes y se manda `senal` a sí mismo, con algo que lo mantiene vivo, como una suite que corre. */
+const hijoQueSeMata = (dir, senal) => spawnSync(process.execPath, ['-e', `
+  const G = require(${JSON.stringify(path.join(__dirname, '..', 'tools', 'grace-deadlines.js'))});
+  const [p] = G.plazos(${JSON.stringify(dir)});
+  G.conCortesCorridos(${JSON.stringify(dir)}, [p], () => { setInterval(() => {}, 1000); process.kill(process.pid, '${senal}'); return new Promise(() => {}); });
+`], { encoding: 'utf8', timeout: 30000 });
+// Lo que sí pasa en Windows con un corte (queda el diario y la corrida siguiente repone) lo mide T6 también ahí.
+const SIN_SENAL_DE_CIERRE = process.platform === 'win32'
+  && "NO MEDIDO en Windows: no tiene una señal de cierre que el proceso pueda atender (kill('SIGTERM') lo termina sin limpiar, como SIGKILL); lo que sí pasa ahí lo mide T6";
+
 test('T6 GraceDeadlines_MovedCutoffs_AlwaysRestored — los cortes corridos siempre vuelven', async (t) => {
   const dir = repoDeJuguete(t);
   const regla = path.join(dir, 'scripts/lib/toy-rule.js');
@@ -192,17 +202,8 @@ test('T6 GraceDeadlines_MovedCutoffs_AlwaysRestored — los cortes corridos siem
   assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'con un error adentro');
   const diario = path.join(fs.realpathSync(dir), '.git', 'grace-deadlines-restore.json');
   assert.ok(!fs.existsSync(diario), 'sin diario después');
-  // un proceso que corre los cortes y se mata: con una señal que se atiende vuelve antes de salir; con SIGKILL queda el diario
-  const hijo = (senal) => spawnSync(process.execPath, ['-e', `
-    const G = require(${JSON.stringify(path.join(__dirname, '..', 'tools', 'grace-deadlines.js'))});
-    const [p] = G.plazos(${JSON.stringify(dir)});
-    // como una suite que corre: algo mantiene vivo al proceso cuando llega la señal
-    G.conCortesCorridos(${JSON.stringify(dir)}, [p], () => { setInterval(() => {}, 1000); process.kill(process.pid, '${senal}'); return new Promise(() => {}); });
-  `], { encoding: 'utf8', timeout: 30000 });
-  const term = hijo('SIGTERM');
-  assert.strictEqual(term.status, 143, term.stderr);
-  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'con SIGTERM vuelve antes de salir');
-  hijo('SIGKILL');
+  // un proceso que corre los cortes y se mata con SIGKILL, que no se atiende: queda el diario
+  hijoQueSeMata(dir, 'SIGKILL');
   assert.match(fs.readFileSync(regla, 'utf8'), /'9999-12-31'/, 'SIGKILL no se atiende: el corte queda corrido');
   assert.ok(fs.existsSync(diario), 'y queda el diario');
   assert.strictEqual(G.reponerPendiente(dir).length, 1, 'la corrida siguiente lo repone');
@@ -210,6 +211,16 @@ test('T6 GraceDeadlines_MovedCutoffs_AlwaysRestored — los cortes corridos siem
   // sin diario no adivina: no mide
   fs.writeFileSync(regla, original.replace("'2030-01-10'", "'9999-12-31'"));
   await assert.rejects(G.revisar({ root: dir, hoy: '2030-01-05', dias: 7 }), /sin reponer y sin diario: scripts\/lib\/toy-rule\.js:3 \(TOY_FROM\)/);
+});
+
+test('T6b GraceDeadlines_MovedCutoffs_SigtermRestoresBeforeExit — con una señal que se atiende, vuelve antes de salir', { skip: SIN_SENAL_DE_CIERRE }, (t) => {
+  const dir = repoDeJuguete(t);
+  const regla = path.join(dir, 'scripts/lib/toy-rule.js');
+  const original = fs.readFileSync(regla, 'utf8');
+  const term = hijoQueSeMata(dir, 'SIGTERM');
+  assert.strictEqual(term.status, 143, term.stderr);
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'con SIGTERM vuelve antes de salir');
+  assert.ok(!fs.existsSync(path.join(fs.realpathSync(dir), '.git', 'grace-deadlines-restore.json')), 'y sin diario: ya volvió');
 });
 
 test('T7 GraceDeadlines_Cli_ExitCodes — sale 1 si algo rompe y 2 si no pudo medir', (t) => {
@@ -230,7 +241,7 @@ test('T7 GraceDeadlines_Cli_ExitCodes — sale 1 si algo rompe y 2 si no pudo me
   assert.ok(n.failures.includes('plazo:no-medido') && n.unmeasured.includes('plazo:no-medido'), 'no pudo medir: no medido, nunca verde');
 });
 
-test('T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope, queda no medida y el árbol como estaba', async (t) => {
+test('T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope, queda no medida y el árbol como estaba', { skip: SIN_SENAL_DE_CIERRE }, async (t) => {
   const dir = repoDeJuguete(t);
   // una suite lenta de la regla: el tope llega mientras corre
   fs.writeFileSync(path.join(dir, 'scripts/tests/toy-slow.test.js'), "require('../lib/toy-rule.js'); require('node:test')('lenta', () => new Promise((r) => setTimeout(r, 20000)));\n");

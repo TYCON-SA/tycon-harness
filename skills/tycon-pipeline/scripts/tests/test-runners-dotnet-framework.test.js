@@ -116,7 +116,7 @@ function correr(dir, { bin, tree, extra = {} }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'nf-runners', PATH: `${bin}:${process.env.PATH}`, TYCON_GUIDES_DIR: tree, ...extra },
+    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'nf-runners', PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_GUIDES_DIR: tree, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }

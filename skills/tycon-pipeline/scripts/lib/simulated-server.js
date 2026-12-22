@@ -21,7 +21,7 @@
  * comentario o de una cadena no cuenta; `x['fulfill'](` se lee como `x.fulfill(`.
  *
  * La lista es copia exacta de la «Lista canónica de endpoint de negocio» del agente; una prueba compara las dos
- * (`tests/test-runtime-matrix.js`, T7). Las exclusiones se evalúan antes que la inclusión.
+ * (`tests/runtime-matrix.test.js`, T7). Las exclusiones se evalúan antes que la inclusión.
  *
  * Queda fuera lo que no pasa por esas vías (`addInitScript`, un `fetch` reemplazado a mano): no es una vía de REAL-C2 ni
  * de REAL-C7. La lectura es de texto, no un analizador de JavaScript.

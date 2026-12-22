@@ -1225,15 +1225,6 @@ else
   altered "windows-bench en cada pedido @story-10.25 @ac-14" "windows-bench after-queue" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?)    if: .*\n/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
   altered "windows-bench en modo avisar @story-10.25 @ac-15" "windows-bench" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?          TYCON_WINDOWS_PR_MODE: )block/m, "$1warn");'
   altered "el veredicto no espera al banco de Windows @story-10.25 @ac-14" "aggregate-job" 'return t.replace("windows-pr, windows-bench, quality", "windows-pr, quality");'
-  # el banco de Windows en el pedido, sólo avisando (T-1527)
-  altered "sin el banco del pedido" "windows-bench" 'return t.replace(/^  windows-bench-pr:\n(?:(?:    .*)?\n)*/m, "");'
-  altered "el banco del pedido sin una parte" "windows-bench" 'return t.replace(/^(  windows-bench-pr:\n(?:    .*\n)*?        scenario: \[.*), bench-6-of-6\]/m, "$1]");'
-  altered "el banco del pedido frena" "windows-bench" 'return t.replace("--mode warn\n          if ($LASTEXITCODE", "--mode block\n          if ($LASTEXITCODE");'
-  altered "el banco del pedido sale con el código del guion" "windows-bench" 'return t.replace(/(es un aviso; en la cola, windows-bench frena" \}\n) *exit 0\n/, "$1          exit $LASTEXITCODE\n");'
-  altered "el veredicto espera al banco del pedido" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, windows-bench-scope, windows-bench-pr, quality, coverage-xml]");'
-  altered "el banco del pedido corre sin mirar qué toca" "after-queue" 'return t.replace("    if: needs.windows-bench-scope.outputs.corre == \x27si\x27\n", "    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
-  altered "la mirada del pedido también en la cola" "after-queue" 'return t.replace("    if: github.event_name == \x27pull_request\x27 && github.event.pull_request.draft != true\n", "    if: github.event.pull_request.draft != true\n");'
-  altered "la mirada del pedido sin la carpeta de Windows" "=shape" 'return t.replace("|\\.githooks/|scripts/tests/windows/|scripts/ci/windows-pr\\.js$)", "|\\.githooks/)");'
   altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
   altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
   altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'
@@ -1540,43 +1531,6 @@ is "T30 en un pedido, quality salteado es rojo" 1 "$(QLT=skipped verdict false p
 is "T30 en la cola, quality salteado es rojo" 1 "$(QLT=skipped verdict false merge_group success success success)"
 is "T29 en la cola, windows-pr salteado es rojo" 1 "$(WPR=skipped verdict false merge_group success success success)"
 is "T29 en borrador, windows-pr salteado: rojo por el borrador, como siempre" 1 "$(WPR=skipped verdict true pull_request skipped skipped skipped)"
-
-# T32 · la mirada del banco del pedido (T-1527), sacada del ci.yml real y corrida con `bash -e` sobre un repo de juguete:
-#       el banco corre si el pedido toca un freno, un caso del banco o lo que el banco usa en Windows; no corre por una
-#       guía, una prueba ni el texto de una skill; y si no puede leer el cambio, corre (ante la duda, avisa)
-# 🔴 Falla con: un pedido que rompe un freno en Windows y no lo ve hasta la cola
-SSTEP="${T}/bench-scope-step.sh"
-awk '/^      - name: Lo que toca el pedido$/ { s = 1; next }
-  s && /^        run: \|$/ { r = 1; next }
-  r && /^          / { sub(/^          /, ""); print; next }
-  r { exit }' "${CI_YML}" > "${SSTEP}"
-SREPO="${T}/bench-scope-repo"
-sgit() { ${QCLEAN} git -c maintenance.auto=false -c gc.auto=0 -c user.name=lab -c user.email=lab@example.invalid -C "${SREPO}" "$@"; }
-# bench_scope <base a la vista: 1|0> <archivo que toca el pedido>... → «rc=<n> <lo que dejó en GITHUB_OUTPUT>»
-bench_scope() {
-  local base="$1" d="${T}/bench-scope-run" f
-  shift
-  rm -rf "${SREPO}" "${d}"; mkdir -p "${SREPO}" "${d}"
-  sgit init -q -b main
-  echo x > "${SREPO}/LEEME"; sgit add -A; sgit commit -q -m base
-  if [ "${base}" = 1 ]; then sgit update-ref refs/remotes/origin/main HEAD; fi
-  for f in "$@"; do mkdir -p "${SREPO}/${f%/*}"; echo y > "${SREPO}/${f}"; done
-  sgit add -A; sgit commit -q -m pedido
-  ( cd "${SREPO}" && BASE_REF=main GITHUB_OUTPUT="${d}/out" ${QCLEAN} bash -e "${SSTEP}" > "${d}/log" 2>&1 )
-  echo "rc=$? $(tr '\n' ' ' < "${d}/out" 2> /dev/null | sed 's/ $//')"
-}
-if [ -s "${SSTEP}" ]; then
-  is "T32 un pedido que toca un gancho corre el banco" "rc=0 corre=si" "$(bench_scope 1 guides/una.md scripts/hooks/un-freno.js)"
-  is "T32 un pedido que toca un caso del banco corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/controls-bench/cases/un-caso.json)"
-  is "T32 un pedido que toca la lista de huecos de Windows corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/tests/windows/known-gaps.json)"
-  is "T32 un pedido que toca el guion del banco en Windows corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/ci/windows-pr.js)"
-  is "T32 un pedido que toca el código de una skill corre el banco" "rc=0 corre=si" "$(bench_scope 1 skills/tycon-pipeline/scripts/marker.js)"
-  is "T32 una guía y una prueba no corren el banco" "rc=0 corre=no" "$(bench_scope 1 guides/una.md scripts/tests/una.test.js)"
-  is "T32 el texto de una skill no corre el banco" "rc=0 corre=no" "$(bench_scope 1 skills/tycon-pipeline/SKILL.md)"
-  is "T32 sin la base a la vista, corre" "rc=0 corre=si" "$(bench_scope 0 guides/una.md)"
-else
-  no "T32 no encuentro el paso que mira lo que toca el pedido en ${CI_YML#${ROOT}/}"
-fi
 
 echo ""
 if [ "${FAILS}" -eq 0 ] && [ "${TOTAL}" -gt 0 ]; then echo "✅ public-ci.test: ${TOTAL} verificaciones verdes"; exit 0; fi

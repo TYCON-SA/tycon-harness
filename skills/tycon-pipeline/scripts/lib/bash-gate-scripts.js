@@ -120,11 +120,10 @@ function igualAlMainDeSuCopia(real) {
     if (!rel || /[\n\r]/.test(rel)) return false;
     // la copia la configura quien corre el comando: sin traer objetos que falten ni ningún transporte (un remoto
     // «promisor» correría el programa que nombre su configuración)
-    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
-    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-    const r = require('child_process').spawnSync('git', ['-C', copia, '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'rev-parse', '--verify', '-q', `refs/remotes/origin/main:${rel}`], { windowsHide: true, encoding: 'utf8', timeout: 3000, env });
-    if (r.status !== 0) return false;
-    const oid = r.stdout.trim();
+    const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+    const r = gitEnCopiaAjena(copia, ['rev-parse', '--verify', '-q', `refs/remotes/origin/main:${rel}`], { timeout: 3000 });
+    if (!r.ok) return false;
+    const oid = r.out;
     const algoritmo = oid.length === 64 ? 'sha256' : oid.length === 40 ? 'sha1' : null;
     if (!algoritmo) return false;
     const bytes = fs.readFileSync(real);
@@ -1102,18 +1101,11 @@ const cartelBorraAbierta = (...x) => require('./open-runs.js').cartelBorraAbiert
 /**
  * Las constancias firmadas (las de control: `.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`;
  * las de las exenciones: `.tycon/exemptions/`, `.tycon/runtime-waivers/` y sus `.jsonl`, T-572) sin commitear en el repo
- * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo, o donde git no
- * contesta, no tiene: el freno de siempre decide.
+ * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo no tiene. Se comparan
+ * con el último commit de esa copia, sin pedirle a git que la lea (`sinCommitear`).
  */
-function constanciasSinCommitear(dir) {
-  if (!fs.existsSync(path.join(dir, '.git'))) return [];
-  const { spawnSync } = require('child_process');
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', 'status', '--porcelain', '--untracked-files=all', '--', '.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
-    '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
-  if (r.error || r.status !== 0) return [];
-  return String(r.stdout).split('\n').filter(Boolean).map((l) => l.slice(3).trim());
-}
+const constanciasSinCommitear = (dir) => require('./bash-gate-constancy-names.js').sinCommitear(dir, ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
+  '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl']);
 
 // El comando borra o mueve una carpeta que contiene la carpeta de una ejecución abierta (D4 de la 8.318: abierta según
 // gates.log). Sólo mira cuando el comando borra o mueve, y lee el registro sólo si hay una carpeta que exista en el disco
