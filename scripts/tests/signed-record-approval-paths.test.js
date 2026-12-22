@@ -27,6 +27,7 @@ process.on('exit', () => fs.rmSync(CASA, { recursive: true, force: true }));
 const RAIZ = path.join(__dirname, '..', '..');
 const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
 const gate = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
+const { shellPath } = require('./lib/shell-path.js');
 
 const FECHA = '2026-11-25T10:00:00Z';
 const hex = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -38,7 +39,9 @@ const LINEA = {
 };
 const FIRMA = { [EXENCIONES]: 'advisors_exempt', [CAMBIOS]: 'control-change' };
 const ENV = () => ({ ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_CONFIG_NOSYSTEM: '1' });
-const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// entre comillas simples; una ruta de Windows va con `/`: a un comando sin espacios el bash de Git le saca las comillas
+// simples al arrancar, y lee cada `\` como un escape
+const q = (s) => `'${shellPath(String(s)).replace(/'/g, `'\\''`)}'`;
 
 /** Un repo con una línea vieja en cada constancia; `afuera` es una carpeta fuera del repo para los guiones y las copias. */
 function repo(t) {
