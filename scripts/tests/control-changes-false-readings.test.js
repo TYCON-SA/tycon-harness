@@ -55,8 +55,29 @@ function corredor(repo) {
   };
 }
 
+// MEDICIÓN T-1955 (rama de medición, nunca un pedido): quién da una ruta A:
+const RASTRO = [];
+{
+  const LIBS = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  const E = require(path.join(LIBS, 'bash-gate-expansions.js'));
+  const orig = E.resolveTarget;
+  E.resolveTarget = function (target, cwd, ...rest) {
+    const out = orig.call(this, target, cwd, ...rest);
+    if (/^[Aa]:|agent-skills/.test(String(out)) && RASTRO.length < 30) RASTRO.push({ f: 'resolveTarget', target: String(target), cwd: String(cwd), out: String(out), pila: new Error().stack.split('\n').slice(2, 7).map((l) => l.trim()) });
+    return out;
+  };
+  const IO = require(path.join(LIBS, 'story-gate-io.js'));
+  const o2 = IO.primeraGraveSinCarril;
+  IO.primeraGraveSinCarril = function (lista, ...rest) {
+    const r = o2.call(this, lista, ...rest);
+    const raras = (lista || []).filter((x) => /^[Aa]:|agent-skills/.test(String(x)));
+    if (raras.length && RASTRO.length < 30) RASTRO.push({ f: 'primeraGrave', raras: raras.slice(0, 5), r, pila: new Error().stack.split('\n').slice(2, 9).map((l) => l.trim()) });
+    return r;
+  };
+  RASTRO.push({ env: ['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH'].map((k) => `${k}=${process.env[k]}`), homedir: os.homedir(), cwd: process.cwd() });
+}
 const frena = (r) => !!(r && r.block);
-const motivo = (r) => (r && r.block ? String(r.block).split('\n').slice(1, 3).join(' / ') : '');
+const motivo = (r) => (r && r.block ? `${String(r.block).split('\n').slice(1, 3).join(' / ')} RASTRO=${JSON.stringify(RASTRO)}` : '');
 
 // 🔴 Falla con (T-1021, caso 2): `git archive origin/main <rutas sin .github> | tar -x -C $T` frenaba con «no se puede
 // ver si trae una constancia»: el freno no listaba lo que llega por la entrada. Lo que trae `git archive` se lista con
