@@ -97,7 +97,15 @@ if [[ "$CODEX_ON" != "1" ]] && [[ -f "$CODEX_TARGET" ]] && grep -q 'TYCON_BLOCK:
 fi
 
 [[ -d "$BLOCKS_DIR" ]] || exit 0
-command -v python3 >/dev/null 2>&1 || exit 0
+# sin python3 no se sincroniza nada: fail-open (sale 0), pero lo dice, como un corte; con --check y plan, además la frase
+# que harness.js lee como plan incompleto
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "⚠ tycon: el sincronizador de bloques de CLAUDE.md no corrió: falta python3 en el PATH — las reglas pueden no estar al día; instalá Python 3 y corré sync-claude-md-blocks.sh"
+  if [[ "$CHECK_ONLY" == "1" && -n "${TYCON_PLAN_PIECES:-}" ]]; then
+    echo "⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: falta python3 en el PATH"
+  fi
+  exit 0
+fi
 
 python3 - "$BLOCKS_DIR" "$TARGET" "$CHECK_ONLY" "$SCRIPT_DIR/../lib/tycon-config.js" "$SCRIPT_DIR/../lib/pack-pieces.js" <<'PYEOF'
 import os, sys, glob, datetime, tempfile, re, json, subprocess

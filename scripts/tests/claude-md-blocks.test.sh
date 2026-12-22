@@ -622,6 +622,44 @@ node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit
   || mal "T70 corte con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
 rm -rf "$P"
 
+# ── T71 · sin python3 en el PATH el sync no corre, sale 0 y lo dice ───────────────────────────────────────────────────
+# 🔴 sin el aviso, una máquina sin Python 3 se quedaba con las reglas viejas y nadie lo sabía (salía 0 callado).
+# «Sin python3» de verdad: las carpetas del PATH que lo traen se reemplazan por una propia con sus otros archivos (en la
+# Mac python3 está en /usr/bin, junto a lo que el guion necesita), sin python3 ni python.
+echo "T71 · Sync_SinPython3_SaleCeroYLoDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+SINPY="$P/bin-sin-python"; mkdir -p "$SINPY"; RESTO=""
+IFS=: read -ra DIRS_PATH <<< "$PATH"
+for d in "${DIRS_PATH[@]}"; do
+  [ -d "$d" ] || continue
+  if [ -e "$d/python3" ] || [ -e "$d/python3.exe" ]; then
+    for f in "$d"/*; do
+      b="${f##*/}"; [ -f "$f" ] || continue
+      case "$b" in python3*|python|python.exe) continue ;; esac
+      [ -e "$SINPY/$b" ] || ln -s "$f" "$SINPY/$b" 2>/dev/null
+    done
+  else RESTO="$RESTO:$d"; fi
+done
+PATH_SIN_PY="$SINPY$RESTO"
+# en un bash nuevo, como corre el guion: este ya tiene python3 en su tabla de rutas y `command -v` lo seguiría viendo
+if env PATH="$PATH_SIN_PY" bash -c 'command -v python3' >/dev/null 2>&1; then
+  mal "T71 no pude armar un PATH sin python3 (sigue en $(env PATH="$PATH_SIN_PY" bash -c 'command -v python3'))"
+else
+  H="$P/h-sin-python"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
+  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY"
+  RC=$?
+  [ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md no corrió: falta python3 en el PATH' "$P/sync.out" \
+    && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
+    && ok "T71 sin python3: sale 0, lo dice y no toca el CLAUDE.md" \
+    || mal "T71 sin python3: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+  : > "$P/plan.tsv"
+  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+  node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+    && ok "T71 con --check y plan, dice que el plan quedó incompleto" \
+    || mal "T71 sin python3 con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+fi
+rm -rf "$P"
+
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi
 echo "todo verde"; exit 0
