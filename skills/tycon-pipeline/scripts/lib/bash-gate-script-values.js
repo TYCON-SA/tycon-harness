@@ -775,7 +775,7 @@ function objetoQueSeLee(texto, expr, receptor) {
  */
 function asignaciones(texto, nombre, miembro, receptor = '') {
   const W = require('./bash-gate-words.js');
-  const n = nombre.replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   const out = [];
   for (const m of texto.matchAll(new RegExp(`${miembro ? '(?<=\\.)' : '(?<![\\w$.])'}${n}[ \\t]*([-+*/%&|^:?]+)?=(?![=>])[ \\t]*([^;\\n]*)`, 'g'))) {
     if (m[1] || sigueAbajo(texto, m.index + m[0].length)) return null;
@@ -816,7 +816,7 @@ function asignaciones(texto, nombre, miembro, receptor = '') {
 
 /** Lo que devuelve la función propia `nombre()` sin argumentos (cada `return`), con su cuerpo; null si no se lee. */
 function loQueDevuelve(texto, nombre) {
-  const n = nombre.replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   const defs = [...texto.matchAll(new RegExp(`(?:(?:const|let|var)[ \\t]+${n}[ \\t]*=[ \\t]*(?:async[ \\t]*)?\\([ \\t]*\\)[ \\t]*=>|function[ \\t]+${n}[ \\t]*\\([ \\t]*\\))[ \\t]*`, 'g'))];
   if (defs.length !== 1) return null;
   const desde = defs[0].index + defs[0][0].length;

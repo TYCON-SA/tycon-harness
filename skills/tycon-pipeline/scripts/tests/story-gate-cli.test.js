@@ -3090,3 +3090,13 @@ test('DosCarriles_TopeDelSegundo_ElMensajeNombraSuCopia (@story-10.34)', () => {
   assert.strictEqual(uno.verdict.kind, 'adhoc-cap', uno.message);
   assert.doesNotMatch(uno.message, /--repo/);
 });
+
+// Un nombre que el lector de guiones busca en el código se busca tal cual: ni un punto ni una barra invertida suyos
+// cambian lo que se busca
+test('LectorDeGuiones_NombreConSignosDeExpresion_SeBuscaTalCual (T-1937)', () => {
+  const W = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
+  assert.strictEqual(W.vecesAsignado('axb = 1\n', 'a.b'), 0);
+  assert.strictEqual(W.vecesAsignado('a.b = 1\n', 'a.b'), 1);
+  assert.strictEqual(W.vecesAsignado('a\\ = 1\n', 'a\\'), 1);
+  assert.strictEqual(W.vecesAsignado('a = 1\n', 'a\\'), 0);
+});
