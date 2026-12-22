@@ -57,7 +57,7 @@ contar() {   # $1 = caso; resto = args → RC; salida en out/err
   echo $?
 }
 # make_link <destino> <enlace> [file]: un enlace de verdad, también roto (el `ln -s` del bash de Git copia, y uno roto no lo crea)
-make_link() { node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.argv[3] || "junction")' "$@"; }
+make_link() { node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.argv[3] || "junction")' "$@" || mal "laboratorio: no pude armar el enlace $2"; }
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$1/out" "$2" 2>/dev/null; }
 
 # 🔴 La última línea NO tiene ninguna de las cuatro formas de nombrar un control: es la «línea sin

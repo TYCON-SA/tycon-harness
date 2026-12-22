@@ -137,11 +137,11 @@ J=$(HOME="$H2" node "$RAIZ/scripts/tools/context-budget.js" --json 2>/dev/null)
 
 # C-06 · los @imports se resuelven, se cuentan UNA vez, y un import ausente se dice sin cortar el reporte
 LEE=$(echo "$J" | python3 -c "
-import json,sys
+import json,os,sys
 try: d=json.load(sys.stdin)
 except Exception: print('SIN-JSON'); raise SystemExit
 its=(d.get('claudemd') or {}).get('items') or []
-bs=[i for i in its if i.get('path','').replace(chr(92),'/').endswith('x/b.md')]
+bs=[i for i in its if i.get('path','').replace(os.sep,'/').endswith('x/b.md')]
 falta=[i for i in its if 'no-existe' in i.get('path','')]
 print(len(its), len(bs), (bs[0].get('tokens') if bs else 0), len(falta), (falta[0].get('missing') if falta else None), (d.get('claudemd') or {}).get('totalTokens'))" 2>/dev/null)
 set -- $LEE
