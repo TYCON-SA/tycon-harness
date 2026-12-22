@@ -1,21 +1,36 @@
 #!/usr/bin/env node
 /**
  * Tests de runtime-matrix.js (regla DODRT-C6) — cubre los caminos de bypass que la
- * capa existe para cerrar. Correr: node test-runtime-matrix.js (exit 0 OK / 1 fail).
+ * capa existe para cerrar. Correr: node runtime-matrix.test.js (exit 0 OK / 1 fail).
+ *
+ * Va por partes (lib/suite-parts.js): cada caso es una prueba con nombre, y ninguno puede depender de lo que dejó otro.
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const assert = require('node:assert/strict');
+const test = require('./lib/suite-parts.js').test;
 
 const rm = require(path.join(__dirname, '..', 'runtime-matrix.js'));
 // Las escotillas de la matriz se retiran en la fecha de corte de la lista única de interruptores: los casos que las usan
 // fijan un día anterior, así no cambian solos ese día.
 const ANTES_DEL_CORTE = '2026-11-01';
 
-let failures = 0;
+let checks = 0;
+let failed = [];
 function check(name, cond, detail) {
+  checks++;
   if (cond) { console.log(`  ✓ ${name}`); }
-  else { failures++; console.error(`  ✗ ${name}${detail ? ' — ' + detail : ''}`); }
+  else { failed.push(name); console.error(`  ✗ ${name}${detail ? ' — ' + detail : ''}`); }
+}
+/** Un caso: corre todas sus comprobaciones y recién al final falla con las que no dieron. Sin ninguna, no vale como verde. */
+function block(name, run) {
+  test(name, () => {
+    checks = 0; failed = [];
+    run();
+    assert.ok(checks > 0, 'el caso no comprobó nada');
+    assert.deepEqual(failed, []);
+  });
 }
 
 // ---------------------------------------------------------------- fixture builder
@@ -128,17 +143,15 @@ function recentCompact(minsAgo = 1) {
 
 // ---------------------------------------------------------------- casos
 
-console.log('runtime-matrix — casos:');
-
 // 1. Sin evidencia alguna → ROJO, 3 ACs pendientes, fail-closed no estructural.
-{
+block('1. Sin evidencia alguna → ROJO, 3 ACs pendientes, fail-closed no estructural', () => {
   const f = makeWorkspace();
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('sin evidencia → rojo con 3 pendientes', !r.green && r.pendientes.length === 3, JSON.stringify(r.pendientes));
-}
+});
 
 // 2. Gate E2E PASS fresco + tests-result verde → ACs 1,3 RUNTIME; AC 2 CODE-ONLY → sigue rojo.
-{
+block('2. Gate E2E PASS fresco + tests-result verde → ACs 1,3 RUNTIME; AC 2 CODE-ONLY → sigue rojo', () => {
   const f = makeWorkspace();
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -146,40 +159,40 @@ console.log('runtime-matrix — casos:');
   check('gate PASS cubre sus ACs', r.perAc[1].verdict === 'RUNTIME' && r.perAc[3].verdict === 'RUNTIME',
     JSON.stringify(r.perAc));
   check('AC solo-unit (no declarado imposible) queda NOT-RUN y bloquea', r.perAc[2].verdict === 'NOT-RUN' && !r.green);
-}
+});
 
 // 2d. DOS CATEGORÍAS: AC declarado runtime_not_verifiable CON test que lo
 //     cubre → NOT-VERIFIABLE (waiveable); sin declarar → NOT-RUN (bloquea, no waiveable).
-{
+block('2d. DOS CATEGORÍAS: AC declarado runtime_not_verifiable CON test que lo cubre → NOT-VERIFIABLE; sin declarar → NOT-RUN', () => {
   const f = makeWorkspace({ ack: ['runtime_not_verifiable:', '  - ac: 2', '    reason: "esquema, no observable"', '    covered_by: T2'] });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('AC declarado imposible + con test → NOT-VERIFIABLE', r.perAc[2].verdict === 'NOT-VERIFIABLE' &&
     r.notVerifiable.includes(2) && r.notRun.length === 0);
-}
+});
 
 // 2e. Declaración INVÁLIDA: AC declarado imposible pero SIN test que lo cubra → NOT-RUN + warning.
-{
+block('2e. Declaración INVÁLIDA: AC declarado imposible pero SIN test que lo cubra → NOT-RUN + warning', () => {
   const f = makeWorkspace({ ack: ['runtime_not_verifiable:', '  - ac: 2', '    reason: "sin test"', '    covered_by: TX'] });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   // NO tests-result → AC#2 no tiene evidencia de código
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('declarado imposible SIN test que lo cubra → NOT-RUN + warning', r.perAc[2].verdict === 'NOT-RUN' &&
     r.warnings.some((w) => /declaración inválida/.test(w)));
-}
+});
 
 // 2b. VECTOR 1: gate .md forjado a mano SIN espejo en gates.log NO cuenta.
-{
+block('2b. VECTOR 1: gate .md forjado a mano SIN espejo en gates.log NO cuenta', () => {
   const f = makeWorkspace();
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog, /* mirror */ false);
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('gate .md forjado sin espejo NO da runtime + warning', r.perAc[1].verdict !== 'RUNTIME' &&
     r.warnings.some((w) => /SIN espejo run-check/.test(w)));
-}
+});
 
 // 2c. Espejo que NO menciona el spec filter (ej. run-check dod -- true) NO habilita el gate.
-{
+block('2c. Espejo que NO menciona el spec filter (ej. run-check dod -- true) NO habilita el gate', () => {
   const f = makeWorkspace();
   fs.writeFileSync(path.join(f.dodDir, '9.9-e2e-gate-' + recentCompact() + '.md'), [
     '# gate', '**Spec filter**: story-9-9.spec.ts', '```', 'verdict=PASS', '```',
@@ -189,28 +202,28 @@ console.log('runtime-matrix — casos:');
   }) + '\n');
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('espejo run-check con cmd trivial (sin spec) NO habilita el gate', r.perAc[1].verdict !== 'RUNTIME');
-}
+});
 
 // 3. Gate FAIL NO cuenta (el bypass "el archivo existe" no alcanza — importa el verdict).
-{
+block('3. Gate FAIL NO cuenta (el bypass "el archivo existe" no alcanza — importa el verdict)', () => {
   const f = makeWorkspace();
   writeGate(f.dodDir, '9.9', recentCompact(), 'FAIL', 'story-9-9.spec.ts', f.gatesLog);
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('gate FAIL no da runtime', r.perAc[1].verdict !== 'RUNTIME');
-}
+});
 
 // 4. Gate PASS pero STALE (código editado DESPUÉS del gate) NO cuenta.
-{
+block('4. Gate PASS pero STALE (código editado DESPUÉS del gate) NO cuenta', () => {
   const f = makeWorkspace();
   writeGate(f.dodDir, '9.9', recentCompact(30), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   fs.utimesSync(f.codeFile, new Date(), new Date()); // código recién editado
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('gate stale no da runtime + warning', r.perAc[1].verdict !== 'RUNTIME' &&
     r.warnings.some((w) => /ANTERIOR al último edit/.test(w)));
-}
+});
 
 // 5. Smoke ledger SIN espejo en gates.log NO cuenta (anti escritura a mano).
-{
+block('5. Smoke ledger SIN espejo en gates.log NO cuenta (anti escritura a mano)', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -220,10 +233,10 @@ console.log('runtime-matrix — casos:');
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: fakeGatesLog });
   check('ledger sin espejo no cuenta', r.perAc[2].verdict !== 'RUNTIME' &&
     r.warnings.some((w) => /SIN espejo/.test(w)));
-}
+});
 
 // 6. Smoke ledger CON espejo válido SÍ cuenta.
-{
+block('6. Smoke ledger CON espejo válido SÍ cuenta', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -233,14 +246,14 @@ console.log('runtime-matrix — casos:');
     JSON.stringify({ type: 'smoke-run', ts, story: '9.9', acs: [2], exit: 0 }) + '\n');
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: fakeGatesLog });
   check('ledger con espejo da RUNTIME al AC', r.perAc[2].verdict === 'RUNTIME');
-}
+});
 
 // 6b. Un smoke que corre TESTS no es evidencia runtime.
 // Si el ledger se leyera sin mirar el `cmd`, `node --test` y una sonda contra la plataforma real
 // contarían igual — 🟢 RUNTIME las dos. Eso vaciaría de sentido al gate, que existe para cazar
 // "los tests pasan pero en la plataforma no anda": una story con matriz 🟢 "N/N en RUNTIME" y ledger
 // 100% `node --test`.
-{
+block('6b. Un smoke que corre TESTS no es evidencia runtime', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -251,10 +264,11 @@ console.log('runtime-matrix — casos:');
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: fakeGatesLog });
   check('smoke `node --test` NO da RUNTIME (es evidencia de código)',
     r.perAc[2].verdict !== 'RUNTIME' && r.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)));
-}
+});
 
 // 6b2. vstest (el corredor de pruebas de .NET Framework) es lo mismo que `dotnet test`: código revisándose a sí mismo.
 // Si no se lo reconociera, contaría como «corrida de la app» y daría un verde falso a criterios cubiertos sólo por pruebas.
+block('6b2. vstest es lo mismo que dotnet test: código revisándose a sí mismo', () => {
 for (const cmd of ['vstest.console.exe App.Tests.dll --logger:trx', '"C:/VS/Common7/IDE/Extensions/TestPlatform/vstest.console.exe" a.dll', 'vstest.console a.dll',
   '"D:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\Extensions\\TestPlatform\\VSTest.Console.exe" a.dll']) {
   const f = makeWorkspace();
@@ -268,9 +282,10 @@ for (const cmd of ['vstest.console.exe App.Tests.dll --logger:trx', '"C:/VS/Comm
   check(`smoke \`${cmd}\` NO da RUNTIME (vstest es un corredor de pruebas)`,
     r.perAc[2].verdict !== 'RUNTIME' && r.warnings.some((w) => /NO ejercita la app \(unit-test\)/.test(w)));
 }
+});
 
 // 6c. Un smoke que corre un gate de build tampoco es evidencia runtime.
-{
+block('6c. Un smoke que corre un gate de build tampoco es evidencia runtime', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -281,11 +296,11 @@ for (const cmd of ['vstest.console.exe App.Tests.dll --logger:trx', '"C:/VS/Comm
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: fakeGatesLog });
   check('smoke `npm run lint` NO da RUNTIME (build-gate)',
     r.perAc[2].verdict !== 'RUNTIME' && r.warnings.some((w) => /NO ejercita la app \(build-gate\)/.test(w)));
-}
+});
 
 // 6d. La escotilla TYCON_RUNTIME_MATRIX_LEGACY=1 restaura el comportamiento viejo, gritando.
 // Se recarga el módulo porque la constante se evalúa al importar.
-{
+block('6d. La escotilla TYCON_RUNTIME_MATRIX_LEGACY=1 restaura el comportamiento viejo, gritando', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -304,10 +319,10 @@ for (const cmd of ['vstest.console.exe App.Tests.dll --logger:trx', '"C:/VS/Comm
   delete require.cache[rmPath];
   check('escotilla LEGACY=1 restaura RUNTIME y avisa que la matriz puede mentir',
     r.perAc[2].verdict === 'RUNTIME' && r.warnings.some((w) => /LEGACY=1/.test(w)));
-}
+});
 
 // 7. Smoke con exit != 0 NO cuenta aunque esté espejado.
-{
+block('7. Smoke con exit != 0 NO cuenta aunque esté espejado', () => {
   const f = makeWorkspace();
   const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   fs.writeFileSync(path.join(f.dodDir, '9.9-smoke-ledger.jsonl'),
@@ -316,7 +331,7 @@ for (const cmd of ['vstest.console.exe App.Tests.dll --logger:trx', '"C:/VS/Comm
   fs.writeFileSync(fakeGatesLog, JSON.stringify({ type: 'smoke-run', ts, story: '9.9', acs: [2], exit: 7 }) + '\n');
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: fakeGatesLog });
   check('smoke exit!=0 no cuenta', r.perAc[2].verdict !== 'RUNTIME');
-}
+});
 
 // ---- WAIVER TTY (reemplaza los casos de ack) ----
 // Log de waivers aislado por test (TYCON_WAIVER_LOG). appendWaiver simula lo que escribe el
@@ -336,7 +351,7 @@ function withWaiverLog(fn) {
 }
 
 // 8. Waiver del usuario (hash correcto) pone verde el/los AC pendientes.
-withWaiverLog(() => {
+block('8. Waiver del usuario (hash correcto) pone verde el/los AC pendientes', () => withWaiverLog(() => {
   const f = makeWorkspace({ ack: DECL2 });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -344,10 +359,10 @@ withWaiverLog(() => {
   waiverLib.appendWaiver({ story: '9.9', acs: r1.pendientes, matrixHash: r1.hash, approvedBy: 'DevA', nowIso: new Date().toISOString() });
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('waiver TTY con hash correcto → verde', r2.green === true && r2.stats.waived >= 1, JSON.stringify(r2.stats));
-});
+}));
 
 // 9. Waiver con hash VIEJO (la matriz cambió) NO cuenta — anti-drift.
-withWaiverLog(() => {
+block('9. Waiver con hash VIEJO (la matriz cambió) NO cuenta — anti-drift', () => withWaiverLog(() => {
   const f = makeWorkspace({ ack: DECL2 });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -355,10 +370,10 @@ withWaiverLog(() => {
   waiverLib.appendWaiver({ story: '9.9', acs: r1.pendientes, matrixHash: '000000000000', approvedBy: 'DevA', nowIso: new Date().toISOString() });
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('waiver con hash desactualizado NO cuenta', !r2.green && r2.stats.waived === 0);
-});
+}));
 
 // 10. Waiver de OTRA story NO cuenta.
-withWaiverLog(() => {
+block('10. Waiver de OTRA story NO cuenta', () => withWaiverLog(() => {
   const f = makeWorkspace({ ack: DECL2 });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -366,10 +381,10 @@ withWaiverLog(() => {
   waiverLib.appendWaiver({ story: '8.8', acs: r1.pendientes, matrixHash: r1.hash, approvedBy: 'DevA', nowIso: new Date().toISOString() });
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('waiver de otra story NO cuenta', !r2.green && r2.stats.waived === 0);
-});
+}));
 
 // 11. Cadena de waivers ROTA (edición manual del log) → los waivers NO cuentan + warning.
-withWaiverLog((log) => {
+block('11. Cadena de waivers ROTA (edición manual del log) → los waivers NO cuentan + warning', () => withWaiverLog((log) => {
   const f = makeWorkspace({ ack: DECL2 });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -379,10 +394,10 @@ withWaiverLog((log) => {
   fs.writeFileSync(log, JSON.stringify(forged) + '\n');
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('waiver forjado a mano (cadena rota) NO cuenta + chainOk=false', !r2.green && r2.chainOk === false);
-});
+}));
 
 // 12. Un waiver legítimo seguido de uno forjado: el forjado rompe la cadena, el legítimo previo SÍ vale.
-withWaiverLog((log) => {
+block('12. Un waiver legítimo seguido de uno forjado: el forjado rompe la cadena, el legítimo previo SÍ vale', () => withWaiverLog((log) => {
   const f = makeWorkspace({ ack: DECL2 });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -392,7 +407,7 @@ withWaiverLog((log) => {
   fs.appendFileSync(log, JSON.stringify({ ts: new Date().toISOString(), story: '9.9', acs: [999], matrixHash: r1.hash, approvedBy: 'x', tty: true, chain: 'ffff' }) + '\n');
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('legítimo previo cuenta, forjado posterior no (chainOk=false)', r2.green === true && r2.chainOk === false);
-});
+}));
 
 // ---- Una firma descartada se DICE (no «esperan waiver» a secas) ----
 // Caso: el dev firmó, la cadena del registro del repo se rompió al unir dos ramas, y la matriz diría
@@ -422,7 +437,7 @@ function workspaceConAc2Pendiente() {
 }
 
 // T12 — Matrix_DiscardedSignature_SaysSo
-withWaiverLog(() => {
+block('T12 — Matrix_DiscardedSignature_SaysSo', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const base = colgada717('', firma717('9.1', [1]));
   const editada = { ...colgada717(base.chain, firma717('9.9', [2], { declHashByAc: { 2: DECL2_HASH } })), approvedBy: 'deva' };
@@ -436,10 +451,10 @@ withWaiverLog(() => {
   check('T12 …y queda en el resultado (waiverDiscarded)',
     Array.isArray(r.waiverDiscarded) && r.waiverDiscarded.some((d) => d.ac === 2 && d.line === 2), JSON.stringify(r.waiverDiscarded));
   check('T12 …y la matriz sigue roja (descartada = no cuenta)', r.green === false);
-});
+}));
 
 // T13 — Matrix_DiscardedSignature_NoResignIfApprovedOrStale
-withWaiverLog(() => {
+block('T13 — Matrix_DiscardedSignature_NoResignIfApprovedOrStale', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const valida = colgada717('', firma717('9.9', [2], { declHashByAc: { 2: DECL2_HASH } }));
   const copiaRota = { ...valida, chain: 'deadbeefdeadbeef' };
@@ -448,17 +463,17 @@ withWaiverLog(() => {
   check('T13 una copia rota de una firma que sí vale no pide volver a firmar',
     r.green === true && (r.waiverDiscarded || []).length === 0 && !(r.warnings || []).some((x) => /volv[ée] a firmar/i.test(x)),
     JSON.stringify({ g: r.green, d: r.waiverDiscarded, w: r.warnings }));
-});
-withWaiverLog(() => {
+}));
+block('T13 — Matrix_DiscardedSignature_NoResignIfApprovedOrStale (2)', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const vieja = { ...colgada717('', firma717('9.9', [2], { declHashByAc: { 2: waiverLib.declHashFor('otra razón', 'T2') } })), chain: 'deadbeefdeadbeef' };
   registroDelRepo(f, [vieja]);
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('T13 una firma descartada de una declaración VIEJA no pide volver a firmar', (r.waiverDiscarded || []).length === 0,
     JSON.stringify(r.waiverDiscarded));
-});
+}));
 
-withWaiverLog(() => {
+block('T13 — Matrix_DiscardedSignature_NoResignIfApprovedOrStale (3)', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   // Firma vieja (sin declaración, engancha por matrixHash) de un AC que la story NO declara no verificable.
   const r0 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
@@ -466,11 +481,11 @@ withWaiverLog(() => {
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('T13c una firma descartada de un AC que la story no declara no verificable no pide volver a firmar',
     !(r.waiverDiscarded || []).some((d) => d.ac === 3), JSON.stringify(r.waiverDiscarded));
-});
+}));
 
 // 5b-5 — el aviso sólo para un AC que de verdad espera firma (NOT-VERIFIABLE): uno declarado sin test que lo cubra
 // (NOT-RUN, no se puede perdonar) o uno que ya corrió no piden volver a firmar.
-withWaiverLog(() => {
+block('5b-5. El aviso de volver a firmar, sólo para un AC que de verdad espera firma (NOT-VERIFIABLE)', () => withWaiverLog(() => {
   const f = makeWorkspace({ ack: ['runtime_not_verifiable:', '  - ac: 3', '    reason: "sin test"', '    covered_by: TX'] });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
@@ -479,10 +494,10 @@ withWaiverLog(() => {
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('5b-5 un AC declarado sin test que lo cubra no pide volver a firmar (no se puede perdonar)',
     !(r.waiverDiscarded || []).some((d) => d.ac === 3), JSON.stringify({ d: r.waiverDiscarded, v: r.perAc[3] && r.perAc[3].verdict }));
-});
+}));
 
 // T14 — Matrix_ChainAlert_OnlyForThisStory
-withWaiverLog(() => {
+block('T14 — Matrix_ChainAlert_OnlyForThisStory', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const ajena = { ...firma717('8.8', [1]), chain: 'deadbeefdeadbeef' };
   const lp = registroDelRepo(f, [colgada717('', firma717('9.1', [1])), ajena]);
@@ -495,10 +510,10 @@ withWaiverLog(() => {
   check('T14 una de ESTA story sí: chainOk=false y el aviso nombra el archivo y la línea',
     r2.chainOk === false && !!w && /runtime-waivers\.jsonl:3/.test(w), JSON.stringify(r2.warnings));
   check('T14 …sin decir «los waivers posteriores NO cuentan» (ya no es cierto)', !!w && !/posteriores NO cuentan/.test(w), w);
-});
+}));
 
 // T15 — Matrix_ParallelMerge_Green
-withWaiverLog(() => {
+block('T15 — Matrix_ParallelMerge_Green', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const base = colgada717('', firma717('9.1', [1]));
   const ramaA = colgada717(base.chain, firma717('9.8', [4]));
@@ -507,10 +522,10 @@ withWaiverLog(() => {
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('T15 dos ramas unidas: la firma de la segunda vale y la matriz queda verde', r.green === true && r.waivedAcs.includes(2),
     JSON.stringify({ g: r.green, w: r.waivedAcs, warn: r.warnings }));
-});
+}));
 
 // T16 — Step8_DiscardedSignature_Message: el texto del bloqueo sale de UNA función, que usan marker.js y on-pre-commit.js.
-withWaiverLog(() => {
+block('T16 — Step8_DiscardedSignature_Message: el texto del bloqueo sale de UNA función', () => withWaiverLog(() => {
   const f = workspaceConAc2Pendiente();
   const base = colgada717('', firma717('9.1', [1]));
   const editada = colgada717(base.chain, firma717('9.9', [2], { declHashByAc: { 2: DECL2_HASH } }));
@@ -525,11 +540,11 @@ withWaiverLog(() => {
   const fuente = (n) => (n === 'marker.js' ? require('./lib/marker-source.js')(path.join(__dirname, '..')) : fs.readFileSync(path.join(__dirname, '..', n), 'utf8'));
   check('T16 marker.js y on-pre-commit.js imprimen ese mismo aviso',
     /avisoFirmasDescartadas\(/.test(fuente('marker.js')) && /avisoFirmasDescartadas\(/.test(fuente('on-pre-commit.js')));
-});
+}));
 
 // T18 — Migrate_DiscardedLines_TextAndRetry: el migrador no dice «sólo migro lo anterior», y una migración que quedó
 // descartada en el destino se vuelve a escribir (no la da por hecha mirando también las líneas descartadas).
-{
+block('T18 — Migrate_DiscardedLines_TextAndRetry', () => {
   const { spawnSync } = require('child_process');
   const MIGRATE = path.join(__dirname, '..', 'migrate-waivers-to-repo.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-717-'));
@@ -587,10 +602,10 @@ withWaiverLog(() => {
   const v = waiverLib.verifyChain(destino);
   check('T18 una migración descartada en el destino se vuelve a escribir y vale',
     v.entries.some((e) => e.story === '9.9' && e.acs.includes(2)), JSON.stringify(v));
-}
+});
 
 // T22 — Waiver_AuditReasons_Unchanged: el auditor de razones sigue leyendo las firmas válidas de un registro lineal.
-{
+block('T22 — Waiver_AuditReasons_Unchanged', () => {
   const { spawnSync } = require('child_process');
   const AUDIT = path.join(__dirname, '..', 'audit-waiver-reasons.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aud-717-'));
@@ -604,10 +619,10 @@ withWaiverLog(() => {
   const r = spawnSync(process.execPath, [AUDIT, '--repos', tmp], { encoding: 'utf8', env: { ...process.env, TYCON_WAIVER_LOG: homeLog } });
   check('T22 el auditor de razones lee las dos firmas válidas de un registro lineal',
     r.status === 0 && /2 ACs aprobados/.test(r.stdout) && /delega la prueba a una persona/.test(r.stdout), `${r.stdout}\n${r.stderr}`);
-}
+});
 
 // 13. Story exenta → verde directo.
-{
+block('13. Story exenta → verde directo', () => {
   const f = makeWorkspace({ ack: ['dod_runtime_exempt: true'] });
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('dod_runtime_exempt → verde', r.exempt === true && r.green === true);
@@ -615,10 +630,10 @@ withWaiverLog(() => {
   // pantallas en ningún lado («no están en el disco») y el generador de la guía se caería leyendo `stats.total`.
   check('dod_runtime_exempt → trae el repo de la story', Boolean(r.repoRoot) && fs.realpathSync(r.repoRoot) === fs.realpathSync(f.repo), `repoRoot=${r.repoRoot} repo=${f.repo}`);
   check('dod_runtime_exempt → trae los totales en cero', r.stats && r.stats.total === 0 && r.stats.runtime === 0 && r.stats.waived === 0 && r.stats.notVerifiable === 0, JSON.stringify(r.stats));
-}
+});
 
 // 14. Story sin ACs ni tabla → error estructural (fail-closed).
-{
+block('14. Story sin ACs ni tabla → error estructural (fail-closed)', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'rmx-'));
   const specsDir = path.join(ws, 'Proj', 'specs', 'stories');
   fs.mkdirSync(specsDir, { recursive: true });
@@ -629,10 +644,10 @@ withWaiverLog(() => {
   // acoplar un test al estado del HOME del dev es pedir un flaky.
   const r = rm.compute({ storyPath: p, gatesLogPath: path.join(ws, 'gates.log') });
   check('story sin ACs → structural error', !!r.structuralError);
-}
+});
 
 // 15. Universo de ACs = sección ∪ tabla (AC solo-en-tabla cuenta igual).
-{
+block('15. Universo de ACs = sección ∪ tabla (AC solo-en-tabla cuenta igual)', () => {
   const f = makeWorkspace();
   // agregar a la tabla una fila con AC 4 que NO está en la sección AC
   const spec = fs.readFileSync(f.storyPath, 'utf8')
@@ -646,7 +661,7 @@ withWaiverLog(() => {
   // el parser ANTES que la story.
   check('el aviso manda a descartar el parser, no a culpar al formato de la story',
     !!w && /parser/.test(w) && !/revisar formato de la story/.test(w));
-}
+});
 
 // 16. REGRESIÓN — storyPath RELATIVO computa IGUAL que absoluto.
 // `marker.js complete-step 8` pasa `marker.storyPath`, que `pipeline.js start` guarda RELATIVO al
@@ -655,7 +670,7 @@ withWaiverLog(() => {
 // de evidencia buscaría en '<repo>/<hijo>/.advisors/dod-runtime' y no encontraría NADA. El gate del
 // commit-prep bloquearía con la matriz realmente verde, para cualquier dev, en cualquier story
 // (standalone VERDE 8/8 vs gate ROJA 0/8, misma evidencia).
-{
+block('16. REGRESIÓN — storyPath RELATIVO computa IGUAL que absoluto', () => {
   const f = makeWorkspace();
   // Evidencia REAL (gate E2E con espejo run-check + tests-result) → hay algo que encontrar.
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
@@ -680,14 +695,14 @@ withWaiverLog(() => {
     `abs=${JSON.stringify(abs.pendientes)} rel=${JSON.stringify(rel.pendientes)}`);
   check('storyPath relativo da el MISMO hash de matriz', rel.hash === abs.hash,
     `abs=${abs.hash} rel=${rel.hash}`);
-}
+});
 
 // 17. Multi-tanda (una story de un producto del equipo): los acs_pending de una tanda `blocked` se
 //     EXCLUYEN del universo (deuda declarada con blocked_by — su superficie no existe todavía);
 //     los de una tanda `pending` (la que se está entregando) NO se excluyen. Sin esto, los
 //     ACs del frontend bloqueado contarían como NOT-RUN y bloquearían el commit-prep de toda
 //     story multi-tanda sin salida legítima (NOT-RUN no es waiveable).
-{
+block('17. Multi-tanda: los acs_pending de una tanda blocked se EXCLUYEN del universo', () => {
   const f = makeWorkspace({ ack: [
     'pipelines:',
     '  - name: A-backend',
@@ -707,13 +722,13 @@ withWaiverLog(() => {
     JSON.stringify(r.warnings));
   check('el AC excluido no aparece en pendientes', !(r.pendientes || []).some((p) => String(p).includes('3')),
     JSON.stringify(r.pendientes));
-}
+});
 
 // 18. DODRT-C8: un AC que describe una ACCIÓN
 //     ("puede asignar una ruta") no puede quedar 🟢 RUNTIME si la corrida sólo MIRÓ la pantalla.
 //     Sin la regla: el E2E asertaría que el botón "Iniciar ruta" es visible, la matriz lo daría
 //     verde, el pipeline cerraría, y la acción podría fallar en la app. El test debe FALLAR sin la regla.
-{
+block('18. DODRT-C8: un AC que describe una ACCIÓN no puede quedar 🟢 RUNTIME si la corrida sólo MIRÓ la pantalla', () => {
   const f = makeWorkspace();
   // Reescribo los ACs: #1 de lectura, #3 de ACCIÓN. Ambos cubiertos por el mismo E2E.
   const story = fs.readFileSync(f.storyPath, 'utf8')
@@ -755,11 +770,11 @@ withWaiverLog(() => {
     ['@mutates aprieta otra cosa @ac-1', 'flujo mira el botón @ac-3']);
   r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('@mutates de otro AC NO cierra el AC de acción', r.perAc[3].verdict === 'RUNTIME-PARCIAL', r.perAc[3].verdict);
-}
+});
 
 // 19. DODRT-C8 — calibración anti-ruido: un AC SIN verbo de mutación nunca cae en la regla,
 //     y la escotilla documentada la desactiva (dejando rastro) sin tocar código.
-{
+block('19. DODRT-C8 — calibración anti-ruido: un AC SIN verbo de mutación nunca cae en la regla', () => {
   const f = makeWorkspace();
   writeGate(f.dodDir, '9.9', recentCompact(30), 'PASS', 'story-9-9.spec.ts', f.gatesLog, true,
     ['flujo sólo observa @ac-1 @ac-3']);
@@ -779,7 +794,7 @@ withWaiverLog(() => {
   check('la escotilla documentada desactiva la regla', (rLegacy.accionNoEjercida || []).length === 0,
     JSON.stringify(rLegacy.accionNoEjercida));
   delete process.env.TYCON_RUNTIME_MATRIX_NO_MUTATION_CHECK;
-}
+});
 
 // 20. DODRT-C8 — productos SIN superficie HTTP ni navegador. Un MCP habla por stdio: sus smokes son `node <script>.mjs` y
 //     adentro MUTAN de verdad (borran procesos de la plataforma), pero el detector por-comando
@@ -790,7 +805,7 @@ withWaiverLog(() => {
 //     que el wrapper captura. Anti-forja: el flag cuenta SOLO si el ESPEJO de gates.log (fuera
 //     del repo, append-only) trae `"mutates":true` en la MISMA línea de esa corrida — editar el
 //     ledger del repo a mano no alcanza.
-{
+block('20. DODRT-C8 — productos SIN superficie HTTP ni navegador', () => {
   // (a) AC de ACCIÓN + smoke declarado con --mutates (flag en ledger Y espejo) → RUNTIME pleno.
   const f = makeWorkspace();
   fs.writeFileSync(f.storyPath, fs.readFileSync(f.storyPath, 'utf8')
@@ -872,7 +887,7 @@ withWaiverLog(() => {
   r = rm.compute({ storyPath: f5.storyPath, gatesLogPath: f5.gatesLog });
   check('acs que no coinciden con la línea del espejo → la entry del ledger no cuenta',
     (r.perAc[3].runtime || []).length === 0, JSON.stringify(r.perAc[3].runtime));
-}
+});
 
 // 21. REGRESIÓN — evidencia de un repo HERMANO no se atribuye a la story.
 //     Sin esto, una story de un repo del equipo se reportaría "cubierta" por el tests-result.json del
@@ -881,7 +896,7 @@ withWaiverLog(() => {
 //     por el estado real.
 //     La evidencia sale del repo git que CONTIENE la story; un hermano solo cuenta si está
 //     declarado en .tycon/advisors.yaml → evidence.companion_repos (caso 22).
-{
+block('21. REGRESIÓN — evidencia de un repo HERMANO no se atribuye a la story', () => {
   // (a) tests-result verde de un hermano, de OTRA story — el caso reportado literal.
   const f = makeWorkspace();
   const sib = addSiblingRepo(f.ws, 'AjenoFrontEnd');
@@ -920,12 +935,12 @@ withWaiverLog(() => {
   check('la evidencia del PROPIO repo sigue contando',
     r.perAc[1].verdict === 'RUNTIME' && r.perAc[2].verdict !== 'SIN-EVIDENCIA' && r.perAc[2].code.length > 0,
     JSON.stringify(r.perAc));
-}
+});
 
 // 22. El caso legítimo FE/BE en repos separados de un MISMO producto se DECLARA, no se adivina:
 //     .tycon/advisors.yaml → evidence.companion_repos en el repo de la story. Con la
 //     declaración, la evidencia del companion cuenta; sin warning de exclusión.
-{
+block('22. El caso legítimo FE/BE en repos separados de un MISMO producto se DECLARA, no se adivina', () => {
   const f = makeWorkspace();
   const sib = addSiblingRepo(f.ws, 'ProjFrontEnd');
   fs.mkdirSync(path.join(f.repo, '.tycon'), { recursive: true });
@@ -947,11 +962,11 @@ withWaiverLog(() => {
   const r2 = rm.compute({ storyPath: f2.storyPath, gatesLogPath: f2.gatesLog });
   check('companion declarado inexistente → warning, no crash',
     !r2.structuralError && r2.warnings.some((w) => /NoExiste/.test(w)), JSON.stringify(r2.warnings));
-}
+});
 
 // 23. Sin repo git determinable NO hay atribución segura → NINGUNA evidencia cuenta,
 //     con el motivo escrito (fail-closed; un warning que igual suma es peor que nada).
-{
+block('23. Sin repo git determinable NO hay atribución segura → NINGUNA evidencia cuenta', () => {
   // La ruta escrita desde la carpeta de arriba: sin repo git, es el único lugar donde la matriz puede leer el archivo.
   const f = makeWorkspace({ noGit: true, wsRelFiles: true });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
@@ -966,12 +981,12 @@ withWaiverLog(() => {
   const r2 = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog, evidenceDirs: [f.dodDir] });
   check('sin repo git + --evidence-dir explícito: esa evidencia sí cuenta',
     r2.perAc[1].verdict === 'RUNTIME', r2.perAc[1].verdict);
-}
+});
 
 // 24. Staleness con paths ws-relativos (el frontmatter nombra el repo en el
 //     path). La resolución prueba repo-root Y workspace-root; si ninguna existiera, mtime=0
 //     y el chequeo de frescura quedaría ciego (gates viejos contando como frescos).
-{
+block('24. Staleness con paths ws-relativos (el frontmatter nombra el repo en el path)', () => {
   const f = makeWorkspace({ wsRelFiles: true });
   writeGate(f.dodDir, '9.9', recentCompact(30), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   fs.utimesSync(f.codeFile, new Date(), new Date()); // código recién editado
@@ -979,14 +994,14 @@ withWaiverLog(() => {
   check('path ws-relativo: el gate stale sigue sin contar (la frescura ve el archivo)',
     r.perAc[1].verdict !== 'RUNTIME' && r.warnings.some((w) => /ANTERIOR al último edit/.test(w)),
     r.perAc[1].verdict);
-}
+});
 
 // 25. Repo de UNA sola suite: la suite verde del propio repo cubre también las filas cuyo
 //     NOMBRE matchea el hint FE (`foo.test.js` clasifica 'fe'). Sin esto, esas filas buscarían una
 //     suite "fe" que en un repo backend-only no existe — y la aportaría, mal, el tests-result
 //     de un repo hermano.
 //     El split fe/be sigue mandando cuando hay DOS suites en el scope.
-{
+block('25. Repo de UNA sola suite: cubre también las filas cuyo NOMBRE matchea el hint FE', () => {
   const f = makeWorkspace();
   const spec = fs.readFileSync(f.storyPath, 'utf8')
     .replace('| T2 | `FeatureTests.Caso2` |', '| T2 | `tests/unit/foo.test.js` |');
@@ -995,12 +1010,12 @@ withWaiverLog(() => {
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('única suite verde cubre la fila con nombre estilo FE (*.test.js)',
     r.perAc[2].code.length > 0, JSON.stringify(r.perAc[2]));
-}
+});
 
 // 26. El lado FE de un producto se DECLARA (evidence.fe_paths), no se adivina por nombres de
 //     producto en el harness. Dos suites en scope: la del repo (be, más nueva) y la del
 //     subproyecto FE declarado — cada fila se aparea con SU suite, no con la más nueva.
-{
+block('26. El lado FE de un producto se DECLARA (evidence.fe_paths), no se adivina por nombres de producto', () => {
   const f = makeWorkspace();
   const feAdv = path.join(f.repo, 'feapp', '.advisors');
   fs.mkdirSync(feAdv, { recursive: true });
@@ -1017,13 +1032,13 @@ withWaiverLog(() => {
     (r.perAc[2].code || []).some((c) => /feapp\/tests-result\.json/.test(c)), JSON.stringify(r.perAc[2].code));
   check('fila BE se aparea con la suite del repo, no con la más nueva a secas',
     (r.perAc[1].code || []).some((c) => /Proj\/tests-result\.json/.test(c)), JSON.stringify(r.perAc[1].code));
-}
+});
 
 // 27. `.test.js` es un test de BACKEND (node --test), no señal de frontend. Un hint de
 //     `.test.` a secas, o un nombre de producto EN DURO en el harness, aparearía una fila `foo.test.js`
 //     con la suite del subproyecto FE. Lo específico del producto
 //     vive en su .tycon/advisors.yaml, no en el regex del harness.
-{
+block('27. .test.js es un test de BACKEND (node --test), no señal de frontend', () => {
   const f = makeWorkspace();
   const feAdv = path.join(f.repo, 'ceibo-deposito', '.advisors');
   fs.mkdirSync(feAdv, { recursive: true });
@@ -1041,14 +1056,14 @@ withWaiverLog(() => {
     (r.perAc[2].code || []).some((c) => /Proj\/tests-result\.json/.test(c)), JSON.stringify(r.perAc[2].code));
   check('fila `.test.ts` (vitest) sigue apareando con la suite FE',
     (r.perAc[3].code || []).some((c) => /ceibo-deposito\/tests-result\.json/.test(c)), JSON.stringify(r.perAc[3].code));
-}
+});
 
 // 28. El fallback de "suite única" NO puede cubrir una fila
 //     cuyo PROPIO lado tiene la suite EN ROJO. greenByKind filtra los rojos antes, así que
 //     "una sola suite verde" sería indistinguible de "dos suites, una roja" — y la verde del
 //     otro lado validaría la declaración `covered_by` de un AC cuyo lado está roto (lo
 //     volvería waiveable cuando debe bloquear).
-{
+block('28. El fallback de "suite única" NO puede cubrir una fila cuyo PROPIO lado tiene la suite EN ROJO', () => {
   const f = makeWorkspace();
   const feAdv = path.join(f.repo, 'feapp', '.advisors');
   fs.mkdirSync(feAdv, { recursive: true });
@@ -1061,13 +1076,13 @@ withWaiverLog(() => {
   check('suite del propio lado ROJA: la verde del otro lado NO cubre la fila',
     (r.perAc[2].code || []).length === 0 && r.perAc[2].verdict === 'NOT-RUN',
     `code=${JSON.stringify(r.perAc[2].code)} verdict=${r.perAc[2].verdict}`);
-}
+});
 
 // 29. Si el bloque `evidence:` existe pero el parser no le sacó NINGUNA
 //     entrada, se avisa — un formato YAML válido que el parser mínimo no entiende no puede
 //     degradar la config en silencio (companion perdido = rojo falso; fe_paths perdido =
 //     detector de UI diluido).
-{
+block('29. El bloque evidence: existe pero el parser no le sacó NINGUNA entrada: se avisa', () => {
   const f = makeWorkspace();
   fs.mkdirSync(path.join(f.repo, '.tycon'), { recursive: true });
   fs.writeFileSync(path.join(f.repo, '.tycon', 'advisors.yaml'),
@@ -1076,18 +1091,18 @@ withWaiverLog(() => {
   check('bloque evidence presente con 0 entradas parseadas → warning',
     r.warnings.some((w) => /evidence/.test(w) && /0 entradas|ninguna entrada|sin entradas/i.test(w)),
     JSON.stringify(r.warnings));
-}
+});
 
 // 30. Sin repo git (fail-closed) el warning 🚫 de "repos NO declarados"
 //     no puede acusar al PROPIO repo de la story — la evidencia no cuenta por el
 //     fail-closed; acusarlo confunde al lector y apunta al lugar equivocado.
-{
+block('30. Sin repo git, el warning de "repos NO declarados" no acusa al PROPIO repo de la story', () => {
   const f = makeWorkspace({ noGit: true });
   writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
   const r = rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
   check('fail-closed sin repo: el 🚫 no acusa al propio repo como "NO declarado"',
     !r.warnings.some((w) => /🚫/.test(w) && /Proj/.test(w)), JSON.stringify(r.warnings));
-}
+});
 
 // 31. DODRT-C8 — contexto del verbo de mutación.
 //     En una feature READ-ONLY, una lista léxica
@@ -1097,7 +1112,7 @@ withWaiverLog(() => {
 //
 //     La asimetría manda: neutralizar de más apaga el control. Por eso cada caso que
 //     NEUTRALIZA viene con su gemelo que SIGUE disparando.
-{
+block('31. DODRT-C8 — contexto del verbo de mutación', () => {
   const esAccion = rm.acEsDeAccion;
 
   // --- (a) NEGACIÓN inmediata: el AC afirma que la acción NO ocurre.
@@ -1165,7 +1180,7 @@ withWaiverLog(() => {
   // --- (e) Una negación LEJANA no debe apagar el verbo (falso negativo caro).
   check('negación lejana no neutraliza: "sin permisos … puede asignar" SÍ es acción',
     esAccion('un usuario sin permisos de zona igualmente puede asignar el caso') === true);
-}
+});
 
 // 32. DODRT-C8 — ENDURECIMIENTO: la negación no neutraliza un AC de RE-EJECUCIÓN.
 //     El neutralizador de contexto (caso 31) rescata ACs de lectura, pero algunos rescates serían un
@@ -1176,7 +1191,7 @@ withWaiverLog(() => {
 //     El guard pide DOS señales juntas (repetición + duplicación). Cada caso que RE-BLOQUEA va
 //     con su gemelo que tiene una sola señal y DEBE seguir rescatado — es la mitad cara del
 //     control: con una señal sola vuelven a bloquearse ACs de lectura legítimos.
-{
+block('32. DODRT-C8 — ENDURECIMIENTO: la negación no neutraliza un AC de RE-EJECUCIÓN', () => {
   const esAccion = rm.acEsDeAccion;
 
   // --- RE-BLOQUEA: los arquetipos de acción que sí tienen que frenar.
@@ -1212,13 +1227,13 @@ withWaiverLog(() => {
   // --- El endurecimiento NO toca el neutralizador de lookup (b): el caso de lookup sigue verde.
   check('AC 11 de FRESNO: "resuelve en Parameters" sigue sin ser acción',
     esAccion('un pedido con idEstadoPedidoActual que resuelve en Parameters') === false);
-}
+});
 
 // 32b. DODRT-C8 — condicional y rechazo HTTP. Los dos
 //      AC que sin esto habría que eximir a mano: uno describe lo que PASARÍA si el rollback cayera en la carpeta de
 //      deploy, el otro un pedido que se rechaza con 401. Cada neutralizador va con su gemelo que SIGUE
 //      disparando: el futuro y el rechazo de una persona sí son acciones.
-{
+block('32b. DODRT-C8 — condicional y rechazo HTTP', () => {
   const esAccion = rm.acEsDeAccion;
   check('condicional: "cada deploy borraría la columna y cerraría todos los plugins" NO es acción',
     esAccion('El rollback vive en database-rollback/: rollback.sql ordena antes que .sql, así que cada '
@@ -1232,13 +1247,13 @@ withWaiverLog(() => {
     esAccion('When el supervisor rechaza la solicitud Then queda en estado Rechazada') === true);
   check('gemelo: el código en OTRA oración no neutraliza ("rechaza la solicitud. … 403")',
     esAccion('When el supervisor rechaza la solicitud. Un usuario sin rol recibe 403.') === true);
-}
+});
 
 // 32c. DODRT-C8 — «sin» + infinitivo.
 //      «sus pruebas pasan SIN EDITAR» describe algo que no pasa. Cada caso va con su gemelo que SIGUE
 //      disparando: un verbo de acción en otra parte de la oración, y los criterios de idempotencia o
 //      repetición, donde la acción sí corre (con una sola señal alcanza).
-{
+block('32c. DODRT-C8 — «sin» + infinitivo', () => {
   const esAccion = rm.acEsDeAccion;
   check('sin + infinitivo: "sus pruebas pasan sin editar" NO es acción',
     esAccion('Then sus pruebas pasan sin editar ni una línea') === false);
@@ -1280,7 +1295,7 @@ withWaiverLog(() => {
   // lista, este caso cambia a propósito y la medición va aparte.
   check('límite aceptado: "se puede arrancar sin cerrar la anterior" deja de ser acción (el verbo real no está en la lista)',
     esAccion('la siguiente tanda se puede arrancar sin cerrar la anterior') === false);
-}
+});
 
 // 33. DODRT-C8 — la EXENCIÓN declarada por AC: `@runtime-exempt(DODRT-C8): <motivo>`.
 //     Aun con los neutralizadores de contexto (casos 31 y 32) quedan falsos positivos que
@@ -1291,7 +1306,7 @@ withWaiverLog(() => {
 //     La marca corrige la CLASIFICACIÓN, nunca la verificación: el AC sigue necesitando su
 //     evidencia runtime. Por eso es una afirmación distinta de `runtime_not_verifiable:` —y
 //     chequeable, y por eso auditable.
-{
+block('33. DODRT-C8 — la EXENCIÓN declarada por AC: @runtime-exempt(DODRT-C8)', () => {
   // --- (a) el parser, como función pura.
   const P = rm.parseExencionC8;
   check('marca con motivo → válida, y el motivo se recorta',
@@ -1417,13 +1432,13 @@ withWaiverLog(() => {
       r.perAc[3].verdict === 'RUNTIME', r.perAc[3].verdict);
     check('…y la marca inválida igual avisa', r.warnings.some((w) => /#3/.test(w) && /SIN motivo/.test(w)));
   }
-}
+});
 
 // ---------------------------------------------------------------- humos con expectativa
 // La prueba dice qué esperaba y qué salió. Un humo nuevo (`"v":2`) trae su expectativa (`pass_if`) y la salida
 // guardada con su sha256 en el espejo del home. La matriz no lo cuenta si la salida falta o cambió después de correr,
 // y muestra la expectativa y la ruta. Las líneas sin `v` cuentan con la regla de siempre.
-{
+block('Humos con expectativa: la prueba dice qué esperaba y qué salió', () => {
   const L = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
   // Dorado: salida normalizada del caso T13, generada con la versión de la matriz que lo define.
   // Si un cambio a la matriz lo rompe a propósito, se regenera con el código viejo, nunca con el nuevo.
@@ -1589,11 +1604,11 @@ withWaiverLog(() => {
     check('la CLI del ayudante sale 2 sin --dod, con una opción desconocida o sin valor',
       rcs.every((x) => x === 2) && fs.readdirSync(dir).length === 0, JSON.stringify(rcs));
   }
-}
+});
 
 // Las pruebas apagadas cuentan: un gate PASS con pruebas apagadas, o que no dice cuántas, no deja sus filas con
 // evidencia runtime completa; con cero, todo sigue igual.
-{
+block('Las pruebas apagadas cuentan: con alguna, o sin saber cuántas, el gate no deja evidencia completa', () => {
   const caso = (skipped) => {
     const f = makeWorkspace();
     writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog, true, null, skipped);
@@ -1638,12 +1653,12 @@ withWaiverLog(() => {
     check('un gate con varios filtros atribuye a cada spec, no sólo al primero', r.perAc[1].verdict === 'RUNTIME',
       JSON.stringify(r.perAc[1]));
   }
-}
+});
 
 // ---------------------------------------------------------------- la lista de archivos, escrita como esté
 // Una evidencia fresca de los tres criterios: el portón cubre el 1 y el 3, el humo el 2. Con `editadoDespues`, el archivo
 // tiene una fecha posterior a toda esa evidencia. Estos laboratorios no tienen git de verdad: nadie contesta que no cambió.
-{
+block('La lista de archivos, escrita como esté', () => {
   const labLista = (listaArchivos, { editadoDespues = false } = {}) => {
     const f = makeWorkspace({ listaArchivos });
     writeGate(f.dodDir, '9.9', recentCompact(10), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
@@ -1702,11 +1717,11 @@ withWaiverLog(() => {
   fs.writeFileSync(doc, '# x\n');
   const rDoc = rm.compute({ storyPath: noCodigo.storyPath, gatesLogPath: noCodigo.gatesLog });
   check('T14 NoEsCodigoEntreComillas_NoVence @story-8.191 @ac-12', rDoc.green, JSON.stringify(rDoc.pendientes));
-}
+});
 
 // ---------------------------------------------------------------- servidor simulado
 // Una prueba con el servidor simulado no cuenta como prueba en vivo: ni por el portón E2E ni por un humo.
-{
+block('Servidor simulado: una prueba con él no cuenta como prueba en vivo', () => {
   let sim = {};
   try { sim = require(path.join(__dirname, '..', 'lib', 'simulated-server.js')); } catch (e) { check('lib/simulated-server.js se carga', false, e.message); }
   const REPO_ROOT = path.join(__dirname, '..', '..', '..', '..');
@@ -2337,11 +2352,11 @@ withWaiverLog(() => {
       paso.includes('Una prueba de navegador con el servidor simulado no cierra «Probar en vivo» sin la firma de la persona') &&
       paso.includes('la pregunta sigue abierta: no elijas por ella'), '');
   }
-}
+});
 
 // Historia paraguas: la matriz mide sólo la tanda de la ejecución (`compute({ batch })`). El criterio 1 es de la
 // primera tanda, el 2 de la segunda y el 3 de ninguna, salvo que `pipelines` lo ponga en otra; cada uno con su fila.
-{
+block('Historia paraguas: la matriz mide sólo la tanda de la ejecución (compute({ batch }))', () => {
   const paraguas = (pipelines) => {
     const f = makeWorkspace();
     fs.writeFileSync(f.storyPath, [
@@ -2450,11 +2465,11 @@ withWaiverLog(() => {
       con.status === 0 && /tanda A-la-primera/.test(con.stdout.split('\n')[0]) && sin.status === 1 && !/tanda A-la-primera/.test(sin.stdout.split('\n')[0]),
       JSON.stringify({ con: con.status, l: con.stdout.split('\n')[0], err: con.stderr.slice(0, 300), sin: sin.status }));
   }
-}
+});
 
 // Historia paraguas con archivos atados a tandas (8.240): la corrida que toca un archivo de otra tanda devuelve sus
 // criterios a la matriz. `archivos`: los renglones de files_to_modify; `cuerpo`: renglones extra (tareas, filas).
-{
+block('Historia paraguas con archivos atados a tandas (8.240)', () => {
   const atada = (pipelines, archivos = [], cuerpo = [], filas = []) => {
     const f = makeWorkspace();
     const viejo = new Date(Date.now() - 60 * 60 * 1000);
@@ -2582,11 +2597,11 @@ withWaiverLog(() => {
       JSON.stringify(sin.acs) === JSON.stringify(con.acs) && sin.green === con.green && sin.hash === con.hash && (con.returnedAcs || []).length === 0,
       JSON.stringify({ sin: [sin.acs, sin.green, sin.hash], con: [con.acs, con.green, con.hash] }));
   }
-}
+});
 
 // La prueba que la historia corrigió después de la evidencia vence sólo los criterios que nombra. Un repo
 // de verdad: main con el código y las pruebas (también como origin/main), y la rama de la historia con su humo.
-{
+block('La prueba que la historia corrigió después de la evidencia vence sólo los criterios que nombra', () => {
   const { execFileSync } = require('child_process');
   const HACE_UNA_HORA = new Date(Date.now() - 60 * 60 * 1000);
   const labCriterios = (acsDelHumo = [1, 2, 3, 4, 5], marcasDeLaPrueba = '@ac-2 @ac-3') => {
@@ -2659,12 +2674,12 @@ withWaiverLog(() => {
         && /venció por tests\/feature\.test\.js, que prueba el criterio 2/.test((r.perAc[2].vencioPor || []).join(' ')),
       JSON.stringify({ v: veredictos(r), fila: r.perAc[2].vencioPor }));
   }
-}
+});
 
 // El código que cargan las pruebas de la historia (8.282): una prueba con `@story-9.9 @ac-N` que carga con un `require`
 // literal un archivo fuera de la lista vence sus criterios cuando ese archivo cambia después de la evidencia, como la
 // regla 6; uno que no cambió no vence nada. Un `require` que no se puede leer deja la vigencia como antes y lo dice.
-{
+block('El código que cargan las pruebas de la historia (8.282)', () => {
   const { execFileSync } = require('child_process');
   const HACE_UNA_HORA = new Date(Date.now() - 60 * 60 * 1000);
   const labCarga = (cargaDeLaPrueba = "require('../lib/x.js')", marcas = '@story-9.9 @ac-2') => {
@@ -2808,13 +2823,13 @@ withWaiverLog(() => {
         && (!cerrable || ri.warnings.filter((w) => NO_PUDE.test(w)).length === 1),
       JSON.stringify({ v: veredictos(r), w: r.warnings.slice(0, 3), ilegible: ri ? ri.warnings.slice(0, 4) : 'sin armar: no hay permisos que cierren un archivo acá' }));
   }
-}
+});
 
 // La captura de un portón E2E vencido para un criterio no cuenta para ese criterio: la captura es evidencia del mismo
 // portón. Laboratorio: el portón pasa con su captura del criterio 3 (de pantalla), la historia corrige la prueba que
 // nombra el 3, y un humo sin captura corre los criterios 1 y 3. Sin el portón, el 3 queda sin evidencia: con el portón
 // vencido tiene que quedar igual.
-{
+block('La captura de un portón E2E vencido para un criterio no cuenta para ese criterio', () => {
   const { execFileSync } = require('child_process');
   const crypto = require('crypto');
   const ledger = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
@@ -2880,12 +2895,12 @@ withWaiverLog(() => {
     con.visual.length === 0 && con.verdict === sin.verdict && con.notRun.includes(3) && con.green === false
       && /venció por web\/tests\/real\.spec\.ts, que prueba el criterio 3/.test(con.vencio),
     JSON.stringify({ con, sin }));
-}
+});
 
 // T5 RuntimeMatrix_LegacyHatches_WriteBypassLine @story-8.256 @ac-6
 // 🔴 Falla con: una escotilla de la matriz que pasa sin dejar rastro en bypass.log, leída al cargar el módulo (no se
 //    ve el `env` de la llamada), o un renglón por cada cálculo (la matriz corre varias veces por comando).
-{
+block('T5 RuntimeMatrix_LegacyHatches_WriteBypassLine @story-8.256 @ac-6', () => {
   const f = makeWorkspace();
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'rmx-casa-'));
   const estado = path.join(casa, 'estado');
@@ -2899,12 +2914,12 @@ withWaiverLog(() => {
     l.length === 2 && l.map((x) => x.kind).sort().join(',') === 'RUNTIME_MATRIX_LEGACY,RUNTIME_MATRIX_NO_MUTATION_CHECK'
       && l.every((x) => x.story === '9.9' && x.sessionId === 's-rmx'),
     JSON.stringify(l));
-}
+});
 
 // T14 RuntimeMatrix_Hatches_RetiredAfterCut @story-8.256 @ac-13
 // 🔴 Falla con: una escotilla que sigue valiendo desde la fecha de corte, o que antes del corte deja de funcionar, de
 //    avisar o de anotar; el aviso del corte sin la salida normal de cada una.
-{
+block('T14 RuntimeMatrix_Hatches_RetiredAfterCut @story-8.256 @ac-13', () => {
   const ES = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'env-switches.js'));
   const corte = ES.corteDe('TYCON_RUNTIME_MATRIX_LEGACY');
   const despues = new Date(Date.parse(`${corte}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
@@ -2946,13 +2961,13 @@ withWaiverLog(() => {
   r = rm.compute({ storyPath: g.storyPath, gatesLogPath: g.gatesLog, stateDir: path.join(g.ws, 'estado'), env: { TYCON_RUNTIME_MATRIX_NO_MUTATION_CHECK: '1' }, today: despues });
   check('T14 RuntimeMatrix_Hatches_RetiredAfterCut @story-8.256 @ac-13 — NO_MUTATION_CHECK desde el corte: la regla mira y el aviso nombra la salida',
     (r.accionNoEjercida || []).length > 0 && r.warnings.some((w) => /@runtime-exempt\(DODRT-C8\)/.test(w)), JSON.stringify([r.accionNoEjercida, r.warnings]));
-}
+});
 
 // ---------------------------------------------------------------- criterio con cota (@measure)
 // Un criterio con un número («responde en menos de 2 s») lleva la marca `@measure(duration < 2s)`: la matriz compara lo
 // que midió el humo (`duration_ms`, o un `TYCON_MEASURE` del comando) con esa cota. Fuera de la cota o sin medición, el
 // criterio no sale verde. Sin marca, nada cambia.
-{
+block('Criterio con cota (@measure)', () => {
   const L = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
   const tsHace = (min) => new Date(Date.now() - min * 60 * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
   // un taller con los criterios dados (uno por renglón numerado) y una prueba de integración por criterio
@@ -3185,11 +3200,11 @@ withWaiverLog(() => {
         && !/FUERA-DE-COTA|SIN-MEDICION|cota/.test(rm.renderMd(r)),
       JSON.stringify(r.perAc));
   }
-}
+});
 
 // ---------------------------------------------------------------- la regla de la entrada a main (historia 8.310)
 // Estas necesitan git de verdad: un repo con su origin/main, ramas y fusiones de pedido.
-{
+block('La regla de la entrada a main (historia 8.310)', () => {
   const { execFileSync, spawnSync } = require('child_process');
   const ledgerLine = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
   const BASE = Math.floor(Date.now() / 1000) - 12 * 3600;
@@ -3525,13 +3540,13 @@ withWaiverLog(() => {
     check('Matriz_BorraONombraDesdeArribaOFalta_EsSensible @story-8.310 @ac-13',
       borra !== 'RUNTIME' && desdeArriba !== 'RUNTIME' && falta !== 'RUNTIME' && comun === 'RUNTIME', JSON.stringify({ borra, desdeArriba, falta, comun }));
   }
-}
+});
 
 // ---------------------------------------------------------------- el portón cuenta para un criterio sólo por su @ac
 // Una fila de navegador de la tabla nombra el spec del portón: si el portón corrió, la fila valía para todos sus
 // criterios aunque la prueba que corrió fuera otra. Con los títulos de lo que pasó, cuenta sólo para el criterio que
 // alguno nombra con su @ac exacto: `@ac-1` no es `@ac-10`, y el nombre parecido de otra prueba no cubre nada.
-{
+block('El portón cuenta para un criterio sólo por su @ac', () => {
   const r = (titulos) => {
     const g = makeWorkspace();
     writeGate(g.dodDir, '9.9', recentCompact(5), 'PASS', 'story-9-9.spec.ts', g.gatesLog, true, titulos);
@@ -3610,10 +3625,10 @@ withWaiverLog(() => {
   check('Matriz_PortonSinTitulos_SigueComoAntes — un portón sin la lista de lo que pasó cuenta para la fila, y lo avisa',
     sinTitulos.perAc[3].verdict === 'RUNTIME' && sinTitulos.warnings.some((w) => /Tests corridos/.test(w) && /AC 3/.test(w)),
     JSON.stringify(sinTitulos.warnings));
-}
+});
 
 // ---------------------------------------------------------------- el reporte de fricción del 3/12 (grupo G)
-{
+block('El reporte de fricción del 3/12 (grupo G)', () => {
   const vacio = () => fs.mkdtempSync(path.join(os.tmpdir(), 'g-active-'));
   const calc = (f, extra = {}) => rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog, activeDir: vacio(), ...extra });
   const frente = (f, specs) => {
@@ -3738,12 +3753,12 @@ withWaiverLog(() => {
     })();
     check('10.4 el portón corrió otro spec que navega: sigue SIN-EVIDENCIA', dos.perAc[3].verdict === 'SIN-EVIDENCIA', JSON.stringify(dos.perAc[3]));
   }
-}
+});
 
 // La historia que reclama un tests-result.json de un hermano se lee del principio del archivo cuando `story_id` va entre
 // las primeras claves de un solo valor, y del archivo entero si no. Mutación: quitar la vuelta al archivo entero → el
 // caso con un objeto antes de `story_id` da null; aceptar un `story_id` anidado → da «9».
-{
+block('La historia que reclama un tests-result.json de un hermano se lee de su story_id', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rm-story-id-'));
   const escribir = (n, texto) => { const f = path.join(d, n); fs.writeFileSync(f, texto); return f; };
   const relleno = 'x'.repeat(9000);
@@ -3762,12 +3777,12 @@ withWaiverLog(() => {
   }
   check('story_id del tests-result.json: un archivo que no existe da null', rm.storyIdDelResultado(path.join(d, 'no-existe.json')) === null);
   fs.rmSync(d, { recursive: true, force: true });
-}
+});
 
 // 🔴 Falla con (T-1968): la raíz desde la que se nombra lo que carga una prueba salía de comparar como texto su ruta
 // entera con su ruta en la historia; en Windows una va con `\` y la otra con `/`, y el aviso decía «venció por
 // ..\lib\x.js». Las dos se comparan con `/`, y el archivo cargado se nombra con `/` desde la raíz del repo.
-{
+block('🔴 Falla con (T-1968): la raíz desde la que se nombra lo que carga una prueba salía de comparar como texto su ruta', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rmx-carga-'));
   const prueba = path.join(d, 'tests', 'feature.test.js');
   fs.mkdirSync(path.dirname(prueba), { recursive: true });
@@ -3780,11 +3795,4 @@ withWaiverLog(() => {
       out.length === 1 && out[0].rel === 'lib/x.js' && out[0].prueba === rel && String(out[0].criterios) === '2', JSON.stringify(out));
   }
   fs.rmSync(d, { recursive: true, force: true });
-}
-
-console.log('');
-if (failures > 0) {
-  console.error(`✗ ${failures} caso(s) fallando`);
-  process.exit(1);
-}
-console.log('✓ runtime-matrix — todos los casos verdes');
+});
