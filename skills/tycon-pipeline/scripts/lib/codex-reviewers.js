@@ -224,6 +224,8 @@ function killLeftovers(pidsFile, { liveChildren = null } = {}) {
       const own = left.filter((p) => isReviewerCommand(p.comando || '', advisor));
       for (const p of own) killTree(p.pid);
       if (own.length) cut.push(advisor);
+      // uno vivo al que no se le pudo leer la línea de comando no se corta (puede no ser suyo), pero se avisa
+      if (left.some((p) => !p.comando)) unchecked.push(advisor);
       continue;
     }
     const cmd = commandOf(pid);

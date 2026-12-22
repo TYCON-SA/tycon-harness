@@ -84,10 +84,35 @@ function pidIsDead(pid) {
 // que arrancan en ese mismo instante (la consola del hijo) con su propio reloj. Medido: la consola, 2 ms después de la
 // hora anotada; el nieto, 58 ms. Con 2 s no queda afuera ninguno de esos y un número reusado más viejo sí.
 const ORPHAN_START_MARGIN_MS = 2000;
-// Los hijos del pid, más la consola de esta lectura: la lista nunca vuelve vacía, y vacía se lee como «no se pudo leer»
-const childrenQuery = (pid) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "
-  + "$f=@{n='pid';e={[int]$_.ProcessId}},@{n='ppid';e={[int]$_.ParentProcessId}},@{n='inicio';e={if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}}},@{n='ejecutable';e={$_.ExecutablePath}},@{n='comando';e={$_.CommandLine}}; "
-  + `ConvertTo-Json -Compress -Depth 2 -InputObject @(@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} OR ProcessId=$PID") | Select-Object $f)`;
+// Lo más que espera la lectura de los hijos: en la CI de Windows, la consulta por WMI (Get-CimInstance con el filtro por
+// padre) pasaba de 15 s y vencía; la foto de procesos del sistema no pasa por WMI.
+const CHILDREN_READ_TIMEOUT_MS = 5000;
+// Los hijos del pid, más la consola de esta lectura: la lista nunca vuelve vacía, y vacía se lee como «no se pudo leer».
+// La foto de procesos sale de NtQuerySystemInformation (la misma que usa el administrador de tareas), llamada desde
+// PowerShell sin compilar nada: número, padre y hora de creación en los renglones fijos de cada entrada (x64). La línea de
+// comando se pide sólo para los hijos, con NtQueryInformationProcess; uno que no se deja abrir va con la línea vacía. En
+// una consola de 32 bits los renglones cambian: sale 3, que se lee como «no se pudo leer».
+const childrenQuery = (pid) => [
+  '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+  "$ErrorActionPreference='Stop'",
+  'if([IntPtr]::Size -ne 8){ exit 3 }',
+  "$tb=[AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'HijosVivos'),[Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('HijosVivos').DefineType('HijosVivos.N','Public,Class')",
+  "function P($nombre,$dll,$vuelve,$tipos){ $metodo=$tb.DefinePInvokeMethod($nombre,$dll,[Reflection.MethodAttributes]'Public,Static,PinvokeImpl',[Reflection.CallingConventions]::Standard,$vuelve,[Type[]]$tipos,[Runtime.InteropServices.CallingConvention]::Winapi,[Runtime.InteropServices.CharSet]::Unicode); $metodo.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig) }",
+  "P 'NtQuerySystemInformation' 'ntdll.dll' ([int]) @([int],[IntPtr],[int],[IntPtr])",
+  "P 'NtQueryInformationProcess' 'ntdll.dll' ([int]) @([IntPtr],[int],[IntPtr],[int],[IntPtr])",
+  "P 'OpenProcess' 'kernel32.dll' ([IntPtr]) @([int],[int],[int])",
+  "P 'CloseHandle' 'kernel32.dll' ([int]) @([IntPtr])",
+  '$Nativo=$tb.CreateType()',
+  '$Marshal=[Runtime.InteropServices.Marshal]',
+  "function C($id){ $h=$Nativo::OpenProcess(0x1000,0,[int]$id); if($h -eq [IntPtr]::Zero){ return '' }; try { $b=$Marshal::AllocHGlobal(70000); try { if($Nativo::NtQueryInformationProcess($h,60,$b,70000,[IntPtr]::Zero) -ne 0){ return '' }; $largo=[int]$Marshal::ReadInt16($b,0) -band 0xFFFF; return $Marshal::PtrToStringUni($Marshal::ReadIntPtr($b,8),[int]($largo/2)) } finally { $Marshal::FreeHGlobal($b) } } finally { [void]$Nativo::CloseHandle($h) } }",
+  '$len=1048576; $buf=[IntPtr]::Zero',
+  'for($k=0; $k -lt 8; $k++){ $buf=$Marshal::AllocHGlobal($len); $st=$Nativo::NtQuerySystemInformation(5,$buf,$len,[IntPtr]::Zero); if($st -eq 0){ break }; $Marshal::FreeHGlobal($buf); $buf=[IntPtr]::Zero; if($st -ne -1073741820){ exit 3 }; $len*=2 }',
+  'if($buf -eq [IntPtr]::Zero){ exit 3 }',
+  '$fuera=@(); $o=0',
+  `do { $e=[IntPtr]::Add($buf,$o); $id=$Marshal::ReadIntPtr($e,0x50).ToInt64(); $pp=$Marshal::ReadIntPtr($e,0x58).ToInt64(); if($pp -eq ${pid} -or $id -eq $PID){ $fuera+=[pscustomobject]@{pid=[int]$id;ppid=[int]$pp;inicio=[DateTime]::FromFileTimeUtc($Marshal::ReadInt64($e,0x20)).ToString('o');comando=$(if($id -eq $PID){''}else{C $id})} }; $sig=$Marshal::ReadInt32($e,0); $o+=$sig } while($sig -ne 0)`,
+  '$Marshal::FreeHGlobal($buf)',
+  'ConvertTo-Json -Compress -Depth 2 -InputObject @($fuera)',
+].join('; ');
 
 /**
  * Los hijos vivos de un pid que ya murió, en Windows: `[{ pid, ppid, inicio, comando }]`, `[]` si no hay o fuera de
@@ -95,14 +120,14 @@ const childrenQuery = (pid) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8;
  * Windows mata cuando muere quien lo lanzó; los nietos se escapan del grupo y quedan vivos con el número de padre
  * (`ParentProcessId`) del muerto. Windows reusa los números: cuentan sólo los que arrancaron desde la hora anotada
  * (`startedAt`), con un margen chico; sin una de las dos horas, el proceso no cuenta.
- * Lee los procesos con PowerShell (de 0,7 a 2,2 s): se llama sólo cuando el pid anotado ya murió.
+ * Lee la foto de procesos con PowerShell, con un tope de 5 s: se llama sólo cuando el pid anotado ya murió.
  */
 function liveChildrenOfDeadPid(pid, { startedAt = null, platform = process.platform, readList = null } = {}) {
   if (platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return [];
   let list = null;
   try {
     const read = readList || ((p) => require(path.join(__dirname, '..', '..', 'lib', 'owner-window.js'))
-      .leerArbolWindows({ consulta: childrenQuery(p), etapa: 'leyendo los hijos que quedaron de un proceso muerto (con PowerShell)' }));
+      .leerArbolWindows({ consulta: childrenQuery(p), etapa: 'leyendo los hijos que quedaron de un proceso muerto (con PowerShell)', timeout: CHILDREN_READ_TIMEOUT_MS }));
     list = read(pid);
   } catch (_) { list = null; }
   if (!Array.isArray(list)) return null;
@@ -178,7 +203,7 @@ function take(lockDir, ownerPid = process.pid, extra = null) {
 function acquire(home = os.homedir(), {
   env = process.env, now = Date.now(), ownerPid = process.pid,
   lockDir: ownDir = null, extra = null, staleMs = STALE_MS, unreadableMs = UNREADABLE_MS,
-  bootTimeMs = null, hardStaleMs = HARD_STALE_MS,
+  bootTimeMs = null, hardStaleMs = HARD_STALE_MS, liveChildren = liveChildrenOfDeadPid,
 } = {}) {
   const bootMs = Number.isFinite(bootTimeMs) ? bootTimeMs : now - os.uptime() * 1000;
   if (!ownDir && String(env[HELD_VAR] || '') === '1') return { ok: true, held: true, pid: null, reason: null };
@@ -190,18 +215,25 @@ function acquire(home = os.homedir(), {
   const busy = () => {
     const o = readOwner(lockDir);
     const otherHost = o && o.host && o.host !== os.hostname();
-    const life = !o || otherHost ? null : ownerLife(o);
+    const life = !o || otherHost ? null : ownerLife(o, { liveChildren });
     const state = !o ? '' : otherHost ? ` de ${o.host}` : life.dead ? ', ya no existe'
       : life.unreadable ? ', murió pero no pude leer si quedaron vivos los procesos de su hijo en Windows' : ', vive';
     const m = mtimeMs(lockDir);
     return { ok: false, held: false, pid: o ? o.pid : null, owner: o, lockDir, ageMs: m === null ? null : Math.max(0, now - m), reason: `otra sesión está actualizando (candado ${lockDir}${o ? `, pid ${o.pid}${state}` : ''})` };
   };
   const owner = readOwner(lockDir);
-  const dead = ownerIsDead(owner);
-  const whyOrphan = () => orphanReason({ owner: readOwner(lockDir), mtimeMs: mtimeMs(lockDir), now, bootMs, staleMs, hardStaleMs, unreadableMs });
+  const life = ownerLife(owner, { liveChildren });
+  const dead = life.dead;
+  // sin edad (`staleMs` null), un dueño muerto cuyos hijos no se pudieron leer en Windows quedaba ocupado para siempre si
+  // la lectura falla siempre en esa máquina: pasado el tope de 2 h se pisa, como un dueño que parece vivo con edad
+  const unreadableCap = () => {
+    const m = mtimeMs(lockDir);
+    return staleMs === null && life.unreadable && m !== null && now - m > hardStaleMs ? 'hard-cap' : null;
+  };
+  const whyOrphan = () => orphanReason({ owner: readOwner(lockDir), mtimeMs: mtimeMs(lockDir), now, bootMs, staleMs, hardStaleMs, unreadableMs }) || unreadableCap();
   let why = null;
   const orphan = () => {
-    if (dead) return ownerIsDead(readOwner(lockDir)) && readPid(lockDir) === owner.pid;
+    if (dead) return ownerIsDead(readOwner(lockDir), { liveChildren }) && readPid(lockDir) === owner.pid;
     why = whyOrphan();
     return why !== null;
   };
@@ -231,7 +263,7 @@ function acquire(home = os.homedir(), {
   const who = owner ? `pid ${owner.pid}` : 'dueño ilegible';
   const what = dead ? `era del pid ${owner.pid}, que ya no existe (algo se cortó sin soltarlo)`
     : why === 'boot' ? `era del pid ${owner.pid}, tomado antes del último arranque de la máquina (ese número ya es de otro proceso)`
-      : why === 'hard-cap' ? `el pid ${owner.pid} parece vivo pero pasó el tope de 2 h`
+      : why === 'hard-cap' ? (life.unreadable ? `el pid ${owner.pid} murió, no pude leer si quedaron vivos los procesos de su hijo en Windows y pasó el tope de 2 h` : `el pid ${owner.pid} parece vivo pero pasó el tope de 2 h`)
         : `tenía más de 10 min y su dueño no se puede consultar (${owner ? `${who} de ${owner.host}` : 'no se puede leer'})`;
   appendLog(home, `candado: ${what}: lo pisé`);
   return dead ? { ok: true, held: false, pid: ownerPid, reason: null, lockDir, token, reclaimed: { pid: owner.pid } } : { ok: true, held: false, pid: ownerPid, reason: null, lockDir, token, takenOver: why };
@@ -307,5 +339,5 @@ if (typeof STATE.setWriteGuard === 'function') STATE.setWriteGuard(assertStillMi
 module.exports = {
   STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS, TAKEOVER_STALE_MS, UNREADABLE_MS, HELD_VAR,
   LOCK_LOST, acquire, release, withLock, stillMine, assertStillMine, orphanReason, readOwner, ownerIsDead, writeExtra,
-  liveChildrenOfDeadPid, ORPHAN_START_MARGIN_MS,
+  liveChildrenOfDeadPid, ORPHAN_START_MARGIN_MS, CHILDREN_READ_TIMEOUT_MS,
 };

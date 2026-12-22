@@ -66,7 +66,9 @@ function lockDirOf(home, check, repoDir) {
 function entorno(home, sid, extra = {}) {
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
-  return { ...env, HOME: home, ...(sid ? { CLAUDE_CODE_SESSION_ID: sid } : {}), ...extra };
+  // en Windows, Node toma la carpeta personal (os.homedir()) de USERPROFILE, no de HOME: sin las dos, los candados van a
+  // la casa real
+  return { ...env, HOME: home, USERPROFILE: home, ...(sid ? { CLAUDE_CODE_SESSION_ID: sid } : {}), ...extra };
 }
 
 function markerFalso(home, sid, repoDir) {

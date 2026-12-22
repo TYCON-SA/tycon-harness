@@ -804,6 +804,55 @@ test('T2031b Lock_DeadOwnerAndChild_LiveGrandchildren_StillHeld — con los dos 
   assert.strictEqual(pedidos.length, n, 'preguntó por hijos con el hijo vivo');
 });
 
+// 🔴 Falla con: sin edad (el candado de run-check), un dueño muerto cuyos hijos no se pueden leer quedaba ocupado para
+//    siempre si la lectura falla siempre en esa máquina; pasado el tope de 2 h se pisa. Uno con hijos vivos legibles, nunca.
+test('T2031d Lock_NoAge_DeadOwnerUnreadableChildren_FreedAfterHardCap — sin poder leer los hijos, el candado sin edad se pisa pasadas 2 h', () => {
+  const lock = mod('lock');
+  const home = casa('t2031d');
+  const lockDir = path.join(home, 'candados', 'tests-t2031d');
+  const extra = { childPid: 999998, startedAt: new Date().toISOString() };
+  const tomado = lock.acquire(home, { lockDir, ownerPid: 999999, extra, staleMs: null });
+  assert.strictEqual(tomado.ok, true);
+  const hora = (h) => Date.now() + h * 3600 * 1000;
+  const sinLeer = () => null;
+  const conSuite = () => [{ pid: 5, ppid: 999998 }];
+  const r1 = lock.acquire(home, { lockDir, staleMs: null, now: hora(1), liveChildren: sinLeer });
+  assert.strictEqual(r1.ok, false, 'a la hora lo pisó sin saber si la suite seguía');
+  assert.match(r1.reason, /no pude leer si quedaron vivos/);
+  assert.strictEqual(lock.acquire(home, { lockDir, staleMs: null, now: hora(3), liveChildren: conSuite }).ok, false, 'pisó un candado con la suite viva');
+  const r3 = lock.acquire(home, { lockDir, staleMs: null, now: hora(3), liveChildren: sinLeer });
+  assert.strictEqual(r3.ok, true, `pasadas 2 h sin poder leer, el candado quedó trabado: ${JSON.stringify(r3)}`);
+  lock.release(home, { lockDir, token: r3.token });
+});
+
+// 🔴 Falla con: la lectura por WMI (Get-CimInstance con el filtro por padre) en la CI de Windows pasaba de 15 s y vencía:
+//    el candado de run-check quedaba «no pude leer» y el relanzado de los revisores no cortaba lo que quedó vivo.
+//    De verdad, en Windows: un proceso que muere dejando un nieto vivo; la lectura lo encuentra, con su línea de comando,
+//    antes del tope de 5 s.
+test('T2031c Lock_LiveChildrenOfDeadPid_RealWindows_Fast — el nieto de un proceso muerto aparece, con su comando, en menos de 5 s', { skip: process.platform !== 'win32' && 'sólo en Windows: la foto de procesos es de Windows' }, () => {
+  const lock = mod('lock');
+  assert.strictEqual(lock.CHILDREN_READ_TIMEOUT_MS, 5000);
+  const startedAt = new Date().toISOString();
+  const marca = `hijo-vivo-t2031-${process.pid}`;
+  const nieto = `require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000) // ${marca}'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); console.log(process.pid)`;
+  const r = spawnSync(process.execPath, ['-e', nieto], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const muerto = Number(r.stdout.trim());
+  let vivos = [];
+  try {
+    const t = Date.now();
+    vivos = lock.liveChildrenOfDeadPid(muerto, { startedAt });
+    const ms = Date.now() - t;
+    assert.ok(Array.isArray(vivos), 'no pudo leer la foto de procesos');
+    const suyo = vivos.find((p) => p.comando.includes(marca));
+    assert.ok(suyo, `no encontró el nieto vivo del ${muerto}: ${JSON.stringify(vivos)}`);
+    assert.strictEqual(suyo.ppid, muerto);
+    assert.ok(ms < lock.CHILDREN_READ_TIMEOUT_MS, `la lectura tardó ${ms} ms`);
+  } finally {
+    for (const p of vivos || []) { try { process.kill(p.pid); } catch (_) { /* ya no está */ } }
+  }
+});
+
 test('T3 Lock_OlderThanBoot_ReusedPid_TakenOver @story-8.223 @ac-3 — tomado antes del arranque de la máquina: se pisa aunque el pid viva', () => {
   const lock = mod('lock');
   const home = casa('t3-8223');

@@ -412,6 +412,9 @@ test('ReviewersRun_DeadRecordedPid_KillsOwnLeftoverChildren T-2031 — con el re
     // la lista no se pudo leer: no se corta nada y se avisa
     assert.deepStrictEqual(CR.killLeftovers(pidsFile, { liveChildren: () => null }), { cut: [], unchecked: ['tycon-a', 'tycon-b'] });
     assert.ok(vive(ajeno.pid));
+    // uno vivo sin línea de comando legible: no se corta (puede no ser suyo), pero se avisa
+    assert.deepStrictEqual(CR.killLeftovers(pidsFile, { liveChildren: () => [{ pid: ajeno.pid, comando: '' }] }), { cut: [], unchecked: ['tycon-a', 'tycon-b'] });
+    assert.ok(vive(ajeno.pid), 'cortó uno sin línea de comando');
   } finally {
     for (const ch of [propio, ajeno]) { try { ch.kill('SIGKILL'); } catch { /* ya terminó */ } }
     fs.rmSync(dir, { recursive: true, force: true });
