@@ -684,7 +684,8 @@ if ! grep -q 'PowerShell' <<<"$o3" && grep -q 'PowerShell 7' <<<"$o4"; then
   ok "T12 con pwsh calla; si vuelve a faltar, avisa otra vez"
 else bad "T12 con pwsh «${o3}» · faltando otra vez «${o4}»"; fi
 H="$BASE/h-pw2"; mkdir -p "$H/.claude"
-o5="$(pw_notice "$H" /usr/bin:/bin)"; o6="$(pw_notice "$H" "$PW_BIN:/usr/bin:/bin" win32)"
+POSIX_LAB=""; [ "$(as_node /)" = / ] || POSIX_LAB=linux   # en una máquina con Windows, «posix» también se simula
+o5="$(pw_notice "$H" /usr/bin:/bin $POSIX_LAB)"; o6="$(pw_notice "$H" "$PW_BIN:/usr/bin:/bin" win32)"
 if ! grep -q 'PowerShell' <<<"$o5" && ! grep -q 'PowerShell' <<<"$o6"; then
   ok "T13 en posix, o en Windows con pwsh: sin aviso"
 else bad "T13 posix «${o5}» · Windows con pwsh «${o6}»"; fi

@@ -1157,7 +1157,7 @@ SH
   for _ in $(seq 1 240); do [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   grep -q "sigue aparte del hook" "$BASE/t39l/s2.out" "$(LOG)" && [ "$(grep -c "sigue aparte del hook" "$(LOG)")" -ge 2 ] && ok "T39L con la versión nueva el hook no esperó los 60 s: se fue al empezar lo largo" || mal "T39L el hook esperó a la actualización: $(tail -4 "$(LOG)")"
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T39L el arranque siguiente actualiza enseguida (no espera los 10 minutos)" || mal "T39L no actualizó: rc $RC, $(head_de "$LAB_TREE") vs $NUEVO: $(tail -4 "$(LOG)")"
-  grep -q "era del pid $HIJO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $HIJO" || mal "T39L el registro no dice qué candado pisó: $(tail -4 "$(LOG)")"
+  grep -q "era del pid $HIJO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $HIJO" || mal "T39L el registro no dice qué candado pisó (se cortó el pid $HIJO): $(grep -i candado "$(LOG)" | tail -3 | tr '\n' ' ')"
   [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L y lo soltó al terminar" || mal "T39L quedó el candado"
   # nunca un login: toda salida a la red del arranque corrió sin poder preguntar nada
   if [ -s "$TESTIGO" ] && ! grep -v -q '^GCM_INTERACTIVE=never GIT_TERMINAL_PROMPT=0$' "$TESTIGO"; then ok "T39L las $(wc -l < "$TESTIGO" | tr -d ' ') salidas a la red corrieron con GCM_INTERACTIVE=never y GIT_TERMINAL_PROMPT=0"

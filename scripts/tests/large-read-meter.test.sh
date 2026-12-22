@@ -240,7 +240,7 @@ if grep -q 'MODO MUDO' "${INST}"; then ok "T6: el instalador deja escrito POR QU
 if grep -q 'TYCON_READ_METER' "${INST}"; then ok "T6: el instalador documenta la variable de apagado"; else mal "T6: el instalador no documenta TYCON_READ_METER"; fi
 if python3 -c "
 import json,sys
-d=json.load(open('${RAIZ}/scripts/tests/suites.json'))
+d=json.load(open('$(native_path "${RAIZ}")/scripts/tests/suites.json', encoding='utf-8'))
 todas=[s for fam in d.values() if isinstance(fam,list) for s in fam]
 sys.exit(0 if any(s.get('ruta')=='tests/large-read-meter.test.sh' and s.get('raiz')=='arnes' for s in todas) else 1)
 "; then ok "T6: la suite está registrada en suites.json"; else mal "T6: la suite no está en suites.json (no la corre ni el instalador ni el nocturno)"; fi
@@ -282,7 +282,8 @@ if [ "$(campo_pending s-t7-stderr "p['peor']['archivo']")" = "/repo/gordo.md" ];
 
 reset_estado
 T="${BASE}/t7-ruta.jsonl"; nuevo_transcript "${T}"
-agrega_bash "${T}" "tu-24" "/bin/cat /repo/gordo.md" 40000
+# el bash de Git reescribe un argumento que empieza con `/`: acá es el texto de un comando, no una ruta
+MSYS2_ARG_CONV_EXCL="/bin/cat" agrega_bash "${T}" "tu-24" "/bin/cat /repo/gordo.md" 40000
 corre_medidor "${T}" "s-t7-ruta"
 if [ "$(campo_pending s-t7-ruta "p['peor']['archivo']")" = "/repo/gordo.md" ]; then ok "T7/ruta: la ruta calificada se cobra"; else mal "T7/ruta: se le escapó /bin/cat"; fi
 
@@ -355,7 +356,7 @@ echo "T9 — el módulo se puede requerir sin que mate al que lo requiere"
 # Falla sin el guard require.main: requerir el archivo corre main() — se cuelga esperando
 # entrada, o mata con exit(0) al proceso que lo requiere. Los exports son inalcanzables.
 SALIDA_REQ="$(node -e '
-const m = require("'"${RAIZ}"'/scripts/hooks/large-read-meter.js");
+const m = require("'"$(native_path "${RAIZ}")"'/scripts/hooks/large-read-meter.js");
 console.log(typeof m.lecturaEnteraBash === "function" && typeof m.esLecturaAcotada === "function" ? "OK" : "FALTAN");
 console.log(m.lecturaEnteraBash("cat /a/b.md"));
 ' 2>&1 < /dev/null)"
