@@ -1970,3 +1970,71 @@ test('MovedHook_ConBarrasInvertidas_QuedaEnSuRutaNueva @T-2080', () => {
     }
   }
 });
+
+/** Corre `fn` como en una máquina Windows: el sistema es ése y el disco acepta las dos barras. */
+function asWindows(fn) {
+  const real = { existsSync: fs.existsSync, statSync: fs.statSync, isAbsolute: path.isAbsolute, platform: Object.getOwnPropertyDescriptor(process, 'platform') };
+  const slash = (p) => (typeof p === 'string' ? p.replace(/\\/g, '/') : p);
+  fs.existsSync = (p) => real.existsSync(slash(p));
+  fs.statSync = (p, ...rest) => real.statSync(slash(p), ...rest);
+  path.isAbsolute = (p) => real.isAbsolute(slash(p));
+  Object.defineProperty(process, 'platform', { ...real.platform, value: 'win32' });
+  try { return fn(); } finally {
+    fs.existsSync = real.existsSync; fs.statSync = real.statSync; path.isAbsolute = real.isAbsolute;
+    Object.defineProperty(process, 'platform', real.platform);
+  }
+}
+
+// 🔴 Falla con: comparar en apply-hooks.js la ruta de un comando sin pasar las barras: la misma configuración daría otro
+//    registro según con qué barra esté escrita.
+for (const platform of ['posix', 'windows']) {
+  test(`EitherSlash_MismaConfiguracion_MismoRegistro ${platform} @T-2080`, (t) => {
+    const off = { when: 'optin:TYCON_TOY', default: 'off' };
+    const raw = LIST_OF([H('Stop', '', '@tcg:a.js'), H('Stop', '', '@tcg:b.sh'), H('Stop', '', '@tcg:off.js', off), H('Stop', '', '@tcg:off.sh', off)],
+      { superseded: ['scripts/hooks/before.js'], legacy_fragments: ['scripts/hooks/retired.sh'] });
+    const L = lab(t, { list: raw, files: ['a.js', 'b.sh', 'off.js', 'off.sh', 'before.js', 'retired.sh'].map((f) => `@tcg:${f}`) });
+    const list = mod.loadList(L.listPath);
+    const slash = (c) => c.replace(/\\/g, '/');
+    const at = (name) => slash(path.join(L.hooksDir, name));
+    const register = (commands) => asWindows(() => {
+      const s = { hooks: { Stop: [{ hooks: commands.map((command) => ({ type: 'command', command })) }] } };
+      const decision = mod.decide(list, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform });
+      mod.applyToSettings(s, { list, decision, platform, hooksDir: L.hooksDir, skills: L.skills, env: {} });
+      return commandsOf(s, 'Stop').map(slash);
+    });
+    const fresh = register([]);
+    assert.strictEqual(fresh.length, 2, `la vara: a.js y b.sh: ${fresh.join(' | ')}`);
+    const cases = {
+      'el retirado': [`bash "${at('retired.sh')}"`],
+      'el reemplazado': [`node "${at('before.js')}"`],
+      'el apagado': [`node "${at('off.js')}"`],
+      'el apagado sin comillas': [`bash ${at('off.sh')}`],
+      'un .js': [`node "${at('a.js')}"`],
+      'un .js con la ruta de Node': [`/acme/node.exe "${at('a.js')}"`],
+      'un .js con la ruta de Node entre comillas': [`"/acme node/node.exe" "${at('a.js')}"`],
+      'un .sh': [`bash "${at('b.sh')}"`],
+    };
+    for (const [name, commands] of Object.entries(cases)) {
+      const back = commands.map((c) => c.replace(/\//g, '\\'));
+      // en la forma de Windows un gancho apagado se reconoce sólo entre comillas, con cualquiera de las dos barras
+      if (platform === 'posix' || name !== 'el apagado sin comillas') assert.deepStrictEqual(register(commands), fresh, `${name}, barras normales`);
+      assert.deepStrictEqual(register(back), register(commands), `${name}, barras invertidas`);
+    }
+    const twice = `node "${at('a.js')}"`;
+    assert.deepStrictEqual(register([twice, twice.replace(/\//g, '\\')]), fresh, 'el mismo gancho escrito con las dos barras queda una vez');
+  });
+
+  test(`EitherSlash_LugarViejo_SeMuda ${platform} @T-2080`, (t) => {
+    const { home } = lab(t, {});
+    const [old, to] = [path.join(home, '.claude', 'old-place'), path.join(home, '.tycon', 'harness')];
+    fs.mkdirSync(path.join(to, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(to, 'scripts', 'own.js'), '//\n');
+    fs.symlinkSync(to, old, 'junction');
+    const toSlash = to.replace(/\\/g, '/');
+    for (const [from, want] of [[old, toSlash], ['$HOME/.claude/old-place', '$HOME/.tycon/harness']]) for (const bar of ['/', '\\']) {
+      const s = { hooks: { Stop: [{ hooks: [{ type: 'command', command: `node "${`${from}/scripts/own.js`.replace(/[\\/]/g, () => bar)}"` }] }] } };
+      const out = asWindows(() => mod.relocateLegacyHooks(s, { home, windows: platform === 'windows', moves: [{ old, to }] }));
+      assert.deepStrictEqual([commandsOf(s, 'Stop')[0], out.moved.length, out.stuck.length], [`node "${want}/scripts/own.js"`, 1, 0], `${from}, «${bar}»`);
+    }
+  });
+}

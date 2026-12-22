@@ -652,11 +652,11 @@ function oldFileState(cmd, rel) {
   if (!hit) return 'unknown';
   return fs.existsSync(hit) ? 'there' : 'gone';
 }
-/** posix: ¿el comando nombra ese archivo? Tal cual, o por otra ruta absoluta (entre comillas) al mismo archivo. */
+/** posix: ¿el comando nombra ese archivo? Tal cual, con cualquiera de las dos barras, o por otra ruta absoluta (entre comillas) al mismo archivo. */
 function namesFile(cmd, abs) {
   // la entrada del grupo de frenos de consola nombra a sus frenos en los argumentos: la identifica sólo su guion
   const c = preBashHead(cmd);
-  if (c.includes(abs)) return true;
+  if (fwd(c).includes(fwd(abs))) return true;
   const want = fileId(abs);
   return quotedPaths(c).some((q) => path.isAbsolute(q) && q !== abs && fileId(q) === want);
 }
@@ -725,7 +725,9 @@ const escapeRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * nombra un lugar viejo después (una forma que no se reconoce) se avisa. Devuelve `{ moved: [{ event, from, to }],
  * stuck: [{ event, path, why }] }`.
  */
-function relocateLegacyHooks(settings, { home, windows, env = {}, moves = legacyMoves(home, env) }) {
+function relocateLegacyHooks(settings, { home, windows: windowsForm, env = {}, moves = legacyMoves(home, env) }) {
+  // en una máquina Windows las rutas vienen con cualquiera de las dos barras, también con la forma de consola
+  const windows = windowsForm || process.platform === 'win32';
   const out = { moved: [], stuck: [] };
   const hooks = settings && settings.hooks;
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks) || !moves.length) return out;
@@ -796,7 +798,7 @@ function runnerFor(spec) {
 }
 // Un hook `.js` en cualquiera de sus dos formas: `node "<guion>"` o la ruta del Node del arnés,
 // sin comillas (`…/node/current/bin/node "<guion>"`, `C:/…/node.exe "<guion>"`) o con comillas (`"…/node" "<guion>"`).
-const JS_RUNNER = /(?:^|[\s/"])node(?:\.exe)?"?\s+"/i;
+const JS_RUNNER = /(?:^|[\s/\\"])node(?:\.exe)?"?\s+"/i;
 /** El intérprete escrito al principio de un comando: lo que va antes de ` "<guion>"` (con sus comillas si las trae). */
 function leadingInterpreter(cmd) {
   const m = /^\s*("[^"]+"|[^\s"]+)\s+"/.exec(String(cmd || ''));
@@ -1084,7 +1086,7 @@ function applyToSettings(settings, o) {
           if (g) { what = g; why = PRE_BASH_WHY; }
         }
         if (!what) {
-          const lf = o.list.legacy.find((f) => cmd.includes(f) || (windows && cmdFwd.includes(f)));
+          const lf = o.list.legacy.find((f) => cmd.includes(f) || cmdFwd.includes(f));
           if (lf) { what = lf; why = 'legacy path migrado a @tcg (repo guides)'; }
         }
         if (what) r.removed.push({ event: ev, relpath: what, why }); else kept.push(hk);
@@ -1161,7 +1163,7 @@ function applyToSettings(settings, o) {
     const launched = /^\s*bash\s+"[^"]*node-missing-launcher\.sh"\s+/.exec(String(cmd || ''));
     const now = leadingInterpreter(launched ? String(cmd).slice(launched[0].length) : cmd);
     // sólo un intérprete que es un Node (`node`, o una ruta que termina en node/node.exe): otro comando no se toca
-    if (!now || !/(?:^|[/"])node(?:\.exe)?"?$/i.test(now)) return null;
+    if (!now || !/(?:^|[/\\"])node(?:\.exe)?"?$/i.test(now)) return null;
     // el guion queda como estaba escrito si existe; la ruta de una versión, borrada o no, vuelve a la estable
     const old = scriptOf(cmd);
     const script = old && fs.existsSync(old) && !deadSame(cmd, h) ? inCommand(old) : absCmd;
@@ -1322,7 +1324,7 @@ function applyToSettings(settings, o) {
         if (!entry || normMatcher(entry.matcher) !== target || !Array.isArray(entry.hooks)) continue;
         const kept = scriptOf(found.command);
         const keep = entry.hooks.filter((hk) => hk === found || !sameHook(cmdOf(hk), h, abs, runner)
-          || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && scriptOf(cmdOf(hk)) !== kept));
+          || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && fwd(scriptOf(cmdOf(hk))) !== fwd(kept)));
         if (keep.length !== entry.hooks.length) {
           // en otro grupo con el mismo filtro (un «*» al lado de uno sin filtro, lo que dejaba el aplicador de antes), o
           // con la ruta de una versión borrada en el mismo grupo
