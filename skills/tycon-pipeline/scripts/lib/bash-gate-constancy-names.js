@@ -132,11 +132,12 @@ function sinCommitear(dir, lugares) {
   const fuera = new Set(String(ignoradas.raw).split('\0').filter(Boolean));
   const propias = archivos.filter((a) => !fuera.has(a));
   // `\r\n` en la copia y `\n` en el commit es la misma sólo si la copia los convierte
-  const autocrlf = /^true$/i.test(gitEnCopiaAjena(dir, ['config', '--get', 'core.autocrlf'], { timeout: 5000 }).out);
+  const autocrlf = /^(?:true|yes|on|1)$/i.test(gitEnCopiaAjena(dir, ['config', '--get', 'core.autocrlf'], { timeout: 5000 }).out);
   const distintas = distintasDeHead(dir, propias, { finDeLinea: autocrlf, bajo: lugares });
   // lo que el índice tiene distinto del commit: agregada y borrada del disco, o firmada otra vez y vuelta atrás
   const enElIndice = leer(['diff-index', '--cached', '--name-only', '-z', '--no-ext-diff', '--no-textconv', 'HEAD']);
-  if (!distintas || !enElIndice.ok) return [...raras, ...propias];
+  if (!distintas) return [...raras, ...propias];
+  if (!enElIndice.ok) return [...new Set([...raras, ...propias, ...distintas])];
   return [...new Set([...raras, ...distintas, ...String(enElIndice.raw).split('\0').filter(Boolean)])];
 }
 
