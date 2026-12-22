@@ -30,6 +30,8 @@ const http = require('http');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 // en Windows Node no lanza un guion sin extensión: cada herramienta falsa lleva su lanzador .exe al lado (T-1076)
 const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
+// en Windows el informe escribe las rutas con «\»; las esperadas, capturadas en la Mac, con «/»
+const { slashText } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const REPORT = path.join(SCRIPTS, 'lib', 'test-gate-report.js');
@@ -130,8 +132,8 @@ function correrInforme(caso, comando, extraEnv = {}) {
     ? fs.readFileSync(gl, 'utf8').split('\n').filter(Boolean).map((l) => { const { ts, ...resto } = JSON.parse(l); return resto; })
     : [];
   const sellada = caso.c.story_id ? leer(path.join(caso.evidencia, `${caso.c.story_id}-tests-result.json`)) : null;
-  const tmpRe = new RegExp(caso.tmp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-  const normal = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v), (k, x) => (typeof x === 'string' ? x.replace(tmpRe, '<TMP>') : x));
+  const tmpRe = new RegExp(slashText(caso.tmp).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+  const normal = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v), (k, x) => (typeof x === 'string' ? slashText(x).replace(tmpRe, '<TMP>') : x));
   return { rc: r.status, stderr: r.stderr, stdout: r.stdout, got: normal({ tests_result: leer(caso.out), sellada, gates }) };
 }
 
