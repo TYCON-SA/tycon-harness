@@ -565,7 +565,7 @@ jobs:
             GIT_TERMINAL_PROMPT=0 timeout 300 git fetch --quiet --unshallow --filter=blob:none origin main \
               || echo "##vso[task.logissue type=warning]No pude traer la historia del arnés: la línea de los controles sale «?»."
           fi
-          GIT_TERMINAL_PROMPT=0 timeout 300 node scripts/metrics/owner-cost.js --controls --line --repo . --ref HEAD --out "$CMF" \
+          GIT_TERMINAL_PROMPT=0 timeout 300 node scripts/metrics/daily-control-changes.js --line --repo . --ref HEAD --out "$CMF" \
             || echo "##vso[task.logissue type=warning]No pude armar la línea de los controles: el resumen va sin ella."
           [ -s "$CMF" ] && CM=(--extra "$CMF")
           node scripts/nightly/dependencies/daily-summary.js deliver --source dependencies --today "$HOY" ${SU[@]+"${SU[@]}"} ${SEM[@]+"${SEM[@]}"} ${RR[@]+"${RR[@]}"} ${WO[@]+"${WO[@]}"} ${PF[@]+"${PF[@]}"} ${AP[@]+"${AP[@]}"} ${CM[@]+"${CM[@]}"} \

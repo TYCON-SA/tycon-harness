@@ -362,13 +362,23 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 ## scripts/metrics/owner-cost.js
 
-**Qué es:** Lo que le costó al dueño cada pedido que entró a main: sus firmas, sus clicks, los minutos que se lo esperó y si después se revirtió. Con `--controls`, el parte del día: los controles que cambiaron ayer en main, con o sin constancia, y los lunes los clicks de la semana.
+**Qué es:** Lo que le costó al dueño cada pedido que entró a main: sus firmas, sus clicks, los minutos que se lo esperó y si después se revirtió. Con `--month` da la cuenta del mes para el informe mensual.
 
-**Por qué existe:** Antes de aflojar firmas hace falta saber cuánto cuesta cada una, si lo que pasó con menos se revierte más y qué control entró sin firma. Sale de lo que ya se registra y sólo lee.
+**Por qué existe:** Antes de aflojar firmas en los cambios de riesgo bajo hace falta saber cuánto cuesta cada una y si lo que pasó con menos firmas se revierte más. Sale de lo que ya se registra (git, el registro de firmas, los clicks, las ventanas y gates.log) y sólo lee.
 
-**Quién la usa:** Quien mantiene el arnés, a mano, para el informe mensual, y el tablero de cada máquina. En el nocturno no aplica: los registros viven en cada máquina.
+**Quién la usa:** Quien mantiene el arnés, a mano, para el informe mensual, y el tablero de cada máquina (los últimos 30 días, en la pregunta 4). En el nocturno no aplica: los registros viven en cada máquina.
 
 **Dónde se prueba:** `scripts/tests/owner-cost.test.js` y `scripts/tests/dashboard-owner-cost.test.js`
+
+## scripts/metrics/daily-control-changes.js
+
+**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron, qué renglón se sumó a qué lista y qué formas de las que firma el dueño toca cada entrada. Los lunes suma los clicks de la semana.
+
+**Por qué existe:** Para pedir menos firmas hace falta ver al día siguiente qué control entró sin una. Sólo lee, y lo que no pudo medir sale «no medido».
+
+**Quién la usa:** Quien mantiene el arnés, a mano, y el resumen de la mañana, que recibe una línea sólo con números (`--line`).
+
+**Dónde se prueba:** `scripts/tests/daily-control-changes.test.js`
 
 ## scripts/nightly/dashboard/reducer.js
 

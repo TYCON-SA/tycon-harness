@@ -3322,8 +3322,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/prod-guard-false-stops.test.js",
+      "ruta": "tests/prod-guard-false-stops.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p4.test.js",
       "requiere": []
     },
     {
@@ -5195,9 +5214,15 @@
       "requiere": []
     },
     {
-      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; el parte del día (--controls): los controles que entraron con y sin constancia, los borrados, el commit directo y los clicks por tipo; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-cost.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/daily-control-changes.test.js",
       "requiere": []
     },
     {
