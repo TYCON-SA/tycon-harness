@@ -19,7 +19,13 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== run-change.test.sh =="
 [ -f "${GUION}" ] || { mal "no existe ${GUION} (rojo previo: el guion todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+# las rutas van dentro del JSON del volcado: en Windows, en la forma que lee node
+# shellcheck disable=SC1091
+source "${RAIZ}/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d)")"
+REAL_GIT="$(command -v git)"
+# fake_git <carpeta>: deja listo el git de mentira de esa carpeta (en Windows, Node lanza sólo un .exe)
+fake_git() { chmod +x "$1/git"; node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "$1/git" || { echo "❌ run-change: no pude armar el git de mentira en $1"; exit 1; }; }
 trap 'rm -rf "${BASE}"' EXIT
 mkdir -p "${BASE}/home"; export HOME="${BASE}/home"
 export GIT_CONFIG_GLOBAL="${BASE}/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -281,13 +287,13 @@ printf 'uno\nmodificado\n' > "${R}/a.js"; rm "${R}/b.js"; printf 'nuevo\n' > "${
 volcado "${BASE}/t19.json" "${R}"
 # un git de mentira que falla SÓLO en --name-status (lo demás pasa al git real)
 mkdir -p "${BASE}/bin"
-cat > "${BASE}/bin/git" <<'GIT'
+cat > "${BASE}/bin/git" <<GIT
 #!/bin/sh
-for a in "$@"; do [ "$a" = "--name-status" ] && { echo "fatal: name-status roto a propósito" >&2; exit 128; }; done
-exec /usr/bin/git "$@"
+for a in "\$@"; do [ "\$a" = "--name-status" ] && { echo "fatal: name-status roto a propósito" >&2; exit 128; }; done
+exec "${REAL_GIT}" "\$@"
 GIT
-chmod +x "${BASE}/bin/git"
-env PATH="${BASE}/bin:${PATH}" "${NODE}" "${GUION}" --dump "${BASE}/t19.json" --state "${BASE}/estado" > "${BASE}/out" 2> "${BASE}/err"; rc=$?
+fake_git "${BASE}/bin"
+env PATH="$(bash_path "${BASE}/bin"):${PATH}" "${NODE}" "${GUION}" --dump "${BASE}/t19.json" --state "${BASE}/estado" > "${BASE}/out" 2> "${BASE}/err"; rc=$?
 G="$(leer "${BASE}/t19.cambio.json.gz" 'const r=c.repos[0]; [c.estado, r.estado, /name-status|git/.test(r.motivo||""), !("sin_commitear" in r), /no se pudo mirar el repo de la ejecución/.test(c.motivo||"")].join("|")')"
 [ "${rc}" = 0 ] && [ "${G}" = "no_medido|no_medido|true|true|true" ] && ok "T19 el error de --name-status deja ESE repo no_medido con motivo; sin ningún repo medido, la corrida entera es no_medido" || mal "T19 (rc=${rc}) salió: ${G}"
 
@@ -298,13 +304,13 @@ R="${BASE}/t20"; repo "${R}"; printf 'uno\nx\n' > "${R}/a.js"
 volcado "${BASE}/t20.json" "${R}"
 # un git de mentira que falla al leer el reflog, con una ruta del disco en el error (como git de verdad)
 mkdir -p "${BASE}/bin20"
-cat > "${BASE}/bin20/git" <<'GIT'
+cat > "${BASE}/bin20/git" <<GIT
 #!/bin/sh
-for a in "$@"; do [ "$a" = "reflog" ] && { echo "fatal: no pude leer /Users/fulano/SourceCode/ClienteSecreto/.git/logs/HEAD" >&2; exit 128; }; done
-exec /usr/bin/git "$@"
+for a in "\$@"; do [ "\$a" = "reflog" ] && { echo "fatal: no pude leer /Users/fulano/SourceCode/ClienteSecreto/.git/logs/HEAD" >&2; exit 128; }; done
+exec "${REAL_GIT}" "\$@"
 GIT
-chmod +x "${BASE}/bin20/git"
-env PATH="${BASE}/bin20:${PATH}" "${NODE}" "${GUION}" --dump "${BASE}/t20.json" --state "${BASE}/estado" > "${BASE}/out" 2> "${BASE}/err"
+fake_git "${BASE}/bin20"
+env PATH="$(bash_path "${BASE}/bin20"):${PATH}" "${NODE}" "${GUION}" --dump "${BASE}/t20.json" --state "${BASE}/estado" > "${BASE}/out" 2> "${BASE}/err"
 G="$(leer "${BASE}/t20.cambio.json.gz" 'const r=c.repos[0]; [typeof r.commits_motivo, /<ruta>/.test(r.commits_motivo||""), !/fulano|ClienteSecreto/.test(JSON.stringify(c))].join("|")')"
 [ "${G}" = "string|true|true" ] && ok "T20 el motivo que trae el error de git viaja saneado: la ruta sale tapada" || mal "T20 salió: ${G}"
 
@@ -364,7 +370,9 @@ G="$(leer "${BASE}/t25.cambio.json.gz" '
 # ── T26 · un enlace simbólico nuevo entra (git lo versiona) ───────────────────────────────────────────
 # 🔴 falla si: `if (!st2.isFile()) continue;` lo descarta en silencio. Mutación:
 # volver a saltear lo que no es archivo → rojo.
-R="${BASE}/t26"; repo "${R}"; ln -s a.js "${R}/atajo.js"
+R="${BASE}/t26"; repo "${R}"
+# con node: el `ln -s` del bash de Git copia el archivo en vez de enlazarlo
+node -e 'require("fs").symlinkSync("a.js", process.argv[1], "file")' "${R}/atajo.js"
 volcado "${BASE}/t26.json" "${R}"
 correr "${BASE}/t26.json"
 G="$(leer "${BASE}/t26.cambio.json.gz" 'const p=c.repos[0].sin_commitear.find(x=>x.ruta==="atajo.js"); [!!p, p?/a\.js/.test(p.parche||""):false].join("|")')"

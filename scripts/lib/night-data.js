@@ -422,12 +422,15 @@ function copyOlderThan(dir, ms, now = Date.now()) {
 const SHORTEST_PHOTO_LIFE_MS = 2 * 24 * 60 * 60 * 1000;
 /**
  * El renglón que dice cómo traer la copia. Se dice una vez por arranque. La ruta va entre comillas (se copia y se pega:
- * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, una barra invertida, un `$` o un acento
- * grave, no se arma un comando para pegar: se nombra la carpeta.
+ * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, un `$`, un acento grave o una barra
+ * invertida (en Windows, sólo dos seguidas o una al final), no se arma un comando para pegar: se nombra la carpeta.
  */
-function fetchHint(dir) {
+function fetchHint(dir, platform = process.platform) {
   const d = clean(dir, 400);
-  return /["\\$`]/.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
+  // en Windows toda ruta trae `\`, y entre comillas anda igual en PowerShell, cmd y el bash de Git; ahí sólo rompen dos
+  // seguidas (bash las deja en una) y una al final (escapa la comilla que cierra)
+  const breaks = platform === 'win32' ? /["$`]|\\{2}|\\$/ : /["\\$`]/;
+  return breaks.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
 }
 
 module.exports = { PUBLISHED, SET_COMMAND, SET_OPERATIONS_COMMAND, SHORTEST_PHOTO_LIFE_MS, resolve, resolveOperations, operationsClone, cloneName, problemLine, machineDashboard, machineDashboardDir, machineDashboardDirs, readPublished, copyAge, copyAfter, copyOlderThan, fetchHint, unfit, clean };

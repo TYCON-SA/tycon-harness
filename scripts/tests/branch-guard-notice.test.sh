@@ -15,6 +15,9 @@
 set -u
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE="$(mktemp -d /tmp/tycon-branch-guard.XXXXXX)"
+# Lo que va dentro del JSON del estado o se compara con lo que escribe node lleva la forma nativa (`C:/…` en Windows)
+# shellcheck disable=SC1091
+source "$TCG/scripts/tests/lib/native-path.sh"
 node "$TCG/scripts/tests/lib/lab-guard.js" "$BASE" branch-guard-notice || exit 1
 trap 'rm -rf "$BASE"' EXIT
 FALLAS=0
@@ -23,6 +26,8 @@ bad() { echo "❌ branch-guard-notice: $1"; FALLAS=$((FALLAS + 1)); }
 g() { env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
   GIT_AUTHOR_NAME=Lab GIT_AUTHOR_EMAIL=lab@example.com GIT_COMMITTER_NAME=Lab GIT_COMMITTER_EMAIL=lab@example.com \
   git -c core.hooksPath=/dev/null "$@"; }
+# la ruta como la escribe node: en Windows `C:\…`; en Mac y Linux, tal cual
+as_node() { node -p 'require("path").resolve(process.argv[1])' "$1"; }
 HOOK_DIR="$BASE/sin-repo/scripts/hooks"; mkdir -p "$HOOK_DIR" "$BASE/sin-repo/scripts/lib"; cp "$TCG/scripts/hooks/branch-guard-notice.js" "$HOOK_DIR/"
 cp "$TCG/scripts/lib/clean-git-env.js" "$BASE/sin-repo/scripts/lib/"
 ( cd "$BASE/sin-repo" && git rev-parse --git-dir >/dev/null 2>&1 ) && { echo "❌ branch-guard-notice: ${BASE} quedó dentro de un repo"; exit 1; }
@@ -90,8 +95,8 @@ stuck "$H" 'skills/con espacio/SKILL.md' skills/own/SKILL.md
 u0="$(unmerged "$AS")"; out="$(notice "$H")"
 rm_line="$(grep 'rm --cached' <<<"$out")"; co_line="$(grep 'checkout HEAD' <<<"$out")"
 run_advice "$H" "$out"; rca=$?
-if [ "$u0" -gt 0 ] && grep -qF "git -C '$AS' rm --cached -- 'skills/con espacio/SKILL.md'" <<<"$rm_line" \
-   && grep -qF "git -C '$AS' checkout HEAD -- skills/own/SKILL.md" <<<"$co_line" \
+if [ "$u0" -gt 0 ] && grep -qF "git -C '$(as_node "$AS")' rm --cached -- 'skills/con espacio/SKILL.md'" <<<"$rm_line" \
+   && grep -qF "git -C '$(as_node "$AS")' checkout HEAD -- skills/own/SKILL.md" <<<"$co_line" \
    && [ "$rca" -eq 0 ] && [ "$(unmerged "$AS")" = 0 ] && [ -f "$AS/skills/con espacio/SKILL.md" ]; then
   ok "T3 ruta y carpeta con espacio: citadas con comillas simples, la ruta simple sin ellas, y los comandos destraban"
 else bad "T3 (conflictos ${u0} → $(unmerged "$AS"), consejo rc=$rca): $out"; fi
@@ -109,7 +114,8 @@ printf 'notas, tocadas después de trabarse\n' > "$AS/docs/NOTAS.md"          # 
 printf 'notas v2\n' > "$UP/docs/NOTAS.md"; g -C "$UP" commit -q -am C; g -C "$AS" fetch -q origin   # atrasado (la sanadora fetchea)
 out="$(notice "$H")"; advice="$(sed -n 's/^  \(git -C .*\)$/\1/p' <<<"$out")"
 run_advice "$H" "$out"; rca=$?
-if grep -q "git -C $AS stash" <<<"$advice" && [ "$(tail -1 <<<"$advice" | grep -c 'merge --ff-only')" = 1 ] \
+q=""; [ "$(as_node "$AS")" = "$AS" ] || q="'"   # una ruta de Windows trae `\`: va citada
+if grep -qF "git -C ${q}$(as_node "$AS")${q} stash" <<<"$advice" && [ "$(tail -1 <<<"$advice" | grep -c 'merge --ff-only')" = 1 ] \
    && [ "$rca" -eq 0 ] && [ "$(unmerged "$AS")" = 0 ] && [ "$(g -C "$AS" rev-parse HEAD)" = "$(g -C "$UP" rev-parse HEAD)" ] \
    && g -C "$AS" stash list | grep -q autostash; then
   ok "T15 trabado y atrasado con un archivo tocado después: git stash antes del merge, y la secuencia entera entra"
@@ -172,7 +178,7 @@ H="$BASE/h10f"; mkdir -p "$H/.claude/.tycon-pipeline"
 estado "$H" '{"schema":9,"mode":"managed","tree":"/","notice":null}'
 out="$(notice "$H")"; rc=$?
 [ "$rc" -eq 0 ] && grep -qi 'más nueva\|schema' <<<"$out" && ok "REG-D6 estado de una versión más nueva: lo dice y sale 0" || bad "REG-D6 schema 9 (rc=$rc): $out"
-estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$BASE/no-existe\",\"notice\":null}"
+estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$(native_path "$BASE/no-existe")\",\"notice\":null}"
 out="$(notice "$H")"; rc=$?
 [ "$rc" -eq 0 ] && grep -qi 'no está\|no existe' <<<"$out" && ok "REG-D6 estado con un árbol que no está: lo dice y sale 0" || bad "REG-D6 tree ausente (rc=$rc): $out"
 # ═══ T23 · con `hold` (la retención que deja `harness.js rollback`) el aviso NO grita «atrasado»
@@ -224,7 +230,7 @@ publico() {
 }
 # la fuente lleva su `dir` (la carpeta real del clon), como la escribe `harness.js`: el aviso la encuentra por la carpeta
 public_source() { # public_source <home> [<rewrites>] [<ref>]
-  printf '"sources":[{"name":"agent_skills","ref":"%s","rewrites":%s,"dir":"%s"}]' "${3:-mirror/sync}" "${2:-true}" "$(cd "$1/.claude/agent-skills" && pwd -P)"
+  printf '"sources":[{"name":"agent_skills","ref":"%s","rewrites":%s,"dir":"%s"}]' "${3:-mirror/sync}" "${2:-true}" "$(native_path "$(cd "$1/.claude/agent-skills" && pwd -P)")"
 }
 H="$BASE/h-a4a"; publico "$H"; FUENTE_PUBLICA="$(public_source "$H")"
 estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"/\",\"notice\":null,$FUENTE_PUBLICA}"
@@ -273,14 +279,14 @@ single() {
   printf '# skill de juguete\n' > "$up/skills/tycon-pipeline/SKILL.md"; printf '# revisor de juguete\n' > "$up/agents/rev.md"
   g -C "$up" add -A && g -C "$up" commit -q -m A
   g clone -q "$up" "$cl"; mkdir -p "$h/.claude/.tycon-pipeline"
-  ln -s "$cl" "$h/.claude/tycon-harness"
+  node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$cl" "$h/.claude/tycon-harness"   # el `ln -s` del bash de Git copia
   node "$TCG/scripts/lib/canonical-path.js" --ensure-repo-links --clone "$cl" --home "$h" --only agent-skills >/dev/null 2>&1
   [ -L "$h/.claude/agent-skills" ] || bad "laboratorio del repo único: canonical-path.js no dejó el enlace ~/.claude/agent-skills en ${h}"
 }
 # el estado como lo deja `harness.js install` en esa copia: una sola fuente, con su carpeta real
 single_state() { # single_state <home> [<ref>] [<rewrites>]
-  local cl; cl="$(cd "$1.clone" && pwd -P)"
-  estado "$1" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$cl\",\"notice\":null,\"policy\":{\"channel\":\"stable\",\"apply\":\"ask\",\"enabled\":true},\"sources\":[{\"name\":\"harness\",\"url\":\"$1.up\",\"ref\":\"${2:-main}\",\"rewrites\":${3:-true},\"dir\":\"$cl\",\"commit\":\"$(g -C "$cl" rev-parse HEAD)\",\"previous\":null}]}"
+  local cl; cl="$(native_path "$(cd "$1.clone" && pwd -P)")"
+  estado "$1" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$cl\",\"notice\":null,\"policy\":{\"channel\":\"stable\",\"apply\":\"ask\",\"enabled\":true},\"sources\":[{\"name\":\"harness\",\"url\":\"$(native_path "$1.up")\",\"ref\":\"${2:-main}\",\"rewrites\":${3:-true},\"dir\":\"$cl\",\"commit\":\"$(g -C "$cl" rev-parse HEAD)\",\"previous\":null}]}"
 }
 # la primera actualización, como la deja `sources.advance`: rama local tycon/installed + reset a lo traído
 first_update() { # first_update <home>
@@ -365,7 +371,7 @@ if [ "$(offenders "$out")" = 1 ] && grep -q 'está en "mine"' <<<"$out" && ! gre
 else bad "REG-A5 recién instalado en otra rama (renglones $(offenders "$out")): $out"; fi
 # una fuente `harness` sin `dir` en el estado: su carpeta es el `tree` del estado
 # 🔴 sin esto, la fuente no se encuentra por su carpeta (como en el primer caso de esta forma)
-H="$BASE/h-ra6"; single "$H"; first_update "$H"; CL="$(cd "$H.clone" && pwd -P)"
+H="$BASE/h-ra6"; single "$H"; first_update "$H"; CL="$(native_path "$(cd "$H.clone" && pwd -P)")"
 estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true}]}"
 out="$(TYCON_UPDATE_APPLY=auto notice_at "$H")"; rc=$?
 [ "$rc" -eq 0 ] && [ -z "$out" ] && ok "REG-A6 fuente «harness» sin dir: se la encuentra por el tree del estado, y calla" || bad "REG-A6 harness sin dir (rc=$rc): $out"
@@ -378,7 +384,7 @@ if [ "$ALT" != "$CL" ] && [ -d "$ALT" ]; then
   [ "$rc" -eq 0 ] && [ -z "$out" ] && ok "REG-A7 la carpeta del estado con otra caja es el mismo clon: calla" || bad "REG-A7 otra caja (rc=$rc): $out"
 else echo "⚪ branch-guard-notice: REG-A7 NO MEDIDO — este disco distingue mayúsculas (la carpeta con otra caja no existe)"; fi
 # espejo: un estado que NO nombra ese clon (su fuente vive en otra carpeta) no lo ampara: lo de siempre
-g init -q -b main "$BASE/h-ra8-other"; g -C "$BASE/h-ra8-other" commit -q --allow-empty -m x; OTHER="$(cd "$BASE/h-ra8-other" && pwd -P)"
+g init -q -b main "$BASE/h-ra8-other"; g -C "$BASE/h-ra8-other" commit -q --allow-empty -m x; OTHER="$(native_path "$(cd "$BASE/h-ra8-other" && pwd -P)")"
 estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$OTHER\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$OTHER\"},{\"name\":\"agent_skills\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$OTHER\"}]}"
 out="$(TYCON_UPDATE_APPLY=auto notice_at "$H")"
 if grep -q 'FUERA de main' <<<"$out" && [ "$(offenders "$out")" = 1 ] && grep -q 'Volver: git -C <repo> checkout main' <<<"$out"; then
@@ -390,7 +396,7 @@ H="$BASE/h-ra9"; AS="$H/.claude/agent-skills"; mkdir -p "$H/.claude/.tycon-pipel
 g init -q -b main "$AS"; g -C "$AS" commit -q --allow-empty -m x; g -C "$AS" checkout -q -b codex/etapa-x
 EXPECTED="$(printf '%s\n' \
   '🔴🔴 BRANCH GUARD — repos compartidos del harness FUERA de main:' \
-  "  - agent-skills está en \"codex/etapa-x\" (${AS})" \
+  "  - agent-skills está en \"codex/etapa-x\" ($(as_node "${AS}"))" \
   'TODAS las sesiones leen guías/skills/hooks de lo que esté checkouteado — esta sesión' \
   'está corriendo con un arnés a medio hacer. Si no sos la sesión que trabaja la' \
   'migración: avisale al dev ANTES de confiar en cualquier guía o skill de ese repo.' \
@@ -469,17 +475,17 @@ out2="$(notice "$H")"; rc=$?
 [ -z "$out" ] && [ "$rc" -eq 0 ] && only_unread "$out2" 'agent-skills' && ok "REG-R4 el índice ilegible: lo dice (y con el índice sano, el mismo clon calla)" || bad "REG-R4 índice ilegible (rc=$rc, sano: «${out}»): $out2"
 # la carpeta de una fuente del estado que no se puede mirar (sin permiso): no se sabe si es este clon
 # 🔴 sin esto, «no la pude mirar» se lee como «no es este clon» → «FUERA de main» con `checkout main`
-H="$BASE/h-rr5"; single "$H"; first_update "$H"; CL="$(cd "$H.clone" && pwd -P)"
+H="$BASE/h-rr5"; single "$H"; first_update "$H"; CL="$(native_path "$(cd "$H.clone" && pwd -P)")"
 mkdir -p "$BASE/locked/inner"; chmod 000 "$BASE/locked"
 if [ -d "$BASE/locked/inner" ]; then
   chmod 755 "$BASE/locked"; echo "⚪ branch-guard-notice: REG-R5 NO MEDIDO — este usuario entra a una carpeta sin permisos (¿root?)"
 else
-  estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$BASE/locked/inner\"}]}"
+  estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$(native_path "$BASE/locked")/inner\"}]}"
   out="$(TYCON_UPDATE_APPLY=auto notice_at "$H")"; rc=$?; chmod 755 "$BASE/locked"
   [ "$rc" -eq 0 ] && only_unread "$out" 'estado' && ok "REG-R5 la carpeta de una fuente del estado no se puede mirar: lo dice, sin «FUERA de main»" || bad "REG-R5 carpeta de la fuente sin permiso (rc=$rc): $out"
 fi
 # espejo · esa carpeta NO EXISTE de verdad: el estado no nombra este clon, lo de siempre
-estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$BASE/no-existe\"}]}"
+estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"$CL\",\"notice\":null,\"sources\":[{\"name\":\"harness\",\"ref\":\"main\",\"rewrites\":true,\"dir\":\"$(native_path "$BASE/no-existe")\"}]}"
 out="$(TYCON_UPDATE_APPLY=auto notice_at "$H")"
 grep -q 'FUERA de main' <<<"$out" && [ "$(offenders "$out")" = 1 ] && ! grep -q 'no pude leer' <<<"$out" \
   && ok "REG-R5 espejo: una fuente cuya carpeta no existe no ampara a este clon (lo de siempre)" || bad "REG-R5 espejo carpeta que no existe: $out"
@@ -632,7 +638,7 @@ if harness_lab_team_machine "$BASE/t36" toy >/dev/null && harness install --yes 
   out="$(shape_notice)"
   [ -z "$out" ] && ok "T36 dos clones sin re-apuntar, al día: el aviso calla" || bad "T36 dos clones sin re-apuntar: «${out}»"
   TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] || bad "T36 precondición: el clon viejo no quedó re-apuntado"
+  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || bad "T36 precondición: el clon viejo no quedó re-apuntado"
   out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
   quiet "$out" && grep -q 're-apuntad' <<<"$out" && ok "T36 recién re-apuntado: ni «atrasado» ni «fuera de main»; sólo el aviso del re-apuntado, dirigido a la persona" || bad "T36 recién re-apuntado: «${out}»"
   TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
@@ -649,7 +655,7 @@ if harness_lab_team_machine "$BASE/t36" toy >/dev/null && harness install --yes 
   [ -z "$out" ] && ok "T36 después del update los dos clones quedan en el mismo commit y el aviso vuelve a callar" || bad "T36 después del update: «${out}»"
   # deshacer: la llave vuelve a separate
   harness startup >/dev/null 2>&1; harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ] || bad "T36 precondición: el clon viejo no volvió a su repo"
+  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_SKILLS")" ] || bad "T36 precondición: el clon viejo no volvió a su repo"
   out="$(shape_notice)"
   [ -z "$out" ] && ok "T36 después de deshacer el re-apuntado: el aviso calla (el clon viejo no sale «atrasado» contra el repo unificado)" || bad "T36 después de deshacer: «${out}»"
 else
@@ -682,7 +688,8 @@ if ! grep -q 'PowerShell' <<<"$o3" && grep -q 'PowerShell 7' <<<"$o4"; then
   ok "T12 con pwsh calla; si vuelve a faltar, avisa otra vez"
 else bad "T12 con pwsh «${o3}» · faltando otra vez «${o4}»"; fi
 H="$BASE/h-pw2"; mkdir -p "$H/.claude"
-o5="$(pw_notice "$H" /usr/bin:/bin)"; o6="$(pw_notice "$H" "$PW_BIN:/usr/bin:/bin" win32)"
+POSIX_LAB=""; [ "$(as_node /)" = / ] || POSIX_LAB=linux   # en una máquina con Windows, «posix» también se simula
+o5="$(pw_notice "$H" /usr/bin:/bin $POSIX_LAB)"; o6="$(pw_notice "$H" "$PW_BIN:/usr/bin:/bin" win32)"
 if ! grep -q 'PowerShell' <<<"$o5" && ! grep -q 'PowerShell' <<<"$o6"; then
   ok "T13 en posix, o en Windows con pwsh: sin aviso"
 else bad "T13 posix «${o5}» · Windows con pwsh «${o6}»"; fi
@@ -698,7 +705,7 @@ else bad "T12 con un pwsh que Windows no ejecuta calló: «${o7}»"; fi
 BH="$BASE/h-pelado"; BC="$BASE/clon-pelado"; mkdir -p "$BH/.tycon" "$BC"
 env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
   git -C "$BC" init -q -b main >/dev/null 2>&1
-printf '{"paths":{"maintained":"%s"}}\n' "$BC" > "$BH/.tycon/config.json"
+printf '{"paths":{"maintained":"%s"}}\n' "$(native_path "$BC")" > "$BH/.tycon/config.json"
 bare_notice() {
   con_casa "$BH" env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u TYCON_HOME -u TYCON_BRANCH_GUARD \
     TYCON_MAINTAINERS_SYNC=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$TCG/scripts/hooks/branch-guard-notice.js" 2>/dev/null
@@ -707,7 +714,7 @@ env -u GIT_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" co
 o8="$(bare_notice)"
 env -u GIT_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare false
 o9="$(bare_notice)"
-if grep -q "el clon $BC quedó pelado" <<<"$o8" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
+if grep -qF "el clon $(native_path "$BC") quedó pelado" <<<"$(slash_text <<<"$o8")" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
   ok "T14 el clon mantenido pelado se avisa con su arreglo; sano, calla"
 else bad "T14 pelado «${o8}» · sano «${o9}»"; fi
 

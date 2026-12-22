@@ -56,6 +56,8 @@ contar() {   # $1 = caso; resto = args → RC; salida en out/err
     node "${REDUCTOR}" "$@" > "${C}/out" 2> "${C}/err"
   echo $?
 }
+# make_link <destino> <enlace> [file]: un enlace de verdad, también roto (el `ln -s` del bash de Git copia, y uno roto no lo crea)
+make_link() { node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.argv[3] || "junction")' "$@" || mal "laboratorio: no pude armar el enlace $2"; }
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$1/out" "$2" 2>/dev/null; }
 
 # 🔴 La última línea NO tiene ninguna de las cuatro formas de nombrar un control: es la «línea sin
@@ -241,14 +243,14 @@ RC="$(contar "${C}" --json)"
 # 🔴 falla si: decidir por el tipo de la entrada (un enlace no es carpeta) → esa máquina desaparece callada.
 C="$(nuevo_caso t8g)"; gates_basicos "${C}/local"
 mkdir -p "${C}/afuera"; maquina_bajada "${C}/afuera" "real" "${D1}" medido no_medido; gz "${C}/local/gates.log" "${C}/afuera/real/registros/gates.log.gz"
-ln -s "${C}/afuera/real" "${C}/buzon/maq-link"
+make_link "${C}/afuera/real" "${C}/buzon/maq-link"
 RC="$(contar "${C}" --json)"
 [ "${RC}" = "0" ] && [ "$(j "${C}" "d['metricas']['bloqueos']['maquinas']")" = "2" ] && [ "$(j "${C}" "d['cobertura']['carpetas_ilegibles']")" = "0" ] \
   && ok "T8g un enlace a una carpeta de máquina real cuenta como máquina" || mal "T8g rc=${RC} $(j "${C}" "d['cobertura']") maquinas=$(j "${C}" "d['metricas']['bloqueos']['maquinas']")"
 
 # ── T8h · un enlace ROTO no se puede afirmar qué es: carpeta ilegible, no «no está» ──────────────────
 # 🔴 falla si: tratar el enlace roto como archivo suelto → se saltea sin rastro.
-C="$(nuevo_caso t8h)"; gates_basicos "${C}/local"; ln -s "${C}/no-existe" "${C}/buzon/maq-roto"
+C="$(nuevo_caso t8h)"; gates_basicos "${C}/local"; make_link "${C}/no-existe" "${C}/buzon/maq-roto"
 RC="$(contar "${C}" --json)"
 [ "${RC}" = "0" ] && [ "$(j "${C}" "d['cobertura']['carpetas_ilegibles']")" = "1" ] \
   && ok "T8h un enlace roto en la carpeta bajada → 1 carpeta ilegible" || mal "T8h rc=${RC} $(j "${C}" "d['cobertura']")"
@@ -270,7 +272,7 @@ RC="$(contar "${C}" --json)"
 # ── T8j · un enlace que SÍ resuelve pero a un ARCHIVO se trata como archivo suelto ───────────────────
 # 🔴 falla si: dar por carpeta todo enlace que resuelve → el de nombre cualquiera sale ilegible; y sin mirar el alias,
 #    el de nombre de máquina esperada sale «no reportó».
-C="$(nuevo_caso t8j)"; gates_basicos "${C}/local"; echo "x" > "${C}/un-archivo"; ln -s "${C}/un-archivo" "${C}/buzon/maq-x"
+C="$(nuevo_caso t8j)"; gates_basicos "${C}/local"; echo "x" > "${C}/un-archivo"; make_link "${C}/un-archivo" "${C}/buzon/maq-x" file
 RC="$(contar "${C}" --json)"
 [ "${RC}" = "0" ] && [ "$(j "${C}" "d['cobertura']['carpetas_ilegibles']")" = "0" ] \
   && ok "T8j un enlace a un archivo con nombre cualquiera no es máquina ni carpeta ilegible" || mal "T8j sin alias: rc=${RC} $(j "${C}" "d['cobertura']")"
@@ -280,14 +282,14 @@ p, al = sys.argv[1:3]; d = json.load(open(p))
 d['reducer']['expected_machines'] = [{'alias': al, 'from': '2026-09-01'}]
 json.dump(d, open(p, 'w'))
 PY
-ln -s "${C}/un-archivo" "${C}/buzon/maq-esperada"
+make_link "${C}/un-archivo" "${C}/buzon/maq-esperada" file
 RC="$(contar "${C}" --json)"
 [ "${RC}" = "0" ] && [ "$(j "${C}" "d['cobertura']['carpetas_ilegibles']")" = "1" ] \
   && ok "T8j un enlace a un archivo con nombre de máquina esperada → 1 carpeta ilegible" || mal "T8j con alias: rc=${RC} $(j "${C}" "d['cobertura']")"
 
 # ── T8k · lo que no tiene forma de nombre de máquina se ignora entero (el .DS_Store del Finder, una carpeta a mano) ──
 # 🔴 falla si: sin el filtro de forma, el enlace roto oculto y la carpeta con registros/ roto suman ilegibles falsos.
-C="$(nuevo_caso t8k)"; gates_basicos "${C}/local"; echo "x" > "${C}/buzon/.DS_Store"; ln -s "${C}/no-existe" "${C}/buzon/.roto-oculto"
+C="$(nuevo_caso t8k)"; gates_basicos "${C}/local"; echo "x" > "${C}/buzon/.DS_Store"; make_link "${C}/no-existe" "${C}/buzon/.roto-oculto"
 mkdir -p "${C}/buzon/Maq-MAYUS"; echo "no soy carpeta" > "${C}/buzon/Maq-MAYUS/registros"
 maquina_bajada "${C}/buzon" "Con Espacio" "${D1}" medido medido; gz "${C}/local/gates.log" "${C}/buzon/Con Espacio/registros/gates.log.gz"
 RC="$(contar "${C}" --json)"
@@ -419,7 +421,7 @@ RC="$(juntar_js "${C}" '{"hoy":"ayer"}')"
 # ── T8w · el texto de cobertura en plural y la frase de líneas ilegibles, singular y plural ───────────
 # 🔴 falla si: plural o singular fijos → «2 carpeta de registros ilegible», «atrasada: a, b», «1 líneas ilegibles».
 C="$(nuevo_caso t8w)"; gates_basicos "${C}/local"; printf '%s\n' 'roto' 'roto' >> "${C}/local/gates.log"
-ln -s "${C}/no-existe" "${C}/buzon/maq-roto1"; ln -s "${C}/no-existe" "${C}/buzon/maq-roto2"
+make_link "${C}/no-existe" "${C}/buzon/maq-roto1"; make_link "${C}/no-existe" "${C}/buzon/maq-roto2"
 maquina_bajada "${C}/buzon" "maq-vieja1" "2026-09-01" medido medido; maquina_bajada "${C}/buzon" "maq-vieja2" "2026-09-02" medido medido
 RC="$(juntar_js "${C}" '{}')"
 [ "${RC}" = "0" ] && grep -q '· 2 carpetas de registros ilegibles' "${C}/out" && grep -q '· atrasadas: maq-' "${C}/out" && grep -q '· 2 líneas ilegibles en los registros' "${C}/out" \

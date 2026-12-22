@@ -524,6 +524,9 @@ fi
 #    sesión cambia lo que el freno decide o deja de escribirse el renglón sin ella.
 SES_LAB="$TMP/ses"; rm -rf "$SES_LAB"; mkdir -p "$SES_LAB/bin"
 printf '#!/bin/sh\necho "[]"\n' > "$SES_LAB/bin/az"; chmod +x "$SES_LAB/bin/az"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$SES_LAB/bin/az" || no "T16 no pude armar el az de mentira"   # en Windows, Node lanza sólo un .exe
+# este proceso con el número que ve node: en el bash de Git, `$$` es un número propio que Windows no conoce
+SES_PID="$(cat "/proc/$$/winpid" 2>/dev/null || echo "$$")"
 # un repo con `origin` y un commit sin empujar que nombra un archivo
 SES_PUSH="$SES_LAB/push"; git init -q --bare -b main "$SES_LAB/origen.git"; git init -q -b main "$SES_PUSH"
 echo a > "$SES_PUSH/a.txt"; git -C "$SES_PUSH" add -A; git -C "$SES_PUSH" -c user.email=a@a -c user.name=a commit -q -m a
@@ -563,7 +566,7 @@ ses_correr(){ # $1 sesión  $2 ruta  $3 comando  $4 carpeta  $5 variables
   mundo
   mkdir -p "$CASA/.claude/sessions"
   node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({pid:Number(process.argv[2]),sessionId:"busy-1",name:"S1",nameSource:"user",status:"busy",statusUpdatedAt:Date.now(),cwd:process.argv[3]}))' \
-    "$CASA/.claude/sessions/busy-1.json" "$$" "$SES_LAB"
+    "$CASA/.claude/sessions/busy-1.json" "$SES_PID" "$SES_LAB"
   ev="$(node -e 'const e={tool_name:"Bash",cwd:process.argv[3],tool_input:{command:process.argv[2]}};if(process.argv[1])e.session_id=process.argv[1];process.stdout.write(JSON.stringify(e))' "$1" "$3" "$4")"
   # shellcheck disable=SC2086
   case "$2" in
