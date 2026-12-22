@@ -289,7 +289,8 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
     // comando trae sólo escapado se lee como en los demás, donde `\.*` no empieza con `.`. En PowerShell, donde esa barra
     // separa carpetas, `.*` tampoco nombra `..`
     const sinEscape = (p) => new RegExp(`(?:^|[\\s/'"=])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(String(cmd));
-    const soloEscapado = (p) => process.platform === 'win32' && String(cmd).includes(`\\${p}`) && !sinEscape(p);
+    // con comillas o llaves en el comando, el tramo puede llegar sin escape por otro camino (`"."*`, `{\.*,.*}`): no cuenta
+    const soloEscapado = (p) => process.platform === 'win32' && !/["'{}]/.test(String(cmd)) && String(cmd).includes(`\\${p}`) && !sinEscape(p);
     const nombraPadre = (p) => /^\./.test(p) && /[*?[]/.test(p) && !soloEscapado(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
     const P = process.platform === 'win32' ? path.win32 : path;
     // un `..` después del comodín sube desde donde el comodín cayó (un enlace: `l?/../x` sube desde el destino del enlace)

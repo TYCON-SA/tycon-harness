@@ -1181,10 +1181,13 @@ function borraEjecucionAbierta(event) {
       // una carpeta que no existe (en Windows, la lectura de bash de `C:\x\repo` es `C:xrepo`): git no entra y no poda,
       // salvo que el comando la cree adentro de un repo. Se mira la de más arriba que existe; sin repo, no se poda nada.
       // Con otro tramo en el comando (`mkdir -p X && …`, `ln -s <repo> X; …`), la carpeta puede aparecer y ser un repo:
-      // ahí no se saltea. Tampoco con algo que el shell expande y el freno no (`rep?`, `rep[o]`, `~otro/repo`)
+      // ahí no se saltea. Tampoco con algo que el shell expande y el freno no (`rep?`, `rep[o]`, `~otro/repo`), con un `..`
+      // (git lo sigue después de cruzar un enlace) ni, en Windows, con una ruta sin letra de unidad (un montaje de Git Bash
+      // como `/tmp` es otra carpeta para git que para el freno)
       let arriba = dir;
       while (!fs.existsSync(arriba) && path.dirname(arriba) !== arriba) arriba = path.dirname(arriba);
-      const solo = !/[;&|\n(`]|\$\(/.test(String(cmd).trim()) && !/[*?[{$]|^~/.test(lb);
+      const solo = !/[;&|\n(`]|\$\(/.test(String(cmd).trim()) && !/[*?[{$]|^~|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(lb)
+        && (process.platform !== 'win32' || /^[A-Za-z]:/.test(lb));
       if (arriba !== dir && solo && !require('./bash-gate-expansions.js').dentroDeUnRepo(arriba)) continue;
       const r = lasQuePoda(arriba);
       if (!r.ok) motivos.push(r.motivo);

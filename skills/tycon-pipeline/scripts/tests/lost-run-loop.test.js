@@ -529,6 +529,17 @@ test('T17 WorktreePrune_ConEjecucionAbiertaEnLaLista_Frena @story-8.318 @ac-14 �
     const x = E.consola('s-t17', cmd, E.base);
     assert.ok(frena(x), `${cmd}: ${x.out}`);
   }
+  // un `..` después de un enlace: git lo sigue desde el destino del enlace (`enlace/..` es la carpeta del repo), aunque
+  // por texto la ruta caiga en una carpeta que no existe
+  const fuera = path.join(E.base, 'fuera');
+  fs.mkdirSync(path.join(E.base, 'hermana'), { recursive: true });
+  fs.mkdirSync(fuera, { recursive: true });
+  let conEnlace = true;
+  try { fs.symlinkSync(path.join(E.base, 'hermana'), path.join(fuera, 'enlace'), 'dir'); } catch { conEnlace = false; }
+  if (conEnlace) {
+    const x = E.consola('s-t17', 'git -C enlace/../repo worktree prune', fuera);
+    assert.ok(frena(x), x.out);
+  }
   // sin ninguna carpeta así (la ejecución ya cerrada), pasa
   E.or.cerrar({ sid: 's-otra', sesion: 's-otra', home: E.home, motivo: 'prueba' });
   const p = E.consola('s-t17', 'git worktree prune', E.repo);

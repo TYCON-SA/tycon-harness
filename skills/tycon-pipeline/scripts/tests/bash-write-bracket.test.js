@@ -325,7 +325,8 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
 // T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere
 // 🔴 Falla con: en Windows, leer `.oculta/\.*` como `.oculta/.*` (la ruta resuelta pierde la barra del escape): el `.*`
 //    nombra `..`, sube hasta la raíz y frena por el estado del pipeline, cosa que en los demás no pasa. También con dejar
-//    de leer el `.*` sin escape, solo o en el mismo comando que uno escapado, como un comodín que puede subir.
+//    de leer el `.*` sin escape, solo o en el mismo comando que uno escapado (también entre comillas o en llaves), como un
+//    comodín que puede subir.
 test('T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere', () => {
   const c = corral();
   const estado = /ESTADO DEL PIPELINE/;
@@ -333,7 +334,9 @@ test('T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere', () => {
   fs.mkdirSync(path.join(c.home, '.claude', '.tycon-pipeline'), { recursive: true });
   const escapado = correr(c, 'cp README nueva/\\.*');
   assert.strictEqual(escapado.salida, 0, `\\.* se lee igual en todas: ${escapado.stderr}`);
-  for (const cmd of ['cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x']) {
+  // también con el mismo tramo sin escape por otro camino: entre comillas o adentro de llaves
+  for (const cmd of ['cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x', 'cp README nueva/\\.* nueva/"."*',
+    "cp README nueva/\\.* nueva/.''*", 'cp README nueva/{\\.*,.*}']) {
     const r = correr(c, cmd);
     assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);
     assert.match(r.stderr, estado, cmd);
