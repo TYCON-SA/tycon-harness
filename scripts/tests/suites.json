@@ -5642,6 +5642,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2101: la corrida parcial de Windows (windows-nightly.yml, reconocida por la ruta de su flujo) no cuenta entre las comprobaciones del pedido, ni para el cuidador, ni para pr-wait --ci, ni para el aviso de listos; un rojo del pedido sigue contando y lo que no se leyó nunca es verde. GitHub de mentira.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-windows-partial.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El candado de las plataformas (scripts/ci/check-core-neutrality.js) y la mudanza de lo que sólo es de Azure DevOps: los dos guiones corren desde su conector y frenan sin el freno de la plataforma; el candado frena un comando o una dirección nueva en el núcleo, un techo que sube y una señal en un archivo exceptuado por horas; la lista con archivo, techo y motivo; y los despliegues y las llaves de integración con la foto de antes.",
       "raiz": "arnes",
       "ruta": "tests/platform-neutrality.test.js",
