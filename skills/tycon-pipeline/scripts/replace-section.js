@@ -141,12 +141,16 @@ function main() {
 
   // La ruta real se vuelve a mirar justo antes de escribir (un enlace puesto mientras corrían los frenos la sacaría de
   // las raíces), y se abre sin seguir un enlace en el último tramo (O_NOFOLLOW, donde el sistema lo tiene).
+  // Se abre sin truncar y se vacía después: en Windows, truncar al abrir sin crear (O_TRUNC sin O_CREAT) da EINVAL.
   if (!dentroDeLasRaices(real(abs))) salir(`${abs} cambió de lugar mientras corrían los frenos del Edit (ahora es ${real(abs) || 'ilegible'}); no escribí nada.`);
   const nofollow = fs.constants.O_NOFOLLOW || 0;
   let fd;
-  try { fd = fs.openSync(abs, fs.constants.O_WRONLY | fs.constants.O_TRUNC | nofollow); }
+  try { fd = fs.openSync(abs, fs.constants.O_WRONLY | nofollow); }
   catch (e) { salir(`no pude abrir ${abs} para escribir (${e.code || e.message}); no escribí nada.`); }
-  try { fs.writeSync(fd, resultado, 0, 'utf8'); } finally { fs.closeSync(fd); }
+  try {
+    try { fs.ftruncateSync(fd, 0); } catch (e) { salir(`no pude vaciar ${abs} antes de escribir (${e.code || e.message}); no escribí nada.`); }
+    fs.writeSync(fd, resultado, 0, 'utf8');
+  } finally { fs.closeSync(fd); }
 
   const post = cadena('post-edit', { ...evento, hook_event_name: 'PostToolUse', tool_response: { filePath: abs, success: true } });
   if (post.stdout) process.stdout.write(post.stdout);
