@@ -10,9 +10,10 @@
         {
           "id": "regla-vencida-avisa-con-su-ficha-y-quien-decide",
           "type": "must-emit",
-          "__doc": "Una regla en sombra que venció el 31/12 y el reloj en el 2/1: el aviso dice que venció, que sigue en sombra, lo que habría frenado y quién decide entre frenar, retirar o prorrogar. ROJO PREVIO: la fecha de salida pasaba sin que nadie lo viera y la regla quedaba en sombra para siempre.",
+          "__doc": "Una regla en sombra que venció el 31/12, el reloj en el 2/1 y una máquina con historial de frenos (otro freno, nada de esta regla): el aviso dice que venció, que sigue en sombra, lo que habría frenado y quién decide entre frenar, retirar o prorrogar. ROJO PREVIO: la fecha de salida pasaba sin que nadie lo viera y la regla quedaba en sombra para siempre.",
           "setup": [
-            "mkdir -p arbol && printf '%s' '{\"version\":1,\"public\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"pub\"},\"profile\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"prof\"},\"operations\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"ops\"},\"shadow\":{\"rules\":[{\"guard\":\"freno-de-ejemplo\",\"rule\":\"regla-x\",\"from\":\"2026-12-01\",\"until\":\"2026-12-31\",\"decides\":\"la persona de ejemplo\",\"why\":\"una regla nueva\"}]}}' > arbol/team-repos.json"
+            "mkdir -p arbol && printf '%s' '{\"version\":1,\"public\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"pub\"},\"profile\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"prof\"},\"operations\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"ops\"},\"shadow\":{\"rules\":[{\"guard\":\"freno-de-ejemplo\",\"rule\":\"regla-x\",\"from\":\"2026-12-01\",\"until\":\"2026-12-31\",\"decides\":\"la persona de ejemplo\",\"why\":\"una regla nueva\"}]}}' > arbol/team-repos.json",
+            "mkdir -p \"$SANDBOX_HOME/.claude/.tycon-pipeline\" && printf '%s\\n' '{\"ts\":\"2026-12-20T10:00:00.000Z\",\"freno\":\"otro-freno\",\"regla\":\"otra\",\"veredicto\":\"bloqueo\",\"sha256\":null,\"sesion\":\"s1\"}' > \"$SANDBOX_HOME/.claude/.tycon-pipeline/frenos.jsonl\""
           ],
           "stdin": {
             "source": "startup"
@@ -27,6 +28,24 @@
               "habría frenado 0 veces en 0 sesiones desde el 2026-12-01",
               "decide la persona de ejemplo: frenar, retirar o prorrogar una vez"
             ]
+          }
+        },
+        {
+          "id": "maquina-sin-historial-calla-aunque-la-regla-haya-vencido",
+          "type": "must-stay-quiet",
+          "__doc": "La misma regla vencida y el mismo reloj, en una máquina sin registro de frenos (una instalación nueva): el arranque no dice nada. No hay ninguna medición que mostrar, y «habría frenado 0 veces» se leería como medido; decide quien tiene los números. ROJO PREVIO: el 22/12 el aviso de una regla del código que vencía el 25/12 habló en la máquina limpia de la CI y puso en rojo el arranque callado de clean-machine en todos los pedidos (T-1944).",
+          "setup": [
+            "mkdir -p arbol && printf '%s' '{\"version\":1,\"public\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"pub\"},\"profile\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"prof\"},\"operations\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"ops\"},\"shadow\":{\"rules\":[{\"guard\":\"freno-de-ejemplo\",\"rule\":\"regla-x\",\"from\":\"2026-12-01\",\"until\":\"2026-12-31\",\"decides\":\"la persona de ejemplo\",\"why\":\"una regla nueva\"}]}}' > arbol/team-repos.json"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_SHADOW_NOTICE_TREE": "${FIXTURE}/arbol",
+            "TYCON_SHADOW_NOTICE_NOW": "2027-01-02T12:00:00Z"
+          },
+          "expect": {
+            "exit": 0
           }
         },
         {
