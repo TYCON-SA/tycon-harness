@@ -23,7 +23,7 @@ const TOPE_MS = 4000;
 function literal(rel, ancla) {
   // el freno de escrituras está partido: su texto es el despachador y sus partes (lib/bash-gate-*.js)
   const texto = path.basename(rel) === 'on-bash-write-gate.js'
-    ? require(path.join(RAIZ, 'scripts', 'ci', 'control-size.js')).textoDelFreno(path.join(RAIZ, rel))
+    ? require('./lib/bash-gate-text.js').bashGateText(path.join(RAIZ, rel))
     : fs.readFileSync(path.join(RAIZ, rel), 'utf8');
   const i = texto.indexOf(ancla);
   assert.ok(i >= 0, `${rel}: no encontré «${ancla}»`);

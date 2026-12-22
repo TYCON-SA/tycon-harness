@@ -85,6 +85,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"   # negar de verdad la escritura, también en Windows
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
@@ -94,7 +95,8 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 NO_MEDIDOS=0
 no_medido() { echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
 T_INICIO=$(date +%s)
-BASE="$(mktemp -d)"
+# en Windows, `C:/…`: la forma en que git guarda y contesta el origin que esta suite compara
+BASE="$(native_path "$(mktemp -d)")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-repoint || exit 1
 # u+rwx (no sólo u+w): una carpeta que una prueba dejó en `chmod 000` también se puede recorrer y borrar
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
@@ -107,7 +109,8 @@ estado() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1
 # estado_set '<sentencias js sobre d>'  — edita el estado a mano (sólo las pruebas lo hacen)
 estado_set() { node -e 'const fs=require("fs"),p=process.argv[1];const d=JSON.parse(fs.readFileSync(p,"utf8"));(new Function("d",process.argv[2]))(d);fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n")' "$(ESTADO)" "$1"; }
 fuente() { estado "(d.sources.find((s)=>s.name==='$1')||{})['$2']"; }
-doctor_json() { node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
+# (el bash de Git toma el `/…/` de una expresión regular por una ruta y se la cambia a node: el argumento va tal cual)
+doctor_json() { MSYS2_ARG_CONV_EXCL='*' node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
 head_de() { harness_lab_git "$1" rev-parse HEAD; }
 sk() { harness_lab_git "$LAB_SKILLS" "$@"; }          # git en el clon viejo de agent-skills
 origen_de() { harness_lab_git "$1" remote get-url origin; }
@@ -205,6 +208,8 @@ cat > "$BASE/blind-bin/git" <<EOF
 # LAB_GIT_ARM, recién empieza a fallar DESPUÉS de una llamada que calza con ese patrón (la deja pasar y prende la marca
 # LAB_GIT_ARMED): así falla una lectura que el comando repite, sólo a partir de cierto paso
 all=" \$* "
+# node le pasa a git la carpeta con la barra de Windows, y los patrones están escritos con la otra
+case "\$all" in *\\\\*) all="\$(printf '%s' "\$all" | tr '\\\\' '/')" ;; esac
 if [ -n "\${LAB_GIT_ARM:-}" ]; then
   case "\$all" in \$LAB_GIT_ARM) : > "\$LAB_GIT_ARMED"; exec "$LAB_REAL_GIT" "\$@" ;; esac
   [ -f "\$LAB_GIT_ARMED" ] || exec "$LAB_REAL_GIT" "\$@"
@@ -223,11 +228,14 @@ fi
 exec "$LAB_REAL_GIT" "\$@"
 EOF
 chmod +x "$BASE/blind-bin/git"
-blind_git() { local pats="$1"; shift; PATH="$BASE/blind-bin:$PATH" LAB_GIT_FAIL="$pats" "$@"; }
+# en Windows Node sólo lanza un `.exe`: sin él, el git de laboratorio no se usa y el arnés llama al de verdad
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/blind-bin/git" || mal "no pude armar el git de laboratorio"
+BLIND_PATH="$(bash_path "$BASE/blind-bin")"
+blind_git() { local pats="$1"; shift; PATH="$BLIND_PATH:$PATH" LAB_GIT_FAIL="$pats" "$@"; }
 # blind_git_after '<patrón que arma>' '<patrones>' <comando…>  — igual, pero falla recién después de la llamada que arma
 # blind_git_once '<patrones>' <comando…>  — igual, pero sólo falla la primera llamada que calza
-blind_git_once() { local pats="$1"; shift; rm -f "$BASE/blind-bin/once"; PATH="$BASE/blind-bin:$PATH" LAB_GIT_ONCE="$BASE/blind-bin/once" LAB_GIT_FAIL="$pats" "$@"; }
-blind_git_after() { local arm="$1" pats="$2"; shift 2; rm -f "$BASE/blind-bin/armed"; PATH="$BASE/blind-bin:$PATH" LAB_GIT_ARM="$arm" LAB_GIT_ARMED="$BASE/blind-bin/armed" LAB_GIT_FAIL="$pats" "$@"; }
+blind_git_once() { local pats="$1"; shift; rm -f "$BASE/blind-bin/once"; PATH="$BLIND_PATH:$PATH" LAB_GIT_ONCE="$BASE/blind-bin/once" LAB_GIT_FAIL="$pats" "$@"; }
+blind_git_after() { local arm="$1" pats="$2"; shift 2; rm -f "$BASE/blind-bin/armed"; PATH="$BLIND_PATH:$PATH" LAB_GIT_ARM="$arm" LAB_GIT_ARMED="$BASE/blind-bin/armed" LAB_GIT_FAIL="$pats" "$@"; }
 
 # ═══ T32 · Repoint_FastForward_NothingMovesOnDisk_StateUpdated_Idempotent ════════════════════════════════════════════
 if corre T32; then
@@ -467,21 +475,21 @@ if corre T33; then
     && ok "T33 sin red: no se movió nada, el aviso dice «sin red» y la causa queda como pasajera" || mal "T33 sin red: rc $RC, blocked $(estado 'd.repoint.blocked'), aviso $(estado 'd.notice') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -4)"
   harness_lab_git "$LAB_TREE" remote set-url origin "$URL_BUENA"; estado_set "d.sources.find((s)=>s.name==='harness').url='$URL_BUENA'"
   # (f) un fallo a mitad de camino (la carpeta del clon no deja escribir): vuelve a como estaba y lo dice
-  if [ "$(id -u)" != 0 ]; then
-    chmod 555 "$LAB_SKILLS"
+  if node "$NO_ACCESS" frenan; then
+    node "$NO_ACCESS" sin-escritura "$LAB_SKILLS"
     foto "$BASE/t33/antes"
     SALIDA="$(con_llave harness update 2>&1)"; RC=$?
     COPIAS="$(copias_de repoint)"
     con_llave harness startup >/dev/null 2>&1   # el arranque siguiente reintenta (es pasajero) y vuelve a fallar
     COPIAS2="$(copias_de repoint)"
-    chmod 755 "$LAB_SKILLS"
+    node "$NO_ACCESS" devolver "$LAB_SKILLS" 755
     foto "$BASE/t33/despues"
     [ "$RC" = 2 ] && igual "$BASE/t33/antes" "$BASE/t33/despues" && [ "$(estado 'd.repoint.pending')" = null ] && [ "$(estado 'd.repoint.applied')" = null ] \
       && ok "T33 un fallo a mitad de camino (no se puede escribir en el clon): la máquina vuelve a como estaba y lo dice" || mal "T33 fallo a mitad de camino: rc $RC, repoint $(estado 'd.repoint') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -8): $SALIDA"
     [ "$(estado 'd.repoint.blocked.transient')" = true ] && [ "$COPIAS" = 1 ] && [ "$COPIAS2" = 1 ] \
       && ok "T33 …es pasajero (un archivo tomado por otro programa): se reintenta en el arranque siguiente, sin ir gastando copias de seguridad" || mal "T33 fallo a mitad de camino: pasajero=$(estado 'd.repoint.blocked.transient'), copias $COPIAS → $COPIAS2"
   else
-    echo "  ⏭   — T33 NO MEDIDO: «un fallo a mitad de camino» (corre como root: no hay permiso que negar)"
+    no_medido T33 "«un fallo a mitad de camino»: los permisos no frenan acá (root, o un administrador de Windows con el privilegio de respaldo)"
   fi
   # (g) historia sin unir: el repo viejo recibió un commit DESPUÉS de la unión y el clon lo bajó
   harness_lab_publish skills "un commit en el repo viejo, después de la unión"
@@ -565,8 +573,8 @@ fi
 if corre LINK; then
   lab_team "$BASE/link" toy || mal "LINK no pude armar la máquina"
   OTRA="$LAB/clones/skills-in-another-folder"
-  mv "$LAB_SKILLS" "$OTRA" && ln -s "$OTRA" "$LAB_SKILLS" || mal "LINK no pude mover el clon viejo"
-  rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; ln -s "$OTRA/skills" "$LAB_HOME/.claude/skills"; ln -s "$OTRA/agents" "$LAB_HOME/.claude/agents"
+  mv "$LAB_SKILLS" "$OTRA" && make_link "$OTRA" "$LAB_SKILLS" || mal "LINK no pude mover el clon viejo"
+  rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; make_link "$OTRA/skills" "$LAB_HOME/.claude/skills"; make_link "$OTRA/agents" "$LAB_HOME/.claude/agents"
   harness install --yes >/dev/null 2>&1 && harness_lab_cut && harness update >/dev/null 2>&1 || mal "LINK la máquina no quedó instalada después del corte"
   foto "$BASE/link/antes"; foto_estado "$BASE/link/antes.estado"
   CANON="$LAB_TREE/scripts/lib/canonical-path.js"
@@ -888,7 +896,7 @@ if corre STATE; then
   harness_lab_cut && harness_lab_pull_tree || mal "STATE el corte falló"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
   harness_lab_git "$LAB_HOME/.claude" clone -q "$LAB_REMOTE_UNIFIED" "$LAB_SKILLS" || mal "STATE no pude clonar agent-skills desde el repo unificado"
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
+  make_link "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
   harness install --yes >/dev/null 2>&1 || mal "STATE install falló"
   [ "$(fuente agent_skills url)" = "$LAB_REMOTE_UNIFIED" ] && [ "$(estado 'd.repoint')" = null ] || mal "STATE precondición: fuente $(fuente agent_skills url), repoint $(estado 'd.repoint')"
   # --dry-run no deja nada grabado
@@ -1051,8 +1059,8 @@ if corre REDETECT; then
   # el clon pasa a vivir detrás de una carpeta que no se deja mirar (la carpeta queda sin permisos)
   LEJOS="$LAB/far"; mkdir -p "$LEJOS"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"
-  mv "$LAB_SKILLS" "$LEJOS/agent-skills" && ln -s "$LEJOS/agent-skills" "$LAB_SKILLS" || mal "REDETECT no pude mover el clon de skills"
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
+  mv "$LAB_SKILLS" "$LEJOS/agent-skills" && make_link "$LEJOS/agent-skills" "$LAB_SKILLS" || mal "REDETECT no pude mover el clon de skills"
+  make_link "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
   chmod 000 "$LEJOS"
   if node -e 'require("fs").realpathSync(process.argv[1])' "$LAB_SKILLS" >/dev/null 2>&1; then
     chmod 755 "$LEJOS"
@@ -1081,7 +1089,7 @@ if corre REDETECT; then
   maquina "$BASE/redetect2" || mal "REDETECT no pude armar la segunda máquina"
   LEJOS="$LAB/far"; mkdir -p "$LEJOS/agent-skills"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
-  ln -s "$LAB_TREE" "$LAB_SKILLS"; ln -s "$LAB_TREE/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_TREE/agents" "$LAB_HOME/.claude/agents"
+  make_link "$LAB_TREE" "$LAB_SKILLS"; make_link "$LAB_TREE/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_TREE/agents" "$LAB_HOME/.claude/agents"
   estado_set "d.sources.find((s)=>s.name==='agent_skills').dir='$LEJOS/agent-skills'"
   chmod 000 "$LEJOS"
   if node -e 'require("fs").realpathSync(process.argv[1])' "$LEJOS/agent-skills" >/dev/null 2>&1; then
@@ -1112,7 +1120,7 @@ if corre IDENTITY; then
   identity_case() {
     local tag="$1" other="$2" what="$3"
     rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
-    ln -s "$other" "$LAB_SKILLS"; ln -s "$other/skills" "$LAB_HOME/.claude/skills"; ln -s "$other/agents" "$LAB_HOME/.claude/agents"
+    make_link "$other" "$LAB_SKILLS"; make_link "$other/skills" "$LAB_HOME/.claude/skills"; make_link "$other/agents" "$LAB_HOME/.claude/agents"
     foto_arbol "$BASE/identity/$tag-antes"
     SALIDA="$(blind_git '* rev-parse --git-common-dir *' harness startup 2>&1)"; RC=$?
     foto_arbol "$BASE/identity/$tag-despues"
@@ -1320,7 +1328,7 @@ if corre CONTAINS; then
   harness_lab_git "$LAB_AUTHOR_TREE" merge -q --no-ff -m "unión: entra el PR tardío del repo viejo" FETCH_HEAD
   harness_lab_git "$LAB_AUTHOR_TREE" push -q origin main
   foto "$BASE/contains/antes"
-  SALIDA="$(blind_git '* -C */clones/harness merge-base *' con_llave harness update 2>&1)"; RC=$?
+  SALIDA="$(blind_git '* -C *[/\\]clones[/\\]harness merge-base *' con_llave harness update 2>&1)"; RC=$?
   foto "$BASE/contains/despues"
   [ "$RC" = 2 ] && igual "$BASE/contains/antes" "$BASE/contains/despues" && [ "$(head_de "$LAB_TREE")" = "$LAB_COMMIT_UNION" ] \
     && ok "CONTAINS sin poder comparar, update a mano sale 2 y no mueve ninguna fuente" || mal "CONTAINS (rc $RC): arnés $(head_de "$LAB_TREE") · $(diff "$BASE/contains/antes" "$BASE/contains/despues" | head -6): $SALIDA"

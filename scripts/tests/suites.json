@@ -288,10 +288,11 @@
       "requiere": []
     },
     {
-      "__nota": "el tamaño de los controles (scripts/ci/control-size.js): el orden por tamaño, la cuenta de subcomandos y de quién llama, el aviso por tamaño y por recorrido del freno (con el tope leído del freno real), el rango y lo que no se puede leer. Árboles de juguete con su propio git; sin red.",
+      "__nota": "el censo del arnés (scripts/ci/growth-census.js): cuenta líneas, copias, controles, ganchos y bibliotecas en el árbol real y sale en rojo si un contador pasa su techo (scripts/ci/growth-census.json). Lo demás, en árboles de juguete con su propio git; sin red.",
       "raiz": "arnes",
-      "ruta": "tests/control-size.test.js",
-      "requiere": []
+      "ruta": "tests/growth-census.test.js",
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "el aviso del pedido cuando un archivo que los casos del banco copian a mano suma una dependencia que no copian (scripts/ci/bench-copied-deps.js): avisa con el caso y la dependencia, no avisa lo copiado, lo viejo ni lo de un try, y nunca frena. Árboles de juguete con su propio git; sin red.",

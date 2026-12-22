@@ -45,26 +45,24 @@
 #                          --root <root> --base <base> --tip <punta>: los casos, la línea de base y el corredor de la base
 #                          sobre los ganchos de la punta; un freno que se afloja pide la firma del dueño. Si la base todavía
 #                          no trae el guion (el pedido que lo introduce), no aplica y lo dice
-#   7c control-size        node scripts/ci/control-size.js (con --range <rango> si lo hay): el tamaño de cada control y lo
-#                          que recorre el freno de guiones. AVISA Y NUNCA FRENA: cada aviso sube como `::warning::` del
-#                          pedido, neutralizado; sin el guion o si falla, lo dice como aviso («no pude medir») y sigue
-#                          verde. Es la excepción declarada a «un paso que no pudo correr es rojo»: es un aviso
 #   7d bench-copied-deps   sólo con --range: node scripts/ci/bench-copied-deps.js --range <rango>: un archivo que los casos
 #                          del banco copian a mano y que el pedido le suma una dependencia que esos casos no copian (el
-#                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA, como control-size
+#                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA: cada aviso sube como
+#                          `::warning::` del pedido, neutralizado; sin el guion o si falla, lo dice como aviso («no pude
+#                          medir») y sigue verde. Es la excepción declarada a «un paso que no pudo correr es rojo»
 #   7e fix-reproduces     sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
 #                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
-#                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA, como
-#                          control-size: lo que no reproduce sube como `::warning::` del pedido
+#                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA:
+#                          lo que no reproduce sube como `::warning::` del pedido
 #   7f modeled-files       sólo con --range: node scripts/ci/modeled-files.js --range <rango>: el pedido toca un archivo
 #                          que describe un modelo formal de docs/signature-model/ (su lista: modeled-files.json, al lado
-#                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA, como control-size
+#                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA
 #   7g escape-expiry       sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
 #                          que apaga un control o una suite excluida no trae fecha y ficha, si ya venció, o si el rango
 #                          cierra su ficha con el escape puesto; a 14 días de vencer, `::warning::` del pedido
 #   7h quality-notice      sólo con --range: node scripts/metrics/quality-on-touch.js notice --range <rango>: el pedido toca
 #                          un archivo de las fichas de la calidad al tocar (T-1438 a T-1441) sin nombrarla, o cierra una
-#                          antes de su meta. AVISA Y NUNCA FRENA, como control-size; lo que no pudo leer dice «no medido»
+#                          antes de su meta. AVISA Y NUNCA FRENA; lo que no pudo leer dice «no medido»
 #   7i brake-windows-case sólo con --range: node scripts/ci/check-brake-windows-case.js --range <rango>: un freno de la
 #                          lista de ganchos que el pedido suma o cambia sin un caso del banco que corra en Windows con una
 #                          ruta del bash de Git (/c/…) es rojo, nombrando el freno (historia 10.25, T-1467)
@@ -311,8 +309,7 @@ run_step() {
     # y las verdes que dijeron lo que midieron (los renglones «     ℹ …» debajo de su ✅), con su nombre: una medida que se
     # acerca a su tope se ve antes de dar rojo (T-1739). Las demás verdes no suben
     [ "${name}" != portable-suites ] || awk '/^✅ /{ g = $0; next } /^     ℹ /{ if (g != "") { print g; g = "" } print; next } { g = "" }' "${log}" | ci_neutral | sed 's/^/     /'
-    # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
-    [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    # los avisos de estos pasos suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
@@ -828,26 +825,10 @@ bench_against_base() {
   node "${bab}" --root "${ROOT}" --base "${BASE_ARG}" --tip "${RANGE_TIP}" --out "${OUT}/bench-base" < /dev/null
 }
 
-# ── paso 7c · el tamaño de los controles ──────────────────────────────────────────────────────────────────────────────
-# Casos: scripts/tests/public-ci.test.sh (T2 de control-size) y scripts/tests/control-size.test.js
-# Avisa y nunca frena: un aviso nuevo se mide antes de volverlo freno. Por eso sale 0 aunque no pueda medir, y lo dice.
-control_size() {
-  local rc
-  if [ ! -f "${ROOT}/scripts/ci/control-size.js" ]; then echo "⚠️ control-size: no pude medir: falta scripts/ci/control-size.js"; return 0; fi
-  if ! command -v node >/dev/null 2>&1; then echo "⚠️ control-size: no pude medir: no encuentro node en el PATH"; return 0; fi
-  if [ "${WITH_RANGE}" -eq 1 ]; then
-    node "${ROOT}/scripts/ci/control-size.js" --root "${ROOT}" --range "${RANGE}" < /dev/null; rc=$?
-  else
-    node "${ROOT}/scripts/ci/control-size.js" --root "${ROOT}" < /dev/null; rc=$?
-  fi
-  [ "${rc}" -eq 0 ] || echo "⚠️ control-size: no pude medir: el guion salió ${rc}"
-  return 0
-}
-
 # ── las dependencias de lo que el banco copia a mano (sólo con --range) ──────────────────────────────────────────
 # El banco de la base no corre en un pedido (corre en la cola): si el pedido le suma a un archivo que un caso copia a mano
 # una dependencia que el caso no copia, el pedido da verde y se cae en la cola. scripts/ci/bench-copied-deps.js lo avisa
-# acá, sin sumar trabajos. Casos: scripts/tests/bench-copied-deps.test.js. Avisa y nunca frena, como control-size.
+# acá, sin sumar trabajos. Casos: scripts/tests/bench-copied-deps.test.js. Avisa y nunca frena.
 bench_copied_deps() {
   local rc
   if [ ! -f "${ROOT}/scripts/ci/bench-copied-deps.js" ]; then echo "⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"; return 0; fi
@@ -860,8 +841,8 @@ bench_copied_deps() {
 # ── el arreglo reproduce su defecto (sólo con --range) ──────────────────────────────────────────────────────────────
 # Un arreglo prueba lo suyo si su prueba falla en la base y pasa con el cambio (T-513). Sólo mira los rangos con algún
 # commit cuyo asunto empieza con «fix»; corre únicamente las pruebas que el cambio toca, de a una, en copias temporales.
-# Casos: scripts/tests/fails-on-base.test.js y scripts/tests/public-ci.test.sh (T25). Avisa y nunca frena, como
-# control-size: se mide unas semanas antes de decidir si frena.
+# Casos: scripts/tests/fails-on-base.test.js y scripts/tests/public-ci.test.sh (T25). Avisa y nunca frena:
+# se mide unas semanas antes de decidir si frena.
 fix_reproduces() {
   local rc subjects out="${WORK}/fix-reproduces.txt"
   # primero si aplica: un pedido que no es un arreglo no avisa nada
@@ -882,7 +863,7 @@ fix_reproduces() {
 # ── los archivos que describe un modelo formal (sólo con --range) ─────────────────────────────────────────────────
 # Los modelos TLA+ de docs/signature-model/ no leen el código: si el pedido toca un archivo que uno describe, el modelo
 # puede seguir diciendo «se cumple» sobre algo que cambió. scripts/ci/modeled-files.js lo avisa con la lista que vive al
-# lado de los modelos. Casos: scripts/tests/modeled-files.test.js. Avisa y nunca frena, como control-size.
+# lado de los modelos. Casos: scripts/tests/modeled-files.test.js. Avisa y nunca frena.
 modeled_files() {
   local rc
   if [ ! -f "${ROOT}/scripts/ci/modeled-files.js" ]; then echo "⚠️ modeled-files: no pude medir: falta scripts/ci/modeled-files.js"; return 0; fi
@@ -896,7 +877,7 @@ modeled_files() {
 # Cuatro números del arnés tienen ficha y meta (scripts/metrics/quality-on-touch.json): el pedido que toca uno de sus
 # archivos sin nombrar la ficha, o que la cierra antes de llegar a la meta, recibe un aviso. El guion escribe sus
 # renglones con «⚠️ quality-notice: » y sale 0 siempre; el «::warning::» lo pone run_step. Casos:
-# scripts/tests/quality-on-touch.test.js y T9 de scripts/tests/public-ci.test.sh. Avisa y nunca frena, como control-size.
+# scripts/tests/quality-on-touch.test.js y T9 de scripts/tests/public-ci.test.sh. Avisa y nunca frena.
 quality_notice() {
   local rc
   if [ ! -f "${ROOT}/scripts/metrics/quality-on-touch.js" ]; then echo "⚠️ quality-notice: no medido: falta scripts/metrics/quality-on-touch.js"; return 0; fi
@@ -983,7 +964,6 @@ wants portable-suites && run_step portable-suites file scripts/tests/portable-su
 wants agent-skills-suites && run_step agent-skills-suites own scripts/tests/suites.json "bash node" agent_skills_suites
 wants controls-bench && run_step controls-bench own scripts/controls-bench/runner.js "node" controls_bench
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base
-wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
 [ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
 [ "${WITH_RANGE}" -eq 0 ] || ! wants modeled-files || run_step modeled-files own "" "" modeled_files

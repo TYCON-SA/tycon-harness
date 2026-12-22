@@ -492,10 +492,12 @@ test('SuitesWeights_PrSetHasTheConfirmedSuiteCap', () => {
   // repartía por peso: fila 111); con menos de 3 mediciones, el peso. El techo, 1110 s: lo más que deja reintentar con
   // el doble dentro de un trabajo de 40 min ((2400 − 180) / 2).
   assert.deepStrictEqual(measured, { runs: 10, scan: 60, last: 5, min: 3, max: 1110 });
-  // Los únicos topes propios de la validación: dos suites que corren solas y ahí tardan 1 y 3 s. Con el piso de 180 s
-  // cada una, el trabajo del banco no entra en sus 40 min (pr-suites-shards, T48). Un tope propio más es una decisión
-  // aparte, no un atajo para que una suite lenta deje de cortarse.
-  assert.deepStrictEqual(own, { 'clean-machine.test.sh': 60, 'instinct-executor.test.sh': 60 });
+  // Los únicos topes propios de la validación son cuatro, de suites que corren solas: con el tope de la regla, la suma no
+  // entra en los 40 min de su trabajo (pr-suites-shards, T48). Dos tardan ahí 1 y 3 s (el piso les daba 180); las dos
+  // partes del laboratorio de Windows, hasta 582 s (el doble de su peso les daba 1160 y 1200). Un tope propio más es una
+  // decisión aparte, no un atajo para que una suite lenta deje de cortarse.
+  assert.deepStrictEqual(own, { 'clean-machine.test.sh': 60, 'instinct-executor.test.sh': 60,
+    'windows-guided-lab.p1.test.js': 840, 'windows-guided-lab.p2.test.js': 840 });
   // Con pesos bajos (161 y 95 s), el tope cortaría sanas a harness-update y harness-doctor, que en el nocturno tardan
   // ~870 y ~275 s. Su tope tiene que pasar lo que tardan.
   const hu = partsWeight(pr.weights, 'harness-update');
