@@ -204,7 +204,7 @@ test('T13 CodeScanning_LaHoraLimite_EsUnaHora_YSinTiempoLoMarca — pasada la ho
 // pedido que ya tiene una vuelta más nueva sobre la misma punta. GitHub suma las dos en `statusCheckRollup.state`, y el
 // cuidador avisaba «comprobaciones en rojo» y «análisis de seguridad en failure» (#2251, #2226).
 const deVuelta = (id, creada, o = {}) => ({ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: creada,
-  checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: id, createdAt: creada, workflow: { name: 'public-ci' } } }, ...o });
+  checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: id, event: 'pull_request', createdAt: creada, workflow: { name: 'public-ci' } } }, ...o });
 const conRollup = (n, estado, controles) => nodo(n, controles, { commits: { nodes: [{ commit: { committedDate: '2026-12-04T23:14:00Z',
   statusCheckRollup: { state: estado, contexts: { totalCount: controles.length, nodes: controles } } } }] } });
 const BORRADOR = '2026-12-04T23:15:00Z';
@@ -215,6 +215,12 @@ test('T14 Ci_VueltaDelBorradorVieja_NoEsRojo — una vuelta más nueva del mismo
   // la nueva todavía corre (su public-ci no existe aún): no es rojo, es «corriendo»
   const corriendo = CR().deGraphql(conRollup(14, 'FAILURE', [viejo, deVuelta(2, LISTO, { name: 'Node 24 · checks' }), deVuelta(2, LISTO, { name: 'Node 24 · suites-1-of-5', status: 'IN_PROGRESS', conclusion: null })]));
   assert.strictEqual(corriendo.ciState, 'PENDING');
+  // la nueva terminó los trabajos que tiene y todavía no creó su public-ci: la vuelta sigue en curso, no es verde (T-2005)
+  const sinPublicCi = deVuelta(2, LISTO, { name: 'Node 24 · checks' });
+  Object.assign(sinPublicCi.checkSuite, { status: 'IN_PROGRESS', conclusion: null });
+  assert.strictEqual(CR().deGraphql(conRollup(14, 'FAILURE', [viejo, sinPublicCi])).ciState, 'PENDING');
+  // GitHub puede dar un control en null: no tira la lista
+  assert.strictEqual(CR().deGraphql(conRollup(14, 'FAILURE', [viejo, null, deVuelta(2, LISTO, { name: 'public-ci' })])).ciState, 'FAILURE');
   // la nueva terminó en verde: verde
   const verde = CR().deGraphql(conRollup(14, 'FAILURE', [viejo, deVuelta(2, LISTO, { name: 'Node 24 · checks' }), deVuelta(2, LISTO, { name: 'public-ci' })]));
   assert.strictEqual(verde.ciState, 'SUCCESS');
@@ -232,8 +238,13 @@ test('T15 Ci_RojoDeLaVueltaNueva_SigueRojo — sin una vuelta más nueva, o con 
   assert.strictEqual(CR().deGraphql(conRollup(17, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }),
     deVuelta(2, LISTO, { name: 'Node 24 · checks', conclusion: 'FAILURE' })])).ciState, 'FAILURE');
   // otro flujo en rojo no lo tapa la vuelta nueva de este
-  assert.strictEqual(CR().deGraphql(conRollup(18, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'otro', conclusion: 'FAILURE', checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: 1, createdAt: BORRADOR, workflow: { name: 'otro-flujo' } } } }),
+  assert.strictEqual(CR().deGraphql(conRollup(18, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'otro', conclusion: 'FAILURE', checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: 1, event: 'pull_request', createdAt: BORRADOR, workflow: { name: 'otro-flujo' } } } }),
     deVuelta(2, LISTO, { name: 'public-ci' })])).ciState, 'FAILURE');
+  // de otro evento, o dos trabajos con el mismo nombre en la misma vuelta: el rojo no es viejo
+  const con = (id, creada, evento, o) => { const n = deVuelta(id, creada, o); n.checkSuite.workflowRun.event = evento; return n; };
+  assert.strictEqual(CR().deGraphql(conRollup(20, 'FAILURE', [con(1, BORRADOR, 'push', { name: 'public-ci', conclusion: 'FAILURE' }), con(2, LISTO, 'pull_request', { name: 'public-ci' })])).ciState, 'FAILURE');
+  assert.strictEqual(CR().deGraphql(conRollup(21, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }),
+    deVuelta(2, LISTO, { name: 'Node', conclusion: 'FAILURE' }), deVuelta(2, LISTO, { name: 'Node', startedAt: '2026-12-04T23:59:00Z' })])).ciState, 'FAILURE');
   // los controles cortados (más de los que se leyeron): GitHub manda
   const cortado = conRollup(19, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }), deVuelta(2, LISTO, { name: 'public-ci' })]);
   cortado.commits.nodes[0].commit.statusCheckRollup.contexts.totalCount = 150;
