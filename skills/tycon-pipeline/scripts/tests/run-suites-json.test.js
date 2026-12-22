@@ -988,7 +988,12 @@ require('fs').appendFileSync(${JSON.stringify(visto)}, 'node:' + (carga ? 'con l
   assert.deepEqual(medida.coverage.without_data, [path.join(f.repo, 'scripts', 'tests', 'sin-node.test.sh')], 'la que no corre Node queda «sin datos»');
 
   // 🔴 mutación: vaciar NODE_OPTIONS en vez de sacar sólo la pieza → el envoltorio no carga la otra opción.
-  const opciones = `--require "${otra.split(path.sep).join('/')}" ${pieza} --no-deprecation`;
+  // 🔴 mutación: sacar sólo el primer pedido, o ninguno si la carpeta lleva un espacio → queda uno y se mide.
+  const conEspacio = path.join(f.root, 'con espacio', 'suite-home-follow.js');
+  fs.mkdirSync(path.dirname(conEspacio));
+  fs.writeFileSync(conEspacio, 'globalThis.casa = 1;\n');
+  const pide = (archivo) => `--require "${archivo.split(path.sep).join('/')}"`;
+  const opciones = `${pide(otra)} ${pieza} --no-deprecation ${pide(conEspacio)}`;
   const cov2 = path.join(f.root, 'cov2');
   const conOtra = corrida('con-otra', opciones, ['--coverage', cov2]);
   assert.deepEqual(conOtra.coverage.without_data, [], 'el envoltorio cargó la otra opción, y se mide');
