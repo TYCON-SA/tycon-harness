@@ -26,8 +26,8 @@ bad() { echo "❌ branch-guard-notice: $1"; FALLAS=$((FALLAS + 1)); }
 g() { env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
   GIT_AUTHOR_NAME=Lab GIT_AUTHOR_EMAIL=lab@example.com GIT_COMMITTER_NAME=Lab GIT_COMMITTER_EMAIL=lab@example.com \
   git -c core.hooksPath=/dev/null "$@"; }
-# el texto con toda barra invertida como `/`: en Windows node escribe `C:\…`
-slashes() { tr "\\\\" / <<<"$1"; }
+# la ruta como la escribe node: en Windows `C:\…`; en Mac y Linux, tal cual
+as_node() { node -p 'require("path").resolve(process.argv[1])' "$1"; }
 HOOK_DIR="$BASE/sin-repo/scripts/hooks"; mkdir -p "$HOOK_DIR" "$BASE/sin-repo/scripts/lib"; cp "$TCG/scripts/hooks/branch-guard-notice.js" "$HOOK_DIR/"
 cp "$TCG/scripts/lib/clean-git-env.js" "$BASE/sin-repo/scripts/lib/"
 ( cd "$BASE/sin-repo" && git rev-parse --git-dir >/dev/null 2>&1 ) && { echo "❌ branch-guard-notice: ${BASE} quedó dentro de un repo"; exit 1; }
@@ -91,8 +91,8 @@ stuck "$H" 'skills/con espacio/SKILL.md' skills/own/SKILL.md
 u0="$(unmerged "$AS")"; out="$(notice "$H")"
 rm_line="$(grep 'rm --cached' <<<"$out")"; co_line="$(grep 'checkout HEAD' <<<"$out")"
 run_advice "$H" "$out"; rca=$?
-if [ "$u0" -gt 0 ] && grep -qF "git -C '$(native_path "$AS")' rm --cached -- 'skills/con espacio/SKILL.md'" <<<"$(slashes "$rm_line")" \
-   && grep -qF "git -C '$(native_path "$AS")' checkout HEAD -- skills/own/SKILL.md" <<<"$(slashes "$co_line")" \
+if [ "$u0" -gt 0 ] && grep -qF "git -C '$(as_node "$AS")' rm --cached -- 'skills/con espacio/SKILL.md'" <<<"$rm_line" \
+   && grep -qF "git -C '$(as_node "$AS")' checkout HEAD -- skills/own/SKILL.md" <<<"$co_line" \
    && [ "$rca" -eq 0 ] && [ "$(unmerged "$AS")" = 0 ] && [ -f "$AS/skills/con espacio/SKILL.md" ]; then
   ok "T3 ruta y carpeta con espacio: citadas con comillas simples, la ruta simple sin ellas, y los comandos destraban"
 else bad "T3 (conflictos ${u0} → $(unmerged "$AS"), consejo rc=$rca): $out"; fi
@@ -110,8 +110,8 @@ printf 'notas, tocadas después de trabarse\n' > "$AS/docs/NOTAS.md"          # 
 printf 'notas v2\n' > "$UP/docs/NOTAS.md"; g -C "$UP" commit -q -am C; g -C "$AS" fetch -q origin   # atrasado (la sanadora fetchea)
 out="$(notice "$H")"; advice="$(sed -n 's/^  \(git -C .*\)$/\1/p' <<<"$out")"
 run_advice "$H" "$out"; rca=$?
-q=""; [ "$(native_path "$AS")" = "$AS" ] || q="'"   # una ruta de Windows trae `\`: va citada
-if grep -qF "git -C ${q}$(native_path "$AS")${q} stash" <<<"$(slashes "$advice")" && [ "$(tail -1 <<<"$advice" | grep -c 'merge --ff-only')" = 1 ] \
+q=""; [ "$(as_node "$AS")" = "$AS" ] || q="'"   # una ruta de Windows trae `\`: va citada
+if grep -qF "git -C ${q}$(as_node "$AS")${q} stash" <<<"$advice" && [ "$(tail -1 <<<"$advice" | grep -c 'merge --ff-only')" = 1 ] \
    && [ "$rca" -eq 0 ] && [ "$(unmerged "$AS")" = 0 ] && [ "$(g -C "$AS" rev-parse HEAD)" = "$(g -C "$UP" rev-parse HEAD)" ] \
    && g -C "$AS" stash list | grep -q autostash; then
   ok "T15 trabado y atrasado con un archivo tocado después: git stash antes del merge, y la secuencia entera entra"
@@ -392,7 +392,7 @@ H="$BASE/h-ra9"; AS="$H/.claude/agent-skills"; mkdir -p "$H/.claude/.tycon-pipel
 g init -q -b main "$AS"; g -C "$AS" commit -q --allow-empty -m x; g -C "$AS" checkout -q -b codex/etapa-x
 EXPECTED="$(printf '%s\n' \
   '🔴🔴 BRANCH GUARD — repos compartidos del harness FUERA de main:' \
-  "  - agent-skills está en \"codex/etapa-x\" ($(native_path "${AS}"))" \
+  "  - agent-skills está en \"codex/etapa-x\" ($(as_node "${AS}"))" \
   'TODAS las sesiones leen guías/skills/hooks de lo que esté checkouteado — esta sesión' \
   'está corriendo con un arnés a medio hacer. Si no sos la sesión que trabaja la' \
   'migración: avisale al dev ANTES de confiar en cualquier guía o skill de ese repo.' \
@@ -400,10 +400,10 @@ EXPECTED="$(printf '%s\n' \
   '(regla del clon compartido, guides/codex-migration.md §5).' \
   'Volver: git -C <repo> checkout main')"
 out="$(notice "$H")"
-[ "$(slashes "$out")" = "$EXPECTED" ] && ok "REG-A9 clon interno fuera de main, sin estado: el aviso de hoy, letra por letra" || bad "REG-A9 interno sin estado: $out"
+[ "$out" = "$EXPECTED" ] && ok "REG-A9 clon interno fuera de main, sin estado: el aviso de hoy, letra por letra" || bad "REG-A9 interno sin estado: $out"
 estado "$H" "{\"schema\":1,\"mode\":\"managed\",\"tree\":\"/\",\"notice\":null,$(public_source "$H" false main)}"
 out="$(TYCON_UPDATE_APPLY=auto notice "$H")"
-[ "$(slashes "$out")" = "$EXPECTED" ] && ok "REG-A9 clon interno fuera de main, con estado y rewrites: false: el mismo aviso, con su consejo de hoy" || bad "REG-A9 interno con estado: $out"
+[ "$out" = "$EXPECTED" ] && ok "REG-A9 clon interno fuera de main, con estado y rewrites: false: el mismo aviso, con su consejo de hoy" || bad "REG-A9 interno con estado: $out"
 
 # ═══ «no pude leer» no es «no hay» ════════════════════════════════
 # Una ref rota (basura adentro, un lock, el tope de tiempo) hace fallar a git igual que una ref ausente. Leer ese fallo
@@ -709,7 +709,7 @@ env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git 
 o8="$(bare_notice)"
 env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare false
 o9="$(bare_notice)"
-if grep -qF "el clon $(native_path "$BC") quedó pelado" <<<"$(slashes "$o8")" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
+if grep -qF "el clon $(native_path "$BC") quedó pelado" <<<"$(slash_text <<<"$o8")" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
   ok "T14 el clon mantenido pelado se avisa con su arreglo; sano, calla"
 else bad "T14 pelado «${o8}» · sano «${o9}»"; fi
 

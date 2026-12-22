@@ -629,7 +629,7 @@ p = sys.argv[1]; s = json.load(open(p, encoding="utf-8"))
 s.setdefault("hooks", {}).setdefault("SessionStart", []).append({"hooks": [{"type": "command", "command": 'node "%s"' % sys.argv[2]}]})
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2) + "\n")
 PY
-    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || ln -s "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
+    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
     t11_antes
     SALIDA="$(harness relocate 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"total: 1 cambio"*) true ;; *) false ;; esac && ok "T11/relocate sale 0 y mudó lo registrado por el nombre viejo" || mal "T11/relocate rc $RC: $(printf '%s' "$SALIDA" | tail -3)"
