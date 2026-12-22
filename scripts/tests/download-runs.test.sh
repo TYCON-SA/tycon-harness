@@ -281,7 +281,12 @@ blob "${T}/b" "Mac Rara/1.1-2026-09-01T1000.json" 50; blob "${T}/b" "equipo-deva
 # 🔴 Falla con: los nombres los elige cualquiera con la llave de escritura; si salen crudos, pintan o borran la terminal de quien baja.
 blob "${T}/b" "$(printf 'trampa\033[2J')/x.json" 50
 bajar "${T}" "${T}/bin/az"
+if [ -n "${WINDIR:-}" ]; then
+  # el disco de Windows no guarda un carácter de control en un nombre: el buzón de juguete no tiene el nombre con ESC
+  echo "– bajar-corridas: T10e el ESC NO MEDIDO en Windows: su sistema de archivos no deja un carácter de control en el nombre de un archivo"
+else
 ! grep -q "$(printf '\033')" "${T}/err.txt" && ! grep -q "$(printf '\033')" "${T}/out.json" && grep -q 'trampa\\u001b\[2J' "${T}/err.txt" && ok "T10e un nombre con ESC se escapa (\\u001b) en el registro y en el JSON" || mal "T10e el ESC llegó crudo: $(cat -v "${T}/err.txt" | head -2)"
+fi
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['ignorados']==2 and 'Mac Rara/1.1-2026-09-01T1000.json' in d['ignorados_nombres'], d" "${T}/out.json" 2>/dev/null && grep -q 'Mac Rara/1.1-2026-09-01T1000.json' "${T}/err.txt" && ok "T10e el blob sin forma se nombra en el resumen y en el registro" || mal "T10e el ignorado no se nombra: $(cat "${T}/err.txt" | head -2)"
 
 # ── T10f · la carpeta local no se puede mirar o no se puede escribir: se cuenta, nunca «bajado» ──
@@ -291,13 +296,19 @@ blob "${T}/b" "maq-f/1.1-2026-09-01T1000.json" 300
 bajar "${T}" "${T}/bin/az"
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" bajados)" = "1" ] || mal "T10f preparación: la primera bajada no bajó (rc=${RC})"
 head -c 300 /dev/urandom > "${T}/b/blobs/corridas/maq-f/1.1-2026-09-01T1000.json"   # cambió en el buzón
-chmod 000 "${T}/estado/corridas-buzon/maq-f"
-bajar "${T}" "${T}/bin/az"; chmod 755 "${T}/estado/corridas-buzon/maq-f"
+# la carpeta pasa a ser un archivo con su nombre (mirar lo de adentro da ENOTDIR): frena también en Windows y con root
+node "${RAIZ}/scripts/tests/lib/no-access.js" sin-lectura "${T}/estado/corridas-buzon/maq-f"
+bajar "${T}" "${T}/bin/az"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/estado/corridas-buzon/maq-f" 755
 [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "parcial" ] && [ "$(campo "${T}" bajado)" = "false" ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert any('1.1-2026-09-01T1000.json' in x for x in d.get('no_leidos',[])), d" "${T}/out.json" 2>/dev/null && ok "T10f carpeta local que no se puede mirar → parcial, exit 1, nombrada en no_leidos" || mal "T10f sin permiso para mirar → rc=${RC} estado=$(campo "${T}" estado) no_leidos=$(campo "${T}" no_leidos)"
 blob "${T}/b" "maq-f/1.2-2026-09-02T1000.json" 300
-chmod 555 "${T}/estado/corridas-buzon/maq-f"
-bajar "${T}" "${T}/bin/az"; chmod 755 "${T}/estado/corridas-buzon/maq-f"
-[ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "parcial" ] && [ "$(campo "${T}" bajado)" = "false" ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert any('1.2-2026-09-02T1000.json' in x and 'escribir' in x for x in d.get('no_bajados',[])), d" "${T}/out.json" 2>/dev/null && ok "T10f carpeta local de sólo lectura → parcial, exit 1, nombrado en no_bajados con «no se pudo escribir»" || mal "T10f sólo lectura → rc=${RC} estado=$(campo "${T}" estado) no_bajados=$(campo "${T}" no_bajados)"
+# negar la escritura en una carpeta depende de los permisos: en Windows como administrador (la de GitHub) o con root no frena
+if node "${RAIZ}/scripts/tests/lib/no-access.js" frenan; then
+  node "${RAIZ}/scripts/tests/lib/no-access.js" sin-escritura "${T}/estado/corridas-buzon/maq-f"
+  bajar "${T}" "${T}/bin/az"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/estado/corridas-buzon/maq-f" 755
+  [ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "parcial" ] && [ "$(campo "${T}" bajado)" = "false" ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert any('1.2-2026-09-02T1000.json' in x and 'escribir' in x for x in d.get('no_bajados',[])), d" "${T}/out.json" 2>/dev/null && ok "T10f carpeta local de sólo lectura → parcial, exit 1, nombrado en no_bajados con «no se pudo escribir»" || mal "T10f sólo lectura → rc=${RC} estado=$(campo "${T}" estado) no_bajados=$(campo "${T}" no_bajados)"
+else
+  echo "– bajar-corridas: T10f sólo lectura NO MEDIDO: los permisos no frenan acá (root, o administrador con el privilegio de respaldo)"
+fi
 [ -z "$(find "${T}/estado" -name '*.tmp-*' 2>/dev/null)" ] && ok "T10f no quedaron temporales" || mal "T10f quedaron temporales"
 
 # ── T11 · sin permiso no deja rastro: sin az, sin sesión, 403 → exit 0, sin carpeta, aviso diario ─
