@@ -184,9 +184,20 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e && e.code === 'EPERM'; }
 }
 
-/** La línea de comando de un proceso vivo, o null si no se puede saber (sin `ps`, en Windows). */
-function commandOf(pid) {
-  if (process.platform === 'win32') return null;
+/**
+ * La línea de comando de un proceso vivo, o null si no se puede saber. En Windows, de la lista de procesos que lee el
+ * freno con PowerShell (`leerAncestrosWindows`, con tope de 10 s): si falla o vence, null, y el revisor queda sin mirar.
+ */
+function commandOf(pid, { platform = process.platform, readWindows, spawnSync } = {}) {
+  if (platform === 'win32') {
+    let procs = null;
+    try {
+      const read = readWindows || require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'owner-window.js')).leerAncestrosWindows;
+      procs = read({ pid, timeout: 10000, spawnSync });
+    } catch { return null; }
+    const own = Array.isArray(procs) ? procs.find((p) => p && p.pid === pid) : null;
+    return own && own.comando ? String(own.comando) : null;
+  }
   const r = require('child_process').spawnSync('ps', ['-p', String(pid), '-o', 'command='], { windowsHide: true, encoding: 'utf8', timeout: 5000 });
   return r.status === 0 ? String(r.stdout || '').trim() : null;
 }
@@ -296,7 +307,7 @@ async function run(o) {
   const pidsFile = path.join(runDir, PIDS_FILE);
   const { cut, unchecked } = killLeftovers(pidsFile);
   if (cut.length) say(`reviewers-run: corté lo que quedó vivo de la corrida anterior: ${cut.join(', ')}.`);
-  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (sin \`ps\`): no los corté; si quedaron, cortalos a mano.`);
+  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (no pude leer su línea de comando): no los corté; si quedaron, cortalos a mano.`);
 
   const helpers = benchHelpers();
   if (helpers.missing) say(`reviewers-run: sin el examen de revisores al lado (${helpers.missing}): pedido sin preámbulo de MCP y sandbox de sólo lectura.`);
@@ -500,4 +511,4 @@ async function run(o) {
   return { code: bad.length ? 1 : 0, launched: pending, skipped: [...done], results, reports_dir: reportsDir };
 }
 
-module.exports = { run, promptFor, findCodex, sessionArgs, modeArgs, adversarialInFlight, killLeftovers, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };
+module.exports = { run, promptFor, findCodex, sessionArgs, modeArgs, adversarialInFlight, killLeftovers, commandOf, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };

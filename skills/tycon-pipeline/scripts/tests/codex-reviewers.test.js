@@ -382,6 +382,29 @@ test('ReviewersRun_Rerun_KillsLeftoversSkipsDone @story-8.97 @ac-4b', async () =
   } finally { ajeno.kill('SIGKILL'); }
 });
 
+test('ReviewersRun_Windows_LeftoverCommandFromProcessList @story-8.97 @ac-4b', () => {
+  const CR = require(path.join(SCRIPTS, 'lib', 'codex-reviewers.js'));
+  const pedidos = [];
+  const lista = (procs) => (o) => { pedidos.push(o); return procs; };
+  const linea = '"C:\\npm\\codex.exe" exec -p tycon-spec-first-checker --sandbox read-only';
+  // la línea del proceso pedido, no la de su padre, y con tope
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', readWindows: lista([{ pid: 4242, ppid: 10, comando: linea }, { pid: 10, ppid: 1, comando: 'node pipeline.js' }]) }), linea);
+  assert.deepStrictEqual(pedidos[0], { pid: 4242, timeout: 10000, spawnSync: undefined });
+  // no se pudo leer (PowerShell falló o venció), la lista no lo trae, o la lectura tiró: no se sabe
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', readWindows: lista(null) }), null);
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', readWindows: lista([{ pid: 10, ppid: 1, comando: 'node pipeline.js' }]) }), null);
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', readWindows: () => { throw new Error('sin PowerShell'); } }), null);
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', readWindows: lista([{ pid: 4242, ppid: 10, comando: '' }]) }), null);
+  // con el lector de verdad (el de owner-window.js) y un PowerShell de mentira: lo halla y lee su salida
+  const ps = [];
+  const powershell = (salida, status = 0) => (cmd, args, o) => { ps.push({ cmd, timeout: o.timeout }); return { status, stdout: salida }; };
+  const json = JSON.stringify([{ pid: 4242, ppid: 10, inicio: '2026-01-01T00:00:01Z', comando: linea }, { pid: 10, ppid: 1, inicio: '2026-01-01T00:00:00Z', comando: 'node pipeline.js' }]);
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', spawnSync: powershell(json) }), linea);
+  assert.ok(/powershell\.exe$/i.test(ps[0].cmd) && ps[0].timeout === 10000, JSON.stringify(ps[0]));
+  // PowerShell que sale con error: no se sabe
+  assert.strictEqual(CR.commandOf(4242, { platform: 'win32', spawnSync: powershell('', 1) }), null);
+});
+
 test('ClaudeCode_StepUnchanged_NoDoubleLaunch @story-8.97 @ac-4 @ac-13', () => {
   const step = fs.readFileSync(path.join(SCRIPTS, '..', 'steps', 'step-07-reviewers.md'), 'utf8');
   assert.match(step, /Agent\(subagent_type: "tycon-plugin-/, 'el paso dejó de lanzar con Agent(...) bajo Claude Code');
