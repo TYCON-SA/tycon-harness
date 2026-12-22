@@ -283,6 +283,15 @@ BLOCKED_EXIT=9   # con este exit un paso propio dice «no pude correr»; el moti
 mark_red() { RED_COUNT=$((RED_COUNT + 1)); if [ -z "${RED_NAMES}" ]; then RED_NAMES="$1"; else RED_NAMES="${RED_NAMES}, $1"; fi; }
 blocked() { mark_red "$1"; echo "❌ public-ci: $1 — no pude correr: $(printf '%s\n' "$2" | ci_neutral)"; }
 
+# Los casos en rojo de una salida, hasta diez y sin repetir: las últimas líneas de un paso largo pueden ser todas verdes. Sin los
+# títulos (terminan en «:») ni la cuenta del final («N de M en rojo»). Si la salida no marca ninguno, no dice nada
+red_cases() {
+  awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") }
+    !/^(❌|✖|not ok) ?/ || /:$/ || / [0-9]+ de [0-9]+ .*en rojo$/ { next }
+    !seen[$0]++ { n++; if (n <= 10) line[n] = $0 }
+    END { if (!n) exit; print "casos en rojo: " n; for (i = 1; i <= n && i <= 10; i++) print "  " line[i]; if (n > 10) print "  … y " (n - 10) " más" }' "$1"
+}
+
 # run_step <paso> <own|file> <archivo que tiene que existir, relativo a la raíz> <herramientas, separadas por espacio> <comando…>
 #   own  = un paso de este guion (una función): puede salir con BLOCKED_EXIT para decir «no pude correr»
 #   file = un guion del repo: cualquier exit distinto de 0 es rojo
@@ -325,6 +334,7 @@ run_step() {
   else
     mark_red "${name}"
     echo "❌ public-ci: ${name} — rojo (exit ${rc})"
+    red_cases "${log}" | ci_neutral | sed 's/^/     /'
     tail -n 30 "${log}" | ci_neutral | sed 's/^/     /'
   fi
 }

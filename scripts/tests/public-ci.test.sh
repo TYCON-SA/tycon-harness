@@ -413,6 +413,26 @@ else no "T21 (b) agent-skills-suites.tsv no es el esperado: $(tr '\n\t' '| ' < "
 has "T21 (b) el archivo de la suite roja trae su salida" "${R}.ci/agent-skills-suites/arnes__tests__alpha.test.js.log" "alpha: ASERCIÓN ROTA"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# T21 (b.1) · un paso largo con el rojo lejos del final: el resumen nombra los casos, hasta diez (T-1953)
+# 🔴 Falla con: «1 de 149 en rojo» sin decir cuál, porque las últimas líneas son todas verdes
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+long_red() { # <cuántos rojos>
+  { echo '#!/usr/bin/env bash'
+    echo "for i in \$(seq 1 $1); do echo \"❌ clean-machine: T\${i} el caso roto ::error::x\"; done"
+    echo 'echo "❌ clean-machine: T1 el caso roto ::error::x"; echo "❌ suites que piden algo:"'
+    echo 'for i in $(seq 1 40); do echo "✅ clean-machine: V${i}"; done'
+    echo "echo \"❌ clean-machine: $1 de 149 en rojo\"; exit 1"; } > "${R}/scripts/tests/clean-machine.test.sh"
+}
+variant onered; long_red 1; commit_all "un rojo lejos del final"; run_ci --clean-machine
+is "T21 (b.1) con un caso en rojo sale 1" 1 "${RC}"
+is "T21 (b.1) nombra el caso una vez, sin el título ni la cuenta, y neutralizado" \
+  "     casos en rojo: 1|       ❌ clean-machine: T1 el caso roto : :error: :x|" "$(grep -A1 'casos en rojo:' "${R}.out" | tr '\n' '|')"
+is "T21 (b.1) la última línea sigue siendo el resumen" "❌ public-ci: 1 de 11 pasos en rojo: clean-machine" "$(tail -n 1 "${R}.out")"
+variant manyred; long_red 12; commit_all "doce rojos"; run_ci --clean-machine
+is "T21 (b.1) con doce, nombra diez y dice cuántos faltan" "10 1" \
+  "$(grep -c '^       ❌ clean-machine: T[0-9]* el caso roto' "${R}.out") $(grep -c '^       … y 2 más$' "${R}.out")"
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T21 (c) · --range con una historia que no alcanza: rojo «no pude correr», y el freno de nombres no se llama
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 variant norange; run_ci --range 'origin/main...HEAD'
