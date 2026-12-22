@@ -273,21 +273,27 @@ test('T13 AvisoQueMideSuPlazo_ProcessUptimeCuentaDesdeSuComienzo', () => {
   assert.ok(r.all.includes('RELOJ PROPIO'), r.stdout);
 });
 
+// el tope de los casos con un hijo trabado: el hijo tiene que llegar a arrancar y anotar su número antes de vencer. En
+// Windows arrancar el corredor, el hilo y el hijo pasa de un segundo
+const TRABADO_S = process.platform === 'win32' ? 8 : 1;
+const TRABADO_MS = String(TRABADO_S * 1000);
+
 test('T14 HijoSincronoTrabado_AlVencerElTopeElCorredorSaleIgual', async () => {
   const b = box({ 'trabado.js': `require('child_process').spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.env.CHILD_PROCESS_FILE, String(process.pid)); setTimeout(() => {}, 30000)']);` });
   const childPidFile = path.join(b.dir, 'hijo.pid');
-  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: '1000', CHILD_PROCESS_FILE: childPidFile };
+  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: TRABADO_MS, CHILD_PROCESS_FILE: childPidFile };
   start(b, { env });
   const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
   const pid = JSON.parse(fs.readFileSync(path.join(dir, 'runner.json'), 'utf8')).pid;
   let alive = true;
-  for (let i = 0; i < 60 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
+  // 5 s más que el tope: menos que lo que espera el hijo, que es lo que el corredor no tiene que esperar
+  for (let i = 0; i < 50 + TRABADO_S * 10 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
   assert.strictEqual(alive, false, 'el corredor no espera al hijo trabado pasado el tope');
   const child = Number(fs.readFileSync(childPidFile, 'utf8'));
   let childAlive = true;
   for (let i = 0; i < 30 && childAlive; i++) { try { process.kill(child, 0); await sleep(100); } catch (_) { childAlive = false; } }
   assert.strictEqual(childAlive, false, 'el hijo trabado no queda huérfano');
-  assert.match(prompt(b, { env }).all, /«trabado»: no terminó en 1 s/);
+  assert.ok(prompt(b, { env }).all.includes(`«trabado»: no terminó en ${TRABADO_S} s`));
 });
 
 test('T15 EntradaSinEvento_NoCorreNada_YCorridaConNombresQueNoValen_NoLosCarga', () => {
@@ -430,12 +436,12 @@ test('T22 HiloTrabadoEnAlgoQueNoEsUnHijo_ElCorredorSaleIgual_YOpcionesSinValorNo
     notices['tuberia.js'] = `require('fs').readFileSync(${JSON.stringify(fifo)});`;
   }
   const b = box(notices);
-  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: '1000', CHILD_PROCESS_FILE: childPidFile };
+  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: TRABADO_MS, CHILD_PROCESS_FILE: childPidFile };
   start(b, { env });
   const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
   const pid = JSON.parse(fs.readFileSync(path.join(dir, 'runner.json'), 'utf8')).pid;
   let alive = true;
-  for (let i = 0; i < 100 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
+  for (let i = 0; i < 90 + TRABADO_S * 10 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
   assert.strictEqual(alive, false, 'el corredor no queda colgado');
   const child = Number(fs.readFileSync(childPidFile, 'utf8'));
   let childAlive = true;

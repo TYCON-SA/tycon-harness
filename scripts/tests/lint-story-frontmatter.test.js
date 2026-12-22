@@ -731,6 +731,17 @@ test('T51 FilesToModify_RepoEnMinusculas_SoloEnElRemoto_NoFrena: el nombre del r
   assert.strictEqual(r.code, 0, r.out);
 });
 
+// 🔴 Falla con: el encabezado cortado con su `\r` final. En Windows git deja la historia con `\r\n`, y el último renglón
+// del encabezado quedaba con un `\r` suelto: si era el último archivo de la lista, se perdía sin aviso y daba OK.
+test('T53 FilesToModify_FinalesDeWindows_ElUltimoArchivoSeMira: con `\\r\\n`, un archivo inventado al final de la lista frena igual', () => {
+  const { proj } = productoConCodigo();
+  const f = story(proj, 'specs/story-6.5-cbu-del-gestor.md', HISTORIA_65(['src/AcmeBackend/Features/AbmGestores/GestoresEndpoints.cs']));
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\n/g, '\r\n'));
+  const r = run([f], proj);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /Problema: .*no existen.*GestoresEndpoints\.cs/);
+});
+
 // 🔴 Falla con: la consulta a la rama principal del remoto sin tope total. Cada llamada a git tenía 5 s, y una historia
 // con varias rutas inventadas, con git colgado, hacía esperar el commit minutos.
 test('T52 FilesToModify_GitColgado_ElRespaldoTieneTopeTotal: con git colgado, el lint termina y no da nada por inventado', () => {
@@ -739,8 +750,8 @@ test('T52 FilesToModify_GitColgado_ElRespaldoTieneTopeTotal: con git colgado, el
   // un git que contesta todo salvo la consulta a la rama principal, que se cuelga
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-git-colgado-'));
   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *ls-tree*) exec sleep 60 ;; esac\nexec ${real} "$@"\n`);
-  fs.chmodSync(path.join(bin, 'git'), 0o755);
+  // en Windows Node no lanza un guion sin extensión y usaría el git de verdad: el doble lleva su .exe
+  require('./lib/fake-tool.js').fakeTool(bin, 'git', `#!/bin/sh\ncase "$*" in *ls-tree*) exec sleep 60 ;; esac\nexec "${real}" "$@"\n`);
   const inventadas = ['A', 'B', 'C', 'D', 'E', 'F'].map((n) => `Backend/src/AcmeBackend/Features/Nuevo/${n}.cs`);
   const f = story(proj, 'specs/story-6.5-cbu-del-gestor.md', HISTORIA_65(inventadas));
   // stable-data: mide cuánto tarda el lint, no es una fecha que la prueba compare

@@ -26,6 +26,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
+const { slashPath } = require('../../../../scripts/tests/lib/path-forms.js'); // en Windows la ruta de una suite trae `\`
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
@@ -244,7 +245,7 @@ test('T7 GreenSaved_ClassesStillFull @story-8.263 @ac-6 @story-8.279 @ac-7 @stor
   // con lo guardado verde, el instalador tocado pide la completa aunque una suite del grupo esté diferida
   const i = conCompletaVerde({ listas: true, grupo: true });
   const guardado = JSON.parse(fs.readFileSync(path.join(verde(i).dir, 'resumen.json'), 'utf8'));
-  assert.ok((guardado.deferred_suites || []).some((x) => x.suite.endsWith('/i.test.sh')), `la completa difirió la del grupo: ${JSON.stringify(guardado.deferred_suites)}`);
+  assert.ok((guardado.deferred_suites || []).some((x) => slashPath(x.suite).endsWith('/i.test.sh')), `la completa difirió la del grupo: ${JSON.stringify(guardado.deferred_suites)}`);
   tocar(i, 'installer/setup.sh', '# otro\n');
   r = puerta(i);
   assert.match(r.out, /corre la completa como siempre: cambió el instalador \(installer\/setup\.sh\)/, r.out);
@@ -522,10 +523,19 @@ test('T18 Save_FailsMidway_KeepsPreviousAndNotes @story-8.297 @ac-4 @ac-8 — un
   // como root una carpeta de sólo lectura se escribe igual: la copia que falla no se puede armar, el resto sí
   if (!(typeof process.getuid === 'function' && process.getuid() === 0)) {
     tocar(l, 'docs/b.md');
-    fs.chmodSync(casa, 0o555);
-    t.after(() => fs.chmodSync(casa, 0o755));
+    // en Windows el permiso de una carpeta no frena escribir en ella; un archivo abierto adentro de lo guardado sí frena
+    // cambiarlo por lo nuevo, que es cómo falla ahí de verdad
+    const abierto = process.platform === 'win32' ? fs.openSync(path.join(antes.dir, 'resumen.json'), 'r') : null;
+    let suelto = false;
+    const soltar = () => {
+      if (suelto) return;
+      suelto = true;
+      if (abierto === null) fs.chmodSync(casa, 0o755); else fs.closeSync(abierto);
+    };
+    if (abierto === null) fs.chmodSync(casa, 0o555);
+    t.after(soltar);
     const r = puerta(l);
-    fs.chmodSync(casa, 0o755);
+    soltar();
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(verde(l), antes, r.out);
     assert.equal(antes.hash, ff().redHash(antes.dir), 'lo de antes está entero');
@@ -766,7 +776,7 @@ test('T5 Reactivated_Red_GateRed @story-8.299 @ac-4 — una reactivada roja deja
 test('T8 LastGreen_ReactivatedSaved_NextRunsThemAgain @story-8.299 @ac-6 — el cierre verde guarda la reactivada medida y fuera de las diferidas; la vuelta siguiente la corre otra vez por su carpeta', () => {
   // 🔴 mutación: conservar deferred_suites en lo guardado haría que la vuelta siguiente la trate como diferida que vuelve
   const l = conCompletaVerde({ extra: [G] });
-  assert.ok(resumenGuardado(l).deferred_suites.some((d) => d.suite.endsWith('/g.test.sh')), 'la completa la difirió');
+  assert.ok(resumenGuardado(l).deferred_suites.some((d) => slashPath(d.suite).endsWith('/g.test.sh')), 'la completa la difirió');
   tocar(l, 'G/x.md');
   let r = puerta(l);
   assert.equal(r.status, 0, r.out);
@@ -774,7 +784,7 @@ test('T8 LastGreen_ReactivatedSaved_NextRunsThemAgain @story-8.299 @ac-6 — el 
   const guardado = resumenGuardado(l);
   const g = guardado.suites.find((s) => s.entrada && s.entrada.ruta === RUTA('g'));
   assert.equal(g && g.exit, 0, `lo guardado trae el resultado nuevo de g: ${JSON.stringify(guardado.suites)}`);
-  assert.ok(!(guardado.deferred_suites || []).some((d) => d.suite.endsWith('/g.test.sh')), JSON.stringify(guardado.deferred_suites));
+  assert.ok(!(guardado.deferred_suites || []).some((d) => slashPath(d.suite).endsWith('/g.test.sh')), JSON.stringify(guardado.deferred_suites));
   tocar(l, 'G/y.md');
   r = puerta(l);
   assert.equal(r.status, 0, r.out);

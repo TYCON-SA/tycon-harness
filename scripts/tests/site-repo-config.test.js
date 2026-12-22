@@ -132,7 +132,7 @@ const LECTOR_JUGUETE = {
   escribirClave: (v) => `toy_list:\n  items:${(v.items || []).length ? '' : ' []'}\n${(v.items || []).map((f) => `    - name: "${f.name}"\n`).join('')}`,
 };
 
-test('T21 Sitio_SeccionPorRepo_Generica — una sección por repo de producto, cada clave con su lector, y lo que no se pudo mirar lo dice @story-8.95 @ac-13', { skip: SIN_BACKEND, timeout: 60000 }, async () => {
+test('T21 Sitio_SeccionPorRepo_Generica — una sección por repo de producto, cada clave con su lector, y lo que no se pudo mirar lo dice @story-8.95 @ac-13', { skip: SIN_BACKEND, timeout: 180000 /* arma cuatro sitios, con sus repos: en Windows pasa del minuto */ }, async () => {
   const opciones = { clavesDelRepo: [...ORG.CLAVES_DEL_REPO, JUGUETE], lectores: { 'toy-reader.js': LECTOR_JUGUETE } };
   await conRepo({ opciones }, async ({ config, repoDe, idDe }) => {
     const todo = await config();

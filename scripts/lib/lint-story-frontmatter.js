@@ -868,7 +868,9 @@ function main() {
     // Si el archivo vive fuera del repo (uso ad-hoc), mostrar el path absoluto
     // en vez de una ristra de `../..` ilegible.
     const rel = relRaw.startsWith('..') ? abs : relRaw;
-    const content = fs.readFileSync(abs, 'utf8');
+    // con los finales de línea de Windows, el encabezado cortado en su `---` se queda con un `\r` en el último renglón, y
+    // las reglas que lo leen lo pierden sin aviso: todas miran el texto con `\n`
+    const content = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
     const parsed = readFrontmatter(content);
 
     if (!parsed.ok) {

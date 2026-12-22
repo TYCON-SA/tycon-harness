@@ -485,7 +485,9 @@ function publicCommit(fx, { parents = [], from = parents[0], files = {}, message
     // `{ gitlink: <sha> }`: un submódulo (la entrada apunta a un commit de OTRO repo, que éste no tiene)
     if (typeof content === 'object' && content.gitlink) { gitFx(fx.bare, ['update-index', '--add', '--cacheinfo', `160000,${content.gitlink},${rel}`], { env }); continue; }
     const blob = gitFx(fx.bare, ['hash-object', '-w', '--stdin'], { input: content });
-    gitFx(fx.bare, ['update-index', '--add', '--cacheinfo', `100644,${blob},${rel}`], { env });
+    // en Windows git no deja anotar un nombre que su disco no admite (un salto de línea, `:`), y un tercero lo sube igual
+    // desde Linux: sin esa protección, el árbol del público de juguete lo trae como el de verdad. Nada se escribe en disco
+    gitFx(fx.bare, ['-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${rel}`], { env });
   }
   const tree = gitFx(fx.bare, ['write-tree'], { env });
   const text = typeof message === 'function' ? message(tree) : message;

@@ -289,7 +289,7 @@ function suitesPorSusCarpetas(repo, files, resumen, { instalador = false } = {})
   // la entrada de la lista: por el `entrada` del resumen si lo trae; si no (un resumen viejo), por el final de su ruta
   const entradaDe = (x, rutaAbs) => {
     if (x && x.entrada && typeof x.entrada.ruta === 'string') return lista.find((s) => s.ruta === x.entrada.ruta && (s.raiz || '') === (x.entrada.raiz || '')) || null;
-    return typeof rutaAbs === 'string' ? lista.find((s) => typeof s.ruta === 'string' && rutaAbs.endsWith(`/${s.ruta}`)) || null : null;
+    return typeof rutaAbs === 'string' ? lista.find((s) => typeof s.ruta === 'string' && slashPath(rutaAbs).endsWith(`/${s.ruta}`)) || null : null;
   };
   const porQue = (e) => {
     if (Array.isArray(e.gate_only_when_touching) && touches(files, e.gate_only_when_touching)) return e.gate_only_when_touching.join(', ');
