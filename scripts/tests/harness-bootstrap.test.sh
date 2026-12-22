@@ -300,7 +300,7 @@ grep -q '^argv=startup ' "$FAKE_LOG" && ok "T11 · y la sesión arrancó por har
 rm "$LINK"; make_link "$GONE" "$LINK"; write_state developer "$GONE" "$LAB_TREE"
 # («otra sesión» es un proceso VIVO —esta misma prueba—; el de uno muerto se pisa, abajo). En Windows el número de `$$` es
 # del bash de Git, y para node ese proceso no existe: va el que le puso Windows
-LIVE_PID=$$; [ -z "$WIN" ] || LIVE_PID="$(cat "/proc/$$/winpid")"
+LIVE_PID=$$; [ -z "$WIN" ] || LIVE_PID="$(cat "/proc/$$/winpid")"; [ -n "$LIVE_PID" ] || bad "T11 · no pude leer el número que Windows le puso a esta prueba"
 mkdir -p "$HDIR/harness.lock"; echo "$LIVE_PID" > "$HDIR/harness.lock/pid"
 node "$HDIR/bootstrap.js" >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && [ "$(state_field mode)" = "developer" ] && ok "T11 · con el candado tomado no vuelve: sale ≠ 0 y el estado no cambia" || bad "T11 · con el candado tomado: rc=$rc mode=$(state_field mode)"
