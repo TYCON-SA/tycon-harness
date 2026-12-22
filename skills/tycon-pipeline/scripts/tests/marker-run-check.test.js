@@ -300,6 +300,29 @@ test('T12 TestGate_Parts_DoNotBlockThemselves @story-8.124 @ac-11 — la puerta 
 
 test('T15 RunCheck_KilledParentLiveChild_StillHeld @story-8.124 @ac-9b — con run-check muerto y el hijo vivo, el candado sigue', async () => {
   const home = casa(); const d = repo();
+  if (process.platform === 'win32') {
+    // En Windows node cierra a sus hijos cuando él muere (los pone en un grupo de procesos que se cierra con él): matar
+    // run-check mata también a la suite, y el estado no se arma así. Se arma a mano: el candado de un run-check que ya no
+    // existe, con el pid de un proceso vivo como hijo. Antes, que run-check anote ese pid, como en Mac y Linux.
+    const bg = deFondo(home, repo(), 'tests');
+    const anota = Boolean(bg.dueno && bg.dueno.childPid);
+    await cortar(bg);
+    assert.ok(anota, 'el candado no anota el pid del hijo');
+    const vivo = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true });
+    const termino = new Promise((res) => vivo.on('exit', res));
+    try {
+      candadoFalso(lockDirOf(home, 'tests', d), { pid: 999999, owner: { childPid: vivo.pid } });
+      const r1 = correr(home, d, 'tests');
+      vivo.kill('SIGKILL');
+      await termino;
+      const r2 = correr(home, d, 'tests');
+      assert.equal(r1.status, 75, `con el hijo vivo no se negó: ${r1.out}`);
+      assert.equal(r2.status, 0, `con los dos muertos no corrió: ${r2.out}`);
+    } finally {
+      try { vivo.kill('SIGKILL'); } catch (_) { /* ya terminó */ }
+    }
+    return;
+  }
   const bg = deFondo(home, d, 'tests');
   assert.ok(bg.dueno && bg.dueno.childPid, 'el candado no anota el pid del hijo');
   process.kill(bg.p.pid, 'SIGKILL');

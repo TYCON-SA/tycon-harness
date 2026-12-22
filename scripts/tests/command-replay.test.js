@@ -513,7 +513,7 @@ test('T21 Replay_SaidAndRepeated — cada diferencia trae lo que dijo el freno, 
 // 🔴 Falla con (historia 10.27, T8): que la entrada única de los frenos de consola decida distinto que los frenos que sólo
 // deciden, sueltos, en algún comando de la muestra, o que deje uno «sin decidir»; que deciders: tome un freno de menos o
 // se quede con el más débil; o una muestra que no hace frenar a nadie (un verde que no compara).
-test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que sólo deciden, sueltos, contra la entrada única: 0 diferencias en la muestra', { skip: process.platform === 'win32' && 'los dos frenos en bash van con el bash de Git; la repetición los lanza con bash a secas' }, (t) => {
+test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que sólo deciden, sueltos, contra la entrada única: 0 diferencias en la muestra', { skip: process.platform === 'win32' && 'los dos frenos en bash van con el bash de Git; la repetición los lanza con bash a secas (T-1963)' }, (t) => {
   const h = home(t);
   const sample = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'pre-bash', 'corpus-muestra.jsonl');
   const total = fs.readFileSync(sample, 'utf8').split('\n').filter((l) => l.trim()).length;

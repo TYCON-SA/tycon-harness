@@ -40,7 +40,10 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SK="$AQUI/skills/tycon-pipeline/scripts"
 CI="$AQUI/scripts/ci/tycon-ci-gate.js"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+. "$AQUI/scripts/tests/lib/native-path.sh"
+# En la forma que lee node (en Windows, `C:/…`): las rutas de los mundos van adentro de JSON (gates.log, marcadores)
+# que lee node, y ahí el bash de Git no convierte `/tmp/…`.
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ ejecución: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ ejecución: $1"; fallos=$((fallos+1)); }
@@ -279,7 +282,8 @@ printf '{"sessionId":"s10","storyId":"1.1","storyPath":"%s","repoPath":"%s","ste
 (cd "$M10" && CLAUDE_CODE_SESSION_ID=s10 node "$SK/marker.js" set-check build green --manual >/dev/null 2>&1)
 t10="$(grep '"check":"build"' "$GATES" 2>/dev/null | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).storyPath||"sin-ruta")}catch{console.log("sin-linea")}})')"
 rm -f "$HOME/.claude/.tycon-pipeline/active/s10.json"
-if [ "$t10" = "$S10" ]; then ok "T10 ConstanciaDeGatesLog_LlevaLaRuta"
+# node la escribe con `\` en Windows: se compara en la misma forma que S10
+if [ "$(native_path "$t10")" = "$S10" ]; then ok "T10 ConstanciaDeGatesLog_LlevaLaRuta"
 else no "T10 ConstanciaDeGatesLog_LlevaLaRuta — la línea de gates.log trae: $t10"; fi
 
 # ── T11 — el volcado de tiempos va a la carpeta de la story, no a la de la otra del mismo número ──
