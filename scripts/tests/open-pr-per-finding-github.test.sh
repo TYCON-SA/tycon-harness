@@ -823,7 +823,9 @@ if quiero T4c; then
   montar
   ficha pending cr01 2026-10-10 "pr: 61" "pr_repo: $OPERATIONS_REPO" "rechazado: 2026-10-11|61" 'motivo_rechazo: "no aplica"' "alineado: 61:closed" "pedidos:" "  - $SHOP: 9"
   CRLF=1 armar_todo '({ pulls: { [OPERATIONS_REPO]: [P(61, "dependencias/cr01", "open")] }, issues: { [SHOP]: [I(9, "closed", "not_planned")] } })'
-  si "las fichas del árbol salieron con CRLF" grep -q $'\r$' "$T/job/inbox/dependencies/pending/cr01.yaml"
+  # con node y no con grep: el grep de Git para Windows saca el \r antes de comparar, y ahí no lo vería nunca. Sin «/»
+  # en el código: el bash de Windows reescribiría el argumento como ruta
+  si "las fichas del árbol salieron con CRLF" node -e 'process.exit(require("fs").readFileSync(process.argv[1], "utf8").includes("\r\n") ? 0 : 1)' "$T/job/inbox/dependencies/pending/cr01.yaml"
   correr
   si "la noche sale 0" [ "$RC" = 0 ]
   D=$(enmain pending cr01)
