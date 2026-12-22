@@ -125,6 +125,11 @@ function sinCommitear(dir, lugares) {
     if (archivos.length + pendientes.length > 5000) return [...raras, ...archivos, ...pendientes];
   }
   const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  // una carpeta que no es la raíz de un repo (un `.git` que git no reconoce, o el repo de una carpeta de arriba) no tiene
+  const raiz = gitEnCopiaAjena(dir, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
+  const real = (p) => { try { return fs.realpathSync.native(path.resolve(p)); } catch (_) { return null; } };
+  const comparable = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : p);
+  if (!raiz.ok || !real(raiz.out) || comparable(real(raiz.out)) !== comparable(real(dir))) return [];
   const leer = (args) => gitEnCopiaAjena(dir, ['--literal-pathspecs', ...args, '--', ...lugares], { timeout: 5000 });
   // las que git ignora no se commitean: no cuentan, como en `git status`
   const ignoradas = leer(['ls-files', '-z', '--others', '--ignored', '--exclude-standard']);
