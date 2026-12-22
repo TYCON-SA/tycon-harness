@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT, GUARD, LAUNCHER, lab } = require('./lib/public-guard-lab.js');
+const { bashArgv } = require('./lib/real-shell.js');
 
 const G = require(GUARD);
 const EN_TERRENO = 'gh pr create -R TYCON-SA/tycon-harness --title t --body b';
@@ -46,7 +47,7 @@ test('T13 Critical_PublicPush_BrokenInputOutsideTerrain_Passes @story-8.159 @ac-
 test('T14 Critical_Launcher_NoNode_BlocksInTerrain_PassesOutside @story-8.159 @ac-0 — sin Node, el lanzador decide por el terreno', (t) => {
   const L = lab(t);
   const sinNode = L.pathSin('node');
-  const lanzar = (input, runner = 'node') => L.correr(input, { argv: ['/bin/bash', LAUNCHER, runner, GUARD], extra: { PATH: sinNode } });
+  const lanzar = (input, runner = 'node') => L.correr(input, { argv: bashArgv(LAUNCHER, runner, GUARD), extra: { PATH: sinNode } });
   for (const cmd of [EN_TERRENO, 'git push origin main', 'gh.exe api repos/x/y -X POST', "gh 'repo' create x"]) {
     const r = lanzar(L.evento(cmd));
     assert.strictEqual(r.code, 2, `sin Node, ${cmd}: frena`);
@@ -113,10 +114,11 @@ test('T15 Critical_Launcher_WithNode_PassesInputAndOutputUnchanged @story-8.159 
   const L = lab(t);
   for (const input of [L.evento(EN_TERRENO), L.evento('ls'), 'no es json', '', L.evento('git push origin main')]) {
     const directo = L.correr(input);
-    const lanzado = L.correr(input, { argv: ['/bin/bash', LAUNCHER, process.execPath, GUARD] });
+    const lanzado = L.correr(input, { argv: bashArgv(LAUNCHER, process.execPath, GUARD) });
     assert.deepStrictEqual({ code: lanzado.code, err: lanzado.err, out: lanzado.out }, { code: directo.code, err: directo.err, out: directo.out }, `igual con «${input.slice(0, 50)}»`);
   }
-  const r = spawnSync('/bin/bash', [LAUNCHER, 'node'], { encoding: 'utf8' });
+  const [consola, ...args] = bashArgv(LAUNCHER, 'node');
+  const r = spawnSync(consola, args, { encoding: 'utf8' });
   assert.strictEqual(r.status, 2, 'sin la línea del freno, el lanzador frena');
 });
 
@@ -170,18 +172,18 @@ test('T21b Critical_Terrain_EscapesAndRepoFlag_BlockInEveryNewPath @story-8.159 
   const sinNode = L.pathSin('node');
   const colgado = L.roto('hang');
   for (const cmd of ESCAPADOS) {
-    assert.strictEqual(L.correr(L.evento(cmd), { argv: ['/bin/bash', LAUNCHER, 'node', GUARD], extra: { PATH: sinNode } }).code, 2, `sin Node: ${JSON.stringify(cmd)}`);
+    assert.strictEqual(L.correr(L.evento(cmd), { argv: bashArgv(LAUNCHER, 'node', GUARD), extra: { PATH: sinNode } }).code, 2, `sin Node: ${JSON.stringify(cmd)}`);
     assert.strictEqual(L.correr(L.evento(cmd), { guion: colgado, extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }).code, 2, `reloj vencido: ${JSON.stringify(cmd)}`);
     assert.strictEqual(L.correr(JSON.stringify({ tool_input: { otra: cmd } })).code, 2, `entrada rota: ${JSON.stringify(cmd)}`);
     assert.ok(G.inTerrain(G.terrainText(L.evento(cmd))), `el terreno del freno: ${JSON.stringify(cmd)}`);
   }
   for (const cmd of NO_PUBLICAN) {
-    assert.strictEqual(L.correr(L.evento(cmd), { argv: ['/bin/bash', LAUNCHER, 'node', GUARD], extra: { PATH: sinNode } }).code, 0, `sin Node, no publica: ${cmd}`);
+    assert.strictEqual(L.correr(L.evento(cmd), { argv: bashArgv(LAUNCHER, 'node', GUARD), extra: { PATH: sinNode } }).code, 0, `sin Node, no publica: ${cmd}`);
     assert.ok(!G.inTerrain(G.terrainText(L.evento(cmd))), `fuera del terreno del freno: ${cmd}`);
   }
   // sin `sed`, el lanzador mira el texto tal cual y sigue frenando lo de siempre
-  const sinSed = L.pathSin('sed', ['bash', 'cat', 'grep', 'printf']);
-  assert.strictEqual(L.correr(L.evento(EN_TERRENO), { argv: ['/bin/bash', LAUNCHER, 'node', GUARD], extra: { PATH: sinSed } }).code, 2, 'sin sed: frena igual');
+  const sinSed = L.pathSin(['sed', 'node'], ['bash', 'cat', 'grep', 'printf']);
+  assert.strictEqual(L.correr(L.evento(EN_TERRENO), { argv: bashArgv(LAUNCHER, 'node', GUARD), extra: { PATH: sinSed } }).code, 2, 'sin sed: frena igual');
 });
 
 test('T14c Installer_UninstallAndDoctor_KnowTheLauncherLine @story-8.159 @ac-0 — desinstalar lo saca y el doctor no lo toma por otro Node', (t) => {

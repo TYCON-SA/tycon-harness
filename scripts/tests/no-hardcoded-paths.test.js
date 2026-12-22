@@ -43,6 +43,9 @@ const RAIZ = path.resolve(__dirname, '..', '..');                 // el clon del
 const INSTALADOR = path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh');
 const { resolveSkillsDirs } = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js'));
 const { globARegex } = require(path.join(RAIZ, 'scripts', 'publishing', 'detector.js'));
+const { fakeHomeEnv } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const { slashPath } = require('./lib/path-forms.js');
+const { systemBash, fullPath, pathWithout: pathWithoutIn } = require('./lib/real-shell.js');
 
 function tmp(p) { return fs.mkdtempSync(path.join(os.tmpdir(), p)); }
 function real(p) { try { return fs.realpathSync(p); } catch (_) { return null; } }
@@ -72,7 +75,7 @@ const SIN_EFECTOS = {
 function instalar(home, args = []) {
   const r = spawnSync('bash', [INSTALADOR, ...args], {
     encoding: 'utf8', timeout: 120000,
-    env: Object.assign({ PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir() }, SIN_EFECTOS),
+    env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(home), TMPDIR: os.tmpdir() }, SIN_EFECTOS),
   });
   assert.equal(r.status, 0, `el instalador tiene que salir 0 (aviso, nunca freno): ${r.stderr}\n${r.stdout}`);
   return r.stdout + '\n' + r.stderr;
@@ -130,7 +133,7 @@ test('T4 — una carpeta real en ese lugar: no la pisa y lo dice', () => {
 test('T4 — --link a algo que no es un clon del arnés: frena con el motivo (exit 2) y no escribe', () => {
   const home = casaDeInstalador();
   const r = spawnSync('bash', [INSTALADOR, '--link', tmp('rutas-no-clon-')], {
-    encoding: 'utf8', timeout: 120000, env: Object.assign({ PATH: process.env.PATH, HOME: home }, SIN_EFECTOS),
+    encoding: 'utf8', timeout: 120000, env: Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(home) }, SIN_EFECTOS),
   });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.ok(!fs.existsSync(enlaceDe(home)) && !isLink(enlaceDe(home)), 'no creó nada');
@@ -146,7 +149,7 @@ test('T4 — la configuración ROTA no aborta el instalador ni se lee como «sin
   const home = casaDeInstalador();
   fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', '.tycon-pipeline', 'live-fire-codex-last-try'), new Date().toISOString().slice(0, 10));
-  const env = Object.assign({ PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir() }, SIN_EFECTOS, { TYCON_CODEX: '1', TYCON_NO_AGENTSMD_POINTER: '0' });
+  const env = Object.assign({ PATH: process.env.PATH, ...fakeHomeEnv(home), TMPDIR: os.tmpdir() }, SIN_EFECTOS, { TYCON_CODEX: '1', TYCON_NO_AGENTSMD_POINTER: '0' });
   // (a) tycon.json roto → se dice tal cual (archivo y motivo), exit 0, y el instalador SIGUE
   fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), '{ roto');
   let r = spawnSync('bash', [INSTALADOR, '--check'], { encoding: 'utf8', timeout: 180000, env });
@@ -181,13 +184,13 @@ function isRealDir(p) { try { const s = fs.lstatSync(p); return s.isDirectory() 
 function exists(p) { try { fs.lstatSync(p); return true; } catch (_) { return false; } }
 function write(f, text, mode) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text, mode ? { mode } : undefined); return f; }
 
-/** Los scripts de hooks que el set canónico busca en agent-skills (los que no son `@tcg:`), de la lista declarada. */
+/** Los scripts de hooks que el set canónico busca en agent-skills, de la lista declarada (los de `@tcg:` y `@int:` viven en otra carpeta). */
 function hookScriptsOfAgentSkills() {
   const fix = JSON.parse(fs.readFileSync(PIECES_FIXTURE, 'utf8'));
   return fix.pieces
     .filter((p) => p.kind === 'hook' && p.id && p.when !== 'platform:windows')
     .map((p) => p.id.slice(p.id.indexOf(':') + 1))
-    .filter((rel) => !rel.startsWith('@tcg:'));
+    .filter((rel) => !rel.startsWith('@'));
 }
 /** Un agent-skills de juguete en `dir`: `skills/` con un archivo vacío por hook, una skill más, y `agents/` con un revisor. */
 function toyAgentSkills(dir) {
@@ -248,29 +251,24 @@ function which(bin) {
   }
   return null;
 }
-const BASH = which('bash');   // por su ruta: algunos casos corren con un PATH armado a mano
-/** Una carpeta con enlaces a las herramientas de siempre, menos `missing`: el PATH de una máquina a la que le falta ésa. */
-function pathWithout(missing) {
-  const dir = labTmp('lab-path-');
+// por su ruta: algunos casos corren con un PATH armado a mano
+const BASH = process.platform === 'win32' ? systemBash() : which('bash');
+/** El PATH de una máquina a la que le falta `missing`, con las demás herramientas de siempre; `dir` es su primera carpeta. */
+function pathWithout(missing, dir = labTmp('lab-path-')) {
   const tools = ['bash', 'sh', 'env', 'dirname', 'basename', 'cat', 'mkdir', 'rmdir', 'rm', 'mv', 'cp', 'chmod', 'ls', 'find',
     'grep', 'sed', 'awk', 'tr', 'cut', 'head', 'tail', 'wc', 'sort', 'cmp', 'date', 'mktemp', 'uname', 'id', 'git', 'nohup',
     'touch', 'tee', 'node', 'python3'];
-  for (const t of tools) {
-    if (t === missing) continue;
-    const p = which(t);
-    if (p) fs.symlinkSync(p, path.join(dir, t));
-  }
-  return dir;
+  return pathWithoutIn(dir, missing, tools);
 }
 
 /**
  * Corre el instalador del clon. `background: true` deja prendido lo que una corrida real lanzaría de fondo (el sello de
  * métricas, el banco diario, los hooks de git, el sync de bloques): es lo que `--check` tiene que NO escribir.
  */
-function install(clone, home, args = [], { env = {}, background = false, PATH = process.env.PATH } = {}) {
+function install(clone, home, args = [], { env = {}, background = false, PATH = fullPath() } = {}) {
   const r = spawnSync(BASH, [path.join(clone, 'scripts', 'install-tycon-hooks.sh'), ...args], {
     encoding: 'utf8', timeout: 180000, cwd: home,
-    env: Object.assign({ PATH, HOME: home, TMPDIR: os.tmpdir() }, safe(), background ? {} : NO_BACKGROUND, env),
+    env: Object.assign({ PATH, ...fakeHomeEnv(home), TMPDIR: os.tmpdir() }, safe(), background ? {} : NO_BACKGROUND, env),
   });
   return { status: r.status, out: `${r.stdout || ''}\n${r.stderr || ''}`, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
@@ -502,10 +500,11 @@ for (const tool of ['python3', 'node']) {
 
 test('T31 — un python3 que está en el PATH y no arranca cuenta como faltante: UNA línea, salida 1, nada escrito', () => {
   const home = cleanHome();
-  const dir = pathWithout('python3');
+  const dir = labTmp('lab-path-');
+  const PATH = pathWithout('python3', dir);
   // el alias de la tienda de Windows visto desde Git Bash, o un stub: está, imprime algo y sale distinto de 0
   write(path.join(dir, 'python3'), '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n', 0o755);
-  const r = install(singleRepo(), home, [], { PATH: dir });
+  const r = install(singleRepo(), home, [], { PATH });
   assert.equal(r.status, 1, r.out);
   const lines = r.out.split('\n').filter((l) => l.trim());
   assert.equal(lines.length, 1, `una sola línea: ${r.out}`);
@@ -582,7 +581,7 @@ function archivosDelArnes() {
   // agent-skills y lo mide T8; con esto los dos layouts miran lo mismo
   for (const raiz of ['scripts', 'build', 'commands', 'claude-md-blocks', '.githooks']) {
     for (const f of caminar(path.join(RAIZ, raiz))) {
-      const rel = path.relative(RAIZ, f);
+      const rel = slashPath(path.relative(RAIZ, f));
       if (salen.some((re) => re.test(rel))) continue;
       out.push({ rel, abs: f });
     }
@@ -603,11 +602,11 @@ function archivosDeAgentSkills(repo) {
   } catch (_) { /* sin paquete de clientes: entran todos */ }
   for (const f of caminar(path.join(repo, 'agents'), { profundidad: 1 })) {
     const nombre = path.basename(f, '.md');
-    if (f.endsWith('.md') && !declaradosClientes.has(nombre)) out.push({ rel: path.relative(repo, f), abs: f });
+    if (f.endsWith('.md') && !declaradosClientes.has(nombre)) out.push({ rel: slashPath(path.relative(repo, f)), abs: f });
   }
   const skills = fs.readdirSync(path.join(repo, 'skills')).filter((s) => /^tycon-/.test(s) || ['check-story-drift', 'clocki', 'tycon-create-story'].includes(s));
-  for (const s of skills) for (const f of caminar(path.join(repo, 'skills', s))) out.push({ rel: path.relative(repo, f), abs: f });
-  for (const d of ['.githooks', 'packs']) for (const f of caminar(path.join(repo, d))) out.push({ rel: path.relative(repo, f), abs: f });
+  for (const s of skills) for (const f of caminar(path.join(repo, 'skills', s))) out.push({ rel: slashPath(path.relative(repo, f)), abs: f });
+  for (const d of ['.githooks', 'packs']) for (const f of caminar(path.join(repo, d))) out.push({ rel: slashPath(path.relative(repo, f)), abs: f });
   const salen = [/(^|\/)tests\//, /(^|\/)fixtures\//, /(^|\/)__tests__\//];
   // Lo que la lista blanca deja AFUERA de la copia del núcleo no es núcleo (la skill del alta de productos:
   // su infraestructura es la del equipo). Se lee de la lista, no se copia acá: una segunda lista se separa.
