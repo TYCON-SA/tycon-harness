@@ -87,6 +87,16 @@ function slashPath(p, platform = process.platform) {
   return String(nativePath(p, platform) || '').split('\\').join('/');
 }
 
+/**
+ * Una carpeta de Windows con unidad (`C:\…`) escrita con `/` (`C:/…`), para ponerla adentro de un comando que se vuelve a
+ * leer como bash: sin comillas, bash toma cada `\` como escape y la ruta queda otra. Con `/` la leen igual bash, node y
+ * los frenos. Cualquier otra (una de Mac o Linux, que empieza con `/`, o una relativa) queda como está, en cualquier
+ * plataforma: no cambia la forma, sólo las barras de una que ya tiene su unidad.
+ */
+function driveSlashPath(p) {
+  return typeof p === 'string' && /^[A-Za-z]:\\/.test(p) ? p.split('\\').join('/') : p;
+}
+
 // Las claves que guardan rutas en lo que el arnés escribe en disco: el marcador de una ejecución, la declaración del
 // camino corto, las aperturas y cierres de `gates.log`, el registro de empujes y el de retrospectivas (`principal`).
 const PATH_KEYS = new Set(['repoPath', 'storyPath', 'runDir', 'repo', 'cwd', 'allowedFiles', 'files', 'rutas', 'filesTouched', 'principal']);
@@ -196,4 +206,4 @@ function guionEnDisco(valor, base, real) {
   return null;
 }
 
-module.exports = { nativePath, nativeEvent, slashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };
+module.exports = { nativePath, nativeEvent, slashPath, driveSlashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };

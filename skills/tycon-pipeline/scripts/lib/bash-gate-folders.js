@@ -19,16 +19,15 @@ const path = require('path');
  * `raiz`. Lo que no se nombra queda igual. Sirve para leer el comando una vez más: un `rm $PWD/specs/h.md` borra la
  * historia igual que `rm specs/h.md`.
  *
- * Una carpeta de Windows con unidad (`C:\…`) se escribe con `/` (`C:/…`): el comando se vuelve a leer como bash, y sin
- * comillas bash toma cada `\` como escape y la ruta queda otra. Con `/` la leen igual bash, node y el freno. Una carpeta
+ * Una carpeta de Windows con unidad (`C:\…`) se escribe con `/` (`C:/…`, `driveSlashPath` de la regla común de rutas):
+ * el comando se vuelve a leer como bash, y sin comillas bash toma cada `\` como escape y la ruta queda otra. Una carpeta
  * de Mac o Linux empieza con `/` y queda como está.
  */
-const conBarrasDeConsola = (p) => (typeof p === 'string' && /^[A-Za-z]:\\/.test(p) ? p.replace(/\\/g, '/') : p);
-
 function conCarpetasNombradas(cmd, carpetaNativa, { raiz: raizNativa = null, carpetaAnterior: anteriorNativa = null } = {}) {
-  const carpeta = conBarrasDeConsola(carpetaNativa);
-  const raiz = conBarrasDeConsola(raizNativa);
-  const carpetaAnterior = conBarrasDeConsola(anteriorNativa);
+  const { driveSlashPath } = require('./path-resolver.js');
+  const carpeta = driveSlashPath(carpetaNativa);
+  const raiz = driveSlashPath(raizNativa);
+  const carpetaAnterior = driveSlashPath(anteriorNativa);
   let s = String(cmd)
     // la forma sola entre comillas dobles y pegada a lo que sigue (`"$PWD"/docs`): sin las comillas, para que la palabra no
     // se parta en dos (la carpeta sola quedaría como la raíz de un `find`). Entre comillas salvo que la carpeta tenga sólo
