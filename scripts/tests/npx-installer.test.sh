@@ -545,6 +545,17 @@ LAB_PTY_DELAY=4 run_ix_tty s > "$BASE/num4.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(state_commit)" = "$NUMBERED" ]; then ok "…y con «s» instala esa misma"
 else no "«s» a la numerada (rc $RC, estado $(state_commit | cut -c1-7), numerada ${NUMBERED:0:7}): $(brief "$BASE/num4.out" 400)"; fi
 fi
+# 🔴 Falla con: reinstalar (lo que corre npx --team) hacía retroceder a una máquina parada en una punta sin número
+TAGS="$(harness_lab_git "$LAB_AUTHOR_TREE" tag -l 'v2026.10.10.*' | tr '\n' ' ')"
+for tag in $TAGS; do harness_lab_git "$LAB_AUTHOR_TREE" push -q origin ":refs/tags/$tag" >/dev/null 2>&1; done
+AHEAD="$(harness_lab_remote_head main)"
+harness_lab_release_fresh_home
+run_ix --profile minimal --integrations none --packs none --yes > "$BASE/num5.out" 2>&1; RC=$?; AT="$(state_commit)"
+for tag in $TAGS; do harness_lab_git "$LAB_AUTHOR_TREE" push -q origin "$tag" >/dev/null 2>&1; done
+publish_floor
+harness_release install --repo "$REPO" --version latest --profile minimal --integrations none --packs none --yes > "$BASE/num6.out" 2>&1; RC2=$?
+if [ "$RC" -eq 0 ] && [ "$AT" = "$AHEAD" ] && [ "$RC2" -eq 0 ] && [ "$(state_commit)" = "$AHEAD" ] && grep -q 'ya contiene la versión 2026.10.10.2' "$BASE/num6.out"; then ok "reinstalar en una punta sin número que ya contiene la última numerada no la baja"
+else no "reinstalar en una punta sin número (rc $RC y $RC2, estaba en ${AT:0:7}, quedó en $(state_commit | cut -c1-7), punta ${AHEAD:0:7}): $(brief "$BASE/num6.out" 500)"; fi
 
 if [ ! -e "$PKG_CALLS" ]; then ok "en toda la suite nadie llamó a brew, apt, apt-get, sudo ni winget"; else no "alguien llamó a un gestor de paquetes: $(tr '\n' ' ' < "$PKG_CALLS")"; fi
 

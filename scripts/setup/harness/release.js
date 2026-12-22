@@ -428,6 +428,14 @@ function contains(c, repo, sha, head) {
   return { ok: true, contained: r.json.status === 'ahead' || r.json.status === 'identical' };
 }
 /**
+ * ¿Lo instalado (`src`) es una punta que se instaló sin número y ya contiene la versión numerada `t`? Bajarla sería
+ * retroceder. Con lo instalado en su propia etiqueta, el número ya lo contestó. `{ ok, contained }` o el motivo.
+ */
+function alreadyContains(c, repo, t, src) {
+  if (!t.behindTip || t.commit === src.commit || t.tags[VO.tagName(src.version)] === src.commit) return { ok: true, contained: false };
+  return contains(c, repo, t.commit, src.commit);
+}
+/**
  * Con la punta sin número, lo que se sigue es la última versión numerada de la rama. Una etiqueta la puede poner cualquiera
  * que escriba en el repo, y ésta decide qué se instala: antes de ofrecerla se comprueba que la rama la contenga. Lo que no
  * es más nuevo que lo instalado no se comprueba: no se baja. Sin ninguna, o sin poder comprobarlo, queda la punta,
@@ -608,10 +616,8 @@ function check(ctx, state, { channel, log = null, deadlineAt = null, waitUntil =
   }
   if (cmp === 0) return { status: 'up_to_date', code: 0, lines: [`arnés al día (${src.version}; la punta de ${t.ref} tiene el mismo número en otro commit, ${sha7(t.commit)})`, ...notes] };
   if (cmp < 0) return { status: 'older', code: 0, lines: [`lo publicado en ${t.ref} (${t.version}) es más viejo que lo instalado (${src.version}): no se baja`, ...notes] };
-  // lo instalado puede ser una punta que se instaló sin número (quedó con el piso) y que ya contiene esta versión: bajarla
-  // sería retroceder. Con lo instalado en su propia etiqueta, el número ya lo contestó
-  if (t.behindTip && t.tags[VO.tagName(src.version)] !== src.commit) {
-    const r = contains(c, repo(src), t.commit, src.commit);
+  {
+    const r = alreadyContains(c, repo(src), t, src);
     if (!r.ok) return { status: r.status || 'unknown', code: 2, lines: [`harness.js update: ${r.reason}`, ...notes], limitedUntil: r.limitedUntil || null };
     if (r.contained) return { status: 'up_to_date', code: 0, lines: [`arnés al día (lo instalado, ${sha7(src.commit)}, ya contiene la versión ${t.version})`, ...notes] };
   }
@@ -1675,6 +1681,13 @@ function cmdInstall(ctx, H) {
     if (t.status !== 'ok') return { code: t.status === 'blocked' ? 1 : 2, lines: [`harness.js install: ${t.reason}`] };
     if (!t.version || !VO.isOrdered(t.version)) return { code: 2, lines: [`harness.js install: la punta de ${t.ref} (${sha7(t.commit)}) ${t.version ? `trae un número sin forma («${t.version}»)` : 'no trae version.json'}: no instalo una versión sin número`] };
     target = t;
+    // reinstalar (o sumar la capa del equipo) tampoco baja de versión: se queda en la que está
+    const have = (read.status === 'ok' || read.status === 'tree_missing') && read.state ? S.releaseSource(read.state) : null;
+    if (have && have.commit && have.version && String(repo(have)).toLowerCase() === repoInfo.repo.toLowerCase()) {
+      const r = alreadyContains(c, repoInfo.repo, t, have);
+      if (!r.ok) return { code: 2, lines: [`harness.js install: no pude comprobar si lo instalado ya contiene la versión ${t.version} (${r.reason})`] };
+      if (r.contained) target = { ref: t.ref, commit: have.commit, version: have.version, tagged: false, note: `lo instalado (${sha7(have.commit)}) ya contiene la versión ${t.version}: no se baja` };
+    }
   } else {
     // ubicar un número lee hasta 100 version.json: va con el tope de la bajada, no con el de mirar (15 s)
     const cLoc = client(ctx, { deadlineAt: Date.now() + Math.max(budgetS(ctx.env), downloadBudgetS(ctx.env)) * 1000 });
