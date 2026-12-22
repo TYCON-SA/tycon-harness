@@ -37,6 +37,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const OC = require(path.join(ROOT, 'scripts', 'lib', 'operations-config.js'));
 const TR = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
 const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+const { readJson: leerJson } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 
 // la forma de cada fuente, para el lector de operations.json (que viaja solo y no la carga): la del repo de su
@@ -138,8 +139,6 @@ function declaradosDe(source, declarados) {
   return [...new Set(declarados.filter((d) => d.platform === source.platform && hostKey(d) === hostKey(source)).map(idOf).filter(Boolean)
     .filter((id) => { const g = grupoDeId(id).toLowerCase(); return g === grupo || g.startsWith(`${grupo}/`); }))];
 }
-
-function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 
 /** El entorno que la capa le pasa a un conector: sin el secreto con las credenciales de todas las plataformas, porque
  * cada conector recibe sólo la suya en `args.credential` y lo que lanza (git, la API) no tiene que ver las demás. */

@@ -115,8 +115,9 @@ function igualAlMainDeSuCopia(real) {
     }
     // sólo una copia del arnés: en otro repo, poner al día el arnés no cambia nada
     if (!fs.existsSync(path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))) return false;
-    const rel = path.relative(copia, real).split(path.sep).join('/');
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /[\n\r]/.test(rel)) return false;
+    // con «/», como la lee git; null si está afuera, '' si es la copia misma
+    const rel = require('./path-resolver.js').relativeInside(copia, real);
+    if (!rel || /[\n\r]/.test(rel)) return false;
     // la copia la configura quien corre el comando: sin traer objetos que falten ni ningún transporte (un remoto
     // «promisor» correría el programa que nombre su configuración)
     const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
@@ -567,9 +568,10 @@ function programaFind() {
   for (const raiz of [process.env.ProgramFiles, path.join(require('os').homedir(), 'AppData', 'Local', 'Programs')]) {
     if (raiz) deGit.push(path.join(raiz, 'Git', 'usr', 'bin'));
   }
-  const sistema = path.resolve(process.env.SystemRoot || 'C:\\Windows').toLowerCase() + path.sep;
+  const sistema = path.resolve(process.env.SystemRoot || 'C:\\Windows');
+  const { isInside } = require('./path-resolver.js');
   const delPath = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean).map((d) => path.resolve(d))
-    .filter((d) => !(d.toLowerCase() + path.sep).startsWith(sistema));
+    .filter((d) => !isInside(d, sistema));
   for (const d of [...deGit, ...delPath]) {
     const f = path.join(d, 'find.exe');
     if (fs.existsSync(f)) return f;
@@ -607,7 +609,7 @@ function loQueDeshaceEnBloque(b, dir) {
       const realDe = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
       // la misma ruta aunque git y el disco la escriban distinto: en Windows, git da `C:/…` y la carpeta temporal se
       // nombra `TEMP` o `Temp` según quién la arma (el disco no distingue mayúsculas)
-      const clave = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : p);
+      const clave = (p) => require('./path-resolver.js').pathKey(path.resolve(p));
       // con la función de los destinos: en Windows `find /c/repo/src …` imprime `/c/repo/src/a.ts`, que es `C:\\repo\\…`
       const archivos = salida.split('\0').filter(Boolean).map((f) => ({ abs: realDe(resolveTarget(f, dir)), kind: 'delete' }));
       // qué sigue git, de una vez: la carpeta puede no ser un repo (y entonces nada es código seguido de la corrida)
@@ -735,10 +737,10 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
     try { texto = marker.storyPath ? fs.readFileSync(marker.storyPath, 'utf8') : ''; } catch (e) { logHookError(e); return declarados; }
     const ts = require('./test-scope.js');
     const finales = [...ts.parseDeclaredFiles(texto), ...ts.parseFilesToDelete(texto)]
-      .map((f) => String(f).replace(/\\/g, '/').replace(/^\.\//, '')).filter((f) => f.includes('/') && !f.split('/').includes('..'));
+      .map((f) => require('./path-resolver.js').writtenPath(f)).filter((f) => f.includes('/') && !f.split('/').includes('..'));
     for (const d of adentro) {
       const abs = real(d.abs);
-      const posix = abs.split(path.sep).join('/');
+      const posix = require('./path-resolver.js').slashPath(abs);
       const rel = path.relative(repoReal, abs).split(path.sep).join('/');
       // desde una raíz más arriba (`acme-web/src/a.ts`) o desde una carpeta del repo (`app/src/a.ts` con el repo en `app`)
       if (finales.some((f) => posix.endsWith(`/${f}`) || f === rel || (rel.includes('/') && f.endsWith(`/${rel}`)))) declarados.add(abs);

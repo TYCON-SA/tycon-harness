@@ -975,6 +975,9 @@ const FORMAS_EXTRA = [
   // el inventario de adopción del portón de CI (scripts/nightly/gate-adoption/gate-adoption.js): sólo números
   { inicio: /^Portón de CI \(repos\)/, sin: () => 'Portón de CI (repos): ?',
     forma: /^Portón de CI \(repos\): (requerido \d+ · con escape \d+ · pipeline sin política \d+ · sin portón \d+ · no aplica \d+ · no medido \d+|\?)$/ },
+  // los controles que cambiaron ayer en main (scripts/metrics/daily-control-changes.js --line): sólo números
+  { inicio: /^Controles que cambiaron en main\b/, sin: () => 'Controles que cambiaron en main: ?',
+    forma: /^Controles que cambiaron en main( \(\d{4}-\d\d-\d\d\))?: (\d+ entrada\(s\) · con algo sin firmar \d+ · con borrados \d+|\?)$/ },
 ];
 
 /**

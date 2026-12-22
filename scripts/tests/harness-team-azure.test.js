@@ -24,6 +24,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const AZ = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'team-azure.js'));
@@ -135,6 +136,8 @@ test('TA2 TeamAzure_Credential_ConfigPatWins_ThenGitCredentialNoPrompt_ThenSaidM
   // (y sin askpass: la terminal de VS Code deja GIT_ASKPASS en el entorno; con él git abriría un cuadro al dev — revisión adversarial)
   fs.writeFileSync(fakeGit, `#!/bin/sh\n[ "$1" = credential ] && [ "$2" = fill ] || exit 9\n[ "$GCM_INTERACTIVE" = never ] && [ "$GIT_TERMINAL_PROMPT" = 0 ] || { echo "interactivo" >&2; exit 8; }\n[ -z "\${GIT_ASKPASS:-}" ] && [ -z "\${SSH_ASKPASS:-}" ] || { echo "askpass" >&2; exit 7; }\ncat > "${home}/fill.in"\n[ -f "${home}/sin-credencial" ] && exit 1\nprintf 'protocol=https\\nhost=dev.azure.com\\nusername=alguien\\npassword=pat-del-gestor\\n'\n`);
   fs.chmodSync(fakeGit, 0o755);
+  // en Windows Node no lanza un guion sin extensión: su .exe al lado (fuera de Windows no hace nada)
+  windowsShim(fakeGit);
   env.GIT_ASKPASS = '/usr/bin/false'; env.SSH_ASKPASS = '/usr/bin/false';   // como la terminal de VS Code: el programa tiene que vaciarlas
   // (1) sin PAT guardado y sin credencial en el gestor: se dice qué falta y las dos formas
   fs.writeFileSync(path.join(home, 'sin-credencial'), '');

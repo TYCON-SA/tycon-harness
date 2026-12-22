@@ -218,7 +218,7 @@ function entradaDeControlDeCopia(archivo, instalados) {
   if (nombre !== ENTRADA_DE_CONTROL && nombre !== sinJs) return null;
   let real;
   try { real = fs.realpathSync.native(nombre === sinJs && !fs.existsSync(archivo) ? `${archivo}.js` : archivo); } catch (_) { return null; }
-  if ((instalados || []).some((r) => r && (real === r || real.startsWith(`${String(r).replace(/[\\/]+$/, '')}${path.sep}`)))) return null;
+  if ((instalados || []).some((r) => r && require('./path-resolver.js').isInside(real, String(r)))) return null;
   return path.join(path.dirname(real), ENTRADA_DE_CONTROL);
 }
 

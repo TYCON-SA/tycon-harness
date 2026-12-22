@@ -53,13 +53,18 @@ function repo(nombre) {
 function binDeMentira() {
   const bin = path.join(tmp(), 'bin');
   fs.mkdirSync(bin);
+  // dentro del guion de sh, la carpeta con `/`; en Windows cada guion lleva su .exe, porque Node no lanza uno sin extensión
+  const binSh = bin.split(path.sep).join('/');
+  const { windowsShim } = require('./lib/fake-tool.js');
   for (const h of ['az', 'gh']) {
-    fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> "${bin}/llamadas"\nexit 1\n`);
+    fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> "${binSh}/llamadas"\nexit 1\n`);
     fs.chmodSync(path.join(bin, h), 0o755);
+    windowsShim(path.join(bin, h));
   }
   const gitDeVerdad = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "git $*" >> "${bin}/llamadas"\nexec "${gitDeVerdad}" "$@"\n`);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "git $*" >> "${binSh}/llamadas"\nexec "${gitDeVerdad}" "$@"\n`);
   fs.chmodSync(path.join(bin, 'git'), 0o755);
+  windowsShim(path.join(bin, 'git'));
   return bin;
 }
 const llamadas = (bin) => (fs.existsSync(path.join(bin, 'llamadas')) ? fs.readFileSync(path.join(bin, 'llamadas'), 'utf8').split('\n').filter(Boolean) : []);
@@ -160,7 +165,9 @@ test('T5 Arranque_NoPagablesEnUnaLinea: más de tres entradas que ningún latido
   const archivo = path.join(lab.estado, 'retro-pending-no-pagables.txt');
   assert.ok(linea[0].includes(archivo), `la línea nombra el archivo: ${linea[0]}`);
   const lista = fs.readFileSync(archivo, 'utf8');
-  for (const sha of shas) assert.match(lista, new RegExp(`${dir} @ ${sha}[^\\n]*--correct --repo "${dir}" --sha ${sha}`), lista);
+  // la carpeta va escapada: en Windows trae `\` y `.` que la expresión leería como especiales
+  const dirRe = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const sha of shas) assert.match(lista, new RegExp(`${dirRe} @ ${sha}[^\\n]*--correct --repo "${dirRe}" --sha ${sha}`), lista);
 });
 
 // La foto del aviso de arranque (F19): la sesión nueva dice lo que vio la mirada anterior en su carpeta, con su edad, y

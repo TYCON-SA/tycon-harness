@@ -12,6 +12,8 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'finished-open-notice.js');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+// la misma ruta en cualquier forma: en Windows el comando la trae entre comillas y con `\`
+const { samePath } = require('./lib/path-forms.js');
 
 const PASOS = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'adversarial-pass', 'findings', 'prepare-commit'];
 const terminada = (story) => ({
@@ -57,7 +59,10 @@ test('T19 Arranque_ListaLasDeOtrasSesiones @story-8.195 @ac-19 — seis casos de
   assert.match(renglones[5], /y 1 más/);
   assert.match(out, /story 9\.1 \(sesión aaaaaaaa\): terminó hace 1 h 30 min y sigue abierta; la cierra su sesión/);
   assert.doesNotMatch(out.split('\n').find((l) => /story 9\.1 /.test(l)), /clear-session/, 'la viva no lleva comando de cierre');
-  assert.match(out, new RegExp(`story 9\\.3 \\(sesión bbbbbbbb\\): terminó hace 1 h 30 min y sigue abierta; su sesión ya no está: node \\S*marker\\.js clear-session ${muerta}`));
+  const closeCommand = new RegExp(`story 9\\.3 \\(sesión bbbbbbbb\\): terminó hace 1 h 30 min y sigue abierta; su sesión ya no está: node ('(?:[^']|'\\\\'')*'|\\S+) clear-session ${muerta}`).exec(out);
+  assert.ok(closeCommand, out);
+  const markerArg = closeCommand[1].startsWith("'") ? closeCommand[1].slice(1, -1).split("'\\''").join("'") : closeCommand[1];
+  assert.ok(samePath(markerArg, path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js')), `el comando nombra el marker.js del arnés: ${closeCommand[1]}`);
   assert.match(out, /story 9\.[56] \(sesión cccccccc\): .*no sé si la sesión vive \(no tiene registro de sesión: puede ser de Codex, o estar cerrada\): no doy comando/);
   assert.doesNotMatch(out, /nueva-0000/, 'el comando es el de cada sesión, no el de la que arranca');
 });
