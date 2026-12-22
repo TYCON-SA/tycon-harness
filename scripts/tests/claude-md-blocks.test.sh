@@ -152,6 +152,35 @@ T=$(mktemp -d); montar "$T"; mkdir -p "$T/repo/claude-md-blocks/names"
 head -c 900 /dev/zero | tr '\0' 'w' > "$T/repo/claude-md-blocks/names/b.md"; ( cd "$T/repo" && git add -A )
 RC=$(correr "$T"); [ "$RC" = 0 ] && ! grep -q "b (variante Codex" "$T/out.txt" && ! grep -q "lado Codex" "$T/out.txt" && ok "C-20 names/b.md sin .codex no es variante (ni se mide ni reemplaza a b)" || { mal "C-20 exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
 
+# C-28 · 🔴 git falla a mitad de la medición → 2 (no medido no es verde): sin el diff no se ve lo que el commit agrega, y un
+# bloque que está en el índice y no se deja leer no es un bloque que no está. El doble de git falla sólo en la orden que
+# lleva la palabra $GIT_FALLA_EN (sale 128 o, con GIT_FALLA=signal, lo corta una señal) y pasa lo demás al de verdad.
+GB=$(mktemp -d)
+printf '#!/bin/sh\ncase " $* " in *" "$GIT_FALLA_EN" "*) if [ "$GIT_FALLA" = signal ]; then kill -9 $$; fi; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$GB/git"
+chmod +x "$GB/git"; node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$GB/git" || exit 1
+for caso in "diff exit" "diff signal" ":claude-md-blocks/b.md exit" ":claude-md-blocks/b.md signal" "*b.md exit"; do   # «*b.md»: falla también la consulta de si está en el índice
+  T=$(mktemp -d); montar "$T"
+  case "$caso" in
+    diff*) echo 'caso disparador: x' > "$T/repo/claude-md-blocks/b.md" ;;
+    *) head -c 250 /dev/zero | tr '\0' 'y' > "$T/repo/claude-md-blocks/b.md" ;;   # se pasa del techo
+  esac
+  ( cd "$T/repo" && git add -A )
+  RC=$(export PATH="$GB:$PATH" GIT_FALLA_EN="${caso% *}" GIT_FALLA="${caso#* }"; correr "$T")
+  [ "$RC" = 2 ] && grep -q "no medido no es verde" "$T/out.txt" && ok "C-28 git falla en «${caso}»: sale 2 y lo dice" || { mal "C-28 «${caso}» exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
+done
+rm -rf "$GB"
+
+# C-28b · un repo sin commits, y una variante de estilo sin su bloque: git contesta que no está, y se mide como siempre
+T=$(mktemp -d); montar "$T"; rm -rf "$T/repo/.git"
+mkdir -p "$T/repo/claude-md-blocks/suelta"; echo z > "$T/repo/claude-md-blocks/suelta/corto.es.md"
+git init -q -b main "$T/repo"; ( cd "$T/repo" && git add -A )
+RC=$(correr "$T"); [ "$RC" = 0 ] && grep -q "✅ b:" "$T/out.txt" && ! grep -q "suelta" "$T/out.txt" && ok "C-28b sin commits, y con una variante sin su bloque: mide y pasa" || { mal "C-28b exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
+
+# C-28c · un .md anidado de 2 MB, que no se mide: el tamaño de lo que contesta git no es una falla de git
+T=$(mktemp -d); montar "$T"; mkdir -p "$T/repo/claude-md-blocks/suelta"
+head -c 2097152 /dev/zero | tr '\0' 'v' > "$T/repo/claude-md-blocks/suelta/notas.md"; ( cd "$T/repo" && git add -A )
+RC=$(correr "$T"); [ "$RC" = 0 ] && ok "C-28c un .md anidado de 2 MB no frena" || { mal "C-28c exit $RC"; head -c 600 "$T/out.txt"; }; rm -rf "$T"
+
 # ── Los archivos IMPORTADOS enteros en cada sesión ────────────────────
 # El presupuesto mide los BLOQUES; el README —que el `~/.claude/CLAUDE.md`
 # de cada dev importa ENTERO en cada sesión y en cada subagente— también pesa y hay que medirlo.

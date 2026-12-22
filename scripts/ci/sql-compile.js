@@ -57,9 +57,12 @@ function arg(nombre) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+/** Lo que contestó git, o null si falló; el motivo de la última falla queda en `git.motivo`. */
 function git(repo, args) {
   const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? r.stdout : null;
+  if (r.status === 0) return r.stdout;
+  git.motivo = (r.error && (r.error.code || r.error.message)) || (r.signal ? `lo cortó ${r.signal}` : `salió con ${r.status}`);
+  return null;
 }
 
 function registrar(fila) {
@@ -111,7 +114,10 @@ function main() {
   }
   const repo = path.resolve(arg('--repo') || process.cwd());
   const lista = git(repo, ['diff', '--cached', '--name-only', '--diff-filter=AMR', '-z']);
-  if (lista === null) return; // sin git no hay nada staged que mirar
+  if (lista === null) { // git no contestó: no es «el commit no trae migraciones»
+    console.log(`⚠️  sql: no pude mirar qué migraciones trae el commit (git: ${git.motivo}) — si trae alguna, queda SIN COMPILAR`);
+    return;
+  }
   const archivos = lista.split('\0').filter((f) => f && ES_MIGRACION.test(f)).sort();
   if (!archivos.length) return;
 

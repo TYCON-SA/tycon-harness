@@ -15,6 +15,7 @@
  *   · T10 / T10b / T10c — package.json: semver, bin, `files`, licencia, repo, acceso público, `engines.node` con el piso;
  *           el semver se compara y se rechaza como lo hace npm.
  *   · T11 — scripts/ci/npm-package-version.js: un cambio bajo scripts/setup/npm/ sin subir `version` es rojo.
+ *   · T11b — ese control, con un git que falla, sale 2: «no pude leer» no es «no está el package.json».
  *   · T12 — el README dice lo que el paquete NO es.
  *   · T35b — un proxy https:// se habla por TLS (como curl), para un destino https (CONNECT) y uno http.
  *
@@ -31,6 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+const { fakeTool } = require('./lib/fake-tool.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PKG_DIR = path.join(ROOT, 'scripts', 'setup', 'npm');
@@ -295,6 +297,39 @@ test('T11 NpmPackageVersion_ChangeWithoutBump_Red', () => {
   const ci = read(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'));
   assert.match(ci, /scripts\/ci\/npm-package-version\.js" --root "\$\{ROOT\}" --range "\$\{RANGE_BASE\}\.\.\.\$\{RANGE_TIP\}"/);
   assert.ok(!/\bnpm (test|install|ci)\b/.test(ci.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')), 'public-ci.sh no corre npm test/install/ci');
+});
+
+test('T11b NpmPackageVersion_GitFails_NotGreen', () => {
+  const dirs = [];
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const range = (dir, r, env = process.env) => spawnSync(process.execPath, [VERSION_TOOL, '--root', dir, '--range', r], { encoding: 'utf8', env });
+  try {
+    const noBump = toyRepo((d) => fs.appendFileSync(path.join(d, 'scripts', 'setup', 'npm', 'index.js'), '// dos\n')); dirs.push(noBump);
+    const base = execFileSync('git', ['-C', noBump, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
+    // git falla (sale 128, o lo corta una señal) al leer la versión del pedido, la de la base, o el punto común de las dos
+    for (const how of ['exit 128', 'kill -9 $$']) {
+      for (const word of ['rama:scripts/setup/npm/package.json', `${base}:scripts/setup/npm/package.json`, 'merge-base',
+        'scripts/setup/npm/package.json']) {   // sólo la ruta: falla también la consulta de si el archivo está en el árbol
+        const bin = tmp('npm-git-'); dirs.push(bin);
+        fakeTool(bin, 'git', `#!/bin/sh\ncase "$*" in *"${word}"*) ${how} ;; esac\nexec "${real}" "$@"\n`);
+        const r = range(noBump, 'main...rama', { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+        assert.strictEqual(r.status, 2, `${word} (${how}): ${r.stdout}${r.stderr}`);
+        assert.match(r.stdout, /no pude mirar/);
+      }
+    }
+    // git contesta que el archivo no está: el rango que lo saca y el que lo trae nuevo siguen en verde
+    const gone = toyRepo((d) => fs.rmSync(path.join(d, 'scripts', 'setup', 'npm', 'package.json'))); dirs.push(gone);
+    let r = range(gone, 'main...rama');
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /no hay versión que exigir/);
+    const g = (...a) => execFileSync('git', ['-C', gone, '-c', 'user.name=lab', '-c', 'user.email=lab@example.org', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });
+    g('checkout', '-q', '-b', 'vuelve');
+    fs.writeFileSync(path.join(gone, 'scripts', 'setup', 'npm', 'package.json'), '{"version":"1.0.0"}\n');
+    g('add', '-A'); g('commit', '-q', '-m', 'vuelve');
+    r = range(gone, 'rama...vuelve');
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /el paquete es nuevo en este rango/);
+  } finally { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 test('T12 NpmPackage_ReadmeSaysWhatItIsNot', () => {

@@ -158,7 +158,8 @@ function args(argv) {
 function triggerForFiles(repoDir, changed, branch) {
   const noSe = (motivo) => ({ rc: 2, lineas: [`🔴 no pude saber si dispara la CI: ${motivo}`] });
   if (!changed.length) return noSe('faltan los archivos (--changed <archivo>…)');
-  const rama = ramaPublicada(repoDir, branch);
+  let rama;
+  try { rama = ramaPublicada(repoDir, branch); } catch (e) { return noSe(e.message); }
   if (!rama) return noSe(`--branch «${branch}» no tiene forma de nombre de rama`);
   let lista;
   try {
@@ -346,16 +347,22 @@ function explicar(nombre, archivo, trigger, v) {
 
 /**
  * La rama publicada de un repo para `--changed`: la de `--branch`; sin ella, `main` si el clon tiene origin/main, y si no
- * la que apunta origin/HEAD (un repo publicado en master). `null` si `--branch` no tiene forma de rama.
+ * la que apunta origin/HEAD (un repo publicado en master). `null` si `--branch` no tiene forma de rama. Tira si git no
+ * contesta: elegir otra rama sería opinar sobre un pipeline que no corre.
  */
 function ramaPublicada(repoDir, branch) {
   if (branch !== undefined) return ramaDe({ rama: branch });
-  const tiene = (ref) => cp.spawnSync('git', ['-C', repoDir, 'rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' }).status === 0;
+  // con --quiet, 0 es «está» y 1 es «no está»; cualquier otra salida es un git que falló
+  const preguntar = (...args) => {
+    const r = cp.spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
+    if (r.status === 0 || r.status === 1) return r.status === 0 ? r.stdout.trim() : '';
+    throw new Error(`git no contestó cuál es la rama publicada de ${repoDir} (${(r.error && r.error.code) || r.signal || String(r.stderr).trim() || `salió con ${r.status}`})`);
+  };
+  const tiene = (ref) => preguntar('rev-parse', '--verify', '--quiet', ref) !== '';
   if (tiene('refs/remotes/origin/main')) return 'main';
+  const cabeza = preguntar('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD').replace(/^origin\//, '');
   // sin origin/HEAD (un clon de una sola rama, o un fetch viejo), la otra rama principal de siempre
-  if (tiene('refs/remotes/origin/master') && cp.spawnSync('git', ['-C', repoDir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { stdio: 'ignore' }).status !== 0) return 'master';
-  const r = cp.spawnSync('git', ['-C', repoDir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { encoding: 'utf8' });
-  const cabeza = r.status === 0 ? String(r.stdout).trim().replace(/^origin\//, '') : '';
+  if (!cabeza && tiene('refs/remotes/origin/master')) return 'master';
   return (cabeza && ramaDe({ rama: cabeza })) || 'main';
 }
 

@@ -194,6 +194,36 @@ env HOME="$TMP/h" TYCON_GUIDES_DIR="$AQUI" TYCON_SQL_CMD="$TMP/sqlcmd" bash "$HO
   && ok "C12: el pre-commit global de git corre el aviso y no rechaza el commit" \
   || no "C12: rc=$rc · $(salida)"
 
+# ── C14. 🔴 git no puede listar lo preparado: lo dice con el motivo, y sale 0 como siempre ───────
+# El doble de git falla sólo en la orden que lleva la palabra $GIT_FALLA_EN (sale 128 o, con GIT_FALLA=signal, lo corta
+# una señal) y pasa todo lo demás al de verdad.
+mkdir -p "$TMP/gitbin" "$TMP/vacio"
+printf '#!/bin/sh\ncase " $* " in *" $GIT_FALLA_EN "*) if [ "$GIT_FALLA" = signal ]; then kill -9 $$; fi; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$TMP/gitbin/git"
+chmod +x "$TMP/gitbin/git"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/gitbin/git" || exit 1
+for como in exit signal; do
+  repo
+  printf 'PRINT 1;\n' > database/065_ok.sql && git add database/065_ok.sql
+  rc=$(correr "${CONF[@]}" PATH="$TMP/gitbin:$PATH" GIT_FALLA_EN=--name-only GIT_FALLA="$como")
+  { [ "$rc" -eq 0 ] && grep -q 'no pude mirar qué migraciones.*SIN COMPILAR' "$TMP/o.txt" && [ "$(llamadas)" -eq 0 ]; } \
+    && ok "C14: git falla ($como) al listar lo preparado: dice que no pudo mirar, y sale 0" \
+    || no "C14 $como: rc=$rc · «$(salida)»"
+done
+NODO="$(command -v node)"
+env HOME="$TMP/h" PATH="$TMP/vacio" "$NODO" "$SCRIPT" --staged --repo "$TMP/r" > "$TMP/o.txt" 2>&1; rc=$?
+{ [ "$rc" -eq 0 ] && grep -q 'no pude mirar qué migraciones.*ENOENT' "$TMP/o.txt"; } \
+  && ok "C14: sin git en el PATH también lo dice" || no "C14 sin git: rc=$rc · «$(salida)»"
+
+# ── C15. un repo sin commits: git contesta, y no se avisa de más ─────────────────────────────────
+rm -rf "$TMP/r" "$TMP/argv.log"; mkdir -p "$TMP/r/database"; cd "$TMP/r" || exit 9; git init -q .
+rc=$(correr "${CONF[@]}")
+{ [ "$rc" -eq 0 ] && [ ! -s "$TMP/o.txt" ]; } \
+  && ok "C15: repo sin commits y sin nada preparado: silencio" || no "C15 vacío: rc=$rc · «$(salida)»"
+printf 'PRINT 1;\n' > database/066_ok.sql && git add database/066_ok.sql
+rc=$(correr "${CONF[@]}")
+{ [ "$rc" -eq 0 ] && grep -q '066_ok.sql compila' "$TMP/o.txt" && ! grep -q 'no pude mirar' "$TMP/o.txt"; } \
+  && ok "C15: repo sin commits: la migración preparada se compila" || no "C15: rc=$rc · «$(salida)»"
+
 cd "$AQUI" || exit 9
 echo
 total=$((pasaron + fallos))

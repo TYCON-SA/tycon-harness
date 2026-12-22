@@ -140,7 +140,7 @@ function entradasCompletasDe(texto) {
 }
 
 function git(repo, args) {
-  return execFileSync('git', ['-C', repo, '-c', 'color.ui=never', '-c', 'color.diff=never', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return execFileSync('git', ['-C', repo, '-c', 'color.ui=never', '-c', 'color.diff=never', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
 function validarPresupuesto(pres) {
@@ -200,8 +200,18 @@ function medirImportado({ archivo, conf, leer }) {
 }
 
 function medir({ repo, staged }) {
+  const motivo = (e) => e.code || e.signal || `salió con ${e.status}`;
+  let sinLeer = null;   // el primer archivo que el índice tiene (o puede tener) y git no dejó leer
   const leer = (rel) => {
-    if (staged) { try { return git(repo, ['show', `:${rel}`]); } catch { return null; } }
+    if (staged) {
+      try { return git(repo, ['show', `:${rel}`]); } catch (e) {
+        // `git show` sale igual si el archivo no está que si git falla: que no está lo dice sólo la lista del índice, vacía
+        let listado = null;
+        try { listado = git(repo, ['ls-files', '--cached', '-z', '--', `:(top,literal)${rel}`]); } catch { /* tampoco contestó */ }
+        if (listado !== '') sinLeer = sinLeer || `git no dejó leer ${rel} del índice (${motivo(e)})`;
+        return null;
+      }
+    }
     try { return fs.readFileSync(path.join(repo, rel), 'utf8'); } catch { return null; }
   };
   // ── presupuesto: del índice en --staged ──
@@ -288,12 +298,13 @@ function medir({ repo, staged }) {
     if (m.error) return { error: m.error };   // no medido no es verde
     importados.push(m);
   }
+  if (sinLeer) return { error: sinLeer };
   const avisos = [];
   if (staged) {
-    let diff = '';
+    let diff;
     // también las variantes de estilo (`response-style/<estilo>.<idioma>.md`), donde vive el bloque de estilo
     const objetivos = [`:(glob)${DIR}/*.md`, `:(glob)${DIR}/*/*.md`, ...Object.keys(pres.imported || {})];
-    try { diff = git(repo, ['diff', '--cached', '-U0', '--', ...objetivos]); } catch { /* nada */ }
+    try { diff = git(repo, ['diff', '--cached', '-U0', '--', ...objetivos]); } catch (e) { return { error: `no pude leer lo que agrega el commit (git diff: ${motivo(e)})` }; }
     let bloque = '';
     for (const l of diff.split('\n')) {
       if (l.startsWith('+++ ')) { bloque = l.slice(4).replace(/^b\//, ''); continue; }

@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { fakeTool } = require('./lib/fake-tool.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'check-trigger-without-docs.js');
@@ -114,6 +115,33 @@ test('T7 Changed_RepoPublicadoEnMaster (A426): sin origin/main lee la rama de or
   execFileSync('git', ['-C', dir, 'remote', 'set-head', 'origin', '-d']);
   r = run(['--repo', dir, '--changed', 'src/Program.cs']);
   assert.strictEqual(r.status, 1, `sin origin/HEAD, lee origin/master: ${r.stdout}${r.stderr}`);
+});
+
+test('T8 Changed_GitFalla_NoSe: si git no contesta cuál es la rama publicada sale 2, no elige otra', () => {
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const push = (dir, ref) => execFileSync('git', ['-C', dir, 'push', '-q', 'origin', ref], { stdio: 'ignore' });
+  // one repo with origin/main and origin/master, and one published only in master: the last two questions are asked there
+  const both = repoWith({ 'azure-pipelines-ci.yml': 'trigger: none\n' });
+  push(both, 'main:master');
+  const only = repoWith({ 'azure-pipelines-ci.yml': 'trigger: none\n' });
+  push(only, 'main:master');
+  execFileSync('git', ['-C', only, 'branch', '-q', '-r', '-d', 'origin/main']);
+  for (const how of ['exit 128', 'kill -9 $$']) {
+    for (const [dir, word] of [[both, 'refs/remotes/origin/main'], [only, 'symbolic-ref'], [only, 'refs/remotes/origin/master']]) {
+      const bin = tmp('tff-git-');
+      fakeTool(bin, 'git', `#!/bin/sh\ncase " $* " in *" ${word} "*) ${how} ;; esac\nexec "${real}" "$@"\n`);
+      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+      const r = spawnSync(process.execPath, [SCRIPT, '--repo', dir, '--changed', 'a'], { encoding: 'utf8', input: '', env });
+      fs.rmSync(bin, { recursive: true, force: true });
+      assert.strictEqual(r.status, 2, `${word} (${how}): ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout, /no pude saber si dispara la CI: git no contestó/);
+    }
+  }
+  // with a git that answers, a missing branch is an answer: both repos get their verdict
+  assert.strictEqual(run(['--repo', both, '--changed', 'a']).status, 0);
+  const r = run(['--repo', only, '--changed', 'a']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /origin\/master/);
 });
 
 test('T6 Paso9_CommiteaYDiceSiDispara @story-7.47 @ac-3 @ac-4 @ac-5: el paso 9 commitea el done, lo lleva a main y dice si dispara', () => {
