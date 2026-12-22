@@ -1225,7 +1225,7 @@ if suite_part 2 && corre REG; then
   # python3 y, en Windows, pwsh: ahí el arnés no pide python3
   harness_lab_create "$BASE/reg-d12" >/dev/null
   # (un .exe: a un .cmd, Node no lo lanza sin shell y daría lo mismo aunque contestara)
-  if [ "$EN_WINDOWS" = 1 ]; then cp "$(bash_path "$SYSTEMROOT")/System32/where.exe" "$LAB_BIN/pwsh.exe"
+  if [ "$EN_WINDOWS" = 1 ]; then cp "$(bash_path "${SYSTEMROOT:-${SystemRoot:-C:/Windows}}")/System32/where.exe" "$LAB_BIN/pwsh.exe"
   else printf '#!/bin/sh\nexit 1\n' > "$LAB_BIN/python3"; chmod +x "$LAB_BIN/python3"; fi
   ANTES="$(harness_lab_home_hash)"
   SALIDA="$(PATH="$(bash_path "$LAB_BIN"):$PATH" harness install --yes 2>&1)"; RC=$?
@@ -1460,10 +1460,21 @@ if suite_part 2 && corre RELOCATE; then
   [ "${N_OLD:-0}" -gt 0 ] && [ "$RC" = 0 ] && [ "$(old_in_hooks)" = 0 ] \
     && ok "RELOCATE la máquina con $N_OLD línea(s) por el nombre viejo: relocate 0 y ninguna queda" || mal "RELOCATE relocate (rc $RC, por el viejo antes $N_OLD): $SALIDA"
   APPLIED="$(own_applier harness_lab_isolated "$LAB_TREE" 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && ! printf '%s\n' "$APPLIED" | grep '^ADDED:' >/dev/null && [ "$(harness_lab_settings_commands | wc -l | tr -d ' ')" = "$HOOKS_BEFORE" ] \
-    && ok "RELOCATE el aplicador real después de relocate: no agrega ningún hook ($HOOKS_BEFORE, los mismos)" || mal "RELOCATE el aplicador (rc $RC) agregó: $(printf '%s\n' "$APPLIED" | grep -A3 '^ADDED:' | head -4) · hooks $(harness_lab_settings_commands | wc -l | tr -d ' ') (antes $HOOKS_BEFORE)"
+  [ "$RC" = 0 ] && ! printf '%s\n' "$APPLIED" | grep 'tycon: instalé [0-9]* hook' >/dev/null && [ "$(harness_lab_settings_commands | wc -l | tr -d ' ')" = "$HOOKS_BEFORE" ] \
+    && ok "RELOCATE el aplicador real después de relocate: no agrega ningún hook ($HOOKS_BEFORE, los mismos)" || mal "RELOCATE el aplicador (rc $RC) agregó: $(printf '%s\n' "$APPLIED" | grep -A3 'tycon: instalé' | head -4) · hooks $(harness_lab_settings_commands | wc -l | tr -d ' ') (antes $HOOKS_BEFORE)"
   [ "$(harness_lab_settings_commands | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && ok "RELOCATE ningún hook repetido" || mal "RELOCATE repetidos: $(harness_lab_settings_commands | sort | uniq -d | head -3)"
-  EQ="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/trel-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
+  # en Windows el aplicador escribe el lanzador (run-sh-hook.js) por la ruta real del clon, aunque el guion vaya por el
+  # lugar: se compara por el lugar sólo si es el mismo archivo
+  python3 -c 'import json,os,re,sys
+place=sys.argv[3] + "/scripts/lib/run-sh-hook.js"
+def by_place(m): return chr(34) + place + chr(34) if os.path.exists(m[1]) and os.path.samefile(m[1], place) else m[0]
+d=json.load(open(sys.argv[1], encoding="utf-8"))
+for groups in d.get("hooks", {}).values():
+    for g in groups:
+        for h in g.get("hooks", []):
+            if "command" in h: h["command"]=re.sub(chr(34) + "([^" + chr(34) + "]*/run-sh-hook[.]js)" + chr(34), by_place, h["command"])
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$TYCON_SETTINGS_PATH" "$BASE/trel-after.json" "$REL_PLACE" || mal "RELOCATE no pude preparar la comparación"
+  EQ="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/trel-before.json" "$BASE/trel-after.json" 2>&1)"; RC=$?
   # los mismos hooks del arnés (por evento, matcher, nombre y valor): lo único que cambia es la raíz del comando, del
   # nombre viejo al lugar (en esta máquina estaban todos por el viejo; en una real, los de la ruta real dan 0)
   EQ_OTHER="$(printf '%s\n' "$EQ" | grep '^❌' | grep -v 'diferencia(s) en los hooks' | tr '\\' '/' | grep -v "cambió el comando: «[^»]*/\.claude/$LEGACY_PLACE_NAME/[^»]*» → «[^»]*/\.claude/$PLACE_NAME/" | head -3)"
