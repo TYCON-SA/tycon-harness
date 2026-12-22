@@ -537,17 +537,21 @@ test('T17 RunGit_LasOpcionesConQueLanzaGit', (t) => {
   runGit('', ['--version'], { timeout: 1500.7, input: 'x', env: { A: '1' } });
   runGit('/un/repo', ['log'], { timeout: 0 });
   gitOrThrow('/un/repo', ['log'], { timeout: 10, killSignal: 'SIGKILL' });
+  gitOrThrow('/un/repo', ['push'], { timeout: 600000 });
+  for (const timeout of [undefined, null, NaN, Infinity]) gitOrThrow('/un/repo', ['log'], { timeout });
   for (const f of [runGit, gitOut, gitOrThrow]) {
     assert.throws(() => f(null, ['log'], { cwd: '/un/repo' }), /no conoce: cwd/, 'callada, git correría en otra carpeta');
   }
-  assert.strictEqual(vistos.length, 4, 'con una opción que no conoce, git no llega a correr');
-  const [a, b, c, d] = vistos;
+  assert.strictEqual(vistos.length, 9, 'con una opción que no conoce, git no llega a correr');
+  const [a, b, c, d, largo, ...sinNumero] = vistos;
   assert.strictEqual(a[3].killSignal, undefined);
   assert.strictEqual(d[3].killSignal, 'SIGKILL');
   assert.deepStrictEqual(a.slice(0, 3), ['spawnSync', 'git', ['-C', '/un/repo', 'log']]);
   assert.strictEqual(a[3].windowsHide, true, 'en Windows, sin ventana');
   assert.strictEqual(a[3].env, undefined, 'sin `env` hereda el entorno, como spawnSync');
-  assert.strictEqual(a[3].timeout, undefined, 'sin `timeout` no hay tope');
+  assert.strictEqual(a[3].timeout, 120000, 'sin `timeout`, el tope de la función');
+  assert.strictEqual(largo[3].timeout, 600000, 'quien llama puede pedir uno más largo');
+  assert.deepStrictEqual(sinNumero.map((x) => x[3].timeout), [120000, 120000, 120000, 120000], 'lo que no es un número finito no lo apaga');
   assert.deepStrictEqual(a[3].stdio, ['ignore', 'pipe', 'pipe']);
   assert.strictEqual(a[3].maxBuffer, 256 * 1024 * 1024);
   assert.deepStrictEqual(b[2], ['--version'], 'sin carpeta, la del proceso');
