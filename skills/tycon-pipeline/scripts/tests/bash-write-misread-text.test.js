@@ -572,6 +572,15 @@ test('T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando', () => {
     'read f <<< specs/story-9.1-x.md; sed -I "" "$A,$Bp" "$f"',
     'ls specs/story-9.1-x.md | while read f; do sed $I "$A,$Bp" "$f"; done',
     'p(){ sed "$@"; }; p -I "" "$A,$Bp" specs/story-9.1-x.md',
+    // la variable del guion se nombra en otro lado del renglón, o el renglón tiene un programa que no sólo lee
+    'Bp+="1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'Bp[0]="1w specs/story-9.1-x.md"; sed -n "$A,$Bp" a.txt',
+    'printf "-v" Bp "1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'print -v Bp "1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'export B""p="1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'sed -n "$A,$Bp" a.txt; sort -o specs/story-9.1-x.md a.txt',
+    'sed -n "$A,$Bp" a.txt; touch specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt > specs/story-9.1-x.md',
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });
@@ -601,6 +610,8 @@ test('T22 RedireccionDeVerdadEnElFor_SigueFrenando', () => {
     // un «echo » adentro de un texto de otro programa no es un echo: la redirección de después es de verdad
     'grep -n "^ echo " a.txt > specs/story-9.1-x.md; printf "listo\\n"',
     'git log --grep="fix echo " > specs/story-9.1-x.md "--format=%s"',
+    // un «echo» que es parte de un texto $'…' con su comilla escapada
+    `: $'a\\'b;echo ' > specs/story-9.1-x.md ' '`,
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });

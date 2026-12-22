@@ -142,7 +142,7 @@ function taparSimples(s, f) {
 // `echo` o `printf` al principio de un tramo, con sus palabras: las comillas sin `$(` ni comillas invertidas adentro
 const ARGS_DE_ECHO = /((?:^|[;&|(\n{]|[\s;](?:do|then|else))[ \t]*)((?:echo|printf)(?:[ \t]+(?:'[^'\n]*'|"(?:[^"\\$`\n]|\\.|\$(?!\())*"|[^\s;&|<>'"`$()]+|\$\{?\w+\}?))+)/g;
 
-/** Por cada posición del texto, si está afuera de comillas (con `\` que escapa afuera y adentro de las dobles). */
+/** Por cada posición del texto, si está afuera de comillas (con `\` que escapa afuera, en las dobles y en `$'…'`). */
 function posicionesAfuera(s) {
   const out = [];
   let q = null;
@@ -150,8 +150,9 @@ function posicionesAfuera(s) {
     out[i] = q === null;
     const ch = s[i];
     if (q !== "'" && ch === '\\') { out[++i] = q === null; continue; }
+    if (q === null && ch === '$' && s[i + 1] === "'") { q = '$'; out[++i] = false; continue; }
     if (q === null && (ch === '"' || ch === "'")) q = ch;
-    else if (ch === q) q = null;
+    else if (q === '$' ? ch === "'" : ch === q) q = null;
   }
   return out;
 }
@@ -164,34 +165,48 @@ function posicionesAfuera(s) {
 function sinMayoresDeEcho(cmd) {
   const s = String(cmd);
   const fuera = posicionesAfuera(s);
+  // con un heredoc, comillas invertidas, un comentario o un `$(` entre comillas, el texto no se lee entero: queda como está
+  const dudoso = (m) => (m[0].startsWith('$') ? !fuera[m.index] : fuera[m.index + m[1].length]);
+  if (/<<|`/.test(s) || [...s.matchAll(/(^|\s)#|\$\(/g)].some(dudoso)) return s;
   return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length]
     ? antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')) : m));
 }
 
+// los programas que pueden ir en el renglón de un `sed` que sólo imprime: leen y no escriben
+const SOLO_LEEN = /^(?:cat|head|tail|grep|egrep|fgrep|rg|wc|nl|cut|uniq|ls|diff|cmp|file|stat|tr|column)$/;
+
 /**
  * Las palabras de los `sed` del comando, cuando son los únicos editores y cada uno sólo imprime un rango: `sed -n
  * "$A,$Bp" a.txt`, al principio de su tramo, con el guion como un rango que imprime (números o variables que el
- * comando no asigna ni lee) y archivos escritos. Uno así no escribe nada, y las palabras de los otros comandos del
- * renglón no son suyas. null en cualquier otro caso (un `-i` o `-I`, otro editor, algo anidado, un `for`, `read`,
- * `set --`, una función, un `$` en las opciones o en los archivos): entonces cuentan todas.
+ * comando no nombra en otro lado) y archivos escritos, y los otros tramos son programas que sólo leen. Uno así no
+ * escribe nada, y las palabras de los otros comandos del renglón no son suyas. null en cualquier otro caso (un `-i` o
+ * `-I`, otro editor, algo anidado, un `for`, `read`, `set --`, una función, una asignación, una redirección, un `$` en
+ * las opciones o en los archivos): entonces cuentan todas.
  */
 function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
   const c = String(cmd);
-  if (anidados || /\b(?:for|while|until|read|mapfile|readarray|getopts|eval|source|declare|typeset|let|set)\b|\(\)|printf\s+-v/.test(c)) return null;
+  if (anidados || /\b(?:for|while|until|read|mapfile|readarray|getopts|eval|source|declare|typeset|let|set|function)\b|\(\)/.test(c)) return null;
+  // sin asignaciones ni redirecciones a un archivo afuera de comillas (`2>&1` y `>/dev/null` no escriben nada)
+  const fuera = posicionesAfuera(c);
+  const sinNulos = c.replace(/\d?>&\d|\d?>\s*\/dev\/null/g, (m) => ' '.repeat(m.length));
+  for (let i = 0; i < sinNulos.length; i++) if (fuera[i] && (sinNulos[i] === '=' || sinNulos[i] === '>')) return null;
+  const veces = (texto, nombre) => (String(texto).match(new RegExp(`(?<!\\w)${nombre}(?!\\w)`, 'g')) || []).length;
   const VALOR = String.raw`(?:\d+|\$|\$\{?[A-Za-z_]\w*\}?)`;
   const RANGO = new RegExp(`^${VALOR}(?:,${VALOR})?p$`);
   const out = [];
   for (const t of tramos(c)) {
-    if (!editaEnSitio(t)) continue;
     const w = palabras(t).filter(Boolean);
+    if (!w.length) continue;
+    // los otros tramos del renglón, sólo programas que leen
+    if (!editaEnSitio(t)) { if (!SOLO_LEEN.test(path.basename(w[0]))) return null; continue; }
     if (!/^g?sed$/.test(path.basename(w[0] || ''))) return null;
     let j = 1;
     while (/^(?:-[nErsuz]+|--(?:quiet|silent|regexp-extended))$/.test(w[j] || '')) j++;
     const guion = String(w[j] || '').replace(/["']/g, '');
     const archivos = w.slice(j + 1);
     if (!RANGO.test(guion) || archivos.some((x) => /^-|[$`]/.test(x))) return null;
-    // una variable del guion que el comando asigna puede llevar un `w` (`A="1w h.md"`)
-    for (const m of guion.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (new RegExp(`(?:^|[^\\w$])${m[1]}=`).test(c)) return null;
+    // una variable del guion que el comando nombra en otro lado puede recibir un `w` (`A="1w h.md"`)
+    for (const m of guion.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (veces(c, m[1]) > veces(t, m[1])) return null;
     out.push(...w);
   }
   return out.length ? out : null;
