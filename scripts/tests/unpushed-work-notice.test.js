@@ -23,8 +23,8 @@ const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'unpushed-notice-'));
 const HOME = path.join(BASE, 'home');
 fs.mkdirSync(HOME, { recursive: true });
 const GIT_ENV = {
-  // USERPROFILE además de HOME: en Windows Node saca la casa de ahí, y si falta el sistema pone la de la cuenta; el gancho
-  // buscaba el registro en la casa real y no contestaba nada
+  // USERPROFILE además de HOME: en Windows Node saca la casa de ahí y, si falta, le pasa al hijo la de quien lanza; el
+  // gancho busca el registro en esa otra casa y no contesta nada
   PATH: process.env.PATH, HOME, USERPROFILE: HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
   GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com',
   GIT_AUTHOR_DATE: '2026-01-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T10:00:00Z',
