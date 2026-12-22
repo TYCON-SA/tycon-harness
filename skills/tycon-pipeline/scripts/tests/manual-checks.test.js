@@ -34,6 +34,8 @@ const ARNES = (() => {
 })();
 const SCRIPTS = path.join(ARNES, 'skills', 'tycon-pipeline', 'scripts');
 const MARKER = path.join(SCRIPTS, 'marker.js');
+// en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
+const MARKER_CMD = require(path.join(REAL, 'scripts', 'tests', 'lib', 'path-forms.js')).slashPath(MARKER);
 const MC = () => require(path.join(SCRIPTS, 'lib', 'manual-checks.js'));
 const perfil = (datos) => {
   const f = path.join(ARNES, 'team-profile.json');
@@ -86,7 +88,7 @@ const deOtraSesion = (nombre, texto, ts = T(5)) => ({
   isMeta: true, promptSource: 'system', origin: { kind: 'peer', from: 'uds:/tmp/x.sock', name: nombre, body: texto },
 });
 
-const comando = (acs, extra = '') => `node ${MARKER} mark-tested --acs ${acs}${extra}`;
+const comando = (acs, extra = '') => `node ${MARKER_CMD} mark-tested --acs ${acs}${extra}`;
 function puertaBash(lab, command) {
   return spawnSync('node', [path.join(SCRIPTS, 'on-bash-write-gate.js')], {
     cwd: lab.repo, encoding: 'utf8',
@@ -182,7 +184,7 @@ test('MarcaAMano_ForSession_EscribeLaCorridaDestino (T5) @story-8.142 @ac-2 @ac-
   const { arbolDelFreno, arbolDelGuion } = require(path.join(REAL, 'scripts', 'tests', 'lib', 'window-passed.js'));
   const lab = laboratorio({ sid: 's-dest' });
   const args = ['mark-tested', '--acs', '1,2', '--approved-by', 'Dev de Prueba', '--for-session', 's-dest'];
-  const cmd = `node ${MARKER} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
+  const cmd = `node ${MARKER_CMD} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
   const ahora = Date.now();
   const p = ow.decidir({ evento: { session_id: 's-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
     escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });

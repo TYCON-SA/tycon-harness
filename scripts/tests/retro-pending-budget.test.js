@@ -213,7 +213,10 @@ test('T6 Arranque_FotoYVueltaDeFondo: la sesión nueva dice la foto anterior con
     try { renovada = Object.values(JSON.parse(fs.readFileSync(fotoDe(lab), 'utf8')).fotos).map((f) => f.salida).join('\n'); } catch { /* a medio escribir no queda: se cambia de nombre */ }
   }
   assert.match(renovada, new RegExp(segundo), `la vuelta de fondo dejó la foto con el merge nuevo: ${renovada}`);
-  assert.ok(!fs.existsSync(path.join(lab.estado, 'retro-pending-notice.lock')), 'la vuelta soltó su candado');
+  // la vuelta suelta el candado después de dejar la foto: se espera, con tope, a que lo suelte
+  const candado = path.join(lab.estado, 'retro-pending-notice.lock');
+  for (let i = 0; i < 50 && fs.existsSync(candado); i++) await dormir(100);
+  assert.ok(!fs.existsSync(candado), 'la vuelta soltó su candado en 5 s');
   assert.match(lab.arranque(aca.dir, conFoto).stdout, new RegExp(segundo), 'el próximo arranque lo dice');
 });
 
