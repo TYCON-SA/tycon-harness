@@ -359,6 +359,32 @@ test('OwnerCost_ElParteDiceQueFormaTocaCadaEntrada', (t) => {
   assert.strictEqual(oc.parte({ ...p, renglones: false }).entradas[1].formas, undefined, 'la línea de la noche no las mide');
 });
 
+// 🔴 Falla con: un control nuevo dicho «ninguna forma» porque el disco es de antes de la entrada; una clase de archivos de la CI
+//    que ningún conector declara y no se avisa; o una entrada sin medir, sin controles, que no dice su motivo.
+test('OwnerCost_ElParteNoDiceNingunaFormaSinPoderMedirla', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
+  const una = () => oc.parte(p).entradas.at(-1);
+  r.pedido({ rama: 'wt/caso', mensaje: 'Merge pull request #2 from acme-org/wt/caso', inicio: '2026-11-08T08:00:00Z', entra: '2026-11-08T08:30:00Z', archivos: { ...CONECTOR, [CASO]: '{}' } });
+  const viejo = r.git(['rev-parse', 'HEAD']);
+  r.pedido({ rama: 'wt/nuevo', mensaje: 'Merge pull request #3 from acme-org/wt/nuevo', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T08:30:00Z',
+    archivos: { 'scripts/freno-c.js': '// uno\n', [INVENTARIO]: inventario('scripts/freno-a.js', 'scripts/freno-b.js', 'scripts/freno-c.js') } });
+  assert.ok(una().formas.includes(8), 'un control nuevo sin caso toca la forma 8');
+  r.git(['checkout', '-q', '--detach', viejo]);
+  assert.strictEqual(una().formas, null);
+  assert.match(una().motivo, /de antes de la entrada/);
+  r.git(['checkout', '-q', 'main']);
+  // un conector que no declara una clase que la lista usa
+  r.pedido({ rama: 'wt/medio', mensaje: 'Merge pull request #4 from acme-org/wt/medio', inicio: '2026-11-09T09:00:00Z', entra: '2026-11-09T09:30:00Z',
+    archivos: { 'integrations/lab/integration.json': JSON.stringify({ kind: 'platform', ciFiles: { workflows: [], publish: ['ci/publicar.yml'] } }) } });
+  assert.deepStrictEqual([una().formas, una().motivo], [null, 'los conectores del repo no dicen cuáles son los archivos de la CI (workflows)']);
+  // la #4 no cambia un control, y el motivo sale igual
+  const sola = oc.parte(p);
+  sola.entradas = sola.entradas.filter((e) => e.numero === 4);
+  assert.match(oc.textoDelParte(sola), /- no medido en acme-app: los conectores/);
+});
+
 // 🔴 Falla con: un control borrado junto con su renglón del inventario que no aparece en el parte, porque la lista de hoy ya
 //    no lo nombra; o un commit directo a main callado.
 test('OwnerCost_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {

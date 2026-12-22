@@ -56,8 +56,8 @@
  *   · Un commit directo a main sale también, sin número: el parte no puede callar lo que entró sin pedido.
  *   · De cada entrada dice qué formas de las que firma el dueño toca. La lista y el detector son los de signature-forms.js:
  *     acá no hay otra. Los casos del banco se leen como quedaron con esa entrada; los controles y los conectores, del árbol
- *     del repo medido. Sin los casos o sin los conectores (o si el detector no pudo), la forma es «no medido». Una entrada
- *     que toca una forma sale aunque no cambie un control. Con `--line` no se miden.
+ *     del repo medido. Sin los casos o los conectores, con un árbol de antes de la entrada o si el detector no pudo, la
+ *     forma es «no medido». Una entrada que toca una forma sale aunque no cambie un control. Con `--line` no se miden.
  *   · Los clicks son sólo los de esta máquina.
  *   node scripts/metrics/owner-cost.js --controls --repo <dir> [--since AAAA-MM-DD --until AAAA-MM-DD] [--json | --line] [--out <archivo>]
  *   `--line`: una sola línea, sólo con números, para el resumen de la mañana (daily-summary.js --extra). Corre en la nube, que
@@ -570,12 +570,17 @@ const CASOS_DEL_BANCO = 'scripts/controls-bench/cases';
 
 /** Lo que hace falta para medir las formas en `repo`: una función de la entrada y sus controles, `{ formas }` o `{ motivo }`. */
 function medidorDeFormas(repo) {
-  const { detectar, archivosDeCi } = require(FORMAS);
-  const ci = archivosDeCi(repo);
   const medir1 = (commit, controles) => {
+    const { detectar, archivosDeCi, leerLista } = require(FORMAS);
+    // los controles y los conectores salen del disco: con uno de antes de la entrada, un control nuevo no se vería
+    try { git(repo, ['merge-base', '--is-ancestor', commit, 'HEAD']); } catch (_) { return { formas: null, motivo: 'la copia en el disco es de antes de la entrada: hay que traer main' }; }
+    const lista = leerLista();
+    const ci = archivosDeCi(repo);
     if (ci.error) return { formas: null, motivo: ci.error };
     // sin los conectores no se sabe cuáles son los archivos de la CI: una forma quedaría sin mirar
-    if (!Object.keys(ci).length) return { formas: null, motivo: 'el repo no trae los conectores que dicen cuáles son los archivos de la CI' };
+    const clases = new Set([...lista.forms, lista.also.publish].flatMap((f) => f.rules).flatMap((r) => [r.ci_files, r.except_ci_files]).filter(Boolean));
+    const faltan = [...clases].filter((c) => !(ci[c] || []).length);
+    if (faltan.length) return { formas: null, motivo: `los conectores del repo no dicen cuáles son los archivos de la CI (${faltan.join(', ')})` };
     const casos = git(repo, ['ls-tree', '-r', '--name-only', commit, '--', CASOS_DEL_BANCO]).split('\n').filter(Boolean);
     // sin los casos, todo control parecería no tener el suyo
     if (!casos.length) return { formas: null, motivo: 'el repo no trae los casos del banco' };
@@ -634,7 +639,8 @@ function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
     e.solo_constancia = e.cambios.length > 0 && e.cambios.every((c) => esConstancia(c.ruta));
     delete e.cambios;
     if (!renglones) continue;
-    Object.assign(e, formasDe(e.commit, new Set([...lista, ...deAntes])));
+    const conElla = rutasDelInventario(leerArchivos(repo, [`${e.commit}:${INVENTARIO}`]).get(`${e.commit}:${INVENTARIO}`));
+    Object.assign(e, formasDe(e.commit, new Set([...lista, ...deAntes, ...conElla])));
     const listas = controles.filter((c) => !c.borrado && c.ruta.endsWith('.json'));
     const textos = leerArchivos(repo, listas.flatMap((c) => [`${e.commit}^1:${c.ruta}`, `${e.commit}:${c.ruta}`]));
     e.sumas = listas.map((c) => {
@@ -747,9 +753,10 @@ const susFormas = (e) => (Array.isArray(e.formas) ? e.formas.map((f) => (f === '
 
 /** Qué dice cada forma que aparece en `entradas`, y por qué no se midió la que falta. */
 function detalleDeFormas(entradas) {
-  const { leerLista } = require(FORMAS);
-  const lista = leerLista();
   const vistas = new Set(entradas.flatMap((e) => e.formas || []));
+  // sin la lista no hay textos, pero el parte sale igual
+  let lista = { forms: [], also: { publish: { text: 'no pude leer la lista de las formas' } } };
+  if (vistas.size) try { lista = require(FORMAS).leerLista(); } catch (_) { /* quedan los números de la tabla */ }
   const l = lista.forms.filter((f) => vistas.has(f.id)).map((f) => `- ${f.id}: ${f.text}.`);
   if (vistas.has('publish')) l.push(`- publicar: ${lista.also.publish.text}.`);
   const motivos = new Set(entradas.filter((e) => !Array.isArray(e.formas)).map((e) => `- ${NO_MEDIDO} en ${e.repo}: ${e.motivo || 'no se pidió'}.`));
@@ -777,7 +784,7 @@ function textoDelParte(m) {
   for (const e of [...sin, ...tocan.filter((x) => !sin.includes(x))]) {
     l.push(`| ${quien(e)} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${susFormas(e)} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
   }
-  const detalle = detalleDeFormas(tocan);
+  const detalle = detalleDeFormas(m.entradas);
   if (detalle.length) l.push('', '## Las formas', '', ...detalle);
   const conSumas = tocan.filter((e) => (e.sumas || []).length);
   if (conSumas.length) l.push('', '## Qué renglón se sumó a qué lista');
