@@ -1369,3 +1369,34 @@ test('T2042 PrKeeper_Run_CodeChanged_LeavesAndSaysWhy @T-2042 — si su código 
   fs.utimesSync(mod, new Date(), new Date(Date.now() + 60000));
   assert.strictEqual(cambio(), true);
 });
+
+test('T2045 PrFixes_Rerun_HeadUnread_DoesNotRerun @T-2045 — sin poder leer la punta del pedido, no relanza: no la da por igual', async () => {
+  // 🔴 mutación: tomar una punta sin leer como «no cambió» (relanzaría a ciegas la corrida de una punta que pudo quedar vieja)
+  const d = tmp('prk-toy-');
+  const head = 'a'.repeat(40);
+  const st = path.join(d, 'st.json');
+  fs.writeFileSync(st, JSON.stringify({
+    // el pedido 5 viene con una punta que no es un commit (el gh de juguete la toma de `shas`); el 6 no existe (la lectura falla)
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5' } }] },
+    shas: { 'wt/5': 'sin-punta' },
+    runs: { [REPO]: [{ id: 11, workflow_id: 1, head_sha: head, status: 'completed', conclusion: 'failure', created_at: '2026-12-22T09:00:00Z' }] },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  const sinPunta = await P.run('ci.rerun', { number: 5, commit: head, runs: [11] }, o);
+  assert.deepStrictEqual([sinPunta.ok, sinPunta.reason], [false, 'no_medido'], JSON.stringify(sinPunta));
+  assert.match(sinPunta.detail, /el pedido #5 sin su punta/);
+  const noSeLee = await P.run('ci.rerun', { number: 6, commit: head, runs: [11] }, o);
+  assert.strictEqual(noSeLee.ok, false, JSON.stringify(noSeLee));
+  assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined, 'no relanzó nada');
+});
+
+test('T2047 PrKeeper_WhyFails_BehindStillBringsMain @T-2047 — sin poder leer por qué está en rojo, el atrasado se trae como antes', async () => {
+  // 🔴 mutación: tratar un `why` que falla como CI cancelada (el pedido atrasado se quedaría sin traer main)
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ why: { ok: false, reason: 'red', detail: 'GitHub no contestó' } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(74, { mergeStatus: 'BEHIND', ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('why')).length, 1, 'lo intentó leer una vez');
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 1, llamadas.join('\n'));
+  assert.ok(!llamadas.some((l) => l.startsWith('rerun')), 'sin saber por qué, no relanza');
+});
