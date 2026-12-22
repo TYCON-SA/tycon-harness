@@ -6,7 +6,9 @@
 //   change-request.files    los archivos que cambia el pedido: `[ruta]`
 //   ci.rerun                relanza los trabajos que fallaron en las ejecuciones `runs` de una punta (`commit`): las que
 //                           clasificó `ci.why`, y sólo si siguen siendo la más nueva de su flujo y salieron en rojo; sin
-//                           ninguna así, `no_encontrado`. Una cancelada no se relanza nunca: alguien la cortó a propósito
+//                           ninguna así, `no_encontrado`. Una cancelada no se relanza nunca: alguien la cortó a propósito.
+//                           Antes lee la punta del pedido (`number`): si ya no es `commit`, no relanza (`rechazado`). La
+//                           ejecución vieja comparte el grupo de concurrencia con la de la punta nueva y la cancelaría
 //   ci.why                  por qué salió en rojo la CI de una punta (`commit`), del registro de sus trabajos en rojo, con
 //                           el mismo lector que la caída de la cola: `{ kind, text, jobs }`. `kind` es `constancia` (falta
 //                           la del dueño), `controles`, `calidad`, `suites` o `paso` (un rojo que el informe de la CI explica), o
@@ -14,6 +16,8 @@
 //                           el que se puede relanzar. `cancelado` si las únicas en rojo son canceladas: no es azar. Sin
 //                           corrida fallada, `no_encontrado`. De cada flujo cuenta sólo la ejecución más nueva, y
 //                           `runs` dice cuáles clasificó
+// Ni `ci.why` ni `ci.rerun` cuentan una ejecución lanzada a mano (`workflow_dispatch`, como una parcial de Windows sobre la
+// rama): no es la CI del pedido, como en la lectura de sus controles (change-requests.js, `sinLasDeMano`)
 
 const { gh, no, esRepoGithub } = require('./gh-api.js');
 const { MALOS, motivoDelRegistro } = require('./change-requests.js');
@@ -30,7 +34,7 @@ function vigentesDe(ctx, repo, sha) {
   const todas = g.value && Array.isArray(g.value.workflow_runs) ? g.value.workflow_runs.filter(Boolean) : null;
   if (!todas) return { problem: no('no_medido', 'GitHub contestó las ejecuciones sin forma') };
   const porFlujo = new Map();
-  for (const r of todas) {
+  for (const r of todas.filter((x) => x.event !== 'workflow_dispatch')) {
     const k = r.workflow_id != null ? `w${r.workflow_id}` : `r${r.id}`;
     const antes = porFlujo.get(k);
     const masNueva = !antes || String(r.created_at || '') > String(antes.created_at || '') || (String(r.created_at || '') === String(antes.created_at || '') && Number(r.id) > Number(antes.id));
@@ -81,6 +85,14 @@ function relanzar(args, ctx) {
   if (!SHA.test(sha)) return no('rechazado', 'falta la punta (commit) cuyas corridas se relanzan');
   const pedidas = Array.isArray(args.runs) ? args.runs.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
   if (!pedidas.length) return no('rechazado', 'faltan las ejecuciones a relanzar (runs): se relanza sólo lo que se clasificó');
+  const n = numeroDe(args);
+  if (!n) return no('rechazado', `falta el número del pedido (number): sin él no sé si ${sha.slice(0, 9)} sigue siendo su punta`);
+  // la punta de ahora, justo antes de relanzar: un empuje de recién deja vieja la que se clasificó
+  const p = gh(ctx, 'GET', `repos/${repo}/pulls/${n}`);
+  if (p.problem) return p.problem;
+  const ahora = String((p.value && p.value.head && p.value.head.sha) || '').toLowerCase();
+  if (!SHA.test(ahora)) return no('no_medido', `GitHub contestó el pedido #${n} sin su punta`);
+  if (ahora !== sha) return no('rechazado', `la punta del pedido #${n} cambió (${sha.slice(0, 9)} → ${ahora.slice(0, 9)}): no relanzo la vieja`);
   const g = vigentesDe(ctx, repo, sha);
   if (g.problem) return g.problem;
   const falladas = g.value.filter((r) => pedidas.includes(Number(r.id)) && r.status === 'completed' && ['failure', 'timed_out'].includes(r.conclusion));
