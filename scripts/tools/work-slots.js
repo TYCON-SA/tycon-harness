@@ -37,8 +37,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * El repo por defecto es el de la carpeta actual. Los repos con puestos quedan anotados en
  * `<estado>/coordination/slots.json`, para que `pending-trust` los encuentre. Un puesto cuenta como aprobado con su
- * propia entrada en la configuración de Claude Code (`~/.claude.json`, o la de `CLAUDE_CONFIG_DIR`, por la ruta exacta
- * del puesto; de ese archivo no se imprime nada más que rutas), o si una sesión de fondo ya abrió ahí: lo anota
+ * propia entrada en la configuración de Claude Code (`~/.claude.json`, o la de `CLAUDE_CONFIG_DIR`, por la ruta
+ * del puesto con la forma que escribe la terminal; de ese archivo no se imprime nada más que rutas), o si una sesión de fondo ya abrió ahí: lo anota
  * `coordination.js open` en `<estado>/coordination/accepted-folders.json`, y lo saca si después Claude Code contesta que
  * la carpeta no está aprobada. La entrada de la carpeta principal no alcanza: con Claude Code 2.1.330 la sesión de fondo
  * pide aprobar cada puesto aparte, y esa aprobación no queda anotada en su configuración. Sin ninguna de las dos no se
@@ -52,6 +52,7 @@ const { spawnSync } = require('child_process');
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { writeAtomic } = require('../setup/harness/state.js');
+const { claveDeTerminal } = require('./trust-folder.js');
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 
 const TAG = '--slot-';
@@ -447,22 +448,28 @@ function readAccepted(home) {
   } catch { return new Set(); }
 }
 
-/** Anota una carpeta donde Claude Code abrió una sesión de fondo, o la saca con `accepted: false`. Tira si no puede. */
-function noteAccepted({ home, folder, accepted = true }) {
+/**
+ * Anota una carpeta donde Claude Code abrió una sesión de fondo, o la saca con `accepted: false`. Tira si no puede. Se
+ * guarda la ruta nativa y se compara por su clave: en Windows la misma carpeta se escribe de más de una forma.
+ */
+function noteAccepted({ home, folder, accepted = true, platform = process.platform }) {
   const real = fs.existsSync(folder) ? fs.realpathSync(folder) : path.resolve(folder);
-  const set = readAccepted(home);
-  if (accepted === set.has(real)) return;
-  if (accepted) set.add(real); else set.delete(real);
+  const key = claveDeTerminal(real, platform);
+  const all = [...readAccepted(home)];
+  const others = all.filter((f) => claveDeTerminal(f, platform) !== key);
+  if (accepted === (others.length < all.length)) return;
   const file = acceptedFile(home);
-  writeAtomic(file, `${JSON.stringify({ folders: [...set].sort() }, null, 2)}\n`);
+  writeAtomic(file, `${JSON.stringify({ folders: (accepted ? [...others, real] : others).sort() }, null, 2)}\n`);
 }
 
 /**
  * Qué carpetas aprobó Claude Code, hasta donde se puede ver: su propia entrada en la configuración, o una sesión de fondo
- * que ya abrió ahí. `{ trusted: (ruta real) => bool }` o `{ problem }` si la configuración no se pudo leer.
+ * que ya abrió ahí. `{ trusted: (ruta real) => bool }` o `{ problem }` si la configuración no se pudo leer. La carpeta se
+ * busca con la clave que escribe Claude Code (trust-folder.js `claveDeTerminal`), que en Windows no es la ruta nativa.
  */
 function trustCheck(opts = {}) {
   const home = opts.home || os.homedir();
+  const platform = opts.platform || process.platform;
   const file = claudeConfigFile(home, opts.env || process.env);
   let projects = {};
   try {
@@ -470,8 +477,13 @@ function trustCheck(opts = {}) {
   } catch (e) {
     if (e.code !== 'ENOENT') return { problem: `No pude leer ${file} (${e.code || 'no es JSON'}): no sé qué puestos están aprobados.` };
   }
-  const accepted = readAccepted(home);
-  return { trusted: (p) => Boolean((projects[p] && projects[p].hasTrustDialogAccepted === true) || accepted.has(p)) };
+  const accepted = new Set([...readAccepted(home)].map((f) => claveDeTerminal(f, platform)));
+  return {
+    trusted: (p) => {
+      const key = claveDeTerminal(p, platform);
+      return Boolean((projects[key] && projects[key].hasTrustDialogAccepted === true) || accepted.has(key));
+    },
+  };
 }
 
 /**
