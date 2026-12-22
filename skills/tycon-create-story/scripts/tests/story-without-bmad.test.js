@@ -126,7 +126,7 @@ test('T4 Write_EscribeLaHistoria: frontmatter, secciones, una fila por prueba, c
   const ruta = r.json.path;
   assert.ok(ruta.startsWith(path.join(d, 'stories') + path.sep), ruta);
   assert.match(path.basename(ruta), /^story-1\.1-[a-z0-9-]+\.md$/);
-  assert.strictEqual(r.json.phrase, `implementemos la story ${path.relative(d, ruta)}`);
+  assert.strictEqual(r.json.phrase, `implementemos la story ${path.relative(d, ruta).split(path.sep).join('/')}`);
   assert.match(r.stdout, /implementemos la story /);
 
   const txt = fs.readFileSync(ruta, 'utf8');
