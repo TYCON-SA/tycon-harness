@@ -156,15 +156,18 @@ test('T4 2.78-DeCorrida_AusenteYNoMedido @story-2.78 @ac-5', (t) => {
 
   const cerrada = casaNueva(t);
   const p = escribir(cerrada, [firma({})]);
-  fs.chmodSync(p, 0o000);
-  // la carpeta temporal puede borrarse antes: devolverle el permiso es sólo por si queda
-  t.after(() => { try { fs.chmodSync(p, 0o600); } catch (_) { /* ya no está */ } });
-  const sinPermiso = RS.deCorrida({ sesiones: [S1], desde: DESDE, hasta: HASTA, casas: [cerrada] });
-  if (process.getuid && process.getuid() === 0) t.diagnostic('corre como root: el archivo sin permiso se puede leer');
-  else {
-    assert.strictEqual(sinPermiso.estado, 'no_medido');
-    assert.match(sinPermiso.motivo, /no pude leer/);
+  if (process.platform === 'win32' || process.getuid() === 0) {
+    // sacarle el permiso no frena la lectura en Windows ni a root: ahí, en su lugar hay una carpeta con ese nombre
+    fs.rmSync(p);
+    fs.mkdirSync(p);
+  } else {
+    fs.chmodSync(p, 0o000);
+    // la carpeta temporal puede borrarse antes: devolverle el permiso es sólo por si queda
+    t.after(() => { try { fs.chmodSync(p, 0o600); } catch (_) { /* ya no está */ } });
   }
+  const ilegible = RS.deCorrida({ sesiones: [S1], desde: DESDE, hasta: HASTA, casas: [cerrada] });
+  assert.strictEqual(ilegible.estado, 'no_medido');
+  assert.match(ilegible.motivo, /no pude leer/);
 
   const llena = casaNueva(t);
   escribir(llena, [firma({})]);
