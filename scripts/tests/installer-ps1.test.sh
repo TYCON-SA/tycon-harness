@@ -2064,6 +2064,15 @@ installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T
 if ! grep -q 'pre-push global de git actualizado' "$T/y1c.out" && grep -q 'echo ajeno' "$HGP/git-hooks/pre-push.local" && [ -z "$(ls "$HGP/git-hooks" | grep 'pre-push.bak' || true)" ]; then
   ok "(y) el pre-push global en Windows: instalar otra vez no cambia nada"
 else no "(y) el pre-push global en Windows, segunda instalación: $(ls "$HGP/git-hooks" | tr '\n' ' ')"; fi
+# (1c) T-2023: el gancho se cambia de una sola vez (un temporal en la misma carpeta, renombrado encima), así un git que lo
+# corre mientras tanto no lee uno a medio escribir. La señal: un enlace duro a la versión vieja sigue con el texto viejo
+# (escrito encima del vivo, cambiaría también), y no queda ningún temporal.
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/git-hooks/pre-push" && ln -f "$HGP/git-hooks/pre-push" "$HGP/pre-push.vieja"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1d.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && grep -q 'versión vieja, laboratorio' "$HGP/pre-push.vieja" && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/git-hooks/pre-push" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && grep -q 'pre-push global de git actualizado' "$T/y1d.out" && no_ps_error "$T/y1d.out"; then
+  ok "(y) el pre-push global en Windows se cambia de una sola vez: la versión vieja queda entera y no quedan temporales"
+else no "(y) cambiar el pre-push de una sola vez (rc $RC): vieja $(grep -c 'versión vieja' "$HGP/pre-push.vieja" 2>/dev/null) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1d.out" 240)"; fi
 # (2) el esqueleto de settings.json no se puede escribir (~/.claude sin permiso de escritura; el candado vive más adentro
 # y sí se toma). 🔴 Sin esto: Set-Content tira y el candado queda tomado.
 HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; chmod 555 "$HSK/.claude"
