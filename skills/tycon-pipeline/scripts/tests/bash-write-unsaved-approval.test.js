@@ -142,3 +142,44 @@ test('T5 SacarWorktree_LoDelIndiceFrena_LoIgnoradoNo — como lo decía git stat
   fs.writeFileSync(path.join(ign.wt, '.tycon', 'exemptions', 'x.json'), '{}\n');
   assert.ok(!(decidir(ign, `git worktree remove ${ign.wt}`) || {}).block, 'ignorada: pasa');
 });
+
+test('T6 SacarCarpeta_SoloLaRaizDeUnRepoTieneConstancias — repo sin commits y enlace frenan; .git falso o subcarpeta no', () => {
+  // un repo sin commits: lo que hay no está commiteado
+  const lab = laboratorio();
+  const nuevo = path.join(lab.raiz, 'nuevo');
+  fs.mkdirSync(path.join(nuevo, '.github', 'control-changes'), { recursive: true });
+  lab.git(lab.raiz, 'init', '-q', '-b', 'main', nuevo);
+  fs.writeFileSync(path.join(nuevo, '.github', 'control-changes', 'n.json'), '{}\n');
+  const r1 = decidir(lab, `rm -rf ${nuevo}`);
+  assert.ok(r1 && r1.block && /n\.json/.test(r1.block), `repo sin commits: frena (${r1 && r1.block})`);
+  // un enlace donde va una constancia no se puede comparar: frena
+  if (process.platform !== 'win32') {
+    const conEnlace = laboratorio();
+    conEnlace.git(conEnlace.wt, 'add', '-A');
+    conEnlace.git(conEnlace.wt, 'commit', '-qm', 'la constancia');
+    fs.symlinkSync(path.join(conEnlace.raiz, 'afuera.json'), path.join(conEnlace.wt, '.github', 'control-changes', 'enlace.json'));
+    const r2 = decidir(conEnlace, `rm -rf ${conEnlace.wt}`);
+    assert.ok(r2 && r2.block && /enlace\.json/.test(r2.block), `enlace: frena (${r2 && r2.block})`);
+  }
+  // un .git que git no reconoce, o una subcarpeta de otro repo: no es la raíz de un repo, no tiene
+  const falso = path.join(lab.raiz, 'falso');
+  fs.mkdirSync(path.join(falso, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(falso, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(falso, '.github', 'control-changes', 'f.json'), '{}\n');
+  assert.ok(!(decidir(lab, `rm -rf ${falso}`) || {}).block, '.git falso: pasa');
+  const sub = path.join(lab.repo, 'sub');
+  fs.mkdirSync(path.join(sub, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(sub, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(sub, '.github', 'control-changes', 's.json'), '{}\n');
+  assert.ok(!(decidir(lab, `rm -rf ${sub}`) || {}).block, 'subcarpeta de otro repo: pasa');
+  // un repo propio cuya copia de trabajo dice estar en otra carpeta: no se sabe qué tiene, frena
+  const otraRaiz = path.join(lab.raiz, 'otra-raiz');
+  fs.mkdirSync(otraRaiz);
+  const mudado = path.join(lab.raiz, 'mudado');
+  fs.mkdirSync(path.join(mudado, '.github', 'control-changes'), { recursive: true });
+  lab.git(lab.raiz, 'init', '-q', '-b', 'main', mudado);
+  lab.git(mudado, 'config', 'core.worktree', otraRaiz);
+  fs.writeFileSync(path.join(mudado, '.github', 'control-changes', 'm.json'), '{}\n');
+  const r3 = decidir(lab, `rm -rf ${mudado}`);
+  assert.ok(r3 && r3.block && /m\.json/.test(r3.block), `copia de trabajo en otra carpeta: frena (${r3 && r3.block})`);
+});

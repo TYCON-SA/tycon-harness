@@ -65,11 +65,37 @@ function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias, antes = 
     if (archivos.length + pendientes.length > 5000) return false;
   }
   if (!archivos.length) return false;
+  // la copia tiene que ser la raíz de su propio repo: con un `.git` que git no reconoce, leería el de una carpeta de arriba
+  if (repoPropio(o) !== 'suyo') return false;
   const distintas = distintasDeHead(o, archivos);
   return Array.isArray(distintas) && distintas.length === 0;
 }
 
 const barra = (rel) => rel.split(path.sep).join('/');
+const CLEAN_GIT = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js');
+
+/**
+ * Si `dir` es la raíz de su propio repo: 'suyo'; 'no' si git dice que ahí no hay un repo, o el que ve es el de otra
+ * carpeta (un `.git` que git no reconoce dentro de otro repo); 'error' si no se pudo saber (un plazo vencido, un repo
+ * sin copia de trabajo, una copia cuyo `.git` la manda a otra carpeta).
+ */
+function repoPropio(dir) {
+  const { gitEnCopiaAjena, idiomaFijo } = require(CLEAN_GIT);
+  const r = gitEnCopiaAjena(dir, ['rev-parse', '--absolute-git-dir', '--show-toplevel'], { timeout: 5000, env: idiomaFijo() });
+  if (!r.ok) return /not a git repository/i.test(r.err) ? 'no' : 'error';
+  const real = (p) => { try { const x = fs.realpathSync.native(path.resolve(p)); return process.platform === 'win32' ? x.toLowerCase() : x; } catch (_) { return null; } };
+  const [gitDir, raiz] = r.out.split(/\r?\n/);
+  let suGit = path.join(dir, '.git');
+  try {
+    if (fs.lstatSync(suGit).isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(suGit, 'utf8'));
+      if (!m) return 'error';
+      suGit = path.resolve(dir, m[1].trim());
+    }
+  } catch (_) { return 'error'; }
+  if (!real(gitDir) || real(gitDir) !== real(suGit)) return 'no';
+  return raiz && real(raiz) === real(dir) ? 'suyo' : 'error';
+}
 
 /**
  * De `archivos` (rutas relativas a `copia`), los que no están en el último commit de esa copia o tienen otro contenido;
@@ -79,7 +105,7 @@ const barra = (rel) => rel.split(path.sep).join('/');
  */
 function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = {}) {
   if (!archivos.length && !bajo) return [];
-  const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const { gitEnCopiaAjena } = require(CLEAN_GIT);
   const r = gitEnCopiaAjena(copia, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', ...(bajo || archivos.map(barra))], { timeout: 5000 });
   if (!r.ok) return null;
   const deGit = new Map();
@@ -124,12 +150,11 @@ function sinCommitear(dir, lugares) {
     }
     if (archivos.length + pendientes.length > 5000) return [...raras, ...archivos, ...pendientes];
   }
-  const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
-  // una carpeta que no es la raíz de un repo (un `.git` que git no reconoce, o el repo de una carpeta de arriba) no tiene
-  const raiz = gitEnCopiaAjena(dir, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
-  const real = (p) => { try { return fs.realpathSync.native(path.resolve(p)); } catch (_) { return null; } };
-  const comparable = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : p);
-  if (!raiz.ok || !real(raiz.out) || comparable(real(raiz.out)) !== comparable(real(dir))) return [];
+  const { gitEnCopiaAjena } = require(CLEAN_GIT);
+  // una carpeta que no es la raíz de un repo propio no tiene; si no se puede saber, cuenta todo lo que hay
+  const propio = repoPropio(dir);
+  if (propio === 'no') return [];
+  if (propio === 'error') return [...raras, ...archivos];
   const leer = (args) => gitEnCopiaAjena(dir, ['--literal-pathspecs', ...args, '--', ...lugares], { timeout: 5000 });
   // las que git ignora no se commitean: no cuentan, como en `git status`
   const ignoradas = leer(['ls-files', '-z', '--others', '--ignored', '--exclude-standard']);
