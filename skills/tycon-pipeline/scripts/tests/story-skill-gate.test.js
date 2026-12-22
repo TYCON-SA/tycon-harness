@@ -30,17 +30,22 @@ const { spawnSync } = require('child_process');
 // real, si no vienen puestos (lo mismo que scripts/tests/lib/fake-home.sh del arnés para las suites bash).
 const REAL_HOME = os.homedir();
 const FAKE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ssg-home-'));
-const PREV_ENV = { HOME: process.env.HOME, TYCON_SKILLS_DIR: process.env.TYCON_SKILLS_DIR, TYCON_GUIDES_DIR: process.env.TYCON_GUIDES_DIR };
+const PREV_ENV = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, TYCON_SKILLS_DIR: process.env.TYCON_SKILLS_DIR, TYCON_GUIDES_DIR: process.env.TYCON_GUIDES_DIR };
 const REAL_SKILLS = path.join(REAL_HOME, '.claude', 'agent-skills', 'skills');
 // el arnés de la máquina por su lugar y, si no, por el nombre viejo: los dos nombres, escritos (copia declarada)
 const REAL_GUIDES = [path.join(REAL_HOME, '.claude', 'tycon-harness'), path.join(REAL_HOME, '.claude', 'tycon-claude-guides')].find((p) => fs.existsSync(p)) || '';
 if (!process.env.TYCON_SKILLS_DIR && fs.existsSync(REAL_SKILLS)) process.env.TYCON_SKILLS_DIR = REAL_SKILLS;
 if (!process.env.TYCON_GUIDES_DIR && REAL_GUIDES) process.env.TYCON_GUIDES_DIR = REAL_GUIDES;
 process.env.HOME = FAKE_HOME;
+// en Windows os.homedir() lee USERPROFILE: con HOME sola, la caché quedaba en la carpeta personal real
+process.env.USERPROFILE = FAKE_HOME;
 test.after(() => {
   for (const [k, v] of Object.entries(PREV_ENV)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   fs.rmSync(FAKE_HOME, { recursive: true, force: true });
 });
+
+// las rutas de Windows dentro de un comando, con `/` como las escribe un agente (bash se come cada `\` sin comillas)
+const { sh, shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const gate = require(path.join(SCRIPTS, 'lib', 'story-skill-gate.js'));
@@ -340,7 +345,7 @@ test('on-bash-write-gate (fila 240): un `<<` aritmético o de una expansión no 
   const repo = mkRepo(); const st = mkState();
   fs.writeFileSync(path.join(repo, 'specs', 'story-9-9.md'), S99);
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
-  const estado = `echo x > ${path.join(st, 'suelto.json')}`;
+  const estado = sh`echo x > ${path.join(st, 'suelto.json')}`;
   const historia = 'echo x >> specs/story-9-9.md';
   // sin el renglón de antes, los dos frenan: es lo que se escondía
   assert.match(bash.handle(ev(estado), { stateDir: st }).block, /ESCRITURA DIRECTA AL ESTADO DEL PIPELINE/);
@@ -378,7 +383,7 @@ test('on-bash-write-gate (fila 243): un heredoc falso en un comentario, en otro 
   // con dos cuerpos para el mismo archivo, cuenta cualquiera: `cat <<A <<B` escribe el segundo
   assert.ok(bash.handle(ev(`cat <<A <<B > specs/plan-b.md\nhola\nA\n${S99.replace('9.9', '9.8')}B`), { stateDir: st }).block, 'el segundo cuerpo de un renglón');
   // el lector de los destinos: una comilla escapada en `$'…'` no cierra el texto, y su `<<Z` no abre un heredoc
-  const estado = `echo x > ${path.join(st, 'suelto.json')}`;
+  const estado = sh`echo x > ${path.join(st, 'suelto.json')}`;
   for (const antes of ["echo $'a\\'b\\' <<Z x'", "echo $'it\\'s <<Z'"]) {
     assert.ok(bash.quitarCuerposDeHeredoc(`${antes}\n${estado}\nZ`).includes(estado), `${antes}: el destino se ve`);
     assert.match(bash.handle(ev(`${antes}\n${estado}\nZ`), { stateDir: st }).block, /ESCRITURA DIRECTA AL ESTADO DEL PIPELINE/, antes);
@@ -419,14 +424,14 @@ test('on-bash-write-gate (fila 243, P10): lo que otro programa escribe en el est
     ['.github/control-changes/abc.json', /constancia de cambio de control/],
   ];
   for (const [destino, frena] of destinos) {
-    for (const cmd of formas(destino)) {
+    for (const cmd of formas(shellPath(destino))) {
       const r = bash.handle(ev(cmd), { stateDir: st, installedRoots: [] });
       assert.match((r && r.block) || 'pasó', frena, cmd);
     }
   }
   // lo de todos los días con esos mismos programas, que lee o escribe afuera, sigue pasando
-  for (const cmd of [`echo ${path.join(st, 'suelto.json')} | xargs cat`, `find . -name S -exec cat {} \\;`, 'parallel echo ::: a b',
-    `sh -c 'cat ${path.join(st, 'gates.log')}'`, `eval 'ls -la'`, 'd=salida.txt; eval "cp S $d"', `su -c 'ls ${st}' root`,
+  for (const cmd of [sh`echo ${path.join(st, 'suelto.json')} | xargs cat`, `find . -name S -exec cat {} \\;`, 'parallel echo ::: a b',
+    sh`sh -c 'cat ${path.join(st, 'gates.log')}'`, `eval 'ls -la'`, 'd=salida.txt; eval "cp S $d"', sh`su -c 'ls ${st}' root`,
     'echo a b | xargs -n1 echo', 'ls specs | parallel echo {}', 'git log --oneline | xargs -I{} echo {}']) {
     assert.equal(bash.handle(ev(cmd), { stateDir: st, installedRoots: [] }), null, cmd);
   }
@@ -739,7 +744,7 @@ function frenoDeCd(h, comando, extra = {}) {
   e.D = h.repo;
   Object.assign(e, extra);
   const r = spawnSync(process.execPath, [PUERTA_CONSOLA], { input: JSON.stringify({ session_id: 's-cd', tool_use_id: 'toolu_cd', cwd: h.repo,
-    tool_name: 'Bash', tool_input: { command: comando.replaceAll('<repo>', h.repo) } }), env: e, encoding: 'utf8' });
+    tool_name: 'Bash', tool_input: { command: comando.replaceAll('<repo>', shellPath(h.repo)) } }), env: e, encoding: 'utf8' });
   return { exit: r.status, titulo: ((r.stderr || '').split('\n').find((l) => l.trim()) || '').trim() };
 }
 
