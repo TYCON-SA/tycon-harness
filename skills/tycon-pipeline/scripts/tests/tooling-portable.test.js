@@ -161,10 +161,11 @@ test('Tooling_WindowsCmdShim_LaunchedThroughGitBash_AndCanLaunchSeesIt', async (
     assert.deepStrictEqual([explicito.file, explicito.args], [gitBash, ['-c', 'exec "$0" "$@"', 'C:/Program Files/nodejs/npx', 'jest']]);
   });
 
-  // 🔴 Falla con: el `./` perdido en el camino: bash busca `gradlew` en el PATH, no en la carpeta, y no lo encuentra (127).
-  await t.test('un .cmd o .bat de la carpeta de trabajo, por su ruta relativa: conserva la carpeta @fix-T-1952', () => {
-    const propios = { ...ctx, exists: (p) => ['gradlew.bat', 'gradlew', 'solo.cmd', 'bin\\x.cmd'].includes(p) };
-    for (const [nombre, destino] of [['./gradlew', './gradlew'], ['.\\gradlew', './gradlew'], ['./solo.cmd', './solo.cmd'], ['bin/x', 'bin/x.cmd']]) {
+  // 🔴 Falla con: el `./` perdido en el camino (bash busca `gradlew` en el PATH y sale 127), o con la ruta relativa: el bash de
+  // Git le pasa al guion un `$0` en su forma (`/tmp/…`), y el node que lanza no encuentra el archivo de al lado.
+  await t.test('un .cmd o .bat de la carpeta de trabajo, por su ruta relativa: va con la ruta entera de Windows @fix-T-1952', () => {
+    const propios = { ...ctx, cwd: 'D:\\un repo', exists: (p) => ['gradlew.bat', 'gradlew', 'solo.cmd', 'bin\\x.cmd'].includes(p) };
+    for (const [nombre, destino] of [['./gradlew', 'D:/un repo/gradlew'], ['.\\gradlew', 'D:/un repo/gradlew'], ['./solo.cmd', 'D:/un repo/solo.cmd'], ['bin/x', 'D:/un repo/bin/x.cmd']]) {
       const l = portable.runCheckLaunch([nombre, 'test'], propios);
       assert.deepStrictEqual([l.file, l.args], [gitBash, ['-c', 'exec "$0" "$@"', destino, 'test']], nombre);
     }

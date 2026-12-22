@@ -170,7 +170,7 @@ function gitBashFor(ctx) {
  * Sin bash de Git no se lanza: vuelve el motivo, como con `bash`.
  * @param {string[]} cmdArgv  el comando y sus argumentos
  * @param {{platform?: string, findGitBash?: Function, harnessDir?: string|null, ownClone?: string|null, env?: object,
- *          home?: string, exists?: Function}} [ctx]
+ *          home?: string, exists?: Function, cwd?: string}} [ctx]
  * @returns {{file: string|null, args: string[], error: string|null}}  `file: null` = no se lanza; `error` dice por qué
  */
 function runCheckLaunch(cmdArgv, ctx = {}) {
@@ -196,9 +196,9 @@ function runCheckLaunch(cmdArgv, ctx = {}) {
   }
   // La ruta del guion sin extensión si está (no pasa por cmd.exe); si no, la del .cmd. Con barras `/`: Git Bash la
   // lee igual y no se confunde una `\` con un escape.
-  const slashed = slashPath(hit.shim || hit.script, 'win32');
-  // uno de la carpeta de trabajo (`./gradlew`) vuelve de la búsqueda sin su `./`, y bash lo buscaría en el PATH
-  const target = slashed.includes('/') ? slashed : `./${slashed}`;
+  // Uno de la carpeta de trabajo (`./gradlew`) va con su ruta entera: relativa, bash lo buscaría en el PATH o le daría al
+  // guion un `$0` en su forma (`/tmp/…`), que el node que lanza no encuentra.
+  const target = slashPath(path.win32.resolve(ctx.cwd || process.cwd(), hit.shim || hit.script), 'win32');
   return { file: found.path, args: ['-c', 'exec "$0" "$@"', target, ...args], error: null };
 }
 
