@@ -96,9 +96,9 @@ estado() { # <js que devuelve el estado extra de gh>   — con P, C, R, I y OPER
       closed_by: state === "closed" ? "github-actions[bot]" : null });
     const base = { user: "github-actions[bot]", now: "2026-10-14T05:00:00Z", users: ["lider", "dev1"],
       collaborators: { [OPERATIONS_REPO]: ["lider", "dev1"] }, remotes: { [OPERATIONS_REPO]: process.env.REMOTE_PATH }, pulls: {}, comments: {}, reviews: {}, issues: {} };
-    const extra = eval("(" + process.argv[2] + ")");
+    const extra = eval("(" + fs.readFileSync(0, "utf8") + ")");
     fs.writeFileSync(process.argv[1], JSON.stringify({ ...base, ...extra }, null, 2));
-  ' "$T/gh.json" "$1"
+  ' "$T/gh.json" <<< "$1"   # el estado por la entrada, como las consultas de abajo
 }
 armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + arnés en un commit local, sólo `main` traído)
   local J="$T/job"; rm -rf "$J"; mkdir -p "$J/scripts/ci" "$J/scripts/nightly"
@@ -148,11 +148,13 @@ SALIDA() { cat "$T/salida.txt"; }
 enmain()      { git -C "$T/remoto.git" show "main:inbox/dependencies/$1/$2.yaml" 2>/dev/null; }   # <estado> <id>
 rama_existe() { git -C "$T/remoto.git" rev-parse -q --verify "refs/heads/$1" > /dev/null 2>&1; }
 ramas()       { git -C "$T/remoto.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' '; }
-val()         { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];try{console.log(String(eval(process.argv[2])))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$1" "$OPERATIONS_REPO" "$SHOP"; }
-nllam()       { node -e 'const fs=require("fs");const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];
-  const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(x=>JSON.parse(x));
-  try{console.log(l.filter((e)=>eval(process.argv[2])).length)}catch(x){console.log("!error: "+x.message)}' "$T/gh.log" "$1" "$OPERATIONS_REPO" "$SHOP"; }   # cuántas llamadas cumplen el predicado (sobre `e`)
-cambia_estado() { node -e 'const fs=require("fs");const f=process.argv[1];const st=JSON.parse(fs.readFileSync(f,"utf8"));const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];eval(process.argv[2]);fs.writeFileSync(f,JSON.stringify(st,null,2))' "$T/gh.json" "$1" "$OPERATIONS_REPO" "$SHOP"; }
+# El código de cada consulta llega por la entrada, nunca como argumento: en Windows el bash de Git reescribe como ruta
+# un argumento con una `/` (`/\/pulls$/`) antes de pasárselo a node. Las rutas de los archivos sí van de argumento.
+val()         { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];try{console.log(String(eval(fs.readFileSync(0,"utf8"))))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }
+nllam()       { node -e 'const fs=require("fs");const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];
+  const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(x=>JSON.parse(x));const p=fs.readFileSync(0,"utf8");
+  try{console.log(l.filter((e)=>eval(p)).length)}catch(x){console.log("!error: "+x.message)}' "$T/gh.log" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }   # cuántas llamadas cumplen el predicado (sobre `e`)
+cambia_estado() { node -e 'const fs=require("fs");const f=process.argv[1];const st=JSON.parse(fs.readFileSync(f,"utf8"));const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];eval(fs.readFileSync(0,"utf8"));fs.writeFileSync(f,JSON.stringify(st,null,2))' "$T/gh.json" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # T2 — uso, apertura y --record-only

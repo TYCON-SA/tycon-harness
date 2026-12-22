@@ -325,6 +325,144 @@ function debilitaLasPruebas(diff) {
   return motivos;
 }
 
+/**
+ * Si un cambio a la prueba de GitHub en bash la DEBILITA. Puede cambiar cómo consulta, nunca qué comprueba:
+ *   · fuera de los cuatro ayudantes de consulta (`val`, `nllam`, `cambia_estado`, `estado`), cada renglón que no es un
+ *     comentario sigue igual que en main y en el mismo orden. Un comentario o un renglón en blanco se pueden agregar,
+ *     salvo detrás de un renglón cortado con «\»: cortarían el comando y lo de abajo correría suelto. Agregar comprobaciones cambia el resto: va aparte;
+ *   · cada ayudante, una sola vez y con la forma `[VAR="$X"…] node -e '<js>' "$VARIABLE"… [<<< "$1"]`: fuera de las comillas
+ *     simples (el código de node) no puede hacer otra cosa: una sola orden, sin otra palabra entre comillas en lugar de
+ *     un comando, sin variables que cambien qué node corre, y sus argumentos son variables sin nada que se ejecute.
+ * Límite: no ve un ayudante de consulta aflojado por dentro (un `nllam` que contesta siempre 0); eso lo ve la revisión
+ * del pedido.
+ */
+const AYUDANTES_DE_CONSULTA = ['val', 'nllam', 'cambia_estado', 'estado'];
+// Lee un ayudante desde la llave que abre su cuerpo: dónde cierra (la primera «}» fuera de comillas y de comentarios que
+// termina su renglón) y lo que queda fuera de las comillas, con cada texto entre comillas simples como «S» y cada uno
+// entre comillas dobles como «D». null si no cierra
+function cuerpoDeAyudante(texto, desde) {
+  let resto = '';
+  const dobles = [];
+  for (let k = desde; k < texto.length; k++) {
+    const c = texto[k];
+    if (c === "'") { const f = texto.indexOf("'", k + 1); if (f < 0) return null; resto += ' S '; k = f; continue; }
+    if (c === '"') { const f = texto.indexOf('"', k + 1); if (f < 0) return null; dobles.push(texto.slice(k, f + 1)); resto += ' D '; k = f; continue; }
+    if (c === '#' && /\s/.test(texto[k - 1] || ' ')) { const f = texto.indexOf('\n', k); k = (f < 0 ? texto.length : f) - 1; continue; }
+    if (c === '}' && /^[ \t]*(#.*)?(\n|$)/.test(texto.slice(k + 1))) return { fin: k, resto, dobles };
+    resto += c;
+  }
+  return null;
+}
+function partesDeLaDeBash(texto) {
+  const t = String(texto || '').replace(/\r\n/g, '\n');
+  const ayudantes = [];
+  const fuera = [];
+  let k = 0;
+  while (k < t.length) {
+    const finDeRenglon = t.indexOf('\n', k) < 0 ? t.length : t.indexOf('\n', k);
+    const m = /^(\w+)\s*\(\)\s*\{/.exec(t.slice(k, finDeRenglon));
+    if (m && AYUDANTES_DE_CONSULTA.includes(m[1])) {
+      const c = cuerpoDeAyudante(t, k + m[0].length);
+      if (!c) { ayudantes.push({ nombre: m[1], mal: 'no cierra' }); break; }
+      const residuo = c.resto.replace(/\s+/g, ' ').trim();
+      // una sola orden: variables para node (no las que cambian qué corre), node -e con su código, sus argumentos y la entrada
+      const forma = /^((?!PATH=|NODE_|BASH_ENV=|ENV=)[A-Za-z_]\w*= D )*node -e S( D)*( <<< D)? ?;?$/.test(residuo);
+      const args = c.dobles.every((d) => /^"\$(\d|[A-Za-z_]\w*)(\/[\w.-]+)*"$/.test(d));
+      ayudantes.push({ nombre: m[1], mal: forma && args ? null : `fuera del código de node hace «${residuo}» ${c.dobles.join(' ')}` });
+      const sigue = t.indexOf('\n', c.fin);
+      k = sigue < 0 ? t.length : sigue + 1;
+      continue;
+    }
+    fuera.push(t.slice(k, finDeRenglon));
+    k = finDeRenglon + 1;
+  }
+  return { ayudantes, fuera };
+}
+function debilitaLaDeBash(antes, ahora) {
+  const a = partesDeLaDeBash(antes);
+  const b = partesDeLaDeBash(ahora);
+  const motivos = [];
+  const nombres = (p) => p.ayudantes.map((x) => x.nombre).sort().join(',');
+  if (nombres(a) !== nombres(b)) motivos.push(`cambian los ayudantes de consulta: ${nombres(a)} → ${nombres(b)}`);
+  for (const x of b.ayudantes) if (x.mal) motivos.push(`el ayudante ${x.nombre} ${x.mal}`);
+  const esComentario = (l) => /^\s*#/.test(l);
+  const codigo = (p) => p.fuera.map((l) => l.trimEnd()).filter((l) => l.trim() && !esComentario(l));
+  const ca = codigo(a);
+  const cb = codigo(b);
+  const n = ca.findIndex((l, i) => l !== cb[i]);
+  if (n >= 0 || ca.length !== cb.length) {
+    const i = n >= 0 ? n : Math.min(ca.length, cb.length);
+    motivos.push(`cambia el renglón ${i + 1} del código fuera de los ayudantes: «${(ca[i] || '').trim().slice(0, 120)}» → «${(cb[i] || '').trim().slice(0, 120)}»`);
+  }
+  // detrás de un renglón cortado con «\», un comentario o un renglón en blanco cortan el comando: lo de abajo queda suelto
+  b.fuera.forEach((l, i) => {
+    if (i > 0 && (esComentario(l) || !l.trim()) && /\\$/.test(b.fuera[i - 1].trimEnd())) motivos.push(`un comentario o un renglón en blanco detrás de un renglón cortado con «\\»: «${l.trim().slice(0, 120)}»`);
+  });
+  return motivos;
+}
+
+test('T8d Github_LaDeBash_FrenaSoloLoQueDebilita', () => {
+  const base = [
+    '#!/usr/bin/env bash', 'FALLOS=0; ARGS=("$@")',
+    'mal() {', '  echo "MAL"; FALLOS=$((FALLOS+1))', '}',
+    'si() { local d="$1"; shift; if "$@" > /dev/null 2>&1; then ok "$d"; else mal "$d"; fi; }',
+    'contiene() { grep -qE -- "$2" <<< "$1"; }',
+    'quiero() { [ "${#ARGS[@]}" -eq 0 ] && return 0; return 1; }',
+    "estado() { # <js>", "  node -e '", '    const extra = eval("(" + process.argv[2] + ")"); const x = { a: {} }', "  ' \"$T/gh.json\" \"$1\"", '}',
+    "nllam() { node -e 'x' \"$T/gh.log\" \"$1\"; }   # cuántas",
+    'if quiero T2; then', '  caso "T2 Uno" "@ac-1"',
+    '  si "sale 0" [ "$RC" = 0 ]',
+    '  si "lo dice" contiene "$(SALIDA)" \'hola\'',
+    '  si "cuenta una" \\', '     [ "$(nllam \'true\')" = 1 ]',
+    'fi', 'if [ "$FALLOS" = 0 ]; then exit 0; fi', 'exit 1', '',
+  ].join('\n');
+  const cambia = (de, a) => { assert.ok(base.includes(de), de); return base.replace(de, a); };
+  const frena = (texto, que) => assert.ok(debilitaLaDeBash(base, texto).length > 0, que);
+  assert.deepStrictEqual(debilitaLaDeBash(base, base), [], 'sin cambios');
+  // lo que vale: cambiar cómo consulta un ayudante (es lo que hace falta para Windows) y comentar
+  assert.deepStrictEqual(debilitaLaDeBash(base, cambia("nllam() { node -e 'x' \"$T/gh.log\" \"$1\"; }", "nllam() { node -e 'y' \"$T/gh.log\" <<< \"$1\"; }")), [], 'un ayudante de consulta');
+  assert.deepStrictEqual(debilitaLaDeBash(base, cambia('process.argv[2]', 'fs.readFileSync(0, "utf8")').replace("\"$T/gh.json\" \"$1\"", "\"$T/gh.json\" <<< \"$1\"")), [], 'el ayudante de varios renglones');
+  assert.deepStrictEqual(debilitaLaDeBash(base, cambia('if quiero T2', '# FALLOS cuenta lo que sale mal; exit\nif quiero T2')), [], 'un comentario, aunque nombre FALLOS');
+  // lo que la debilita frena
+  frena(cambia('  si "sale 0" [ "$RC" = 0 ]\n', ''), 'una comprobación de menos');
+  frena(cambia('  caso "T2 Uno" "@ac-1"\n', ''), 'un caso de menos');
+  frena(cambia('[ "$RC" = 0 ]', '[ "$RC" -ge 0 ]'), 'una comprobación aflojada');
+  frena(cambia('     [ "$(nllam \'true\')" = 1 ]', '     true'), 'aflojada en el renglón cortado');
+  frena(cambia('FALLOS=$((FALLOS+1))', 'true'), 'mal() deja de contar');
+  frena(cambia('contiene() { grep -qE -- "$2" <<< "$1"; }', 'contiene() { true; }'), 'un juez que no puede fallar');
+  frena(cambia('return 0; return 1; }', 'return 1; return 1; }'), 'quiero() que saltea todo');
+  frena(cambia('fi\nif [', 'fi\nFALLOS=0\nif ['), 'borrar los fallos antes de contarlos');
+  frena(cambia('exit 1', 'exit 0'), 'la salida en verde');
+  frena(cambia('if quiero T2', 'exit 1\nif quiero T2').replace(/exit 1\n$/, ''), 'la misma salida, más temprano');
+  // cualquier renglón agregado fuera de un comentario, se escriba como se escriba
+  for (const r of ['function si { true; }', 'eval "si() { true; }"', 'si ( ) { true; }', 'ARGS=(ninguno)', 'exit 0',
+    '  si "x" eval "FALLOS=0"', '  si "x" true; exec true', '  si "x" true; : <<FIN', '  si "nueva" [ 1 = 1 ]']) {
+    frena(cambia('if quiero T2', `${r}\nif quiero T2`), r);
+  }
+  frena(cambia('if quiero T2', '# nota \\\nexit 0\nif quiero T2'), 'un comentario cortado con «\\» no esconde el renglón de abajo');
+  frena(cambia('  si "cuenta una" \\\n', '  si "cuenta una" \\\n# y ahora no mide nada\n'), 'un comentario en medio de un renglón cortado');
+  // un ayudante que hace algo más que consultar
+  frena(cambia("\"$T/gh.log\" \"$1\"; }", "\"$T/gh.log\" \"$1\"; exec true; }"), 'un ayudante que sale');
+  frena(cambia("\"$T/gh.log\" \"$1\"; }", "\"$T/gh.log\" \"$1\"; si() { true; }; }"), 'un ayudante que redefine un juez');
+  frena(cambia("\"$T/gh.log\" \"$1\"; }", "\"$T/gh.log\" \"$(exec true)\"; }"), 'un argumento que ejecuta algo');
+  frena(cambia("nllam() { node -e 'x' \"$T/gh.log\" \"$1\"; }   # cuántas", "nllam() { echo 1; }; :\nexec true; : ${x-}"), 'un ayudante que no cierra donde parece');
+  frena(cambia('if quiero T2', "nllam() { node -e 'x'; }\nif quiero T2"), 'un ayudante definido dos veces');
+  frena(cambia("\"$T/gh.log\" \"$1\"; }", "\"$T/gh.log\" \"$1\"; 'eval' 'si() { true; }; FALLOS=0'; }"), 'una orden escrita entre comillas simples');
+  frena(cambia("\"$T/gh.log\" \"$1\"; }", "\"$T/gh.log\" \"$1\"; 'exit' '0'; }"), 'salir con la orden entre comillas');
+  frena(cambia("nllam() { node -e", "nllam() { PATH=\"$T\" node -e"), 'otro node');
+  frena(cambia('  si "cuenta una" \\\n', '  si "cuenta una" \\\n\n'), 'un renglón en blanco en medio de un renglón cortado');
+  frena(cambia("nllam() { node -e 'x' \"$T/gh.log\" \"$1\"; }   # cuántas\n", ''), 'un ayudante de menos');
+  // la de verdad: encuentra sus cuatro ayudantes con la forma de hoy, y frena una comprobación o un caso de menos
+  const real = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'open-pr-per-finding-github.test.sh'), 'utf8');
+  assert.deepStrictEqual(partesDeLaDeBash(real).ayudantes.map((x) => [x.nombre, x.mal]).sort(), AYUDANTES_DE_CONSULTA.map((x) => [x, null]).sort());
+  assert.deepStrictEqual(debilitaLaDeBash(real, real), []);
+  const unSi = real.split('\n').find((l) => /^\s+si "/.test(l) && !/\\$/.test(l));
+  assert.ok(unSi, 'la prueba de bash tiene comprobaciones');
+  assert.ok(debilitaLaDeBash(real, real.replace(`${unSi}\n`, '')).length > 0, 'la de verdad con una comprobación de menos');
+  const unCaso = real.split('\n').find((l) => /^\s+caso "/.test(l));
+  assert.ok(debilitaLaDeBash(real, real.replace(`${unCaso}\n`, '')).length > 0, 'la de verdad con un caso de menos');
+});
+
 test('T8b Github_LaGuardaFrenaSoloLoQueDebilita (A422)', () => {
   assert.deepStrictEqual(debilitaLasPruebas(''), [], 'sin cambios');
   assert.deepStrictEqual(debilitaLasPruebas("-  assert.match(a, /x/);\n+  assert.match(a, /x --y/);"), [], 'cambiar una comprobación');
@@ -343,7 +481,7 @@ test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
   assert.strictEqual(a.status, 0, a.stdout.slice(-3000));
   const b = spawnSync('bash', [path.join(ROOT, 'scripts', 'tests', 'open-pr-per-finding-github.test.sh')], { encoding: 'utf8', cwd: ROOT });
   assert.strictEqual(b.status, 0, (b.stdout + b.stderr).slice(-3000));
-  // sin debilitarlas respecto de main (debilitaLasPruebas), y la prueba de bash sin cambios
+  // sin debilitarlas respecto de main (debilitaLasPruebas y, para la de bash, debilitaLaDeBash)
   const base = baseDelDiff();
   // sin base, o con la base en la punta, la comparación con main no se hizo: no medido, nunca verde
   const sinMedir = motivoSinMedir();
@@ -352,7 +490,12 @@ test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
     const d = spawnSync('git', ['diff', '-U0', base, '--', 'scripts/tests/operations-github-workflows.test.js', 'scripts/tests/open-pr-per-finding-github.test.sh'], { cwd: ROOT, encoding: 'utf8' });
     assert.strictEqual(d.status, 0, d.stderr);
     assert.deepStrictEqual(debilitaLasPruebas(d.stdout), [], `las pruebas de GitHub quedan más débiles que en main:\n${d.stdout.slice(0, 3000)}`);
-    assert.ok(!d.stdout.includes('open-pr-per-finding-github.test.sh'), 'la prueba de bash no cambia');
+    // la de bash puede cambiar cómo consulta, nunca qué comprueba (debilitaLaDeBash)
+    const BASH = 'scripts/tests/open-pr-per-finding-github.test.sh';
+    const antes = spawnSync('git', ['show', `${base}:${BASH}`], { cwd: ROOT, encoding: 'utf8' });
+    assert.strictEqual(antes.status, 0, antes.stderr);
+    const debil = debilitaLaDeBash(antes.stdout, fs.readFileSync(path.join(ROOT, BASH), 'utf8'));
+    assert.deepStrictEqual(debil, [], `la prueba de GitHub en bash queda más débil que en main: ${debil.join(' · ')}`);
   }
 });
 
