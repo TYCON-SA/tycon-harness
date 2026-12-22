@@ -19,6 +19,7 @@ const no = (reason, detail) => ({ ok: false, reason, detail });
 // en una lectura, lo que gh-api llama «rechazado» (un 5xx, un tope) es una lectura que no se hizo
 const comoLectura = (p) => (p.reason === 'rechazado' ? no('no_medido', p.detail) : p);
 
+/** Límite: si un repo lanza a mano su CI obligatoria y tiene otro control en verde, acá sale verde; el que frena es GitHub. */
 function leerCi(args, ctx) {
   const repo = repoDe(ctx);
   if (!repo) return no('rechazado', 'el repo no tiene forma de repo de GitHub (dueño/nombre)');
