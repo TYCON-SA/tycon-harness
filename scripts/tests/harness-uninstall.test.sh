@@ -61,6 +61,7 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/tree-sums.sh
 source "$RAIZ/scripts/tests/lib/tree-sums.sh"   # la huella del HOME, antes de armar el laboratorio
 source "$RAIZ/scripts/tests/lib/copy-tree.sh"
+source "$RAIZ/scripts/tests/lib/make-link.sh"   # make_link, y las rutas en la forma de cada sistema (native-path.sh)
 INST="$RAIZ/scripts/install-tycon-hooks.sh"
 PS1="$RAIZ/scripts/install-tycon-hooks.ps1"
 SYNC_PS1="$RAIZ/scripts/setup/sync-claude-md-blocks.ps1"
@@ -155,6 +156,7 @@ if shared_by not in ("applier", "harness"):
     print("MAL: el 6º argumento es applier o harness, no %r" % shared_by); sys.exit(1)
 fix = json.load(open(fix_path, encoding="utf-8"))
 bad = []
+def where(p): return p["where"].replace("\\", "/") if os.name == "nt" else p["where"]   # la lista declara las rutas con «/»
 try:
     rep = json.load(open(report_path, encoding="utf-8"))
 except Exception as e:
@@ -181,7 +183,7 @@ def matches(decl, p):
         return False
     if "id_pattern" in decl and not re.search(decl["id_pattern"], p["id"]):
         return False
-    return bool(re.search(decl["where_pattern"], p["where"]))
+    return bool(re.search(decl["where_pattern"], where(p)))
 
 found = []
 for p in rep:
@@ -200,7 +202,7 @@ for p in rep:
     if mode == "off" and (d["when"].startswith("integration:") or d["when"].startswith("optin:")):
         bad.append("con todo apagado apareció una pieza de %s: %s %s" % (d["when"], p["kind"], p["id"]))
     for ex in fix["excluded"]:
-        if "where_pattern" in ex and re.search(ex["where_pattern"], p["where"]) and ex.get("kind", p["kind"]) == p["kind"]:
+        if "where_pattern" in ex and re.search(ex["where_pattern"], where(p)) and ex.get("kind", p["kind"]) == p["kind"]:
             bad.append("apareció una exclusión (%s): %s %s" % (ex["what"], p["kind"], p["where"]))
     found.append(p)
 
@@ -250,7 +252,7 @@ if suite_part 1 && corre T18; then
   elif python3 "$T/verify.py" "$FIX" "$H/reporte.json" off "$H" "$RAIZ" > "$T/v-off.txt"; then
     ok "T18 todo apagado: cada pieza casa con la lista, ninguna exclusión ni integración, están las que corren siempre ($(tail -1 "$T/v-off.txt"))"
   else
-    mal "T18 todo apagado: el reporte no casa con la lista declarada"; grep '^MAL' "$T/v-off.txt" | head -15 | sed 's/^/        /'
+    mal "T18 todo apagado: el reporte no casa con la lista declarada: $(grep '^MAL' "$T/v-off.txt" | head -3 | tr '\n' ' ')"; grep '^MAL' "$T/v-off.txt" | head -15 | sed 's/^/        /'
   fi
 
   # 1b. las piezas COMPARTIDAS (`when: shared` — cleanupPeriodDays, la variable de env y los comandos) las
@@ -328,7 +330,7 @@ PY
   elif python3 "$T/verify.py" "$FIX" "$H/reporte.json" on "$H" "$RAIZ" > "$T/v-on.txt"; then
     ok "T18 todo prendido: aparecen las integraciones, los opt-in, el espejo de Codex y la skill de terceros ($(tail -1 "$T/v-on.txt"))"
   else
-    mal "T18 todo prendido: el reporte no casa con la lista declarada"; grep '^MAL' "$T/v-on.txt" | head -15 | sed 's/^/        /'
+    mal "T18 todo prendido: el reporte no casa con la lista declarada: $(grep '^MAL' "$T/v-on.txt" | head -3 | tr '\n' ' ')"; grep '^MAL' "$T/v-on.txt" | head -15 | sed 's/^/        /'
   fi
 
   # 3. una segunda corrida (nada que cambiar) reporta lo mismo: lo que ya estaba también es suyo
@@ -447,7 +449,9 @@ PY
   fi
   # y si hay pwsh, que el .ps1 al menos se deje leer
   if command -v pwsh >/dev/null 2>&1; then
-    if pwsh -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$PS1', [ref]\$null, [ref]\$e); if (\$e.Count) { \$e | % { \$_.Message }; exit 1 }" > "$T/parse.txt" 2>&1; then
+    # la ruta va adentro del texto del comando, donde el bash de Git no la convierte: sin native_path, «no encuentro el
+    # archivo» salía como un error de sintaxis
+    if pwsh -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$(native_path "$PS1")', [ref]\$null, [ref]\$e); if (\$e.Count) { \$e | % { \$_.Message }; exit 1 }" > "$T/parse.txt" 2>&1; then
       ok "T18 el .ps1 se deja leer por PowerShell (sin errores de sintaxis)"
     else
       mal "T18 el .ps1 tiene errores de sintaxis"; head -5 "$T/parse.txt" | sed 's/^/        /'
@@ -660,7 +664,8 @@ try { R = require(path.join(raiz, 'scripts/setup/harness/remove.js')); } catch (
 const home = path.join(dir, 'home'); const tree = path.join(dir, 'tree'); const claude = path.join(home, '.claude');
 for (const d of [path.join(tree, 'scripts/hooks'), path.join(tree, 'commands'), path.join(claude, 'commands'), path.join(claude, 'agent-skills/skills/tycon-pipeline/scripts'), path.join(dir, 'copia')]) fs.mkdirSync(d, { recursive: true });
 const env = { LAUNCHCTL_BIN: path.join(dir, 'launchctl'), CODEX_HOME: path.join(home, '.codex'), TYCON_GIT_HOOKS_DIR: path.join(home, '.git-hooks') };
-fs.writeFileSync(env.LAUNCHCTL_BIN, `#!/bin/sh\necho "$@" >> "${path.join(dir, 'launchctl.log')}"\n`, { mode: 0o755 });
+// en Windows Node no lanza un guion de sh: fake-tool le pone al lado un .exe que lo corre
+require(path.join(raiz, 'scripts/tests/lib/fake-tool.js')).fakeTool(dir, 'launchctl', `#!/bin/sh\necho "$@" >> "${path.join(dir, 'launchctl.log')}"\n`);
 const W = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return f; };
 const J = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const T = (f) => fs.readFileSync(f, 'utf8');
@@ -818,7 +823,7 @@ JS
     printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo ajeno-stop"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo ajeno-pre"}]}]},"permissions":{"allow":["Bash(ls:*)"]}}\n' > "$1/.claude/settings.json"
     printf '# lo mío\n' > "$1/.claude/CLAUDE.md"
     printf '{"update": {"channel": "stable"}}\n' > "$1/.claude/tycon.json"
-    mkdir -p "$2/otras-skills" "$1/.git-hooks" "$2/opt-tycon/hooks"; ln -s "$2/otras-skills" "$1/.claude/skills"
+    mkdir -p "$2/otras-skills" "$1/.git-hooks" "$2/opt-tycon/hooks"; make_link "$2/otras-skills" "$1/.claude/skills"
     printf '#!/bin/sh\necho ajeno-pre-commit\n' > "$1/.git-hooks/pre-commit"; printf '#!/bin/sh\necho local-del-dev\n' > "$1/.git-hooks/pre-commit.local"
     printf '// freno de mentira\n' > "$2/opt-tycon/hooks/prod-access-guard.js"
     lab_product_repo "$2/repos"
@@ -835,14 +840,19 @@ PY
   }
   # lo que tiene que quedar después de quitar: imprime «MAL: …» por cada problema
   cat > "$T/check26.py" <<'PY'
-import glob, json, os, sys
+import glob, json, os, stat, sys
 home, lab, tree, out_file = sys.argv[1:5]
-out = open(out_file, encoding="utf-8").read()
+def slashes(t): return t.replace("\\", "/") if os.name == "nt" else t   # una ruta, escrita de una sola forma
+out = slashes(open(out_file, encoding="utf-8").read())
 claude = os.path.join(home, ".claude"); bad = []
 def lex(p): return os.path.lexists(p)
+def is_link(p):   # en Windows el enlace de una carpeta es una unión, y os.path.islink contesta que no
+    try: st = os.lstat(p)
+    except OSError: return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
 s = json.load(open(os.path.join(claude, "settings.json"), encoding="utf-8"))
 cmds = [h.get("command", "") for ev in s.get("hooks", {}).values() for b in ev for h in b.get("hooks", [])]
-for c in cmds:
+for c in map(slashes, cmds):
     if "/scripts/hooks/" in c or "/agent-skills/skills/" in c or "bootstrap.js" in c:
         bad.append("quedó un hook del arnés en settings.json: %s" % c[:120])
 for want in ("echo ajeno-stop", "echo ajeno-pre"):
@@ -857,7 +867,8 @@ if "# lo mío" not in md: bad.append("CLAUDE.md perdió el texto propio")
 if glob.glob(os.path.join(claude, "commands", "tycon-*.md")): bad.append("quedaron los comandos copiados")
 if lex(os.path.join(claude, "tycon-claude-guides")): bad.append("el enlace ~/.claude/tycon-claude-guides sigue")
 sk = os.path.join(claude, "skills")
-if not (os.path.islink(sk) and os.readlink(sk) == os.path.join(lab, "otras-skills")): bad.append("el enlace ~/.claude/skills (no registrado) cambió")
+otras = os.path.join(lab, "otras-skills")   # una unión guarda el destino con prefijo (`\\?\`): en Windows se compara la carpeta
+if not (is_link(sk) and (os.path.samefile(sk, otras) if os.name == "nt" else os.readlink(sk) == otras)): bad.append("el enlace ~/.claude/skills (no registrado) cambió")
 gh = os.path.join(home, ".git-hooks")
 pre = open(os.path.join(gh, "pre-commit")).read() if os.path.exists(os.path.join(gh, "pre-commit")) else None
 if pre != "#!/bin/sh\necho local-del-dev\n": bad.append("pre-commit no volvió desde pre-commit.local: %r" % pre)
@@ -880,7 +891,7 @@ for need, what in ((os.path.join(lab, "repos", "producto", "AGENTS.md"), "el AGE
                    (os.path.basename(baks[0]) if baks else "pre-commit.bak-", "el .bak-<ts> en «revisalo»"),
                    (os.path.join(claude, "skills"), "el enlace ~/.claude/skills no registrado"), ("cleanupPeriodDays", "el ajuste que se quedó"),
                    (tree, "el clon"), ("rm -rf", "el comando para borrar la carpeta de estado"), ("tycon.json", "tycon.json")):
-    if need not in out: bad.append("la salida no nombra %s (%s)" % (what, need))
+    if slashes(need) not in out: bad.append("la salida no nombra %s (%s)" % (what, need))
 for b in bad: print("MAL: " + b)
 sys.exit(1 if bad else 0)
 PY
@@ -903,6 +914,8 @@ want = [("setting", "cleanupPeriodDays"), ("setting", "env.CLAUDE_BASH_MAINTAIN_
         ("setting", "env.CLAUDE_CODE_PLUGIN_DIRS")]   # story 7.27: la carpeta de los mods del arnés
 names = [os.path.basename(c) for c in glob.glob(os.path.join(tree, "commands", "*.md"))]
 want += [("command", n) for n in names]
+# en Windows harness.js suma una más: sin ella Node buscaría `git` primero en la carpeta de trabajo (shared.js)
+if os.name == "nt": want.append(("setting", "env.NoDefaultCurrentDirectoryInExePath"))
 # las reglas de lectura de las carpetas del arnés, una pieza por regla; la del árbol y la del enlace del arnés
 # tienen que estar (las de las skills dependen del árbol de laboratorio)
 rules = [i for (k, i) in keys if i.startswith("permissions.allow:Read(")]
@@ -922,7 +935,7 @@ PY
     [ "$(cat "$L/shared.txt")" = "ok" ] && ok "T26 (T36) con el aplicador real: las tres piezas compartidas las hizo harness.js y quedaron en el registro, una vez cada una" \
       || mal "T26 (T36) las piezas compartidas bajo harness.js: $(cat "$L/shared.txt")"
     "${RUN_ENV[@]}" node "$T/uninstall-direct.js" "$RAIZ" plan > "$L/plan.txt" 2>&1
-    if grep -q 'TYCON_BLOCK' "$L/plan.txt" && grep -q "$L/repos/producto/AGENTS.md" "$L/plan.txt" && grep -q 'settings.json' "$L/plan.txt"; then
+    if grep -q 'TYCON_BLOCK' "$L/plan.txt" && has_path "$(cat "$L/plan.txt")" "$L/repos/producto/AGENTS.md" && grep -q 'settings.json' "$L/plan.txt"; then
       ok "T26 el plan lista lo que quitaría (hooks, bloques) y los AGENTS.md puntero"
     else
       mal "T26 el plan no lista lo que quitaría"; head -15 "$L/plan.txt" | sed 's/^/        /'
@@ -932,7 +945,7 @@ PY
     if [ "$rc" = 0 ] && python3 "$T/check26.py" "$H" "$L" "$A" "$L/run.txt" > "$L/check.txt"; then
       ok "T26 sin árbol: quita sólo lo registrado, deja lo ajeno, el ajuste cambiado, el freno, los enlaces no registrados y el AGENTS.md (y lo dice)"
     else
-      mal "T26 uninstall.js directo sin árbol (rc $rc)"; grep '^MAL' "$L/check.txt" | head -12 | sed 's/^/        /'; head -30 "$L/run.txt" | sed 's/^/        | /'
+      mal "T26 uninstall.js directo sin árbol (rc $rc): $(grep '^MAL' "$L/check.txt" 2>/dev/null | head -3 | tr '\n' ' ')"; grep '^MAL' "$L/check.txt" | head -12 | sed 's/^/        /'; head -30 "$L/run.txt" | sed 's/^/        | /'
     fi
     grep -q 'no está' "$L/run.txt" && ok "T26 sin árbol lo dice (trabaja con el registro)" || mal "T26 sin árbol no dice que el árbol no está"
     rc=0; "${RUN_ENV[@]}" node "$T/uninstall-direct.js" "$RAIZ" run > "$L/run2.txt" 2>&1 || rc=$?
@@ -947,7 +960,7 @@ PY
   if install26 "$H" "$L" "$A"; then
     before="$(home_hash "$H")"
     rc=0; "${RUN_ENV[@]}" node "$A/scripts/setup/harness.js" uninstall --dry-run < /dev/null > "$L/dry.txt" 2>&1 || rc=$?
-    if [ "$rc" = 0 ] && grep -q 'TYCON_BLOCK' "$L/dry.txt" && grep -q "$L/repos/producto/AGENTS.md" "$L/dry.txt" && [ "$(home_hash "$H")" = "$before" ]; then
+    if [ "$rc" = 0 ] && grep -q 'TYCON_BLOCK' "$L/dry.txt" && has_path "$(cat "$L/dry.txt")" "$L/repos/producto/AGENTS.md" && [ "$(home_hash "$H")" = "$before" ]; then
       ok "T26 uninstall --dry-run lista y no toca nada (hash del HOME igual)"
     else
       mal "T26 uninstall --dry-run (rc $rc, HOME $([ "$(home_hash "$H")" = "$before" ] && echo igual || echo CAMBIÓ))"; head -6 "$L/dry.txt" | sed 's/^/        /'
@@ -960,7 +973,7 @@ PY
     if [ "$rc" = 0 ] && python3 "$T/check26.py" "$H" "$L" "$A" "$L/yes.txt" > "$L/check.txt"; then
       ok "T26 sin árbol, desde la copia fija (bootstrap.js uninstall --yes): quita lo registrado y deja el resto, dicho"
     else
-      mal "T26 bootstrap.js uninstall --yes sin árbol (rc $rc)"; grep '^MAL' "$L/check.txt" | head -8 | sed 's/^/        /'; head -8 "$L/yes.txt" | sed 's/^/        | /'
+      mal "T26 bootstrap.js uninstall --yes sin árbol (rc $rc): $(grep '^MAL' "$L/check.txt" 2>/dev/null | head -3 | tr '\n' ' ')"; grep '^MAL' "$L/check.txt" | head -8 | sed 's/^/        /'; head -8 "$L/yes.txt" | sed 's/^/        | /'
     fi
     python3 - "$H" <<'PY' && ok "T26 la desinstalación tomó su copia (reason: uninstall)" || mal "T26 no hay una copia reason: uninstall"
 import glob, json, os, sys
@@ -994,20 +1007,25 @@ if suite_part 1 && corre T27; then
     cp "$1/.claude/settings.json" "$2/settings.antes"; cp "$1/.claude/CLAUDE.md" "$2/claude.antes"; cp "$1/.git-hooks/pre-commit" "$2/pre-commit.antes"
   }
   cat > "$T/check27.py" <<'PY'
-import filecmp, os, sys
+import filecmp, os, stat, sys
 home, lab, out_file = sys.argv[1:4]
 out = open(out_file, encoding="utf-8").read(); bad = []
 c = os.path.join(home, ".claude")
+def is_link(p):   # en Windows el enlace de una carpeta es una unión, y os.path.islink contesta que no
+    try: st = os.lstat(p)
+    except OSError: return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
 for f, antes in (("settings.json", "settings.antes"), ("CLAUDE.md", "claude.antes")):
     p = os.path.join(c, f)
     if not (os.path.exists(p) and filecmp.cmp(p, os.path.join(lab, antes), shallow=False)):
         bad.append("%s no quedó byte a byte como antes de instalar" % f)
-if not os.path.isfile(os.path.join(c, "skills", "mia", "SKILL.md")) or os.path.islink(os.path.join(c, "skills")): bad.append("la skill propia (carpeta real) no sigue")
+if not os.path.isfile(os.path.join(c, "skills", "mia", "SKILL.md")) or is_link(os.path.join(c, "skills")): bad.append("la skill propia (carpeta real) no sigue")
 pre = os.path.join(home, ".git-hooks", "pre-commit")
 if not (os.path.exists(pre) and filecmp.cmp(pre, os.path.join(lab, "pre-commit.antes"), shallow=False)): bad.append("el pre-commit propio no volvió a su lugar")
 if os.path.lexists(pre + ".local"): bad.append("pre-commit.local sigue")
 ag = os.path.join(lab, "repos", "producto", "AGENTS.md")
 if not os.path.exists(ag): bad.append("se borró el AGENTS.md del repo de producto")
+if os.name == "nt": ag, out = ag.replace("\\", "/"), out.replace("\\", "/")   # la misma ruta, escrita de una sola forma
 if ag not in out: bad.append("el AGENTS.md del repo de producto no sale en la lista")
 for b in bad: print("MAL: " + b)
 sys.exit(1 if bad else 0)
@@ -1033,7 +1051,7 @@ PY
     if [ "$rc" = 0 ] && python3 "$T/check27.py" "$H" "$L" "$L/out.txt" > "$L/check.txt"; then
       ok "T27 ($mode) settings.json y CLAUDE.md iguales por cmp, la skill sigue, el pre-commit volvió, el AGENTS.md sigue y sale en la lista"
     else
-      mal "T27 ($mode) uninstall sin árbol (rc $rc)"; grep '^MAL' "$L/check.txt" | sed 's/^/        /'; head -6 "$L/out.txt" | sed 's/^/        | /'
+      mal "T27 ($mode) uninstall sin árbol (rc $rc): $(grep '^MAL' "$L/check.txt" 2>/dev/null | head -3 | tr '\n' ' ')"; grep '^MAL' "$L/check.txt" | sed 's/^/        /'; head -6 "$L/out.txt" | sed 's/^/        | /'
       [ -f "$H/.claude/settings.json" ] && diff "$L/settings.antes" "$H/.claude/settings.json" | head -8 | sed 's/^/        /'
     fi
     rc=0; "${RUN_ENV[@]}" node "$RAIZ/scripts/setup/harness.js" doctor < /dev/null > "$L/doctor.txt" 2>&1 || rc=$?
@@ -1160,7 +1178,7 @@ JS
       'git -C "$1" add -A && git -C "$1" -c core.hooksPath=/dev/null commit -q -m "repo unico de laboratorio"' _ "$1"
   }
   cat > "$T/k3-check.py" <<'PY'
-import json, os, re, sys
+import json, os, re, stat, sys
 phase, home, tree, lab, fix_path, out_file = sys.argv[1:7]
 # el nombre del lugar, de su definición (story 8.19; desde la 8.23 vive en tycon-home.js, place.js la re-exporta): nunca
 # escrito a mano
@@ -1168,9 +1186,16 @@ PLACE = os.environ.get("TYCON_TEST_PLACE_NAME") or re.search(r"\bPLACE_NAME = '(
 claude = os.path.join(home, ".claude"); bad = []
 rp = os.path.realpath
 def lex(p): return os.path.lexists(p)
+def is_link(p):
+    # en Windows el arnés enlaza las carpetas con uniones, y os.path.islink contesta que no: sin mirar la marca de la
+    # unión, un enlace que quedó puesto pasaría por una carpeta y «se quitaron» daría verde
+    try: st = os.lstat(p)
+    except OSError: return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+def slashes(t): return t.replace("\\", "/") if os.name == "nt" else t   # una ruta, escrita de una sola forma
 def points(name, target):
     p = os.path.join(claude, name)
-    return os.path.islink(p) and rp(p) == rp(target)
+    return is_link(p) and rp(p) == rp(target)
 def state():
     return json.load(open(os.path.join(claude, ".tycon-pipeline", "harness-state.json"), encoding="utf-8"))
 def links(st):
@@ -1183,9 +1208,9 @@ def declared(st):
             if d["kind"] != "link": continue
             if "id" in d and d["id"] != p["id"]: continue
             if "id_pattern" in d and not re.search(d["id_pattern"], p["id"]): continue
-            if re.search(d["where_pattern"], p["where"]): ok = True; break
+            if re.search(d["where_pattern"], slashes(p["where"])): ok = True; break
         if not ok: bad.append("el enlace %s (%s) no está en la lista declarada de piezas" % (p["id"], p["where"]))
-out = open(out_file, encoding="utf-8").read() if out_file != "-" else ""
+out = slashes(open(out_file, encoding="utf-8").read()) if out_file != "-" else ""
 entries = {"skills": sorted(os.listdir(os.path.join(tree, "skills"))) if os.path.isdir(os.path.join(tree, "skills")) else [],
            "agents": sorted(os.listdir(os.path.join(tree, "agents"))) if os.path.isdir(os.path.join(tree, "agents")) else []}
 if phase == "installed-links":
@@ -1197,7 +1222,7 @@ if phase == "installed-links":
         if want not in ids: bad.append("el registro no trae el enlace «%s» (trae %s)" % (want, sorted(ids)))
     for name in ("skills", "agents"):
         d = os.path.join(claude, name)
-        if os.path.islink(d) or not os.path.isdir(d): bad.append("~/.claude/%s no es una carpeta real" % name)
+        if is_link(d) or not os.path.isdir(d): bad.append("~/.claude/%s no es una carpeta real" % name)
         if name in ids: bad.append("el registro trae «%s» entero" % name)
         for e in entries[name]:
             if not points(os.path.join(name, e), os.path.join(tree, name, e)): bad.append("falta el enlace por entrada ~/.claude/%s/%s" % (name, e))
@@ -1207,7 +1232,7 @@ if phase == "installed-links":
 elif phase == "installed-folders":
     for name, mine in (("skills", os.path.join("mine", "SKILL.md")), ("agents", "mine.md")):
         d = os.path.join(claude, name)
-        if os.path.islink(d) or not os.path.isdir(d): bad.append("~/.claude/%s dejó de ser una carpeta real" % name)
+        if is_link(d) or not os.path.isdir(d): bad.append("~/.claude/%s dejó de ser una carpeta real" % name)
         if not os.path.isfile(os.path.join(d, mine)): bad.append("lo propio de ~/.claude/%s se perdió" % name)
         for e in entries[name]:
             if not points(os.path.join(name, e), os.path.join(tree, name, e)): bad.append("falta el enlace por entrada ~/.claude/%s/%s" % (name, e))
@@ -1220,25 +1245,25 @@ elif phase == "installed-folders":
     declared(st)
 elif phase == "dry-run":
     for name in ("agent-skills", PLACE, os.path.join("skills", "tycon-pipeline")):
-        if "el enlace %s" % os.path.join(claude, name) not in out: bad.append("el plan no quita el enlace ~/.claude/%s" % name)
+        if slashes("el enlace %s" % os.path.join(claude, name)) not in out: bad.append("el plan no quita el enlace ~/.claude/%s" % name)
     if "no está registrado" in out: bad.append("el plan lista un enlace registrado como «no está registrado»")
 elif phase == "removed-links":
     for name in (PLACE, "agent-skills"):
         if lex(os.path.join(claude, name)): bad.append("~/.claude/%s sigue" % name)
     # (story 8.35) skills queda como la carpeta de la persona, sin los enlaces del arnés adentro
     sk = os.path.join(claude, "skills")
-    if os.path.islink(sk) or not os.path.isdir(sk): bad.append("~/.claude/skills dejó de ser una carpeta real")
-    elif [e for e in os.listdir(sk) if os.path.islink(os.path.join(sk, e))]: bad.append("quedaron enlaces del arnés en ~/.claude/skills")
+    if is_link(sk) or not os.path.isdir(sk): bad.append("~/.claude/skills dejó de ser una carpeta real")
+    elif [e for e in os.listdir(sk) if is_link(os.path.join(sk, e))]: bad.append("quedaron enlaces del arnés en ~/.claude/skills")
     if not points("agents", os.path.join(lab, "own-agents")): bad.append("~/.claude/agents (re-apuntado por la persona a otro lado) se tocó")
-    if os.path.join(lab, "own-agents") not in out or "no lo toco" not in out: bad.append("la salida no dice que ~/.claude/agents apunta a otro lado y queda")
+    if slashes(os.path.join(lab, "own-agents")) not in out or "no lo toco" not in out: bad.append("la salida no dice que ~/.claude/agents apunta a otro lado y queda")
     if not os.path.isdir(os.path.join(tree, "skills", "tycon-pipeline")) or not os.path.isfile(os.path.join(tree, "agents", "lab-reviewer.md")): bad.append("el clon no quedó intacto")
     if lex(os.path.join(claude, ".tycon-pipeline", "harness-state.json")): bad.append("el estado sigue")
 elif phase == "removed-folders":
     for name, mine in (("skills", os.path.join("mine", "SKILL.md")), ("agents", "mine.md")):
         d = os.path.join(claude, name)
-        if os.path.islink(d) or not os.path.isdir(d): bad.append("~/.claude/%s dejó de ser una carpeta real" % name); continue
+        if is_link(d) or not os.path.isdir(d): bad.append("~/.claude/%s dejó de ser una carpeta real" % name); continue
         if not os.path.isfile(os.path.join(d, mine)): bad.append("lo propio de ~/.claude/%s se perdió" % name)
-        left = [e for e in os.listdir(d) if os.path.islink(os.path.join(d, e))]
+        left = [e for e in os.listdir(d) if is_link(os.path.join(d, e))]
         if left: bad.append("quedaron enlaces por entrada en ~/.claude/%s: %s" % (name, left))
     for name in (PLACE, "agent-skills"):
         if lex(os.path.join(claude, name)): bad.append("~/.claude/%s sigue (colgado)" % name)
@@ -1250,11 +1275,11 @@ sys.exit(1 if bad else 0)
 PY
   k3_check() { # k3_check <fase> <home> <árbol> <lab> <salida|-> <mensaje ok>
     if python3 "$T/k3-check.py" "$1" "$2" "$3" "$4" "$FIX" "$5" > "$4/check-$1.txt" 2>&1; then ok "K3 $6"
-    else mal "K3 $6"; head -8 "$4/check-$1.txt" | sed 's/^/        /'; fi
+    else mal "K3 $6 — $(head -4 "$4/check-$1.txt" | tr '\n' ' ')"; head -8 "$4/check-$1.txt" | sed 's/^/        /'; fi
   }
 
   # variante 1 · la HOME sin skills/ ni agents/: carpetas reales con un enlace por entrada
-  L="$T/lab-k3a"; H="$L/casa"; A="$L/arbol"; rm -rf "$L"; mkdir -p "$L" "$H/.claude"
+  L="$(native_path "$T")/lab-k3a"; H="$L/casa"; A="$L/arbol"; rm -rf "$L"; mkdir -p "$L" "$H/.claude"
   lab_single_repo "$A" "$L"; lab_env "$H" "$L"; RUN_ENV+=(TYCON_THIRD_PARTY=0 TYCON_PRODUCTION_GUARD_DIR="$L/sin-freno")
   rc=0; "${RUN_ENV[@]}" node "$A/scripts/setup/harness.js" install --yes >"$L/install.txt" 2>&1 || rc=$?
   if [ "$rc" != 0 ]; then
@@ -1265,7 +1290,7 @@ PY
     [ "$rc" = 0 ] || mal "K3 (enlaces) uninstall --dry-run salió $rc"
     k3_check dry-run "$H" "$A" "$L" "$L/dry.txt" "el plan quita los cuatro enlaces y ninguno sale como «no está registrado»"
     # la persona re-apunta ~/.claude/agents a una carpeta suya: sigue registrado, pero ya no apunta al árbol (espejo)
-    mkdir -p "$L/own-agents"; rm -rf "$H/.claude/agents"; ln -s "$L/own-agents" "$H/.claude/agents"
+    mkdir -p "$L/own-agents"; rm -rf "$H/.claude/agents"; make_link "$L/own-agents" "$H/.claude/agents"
     rc=0; "${RUN_ENV[@]}" node "$A/scripts/setup/harness.js" uninstall --yes < /dev/null > "$L/yes.txt" 2>&1 || rc=$?
     [ "$rc" = 0 ] || { mal "K3 (enlaces) uninstall --yes salió $rc"; head -6 "$L/yes.txt" | sed 's/^/        | /'; }
     k3_check removed-links "$H" "$A" "$L" "$L/yes.txt" "uninstall --yes: quita los enlaces al clon; el re-apuntado a otro lado queda y se dice; el clon intacto"
@@ -1273,7 +1298,7 @@ PY
 
   # variante 2 · skills/ y agents/ ya son carpetas reales con algo propio: un enlace por entrada; se borra el clon y se
   # desinstala desde la copia fija (los enlaces quedaron colgados hacia adentro del clon borrado)
-  L="$T/lab-k3b"; H="$L/casa"; A="$L/arbol"; rm -rf "$L"; mkdir -p "$L" "$H/.claude/skills/mine" "$H/.claude/agents"
+  L="$(native_path "$T")/lab-k3b"; H="$L/casa"; A="$L/arbol"; rm -rf "$L"; mkdir -p "$L" "$H/.claude/skills/mine" "$H/.claude/agents"
   printf '# mi skill\n' > "$H/.claude/skills/mine/SKILL.md"; printf '# mi agente\n' > "$H/.claude/agents/mine.md"
   lab_single_repo "$A" "$L"; lab_env "$H" "$L"; RUN_ENV+=(TYCON_THIRD_PARTY=0 TYCON_PRODUCTION_GUARD_DIR="$L/sin-freno")
   rc=0; "${RUN_ENV[@]}" node "$A/scripts/setup/harness.js" install --yes >"$L/install.txt" 2>&1 || rc=$?
@@ -1462,11 +1487,12 @@ if suite_part 2 && corre T38; then
   # shellcheck disable=SC1091
   source "$RAIZ/scripts/tests/lib/harness-lab.sh"
   for shape in two-clones repointed single; do
-    harness_lab_shape "$T/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
+    harness_lab_shape "$(native_path "$T")/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     S_ORIGEN="$(harness_lab_git "$LAB_SKILLS" remote get-url origin)"; S_HEAD="$(harness_lab_git "$LAB_SKILLS" rev-parse HEAD)"
     S_EXTRAS="$(harness_lab_clone_extras "$LAB_SKILLS")"; S_ARBOL="$(harness_lab_worktree_hash "$LAB_SKILLS")"
     S_CONFIG="$(shasum -a 256 < "$LAB_SKILLS/.git/config")"; T_HEAD="$(harness_lab_git "$LAB_TREE" rev-parse HEAD)"
     SALIDA="$(harness uninstall --dry-run < /dev/null 2>&1)"; RC=$?
+    SALIDA="$(printf '%s\n' "$SALIDA" | slash_text)"
     if [ "$shape" = single ]; then
       [ "$RC" = 0 ] && case "$SALIDA" in *"el clon de agent_skills"*) false ;; *"el clon "*"/clones/harness"*) true ;; *) false ;; esac \
         && ok "T38 (single) --dry-run: deja el clon, y no nombra un clon aparte de skills" || mal "T38 (single) --dry-run (rc $RC): $SALIDA"
@@ -1481,7 +1507,7 @@ if suite_part 2 && corre T38; then
       && ok "T38 ($shape) el clon de skills queda como estaba: ni borrado, ni su remoto, ni su commit, ni un archivo" || mal "T38 ($shape) uninstall tocó el clon de skills: origin $(harness_lab_git "$LAB_SKILLS" remote get-url origin) (era $S_ORIGEN)"
     [ "$(harness_lab_git "$LAB_TREE" rev-parse HEAD)" = "$T_HEAD" ] && ok "T38 ($shape) el clon del arnés queda donde estaba" || mal "T38 ($shape) uninstall movió el clon del arnés"
     if [ "$shape" = repointed ]; then
-      [ "$S_ORIGEN" = "$LAB_REMOTE_UNIFIED" ] && [ ! -e "$LAB_SKILLS/scripts" ] && ok "T38 (repointed) …y sigue re-apuntado al repo unificado, mostrando sólo lo suyo" || mal "T38 (repointed) el clon dejó de estar re-apuntado"
+      [ "$(native_path "$S_ORIGEN")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] && [ ! -e "$LAB_SKILLS/scripts" ] && ok "T38 (repointed) …y sigue re-apuntado al repo unificado, mostrando sólo lo suyo" || mal "T38 (repointed) el clon dejó de estar re-apuntado: origin $S_ORIGEN"
     fi
     SALIDA="$(harness uninstall --yes < /dev/null 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"nada que quitar"*) ok "T38 ($shape) la segunda ejecución: «nada que quitar»" ;; *) mal "T38 ($shape) segunda ejecución: $SALIDA" ;; esac || mal "T38 ($shape) segunda ejecución: rc $RC"
@@ -1496,10 +1522,10 @@ if suite_part 2 && corre S16; then
   echo "S16-T6 · Uninstall_KeepsListed_ResponseStyleAndSafetyGuardLog"
   # shellcheck disable=SC1091
   source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-  harness_lab_create "$T/s16-t6" >/dev/null
+  harness_lab_create "$(native_path "$T")/s16-t6" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "S16-T6 install previo falló"
   # lo que «deja» lista: de la línea «deja:» a la primera que no es un ítem
-  deja() { printf '%s\n' "$SALIDA" | awk '/^deja:/{d=1;next} d&&/^  - /{print;next} d{exit}'; }
+  deja() { printf '%s\n' "$SALIDA" | slash_text | awk '/^deja:/{d=1;next} d&&/^  - /{print;next} d{exit}'; }
   SALIDA="$(harness uninstall --dry-run < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 0 ] && case "$(deja)" in *response-style*|*safety-guard.log*) mal "S16-T6 sin esas rutas en la máquina las nombra igual: $(deja)" ;; *) ok "S16-T6 sin las dos rutas en la máquina, «deja» no las nombra" ;; esac || mal "S16-T6 --dry-run sin las rutas: rc $RC: $SALIDA"
   mkdir -p "$LAB_HOME/.claude/response-style/long"; printf 'una respuesta larga\n' > "$LAB_HOME/.claude/response-style/long/x.md"
@@ -1515,7 +1541,8 @@ if suite_part 2 && corre S16; then
   case "$(deja)" in *"$LAB_HOME/.claude/blocking-meter"*"$LAB_HOME/.claude/lectura-grande"*) ok "S16-T6 «deja» nombra también lo que guardan los otros dos medidores" ;; *) mal "S16-T6 «deja» no nombra blocking-meter y lectura-grande: $(deja)" ;; esac
   SALIDA="$(harness uninstall --yes < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ -f "$LAB_HOME/.claude/response-style/long/x.md" ] && [ -f "$LAB_HOME/.claude/safety-guard.log" ] && ok "S16-T6 uninstall --yes las deja de verdad" || mal "S16-T6 uninstall --yes (rc $RC) las tocó: $SALIDA"
-  case "$SALIDA" in *"$LAB_HOME/.claude/response-style"*"$LAB_HOME/.claude/safety-guard.log"*|*"$LAB_HOME/.claude/safety-guard.log"*"$LAB_HOME/.claude/response-style"*) ok "S16-T6 …y el cierre de uninstall las nombra" ;; *) mal "S16-T6 el cierre de uninstall no las nombra: $SALIDA" ;; esac
+  has_path "$SALIDA" "$LAB_HOME/.claude/response-style" && has_path "$SALIDA" "$LAB_HOME/.claude/safety-guard.log" \
+    && ok "S16-T6 …y el cierre de uninstall las nombra" || mal "S16-T6 el cierre de uninstall no las nombra: $SALIDA"
 fi
 
 # ── T29 · Uninstall_DosFormas_DejaLaCarpetaNombrada ─────────────────────────────────────────────────
@@ -1539,14 +1566,15 @@ process.stdout.write(bad.join(" | "));' "$RAIZ/scripts/setup/harness/remove.js" 
 [ -z "$T29_RES" ] && ok "T29 remove.js reconoce las formas con el Node del arnés (y no otro programa)" || mal "T29 remove.js no reconoce: $T29_RES"
 # shellcheck disable=SC1091
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-harness_lab_create "$T/t29" >/dev/null
+harness_lab_create "$(native_path "$T")/t29" >/dev/null
 harness install --yes >/dev/null 2>&1 || mal "T29 install previo falló"
 mkdir -p "$LAB_HOME/.tycon/node/versions/v24.21.0/bin"
 B29="$LAB_HOME/.tycon/node/current/bin/node"
 node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(/^node "/.test(h.command)&&/lab-hook\.js"$/.test(h.command))h.command=h.command.replace(/^node /,b+" ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$B29"
-grep -q "$B29 " "$LAB_HOME/.claude/settings.json" || mal "T29 no pude pasar el hook de juguete a la forma nueva"
+grep -q "$B29 " "$LAB_HOME/.claude/settings.json" || mal "T29 no pude pasar el hook de juguete a la forma nueva: $(grep -m1 'lab-hook.js' "$LAB_HOME/.claude/settings.json")"
 SALIDA="$(harness uninstall --yes < /dev/null 2>&1)"; RC=$?
 [ "$RC" = 0 ] && ! grep -q 'lab-hook.js' "$LAB_HOME/.claude/settings.json" 2>/dev/null && ok "T29 uninstall saca el hook en la forma nueva" || mal "T29 uninstall (rc $RC) dejó el hook: $(grep -c lab-hook.js "$LAB_HOME/.claude/settings.json" 2>/dev/null)"
+SALIDA="$(printf '%s\n' "$SALIDA" | slash_text)"
 [ -d "$LAB_HOME/.tycon/node" ] && case "$SALIDA" in *"el Node propio del arnés $LAB_HOME/.tycon/node/ — para borrarlo: rm -rf"*) true ;; *) false ;; esac \
   && ok "T29 ~/.tycon/node queda, nombrado en «deja» con el comando para borrarlo" || mal "T29 la carpeta del Node: $( [ -d "$LAB_HOME/.tycon/node" ] && echo queda || echo borrada ) · salida: $(printf '%s' "$SALIDA" | grep -i 'node' | head -3)"
 

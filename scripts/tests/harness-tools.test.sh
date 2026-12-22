@@ -27,7 +27,7 @@ suite_parts 2
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/tests/lib/harness-lab.sh"
 source "$ROOT/scripts/tests/lib/copy-tree.sh"
-source "$ROOT/scripts/tests/lib/native-path.sh"
+source "$ROOT/scripts/tests/lib/make-link.sh"   # make_link, y las rutas en la forma de cada sistema (native-path.sh)
 export TYCON_UPDATE_APPLY=auto
 # En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
 # en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
@@ -72,7 +72,8 @@ lab_transcript() {
 }
 # los hooks que escriben registros sueltos, uno por uno, con la HOME dada
 run_writers() { # run_writers <home>
-  local h="$1" t="$1/transcript.jsonl"
+  # la conversación va dentro de un JSON que lee node: ahí `/tmp/…` no se convierte sola
+  local h="$1" t; t="$(native_path "$1")/transcript.jsonl"
   lab_transcript "$t"
   printf '{"tool_name":"Bash","tool_input":{"command":"git push --force origin main"},"cwd":"%s"}' "$h" \
     | in_home "$h" TYCON_SAFETY_GUARD=1 bash "$ROOT/scripts/hooks/safety-guard-pre.sh" >/dev/null 2>&1; GUARD_RC=$?
@@ -150,7 +151,7 @@ if suite_part 1 && runs T42; then
   [ "$OUT" = true ] && ok "la auditoría encuentra las observaciones en el estado" || bad "la auditoría no las encontró: $OUT"
   OTRA="$H/obs-de-la-variable"; mkdir -p "$OTRA"; printf '{}\n' > "$OTRA/2026-11.jsonl"; rm -rf "$S/tycon-observations"
   OUT="$(in_home "$H" TYCON_INSTINCT_MINING= TYCON_INSTINCTS=1 TYCON_INSTINCT_OBS_DIR="$OTRA" node -e 'const c = require(process.argv[1]).checkLearningLoop().checks.find((x) => /observations con actividad/.test(x.name)); process.stdout.write(String(c && c.passed) + " " + (c && c.file))' "$ROOT/scripts/lib/harness-audit.js" 2>&1)"
-  [ "$OUT" = "true $OTRA" ] && ok "con TYCON_INSTINCT_OBS_DIR la auditoría lee ésa" || bad "con la variable la auditoría dio: $OUT"
+  [ "${OUT%% *}" = true ] && [ "$(native_path "${OUT#* }")" = "$(native_path "$OTRA")" ] && ok "con TYCON_INSTINCT_OBS_DIR la auditoría lee ésa" || bad "con la variable la auditoría dio: $OUT"
   # los que no se pueden correr en una prueba (la subida al buzón, la prueba de fuego con sesiones reales, el registro
   # de fallos del aviso de instintos) se miden por su fuente: piden la carpeta a loose-logs.js y no nombran la ruta vieja
   for f in scripts/metrics/upload-runs.js scripts/controls-bench/live-fire-guard.js integrations/instincts/scripts/instincts-notice.js; do
@@ -179,7 +180,7 @@ if suite_part 1 && runs T50; then
     const p = U.plan({ home: process.argv[2], env: {} }, { tree: process.argv[2] + "/sin-arbol", managed: [], sources: [] });
     process.stdout.write(U.describePlan(p).join("\n"));' "$ROOT/scripts/setup/harness/uninstall.js" "$H" 2>&1)"
   for n in $LOOSE_STORES; do
-    case "$OUT" in *"$S/$n"*) ok "el plan nombra $n en la carpeta del estado" ;; *) bad "el plan no nombra $S/$n: $OUT" ;; esac
+    has_path "$OUT" "$S/$n" && ok "el plan nombra $n en la carpeta del estado" || bad "el plan no nombra $S/$n: $OUT"
   done
   case "$OUT" in *"se va con la carpeta del estado"*) ok "y dice que se va con la carpeta del estado" ;; *) bad "el plan no dice qué pasa con ellos: $OUT" ;; esac
   [ -z "$(claude_listing "$H")" ] && ok "el plan no escribió en ~/.claude" || bad "apareció ~/.claude"
@@ -282,7 +283,7 @@ if suite_part 1 && runs T47; then
   export GIT_CONFIG_GLOBAL="$LAB_HOME/gitconfig"; : > "$GIT_CONFIG_GLOBAL"
   OUT="$(harness install --version latest --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "(b) install sólo con Codex sale 0" || bad "(b) install salió $RC: $OUT"
-  [ "$(git config --global core.hooksPath 2>/dev/null)" = "$TYCON_GIT_HOOKS_DIR" ] && ok "(b) harness.js puso core.hooksPath global en la carpeta de los hooks" || bad "(b) core.hooksPath: «$(git config --global core.hooksPath 2>/dev/null)»"
+  [ "$(native_path "$(git config --global core.hooksPath 2>/dev/null)")" = "$(native_path "$TYCON_GIT_HOOKS_DIR")" ] && ok "(b) harness.js puso core.hooksPath global en la carpeta de los hooks" || bad "(b) core.hooksPath: «$(git config --global core.hooksPath 2>/dev/null)»"
   grep -q 'claude=off' "$LAB_HOME/.tycon/state/lab-applier.log" 2>/dev/null && ok "(b) el aplicador corrió en el modo sin Claude Code" || bad "(b) el aplicador no corrió sin Claude Code: $(cat "$LAB_HOME/.tycon/state/lab-applier.log" 2>&1 | tail -2)"
   [ -z "$(harness_lab_claude_home_listing)" ] && ok "(b) nada en ~/.claude" || bad "(b) apareció en ~/.claude: $(harness_lab_claude_home_listing | head -8 | tr '\n' ' ')"
   harness_lab_tools_fresh_home; rm -rf "$TYCON_GIT_HOOKS_DIR"; : > "$GIT_CONFIG_GLOBAL"
@@ -426,7 +427,7 @@ if suite_part 1 && runs T53; then
   printf 'viejo-freno\n' > "$C/safety-guard.log"
   printf '{"viejo":1}\n' > "$C/blocking-meter/log.jsonl"
   printf 'viejo-estilo\n' > "$C/response-style/log.jsonl"; printf 'nuevo-estilo\n' > "$S/response-style/log.jsonl"
-  ln -s "$H/otra" "$C/lectura-grande"
+  make_link "$H/otra" "$C/lectura-grande"
   real_applier_off "$ROOT" "$H" TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 TYCON_NO_GIT_HOOKS=1; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
   [ "$(cat "$S/safety-guard.log" 2>/dev/null)" = viejo-freno ] && [ ! -e "$C/safety-guard.log" ] && ok "safety-guard.log se mudó al estado, con su contenido" || bad "safety-guard.log: estado «$(cat "$S/safety-guard.log" 2>&1)», viejo $(ls "$C" 2>&1 | tr '\n' ' ')"
@@ -437,11 +438,19 @@ if suite_part 1 && runs T53; then
   [ -L "$C/lectura-grande" ] && [ ! -e "$S/lectura-grande" ] && ok "un enlace en ~/.claude no se muda" || bad "se mudó el enlace"
   real_applier_off "$ROOT" "$H" TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 TYCON_NO_GIT_HOOKS=1
   ! grep -q 'mudé' "$H/applier.out" && ok "la segunda corrida no muda nada" || bad "la segunda corrida volvió a mudar: $(grep 'mudé' "$H/applier.out")"
-  # si no se puede renombrar (sin permiso en el estado; un disco distinto da otro error con la misma salida), el viejo
-  # queda intacto y se dice
-  H3="$(lab_home t53c own)"; mkdir -p "$H3/.claude"; printf 'viejo\n' > "$H3/.claude/safety-guard.log"; chmod 555 "$H3/.tycon/state"
+  # si no se puede renombrar, el viejo queda intacto y se dice. En Mac y Linux, sin permiso en el estado. En Windows quitar
+  # el permiso no frena a un administrador: ahí la carpeta vieja está en uso (un proceso trabaja adentro), que también
+  # impide renombrarla
+  H3="$(lab_home t53c own)"; OLD3="$H3/.claude/blocking-meter"; mkdir -p "$OLD3"; printf 'viejo\n' > "$OLD3/log.jsonl"; IN_USE=""
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      ( cd "$OLD3" && exec node -e 'console.log("listo"); setTimeout(() => {}, 60000)' ) > "$H3/in-use" & IN_USE=$!
+      for _ in $(seq 1 100); do [ -s "$H3/in-use" ] && break; sleep 0.1; done ;;
+    *) chmod 555 "$H3/.tycon/state" ;;
+  esac
   OUT="$(in_home "$H3" node "$ROOT/scripts/lib/loose-logs.js" --move-old 2>&1)"; RC=$?; chmod 755 "$H3/.tycon/state"
-  [ "$RC" = 0 ] && [ "$(cat "$H3/.claude/safety-guard.log" 2>/dev/null)" = viejo ] && case "$OUT" in *"no pude moverlo"*) true ;; *) false ;; esac \
+  [ -z "$IN_USE" ] || { kill "$IN_USE" 2>/dev/null; wait "$IN_USE" 2>/dev/null; }
+  [ "$RC" = 0 ] && [ "$(cat "$OLD3/log.jsonl" 2>/dev/null)" = viejo ] && case "$OUT" in *"no pude moverlo"*) true ;; *) false ;; esac \
     && ok "sin poder renombrar: el viejo queda intacto y lo dice" || bad "sin poder renombrar: rc $RC, $OUT"
   # el guardián de pruebas sin el ayudante de la carpeta del estado: no anota, pero lo dice por stderr
   mkdir -p "$BASE/t53d/hooks"; cp "$ROOT/scripts/hooks/test-scope-guard-pre.sh" "$BASE/t53d/hooks/"

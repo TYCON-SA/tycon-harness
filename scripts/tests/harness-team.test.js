@@ -99,6 +99,12 @@ test('T1 Cli_TeamOption_InstallAndMigrate_ClosedTable_EnglishNames_NoRealNames',
   // (la máquina de juguete «tiene» Claude Code por su llave, como en el laboratorio: en el agente de la validación, sin ninguna
   // herramienta instalada, `install` saldría 1 por «sin herramienta» antes de leer la opción)
   const toolsBin = path.join(home, 'tools-bin'); fs.mkdirSync(toolsBin);
+  // en Windows, `install` le pregunta la versión a PowerShell, y PowerShell crea su `AppData` en la casa con sólo arrancar:
+  // se la hace crear antes de la primera foto, así lo que aparezca después es de `install`
+  if (process.platform === 'win32') {
+    const ps = spawnSync('pwsh', ['--version'], { encoding: 'utf8', windowsHide: true, env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home }) });
+    assert.equal(ps.status, 0, `pwsh --version: ${ps.error || ps.stderr}`);
+  }
   for (const cmd of [['install', '--version', 'latest', '--team', 'a/b/c', '--yes'], ['install', '--team', 'sin-barra', '--yes']]) {
     const before = fs.readdirSync(home).sort().join(',');
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup', 'harness.js'), ...cmd], { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_SETTINGS_PATH: path.join(home, 'settings.json'), TYCON_RELEASE_API: 'http://127.0.0.1:9', TYCON_CLAUDE: '1', TYCON_CODEX: '0', TYCON_TOOLS_DETECT_PATH: toolsBin }) });
@@ -1301,14 +1307,14 @@ test('A2a Review_HooksAnyForm_McpServers_TrailingDotAndReservedNames_ThirdPartyU
   assert.equal(fs.existsSync(path.join(h, 'skills', 'projects', 'cli2', 'conservada', 'notas.md')), true, 'una carpeta con un editado conservado se queda');
   assert.equal(fs.existsSync(path.join(h, 'skills')), true, 'skills/ nunca se borra');
   // las ramas de error del disco, forzadas sin mocks: la temporal en una ruta que es un
-  // archivo (TMPDIR apunta a un archivo) da un motivo, no un volcado
+  // archivo da un motivo, no un volcado (os.tmpdir() lee TMPDIR en Mac y Linux, y TEMP o TMP en Windows)
   const notDir = path.join(lab, 'no-es-carpeta'); fs.writeFileSync(notDir, 'x');
-  const savedTmp = process.env.TMPDIR;
-  process.env.TMPDIR = notDir;
+  const savedTmp = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  for (const k of Object.keys(savedTmp)) process.env[k] = notDir;
   try {
     const jc = TEAM.judgeContent({ files: [], declaration: { sha: null } }, () => ({ ok: true, buf: null }), { head: 'capa de prueba', version: '2026.10.09.9' });
     assert.equal(jc.ok, false); assert.match(jc.reason, /carpeta temporal/);
-  } finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp; }
+  } finally { for (const [k, v] of Object.entries(savedTmp)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
   // uninstall: un archivo de la capa que está y no se puede leer no se saltea callado — su árbol
   // queda en failedTrees (no se quita) y el motivo en problems
   if (process.getuid && process.getuid() !== 0) {
