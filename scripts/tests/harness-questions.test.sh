@@ -109,11 +109,9 @@ qlab() {
   unset TYCON_CODEX TYCON_INSTALL_PROFILE TYCON_CLOCKIFY TYCON_TIME_TRACKING TYCON_ENGRAM TYCON_CODEGRAPH TYCON_PACKS_DEFAULT
 }
 home_now() { harness_lab_home_hash; }
-# lo mismo, sin resumir: una línea por archivo y por enlace, para nombrar en la falla qué cambió
-home_list() { ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune ); }
-# home_changed <lista de antes>  — los archivos de la HOME que cambiaron desde esa lista (home_list), por su nombre y sin
-# su huella: es larga, y el registro de la CI recorta el renglón antes de llegar al nombre
-home_changed() { diff <(printf '%s\n' "$1") <(home_list) | sed -nE 's/^([<>]) (\\?[0-9a-f]{64} [ *])?/\1 /p' | head -6 | tr '\n' '|'; }
+# home_changed <lista de antes>  — los archivos de la HOME que cambiaron desde esa lista (harness_lab_home_list), por su
+# nombre y sin su huella: es larga, y el registro de la CI recorta el renglón antes de llegar al nombre
+home_changed() { diff <(printf '%s\n' "$1") <(harness_lab_home_list) | sed -nE 's/^([<>]) (\\?[0-9a-f]{64} [ *])?/\1 /p' | head -6 | tr '\n' '|'; }
 # la casa de juguete de los planes que se arman por función, en la forma de este sistema (`path` parte las rutas con su separador)
 TOY_HOME="$(node -p 'process.platform === "win32" ? "C:\\h" : "/h"')"
 # En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
@@ -438,11 +436,11 @@ if corre PACKS; then
   qlab packs-ref || true; export TYCON_PROFILE="$T/profile-none.json"
   REF=0; harness install --profile full --integrations none --yes > "$T/packs-ref.out" 2>&1 < /dev/null || REF=$?
   # con --dry-run: el plan lo dice, no se escribe nada y sale como el mismo simulacro sin la opción
-  qlab packs-dry || true; export TYCON_PROFILE="$T/profile-none.json"; ANTES="$(home_list)"
+  qlab packs-dry || true; export TYCON_PROFILE="$T/profile-none.json"; ANTES="$(harness_lab_home_list)"
   REFDRY=0; harness install --profile full --integrations none --dry-run > "$T/packs-refdry.out" 2>&1 < /dev/null || REFDRY=$?
   RC=0; harness install --profile full --integrations none --packs all --dry-run > "$T/packs-dry.out" 2>&1 < /dev/null || RC=$?
   if [ "$RC" = "$REFDRY" ] && [ "$RC" = 0 ] && grep -q 'el perfil del equipo lo fija en none' "$T/packs-dry.out" && grep -q -- '--packs all no se escribe' "$T/packs-dry.out" \
-     && grep -q '^paquete del stack por defecto: none (perfil)' "$T/packs-dry.out" && [ "$(home_list)" = "$ANTES" ]; then
+     && grep -q '^paquete del stack por defecto: none (perfil)' "$T/packs-dry.out" && [ "$(harness_lab_home_list)" = "$ANTES" ]; then
     ok "T7 --packs all contra un perfil en none, con --dry-run: el plan dice que el perfil lo fija y que no se escribe, y sale como sin la opción (${RC})"
   else mal "T7 con --dry-run: cambió en la casa «$(home_changed "$ANTES")»; rc ${RC} (sin la opción: ${REFDRY}); $(grep -e 'perfil del equipo' -e '^paquete' "$T/packs-dry.out" | head -3 | tr '\n' '|')"; fi
   ! grep -q 'no se escribe' "$T/packs-refdry.out" && ok "T7 sin la opción no hay nada que avisar" || mal "T7 sin --packs igual avisa: $(grep -m1 'no se escribe' "$T/packs-refdry.out")"
