@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * windows-rehearsal.js — un escenario del ensayo de Windows sobre este árbol, en un trabajo windows-latest de la
- * CI pública, cada noche (.github/workflows/windows-nightly.yml, el job `rehearsal`). Es lo mismo que corre el ensayo de Azure con la fuente github,
+ * windows-rehearsal.js — un escenario del ensayo de Windows sobre el árbol del pedido, en un trabajo windows-latest de la
+ * CI pública (.github/workflows/ci.yml, el job `windows`). Es lo mismo que corre el ensayo de Azure con la fuente github,
  * en un solo agente: el bundle de este checkout (`build-sources.js --single-repo`) y `rehearse.js all` sobre él.
  *
  * Qué corre cada trabajo lo elige la matriz del job (`--scenario`): `all` (el alta y la actualización), `waiver` (las

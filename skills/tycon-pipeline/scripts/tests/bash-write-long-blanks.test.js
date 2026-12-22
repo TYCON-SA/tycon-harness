@@ -23,11 +23,13 @@
  * expresión mala es cómo crece (sana, unas 5 veces; cuadrática, más de 10), y una máquina lenta infla las dos medidas
  * por igual.
  *   BLANKS4  los segmentos, las redirecciones, el `sh -c` y la de borrados dan lo mismo que las expresiones de antes
- *   BLANKS5  los destinos se leen en menos de 1,5 s con 150 KB de `$(` o `${` sin cerrar detrás de `>` o `<`
- *   BLANKS7  los destinos de un `cp` se leen en menos de 1,5 s con 100 KB de blancos o tabuladores entre sus palabras
- *   BLANKS8  los destinos se leen en menos de 1,5 s con 200 KB de `>|` o `>&|` seguidos, y con `sed -i` repetidos el
- *            tiempo crece como el largo, no como su cuadrado
- *   BLANKS9  los cuerpos de 3.000 heredocs en un renglón se leen en menos de 1,5 s
+ * Las que leen en este mismo proceso (BLANKS5, 7, 8 y 9) dicen «en una pasada»: menos de 1,5 s o, en una máquina que
+ * pasa el tope, un tiempo que crece con el largo como el de una pasada (`leeEnUnaPasada`): la cola de merge, con cuatro
+ * suites a la vez en cuatro núcleos, llevó al gancho sano a 1,5 y 1,6 s.
+ *   BLANKS5  los destinos se leen en una pasada con 150 KB de `$(` o `${` sin cerrar detrás de `>` o `<`
+ *   BLANKS7  los destinos de un `cp` se leen en una pasada con 100 KB de blancos o tabuladores entre sus palabras
+ *   BLANKS8  los destinos se leen en una pasada con 200 KB de `>|`, `>&|` o `sed -i` seguidos
+ *   BLANKS9  los cuerpos de 3.000 heredocs en un renglón se leen en una pasada
  * 🔴 Nada toca el HOME real: el gancho corre en un proceso hijo con una casa de juguete.
  */
 const { test } = require('node:test');
@@ -175,19 +177,40 @@ test('BLANKS3 TiradaLarga_EnCadaForma_DecideEnSegundos', () => {
   for (const [forma, armar] of Object.entries(formas)) decideEnSegundos(forma, armar, 40 * 1024, 3000);
 });
 
+
+// Lo que tarda una lectura en este proceso, en ms.
+// stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
+function tarda(leer) { const desde = performance.now(); leer(); return performance.now() - desde; }
+
+// Con cuatro veces el largo, una lectura de una pasada tarda unas cuatro veces más (medido: 3,5 a 4,5 en todas las
+// formas de abajo); recorrer el comando por cada pieza, unas dieciséis.
+const CRECE_EN_UNA_PASADA = 9;
+
+// La lectura de la forma armada con `largo` (`leerCon(largo)` la corre) es de una pasada: tarda menos que `topeMs`, o,
+// en una máquina que pasa el tope, su tiempo crece con el largo como el de una pasada. El tope solo no alcanza: la cola
+// de merge corre cuatro suites a la vez en cuatro núcleos, y con el gancho sano 150 KB llegaron a 1,5 s y 200 KB a 1,6 s.
+// Una máquina cargada infla por igual las dos medidas de la razón; una expresión mala la infla a ella. En vueltas de
+// los dos largos seguidos, con la mediana de cada uno (scripts/tests/lib/growth-ratio.js, T-1822): un rato libre en lo
+// chico o una demora suelta en lo grande no la ponen en rojo.
+function leeEnUnaPasada(forma, leerCon, largo, topeMs = 1500) {
+  const ms = tarda(() => leerCon(largo));
+  if (ms < topeMs) return;
+  const r = crecimientoEstable({ medir: (l) => tarda(() => leerCon(l)), chico: Math.ceil(largo / 4), grande: largo,
+    tope: CRECE_EN_UNA_PASADA, vueltas: 3, deMas: 4 });
+  assert.ok(r.veces < CRECE_EN_UNA_PASADA, `${forma}: tardó ${ms.toFixed(0)} ms (tope ${topeMs}); con un cuarto del largo `
+    + `${r.chico.toFixed(0)} ms y con el largo entero ${r.grande.toFixed(0)} ms: crece ${r.veces.toFixed(1)} veces (${r.vueltas} vueltas)`);
+}
+
 // 🔴 mutación: que la palabra de una redirección exija el cierre de `$(` o `${`: cada una sin cerrar recorre el resto del
 // comando, y con 150 KB tarda segundos.
 test('BLANKS5 SustitucionSinCerrar_TrasRedireccion_LeeEnUnaPasada', () => {
   const n = 150 * 1024;
   for (const abre of ['>${', '>$(', '<$(', '<${', '> $( ']) {
-    const comando = `cp a /tmp/destino ${abre.repeat(Math.ceil(n / abre.length))}`;
-    // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
-    const desde = Date.now();
-    const destinos = bash.extractWriteTargets(comando);
-    const ms = Date.now() - desde;
+    const armar = (largo) => `cp a /tmp/destino ${abre.repeat(Math.ceil(largo / abre.length))}`;
+    const destinos = bash.extractWriteTargets(armar(n));
     // la sustitución sin cerrar deja una palabra que no se resuelve: el destino es ésa, o el del cp
     assert.ok(destinos.some((d) => d === '/tmp/destino' || d.startsWith('$')), `${abre}: ${JSON.stringify(destinos.slice(0, 4))}`);
-    assert.ok(ms < 1500, `${abre}: tardó ${ms} ms`);
+    leeEnUnaPasada(abre, (largo) => bash.extractWriteTargets(armar(largo)), n);
   }
 });
 
@@ -196,13 +219,10 @@ test('BLANKS5 SustitucionSinCerrar_TrasRedireccion_LeeEnUnaPasada', () => {
 // tardaba más de 20 s, y el freno frenaba por falla un comando sano.
 test('BLANKS7 CopiaConUnaTiradaDeBlancos_LeeSusDestinosEnUnaPasada', () => {
   for (const blanco of [' ', '\t']) {
-    const comando = `cp a${blanco.repeat(100 * 1024)}/tmp/destino`;
-    // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
-    const desde = Date.now();
-    const destinos = bash.extractWriteTargets(comando);
-    const ms = Date.now() - desde;
+    const armar = (largo) => `cp a${blanco.repeat(largo)}/tmp/destino`;
+    const destinos = bash.extractWriteTargets(armar(100 * 1024));
     assert.ok(destinos.includes('/tmp/destino'), JSON.stringify(destinos));
-    assert.ok(ms < 1500, `${JSON.stringify(blanco)}: tardó ${ms} ms`);
+    leeEnUnaPasada(JSON.stringify(blanco), (largo) => bash.extractWriteTargets(armar(largo)), 100 * 1024);
   }
 });
 
@@ -211,29 +231,21 @@ test('BLANKS7 CopiaConUnaTiradaDeBlancos_LeeSusDestinosEnUnaPasada', () => {
 // segunda recorre el comando una vez por cada sed: con 200 KB, segundos.
 test('BLANKS8 TuberiasTrasRedireccionYSedRepetido_LeenEnUnaPasada', () => {
   const n = 200 * 1024;
-  // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
-  const tarda = (comando) => { const desde = performance.now(); bash.extractWriteTargets(comando); return performance.now() - desde; };
-  for (const comando of [`echo x ${'>|'.repeat(n / 2)}`, `echo x ${'>&|'.repeat(Math.ceil(n / 3))}`]) {
-    const ms = tarda(comando);
-    assert.ok(ms < 1500, `${comando.slice(0, 20)}…: tardó ${ms} ms`);
+  const formas = {
+    '`>|` repetido': (largo) => `echo x ${'>|'.repeat(Math.ceil(largo / 2))}`,
+    '`>&|` repetido': (largo) => `echo x ${'>&|'.repeat(Math.ceil(largo / 3))}`,
+    // miles de `sed -i` llevan su tiempo aunque se lean en una pasada (unos 550 ms): su tope es más alto
+    '`sed -i` repetido': (largo) => 'sed -i f.ts; '.repeat(Math.ceil(largo / 13)),
+  };
+  for (const [forma, armar] of Object.entries(formas)) {
+    leeEnUnaPasada(forma, (largo) => bash.extractWriteTargets(armar(largo)), n, forma.includes('sed') ? 6000 : 1500);
   }
-  // miles de `sed -i` llevan su tiempo aunque se lean en una pasada: lo que se mira es cómo crece. Con cuatro veces el
-  // largo, una pasada tarda unas cuatro veces más; recorrer el comando por cada sed, unas dieciséis. En vueltas de los dos
-  // largos seguidos, con la mediana de cada uno (scripts/tests/lib/growth-ratio.js, T-1822): un rato libre en lo chico o
-  // una demora suelta en lo grande no ponen la razón en rojo
-  const sed = (kb) => 'sed -i f.ts; '.repeat(Math.ceil((kb * 1024) / 13));
-  const r = crecimientoEstable({ medir: (kb) => tarda(sed(kb)), chico: 50, grande: 200, tope: 9, vueltas: 3, deMas: 4 });
-  assert.ok(r.veces < 9 && r.grande < 6000, `sed -i repetido: 50 KB ${r.chico.toFixed(0)} ms, 200 KB ${r.grande.toFixed(0)} ms (${r.vueltas} vueltas)`);
 });
 
 // 🔴 Fila 243. Mutación: leer el destino del renglón que abre un heredoc una vez por cada heredoc. Con las dos lecturas de
 // los cuerpos, un renglón con miles de heredocs se leía miles de veces entero: 3.000 tardaban más de 4 s.
 test('BLANKS9 MilesDeHeredocsEnUnRenglon_LeenSuDestinoUnaVez', () => {
-  const comando = `cat ${"<<'E' ".repeat(3000)}\n${'x\nE\n'.repeat(3000)}`;
-  // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
-  const desde = Date.now();
-  const cuerpos = bash.heredocs(comando);
-  const ms = Date.now() - desde;
-  assert.equal(cuerpos.length, 3000);
-  assert.ok(ms < 1500, `tardó ${ms} ms`);
+  const armar = (cuantos) => `cat ${"<<'E' ".repeat(cuantos)}\n${'x\nE\n'.repeat(cuantos)}`;
+  assert.equal(bash.heredocs(armar(3000)).length, 3000);
+  leeEnUnaPasada('3.000 heredocs', (cuantos) => bash.heredocs(armar(cuantos)), 3000);
 });

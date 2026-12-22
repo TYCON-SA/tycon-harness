@@ -1766,3 +1766,68 @@ test('Lista_PedidoQueReemplaza_LaPasadaLoAvisa — @fix-T-1686', (t) => {
   assert.match(r.texto, /^Este pedido reemplaza a firma-0000aaaa/);
   assert.match(C.ownerNextText(r, 'ses-a'), /reemplaza a firma-0000aaaa/);
 });
+
+// ── la sesión que Claude Code paró por quieta mientras esperaba la firma (T-1874) ───────────────────────────────────────
+// Claude Code para a las 8 h una sesión de fondo quieta, y la que espera la firma del dueño está quieta. Parada, no deja su
+// archivo de sesión: el renglón se cerraba como el de una sesión terminada, y a la mañana la lista tenía menos firmas que
+// las que esperaban. Parada se puede relanzar con su mismo número: el renglón sigue y dice cómo relanzarla. La ficha de
+// fondo se llama como el comienzo del número de la sesión, y se lee sólo esa (revisión de Fable: no la carpeta entera).
+// 🔴 Mutaciones: cerrar el renglón de una sesión parada (la lista baja sola); dejar abierto el de una terminada, el de una
+// retomada con otro número, el de una cuya carpeta ya no está (nadie lo puede repetir) o el de una ficha de otra sesión;
+// no decir cómo relanzarla.
+function parada(toy, sid, { job = sid.slice(0, 8), state = 'stopped', nombre = 'Kempes-9', cwd = toy.raiz } = {}) {
+  const d = path.join(toy.casa, '.claude', 'jobs', job);
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'state.json'), JSON.stringify({ state, detail: state, tempo: 'idle', name: nombre, sessionId: sid, resumeSessionId: sid, cwd }));
+}
+
+test('@story-10.35 @ficha-T-1874 Lista_SesionParadaPorQuieta_ElRenglonSigueYDiceComoRelanzarla', (t) => {
+  let toy = casaNueva(t);
+  designar(toy.casa);
+  sesion(toy.casa, 'ses-coord', { status: 'busy' });
+  firma(toy);
+  parada(toy, 'ses-a');
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.destino), ['ses-a'], 'la sesión parada por quieta cerró su renglón');
+  const s = sl.siguiente(opts(toy, { sesion: 'ses-coord' }));
+  assert.strictEqual(s.tipo, 'parada', JSON.stringify(s));
+  assert.strictEqual(s.nombre, 'Kempes-9');
+  assert.match(s.texto, /coordination\.js relaunch --id ses-a/);
+  assert.strictEqual(crudas(toy).length, 1, 'owner-next borró el renglón de la sesión parada');
+  // relanzada con su mismo número vuelve viva: el renglón es el de siempre
+  sesion(toy.casa, 'ses-a');
+  assert.notStrictEqual(sl.siguiente(opts(toy, { sesion: 'ses-coord' })).tipo, 'parada');
+
+  // terminada (no parada): se cierra como siempre
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-otra');
+  firma(toy);
+  parada(toy, 'ses-a', { state: 'done' });
+  assert.strictEqual(abiertos(toy).filas.length, 0, 'una sesión terminada dejó su renglón abierto');
+
+  // la ficha con su nombre es de otra sesión (otro número completo): no la salva
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-otra');
+  firma(toy);
+  parada(toy, 'ses-a-vieja', { job: 'ses-a' });
+  assert.strictEqual(abiertos(toy).filas.length, 0, 'la ficha de otra sesión dejó el renglón abierto');
+
+  // parada pero con su carpeta borrada: nadie la puede relanzar
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-otra');
+  firma(toy);
+  parada(toy, 'ses-a', { cwd: path.join(toy.raiz, 'ya-no-esta') });
+  assert.strictEqual(abiertos(toy).filas.length, 0, 'una sesión parada sin su carpeta dejó su renglón abierto');
+
+  // parada y retomada con otro número: la vieja no se relanza, su renglón se cierra
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-otra');
+  firma(toy);
+  parada(toy, 'ses-a');
+  fs.mkdirSync(path.join(estado(toy.casa), 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(estado(toy.casa), 'coordination', 'resumed.jsonl'), `${JSON.stringify({ ts: '2026-11-02T14:00:00.000Z', de: 'ses-a', a: 'ses-b' })}\n`);
+  assert.strictEqual(abiertos(toy).filas.length, 0, 'una sesión ya retomada con otro número dejó su renglón abierto');
+
+  // el registro de retomadas que no se entiende entero no es «nadie la retomó»: el renglón cierra como antes
+  fs.writeFileSync(path.join(estado(toy.casa), 'coordination', 'resumed.jsonl'), '{ roto\n');
+  assert.strictEqual(abiertos(toy).filas.length, 0, 'con el registro de retomadas ilegible, el renglón quedó abierto');
+});

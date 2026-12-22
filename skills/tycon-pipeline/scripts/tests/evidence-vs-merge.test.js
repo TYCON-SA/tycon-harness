@@ -697,7 +697,7 @@ test('T17 Humo_AnotaElAncla_RegistroYEspejo @story-8.192 @ac-17', () => {
     escribir(f.back, 'src/Feature.cs', '// sin commitear\n');
     const blob = git(f.back, ['hash-object', 'src/Feature.cs']);
     const sucio = humoReal(f, conRuta ? f.storyPath : '5.28').linea.target.hermanos[0];
-    assert.deepEqual(sucio, { repo: 'Back', commit: commitLimpio, huellas: { 'src/Feature.cs': blob } });
+    assert.deepEqual(sucio, { repo: 'Back', commit: commitLimpio, huellas: { 'src/Feature.cs': `git:${blob}` } });
   }
 });
 
@@ -972,7 +972,7 @@ test('T50 Ancla_HermanoSubcarpeta_HuellaDelArchivoReal @story-8.192 @ac-17 @ac-4
   escribir(mono, 'back/src/Feature.cs', '// sin commitear\n');
   escribir(mono, 'front/x.ts', '// fuera del hermano\n');
   const [ancla] = require(path.join(SCRIPTS, 'lib', 'companion-repos.js')).anclasDeLaEvidencia(esp, '5.28');
-  assert.deepEqual(ancla.huellas, { 'back/src/Feature.cs': git(mono, ['hash-object', 'back/src/Feature.cs']) }, JSON.stringify(ancla));
+  assert.deepEqual(ancla.huellas, { 'back/src/Feature.cs': `git:${git(mono, ['hash-object', 'back/src/Feature.cs'])}` }, JSON.stringify(ancla));
 });
 
 test('T51 Ancla_PruebaSinCommitearAlCorrer_OtraHistoriaDespues_Cuenta @story-8.192 @ac-24 @ac-44', () => {

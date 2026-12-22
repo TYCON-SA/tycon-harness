@@ -409,25 +409,28 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 🔴 Falla con: un pedido que arregla una suite y no la prueba en Windows; una suite en las dos partes, o que no entra y no se dice
-test('TouchedSuites_OwnFirst_NamedToo_NoBrakes_SplitInTwo', () => {
-  assert.deepStrictEqual([...W.TOUCHED_SCENARIOS], ['touched-suites-1-of-2', 'touched-suites-2-of-2']);
-  for (const sc of W.TOUCHED_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc) && W.ALL_SCENARIOS.includes(sc) && W.runsSuites(sc), sc); assert.deepStrictEqual(W.STEP_IDS[sc], ['portable-suites']); }
-  const both = (files, opts) => W.TOUCHED_SCENARIOS.map((sc) => W.touchedSuites(files, W.touchedPart(sc), opts));
-  const own = 'scripts/tests/windows-pr.test.js';
-  // la prueba tocada corre, y la que nombra el código tocado también
-  const byTest = both([own]).flatMap((p) => p.run);
-  assert.ok(byTest.includes('tests/windows-pr.test.js'), byTest.join(', '));
-  const byCode = both(['scripts/ci/windows-pr.js']).flatMap((p) => p.run);
-  assert.ok(byCode.includes('tests/windows-pr.test.js'), byCode.join(', '));
-  assert.strictEqual(new Set(byCode).size, byCode.length, 'una suite quedó en dos partes');
-  // las de los frenos van en su propio escenario
-  assert.ok(!both(['scripts/hooks/safety-guard-pre.sh']).flatMap((p) => p.run).some((r) => W.BRAKE_SUITES.test(path.posix.basename(r))));
-  // con el tope, la tocada entra primero y lo que no entra se nombra
-  const [a, b] = both([own, 'scripts/ci/windows-pr.js'], { max: 1 });
-  assert.deepStrictEqual([...a.run, ...b.run], ['tests/windows-pr.test.js']);
-  assert.ok(a.left.length > 0);
-  assert.deepStrictEqual(both(['guides/una.md']).flatMap((p) => p.run), []);
+// 🔴 Falla con: un texto de afuera que llega a un comando o a la salida sin escapar; una ruta que no es de la lista; o una
+// corrida de suites sueltas que no dice que es parcial
+test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {
+  const two = [1, 2].flatMap((i) => W.namedSuites('tests/windows-pr.test.js, tests/ci-downloads.test.js\ntests/windows-pr.test.js', i).run);
+  assert.deepStrictEqual(two.sort(), ['tests/ci-downloads.test.js', 'tests/windows-pr.test.js'], 'entre las dos partes, cada una una vez');
+  for (const bad of ['', '  ', ',', undefined]) assert.match(W.namedSuites(bad).problem, /ninguna suite/);
+  for (const bad of ['windows-pr.test.js', '../tests/windows-pr.test.js', 'tests/windows-pr.test.js;whoami', '$(whoami)', '__proto__', 'tests/no-existe.test.js']) {
+    assert.match(W.namedSuites(bad).problem, /no es la ruta de una suite portable/, bad);
+  }
+  // una buena no tapa a una mala, y un carácter de control no sale crudo (la plataforma lee órdenes de la salida)
+  assert.ok(W.namedSuites('tests/windows-pr.test.js,nada').problem);
+  assert.doesNotMatch(W.namedSuites('a\u001b[31m\u0007é').problem.replace(/^[^"]*/, ''), /[^\x20-\x7e]/);
+  assert.match(W.namedSuites('tests/install-guard.test.sh').problem, /no corre en Windows por diseño/);
+  const many = Array.from({ length: W.NAMED_MAX + 1 }, (_, i) => `tests/x${i}.test.js`).join(',');
+  assert.match(W.namedSuites(many).problem, /tope/);
+  // la corrida entera: sin nombrar nada no es verde, y el resultado dice que es parcial
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'named-suites-'));
+  try {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'ci', 'windows-pr.js'), '--scenario', W.NAMED_SCENARIOS[0], '--work', path.join(dir, 'w'), '--mode', 'block', '--suites', 'nada'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md') } });
+    assert.notStrictEqual(r.status, 0, r.stdout);
+    assert.ok(r.stdout.includes(W.PARTIAL_NOTE) && fs.readFileSync(path.join(dir, 'summary.md'), 'utf8').includes(W.PARTIAL_NOTE), r.stdout + r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
@@ -745,10 +748,10 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
   const list = W.readKnown();
-  const k = list.known.find((x) => x.step === 'suite:bash-write-named-script.test.js');
-  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (exit 1) — ✖ T9'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-named-script.test.js (se agotó el tope de 900s; seguían vivos: x)'));
+  const k = list.known.find((x) => x.step === 'suite:bash-write-variables.test.js');
+  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (exit 1) — ✖ T9'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (se agotó el tope de 900s; seguían vivos: x)'));
   // las que en Windows llegan al tope de la suite (T-1108, T-1149) tapan también ese corte; las demás, sólo su salida con
   // error. Una que se arregló y salió de la lista no rompe esta prueba
   const slow = ['bash-write-nested.test.js', 'bash-write-after.test.js', 'prod-access-guard.test.sh'];
@@ -990,4 +993,37 @@ test('T13 WindowsPr_NucleoDeSuites_NoCambia @story-10.25 @ac-16', () => {
   assert.deepStrictEqual([...W.BRAKE_SCENARIOS], ['brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4']);
   for (const sc of W.BRAKE_SCENARIOS) assert.ok(W.SCENARIOS.includes(sc), `${sc} va en el pedido`);
   assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
+});
+
+// 🔴 Falla con: `modeFor` y `newBlocks` sin la lista como dato. Un escenario de frenos que llegó a 0 rojas y salió de la
+// lista seguía avisando (`warn`), y un rojo ahí no ponía rojo el pedido
+test('T29 WindowsPr_SuitesDeFrenosEnCero_Frenan @story-10.25 @ac-30', () => {
+  const [enCero, ...siguen] = W.BRAKE_SCENARIOS;
+  // fuera de la lista, el escenario toma el modo del ci.yml; los que siguen en ella avisan
+  assert.strictEqual(W.modeFor(enCero, 'block', siguen), 'block');
+  assert.strictEqual(W.modeFor(siguen[0], 'block', siguen), 'warn');
+  assert.strictEqual(W.newBlocks(enCero, 'block', siguen), false, 'ya frena entero: no hace falta frenar sólo lo nuevo');
+  assert.strictEqual(W.modeFor(enCero, 'warn', siguen), 'warn', 'con el ci.yml en warn, avisa como siempre');
+  const known = [{ scenario: 'suites', step: 'suite:bash-gate-una.test.js', task: 'T-1', why: 'x', match: '^\\S+ \\(exit \\d+\\)' }];
+  const build = (...steps) => {
+    const r = W.newReport(enCero, W.modeFor(enCero, 'block', siguen), { newBlocks: W.newBlocks(enCero, 'block', siguen) });
+    for (const s of steps) W.step(r, ...s);
+    W.step(r, 'portable-suites', 'ok', '18 corridas');
+    return r;
+  };
+  const verdictOf = (r) => W.verdict(r, { known, isWin: true });
+  // en 0 rojas: verde
+  assert.strictEqual(verdictOf(build()).code, 0);
+  // un rojo nuevo pone rojo el pedido
+  assert.strictEqual(verdictOf(build(['suite:bash-gate-otra.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-gate-otra.test.js (exit 1)'])).code, 1);
+  // la anotada en windows-pr-known/ que ya no falla pone rojo el veredicto: si quedara, taparía la próxima falla así
+  const sobra = verdictOf(build(['suite:bash-gate-una.test.js', 'ok', 'bash-gate-una.test.js dio verde']));
+  assert.deepStrictEqual([sobra.code, sobra.staleBlocks.map((k) => k.step)], [1, ['suite:bash-gate-una.test.js']]);
+  // y una cortada por su tope también: en 0 rojas no queda lo que se tolera mientras avisa
+  assert.strictEqual(verdictOf(build(['suite:jq-carriage-return.test.js', 'finding', 'tests/jq-carriage-return.test.js (se agotó el tope de 600s; seguían vivos: node)'])).code, 1);
+  // lo mismo, mientras avisaba, no frenaba: la anotación que sobra y la cortada sólo se decían
+  const antes = W.newReport(enCero, W.modeFor(enCero, 'block'), { newBlocks: W.newBlocks(enCero, 'block') });
+  W.step(antes, 'suite:bash-gate-una.test.js', 'ok', 'dio verde');
+  W.step(antes, 'portable-suites', 'ok', '18 corridas');
+  assert.strictEqual(W.verdict(antes, { known, isWin: true }).code, 0);
 });

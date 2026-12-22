@@ -58,20 +58,31 @@ function pinnedStep(prefix) {
 }
 
 /**
+ * Las formas que vale el paso `node-fijo`: la de arriba, y la de una máquina de Windows, que suma una sola línea justo
+ * después de leer la versión: el jq de Windows termina la línea con «\r\n», y el «\r» se saca antes de validarla.
+ * Nada más cambia: la versión sigue saliendo de la lista y validándose igual.
+ */
+function pinnedSteps(prefix) {
+  const plain = pinnedStep(prefix);
+  return [plain, [...plain.slice(0, 5), `          VERSION="\${VERSION%$'\\r'}"`, ...plain.slice(5)]];
+}
+
+/**
  * Lo que instala un Node suelto en un flujo de GitHub: `[{ line, why }]`. Cada `actions/setup-node` lleva `with:` y
- * `node-version: <la del paso node-fijo>` y nada más, y justo antes el paso `node-fijo` tal cual. Una `node-version` o
+ * `node-version: <la del paso node-fijo>` y nada más, y justo antes el paso `node-fijo` tal cual (o su variante de
+ * Windows, `pinnedSteps`). Una `node-version` o
  * una `node-version-file` en otro lado es suelta.
  */
 function looseInGithub(text, prefix) {
   const lines = text.split('\n');
-  const want = pinnedStep(prefix);
+  const wants = pinnedSteps(prefix);
   const out = [];
   const used = new Set();
   lines.forEach((raw, i) => {
     if (/^\s*#/.test(raw)) return;
     if (/^\s*(-\s*)?uses:\s*actions\/setup-node@/.test(raw)) {
-      const before = lines.slice(i - want.length, i);
-      if (before.length !== want.length || before.some((l, k) => l !== want[k])) out.push({ line: i + 1, why: 'setup-node sin el paso node-fijo justo antes' });
+      const fits = (want) => i >= want.length && lines.slice(i - want.length, i).every((l, k) => l === want[k]);
+      if (!wants.some(fits)) out.push({ line: i + 1, why: 'setup-node sin el paso node-fijo justo antes' });
       if (lines[i + 1] !== '        with:' || lines[i + 2] !== `          node-version: ${PINNED_VALUE}` || /^ {10}\S/.test(lines[i + 3] || '')) {
         out.push({ line: i + 1, why: `setup-node no instala sólo ${PINNED_VALUE}` });
       }
@@ -100,6 +111,7 @@ function looseInAzure(text, rel) {
  */
 const IMAGE_NODE_ALLOWED = {
   '.github/workflows/windows-nightly.yml:scenarios': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre las suites con él; el Node de la máquina sólo corre el guion, como un dev (los trabajos de Windows de ci.yml, igual)',
+  '.github/workflows/windows-nightly.yml:named': 'por diseño: el mismo guion que `scenarios`, que baja el node.exe fijo, verifica su huella y corre las suites con él',
   '.github/workflows/windows-nightly.yml:rehearsal': 'por diseño: ensaya el instalador con el Node que trae la máquina, como un dev',
   '.github/workflows/code-scanning.yml:analyze': 'corre sólo new-quality-findings.js, que lee el informe del análisis: no corre pruebas',
   '.github/workflows/site-image.yml:imagen': 'dos lecturas chicas de JSON (el informe de vulnerabilidades y latest-release.js) y la sonda dentro de la imagen, con el Node de la imagen a propósito: no corre pruebas',
@@ -203,6 +215,12 @@ test('T3 LooseNode_IsCaught: un número escrito, una versión por archivo, UseNo
   assert.ok(looseInGithub(good.replace(PINNED_VALUE, '24'), '').length > 0, 'node-version: 24');
   assert.ok(looseInGithub(good.replace(`node-version: ${PINNED_VALUE}`, 'node-version-file: .nvmrc'), '').length > 0, 'node-version-file');
   assert.ok(looseInGithub(good.replace('        id: node-fijo\n', ''), '').length > 0, 'sin el paso node-fijo');
+  // la variante de Windows saca sólo el «\r» del jq; cualquier otra línea en su lugar es roja
+  const readLine = `          VERSION="$(jq -er '.version' scripts/production/node-official.json)"`;
+  const atRead = good.indexOf('\n', good.indexOf(readLine)) + 1;
+  const withLine = (l) => `${good.slice(0, atRead)}${l}\n${good.slice(atRead)}`;
+  assert.deepStrictEqual(looseInGithub(withLine(`          VERSION="\${VERSION%$'\\r'}"`), ''), [], 'el jq de Windows: se saca el «\\r»');
+  assert.ok(looseInGithub(withLine('          VERSION="v24.0.0"'), '').length > 0, 'una versión escrita en lugar de sacar el «\\r»');
   assert.ok(looseInGithub(good, 'harness/').length > 0, 'la lista de otro árbol que el que corre');
   assert.ok(looseInGithub(`${good}          check-latest: true\n`, '').length > 0, 'algo más bajo with:');
   assert.ok(looseInGithub('    steps:\n      - run: echo\n        env:\n          node-version: 24\n', '').length > 0, 'una node-version fuera de setup-node');

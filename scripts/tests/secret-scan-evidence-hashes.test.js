@@ -61,6 +61,19 @@ test('GitleaksHuellas_HuellaConRutaApiBajoAdvisors_Pasa', () => {
   assert.deepStrictEqual(frena('.advisors/dod-runtime/9.9-e2e-gate-20261120T000000Z.md', `- huellas: {"tests/api.test.ts":"${HUELLA}"}`), []);
 });
 
+// Caso (T-1790): un pipeline de producto sin la excepción frenaba la huella de un hermano (`"plugin-api.ts":"<40 hex>"`).
+// La forma que escribe el arnés lleva el prefijo `git:`, y gitleaks no la toma por clave aunque falte la excepción.
+// 🔴 Falla con: la forma con prefijo que gitleaks frena sin la excepción, o la escritura de las anclas que vuelve a la
+// forma vieja.
+test('GitleaksHuellas_ConPrefijoGit_NoFrenaNiSinLaExcepcion (T-1790)', () => {
+  const conPrefijo = `{"target":{"hermanos":[{"repo":"Front","huellas":{"src/plugin-api.ts":"git:${HUELLA}","config/credentials.json":"git:${HUELLA}","src/token.ts":"git:${HUELLA}"}}]}}`;
+  assert.deepStrictEqual(frena(LEDGER, conPrefijo, { conExcepcion: false }), []);
+  assert.deepStrictEqual(frena('docs/fuera.jsonl', conPrefijo, { conExcepcion: false }), [], 'tampoco fuera de .advisors/');
+  const fuente = fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'companion-repos.js'), 'utf8');
+  assert.match(fuente, /const PREFIJO_DE_HUELLA = 'git:';/);
+  assert.match(fuente, /huellas\[rel\] = `\$\{PREFIJO_DE_HUELLA\}/);
+});
+
 // 🔴 Falla con: una excepción que no mira la carpeta.
 test('GitleaksHuellas_MismaHuellaFueraDeAdvisors_Frena', () => {
   assert.strictEqual(frena('docs/huellas.jsonl', renglonConHuellas).length, 2);

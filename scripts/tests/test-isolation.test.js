@@ -464,3 +464,23 @@ test('T-1700 TopeDeEspera_SinWaitTimesAlLado_DiezSegundos @story-10.33 @ac-2', (
     assert.strictEqual(r.stdout.trim(), '10000');
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
+
+// 🔴 mutación: que la espera sincrónica (la de las reglas de test-changed) no corte pasado el tope, o corte también a
+//    los de otra suite → una regla que deja un proceso vivo cuelga la tanda, o se corta lo ajeno (T-1893).
+test('T-1893 EsperarALaSuiteSync_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't4-abc');
+  const otra = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't5-abc');
+  let reloj = 0;
+  const muertos = [];
+  const leer = () => [
+    { pid: 21, cmd: 'mio', env: [`TMPDIR=${d}`] },
+    { pid: 22, cmd: 'ajeno', env: [`TMPDIR=${otra}`] },
+  ].filter((p) => !muertos.includes(p.pid));
+  const e = LAB.esperarALaSuiteSync(d, { tope: 300, paso: 100, leer, dormir: (ms) => { reloj += ms; }, ahora: () => reloj,
+    matar: (pid) => muertos.push(pid) });
+  assert.deepStrictEqual([e.visto, e.esperados.map((p) => p.pid), e.cortados.map((p) => p.pid)], [true, [21], [21]]);
+  assert.deepStrictEqual(muertos, [21], 'sólo el suyo');
+  assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /seguían vivos .* los corté/);
+  // sin poder ver los procesos, no espera nada
+  assert.deepStrictEqual(LAB.esperarALaSuiteSync(d, { leer: () => null }), { visto: false, esperados: [], ms: 0, cortados: [] });
+});

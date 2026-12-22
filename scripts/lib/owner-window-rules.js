@@ -587,7 +587,7 @@ function chequeoDelTramite(e) {
   const a = A();
   if (!(e.automatica.ok && e.guion && e.pendientes.length === 1 && a.CON_PRECHEQUEO.has(e.firmaGuion))) return SIGO;
   let c = null;
-  try { c = e.comprobar({ firma: e.firmaGuion, palabras: e.can.palabras, cwd: e.evento.cwd, sesion: e.sesion, casa: e.casa, via: 'automatica' }); } catch (err) { c = { niega: `no pude correr el chequeo del guion (${err.message})` }; }
+  try { c = e.comprobar({ firma: e.firmaGuion, palabras: e.can.palabras, cwd: e.evento.cwd, sesion: e.sesion, casa: e.casa, via: 'automatica', sinPersona: true }); } catch (err) { c = { niega: `no pude correr el chequeo del guion (${err.message})` }; }
   return c && (c.niega || c.sinRespuesta) ? sigo({ automatica: { ok: false, motivo: una(c.niega || c.sinRespuesta, 300) } }) : SIGO;
 }
 
@@ -660,7 +660,8 @@ function desvioALaCoordinadora(e) {
   let chequeo = null;
   if (a.CON_PRECHEQUEO.has(firmaGuion)) {
     let c = null;
-    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa: e.casa, via: null }); } catch (err) { chequeo = `no pude correr el chequeo del guion (${err.message})`; }
+    // nadie mira una ventana mientras se decide el desvío: el chequeo usa lo que le queda al freno, no los 12 s (T-1905)
+    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa: e.casa, via: null, sinPersona: true }); } catch (err) { chequeo = `no pude correr el chequeo del guion (${err.message})`; }
     if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No te la desvié a la coordinadora: el comando se iba a negar antes de usar la firma. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
     // sin el chequeo no se desvía: la firma va a la ventana y la da el dueño
     if (c && c.sinRespuesta) chequeo = c.sinRespuesta;
@@ -734,7 +735,8 @@ function negativaSinVentana(e) {
   let chequeoPrevio = null;
   if (a.CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion)) {
     let c = null;
-    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa }); } catch (_) { c = null; }
+    // de fondo o hacia la coordinadora nadie espera el cuadro mirando: el chequeo usa lo que le queda al freno (T-1905)
+    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
     if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` });
     chequeoPrevio = c;
   }
@@ -750,7 +752,8 @@ function negativaSinVentana(e) {
   if (e.guion && a.CON_PRECHEQUEO.has(firmaGuion) && (haciaLaCoordinadora || yaComprobada || (deFondo && firmaGuion !== 'save'))) {
     let c = chequeoPrevio;
     if (!yaComprobada) {
-      try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
+      // de fondo o hacia la coordinadora nadie mira una ventana: el chequeo usa lo que le queda al freno (T-1905)
+      try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
     }
     if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
     // sin respuesta, la firma que se comprueba antes del cuadro no va a una lista que nadie mira desde esta sesión:

@@ -527,6 +527,47 @@ test('Desvio_DespuesDelChequeoDelGuion_YaAprobadoNoDejaRenglon (T20) — @story-
   assert.deepStrictEqual(desviados(L.casa), []);
 });
 
+test('T-1905 Prechequeo_SinPersonaMirando_UsaLoQueLeQuedaAlFreno_NoLos12s', () => {
+  // 🔴 rojo si: el chequeo de una firma que nadie mira en una ventana (la que va a la lista de la coordinadora) se corta a
+  // los 12 s de la ventana. Con la máquina cargada no terminaba, y la firma no se anotaba (lo midió MB-T1700)
+  const AHORA = 1_800_000_000_000;
+  const tope = (ms) => String(Math.floor((AHORA + ms) / 1000));
+  assert.strictEqual(ow.plazoDelChequeo('adhoc-lane', {}, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, 'con la ventana, los 12 s de siempre');
+  assert.ok(ow.PLAZO_SIN_PERSONA_MS > ow.PLAZO_DEL_PRECHEQUEO_MS, 'sin persona, un techo mayor');
+  assert.strictEqual(ow.plazoDelChequeo('adhoc-lane', {}, AHORA, { sinPersona: true }), ow.PLAZO_SIN_PERSONA_MS, 'sin persona, el techo');
+  assert.strictEqual(ow.plazoDelChequeo('adhoc-lane', { TYCON_SAFETY_DEADLINE_S: tope(40000) }, AHORA, { sinPersona: true }), 37000, 'lo que le queda al freno, menos el margen');
+  assert.strictEqual(ow.plazoDelChequeo('adhoc-lane', { TYCON_SAFETY_DEADLINE_S: tope(40000) }, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, 'con la ventana no cambia');
+  // guardar ya tiene más que el techo: no se acorta
+  assert.strictEqual(ow.plazoDelChequeo('save', {}, AHORA, { sinPersona: true }), 240000);
+});
+
+test('T-1905 Desvio_YDeFondo_ElChequeoVaSinPersona', (t) => {
+  // 🔴 rojo si: el chequeo antes de anotar la firma en la lista de la coordinadora (desvío o sesión de fondo) se pide con
+  // el plazo de la ventana
+  const L = laboratorio(t);
+  for (const [arbol, modo] of [[DE_PESTANA, 'default'], [DE_FONDO, undefined]]) {
+    const llamadas = [];
+    const comprobar = (o) => { llamadas.push(o); return { sinRespuesta: 'no terminó' }; };
+    const r = ow.decidir(pedido(L, 'ses-a', PLAN(), { cwd: L.ajeno, arbol, modo, comprobar }));
+    assert.ok(llamadas.length, `${modo}: se corrió el chequeo (${r.texto})`);
+    // el primero es el del desvío; en la pestaña, si no se desvió, después viene el de la ventana, que sí mira una persona
+    assert.strictEqual(llamadas[0].sinPersona, true, `${modo || 'de fondo'}: via=${llamadas[0].via} sinPersona=${llamadas[0].sinPersona}`);
+    if (arbol === DE_FONDO) for (const o of llamadas) assert.strictEqual(o.sinPersona, true, `de fondo, todos: via=${o.via}`);
+  }
+});
+
+test('T-1905 CaminoCortoDeFondo_ElChequeoAntesDelCuadroVaSinPersona', (t) => {
+  // 🔴 rojo si: el camino corto pedido de una sesión de fondo (no se desvía: queda en la lista para el click del dueño) se
+  // comprueba con los 12 s de la ventana; con la máquina cargada no contestaba y el pedido no se anotaba (MB-T1700)
+  const L = laboratorio(t);
+  const llamadas = [];
+  const comprobar = (o) => { llamadas.push(o); return { sinRespuesta: 'no terminó' }; };
+  const cmd = `node ${MARKER} adhoc set '{"reason":"arreglo chico de una prueba","maxFiles":1,"allowedFiles":["scripts/x.js"]}'`;
+  const r = ow.decidir(pedido(L, 'ses-a', cmd, { cwd: L.ajeno, arbol: DE_FONDO, comprobar }));
+  assert.ok(llamadas.length, `se corrió el chequeo: ${r.texto}`);
+  for (const o of llamadas) assert.strictEqual(o.sinPersona, true, `via=${o.via} firma=${o.firma}`);
+});
+
 test('T108o Desvio_ChequeoSinRespuesta_NoSeDesvia_LaVentanaDicePorQue', (t) => {
   // 🔴 rojo si: sin tiempo para el chequeo del guion, el renglón se desvía a la coordinadora sin comprobarlo
   const L = laboratorio(t);

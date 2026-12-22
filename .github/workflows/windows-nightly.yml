@@ -1,11 +1,11 @@
 # windows-nightly — todo Windows, cada noche.
 #
-# Windows no corre en la cola de merge ni en main. En un pedido corre sólo si toca lo que se rompe ahí (`windows-scope` de
-# ci.yml). Acá corre entero, sobre la punta de main:
+# En los pedidos y en la cola corre una parte de Windows (ci.yml). Acá corre entero, sobre la punta de main:
 #   · `scenarios`, una máquina windows-latest por escenario de scripts/ci/windows-pr.js: todas las suites portables en 24
 #     partes (`suites-<i>-of-24`; en Windows tardan unas 10 veces lo de Linux), los ensayos de instalar, actualizar y los
-#     bordes, cada freno por las dos consolas, y el banco de controles en seis partes. Las `brake-suites-<i>-of-4` del
-#     pedido no van: esas suites ya están en las partes;
+#     bordes, y cada freno por las dos consolas. Las `brake-suites-<i>-of-4` del pedido no van: esas suites ya están en
+#     las partes;
+#   · `bench`, el banco de controles en seis partes, con el Node fijo del arnés;
 #   · `rehearsal`, el ensayo del instalador (scripts/ci/windows-rehearsal.js), una máquina por escenario.
 #
 # Una noche en verde es que terminó todo y no hubo ninguna falla nueva (`--mode block`). Las que main ya tiene van anotadas
@@ -19,28 +19,40 @@
 # Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--windows-nightly`): cambiar este archivo es cambiar
 # `NIGHTLY_SHAPE` en el mismo commit. Las pruebas: scripts/tests/windows-nightly-workflow.test.js.
 name: windows-nightly
+# una corrida de suites sueltas lo dice en su nombre: no es una noche, y ninguna versión puede salir de ella
+run-name: ${{ inputs.suites && 'windows-nightly · PARCIAL, no cuenta como noche' || 'windows-nightly' }}
 on:
   # 00:17 UTC, las 21:17 de Argentina. La plataforma larga las corridas programadas con horas de atraso (de 6 a 11):
   # a esta hora, con ese atraso, termina a la mañana y no a la tarde
   schedule:
     - cron: '17 0 * * *'
   workflow_dispatch:
-# una fila por rama: con una sola para todas, la plataforma cancela la que esperaba cuando otra rama lanza la suya
+    inputs:
+      suites:
+        description: 'Vacío, la noche entera. O rutas de scripts/tests/suites.json, separadas por coma: corre sólo esas'
+        required: false
+        type: string
+# La programada tiene su fila; las lanzadas a mano, una por rama, y las de suites sueltas, otra: no esperan a una entera.
+# Con una sola para todas, la plataforma cancela la que esperaba cuando otra rama lanza la suya
 concurrency:
-  group: windows-nightly-${{ github.ref }}
+  group: windows-nightly-${{ github.event_name }}-${{ github.ref }}${{ inputs.suites && '-suites' || '' }}
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   scenarios:
+    if: ${{ !inputs.suites }}
     name: Windows de noche · ${{ matrix.scenario }}
     runs-on: windows-latest
     # 40 min de una parte del banco (CAP.bench de windows-pr.js; las de las suites, 33) más lo que tarda en prepararse la máquina
     timeout-minutes: 50
     strategy:
       fail-fast: false
+      # una corrida entera son 39 trabajos. A mano, hasta 24 a la vez entre los tres (18 + 2 + 4): entran dos ramas juntas y
+      # queda lugar para la cola. La programada los corre todos a la vez
+      max-parallel: ${{ github.event_name == 'schedule' && 29 || 18 }}
       matrix:
-        scenario: [suites-1-of-24, suites-2-of-24, suites-3-of-24, suites-4-of-24, suites-5-of-24, suites-6-of-24, suites-7-of-24, suites-8-of-24, suites-9-of-24, suites-10-of-24, suites-11-of-24, suites-12-of-24, suites-13-of-24, suites-14-of-24, suites-15-of-24, suites-16-of-24, suites-17-of-24, suites-18-of-24, suites-19-of-24, suites-20-of-24, suites-21-of-24, suites-22-of-24, suites-23-of-24, suites-24-of-24, install-pwsh, install-gitbash, update-published, edges, brakes-by-shell, bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
+        scenario: [suites-1-of-24, suites-2-of-24, suites-3-of-24, suites-4-of-24, suites-5-of-24, suites-6-of-24, suites-7-of-24, suites-8-of-24, suites-9-of-24, suites-10-of-24, suites-11-of-24, suites-12-of-24, suites-13-of-24, suites-14-of-24, suites-15-of-24, suites-16-of-24, suites-17-of-24, suites-18-of-24, suites-19-of-24, suites-20-of-24, suites-21-of-24, suites-22-of-24, suites-23-of-24, suites-24-of-24, install-pwsh, install-gitbash, update-published, edges, brakes-by-shell]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,11 +85,13 @@ jobs:
   # `waiver`, las firmas del dueño por terminal; `old-node`, un Node más viejo que el piso; `npx`, el instalador por npx.
   # Sin setup-node a propósito: se ensaya con el Node que trae la máquina, como un dev
   rehearsal:
+    if: ${{ !inputs.suites }}
     name: Windows de noche · instalador · ${{ matrix.scenario }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'schedule' && 4 || 2 }}
       matrix:
         scenario: [all, waiver, old-node, npx]
     steps:
@@ -96,4 +110,83 @@ jobs:
           WORK: ${{ runner.workspace }}\tycon-rehearsal
         run: |
           node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"
+          exit $LASTEXITCODE
+
+  # El banco de controles entero, en las partes de windows-pr.js (`bench-<i>-of-6`), una máquina por parte (T-1490). El
+  # resumen de cada parte cuenta los casos corridos, los salteados por sistema y los no medidos; una parte que no midió
+  # (ningún caso corrido, sin el bash de Git o sin node) sale roja: nunca verde.
+  bench:
+    if: ${{ !inputs.suites }}
+    name: Windows de noche · ${{ matrix.scenario }}
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.event_name == 'schedule' && 6 || 4 }}
+      matrix:
+        scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # el banco corre los frenos con el Node de la máquina: el Node exacto que fija el arnés (T-1886), como en ci.yml.
+      # El jq de Windows termina la línea con «\r\n»: el «\r» se saca antes de validar la versión
+      - name: El Node fijo del arnés
+        id: node-fijo
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.version' scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de scripts/production/node-official.json"; exit 1; }
+          VERSION="${VERSION%$'\r'}"
+          [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node-fijo.outputs.version }}
+      - name: Una parte del banco de controles en Windows
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-bench
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block
+          exit $LASTEXITCODE
+
+  # Las suites que uno nombra al lanzarla a mano, en dos máquinas. Lo escrito va por variable, nunca pegado en el comando, y el
+  # guion sólo acepta rutas de la lista de suites
+  named:
+    if: ${{ inputs.suites }}
+    name: Windows · ${{ matrix.scenario }} (parcial, no cuenta como noche)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [named-suites-1-of-2, named-suites-2-of-2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # el parser de referencia de la diferencial de los lectores de comandos, como en Linux: sólo en la CI
+      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas
+        shell: bash
+        env:
+          SHFMT_VERSION: v3.10.0
+          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
+        run: |
+          for intento in 1 2 3; do
+            GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
+            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt ${SHFMT_VERSION}"; exit 1; fi
+            sleep $((intento * 20))
+          done
+          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
+          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
+      - name: Las suites nombradas
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          SUITES: ${{ inputs.suites }}
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block --suites "$env:SUITES"
           exit $LASTEXITCODE

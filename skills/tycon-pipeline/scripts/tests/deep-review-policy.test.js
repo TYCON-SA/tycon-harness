@@ -317,6 +317,66 @@ test('DeepReviewGate_Suspendido_SoloEnElRepoDeLaLista (T-1257) — suspendido, e
   assert.strictEqual(deProd.run, true, `producción del carril: corre (${deProd.reason})`);
 });
 
+test('T-1910 SalteoDelPase_SinFiles_UsaLosArchivosQueMidioElPorton — una tanda de una historia delicada con el pase suspendido', (t) => {
+  // 🔴 rojo: el portón, con los archivos de la tanda (sólo controles), dice que el pase no corre por la suspensión; el
+  // salteo sin --files medía los archivos que declara la historia entera (con producción) y decía que corre. Las dos
+  // decisiones salen ahora del mismo cálculo: sin --files, el salteo usa los archivos que el portón midió en la corrida
+  const ROOT_ARNES = path.join(__dirname, '..', '..', '..', '..');
+  const repo = carpeta(t, 'drp-tanda-');
+  const fecha = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore', env: { ...process.env, ...fecha } });
+  git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  git('remote', 'add', 'origin', 'https://github.com/acme/juguete.git');
+  const declarados = ['team-profile.json', 'scripts/production/consulta.js'];
+  for (const a of declarados) { fs.mkdirSync(path.dirname(path.join(repo, a)), { recursive: true }); fs.writeFileSync(path.join(repo, a), '{}\n'); }
+  const story = path.join(repo, 'story-9.97-prueba.md');
+  fs.writeFileSync(story, ['---', 'story: "9.97"', 'title: "prueba"', 'status: in-progress', 'files_to_modify:', ...declarados.map((a) => `  - ${a}`), '---', '', '# Story 9.97', ''].join('\n'));
+  git('add', '.'); git('commit', '-qm', 'base');
+  // la tanda sólo toca el perfil del equipo (un control)
+  fs.writeFileSync(path.join(repo, 'team-profile.json'), '{"a":1}\n');
+  const tanda = [path.join(repo, 'team-profile.json')];
+  const home = carpeta(t, 'drp-tanda-home-');
+  const estado = path.join(home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  // la suspensión puesta con la llave del dueño, en el repo de la prueba
+  const llave = require(path.join(ROOT_ARNES, 'scripts', 'lib', 'suspension.js')).rutaDeLaLlave(home);
+  fs.mkdirSync(path.dirname(llave), { recursive: true });
+  // stable-data: la suspensión vale hasta unos días desde hoy (tiene tope), y el portón corre en otro proceso con el reloj real
+  const enTresDias = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  fs.writeFileSync(llave, JSON.stringify({ until: enTresDias, repos: ['juguete'] }));
+  const sid = 'ses-tanda-suspendida';
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_PROFILE: '0', TYCON_LANE_LLM: '0' };
+  for (const k of ['TYCON_HOME', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_GUIDES_DIR', 'TYCON_NO_DEEP_REVIEW']) delete env[k];
+  const correr = (script, args) => spawnSync(process.execPath, [path.join(__dirname, '..', script), ...args], { cwd: repo, env, encoding: 'utf8' });
+  const set = correr('marker.js', ['set', JSON.stringify({ storyId: '9.97', storyPath: story, repoPath: repo, stepScheme: 2,
+    stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests'], stepsPending: ['reviewers', 'adversarial-pass', 'findings', 'prepare-commit'] })]);
+  assert.strictEqual(set.status, 0, set.stderr);
+  // el portón con los archivos de la tanda: suspendido, no corre (y lo anota en la corrida)
+  const gate = correr('pipeline.js', ['deep-review-gate', '--repo', repo, '--story', story, '--files', ...tanda]);
+  assert.strictEqual(gate.status, 0, gate.stderr);
+  const v = JSON.parse(gate.stdout);
+  assert.deepStrictEqual([v.run, v.risk], [false, 'suspendido'], v.reason);
+  // con el árbol cambiado después del portón (se tocó producción), lo anotado ya no vale: mide la historia entera y no deja
+  fs.writeFileSync(path.join(repo, 'scripts', 'production', 'consulta.js'), '{"b":2}\n');
+  const viejo = correr('marker.js', ['mark-adversarial-skipped']);
+  assert.strictEqual(viejo.status, 2, viejo.stderr);
+  assert.match(viejo.stderr, /el pase CORRE/);
+  fs.writeFileSync(path.join(repo, 'scripts', 'production', 'consulta.js'), '{}\n');
+  // el salteo sin --files deja saltear con lo mismo que midió el portón, sobre el mismo árbol
+  const salteo = correr('marker.js', ['mark-adversarial-skipped']);
+  assert.strictEqual(salteo.status, 0, salteo.stderr);
+  const m = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${sid}.json`), 'utf8'));
+  assert.strictEqual(m.deepReviewDone, true, 'quedó sellado');
+  // y al revés: con los archivos de la historia entera (producción), el portón dice que corre y el salteo no deja
+  const toda = declarados.map((a) => path.join(repo, a));
+  const corre = correr('pipeline.js', ['deep-review-gate', '--repo', repo, '--story', story, '--files', ...toda]);
+  assert.ok([0, 3].includes(corre.status), corre.stderr);
+  assert.strictEqual(JSON.parse(corre.stdout).run, true);
+  const niega = correr('marker.js', ['mark-adversarial-skipped', '--files', ...toda]);
+  assert.strictEqual(niega.status, 2, niega.stderr);
+  assert.match(niega.stderr, /el pase CORRE/);
+});
+
 test('DeepReviewGate_CaminoCorto_SinHistoria_MideElRiesgoConLosArchivos (T-1339) — un JSON de datos no corre el pase por «no computable»; los controles y producción sí', (t) => {
   // 🔴 rojo: sin historia el riesgo sale «no computable (--story inválido: null)» y el pase corre por defecto, o un
   // archivo de producción del carril deja de correrlo. Una historia nombrada que no existe sigue sin poder medirse.
