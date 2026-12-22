@@ -166,7 +166,8 @@ function pathSin(excluir) {
     let nombres = [];
     try { nombres = fs.readdirSync(d); } catch (_) { continue; }
     for (const n of nombres) {
-      if (vistos.has(n) || excluir(n)) continue;
+      // en Windows el programa lleva su extensión (python3.exe): se excluye también por el nombre sin ella
+      if (vistos.has(n) || excluir(n) || excluir(n.replace(/\.(exe|cmd|bat|ps1)$/i, ''))) continue;
       const full = path.join(d, n);
       try { fs.accessSync(full, fs.constants.X_OK); if (!fs.statSync(full).isFile()) continue; } catch (_) { continue; }
       vistos.add(n);
