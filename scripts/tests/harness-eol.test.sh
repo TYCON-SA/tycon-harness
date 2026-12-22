@@ -76,7 +76,14 @@ old_clone "$APPLIER" "$HOOK"
 # plataforma se fija igual que la de Windows: en una máquina Windows, sin fijarla, el paso corre
 SALIDA="$(TYCON_HARNESS_EOL_PLATFORM=linux harness apply 2>&1)"; RC=$?
 [ "$(crlf_count)" = 2 ] && ! said "$SALIDA" && ok "T98 linux: el paso no corre (el clon queda como estaba, sin una línea)" || mal "T98 linux: con \\r\\n $(crlf_count) · $SALIDA"
-[ "$RC" != 0 ] && ok "T98 …y por eso importa: el aplicador con \\r\\n no corre (apply sale $RC)" || mal "T98 el aplicador con \\r\\n corrió igual (rc 0): el caso no mide lo que dice"
+# el bash de Git para Windows lee un guion con \r\n y lo corre: ahí este renglón no tiene qué medir. Se comprueba con un
+# guion de un renglón; un bash que no lo lea se mide también en Windows
+printf 'exit 0\r\n' > "$BASE/crlf-probe.sh"
+if [ -n "${WINDIR:-}" ] && bash "$BASE/crlf-probe.sh" >/dev/null 2>&1; then
+  echo "  ⏭   — T98 …y por eso importa: NO MEDIDO en Windows: el bash de Git lee un guion con \\r\\n y lo corre igual"
+else
+  [ "$RC" != 0 ] && ok "T98 …y por eso importa: el aplicador con \\r\\n no corre (apply sale $RC)" || mal "T98 el aplicador con \\r\\n corrió igual (rc 0): el caso no mide lo que dice"
+fi
 
 # Windows, árbol limpio: normaliza, lo dice en UNA línea, y el aplicador corre después, ya con \n
 SALIDA="$(TYCON_HARNESS_EOL_PLATFORM=win32 harness apply 2>&1)"; RC=$?
@@ -155,7 +162,8 @@ fi
 
 # ═══ dos ramas de error de normalizeEol que no tenían caso ═══════════════════════════════════════════════════════════
 # Un `git` de laboratorio delante del PATH: UN comando falla o queda a medias (según LAB_GIT_MODE) y todo lo demás va
-# al git de verdad. harness.js lo llama como `git -c core.hooksPath=/dev/null -C <dir> <comando…>`.
+# al git de verdad, con su ruta escrita adentro (por una variable, en Windows llegaría como `C:\…`). harness.js lo llama
+# como `git -c core.hooksPath=/dev/null -C <dir> <comando…>`.
 FAKE_BIN="$BASE/fake-bin"; mkdir -p "$FAKE_BIN"
 # (la receta reescribe desde el índice con `checkout-index -f`: «checkout-leaves-crlf» sale 0 sin escribir nada, y
 # «checkout-killed» sale 137 como un git terminado a la fuerza; los dos consumen la lista que les llega por stdin)
@@ -165,10 +173,12 @@ printf '%s\n' '#!/bin/sh' \
   '  "checkout-leaves-crlf|checkout-index -f") cat > /dev/null; exit 0 ;;' \
   '  "checkout-killed|checkout-index -f") cat > /dev/null; echo "laboratorio: git terminado a la fuerza" >&2; exit 137 ;;' \
   'esac' \
-  'exec "$LAB_REAL_GIT" "$@"' > "$FAKE_BIN/git"
+  "exec \"$(command -v git)\" \"\$@\"" > "$FAKE_BIN/git"
 chmod +x "$FAKE_BIN/git"
-export LAB_REAL_GIT; LAB_REAL_GIT="$(command -v git)"
-lab_git_apply() { LAB_GIT_MODE="$1" PATH="$FAKE_BIN:$PATH" TYCON_HARNESS_EOL_PLATFORM=win32 harness apply 2>&1; }   # <modo|''>: apply en «Windows» con el git de laboratorio
+# en Windows Node sólo lanza un `.exe`: sin él, el arnés llama al git de verdad y la falla nunca pasa
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$FAKE_BIN/git" || mal "no pude armar el git de laboratorio"
+FAKE_PATH="$(bash_path "$FAKE_BIN")"
+lab_git_apply() { LAB_GIT_MODE="$1" PATH="$FAKE_PATH:$PATH" TYCON_HARNESS_EOL_PLATFORM=win32 harness apply 2>&1; }   # <modo|''>: apply en «Windows» con el git de laboratorio
 
 # Eol_LsFilesEolFails_NothingTouched_Said — si `git ls-files --eol` mismo falla no se pudo MIRAR: no toca nada y lo dice;
 # nunca calla como si no hubiera nada que normalizar

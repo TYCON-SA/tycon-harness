@@ -142,8 +142,13 @@ function brakeSuites(part = null) {
  * por un defecto NO va acá: va a windows-pr-known/ con su tarea, en su propio archivo (escenario `suites`, paso `suite:<nombre>`).
  */
 const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, para una máquina que no es Windows: en Windows corre el ensayo de verdad (scripts/ci/windows-rehearsal.js, de noche), y la suite saltea ahí todos sus casos';
+// Miden sólo la puerta y el gancho que cierra su regla de firewall: los dos los instala sólo el instalador de la Mac. Las
+// suites de la puerta que además miden el freno solo (que en Windows registra Codex) siguen corriendo ahí.
+const GATE_ONLY_WHY = 'mide sólo la puerta de producción (tycon-prod-sql) y el gancho que cierra su regla de firewall, que instala sólo el instalador de macOS: en Windows no existen, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»)';
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
+  'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
   'tests/prod-guard-file-list.test.js': 'el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
   'tests/prod-guard-session-start.test.sh': 'le pregunta al shell de login de macOS (/bin/zsh), que Windows no tiene, y el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
   'tests/windows-guided-lab.p1.test.js': GUIDED_LAB_WHY,

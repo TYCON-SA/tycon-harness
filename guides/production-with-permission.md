@@ -131,8 +131,10 @@ contraseña de administrador de la Mac, el Llavero y los cuadros del sistema. En
   freno.
 - El control del catálogo (`.tycon/production.json`) sí corre en Windows, en cada commit.
 
-Por eso `install-guard.test.sh` no corre en la CI de Windows: está declarada con su motivo en `NOT_ON_WINDOWS`, en
-`scripts/ci/windows-pr.js`.
+Por eso `install-guard.test.sh` no corre en la CI de Windows, y tampoco `prod-firewall.test.sh` ni
+`prod-firewall-deleted-server.test.sh`, que miden sólo la puerta: están declaradas con su motivo en `NOT_ON_WINDOWS`, en
+`scripts/ci/windows-pr.js`. Las suites de la puerta que además miden el freno solo corren en Windows con esos casos, y
+los de la puerta dicen que ahí no se miden.
 
 ### Actualizarlo sin contraseña (si la organización lo eligió)
 
