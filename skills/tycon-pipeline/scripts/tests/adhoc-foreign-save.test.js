@@ -693,7 +693,21 @@ test('T15 Push_UrlsViejasDeAzure_SonDelCarril @story-8.236 @ac-5', () => {
     assert.strictEqual(fa.normalizarUrl(u), clave, u);
   }
   assert.strictEqual(fa.normalizarUrl('https://dev.azure.com/acme/_git/carril'), 'dev.azure.com/acme/carril/_git/carril');
+  // una ruta: la del repo y la de su carpeta .git son el mismo repo, en Windows con «\» o «/» y con la barra al final
+  // (🔴 falla con: en Windows sólo se sacaba «/.git», y un remoto a la carpeta .git del carril escrito con «\» no era
+  // del carril)
+  for (const u of ['C:\\lab\\prod', 'C:\\lab\\prod\\', 'C:\\lab\\prod\\.git', 'C:\\lab\\prod\\.git\\', 'C:\\lab\\prod/.git', 'C:\\lab\\prod/.git/']) {
+    assert.strictEqual(fa.normalizarUrl(u, null, { plataforma: 'win32' }), 'C:\\lab\\prod', u);
+  }
+  // en Mac y Linux la barra invertida es parte del nombre: no separa carpetas
+  assert.notStrictEqual(fa.normalizarUrl('/no/existe/prod\\.git', null, { plataforma: 'darwin' }), '/no/existe/prod');
+  assert.strictEqual(fa.normalizarUrl('/no/existe/prod/.git/', null, { plataforma: 'darwin' }), '/no/existe/prod');
   const e = escenario('t15');
+  // con la carpeta de verdad: la carpeta .git escrita con la barra del sistema, y con la barra al final, es el carril
+  const delProd = fa.normalizarUrl(e.prod);
+  for (const u of [path.join(e.prod, '.git'), `${path.join(e.prod, '.git')}${path.sep}`, `${e.prod}/.git`, `${e.prod}/.git/`]) {
+    assert.strictEqual(fa.normalizarUrl(u), delProd, u);
+  }
   git(e.prod, 'remote', 'add', 'ado', 'https://dev.azure.com/acme/Proy/_git/carril');
   git(e.ajeno, 'remote', 'add', 'vieja', 'https://acme.visualstudio.com/Proy/_git/carril');
   git(e.ajeno, 'remote', 'add', 'coleccion', 'https://acme.visualstudio.com/DefaultCollection/Proy/_git/carril');
