@@ -31,6 +31,8 @@
  * el usuario y la clave de una dirección), y con lo que dijo el freno que frenó o preguntó (sus primeras líneas, tapadas
  * igual): una diferencia sin su motivo no se puede investigar. Cada diferencia se pregunta otra vez antes de contarla:
  * si uno de los dos cambia de respuesta, va aparte («no se repiten»), con las dos respuestas.
+ * Cada comando se pregunta en su carpeta. Si era una copia de trabajo que ya se borró, en la misma carpeta del repo
+ * vivo; si no hay una así, va aparte («no medidos»): en otra carpeta sus rutas relativas caen en otro lado.
  *
  * 🔴 NO EJECUTA NINGÚN COMANDO DEL CORPUS. Sólo pregunta a los frenos qué harían.
  *
@@ -50,7 +52,7 @@
  * coordinadora pide el turno de tarea pesada (scripts/tools/heavy-turn.js) antes de arrancar y lo suelta al terminar,
  * también si falla; sin turno no repite nada, dice quién lo tiene y sale 77. Sin coordinadora corre como siempre. Mientras
  * corre dice cuánto lleva (hecho / total) por la salida de errores, cada décima parte del corpus.
- * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir · 2 no pude (uso, corpus vacío, freno) ·
+ * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir o sin medir · 2 no pude (uso, corpus vacío, freno) ·
  * 77 no hubo turno de tarea pesada.
  * Red: scripts/tests/command-replay.test.js.
  */
@@ -268,8 +270,9 @@ function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs =
 
 /** Le pregunta al guion de un freno por un comando del corpus, con el evento que la herramienta le pasa antes de correrlo. */
 async function askHook(file, entry, toy, toyRun, timeoutMs, args = []) {
-  let cwd = toy;
-  try { if (entry.cwd && fs.statSync(entry.cwd).isDirectory()) cwd = entry.cwd; } catch { /* la carpeta ya no existe */ }
+  // sin carpeta anotada, la casa de juguete; con una que dejó de existir, no se pregunta en otro lado
+  const cwd = entry.cwd || toy;
+  if (entry.cwd && !isDir(entry.cwd)) return { verdict: 'no-pude', rule: null, problem: 'su carpeta ya no existe' };
   const payload = JSON.stringify({
     session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
     tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
@@ -370,17 +373,67 @@ function progressLine(err) {
   };
 }
 
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+
 /**
- * Los tres grupos y los que no se pudieron decidir. Cada comando con sus dos respuestas. Los dos frenos se preguntan uno
+ * La carpeta viva donde se pregunta por un comando del corpus: la suya, si existe. Si era una copia de trabajo que ya se
+ * borró (`<repo>/<carpeta>/worktrees/<copia>/…`), la misma subcarpeta del repo, que sigue vivo. Si no hay una así, null:
+ * en una carpeta de juguete sus rutas relativas caen en otro lado, y la respuesta de los frenos no compara nada.
+ */
+function liveFolder(cwd) {
+  if (isDir(cwd)) return cwd;
+  const s = String(cwd);
+  // cada tramo `<carpeta>/worktrees/<copia>`; lo que sigue al último es la subcarpeta dentro del repo
+  const seg = /[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+/g;
+  const starts = [];
+  let end = -1;
+  for (let m = seg.exec(s); m; m = seg.exec(s)) { starts.push(m.index); end = m.index + m[0].length; }
+  const rest = end < 0 ? '' : s.slice(end).replace(/^[\\/]+/, '');
+  // una copia dentro de otra: primero la más de adentro que siga viva, después la de afuera
+  for (let i = starts.length - 1; i >= 0; i--) {
+    const repo = s.slice(0, starts[i]);
+    if (!isDir(repo) || !fs.existsSync(path.join(repo, '.git'))) continue;
+    const moved = path.resolve(repo, rest || '.');
+    if (!isDir(moved)) continue;
+    // la subcarpeta queda dentro del repo, también por su ruta real: ni un «..» ni un enlace la llevan a otro lado
+    let realRepo, realMoved;
+    try { realRepo = fs.realpathSync(repo); realMoved = fs.realpathSync(moved); } catch { continue; }
+    if (realMoved !== realRepo && !realMoved.startsWith(realRepo + path.sep)) continue;
+    return moved;
+  }
+  return null;
+}
+
+/**
+ * Los tres grupos, los que no se pudieron decidir y los que no se midieron (su carpeta no existe y no hay una viva del
+ * mismo repo). Cada comando con sus dos respuestas, preguntadas en su carpeta viva. Los dos frenos se preguntan uno
  * después del otro: así `jobs` es la cantidad de frenos que corren a la vez, no la mitad.
  */
-async function replay(entries, oldDecider, newDecider, { jobs = jobsCap(), onDone = null } = {}) {
+async function replay(all, oldDecider, newDecider, { jobs = jobsCap(), onDone = null } = {}) {
+  const entries = [];
+  const unmeasured = [];
+  // varias copias borradas llevadas a la misma carpeta viva son un solo comando, con sus pedidos sumados
+  const byPlace = new Map();
+  let moved = 0;
+  for (const e of all) {
+    // sin carpeta anotada (una muestra armada a mano) se pregunta como siempre, en la casa de juguete
+    if (!e.cwd) { entries.push(e); continue; }
+    const live = liveFolder(e.cwd);
+    if (!live) { unmeasured.push({ entry: e }); continue; }
+    if (live !== e.cwd) moved += 1;
+    const key = `${live}\n${e.command}`;
+    const seen = byPlace.get(key);
+    if (seen) { seen.count = (seen.count || 1) + (e.count || 1); continue; }
+    const one = { ...e, cwd: live };
+    byPlace.set(key, one);
+    entries.push(one);
+  }
   const results = await pool(entries, jobs, async (e) => {
     const before = await oldDecider.decide(e);
     const after = await newDecider.decide(e);
     return { entry: e, before, after };
   }, onDone);
-  const groups = { stricter: [], looser: [], same: 0, failed: [], unstable: [] };
+  const groups = { stricter: [], looser: [], same: 0, failed: [], unstable: [], unmeasured, moved };
   const differ = [];
   for (const r of results) {
     if (r.before.verdict === 'no-pude' || r.after.verdict === 'no-pude') groups.failed.push(r);
@@ -395,7 +448,7 @@ async function replay(entries, oldDecider, newDecider, { jobs = jobsCap(), onDon
     else (RANK[r.after.verdict] > RANK[r.before.verdict] ? groups.stricter : groups.looser).push(r);
   });
   // primero los que más se repitieron: son los que más se notan
-  for (const g of [groups.stricter, groups.looser, groups.failed, groups.unstable]) g.sort((a, b) => b.entry.count - a.entry.count);
+  for (const g of [groups.stricter, groups.looser, groups.failed, groups.unstable, groups.unmeasured]) g.sort((a, b) => (b.entry.count || 1) - (a.entry.count || 1));
   return groups;
 }
 
@@ -411,6 +464,8 @@ function report(groups, { corpus, oldName, newName, total, requests, show, known
     corpus, old: oldName, new: newName, commands: total, requests,
     stricter: groups.stricter.map(item), looser: groups.looser.map(item), same: groups.same, failed: groups.failed.map(item),
     unstable: (groups.unstable || []).map(item),
+    unmeasured: (groups.unmeasured || []).map((r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count })),
+    moved: groups.moved || 0,
     show,
   };
 }
@@ -424,6 +479,9 @@ function text(r) {
   if (r.failed.length) L.push(`· Sin decidir (uno de los dos falló; no cuentan como iguales): ${r.failed.length}`);
   const unstable = r.unstable || [];
   if (unstable.length) L.push(`· No se repiten (preguntados otra vez, uno de los dos cambió de respuesta): ${unstable.length}`);
+  const unmeasured = r.unmeasured || [];
+  if (r.moved) L.push(`· Llevados a la misma carpeta del repo vivo: ${r.moved} (su copia de trabajo ya no existe)`);
+  if (unmeasured.length) L.push(`· No medidos (su carpeta ya no existe y no hay una viva del mismo repo; no cuentan como iguales): ${unmeasured.length}`);
   const rule = (d) => `${d.verdict}${d.rule ? ` [${d.rule}]` : ''}${d.problem ? ` (${d.problem})` : ''}`;
   // lo que dijo cada freno que frenó o preguntó: con eso se ve por qué
   const said = (x) => [['hoy', x.old], ['nuevo', x.new], ['hoy, la otra vez', x.again && x.again.old], ['nuevo, la otra vez', x.again && x.again.new]]
@@ -442,7 +500,8 @@ function text(r) {
   block('El nuevo deja pasar donde el de hoy frenaba', r.looser);
   block('No se repiten', unstable);
   block('Sin decidir', r.failed);
-  L.push('', r.stricter.length || r.looser.length || r.failed.length || unstable.length
+  block('No medidos', unmeasured.map((x) => ({ ...x, old: { verdict: 'sin medir' }, new: { verdict: 'sin medir' } })));
+  L.push('', r.stricter.length || r.looser.length || r.failed.length || unstable.length || unmeasured.length
     ? 'Los comandos van tapados donde parecía haber un secreto. Cada diferencia es para mirar: puede ser un arreglo (una falla vieja que el nuevo acierta) o una regresión.'
     : 'Deciden igual en todo el corpus.');
   return `${L.join('\n')}\n`;
@@ -528,7 +587,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
   const r = report(groups, { corpus, oldName: deciders[0].name, newName: deciders[1].name, total: entries.length, requests: entries.reduce((s, e) => s + e.count, 0), show, known });
   out.write(o.json ? `${JSON.stringify({ ...r, show: undefined }, null, 2)}\n` : text(r));
-  return r.stricter.length || r.looser.length || r.failed.length || r.unstable.length ? 1 : 0;
+  return r.stricter.length || r.looser.length || r.failed.length || r.unstable.length || r.unmeasured.length ? 1 : 0;
 }
 
 module.exports = { maskSecrets, normalize, loadDecider, replay, jobsCap, main, BUSY_EXIT };

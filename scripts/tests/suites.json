@@ -91,8 +91,21 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): todo menos T25b y T26.",
       "raiz": "arnes",
-      "ruta": "tests/harness-parity.test.sh",
+      "ruta": "tests/harness-parity.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T25b, la raíz de escritura que pasa por un enlace.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-parity.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T26, que copia el árbol entero.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-parity.p3.test.sh",
       "requiere": []
     },
     {
@@ -2009,8 +2022,15 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 2 de tycon-pipeline/scripts/tests/runtime-matrix.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/test-runtime-matrix.js",
+      "ruta": "tycon-pipeline/scripts/tests/runtime-matrix.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tycon-pipeline/scripts/tests/runtime-matrix.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/runtime-matrix.p2.test.js",
       "requiere": []
     },
     {
@@ -2736,6 +2756,12 @@
       "__nota": "story 7.37: el tope de vueltas de revisores — la misma vuelta pedida dos veces no suma, el tope de fábrica, de la organización y del repo, al tope lo de seguridad o datos lo decide una persona y lo demás queda como deuda, el cierre lo dice.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/review-rounds.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1963: una carpeta en lugar del registro o de la conversación se avisa como que no se pudo leer, también donde la carpeta se abre sin error (Windows, simulado en la Mac)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/registry-folder.test.js",
       "requiere": []
     },
     {
@@ -3571,9 +3597,27 @@
       "requiere": []
     },
     {
-      "__nota": "el freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "__nota": "Parte 1 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): un tercio de la tabla de casos medidos. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
       "raiz": "arnes",
-      "ruta": "tests/test-scope-guard.test.sh",
+      "ruta": "tests/test-scope-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): otro tercio de la tabla. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): el último tercio de la tabla. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): lo demás. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -5826,20 +5870,81 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 1 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): S16 y T79. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 2 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): LAB y T5. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
     },
     {
+      "__nota": "Parte 3 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9 y T36. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
-      "ruta": "tests/harness-update.test.sh",
+      "ruta": "tests/harness-install.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T29. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T37. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p5.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 6 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T12, T11, T30, T39, REG y S16B. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p6.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 7 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): CANARY. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p7.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 8 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): HP y RELOCATE. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p8.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 1 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T3, T4, T6, T131, GBH, CA, CB, K1, T39L y T10L.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T7 y REG.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T37 y T8.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T38, S16 y S16B.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p5.test.sh",
       "requiere": []
     },
     {
@@ -6498,9 +6603,33 @@
       "requiere": []
     },
     {
-      "__nota": "las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "__nota": "Parte 1 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T4, T3, T2 y T10. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
       "raiz": "arnes",
-      "ruta": "tests/harness-failures.test.sh",
+      "ruta": "tests/harness-failures.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T5 con los casos de harness-update y marker-run-check. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T5 con los de harness-rollback y harness-install. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9, T12, T13 y T14. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T11. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p5.test.sh",
       "requiere": []
     },
     {
@@ -6857,9 +6986,27 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 3 (T32 a T35): la llave update.skills_source. En un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, no se mueve cuando no puede pasar (y nombra la causa), y una punta sin skills/tycon-pipeline nunca se aplica. Tarda unos 143 s.",
+      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK, ARGS, POP y PARTIAL. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
       "raiz": "arnes",
-      "ruta": "tests/harness-repoint.test.sh",
+      "ruta": "tests/harness-repoint.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p4.test.sh",
       "requiere": []
     },
     {
@@ -7570,6 +7717,12 @@
       "__nota": "T-1010: la segunda tanda de lecturas falsas del lector común de comandos (scripts/lib/shell-parse.js, leerComando) — la carpeta tras un cd que puede no haber corrido (`;`, salto, `||`, `&`, un bucle, pushd, CDPATH, el cd que lanza otro programa), las palabras escritas de `time -p`, el valor de `env 'A=1'`, el heredoc que cierra con la marca exacta, la tubería a un `((` que no es cuenta, psql detrás de docker, compose, gosu, su-exec, winpty y rlwrap, xcrun y op run, y el código de un intérprete que llega por la entrada o por un archivo escrito. Sólo lee texto.",
       "raiz": "arnes",
       "ruta": "tests/command-reader-t1010.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-2043: las rutas de Windows en el lector común de comandos (scripts/lib/shell-parse.js, leerComando con la plataforma `win32` por parámetro) — la carpeta tras un cd sobre una carpeta con unidad, `..` que no saca la unidad, la casa con unidad, la ruta con unidad como absoluta, la forma de Git Bash como en las otras plataformas, y lo escrito con una forma y corrido o leído con otra que se sigue emparejando. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/command-reader-windows-paths.test.js",
       "requiere": []
     },
     {
