@@ -956,8 +956,10 @@ const SIN_CHMOD = (process.platform === 'win32' || (process.getuid && process.ge
 test('T5 …--coverage sin carpeta es un error de uso, y un lcov ilegible se nombra con su motivo @story-7.31 @ac-5', { skip: SIN_CHMOD }, () => {
   // 🔴 mutación: `--coverage` sin valor corre sin cobertura en silencio; un lcov ilegible queda como «sin datos».
   const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/a.test.sh' }] });
-  // Node ya abrió el lcov de la suite cuando ella corre: le saca el permiso de lectura y el juntado no lo puede leer
-  f.escribir('arnes', 'tests/a.test.sh', `chmod 000 "${path.join(f.root, 'cov', '0000.lcov')}"\nexit 0\n`);
+  // La suite le deja a su lcov sólo el permiso de escribir y el juntado no lo puede leer. Node lo abre en paralelo, y
+  // puede ser antes o después de que ella arranque: si falta, lo crea ella, y Node lo abre igual para escribir
+  const lcov = path.join(f.root, 'cov', '0000.lcov');
+  f.escribir('arnes', 'tests/a.test.sh', `: >> "${lcov}" && chmod 200 "${lcov}" || exit 9\nexit 0\n`);
   const out = path.join(f.root, 'out.json');
   const uso = spawnSync(process.execPath, [RUNNER, f.repo, out, '--skills', f.skills, '--coverage'], { encoding: 'utf8' });
   assert.equal(uso.status, 2, `${uso.stdout}${uso.stderr}`);
@@ -967,6 +969,7 @@ test('T5 …--coverage sin carpeta es un error de uso, y un lcov ilegible se nom
   delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [RUNNER, f.repo, out, '--skills', f.skills, '--coverage', path.join(f.root, 'cov')], { encoding: 'utf8', env });
   const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual(resumen.fallas, [], 'la suite le pudo sacar el permiso de lectura');
   assert.equal(resumen.coverage.unreadable.length, 1, JSON.stringify(resumen.coverage));
   assert.equal(resumen.coverage.unreadable[0].ruta, path.join(f.repo, 'scripts', 'tests', 'a.test.sh'));
   assert.match(resumen.coverage.unreadable[0].motivo, /no se pudo leer/);

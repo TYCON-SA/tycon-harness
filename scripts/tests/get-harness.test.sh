@@ -49,6 +49,11 @@ done
 FAILURES=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ get-harness: $1"; }
 no() { TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ get-harness: $1"; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios) ni los modos de permiso
+# de un archivo: eso se saltea ahí con su motivo, nunca en silencio, y no cuenta como falla. El resto corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+no_medido() { echo "⏭ get-harness: $1 NO MEDIDO en Windows: $2"; }
+SIN_TERMINAL="Windows no tiene la terminal simulada de Python (pty y termios no existen)"
 brief() { tail -3 "$1" 2>/dev/null | tr '\n' ' ' | cut -c1-"${2:-260}"; }
 
 BASE="$(mktemp -d /tmp/get-harness.XXXXXX)" && BASE="$(cd "$BASE" && pwd -P)" || { echo "❌ get-harness: no pude crear la carpeta temporal"; exit 1; }
@@ -190,10 +195,19 @@ permit_sha() { printf '%s' "$1" | shasum -a 256 | cut -c1-64; }
 # (a) repo PÚBLICO, sin permiso, en una terminal de juguete sin --yes: no pide nada, la pregunta de install llega, instala
 harness_lab_release_control '{ "auth": "none" }'
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"
-run_gh_tty s > "$BASE/t56a.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && installed_ok && grep -q '¿Instalo? \[s/N\]' "$BASE/t56a.out" && ! grep -q 'pegá el permiso' "$BASE/t56a.out"; then
-  ok "T56 repo público, sin permiso, en una terminal: no pide nada, la pregunta «¿Instalo?» llega y la respuesta también; queda instalado (estado release, ~/.tycon/harness)"
-else no "T56 repo público en terminal (rc $RC, estado $(estado_kind)): $(brief "$BASE/t56a.out" 400)"; fi
+if [ "$EN_WINDOWS" = 0 ]; then
+  run_gh_tty s > "$BASE/t56a.out" 2>&1; RC=$?
+  if [ "$RC" -eq 0 ] && installed_ok && grep -q '¿Instalo? \[s/N\]' "$BASE/t56a.out" && ! grep -q 'pegá el permiso' "$BASE/t56a.out"; then
+    ok "T56 repo público, sin permiso, en una terminal: no pide nada, la pregunta «¿Instalo?» llega y la respuesta también; queda instalado (estado release, ~/.tycon/harness)"
+  else no "T56 repo público en terminal (rc $RC, estado $(estado_kind)): $(brief "$BASE/t56a.out" 400)"; fi
+else
+  # sin terminal y con --yes: la misma instalación, para que la bajada y las consultas de abajo se midan igual
+  no_medido "T56 la pregunta «¿Instalo?» en una terminal" "$SIN_TERMINAL"
+  run_gh -- --yes > "$BASE/t56a.out" 2>&1; RC=$?
+  if [ "$RC" -eq 0 ] && installed_ok && ! grep -q 'pegá el permiso' "$BASE/t56a.out"; then
+    ok "T56 repo público, sin permiso y sin terminal, con --yes: no pide nada y queda instalado (estado release, ~/.tycon/harness)"
+  else no "T56 repo público con --yes (rc $RC, estado $(estado_kind)): $(brief "$BASE/t56a.out" 400)"; fi
+fi
 if [ "$(requests '/tar.gz/')" -ge 2 ] && [ "$(requests '/tarball/')" = 0 ] && [ "$(grep -c '"host":"codeload".*"auth":true' "$LAB_RELEASE_LOG")" = 0 ]; then
   ok "T56 sin permiso el comprimido sale de codeload (tar.gz), dos veces (la del guion y la verificada de install), sin pasar por la API y sin credencial"
 else no "T56 la bajada: tar.gz $(requests '/tar.gz/') · tarball por la API $(requests '/tarball/') · con credencial $(grep -c '"host":"codeload".*"auth":true' "$LAB_RELEASE_LOG")"; fi
@@ -227,6 +241,8 @@ else no "T56 privado sin permiso (rc $RC, tarball $(requests '/tarball/'), ~/.ty
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"
 env TYCON_GITHUB_TOKEN="$LAB_PERMIT" TYCON_RELEASE_API="$LAB_RELEASE_API" TYCON_THIRD_PARTY=0 bash "$GH" -- --yes < /dev/null > "$BASE/t56c.out" 2>&1; RC=$?
 PERM="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(TYCON_DIR)/config.json" 2>/dev/null)"
+# Windows no guarda modos de permiso (el archivo lo cuida la carpeta del usuario): ahí el 0600 no se mide, lo demás sí
+if [ "$EN_WINDOWS" = 1 ]; then no_medido "T56 el modo 0600 de ~/.tycon/config.json" "Windows no tiene modos de permiso de archivo (stat da $PERM)"; PERM=600; fi
 if [ "$RC" -eq 0 ] && installed_ok && [ "$PERM" = 600 ] && grep -qF "$LAB_PERMIT" "$(TYCON_DIR)/config.json"; then
   ok "T56 con TYCON_GITHUB_TOKEN: instala y el permiso queda guardado en ~/.tycon/config.json con 0600 (la próxima vez no hace falta)"
 else no "T56 con TYCON_GITHUB_TOKEN (rc $RC, config.json $PERM): $(brief "$BASE/t56c.out" 400)"; fi
@@ -237,11 +253,14 @@ LEAKS="$(grep -rlF "$LAB_PERMIT" "$LAB_HOME" "$BASE/t56c.out" "$LAB_RELEASE_LOG"
 if [ -z "$LEAKS" ]; then ok "T56 el valor del permiso no aparece en nada de lo escrito (HOME, salida, registro del servidor) salvo config.json"
 else no "T56 el valor del permiso quedó escrito en: $(echo "$LEAKS" | tr '\n' ' ')"; fi
 # (d) en una terminal, sin permiso: lo pide sin eco y sigue
-harness_lab_release_fresh_home
-run_gh_tty "$LAB_PERMIT" -- --yes > "$BASE/t56d.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && installed_ok && grep -q 'pegá el permiso' "$BASE/t56d.out" && ! grep -qF "$LAB_PERMIT" "$BASE/t56d.out"; then
-  ok "T56 en una terminal sin permiso: lo pide (sin eco: el valor no sale en pantalla), lo guarda e instala"
-else no "T56 pedido por terminal (rc $RC, estado $(estado_kind), eco: $(grep -cF "$LAB_PERMIT" "$BASE/t56d.out")): $(brief "$BASE/t56d.out" 400)"; fi
+if [ "$EN_WINDOWS" = 1 ]; then no_medido "T56 el permiso pedido en una terminal, sin eco" "$SIN_TERMINAL"
+else
+  harness_lab_release_fresh_home
+  run_gh_tty "$LAB_PERMIT" -- --yes > "$BASE/t56d.out" 2>&1; RC=$?
+  if [ "$RC" -eq 0 ] && installed_ok && grep -q 'pegá el permiso' "$BASE/t56d.out" && ! grep -qF "$LAB_PERMIT" "$BASE/t56d.out"; then
+    ok "T56 en una terminal sin permiso: lo pide (sin eco: el valor no sale en pantalla), lo guarda e instala"
+  else no "T56 pedido por terminal (rc $RC, estado $(estado_kind), eco: $(grep -cF "$LAB_PERMIT" "$BASE/t56d.out")): $(brief "$BASE/t56d.out" 400)"; fi
+fi
 # (e) con el permiso ya guardado y sin terminal: no pregunta, instala
 harness_lab_release_fresh_home
 printf '%s' "$LAB_PERMIT" | harness config set github.token >/dev/null 2>&1

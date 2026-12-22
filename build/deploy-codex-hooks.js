@@ -41,6 +41,23 @@ const SKILLS = require(path.join(__dirname, '..', 'scripts', 'lib', 'skills-dir.
 const PH_TCG = '$' + '{TCG}';
 const PH_SKILLS = '$' + '{SKILLS}';
 const SH_RUNNER = 'scripts/lib/run-sh-hook.js';
+// El freno de producción, como lo escribe el fragmento, y el lanzador que lo corre en una máquina con el freno instalado
+// (install-guard.sh, de root): el mismo que registra la configuración administrada de Claude Code. Corre la copia de
+// /opt/tycon con el Node de root, y si el freno no contesta a los 7 s frena el comando. Llamado directo, un freno colgado
+// o cortado por Codex deja correr el comando.
+const PROD_GUARD_CMD = `node ${PH_TCG}/scripts/hooks/prod-access-guard.js`;
+const PROD_SHIM = '/opt/tycon/node-shim.sh';
+/** El lanzador del freno de producción, si esta máquina lo tiene instalado (nunca en Windows: el freno no se instala ahí). */
+function prodShimOf(platform = process.platform) {
+  if (platform === 'win32') return null;
+  try { return fs.statSync(PROD_SHIM).isFile() ? PROD_SHIM : null; } catch (e) {
+    // que falte es lo normal sin el freno instalado; otra falla deja a Codex con el freno directo, y se dice
+    if (e && e.code !== 'ENOENT' && e.code !== 'ENOTDIR') {
+      process.stderr.write(`deploy-codex-hooks: no pude mirar ${PROD_SHIM} (${e.code || e.message}); Codex llama al freno de producción directo, sin el lanzador.\n`);
+    }
+    return null;
+  }
+}
 
 /**
  * El fragmento con `${TCG}` y `${SKILLS}` cambiados por las rutas de esta máquina, texto por texto.
@@ -50,7 +67,7 @@ const SH_RUNNER = 'scripts/lib/run-sh-hook.js';
  * y la lectura tira («Bad escaped character»), y el despliegue de hooks de Codex falla entero en cualquier Windows.
  * Reemplazando en cada texto, la ruta entra tal cual y quien serializa después la escapa.
  */
-function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), platform = process.platform, shortPath = null } = {}) {
+function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), platform = process.platform, shortPath = null, prodShim = prodShimOf(platform) } = {}) {
   // En Windows, Codex lanza cada gancho con la consola de la sesión (`cmd` o PowerShell). Un `.sh` va por el lanzador en
   // Node, porque `bash` no está en el camino de búsqueda; un freno, también el `.js`, porque PowerShell cambia su 2 por 1 y
   // Codex sigue: el lanzador niega de una forma que no depende de la consola (scripts/lib/run-sh-hook.js). Barras normales
@@ -102,6 +119,8 @@ function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), pl
   };
   // `ev`: el evento del bloque `hooks.<evento>` en el que está el comando
   const walk = (x, ev) => {
+    // con el freno de producción instalado, Codex lo corre por su lanzador, como Claude Code
+    if (typeof x === 'string' && ev === 'PreToolUse' && prodShim && x === PROD_GUARD_CMD) return prodShim;
     if (typeof x === 'string') { const y = porLanzador(x, ev); return withInterp(y, quoted(quoted(y, '${TCG}', tcg), '${SKILLS}', skills), ev); }
     if (Array.isArray(x)) return x.map((v) => walk(v, ev));
     if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, walk(v, ev)]));
@@ -352,6 +371,8 @@ function plantillas(fragmentoCrudo) {
 
 function isTycon(command, tcg, skills, formas = []) {
   const c = String(command);
+  // el lanzador del freno de producción lo escribe este despliegue: es del arnés aunque no nombre su carpeta
+  if (c.trim() === PROD_SHIM) return true;
   if (c.includes(tcg) || c.includes(skills) || c.includes(`/${SH_RUNNER}`) || c.includes(String(tcg).replace(/\\/g, '/')) || c.includes(String(skills).replace(/\\/g, '/')) || formas.some((re) => re.test(c))) return true;
   // Un hook que apunta a scripts de una copia temporal tampoco es configuración del dev, aunque el
   // arnés ya no lo tenga: lo dejó un despliegue desde una copia.
@@ -524,5 +545,5 @@ function main() {
   return 0;
 }
 
-module.exports = { withStartupDispatch, STARTUP_CMD, substitute, plantillas, merge, enCarpetaTemporal, activeFragment, withIntegrationHooks, specOf, harnessInterpreter, NOT_IN_HOOKS_LIST, SKILLS, TCG, FRAGMENT: path.join(TCG, 'adapters', 'codex', 'hooks.json') };
+module.exports = { withStartupDispatch, STARTUP_CMD, PROD_GUARD_CMD, PROD_SHIM, prodShimOf, substitute, plantillas, merge, enCarpetaTemporal, activeFragment, withIntegrationHooks, specOf, harnessInterpreter, NOT_IN_HOOKS_LIST, SKILLS, TCG, FRAGMENT: path.join(TCG, 'adapters', 'codex', 'hooks.json') };
 if (require.main === module) process.exit(main());

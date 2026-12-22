@@ -8,7 +8,9 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHK="$AQUI/scripts/ci/check-product-parity.js"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+. "$AQUI/scripts/tests/lib/native-path.sh"
+# el temporal va dentro de los JSON que lee node: en Windows, en la forma que node lee
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0
 ok(){ echo "✅ paridad: $1"; }
 no(){ echo "❌ paridad: $1"; fallos=$((fallos+1)); }
@@ -927,7 +929,8 @@ maquina "$TMP/a8/m4" '{}'
 p1=$(en_maquina "$TMP/a8/m1" config-path 2>&1); r1=$?
 rm -rf "$TMP/w"; mundo "$TMP/w" 'grep Too Many Requests' 'grep Too Many Requests'
 en_maquina "$TMP/a8/m1" --root "$TMP/w" --out "$TMP/ra8a.json" >/dev/null 2>&1; ra=$?
-{ [ "$r1" -eq 0 ] && [ "$p1" = "$TMP/a8/ops/scripts/ci/product-parity.json" ] && [ "$ra" -eq 0 ] \
+# en Windows config-path escribe la ruta con `\`: se compara con barras normales, como la de $TMP
+{ [ "$r1" -eq 0 ] && [ "${p1//\\//}" = "$TMP/a8/ops/scripts/ci/product-parity.json" ] && [ "$ra" -eq 0 ] \
   && [ -z "$(chk "$TMP/ra8a.json" "if (!['medido','parcial'].includes(r.estado)||!r.comparaciones) bad.push(r.estado+'/'+r.comparaciones);")" ]; } \
   && ok "A8 SinConfig_UsaLaListaDeOperaciones: config-path la nombra y el control compara con ella" \
   || no "🔴 A8a rc=$r1/$ra [$p1] $(cat "$TMP/ra8a.json" 2>/dev/null | head -c 200)"
@@ -999,7 +1002,10 @@ printf '# el paquete\n' > "$T41D/copia/packs/stack/README.md"
 node "$AQUI/scripts/ci/check-unreplaced-placeholders.js" "$T41D/copia/packs" >"$TMP/o41a" 2>&1; rc41a=$?
 printf 'nombre: {{PRODUCT}}\n' > "$T41D/copia/templates/b.yml"
 node "$AQUI/scripts/ci/check-unreplaced-placeholders.js" "$T41D/copia" >"$TMP/o41b" 2>&1; rc41b=$?
-{ [ "$rc41a" -eq 0 ] && [ "$rc41b" -eq 1 ] && grep -q 'templates/b.yml' "$TMP/o41b" && ! grep -q 'stack/templates/a.yml' "$TMP/o41b"; } \
+# el control escribe la ruta relativa con `\` en Windows: las dos búsquedas aceptan las dos barras (si no, el `!` pasaría
+# sin mirar)
+{ [ "$rc41a" -eq 0 ] && [ "$rc41b" -eq 1 ] && grep -qE 'templates[/\\]b\.yml' "$TMP/o41b" \
+  && ! grep -qE 'stack[/\\]templates[/\\]a\.yml' "$TMP/o41b"; } \
   && ok "plantillas de un paquete: el control de marcadores saltea packs/<paquete>/templates/ y no otra carpeta templates/" \
   || no "🔴 plantillas de un paquete: rc=$rc41a/$rc41b $(head -2 "$TMP/o41b" | tr '\n' ' ')"
 

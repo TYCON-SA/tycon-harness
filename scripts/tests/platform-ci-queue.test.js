@@ -212,6 +212,130 @@ test('ChangeRequestBuild_GitHub_ByBranch (T6) @story-8.322 @ac-5', async () => {
   assert.strictEqual(C().verdictOf(await ci(g, { pullRequest: 12, branch: 'arreglo' }, GH)), 'verde');
 });
 
+// ── dos vueltas sobre la misma punta (T-2005) ───────────────────────────────────────────────────────────────────────
+const PUNTA = 'f'.repeat(40);
+const FLUJO = '.github/workflows/ci.yml';
+/** Las dos lecturas de GitHub (los controles y las corridas de la punta) de unas vueltas `{ id, jobs, … }`. */
+const dosVueltas = (vueltas, extra = {}) => ({
+  checks: { arreglo: vueltas.flatMap((v) => (v.jobs || []).map(([name, conclusion, empezo]) => ({ name, status: conclusion ? 'completed' : 'in_progress', conclusion: conclusion || null,
+    started_at: empezo || v.creada, head_sha: PUNTA, check_suite: v.sinGrupo ? null : { id: v.id * 10 }, app: { slug: 'github-actions' } }))) },
+  runs: { 'acme/widgets': vueltas.filter((v) => !v.sinCorrida).map((v) => ({ id: v.id, path: v.flujo || FLUJO, event: v.evento || 'pull_request', status: v.conclusion ? 'completed' : 'in_progress',
+    conclusion: v.conclusion || null, created_at: v.creada, run_started_at: v.relanzada || v.creada, head_sha: PUNTA, check_suite_id: v.sinGrupo ? null : v.id * 10 })) },
+  ...extra,
+});
+const BORRADOR = { id: 1, creada: '2026-12-22T04:57:42Z', conclusion: 'failure', jobs: [['Node 24', 'skipped'], ['public-ci', 'failure']] };
+const LISTO = { id: 2, creada: '2026-12-22T05:11:57Z' };
+const deLaPunta = async (estado) => { const g = mundo(); conGh(g, estado); const r = await ci(g, { pullRequest: 12, branch: 'arreglo' }, GH); return { v: C().verdictOf(r), r }; };
+
+// 🔴 Falla con: contar el `public-ci` en rojo de la vuelta del borrador cuando ya hay otra más nueva sobre la misma punta
+//    (3165, 3186, 3187 y 3152), o dar verde mientras la nueva no creó todavía el suyo.
+test('T2005 Ci_VueltaDelBorradorVieja_MandaLaNueva', async () => {
+  const casos = [
+    ['la nueva corre un trabajo', { ...LISTO, jobs: [['Node 24', null]] }, 'corriendo'],
+    ['la nueva terminó sus trabajos y falta que cree public-ci', { ...LISTO, jobs: [['Node 24', 'success']] }, 'corriendo'],
+    ['la nueva no tiene ningún trabajo todavía', { ...LISTO, jobs: [] }, 'corriendo'],
+    ['la nueva en verde', { ...LISTO, conclusion: 'success', jobs: [['Node 24', 'success'], ['public-ci', 'success']] }, 'verde'],
+    ['la nueva en verde, relanzada', { ...LISTO, relanzada: '2026-12-22T06:30:00Z', conclusion: 'success', jobs: [['public-ci', 'success']] }, 'verde'],
+    ['la nueva en rojo', { ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'failure'], ['public-ci', 'failure']] }, 'rojo'],
+    ['la nueva terminó mal y su control rojo no vino en la lectura', { ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'success']] }, 'rojo'],
+  ];
+  for (const [caso, nueva, esperado] of casos) {
+    const { v, r } = await deLaPunta(dosVueltas([BORRADOR, nueva]));
+    assert.strictEqual(v, esperado, `${caso}: ${JSON.stringify(r)}`);
+    // el orden en que GitHub las da no cuenta
+    assert.strictEqual((await deLaPunta(dosVueltas([nueva, BORRADOR]))).v, esperado, `${caso}, al revés`);
+  }
+});
+
+// 🔴 Falla con: dar por vieja una vuelta que no lo es: la única, la de otro flujo o de otro evento, una agendada, o
+//    una que no se sabe si es más vieja; o con que una vuelta salteada entera tape a la que sí midió.
+test('T2005 Ci_RojoQueNoEsDeUnaVueltaVieja_SigueRojo', async () => {
+  const verde = { ...LISTO, conclusion: 'success', jobs: [['Node 24', 'success'], ['public-ci', 'success']] };
+  const casos = [
+    ['una sola vuelta', [BORRADOR]],
+    ['la vieja es de otro flujo', [{ ...BORRADOR, flujo: '.github/workflows/otro.yml' }, verde]],
+    ['la vieja es de otro evento', [{ ...BORRADOR, evento: 'push' }, verde]],
+    // cada una pudo correr otra cosa: con otros datos, o el empuje de otra rama con la misma punta. Las lanzadas a mano no
+    // cuentan ni la vieja ni la nueva: T2007
+    ...['repository_dispatch', 'schedule', 'push'].map((evento) => [`las dos de ${evento}`, [{ ...BORRADOR, evento }, { ...verde, evento }]]),
+    ['la vieja sin su grupo', [{ ...BORRADOR, sinGrupo: true }, verde]],
+    ['las dos con la misma fecha', [{ ...BORRADOR, creada: LISTO.creada }, verde]],
+    ['la vieja es de pull_request_target', [{ ...BORRADOR, evento: 'pull_request_target' }, verde]],
+    ['la vieja se relanzó después de la nueva', [{ ...BORRADOR, relanzada: '2026-12-22T06:30:00Z' }, verde]],
+    ['la vieja sin fecha', [{ ...BORRADOR, creada: null }, verde]],
+    ['la vieja no está entre las corridas', [{ ...BORRADOR, sinCorrida: true }, verde]],
+    ['la nueva se salteó entera', [BORRADOR, { ...LISTO, conclusion: 'skipped', jobs: [['public-ci', 'skipped']] }]],
+    ['dos trabajos con el mismo nombre en la misma vuelta', [{ ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'failure'], ['Node 24', 'success', '2026-12-22T05:30:00Z']] }]],
+  ];
+  for (const [caso, vueltas] of casos) {
+    const { v, r } = await deLaPunta(dosVueltas(vueltas));
+    assert.strictEqual(v, 'rojo', `${caso}: ${JSON.stringify(r)}`);
+  }
+  // las corridas que no se pueden leer: no se sabe cuál es la más nueva
+  assert.strictEqual((await deLaPunta(dosVueltas([BORRADOR, verde], { fail: { 'GET repos/acme/widgets/actions/runs': { status: 500 } } }))).v, 'rojo');
+});
+
+// 🔴 Falla con: contar en la CI del pedido una corrida lanzada a mano sobre su punta (la parcial de Windows): en rojo la
+//    espera daba «ci rojo», en curso «corriendo», y en verde daría por buena una punta que la CI del pedido no midió. O
+//    con que, al sacarla, se pierda un rojo del pedido.
+test('T2007 Ci_CorridaAMano_NoCuenta', async () => {
+  const verde = { ...LISTO, conclusion: 'success', jobs: [['Node 24', 'success'], ['public-ci', 'success']] };
+  const rojo = { ...LISTO, conclusion: 'failure', jobs: [['public-ci', 'failure']] };
+  const aMano = (conclusion) => ({ id: 3, creada: '2026-12-22T07:49:28Z', evento: 'workflow_dispatch', flujo: '.github/workflows/windows-nightly.yml', conclusion, jobs: [['named-suites-1-of-2', conclusion]] });
+  const casos = [
+    ['a mano en rojo, la del pedido en verde', [verde, aMano('failure')], 'verde'],
+    ['a mano en curso, la del pedido en verde', [verde, aMano(null)], 'verde'],
+    ['a mano en verde, la del pedido en rojo', [rojo, aMano('success')], 'rojo'],
+    ['a mano en rojo, la del pedido en curso', [{ ...LISTO, jobs: [['Node 24', null]] }, aMano('failure')], 'corriendo'],
+    ['a mano, del mismo flujo que la del pedido', [verde, { ...aMano('failure'), flujo: FLUJO }], 'verde'],
+    ['con la vuelta vieja del borrador', [BORRADOR, verde, aMano('failure')], 'verde'],
+    ['sólo a mano, en rojo', [aMano('failure')], 'ninguna'],
+    ['sólo a mano, en verde', [aMano('success')], 'ninguna'],
+  ];
+  for (const [caso, vueltas, esperado] of casos) {
+    const { v, r } = await deLaPunta(dosVueltas(vueltas));
+    assert.strictEqual(v, esperado, `${caso}: ${JSON.stringify(r)}`);
+    assert.ok(!r.value.stages.some((s) => s.name === 'named-suites-1-of-2'), `${caso}: quedó su control`);
+  }
+  // un estado de commit no es de ninguna corrida: queda
+  const conEstado = await deLaPunta(dosVueltas([verde, aMano('success')], { statuses: { arreglo: [{ context: 'ext/ci', state: 'failure' }] } }));
+  assert.strictEqual(conEstado.v, 'rojo', JSON.stringify(conEstado.r));
+  // las corridas que no se pueden leer: no se sabe cuál es a mano, y quedan todas
+  assert.strictEqual((await deLaPunta(dosVueltas([verde, aMano('failure')], { fail: { 'GET repos/acme/widgets/actions/runs': { status: 500 } } }))).v, 'rojo');
+});
+
+// 🔴 Falla con: que la lista de pedidos dé por corriendo uno que sólo tiene en curso una corrida a mano (el freno de un
+//    pedido por repo no dejaba abrir otro), o que al sacarla se pierda la CI del pedido o una lectura que no salió.
+test('T2007 List_CorridaAMano_NoEsCiEnCurso', async () => {
+  const enCurso = { ...LISTO, jobs: [['Node 24', null]] };
+  const verde = { ...LISTO, conclusion: 'success', jobs: [['public-ci', 'success']] };
+  const aMano = { id: 3, creada: '2026-12-22T07:49:28Z', evento: 'workflow_dispatch', flujo: '.github/workflows/windows-nightly.yml', jobs: [['named-suites-1-of-2', null]] };
+  const caido = (ruta) => ({ fail: { [`GET repos/acme/widgets/${ruta}`]: { status: 500, message: 'caído' } } });
+  const casos = [
+    ['sólo a mano', [aMano], {}, false],
+    ['a mano, con la del pedido en verde', [verde, aMano], {}, false],
+    ['sólo la del pedido', [enCurso], {}, true],
+    ['las dos', [enCurso, aMano], {}, true],
+    ['la nueva del pedido sin trabajos todavía, con la vieja del borrador', [BORRADOR, { ...LISTO, jobs: [] }, aMano], {}, true],
+    ['a mano, y un estado de commit en curso', [aMano], { statuses: { [PUNTA]: [{ context: 'ext/ci', state: 'pending' }] } }, true],
+    // un estado de commit en rojo no saca la vuelta vieja que sigue corriendo
+    ['la vieja del pedido en curso, la nueva en verde y un estado en rojo', [{ ...BORRADOR, conclusion: null, jobs: [['Node 24', null]] }, verde],
+      { statuses: { [PUNTA]: [{ context: 'ext/ci', state: 'failure' }] } }, true],
+    ['los controles no se leen', [aMano], caido(`commits/${PUNTA}/check-runs`), null],
+    // sin las corridas no se sabe cuál es a mano: cuenta, que con null el freno no contaría el pedido
+    ['las corridas no se leen', [aMano], caido('actions/runs'), true],
+  ];
+  for (const [caso, vueltas, extra, esperado] of casos) {
+    const m = mundo();
+    const estado = dosVueltas(vueltas, extra);
+    conGh(m, { ...estado, checks: { [PUNTA]: estado.checks.arreglo }, shas: { arreglo: PUNTA },
+      pulls: { 'acme/widgets': [{ number: 12, state: 'open', title: 'pedido', head: { ref: 'arreglo', sha: PUNTA }, base: { ref: 'main' }, user: { login: 'ana' }, created_at: '2026-12-22T04:57:00Z' }] } });
+    const r = await P().run('change-request.list', {}, { env: m.env, repo: GH });
+    assert.strictEqual(r.ok, true, `${caso}: ${JSON.stringify(r)}`);
+    assert.deepStrictEqual(r.value.map((p) => p.ciRunning), [esperado], `${caso}: ${JSON.stringify(r)}`);
+  }
+});
+
 test('Ci_Read_ReadFailure_NoMedido @story-8.85 @ac-17', async () => {
   const m = mundo();
   conAz(m);

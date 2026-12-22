@@ -302,9 +302,11 @@ The hook recognizes Codex by the payload's `turn_id` (the same criterion as `on-
 is not queried from Codex». Bench case: `codex-frena-tambien-la-puerta` (codex also stops the door)
 (`40-prod-access-guard.json`), and the divergence is declared in `adapters/codex/hooks.json`.
 
-**A brake that fails, in Codex, lets things through.** Codex calls the brake directly (`node …/prod-access-guard.js`), without the
-launcher or its 7 s clock, and has no `onFailure`. If the brake crashes or hangs, the command runs; in Claude Code the
-same failure stops it. Said in `guides/production-with-permission.md`, «Los límites, dichos antes» (the limits, said beforehand).
+**A brake that fails, in Codex, stops things only with the brake installed.** With the brake installed, Codex runs it
+through the same launcher as Claude Code (`/opt/tycon/node-shim.sh`, written by `build/deploy-codex-hooks.js`): if the
+brake does not answer within 7 s, it stops the command. Without the brake installed, Codex calls it directly
+(`node …/prod-access-guard.js`), without that clock and without `onFailure`: if the brake crashes or hangs, the command
+runs; in Claude Code the same failure stops it. Said in `guides/production-with-permission.md`, «Los límites, dichos antes» (the limits, said beforehand).
 
 **The door's firewall** (`--open-firewall` / `--close-firewall`): in Codex no rule is opened either.
 Besides the box, it lacks a session-end event (its hooks are PreToolUse, PostToolUse,
