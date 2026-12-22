@@ -416,9 +416,15 @@ else
   # la casa y la temporal del banco, en la forma que lee node: en el bash de Git son `/tmp/…`, y node las leería sin
   # unidad (`\tmp\…`); cada proceso las buscaría en la unidad de su carpeta y el git de los casos no encontraría su repo.
   # USERPROFILE va con la casa: en Windows node la toma de ahí, no de HOME
+  # En Windows la temporal del banco no va bajo la de la máquina: el bash de Git la monta como /tmp mientras siga vivo
+  # el bash de esta prueba, y un laboratorio ahí adentro da `/tmp/…` en su `pwd -P`; los casos lo anotan así, y git y
+  # node no lo encuentran («cannot change to '\tmp\…'»). Va bajo .advisors/ del clon, como la casa de las suites
+  # portables (git la ignora), y se borra al terminar
   . "$AQUI/scripts/tests/lib/native-path.sh"
-  mkdir -p "$TMP/temporal-banco"
-  TB="$(native_path "$TMP/temporal-banco")"
+  TBD="$TMP/temporal-banco"
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TBD="$AQUI/.advisors/temporal-banco-$$"; trap 'rm -rf "$TMP" "$HOME" "$TBD"' EXIT ;; esac
+  mkdir -p "$TBD"
+  TB="$(native_path "$TBD")"
   CB="$(native_path "$HB")"
   for o in on-pre-commit frontmatter dod-evidence; do
     HOME="$CB" USERPROFILE="$CB" TMPDIR="$TB" TEMP="$TB" TMP="$TB" node "$AQUI/scripts/controls-bench/runner.js" --tool claude --only "$o" > "$TMP/banco-$o.out" 2>&1; r=$?
