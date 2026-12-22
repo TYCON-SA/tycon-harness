@@ -38,10 +38,19 @@ function tope(env) {
   const v = Number((env || {}).TYCON_PRIVATE_INVENTORY_TIMEOUT_MS);
   return Number.isInteger(v) && v > 0 ? v : DEFAULT_TIMEOUT_MS;
 }
+/**
+ * La señal que cortó el proceso, o null. En Windows, un bash de Git que cortó una señal no trae `signal`: sale con el
+ * número de la señal corrido 8 bits (9 es 2304, 15 es 3840).
+ */
+function senal(r) {
+  if (r.signal) return r.signal;
+  const n = process.platform === 'win32' ? r.status / 256 : 0;
+  return Number.isInteger(n) && n >= 1 && n <= 64 ? `señal ${n}` : null;
+}
 /** ¿El proceso terminó por un corte (su tope o una señal), y no por su cuenta? */
-function cortado(r) { return !!(r.signal || (r.error && r.error.code === 'ETIMEDOUT')); }
+function cortado(r) { return !!(senal(r) || (r.error && r.error.code === 'ETIMEDOUT')); }
 function errorDeCorte(que, r) {
-  return Object.assign(new Error(`${que} cortado (${r.signal || (r.error && r.error.code)})`), { corte: true });
+  return Object.assign(new Error(`${que} cortado (${senal(r) || (r.error && r.error.code)})`), { corte: true });
 }
 
 /** ¿El commit toca algo que cambia la comparación? El inventario o el pre-commit del público. */
@@ -144,7 +153,7 @@ function comparar({ repo, privado = null, ref = DEFAULT_REF, env = process.env }
   } catch (e) { return e && e.corte ? corte(e.message) : { ...base, estado: 'no-pude', motivo: e.message }; }
   if (Date.now() >= hasta) return corte(`se pasó de su tope (${tope(env)} ms) antes de comparar`);
   const r = spawnSync('bash', [guion, 'check-inventory', '--root', repo, '--ref', commit], { encoding: 'utf8', env: sinRepo(), windowsHide: true, timeout: resto() });
-  if (cortado(r)) return { ...corte(r.signal && !r.error ? `check-inventory cortado por una señal (${r.signal})` : `check-inventory se pasó de su tope (${tope(env)} ms)`), fecha };
+  if (cortado(r)) return { ...corte(senal(r) && !r.error ? `check-inventory cortado por una señal (${senal(r)})` : `check-inventory se pasó de su tope (${tope(env)} ms)`), fecha };
   const salida = `${r.stdout || ''}${r.stderr || ''}`.trim();
   if (r.status === 0) return { ...base, fecha, estado: 'cuadra' };
   if (r.status !== 1) return { ...base, fecha, estado: 'no-pude', motivo: salida.split('\n').pop() || `check-inventory salió ${r.status}` };
