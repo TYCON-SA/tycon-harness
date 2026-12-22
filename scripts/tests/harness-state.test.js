@@ -100,6 +100,7 @@ test('T1 · con un node por debajo del piso (v18) imprime UNA línea y sale 2 an
   const wrapper = path.join(bin, 'node');
   fs.writeFileSync(wrapper, `#!/usr/bin/env bash\nif [ "\${1:-}" = "--version" ]; then echo v18.0.0; exit 0; fi\nexec "${process.execPath}" -r "${path.join(bin, 'node-version.js')}" "$@"\n`);
   fs.chmodSync(wrapper, 0o755);
+  require('./lib/fake-tool.js').windowsShim(wrapper); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   assert.strictEqual(execFileSync(wrapper, ['--version'], { encoding: 'utf8' }).trim(), 'v18.0.0');
   const r = run(['version'], { node: wrapper });
   assert.strictEqual(r.rc, 2, `rc ${r.rc}: ${r.all}`);

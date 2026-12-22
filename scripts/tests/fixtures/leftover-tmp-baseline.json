@@ -1,7 +1,6 @@
 {
   "__nota": "Las suites que hoy dejan algo en su carpeta temporal propia, con cuántas entradas dejan en el primer nivel: una carpeta cuenta una vez, tenga lo que tenga adentro (la ruta es la de suites.json). Los corredores de pruebas (run-suites-json.js, portable-suites.test.sh y quick-suite-run.js) dan roja a la que deja más que su número, y piden que salga de la lista la que ya no deja nada: la lista sólo baja. Se llena con lo que miden la puerta completa de esta máquina y la CI del pedido.",
   "suites": {
-    "tests/actions-by-class.test.js": 7,
     "tests/adhoc-suspension-sensitive.test.js": 100,
     "tests/adversarial-duplication.test.js": 195,
     "tests/advisor-liveness-on-change.test.js": 56,
