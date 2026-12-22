@@ -212,7 +212,8 @@ test('T8 una constancia rara (otro nombre, subcarpeta, enlace, ejecutable, \\r\\
     [(d) => { escribir(d, `.github/control-changes/${HEX('a')}.sh`, 'echo\n'); commit(d); }, /no es una constancia/],
     [(d) => { escribir(d, `.github/control-changes/${HEX('A')}.json`, '{}\n'); commit(d); }, /no es una constancia/],
     [(d) => { fs.mkdirSync(path.join(d, '.github/control-changes'), { recursive: true }); fs.symlinkSync('../../a.js', path.join(d, CONSTANCIA)); commit(d); }, /modo 100644/],
-    [(d) => { escribir(d, CONSTANCIA, '{}\n'); fs.chmodSync(path.join(d, CONSTANCIA), 0o755); commit(d); }, /modo 100644/],
+    // el bit de ejecución también en el índice: en Windows git no lo lee del disco (core.filemode=false)
+    [(d) => { escribir(d, CONSTANCIA, '{}\n'); fs.chmodSync(path.join(d, CONSTANCIA), 0o755); git(d, ['add', '-A']); git(d, ['update-index', '--cacheinfo', `100755,${git(d, ['rev-parse', `:${CONSTANCIA}`])},${CONSTANCIA}`]); commit(d); }, /modo 100644/],
     [(d) => { escribir(d, CONSTANCIA, '{}\r\n'); commit(d); }, /retornos de carro/],
     [(d) => { escribir(d, CONSTANCIA, '{ roto\n'); commit(d); }, /JSON/],
     [(d) => { escribir(d, CONSTANCIA, `{"x":"${'y'.repeat(fp.MAX_BYTES)}"}\n`); commit(d); }, /bytes/],

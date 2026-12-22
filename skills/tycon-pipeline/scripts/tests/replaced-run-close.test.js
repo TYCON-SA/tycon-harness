@@ -15,6 +15,8 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
+// en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
+const MARKER_CMD = require('../../../../scripts/tests/lib/path-forms.js').slashPath(MARKER);
 const RUN_CLOSE = path.join(SCRIPTS, 'lib', 'run-close.js');
 const rc = require(RUN_CLOSE);
 const SID = 'sesion-reemplazada';
@@ -95,8 +97,8 @@ function volcado(c) {
 test('ReplacedBy_CommitInMain_ClosesWithoutSteps (T23) @story-8.322 @ac-22', (t) => {
   const c = corral(t);
   // sin la bandera, cerrarla abierta pide la firma; con el commit que entró a main, no
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear`), ['cerrar la ejecución']);
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.enMain}`), []);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.enMain}`), []);
   const r = cerrar(c, '--replaced-by', c.enMain);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(!fs.existsSync(path.join(c.estado, 'active', `${SID}.json`)), 'la ejecución sigue abierta');
@@ -112,7 +114,7 @@ test('ReplacedBy_CommitInMain_ClosesWithoutSteps (T23) @story-8.322 @ac-22', (t)
 test('ReplacedBy_NotInMain_Refuses (T24) @story-8.322 @ac-23', (t) => {
   const c = corral(t);
   for (const sha of [c.local, 'f'.repeat(40), 'no-es-un-commit']) {
-    assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${sha}`), ['cerrar la ejecución'], sha);
+    assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${sha}`), ['cerrar la ejecución'], sha);
     const r = cerrar(c, '--replaced-by', sha);
     assert.strictEqual(r.status, 1, r.stderr);
     assert.match(r.stderr, /no lo pude comprobar .*No se borró nada.*pide la firma de cerrarla/);
@@ -120,13 +122,13 @@ test('ReplacedBy_NotInMain_Refuses (T24) @story-8.322 @ac-23', (t) => {
   }
   assert.match(cerrar(c, '--replaced-by', c.local).stderr, /no está en origin\/main/);
   // la bandera sin commit, o desde una variable, no se comprueba: queda la firma de siempre
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by "$C"`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by "$C"`), ['cerrar la ejecución']);
   // un commit de main anterior al arranque, aunque toque el mismo archivo, no es el arreglo de esta ejecución
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.base}`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.base}`), ['cerrar la ejecución']);
   assert.match(cerrar(c, '--replaced-by', c.base).stderr, /anterior al arranque de la ejecución/);
   // la copia local de main movida a mano engaña al freno, pero el guion mira main en el servidor y no cierra
   git(c.repo, 'update-ref', 'refs/remotes/origin/main', c.local);
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.local}`), []);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.local}`), []);
   const movido = spawnSync(process.execPath, [MARKER, 'clear', '--replaced-by', c.local], { cwd: c.repo, encoding: 'utf8',
     env: { ...c.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'never' } });
   assert.strictEqual(movido.status, 1, movido.stderr);
@@ -141,7 +143,7 @@ test('ReplacedBy_NotInMain_Refuses (T24) @story-8.322 @ac-23', (t) => {
 test('ReplacedBy_Detained_StillAsksTheOwner (T24b) @story-8.322 @ac-23', (t) => {
   const c = corral(t);
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ ...marcador(c), needs_human: true }));
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución']);
   const r = cerrar(c, '--replaced-by', c.enMain);
   assert.strictEqual(r.status, 1, r.stderr);
   assert.match(r.stderr, /una ejecución detenida la cierra una persona/);
@@ -151,14 +153,14 @@ test('ReplacedBy_Detained_StillAsksTheOwner (T24b) @story-8.322 @ac-23', (t) => 
 // 🔴 Falla con: aceptar un commit de main que no toca nada de lo que editó la ejecución.
 test('ReplacedBy_OtherFiles_Refuses (T25) @story-8.322 @ac-23', (t) => {
   const c = corral(t);
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.otro}`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.otro}`), ['cerrar la ejecución']);
   const r = cerrar(c, '--replaced-by', c.otro);
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /no toca ninguno de los archivos que editó la ejecución/);
   // un commit que toca uno de los archivos que editó la ejecución y deja otro sin tocar: su arreglo no está en main
   const dos = marcador(c);
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ ...dos, fileEvents: [...dos.fileEvents, { path: path.join(c.repo, 'src', 'otro.js'), ts: hace(20), code: true }] }));
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución'], 'el freno usa la misma comprobación');
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución'], 'el freno usa la misma comprobación');
   const parcial = cerrar(c, '--replaced-by', c.enMain);
   assert.strictEqual(parcial.status, 1, parcial.stderr);
   assert.match(parcial.stderr, /deja sin tocar .*src\/otro\.js/);
@@ -168,13 +170,13 @@ test('ReplacedBy_OtherFiles_Refuses (T25) @story-8.322 @ac-23', (t) => {
   spawnSync('git', ['init', '-q', '-b', 'main', vecino]);
   escribir(vecino, 'src/fix.ts');
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ ...dos, fileEvents: [...dos.fileEvents, { path: path.join(vecino, 'src', 'fix.ts'), ts: hace(20), code: true }] }));
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución']);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.enMain}`), ['cerrar la ejecución']);
   const dosRepos = cerrar(c, '--replaced-by', c.enMain);
   assert.strictEqual(dosRepos.status, 1, dosRepos.stderr);
   assert.match(dosRepos.stderr, /la ejecución editó también código en frontend \(src\/fix\.ts\)/);
   // lo que no es código (la historia, una guía) en otro repo no cuenta: no pide otra vuelta de revisores
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ ...dos, fileEvents: [...dos.fileEvents, { path: path.join(vecino, 'src', 'fix.ts'), ts: hace(20), code: false }] }));
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear --replaced-by ${c.enMain}`), [], 'un archivo que no es código en otro repo pidió la firma');
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear --replaced-by ${c.enMain}`), [], 'un archivo que no es código en otro repo pidió la firma');
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify(dos));
   // sin archivos anotados no hay con qué comparar
   const m = marcador(c);
@@ -189,7 +191,7 @@ test('StoryDone_SkipsReplacedRun (T26) @story-8.322 @ac-24', (t) => {
   // otra ejecución de la historia, completa, se cierra como siempre
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ storyId: '2.4', storyPath: c.story, repoPath: c.repo, sessionId: SID, startedAt: hace(10),
     checks: { tests: 'green', advisors: 'green' }, stepsCompleted: ['start', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers'], stepsPending: ['prepare-commit'] }));
-  assert.deepStrictEqual(frena(c, `node ${MARKER} clear`), []);
+  assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear`), []);
   assert.strictEqual(cerrar(c).status, 0);
   // done pide además la matriz de evidencia en vivo en verde (DODRT-C6): la constancia que deja la corrida al pasarla
   fs.appendFileSync(path.join(c.estado, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'acmatrix-green', storyPath: c.story })}\n`);

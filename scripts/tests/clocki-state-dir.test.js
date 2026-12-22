@@ -18,6 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta escrita de otra forma es la misma (en Windows el aviso la da con `/` y la unidad en minúscula)
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOOSE_JS = path.join(ROOT, 'scripts', 'lib', 'loose-logs.js');
@@ -342,7 +344,9 @@ test('T6 StateCommand_ReviewCases @A68 — carpeta madre, sesión muerta, archiv
   // el cierre desde una carpeta de adentro saca la entrada de la madre; el aviso de trabajo da la madre
   const ow = spawnSync(process.execPath, [path.join(CLOCKI, 'on-work.js')], { env: envFor(home), encoding: 'utf8',
     input: JSON.stringify({ event: 'stop', repo: sub, sessionId: 'sess-a', storyId: '9.9' }) });
-  assert.match(JSON.parse(ow.stdout).action, new RegExp(`close --cwd "${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  const accion = JSON.parse(ow.stdout).action;
+  const cwdDado = (accion.match(/close --cwd "([^"]*)"/) || [])[1];
+  assert.ok(cwdDado !== undefined && samePath(cwdDado, repo), `da la carpeta madre: ${accion}`);
   assert.strictEqual(correr(['close', '--cwd', sub]).status, 0);
   assert.ok(!fs.existsSync(path.join(dir, 'active', 'sess-a.json')));
 

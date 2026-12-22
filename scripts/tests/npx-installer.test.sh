@@ -521,6 +521,42 @@ if [ "$RC" -eq 0 ] && grep -q 'Provenance' "$BASE/help.out" && [ "$(log_lines)" 
 env TYCON_RELEASE_GIT=file:///tmp/no "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --yes < /dev/null > "$BASE/scheme.out" 2>&1; RC=$?
 if [ "$RC" -eq 2 ] && grep -q 'http:// o https://' "$BASE/scheme.out"; then ok "una TYCON_RELEASE_GIT que no es http(s) sale 2 antes de tocar la red"; else no "esquema de las variables (rc $RC): $(brief "$BASE/scheme.out")"; fi
 
+# ══ La punta de main sin número: npx y `update` siguen la misma versión numerada ═══════════════════════════════════
+# 🔴 Falla con: npx compara contra la punta. Instalaba la última numerada y, vuelto a correr, ofrecía «una versión nueva»
+publish_floor() { LAB_VERSION_RAW='{ "version": "2026.10.09.9", "numbering": "merge-tag", "source": { "harness": "1", "agent_skills": "2" } }' harness_lab_publish_stable 2026.10.09.9 >/dev/null 2>&1; }
+publish_numbered() { # publish_numbered <número>: un merge con su etiqueta; deja su commit en NUMBERED
+  publish_floor; NUMBERED="$(harness_lab_remote_head main)"
+  harness_lab_git "$LAB_AUTHOR_TREE" tag "v$1" "$NUMBERED" >/dev/null 2>&1 && harness_lab_git "$LAB_AUTHOR_TREE" push -q origin "v$1" >/dev/null 2>&1
+}
+publish_numbered 2026.10.10.1; FIRST="$NUMBERED"; publish_floor; TIP="$(harness_lab_remote_head main)"
+harness_lab_release_fresh_home
+run_ix --profile minimal --integrations none --packs none --yes > "$BASE/num1.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && installed_ok && [ "$(state_commit)" = "$FIRST" ] && [ "$FIRST" != "$TIP" ]; then ok "con la punta sin número, npx instala de cero la última versión numerada"
+else no "la instalación con la punta sin número (rc $RC, estado $(state_commit | cut -c1-7), numerada ${FIRST:0:7}, punta ${TIP:0:7}): $(brief "$BASE/num1.out" 400)"; fi
+run_ix > "$BASE/num2.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && grep -q 'está al día' "$BASE/num2.out" && ! grep -q 'versión nueva' "$BASE/num2.out"; then ok "…y vuelto a correr dice «al día» con esa misma versión"
+else no "vuelto a correr (rc $RC): $(brief "$BASE/num2.out" 400)"; fi
+publish_numbered 2026.10.10.2; publish_floor; TIP="$(harness_lab_remote_head main)"
+run_ix > "$BASE/num3.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && grep -qF "hay una versión nueva (${NUMBERED:0:7})" "$BASE/num3.out" && ! grep -qF "nueva (${TIP:0:7})" "$BASE/num3.out"; then ok "una numerada más nueva: la ofrece y nombra ésa, no la punta"
+else no "una numerada más nueva (rc $RC, numerada ${NUMBERED:0:7}, punta ${TIP:0:7}): $(brief "$BASE/num3.out" 400)"; fi
+if con_terminal "«s» a la numerada"; then
+LAB_PTY_DELAY=4 run_ix_tty s > "$BASE/num4.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(state_commit)" = "$NUMBERED" ]; then ok "…y con «s» instala esa misma"
+else no "«s» a la numerada (rc $RC, estado $(state_commit | cut -c1-7), numerada ${NUMBERED:0:7}): $(brief "$BASE/num4.out" 400)"; fi
+fi
+# 🔴 Falla con: reinstalar (lo que corre npx --team) hacía retroceder a una máquina parada en una punta sin número
+TAGS="$(harness_lab_git "$LAB_AUTHOR_TREE" tag -l 'v2026.10.10.*' | tr '\n' ' ')"
+for tag in $TAGS; do harness_lab_git "$LAB_AUTHOR_TREE" push -q origin ":refs/tags/$tag" >/dev/null 2>&1; done
+AHEAD="$(harness_lab_remote_head main)"
+harness_lab_release_fresh_home
+run_ix --profile minimal --integrations none --packs none --yes > "$BASE/num5.out" 2>&1; RC=$?; AT="$(state_commit)"
+for tag in $TAGS; do harness_lab_git "$LAB_AUTHOR_TREE" push -q origin "$tag" >/dev/null 2>&1; done
+publish_floor
+harness_release install --repo "$REPO" --version latest --profile minimal --integrations none --packs none --yes > "$BASE/num6.out" 2>&1; RC2=$?
+if [ "$RC" -eq 0 ] && [ "$AT" = "$AHEAD" ] && [ "$RC2" -eq 0 ] && [ "$(state_commit)" = "$AHEAD" ] && grep -q 'ya contiene la versión 2026.10.10.2' "$BASE/num6.out"; then ok "reinstalar en una punta sin número que ya contiene la última numerada no la baja"
+else no "reinstalar en una punta sin número (rc $RC y $RC2, estaba en ${AT:0:7}, quedó en $(state_commit | cut -c1-7), punta ${AHEAD:0:7}): $(brief "$BASE/num6.out" 500)"; fi
+
 if [ ! -e "$PKG_CALLS" ]; then ok "en toda la suite nadie llamó a brew, apt, apt-get, sudo ni winget"; else no "alguien llamó a un gestor de paquetes: $(tr '\n' ' ' < "$PKG_CALLS")"; fi
 
 echo
