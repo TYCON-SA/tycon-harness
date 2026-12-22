@@ -1831,14 +1831,17 @@ function frenoDelPrivado(cs) {
  * el empuje de la rama de trabajo pasa antes de «Preparar el pull request», y después sólo con el código de su foto; el pedido y el empuje
  * a una rama compartida frenan sin «Preparar el pull request» o con el código cambiado, y si no, preguntan con la evidencia; el
  * borrador, antes de «Preparar el pull request», pregunta sin frenar (pasarlo a listo es un pedido como los otros). Lo que no
- * se lee con certeza pregunta como siempre antes de «Preparar el pull request», y después se juzga como un pedido. Un marcador que existe
+ * se lee con certeza pregunta como siempre antes de «Preparar el pull request», y después se juzga como un pedido. Con un
+ * camino corto firmado después de la corrida y en su repo (`quienManda`), y la corrida sin nada que sólo el dueño puede
+ * dejar atrás (la tanda ágil, `sinNadaDelDueno`), decide el carril. Un marcador que existe
  * y no se lee deja pasar el commit con un aviso y frena lo que sale hacia el equipo. Sin corrida, decide el camino
  * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta. Lo delicado lo cubre la firma de control.
  * Si el perfil del equipo pide que la coordinadora firme cada commit (`approvals.local_commit: coordinator`), el commit
  * de la corrida no guarda sin su ok de guardar vigente; si el perfil no dice con certeza quién lo firma, pregunta.
- * `arnes`: otra raíz del árbol, para las pruebas.
+ * `arnes`: otra raíz del árbol, para las pruebas. `soloCorrida`: juzga sólo por la corrida (la mitad de la corrida de
+ * los dos frenos, cuando el carril la reemplazaría pero queda algo del dueño).
  */
-function decidir({ command, cwd, sid, home, arnes }) {
+function decidir({ command, cwd, sid, home, arnes, soloCorrida = false }) {
   const markerPath = require('./open-runs.js').markerPath(sid, home);
   let crudo = null;
   try { crudo = fs.readFileSync(markerPath, 'utf8'); } catch (e) {
@@ -1866,11 +1869,21 @@ function decidir({ command, cwd, sid, home, arnes }) {
   // con un camino corto firmado después de la corrida y del mismo trabajo, guardar se juzga por el carril (sus frenos:
   // tope, lista, revisores, pase, riesgo), no por los pasos que la corrida ya no va a cerrar (story-gate-io.js
   // `quienManda`, T-1785). Un registro del carril ilegible no lo reemplaza: manda la corrida
-  const regla = carrilQueReemplaza({ m, cs, dudas, cwd: cwd || process.cwd(), sid, home });
-  if (regla) {
+  // La tanda ágil (T-1871) es este caso, con una condición más: lo que sólo el dueño puede dejar atrás en la corrida
+  // (un control en rojo, pruebas sin turno, el pase sin cerrar, la corrida detenida) o el ok de la coordinadora para
+  // cada commit sigue frenando por la corrida (`sinNadaDelDueno`): el carril no lo saltea. Ahí valen los dos frenos y
+  // sale el más estricto: la corrida no frena el commit, y el tope y la lista del carril no se pierden.
+  const regla = soloCorrida ? null : carrilQueReemplaza({ m, cs, dudas, cwd: cwd || process.cwd(), sid, home });
+  if (regla && sinNadaDelDueno({ m, cs, home, arnes })) {
     process.stderr.write(`save-brake: ${regla.motivo}: guardar se juzga por el carril\n`);
     try { require('./story-gate-io.js').appendLog(path.dirname(path.dirname(markerPath)), 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `${regla.motivo}: guardar se juzga por el carril` }); } catch (_) { /* no poder anotar no frena */ }
     return decidirCarril({ command, cwd, sid, home, arnes });
+  }
+  if (regla) {
+    const porCorrida = decidir({ command, cwd, sid, home, arnes, soloCorrida: true });
+    // si la corrida ya no guarda, el carril no se consulta: podría gastar un click que no lleva a ningún guardado
+    if (gravedad(porCorrida) === 3) return porCorrida;
+    return masEstricto(decidirCarril({ command, cwd, sid, home, arnes }), porCorrida);
   }
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
@@ -1976,6 +1989,50 @@ function decidir({ command, cwd, sid, home, arnes }) {
     require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason });
   }
   return null;
+}
+
+/**
+ * ¿La corrida no tiene nada que sólo el dueño puede dejar atrás (T-1871)? Ni un control en rojo, ni pruebas sin turno,
+ * ni el pase adversarial sin cerrar, ni la corrida detenida (lib/run-close.js `estado`); y si el comando commitea, el
+ * perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la corrida, y el carril no lo
+ * mira). Lo que no se lee con certeza cuenta como no. Los pasos sin correr no cuentan a propósito: son lo que deja
+ * abierta a la corrida vieja, el caso mismo del camino corto que la reemplaza.
+ */
+/** Cuánto frena una decisión del freno: no guarda (3), pregunta (2), avisa (1), pasa (0). */
+function gravedad(r) {
+  if (!r) return 0;
+  if (r.texto) return 3;
+  if (r.pregunta) return 2;
+  return r.aviso ? 1 : 0;
+}
+
+/**
+ * La más estricta de dos decisiones del freno. Con la misma gravedad y mensajes distintos van los dos, la de la corrida
+ * primero: una pregunta o un aviso del carril no se tapa con el de la corrida, tampoco el aviso que acompaña a una
+ * pregunta o a un freno.
+ */
+function masEstricto(porCarril, porCorrida) {
+  const g = gravedad(porCarril);
+  if (g !== gravedad(porCorrida)) return g > gravedad(porCorrida) ? porCarril : porCorrida;
+  if (g === 0) return porCorrida || porCarril;
+  const junta = { ...porCarril, ...porCorrida };
+  for (const k of ['texto', 'pregunta', 'aviso']) {
+    const a = porCorrida[k];
+    const b = porCarril[k];
+    if (typeof a === 'string' && typeof b === 'string' && a !== b) junta[k] = `${a}\n\n${b}`;
+  }
+  return junta;
+}
+
+function sinNadaDelDueno({ m, cs, home, arnes }) {
+  let e;
+  try { e = require('./run-close.js').estado(m); } catch (_) { return false; }
+  if (!e || (e.rojos || []).length || (e.sinTurno || []).length || e.paseSinCerrar || e.detenida) return false;
+  if (cs.some((c) => c.tipo === 'commit')) {
+    const quien = commitLocalDelPerfil({ home, arnes });
+    if (quien && (quien.noSe || quien.valor === COMMIT_POR_LA_COORDINADORA)) return false;
+  }
+  return true;
 }
 
 /**
@@ -3742,4 +3799,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };

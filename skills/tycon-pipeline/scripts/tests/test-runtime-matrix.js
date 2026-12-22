@@ -2200,6 +2200,52 @@ withWaiverLog(() => {
       ['regex con paréntesis y comilla antes', "const re = /\\(\"'/;\nawait page.route('**/api/x', (r) => r.fulfill({}));", 1],
       ['regex con comilla invertida antes', "const re = /`/;\nawait page.route('**/api/x', (r) => r.fulfill({}));\nconst t = `x`;", 1],
       ['regex con paréntesis de cierre', "await page.route(/\\/api\\/x\\)/, (r) => r.fulfill({}));", 1],
+      // T-1859: la página que contiene a la app (el marco de afuera), servida con route + fulfill, no es un endpoint
+      ['constante con la página contenedora', "const PORTAL = 'http://localhost:4000/portal.html';\nawait page.route(PORTAL, (r) => r.fulfill({ body: html }));", 0],
+      ['constante con un endpoint de negocio', "const URL = '**/api/pedidos';\nawait page.route(URL, (r) => r.fulfill({}));", 1],
+      ['constante definida dos veces', "let URL = '/portal.html';\nif (x) { let URL = '/api/x'; }\nawait page.route(URL, (r) => r.fulfill({}));", 1],
+      ['constante armada', "const URL = BASE + '/api/x';\nawait page.route(URL, (r) => r.fulfill({}));", 1],
+      ['variable que sirve una página HTML', "await page.route(urlDelMarco, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: html }));", 0],
+      ['variable que sirve un archivo .html', "await page.route(urlDelMarco, (route) => route.fulfill({ path: 'tests/e2e/marco.html' }));", 0],
+      ['variable con encabezado text/html', "await page.route(u, (r) => r.fulfill({ headers: { 'content-type': 'text/html' }, body: marcoHtml }));", 0],
+      ['cuerpo abreviado, que puede ser datos', "await page.route(u, (r) => r.fulfill({ headers: { 'content-type': 'text/html' }, body }));", 1],
+      ['variable que sirve JSON', "await page.route(u, (r) => r.fulfill({ contentType: 'application/json', body: '{}' }));", 1],
+      ['variable con una respuesta HTML y otra JSON', "await page.route(u, (r) => r.request().isNavigationRequest() ? r.fulfill({ contentType: 'text/html', body }) : r.fulfill({ json: {} }));", 1],
+      ['literal de negocio que sirve HTML', "await page.route('**/api/x', (r) => r.fulfill({ contentType: 'text/html', body }));", 1],
+      ['constante reasignada', "let P = '/assets/x.png'; P = '**/api/orders'; page.route(P, (r) => r.fulfill({ json: {} }));", 1],
+      ['constante tapada por un parámetro', "const url = '/static/logo.png';\nasync function mock(page, url) { page.route(url, (r) => r.fulfill({ json: [] })); }", 1],
+      ['constante que sigue en el renglón de abajo', "const P = '**/static'\n  + '/../api/orders';\npage.route(P, (r) => r.fulfill({ json: {} }));", 1],
+      ['página HTML con un manejador que delega', "page.route(u, async (r) => { if (esApi(r)) return contestar(r); await r.fulfill({ contentType: 'text/html', body }); });", 1],
+      ['plantilla de negocio que declara HTML', "page.route(`${BASE}/api/pedidos`, (r) => r.fulfill({ contentType: 'text/html', body: datos }));", 1],
+      ['predicado de negocio que declara HTML', "page.route((url) => url.pathname.startsWith('/api/'), (r) => r.fulfill({ contentType: 'text/html', body: datos }));", 1],
+      ['HTML sólo en un comentario', "page.route(u, (r) => r.fulfill({ json: datos /* contentType: 'text/html' */ }));", 1],
+      ['HTML con datos adentro', "page.route(u, (r) => r.fulfill({ contentType: 'text/html', body: JSON.stringify(datos) }));", 1],
+      ['campo que sirve la página', "page.route(cfg.portal, async (route) => { await route.fulfill({ contentType: 'text/html', body: marco }); });", 0],
+      ['constante de negocio que declara HTML', 'const API = "**/api/orders"; page.route(API, (r) => r.fulfill({ contentType: "text/html", body: marco }));', 1],
+      ['datos con tipo HTML', 'page.route(cfg.apiUrl, (r) => r.fulfill({ contentType: "text/html", body: "[{\\"id\\":1}]" }));', 1],
+      ['cuerpo con nombre de datos', 'page.route(cfg.apiUrl, (r) => r.fulfill({ contentType: "text/html", body: DATOS }));', 1],
+      ['error con tipo HTML', 'page.route(cfg.apiUrl, (r) => r.fulfill({ status: 500, contentType: "text/html" }));', 1],
+      ['propagación que pisa el tipo', 'page.route(cfg.apiUrl, (r) => r.fulfill({ contentType: "text/html", ...RESP }));', 1],
+      ['tipo HTML sólo dentro de un texto', "page.route(cfg.apiUrl, (r) => r.fulfill({ body: '[]', headers: { n: \"contentType: 'text/html'\" } }));", 1],
+      ['constante tapada por un for', 'const U = "/static/app.css";\nfor (const U of ["**/api/orders"]) page.route(U, (r) => r.fulfill({ json: {} }));', 1],
+      ['constante tapada por un método', 'const U = "/static/app.css";\nclass M { async mock(page, U) { page.route(U, (r) => r.fulfill({ json: {} })); } }', 1],
+      ['constante tapada por un catch', 'const U = "/static/app.css";\ntry { x(); } catch (U) { page.route(U, (r) => r.fulfill({ json: {} })); }', 1],
+      ['constante de otra función', 'function f() { const U = "/static/app.css"; }\npage.route(U, (r) => r.fulfill({ json: {} }));', 1],
+      ['página leída del disco', 'page.route(u, async (r) => { const html = fs.readFileSync(p, "utf8"); await r.fulfill({ contentType: "text/html", body: html }); });', 0],
+      ['texto concatenado con un nombre', 'page.route("**" + ENDPOINT, (r) => r.fulfill({ json: [] }));', 1],
+      ['dos textos concatenados', 'page.route("http://localhost:3000" + "/api/orders", (r) => r.fulfill({ json: [] }));', 1],
+      ['constante que sigue tras un renglón en blanco', "const P = '**/portal.html'\n\n  + '/api/users';\npage.route(P, (r) => r.fulfill({ json: {} }));", 1],
+      ['constante que sigue tras un comentario', "const P = '**/portal.html'\n// sigue\n  .replace('portal', 'api/users');\npage.route(P, (r) => r.fulfill({ json: {} }));", 1],
+      ['página con datos concatenados', "page.route(PORTAL, (r) => r.fulfill({ contentType: 'text/html', body: '<html>' + JSON.stringify(datos) + '</html>' }));", 1],
+      ['página con datos interpolados', "page.route(PORTAL, (r) => r.fulfill({ contentType: 'text/html', body: `<script>window.D=${JSON.stringify(d)}</script>` }));", 1],
+      ['nombre que contiene html pero es de datos', "page.route(PORTAL, (r) => r.fulfill({ contentType: 'text/html', body: usersHtml }));", 1],
+      ['página escrita en la prueba', 'page.route(u, (r) => r.fulfill({ contentType: "text/html", body: "<html><body>hola</body></html>" }));', 0],
+      ['literal con un tipo de TypeScript', "page.route('**/*.png' as any, (r) => r.fulfill({ path: 'x.png' }));", 0],
+      ['literal de negocio con un tipo de TypeScript', "page.route('**/api/x' as string, (r) => r.fulfill({ json: {} }));", 1],
+      ['página con un corte opcional', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.abort?.(); });", 1],
+      ['página con un fulfill opcional de datos', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.fulfill?.({ json: {} }); });", 1],
+      ['página con un fulfill entre corchetes', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r['fulfill']({ json: {} }); });", 1],
+      ['página con un corte entre corchetes', "page.route(u, async (r) => { r['abort'](); await r.fulfill({ contentType: 'text/html', body: html }); });", 1],
     ];
     const fallas = casos.filter(([, t, n]) => via(t).length !== n).map(([nombre, t]) => `${nombre}: ${JSON.stringify(via(t))}`);
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-ayudante-'));
@@ -2219,6 +2265,60 @@ withWaiverLog(() => {
     const hallados = sim.simulaServidor(grande);
     const ms = Date.now() - t0;
     check('T10b SimulatedServer_ArchivoGrande_SeLeeEnSegundos', ms < 3000 && hallados.length === 0, JSON.stringify({ ms, hallados: hallados.length }));
+  }
+
+  // T10c — el espía que le pasa la ruta a otra función, el patrón comodín, las llamadas con corchetes y la constante con
+  // fin de renglón de Windows (T-1897).
+  {
+    const via = (texto) => sim.simulaServidor(texto);
+    const PAGINA = "r.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' })";
+    const casos = [
+      ['espía que delega en una rama', "function responder(r) { return r.fulfill({ json: { a: 1 } }); }\nawait page.route('**/api/x', (r) => { if (r.request().method() === 'GET') return r.continue(); return responder(r); });", 1],
+      ['espía que guarda la ruta', "let ultima;\nawait page.route('**/api/x', (r) => { ultima = r; r.continue(); });", 1],
+      ['espía que pasa la ruta a un arreglo', "await page.route('**/api/x', (r) => { pendientes.push(r); r.continue(); });", 1],
+      ['espía que sólo deja seguir con una referencia suelta', "await page.route('**/api/x', (r) => Promise.resolve().then(r.continue));", 1],
+      ['espía que registra el pedido', "await page.route('**/api/x', async (route, request) => { vistos.push(request.url()); await route.continue(); });", 0],
+      ['espía escrito como función', "await page.route('**/api/x', async function (route) { console.log(route.request().url()); await route.continue(); });", 0],
+      ['espía con fulfill por corchetes en otra rama', "await page.route('**/api/x', (r) => { if (x) return r['fulfill']({ json: {} }); r.continue(); });", 1],
+      ['comodín que contesta datos', "await page.route('**/*', (r) => r.fulfill({ json: { a: 1 } }));", 1],
+      ['regex comodín que contesta datos', 'await page.route(/.*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['doble asterisco que contesta datos', "await page.route('**', (r) => r.fulfill({ body: '[]' }));", 1],
+      ['todo un servidor', "await page.route('http://localhost:3000/**', (r) => r.fulfill({ json: [] }));", 1],
+      ['regex de todo un servidor', 'await page.route(/^https?:\\/\\/localhost:3000\\/.*$/, (r) => r.fulfill({ json: [] }));', 1],
+      ['comodín por una constante', "const TODO = '**/*';\nawait page.route(TODO, (r) => r.fulfill({ json: {} }));", 1],
+      ['comodín que delega en una rama', "await page.route('**/*', (r) => { if (r.request().url().includes('/api/')) return contestar(r); return r.continue(); });", 1],
+      ['comodín espía', "await page.route('**/*', (r) => r.continue());", 0],
+      ['comodín que sirve la página y deja seguir lo demás', `await page.route('**/*', (r) => r.request().isNavigationRequest() ? ${PAGINA} : r.continue());`, 0],
+      ['imágenes, que no son comodín', "await page.route('**/*.png', (r) => r.abort());", 0],
+      ['estáticos, que no son comodín', "await page.route('**/static/**', (r) => r.fulfill({ body: '' }));", 0],
+      ['route con corchetes', "await page['route']('**/api/x', (r) => r.fulfill({ json: {} }));", 1],
+      ['página y abort por corchetes', `await page.route(urlDelMarco, (r) => { if (r.request().isNavigationRequest()) return ${PAGINA}; return r['abort'](); });`, 1],
+      ['página y continue con cambios por corchetes', `await page.route(urlDelMarco, (r) => { if (r.request().isNavigationRequest()) return ${PAGINA}; return r['continue']({ headers: {} }); });`, 1],
+      ['fulfill por corchetes con comillas dobles', 'page.route(urlDelMarco, (r) => r["fulfill"]({ json: {} }));', 1],
+      ['constante de la página con renglones de Windows', "const PORTAL = 'http://localhost:4000/portal.html'\r\nawait page.route(PORTAL, (r) => r.fulfill({ body: html }));\r\n", 0],
+      ['espía con el tipo de la ruta', "await page.route('**/api/x', async (route: Route) => { await route.continue(); });", 0],
+      ['página con el tipo de la ruta', `await page.route(urlDelMarco, (r: Route) => ${PAGINA});`, 0],
+      ['espía que pasa arguments', "await page.route('**/api/x', function (r) { if (x) return responder.apply(null, arguments); r.continue(); });", 1],
+      ['comodín que contesta la página a todo', `await page.route('**/*', (r) => ${PAGINA});`, 1],
+      ['regex comodín con clases', 'await page.route(/[\\s\\S]*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex comodín de cualquier segmento', 'await page.route(/\\/\\w+/, (r) => r.fulfill({ json: {} }));', 1],
+      ['servidor seguido de asteriscos', "await page.route('http://localhost:3000**', (r) => r.fulfill({ json: {} }));", 1],
+      ['subdominio comodín', "await page.route('https://*.example.com/**', (r) => r.fulfill({ json: {} }));", 1],
+      ['cualquier puerto', "await page.route('http://localhost:*/**', (r) => r.fulfill({ json: {} }));", 1],
+      ['regex de cualquier extensión, que no es comodín', 'await page.route(/\\.\\w+$/, (r) => r.abort());', 0],
+      ['regex comodín con el servidor como clase', 'await page.route(/https?:\\/\\/[^/]+\\/.*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex con una clase y api', 'await page.route(/[^/]+\\/api\\/x/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex de la raíz, que no es comodín', 'await page.route(/\\/$/, (r) => r.fulfill({ json: {} }));', 0],
+      ['constante armada con renglones de Windows',"const P = '**/portal.html'\r\n  + '/api/users';\r\npage.route(P, (r) => r.fulfill({ json: {} }));\r\n", 1],
+    ];
+    const fallas = casos.filter(([, t, n]) => via(t).length !== n).map(([nombre, t]) => `${nombre}: ${JSON.stringify(via(t))}`);
+    check('T10c SimulatedServer_EspiaQueDelegaComodinesYCorchetes @ficha-T-1897', !fallas.length, JSON.stringify(fallas));
+    // el control de realismo dice lo mismo que la matriz: el comodín y el espía, escritos en su lista canónica
+    const agente = fs.readFileSync(path.join(REPO_ROOT, 'agents', 'tycon-e2e-realness-checker.md'), 'utf8');
+    const lista = agente.split('### Lista canónica')[1] || '';
+    check('T10c SimulatedServer_ComodinYEspia_IgualAlControlDeRealismo @ficha-T-1897',
+      /comodín/.test(lista) && lista.includes('`**/*`') && lista.includes('`/.*/`') && /espía/.test(lista) && /le pasa la ruta/.test(lista),
+      lista.slice(0, 300));
   }
 
   // T11 — el paso «Probar en vivo» escribe las dos reglas.

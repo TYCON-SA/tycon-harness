@@ -939,6 +939,28 @@ test('T1 Entrada_OtroRepo_IgualYDespuesCambiaOtra_Cuenta @story-8.310 @ac-1', ()
   assert.deepStrictEqual(r.sinHistoria, [nadie]);
 });
 
+// Caso (T-1790): la huella de un hermano se escribe con el prefijo `git:` (la forma vieja, `"plugin-api.ts":"<40 hex>"`,
+// la tomaban por una clave los buscadores de secretos de los pedidos de producto). Las dos formas se leen igual.
+// 🔴 Falla con: la huella con prefijo que no se reconoce (el juez la compara contra el blob y nunca da igual), o la vieja
+// que deja de leerse.
+test('Entrada_HuellaConPrefijoGit_SeLeeIgualQueLaVieja (T-1790)', () => {
+  const H = '0123456789abcdef0123456789abcdef01234567';
+  const leer = evidencia().huellaDelAncla;
+  assert.strictEqual(leer({ huellas: { 'src/plugin-api.ts': `git:${H}` } }, 'src/plugin-api.ts'), H);
+  assert.strictEqual(leer({ huellas: { 'src/plugin-api.ts': H } }, 'src/plugin-api.ts'), H);
+  assert.strictEqual(leer({ huellas: { 'src/borrado.ts': null } }, 'src/borrado.ts'), null);
+  assert.strictEqual(leer({ huellas: { 'src/a.ts': H } }, 'src/b.ts'), undefined);
+  assert.strictEqual(leer({ commit: 'x' }, 'src/b.ts'), undefined);
+  // el mismo juicio de T1 con la huella escrita con el prefijo
+  const f = labEntrada();
+  const blob = blobDe(f.codigo, f.anclaCommit, 'src/a.js');
+  f.evidencia.ancla = [{ repo: 'Codigo', commit: `${f.anclaCommit}`, huellas: { 'src/a.js': `git:${blob}` } }];
+  const entrada = fusionarPedido(f.codigo, 'wt/Uno', 11, BASE_ENTRADA + 300);
+  const r = juezDeEntrada().entrada({ archivo: f.a, evidencia: f.evidencia });
+  assert.strictEqual(r.cuenta, true, JSON.stringify(r));
+  assert.strictEqual(r.commit, entrada);
+});
+
 test('T1b Entrada_SinHuella_ComparaConElCommitDelAncla @story-8.310 @ac-1', () => {
   const f = labEntrada();
   const entrada = fusionarPedido(f.codigo, 'wt/Uno', 11, BASE_ENTRADA + 300);

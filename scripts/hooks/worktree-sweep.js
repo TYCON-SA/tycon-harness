@@ -15,8 +15,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *     suya de fondo, sin esperarla (`--pass`, desprendida). La pasada recorre los repos conocidos —los de la raíz de
  *     repos de la máquina (`scripts/lib/repos-root.js`) hasta dos niveles, y el del cwd— y sus carpetas de trabajo, de
  *     a `MAX_PER_PASS`, siguiendo desde el cursor de la anterior (`worktree-sweep-cursor`). Borra (`git worktree
- *     remove` + `git branch -d`) las que están LIMPIAS y con su HEAD ya en origin/main. Las que tienen cambios o commits
- *     sin mergear sólo las nombra, una vez por día (`worktree-sweep-notice-last`). Hay una sola pasada viva por máquina
+ *     remove` + `git branch -d`) las que están LIMPIAS y con su HEAD ya en origin/main; la que además guarda algo que git
+ *     ignora y no se vuelve a armar solo (la evidencia de `.advisors/`, una nota, un `.env`) va a la Papelera
+ *     (scripts/lib/trash-folder.js) en lugar de borrarse, así no se pierde y no queda en el disco para siempre
+ *     (T-1905). Las que tienen cambios o commits sin mergear sólo las nombra, una vez por día (`worktree-sweep-notice-last`). Hay una sola pasada viva por máquina
  *     (`worktree-sweep.lock`, con el pid; el de un proceso muerto se pisa). Una vez por semana (`branch-count-last`),
  *     la pasada trae las ramas del servidor (`git fetch --prune`) y cuenta las remotas ya entradas a main; el arranque
  *     siguiente dice cuántas y el comando para borrarlas.
@@ -31,9 +33,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * ── LO QUE NUNCA TOCA ────────────────────────────────────────────────────────────────────────────────────────────
  *   · el checkout principal de un repo (el primero de `git worktree list`);
- *   · una carpeta con cambios: archivos modificados, en el índice o sin seguimiento (`git status --porcelain`), o con
- *     evidencia que git ignora en `.advisors/` (salvo la copia de la apertura de una ejecución, que es de open-runs.js).
- *     Además el borrado va sin `--force`: si git ve algo, se niega él también;
+ *   · una carpeta con cambios: archivos modificados, en el índice o sin seguimiento (`git status --porcelain`). Además el
+ *     borrado va sin `--force`: si git ve algo, se niega él también. Lo que git ignora no frena: decide si se borra o
+ *     va a la Papelera;
  *   · una carpeta que es, o contiene, el cwd de una sesión viva (`<claude>/sessions/`), aunque esté quieta;
  *   · la de una sesión de fondo parada que se puede retomar con `relaunch --id` (su ficha `<claude>/jobs/<id>/state.json`
  *     dice `stopped` o `done`, movida en las últimas 72 h; TYCON_WORKTREE_SWEEP_STOPPED_HOURS lo cambia en la máquina);
@@ -57,6 +59,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node scripts/hooks/worktree-sweep.js --pass [--max <n>]      ← una pasada de fondo, desde el cursor
  *   node scripts/hooks/worktree-sweep.js --story <N.M> [--dry-run] [--json]
  *   node scripts/hooks/worktree-sweep.js --force [--dry-run]     ← la pasada de todas, ahora
+ *   trashIfEntered(<carpeta>, { salvoSesion })                    ← una sola, a la Papelera (el cierre de una sesión
+ *                                                                   y el cuidador al ver entrar su pedido)
+ *   closedFolderNote(<carpeta>, { salvoSesion })                  ← lo mismo, con el renglón que suma el cierre
  */
 const fs = require('fs');
 const os = require('os');
@@ -82,6 +87,8 @@ const LOCK_FRESH_MS = 10 * 1000;
 const MAX_PER_PASS = 20;
 const GIT_TIMEOUT_MS = 15000;
 const FETCH_TIMEOUT_MS = 60000;
+// el fetch de una sola carpeta (el cierre de una sesión, el cuidador): quien lo llama espera
+const ONE_FETCH_TIMEOUT_MS = 20000;
 const MAX_NAMES = 10;
 const WIN = process.platform === 'win32';
 // la copia de la apertura de una ejecución (lib/open-runs.js) no es evidencia: la juzga el chequeo de ejecuciones abiertas
@@ -197,7 +204,7 @@ function branchNamesStory(branch, story) {
  * Devuelve { removed: [...], kept: [{ name, why }], branchKept: [...], checked, unreadable: [...], cursor }.
  */
 function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun = false, fetch = false, home = os.homedir(), max = 0, cursor = '' }) {
-  const res = { removed: [], kept: [], branchKept: [], checked: 0, unreadable: [], cursor: '' };
+  const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 0, unreadable: [], cursor: '' };
   // las ejecuciones abiertas (gates.log), leídas una vez y sólo si alguna carpeta llega a borrarse (@story-8.318)
   let abiertas;
   // `salvo`: la sesión cuya ejecución terminada se va a cerrar, que no cuenta como la de otra
@@ -240,29 +247,51 @@ function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun 
   return res;
 }
 
-/** Juzga una carpeta: la borra, la nombra en `res.kept` o la deja en silencio. */
-function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto }) {
+/**
+ * Un puesto fijo (scripts/tools/work-slots.js): `<principal>--slot-<n>`, al lado del checkout principal. Se reusa entre
+ * sesiones: ni el barrido ni el cierre de una sesión lo sacan, esté o no bloqueado con `git worktree lock`.
+ */
+function esPuesto(repo, wtPath) {
+  const pre = `${path.basename(repo)}--slot-`;
+  const b = path.basename(wtPath);
+  return b.startsWith(pre) && /^\d+$/.test(b.slice(pre.length));
+}
+
+/**
+ * Juzga una carpeta: la borra, la manda a la Papelera, la nombra en `res.kept` o la deja en silencio.
+ *
+ * Borrar (`git worktree remove`) pierde lo que git ignora; por eso sólo se borra la que no tiene nada así fuera de lo que
+ * se vuelve a armar solo. La que sí tiene (la evidencia ignorada de `.advisors/`, que deja cada ejecución y cada camino
+ * corto, o una nota, un `.env`) va a la Papelera (scripts/lib/trash-folder.js), donde queda recuperable: antes quedaba
+ * en el disco para siempre, y se juntaban decenas que la oficina recorría con git (T-1905). Con `papelera: 'siempre'`
+ * (el cierre de una sesión y el cuidador al entrar su pedido) va a la Papelera aunque no tenga nada ignorado.
+ * `sinEspera`: no espera las horas de quietud ni salta la recién creada (quien llama sabe que su trabajo terminó).
+ * `salvoSesion`: el id de la sesión que se está cerrando, cuyo archivo de sesión puede tardar en irse.
+ */
+function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto, papelera = 'si-pierde', sinEspera = false, salvoSesion = null }) {
+  const estricta = Boolean(story) || sinEspera;
   if (cwd && inside(cwd, w.path)) { res.kept.push({ name, why: 'es la carpeta de esta sesión' }); return; }
-  if (w.locked) { if (story) res.kept.push({ name, why: 'está bloqueada (git worktree lock)' }); return; }
+  if (w.locked) { if (estricta) res.kept.push({ name, why: 'está bloqueada (git worktree lock)' }); return; }
+  if (esPuesto(repo, w.path)) { if (estricta) res.kept.push({ name, why: 'es un puesto fijo: se reusa' }); return; }
   // al arrancar, una carpeta en uso o recién creada se deja en silencio: puede ser de otra sesión viva
-  if (!story && idleMs > 0 && now - lastUsedMs(w.path) < idleMs) return;
+  if (!estricta && idleMs > 0 && now - lastUsedMs(w.path) < idleMs) return;
   const st = git(w.path, ['status', '--porcelain']);
   if (!st.ok) { res.kept.push({ name, why: 'no pude leer su estado' }); return; }
   if (st.out) { res.kept.push({ name, why: `tiene ${st.out.split('\n').length} archivo(s) con cambios`, cambios: true }); return; }
-  const ev = evidenciaIgnorada(w.path);
-  if (ev === null) { res.kept.push({ name, why: 'no pude ver si tiene evidencia ignorada en .advisors' }); return; }
-  if (ev) { res.kept.push({ name, why: `tiene ${ev} archivo(s) de evidencia sin guardar en .advisors`, cambios: true }); return; }
-  // `git worktree remove` borra sin quejarse lo que git ignora: sólo se deja borrar lo que se vuelve a armar solo
-  const ign = ignoradosQueSePierden(w.path);
-  if (ign === null) { res.kept.push({ name, why: 'no pude ver qué archivos ignorados tiene' }); return; }
-  if (ign.length) { res.kept.push({ name, why: `tiene ${ign.length} archivo(s) que git ignora y se perderían (${ign.slice(0, 3).join(', ')}${ign.length > 3 ? ', …' : ''})`, cambios: true }); return; }
+  // lo que git ignora y se perdería al borrarla: con algo así (o sin poder mirarlo), va a la Papelera en lugar de borrarse
+  let aLaPapelera = papelera === 'siempre';
+  if (!aLaPapelera) {
+    const ev = evidenciaIgnorada(w.path);
+    const ign = ev ? [] : ignoradosQueSePierden(w.path);
+    aLaPapelera = ev === null || ev > 0 || ign === null || ign.length > 0;
+  }
   const head = git(w.path, ['rev-parse', 'HEAD']).out;
   if (!head) { res.kept.push({ name, why: 'no pude leer su HEAD' }); return; }
   const merged = git(repo, ['merge-base', '--is-ancestor', head, target.sha]).ok;
   if (!merged) { res.kept.push({ name, why: `commits sin mergear a ${target.name}` }); return; }
-  if (!story && head === target.sha) return;
+  if (!estricta && head === target.sha) return;
   // la carpeta de una sesión viva no se toca, aunque esté quieta
-  const viva = sesionVivaEn(contexto(), w.path);
+  const viva = sesionVivaEn(contexto(), w.path, salvoSesion);
   if (viva) { res.kept.push({ name, why: viva }); return; }
   // ni la de una sesión parada que se puede retomar (T-1380): `relaunch --id` la vuelve a abrir ahí
   const parada = sesionParadaEn(contexto(), w.path);
@@ -276,6 +305,33 @@ function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now
   // con la carpeta de una ejecución abierta adentro, borrarla deja la ejecución perdida: se cierra antes
   const abierta = abiertaEn(w.path);
   if (abierta) { res.kept.push({ name, why: abierta.why }); return; }
+  if (aLaPapelera) {
+    // con submódulos, su repo vive en el registro de la carpeta dentro de .git, no en ella: no se mueve a medias
+    if (fs.existsSync(path.join(w.path, '.gitmodules'))) { res.kept.push({ name, why: 'tiene submódulos: sus commits viven en el registro de git, no en la carpeta' }); return; }
+    const registro = registroDe(w.path);
+    if (!registro) { res.kept.push({ name, why: 'no encontré su registro en el repo (.git de la carpeta)' }); return; }
+    if (dryRun) { res.trashed.push(name); return; }
+    const t = require(path.join(__dirname, '..', 'lib', 'trash-folder.js')).trash(w.path, { home, stateDir: stateDirOf(home) });
+    if (!t.ok) {
+      if (!fs.existsSync(w.path)) return;
+      res.kept.push({ name, why: t.why });
+      return;
+    }
+    // el registro de ESTA carpeta en el repo va con ella, adentro: el repo la olvida (y su rama queda suelta) y devolver
+    // las dos cosas a su lugar la deja como estaba. Nunca `git worktree prune`: es de todo el repo y olvida también la de
+    // un disco desmontado
+    res.trashed.push(name);
+    if (res.dest) res.dest[name] = t.dest;
+    try { fs.renameSync(registro, path.join(t.dest, REGISTRO_EN_LA_PAPELERA)); } catch (e) {
+      if (w.branch) res.branchKept.push(w.branch);
+      return;
+    }
+    if (w.branch) {
+      const b = git(repo, ['branch', '-d', w.branch]);
+      if (!b.ok) res.branchKept.push(w.branch);
+    }
+    return;
+  }
   if (dryRun) { res.removed.push(name); return; }
   const rm = git(repo, ['worktree', 'remove', w.path]);
   if (!rm.ok) {
@@ -290,6 +346,20 @@ function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now
     const b = git(repo, ['branch', '-d', w.branch]);
     if (!b.ok) res.branchKept.push(w.branch);
   }
+}
+
+// el nombre con que el registro de la carpeta (.git/worktrees/<nombre>) viaja adentro de ella a la Papelera
+const REGISTRO_EN_LA_PAPELERA = '.git-worktree-entry';
+
+/** La carpeta del registro de `dir` en su repo (lo que dice su `.git`: `gitdir: …/.git/worktrees/<nombre>`), o null. */
+function registroDe(dir) {
+  let t;
+  try { t = fs.readFileSync(path.join(dir, '.git'), 'utf8'); } catch (_) { return null; }
+  const linea = t.split('\n').find((l) => l.startsWith('gitdir:'));
+  const destino = linea ? linea.slice('gitdir:'.length).trim() : '';
+  if (!destino) return null;
+  const r = path.resolve(dir, destino);
+  return path.basename(path.dirname(r)) === 'worktrees' && fs.existsSync(r) ? r : null;
 }
 
 /** Cuántos archivos que git ignora hay en `.advisors/` (sin la copia de la apertura); null si no se pudo mirar. */
@@ -426,9 +496,9 @@ function pidAlive(pid) {
 }
 
 /** El motivo para no tocar la carpeta de una sesión viva, o null. Sin poder ver las sesiones, tampoco se toca. */
-function sesionVivaEn(ctx, wt) {
+function sesionVivaEn(ctx, wt, salvo = null) {
   if (!ctx.vivas) return `no pude ver las sesiones vivas (${ctx.vivasError})`;
-  const v = ctx.vivas.find((s) => inside(s.cwd, wt));
+  const v = ctx.vivas.find((s) => inside(s.cwd, wt) && !(salvo && s.sid === String(salvo)));
   return v ? `es la carpeta de una sesión viva: ${v.name ? `${v.name} (${v.sid})` : v.sid}` : null;
 }
 
@@ -565,6 +635,8 @@ function names(list) {
 function startupLine(res, dryRun, { sinNombrar = false } = {}) {
   const parts = [];
   if (res.removed.length) parts.push(`${dryRun ? 'borraría' : 'borré'} ${res.removed.length} ya mergeada(s) (${names(res.removed)})`);
+  const trashed = res.trashed || [];
+  if (trashed.length) parts.push(`${dryRun ? 'mandaría' : 'mandé'} a la Papelera ${trashed.length} ya mergeada(s) con archivos que git no guarda (${names(trashed)})`);
   if (!sinNombrar && res.kept.length) parts.push(`no toqué ${res.kept.length} con trabajo: ${names(res.kept.map((k) => `${k.name} (${k.why})`))}`);
   if (res.branchKept.length) parts.push(`la rama quedó en ${names(res.branchKept)} (git branch -d no la soltó)`);
   if (!sinNombrar && res.unreadable.length) parts.push(`sin revisar: ${names(res.unreadable)}`);
@@ -705,6 +777,7 @@ function pass({ home, cwd, max }) {
     if (antes && antes.shown === false) {
       const juntar = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...b])];
       guardar.removed = juntar(antes.removed, guardar.removed);
+      guardar.trashed = juntar(antes.trashed, guardar.trashed);
       guardar.branchKept = juntar(antes.branchKept, guardar.branchKept);
     }
     writeAtomic(path.join(estado, RESULT_NAME), { at: new Date().toISOString(), ...guardar, kept, branches: branches || (antes && antes.shown === false ? antes.branches || null : null), shown: false });
@@ -713,10 +786,49 @@ function pass({ home, cwd, max }) {
   } finally { releaseLock(lock); }
 }
 
+/**
+ * Una sola carpeta de trabajo cuyo trabajo terminó (el cierre de una sesión, el cuidador al ver entrar su pedido): trae
+ * origin (`fetch: true`, con tope) y, si su HEAD ya está en origin/main y no tiene nada sin guardar, la manda a la
+ * Papelera, con las mismas protecciones que el barrido (sin la sesión `salvoSesion`, la que se está cerrando). No la
+ * borra nunca. `{ trashed: true, dest }` o `{ trashed: false, why }` (sin `why`, no era una carpeta de trabajo: el
+ * checkout principal o una que no es de git).
+ */
+function trashIfEntered(dir, { home = os.homedir(), cwd = process.cwd(), fetch = true, salvoSesion = null, now = Date.now(), dryRun = false } = {}) {
+  if (process.env.TYCON_WORKTREE_SWEEP === '0') return { trashed: false, why: 'el barrido está apagado (TYCON_WORKTREE_SWEEP=0)' };
+  if (!dir || !fs.existsSync(dir)) return { trashed: false, why: 'la carpeta ya no está' };
+  const repo = mainRepoOf(dir);
+  if (!repo) return { trashed: false };
+  const list = listWorktrees(repo);
+  if (!list) return { trashed: false, why: `no pude listar las carpetas de ${path.basename(repo)}` };
+  const w = list.slice(1).find((x) => inside(dir, x.path) && inside(x.path, dir));
+  // un puesto fijo (work-slots.js), bloqueado o no: se reusa, no es de una sesión
+  if (!w || w.locked || esPuesto(repo, w.path)) return { trashed: false };
+  if (fetch) git(repo, ['fetch', '--quiet', 'origin'], ONE_FETCH_TIMEOUT_MS);
+  const target = targetRef(repo);
+  if (!target) return { trashed: false, why: `${path.basename(repo)} no tiene origin/main` };
+  const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 1, unreadable: [], dest: {} };
+  let ctx;
+  const contexto = () => { if (ctx === undefined) ctx = leerContexto(home); return ctx; };
+  let abiertas;
+  const abiertaEn = (wt, { salvo = null } = {}) => {
+    if (abiertas === undefined) abiertas = ejecucionesAbiertas(home);
+    if (!abiertas.ok) return { why: `no pude ver si tiene una ejecución abierta (${abiertas.error})` };
+    const a = abiertas.lib.abiertasDentro(wt, { eventos: abiertas.eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
+    return a ? { why: `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` } : null;
+  };
+  const name = path.basename(w.path);
+  try {
+    juzgarCarpeta({ repo, target, w }, { res, name, cwd, story: null, idleMs: 0, now, dryRun, home, abiertaEn, contexto, papelera: 'siempre', sinEspera: true, salvoSesion });
+  } catch (e) { return { trashed: false, why: `no pude juzgarla (${(e && e.message) || e})` }; }
+  if (res.trashed.length) return { trashed: true, dest: res.dest[name] || null, ...(res.branchKept.length ? { branchKept: res.branchKept[0] } : {}) };
+  return { trashed: false, why: res.kept.length ? res.kept[0].why : 'no la toqué' };
+}
+
 function storyLines(res, story, dryRun) {
   const lines = [];
   if (!res.checked && !res.unreadable.length) return [`carpetas de trabajo de la story ${story}: ninguna`];
   for (const n of res.removed) lines.push(`${dryRun ? 'borraría' : 'borrada'}: ${n}`);
+  for (const n of res.trashed || []) lines.push(`${dryRun ? 'a la Papelera iría' : 'a la Papelera'}: ${n}`);
   for (const k of res.kept) lines.push(`no la toqué: ${k.name} — ${k.why}`);
   for (const b of res.branchKept) lines.push(`la rama ${b} quedó (git branch -d no la soltó)`);
   for (const u of res.unreadable) lines.push(`sin revisar: ${u}`);
@@ -761,9 +873,24 @@ function main() {
   return 0;
 }
 
+/**
+ * El renglón que suma el cierre de una sesión (coordination.js close) sobre su carpeta: la manda a la Papelera con
+ * `trashIfEntered` si su trabajo entró a main, y dice qué pasó. Vacío si no era una carpeta de trabajo. Nunca tira: el
+ * cierre ya pasó, y una falla acá sólo se cuenta. `trashFolder` reemplaza a `trashIfEntered` en las pruebas.
+ */
+function closedFolderNote(dir, { trashFolder = null, ...opts } = {}) {
+  const cut = (s, max) => Array.from(String(s).replace(/\s+/g, ' ').replace(/[<>]/g, '')).slice(0, max).join('');
+  let r;
+  try { r = (typeof trashFolder === 'function' ? trashFolder : trashIfEntered)(dir, opts); } catch (e) {
+    return ` No pude ver si su carpeta va a la Papelera (${cut((e && e.message) || String(e), 120)}).`;
+  }
+  if (r && r.trashed) return ` Su carpeta fue a la Papelera${r.dest ? ` (${r.dest})` : ''}: su trabajo ya está en main.`;
+  return r && r.why ? ` Su carpeta quedó: ${cut(r.why, 160)}.` : '';
+}
+
 if (require.main === module) {
   try { main(); } catch (_) { /* un hook de arranque nunca frena una sesión */ }
   process.exit(0);
 }
 
-module.exports = { sweep, knownRepos, listWorktrees, branchNamesStory, startupLine };
+module.exports = { sweep, trashIfEntered, closedFolderNote, knownRepos, listWorktrees, branchNamesStory, startupLine };

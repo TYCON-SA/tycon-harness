@@ -853,6 +853,7 @@ function nombreDelRepo(dir) {
 
 // Lo que el hermano tiene sin commitear, con la huella que tendría en git; `null` si el archivo se borró. Las rutas van desde la
 // raíz del repo, como las da git: un hermano declarado como subcarpeta mira sólo lo suyo.
+const PREFIJO_DE_HUELLA = 'git:';
 function huellasSinCommitear(raiz) {
   const top = spawnSync('git', ['-C', raiz, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: entornoDeGit() });
   if (top.error || top.status !== 0) return { motivo: 'no pude leer su raíz' };
@@ -870,7 +871,10 @@ function huellasSinCommitear(raiz) {
     if (!esArchivo(path.join(repo, rel))) return { motivo: `no pude leer ${rel}` };
     const h = git('hash-object', '--', rel);
     if (h.error || h.status !== 0) return { motivo: `no pude leer ${rel}` };
-    huellas[rel] = String(h.stdout).trim();
+    // con el prefijo: una ruta con «api», «key» o «token» seguida de 40 hex es lo que los buscadores de secretos toman
+    // por una clave (`"plugin-api.ts":"<40 hex>"`), y la evidencia viaja en los pedidos de producto. Los lectores
+    // aceptan las dos formas (evidence-vs-commit.js `huellaDelAncla`)
+    huellas[rel] = `${PREFIJO_DE_HUELLA}${String(h.stdout).trim()}`;
   }
   return { huellas };
 }
@@ -901,7 +905,7 @@ function anclasDeLaEvidencia(repo, historia, { codeRepo = null } = {}) {
 }
 
 module.exports = {
-  anclasDeLaEvidencia, nombreDelRepo,
+  anclasDeLaEvidencia, nombreDelRepo, PREFIJO_DE_HUELLA,
   companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, enLaEjecucion, copiaDeLaHistoria, checkoutPrincipal, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
   companionTargets, declaredHere, declaredIn, declaredFor, real,
 };

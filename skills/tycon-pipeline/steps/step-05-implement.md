@@ -207,7 +207,7 @@ Ejecuta el plan aprobado sobre la historia, con estas reglas.
 se toca sólo si hay uno manual:
 
 1. Se busca en la carpeta que dice `implementation_artifacts` en `_bmad/bmm/config.yaml` (`{project-root}` es la raíz del
-   repo) o, sin esa clave, junto a la historia.
+   repo) o, sin esa clave, junto a la historia o en la carpeta más cercana hacia arriba dentro del repo.
 2. `node ~/.claude/tycon-harness/scripts/tools/story-index.js --repo <repo> --mode` dice de qué tipo es. Con `manual` y sin
    aviso, el renglón de la historia pasa a `in-progress`, sin tocar los demás.
 3. Con `generated` no se edita: sale de los encabezados, y el control del commit frena lo que difiera. Si el comando
