@@ -755,8 +755,7 @@ function main(argv) {
       if (!ambiguous) process.stderr.write('ℹ️  no pude listar el repo con git: un nombre de archivo repetido cuenta igual que uno único\n');
       const walkers = readNotWalkers(path.join(repoRoot, WALKERS_FILE));
       if (walkers.problem) process.stderr.write(`⚠️  ${WALKERS_FILE} no se deja leer (${walkers.problem}): corren siempre todas las que nombran ls-files o grep\n`);
-      const gone = files.some((f) => !fs.existsSync(path.join(repoRoot, f)));
-      depsSel = { direct: true, notWalkers: walkers.suites, gone, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
+      depsSel = { direct: true, notWalkers: walkers.suites, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
     }
   } else if (argv.includes('--deps') && listed.known && changed.known) {
     const files = listed.files.map((f) => f.replace(/\\/g, '/'));
@@ -855,9 +854,12 @@ function main(argv) {
       process.stderr.write(`⚠️  ${name}: cambiaron sus renglones con ls-files o grep desde que se revisó: corre siempre hasta que alguien la mire de nuevo (${WALKERS_FILE}: lines ${now.lines}, sha ${now.sha})\n`);
       return false;
     }
-    if (depsSel.gone || depsSel.docs === null) return false;
+    if (depsSel.docs === null) return false;
+    // con los .md: una guía borrada o renombrada también la puede leer una suite
+    const touched = [...files, ...depsSel.docs];
+    if (touched.some((f) => !fs.existsSync(path.join(repoRoot, f)))) return false;
     const uses = depsSel.D.suiteUses(repoRoot, code, depsSel.cache);
-    return uses !== null && ![...files, ...depsSel.docs].some((f) => uses.has(f));
+    return uses !== null && !touched.some((f) => uses.has(f));
   }
   // Una suite que lee una carpeta con `readdir` (la de las palabras, que barre los programas de scripts/lib y
   // otras) mira cada archivo de adentro sin nombrarlo: con algo del cambio dentro de una carpeta que lee, corre. También

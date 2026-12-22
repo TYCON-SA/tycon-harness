@@ -1398,6 +1398,39 @@ test('Direct_ReviewedNotWalker_RunsOnlyWhenTheChangeTouchesWhatItUses @T-1924 �
   assert.ok(directPlan(dir, ['scripts/lib/util.js', 'scripts/old/gone.js']).run.includes('c.test.js'), 'con un archivo borrado corre: no se sabe quién lo usaba');
 });
 
+test('Direct_NotWalkerWithAFolderInAVariable_StillSeesWhatItUses @T-1924 — con la carpeta en una variable se ve igual lo que usa; sin ningún programa a la vista corre', { skip: NO_RULE }, () => {
+  // 🔴 mutación: contar sólo las rutas que se pueden armar → la suite que carga path.join(SCRIPTS, 'lib', 'brake.js') quedaba
+  //    con un archivo a la vista, ella misma, y se salteaba al cambiar el freno que prueba.
+  const D = require(path.join(path.dirname(SCRIPT), 'suite-deps.js'));
+  const plan = (code, changed) => {
+    const dir = walkersRepo({ lines: D.wholeRepoLines(code), sha: D.wholeRepoSha(code) });
+    const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+    put('scripts/tests/c.test.js', code);
+    put('skills/acme/scripts/lib/brake.js', "require('./brake-shared');\n");
+    put('skills/acme/scripts/lib/brake-shared.js', '\n');
+    // el mismo nombre en scripts/lib no tapa al de la skill
+    put('scripts/lib/brake.js', '\n');
+    return directPlan(dir, ['scripts/lib/util.js', ...changed]);
+  };
+  const example = "frena('git ls-files | xargs rm');\n";
+  for (const load of ["path.join(SCRIPTS, 'lib', 'brake.js')", "path.join(SCRIPTS, 'lib', 'brake')", '`${SCRIPTS}/lib/brake.js`']) {
+    const code = `${example}require(${load});\n`;
+    assert.ok(!plan(code, []).run.includes('c.test.js'), `${load}: sin tocar lo que usa se saltea`);
+    assert.ok(plan(code, ['skills/acme/scripts/lib/brake-shared.js']).run.includes('c.test.js'), `${load}: cambia lo que carga el freno`);
+  }
+  assert.ok(plan(`${example}require(path.join(SCRIPTS, NAME));\n`, []).run.includes('c.test.js'), 'no se le ve ningún programa: corre');
+});
+
+test('Direct_NotWalker_RunsWhenAGuideIsGone @T-1924 — un .md borrado o renombrado cuenta como un archivo borrado', { skip: NO_RULE }, () => {
+  // 🔴 mutación: mirar lo borrado sólo en la lista sin los .md → renombrar una guía salteaba a la suite que la lee.
+  const dir = walkersRepo();
+  const plan = (doc) => directPlan(dir, ['scripts/lib/util.js'], { docs: [doc] }).run;
+  fs.mkdirSync(path.join(dir, 'guides'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'guides', 'here.md'), '\n');
+  assert.ok(!plan('guides/here.md').includes('c.test.js'), 'una guía que está y que no usa: se saltea');
+  assert.ok(plan('guides/gone.md').includes('c.test.js'), 'una que ya no está: corre');
+});
+
 test('Direct_NotWalkerList_WhenInDoubtRuns @T-1924 — sin clasificar, con la revisión vencida, incompleta o con la lista ilegible corre siempre', { skip: NO_RULE }, () => {
   // 🔴 mutación: aceptar una entrada sin comparar sus renglones, o tomar una lista rota como «ninguna recorre el repo».
   const run = (entry) => directPlan(walkersRepo(entry), ['scripts/lib/util.js']);

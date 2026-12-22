@@ -95,6 +95,35 @@ function makeResolver(repoRoot) {
   };
 }
 
+/**
+ * Los nombres de archivo que un texto nombra, estén donde estén: `pipeline.js` en `path.join(SCRIPTS, 'pipeline.js')`,
+ * donde la carpeta la pone una variable y la ruta no se puede armar. Con barra y sin extensión se toma como un `.js`.
+ */
+function fileNames(text) {
+  const out = new Set();
+  for (const c of candidates(text)) {
+    const name = c.replace(/\\/g, '/').split('/').filter((p, i, all) => !(/^\.{0,2}$/.test(p) && all.slice(0, i).every((q) => /^\.{0,2}$/.test(q)))).join('/');
+    if (/^[\w@./-]+\.(c?js|mjs|sh|bash|ps1|py|json|ya?ml|md)$/.test(name)) out.add(name);
+    else if (/^[\w@.-]+(\/[\w@.-]+)+$/.test(name)) out.add(`${name}.js`);
+  }
+  return out;
+}
+
+/** Los archivos del repo por su nombre suelto: Map nombre → rutas. */
+function filesByName(repoRoot) {
+  const out = new Map();
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') walk(rel); }
+      else if (out.has(e.name)) out.get(e.name).push(rel);
+      else out.set(e.name, [rel]);
+    }
+  };
+  walk('');
+  return out;
+}
+
 /** Lee un archivo del repo y dice qué nombra y qué carga. `cache` guarda lo leído, compartido entre suites. */
 function makeReader(repoRoot, cache) {
   const resolve = cache.resolve || (cache.resolve = makeResolver(repoRoot));
@@ -179,10 +208,21 @@ const SUITE_FILE = /\.test\.(js|sh)$/;
 /**
  * Los archivos que usa una suite por dentro: lo que ella nombra y, entrando en cada programa, lo que ese programa nombra
  * o carga, sus datos también. No entra en otra suite, y la lista de suites cuenta sólo si la nombra la suite misma. Las
- * carpetas nombradas no cuentan: entre todos los programas las nombran casi todas. null si algo no se deja leer.
+ * carpetas nombradas no cuentan: entre todos los programas las nombran casi todas. Un nombre cuya carpeta no se sabe
+ * cuenta por todos los archivos del repo que terminan así. null si algo no se deja leer, o si no se le ve ningún programa:
+ * no se sabe qué usa.
  */
 function suiteUses(repoRoot, suiteRel, cache = new Map()) {
   const read = makeReader(repoRoot, cache);
+  const byName = cache.byName || (cache.byName = filesByName(repoRoot));
+  const loose = cache.loose || (cache.loose = new Map());
+  const anywhere = (rel) => {
+    if (!loose.has(rel)) {
+      loose.set(rel, [...fileNames(fs.readFileSync(path.join(repoRoot, rel), 'utf8'))]
+        .flatMap((n) => (byName.get(path.posix.basename(n)) || []).filter((f) => f === n || f.endsWith(`/${n}`))));
+    }
+    return loose.get(rel);
+  };
   const uses = new Set([suiteRel]);
   const queue = [suiteRel];
   while (queue.length) {
@@ -190,13 +230,13 @@ function suiteUses(repoRoot, suiteRel, cache = new Map()) {
     const r = read(rel);
     if (r.unreadable) return null;
     const named = r.mentions.filter((m) => m.kind === 'file').map((m) => m.rel);
-    for (const f of [...named, ...r.requires]) {
+    for (const f of [...named, ...r.requires, ...anywhere(rel)]) {
       if (uses.has(f) || (f === SUITES_LIST && rel !== suiteRel)) continue;
       uses.add(f);
       if (CODE.test(f) && !SUITE_FILE.test(f)) queue.push(f);
     }
   }
-  return uses;
+  return [...uses].some((f) => CODE.test(f) && !SUITE_FILE.test(f)) ? uses : null;
 }
 
 function main(argv) {
