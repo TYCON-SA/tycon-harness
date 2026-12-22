@@ -1683,13 +1683,15 @@ process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
 // Lo que pasa en Windows: el tope corta sólo al git lanzado, y un hijo suyo que sigue vivo tiene su salida. Con tubos,
 // en Windows spawnSync esperaría a ese hijo; con la salida a archivos (la rama de Windows de gitSync), vuelve al vencer
 // el tope. El cuelgue sólo se ve en Windows: en macOS y Linux spawnSync vuelve igual. El git de juguete deja su hijo
-// dormido y anota su número para cortarlo al final.
+// dormido y anota su número para cortarlo al final: en el bash de Git, el de Windows (/proc/<n>/winpid), porque el de
+// MSYS que da `$!` puede ser el de otro proceso de Windows.
 function gitConHijoDormido(cuando) {
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
   const pids = path.join(bin, 'pids');
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif ${cuando}; then echo a medias; sleep 60 & echo $! >> "${pids}"; wait; fi\nexec "${real}" "$@"\n`, { mode: 0o755 });
-  require('../../../../scripts/tests/lib/fake-tool.js').windowsShim(path.join(bin, 'git'));
+  const anotar = `p=$!; if [ -r /proc/$p/winpid ]; then cat /proc/$p/winpid >> "${pids}"; else echo $p >> "${pids}"; fi`;
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif ${cuando}; then echo a medias; sleep 60 & ${anotar}; wait; fi\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  windowsShim(path.join(bin, 'git'));
   const limpiar = () => {
     let ps = [];
     try { ps = fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number); } catch { /* no durmió */ }
