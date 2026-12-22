@@ -374,6 +374,21 @@ function sWritableRoots(ctx) {
   return { name: 'writable-roots', ok, detail: ok ? 'el estado del arnés es escribible desde el sandbox' : 'falta la ruta del arnés como ELEMENTO de [sandbox_workspace_write] writable_roots — el pipeline bajo Codex no puede escribir su marker (delta 1 de la ejecución dorada)' };
 }
 
+// Las aprobaciones de ganchos que Codex guarda en config.toml: `[hooks.state."<hooks.json>:<evento>:<i>:<j>"]`. En
+// Windows la ruta lleva `\` y Codex escribe la clave entre comillas simples (la cadena literal de TOML, que no escapa
+// las barras): `[hooks.state.'<CODEX_HOME>\hooks.json:session_start:0:14']`. Se leen las dos formas.
+const HOOKS_STATE_HEADER = /^[ \t]*\[hooks\.state\./gm;
+const HOOKS_STATE_KEY = /\[hooks\.state\.(?:"([^"]+)"|'([^']+)')\]/g;
+/**
+ * ¿La ruta de `hooks.json` de una clave es la de esta máquina? En Windows sin distinguir mayúsculas y con las barras
+ * normalizadas, como el sistema de archivos; en Mac y Linux, el texto exacto.
+ */
+function sameHooksPath(a, b, platform = process.platform) {
+  if (platform !== 'win32') return a === b;
+  const norm = (p) => path.win32.normalize(String(p)).toLowerCase();
+  return norm(a) === norm(b);
+}
+
 function sTrust(ctx) {
   let total = 0;
   const posiciones = new Set();
@@ -399,17 +414,19 @@ function sTrust(ctx) {
   // Posiciones DISTINTAS cubiertas (Set, no contador): dos claves viejas que normalizan a la
   // misma posición inflarían el conteo y darían verde con un hook sin aprobar.
   const cubiertas = new Set();
-  let clavesTotales = 0, clavesParseadas = 0;
-  for (const m of ctx.toml.matchAll(/\[hooks\.state\."([^"]+)"\]/g)) {
-    clavesTotales++;
-    const clave = m[1];
+  // Se cuenta cada encabezado de aprobación, se lea o no su clave: uno que no se puede leer (otras comillas, otro
+  // formato) entra en el total y no en las parseadas, y así da el aviso de abajo y no «0 aprobados».
+  const clavesTotales = (ctx.toml.match(HOOKS_STATE_HEADER) || []).length;
+  let clavesParseadas = 0;
+  for (const m of ctx.toml.matchAll(HOOKS_STATE_KEY)) {
+    const clave = m[1] !== undefined ? m[1] : m[2];
     const idx = clave.lastIndexOf('.json:');
     if (idx < 0) continue;
     const archivo = clave.slice(0, idx + 5);
     const partes = clave.slice(idx + 6).split(':');
     if (partes.length !== 3) continue;
     clavesParseadas++;
-    if (archivo !== hooksPath) continue;
+    if (!sameHooksPath(archivo, hooksPath)) continue;
     const pos = `${norm(partes[0])}:${partes[1]}:${partes[2]}`;
     if (posiciones.has(pos)) cubiertas.add(pos);
   }
@@ -597,7 +614,7 @@ function frenoVivoDeCodex(hooks, { plataforma = process.platform, correr, consol
   return { ok: true, medido: true, consolas: lista };
 }
 
-module.exports = { runParity, collect, buildCtx, codexDeployed, selftest, STALE_MS, reportPath, benchDir: BENCH_DIR, sSkills, sHooks, frenoVivoDeCodex };
+module.exports = { runParity, collect, buildCtx, codexDeployed, selftest, STALE_MS, reportPath, benchDir: BENCH_DIR, sSkills, sHooks, frenoVivoDeCodex, sameHooksPath };
 
 if (require.main === module) {
   // `--report-path`: dónde escribiría el reporte esta máquina, sin medir nada (lo prueba harness-parity.test.sh)
