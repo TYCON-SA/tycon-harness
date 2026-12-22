@@ -204,23 +204,28 @@ function gitConTope(repo, args, topeMs = TOPE_GIT_MS) {
 const segundosDe = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
 
 /**
- * Un git con tope, como `spawnSync` (`stdout` y `stderr` en texto). En Windows la salida va a archivos de una carpeta
- * temporal y no a tubos: el tope corta sólo al lanzador de git, y el git de verdad, su hijo, seguiría con el tubo
- * abierto y `spawnSync` no volvería nunca. Ese git queda vivo hasta que termine solo; la carpeta se borra si Windows la
- * suelta. `input` va por la entrada; sin él, la entrada no se abre. `lanzar` es el `spawnSync` (para las pruebas).
+ * Un git con tope, como `spawnSync` (`stdout` y `stderr` en texto). En Windows la entrada, la salida y los errores van
+ * por archivos de una carpeta temporal y no por tubos: el tope corta sólo al lanzador de git, y el git de verdad, su
+ * hijo, seguiría con un tubo abierto (también el de la entrada, medido con `apply`) y `spawnSync` no volvería nunca. Ese
+ * git queda vivo hasta que termine solo; la carpeta se borra si Windows la suelta. `input` es lo que lee por la entrada;
+ * sin él, la entrada no se abre. `lanzar` es el `spawnSync` (para las pruebas).
  */
 function gitSync(args, { timeout, input, platform = process.platform, lanzar = spawnSync, ...opts } = {}) {
-  const base = { windowsHide: true, encoding: 'utf8', timeout, killSignal: 'SIGKILL', ...opts, ...(input !== undefined ? { input } : {}) };
-  if (platform !== 'win32') return lanzar('git', args, base);
+  const base = { windowsHide: true, encoding: 'utf8', timeout, killSignal: 'SIGKILL', ...opts };
+  if (platform !== 'win32') return lanzar('git', args, { ...base, ...(input !== undefined ? { input } : {}) });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutation-git-'));
+  const fIn = path.join(dir, 'entrada');
   const fOut = path.join(dir, 'salida');
   const fErr = path.join(dir, 'errores');
+  if (input !== undefined) fs.writeFileSync(fIn, input);
+  const fdIn = input !== undefined ? fs.openSync(fIn, 'r') : null;
   const fdOut = fs.openSync(fOut, 'w');
   const fdErr = fs.openSync(fErr, 'w');
   let r;
   try {
-    r = lanzar('git', args, { ...base, stdio: [input !== undefined ? 'pipe' : 'ignore', fdOut, fdErr] });
+    r = lanzar('git', args, { ...base, stdio: [fdIn === null ? 'ignore' : fdIn, fdOut, fdErr] });
   } finally {
+    if (fdIn !== null) fs.closeSync(fdIn);
     fs.closeSync(fdOut);
     fs.closeSync(fdErr);
   }

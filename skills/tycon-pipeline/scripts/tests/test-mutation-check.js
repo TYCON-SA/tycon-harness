@@ -1718,10 +1718,11 @@ process.stdout.write(JSON.stringify({ codigo: r.error && r.error.code, salida: r
 
 // En macOS y Linux spawnSync vuelve al tope aunque un hijo tenga los tubos: la prueba de arriba sólo mide el cuelgue
 // en la CI de Windows. Ésta mide en cualquier sistema que la rama de Windows no le da tubos a git.
-test('GitSync_Windows_SalidaAArchivosNoATubos — la salida y los errores van a archivos, la entrada sólo con input', () => {
+test('GitSync_Windows_SalidaAArchivosNoATubos — la entrada, la salida y los errores van por archivos', () => {
   const llamadas = [];
   const lanzar = (cmd, args, o) => {
-    llamadas.push({ cmd, args, stdio: o.stdio, input: o.input, timeout: o.timeout });
+    const entrada = typeof o.stdio[0] === 'number' ? fs.readFileSync(o.stdio[0], 'utf8') : undefined;
+    llamadas.push({ cmd, args, stdio: o.stdio, input: o.input, entrada, timeout: o.timeout });
     if (typeof o.stdio[1] === 'number') fs.writeSync(o.stdio[1], 'lo leído');
     if (typeof o.stdio[2] === 'number') fs.writeSync(o.stdio[2], 'un aviso');
     return { status: 0, signal: null, stdout: null, stderr: null };
@@ -1734,8 +1735,9 @@ test('GitSync_Windows_SalidaAArchivosNoATubos — la salida y los errores van a 
   assert.equal(llamadas[0].timeout, 1500);
   assert.deepEqual([r.stdout, r.stderr, r.status], ['lo leído', 'un aviso', 0]);
   checker.gitSync(['apply', '-'], { timeout: 1500, platform: 'win32', lanzar, input: 'parche' });
-  assert.equal(llamadas[1].stdio[0], 'pipe', 'con input, la entrada es un tubo');
-  assert.equal(llamadas[1].input, 'parche');
+  assert.equal(typeof llamadas[1].stdio[0], 'number', 'con input, la entrada también desde un archivo: un tubo de entrada también colgaba');
+  assert.equal(llamadas[1].entrada, 'parche', 'el archivo de entrada trae el input');
+  assert.equal(llamadas[1].input, undefined, 'sin input por tubo');
   // fuera de Windows, tubos como siempre
   checker.gitSync(['status'], { timeout: 1500, platform: 'linux', lanzar: (c, a, o) => { llamadas.push({ stdio: o.stdio }); return { status: 0 }; } });
   assert.equal(llamadas[2].stdio, undefined);

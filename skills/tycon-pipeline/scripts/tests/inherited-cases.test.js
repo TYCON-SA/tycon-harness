@@ -226,6 +226,8 @@ test('@story-8.329 @ac-7 T9 InheritedCases_BaseCouldNotRun_NotMeasured', () => {
   // el npx de la base sale sin dejar el reporte
   const bin = tmp('hc-bin-');
   fs.writeFileSync(path.join(bin, 'npx'), '#!/usr/bin/env bash\necho "Cannot find module jest-environment-jsdom" >&2\nexit 1\n'); fs.chmodSync(path.join(bin, 'npx'), 0o755);
+  // en Windows, con su .exe al lado: sin él la búsqueda de Windows lo saltea y corre el npx de verdad
+  windowsShim(path.join(bin, 'npx'));
   const r = resultados({ 'jest.json': jestJson([{ file: path.join(d, 'a.test.js'), casos: [{ name: 'uno', status: 'failed' }] }]) });
   const { exit, resultado } = conPath(bin, () => H.apply(d, r, { runner: 'jest' }));
   assert.equal(exit, 1);
