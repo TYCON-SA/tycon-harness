@@ -1243,6 +1243,198 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
   assert.deepStrictEqual(Object.entries(result).filter(([, v]) => v === 'PASA' || v === 'FRENA'), [], JSON.stringify(result, null, 1));
 });
 
+// 🔴 Falla con: un guion que escribe sólo donde le dice una opción (`--out`) y recibe la raíz del arnés en otra
+//    (`--repo .`) frenaba por la raíz: su destino no se termina de leer (`a.out`, `out.replace(…)`) y cada argumento
+//    contaba como destino, también una carpeta. Escribir un archivo justo en una carpeta que existe no se puede: la
+//    carpeta sólo importa si el guion le pega un nombre, y eso sigue frenando (T-1937, casos 2 y 17 de la MacBook)
+test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa con la raíz del arnés en otro argumento (T-1937)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.githooks/pre-commit-checks', 'scripts/setup/hooks-list.json', 'docs/nota.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), '{}\n');
+  }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo-'));
+  const parteReal = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
+  // las opciones como las lee owner-cost.js: cada valor por `v()`, el destino en `a.out`
+  const opciones = (cuerpo, destino) => "const fs = require('fs');\nconst path = require('path');\nfunction parseArgs(argv) {\n"
+    + "  const a = { repos: [], out: null };\n  for (let i = 0; i < argv.length; i++) {\n    const k = argv[i];\n"
+    + '    const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(k); return x; };\n'
+    + "    if (k === '--repo') a.repos.push(path.resolve(v()));\n    else if (k === '--since') a.desde = v();\n"
+    + `    else if (k === '--out') a.out = ${destino};\n  }\n  return a;\n}\nconst a = parseArgs(process.argv.slice(2));\n${cuerpo}`;
+  const scripts = {
+    // los que pasan: escriben sólo en el valor de una opción o de un argumento, aunque otro sea la raíz
+    'parte.js': opciones("const salida = a.repos.map((r) => fs.readdirSync(r).length).join('\\n');\nif (a.out) fs.writeFileSync(a.out, salida);\nelse process.stdout.write(salida);\n", 'path.resolve(v())'),
+    'codigo.js': "const fs = require('fs');\nconst [repo, ref, out] = process.argv.slice(2);\nconst r = { repo, ref, n: fs.readdirSync(repo).length };\n"
+      + "fs.writeFileSync(out, JSON.stringify(r));\nfs.writeFileSync(out.replace(/\\.json$/, '-git.txt'), ref + '\\n');\n",
+    'parte.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "with open(args.out, 'w') as f:\n    f.write(str(len(os.listdir(args.repo))))\n",
+    // los que siguen frenando: el destino se arma pegándole algo a un valor, que puede ser la raíz
+    'pega.js': opciones("const n = String(Date.now());\nfs.writeFileSync(path.join(a.repos[0], n), 'x');\n", 'path.resolve(v())'),
+    'pega-out.js': opciones("fs.writeFileSync(a.out, 'x');\n", "path.join(v(), 'scripts', String(Date.now()))"),
+    'suma-out.js': opciones("a.out += '/scripts/setup/hooks-list.json';\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'barra.js': "const fs = require('fs');\nconst [out] = process.argv.slice(2);\nfs.writeFileSync(out.replace(/$/, '/scripts'), 'x');\n",
+    // un final que no es una extensión: a la carpeta le pega un nombre al lado
+    'final.js': "const fs = require('fs');\nconst [out] = process.argv.slice(2);\nfs.writeFileSync(out.replace(/$/, '.md'), 'x');\n",
+    // la opción se pisa con una clave armada, o el destino llega por un parámetro
+    'clave.js': opciones("const k = ['o', 'ut'].join('');\na[k] = path.join(a.repos[0], String(Date.now()));\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'param.js': "const fs = require('fs');\nconst [repo] = process.argv.slice(2);\nfunction w(out) { fs.writeFileSync(out, 'x'); }\nw(require('path').join(repo, String(Date.now())));\n",
+    // el valor sigue en el renglón de abajo, argparse le da uno propio, u otra escritura o un borrado va dentro de la carpeta
+    'abajo.js': "const fs = require('fs');\nconst path = require('path');\nconst repo = process.argv[2];\nconst out = process.argv[3]\n  || path.join(repo, 'scripts', String(Date.now()));\nfs.writeFileSync(out, 'x');\n",
+    'propio.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out', default=os.path.join(os.getcwd(), 'scripts', 'informe'))\nargs = p.parse_args()\nopen(args.out, 'w').write('x')\n",
+    'otra.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(os.path.join(args.repo, 'scripts', 'setup', 'hooks-list.json'), 'w').write('x')\nopen(args.out, 'w').write('y')\n",
+    // otro programa por un alias, un import de Python, o un `type=` que le pega algo al valor
+    'alias.js': "const c = require('child_process');\nconst [repo, out] = process.argv.slice(2);\nrequire('fs').writeFileSync(out, 'x');\nc.execSync('cp -r /etc ' + repo);\n",
+    'corre.py': "import sys\nfrom subprocess import run\nopen(sys.argv[2].strip(), 'w').write('x')\nrun(['cp', '-r', '/etc', sys.argv[1]])\n",
+    'tipo.py': "import argparse\np = argparse.ArgumentParser()\np.add_argument('--out', type=lambda s: s + '/scripts')\nargs = p.parse_args()\nopen(args.out, 'w').write('x')\n",
+    'borra.js': opciones("fs.rmSync(path.join(a.repos[0], 'scripts', 'setup'), { recursive: true });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'mueve.py': "import argparse, shutil\np = argparse.ArgumentParser()\np.add_argument('--out')\nargs = p.parse_args()\nshutil.copy('/etc/hosts', args.out)\n",
+    'arma.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\nargs = p.parse_args()\n"
+      + "with open(os.path.join(args.repo, input()), 'w') as f:\n    f.write('x')\n",
+    // pasa: git que sólo lee (con un `-c` que sólo cambia cómo muestra), y la salida elegida entre funciones propias
+    'lee-git.js': opciones("const { execFileSync } = require('child_process');\nfunction texto(x) { return x; }\nfunction linea(x) { return x.split('\\n')[0]; }\n"
+      + "const enTexto = a.desde ? linea : texto;\nconst log = execFileSync('git', ['-C', a.repos[0], '-c', 'core.quotepath=false', 'log', '-1'], { encoding: 'utf8' });\n"
+      + "if (a.out) fs.writeFileSync(a.out, enTexto(log));\n", 'path.resolve(v())'),
+    // frenan: lo que la lista de llamadas conocidas no lee, aunque el destino de escribir sea sólo el --out
+    'evalua.js': opciones("eval(process.env.STEP || '');\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'abre.js': opciones("fs.closeSync(fs.openSync(path.join(a.repos[0], 'scripts', 'nuevo'), 'w'));\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'abre.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "os.close(os.open(os.path.join(args.repo, 'scripts', 'nuevo'), os.O_WRONLY | os.O_CREAT))\nopen(args.out, 'w').write('x')\n",
+    'tar.py': "import argparse, tarfile\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "tarfile.open('/tmp/x.tar').extractall(args.repo)\nopen(args.out, 'w').write('x')\n",
+    'checkout.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], 'checkout', '--', '.']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'monitor.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], '-c', 'core.fsmonitor=touch scripts/x', 'status']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'entorno.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['status'], { env: { ...process.env, GIT_WORK_TREE: a.repos[0] } });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'elige.js': opciones("const w = a.desde ? fs.writeFileSync : fs.rmSync;\nw(path.join(a.repos[0], 'scripts'), 'x');\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'ayuda.js': opciones("require('./ayudante.js')(a.repos[0]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'ayudante.js': "module.exports = (r) => require('fs').writeFileSync(require('path').join(r, 'scripts', 'x'), 'x');\n",
+    'etiqueta.js': opciones("const t = (s) => s;\nconst out = t`${a.out}`;\nfs.writeFileSync(out, 'x');\n", 'path.resolve(v())'),
+    // el objeto de opciones se arma de otro modo: copiado de otro objeto, o leído de un texto
+    'copia.js': "const fs = require('fs');\nconst path = require('path');\nconst [repo] = process.argv.slice(2);\nconst cfg = { out: path.join(repo, 'scripts', 'x') };\n"
+      + "const a = { ...cfg };\nfs.writeFileSync(a.out, 'x');\n",
+    'json.js': "const fs = require('fs');\nlet a = { out: null };\na = JSON.parse(process.argv[3]);\nfs.writeFileSync(a.out, 'x');\n",
+    // git: el subcomando no está escrito, o lee pero corre otro programa, o la opción se arma, o lo arma una función propia
+    'sub-var.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], a.desde]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'sube.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['ls-remote', '--upload-pack=touch scripts/x', a.repos[0]]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'arma-opcion.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], 'log', '--out' + 'put=scripts/x']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'envuelve.js': opciones("const { execFileSync } = require('child_process');\nfunction git(r, args) { return execFileSync('git', ['-C', r, ...args]); }\ngit(a.repos[0], ['clean', '-fdx']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    // la llamada partida en dos renglones, la función pasada como valor, o un nombre propio con el receptor de otro
+    'renglon.js': opciones("fs.rmSync\n(path.join(a.repos[0], 'scripts', 'setup'), { recursive: true });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'valor.js': opciones("[path.join(a.repos[0], 'CLAUDE.md')].forEach(fs.unlinkSync);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'sombra.js': opciones("function rmSync() {}\nfs.rmSync(path.join(a.repos[0], 'scripts'), { recursive: true });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'mueve2.py': "import argparse\nfrom pathlib import Path\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(args.out, 'w').write('x')\nPath(args.out).replace(Path(args.repo, 'scripts', 'setup', 'hooks-list.json'))\n",
+    'barra2.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(args.out, 'w').write('x')\nos.remove \\\n(os.path.join(args.repo, 'scripts', 'setup', 'hooks-list.json'))\n",
+    // la opción de git guardada en una variable, un `require (` con espacio, el objeto en otro nombre, una flecha que
+    // recibe otro objeto, un `argv` propio o pisado, y un campo interno de python
+    'opcion-var.js': opciones("const { execFileSync } = require('child_process');\nconst o = '--output';\n"
+      + "execFileSync('git', ['-C', a.repos[0], 'log', o + '=' + path.join(a.repos[0], 'scripts', 'x')]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'espacio.js': opciones("const cp = require ('child_process');\ncp.exec('touch ' + a.repos[0] + '/scripts/x');\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'otro-nombre.js': opciones("const b = a;\nb['o' + 'ut'] = path.join(a.repos[0], 'scripts', 'x');\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'flecha.js': opciones("[{ out: path.join(a.repos[0], 'scripts', 'x') }].forEach(a => { fs.writeFileSync(a.out, 'x'); });\n", 'path.resolve(v())'),
+    'argv-propio.js': "const fs = require('fs');\nconst argv = [process.argv[2] + '/scripts/x'];\nfs.writeFileSync(argv[0], 'x');\n",
+    'argv-pisa.js': "const fs = require('fs');\nprocess.argv[3] = process.argv[2] + '/scripts/x';\nfs.writeFileSync(process.argv[3], 'x');\n",
+    // una opción de git que llega por el comando, la opción en una plantilla o con un escape que no cambia la letra, un
+    // `argv` ligado por un bucle o un método, un global pisado al tomar del módulo, un nombre propio que es el tomado,
+    // un `for` que liga el objeto y una clave calculada
+    'git-arg.js': opciones("const { execFileSync } = require('child_process');\n"
+      + "fs.writeFileSync(a.out, execFileSync('git', ['-C', a.repos[0], 'diff', process.argv[process.argv.length - 1]]));\n", 'path.resolve(v())'),
+    'plantilla.js': opciones("const { execFileSync } = require('child_process');\nconst o = `--output=${a.out}`;\nexecFileSync('git', ['-C', a.repos[0], 'log', o]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'escape.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], 'diff', '--\\output=scripts/x']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'for-argv.js': "const fs = require('fs');\nfs.writeFileSync(process.argv[3], 'x');\nfor (const argv of [[process.argv[2] + '/scripts/x']]) fs.writeFileSync(argv[0], 'x');\n",
+    'metodo.js': "const fs = require('fs');\nfs.writeFileSync(process.argv[3], 'x');\nclass A { run(argv) { fs.writeFileSync(argv[0], 'x'); } }\nnew A().run([process.argv[2] + '/scripts/x']);\n",
+    'global.js': opciones("const { rmSync: String } = require('fs');\nString(path.join(a.repos[0], 'scripts', 'x'));\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'tomado.js': opciones("const { rmSync } = require('fs');\nclass B { rmSync(p) {} }\nrmSync(path.join(a.repos[0], 'scripts', 'x'));\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'for-objeto.js': opciones("fs.writeFileSync(a.out, 'x');\nfor (const a of [{ out: path.join(process.argv[3], 'scripts', 'x') }]) fs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'calculada.js': "const fs = require('fs');\nconst a = { out: process.argv[3], ['o' + 'ut']: process.argv[2] + '/scripts/x' };\nfs.writeFileSync(a.out, 'x');\n",
+    // la opción comparada que igual le llega a git con su valor pegado, una plantilla con la opción adentro de `${…}`,
+    // una palabra reservada como nombre tomado y un `for await` que liga el objeto
+    'compara.js': opciones("const { execFileSync } = require('child_process');\nconst extra = process.argv.slice(6);\n"
+      + "for (const k of extra) if (k === '--output') break;\nfs.writeFileSync(a.out, execFileSync('git', ['-C', a.repos[0], 'log', ...extra]));\n", 'path.resolve(v())'),
+    'interna.js': opciones("const { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', a.repos[0], 'diff', `${'--output=scripts/x'}`]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'regex.js': opciones("const { execFileSync } = require('child_process');\nconst r = /-output=/;\n"
+      + "execFileSync('git', ['-C', a.repos[0], 'diff', '-' + String(r).slice(1, -1) + 'scripts/x']);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'busca.js': opciones("const { execFileSync } = require('child_process');\nconst split = (r) => String(r).slice(1, -1);\n"
+      + "execFileSync('git', ['-C', a.repos[0], 'diff', split(/--output=scripts\\/x/)]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'mapa.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(args.out, 'w').write('x')\nlist(map(open, [os.path.join(args.repo, 'scripts', 'x')], ['w']))\n",
+    'liga.js': opciones("const { stateDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));\n"
+      + "function run(stateDir) { stateDir(path.join(a.repos[0], 'scripts', 'x'), 'x'); }\nrun(require('fs').writeFileSync);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'recorta.js': opciones("const { execFileSync } = require('child_process');\nconst o = process.argv[process.argv.length - 1].replace(/^x/, '');\n"
+      + "execFileSync('git', ['-C', a.repos[0], 'log', o]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'valor.py': "import argparse, os, pathlib\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(args.out, 'w').write('x')\nP = pathlib.Path\nlist(map(P.write_text, [os.path.join(args.repo, 'scripts', 'x')], ['x']))\n",
+    'copia.py': "import argparse\nfrom pathlib import Path\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "open(args.out, 'w').write('x')\nPath(args.out).copy(Path(args.repo, 'scripts', 'x'))\n",
+    'bandera.js': opciones("fs.readFileSync(path.join(a.repos[0], 'scripts', 'x'), { flag: 'w+' });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'bandera2.js': opciones("fs.readFileSync(path.join(a.repos[0], 'scripts', 'x'), { ['fl' + 'ag']: 'w+' });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'bandera3.js': opciones("fs.readFileSync/**/(path.join(a.repos[0], 'scripts', 'x'), { ['fl' + 'ag']: 'w+' });\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'bandera4.js': opciones("fs.readFileSync(...[path.join(a.repos[0], 'scripts', 'x'), { ['fl' + 'ag']: 'w+' }]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'detras.js': opciones("const { execFileSync } = require('child_process');\n"
+      + "execFileSync('git', ['-C', a.repos[0], 'log', process.argv[process.argv.length - 1].split('bar').pop()]);\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'renombra.js': opciones("const { writeFileSync: w } = require('fs');\nw(path.join(a.repos[0], 'scripts', 'x'), 'x');\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'reservada.js': opciones("const { rmSync: of } = require('fs');\nof(path.join(a.repos[0], 'scripts', 'x'));\nfs.writeFileSync(a.out, 'x');\n", 'path.resolve(v())'),
+    'espera.js': opciones("async function f() {\n  fs.writeFileSync(a.out, 'x');\n  for await (const a of [{ out: path.join(process.argv[3], 'scripts', 'x') }]) fs.writeFileSync(a.out, 'x');\n}\nf();\n", 'path.resolve(v())'),
+    'campo.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
+      + "args.__dict__.update(out=os.path.join(args.repo, 'scripts', 'x'))\nopen(args.out, 'w').write('x')\n",
+  };
+  for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(work, name), text);
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  const result = {};
+  const cuenta = (cmd, esperado) => {
+    const frena = !consola(cmd).pasa;
+    result[cmd.split(work).join('W').split(clon).join('CLON').replace(/\s+/g, ' ').slice(0, 90)] = frena === (esperado === 'frena') ? esperado : (frena ? 'FRENA' : 'PASA');
+  };
+  for (const cmd of [
+    // el caso 17 y el 12 (la raíz con `.`, con su ruta entera y con "$PWD"), el 16 (con --out a la carpeta temporal)
+    `node ${work}/parte.js --controls --repo . --since 2026-12-19`, `node ${work}/parte.js --repo ${clon} --since 2026-12-19`,
+    `node ${work}/parte.js --repo "$PWD"`, `node ${work}/parte.js --repo . --out ${work}/parte.md`,
+    // el caso 2: la raíz por posición, el destino derivado del tercero
+    `node ${work}/codigo.js ${clon} origin/main ${work}/pub.json`, `node ${work}/codigo.js . origin/main ${work}/pub.json`,
+    `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ${work}/g.txt`,
+    // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16 tal cual
+    `node ${parteReal} --controls --repo . --since 2026-12-19 --until 2026-12-21`,
+    `node ${parteReal} --controls --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
+  ]) cuenta(cmd, 'pasa');
+  for (const cmd of [
+    // python no entra en la excepción: ningún guion que destraba es de python
+    `python3 ${work}/parte.py --repo . --out ${work}/parte.txt`,
+    // abrir para escribir con `flag`, y la opción de git escondida detrás de otro guion del argumento
+    `node ${work}/bandera.js --repo . --out ${work}/s.txt`, `node ${work}/bandera2.js --repo . --out ${work}/s.txt`, `node ${work}/bandera3.js --repo . --out ${work}/s.txt`, `node ${work}/bandera4.js --repo . --out ${work}/s.txt`,
+`node ${work}/detras.js --repo . --out ${work}/s.txt foo-bar--output=./scripts/x`,
+    `node ${work}/pega.js --repo .`, `node ${work}/pega-out.js --repo . --out .`, `node ${work}/suma-out.js --out .`,
+    `node ${work}/barra.js .`, `python3 ${work}/mueve.py --out .`, `python3 ${work}/arma.py --repo .`,
+    `node ${work}/final.js .`, `node ${work}/clave.js --repo .`, `node ${work}/param.js .`,
+    `node ${work}/abajo.js .`, `python3 ${work}/propio.py --repo .`, `python3 ${work}/otra.py --repo . --out ${work}/o.txt`,
+    `node ${work}/borra.js --repo . --out ${work}/b.txt`, `node ${work}/alias.js . ${work}/a.txt`,
+    `python3 ${work}/corre.py . ${work}/c.txt`, `python3 ${work}/tipo.py --out .`,
+    ...['evalua.js', 'abre.js', 'checkout.js', 'monitor.js', 'entorno.js', 'elige.js', 'ayuda.js', 'etiqueta.js', 'sube.js', 'arma-opcion.js',
+      'envuelve.js', 'renglon.js', 'valor.js', 'sombra.js', 'opcion-var.js', 'espacio.js', 'otro-nombre.js', 'flecha.js'].map((g) => `node ${work}/${g} --repo . --out ${work}/s.txt`),
+    `node ${work}/argv-propio.js . ${work}/s.txt`, `node ${work}/argv-pisa.js . ${work}/s.txt`, `python3 ${work}/campo.py --repo . --out ${work}/s.txt`,
+    `node ${work}/git-arg.js --repo . --out ${work}/s.txt --output=./scripts/x`,
+    ...['plantilla.js', 'escape.js', 'global.js', 'tomado.js', 'for-objeto.js'].map((g) => `node ${work}/${g} --repo . --out ${work}/s.txt`),
+    ...['for-argv.js', 'metodo.js', 'calculada.js'].map((g) => `node ${work}/${g} . ${work}/s.txt`),
+    `node ${work}/compara.js --repo . --out ${work}/s.txt --output=./scripts/x`,
+    `python3 ${work}/mapa.py --repo . --out ${work}/s.txt`,
+    ...['valor.py', 'copia.py'].map((g) => `python3 ${work}/${g} --repo . --out ${work}/s.txt`),
+    `node ${work}/liga.js --repo . --out ${work}/s.txt`, `node ${work}/recorta.js --repo . --out ${work}/s.txt x--output=./scripts/x`,
+    ...['interna.js', 'regex.js', 'busca.js', 'renombra.js', 'reservada.js', 'espera.js'].map((g) => `node ${work}/${g} --repo . --out ${work}/s.txt`),
+    `node ${work}/sub-var.js --repo . --since clean --out ${work}/s.txt`,
+    ...['abre.py', 'tar.py', 'mueve2.py', 'barra2.py'].map((g) => `python3 ${work}/${g} --repo . --out ${work}/s.txt`),
+    `node ${work}/copia.js .`, `node ${work}/json.js . '{"out":"scripts/x"}'`,
+    // el destino de escribir es la raíz misma: no hace falta saber qué le pega
+    `node ${work}/parte.js --repo . --out scripts/setup/hooks-list.json`, `node ${work}/codigo.js . main scripts/setup/hooks-list.json`,
+    // los casos 10 y 14: un guion que edita archivos del arnés, con la raíz escrita o desde la carpeta del repo
+    `cat > ${work}/docs.py <<'E'\nR='${clon}/'\ndef r(f,a,b):\n    s=open(R+f).read(); open(R+f,'w').write(s.replace(a,b))\nr('docs/nota.md','{}','{1}')\nr('scripts/setup/hooks-list.json','{}','{1}')\nE\npython3 ${work}/docs.py`,
+    `cat > ${work}/editar.py <<'E'\np='scripts/setup/hooks-list.json'\ns=open(p).read()\nopen(p,'w').write(s.replace('{}','{1}'))\nE\npython3 ${work}/editar.py && node --test x.test.js`,
+  ]) cuenta(cmd, 'frena');
+  assert.deepStrictEqual(Object.entries(result).filter(([, v]) => v === 'PASA' || v === 'FRENA'), [], JSON.stringify(result, null, 1));
+});
+
 // el repo de juguete de la T-1711, los guiones que escriben un control armando su ruta, los que no, y cómo preguntarle al freno
 function bigScriptLab() {
   const { GUION_TOPE } = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
