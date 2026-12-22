@@ -33,6 +33,9 @@ cp -R "$RAIZ/scripts/lib" "$ARBOL/scripts/lib"
 printf '# de juguete\n9.9.9\n' > "$ARBOL/engram-version"
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"; chmod +x "$T/bin/engram"
 ln -s "$(command -v node)" "$T/bin/node"
+# Windows: el chequeo de pwsh busca node.exe; un `node` sin extensión lo corre bash, pero no Windows
+EN_WINDOWS=""; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
+[ -n "$EN_WINDOWS" ] && cp "$(command -v node)" "$T/bin/node.exe"
 # El chequeo de bash pide python3. Se le da el de la máquina, o `python` si no hay un python3 que arranque (la máquina de
 # Windows de GitHub), con un lanzador y no con `ln -s`: en el bash de Git el enlace es una copia del .exe, que sin sus
 # DLL no arranca y el chequeo calla.
@@ -179,6 +182,8 @@ fi
 if command -v pwsh >/dev/null 2>&1; then
   : > "$T/b7.log"; alarma "$T/h9"; mkdir -p "$T/h9/.tycon/node/current/bin"
   ln -s "$(command -v node)" "$T/h9/.tycon/node/current/bin/node"
+  # en Windows el Node propio del arnés vive en current/node.exe, que es donde lo busca el chequeo de pwsh
+  [ -n "$EN_WINDOWS" ] && cp "$(command -v node)" "$T/h9/.tycon/node/current/node.exe"
   SAL="$(env -i HOME="$T/h9" USERPROFILE="$(native_path "$T/h9")" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
   if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
      && ! grep 'go install' "$T/b7.log" >/dev/null; then
