@@ -312,20 +312,6 @@ controles subieron de 29 a 32 sin que nadie contara. Un techo sólo baja: el ped
 del dueño. En la lista de techos hay un renglón en blanco entre contador y contador, para que dos pedidos que bajan
 contadores distintos no choquen. Límite: ve copias iguales, no código parecido. Red: `scripts/tests/growth-census.test.js`.
 
-## scripts/ci/control-size.js
-
-_(scripts/ci/control-size.js + el paso `control-size` de scripts/ci/public-ci.sh)_
-
-¿Qué control creció de más? Lista los controles del arnés del más grande al más chico, con sus letras, cuántos
-subcomandos leen de sus argumentos y cuántos archivos los nombran. Avisa cuando uno pasa las 90.000 letras, y cuando
-`marker.js`, `pipeline.js` o el freno de guiones cargan más módulos de los que ese freno recorre. Por qué: un control
-muy grande cuesta demostrar que anda solo y junto a los demás, y deja ciego al freno de guiones. El freno tiene dos
-cortes, que el guion lee de su texto, nunca copiados. Desde el módulo 21 de cada cuenta del comando (los del arnés y los
-demás llevan cuentas aparte), el módulo no entra. Lo que cargan los módulos del nivel 2 no se mira. Si el texto cambia y
-no los encuentra, lo dice («no medido»). La cuenta es por comando: con dos de estos archivos en el mismo comando, el tope
-llega antes. 🔴 **Avisa y nunca frena**: un aviso nuevo se mide antes de volverlo freno. La CI pública lo corre en cada
-pedido y avisa sólo por lo que el pedido toca; si no puede medir, también lo dice como aviso. A mano, sin argumentos,
-lista todo. Red: `scripts/tests/control-size.test.js` y `scripts/tests/public-ci.test.sh`.
 
 ## skills/tycon-pipeline/scripts/lib/models.js — el modelo de cada trabajo del pipeline
 
