@@ -3322,8 +3322,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/prod-guard-false-stops.test.js",
+      "ruta": "tests/prod-guard-false-stops.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p4.test.js",
       "requiere": []
     },
     {
@@ -5321,6 +5340,12 @@
       "requiere": []
     },
     {
+      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-forms.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las firmas de trámite (scripts/lib/automatic-signing.js): lo que el perfil pone en approvals.delegated_signing lo da el arnés solo, sin ventana ni coordinadora, después del control previo del guion; la constancia dice vía automatic y firmante el arnés; owner_only, el nivel 3 y la designación nunca salen solos.",
       "raiz": "arnes",
       "ruta": "tests/automatic-signing.test.js",
@@ -6274,12 +6299,6 @@
       "requiere": []
     },
     {
-      "__nota": "las sondas de Cursor (scripts/tools/cursor-probes.js): con un Cursor de mentira, la forma de la evidencia, el cuelgue y el error, y que de ~/.cursor/projects sólo se borre lo de la carpeta temporal. Todo en el temporal: nunca toca el Cursor real.",
-      "raiz": "arnes",
-      "ruta": "tests/cursor-probes.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "el informe del aplicador no le manda a un juez viejo hooks con prefijos que no entiende (TYCON_REPORT_HOOK_PREFIXES); el lector y la salud de la 2026.10.20.52 (de git) aceptan el informe nuevo; el arranque corre la salud si la última no la corrió esta versión.",
       "raiz": "arnes",
       "ruta": "tests/old-judge-report.test.js",
@@ -6752,12 +6771,6 @@
       "__nota": "Parte 2 de 2 de tests/installer-shared-pieces.test.sh (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh). story 8.13, tanda D (T36): las tres piezas que comparten el instalador y harness.js (cleanupPeriodDays, la variable de env y los comandos de barra) — el módulo deja el mismo settings.json byte a byte que el instalador corrido suelto, y el instalador las saltea sólo cuando harness.js ya las hizo.",
       "raiz": "arnes",
       "ruta": "tests/installer-shared-pieces.p2.test.sh",
-      "requiere": []
-    },
-    {
-      "__nota": "story 8.18, tramo 0 (T2, T3, T5, T6, T9): scripts/tools/union-check.js, la herramienta que mira si el repo unido (el arnés con agent-skills adentro) es lo que dice ser. Dos repos de juguete sin historia común, unidos con los pasos de la unión real: todas las puntas son ancestros y una historia reescrita sale 1 (history); el árbol es la unión exacta y un archivo de más, cambiado o faltante sale 1 con su nombre (tree); las dos partes del pre-commit son los originales byte a byte y el despachador es el texto del exportador; la guía rescatada y su cita (papers); y ningún archivo en dos ramas de carril, salvo los compartidos (lanes). Y sobre la unión de verdad, con los commits de fixtures/union-commits.json: en un clon sin esa historia esa parte sale NO MEDIDA.",
-      "raiz": "arnes",
-      "ruta": "tests/union-check.test.js",
       "requiere": []
     },
     {
@@ -7241,6 +7254,12 @@
       "__nota": "T-1109/T-1074: los ayudantes de rutas para Windows de las pruebas. tests/lib/shell-path.js pone con / la ruta C:\\ dentro del texto de un comando (bash lee cada \\ sin comillas como escape) y tests/lib/native-path.sh da la forma que lee node de una ruta de bash (/tmp, /c/). Fuera de Windows no cambian nada. Lanza un bash por caso.",
       "raiz": "arnes",
       "ruta": "tests/shell-path.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Épica 11 (rojas de Windows, causas 1 y 4): una prueba compara rutas, no textos. tests/lib/path-forms.js lleva cada forma de una ruta de Windows (C:\\, C:/, C:\\\\ de un JSON, /c/ del bash de Git, otra caja) a una sola, y native-path.sh trae sus pares de bash (slash_text, has_path). Las ramas de Windows se miden desde cualquier máquina con la plataforma como argumento, y en bash con uname y cygpath de juguete. Lanza un bash por caso.",
+      "raiz": "arnes",
+      "ruta": "tests/test-path-forms.test.js",
       "requiere": []
     },
     {
@@ -7979,12 +7998,6 @@
       "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
       "raiz": "arnes",
       "ruta": "tests/run-report.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
-      "raiz": "arnes",
-      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {
