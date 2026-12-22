@@ -618,7 +618,7 @@ const COMENTARIO = '"Cerrado: lo reemplaza el pedido nuevo."';
 // 🔴 Falla con: `--delete-branch` quitado de lo que lee la regla de borrar, sin otra forma de ver el borrado.
 test('8.113 T5 BorrarRama_AceptadoPorDuda_Frena', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   // T-411 (4/12): `--json state` ya no nombra la carpeta del estado (con el nombre común `state`, el freno exige
   // `.tycon/state`). El caso real y su forma corta dejan de frenar por duda; lo que nombra la ruta del estado sigue
   for (const c of [
@@ -656,7 +656,7 @@ test('8.113 T5 BorrarRama_AceptadoPorDuda_Frena', () => {
 //    palabra de comando o a un comentario.
 test('8.113 T6 BorrarRama_Variantes_SiguenComoHoy', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `rsync -a --delete x/ ${E}/`,
     `rsync --delete-after x/ ${E}/`,
@@ -689,7 +689,7 @@ test('8.113 T6 BorrarRama_Variantes_SiguenComoHoy', () => {
 // 🔴 Falla con: un borrado real tapado por el `gh pr close --delete-branch` de otro tramo, o escondido adentro del suyo.
 test('8.113 T7 BorrarRama_BorradoRealDelMarcador_Frena', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `gh pr close 1 --delete-branch && rm -rf ${E}/active`,
     `gh pr close 1 --delete-branch && \\rm ~/.tycon/state/active/${SID}.json`,
@@ -720,7 +720,7 @@ test('8.113 T7 BorrarRama_BorradoRealDelMarcador_Frena', () => {
 //    nombre suelto de la carpeta del estado contado contra un `git checkout` cuyas rutas no la nombran.
 test('BorrarEstado_PalabraSuelta_NoAbreLaRegla', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `node mockup.js render --data - <<'JSON'\n{"state": "abierto", "summary": "la deuda del cliente"}\nJSON`,
     `find ${E} -maxdepth 1 -name '*.log' -exec wc -l {} \\;`,
@@ -754,18 +754,18 @@ test('BorrarEstado_PalabraSuelta_NoAbreLaRegla', () => {
 // 🔴 Falla con: el freno del registro mirado antes que el del estado, que le quita a `rm -rf <estado>` su cartel de siempre.
 test('BorrarRegistroDeAprobaciones_SuCartel_ElEstadoEnteroElDelEstado', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   fs.mkdirSync(path.join(E, 'owner-approvals', 'usadas'), { recursive: true });
   fs.writeFileSync(path.join(E, 'owner-approvals', 'usadas', 'abc'), '{}');
   const REGISTRO = /registro de las aprobaciones de la persona no se toca a mano/;
-  for (const c of [`rm -rf ${E}/owner-approvals`, `rm ${E}/owner-approvals/usadas/abc`, `mv ${E}/owner-approvals ${h.home}/guardado`,
+  for (const c of [`rm -rf ${E}/owner-approvals`, `rm ${E}/owner-approvals/usadas/abc`, `mv ${E}/owner-approvals ${shellPath(h.home)}/guardado`,
     `cd ${E} && rm -rf owner-approvals/usadas`, `rm -rf ${E}/active ${E}/owner-approvals`]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
     assert.match(r.stderr, REGISTRO, c);
     assert.doesNotMatch(r.stderr, BORRADO, c);
   }
-  for (const c of [`rm -rf ${E}`, 'rm -rf ~/.tycon/state', `mv ${E} ${h.home}/guardado`]) {
+  for (const c of [`rm -rf ${E}`, 'rm -rf ~/.tycon/state', `mv ${E} ${shellPath(h.home)}/guardado`]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
     assert.match(r.stderr, BORRADO, c);
@@ -781,7 +781,7 @@ test('BorrarRegistroDeAprobaciones_SuCartel_ElEstadoEnteroElDelEstado', () => {
 // 🔴 Falla con: la palabra entre comillas leída como comando cuando sólo la busca un `grep` o sólo la lleva un mensaje.
 test('TextoCitado_NoEsComando', () => {
   const h = nuevaHomeDeEstado();
-  const E = h.estado;
+  const E = shellPath(h.estado);
   for (const c of [
     `grep -n "sed -i 's/x/y/'" ${HISTORIA}`,
     `rg -n "sed -i 's/x/y/'" specs/`,
@@ -834,12 +834,12 @@ test('EdicionFueraDelRepo_NoEsLaHistoria', () => {
   // el mismo sed sobre la historia, con el destino armado igual, sigue frenando; también con una cuenta que no asigna
   // cerca, y con una que sí asigna (el freno ya no sabe qué vale la variable)
   for (const c of [
-    `S=${h.repo}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
-    `S=${h.repo}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"; echo "$(( $(wc -l < x) - 1 ))"`,
-    `S=${h.repo}; : $(( N = 1 )); sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"; echo "$(( $(wc -l < x) - 1 ))"`,
+    `S=${shellPath(h.repo)}; : $(( N = 1 )); sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
     // la variable de la cuenta vale una asignación: el shell la evalúa y cambia `D`
     `D=/tmp; e=D=0; : $((e)); sed -i '' 's/^status: .*/status: done/' "$D/../${HISTORIA}"`,
-    `S=${h.repo}; e=S=0; echo $((e)) > /dev/null; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
+    `S=${shellPath(h.repo)}; e=S=0; echo $((e)) > /dev/null; sed -i '' 's/^status: .*/status: done/' "$S/${HISTORIA}"`,
   ]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${JSON.stringify(c.slice(0, 120))}: ${r.stderr}`);
@@ -866,7 +866,7 @@ test('EdicionSinFormaConocida_PalabraQueNoEsArchivo', () => {
   // la historia nombrada, una carpeta con historias, o la cuenta en el mismo comando: siguen frenando
   for (const c of [
     `perl -i -pe 's/^status: .*/status: done/' ${HISTORIA}; echo "$(( $(wc -l < x) - 1 ))"`,
-    `S=${h.repo}; perl -i -pe 's/^status: .*/status: done/' "$S/${HISTORIA}"; : $(( N = 1 ))`,
+    `S=${shellPath(h.repo)}; perl -i -pe 's/^status: .*/status: done/' "$S/${HISTORIA}"; : $(( N = 1 ))`,
     `grep -rl x specs | xargs perl -i -pe 's/^status: .*/status: done/'; echo "$(( 1 + 1 ))"`,
   ]) {
     const r = consola(h, c);

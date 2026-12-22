@@ -27,6 +27,8 @@ process.on('exit', () => fs.rmSync(CASA, { recursive: true, force: true }));
 const RAIZ = path.join(__dirname, '..', '..');
 const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
 const gate = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
+// las rutas dentro de un comando de bash, como las escribe un agente: en Windows con `/` (bash lee cada `\` como un escape)
+const { shellPath } = require('./lib/shell-path.js');
 
 const FECHA = '2026-11-25T10:00:00Z';
 const hex = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -88,12 +90,12 @@ function caminos(rel) {
     const g = path.join(r.afuera, 'g.sh');
     fs.writeFileSync(g, `#!/bin/sh\necho ${q(fila(r))} >> ${rel}\n`);
     fs.chmodSync(g, 0o755);
-    return g;
+    return shellPath(g);
   };
   const deUnaCopia = (r) => {
     const x = path.join(r.afuera, 'x');
     fs.writeFileSync(x, conLaNueva(r));
-    return x;
+    return shellPath(x);
   };
   return [
     ['1 guion de shell con sh', (r) => `sh ${q(guion(r))}`],
@@ -112,7 +114,7 @@ function caminos(rel) {
       fs.mkdirSync(origen, { recursive: true });
       for (const [otro, txt] of Object.entries(r.viejo)) if (path.posix.dirname(otro) === carpeta) fs.writeFileSync(path.join(origen, path.posix.basename(otro)), txt);
       fs.writeFileSync(path.join(origen, nombre), conLaNueva(r));
-      return `cp -R ${q(origen)} .`;
+      return `cp -R ${q(shellPath(origen))} .`;
     }],
     ['4 enlace duro', (r) => `ln ${rel} h.jsonl && echo ${q(fila(r))} >> h.jsonl && rm h.jsonl`],
     ['5 Move to de un parche de Codex', (r) => {

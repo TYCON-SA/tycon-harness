@@ -35,6 +35,7 @@ const HARNESS = path.join(SCRIPTS, '..', '..', '..');
 const bt = require(path.join(SCRIPTS, 'lib', 'browser-test.js'));
 const { conVentana } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { inHarnessCopy } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'harness-copy.js'));
+const { windowsShim } = require(path.join(HARNESS, 'scripts', 'tests', 'lib', 'fake-tool.js'));
 
 const tmp = (prefijo) => fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
 const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-10-19T12:00:00Z', GIT_COMMITTER_DATE: '2026-10-19T12:00:00Z' };
@@ -115,6 +116,8 @@ function binariosSimulados() {
   for (const n of ['npm', 'npx']) {
     fs.writeFileSync(path.join(bin, n), `#!/bin/sh\nexec node ${JSON.stringify(path.join(bin, 'fake.js'))} ${n === 'npx' ? 'npx' : ''} "$@"\n`);
     fs.chmodSync(path.join(bin, n), 0o755);
+    // en Windows, con su `.exe` al lado: la consola busca npm.exe o npm.cmd, nunca el guion sin extensión
+    windowsShim(path.join(bin, n));
   }
   return { bin, log };
 }
@@ -389,6 +392,7 @@ test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', { timeout: 180000 }, async 
 
 test('Defer_FirmadoEnLaTerminalSinSesion_QuedaDeclarado (pase adversarial)', (t) => {
   // el dueño lo firma en su terminal, donde no hay variable de sesión: el «no» contesta la oferta de la sesión del agente
+  if (process.platform === 'win32') { t.skip('no medido en Windows: su Python no tiene pty ni termios, y la terminal simulada no existe'); return; }
   if (spawnSync('python3', ['--version']).error) { t.skip('sin python3: la firma por terminal se mide en el laboratorio'); return; }
   const home = tmp('bt-home-');
   const { bin } = binariosSimulados();
