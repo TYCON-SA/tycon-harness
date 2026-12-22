@@ -162,7 +162,7 @@ SH
     no_medido "T3/$et" "no pude armar el .exe del git de juguete: $(tail -1 "$d/shim.err")"; unset TYCON_UPDATE_APPLY; return 0
   fi
   set -m
-  ( PATH="$d/bin:$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
+  ( PATH="$(bash_path "$d/bin"):$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
   local CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
   set +m
   if espera_archivo "$SENAL" 60; then
@@ -272,7 +272,7 @@ exec "$REAL_PY" "\$@"
 SH
   chmod +x "$BASE/t2/bin/python3"
   set -m
-  ( PATH="$BASE/t2/bin:$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
+  ( PATH="$(bash_path "$BASE/t2/bin"):$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
   CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
   set +m
   if espera_archivo "$SENAL" 180; then
@@ -483,7 +483,7 @@ SH
     corte_apply t9-repoint
     if [ -n "$CORTADA" ]; then
       t9_antes
-      SALIDA="$(PATH="$BASE/t9r-bin:$PATH" TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
+      SALIDA="$(PATH="$(bash_path "$BASE/t9r-bin"):$PATH" TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
       [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ] && case "$SALIDA" in *"merge --ff-only"*) true ;; *) false ;; esac \
         && ok "T9/repoint el merge --ff-only falló y el clon quedó como estaba (rc $RC)" || mal "T9/repoint el fallo no fue el del merge (rc $RC): $(printf '%s' "$SALIDA" | tail -3)"
       t9_falla repoint 1
