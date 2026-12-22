@@ -24,6 +24,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+// la ruta que anota el portón, con / también en Windows
+const { slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const ROOT = path.resolve(SCRIPTS, '..', '..', '..');
@@ -198,7 +200,7 @@ test('T6 LabStory_PreCommitGates_ReadCriteria', (t) => {
   // el portón de la guía de QA la miró: deja su constancia (antes la salteaba por el título en minúscula)
   const log = path.join(stateDirDe(c.home), 'gates.log');
   const lineas = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  assert.ok(lineas.some((l) => l.name === 'qa-guide' && String(l.story || '').endsWith(c.rel)), `sin constancia de la guía de QA:\n${r.err}`);
+  assert.ok(lineas.some((l) => l.name === 'qa-guide' && slashPath(String(l.story || '')).endsWith(c.rel)), `sin constancia de la guía de QA:\n${r.err}`);
 });
 
 // ── Las cuatro formas (cada caso lleva la marca de su forma: la guardiana T18 la cuenta) ──

@@ -25,8 +25,10 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
-const MARKER = path.join(SCRIPTS, 'marker.js');
-const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
+// los guiones dentro del texto de un comando de consola: en Windows, con `/` (scripts/tests/lib/shell-path.js)
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const MARKER = shellPath(path.join(SCRIPTS, 'marker.js'));
+const PIPELINE = shellPath(path.join(SCRIPTS, 'pipeline.js'));
 const sk = require('../lib/adversarial-skip.js');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const { SIGNATURES } = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
@@ -86,7 +88,8 @@ const arbolDelGuion = (casa, cmd, consola) => [...BASE, herramienta(),
 const evento = (command) => ({ session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command } });
 // el chequeo antes de la ventana corre el guion de verdad, que lee la casa de la cuenta y no la de la prueba: acá se
 // prueba la ventana (el chequeo tiene sus pruebas en owner-window.test.js)
-const pedir = (casa, cmd, escapes = []) => ow.decidir({ evento: evento(cmd), escapes, arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, comprobar: () => null });
+// los árboles tienen la forma de Mac: se juzgan con sus reglas en cualquier máquina
+const pedir = (casa, cmd, escapes = []) => ow.decidir({ evento: evento(cmd), escapes, arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, comprobar: () => null });
 
 const MOTIVO = 'sólo cambia un texto de ayuda';
 const firmaCmd = (motivo = MOTIVO, extra = '') => `node ${MARKER} sign-adversarial-skip --story 9.99 --reason "${motivo}"${extra}`;
@@ -143,7 +146,7 @@ test('AdversarialSkip_Catalogo_ElComandoEsFirmaGuion (T56)', (t) => {
   // el guion corrido desde un node -e no pasa por la ventana
   const casa2 = casaNueva(t);
   pedir(casa2, firmaCmd());
-  const v = ow.verificar({ firma: 'adversarial-skip', argv: firmaArgv(), pid: 301, arbol: arbolDelGuion(casa2, firmaCmd(), `node -e "require('child_process').execSync('${firmaCmd()}')"`), casa: casa2, ahora: AHORA });
+  const v = ow.verificar({ firma: 'adversarial-skip', argv: firmaArgv(), pid: 301, arbol: arbolDelGuion(casa2, firmaCmd(), `node -e "require('child_process').execSync('${firmaCmd()}')"`), casa: casa2, ahora: AHORA, plataforma: 'darwin' });
   assert.strictEqual(v.ok, false, 'escondida en node -e no verifica');
 });
 

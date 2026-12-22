@@ -18,6 +18,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// la ruta de Windows dentro del comando va con /, como la escribe un agente
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const BRAKE_LIB = path.join(__dirname, '..', 'lib', 'save-brake.js');
 const freno = () => require(BRAKE_LIB);
@@ -44,14 +46,14 @@ const tipos = (r) => r.cs.map((c) => `${c.tipo}@${c.dir}`);
 // adentro), o un `cd` dentro de `eval` que no deja de asegurar la carpeta.
 test('FrenoLectorComun_Subshells — el cd de un subshell vale adentro; al cerrarse, el shell vuelve a lo de antes', (t) => {
   const { aca, otra, leer } = lab(t);
-  const r = leer(`(cd ${otra} && git commit -m x) && git push`);
+  const r = leer(sh`(cd ${otra} && git commit -m x) && git push`);
   assert.deepStrictEqual(tipos(r), [`commit@${otra}`, `push@${aca}`]);
   assert.strictEqual(r.segura, false, 'un subshell que empieza moviéndose no asegura la carpeta');
-  assert.deepStrictEqual(tipos(leer(`cd ${otra} && (git commit -m x); git push`)), [`commit@${otra}`, `push@${otra}`]);
-  assert.deepStrictEqual(tipos(leer(`echo "$(cd ${otra} && pwd)"; git push`)), [`push@${aca}`], 'la sustitución corre en otro shell');
-  assert.deepStrictEqual(tipos(leer(`bash -c "cd ${otra} && git push"; git push`)), [`push@${otra}`, `push@${aca}`]);
-  assert.strictEqual(leer(`eval "false && cd ${otra}; git commit -m x"`).segura, false);
-  assert.strictEqual(leer(`cd ${otra} && git commit -m x`).segura, true);
+  assert.deepStrictEqual(tipos(leer(sh`cd ${otra} && (git commit -m x); git push`)), [`commit@${otra}`, `push@${otra}`]);
+  assert.deepStrictEqual(tipos(leer(sh`echo "$(cd ${otra} && pwd)"; git push`)), [`push@${aca}`], 'la sustitución corre en otro shell');
+  assert.deepStrictEqual(tipos(leer(sh`bash -c "cd ${otra} && git push"; git push`)), [`push@${otra}`, `push@${aca}`]);
+  assert.strictEqual(leer(sh`eval "false && cd ${otra}; git commit -m x"`).segura, false);
+  assert.strictEqual(leer(sh`cd ${otra} && git commit -m x`).segura, true);
 });
 
 // 🔴 Falla con: las palabras que el lector común resuelve (una variable que el mismo comando asigna, `~`, una llave, un
