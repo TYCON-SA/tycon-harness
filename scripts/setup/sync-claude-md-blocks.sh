@@ -453,7 +453,7 @@ def record(kind, where, ident):
     if not pieces_path or check_only:
         return
     try:
-        with open(pieces_path, "a", encoding="utf-8") as fh:
+        with open(pieces_path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write("%s\t%s\t%s\n" % (kind, os.path.abspath(where), ident))
     except OSError:
         pass
@@ -466,7 +466,7 @@ def plan(kind, where, ident, action):
     if not plan_path or not check_only:
         return
     try:
-        with open(plan_path, "a", encoding="utf-8") as fh:
+        with open(plan_path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write("%s\t%s\t%s\t%s\n" % (kind, os.path.abspath(where), ident, action))
     except OSError as e:
         # por stdout (el instalador descarta el stderr de este guion): harness.js lee esta línea y no muestra un plan
@@ -518,14 +518,15 @@ def atomic_write(path, content, original, label):
     if original and not snapshot:
         ts = datetime.datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
         backup = "%s.bak.%s" % (path, ts)
-        with open(backup, "w", encoding="utf-8") as fh:
+        with open(backup, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(original)
     elif not original:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     d = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".%s.tmp" % os.path.basename(path))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        # finales de Unix también en Windows, como el .ps1 (que arma el texto con `n y escribe con WriteAllText)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         os.replace(tmp, path)
     except OSError:
