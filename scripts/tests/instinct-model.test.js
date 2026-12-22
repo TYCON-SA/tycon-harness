@@ -23,6 +23,7 @@ const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const M = require(path.join(RAIZ, 'scripts', 'instincts', 'instinct-model.js'));
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const LLAVE = 's3cr3t';
 const OTRA = ['la', 'del', 'otro', 'proveedor'].join('-');
@@ -77,8 +78,13 @@ let input = ''; process.stdin.on('data', (c) => { input += c; }); process.stdin.
 });
 `);
   fs.chmodSync(bin, 0o755);
+  // en Windows el programa busca `claude` por la consola, que encuentra un .exe y no un guion sin extensión: el de
+  // juguete lleva su .exe (lib/fake-tool.js). Fuera de Windows no hace nada
+  windowsShim(bin);
   const nightly = suscripcion;
   const env = { PATH: `${dir}${path.delimiter}${process.env.PATH}`, NIGHTLY_MODEL_KEY: LLAVE, ANTHROPIC_API_KEY: OTRA, OLLAMA_API_KEY: OTRA };
+  // en Windows, lo que la lista blanca del programa deja pasar y la consola necesita para arrancar, como en una máquina
+  if (process.platform === 'win32') for (const k of ['SYSTEMROOT', 'COMSPEC', 'PATHEXT']) if (process.env[k]) env[k] = process.env[k];
   const r = await M.llamar({ nightly, prompt: 'proponé', env });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.texto, 'respuesta de haiku');
