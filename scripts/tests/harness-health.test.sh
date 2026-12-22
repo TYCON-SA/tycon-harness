@@ -21,7 +21,8 @@
 #         arregla), y uno que no se puede leer es «sin comprobar»; y el primer `.sh` de un evento se lanza con ese bash,
 #         no con cmd.exe. En Mac y Linux no cambia.
 #   EPIPE · un hook que sale sin leer su payload corrió: el EPIPE que trae spawnSync con el código de salida no es «no pude
-#         lanzarlo» (sin esto, la salud da un aviso falso de a ratos y T99 sale rojo inestable en public-ci).
+#         lanzarlo» (sin esto, la salud da un aviso falso de a ratos y T99 sale rojo inestable en public-ci). Lo mismo con
+#         el EOF de Windows, también en el piso de Node y en el banco: el que no arrancó o que cortaron sigue en rojo.
 #
 # Nota de laboratorio: con `chmod 000` git no puede ni mirar el archivo y el
 # merge falla con «would be overwritten by merge» (bloqueada, no interrumpida). El texto que decide `interrupted` («unable to unlink»)
@@ -604,6 +605,10 @@ const { launchError } = require(process.argv[2]);
 const big = 'x'.repeat(1024 * 1024);
 const run = (code) => spawnSync(process.execPath, ['-e', `process.exit(${code})`], { input: big, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 const r0 = run(0); const r2 = run(2);
+// lo corta una señal con la entrada a medio escribir
+const cut = spawnSync(process.execPath, ['-e', "process.kill(process.pid, 'SIGKILL')"], { input: big, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+// lo que da cada sistema, armado a mano: se mide igual en los tres
+const as = (platform, code, status, signal = null) => (launchError({ error: { code }, status, signal }, platform) ? 'error' : 'ran');
 const missing = spawnSync('tycon-no-existe-este-programa', [], { input: 'x', encoding: 'utf8' });
 const out = {
   r0: { code: r0.error && r0.error.code, status: r0.status, launch: launchError(r0) && launchError(r0).code },
@@ -611,18 +616,78 @@ const out = {
   missing: { launch: launchError(missing) && launchError(missing).code },
   epipeNoStatus: launchError({ error: { code: 'EPIPE' }, status: null }) ? 'error' : null,
   clean: launchError({ status: 0 }),
+  cut: { code: cut.error && cut.error.code, status: cut.status, signal: cut.signal, launch: launchError(cut) && launchError(cut).code },
+  win: { ran: as('win32', 'EOF', 0), ran2: as('win32', 'EOF', 2), notStarted: as('win32', 'EOF', null), cut: as('win32', 'EOF', null, 'SIGKILL'), cutWithCode: as('win32', 'EOF', 0, 'SIGTERM'), missing: as('win32', 'ENOENT', null) },
+  eofElsewhere: [as('darwin', 'EOF', 0), as('linux', 'EOF', 0)],
 };
 process.stdout.write(JSON.stringify(out));
 JS
   node "$U/epipe.js" "$RAIZ/scripts/setup/harness/health.js" > "$U/epipe.json" 2> "$U/epipe.err"; RC=$?
   e() { j "$U/epipe.json" "$1"; }
-  [ "$RC" = 0 ] && [ "$(e "d['r0']['code']")" = EPIPE ] && [ "$(e "d['r0']['status']")" = 0 ] \
-    && ok "EPIPE reproducido: el hook salió 0 sin leer el payload y spawnSync trae EPIPE con el código de salida (lo que antes era aviso)" \
+  # el código con que cada sistema dice que la entrada se cerró
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CERRADA=EOF ;; *) CERRADA=EPIPE ;; esac
+  [ "$RC" = 0 ] && [ "$(e "d['r0']['code']")" = "$CERRADA" ] && [ "$(e "d['r0']['status']")" = 0 ] \
+    && ok "EPIPE reproducido: el hook salió 0 sin leer el payload y spawnSync trae $CERRADA con el código de salida (lo que antes era aviso)" \
     || mal "EPIPE no se reprodujo (rc $RC): $(cat "$U/epipe.json" "$U/epipe.err" 2>/dev/null | head -c 300) — sin él el caso no mide nada"
   [ "$(e "d['r0']['launch']")" = None ] && ok "EPIPE: un hook que salió 0 sin leer el payload corrió (no es «no pude lanzarlo»)" || mal "EPIPE: el hook sano es error de lanzamiento: $(e "d['r0']")"
   [ "$(e "d['r2']['launch']")" = None ] && [ "$(e "d['r2']['status']")" = 2 ] && ok "EPIPE: uno que sale 2 sin leer también corrió, y su 2 llega (sigue siendo falla de la salud)" || mal "EPIPE: el que sale 2: $(e "d['r2']")"
   [ "$(e "d['missing']['launch']")" = ENOENT ] && ok "EPIPE espejo: un programa que no existe sigue siendo «no pude lanzarlo»" || mal "EPIPE espejo ENOENT: $(e "d['missing']")"
   [ "$(e "d['epipeNoStatus']")" = error ] && [ "$(e "d['clean']")" = None ] && ok "EPIPE espejo: un EPIPE sin código de salida (no se sabe si corrió) sigue siendo error; sin error, nada" || mal "EPIPE espejo sin código de salida: $(e "d['epipeNoStatus']") / $(e "d['clean']")"
+  # 🔴 mutación: mirar sólo el código del error, sin el de salida ni la señal: uno que no arrancó o que cortaron pasa por
+  # sano. En Windows, el que se corta solo sale 1, sin señal
+  [ "$(e "d['cut']['launch'] is not None or d['cut']['status'] == 1")" = True ] && ok "EPIPE espejo: uno que cortó una señal con la entrada a medias no pasa por sano" || mal "EPIPE espejo señal: $(e "d['cut']")"
+  [ "$(e "' '.join(d['win'][k] for k in ('ran', 'ran2', 'notStarted', 'cut', 'cutWithCode', 'missing'))")" = "ran ran error error error error" ] \
+    && ok "EPIPE en Windows (EOF): corrió sólo el que trae su código; el que no arrancó y el que cortó una señal siguen siendo error" || mal "EPIPE en Windows (EOF): $(e "d['win']")"
+  # la copia fija del instalador trae sólo su carpeta: la salud tiene que cargar sin nada de scripts/lib
+  mkdir -p "$U/copia/program/harness"; cp "$RAIZ"/scripts/setup/harness/*.js "$U/copia/program/harness/"
+  node -e 'process.exit(typeof require(process.argv[1]).check === "function" ? 0 : 1)' "$U/copia/program/harness/health.js" 2>/dev/null \
+    && ok "la salud carga desde la copia fija del instalador" || mal "la salud no carga desde la copia fija del instalador (se daría por buena sin mirar)"
+  # el piso de Node (scripts/lib/node-floor.js), con lo que da Windows armado a mano: el que corrió vale por su código; el
+  # que no arrancó y el que cortó una señal niegan
+  cat > "$U/floor.js" <<'JS'
+const cp = require('child_process');
+const [floor, code, status, signal] = process.argv.slice(2);
+Object.defineProperty(process, 'platform', { value: 'win32' });
+cp.spawnSync = () => ({ error: { code }, status: status === '-' ? null : Number(status), signal: signal === '-' ? null : signal });
+process.env.TYCON_NODE_FLOOR_FAKE_VERSION = 'v12.11.1';
+const F = require(floor);
+if (F.decide({ version: 'v12.11.1', env: process.env }).action !== 'relaunch') { process.stdout.write('sin relanzar'); process.exit(9); }
+F.launch(__filename, { gate: true, args: [] });
+JS
+  NODO="$U/tycon/node/current"; mkdir -p "$NODO/bin"
+  printf '#!/bin/sh\n' > "$NODO/bin/node"; printf '#!/bin/sh\n' > "$NODO/node.exe"; chmod +x "$NODO/bin/node" "$NODO/node.exe"
+  piso() { TYCON_HOME="$U/tycon" node "$U/floor.js" "$RAIZ/scripts/lib/node-floor.js" "$@" < /dev/null 2>&1; echo "rc=$?"; }
+  P="$(piso EOF 0 -)"; [ "$P" = "rc=0" ] && ok "piso de Node en Windows (EOF): un freno que salió 0 sin leer corrió, y deja pasar" || mal "piso de Node, EOF con código 0: $P"
+  P="$(piso EOF - -)"; case "$P" in *'"deny"'*"no pude lanzar"*) ok "piso de Node en Windows (EOF): el que no arrancó niega" ;; *) mal "piso de Node, EOF sin código: $P" ;; esac
+  P="$(piso EOF - SIGKILL)"; case "$P" in *'"deny"'*"se cortó"*) ok "piso de Node en Windows (EOF): el que cortó una señal niega" ;; *) mal "piso de Node, EOF con señal: $P" ;; esac
+  # 🔴 mutación: pasar el código tal cual: en Windows el que otro programa mata sale 1 sin señal, y un 1 no niega
+  for c in 1 2 3 134 3221225477; do
+    P="$(piso EOF $c -)"; case "$P" in *'"deny"'*"código $c sin leer"*"rc=0") ok "piso de Node en Windows (EOF): el freno que salió $c sin leer niega" ;; *) mal "piso de Node, EOF con código $c: $P" ;; esac
+  done
+  # el banco de controles, igual: con EOF, un gancho cuenta sólo si trae su código
+  printf 'process.exit(0);\n' > "$U/callado.js"
+  cat > "$U/bench.js" <<'JS'
+const cp = require('child_process');
+const [runner, script] = process.argv.slice(2);
+const real = cp.spawnSync;
+let given = null;
+cp.spawnSync = (bin, args, o) => (Array.isArray(args) && args.includes(script) ? { stdout: '', stderr: '', error: Object.assign(new Error('spawnSync EOF'), { code: 'EOF' }), ...given } : real(bin, args, o));
+const { runCase } = require(runner);
+const hook = { hook: 'callado', script, event: 'SessionStart', matcher: '*' };
+const one = { id: 'eof', type: 'must-stay-quiet', stdin: { source: 'startup' }, expect: {} };
+Object.defineProperty(process, 'platform', { value: 'win32' });
+const out = {};
+for (const [k, v] of Object.entries({ ran: { status: 0, signal: null }, notStarted: { status: null, signal: null }, cut: { status: null, signal: 'SIGKILL' } })) {
+  given = v;
+  try { const r = runCase('claude', hook, one, { platform: 'win32' }); out[k] = r.pass ? 'pass' : `red: ${r.failures.join(' | ')}`; } catch (e) { out[k] = `red: ${e.message}`; }
+}
+process.stdout.write(JSON.stringify(out));
+JS
+  node "$U/bench.js" "$RAIZ/scripts/controls-bench/runner.js" "$U/callado.js" > "$U/bench.json" 2> "$U/bench.err"
+  b() { j "$U/bench.json" "$1"; }
+  [ "$(b "d['ran']")" = pass ] && ok "banco en Windows (EOF): el gancho que corrió se juzga por lo que hizo" || mal "banco, EOF con código: $(cat "$U/bench.json" "$U/bench.err" 2>/dev/null | head -c 300)"
+  [ "$(b "'EOF' in d['notStarted'] and 'EOF' in d['cut']")" = True ] && ok "banco en Windows (EOF): el que no arrancó y el que cortó una señal salen en rojo" || mal "banco, EOF sin código o con señal: $(cat "$U/bench.json" "$U/bench.err" 2>/dev/null | head -c 300)"
+  [ "$(e "' '.join(d['eofElsewhere'])")" = "error error" ] && ok "EPIPE: un EOF en Mac o Linux sigue siendo error" || mal "EPIPE: EOF fuera de Windows: $(e "d['eofElsewhere']")"
 fi
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-health: todo verde"; exit 0; fi
