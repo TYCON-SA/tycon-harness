@@ -137,9 +137,13 @@ test('T-2065 AppDeEscritorio_MiraSuPropiaCopia_YNoLaConsola', () => {
 
 test('T-2065 AppDeEscritorio_DoctorDiceSuVersion_NoUnaFormaDesconocida', () => {
   const doctor = cv.doctorItems({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', AI_AGENT: agente(NUEVA) } });
-  assert.deepStrictEqual(doctor, [{ level: 'ok', text: `Claude — app de escritorio de Claude: ${NUEVA}` }]);
+  assert.deepStrictEqual(doctor[0], { level: 'ok', text: `Claude — app de escritorio de Claude: ${NUEVA}` });
+  // la versión al día no dice que la firma con cuadro ande en la app: eso no está medido, y se dice
+  assert.strictEqual(doctor.length, 2);
+  assert.strictEqual(doctor[1].level, 'warn');
+  assert.match(doctor[1].text, /no medí si el cuadro de firma sale ni si tu click se anota/);
   const sinDato = cv.doctorItems({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } });
-  assert.strictEqual(sinDato.length, 1);
+  assert.strictEqual(sinDato.length, 2);
   assert.strictEqual(sinDato[0].level, 'warn', 'lo que no se pudo leer es «no sé», nunca «bien»');
   assert.match(sinDato[0].text, /app de escritorio de Claude: no sé qué versión es/);
   // en la terminal la app no aparece

@@ -277,12 +277,15 @@ function doctorItems({ env = process.env, platform = process.platform, run = spa
     // en Codex, o en una terminal fuera de una sesión, no hay versión de Claude que juzgar: no es un «no sé» ni un «bien»
     return [{ level: 'ok', text: 'Claude — no aplica acá: esto no corrió dentro de una sesión de Claude, y no miré ninguna versión' }];
   }
-  return piecesOf(pieces).map((p) => {
+  const items = piecesOf(pieces).map((p) => {
     if (p.status === 'unused') return { level: 'ok', text: `Claude — ${NAMES[p.key]}: no la usás` };
     if (p.status === 'unknown') return { level: 'warn', text: `Claude — ${NAMES[p.key]}: no sé qué versión es, no la pude leer` };
     if (p.status === 'old') return { level: 'warn', text: `Claude — ${lateText(p.key, p.version)}` };
     return { level: 'ok', text: `Claude — ${NAMES[p.key]}: ${p.version}` };
   });
+  // en la app no se mide el cuadro (`boxNotice`): una versión al día no dice que la firma con cuadro ande ahí
+  if (entrypoint === DESKTOP_ENTRYPOINT) items.push({ level: 'warn', text: `Claude — ${NAMES.desktop}: no medí si el cuadro de firma sale ni si tu click se anota; las firmas siguen por la terminal` });
+  return items;
 }
 
 /**

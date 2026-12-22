@@ -49,6 +49,8 @@ const isToolName = (comm) => /(^|\/)claude(\.exe)?(\s|$)/.test(String(comm || ''
 // - `claude-desktop`: la app de escritorio. No espera al gancho de fondo, y con un mensaje ya escrito en la sesión el gancho
 //   la despierta. Recién pasada a la app y sin ningún mensaje escrito, el aviso queda en cola hasta el primero.
 // Afuera `sdk-cli` y `sdk-ts` (`claude -p` y el SDK), que esperan al gancho de fondo para salir y se quedarían colgados.
+// La leen, por `wakes()`, todos los ganchos de fondo que despiertan a la sesión (el reintento del proveedor, el vigilante de
+// tareas de la coordinadora y la regla de los mensajes de la oficina): una entrada nueva vale para todos.
 // No es la lista de las entradas donde alguien lee los avisos del arranque (claude-versions.js): cada una cambia con su medición.
 const WAKE_ENTRYPOINTS = ['cli', 'claude-vscode', 'claude-desktop'];
 

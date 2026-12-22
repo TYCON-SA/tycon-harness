@@ -184,7 +184,9 @@ test('T2 Vigilante_OtraEntrada_SeVa @story-8.213 @ac-5 @ac-3: con sdk-cli, sdk-t
 
 test('T44 Vigilante_NombreDeLaHerramienta_LoReconoce @story-8.183 @ac-40: los nombres reales del proceso de la herramienta, y no otros', () => {
   const { isToolName } = require(HOOK);
-  for (const yes of ['claude', '/usr/local/bin/claude', 'claude bg-spare', '/Users/x/.nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe']) assert.strictEqual(isToolName(yes), true, yes);
+  // la app de escritorio (T-2065): su propia copia de Claude Code, en una carpeta con espacio, con y sin la versión en la ruta
+  const app = ['/Users/x/Library/Application Support/Claude/claude-code/2.1.354/b8afcb8ba871/claude.app/Contents/MacOS/claude', '/Users/x/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude'];
+  for (const yes of ['claude', '/usr/local/bin/claude', 'claude bg-spare', '/Users/x/.nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe', ...app]) assert.strictEqual(isToolName(yes), true, yes);
   for (const no of ['node', '/bin/zsh', 'claude-helper', 'myclaude', '']) assert.strictEqual(isToolName(no), false, no);
 });
 
