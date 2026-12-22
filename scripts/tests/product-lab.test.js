@@ -163,16 +163,16 @@ test('T2 Lab_Fusion_TieneDosPadres @story-8.193 @ac-1', () => {
   });
 });
 
-test('T3 Lab_DosCorridas_MismosResultados @story-8.193 @ac-2', async () => {
-  // dos armados de verdad: la base se arma una vez por proceso, así que cada punta sale de un proceso propio
-  const puntas = async () => {
-    const r = await correrAparte(['-e', `const lab = require(${JSON.stringify(LAB)});
-console.log(JSON.stringify(lab.conBase({ tmp: ${JSON.stringify(carpeta())} }, (base) => Object.values(base.repos).map((r) => base.git(r, ['rev-parse', 'origin/main'])))));`]);
-    assert.strictEqual(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
-  const [primera, segunda] = await Promise.all([puntas(), puntas()]);
-  assert.deepStrictEqual(primera, segunda);
+test('T3 Lab_DosCorridas_MismosResultados @story-8.193 @ac-2', () => {
+  // dos armados de verdad: la base se arma una vez por proceso, así que una punta sale de éste y la otra de uno propio. El
+  // otro arranca con ésta ya armada: en el mismo segundo, un commit con la fecha del reloj daría igual en las dos
+  const puntasDe = (base) => Object.values(base.repos).map((repo) => base.git(repo, ['rev-parse', 'origin/main']));
+  const primera = lab.conBase({ tmp: carpeta() }, puntasDe);
+  const r = spawnSync(process.execPath, ['-e', `const lab = require(${JSON.stringify(LAB)});
+console.log(JSON.stringify(lab.conBase({ tmp: ${JSON.stringify(carpeta())} }, ${puntasDe})));`],
+  { encoding: 'utf8', timeout: 120000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(primera, JSON.parse(r.stdout));
   const una = correrUno('cambio-real', RAIZ);
   assert.strictEqual(una.estado, deCaso('cambio-real').estado);
   assert.strictEqual(una.motivo, deCaso('cambio-real').motivo);
