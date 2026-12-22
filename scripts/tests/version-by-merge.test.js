@@ -268,7 +268,7 @@ test('Plan_FirstOfTheDayTags_SecondAsks_PartialNothing_NoAnswerThrows', async ()
   const settles = async (m, route) => { if (!route.endsWith('/7')) asked += 1; return github(second, asked < 2 ? late : all)(m, route); };
   assert.strictEqual((await ask(second, '2030.01.17', settles)).next, 'tag');
   await assert.rejects(ask(second, '2030.01.17', github(second, late)), /no medido: la plataforma todavía no da el resultado/);
-  await assert.rejects(VT.plan(work, { sha: second, run: 'x', today: '2030.01.17', api: github(second) }), /número de la corrida/);
+  await assert.rejects(VT.plan(work, { sha: second, run: 'x', today: '2030.01.17', api: github(second) }), /número de la ejecución/);
   // por la consola, sin el ambiente de Actions: 2, nunca un verde
   const cli = spawnSync(process.execPath, [TOOL, 'plan', '--root', work, '--sha', second, '--run', '7'], { encoding: 'utf8', env: { ...ENV, GITHUB_TOKEN: '', GITHUB_OUTPUT: '' } });
   assert.strictEqual(cli.status, 2, cli.stderr);

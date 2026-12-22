@@ -49,6 +49,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const VO = require(path.join(__dirname, '..', 'setup', 'harness', 'version-order.js'));
+if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const VERSION_FILE = 'version.json';
 const NIGHTLY_FILE = 'windows-nightly.yml';
@@ -133,7 +134,7 @@ function nightlyVerdict({ run, jobs, expected, sha }) {
     [r.event === 'schedule' || r.event === 'workflow_dispatch', `la disparó ${r.event}`],
     [r.status === 'completed' && r.conclusion === 'success', `terminó en ${r.conclusion || r.status}`],
   ].find(([ok]) => !ok);
-  if (wrong) return { problem: `la corrida ${r.id} no sirve para numerar: ${wrong[1]}` };
+  if (wrong) return { problem: `la ejecución ${r.id} no sirve para numerar: ${wrong[1]}` };
   const got = expected.map((name) => ({ name, found: jobs.filter((j) => j.name === name) }));
   const missing = got.filter((g) => !g.found.length).map((g) => g.name);
   if (missing.length === expected.length && jobs.some((j) => /\(parcial, no cuenta como noche\)$/.test(String(j.name)))) return { partial: true };
@@ -210,12 +211,12 @@ function cmdTag(root, { sha, dryRun, today, approved }) {
   if (d.action === 'refuse') return fail(`tag: ${d.reason}`);
   if (d.action === 'skip') { console.log(`version-tag: ${d.reason}`); return 0; }
   // dos noches que terminan juntas pasan las dos por `plan` antes de que la primera etiquete: se vuelve a mirar acá
-  if (d.already && !approved) { console.log(`version-tag: hoy ya salió ${d.already}, y sale una por día: ${sha.slice(0, 7)} queda sin número. Para sacar otra hoy, volvé a lanzar esta corrida: pide la aprobación de una persona`); return 0; }
+  if (d.already && !approved) { console.log(`version-tag: hoy ya salió ${d.already}, y sale una por día: ${sha.slice(0, 7)} queda sin número. Para sacar otra hoy, volvé a lanzar esta ejecución: pide la aprobación de una persona`); return 0; }
   if (dryRun) { console.log(`version-tag: pondría ${d.name} sobre ${sha.slice(0, 7)} (--dry-run: no creo ni empujo nada)`); return 0; }
   const made = git(root, ['tag', d.name, sha]);
   if (!made.ok) return fail(`tag: no pude crear ${d.name}: ${made.err}`);
   const pushed = git(root, ['push', '-q', 'origin', `refs/tags/${d.name}`]);
-  if (!pushed.ok) return fail(`tag: no pude empujar ${d.name}: ${pushed.err} (la etiqueta quedó sólo en esta copia; volvé a lanzar la corrida)`);
+  if (!pushed.ok) return fail(`tag: no pude empujar ${d.name}: ${pushed.err} (la etiqueta quedó sólo en esta copia; volvé a lanzar la ejecución)`);
   console.log(`version-tag: ${d.name} sobre ${sha.slice(0, 7)}`);
   return 0;
 }
@@ -247,11 +248,11 @@ async function ask(api, route, wait) {
 
 /** Lo que sigue con el commit que probó la corrida `run`: `{ next: 'tag'|'approval'|'none', why }`. Tira si no se puede numerar. */
 async function plan(root, { sha, run, today, api, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
-  if (!/^\d+$/.test(String(run || ''))) throw new Error(`--run tiene que ser el número de la corrida, llegó «${run}»`);
+  if (!/^\d+$/.test(String(run || ''))) throw new Error(`--run tiene que ser el número de la ejecución, llegó «${run}»`);
   const d = look(root, { sha, today });
   const info = await ask(api, `/actions/runs/${run}`, wait);
-  if (!info.path) throw new Error(`no medido: la plataforma no dio los datos de la corrida ${run}`);
-  if (!NIGHTLY_PATH.test(String(info.path))) throw new Error(`la corrida ${run} es de ${info.path}, no de ${NIGHTLY_FILE}`);
+  if (!info.path) throw new Error(`no medido: la plataforma no dio los datos de la ejecución ${run}`);
+  if (!NIGHTLY_PATH.test(String(info.path))) throw new Error(`la ejecución ${run} es de ${info.path}, no de ${NIGHTLY_FILE}`);
   const file = git(root, ['show', `${sha}:${info.path}`]);
   if (!file.ok) throw new Error(`no pude leer ${NIGHTLY_FILE} de ${sha.slice(0, 7)}: ${file.err || 'git falló'}`);
   const expected = nightlyJobNames(file.out);
@@ -260,11 +261,11 @@ async function plan(root, { sha, run, today, api, wait = (ms) => new Promise((r)
   for (let i = 1; i <= API_TRIES && (!v || v.pending); i += 1) {
     if (i > 1) await wait((i - 1) * 5000);
     const page = await ask(api, `/actions/runs/${run}/jobs?per_page=100`, wait);
-    if (!Array.isArray(page.jobs) || page.total_count !== page.jobs.length) throw new Error(`no medido: la plataforma no dio la lista entera de trabajos de la corrida ${run}`);
+    if (!Array.isArray(page.jobs) || page.total_count !== page.jobs.length) throw new Error(`no medido: la plataforma no dio la lista entera de trabajos de la ejecución ${run}`);
     v = nightlyVerdict({ run: info, jobs: page.jobs, expected, sha });
   }
   if (v.problem || v.pending) throw new Error(v.problem || v.pending);
-  if (v.partial) return { next: 'none', why: 'fue una corrida parcial de Windows: ninguna versión sale de ella' };
+  if (v.partial) return { next: 'none', why: 'fue una ejecución parcial de Windows: ninguna versión sale de ella' };
   if (d.action === 'refuse') throw new Error(d.reason);
   if (d.action === 'skip') return { next: 'none', why: d.reason };
   const green = `los ${expected.length} trabajos de Windows corrieron y están en verde sobre ${sha.slice(0, 7)}`;
