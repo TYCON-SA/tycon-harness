@@ -1282,7 +1282,7 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
   // nombradas a mano llevan el de la noche (el de fábrica del corredor), o una que de noche termina saldría cortada
   const named = NAMED_SCENARIOS.includes(report.scenario);
   Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(',') } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
-  if (only && !named) env.TYCON_PORTABLE_CAP_MS = String(BRAKE_SUITE_CAP_S * 1000);
+  if (only && !named) Object.assign(env, { TYCON_PORTABLE_CAP_MS: String(BRAKE_SUITE_CAP_S * 1000) });
   Object.assign(env, {
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
