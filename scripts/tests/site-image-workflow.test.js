@@ -69,7 +69,9 @@ test('T3 Imagen_EtiquetasSinLatestYNombreDelContexto @story-2.30 @ac-1', () => {
   assert.match(t, /IMAGEN="ghcr\.io\/\$\{GITHUB_REPOSITORY,,\}"/, 'el nombre sale del contexto, en minúsculas');
   assert.match(t, /-t "\$\{IMAGEN\}:\$\{VERSION\}"/);
   assert.match(t, /-t "\$\{IMAGEN\}:sha-\$\{COMMIT\}"/);
-  assert.match(t, /-f scripts\/site\/Dockerfile/);
+  // el Dockerfile del sitio pasa por la pieza común, y el build arma con su copia (T-1959)
+  assert.match(t, /--file scripts\/site\/Dockerfile /);
+  assert.match(t, /-f "\$RUNNER_TEMP\/sitio\/Dockerfile"/);
   assert.match(t, /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d+\.\d+\.\d+/, 'la constancia de origen');
   assert.match(t, /subject-digest: \$\{\{ steps\.imagen\.outputs\.huella \}\}/);
   assert.match(t, /push-to-registry: true/);
@@ -125,7 +127,10 @@ test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', 
   assert.match(t, /"\$\{ESCANEAR\[@\]\}" --ignore-unfixed --exit-code 1\n/, 'el escaneo que frena');
   assert.match(t, /::warning::\$\{SIN_ARREGLO\} vulnerabilidad\(es\) HIGH o CRITICAL sin arreglo publicado/, 'las sin arreglo se avisan');
   // el orden: armar → escanear → iniciar sesión → publicar (nada se sube si el escaneo frena)
-  const armar = t.indexOf('docker build -f scripts/site/Dockerfile');
+  const armar = t.indexOf('docker build -f "$RUNNER_TEMP/sitio/Dockerfile"');
+  // la base baja antes por la pieza común, con su respaldo por huella, y el build arma con su copia (T-1959)
+  const base = t.indexOf('bash scripts/ci/pull-pinned-image.sh --file scripts/site/Dockerfile "$RUNNER_TEMP/sitio/Dockerfile"');
+  assert.ok(base > 0 && base < armar, `la base baja por la pieza común antes del build: ${base} < ${armar}`);
   const frena = t.indexOf('--ignore-unfixed --exit-code 1');
   const login = t.indexOf('docker login ghcr.io');
   const push = t.indexOf('docker push');
@@ -248,7 +253,7 @@ test('T4b 2.33-Rev_StableDiceQuePasoYLaFirmaEsDeEsteWorkflow @story-2.33 @ac-4 �
 
 test('T7 SiteImageWorkflow_LaSondaCorreAntesDePublicar @story-2.61.1 @ac-2 — la pestaña Cómo trabaja arma su modelo dentro de la imagen antes del escaneo', () => {
   const t = read();
-  const armar = t.indexOf('docker build -f scripts/site/Dockerfile');
+  const armar = t.indexOf('docker build -f "$RUNNER_TEMP/sitio/Dockerfile"');
   const enImagen = t.search(/docker run --rm -v "\$PWD\/scripts\/tests\/lib:\/app\/scripts\/tests\/lib:ro" "\$\{IMAGEN\}:\$\{VERSION\}" node \/app\/scripts\/tests\/lib\/how-it-works-probe\.js/);
   const enArbol = t.search(/docker run --rm -v "\$PWD:\/arbol:ro" "\$\{IMAGEN\}:\$\{VERSION\}" node \/arbol\/scripts\/tests\/lib\/how-it-works-probe\.js \/arbol/);
   const escanear = t.indexOf('TRIVY=');

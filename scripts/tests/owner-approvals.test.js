@@ -227,6 +227,7 @@ test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
   assert.strictEqual(ow.leerAncestrosWindows({ pid: '1; Remove-Item x', spawnSync: () => { throw new Error('no tenía que correr'); } }), null);
 });
 
+// los árboles de estas dos pruebas tienen la forma de Mac: se juzgan con sus reglas en cualquier máquina
 test('Gancho_SoloLoQueLanzaLaHerramienta', () => {
   const I = 'Sun Nov  1 20:00:00 2026';
   const base = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' }];
@@ -234,21 +235,21 @@ test('Gancho_SoloLoQueLanzaLaHerramienta', () => {
   const gancho = (ppid) => ({ pid: 500, ppid, inicio: I, comando: 'node /h/scripts/hooks/owner-approval-record.js' });
   const consola = (ppid) => ({ pid: 300, ppid, inicio: I, comando: '/bin/zsh -c source /c/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && eval \'node x\' < /dev/null && pwd -P >| /tmp/claude-ab12-cwd' });
   // la herramienta lo lanza (directo o con una consola común de por medio)
-  assert.ok(oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, gancho(100)], pid: 500, casa: '/c' }).ok);
-  assert.ok(oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, { pid: 400, ppid: 100, inicio: I, comando: '/bin/sh -c node hook' }, gancho(400)], pid: 500, casa: '/c' }).ok);
+  assert.ok(oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, gancho(100)], pid: 500, casa: '/c', plataforma: 'darwin' }).ok);
+  assert.ok(oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, { pid: 400, ppid: 100, inicio: I, comando: '/bin/sh -c node hook' }, gancho(400)], pid: 500, casa: '/c', plataforma: 'darwin' }).ok);
   // un agente lo corre a mano desde su consola
-  const aMano = oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola(100), gancho(300)], pid: 500, casa: '/c' });
+  const aMano = oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola(100), gancho(300)], pid: 500, casa: '/c', plataforma: 'darwin' });
   assert.ok(!aMano.ok);
   assert.match(aMano.motivo, /consola de un agente/);
   // otra sesión abierta por el agente en una pseudo-terminal: la herramienta nueva tiene la consola del agente arriba
   const pty = { pid: 350, ppid: 300, inicio: I, comando: 'script -q /dev/null claude --resume ses-a' };
   const anidada = { pid: 360, ppid: 350, inicio: I, comando: '/Applications/x/claude --resume ses-a' };
-  assert.ok(!oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola(100), pty, anidada, gancho(360)], pid: 500, casa: '/c' }).ok);
+  assert.ok(!oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola(100), pty, anidada, gancho(360)], pid: 500, casa: '/c', plataforma: 'darwin' }).ok);
   // la sesión de fondo: su herramienta es `claude bg-spare`, debajo de su terminal virtual y del daemon
   const fondo = [...base, { pid: 50, ppid: 1, inicio: I, comando: '/u/claude.exe daemon run' },
     { pid: 60, ppid: 50, inicio: I, ejecutable: 'claude bg-pty-host', comando: 'claude bg-pty-host --bg-pty-host /tmp/x 200 50' },
     { pid: 100, ppid: 60, inicio: I, ejecutable: 'claude bg-spare', comando: 'claude bg-spare --bg-spare /tmp/y' }, gancho(100)];
-  const f = oa.lanzadoPorLaHerramienta({ arbol: fondo, pid: 500, casa: '/c' });
+  const f = oa.lanzadoPorLaHerramienta({ arbol: fondo, pid: 500, casa: '/c', plataforma: 'darwin' });
   assert.ok(f.ok, f.motivo);
   assert.strictEqual(f.herramienta.pid, 100);
   assert.ok(!oa.lanzadoPorLaHerramienta({ arbol: null, pid: 500 }).ok, 'sin árbol no anota');
@@ -262,7 +263,7 @@ test('OwnerApprovals_SinFoto_GanchoLanzadoPorConsolaSeNiega', () => {
   // la consola de una sesión que arrancó sin foto del ambiente: la forma medida (2.1.312), copiada de `envolverSinFoto`
   // de owner-window.test.js, como la de arriba copia la forma con foto
   const consola = { pid: 300, ppid: 100, inicio: I, comando: "/bin/zsh -c -l setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && eval 'node x' < /dev/null && pwd -P >| /tmp/claude-ab12-cwd" };
-  const r = oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola, gancho], pid: 500, casa: '/c' });
+  const r = oa.lanzadoPorLaHerramienta({ arbol: [...base, tool, consola, gancho], pid: 500, casa: '/c', plataforma: 'darwin' });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /consola de un agente/);
 });
@@ -2659,4 +2660,40 @@ test('FirmasHeredables_SonDelCatalogo_SinProduccionNiControles @story-10.34 @ac-
   for (const f of oa.FIRMAS_HEREDABLES) assert.ok(ids.has(f), `${f} no está en el catálogo de firmas`);
   for (const f of ['production-query', 'trust-folder', 'control-change', 'refresh-after-main', 'save']) assert.ok(!oa.FIRMAS_HEREDABLES.includes(f), f);
   assert.ok(!oa.FIRMAS_HEREDABLES.some((f) => f.startsWith('escape:')));
+});
+
+// 10.25 D3: las rutas de los ganchos se comparan con la regla común, sin abrir lo que antes no pasaba
+test('@story-10.25 @ac-26 rutaComparable: sin msys, «\\c\\x» no es una ruta local, y el recurso de otro equipo no es la unidad local', () => {
+  assert.strictEqual(oa.rutaComparable('\\c\\Users\\x\\a.js'), null);
+  assert.strictEqual(oa.rutaComparable('/c/Users/x/a.js'), null);
+  assert.strictEqual(oa.rutaComparable('\\\\otro\\c$\\Users\\x\\a.js'), null);
+  assert.strictEqual(oa.rutaComparable('//otro/c$/Users/x/a.js', { msys: true }), null);
+  // el mismo recurso en otras escrituras que la forma nativa lee como la unidad de acá
+  for (const otra of ['\\\\?\\UNC\\otro\\c$\\Users\\x\\a.js', '//?/UNC/otro/c$/Users/x/a.js', '\\\\otro\\x\\..\\c$\\Users\\x\\a.js',
+    '//otro/./c$/Users/x/a.js', '\\\\.otro\\c$\\Users\\x\\a.js', '\\\\?\\c$\\Users\\x\\a.js', '\\\\.\\c$\\Users\\x\\a.js']) {
+    assert.strictEqual(oa.rutaComparable(otra), null, otra);
+  }
+  // el prefijo largo de una unidad sí es de acá
+  assert.strictEqual(oa.rutaComparable('\\\\?\\C:\\Users\\X\\a.js'), oa.rutaComparable('C:\\Users\\X\\a.js'));
+  // una carpeta de red común sí: una casa puede estar en un servidor
+  assert.ok(oa.rutaComparable('//servidor/casas/dev/a.js'));
+  assert.notStrictEqual(oa.rutaComparable('//servidor/casas/dev/a.js'), oa.rutaComparable('C:/casas/dev/a.js'));
+  // las tres formas de la misma ruta local dan la misma clave (la de Git Bash, sólo con msys)
+  const k = oa.rutaComparable('C:\\Users\\X\\a.js');
+  assert.ok(k);
+  assert.strictEqual(oa.rutaComparable('c:/users/x/a.js'), k);
+  assert.strictEqual(oa.rutaComparable('/c/Users/x/a.js', { msys: true }), k);
+});
+
+test('@story-10.25 @ac-26 ganchoDelArnesSinArchivo: un Node fuera de la carpeta del arnés no pasa por un prefijo parecido', () => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-node-'));
+  try {
+    const hooks = path.join(casa, '.tycon', 'harness', 'scripts', 'hooks');
+    const sinArchivo = path.join(hooks, 'no-esta.js');
+    const bueno = path.join(casa, '.tycon', 'node', 'current', 'bin', 'node');
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${bueno} ${sinArchivo}`, casa), true);
+    // `<casa>//.tycon/nodeOTRO/node`: con la barra repetida, el corte por largo caía dentro de la carpeta del arnés
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${casa}//.tycon/nodeOTRO/node ${sinArchivo}`, casa), false);
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${path.join(casa, '.tycon', 'nodeOTRO', 'node')} ${sinArchivo}`, casa), false);
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
 });

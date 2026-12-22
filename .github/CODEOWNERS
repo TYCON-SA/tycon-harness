@@ -60,6 +60,7 @@
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/check-bash32-quoting.sh @TYCON-SA/harness-owners
+/scripts/ci/check-brake-windows-case.js @TYCON-SA/harness-owners
 /scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
@@ -591,6 +592,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-script-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-scripts.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-sed-script.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-shell-test.js @TYCON-SA/harness-owners

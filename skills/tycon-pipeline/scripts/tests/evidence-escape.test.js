@@ -71,13 +71,16 @@ function marker(raiz, casa, sid, args) {
 
 // El árbol del freno: la herramienta (100), el freno (200) y su consulta (201), como en owner-window.test.js.
 const INICIO = 'Tue Oct 27 10:00:00 2026';
+// las rutas dentro del texto de un comando: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'shell-path.js'));
 const ARBOL = [{ pid: 1, ppid: 0, inicio: INICIO, comando: '/sbin/launchd' },
   { pid: 100, ppid: 1, inicio: INICIO, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
   { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
   { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
 const evento = (command, casa) => ({ session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash',
   tool_input: { command }, permission_mode: 'default', cwd: casa });
-const decidir = (command, escapes, ahora, casa) => ow.decidir({ evento: evento(command, casa), escapes, ahora, casa, arbol: ARBOL, pid: 201,
+// el árbol es de Mac: en Windows también se juzga con sus reglas
+const decidir = (command, escapes, ahora, casa) => ow.decidir({ evento: evento(command, casa), escapes, ahora, casa, arbol: ARBOL, plataforma: 'darwin', pid: 201,
   delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, lanzarAviso: () => {} });
 
 // T26 NormalRun_NoNewSignatures @story-8.256 @ac-25
@@ -155,8 +158,8 @@ test('T12 NoMutation_NeedsReasonAndSignature @story-8.256 @ac-11', () => {
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /pruebas/);
   // en una pestaña sin permisos, `decidir` lo niega sin abrir el cuadro: el guion se iba a negar
-  const sinPermisos = ow.decidir({ evento: { ...evento(`node ${path.join(SCRIPTS, 'marker.js')} complete-step run-tests --no-mutation`, casa), permission_mode: 'bypassPermissions', session_id: sid },
-    escapes: [], ahora: Date.parse(`${CORTE}T00:00:01Z`), casa, arbol: ARBOL, pid: 201, delegacion: () => ({ ok: false, motivo: 'x' }), clasificar: () => null, lanzarAviso: () => {} });
+  const sinPermisos = ow.decidir({ evento: { ...evento(`node ${shellPath(path.join(SCRIPTS, 'marker.js'))} complete-step run-tests --no-mutation`, casa), permission_mode: 'bypassPermissions', session_id: sid },
+    escapes: [], ahora: Date.parse(`${CORTE}T00:00:01Z`), casa, arbol: ARBOL, plataforma: 'darwin', pid: 201, delegacion: () => ({ ok: false, motivo: 'x' }), clasificar: () => null, lanzarAviso: () => {} });
   assert.strictEqual(sinPermisos.decision, 'deny', sinPermisos.texto);
   assert.ok(!sinPermisos.cuadro, 'no hay cuadro para un pedido que el guion niega');
   // antes del corte: pasa, avisa y anota con la vía del agente y el motivo

@@ -3027,7 +3027,9 @@ fi
 
 # HARNESS-C2: sacar un control del arnés de la configuración de la herramienta (`.claude/settings.json` o
 # `.claude/settings.local.json`): prender `disableAllHooks`, poner en `env` un interruptor que apaga, sacar un hook del
-# arnés, o borrar, mover o reemplazar entera una configuración que los tiene. Lo decide lib/controls-off.js, la misma
+# arnés, o borrar, mover o reemplazar entera una configuración que los tiene. Y ampliarle a la IA lo que hace sola: sumar
+# un permiso permitido o una carpeta, sacar un negado, subir el modo de las sesiones o prender el salto del aviso del modo
+# sin permisos. Lo decide lib/controls-off.js, la misma
 # pieza que mira las ediciones (on-controls-off.js), y que sabe cuáles son esas configuraciones. Sólo corre si el
 # comando nombra un `settings*.json` (también entrando antes a su carpeta): el resto no paga el proceso.
 # Sin el lector no se sabe qué hace el comando, y pasa con su constancia: este freno no puede trabar a quien lee su
@@ -3049,8 +3051,8 @@ if [[ "$CMD" == *settings*.json* ]]; then
     done < <(printf '%s\n' "$_c2_out")
     if [[ -n "$_c2_motivos" ]]; then
       block "HARNESS-C2" \
-        "El comando saca un control del arnés de la configuración de la herramienta: ${_c2_motivos}." \
-        "Apagar un control lo decide el dev, y lo hace él a mano: el agente no saca controles. Si el control molesta, decíselo a la persona con el caso. Cualquier otro cambio a la configuración pasa."
+        "El comando saca un control del arnés o le amplía a la IA lo que hace sola, en la configuración de la herramienta: ${_c2_motivos}." \
+        "Apagar un control o ampliar lo que la IA hace sola lo decide la persona, y lo hace ella a mano: el agente no se lo da solo. Si hace falta, decíselo a la persona con el caso. Achicar permisos pasa con la herramienta de edición, donde se ve el resultado; cualquier otro cambio a la configuración pasa."
     fi
   fi
 fi

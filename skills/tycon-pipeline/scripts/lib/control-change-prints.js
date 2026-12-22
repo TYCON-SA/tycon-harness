@@ -201,7 +201,7 @@ function constanciaEntera(rel, texto) {
   try { c = JSON.parse(String(texto)); } catch (_) { return null; }
   if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.hash !== 'string') return null;
   const reglas = c.rules;
-  const dentro = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.replace(/\\/g, '/').split('/').includes('..');
+  const dentro = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..');
   if (!Array.isArray(reglas) || !reglas.length) return null;
   if (!reglas.every((x) => x && typeof x === 'object' && !Array.isArray(x) && dentro(x.path) && typeof x.blob === 'string')) return null;
   const suyo = crypto.createHash('sha256').update(reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('')).digest('hex');

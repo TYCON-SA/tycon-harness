@@ -387,7 +387,8 @@ const SIN_DELEGACION = () => ({ ok: false, motivo: 'sin delegación en la prueba
 function pedir(casa, cmd, { modo, aprobaciones, delegacion = SIN_DELEGACION } = {}) {
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const evento = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: modo || 'default' };
-  return ow.decidir({ evento, escapes: [FIRMA], arbol: ARBOL, pid: 201, casa, ahora: AHORA, delegacion, clasificar: () => null, comprobar: () => null, aprobaciones });
+  // ARBOL tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  return ow.decidir({ evento, escapes: [FIRMA], arbol: ARBOL, plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion, clasificar: () => null, comprobar: () => null, aprobaciones });
 }
 
 function registroComun(casa) {
@@ -502,7 +503,7 @@ test('T16 PoliticaNuevaDeAzure_DeCualquierTipo_NoPideLaFirma', (t) => {
 function cuadroDe(casa, cmd, cwd = casa) {
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const evento = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd, permission_mode: 'default' };
-  const r = ow.decidir({ evento, escapes: [FIRMA], arbol: ARBOL, pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null });
+  const r = ow.decidir({ evento, escapes: [FIRMA], arbol: ARBOL, plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null });
   assert.strictEqual(r.decision, 'ask', r.texto);
   return r.texto;
 }

@@ -691,10 +691,13 @@ function session(w, sid, name, extra = {}) {
 }
 const coordinatorNotice = (w, sid) => require(COORDINATION).capNotice({ sessionId: sid, home: w.home, env: {}, arnes: w.arnes });
 
+// Los plazos de T29 y T30 no dependen de la carga (T-1925): el del dueño cuenta desde que se abre la espera, y entre la
+// apertura y lo que la prueba mira entran arranques de proceso que con la CI cargada tardan segundos. Lo que tiene que
+// pasar antes del plazo del dueño se mira con un plazo de 60 s; lo que pasa al plazo, por el orden de sus horas.
 test('T29 Coordinator_FirstThenOwner — con coordinadora viva: a su plazo, la línea en su turno y no Telegram; al del dueño, Telegram', async () => {
   const tg = await fakeTelegram();
   try {
-    const w = world({ api: tg.url, extraEnv: { TYCON_WAIT_NOTICE_OWNER_MS: '3000' } });
+    const w = world({ api: tg.url, extraEnv: { TYCON_WAIT_NOTICE_OWNER_MS: '60000' } });
     withCoordinator(w, 'coord');
     session(w, 'c1', 'Beto');
     marker(w, 'c1');
@@ -712,27 +715,45 @@ test('T29 Coordinator_FirstThenOwner — con coordinadora viva: a su plazo, la l
     assert.match(mine[0], /desde las \d\d:\d\d/);
     assert.ok(!/Beto/.test(coordinatorNotice(w, 'coord') || ''), 'una vez por espera');
     assert.strictEqual(coordinatorNotice(w, 'c1'), null, 'otra sesión no la ve');
+    // con 60 s de plazo, nada al dueño mientras tanto; el margen no da rojo con la máquina cargada, sólo puede no verlo
+    await sleep(2000);
+    assert.strictEqual(tg.calls.length, 0, 'el dueño, recién a su plazo');
+    try { process.kill(waitFile(w, 'c1').pid); } catch { /* ya terminó */ }
+
+    // al plazo del dueño, sin resolver: Telegram, y nunca antes de su hora
+    const w2 = world({ api: tg.url, extraEnv: { TYCON_WAIT_NOTICE_OWNER_MS: '4000' } });
+    withCoordinator(w2, 'coord');
+    session(w2, 'c3', 'Beto');
+    marker(w2, 'c3');
+    stop(w2, 'c3', transcript(w2, 'c3', [userRec('implementemos'), agentRec('¿Sigo con los revisores?')]));
     const sent = await waitFor(() => tg.calls.find((c) => c.method === 'sendMessage'));
     assert.ok(sent, 'sin resolver al plazo del dueño, Telegram');
     assert.match(sent.text, /9\.9/);
-    const after = await waitFor(() => (waitFile(w, 'c1') || {}).notified);
-    assert.ok(after);
+    const after = await waitFor(() => { const f = waitFile(w2, 'c3'); return f && f.notified ? f : null; });
+    assert.ok(after, 'la espera queda avisada');
+    const coord = logLines(w2).find((l) => l.event === 'coordinator-notified');
+    assert.ok(coord, 'antes pasó por la coordinadora');
+    assert.ok(Date.parse(coord.coordinatorAt) <= Date.parse(after.notifiedAt), `primero la coordinadora: ${coord.coordinatorAt} · ${after.notifiedAt}`);
+    assert.ok(Date.parse(after.notifiedAt) >= Date.parse(after.ownerAt), `el dueño no antes de su plazo: ${after.ownerAt} · ${after.notifiedAt}`);
   } finally { await tg.close(); }
 });
 
 test('T30 Coordinator_ResolvedBeforeOwner_NoTelegram — contestada después de la coordinadora y antes del plazo del dueño: nada al dueño', async () => {
   const tg = await fakeTelegram();
   try {
-    const w = world({ api: tg.url, extraEnv: { TYCON_WAIT_NOTICE_OWNER_MS: '2500' } });
+    const w = world({ api: tg.url, extraEnv: { TYCON_WAIT_NOTICE_OWNER_MS: '60000' } });
     withCoordinator(w, 'coord');
     marker(w, 'c2');
     const tp = transcript(w, 'c2', [userRec('x'), agentRec('¿c2?')]);
     stop(w, 'c2', tp);
     assert.ok(await waitFor(() => logLines(w).find((l) => l.event === 'coordinator-notified')));
+    const { pid } = waitFile(w, 'c2') || {};
+    assert.ok(pid && alive(pid), 'el proceso del plazo espera el del dueño');
     hook(w, { hook_event_name: 'UserPromptSubmit', session_id: 'c2', transcript_path: tp, prompt: 'dale' });
     const closed = logLines(w).find((l) => l.session === 'c2' && l.result === 'answered');
     assert.ok(closed && closed.coordinatorAt, 'la línea de la espera dice que pasó por la coordinadora');
-    await sleep(3500);
+    assert.ok(await waitFor(() => !alive(pid)), 'resuelta a tiempo: el proceso del plazo quedó cortado y ya no puede avisar');
+    assert.strictEqual(waitFile(w, 'c2'), null, 'la espera se cerró');
     assert.strictEqual(tg.calls.length, 0, 'resuelta a tiempo: el dueño no recibe nada');
   } finally { await tg.close(); }
 });

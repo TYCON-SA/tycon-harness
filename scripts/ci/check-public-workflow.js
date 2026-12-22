@@ -110,9 +110,10 @@
  * (`SCANNING_SHAPE`), las reglas de cualquier workflow público y cuatro propias (`scanning-trigger`,
  * `scanning-permissions`, `scanning-checkout`, `scanning-languages`).
  *
- * EL SEXTO (`--windows-nightly`): `windows-nightly.yml`, todas las suites portables en Windows cada noche (T-1101), en
- * las partes de scripts/ci/windows-pr.js. Sólo lee: su forma exacta (`NIGHTLY_SHAPE`), las reglas de cualquier workflow
- * público y tres propias (`nightly-trigger`, `nightly-permissions`, `nightly-parts`). `WORKFLOWS` son los únicos seis
+ * EL SEXTO (`--windows-nightly`): `windows-nightly.yml`, todo Windows cada noche (T-1101): las suites portables, los
+ * ensayos, el banco y el instalador, en `block`. Sólo lee: su forma exacta (`NIGHTLY_SHAPE`), las reglas de cualquier workflow
+ * público y cuatro propias (`nightly-trigger`, `nightly-permissions`, `nightly-parts`,
+ * `nightly-bench`). `WORKFLOWS` son los únicos seis
  * archivos que puede haber en `.github/workflows/`.
  *
  * USO:  node scripts/ci/check-public-workflow.js [--tagger|--publisher|--code-scanning|--windows-nightly] <archivo>
@@ -251,10 +252,11 @@ const SHFMT_STEP = [
 // shellcheck con su versión, el binario de la página de versiones del proyecto fijado por su suma, y la imagen de bash
 // 3.2 por su huella, sin token: en la parte `checks` (el paso shell) y en las de suites (la prueba de shell-check, que sin ellos
 // deja sus casos pendientes). Cada una baja por su lado con tres intentos, como shfmt y por lo mismo: el paso corre antes
-// del public-ci.sh de la base. bash 3.2 prueba su copia de public.ecr.aws, después mirror.gcr.io y Docker Hub, siempre por
-// la misma huella, comprobada otra vez en lo bajado. Si una no baja de ninguna fuente, la parte sigue con un aviso y una
-// línea en el resumen, corre todo, y lo que la usa termina en rojo con su nombre: nunca un verde callado (T-1782). Una
-// suma de shellcheck que no coincide sigue frenando el paso
+// del public-ci.sh de la base. bash 3.2 baja por la pieza común (scripts/ci/pull-pinned-image.sh, T-1959): su copia de
+// public.ecr.aws, después mirror.gcr.io y Docker Hub, siempre por la misma huella, comprobada otra vez en lo bajado. Si
+// una no baja de ninguna fuente, la parte sigue con un aviso y una línea en el resumen, corre todo, y lo que la usa
+// termina en rojo con su nombre: nunca un verde callado (T-1782). Una suma de shellcheck que no coincide sigue frenando
+// el paso
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
   '        if: matrix.part == \'checks\' || startsWith(matrix.part, \'suites-\')',
@@ -275,19 +277,7 @@ const SHELL_TOOLS_STEP = [
   '            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
   '          fi',
   '          HUELLA_BASH32=sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643',
-  '          bajar_bash32() {',
-  '            local imagen="$1"',
-  '            if ! docker image inspect "${imagen}" > /dev/null 2>&1; then',
-  '              for intento in 1 2 3; do',
-  '                docker pull "${imagen}" && break',
-  '                if [ "${intento}" = 3 ]; then echo "::warning::bash 3.2: ${imagen%%/*} no la dio en 3 intentos"; return 1; fi',
-  '                sleep $((intento * 10))',
-  '              done',
-  '            fi',
-  '            docker image inspect --format \'{{range .RepoDigests}}{{println .}}{{end}}\' "${imagen}" | grep -q "@${HUELLA_BASH32}\\$" || { echo "::warning::bash 3.2: lo de ${imagen%%/*} no tiene la huella ${HUELLA_BASH32}"; return 1; }',
-  '            echo "bash 3.2 de ${imagen}"',
-  '          }',
-  '          bajar_bash32 "public.ecr.aws/docker/library/bash:3.2@${HUELLA_BASH32}" || bajar_bash32 "mirror.gcr.io/library/bash:3.2@${HUELLA_BASH32}" || bajar_bash32 "docker.io/library/bash:3.2@${HUELLA_BASH32}" || faltan="${faltan:+${faltan} y }bash 3.2"',
+  '          bash scripts/ci/pull-pinned-image.sh "public.ecr.aws/docker/library/bash:3.2@${HUELLA_BASH32}" || faltan="${faltan:+${faltan} y }bash 3.2"',
   '          if [ -n "${faltan}" ]; then',
   '            echo "::warning::sin ${faltan} en esta parte: ninguna fuente lo dio. La parte corre igual; lo que lo usa no se mide y termina en rojo con su nombre (los casos de shell-check en las suites, el paso shell en checks)"',
   '            printf \'### Sin %s en esta parte\\n\\nNinguna fuente lo dio (los avisos de arriba dicen cuál falló). La parte corre igual, pero lo que lo usa no se mide y termina en rojo con su nombre: en las suites, los casos «no medido» de `scripts/tests/shell-check.test.js`; en `checks`, el paso shell de public-ci.sh («no pude correr»). Volvé a correr la parte cuando las fuentes contesten.\\n\' "${faltan}" >> "${GITHUB_STEP_SUMMARY}"',
@@ -1030,43 +1020,141 @@ const SCANNING_SHAPE = [
 const WORKFLOWS = ['ci.yml', 'version-tag.yml', 'npm-publish.yml', 'site-image.yml', 'code-scanning.yml', 'windows-nightly.yml'];
 
 /**
- * LA FORMA de `windows-nightly.yml` (`--windows-nightly`): todas las suites portables en Windows, cada noche (T-1101).
- * Corre a la hora fija y a mano, nunca en un pedido; sólo lee el repo, sin secretos y sin dejar la credencial guardada.
- * Una máquina por parte de scripts/ci/windows-pr.js (`SUITE_SCENARIOS`), todas a la vez, y avisa sin frenar (`warn`):
- * rojo es no haber podido correr la parte.
+ * LA FORMA de `windows-nightly.yml` (`--windows-nightly`): todo Windows, cada noche (T-1101). Corre a la hora fija y a
+ * mano, nunca en un pedido; sólo lee el repo, sin secretos y sin dejar la credencial guardada. `scenarios` corre una
+ * máquina por escenario de scripts/ci/windows-pr.js: las suites portables y los ensayos (sin las
+ * `brake-suites`, que ya están en las suites); `rehearsal`, el ensayo del instalador; `bench`, el banco de controles. Con `block`: una falla nueva es una
+ * noche en rojo, y sin la noche en verde no sale versión.
  */
+// escritos: la regla `nightly-parts` los compara con los guiones
+const NIGHTLY_SCENARIOS = [...Array.from({ length: 24 }, (_, i) => `suites-${i + 1}-of-24`), 'install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brakes-by-shell'];
+const NIGHTLY_REHEARSALS = ['all', 'waiver', 'old-node', 'npx'];
+const NIGHTLY_CRON = "    - cron: '17 0 * * *'";
+const NIGHTLY_TRIGGERS = [
+  '  schedule:',
+  NIGHTLY_CRON,
+  '  workflow_dispatch:',
+  '    inputs:',
+  '      suites:',
+  "        description: 'Vacío, la noche entera. O rutas de scripts/tests/suites.json, separadas por coma: corre sólo esas'",
+  '        required: false',
+  '        type: string',
+];
+const NIGHTLY_FULL_IF = '    if: ${{ !inputs.suites }}';
+// la programada, todas a la vez; a mano, un tope: dos ramas juntas no llenan las máquinas de la organización
+const nightlyParallel = (full, manual) => `      max-parallel: \${{ ${EVENT_NAME} == 'schedule' && ${full} || ${manual} }}`;
+const NIGHTLY_CHECKOUT = [
+  pinned('      - uses: ', 'actions/checkout'),
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+];
 const NIGHTLY_SHAPE = [
   'name: windows-nightly',
+  "run-name: ${{ inputs.suites && 'windows-nightly · PARCIAL, no cuenta como noche' || 'windows-nightly' }}",
   'on:',
-  '  schedule:',
-  "    - cron: '17 6 * * *'",
-  '  workflow_dispatch:',
+  ...NIGHTLY_TRIGGERS,
   'concurrency:',
-  '  group: windows-nightly',
+  `  group: windows-nightly-\${{ ${EVENT_NAME} }}-\${{ ${CONTEXT}.ref }}\${{ inputs.suites && '-suites' || '' }}`,
   '  cancel-in-progress: false',
   'permissions:',
   '  contents: read',
   'jobs:',
-  '  suites:',
+  '  scenarios:',
+  NIGHTLY_FULL_IF,
   '    name: Windows de noche · ${{ matrix.scenario }}',
   '    runs-on: windows-latest',
-  '    timeout-minutes: 45',
+  '    timeout-minutes: 50',
   '    strategy:',
   '      fail-fast: false',
+  nightlyParallel(NIGHTLY_SCENARIOS.length, 18),
   '      matrix:',
-  // las partes de windows-pr.js (SUITE_SCENARIOS), escritas: la regla `nightly-parts` las compara con el guion
-  `        scenario: [${Array.from({ length: 14 }, (_, i) => `suites-${i + 1}-of-14`).join(', ')}]`,
+  `        scenario: [${NIGHTLY_SCENARIOS.join(', ')}]`,
+  '    steps:',
+  ...NIGHTLY_CHECKOUT,
+  ...SHFMT_STEP,
+  '      - name: Un escenario de Windows',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-pr',
+  '        run: |',
+  '          if ("$env:SCENARIO" -like \'suites-*\') { npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint }',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block',
+  '          exit $LASTEXITCODE',
+  '  rehearsal:',
+  NIGHTLY_FULL_IF,
+  '    name: Windows de noche · instalador · ${{ matrix.scenario }}',
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 150',
+  '    strategy:',
+  '      fail-fast: false',
+  nightlyParallel(NIGHTLY_REHEARSALS.length, 2),
+  '      matrix:',
+  `        scenario: [${NIGHTLY_REHEARSALS.join(', ')}]`,
+  '    steps:',
+  ...NIGHTLY_CHECKOUT,
+  '      - name: Los comandos de la ejecución perdida en las tres consolas de Windows',
+  '        run: |',
+  '          node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js',
+  '          exit $LASTEXITCODE',
+  '      - name: El ensayo de Windows de este escenario',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.workspace }}\\tycon-rehearsal',
+  '        run: |',
+  '          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"',
+  '          exit $LASTEXITCODE',
+  // el banco de controles entero, en las partes de windows-pr.js (BENCH_SCENARIOS): la regla `nightly-bench` las compara
+  '  bench:',
+  NIGHTLY_FULL_IF,
+  '    name: Windows de noche · ${{ matrix.scenario }}',
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 50',
+  '    strategy:',
+  '      fail-fast: false',
+  nightlyParallel(WINDOWS_BENCH_SCENARIOS.length, 4),
+  '      matrix:',
+  `        scenario: [${WINDOWS_BENCH_SCENARIOS.join(', ')}]`,
   '    steps:',
   pinned('      - uses: ', 'actions/checkout'),
   '        with:',
   '          fetch-depth: 0',
   '          persist-credentials: false',
-  '      - name: Una parte de las suites portables en Windows',
+  // el banco corre los frenos con el Node de la máquina: el Node exacto que fija el arnés (T-1886). En Windows, el jq
+  // termina la línea con «\r\n»: el paso saca el «\r» antes de validar la versión
+  ...PINNED_NODE_STEP.slice(0, 5),
+  `          VERSION="\${VERSION%$'\\r'}"`,
+  ...PINNED_NODE_STEP.slice(5),
+  pinned('      - uses: ', 'actions/setup-node'),
+  '        with:',
+  '          node-version: ${{ steps.node-fijo.outputs.version }}',
+  '      - name: Una parte del banco de controles en Windows',
   '        env:',
   '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-bench',
+  '        run: |',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block',
+  '          exit $LASTEXITCODE',
+  '  named:',
+  '    if: ${{ inputs.suites }}',
+  '    name: Windows · ${{ matrix.scenario }} (parcial, no cuenta como noche)',
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 50',
+  '    strategy:',
+  '      fail-fast: false',
+  '      matrix:',
+  '        scenario: [named-suites-1-of-2, named-suites-2-of-2]',
+  '    steps:',
+  ...NIGHTLY_CHECKOUT,
+  ...SHFMT_STEP,
+  '      - name: Las suites nombradas',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          SUITES: ${{ inputs.suites }}',
   '          WORK: ${{ runner.temp }}\\windows-pr',
   '        run: |',
-  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn',
+  '          npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block --suites "$env:SUITES"',
   '          exit $LASTEXITCODE',
 ];
 
@@ -1149,6 +1237,20 @@ function listAt(lines, i) {
   return blockOf(lines, i).filter((l) => l.body.startsWith('- ')).map((l) => unquote(l.body.slice(2).replace(/\s+#.*$/, '')));
 }
 const at = (ls) => ls.map((l) => l.n).join(', ');
+/**
+ * Las líneas `scenario:` del trabajo `job` de windows-nightly.yml (el que cuelga de `jobs:` con ese nombre). Ninguna si el
+ * trabajo no está, o si `jobs:` no está una sola vez.
+ */
+function nightlyMatrix(lines, job) {
+  return nightlyJob(lines, job).filter((l) => /^scenario\s*:/.test(l.body));
+}
+/** Las líneas de código del trabajo `job` de windows-nightly.yml; ninguna si no está una sola vez debajo de `jobs:`. */
+function nightlyJob(lines, job) {
+  const j = topLevel(lines, 'jobs');
+  if (j < 0) return [];
+  const own = childrenOf(blockOf(lines, j)).filter((l) => new RegExp(`^["']?${job}["']?\\s*:\\s*$`).test(l.body));
+  return own.length === 1 ? blockOf(lines, lines.indexOf(own[0])) : [];
+}
 
 /** Las líneas del job `id` (vacío si no está). */
 function jobBlock(lines, id) {
@@ -1949,8 +2051,8 @@ const SCANNING_RULES = [
 ];
 
 /**
- * Las reglas de Windows de noche: las de cualquier workflow público, tres que dicen POR QUÉ algo está mal (cuándo corre,
- * qué permisos pide, qué partes corre) y su forma exacta.
+ * Las reglas de Windows de noche: las de cualquier workflow público, cuatro que dicen POR QUÉ algo está mal (cuándo corre,
+ * qué permisos pide, qué partes de las suites y del banco corre) y su forma exacta.
  */
 const NIGHTLY_RULES = [
   NETWORK_RETRY,
@@ -1960,7 +2062,7 @@ const NIGHTLY_RULES = [
     check(lines) {
       const i = topLevel(lines, 'on');
       const have = i < 0 ? [] : blockOf(lines, i).map((l) => l.raw);
-      const want = ['  schedule:', "    - cron: '17 6 * * *'", '  workflow_dispatch:'];
+      const want = NIGHTLY_TRIGGERS;
       return have.join('\n') === want.join('\n') ? null : 'corre a la hora fija (`schedule`) y a mano (`workflow_dispatch`), y en nada más: en un pedido correría el código de afuera, y todas las suites no entran en un pedido';
     },
   },
@@ -1969,21 +2071,44 @@ const NIGHTLY_RULES = [
     check(lines) {
       const all = lines.filter((l) => l.code && /^(?:-\s+)?["']?permissions["']?\s*:/.test(l.body));
       const code = lines.filter((l) => l.code).map((l) => l.raw).join('\n');
-      const k = lines.filter((l) => l.code).findIndex((l) => /^- uses: actions\/checkout@/.test(l.body));
-      const tras = lines.filter((l) => l.code).slice(k + 1, k + 4).map((l) => l.raw);
+      const codigo = lines.filter((l) => l.code);
+      const checkouts = codigo.map((l, k) => (/^- uses: actions\/checkout@/.test(l.body) ? codigo.slice(k + 1, k + 4).map((x) => x.raw) : null)).filter(Boolean);
       if (all.length !== 1 || !/^permissions:\n {2}contents: read\njobs:/m.test(code)) return 'un solo bloque `permissions`, arriba de todo, con `contents: read` y nada más: sólo lee el repo';
-      if (k < 0 || tras[0] !== '        with:' || !tras.includes('          persist-credentials: false')) return 'el checkout va con `persist-credentials: false`';
+      if (!checkouts.length || checkouts.some((tras) => tras[0] !== '        with:' || !tras.includes('          persist-credentials: false'))) return 'el checkout va con `persist-credentials: false`';
       return null;
     },
   },
   {
     id: 'nightly-parts',
     check(lines) {
-      const want = require('./windows-pr.js').SUITE_SCENARIOS;
-      const decl = lines.filter((l) => l.code && /^scenario\s*:/.test(l.body));
+      const W = require('./windows-pr.js');
+      const runs = (id, want, call) => {
+        const job = jobBlock(lines, id);
+        const decl = job.filter((l) => /^scenario\s*:/.test(l.body));
+        const have = decl.length === 1 ? listAt(lines, lines.indexOf(decl[0])) : [];
+        if (have.join(',') !== want.join(',')) return `el job \`${id}\` corre los ${want.length} escenarios de su guion, todos y una vez (uno que falta queda sin correr en Windows), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
+        const k = job.findIndex((l) => l.body === call);
+        if (k < 0 || !job[k + 1] || job[k + 1].body !== 'exit $LASTEXITCODE') return `el job \`${id}\` corre \`${call}\` y sale con su código: una falla nueva es una noche en rojo`;
+        return null;
+      };
+      // las suites de los frenos (`brake-suites-…`) ya están en las partes de las suites
+      const want = [...W.SUITE_SCENARIOS, ...W.SCENARIOS.filter((x) => !W.BRAKE_SCENARIOS.includes(x))];
+      return runs('scenarios', want, 'node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block')
+        || runs('rehearsal', require('./windows-rehearsal.js').SCENARIOS, 'node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"')
+        // los comandos de la ejecución perdida en las tres consolas (8.318, AC 12), con el código de la prueba
+        || runs('rehearsal', require('./windows-rehearsal.js').SCENARIOS, 'node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js');
+    },
+  },
+  {
+    // el banco de controles entero, cada noche (historia 10.25, criterio 32): sin el trabajo, o con partes de menos, el
+    // banco de Windows sólo corría en la cola, y lo que cambia sin un pedido no se veía
+    id: 'nightly-bench',
+    check(lines) {
+      const want = require('./windows-pr.js').BENCH_SCENARIOS;
+      const decl = nightlyMatrix(lines, 'bench');
       const have = decl.length === 1 ? listAt(lines, lines.indexOf(decl[0])) : [];
-      if (have.join(',') !== want.join(',')) return `corre las ${want.length} partes de las suites de scripts/ci/windows-pr.js, todas y una vez (una que falta deja suites sin correr), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
-      if (!lines.some((l) => l.code && l.body === 'node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn')) return 'corre `node scripts/ci/windows-pr.js` con la parte de la matriz y `--mode warn`: avisa y no frena';
+      if (have.join(',') !== want.join(',')) return `corre el banco de controles entero en las ${want.length} partes de scripts/ci/windows-pr.js (\`bench\`), todas y una vez (una que falta deja casos sin correr), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
+      if (!nightlyJob(lines, 'bench').some((l) => l.body === 'node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block')) return 'el banco corre `node scripts/ci/windows-pr.js` con la parte de la matriz y `--mode block` y sale con su código: una falla nueva es una noche en rojo';
       return null;
     },
   },

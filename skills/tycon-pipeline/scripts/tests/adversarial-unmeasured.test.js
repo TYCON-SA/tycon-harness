@@ -109,7 +109,8 @@ const resp = { lens: lente.key, base: o.base === undefined ? cfg.base : o.base, 
 if (resp.base === null) delete resp.base;
 if (o.base_existe !== undefined) resp.base_existe = o.base_existe;
 if (o.git_rechazado !== undefined) resp.git_rechazado = o.git_rechazado;
-const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
+// con barras normales, como la da el pedido: el guion compara el texto de la carpeta, también en Windows
+const suya = cfg.runDir + '/step-05b-probes/caza-' + lente.key;
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
 else if (o.probe !== 'ausente') {
@@ -1029,7 +1030,8 @@ test('T23 8.215-Anotar_PruebaDeUnPaseAnterior_NoMedido @story-8.215 @ac-6', () =
 test('T27 8.215-CazadorGuardaSuPrueba_ElGanchoNoLoFrena @story-8.215 @ac-2', () => {
   const home = tmp('adv8215-t27-'); const SID = 't27'; const { repo } = mkRepo();
   writeFakeMarker(home, SID, { repoPath: repo, storyPath: path.join(repo, 'specs', 'a.md'), stepsCompleted: [0, 1, 2, 3, 4], stepsPending: [5] });
-  const caza = path.join(repo, '.advisors', 'pipeline-runs', 'A-1', 'step-05b-probes', 'caza-determinism-ordering');
+  // va dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js)
+  const caza = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'shell-path.js')).shellPath(path.join(repo, '.advisors', 'pipeline-runs', 'A-1', 'step-05b-probes', 'caza-determinism-ordering'));
   const gancho = (cmd) => spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], {
     input: JSON.stringify({ session_id: SID, tool_name: 'Bash', tool_input: { command: cmd }, cwd: repo, hook_event_name: 'PreToolUse' }),
     encoding: 'utf8', env: entorno(home, { CLAUDE_CODE_SESSION_ID: SID }),

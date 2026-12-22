@@ -49,6 +49,7 @@ function conAz(m) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   const poner = (nombre, valor) => fs.writeFileSync(path.join(fix, nombre), JSON.stringify(valor));
   const llamadas = () => { try { return fs.readFileSync(path.join(fix, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => l.split('\t')[0]); } catch (_) { return []; } };
@@ -443,6 +444,8 @@ function guion(m, cmd, args, extra = {}) {
   const bin = tmp('bin-');
   const log = path.join(bin, 'curl.log');
   fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> "${log}"\nexit 7\n`, { mode: 0o755 });
+  // con su .exe: en Windows, un guion de Node que llama a curl encontraría el curl.exe de verdad y no este
+  require('./lib/fake-tool.js').windowsShim(path.join(bin, 'curl'));
   const env = { ...m.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_PROFILE: '0', ...extra };
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
   const r = spawnSync(cmd, args, { cwd: tmp('cwd-'), env, encoding: 'utf8', timeout: 60000 });
@@ -514,7 +517,8 @@ test('AzureOnly_Ops_Github_NoSoportadoWithReason @story-8.85 @ac-19', async () =
     let nombres = [];
     try { nombres = fs.readdirSync(dir); } catch (_) { continue; }
     for (const n of nombres) {
-      if (n === 'node' || fs.existsSync(path.join(sinNode, n))) continue;
+      // en Windows node es node.exe (y puede tener su atajo .cmd): también queda afuera
+      if (/^node(\.(exe|cmd|bat|com))?$/i.test(n) || fs.existsSync(path.join(sinNode, n))) continue;
       try { fs.symlinkSync(path.join(dir, n), path.join(sinNode, n)); } catch (_) { /* un nombre repetido en otra carpeta */ }
     }
   }
@@ -561,6 +565,7 @@ test('AzureOnly_Ops_Github_NoSoportadoWithReason @story-8.85 @ac-19', async () =
   execFileSync('git', ['-C', path.join(lab, 'clone'), 'remote', 'add', 'origin', 'https://github.com/acme/harness.git'], { env: genv });
   execFileSync('git', ['-C', path.join(lab, 'clone'), '-c', 'maintenance.auto=false', '-c', 'user.email=lab@example.com', '-c', 'user.name=lab', 'commit', '-q', '--allow-empty', '-m', 'uno'], { env: genv });
   fs.writeFileSync(path.join(lab, 'gh'), '#!/bin/sh\necho \'[{"number":9}]\'\n', { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(path.join(lab, 'gh')); // en Windows Node no lanza un guion sin extensión: lleva su .exe
   const q = spawnSync(process.execPath, [path.join(CI, 'queue-validation.js'), '--org', 'acme', '--project', 'lab'], {
     cwd: path.join(lab, 'clone'), encoding: 'utf8',
     env: { ...gh.env, TYCON_GH: path.join(lab, 'gh'), AZURE_DEVOPS_EXT_PAT: 'de-mentira', TYCON_VALIDATION_PIPELINE: '184', TYCON_ADO_BASE_URL: 'http://127.0.0.1:9' },

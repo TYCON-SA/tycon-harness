@@ -136,9 +136,12 @@ function huella(base, files, ctx) {
 }
 
 // la carpeta temporal del usuario en la máquina, no la de la variable TMPDIR: el portón y la CI le dan a cada suite
-// la suya, y con ella cada suite tendría sus propios moldes
+// la suya, y con ella cada suite tendría sus propios moldes (y los dejaría como resto en esa carpeta al terminar)
 function temporalDelSistema() {
-  if (process.platform === 'win32') return os.tmpdir();
+  if (process.platform === 'win32') {
+    // la que Windows le da a la cuenta, no la de TEMP o TMP
+    try { return path.join(require('../../lib/real-home.js').casaDeLaCuenta(), 'AppData', 'Local', 'Temp'); } catch (_e) { return os.tmpdir(); }
+  }
   if (process.platform === 'darwin') {
     try {
       // el nombre que pide getconf empieza con el de la plataforma, en mayúsculas

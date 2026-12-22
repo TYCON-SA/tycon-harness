@@ -64,7 +64,10 @@ jobs:
           echo "publicar=si" >> "$GITHUB_OUTPUT"
           # las etiquetas OCI: la versión se lee del registro sin bajar capas (latest-release.js); todo sale del contexto
           CREADA=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          docker build -f scripts/site/Dockerfile -t "${IMAGEN}:${VERSION}" -t "${IMAGEN}:sha-${COMMIT}" \
+          # la base baja antes por la pieza común: de public.ecr.aws o, si ése corta, de un respaldo con la misma huella; el
+          # build arma con la copia del Dockerfile (y su .dockerignore) que nombra la fuente que la dio (T-1959)
+          bash scripts/ci/pull-pinned-image.sh --file scripts/site/Dockerfile "$RUNNER_TEMP/sitio/Dockerfile"
+          docker build -f "$RUNNER_TEMP/sitio/Dockerfile" -t "${IMAGEN}:${VERSION}" -t "${IMAGEN}:sha-${COMMIT}" \
             --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$COMMIT" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --label "org.opencontainers.image.created=$CREADA" \
             --label "tycon.image=site" .

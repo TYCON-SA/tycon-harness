@@ -26,6 +26,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
+// la misma ruta en cualquier forma: en Windows la llamada guardada trae `C:\\…` (JSON) y la carpeta temporal `C:\…`
+const { slashPath, slashText } = require('./path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const DIR = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'platform-golden');
@@ -121,9 +123,9 @@ function compararComandos(grabada, ahora, root = ROOT) {
 }
 
 // las rutas temporales y las fechas cambian en cada corrida: se reemplazan para que la foto sea la misma
-const TMP = new RegExp(`(${[os.tmpdir(), '/tmp', '/private/var', '/var/folders'].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[^"\\s]*`, 'g');
+const TMP = new RegExp(`(${[slashPath(os.tmpdir()), '/tmp', '/private/var', '/var/folders'].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[^"\\s]*`, 'g');
 function normalizar(linea) {
-  return linea.replace(TMP, '<tmp>').replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, '<fecha>');
+  return slashText(linea).replace(TMP, '<tmp>').replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, '<fecha>');
 }
 
 /** Las llamadas de una suite, normalizadas, sin repetir y en orden; o el motivo si la suite no corrió bien. */
