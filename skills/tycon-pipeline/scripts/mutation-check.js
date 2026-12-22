@@ -212,7 +212,7 @@ const segundosDe = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
  */
 function gitSync(args, { timeout, input, platform = process.platform, lanzar = spawnSync, ...opts } = {}) {
   const base = { windowsHide: true, encoding: 'utf8', timeout, killSignal: 'SIGKILL', ...opts };
-  if (platform !== 'win32') return lanzar('git', args, { ...base, ...(input !== undefined ? { input } : {}) });
+  if (platform !== 'win32') return lanzar('git', args, { ...base, ...(input !== undefined ? { input } : {}), windowsHide: true });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutation-git-'));
   const fIn = path.join(dir, 'entrada');
   const fOut = path.join(dir, 'salida');
@@ -223,7 +223,7 @@ function gitSync(args, { timeout, input, platform = process.platform, lanzar = s
   const fdErr = fs.openSync(fErr, 'w');
   let r;
   try {
-    r = lanzar('git', args, { ...base, stdio: [fdIn === null ? 'ignore' : fdIn, fdOut, fdErr] });
+    r = lanzar('git', args, { ...base, stdio: [fdIn === null ? 'ignore' : fdIn, fdOut, fdErr], windowsHide: true });
   } finally {
     if (fdIn !== null) fs.closeSync(fdIn);
     fs.closeSync(fdOut);

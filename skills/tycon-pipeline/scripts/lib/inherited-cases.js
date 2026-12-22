@@ -292,7 +292,7 @@ const opcionesDeCorrida = (cwd, env) => ({ cwd, env, encoding: 'utf8', windowsHi
 
 /** Una corrida de un programa (npx, dotnet), sin consola de por medio, con tope de tiempo: `{ status, salida }`. */
 function correr(cmd, args, { cwd, env, lanzar = spawnSync }) {
-  return resultadoDeCorrida(lanzar(cmd, args, opcionesDeCorrida(cwd, env)));
+  return resultadoDeCorrida(lanzar(cmd, args, { ...opcionesDeCorrida(cwd, env), windowsHide: true }));
 }
 
 /**
@@ -301,7 +301,7 @@ function correr(cmd, args, { cwd, env, lanzar = spawnSync }) {
  * `correr()` para que los argumentos de los otros programas nunca vayan a una consola.
  */
 function correrEnBash(comando, args, { cwd, env, lanzar = spawnSync }) {
-  return resultadoDeCorrida(lanzar('bash', ['-c', comando, 'bash', ...args], opcionesDeCorrida(cwd, env)));
+  return resultadoDeCorrida(lanzar('bash', ['-c', comando, 'bash', ...args], { ...opcionesDeCorrida(cwd, env), windowsHide: true }));
 }
 
 /** Lo que dejó una corrida: `{ status, salida }`, con el motivo si se cortó por el tope o no arrancó. */
