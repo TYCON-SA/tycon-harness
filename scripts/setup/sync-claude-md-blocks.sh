@@ -525,6 +525,7 @@ def atomic_write(path, content, original, label):
     d = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".%s.tmp" % os.path.basename(path))
     try:
+        # finales de Unix también en Windows, como el .ps1 (que arma el texto con `n y escribe con WriteAllText)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         os.replace(tmp, path)

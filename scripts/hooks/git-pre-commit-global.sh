@@ -159,6 +159,7 @@ harness_own_home() {
   # arnés para cargarlo): una ruta de Windows con su unidad vale en Git Bash, que la pasa a `/c/…`
   case "$_ho" in
     /*) ;;
+    # tolera: si cygpath no puede leer la ruta, queda como llegó y el `-d` de abajo decide
     [A-Za-z]:[\\/]*) if command -v cygpath >/dev/null 2>&1; then _ho="$(cygpath -u "$_ho" 2>/dev/null || printf '%s' "$_ho")"; else _ho="${HOME:-}/.tycon"; fi ;;
     *) _ho="${HOME:-}/.tycon" ;;
   esac
