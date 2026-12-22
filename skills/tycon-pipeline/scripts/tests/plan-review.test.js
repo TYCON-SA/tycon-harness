@@ -113,8 +113,12 @@ function copiarMolde(m, base) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const f = path.join(dir, e.name);
       if (e.isDirectory()) { reescribir(f); continue; }
-      const texto = fs.readFileSync(f, 'utf8');
-      fs.writeFileSync(f, texto.split(m.base).join(base)
+      let texto = fs.readFileSync(f, 'utf8');
+      // en Windows la ruta se escribe de tres formas: la de node, la de un JSON (cada «\» doble) y la de barras normales
+      for (const forma of [(p) => p, (p) => JSON.stringify(p).slice(1, -1), (p) => p.split(path.sep).join('/')]) {
+        texto = texto.split(forma(m.base)).join(forma(base));
+      }
+      fs.writeFileSync(f, texto
         .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, (h) => new Date(Date.parse(h) + corrimiento).toISOString()));
     }
   };

@@ -33,7 +33,10 @@ if [ ! -f "$DIGEST" ]; then
   echo "❌ tokens-digest: falta $DIGEST"; exit 1
 fi
 
-TMP="$(mktemp -d)"
+# shellcheck source=lib/native-path.sh
+source "$RAIZ/scripts/tests/lib/native-path.sh"
+# en la forma que leen el python3 y el node de Windows: `/tmp/…` de bash no la abren
+TMP="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "$TMP"' EXIT
 PROJ="$TMP/projects"; HIST="$TMP/history"
 mkdir -p "$PROJ/carpeta-cualquiera" "$HIST"
