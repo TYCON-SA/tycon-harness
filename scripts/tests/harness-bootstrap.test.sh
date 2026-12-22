@@ -96,108 +96,167 @@ write_state managed "$LAB_TREE" null
 H0="$(fixed_hash)"
 publish_harness 0 "v1: harness.js falso que sale 0"; pull_tree
 
-# ═══ SONDA T-2010 (rama de prueba, no se mergea): ¿dónde se cuelga el respaldo de PowerShell? ═══════════════════════════
-REAL="$(command -v node)"
+# ═══ T14 · con el árbol sano la línea corre harness.js startup por la copia fija y NO cae al respaldo ════════════════
+harness_lab_publish skills "skills v2 (no debería bajar: harness.js sano no hace pull)"
+S0="$(head_of "$LAB_SKILLS")"
+run_line; rc=$?
+[ "$rc" -eq 0 ] && ok "T14 · línea nueva con el árbol sano: sale 0" || bad "T14 · línea nueva con el árbol sano salió $rc: $(cat "$BASE/line.err")"
+grep -q '^argv=startup ' "$FAKE_LOG" 2>/dev/null && ok "T14 · bootstrap.js lanzó harness.js con «startup»" || bad "T14 · harness.js no recibió «startup»: $(cat "$FAKE_LOG" 2>/dev/null)"
+grep -q "path=$PATH" "$FAKE_LOG" 2>/dev/null && ok "T14 · harness.js corrió con el mismo PATH" || bad "T14 · el PATH no es el de la sesión"
+[ "$(head_of "$LAB_SKILLS")" = "$S0" ] && ok "T14 · sin respaldo: agent-skills no avanzó por pull" || bad "T14 · el respaldo corrió con el árbol sano"
+[ "$(applier_runs)" = "0" ] && ok "T14 · sin respaldo: el aplicador no corrió" || bad "T14 · el aplicador corrió con el árbol sano"
+[ "$(log_lines)" = "0" ] && ok "T14 · sin respaldo: startup.log sin líneas de respaldo" || bad "T14 · startup.log tiene líneas con el árbol sano: $(cat "$HDIR/startup.log")"
+[ -z "$(state_field notice)" ] && ok "T14 · sin respaldo: notice vacío" || bad "T14 · notice con el árbol sano: $(state_field notice)"
+
+# argv pasa tal cual (así `rollback` desde la copia fija anda)
+node "$HDIR/bootstrap.js" doctor --json >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=doctor --json ' "$FAKE_LOG" && ok "T14 · bootstrap.js pasa cualquier argv (doctor --json)" || bad "T14 · argv no pasó (rc=$rc): $(tail -1 "$FAKE_LOG")"
+# y devuelve el exit code de harness.js
+publish_harness 3 "v1b: harness.js falso que sale 3"; pull_tree
+node "$HDIR/bootstrap.js" version >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 3 ] && ok "T14 · bootstrap.js devuelve el exit code de harness.js (3)" || bad "T14 · esperaba 3, salió $rc"
+
+# ═══ T14 · harness.js sale ≠ 0 → el respaldo: los dos repos avanzan por pull, el aplicador corre, log y notice ════════
+publish_harness 1 "v2: harness.js falso que sale 1"; pull_tree
+harness_lab_publish tree "tree v3 (la trae el respaldo)"; harness_lab_publish skills "skills v3 (la trae el respaldo)"
+T_REMOTE="$(remote_head "$LAB_REMOTE_TREE")"; S_REMOTE="$(remote_head "$LAB_REMOTE_SKILLS")"
+[ "$(head_of "$LAB_TREE")" != "$T_REMOTE" ] || bad "T14 · precondición: el árbol ya estaba al día"
+run_line; rc=$?
+[ "$rc" -eq 0 ] && ok "T14 · harness.js sale 1 → la línea sale 0 por el respaldo" || bad "T14 · la línea salió $rc: $(cat "$BASE/line.err")"
+[ "$(head_of "$LAB_TREE")" = "$T_REMOTE" ] && ok "T14 · respaldo: el arnés avanzó por pull" || bad "T14 · el arnés no avanzó"
+[ "$(head_of "$LAB_SKILLS")" = "$S_REMOTE" ] && ok "T14 · respaldo: agent-skills avanzó por pull" || bad "T14 · agent-skills no avanzó"
+[ "$(applier_runs)" = "1" ] && ok "T14 · respaldo: el aplicador corrió (1 vez)" || bad "T14 · el aplicador corrió $(applier_runs) veces"
+grep -qi "respaldo" "$HDIR/startup.log" 2>/dev/null && ok "T14 · startup.log dice que corrió el respaldo" || bad "T14 · startup.log no lo dice: $(cat "$HDIR/startup.log" 2>/dev/null)"
+grep -qi "respaldo\|bootstrap" <<<"$(state_field notice)" && ok "T14 · notice en el estado lo dice" || bad "T14 · notice vacío o sin la frase: «$(state_field notice)»"
+[ -z "$(cat "$BASE/line.out" "$BASE/line.err")" ] && ok "T14 · el respaldo es silencioso" || bad "T14 · el respaldo imprimió: $(cat "$BASE/line.out" "$BASE/line.err")"
+[ "$(fixed_hash)" = "$H0" ] && ok "T14 · la copia fija NO cambió por el respaldo" || bad "T14 · la copia fija cambió"
+[ -z "$(ls "$LAB_HOME/.claude/settings.json".bak.* 2>/dev/null)" ] || ok "T14 · (el aplicador de juguete dejó su copia de settings.json, como el real)"
+
+# ═══ T14 · v2 con harness.js con ERROR DE SINTAXIS, v3 sana en el remoto → el respaldo trae la v3 ═══════════════════
+publish_harness syntax "v4: harness.js con error de sintaxis"; pull_tree
+node --check "$LAB_TREE/scripts/setup/harness.js" >/dev/null 2>&1 && bad "T14 · precondición: el harness.js roto compila"
+publish_harness 0 "v5: harness.js sano otra vez"
+harness_lab_publish skills "skills v5"
+T_REMOTE="$(remote_head "$LAB_REMOTE_TREE")"; S_REMOTE="$(remote_head "$LAB_REMOTE_SKILLS")"
+A0="$(applier_runs)"; L0="$(log_lines)"
+run_line; rc=$?
+[ "$rc" -eq 0 ] && ok "T14 · harness.js roto (sintaxis) → la línea sale 0 por el respaldo" || bad "T14 · la línea salió $rc"
+[ "$(head_of "$LAB_TREE")" = "$T_REMOTE" ] && node --check "$LAB_TREE/scripts/setup/harness.js" 2>/dev/null && ok "T14 · el respaldo trajo la versión sana del árbol" || bad "T14 · el árbol no quedó en la versión sana"
+[ "$(head_of "$LAB_SKILLS")" = "$S_REMOTE" ] && ok "T14 · …y agent-skills avanzó" || bad "T14 · agent-skills no avanzó tras el roto"
+[ "$(applier_runs)" = "$((A0 + 1))" ] && ok "T14 · …y el aplicador corrió" || bad "T14 · el aplicador no corrió tras el roto"
+[ "$(log_lines)" = "$((L0 + 1))" ] && ok "T14 · una línea más en startup.log" || bad "T14 · startup.log: esperaba $((L0 + 1)) líneas, hay $(log_lines)"
+# la sesión siguiente ya arranca por harness.js (sano): sin respaldo
+: > "$FAKE_LOG"; A0="$(applier_runs)"
+run_line; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ "$(applier_runs)" = "$A0" ] && ok "T14 · la sesión siguiente arranca por harness.js, sin respaldo" || bad "T14 · la sesión siguiente no arrancó por harness.js (rc=$rc, aplicador $(applier_runs) vs $A0)"
+
+# ═══ T14 · enlace borrado → bootstrap.js sale ≠ 0 y el respaldo usa el árbol del estado ═════════════════════════════
+rm "$LINK"
+harness_lab_publish tree "tree v6"; harness_lab_publish skills "skills v6"
+T_REMOTE="$(remote_head "$LAB_REMOTE_TREE")"; S_REMOTE="$(remote_head "$LAB_REMOTE_SKILLS")"
+node "$HDIR/bootstrap.js" >/dev/null 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -ne 0 ] && ok "T14 · sin enlace bootstrap.js sale ≠ 0 ($rc)" || bad "T14 · sin enlace bootstrap.js salió 0"
+grep -qiE "enlace|lugar" "$BASE/bs.err" && ok "T14 · …y lo dice en una línea" || bad "T14 · no nombra el lugar: $(cat "$BASE/bs.err")"
+A0="$(applier_runs)"
+run_line; rc=$?
+[ "$rc" -eq 0 ] && ok "T14 · sin enlace la línea sale 0 por el respaldo" || bad "T14 · sin enlace la línea salió $rc"
+[ "$(head_of "$LAB_TREE")" = "$T_REMOTE" ] && [ "$(head_of "$LAB_SKILLS")" = "$S_REMOTE" ] && ok "T14 · sin enlace el respaldo avanzó los dos repos (árbol del estado)" || bad "T14 · sin enlace los repos no avanzaron"
+[ "$(applier_runs)" = "$((A0 + 1))" ] && ok "T14 · sin enlace el aplicador corrió desde el árbol del estado" || bad "T14 · sin enlace el aplicador no corrió"
+grep -qi "enlace" <<<"$(state_field notice)" && ok "T14 · notice nombra el enlace" || bad "T14 · notice sin el enlace: «$(state_field notice)»"
+ln -s "$LAB_TREE" "$LINK"
+
+# ═══ T14 · node de mentira v18 en el PATH → bootstrap.js sale 2 antes de nada y el respaldo corre ═══════════════════
+harness_lab_fake_node 18.0.0
+harness_lab_publish tree "tree v7"; harness_lab_publish skills "skills v7"
+T_REMOTE="$(remote_head "$LAB_REMOTE_TREE")"; S_REMOTE="$(remote_head "$LAB_REMOTE_SKILLS")"
+: > "$FAKE_LOG"; A0="$(applier_runs)"
+PATH="$LAB_BIN:$PATH" node "$HDIR/bootstrap.js" >/dev/null 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -eq 2 ] && ok "T14 · con node v18 bootstrap.js sale 2" || bad "T14 · con node v18 salió $rc"
+grep -q "18.0.0" "$BASE/bs.err" && grep -q "20" "$BASE/bs.err" && [ "$(wc -l < "$BASE/bs.err" | tr -d ' ')" = "1" ] && ok "T14 · …con UNA línea que dice la versión y el piso" || bad "T14 · el aviso de Node: $(cat "$BASE/bs.err")"
+[ ! -s "$FAKE_LOG" ] && ok "T14 · …sin cargar harness.js" || bad "T14 · con node v18 cargó harness.js"
+PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"; rc=$?
+[ "$rc" -eq 0 ] && ok "T14 · con node v18 la línea sale 0 por el respaldo" || bad "T14 · con node v18 la línea salió $rc"
+[ "$(head_of "$LAB_TREE")" = "$T_REMOTE" ] && [ "$(head_of "$LAB_SKILLS")" = "$S_REMOTE" ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && ok "T14 · con node v18 el respaldo avanzó los dos repos y corrió el aplicador" || bad "T14 · con node v18 el respaldo no hizo su trabajo"
+grep -q "18.0.0" "$HDIR/startup.log" && ok "T14 · startup.log dice la versión de Node" || bad "T14 · startup.log no dice la versión: $(tail -1 "$HDIR/startup.log")"
+[ "$(fixed_hash)" = "$H0" ] && ok "T14 · la copia fija sigue igual tras todos los respaldos" || bad "T14 · la copia fija cambió"
+
+# ═══ T14c · node viejo en el PATH (un nvm con la 12 por defecto) y el Node propio del arnés en la casa: el respaldo vuelve a
+# correr bootstrap.js con ése, y la sesión arranca por harness.js sin el trabajo del respaldo. Los dos respaldos ═══════════
+OWN_NODE_DIR="$LAB_HOME/.tycon/node/current/bin"; mkdir -p "$OWN_NODE_DIR"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$OWN_NODE_DIR/node"; chmod +x "$OWN_NODE_DIR/node"
 harness_lab_fake_node 12.11.1
-P="$BASE/probe"; mkdir -p "$P"; NVMW="$LAB/nvm-windows/v22.0.0"; mkdir -p "$NVMW"
-printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$REAL" > "$NVMW/node.exe"
-# el respaldo de verdad, con un renglón anotado antes y otro después de la llamada sospechosa
+for respaldo in sh ps1; do
+  if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
+  : > "$FAKE_LOG"; : > "$BASE/own-node.uses"; A0="$(applier_runs)"
+  if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"; rc=$?
+  else PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >"$BASE/line.out" 2>&1; rc=$?; fi
+  [ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ -s "$BASE/own-node.uses" ] && ok "T14c · ($respaldo) con node v12 en el PATH, harness.js arrancó con el Node propio del arnés" \
+    || bad "T14c · ($respaldo) con node v12 no arrancó con el Node propio (rc $rc, usos $(wc -l < "$BASE/own-node.uses" | tr -d ' ')): $(cat "$FAKE_LOG") $(cat "$BASE/line.out")"
+  [ "$(applier_runs)" = "$A0" ] && ok "T14c · ($respaldo) …sin el trabajo del respaldo" || bad "T14c · ($respaldo) el respaldo corrió el aplicador igual"
+  tail -1 "$HDIR/startup.log" | grep -q "v12.11.1" && tail -1 "$HDIR/startup.log" | grep -q "$OWN_NODE_DIR/node" && ok "T14c · ($respaldo) startup.log dice con qué Node arrancó y por qué" || bad "T14c · ($respaldo) startup.log: $(tail -1 "$HDIR/startup.log")"
+done
+# sin el Node propio y con un nvm que tiene una de 22 o más instalada (no la de por defecto): arranca con ésa
+rm -rf "$LAB_HOME/.tycon"
+NVM22="$NVM_DIR/versions/node/v22.0.0/bin"; NVMW="$LAB/nvm-windows/v22.0.0"; mkdir -p "$NVM22" "$NVMW"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$NVM22/node"; chmod +x "$NVM22/node"
+cp "$NVM22/node" "$NVMW/node.exe"
+
+# ═══ SONDA 2 de T-2010 (rama de prueba, no se mergea): la prueba real hasta acá; ¿en qué renglón queda el respaldo? ═══════
+P="$BASE/probe"; mkdir -p "$P"
+W() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+one() { tr -d '\r' | sed 's/$/ ¦¦/' | tr '\n' ' '; }
+# el respaldo de verdad, que anota el número de cada renglón de primer nivel y de cada programa que lanza
 cat > "$P/instrument.js" <<'JS'
 const fs = require('fs'), f = process.argv[2];
-let t = fs.readFileSync(f, 'utf8');
-const old = '    try { $v = (& $Exe --version 2>$null) } catch { return 0 }';
-if (!t.includes(old)) throw new Error('no encontré el renglón');
-const note = (s) => `[IO.File]::AppendAllText($env:PROBE_TRACE, "${s}; ")`;
-t = t.replace(old, () => [`    $T0 = Get-Date; ${note('ANTES de $Exe')}`,
-  `    try { $v = (& $Exe --version 2>$null) } catch { ${note('TIRÓ $($_.Exception.Message)')}; return 0 }`,
-  `    ${note('DESPUÉS v=[$v] exit=$LASTEXITCODE ms=$([int]((Get-Date)-$T0).TotalMilliseconds)')}`].join('\n'));
-fs.writeFileSync(f, t);
+const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/);
+const out = [];
+lines.forEach((l, i) => {
+  if (i === 38) out.push('function T([int]$n) { [IO.File]::AppendAllText($env:PROBE_TRACE, "$n@$([int]((Get-Date) - $T0).TotalSeconds) ") }', '$T0 = Get-Date');
+  if (i > 38 && (/^(\$[A-Za-z:]+ = |New-Item|if \(|foreach \(|try \{|Add-Content|exit 0)/.test(l) || /^\s+(& (git|node|pwsh|\$Better)\b|\$(There|Up|Here) = )/.test(l) || /^\s+try \{ \$v = /.test(l))) out.push(`T ${i + 1}`);
+  out.push(l);
+});
+fs.writeFileSync(f, out.join('\n'));
 JS
 node "$P/instrument.js" "$HDIR/bootstrap-fallback.ps1" || echo "❌ la sonda no pudo anotar el respaldo"
-cat > "$P/amp.ps1" <<'PS'
-param([string]$Exe, [string]$Trace)
-$ErrorActionPreference = 'SilentlyContinue'
-$t = Get-Date; [IO.File]::AppendAllText($Trace, 'ANTES; ')
-try { $v = (& $Exe --version 2>$null) } catch { [IO.File]::AppendAllText($Trace, "TIRÓ $($_.Exception.Message) ms=$([int]((Get-Date)-$t).TotalMilliseconds); "); exit 0 }
-[IO.File]::AppendAllText($Trace, "DESPUÉS v=[$v] exit=$LASTEXITCODE ms=$([int]((Get-Date)-$t).TotalMilliseconds); ")
-exit 0
-PS
-cat > "$P/net.ps1" <<'PS'
-param([string]$Exe, [string]$Trace)
-$t = Get-Date; [IO.File]::AppendAllText($Trace, 'ANTES; ')
-$psi = [System.Diagnostics.ProcessStartInfo]::new(); $psi.FileName = $Exe; $psi.ArgumentList.Add('--version')
-$psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-try { $p = [System.Diagnostics.Process]::Start($psi) } catch { [IO.File]::AppendAllText($Trace, "TIRÓ $($_.Exception.Message) ms=$([int]((Get-Date)-$t).TotalMilliseconds); "); exit 0 }
-$p.StandardInput.Close(); $o = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
-if (-not $p.WaitForExit(4000)) { $p.Kill($true); [IO.File]::AppendAllText($Trace, "CORTADO por el tope ms=$([int]((Get-Date)-$t).TotalMilliseconds); "); exit 0 }
-$w = $o.Wait(2000)
-[IO.File]::AppendAllText($Trace, "DESPUÉS leyó=$w v=[$($o.Result.Trim())] exit=$($p.ExitCode) ms=$([int]((Get-Date)-$t).TotalMilliseconds); ")
-exit 0
-PS
-cat > "$P/driver.ps1" <<'PS'
-param([string]$Dir, [string]$Fallback, [string]$Real, [string]$NvmHome, [string]$OutFile)
-$lines = [System.Collections.Generic.List[string]]::new()
-function Add-Out([string]$s) { $lines.Add($s); [IO.File]::WriteAllText($OutFile, ($lines -join "`n")) }
-function Kids([int]$Id) { foreach ($c in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$Id")) { $c; Kids ([int]$c.ProcessId) } }
-$known = @(Get-Process | ForEach-Object Id)
-function Run-Case([string]$Name, [string]$File, [string[]]$More, [string]$Trace, [int]$Cap) {
-  Remove-Item $Trace -Force -ErrorAction SilentlyContinue
-  $t = Get-Date
-  $p = Start-Process pwsh -NoNewWindow -PassThru -ArgumentList (@('-NoProfile', '-NonInteractive', '-File', "`"$File`"") + $More) -RedirectStandardOutput "$Dir\so.txt" -RedirectStandardError "$Dir\se.txt"
-  $null = $p.Handle
-  $done = $p.WaitForExit($Cap * 1000); $ms = [int]((Get-Date) - $t).TotalMilliseconds
-  $extra = ''
-  if (-not $done) {
-    $kids = @(Kids $p.Id | ForEach-Object { "$($_.Name)[$($_.CommandLine)]" }) -join ' + '
-    $new = @(Get-Process | Where-Object { $known -notcontains $_.Id } | ForEach-Object { "$($_.ProcessName):«$($_.MainWindowTitle)»" }) -join ' + '
-    $extra = " COLGADO a los $Cap s; hijos: $kids; procesos nuevos: $new"
-    & taskkill /T /F /PID $p.Id *> $null
-    Get-Process OpenWith -ErrorAction SilentlyContinue | Stop-Process -Force
-  }
-  $tr = if (Test-Path $Trace) { [IO.File]::ReadAllText($Trace) } else { '(sin traza)' }
-  Add-Out "$Name :: total=$ms ms :: $tr$extra"
-}
-Add-Out "pwsh $($PSVersionTable.PSVersion) interactivo=$([Environment]::UserInteractive) sesion=$((Get-Process -Id $PID).SessionId) nucleos=$([Environment]::ProcessorCount)"
-$env:PROBE_TRACE = "$Dir\tr-real.txt"; $env:NVM_HOME = $NvmHome
-Run-Case 'RESPALDO' $Fallback @() "$Dir\tr-real.txt" 20
-$env:NVM_HOME = $null
-$b = [IO.File]::ReadAllBytes($Real)
-function New-Case([string]$n, [string]$leaf = 'node.exe') { New-Item -ItemType Directory -Force "$Dir\v-$n" | Out-Null; "$Dir\v-$n\$leaf" }
-$cases = [ordered]@{}
-$cases['guion'] = New-Case 'guion'; Copy-Item "$NvmHome\v22.0.0\node.exe" $cases['guion']
-$cases['vacio'] = New-Case 'vacio'; [IO.File]::WriteAllBytes($cases['vacio'], [byte[]]::new(0))
-$cases['cortado'] = New-Case 'cortado'; [IO.File]::WriteAllBytes($cases['cortado'], [byte[]]$b[0..65535])
-$z = [byte[]]::new(4096); $z[0] = 77; $z[1] = 90
-$cases['mz'] = New-Case 'mz'; [IO.File]::WriteAllBytes($cases['mz'], $z)
-$cases['sano-copia'] = New-Case 'sano'; Copy-Item $Real $cases['sano-copia']
-$cases['sano-otra-vez'] = $cases['sano-copia']
-$cases['sin-extension'] = New-Case 'sinext' 'node'; Copy-Item "$NvmHome\v22.0.0\node.exe" $cases['sin-extension']
-$cases['cmd'] = New-Case 'cmd' 'node.cmd'; [IO.File]::WriteAllText($cases['cmd'], "@echo v12.11.1`r`n")
-$cases['cmd-que-no-termina'] = New-Case 'cmd2' 'node.cmd'; [IO.File]::WriteAllText($cases['cmd-que-no-termina'], "@ping -n 90 127.0.0.1 >nul`r`n")
-foreach ($m in 'net', 'amp') {
-  foreach ($k in @($cases.Keys)) {
-    if ($m -eq 'amp' -and $k -eq 'cmd-que-no-termina') { continue }
-    Run-Case "$m/$k" "$Dir\$m.ps1" @("`"$($cases[$k])`"", "`"$Dir\tr.txt`"") "$Dir\tr.txt" 10
+cat > "$P/watch.ps1" <<'PS'
+param([int]$Root)
+$all = @(Get-CimInstance Win32_Process)
+function Tree([int]$Id, [int]$Depth) {
+  foreach ($c in @($all | Where-Object { $_.ParentProcessId -eq $Id -and $_.ProcessId -ne $Id })) {
+    $cl = [string]$c.CommandLine; if ($cl.Length -gt 220) { $cl = $cl.Substring(0, 220) }
+    "$('>' * $Depth)$($c.Name)#$($c.ProcessId) [$cl]"; Tree ([int]$c.ProcessId) ($Depth + 1)
   }
 }
-Add-Out 'FIN'
+$me = $all | Where-Object ProcessId -eq $Root
+"raiz=$($me.Name)#$Root"
+Tree $Root 1
+"esperas=" + (((Get-Process -Id $Root).Threads | Group-Object { "$($_.ThreadState)/$($_.WaitReason)" } | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ',')
+"ventanas=" + ((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)#$($_.Id):«$($_.MainWindowTitle)»" }) -join ' + ')
+"sueltos=" + (($all | Where-Object { $_.Name -match '^(OpenWith|node|git|pwsh|git-credential.*|rundll32|WerFault)' } | ForEach-Object { "$($_.Name)#$($_.ProcessId)<$($_.ParentProcessId)" }) -join ' ')
 PS
-W() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
-if command -v pwsh >/dev/null 2>&1; then
-  PATH="$LAB_BIN:$PATH" timeout 450 pwsh -NoProfile -NonInteractive -File "$(W "$P/driver.ps1")" -Dir "$(W "$P")" -Fallback "$(W "$HDIR/bootstrap-fallback.ps1")" \
-    -Real "$(W "$REAL")" -NvmHome "$(W "$LAB/nvm-windows")" -OutFile "$(W "$P/out.txt")" > "$P/driver.log" 2>&1
-  echo "driver rc $?" >> "$P/driver.log"
-  # el gemelo de shell con los mismos archivos: ¿también se cuelga?
-  for v in guion vacio cortado mz sano; do
-    s0=$SECONDS; out="$(timeout 10 "$P/v-$v/node.exe" --version 2>&1)"; rc=$?; echo "sh/$v :: rc=$rc $((SECONDS - s0)) s v=[${out:0:200}]" >> "$P/sh.txt"
+NVMH="$LAB/nvm-windows"
+watch_run() { # watch_run <nombre> <tope s> <pid>: espera; si no vuelve, dice en qué quedó y lo corta
+  local name="$1" cap="$2" pid="$3" t0=$SECONDS state="terminó" win
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((SECONDS - t0)) -ge "$cap" ]; then
+      win="$(cat "/proc/$pid/winpid" 2>/dev/null)"; state="COLGADO winpid=$win $(pwsh -NoProfile -NonInteractive -File "$(W "$P/watch.ps1")" -Root "${win:-0}" </dev/null 2>&1 | one)"
+      taskkill //T //F //PID "$win" >/dev/null 2>&1; kill -9 "$pid" 2>/dev/null; break
+    fi
+    sleep 1
   done
+  wait "$pid" 2>/dev/null
+  echo "SONDA2 $name :: $((SECONDS - t0)) s :: renglones: $(one < "$P/tr.txt" 2>/dev/null) :: $state :: log: $(tail -1 "$HDIR/startup.log" 2>/dev/null | cut -c1-200 | tr -d '\r')"
+}
+PROBE_TRACE="$(W "$P/tr.txt")"; export PROBE_TRACE
+echo "❌ SONDA2"
+if command -v pwsh >/dev/null 2>&1; then
+  F="$HDIR/bootstrap-fallback.ps1"
+  : > "$FAKE_LOG"; PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1   # la vuelta de shell que va antes
+  # 1: igual que la prueba · 2: sin nvm · 3: a un archivo · 4: sin entrada
+  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >/dev/null 2>&1 & watch_run "igual" 45 $!
+  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >/dev/null 2>&1 & watch_run "sin-nvm" 30 $!
+  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >"$P/o.txt" 2>&1 & watch_run "a-archivo" 30 $!
+  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" </dev/null >/dev/null 2>&1 & watch_run "sin-entrada" 30 $!
 fi
-# el corredor imprime sólo los últimos 8 renglones: cada bloque va en uno
-one() { tr -d '\r' | sed 's/$/ ¦¦/' | tr '\n' ' '; }
-echo "❌ SONDA"
-echo "SONDA-REGISTRO $(tail -c 1500 "$P/driver.log" 2>/dev/null | one)"
-echo "SONDA-STARTUPLOG $(tail -2 "$HDIR/startup.log" 2>/dev/null | one)"
-echo "SONDA-SH $(one < "$P/sh.txt" 2>/dev/null)"
-echo "SONDA-DATOS$(one < "$P/out.txt" 2>/dev/null)"
+echo "SONDA2 FIN"
 exit 1
