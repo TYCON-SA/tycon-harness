@@ -51,14 +51,16 @@ const creadas = [];
 const tmp = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); creadas.push(d); return d; };
 process.on('exit', () => { for (const d of creadas) fs.rmSync(d, { recursive: true, force: true }); });
 const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// las rutas dentro del texto del comando: en Windows, con `/` (lib/shell-path.js)
+const { sh } = require('./lib/shell-path.js');
 
 function escenario(firma = 'control-change') {
   const casa = tmp('owner-next-same-home-');
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
   const repo = tmp('owner-next-same-repo-');
   const comando = firma === 'refresh-after-main'
-    ? `bash ${CONTROLES} approve --root ${repo} --base origin/main`
-    : `bash ${CONTROLES} approve --root ${repo}`;
+    ? sh`bash ${CONTROLES} approve --root ${repo} --base origin/main`
+    : sh`bash ${CONTROLES} approve --root ${repo}`;
   const fila = { id: `firma-${firma}`, firma, destino: 'ses-rattin', comando, cwd: repo, title: 'aprobar el cambio de control' };
   return { casa, repo, comando, fila };
 }
@@ -74,7 +76,7 @@ test('T1 ControlChange_DeOtraSesion_ConCuadroEnLaCI_NoVaComoDelegada (T-1452)', 
   conModo('freno', () => {
     const E = escenario();
     assert.strictEqual(sra.pideCuadro('control-change'), true, 'la CI en freno pide el cuadro del dueño en esta constancia');
-    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor });
+    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor, plataforma: 'darwin' });
     assert.ok(!(v && v.delegada), `la lista no se la da a la coordinadora: el freno se la niega. Salió: ${JSON.stringify(v)}`);
   });
 });
@@ -82,7 +84,7 @@ test('T1 ControlChange_DeOtraSesion_ConCuadroEnLaCI_NoVaComoDelegada (T-1452)', 
 test('T2 ControlChange_ConLaCIEnAviso_VaComoDelegada (T-1452)', () => {
   conModo('aviso', () => {
     const E = escenario();
-    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor });
+    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor, plataforma: 'darwin' });
     assert.ok(v && v.delegada, `sin el cuadro en la CI, el freno la delega y la lista también: ${JSON.stringify(v)}`);
   });
 });
@@ -92,7 +94,7 @@ test('T3 OwnerNextYElFreno_ContestanLoMismo_EnCadaFirmaParaOtraSesion (T-1452)',
   const desacuerdos = [];
   for (const s of SIGNATURES.filter((x) => x.kind === 'guion' && x.otherSession === 'yes')) {
     const fila = { ...E.fila, id: `firma-${s.id}`, firma: s.id };
-    const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor });
+    const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor, plataforma: 'darwin' });
     const delFreno = ow.delegacionDelFreno({ pendientes: [s.id], firmaGuion: s.id, sesion: 'ses-coord', destino: 'ses-rattin', casa: E.casa, delegacion: aFavor });
     const laLista = Boolean(v && v.delegada);
     // la lista puede ser más estricta que el freno (el plan de una historia delicada lo da una persona), nunca menos
@@ -104,7 +106,7 @@ test('T3 OwnerNextYElFreno_ContestanLoMismo_EnCadaFirmaParaOtraSesion (T-1452)',
 test('T4 Refirma_DeOtraSesion_ConCuadroEnLaCI_NoVaComoDelegada (T-1452)', () => {
   conModo('freno', () => {
     const E = escenario('refresh-after-main');
-    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor });
+    const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor, plataforma: 'darwin' });
     assert.ok(!(v && v.delegada), `la refirma lleva el cuadro en la CI: ${JSON.stringify(v)}`);
   });
 });
