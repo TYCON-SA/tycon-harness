@@ -130,6 +130,10 @@ args.forEach((x, i) => {
   }
 });
 
+// El valor de una opción como lo recibe el comando de az: un `@archivo` es el texto del archivo (en Windows el arnés pasa
+// así los textos, para que la consola no los toque).
+const texto = (k) => { const v = arg(k); return typeof v === 'string' && v.startsWith('@') && v.slice(1) in archivos ? archivos[v.slice(1)] : v; };
+
 let paso = 'desconocido';
 // story 2.30: la familia de la instalación del sitio (sin las trampas de `--org` ni de `-o json`: son de devops/boards)
 // story 2.40: `ad` (el registro de Entra ID: `ad app show` lee sus claims opcionales, `ad sp update` cambia su principal
@@ -344,7 +348,7 @@ if (/^pr-/.test(paso)) {
   }
   if (paso === 'pr-crear') {
     const p = { pullRequestId: 100 + pedidos.length + 1, status: 'active', sourceRefName: ref(arg('--source-branch')), targetRefName: ref(arg('--target-branch')),
-      title: arg('--title'), description: arg('--description'), mergeStatus: 'queued', autoCompleteSetBy: null, completionOptions: {}, isDraft: arg('--draft') === 'true' };
+      title: texto('--title'), description: texto('--description'), mergeStatus: 'queued', autoCompleteSetBy: null, completionOptions: {}, isDraft: arg('--draft') === 'true' };
     pedidos.push(p); guardar(); out(conUrl(p));
   }
   // un pedido sembrado con `org` sólo está en esa organización: con otra escrita en el comando, no se encuentra
@@ -352,9 +356,9 @@ if (/^pr-/.test(paso)) {
   const p = pedidos.find((x) => String(x.pullRequestId) === String(arg('--id')) && (!x.org || !orgEscrita || String(x.org).toLowerCase() === orgEscrita));
   if (!p) falla(`TF401180: The requested pull request was not found (${arg('--id')})`);
   if (paso === 'pr-actualizar') {
-    if (arg('--title') !== undefined) p.title = arg('--title');
-    if (arg('--description') !== undefined) p.description = arg('--description');
-    if (arg('--merge-commit-message') !== undefined) p.completionOptions = { ...p.completionOptions, mergeCommitMessage: arg('--merge-commit-message') };
+    if (arg('--title') !== undefined) p.title = texto('--title');
+    if (arg('--description') !== undefined) p.description = texto('--description');
+    if (arg('--merge-commit-message') !== undefined) p.completionOptions = { ...p.completionOptions, mergeCommitMessage: texto('--merge-commit-message') };
     if (arg('--auto-complete') === 'true' && process.env.TYCON_AZ_PR_WITHOUT_AUTO !== '1') p.autoCompleteSetBy = { id: 'quien-pide' };
     if (arg('--auto-complete') === 'false') p.autoCompleteSetBy = null;
     // `TYCON_AZ_PR_DRAFT_IGNORED=1`: la plataforma no lo deja en borrador (para probar que el paso lo verifica)

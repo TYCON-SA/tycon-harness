@@ -267,7 +267,10 @@ test('T11 Compare_Limpieza_TambienDespuesDeMatarlo @story-8.167 @ac-9 — no que
 test('T19 Compare_ReemplazoDeGit_CortaLosSubcomandosDeRed @story-8.167 @ac-17 — fetch, pull, clone, ls-remote, remote y submodule salen 97', () => {
   const marcas = path.join(tmp('cp-marcas-'), 'm.txt');
   for (const sub of ['fetch', 'pull', 'clone', 'ls-remote', 'remote', 'submodule']) {
-    const r = spawnSync(path.join(SCRIPTS, 'lib', 'compare-shims', 'git'), ['-C', '.', sub], { encoding: 'utf8', env: { ...process.env, TYCON_COMPARE_MARKS: marcas } });
+    // en Windows Node no lanza un guion sin extensión; la corrida comparada lo encuentra desde bash, y así se lanza acá
+    const shim = path.join(SCRIPTS, 'lib', 'compare-shims', 'git');
+    const [prog, args] = process.platform === 'win32' ? ['bash', [shim, '-C', '.', sub]] : [shim, ['-C', '.', sub]];
+    const r = spawnSync(prog, args, { encoding: 'utf8', env: { ...process.env, TYCON_COMPARE_MARKS: marcas } });
     assert.strictEqual(r.status, 97, `${sub}: ${r.stderr}`);
     assert.match(r.stderr, /compare: sin red/);
   }

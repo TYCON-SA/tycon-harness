@@ -1320,16 +1320,15 @@ JSON="$(TYCON_REPOS_ROOT="$BASE/t221/no-existe" harness doctor --json 2>/dev/nul
 { [ -n "$(t221_lines "$JSON" warn)" ] && [ -z "$(t221_lines "$JSON" fail)" ]; } \
   && ok "$T221 T22 sin raíz de repos: un aviso con el motivo, nunca un rojo" || mal "$T221 T22 sin raíz: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)» fail=«$(t221_lines "$JSON" fail)»"
 # un repo cuya configuración no se puede leer no se cuenta como «no declarado» en silencio: aviso con el código
-# («no pude leer» no es «no está»). Sin efecto si corre como root (chmod no le quita nada).
-chmod 000 "$T221_ROOT/Acme/FE/.git/config"
+# («no pude leer» no es «no está»). La lectura se niega con no-access.js, que cambia el archivo por una carpeta con su
+# nombre: leerlo da EISDIR en los tres sistemas, también con root; con los permisos el código sería EACCES o EPERM.
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"
+node "$NO_ACCESS" sin-lectura "$T221_ROOT/Acme/FE/.git/config"
 JSON="$(TYCON_REPOS_ROOT="$T221_ROOT" harness doctor --json 2>/dev/null)"
-chmod 644 "$T221_ROOT/Acme/FE/.git/config"
-if [ "$(id -u)" = 0 ]; then echo "  ⏭ $T221 T22 configuración ilegible: NO MEDIDO como root"
-else
-  case "$(t221_lines "$JSON" warn)" in *"2 de 3 en este disco"*"no se pudieron leer (EACCES)"*) ok "$T221 T22 una configuración que no se puede leer: aviso con el código y los números «pueden quedar cortos», nunca un rojo" ;; *) mal "$T221 T22 configuración ilegible: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)»" ;; esac
-  [ "$(printf '%s' "$JSON" | jtxt "(d['declared_repos'].get('unreadable'), len([t for t in d['fail'] if 'repos declarados' in t]))")" = "(1, 0)" ] \
-    && ok "$T221 T22 --json la cuenta en declared_repos.unreadable" || mal "$T221 T22 declared_repos: $(printf '%s' "$JSON" | jtxt "d.get('declared_repos')")"
-fi
+node "$NO_ACCESS" devolver "$T221_ROOT/Acme/FE/.git/config" 644
+case "$(t221_lines "$JSON" warn)" in *"2 de 3 en este disco"*"no se pudieron leer (EACCES)"*|*"2 de 3 en este disco"*"no se pudieron leer (EPERM)"*|*"2 de 3 en este disco"*"no se pudieron leer (EISDIR)"*) ok "$T221 T22 una configuración que no se puede leer: aviso con el código y los números «pueden quedar cortos», nunca un rojo" ;; *) mal "$T221 T22 configuración ilegible: warn=«$(t221_lines "$JSON" warn)» ok=«$(t221_lines "$JSON" ok)»" ;; esac
+[ "$(printf '%s' "$JSON" | jtxt "(d['declared_repos'].get('unreadable'), len([t for t in d['fail'] if 'repos declarados' in t]))")" = "(1, 0)" ] \
+  && ok "$T221 T22 --json la cuenta en declared_repos.unreadable" || mal "$T221 T22 declared_repos: $(printf '%s' "$JSON" | jtxt "d.get('declared_repos')")"
 JSON="$(TYCON_HARNESS_HEALTH=1 TYCON_REPOS_ROOT="$T221_ROOT" harness doctor --json 2>/dev/null)"
 { [ -z "$(t221_lines "$JSON" ok)$(t221_lines "$JSON" warn)$(t221_lines "$JSON" fail)" ] && [ "$(printf '%s' "$JSON" | jtxt "('declared_repos' in d, d.get('declared_repos'))")" = "(True, None)" ]; } \
   && ok "$T221 T22 bajo la comprobación de salud el bloque no corre: ninguna línea y declared_repos en null" || mal "$T221 T22 bajo la salud: ok=«$(t221_lines "$JSON" ok)» declared_repos=$(printf '%s' "$JSON" | jtxt "d.get('declared_repos', 'sin la clave')")"

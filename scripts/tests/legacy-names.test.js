@@ -35,6 +35,8 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const LIB = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
 const SPANISH = path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js');
 const lib = () => require(LIB);
+// niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura ni la escritura de una carpeta
+const NA = require('./lib/no-access.js');
 
 // palabras castellanas de los ejemplos, armadas para que el freno no las vea como nombres de esta prueba
 const W = { bajar: 'baj' + 'ar', copia: 'co' + 'pia', sin: 'si' + 'n', vieja: 'vie' + 'ja', viejo: 'vie' + 'jo', limpiar: 'limp' + 'iar', todo: 'to' + 'do', nucleo: 'nuc' + 'leo', paquete: 'paqu' + 'ete', motivo: 'moti' + 'vo', datos: 'dat' + 'os' };
@@ -177,7 +179,7 @@ test('LegacyNames_BrokenMap_PassThroughWarnsOnce', () => {
 // ── Un mapa que no se puede MIRAR no es un mapa que no está ────────────────
 // Sin mapa (no existe) no se dice nada: es la copia pública. Pero un permiso denegado sobre su carpeta se leería igual que
 // «no hay mapa», sin aviso, y los frenos que buscan la configuración de una foto vieja por el mapa la darían por ausente.
-test('LegacyNames_UnreadableMap_WarnsNotSilent', { skip: process.getuid && process.getuid() === 0 && 'como root el permiso no se niega' }, () => {
+test('LegacyNames_UnreadableMap_WarnsNotSilent', (t) => {
   const dir = tmp('unreadable-map');
   write(dir, { 'locked/renames.json': JSON.stringify({ entries: [] }) });
   const code = `const l=require(${JSON.stringify(LIB)}); process.stdout.write(JSON.stringify(l.loadMap()));`;
@@ -186,14 +188,22 @@ test('LegacyNames_UnreadableMap_WarnsNotSilent', { skip: process.getuid && proce
   assert.strictEqual(missing.status, 0, missing.stderr);
   assert.strictEqual(missing.stdout, 'null');
   assert.strictEqual(missing.stderr, '', 'sin mapa no se avisa nada');
-  fs.chmodSync(path.join(dir, 'locked'), 0o000);
-  try {
-    const locked = run(path.join(dir, 'locked', 'renames.json'));
-    assert.strictEqual(locked.status, 0, `paso directo: ${locked.stderr}`);
-    assert.strictEqual(locked.stdout, 'null', 'paso directo: sin mapa en tiempo de ejecución');
-    assert.match(locked.stderr, /no se deja leer/, `un permiso denegado se avisa: ${locked.stderr}`);
-  } finally {
-    fs.chmodSync(path.join(dir, 'locked'), 0o755);
+  const mapa = path.join(dir, 'locked', 'renames.json');
+  const noLee = (label) => {
+    const locked = run(mapa);
+    assert.strictEqual(locked.status, 0, `${label}, paso directo: ${locked.stderr}`);
+    assert.strictEqual(locked.stdout, 'null', `${label}, paso directo: sin mapa en tiempo de ejecución`);
+    assert.match(locked.stderr, /no se deja leer/, `${label}: se avisa: ${locked.stderr}`);
+  };
+  // el mapa está y no se deja leer (pasa a ser una carpeta con su nombre: EISDIR, también como root)
+  NA.sinLectura(mapa);
+  try { noLee('el mapa ilegible'); } finally { NA.devolver(mapa); }
+  // la carpeta del mapa no se deja mirar: mirar el mapa da un error que no es «no existe». Tiene que seguir siendo una
+  // carpeta (un archivo en su lugar es ENOTDIR, que sí es «no existe»): depende de los permisos
+  if (!NA.frenan()) { t.diagnostic(`la carpeta del mapa sin permiso: NO MEDIDO — ${NA.SIN_FRENO}`); return; }
+  NA.sinLecturaPorPermiso(path.join(dir, 'locked'));
+  try { noLee('la carpeta del mapa sin permiso'); } finally {
+    NA.devolver(path.join(dir, 'locked'), 0o755);
   }
 });
 
@@ -490,8 +500,8 @@ test('T26 LegacyNames_MigrateMachine_PermissionsOrderFormsAndBinaryPlist', () =>
 });
 
 // ── sin respaldo no se reescribe, y se dice; un archivo que no se deja escribir no corta el resto
-test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', (t) => {
-  if (typeof process.getuid === 'function' && process.getuid() === 0) { t.skip('NO MEDIDO: como root, una carpeta de sólo lectura igual se escribe'); return; }
+// niega escribir en una carpeta: depende de los permisos
+test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const base = tmp('migrate-ro');
   const G = path.join(base, 'src', 'guides');
   const H = path.join(base, 'casa');
@@ -504,11 +514,11 @@ test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', (t) => {
   write(H, { '.codex/hooks.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } } });
   const claude = path.join(H, '.claude');
   const before = fs.readFileSync(path.join(claude, 'settings.json'), 'utf8');
-  fs.chmodSync(claude, 0o555);
+  NA.sinEscritura(claude);
   let res;
   try {
     res = lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: {} });
-  } finally { fs.chmodSync(claude, 0o755); }
+  } finally { NA.devolver(claude, 0o755); }
   assert.strictEqual(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8'), before, 'sin respaldo, settings.json queda como estaba');
   assert.ok(res.notes.some((n) => n.includes('settings.json') && /no pude respaldarlo/.test(n)), `y lo dice (${res.notes.join(' · ')})`);
   assert.ok(!res.files.some((f) => f.endsWith('settings.json')), 'no cuenta como reescrito');
@@ -532,16 +542,23 @@ test('T26 LegacyNames_MigrateMachine_UnlistableFolderAndUnreadableFile_AreNamedN
   const r0 = run(H0);
   assert.deepStrictEqual(r0.notes, [], `una carpeta que no existe dejó un aviso: ${r0.notes.join(' · ')}`);
   assert.strictEqual(r0.renamed, 1);
-  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) { t.skip('NO MEDIDO: en Windows o como root no hay permiso que negar así'); return; }
   const H = path.join(base, 'casa');
   write(H, { '.claude/settings.json': settings, '.codex/hooks.json': settings });
+  // el archivo que no se lee pasa a ser una carpeta con su nombre (EISDIR), también como root
+  const codex = path.join(H, '.codex', 'hooks.json');
+  NA.sinLectura(codex);
+  // la carpeta que no se lista tiene que seguir siendo una carpeta (un archivo en su lugar es ENOTDIR, que es «no
+  // existe»): se niega con los permisos, y donde no frenan no se arma
+  const conCarpeta = NA.frenan();
+  if (!conCarpeta) t.diagnostic(`la carpeta que no se lista: NO MEDIDO — ${NA.SIN_FRENO}`);
   const agents = path.join(H, 'Library', 'LaunchAgents');
-  fs.mkdirSync(agents, { recursive: true });
   const plist = path.join(agents, 'lab.plist');
   const plistText = `<plist><string>${G}/scripts/metrics/${oldName}.js</string></plist>\n`;
-  fs.writeFileSync(plist, plistText);
-  const codex = path.join(H, '.codex', 'hooks.json');
-  fs.chmodSync(agents, 0o000); fs.chmodSync(codex, 0o000);
+  if (conCarpeta) {
+    fs.mkdirSync(agents, { recursive: true });
+    fs.writeFileSync(plist, plistText);
+    NA.sinLecturaPorPermiso(agents);
+  }
   // un mapa sin rutas de la máquina: no hay nada que reescribir, y la carpeta que no se lista se dice igual
   const emptyMap = mapOf([]);
   let res; let checked; let nothingToRewrite; let nothingToRewriteChecked;
@@ -550,15 +567,20 @@ test('T26 LegacyNames_MigrateMachine_UnlistableFolderAndUnreadableFile_AreNamedN
     nothingToRewriteChecked = run(H, { map: emptyMap, check: true });
     nothingToRewrite = run(H, { map: emptyMap });
     res = run(H);
-  } finally { fs.chmodSync(agents, 0o755); fs.chmodSync(codex, 0o644); }
+  } finally {
+    if (conCarpeta) NA.devolver(agents, 0o755);
+    NA.devolver(codex, 0o644);
+  }
   const aboutIn = (r) => (file, re) => r.notes.filter((n) => n.startsWith(`${file}: `) && re.test(n));
   const about = aboutIn(res);
-  assert.strictEqual(about(agents, /no pude listar la carpeta \(E[A-Z]+\)/).length, 1, `la carpeta que no se pudo listar no se dijo una vez: ${res.notes.join(' · ')}`);
   assert.strictEqual(about(codex, /no pude leerlo \(E[A-Z]+\)/).length, 1, `el archivo que no se pudo leer no se dijo: ${res.notes.join(' · ')}`);
   assert.deepStrictEqual(checked.notes, res.notes, 'con check avisa distinto que sin él');
-  assert.strictEqual(aboutIn(nothingToRewrite)(agents, /no pude listar la carpeta/).length, 1, `sin nada que reescribir, la carpeta que no se lista no se dijo: ${nothingToRewrite.notes.join(' · ')}`);
   assert.deepStrictEqual(nothingToRewriteChecked.notes, nothingToRewrite.notes, 'sin nada que reescribir, con check avisa distinto que sin él');
-  assert.strictEqual(fs.readFileSync(plist, 'utf8'), plistText, 'tocó un plist de la carpeta que no pudo listar');
+  if (conCarpeta) {
+    assert.strictEqual(about(agents, /no pude listar la carpeta \(E[A-Z]+\)/).length, 1, `la carpeta que no se pudo listar no se dijo una vez: ${res.notes.join(' · ')}`);
+    assert.strictEqual(aboutIn(nothingToRewrite)(agents, /no pude listar la carpeta/).length, 1, `sin nada que reescribir, la carpeta que no se lista no se dijo: ${nothingToRewrite.notes.join(' · ')}`);
+    assert.strictEqual(fs.readFileSync(plist, 'utf8'), plistText, 'tocó un plist de la carpeta que no pudo listar');
+  }
   assert.ok(fs.readFileSync(path.join(H, '.claude', 'settings.json'), 'utf8').includes('metrics/runs.js'), 'el resto no siguió');
   assert.strictEqual(res.renamed, 1, 'RENAMED cuenta sólo lo reescrito de verdad');
 });
@@ -733,20 +755,24 @@ test('T23 LegacyNames_FinalMigration_SameWindowAsTheRetireCheck', () => {
 });
 
 // ── claves, estado, opciones con --, y el registro que no puede escribir ─────────
-test('LegacyNames_KeysStateDashesAndLogFailure', () => {
+test('LegacyNames_KeysStateDashesAndLogFailure', (t) => {
   const home = tmp('misc');
   const { readKeys, prepareStateWrite, aliasOptions, LegacyNamesError } = lib();
   const km = mapOf([{ kind: 'key', old: W.motivo, new: 'reason', where: 'cfg.json', batch: 'lab' }]);
   assert.deepStrictEqual(readKeys({ [W.motivo]: { a: 1, b: 2 }, reason: { b: 2, a: 1 } }, 'cfg.json', { map: km, home }), { reason: { b: 2, a: 1 } },
     'el mismo objeto con las claves en otro orden es el mismo valor');
-  if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+  // el estado viejo que no se deja leer: tiene que seguir siendo un archivo (una carpeta en su lugar se copia como
+  // carpeta), así que se niega con los permisos; donde no frenan no se mide
+  if (NA.frenan()) {
+    const viejo = path.join(home, '.claude', `${W.viejo}.log`);
     write(home, { [`.claude/${W.viejo}.log`]: 'x\n' });
-    fs.chmodSync(path.join(home, '.claude', `${W.viejo}.log`), 0o000);
+    NA.sinLecturaPorPermiso(viejo);
     const sm = mapOf([{ kind: 'state-file', old: `~/.claude/${W.viejo}.log`, new: '~/.claude/lab.log', batch: 'lab' }]);
-    assert.throws(() => prepareStateWrite(path.join(home, '.claude', 'lab.log'), { map: sm, home }), LegacyNamesError,
-      'si no puede llevar el estado viejo al nuevo, lo dice (no deja el nuevo vacío en silencio)');
-    fs.chmodSync(path.join(home, '.claude', `${W.viejo}.log`), 0o644);
-  }
+    try {
+      assert.throws(() => prepareStateWrite(path.join(home, '.claude', 'lab.log'), { map: sm, home }), LegacyNamesError,
+        'si no puede llevar el estado viejo al nuevo, lo dice (no deja el nuevo vacío en silencio)');
+    } finally { NA.devolver(viejo, 0o644); }
+  } else t.diagnostic(`el estado viejo ilegible: NO MEDIDO — ${NA.SIN_FRENO}`);
   const om = mapOf([{ kind: 'option', old: `--${OLD_OPT}`, new: `--${NEW_OPT}`, where: 'scripts/lab/x.js', batch: 'lab' }]);
   assert.deepStrictEqual(aliasOptions([`--${OLD_OPT}`], 'scripts/lab/x.js', { map: om, home }), [`--${NEW_OPT}`], 'una opción escrita con -- en el mapa igual anda');
   // el registro no puede escribir (la HOME es un archivo): el valor sale igual, y lo dice una vez
