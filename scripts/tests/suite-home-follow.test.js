@@ -109,7 +109,10 @@ test('ImportDeModulo_TambienLaSigue', () => {
 
 // 🔴 mutación: no traducir la forma de Git Bash → USERPROFILE queda en `/c/…`, que Windows no entiende.
 test('RutaDeGitBash_QuedaEnLaFormaDeWindows', () => {
-  const { env } = enWindows('gitbash');
+  // la regla de rutas mira el sistema: acá la pieza se carga con el nombre de Windows
+  const plataforma = path.join(BASE, 'dice windows.js');
+  fs.writeFileSync(plataforma, "Object.defineProperty(process, 'platform', { value: 'win32' });\n");
+  const { env } = enWindows('gitbash', { NODE_OPTIONS: `${pide(IMITA)} ${pide(plataforma)}` });
   assert.deepStrictEqual(correr(DICE, { ...env, HOME: '/c/juguete/casa' }), ['C:\\juguete\\casa']);
 });
 
@@ -181,13 +184,17 @@ test('CasaDentroDeUnaSuite_UnaSolaCargaYElMismoRegistro', () => {
 test('SinLaPieza_LaSuiteCorreIgual — y la ruta va entre comillas y con barras de un solo tipo', () => {
   const { env } = enWindows('ruta');
   assert.ok(env.NODE_OPTIONS.endsWith(` ${pide(PIEZA)}`), env.NODE_OPTIONS);
-  const copia = path.join(carpeta('copia con espacios'), 'lab-home.js');
+  const copia = path.join(carpeta('copia con espacios/scripts/lib'), 'lab-home.js');
   fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'), copia);
   const sola = enWindows('sola', {}, require(copia));
   assert.strictEqual(sola.env.NODE_OPTIONS, pide(IMITA));
   assert.deepStrictEqual(correr(DICE, sola.env), [REAL]);
-  // al lado de la copia, la pieza se carga desde una ruta con espacios
+  // 🔴 mutación: mirar sólo la pieza → sin la regla de rutas que ella carga, ningún Node arranca
   fs.copyFileSync(PIEZA, path.join(path.dirname(copia), 'suite-home-follow.js'));
+  assert.strictEqual(enWindows('sin-regla', {}, require(copia)).env.NODE_OPTIONS, pide(IMITA));
+  // con las dos, la pieza se carga desde una ruta con espacios
+  const reglas = 'skills/tycon-pipeline/scripts/lib';
+  for (const f of ['path-resolver.js', 'path-shape.js']) fs.copyFileSync(path.join(RAIZ, reglas, f), path.join(carpeta(`copia con espacios/${reglas}`), f));
   assert.deepStrictEqual(correr(DICE, { ...enWindows('al-lado', {}, require(copia)).env, HOME: CASA_A }), [CASA_A]);
 });
 

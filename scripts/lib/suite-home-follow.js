@@ -19,25 +19,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { nativePath, samePath, sameFile } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
 
 const env = process.env;
-const { appendFileSync, realpathSync } = fs;
+const { appendFileSync } = fs;
 const homedir = os.homedir;
-
-/** La forma nativa de una ruta de Git Bash (`/c/x` → `C:\x`); cualquier otra, tal cual. */
-function native(dir) {
-  const m = /^\/([A-Za-z])(\/.*)?$/.exec(dir);
-  return m ? `${m[1].toUpperCase()}:${m[2] || '/'}`.replace(/\//g, '\\') : dir;
-}
-const flat = (dir) => native(dir).replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
-const onDisk = (dir) => { try { return flat(realpathSync.native(native(dir))); } catch { return null; } };
-/** ¿Es la misma carpeta? Git Bash puede devolver con el nombre largo una que recibió con el corto (`RUNNER~1`). */
-function same(a, b) {
-  if (!a || !b) return false;
-  if (flat(a) === flat(b)) return true;
-  const real = onDisk(a);
-  return real !== null && real === onDisk(b);
-}
 
 function note(from, to) {
   if (!env.SUITE_HOME_LOG) return;
@@ -49,12 +35,13 @@ function note(from, to) {
 }
 
 function follow() {
-  if (!env.HOME || !env.SUITE_PROFILE_SEEN || flat(env.HOME) === flat(env.SUITE_HOME_SEEN || '')) return;
-  if (same(env.HOME, env.SUITE_HOME_SEEN) || !same(env.USERPROFILE, env.SUITE_PROFILE_SEEN)) return;
+  if (!env.HOME || !env.SUITE_PROFILE_SEEN || samePath(env.HOME, env.SUITE_HOME_SEEN)) return;
+  // `sameFile` mira el disco: Git Bash puede devolver con el nombre largo una que recibió con el corto (`RUNNER~1`)
+  if (sameFile(env.HOME, env.SUITE_HOME_SEEN) || !sameFile(env.USERPROFILE, env.SUITE_PROFILE_SEEN)) return;
   const from = env.USERPROFILE;
-  const to = native(env.HOME);
+  const to = nativePath(env.HOME);
   env.SUITE_HOME_SEEN = to;
-  if (same(from, to)) return;
+  if (sameFile(from, to)) return;
   env.USERPROFILE = to;
   env.SUITE_PROFILE_SEEN = to;
   note(from, to);

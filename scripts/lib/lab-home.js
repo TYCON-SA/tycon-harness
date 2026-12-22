@@ -265,14 +265,15 @@ const registroDeCasas = (dir) => `${dir}.home-follow.jsonl`;
 /**
  * Le suma a `env` la carga de suite-home-follow.js: en Windows, Node lee la carpeta personal de USERPROFILE, y una prueba
  * que cambia sólo HOME leería y escribiría en la de quien corre. Una casa armada adentro de una suite no la carga dos
- * veces y anota en el registro de afuera, el que el corredor muestra. Sin la pieza al lado (una copia de este archivo
- * sola) no se pide: con un `--require` que no está, ningún Node arranca.
+ * veces y anota en el registro de afuera, el que el corredor muestra. Sin la pieza al lado, o sin la regla de rutas que
+ * ella carga (una copia de este archivo sola), no se pide: con un `--require` que no carga, ningún Node arranca.
  */
 function seguirLaCasa(env, dir) {
   const pieza = path.join(__dirname, 'suite-home-follow.js');
-  if (!fs.existsSync(pieza)) return;
+  const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  if (!fs.existsSync(pieza) || !fs.existsSync(reglaDeRutas)) return;
   // adentro de las comillas de NODE_OPTIONS, la barra invertida es un escape: la ruta va con `/`
-  const pedido = `--require "${pieza.replace(/\\/g, '/')}"`;
+  const pedido = `--require "${require(reglaDeRutas).slashPath(pieza)}"`;
   const previas = String(env.NODE_OPTIONS || '').trim();
   if (!previas.includes(pedido)) env.NODE_OPTIONS = `${previas} ${pedido}`.trim();
   env.SUITE_HOME_SEEN = env.HOME || '';
