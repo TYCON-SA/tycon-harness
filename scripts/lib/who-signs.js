@@ -173,10 +173,10 @@ function sobreCupoDeUnaPersona({ perfil, env, casa, arnes, carril, sesion, repos
   }
   const nombra = (v) => (Array.isArray(v) ? v.includes(SOBRE) : v === SOBRE);
   if (!nombra(a.delegated_signing)) return 'el perfil del equipo no nombra «adhoc-lane:sobre-cupo» en approvals.delegated_signing: pasar el tope lo aprueba el click de la persona';
-  let soloDelDueno = true;
+  let soloDelDueno;
   try { soloDelDueno = DS().soloDelDueno(SOBRE, { env, home: casa, arnes, perfil }); } catch (_) { soloDelDueno = true; }
   if (soloDelDueno) return 'pasar el tope es sólo del dueño (approvals.owner_only): lo aprueba su click';
-  let subido = true;
+  let subido;
   try { subido = Boolean(a.levels && typeof a.levels === 'object' && !cat.delegable(SOBRE, a.levels)); } catch (e) {
     return `no pude leer el nivel de pasar el tope en el perfil (${e.message}): lo aprueba el click de la persona`;
   }
