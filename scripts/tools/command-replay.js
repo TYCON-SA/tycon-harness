@@ -382,15 +382,24 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
  */
 function liveFolder(cwd) {
   if (isDir(cwd)) return cwd;
-  // una copia dentro de otra: primero la más de adentro, después la de afuera
-  for (const re of [/^(.*)[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/, /^(.*?)[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/]) {
-    const m = re.exec(String(cwd));
-    if (!m || !isDir(m[1]) || !fs.existsSync(path.join(m[1], '.git'))) continue;
-    const repo = path.resolve(m[1]);
-    const moved = path.resolve(repo, m[2] || '.');
-    // la subcarpeta queda dentro del repo: un «..» no la lleva a otro lado
-    if (moved !== repo && !moved.startsWith(repo + path.sep)) continue;
-    if (isDir(moved)) return moved;
+  const s = String(cwd);
+  // cada tramo `<carpeta>/worktrees/<copia>`; lo que sigue al último es la subcarpeta dentro del repo
+  const seg = /[\\/][^\\/]+[\\/]worktrees[\\/][^\\/]+/g;
+  const starts = [];
+  let end = -1;
+  for (let m = seg.exec(s); m; m = seg.exec(s)) { starts.push(m.index); end = m.index + m[0].length; }
+  const rest = end < 0 ? '' : s.slice(end).replace(/^[\\/]+/, '');
+  // una copia dentro de otra: primero la más de adentro que siga viva, después la de afuera
+  for (let i = starts.length - 1; i >= 0; i--) {
+    const repo = s.slice(0, starts[i]);
+    if (!isDir(repo) || !fs.existsSync(path.join(repo, '.git'))) continue;
+    const moved = path.resolve(repo, rest || '.');
+    if (!isDir(moved)) continue;
+    // la subcarpeta queda dentro del repo, también por su ruta real: ni un «..» ni un enlace la llevan a otro lado
+    let realRepo, realMoved;
+    try { realRepo = fs.realpathSync(repo); realMoved = fs.realpathSync(moved); } catch { continue; }
+    if (realMoved !== realRepo && !realMoved.startsWith(realRepo + path.sep)) continue;
+    return moved;
   }
   return null;
 }
@@ -439,7 +448,7 @@ async function replay(all, oldDecider, newDecider, { jobs = jobsCap(), onDone = 
     else (RANK[r.after.verdict] > RANK[r.before.verdict] ? groups.stricter : groups.looser).push(r);
   });
   // primero los que más se repitieron: son los que más se notan
-  for (const g of [groups.stricter, groups.looser, groups.failed, groups.unstable, groups.unmeasured]) g.sort((a, b) => b.entry.count - a.entry.count);
+  for (const g of [groups.stricter, groups.looser, groups.failed, groups.unstable, groups.unmeasured]) g.sort((a, b) => (b.entry.count || 1) - (a.entry.count || 1));
   return groups;
 }
 
