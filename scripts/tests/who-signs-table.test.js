@@ -407,6 +407,16 @@ test('T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946', () =
   const reescribeAlEmpujar = conOrigen('harness-team-profile');
   execFileSync('git', ['-C', reescribeAlEmpujar, 'config', 'url.https://github.com/acme/juguete-producto.git.pushInsteadOf', 'https://github.com/acme/harness-team-profile.git'], { windowsHide: true });
   assert.strictEqual(quien(pide(MODO, reescribeAlEmpujar, conDelegada(MODO))), 'dueno', 'pushInsteadOf: la persona');
+  // el freno (owner-window.js `delegacionDelFreno`) le pasa a quién firma la lista del pedido también al pasar el tope: sin
+  // ella, quién firma no sabe en qué repos cae y siempre manda a la persona
+  const OW = require(path.join(LIB, 'owner-window.js'));
+  let contexto = null;
+  const palabrasDelPedido = carril(arnes, nueve).palabras;
+  const dl = OW.delegacionDelFreno({ pendientes: [cat.SOBRE_CUPO], firmaGuion: cat.SOBRE_CUPO, sesion: M.OBRERA, destino: M.OBRERA,
+    casa: fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-freno-')), repo: arnes, palabras: palabrasDelPedido, cwd: arnes, topes: { maximo: 8 },
+    quienFirma: (q) => { contexto = q.contexto; return { quien: 'coordinadora', delegacion: { ok: true } }; } });
+  assert.ok(dl.delegada, 'el freno la desvía a la coordinadora');
+  assert.deepStrictEqual(contexto && contexto.carril, { palabras: palabrasDelPedido, cwd: arnes, topes: { maximo: 8 } }, 'el freno le pasa la lista a quién firma');
   // con GIT_CONFIG apuntando a un archivo vacío, `git config` no vería la reescritura del repo que `get-url` aplica: no cuenta
   const vacio = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-gitconfig-')), 'vacio');
   fs.writeFileSync(vacio, '');

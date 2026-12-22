@@ -1276,9 +1276,11 @@ function cmdAdhoc(sub, payloadJson) {
       process.exit(1);
     }
     // pasar el tope lo elige el dueño, con su click o su terminal; la coordinadora por delegación, sólo con las dos mitades
-    const delegadoConLasDosMitades = pasaElTope() && r.via === 'delegacion' && sobreCupoDeUnaPersona() === null;
+    const faltaUnaMitad = pasaElTope() && r.via === 'delegacion' ? sobreCupoDeUnaPersona() : null;
+    const delegadoConLasDosMitades = pasaElTope() && r.via === 'delegacion' && faltaUnaMitad === null;
     if (pasaElTope() && !['click', 'terminal'].includes(r.via) && !delegadoConLasDosMitades) {
-      console.error(`🔒 marker.js adhoc set: pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (salvo la coordinadora en los repos del arnés, si el perfil la nombra), y volvió por ${r.via}; no declaré nada.`);
+      const porque = faltaUnaMitad ? ` (${faltaUnaMitad})` : '';
+      console.error(`🔒 marker.js adhoc set: pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (salvo la coordinadora en los repos del arnés, si el perfil la nombra), y volvió por ${r.via}${porque}; no declaré nada.`);
       process.exit(1);
     }
     // la carpeta de otra sesión se lee una vez para la lista; si después de la firma da otra, lo que se abriría no es lo
