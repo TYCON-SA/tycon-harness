@@ -660,6 +660,27 @@ else
 fi
 rm -rf "$P"
 
+# ── T72 · un python3 que está pero no arranca: el sync sale 0 y lo dice ───────────────────────────────────────────────
+# 🔴 un python3 roto (en Windows, el atajo de la Tienda: está en el PATH y sólo dice «Python was not found» por stderr)
+# moría antes del try: el guion salía 0 sin una palabra por stdout, que es lo que el instalador lee.
+echo "T72 · Sync_Python3Roto_SaleCeroYLoDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+mkdir -p "$P/bin-py-roto"
+printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$P/bin-py-roto/python3"; chmod +x "$P/bin-py-roto/python3"
+H="$P/h-py-roto"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
+sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH"
+RC=$?
+[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (python3 salió 49)' "$P/sync.out" \
+  && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
+  && ok "T72 python3 roto: sale 0, lo dice con su código y no toca el CLAUDE.md" \
+  || mal "T72 python3 roto: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+  && ok "T72 con --check y plan, dice que el plan quedó incompleto" \
+  || mal "T72 python3 roto con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+rm -rf "$P"
+
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi
 echo "todo verde"; exit 0

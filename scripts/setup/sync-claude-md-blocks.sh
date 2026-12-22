@@ -788,6 +788,15 @@ except Exception as e:
     cut("%s: %s" % (type(e).__name__, str(e).splitlines()[0] if str(e) else "sin detalle"),
         "las reglas de %s pueden no estar al día" % target)
 PYEOF
+PY_RC=$?
+# un Python que muere fuera del try (no arranca, un python3 roto, el atajo de la Tienda de Windows) sale distinto de 0;
+# cut() sale 0, así que esto es sólo lo que no llegó a decirse. Fail-open igual: el guion sale 0.
+if [[ "$PY_RC" != "0" ]]; then
+  echo "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (python3 salió $PY_RC): las reglas pueden no estar al día — corré sync-claude-md-blocks.sh"
+  if [[ "$CHECK_ONLY" == "1" && -n "${TYCON_PLAN_PIECES:-}" ]]; then
+    echo "⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: python3 salió $PY_RC"
+  fi
+fi
 
 # ============================================================
 # Lado Codex: los bloques en ~/.codex/AGENTS.md, entre sus marcas.
