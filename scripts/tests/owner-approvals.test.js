@@ -542,6 +542,21 @@ test('Transcripcion_MensajeEscritoEnLaAppDeEscritorio_Vale @t-2065', (t) => {
   assert.deepStrictEqual(oa.validarEnClaude(mensaje(), CTX(casa)), { ok: true });
 });
 
+// El primer mensaje después de pasar una sesión a la app trae dos bloques: el aviso que agrega la app y el de la persona
+// (medido en 2.1.354). No cuenta como de la persona: la guía pide escribir primero cualquier cosa.
+test('Transcripcion_PrimerMensajeTrasPasarALaApp_NoCuenta @t-2065', (t) => {
+  const aviso = '<system-reminder>\nThis conversation is now continuing in the Claude desktop app.\n</system-reminder>';
+  const pasada = { ...desdeLaAppDeEscritorio('Aprobado'), message: { role: 'user', content: [{ type: 'text', text: aviso }, { type: 'text', text: 'Aprobado' }] } };
+  assert.strictEqual(oa.dichoPorLaPersona(pasada), null);
+  const casa = casaNueva(t);
+  transcripcion(casa, 'ses-a', [agente(PIDE), pasada]);
+  assert.notStrictEqual(oa.validarEnClaude(mensaje(), CTX(casa)).ok, true);
+  // el mensaje siguiente, ya sin el aviso, cuenta
+  const despues = casaNueva(t);
+  transcripcion(despues, 'ses-a', [agente(PIDE), pasada, agente(PIDE), desdeLaAppDeEscritorio('Aprobado')]);
+  assert.deepStrictEqual(oa.validarEnClaude(mensaje(), CTX(despues)), { ok: true });
+});
+
 test('Transcripcion_DeLaAppDeEscritorio_SoloConElTurnoDeLaPersona @t-2065', (t) => {
   const { turnOrigin, ...sinTurno } = desdeLaAppDeEscritorio('Aprobado');
   assert.strictEqual(turnOrigin, 'human');
