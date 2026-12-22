@@ -199,7 +199,14 @@ function suitesInfo(suitesJson) {
     const own = entries.get(file);
     if (own) return { byCi: runByCi(own), exclusive: isExclusive(own) };
     const m = /^(.*)\.(test\.(?:[cm]?js|sh))$/.exec(file);
-    const parts = m ? [...entries].filter(([p]) => p.startsWith(`${m[1]}.p`) && new RegExp(`^\\d+\\.${m[2].replace(/\./g, '\\.')}$`).test(p.slice(m[1].length + 2))).map(([, s]) => s) : [];
+    // sus partes `<nombre>.p<k>.<extensión>`, comparadas sin armar una expresión con el nombre
+    const esParte = (p) => {
+      if (!m || !p.startsWith(`${m[1]}.p`)) return false;
+      const resto = p.slice(m[1].length + 2);
+      const punto = resto.indexOf('.');
+      return punto > 0 && /^\d+$/.test(resto.slice(0, punto)) && resto.slice(punto + 1) === m[2];
+    };
+    const parts = m ? [...entries].filter(([p]) => esParte(p)).map(([, s]) => s) : [];
     if (!parts.length) return { byCi: false, exclusive: false };
     return { byCi: parts.every(runByCi), exclusive: parts.some(isExclusive) };
   };
