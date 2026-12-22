@@ -41,10 +41,10 @@ bash -n "$SRC/bootstrap-fallback.sh" 2>/dev/null && ok "bootstrap-fallback.sh: s
 for needle in "pull --ff-only --autostash" "agent-skills" "install-tycon-hooks.ps1" "startup.log" "notice"; do
   grep -q -- "$needle" "$SRC/bootstrap-fallback.ps1" && ok "bootstrap-fallback.ps1 (por lectura): trae «${needle}»" || bad "bootstrap-fallback.ps1 no trae «${needle}»"
 done
-# node y git, por la ruta que da Find-Program: por el nombre pelado, PowerShell encuentra también un guion sin extensión, y en
+# node, git y pwsh, por la ruta que da Find-Program: por el nombre pelado, PowerShell encuentra también un guion sin extensión, y en
 # Windows eso abre una ventana y deja el arranque esperando (T14d lo mide por ejecución)
-BARE="$(grep -nE '^[^#]*& *(node|git)( |$)|^[^#]*& *\$[A-Za-z]+ --version' "$SRC/bootstrap-fallback.ps1" | head -2)"
-[ -z "$BARE" ] && ok "bootstrap-fallback.ps1 (por lectura): node y git, siempre por la ruta de Find-Program" || bad "bootstrap-fallback.ps1 corre node o git sin pasar por Find-Program o Get-NodeVersion: $BARE"
+BARE="$(grep -nE '^[^#]*& *(node|git|pwsh)( |$)|^[^#]*& *\$[A-Za-z]+ --version' "$SRC/bootstrap-fallback.ps1" | head -2)"
+[ -z "$BARE" ] && ok "bootstrap-fallback.ps1 (por lectura): node, git y pwsh, siempre por la ruta de Find-Program" || bad "bootstrap-fallback.ps1 corre node, git o pwsh sin pasar por Find-Program o Get-NodeVersion: $BARE"
 if grep -nE '/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+' "$SRC/bootstrap.js" "$SRC/bootstrap-fallback.sh" "$SRC/bootstrap-fallback.ps1" >/dev/null; then bad "una ruta de usuario fija en la copia fija (los nombres reales los frena new-names.js en el pre-commit)"; else ok "la copia fija no trae rutas de usuario fijas"; fi
 
 # ─── el laboratorio ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -240,7 +240,7 @@ done
 # ═══ T14d · Windows: un «node» del PATH que no se puede correr no deja el arranque esperando ═════════════════════════════
 # (1) primero en el PATH, un guion sin extensión, y detrás el node de verdad. Por el nombre pelado, Windows abre la ventana
 #     «¿Con qué aplicación…?» y la llamada a veces vuelve y a veces no: por eso son tres vueltas. El respaldo usa el de atrás.
-# (2) un node.exe que no contesta nunca: a los 30 s se lo toma por ausente, y el respaldo hace su trabajo.
+# (2) un node.exe que no contesta nunca: a los 30 s se sigue sin él, y el respaldo hace su trabajo y lo dice.
 # (3) un cambio de versión a medias (link-swap.json): el respaldo vuelve la unión `harness` a donde estaba, y la crea con node.
 #     Con el node que no contesta no la quita, porque no podría volver a crearla; con uno sano, la vuelve.
 # Cada vuelta con tope: si el defecto vuelve, la prueba sale en rojo y no se cuelga con él.
@@ -260,14 +260,15 @@ if [ -n "$WIN" ] && command -v pwsh >/dev/null 2>&1; then
   link_now() { node -e 'const fs=require("fs"),p=require("path");let d="ninguno";try{d=p.basename(fs.realpathSync(p.join(process.argv[1],"harness")))}catch(_){}process.stdout.write(d+(fs.existsSync(p.join(process.argv[1],"link-swap.json"))?" con diario":" sin diario"))' "$OWN_WIN"; }
   printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$LAB_BIN/node"; win_shim "$LAB_BIN/node"
   A0="$(applier_runs)"; t0=$SECONDS; PS1_CAP=120 run_ps1 /dev/null; rc=$?; dt=$((SECONDS - t0)); last="$(tail -1 "$HDIR/startup.log")"
-  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node ausente" <<<"$last" \
-    && ok "T14d · (ps1) un node.exe que no contesta se toma por ausente a los 30 s, y el respaldo hace su trabajo" \
+  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node no contesta" <<<"$last" \
+    && ok "T14d · (ps1) un node.exe que no contesta no se espera más de 30 s: el respaldo hace su trabajo y el registro lo dice" \
     || bad "T14d · (ps1) un node.exe que no contesta: rc $rc (124 es colgado) en $dt s, $last"
   now="$(link_now)"; [ "$now" = "2 con diario" ] && ok "T14d · (ps1) sin un node que conteste no quita la unión del cambio a medias, y el diario queda para el arranque siguiente" || bad "T14d · (ps1) sin un node que conteste, la unión quedó en: $now"
   rm -f "$LAB_BIN/node.exe"
   PS1_CAP=90 run_ps1 /dev/null; rc=$?; now="$(link_now)"
   [ "$rc" -eq 0 ] && [ "$now" = "1 sin diario" ] && ok "T14d · (ps1) con un node sano, el respaldo vuelve la unión a la versión de antes" || bad "T14d · (ps1) con un node sano: rc $rc, la unión quedó en: $now"
   rm -rf "$LAB_HOME/.tycon"
+else echo "⏭ harness-bootstrap: NO MEDIDO — T14d (ps1) por ejecución: sólo en Windows, con pwsh"
 fi
 harness_lab_fake_node 18.0.0
 

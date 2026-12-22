@@ -106,7 +106,7 @@ if ((Test-Path $Log) -and ((Get-Item $Log).Length -gt 1048576)) { Move-Item -For
 # El primero del PATH con ese nombre que el sistema puede correr, con su ruta entera, o ''. PowerShell también encuentra un
 # archivo sin extensión (el guion de shell que un paquete deja al lado del .cmd): Windows no lo corre, abre la ventana
 # «¿Con qué aplicación…?» y la llamada puede quedar esperando a que alguien la cierre. En el arranque no hay nadie que
-# la vea. Por eso node y git se corren siempre por lo que devuelve esta función, nunca por el nombre pelado.
+# la vea. Por eso node, git y pwsh se corren siempre por lo que devuelve esta función, nunca por el nombre pelado.
 function Find-Program([string]$Name) {
     $Found = @(Get-Command $Name -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Source })
     if ($IsWindows) { $Found = @($Found | Where-Object { $_ -match '\.(exe|com|cmd|bat)$' }) }
@@ -140,7 +140,9 @@ function Get-Major([string]$Version) { if ($Version -match '^v(\d+)\.') { return
 $GitExe = Find-Program 'git'
 $NodeExe = Find-Program 'node'
 $PathNodeV = Get-NodeVersion $NodeExe
-# un node que no contesta es como si no estuviera: nada de lo que sigue lo corre
+# un node que no contesta es como si no estuviera: nada de lo que sigue lo corre. El registro dice cuál de las dos es: a quien
+# tiene un node que no contesta, «ausente» lo mandaría a instalar otro
+$NoNode = if ($NodeExe) { 'no contesta' } else { 'ausente' }
 if (-not $PathNodeV) { $NodeExe = '' }
 
 # ── el node del PATH por debajo del piso de bootstrap.js (20; un nvm con una versión vieja por defecto), gemelo del .sh ──
@@ -158,7 +160,7 @@ if ((Get-Major $PathNodeV) -lt 20) {
         $v = Get-NodeVersion $c
         if ((Get-Major $v) -ge 22) { $Better = $c; $BetterV = $v }
     }
-    $ShownV = if ($PathNodeV) { $PathNodeV } else { 'ausente' }
+    $ShownV = if ($PathNodeV) { $PathNodeV } else { $NoNode }
     if ($Better) {
         & $Better (Join-Path $PSScriptRoot 'bootstrap.js')
         $Rc = $LASTEXITCODE
@@ -411,12 +413,13 @@ if (Test-Path $State) {
 if ($Tree) {
     if ($NoClaude) { $Applier = 'aplicador no corrido (esta máquina no enchufa a Claude Code)' }
     elseif ($env:TYCON_NO_AUTOINSTALL -eq '1') { $Applier = 'aplicador no corrido (TYCON_NO_AUTOINSTALL=1)' }
+    elseif (-not ($PwshExe = Find-Program 'pwsh')) { $Applier = 'aplicador no corrido (pwsh no está en el PATH)' }
     else {
-        & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tree 'scripts\install-tycon-hooks.ps1') *> $null
+        & $PwshExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tree 'scripts\install-tycon-hooks.ps1') *> $null
         if ($LASTEXITCODE -eq 0) { $Applier = 'aplicador ok' } else { $Applier = "aplicador salió $LASTEXITCODE" }
     }
 }
-if (-not $NodeV) { $NodeV = 'ausente' }
+if (-not $NodeV) { $NodeV = $NoNode }
 if (-not $Pulled) { $Pulled = ' ninguno' }
 $Line = "respaldo en shell: bootstrap.js no arrancó harness.js (${NodeHint}${Why}node $NodeV); pull:$Pulled; $Applier"
 $Stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
