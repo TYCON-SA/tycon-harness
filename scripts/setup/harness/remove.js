@@ -288,16 +288,19 @@ function removePieces(pieces, { home = os.homedir(), env = process.env, tree = n
   const treeNorms = [tree, tree && real(tree)].filter(Boolean).map(norm);
 
   // los archivos que se editan por dentro (settings.json como JSON; CLAUDE.md y AGENTS.md como texto): se cargan una vez,
-  // se cambian en memoria y se escriben al final, una vez cada uno
-  const docs = new Map();   // ruta → { type, raw, data, dirty, broken }
+  // se cambian en memoria y se escriben al final, una vez cada uno. La clave es la ruta comparable (sameFile): en Windows
+  // el mismo archivo llega como `C:/…` (de una variable) y como `C:\…` (de path.resolve), y en otra caja, y con dos copias
+  // en memoria la segunda escritura devuelve lo que la primera había quitado
+  const docs = new Map();   // ruta comparable → { file, type, raw, data, dirty, broken }
   const doc = (file, type) => {
-    if (docs.has(file)) return docs.get(file);
+    const key = platform === 'win32' ? norm(path.resolve(file)).toLowerCase() : norm(path.resolve(file));
+    if (docs.has(key)) return docs.get(key);
     let raw = null; let data = null; let broken = null;
     try { raw = fs.readFileSync(file, 'utf8'); } catch (e) { if (!(e && e.code === 'ENOENT')) broken = `no se pudo leer (${(e && e.code) || e.message})`; }
     if (raw !== null && type === 'json') { try { data = JSON.parse(raw.replace(BOM, '')); } catch (e) { broken = `JSON ilegible (${e.message})`; } }
     if (raw !== null && type === 'text') data = raw;
-    const d = { type, raw, data, dirty: false, broken };
-    docs.set(file, d);
+    const d = { file, type, raw, data, dirty: false, broken };
+    docs.set(key, d);
     return d;
   };
   const json = (piece) => {
@@ -558,7 +561,8 @@ function removePieces(pieces, { home = os.homedir(), env = process.env, tree = n
   }
 
   // se escriben los archivos tocados; si quedaron iguales a su copia de antes de instalar, con los bytes de la copia
-  for (const [file, d] of docs) {
+  for (const d of docs.values()) {
+    const { file } = d;
     if (!d.dirty || dryRun) continue;
     try {
       const { copy } = copyOf(file);
@@ -575,8 +579,8 @@ function removePieces(pieces, { home = os.homedir(), env = process.env, tree = n
       writeAtomic(file, d.type === 'json' ? `${JSON.stringify(d.data, null, 2)}\n` : d.data);
     } catch (e) {
       // lo quitado de ese archivo no quedó escrito: esas piezas no se quitaron
-      const lost = out.removed.filter((p) => p.where === file);
-      out.removed = out.removed.filter((p) => p.where !== file);
+      const lost = out.removed.filter((p) => sameFile(p.where, file));
+      out.removed = out.removed.filter((p) => !sameFile(p.where, file));
       for (const p of lost) keep(p, `no pude escribir ${file} (${e.code || e.message})`, true);
     }
   }
