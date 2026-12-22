@@ -17,6 +17,8 @@ NOC="$AQUI/scripts/nightly/dependencies/nightly-dependencies.js"
 # las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
 . "$AQUI/scripts/tests/lib/native-path.sh"
 TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
+# el programa también va adentro del código de `node -e` (`require('$NOC')`) y en una variable que lee node
+NOC="$(native_path "$NOC")"
 fallos=0; pasaron=0
 ok(){ echo "✅ nocturno-deps: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }
@@ -949,7 +951,7 @@ python3 - "$F23" <<'PYX'
 import sys,re
 p=sys.argv[1]; t=open(p,encoding='utf8').read()
 t=re.sub(r'^ids:\n(?:\s+-\s+.*\n)+','',t,flags=re.M)      # la forma de las fichas anteriores a la story
-open(p,'w',encoding='utf8').write(t)
+open(p,'w',encoding='utf8',newline='\n').write(t)
 PYX
 grep -q "^ids:" "$F23" && no "T23: el fixture debía quedar SIN ids:"
 # Sigue vigilada: esta noche el hallazgo persiste → se refresca
@@ -1232,7 +1234,7 @@ F11="$TMP/u11.yaml"; fichafalsa "$F11"
 python3 - "$F11" <<'INNER'
 import sys
 p=sys.argv[1]; s=open(p,encoding='utf8').read()
-open(p,'w',encoding='utf8').write(s.replace('noches: 3\n','noches: 3\nmotivo_rechazo: "de la vida anterior"\n',1))
+open(p,'w',encoding='utf8',newline='\n').write(s.replace('noches: 3\n','noches: 3\nmotivo_rechazo: "de la vida anterior"\n',1))
 INNER
 node "$NOC" note --card "$F11" --rejected 2026-09-06 --reason 'ver R$&D antes de subir' --pr 7 >/dev/null 2>&1
 LEIDO11=$(node -e "const{leerFicha}=require('$NOC');console.log(leerFicha(require('fs').readFileSync('$F11','utf8')).escalares.motivo_rechazo)")
@@ -1263,7 +1265,7 @@ SIGUE_P23=0; { [ -f "$TMP/pend/pending/$ID_P23.yaml" ] && [ ! -f "$TMP/pend/arch
 python3 - "$TMP/pend/pending/$ID_P23.yaml" <<'PYP23'
 import sys
 p = sys.argv[1]; t = open(p, encoding='utf8').read()
-open(p, 'w', encoding='utf8').write(t.replace('ids:\n', 'pedidos:\n  - ProyA: 9\nids:\n', 1))
+open(p, 'w', encoding='utf8', newline='\n').write(t.replace('ids:\n', 'pedidos:\n  - ProyA: 9\nids:\n', 1))
 PYP23
 # 🔴 Con pedido, «nadie la miró» se lee del PEDIDO — la noche trae su volcado, con el pedido
 # abierto y sin cambios de una persona. Sin volcado la ficha ya no se ignora (lo prueba T21 del cruce).
@@ -1313,7 +1315,7 @@ p, k, l = sys.argv[1:]; t = open(p, encoding='utf8').read()
 m = re.search(r'^' + re.escape(k) + r':\n((?:[ \t]+-.*\n)*)', t, re.M)
 if m: t = t[:m.end()] + '  - ' + l + '\n' + t[m.end():]
 else: t = t.replace('ids:\n', k + ':\n  - ' + l + '\nids:\n', 1)
-open(p, 'w', encoding='utf8').write(t)
+open(p, 'w', encoding='utf8', newline='\n').write(t)
 PYAG
 }
 volcado(){ # <fecha> <estado> <categoria> <motivo> [leido=true] — el volcado de esa noche para el pedido 101 de $ID
@@ -1539,7 +1541,7 @@ mkdir -p "$TMP/pend/promoted"; mv "$FX" "$TMP/pend/promoted/$ID.yaml"; FX="$TMP/
 python3 - "$FX" <<'PYF1'
 import sys; p = sys.argv[1]; t = open(p, encoding='utf8').read()
 t = t.replace('veredicto: pendiente', 'veredicto: util').replace('ids:\n', 'resuelto: 2026-09-02\nvisto_cerrado:\n  - Proy A: 2026-08-30\navisado_cerrado_vivo:\n  - Proy A (2026-08-31)\npagado_avisado:\n  - Proy A (2026-09-02)\nids:\n', 1)
-open(p, 'w', encoding='utf8').write(t)
+open(p, 'w', encoding='utf8', newline='\n').write(t)
 PYF1
 noche "$TMP/cx.json" 2026-09-03 >/dev/null
 F1="$TMP/pend/pending/$ID.yaml"
