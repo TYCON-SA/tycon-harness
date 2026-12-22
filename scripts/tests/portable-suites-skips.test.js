@@ -27,9 +27,10 @@ function juguete(suites, base) {
   const tests = path.join(root, 'scripts', 'tests');
   fs.mkdirSync(tests, { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(tests, 'portable-suites.test.sh'));
-  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  // las dos piezas que el corredor carga del árbol: la que le da a cada suite su carpeta temporal y, en Windows, la que
+  // encuentra el bash de Git. Sin ellas no corre ninguna suite
   fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
+  for (const n of ['lab-home.js', 'git-bash.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', n), path.join(root, 'scripts', 'lib', n));
   fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({
     diarias: Object.keys(suites).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [],
   }));
