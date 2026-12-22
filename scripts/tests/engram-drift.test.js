@@ -594,6 +594,17 @@ test('T-707 Aviso_NoHabla_ConFallo_ConIntentoViejo_SinEstado_NiEnLaboratorio', (
   }
 });
 
+test('T-2068 Aviso_EnVSCode_Y_EnLaAppDeEscritorio_HablaUnaVez @T-2068', () => {
+  // 🔴 mutación: sacar 'claude-desktop' (o 'claude-vscode') de NOTICE_ENTRYPOINTS: quien usa la app no se entera
+  for (const entrada of ['claude-vscode', 'claude-desktop']) {
+    const L = labAviso(AUTO_OK);
+    try {
+      assert.equal(lineasDeEngram(L.correr({ CLAUDE_CODE_ENTRYPOINT: entrada })).length, 1, `${entrada}: lo dice`);
+      assert.equal(lineasDeEngram(L.correr({ CLAUDE_CODE_ENTRYPOINT: entrada })).length, 0, `${entrada}: una sola vez`);
+    } finally { L.fin(); }
+  }
+});
+
 test('T-707 Aviso_ConLaRevisionDiariaApagada_IgualDiceLoQueFalta', () => {
   const L = labAviso(AUTO_OK);
   try {
@@ -641,4 +652,70 @@ test('T-707 Aviso_AtadoAlTextoRealDeEngramUpgrade', () => {
     assert.match(ls[0], /instalá jq/);
     assert.match(ls[0], /engram setup claude-code/);
   } finally { L.fin(); }
+});
+
+test('T-2068 SinExportar_LeeSoloLosChunksNuevos_YRehaceLaCarpetaQueCambio @T-2068', { skip: SKIP }, () => {
+  // 🔴 mutación: que engramUnexportedByRepo descomprima todos los chunks en cada vuelta (el chunk ilegible del paso 2
+  //    contaría s1 como varada), que no mire la fecha (el paso 3 daría 1), que anote un chunk ilegible (el paso 1 daría
+  //    0 por siempre), o que una carpeta con un chunk que faltó siga usando lo guardado (el paso 5 daría 0)
+  const zlib = require('zlib');
+  const base = tmp();
+  const home = path.join(base, 'home');
+  const root = path.join(base, 'repos');
+  const chunks = path.join(root, 'r', '.engram', 'chunks');
+  fs.mkdirSync(chunks, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(root, 'r', '.engram', 'config.json'), JSON.stringify({ project_name: 'p' }));
+  const chunk = (nombre, ids) => fs.writeFileSync(path.join(chunks, `${nombre}.jsonl.gz`),
+    zlib.gzipSync(Buffer.from(JSON.stringify({ observations: ids.map((s) => ({ sync_id: s })) }) + '\n')));
+  const db = path.join(base, 'engram.db');
+  execFileSync('sqlite3', [db], { input: [
+    'CREATE TABLE observations (id INTEGER PRIMARY KEY, project TEXT, deleted_at TEXT, sync_id TEXT);',
+    "INSERT INTO observations VALUES (1, 'p', NULL, 's1');",
+    "INSERT INTO observations VALUES (2, 'p', NULL, 's2');",
+  ].join('\n') });
+  const varadas = () => {
+    const out = execFileSync(process.execPath, ['-e',
+      `const r = require(${JSON.stringify(AUDIT)}).engramUnexportedByRepo(${JSON.stringify(root)}, ${JSON.stringify(db)});`
+      + 'process.stdout.write(JSON.stringify(r));'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+    const r = JSON.parse(out);
+    return r.reduce((s, x) => s + x.varadas, 0);
+  };
+  const a = path.join(chunks, 'aaaa.jsonl.gz');
+  try {
+    // las fechas, fijas y en segundos enteros: una fecha con fracción de milisegundo no vuelve igual por utimes
+    const t0 = 1700000000;
+    chunk('aaaa', ['s1', 's3']);
+    fs.utimesSync(a, t0, t0);
+    // 1. un chunk que no se pudo leer no se anota: cuando se puede, cuenta, aunque no haya cambiado. En Windows no se
+    //    mide: chmod no le quita la lectura a un archivo, y no hay otra forma portátil de dejarlo ilegible sin tocarlo
+    if (process.platform !== 'win32') {
+      fs.chmodSync(a, 0o000);
+      try { assert.equal(varadas(), 2, 'ilegible: s1 y s2 sin exportar'); } finally { fs.chmodSync(a, 0o644); }
+    }
+    assert.equal(varadas(), 1, 'falta s2');
+    // 2. el mismo chunk, ilegible, del mismo tamaño y con la misma fecha: no se vuelve a leer
+    fs.writeFileSync(a, Buffer.alloc(fs.statSync(a).size, 120));
+    fs.utimesSync(a, t0, t0);
+    assert.equal(varadas(), 1, 'lo ya leído no se relee');
+    // 3. reescrito con el mismo nombre y el mismo tamaño pero otra fecha: se relee la carpeta
+    const tam = fs.statSync(a).size;
+    chunk('aaaa', ['s1', 's2']);
+    assert.equal(fs.statSync(a).size, tam, 'la prueba necesita el mismo tamaño');
+    fs.utimesSync(a, t0, t0 + 5);
+    assert.equal(varadas(), 0, 'el chunk reescrito se vuelve a leer');
+    // 4. un chunk nuevo se lee
+    chunk('aaaa', ['s1']);
+    fs.utimesSync(a, t0, t0 + 10);
+    chunk('bbbb', ['s2']);
+    assert.equal(varadas(), 0, 'el chunk nuevo cuenta');
+    // 5. falta uno de los ya leídos: la carpeta se lee entera (el ilegible ya no está, s1 queda sin exportar)
+    fs.rmSync(path.join(chunks, 'aaaa.jsonl.gz'));
+    assert.equal(varadas(), 1, 'la carpeta que cambió se rehace');
+    // 6. lo guardado roto: se lee todo, como antes
+    const guardado = execFileSync('find', [home, '-name', 'engram-chunks-read.json'], { encoding: 'utf8' }).trim();
+    assert.ok(guardado, 'lo leído queda guardado en la carpeta del estado');
+    fs.writeFileSync(guardado, '{ roto');
+    assert.equal(varadas(), 1);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });

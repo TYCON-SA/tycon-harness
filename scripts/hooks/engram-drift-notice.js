@@ -66,8 +66,8 @@ if (process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
 // del arranque, no a la conversación: sin esto, engram queda actualizado pero desconectado de Claude Code y nadie se
 // entera. Este gancho sí llega a la conversación: lo dice en UNA línea y anota `avisado` en el mismo archivo, así que
 // sale UNA vez por actualización (un intento nuevo reescribe el archivo entero y vuelve a avisar).
-//   · Sólo en una sesión que lee una persona (CLAUDE_CODE_ENTRYPOINT `cli` o `claude-vscode`, como
-//     scripts/lib/claude-versions.js): un `claude -p` o una sesión de Codex no lo dicen ni lo gastan. Tampoco una sesión
+//   · Sólo en una sesión que lee una persona (CLAUDE_CODE_ENTRYPOINT `cli`, `claude-vscode` o `claude-desktop`, la app
+//     de escritorio): un `claude -p` o una sesión de Codex no lo dicen ni lo gastan. Tampoco una sesión
 //     de fondo (la que abre la coordinadora, por ejemplo), que también entra como `cli`: Claude Code le pone
 //     CLAUDE_JOB_DIR, el mismo dato que usa scripts/hooks/background-question-guard.js cuando no tiene su archivo.
 //   · Sólo con la integración de engram prendida; no depende de la revisión diaria de abajo ni de su interruptor
@@ -80,7 +80,7 @@ if (process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
 //     ata al guion.
 // TYCON_ENGRAM_NOTICE_PLATFORM: sólo para las pruebas (la plataforma de los comandos y del PATH). Nunca frena.
 const OLD_NOTICE_DAYS = 7;
-const NOTICE_ENTRYPOINTS = ['cli', 'claude-vscode'];
+const NOTICE_ENTRYPOINTS = ['cli', 'claude-vscode', 'claude-desktop'];
 const INSTALL_HINTS = {
   jq: { win32: 'winget install jqlang.jq', darwin: 'brew install jq', other: 'sudo apt install -y jq' },
   curl: { win32: 'winget install cURL.cURL', darwin: 'brew install curl', other: 'sudo apt install -y curl' },

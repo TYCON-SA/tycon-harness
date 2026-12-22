@@ -598,7 +598,7 @@ function engramUnexportedByRepo(rootOverride, dbOverride) {
     porProject.get(k).repos.push(r.repo);
   }
 
-  const zlib = require('zlib');
+  const leidos = chunksLeidos();
   const out = [];
   for (const [, grupo] of porProject) {
     let vivos;
@@ -612,26 +612,82 @@ function engramUnexportedByRepo(rootOverride, dbOverride) {
 
     const exportados = new Set();
     for (const repo of grupo.repos) {
-      const d = path.join(root, repo, '.engram', 'chunks');
-      if (!exists(d)) continue;
-      let archivos = [];
-      try { archivos = fs.readdirSync(d); } catch { continue; }
-      for (const f of archivos) {
-        if (!f.endsWith('.jsonl.gz')) continue;
-        let txt;
-        try { txt = zlib.gunzipSync(fs.readFileSync(path.join(d, f))).toString('utf8'); } catch { continue; }
-        for (const linea of txt.split('\n')) {
-          if (!linea.trim()) continue;
-          let o; try { o = JSON.parse(linea); } catch { continue; }
-          for (const x of (o.observations || [])) if (x && x.sync_id) exportados.add(x.sync_id);
-        }
-      }
+      for (const id of leidos.idsDe(path.join(root, repo, '.engram', 'chunks'))) exportados.add(id);
     }
 
     const varadas = [...vivos].filter((id) => !exportados.has(id)).length;
     if (varadas) out.push({ repo: grupo.repos[0], repos: grupo.repos, project: grupo.project, varadas, total: vivos.size });
   }
+  leidos.guardar();
   return out.sort((a, b) => b.varadas - a.varadas);
+}
+
+// Lo ya leído de los chunks, por carpeta. Descomprimir todos los chunks de todos los repos tarda de 15 s a más de un
+// minuto (decenas de miles de archivos), y casi todos son los mismos de ayer: el nombre de un chunk es la huella de su
+// contenido y lo nuevo llega en otro chunk. Pero un chunk sí se puede reescribir con el mismo nombre (sacarle notas
+// personales, scripts/lib/engram-chunk-secrets.js): por eso cada archivo leído se anota con su tamaño y su fecha de
+// modificación, y la unión de sus sync_id queda por carpeta. La vuelta siguiente lee sólo los archivos nuevos. Si de los
+// ya leídos falta uno, o cambió de tamaño o de fecha, esa carpeta se lee entera otra vez: la unión no sabe qué ids eran
+// de ese archivo. Una copia nueva del repo trae fechas nuevas y se lee entera una vez. Lo guardado no decide
+// nada que no decidiría la lectura entera: es la misma unión, armada en partes.
+// Vive en la carpeta del estado (engram-chunks-read.json), escrito de una vez. Si no se lee, se lee todo como antes; si
+// no se puede guardar, la próxima vuelta también lee todo. Una carpeta que no se miró en esta vuelta se conserva (con
+// varias raíces, cada una mira las suyas), salvo que ya no exista.
+const CHUNKS_LEIDOS = 'engram-chunks-read.json';
+function chunksLeidos() {
+  const zlib = require('zlib');
+  const archivo = path.join(stateDirOf(HOME), CHUNKS_LEIDOS);
+  let previo = {};
+  try {
+    const j = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    if (j && j.version === 1 && j.carpetas && typeof j.carpetas === 'object') previo = j.carpetas;
+  } catch { /* sin lo guardado: se lee todo */ }
+  const ahora = {};
+  let cambio = false;
+  const leer = (d, f, ids) => {
+    let txt;
+    try { txt = zlib.gunzipSync(fs.readFileSync(path.join(d, f))).toString('utf8'); } catch { return false; }
+    for (const linea of txt.split('\n')) {
+      if (!linea.trim()) continue;
+      let o; try { o = JSON.parse(linea); } catch { continue; }
+      for (const x of (o.observations || [])) if (x && x.sync_id) ids.add(x.sync_id);
+    }
+    return true;
+  };
+  function idsDe(d) {
+    if (ahora[d]) return ahora[d].ids;
+    let nombres;
+    try { nombres = fs.readdirSync(d).filter((f) => f.endsWith('.jsonl.gz')); } catch { return []; }
+    const tamanos = {};
+    for (const f of nombres) {
+      try { const st = fs.statSync(path.join(d, f)); tamanos[f] = `${st.size}:${Math.trunc(st.mtimeMs)}`; } catch { /* se fue en el medio */ }
+    }
+    const p = previo[d];
+    const sirve = p && p.archivos && typeof p.archivos === 'object' && Array.isArray(p.ids)
+      && Object.entries(p.archivos).every(([f, t]) => tamanos[f] === t);
+    const archivos = sirve ? { ...p.archivos } : {};
+    const ids = new Set(sirve ? p.ids : []);
+    for (const [f, t] of Object.entries(tamanos)) {
+      if (f in archivos) continue;
+      // un chunk que no se pudo leer no se anota: la vuelta siguiente lo intenta otra vez
+      if (leer(d, f, ids)) { archivos[f] = t; cambio = true; }
+    }
+    if (!sirve && p) cambio = true;
+    ahora[d] = { archivos, ids: [...ids] };
+    return ahora[d].ids;
+  }
+  function guardar() {
+    const quedan = {};
+    for (const [d, v] of Object.entries(previo)) if (!(d in ahora) && exists(d)) quedan[d] = v;
+    if (!cambio && Object.keys(quedan).length + Object.keys(ahora).length === Object.keys(previo).length) return;
+    const tmp = `${archivo}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(archivo), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, carpetas: { ...quedan, ...ahora } }));
+      fs.renameSync(tmp, archivo);
+    } catch { try { fs.rmSync(tmp, { force: true }); } catch { /* queda el temporal */ } }
+  }
+  return { idsDe, guardar };
 }
 
 // Chunks que están en disco pero NO en el índice (`manifest.json`) — y al revés. El índice NO es
