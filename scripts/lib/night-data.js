@@ -427,7 +427,11 @@ const SHORTEST_PHOTO_LIFE_MS = 2 * 24 * 60 * 60 * 1000;
  */
 function fetchHint(dir, platform = process.platform) {
   // en Windows, con `/`: git, bash y PowerShell la leen igual, y toda ruta trae `\`
-  const d = platform === 'win32' ? clean(dir, 400).replace(/\\/g, '/') : clean(dir, 400);
+  let d = clean(dir, 400);
+  if (platform === 'win32') {
+    const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
+    d = slashPath(d, platform);
+  }
   return /["\\$`]/.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
 }
 
