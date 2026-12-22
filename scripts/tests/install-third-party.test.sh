@@ -288,14 +288,21 @@ else bad "T18: 1=[$o1] 2=[$o2] 3=[$o3] 4=[$o4]"; fi
 
 # ═══ Regresiones ═══════════════════════════════════════════════════════════════════════════════════════════════════
 # A · una skill rota en el disco no deja sin restituir a las demás, y el aviso la nombra
+# Negar la escritura de la carpeta pasa por no-access.js: `chmod 555` no frena en Windows, y donde negarla tampoco frena
+# (root, o el administrador con el privilegio de respaldo de la máquina de Windows de GitHub) el caso no se mide.
+NA="$TCG/scripts/tests/lib/no-access.js"
+if ! node "$NA" frenan >/dev/null 2>&1; then
+  echo "⏭️  adv-A carpeta sin permiso en una skill: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+else
 H="$BASE/hA"; mkdir -p "$H"; R="$BASE/rA"; with_history "$R"; M="$BASE/mA.json"; EXTRA_TREE="$TX" manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
 step "$H" "$R" "$M" >/dev/null 2>&1
-rm -f "$R/skills/acme-helper/ref/a.md"; chmod 555 "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
+rm -f "$R/skills/acme-helper/ref/a.md"; node "$NA" sin-escritura "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-chmod 755 "$R/skills/acme-helper/ref"
+node "$NA" devolver "$R/skills/acme-helper/ref" 755
 if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-extra")" = "$TX" ] && grep -q 'skills/acme-helper' <<<"$out" && grep -q 'ref/a.md' <<<"$out"; then
   ok "adv-A una carpeta sin permiso en una skill no frena a la siguiente, y el aviso nombra skill y archivo"
 else bad "adv-A (rc=$rc): $out"; fi
+fi
 # B · el paso no escribe a través de un enlace simbólico del disco (la carpeta de la skill enlazada a otro checkout)
 H="$BASE/hB"; mkdir -p "$H" "$BASE/otro-checkout"; R="$BASE/rB"; with_history "$R"; M="$BASE/mB.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
 link_dir "$BASE/otro-checkout" "$R/skills/acme-helper"

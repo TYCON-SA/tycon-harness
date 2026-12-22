@@ -29,7 +29,19 @@ cp -R "$RAIZ/scripts/lib" "$ARBOL/scripts/lib"
 printf '# de juguete\n9.9.9\n' > "$ARBOL/engram-version"
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"; chmod +x "$T/bin/engram"
 ln -s "$(command -v node)" "$T/bin/node"
-ln -s "$(command -v python3)" "$T/bin/python3"
+# El chequeo de bash pide python3. Se le da el de la máquina, o `python` si no hay un python3 que arranque (la máquina de
+# Windows de GitHub), con un lanzador y no con `ln -s`: en el bash de Git el enlace es una copia del .exe, que sin sus
+# DLL no arranca y el chequeo calla.
+PY=""
+for c in python3 python; do
+  p="$(command -v "$c" 2>/dev/null)" && "$p" -c 'import sys' >/dev/null 2>&1 && { PY="$p"; break; }
+done
+if [ -z "$PY" ]; then
+  echo "⏭️  check-engram-version-command: NO MEDIDO — esta máquina no tiene un python3 ni un python que arranque, y el chequeo de bash lo pide"
+  exit 0
+fi
+poner_python() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY" > "$1/python3" && chmod +x "$1/python3"; }
+poner_python "$T/bin"
 printf 'require("fs").appendFileSync(%s, process.argv.slice(2).join(" ") + "\\n");\n' \
   "$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$T/upgrader.log")" > "$ARBOL/scripts/setup/engram-upgrade.js"
 
@@ -143,7 +155,7 @@ fi
 
 # ── T8: sin node en el PATH, con el Node propio del arnés en la casa: la alarma sale y el comando también ──
 mkdir -p "$T/sinnode" "$T/h8/.tycon/node/current/bin"
-ln -s "$T/bin/engram" "$T/sinnode/engram"; ln -s "$(command -v python3)" "$T/sinnode/python3"
+ln -s "$T/bin/engram" "$T/sinnode/engram"; poner_python "$T/sinnode"
 ln -s "$(command -v node)" "$T/h8/.tycon/node/current/bin/node"
 cp "$T/b7/brew" "$T/sinnode/brew"; : > "$T/b7.log"
 alarma "$T/h8"
