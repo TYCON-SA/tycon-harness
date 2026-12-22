@@ -26,7 +26,10 @@ echo "== large-read-meter.test.sh =="
 [ -f "${METER}" ] || { mal "no existe ${METER}"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 [ -f "${AVISO}" ]   || { mal "no existe ${AVISO}";   echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+# las rutas van dentro de código de python: en Windows, en la forma que lee un programa nativo
+# shellcheck disable=SC1091
+source "${RAIZ}/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${BASE}"' EXIT
 mkdir -p "${BASE}/home"
 export HOME="${BASE}/home"

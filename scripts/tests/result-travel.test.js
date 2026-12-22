@@ -23,6 +23,9 @@ const NOTICE = path.join(ROOT, 'scripts', 'hooks', 'bench-notice.js');
 const REVIEW = path.join(ROOT, 'scripts', 'nightly', 'weekly-review', 'weekly-review.js');
 const PRE_PUSH = path.join(ROOT, 'scripts', 'hooks', 'git-pre-push-global.sh');
 const { HEARTBEAT } = require(path.join(ROOT, 'scripts', 'lib', 'retro-coverage.js'));
+const { fetchHint } = require(path.join(ROOT, 'scripts', 'lib', 'night-data.js'));
+const { fakeTool } = require('./lib/fake-tool.js');
+const { hasPath, slashPath } = require('./lib/path-forms.js');
 
 const DIRS = [];
 test.after(() => { for (const d of DIRS) fs.rmSync(d, { recursive: true, force: true }); });
@@ -233,7 +236,7 @@ test('T17 Publish_ForeignWorktree_Stays @story-8.312 @ac-5', () => {
   git(w.clone, ['worktree', 'add', '-q', '--detach', ajeno]);
   fs.rmSync(ajeno, { recursive: true, force: true });
   const antes = git(w.clone, ['worktree', 'list', '--porcelain']);
-  assert.ok(antes.includes(ajeno) || antes.includes(fs.realpathSync(w.raiz)), 'el worktree ajeno está registrado');
+  assert.ok(hasPath(antes, ajeno) || hasPath(antes, fs.realpathSync.native(w.raiz)),'el worktree ajeno está registrado');
   assert.strictEqual(publishExam(w, new Date().toISOString()).ok, true);
   assert.strictEqual(git(w.clone, ['worktree', 'list', '--porcelain']), antes, 'sigue en worktree list: nunca se poda lo ajeno');
 });
@@ -300,8 +303,7 @@ function examCli(w, args = [], extra = {}) {
   const runner = path.join(w.raiz, 'runner-falso.js');
   fs.writeFileSync(runner, `const fs=require('fs');const i=process.argv.indexOf('--json');
 fs.writeFileSync(process.argv[i+1],JSON.stringify({ts:new Date().toISOString(),tool:'claude',runs:1,failed:0,criterio:0,inestables:null,erroresDeCorrida:0,fugas:0,parityBreaks:null,paridadReal:null,baselineRegressions:0,skippedMcp:0,results:{'a|claude':{}}}));`);
-  const sonda = path.join(w.raiz, 'sonda.sh');
-  fs.writeFileSync(sonda, '#!/bin/sh\nexit 0\n'); fs.chmodSync(sonda, 0o755);
+  const sonda = fakeTool(w.raiz, 'sonda', '#!/bin/sh\nexit 0\n');   // sin extensión: en Windows Node lanza su `.exe`
   fs.mkdirSync(path.join(w.clone, 'scripts', 'controls-bench', '.bench'), { recursive: true });
   const env = { ...process.env, HOME: w.casa, TYCON_EXAM_CONFIG: cfg, TYCON_EXAM_RUNNER: runner, TYCON_EXAM_REPO: w.clone,
     TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_PROBE: sonda, ...extra };
@@ -591,6 +593,18 @@ test('T29 Notice_StaleCopy_SaysItDoesNotKnow @story-8.312 @ac-19', () => {
   assert.match(n.out, /git -C .* fetch origin/, 'con el comando para traerla');
 });
 
+// 🔴 Falla con: en Windows nombrar sólo la carpeta (toda ruta trae `\`), o armar el comando con una ruta que lo rompe.
+test('T29b FetchHint_WindowsPath_GivesTheCommand', () => {
+  const win = 'C:\\Users\\x\\una carpeta';
+  assert.strictEqual(fetchHint(win, 'win32'), '   Para traerla: git -C "C:/Users/x/una carpeta" fetch origin');
+  for (const mala of ['C:\\a"b', 'C:\\a$b', 'C:\\a`b']) assert.match(fetchHint(mala, 'win32'), /git fetch origin, parado en /, mala);
+  // en Mac y Linux, como siempre: una `\` es parte del nombre, y no se arma el comando
+  for (const p of ['darwin', 'linux']) {
+    assert.strictEqual(fetchHint('/una/carpeta', p), '   Para traerla: git -C "/una/carpeta" fetch origin');
+    assert.strictEqual(fetchHint('/una\\rara', p), '   Para traerla: git fetch origin, parado en /una\\rara');
+  }
+});
+
 test('T30 Notice_CarriedSilent_RejectedSaysWhy @story-8.312 @ac-19', () => {
   const w = world();
   const llevada = publishedAgo(w, 40);
@@ -615,7 +629,7 @@ test('T31 Publish_EngramProjectClone_HookLeavesItClean @story-8.312 @ac-1', () =
   fs.chmodSync(path.join(hooks, 'pre-push'), 0o755);
   fs.writeFileSync(path.join(hooks, 'pre-push.local'), [
     '#!/bin/sh',
-    `touch "${path.join(hooks, 'corrio')}"`,
+    `touch "${slashPath(path.join(hooks, 'corrio'))}"`,
     'REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0',
     '[ -f "$REPO_ROOT/.engram-project" ] || exit 0',
     'touch "$REPO_ROOT/.engram/chunks/creado-al-empujar.jsonl.gz"',
@@ -625,7 +639,7 @@ test('T31 Publish_EngramProjectClone_HookLeavesItClean @story-8.312 @ac-1', () =
   fs.chmodSync(path.join(hooks, 'pre-push.local'), 0o755);
   // la configuración global con los ganchos, sólo para el proceso que publica: los demás casos corren en paralelo
   const cfg = path.join(w.raiz, 'gitconfig-con-ganchos');
-  fs.writeFileSync(cfg, `[core]\n\thooksPath = ${hooks}\n`);
+  fs.writeFileSync(cfg, `[core]\n\thooksPath = ${slashPath(hooks)}\n`);
   const antes = snapshot(w.clone);
   const kept = RT.keptPath('exam', EXAM_REL, w.casa);
   write(path.dirname(kept), path.basename(kept), json(examReport(new Date().toISOString())));

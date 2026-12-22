@@ -19,6 +19,8 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# shellcheck disable=SC1091
+source "$RAIZ/scripts/tests/lib/native-path.sh"
 
 H=$(mktemp -d)
 mkdir -p "$H/.claude"
@@ -139,7 +141,7 @@ import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print('SIN-JSON'); raise SystemExit
 its=(d.get('claudemd') or {}).get('items') or []
-bs=[i for i in its if i.get('path','').endswith('/x/b.md') or i.get('path','').endswith('x/b.md')]
+bs=[i for i in its if i.get('path','').replace(chr(92),'/').endswith('x/b.md')]
 falta=[i for i in its if 'no-existe' in i.get('path','')]
 print(len(its), len(bs), (bs[0].get('tokens') if bs else 0), len(falta), (falta[0].get('missing') if falta else None), (d.get('claudemd') or {}).get('totalTokens'))" 2>/dev/null)
 set -- $LEE
@@ -176,7 +178,7 @@ rm -rf "$H4"
 # verdad se carga —Claude Code lo carga igual— así que la respuesta correcta es decirlo, no esconderlo.
 H5=$(mktemp -d); mkdir -p "$H5/.claude"
 printf '{ "mcpServers": {} }\n' > "$H5/.claude/settings.json"
-AFUERA=$(mktemp -d); printf 'contenido de afuera del home\n' > "$AFUERA/lejano.md"
+AFUERA=$(native_path "$(mktemp -d)"); printf 'contenido de afuera del home\n' > "$AFUERA/lejano.md"
 printf 'raiz\n@%s/lejano.md\n' "$AFUERA" > "$H5/.claude/CLAUDE.md"
 FUERA=$(HOME="$H5" node "$RAIZ/scripts/tools/context-budget.js" --json 2>/dev/null | python3 -c "
 import json,sys

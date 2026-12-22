@@ -33,7 +33,10 @@ fallos=0
 ok()  { echo "✅ $1"; }
 bad() { echo "❌ $1 — $2"; fallos=$((fallos+1)); }
 
-LAB=$(cd "$(mktemp -d)" && pwd -P)   # la ruta real: Node resuelve el enlace del temporal y las rutas tienen que coincidir
+# en Windows las rutas van dentro de JSON y se comparan con las que escribe node: acá, siempre en la forma `C:/…`
+# shellcheck disable=SC1091
+source "$TCG/scripts/tests/lib/native-path.sh"
+LAB=$(native_path "$(cd "$(mktemp -d)" && pwd -P)")   # la ruta real: Node resuelve el enlace del temporal y las rutas tienen que coincidir
 limpiar() { pkill -9 -f "$LAB/" 2>/dev/null; chmod -R u+rwX "$LAB" 2>/dev/null; rm -rf "$LAB"; }
 trap limpiar EXIT
 trap 'exit 130' INT TERM HUP
@@ -66,8 +69,8 @@ casa() {
   local forma="${2:-siempre}" E
   H="$LAB/$1"
   mkdir -p "$H"
-  if [ "$forma" = siempre ]; then E="$(estado "$H" legacy)"; else
-    E="$(estado "$H" own)"; mkdir -p "$E"
+  if [ "$forma" = siempre ]; then E="$(estado "$H" legacy | slash_text)"; else
+    E="$(estado "$H" own | slash_text)"; mkdir -p "$E"
     if [ "$forma" = bajada ]; then printf '{"sources":[{"kind":"release"}]}' > "$E/harness-state.json"; else printf '{"sources":[]}' > "$E/harness-state.json"; fi
   fi
   [ -n "${3:-}" ] && { mkdir -p "$H/.tycon"; printf '{"paths":{"maintained":"%s"}}' "$3" > "$H/.tycon/config.json"; }
@@ -127,14 +130,16 @@ STUB
   echo "$B"
 }
 # $1=árbol $2=carpeta de usuario $3=carpeta del modelo $4..=argumentos del observador → rc en RC, registro en $LAB/<nombre del árbol>.log
+# USERPROFILE: en Windows node saca de ahí la carpeta de la persona, y con `env -i` sólo HOME la dejaría en la real.
 observar() {
   local A="$1" H="$2" B="$3"; shift 3
-  con_limite env -i HOME="$H" PATH="$B:/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_OBS_DIR="$LAB/obs" TYCON_OBSERVER_EXECUTOR=claude \
+  con_limite env -i HOME="$H" USERPROFILE="$H" PATH="$(bash_path "$B"):/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_OBS_DIR="$LAB/obs" TYCON_OBSERVER_EXECUTOR=claude \
     node "$A/scripts/instincts/instinct-observer.js" --since "$MES" "$@" > /dev/null 2> "$LAB/$(basename "$A").log"; RC=$?
 }
 revisar() { # $1=árbol $2=carpeta de usuario $3..=argumentos de instinct-promote → salida en SAL, rc en RC
   local A="$1" H="$2"; shift 2
-  SAL="$(con_limite env -i HOME="$H" PATH="$LAB/bin:/usr/bin:/bin" TMPDIR="$LAB/tmp" node "$A/scripts/instincts/instinct-promote.js" "$@" 2>&1)"; RC=$?
+  # RC es el del comando, no el de slash_text: la suite corre con pipefail
+  SAL="$(con_limite env -i HOME="$H" USERPROFILE="$H" PATH="$(bash_path "$LAB/bin"):/usr/bin:/bin" TMPDIR="$LAB/tmp" node "$A/scripts/instincts/instinct-promote.js" "$@" 2>&1 | slash_text)"; RC=$?
 }
 decidido_aprobado() { instinto "$1/promoted/20260910-a-aaaaaaaaaa.yaml" "MARCA-APROBADO buscar con el índice primero" "hash: aaaaaaaaaa" 'approved_at: "2026-09-10T00:00:00.000Z"'; }
 
@@ -142,7 +147,7 @@ decidido_aprobado() { instinto "$1/promoted/20260910-a-aaaaaaaaaa.yaml" "MARCA-A
 A=$(arbol t9); casa casa-t9; ANTES=$(primer_nivel "$A")
 B=$(modelo t9 las-dos)
 # la línea exacta de integrations-off: sin observaciones
-con_limite env -i HOME="$H" PATH="$B:/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_NOTIFY=1 node "$A/scripts/instincts/instinct-observer.js" --notify --dry-run > /dev/null 2> "$LAB/t9a.log"; RC=$?
+con_limite env -i HOME="$H" USERPROFILE="$H" PATH="$(bash_path "$B"):/usr/bin:/bin" TMPDIR="$LAB/tmp" TYCON_INSTINCT_NOTIFY=1 node "$A/scripts/instincts/instinct-observer.js" --notify --dry-run > /dev/null 2> "$LAB/t9a.log"; RC=$?
 if [ "$RC" = 0 ] && [ "$(primer_nivel "$A")" = "$ANTES" ] && [ ! -e "$A/inbox" ] && sin_inbox_en_casa "$H"; then
   ok "T9 Observer_DryRun_TreeWithoutInbox_CreatesNothing — la línea de integrations-off (--notify --dry-run) sale 0 y no crea nada en el árbol ni en la casa"
 else bad "T9 --notify --dry-run" "rc=$RC árbol=[$(primer_nivel "$A")] antes=[$ANTES] casa=[$(find "$H" -name inbox | head -2 | tr '\n' ' ')] $(tail -2 "$LAB/t9a.log" | tr '\n' ' ')"; fi

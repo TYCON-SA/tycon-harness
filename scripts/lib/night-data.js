@@ -422,11 +422,12 @@ function copyOlderThan(dir, ms, now = Date.now()) {
 const SHORTEST_PHOTO_LIFE_MS = 2 * 24 * 60 * 60 * 1000;
 /**
  * El renglón que dice cómo traer la copia. Se dice una vez por arranque. La ruta va entre comillas (se copia y se pega:
- * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, una barra invertida, un `$` o un acento
- * grave, no se arma un comando para pegar: se nombra la carpeta.
+ * con espacios quedaría rota) y sin caracteres de control; si trae una comilla, un `$`, un acento grave o (fuera de
+ * Windows, donde es parte del nombre) una barra invertida, no se arma un comando para pegar: se nombra la carpeta.
  */
-function fetchHint(dir) {
-  const d = clean(dir, 400);
+function fetchHint(dir, platform = process.platform) {
+  // en Windows, con `/`: git, bash y PowerShell la leen igual, y toda ruta trae `\`
+  const d = platform === 'win32' ? clean(dir, 400).replace(/\\/g, '/') : clean(dir, 400);
   return /["\\$`]/.test(d) ? `   Para traerla: git fetch origin, parado en ${d}` : `   Para traerla: git -C "${d}" fetch origin`;
 }
 
