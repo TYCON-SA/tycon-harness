@@ -24,6 +24,8 @@ const { inHarnessCopy } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts'
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
 const SMOKE = path.join(SCRIPTS, 'smoke-run.sh');
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { samePath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
+const EN_WINDOWS = process.platform === 'win32';
 // el ok dice que exime el crítico que se le mostró, nombrándolo: un «eximilo» suelto no alcanza (critical-shown.test.js)
 const CITA = 'ok, eximo DODRT-C9: es un falso positivo del humo';
 // las horas de la conversación, después del arranque de la corrida (antes no valen: una frase vieja no aprueba nada)
@@ -485,9 +487,13 @@ test('WaiveCritical_SinConversacion_OfreceLaTerminal @story-8.63 @ac-2', () => {
 test('WaiveCritical_Terminal_SinTty_Frena @story-8.63 @ac-5', () => {
   const lab = laboratorio();
   // `detached`: el proceso no tiene terminal, como el agente
+  // En Windows no hay /dev/tty: `--terminal` abre la ventana nueva y firma sólo ahí. Sin nadie en la ventana, vence (un
+  // plazo corto, para no esperar los 5 minutos) y no exime nada.
+  if (EN_WINDOWS) lab.env.TYCON_WAIVER_TIMEOUT_S = '5';
   const r = waive(lab, ['--terminal']);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /terminal/);
+  if (EN_WINDOWS) assert.match(r.stderr, /ventana[\s\S]*no se eximió nada/);
+  else assert.match(r.stderr, /terminal/);
   assert.equal(lineas(path.join(lab.runDir, 'critical-waivers.jsonl')).length, 0);
 });
 
@@ -710,7 +716,10 @@ test('SmokeRun_AnotaLaProcedencia @story-8.63 @ac-8', () => {
   const home = tmp('cw-smoke-home-');
   const sinCommits = path.join(tmp('cw-smoke-'), 'r');
   fs.mkdirSync(sinCommits); gitEn(sinCommits)('init', '-q');
-  assert.deepEqual(correr(sinCommits, home), { repo: fs.realpathSync(sinCommits), commit: null, estado: 'sin-commits', en_remoto: 'sin-remoto', sin_commitear: true });
+  // en Windows la carpeta se compara como ruta: el humo la anota con barras normales (C:/…); fuera de Windows, exacta
+  const { repo: anotado, ...resto } = correr(sinCommits, home);
+  assert.ok(EN_WINDOWS ? samePath(anotado, fs.realpathSync(sinCommits)) : anotado === fs.realpathSync(sinCommits), `el humo anotó ${anotado}`);
+  assert.deepEqual(resto, { commit: null, estado: 'sin-commits', en_remoto: 'sin-remoto', sin_commitear: true });
 
   const conCommit = path.join(tmp('cw-smoke-'), 'r');
   fs.mkdirSync(conCommit);
@@ -749,6 +758,7 @@ test('Guias_DicenElOrdenEnLlano @story-8.63 @ac-13', () => {
 
 test('WaiveCritical_Terminal_ConTty_Manual @story-8.63 @ac-5', (t) => {
   // una terminal de verdad, simulada con el módulo pty de Python: la persona contesta «si» cuando aparece la pregunta
+  if (EN_WINDOWS) { t.skip('no medido en Windows: su Python no tiene pty ni termios; ahí la firma va por la ventana nueva (WaiveCritical_Terminal_SinTty_Frena)'); return; }
   if (spawnSync('python3', ['--version']).error) { t.skip('sin python3: la firma por terminal se mide en el laboratorio'); return; }
   const lab = laboratorio();
   const guion = path.join(lab.base, 'terminal-simulada.py');

@@ -25,6 +25,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
@@ -291,7 +292,9 @@ test('T10 GreenSaved_GitOrCriteriaFail_RunsFull @story-8.263 @ac-12 — git que 
   const bin = tmp('gs-bin-');
   const real = spawnSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   fs.writeFileSync(path.join(bin, 'git'), `#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == diff-tree ]] && { echo "fatal: de mentira" >&2; exit 128; }; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
-  let r = puerta(l, [], { PATH: `${bin}:${process.env.PATH}` });
+  // en Windows, con su `.exe` al lado: sin él, Node corre el git de verdad
+  windowsShim(path.join(bin, 'git'));
+  let r = puerta(l, [], { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   assert.deepEqual(r.corridas, TODAS, r.out);
   assert.match(r.out, /corre la completa como siempre: no pude comparar la carpeta/);
   // heavy-suites.json roto (desde antes de la completa: cambiarlo después es cambiar la lista de suites): el criterio que
