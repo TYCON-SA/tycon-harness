@@ -13,6 +13,7 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GUION="$AQUI/scripts/ci/audit-dependencies.js"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+. "$AQUI/scripts/tests/lib/make-link.sh"   # make_link: en Windows, el `ln -s` del bash de Git copia
 fallos=0
 casos=0
 ok(){ casos=$((casos+1)); echo "✅ auditar-deps: $1"; }
@@ -154,7 +155,9 @@ rc=$(corre --type nuget --block)
 rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/$(printf 'Ra\033[31mro')"; : > "$TMP/repo/x.sln"
 echo '<packages />' > "$TMP/repo/$(printf 'Ra\033[31mro')/packages.config"
 rc=$(corre --type nuget)
-{ [ "$rc" -eq 2 ] && grep -q 'Ra?\[31mro/packages.config' "$TMP/out.txt" && ! grep -q "$(printf '\033')" "$TMP/out.txt"; } \
+# Windows no admite ese carácter en un nombre: el bash de Git guarda otro en su lugar, que no es de control
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) RARO='Ra.*\[31mro/packages.config' ;; *) RARO='Ra?\[31mro/packages.config' ;; esac
+{ [ "$rc" -eq 2 ] && grep -q "$RARO" "$TMP/out.txt" && ! grep -q "$(printf '\033')" "$TMP/out.txt"; } \
   && ok "una ruta con un carácter de control sale saneada en el motivo" || no "ruta con control salió $rc: $(cat -v "$TMP/out.txt")"
 # lo que está en lo restaurado o lo compilado no es un proyecto del repo
 rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/packages/Algo.1.0" "$TMP/repo/Api/bin" "$TMP/repo/Api/obj" "$TMP/repo/node_modules/x"; : > "$TMP/repo/x.sln"
@@ -169,26 +172,26 @@ rc=$(corre --type nuget)
   && ok "un proyecto dentro de una carpeta packages sin .sln al lado se mira" || no "packages anidado salió $rc: $(cat "$TMP/out.txt")"
 # un packages.config que llega por un enlace dentro del repo cuenta
 rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Api" "$TMP/repo/comun"; : > "$TMP/repo/x.sln"
-echo '<packages />' > "$TMP/repo/comun/paquetes.xml"; ln -s ../comun/paquetes.xml "$TMP/repo/Api/packages.config"
+echo '<packages />' > "$TMP/repo/comun/paquetes.xml"; make_link ../comun/paquetes.xml "$TMP/repo/Api/packages.config"
 rc=$(corre --type nuget)
 { [ "$rc" -eq 2 ] && grep -q "Api/packages.config" "$TMP/out.txt"; } \
   && ok "un packages.config enlazado se detecta" || no "packages.config enlazado salió $rc: $(cat "$TMP/out.txt")"
 # lo que no se pudo mirar no es «no hay»: un enlace que sale del repo y una carpeta ilegible
 rm -rf "$TMP/repo" "$TMP/afuera"; mkdir -p "$TMP/repo" "$TMP/afuera/Lib"; : > "$TMP/repo/x.sln"
-echo '<packages />' > "$TMP/afuera/Lib/packages.config"; ln -s "$TMP/afuera/Lib" "$TMP/repo/Lib"
+echo '<packages />' > "$TMP/afuera/Lib/packages.config"; make_link "$TMP/afuera/Lib" "$TMP/repo/Lib"
 rc=$(corre --type nuget)
 { [ "$rc" -eq 2 ] && grep -q "Lib (enlace fuera del repo)" "$TMP/out.txt"; } \
   && ok "un enlace a una carpeta fuera del repo sale no medido y lo nombra" || no "enlace fuera del repo salió $rc: $(cat "$TMP/out.txt")"
-rm -rf "$TMP/repo"; mkdir -p "$TMP/repo"; : > "$TMP/repo/x.sln"; ln -s no-existe "$TMP/repo/Rota"
+rm -rf "$TMP/repo"; mkdir -p "$TMP/repo"; : > "$TMP/repo/x.sln"; make_link no-existe "$TMP/repo/Rota"
 rc=$(corre --type nuget)
 { [ "$rc" -eq 2 ] && grep -q "Rota (enlace roto)" "$TMP/out.txt"; } \
   && ok "un enlace roto sale no medido y dice que está roto" || no "enlace roto salió $rc: $(cat "$TMP/out.txt")"
 # un enlace a una carpeta del repo no se recorre dos veces: lo mira el recorrido de la carpeta real
-rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Real"; : > "$TMP/repo/x.sln"; ln -s Real "$TMP/repo/Atajo"
+rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Real"; : > "$TMP/repo/x.sln"; make_link Real "$TMP/repo/Atajo"
 echo '{"projects":[]}' > "$TMP/nuget.json"
 rc=$(corre --type nuget)
 [ "$rc" -eq 0 ] && ok "un enlace a una carpeta del repo no deja la revisión sin medir" || no "enlace interno salió $rc: $(cat "$TMP/out.txt")"
-rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/..a" "$TMP/repo/x"; : > "$TMP/repo/x.sln"; ln -s ../..a "$TMP/repo/x/lnk"
+rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/..a" "$TMP/repo/x"; : > "$TMP/repo/x.sln"; make_link ../..a "$TMP/repo/x/lnk"
 rc=$(corre --type nuget)
 [ "$rc" -eq 0 ] && ok "un enlace a una carpeta del repo que empieza con «..» sigue siendo del repo" || no "enlace a ..a salió $rc: $(cat "$TMP/out.txt")"
 # mayúsculas: Packages.Config cuenta, y BIN y una carpeta Packages al lado del .sln se saltean
@@ -298,9 +301,11 @@ rc=$(FIX="$TMP" FALLAR_HASTA=1 TYCON_DEP_CMD="$TMP/npm-flaky" TYCON_DEP_TODAY=20
 # espera, el paso por formulario de un producto —33 llamadas— se come 40 minutos contra un techo
 # de 60 por trabajo. Lo normal es ~1 segundo por formulario: el corte se pone treinta veces más
 # arriba, y lo que se corta es "no pude medir" con su motivo, nunca un verde.
+# El doble duerme más que el tope que mide el caso (10 s), y no mucho más: en Windows, lo que queda vivo tras el corte
+# tiene tomada la carpeta del repo, y hay que esperarlo para poder borrarla.
 cat > "$TMP/npm-colgado" <<'COLGADO'
 #!/usr/bin/env bash
-sleep 30
+sleep 12
 echo '{"vulnerabilities":{},"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'
 COLGADO
 chmod +x "$TMP/npm-colgado"
@@ -314,6 +319,7 @@ TARDO=$(( $(date +%s) - INICIO ))
 { [ "$rc" -eq 2 ] && [ "$TARDO" -le 10 ] && grep -qi "no contestó\|NO MEDIDO" "$TMP/out.txt"; } \
   && ok "🔴 un registro que no contesta se corta por tiempo (${TARDO}s) y sale NO MEDIDO, no colgado" \
   || no "🔴 se quedó esperando al registro: ${TARDO}s rc=$rc — $(head -2 "$TMP/out.txt")"
+espera=0; until rm -rf "$TMP/repo" 2>/dev/null || [ "$espera" -ge 20 ]; do sleep 1; espera=$((espera+1)); done
 
 # …y el corte NO se lleva puesta una medición legítima que tarda un poco
 repo; echo "$limpio" > "$TMP/npm.json"
@@ -537,19 +543,21 @@ cat > "$W/con/node_modules/npm/bin/npm-cli.js" <<'CLI'
 console.log(JSON.stringify({ argv: process.argv.slice(2), node: process.execPath }));
 CLI
 NODE_BIN="$(command -v node)"
-corre_win(){ ( unset TYCON_DEP_CMD; PATH="$1" "$NODE_BIN" -e '
-  const a = require(process.argv[1]);
-  const r = a.correr("npm", ["audit", "--json"], process.cwd(), 0, { plataforma: process.argv[2], separador: require("path").delimiter });
-  console.log(JSON.stringify(r));' "$GUION" "${2:-win32}" ); }
-v=$(corre_win "$W/vacio$(node -p 'require("path").delimiter')$W/con")
+# corre_win <plataforma> <carpeta del PATH>… — el PATH se arma en node: el bash de Git no convierte uno con «;»
+corre_win(){ ( unset TYCON_DEP_CMD; "$NODE_BIN" -e '
+  const a = require(process.argv[1]), path = require("path");
+  process.env.PATH = process.argv.slice(3).map((d) => path.resolve(d)).join(path.delimiter);
+  const r = a.correr("npm", ["audit", "--json"], process.cwd(), 0, { plataforma: process.argv[2], separador: path.delimiter });
+  console.log(JSON.stringify(r));' "$GUION" "$@" ); }
+v=$(corre_win win32 "$W/vacio" "$W/con")
 node -e 'const r = JSON.parse(process.argv[1]); const o = JSON.parse(r.stdout); process.exit(r.ok && o.argv.join(" ") === "audit --json" && o.node === process.execPath ? 0 : 1)' "$v" \
   && ok "T13 8.319 Windows: corre el npm-cli.js de al lado del npm.cmd con el mismo Node" || no "T13 8.319 npm en Windows: $v"
 grep -Eq "shell:[[:space:]]*true[[:space:]]*[,}]" "$GUION" && no "T13 8.319 audit-dependencies.js usa shell: true" || ok "T13 8.319 sin shell: true"
-v=$(corre_win "$W/vacio")
+v=$(corre_win win32 "$W/vacio")
 case "$v" in *'"ok":false'*'no se pudo ejecutar npm: no hay npm.cmd en el PATH'*) ok "T14 8.319 Windows sin npm.cmd: no mide y lo dice" ;; *) no "T14 8.319 sin npm.cmd: $v" ;; esac
-v=$(corre_win "$W/solo")
+v=$(corre_win win32 "$W/solo")
 case "$v" in *'"ok":false'*'no se pudo ejecutar npm: hay npm.cmd en'*'npm-cli.js'*) ok "T14 8.319 Windows con npm.cmd sin npm-cli.js: no mide y lo dice" ;; *) no "T14 8.319 sin npm-cli.js: $v" ;; esac
-v=$(corre_win "$W/solo" darwin)
+v=$(corre_win darwin "$W/solo")
 case "$v" in *'npm-cli.js'*) no "T14 8.319 fuera de Windows buscó npm-cli.js: $v" ;; *) ok "T14 8.319 fuera de Windows, npm como hoy" ;; esac
 v=$( TYCON_DEP_CMD="$TMP/doble" PATH="$W/vacio:$PATH" node -e '
   const a = require(process.argv[1]); console.log(JSON.stringify(a.correr("npm", ["--version"], process.cwd(), 0, { plataforma: "win32" })));' "$GUION" )
@@ -585,7 +593,7 @@ copias; echo '{"name":"ws","version":"7.0.0 || 8.18.3"}' > "$TMP/repo/lib/vendor
 rc=$(corre --type vendored)
 { [ "$rc" -eq 2 ] && grep -q "no trae nombre y versión exacta" "$TMP/out.txt"; } \
   && ok "T15 un rango en vez de la versión exacta: no medido" || no "T15 rango salió $rc: $(cat "$TMP/out.txt")"
-copias; mkdir -p "$TMP/otra"; echo '{"name":"lodash","version":"4.17.15"}' > "$TMP/otra/VERSION.json"; ln -s "$TMP/otra" "$TMP/repo/lib/vendor/enlazada"
+copias; mkdir -p "$TMP/otra"; echo '{"name":"lodash","version":"4.17.15"}' > "$TMP/otra/VERSION.json"; make_link "$TMP/otra" "$TMP/repo/lib/vendor/enlazada"
 rc=$(corre --type vendored)
 { [ "$rc" -eq 2 ] && grep -q "copias que son un enlace, no se siguen: lib/vendor/enlazada" "$TMP/out.txt"; } \
   && ok "T15 una copia que es un enlace: no medido, con su nombre" || no "T15 enlace salió $rc: $(cat "$TMP/out.txt")"

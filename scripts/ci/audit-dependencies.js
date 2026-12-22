@@ -316,7 +316,8 @@ function packagesConfigDe(repo) {
     try { es = fs.readdirSync(path.join(repo, rel), { withFileTypes: true }); } catch (e) { sinMirar.push(`${rel || '.'} (${e.code || 'ilegible'})`); continue; }
     const conSln = es.some((e) => e.name.toLowerCase().endsWith('.sln'));
     for (const e of es) {
-      const ruta = path.join(rel, e.name);
+      // con `/` en cualquier sistema: el motivo nombra los archivos como los nombra git
+      const ruta = path.posix.join(rel, e.name);
       const nombre = e.name.toLowerCase();
       let dir = e.isDirectory(), archivo = e.isFile();
       if (e.isSymbolicLink()) {
@@ -460,6 +461,9 @@ function auditarPip(repo, archivoRel) {
   return { medido: true, hallazgos, resumen: { critical: 0, high: hallazgos.length, moderate: 0, low: 0 }, proyecto: archivo };
 }
 
+// La ruta de una copia desde la raíz del repo, con `/` en cualquier sistema: así la nombra git, y así la dice el motivo.
+const enElRepo = (repo, p) => path.relative(repo, p).split(path.sep).join('/');
+
 // Las copias de librerías que un repo trae adentro (el arnés copia `ws` en scripts/tools/office/vendor/): cada una con
 // su `VERSION.json` (nombre y versión exacta). No tienen package-lock: se arma uno en una carpeta temporal con esas
 // versiones exactas y se le corre el mismo `npm audit` de siempre. Sin copias, o sin poder resolverlas en el registro,
@@ -478,14 +482,14 @@ function copiasDe(repo) {
       // las copias de juguete de las pruebas no viajan como código del repo
       if (e.name === '.git' || e.name === 'node_modules' || e.name === 'fixtures') continue;
       const p = path.join(dir, e.name);
-      if (e.name === 'vendor' && e.isSymbolicLink()) { enlaces.push(path.relative(repo, p)); continue; }
+      if (e.name === 'vendor' && e.isSymbolicLink()) { enlaces.push(enElRepo(repo, p)); continue; }
       if (!e.isDirectory()) continue;
       if (e.name !== 'vendor') { recorrer(p); continue; }
       for (const c of fs.readdirSync(p, { withFileTypes: true })) {
-        if (c.isSymbolicLink()) { enlaces.push(path.relative(repo, path.join(p, c.name))); continue; }
+        if (c.isSymbolicLink()) { enlaces.push(enElRepo(repo, path.join(p, c.name))); continue; }
         if (!c.isDirectory()) continue;
         const v = path.join(p, c.name, 'VERSION.json');
-        if (fs.existsSync(v)) archivos.push(v); else sinVersion.push(path.relative(repo, path.join(p, c.name)));
+        if (fs.existsSync(v)) archivos.push(v); else sinVersion.push(enElRepo(repo, path.join(p, c.name)));
       }
     }
   };
@@ -505,7 +509,7 @@ function auditarCopias(repo) {
   const versiones = Object.create(null);
   const noAplica = [];
   for (const a of archivos) {
-    const rel = path.relative(repo, a);
+    const rel = enElRepo(repo, a);
     let v;
     try { v = JSON.parse(fs.readFileSync(a, 'utf8')); } catch (e) { return { medido: false, motivo: `${rel} no se lee (${e.message})` }; }
     // una copia que no es código de npm (un esquema, un dato) lo declara con su motivo: se nombra, no se audita

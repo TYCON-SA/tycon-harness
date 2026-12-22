@@ -169,8 +169,11 @@ function storySegura(id) { return String(id).replace(/[^\w.-]/g, '_'); }
 // Carpeta de sesión de Claude Code: la ruta con todo lo que no es letra o número cambiado por «-».
 function codificada(p) { return String(p).replace(/[^A-Za-z0-9]/g, '-'); }
 
+// El marcador guarda la ruta como la escribe la herramienta: en Windows, `C:\…` o `C:/…`. Se comparan con una sola barra.
+function conBarras(p) { return String(p).replace(/\\/g, '/'); }
+
 function contieneCodificada(ruta, otra) {
-  return caja(ruta).includes(`/${caja(codificada(otra))}/`);
+  return caja(conBarras(ruta)).includes(`/${caja(codificada(otra))}/`);
 }
 
 function runDirDe(repo, story, merge) {
@@ -205,8 +208,9 @@ function runDirDe(repo, story, merge) {
 // ¿La story del volcado existe en el repo en el commit del merge? Sólo se puede preguntar si la ruta
 // de la story es relativa al repo del volcado (así la guarda el marcador) o cuelga de él.
 function storyEnElMerge(repo, merge, marker) {
-  const sp = String(marker.storyPath || '');
-  const rp = String(marker.repoPath || '').replace(/\/+$/, '');
+  // con barras normales: git nombra así los archivos de un commit, también en Windows
+  const sp = conBarras(marker.storyPath || '');
+  const rp = conBarras(marker.repoPath || '').replace(/\/+$/, '');
   let rel = null;
   if (sp && !path.isAbsolute(sp)) rel = sp;
   else if (sp && rp && sp.startsWith(`${rp}/`)) rel = sp.slice(rp.length + 1);

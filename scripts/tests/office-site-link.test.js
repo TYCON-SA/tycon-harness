@@ -138,6 +138,9 @@ async function openLocal(m, more) {
 async function stopServer(m) {
   const lock = readLock(m);
   if (lock && lock.pid) { try { process.kill(lock.pid, 'SIGTERM'); } catch { /* ya salió */ } await until(() => !alive(lock.pid)); }
+  // Windows no tiene SIGTERM: el proceso muere en el acto, sin su limpieza, y su candado queda (el arranque siguiente lo
+  // toma como abandonado). Se saca acá, sólo si es el del proceso que se cortó. En Mac y Linux lo saca el proceso.
+  if (process.platform === 'win32' && lock && !alive(lock.pid) && (readLock(m) || {}).pid === lock.pid) fs.rmSync(lockOf(m), { force: true });
 }
 
 // Un proceso con el candado de la oficina que tarda `busyMs` en contestar, como uno que está armando la foto. Después

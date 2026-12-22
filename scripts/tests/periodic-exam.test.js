@@ -34,6 +34,13 @@ const N = require(NOMBRADOR);
 const RT = require(path.join(TCG, 'scripts', 'lib', 'result-travel.js'));
 // niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
 const NA = require('./lib/no-access.js');
+const { windowsShim } = require('./lib/fake-tool.js');
+const { slashPath } = require('./lib/path-forms.js');
+const EN_WINDOWS = process.platform === 'win32';
+const EXE = EN_WINDOWS ? '.exe' : '';
+// La tarea programada (launchd) y la consulta al shell de inicio son de la Mac. Lo que el examen contesta en Windows
+// cuando le piden instalarla lo mide T47b.
+const SOLO_MAC = EN_WINDOWS && 'prueba la tarea programada de la Mac (launchd) o su shell de inicio: en Windows no hay; lo que contesta ahí lo mide T47b';
 
 // El estado renombrado a inglés: el nombre viejo sale del mapa (no se escribe literal).
 // En la copia pública el mapa no viaja: esos casos se saltean con motivo (sin nombre viejo no hay nada que migrar).
@@ -93,7 +100,7 @@ function plantilla(conRemoto) {
   git('commit', '-q', '-m', 'base');
   if (conRemoto) {
     execFileSync('git', ['init', '-q', '--bare', remoto], { stdio: 'pipe' });
-    git('remote', 'add', 'origin', remoto);
+    git('remote', 'add', 'origin', slashPath(remoto));
     git('push', '-q', '-u', 'origin', 'main');
   }
 
@@ -110,8 +117,10 @@ function copiarPlantilla(conRemoto, repo, remoto) {
   fs.cpSync(p.remoto, remoto, { recursive: true });
   const cfg = path.join(repo, '.git', 'config');
   const texto = fs.readFileSync(cfg, 'utf8');
-  assert.ok(texto.includes(p.remoto), 'la plantilla nombra su remoto en .git/config');
-  fs.writeFileSync(cfg, texto.split(p.remoto).join(remoto));
+  // con `/` en los dos: git guarda escapada una ruta con `\`, y no se encontraría
+  const escrito = slashPath(p.remoto);
+  assert.ok(texto.includes(escrito), 'la plantilla nombra su remoto en .git/config');
+  fs.writeFileSync(cfg, texto.split(escrito).join(slashPath(remoto)));
 }
 
 // Los ejecutables falsos. En macOS la PRIMERA ejecución de un archivo recién escrito cuesta ~250 ms (el sistema lo
@@ -121,7 +130,7 @@ function copiarPlantilla(conRemoto, repo, remoto) {
 // de la suite, comprueba que todos siguen como se escribieron. El binario de node NO va por acá (ver binDeNode).
 const EJECUTABLES = new Map();
 let COMPARTIDOS = null;
-function ejecutable(destino, contenido) {
+function ejecutable(destino, contenido, { lanzable = true } = {}) {
   if (!COMPARTIDOS) { COMPARTIDOS = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-ejecutables-')); TMPS.push(COMPARTIDOS); }
   let fuente = EJECUTABLES.get(contenido);
   if (!fuente) {
@@ -133,6 +142,9 @@ function ejecutable(destino, contenido) {
   }
   fs.rmSync(destino, { force: true });
   fs.linkSync(fuente, destino);
+  // Windows no lanza un guion: el examen encuentra el `.exe` que queda al lado (por eso los nombres van sin extensión). Un
+  // gancho de git no lo necesita: lo corre git
+  if (lanzable) windowsShim(destino);
   return destino;
 }
 function banco(opts = {}) {
@@ -202,7 +214,7 @@ function banco(opts = {}) {
   ].join('\n'));
 
   // Sonda FALSA de sesión: `ok` responde, `expired` sale con error de autenticación.
-  const rutaSonda = path.join(raiz, 'sonda-falsa.sh');
+  const rutaSonda = path.join(raiz, 'sonda-falsa');
   ejecutable(rutaSonda, opts.sonda === 'expired'
     ? '#!/bin/sh\necho "Invalid API key · Please run /login" >&2\nexit 1\n'
     : '#!/bin/sh\necho ok\nexit 0\n');
@@ -231,7 +243,7 @@ function correr(b, args = [], extraEnv = {}) {
 
 /** Sonda falsa por herramienta: `ok` responde, `no-session` sale con 401 como codex sin credenciales. */
 function sondaPara(b, nombre, modo) {
-  const r = path.join(b.raiz, `sonda-${nombre}.sh`);
+  const r = path.join(b.raiz, `sonda-${nombre}`);
   ejecutable(r, modo === 'no-session'
     ? '#!/bin/sh\necho "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses" >&2\nexit 1\n'
     : '#!/bin/sh\necho ok\nexit 0\n');
@@ -848,7 +860,7 @@ test('T40 si el resultado no llegó a viajar, la propia máquina se entera', () 
   const b = banco();
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  ejecutable(hook, '#!/bin/sh\nexit 1\n');
+  ejecutable(hook, '#!/bin/sh\nexit 1\n', { lanzable: false });
 
   const r = correr(b);
   assert.strictEqual(r.status, 5, r.stdout + r.stderr);
@@ -975,7 +987,7 @@ test('T10 push_fallido_conserva_el_resultado: el reporte sobrevive en disco y el
   // El remoto rechaza todo: un hook de pre-receive que siempre falla.
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  ejecutable(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n');
+  ejecutable(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n', { lanzable: false });
 
   const r = correr(b);
   assert.notStrictEqual(r.status, 0, 'el resultado no llegó a nadie: eso necesita un humano');
@@ -1323,6 +1335,7 @@ test('T25b el disparador se instala SÓLO en la máquina designada', () => {
   const otra = instalarEn(b, 'equipo-deva');
   assert.strictEqual(otra.r.status, 0);
   assert.ok(!fs.existsSync(otra.plist), '🔴 en una notebook del equipo no queda tarea programada');
+  if (EN_WINDOWS) return;   // la mitad que sigue instala la tarea de la Mac
 
   const mini = instalarEn(b, 'Devas-Mac-mini');
   assert.strictEqual(mini.r.status, 0);
@@ -1333,7 +1346,7 @@ test('T25b el disparador se instala SÓLO en la máquina designada', () => {
   assert.match(xml, /periodic-exam\.js/);
 });
 
-test('T33 el_disparador_se_retira_de_la_maquina_que_dejo_de_serlo', () => {
+test('T33 el_disparador_se_retira_de_la_maquina_que_dejo_de_serlo', { skip: SOLO_MAC }, () => {
   const b = banco();
   const mini = instalarEn(b, 'Devas-Mac-mini');
   assert.ok(fs.existsSync(mini.plist));
@@ -1343,7 +1356,7 @@ test('T33 el_disparador_se_retira_de_la_maquina_que_dejo_de_serlo', () => {
   assert.match(fs.readFileSync(path.join(b.raiz, 'launchctl.log'), 'utf8'), /bootout/);
 });
 
-test('T34 instalar_el_disparador_es_idempotente', () => {
+test('T34 instalar_el_disparador_es_idempotente', { skip: SOLO_MAC }, () => {
   const b = banco();
   const a = instalarEn(b, 'Devas-Mac-mini');
   const antes = fs.statSync(a.plist).mtimeMs;
@@ -1352,7 +1365,7 @@ test('T34 instalar_el_disparador_es_idempotente', () => {
   assert.ok(!/programado/.test(dos.r.stdout), 'y no anuncia un cambio que no hubo');
 });
 
-test('T34b el_log_de_launchd_pasa_al_nombre_nuevo_al_reescribir_el_plist (story 8.9, D2)', { skip: SIN_MAPA }, () => {
+test('T34b el_log_de_launchd_pasa_al_nombre_nuevo_al_reescribir_el_plist (story 8.9, D2)', { skip: SIN_MAPA || SOLO_MAC }, () => {
   const b = banco();
   const st = path.join(b.casa, '.claude', '.tycon-pipeline');
   const viejo = path.join(st, viejoD2('periodic-exam.log'));
@@ -1495,8 +1508,10 @@ test('motivo del pull: un texto largo se recorta Y SE NOTA que fue recortado', (
 // falsa, que es justo la premisa del arreglo: las herramientas están al lado de node.
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 
-/** El PATH exacto con el que launchd lanza sus trabajos programados. */
-const PATH_DE_LAUNCHD = '/usr/bin:/bin:/usr/sbin:/sbin';
+/** El PATH exacto con el que launchd lanza sus trabajos programados. En Windows, uno igual de pobre: el sistema y git. */
+const PATH_DE_LAUNCHD = EN_WINDOWS
+  ? [path.join(process.env.SystemRoot, 'System32'), path.dirname(spawnSync('where', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0])].join(path.delimiter)
+  : '/usr/bin:/bin:/usr/sbin:/sbin';
 
 /**
  * Una copia del node `origen` en `destino` (un clon en APFS). Un node que carga su librería aparte (el de Homebrew:
@@ -1519,7 +1534,7 @@ function copiarNode(origen, destino) {
 function binDeNode(b, { conHerramientas = true, real: rutaReal = process.execPath } = {}) {
   const bin = path.join(b.raiz, 'bin-falso');
   fs.mkdirSync(bin, { recursive: true });
-  const nodeFalso = path.join(bin, 'node');
+  const nodeFalso = path.join(bin, `node${EXE}`);
   // 🔴 UNA COPIA, NUNCA UN ENLACE AL NODE REAL. Con un enlace duro, al llamar esto dos veces sobre el mismo
   // banco el `copyFileSync` de respaldo copiaría el binario real sobre sí mismo: los bytes quedan iguales, pero macOS
   // da por inválida su firma y mata con 137 a todo proceso que lance ese node, en toda la máquina, hasta que se
@@ -1547,6 +1562,7 @@ function correrComoLaunchd(b, nodeFalso, args = [], extraEnv = {}) {
     env: Object.assign({
       PATH: PATH_DE_LAUNCHD,          // ← el entorno de launchd
       HOME: b.casa,
+      USERPROFILE: b.casa,
       TYCON_EXAM_CONFIG: b.rutaCfg,
       TYCON_EXAM_RUNNER: b.rutaRunner,
       TYCON_EXAM_REPO: b.repo,
@@ -1584,11 +1600,34 @@ test('T46b sin las herramientas al lado de node, el PATH mínimo SÍ falla — y
   const i = JSON.parse(fs.readFileSync(b.intento, 'utf8'));
   assert.strictEqual(i.estado, 'incompleto');
   // sin SHELL no hay a quién preguntarle el PATH del usuario: el motivo dice que no está en ninguno de los dos lados
-  assert.match(i.motivo, /no está o no se pudo lanzar|no está en la carpeta anotada, y no hay SHELL/);
+  // (en Windows no se le pregunta a ningún shell: la tarea corre con el PATH del usuario)
+  assert.match(i.motivo, EN_WINDOWS ? /no está en la carpeta anotada ni en el PATH del usuario/ : /no está o no se pudo lanzar|no está en la carpeta anotada, y no hay SHELL/);
   assert.ok(!fs.existsSync(b.sello), 'una ejecución que no midió no se come el turno');
 });
 
-test('T47 --install-task se NIEGA (y sale ≠ 0) si no alcanza a las herramientas', () => {
+// 🔴 Falla con: que el examen intente instalar la tarea de launchd en Windows (se corta con un error de process.getuid, y
+// antes deja escrito un plist que nadie lee).
+test('T47b InstallTask_OnWindows_SaysMacOnly_WritesNothing: en Windows contesta en un renglón que la tarea es de la Mac, sale ≠ 0 y no escribe', () => {
+  const b = banco();
+  const nodeFalso = binDeNode(b);   // con las herramientas a mano: lo único que la frena es la plataforma
+  const agentes = path.join(b.raiz, 'LaunchAgents');
+  const env = { TYCON_EXAM_LAUNCHAGENTS: agentes, TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: path.join(b.raiz, 'no-se-llama') };
+  for (const soloChequear of [false, true]) {
+    // en Windows, el comando de verdad; en los demás, la misma función con la plataforma de Windows
+    const r = EN_WINDOWS
+      ? correrComoLaunchd(b, nodeFalso, ['--install-task', ...(soloChequear ? ['--check'] : [])], env)
+      : spawnSync(nodeFalso, ['-e', `process.exitCode = require(${JSON.stringify(EXAMEN)}).instalarTarea({ soloChequear: ${soloChequear}, platform: 'win32' }).rechazado ? 2 : 0`],
+        { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_REPO: b.repo, TYCON_EXAM_MACHINE: 'Devas-Mac-mini', ...env } });
+    assert.strictEqual(r.status, 2, `${r.stdout}\n${r.stderr}`);
+    const lineas = `${r.stdout}${r.stderr}`.split('\n').filter((l) => l.trim());
+    assert.strictEqual(lineas.length, 1, `lo dice en UN renglón:\n${lineas.join('\n')}`);
+    assert.match(lineas[0], /NO instalo el disparador.*sólo de la Mac/);
+    assert.ok(!fs.existsSync(agentes), 'no escribe el disparador ni crea su carpeta');
+    assert.ok(!fs.existsSync(path.join(b.casa, '.claude', '.tycon-pipeline', 'exam-tools.json')), 'ni anota las herramientas');
+  }
+});
+
+test('T47 --install-task se NIEGA (y sale ≠ 0) si no alcanza a las herramientas', { skip: SOLO_MAC }, () => {
   const b = banco();
   const nodeFalso = binDeNode(b, { conHerramientas: false });
   const agentes = path.join(b.raiz, 'LaunchAgents');
@@ -1605,7 +1644,7 @@ test('T47 --install-task se NIEGA (y sale ≠ 0) si no alcanza a las herramienta
   assert.match(`${r.stderr}${r.stdout}`, /claude/);
 });
 
-test('T48 …y SÍ instala cuando las alcanza: el freno no es "no instalar nunca"', () => {
+test('T48 …y SÍ instala cuando las alcanza: el freno no es "no instalar nunca"', { skip: SOLO_MAC }, () => {
   const b = banco();
   const nodeFalso = binDeNode(b);
   const agentes = path.join(b.raiz, 'LaunchAgents');
@@ -1636,7 +1675,7 @@ test('T49 la resolución cae al nombre pelado cuando la herramienta no está al 
     'sin la hermana al lado, se devuelve el nombre y lo resuelve el PATH como siempre');
 
   ejecutable(path.join(dir, 'claude'), '#!/bin/sh\nexit 0\n');
-  assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), path.join(dir, 'claude'));
+  assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), path.join(dir, `claude${EXE}`));
 
   // Un DIRECTORIO llamado `codex` no es una herramienta.
   fs.mkdirSync(path.join(dir, 'codex'));
@@ -1668,7 +1707,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
 
   // La máquina DESIGNADA: sin la guarda, esta corrida escribiría el plist y haría bootstrap.
   const env = {
-    PATH: PATH_DE_LAUNCHD, HOME: b.casa,
+    PATH: PATH_DE_LAUNCHD, HOME: b.casa, USERPROFILE: b.casa,
     TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_RUNNER: b.rutaRunner, TYCON_EXAM_REPO: b.repo,
     TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes,
     LAUNCHCTL_BIN: launchctlFalso, LAUNCHCTL_LOG: bitacora,
@@ -1697,6 +1736,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
   assert.ok(fs.existsSync(plist), 'y no borra nada');
   fs.rmSync(plist);
 
+  if (EN_WINDOWS) return;   // el control que sigue instala la tarea de la Mac
   // Control: con esa misma HOME declarada como la del usuario, la misma corrida SÍ llega a launchctl — la que calla es la guarda.
   const r3 = correrCon(['--install-task'], { TYCON_EXAM_REAL_HOME: b.casa });
   assert.strictEqual(r3.status, 0, `${r3.stdout}\n${r3.stderr}`);
@@ -1705,7 +1745,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
 });
 
 // ── T32 ─────────────────────────────────────────────────────────────────────
-test('T32 (8.4) ExamenPeriodico_HomeConOtraCaja_EsLaMisma — la misma carpeta escrita con otra caja es la misma HOME', (t) => {
+test('T32 (8.4) ExamenPeriodico_HomeConOtraCaja_EsLaMisma — la misma carpeta escrita con otra caja es la misma HOME', { skip: SOLO_MAC }, (t) => {
   const b = banco();
   const otraCaja = path.join(path.dirname(b.casa), path.basename(b.casa).toUpperCase());
   if (!fs.existsSync(otraCaja)) {
@@ -1762,7 +1802,8 @@ test('T72 exam_days_in_english: los siete días se escriben en inglés; sin día
 // al guion con esa salida tapada, y en la máquina designada nadie se enteraría. Además un valor que no es lista no escribe el
 // disparador con los días de siempre antes de caerse. 🔴 Falla si la salida normal viene vacía, o si con "monday" queda plist.
 test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el instalador no tapa), también con un valor que no es lista; --dry-run marca el día raro', () => {
-  for (const scheduled_days of [['tuesday', 'friyay'], 'monday']) {
+  // la negativa por el día es de la tarea de la Mac; en Windows queda la otra mitad, la de --dry-run
+  for (const scheduled_days of EN_WINDOWS ? [] : [['tuesday', 'friyay'], 'monday']) {
     for (const extra of [[], ['--check']]) {
       const b = banco({ config: { scheduled_days } });
       const { r, plist } = instalarEn(b, 'Devas-Mac-mini', extra);
@@ -1777,7 +1818,7 @@ test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el
   assert.match(dry.stdout || '', /friyay.*no es un día|no es un día.*friyay/, `--dry-run marca el día que no existe — «${dry.stdout}»`);
 });
 
-test('T72 exam_unknown_day_refused: con un día que no existe --install-task se niega (sale 2), lo nombra y no deja disparador; con --install-task --check, lo mismo', () => {
+test('T72 exam_unknown_day_refused: con un día que no existe --install-task se niega (sale 2), lo nombra y no deja disparador; con --install-task --check, lo mismo', { skip: SOLO_MAC }, () => {
   const b = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });
   const { r, plist } = instalarEn(b, 'Devas-Mac-mini');
   assert.strictEqual(r.status, 2, 'un disparador que correría menos días de los que dice la configuración no se instala');
@@ -1867,7 +1908,7 @@ test('T73 exam_reads_maintainers_clone: en la versión bajada, --dry-run lee la 
   assert.match(r.stdout, /del clon de mantenimiento/, 'y lo dice');
 });
 
-test('T74 exam_task_installed_from_maintainers_clone: en la versión bajada, --install-task programa el examen desde el árbol instalado', () => {
+test('T74 exam_task_installed_from_maintainers_clone: en la versión bajada, --install-task programa el examen desde el árbol instalado', { skip: SOLO_MAC }, () => {
   const b = maquinaConClonDeMantenimiento();
   const agentes = path.join(b.raiz, 'LaunchAgents');
   const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
@@ -1962,13 +2003,13 @@ test('T77 fake_node_never_touches_the_real_one: armar el node falso dos veces no
   const deMentira = path.join(otra.raiz, 'node-real-de-mentira');
   fs.writeFileSync(deMentira, 'no soy node\n');
   fs.mkdirSync(path.join(otra.raiz, 'bin-falso'), { recursive: true });
-  fs.linkSync(deMentira, path.join(otra.raiz, 'bin-falso', 'node'));
+  fs.linkSync(deMentira, path.join(otra.raiz, 'bin-falso', `node${EXE}`));
   assert.throws(() => binDeNode(otra, { real: deMentira }), /es el node real/, 'con el real en el destino, frena antes de escribir');
   assert.strictEqual(fs.readFileSync(deMentira, 'utf8'), 'no soy node\n', 'y no lo tocó');
 });
 
 // ── T24: el disparador del examen con el Node propio del arnés ──────────────────────────────────────────
-test('T24 Examen_NodeDelArnes_PlistConCurrentYHerramientas @story-8.39 @ac-9', () => {
+test('T24 Examen_NodeDelArnes_PlistConCurrentYHerramientas @story-8.39 @ac-9', { skip: SOLO_MAC }, () => {
   const b = banco();
   // las herramientas del dev, en OTRA carpeta del PATH de quien instala, con su node al lado (codex es
   // `#!/usr/bin/env node`): copias, nunca un enlace al node real
@@ -2065,7 +2106,7 @@ function instalarConPath(b, nodeBin, pathDeQuienInstala, extra = {}) {
   }, extra) });
 }
 
-test('T1 StaleAnnotation_AsksLoginShellBeforeLaunch @ac-1: la carpeta anotada ya no tiene claude; el shell de inicio sí', () => {
+test('T1 StaleAnnotation_AsksLoginShellBeforeLaunch @ac-1: la carpeta anotada ya no tiene claude; el shell de inicio sí', { skip: SOLO_MAC }, () => {
   const b = banco();
   const nodeFalso = binDeNode(b, { conHerramientas: false });
   const viejas = path.join(b.raiz, 'nvm-viejo', 'bin');
@@ -2082,7 +2123,7 @@ test('T1 StaleAnnotation_AsksLoginShellBeforeLaunch @ac-1: la carpeta anotada ya
   assert.doesNotMatch(`${r.stdout}${r.stderr}`, /ruido del rc/, 'nada de la salida del shell va a la salida del examen');
 });
 
-test('T2 AnnotationRefreshedWithUnchangedTask @ac-1: con el disparador idéntico, la anotación se renueva igual', () => {
+test('T2 AnnotationRefreshedWithUnchangedTask @ac-1: con el disparador idéntico, la anotación se renueva igual', { skip: SOLO_MAC }, () => {
   const b = banco();
   const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
   const nodeFalso = binDeNode(b, { conHerramientas: false });
@@ -2098,7 +2139,7 @@ test('T2 AnnotationRefreshedWithUnchangedTask @ac-1: con el disparador idéntico
   assert.strictEqual(leerAnotacion(b).codex, delDev);
 });
 
-test('T3 PoorPathKeepsGoodAnnotation @ac-1: un PATH sin las herramientas no pisa la anotación buena', () => {
+test('T3 PoorPathKeepsGoodAnnotation @ac-1: un PATH sin las herramientas no pisa la anotación buena', { skip: SOLO_MAC }, () => {
   const b = banco();
   const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
   const nodeFalso = binDeNode(b, { conHerramientas: false });
@@ -2127,7 +2168,35 @@ test('T3b ToolMissingEverywhere_IncompleteWithMotivo @ac-1: ni la carpeta anotad
   assert.strictEqual(fs.readFileSync(rutaDeLaAnotacion(b), 'utf8'), antes, 'la anotación queda como estaba');
 });
 
-test('T4 EngramAnnotatedAndOnPath @ac-2: engram del PATH de quien instala, alcanzable con el PATH de launchd', () => {
+// La parte de T2, T2b, T3 y T4 que no necesita la tarea de la Mac: la anotación y la búsqueda, en cualquier sistema.
+test('T4c AnnotationWithoutTheTask @ac-1 @ac-2: se anota desde el PATH, se renueva, un PATH pobre no la pisa, y engram se alcanza por ella', () => {
+  const R = require(path.join(TCG, 'scripts', 'controls-bench', 'tools-path.js'));
+  const b = banco();
+  const file = rutaDeLaAnotacion(b);
+  const viejas = herramientasEn(path.join(b.raiz, 'nvm-viejo', 'bin'));
+  const nuevas = herramientasEn(path.join(b.raiz, 'nvm-nuevo', 'bin'));
+  const suyo = path.join(b.raiz, 'otra-carpeta', 'bin');
+  fs.mkdirSync(suyo, { recursive: true });
+  ejecutable(path.join(suyo, 'engram'), '#!/bin/sh\necho engram\nexit 0\n');
+  const anotar = (...dirs) => { R.anotarCarpetas({ env: { PATH: [...dirs, PATH_DE_LAUNCHD].join(path.delimiter) }, file }); return leerAnotacion(b); };
+  assert.strictEqual(anotar(viejas, suyo).claude, viejas);
+  const a = anotar(nuevas, suyo);
+  assert.deepStrictEqual([a.claude, a.codex, a.engram], [nuevas, nuevas, suyo], 'anota la carpeta nueva, aunque la vieja siga en el disco');
+  const pobre = anotar();
+  assert.deepStrictEqual([pobre.claude, pobre.codex, pobre.engram], [nuevas, nuevas, suyo], 'un PATH pobre no la pisa');
+  const nodeFalso = binDeNode(b, { conHerramientas: false });
+  const probe = spawnSync(nodeFalso, ['-e', `
+    const R = require(${JSON.stringify(path.join(TCG, 'scripts', 'controls-bench', 'tools-path.js'))});
+    R.asegurarPathDeHerramientas();
+    const run = require('child_process').spawnSync('engram', [], { encoding: 'utf8' });
+    process.stdout.write(JSON.stringify({ ruta: R.rutaDeHerramienta('engram'), out: (run.stdout || '').trim() }));`],
+  { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa, USERPROFILE: b.casa } });
+  const pj = JSON.parse(probe.stdout || '{}');
+  assert.strictEqual(pj.ruta, path.join(suyo, `engram${EXE}`), `${probe.stdout}${probe.stderr}`);
+  assert.strictEqual(pj.out, 'engram', 'y por nombre pelado también lo encuentra');
+});
+
+test('T4 EngramAnnotatedAndOnPath @ac-2: engram del PATH de quien instala, alcanzable con el PATH de launchd', { skip: SOLO_MAC }, () => {
   const b = banco();
   const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
   const suyo = path.join(b.raiz, 'otra-carpeta', 'bin');
@@ -2271,7 +2340,7 @@ test('T5e ChildCrash_MultibyteSplitAcrossChunks @ac-4: un carácter partido entr
   assert.ok(!i.motivo.includes('�'), `sin caracteres rotos: ${i.motivo}`);
 });
 
-test('T2b InstallRenewsEvenIfOldFolderStillExists @ac-1: con la carpeta vieja todavía en el disco, --install-task anota la nueva', () => {
+test('T2b InstallRenewsEvenIfOldFolderStillExists @ac-1: con la carpeta vieja todavía en el disco, --install-task anota la nueva', { skip: SOLO_MAC }, () => {
   const b = banco();
   const viejas = herramientasEn(path.join(b.raiz, 'nvm-viejo', 'bin'), { engram: true });
   const nuevas = herramientasEn(path.join(b.raiz, 'nvm-nuevo', 'bin'), { engram: true });
@@ -2283,7 +2352,7 @@ test('T2b InstallRenewsEvenIfOldFolderStillExists @ac-1: con la carpeta vieja to
   for (const h of ['claude', 'codex', 'engram']) assert.strictEqual(a[h], nuevas, `${h}: anota la del PATH de quien instala, no la vieja que sigue existiendo`);
 });
 
-test('T3c LoginShellFails_MotivoSaysWhy @ac-1: si el shell de inicio no devuelve su PATH, el motivo lo dice', () => {
+test('T3c LoginShellFails_MotivoSaysWhy @ac-1: si el shell de inicio no devuelve su PATH, el motivo lo dice', { skip: SOLO_MAC }, () => {
   const b = banco();
   const nodeFalso = binDeNode(b, { conHerramientas: false });
   const viejas = path.join(b.raiz, 'nvm-viejo', 'bin');

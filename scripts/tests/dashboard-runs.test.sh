@@ -14,8 +14,37 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # RAIZ y los temporales entran en el código de `node -e` y de python: en Windows van en la forma que lee node.
-. "${RAIZ}/scripts/tests/lib/native-path.sh"
+. "${RAIZ}/scripts/tests/lib/make-link.sh"   # también carga native-path.sh
 RAIZ="$(native_path "${RAIZ}")"
+# Un texto largo que viaja como argumento de `python3 -c` (el modelo entero de la página) no entra en la línea de comando
+# de Windows (32.767 caracteres): va por un archivo, y el código lo encuentra igual en sys.argv[1].
+python3() {
+  if [ "${1:-}" != "-c" ] || [ "$#" -lt 3 ] || [ "${#3}" -lt 8000 ]; then command python3 "$@"; return; fi
+  local f rc; f="$(native_path "$(mktemp)")"; printf '%s' "$3" > "${f}"
+  command python3 -c "import sys
+sys.argv[1] = open(sys.argv[1], encoding='utf8').read()
+$2" "${f}" "${@:4}"; rc=$?
+  rm -f "${f}"; return "${rc}"
+}
+# sin_permiso <carpeta> <orden>…: corre la orden con esa carpeta sin permiso para nadie. En Windows sacarle el permiso no
+# frena (se llega igual a lo de adentro): ahí node recibe el mismo error (EACCES) al mirar cualquier ruta de adentro.
+sin_permiso() {
+  local carpeta="$1" rc; shift
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      cat > "${carpeta}.sin-permiso.js" <<'JS'
+const fs = require('fs'), path = require('path');
+const cerrada = path.resolve(__filename.slice(0, -'.sin-permiso.js'.length)) + path.sep;
+for (const f of ['statSync', 'lstatSync']) {
+  const real = fs[f];
+  fs[f] = (p, ...a) => { if (path.resolve(String(p)).startsWith(cerrada)) throw Object.assign(new Error(`EACCES: permission denied, ${f} '${p}'`), { code: 'EACCES' }); return real(p, ...a); };
+}
+JS
+      NODE_OPTIONS="${NODE_OPTIONS:-} --require \"${carpeta}.sin-permiso.js\"" "$@"; rc=$? ;;
+    *) chmod 000 "${carpeta}"; "$@"; rc=$?; chmod 755 "${carpeta}" ;;
+  esac
+  return "${rc}"
+}
 TABLERO="${RAIZ}/scripts/nightly/dashboard/dashboard.js"
 # 🔴 La suite nunca lee la carpeta bajada del buzón de ESTA máquina: apunta a la nada.
 export TYCON_MAILBOX_DIR="/nonexistent/tablero-corridas-test/corridas-buzon"
@@ -110,6 +139,8 @@ volcado() { python3 "${FX}" "$@"; }
 CL="$(mktemp -t cl.XXXXXX).js"
 cat > "${CL}" <<'JS'
 const fs = require('fs');
+// la zona horaria viene en CL_TZ y se pone acá: en Windows, la variable TZ que exporta el bash de Git no le llega a node
+if (process.env.CL_TZ) process.env.TZ = process.env.CL_TZ;
 const [html, op, arg] = [fs.readFileSync(process.argv[2], 'utf8'), process.argv[3], process.argv[4]];
 const modelo = (html.match(/<script id="modelo" type="application\/json">([\s\S]*?)<\/script>/) || [])[1];
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
@@ -159,7 +190,7 @@ else if (['state', 'set', 'change', 'check', 'preset', 'clear'].includes(op)) {
 }
 else { console.error('op desconocida'); process.exit(2); }
 JS
-cliente() { node "${CL}" "$@"; }
+cliente() { CL_TZ="${TZ:-}" node "${CL}" "$@"; }
 
 # Genera la vista sobre un registro; deja rc en RC y la página en $2.
 generar() { node "${TABLERO}" --view runs --runs-dir "$1" --output "$2" >"$3" 2>&1; RC=$?; }
@@ -802,22 +833,21 @@ TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${R}" --mailbox "$
 
 # T12d · la carpeta por defecto que EXISTE pero no se puede mirar se dice; sólo «no existe» es «no participa»
 # 🔴 Falla con: que el catch de statSync trate EACCES igual que ENOENT → la página sale de una sola máquina, sin banda.
-TD=$(native_path "$(mktemp -d)"); mkdir -p "${TD}/casa/.claude/.tycon-pipeline"; cp -R "${R}" "${TD}/casa/.claude/.tycon-pipeline/timing-history"; mkdir -p "${TD}/cerrada/corridas-buzon"; chmod 000 "${TD}/cerrada"
-HOME="${TD}/casa" TYCON_MAILBOX_DIR="${TD}/cerrada/corridas-buzon" TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --output "${TD}/o.html" > "${TD}/log" 2>&1; RC=$?
-chmod 755 "${TD}/cerrada"
+TD=$(native_path "$(mktemp -d)"); mkdir -p "${TD}/casa/.claude/.tycon-pipeline"; cp -R "${R}" "${TD}/casa/.claude/.tycon-pipeline/timing-history"; mkdir -p "${TD}/cerrada/corridas-buzon"
+HOME="${TD}/casa" TYCON_MAILBOX_DIR="${TD}/cerrada/corridas-buzon" TYCON_MACHINE=maq-a sin_permiso "${TD}/cerrada" node "${TABLERO}" --view runs --output "${TD}/o.html" > "${TD}/log" 2>&1; RC=$?
 [ "${RC}" -eq 0 ] && grep -q 'No se leyó la carpeta bajada del depósito' "${TD}/o.html" && grep -q 'buzón NO LEÍDO' "${TD}/log" && ok "2.16-T12d carpeta por defecto sin permiso para mirarla → banda gris y aviso, no «una sola máquina»" || mal "2.16-T12d rc=${RC}: la página no lo dice: $(tail -2 "${TD}/log")"
 rm -rf "${TD}"
 
 # T12e (adversarial) · un symlink dentro de la carpeta bajada se sigue; uno roto se cuenta, nunca desaparece en silencio
 # 🔴 Falla con: el Dirent de un symlink no es ni archivo ni carpeta → la entrada se tira sin constancia y el sello dice «esta máquina».
 TE=$(native_path "$(mktemp -d)"); volcado "${TE}/buzon/maq-a" "${S2}"; volcado "${TE}/otra/maq-b" "${S3}" "2026-08-22T10:00:00Z" '{"marker":{"storyId":"ENLACE"}}'; mkdir -p "${TE}/local"
-ln -s "${TE}/otra/maq-b" "${TE}/buzon/maq-b"; ln -s "${TE}/no-existe" "${TE}/buzon/maq-z"
+make_link "${TE}/otra/maq-b" "${TE}/buzon/maq-b"; make_link "${TE}/no-existe" "${TE}/buzon/maq-z"
 JE="$(TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TE}/local" --mailbox "${TE}/buzon" --json --dry-run 2>/dev/null | python3 -c "
 import json,sys; r=sys.stdin.read(); m=json.loads(r[r.find('{'):]); c={x['story']: x.get('maquina') for x in m['corridas']}
 print('ok' if c.get('ENLACE')=='maq-b' and m['buzon']['carpetas_ilegibles']==1 and not m['maquinas']['solo_esta'] else 'MAL:%r %r %r'%(c, m['buzon'], m['maquinas']['solo_esta']))")"
 [ "${JE}" = "ok" ] && ok "2.16-T12e carpeta de máquina enlazada → se lee con su máquina; enlace roto → carpeta ilegible contada" || mal "2.16-T12e ${JE}"
 # y la negativa a escribir en el repo del equipo no se esquiva con un symlink en el ARCHIVO de salida
-ln -s "${RAIZ}/artifacts/runs-dashboard.html" "${TE}/salida.html"; HE="$(huella "${ENTREGABLE_CORRIDAS}")"
+make_link "${RAIZ}/artifacts/runs-dashboard.html" "${TE}/salida.html"; HE="$(huella "${ENTREGABLE_CORRIDAS}")"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TE}/local" --mailbox "${TE}/buzon" --output "${TE}/salida.html" > "${TE}/log" 2>&1; RC=$?
 [ "$(huella "${ENTREGABLE_CORRIDAS}")" = "${HE}" ] || { mal "2.16-T12e un symlink de salida ESCRIBIÓ en artifacts/runs-dashboard.html (borrado)"; rm -f "${ENTREGABLE_CORRIDAS}"; }
 [ "${RC}" -eq 2 ] && ok "2.16-T12e --output que es un symlink hacia el repo del equipo → exit 2" || mal "2.16-T12e symlink de salida salió ${RC}"
@@ -832,7 +862,9 @@ rm -rf "${TF}"
 # T12g · un symlink de salida con «..» que atraviesa una carpeta enlazada tampoco esquiva la negativa
 # 🔴 Falla con: que path.resolve pliegue «lnk/..» como texto (afuera del repo) mientras el kernel sigue el enlace (adentro).
 TG=$(native_path "$(mktemp -d)"); volcado "${TG}/buzon/maq-a" "${S2}"; mkdir -p "${TG}/local" "${TG}/out"
-ln -s "${RAIZ}/scripts" "${TG}/lnk"; ln -s "../lnk/../x-2-16-symlink.html" "${TG}/out/f.html"
+make_link "${RAIZ}/scripts" "${TG}/lnk"
+# el «..» tiene que quedar escrito en el enlace: una unión de Windows lo guardaría ya plegado
+node -e 'require("fs").symlinkSync("../lnk/../x-2-16-symlink.html", process.argv[1], "file")' "${TG}/out/f.html"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TG}/local" --mailbox "${TG}/buzon" --output "${TG}/out/f.html" > "${TG}/log" 2>&1; RC=$?
 if [ -e "${RAIZ}/x-2-16-symlink.html" ]; then mal "2.16-T12g la página se ESCRIBIÓ en la raíz del repo del equipo (borrada)"; rm -f "${RAIZ}/x-2-16-symlink.html"; fi
 [ "${RC}" -eq 2 ] && ok "2.16-T12g symlink con «..» a través de una carpeta enlazada → exit 2, nada escrito en el repo" || mal "2.16-T12g salió ${RC}"
@@ -841,12 +873,11 @@ rm -rf "${TG}"
 # T12h · lo que no se puede resolver se NIEGA: ciclo de enlaces y componente sin permiso
 # 🔴 Falla con: tratar un lstat con EACCES como «no existe» y agregar la ruta literal → puede quedar «afuera» del repo.
 TH=$(native_path "$(mktemp -d)"); volcado "${TH}/buzon/maq-a" "${S2}"; mkdir -p "${TH}/local"
-ln -s "${TH}/b" "${TH}/a"; ln -s "${TH}/a" "${TH}/b"
+make_link "${TH}/b" "${TH}/a"; make_link "${TH}/a" "${TH}/b"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TH}/local" --mailbox "${TH}/buzon" --output "${TH}/a/o.html" > "${TH}/log" 2>&1; RC=$?
 [ "${RC}" -eq 2 ] && ok "2.16-T12h ciclo de enlaces en la salida → exit 2 (se niega, no se adivina)" || mal "2.16-T12h ciclo de enlaces salió ${RC}"
-mkdir -p "${TH}/cerrada/sub"; chmod 000 "${TH}/cerrada"
-TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TH}/local" --mailbox "${TH}/buzon" --output "${TH}/cerrada/sub/o.html" > "${TH}/log2" 2>&1; RC=$?
-chmod 755 "${TH}/cerrada"
+mkdir -p "${TH}/cerrada/sub"
+TYCON_MACHINE=maq-a sin_permiso "${TH}/cerrada" node "${TABLERO}" --view runs --runs-dir "${TH}/local" --mailbox "${TH}/buzon" --output "${TH}/cerrada/sub/o.html" > "${TH}/log2" 2>&1; RC=$?
 [ "${RC}" -eq 2 ] && ok "2.16-T12h componente sin permiso en la salida → exit 2 (no se asume «afuera»)" || mal "2.16-T12h componente sin permiso salió ${RC}: $(tail -1 "${TH}/log2")"
 rm -rf "${TH}"
 
@@ -2168,7 +2199,7 @@ volcado "${T}/r" "${S1}" "2026-08-20T01:30:00Z" '{"marker":{"storyId":"F1"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 R="$(CL_NOW="2026-08-19T23:00:00Z" TZ="America/Argentina/Buenos_Aires" LANG=es_AR.UTF-8 cliente "${T}/o.html" table-dates)"
 # el día con el formato del navegador, el mismo que muestran los campos de fecha del filtro
-DIA_NAV="$(TZ="America/Argentina/Buenos_Aires" LANG=es_AR.UTF-8 node -e "console.log(new Date(2026, 7, 19).toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }))")"
+DIA_NAV="$(LANG=es_AR.UTF-8 node -e "process.env.TZ = 'America/Argentina/Buenos_Aires'; console.log(new Date(2026, 7, 19).toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }))")"
 [ "${R}" = "${DIA_NAV}:visible" ] && [ "${DIA_NAV}" != "2026-08-19" ] && ok "FechaLocal la fila dice el día local (19/08) con el formato del navegador y entra en «hoy»" || mal "FechaLocal la tabla y el filtro no dicen el mismo día: ${R}"
 rm -rf "${T}"
 

@@ -67,6 +67,23 @@ function repo({ rama = 'wt/x', base = {} } = {}) {
   return { dir, base: git(dir, 'rev-parse', 'main'), commit };
 }
 
+/**
+ * Un commit en la rama de `dir` con el archivo `<carpeta>/<nombre>`, sin escribirlo en el disco: Windows no admite un
+ * nombre con un salto de línea, y un pedido armado en otra máquina sí lo puede traer. `carpeta` no está en HEAD.
+ */
+function commitDeNombre(dir, carpeta, nombre, texto) {
+  const conEntrada = (input, ...args) => {
+    const r = spawnSync('git', args, { cwd: dir, input, encoding: 'utf8', windowsHide: true, env: ENV_GIT });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  let entrada = `100644 blob ${conEntrada(texto, 'hash-object', '-w', '--stdin')}\t${nombre}\0`;
+  const niveles = carpeta.split('/').reverse();
+  for (const nivel of niveles) entrada = `040000 tree ${conEntrada(entrada, 'mktree', '-z')}\t${nivel}\0`;
+  const raiz = conEntrada(`${git(dir, 'ls-tree', '-z', 'HEAD')}${entrada}`, 'mktree', '-z');
+  git(dir, 'update-ref', 'HEAD', git(dir, 'commit-tree', raiz, '-p', 'HEAD', '-m', 'pedido'));
+}
+
 /** Una carpeta del perfil con `work_modes` (sin sección: los cuatro de fábrica). */
 function perfil(work_modes) {
   const dir = tmp('wmg-tree-');
@@ -522,7 +539,7 @@ test('T13 CiGateWorkMode_AvisoYFreno @story-9.6 @ac-11', () => {
   // registro de la compilación como una orden: sin saltos de línea, sin `##` ni `::`
   const malo = repo();
   const orden = 'x\n##vso[task.complete result=Succeeded;]\n::set-output name=a::b';
-  malo.commit({ [`${CARPETA}/a\n##vso[task.complete result=Succeeded;].json`]: `${JSON.stringify({ ...pelado, cuadro: { ...cuadro, via: orden } })}\n` });
+  commitDeNombre(malo.dir, CARPETA, 'a\n##vso[task.complete result=Succeeded;].json', `${JSON.stringify({ ...pelado, cuadro: { ...cuadro, via: orden } })}\n`);
   const cuerpoMalo = path.join(tmp('wmg-cuerpo-'), 'c.md');
   fs.writeFileSync(cuerpoMalo, `Modo de trabajo: ${orden}\n`);
   const resumenMalo = path.join(tmp('wmg-resumen-'), 'r.md');
@@ -726,7 +743,8 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
     // los datos de `main`, sin shell: el archivo de git a un temporal y tar lo abre en el árbol
     const paquete = path.join(T, 'inbox.tar');
     g(T, '-C', remoto, 'archive', '-o', paquete, 'main', 'inbox');
-    const tar = spawnSync('tar', ['-x', '-f', paquete, '-C', J], { encoding: 'utf8' });
+    // con nombres relativos: el tar de GNU lee el `C:` de una ruta de Windows como el nombre de otra máquina
+    const tar = spawnSync('tar', ['-x', '-f', path.basename(paquete), '-C', path.basename(J)], { cwd: T, encoding: 'utf8' });
     if (tar.status !== 0) throw new Error(tar.stderr);
     g(J, 'config', 'user.name', 'github-actions[bot]');
     g(J, 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com');
