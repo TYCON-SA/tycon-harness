@@ -22,9 +22,12 @@
 //        con tope; sin nada quitado, la entrada no suma campos; si no se puede leer, el pase no se lanza
 //   EntradasDelArbol_* leer un árbol una vez da, ruta por ruta, lo mismo que `ls-tree <árbol> -- <ruta>` (T-1016)
 //
-// Correr: node --test skills/tycon-pipeline/scripts/tests/frozen-tree.test.js < /dev/null
+// Va por partes (lib/suite-parts.js; cuáles, lo dice suite-parts.json de esta carpeta): ninguna prueba puede depender de lo
+// que dejó otra.
+// Correr todo: node --test skills/tycon-pipeline/scripts/tests/frozen-tree.test.js < /dev/null
 
-const { test, after } = require('node:test');
+const { after } = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -45,19 +48,37 @@ function tmp(prefix) {
   tmpDirs.push(d);
   return d;
 }
-// las copias son de sólo lectura: se devuelve el permiso antes de borrar
-after(() => { for (const d of tmpDirs) { try { execFileSync('chmod', ['-R', 'u+w', d]); } catch { /* ya no está */ } fs.rmSync(d, { recursive: true, force: true }); } });
+// las copias son de sólo lectura: se devuelve el permiso antes de borrar. De a varias carpetas por comando (en Windows
+// arrancar un proceso es lo caro), con un tope porque ahí el largo del comando también lo tiene
+const CARPETAS_POR_COMANDO = 40;
+after(() => {
+  for (let i = 0; i < tmpDirs.length; i += CARPETAS_POR_COMANDO) {
+    // una carpeta que ya no está hace salir mal al comando, que igual sigue con las demás
+    try { execFileSync('chmod', ['-R', 'u+w', ...tmpDirs.slice(i, i + CARPETAS_POR_COMANDO)], { stdio: 'ignore' }); } catch { /* alguna ya no está */ }
+  }
+  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+});
 
 const FECHA = '2026-01-01T10:00:00';
+// Un `.git` recién creado y con su identidad, armado una sola vez: cada repo de juguete lo copia en vez de arrancar un
+// `git init` y dos `git config`. Sin las plantillas de git (los ganchos de ejemplo), que serían quince archivos por copia
+let gitRecienCreado = null;
+function copiarGitRecienCreado(repo) {
+  if (!gitRecienCreado) {
+    const d = tmp('ft-git-');
+    execFileSync('git', ['init', '-q', '--template=', '-b', 'feat/x', d], { stdio: ['ignore', 'pipe', 'pipe'] });
+    fs.appendFileSync(path.join(d, '.git', 'config'), '[user]\n\temail = t@t\n\tname = t\n');
+    gitRecienCreado = path.join(d, '.git');
+  }
+  fs.cpSync(gitRecienCreado, path.join(repo, '.git'), { recursive: true });
+}
 function repoDeJuguete(nombre, archivos) {
   const repo = path.join(tmp(`ft-${nombre}-`), nombre);
   fs.mkdirSync(repo, { recursive: true });
   const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', repo, ...a], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA },
   }).trim();
-  git('init', '-q', '-b', 'feat/x');
-  git('config', 'user.email', 't@t');
-  git('config', 'user.name', 't');
+  copiarGitRecienCreado(repo);
   for (const [rel, txt] of Object.entries(archivos)) {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
     fs.writeFileSync(path.join(repo, rel), txt);
@@ -75,9 +96,10 @@ function selloDeReferencia(repo) {
   execFileSync('git', ['-C', repo, 'add', '-A'], { env, stdio: 'ignore' });
   return execFileSync('git', ['-C', repo, 'write-tree'], { env, encoding: 'utf8' }).trim();
 }
+// las rutas de adentro de una carpeta, con «/» en todos los sistemas, como las nombra git
 const listar = (dir) => {
   const out = [];
-  const ir = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) ir(p); else out.push(path.relative(dir, p)); } };
+  const ir = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) ir(p); else out.push(path.relative(dir, p).split(path.sep).join('/')); } };
   ir(dir);
   return out.sort();
 };
@@ -814,17 +836,19 @@ test('T27 PrepareCommit_SprintStatusMissingOrStoryWithoutId_Blocks @story-8.263 
 // --- lo que trae main después de la última vuelta (historia 8.272) ------------------------------------------------
 // Un repo con su origin: main con dos archivos; la rama de la corrida cambia `a.js` y se sella. Después main cambia
 // `otro.js` (y, según el caso, `a.js`) desde otro clon, y la rama lo trae por merge o por rebase
-function conMain() {
-  const base = tmp('ft-main-');
+const enConMain = (dir) => (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+// Los tres repos (el origin, el de la corrida y el otro clon), armados una sola vez: `conMain` los copia
+let conMainArmado = null;
+function armarConMain() {
+  const base = tmp('ft-main-armado-');
   const origen = path.join(base, 'origen.git');
   const repo = path.join(base, 'repo');
   const otro = path.join(base, 'otro');
-  const env = { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-  const en = (dir) => (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  execFileSync('git', ['init', '-q', '--bare', '--template=', '-b', 'main', origen]);
   fs.mkdirSync(repo);
-  const git = en(repo);
-  git('init', '-q', '-b', 'main');
+  const git = enConMain(repo);
+  git('init', '-q', '--template=', '-b', 'main');
   git('remote', 'add', 'origin', origen);
   fs.writeFileSync(path.join(repo, 'a.js'), 'uno\ndos\ntres\ncuatro\ncinco\n');
   fs.writeFileSync(path.join(repo, 'otro.js'), 'otro\n');
@@ -836,8 +860,22 @@ function conMain() {
   git('checkout', '-q', '-b', 'story/9.9');
   fs.writeFileSync(path.join(repo, 'a.js'), 'uno de la corrida\ndos\ntres\ncuatro\ncinco\n');
   git('commit', '-qam', 'la corrida');
-  execFileSync('git', ['clone', '-q', origen, otro], { env });
-  const o = en(otro);
+  enConMain(base)('clone', '-q', '--template=', origen, otro);
+  return base;
+}
+function conMain() {
+  if (!conMainArmado) conMainArmado = armarConMain();
+  const base = tmp('ft-main-');
+  fs.cpSync(conMainArmado, base, { recursive: true });
+  const origen = path.join(base, 'origen.git');
+  const repo = path.join(base, 'repo');
+  const otro = path.join(base, 'otro');
+  const git = enConMain(repo);
+  const o = enConMain(otro);
+  // cada copia con su propio origin; el `fetch` deja también su dirección en FETCH_HEAD
+  git('remote', 'set-url', 'origin', origen);
+  o('remote', 'set-url', 'origin', origen);
+  git('fetch', '-q', 'origin');
   const avanzarMain = (cambios) => {
     for (const [rel, txt] of Object.entries(cambios)) fs.writeFileSync(path.join(otro, rel), txt);
     o('commit', '-qam', 'otro pedido');
@@ -1370,8 +1408,10 @@ test('SmokeRun_LiveCheckScript_LedgerCarriesScriptSha @story-8.270 @ac-23 — el
   fs.mkdirSync(R.dodDir, { recursive: true });
   const guion = path.join(R.dodDir, '9.8-en-vivo.js');
   fs.writeFileSync(guion, 'process.exit(0);\n');
+  // con su propio temporal: el arranque que la red del humo escribe para cada node (lib/isolated-run.js) queda ahí un día
+  const temporal = tmp('ft-humo-tmp-');
   const correr = (args) => spawnSync('bash', [SMOKE, R.dodDir, R.story, '--acs', '1', '--pass-if', 'sale 0', '--', ...args], {
-    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', CLAUDE_CODE_SESSION_ID: 's-humo' },
+    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', CLAUDE_CODE_SESSION_ID: 's-humo', TMPDIR: temporal, TEMP: temporal, TMP: temporal },
   });
   let r = correr(['node', '.advisors/dod-runtime/9.8-en-vivo.js', 'x']);
   assert.strictEqual(r.status, 0, r.stderr);

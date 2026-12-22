@@ -321,7 +321,6 @@
     "tycon-pipeline/scripts/tests/files-arity-gate.test.js": 638,
     "tycon-pipeline/scripts/tests/findings-disposition.test.js": 121,
     "tycon-pipeline/scripts/tests/finished-open.test.js": 1839,
-    "tycon-pipeline/scripts/tests/frozen-tree.test.js": 3,
     "tycon-pipeline/scripts/tests/gate-base-fork.test.js": 923,
     "tycon-pipeline/scripts/tests/gate-read.test.js": 10,
     "tycon-pipeline/scripts/tests/guard-config.test.js": 799,
