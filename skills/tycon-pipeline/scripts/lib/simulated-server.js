@@ -229,7 +229,8 @@ function routeUsedOnlyFor(handler, allowed, needsContinue) {
   const desde = p.index + p[0].length;
   const resto = handler.slice(desde);
   let continues = false;
-  for (const u of resto.matchAll(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g'))) {
+  const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const u of resto.matchAll(new RegExp(`(?<![\\w$.])${n}(?![\\w$])`, 'g'))) {
     const after = resto.slice(u.index + name.length);
     const m = after.match(/^\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)\s*\(/);
     if (!m || !allowed.includes(m[1])) return false;
