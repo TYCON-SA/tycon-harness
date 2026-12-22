@@ -349,6 +349,9 @@ test('T3 Layer_ComplementByBlobs_TransformedOnlyFromVersionJson_PublicWins_Publi
     const tree = path.join(box, 'arbol');
     fs.mkdirSync(tree);
     git(tree, ['init', '-q']);
+    // el checkout lo hace layer.js con la configuración de git de la máquina: en Windows, core.autocrlf=true lo
+    // devolvería con «\r\n». El árbol de juguete fija el fin de renglón, como el resto del laboratorio
+    git(tree, ['config', 'core.autocrlf', 'false']);
     write(tree, 'guides/publica.md', 'el contenido público\n');
     git(tree, ['add', '-A']);
     git(tree, ['commit', '-q', '-m', 'público']);

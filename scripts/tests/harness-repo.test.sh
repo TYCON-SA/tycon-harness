@@ -21,12 +21,23 @@ J="$TCG/scripts/lib/harness-repo.js"
 # lo que las bibliotecas copiadas le preguntan a la máquina (dónde están las skills instaladas, la carpeta de Claude
 # Code) lo contesta scripts/setup/harness/tycon-home.js: viaja con ellas, en su lugar
 con_tycon_home() { mkdir -p "$1/scripts/setup/harness" && cp "$TCG/scripts/setup/harness/tycon-home.js" "$1/scripts/setup/harness/"; }
+# make_link (un enlace de verdad también en Windows) y native_path (una ruta de bash escrita dentro de un JSON que lee node)
+source "$TCG/scripts/tests/lib/make-link.sh"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/repo-del-arnes.XXXXXX")"
 BASE="$(cd "$BASE" && pwd -P)"
 trap 'rm -rf "$BASE"' EXIT
 FALLAS=0
 ok() { echo "✅ $1"; }
 bad() { echo "❌ repo-del-arnes: $1"; FALLAS=$((FALLAS + 1)); }
+# same_root <«fuente raíz evidencia» que dio> <fuente> <raíz esperada> <evidencia> — la raíz se compara como ruta
+# (path-forms.js, con su ruta real), no como texto: en Windows node la da como `C:/…` y bash la arma como `/tmp/…`
+same_root() {
+  local got="$1" root="${1#* }"; root="${root% *}"
+  [ "${got%% *}" = "$2" ] && [ "${got##* }" = "$4" ] || return 1
+  node -e 'const fs = require("fs"); const { samePath } = require(process.argv[1]);
+    const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };
+    process.exit(samePath(real(process.argv[2]), real(process.argv[3])) ? 0 : 1);' "$TCG/scripts/tests/lib/path-forms.js" "$root" "$3"
+}
 
 repo() { # $1=dir  $2=origin (vacío = sin origin)
   mkdir -p "$1" && git init -q -b main "$1" && git -C "$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
@@ -285,10 +296,10 @@ mkdir -p "$H16/.claude/projects" "$H16/Infra" "$H16/Proyectos" "$R16/tmp"
 repo "$H16/Proyectos/ProductoA" "$PRODUCT"
 own_clone "$H16/Infra/harness" "$ARNES" unified
 repo "$H16/Infra/skills-old" "$SKILLS"
-ln -s "$H16/Infra/skills-old" "$H16/.claude/agent-skills"
+make_link "$H16/Infra/skills-old" "$H16/.claude/agent-skills" || bad "T16e no pude enlazar las skills instaladas"
 session_in() { # $1=nombre de la carpeta de sesión $2=cwd
   mkdir -p "$H16/.claude/projects/$1"
-  printf '%s\n' "{\"type\":\"user\",\"cwd\":\"$2\"}" > "$H16/.claude/projects/$1/x.jsonl"
+  printf '%s\n' "{\"type\":\"user\",\"cwd\":\"$(native_path "$2")\"}" > "$H16/.claude/projects/$1/x.jsonl"
 }
 session_in "-Users-dev-product-a" "$H16/Proyectos/ProductoA"
 session_in "-Users-dev-harness" "$H16/Infra/harness"
@@ -299,7 +310,7 @@ got="$(env -u TYCON_REPOS_ROOT -u TYCON_SKILLS_DIR HOME="$H16" node -e '
 const { resolveReposRoot } = require(process.argv[1]);
 const r = resolveReposRoot("", { home: process.argv[2], clon: process.argv[3], tmp: process.argv[4], env: {}, sinConfig: true });
 process.stdout.write(`${r.fuente} ${r.root} ${r.evidencia}`);' "$H16/Infra/harness/scripts/lib/repos-root.js" "$H16" "$H16/Infra/harness" "$R16/tmp")"
-[ "$got" = "sesiones $H16/Proyectos 1" ] \
+same_root "$got" sesiones "$H16/Proyectos" 1 \
   && ok "T16e la raíz de repos deja afuera a los dos clones (el del arnés y el de las skills, aunque viva fuera de ~/.claude): queda la carpeta del producto" \
   || bad "T16e esperaba «sesiones $H16/Proyectos 1», dio «${got}»"
 
@@ -321,7 +332,7 @@ got="$(root_of)"
 # (espejo) un producto de verdad al lado del arnés sí: vecino, y la evidencia lo cuenta a él solo
 repo "$H16/Infra/ProductoB" "$PRODUCT"
 got="$(root_of)"
-[ "$got" = "vecino $H16/Infra 1" ] \
+same_root "$got" vecino "$H16/Infra" 1 \
   && ok "T16f (espejo) con un producto al lado del arnés, la raíz es esa carpeta y la evidencia cuenta al producto, no al clon de las skills" \
   || bad "T16f (espejo) esperaba «vecino $H16/Infra 1», dio «${got}»"
 
@@ -503,7 +514,7 @@ repo "$T78/work/internal" "https://${URL_USER}@dev.azure.com/acme/harness/_git/a
 repo "$T78/tmp/tcg-descartable" "$T78_MAINT"          # otro clon del mismo repo, en una carpeta que no se llama como nada
 repo "$T78/product" 'https://dev.azure.com/acme/Producto/_git/backend'
 repo "$T78/other/agent-skills" 'https://dev.azure.com/acme/Producto/_git/frontend'   # un producto en una carpeta con nombre del arnés
-machine "$T78/home" "{ \"paths\": { \"maintainers\": \"$T78/work/internal\" } }"
+machine "$T78/home" "{ \"paths\": { \"maintainers\": \"$(native_path "$T78/work/internal")\" } }"
 mkdir -p "$T78/home-plain"
 
 expect78 "T78 desde un clon del público, el clon de mantenimiento que declara la máquina → es del arnés" "$T78/home" "$L78" "$T78/work/internal" "true remoto"
@@ -545,13 +556,13 @@ printf '%s' "$out78" | grep -q '"declaracion_de_maquina"' && printf '%s' "$out78
   && ok "T78i5 …y la orden a mano dice que no pudo leer lo que declara la máquina" || bad "T78i5 un tycon-home.js que no carga quedó callado: «${out78}»"
 
 # declarada y rota: no suma nada, y la orden a mano lo NOMBRA
-machine "$T78/home-gone" "{ \"paths\": { \"maintainers\": \"$T78/no-such-clone\" } }"
+machine "$T78/home-gone" "{ \"paths\": { \"maintainers\": \"$(native_path "$T78/no-such-clone")\" } }"
 expect78 "T78j la carpeta declarada no está → no suma" "$T78/home-gone" "$L78" "$T78/work/internal" "false remoto"
 out78="$(cli78 "$T78/home-gone" "$L78" "$T78/work/internal")"
 printf '%s' "$out78" | grep -q '"declaracion_de_maquina"' && printf '%s' "$out78" | grep -q 'paths.maintainers' && ok "T78k la orden a mano nombra la declaración que no sirve" || bad "T78k la orden a mano no nombra la declaración rota: «${out78}»"
 # …la carpeta declarada NO es la raíz de un repo (una subcarpeta de un producto): git subiría al repo de arriba
 mkdir -p "$T78/product/inside"
-machine "$T78/home-inside" "{ \"paths\": { \"maintainers\": \"$T78/product/inside\" } }"
+machine "$T78/home-inside" "{ \"paths\": { \"maintainers\": \"$(native_path "$T78/product/inside")\" } }"
 expect78 "T78l una carpeta declarada que no es la raíz de su repo no suma: el producto de arriba NO pasa a ser del arnés" "$T78/home-inside" "$L78" "$T78/product" "false remoto"
 # …una configuración que no se deja leer
 machine "$T78/home-broken" '{ "paths": '
@@ -571,7 +582,7 @@ got78="$(judge78 "$T78/home" "$L78" "$T78/work/internal" TYCON_HARNESS_IDENTITIE
 
 # un clon de un clon (el de mantenimiento con `origin` local) se sigue hasta el remoto de verdad
 git clone --quiet "$T78/work/internal" "$T78/work/clone-of-internal" 2>/dev/null || bad "T78 no pude clonar el clon"
-machine "$T78/home-chain" "{ \"paths\": { \"maintainers\": \"$T78/work/clone-of-internal\" } }"
+machine "$T78/home-chain" "{ \"paths\": { \"maintainers\": \"$(native_path "$T78/work/clone-of-internal")\" } }"
 expect78 "T78r el clon declarado con origin local se sigue hasta su remoto" "$T78/home-chain" "$L78" "$T78/tmp/tcg-descartable" "true remoto"
 
 # cuál de los repos del arnés es el PÚBLICO (lo usa merge-pr.js: la configuración del merge de un clon del público sale
@@ -592,7 +603,7 @@ pub78() { # $1=HOME $2=lib $3=url → true|false
 mkdir -p "$T78/CaseProbe"
 if [ -d "$T78/caseprobe" ]; then
   repo "$T78/work/Internal-Caja" 'https://dev.azure.com/acme/harness/_git/acme-harness-internal'
-  machine "$T78/home-case" "{ \"paths\": { \"maintainers\": \"$T78/work/internal-caja\" } }"
+  machine "$T78/home-case" "{ \"paths\": { \"maintainers\": \"$(native_path "$T78/work/internal-caja")\" } }"
   expect78 "T78case la carpeta declarada con otras mayúsculas (disco que no las distingue) suma igual" "$T78/home-case" "$L78" "$T78/tmp/tcg-descartable" "true remoto"
   out78="$(cli78 "$T78/home-case" "$L78" "$T78/tmp/tcg-descartable")"
   printf '%s' "$out78" | grep -q '"problema"' && bad "T78case2 la orden a mano informa un problema que no hay: «${out78}»" || ok "T78case2 …y la orden a mano no informa ningún problema"
@@ -602,6 +613,8 @@ fi
 # un git que no contesta no es «no es un clon»: el motivo dice lo que pasó (cazador de fallos silenciosos)
 mkdir -p "$T78/slowbin"
 printf '#!/bin/sh\nsleep 8\n' > "$T78/slowbin/git"; chmod +x "$T78/slowbin/git"
+# en Windows node no lanza un guion sin extensión: sin su .exe al lado (fake-tool.js) correría el git de verdad
+node "$TCG/scripts/tests/lib/fake-tool.js" shim "$T78/slowbin/git" || bad "T78slow no pude armar el git lento para node"
 out78="$(env -u TYCON_HARNESS_IDENTITIES -u TYCON_SKILLS_DIR -u TYCON_HOME -u GIT_DIR -u GIT_WORK_TREE HOME="$T78/home" PATH="$T78/slowbin:$PATH" node -e 'const l=require(process.argv[1]); process.stdout.write(JSON.stringify(l.deLaMaquina()))' "$L78")"
 printf '%s' "$out78" | grep -q 'git no contest' && ! printf '%s' "$out78" | grep -q 'no es la raíz' \
   && ok "T78slow con un git que no contesta, el motivo es «git no contestó», no «no es la raíz de un clon»" || bad "T78slow el motivo de un git colgado es falso: «${out78}»"
