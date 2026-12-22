@@ -6857,9 +6857,27 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 3 (T32 a T35): la llave update.skills_source. En un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, no se mueve cuando no puede pasar (y nombra la causa), y una punta sin skills/tycon-pipeline nunca se aplica. Tarda unos 143 s.",
+      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK y ARGS. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
       "raiz": "arnes",
-      "ruta": "tests/harness-repoint.test.sh",
+      "ruta": "tests/harness-repoint.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY, HIDDEN, POP y PARTIAL. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p4.test.sh",
       "requiere": []
     },
     {
