@@ -422,16 +422,16 @@ test('on-bash-write-gate.handle: bloquea heredoc a código sin carril; deja pasa
   adhocFirmado(stateDir, 's1', { reason: 'hotfix x', files: [], declaredAt: new Date().toISOString(), lastTouch: new Date().toISOString() });
   assert.equal(bash.handle(ev("cat > src/Foo.cs <<'EOF'\nx\nEOF"), { stateDir }), null);
   // Write al state dir por Bash también se deniega
-  const sd = bash.handle(ev(`echo '{}' > ${path.join(stateDir, 'active', 's1.json')}`), { stateDir });
+  const sd = bash.handle(ev(`echo '{}' > ${conBarras(path.join(stateDir, 'active', 's1.json'))}`), { stateDir });
   assert.ok(sd && /ESTADO DEL PIPELINE/.test(sd.block));
   // `cd <dir> &&` resuelve el target contra ese dir
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'nocwd-'));
   io.writeAdhoc(stateDir, 's9', { reason: 'x', files: [], declaredAt: new Date(Date.now() - 7 * 3600e3).toISOString(), lastTouch: new Date(Date.now() - 7 * 3600e3).toISOString() }); // stale → no vale
-  const cdb = bash.handle({ tool_name: 'Bash', session_id: 's9', cwd: outside, tool_input: { command: `cd ${repo} && cat > src/Foo.cs <<'EOF'\nx\nEOF` } }, { stateDir });
+  const cdb = bash.handle({ tool_name: 'Bash', session_id: 's9', cwd: outside, tool_input: { command: `cd ${conBarras(repo)} && cat > src/Foo.cs <<'EOF'\nx\nEOF` } }, { stateDir });
   assert.ok(cdb && /CÓDIGO SIN CARRIL/.test(cdb.block));
   // pasa bajo ad-hoc Y registra el archivo en el cupo
   const f2 = path.join(repo, 'src', 'Bar.cs');
-  assert.equal(bash.handle(ev(`cat > ${f2} <<'EOF'\nx\nEOF`), { stateDir }), null);
+  assert.equal(bash.handle(ev(`cat > ${conBarras(f2)} <<'EOF'\nx\nEOF`), { stateDir }), null);
   assert.ok(io.readAdhoc(stateDir, 's1').files.some((f) => f === f2));
   // env off apaga el hook entero (documentado así)
   process.env.TYCON_STORY_GATE = 'off';
@@ -605,7 +605,7 @@ test('BashWrite_InstalledTree_Denied', () => {
   const repo = mkRepo(false);
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const opts = { stateDir, installedRoots: [tree] };
-  for (const cmd of [`echo x > ${path.join(tree, 'a.md')}`, `cp src/a ${path.join(link, 'b.js')}`, `echo x | tee ${path.join(tree, 'c.txt')}`]) {
+  for (const cmd of [`echo x > ${conBarras(path.join(tree, 'a.md'))}`, `cp src/a ${conBarras(path.join(link, 'b.js'))}`, `echo x | tee ${conBarras(path.join(tree, 'c.txt'))}`]) {
     const b = bash.handle(ev(cmd), opts);
     assert.ok(b && /el arnés instalado no se edita/.test(b.block), cmd);
   }
@@ -626,31 +626,31 @@ test('BashWrite_InstalledTree_SigueElCd @T-1048', () => {
   const frena = (cmd) => Boolean((bash.handle(ev(cmd), opts) || {}).block);
   // la variable vale una carpeta absoluta fuera del arnés: la salida va ahí, con o sin la otra variable sin saber
   for (const cmd of [
-    `cd ${tree} && S=${scr}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
-    `cd ${tree}; S=${scr}; gh pr checks 1 > $S/c$n.txt`,
+    `cd ${conBarras(tree)} && S=${conBarras(scr)}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    `cd ${conBarras(tree)}; S=${conBarras(scr)}; gh pr checks 1 > $S/c$n.txt`,
   ]) assert.ok(!frena(cmd), cmd);
   // las negativas: el cd (del principio o del medio) o la variable llevan al arnés, y una variable que no se sabe
   for (const cmd of [
-    `echo hola; cd ${tree}; echo x > a.txt`,
-    `X=1; cd ${tree}; echo x > a.txt`,
-    `cd ${tree}; echo x > a.txt`,
-    `cd ${scr} && S=${tree}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
-    `cd ${scr}; S=${path.join(tree, 'sub')}; echo x > $S/$n.txt`,
-    `cd ${tree} && echo x > $NOSE/a.txt`,
+    `echo hola; cd ${conBarras(tree)}; echo x > a.txt`,
+    `X=1; cd ${conBarras(tree)}; echo x > a.txt`,
+    `cd ${conBarras(tree)}; echo x > a.txt`,
+    `cd ${conBarras(scr)} && S=${conBarras(tree)}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    `cd ${conBarras(scr)}; S=${conBarras(path.join(tree, 'sub'))}; echo x > $S/$n.txt`,
+    `cd ${conBarras(tree)} && echo x > $NOSE/a.txt`,
   ]) assert.ok(frena(cmd), cmd);
   // con la sesión parada en el arnés, un cd del medio que puede no correr (un `&&` al final del renglón de antes, una
   // carpeta que no existe) o con algo de antes que escribe sin que el lector lo vea como destino (`touch`): como hoy
   const enElArbol = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: tree, tool_input: { command } });
   for (const cmd of [
-    `test -d /nada &&\ncd ${scr}\necho x > a.txt`,
-    `false &&\ncd ${scr}; echo x > a.txt`,
-    `touch a.txt; cd ${scr}; echo ok`,
-    `mkfifo a.js; cd ${scr}; echo ok`,
-    `echo hola; cd ${path.join(scr, 'no-existe')}; echo x > a.txt`,
-    `echo hola; cd ${scr}{,x}; echo x > a.txt`,
-    `USERPROFILE=${tree} HOME=${tree}; cd ~; echo x > a.txt`,
+    `test -d /nada &&\ncd ${conBarras(scr)}\necho x > a.txt`,
+    `false &&\ncd ${conBarras(scr)}; echo x > a.txt`,
+    `touch a.txt; cd ${conBarras(scr)}; echo ok`,
+    `mkfifo a.js; cd ${conBarras(scr)}; echo ok`,
+    `echo hola; cd ${conBarras(path.join(scr, 'no-existe'))}; echo x > a.txt`,
+    `echo hola; cd ${conBarras(scr)}{,x}; echo x > a.txt`,
+    `USERPROFILE=${conBarras(tree)} HOME=${conBarras(tree)}; cd ~; echo x > a.txt`,
   ]) assert.ok(Boolean((bash.handle(enElArbol(cmd), opts) || {}).block), cmd);
-  assert.equal(bash.handle(enElArbol(`echo hola; cd ${scr}; echo x > a.txt`), opts), null);
+  assert.equal(bash.handle(enElArbol(`echo hola; cd ${conBarras(scr)}; echo x > a.txt`), opts), null);
 });
 
 // 🔴 Falla con: un `cd` que el lector no sigue (lo de antes no es sólo de programas que leen) dejaba los relativos de
@@ -666,65 +666,65 @@ test('BashWrite_InstalledTree_CdSinSeguir @T-1054', () => {
   const opts = { stateDir, installedRoots: [tree] };
   const frena = (cmd, cwd) => Boolean((bash.handle(ev(cmd, cwd), opts) || {}).block);
   for (const cmd of [
-    `git status; cd ${tree}; echo x > a.txt`,
-    `touch b; cd ${tree}; echo x > a.txt`,
-    `git status\ncd ${tree}\nsed -n 1p x > a.txt`,
-    `git status; cd ${tree} && echo x > a.txt`,
-    `cp x a.txt; cd ${tree}; echo x > c.txt`,
-    `git fetch; cd ${scr}; cd ${tree}; echo x > c.txt`,
-    `T=${tree}; git status; cd $T/$NOSE; echo x > a.txt`,
+    `git status; cd ${conBarras(tree)}; echo x > a.txt`,
+    `touch b; cd ${conBarras(tree)}; echo x > a.txt`,
+    `git status\ncd ${conBarras(tree)}\nsed -n 1p x > a.txt`,
+    `git status; cd ${conBarras(tree)} && echo x > a.txt`,
+    `cp x a.txt; cd ${conBarras(tree)}; echo x > c.txt`,
+    `git fetch; cd ${conBarras(scr)}; cd ${conBarras(tree)}; echo x > c.txt`,
+    `T=${conBarras(tree)}; git status; cd $T/$NOSE; echo x > a.txt`,
     // las formas de cd que la revisión de Fable encontró sin leer: opciones, la carpeta en un $(…), pushd, cd solo
-    `git status; cd -- ${tree}; echo x > a.txt`,
-    `git status; cd -P ${tree}; echo x > a.txt`,
-    `git status; cd $(echo ${tree}); echo x > a.txt`,
-    `pushd ${tree}; echo x > a.txt`,
-    `cd ${scr}; pushd ${tree}; echo x > a.txt`,
-    `USERPROFILE=${base} HOME=${base}; git status; cd; echo x > .tycon/harness/a.txt`,
+    `git status; cd -- ${conBarras(tree)}; echo x > a.txt`,
+    `git status; cd -P ${conBarras(tree)}; echo x > a.txt`,
+    `git status; cd $(echo ${conBarras(tree)}); echo x > a.txt`,
+    `pushd ${conBarras(tree)}; echo x > a.txt`,
+    `cd ${conBarras(scr)}; pushd ${conBarras(tree)}; echo x > a.txt`,
+    `USERPROFILE=${conBarras(base)} HOME=${conBarras(base)}; git status; cd; echo x > .tycon/harness/a.txt`,
     // el alcance del cd no lo corta un `)` de comentario o de case, ni un cd que puede no correr o que se deshace
-    `git status\ncd ${tree}\n# 1) marca\necho x > a.txt`,
-    `git status; cd ${tree}; case x in x) echo x > a.txt;; esac`,
-    `cd ${tree}; false && cd /tmp; echo x > a.txt`,
-    `cd ${tree}; cd /tmp; cd -; echo x > a.txt`,
-    `cd ${tree}; pushd /tmp; popd; echo x > a.txt`,
-    `cd ${tree}; cd /tmp || true; echo x > a.txt`,
-    `cd ${tree}; cd /tmp & echo x > a.txt`,
-    `cd ${tree}; if true; then cd /tmp; fi; echo x > a.txt`,
+    `git status\ncd ${conBarras(tree)}\n# 1) marca\necho x > a.txt`,
+    `git status; cd ${conBarras(tree)}; case x in x) echo x > a.txt;; esac`,
+    `cd ${conBarras(tree)}; false && cd /tmp; echo x > a.txt`,
+    `cd ${conBarras(tree)}; cd /tmp; cd -; echo x > a.txt`,
+    `cd ${conBarras(tree)}; pushd /tmp; popd; echo x > a.txt`,
+    `cd ${conBarras(tree)}; cd /tmp || true; echo x > a.txt`,
+    `cd ${conBarras(tree)}; cd /tmp & echo x > a.txt`,
+    `cd ${conBarras(tree)}; if true; then cd /tmp; fi; echo x > a.txt`,
     // la carpeta con comillas en una parte de la palabra
     `git status; cd "${tree}"/; echo x > a.txt`,
-    `T=${tree}; git status; cd "$T"/; echo x > a.txt`,
+    `T=${conBarras(tree)}; git status; cd "$T"/; echo x > a.txt`,
     // tercera revisión: un case abierto antes del cd, un cd relativo después de un paréntesis, lo escrito antes que
     // corre después (bucle, función), comillas invertidas, pushd en cadena, volver atrás con $OLDPWD o ~-
-    `(case a in a) cd ${tree};; b) :;; esac; echo x > a.txt)`,
-    `cd ${tree}; (cd /tmp; ls); cd skills; echo x > a.txt`,
-    `for i in 1 2; do echo x > a.txt; cd ${tree}; done`,
-    `f() { echo x > a.txt; }; git status; cd ${tree}; f`,
-    `git status; cd \`echo ${tree}\`; echo x > a.txt`,
-    `cd /tmp && pushd ${tree} && echo x > a.txt`,
-    `cd ${tree}; cd /tmp; cd "$OLDPWD"; echo x > a.txt`,
-    `cd ${tree}; cd /tmp; cd ~-; echo x > a.txt`,
+    `(case a in a) cd ${conBarras(tree)};; b) :;; esac; echo x > a.txt)`,
+    `cd ${conBarras(tree)}; (cd /tmp; ls); cd skills; echo x > a.txt`,
+    `for i in 1 2; do echo x > a.txt; cd ${conBarras(tree)}; done`,
+    `f() { echo x > a.txt; }; git status; cd ${conBarras(tree)}; f`,
+    `git status; cd \`echo ${conBarras(tree)}\`; echo x > a.txt`,
+    `cd /tmp && pushd ${conBarras(tree)} && echo x > a.txt`,
+    `cd ${conBarras(tree)}; cd /tmp; cd "$OLDPWD"; echo x > a.txt`,
+    `cd ${conBarras(tree)}; cd /tmp; cd ~-; echo x > a.txt`,
     // un cd siguiente no corta el alcance: puede fallar y dejar la escritura en el arnés
-    `cd ${tree}; git log > /tmp/x; cd ${scr}; echo > a.txt`,
+    `cd ${conBarras(tree)}; git log > /tmp/x; cd ${conBarras(scr)}; echo > a.txt`,
   ]) assert.ok(frena(cmd), cmd);
   // con la sesión parada en el arnés: lo de antes del cd cae en el arnés
-  assert.ok(frena(`cp x a.txt; cd ${scr}; echo x > c.txt`, tree));
+  assert.ok(frena(`cp x a.txt; cd ${conBarras(scr)}; echo x > c.txt`, tree));
   // las que no tocan el arnés siguen pasando: el cd no seguido va afuera, o no se sabe adónde y no nombra el arnés
   for (const cmd of [
-    `git status; cd ${scr}; echo x > a.txt`,
-    `touch b; cd ${scr}; echo x > a.txt`,
+    `git status; cd ${conBarras(scr)}; echo x > a.txt`,
+    `touch b; cd ${conBarras(scr)}; echo x > a.txt`,
     `git status; cd $NOSE; echo x > a.txt`,
-    `git status; cd ${tree}; echo x > ${scr}/a.txt`,
+    `git status; cd ${conBarras(tree)}; echo x > ${conBarras(scr)}/a.txt`,
     // el cd del arnés no alcanza la escritura: adentro de un heredoc o adentro del paréntesis
-    `cat <<EOF\ncd ${tree}/$NOSE\nEOF\ndate > marca.txt`,
-    `(cd ${tree} && git log -1) > version.txt`,
-    `git status; (cd ${tree} && git status -s) > estado.txt`,
-    `echo 'cd ${tree}'; echo x > a.txt`,
-    `git status; (cd ${tree} && case x in x) git log;; esac) > v.txt`,
-    `git status; cd ${scr}; (cd ${tree} && git log -1) > v.txt; echo x > b.txt`,
+    `cat <<EOF\ncd ${conBarras(tree)}/$NOSE\nEOF\ndate > marca.txt`,
+    `(cd ${conBarras(tree)} && git log -1) > version.txt`,
+    `git status; (cd ${conBarras(tree)} && git status -s) > estado.txt`,
+    `echo 'cd ${conBarras(tree)}'; echo x > a.txt`,
+    `git status; (cd ${conBarras(tree)} && case x in x) git log;; esac) > v.txt`,
+    `git status; cd ${conBarras(scr)}; (cd ${conBarras(tree)} && git log -1) > v.txt; echo x > b.txt`,
     // lo escrito antes del cd, sin bucles ni funciones, corre antes: en la carpeta de la sesión
-    `git status > e.txt; cd ${tree}; git log -1`,
+    `git status > e.txt; cd ${conBarras(tree)}; git log -1`,
   ]) assert.equal(bash.handle(ev(cmd), opts), null, cmd);
   // una función definida se puede llamar desde adentro del paréntesis del cd
-  assert.ok(frena(`f() { echo x > a.txt; }; (cd ${tree}; f)`));
+  assert.ok(frena(`f() { echo x > a.txt; }; (cd ${conBarras(tree)}; f)`));
   // un comando con muchos cd relativos no hace crecer las carpetas sin tope
   const muchas = require('../lib/bash-gate-commands.js').carpetasDelComando('cd a; cd b; cd c; cd d; cd e; cd f; cd g; cd h; echo x > o.txt', repo);
   assert.ok(muchas.length <= 32, `${muchas.length} carpetas`);
@@ -758,15 +758,15 @@ test('BashWrite_InstalledTree_OtherForms', () => {
   const opts = { stateDir, installedRoots: [tree] };
   const g = path.join(link, 'guia.md');
   for (const cmd of [
-    `sed -i '' 's/x/y/' ${g}`,
-    `perl -pi -e 's/x/y/' ${g}`,
-    `cp a ${path.join(tree, 'b.md')} 2>&1`,
-    `mv a ${path.join(tree, 'b.md')} 2>/dev/null`,
-    `cp -t ${tree} a`,
-    `mv --target-directory=${link} a`,
-    `echo x &> ${g}`,
-    `echo x >| ${g}`,
-    `echo x >& ${g}`,
+    `sed -i '' 's/x/y/' ${conBarras(g)}`,
+    `perl -pi -e 's/x/y/' ${conBarras(g)}`,
+    `cp a ${conBarras(path.join(tree, 'b.md'))} 2>&1`,
+    `mv a ${conBarras(path.join(tree, 'b.md'))} 2>/dev/null`,
+    `cp -t ${conBarras(tree)} a`,
+    `mv --target-directory=${conBarras(link)} a`,
+    `echo x &> ${conBarras(g)}`,
+    `echo x >| ${conBarras(g)}`,
+    `echo x >& ${conBarras(g)}`,
   ]) {
     const b = bash.handle(ev(cmd), opts);
     assert.ok(b && /el arnés instalado no se edita/.test(b.block), cmd);
@@ -812,9 +812,9 @@ test('BashWrite_InstalledTree_OtherForms', () => {
   assert.deepEqual(bash.extractWriteTargets('cp -t src a.ts b.md').sort(), ['src', 'src/a.ts', 'src/b.md']);
   assert.deepEqual(bash.extractWriteTargets('cp a.cs -tsrc b.cs').sort(), ['src', 'src/a.cs', 'src/b.cs']);
   // la expresión de sed no es un archivo: con la sesión parada adentro del árbol, editar un archivo de afuera pasa
-  const enArbol = { tool_name: 'Bash', session_id: 's1', cwd: tree, tool_input: { command: `sed -i '' 's/a/b/' ${path.join(repo, 'x.md')}` } };
+  const enArbol = { tool_name: 'Bash', session_id: 's1', cwd: tree, tool_input: { command: `sed -i '' 's/a/b/' ${conBarras(path.join(repo, 'x.md'))}` } };
   assert.equal(bash.handle(enArbol, opts), null);
-  for (const cmd of [`sed -i -e 's/a/b/' ${path.join(repo, 'x.md')}`, `perl -pi -e 's/x/y/' ${path.join(repo, 'x.md')}`]) {
+  for (const cmd of [`sed -i -e 's/a/b/' ${conBarras(path.join(repo, 'x.md'))}`, `perl -pi -e 's/x/y/' ${conBarras(path.join(repo, 'x.md'))}`]) {
     assert.equal(bash.handle({ ...enArbol, tool_input: { command: cmd } }, opts), null, cmd);
   }
   // un texto entre comillas con espacios sigue sin leerse como destino
@@ -834,7 +834,7 @@ test('StateDir_RealPathOfALinkedStateDir', () => {
   const r = io.evaluate({ filePath: path.join(real, 'active', 's1.json'), sessionId: 's1', stateDir: link, installedRoots: [] });
   assert.equal(r.verdict.kind, 'state-dir');
   const repo = mkRepo(false);
-  const b = bash.handle({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command: `echo x > ${path.join(real, 'active', 's1.json')}` } }, { stateDir: link, installedRoots: [] });
+  const b = bash.handle({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command: `echo x > ${conBarras(path.join(real, 'active', 's1.json'))}` } }, { stateDir: link, installedRoots: [] });
   assert.ok(b && /ESTADO DEL PIPELINE/.test(b.block));
 });
 
@@ -1074,19 +1074,19 @@ test('Freno_CdEnElMedio_SeSigue @T-1048', () => {
   const repo = fs.realpathSync(mkRepo(false));
   const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
   for (const [cmd, esperado] of [
-    [`cat a; echo; cd ${F}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`, F],
-    [`echo hola\ncd ${F}\necho x > c.txt`, F],
-    [`D=${F}; cd $D; echo x > c.txt`, F],
-    [`test -d ${F} && cd ${F}; echo x > c.txt`, repo],   // con un && delante, el cd puede no correr
-    [`(echo; cd ${F}); echo x > c.txt`, repo],            // adentro de un paréntesis
+    [`cat a; echo; cd ${conBarras(F)}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`, F],
+    [`echo hola\ncd ${conBarras(F)}\necho x > c.txt`, F],
+    [`D=${conBarras(F)}; cd $D; echo x > c.txt`, F],
+    [`test -d ${conBarras(F)} && cd ${conBarras(F)}; echo x > c.txt`, repo],   // con un && delante, el cd puede no correr
+    [`(echo; cd ${conBarras(F)}); echo x > c.txt`, repo],            // adentro de un paréntesis
     [`echo hola; cd $NOSE; echo x > c.txt`, repo],        // la carpeta no se sabe
-    [`echo hola; pushd ${F}; echo x > c.txt`, repo],
-    [`false &&\ncd ${F}\necho x > c.txt`, repo],             // el && del renglón de antes sigue en el del cd
-    [`touch a; cd ${F}; echo x > c.txt`, repo],             // un programa de antes que no es de los que sólo leen
-    [`echo hola; cd ${path.join(F, 'no')}; echo x > c.txt`, repo],   // una carpeta que no existe
+    [`echo hola; pushd ${conBarras(F)}; echo x > c.txt`, repo],
+    [`false &&\ncd ${conBarras(F)}\necho x > c.txt`, repo],             // el && del renglón de antes sigue en el del cd
+    [`touch a; cd ${conBarras(F)}; echo x > c.txt`, repo],             // un programa de antes que no es de los que sólo leen
+    [`echo hola; cd ${conBarras(path.join(F, 'no'))}; echo x > c.txt`, repo],   // una carpeta que no existe
   ]) assert.equal(bash.cwdDelComando(cmd, repo), esperado, cmd);
   // lo de antes escribe algo relativo: cae en la de la sesión, y lo de después en la del cd
-  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando(`cp x a; cd ${F}; echo x > c.txt`, repo).sort(), [repo, F].sort());
+  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando(`cp x a; cd ${conBarras(F)}; echo x > c.txt`, repo).sort(), [repo, F].sort());
 });
 
 // 🔴 Falla con: un `cd` que no se sigue (lo de antes escribe, adentro de un paréntesis, detrás de un `||`) que no suma su
@@ -1096,23 +1096,23 @@ test('Freno_CdSinSeguir_SumaSuCarpeta @T-1054', () => {
   const repo = fs.realpathSync(mkRepo(false));
   const F = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-')));
   for (const cmd of [
-    `git status; cd ${F}; echo x > c.txt`,
-    `touch b; cd ${F}; echo x > c.txt`,
-    `git status; (cd ${F}; echo x > c.txt)`,
-    `git status; cd ${F} || exit; echo x > c.txt`,
+    `git status; cd ${conBarras(F)}; echo x > c.txt`,
+    `touch b; cd ${conBarras(F)}; echo x > c.txt`,
+    `git status; (cd ${conBarras(F)}; echo x > c.txt)`,
+    `git status; cd ${conBarras(F)} || exit; echo x > c.txt`,
   ]) assert.deepEqual(carpetasDelComando(cmd, repo).sort(), [repo, F].sort(), cmd);
   // los que se siguen, o sin cd, siguen dando una sola
   for (const [cmd, esperado] of [
-    [`cd ${F}; touch b; echo x > c.txt`, F],
-    [`echo hola; cd ${F}; echo x > c.txt`, F],
+    [`cd ${conBarras(F)}; touch b; echo x > c.txt`, F],
+    [`echo hola; cd ${conBarras(F)}; echo x > c.txt`, F],
     [`git status; echo x > c.txt`, repo],
-    [`(cd ${F} && git log -1) > v.txt`, repo],   // el cd no alcanza la escritura de afuera del paréntesis
+    [`(cd ${conBarras(F)} && git log -1) > v.txt`, repo],   // el cd no alcanza la escritura de afuera del paréntesis
   ]) assert.deepEqual(carpetasDelComando(cmd, repo), [esperado], cmd);
   // la carpeta que no se resuelve no se suma: sus relativos los juzga el freno como destinos sin resolver
   assert.deepEqual(carpetasDelComando(`git status; cd $NOSE; echo x > c.txt`, repo), [repo]);
   const { trasCdSinResolver } = require('../lib/bash-gate-cd-folders.js');
   assert.deepEqual(trasCdSinResolver(`git status; cd $T/$NOSE; echo x > a.txt`), ['$T/$NOSE/a.txt']);
-  assert.deepEqual(trasCdSinResolver(`cd ${F}; echo x > a.txt`), []);
+  assert.deepEqual(trasCdSinResolver(`cd ${conBarras(F)}; echo x > a.txt`), []);
 });
 
 // 🔴 Falla con: contar como segundo `cd` uno que está entre comillas (el texto de un `sed`). Con uno de verdad después,
@@ -1255,7 +1255,7 @@ test('T9 EscrituraDeLaunched_SeNiega @story-8.211 @ac-11', () => {
   const f = path.join(stateDir, 'coordination', 'launched.json');
   fs.writeFileSync(f, '[]');
   try {
-    for (const command of [`rm ${f}`, `mv ${f} ${raiz}/guardado.json`, `> ${f}`, `node -e "require('fs').unlinkSync('${f}')"`, `rm -rf ${stateDir}/coordination`]) {
+    for (const command of [`rm ${f}`, `mv ${f} ${raiz}/guardado.json`, `> ${conBarras(f)}`, `node -e "require('fs').unlinkSync('${f}')"`, `rm -rf ${conBarras(stateDir)}/coordination`]) {
       const r = bash.handle({ tool_name: 'Bash', session_id: 's1', cwd: raiz, tool_input: { command } }, { stateDir, installedRoots: [] });
       assert.ok(r && r.block, `${command}: ${JSON.stringify(r)}`);
     }
@@ -1456,8 +1456,8 @@ test('T37 StoryGate_BuzonYRegistro_NoSeEscriben @story-8.183 @ac-20: Edit, Write
   fs.mkdirSync(path.join(E, 'office', 'usados'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   conEnv(SIN_REGISTRO, () => {
-    for (const cmd of [`rm ${E}/office/inbox/s1/a.json`, `rm -rf ${E}/office/usados`, `mv ${E}/office/tomados/s1/a.json /tmp/a.json`,
-      `rm -rf ${E}/office`, `cd ${E} && rm -rf office/usados`, `echo '{}' > ${E}/office/messages.jsonl`, `cp /tmp/x.json ${E}/office/inbox/s1/b.json`]) {
+    for (const cmd of [`rm ${conBarras(E)}/office/inbox/s1/a.json`, `rm -rf ${conBarras(E)}/office/usados`, `mv ${conBarras(E)}/office/tomados/s1/a.json /tmp/a.json`,
+      `rm -rf ${conBarras(E)}/office`, `cd ${conBarras(E)} && rm -rf office/usados`, `echo '{}' > ${conBarras(E)}/office/messages.jsonl`, `cp /tmp/x.json ${conBarras(E)}/office/inbox/s1/b.json`]) {
       const r = bash.handle(ev(cmd), { stateDir, installedRoots: [] });
       assert.ok(r && r.block, cmd);
     }
