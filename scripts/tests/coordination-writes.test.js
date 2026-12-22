@@ -686,9 +686,52 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
     }
     if (antes == null) fs.rmSync(ruta); else fs.writeFileSync(ruta, antes);
   }
+  // a un lugar que ya existe, copiada en vez de movida, o sin su `.git`: como siempre
+  fs.mkdirSync(path.join(toy.raiz, 'ocupado', 'acme--wt'), { recursive: true });
+  for (const cmd of [`mv ${copia} ${toy.raiz}/ocupado/`, `cp -R ${copia} ${toy.raiz}/`]) {
+    const r = conElClick(toy, cmd, sinClick, OTRA);
+    assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${cmd}: ${r && r.block}`);
+  }
+  const sinGit = path.join(toy.casa, '.Trash', 'sin-git');
+  fs.mkdirSync(path.join(sinGit, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(sinGit, '.github', 'control-changes', 'a.json'), '{"a":1}\n');
+  const r = conElClick(toy, `mv ${sinGit} ${toy.raiz}/`, sinClick, OTRA);
+  assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), r && r.block);
+  // un enlace en la Papelera que apunta a una copia de afuera no es una carpeta que vuelve
+  const afuera = path.join(toy.raiz, 'afuera');
+  fs.renameSync(copia, afuera);
+  fs.symlinkSync(afuera, copia, 'dir');
+  const enlace = conElClick(toy, `mv ${copia} ${toy.raiz}/nuevo`, sinClick, OTRA);
+  assert.ok(enlace && enlace.block && FRENA_LA_CONSTANCIA.test(enlace.block), enlace && enlace.block);
+  fs.unlinkSync(copia);
+  fs.renameSync(afuera, copia);
+  // un tramo anterior del mismo comando que toca la copia: lo del disco ya no es lo que vuelve
+  const antes = conElClick(toy, `touch ${copia}/x && mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  assert.ok(antes && antes.block && FRENA_LA_CONSTANCIA.test(antes.block), antes && antes.block);
   // una que git ignora tampoco es una que git conoce
   fs.writeFileSync(path.join(copia, '.gitignore'), 'c.json\n');
   fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'c.json'), '{}\n');
   const ignorada = conElClick(toy, `mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(ignorada && ignorada.block && FRENA_LA_CONSTANCIA.test(ignorada.block), ignorada && ignorada.block);
+});
+
+// 🔴 Falla con: el freno que, al leer la copia que vuelve de la Papelera, le pide a su remoto lo que le falta y corre el
+//    comando que esa copia trae en su configuración.
+test('T20 CarpetaQueVuelveDeLaPapelera_ClonParcial_NoCorreSuConfiguracion @T-1957', { skip: !FUERA_DE_LA_TEMPORAL && 'sin una carpeta fuera de la temporal' }, (t) => {
+  const toy = casaFueraDeLaTemporal(t);
+  const copia = copiaEnLaPapelera(toy);
+  const git = (...a) => require('child_process').spawnSync('git', ['-C', copia, ...a], { encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: toy.casa, GIT_CONFIG_NOSYSTEM: '1' } });
+  // el árbol del último commit falta, y la copia dice que se lo pide a un remoto con un comando propio
+  const arbol = git('rev-parse', 'HEAD^{tree}').stdout.trim();
+  fs.rmSync(path.join(copia, '.git', 'objects', arbol.slice(0, 2), arbol.slice(2)));
+  const testigo = path.join(toy.raiz, 'corrio');
+  const remoto = path.join(toy.raiz, 'remoto');
+  fs.mkdirSync(remoto);
+  for (const [k, v] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'], ['remote.origin.url', remoto],
+    ['remote.origin.promisor', 'true'], ['remote.origin.uploadpack', `touch ${testigo}; false`]]) git('config', k, v);
+  const { vuelveDeLaPapelera } = require(path.join(PIPE, 'lib', 'bash-gate-records.js'));
+  const enRepo = () => false;
+  const vuelve = conEnv({ HOME: toy.casa, USERPROFILE: toy.casa }, () => vuelveDeLaPapelera(copia, path.join(toy.raiz, 'acme--wt'), enRepo, [path.join('.github', 'control-changes')]));
+  assert.ok(!fs.existsSync(testigo), 'no corrió el comando de la copia');
+  assert.strictEqual(vuelve, false, 'sin el árbol, no sabe si las conoce git');
 });

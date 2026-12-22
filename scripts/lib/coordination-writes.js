@@ -295,7 +295,8 @@ function aprobadoPorElDueno({ comando, session, casa, cwd, buscar, ahora, herram
   if (!h.herramienta) return { ok: false, motivo: h.motivo, cuadro };
   const r = (buscar || a.buscar)({ casa, sesion: session, cuadro, cwd, herramienta: h.herramienta, ...(h.arbol ? { arbol: h.arbol } : {}), ...(ahora ? { ahora } : {}) });
   if (!r.ok) return { ok: false, motivo: r.motivo, cuadro };
-  if (!gastar) return { ok: true, pendiente: r.aprobacion, cuadro };
+  // sin la aprobación no hay nada que gastar después: no pasa
+  if (!gastar) return r.aprobacion ? { ok: true, pendiente: r.aprobacion, cuadro } : { ok: false, motivo: 'el click no trae su aprobación', cuadro };
   const c = a.consumir(casa, r.aprobacion, { firma: FIRMA, sesion: session });
   return c.ok ? { ok: true } : { ok: false, motivo: c.motivo, cuadro };
 }

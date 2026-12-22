@@ -120,11 +120,23 @@ const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rv
  * ¿Una copia de trabajo que vuelve entera desde la Papelera, a un lugar que no existe y no está dentro de un repo, con
  * cada constancia que trae idéntica a la del último commit de esa copia? Así no escribe ninguna: trae las que git ya
  * conoce. Una cambiada, nueva, ignorada por git, un enlace, o una copia que git no puede leer: no.
+ * El commit es el de esa misma copia: lo que vuelve queda fuera de los repos, y copiar sus constancias a un repo lo
+ * frenan las otras reglas.
  */
-function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias) {
+function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias, antes = []) {
   const casa = process.env.HOME || os.homedir();
   const o = path.resolve(String(origen));
-  if (![path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => o.startsWith(p + path.sep))) return false;
+  // un tramo anterior del mismo comando que nombra la copia la puede haber cambiado: lo del disco ya no es lo que vuelve
+  if (antes.some((t) => String(t).includes(path.basename(o)))) return false;
+  const papeleras = [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')];
+  const bajoLaPapelera = (p, lista) => lista.some((d) => p.startsWith(d + path.sep));
+  if (!bajoLaPapelera(o, papeleras)) return false;
+  // una carpeta de verdad, también por su ruta real: un enlace en la Papelera puede apuntar a un repo
+  try {
+    if (!fs.lstatSync(o).isDirectory()) return false;
+    const reales = papeleras.map((p) => { try { return fs.realpathSync(p); } catch (_) { return p; } });
+    if (!bajoLaPapelera(fs.realpathSync(o), reales)) return false;
+  } catch (_) { return false; }
   if (fs.existsSync(lugar) || dentroDeUnRepo(lugar) || !fs.existsSync(path.join(o, '.git')) || !constancias || !constancias.length) return false;
   // los archivos que trae, también los de adentro de una carpeta de constancias
   const archivos = [];
@@ -143,9 +155,10 @@ function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias) {
   }
   if (!archivos.length) return false;
   // lo que tiene el último commit, sin dejar que la configuración de esa copia corra nada
-  const env = { ...process.env };
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']) delete env[k];
-  const r = require('child_process').spawnSync('git', ['--literal-pathspecs', '-C', o, '-c', 'core.fsmonitor=false', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--',
+  // (ni lo que le falte a la copia se pide a un remoto: el pedido corre comandos de su configuración)
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']) delete env[k];
+  const r = require('child_process').spawnSync('git', ['--literal-pathspecs', '-C', o, '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--',
     ...archivos.map((a) => a.split(path.sep).join('/'))], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env });
   if (r.error || r.status !== 0) return false;
   const deGit = new Map();
@@ -670,7 +683,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
         // una copia de trabajo que vuelve entera desde la Papelera con las constancias que git ya conoce no escribe ninguna
-        if (c === 'mv' && !adentro && vuelveDeLaPapelera(abs(o), lugar, dentroDeUnRepo, hallados)) continue;
+        if (c === 'mv' && !adentro && vuelveDeLaPapelera(abs(o), lugar, dentroDeUnRepo, hallados, todos.slice(0, iTramo))) continue;
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }
           continue;
@@ -1257,4 +1270,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell: EW.forDelShell };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, vuelveDeLaPapelera, forDelShell: EW.forDelShell };

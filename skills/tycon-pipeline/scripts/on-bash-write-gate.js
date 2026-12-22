@@ -322,7 +322,8 @@ function decidir(event, opts = {}) {
   clicksPorGastar = new Map();
   try {
     const r = decidirSinGastar(event, opts);
-    if (r && r.block) return r;
+    // con una pieza rota el gancho sale sin dejar correr el comando: el click no se gasta
+    if ((r && r.block) || piezaRota) return r;
     for (const gastar of clicksPorGastar.values()) {
       const g = gastar();
       if (g && g.block) return g;
