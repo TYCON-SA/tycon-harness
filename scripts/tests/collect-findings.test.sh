@@ -29,6 +29,10 @@ HOME="$(mktemp -d)"; export HOME
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# En Windows las rutas que van adentro del código de Python (`open('${C}/…')`) tienen que estar en la forma que él lee
+# (`C:/…`): la de bash (`/tmp/…`) no la abre. La casa también la lee node por USERPROFILE.
+. "${RAIZ}/scripts/tests/lib/native-path.sh"
+HOME="$(native_path "${HOME}")"; export HOME; export USERPROFILE="${HOME}"
 RECOLECTOR="${RAIZ}/scripts/metrics/collect-findings.js"
 # Niega la lectura de una carpeta con los permisos, también en Windows, donde chmod no la saca: el recolector mira el
 # tipo de cada entrada antes de bajar, y una carpeta cambiada por un archivo se saltearía como un archivo cualquiera.
@@ -42,7 +46,7 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== collect-findings.test.sh =="
 [ -f "${RECOLECTOR}" ] || { mal "no existe ${RECOLECTOR} (rojo previo: el recolector todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+BASE="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${BASE}" "${HOME}"' EXIT
 unset TYCON_REPOS_ROOT TYCON_FINDINGS_OUTPUT TYCON_TODAY TYCON_CATALOG TYCON_REVIEWERS_DIR TYCON_HISTORY_DIR
 # Las carpetas de corrida llevan la hora LOCAL de la máquina: los casos fijan la zona para que el
@@ -100,7 +104,8 @@ nuevo() {                  # $1 = nombre → crea el caso y lo imprime
   roster "${C}/revisores" tycon-silent-failure-hunter tycon-plugin-security-basics
   echo "${C}"
 }
-py() { python3 -c "$1" 2>/dev/null; }
+# en Windows Python termina cada renglón con \r\n: el \r quedaría pegado al valor que se compara
+py() { python3 -c "$1" 2>/dev/null | tr -d '\r'; }
 
 # ── T1 · la proyección: seis claves, ni una más ─────────────────────────────────────────────────
 C="$(nuevo t1)"

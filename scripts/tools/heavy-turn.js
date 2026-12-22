@@ -776,6 +776,12 @@ const waitsDir = (home) => path.join(coordDir(home), 'suite-waits');
 const grantFile = (home) => path.join(coordDir(home), 'suite-grant.json');
 const reserveFile = (home) => path.join(coordDir(home), 'suite-reserve.json');
 const safeSid = (sid) => String(sid).replace(/[/\\]/g, '_');
+// El archivo de la espera de `sid` en la fila. Además de `/` y `\`, los caracteres que Windows no deja en un nombre
+// (`:*?"<>|`) van como `_`: con `:`, Windows no escribe el archivo que se pide. La espera anotada antes con el nombre de
+// `safeSid` (`oldWaitFile`) se sigue leyendo y sacando.
+const waitFile = (home, sid) => path.join(waitsDir(home), `${String(sid).replace(/[/\\:*?"<>|]/g, '_')}.json`);
+const oldWaitFile = (home, sid) => path.join(waitsDir(home), `${safeSid(sid)}.json`);
+const waitFileOf = (home, sid) => (fs.existsSync(waitFile(home, sid)) || !fs.existsSync(oldWaitFile(home, sid)) ? waitFile(home, sid) : oldWaitFile(home, sid));
 const sessionAlive = (home, sid) => { const s = sid && sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(String(sid)); return Boolean(s && s.alive); };
 
 // Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe. No usa writeAtomic: la oficina
@@ -792,7 +798,7 @@ function writeWhole(file, value) {
  * `keep` (quien sólo lee, como la fila de la coordinadora) no se borra.
  */
 function readWait(home, sid, now = Date.now(), { keep = false } = {}) {
-  const file = path.join(waitsDir(home), `${safeSid(sid)}.json`);
+  const file = waitFileOf(home, sid);
   const w = readTurn(file);
   if (!w) return null;
   if (!Number.isFinite(w.at) || now - w.at >= TURN_MAX_MS) {
@@ -804,12 +810,12 @@ function readWait(home, sid, now = Date.now(), { keep = false } = {}) {
 // Anotar no frena el 77: una espera que no se puede escribir se dice y el portón espera igual.
 function noteWait(home, sid, what, now) {
   if (readWait(home, sid, now)) return;
-  try { writeWhole(path.join(waitsDir(home), `${safeSid(sid)}.json`), { sid, what: oneLine(what) || 'ejecución grande', at: now }); } catch (e) {
+  try { writeWhole(waitFile(home, sid), { sid, what: oneLine(what) || 'ejecución grande', at: now }); } catch (e) {
     process.stderr.write(`heavy-turn: no pude anotar la espera de esta sesión en la fila (${e.code || oneLine(e.message)})\n`);
   }
 }
 function dropWait(home, sid) {
-  try { fs.unlinkSync(path.join(waitsDir(home), `${safeSid(sid)}.json`)); return true; } catch { return false; /* no estaba */ }
+  try { fs.unlinkSync(waitFileOf(home, sid)); return true; } catch { return false; /* no estaba */ }
 }
 
 // La espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js

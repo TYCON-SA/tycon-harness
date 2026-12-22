@@ -9,11 +9,15 @@
 # evento en la entrada. HOME temporal: nada toca la máquina.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$HERE/../.." && pwd)"
+# En Windows las rutas van en la forma que lee node (`C:/…`): adentro del evento, de NODE_OPTIONS y de la casa, la de
+# bash (`/tmp/…`, `/d/…`) node la lee como otra carpeta. Los enlaces, con make_link (el `ln -s` del bash de Git copia).
+. "$HERE/lib/make-link.sh"
+ROOT="$(native_path "$(cd "$HERE/../.." && pwd)")"
 SKILL="$ROOT/skills/tycon-pipeline/scripts"
 EFFECTS="$ROOT/scripts/setup/install-effects.json"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/minimal-lane-XXXXXX")" && pwd -P)"
-trap 'rm -rf "$T"' EXIT
+T="$(native_path "$(cd "$(mktemp -d "${TMPDIR:-/tmp}/minimal-lane-XXXXXX")" && pwd -P)")"
+# los dos enlaces al árbol que se mide se sacan antes: la limpieza no tiene que poder entrar a él
+trap '[ -n "${H:-}" ] && rm -f "$H/.claude/tycon-harness" "$H/.claude/agent-skills"; rm -rf "$T"' EXIT
 fail=0
 ok() { echo "  ✓ $1"; }
 mal() { echo "  ✗ $1"; fail=1; }
@@ -32,14 +36,14 @@ git -C "$R" add -A; git -C "$R" -c maintenance.auto=false commit -qm base; git -
 
 H="$T/home"; mkdir -p "$H/.claude"
 # los dos lugares que deja el instalador: el arnés y las skills, apuntando al árbol que se mide
-ln -s "$ROOT" "$H/.claude/tycon-harness"; ln -s "$ROOT" "$H/.claude/agent-skills"
+make_link "$ROOT" "$H/.claude/tycon-harness"; make_link "$ROOT" "$H/.claude/agent-skills"
 # el comando que la lista de efectos registra en minimal para el portón (si no lo registra, no hay qué correr)
 SPEC="$(node -e 'const e=require(process.argv[1]).effects.find((x)=>x.id==="PreToolUse:tycon-pipeline/scripts/hook-pre-edit.js");process.stdout.write(e&&(e.profiles||[]).includes("minimal")?"si":"no")' "$EFFECTS")"
 [ "$SPEC" = si ] || mal "la lista de efectos no registra el portón en minimal: lo que sigue mide un hook que la mínima no instala"
 
 editar() { # editar <sid> <archivo> → salida del hook (y deja su exit code en RC)
   local ev; ev="$(printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"Edit","cwd":"%s","tool_input":{"file_path":"%s","old_string":"a","new_string":"b"}}' "$1" "$R" "$2")"
-  OUT="$(cd "$R" && printf '%s' "$ev" | HOME="$H" CLAUDE_CODE_SESSION_ID="$1" node "$SKILL/hook-pre-edit.js" 2>&1)"; RC=$?
+  OUT="$(cd "$R" && printf '%s' "$ev" | HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID="$1" node "$SKILL/hook-pre-edit.js" 2>&1)"; RC=$?
 }
 # negado: el portón niega (salida 2 o la decisión deny) con su propio texto · pasa: el hook terminó bien y no negó.
 # Un hook que se cae (salida 1, sin deny) no es ninguna de las dos: no se lee como «pasa».
@@ -55,25 +59,25 @@ else mal "no se negó o el mensaje no trae la pregunta: rc=$RC $(head -c 300 <<<
 echo "T3 · MinimalLab_AdhocSigned_Allowed @story-8.74 @ac-3 @story-8.141 @ac-4"
 # el ajuste puntual es una firma del dueño (adhoc-lane): sin la ventana no se declara; con la ventana dada por pasada
 # (scripts/tests/lib/window-passed.js), como la deja el «Sí» del dueño, se declara y la edición pasa
-if ( cd "$R" && HOME="$H" CLAUDE_CODE_SESSION_ID=s874b node "$SKILL/marker.js" adhoc set '{"reason":"es un ajuste chico, sin story","datos":"sin-cambio"}' ) >"$T/adhoc-sin.out" 2>&1; then
+if ( cd "$R" && HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874b node "$SKILL/marker.js" adhoc set '{"reason":"es un ajuste chico, sin story","datos":"sin-cambio"}' ) >"$T/adhoc-sin.out" 2>&1; then
   mal "el ajuste puntual se declaró sin la firma del dueño"
 elif [ -f "$H/.claude/.tycon-pipeline/adhoc/s874b.json" ]; then mal "sin la firma quedó escrita la declaración"
 else ok "sin la firma del dueño, el ajuste puntual no se declara"; fi
-AD="$( cd "$R" && HOME="$H" CLAUDE_CODE_SESSION_ID=s874b NODE_OPTIONS="--require $ROOT/scripts/tests/lib/window-passed.js" \
+AD="$( cd "$R" && HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874b NODE_OPTIONS="--require $ROOT/scripts/tests/lib/window-passed.js" \
   node "$SKILL/marker.js" adhoc set '{"reason":"es un ajuste chico, sin story","datos":"sin-cambio","allowedFiles":["src/formato.js"]}' 2>&1 )" \
   || mal "no se pudo declarar el ajuste puntual con la firma: $(head -c 300 <<<"$AD")"
 editar s874b "$R/src/formato.js"
 pasa && ok "con el ajuste puntual firmado, la edición pasa" || mal "el ajuste puntual firmado no pasó: rc=$RC $(head -c 300 <<<"$OUT")"
 
 echo "T4 · MinimalLab_FirstStory_PipelineOpensGate @story-8.74 @ac-4"
-S1="$( cd "$R" && HOME="$H" CLAUDE_CODE_SESSION_ID=s874c TYCON_PIPELINE_NO_AUTONOMOUS=1 node "$SKILL/pipeline.js" start --story "$R/specs/story-1-1.md" --repo "$R" --brief 2>&1 )"
+S1="$( cd "$R" && HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c TYCON_PIPELINE_NO_AUTONOMOUS=1 node "$SKILL/pipeline.js" start --story "$R/specs/story-1-1.md" --repo "$R" --brief 2>&1 )"
 grep -q '"ready": true' <<<"$S1" || mal "pipeline.js start no abrió el recorrido: $(head -c 300 <<<"$S1")"
 editar s874c "$R/src/formato.js"
 if negado && grep -q 'Aprobar el plan' <<<"$OUT"; then ok "con el recorrido abierto y sin plan aprobado, se niega por el plan"
 else mal "sin plan aprobado no se negó por el plan: rc=$RC $(head -c 300 <<<"$OUT")"; fi
-( cd "$R" && for n in validate-story plan; do HOME="$H" CLAUDE_CODE_SESSION_ID=s874c node "$SKILL/marker.js" complete-step $n || exit 1; done
+( cd "$R" && for n in validate-story plan; do HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c node "$SKILL/marker.js" complete-step $n || exit 1; done
   # la firma del plan la da el dueño en la ventana de permiso; acá se da por pasada (scripts/tests/lib/window-passed.js)
-  HOME="$H" CLAUDE_CODE_SESSION_ID=s874c NODE_OPTIONS="--require $ROOT/scripts/tests/lib/window-passed.js" \
+  HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c NODE_OPTIONS="--require $ROOT/scripts/tests/lib/window-passed.js" \
     node "$SKILL/marker.js" complete-step approve-plan --approved "dale, implementala" --approved-by prueba@ejemplo.invalid ) >"$T/pasos.out" 2>&1 \
   || mal "no se pudieron cerrar los pasos 1 a 3: $(tail -c 300 "$T/pasos.out")"
 editar s874c "$R/test/formato.test.js"

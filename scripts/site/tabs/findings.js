@@ -51,6 +51,20 @@ const TX = require('../texts.js');
 const LANG = require('../language.js');
 const { defensaDeEscritura, alEntrarEn } = require('./config.js');
 
+/**
+ * ¿El error de leer `archivo` dice que no está? En Windows, una carpeta del camino que es un archivo también da ENOENT
+ * (en Mac y Linux da ENOTDIR, y eso no es «no está»): cuenta como «no está» sólo si lo más cercano que existe en el camino
+ * es una carpeta. Lo que no se puede mirar tampoco es «no está».
+ */
+function noEsta(e, archivo) {
+  if (!e || e.code !== 'ENOENT') return false;
+  for (let d = path.dirname(archivo); ; d = path.dirname(d)) {
+    try { return fs.statSync(d).isDirectory(); } catch (x) {
+      if (!x || x.code !== 'ENOENT' || path.dirname(d) === d) return false;
+    }
+  }
+}
+
 const FUENTES = CYCLE.FUENTES;
 // las que se deciden acá, en el orden de la pantalla: producción primero, porque son clientes reales
 const SE_DECIDEN = ['vigilante', 'ejecuciones', 'dependencias'];
@@ -384,8 +398,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
   /** La decisión de una ficha que ya está en main: `{ accion, quien, el }`, null si no hay, o 'ilegible'. */
   function decisionEnMain(dir, f) {
     let txt;
-    try { txt = fs.readFileSync(path.join(dir, rutaDecision(f.fuente, f.id)), 'utf8'); } catch (e) {
-      return e && e.code === 'ENOENT' ? null : 'ilegible';
+    const archivo = path.join(dir, rutaDecision(f.fuente, f.id));
+    try { txt = fs.readFileSync(archivo, 'utf8'); } catch (e) {
+      return noEsta(e, archivo) ? null : 'ilegible';
     }
     let d = null;
     try { d = JSON.parse(txt); } catch { /* sin forma: igual está decidida, sin acción que mostrar */ }
@@ -1086,12 +1101,13 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       // 🔴 Sólo «el archivo no está» es «ya no está pendiente»: una ficha o una carpeta que no se pueden leer no abren
       // un pedido a ciegas ni dicen que otro ya la decidió.
       let f = null;
+      const archivo = path.join(dir, 'inbox', reg.carpeta, 'pending', `${x.id}${reg.extension}`);
       try {
-        const txt = fs.readFileSync(path.join(dir, 'inbox', reg.carpeta, 'pending', `${x.id}${reg.extension}`), 'utf8');
+        const txt = fs.readFileSync(archivo, 'utf8');
         f = SOURCES.comoFicha(x.fuente, txt);
         if (f) f = { ...f, carpeta: 'pending', contexto: contextoDe(x.fuente, reg, txt) };
       } catch (e) {
-        if (!(e && e.code === 'ENOENT')) return json(200, { ok: false, codigo: 'ficha_ilegible', message: T(idioma, 'hallazgos.fichaIlegible') });
+        if (!noEsta(e, archivo)) return json(200, { ok: false, codigo: 'ficha_ilegible', message: T(idioma, 'hallazgos.fichaIlegible') });
       }
       if (!f || f.id !== x.id || f.estado === 'resuelta' || !porDecidir(f)) { omitidas.push(clave(x)); continue; }
       const enMain = decisionEnMain(dir, x);
