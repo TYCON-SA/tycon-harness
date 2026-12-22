@@ -21,6 +21,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const { casaDePrueba } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
+// la ruta de Windows dentro del comando va con /, como la escribe un agente
+const { sh, shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const ENV_GIT = { ...process.env, GIT_AUTHOR_DATE: '2026-12-15T12:00:00Z', GIT_COMMITTER_DATE: '2026-12-15T12:00:00Z' };
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a],
@@ -192,7 +194,7 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada @story-10.34 @ac-14 @
   });
 
   await t.test('e. el comando con los dos repos no saca lo de riesgo alto; con dudas, el riesgo de la privada frena sin traerla', () => {
-    const dosRepos = ['git', '-C', e.publica, 'commit', '-m', 'arreglo', '&&', 'git', '-C', e.privada, 'push', '-u', 'origin', 'trabajo'].join(' ');
+    const dosRepos = ['git', '-C', shellPath(e.publica), 'commit', '-m', 'arreglo', '&&', 'git', '-C', shellPath(e.privada), 'push', '-u', 'origin', 'trabajo'].join(' ');
     const g = e.decidir(dosRepos, e.publica);
     assert.ok(g && g.texto && /NO SALE/.test(g.texto) && g.texto.includes('001.sql'), JSON.stringify(g));
     const u = e.decidir('eval "$GUARDAR"', e.privada);
@@ -420,7 +422,7 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, lo sin seguir que su
     ['git add -fA && git commit -m x', e.privada],
     ['git add --al && git commit -m x', e.privada],
     ['git stage -A && git commit -m x', e.privada],
-    [`git -C ${enlace} add src/nuevo.js && git -C ${enlace} commit -m x`, e.publica],
+    [sh`git -C ${enlace} add src/nuevo.js && git -C ${enlace} commit -m x`, e.publica],
     // otro programa en el mismo comando (un guion, xargs, un alias) puede subirlo: cuenta
     ['node -e 1 && git commit -m x', e.privada],
   ];
@@ -476,8 +478,8 @@ test('@ficha-T-1806 GuardarEnLaPublica_SesionParadaEnLaPrivada_NoCuentaLaRamaPri
   const a = escribir(publica, 'docs/a.md');
   conCarril(home, 's1806', publica, a, { cwd: publica, rutas: [a, editada] });
   const comandos = [
-    `cd ${publica} && git status --short | head; git add docs/a.md && git commit -q -m arreglo`,
-    `git -C ${publica} add docs/a.md && git -C ${publica} commit -q -m arreglo`,
+    sh`cd ${publica} && git status --short | head; git add docs/a.md && git commit -q -m arreglo`,
+    sh`git -C ${publica} add docs/a.md && git -C ${publica} commit -q -m arreglo`,
   ];
   for (const command of comandos) {
     const g = saveBrake.decidir({ command, cwd: privada, sid: 's1806', home });

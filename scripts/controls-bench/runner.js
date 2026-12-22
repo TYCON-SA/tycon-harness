@@ -616,6 +616,19 @@ function sandboxRoot(ctx) {
  * al lanzamiento en las pruebas; sin él, sólo lanza en un Windows de verdad.
  */
 const TMP_ANCHOR_DIR = 'tycon-bench-tmp';
+/**
+ * Dónde vive la carpeta fija del ancla: la temporal de la cuenta (`<casa>\AppData\Local\Temp`, la que Windows da por
+ * defecto), no la de TEMP. Quien lanza el banco desde una suite le da su propia TEMP y mira que quede vacía al terminar;
+ * la carpeta fija no se borra nunca, así que adentro de esa TEMP la suite saldría roja por un resto que no es suyo.
+ * Con `ctx.tmpdir` (las pruebas), esa.
+ */
+function anchorRoot(ctx) {
+  if (ctx && ctx.tmpdir) return sandboxRoot(ctx);
+  try {
+    const casa = require('../lib/real-home.js').casaDeLaCuenta();
+    return sandboxRoot({ ...ctx, tmpdir: path.join(casa, 'AppData', 'Local', 'Temp') });
+  } catch (_) { return sandboxRoot(ctx); }
+}
 const TMP_ANCHOR_READY_MS = 15000;
 const TMP_ANCHOR_MAX_S = 4 * 60 * 60;
 function tmpAnchor(ctx) {
@@ -625,7 +638,7 @@ function tmpAnchor(ctx) {
   const shell = benchShell(ctx);
   if (!shell.path) return null;
   try {
-    const dir = path.join(sandboxRoot(ctx), TMP_ANCHOR_DIR);
+    const dir = path.join(anchorRoot(ctx), TMP_ANCHOR_DIR);
     fs.mkdirSync(dir, { recursive: true });
     const mark = path.join(dir, `ancla-${process.pid}-${require('crypto').randomBytes(4).toString('hex')}`);
     fs.writeFileSync(mark, '');
