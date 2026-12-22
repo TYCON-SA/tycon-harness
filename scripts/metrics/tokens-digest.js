@@ -386,6 +386,8 @@ function sanear(txt, home) {
   const casa = home || os.homedir();
   const tmp = os.tmpdir();
   const casaConSuResto = new RegExp(`${casa.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[\\\\/]${RESTO_CUALQUIER_BARRA})?`, 'g');
+  // la temporal con lo que sigue, escrita con «\», con «/» o mezcladas (en Windows llegan las tres formas)
+  const tmpConSuResto = new RegExp(`${tmp.split(/[\\/]+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+')}(?:[\\\\/]${RESTO_CUALQUIER_BARRA})?`, 'g');
   // de una forma con su nombre adelante (`Password=…`) queda el nombre: dice de qué se trata, y no es el secreto
   const tapar = (m) => { const nombre = /^[A-Za-z][A-Za-z_-]*\s*[=:]\s*/.exec(m); return `${nombre ? nombre[0] : ''}<oculto>`; };
   const taparFormas = (t) => FORMAS_DE_CREDENCIAL.reduce((a, forma) => a.replace(forma, tapar), t);
@@ -417,7 +419,7 @@ function sanear(txt, home) {
     .replace(TMP_PRIVADA, '<carpeta temporal>')
     .replace(TMP, '<carpeta temporal>')
     .replace(TMP_DE_MAC, '<carpeta temporal>')
-    .split(tmp).join('<carpeta temporal>')
+    .replace(tmpConSuResto, '<carpeta temporal>')
     .replace(CARPETA_DE_PERSONA, '<ruta>')
     .replace(UNIDAD_CONTRABARRA, '<ruta>')
     .replace(UNIDAD_BARRA, '<ruta>')

@@ -1373,6 +1373,33 @@ else
   bad "T46 · sanear al cuadrado con una tirada sin espacios, o con otro resultado" "salió: $r46"
 fi
 
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+# T47 Sanear_TemporalDeWindows_TapaLaRutaEntera — la carpeta temporal de Windows llega escrita con «\», con «/» o
+# mezcladas, y sanear() tapa la temporal y todo lo que la sigue en las tres formas. Y el espejo: lo que no es de la
+# temporal ni de la casa no se toca de más. La temporal se fija por el ambiente (TEMP y TMP en Windows, TMPDIR en Mac y
+# Linux), así se mide igual en todas las máquinas.
+# 🔴 Falla con: tapar sólo la temporal escrita tal cual la da el sistema, y dejar a la vista lo que sigue.
+r47="$(TMPDIR='C:\lab\Local\Temp' TEMP='C:\lab\Local\Temp' TMP='C:\lab\Local\Temp' node -e '
+const os = require("os");
+const { sanear } = require(process.argv[1]);
+const t = os.tmpdir();
+const conBarra = t.split("\\").join("/");
+const casos = [
+  [`${t}\\ea-casa-x\\carpeta-x`, "<carpeta temporal>"],
+  [`${conBarra}/ea-casa-x/carpeta-x`, "<carpeta temporal>"],
+  [`${conBarra}\\ea-casa-x/carpeta-x`, "<carpeta temporal>"],
+  [`no corrió (EACCES: mkdir '"'"'${t}\\ea-casa-x/carpeta-x'"'"') y sigue`, `no corrió (EACCES: mkdir '"'"'<carpeta temporal>'"'"') y sigue`],
+  ["src/Temp/a.ts y AppData\\Local\\Temp\\x", "src/Temp/a.ts y AppData\\Local\\Temp\\x"],
+  ["D:\\otro\\Temp\\x.txt", "<ruta>"],
+];
+const distintos = casos.map(([txt, esperado]) => ({ txt, sale: sanear(txt, "/home/dev-a"), esperado })).filter((x) => x.sale !== x.esperado);
+console.log(JSON.stringify({ temporal: t, distintos }));
+' "$DIGEST")"
+case "$r47" in
+  *'"distintos":[]}') ok "T47 · la temporal de Windows se tapa entera con «\\», con «/» y mezcladas, y lo ajeno queda como estaba" ;;
+  *) bad "T47 · la temporal de Windows a medias, o algo ajeno tapado de más" "salió: $r47" ;;
+esac
+
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 if [ "$fallos" -eq 0 ]; then echo "✅ tokens-digest: todo verde"; exit 0; fi
 echo "❌ tokens-digest: $fallos rojos"; exit 1

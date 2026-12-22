@@ -45,23 +45,44 @@ no(){ echo "❌ pedidos: $1"; fallos=$((fallos+1)); }
 # (scripts/tests/lib/fake-az-resident.js), con el mismo JavaScript de fake-az.sh: arrancar un node por cada llamada y por
 # cada ayudante era casi todo el tiempo de la suite. El T0 lo compara contra el `az` de mentira de siempre y contra node.
 # Los ayudantes que cargan un módulo del arnés siguen siendo `node -e`: un proceso nuevo, sin caché de una vez a otra.
+# En Windows no hay residente: sus FIFO las crea el bash de Git y sólo existen para los programas de ese bash (un node de
+# Windows no las abre como tubería), y lo que viaja por ellas no pasa por la conversión de rutas de ese bash (`/tmp/…`
+# llegaría a node tal cual). Ahí el `az` es el de mentira de siempre y cada ayudante un `node -e`, como antes del
+# residente: más lento, los mismos casos.
 RES="$TMP/residente"
-if [ -f "$DOBLE" ]; then
+EN_WINDOWS=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
+if [ -f "$DOBLE" ] && [ "$EN_WINDOWS" = 1 ]; then
+  cp "$DOBLE" "$TMP/az"; chmod +x "$TMP/az"
+  node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1
+elif [ -f "$DOBLE" ]; then
   mkdir -p "$RES"
-  node "$AQUI/scripts/tests/lib/fake-az-resident.js" "$RES" "$DOBLE" & RES_PID=$!
+  # sus errores van a un archivo: si no arranca, el rojo dice por qué aunque no haya llegado a escribir `error`
+  node "$AQUI/scripts/tests/lib/fake-az-resident.js" "$RES" "$DOBLE" 2>"$TMP/residente-errores" & RES_PID=$!
   disown "$RES_PID" 2>/dev/null   # al cerrar lo mata la trampa; sin esto bash anuncia «Terminated» en la salida
   until [ -f "$RES/listo" ] || [ -f "$RES/error" ] || ! kill -0 "$RES_PID" 2>/dev/null; do sleep 0.05; done
-  [ -f "$RES/listo" ] || { echo "❌ pedidos: el node residente no arrancó — $(cat "$RES/error" 2>/dev/null)"; exit 1; }
+  [ -f "$RES/listo" ] || {
+    motivo=$(cat "$RES/error" 2>/dev/null)
+    [ -n "$motivo" ] || motivo=$(head -c 2000 "$TMP/residente-errores" 2>/dev/null | tr '\n' ' ')
+    echo "❌ pedidos: el node residente no arrancó — ${motivo:-salió sin decir nada (ni su archivo de error ni su salida de error)}"
+    exit 1
+  }
   . "$RES/cliente.sh"
   cp "$RES/az" "$TMP/az"
-  # Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
   node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/az" || exit 1
 fi
-nodo(){ residente e "$@"; } # como `node -e '<código>' <args…>`, sin arrancar un node
+if [ "$EN_WINDOWS" = 1 ]; then
+  nodo(){ node -e "$@"; }
+else
+  nodo(){ residente e "$@"; } # como `node -e '<código>' <args…>`, sin arrancar un node
+fi
 
 # ── T0. el node residente contesta lo mismo que el `az` de mentira de siempre y que `node -e` ──────────
 # Las mismas llamadas por los dos caminos: la misma salida, los mismos errores, el mismo código y el mismo registro de
 # llamadas. Sin la foto de llamadas (TYCON_AZ_SNAPSHOT): estas llamadas no son de la suite.
+if [ "$EN_WINDOWS" = 1 ]; then
+  echo "⏭ pedidos: T0 NO MEDIDO en Windows: no hay residente que comparar (sus FIFO del bash de Git no las abre un node de Windows)"
+else
 t0=$(
   unset TYCON_AZ_SNAPSHOT
   D="$TMP/t0"; mkdir -p "$D/fix-res" "$D/fix-siempre"; cp "$DOBLE" "$D/az-de-siempre"; chmod +x "$D/az-de-siempre"
@@ -91,6 +112,7 @@ t0=$(
 )
 [ "$t0" = igual ] && ok "T0: el node residente contesta lo mismo que el az de mentira de siempre y que node -e (salida, errores, código y registro)" \
   || no "T0: distinto en:$t0"
+fi
 HOY=2026-09-10
 export BACKUP_OWNER_ID=7bb1c00b-0000-0000-0000-00000000a41e
 BACKUP_OWNER_MAIL=respaldo@prueba   # el fixture de la API de identidades se llama por el mail

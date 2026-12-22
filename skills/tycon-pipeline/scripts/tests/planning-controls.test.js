@@ -537,6 +537,11 @@ test('T39 InformeRelativo_NombraOtroArchivoQueExiste_NoVale @story-8.324 @ac-2',
   }
 });
 
+// En Windows el sistema acorta el «..» por el texto antes de seguir un enlace: `enl\..\prd.md` abre `prd.md` aunque
+// `enl` sea un enlace, y la ruta le llega al control ya acortada. Texto y disco dicen lo mismo, así que no hay nada que
+// frenar: ahí se mide que el «..» no frena.
+const DOS_PUNTOS_POR_EL_TEXTO = process.platform === 'win32';
+
 test('T40 Informe_ConDosPuntos_Frena @story-8.324 @ac-2', (t) => {
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
@@ -546,7 +551,8 @@ test('T40 Informe_ConDosPuntos_Frena @story-8.324 @ac-2', (t) => {
   for (const destino of ['specs/planning-artifacts/enl/../prd.md', `${pa.split(path.sep).join('/')}/enl/../prd.md`, 'specs/planning-artifacts/../planning-artifacts/prd.md']) {
     informeCon(d, destino);
     const r = aprobar(prd);
-    assert.match((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
+    if (DOS_PUNTOS_POR_EL_TEXTO) assert.doesNotMatch((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
+    else assert.match((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
   }
 });
 
@@ -570,7 +576,8 @@ test('T42 RutaDelDocumento_ConDosPuntos_Frena @story-8.324 @ac-1', (t) => {
   escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/prd.md' }));
   // por texto es specs/planning-artifacts/prd.md; por el disco, otro/prd.md
   const r = write(`${pa.split(path.sep).join('/')}/enl/../prd.md`, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
-  assert.match((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
+  if (DOS_PUNTOS_POR_EL_TEXTO) assert.doesNotMatch((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
+  else assert.match((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
 });
 
 test('T43 CarpetaConOtrasMayusculas_EnUnDiscoQueNoLasDistingue_SeMira @story-8.324 @ac-1', (t) => {

@@ -35,6 +35,9 @@ set -uo pipefail
 # (T40 cuenta el hook del aviso por correo), así que la prueba no hereda ese apagado
 unset TYCON_MAILBOX
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=lib/native-path.sh
+. "$RAIZ/scripts/tests/lib/native-path.sh"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ON_WINDOWS=1 ;; *) ON_WINDOWS=0 ;; esac
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 EFFECTS="$RAIZ/scripts/setup/install-effects.json"
 # el último commit sin perfiles: el aplicador de antes de los perfiles (T40). Con la historia entera (fetchDepth: 0) está.
@@ -103,6 +106,9 @@ done
 exec "$REAL_NODE" "\$@"
 EOF
 chmod +x "$NODEBIN/node"
+# En Windows el aplicador de `harness.js install` es el de PowerShell, que no lanza un guion sin extensión: el intermediario
+# lleva su .exe al lado. En Mac y Linux no hace nada.
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$NODEBIN/node" || { echo "❌ harness-profile: no pude armar el node intermediario para Windows"; exit 1; }
 ENV_UNSET=(-u TYCON_SETTINGS_PATH -u CLAUDE_MD_PATH -u CODEX_AGENTS_MD_PATH -u TYCON_HARNESS_SNAPSHOT_DIR -u TYCON_REPORT_PIECES
      -u TYCON_PLAN_PIECES -u TYCON_HARNESS_LOCK_HELD -u TYCON_HARNESS_SHARED_DONE -u TYCON_NO_AUTOINSTALL -u TYCON_NO_CLAUDEMD_SYNC
      -u TYCON_NO_COMMANDS_SYNC -u TYCON_NO_GIT_HOOKS -u TYCON_THIRD_PARTY -u TYCON_ENGRAM_HOOK -u TYCON_SAFETY_GUARD
@@ -123,6 +129,8 @@ base() {
        TYCON_NO_SQLITE_CHECK=1 TYCON_NO_ENGRAM_PROJECT_CHECK=1 TYCON_NO_AGENTSMD_POINTER=1 TYCON_NO_CANONICAL_PATH=1
        TYCON_THIRD_PARTY=0 TYCON_UPDATE=0 TYCON_METRICS_SCAN_ROOT="$T/scan" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null TMPDIR="$T/tmp"
        PYTHONDONTWRITEBYTECODE=1)
+  # en Windows PowerShell y Node escriben sus temporales en TEMP, no en TMPDIR: también al laboratorio
+  [ "$ON_WINDOWS" = 1 ] && RUN_ENV+=(TEMP="$(native_path "$T/tmp")" TMP="$(native_path "$T/tmp")")
   mkdir -p "$T/tmp" "$T/scan"
 }
 machine() { mkdir -p "$1/.claude"; printf '%s\n' "$2" > "$1/.claude/tycon.json"; }
@@ -141,8 +149,9 @@ for ev, groups in (s.get("hooks") or {}).items():
                 # la entrada única de los frenos de consola (historia 10.27) no es un hook más: sus frenos van como
                 # argumentos y cuentan cada uno
                 if r == tcg + "pre-bash.js": continue
-                if r.startswith(tcg): print("%s:@tcg:%s" % (ev, r[len(tcg):]))
-                elif r.startswith(sk): print("%s:%s" % (ev, r[len(sk):]))
+                # el nombre va con «/» en todas las máquinas: en Windows la ruta real trae «\»
+                if r.startswith(tcg): print("%s:@tcg:%s" % (ev, r[len(tcg):].replace(os.sep, "/")))
+                elif r.startswith(sk): print("%s:%s" % (ev, r[len(sk):].replace(os.sep, "/")))
 PY
 }
 minimal_hooks() { python3 -c "
@@ -246,7 +255,9 @@ if (!fs.existsSync(ruta)) no(`el gancho registrado no existe: ${ruta}`);
 const { registroDe } = require(path.join(raiz, 'scripts', 'hooks', 'owner-approval-record.js'));
 
 const SESION = 'ses-minima';
-const MARKER = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// con «/», como lo escribe un agente en la consola de bash: sin comillas, bash se come cada «\» de una ruta de Windows
+const { slashPath } = require(path.join(raiz, 'scripts', 'tests', 'lib', 'path-forms.js'));
+const MARKER = slashPath(path.join(raiz, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const CMD = `node ${MARKER} adhoc set '{"reason":"prueba del click, ñandú y corrección","maxFiles":1}'`;
 const ahora = Date.now();
 const hora = (m) => new Date(ahora - (60 - m) * 60000).toISOString().replace(/\.\d+Z$/, '.0000000Z');
@@ -315,7 +326,9 @@ if corre T33; then
   H1="$T/t33/unset"; new_home "$H1"; base "$H1"; applier "$H1" "$TREE" "$T/t33/unset.out"
   H2="$FULL_APPLIED"; applied_full "$T/t33/full.out"
   # cada HOME tiene su ruta: se comparan con la HOME pasada a una marca
-  sed "s#$H1#@HOME@#g" "$H1/.claude/settings.json" > "$T/t33/unset.json"; sed "s#$H2#@HOME@#g" "$H2/.claude/settings.json" > "$T/t33/full.json"
+  # (en Windows el aplicador la escribe como `C:\\…` o `C:/…`: cada ruta pasa a `C:/…` antes de cambiarla por la marca)
+  home_mark() { slash_text < "$2/.claude/settings.json" | sed -e "s#$(native_path "$2")#@HOME@#g" -e "s#$2#@HOME@#g" > "$1"; }
+  home_mark "$T/t33/unset.json" "$H1"; home_mark "$T/t33/full.json" "$H2"
   node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t33/unset.json" "$T/t33/full.json" > "$T/t33/eq.out" 2>&1
   EQ=$?
   [ "$EQ" = 0 ] && ok "T33 sin valor registra lo mismo que full (profile-equivalence --settings)" || mal "T33 sin valor ≠ full (rc $EQ): $(head -c 400 "$T/t33/eq.out")"

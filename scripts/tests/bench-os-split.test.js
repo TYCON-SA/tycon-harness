@@ -17,6 +17,15 @@ const NOTICE = path.join(ROOT, 'scripts', 'hooks', 'bench-notice.js');
 const PIPELINE = path.join(ROOT, 'pipelines/azure-pipelines-banco.yml');
 const SIN_PRIVADO = fs.existsSync(PIPELINE) ? false : 'NO MEDIDO: el pipeline vive en el repo privado; corre en el árbol armado';
 
+// Simular Linux o Mac sobre un Windows manda al banco por el camino con que lanza los ganchos en esos sistemas (un grupo
+// de procesos propio, el PATH partido por «:», `bash` por su nombre), que en Windows no existe: el gancho de juguete no
+// arranca. En un Windows de verdad el banco va por el bash de Git. Lo que el banco elige correr se mide igual; el verde
+// del gancho, no, y se dice.
+const VERDICT_NOT_MEASURED = process.platform === 'win32'
+  ? 'NO MEDIDO en Windows: el banco simula Linux o Mac y lanza el gancho como en esos sistemas, que acá no arranca'
+  : false;
+const verdict = (t, name, fn) => t.test(name, { skip: VERDICT_NOT_MEASURED }, fn);
+
 const temporal = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-so-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -54,23 +63,23 @@ function banco(t, { ids, args = [], platform, frenoInstalado = false, base = nul
   return { status: r.status, out: r.stdout, err: r.stderr, reporte, corrieron };
 }
 
-test('T1 OnlyNotOn_RunsOnlyWhatLinuxSkips @story-8.300 @ac-3', (t) => {
+test('T1 OnlyNotOn_RunsOnlyWhatLinuxSkips @story-8.300 @ac-3', async (t) => {
   const r = banco(t, { ids: ['comun', 'mac', 'win', 'ambos'], platform: 'darwin', args: ['--only-not-on', 'linux'] });
-  assert.strictEqual(r.status, 0, r.out + r.err);
+  await verdict(t, 'el caso que corrió sale verde', () => assert.strictEqual(r.status, 0, r.out + r.err));
   assert.deepStrictEqual(r.corrieron, ['mac']);
   assert.strictEqual(Object.keys(r.reporte.results).length, 1, 'el caso de otro sistema no cuenta');
   assert.strictEqual(r.reporte.skippedOs, 0);
 });
 
-test('T2 OnlyNotOn_Baseline_LooksOnlyAtItsCases @story-8.300 @ac-3', (t) => {
+test('T2 OnlyNotOn_Baseline_LooksOnlyAtItsCases @story-8.300 @ac-3', async (t) => {
   const limpio = banco(t, { ids: ['comun', 'mac'], platform: 'darwin', args: ['--only-not-on', 'linux', '--baseline', 'check'], base: { 'gancho.sh::comun': true, 'gancho.sh::otro': true, 'gancho.sh::mac': true } });
-  assert.strictEqual(limpio.reporte.baselineRegressions, 0, limpio.out);
+  await verdict(t, 'con el caso verde no hay regresiones', () => assert.strictEqual(limpio.reporte.baselineRegressions, 0, limpio.out));
   assert.doesNotMatch(limpio.out, /DESAPARECIÓ/);
   const rojo = banco(t, { ids: ['macroja'], platform: 'darwin', args: ['--only-not-on', 'linux', '--baseline', 'check'], base: { 'gancho.sh::comun': true, 'gancho.sh::macroja': true } });
   assert.strictEqual(rojo.reporte.baselineRegressions, 1, rojo.out);
 });
 
-test('T9 Runner_EmptyRun_IsNotGreen @story-8.300 @ac-9', (t) => {
+test('T9 Runner_EmptyRun_IsNotGreen @story-8.300 @ac-9', async (t) => {
   let r = banco(t, { ids: ['comun'], platform: 'linux', args: ['--only', 'nada-que-exista'] });
   assert.strictEqual(r.status, 3);
   assert.doesNotMatch(r.out, /✅/);
@@ -80,7 +89,7 @@ test('T9 Runner_EmptyRun_IsNotGreen @story-8.300 @ac-9', (t) => {
   assert.strictEqual(r.status, 3);
   assert.doesNotMatch(r.out, /✅/);
   assert.match(r.out, /🟡 1 caso\(s\) salteados acá: nada medido/);
-  assert.strictEqual(banco(t, { ids: ['comun'], platform: 'linux', args: ['--only', 'comun'] }).status, 0);
+  await verdict(t, 'con un caso medido y verde sale 0', () => assert.strictEqual(banco(t, { ids: ['comun'], platform: 'linux', args: ['--only', 'comun'] }).status, 0));
 });
 
 test('T10 Runner_SkippedHere_CountedApart @story-8.300 @ac-10', (t) => {
@@ -92,13 +101,15 @@ test('T10 Runner_SkippedHere_CountedApart @story-8.300 @ac-10', (t) => {
   for (const id of ['mac', 'freno']) assert.ok(r.reporte.results[`gancho.sh::${id}`].tools.claude.motivo, id);
 });
 
-test('T15 Runner_Linux_RunsTheSameAsToday @story-8.300 @ac-12', (t) => {
+test('T15 Runner_Linux_RunsTheSameAsToday @story-8.300 @ac-12', async (t) => {
   const r = banco(t, { ids: ['comun', 'ambos', 'mac', 'asimetria'], platform: 'linux' });
-  assert.strictEqual(r.status, 0, r.out + r.err);
   assert.deepStrictEqual(r.corrieron, ['ambos', 'comun']);
   for (const campo of ['ran', 'failed', 'skipped', 'nomedido', 'parityBreaks', 'baselineRegressions', 'carteles', 'results', 'skippedOs']) assert.ok(campo in r.reporte, campo);
   assert.strictEqual(r.reporte.ran, 2);
-  assert.match(r.out, /✅ 2 corridos · 0 rojos/);
+  await verdict(t, 'los dos casos salen verdes', () => {
+    assert.strictEqual(r.status, 0, r.out + r.err);
+    assert.match(r.out, /✅ 2 corridos · 0 rojos/);
+  });
 });
 
 // ── juntar ──
