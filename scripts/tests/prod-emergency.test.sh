@@ -38,6 +38,14 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ prod-emergency: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ prod-emergency: $1"; fallos=$((fallos+1)); }
+# En Windows la puerta no existe: el freno solo, que ahí registra Codex, se mide igual (T1, T3, T4, T9, T12, T13); los
+# casos que corren la puerta dicen que no se midieron (guides/production-with-permission.md, «Sólo en una Mac»).
+not_measured=0
+gate_case(){ # $1 = el caso: sale 0 donde la puerta existe
+  case "$(uname -s 2>/dev/null)" in
+    MINGW* | MSYS* | CYGWIN*) echo "⏭ prod-emergency: $1 NO MEDIDO en Windows: corre la puerta de producción, que ahí no existe (guides/production-with-permission.md, «Sólo en una Mac»)"; not_measured=$((not_measured+1)); return 1 ;;
+  esac
+}
 
 if [ -d /opt/tycon ]; then
   echo "⏭ prod-emergency: NO MEDIDO — esta máquina tiene el freno instalado (/opt/tycon): la suite no corre para no tocar Azure ni el Llavero reales."
@@ -45,6 +53,7 @@ if [ -d /opt/tycon ]; then
 fi
 
 . "$AQUI/scripts/tests/lib/prod-firewall-world.sh"
+. "$AQUI/scripts/tests/lib/native-path.sh"
 RUTA=/opt/tycon/bin/tycon-prod-sql
 
 mundo
@@ -104,7 +113,7 @@ printf '# Snapshot file\n\n# Functions\n# Shell Options\n# Aliases\n# Check for 
 # El evento lleva el tope de 5 minutos que pide la puerta en primer plano: sin él, el freno la frena por el tope.
 freno(){
   local payload; payload="$(CMD="$1" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD,timeout:300000}}))')"
-  printf '%s' "$payload" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_ROOT="$RAIZ" TYCON_PROD_SESSION_SINCE=0 \
+  printf '%s' "$payload" | env HOME="$CASA" USERPROFILE="$(native_path "$CASA")" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_ROOT="$RAIZ" TYCON_PROD_SESSION_SINCE=0 \
     node "$FRENO" >"$TMP/freno.out" 2>"$TMP/freno.err"
   echo $?
 }
@@ -132,6 +141,7 @@ if [ "$rc" = 2 ] && grep -q -- "--open-firewall" "$TMP/freno.err" && grep -qi "o
 else no "T1 · rc=$rc · $(head -c 400 "$TMP/freno.err")"; fi
 
 # ── T2 · la ayuda, tal como la nombró el freno ───────────────────────────────────────────────────────────────────
+if gate_case T2; then
 AYUDA="$(comando_en "$TMP/freno.err" '--help')"
 : > "$TMP/cuadro.log"
 r="$(correr "$AYUDA")"
@@ -139,6 +149,7 @@ if [ "$r" = "puerta:0" ] && grep -q -- "--open-firewall <host>" "$TMP/out" && gr
    && grep -q "Emergencia" "$TMP/out" && [ ! -s "$TMP/cuadro.log" ] && [ ! -s "$TMP/sentencias.log" ] && [ ! -s "$TMP/az.log" ]; then
   ok "T2 Emergencia_AyudaCanonica_PasaElFrenoYListaFormasSinTocarNada"
 else no "T2 · «${AYUDA}» → $r · $(head -c 300 "$TMP/out") $(head -c 300 "$TMP/err")"; fi
+fi
 
 # ── T3 · el nombre pelado con --help: se frena, pero el mensaje enseña la forma ──────────────────────────────────
 rc="$(freno "tycon-prod-sql --help")"
@@ -154,6 +165,8 @@ if [ "$rc" = 2 ] && [ -n "$LEER" ] && grep -q -- "$RUTA --open-firewall $PROD" "
 else no "T4 · rc=$rc · $(head -c 600 "$TMP/freno.err")"; fi
 
 # ── T5 · la consulta que dio el freno: el firewall la rechaza, y la puerta dice qué hacer ────────────────────────
+# T5 a T8 corren la puerta, uno detrás del otro: en Windows no se miden
+if gate_case "T5, T5b, T6, T7 y T8"; then
 : > "$TMP/cuadro.log"
 r="$(correr "$LEER")"
 # Desde una sesión, abrir el firewall lo corre la sesión y el dueño lo aprueba con su click en la sesión (fila 286). Si
@@ -202,6 +215,7 @@ if [ "$r" != "puerta:0" ] && [ ! -s "$TMP/sentencias.log" ] && ! grep -q '^secur
   ok "T8 Emergencia_CuadroRechazado_ElCambioNoLlegaALaBase"
 else no "T8 · $r · sentencias=$(cat "$TMP/sentencias.log")"; fi
 rm -f "$TMP/cuadro-modo"
+fi
 
 # ── T9 · la guía tiene lo que los mensajes nombran ───────────────────────────────────────────────────────────────
 if grep -q "^## Emergencia: producción caída" "$GUIA" && grep -q -- "--open-firewall <host>" "$GUIA"; then
@@ -209,16 +223,20 @@ if grep -q "^## Emergencia: producción caída" "$GUIA" && grep -q -- "--open-fi
 else no "T9 · la guía no tiene «## Emergencia: producción caída»"; fi
 
 # ── T10 · un 40615 en los datos de una consulta que falla por otra cosa no manda al firewall ─────────────────────
+if gate_case T10; then
 r="$(correr "$RUTA $PROD 'select 40615 as x; select * from no_existe'")"
 if [ "$r" = "puerta:1" ] && ! grep -q -- "--open-firewall" "$TMP/out"; then
   ok "T10 Emergencia_40615EnLosDatos_NoEsElFirewall"
 else no "T10 · $r · $(tail -c 300 "$TMP/out")"; fi
+fi
 
 # ── T11 · un servidor propio (no Azure) rechazado: no se le sugiere --open-firewall, que la puerta no le acepta ───
+if gate_case T11; then
 r="$(correr "$RUTA $PROPIO 'select 1'")"
 if [ "$r" = "puerta:1" ] && grep -q "is not allowed to access the server" "$TMP/out" && ! grep -q -- "--open-firewall" "$TMP/out"; then
   ok "T11 Emergencia_ServidorNoAzure_NoSugiereElFirewall"
 else no "T11 · $r · $(tail -c 300 "$TMP/out")"; fi
+fi
 
 # ── T12 · un cambio de az que nombra «list» como valor, o que encadena un borrado, no se presenta como lectura ────
 rc1="$(freno "az sql db create -n list -s $CORTO -g rg-acme")"; e1="$(cat "$TMP/freno.err")"
@@ -235,5 +253,6 @@ if [ "$rc" = 2 ] && ! grep -q "sys.database_files" "$TMP/freno.err"; then
   else no "T13 · la sugerencia no dice que sin «base» mide master"; fi
 else no "T13 · rc=$rc · $(head -c 400 "$TMP/freno.err")"; fi
 
+[ "$not_measured" = 0 ] || echo "⏭ prod-emergency: los casos de la puerta no se midieron en Windows"
 echo "— prod-emergency: $pasaron ok, $fallos fallos —"
 [ "$fallos" = 0 ]

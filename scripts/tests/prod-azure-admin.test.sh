@@ -42,6 +42,14 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ prod-azure-admin: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ prod-azure-admin: $1"; fallos=$((fallos+1)); }
+# En Windows la puerta no existe: el freno solo, que ahí registra Codex, se mide igual (T1, T6, T12 y la parte del freno de
+# T5, T7, T9 y T10); lo que corre la puerta dice que no se midió (guides/production-with-permission.md, «Sólo en una Mac»).
+not_measured=0
+gate_case(){ # $1 = el caso: sale 0 donde la puerta existe
+  case "$(uname -s 2>/dev/null)" in
+    MINGW* | MSYS* | CYGWIN*) echo "⏭ prod-azure-admin: $1 NO MEDIDO en Windows: corre la puerta de producción, que ahí no existe (guides/production-with-permission.md, «Sólo en una Mac»)"; not_measured=$((not_measured+1)); return 1 ;;
+  esac
+}
 
 if [ -d /opt/tycon ]; then
   echo "⏭ prod-azure-admin: NO MEDIDO — esta máquina tiene el freno instalado (/opt/tycon): la suite no corre para no tocar Azure ni el Llavero reales."
@@ -49,6 +57,7 @@ if [ -d /opt/tycon ]; then
 fi
 
 . "$AQUI/scripts/tests/lib/prod-firewall-world.sh"
+. "$AQUI/scripts/tests/lib/native-path.sh"
 RUTA=/opt/tycon/bin/tycon-prod-sql
 
 mundo
@@ -79,7 +88,7 @@ printf '# Snapshot file\n\n# Functions\n# Shell Options\n# Aliases\n# Check for 
 # el evento lleva el tope de 5 minutos que pide la puerta en primer plano: sin él, el freno la frena por el tope
 freno(){
   local payload; payload="$(CMD="$1" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD,timeout:300000}}))')"
-  printf '%s' "$payload" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_ROOT="$RAIZ" TYCON_PROD_SESSION_SINCE=0 \
+  printf '%s' "$payload" | env HOME="$CASA" USERPROFILE="$(native_path "$CASA")" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_ROOT="$RAIZ" TYCON_PROD_SESSION_SINCE=0 \
     node "$FRENO" >"$TMP/freno.out" 2>"$TMP/freno.err"
   echo $?
 }
@@ -105,6 +114,8 @@ if [ "$rc" = 2 ] && [ "$POR_PUERTA" = "$ESPERADO" ]; then
 else no "T1 · rc=$rc · dio «${POR_PUERTA}» · $(head -c 500 "$TMP/freno.err")"; fi
 
 # ── T2 · por la puerta: cuadro con el comando entero, az lo recibe tal cual, queda anotado ───────────────────────
+# T2 a T4 corren la puerta: en Windows no se miden
+if gate_case "T2, T3 y T4"; then
 : > "$TMP/cuadro.log"; : > "$TMP/az-admin.log"
 r="$(correr "$POR_PUERTA")"
 # (corre como una sesión: lo aprueba el click en la sesión, que recibe la forma «azure» y un lugar no vacío)
@@ -131,15 +142,20 @@ if [ "$r" = "puerta:0" ] && [ ! -s "$TMP/cuadro.log" ] && [ "$(llamadas)" = 1 ] 
    && registro | tail -1 | grep '"accion":"azure-lectura"' >/dev/null; then
   ok "T4 AzureAdmin_Lectura_SinCuadroYAnotada"
 else no "T4 · $r · cuadros=$(wc -l < "$TMP/cuadro.log") · llamadas=$(llamadas) · $(head -c 300 "$TMP/err")"; fi
+fi
 
 # ── T5 · sin camino aprobado: el freno dice que se lo deje a la persona; la puerta tampoco lo corre ──────────────
 rc="$(freno "az sql server delete -n $CORTO -g rg-acme --yes")"
 rc2="$(freno "az sql db delete -s $CORTO -n acme -g rg-acme --yes")"
 msg2="$(cat "$TMP/freno.err")"
-: > "$TMP/cuadro.log"; : > "$TMP/az-admin.log"
-rp="$(puerta "--azure" sql db delete -s "$CORTO" -n acme -g rg-acme --yes; cat "$TMP/rc")"
+gate_ok=1; rp="no medida"
+if gate_case "T5, la parte de la puerta"; then
+  : > "$TMP/cuadro.log"; : > "$TMP/az-admin.log"
+  rp="$(puerta "--azure" sql db delete -s "$CORTO" -n acme -g rg-acme --yes; cat "$TMP/rc")"
+  { [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ] && [ ! -s "$TMP/cuadro.log" ]; } || gate_ok=0
+fi
 if [ "$rc" = 2 ] && [ "$rc2" = 2 ] && printf '%s' "$msg2" | grep "dejale el comando a la persona para que lo corra en su terminal" >/dev/null \
-   && ! printf '%s' "$msg2" | grep -- "--azure sql db delete" >/dev/null && [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ] && [ ! -s "$TMP/cuadro.log" ]; then
+   && ! printf '%s' "$msg2" | grep -- "--azure sql db delete" >/dev/null && [ "$gate_ok" = 1 ]; then
   ok "T5 AzureAdmin_SinCaminoAprobado_SeLeDejaALaPersonaYLaPuertaNoLoCorre"
 else no "T5 · rc=$rc rc2=$rc2 puerta=$rp llamadas=$(llamadas) · $(printf '%s' "$msg2" | head -c 500)"; fi
 
@@ -151,17 +167,25 @@ else no "T6 · rc=$rc · $(head -c 400 "$TMP/freno.err")"; fi
 
 # ── T7 · un argumento con @ (contenido de archivo que el cuadro no muestra) no pasa ni por el freno ni por la puerta
 rc="$(freno "$RUTA --azure monitor metrics alert create -n x -g rg-acme --scopes $ID --condition @condicion.txt")"
-: > "$TMP/az-admin.log"
-rp="$(puerta --azure monitor metrics alert create -n x -g rg-acme --scopes "$ID" --condition @condicion.txt; cat "$TMP/rc")"
-if [ "$rc" = 2 ] && [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ]; then
+gate_ok=1; rp="no medida"
+if gate_case "T7, la parte de la puerta"; then
+  : > "$TMP/az-admin.log"
+  rp="$(puerta --azure monitor metrics alert create -n x -g rg-acme --scopes "$ID" --condition @condicion.txt; cat "$TMP/rc")"
+  { [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ]; } || gate_ok=0
+fi
+if [ "$rc" = 2 ] && [ "$gate_ok" = 1 ]; then
   ok "T7 AzureAdmin_ArgumentoConArroba_NoPasa"
 else no "T7 · freno=$rc puerta=$rp llamadas=$(llamadas)"; fi
 
 # ── T9 · --debug y --verbose no pasan: az imprimiría los encabezados con la credencial de Azure ──────────────────
 rc="$(freno "$RUTA --azure monitor metrics alert list -g rg-acme --debug")"
-: > "$TMP/az-admin.log"
-rp="$(puerta --azure monitor metrics alert list -g rg-acme --verbose; cat "$TMP/rc")"
-if [ "$rc" = 2 ] && [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ]; then
+gate_ok=1; rp="no medida"
+if gate_case "T9, la parte de la puerta"; then
+  : > "$TMP/az-admin.log"
+  rp="$(puerta --azure monitor metrics alert list -g rg-acme --verbose; cat "$TMP/rc")"
+  { [ "$rp" != 0 ] && [ "$(llamadas)" = 0 ]; } || gate_ok=0
+fi
+if [ "$rc" = 2 ] && [ "$gate_ok" = 1 ]; then
   ok "T9 AzureAdmin_DebugYVerbose_NoPasan"
 else no "T9 · freno=$rc puerta=$rp llamadas=$(llamadas)"; fi
 
@@ -169,20 +193,26 @@ else no "T9 · freno=$rc puerta=$rp llamadas=$(llamadas)"; fi
 printf 'SECRETO-DE-PRUEBA' > "$TMP/secreto.txt"
 rc1="$(freno "$RUTA --azure sql db show -g rg-acme -s $CORTO '--name=@$TMP/secreto.txt'")"
 rc2="$(freno "$RUTA --azure sql db update -g rg-acme -s $CORTO -n acme --set 'tags.a=@$TMP/secreto.txt'")"
-: > "$TMP/az-admin.log"; : > "$TMP/cuadro.log"
-rp1="$(puerta --azure sql db show -g rg-acme -s "$CORTO" "--name=@$TMP/secreto.txt"; cat "$TMP/rc")"
-rp2="$(puerta --azure sql db update -g rg-acme -s "$CORTO" -n acme --set "tags.a=@$TMP/secreto.txt"; cat "$TMP/rc")"
-if [ "$rc1" = 2 ] && [ "$rc2" = 2 ] && [ "$rp1" != 0 ] && [ "$rp2" != 0 ] && [ "$(llamadas)" = 0 ] && [ ! -s "$TMP/cuadro.log" ]; then
+gate_ok=1; rp1="no medida"; rp2="no medida"
+if gate_case "T10, la parte de la puerta"; then
+  : > "$TMP/az-admin.log"; : > "$TMP/cuadro.log"
+  rp1="$(puerta --azure sql db show -g rg-acme -s "$CORTO" "--name=@$TMP/secreto.txt"; cat "$TMP/rc")"
+  rp2="$(puerta --azure sql db update -g rg-acme -s "$CORTO" -n acme --set "tags.a=@$TMP/secreto.txt"; cat "$TMP/rc")"
+  { [ "$rp1" != 0 ] && [ "$rp2" != 0 ] && [ "$(llamadas)" = 0 ] && [ ! -s "$TMP/cuadro.log" ]; } || gate_ok=0
+fi
+if [ "$rc1" = 2 ] && [ "$rc2" = 2 ] && [ "$gate_ok" = 1 ]; then
   ok "T10 AzureAdmin_ArrobaTrasIgual_NoPasaNiEnLectura"
 else no "T10 · freno=$rc1/$rc2 puerta=$rp1/$rp2 llamadas=$(llamadas)"; fi
 
 # ── T11 · una lectura larga corre: no abre cuadro, así que no tiene su tope ──────────────────────────────────────
+if gate_case T11; then
 LARGA="$RUTA --azure monitor metrics list --resource $ID --metric $(printf 'storage_percent,%.0s' $(seq 1 80))cpu_percent"
 : > "$TMP/az-admin.log"
 r="$(correr "$LARGA")"
 if [ "${#LARGA}" -gt 1200 ] && [ "$r" = "puerta:0" ] && [ "$(llamadas)" = 1 ]; then
   ok "T11 AzureAdmin_LecturaLarga_CorreSinElTopeDelCuadro"
 else no "T11 · largo=${#LARGA} · $r · $(head -c 300 "$TMP/err")"; fi
+fi
 
 # ── T12 · el freno no sugiere un comando que él mismo frena (--debug, «=@») ──────────────────────────────────────
 rc="$(freno "az monitor metrics alert list -g rg-acme --scopes $ID --debug")"
@@ -191,10 +221,13 @@ if [ "$rc" = 2 ] && ! grep -E -- "$RUTA --azure monitor" "$TMP/freno.err" >/dev/
 else no "T12 · rc=$rc · $(head -c 500 "$TMP/freno.err")"; fi
 
 # ── T8 · la ayuda y la guía nombran el camino ────────────────────────────────────────────────────────────────────
+if gate_case T8; then
 puerta --help
 if grep -q -- "--azure <comando de az sin «az»>" "$TMP/out" && grep -q -- "--azure monitor metrics alert create" "$GUIA"; then
   ok "T8 AzureAdmin_AyudaYGuia_NombranElCamino"
 else no "T8 · la ayuda o la guía no nombran --azure"; fi
+fi
 
+[ "$not_measured" = 0 ] || echo "⏭ prod-azure-admin: lo que corre la puerta no se midió en Windows"
 echo "— prod-azure-admin: $pasaron ok, $fallos fallos —"
 [ "$fallos" = 0 ]
