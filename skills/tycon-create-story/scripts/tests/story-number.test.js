@@ -20,6 +20,7 @@ const { spawnSync } = require('child_process');
 
 const GUION = path.resolve(__dirname, '..', 'story-number.js');
 const lib = require(GUION);
+const { samePath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `numero-${p}-`));
 
@@ -99,7 +100,8 @@ test('WorktreeSinCommitear_Cuenta', () => {
   const r = correr(clon, '--no-fetch');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.json.next, '8.6');
-  assert.ok(r.json.used.some((u) => u.n === 5 && [otro, fs.realpathSync(otro)].includes(u.where)), JSON.stringify(r.json.used));
+  // la ruta de la copia como ruta, no como texto: git la da `C:/…` y node `C:\…`
+  assert.ok(r.json.used.some((u) => u.n === 5 && [otro, fs.realpathSync(otro), fs.realpathSync.native(otro)].some((p) => samePath(u.where, p))), JSON.stringify(r.json.used));
 });
 
 test('RenglonDeSprintStatusEnUnWorktree_Cuenta', () => {
