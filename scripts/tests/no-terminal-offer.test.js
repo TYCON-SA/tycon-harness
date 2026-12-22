@@ -23,7 +23,8 @@ const ow = require('../lib/owner-window.js');
 const ad = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js'));
 const TO = require('../lib/terminal-offer.js');
 
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-12-04T13:00:00Z');
 const INICIO = 'Fri Dec  4 10:00:00 2026';
 const BASE = [{ pid: 1, ppid: 0, inicio: 'Thu Dec  3 08:00:00 2026', comando: '/sbin/launchd' }];
@@ -39,7 +40,8 @@ function casaNueva(t) {
 }
 const pedir = (casa, command, extra = {}) => ow.decidir({
   evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, permission_mode: 'default', ...extra },
-  escapes: [], arbol: ARBOL, pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+  // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  escapes: [], arbol: ARBOL, pid: 201, casa, ahora: AHORA, plataforma: 'darwin', delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
   tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null,
 });
 
