@@ -37,14 +37,17 @@ const SIN_GIT_BASH = 'esta máquina no tiene Git Bash: instalá Git para Windows
 // el prefijo `\builtin` que la extensión le pone al bloque propio de la consola: lo agrega su entrada de la tabla
 const BUILTIN = '(?:\\\\builtin )?';
 const UNALIAS = "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*";
+// el tramo con que una sesión sin foto vuelve a su carpeta de trabajo si el arranque de la consola la cambió, tal cual
+const VUELTA_A_LA_CARPETA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
 
 /**
  * Una entrada por forma medida. `lugar` dice dónde va su pieza en la línea:
  * - `arranque`: cómo empieza lo que corre la consola (la foto del ambiente, o `-l` con el bloque propio); si hay más de
  *   uno, la línea empieza con cualquiera;
  * - `prefijo`: una palabra que la forma suma delante del bloque propio de la consola (`b` en `piezas`);
+ * - `tras-el-l`: un tramo opcional entre `-l` y el bloque propio, en una sesión sin foto (`vuelta` en `piezas`);
  * - `antes-del-eval`: un bloque opcional justo antes del `eval`.
- * `piezas(ctx)` devuelve la expresión de su lugar (`ctx`: `{ casa, msys, temp, guardia, b }`), o null si en esta
+ * `piezas(ctx)` devuelve la expresión de su lugar (`ctx`: `{ casa, msys, temp, guardia, b, vuelta }`), o null si en esta
  * máquina no se puede armar (el bloque de `rm` sin poder leer la carpeta de la herramienta). Una entrada con `medida:
  * false` no suma nada: dice qué no se midió y por qué.
  */
@@ -61,7 +64,13 @@ const FORMAS_DE_CONSOLA = Object.freeze([
     id: 'mac-sin-foto', sistema: 'mac', version: '2.1.312', medidaEl: '2026-11-03', lugar: 'arranque',
     que: 'una sesión que arrancó sin foto del ambiente: `-c -l` y el bloque propio de la consola en su lugar',
     ejemplo: "/bin/zsh -c -l setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-9890-cwd",
-    piezas: ({ b }) => `-l ${b}(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && `,
+    piezas: ({ b, vuelta = '' }) => `-l ${vuelta}${b}(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && `,
+  },
+  {
+    id: 'mac-sin-foto-vuelta', sistema: 'mac', version: '2.1.354', medidaEl: '2026-12-22', lugar: 'tras-el-l',
+    que: 'una sesión sin foto del ambiente: entre `-l` y el bloque propio de la consola, el tramo que vuelve a la carpeta de trabajo si el arranque de la consola la cambió; con foto no va',
+    ejemplo: `/bin/zsh -c -l ${VUELTA_A_LA_CARPETA}\\builtin setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL NO_BRACE_CCL NO_MAGIC_EQUAL_SUBST NO_RC_QUOTES NO_EQUALS 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-9890-cwd`,
+    piezas: () => escRe(VUELTA_A_LA_CARPETA),
   },
   {
     id: 'mac-builtin', sistema: 'mac', version: '2.1.323', medidaEl: '2026-11-13', lugar: 'prefijo',
@@ -101,9 +110,10 @@ const FORMAS_DE_CONSOLA = Object.freeze([
 function piezasDe(sistema, ctx, formas) {
   const delSistema = formas.filter((f) => f.sistema === sistema && f.medida !== false && typeof f.piezas === 'function');
   const b = delSistema.some((f) => f.lugar === 'prefijo') ? BUILTIN : '';
-  const con = { ...ctx, b };
-  const de = (lugar) => delSistema.filter((f) => f.lugar === lugar).map((f) => f.piezas(con)).filter((p) => typeof p === 'string');
-  return { arranques: de('arranque'), antesDelEval: de('antes-del-eval') };
+  const de = (lugar, con) => delSistema.filter((f) => f.lugar === lugar).map((f) => f.piezas(con)).filter((p) => typeof p === 'string');
+  const tramos = de('tras-el-l', { ...ctx, b });
+  const con = { ...ctx, b, vuelta: tramos.length ? `(?:${tramos.join('|')})?` : '' };
+  return { arranques: de('arranque', con), antesDelEval: de('antes-del-eval', con) };
 }
 
 /**

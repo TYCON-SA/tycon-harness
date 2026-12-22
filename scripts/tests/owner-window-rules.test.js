@@ -167,11 +167,12 @@ test('T11b ReglasDeConsola_DevuelvenUnaDeTres @story-10.35 @ac-11', () => {
 test('T11c FormasDeConsola_ExpresionIgualALaDeAntes @story-10.35 @ac-8', () => {
   // la expresión de antes de la mudanza, tal como estaba en desenvolver y consolaBashDeWindows (owner-window.js)
   const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const viejaMac = (casa, guardia) => '^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
+  // `vuelta`: el tramo opcional entre `-l` y el bloque propio de la sesión sin foto, el único que la tabla suma después
+  const viejaMac = (casa, guardia, vuelta = '') => '^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
     + '/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && '
     + '(?:(?:\\\\builtin )?setopt(?: [A-Z_]+)+ 2>/dev/null \\|\\| true && )?'
     + '(?:(?:\\\\builtin )?shopt -u extglob 2>/dev/null \\|\\| true && )?'
-    + '|-l (?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
+    + '|-l ' + (vuelta ? `(?:${escRe(vuelta)})?` : '') + '(?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
     + "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*"
     + (guardia === null ? '' : '(?:\\{ \\{ \\\\builtin test -x ' + guardia + '(?<guardia>[0-9a-f]{8,64})/rm && PATH="/bin:\\$\\{PATH-\\}" ' + guardia + '\\k<guardia>/rm -f >/dev/null'
     + ' && \\\\builtin test -x /bin/sh && \\\\builtin export PATH=' + guardia + '\\k<guardia>"\\$\\{PATH:\\+:\\$PATH\\}" && \\\\builtin shopt -s checkhash; \\} 2>/dev/null \\|\\| :; \\} && )?')
@@ -187,8 +188,15 @@ test('T11c FormasDeConsola_ExpresionIgualALaDeAntes @story-10.35 @ac-8', () => {
   };
   const casa = '/Users/un usuario.x';
   const guardia = `${escRe(`${casa}/.claude`)}/rm-guard/`;
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia }).source, new RegExp(viejaMac(casa, guardia)).source);
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }).source, new RegExp(viejaMac(casa, null)).source);
+  // sin la entrada del tramo de vuelta, la expresión es letra por letra la de antes
+  const antes = R.FORMAS_DE_CONSOLA.filter((f) => f.id !== 'mac-sin-foto-vuelta');
+  assert.strictEqual(antes.length, R.FORMAS_DE_CONSOLA.length - 1, 'la tabla tiene la entrada del tramo de vuelta');
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia }, antes).source, new RegExp(viejaMac(casa, guardia)).source);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }, antes).source, new RegExp(viejaMac(casa, null)).source);
+  // con la tabla entera, la única diferencia es ese tramo, escrito acá entero: otro tramo, o uno cambiado, da rojo
+  const VUELTA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia }).source, new RegExp(viejaMac(casa, guardia, VUELTA)).source);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }).source, new RegExp(viejaMac(casa, null, VUELTA)).source);
   for (const c of ['C:\\Users\\dev', 'D:\\Usuarios\\otra.persona']) assert.strictEqual(R.expresionDe('windows', { casa: c }).source, new RegExp(viejaWin(c)).source, c);
 });
 
