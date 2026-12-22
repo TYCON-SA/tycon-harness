@@ -11,12 +11,17 @@
  *
  * stable-data: las horas de la corrida son fijas; ninguna se compara con el reloj.
  */
-const test = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+// En Windows una ruta va con `/` dentro del texto de un comando (bash lee cada `\` como un escape), y se compara
+// sin mirar la forma en que se escribió
+const RAIZ = path.join(__dirname, '..', '..', '..', '..');
+const { shellPath: S } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const { hasPath, samePath, slashPath, slashText } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 
 const SCRIPTS = path.join(__dirname, '..');
 // Sin arnés instalado (la HOME vacía del agente nocturno) packs.default no se puede leer y, con paquetes instalados en
@@ -294,8 +299,10 @@ const PUSHES = [...COMMITS.map(aPush), `git push origin ${RAMA}`, 'git push -u o
 const PEDIDOS = ['gh pr create --fill', 'gh -R acme/x pr merge 3', 'az repos pr create --title x', 'gh.exe pr create --fill', 'env gh pr merge 3',
   "bash -c 'az repos pr create --title x'", 'AZ.cmd repos pr create --title x', 'out=$(gh pr create --fill)',
   'gh pr -R acme/x create --fill', 'gh pr --repo acme/x merge 5', 'gh pr --repo=acme/x merge 5'];
-const con = (cmd, a) => cmd.replace(/\{a\}/g, a);
+const con = (cmd, a) => cmd.replace(/\{a\}/g, () => S(a));
 // la forma que se corre desde otra carpeta: el repo lo nombra el comando
+const conEspacio = (p) => (/\s/.test(p) ? `"${p}"` : p);
+const programaDeGit = (a, nombre) => conEspacio(`${S(sh(a, '--exec-path'))}/${nombre}`);
 const desdeOtra = (forma) => /-C |--git-dir|--work-tree|cd \{a\}|GIT_DIR=/.test(forma);
 
 // T1 Commit_CadaForma_SeLee
@@ -331,12 +338,12 @@ test('Commit_CadaForma_SeLee (T1) @story-8.151 @ac-1', async (t) => {
   // desde la carpeta de la corrida: la variable sin exportar (o exportada en un subshell, o en otro shell) no cambia el
   // repo, `--work-tree` sin `--git-dir` tampoco, la forma con guion de git corre el mismo commit, y el alias del shell
   const vacia = tmp(t, 'freno-vacia-');
-  for (const cmd of [`GIT_DIR=${otro}/.git; git commit -m x`, `(export GIT_DIR=${otro}/.git); git commit -m x`,
-    `bash -c 'export GIT_DIR=${otro}/.git'; git commit -m x`, `git --work-tree=${vacia} commit -m x`, `GIT_WORK_TREE=${vacia} git commit -m x`,
-    `${sh(a, '--exec-path')}/git-commit -m x`, 'git-commit -m x', "gcam 'x'"]) {
+  for (const cmd of [`GIT_DIR=${S(otro)}/.git; git commit -m x`, `(export GIT_DIR=${S(otro)}/.git); git commit -m x`,
+    `bash -c 'export GIT_DIR=${S(otro)}/.git'; git commit -m x`, `git --work-tree=${S(vacia)} commit -m x`, `GIT_WORK_TREE=${S(vacia)} git commit -m x`,
+    `${programaDeGit(a, 'git-commit')} -m x`, 'git-commit -m x', "gcam 'x'"]) {
     const cs = brake().comandosQueGuardan(cmd, a, h);
     const raiz = (d) => { try { return require(path.join(SCRIPTS, 'lib', 'save-ok.js')).raizDe(d); } catch (_) { return null; } };
-    assert.ok(cs.some((c) => c.tipo === 'commit' && raiz(c.dir) === a), `«${cmd}» es un commit del repo de la corrida: ${JSON.stringify(cs)}`);
+    assert.ok(cs.some((c) => c.tipo === 'commit' && samePath(raiz(c.dir), a)), `«${cmd}» es un commit del repo de la corrida: ${JSON.stringify(cs)}`);
     assert.strictEqual(brake().decidir({ command: cmd, cwd: a, sid: SID, home: h }), null, `«${cmd}» no pregunta`);
   }
 });
@@ -355,7 +362,7 @@ test('Pregunta_PushYPedidos (T2) @story-8.151 @ac-2', async (t) => {
   abrir(h, preparada(a));
   const COMPARTIDOS = new Set([`git push origin ${RAMA} main`, 'git push --all origin', 'echo . | xargs -n 1 git push', 'echo main | xargs git push origin']);
   // el alias del shell, el alias propio de `gh pr create`, la forma con guion de git, y la rama que agrega `xargs`
-  const formas = [...PUSHES, ...PEDIDOS, 'git sube', 'gp', 'gpo HEAD', 'subir HEAD', 'gh pr new --fill', `${sh(a, '--exec-path')}/git-push`,
+  const formas = [...PUSHES, ...PEDIDOS, 'git sube', 'gp', 'gpo HEAD', 'subir HEAD', 'gh pr new --fill', programaDeGit(a, 'git-push'),
     'echo main | xargs git push origin'];
   const rs = await ganchos(h, formas.map((forma) => [con(forma, a), { cwd: desdeOtra(forma) ? otro : a }]));
   for (const [i, forma] of formas.entries()) {
@@ -375,8 +382,8 @@ test('Pregunta_PushYPedidos (T2) @story-8.151 @ac-2', async (t) => {
   fs.mkdirSync(path.join(a, MARCA));
   abrir(h, preparada(a));
   const conMarca = [`git push https://u:${MARCA}@example.com/x.git main`, `gh pr create --title t --body "${MARCA}"`,
-    `git commit -m "${MARCA}"`, `az repos pr create --title ${MARCA}`, `$G push ${MARCA}`, `git -C ${a}/${MARCA} commit -m x`,
-    `cd ${a}/${MARCA} && git push origin main`, `git push origin ${MARCA}`, `git push origin HEAD:${MARCA}`];
+    `git commit -m "${MARCA}"`, `az repos pr create --title ${MARCA}`, `$G push ${MARCA}`, `git -C ${S(a)}/${MARCA} commit -m x`,
+    `cd ${S(a)}/${MARCA} && git push origin main`, `git push origin ${MARCA}`, `git push origin HEAD:${MARCA}`];
   for (const r of await ganchos(h, conMarca.map((cmd) => [cmd, { cwd: a }]))) {
     assert.ok(!(r.stdout + r.stderr).includes(MARCA), `el texto no repite el comando: ${r.stdout}${r.stderr}`);
   }
@@ -447,7 +454,7 @@ test('Freno_RepoAjeno_Pasa_PedidoPregunta (T5) @story-8.151 @ac-5', (t) => {
   assert.strictEqual(brake().decidir({ command: 'git commit -m x', cwd: ajeno, sid: SID, home: h }), null, 'el commit en otro repo pasa');
   assert.strictEqual(brake().decidir({ command: 'git push', cwd: ajeno, sid: SID, home: h }), null, 'el push en otro repo pasa');
   // también cuando el comando entra al otro repo desde el de la corrida: después del cd, git corre allá
-  for (const cmd of [`cd ${ajeno} && git commit -m x`, `(cd ${ajeno} && git commit -m x)`, `cd ${ajeno}; git push`]) {
+  for (const cmd of [`cd ${S(ajeno)} && git commit -m x`, `(cd ${S(ajeno)} && git commit -m x)`, `cd ${S(ajeno)}; git push`]) {
     assert.strictEqual(brake().decidir({ command: cmd, cwd: a, sid: SID, home: h }), null, `«${cmd}» pasa`);
   }
   // el pedido se juzga contra toda la corrida: sin preparar frena, preparado pregunta
@@ -795,8 +802,8 @@ test('T22 SaveBrake_MasArchivosQueElCupo_NoGuarda @story-8.181 @ac-11', (t) => {
   const r = guardar(d, h);
   assert.ok(r && r.texto, JSON.stringify(r));
   assert.match(r.texto, elTope);
-  assert.match(r.texto, /src\/a0\.js/, 'nombra los archivos contados');
-  assert.match(r.texto, /src\/a8\.js/);
+  assert.match(slashText(r.texto), /src\/a0\.js/, 'nombra los archivos contados');
+  assert.match(slashText(r.texto), /src\/a8\.js/);
   assert.ok(r.texto.indexOf('historia') < r.texto.indexOf('click'), 'la historia primero, el click después');
   assert.doesNotMatch(r.texto, /cupo mayor/);
 });
@@ -1059,7 +1066,7 @@ test('SaveBrake_OtroPasoAntesDeEmpujar_CuentaLoSinSeguir @story-8.181 @ac-11', (
   for (const command of ['git add -A && git merge --continue && git push', 'bash -c "git add -A && git commit -m x && git push"', 'sh -c "git add -A; git push"', 'eval "git add -A && git push"']) {
     assert.match(texto(command), elTope, command);
   }
-  for (const command of ['git push', 'git push origin HEAD 2>&1', 'git push -u origin x && gh pr create --fill', `cd ${d} && git push origin x`]) {
+  for (const command of ['git push', 'git push origin HEAD 2>&1', 'git push -u origin x && gh pr create --fill', `cd ${S(d)} && git push origin x`]) {
     assert.doesNotMatch(texto(command), elTope, command);
   }
 });
@@ -1073,11 +1080,11 @@ test('SaveBrake_ComandoQueNoSeLee_SeMideDondeCorre @story-8.181 @ac-11', (t) => 
   assert.match((brake().decidir({ command: 'eval "$CMD"', cwd: d, sid: SID, home: h }) || {}).texto || '', elTope);
   // el lector ubica mal estos `cd`: el guardado corre en la rama de la sesión, y se mide
   const fuera = tmp(t, 'fuera-');
-  for (const command of [`pushd ${fuera} && popd && git push origin x`, `false && cd ${fuera}; git commit -m x`, `cd ${fuera} && gh pr create --repo o/r --head x --title t`]) {
+  for (const command of [`pushd ${S(fuera)} && popd && git push origin x`, `false && cd ${S(fuera)}; git commit -m x`, `cd ${S(fuera)} && gh pr create --repo o/r --head x --title t`]) {
     assert.match((brake().decidir({ command, cwd: d, sid: SID, home: h }) || {}).texto || '', elTope, command);
   }
   // un guardado de verdad en otra carpeta, con un `cd` que el lector asegura, ya no cobra la rama de la sesión (8.190)
-  const r = brake().decidir({ command: `cd ${fuera} && git init -q && git add -A && git commit -m x`, cwd: d, sid: SID, home: h });
+  const r = brake().decidir({ command: `cd ${S(fuera)} && git init -q && git add -A && git commit -m x`, cwd: d, sid: SID, home: h });
   // guarda: no frena (desde la 8.242 el commit del carril tampoco pregunta)
   assert.ok(!(r && r.texto), JSON.stringify(r));
 });
@@ -1223,7 +1230,7 @@ test('SaveBrake_RamaGrande_NoLlenaElRegistro @story-8.181 @ac-11', (t) => {
   carril(h, { maxFiles: 8 });
   const r = guardar(d, h);
   assert.match(r.texto, /y 10 más/);
-  assert.strictEqual((r.texto.match(/src\/a\d+\.js/g) || []).length, 50);
+  assert.strictEqual((slashText(r.texto).match(/src\/a\d+\.js/g) || []).length, 50);
   const renglon = fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.archivos);
   assert.strictEqual(renglon.archivos.length, 50);
 });
@@ -1497,7 +1504,7 @@ test('8.242-EmpujeRamaDeTrabajo_CambioDespuesDePreparar_Frena (T4) @story-8.242 
   const d = decide(h, `git push origin ${RAMA}`, a);
   assert.ok(d && d.texto, JSON.stringify(d));
   assert.match(d.texto, CAMBIO);
-  assert.ok(d.texto.includes(a), 'nombra el repo');
+  assert.ok(hasPath(d.texto, a), 'nombra el repo');
   assert.match(d.texto, /complete-step prepare-commit/);
   const r = gancho(h, `git push origin ${RAMA}`, { cwd: a });
   assert.strictEqual(r.status, 2, r.stderr);
@@ -1621,7 +1628,7 @@ test('8.242-Pedido_CodigoCambiado_Frena (T8) @story-8.242 @ac-4', (t) => {
     const d = decide(h, 'gh pr create --fill', a);
     assert.ok(d && d.texto, JSON.stringify(d));
     assert.match(d.texto, CAMBIO);
-    assert.ok(d.texto.includes(a));
+    assert.ok(hasPath(d.texto, a), d.texto);
   }
 });
 
@@ -1647,7 +1654,7 @@ test('8.242-Pedido_FotoQueNoSeMide_Frena (T9) @story-8.242 @ac-7', (t) => {
   abrir(h, preparada(a, { prepareCommitHuellas: require(SO_LIB).huellas([a]), fileEvents: [{ path: path.join(b, 'cambio.js'), ts: ANTES, code: true }] }));
   const d = decide(h, 'gh pr create --fill', a);
   assert.ok(d && d.texto, JSON.stringify(d));
-  assert.ok(d.texto.includes(b), d.texto);
+  assert.ok(hasPath(d.texto, b), d.texto);
   assert.match(d.texto, /no está en la foto/);
 });
 
@@ -1861,11 +1868,11 @@ test('8.242-Perfil_Coordinadora_PideElOk (T22) @story-8.242 @ac-15', (t) => {
   // lo que se escribe fuera de todo repo (el mensaje del commit, un registro) no es código, y el papeleo tampoco lo es
   // cuando la carpeta llega por un enlace
   const fuera = tmp(t, 'freno-fuera-');
-  for (const cmd of [`printf msg > ${fuera}/msg.txt && git commit -F ${fuera}/msg.txt`, `npm run build > ${fuera}/b.log; git commit -am x`]) {
+  for (const cmd of [`printf msg > ${S(fuera)}/msg.txt && git commit -F ${S(fuera)}/msg.txt`, `npm run build > ${S(fuera)}/b.log; git commit -am x`]) {
     assert.strictEqual(decideCon(h, cmd, b, arnes), null, `«${cmd}»`);
   }
   const enlace = path.join(tmp(t, 'freno-enlace-'), 'repo');
-  fs.symlinkSync(b, enlace);
+  fs.symlinkSync(b, enlace, process.platform === 'win32' ? 'junction' : undefined);
   assert.strictEqual(decideCon(h, 'echo y > specs/story-9.99.md && git commit -am x', enlace, arnes), null, 'el papeleo, por el enlace');
   // el marcador que no se lee: el ok vive ahí, así que el commit no guarda
   fs.writeFileSync(marcadorPath(h), '{ esto no es json');
@@ -2140,17 +2147,17 @@ test('SaveBrake_Chdir_Sigue_YFallaDeGitVaAFallas @story-8.282 @ac-15 @ac-16', (t
   const b = tmp(t, 'freno-chdir-');
   const leer = (command) => brake().leerComando(command, a, 0, [], h);
   for (const mueve of ['chdir', 'cd']) {
-    const r = leer(`${mueve} ${b} && git commit -m x`);
-    assert.deepStrictEqual(r.cs.filter((c) => c.tipo === 'commit').map((c) => c.dir), [b], mueve);
+    const r = leer(`${mueve} ${S(b)} && git commit -m x`);
+    assert.deepStrictEqual(r.cs.filter((c) => c.tipo === 'commit').map((c) => slashPath(c.dir)), [slashPath(b)], mueve);
     assert.strictEqual(r.segura, true, mueve);
     assert.deepStrictEqual(r.dudas, [], mueve);
   }
   // en un subshell: el guardado en `b`, la carpeta no asegurada (como antes)
-  const sub = leer(`(chdir ${b} && git commit -m x)`);
-  assert.deepStrictEqual(sub.cs.filter((c) => c.tipo === 'commit').map((c) => c.dir), [b]);
+  const sub = leer(`(chdir ${S(b)} && git commit -m x)`);
+  assert.deepStrictEqual(sub.cs.filter((c) => c.tipo === 'commit').map((c) => slashPath(c.dir)), [slashPath(b)]);
   assert.strictEqual(sub.segura, false);
   // un programa que cambia de carpeta por su cuenta y guarda: opaco, y la duda dicha
-  const nodo = leer(`node -e "process.chdir('${b}'); require('child_process').execSync('git commit -m x')"`);
+  const nodo = leer(`node -e "process.chdir('${S(b)}'); require('child_process').execSync('git commit -m x')"`);
   assert.ok(nodo.cs.some((c) => c.opaco), JSON.stringify(nodo.cs));
   assert.ok(nodo.dudas.length > 0, JSON.stringify(nodo));
   // el mismo programa sin cambiar de carpeta: opaco, como antes, y sin duda
@@ -2776,7 +2783,7 @@ test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) =
   mezclar('origin/main', 'module.exports = "resuelto";\n');
   const otroComando = brake().decidir({ command: `git revert --no-edit HEAD~1 && git push origin ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((otroComando || {}).texto || '', /NO SALE/, 'un revert antes del empuje');
-  const aUnaDireccion = brake().decidir({ command: `git push ${sh(d, 'remote', 'get-url', 'origin')} ${RAMA}`, cwd: d, sid: SID, home: h });
+  const aUnaDireccion = brake().decidir({ command: `git push ${S(sh(d, 'remote', 'get-url', 'origin'))} ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((aUnaDireccion || {}).texto || '', /NO SALE/, 'un empuje a una dirección');
   volver();
   // una rama que nunca se empujó, con la mezcla
