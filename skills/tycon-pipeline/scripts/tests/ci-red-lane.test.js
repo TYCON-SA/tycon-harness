@@ -371,9 +371,9 @@ test('CiRedLane_Push_RelaunchesWait_ClosesOnGreen (T21) @story-8.322 @ac-17 @ac-
   // y de verdad: el arreglo abierto de la sesión queda cerrado
   fs.mkdirSync(path.join(m.state, 'adhoc'), { recursive: true });
   fs.writeFileSync(path.join(m.state, 'adhoc', 's1.json'), JSON.stringify({ reason: 'saca defaultSettings del manifiesto', ciRojo: r.ciRojo }));
-  const antes = process.env.HOME;
-  process.env.HOME = m.home;
-  try { assert.strictEqual(espera.cerrarArreglo('s1'), true); } finally { process.env.HOME = antes; }
+  // la casa de juguete en HOME y USERPROFILE: el guion que lanza cerrarArreglo, en Windows, la saca de USERPROFILE
+  const { conCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
+  conCarpetaPersonal(m.home, () => assert.strictEqual(espera.cerrarArreglo('s1'), true));
   assert.ok(!fs.existsSync(path.join(m.state, 'adhoc', 's1.json')), 'el arreglo quedó abierto');
   // ci-wait sin el arreglo abierto no lanza nada
   const w = spawnSync(process.execPath, [MARKER, 'adhoc', 'ci-wait'], { cwd: m.repo, encoding: 'utf8', env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: 's1' } });
