@@ -28,6 +28,7 @@ const SIG = require('../lib/signatures.js');
 
 const SCRIPTS_PIPE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts');
 const MARKER = path.join(SCRIPTS_PIPE, 'marker.js');
+const { shellPath } = require('./lib/shell-path.js');
 const GUIONES = {
   'marker.js': MARKER,
   'pipeline.js': path.join(SCRIPTS_PIPE, 'pipeline.js'),
@@ -215,7 +216,7 @@ const arbolDelGuion = (casa, cmd) => [...BASE, herramienta,
 const { APPROVERS } = require(path.join(__dirname, '..', 'lib', 'approver.js'));
 const pedir = (casa, cmd, ahora) => ow.decidir({
   evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-  escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+  escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
   clasificar: () => null, comprobar: () => null, aprobador: () => APPROVERS.maintainers,
 });
 
@@ -355,11 +356,13 @@ test('EveryFileSignature_WindowFormUnblocks (T5) @story-8.165 @ac-4 @ac-9', (t) 
     const casa = casaNueva(t);
     assert.notStrictEqual(escribir(casa, 'ses-a'), true, `${firma}: antes de firmar, frena`);
     const forma = ow.comoSeFirma(firma, archivo);
-    const cmd = forma.replace(/^node "[^"]*"/, `node ${MARKER}`);
+    // el guion dentro del texto del comando: en Windows, con `/` (lib/shell-path.js); el árbol es de Mac
+    const cmd = forma.replace(/^node "[^"]*"/, `node ${shellPath(MARKER)}`);
     const ahora = Date.now();
     const r = pedir(casa, cmd, ahora);
     assert.strictEqual(r.decision, 'ask', `${cmd}: ${r.texto}`);
-    const e = ow.exigir({ firma: `escape:${firma}`, argv: argvDe(forma), pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora, propia: 'ses-a' });
+    const argv = [shellPath(MARKER), ...argvDe(forma).slice(1)];
+    const e = ow.exigir({ firma: `escape:${firma}`, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), plataforma: 'darwin', casa, ahora, propia: 'ses-a' });
     assert.strictEqual(e.codigo, 0, `${firma}: la ventana firma igual que hoy (${e.motivo})`);
     ow.firmarArchivo({ firma, via: e.via, sesion: 'ses-a', archivo, casa, ahora });
     assert.strictEqual(escribir(casa, 'ses-a'), true, `${firma}: con la firma de la ventana, pasa`);

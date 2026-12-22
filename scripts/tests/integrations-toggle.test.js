@@ -29,6 +29,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const INT = require(path.join(ROOT, 'scripts', 'lib', 'integrations.js'));
 const AH = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+// la ruta como la escribe un instalador en un comando de gancho: en Windows, `C:/…`
+const { slashPath } = require('./lib/path-forms.js');
 const LIST = path.join(ROOT, 'scripts', 'setup', 'hooks-list.json');
 const INTS = path.join(ROOT, 'integrations');
 const OBSERVE = '@int:instincts/scripts/instinct-observe.js';
@@ -109,7 +111,7 @@ test('T56 Instincts_FromManifest_SameHooksOnAndOff @story-7.40 @ac-24', () => {
 
 test('T57 Instincts_UpgradeFromToday_NoDeadPaths @story-7.40 @ac-25', () => {
   const list = AH.loadList(LIST, { integrationsDir: INTS });
-  const old = path.join(os.tmpdir(), 'acme-casa', '.claude', 'tycon-harness', 'scripts', 'hooks');
+  const old = slashPath(path.join(os.tmpdir(), 'acme-casa', '.claude', 'tycon-harness', 'scripts', 'hooks'));
   const today = () => ({ hooks: {
     PostToolUse: [{ matcher: '', hooks: [{ type: 'command', command: `node "${old}/instinct-observe.js"`, async: true }, { type: 'command', command: `bash "${old}/instinct-observe.sh"` }] }],
     SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: `node "${old}/instincts-notice.js"` }] }],

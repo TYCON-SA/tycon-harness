@@ -17,6 +17,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el shell la da como /tmp/… o /c/… y node como C:\…
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 // la ruta le llega al shell por el ambiente, no por la línea de comando que arma
@@ -24,6 +26,19 @@ const SH = path.join(ROOT, 'scripts', 'lib', 'state-dir.sh');
 const HOME_JS = path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js');
 const LOOSE_JS = path.join(ROOT, 'scripts', 'lib', 'loose-logs.js');
 const CLAUDE = '.' + 'claude';
+const NATIVE_PATH_SH = path.join(__dirname, 'lib', 'native-path.sh');
+
+/** Las rutas que dio el shell, en la forma que lee node: en Windows, cada una por native_path (cygpath); fuera, igual. */
+function nativeLines(lines) {
+  if (process.platform !== 'win32') return lines;
+  const r = spawnSync('bash', ['-c', '. "$NATIVE_PATH_SH" && for p in "$@"; do native_path "$p"; done', '_', ...lines],
+    { env: { ...process.env, NATIVE_PATH_SH }, encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, `native_path salió ${r.status}: ${r.stderr}`);
+  return r.stdout.replace(/\n$/, '').split('\n');
+}
+
+/** ¿Las dos listas nombran las mismas carpetas, una por una? */
+const sameLines = (a, b) => a.length === b.length && a.every((p, i) => samePath(p, b[i]));
 
 function cleanEnv(home, tyconHome) {
   const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home });
@@ -37,7 +52,7 @@ function fromShell(home, tyconHome, cwd) {
   const r = spawnSync('bash', ['-c', '. "$STATE_DIR_SH" && tycon_state_dir && printf "\\n" && tycon_logs_dir'],
     { env: { ...cleanEnv(home, tyconHome), STATE_DIR_SH: SH }, cwd, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `state-dir.sh salió ${r.status}: ${r.stderr}`);
-  return r.stdout.split('\n');
+  return nativeLines(r.stdout.split('\n'));
 }
 
 /** Lo que dice JS, en un Node aparte con el HOME del laboratorio. */
@@ -137,8 +152,8 @@ test('T1 Paridad_ShellYTyconHome @story-8.150 @ac-1 — state-dir.sh y tycon-hom
       const th = c.tyconHome(h);
       const sh = fromShell(h, th, h);
       const js = fromNode(h, th, h);
-      assert.deepStrictEqual(sh, js, `${c.name}: shell ${JSON.stringify(sh)} · JS ${JSON.stringify(js)}`);
-      assert.deepStrictEqual(sh, c.want(h), `${c.name}: esperaba ${JSON.stringify(c.want(h))}, dieron ${JSON.stringify(sh)}`);
+      assert.ok(sameLines(sh, js), `${c.name}: shell ${JSON.stringify(sh)} · JS ${JSON.stringify(js)}`);
+      assert.ok(sameLines(sh, c.want(h)), `${c.name}: esperaba ${JSON.stringify(c.want(h))}, dieron ${JSON.stringify(sh)}`);
     } finally {
       fs.rmSync(h, { recursive: true, force: true });
     }
@@ -156,8 +171,9 @@ test('T3 Paridad_CarpetaDeClaudeYSkills @story-8.24 — state-dir.sh y tycon-hom
       const code = 'const TH = require(process.argv[1]); process.stdout.write(TH.claudeDir() + "\\n" + TH.installedSkillsDir());';
       const n = spawnSync(process.execPath, ['-e', code, HOME_JS], { env: cleanEnv(h), cwd: h, encoding: 'utf8' });
       assert.strictEqual(n.status, 0, `node salió ${n.status}: ${n.stderr}`);
-      assert.deepStrictEqual(r.stdout.split('\n'), n.stdout.split('\n'), `casa propia=${conCasaPropia}: shell ${JSON.stringify(r.stdout)} · JS ${JSON.stringify(n.stdout)}`);
-      assert.deepStrictEqual(r.stdout.split('\n'), [path.join(h, CLAUDE), path.join(h, CLAUDE, 'agent-skills')]);
+      const fromSh = nativeLines(r.stdout.split('\n'));
+      assert.ok(sameLines(fromSh, n.stdout.split('\n')), `casa propia=${conCasaPropia}: shell ${JSON.stringify(fromSh)} · JS ${JSON.stringify(n.stdout)}`);
+      assert.ok(sameLines(fromSh, [path.join(h, CLAUDE), path.join(h, CLAUDE, 'agent-skills')]), `casa propia=${conCasaPropia}: shell ${JSON.stringify(fromSh)}`);
     } finally {
       fs.rmSync(h, { recursive: true, force: true });
     }
