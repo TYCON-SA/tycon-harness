@@ -618,6 +618,9 @@ test('T22 RedireccionDeVerdadEnElFor_SigueFrenando', () => {
     'git log --grep="fix echo " > specs/story-9.1-x.md "--format=%s"',
     // un «echo» que es parte de un texto $'…' con su comilla escapada
     `: $'a\\'b;echo ' > specs/story-9.1-x.md ' '`,
+    // la salida del echo la corre otro: eval, un shell por tubo
+    'eval $(echo "echo x > specs/story-9.1-x.md")',
+    'echo "echo x > specs/story-9.1-x.md" | sh',
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });
@@ -635,4 +638,12 @@ test('T23 OpcionDePowerShell_NoEsUnArchivo', () => {
   assert.ok(destinos('Get-Date | Out-File -Append notas.md').includes('notas.md'), 'el archivo después de la opción');
   assert.ok(destinos('Set-Content -Force -Path notas.md -Value x').includes('notas.md'), 'con -Path después de otra opción');
   assert.ok(destinos("Add-Content 'notas.md' x").includes('notas.md'), 'sin opciones, como siempre');
+  // una opción con valor: la ruta va después del valor
+  assert.ok(destinos('Set-Content -Encoding utf8 notas.md').includes('notas.md'), 'después de -Encoding utf8');
+  assert.ok(destinos('Set-Content -Value x -Path notas.md').includes('notas.md'), 'después de -Value x');
+  // con el freno entero, la historia sigue frenando
+  const e = escena();
+  for (const c of ['Set-Content -Encoding utf8 specs/story-9.1-x.md', 'Set-Content -Value x -Path specs/story-9.1-x.md']) {
+    assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+  }
 });

@@ -159,17 +159,34 @@ function posicionesAfuera(s) {
 
 /**
  * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
- * (`echo "$p => $d"`), no una redirección. Sólo el que corre como comando (al principio de un tramo, afuera de comillas);
- * los `<` y `>` de afuera de las comillas quedan como están.
+ * (`echo "$p => $d"`), no una redirección. Sólo el que corre como comando (al principio de un tramo, afuera de comillas y
+ * de paréntesis) y cuya salida no va a otro programa (`|`); los `<` y `>` de afuera de las comillas quedan como están.
  */
 function sinMayoresDeEcho(cmd) {
   const s = String(cmd);
   const fuera = posicionesAfuera(s);
-  // con un heredoc, comillas invertidas, un comentario o un `$(` entre comillas, el texto no se lee entero: queda como está
+  // con un heredoc, comillas invertidas, un comentario, un `$(` entre comillas, un `eval`, un `alias` o una función, el
+  // texto puede correr como comando: queda como está
   const dudoso = (m) => (m[0].startsWith('$') ? !fuera[m.index] : fuera[m.index + m[1].length]);
-  if (/<<|`/.test(s) || [...s.matchAll(/(^|\s)#|\$\(/g)].some(dudoso)) return s;
-  return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length]
+  if (/<<|`|\b(?:eval|alias|function)\b|\(\s*\)/.test(s) || [...s.matchAll(/(^|\s)#|\$\(/g)].some(dudoso)) return s;
+  const adentro = (pos) => { let d = 0; for (let i = 0; i < pos; i++) if (fuera[i]) d += s[i] === '(' ? 1 : s[i] === ')' ? -1 : 0; return d > 0; };
+  return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length] && !adentro(en + antes.length)
+    && !/^[ \t]*\|(?!\|)/.test(s.slice(en + m.length))
     ? antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')) : m));
+}
+
+/**
+ * Las palabras de Set-Content, Out-File y Add-Content que no son opciones, hasta el fin de la instrucción: la ruta puede
+ * ir después de una opción con valor (`-Encoding utf8 notas.md`), y el valor cuenta también. Con `soloVariables`, sólo
+ * las que empiezan con `$` o `(`.
+ */
+function rutasDePowerShell(texto, soloVariables) {
+  const palabra = soloVariables ? /(?:^|\s)()([$(][^\s'"]*)/g : /(?:^|\s)(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/g;
+  const out = [];
+  for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b([^\n;|&]*)/gi)) {
+    for (const w of p[1].matchAll(palabra)) out.push(w[2]);
+  }
+  return out;
 }
 
 // los programas que pueden ir en el renglón de un `sed` que sólo imprime: leen y no escriben
@@ -213,4 +230,4 @@ function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
   return out.length ? out : null;
 }
 
-module.exports = { paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI };
+module.exports = { paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI, rutasDePowerShell };

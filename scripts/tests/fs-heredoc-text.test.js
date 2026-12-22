@@ -101,6 +101,11 @@ const MUST_PASS = [
     'Remove-Item / -Recurse no se corre nunca',
     'FIN',
   )],
+  ['el mensaje de un git commit por --file -, con <<- y el cierre después de un tabulador', lines(
+    "git commit --file - <<-'EOF'",
+    '\tdel / al final queda la raíz',
+    '\tEOF',
+  )],
 ];
 
 const MUST_BLOCK = [
@@ -193,6 +198,12 @@ const MUST_BLOCK = [
     'fix: x',
     'EOF',
   ), 'FS-C3'],
+  ['un borrado real después del mensaje de un git tag', lines(
+    "git tag -a v1 -F - <<'EOF'",
+    'v1',
+    'EOF',
+    'rm -rf /',
+  ), 'FS-C2'],
   ['un git commit que toma el mensaje de un archivo: el heredoc va a otro lado', lines(
     "git commit -F msg.txt <<'EOF' | sh",
     'rm -rf /',
