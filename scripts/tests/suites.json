@@ -3316,8 +3316,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/prod-guard-false-stops.test.js",
+      "ruta": "tests/prod-guard-false-stops.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p4.test.js",
       "requiere": []
     },
     {
