@@ -1456,7 +1456,7 @@ function mensajeCarpetaSinSeguir(d, via) {
 
 /** El nombre sugiere story cuando no hay contenido legible (cp / mv / tee desde un pipe). */
 function nameSuggestsStory(abs) {
-  const s = String(abs || '').replace(/\\/g, '/');
+  const s = require('./path-resolver.js').slashPath(abs);
   return /(^|\/)story[-_.][^/]*\.md$/i.test(s) || /\/stories\/[^/]+\.md$/i.test(s);
 }
 
@@ -1482,7 +1482,7 @@ function anotarBorradosDeLaStory({ stateDir, sessionId, marker, rutas, via }) {
   if (soloDecidir) return;
   const archivo = path.join(stateDir, 'active', `${String(sessionId || '_nosession').replace(/[/\\]/g, '_')}.json`);
   try {
-    const m = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    const m = require('./path-resolver.js').nativeRecord(JSON.parse(fs.readFileSync(archivo, 'utf8')));
     const ts = new Date().toISOString();
     m.filesTouched = Array.isArray(m.filesTouched) ? m.filesTouched : [];
     m.fileEvents = Array.isArray(m.fileEvents) ? m.fileEvents : [];

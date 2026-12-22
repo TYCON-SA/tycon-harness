@@ -57,7 +57,7 @@ const ES_DE_UNA_CARPETA = new RegExp(`(?:^|/)\\.tycon/(${ALTERNATIVAS})(?:\\.jso
 // una ruta sin resolver que nombra la carpeta, con o sin el `.tycon/` delante
 const NOMBRA_SIN_RESOLVER = new RegExp(`(?:^|[\\\\/'"])(?:\\.tycon[\\\\/]+)?(${ALTERNATIVAS})(?:\\.jsonl)?(?:[\\\\/'"]|$)`, 'i');
 
-const norm = (p) => String(p || '').replace(/\\/g, '/');
+const norm = (p) => require('./path-resolver.js').slashPath(p);
 // ¿está en el disco? PowerShell toma la barra invertida como separador en cualquier sistema (pwsh en Mac y Linux
 // también): fuera de Windows, `.tycon\exemptions` se mira además con la barra común
 const existe = (p) => fs.existsSync(p) || (process.platform !== 'win32' && String(p).includes('\\') && fs.existsSync(norm(p)));
