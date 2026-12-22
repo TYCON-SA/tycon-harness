@@ -33,16 +33,16 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'finished-open.js');
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-// la foto de la mirada anterior: cuánto vale, desde cuándo no hace falta otra, y el tope de la mirada de fondo
-const FOTO = 'finished-open-notice.json';
+// la foto, el intento y el candado de la vuelta de fondo: la pieza común de los avisos lentos del arranque
+const SNAP = require(path.join(ROOT, 'scripts', 'lib', 'startup-snapshot.js'));
+const NOMBRE = 'finished-open-notice';
+// cuánto vale la foto, desde cuándo no hace falta otra, y el tope de la mirada de fondo
 const FOTO_VIGENTE_MS = 3 * 3600 * 1000;
 const FOTO_RECIENTE_MS = 60 * 1000;
 const TOPE_DE_FONDO_MS = 30 * 1000;
-// cuándo se lanzó la última vuelta de fondo: si pasaron 2 minutos y la foto no es más nueva, la vuelta no entregó
-const INTENTO = 'finished-open-notice.attempt';
+// si pasaron 2 minutos desde el último intento y la foto no es más nueva, la vuelta no entregó
 const SIN_ENTREGAR_MS = 2 * 60 * 1000;
 // una vuelta de fondo a la vez: el candado de un proceso que ya no vive, o de más de 5 minutos, se toma
-const CANDADO = 'finished-open-notice.lock';
 const CANDADO_VENCE_MS = 5 * 60 * 1000;
 
 async function main({ env = process.env, home = os.homedir(), write = (t) => process.stdout.write(t), topeMs, deuda = true } = {}) {
@@ -101,27 +101,18 @@ async function mirar(opciones) {
  * de fondo que se lanzó después de ella pasó los 2 minutos sin renovarla (una vuelta que falla no deja la foto vieja).
  */
 function fotoVigente(stateDir, ahora) {
-  let f;
-  try { f = JSON.parse(fs.readFileSync(path.join(stateDir, FOTO), 'utf8')); } catch { return null; }
-  if (!f || typeof f.salida !== 'string' || !Number.isFinite(f.ts)) return null;
+  const f = SNAP.leerFoto(stateDir, NOMBRE);
+  if (!f || typeof f.salida !== 'string') return null;
   const edad = ahora - f.ts;
   if (edad < 0 || edad > FOTO_VIGENTE_MS) return null;
-  let intento = null;
-  try { intento = JSON.parse(fs.readFileSync(path.join(stateDir, INTENTO), 'utf8')).ts; } catch { intento = null; }
+  const intento = SNAP.ultimoIntento(stateDir, NOMBRE);
   const pendiente = Number.isFinite(intento) && intento > f.ts;
   if (pendiente && ahora - intento > SIN_ENTREGAR_MS) return null;
   return { ...f, pendiente };
 }
 
-/** Deja la foto de una vez (un archivo aparte y un cambio de nombre): quien la lee nunca ve una a medias. */
-function guardarFoto(stateDir, salida) {
-  try {
-    fs.mkdirSync(stateDir, { recursive: true });
-    const tmp = path.join(stateDir, `${FOTO}.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, ts: Date.now(), salida }));
-    fs.renameSync(tmp, path.join(stateDir, FOTO));
-  } catch { /* sin foto, el próximo arranque mira en línea */ }
-}
+/** Deja la foto de una vez: sin foto, el próximo arranque mira en línea. */
+const guardarFoto = (stateDir, salida) => SNAP.guardarFoto(stateDir, NOMBRE, { salida });
 
 const edadDicha = (ms) => (ms < 90 * 60 * 1000 ? `${Math.max(1, Math.round(ms / 60000))} min` : `${Math.round(ms / 3600000)} h`);
 
@@ -147,44 +138,9 @@ async function arranque({ env = process.env, home = os.homedir(), write = (t) =>
   avisarDeuda({ env, home, write });
 }
 
-function lanzarDeFondo(stateDir) {
-  try {
-    fs.writeFileSync(path.join(stateDir, INTENTO), JSON.stringify({ ts: Date.now() }));
-    const { spawn } = require('child_process');
-    // desde la carpeta del estado: en Windows, una carpeta de trabajo tomada no se deja borrar mientras dura la vuelta
-    const hijo = spawn(process.execPath, [__filename, '--background'], { cwd: stateDir, detached: true, stdio: 'ignore', windowsHide: true });
-    hijo.on('error', () => { /* sin la vuelta de fondo, la foto envejece y un arranque mira en línea */ });
-    hijo.unref();
-  } catch { /* idem */ }
-}
-
-/**
- * El candado de la vuelta de fondo: true si lo tomó. Se toma el de un proceso muerto o uno de más de 5 minutos; uno sin
- * pid y reciente es de otro que lo está creando, y no se toca.
- */
-function tomarCandado(stateDir) {
-  const ruta = path.join(stateDir, CANDADO);
-  for (let intento = 0; intento < 2; intento++) {
-    try {
-      fs.mkdirSync(stateDir, { recursive: true });
-      fs.writeFileSync(ruta, String(process.pid), { flag: 'wx' });
-      return true;
-    } catch (e) {
-      if (e.code !== 'EEXIST') return false;
-      let vivo = false;
-      try {
-        const texto = fs.readFileSync(ruta, 'utf8').trim();
-        const pid = Number(texto);
-        const reciente = Date.now() - fs.statSync(ruta).mtimeMs < CANDADO_VENCE_MS;
-        if (reciente && !/^[0-9]+$/.test(texto)) vivo = true;
-        else if (reciente && Number.isInteger(pid) && pid > 0) { try { process.kill(pid, 0); vivo = true; } catch (k) { vivo = k.code === 'EPERM'; } }
-      } catch { vivo = false; }
-      if (vivo) return false;
-      try { fs.rmSync(ruta, { force: true }); } catch { return false; }
-    }
-  }
-  return false;
-}
+// desde la carpeta del estado: en Windows, una carpeta de trabajo tomada no se deja borrar mientras dura la vuelta
+const lanzarDeFondo = (stateDir) => SNAP.lanzarDeFondo(stateDir, NOMBRE, __filename);
+const tomarCandado = (stateDir) => SNAP.tomarCandado(stateDir, NOMBRE, CANDADO_VENCE_MS);
 
 /** La vuelta de fondo: mira con el tope largo y deja la foto. Nunca escribe en la consola. */
 async function deFondo({ env = process.env, home = os.homedir() } = {}) {
@@ -195,12 +151,7 @@ async function deFondo({ env = process.env, home = os.homedir() } = {}) {
 }
 
 /** Suelta el candado sólo si es el propio: si venció y lo tomó otro, es de ese otro. */
-function soltarCandado(stateDir) {
-  try {
-    const ruta = path.join(stateDir, CANDADO);
-    if (fs.readFileSync(ruta, 'utf8').trim() === String(process.pid)) fs.rmSync(ruta, { force: true });
-  } catch { /* vence a los 5 minutos */ }
-}
+const soltarCandado = (stateDir) => SNAP.soltarCandado(stateDir, NOMBRE);
 
 if (require.main === module) {
   const correr = process.argv.includes('--background') ? deFondo : arranque;

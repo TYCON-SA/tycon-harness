@@ -26,6 +26,17 @@
  *     viva), este hook lo hereda sin tocarse.
  *   · Throttle 24h. La consulta toca sqlite y descomprime chunks; en cada arranque sería un peaje
  *     por nada, y un aviso que aparece siempre se lee como ruido.
+ *   · El arranque NO la espera (T-2068: tardaba de 13 a 58 s, y la sesión esperaba). Dice lo que vio la
+ *     revisión anterior, con su fecha, y cuando toca la lanza de fondo (`--background`): el resultado sale
+ *     en un arranque siguiente. La foto, el intento y el candado son los de scripts/lib/startup-snapshot.js,
+ *     la misma pieza que usa el aviso de lo terminado sin cerrar. Lo que se avisaba se sigue avisando:
+ *       - los problemas de una revisión completa salen UNA vez (como antes, una por día);
+ *       - lo que NO se pudo verificar sale en CADA arranque, hasta que una revisión verifique todo;
+ *       - sin verificar, se reintenta como mucho una vez por hora (antes, en cada arranque y esperándola);
+ *       - dos arranques a la vez no corren dos revisiones: la de fondo toma un candado;
+ *       - la primera vez, sin foto, el arranque no espera: lo dice el arranque siguiente;
+ *       - una revisión que falló se dice con su motivo, y una lanzada que no terminó, también.
+ *     `--force` la corre en línea, como siempre, y también sin scripts/lib/ al lado (el gancho suelto).
  *   · Silencio total en verde. Sólo habla cuando hay algo que hacer.
  *   · Fail-open absoluto: cualquier excepción → exit 0 mudo. Un hook de arranque NUNCA puede
  *     romper el arranque.
@@ -34,7 +45,7 @@
  * de que engram se actualizó solo», abajo). No tiene throttle ni lo apaga TYCON_ENGRAM_DRIFT.
  *
  * Opt-out (de la revisión diaria): TYCON_ENGRAM_DRIFT=0
- * Forzar (ignora el throttle): --force
+ * Forzar (ignora el throttle y corre en línea): --force
  */
 
 'use strict';
@@ -57,6 +68,8 @@ const homeLib = (() => { const lib = path.join(__dirname, '..', 'setup', 'harnes
 const placeOf = (h) => (homeLib ? homeLib.placePath(h) : path.join(path.dirname(stateDirOf(h)), 'tycon-harness'));
 const harnessCommand = (r) => homeCommand(`${path.relative(os.homedir(), placeOf(os.homedir())).split(path.sep).join('/')}/${r}`);
 if (process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
+// la vuelta de fondo que lanza el arranque: no tiene consola, y lo que diga sólo va a la foto
+const DE_FONDO = process.argv.includes('--background');
 
 // ── Lo que falta después de que engram se actualizó solo ────────────────────────────────────────────────────────
 // La actualización automática (scripts/hooks/engram-auto-upgrade.js) deja en engram-auto-upgrade.json, en la carpeta
@@ -137,7 +150,7 @@ function autoUpgradeNotice() {
     } catch (_) { try { fs.rmSync(tmpFile, { force: true }); } catch (__) { /* queda el temporal */ } }
   } catch (_) { /* nunca frena el arranque */ }
 }
-autoUpgradeNotice();
+if (!DE_FONDO) autoUpgradeNotice();
 
 if (process.env.TYCON_ENGRAM_DRIFT === '0') process.exit(0);
 
@@ -149,8 +162,8 @@ try {
   const cfg = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
   if (typeof cfg.integracionParaHook === 'function') {
     const e = cfg.integracionParaHook('engram', { interruptor: 'TYCON_ENGRAM_DRIFT' });   // =1 manda sobre la llave apagada
-    if (!e.ok) { console.log(e.aviso); process.exit(0); }
-    if (!e.prendida) { console.log(`${e.apagada} — la revisión diaria de la memoria no corre`); process.exit(0); }
+    if (!e.ok) { if (!DE_FONDO) console.log(e.aviso); process.exit(0); }
+    if (!e.prendida) { if (!DE_FONDO) console.log(`${e.apagada} — la revisión diaria de la memoria no corre`); process.exit(0); }
   }
 } catch (e) {
   // sin la lib al lado: como hoy. Otro error del lector se dice y se sigue (un hook no frena ni calla).
@@ -178,9 +191,11 @@ function sellar() {
   } catch { /* no poder sellar no es motivo para no avisar */ }
 }
 
-try {
-  if (!vencido()) process.exit(0);
-
+/** La revisión: `{ salida, sinVerificar }`. `salida` es el texto del aviso ('' en verde); `sinVerificar`, si algo no corrió. */
+function revisar() {
+  let salida = '';
+  const decir = (t) => { salida += `${t}\n`; };
+  try {
   const audit = require(path.join(__dirname, '..', 'lib', 'harness-audit.js'));
   const problemas = [];
   // 🔴 Lo que NO se pudo verificar se rastrea aparte y BLOQUEA el sello del día.
@@ -345,27 +360,97 @@ try {
     problemas.push(
       'Hay chequeos que NO pudieron correr — esto NO es "está todo bien", es "no sé":\n' +
       sinVerificar.map((x) => `       · ${x}`).join('\n') + '\n' +
-      '     Por eso NO se sella el día: se vuelve a intentar en el próximo arranque.');
+      '     Por eso NO se sella el día: se vuelve a intentar, como mucho una vez por hora.');
   }
 
-  // Sólo se sella si se pudo verificar todo. Si algo quedó sin correr, el día no se consume:
-  // volver a intentar mañana sería tarde, y peor: parecería verde.
-  if (!sinVerificar.length) sellar();
-
-  if (!problemas.length) process.exit(0);
-
-  console.log('🧠 memoria de engram — revisión diaria:');
-  problemas.forEach((p, i) => console.log(`  ${i + 1}. ${p}`));
-  console.log(`  Detalle y score: ${harnessCommand('scripts/lib/harness-audit.js')} --verbose`);
-  console.log('  Silenciar: TYCON_ENGRAM_DRIFT=0');
-} catch (e) {
+  // Sólo se sella si se pudo verificar todo (lo hace quien la llama). Si algo quedó sin correr, el día no se
+  // consume: volver a intentar mañana sería tarde, y peor: parecería verde.
+  if (problemas.length) {
+    decir('🧠 memoria de engram — revisión diaria:');
+    problemas.forEach((p, i) => decir(`  ${i + 1}. ${p}`));
+    decir(`  Detalle y score: ${harnessCommand('scripts/lib/harness-audit.js')} --verbose`);
+    decir('  Silenciar: TYCON_ENGRAM_DRIFT=0');
+  }
+  return { salida, sinVerificar: sinVerificar.length > 0 };
+  } catch (e) {
   // Fail-open absoluto — ver cabecera. Con UNA excepción que se dice: la configuración del
   // arnés rota (~/.tycon/config.json o el perfil) no se lee como «todo bien» ni como «sin repos»: se avisa en
   // CADA arranque, sin sello, y esta revisión no corre. Nunca sale ≠ 0 por esto.
   if (e && e.name === 'ConfigError') {
-    try { console.log(require(path.join(__dirname, '..', 'lib', 'tycon-config.js')).avisoParaHook(e.errores)); }
-    catch { console.log(String(e.message || e)); }
-    console.log('  (la revisión diaria de la memoria no corrió por eso)');
+    try { decir(require(path.join(__dirname, '..', 'lib', 'tycon-config.js')).avisoParaHook(e.errores)); }
+    catch { decir(String(e.message || e)); }
+    decir('  (la revisión diaria de la memoria no corrió por eso)');
+  } else if (!(e && e.code === 'MODULE_NOT_FOUND')) {
+    // otro error tampoco es «todo bien»: se dice, para que la foto no lo guarde como un silencio. Una pieza que falta
+    // es el gancho suelto (el banco lo copia sin scripts/lib/): ahí calla, como siempre
+    decir(`🧠 memoria de engram: la revisión diaria falló (${String((e && e.message) || e).split('\n')[0].slice(0, 160)}); se reintenta dentro de una hora.`);
+  }
+  // un error no sella
+  return { salida, sinVerificar: true };
   }
 }
+
+// ── El arranque no espera la revisión (T-2068) ──────────────────────────────────────────────────────────────────
+// La pieza de la foto vive en scripts/lib/; sin ella al lado (el gancho suelto), la revisión corre en línea como antes.
+const SNAP = (() => { const lib = path.join(__dirname, '..', 'lib', 'startup-snapshot.js'); return fs.existsSync(lib) ? require(lib) : null; })();
+const NOMBRE = 'engram-drift-notice';
+// sin verificar, o con una vuelta lanzada que no entregó, se reintenta como mucho una vez por hora
+const REINTENTO_MS = 60 * 60 * 1000;
+// la revisión tarda de segundos a un minuto: un candado de más de 10 minutos es de una vuelta que murió, y una vuelta
+// lanzada hace más de 10 minutos que no dejó su foto no entregó
+const CANDADO_VENCE_MS = 10 * 60 * 1000;
+const SIN_ENTREGAR_MS = 10 * 60 * 1000;
+
+const fechaDe = (ms) => { const d = new Date(ms); const dos = (n) => String(n).padStart(2, '0'); return `${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}`; };
+
+/** En línea: la revisión, el sello si verificó todo, y su aviso. Con --force o sin la pieza de la foto. */
+function enLinea() {
+  const r = revisar();
+  if (!r.sinVerificar) sellar();
+  if (r.salida) process.stdout.write(r.salida);
+  // con la pieza, la foto queda al día: un «no sé» viejo no se repite después de un --force que verificó todo
+  if (SNAP) SNAP.guardarFoto(path.dirname(STAMP), NOMBRE, { salida: r.salida, sinVerificar: r.sinVerificar, dicha: true });
+}
+
+/** La vuelta de fondo: una a la vez; deja la foto (y el sello, si verificó todo). Nunca escribe en la consola. */
+function deFondo() {
+  const stateDir = path.dirname(STAMP);
+  if (!SNAP.tomarCandado(stateDir, NOMBRE, CANDADO_VENCE_MS)) return;
+  try {
+    const r = revisar();
+    if (SNAP.guardarFoto(stateDir, NOMBRE, { salida: r.salida, sinVerificar: r.sinVerificar, dicha: false }) && !r.sinVerificar) sellar();
+  } finally { SNAP.soltarCandado(stateDir, NOMBRE); }
+}
+
+/** El arranque: dice la foto que corresponde y, si toca, lanza la revisión de fondo. No la espera. */
+function arranque() {
+  const stateDir = path.dirname(STAMP);
+  const ahora = Date.now();
+  const foto = SNAP.leerFoto(stateDir, NOMBRE);
+  const salida = foto && typeof foto.salida === 'string' ? foto.salida : '';
+  // lo no verificado, en cada arranque; los problemas de una revisión completa, una vez
+  if (salida && (foto.sinVerificar || !foto.dicha)) {
+    process.stdout.write(`ℹ️ memoria de engram: lo de abajo es lo que vio la revisión del ${fechaDe(foto.ts)}; la revisión corre de fondo y lo nuevo sale en un arranque siguiente.\n${salida}`);
+    // se marca dicha sólo la foto que se dijo: si una vuelta de fondo dejó otra en el medio, ésa no se pisa
+    const ahoraEnDisco = SNAP.leerFoto(stateDir, NOMBRE);
+    if (!foto.sinVerificar && ahoraEnDisco && ahoraEnDisco.ts === foto.ts) SNAP.guardarFoto(stateDir, NOMBRE, { ...foto, dicha: true });
+  }
+  // toca: venció el día, y lo que no verificó o no entregó se reintenta como mucho una vez por hora
+  const intento = SNAP.ultimoIntento(stateDir, NOMBRE);
+  const sinEntregar = intento !== null && intento > (foto ? foto.ts : 0);
+  // una vuelta lanzada que no dejó su foto no se calla: la revisión no está corriendo, aunque nada lo diga
+  if (sinEntregar && ahora - intento > SIN_ENTREGAR_MS) {
+    process.stdout.write(`⚠ memoria de engram: la revisión diaria que se lanzó de fondo el ${fechaDe(intento)} no terminó; se reintenta como mucho una vez por hora (en línea, con --force del gancho scripts/hooks/engram-drift-notice.js).\n`);
+  }
+  const toca = vencido()
+    && (!foto || !foto.sinVerificar || ahora - foto.ts >= REINTENTO_MS || foto.ts > ahora)
+    && (!sinEntregar || ahora - intento >= REINTENTO_MS || intento > ahora);
+  if (toca) SNAP.lanzarDeFondo(stateDir, NOMBRE, __filename);
+}
+
+try {
+  if (DE_FONDO) { if (SNAP) deFondo(); }
+  else if (FORCE || !SNAP) { if (vencido()) enLinea(); }
+  else arranque();
+} catch (_) { /* nunca rompe el arranque */ }
 process.exit(0);
