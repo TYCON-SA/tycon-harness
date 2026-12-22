@@ -312,6 +312,7 @@
 /scripts/lib/state-dir.sh @TYCON-SA/harness-owners
 /scripts/lib/stop-cap.js @TYCON-SA/harness-owners
 /scripts/lib/story-move.js @TYCON-SA/harness-owners
+/scripts/lib/suite-home-follow.js @TYCON-SA/harness-owners
 /scripts/lib/suspension.js @TYCON-SA/harness-owners
 /scripts/lib/tar-reader.js @TYCON-SA/harness-owners
 /scripts/lib/tasks-watch.js @TYCON-SA/harness-owners
@@ -594,6 +595,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-script-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-scripts.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-sed-script.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-shell-test.js @TYCON-SA/harness-owners

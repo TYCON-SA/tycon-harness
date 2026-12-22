@@ -67,9 +67,11 @@ const pedirFirma = (lab) => `node ${MARKER} runtime-waiver ${lab.story} --acs 1`
 // del arnés según el estado de git del clon
 function puertaBash(lab, command) {
   const { inHarnessCopy } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'harness-copy.js'));
+  const { slashText } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'path-forms.js'));
   return spawnSync('node', [inHarnessCopy(path.join(SCRIPTS, 'on-bash-write-gate.js'))], {
     cwd: lab.repo, encoding: 'utf8', env: lab.env,
-    input: JSON.stringify({ session_id: lab.sid, tool_name: 'Bash', cwd: lab.repo, tool_input: { command: inHarnessCopy(command) } }),
+    // las rutas del comando, en Windows con `/` (lib/path-forms.js): después de inHarnessCopy, que busca la ruta con `\`
+    input: JSON.stringify({ session_id: lab.sid, tool_name: 'Bash', cwd: lab.repo, tool_input: { command: slashText(inHarnessCopy(command)) } }),
   });
 }
 function despachar(lab, file_path, content) {

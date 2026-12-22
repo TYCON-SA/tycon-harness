@@ -3322,8 +3322,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/prod-guard-false-stops.test.js",
+      "ruta": "tests/prod-guard-false-stops.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p4.test.js",
       "requiere": []
     },
     {
@@ -5195,6 +5214,12 @@
       "requiere": []
     },
     {
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/daily-control-changes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/dashboard-owner-cost.test.js",
@@ -5750,6 +5775,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/harness-state-json.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la primera historia de la máquina y la oferta de la instalación completa al cerrarla: el lector por evidencia (instalación nueva, sin corridas cerradas, sin historial podado; en la duda, no medido), la oferta una sola vez desde el cierre, el «sí», el «no», sin persona, cierres a la vez bajo un candado y el clon de skills aparte.",
       "raiz": "arnes",
       "ruta": "tests/first-story.test.js",
@@ -6274,12 +6304,6 @@
       "requiere": []
     },
     {
-      "__nota": "las sondas de Cursor (scripts/tools/cursor-probes.js): con un Cursor de mentira, la forma de la evidencia, el cuelgue y el error, y que de ~/.cursor/projects sólo se borre lo de la carpeta temporal. Todo en el temporal: nunca toca el Cursor real.",
-      "raiz": "arnes",
-      "ruta": "tests/cursor-probes.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "el informe del aplicador no le manda a un juez viejo hooks con prefijos que no entiende (TYCON_REPORT_HOOK_PREFIXES); el lector y la salud de la 2026.10.20.52 (de git) aceptan el informe nuevo; el arranque corre la salud si la última no la corrió esta versión.",
       "raiz": "arnes",
       "ruta": "tests/old-judge-report.test.js",
@@ -6755,12 +6779,6 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 0 (T2, T3, T5, T6, T9): scripts/tools/union-check.js, la herramienta que mira si el repo unido (el arnés con agent-skills adentro) es lo que dice ser. Dos repos de juguete sin historia común, unidos con los pasos de la unión real: todas las puntas son ancestros y una historia reescrita sale 1 (history); el árbol es la unión exacta y un archivo de más, cambiado o faltante sale 1 con su nombre (tree); las dos partes del pre-commit son los originales byte a byte y el despachador es el texto del exportador; la guía rescatada y su cita (papers); y ningún archivo en dos ramas de carril, salvo los compartidos (lanes). Y sobre la unión de verdad, con los commits de fixtures/union-commits.json: en un clon sin esa historia esa parte sale NO MEDIDA.",
-      "raiz": "arnes",
-      "ruta": "tests/union-check.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.18, tramo 0 (T4): el .gitignore del repo unido sigue versionando el registro de revisores y la evidencia de cierre. En una carpeta vacía con ese .gitignore, git add agrega review-roster.json, findings.json y dod-runtime/; lo efímero de .advisors/, cada destino de skills de terceros del manifiesto, skills-inactivas/, .codegraph/ y __pycache__/ quedan afuera; y con la línea .advisors/ de agent-skills de vuelta (la unión simple) el registro se pierde sin que git add falle. Con la historia de la unión a mano, lo mismo con los dos archivos originales.",
       "raiz": "arnes",
       "ruta": "tests/unified-ignore.test.sh",
@@ -6836,6 +6854,12 @@
       "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
       "raiz": "arnes",
       "ruta": "tests/fake-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "épica 11 (Windows): el ayudante que les saca la lectura o la escritura a un archivo o una carpeta en las pruebas (scripts/tests/lib/no-access.js) — chmod en Mac y Linux, la lista de permisos (icacls) en Windows, donde chmod no saca la lectura; frena de verdad desde node y desde el bash, y devolverla la devuelve. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/no-access.test.js",
       "requiere": []
     },
     {
@@ -7247,6 +7271,12 @@
       "__nota": "Épica 11 (rojas de Windows, causas 1 y 4): una prueba compara rutas, no textos. tests/lib/path-forms.js lleva cada forma de una ruta de Windows (C:\\, C:/, C:\\\\ de un JSON, /c/ del bash de Git, otra caja) a una sola, y native-path.sh trae sus pares de bash (slash_text, has_path). Las ramas de Windows se miden desde cualquier máquina con la plataforma como argumento, y en bash con uname y cygpath de juguete. Lanza un bash por caso.",
       "raiz": "arnes",
       "ruta": "tests/test-path-forms.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-2004 (rojas de Windows): la consola con que una prueba de Node corre un guion y un PATH sin un programa (tests/lib/real-shell.js: /bin/bash en Mac y Linux, el bash de adentro de Git en Windows), y un nombre raro que el disco admite (tests/lib/disk-names.js). Las ramas de Windows se miden desde cualquier máquina. Lanza dos bash y un git de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/real-shell-and-names.test.js",
       "requiere": []
     },
     {
@@ -7934,6 +7964,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, Node lee la carpeta personal de USERPROFILE y no de HOME: entornoDeSuite carga scripts/lib/suite-home-follow.js para que una prueba que cambia sólo HOME no lea ni escriba en la de quien corre, y anota cada vez que actúa. Imita a Windows desde cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/suite-home-follow.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",
@@ -7985,12 +8021,6 @@
       "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
       "raiz": "arnes",
       "ruta": "tests/run-report.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
-      "raiz": "arnes",
-      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {

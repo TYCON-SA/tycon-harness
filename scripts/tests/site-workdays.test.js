@@ -21,6 +21,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const SITE = path.join(ROOT, 'scripts', 'site');
 const H = require('./lib/site-harness.js');
+const NA = require('./lib/no-access.js');
 const WD = () => require(path.join(SITE, 'tabs', 'workdays.js'));
 
 const dirs = [];
@@ -174,7 +175,8 @@ test('T32 Sitio_ArchivoRaro_NoMedidoYElResto @story-8.209 @ac-20', () => {
   assert.match(WD().htmlTabla(t, 'es'), /no medido \(no se entendió el archivo\)/);
   // la carpeta de una máquina que no se puede leer: la máquina sigue en la tabla, «no se pudo leer»
   const dir = espejo({ 'maquina-a': { '2026-11-09': dia('2026-11-09') }, 'maquina-b': { '2026-11-09': dia('2026-11-09') } });
-  fs.chmodSync(path.join(dir, 'maquina-b', 'jornadas'), 0o000);
+  // sin lectura sin depender de los permisos (no-access.js): en Windows, y con root, `chmod 000` no impide leer
+  NA.sinLectura(path.join(dir, 'maquina-b', 'jornadas'));
   try {
     const j = WD().leerJornadas(dir);
     assert.ok(j.ilegibles['maquina-b']);
@@ -182,11 +184,11 @@ test('T32 Sitio_ArchivoRaro_NoMedidoYElResto @story-8.209 @ac-20', () => {
     assert.deepStrictEqual(t2.maquinas, ['maquina-a', 'maquina-b']);
     assert.strictEqual(t2.celdas['2026-11-09']['maquina-b'].estado, 'ilegible');
     assert.match(WD().htmlTabla(t2, 'es'), /no medido \(no se pudo leer\)/);
-  } finally { fs.chmodSync(path.join(dir, 'maquina-b', 'jornadas'), 0o700); }
+  } finally { NA.devolver(path.join(dir, 'maquina-b', 'jornadas')); }
   // el espejo entero ilegible se dice, no es «no llegó nada»
   const raiz = tmp('espejo-ilegible-');
-  fs.chmodSync(raiz, 0o000);
-  try { assert.ok(WD().leerJornadas(raiz).problema); } finally { fs.chmodSync(raiz, 0o700); }
+  NA.sinLectura(raiz);
+  try { assert.ok(WD().leerJornadas(raiz).problema); } finally { NA.devolver(raiz); }
   assert.deepStrictEqual(WD().leerJornadas(path.join(raiz, 'no-existe')).problema, undefined, 'que no exista no es un problema');
 });
 

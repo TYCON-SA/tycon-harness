@@ -21,7 +21,8 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.join(__dirname, '..', '..');
 const LIB = path.join(RAIZ, 'scripts', 'lib');
 const PIPELINE_LIB = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const ow = require(path.join(LIB, 'owner-window.js'));
 const oa = require(path.join(LIB, 'owner-approvals.js'));
 const cw = require(path.join(PIPELINE_LIB, 'critical-waivers.js'));
@@ -116,7 +117,8 @@ function enLaMaquina(lab, fn) {
 /** El freno de verdad sobre un comando de esta sesión, con el árbol de procesos de la prueba. */
 function frenar(lab, comando, { sesion = SES } = {}) {
   return enLaMaquina(lab, () => ow.decidir({ evento: { session_id: sesion, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: comando }, cwd: lab.carpeta },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null }));
+    // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null }));
 }
 const cuadroDe = (lab, firma, comando, sesion = SES) => enLaMaquina(lab, () => ow.cuadroPara({ firma, comando, palabras: ow.canonica(comando), destino: sesion, sesion, cwd: lab.carpeta, casa: lab.casa }));
 

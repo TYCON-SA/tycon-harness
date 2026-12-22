@@ -14,7 +14,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/base-controls-test.XXXXXX")"
 T="$(cd "${T}" && pwd -P)"
 trap 'rm -rf "${T}"' EXIT
 mkdir -p "${T}/home"
-export HOME="${T}/home"
+export HOME="${T}/home" USERPROFILE="${T}/home"   # en Windows, node lee la casa de USERPROFILE
 unset XDG_CONFIG_HOME GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
 
 TOTAL=0; FAILS=0

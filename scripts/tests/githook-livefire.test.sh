@@ -159,6 +159,10 @@ fi
 rm -rf "$T"
 
 # ── C-04 · el delegador AVISA si el hook del repo no tiene permiso de ejecución, y no frena ───
+if [ "$OSTYPE" = msys ] || [ "$OSTYPE" = cygwin ]; then
+  # Windows no tiene el permiso de ejecución: git corre el hook por su primera línea, con o sin chmod
+  echo "  ⏭   — C-04 NO MEDIDO en Windows, que no tiene permiso de ejecución"
+else
 T=$(mktemp -d); montar "$T"; chmod -x "$T/repo/.githooks/pre-commit"; ANTES=$(cuantos "$T")
 echo 'x' > "$T/repo/nota.txt"; ( cd "$T/repo" && git add nota.txt )
 RC=$(commitear "$T" "sin permiso"); DESPUES=$(cuantos "$T")
@@ -168,6 +172,7 @@ else
   mal "C-04 exit $RC, commits ${ANTES}→$DESPUES, salida sin aviso"; sed -n '1,8p' "$T/out.txt"
 fi
 rm -rf "$T"
+fi
 
 # ── C-05 · un repo SIN .githooks/ no paga nada ───────────────────────────────────────────────
 T=$(mktemp -d); montar "$T"; rm -rf "$T/repo/.githooks"; ANTES=$(cuantos "$T")
