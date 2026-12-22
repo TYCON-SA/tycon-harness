@@ -498,6 +498,8 @@ indice 'aaaa1111|t|2026-01-01T00:00:00Z'; commitear "pierde una"
 # instalado no matchearía NUNCA. Un doble que no imita al real mide un
 # mundo que no existe.
 printf '#!/bin/sh\necho "Imported 2 new chunk(s) from .engram/"\necho "  Sessions:     0"\necho "  Observations: 2"\necho "  Prompts:      0"\nexit 0\n' > "$TMP/bin/engram" && chmod +x "$TMP/bin/engram"
+# en Windows node no lanza un guion sin extensión: el doble lleva su .exe, que relee el guion en cada llamada
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin/engram" || exit 1
 reparar --apply
 [ "$RC" -eq 0 ] && printf '%s' "$(j verificado.importador)" | grep "vio los 2 chunks" >/dev/null \
   && ok "T16b con un importador presente que confirma: lo dice («vio los 2 chunks»)" \
@@ -511,7 +513,7 @@ reparar --apply
 printf '%s' "$(j verificado.importador)" | grep "🔴" >/dev/null && printf '%s' "$(j verificado.importador)" | grep "1 chunk" >/dev/null \
   && ok "T16b 🔴 si el importador ve MENOS chunks de los que hay, lo grita — no da el visto bueno" \
   || no "T16b con importador discrepante dio [$(j verificado.importador)]"
-rm -f "$TMP/bin/engram"
+rm -f "$TMP/bin/engram" "$TMP/bin/engram.exe"
 
 # ---------------------------------------------------------------- T18. Reindex_DelegaEnLaLib_MismoFormato
 raiz_falsa 18
@@ -885,6 +887,7 @@ printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
 repo_local y1aa
 mkdir -p "$TMP/bin-t5b"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = check-ignore ] && { echo "fatal: detected dubious ownership" >&2; exit 128; }; done\nexec "%s" "$@"\n' "$GITREAL" > "$TMP/bin-t5b/git"; chmod +x "$TMP/bin-t5b/git"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin-t5b/git" || exit 1   # lo lanza node: en Windows, con su .exe
 P5B="$(cd "$R" && PATH="$TMP/bin-t5b:$PATH" node -e 'const r=require(process.argv[1]).rehacerSiLocal(process.argv[2]);process.stdout.write(JSON.stringify({aplica:r.aplica,problema:r.problema||null}))' "$LIB" "$R" 2>&1)"
 printf '%s' "$P5B" | grep '"aplica":true' >/dev/null && printf '%s' "$P5B" | grep 'dubious ownership' >/dev/null \
   && ok "8.131 T5b LocalIndex_GitFails_Says: git que falla se dice como problema, no se lee como versionado" \

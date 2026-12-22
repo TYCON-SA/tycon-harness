@@ -62,7 +62,6 @@
     "scripts/tests/coordination-without-profile.test.js",
     "scripts/tests/coordination.test.js",
     "scripts/tests/cover-secrets.test.js",
-    "scripts/tests/cursor-probes.test.js",
     "scripts/tests/dashboard-metrics.test.js",
     "scripts/tests/dashboard-owner-cost.test.js",
     "scripts/tests/dashboard-runs.test.sh",
