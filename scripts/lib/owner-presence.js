@@ -136,7 +136,7 @@ function mensajeDeLaPersona({ transcript, huella, llana, desde }) {
   const r = [...rs].reverse().find(coincide);
   if (!r) return 'todavia';
   const texto = crudo(r);
-  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return 'no';
+  if (!OA.turnoDeLaPersona(r)) return 'no';
   if (enCola(r)) {
     const a = r.attachment;
     return a.origin && a.origin.kind === 'human' && a.humanTurn === true && !OA.ENVUELTO.test(texto) ? 'si' : 'no';
