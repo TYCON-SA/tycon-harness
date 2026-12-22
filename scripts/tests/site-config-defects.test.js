@@ -574,7 +574,7 @@ test('T39 Capa_Ilegible_NoFrenaUnCambioQueNoPideVersion @story-8.203 @ac-15 — 
   const raiz = tmp('capa-http-');
   const r = await crearRepoHttp({ raiz, nombre: 'perfil.git', archivos: { 'team-profile.json': PERFIL_DOC, 'team-layer.json': { requires: { harness: `>= ${ORG.RESPONSE_SINCE}` } }, 'team-repos.json': { version: 1, public: GH('harness'), profile: GH('profile'), operations: GH('ops') } }, cabecera: CAB });
   const dir = path.join(raiz, 'clon-del-sitio');
-  await require('util').promisify(execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir]);
+  await require('util').promisify(execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir], { env: require('../site/sources.js').entornoDeGit() });
   const capaArchivo = path.join(dir, 'team-layer.json');
   let emisor; let h;
   try {

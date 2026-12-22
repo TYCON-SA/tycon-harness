@@ -193,6 +193,24 @@ function dentroDe(raiz, ruta) {
 }
 
 /**
+ * El entorno de cada git que baja o pone al día un clon del sitio, y de las pruebas que clonan como él: `base` sin las
+ * variables del sitio (sus credenciales no viajan a git), sin preguntas, sin la configuración del sistema y con la del
+ * sitio, más `extra` (`[[clave, valor]]`).
+ * - `core.symlinks=false`: un enlace simbólico del repo se baja como un archivo con la ruta adentro, nunca como enlace.
+ * - `core.autocrlf=false` y `core.eol=lf`: el clon baja con los bytes de main, y la versión que el sitio calcula de cada
+ *   archivo es la de main. Git para Windows trae `autocrlf=true` en la configuración del sistema (que ya queda afuera), y
+ *   la persona puede tenerlo en la suya. Un `.gitattributes` del repo con `eol=crlf` manda igual (los de operaciones y
+ *   del perfil no lo traen). Un clon que ya bajó con CRLF no se reescribe con la bajada siguiente: cada archivo vuelve a
+ *   los bytes de main cuando cambia.
+ */
+function entornoDeGit(base = process.env, extra = []) {
+  const conf = [['core.symlinks', 'false'], ['core.autocrlf', 'false'], ['core.eol', 'lf'], ['credential.helper', ''], ...extra];
+  const env = { ...Object.fromEntries(Object.entries(base).filter(([k]) => !/^SITE_/.test(k))), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: String(conf.length) };
+  conf.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
+  return env;
+}
+
+/**
  * El clon de escritura de operaciones con la copia: un repo vacío con `origin` en `url`, donde
  * «Proponer» trae `main` fresco y arma su commit. Nunca es la carpeta de la foto. `{ dir }` o `{ motivo }`.
  */
@@ -945,15 +963,10 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
   }
 
   // 🔴 Asíncrono: un clon puede tardar minutos, y una llamada bloqueante frenaría todos los pedidos del sitio mientras.
-  // `core.symlinks=false`: un enlace simbólico del repo se baja como un archivo con la ruta adentro, nunca como enlace.
   function correrGit(args, cab, cwd, url = cfg.operationsRepo) {
     let origen = null;
     try { origen = new URL(url).origin; } catch { /* una ruta local (las pruebas): sin cabecera */ }
-    const conf = [['core.symlinks', 'false'], ['credential.helper', '']];
-    if (origen && cab) conf.push([`http.${origen}/.extraheader`, `Authorization: ${cab}`]);
-    // las variables del sitio (sus credenciales) no viajan al proceso git: no las necesita
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^SITE_/.test(k))), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: String(conf.length) };
-    conf.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
+    const env = entornoDeGit(process.env, origen && cab ? [[`http.${origen}/.extraheader`, `Authorization: ${cab}`]] : []);
     // en inglés: `estadoDeGit` reconoce la credencial, el permiso y la rama por el texto del error, que git traduce
     return spawn(git, args, { cwd, env: require('../lib/clean-git-env.js').idiomaFijo(env), timeout: 180000 });
   }
@@ -1517,4 +1530,4 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
   };
 }
 
-module.exports = { escribirAtomico, crearEscritos, oidDeTexto, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };
+module.exports = { escribirAtomico, crearEscritos, oidDeTexto, entornoDeGit, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };

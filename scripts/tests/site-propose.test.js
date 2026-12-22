@@ -119,7 +119,7 @@ async function opsPorHttp(archivos) {
   const r = await crearRepoHttp({ raiz, nombre: 'ops.git', archivos, cabecera: CAB });
   const dir = path.join(raiz, 'clon-del-sitio');
   try {
-    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir]);
+    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir], { env: require('../site/sources.js').entornoDeGit() });
   } catch (e) { await cerrarTodos(r); throw e; }
   return { r, dir };
 }
@@ -685,7 +685,7 @@ async function sitioConPlataforma({ plataforma, repo = 'operaciones', archivos, 
     r = await crearRepoHttp({ raiz, nombre: `${nombre}.git`, archivos, cabecera: CAB });
     const dir = path.join(raiz, 'clon-del-sitio');
     // git por HTTP, sin bloquear: el servidor del repo vive en este mismo proceso
-    const gitHttp = (cwd, ...a) => require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, ...a], { cwd });
+    const gitHttp = (cwd, ...a) => require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, ...a], { cwd, env: require('../site/sources.js').entornoDeGit() });
     await gitHttp(raiz, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir);
     const fuentes = repo === 'perfil'
       ? fuentesCon({ ops: clon({ 'operations.json': opsBase() }), perfil: dir })
