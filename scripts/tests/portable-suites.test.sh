@@ -741,6 +741,9 @@ function siguiente() {
       const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(casa.tmp, { tope: agotado ? 0 : LAB.topeDeEspera(process.env) }) : null;
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, e.ruta) : null;
       if (dijoEspera) console.log(dijoEspera);
+      // en Windows, los programas que recibieron HOME cambiada sin USERPROFILE (lab-home.js, `casasSeguidas`). Van debajo
+      // de su suite, con sangría y «ℹ»: windows-pr.js pasa al registro de la CI sólo esos renglones
+      const casas = LAB.casasSeguidas(casa.tmp, e.ruta).map((renglon) => `     ℹ ${renglon}`);
       // el corte de los que seguían vivos queda a la vista: en la salida de la suite y en el renglón CORTE-DE-FONDO
       if (espera && espera.cortados.length) {
         salida += `\n${dijoEspera.trim()}\n`;
@@ -873,7 +876,9 @@ function siguiente() {
         const bloqueFallas = fallas.length
           ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map(conMotivo).join('\n')}\n     el final de su salida:\n`
           : '';
-        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${bloqueFallas}${cola8}`);
+        // pegados a su renglón: windows-pr.js corta el bloque en la primera línea vacía de la salida
+        const deCasas = casas.splice(0).map((renglon) => `${renglon}\n`).join('');
+        console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${deCasas}${bloqueFallas}${cola8}`);
         avance(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})${primera}`);
         // En la CI pública, la salida ENTERA de la suite roja queda como un .log más en la carpeta que el último paso del
         // workflow imprime cuando algo sale rojo: con las últimas ocho líneas, el caso que falló quedaba afuera (las dos
@@ -882,6 +887,7 @@ function siguiente() {
           try { fs.writeFileSync(path.join(process.env.TYCON_PUBLIC_CI_OUT, `portable-${b}.log`), salida); } catch (err) { console.log(`     (no pude guardar su salida completa: ${err.code || err.message})`); }
         }
       }
+      for (const renglon of casas) console.log(renglon);
       siguiente();
     });
   }

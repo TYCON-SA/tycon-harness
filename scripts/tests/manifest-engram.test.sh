@@ -498,6 +498,8 @@ indice 'aaaa1111|t|2026-01-01T00:00:00Z'; commitear "pierde una"
 # instalado no matchearía NUNCA. Un doble que no imita al real mide un
 # mundo que no existe.
 printf '#!/bin/sh\necho "Imported 2 new chunk(s) from .engram/"\necho "  Sessions:     0"\necho "  Observations: 2"\necho "  Prompts:      0"\nexit 0\n' > "$TMP/bin/engram" && chmod +x "$TMP/bin/engram"
+# en Windows node no lanza un guion sin extensión: el doble lleva su .exe, que relee el guion en cada llamada
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin/engram" || exit 1
 reparar --apply
 [ "$RC" -eq 0 ] && printf '%s' "$(j verificado.importador)" | grep "vio los 2 chunks" >/dev/null \
   && ok "T16b con un importador presente que confirma: lo dice («vio los 2 chunks»)" \
@@ -511,7 +513,7 @@ reparar --apply
 printf '%s' "$(j verificado.importador)" | grep "🔴" >/dev/null && printf '%s' "$(j verificado.importador)" | grep "1 chunk" >/dev/null \
   && ok "T16b 🔴 si el importador ve MENOS chunks de los que hay, lo grita — no da el visto bueno" \
   || no "T16b con importador discrepante dio [$(j verificado.importador)]"
-rm -f "$TMP/bin/engram"
+rm -f "$TMP/bin/engram" "$TMP/bin/engram.exe"
 
 # ---------------------------------------------------------------- T18. Reindex_DelegaEnLaLib_MismoFormato
 raiz_falsa 18
@@ -608,12 +610,15 @@ fi
 # FIJA las dos mitades: nada escrito en el público ni en el otro clon, y el commit del clon de mantenimiento exporta.
 M39="$TMP/m39"; mkdir -p "$M39/home/.tycon" "$M39/bin"
 PUB39="$M39/public-clone"; MAINT39="$M39/maintainers-clone"
+# Las rutas que lee Node (el archivo de configuración y el texto del comando, que el gancho resuelve con node) van en la
+# forma de Windows en el bash de Git: Node no entiende la /tmp de MSYS y la carpeta no existiría.
+. "$AQUI/scripts/tests/lib/native-path.sh"
 mkdir -p "$PUB39/scripts" "$MAINT39/.engram/chunks"
 ( cd "$PUB39" && git init -q . && git checkout -q -b main && git remote add origin https://github.com/acme/acme-harness.git \
   && printf '#!/bin/sh\n' > scripts/install-tycon-hooks.sh && printf 'x\n' > a.txt && git add -A && git commit -qm "el público" )
 ( cd "$MAINT39" && git init -q . && git checkout -q -b main && git remote add origin https://dev.azure.com/acme/harness/_git/acme-harness-internal \
   && printf 'acme\n' > .engram-project && printf '{"version":1,"chunks":[]}' > .engram/manifest.json && git add -A && git commit -qm "el de mantenimiento" )
-printf '{ "paths": { "maintainers": "%s" } }\n' "$MAINT39" > "$M39/home/.tycon/config.json"
+printf '{ "paths": { "maintainers": "%s" } }\n' "$(native_path "$MAINT39")" > "$M39/home/.tycon/config.json"
 # el engram de mentira: anota DÓNDE lo corrieron y deja un trozo nuevo en la carpeta actual, como el de verdad
 cat > "$M39/bin/engram" <<'EOF_ENGRAM'
 #!/bin/sh
@@ -635,15 +640,15 @@ hook39 "$PUB39" 'git commit -m "un cambio en el público"'
   || no "Memory_NotInPublicRepo (T39): rc=$RC39 · engram corrió en [$(tr '\n' ' ' < "$M39/calls.log")] · público=[$(git -C "$PUB39" status --porcelain | tr '\n' ' ')] · mantenimiento=[$(git -C "$MAINT39" status --porcelain | tr '\n' ' ')] · $(head -c 200 "$M39/err")"
 # …tampoco cuando la sesión está parada en el de mantenimiento y el commit se hace en el público
 : > "$M39/calls.log"
-hook39 "$MAINT39" "git -C \"$PUB39\" commit -m \"desde la otra carpeta\""
+hook39 "$MAINT39" "git -C \"$(native_path "$PUB39")\" commit -m \"desde la otra carpeta\""
 [ "$RC39" -eq 0 ] && [ ! -s "$M39/calls.log" ] && [ ! -e "$PUB39/.engram" ] && [ -z "$(git -C "$MAINT39" status --porcelain)" ] \
   && ok "Memory_NotInPublicRepo (T39): …ni con la sesión parada en el clon de mantenimiento y el commit en el público" \
   || no "Memory_NotInPublicRepo (T39) desde la otra carpeta: rc=$RC39 · engram corrió en [$(tr '\n' ' ' < "$M39/calls.log")] · mantenimiento=[$(git -C "$MAINT39" status --porcelain | tr '\n' ' ')]"
 # la otra mitad: el commit hecho EN el clon de mantenimiento (con la sesión en el público) exporta ahí y lo prepara
 : > "$M39/calls.log"
 printf 'z\n' > "$MAINT39/nota.txt"; git -C "$MAINT39" add nota.txt
-hook39 "$PUB39" "cd \"$MAINT39\" && git commit -m \"la memoria viaja con este commit\""
-[ "$(cat "$M39/calls.log")" = "$(cd "$MAINT39" && pwd -P)" ] && git -C "$MAINT39" diff --cached --name-only | grep '^\.engram/chunks/nuevo-' >/dev/null \
+hook39 "$PUB39" "cd \"$(native_path "$MAINT39")\" && git commit -m \"la memoria viaja con este commit\""
+[ "$(native_path "$(cat "$M39/calls.log")")" = "$(native_path "$(cd "$MAINT39" && pwd -P)")" ] && git -C "$MAINT39" diff --cached --name-only | grep '^\.engram/chunks/nuevo-' >/dev/null \
   && [ ! -e "$PUB39/.engram" ] \
   && ok "Memory_NotInPublicRepo (T39): el commit siguiente en el clon de mantenimiento exporta ahí lo pendiente y lo deja preparado; el público sigue sin memoria" \
   || no "Memory_NotInPublicRepo (T39) la otra mitad: rc=$RC39 · engram corrió en [$(tr '\n' ' ' < "$M39/calls.log")] · preparado=[$(git -C "$MAINT39" diff --cached --name-only | tr '\n' ' ')] · $(head -c 300 "$M39/err")"
@@ -885,6 +890,7 @@ printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
 repo_local y1aa
 mkdir -p "$TMP/bin-t5b"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = check-ignore ] && { echo "fatal: detected dubious ownership" >&2; exit 128; }; done\nexec "%s" "$@"\n' "$GITREAL" > "$TMP/bin-t5b/git"; chmod +x "$TMP/bin-t5b/git"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin-t5b/git" || exit 1   # lo lanza node: en Windows, con su .exe
 P5B="$(cd "$R" && PATH="$TMP/bin-t5b:$PATH" node -e 'const r=require(process.argv[1]).rehacerSiLocal(process.argv[2]);process.stdout.write(JSON.stringify({aplica:r.aplica,problema:r.problema||null}))' "$LIB" "$R" 2>&1)"
 printf '%s' "$P5B" | grep '"aplica":true' >/dev/null && printf '%s' "$P5B" | grep 'dubious ownership' >/dev/null \
   && ok "8.131 T5b LocalIndex_GitFails_Says: git que falla se dice como problema, no se lee como versionado" \
@@ -1116,8 +1122,10 @@ nuevo_repo; chunk aaaa1111; indice 'aaaa1111'; printf '!manifest.json\n' > "$R/.
 # byte, lo escrito a un archivo. (En Linux el caño se escribe entero antes de salir: allá esto da verde igual.)
 # 🔴 En macOS, con `process.exit(main(…))` por el caño llega sólo el principio.
 nuevo_repo; chunk aaaa1111
-# shellcheck disable=SC2046  # una palabra por id, a propósito
-indice 'aaaa1111' $(node -e 'for (let i = 0; i < 4000; i++) console.log("phantom-" + String(i).padStart(6, "0") + "-0123456789abcdef0123456789abcdef")')
+# El índice se arma adentro de node, con la misma forma que `indice`: 4000 ids como argumentos pasan los 32 KB que
+# Windows deja para una línea de comandos («Argument list too long»).
+node -e 'const fs=require("fs");const e=(id)=>({id,created_by:"t",created_at:"2026-01-01T00:00:00Z",sessions:0,memories:1,prompts:0});const chunks=[e("aaaa1111")];for(let i=0;i<4000;i++)chunks.push(e("phantom-"+String(i).padStart(6,"0")+"-0123456789abcdef0123456789abcdef"));fs.writeFileSync(process.argv[1],JSON.stringify({version:1,chunks},null,2));' \
+  "$R/.engram/manifest.json"
 (cd "$R" && node "$LIB" cross --repo "$R" --json) > "$TMP/big-file.json" 2>"$TMP/err"; RCF=$?
 (cd "$R" && node "$LIB" cross --repo "$R" --json) 2>>"$TMP/err" | (sleep 1; cat) > "$TMP/big-pipe.json"; RCP=${PIPESTATUS[0]}
 BYTES_FILE="$(wc -c < "$TMP/big-file.json" | tr -d ' ')"; BYTES_PIPE="$(wc -c < "$TMP/big-pipe.json" | tr -d ' ')"

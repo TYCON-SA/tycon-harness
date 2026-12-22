@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// el comando que da la tabla lleva la ruta con `/` en Windows, como la escribe un agente
+const { shellPath } = require('./lib/shell-path.js');
 
 const WIP = path.join(__dirname, '..', 'tools', 'work-in-progress.js');
 const { buildWip, wipNow, createMemory, reviseHalfway, git: askGit, stepMedians } = require(WIP);
@@ -904,7 +906,7 @@ test('T43 TrabajoSuelto_SinTocar_PreguntaSiTermino: el viejo pregunta si termin�
   session(m, process.pid, 'adv00000-1', 'videos', { status: 'busy', statusUpdatedAt: minsBefore(1) });
   session(m, process.pid, 'adv00000-2', 'ajustes', { status: 'busy', statusUpdatedAt: minsBefore(1) });
   const by = Object.fromEntries(run(m).rows.map((x) => [x.session, x.state]));
-  assert.strictEqual(by.videos, `Trabajo suelto · sin tocar desde ${localHhmm(minsBefore(120))} · ¿terminó? cerralo desde su sesión: node ${path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js')} adhoc clear`);
+  assert.strictEqual(by.videos, `Trabajo suelto · sin tocar desde ${localHhmm(minsBefore(120))} · ¿terminó? cerralo desde su sesión: node ${shellPath(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js'))} adhoc clear`);
   assert.strictEqual(by.ajustes, `Trabajo suelto · sin tocar desde ${localHhmm(minsBefore(10))}`);
 });
 
@@ -1107,7 +1109,7 @@ test('T6 Doing_ViejaPreguntaYMuertaAbajo @story-2.49.2 @ac-4: pasada 1 h pregunt
   fs.writeFileSync(doingFile(h, 'doi00000-5'), JSON.stringify({ text: 'otra cosa vieja', at: new Date(minsBefore(30)).toISOString() }));
   const r = run(h);
   const row = r.rows.find((x) => x.session === 'Angelito');
-  assert.strictEqual(row.state, `Anotado por la sesión · sin tocar desde ${localHhmm(minsBefore(120))} · ¿terminó? borrala desde su sesión: node ${MARKER} doing clear`);
+  assert.strictEqual(row.state, `Anotado por la sesión · sin tocar desde ${localHhmm(minsBefore(120))} · ¿terminó? borrala desde su sesión: node ${shellPath(MARKER)} doing clear`);
   assert.ok(!r.rows.some((x) => x.work === 'otra cosa vieja'), r.text);
   // como el ad-hoc: antes de las 24 h dice desde cuándo se podrá borrar, y clear-orphan se niega
   assert.ok(r.halfway.some((x) => x.includes('otra cosa vieja') && x.includes(`se podrá borrar después de las ${localHhmm(minsBefore(30) + 24 * 3600000)}`)), r.text);

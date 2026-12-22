@@ -67,7 +67,7 @@ const RUTA_LISA = /^(?:~(?=\/|$))?[^$`*?[\]{}\\~]*$/;
  */
 function cdDeLaCarpeta(carpeta, desde, platform = process.platform) {
   const win = platform === 'win32';
-  const conBarras = (p) => (win ? p.split('\\').join('/') : p);
+  const conBarras = (p) => (win ? require('./path-resolver.js').slashPath(p, 'win32') : p);
   const seSigue = (p) => p !== '' && !p.startsWith('-') && RUTA_LISA.test(p) && !/['"]/.test(p);
   const entera = conBarras(String(carpeta));
   const relativa = conBarras((win ? path.win32 : path.posix).relative(String(desde), String(carpeta)));

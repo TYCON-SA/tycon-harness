@@ -43,6 +43,9 @@ const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const fuentes = require(path.join(RAIZ, 'scripts', 'lib', 'signature-sources.js'));
 const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+// una carpeta dentro de un archivo de configuración de git, como la escribe el instalador: con `/`. Git lee cada `\` del
+// valor como un escape, y `C:\Users\…` en Windows es una línea que no entiende (en Mac y Linux, la ruta tal cual)
+const { slashPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 
 // la configuración de git de la prueba: la global es un archivo propio y la del sistema no se lee
 const GLOBAL = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gitglobal-'))), 'gitconfig');
@@ -637,7 +640,7 @@ test('T12b Cuadro_MuestraTodoLoQueHace @story-8.236 @ac-2', () => {
   // la carpeta de hooks de la máquina que instala el arnés (otra no se ofrece: T19)
   const hooks = hooksInstalados(e.home);
   try {
-    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${hooks}\n\tpager = less\n`);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${slashPath(hooks)}\n\tpager = less\n`);
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
     const p = cuadro(e);
     // T-615: lo que hace, entero y tal cual, en un archivo de la ejecución; el cuadro lo resume y lo nombra en el detalle
@@ -786,10 +789,10 @@ test('T5b ConfiguracionDeLaMaquina_SeMuestraYEntraEnLaHuella @story-8.236 @ac-5'
     // la carpeta de hooks de la máquina (la que instala el arnés): se muestra, y su contenido entra en la huella. Un hook
     // cambiado ya no se ofrece (T-985, T19)
     const hooks = hooksInstalados(e.home);
-    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${hooks}\n`);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${slashPath(hooks)}\n`);
     e.reiniciar();
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'se ofrece el click');
-    assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), new RegExp(`Hooks que corren al guardar: post-commit, pre-commit, pre-push, prepare-commit-msg \\(de ${hooks.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, de la configuración de la máquina\\)`));
+    assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), new RegExp(`Hooks que corren al guardar: post-commit, pre-commit, pre-push, prepare-commit-msg \\(de ${slashPath(hooks).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, de la configuración de la máquina\\)`));
     assert.strictEqual(permitir(e, { via: 'click' }).status, 0);
     fs.appendFileSync(path.join(hooks, 'pre-commit'), '\necho otro\n');
     const otro = e.decidir('git commit -m constancia');
@@ -848,11 +851,11 @@ test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
     const ajenos = tmp('hooks-ajenos-');
     escribir(ajenos, 'pre-commit', '#!/bin/sh\nexit 0\n');
     fs.chmodSync(path.join(ajenos, 'pre-commit'), 0o755);
-    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${ajenos}\n`);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${slashPath(ajenos)}\n`);
     frenaComoHoy(e, 'git commit -m constancia', { motivo: /no es la que instala el arnés/ });
     // la del arnés, con cada hook igual al instalado: se ofrece, y se muestra
     const dir = hooksInstalados(e.home);
-    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${dir}\n`);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${slashPath(dir)}\n`);
     e.reiniciar();
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/, 'la carpeta del arnés no se ofreció');
     // un hook que el arnés no instala
@@ -901,7 +904,7 @@ test('T19 HooksDeLaMaquina_SoloLosInstaladosByteAByte @T-985', () => {
     fs.writeFileSync(GLOBAL, '');
     conHooksVersionados(e.ajeno);
     git(e.ajeno, 'config', '--unset', 'core.hooksPath');
-    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${dir}\n`);
+    fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${slashPath(dir)}\n`);
     e.reiniciar();
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
     assert.match(fa.lineasDe(leerCarril(e.state, e.sid).guardadoAjeno).join('\n'), /Hooks que corren al guardar: .*\.githooks\/pre-commit/);

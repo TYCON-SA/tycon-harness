@@ -239,6 +239,7 @@ const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, histor
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { carpetaConAlgo, guionEscribeSoloValores } = parte(() => require('./lib/bash-gate-script-values.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { registroProtegidoTocado, zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
@@ -537,7 +538,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       const escritos = g.revisado ? { rutas: [], armadosSinSaber: true } : escritosDelGuion(g);
       const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
-      const abs = [...[...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver), ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber)];
+      // cuando el destino es un valor tal cual, una carpeta con algo adentro entre los argumentos no lo es (T-1937)
+      const soloValores = escritos.armadosSinSaber && !g.revisado && guionEscribeSoloValores(g);
+      const comoDestino = (escritos.armadosSinSaber ? g.argv : []).map(resolver).filter((r) => !soloValores || !carpetaConAlgo(r));
+      const abs = [...escritos.rutas.map(resolver), ...comoDestino, ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber && (soloValores ? 'archivos' : true))];
       porNombre.push({ abs });
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {
@@ -1142,7 +1146,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (mdDraft.length) {
       const sio = require('./lib/story-skill-gate-io.js');
       const hds = heredocs(cmdDestinos);
-      const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase();
+      const sameFile = (a, b) => require('./lib/path-resolver.js').samePath(a, b);
       const resolveT = (t) => { const d = resueltos.find((x) => x.raw === t); return d ? d.abs : resolveTarget(t, cwd); };
       for (const abs of mdDraft) {
         // con varios cuerpos para el archivo (dos heredocs en un renglón, dos lecturas), frena si cualquiera frena
@@ -1159,7 +1163,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       let declares = (t) => /^---[\s\S]*?^[ \t]*story[ \t]*:/m.test(t);
       try { ({ declaresStoryIdentity: declares } = require('./lib/story-discovery.js')); } catch (e) { logHookError(e); /* fallback regex */ }
       const hds = heredocs(cmdDestinos);
-      const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase();
+      const sameFile = (a, b) => require('./lib/path-resolver.js').samePath(a, b);
       // el mismo destino que se juzgó arriba, con las variables del comando expandidas
       const resolveT = (t) => { const d = resueltos.find((x) => x.raw === t); return d ? d.abs : resolveTarget(t, cwd); };
       // Un cuerpo sin target atribuible sólo se usa si el comando escribe UN solo .md nuevo.

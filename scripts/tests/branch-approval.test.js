@@ -38,6 +38,7 @@ function mundo(repos = [AZ]) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_TREE: tree, TYCON_ADO_CMD: az, FIXAZ: fix };
   for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE|INTEGRATIONS_DIR|HARNESS_HEALTH|AZ_FAIL|AZ_GARBAGE)$|^NODE_TEST_CONTEXT$/.test(k)) delete env[k];
   return { tree, home, fix, env };

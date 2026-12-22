@@ -18,8 +18,10 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'engram-pre-commit.sh');
-const SKIP = process.platform === 'win32' ? { skip: 'los programas de mentira son guiones de sh' } : {};
 const ARCHIVOS = 120;
+// el reloj del gancho corta lo trabado con pgrep, que el bash de Git no trae: en Windows el gancho sale recién cuando
+// termina lo que espera, y las pruebas del corte no miden nada
+const SIN_CORTE = process.platform === 'win32' ? { skip: 'el reloj del gancho corta con pgrep, que el bash de Git no trae' } : {};
 
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-photo-')));
 test.after(() => fs.rmSync(BASE, { recursive: true, force: true }));
@@ -36,6 +38,8 @@ function git(cwd, ...args) {
 function programa(dir, nombre, cuerpo) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, nombre), `#!/bin/sh\n${cuerpo}\n`, { mode: 0o755 });
+  // en Windows, con su .exe (lib/fake-tool.js): el programa de mentira se lanza como el de verdad
+  require('./lib/fake-tool.js').windowsShim(path.join(dir, nombre));
 }
 /** Dónde está un programa de verdad en esta máquina. */
 const real = (nombre) => spawnSync('sh', ['-c', `command -v ${nombre}`], { encoding: 'utf8' }).stdout.trim();
@@ -77,14 +81,14 @@ function correr(nombre, { engram, env = {}, fotoTrabadaDespues = false }) {
   };
 }
 
-test('Photo_NotOneProcessPerFile · las dos fotos no lanzan un proceso por archivo', SKIP, () => {
+test('Photo_NotOneProcessPerFile · las dos fotos no lanzan un proceso por archivo', () => {
   const r = correr('lote', { engram: 'exit 0' });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.procesos >= 2, `la foto se toma antes y después: ${r.procesos} procesos`);
   assert.ok(r.procesos <= 10, `${r.procesos} procesos de cksum para dos fotos de ${ARCHIVOS} archivos: van por lote`);
 });
 
-test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que ya estaba sin preparar', SKIP, () => {
+test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que ya estaba sin preparar', () => {
   const r = correr('igual', { engram: 'printf nuevo > .engram/chunks/nuevo.jsonl.gz\nprintf "dos\\n" > ".engram/con espacio.txt"' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.preparado, ['.engram/chunks/nuevo.jsonl.gz', '.engram/con espacio.txt']);
@@ -94,7 +98,7 @@ test('Photo_SeesTheSame · prepara lo que el sync creó o cambió, y no lo que y
 //    muy cargada tardó 56 s, más que el tope entero del freno (50 s), y el commit no salía (2 de 2 intentos). Con un tope
 //    de 5 s, una exportación de 7 s es la misma cuenta (el tope es de todo el gancho: lo de antes de exportar ya gasta
 //    uno o dos segundos con la máquina cargada).
-test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termina y su trozo va en el commit', SKIP, () => {
+test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termina y su trozo va en el commit', () => {
   const r = correr('lenta', { engram: 'sleep 7\nprintf nuevo > .engram/chunks/lento.jsonl.gz', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '5' } });
   assert.equal(r.status, 0, `la exportación lenta no frena el commit (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
   assert.deepEqual(r.preparado, ['.engram/chunks/lento.jsonl.gz']);
@@ -102,7 +106,7 @@ test('Export_SlowerThanTheClock_GetsItsExtension · una exportación lenta termi
 
 // 🔴 Falla con: una prórroga sin fin. Una exportación trabada se sigue cortando, con el tope más la prórroga (3 + 9 s),
 //    y el aviso dice que lo que no terminó fue la exportación.
-test('Export_Stuck_StillCut · una exportación trabada se corta y frena, y lo dice', SKIP, () => {
+test('Export_Stuck_StillCut · una exportación trabada se corta y frena, y lo dice', SIN_CORTE, () => {
   const r = correr('trabada', { engram: 'sleep 40', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '3' } });
   assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
   assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);
@@ -111,7 +115,7 @@ test('Export_Stuck_StillCut · una exportación trabada se corta y frena, y lo d
 
 // 🔴 Falla con (revisión de Fable de T-1128): con la exportación ya terminada, una traba después (la foto, el cruce del
 //    índice) se cortaba con el aviso de que no había terminado la exportación. Ahora dice que el freno no contestó.
-test('AfterExport_Stuck_DoesNotBlameTheExport · lo que se traba después de exportar no se le atribuye a la exportación', SKIP, () => {
+test('AfterExport_Stuck_DoesNotBlameTheExport · lo que se traba después de exportar no se le atribuye a la exportación', SIN_CORTE, () => {
   const r = correr('despues', { engram: 'true', env: { TYCON_ENGRAM_HOOK_TIMEOUT_S: '3' }, fotoTrabadaDespues: true });
   assert.equal(r.status, 2, `frena (salió ${r.status} a los ${r.ms} ms)\n${r.stderr}`);
   assert.ok(r.ms < 30000, `se cortó solo, a los ${r.ms} ms`);

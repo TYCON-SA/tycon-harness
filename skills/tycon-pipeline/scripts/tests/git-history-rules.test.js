@@ -20,6 +20,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta de Windows dentro de un comando va con `/`, como la escribe un agente; en Mac y Linux queda igual
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 process.env.TYCON_PACKS_DEFAULT = 'all';
@@ -105,7 +107,7 @@ test('T1 Amend_SobreEmpujadoFrena_SinEmpujarPasa @T-551', (t) => {
   const a = HIST().amendEmpujado('git commit --amend --no-edit', { cwd: L.repo });
   assert.ok(a, 'el último commit de la rama ya está en origin: frena');
   assert.ok(a.remotas.includes(`origin/${RAMA}`), JSON.stringify(a));
-  assert.ok(HIST().amendEmpujado(`cd ${L.repo} && git commit --amend -m "otro mensaje"`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
+  assert.ok(HIST().amendEmpujado(sh`cd ${L.repo} && git commit --amend -m "otro mensaje"`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
   const r = gancho(L, 'git commit --amend --no-edit', 'bypassPermissions');
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /amend sobre un commit empujado[\s\S]*commit nuevo/);
@@ -127,7 +129,7 @@ test('T2 Merge_SobreMainSinNoFfFrena @T-551', (t) => {
   // desde otra rama, el checkout del mismo comando pone main como destino
   git(L.repo, 'switch', '-q', RAMA);
   assert.ok(HIST().mergeSinNoFf(`git checkout main && git merge -m "entra la rama" ${RAMA}`, { cwd: L.repo }), 'checkout + merge');
-  assert.ok(HIST().mergeSinNoFf(`git -C ${L.repo} switch main; git -C ${L.repo} merge ${RAMA}`, { cwd: os.tmpdir() }), 'con -C');
+  assert.ok(HIST().mergeSinNoFf(sh`git -C ${L.repo} switch main; git -C ${L.repo} merge ${RAMA}`, { cwd: os.tmpdir() }), 'con -C');
   git(L.repo, 'switch', '-q', 'main');
   const r = gancho(L, `git merge ${RAMA}`, 'bypassPermissions');
   assert.strictEqual(r.status, 2, r.stderr);
@@ -273,7 +275,7 @@ test('T3f Amend_LoQueTraeArchivosNoMueve_LoQueAvanzaSi @T-551', (t) => {
   no('git checkout main && git checkout - && git commit --amend --no-edit', '`-` vuelve a la rama del comienzo');
   si('git checkout -m main && git commit --amend --no-edit', '`-m` no lleva valor en checkout');
   si('git checkout origin/main -b nueva && git commit --amend --no-edit', 'el punto de partida antes de -b');
-  si(`git -C ${path.join(L.repo, 'sub')} checkout main && git commit --amend --no-edit`, 'otra carpeta del mismo repo');
+  si(sh`git -C ${path.join(L.repo, 'sub')} checkout main && git commit --amend --no-edit`, 'otra carpeta del mismo repo');
   si('git commit -m wip && git checkout main && git commit --amend --no-edit', 'el checkout después del commit nuevo vuelve a poner el HEAD');
   // una rama que sólo existe en el remoto: git la crea en local en la punta remota, que está empujada
   git(L.repo, 'push', '-q', 'origin', `main:refs/heads/solo-remota`);

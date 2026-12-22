@@ -26,12 +26,14 @@ const { expandirRuta, cadenaAnsiC, ASIGNACION_DE_ENV } = require('./command-vars
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 const { guionDeSedSinEfectos } = require('./bash-gate-sed-script.js');
+// un nombre que se busca en el texto de un guion, tal cual: ningún carácter suyo cuenta como parte de la expresión
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// la regla común de rutas (nativePath, samePath, isInside): se pide al usarla
+const rutas = () => require('./path-resolver.js');
 const RAIZ_DEL_ARNES = path.resolve(__dirname, '..', '..', '..', '..');
-const dentroDelArnes = (abs) => {
-  const rel = path.relative(RAIZ_DEL_ARNES, abs);
-  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-};
+// adentro del arnés, sin ser su raíz
+const dentroDelArnes = (abs) => !!rutas().relativeInside(RAIZ_DEL_ARNES, abs);
 // El archivo de un módulo que no compila al pedirlo. Un .js roto deja en la primera línea de la pila «<archivo>:<línea>»;
 // un .json, «SyntaxError: <archivo>: …». Un `JSON.parse` de datos no nombra ningún archivo.
 function archivoQueNoCompila(e) {
@@ -762,8 +764,9 @@ function igualAMainSinMemo(real, memo) {
     if (path.dirname(d) === d) break;
   }
   if (!copia) return false;
-  const rel = path.relative(copia, real).split(path.sep).join('/');
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /[\n\r]/.test(rel)) return false;
+  // con «/», como la lee git; null si está afuera, '' si es la copia misma
+  const rel = rutas().relativeInside(copia, real);
+  if (!rel || /[\n\r]/.test(rel)) return false;
   const st = fs.statSync(real);
   if (!st.isFile() || st.size > GUION_TOPE_DURO) return false;
   // sin git (una instalación, una versión bajada) el árbol entero es el arnés: se compara con el archivo de esa ruta
@@ -827,8 +830,7 @@ function igualAMainSinMemo(real, memo) {
 function isInsideReal(dir, p) {
   const installedTree = require('./installed-tree.js');
   const d = installedTree.realPath(dir) || path.resolve(dir);
-  const rel = path.relative(d, p);
-  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+  return rutas().isInside(p, d);
 }
 
 /**
@@ -932,7 +934,7 @@ function literalesDe(expr) {
  */
 function vecesAsignado(script, nombre) {
   const s = String(script || '');
-  const n = String(nombre).replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   let veces = (s.match(new RegExp(`(?<![\\w$.])${n}[ \\t]*=(?!=)`, 'gm')) || []).length;
   veces += (s.match(new RegExp(`(?<![\\w$.])${n}[ \\t]*(?:\\*\\*|\\/\\/|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^:])=(?!=)`, 'gm')) || []).length;
   // con anotación de tipo: `nombre: str = …` · `let nombre: string = …`
@@ -964,7 +966,7 @@ function leerArmado(expr, script, argv) {
   const directos = literalesDe(expr);
   if (directos) return { literales: directos };
   if (/^\$?[A-Za-z_][\w$]*$/.test(expr)) {
-    const nombre = expr.replace(/\$/g, '\\$');
+    const nombre = escRe(expr);
     // cuántas veces se le asigna algo al nombre en el script. Con una, su lado derecho; con varias `nombre = …`, todas:
     // si cada una sale de literales, se juzgan todas las rutas (un script que edita dos archivos con la misma variable);
     // un desempaquetado o un bucle entre ellas no se sabe

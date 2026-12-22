@@ -18,6 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows una ruta llega con \ (o con \\ dentro de un JSON): se sacan las carpetas en todas sus formas
+const { WIN, slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const FOTO = path.join(__dirname, 'fixtures', 'split-contract', 'marker-before.json');
@@ -305,13 +307,34 @@ function archivos(m) {
         if (!h.isFile()) continue;
         let t;
         try { t = fs.readFileSync(p, 'utf8'); } catch { t = '<ilegible>'; }
-        out[`${etiqueta}/${path.relative(base, p)}`] = t;
+        out[`${etiqueta}/${path.relative(base, p).split(path.sep).join('/')}`] = t;
       }
     }
   };
   recorrer(m.home, 'HOME');
   recorrer(m.repo, 'REPO');
   return out;
+}
+
+/**
+ * Las formas en que una carpeta aparece en un texto. En Windows: tal cual, con `/`, como la escribe el bash de Git
+ * (`/c/…`) y escapada dentro de un JSON (`\\`). Fuera de Windows, sólo tal cual.
+ */
+function rootForms(r) {
+  if (!WIN) return [r];
+  const slash = slashPath(r);
+  return [...new Set([r, slash, slash.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`), JSON.stringify(r).slice(1, -1)])];
+}
+
+/**
+ * En Windows, lo que sigue a una marca (<ARNES>\scripts\…) con `/`. Dentro de un JSON el separador es `\\`: así una
+ * comilla o un salto escapados justo después de la ruta (`\"`, `\n`) no se toman por un separador.
+ */
+function slashTails(t) {
+  if (!WIN) return t;
+  const sep = t.includes('\\\\') ? '\\\\\\\\' : '\\\\';
+  const re = new RegExp(`(<(?:RAIZ|ARNES|GUIONES|CASA)>)((?:(?:${sep}|/)[^\\s"'\`<>|*?;,\\\\/]+)+)`, 'g');
+  return t.replace(re, (_, marca, cola) => marca + cola.replace(/\\\\|\\/g, '/'));
 }
 
 /**
@@ -325,7 +348,9 @@ function normalizar(texto, m) {
   const rutas = [[m.raiz, '<RAIZ>'], [fs.realpathSync(os.tmpdir()), '<RAIZ>'], [os.tmpdir(), '<RAIZ>'], [SCRIPTS, '<GUIONES>'],
     // la raíz del arnés (sus scripts/lib, sus guías): la carpeta de la máquina no es comportamiento, ni se publica
     [path.resolve(SCRIPTS, '..', '..', '..'), '<ARNES>'], [os.homedir(), '<CASA>'], [PAQUETES_VACIOS, '<ARNES>/packs']];
-  for (const [r, marca] of rutas.sort((a, b) => b[0].length - a[0].length)) t = t.split(r).join(marca);
+  const withForms = rutas.flatMap(([r, marca]) => rootForms(r).map((f) => [f, marca]));
+  for (const [r, marca] of withForms.sort((a, b) => b[0].length - a[0].length)) t = t.split(r).join(marca);
+  t = slashTails(t);
   // el usuario de la máquina (quién anotó algo): tampoco es comportamiento
   const usuario = (() => { try { return os.userInfo().username; } catch { return ''; } })();
   if (usuario.length >= 3) t = t.replace(new RegExp(`\\b${usuario.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), '<USUARIO>');
@@ -897,7 +922,12 @@ test('T13 Install_CopiesNewModules @story-8.163 @ac-13', () => {
     const m = armar(caso);
     spawnSync(process.execPath, [path.join(scripts, 'marker.js'), 'set', JSON.stringify({ storyId: '9.1', storyPath: m.story, repoPath: m.repo })], { cwd: m.repo, env: m.env, encoding: 'utf8', timeout: 30000 });
     const r = spawnSync(process.execPath, [path.join(scripts, guion), ...args], { cwd: m.repo, env: m.env, encoding: 'utf8', timeout: 60000 });
-    const sacar = (t) => normalizar(String(t || ''), m).split(scripts).join('<GUIONES>').split(path.resolve(scripts, '..', '..', '..')).join('<ARNES>');
+    const harnessRoot = path.resolve(scripts, '..', '..', '..');
+    const sacar = (t) => {
+      let s = normalizar(String(t || ''), m);
+      for (const [r, marca] of [[scripts, '<GUIONES>'], [harnessRoot, '<ARNES>']]) for (const f of rootForms(r)) s = s.split(f).join(marca);
+      return slashTails(s);
+    };
     const out = { status: r.status, stdout: sacar(r.stdout), stderr: sacar(r.stderr) };
     fs.rmSync(m.raiz, { recursive: true, force: true });
     return out;

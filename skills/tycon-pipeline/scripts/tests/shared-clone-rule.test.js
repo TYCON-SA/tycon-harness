@@ -32,6 +32,8 @@ process.env.TYCON_PACKS_DEFAULT = 'all';
 const HOOK = path.join(SCRIPTS, 'on-pre-commit.js');
 const REGLA = () => require(path.join(SCRIPTS, 'lib', 'shared-clone-rule.js'));
 const SID = 'ses-copia-compartida';
+// una carpeta en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
+const { slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 const GIT_ENV = { GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@example.invalid',
   GIT_AUTHOR_DATE: '2026-12-06T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-06T10:00:00Z' };
 const SIN_SESION = Object.fromEntries(Object.keys(process.env)
@@ -116,8 +118,8 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   // el empuje también, con la carpeta por `cd` o por `-C`
   git(L.repo, 'commit', '-q', '-m', 'docs: la historia implementada');
   assert.strictEqual(gancho(L, 'git push -u origin wt/historia-implementada').status, 2);
-  assert.ok(REGLA().copiaCompartida(`cd ${L.repo} && git push`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
-  assert.ok(REGLA().copiaCompartida(`git -C ${L.repo} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
+  assert.ok(REGLA().copiaCompartida(`cd ${slashPath(L.repo)} && git push`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
+  assert.ok(REGLA().copiaCompartida(`git -C ${slashPath(L.repo)} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
   assert.match(r.stderr, /stash push -u -m[\s\S]*switch[\s\S]*worktree add[\s\S]*stash apply/, "los pasos, en orden");
   assert.match(r.stderr, /ejecución del pipeline abierta[\s\S]*coordinadora/);
   assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
@@ -238,7 +240,7 @@ test('T3 CopiaPropia_WorktreeYRepoSinWorktreesPasan @T-606', (t) => {
   const L = lab(t);
   commitear(L.wt, 'nuevo.js', 'x\n', 'trabajo en el worktree');
   for (const [cmd, cwd] of [['git commit --allow-empty -m "en el worktree"', L.wt], ['git push -u origin wt/otra-sesion', L.wt],
-    [`git -C ${L.wt} commit --allow-empty -m "con -C"`, L.repo], [`cd ${L.wt} && git push`, L.repo]]) {
+    [`git -C ${slashPath(L.wt)} commit --allow-empty -m "con -C"`, L.repo], [`cd ${slashPath(L.wt)} && git push`, L.repo]]) {
     assert.strictEqual(REGLA().copiaCompartida(cmd, { cwd }), null, cmd);
   }
   assert.strictEqual(gancho(L, 'git commit --allow-empty -m "en el worktree"', L.wt).status, 0);

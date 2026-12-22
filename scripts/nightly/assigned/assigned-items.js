@@ -45,6 +45,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeAtomic } = require('../../setup/harness/state.js');
 // `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
 const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
@@ -245,12 +246,8 @@ function parseArgs(argv) {
 }
 
 function escribir(out, hoy, cuerpo) {
-  fs.mkdirSync(out, { recursive: true });
   const archivo = path.join(out, `assigned-${hoy}.json`);
-  const tmp = `${archivo}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, fecha: hoy, generado: new Date().toISOString(), ...cuerpo }, null, 1)}\n`);
-  fs.renameSync(tmp, archivo);
-  return archivo;
+  return writeAtomic(archivo, `${JSON.stringify({ v: 1, fecha: hoy, generado: new Date().toISOString(), ...cuerpo }, null, 1)}\n`);
 }
 
 async function main(argv) {

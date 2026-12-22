@@ -27,7 +27,15 @@ suite_parts 2
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/tests/lib/harness-lab.sh"
 source "$ROOT/scripts/tests/lib/copy-tree.sh"
+source "$ROOT/scripts/tests/lib/native-path.sh"
 export TYCON_UPDATE_APPLY=auto
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
+# names_path <texto> <ruta> — el texto nombra la ruta entre comillas, escrita como la escribe node (en Windows `C:\\…`
+# dentro de un JSON o un TOML, o `C:/…`); en Mac y Linux, tal cual
+names_path() { printf '%s' "$1" | slash_text | grep -F "\"$(native_path "$2")\"" >/dev/null; }
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 runs() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FAILURES=0
@@ -589,10 +597,12 @@ if suite_part 2 && runs T21; then
   case "$(tools_line "$OUT")" in *"Claude Code"*) ok "y el plan mostrado nombra las herramientas" ;; *) bad "el plan mostrado no las nombra: $OUT" ;; esac
   [ "$(harness_lab_home_hash)" = "$before" ] && ok "sin escribir nada" || bad "sin --yes escribió"
   # con terminal: pregunta UNA vez, y «n» no instala
-  OUT="$(harness_lab_pty n harness install --version latest 2>&1)"; RC=$?
-  case "$OUT" in *"herramientas a enchufar"*"¿Instalo?"*) ok "con terminal muestra las herramientas y después pide la conformidad" ;; *) bad "con terminal: $OUT" ;; esac
-  [ "$(printf '%s\n' "$OUT" | grep -c '¿Instalo?')" = 1 ] && ok "pregunta una sola vez" || bad "preguntó $(printf '%s\n' "$OUT" | grep -c '¿Instalo?') veces"
-  [ ! -d "$LAB_HOME/.tycon/harness" ] && ok "y con «n» no instala" || bad "con «n» instaló"
+  if con_terminal "la conformidad en una terminal"; then
+    OUT="$(harness_lab_pty n harness install --version latest 2>&1)"; RC=$?
+    case "$OUT" in *"herramientas a enchufar"*"¿Instalo?"*) ok "con terminal muestra las herramientas y después pide la conformidad" ;; *) bad "con terminal: $OUT" ;; esac
+    [ "$(printf '%s\n' "$OUT" | grep -c '¿Instalo?')" = 1 ] && ok "pregunta una sola vez" || bad "preguntó $(printf '%s\n' "$OUT" | grep -c '¿Instalo?') veces"
+    [ ! -d "$LAB_HOME/.tycon/harness" ] && ok "y con «n» no instala" || bad "con «n» instaló"
+  fi
 
   # instalar de verdad con --tool claude y las dos detectadas: el estado lo recuerda y Codex no se toca
   harness_lab_tools both; harness_lab_tools_fresh_home
@@ -691,7 +701,7 @@ texto propio de la persona, con  dos espacios
   [ -f "$CODEX_HOME/lab-advisor.config.toml" ] && [ -f "$CODEX_HOME/agents/lab-advisor.toml" ] && ok "el perfil y el subagente del revisor llegaron a la carpeta de Codex" || bad "faltan el perfil o el subagente: $(ls "$CODEX_HOME" 2>&1 | tr '\n' ' ')"
   # los hooks: los del arnés, apuntando a ~/.tycon/harness, ninguno a la carpeta de Claude
   START_CMD="$(codex_commands SessionStart | grep 'harness-startup.js' | head -1)"
-  case "$START_CMD" in *"$LAB_HOME/.tycon/harness/scripts/hooks/harness-startup.js"*) ok "el hook de arranque de Codex apunta a ~/.tycon/harness" ;; *) bad "hook de arranque: «${START_CMD}» ($(cat "$CODEX_HOME/hooks.json" 2>&1 | head -5))" ;; esac
+  case "$START_CMD" in *"$(native_path "$LAB_HOME")/.tycon/harness/scripts/hooks/harness-startup.js"*) ok "el hook de arranque de Codex apunta a ~/.tycon/harness" ;; *) bad "hook de arranque: «${START_CMD}» ($(cat "$CODEX_HOME/hooks.json" 2>&1 | head -5))" ;; esac
   [ -z "$(names_claude_dir "$CODEX_HOME/hooks.json" "$CODEX_HOME/config.toml" "$LAB_HOME/.tycon/state/harness-state.json")" ] && ok "ningún enchufe ni el estado nombran la carpeta de Claude Code" || bad "la nombran: $(names_claude_dir "$CODEX_HOME/hooks.json" "$CODEX_HOME/config.toml" "$LAB_HOME/.tycon/state/harness-state.json")"
   grep -q 'model = "lab"' "$CODEX_HOME/config.toml" && ok "lo que la persona tenía en config.toml sigue" || bad "config.toml perdió lo de la persona"
 
@@ -749,7 +759,7 @@ if suite_part 2 && runs T23; then
   OUT="$(TYCON_ENGRAM=1 harness install --version latest --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "install (sólo Codex, sin ~/.claude.json) sale 0" || bad "install salió $RC: $OUT"
   grep -q '^\[mcp_servers.plugin_engram_engram\]' "$(TOML)" && ok "sin ~/.claude.json se registran los servidores del arnés (engram)" || bad "falta engram en config.toml: $(cat "$(TOML)" 2>&1 | head -20)"
-  grep -q "\"$LAB_HOME/.tycon/state\"" "$(TOML)" && grep -q 'writable_roots' "$(TOML)" && ok "writable_roots lleva ~/.tycon/state" || bad "writable_roots sin ~/.tycon/state: $(grep -A3 sandbox_workspace_write "$(TOML)" 2>&1)"
+  names_path "$(cat "$(TOML)")" "$LAB_HOME/.tycon/state" && grep -q 'writable_roots' "$(TOML)" && ok "writable_roots lleva ~/.tycon/state" || bad "writable_roots sin ~/.tycon/state: $(grep -A3 sandbox_workspace_write "$(TOML)" 2>&1)"
   [ ! -e "$LAB_HOME/.claude.json" ] && ok "y no se creó ningún ~/.claude.json" || bad "se creó ~/.claude.json"
 
   # un servidor esperado que no se puede registrar SE DICE: clockify prendido y sin su definición en la máquina
@@ -775,7 +785,7 @@ JSON
   mkdir -p "$LAB_HOME/.claude"; printf '{\n  "hooks": {}\n}\n' > "$LAB_HOME/.claude/settings.json"; : > "$LAB_HOME/.claude/CLAUDE.md"
   OUT="$(harness install --version latest --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "con las dos, install sale 0" || bad "con las dos, install salió $RC: $OUT"
-  grep -q "\"$LAB_HOME/.claude/.tycon-pipeline\"" "$(TOML)" && grep -q "\"$LAB_HOME/.tycon/state\"" "$(TOML)" && ok "writable_roots lleva el estado de hoy y ~/.tycon/state" || bad "writable_roots: $(grep -A4 sandbox_workspace_write "$(TOML)" 2>&1 | tr '\n' ' ')"
+  names_path "$(cat "$(TOML)")" "$LAB_HOME/.claude/.tycon-pipeline" && names_path "$(cat "$(TOML)")" "$LAB_HOME/.tycon/state" && ok "writable_roots lleva el estado de hoy y ~/.tycon/state" || bad "writable_roots: $(grep -A4 sandbox_workspace_write "$(TOML)" 2>&1 | tr '\n' ' ')"
 
   # lo contestado en las preguntas de install (acá por su opción) decide el enchufe en ESA corrida: una máquina donde
   # sólo se detecta Claude Code y la persona prende la integración de Codex queda con las dos enchufadas
@@ -839,11 +849,11 @@ if suite_part 2 && runs T26; then
   OUT="$(harness_release uninstall --tool claude --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "uninstall --tool claude sale 0" || bad "uninstall --tool claude salió $RC: $OUT"
   [ "$(state "','.join(d['tools'])")" = codex ] && ok "el estado dice tools: codex" || bad "tools: $(state "d.get('tools')")"
-  [ -z "$(harness_lab_settings_commands)" ] && ! grep -q 'lab-hook' "$TYCON_SETTINGS_PATH" && ok "settings.json quedó sin la línea de arranque y sin los hooks del arnés" || bad "settings.json conserva algo del arnés: $(cat "$TYCON_SETTINGS_PATH")"
+  [ -z "$(harness_lab_settings_commands)" ] && ! grep -q 'lab-hook' "$TYCON_SETTINGS_PATH" && ok "settings.json quedó sin la línea de arranque y sin los hooks del arnés" || bad "settings.json conserva algo del arnés: $(tr '\n' ' ' < "$TYCON_SETTINGS_PATH")"
   ! grep -q 'TYCON_BLOCK\|^@' "$CLAUDE_MD_PATH" && grep -q 'lo mío' "$CLAUDE_MD_PATH" && ok "CLAUDE.md quedó sin bloques ni @import, con lo de la persona" || bad "CLAUDE.md: $(cat "$CLAUDE_MD_PATH")"
   # el lugar se va; el enlace de las skills SE QUEDA: los enlaces de ~/.codex/skills y los hooks ${SKILLS} de Codex apuntan
   # ahí (sacarlo dejaría a Codex colgado y doctor no lo vería)
-  [ ! -e "$LAB_HOME/.claude/$(node -p "require('$ROOT/scripts/setup/harness/tycon-home.js').PLACE_NAME")" ] && [ -L "$LAB_HOME/.claude/agent-skills" ] && ok "sin el lugar en su carpeta, y con el enlace de las skills (lo usa Codex)" || bad "quedaron enlaces: $(ls -la "$LAB_HOME/.claude" | grep -- '->')"
+  [ ! -e "$LAB_HOME/.claude/$(node -p "require('$ROOT/scripts/setup/harness/tycon-home.js').PLACE_NAME")" ] && [ -L "$LAB_HOME/.claude/agent-skills" ] && ok "sin el lugar en su carpeta, y con el enlace de las skills (lo usa Codex)" || bad "quedaron enlaces: $(ls -la "$LAB_HOME/.claude" | tr '\n' ' ')"
   [ "$(sha "$CODEX_HOME/hooks.json")" = "$hooks1" ] && [ "$(sha "$CODEX_HOME/AGENTS.md")" = "$agents1" ] && [ -L "$CODEX_HOME/skills/tycon-pipeline" ] && ok "Codex quedó intacto (hooks.json y AGENTS.md, byte a byte; skills)" || bad "uninstall --tool claude tocó a Codex"
   [ -f "$LAB_HOME/.tycon/harness/version.json" ] && [ -n "$(harness_lab_state)" ] && ok "y el arnés sigue instalado" || bad "se fue el arnés"
   OUT="$(harness_release doctor 2>&1)"; RC=$?
@@ -875,9 +885,17 @@ if suite_part 2 && runs T26; then
   before="$(harness_lab_home_hash)"
   OUT="$(harness install --yes 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(harness_lab_home_hash)" = "$before" ] && [ -z "$(harness_lab_claude_home_listing)" ] && ok "ni una instalación desde un clon: sale 2 sin escribir" || bad "install desde un clon sobre una máquina de ~/.tycon salió $RC: $OUT"
-  # sumarle Claude Code no espera a la mudanza: en Mac y Linux se instala (lo mide T44)
-  OUT="$(harness_release install --tool claude --yes 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ "$(state "','.join(d['tools'])")" = "claude,codex" ] && ok "en una máquina nacida sin Claude Code, install --tool claude lo suma (story 8.150)" || bad "sumar Claude Code a una máquina de ~/.tycon salió $RC: $OUT"
+  # sumarle Claude Code no espera a la mudanza: en Mac y Linux se instala (lo mide T44). En Windows todavía no se puede
+  # (el instalador de Claude Code escribe su estado en el lugar de antes): sale 2, lo dice y no escribe nada
+  if [ "$EN_WINDOWS" = 1 ]; then
+    before="$(harness_lab_home_hash)"
+    OUT="$(harness_release install --tool claude --yes 2>&1)"; RC=$?
+    [ "$RC" = 2 ] && [ "$(harness_lab_home_hash)" = "$before" ] && case "$OUT" in *"en Windows todavía no se puede"*) true ;; *) false ;; esac \
+      && ok "en Windows, sumarle Claude Code a una máquina nacida sin él sale 2, lo dice y no escribe" || bad "sumar Claude Code en Windows salió $RC: $(printf '%s' "$OUT" | tr '\n' ' ')"
+  else
+    OUT="$(harness_release install --tool claude --yes 2>&1)"; RC=$?
+    [ "$RC" = 0 ] && [ "$(state "','.join(d['tools'])")" = "claude,codex" ] && ok "en una máquina nacida sin Claude Code, install --tool claude lo suma (story 8.150)" || bad "sumar Claude Code a una máquina de ~/.tycon salió $RC: $OUT"
+  fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

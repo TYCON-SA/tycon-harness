@@ -55,6 +55,10 @@ const SUITES = {
   semanales: [],
 };
 const DIRS = { scriptsDir: '/r/scripts', skillsDir: '/r/skills' };
+// los archivos de juguete de laneSuites, por ruta: el arnés pide cada uno con path.resolve o path.join, que en Windows dan
+// D:\r\… o \r\…; la clave sigue esa forma (en Mac y Linux, la misma ruta)
+const toyKey = (abs) => path.resolve(abs);
+const toyTexts = (textos) => new Map(Object.entries(textos).map(([k, v]) => [toyKey(k), v]));
 
 test('T1 TestChanged_ListaDeCambios_UneRangoYArbol @story-10.3 @ac-1', (t) => {
   const T = tmpDir(t, 'tc-cambios-');
@@ -546,11 +550,12 @@ test('T16 TestChanged_Lane_SoloLasSuitesDeLoTocado (T-1172)', () => {
     '/r/scripts/tests/grande.test.js': "const a = require('../lib/a.js');",
     '/r/skills/tycon-pipeline/scripts/tests/p.test.js': "require('../lib/nada.js');",
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos,
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)),
   });
   // la que nombra lo tocado, la tocada, la que no se deja leer (ante la duda corre) y la partida cuyo entero lo nombra
   assert.deepStrictEqual(elegir(['scripts/lib/a.js', 'scripts/tests/tocada.test.js']),
@@ -588,12 +593,13 @@ test('TestChanged_Lane_AyudanteConLaneCovers_EligeLaSuiteQueLoCarga (T-1436)', (
     '/r/scripts/tests/lib/otro-ayudante.js': 'module.exports = 1;',
     '/r/scripts/tests/lib/familia.js': '// lane-covers: scripts/lib/familia-*.js\nmodule.exports = 1;',
   };
-  const existen = new Set([...Object.keys(textos), '/r/scripts/tests/lib/roto.js']);
+  const toy = toyTexts(textos);
+  const existen = new Set([...Object.keys(textos), '/r/scripts/tests/lib/roto.js'].map(toyKey));
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => existen.has(abs),
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => existen.has(toyKey(abs)),
   });
   // el ayudante que está pero no se deja leer cubre todo: ante la duda, la suite que lo carga corre
   assert.deepStrictEqual(elegir(['skills/tycon-pipeline/scripts/lib/marker-complete-step.js']), ['tests/lee-partes.test.js', 'tests/ilegible.test.js']);
@@ -618,12 +624,13 @@ test('TestChanged_Lane_SuiteQueLeeLaCarpeta_SeElige @T-1831', () => {
     '/r/scripts/tests/lee-hooks.test.js': "for (const f of fs.readdirSync(path.join(ROOT, 'scripts', 'hooks'))) leer(f);",
     '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
   };
-  const carpetas = new Set(['/r/guides/pieces', '/r/scripts/hooks']);
+  const toy = toyTexts(textos);
+  const carpetas = new Set(['/r/guides/pieces', '/r/scripts/hooks'].map(toyKey));
   const elegir = (files, docs) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, docs, suites, dirs: DIRS, repo: '/r', names: sel.names, ambiguous: null,
     readsFolder: sel.readsTouchedFolder,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos || carpetas.has(abs), isDir: (abs) => carpetas.has(abs),
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)) || carpetas.has(toyKey(abs)), isDir: (abs) => carpetas.has(toyKey(abs)),
   });
   assert.deepStrictEqual(elegir([], ['guides/pieces/ci.md']), ['tests/lee-fichas.test.js'], 'una ficha: la suite que lee su carpeta');
   // un archivo de código en la carpeta que lee la elige la CI del pedido, no el camino corto (lo multiplicaba por cinco)
@@ -649,11 +656,12 @@ test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-12
     '/r/scripts/lib/lanza.js': "const { spawnSync } = require('child_process');",
     '/r/scripts/lib/quieto.js': 'module.exports = 1;',
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos,
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)),
   });
   assert.deepStrictEqual(elegir(['scripts/lib/lanza.js']), ['tests/lanzamientos.test.js']);
   assert.deepStrictEqual(elegir(['scripts/lib/quieto.js']), []);
@@ -954,6 +962,95 @@ test('T10i Reglas_LoQueNoSePudo_SeDice @story-10.33 @ac-3', { skip: (process.pla
     assert.strictEqual(sinLanzar.code, 1);
     assert.match(sinLanzar.tail, /no pude lanzarla: .*ENOENT/);
   } finally { process.execPath = bin; }
+});
+
+// 🔴 Falla con: una regla del repo sin tope (T-1916: un proceso de node-floor.test.js quedó 21 min quieto y retuvo el
+// turno de la máquina), cortar sólo la regla y dejar vivo lo que lanzó, o contar la cortada como roja o verde. El tope
+// de 15 s deja arrancar la regla y su nieto aunque la máquina esté cargada.
+test('T-1916 Reglas_ColgadaConUnNietoVivo_SeCortaYQuedaNoMedida', { timeout: 120000 }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  const pidDelNieto = path.join(repo, 'nieto.pid');
+  // como el colgado: la regla lanza un node con su salida heredada y los dos quedan quietos, sin terminar nunca
+  fs.writeFileSync(path.join(repo, regla), [
+    "const { spawn } = require('child_process');",
+    "const n = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'inherit', windowsHide: true });",
+    `require('fs').writeFileSync(${JSON.stringify(pidDelNieto)}, String(n.pid));`,
+    'setInterval(() => {}, 1e9);',
+  ].join('\n'));
+  const d = tc.realDeps(repo, { ...process.env, TYCON_WAIT_TIMES: 'test_changed.repo_rule_cap_ms=15000' });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 77, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /pasó su tope de 15 s: la corté/);
+  // dice que cortó lo que lanzó sólo donde ve sus procesos; en Windows avisa que puede seguir vivo
+  assert.match(r.tail, process.platform === 'win32' ? /puede seguir vivo/ : /con lo que vi que había lanzado/);
+  const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  // en Windows no se ve el ambiente de los procesos: el nieto no se reconoce como de la regla (como T-1893)
+  if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
+  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+});
+
+// 🔴 Falla con: una regla que terminó en rojo, con un nieto que le retenía la salida hasta el tope, contada como cortada
+// («no medido») en vez de roja: su código vale, y lo que lanzó se corta igual.
+test('T-1916 Reglas_TerminaEnRojoConUnNietoVivo_EsRojaNoCortada', { timeout: 120000 }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  const pidDelNieto = path.join(repo, 'nieto.pid');
+  fs.writeFileSync(path.join(repo, regla), [
+    "const { spawn } = require('child_process');",
+    "const n = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'inherit', windowsHide: true });",
+    `require('fs').writeFileSync(${JSON.stringify(pidDelNieto)}, String(n.pid));`,
+    "console.log('regla en rojo');",
+    'process.exit(1);',
+  ].join('\n'));
+  const d = tc.realDeps(repo, { ...process.env, TYCON_WAIT_TIMES: 'test_changed.repo_rule_cap_ms=15000' });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 1, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /regla en rojo/);
+  const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
+  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+});
+
+// 🔴 Falla con: una regla que sale sola con 77 tomada por cortada («no medido»): ese código es el de la cortada, y
+// una regla que lo usa es roja.
+test('T-1916 Reglas_SaleSolaCon77_EsRoja', (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  fs.writeFileSync(path.join(repo, regla), "console.log('regla con 77'); process.exit(77);");
+  const d = tc.realDeps(repo, { ...process.env });
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 1, `${r.code}: ${r.tail}`);
+  assert.strictEqual(r.failed, regla);
+  assert.match(r.tail, /regla con 77/);
+});
+
+// 🔴 Falla con: la regla cortada por su tope contada como roja (o como verde), en el camino de siempre y en el corto.
+test('T-1916 Reglas_Cortada_SaleNoMedido_NiRojaNiVerde', () => {
+  const cortada = () => ({ code: 77, failed: 'scripts/tests/node-floor.test.js', notes: [], tail: 'pasó su tope de 300 s: la corté, con lo que vi que había lanzado' });
+  const comun = tc.runAll(OPTS, deps({ runRules: cortada }));
+  assert.strictEqual(comun.code, 77, comun.lines.join('\n'));
+  assert.match(comun.lines.join('\n'), /no medido — .*la regla del repo scripts\/tests\/node-floor\.test\.js pasó su tope de 300 s/);
+  assert.doesNotMatch(comun.lines.join('\n'), /❌/);
+  let verde = 0;
+  const corto = tc.runAll({ ...OPTS, lane: true }, deps({ runRules: cortada, changedFiles: () => ({ files: ['scripts/lib/a.js'] }),
+    savedPoint: { since: () => ({ files: [], desde: 'x' }), markGreen: () => { verde += 1; } }, laneSuites: () => ({ run: [] }) }));
+  assert.strictEqual(corto.code, 77, corto.lines.join('\n'));
+  assert.match(corto.lines.join('\n'), /no medido — la regla del repo scripts\/tests\/node-floor\.test\.js pasó su tope/);
+  assert.strictEqual(verde, 0, 'no se guarda como verde');
 });
 
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
@@ -1257,11 +1354,12 @@ test('T26 TestChanged_Lane_LaListaDeSuitesNoEligePorNombre (T-1795)', () => {
     '/r/scripts/tests/nombra.test.js': "require('../lib/a.js');",
     '/r/scripts/tests/nueva.test.js': "require('../lib/otra.js');",
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const tocadas = [];
   const elegir = (files, out) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => textos[abs], exists: (abs) => abs in textos, tocadas: out,
+    read: (abs) => toy.get(toyKey(abs)), exists: (abs) => toy.has(toyKey(abs)), tocadas: out,
   });
   // la prueba nueva y su renglón en la lista: sólo la prueba nueva
   assert.deepStrictEqual(elegir(['scripts/tests/suites.json', 'scripts/tests/nueva.test.js'], tocadas), ['tests/nueva.test.js']);

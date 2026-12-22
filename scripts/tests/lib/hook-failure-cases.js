@@ -6,6 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { ROOT } = require('./hook-failure-lab.js');
+const { bashArgv } = require('./real-shell.js');
+const { sh, shellPath } = require('./shell-path.js');
 
 const P = (rel) => path.join(ROOT, rel);
 const PRE_COMMIT = P('skills/tycon-pipeline/scripts/on-pre-commit.js');
@@ -77,7 +79,7 @@ const CASOS = {
       registroIlegible(L);
       const carpeta = path.join(L.dir, 'algo');
       fs.mkdirSync(carpeta);
-      return L.correr(BASH_WRITE, bash(`rm -rf ${carpeta}`, L.dir));
+      return L.correr(BASH_WRITE, bash(sh`rm -rf ${carpeta}`, L.dir));
     },
   },
   'on-stop-dod-gate.js': {
@@ -151,7 +153,7 @@ const CASOS = {
     'entrada-no-json': (L) => [L.correr(SAFETY, 'hola'), L.correr(SAFETY, '[]')],
     'without-jq-or-node': (L) => L.correr(SAFETY, bash('ls', L.dir), { PATH: L.pathSin(['jq', 'node']) }),
     // una entrada sana que tarda más que el reloj: sin el reloj pasaría
-    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: ['/bin/bash', '-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${SAFETY}"`], extra: { TYCON_SAFETY_TIMEOUT_S: '1' } }),
+    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: bashArgv('-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${shellPath(SAFETY)}"`), extra: { TYCON_SAFETY_TIMEOUT_S: '1' } }),
   },
   'prod-access-guard.js': {
     'json-ilegible-con-base': (L) => L.correr(PROD, 'sqlcmd -S prod.example.com -Q x'),
@@ -196,7 +198,7 @@ const CONTROLES = {
     'borra-carpeta-sin-leer-aperturas': (L) => {
       const carpeta = path.join(L.dir, 'algo');
       fs.mkdirSync(carpeta);
-      return L.correr(BASH_WRITE, bash(`rm -rf ${carpeta}`, L.dir));
+      return L.correr(BASH_WRITE, bash(sh`rm -rf ${carpeta}`, L.dir));
     },
   },
   'on-stop-dod-gate.js': {
@@ -268,7 +270,7 @@ const CONTROLES = {
     'entrada-vacia': (L) => L.correr(SAFETY, bash('ls', L.dir)),
     'entrada-no-json': (L) => L.correr(SAFETY, bash('ls', L.dir)),
     'without-jq-or-node': (L) => L.correr(SAFETY, bash('ls', L.dir), { PATH: L.pathSin(['jq']) }),
-    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: ['/bin/bash', '-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${SAFETY}"`] }),
+    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: bashArgv('-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${shellPath(SAFETY)}"`) }),
   },
   'prod-access-guard.js': {
     'json-ilegible-con-base': (L) => L.correr(PROD, 'ls -la'),

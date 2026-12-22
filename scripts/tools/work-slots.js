@@ -51,6 +51,7 @@ const { spawnSync } = require('child_process');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
+const { writeAtomic } = require('../setup/harness/state.js');
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 
 const TAG = '--slot-';
@@ -137,10 +138,7 @@ function remember(home, main) {
   const repos = readRegistry(home);
   if (repos.includes(main)) return;
   const file = registryFile(home);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ repos: [...repos, main].sort() }, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `${JSON.stringify({ repos: [...repos, main].sort() }, null, 2)}\n`);
 }
 
 /**
@@ -245,9 +243,7 @@ function noteSlot(opts, action, slot, branch) {
     try { size = fs.statSync(file).size; } catch { size = 0; }
     if (size > SLOT_LOG_MAX_BYTES) {
       const keep = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-SLOT_LOG_KEEP);
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, `${keep.join('\n')}\n`);
-      fs.renameSync(tmp, file);
+      writeAtomic(file, `${keep.join('\n')}\n`);
     }
     fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
     return '';
@@ -458,10 +454,7 @@ function noteAccepted({ home, folder, accepted = true }) {
   if (accepted === set.has(real)) return;
   if (accepted) set.add(real); else set.delete(real);
   const file = acceptedFile(home);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ folders: [...set].sort() }, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `${JSON.stringify({ folders: [...set].sort() }, null, 2)}\n`);
 }
 
 /**

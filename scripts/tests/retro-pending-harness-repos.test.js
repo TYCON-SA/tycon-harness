@@ -8,6 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el arnés anota la carpeta del repo con / y node la arma con \
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -103,7 +105,7 @@ test('RetroPending_PushToMainInPrivateHarnessRepo_IsRecorded @story-8.269 @ac-11
   const r = lab.comando('git push origin main', dir);
   const entradas = lab.entradas();
   assert.strictEqual(entradas.length, 1, `el push a main del privado deja su renglón (stderr: ${r.stderr})`);
-  assert.strictEqual(entradas[0].repoPath, dir);
+  assert.ok(samePath(entradas[0].repoPath, dir), `la carpeta del renglón: vino ${entradas[0].repoPath}, esperaba ${dir}`);
   assert.strictEqual(entradas[0].sha, punta.slice(0, 12));
   assert.strictEqual(entradas[0].exento, undefined);
 
@@ -115,7 +117,7 @@ test('RetroPending_PushToMainInPrivateHarnessRepo_IsRecorded @story-8.269 @ac-11
   const rp = labPedido.comando('az repos pr create --org https://dev.azure.com/acme --project Arnes --source-branch tarea --target-branch main', pedido);
   const enPedido = labPedido.entradas();
   assert.strictEqual(enPedido.length, 1, `el pedido de Azure hacia main del privado deja su renglón (stderr: ${rp.stderr})`);
-  assert.strictEqual(enPedido[0].repoPath, pedido);
+  assert.ok(samePath(enPedido[0].repoPath, pedido), `la carpeta del renglón: vino ${enPedido[0].repoPath}, esperaba ${pedido}`);
   assert.strictEqual(enPedido[0].sha, tarea.slice(0, 12));
 });
 
@@ -128,7 +130,7 @@ test('RetroPending_PrCreateInPublicHarnessRepo_IsRecorded @story-8.269 @ac-12', 
   const r = lab.comando('gh pr create --base main --head tarea --title t --body-file cuerpo.md', dir);
   const entradas = lab.entradas();
   assert.strictEqual(entradas.length, 1, `el pedido hacia main del público deja su renglón (stderr: ${r.stderr})`);
-  assert.strictEqual(entradas[0].repoPath, dir);
+  assert.ok(samePath(entradas[0].repoPath, dir), `la carpeta del renglón: vino ${entradas[0].repoPath}, esperaba ${dir}`);
   assert.strictEqual(entradas[0].sha, punta.slice(0, 12));
 });
 

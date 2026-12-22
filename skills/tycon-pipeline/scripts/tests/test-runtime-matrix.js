@@ -2245,7 +2245,8 @@ withWaiverLog(() => {
       ['página con un corte opcional', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.abort?.(); });", 1],
       ['página con un fulfill opcional de datos', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.fulfill?.({ json: {} }); });", 1],
       ['página con un fulfill entre corchetes', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r['fulfill']({ json: {} }); });", 1],
-      ['página con un corte entre corchetes', "page.route(u, async (r) => { r['abort'](); await r.fulfill({ contentType: 'text/html', body: html }); });", 1],    ];
+      ['página con un corte entre corchetes', "page.route(u, async (r) => { r['abort'](); await r.fulfill({ contentType: 'text/html', body: html }); });", 1],
+    ];
     const fallas = casos.filter(([, t, n]) => via(t).length !== n).map(([nombre, t]) => `${nombre}: ${JSON.stringify(via(t))}`);
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-ayudante-'));
     fs.writeFileSync(path.join(d, 'ayudante.ts'), "export async function stub(page) {\n  await page.route('**/api/x', (r) => r.fulfill({}));\n}\n");
@@ -2264,6 +2265,60 @@ withWaiverLog(() => {
     const hallados = sim.simulaServidor(grande);
     const ms = Date.now() - t0;
     check('T10b SimulatedServer_ArchivoGrande_SeLeeEnSegundos', ms < 3000 && hallados.length === 0, JSON.stringify({ ms, hallados: hallados.length }));
+  }
+
+  // T10c — el espía que le pasa la ruta a otra función, el patrón comodín, las llamadas con corchetes y la constante con
+  // fin de renglón de Windows (T-1897).
+  {
+    const via = (texto) => sim.simulaServidor(texto);
+    const PAGINA = "r.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' })";
+    const casos = [
+      ['espía que delega en una rama', "function responder(r) { return r.fulfill({ json: { a: 1 } }); }\nawait page.route('**/api/x', (r) => { if (r.request().method() === 'GET') return r.continue(); return responder(r); });", 1],
+      ['espía que guarda la ruta', "let ultima;\nawait page.route('**/api/x', (r) => { ultima = r; r.continue(); });", 1],
+      ['espía que pasa la ruta a un arreglo', "await page.route('**/api/x', (r) => { pendientes.push(r); r.continue(); });", 1],
+      ['espía que sólo deja seguir con una referencia suelta', "await page.route('**/api/x', (r) => Promise.resolve().then(r.continue));", 1],
+      ['espía que registra el pedido', "await page.route('**/api/x', async (route, request) => { vistos.push(request.url()); await route.continue(); });", 0],
+      ['espía escrito como función', "await page.route('**/api/x', async function (route) { console.log(route.request().url()); await route.continue(); });", 0],
+      ['espía con fulfill por corchetes en otra rama', "await page.route('**/api/x', (r) => { if (x) return r['fulfill']({ json: {} }); r.continue(); });", 1],
+      ['comodín que contesta datos', "await page.route('**/*', (r) => r.fulfill({ json: { a: 1 } }));", 1],
+      ['regex comodín que contesta datos', 'await page.route(/.*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['doble asterisco que contesta datos', "await page.route('**', (r) => r.fulfill({ body: '[]' }));", 1],
+      ['todo un servidor', "await page.route('http://localhost:3000/**', (r) => r.fulfill({ json: [] }));", 1],
+      ['regex de todo un servidor', 'await page.route(/^https?:\\/\\/localhost:3000\\/.*$/, (r) => r.fulfill({ json: [] }));', 1],
+      ['comodín por una constante', "const TODO = '**/*';\nawait page.route(TODO, (r) => r.fulfill({ json: {} }));", 1],
+      ['comodín que delega en una rama', "await page.route('**/*', (r) => { if (r.request().url().includes('/api/')) return contestar(r); return r.continue(); });", 1],
+      ['comodín espía', "await page.route('**/*', (r) => r.continue());", 0],
+      ['comodín que sirve la página y deja seguir lo demás', `await page.route('**/*', (r) => r.request().isNavigationRequest() ? ${PAGINA} : r.continue());`, 0],
+      ['imágenes, que no son comodín', "await page.route('**/*.png', (r) => r.abort());", 0],
+      ['estáticos, que no son comodín', "await page.route('**/static/**', (r) => r.fulfill({ body: '' }));", 0],
+      ['route con corchetes', "await page['route']('**/api/x', (r) => r.fulfill({ json: {} }));", 1],
+      ['página y abort por corchetes', `await page.route(urlDelMarco, (r) => { if (r.request().isNavigationRequest()) return ${PAGINA}; return r['abort'](); });`, 1],
+      ['página y continue con cambios por corchetes', `await page.route(urlDelMarco, (r) => { if (r.request().isNavigationRequest()) return ${PAGINA}; return r['continue']({ headers: {} }); });`, 1],
+      ['fulfill por corchetes con comillas dobles', 'page.route(urlDelMarco, (r) => r["fulfill"]({ json: {} }));', 1],
+      ['constante de la página con renglones de Windows', "const PORTAL = 'http://localhost:4000/portal.html'\r\nawait page.route(PORTAL, (r) => r.fulfill({ body: html }));\r\n", 0],
+      ['espía con el tipo de la ruta', "await page.route('**/api/x', async (route: Route) => { await route.continue(); });", 0],
+      ['página con el tipo de la ruta', `await page.route(urlDelMarco, (r: Route) => ${PAGINA});`, 0],
+      ['espía que pasa arguments', "await page.route('**/api/x', function (r) { if (x) return responder.apply(null, arguments); r.continue(); });", 1],
+      ['comodín que contesta la página a todo', `await page.route('**/*', (r) => ${PAGINA});`, 1],
+      ['regex comodín con clases', 'await page.route(/[\\s\\S]*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex comodín de cualquier segmento', 'await page.route(/\\/\\w+/, (r) => r.fulfill({ json: {} }));', 1],
+      ['servidor seguido de asteriscos', "await page.route('http://localhost:3000**', (r) => r.fulfill({ json: {} }));", 1],
+      ['subdominio comodín', "await page.route('https://*.example.com/**', (r) => r.fulfill({ json: {} }));", 1],
+      ['cualquier puerto', "await page.route('http://localhost:*/**', (r) => r.fulfill({ json: {} }));", 1],
+      ['regex de cualquier extensión, que no es comodín', 'await page.route(/\\.\\w+$/, (r) => r.abort());', 0],
+      ['regex comodín con el servidor como clase', 'await page.route(/https?:\\/\\/[^/]+\\/.*/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex con una clase y api', 'await page.route(/[^/]+\\/api\\/x/, (r) => r.fulfill({ json: {} }));', 1],
+      ['regex de la raíz, que no es comodín', 'await page.route(/\\/$/, (r) => r.fulfill({ json: {} }));', 0],
+      ['constante armada con renglones de Windows',"const P = '**/portal.html'\r\n  + '/api/users';\r\npage.route(P, (r) => r.fulfill({ json: {} }));\r\n", 1],
+    ];
+    const fallas = casos.filter(([, t, n]) => via(t).length !== n).map(([nombre, t]) => `${nombre}: ${JSON.stringify(via(t))}`);
+    check('T10c SimulatedServer_EspiaQueDelegaComodinesYCorchetes @ficha-T-1897', !fallas.length, JSON.stringify(fallas));
+    // el control de realismo dice lo mismo que la matriz: el comodín y el espía, escritos en su lista canónica
+    const agente = fs.readFileSync(path.join(REPO_ROOT, 'agents', 'tycon-e2e-realness-checker.md'), 'utf8');
+    const lista = agente.split('### Lista canónica')[1] || '';
+    check('T10c SimulatedServer_ComodinYEspia_IgualAlControlDeRealismo @ficha-T-1897',
+      /comodín/.test(lista) && lista.includes('`**/*`') && lista.includes('`/.*/`') && /espía/.test(lista) && /le pasa la ruta/.test(lista),
+      lista.slice(0, 300));
   }
 
   // T11 — el paso «Probar en vivo» escribe las dos reglas.
@@ -3695,6 +3750,24 @@ withWaiverLog(() => {
     check(`story_id del tests-result.json: ${nombre}`, visto === esperado, JSON.stringify(visto));
   }
   check('story_id del tests-result.json: un archivo que no existe da null', rm.storyIdDelResultado(path.join(d, 'no-existe.json')) === null);
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
+// 🔴 Falla con (T-1968): la raíz desde la que se nombra lo que carga una prueba salía de comparar como texto su ruta
+// entera con su ruta en la historia; en Windows una va con `\` y la otra con `/`, y el aviso decía «venció por
+// ..\lib\x.js». Las dos se comparan con `/`, y el archivo cargado se nombra con `/` desde la raíz del repo.
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rmx-carga-'));
+  const prueba = path.join(d, 'tests', 'feature.test.js');
+  fs.mkdirSync(path.dirname(prueba), { recursive: true });
+  fs.mkdirSync(path.join(d, 'lib'));
+  fs.writeFileSync(prueba, "require('../lib/x.js');\ntest('caso @story-9.9 @ac-2', () => {});\n");
+  fs.writeFileSync(path.join(d, 'lib', 'x.js'), 'module.exports = 1;\n');
+  for (const rel of ['tests/feature.test.js', 'tests\\feature.test.js']) {
+    const out = rm.codigoQueCarganLasPruebas([{ abs: prueba, rel }], '9.9', []);
+    check(`Matriz_CargaDeLaPrueba_SeNombraDesdeLaRaiz @T-1968 (${rel})`,
+      out.length === 1 && out[0].rel === 'lib/x.js' && out[0].prueba === rel && String(out[0].criterios) === '2', JSON.stringify(out));
+  }
   fs.rmSync(d, { recursive: true, force: true });
 }
 
