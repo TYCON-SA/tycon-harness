@@ -1398,7 +1398,9 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     `node ${work}/parte.js --repo "$PWD"`, `node ${work}/parte.js --repo . --out ${work}/parte.md`,
     // el caso 2: la raíz por posición, el destino derivado del tercero
     `node ${work}/codigo.js ${clon} origin/main ${work}/pub.json`, `node ${work}/codigo.js . origin/main ${work}/pub.json`,
-    `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ${work}/g.txt`,
+    // el destino relativo, afuera del clon: la carpeta temporal la elige quien corre la prueba, y la de la CI
+    // (`…/t58-Oxxxxx`) trae a veces un `-O…` que el freno lee como la opción de git que escribe (T-2084)
+    `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ../../g.txt`,
     // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16 tal cual
     `node ${parteReal} --repo . --since 2026-12-19 --until 2026-12-21`,
     `node ${parteReal} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
