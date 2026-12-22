@@ -36,9 +36,9 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-# El freno de sesiones lo prende la sesión del arnés que corre la prueba (TYCON_SESSION_GUARD=1). Heredado, el aplicador
-# lo registra y cambia la cuenta de hooks: cada laboratorio nace sin él, como nace con su propia HOME.
-unset TYCON_SESSION_GUARD
+# Heredado de la sesión que corre la prueba, prendería el aviso de consulta vacía y cambiaría la cuenta de hooks: cada
+# laboratorio nace sin él, como nace con su propia HOME.
+unset TYCON_FAILED_QUERY_NOTICE
 ONLY=""
 [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 case "$ONLY" in ""|CASE|HOOKSPATH) ;; *) echo "❌ installer-repeated-hooks: --only CASE|HOOKSPATH («${ONLY}» no existe)"; exit 2 ;; esac
@@ -61,7 +61,7 @@ applier_by() { local root="$1"; shift; harness_lab_isolated bash "$root/scripts/
 #   repeated  cuántos están de más: mismo evento, mismo matcher (en cualquier orden) y el MISMO archivo por dispositivo e inodo
 #   order     «evento|matcher|archivo», uno por línea y en el orden del archivo (sin la carpeta: por dónde se llegó no cuenta)
 #   naming    cuántos comandos traen ese texto (con un evento después del texto, sólo los de ese evento: un guion puede
-#             estar registrado en dos, como session-collision-guard.js con su aviso siempre y su freno opcional)
+#             estar registrado en varios)
 #   both      cuántos comandos traen los dos textos (un freno dentro de la entrada única de los frenos de consola)
 cat > "$BASE/census.py" <<'PY'
 import collections, json, os, re, sys
@@ -143,14 +143,13 @@ if runs CASE; then
     || bad "CASE el hook que vuelve (rc $RC): $(census naming '/safety-guard-pre.sh"') vez/veces, $(census total) hooks, $(census repeated) repetidos; orden: $(diff <(printf '%s\n' "$ORDER_BEFORE") <(census order) | head -4 | tr '\n' ' ')"
   cp "$BASE/case-before.json" "$TYCON_SETTINGS_PATH"
 
-  # un hook apagado (el freno de dos sesiones nace apagado) que quedó registrado por la otra caja: se saca igual. Se cuenta
-  # sólo el PreToolUse: el aviso de llegada del mismo guion (SessionStart) va siempre y se queda
-  add_hook PreToolUse Bash "node \"$OTHER/scripts/hooks/session-collision-guard.js\""
-  [ -f "$LAB_TREE/scripts/hooks/session-collision-guard.js" ] && [ "$(census naming '/session-collision-guard.js"' PreToolUse)" = 1 ] || bad "CASE no pude sembrar el hook apagado por la otra caja"
+  # un hook apagado (el aviso de consulta vacía nace apagado) que quedó registrado por la otra caja: se saca igual
+  add_hook PostToolUse Bash "node \"$OTHER/scripts/hooks/failed-query-notice.js\""
+  [ -f "$LAB_TREE/scripts/hooks/failed-query-notice.js" ] && [ "$(census naming '/failed-query-notice.js"' PostToolUse)" = 1 ] || bad "CASE no pude sembrar el hook apagado por la otra caja"
   applier_by "$LAB_TREE" >/dev/null 2>&1; RC=$?
-  [ "$RC" = 0 ] && [ "$(census naming '/session-collision-guard.js"' PreToolUse)" = 0 ] && [ "$(census total)" = "$N" ] \
+  [ "$RC" = 0 ] && [ "$(census naming '/failed-query-notice.js"' PostToolUse)" = 0 ] && [ "$(census total)" = "$N" ] \
     && ok "CASE un hook apagado que estaba registrado por la otra caja se saca (el archivo está: se compara qué archivo es)" \
-    || bad "CASE el hook apagado por la otra caja (rc $RC) sigue $(census naming '/session-collision-guard.js"' PreToolUse) vez/veces"
+    || bad "CASE el hook apagado por la otra caja (rc $RC) sigue $(census naming '/failed-query-notice.js"' PostToolUse) vez/veces"
   cp "$BASE/case-before.json" "$TYCON_SETTINGS_PATH"
   # …y uno cuyo archivo ya NO está en el disco (sin archivo no hay identidad: vale la ruta, con la caja que diga el disco)
   add_hook SessionStart "" "bash \"$OTHER/scripts/hooks/telegram-zombie-sweep.sh\""

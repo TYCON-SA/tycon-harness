@@ -739,9 +739,8 @@ MISSING_CONTROLS=(
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
 )
 DUPLICATES=("PostToolUse|Write|tycon-ado-story-wi/scripts/on-story-create.js" "PostToolUse|Write|tycon-story-followup-link/scripts/on-story-create.js")
-EXCLUDED_ON_WINDOWS=("PreToolUse|Bash|PowerShell|pr-one-per-repo-guard.js" "SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
-# sólo el freno: el aviso de llegada (SessionStart del mismo guion) va siempre
-OFF_BY_DEFAULT=("PreToolUse|Bash|PowerShell|session-collision-guard.js")
+EXCLUDED_ON_WINDOWS=("SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
+OFF_BY_DEFAULT=("PostToolUse|Bash|PowerShell|failed-query-notice.js")
 # lanzado por un harness.js actual: el candado tomado Y el aviso de que la salud que lo va a juzgar
 # sabe revisar un .sh con el bash de Git (sin el aviso, el .ps1 deja los .sh para la corrida siguiente: sección u), y los
 # eventos de hook que esa salud entiende (sin ellos, los de eventos nuevos no van al informe: sección u)
@@ -970,12 +969,12 @@ else no "(p) T92 con la configuración rota en una máquina nueva (rc $RC): engr
 rm -f "$HT/.claude/tycon.json"
 back_to_factory "la configuración rota, ya arreglada"
 # el opt-in que nace apagado: sólo con su variable en 1, y se saca al volver a lo de fábrica
-HG="$(new_home session-guard)"; SG="$HG/.claude/settings.json"
-installer "$HG" "${HELD[@]}" TYCON_SESSION_GUARD=1 > "$T/g1.out" 2>&1; RC=$?
+HG="$(new_home off-by-default)"; SG="$HG/.claude/settings.json"
+installer "$HG" "${HELD[@]}" TYCON_FAILED_QUERY_NOTICE=1 > "$T/g1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SG" 1 "${OFF_BY_DEFAULT[@]}")"
 installer "$HG" "${HELD[@]}" > "$T/g2.out" 2>&1; RC2=$?
 BAD2="$(wrong_counts "$SG" 0 "${OFF_BY_DEFAULT[@]}")"
-if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_SESSION_GUARD=1 se registra el freno, y sin la variable se saca (el aviso queda)"
+if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_FAILED_QUERY_NOTICE=1 se registra, y sin la variable se saca"
 else no "(p) T92 el opt-in que nace apagado (rc $RC y $RC2): con la variable:${BAD:- bien}; sin la variable:${BAD2:- bien}"; fi
 
 # ── (q) T93 · Ps1_CrlfScriptNotRegistered_MissingScriptNamed ────────────────────────────────────────────────────
@@ -1544,7 +1543,7 @@ hl = json.load(open(sys.argv[2], encoding="utf-8"))["hooks"]
 rows = set("%s:%s" % (h["event"], h["spec"]) for h in hl if (h.get("platforms") or {}).get("windows") is not False)
 for e in eff:
     # los opt-in de minimal que nacen prendidos cuentan (el freno de comandos, 2026-10-05); el de sesiones nace apagado
-    if e["kind"] == "hook" and "minimal" in e["profiles"] and not e["when"].startswith("integration:") and e["when"] != "optin:TYCON_SESSION_GUARD" and e["id"] in rows:
+    if e["kind"] == "hook" and "minimal" in e["profiles"] and not e["when"].startswith("integration:") and e["id"] in rows:
         print(e["id"])
 PY
 LC_ALL=C sort -u -o "$T/w-minimal.txt" "$T/w-minimal.txt"

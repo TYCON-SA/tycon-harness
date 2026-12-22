@@ -182,11 +182,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
 
-**Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado, la cola de main y el freno de un pedido por repo, sin cortar lo que ya corre.
+**Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado y la cola de main, sin cortar lo que ya corre.
 
-**Quién la usa:** `coordination.js`, `heavy-turn.js`, `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
+**Quién la usa:** `coordination.js`, `heavy-turn.js` y `stuck-pr-notice.js`.
 
-**Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
+**Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js` y `stuck-pr-notice.test.js`
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 

@@ -193,42 +193,6 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": 50000,
-      "timeout_del_instalador": null,
-      "lanzador": null,
-      "plataformas": {
-        "mac": true,
-        "linux": true,
-        "windows": false
-      },
-      "limites": [],
-      "owner": {},
-      "fail_closed_today": [],
-      "fail_closed_new": [],
-      "fuera_de_la_matriz": [],
-      "modos_que_no_aplican": {
-        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»",
-        "without-ps": "no usa ps ni pgrep"
-      },
-      "llama": [
-        "git",
-        "az",
-        "gh"
-      ],
-      "guion": "pr-one-per-repo-guard.js",
-      "spec": "@tcg:pr-one-per-repo-guard.js",
-      "evento": "PreToolUse",
-      "matcher": "Bash|PowerShell",
-      "clase": "calidad",
-      "como_frena": "codigo-2",
-      "entrada_tipica": null,
-      "encendido": {
-        "TYCON_PR_ONE_PER_REPO": "1"
-      },
-      "entrada_en_la_prueba": true
-    },
-    {
-      "salidas_1_a_proposito": [],
       "reloj_propio_ms": 20000,
       "timeout_del_instalador": null,
       "lanzador": null,
@@ -1100,46 +1064,6 @@
           "dispara": "no pudo saber en qué repo se hace el commit y la carpeta de la sesión guarda memoria; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
         }
       ]
-    },
-    {
-      "salidas_1_a_proposito": [],
-      "reloj_propio_ms": 50000,
-      "timeout_del_instalador": null,
-      "lanzador": null,
-      "plataformas": {
-        "mac": true,
-        "linux": true,
-        "windows": true
-      },
-      "limites": [],
-      "owner": {},
-      "fail_closed_today": [],
-      "fail_closed_new": [],
-      "fuera_de_la_matriz": [
-        {
-          "camino": "destino-git-irresuelto-se-asume-la-sesion",
-          "dispara": "con otra sesión viva, un git que escribe con un destino que no se resuelve se toma por el checkout de la sesión",
-          "suite": "tests/session-collision-guard.test.js",
-          "motivo": "es una regla sobre un texto que no se puede leer, no una pieza que falla: la prueba su suite"
-        }
-      ],
-      "modos_que_no_aplican": {
-        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»",
-        "without-ps": "no usa ps ni pgrep"
-      },
-      "llama": [
-        "git"
-      ],
-      "guion": "session-collision-guard.js",
-      "spec": "@tcg:session-collision-guard.js",
-      "evento": "PreToolUse",
-      "matcher": "Bash|PowerShell",
-      "clase": "calidad",
-      "como_frena": "codigo-2",
-      "entrada_tipica": "git commit -m x",
-      "encendido": {
-        "TYCON_SESSION_GUARD": "1"
-      }
     },
     {
       "salidas_1_a_proposito": [],

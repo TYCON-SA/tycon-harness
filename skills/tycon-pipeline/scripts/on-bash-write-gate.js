@@ -237,7 +237,6 @@ const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, cwdDelCom
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
-const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { carpetaConAlgo, guionEscribeSoloValores } = parte(() => require('./lib/bash-gate-script-values.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
@@ -426,14 +425,6 @@ function handleUnaLectura(event, opts = {}) {
 
 // Lo que el freno mira después de la regla de la coordinadora
 function restoDeLaLectura(event, opts = {}) {
-  {
-    // una lista de pendientes congelada no se escribe: los pendientes van al tablero (scripts/lib/frozen-lists.js). Si
-    // algo falla, deja pasar y lo anota
-    let congelada = null;
-    paso('mirando si escribe una lista congelada');
-    try { congelada = listasCongeladasPorConsola(event, opts); } catch (e) { logHookError(e); congelada = null; }
-    if (congelada) return congelada;
-  }
   {
     // las firmas de las exenciones del repo no se borran ni se mueven a mano (T-572). Si el freno falla y el comando
     // nombra su carpeta, frena: no pude mirar no es limpio

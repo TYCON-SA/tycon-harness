@@ -12,7 +12,6 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { fakeTool } = require('./lib/fake-tool.js');
-const { shellPath } = require('./lib/shell-path.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PRE_COMMIT = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-pre-commit.js');
@@ -149,75 +148,7 @@ test('T4 BothGates_Normal_DecideAsAlways @story-8.308 — sin trabarse, cada fre
   assert.strictEqual(L.registro(), '', 'nada anotado');
 });
 
-// ── el freno de un pedido por repo reparte su reloj entre las consultas ──
-const ONE_PER_REPO = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
-const RELOJ_S = '15';
-const SIN_RELOJ = /no alcanzó a decidir/;
-
-/** Un `az` con `pedidos` abiertos al instante y la política de cada uno después de `demora` segundos; `lista` es la de la lista. */
-function binLento(dir, { pedidos = [], construyen = [], demora = 2, lista = 0 } = {}) {
-  const bin = path.join(dir, 'bin-lento');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, 'lista.json'), JSON.stringify(pedidos.map((n) => ({ pullRequestId: n, title: `pedido ${n}`, sourceRefName: `refs/heads/otra/${n}` }))));
-  const politica = (s) => JSON.stringify([{ configuration: { type: { displayName: 'Build' } }, status: s }]);
-  fakeTool(bin, 'az', `#!/bin/sh
-case " $* " in
-  *" policy "*)
-    for n in ${construyen.join(' ') || 'ninguno'}; do case " $* " in *" --id $n "*) echo '${politica('running')}'; exit 0;; esac; done
-    sleep ${demora}; echo '${politica('approved')}';;
-  *) [ "${lista}" = 0 ] || exec sleep ${lista}; cat "${shellPath(path.join(bin, 'lista.json'))}";;
-esac
-`);
-  fakeTool(bin, 'gh', '#!/bin/sh\nexec sleep 60\n');
-  return `${bin}${path.delimiter}${process.env.PATH}`;
-}
-const crearAz = (repo) => `az repos pr create --org https://dev.azure.com/acme --project p --repository ${repo} --source-branch feat/x --target-branch main --title t`;
-const conFreno = (PATH) => ({ PATH, TYCON_PR_ONE_PER_REPO: '1', TYCON_PR_ONE_PER_REPO_TIMEOUT_S: RELOJ_S });
-
-// 🔴 Falla con: cada consulta con su plazo de 30 s y sin tope entre todas: con muchos pedidos abiertos no decide a tiempo,
-//    el reloj frena, y reintentar da lo mismo
-test('T5 OnePerRepo_ManyOpenPrsSlowPlatform_PassesNamingTheUnseen @T-808 — con muchos pedidos y la plataforma lenta, deja pasar y nombra lo que no miró', (t) => {
-  const L = lab(t);
-  const pedidos = Array.from({ length: 12 }, (_, i) => 301 + i);
-  const r = L.correr(ONE_PER_REPO, crearAz('r1'), conFreno(binLento(L.dir, { pedidos })));
-  assert.strictEqual(r.code, 0, `deja pasar (salió ${r.code} en ${r.ms} ms): ${r.err.slice(0, 300)}`);
-  assert.doesNotMatch(r.err, SIN_RELOJ);
-  assert.match(r.err, /no alcancé a mirar .*312.*NO verifiqué/, r.err);
-  assert.ok(!/no alcancé a mirar .*301/.test(r.err), 'el primero sí lo miró');
-  assert.doesNotMatch(r.err, /no pude ver el estado/, 'el que se cortó por el tiempo se cuenta con los que no alcanzó a mirar');
-});
-
-// 🔴 Falla con: al acabarse el tiempo, soltar también lo que ya encontró construyendo
-test('T6 OnePerRepo_FoundBuildingBeforeTimeRunsOut_StillBlocks @T-808 — lo que ya encontró construyendo frena igual', (t) => {
-  const L = lab(t);
-  const pedidos = Array.from({ length: 12 }, (_, i) => 301 + i);
-  const r = L.correr(ONE_PER_REPO, crearAz('r1'), conFreno(binLento(L.dir, { pedidos, construyen: [301] })));
-  assert.strictEqual(r.code, 2, r.err.slice(0, 300));
-  assert.match(r.err, new RegExp(`YA TIENE 1 pull request CONSTRUYENDO:\\s+· PR ${pedidos[0]}`), r.err);
-  assert.doesNotMatch(r.err, SIN_RELOJ);
-});
-
-// 🔴 Falla con: una lista trabada que gasta sola el tiempo de la segunda creación
-test('T7 OnePerRepo_TwoCreationsHungPlatform_PassesSayingBoth @T-808 — dos creaciones encadenadas con la plataforma trabada: pasa y lo dice de las dos', (t) => {
-  const L = lab(t);
-  const r = L.correr(ONE_PER_REPO, `${crearAz('r1')} && ${crearAz('r2')}`, conFreno(binLento(L.dir, { lista: 60 })));
-  assert.strictEqual(r.code, 0, `deja pasar (salió ${r.code} en ${r.ms} ms): ${r.err.slice(0, 300)}`);
-  assert.doesNotMatch(r.err, SIN_RELOJ);
-  for (const repo of ['r1', 'r2']) assert.match(r.err, new RegExp(`p/${repo} .*NO verifiqué`), r.err);
-});
-
-// 🔴 Falla con: la consulta por la capa de plataforma sin el tope del freno (la suya es de 120 s)
-test('T8 OnePerRepo_LayerHung_PassesSayingIt @T-808 — un pedido que se mira por la capa de plataforma, trabada: pasa y lo dice', (t) => {
-  const L = lab(t);
-  const PATH = binLento(L.dir);
-  const r = L.correr(ONE_PER_REPO, `gh pr create --repo acme/widgets --base main --head feat/x --title t --body b && ${crearAz('r1')}`, conFreno(PATH));
-  assert.strictEqual(r.code, 0, `deja pasar (salió ${r.code} en ${r.ms} ms): ${r.err.slice(0, 300)}`);
-  assert.doesNotMatch(r.err, SIN_RELOJ);
-  // esperó a la plataforma hasta el tope: una consulta que falla por otra cosa también diría «NO verifiqué»
-  assert.match(r.err, /acme\/widgets \(tope: gh tardó más de lo que había\).*NO verifiqué/, r.err);
-  assert.match(r.err, /p\/r1 .*NO verifiqué/, r.err);
-});
-
+// ── la hora límite de quien llama ──
 // 🔴 Falla con: una hora límite con decimales que la consulta no acepta (se cae antes de salir), o una que no la corta
 test('T9 Connectors_DeadlineOfTheCaller_CutsTheQuery @T-808 — la consulta de cada conector se corta en la hora límite de quien llama', (t) => {
   const L = lab(t);

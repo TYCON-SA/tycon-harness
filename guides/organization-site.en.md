@@ -1185,10 +1185,10 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   profile repo.
 
 - **Brakes and meters**: which brakes and meters run on every machine. **Brakes** stop a command
-  before it runs: the unscoped-tests brake, the two-sessions-in-one-folder brake and the one-pull-request-per-repo
-  brake. From here they can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
+  before it runs: the unscoped-tests brake. The two-sessions-in-one-folder and the one-pull-request-per-repo brakes
+  no longer exist: their switches are still shown and do nothing. From here a brake can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
   "on" in any case or `true` is accepted. Turning a brake off is not done from the profile: it belongs to each machine,
-  with its variable (for example, `TYCON_SESSION_GUARD=0`), and an "off" written by hand in the profile is ignored, the
+  with its variable (for example, `TYCON_TEST_SCOPE_GUARD=0`), and an "off" written by hand in the profile is ignored, the
   reader names it and the site does not propose it. The dangerous-command brake and the brake on pull requests to main
   that do not complete on their own are not here: they are always on and can only be turned off on each machine.
   **Meters** (response length and long waits) do not stop anything: they can be turned on or off. Either way, a

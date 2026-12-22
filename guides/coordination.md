@@ -694,8 +694,6 @@ cuatro lugares:
 - **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
   minutos, y los demás de su repo esperan a que entre. Nunca salta al frente de la cola ni saca a nadie: entra detrás de
   lo que ya corre. Si lleva una hora listo sin entrar, deja de retener a los demás y se dice.
-- **Un pedido a la vez por repo** (con el freno prendido). Si a una sesión con prioridad la frena una construcción, anota
-  su espera; hasta que abra el suyo, ninguna otra abre un pedido en ese repo. La espera vence a la hora.
 
 Lo que ya corre no se corta: una sesión abierta, una suite con turno, un pase en vuelo, un pedido en la cola, una
 construcción. Dos con prioridad: va la de elección más vieja.
@@ -703,10 +701,9 @@ construcción. Dos con prioridad: va la de elección más vieja.
 **Lo que no protege:**
 
 - Un pedido que una persona encola a mano entra cuando ella lo encola.
-- Sin coordinadora viva no hay fila de sesiones ni turno pesado: la prioridad sólo manda en la cola de main y en el freno
-  de un pedido por repo.
-- La cola de main sólo mira los repos que declara el arnés: en un repo de producto, la prioridad manda en el freno de un
-  pedido por repo, no en la cola.
+- Sin coordinadora viva no hay fila de sesiones ni turno pesado: la prioridad sólo manda en la cola de main.
+- La cola de main sólo mira los repos que declara el arnés: en un repo de producto, la prioridad no cambia el orden de los
+  pedidos.
 - Una sesión reabierta sobre la rama de un cambio con prioridad la conserva hasta 12 horas desde la elección.
 
 ## Las revisiones automáticas: qué hace la coordinadora
@@ -1425,11 +1422,9 @@ la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`co
 coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
 Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
 
-**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
-`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
-borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
-cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
-errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+**Las listas viejas no se escriben más.** Una lista de pendientes que ya no se usa puede llevar en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`): le dice a quien la abre que los pendientes van al
+tablero. Es un aviso, no un freno.
 
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en

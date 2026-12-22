@@ -9,7 +9,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CARGADOR = path.join(ROOT, 'scripts', 'lib', 'command-readers.js');
-const USAN = ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/hooks/pr-one-per-repo-guard.js', 'scripts/hooks/public-push-guard.js',
+const USAN = ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/hooks/public-push-guard.js',
   'scripts/hooks/retro-pending.js', 'scripts/lib/ci-bypass.js', 'scripts/lib/external-pr.js'];
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -65,31 +65,29 @@ test('CommandReaders_DosLectoresParaElMismoPrograma: ninguno tapa al otro — el
 
 // 🔴 Falla con: un árbol sin el conector del lector de `az` (o con un lector roto) hace que los frenos de pedidos se
 // caigan con salida 1, que deja pasar el comando, en vez de frenarlo con su motivo.
-test('CommandReaders_SinElLectorDeAz_LosFrenosDePedidosFrenan: el freno dice que no pudo leer y frena; lo que no nombra a az ni a gh pasa', () => {
+test('CommandReaders_SinElLectorDeAz_ElFrenoDePedidosFrena: el freno dice que no pudo leer y frena; lo que no nombra a az ni a gh pasa', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'command-readers-sin-az-'));
   dirs.push(d);
   // el arnés sin el conector de Azure DevOps: el núcleo y el lector de gh
   for (const rel of ['scripts/lib', 'scripts/setup', 'integrations/github', 'skills/tycon-pipeline/scripts/lib']) fs.cpSync(path.join(ROOT, rel), path.join(d, rel), { recursive: true });
   fs.mkdirSync(path.join(d, 'scripts', 'hooks'), { recursive: true });
-  for (const h of ['pr-auto-complete-guard.js', 'pr-one-per-repo-guard.js', 'retro-pending.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', h), path.join(d, 'scripts', 'hooks', h));
+  for (const h of ['pr-auto-complete-guard.js', 'retro-pending.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', h), path.join(d, 'scripts', 'hooks', h));
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'command-readers-casa-'));
   dirs.push(casa);
-  const correr = (hook, command, env = {}) => require('child_process').spawnSync(process.execPath, [path.join(d, 'scripts', 'hooks', hook)], {
+  const correr = (hook, command) => require('child_process').spawnSync(process.execPath, [path.join(d, 'scripts', 'hooks', hook)], {
     input: JSON.stringify({ session_id: 's1', cwd: casa, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
-    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: casa, ...env },
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: casa },
   });
   const pedido = 'az repos pr create --target-branch main --title x';
   // las formas del pase adversarial que pasaban el respaldo: az corrido por python, el nombre partido con comillas
   const formas = [pedido, 'python3 -m azure.cli repos pr create --target-branch main --title x', 'sudo /usr/bin/python3 -m azure.cli repos pr update --id 5 --status completed',
     'a""z repos pr create --target-branch main --title x'];
-  for (const [hook, env] of [['pr-auto-complete-guard.js', {}], ['pr-one-per-repo-guard.js', { TYCON_PR_ONE_PER_REPO: '1' }]]) {
-    for (const forma of formas) {
-      const r = correr(hook, forma, env);
-      assert.strictEqual(r.status, 2, `${hook} · ${forma}: ${r.status} ${r.stderr}`);
-      assert.match(r.stderr, /no pude leer el comando/, hook);
-    }
-    assert.strictEqual(correr(hook, 'ls -la', env).status, 0, `${hook}: lo que no nombra a az ni a gh pasa`);
+  for (const forma of formas) {
+    const r = correr('pr-auto-complete-guard.js', forma);
+    assert.strictEqual(r.status, 2, `${forma}: ${r.status} ${r.stderr}`);
+    assert.match(r.stderr, /no pude leer el comando/);
   }
+  assert.strictEqual(correr('pr-auto-complete-guard.js', 'ls -la').status, 0, 'lo que no nombra a az ni a gh pasa');
   assert.strictEqual(correr('pr-auto-complete-guard.js', '$(which gh) pr merge 5 --squash').status, 2, 'un gh armado al correr');
   // retro-pending anota, no frena: sin el lector sigue andando
   const r = correr('retro-pending.js', pedido);

@@ -52,7 +52,6 @@
     "scripts/tests/context-budget.test.sh",
     "scripts/tests/context-size-notice.test.js",
     "scripts/tests/control-changes-by-console.test.js",
-    "scripts/tests/control-profile.test.js",
     "scripts/tests/controls-table.test.js",
     "scripts/tests/coordination-fill-gate.test.js",
     "scripts/tests/coordination-launch-env.test.js",

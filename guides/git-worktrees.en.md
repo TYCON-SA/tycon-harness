@@ -24,19 +24,15 @@ index, disk) is not justified when one story runs at a time, which is the case 9
 >   one saved (the stash stack is shared by all the repo's copies). The way out belongs to the person:
 >   `TYCON_STASH_GUARD_OK=1` stuck to the command, with a record.
 >
-> The **git guard** of the same script stays optional (`TYCON_SESSION_GUARD=1`): it blocks
-> `commit`/`checkout`/`switch`/`rebase`/`stash`/`reset`/`merge`/`pull` when ANOTHER session had activity in the same
-> checkout in the last 3 minutes. A stopped session (with no process) does not count, even if it wrote seconds ago.
-> Why: with two sessions on the same checkout, a commit can drag someone else's
-> deletion from the index and another can land on the other session's branch. In the two repos where worktrees are
-> forbidden (this one and `agent-skills`) the advice is to coordinate, not to open a worktree. If the person decides to
-> go on anyway because it is coordinated, the command carries `TYCON_SESSION_GUARD_OK=1` stuck in front: it passes and
-> leaves a record, which the night review counts. The person decides it, not the agent.
+> Why it matters: with two sessions on the same checkout, a commit can drag someone else's deletion from the index and
+> another can land on the other session's branch. No guard stops it: only one session touches git at a time, and the
+> other one works in its own copy. In the two repos where worktrees are forbidden (this one and `agent-skills`) the
+> advice is to coordinate, not to open a worktree.
 >
 > **How to work, then, with another live session:** in a throwaway CLONE in the session's scratchpad, with `origin`
 > pointing to the real remote, and push from there; the shared checkout is not touched. The cost is that the checkout
 > falls behind and the dev sees nothing in their editor until the next start (measured: 21 commits behind). That is
-> why, **when the batch ends**, if no other session touched git in the last 3 minutes (the guard's same criterion), the
+> why, **when the batch ends**, if no other session touched git in the last 3 minutes (the notice's same criterion), the
 > agent moves the checkout forward with `git merge --ff-only --autostash origin/main` and says so; if there is
 > activity, it says so and the checkout updates itself at start. Worktrees are not allowed here: first the `git add -A`
 > guard would have to be fixed so it recognizes the repo by identity and not by path, and the shared `.git` is exactly

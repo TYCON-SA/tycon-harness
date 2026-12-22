@@ -29,12 +29,10 @@
   },
   "pr-uno-por-repo": {
     "tipo": "preferencia",
-    "motivo": "Evita llenar la cola de pedidos con dos pedidos al mismo repo: un trámite de la cola.",
+    "motivo": "Evitaba llenar la cola de pedidos con dos pedidos al mismo repo. Su freno ya no existe: la entrada queda para leer los registros viejos.",
     "review_before": "2027-01-20",
     "estado": "propuesta",
-    "ganchos": [
-      "pr-one-per-repo-guard.js"
-    ]
+    "ganchos": []
   },
   "pr-sin-auto-complete": {
     "tipo": "exigencia",
@@ -199,15 +197,6 @@
       "unpushed-work-notice.js"
     ]
   },
-  "session-collision-guard.js": {
-    "tipo": "exigencia",
-    "motivo": "Protege el trabajo de otra sesión, que no es del agente: dos sesiones no tocan git a la vez sobre la misma carpeta.",
-    "review_before": "2027-11-21",
-    "estado": "propuesta",
-    "ganchos": [
-      "session-collision-guard.js"
-    ]
-  },
   "step-arg": {
     "tipo": "exigencia",
     "motivo": "Protege las constancias de la historia: «Probar en vivo» y el pase adversarial no se dan por hechos con complete-step, sino con el comando que deja su constancia (el mensaje lo nombra). El mismo control frena un número de paso ambiguo o un nombre que no es un paso, que es validar el argumento.",
@@ -266,14 +255,6 @@
     "ganchos": [],
     "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
   },
-  "on-frozen-list-write": {
-    "tipo": "preferencia",
-    "motivo": "Un orden de trabajo: los pendientes viven en el tablero y una lista vieja congelada no se vuelve a escribir. Tiene variable de apagado y deja pasar si falla.",
-    "review_before": "2027-03-04",
-    "estado": "propuesta",
-    "ganchos": [],
-    "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
-  },
   "on-atdd-preedit": {
     "tipo": "preferencia",
     "motivo": "Un orden de trabajo: el primer archivo de código después de tocar una prueba.",
@@ -286,14 +267,6 @@
     "tipo": "preferencia",
     "motivo": "Un trámite de planificación: un PRD aprobado pasa antes por la validación de otro agente.",
     "review_before": "2027-01-26",
-    "estado": "propuesta",
-    "ganchos": [],
-    "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
-  },
-  "on-bmad-migration-plan": {
-    "tipo": "exigencia",
-    "motivo": "Protege las historias de un repo del equipo: la migración de BMAD 6 a 7 reordena la carpeta de planificación y tycon-create-story deja de verlas. Sin su plan, la migración no avanza.",
-    "review_before": "2027-11-30",
     "estado": "propuesta",
     "ganchos": [],
     "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"

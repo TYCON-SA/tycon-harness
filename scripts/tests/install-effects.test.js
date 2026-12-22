@@ -579,12 +579,12 @@ test('2.57 · Effects_CadaPiezaTraeSuIngles @story-2.57 @ac-2', () => {
     const conFrase = typeof e.switch === 'string' && e.switch.trim() !== variableDe(e.switch);
     assert.strictEqual('switch' in e.en, conFrase, `${name}: en.switch va sólo cuando el interruptor trae una frase («${e.switch}»)`);
   }
-  // las que llevan frase (cuatro, más las diez entradas de los cinco avisos que nacen apagados), con la misma variable adelante
+  // las que llevan frase (dos, más las diez entradas de los cinco avisos que nacen apagados), con la misma variable adelante
   const conFrase = doc.effects.filter((e) => e.en.switch);
-  assert.strictEqual(conFrase.length, 14, `las piezas con frase en el interruptor: ${conFrase.map((e) => e.id).join(', ')}`);
+  assert.strictEqual(conFrase.length, 12, `las piezas con frase en el interruptor: ${conFrase.map((e) => e.id).join(', ')}`);
   for (const e of conFrase) assert.strictEqual(variableDe(e.en.switch), variableDe(e.switch), `${e.id}: la misma variable`);
   // la validación mira la forma de `en` cuando está; una pieza sin `en` no es un problema de la validación
-  const sample = doc.effects.find((e) => e.id === 'PreToolUse:@tcg:session-collision-guard.js');
+  const sample = doc.effects.find((e) => e.id === 'SessionStart:@tcg:session-collision-guard.js');
   const bad = (en) => managed.effectProblems({ effects: [Object.assign({}, sample, { en })] });
   const sinEn = Object.assign({}, sample); delete sinEn.en;
   assert.deepStrictEqual(managed.effectProblems({ effects: [sinEn] }), [], 'una pieza sin en: no es problema de la validación');

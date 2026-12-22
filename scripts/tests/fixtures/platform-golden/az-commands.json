@@ -53,13 +53,6 @@
     "* además las otras dos puertas al mismo resultado: un `az repos pr update` que APAGUE el auto-complete o PRENDA el",
     "az repos pr create ... --source-branch <rama> --auto-complete true --squash false --delete-source-branch true"
   ],
-  "scripts/hooks/pr-one-per-repo-guard.js": [
-    "* QUÉ HACE. Antes de que `az repos pr create` se ejecute, pregunta si ese repositorio ya tiene un",
-    "// Azure abierto por la capa se mira con `az`, como un `az repos pr create`. Los `az repos pr create` de la misma línea",
-    "// de los `az repos pr create` reales del equipo van sin `--org`,",
-    "// porque el CLAUDE.md recomienda `az devops configure --defaults` — y `az` resuelve por esos",
-    "// un pedido de Azure abierto por la capa se mira como un `az repos pr create`: la lista de la capa no dice si la"
-  ],
   "scripts/hooks/prod-access-guard.js": [
     "// Las banderas largas de `az resource delete` y de `az rest`, para decidir si una abreviatura es ambigua.",
     "if (metodo !== null && (NO_LITERAL.test(metodo) || metodo.toLowerCase() === 'delete')) return { frena: true, que: 'por la API de Azure (az rest con el método delete) algo que puede ser un grupo o un servidor' };"

@@ -37,7 +37,6 @@
     "scripts/ci/queue-validation.js": 19,
     "scripts/controls-bench/exam-smoke.sh": 1,
     "scripts/hooks/pr-auto-complete-guard.js": 6,
-    "scripts/hooks/pr-one-per-repo-guard.js": 6,
     "scripts/hooks/prod-access-guard.js": 2,
     "scripts/hooks/retro-pending.js": 8,
     "scripts/hooks/stuck-pr-notice.js": 1,

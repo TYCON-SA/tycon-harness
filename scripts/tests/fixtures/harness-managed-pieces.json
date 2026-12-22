@@ -42,7 +42,6 @@
     { "kind": "hook", "id": "PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PreToolUse:tycon-pipeline/scripts/on-pre-commit.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PreToolUse:@tcg:push-phantom-ref-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "optin:TYCON_PUSH_GHOST", "windows": true },
-    { "kind": "hook", "id": "PreToolUse:@tcg:pr-one-per-repo-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": false },
     { "kind": "hook", "id": "PreToolUse:@tcg:pr-auto-complete-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PreToolUse:@tcg:session-cap-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PreToolUse:@tcg:public-push-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
@@ -141,7 +140,6 @@
     { "kind": "hook", "id": "PreToolUse:@tcg:test-scope-guard-pre.sh", "where_pattern": "/\\.claude/settings\\.json$", "when": "optin:TYCON_TEST_SCOPE_GUARD", "windows": true },
     { "kind": "hook", "id": "PreToolUse:@tcg:engram-pre-commit.sh", "where_pattern": "/\\.claude/settings\\.json$", "when": "integration:engram", "windows": true, "note": "TYCON_ENGRAM_HOOK, puesta, manda sobre la llave en los dos sentidos" },
     { "kind": "hook", "id": "SessionStart:@tcg:telegram-zombie-sweep.sh", "where_pattern": "/\\.claude/settings\\.json$", "when": "optin:telegram-plugin", "windows": false },
-    { "kind": "hook", "id": "PreToolUse:@tcg:session-collision-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "optin:TYCON_SESSION_GUARD", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:session-collision-guard.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
 
     { "kind": "setting", "id": "cleanupPeriodDays", "value": 365, "where_pattern": "/\\.claude/settings\\.json$", "when": "shared", "windows": true, "source": "setup/harness/shared.js (bajo harness.js, en los dos sistemas) · install-tycon-hooks.sh (suelto)", "note": "sólo si tiene el valor del arnés (365): si el dev la fijó en otro, es suya. El reporte trae `value` (el valor JSON que escribió el arnés) para que doctor vea si el dev lo cambió" },

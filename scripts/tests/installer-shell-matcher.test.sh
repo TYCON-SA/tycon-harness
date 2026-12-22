@@ -64,7 +64,7 @@ const fs = require('fs');
 const [file, foreign] = process.argv.slice(2);
 const WANT = {
   // los avisos que nacen apagados (empuje con archivos fantasma, ruta inexistente, consulta vacía) no se instalan
-  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'pr-one-per-repo-guard.js',
+  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh',
     'pr-auto-complete-guard.js', 'tycon-pipeline/scripts/on-pre-commit.js', 'tycon-pipeline/scripts/on-bash-write-gate.js'],
   PostToolUse: ['retro-pending.js', 'unpushed-work-notice.js', 'rebuild-before-verify.js'],
 };

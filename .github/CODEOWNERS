@@ -136,7 +136,6 @@
 /scripts/hooks/harness-startup.js @TYCON-SA/harness-owners
 /scripts/hooks/owner-approval-record.js @TYCON-SA/harness-owners
 /scripts/hooks/pr-auto-complete-guard.js @TYCON-SA/harness-owners
-/scripts/hooks/pr-one-per-repo-guard.js @TYCON-SA/harness-owners
 /scripts/hooks/pre-bash.js @TYCON-SA/harness-owners
 /scripts/hooks/pre-push-repo-rules.js @TYCON-SA/harness-owners
 /scripts/hooks/prod-access-guard.js @TYCON-SA/harness-owners
@@ -192,7 +191,6 @@
 /scripts/lib/file-zones.js @TYCON-SA/harness-owners
 /scripts/lib/followup-of.js @TYCON-SA/harness-owners
 /scripts/lib/free-slots.js @TYCON-SA/harness-owners
-/scripts/lib/frozen-lists.js @TYCON-SA/harness-owners
 /scripts/lib/git-bash.js @TYCON-SA/harness-owners
 /scripts/lib/git-target.js @TYCON-SA/harness-owners
 /scripts/lib/git-tree-hash.js @TYCON-SA/harness-owners
@@ -577,7 +575,6 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-env-functions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-expansions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-folders.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-frozen.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-archive.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-batch.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-heredoc-shell.js @TYCON-SA/harness-owners
@@ -834,7 +831,6 @@
 /skills/tycon-pipeline/scripts/on-atdd-preedit.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-bash-write-after.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-bash-write-gate.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/on-bmad-migration-plan.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-config-lint.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-controls-off.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-coordination-write.js @TYCON-SA/harness-owners
@@ -842,7 +838,6 @@
 /skills/tycon-pipeline/scripts/on-dod-evidence-guard.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-edit.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-frontmatter-write.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/on-frozen-list-write.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-planning-artifact.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-pre-commit.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-prompt.js @TYCON-SA/harness-owners

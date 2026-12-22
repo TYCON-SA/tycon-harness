@@ -688,8 +688,8 @@ test('T13 PreBash_OwnClock_DecidesApart_HungThreadDoesNotHold @story-10.27 @ac-1
 // 🔴 Falla con: un freno que frena al vencer su propio reloj y que, cortado por el grupo, deja pasar el comando sin mirarlo
 // (T-1696: con carga 140 el freno de escrituras anotó FRENÓ, tardó 8 s en salir, el grupo lo cortó y el comando corrió).
 // La tabla es la de verdad; los frenos, de juguete con su nombre.
-const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'on-bash-write-after.js', 'pr-one-per-repo-guard.js', 'pr-auto-complete-guard.js',
-  'session-cap-guard.js', 'session-collision-guard.js', 'background-question-guard.js'];
+const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'on-bash-write-after.js', 'pr-auto-complete-guard.js',
+  'session-cap-guard.js', 'background-question-guard.js'];
 const textoDe = (r) => blockText({ code: r.code, stdout: r.stdout, stderr: r.stderr });
 for (const [caso, cuerpo] of [
   ['Colgado', 'setInterval(() => {}, 1000);'],
@@ -771,7 +771,7 @@ test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t
 test('T28 PreBash_Respaldo_SinTablaFrenaYDaElPlazoDeLosRelojes @fix-T-1696', async (t) => {
   const L = lab(t);
   const { asChild } = require(LAUNCHER);
-  const guion = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
+  const guion = path.join(ROOT, 'scripts', 'hooks', 'pr-auto-complete-guard.js');
   let visto = null;
   const aparte = async (nombre, tabla, timedOut = true) => {
     visto = null;
@@ -782,7 +782,7 @@ test('T28 PreBash_Respaldo_SinTablaFrenaYDaElPlazoDeLosRelojes @fix-T-1696', asy
   assert.strictEqual(visto, 60000, 'con el plazo de la herramienta, ella lo cortaría antes');
   // el que muere por una señal pasa y se dice, como en el grupo
   assert.doesNotMatch(await aparte('sin-tabla-muere', null, false), /"deny"/);
-  assert.match(await aparte('reloj-corto', new Map([['pr-one-per-repo-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])), /"permissionDecision":"deny"/);
+  assert.match(await aparte('reloj-corto', new Map([['pr-auto-complete-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])), /"permissionDecision":"deny"/);
   assert.strictEqual(visto, 60000);
 });
 

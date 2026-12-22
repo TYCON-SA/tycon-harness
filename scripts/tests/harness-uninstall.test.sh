@@ -137,7 +137,7 @@ all_off() { base "$1"; RUN_ENV+=(TYCON_MAILBOX=0 TYCON_SAFETY_GUARD=0 TYCON_TEST
 # requiere (`<!-- requires-integration: ado -->`) sólo se escribe con ella prendida; el refresco de proyectos sigue apagado
 # por TYCON_NO_AZ_PROJECTS_REFRESH (base).
 all_on() {
-  base "$1"; RUN_ENV+=(TYCON_CLOCKIFY=1 TYCON_ENGRAM=1 TYCON_NIGHTLY=1 TYCON_SESSION_GUARD=1 TYCON_ADO_ORG=https://dev.azure.com/acme)
+  base "$1"; RUN_ENV+=(TYCON_CLOCKIFY=1 TYCON_ENGRAM=1 TYCON_NIGHTLY=1 TYCON_ADO_ORG=https://dev.azure.com/acme)
   mkdir -p "$1/.claude/plugins/cache/claude-plugins-official/telegram" "$1/.codex" "$1/.claude/agent-skills/skills/lab-skill"
   printf '# de Codex\n<!-- TYCON_BLOCK:response-style START -->\nVIEJO\n<!-- TYCON_BLOCK:response-style END -->\n' > "$1/.codex/AGENTS.md"
   printf '{"version":1,"entries":{"skills/lab-skill":{"tree":"0000","complete":true,"files":{}}},"notices":{}}\n' \
@@ -207,7 +207,7 @@ for p in rep:
 have = {(p["kind"], p["id"]) for p in found}
 want = set()
 on_whens = {"always"} if mode == "off" else {"always", "integration:clockify", "integration:engram", "integration:nightly",
-    "optin:TYCON_SAFETY_GUARD", "optin:TYCON_TEST_SCOPE_GUARD", "optin:telegram-plugin", "optin:TYCON_SESSION_GUARD"}
+    "optin:TYCON_SAFETY_GUARD", "optin:TYCON_TEST_SCOPE_GUARD", "optin:telegram-plugin"}
 if shared_by == "applier":
     on_whens.add("shared")   # suelto, las compartidas son suyas: las tiene que seguir reportando (No-regresión, AC 28)
 for d in fix["pieces"]:

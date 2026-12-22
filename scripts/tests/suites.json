@@ -353,11 +353,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/pr-one-per-repo-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/fake-home.test.sh",
       "requiere": []
     },
@@ -3967,11 +3962,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/frozen-lists.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/coordination-notice.test.js",
       "requiere": []
     },
@@ -5300,12 +5290,6 @@
       "requiere": []
     },
     {
-      "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
-      "raiz": "arnes",
-      "ruta": "tests/control-profile.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección work_modes de team-repos.json, la validación de cada modo (uno roto cae solo), el predeterminado que nunca falta y la línea de comandos. Todavía no la lee nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-modes.test.js",
@@ -5588,7 +5572,7 @@
       "requiere": []
     },
     {
-      "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el freno de un pedido por repo.",
+      "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el lector del repo de la capa.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
       "requiere": []
@@ -5606,7 +5590,7 @@
       "requiere": []
     },
     {
-      "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de un pedido por repo y los nocturnos que leen las dos plataformas.",
+      "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de auto-completar y los nocturnos que leen las dos plataformas.",
       "raiz": "arnes",
       "ruta": "tests/platform-change-request.test.js",
       "requiere": []
@@ -7879,12 +7863,6 @@
       "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
       "raiz": "arnes",
       "ruta": "tests/bmad-notice.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
       "requiere": []
     },
     {

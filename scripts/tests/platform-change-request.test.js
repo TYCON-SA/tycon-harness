@@ -44,7 +44,7 @@ function mundo(extraInt) {
   fs.writeFileSync(path.join(tree, 'team-profile.json'), '{}');
   fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'arnes' }, profile: { platform: 'github', org: 'acme', repo: 'perfil' }, operations: { platform: 'github', org: 'acme', repo: 'operaciones' } }));
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_INTEGRATIONS_DIR: integraciones(extraInt), TYCON_TREE: tree };
-  for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE|PR_BY_HAND|PR_ONE_PER_REPO|HARNESS_IDENTITIES|PUBLISH_DENYLIST)$|^GH_(TOKEN|REPO|HOST)$|^FAKE_GH_/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE|PR_BY_HAND|HARNESS_IDENTITIES|PUBLISH_DENYLIST)$|^GH_(TOKEN|REPO|HOST)$|^FAKE_GH_/.test(k)) delete env[k];
   env.TYCON_HOME = path.join(home, '.tycon');
   return { tree, home, env };
 }
@@ -579,7 +579,6 @@ test('Guards_RawCommandsOfEachConnector @story-8.85 @ac-15', () => {
 });
 
 const AUTO = path.join(ROOT, 'scripts', 'hooks', 'pr-auto-complete-guard.js');
-const UNO = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
 const freno = (hook, env, command, cwd) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: cwd || os.tmpdir() }), encoding: 'utf8', env });
 const frenos = (home) => { try { return fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'frenos.jsonl'), 'utf8'); } catch (_) { return ''; } };
 
@@ -621,44 +620,6 @@ test('Guards_ReadBothPlatforms @story-8.85 @ac-15', () => {
   // lo de Azure DevOps sigue como estaba
   assert.strictEqual(freno(AUTO, m.env, 'az repos pr create --org https://dev.azure.com/acme -p P -r R -s feat/x -t main --title t').status, 2);
   assert.strictEqual(freno(AUTO, m.env, 'az repos pr create --org https://dev.azure.com/acme -p P -r R -s feat/x -t main --title t --auto-complete true --squash false --delete-source-branch true').status, 0);
-
-  // el freno de un pedido por repo: en GitHub frena sólo con la CI de otro pedido corriendo
-  const uno = (estado, command) => {
-    const w = mundo();
-    w.env.TYCON_PR_ONE_PER_REPO = '1';
-    conGh(w, estado);
-    return freno(UNO, w.env, command);
-  };
-  const crear = 'gh pr create --repo acme/widgets --base main --head feat/y --title t --body b';
-  const corriendo = { shas: { 'feat/3': '3'.repeat(40) }, pulls: { 'acme/widgets': [pullGh(3)] }, checks: { ['3'.repeat(40)]: [{ name: 'ci', status: 'in_progress', conclusion: null }] } };
-  const r1 = uno(corriendo, crear);
-  assert.strictEqual(r1.status, 2, r1.stderr);
-  assert.match(r1.stderr, /#3|PR\s3/);
-  const terminada = { ...corriendo, checks: { ['3'.repeat(40)]: [{ name: 'ci', status: 'completed', conclusion: 'success' }] } };
-  assert.strictEqual(uno(terminada, crear).status, 0);
-  // el mismo pedido re-creado (su propia rama) no cuenta
-  assert.strictEqual(uno({ ...corriendo, pulls: { 'acme/widgets': [pullGh(3, { head: { ref: 'feat/y' } })] }, shas: { 'feat/y': '3'.repeat(40) } }, crear).status, 0);
-  // no pudo mirar: deja pasar y lo dice
-  const sinLista = uno({ fail: { 'GET repos/acme/widgets/pulls': { status: 500, message: 'caído' } } }, crear);
-  assert.strictEqual(sinLista.status, 0);
-  assert.match(sinLista.stderr, /no pude/);
-  const sinControles = uno({ ...corriendo, fail: { 'GET repos/acme/widgets/commits': { status: 500, message: 'caído' } } }, crear);
-  assert.strictEqual(sinControles.status, 0);
-  assert.match(sinControles.stderr, /no pude|no sé/);
-  // un repo que no se sabe (sin --repo, fuera de un clon): deja pasar y lo dice
-  const sinRepo = uno(corriendo, 'gh pr create --base main --head feat/y --title t --body b');
-  assert.strictEqual(sinRepo.status, 0);
-  assert.match(sinRepo.stderr, /no pude|no sé/);
-  // la llamada a la capa también se mira
-  const porLaCapa = `node ${slashPath(PLATFORM_JS)} change-request open --repo '{"platform":"github","org":"acme","repo":"widgets"}' --auto-complete --args '{"sourceBranch":"feat/y","targetBranch":"main","text":"t","deleteSourceBranch":true}'`;
-  const r2 = uno(corriendo, porLaCapa);
-  assert.strictEqual(r2.status, 2, r2.stderr);
-  assert.strictEqual(uno(terminada, porLaCapa).status, 0);
-  // los argumentos de la capa en un archivo que no se puede leer: deja pasar y lo dice
-  const sinArgs = uno(corriendo, `node ${slashPath(PLATFORM_JS)} change-request open --repo acme/widgets --auto-complete --args @no-existe.json`);
-  assert.strictEqual(sinArgs.status, 0, sinArgs.stderr);
-  assert.match(sinArgs.stderr, /no pude leer/);
-  assert.match(sinArgs.stderr, /NO verifiqué/);
 });
 
 test('Cli_OpenWithoutAutoComplete_Exit2 @story-8.85 @ac-13', () => {

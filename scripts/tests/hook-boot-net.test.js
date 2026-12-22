@@ -25,7 +25,6 @@ const FIN = '// ── fin de la red de arranque';
 const BASH = { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } };
 const CAIDOS = [
   ['skills/tycon-pipeline/scripts/on-pre-commit.js', 'PreToolUse', BASH],
-  ['scripts/hooks/pr-one-per-repo-guard.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'az repos pr create --source-branch feat -r R1 -p P --org https://dev.azure.com/o' } }],
   ['scripts/hooks/pr-auto-complete-guard.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'gh pr merge 5 --merge' } }],
   ['skills/tycon-pipeline/scripts/on-bash-write-after.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'touch x' } }],
   ['skills/tycon-pipeline/scripts/on-stop-dod-gate.js', 'Stop', {}],
@@ -34,7 +33,7 @@ const CAIDOS = [
   ['scripts/hooks/retro-pending.js', 'Stop', {}],
   ['scripts/hooks/coordination-fill-gate.js', 'Stop', {}],
   ['scripts/hooks/unpushed-work-notice.js', 'Stop', {}],
-  ['scripts/hooks/session-collision-guard.js', 'PreToolUse', BASH],
+  ['scripts/hooks/session-collision-guard.js', 'SessionStart', {}],
   ['skills/tycon-pipeline/scripts/on-advisor-cap.js', 'PreToolUse', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', prompt: 'revisá' } }],
   // atrapaba por dentro la pieza que falta y la quería anotar con otra que tampoco carga: no quedaba nada en ningún lado
   ['scripts/hooks/agile-pass-turn.js', 'PreToolUse', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', description: 'pase adversarial', prompt: 'x' } }],
@@ -91,7 +90,7 @@ test('T3 BootNet_TheStartupNoticeCountsIt @story-8.159 — el aviso al arrancar 
   const L = HL.lab(t);
   const rel = 'scripts/hooks/session-collision-guard.js';
   const guion = path.join(ROOT, rel);
-  L.correr(guion, JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'hbn', cwd: L.dir, ...BASH }), { guion: soloEnArbol(L, guion) });
+  L.correr(guion, JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'hbn', cwd: L.dir }), { guion: soloEnArbol(L, guion) });
   let salida = '';
   // stable-data: el renglón lo sella el freno con la hora real, y el aviso cuenta las últimas 24 h desde ahora
   require('../hooks/hook-failures-notice.js').main({ home: L.casa, now: Date.now(), write: (x) => { salida += x; } });

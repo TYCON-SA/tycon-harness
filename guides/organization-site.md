@@ -1161,10 +1161,10 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   máquina. Queda en `team-profile.json` → `qa.manual_check`, en el repo del perfil.
 
 - **Frenos y medidores**: qué frenos y medidores corren en todas las máquinas. Los **frenos** paran un comando antes de
-  que corra: el de pruebas sin acotar, el de dos sesiones en la misma carpeta y el de un pedido a la vez por repo. Desde
-  acá sólo se encienden: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
+  que corra: el de pruebas sin acotar. Los de dos sesiones en la misma carpeta y de un pedido a la vez por repo
+  ya no existen: sus interruptores se siguen mostrando y no hacen nada. Desde acá un freno sólo se enciende: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
   cualquier mayúscula o `true`. Apagar un freno no se hace desde el perfil: es de cada máquina, con su variable (por
-  ejemplo, `TYCON_SESSION_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
+  ejemplo, `TYCON_TEST_SCOPE_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
   lo propone. El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están acá: vienen siempre
   encendidos y se apagan sólo en cada máquina. Los **medidores** (el del largo de las respuestas y el de esperas largas)
   no frenan nada: se encienden o se apagan. En los dos casos, la máquina que puso la variable sigue con lo suyo. Sin

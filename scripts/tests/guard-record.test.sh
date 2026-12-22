@@ -58,7 +58,6 @@ correr(){ # $1 ruta del hook  $2 comando
 SG="$AQUI/scripts/hooks/safety-guard-pre.sh"
 TS="$AQUI/scripts/hooks/test-scope-guard-pre.sh"
 PF="$AQUI/scripts/hooks/push-phantom-ref-notice.js"
-P1="$AQUI/scripts/hooks/pr-one-per-repo-guard.js"
 P2="$AQUI/scripts/hooks/pr-auto-complete-guard.js"
 
 # ── T1 — una línea por decisión, con sus campos ───────────────────────────────────────────────
@@ -101,7 +100,7 @@ fi
 # ── T3 — lo que no compete no se anota ────────────────────────────────────────────────────────
 mundo
 for c in 'ls -la' 'cat README.md' 'git status --short'; do
-  for h in "$SG" "$TS" "$PF" "$P1" "$P2"; do correr "$h" "$c" >/dev/null; done
+  for h in "$SG" "$TS" "$PF" "$P2"; do correr "$h" "$c" >/dev/null; done
 done
 if [ "$(lineas)" = "0" ]; then ok "T3 tres comandos inocentes × cinco frenos → cero líneas"
 else no "T3 el denominador se infló: $(lineas) línea(s) por comandos que no competen"; fi
@@ -182,19 +181,6 @@ if [ "$n" = "1" ] && echo "$v" | grep 'escape' >/dev/null; then
   ok "T7 el escape declarado deja UNA línea (escape), no dos"
 else
   no "T7 quedaron $n línea(s): $v"
-fi
-
-# ── T8 — «no pude preguntar» no se anota como «verifiqué y está bien» ─────────────────────────
-# 🔴 Rojo si: cuando la consulta a Azure falla, el freno sigue de
-#    largo y al final anota «paso» — mezclando «no miré» con «miré y está bien», que es
-#    exactamente la distinción que esta constancia existe para no perder.
-mundo
-ev_pr="$(node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",tool_input:{command:"az repos pr create --source-branch x --target-branch main --title t"}}))')"
-printf '%s' "$ev_pr" | HOME="$CASA" TYCON_PR_ONE_PER_REPO=1 PATH=/usr/bin:/bin node "$P1" >/dev/null 2>&1
-if [ "$(lineas)" = "0" ]; then
-  ok "T8 sin poder consultar los pull requests no se anota nada (no es una decisión)"
-else
-  no "T8 anotó $(lineas) línea(s) sin haber podido verificar: $(cat "$(REG)")"
 fi
 
 # ── T9 — el veredicto es el del COMANDO, no el de cada segmento ───────────────────────────────
@@ -550,7 +536,6 @@ SES_FRENOS=(
   "safety-guard|$SG|rm -rf /|$AQUI|"
   "test-scope-guard|$TS|npm test -- scripts/tests/uno.test.ts|$AQUI|"
   "pr-sin-auto-complete|$P2|az repos pr create --source-branch x --target-branch main --title t|$AQUI|"
-  "pr-uno-por-repo|$P1|az repos pr create --source-branch x --target-branch main --title t|$AQUI|TYCON_PR_ONE_PER_REPO=1"
   "public-push-guard|$AQUI/scripts/hooks/public-push-guard.js|gh pr create --title t --body b|$SES_PUB|TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC=$SES_LAB/remoto-publico"
   "push-referencia-fantasma|$PF|git push origin HEAD|$SES_PUSH|"
   "engram-manifest|$AQUI/scripts/hooks/engram-pre-commit.sh|git commit -m cambio-secreto|$SES_ENG|TYCON_ENGRAM_HOOK=1 ENGRAM_BIN=/usr/bin/true"

@@ -88,18 +88,6 @@ const CASOS = [
     armado: `'az ' + '   -!'.repeat(${REPETICIONES}) + ' x'`,
     normales: ['az repos pr create', 'az --org x repos pr update', 'AZ.cmd -o json repos pr create', 'az --only-show-errors repos pr create', 'az -x repos pr create'],
   },
-  {
-    nombre: 'CollisionGuard_GitWrite_DashCDoubleDash — git con -C y guiones repetidos',
-    archivo: 'scripts/hooks/session-collision-guard.js', ancla: 'const GIT_ESCRIBE = /',
-    armado: `'git' + ' -C --'.repeat(${REPETICIONES}) + ' x'`,
-    normales: ['git commit -m x', 'git -C /tmp/r -c user.name=x commit', 'git --no-pager checkout x', 'git -c core.x=1 merge y', 'git stash pop', 'git -C - commit'],
-  },
-  {
-    nombre: 'CollisionGuard_GitWrite_DoubleDashDash — git con «-- -» repetido',
-    archivo: 'scripts/hooks/session-collision-guard.js', ancla: 'const GIT_ESCRIBE = /',
-    armado: `'git ' + '-- -'.repeat(${REPETICIONES}) + '!'`,
-    normales: ['git reset --hard', 'git cherry-pick abc'],
-  },
 ];
 
 for (const c of CASOS) {
@@ -112,8 +100,6 @@ for (const c of CASOS) {
 
 test('RegexBacktracking_NoMatches_StaySilent — lo que no reconocía lo sigue sin reconocer', () => {
   const rx = (a, b) => new Function(`return ${literal(a, b)}`)();
-  assert.strictEqual(rx('scripts/hooks/session-collision-guard.js', 'const GIT_ESCRIBE = /').test('git stash list'), false);
-  assert.strictEqual(rx('scripts/hooks/session-collision-guard.js', 'const GIT_ESCRIBE = /').test('git log --oneline'), false);
   assert.strictEqual(rx('scripts/setup/harness/startup-line.js', 'const PULL_FLAGS_RX = /').test(' origin main'), false);
   assert.strictEqual(rx('integrations/azure-devops/scripts/command-reader.js', '!f.esBandera && /').test('az repos pr list'), false);
   assert.strictEqual(rx('skills/tycon-pipeline/scripts/on-bash-write-gate.js', 'const A_UN_SHELL = /').test('x | grep bash'), false);

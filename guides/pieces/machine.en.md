@@ -58,11 +58,11 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/hooks/session-collision-guard.js
 
-**What it is:** It warns when a session opens where another one already lives in the same checkout; with `TYCON_SESSION_GUARD=1`, it stops both from touching git.
+**What it is:** It warns when a session opens where another one already lives in the same checkout.
 
 **Why it exists:** With two chats in the same clone, a commit from one can take changes from the other or land on the branch the other one just switched to, without a single git error.
 
-**Who uses it:** A hook when the session opens (warning) and before a git command that writes (block); it looks at the disk with `scripts/lib/live-sessions.js`.
+**Who uses it:** A hook when the session opens; it looks at the disk with `scripts/lib/live-sessions.js`.
 
 **Where it is tested:** `controls-bench/cases/hooks/38-session-collision-guard.json`
 
