@@ -521,7 +521,7 @@ function caeEnLaRegla(abs, patron, home) {
   const regla = new RegExp(`^${re}$`);
   if (regla.test(abs)) return true;
   // En Windows, Claude Code compara la regla con la ruta escrita como `/c/…` (`C:/x` es `/c/x`): `//**/x` cae en
-  // cualquier unidad. Una regla con su unidad ya quedó en la forma `C:/…` y se miró arriba.
+  // cualquier unidad. Una regla con su unidad (`//c/…`) o la de la casa (`~/…`) ya quedó en la forma `C:/…` y se miró arriba.
   const unidad = /^([A-Za-z]):\//.exec(abs);
   return Boolean(unidad) && !/^[A-Za-z]:/.test(p) && regla.test(`/${unidad[1].toLowerCase()}${abs.slice(2)}`);
 }
