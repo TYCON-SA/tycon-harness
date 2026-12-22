@@ -201,7 +201,7 @@ if corre T20; then
   # un dev con ~/.claude/skills carpeta REAL que ya trae su propio projects/: las anidadas del equipo no se ven, y se avisa
   rm -rf "$LAB_HOME/.claude/skills"; mkdir -p "$LAB_HOME/.claude/skills/projects/propio"
   JSON="$(harness_release doctor --json 2>/dev/null)"
-  case "$(printf '%s' "$JSON" | jtxt "' '.join(d['warn'])")" in *"$LAB_HOME/.claude/skills/projects"*) ok "doctor avisa nombrando la carpeta propia que tapa las skills anidadas" ;; *) mal "doctor no lo avisa: $(printf '%s' "$JSON" | jtxt "d['warn']")" ;; esac
+  has_path "$(printf '%s' "$JSON" | jtxt "' '.join(d['warn'])")" "$LAB_HOME/.claude/skills/projects" && ok "doctor avisa nombrando la carpeta propia que tapa las skills anidadas" || mal "doctor no lo avisa: $(printf '%s' "$JSON" | jtxt "d['warn']")"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

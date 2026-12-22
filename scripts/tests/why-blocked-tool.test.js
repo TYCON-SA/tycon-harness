@@ -298,3 +298,46 @@ test('T7 Usage_Exit2 — sin subcomando, sin comando o con una opción que no co
   assert.strictEqual(sinConfig.status, 2);
   assert.match(sinConfig.err, /no pude leer la configuración de los ganchos/);
 });
+
+test('T10 Recent_RepeatedBrake_NoFakeHour — la copia sin hora de un freno no sale como otro freno a las 21:00; uno sin hora dice «--:--» @why-blocked-hora-falsa', (t) => {
+  // 🔴 mutación: sacar el «una vez por llamada» de brakesOf, o el `iso ?` de clock (`new Date(null)` es el 1/1/1970)
+  const h = home(t);
+  const freno = brake('a', '🛑 TYCON safety-guard BLOCK [FS-C2]\n\nMotivo: rm -rf sobre raíz.');
+  // la copia de lo que se le mandó al modelo: el mismo resultado, sin hora
+  const copia = { type: 'api-request-blob', sessionId: 's', hash: 'h', message: freno.message };
+  const tp = thread(h, [use('a', 'rm -rf /'), freno, copia, use('b', 'git push --force'), brake('b', '🛑 TYCON safety-guard BLOCK [GIT-C1]\n\nMotivo: reescribe historia.')]);
+  const r = run(h, ['recent', '--transcript', tp, '--json']);
+  assert.strictEqual(r.status, 0, r.err);
+  const { brakes } = JSON.parse(r.out);
+  assert.deepStrictEqual(brakes.map((b) => [b.command, b.at]), [['rm -rf /', AT], ['git push --force', AT]], 'cada freno una vez, con su hora');
+  // la copia llega antes que el registro con hora: la hora sale igual del que la trae
+  const tp2 = thread(h, [use('a', 'rm -rf /'), copia, freno], 'antes.jsonl');
+  assert.deepStrictEqual(JSON.parse(run(h, ['recent', '--transcript', tp2, '--json']).out).brakes.map((b) => b.at), [AT]);
+  // sólo la copia, sin el registro con hora: no se inventa una
+  const tp3 = thread(h, [use('a', 'rm -rf /'), copia], 'sin-hora.jsonl');
+  const s = run(h, ['recent', '--transcript', tp3]);
+  assert.strictEqual(s.status, 0, s.err);
+  assert.match(s.out, /· --:-- — rm -rf \//);
+  assert.doesNotMatch(s.out, /21:00|\b\d\d:\d\d — rm/, 'sin una hora inventada');
+});
+
+test('T11 Notice_RepeatedBrake_HookAndCodex — el aviso del gancho no inventa hora; en Codex el mismo call_id es un freno, y uno sin id cuenta siempre @why-blocked-hora-falsa', (t) => {
+  // 🔴 mutación: sacar el `iso ?` del clock del gancho, o el «una vez por llamada» de brakesOf
+  const WB = require(path.join(ROOT, 'scripts', 'hooks', 'why-blocked-notice.js'));
+  const h = home(t);
+  const freno = brake('a', '🛑 TYCON safety-guard BLOCK [FS-C2]\n\nMotivo: rm -rf sobre raíz.');
+  const copia = { type: 'api-request-blob', sessionId: 's', hash: 'h', message: freno.message };
+  // sólo la copia, sin hora: el aviso no dice «(21:00)»
+  const sola = WB.notice({ prompt: '¿por qué me frenó?', transcript_path: thread(h, [use('a', 'rm -rf /'), copia], 'gancho.jsonl') });
+  assert.match(sola, /El último freno de esta sesión:/, sola);
+  assert.match(sola, /Comando: rm -rf \//);
+  // la copia llega antes que el uso y que el registro con hora: el freno toma de ese registro la hora y el comando
+  const [b] = WB.brakesOf([copia, use('a', 'rm -rf /'), freno]);
+  assert.deepStrictEqual([b.command, b.at], ['rm -rf /', AT]);
+  // Codex: el mismo call_id repetido es un freno; uno sin id no se junta con otro
+  const llamada = (id) => ({ type: 'response_item', timestamp: AT, payload: { type: 'function_call', call_id: id, arguments: JSON.stringify({ command: ['rm', '-rf', '/'] }) } });
+  const salida = (id) => ({ type: 'response_item', timestamp: AT, payload: { type: 'function_call_output', call_id: id, output: 'Command blocked by PreToolUse hook: frenado' } });
+  assert.strictEqual(WB.brakesOf([llamada('c1'), salida('c1'), salida('c1')]).length, 1, 'el mismo call_id, una vez');
+  const sinId = { type: 'response_item', timestamp: AT, payload: { type: 'function_call_output', output: 'Command blocked by PreToolUse hook: frenado' } };
+  assert.strictEqual(WB.brakesOf([sinId, sinId]).length, 2, 'sin id no hay con qué juntarlos');
+});
