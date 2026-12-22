@@ -536,8 +536,14 @@ test('T17 RunGit_LasOpcionesConQueLanzaGit', (t) => {
   runGit('/un/repo', ['log']);
   runGit('', ['--version'], { timeout: 1500.7, input: 'x', env: { A: '1' } });
   runGit('/un/repo', ['log'], { timeout: 0 });
-  gitOrThrow('/un/repo', ['log'], { timeout: 10 });
+  gitOrThrow('/un/repo', ['log'], { timeout: 10, killSignal: 'SIGKILL' });
+  for (const f of [runGit, gitOut, gitOrThrow]) {
+    assert.throws(() => f(null, ['log'], { cwd: '/un/repo' }), /no conoce: cwd/, 'callada, git correría en otra carpeta');
+  }
+  assert.strictEqual(vistos.length, 4, 'con una opción que no conoce, git no llega a correr');
   const [a, b, c, d] = vistos;
+  assert.strictEqual(a[3].killSignal, undefined);
+  assert.strictEqual(d[3].killSignal, 'SIGKILL');
   assert.deepStrictEqual(a.slice(0, 3), ['spawnSync', 'git', ['-C', '/un/repo', 'log']]);
   assert.strictEqual(a[3].windowsHide, true, 'en Windows, sin ventana');
   assert.strictEqual(a[3].env, undefined, 'sin `env` hereda el entorno, como spawnSync');

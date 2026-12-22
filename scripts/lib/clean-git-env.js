@@ -124,13 +124,17 @@ function useRealObjects(env = process.env) {
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
 /** Los argumentos y las opciones con que las tres funciones de abajo lanzan git. */
-function gitCall(dir, args, { env, timeout, input, binary = false, maxBuffer = GIT_MAX_BUFFER } = {}) {
+function gitCall(dir, args, { env, timeout, killSignal, input, binary = false, maxBuffer = GIT_MAX_BUFFER, ...unknown } = {}) {
+  // callada, una opción de spawnSync que acá no vale cambia lo que pasa: con `cwd`, git correría sobre otro repo
+  const extra = Object.keys(unknown);
+  if (extra.length) throw new TypeError(`git: opción que esta función no conoce: ${extra.join(', ')}`);
   return [[...(dir ? ['-C', dir] : []), ...args], {
     // sin `encoding`, Node devuelve un Buffer; con 'buffer' escrito, rechaza un `input` de texto
     encoding: binary ? undefined : 'utf8',
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     // lo que queda de un plazo puede traer decimales, que Node rechaza, o llegar a 0, que para Node es «sin tope»
     timeout: Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : undefined,
+    killSignal,
     env,
     input,
     maxBuffer,
@@ -151,10 +155,11 @@ function gitCall(dir, args, { env, timeout, input, binary = false, maxBuffer = G
  *   · `env`       sin él, git hereda el entorno del proceso, como en `spawnSync`. En un laboratorio va `sinGitDelPadre()`;
  *                 si se lee el texto del error, `idiomaFijo()`. Las dos se componen;
  *   · `timeout`   en milisegundos; sin él no hay tope;
+ *   · `killSignal` la señal con que se lo corta al agotarse; sin ella, la de Node (SIGTERM);
  *   · `input`     lo que va por stdin; sin él, stdin cerrado;
  *   · `binary`    `raw` es un Buffer y `out` queda vacío: para `-z` con nombres que no son UTF-8, o `cat-file --batch`;
  *   · `maxBuffer` si hace falta otro que el de acá.
- * Sin `dir`, corre en la carpeta del proceso. No reintenta.
+ * Una opción que no está en esta lista tira un TypeError. Sin `dir`, corre en la carpeta del proceso. No reintenta.
  */
 function runGit(dir, args, opts) {
   const [argv, options] = gitCall(dir, args, opts);
