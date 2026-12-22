@@ -270,8 +270,9 @@ function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs =
 
 /** Le pregunta al guion de un freno por un comando del corpus, con el evento que la herramienta le pasa antes de correrlo. */
 async function askHook(file, entry, toy, toyRun, timeoutMs, args = []) {
-  let cwd = toy;
-  try { if (entry.cwd && fs.statSync(entry.cwd).isDirectory()) cwd = entry.cwd; } catch { /* la carpeta ya no existe */ }
+  // sin carpeta anotada, la casa de juguete; con una que dejó de existir, no se pregunta en otro lado
+  const cwd = entry.cwd || toy;
+  if (entry.cwd && !isDir(entry.cwd)) return { verdict: 'no-pude', rule: null, problem: 'su carpeta ya no existe' };
   const payload = JSON.stringify({
     session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
     tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
@@ -381,10 +382,17 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
  */
 function liveFolder(cwd) {
   if (isDir(cwd)) return cwd;
-  const m = /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/.exec(String(cwd));
-  if (!m || !isDir(m[1]) || !fs.existsSync(path.join(m[1], '.git'))) return null;
-  const moved = m[2] ? path.join(m[1], m[2]) : m[1];
-  return isDir(moved) ? moved : null;
+  // una copia dentro de otra: primero la más de adentro, después la de afuera
+  for (const re of [/^(.*)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/, /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.+))?$/]) {
+    const m = re.exec(String(cwd));
+    if (!m || !isDir(m[1]) || !fs.existsSync(path.join(m[1], '.git'))) continue;
+    const repo = path.resolve(m[1]);
+    const moved = path.resolve(repo, m[2] || '.');
+    // la subcarpeta queda dentro del repo: un «..» no la lleva a otro lado
+    if (moved !== repo && !moved.startsWith(repo + path.sep)) continue;
+    if (isDir(moved)) return moved;
+  }
+  return null;
 }
 
 /**
@@ -395,6 +403,8 @@ function liveFolder(cwd) {
 async function replay(all, oldDecider, newDecider, { jobs = jobsCap(), onDone = null } = {}) {
   const entries = [];
   const unmeasured = [];
+  // varias copias borradas llevadas a la misma carpeta viva son un solo comando, con sus pedidos sumados
+  const byPlace = new Map();
   let moved = 0;
   for (const e of all) {
     // sin carpeta anotada (una muestra armada a mano) se pregunta como siempre, en la casa de juguete
@@ -402,7 +412,12 @@ async function replay(all, oldDecider, newDecider, { jobs = jobsCap(), onDone = 
     const live = liveFolder(e.cwd);
     if (!live) { unmeasured.push({ entry: e }); continue; }
     if (live !== e.cwd) moved += 1;
-    entries.push(live === e.cwd ? e : { ...e, cwd: live });
+    const key = `${live}\n${e.command}`;
+    const seen = byPlace.get(key);
+    if (seen) { seen.count = (seen.count || 1) + (e.count || 1); continue; }
+    const one = { ...e, cwd: live };
+    byPlace.set(key, one);
+    entries.push(one);
   }
   const results = await pool(entries, jobs, async (e) => {
     const before = await oldDecider.decide(e);
