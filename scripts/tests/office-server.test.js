@@ -776,12 +776,12 @@ test('T12 Shutdown_EightHourCap_AndSignals: el tope y las señales lo cierran; u
   process.kill(l2.pid, 'SIGTERM');
   assert.ok(await exited(l2.pid, PLAZO));
   assertNextOpenIsFree(n, l2);
-  // un candado que dice otro pid no se borra
+  // un candado que dice otro pid no se borra; en Windows lo cierra el tope, que sí corre el cierre
   const o = toy();
-  openSync(o);
+  openSync(o, WIN ? { TYCON_WAIT_TIMES: 'office.max_ms=2500' } : {});
   const l3 = readLock(o);
   fs.writeFileSync(lockOf(o), JSON.stringify({ ...l3, pid: process.pid }));
-  process.kill(l3.pid, 'SIGTERM');
+  if (!WIN) process.kill(l3.pid, 'SIGTERM');
   assert.ok(await exited(l3.pid, PLAZO));
   assert.strictEqual(readLock(o).pid, process.pid);
 });
