@@ -201,15 +201,23 @@ function gitOrThrow(dir, args, opts) {
  *   · sin candados ni escrituras de paso en el índice (`GIT_OPTIONAL_LOCKS=0`);
  *   · con los objetos de verdad y sin las variables de git del proceso padre.
  * Sirve para lo que lee el repo y no el contenido de la copia: `rev-parse`, `ls-tree`, `ls-files` sin `-m`/`-d`,
- * `worktree list`, `remote`, `for-each-ref`, `log`, `diff` entre commits (con `--no-ext-diff --no-textconv`). Lo que
- * compara la copia con el repo (`status`, `diff` contra la copia, `ls-files -m`, `hash-object` de un archivo) pasa por
- * los filtros de sus atributos, que también son programas: eso no se le pide a git, se compara a mano contra el commit.
+ * `diff-index --cached --name-only`, `worktree list`, `for-each-ref`, `config --get`, `remote` sin `show`.
+ * No sirve, y no se le pide a git sobre una copia así:
+ *   · lo que compara la copia con el repo (`status`, `diff` contra la copia, `ls-files -m`, `hash-object` de un
+ *     archivo): pasa por los filtros de sus atributos, que también son programas. Se compara a mano contra el commit;
+ *   · lo que muestra contenido o firmas (`log`, `show`, `diff` con texto): la copia elige el programa de las firmas, el
+ *     diff externo y el que convierte el texto. Si hace falta, con `--no-show-signature --no-ext-diff --no-textconv`;
+ *   · lo que habla con un remoto (`remote show`, `ls-remote`, `fetch`).
  * Las opciones son las de `runGit`.
  */
 function gitEnCopiaAjena(dir, args, opts = {}) {
   const env = objetosDeVerdad(sinGitDelPadre(opts.env), { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' });
   for (const k of ['GIT_NAMESPACE', 'GIT_EXTERNAL_DIFF']) delete env[k];
-  return runGit(dir, ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args], { ...opts, env });
+  // el permiso de cada transporte por su nombre le gana al general en la configuración de la copia; por la línea de
+  // comandos, gana el de acá
+  const transportes = ['ext', 'file', 'ssh', 'git', 'http', 'https'].flatMap((p) => ['-c', `protocol.${p}.allow=never`]);
+  return runGit(dir, ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...transportes, '-c', 'log.showSignature=false', ...args],
+    { ...opts, env });
 }
 
 module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, runGit, gitOut, gitOrThrow, gitEnCopiaAjena };

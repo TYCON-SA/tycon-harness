@@ -104,11 +104,41 @@ test('T4 SacarWorktree_ConstanciaBorradaFrena_SoloFinDeLineaPasa — como lo dec
   lab.git(lab.wt, 'add', '-A');
   lab.git(lab.wt, 'commit', '-qm', 'la constancia');
   const constancia = path.join(lab.wt, '.github', 'control-changes', 'abc.json');
-  // la misma con \r\n (una copia con core.autocrlf): es la commiteada
+  // la misma con \r\n: sin core.autocrlf es otra; con core.autocrlf es la commiteada
   fs.writeFileSync(constancia, '{"firma":"del dueño"}\r\n');
+  assert.ok((decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'otro fin de línea sin conversión: frena');
+  lab.git(lab.repo, 'config', 'core.autocrlf', 'true');
   assert.ok(!(decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'sólo cambia el fin de línea: pasa');
   // borrada de la copia y todavía en el commit: frena, como antes
   fs.rmSync(constancia);
   const r = decidir(lab, `rm -rf ${lab.wt}`);
   assert.ok(r && r.block && /abc\.json/.test(r.block), `borrada: frena (${r && r.block})`);
+});
+
+test('T5 SacarWorktree_LoDelIndiceFrena_LoIgnoradoNo — como lo decía git status', () => {
+  // agregada al índice y borrada del disco: frena
+  const lab = laboratorio();
+  lab.git(lab.wt, 'add', '-A');
+  fs.rmSync(path.join(lab.wt, '.github'), { recursive: true });
+  const r1 = decidir(lab, `git worktree remove ${lab.wt}`);
+  assert.ok(r1 && r1.block && /abc\.json/.test(r1.block), `en el índice y no en el disco: frena (${r1 && r1.block})`);
+  // firmada otra vez en el índice, con el disco vuelto a la commiteada: frena
+  const otra = laboratorio();
+  otra.git(otra.wt, 'add', '-A');
+  otra.git(otra.wt, 'commit', '-qm', 'la constancia');
+  const constancia = path.join(otra.wt, '.github', 'control-changes', 'abc.json');
+  fs.writeFileSync(constancia, '{"firma":"otra vez"}\n');
+  otra.git(otra.wt, 'add', '-A');
+  fs.writeFileSync(constancia, '{"firma":"del dueño"}\n');
+  const r2 = decidir(otra, `rm -rf ${otra.wt}`);
+  assert.ok(r2 && r2.block && /abc\.json/.test(r2.block), `otra versión en el índice: frena (${r2 && r2.block})`);
+  // una que git ignora no se commitea: no frena
+  const ign = laboratorio();
+  fs.rmSync(path.join(ign.wt, '.github'), { recursive: true });
+  fs.writeFileSync(path.join(ign.wt, '.gitignore'), '/.tycon/\n');
+  ign.git(ign.wt, 'add', '-A');
+  ign.git(ign.wt, 'commit', '-qm', 'ignora .tycon');
+  fs.mkdirSync(path.join(ign.wt, '.tycon', 'exemptions'), { recursive: true });
+  fs.writeFileSync(path.join(ign.wt, '.tycon', 'exemptions', 'x.json'), '{}\n');
+  assert.ok(!(decidir(ign, `git worktree remove ${ign.wt}`) || {}).block, 'ignorada: pasa');
 });

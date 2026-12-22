@@ -84,8 +84,9 @@ function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = 
   if (!r.ok) return null;
   const deGit = new Map();
   for (const e of String(r.raw).split('\0')) {
-    const m = /^100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
-    if (m) deGit.set(m[2], m[1]);
+    // también los enlaces y submódulos: no son un archivo como el del disco, pero borrados cuentan
+    const m = /^(\d{6}) (?:blob|commit) ([0-9a-f]{40}|[0-9a-f]{64})\t([^]+)$/.exec(e);
+    if (m) deGit.set(m[3], /^100(?:644|755)$/.test(m[1]) ? m[2] : '');
   }
   const huella = (id, datos) => require('crypto').createHash(id.length === 64 ? 'sha256' : 'sha1')
     .update(`blob ${datos.length}\0`).update(datos).digest('hex');
@@ -123,8 +124,20 @@ function sinCommitear(dir, lugares) {
     }
     if (archivos.length + pendientes.length > 5000) return [...raras, ...archivos, ...pendientes];
   }
-  const distintas = distintasDeHead(dir, archivos, { finDeLinea: true, bajo: lugares });
-  return [...raras, ...(distintas || archivos)];
+  const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const leer = (args) => gitEnCopiaAjena(dir, ['--literal-pathspecs', ...args, '--', ...lugares], { timeout: 5000 });
+  // las que git ignora no se commitean: no cuentan, como en `git status`
+  const ignoradas = leer(['ls-files', '-z', '--others', '--ignored', '--exclude-standard']);
+  if (!ignoradas.ok) return [...raras, ...archivos];
+  const fuera = new Set(String(ignoradas.raw).split('\0').filter(Boolean));
+  const propias = archivos.filter((a) => !fuera.has(a));
+  // `\r\n` en la copia y `\n` en el commit es la misma sólo si la copia los convierte
+  const autocrlf = /^true$/i.test(gitEnCopiaAjena(dir, ['config', '--get', 'core.autocrlf'], { timeout: 5000 }).out);
+  const distintas = distintasDeHead(dir, propias, { finDeLinea: autocrlf, bajo: lugares });
+  // lo que el índice tiene distinto del commit: agregada y borrada del disco, o firmada otra vez y vuelta atrás
+  const enElIndice = leer(['diff-index', '--cached', '--name-only', '-z', '--no-ext-diff', '--no-textconv', 'HEAD']);
+  if (!distintas || !enElIndice.ok) return [...raras, ...propias];
+  return [...new Set([...raras, ...distintas, ...String(enElIndice.raw).split('\0').filter(Boolean)])];
 }
 
 module.exports = { nombresDeConstancia, vuelveDeLaPapelera, distintasDeHead, sinCommitear };
