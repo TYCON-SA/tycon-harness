@@ -44,6 +44,8 @@ FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 T="$(mktemp -d "${TMPDIR:-/tmp}/harness-questions.XXXXXX")"; T="$(cd "$T" && pwd)"
+# en Windows, `C:/…`: la forma en que git guarda los remotos, que la copia del laboratorio (qlab_copy) tiene que encontrar
+source "$RAIZ/scripts/tests/lib/native-path.sh"; T="$(native_path "$T")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$T" harness-questions --place || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -59,18 +61,22 @@ source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 QLAB_TPL=""; QLAB_VARS=()
 qlab_copy() { # qlab_copy <plantilla> <destino> — copia el laboratorio y cambia la ruta de la plantilla por la del destino
   python3 - "$1" "$2" <<'PY'
-import ctypes, os, shutil, sys
+import ctypes, os, shutil, subprocess, sys
 tpl, dst = sys.argv[1], sys.argv[2]
 cloned = False
 try:
     f = getattr(ctypes.CDLL(None, use_errno=True), "clonefile", None)   # macOS: un árbol entero en una llamada
     cloned = f is not None and f(tpl.encode(), dst.encode(), 0) == 0
-except OSError:
+except (OSError, TypeError):   # TypeError: en Windows CDLL no acepta None, y no hay clonefile
     cloned = False
 if not cloned:
     shutil.rmtree(dst, ignore_errors=True)
-    if os.spawnvp(os.P_WAIT, "cp", ["cp", "-Rp", tpl, dst]) != 0: sys.exit(1)
-old, new = tpl.encode(), dst.encode()
+    if subprocess.call(["cp", "-Rp", tpl, dst]) != 0: sys.exit(1)
+# la ruta de la plantilla, escrita como la escribe cada uno: tal cual y, en Windows, con `\\` (node) y con `\\\\` (un JSON o
+# la configuración de git)
+pairs = [(tpl.encode(), dst.encode())]
+if os.name == "nt":
+    for sep in ("\\", "\\\\"): pairs.append((tpl.replace("/", sep).encode(), dst.replace("/", sep).encode()))
 for root, dirs, files in os.walk(dst):
     # los objetos de git no guardan rutas, y de un árbol de trabajo sólo su .git: lo versionado nace antes que la ruta
     dirs[:] = [d for d in dirs if d != "objects" and (".git" not in dirs or d == ".git")]
@@ -81,8 +87,10 @@ for root, dirs, files in os.walk(dst):
             if tpl in t: os.remove(p); os.symlink(t.replace(tpl, dst), p)
             continue
         with open(p, "rb") as fh: b = fh.read()
-        if old in b:
-            with open(p, "r+b") as fh: fh.write(b.replace(old, new)); fh.truncate()
+        c = b
+        for old, new in pairs: c = c.replace(old, new)
+        if c != b:
+            with open(p, "r+b") as fh: fh.write(c); fh.truncate()
 PY
 }
 qlab() {
@@ -101,6 +109,10 @@ qlab() {
   unset TYCON_CODEX TYCON_INSTALL_PROFILE TYCON_CLOCKIFY TYCON_TIME_TRACKING TYCON_ENGRAM TYCON_CODEGRAPH TYCON_PACKS_DEFAULT
 }
 home_now() { harness_lab_home_hash; }
+# lo mismo, sin resumir: una línea por archivo y por enlace, para nombrar en la falla qué cambió
+home_list() { ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune ); }
+# la casa de juguete de los planes que se arman por función, en la forma de este sistema (`path` parte las rutas con su separador)
+TOY_HOME="$(node -p 'process.platform === "win32" ? "C:\\h" : "/h"')"
 # En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
 # en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. Los casos sin terminal corren igual.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
@@ -423,13 +435,13 @@ if corre PACKS; then
   qlab packs-ref || true; export TYCON_PROFILE="$T/profile-none.json"
   REF=0; harness install --profile full --integrations none --yes > "$T/packs-ref.out" 2>&1 < /dev/null || REF=$?
   # con --dry-run: el plan lo dice, no se escribe nada y sale como el mismo simulacro sin la opción
-  qlab packs-dry || true; export TYCON_PROFILE="$T/profile-none.json"; ANTES="$(home_now)"
+  qlab packs-dry || true; export TYCON_PROFILE="$T/profile-none.json"; ANTES="$(home_list)"
   REFDRY=0; harness install --profile full --integrations none --dry-run > "$T/packs-refdry.out" 2>&1 < /dev/null || REFDRY=$?
   RC=0; harness install --profile full --integrations none --packs all --dry-run > "$T/packs-dry.out" 2>&1 < /dev/null || RC=$?
   if [ "$RC" = "$REFDRY" ] && [ "$RC" = 0 ] && grep -q 'el perfil del equipo lo fija en none' "$T/packs-dry.out" && grep -q -- '--packs all no se escribe' "$T/packs-dry.out" \
-     && grep -q '^paquete del stack por defecto: none (perfil)' "$T/packs-dry.out" && [ "$(home_now)" = "$ANTES" ]; then
+     && grep -q '^paquete del stack por defecto: none (perfil)' "$T/packs-dry.out" && [ "$(home_list)" = "$ANTES" ]; then
     ok "T7 --packs all contra un perfil en none, con --dry-run: el plan dice que el perfil lo fija y que no se escribe, y sale como sin la opción (${RC})"
-  else mal "T7 con --dry-run: rc ${RC} (sin la opción: ${REFDRY}); $(grep -e 'perfil del equipo' -e '^paquete' "$T/packs-dry.out" | head -3 | tr '\n' '|')"; fi
+  else mal "T7 con --dry-run: rc ${RC} (sin la opción: ${REFDRY}); $(grep -e 'perfil del equipo' -e '^paquete' "$T/packs-dry.out" | head -3 | tr '\n' '|'); cambió en la casa: $(diff <(printf '%s\n' "$ANTES") <(home_list) | grep '^[<>]' | head -6 | tr '\n' '|')"; fi
   ! grep -q 'no se escribe' "$T/packs-refdry.out" && ok "T7 sin la opción no hay nada que avisar" || mal "T7 sin --packs igual avisa: $(grep -m1 'no se escribe' "$T/packs-refdry.out")"
   # de verdad: instala, no escribe los paquetes, y sale como la instalación sin la opción
   RC=0; harness install --profile full --integrations none --packs all --yes > "$T/packs-yes.out" 2>&1 < /dev/null || RC=$?
@@ -520,8 +532,8 @@ if corre DEFAULTS; then
   PC="$(node -e '
 const Q = require(process.argv[1] + "/scripts/setup/harness/questions.js");
 const eff = require(process.argv[1] + "/scripts/setup/install-effects.json").effects;
-const L = Q.shortPlan({ effects: eff, profile: "minimal", version: "2026.10.18.1", tree: "/h/.tycon/harness", home: "/h", tools: ["claude"], integrations: [], packs: "none" });
-process.stdout.write(JSON.stringify(L));' "$RAIZ" 2>&1)"
+const L = Q.shortPlan({ effects: eff, profile: "minimal", version: "2026.10.18.1", tree: require("path").join(process.argv[2], ".tycon", "harness"), home: process.argv[2], tools: ["claude"], integrations: [], packs: "none" });
+process.stdout.write(JSON.stringify(L));' "$RAIZ" "$TOY_HOME" 2>&1)"
   N="$(printf '%s' "$PC" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).length)}catch(_){console.log(-1)}})')"
   if [ "$N" = 5 ] && printf '%s' "$PC" | grep 'harness.js config' >/dev/null && printf '%s' "$PC" | grep 'harness.js uninstall' >/dev/null \
      && printf '%s' "$PC" | grep '~/.tycon/harness' >/dev/null && printf '%s' "$PC" | grep 'Claude Code' >/dev/null && printf '%s' "$PC" | grep 'mínima' >/dev/null; then
@@ -568,16 +580,17 @@ if corre UPGRADE; then
   U9="$(node -e '
 const Q = require(process.argv[1] + "/scripts/setup/harness/questions.js");
 const eff = require(process.argv[1] + "/scripts/setup/install-effects.json").effects;
-const a = Q.upgradeOffer({ effects: eff, tree: "/h/.tycon/harness", home: "/h" });
+const home = process.argv[2], tree = require("path").join(home, ".tycon", "harness");
+const a = Q.upgradeOffer({ effects: eff, tree, home });
 const toy = eff.filter((e) => e.kind !== "git-hook");
-const b = Q.upgradeOffer({ effects: toy, tree: "/h/.tycon/harness", home: "/h" });
-const w = Q.upgradeOffer({ effects: eff, tree: "/h/.tycon/harness", home: "/h", shownHarness: "\"C:/Users/x/.tycon/harness/scripts/setup/harness.js\"" });
+const b = Q.upgradeOffer({ effects: toy, tree, home });
+const w = Q.upgradeOffer({ effects: eff, tree, home, shownHarness: "\"C:/Users/x/.tycon/harness/scripts/setup/harness.js\"" });
 if (!(w[2].includes("node \"C:/Users/x/.tycon/harness/scripts/setup/harness.js\" install --profile minimal --yes") && !w[2].includes("~"))) { process.stdout.write(JSON.stringify({ w })); process.exit(0); }
 const ok = Array.isArray(a) && a.length === 3 && /frenos?/.test(a[0]) && /bloques? de reglas/.test(a[0]) && /hooks globales de git/.test(a[0])
   && /todos tus repos/.test(a[1]) && /tu agente de código/.test(a[1])
   && /install --profile minimal --yes/.test(a[2]) && /~\/\.tycon\/harness\/scripts\/setup\/harness\.js/.test(a[2])
   && b.length === 3 && !/git/.test(b[0]) && !/todos tus repos/.test(b[1]);
-process.stdout.write(ok ? "ok" : JSON.stringify({ a, b }));' "$RAIZ" 2>&1)"
+process.stdout.write(ok ? "ok" : JSON.stringify({ a, b }));' "$RAIZ" "$TOY_HOME" 2>&1)"
   [ "$U9" = ok ] && ok "T9 la oferta: tres renglones contados (frenos, bloques, hooks de git; dónde; cómo volver); sin hooks de git en la lista, no los nombra" \
     || mal "T9 la oferta contada: ${U9}"
   # (T7, el camino del clon) la primera instalación escribe first_install fresca; volver a instalar no la cambia
