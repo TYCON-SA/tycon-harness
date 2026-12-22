@@ -196,7 +196,9 @@ function runCheckLaunch(cmdArgv, ctx = {}) {
   }
   // La ruta del guion sin extensión si está (no pasa por cmd.exe); si no, la del .cmd. Con barras `/`: Git Bash la
   // lee igual y no se confunde una `\` con un escape.
-  const target = slashPath(hit.shim || hit.script, 'win32');
+  const slashed = slashPath(hit.shim || hit.script, 'win32');
+  // uno de la carpeta de trabajo (`./gradlew`) vuelve de la búsqueda sin su `./`, y bash lo buscaría en el PATH
+  const target = slashed.includes('/') ? slashed : `./${slashed}`;
   return { file: found.path, args: ['-c', 'exec "$0" "$@"', target, ...args], error: null };
 }
 
