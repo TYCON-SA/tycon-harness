@@ -142,7 +142,8 @@ test('un cambio en el origen arma otra copia: contenido del mismo tamaño, permi
   makeCopy({ root: origen, cache });
   const cambios = [
     ['contenido', () => fs.writeFileSync(path.join(origen, 'scripts', 'lib', 'a.js'), 'module.exports = 2;\n')],
-    ['permisos', () => fs.chmodSync(path.join(origen, 'scripts', 'lib', 'a.js'), 0o755)],
+    // en Windows el modo no tiene bit de ejecución: el único permiso que se ve en él es el de sólo lectura
+    ['permisos', () => fs.chmodSync(path.join(origen, 'scripts', 'lib', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755)],
     ['archivo nuevo', () => fs.writeFileSync(path.join(origen, 'skills', 'tycon-pipeline', 'otro.js'), 'x\n')],
     ['archivo borrado', () => fs.rmSync(path.join(origen, 'scripts', 'privado.txt'))],
   ];

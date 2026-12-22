@@ -201,14 +201,28 @@ grep -qF "${BASE}" "${C}/out" "${C}/err" && mal "T8 la salida trae una ruta de l
 # ── T8b · «no pude mirar» no es «no hay»: una lectura que falla por algo que no es «no existe» se dice ──
 # 🔴 falla si: el catch que descarta el error sin mirar el código → «ninguna máquina reportó».
 C="$(nuevo_caso t8b)"; gates_basicos "${C}/local"; echo "soy un archivo" > "${C}/archivo"
-TYCON_LOGS_SOURCE="${C}/local" TYCON_MAILBOX_DIR="${C}/archivo/sub" TYCON_SOURCES_JSON="${C}/sources.json" TYCON_TODAY="${HOY}" TYCON_MACHINE=maquina-local \
+# la carpeta bajada que no se deja leer pasa a ser un archivo con su nombre: listarla da ENOTDIR en cualquier sistema,
+# también como root
+NO_ACCESS="${RAIZ}/scripts/tests/lib/no-access.js"
+ILEGIBLE="${C}/cerrada"; mkdir -p "${ILEGIBLE}"; node "${NO_ACCESS}" sin-lectura "${ILEGIBLE}"
+TYCON_LOGS_SOURCE="${C}/local" TYCON_MAILBOX_DIR="${ILEGIBLE}" TYCON_SOURCES_JSON="${C}/sources.json" TYCON_TODAY="${HOY}" TYCON_MACHINE=maquina-local \
   node "${REDUCTOR}" --json > "${C}/out" 2> "${C}/err"; RC=$?
 [ "${RC}" = "0" ] && [ "$(j "${C}" "len(d['cobertura']['no_leidos'])")" = "1" ] && ! grep -qF "${C}" "${C}/out" \
-  && ok "T8b la carpeta bajada no se puede leer (ENOTDIR) → queda en no_leidos, sin ruta, y lo local se cuenta igual" || mal "T8b buzón ilegible: rc=${RC} $(head -c 300 "${C}/out")"
-TYCON_LOGS_SOURCE="${C}/archivo/sub" TYCON_MAILBOX_DIR="${C}/buzon" TYCON_SOURCES_JSON="${C}/sources.json" TYCON_TODAY="${HOY}" TYCON_MACHINE=maquina-local \
-  node "${REDUCTOR}" --json > "${C}/out" 2> "${C}/err"; RC=$?
-[ "${RC}" = "0" ] && [ "$(j "${C}" "len(d['cobertura']['no_leidos'])")" = "1" ] \
-  && ok "T8b la carpeta local no se puede leer (ENOTDIR) → no_leidos, no «no participa» callado" || mal "T8b local ilegible: rc=${RC} $(head -c 300 "${C}/out")"
+  && ok "T8b la carpeta bajada no se puede leer → queda en no_leidos, sin ruta, y lo local se cuenta igual" || mal "T8b buzón ilegible: rc=${RC} $(head -c 300 "${C}/out")"
+node "${NO_ACCESS}" devolver "${ILEGIBLE}"
+# la carpeta local se mira primero si es carpeta (un archivo en su lugar es el caso de abajo): tiene que seguir siéndolo,
+# sin permiso de lectura. Depende de los permisos, que no frenan como root ni como administrador con el privilegio de
+# respaldo
+if node "${NO_ACCESS}" frenan; then
+  node "${NO_ACCESS}" sin-lectura-por-permiso "${ILEGIBLE}"
+  TYCON_LOGS_SOURCE="${ILEGIBLE}" TYCON_MAILBOX_DIR="${C}/buzon" TYCON_SOURCES_JSON="${C}/sources.json" TYCON_TODAY="${HOY}" TYCON_MACHINE=maquina-local \
+    node "${REDUCTOR}" --json > "${C}/out" 2> "${C}/err"; RC=$?
+  node "${NO_ACCESS}" devolver "${ILEGIBLE}"
+  [ "${RC}" = "0" ] && [ "$(j "${C}" "len(d['cobertura']['no_leidos'])")" = "1" ] && grep -q 'no se pudieron leer los registros' "${C}/out" \
+    && ok "T8b la carpeta local no se puede leer → no_leidos, no «no participa» callado" || mal "T8b local ilegible: rc=${RC} $(head -c 300 "${C}/out")"
+else
+  echo "  ⏭    — T8b la carpeta local que no se puede leer: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 TYCON_LOGS_SOURCE="${C}/archivo" TYCON_MAILBOX_DIR="${C}/buzon" TYCON_SOURCES_JSON="${C}/sources.json" TYCON_TODAY="${HOY}" TYCON_MACHINE=maquina-local \
   node "${REDUCTOR}" --json > "${C}/out" 2> "${C}/err"; RC=$?
 [ "${RC}" = "0" ] && [ "$(j "${C}" "len(d['cobertura']['no_leidos'])")" = "1" ] && grep -q 'no están en una carpeta' "${C}/out" \

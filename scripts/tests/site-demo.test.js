@@ -534,6 +534,11 @@ test('2.76-Demo_FrenoDeRed_FallaCerrado', async () => {
     await new Promise((r, j) => dns.lookup('127.0.0.1', (e) => (e ? j(e) : r())));
     // ── el pase adversarial: cada vía que se escapaba, y el corte por defecto ──
     const modo = () => fs.statSync(objetivo).mode & 0o777;
+    // el modo de antes, no un 644 fijo: en Windows un archivo escribible se ve como 666 aunque se le pida 644
+    const modoAntes = modo();
+    // Windows no tiene dueño posix (sin getuid ni getgid): el freno corta antes de llegar al sistema, el número no importa
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
+    const gid = typeof process.getgid === 'function' ? process.getgid() : 0;
     const cierra = (fd) => fs.closeSync(fd);
     // clases 2/12: `open(ruta, callback)` es una lectura (banderas por defecto): el texto del callback no decide
     for (const hace of [(r) => function alAbrir(err, fd) { if (!err) cierra(fd); r(); }, (r) => (a, b) => { if (!a) cierra(b); r(); }, (r) => function (e, fd) { if (!e) cierra(fd); r(); }]) {
@@ -559,7 +564,7 @@ test('2.76-Demo_FrenoDeRed_FallaCerrado', async () => {
     const fd = fs.openSync(objetivo, 'r');
     t(() => fs.fchmodSync(fd, 0o600), 'fchmodSync');
     t(() => fs.futimesSync(fd, 1, 1), 'futimesSync');
-    t(() => fs.fchownSync(fd, process.getuid(), process.getgid()), 'fchownSync');
+    t(() => fs.fchownSync(fd, uid, gid), 'fchownSync');
     assert.strictEqual((await porVuelta((cb) => fs.fchmod(fd, 0o600, cb))).code, 'EDEMO_FRENO', 'fchmod');
     assert.strictEqual((await porVuelta((cb) => fs.futimes(fd, 1, 1, cb))).code, 'EDEMO_FRENO', 'futimes');
     t(() => fs.ftruncateSync(fd, 0), 'ftruncateSync');
@@ -568,10 +573,10 @@ test('2.76-Demo_FrenoDeRed_FallaCerrado', async () => {
     const manejador = await fs.promises.open(objetivo, 'r');
     await assert.rejects(() => manejador.chmod(0o640), { code: 'EDEMO_FRENO' });
     await assert.rejects(() => manejador.utimes(1, 1), { code: 'EDEMO_FRENO' });
-    await assert.rejects(() => manejador.chown(process.getuid(), process.getgid()), { code: 'EDEMO_FRENO' });
+    await assert.rejects(() => manejador.chown(uid, gid), { code: 'EDEMO_FRENO' });
     assert.strictEqual(await manejador.readFile('utf8'), 'ORIGINAL', 'leer por el manejador anda');
     await manejador.close();
-    assert.strictEqual(modo(), 0o644, 'el archivo de afuera conserva sus permisos');
+    assert.strictEqual(modo(), modoAntes, 'el archivo de afuera conserva sus permisos');
     assert.strictEqual(fs.statSync(objetivo).mtimeMs > 1000, true, 'y su fecha');
     // lo abierto adentro sí se puede cambiar
     const fdAdentro = fs.openSync(path.join(dir, 'f.txt'), 'w');

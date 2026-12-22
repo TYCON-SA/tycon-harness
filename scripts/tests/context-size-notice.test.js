@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const NA = require('./lib/no-access.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'context-size-notice.js');
@@ -136,13 +137,21 @@ test('ContextNotice_MachineOverOrg_BadValueSaid @story-7.54 @ac-3 — la máquin
   assert.match(r.out, /TYCON_CONTEXT_NOTICE_TOKENS/, 'el aviso dice que el valor de la máquina no se usó');
 });
 
-test('ContextNotice_Unreadable_SaysNotMeasured @story-7.54 @ac-4 — lo que no se puede medir se dice, sin inventar; sale 0', () => {
+test('ContextNotice_Unreadable_SaysNotMeasured @story-7.54 @ac-4 — lo que no se puede medir se dice, sin inventar; sale 0', (t) => {
   // 🔴 rojo: inventa un número, calla, o frena el mensaje.
   const home = tmp('ctx-home-');
-  const carpeta = tmp('ctx-t4dir-');
-  const noLee = correr(prompt('t4-a', carpeta), { home });
-  assert.strictEqual(noLee.code, 0, noLee.err);
-  assert.match(noLee.out, /no pude medir/);
+  // un transcript que está y no se deja leer. En Mac y Linux pasa a ser una carpeta con su nombre (leerla da EISDIR),
+  // también como root. En Windows una carpeta se abre y se lee vacía: ahí se niega con los permisos, que no frenan
+  // como administrador con el privilegio de respaldo.
+  const porPermiso = process.platform === 'win32';
+  if (!porPermiso || NA.frenan()) {
+    const ilegible = transcript(tmp('ctx-t4a-'), [pedido(), turno(310000)]);
+    if (porPermiso) NA.sinLecturaPorPermiso(ilegible); else NA.sinLectura(ilegible);
+    let noLee;
+    try { noLee = correr(prompt('t4-a', ilegible), { home }); } finally { NA.devolver(ilegible); }
+    assert.strictEqual(noLee.code, 0, noLee.err);
+    assert.match(noLee.out, /no pude medir/);
+  } else t.diagnostic(`NO MEDIDO: el transcript que no se deja leer — ${NA.SIN_FRENO}`);
   const sinUsage = transcript(tmp('ctx-t4b-'), [pedido(), JSON.stringify({ type: 'assistant', timestamp: VIEJO, message: { role: 'assistant', content: [] } })]);
   const r2 = correr(prompt('t4-b', sinUsage), { home });
   assert.strictEqual(r2.code, 0, r2.err);

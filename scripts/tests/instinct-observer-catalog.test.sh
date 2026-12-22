@@ -326,24 +326,26 @@ DES=$(con_observador "$D" '(() => { const r = o.promptDeRevision(propuestas, can
   && ok "C-16 sin nada decidido ni catálogo no hay revisión que hacer, y queda dicho por qué (sin catálogo, sin decididos)" \
   || bad "C-16 revisión sin contra qué" "dio: $DES"
 
-if [ "$(id -u)" = 0 ]; then
-  echo "⏭️  C-17 se saltea: como root los permisos no impiden leer"
-else
+# la lectura se niega con el ayudante común, que no usa permisos: un archivo pasa a ser una carpeta (leerlo da EISDIR) y
+# una carpeta un archivo (listarla da ENOTDIR). Frena en los tres sistemas, también como root.
+{
   U=$(arbol ilegible)
   printf '#!/usr/bin/env bash\n# hook legible\n' > "$U/scripts/hooks/hook-legible.sh"
   instinto "$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "MARCA-ILEGIBLE" "Totora" "hash: aaaaaaaaaa"
   instinto "$U/inbox/instincts/promoted/20260911-b-bbbbbbbbbb.yaml" "MARCA-LEGIBLE-AL-LADO" "Totora" "hash: bbbbbbbbbb"
   printf '// x.js — MARCA-CI-ILEGIBLE\n' > "$U/scripts/ci/x.js"
-  chmod 000 "$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "$U/scripts/ci/x.js" "$U/inbox/instincts/archived" "$U/home/.claude/agent-skills/agents" "$U/.githooks"
+  ILEGIBLES=("$U/inbox/instincts/promoted/20260910-a-aaaaaaaaaa.yaml" "$U/scripts/ci/x.js" "$U/inbox/instincts/archived" "$U/home/.claude/agent-skills/agents" "$U/.githooks")
+  for p in "${ILEGIBLES[@]}"; do node "$TCG/scripts/tests/lib/no-access.js" sin-lectura "$p"; done
   RU="$LAB/ilegible.revision.txt"
   revision_de "$U" > "$RU" 2>"$LAB/ilegible.err"; RC=$?
+  for p in "${ILEGIBLES[@]}"; do node "$TCG/scripts/tests/lib/no-access.js" devolver "$p"; done
   if [ "$RC" = 0 ] && tiene "$RU" "hook-legible" && tiene "$RU" "MARCA-LEGIBLE-AL-LADO" && no_tiene "$RU" "MARCA-ILEGIBLE" \
     && tiene "$RU" "- x.js" && no_tiene "$RU" "MARCA-CI-ILEGIBLE" && [ ! -s "$LAB/ilegible.err" ]; then
     ok "C-17 archivos y carpetas ilegibles: no revienta y la revisión sale con lo que sí pudo leer"
   else
     bad "C-17 ilegibles" "rc=$RC $(head -c 300 "$LAB/ilegible.err")"
   fi
-fi
+}
 
 # ── La cita: tiene que EMPEZAR por algo que la revisión mostró ─────────────────────────────────────
 CITAS=$(con_observador "$A" '(() => {
