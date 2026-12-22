@@ -16,16 +16,20 @@
 
 . "$(dirname "${BASH_SOURCE[0]}")/native-path.sh"
 
+# un destino relativo va tal cual: `cygpath` lo completaría desde la carpeta de trabajo, no desde la del enlace
+_link_target() { case "$1" in /*|[A-Za-z]:*) native_path "$1" ;; *) printf '%s\n' "$1" ;; esac; }
+
 make_link() {
   case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*)
       node -e '
         const fs = require("fs"), path = require("path");
         const [target, at] = process.argv.slice(1);
+        const whole = path.resolve(path.dirname(at), target);
         let file = false;
-        try { file = !fs.statSync(path.resolve(path.dirname(at), target)).isDirectory(); } catch (e) { if (e.code !== "ENOENT") throw e; }
-        fs.symlinkSync(target, at, file ? "file" : "junction");
-      ' "$(native_path "$1")" "$(native_path "$2")" ;;
+        try { file = !fs.statSync(whole).isDirectory(); } catch (e) { if (e.code !== "ENOENT") throw e; }
+        fs.symlinkSync(file ? target : whole, at, file ? "file" : "junction");
+      ' "$(_link_target "$1")" "$(native_path "$2")" ;;
     *) ln -s "$1" "$2" ;;
   esac
 }

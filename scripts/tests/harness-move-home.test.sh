@@ -848,7 +848,8 @@ if suite_part 2 && runs T5; then
   SETTINGS_0="$BASE/t5-settings.json"; cp "$TYCON_SETTINGS_PATH" "$SETTINGS_0"
   # la regla del lugar de la versión instalada, como la corre su aplicador (sin --home: la casa de la sesión)
   place_rule() { node "$(NEW_TREE)/scripts/lib/canonical-path.js" --ensure-link --clone "$(NEW_TREE)" 2>&1; }
-  settings_has() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1], encoding="utf-8")); print(sum(json.dumps(s).count(x) for x in sys.argv[2:]))' "$TYCON_SETTINGS_PATH" "$@"; }
+  # (el bash de Git toma `/nombre/` por una ruta y se la cambia a python: los argumentos van tal cual)
+  settings_has() { MSYS2_ARG_CONV_EXCL='*' python3 -c 'import json,sys; s=json.load(open(sys.argv[1], encoding="utf-8")); print(sum(json.dumps(s).count(x) for x in sys.argv[2:]))' "$TYCON_SETTINGS_PATH" "$@"; }
   perms() { python3 - "$TYCON_SETTINGS_PATH" "$@" <<'PY'
 import json, sys
 p, *items = sys.argv[1:]
@@ -1093,7 +1094,7 @@ PY2
   [ -L "$OLDC" ] && ok "T7 (e) con TYCON_HOME en otra casa y el freno anotando la de siempre, el enlace queda" || bad "T7 (e) se retiró — $OUT"
   # (lo que lee doctor: el plan de la regla, con el ambiente de la persona)
   WHY="$(TYCON_HOME="$OTRA" TYCON_PROD_ROOT="$SYS" node -e 'const p=require(process.argv[1]).oldPlacesPlan({}).find((x)=>x.id==="tycon.json"); console.log(`${p.keep}|${p.reason}`)' "$(NEW_TREE)/scripts/lib/canonical-path.js")"
-  case "$WHY" in "guard|"*"$OTRA/config.json"*) ok "T7 (e) …porque el freno lee otra configuración (doctor pide reinstalarlo)" ;; *) bad "T7 (e) motivo: $WHY" ;; esac
+  case "$(printf '%s\n' "$WHY" | slash_text)" in "guard|"*"$OTRA/config.json"*) ok "T7 (e) …porque el freno lee otra configuración (doctor pide reinstalarlo)" ;; *) bad "T7 (e) motivo: $WHY" ;; esac
   [ -L "$OLDC" ] && unlink "$OLDC"
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null

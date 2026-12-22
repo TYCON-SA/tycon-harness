@@ -133,6 +133,8 @@ _harness_lab_toy_tree() { # _harness_lab_toy_tree <dir>
   [ -d "$HARNESS_LAB_RAIZ/scripts/setup/harness" ] && cp -R "$HARNESS_LAB_RAIZ/scripts/setup/harness" "$d/scripts/setup/"
   # la lista de efectos REAL: el cierre de `install` cuenta con ella los hooks que pueden frenar
   [ -f "$HARNESS_LAB_RAIZ/scripts/setup/install-effects.json" ] && cp "$HARNESS_LAB_RAIZ/scripts/setup/install-effects.json" "$d/scripts/setup/"
+  # lo que queda afuera en Windows, REAL: ahí doctor lo lee para contar los controles esperados (managed.js)
+  [ -f "$HARNESS_LAB_RAIZ/scripts/setup/windows-support.json" ] && cp "$HARNESS_LAB_RAIZ/scripts/setup/windows-support.json" "$d/scripts/setup/"
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.js "$d/scripts/lib/" 2>/dev/null || true
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.sh "$d/scripts/lib/" 2>/dev/null || true
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.json "$d/scripts/lib/" 2>/dev/null || true

@@ -85,6 +85,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"   # negar de verdad la escritura, también en Windows
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
@@ -108,7 +109,8 @@ estado() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1
 # estado_set '<sentencias js sobre d>'  — edita el estado a mano (sólo las pruebas lo hacen)
 estado_set() { node -e 'const fs=require("fs"),p=process.argv[1];const d=JSON.parse(fs.readFileSync(p,"utf8"));(new Function("d",process.argv[2]))(d);fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n")' "$(ESTADO)" "$1"; }
 fuente() { estado "(d.sources.find((s)=>s.name==='$1')||{})['$2']"; }
-doctor_json() { node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
+# (el bash de Git toma el `/…/` de una expresión regular por una ruta y se la cambia a node: el argumento va tal cual)
+doctor_json() { MSYS2_ARG_CONV_EXCL='*' node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
 head_de() { harness_lab_git "$1" rev-parse HEAD; }
 sk() { harness_lab_git "$LAB_SKILLS" "$@"; }          # git en el clon viejo de agent-skills
 origen_de() { harness_lab_git "$1" remote get-url origin; }
@@ -473,21 +475,21 @@ if corre T33; then
     && ok "T33 sin red: no se movió nada, el aviso dice «sin red» y la causa queda como pasajera" || mal "T33 sin red: rc $RC, blocked $(estado 'd.repoint.blocked'), aviso $(estado 'd.notice') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -4)"
   harness_lab_git "$LAB_TREE" remote set-url origin "$URL_BUENA"; estado_set "d.sources.find((s)=>s.name==='harness').url='$URL_BUENA'"
   # (f) un fallo a mitad de camino (la carpeta del clon no deja escribir): vuelve a como estaba y lo dice
-  if [ "$(id -u)" != 0 ]; then
-    chmod 555 "$LAB_SKILLS"
+  if node "$NO_ACCESS" frenan; then
+    node "$NO_ACCESS" sin-escritura "$LAB_SKILLS"
     foto "$BASE/t33/antes"
     SALIDA="$(con_llave harness update 2>&1)"; RC=$?
     COPIAS="$(copias_de repoint)"
     con_llave harness startup >/dev/null 2>&1   # el arranque siguiente reintenta (es pasajero) y vuelve a fallar
     COPIAS2="$(copias_de repoint)"
-    chmod 755 "$LAB_SKILLS"
+    node "$NO_ACCESS" devolver "$LAB_SKILLS" 755
     foto "$BASE/t33/despues"
     [ "$RC" = 2 ] && igual "$BASE/t33/antes" "$BASE/t33/despues" && [ "$(estado 'd.repoint.pending')" = null ] && [ "$(estado 'd.repoint.applied')" = null ] \
       && ok "T33 un fallo a mitad de camino (no se puede escribir en el clon): la máquina vuelve a como estaba y lo dice" || mal "T33 fallo a mitad de camino: rc $RC, repoint $(estado 'd.repoint') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -8): $SALIDA"
     [ "$(estado 'd.repoint.blocked.transient')" = true ] && [ "$COPIAS" = 1 ] && [ "$COPIAS2" = 1 ] \
       && ok "T33 …es pasajero (un archivo tomado por otro programa): se reintenta en el arranque siguiente, sin ir gastando copias de seguridad" || mal "T33 fallo a mitad de camino: pasajero=$(estado 'd.repoint.blocked.transient'), copias $COPIAS → $COPIAS2"
   else
-    echo "  ⏭   — T33 NO MEDIDO: «un fallo a mitad de camino» (corre como root: no hay permiso que negar)"
+    no_medido T33 "«un fallo a mitad de camino»: los permisos no frenan acá (root, o un administrador de Windows con el privilegio de respaldo)"
   fi
   # (g) historia sin unir: el repo viejo recibió un commit DESPUÉS de la unión y el clon lo bajó
   harness_lab_publish skills "un commit en el repo viejo, después de la unión"
