@@ -106,11 +106,13 @@ test('T3 OwnerKey_RigeAqui_SoloEnSusRepos', (t) => {
   const home = tmp(t, 'llave-casa-');
   const arnes = repoCon(t, 'tycon-harness');
   const producto = repoCon(t, 'producto-x');
-  // la casa de prueba no tiene perfil del equipo: rige sólo la llave
-  assert.strictEqual(S.rigeAqui({ cwd: arnes, home }), null);
+  // ni la casa ni el arnés de prueba traen perfil del equipo: rige sólo la llave. Sin `arnes`, el perfil sería el del
+  // árbol que corre la prueba, y una suspensión vigente en él (la del árbol armado de la noche) la ponía en rojo.
+  const sinPerfil = tmp(t, 'llave-arnes-');
+  assert.strictEqual(S.rigeAqui({ cwd: arnes, home, arnes: sinPerfil }), null);
   ponerLlave(home, { until: dia(1), repos: ['tycon-harness'] });
-  assert.deepStrictEqual(S.rigeAqui({ cwd: arnes, home }), { hasta: dia(1) });
-  assert.strictEqual(S.rigeAqui({ cwd: producto, home }), null);
+  assert.deepStrictEqual(S.rigeAqui({ cwd: arnes, home, arnes: sinPerfil }), { hasta: dia(1) });
+  assert.strictEqual(S.rigeAqui({ cwd: producto, home, arnes: sinPerfil }), null);
 });
 
 test('T4 OwnerKey_Pedido_ValidaLaFechaYLosRepos', () => {
