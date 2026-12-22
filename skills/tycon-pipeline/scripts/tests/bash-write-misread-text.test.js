@@ -675,12 +675,26 @@ test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
     assert.ok(!r.includes('$HOME') && !r.includes('$a') && !r.includes('$b'), `lo de adentro del paréntesis no es una ruta: ${r}`);
     assert.ok(r.includes('(Join-Path') && r.includes('$('), `la expresión cuenta por su comienzo: ${r}`);
   }
+  // otro cmdlet adentro del paréntesis o después de un texto con comillas se lee desde él: su ruta cuenta
+  const grave = '$HOME/.claude/settings.json';
+  for (const [t, solo] of [[`Set-Content -Path a.txt -Value (Add-Content -Path ${grave} -Value x -PassThru)`, false],
+    [`if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path ${grave} -Value x }`, false],
+    [`if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path ${grave} -Value x }`, true]]) {
+    assert.ok(rutasDePowerShell(t, solo).includes(grave), `la ruta del otro cmdlet: ${t} → ${rutasDePowerShell(t, solo)}`);
+  }
   fs.writeFileSync(path.join(e.producto, 'arma.sh'),
     `printf '${linea}\\nif ($args.Count) { Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value ("con: " + ($args -join " ")) }\\nexit 0\\n' > "$1/x.ps1"\n`);
   assert.strictEqual(enCasa('bash arma.sh /tmp/salida'), '', 'un archivo suelto en la casa');
+  // los de abajo frenan por lo que nombran: con un archivo suelto adentro, `$( … )` no habla del estado
+  const ESTADO = 'ESTADO DEL PIPELINE';
+  assert.ok(!enCasa(`pwsh -NoProfile -Command 'Set-Content -Path $("notas.txt") -Value x'`).includes(ESTADO), 'un archivo suelto adentro de $( … )');
   for (const c of ['Set-Content -Path $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/settings.json") -InputObject x',
     'Add-Content -LiteralPath $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/.tycon-pipeline/x.json") -InputObject x',
-    'Set-Content -Encoding utf8 $HOME/.claude/.tycon-pipeline/x.json x']) {
-    assert.ok(enCasa(`pwsh -NoProfile -Command '${c}'`), `sigue frenando: ${c}`);
+    'Set-Content -Encoding utf8 $HOME/.claude/.tycon-pipeline/x.json x',
+    'if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x }']) {
+    const r = enCasa(`pwsh -NoProfile -Command '${c}'`);
+    assert.ok(r.includes(ESTADO), `sigue frenando por lo que nombra: ${c}: ${r.split('\n')[0]}`);
   }
+  const anidado = 'Set-Content -Path a.txt -Value (Add-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x -PassThru)';
+  assert.ok(enCasa(anidado).includes(ESTADO), `sigue frenando por lo que nombra: ${anidado}`);
 });

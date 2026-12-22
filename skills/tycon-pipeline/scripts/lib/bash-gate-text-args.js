@@ -179,11 +179,12 @@ function sinMayoresDeEcho(cmd) {
  * Las palabras de Set-Content, Out-File y Add-Content que no son opciones, hasta el fin de la instrucción: la ruta puede
  * ir después de una opción con valor (`-Encoding utf8 notas.md`), y el valor cuenta también. Con `soloVariables`, sólo
  * las que empiezan con `$` o `(`. Una expresión entre paréntesis (`(Join-Path $HOME "x")`, `$("…")`) es una sola palabra:
- * cuenta por su comienzo, y lo de adentro no es una ruta aparte.
+ * cuenta por su comienzo, y lo de adentro no es una ruta aparte. Cada aparición del cmdlet se lee desde ella, también la
+ * que va adentro del paréntesis o de las comillas de otra.
  */
 function rutasDePowerShell(texto, soloVariables) {
   const out = [];
-  for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b([^\n;|&]*)/gi)) {
+  for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?=([^\n;|&]*))/gi)) {
     for (const w of palabrasDePowerShell(p[1])) {
       const m = soloVariables ? /^[$(][^\s'"]*/.exec(w) : /^(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/.exec(w) || /^(['"]?)([^\s'"-][^\s'"]*)/.exec(w);
       if (m) out.push(soloVariables ? m[0] : m[2]);
