@@ -950,6 +950,59 @@ test('T5 7.31-ConCobertura_CadaSuiteConSuCarpeta_SinPedirlaIgualQueHoy @story-7.
   assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('cov')), ['cov'], 'ni otra carpeta');
 });
 
+// En Windows cada Node de una suite carga la pieza que hace que USERPROFILE siga a HOME (scripts/lib/suite-home-follow.js), y
+// lo pide `entornoDeSuite` por NODE_OPTIONS. Acá se pide igual en cualquier sistema.
+test('T-2054 RunSuites_CoverageWithHomeFollow_NotCounted_SuiteStillGetsIt — la pieza no suma cobertura a una suite que no corre Node, y la suite la recibe', () => {
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/de-node.test.js' },
+    { raiz: 'arnes', ruta: 'tests/sin-node.test.sh' },
+  ] });
+  const visto = path.join(f.root, 'visto.txt');
+  f.escribir('arnes', 'tests/de-node.test.js', `const carga = Object.keys(require.cache).some((k) => k.endsWith('suite-home-follow.js'));
+require('fs').appendFileSync(${JSON.stringify(visto)}, 'node:' + (carga ? 'con la pieza' : 'SIN la pieza') + '\\n');`);
+  f.escribir('arnes', 'tests/sin-node.test.sh', `printf 'bash:%s\\n' "$NODE_OPTIONS" >> ${JSON.stringify(visto.split(path.sep).join('/'))}\n`);
+  // otra opción de quien corre: un programa que se carga antes, para ver en la cobertura que el envoltorio la recibió
+  const otra = path.join(f.root, 'otra.js');
+  fs.writeFileSync(otra, 'globalThis.otra = 1;\n');
+  const { entornoDeSuite } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
+  const pieza = entornoDeSuite({}, f.root, { plataforma: 'win32' }).NODE_OPTIONS;
+  assert.match(pieza, /suite-home-follow\.js/, 'el pedido de la pieza sale de lab-home.js');
+  const corrida = (nombre, opciones, extra) => {
+    const env = { ...process.env, NODE_OPTIONS: opciones };
+    delete env.NODE_V8_COVERAGE;
+    delete env.NODE_TEST_CONTEXT;
+    fs.writeFileSync(visto, '');
+    const out = path.join(f.root, `${nombre}.json`);
+    const r = spawnSync(process.execPath, [RUNNER, f.repo, out, '--skills', f.skills, ...extra], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, `${nombre}: ${r.stdout}${r.stderr}`);
+    const [bash, node] = fs.readFileSync(visto, 'utf8').trim().split('\n').sort();
+    return { bash, node, coverage: JSON.parse(fs.readFileSync(out, 'utf8')).coverage };
+  };
+
+  const cov = path.join(f.root, 'cov');
+  const medida = corrida('medida', pieza, ['--coverage', cov]);
+  // 🔴 mutación: no devolvérsela a la suite → en Windows la suite medida lee la carpeta personal de quien corre.
+  assert.equal(medida.node, 'node:con la pieza', 'la suite medida la carga');
+  assert.equal(medida.bash, `bash:${pieza}`, 'y le llega a lo que la suite lance');
+  // 🔴 mutación: lanzar el envoltorio con la pieza → la de bash sale «con datos» y ninguna queda en la lista.
+  assert.deepEqual(medida.coverage.without_data, [path.join(f.repo, 'scripts', 'tests', 'sin-node.test.sh')], 'la que no corre Node queda «sin datos»');
+
+  // 🔴 mutación: vaciar NODE_OPTIONS en vez de sacar sólo la pieza → el envoltorio no carga la otra opción.
+  const opciones = `--require "${otra.split(path.sep).join('/')}" ${pieza} --no-deprecation`;
+  const cov2 = path.join(f.root, 'cov2');
+  const conOtra = corrida('con-otra', opciones, ['--coverage', cov2]);
+  assert.deepEqual(conOtra.coverage.without_data, [], 'el envoltorio cargó la otra opción, y se mide');
+  assert.match(fs.readFileSync(path.join(cov2, '0001.lcov'), 'utf8'), /^SF:.*otra\.js$/m);
+  assert.doesNotMatch(fs.readFileSync(path.join(cov2, '0001.lcov'), 'utf8'), /suite-home-follow|path-resolver|path-shape/);
+  assert.equal(conOtra.bash, `bash:${opciones}`, 'la suite recibe las opciones enteras, en su orden');
+
+  // sin pedir la cobertura no cambia nada: la suite se lanza directo, con las mismas opciones
+  const directa = corrida('directa', opciones, []);
+  assert.equal(directa.coverage, undefined);
+  assert.equal(directa.node, 'node:con la pieza');
+  assert.equal(directa.bash, `bash:${opciones}`);
+});
+
 // chmod 000 no quita la lectura en Windows ni a root: ahí este caso no prueba nada (joinLcov lo prueba con una carpeta)
 const SIN_CHMOD = (process.platform === 'win32' || (process.getuid && process.getuid() === 0))
   && 'NO MEDIDO — chmod 000 no quita la lectura en Windows ni a root; el ilegible lo prueba node-coverage.test.js';
