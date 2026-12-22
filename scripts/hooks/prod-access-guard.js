@@ -64,6 +64,16 @@ let t0 = Date.now();
 // (`antesDePasar`): con el reloj vencido y algo protegido mencionado, el freno no decidió, y frena.
 let seVencio = false;
 const vencido = () => { const v = Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
+// `quedoSinJuzgar`: con el reloj vencido, una capa dejó de verdad algo sin leer (una palabra que sólo se lee entera con
+// los valores de sus variables, el cuerpo de una función, los otros valores de una variable, los comandos que arma un
+// `parallel`). Es más que `seVencio`: mirar el reloj vencido no deja nada sin leer si lo que quedaba ya estaba leído. Lo
+// que quedó sin leer puede armar cualquier nombre por partes, así que al dejar pasar (`antesDePasar`) frena aunque el
+// comando no mencione nada protegido. Un comando corto que se leyó entero no la prende, aunque la máquina vaya lenta.
+// Frena en el acto: seguir leyendo no cambia el veredicto (toda salida que deja pasar mira antes `antesDePasar`) y
+// sólo atrasa la respuesta, que ya va pasada de su reloj.
+let quedoSinJuzgar = null;
+let cmdEnJuicio = '';
+const sinJuzgar = (que) => { if (!quedoSinJuzgar) quedoSinJuzgar = que; antesDePasar(cmdEnJuicio); };
 // `seRindio`: la lectura de las escrituras agotó su presupuesto de expansiones y siguió con una lectura gruesa, que sólo
 // frena lo que cae en una carpeta protegida o es un comodín. Con `rm -rf .tycon` detrás de `a{0..3000}` y mil palabras,
 // eso dejaba pasar. Es el motivo, para el cartel; al dejar pasar cuenta igual que el reloj vencido (`antesDePasar`).
@@ -439,7 +449,7 @@ function frenar(motivo, detalle, ctx, reglaFija, { sinPuerta = false } = {}) {
   recordDecision({ freno: 'prod-access-guard', regla, veredicto: 'bloqueo', cmd: ctx && ctx.cmd, motivo: (ctx && ctx.causa) || undefined });
   // lo que se frena por NO PODER MIRAR (snapshot, índice, reloj) va también a hook-errors.log, que es lo
   // que el aviso de arranque cuenta — si no, esas fallas no las veía nadie (revisores)
-  if (regla === 'no-pude-mirar' && /no pude|no encontré|sin tiempo|no parece/.test(motivo)) {
+  if (regla === 'no-pude-mirar' && /no pude|no pudo|no encontré|sin tiempo|no parece/.test(motivo)) {
     try {
       const os = require('os'); const fs = require('fs'); const path = require('path');
       const dir = (() => { try { const TH = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')); if (typeof TH.stateDir === 'function') return TH.stateDir(os.homedir()); } catch (_) { /* sin tycon-home.js: la casa propia si existe, si no la carpeta temporal */ } const propia = path.join(os.homedir(), '.tycon', 'state'); return fs.existsSync(propia) ? propia : path.join(os.tmpdir(), 'tycon-state'); })();   // la carpeta del estado la sabe tycon-home.js (story 8.23, tanda D: en /opt viaja su copia)
@@ -913,6 +923,12 @@ function juzgarVigilado(entrada) {
  * expansiones— y el comando menciona algo protegido, frena.
  */
 function antesDePasar(cmd) {
+  if (quedoSinJuzgar) {
+    frenar(`no sé: el freno no pudo decidir: su reloj de ${RELOJ_MS / 1000} s se venció y quedó sin leer ${quedoSinJuzgar}.`, [
+      'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+      'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples.',
+    ], { cmd }, 'no-pude-mirar');
+  }
   const sinTiempo = seVencio || vencido();
   if (!sinTiempo && !seRindio) return;
   const protegido = mencionaProtegido(cmd) || carpetaProtegida(carpetaDelComando, cmd);
@@ -972,6 +988,7 @@ function decidir(entrada) {
   // corre por el shell igual que Bash, y PowerShell (opt-in en macOS) nunca se probó — exigir
   // `tool_name === "Bash"` es justo el agujero por el que la Task 0 vio pasar a Monitor.
   const cmd = String((payload.tool_input && (payload.tool_input.command || payload.tool_input.script)) || '');
+  cmdEnJuicio = cmd;
   if (!cmd.trim()) {
     if (CRUDO.test(String(entrada || '')) || nombraBorradoAzure(entrada)) return emergencia(entrada, new Error('payload sin comando reconocible y con nombres de bases o un borrado en Azure'));
     process.exit(0);
@@ -1459,6 +1476,7 @@ function decidir(entrada) {
         // sin tiempo: si ya se vio algo de bases, se frena; si no, no queda nada que juzgar con los otros valores
         // pasado el tope, los valores que faltan pueden ser el de producción: se frena igual
         if (vioBases || (fotos && fotos.desbordado)) frenar('el freno se quedó sin tiempo para decidir y el comando nombra un servidor de base.', [], { cmd });
+        sinJuzgar('los otros valores que pueden tomar sus variables');
         sinReloj = true;
         return [];
       }
@@ -3687,7 +3705,7 @@ function leerGuardado(ruta, carpeta) {
   let st;
   try { st = fs.statSync(abs); } catch (e) {
     if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return {};   // no existe: no corre nada
-    return { noMirado: { ruta: abs, motivo: e && e.code === 'EACCES' ? 'sin permiso de lectura' : `ilegible (${(e && e.code) || e})` } };
+    return { noMirado: { ruta: abs, motivo: motivoIlegible(e) } };
   }
   if (!st.isFile()) return {};
   try {
@@ -3699,9 +3717,11 @@ function leerGuardado(ruta, carpeta) {
     const buf = fs.readFileSync(abs);
     return esCompilado(buf) ? {} : { ruta: abs, texto: buf.toString('utf8') };
   } catch (e) {
-    return { noMirado: { ruta: abs, motivo: e && e.code === 'EACCES' ? 'sin permiso de lectura' : `ilegible (${(e && e.code) || e})` } };
+    return { noMirado: { ruta: abs, motivo: motivoIlegible(e) } };
   }
 }
+// Windows niega la lectura con EPERM, no con EACCES: los dos son «sin permiso de lectura»
+const motivoIlegible = (e) => (e && (e.code === 'EACCES' || e.code === 'EPERM') ? 'sin permiso de lectura' : `ilegible (${(e && e.code) || e})`);
 
 /**
  * Junta lo que corre un texto de shell y ya vivía en el disco: los archivos, y el texto de `npm run` o de `make` con los
@@ -4794,10 +4814,22 @@ function escrituraProtegida(cmd, payload) {
     return s;
   };
   const corto = (s) => { const t = String(s).replace(/\s+/g, ' '); return t.length > 160 ? `${t.slice(0, 157)}…` : t; };
+  // con el reloj vencido: ¿ya se le dio al comando su resto de expansiones?, y cuántas
+  let conResto = false;
+  const RESTO_SIN_RELOJ = 64;
   const expandir = (raw, opts) => {
-    // el reloj se mira dentro del bucle: vencido, lo que queda se lee grueso y sólo frena si está en alcance (AC 15)
-    if (vencido()) { ctx.budget.limit = ctx.budget.used; ctx.budget.exhausted = true; }
+    // el reloj se mira dentro del bucle: vencido, le quedan `RESTO_SIN_RELOJ` expansiones a todo el comando (un `$HOME` o
+    // un `$1` de un comando corto se leen enteros igual), y lo que no entra se lee grueso. Una palabra que grueso no se
+    // sabe qué nombra (`$A$B`) quedó sin leer: el freno no deja pasar el comando (`quedoSinJuzgar`)
+    if (!conResto && vencido()) {
+      conResto = true;
+      ctx.budget.limit = Math.min(ctx.budget.limit, ctx.budget.used + RESTO_SIN_RELOJ);
+      // el presupuesto que queda ya es chico: el lector no corta por el reloj lo que el presupuesto deja leer
+      ctx.expired = null;
+    }
     const r = sp.expandWord(raw, ctx, opts);
+    // también si el reloj venció en medio de esta palabra: el lector la cortó por el reloj antes de darle el resto
+    if (r && r.exhausted && r.unknown && (conResto || vencido())) sinJuzgar(`una palabra que sólo se lee con los valores de sus variables («${corto(raw)}»)`);
     if (!seRindio && r && r.exhausted) seRindio = 'se agotó su presupuesto de expansiones';
     // un corchete con una llave adentro (`z[x{a],/a]}`): el lector cierra primero el corchete y bash abre primero la
     // llave, así que la profundidad de la ruta que lee puede no ser la del shell
@@ -5255,7 +5287,14 @@ function escrituraProtegida(cmd, payload) {
     const sinTiempo = () => vencido() || msEnCuerpos + (Date.now() - lecturasDeCuerpos.desde) > TOPE_MS_CUERPOS;
     try {
       const cuerpos = cuerposQueLlama(t);
-      if (cuerpos.length && sinTiempo()) return unreadTextVerdict(cuerpos.join('\n'), cwd, 'más tiempo leyendo funciones del que el freno se da');
+      if (cuerpos.length && sinTiempo()) {
+        // juzgados sin leer, los valores de sus variables van sueltos: `$A$B` con A=.ty y B=con no se juntan. Con el reloj
+        // del freno vencido, un cuerpo con una expansión que pasa así quedó sin leer. Pasado sólo el tope de los cuerpos,
+        // el resto del comando todavía se lee entero y lo juzga
+        const v = unreadTextVerdict(cuerpos.join('\n'), cwd, 'más tiempo leyendo funciones del que el freno se da');
+        if (!v && vencido() && cuerpos.some((c) => /[$`]/.test(c))) sinJuzgar('el cuerpo de una función que usa variables');
+        return v;
+      }
       // cada cuerpo se lee en una subshell que deja el estado como estaba: el de cada variable se calcula una vez por llamada
       const estadoDe = new Map();
       const estadoDeLa = (n) => {
@@ -6499,8 +6538,8 @@ function escrituraProtegida(cmd, payload) {
       for (const txt of [...new Set(impresos)].slice(0, 16)) {
         const todos = String(txt).split(/[\n\0]/).map((r) => r.replace(/\r$/, '')).filter(Boolean).slice(0, 600);
         for (let d = 0; d < todos.length; d += 60) {
-          // sin tiempo no se arma más: el freno, antes de dejar pasar, frena lo que nombra algo protegido
-          if (vencido()) return null;
+          // sin tiempo no se arma más: lo que falta quedó sin leer, y el freno no deja pasar el comando
+          if (vencido()) { sinJuzgar('los comandos que arma un parallel'); return null; }
           const vals = todos.slice(d, d + 60);
           const v = juzgarParallelConcreto([...args, ':::', ...vals.map((r) => citarParaShell(r))], [...ws, ':::', ...vals], cwd, prof);
           if (v) return v;
@@ -6675,7 +6714,7 @@ function escrituraProtegida(cmd, payload) {
       if (v) return v;
     }
     for (const txt of dePosicion.slice(0, 128)) {
-      if (vencido()) return null;
+      if (vencido()) { sinJuzgar('los comandos que arma un parallel'); return null; }
       const v = texto(txt, cwd, prof + 1).veredicto;
       if (v) return v;
     }

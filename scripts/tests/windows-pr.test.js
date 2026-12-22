@@ -409,6 +409,58 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: rechazar la ruta de una suite escrita desde la raíz del repo, correrla dos veces si va de las dos formas, o
+//    no decir cuál se le parece cuando no existe: la corrida gasta dos máquinas y no mide nada
+test('T2013 NamedSuites_RepoRootPrefix_AcceptedAndSuggested', () => {
+  const run = (text) => [1, 2].flatMap((i) => W.namedSuites(text, i).run).sort();
+  const skill = W.brakeSuites().find((r) => r.startsWith('tycon-pipeline/'));
+  assert.ok(skill, 'una suite de skills/');
+  assert.deepStrictEqual(run(`scripts/tests/windows-pr.test.js,skills/${skill}`), [skill, 'tests/windows-pr.test.js'].sort());
+  assert.deepStrictEqual(run('scripts/tests/windows-pr.test.js,tests/windows-pr.test.js'), ['tests/windows-pr.test.js']);
+  // el prefijo es el de su carpeta, y uno solo
+  for (const bad of ['skills/tests/windows-pr.test.js', 'scripts/scripts/tests/windows-pr.test.js', `scripts/${skill}`]) assert.match(W.namedSuites(bad, 1).problem, /no es la ruta de una suite portable/, bad);
+  // la parecida: otra carpeta, otra extensión, o una suite que va en partes
+  for (const bad of ['windows-pr.test.js', 'scripts/test/windows-pr.test.js', 'tests/windows-pr.test.sh']) assert.match(W.namedSuites(bad, 1).problem, /\(parecida: tests\/windows-pr\.test\.js\)$/, bad);
+  assert.match(W.namedSuites('tests/safety-escape.test.js', 1).problem, /\(parecida: \S*safety-escape\.p\d+\.test\.js, /);
+  // ninguna parecida, o una que en Windows no corre: ofrecerla gastaría otra corrida
+  for (const bad of ['tests/no-existe.test.js', 'install-guard.test.sh']) assert.doesNotMatch(W.namedSuites(bad, 1).problem, /parecida/, bad);
+  assert.match(W.namedSuites('scripts/tests/install-guard.test.sh', 1).problem, /no corre en Windows por diseño/);
+});
+
+// 🔴 Falla con: que las suites nombradas hereden el tope corto de los frenos (una que de noche termina sale cortada), que
+//    los frenos pierdan el suyo, o que doce suites lentas nombradas juntas no entren en el tope del paso
+test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-cap-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  const stdout = ['✅ windows-pr.test.js (2s)', 'suites-portables: 1 corridas · 1 verdes · 0 rojas · 0 no medidas · 2s con 4 a la vez'].join('\n');
+  const capsOf = async (scenario, part) => {
+    let seen = null;
+    await W.scenarioSuites(W.newReport(scenario, 'block'), work, part, [], { run: async (_cmd, _args, o) => { seen = o; return { code: 0, stdout, out: stdout, ms: 5, timedOut: false }; } });
+    return { suite: seen.env.TYCON_PORTABLE_CAP_MS, step: seen.capS };
+  };
+  const only = ['tests/windows-pr.test.js'];
+  const night = await capsOf(W.SUITE_SCENARIOS[0], { i: 1, n: W.SUITE_PARTS });
+  const named = await capsOf(W.NAMED_SCENARIOS[0], { i: 1, n: W.NAMED_SCENARIOS.length, only });
+  const brakes = await capsOf(W.BRAKE_SCENARIOS[0], { i: 1, n: W.BRAKE_SCENARIOS.length, only });
+  assert.strictEqual(named.suite, night.suite, 'el tope de cada suite, el de la noche');
+  assert.strictEqual(brakes.suite, String(W.BRAKE_SUITE_CAP_S * 1000), 'los frenos, el suyo');
+  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina: aunque todas llegaran a su tope,
+  // entran en el del paso. Con cuarenta en su tope no entrarían, tampoco con el de los frenos: ahí la parte sale cortada, en rojo
+  const runner = fs.readFileSync(path.join(__dirname, 'portable-suites.test.sh'), 'utf8');
+  const nightCapS = Number(/TYCON_PORTABLE_CAP_MS \|\| (\d+)\)/.exec(runner)[1]) / 1000;
+  assert.ok(nightCapS > W.BRAKE_SUITE_CAP_S);
+  const { weights } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'suites.json'), 'utf8'));
+  const weightOf = (ruta) => (Object.hasOwn(weights, path.posix.basename(ruta)) ? weights[path.posix.basename(ruta)] : 0);
+  const heaviest = [...cfg.diarias, ...cfg.semanales].filter((e) => Array.isArray(e.requiere) && !e.requiere.length && !Object.hasOwn(W.NOT_ON_WINDOWS, e.ruta))
+    .map((e) => e.ruta).sort((a, b) => weightOf(b) - weightOf(a)).slice(0, 12);
+  for (const i of [1, 2]) {
+    const mine = W.namedSuites(heaviest.join(','), i).run;
+    assert.ok(mine.length && Math.ceil(mine.length / 4) * nightCapS < named.step, `parte ${i}: ${mine.length} suites de ${nightCapS} s no entran en ${named.step} s`);
+  }
+});
+
 // 🔴 Falla con: un texto de afuera que llega a un comando o a la salida sin escapar; una ruta que no es de la lista; o una
 // corrida de suites sueltas que no dice que es parcial
 test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {

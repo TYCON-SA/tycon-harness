@@ -2,9 +2,6 @@
   "_doc": "Los hallazgos de lint que ya estaban, por archivo y regla: no frenan. Sólo baja; subir es un cambio a la vista (node scripts/ci/lint-baseline.js update --allow-increase). Ver scripts/ci/lint-baseline.js.",
   "version": 1,
   "files": {
-    "scripts/ci/control-size.js": {
-      "no-unused-vars": 1
-    },
     "scripts/hooks/dev-behind-main-notice.js": {
       "regexp/no-super-linear-backtracking": 1
     },
