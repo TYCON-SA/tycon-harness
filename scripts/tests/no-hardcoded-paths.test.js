@@ -44,7 +44,7 @@ const INSTALADOR = path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh');
 const { resolveSkillsDirs } = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js'));
 const { globARegex } = require(path.join(RAIZ, 'scripts', 'publishing', 'detector.js'));
 const { fakeHomeEnv } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
-const { slashPath } = require('./lib/path-forms.js');
+const { slashPath, samePath } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 const { systemBash, fullPath, pathWithout: pathWithoutIn } = require('./lib/real-shell.js');
 
 function tmp(p) { return fs.mkdtempSync(path.join(os.tmpdir(), p)); }
@@ -317,15 +317,19 @@ test('T25 RutasSinFijas_RepoUnico_Enlaces — repo único, HOME limpia: los cuat
   }
   assert.ok(entries.length > 0, 'el clon trae entradas en skills/ y agents/');
   assert.doesNotMatch(r.out, /agent-skills no encontrado/);
-  const settings = fs.readFileSync(claude(home, 'settings.json'), 'utf8');
-  assert.match(settings, /\.claude\/agent-skills\/skills\/tycon-pipeline\/scripts\/on-prompt\.js/, 'los hooks de agent-skills quedan registrados por el enlace');
+  // cada ruta entre comillas de cada comando registrado
+  const settings = JSON.parse(fs.readFileSync(claude(home, 'settings.json'), 'utf8'));
+  const registered = Object.values(settings.hooks).flat().flatMap((e) => e.hooks)
+    .flatMap((h) => [...String(h.command).matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  const onPrompt = claude(home, 'agent-skills', 'skills', 'tycon-pipeline', 'scripts', 'on-prompt.js');
+  assert.ok(registered.some((p) => samePath(p, onPrompt)), `los hooks de agent-skills quedan registrados por el enlace: ${registered.slice(0, 6).join(' · ')}`);
   // el reporte de piezas trae los enlaces (los dos nombres del lugar y los tres del repo único), y cada uno
   // casa con la lista declarada
   const pieces = linkPieces(report);
   assert.deepEqual(pieces.map((p) => p.id).sort(), ['agent-skills', PLACE.PLACE_NAME, ...entries].sort());
   const declared = JSON.parse(fs.readFileSync(PIECES_FIXTURE, 'utf8')).pieces.filter((d) => d.kind === 'link');
   for (const p of pieces) {
-    const ok = declared.some((d) => (d.id ? d.id === p.id : new RegExp(d.id_pattern).test(p.id)) && new RegExp(d.where_pattern).test(p.where));
+    const ok = declared.some((d) => (d.id ? d.id === p.id : new RegExp(d.id_pattern).test(p.id)) && new RegExp(d.where_pattern).test(slashPath(p.where)));
     assert.ok(ok, `el enlace ${p.id} (${p.where}) no está en la lista declarada de piezas`);
   }
   // segunda corrida: nada que decir de los enlaces
@@ -408,7 +412,10 @@ test('T25 — skills/ y agents/ ENLAZADAS a una carpeta propia (los archivos de 
   for (const n of ['skills', 'agents']) {
     assert.ok(isLink(claude(home, n)), `~/.claude/${n} sigue siendo un enlace`);
     assert.equal(real(claude(home, n)), path.join(own, n), `…y sigue apuntando a la carpeta propia: no se movió`);
-    const lines = r.out.split('\n').filter((l) => new RegExp(`\\.claude/${n} es un enlace a una carpeta propia`).test(l));
+    const lines = r.out.split('\n').filter((l) => {
+      const m = /tycon: (.+?) es un enlace a una carpeta propia/.exec(l);
+      return m && samePath(m[1], claude(home, n));
+    });
     assert.equal(lines.length, 1, `una línea dice «carpeta propia» para ${n}: ${r.out}`);
     assert.match(lines[0], /no lo muevo[^\n]*enlace\(s\) por entrada agregado/);
   }

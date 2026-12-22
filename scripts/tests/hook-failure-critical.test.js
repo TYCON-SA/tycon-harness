@@ -12,6 +12,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT, GUARD, LAUNCHER, lab } = require('./lib/public-guard-lab.js');
 const { bashArgv } = require('./lib/real-shell.js');
+const { slashPath } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 
 const G = require(GUARD);
 const EN_TERRENO = 'gh pr create -R TYCON-SA/tycon-harness --title t --body b';
@@ -195,11 +196,11 @@ test('T14c Installer_UninstallAndDoctor_KnowTheLauncherLine @story-8.159 @ac-0 �
   const lanz = path.join(raiz, 'scripts', 'hooks', 'node-missing-launcher.sh');
   const propio = path.join(L.casa, '.tycon', 'node', 'current', 'bin', 'node');
   for (const cmd of [`bash "${lanz}" node "${guion}"`, `bash "${lanz}" ${propio} "${guion}"`]) {
-    // las raíces llegan normalizadas, sin el `/private` con que macOS resuelve /var (como las arma hookRoots)
-    assert.ok(RM.isHarnessCommand(cmd, 'scripts/hooks/public-push-guard.js', [raiz.replace(/^\/private(?=\/(?:var|tmp)\/)/, '')]), `el desinstalador lo reconoce: ${cmd}`);
+    // las raíces llegan normalizadas, con `/` y sin el `/private` con que macOS resuelve /var (como las arma hookRoots)
+    assert.ok(RM.isHarnessCommand(cmd, 'scripts/hooks/public-push-guard.js', [slashPath(raiz).replace(/^\/private(?=\/(?:var|tmp)\/)/, '')]), `el desinstalador lo reconoce: ${cmd}`);
   }
   const settings = path.join(L.dir, 'settings.json');
-  fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `bash "${lanz}" ${propio} "${guion}"` }] }] } }));
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `bash "${slashPath(lanz)}" ${propio} "${slashPath(guion)}"` }] }] } }));
   const c = HN.countHooks(settings, { own: true, prefix: propio }, ['scripts/hooks/public-push-guard.js']);
   assert.deepStrictEqual({ own: c.own, other: c.other }, { own: 1, other: 0 }, 'el doctor lo cuenta con el Node propio');
 });
