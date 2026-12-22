@@ -73,6 +73,12 @@
 
 # raíz del repo bajo prueba: scripts/tests/lib → ../../..
 HARNESS_LAB_RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# el git de verdad, el del PATH al cargar: los servidores de juguete y el git testigo lo lanzan por su ruta. Después de
+# harness_lab_git_witness, `command -v git` da el testigo de ese laboratorio, que sigue primero en el PATH en los
+# laboratorios siguientes: en Windows node no lo lanza (no es un .exe, sale ENOENT) y el git de juguete contestaba 500
+# Se toma una vez y se hereda: una carga más tarde, o una suite hija, con un testigo ya en el PATH no lo pisa
+: "${HARNESS_LAB_REAL_GIT:=$(command -v git || true)}"
+export HARNESS_LAB_REAL_GIT
 # las rutas en la forma de cada sistema (native_path, bash_path, has_path) y los enlaces como los arma el arnés (make_link)
 source "$HARNESS_LAB_RAIZ/scripts/tests/lib/make-link.sh"
 # ¿es una ruta absoluta? En Windows también la que da native_path (`C:/…`)
@@ -1133,7 +1139,7 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   # lo que el servidor diga desde acá es de este arranque: el motivo de un 500 no puede ser el de uno anterior
   : > "$LAB_RELEASE_DIR/server.out"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" --repo "$LAB_REMOTE_TREE" --org "$org" --name "$name" \
-    --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
+    --git "${LAB_TOY_GIT:-$HARNESS_LAB_REAL_GIT}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { LAB_NOT_MEASURED="el servidor de versiones de juguete no arrancó"; echo "harness-lab: $LAB_NOT_MEASURED" >&2; return 1; }
@@ -1202,7 +1208,7 @@ harness_lab_team_server() {
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" \
     --repo "$LAB_REMOTE_TREE" --org "$LAB_RELEASE_ORG" --name "$LAB_RELEASE_NAME" \
     --repo "$LAB_REMOTE_TEAM" --org "$LAB_TEAM_ORG" --name "$LAB_TEAM_NAME" \
-    --git "$(command -v git)" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
+    --git "$HARNESS_LAB_REAL_GIT" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { echo "harness-lab: el servidor de versiones de juguete (dos repos) no arrancó" >&2; return 1; }
@@ -1227,7 +1233,7 @@ harness_lab_team_azure_server() { # harness_lab_team_azure_server [<org> <proyec
   [ -n "${LAB_AZURE_PROCESS:-}" ] && kill "$LAB_AZURE_PROCESS" 2>/dev/null
   rm -f "$LAB_AZURE_DIR/ports.env"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-azure-server.js" --repo "$LAB_REMOTE_TEAM" --org "$org" --project "$project" --name "$name" \
-    --git "$(command -v git)" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" >>"$LAB_AZURE_DIR/server.out" 2>&1 &
+    --git "$HARNESS_LAB_REAL_GIT" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" >>"$LAB_AZURE_DIR/server.out" 2>&1 &
   export LAB_AZURE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_AZURE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_AZURE_DIR/ports.env" ] || { echo "harness-lab: el Azure DevOps de juguete no arrancó" >&2; return 1; }
@@ -1350,7 +1356,7 @@ harness_lab_release_log() { cat "$LAB_RELEASE_LOG" 2>/dev/null; }
 harness_lab_git_witness() {
   export LAB_GIT_WITNESS_LOG="$LAB/git-witness.log"
   : > "$LAB_GIT_WITNESS_LOG"
-  local real; real="$(command -v git)"
+  local real="$HARNESS_LAB_REAL_GIT"   # no el testigo de un laboratorio anterior: anotaría en su registro
   printf '#!/bin/sh\n# git TESTIGO (harness-lab.sh, story 8.23 B): anota la invocación y corre el de verdad\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$LAB_GIT_WITNESS_LOG" "$real" > "$LAB_BIN/git"
   chmod +x "$LAB_BIN/git"
   export PATH="$(bash_path "$LAB_BIN"):$PATH"

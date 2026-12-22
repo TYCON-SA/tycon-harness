@@ -419,7 +419,10 @@ if corre T2 || corre T10; then
   elif diff -u "$BASELINE" "$SEQ" >"$BASE/seq.diff"; then
     ok "con permiso, los pedidos a la API son los de la línea de base ($(grep -vc '^##' "$SEQ") pedidos, pedido por pedido)"
   else
-    mal "con permiso, los pedidos a la API cambiaron: $(head -30 "$BASE/seq.diff")"
+    # cada pedido de más (+) o de menos (-) con el paso que lo hizo: con el contexto entero cada renglón cae debajo de su
+    # «## paso», y el rojo dice dónde mirar aunque el corredor muestre sólo el final de la salida
+    por_paso="$(diff -U 100000 "$BASELINE" "$SEQ" | awk '/^(---|\+\+\+|@@)/ { next } /^[ +-]## / { paso = substr($0, 5); next } /^[+-]/ { print "[" paso "] " $0 }' | head -20)"
+    mal "con permiso, los pedidos a la API cambiaron, por paso: $(printf '%s' "$por_paso" | tr '\n' ';')"
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
