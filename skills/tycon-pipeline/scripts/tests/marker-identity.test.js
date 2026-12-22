@@ -20,6 +20,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+// una ruta escrita de otra forma es la misma (en Windows `/x/specs` del bash de Git es `X:\specs`)
+const { samePath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
@@ -152,7 +154,7 @@ test('Set_OtraStoryConRenumber_ConservaLaEjecucion — cambia el número, no los
   assert.strictEqual(r.status, 0, r.stderr);
   const m = leer(home);
   assert.strictEqual(m.storyId, '9.7');
-  assert.strictEqual(m.storyPath, '/x/specs/story-9.7.md');
+  assert.ok(samePath(m.storyPath, '/x/specs/story-9.7.md'), m.storyPath);
   assert.deepStrictEqual(m.stepsCompleted, ['start', 'validate-story'], 'conserva los pasos hechos');
   assert.deepStrictEqual(m.stepsPending, ['plan', 'approve-plan']);
   assert.deepStrictEqual(m.checks, { build: 'green' }, 'conserva los controles');

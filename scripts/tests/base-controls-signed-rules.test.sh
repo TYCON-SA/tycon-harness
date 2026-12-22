@@ -57,6 +57,50 @@ set -uo pipefail
 # en Windows node lee la casa de USERPROFILE: la misma carpeta de prueba, en la forma de Windows
 export USERPROFILE="$(native_path "${HOME}")"
 
+# en_windows: el bash de Git para Windows
+en_windows() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+# firma_con <guion> [real]: el comando de la firma que imprime `pending` con ese guion. En Mac y Linux, por bash; en
+# Windows, por node con la entrada de la ventana que está al lado del guion (`lanzadorDeLaFirma` de run-base-controls.sh),
+# con la ruta en la forma de node. Con `real`, la carpeta va resuelta por node como la da el programa para el guion
+# instalado (una ruta real, con los nombres largos: cygpath puede dar la temporal con un nombre corto, `RUNNER~1`); sin
+# él, como la da para el propio, sin resolver
+firma_con() {
+  if ! en_windows; then printf "bash '%s' approve" "$1"; return; fi
+  local carpeta
+  carpeta="$(native_path "$(dirname "$1")")"
+  [ "${2:-}" = real ] && carpeta="$(node -e 'process.stdout.write(require("fs").realpathSync.native(process.argv[1]).replace(/\\/g, "/"))' "${carpeta}")"
+  printf "node '%s/%s' approve" "${carpeta}" "$(basename "${1%.sh}")-window.js"
+}
+# has_firma / lacks_firma <nombre> <salida> <antes> <guion> [real]: como has y lacks con «<antes><firma_con guion>». En
+# Windows la ruta se compara en la forma `C:/…` y sin distinguir mayúsculas
+has_firma() {
+  local quiere; quiere="$3$(firma_con "$4" "${5:-}")"
+  if ! en_windows; then has "$1" "$2" "${quiere}"; return; fi
+  if slash_text < "$2" 2>/dev/null | grep -iF -- "${quiere}" > /dev/null; then ok "$1"; else no "$1 — no aparece «${quiere}»: $(tail -n 12 "$2" 2>/dev/null | tr '\n' ' ')"; fi
+}
+lacks_firma() {
+  local quiere; quiere="$3$(firma_con "$4" "${5:-}")"
+  if ! en_windows; then lacks "$1" "$2" "${quiere}"; return; fi
+  if slash_text < "$2" 2>/dev/null | grep -iF -- "${quiere}" > /dev/null; then no "$1 — aparece «${quiere}»"; else ok "$1"; fi
+}
+# misma_ruta <a> <b>: sale 0 si nombran la misma ruta. En Windows, `C:\…`, `C:/…` y `/c/…` valen igual, sin distinguir
+# mayúsculas; en Mac y Linux, el texto tal cual
+misma_ruta() {
+  if ! en_windows; then [ "$1" = "$2" ]; return; fi
+  local a b
+  a="$(native_path "$1" | slash_text | sed -E 's#[\\/]+#/#g' | tr '[:upper:]' '[:lower:]')"
+  b="$(native_path "$2" | slash_text | sed -E 's#[\\/]+#/#g' | tr '[:upper:]' '[:lower:]')"
+  [ -n "$a" ] && [ "$a" = "$b" ]
+}
+# enlace_en_git <repo> <ruta> <destino>: un enlace en el commit del pedido, puesto en el índice de git (modo 120000). En
+# Windows, `ln -s` del bash de Git copia el archivo y el pedido no traería un enlace
+enlace_en_git() {
+  local blob
+  blob="$(printf '%s' "$3" | lab_git -C "$1" hash-object -w --stdin)"
+  lab_git -C "$1" update-index --add --cacheinfo "120000,${blob},$2"
+  lab_git -C "$1" commit -qm enlace > /dev/null 2>&1
+}
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # Borrar o reescribir una constancia del dueño es un cambio de control: entra a lo que se firma
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -647,19 +691,12 @@ done
 # T125 (T-469) · `pending` corrido con el guion de una copia, en una máquina con el arnés instalado, imprime la firma con
 # el guion INSTALADO: con el de la copia el freno de las constancias la frena y el click del dueño se pierde. Sin
 # instalación (la CI, esta casa de prueba hasta acá), sigue imprimiendo el propio
-# firma_con <guion>: cómo empieza la firma que imprime `pending` con ese guion: por bash, y en Windows por node, con la entrada
-# que está al lado del guion y la ruta en la forma de Windows
-firma_con() {
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) printf "node '%s' approve" "$(native_path "${1%.sh}-window.js")" ;;
-    *) printf "bash '%s' approve" "$1" ;;
-  esac
-}
 R="${T}/t125"; make_base "${R}"; pr "${R}"
 printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
 commit "${R}"
-bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t125-sin.out" 2>&1
-has "T125 sin arnés instalado, pending firma con su propio guion" "${T}/t125-sin.out" "$(firma_con "${SCRIPT}")"
+# (en Windows, node saca la casa de USERPROFILE y no de HOME: va la misma casa en las dos)
+USERPROFILE="$(native_path "${HOME}")" bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t125-sin.out" 2>&1
+has_firma "T125 sin arnés instalado, pending firma con su propio guion" "${T}/t125-sin.out" "" "${SCRIPT}"
 lacks "T125 …y no avisa de otro guion" "${T}/t125-sin.out" "guion del arnés instalado"
 CASA125="${T}/casa125"
 INST125="${T}/instalado125"
@@ -672,19 +709,20 @@ cp "${SCRIPT}" "${INST125}/scripts/ci/run-base-controls.sh"
 for P in scripts/setup/harness/tycon-home.js skills/tycon-pipeline/scripts/lib/installed-tree.js; do
   mkdir -p "$(dirname "${INST125}/${P}")"; cp "${ROOT}/${P}" "${INST125}/${P}"
 done
-# el enlace lo crea node: el `ln -s` del bash de Git copia la carpeta
-node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "${INST125}" "${CASA125}/.claude/tycon-harness"
+# el enlace, con node: en Windows `ln -s` del bash de Git copia la carpeta, y la instalación de verdad crea un junction
+node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$(native_path "${INST125}")" "$(native_path "${CASA125}/.claude/tycon-harness")"
 printf '%s\n' '{"sources":[{"kind":"release"}]}' > "${CASA125}/.tycon/state/harness-state.json"
 HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t125-con.out" 2>&1
-has "T125 con el arnés instalado, pending firma con el guion instalado" "${T}/t125-con.out" "$(firma_con "${INST125}/scripts/ci/run-base-controls.sh")"
-has "T125 …también la firma por rango" "${T}/t125-con.out" "(la lista la arma el guion desde el pedido): $(firma_con "${INST125}/scripts/ci/run-base-controls.sh")"
+has_firma "T125 con el arnés instalado, pending firma con el guion instalado" "${T}/t125-con.out" "" "${INST125}/scripts/ci/run-base-controls.sh" real
+has_firma "T125 …también la firma por rango" "${T}/t125-con.out" "(la lista la arma el guion desde el pedido): " "${INST125}/scripts/ci/run-base-controls.sh" real
 has "T125 …y dice por qué no va con el de la copia" "${T}/t125-con.out" "la firma va con el guion del arnés instalado"
-lacks "T125 …y nunca con el guion de la copia" "${T}/t125-con.out" "'$(native_path "${SCRIPT%.sh}")"
+lacks_firma "T125 …y nunca con el guion de la copia" "${T}/t125-con.out" "" "${SCRIPT}"
+lacks "T125 …ni por bash ni por node" "${T}/t125-con.out" "'$(native_path "${SCRIPT%.sh}")"
 # corrido por el enlace, su ruta y la de la instalación son dos textos distintos del mismo guion: tiene que reconocerse
 ENLACE125="${CASA125}/.claude/tycon-harness"
 is "T125 la copia instalada encuentra la instalación" "1" "$(HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" node -e 'process.stdout.write(String(require(process.argv[1]).roots().length))' "$(native_path "${INST125}")/skills/tycon-pipeline/scripts/lib/installed-tree.js")"
 HOME="${CASA125}" USERPROFILE="$(native_path "${CASA125}")" bash "${ENLACE125}/scripts/ci/run-base-controls.sh" pending --root "${R}" --base main --range main...pedido > "${T}/t125-inst.out" 2>&1
-has "T125 corrido con el instalado, firma con ése" "${T}/t125-inst.out" "$(firma_con "${ENLACE125}/scripts/ci/run-base-controls.sh")"
+has_firma "T125 corrido con el instalado, firma con ése" "${T}/t125-inst.out" "" "${ENLACE125}/scripts/ci/run-base-controls.sh"
 lacks "T125 corrido con el instalado, no avisa de nada" "${T}/t125-inst.out" "la firma va con el guion del arnés instalado"
 
 # T126 (T-469) · la misma huella con otra base es el mismo pedido. El caso del 4/12: la firma por rango se pidió con la
@@ -846,14 +884,8 @@ has "8.347-T15 …con el motivo de la regla" "${T}/s347-t15.out" "scripts/lib/si
 lacks "8.347-T15 …no el de lo sensible" "${T}/s347-t15.out" "lo sensible del freno local ("
 
 # 8.347-T16: un enlace a un sensible y un submódulo piden la constancia; un enlace afuera del repo no
-# commit_enlace <repo> <destino> <ruta>: el commit del pedido con un enlace, escrito en el índice como lo guarda git: el
-# `ln -s` del bash de Git copia el archivo, y el commit quedaba sin ningún enlace
-commit_enlace() {
-  local blob; blob="$(printf '%s' "$2" | lab_git -C "$1" hash-object -w --stdin)"
-  lab_git -C "$1" update-index --add --cacheinfo "120000,${blob},$3"; lab_git -C "$1" commit -qm pedido > /dev/null 2>&1
-}
 R="${T}/s347-t16a"; s347_base "${R}"; pr "${R}"
-commit_enlace "${R}" "../${MARKER}" docs/atajo.js
+enlace_en_git "${R}" docs/atajo.js "../${MARKER}"
 run "${R}" "${T}/s347-t16a.out"
 is "8.347-T16 un enlace a marker.js sin la constancia: rojo" "1" "${RC}"
 has "8.347-T16 …dice que es un enlace" "${T}/s347-t16a.out" "es un enlace a ${MARKER}"
@@ -863,7 +895,7 @@ run "${R}" "${T}/s347-t16b.out"
 is "8.347-T16 un submódulo sin la constancia: rojo" "1" "${RC}"
 has "8.347-T16 …no se sabe qué carga" "${T}/s347-t16b.out" "es un submódulo: no sé qué carga"
 R="${T}/s347-t16c"; s347_base "${R}"; pr "${R}"
-commit_enlace "${R}" /etc/hosts docs/fuera.js
+enlace_en_git "${R}" docs/fuera.js /etc/hosts
 is "8.347-T16 el de afuera llega al pedido como enlace" "120000" "$(lab_git -C "${R}" ls-tree pedido docs/fuera.js | cut -d' ' -f1)"
 run "${R}" "${T}/s347-t16c.out"
 is "8.347-T16 un enlace afuera del repo: verde" "0" "${RC}"
@@ -1070,6 +1102,7 @@ has "PAUSA el pedido que le deja la aprobación a la plataforma: la pausa no lo 
 # `lanzar <hora UTC, o «-»> <nombre> <subcomando> <repo> [<punta>]` deja la salida en ${T}/<nombre>.out y el código en
 # ${T}/<nombre>.rc; `juntar` espera a todos. El reloj se fija cargando un guion en el Node de la prueba: el de producción no
 # tiene cómo cambiarlo, así que un pedido tampoco.
+. "${ROOT}/scripts/tests/lib/native-path.sh"
 RELOJ_JS="$(native_path "${T}")/reloj.js"
 printf '%s\n' 'const t = Date.parse(process.env.TEST_CLOCK); if (Number.isNaN(t)) throw new Error("TEST_CLOCK"); Date.now = () => t;' > "${T}/reloj.js"
 LANZADOS=0
@@ -1172,12 +1205,14 @@ is "PAUSA el inventario real no la trae, o trae una hora UTC que se entiende" "o
 
 # «~» en --root (#2518, la MacBook): entre comillas la consola no lo expande, y el guion decía «no existe». Dice qué pasa y
 # la ruta absoluta que va, sin correr nada. 🔴 Falla con: «--root ~/repo no existe», que no dice cómo seguir.
-CASA_REPO="$(node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "${HOME}/repo")"   # como la escribe node
+# (en Windows node saca la casa de USERPROFILE y no de HOME: va la misma casa en las dos, y la ruta se compara como ruta)
 for SUB in pending approve; do
-  bash "${SCRIPT}" "${SUB}" --root '~/repo' --base main --range main...HEAD --expect "$(printf 'a%.0s' $(seq 1 64))" > "${T}/tilde-${SUB}.out" 2>&1
+  USERPROFILE="$(native_path "${HOME}")" bash "${SCRIPT}" "${SUB}" --root '~/repo' --base main --range main...HEAD --expect "$(printf 'a%.0s' $(seq 1 64))" > "${T}/tilde-${SUB}.out" 2>&1
   is "~ en --root (${SUB}): no pude correr" "9" "$?"
   has "~ en --root (${SUB}): dice que empieza con «~»" "${T}/tilde-${SUB}.out" "empieza con «~»"
-  has "~ en --root (${SUB}): da la ruta absoluta de la cuenta" "${T}/tilde-${SUB}.out" "(${CASA_REPO})"
+  DICHA="$(sed -n 's/.*escribí la ruta absoluta (\([^)]*\)).*/\1/p' "${T}/tilde-${SUB}.out" | head -n 1)"
+  misma_ruta "${DICHA}" "${HOME}/repo" && ok "~ en --root (${SUB}): da la ruta absoluta de la cuenta" \
+    || no "~ en --root (${SUB}): da la ruta absoluta de la cuenta — esperaba «${HOME}/repo» y dio «${DICHA}»: $(tail -n 12 "${T}/tilde-${SUB}.out" | tr '\n' ' ')"
 done
 # ni en --out, ni con la cuenta de otro («~otra/…»), que no se adivina
 bash "${SCRIPT}" approve --root "${T}" --base main --range main...HEAD --out '~/x/' --expect "$(printf 'a%.0s' $(seq 1 64))" > "${T}/tilde-out.out" 2>&1

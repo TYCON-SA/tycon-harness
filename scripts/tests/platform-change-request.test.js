@@ -19,6 +19,8 @@ const PLATFORM_JS = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')
 const FAKE_AZ = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const FIX = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'platform-change-request');
+// una ruta en el texto de un comando de bash va con barras normales: bash se come las barras invertidas de `C:\…`
+const { slashPath } = require('./lib/path-forms.js');
 
 // El mensaje con que Azure DevOps mergea un pedido, armado por partes: el control de historia interna lee este archivo
 // y un número de pedido escrito entero cuenta como una referencia al repo del equipo.
@@ -57,7 +59,9 @@ function conAz(m, pedidos = []) {
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   return {
     fix,
-    llamadas: () => { try { return fs.readFileSync(path.join(fix, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => { const [paso, j] = l.split('\t'); return { paso, args: JSON.parse(j).args }; }); } catch (_) { return []; } },
+    // en Windows el paso pasa los textos como `@archivo` (la consola no los toca): ahí cada uno vale el texto que az lee
+    // de él. `crudo`: los argumentos tal como llegaron
+    llamadas: ({ crudo = false } = {}) => { try { return fs.readFileSync(path.join(fix, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => { const [paso, j] = l.split('\t'); const { args, archivos = {} } = JSON.parse(j); return { paso, args: crudo || process.platform !== 'win32' ? args : args.map((a) => (a.startsWith('@') && Object.prototype.hasOwnProperty.call(archivos, a.slice(1)) ? archivos[a.slice(1)] : a)) }; }); } catch (_) { return []; } },
   };
 }
 /** El gh de mentira con su estado y su registro de llamadas. */
@@ -81,6 +85,8 @@ const pedidoAz = (n, o = {}) => ({ pullRequestId: n, status: 'active', sourceRef
 const pullGh = (n, o = {}) => ({ number: n, state: 'open', title: `pedido ${n}`, body: '', created_at: '2026-10-25T10:00:00Z', head: { ref: `feat/${n}` }, base: { ref: 'main' }, user: { login: 'Ana' }, ...o });
 const TEXTO = 'feat: algo [skip ci]\n\nel cuerpo\n\n';
 const SHOW_QUERY = '{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}';
+// En Windows el paso no pide `--query`: sus llaves y comas no pasan por la consola, y lee el pedido entero
+const consulta = (q) => (process.platform === 'win32' ? [] : ['--query', q]);
 
 // ── abrir en Azure DevOps ─────────────────────────────────────────────────────────────────────────────────────────
 test('ChangeRequest_Open_Azure_SameAzCalls @story-8.85 @ac-13', async () => {
@@ -96,8 +102,14 @@ test('ChangeRequest_Open_Azure_SameAzCalls @story-8.85 @ac-13', async () => {
     { paso: 'pr-listar', args: ['repos', 'pr', 'list', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--status', 'active', '-o', 'json'] },
     { paso: 'pr-crear', args: ['repos', 'pr', 'create', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--title', 'feat: algo [skip ci]', '--description', 'feat: algo [skip ci]\n\nel cuerpo', '--auto-complete', 'true', '--delete-source-branch', 'true', '--squash', 'false', '-o', 'json'] },
     { paso: 'pr-actualizar', args: ['repos', 'pr', 'update', '--id', '101', '--merge-commit-message', mensajeDeMerge(101), '--auto-complete', 'true', '--squash', 'false', '--delete-source-branch', 'true', '-o', 'json'] },
-    { paso: 'pr-ver', args: ['repos', 'pr', 'show', '--id', '101', '--query', SHOW_QUERY, '-o', 'json'] },
+    { paso: 'pr-ver', args: ['repos', 'pr', 'show', '--id', '101', ...consulta(SHOW_QUERY), '-o', 'json'] },
   ]);
+  // la forma cruda: en Windows cada texto va por archivo; fuera de Windows, tal cual
+  for (const { args } of az.llamadas({ crudo: true }).filter((l) => l.paso === 'pr-crear' || l.paso === 'pr-actualizar')) {
+    for (const op of ['--title', '--description', '--merge-commit-message']) {
+      if (args.includes(op)) assert.strictEqual(args[args.indexOf(op) + 1].startsWith('@'), process.platform === 'win32', `${op}: ${JSON.stringify(args)}`);
+    }
+  }
 
   // uno que ya estaba abierto (y choca con su destino): se actualiza con el texto nuevo, no se crea otro
   const m2 = mundo();
@@ -638,12 +650,12 @@ test('Guards_ReadBothPlatforms @story-8.85 @ac-15', () => {
   assert.strictEqual(sinRepo.status, 0);
   assert.match(sinRepo.stderr, /no pude|no sé/);
   // la llamada a la capa también se mira
-  const porLaCapa = `node ${PLATFORM_JS} change-request open --repo '{"platform":"github","org":"acme","repo":"widgets"}' --auto-complete --args '{"sourceBranch":"feat/y","targetBranch":"main","text":"t","deleteSourceBranch":true}'`;
+  const porLaCapa = `node ${slashPath(PLATFORM_JS)} change-request open --repo '{"platform":"github","org":"acme","repo":"widgets"}' --auto-complete --args '{"sourceBranch":"feat/y","targetBranch":"main","text":"t","deleteSourceBranch":true}'`;
   const r2 = uno(corriendo, porLaCapa);
   assert.strictEqual(r2.status, 2, r2.stderr);
   assert.strictEqual(uno(terminada, porLaCapa).status, 0);
   // los argumentos de la capa en un archivo que no se puede leer: deja pasar y lo dice
-  const sinArgs = uno(corriendo, `node ${PLATFORM_JS} change-request open --repo acme/widgets --auto-complete --args @no-existe.json`);
+  const sinArgs = uno(corriendo, `node ${slashPath(PLATFORM_JS)} change-request open --repo acme/widgets --auto-complete --args @no-existe.json`);
   assert.strictEqual(sinArgs.status, 0, sinArgs.stderr);
   assert.match(sinArgs.stderr, /no pude leer/);
   assert.match(sinArgs.stderr, /NO verifiqué/);
@@ -909,7 +921,7 @@ test('T568_Open_Azure_MaintainersRepo_DraftWithoutAutoComplete @T-568', async ()
     { paso: 'pr-listar', args: ['repos', 'pr', 'list', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--status', 'active', '-o', 'json'] },
     { paso: 'pr-crear', args: ['repos', 'pr', 'create', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--title', 'feat: algo [skip ci]', '--description', 'feat: algo [skip ci]\n\nel cuerpo', '--draft', 'true', '--delete-source-branch', 'true', '--squash', 'false', '-o', 'json'] },
     { paso: 'pr-actualizar', args: ['repos', 'pr', 'update', '--id', '101', '--merge-commit-message', mensajeDeMerge(101), '--draft', 'true', '--auto-complete', 'false', '--squash', 'false', '--delete-source-branch', 'true', '-o', 'json'] },
-    { paso: 'pr-ver', args: ['repos', 'pr', 'show', '--id', '101', '--query', SHOW_BORRADOR, '-o', 'json'] },
+    { paso: 'pr-ver', args: ['repos', 'pr', 'show', '--id', '101', ...consulta(SHOW_BORRADOR), '-o', 'json'] },
   ]);
   // ninguna llamada pide el auto-completar
   assert.ok(!az.llamadas().some((l) => l.args.join(' ').includes('--auto-complete true')), JSON.stringify(az.llamadas()));
