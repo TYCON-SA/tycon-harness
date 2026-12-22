@@ -508,6 +508,25 @@ test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agen
   fs.writeFileSync(path.join(casosT21, 'destino.json'), JSON.stringify({ visto }));
   const r = correr(['--cases', casosT21, '--case', 'pieza', '--harness', arnes, '--model', 'm-uno', '--json', informe, '--token-file', guardado],
     { agente: agentePiezas(raiz), home, env: { ANTHROPIC_API_KEY: 'llave-de-api', CLAUDE_CODE_OAUTH_TOKEN: 'otro', CLAUDE_CODE_PLUGIN_DIRS: '/x', CLAUDECODE: '1' } });
+
+  // sin --token-file, el agente sigue como antes: con la HOME de quien corre y sin descriptor
+  const env = R.ambienteDelAgente([], { HOME: home, ANTHROPIC_API_KEY: 'k' });
+  assert.deepStrictEqual([env.HOME, env.ANTHROPIC_API_KEY, env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR], [home, 'k', undefined]);
+
+  // Windows no dice de quién es un archivo ni quién lo lee (`process.getuid` no existe, y los permisos que da `stat` no
+  // son los de verdad): ahí lo que se cuida es que el corredor se niegue, sin lanzar al agente ni mostrar el token.
+  // 🔴 rojo si: en Windows el token se usa sin haber revisado el archivo
+  if (process.platform === 'win32') {
+    const NEGATIVA = /en esta plataforma no sé revisar de quién es el archivo del token ni quién lo puede leer/;
+    assert.strictEqual(r.status, 2, r.stderr + r.stdout);
+    assert.match(r.stderr, /no uso el token: /);
+    assert.match(r.stderr, NEGATIVA);
+    assert.ok(!fs.existsSync(visto), 'el agente no corrió');
+    assert.ok(!fs.existsSync(informe), 'no hay un informe de algo que no corrió');
+    for (const t of [r.stdout, r.stderr]) assert.ok(!t.includes(SECRETO));
+    assert.match(R.validarArchivoDelToken(guardado, { home }), NEGATIVA);
+    return;
+  }
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   const v = JSON.parse(fs.readFileSync(visto, 'utf8'));
   assert.strictEqual(v.token, SECRETO, 'el agente lee el token de su descriptor');
@@ -548,10 +567,6 @@ test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agen
   const vacio = path.join(path.dirname(guardado), 'vacio');
   fs.writeFileSync(vacio, '', { mode: 0o600 });
   assert.match(R.validarArchivoDelToken(vacio, { home }), /vacío/);
-
-  // sin --token-file, el agente sigue como antes: con la HOME de quien corre y sin descriptor
-  const env = R.ambienteDelAgente([], { HOME: home, ANTHROPIC_API_KEY: 'k' });
-  assert.deepStrictEqual([env.HOME, env.ANTHROPIC_API_KEY, env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR], [home, 'k', undefined]);
 });
 
 /** Un registro `stream-json` de juguete: textos y herramientas en orden, y la respuesta final. */
