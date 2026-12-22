@@ -28,6 +28,7 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SNAPSHOT = path.join(RAIZ, 'scripts', 'setup', 'harness', 'snapshot.js');
 const INSTALLER = path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh');
+const { slashPath, samePath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 // Niega la escritura también en Windows, donde chmod no la saca.
 const NA = require('./lib/no-access.js');
 
@@ -99,10 +100,11 @@ test('T20 · files() es la lista fija de la medición §2 (AC 17), con sus rutas
     '/Users/Lab-user/Library/LaunchAgents/ar.com.tycon.harness-env.plist',
     '/Users/Lab-user/Library/LaunchAgents/ar.com.tycon.examen-periodico.plist',
   ];
-  assert.deepStrictEqual(snapshot().files({ home, env: {}, tree }), expected);
+  // en Windows files() arma las rutas con path.join (\Users\Lab-user\…): se comparan en la forma única
+  assert.deepStrictEqual(snapshot().files({ home, env: {}, tree }).map((p) => slashPath(p)), expected);
   // una variable vacía vale lo mismo que no tenerla
   assert.deepStrictEqual(
-    snapshot().files({ home, env: { TYCON_SETTINGS_PATH: '', CLAUDE_MD_PATH: '', CODEX_HOME: '', TYCON_GIT_HOOKS_DIR: '' }, tree }),
+    snapshot().files({ home, env: { TYCON_SETTINGS_PATH: '', CLAUDE_MD_PATH: '', CODEX_HOME: '', TYCON_GIT_HOOKS_DIR: '' }, tree }).map((p) => slashPath(p)),
     expected);
 });
 
@@ -119,13 +121,13 @@ test('T20 · files() respeta TYCON_SETTINGS_PATH, CLAUDE_MD_PATH, CODEX_HOME y T
     '/srv/Lab/codex/config.toml', '/srv/Lab/git-hooks/pre-commit', '/srv/Lab/git-hooks/post-commit', '/srv/Lab/git-hooks/pre-push', '/srv/Lab/git-hooks/prepare-commit-msg',
     '/srv/Lab/git-hooks/pre-commit.local', '/srv/Lab/git-hooks/post-commit.local', '/srv/Lab/git-hooks/pre-push.local',
     '/srv/Lab/git-hooks/prepare-commit-msg.local']) {
-    assert.ok(list.includes(p), `falta ${p} en ${JSON.stringify(list)}`);
+    assert.ok(list.some((x) => samePath(x, p)), `falta ${p} en ${JSON.stringify(list)}`);
   }
   for (const p of ['/Users/Lab-user/.claude/settings.json', '/Users/Lab-user/.claude/CLAUDE.md', '/Users/Lab-user/.codex/hooks.json',
     '/Users/Lab-user/.git-hooks/pre-commit']) {
-    assert.ok(!list.includes(p), `con la variable puesta no debería estar ${p}`);
+    assert.ok(!list.some((x) => samePath(x, p)), `con la variable puesta no debería estar ${p}`);
   }
-  assert.ok(list.includes('/Users/Lab-user/.claude/commands/tycon-instincts.md'));
+  assert.ok(list.some((x) => samePath(x, '/Users/Lab-user/.claude/commands/tycon-instincts.md')));
   assert.ok(!list.some((p) => p.endsWith('tycon-vigilante.md')), 'sólo los comandos que trae el árbol');
 });
 

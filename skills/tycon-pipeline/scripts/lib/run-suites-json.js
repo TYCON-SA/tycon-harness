@@ -1015,7 +1015,14 @@ function main(argv, env = process.env) {
   const onSignal = (sig) => {
     if (interrupted) return;
     interrupted = sig;
-    for (const c of live) { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* ya terminó */ } }
+    // En Windows no hay grupos (process.kill(-pid) tira): se corta la suite misma y se sueltan sus salidas, como en el
+    // corte por tope. Un nieto (el bash de Git lanza otro bash) las tendría abiertas y la suite no se daría por cerrada.
+    for (const c of live) {
+      try { process.kill(-c.pid, 'SIGKILL'); } catch {
+        try { c.kill('SIGKILL'); } catch { /* ya terminó */ }
+        for (const s of [c.stdout, c.stderr]) { try { s.destroy(); } catch { /* ya cerrada */ } }
+      }
+    }
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
