@@ -491,7 +491,7 @@ elif git -C "$AS_RAIZ" rev-parse --verify -q origin/main >/dev/null 2>&1; then
     || t12="$t12 agent-skills:run-check-cambiado"
   # 🔴 La matriz NO se compara contra origin/main: la comparación sólo pondría en rojo —hasta el merge, y
   #    volviendo sola a verde después— a toda rama que cambiara la matriz por un motivo propio. Un rojo esperado
-  #    que se aprende a ignorar tapa al que importa. La matriz tiene su red: `tycon-pipeline/scripts/tests/test-runtime-matrix.js`.
+  #    que se aprende a ignorar tapa al que importa. La matriz tiene su red: `tycon-pipeline/scripts/tests/runtime-matrix.test.js`.
 else
   t12="$t12 agent-skills-sin-origin/main(no-medido)"
 fi
