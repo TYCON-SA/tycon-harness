@@ -54,7 +54,9 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || [ "${1%%-*}" = "$ONLY" ]; }
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")"
+# en Windows, `C:/…`: la forma en que git guarda y contesta el origin que el laboratorio compara (T38 repointed), como
+# en harness-repoint.test.sh
+BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-health || exit 1
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }
@@ -96,9 +98,11 @@ publicar_version() { # publicar_version <n> [harness]
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
 }
 # el código del hook de juguete que mata a harness.js en medio de la salud, la primera vez que lo lanzan (mientras exista
-# la bandera). Sube por los padres hasta el proceso de harness.js (el shell de la salud puede haber hecho exec): en Mac y
-# Linux con `ps`; en Windows, que no tiene `ps -o`, con la lectura de procesos del arnés (owner-window.js). La bandera y
-# esa pieza van en la forma de node: en Windows una ruta de bash escrita en el código es otra carpeta
+# la bandera). En Mac y Linux sube por los padres con `ps` hasta el proceso de harness.js (el shell de la salud puede
+# haber hecho exec). En Windows no hay `ps -o`, y leer los padres con PowerShell tarda más que el plazo del gancho con la
+# máquina cargada: el número de harness.js sale del candado que tiene tomado mientras corre la salud (el primer renglón
+# de `pid`, scripts/setup/harness/lock.js; la carpeta del estado vieja o la nueva). La bandera y el candado van en la
+# forma de node: en Windows una ruta de bash escrita en el código es otra carpeta
 asesino_js() { # asesino_js <bandera>
   local js
   js="$(cat <<'JS'
@@ -109,10 +113,12 @@ if (fs.existsSync(bandera)) {
   fs.unlinkSync(bandera);
   const esHarness = (c) => String(c || '').split('\\').join('/').includes('scripts/setup/harness.js');
   let victima = null;
+  let motivo = 'no encontré harness.js entre los padres de ' + process.pid;
   if (process.platform === 'win32') {
-    const padres = new Map((require('__OWNER_WINDOW__').leerAncestrosWindows({ pid: process.pid }) || []).map((x) => [x.pid, x]));
-    let p = process.ppid;
-    for (let i = 0; i < 5 && padres.has(p); i++) { if (esHarness(padres.get(p).comando)) { victima = p; break; } p = padres.get(p).ppid; }
+    const leido = ['__CANDADO_VIEJO__', '__CANDADO_NUEVO__'].map((f) => { try { return fs.readFileSync(f, 'utf8').split('\n')[0].trim(); } catch (e) { return ''; } });
+    const pid = Number(leido.find(Boolean));
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) victima = pid;
+    else motivo = 'el candado de harness.js no dice su proceso (leí «' + leido.join('» y «') + '»)';
   } else {
     let p = process.ppid;
     for (let i = 0; i < 5 && p > 1; i++) {
@@ -123,13 +129,14 @@ if (fs.existsSync(bandera)) {
   }
   // sin harness.js entre los padres (o sin poder leerlos) se deja dicho: el caso sale rojo por esto y no por otra causa
   if (victima) process.kill(victima, 'SIGKILL');
-  else fs.writeFileSync(bandera + '.sin-padre', 'no encontré harness.js entre los padres de ' + process.pid + '\n');
+  else fs.writeFileSync(bandera + '.sin-padre', motivo + '\n');
 }
 process.exit(0);
 JS
 )"
   js="${js//__BANDERA__/$(native_path "$1")}"
-  js="${js//__OWNER_WINDOW__/$(native_path "$RAIZ/scripts/lib/owner-window.js")}"
+  js="${js//__CANDADO_VIEJO__/$(native_path "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid")}"
+  js="${js//__CANDADO_NUEVO__/$(native_path "$LAB_HOME/.tycon/state/harness/harness.lock/pid")}"
   printf '%s' "$js"
 }
 # un arranque que de verdad sale a la red (sin el «< 10 min» de last_fetch)
