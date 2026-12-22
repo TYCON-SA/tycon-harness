@@ -2422,6 +2422,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1888: huecos del freno de producción en el código de un intérprete (lo que imprime o escribe y corre otro shell, execa, argumentos y listas armados) y el cliente en una variable detrás de winpty o gtimeout.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-interpreter-gaps.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []
@@ -3239,6 +3245,12 @@
       "__nota": "T-1484, T-1572: los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha; a 14 días avisa, desde su día y al cerrar su ficha con el escape puesto es rojo. Listas de juguete con la fecha inyectada, las listas de verdad con su forma y el guion entero sobre un repo de git temporal.",
       "raiz": "arnes",
       "ruta": "tests/escape-expiry.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 10.25, criterio 31 (T-1467): un freno que entra o cambia trae su caso del banco que corre en Windows con una ruta del bash de Git. Un repo de git temporal con su lista de ganchos y sus casos: el pedido sin el caso es rojo y lo nombra, con el caso verde, el de producción afuera por declaración, sin rango mira todos; y el árbol real se lee entero.",
+      "raiz": "arnes",
+      "ruta": "tests/brake-windows-case.test.js",
       "requiere": []
     },
     {
@@ -5309,6 +5321,12 @@
       "requiere": []
     },
     {
+      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-forms.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las firmas de trámite (scripts/lib/automatic-signing.js): lo que el perfil pone en approvals.delegated_signing lo da el arnés solo, sin ventana ni coordinadora, después del control previo del guion; la constancia dice vía automatic y firmante el arnés; owner_only, el nivel 3 y la designación nunca salen solos.",
       "raiz": "arnes",
       "ruta": "tests/automatic-signing.test.js",
@@ -6963,6 +6981,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1933 (2026-12-21): una aprobación del dueño y su registro viajan en el mismo commit. Si el commit trae un id de aprobación nuevo (una excepción de prueba en vivo) y otra constancia del disco con ese id queda afuera (el approvals.jsonl de la corrida, pausada o no), el gancho del commit la suma con su review-roster.json, y al revés; con un commit por rutas no suma y avisa. Corre el hook y el commit de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-approval-companions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.16, tanda A (T2, T3, T11): scripts/setup/install-effects.json, la lista declarada de lo que la instalación cambia en la máquina y en cómo trabaja el asistente, contra el instalador en los dos sentidos — una entrada por hook de las dos listas (y por los que sólo registra el instalador de Windows), por bloque, por ajuste y por pieza de la lista del aplicador; una tarea por cada lanzamiento de fondo; `windows` de cada hook contra la lista del .ps1. Una pieza sin entrada, una entrada sin pieza o un lanzamiento sin declarar dan rojo nombrándolo. No usa bash ni toca la HOME.",
       "raiz": "arnes",
       "ruta": "tests/install-effects.test.js",
@@ -7223,6 +7247,12 @@
       "__nota": "T-1109/T-1074: los ayudantes de rutas para Windows de las pruebas. tests/lib/shell-path.js pone con / la ruta C:\\ dentro del texto de un comando (bash lee cada \\ sin comillas como escape) y tests/lib/native-path.sh da la forma que lee node de una ruta de bash (/tmp, /c/). Fuera de Windows no cambian nada. Lanza un bash por caso.",
       "raiz": "arnes",
       "ruta": "tests/shell-path.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Épica 11 (rojas de Windows, causas 1 y 4): una prueba compara rutas, no textos. tests/lib/path-forms.js lleva cada forma de una ruta de Windows (C:\\, C:/, C:\\\\ de un JSON, /c/ del bash de Git, otra caja) a una sola, y native-path.sh trae sus pares de bash (slash_text, has_path). Las ramas de Windows se miden desde cualquier máquina con la plataforma como argumento, y en bash con uname y cygpath de juguete. Lanza un bash por caso.",
+      "raiz": "arnes",
+      "ruta": "tests/test-path-forms.test.js",
       "requiere": []
     },
     {
