@@ -433,6 +433,8 @@ function juntar({ registros, buzon, cfg, hoy, maquina } = {}) {
     try {
       esCarpeta = fs.statSync(registros).isDirectory();
       if (!esCarpeta) noLeidos.push('los registros de esta máquina no están en una carpeta (no es un directorio)');
+      // una carpeta que está y no se deja leer (permisos) se dice: contada, sería una máquina con todo «sin medir»
+      else { try { fs.readdirSync(registros); } catch (e) { esCarpeta = false; throw e; } }
     } catch (e) {
       if (e.code !== 'ENOENT') noLeidos.push(`no se pudieron leer los registros de esta máquina (${e.code || 'error'})`);
     }

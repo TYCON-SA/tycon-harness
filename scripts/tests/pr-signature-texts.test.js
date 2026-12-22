@@ -30,7 +30,8 @@ test('8.242-Pasos_ElPaso11SeLlamaPrepararElPedido (T15) @story-8.242 @ac-12', as
   assert.strictEqual(paso.id, 'prepare-commit', 'el identificador no cambia: lo leen los marcadores en vuelo');
   assert.strictEqual(paso.name, 'Preparar el pull request');
 
-  const mjs = await import(path.join(RAIZ, 'mods', 'harness-mods', 'hooks', 'steps.mjs'));
+  // import() pide una URL: en Windows, la ruta con unidad se lee como un esquema `c:`
+  const mjs = await import(require('url').pathToFileURL(path.join(RAIZ, 'mods', 'harness-mods', 'hooks', 'steps.mjs')).href);
   const copia = mjs.STEPS.find((s) => s.number === 11);
   assert.strictEqual(copia.id, 'prepare-commit');
   assert.strictEqual(copia.name, 'Preparar el pull request', 'la copia de la extensión dice otro nombre que la tabla');
