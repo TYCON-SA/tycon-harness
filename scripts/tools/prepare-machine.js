@@ -265,7 +265,7 @@ function repoItems({ repos, home, env, platform }) {
     for (const main of approvedMains) {
       const l = workSlots.list({ home, env, repo: main });
       if (l.ok && !l.slots.length) sinPuestos = true;
-      const t = l.ok ? workSlots.pendingTrust({ home, env, repo: main }) : l;
+      const t = l.ok ? workSlots.pendingTrust({ home, env, platform, repo: main }) : l;
       if (!t.ok) { items.push({ ok: 'nota', text: `${main}: no pude saber qué puestos tiene aprobados (${t.message})` }); continue; }
       pending.push(...t.pending);
     }
