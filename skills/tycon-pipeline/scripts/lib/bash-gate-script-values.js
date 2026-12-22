@@ -393,7 +393,8 @@ function modulosQueSeLeen(texto, archivo) {
     if (!r || !path.isAbsolute(r)) return null;
     let real;
     try { real = fs.realpathSync.native(fs.existsSync(r) ? r : `${r}.js`); } catch { return null; }
-    const cual = [...DEL_ARNES_QUE_LEEN.keys()].find((rel) => real.split(path.sep).join('/').endsWith(`/${rel}`));
+    const conBarras = require('./path-shape.js').slashPath(real);
+    const cual = [...DEL_ARNES_QUE_LEEN.keys()].find((rel) => conBarras.endsWith(`/${rel}`));
     if (!cual || (!W.versionadoEnElArbolPropio(real, memo) && !W.igualAMainDelArbolPropio(real, memo))) return null;
     // sólo nombres de la lista, tomados por nombre y con `const` (no se pueden ligar de nuevo): el módulo entero
     // (`const m = require(…)`) no
