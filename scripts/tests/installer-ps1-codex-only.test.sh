@@ -27,6 +27,25 @@ trap 'rm -rf "$T"' EXIT
 FAILURES=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ installer-ps1-codex-only: $1"; }
 no() { TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ installer-ps1-codex-only: $1"; }
+. "$ROOT/scripts/tests/lib/native-path.sh"
+# Lo que Windows necesita aunque el ambiente vaya vacío: sin PATHEXT, PowerShell no encuentra `node` (es node.exe), y sin
+# TEMP usa la carpeta de la persona. Los nombres se buscan sin mirar mayúsculas: el bash de Git cambia algunos. En Mac y
+# Linux, nada.
+WIN_ENV=()
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  while IFS= read -r v; do WIN_ENV+=("$v"); done < <(env | grep -iE '^(SystemRoot|SystemDrive|windir|ComSpec|PATHEXT)=')
+  WIN_ENV+=("TEMP=$T/tmp" "TMP=$T/tmp") ;;
+esac
+# Windows no lanza un guion sin extensión: cada programa de mentira lleva su .exe al lado (lib/fake-tool.js). En Mac y
+# Linux no hace nada.
+exes() { node "$ROOT/scripts/tests/lib/fake-tool.js" shim "$@" || { echo "❌ installer-ps1-codex-only: no pude armar los programas de mentira"; exit 1; }; }
+sqlite_exe() { # <carpeta> <versión>: un sqlite3.exe de mentira que arranca (en Mac y Linux, un guion con ese nombre)
+  mkdir -p "$1"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) printf '#!/bin/sh\necho "%s"\n' "$2" > "$1/sqlite3"; exes "$1/sqlite3" ;;
+    *) printf '#!/bin/sh\necho "%s"\n' "$2" > "$1/sqlite3.exe"; chmod +x "$1/sqlite3.exe" ;;
+  esac
+}
 
 # ── el clon de laboratorio ─────────────────────────────────────────────────────────────────────────────────────────
 CLONE="$T/clone"; mkdir -p "$CLONE/agents" "$CLONE/skills/tycon-pipeline"
@@ -42,11 +61,11 @@ done
 
 # ── la HOME: vive en la casa propia, con un repo de proyecto y un az de mentira ─────────────────────────────────────
 H="$T/home"; mkdir -p "$H/.tycon/state" "$H/repos" "$T/bin" "$T/xdg" "$T/tmp"; : > "$H/gitconfig"
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/az"; chmod +x "$T/bin/az"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/az"; chmod +x "$T/bin/az"; exes "$T/bin/az"
 P="$H/repos/proyecto"; mkdir -p "$P" && git -C "$P" init -q && git -C "$P" remote add origin "https://dev.azure.com/acme/proyecto/_git/proyecto" && printf '# reglas del proyecto\n' > "$P/CLAUDE.md"
 lab() { # [VAR=val …] -- <comando…>: con la HOME de laboratorio y sin el ambiente de quien corre
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; [ $# -gt 0 ] && shift
-  ( cd "$H" && env -i HOME="$H" USERPROFILE="$H" PATH="$T/bin:$PATH" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
+  ( cd "$H" && env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$H" USERPROFILE="$H" PATH="$T/bin:$PATH" TMPDIR="$T/tmp" LANG="${LANG:-en_US.UTF-8}" \
       XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" \
       POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$H/gitconfig" \
       GIT_TERMINAL_PROMPT=0 TYCON_HARNESS_NODE=0 TYCON_PROFILE=0 TYCON_REPOS_ROOT="$H/repos" \
@@ -62,8 +81,10 @@ lab TYCON_HARNESS_CLAUDE=off TYCON_HARNESS_LOCK_HELD=1 TYCON_HARNESS_SHARED_DONE
 # el refresco y la subida van de fondo
 for _ in $(seq 1 40); do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && grep -q subida-al-buzon "$H/corrio.txt" 2>/dev/null && break; sleep 0.25; done
 # el de sqlite3 corre con el PowerShell 7 de la misma consola (acá, el pwsh de esta máquina); su sello lo mide T3
+# `anotado`: un renglón entero de corrio.txt. En Windows, Add-Content los termina con `\r\n`
+anotado() { tr -d '\r' < "$H/corrio.txt" 2>/dev/null | grep -x "$1" >/dev/null; }
 for f in check-engram-version ensure-sqlite3 refresco-azure subida-al-buzon; do
-  grep -qx "$f" "$H/corrio.txt" 2>/dev/null && ok "T1 corrió $f" || no "T1 no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
+  anotado "$f" && ok "T1 corrió $f" || no "T1 no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
 done
 grep -q 'puntero' "$P/AGENTS.md" 2>/dev/null && ok "T1 dejó el AGENTS.md puntero en el repo del proyecto" || no "T1 sin AGENTS.md puntero: $(grep -i agents "$T/t1.out" | head -2 | tr '\n' ' ')"
 for g in pre-commit post-commit pre-push; do
@@ -79,13 +100,13 @@ lab TYCON_HARNESS_CLAUDE=off TYCON_HARNESS_LOCK_HELD=1 TYCON_HARNESS_CODEX=done 
   -- pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/install-tycon-hooks.ps1" -Check > "$T/t2.out" 2>&1; RC=$?
 [ "$RC" = 0 ] && ok "T2 con -Check sale 0" || no "T2 con -Check salió $RC: $(tail -3 "$T/t2.out" | tr '\n' ' ' | cut -c1-300)"
 [ "$(cd "$H" && find . -path ./corrio.txt -prune -o -print | LC_ALL=C sort | tr '\n' ' ')" = "$H2SNAP" ] && ok "T2 con -Check no escribió nada en la HOME" || no "T2 -Check escribió en la HOME"
-grep -qx 'check-engram-version con: -Check auto=' "$H/corrio.txt" 2>/dev/null && ok "T2 con -Check, el chequeo de engram también mira sin escribir ni actualizar" || no "T2 el chequeo de engram con -Check: $(grep 'con:' "$H/corrio.txt" 2>/dev/null | tr '\n' ' ')"
+anotado 'check-engram-version con: -Check auto=' && ok "T2 con -Check, el chequeo de engram también mira sin escribir ni actualizar" || no "T2 el chequeo de engram con -Check: $(grep 'con:' "$H/corrio.txt" 2>/dev/null | tr '\n' ' ')"
 
 # ── T3 · los sellos de engram y de sqlite3 de Windows, con los guiones reales: en la carpeta del estado ─────────────────
 H3="$T/home3"; mkdir -p "$H3/.tycon/state" "$T/bin3"
 printf '#!/bin/sh\nexit 1\n' > "$T/bin3/sqlite3"; chmod +x "$T/bin3/sqlite3"
-printf '#!/bin/sh\necho "engram 1.20.0"\necho "Update available: 1.20.0 -> 9.9.9" >&2\n' > "$T/bin3/engram"; chmod +x "$T/bin3/engram"
-lab3() { ( cd "$H3" && env -i HOME="$H3" USERPROFILE="$H3" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
+printf '#!/bin/sh\necho "engram 1.20.0"\necho "Update available: 1.20.0 -> 9.9.9" >&2\n' > "$T/bin3/engram"; chmod +x "$T/bin3/engram"; exes "$T/bin3/sqlite3" "$T/bin3/engram"
+lab3() { ( cd "$H3" && env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$H3" USERPROFILE="$H3" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
   XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off TYCON_HARNESS_CLAUDE=off "$@" ); }
 lab3 TYCON_SQLITE_AUTO_INSTALL=0 pwsh -NoProfile -NonInteractive -File "$ROOT/scripts/setup/ensure-sqlite3.ps1" > "$T/t3a.out" 2>&1
 [ -f "$H3/.tycon/state/sqlite3-install-last-try" ] && ok "T3 el sello de sqlite3 quedó en ~/.tycon/state" || no "T3 el sello de sqlite3: $(find "$H3" "$T/tmp" -name 'sqlite3-install-last-try' 2>/dev/null | tr '\n' ' ') · $(tail -2 "$T/t3a.out" | tr '\n' ' ')"
@@ -96,7 +117,7 @@ lab3 TYCON_ENGRAM_AUTO_UPGRADE=0 pwsh -NoProfile -NonInteractive -File "$ROOT/sc
 # ── T3c · con Claude Code, en una máquina mudada y con la carpeta vieja ya retirada: el sello de sqlite3 va al estado en uso
 # y la carpeta vieja no vuelve como carpeta real (el retiro no la tocaría nunca más) ──────────────────────────────────────
 H3C="$T/home3c"; mkdir -p "$H3C/.tycon/state" "$H3C/.claude"
-( cd "$H3C" && env -i HOME="$H3C" USERPROFILE="$H3C" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
+( cd "$H3C" && env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$H3C" USERPROFILE="$H3C" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
   XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off TYCON_SQLITE_AUTO_INSTALL=0 \
   pwsh -NoProfile -NonInteractive -File "$ROOT/scripts/setup/ensure-sqlite3.ps1" ) > "$T/t3c.out" 2>&1
 [ -f "$H3C/.tycon/state/sqlite3-install-last-try" ] && ok "T3c con Claude Code, el sello de sqlite3 quedó en el estado en uso" || no "T3c el sello: $(find "$H3C" "$T/tmp" -name 'sqlite3-install-last-try' 2>/dev/null | tr '\n' ' ') · $(tail -2 "$T/t3c.out" | tr '\n' ' ')"
@@ -109,15 +130,17 @@ H3C="$T/home3c"; mkdir -p "$H3C/.tycon/state" "$H3C/.claude"
 PKG3="Microsoft/WinGet/Packages/SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe"
 lab3x() { # <casa> [VAR=valor…] → corre ensure-sqlite3.ps1 con la carpeta de datos locales de la casa
   local casa="$1"; shift; mkdir -p "$casa/.tycon/state" "$casa/local"
-  ( cd "$casa" && env -i HOME="$casa" USERPROFILE="$casa" LOCALAPPDATA="$casa/local" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" \
+  ( cd "$casa" && env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$casa" USERPROFILE="$casa" LOCALAPPDATA="$casa/local" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" \
     XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off TYCON_HARNESS_CLAUDE=off "$@" \
     pwsh -NoProfile -NonInteractive -File "$ROOT/scripts/setup/ensure-sqlite3.ps1" ); }
 H3D="$T/home3d"; mkdir -p "$H3D/local/$PKG3"
-printf '#!/bin/sh\necho "3.47.0 2024-10-21"\n' > "$H3D/local/$PKG3/sqlite3.exe"; chmod +x "$H3D/local/$PKG3/sqlite3.exe"
+sqlite_exe "$H3D/local/$PKG3" "3.47.0 2024-10-21"
 lab3x "$H3D" TYCON_SQLITE_AUTO_INSTALL=0 > "$T/t3d.out" 2>&1; RC3D=$?
-if [ "$RC3D" = 0 ] && grep -F "$H3D/local/$PKG3/sqlite3.exe" "$T/t3d.out" >/dev/null && grep "fuera del PATH" "$T/t3d.out" >/dev/null \
+# las rutas de la salida, en una sola forma (en Windows, `C:/…`)
+slash_text < "$T/t3d.out" > "$T/t3d.txt"; PKG3D="$(native_path "$H3D")/local/$PKG3"
+if [ "$RC3D" = 0 ] && grep -F "$PKG3D/sqlite3.exe" "$T/t3d.txt" >/dev/null && grep "fuera del PATH" "$T/t3d.out" >/dev/null \
    && ! grep -i "instalalo a mano" "$T/t3d.out" >/dev/null && [ ! -f "$H3D/.tycon/state/sqlite3-install-last-try" ] \
-   && grep "no esta en el PATH del usuario" "$T/t3d.out" >/dev/null && grep -F "carpeta:  $H3D/local/$PKG3" "$T/t3d.out" >/dev/null \
+   && grep "no esta en el PATH del usuario" "$T/t3d.out" >/dev/null && grep -F "carpeta:  $PKG3D" "$T/t3d.txt" >/dev/null \
    && grep -F "rundll32 sysdm.cpl,EditEnvironmentVariables" "$T/t3d.out" >/dev/null; then
   ok "T3d sqlite3 en la carpeta de paquetes de winget, fuera del PATH: lo encuentra, da la ruta, no reinstala y dice cómo sumar la carpeta"
 else
@@ -126,7 +149,7 @@ fi
 # winget dice «ya instalado» y no hay ningún sqlite3 que este usuario pueda correr: no dice «OK instalado». Es un
 # resguardo, no un rojo: main ya pasaba (en Mac el PATH refrescado queda vacío). La rama de Windows con la carpeta en el
 # PATH del registro («lo ven al reiniciarse») no se puede armar fuera de Windows: la mide la visita a la VM
-mkdir -p "$T/winget-ya"; printf '#!/bin/sh\necho "Found an existing package already installed. Trying to upgrade the installed package..."\necho "No available upgrade found."\n' > "$T/winget-ya/winget"; chmod +x "$T/winget-ya/winget"
+mkdir -p "$T/winget-ya"; printf '#!/bin/sh\necho "Found an existing package already installed. Trying to upgrade the installed package..."\necho "No available upgrade found."\n' > "$T/winget-ya/winget"; chmod +x "$T/winget-ya/winget"; exes "$T/winget-ya/winget"
 H3E="$T/home3e"; lab3x "$H3E" PATH="$T/winget-ya:$T/bin3:$PATH" > "$T/t3e.out" 2>&1
 if ! grep "OK sqlite3" "$T/t3e.out" >/dev/null && grep -i "instalalo a mano" "$T/t3e.out" >/dev/null; then
   ok "T3e winget dice «ya instalado» sin un sqlite3 que arranque: no lo da por instalado y da el comando"
@@ -134,9 +157,11 @@ else
   no "T3e $(tr '\n' ' ' < "$T/t3e.out" | cut -c1-400)"
 fi
 # winget lo instala en la carpeta de paquetes (y lo suma sólo al PATH del usuario): «instalado», con la ruta
-mkdir -p "$T/winget-instala"; printf '#!/bin/sh\nd="$LOCALAPPDATA/%s"; mkdir -p "$d"; printf "#!/bin/sh\\necho 3.47.0\\n" > "$d/sqlite3.exe"; chmod +x "$d/sqlite3.exe"; echo "Successfully installed"\n' "$PKG3" > "$T/winget-instala/winget"; chmod +x "$T/winget-instala/winget"
+sqlite_exe "$T/sqlite-listo" 3.47.0
+mkdir -p "$T/winget-instala"; printf '#!/bin/sh\nd="$LOCALAPPDATA/%s"; mkdir -p "$d"; cp -p "%s"/* "$d/"; echo "Successfully installed"\n' "$PKG3" "$T/sqlite-listo" > "$T/winget-instala/winget"; chmod +x "$T/winget-instala/winget"; exes "$T/winget-instala/winget"
 H3F="$T/home3f"; lab3x "$H3F" PATH="$T/winget-instala:$T/bin3:$PATH" > "$T/t3f.out" 2>&1
-if grep "OK sqlite3" "$T/t3f.out" >/dev/null && grep -F "$H3F/local/$PKG3/sqlite3.exe" "$T/t3f.out" >/dev/null; then
+slash_text < "$T/t3f.out" > "$T/t3f.txt"
+if grep "OK sqlite3" "$T/t3f.out" >/dev/null && grep -F "$(native_path "$H3F")/local/$PKG3/sqlite3.exe" "$T/t3f.txt" >/dev/null; then
   ok "T3f winget lo deja en su carpeta de paquetes: lo da por instalado con la ruta donde quedó"
 else
   no "T3f $(tr '\n' ' ' < "$T/t3f.out" | cut -c1-400)"
@@ -148,7 +173,7 @@ grep -q 'TYCON_HARNESS_CLAUDE' "$ROOT/scripts/install-tycon-hooks.ps1" && ok "T4
   && ok "T4 harness.js ya no saltea el aplicador de Windows sin Claude Code" || no "T4 harness.js sigue salteando Windows: $(grep -n 'isWin(ctx) && applierKnowsClaudeOff' "$ROOT/scripts/setup/harness.js" | head -1)"
 
 # ── T5 · sin PowerShell 7, una máquina sólo con Codex en Windows no corre el aplicador (no lo pide al instalar) ──────
-mkdir -p "$T/sin-pwsh" "$T/con-pwsh"; printf '#!/bin/sh\necho "PowerShell 7.4.0"\n' > "$T/con-pwsh/pwsh"; chmod +x "$T/con-pwsh/pwsh"
+mkdir -p "$T/sin-pwsh" "$T/con-pwsh"; printf '#!/bin/sh\necho "PowerShell 7.4.0"\n' > "$T/con-pwsh/pwsh"; chmod +x "$T/con-pwsh/pwsh"; exes "$T/con-pwsh/pwsh"
 printf '# nombra TYCON_HARNESS_CLAUDE\n' > "$T/aplicador.ps1"
 R5="$(node -e '
 const H = require(process.argv[1]); const [, , script, sin, con] = process.argv;
@@ -158,7 +183,7 @@ process.stdout.write([corre("win32", sin), corre("win32", con), corre("darwin", 
 
 # ── T6 · con Claude Code, la mudanza del historial se dice aunque el instalador corte después (settings.json roto) ──────
 H6="$T/home6"; mkdir -p "$H6/.tycon/state" "$H6/.claude"; printf 'una línea\n' > "$H6/.claude/safety-guard.log"; printf '{ "hooks": ' > "$H6/.claude/settings.json"
-( cd "$H6" && env -i HOME="$H6" USERPROFILE="$H6" PATH="$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
+( cd "$H6" && env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$H6" USERPROFILE="$H6" PATH="$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
     XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     TYCON_HARNESS_NODE=0 TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_NO_GIT_HOOKS=1 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_MAILBOX=0 \
     pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/install-tycon-hooks.ps1" ) > "$T/t6.out" 2>&1

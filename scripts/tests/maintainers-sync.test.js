@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PIECE = path.join(ROOT, 'scripts', 'lib', 'maintainers-sync.js');
@@ -449,7 +450,8 @@ function fakeSsh(lab, mode, secs = 6) {
   ].join('\n'));
   fs.chmodSync(file, 0o755);
   git(lab, lab.mant, ['remote', 'set-url', 'origin', 'ssh://git@fake.invalid/x.git']);
-  return { GIT_SSH_COMMAND: file };
+  // git pasa GIT_SSH_COMMAND por sh, que se come las «\» de una ruta de Windows: va con «/»
+  return { GIT_SSH_COMMAND: slashPath(file) };
 }
 const noticeOf = (lab, more = {}) => spawnSync(process.execPath, [PIECE, 'notice'], { encoding: 'utf8', env: labEnv(lab, more), stdio: ['ignore', 'pipe', 'pipe'] }).stdout.trim();
 

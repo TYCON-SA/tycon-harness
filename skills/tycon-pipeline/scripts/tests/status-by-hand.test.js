@@ -296,15 +296,26 @@ test('T8 EstadoLeerYUsar_Pasa @story-8.109 @ac-6 — leer, copiar afuera, los co
 // cronometran: los milisegundos de una máquina compartida cambian con su carga y daban rojo en pedidos que no tocaban la
 // puerta. Un preload de Node anota cada llamada de `child_process` del gancho (y de los procesos Node que lance).
 
+// En Windows el freno se relanza a sí mismo como hijo, con esta marca (lib/gate-clock.js, `comoHijo`): así una caída de
+// node frena el comando en vez de dejarlo pasar. Es un proceso por comando, a propósito y sólo en Windows: el contador lo
+// anota con la marca y T9 lo cuenta aparte.
+const { MARCA_DE_HIJO } = require(path.join(SCRIPTS, 'lib', 'gate-clock.js'));
+const esRelanzo = (linea) => linea.endsWith(` ${MARCA_DE_HIJO}`);
+
 /** Un preload que anota en `TYCON_TEST_CHILD_LOG` cada proceso que se lanza; se escribe en una carpeta temporal. */
 function contadorDeHijos() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-by-hand-hijos-'));
   const preload = path.join(dir, 'contar-hijos.js');
   fs.writeFileSync(preload, [
     "const cp = require('child_process'); const fs = require('fs'); const log = process.env.TYCON_TEST_CHILD_LOG;",
+    `const marca = ${JSON.stringify(MARCA_DE_HIJO)};`,
     "for (const f of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {",
     "  const original = cp[f];",
-    "  cp[f] = function (...a) { try { fs.appendFileSync(log, `${f} ${String(a[0])}\\n`); } catch (_) {} return original.apply(this, a); };",
+    "  cp[f] = function (...a) {",
+    "    const relanzo = Array.isArray(a[1]) && a[1].includes(marca) ? ` ${marca}` : '';",
+    "    try { fs.appendFileSync(log, `${f} ${String(a[0])}${relanzo}\\n`); } catch (_) {}",
+    "    return original.apply(this, a);",
+    "  };",
     "}",
   ].join('\n'));
   return { dir, preload };
@@ -335,7 +346,11 @@ test('T9 Porton_NoSubeElCosto @story-8.109 @ac-7 — un comando común o una esc
   // dos comandos comunes (hoy no lanzan ningún proceso) y una escritura (hoy lanza los de git que la ubican)
   for (const c of ['ls -la', 'git status', 'echo hola > archivo.txt']) {
     const antes = hijosDe(puertaVieja, h, c, contador);
-    const ahora = hijosDe(PUERTA, h, c, contador);
+    const todos = hijosDe(PUERTA, h, c, contador);
+    // el relanzo del freno se cuenta aparte: uno en Windows, ninguno fuera; uno de más se ve igual
+    const relanzos = todos.filter(esRelanzo).length;
+    assert.ok(relanzos <= (process.platform === 'win32' ? 1 : 0), `${c}: el freno se relanzó ${relanzos} veces`);
+    const ahora = todos.filter((l) => !esRelanzo(l));
     // la escritura lanza procesos en la puerta de antes: si el contador no anotara nada, «0 contra 0» saldría verde
     if (c.startsWith('echo')) assert.ok(antes.length >= 1, `${c}: el contador no vio ningún proceso de la puerta de antes`);
     assert.ok(ahora.length <= antes.length,

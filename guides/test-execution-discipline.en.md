@@ -337,6 +337,12 @@ next one forgot something else.
 - What it does not see: a test that does not touch `HOME` and calls code that reads the real home. For those, the suite
   launcher gives every suite an empty repos folder and its own git configuration, and the portable ones an empty HOME.
   Run alone, outside the launcher, there is no such net: this rule applies there.
+- On Windows, the runners make `USERPROFILE` follow `HOME` when a test changes only `HOME`
+  (`scripts/lib/suite-home-follow.js`, loaded by `entornoDeSuite`). It is a net for the old tests, not a permission: each
+  time it acts it leaves a `HOME-SIN-USERPROFILE` line in the output with the suite, the program and both folders, and
+  that is the list of what still has to move to the test house. It does not reach a program that does not receive
+  `NODE_OPTIONS` (`env -i`, an environment built by hand, a test that overwrites it) nor a suite run on its own: on
+  Windows, those read and write the real home folder.
 
 ## A test does not depend on a sha or a time
 

@@ -60,14 +60,45 @@ function todas(ctx, ruta, de = (v) => v) {
 }
 
 /**
+ * Los check-runs de una punta (REST) sin los de vueltas viejas, con la regla de `sinVueltasViejas`. Un check-run sólo
+ * trae el número de su grupo (`check_suite.id`): de qué vuelta es lo dicen las corridas de la punta, que se leen sólo si
+ * hay un rojo. Entre ellas está la vuelta nueva que todavía no creó ningún control. Si no se pueden leer, no se sabe cuál
+ * es la más nueva: quedan todos.
+ * Con `sinLasDeMano` tampoco quedan los de una corrida lanzada a mano (`workflow_dispatch`), en rojo, en verde o en curso:
+ * GitHub no la cuenta en el estado del pedido. Ahí las corridas se leen siempre; si no se pueden leer, también quedan todos.
+ */
+function sinRunsViejos(ctx, repo, todos, { sinLasDeMano = false } = {}) {
+  const conPunta = todos.find((c) => c && c.head_sha);
+  const hayRojo = (lista) => lista.some((c) => c && esRojo(c));
+  if (!conPunta || !(sinLasDeMano || hayRojo(todos))) return todos;
+  const leidas = todas(ctx, `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(conPunta.head_sha)}`, (v) => v && v.workflow_runs);
+  if (leidas.problem) return todos;
+  const deMano = (w) => Boolean(sinLasDeMano && w && w.event === 'workflow_dispatch');
+  const gruposDeMano = new Set(leidas.value.filter((w) => deMano(w) && w.check_suite_id).map((w) => w.check_suite_id));
+  const runs = todos.filter((c) => !(c && c.check_suite && gruposDeMano.has(c.check_suite.id)));
+  if (!hayRojo(runs)) return runs;
+  const l = { value: leidas.value.filter((w) => !deMano(w)) };
+  const nodo = (c, w) => ({ __typename: 'CheckRun', name: c.name, status: c.status, conclusion: c.conclusion, startedAt: c.started_at, run: c, checkSuite: {
+    app: c.app, ...(w ? { status: w.status, conclusion: w.conclusion, workflowRun: { databaseId: w.id, event: w.event, createdAt: w.created_at, startedAt: w.run_started_at, workflow: { name: w.path } } } : {}) } });
+  const grupo = (c) => (c && c.check_suite ? c.check_suite.id : null);
+  const conControles = new Set(runs.map(grupo));
+  const nodes = [
+    ...runs.map((c) => nodo(c || {}, grupo(c) && l.value.find((w) => w && w.check_suite_id === grupo(c)))),
+    ...l.value.filter((w) => w && !conControles.has(w.check_suite_id)).map((w) => nodo({ name: w.path, status: w.status, conclusion: w.conclusion }, w)),
+  ];
+  const vivos = sinVueltasViejas(nodes);
+  return vivos === nodes ? runs : vivos.map((n) => n.run || { name: n.name, status: n.status, conclusion: n.conclusion });
+}
+
+/**
  * Los controles de una punta, de las dos APIs de GitHub: los check-runs y los estados de commit (una CI que informa por
  * estados —Azure Pipelines por OAuth, Jenkins— no aparece en los check-runs). De cada contexto vale su estado más nuevo
  * por fecha (y por id, a igual fecha) cuando todos la traen; si no, el orden en que GitHub los da, del más nuevo al más viejo. Los
- * check-runs ya vienen de a uno por nombre, el último (`filter=latest`, lo de fábrica de la API). Cada estado se ve como
- * un check-run: `{ name, status, conclusion }`. Si alguna de las dos no se pudo leer es un «no»: lo que no se leyó nunca
- * es verde.
+ * check-runs vienen de a uno por nombre dentro de cada vuelta (`filter=latest`, lo de fábrica de la API), y los de una
+ * vuelta vieja no cuentan (`sinRunsViejos`, que recibe `opciones`). Cada estado se ve como un check-run: `{ name, status, conclusion }`. Si
+ * alguna de las dos no se pudo leer es un «no»: lo que no se leyó nunca es verde.
  */
-function controles(ctx, repo, sha) {
+function controles(ctx, repo, sha, opciones) {
   const runs = todas(ctx, `repos/${repo}/commits/${sha}/check-runs`, (v) => v && v.check_runs);
   if (runs.problem) return runs;
   const estados = todas(ctx, `repos/${repo}/commits/${sha}/statuses`);
@@ -87,7 +118,7 @@ function controles(ctx, repo, sha) {
       ? { name: s.context, status: 'in_progress', conclusion: null }
       : { name: s.context, status: 'completed', conclusion: s.state === 'success' ? 'success' : (s.state === 'error' ? 'error' : 'failure') });
   }
-  return { value: [...runs.value, ...comoRun] };
+  return { value: [...sinRunsViejos(ctx, repo, runs.value, opciones), ...comoRun] };
 }
 
 /** El freno de publicación sobre el pedido, antes de que salga: null si pasa, o el «no». */
@@ -194,11 +225,18 @@ async function abrirPedido(args, ctx) {
   }
 }
 
-/** Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. */
+/**
+ * Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. Una corrida
+ * lanzada a mano no cuenta (`sinRunsViejos`). Las corridas se leen sólo si hay un control en curso: la lista pregunta por
+ * cada pedido abierto. Si no se pueden leer es true, como si ninguna fuera a mano: con null, el freno que la lee no
+ * contaría el pedido. Van sólo los que están en curso: sin ningún rojo, ahí no se saca una vuelta vieja que todavía corre.
+ */
 function corriendo(ctx, repo, sha) {
   if (!sha) return null;
   const c = controles(ctx, repo, sha);
-  return c.problem ? null : c.value.some((x) => x && x.status !== 'completed');
+  if (c.problem) return null;
+  const enCurso = c.value.filter((x) => x && x.status !== 'completed');
+  return enCurso.length > 0 && sinRunsViejos(ctx, repo, enCurso, { sinLasDeMano: true }).length > 0;
 }
 
 /**
@@ -229,7 +267,7 @@ const MAX_CONSULTAS = 60;
 const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$first:Int!){repository(owner:$owner,name:$name){'
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
-  + 'nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
+  + 'nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt checkSuite{status conclusion app{slug} workflowRun{databaseId event createdAt workflow{name}}}}}}}}}} '
   + 'mergeStateStatus headRefName headRefOid isCrossRepository createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
@@ -257,47 +295,65 @@ function puntaAlCaer(ev) {
   return padres.length === 2 && padres[1] && padres[1].oid ? String(padres[1].oid) : null;
 }
 
-// LA VUELTA VIEJA DE LA MISMA PUNTA (T-455). Un pedido abierto en borrador corre una vuelta corta a propósito
-// (`public-ci` en failure a los segundos); al salir de borrador corre otra sobre la misma punta. GitHub suma las dos en
-// `statusCheckRollup.state`, y el rojo de la vieja tapaba a la nueva. Lo que manda es lo más nuevo: de cada flujo de
-// trabajo, sólo su vuelta más nueva; y de cada control con el mismo nombre (en la misma app y el mismo flujo), su corrida
-// más nueva. Un control sin esos datos se deja como está. Sólo se recalcula con todos los controles leídos y todos de la
-// forma conocida (`CheckRun`); si no, manda lo que dice GitHub.
-const CONCLUSION_ROJA = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+// LA VUELTA VIEJA DE LA MISMA PUNTA. Un pedido abierto en borrador corre una vuelta corta a propósito (`public-ci` en
+// failure a los segundos); al salir de borrador corre otra sobre la misma punta, y GitHub da los controles de las dos. Lo
+// que manda es la más nueva de cada flujo de trabajo y evento de pedido. Es la única regla de las dos lecturas: la lista de pedidos
+// (GraphQL) y los controles de una punta (REST, `controles`, que arma los mismos nodos). No reemplaza a otra:
+//   · la que no se sabe si es más nueva (sin fecha, o con la misma);
+//   · la vieja que se relanzó después de crearse la nueva (GitHub conserva su fecha; el arranque lo da sólo REST);
+//   · la que se salteó entera, que no midió nada;
+//   · la de otro evento: una a mano, agendada o del empuje de otra rama pudo correr otra cosa.
+// Un control de otra app no tiene vuelta: de cada nombre vale el más nuevo. Dos trabajos con el mismo nombre en una vuelta
+// quedan los dos (los de un relanzamiento, GitHub ya los da de a uno).
+// Una vuelta en curso crea sus controles de a poco: si los que tiene terminaron y ella no, o terminó mal y ninguno lo
+// muestra, la vuelta misma cuenta como un control. Sin eso, sacar el rojo viejo daría un verde que nadie midió.
+const DE_PEDIDO = new Set(['pull_request', 'pull_request_target']);
+const terminado = (x) => String(x.status || '').toUpperCase() === 'COMPLETED';
+const esRojo = (x) => terminado(x) && MALOS.has(String(x.conclusion || '').toLowerCase());
+/** Los nodos que valen; la misma lista (el mismo objeto) si no hay ninguno viejo. */
 function sinVueltasViejas(nodes) {
-  const vuelta = (n) => (n && n.checkSuite && n.checkSuite.workflowRun) || null;
-  const flujo = (n) => { const v = vuelta(n); return v && v.workflow && v.workflow.name ? String(v.workflow.name) : null; };
-  const masNueva = new Map();
-  for (const n of nodes) {
+  const suite = (n) => (n && n.checkSuite) || {};
+  const vuelta = (n) => suite(n).workflowRun || null;
+  const flujo = (n) => {
     const v = vuelta(n);
-    const f = flujo(n);
-    if (!v || !f || !v.createdAt) continue;
-    if (!masNueva.has(f) || Date.parse(v.createdAt) > Date.parse(masNueva.get(f).createdAt)) masNueva.set(f, v);
+    return v && v.workflow && v.workflow.name && DE_PEDIDO.has(v.event) ? `${v.workflow.name}|${v.event}` : null;
+  };
+  const deOtraApp = (n) => {
+    const app = suite(n).app && suite(n).app.slug;
+    return !vuelta(n) && app && app !== 'github-actions' ? `${app}|${n.name}` : null;
+  };
+  const sinViejos = (lista, clave, fecha, arranque = fecha) => {
+    const ultima = new Map();
+    for (const n of lista) {
+      const k = clave(n);
+      const t = Date.parse(fecha(n));
+      if (k && !Number.isNaN(t) && String(suite(n).conclusion || '').toUpperCase() !== 'SKIPPED') ultima.set(k, Math.max(t, ultima.has(k) ? ultima.get(k) : t));
+    }
+    return lista.filter((n) => !(Date.parse(arranque(n)) < ultima.get(clave(n))));
+  };
+  const creada = (n) => vuelta(n) && vuelta(n).createdAt;
+  const deLaNueva = sinViejos(nodes, flujo, creada, (n) => creada(n) && (vuelta(n).startedAt || creada(n)));
+  const vivos = sinViejos(deLaNueva, deOtraApp, (n) => n && n.startedAt);
+  if (vivos.length === nodes.length) return nodes;
+  const porVuelta = new Map();
+  for (const n of vivos) if (flujo(n) && suite(n).status) porVuelta.set(vuelta(n).databaseId, [...(porVuelta.get(vuelta(n).databaseId) || []), n]);
+  for (const suyos of porVuelta.values()) {
+    const s = suite(suyos[0]);
+    if (terminado(s) ? esRojo(s) && !suyos.some(esRojo) : suyos.every(terminado)) vivos.push({ __typename: 'CheckRun', name: s.workflowRun.workflow.name, status: s.status, conclusion: s.conclusion, checkSuite: s });
   }
-  const deLaUltimaVuelta = nodes.filter((n) => {
-    const f = flujo(n);
-    return !f || !vuelta(n).createdAt || vuelta(n).databaseId === masNueva.get(f).databaseId;
-  });
-  const clave = (n) => `${(n.checkSuite && n.checkSuite.app && n.checkSuite.app.slug) || ''}|${flujo(n) || ''}|${n.name}`;
-  const ultima = new Map();
-  for (const n of deLaUltimaVuelta) {
-    if (!n || n.__typename !== 'CheckRun' || !n.startedAt) continue;
-    const k = clave(n);
-    if (!ultima.has(k) || Date.parse(n.startedAt) > Date.parse(ultima.get(k).startedAt)) ultima.set(k, n);
-  }
-  return deLaUltimaVuelta.filter((n) => !n || n.__typename !== 'CheckRun' || !n.startedAt || ultima.get(clave(n)) === n);
+  return vivos;
 }
 /** El estado de la CI de la punta: el de GitHub, salvo un rojo que sólo viene de vueltas viejas (`sinVueltasViejas`). */
 function estadoDeLaCi(rollup) {
   if (!rollup) return null;
   const estado = String(rollup.state || '');
   const c = rollup.contexts;
+  // sólo se recalcula con todos los controles leídos y todos de la forma conocida; si no, manda lo que dice GitHub
   if (!['FAILURE', 'ERROR'].includes(estado.toUpperCase()) || !c || !Array.isArray(c.nodes) || Number(c.totalCount) > c.nodes.length) return estado;
   if (!c.nodes.length || c.nodes.some((n) => !n || n.__typename !== 'CheckRun')) return estado;
   const vivos = sinVueltasViejas(c.nodes);
-  if (vivos.length === c.nodes.length) return estado;
-  if (vivos.some((n) => String(n.status || '').toUpperCase() === 'COMPLETED' && CONCLUSION_ROJA.has(String(n.conclusion || '').toUpperCase()))) return estado;
-  return vivos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED') ? 'PENDING' : 'SUCCESS';
+  if (vivos === c.nodes || vivos.some(esRojo)) return estado;
+  return vivos.every(terminado) ? 'SUCCESS' : 'PENDING';
 }
 /** Los controles de la punta sin los de vueltas viejas, para el análisis; cortados (sin leer todos), tal cual. */
 function controlesVigentes(contexts) {

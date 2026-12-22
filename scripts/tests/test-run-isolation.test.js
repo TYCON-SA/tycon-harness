@@ -51,7 +51,8 @@ function ambiente(c, extra = {}) {
   delete e.TYCON_TEST_RUN;
   const previas = String(e.NODE_OPTIONS || '').trim();
   return { ...e, HOME: c.casa, USERPROFILE: c.casa, TYCON_HOME: '', TEST_ACCOUNT_HOME: c.casa, CLAUDE_CODE_SESSION_ID: 'ses-8314',
-    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre}"`, ...extra };
+    // con `/`: dentro de las comillas de NODE_OPTIONS, Node borra la `\` de una ruta de Windows
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre.replace(/\\/g, '/')}"`, ...extra };
 }
 // fecha fija y sin mantenimiento automático: el repo de juguete da siempre el mismo commit
 const FECHA = '2026-11-19T00:00:00Z';
@@ -721,7 +722,7 @@ test('T8 LabHome_ConLaCasaReal_SeNiega @story-8.314 @ac-6', (t) => {
   assert.strictEqual(conCasa.status, 3, salida(conCasa));
   assert.match(conCasa.stderr, /mktemp/, 'dice cómo correrlo');
   assert.ok(!fs.existsSync(testigo));
-  const afuera = spawnSync(process.execPath, [guion], { env: ambiente(c, { HOME: path.join(c.b, 'afuera') }), encoding: 'utf8' });
+  const afuera = spawnSync(process.execPath, [guion], { env: ambiente(c, { HOME: path.join(c.b, 'afuera'), USERPROFILE: path.join(c.b, 'afuera') }), encoding: 'utf8' });
   assert.strictEqual(afuera.status, 0, salida(afuera));
   assert.ok(fs.existsSync(testigo));
   const check = spawnSync(process.execPath, [LAB, 'check', 'guion-sh'], { env: ambiente(c), encoding: 'utf8' });

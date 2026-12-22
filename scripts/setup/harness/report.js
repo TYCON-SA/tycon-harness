@@ -511,7 +511,7 @@ function layerItems(facts) {
   const M = facts.managed;
   if (M) {
     if (M.no_push) add('ok', `árbol gestionado: pushurl de origin es ${facts.noPush} (no puede empujar)`);
-    else add('fail', `árbol gestionado: pushurl de origin es ${M.pushurl ? `«${M.pushurl}»` : '(ninguno)'}, no ${facts.noPush} — un clon del público con lo privado adentro no puede empujar: git -C ${M.tree} remote set-url --push origin ${facts.noPush}`);
+    else add('fail', `árbol gestionado: pushurl de origin es ${M.pushurl ? `«${M.pushurl}»` : '(ninguno)'}, no ${facts.noPush} — un clon del público con lo privado adentro no puede empujar: ${sources.gitAt(M.tree)} remote set-url --push origin ${facts.noPush}`);
     if (M.pre_push) add('ok', `árbol gestionado: el pre-push que frena todo push está (${M.hook})`);
     else add('fail', `árbol gestionado: falta el pre-push que frena todo push (${M.hook || 'git no dijo dónde va'})`);
   }

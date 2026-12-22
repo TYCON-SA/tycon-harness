@@ -838,6 +838,54 @@ test('CdAntesDelEditor_Tuberias_SiguenComoHoy', () => {
   ]) assert.deepStrictEqual(frenoDeCd(h, c), { exit: 2, titulo: HISTORIA_POR_CONSOLA }, c);
 });
 
+// CdAntesDelEditor_UnidadDeWindows_ComoLaCarpetaAbsoluta @story-8.113 @ac-1 @ac-2
+// En Windows la carpeta del `cd` lleva unidad (`C:/…`): la forma del `cd` del principio la lee como la misma carpeta sin
+// la unidad, que es absoluta. Se mide la lectura con las dos plataformas en cualquier máquina.
+// 🔴 Falla con: la unidad leída distinto que `/…` en Windows (con CDPATH puesto o sin él, en mayúscula o en minúscula),
+//    aceptada en Mac o Linux (ahí `C:/x` es una carpeta relativa), o aceptada escrita de otra forma (`C:\`, `C:x`, `CC:/`).
+test('CdAntesDelEditor_UnidadDeWindows_ComoLaCarpetaAbsoluta', () => {
+  const { cdInicial } = require(path.join(SCRIPTS, 'lib', 'bash-gate-commands.js'));
+  const plantillas = [
+    ...VARIANTES_DE_CD.map(([c]) => c),
+    "cd <repo> && sed -i '' -e 's/a/b/' scripts/a.sh", "cd <repo> && perl -pi -e 's/a/b/' a.sh",
+    "cd <repo> && perl -pi -e 'BEGIN{@ARGV=glob \"*.md\"} s/a/b/' a.sh", "cd <repo>/docs/stories && sed -i -e 's/a/b/' story-y.md",
+  ];
+  const con = (c, carpeta) => c.replaceAll('<repo>', carpeta);
+  const previo = process.env.CDPATH;
+  let leidas = 0;
+  try {
+    for (const cdpath of [undefined, '/otra']) {
+      if (cdpath === undefined) delete process.env.CDPATH; else process.env.CDPATH = cdpath;
+      for (const c of plantillas) {
+        const hoy = cdInicial(con(c, '/trabajo/repo'), 'darwin');
+        // la unidad va sólo donde la carpeta del `cd` es la del repo; las otras plantillas (`cd specs`) no cambian
+        const enElCd = /^cd <repo>/.test(c);
+        const deUnidad = (u) => (hoy && enElCd ? { ...hoy, carpeta: `${u}${hoy.carpeta}` } : hoy);
+        if (hoy && enElCd) leidas++;
+        assert.deepStrictEqual(cdInicial(con(c, '/trabajo/repo'), 'win32'), hoy, `${c} (Windows, /…, CDPATH=${cdpath})`);
+        assert.deepStrictEqual(cdInicial(con(c, 'C:/trabajo/repo'), 'win32'), deUnidad('C:'), `${c} (Windows, C:/, CDPATH=${cdpath})`);
+        assert.deepStrictEqual(cdInicial(con(c, 'c:/trabajo/repo'), 'win32'), deUnidad('c:'), `${c} (Windows, c:/, CDPATH=${cdpath})`);
+        // en Mac y Linux, como hoy: la unidad no es la forma
+        const enMac = enElCd ? null : hoy;
+        assert.deepStrictEqual(cdInicial(con(c, 'C:/trabajo/repo'), 'darwin'), enMac, `${c} (Mac, C:/, CDPATH=${cdpath})`);
+        assert.deepStrictEqual(cdInicial(con(c, 'C:/trabajo/repo'), 'linux'), enMac, `${c} (Linux, C:/, CDPATH=${cdpath})`);
+      }
+      // la unidad escrita de otra forma no es la forma, en ninguna plataforma
+      for (const carpeta of ['C:\\trabajo\\repo', 'C:trabajo/repo', 'CC:/trabajo/repo', '1:/trabajo/repo', 'C:/~/repo', 'C:', 'C:/$HOME']) {
+        for (const plataforma of ['win32', 'darwin']) {
+          assert.strictEqual(cdInicial(`cd ${carpeta} && sed -i -e 's/a/b/' a.sh`, plataforma), null, `${carpeta} (${plataforma})`);
+        }
+      }
+    }
+  } finally {
+    if (previo === undefined) delete process.env.CDPATH; else process.env.CDPATH = previo;
+  }
+  // la forma se lee en las plantillas del repo (con CDPATH y sin él): si no, el caso compararía null contra null
+  assert.ok(leidas >= 6, `sólo ${leidas} plantillas leídas como la forma`);
+  assert.deepStrictEqual(cdInicial("cd C:/trabajo/repo && sed -i '' -e 's/a/b/' scripts/a.sh", 'win32'),
+    { carpeta: 'C:/trabajo/repo', archivos: null }, 'el caso real de T1, en Windows');
+});
+
 // SedQueNombraSusArchivos_PasaSiNoCambiaElEstado
 // 🔴 Falla con: contar la carpeta de un `cd` o las otras palabras del comando cuando todos los editores en el lugar son
 //    un `sed` que nombra sus archivos (frena por la plantilla de otra carpeta), o dejar pasar un `sed` que le cambia

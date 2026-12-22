@@ -72,7 +72,6 @@
 /scripts/ci/check-publishable-tree.js @TYCON-SA/harness-owners
 /scripts/ci/check-staged-ci-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-test-machine-paths.js @TYCON-SA/harness-owners
-/scripts/ci/control-size.js @TYCON-SA/harness-owners
 /scripts/ci/controls-from-base.json @TYCON-SA/harness-owners
 /scripts/ci/core-pack-names.js @TYCON-SA/harness-owners
 /scripts/ci/core-pack-names.json @TYCON-SA/harness-owners
@@ -310,6 +309,7 @@
 /scripts/lib/state-dir.sh @TYCON-SA/harness-owners
 /scripts/lib/stop-cap.js @TYCON-SA/harness-owners
 /scripts/lib/story-move.js @TYCON-SA/harness-owners
+/scripts/lib/suite-home-follow.js @TYCON-SA/harness-owners
 /scripts/lib/suspension.js @TYCON-SA/harness-owners
 /scripts/lib/tar-reader.js @TYCON-SA/harness-owners
 /scripts/lib/tasks-watch.js @TYCON-SA/harness-owners

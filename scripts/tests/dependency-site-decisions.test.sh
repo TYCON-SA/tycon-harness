@@ -101,10 +101,10 @@ estado_gh() { # <js con los pull requests>
     const P=(number, ref, state, x={})=>({ number, state, merged_at:null, created_at:"2026-10-11T08:00:00Z",
       closed_at: state==="closed"?"2026-10-12T09:00:00Z":null, title:"pr "+number, body:"", head:{ ref },
       base:{ ref:"main", repo:{ full_name:OPERATIONS_REPO } }, user:{ login:"github-actions[bot]", type:"Bot" }, requested_reviewers:[], ...x });
-    const extra=eval("("+process.argv[2]+")");
+    const extra=eval("("+require("fs").readFileSync(0,"utf8")+")");
     require("fs").writeFileSync(process.argv[1], JSON.stringify({ user:"github-actions[bot]", now:"2026-10-14T05:00:00Z",
       remotes:{ [OPERATIONS_REPO]:process.env.REMOTE_PATH }, pulls:{}, comments:{}, reviews:{}, issues:{}, ...extra }, null, 2));
-  ' "$T/gh.json" "$1"
+  ' "$T/gh.json" <<< "$1"   # el estado por la entrada, como las consultas de abajo
 }
 # El `az` de mentira: pull requests desde AZ_STATE (lista), hilos por número, merge real en el bare al completar.
 #   `lag: n` en un pull request = las primeras n consultas todavía muestran la punta vieja de la rama;
@@ -183,10 +183,12 @@ SALIDA() { cat "$T/salida.txt"; }
 enmain() { git -C "$T/remoto.git" show "main:$COLA/$1" 2>/dev/null; }    # <ruta dentro de la cola>
 hay_en_main() { git -C "$T/remoto.git" cat-file -e "main:$COLA/$1" 2>/dev/null; }
 no_hay_en_main() { ! hay_en_main "$1"; }
-val_gh() { node -e 'const st=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const R=process.argv[3];try{console.log(String(eval(process.argv[2])))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$1" "$OPERATIONS_REPO"; }
-nllam_gh() { node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse);console.log(l.filter((e)=>eval(process.argv[2])).length)' "$T/gh.log" "$1"; }
-val_az() { node -e 'const st=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));try{console.log(String(eval(process.argv[2])))}catch(e){console.log("!error: "+e.message)}' "$T/az.json" "$1"; }
-nllam_az() { node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse);console.log(l.filter((a)=>eval(process.argv[2])).length)' "$T/az.log" "$1"; }
+# El código de cada consulta llega por la entrada, nunca como argumento: en Windows el bash de Git reescribe como ruta
+# un argumento con una `/` (`/comments$/`) antes de pasárselo a node. Las rutas de los archivos sí van de argumento.
+val_gh() { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const R=process.argv[2];try{console.log(String(eval(fs.readFileSync(0,"utf8"))))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$OPERATIONS_REPO" <<< "$1"; }
+nllam_gh() { node -e 'const fs=require("fs");const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse);const p=fs.readFileSync(0,"utf8");console.log(l.filter((e)=>eval(p)).length)' "$T/gh.log" <<< "$1"; }
+val_az() { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));try{console.log(String(eval(fs.readFileSync(0,"utf8"))))}catch(e){console.log("!error: "+e.message)}' "$T/az.json" <<< "$1"; }
+nllam_az() { node -e 'const fs=require("fs");const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(JSON.parse);const p=fs.readFileSync(0,"utf8");console.log(l.filter((a)=>eval(p)).length)' "$T/az.log" <<< "$1"; }
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 if quiero S1; then
