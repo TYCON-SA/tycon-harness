@@ -11,7 +11,8 @@
  * stable-data: una casa y una raíz de repos de juguete en la carpeta temporal; HOME falso. Ningún comando corre: el
  * freno sólo juzga el texto.
  */
-const test = require('node:test');
+// partida sin mover sus pruebas: cada parte es prod-guard-false-stops.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -20,6 +21,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
+const BATCH = path.join(ROOT, 'scripts', 'tests', 'lib', 'brake-batch.js');
 const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 
 const PROD = 'acme-sql.database.windows.net';
@@ -44,10 +46,37 @@ function mundo(t) {
   return { env: { ...c.env, TMPDIR: temporal, TEMP: temporal, TMP: temporal }, repo, w: w.replace(/\\/g, '/') };
 }
 
-function decide(m, command) {
-  const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.repo, session_id: 'freno-de-mas' });
-  const r = spawnSync(process.execPath, [GUARD], { input: ev, env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0' }, encoding: 'utf8', timeout: 20000 });
-  return { status: r.status, err: (r.stderr || '').split('\n').slice(0, 3).join('\n') };
+// Lo que espera la prueba a que el freno conteste un caso. Vencido, el caso dice «no contestó a tiempo»: la máquina
+// lenta, y no un freno que dejó pasar.
+const TIMEOUT_MS = 20000;
+const event = (m, command) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.repo, session_id: 'freno-de-mas' });
+const firstLines = (s) => (s || '').split('\n').slice(0, 3).join('\n');
+
+// El freno suelto, como lo lanza la herramienta: un proceso por comando (y, si nombra algo protegido, el proceso vigilado
+// que el freno lanza detrás). Lo usa sólo la prueba que compara la tanda con él.
+function decideAlone(m, command) {
+  const r = spawnSync(process.execPath, [GUARD], { input: event(m, command), env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0' }, encoding: 'utf8', timeout: TIMEOUT_MS, windowsHide: true });
+  const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT');
+  return { status: timedOut ? null : r.status, err: firstLines(r.stderr), timedOut };
+}
+
+// Todos los comandos de un `todos` en UNA lanzada de node (scripts/tests/lib/brake-batch.js): cada uno en un hilo propio que
+// carga el freno desde cero. Con un proceso por comando la suite lanza unos 800, y en Windows, donde el antivirus revisa
+// cada uno, no entra en su tope de 600 s.
+function decideBatch(m, commands) {
+  const job = { guard: GUARD, argv: ['--under-watch'], timeoutMs: TIMEOUT_MS, events: commands.map((c) => event(m, c)) };
+  const r = spawnSync(process.execPath, [BATCH], { input: JSON.stringify(job), env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0' }, encoding: 'utf8', timeout: commands.length * TIMEOUT_MS + 60000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  assert.strictEqual(r.status, 0, `la tanda de ${commands.length} comandos no terminó: ${r.error || ''} ${firstLines(r.stderr)}`);
+  return JSON.parse(r.stdout).map((x) => ({ status: x.status, err: firstLines(x.stderr), timedOut: x.timedOut, ms: x.ms }));
+}
+
+// Qué le pasó a un caso que no salió como se esperaba: «no contestó a tiempo» (cortado a los TIMEOUT_MS) no es lo mismo que
+// «dejó pasar» (contestó 0 donde tenía que frenar) ni que «frenó de más».
+function outcome(r, expected) {
+  if (r.timedOut) return `no contestó a tiempo (cortado a los ${TIMEOUT_MS / 1000} s)`;
+  if (expected === 2 && r.status === 0) return 'dejó pasar';
+  if (expected === 0 && r.status === 2) return 'frenó de más';
+  return `salió ${r.status}`;
 }
 
 // Un caso que usa una forma del shell que el lector común no lee (`FORMAS_SIN_LEER`) y nombra el catálogo: el freno no
@@ -55,12 +84,13 @@ function decide(m, command) {
 // regla: scripts/tests/unread-forms.test.js.
 const noSe = (cmd) => ({ noSe: cmd });
 function todos(m, casos, esperado) {
-  const mal = casos.map((c) => {
+  const cmds = casos.map((c) => (c && c.noSe ? c.noSe : c));
+  const res = decideBatch(m, cmds);
+  const mal = casos.map((c, i) => {
     const marcado = !!(c && c.noSe);
-    const cmd = marcado ? c.noSe : c;
-    const r = decide(m, cmd);
+    const r = res[i];
     const bien = marcado ? r.status === 2 && /Motivo: no sé: /.test(r.err) : r.status === esperado;
-    return bien ? null : { cmd, ...(marcado ? { esperaba: '«no sé»' } : {}), ...r };
+    return bien ? null : { cmd: cmds[i], ...(marcado ? { esperaba: '«no sé»' } : {}), desenlace: outcome(r, marcado ? 2 : esperado), status: r.status, err: r.err, ms: r.ms };
   }).filter(Boolean);
   assert.deepStrictEqual(mal, [], `tenían que salir ${esperado}`);
 }
@@ -1355,4 +1385,25 @@ test('ParallelPorPosicionSano — las mismas posiciones y grupos sobre otra carp
     // el catálogo sólo leído
     'parallel -N2 wc -l {1}/{2} ::: .tycon production.json',
   ], 0);
+});
+
+// ── la tanda decide lo mismo que el freno suelto ──────────────────────────────────────────────
+
+test('TandaIgualAlFrenoSuelto — cada comando juzgado en la tanda sale con la misma salida y el mismo motivo que lanzado solo', (t) => {
+  const m = mundo(t);
+  const reason = (err) => (err.split('\n').find((l) => l.startsWith('Motivo:')) || '');
+  const cmds = [
+    // pasa: no nombra nada protegido, y nombra el catálogo en una oración
+    'git status --short',
+    porEntrada('node -', `// el catálogo ${CATALOGO} queda como está`, "require('fs').writeFileSync('guides/a.md', 'hola');"),
+    // frena: escribe sobre el catálogo nombrado tal cual, y armado por partes
+    porEntrada('python3 -', `open('${CATALOGO}', 'w').write('{}')`),
+    `A=.ty; B=con; eval "rm $A$B/${ARCH}"`,
+    // frena con «no sé»: una forma que el lector no sigue
+    `printf -v g %s ${CATALOGO}; cat "$g"`,
+  ];
+  const batch = decideBatch(m, cmds);
+  const alone = cmds.map((c) => decideAlone(m, c));
+  assert.deepStrictEqual(batch.map((r) => r.status), [0, 0, 2, 2, 2], 'lo que se espera de cada uno');
+  assert.deepStrictEqual(batch.map((r) => [r.status, reason(r.err)]), alone.map((r) => [r.status, reason(r.err)]));
 });

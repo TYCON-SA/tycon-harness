@@ -27,11 +27,11 @@ const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 const { guionDeSedSinEfectos } = require('./bash-gate-sed-script.js');
 
+// la regla común de rutas (nativePath, samePath, isInside): se pide al usarla
+const rutas = () => require('./path-resolver.js');
 const RAIZ_DEL_ARNES = path.resolve(__dirname, '..', '..', '..', '..');
-const dentroDelArnes = (abs) => {
-  const rel = path.relative(RAIZ_DEL_ARNES, abs);
-  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-};
+// adentro del arnés, sin ser su raíz
+const dentroDelArnes = (abs) => !!rutas().relativeInside(RAIZ_DEL_ARNES, abs);
 // El archivo de un módulo que no compila al pedirlo. Un .js roto deja en la primera línea de la pila «<archivo>:<línea>»;
 // un .json, «SyntaxError: <archivo>: …». Un `JSON.parse` de datos no nombra ningún archivo.
 function archivoQueNoCompila(e) {
@@ -762,8 +762,9 @@ function igualAMainSinMemo(real, memo) {
     if (path.dirname(d) === d) break;
   }
   if (!copia) return false;
-  const rel = path.relative(copia, real).split(path.sep).join('/');
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /[\n\r]/.test(rel)) return false;
+  // con «/», como la lee git; null si está afuera, '' si es la copia misma
+  const rel = rutas().relativeInside(copia, real);
+  if (!rel || /[\n\r]/.test(rel)) return false;
   const st = fs.statSync(real);
   if (!st.isFile() || st.size > GUION_TOPE_DURO) return false;
   // sin git (una instalación, una versión bajada) el árbol entero es el arnés: se compara con el archivo de esa ruta
@@ -827,8 +828,7 @@ function igualAMainSinMemo(real, memo) {
 function isInsideReal(dir, p) {
   const installedTree = require('./installed-tree.js');
   const d = installedTree.realPath(dir) || path.resolve(dir);
-  const rel = path.relative(d, p);
-  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+  return rutas().isInside(p, d);
 }
 
 /**

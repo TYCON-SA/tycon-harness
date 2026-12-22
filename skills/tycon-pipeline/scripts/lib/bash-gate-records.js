@@ -190,6 +190,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const sg = require('./story-gate.js');
   // `)` suelto: la palabra quedó cortada adentro de un `$( … )` (las palabras del comando no lo leen entero)
   const NO_SE_LEE = /[*?[`)]|\$/;
+  // las barras dadas vuelta, sin normalizar: es una palabra del shell, no una ruta, y `$(cat d)/../x` tiene que seguir
+  // mostrando su `$` y su `..`
   const norm = (p) => String(p || '').replace(/\\/g, '/');
   const globARegex = (g) => {
     let out = '';
@@ -653,7 +655,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
             // una ruta que nombra la carpeta de las constancias, sí
             const esCarpeta = (w) => { try { return fs.statSync(abs(w)).isDirectory(); } catch (_) { return false; } };
             const cubre = (w) => /[*?[]/.test(w) || w.startsWith(':') || (top
-              ? ['.github', '.tycon'].some((d) => { const rel = path.relative(abs(w), path.join(top, d)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); })
+              ? ['.github', '.tycon'].some((d) => require('./path-resolver.js').isInside(path.join(top, d), abs(w)))
               : w === '.' || esCarpeta(w) || /(?:^|[\\/])(?:\.github|\.tycon|control-changes)(?:[\\/]|$)/i.test(w));
             const dudosas = rutas.filter(cubre);
             if (dudosas.length) out.push(`${tramo.trim()} (no pude ver qué constancias trae ${desdeRef})`);

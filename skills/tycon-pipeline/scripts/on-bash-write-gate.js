@@ -1142,7 +1142,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (mdDraft.length) {
       const sio = require('./lib/story-skill-gate-io.js');
       const hds = heredocs(cmdDestinos);
-      const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase();
+      const sameFile = (a, b) => require('./lib/path-resolver.js').samePath(a, b);
       const resolveT = (t) => { const d = resueltos.find((x) => x.raw === t); return d ? d.abs : resolveTarget(t, cwd); };
       for (const abs of mdDraft) {
         // con varios cuerpos para el archivo (dos heredocs en un renglón, dos lecturas), frena si cualquiera frena
@@ -1159,7 +1159,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       let declares = (t) => /^---[\s\S]*?^[ \t]*story[ \t]*:/m.test(t);
       try { ({ declaresStoryIdentity: declares } = require('./lib/story-discovery.js')); } catch (e) { logHookError(e); /* fallback regex */ }
       const hds = heredocs(cmdDestinos);
-      const sameFile = (a, b) => String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase();
+      const sameFile = (a, b) => require('./lib/path-resolver.js').samePath(a, b);
       // el mismo destino que se juzgó arriba, con las variables del comando expandidas
       const resolveT = (t) => { const d = resueltos.find((x) => x.raw === t); return d ? d.abs : resolveTarget(t, cwd); };
       // Un cuerpo sin target atribuible sólo se usa si el comando escribe UN solo .md nuevo.
