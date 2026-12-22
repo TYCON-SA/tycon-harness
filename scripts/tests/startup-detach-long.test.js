@@ -44,7 +44,7 @@ test('T1 VersionNueva_ElHookSeVaAlEmpezarLoLargo @t-1004 — no espera el tope: 
   assert.ok(ms < 2500, `el hook esperó ${Math.round(ms)} ms con lo largo ya empezado (el tope era 20 s)`);
   const hasta = performance.now() + 15000;
   // se espera el contenido, no el archivo: entre que el hijo lo crea y lo escribe, leerlo da vacío
-  const leido = () => { try { return fs.readFileSync(out, 'utf8'); } catch { return null; } };
+  const leido = () => { try { return fs.readFileSync(out, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
   while (leido() !== 'actualicé' && performance.now() < hasta) await new Promise((res) => setTimeout(res, 100));
   assert.equal(leido(), 'actualicé', 'la actualización murió con el hook');
   await new Promise((res) => setTimeout(res, 300));

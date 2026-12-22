@@ -81,7 +81,7 @@ function runOnce(dir, label, shim, env) {
   if (!r) return { problem: 'no pude lanzar el desprendido' };
   const until = Date.now() + 10000;
   // se espera el número, no el archivo: entre que el trabajador lo crea y lo escribe, leerlo da vacío
-  const pidAnotado = () => { try { return Number(fs.readFileSync(pidFile, 'utf8').trim()) || 0; } catch { return 0; } };
+  const pidAnotado = () => { try { return Number(fs.readFileSync(pidFile, 'utf8').trim()) || 0; } catch (e) { if (e.code === 'ENOENT') return 0; throw e; } };
   while (!pidAnotado() && Date.now() < until) wait(100);
   if (!pidAnotado()) return { problem: `el trabajador no anotó el pid del nieto en 10 s (desprendido pid ${r.pid})` };
   const pid = pidAnotado();

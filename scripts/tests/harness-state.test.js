@@ -3660,7 +3660,7 @@ process.stdout.write(JSON.stringify(r)); process.exit(0);`);
   assert.ok(Date.now() - t0 < 2400, `el hook tardó ${Date.now() - t0} ms: esperó al hijo`);
   const until = Date.now() + 8000;
   // se espera el contenido, no el archivo: entre que el hijo lo crea y lo escribe, leerlo da vacío
-  const leido = () => { try { return fs.readFileSync(out, 'utf8'); } catch { return null; } };
+  const leido = () => { try { return fs.readFileSync(out, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
   while (leido() !== 'terminé' && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.strictEqual(leido(), 'terminé', 'la actualización desprendida murió con el hook');
   // el barrido: se lleva sólo los resultados que nadie leyó con más de una hora; lo reciente y lo ajeno quedan

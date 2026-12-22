@@ -275,6 +275,23 @@ test('T16 Candado_UnaVueltaALaVez_ElDeUnMuertoOVencidoSeToma_ElAjenoNoSeSuelta @
   assert.ok(!fs.existsSync(candado), 'el propio se suelta');
 });
 
+test('T17 LanzarDeFondo_AnotaElIntento_YCorreAparteEnLaCarpetaDelEstado @T-2068', async () => {
+  // 🔴 mutación: que lanzarDeFondo no anote el intento, que no pase --background por omisión, o que el hijo no corra
+  //    en la carpeta del estado (en Windows, una carpeta de trabajo tomada no se deja borrar)
+  const S = DN.snapshot;
+  const casaFondo = nuevaCasa('snapshot-lanzar').home;
+  const dir = path.join(casaFondo, 'estado');
+  const marca = path.join(casaFondo, 'marca.js');
+  fs.writeFileSync(marca, "require('fs').writeFileSync(require('path').join(process.cwd(), 'marca.json'), JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }));\n");
+  S.lanzarDeFondo(dir, 'aviso', marca);
+  assert.ok(Number.isFinite(S.ultimoIntento(dir, 'aviso')), 'el intento queda anotado');
+  const salida = path.join(dir, 'marca.json');
+  assert.ok(await hasta(() => fs.existsSync(salida) && fs.readFileSync(salida, 'utf8')), 'el hijo de fondo no corrió');
+  const r = JSON.parse(fs.readFileSync(salida, 'utf8'));
+  assert.deepEqual(r.args, ['--background']);
+  assert.equal(fs.realpathSync(r.cwd), fs.realpathSync(dir));
+});
+
 test('T12 NadaEnLaCasaReal @t-997', () => {
   assert.deepEqual(require('./lib/real-home-guard.js').attempts(), []);
 });
