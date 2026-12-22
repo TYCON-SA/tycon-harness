@@ -2733,6 +2733,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1963: una carpeta en lugar del registro o de la conversación se avisa como que no se pudo leer, también donde la carpeta se abre sin error (Windows, simulado en la Mac)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/registry-folder.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.293: los renglones de una corrida (uno por paso y el final), lo que imprimen complete-step y clear, el pedido por marker.js pr y el aviso del cierre contra un Telegram falso.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-lines.test.js",
