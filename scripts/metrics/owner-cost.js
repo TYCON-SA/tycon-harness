@@ -54,7 +54,11 @@
  *     mismos nombres que la firma (`jsonDiff` de run-base-controls.sh). Un renglón que cambia adentro sale como sumado. Un
  *     valor suelto que cambia y lo que se saca no salen. Con `--line` no se leen.
  *   · Un commit directo a main sale también, sin número: el parte no puede callar lo que entró sin pedido.
- *   · Los clicks son sólo los de esta máquina. La forma del cambio (qué lo hace firmable) no se mide acá.
+ *   · De cada entrada dice qué formas de las que firma el dueño toca. La lista y el detector son los de signature-forms.js:
+ *     acá no hay otra. Los casos del banco se leen como quedaron con esa entrada; los controles y los conectores, del árbol
+ *     del repo medido. Sin los casos o sin los conectores (o si el detector no pudo), la forma es «no medido». Una entrada
+ *     que toca una forma sale aunque no cambie un control. Con `--line` no se miden.
+ *   · Los clicks son sólo los de esta máquina.
  *   node scripts/metrics/owner-cost.js --controls --repo <dir> [--since AAAA-MM-DD --until AAAA-MM-DD] [--json | --line] [--out <archivo>]
  *   `--line`: una sola línea, sólo con números, para el resumen de la mañana (daily-summary.js --extra). Corre en la nube, que
  *   no tiene los clicks: no los nombra. Con un repo sin medir es «?», y un clon sin toda su historia no se mide.
@@ -561,6 +565,31 @@ function renglonesSumados(antes, despues) {
   return [...[...b.listas].filter((x) => !a.listas.has(x)), ...[...b.sueltos].filter(([k]) => !a.sueltos.has(k)).map(([k, v]) => `${k}: ${v}`)];
 }
 
+const FORMAS = path.join(__dirname, '..', 'lib', 'signature-forms.js');
+const CASOS_DEL_BANCO = 'scripts/controls-bench/cases';
+
+/** Lo que hace falta para medir las formas en `repo`: una función de la entrada y sus controles, `{ formas }` o `{ motivo }`. */
+function medidorDeFormas(repo) {
+  const { detectar, archivosDeCi } = require(FORMAS);
+  const ci = archivosDeCi(repo);
+  const medir1 = (commit, controles) => {
+    if (ci.error) return { formas: null, motivo: ci.error };
+    // sin los conectores no se sabe cuáles son los archivos de la CI: una forma quedaría sin mirar
+    if (!Object.keys(ci).length) return { formas: null, motivo: 'el repo no trae los conectores que dicen cuáles son los archivos de la CI' };
+    const casos = git(repo, ['ls-tree', '-r', '--name-only', commit, '--', CASOS_DEL_BANCO]).split('\n').filter(Boolean);
+    // sin los casos, todo control parecería no tener el suyo
+    if (!casos.length) return { formas: null, motivo: 'el repo no trae los casos del banco' };
+    const textos = [...leerArchivos(repo, casos.map((c) => `${commit}:${c}`)).values()];
+    if (textos.some((x) => typeof x !== 'string')) return { formas: null, motivo: 'no pude leer un caso del banco' };
+    const r = detectar({ repo, base: `${commit}^1`, punta: commit, controles, banco: textos.join('\n'), ci });
+    return r.estado === 'medido' ? { formas: r.formas, hallazgos: r.hallazgos } : { formas: null, motivo: r.motivo };
+  };
+  // un detector que se cae no puede llevarse la entrada: sus controles y constancias ya están medidos
+  return (commit, controles) => {
+    try { return medir1(commit, controles); } catch (e) { return { formas: null, motivo: `el detector falló (${String((e && e.message) || e).split('\n')[0]})` }; }
+  };
+}
+
 /** Las entradas a `ref` del período (pedidos y commits directos) con los controles que cambió cada una; null sin inventario. */
 function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
   const { archivosDeControles } = require(path.join(LIB, 'topics.js'));
@@ -594,6 +623,7 @@ function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
     if (!e.numero) return null;
     try { return git(repo, ['rev-parse', '--verify', '--quiet', `${e.commit}^2:${ruta}`]).trim(); } catch (_) { return null; }
   };
+  const formasDe = renglones ? medidorDeFormas(repo) : null;
   for (const e of entradas) {
     const deAntes = rutasDelInventario(antes.get(`${e.commit}^1:${INVENTARIO}`));
     const controles = e.cambios.filter((c) => !esConstancia(c.ruta) && (lista.has(c.ruta) || deAntes.has(c.ruta) || esSensible(c.ruta)));
@@ -604,6 +634,7 @@ function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
     e.solo_constancia = e.cambios.length > 0 && e.cambios.every((c) => esConstancia(c.ruta));
     delete e.cambios;
     if (!renglones) continue;
+    Object.assign(e, formasDe(e.commit, new Set([...lista, ...deAntes])));
     const listas = controles.filter((c) => !c.borrado && c.ruta.endsWith('.json'));
     const textos = leerArchivos(repo, listas.flatMap((c) => [`${e.commit}^1:${c.ruta}`, `${e.commit}:${c.ruta}`]));
     e.sumas = listas.map((c) => {
@@ -711,22 +742,43 @@ const quien = (e) => (e.numero ? `#${e.numero}` : `${e.commit.slice(0, 9)} (sin 
 /** Un renglón de una lista, sin caracteres de control y con un largo que se puede leer. */
 const enUnRenglon = (x) => { const y = x.replace(/\p{C}/gu, ' '); return y.length > 300 ? `${y.slice(0, 300)}…` : y; };
 
+/** Las formas de una entrada para la tabla: los números de la lista, «—» si no toca ninguna. */
+const susFormas = (e) => (Array.isArray(e.formas) ? e.formas.map((f) => (f === 'publish' ? 'publicar' : f)).join(', ') || '—' : NO_MEDIDO);
+
+/** Qué dice cada forma que aparece en `entradas`, y por qué no se midió la que falta. */
+function detalleDeFormas(entradas) {
+  const { leerLista } = require(FORMAS);
+  const lista = leerLista();
+  const vistas = new Set(entradas.flatMap((e) => e.formas || []));
+  const l = lista.forms.filter((f) => vistas.has(f.id)).map((f) => `- ${f.id}: ${f.text}.`);
+  if (vistas.has('publish')) l.push(`- publicar: ${lista.also.publish.text}.`);
+  const motivos = new Set(entradas.filter((e) => !Array.isArray(e.formas)).map((e) => `- ${NO_MEDIDO} en ${e.repo}: ${e.motivo || 'no se pidió'}.`));
+  return [...l, ...motivos];
+}
+
 function textoDelParte(m) {
-  const tocan = m.entradas.filter((e) => e.con_constancia.length || e.sin_constancia.length);
+  const cambia = (e) => e.con_constancia.length || e.sin_constancia.length;
+  const conControl = m.entradas.filter(cambia);
+  const tocan = m.entradas.filter((e) => cambia(e) || (e.formas || []).length);
   const sin = tocan.filter((e) => e.sin_constancia.length);
   // sin ninguna entrada leída y con un repo que falló, un 0 sería mentira
   const n = (x) => (m.entradas.length || !m.repos_sin_medir.length ? String(x) : NO_MEDIDO);
   const l = [`# Controles que entraron a main — ${m.desde === m.hasta ? m.desde : `${m.desde} a ${m.hasta}`}`, ''];
   l.push(`- Entradas a main: ${n(m.entradas.length)}. Traen sólo constancias: ${n(m.entradas.filter((e) => e.solo_constancia).length)}.`);
-  l.push(`- Cambian un control: ${n(tocan.length)}. Con algo sin constancia: ${n(sin.length)}.`);
+  l.push(`- Cambian un control: ${n(conControl.length)}. Con algo sin constancia: ${n(sin.length)}.`);
+  const sinForma = m.entradas.filter((e) => !Array.isArray(e.formas)).length;
+  const conForma = m.entradas.filter((e) => (e.formas || []).length).length;
+  l.push(`- Tocan una forma que firma el dueño: ${sinForma && sinForma === m.entradas.length ? NO_MEDIDO : n(conForma)}.${sinForma && sinForma < m.entradas.length ? ` Sin medir: ${sinForma}.` : ''}`);
   l.push(`- Clicks del dueño en esta máquina: ${porTipo(m.clicks)}.`);
   if (m.semana) l.push(`- Semana del ${m.semana.desde} al ${m.semana.hasta}: clicks ${porTipo(m.semana.clicks)}; entradas ${m.semana.entradas}; clicks por entrada ${cel(m.semana.clicks_por_entrada)}.`);
   for (const r of m.repos_sin_medir) l.push(`- Repo sin medir: ${r.repo} (${r.motivo}).`);
-  if (tocan.length) l.push('', '| Entrada | Repo | Qué trae | Con constancia | Sin constancia | Borrados |', '|---|---|---|---|---|---|');
+  if (tocan.length) l.push('', '| Entrada | Repo | Qué trae | Formas | Con constancia | Sin constancia | Borrados |', '|---|---|---|---|---|---|---|');
   const corta = (rutas) => (rutas.length ? `${rutas.length}: ${rutas.slice(0, 3).map((x) => x.split('/').pop()).join(', ')}${rutas.length > 3 ? '…' : ''}` : '—');
   for (const e of [...sin, ...tocan.filter((x) => !sin.includes(x))]) {
-    l.push(`| ${quien(e)} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
+    l.push(`| ${quien(e)} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${susFormas(e)} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
   }
+  const detalle = detalleDeFormas(tocan);
+  if (detalle.length) l.push('', '## Las formas', '', ...detalle);
   const conSumas = tocan.filter((e) => (e.sumas || []).length);
   if (conSumas.length) l.push('', '## Qué renglón se sumó a qué lista');
   for (const e of conSumas) for (const x of e.sumas) {

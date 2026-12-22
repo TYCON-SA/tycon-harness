@@ -321,6 +321,44 @@ test('OwnerCost_ElParteDiceQueRenglonSeSumoAQueLista', (t) => {
   assert.strictEqual(oc.parte({ ...p, renglones: false }).entradas[0].sumas, undefined);
 });
 
+/** Un caso del banco y un conector, para que las formas se puedan medir. */
+const CASO = 'scripts/controls-bench/cases/a.json';
+const CONECTOR = { 'integrations/lab/integration.json': JSON.stringify({ kind: 'platform', ciFiles: { workflows: ['ci/**'], publish: ['ci/publicar.yml'] } }) };
+
+// 🔴 Falla con: una forma calculada sin el detector de la lista, o con los casos del banco de otra punta; una entrada que toca
+//    una forma sin cambiar un control y no aparece; o un «ninguna» donde faltan los casos o los conectores.
+test('OwnerCost_ElParteDiceQueFormaTocaCadaEntrada', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
+  r.pedido({ rama: 'wt/antes', mensaje: 'Merge pull request #2 from acme-org/wt/antes', inicio: '2026-11-09T07:00:00Z', entra: '2026-11-09T07:30:00Z', archivos: { 'scripts/freno-a.js': '// dos\n' } });
+  // todavía sin conectores ni casos: no medido, con su motivo, nunca «ninguna»
+  const sinNada = oc.parte(p);
+  assert.deepStrictEqual([sinNada.entradas[0].formas, /conectores/.test(sinNada.entradas[0].motivo)], [null, true]);
+  assert.match(oc.textoDelParte(sinNada), /Tocan una forma que firma el dueño: no medido\./);
+  assert.match(oc.textoDelParte(sinNada), /\| #2 \| acme-app \| [^|]+ \| no medido \|[\s\S]*- no medido en acme-app: .*conectores/);
+
+  r.pedido({ rama: 'wt/caso', mensaje: 'Merge pull request #3 from acme-org/wt/caso', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T08:30:00Z', archivos: { ...CONECTOR, [CASO]: '{"usa":"freno-a.js"}' } });
+  r.pedido({ rama: 'wt/con-caso', mensaje: 'Merge pull request #4 from acme-org/wt/con-caso', inicio: '2026-11-09T09:00:00Z', entra: '2026-11-09T09:30:00Z', archivos: { 'scripts/freno-a.js': '// tres\n' } });
+  r.pedido({ rama: 'wt/sin-caso', mensaje: 'Merge pull request #5 from acme-org/wt/sin-caso', inicio: '2026-11-09T10:00:00Z', entra: '2026-11-09T10:30:00Z', archivos: { 'scripts/freno-b.js': '// dos\n' } });
+  // el caso llega después: la entrada #5 se mide con los casos que había en ella
+  r.pedido({ rama: 'wt/banco', mensaje: 'Merge pull request #6 from acme-org/wt/banco', inicio: '2026-11-09T11:00:00Z', entra: '2026-11-09T11:30:00Z', archivos: { [CASO]: '{"usa":["freno-a.js","freno-b.js"]}' } });
+  r.pedido({ rama: 'wt/publicar', mensaje: 'Merge pull request #7 from acme-org/wt/publicar', inicio: '2026-11-09T12:00:00Z', entra: '2026-11-09T12:30:00Z', archivos: { 'ci/publicar.yml': 'permissions:\n' } });
+  const m = oc.parte(p);
+  assert.deepStrictEqual(m.entradas.map((e) => [e.numero, e.formas]), [[2, null], [3, []], [4, []], [5, [8]], [6, [4]], [7, [6, 'publish']]]);
+  assert.match(m.entradas[0].motivo, /casos del banco/);
+  const texto = oc.textoDelParte(m);
+  assert.match(texto, /Tocan una forma que firma el dueño: 3\. Sin medir: 1\./);
+  assert.match(texto, /\| #4 \| acme-app \| [^|]+ \| — \|/);
+  assert.match(texto, /\| #6 \| acme-app \| [^|]+ \| 4 \| — \| — \| — \|/, 'toca una forma sin cambiar un control: sale igual');
+  assert.match(texto, /\| #7 \| acme-app \| [^|]+ \| 6, publicar \|/);
+  assert.ok(!texto.includes('| #3 |'), 'un caso nuevo no toca ninguna forma');
+  // el texto de cada forma sale de la lista
+  const { leerLista } = require(path.join(__dirname, '..', 'lib', 'signature-forms.js'));
+  for (const f of leerLista().forms) assert.strictEqual(texto.includes(`- ${f.id}: ${f.text}.`), [4, 6, 8].includes(f.id), `forma ${f.id}`);
+  assert.strictEqual(oc.parte({ ...p, renglones: false }).entradas[1].formas, undefined, 'la línea de la noche no las mide');
+});
+
 // 🔴 Falla con: un control borrado junto con su renglón del inventario que no aparece en el parte, porque la lista de hoy ya
 //    no lo nombra; o un commit directo a main callado.
 test('OwnerCost_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {
