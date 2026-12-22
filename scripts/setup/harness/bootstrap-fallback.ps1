@@ -143,6 +143,8 @@ $PathNodeV = Get-NodeVersion $NodeExe
 # un node que no contesta es como si no estuviera: nada de lo que sigue lo corre. El registro dice cuál de las dos es: a quien
 # tiene un node que no contesta, «ausente» lo mandaría a instalar otro
 $NoNode = if ($NodeExe) { 'no contesta' } else { 'ausente' }
+$PathSays = if ($PathNodeV) { "el node del PATH ($PathNodeV) está debajo del piso" } elseif ($NodeExe) { "el node del PATH ($NodeExe) no contesta" } else { 'no hay un node en el PATH' }
+$NodeFix = if ($NodeExe -and -not $PathNodeV) { 'revisá ese node, que `node --version` conteste' } else { 'instalá Node 22 o más (con nvm: nvm install 22 y nvm use 22)' }
 if (-not $PathNodeV) { $NodeExe = '' }
 
 # ── el node del PATH por debajo del piso de bootstrap.js (20; un nvm con una versión vieja por defecto), gemelo del .sh ──
@@ -160,18 +162,17 @@ if ((Get-Major $PathNodeV) -lt 20) {
         $v = Get-NodeVersion $c
         if ((Get-Major $v) -ge 22) { $Better = $c; $BetterV = $v }
     }
-    $ShownV = if ($PathNodeV) { $PathNodeV } else { $NoNode }
     if ($Better) {
         & $Better (Join-Path $PSScriptRoot 'bootstrap.js')
         $Rc = $LASTEXITCODE
         if ($Rc -eq 0) {
             $Stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-            Add-Content -Path $Log -Value "$Stamp fallback: el node del PATH ($ShownV) está debajo del piso: el arranque corrió con $Better ($BetterV)"
+            Add-Content -Path $Log -Value "$Stamp fallback: ${PathSays}: el arranque corrió con $Better ($BetterV)"
             exit 0
         }
-        $NodeHint = "el node del PATH ($ShownV) está debajo del piso y bootstrap.js con $Better salió $Rc; "
+        $NodeHint = "$PathSays y bootstrap.js con $Better salió $Rc; "
     } else {
-        $NodeHint = "el node del PATH ($ShownV) está debajo del piso y no encontré otro: instalá Node 22 o más (con nvm: nvm install 22 y nvm use 22); "
+        $NodeHint = "$PathSays y no encontré otro: $NodeFix; "
     }
 }
 

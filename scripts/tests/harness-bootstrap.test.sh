@@ -260,7 +260,7 @@ if [ -n "$WIN" ] && command -v pwsh >/dev/null 2>&1; then
   link_now() { node -e 'const fs=require("fs"),p=require("path");let d="ninguno";try{d=p.basename(fs.realpathSync(p.join(process.argv[1],"harness")))}catch(_){}process.stdout.write(d+(fs.existsSync(p.join(process.argv[1],"link-swap.json"))?" con diario":" sin diario"))' "$OWN_WIN"; }
   printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$LAB_BIN/node"; win_shim "$LAB_BIN/node"
   A0="$(applier_runs)"; t0=$SECONDS; PS1_CAP=120 run_ps1 /dev/null; rc=$?; dt=$((SECONDS - t0)); last="$(tail -1 "$HDIR/startup.log")"
-  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node no contesta" <<<"$last" \
+  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "no contesta y no encontré otro: revisá ese node.*node no contesta)" <<<"$last" && ! grep -q "instalá Node" <<<"$last" \
     && ok "T14d · (ps1) un node.exe que no contesta no se espera más de 30 s: el respaldo hace su trabajo y el registro lo dice" \
     || bad "T14d · (ps1) un node.exe que no contesta: rc $rc (124 es colgado) en $dt s, $last"
   now="$(link_now)"; [ "$now" = "2 con diario" ] && ok "T14d · (ps1) sin un node que conteste no quita la unión del cambio a medias, y el diario queda para el arranque siguiente" || bad "T14d · (ps1) sin un node que conteste, la unión quedó en: $now"
