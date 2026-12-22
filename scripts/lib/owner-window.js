@@ -3478,7 +3478,8 @@ function porTerminal({ firma, sesion = null, destino = null, resumen = '', casa,
  * la que se pidió (la refirma tras traer main que el dueño aprobó como cambio de control).
  * `antes(via, registro)`: lo que el guion comprueba antes de la firma, con la vía ya sabida y el pedido sin gastar
  * (`{ codigo, motivo }` para no firmar; null para seguir). `extra`: campos más para el renglón `-signed` (o una función
- * que los da, llamada al firmar con `{ via, sesion, destino }`).
+ * que los da, llamada al firmar con `{ via, sesion, destino }`). `plataforma`: la de la máquina; con otra, la ventana juzga
+ * el árbol de procesos con las reglas de esa plataforma (`verificar`), como en las pruebas que arman un árbol de Mac.
  */
 /**
  * El aviso de lo hecho sin firma en una pestaña sin permisos, por los canales de la sesión (`notify.js`). Si no sale, se
@@ -3510,7 +3511,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
   } catch (_) { return null; }
 }
 
-function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null } = {}) {
+function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, plataforma = process.platform } = {}) {
   const pedidaComo = firma;
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
@@ -3584,7 +3585,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
       herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
     return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
   }
-  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
+  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, plataforma });
   // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de
   // control, y el pedido quedó con esa firma. El guion clasifica otra vez al firmar: si ahora ve la refirma, buscaría
   // un pedido que no existe y el Sí del dueño se perdería. Ahí usa el pedido de cambio de control y firma eso, que es
@@ -3594,7 +3595,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   if (!v.ok && firma === REFIRMA) {
     const deUnaPersona = (via, registro) => (registro && SIN_PERSONA.has(registro.via)
       ? { codigo: 1, motivo: 'el pedido de cambio de control no lo aprobó una persona' } : (antes ? antes(via, registro) : null));
-    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal });
+    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal, plataforma });
     if (c.ok) { v = c; firmada = CONTROL; }
     // el pedido de cambio de control está, y lo que el guion comprueba antes lo negó (la constancia ya está en la
     // carpeta, no lo aprobó una persona): ése es el motivo, no «no hay un pedido»
