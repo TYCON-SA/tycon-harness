@@ -222,6 +222,11 @@ test('T230 Encargo_NotTheName: «Sos X.» no es el encargo; un archivo de encarg
   assert.strictEqual(encargoOf(`Leé y hacé ${file}.`), 'el tope de las sesiones');
   // sin título o sin archivo, la siguiente oración que se pueda decir; otro archivo no se lee
   assert.strictEqual(encargoOf(`Hacé el encargo de ${path.join(d, 'encargo-no-esta.md')}. Medí la cola.`), 'Medí la cola.');
+  // los dos puntos de una unidad de Windows no cortan la oración: sin el archivo, sigue la siguiente
+  assert.strictEqual(encargoOf('Hacé el encargo de C:\\no\\encargo-no-esta.md. Medí la cola.'), 'Medí la cola.', 'la unidad con la barra de Windows');
+  assert.strictEqual(encargoOf('Hacé el encargo de C:/no/encargo-no-esta.md. Medí la cola.'), 'Medí la cola.', 'la unidad con la otra barra');
+  // los de una dirección sí cortan, como antes: sólo la unidad se saltea
+  assert.strictEqual(encargoOf('Mirá https://x.com/a. Medí.'), 'Mirá https', 'los dos puntos de una dirección cortan');
   const other = path.join(d, 'secreto.md');
   fs.writeFileSync(other, '# Lo privado\n');
   assert.strictEqual(encargoOf(`Hacé el encargo de ${other}. Con cuidado.`), 'Con cuidado.');
