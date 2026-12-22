@@ -802,7 +802,8 @@ test('T2 8.215-Pedido_NombraBaseYCarpeta @story-8.215 @ac-2', () => {
     assert.ok(!p.includes(`${BASE}...HEAD`), `${l.key}: nunca ...HEAD, que deja afuera lo sin commitear`);
     assert.match(p, /status --porcelain/, l.key);
     assert.match(p, /\bmain\b/, l.key);
-    assert.ok(p.includes(carpetaDeLaLente(dir, l.key)), `${l.key}: nombra su carpeta`);
+    // con barras normales, como la escribe el guion en el pedido (en Windows, `path.join` la daría con `\`)
+    assert.ok(p.includes(`${dir}/step-05b-probes/caza-${l.key}`), `${l.key}: nombra su carpeta`);
     assert.match(p, /\.txt/, l.key);
     assert.match(p, /<REDACTED>|credenciales/i, l.key);
   }

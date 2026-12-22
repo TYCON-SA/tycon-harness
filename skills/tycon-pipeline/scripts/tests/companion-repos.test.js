@@ -32,6 +32,7 @@ const { SKIP_PUBLIC } = require('./lib/public-copy.js');
 const CON_PAQUETE = SKIP_PUBLIC ? { skip: `${SKIP_PUBLIC}: este caso espera un revisor del paquete del stack — NO MEDIDO acá` } : {};
 const MARKER = path.join(SCRIPTS, 'marker.js');
 const TEST_GATE = path.join(SCRIPTS, 'test-gate.sh');
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 
 // Variables del entorno de quien corre la suite que cambian un veredicto o el lugar del estado: fuera, siempre.
 const DEL_ENTORNO = ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS',
@@ -59,8 +60,11 @@ function repoGit(dir, archivos) {
   fs.mkdirSync(dir, { recursive: true });
   for (const [rel, texto] of Object.entries(archivos)) escribir(dir, rel, texto);
   git(dir, 'init', '-q', '-b', 'main');
-  // con rutas largas también en Windows (el laboratorio de la fila 215 trae una de más de 260 caracteres)
-  git(dir, '-c', 'core.longpaths=true', 'add', '-A');
+  // con rutas largas también en Windows (el laboratorio de la fila 215 trae una de más de 260 caracteres). Queda en la
+  // configuración del repo, como en un repo real con rutas largas: con la opción sólo al agregar, el `git status` de
+  // después no encuentra el archivo largo y el repo cuenta como cambiado
+  git(dir, 'config', 'core.longpaths', 'true');
+  git(dir, 'add', '-A');
   git(dir, '-c', 'user.email=lab@lab', '-c', 'user.name=lab', 'commit', '-q', '-m', 'base');
   return dir;
 }
@@ -449,14 +453,15 @@ test('F209 companionTargets_SolucionEnUnaSubcarpeta_ElAlcanceEsEsaCarpeta: el ú
   assert.equal(porNombre.Raiz.scope, '');
 });
 
-test('test-gate: si no se pudo averiguar qué hermanos toca la story, no sale verde', (t) => {
-  if (process.getuid && process.getuid() === 0) { t.skip('como root la story sin permiso igual se lee'); return; }
+// La story tiene que seguir siendo un archivo (la puerta mira `-f`): se le niega la lectura con los permisos, y donde no
+// frenan (root, o el administrador de Windows con el privilegio de respaldo) la prueba se saltea con ese motivo.
+test('test-gate: si no se pudo averiguar qué hermanos toca la story, no sale verde', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const lab = laboratorioDePruebas({ backConSuite: true });
   const home = casa();
   const archivoMarker = markerFalso(home, 't17', lab.back, lab.story);
-  fs.chmodSync(lab.story, 0o000);
+  NA.sinLecturaPorPermiso(lab.story);
   let r;
-  try { r = testGate(lab, home, 't17'); } finally { fs.chmodSync(lab.story, 0o644); }
+  try { r = testGate(lab, home, 't17'); } finally { NA.devolver(lab.story, 0o644); }
   assert.equal(r.status, 4, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, /no pude averiguar los repos hermanos/);
   const m = JSON.parse(fs.readFileSync(archivoMarker, 'utf8'));
@@ -525,8 +530,9 @@ test('test-gate: con dos hermanos corren los dos aunque la suite del primero lea
     story: STORY({ crear: ['Front/app/src/x.js', 'Front2/app/src/y.js'], modificar: ['src/A.cs'] }),
   });
   // La suite de Front lee la entrada estándar antes de correr: con la lista de hermanos en esa entrada, se la tragaba.
+  // La lee un node y no `cat`, y los dos van con `&&`: npm corre el guion con sh en Mac y Linux, y con cmd en Windows.
   fs.writeFileSync(path.join(lab.front, 'app', 'package.json'),
-    JSON.stringify({ name: 'p', version: '1.0.0', scripts: { test: 'cat > /dev/null; node --test' } }) + '\n');
+    JSON.stringify({ name: 'p', version: '1.0.0', scripts: { test: 'node -e "process.stdin.resume()" && node --test' } }) + '\n');
   const front2 = repoGit(path.join(lab.raiz, 'Front2'), { 'app/package.json': PKG_NODE_TEST, 'app/tests/y.test.js': PRUEBA_VERDE });
   escribir(front2, 'app/src/y.js', 'module.exports = 2;\n');
   fs.writeFileSync(path.join(lab.back, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - Front\n    - Front2\n');
@@ -701,8 +707,9 @@ test('T17 8.55-TestGate_RepoConStoryDeOtroRepo_SinAcotar @story-8.55 @ac-5 — u
 test('T18 8.55-TestGate_Salida7DeOtroCorredor_EsRojo @story-8.55 @ac-5 @ac-7 — un 7 sin la constancia de «sin acotar» es un rojo', () => {
   // 🔴 mutación: cualquier salida 7 (jest, vitest, npm test, dotnet o una suite) pasa a «sin-acotar» y no frena nada.
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'siete-rojo-')));
+  // las pruebas en verde y después un 7; con `&&` y un node, el guion de npm se lee igual en sh y en cmd (Windows)
   const repo = repoGit(path.join(raiz, 'R'), {
-    'package.json': JSON.stringify({ name: 'r', version: '1.0.0', scripts: { test: 'node --test; exit 7' } }) + '\n',
+    'package.json': JSON.stringify({ name: 'r', version: '1.0.0', scripts: { test: 'node --test && node -e "process.exit(7)"' } }) + '\n',
     'test/a.test.js': PRUEBA_VERDE,
   });
   const home = casa();
@@ -806,7 +813,8 @@ test('T26 8.55-GitQueNoContesta_SeDice @story-8.55 @ac-2 @ac-3 — cuando git no
   fs.mkdirSync(suelta);
   fs.writeFileSync(path.join(suelta, 's.md'), STORY({}));
   const code = repoGit(path.join(raiz, 'Code'), CON_SUITES);
-  const g = spawnSync('/bin/bash', [TEST_GATE, code, path.join(suelta, 's.md')], { encoding: 'utf8', env: entorno(casa(), 't855i'), cwd: code });
+  // en Mac, el bash del sistema (3.2); en Windows node no encuentra `/bin/bash`: el bash del PATH
+  const g = spawnSync(process.platform === 'win32' ? 'bash' : '/bin/bash', [TEST_GATE, code, path.join(suelta, 's.md')], { encoding: 'utf8', env: entorno(casa(), 't855i'), cwd: code });
   assert.match(g.stderr, /no pude averiguar el repo git de [^\n]*suelta/, g.stderr);
   assert.doesNotMatch(g.stdout + g.stderr, /\[test-gate\] la story vive en otro repo: corren sólo/);
 });
