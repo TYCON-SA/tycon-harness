@@ -171,7 +171,7 @@ test('T12 Candidatos_SoloComandosExistentes @story-8.167 @ac-10 — sólo los co
   const state = path.join(home, '.claude', '.tycon-pipeline');
   fs.mkdirSync(path.join(state, 'active'), { recursive: true });
   fs.writeFileSync(path.join(state, 'active', 's-cand.json'), JSON.stringify({ storyId: '9.9', storyPath, repoPath: b.repo, sessionId: 's-cand' }));
-  const env = { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: 's-cand', TYCON_PROFILE: '0' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-cand', TYCON_PROFILE: '0' };
   delete env.TYCON_HOME;
   const cli = spawnSync(process.execPath, [PIPELINE, 'compare-candidates', '--story', storyPath, '--json'], { cwd: a.repo, encoding: 'utf8', env });
   assert.strictEqual(cli.status, 0, cli.stderr);
@@ -480,7 +480,11 @@ test('T34 Candidatos_CoversDeclarado_CubiertoPorDeclaracion @story-8.167 @ac-22 
   const sinCompare = spawnSync('bash', [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), L.storyPath, '--covers', 'cli.js:get', '--', process.execPath, 'lab.js'], { cwd: L.repo, encoding: 'utf8', env: L.env() });
   assert.strictEqual(sinCompare.status, 2, sinCompare.stderr);
   // con `--compare`, el informe guarda el comando con `{raiz}` literal y la declaración
-  const r = spawnSync('bash', [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), L.storyPath, '--compare', '--covers', 'cli.js:get', '--', process.execPath, '{raiz}/lab.js'], { cwd: L.repo, encoding: 'utf8', env: L.env() });
+  // el comando va escrito adentro de un `bash -c`, como lo escribe una sesión: suelto como argumento desde Node, el bash de
+  // Git para Windows expande las llaves antes de que el guion lo lea, y `{raiz}` se pierde
+  const comando = [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), L.storyPath, '--compare', '--covers', 'cli.js:get', '--', process.execPath, '{raiz}/lab.js']
+    .map((x) => `'${x.replace(/'/g, "'\\''")}'`).join(' ');
+  const r = spawnSync('bash', ['-c', `exec bash ${comando}`], { cwd: L.repo, encoding: 'utf8', env: L.env() });
   assert.strictEqual(r.status, 0, r.stderr);
   const informe = cp().leerInforme(L.runDir());
   const e = informe.at(-1);
