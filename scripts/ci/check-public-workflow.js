@@ -252,10 +252,11 @@ const SHFMT_STEP = [
 // shellcheck con su versión, el binario de la página de versiones del proyecto fijado por su suma, y la imagen de bash
 // 3.2 por su huella, sin token: en la parte `checks` (el paso shell) y en las de suites (la prueba de shell-check, que sin ellos
 // deja sus casos pendientes). Cada una baja por su lado con tres intentos, como shfmt y por lo mismo: el paso corre antes
-// del public-ci.sh de la base. bash 3.2 prueba su copia de public.ecr.aws, después mirror.gcr.io y Docker Hub, siempre por
-// la misma huella, comprobada otra vez en lo bajado. Si una no baja de ninguna fuente, la parte sigue con un aviso y una
-// línea en el resumen, corre todo, y lo que la usa termina en rojo con su nombre: nunca un verde callado (T-1782). Una
-// suma de shellcheck que no coincide sigue frenando el paso
+// del public-ci.sh de la base. bash 3.2 baja por la pieza común (scripts/ci/pull-pinned-image.sh, T-1959): su copia de
+// public.ecr.aws, después mirror.gcr.io y Docker Hub, siempre por la misma huella, comprobada otra vez en lo bajado. Si
+// una no baja de ninguna fuente, la parte sigue con un aviso y una línea en el resumen, corre todo, y lo que la usa
+// termina en rojo con su nombre: nunca un verde callado (T-1782). Una suma de shellcheck que no coincide sigue frenando
+// el paso
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
   '        if: matrix.part == \'checks\' || startsWith(matrix.part, \'suites-\')',
@@ -276,19 +277,7 @@ const SHELL_TOOLS_STEP = [
   '            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
   '          fi',
   '          HUELLA_BASH32=sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643',
-  '          bajar_bash32() {',
-  '            local imagen="$1"',
-  '            if ! docker image inspect "${imagen}" > /dev/null 2>&1; then',
-  '              for intento in 1 2 3; do',
-  '                docker pull "${imagen}" && break',
-  '                if [ "${intento}" = 3 ]; then echo "::warning::bash 3.2: ${imagen%%/*} no la dio en 3 intentos"; return 1; fi',
-  '                sleep $((intento * 10))',
-  '              done',
-  '            fi',
-  '            docker image inspect --format \'{{range .RepoDigests}}{{println .}}{{end}}\' "${imagen}" | grep -q "@${HUELLA_BASH32}\\$" || { echo "::warning::bash 3.2: lo de ${imagen%%/*} no tiene la huella ${HUELLA_BASH32}"; return 1; }',
-  '            echo "bash 3.2 de ${imagen}"',
-  '          }',
-  '          bajar_bash32 "public.ecr.aws/docker/library/bash:3.2@${HUELLA_BASH32}" || bajar_bash32 "mirror.gcr.io/library/bash:3.2@${HUELLA_BASH32}" || bajar_bash32 "docker.io/library/bash:3.2@${HUELLA_BASH32}" || faltan="${faltan:+${faltan} y }bash 3.2"',
+  '          bash scripts/ci/pull-pinned-image.sh "public.ecr.aws/docker/library/bash:3.2@${HUELLA_BASH32}" || faltan="${faltan:+${faltan} y }bash 3.2"',
   '          if [ -n "${faltan}" ]; then',
   '            echo "::warning::sin ${faltan} en esta parte: ninguna fuente lo dio. La parte corre igual; lo que lo usa no se mide y termina en rojo con su nombre (los casos de shell-check en las suites, el paso shell en checks)"',
   '            printf \'### Sin %s en esta parte\\n\\nNinguna fuente lo dio (los avisos de arriba dicen cuál falló). La parte corre igual, pero lo que lo usa no se mide y termina en rojo con su nombre: en las suites, los casos «no medido» de `scripts/tests/shell-check.test.js`; en `checks`, el paso shell de public-ci.sh («no pude correr»). Volvé a correr la parte cuando las fuentes contesten.\\n\' "${faltan}" >> "${GITHUB_STEP_SUMMARY}"',
