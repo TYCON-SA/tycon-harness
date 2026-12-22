@@ -13,6 +13,7 @@
  *   W5 la prueba de un archivo de la lista pasa aunque la raíz del repo venga con `d:`
  *   W6 la carpeta personal se reconoce con cualquiera de las dos letras
  *   W7 ampliar la lista: la nueva con `D:` contiene la firmada con `d:`; un archivo que falta, falta
+ *   W8 cada entrada se escribe con `/`: la de la carpeta, la de más arriba, la de un repo hermano y la del texto del riesgo
  *
  * Se ejercita en cualquier sistema: la biblioteca se carga con las rutas de Windows (`path.win32`) y un disco simulado
  * que, como `realpathSync` en Windows, devuelve la letra tal como vino.
@@ -130,4 +131,19 @@ test('T-269 W7 ampliar la lista: la nueva con D: contiene la firmada con d:; un 
   assert.deepEqual(faltanEnLaNueva(firmada, ['D:\\workspace\\acme\\src\\a.ts']), [`${REPO}\\src\\b.ts`]);
   assert.deepEqual(faltanEnLaNueva(['/repo/a.ts'], ['/repo/a.ts']), [], 'en Mac y Linux, igual que antes');
   assert.deepEqual(faltanEnLaNueva(['/repo/A.ts'], ['/repo/a.ts']), ['/repo/A.ts'], 'fuera de la letra de unidad, las mayúsculas cuentan');
+});
+
+// 🔴 Falla con: escribir la entrada con la barra de `path.relative`: la lista sugerida, el resumen que lee quien firma y los
+// textos del riesgo decían `src\a.ts` en Windows y `src/a.ts` en la Mac, para la misma lista (T-2034)
+test('T-2034 W8 cada entrada de la lista se escribe con /, también en Windows', () => {
+  const L = listaDeWindows();
+  const { lista } = L.normalizar(['src\\a.ts', 'src/b.ts'], { cwd: REPO });
+  assert.deepEqual(lista.map((f) => L.relDeLaLista(f, REPO)), ['src/a.ts', 'src/b.ts']);
+  assert.equal(L.relDeLaLista('D:\\workspace\\acme\\docs\\x.md', `${REPO}\\src`), '../docs/x.md', 'la de más arriba');
+  assert.equal(L.relDeLaLista('E:\\otro\\c.ts', REPO), 'E:/otro/c.ts', 'la de otra unidad queda entera');
+  assert.equal(L.relDeLaLista('D:\\workspace\\B\\src\\z.ts', REPO, new Map([['D:\\workspace\\B', 'B']])), 'B/src/z.ts', 'la de un repo hermano');
+  const archivo = 'D:\\workspace\\acme\\src\\a.ts';
+  assert.equal(L.textoDelRiesgo({ regla: 'controles', archivo }, { cwd: REPO }), 'riesgo alto (regla: controles, src/a.ts)');
+  const comun = L.clasificarCarril({ lista: [archivo], datos: 'sin-cambio', cwd: REPO, riesgo: () => null, esBajo: () => false, delArnes: () => false });
+  assert.match(comun.motivo, /^src\/a\.ts es de un producto/);
 });
