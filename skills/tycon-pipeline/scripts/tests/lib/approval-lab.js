@@ -132,7 +132,8 @@ function laboratorio(t, { delicada = false } = {}) {
     const cmd = lab.comando(args);
     const freno = OW.decidir({ evento: { session_id: COORD, tool_use_id: `toolu_${k}`, hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', cwd: repo, tool_input: { command: cmd } },
       escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: home, ahora, clasificar: () => null, delegacion, huellaDeLaMaquina: () => ({ huella: HUELLA }) });
-    const r = freno.decision === 'allow' ? lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: ahora + 60000 } }) : null;
+    // el árbol del freno es de Mac: el del guion también, juzgado con sus reglas también en Windows
+    const r = freno.decision === 'allow' ? lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, cmd, 'darwin'), pid: 301, ahora: ahora + 60000, plataforma: 'darwin' } }) : null;
     return { freno, r };
   };
   /** El «aprobado» que tipea el dueño en la pestaña de ses-coord, después de que el agente le mostró `dijo`. */

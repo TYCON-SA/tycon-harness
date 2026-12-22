@@ -536,3 +536,74 @@ test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que 
     ['az repos pr create --source-branch a --target-branch main --title t', 'frena'], ['npm test', 'frena'], ['rm -rf /', 'frena']]);
   assert.strictEqual(k.same, 1);
 });
+
+test('T23 Replay_GoneCopy_LiveFolderOrUnmeasured — una copia borrada se pregunta en la misma carpeta del repo vivo; sin una, no se mide', (t) => {
+  const h = home(t);
+  const repo = path.join(h, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  const gone = path.join(repo, '.claude', 'worktrees', 'borrada');
+  const other = path.join(repo, '.claude', 'worktrees', 'otra');
+  // una copia viva con otra copia adentro, ya borrada
+  const inner = path.join(repo, '.claude', 'worktrees', 'viva');
+  fs.mkdirSync(path.join(inner, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(inner, 'sub2'));
+  fs.mkdirSync(path.join(h, 'afuera'));
+  fs.mkdirSync(path.join(h, 'sin-repo'));
+  const entry = (command, cwd, count = 1) => ({ command, cwd, count, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' });
+  const linked = process.platform !== 'win32';
+  if (linked) fs.symlinkSync(path.join(h, 'afuera'), path.join(repo, 'enlace'), 'dir');
+  const file = corpus(h, [
+    entry('ls sub-de-la-copia', path.join(gone, 'sub'), 2),
+    { command: 'ls sin-carpeta', count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' },
+    // una copia borrada dentro de otra copia borrada: la subcarpeta del repo
+    entry('ls dos-copias-borradas', path.join(gone, '.claude', 'worktrees', 'b', 'sub')),
+    ...(linked ? [entry('ls enlace-hacia-afuera', path.join(gone, 'enlace'))] : []),
+    entry('ls raiz-de-la-copia', gone),
+    entry('ls carpeta-que-no-esta', path.join(gone, 'no-esta')),
+    entry('ls fuera-de-un-repo', path.join(h, 'no-existe', 'x')),
+    entry('ls viva', h),
+    entry('ls sub-de-la-copia', path.join(other, 'sub'), 3),
+    entry('ls copia-dentro-de-otra', path.join(inner, '.claude', 'worktrees', 'borrada', 'sub2')),
+    entry('ls se-sale-del-repo', [path.join(repo, '.claude', 'worktrees', 'x'), '..', 'afuera'].join(path.sep)),
+    entry('ls repo-sin-git', path.join(h, 'sin-repo', '.claude', 'worktrees', 'c')),
+  ]);
+  const asked = path.join(h, 'asked.txt');
+  const mod = writeModule(h, 'anota.js', `const fs = require('fs');
+module.exports = { decide(command, { cwd }) { fs.appendFileSync(${JSON.stringify(asked)}, command + '\\t' + cwd + '\\n'); return 'pasa'; } };\n`);
+  const r = run(h, ['--corpus', file, '--old', mod, '--new', mod, '--json']);
+  assert.strictEqual(r.status, 1, `con comandos sin medir no sale verde: ${r.err}`);
+  const j = JSON.parse(r.out);
+  assert.strictEqual(j.same, 6, 'dos copias borradas con el mismo comando en la misma carpeta son uno solo');
+  assert.deepStrictEqual((j.unmeasured || []).map((x) => x.command).sort(),
+    ['ls carpeta-que-no-esta', ...(linked ? ['ls enlace-hacia-afuera'] : []), 'ls fuera-de-un-repo', 'ls repo-sin-git', 'ls se-sale-del-repo']);
+  assert.strictEqual(j.moved, 5);
+  const lines = fs.readFileSync(asked, 'utf8').trim().split('\n');
+  assert.strictEqual(lines.length, 12, 'cada comando, una vez a cada freno');
+  assert.deepStrictEqual([...new Set(lines)].sort(), [`ls raiz-de-la-copia\t${repo}`, `ls sub-de-la-copia\t${path.join(repo, 'sub')}`, `ls viva\t${h}`,
+    `ls copia-dentro-de-otra\t${path.join(inner, 'sub2')}`, `ls dos-copias-borradas\t${path.join(repo, 'sub')}`, 'ls sin-carpeta\t'].sort(),
+    'cada comando se preguntó en su carpeta viva; los que no se pueden llevar no se preguntaron');
+  const txt = run(h, ['--corpus', file, '--old', mod, '--new', mod]);
+  assert.match(txt.out, new RegExp(`No medidos \\(su carpeta ya no existe[^)]*\\): ${linked ? 5 : 4}`));
+  assert.match(txt.out, /Llevados a la misma carpeta del repo vivo: 5/);
+
+  // los pedidos de las copias juntadas se suman: con una diferencia se ven
+  const frena = writeModule(h, 'frena-sub.js', "module.exports = { decide(c) { return /sub-de-la-copia/.test(c) ? 'frena' : 'pasa'; } };\n");
+  const d = JSON.parse(run(h, ['--corpus', file, '--old', mod, '--new', frena, '--json']).out);
+  assert.deepStrictEqual(d.stricter.map((x) => [x.command, x.count]), [['ls sub-de-la-copia', 5]]);
+});
+
+test('T24 Replay_HookMode_FolderGoneBeforeAsking_Undecided — si la carpeta desaparece antes de preguntarle al guion del freno, queda sin decidir', (t) => {
+  const h = home(t);
+  const place = path.join(h, 'se-va');
+  fs.mkdirSync(place);
+  const file = corpus(h, [{ command: 'ls', cwd: place, count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' }]);
+  // el de hoy borra la carpeta al contestar; el nuevo, el guion de los frenos, ya no la encuentra
+  const borra = writeModule(h, 'borra.js', `const fs = require('fs');
+module.exports = { decide(command, { cwd }) { fs.rmSync(cwd, { recursive: true, force: true }); return 'pasa'; } };\n`);
+  const r = run(h, ['--corpus', file, '--old', borra, '--new', `group:${ROOT}`, '--json']);
+  assert.strictEqual(r.status, 1, r.err);
+  const j = JSON.parse(r.out);
+  assert.strictEqual(j.same, 0);
+  assert.deepStrictEqual(j.failed.map((x) => [x.command, x.new.verdict, x.new.problem]), [['ls', 'no-pude', 'su carpeta ya no existe']]);
+});

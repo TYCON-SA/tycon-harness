@@ -2759,6 +2759,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1963: una carpeta en lugar del registro o de la conversación se avisa como que no se pudo leer, también donde la carpeta se abre sin error (Windows, simulado en la Mac)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/registry-folder.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.293: los renglones de una corrida (uno por paso y el final), lo que imprimen complete-step y clear, el pedido por marker.js pr y el aviso del cierre contra un Telegram falso.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-lines.test.js",
@@ -7022,9 +7028,27 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 3 (T32 a T35): la llave update.skills_source. En un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, no se mueve cuando no puede pasar (y nombra la causa), y una punta sin skills/tycon-pipeline nunca se aplica. Tarda unos 143 s.",
+      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK, ARGS, POP y PARTIAL. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
       "raiz": "arnes",
-      "ruta": "tests/harness-repoint.test.sh",
+      "ruta": "tests/harness-repoint.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p4.test.sh",
       "requiere": []
     },
     {
@@ -7735,6 +7759,12 @@
       "__nota": "T-1010: la segunda tanda de lecturas falsas del lector común de comandos (scripts/lib/shell-parse.js, leerComando) — la carpeta tras un cd que puede no haber corrido (`;`, salto, `||`, `&`, un bucle, pushd, CDPATH, el cd que lanza otro programa), las palabras escritas de `time -p`, el valor de `env 'A=1'`, el heredoc que cierra con la marca exacta, la tubería a un `((` que no es cuenta, psql detrás de docker, compose, gosu, su-exec, winpty y rlwrap, xcrun y op run, y el código de un intérprete que llega por la entrada o por un archivo escrito. Sólo lee texto.",
       "raiz": "arnes",
       "ruta": "tests/command-reader-t1010.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-2043: las rutas de Windows en el lector común de comandos (scripts/lib/shell-parse.js, leerComando con la plataforma `win32` por parámetro) — la carpeta tras un cd sobre una carpeta con unidad, `..` que no saca la unidad, la casa con unidad, la ruta con unidad como absoluta, la forma de Git Bash como en las otras plataformas, y lo escrito con una forma y corrido o leído con otra que se sigue emparejando. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/command-reader-windows-paths.test.js",
       "requiere": []
     },
     {

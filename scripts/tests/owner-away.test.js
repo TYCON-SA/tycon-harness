@@ -660,3 +660,64 @@ test('T-1835b OwnerAway_TextoAjenoEnTurno_NoPoneLaMarca @t-1835 — otra sesión
     message: { role: 'user', content: [{ type: 'text', text: F }, { type: 'text', text: '<browser_instruction>x</browser_instruction>' }] } }]);
   assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: F, ahora: T0, verificar: (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion: 'ses-propio', frase, ahora: T0 }) }).codigo, 0);
 });
+
+// La app de escritorio: `claude-desktop · sdk · human`, con el turno humano escrito (medido en 2.1.353)
+const DESDE_LA_APP = { origin: { kind: 'human' }, entrypoint: 'claude-desktop', promptSource: 'sdk', turnOrigin: 'human' };
+
+test('T-2065 OwnerAway_FraseEscritaEnLaAppDeEscritorio_PoneLaMarca @t-2065 — con el turno de la persona; sin esa marca, no', (t) => {
+  const L = lab(t);
+  const sesion = 'ses-escritorio';
+  const { turnOrigin, ...sinTurno } = DESDE_LA_APP;
+  assert.strictEqual(turnOrigin, 'human');
+  transcripcionDe(L.home, sesion, [
+    { texto: 'me voy, seguí en autónomo', min: 5, como: DESDE_LA_APP },
+    { texto: 'hasta luego', min: 3, como: sinTurno },
+  ]);
+  const verificar = (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 });
+  assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy', ahora: T0, verificar }).codigo, 0);
+  OA.clear({ estado: L.estado, motivo: 'prueba', ahora: T0 });
+  const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'hasta luego', ahora: T0, verificar });
+  assert.strictEqual(r.codigo, 2, 'sin la marca del turno');
+  assert.ok(!OA.get({ estado: L.estado, ahora: T0 }).mark);
+});
+
+test('T-2066 OwnerAway_EncargoDeUnaSesionDeFondo_NoEsUnaFraseDeLaPersona @t-2066 — otro mensaje suyo en la misma sesión sí', (t) => {
+  const L = lab(t);
+  const sesion = 'ses-de-fondo';
+  const deFondo = { ...TIPEADO, turnOrigin: 'human', sessionKind: 'bg' };
+  transcripcionDe(L.home, sesion, [
+    { texto: 'revisá los pedidos y después seguí sola', min: 10, como: deFondo },
+    { texto: 'me voy a dormir', min: 2, como: deFondo },
+  ]);
+  const verificar = (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 });
+  const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'seguí sola', ahora: T0, verificar });
+  assert.strictEqual(r.codigo, 2, 'el encargo');
+  assert.match(r.motivo, /tipeado por la persona/);
+  assert.ok(!OA.get({ estado: L.estado, ahora: T0 }).mark);
+  assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy a dormir', ahora: T0, verificar }).codigo, 0);
+  // un encargo que no se lee como de la persona (cita una etiqueta) sigue siendo el encargo: el mensaje que viene después cuenta
+  const E = lab(t);
+  transcripcionDe(E.home, 'ses-encargo-citado', [
+    { texto: 'revisá el aviso <task-notification> de anoche', min: 10, como: deFondo },
+    { texto: 'me voy a dormir', min: 2, como: deFondo },
+  ]);
+  const verificarCitado = (frase) => AP.fraseTipeadaReciente({ casa: E.home, sesion: 'ses-encargo-citado', frase, ahora: T0 });
+  assert.strictEqual(OA.set({ estado: E.estado, quien: 'coordinadora', frase: 'me voy a dormir', ahora: T0, verificar: verificarCitado }).codigo, 0);
+  // en una sesión que no es de fondo, el primer mensaje cuenta como siempre
+  const M = lab(t);
+  transcripcionDe(M.home, 'ses-comun', [{ texto: 'revisá los pedidos y después seguí sola', min: 10, como: TIPEADO }]);
+  const verificarComun = (frase) => AP.fraseTipeadaReciente({ casa: M.home, sesion: 'ses-comun', frase, ahora: T0 });
+  assert.strictEqual(OA.set({ estado: M.estado, quien: 'coordinadora', frase: 'seguí sola', ahora: T0, verificar: verificarComun }).codigo, 0);
+});
+
+test('T-2065 Presencia_MensajeDeLaAppDeEscritorio_CuentaConElTurnoDeLaPersona @t-2065', (t) => {
+  const L = lab(t);
+  const OP = require(path.join(RAIZ, 'scripts', 'lib', 'owner-presence.js'));
+  const { turnOrigin, ...sinTurno } = DESDE_LA_APP;
+  assert.strictEqual(turnOrigin, 'human');
+  transcripcionDe(L.home, 'ses-presencia', [{ texto: 'sigo yo', min: 1, como: DESDE_LA_APP }, { texto: 'otra cosa', min: 1, como: sinTurno }]);
+  const conv = path.join(L.home, '.claude', 'projects', '-repo', 'ses-presencia.jsonl');
+  const desde = T0 - 60000;
+  assert.strictEqual(OP.mensajeDeLaPersona({ transcript: conv, huella: OP.sha('sigo yo'), desde }), 'si');
+  assert.strictEqual(OP.mensajeDeLaPersona({ transcript: conv, huella: OP.sha('otra cosa'), desde }), 'no');
+});
