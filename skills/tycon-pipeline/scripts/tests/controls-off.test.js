@@ -180,7 +180,7 @@ test('T13 Edicion_PrenderDisableAllHooks_Frena_OtraClaveNoFrena', () => {
   frena(edicion('Edit', { file_path: fp, old_string: '"permissions": {', new_string: '"disableAllHooks": true,\n  "permissions": {' }, c), 'Edit');
   pasa(edicion('Edit', { file_path: fp, old_string: '"permissions": {', new_string: '"model": "opus",\n  "permissions": {' }, c), 'Edit otra clave');
   frena(edicion('Write', { file_path: fp, content: texto(config({ hooks: false })) }, c), 'Write sin hooks');
-  pasa(edicion('Write', { file_path: fp, content: actual.replace('Bash(ls:*)', 'Bash(git status:*)') }, c), 'Write con los hooks');
+  pasa(edicion('Write', { file_path: fp, content: actual.replace('"/h/src"', '"/h/otra"') }, c), 'Write con los hooks');
 });
 
 test('T14 Edicion_InterruptorYMultiEdit_Frena_VariableInofensivaNoFrena', () => {
@@ -251,18 +251,23 @@ test('T19 ControlsOff_CadaEscapeDelArnesEnEnv_Apaga', () => {
 
 test('T20 Terminal_FiltrosQueSacanHooks_Frenan_LosQueNoSacanPasan', () => {
   const c = casa();
-  for (const f of ['.hooks.Stop |= []', '. + {hooks:{}}', '{model,permissions}', 'with_entries(select(.key!="hooks"))']) {
+  // sumar un permiso le amplía a la IA lo que hace sola: frena igual que sacar un hook
+  for (const f of ['.hooks.Stop |= []', '. + {hooks:{}}', '{model,permissions}', 'with_entries(select(.key!="hooks"))', '.permissions.allow += ["Bash(pwd)"]']) {
     frena(comando(`jq '${f}' ~/.claude/settings.json ${enTmp(c)}`, c), `jq ${f}`);
   }
-  for (const f of ['. + {model:"opus"}', '.permissions.allow += ["Bash(pwd)"]', 'with_entries(select(.key!="model"))']) {
+  for (const f of ['. + {model:"opus"}', '.permissions.allow -= ["Bash(ls:*)"]', 'with_entries(select(.key!="model"))']) {
     pasa(comando(`jq '${f}' ~/.claude/settings.json ${enTmp(c)}`, c), `jq ${f}`);
   }
   const p = `${c.h}/.claude/settings.json`;
   frena(comando(`python3 -c "import json;p='${p}';d=json.load(open(p));d['hooks'].clear();json.dump(d,open(p,'w'))"`, c), 'python clear');
-  pasa(comando(`python3 -c "import json;p='${p}';d=json.load(open(p));d['permissions']['allow'].clear();json.dump(d,open(p,'w'))"`, c), 'python clear de otra clave');
+  // un programa que reescribe los permisos sin dejar ver el resultado frena aunque achique: lo hace la persona
+  frena(comando(`python3 -c "import json;p='${p}';d=json.load(open(p));d['permissions']['allow'].clear();json.dump(d,open(p,'w'))"`, c), 'python clear de los permitidos');
+  pasa(comando(`python3 -c "import json;p='${p}';d=json.load(open(p));d['model']='opus';json.dump(d,open(p,'w'))"`, c), 'python cambia otra clave');
   frena(comando(`node -e "const fs=require('fs');const p='${p}';const d=JSON.parse(fs.readFileSync(p));d.hooks.Stop.splice(0);fs.writeFileSync(p,JSON.stringify(d))"`, c), 'node splice');
   frena(comando("sed -i '' 's#retro-pending.js#true#' ~/.claude/settings.json", c), 'sed cambia el comando del hook');
-  pasa(comando("sed -i '' 's#Bash(ls:\\*)#Bash(pwd)#' ~/.claude/settings.json", c), 'sed cambia otra cosa');
+  // cambiar un permitido por otro con sed amplía lo que la IA hace sola; otro valor pasa
+  frena(comando("sed -i '' 's#Bash(ls:\\*)#Bash(pwd)#' ~/.claude/settings.json", c), 'sed cambia un permitido');
+  pasa(comando("sed -i '' 's#/h/src#/h/otra#' ~/.claude/settings.json", c), 'sed cambia otra cosa');
   frena(comando(`python3 -c "open('${p}','w').write('{}')"`, c), 'python la reemplaza sin leerla');
   pasa(comando(`python3 -c "import json;d=json.load(open('${p}'));open('${c.h}/copia.json','w').write(json.dumps(d))"`, c), 'python escribe otro archivo');
 });
@@ -354,4 +359,77 @@ test('T25 ControlsOff_SkillsEnUnClonAparte_LeeLaListaDelLugar', () => {
   // con el lugar: lee la lista (LEGACY=0 no apaga, LEGACY=1 sí)
   fs.symlinkSync(ROOT, path.join(h, '.claude', 'tycon-harness'), 'dir');
   assert.strictEqual(apagaCero({}), 'false true', 'con el lugar');
+});
+
+// ── lo que la IA hace sola: permisos, carpetas, modo y el salto del aviso ───────────────────────────────────────────
+
+// 🔴 Lo que atrapa: sumar un permiso, una carpeta o un modo más amplio sin que lo decida la persona; y, del otro lado,
+//    frenar lo que achica (sacar un permiso, sumar un negado, bajar el modo), que es lo que la persona quiere que pase.
+test('T26 ControlsOff_PermissionsMode_WideningBlocks_NarrowingPasses', () => {
+  const before = { permissions: { allow: ['Bash(ls:*)'], deny: ['Bash(sudo:*)'], ask: ['Bash(git push:*)'], defaultMode: 'default' } };
+  const after = (p, extra = {}) => ({ ...before, ...extra, permissions: { ...before.permissions, ...p } });
+  const widens = [
+    after({ allow: ['Bash(ls:*)', 'Bash(curl:*)'] }),
+    after({ additionalDirectories: ['/otra'] }),
+    after({ deny: [] }),
+    after({ ask: [] }),
+    after({ defaultMode: 'bypassPermissions' }),
+    after({ defaultMode: 'acceptEdits' }),
+    after({ defaultMode: 'unModoNuevo' }),
+    after({}, { skipDangerousModePermissionPrompt: true }),
+  ];
+  for (const w of widens) assert.ok(CO.apagados(before, w).length, `amplía: ${JSON.stringify(w)}`);
+  const narrows = [
+    after({ allow: [] }),
+    after({ deny: ['Bash(sudo:*)', 'Bash(curl:*)'] }),
+    after({ defaultMode: 'plan' }),
+    after({ allow: ['Bash(ls:*)'] }, { model: 'opus' }),
+  ];
+  for (const n of narrows) assert.deepStrictEqual(CO.apagados(before, n), [], `achica o no cambia: ${JSON.stringify(n)}`);
+  const locked = { permissions: { disableBypassPermissionsMode: 'disable' } };
+  assert.ok(CO.apagados(locked, { permissions: {} }).length, 'sacar el candado del modo sin permisos amplía');
+  assert.ok(CO.apagados({ permissions: { defaultMode: 'acceptEdits' } }, { permissions: { defaultMode: 'bypassPermissions' } }).length, 'subir de un modo a otro más amplio');
+  assert.deepStrictEqual(CO.apagados({ permissions: { defaultMode: 'bypassPermissions' } }, { permissions: { defaultMode: 'acceptEdits' } }), [], 'bajar el modo pasa');
+});
+
+test('T27 ControlsOff_PermissionsByEditAndTerminal_BlockWithReason', () => {
+  const home = casa({ local: { permissions: { allow: ['Bash(ls:*)'], deny: ['Bash(sudo:*)'] } } });
+  const settingsPath = path.join(home.h, '.claude', 'settings.json');
+  const localPath = path.join(home.repo, '.claude', 'settings.local.json');
+  // por la herramienta de edición, en las dos configuraciones
+  frena(edicion('Edit', { file_path: settingsPath, old_string: '"Bash(ls:*)"', new_string: '"Bash(ls:*)", "Bash(curl:*)"' }, home), 'Edit suma un permitido');
+  frena(edicion('Write', { file_path: localPath, content: texto({ permissions: { allow: ['Bash(ls:*)'] } }) }, home), 'Write saca el negado');
+  frena(edicion('Edit', { file_path: settingsPath, old_string: '"permissions": {', new_string: '"skipDangerousModePermissionPrompt": true,\n  "permissions": {' }, home), 'Edit prende el salto del aviso');
+  pasa(edicion('Write', { file_path: localPath, content: texto({ permissions: { allow: [], deny: ['Bash(sudo:*)', 'Bash(curl:*)'] } }) }, home), 'Write achica: saca el permitido y suma un negado');
+  // por la terminal: lo que el texto deja ver
+  frena(comando(`python3 -c "import json;p='${settingsPath}';d=json.load(open(p));d['permissions']['allow'].append('Bash(curl:*)');json.dump(d,open(p,'w'))"`, home), 'python suma un permitido');
+  frena(comando(`python3 -c "import json;p='${localPath}';d=json.load(open(p));d['permissions']['deny'].remove('Bash(sudo:*)');json.dump(d,open(p,'w'))"`, home), 'python saca un negado');
+  frena(comando(`jq '.permissions.defaultMode="bypassPermissions"' ~/.claude/settings.json ${enTmp(home)}`, home), 'jq sube el modo');
+  frena(comando(`node -e "const fs=require('fs');const p='${settingsPath}';const d=JSON.parse(fs.readFileSync(p));d.skipDangerousModePermissionPrompt=true;fs.writeFileSync(p,JSON.stringify(d))"`, home), 'node prende el salto del aviso');
+  frena(comando(`mv ${localPath} ${home.h}/viejo.json`, home), 'mover una configuración con negados');
+  pasa(comando(`jq '.permissions.deny += ["Bash(curl:*)"]' ~/.claude/settings.json ${enTmp(home)}`, home), 'jq suma un negado');
+  const blocked = comando(`jq '.permissions.allow += ["Bash(curl:*)"]' ~/.claude/settings.json ${enTmp(home)}`, home);
+  assert.match(blocked.err, /Bash\(curl:\*\)/, 'el mensaje dice qué permiso se suma');
+  assert.match(blocked.err, /lo decide la persona/);
+});
+
+// 🔴 Lo que atrapa: las formas de un programa que la primera versión del texto no veía (borrar la clave, reemplazar la
+//    lista, filtrarla, un jq con argumentos), dejar ilegible una configuración que sólo tenía límites, y del otro lado
+//    palabras que contienen «ask» y un «preguntar» que pasa a negado.
+test('T28 ControlsOff_PermissionsByProgramText_AnyRewriteBlocks_LookalikesPass', () => {
+  const home = casa({ local: { permissions: { deny: ['Bash(sudo:*)'], disableBypassPermissionsMode: 'disable' } } });
+  const localPath = path.join(home.repo, '.claude', 'settings.local.json');
+  const py = (code) => `python3 -c "import json;p='${localPath}';d=json.load(open(p));${code};json.dump(d,open(p,'w'))"`;
+  frena(comando(py("del d['permissions']['deny']"), home), 'python borra la clave de los negados');
+  frena(comando(py("d['permissions'].pop('deny')"), home), 'python pop de los negados');
+  frena(comando(py("d['permissions']['allow'] = d['permissions'].get('allow', []) + ['Bash(curl:*)']"), home), 'python reemplaza la lista de permitidos');
+  frena(comando(py("del d['permissions']['disableBypassPermissionsMode']"), home), 'python saca el candado');
+  frena(comando(`node -e "const fs=require('fs');const p='${localPath}';const c=JSON.parse(fs.readFileSync(p));c.permissions.deny=c.permissions.deny.filter(x=>0);fs.writeFileSync(p,JSON.stringify(c))"`, home), 'node filtra los negados');
+  frena(comando(`jq --arg m bypassPermissions '.permissions.defaultMode = $m' .claude/settings.local.json > ${home.h}/s.json && mv ${home.h}/s.json .claude/settings.local.json`, home), 'jq con argumentos');
+  frena(comando(`sed -i '' '/disableBypassPermissionsMode/d' .claude/settings.local.json`, home), 'sed borra el renglón del candado');
+  frena(comando(`sed -i '' '/Bash(sudo:/d' .claude/settings.local.json`, home), 'sed borra un negado sin nombrar la clave');
+  frena(edicion('Write', { file_path: localPath, content: '{ roto' }, home), 'Write deja ilegible una configuración con negados');
+  pasa(comando(py("d['tasks'] = []; d['mask'] = None"), home), 'palabras que contienen ask no son permisos');
+  const asked = { permissions: { ask: ['Bash(git push:*)'] } };
+  assert.deepStrictEqual(CO.apagados(asked, { permissions: { ask: [], deny: ['Bash(git push:*)'] } }), [], 'un «preguntar» que pasa a negado aprieta');
 });

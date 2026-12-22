@@ -1,7 +1,0 @@
-{
-  "scenario": "suites",
-  "step": "suite:bash-write-own-tree-git.test.js",
-  "task": "T-1084",
-  "why": "la prueba usa algo que Windows no tiene (nombres con caracteres prohibidos, chmod, pids, zsh)",
-  "match": "^\\S+ \\(exit \\d+\\)"
-}

@@ -51,6 +51,10 @@ const { casaDeLaCuenta } = require('./real-home.js');
 
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
+// el recurso administrativo de un equipo (`\\equipo\c$\…`, en cualquier escritura): la regla común lo lee como la unidad de
+// esta máquina, y puede ser otro equipo. Donde una ruta igual gasta un click, no se compara
+const deOtroEquipo = (w) => rutas().remoteAsLocal(w);
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 // quién firma, la suspensión, la delegación y la firma de trámite se le preguntan al lugar único (rule-places.json)
 const WS = () => require('./who-signs.js');
@@ -530,18 +534,22 @@ function consolaDeWindows(m, yo, casa) {
 }
 
 /**
- * Una ruta como la ve Windows: Git Bash le pasa a un programa `/c/x` como `C:/x`, y la casa de `~/` ya sale así. Sin
- * distinguir mayúsculas. Sólo para comparar.
+ * Una ruta como la ve Windows, con la regla común (`pathKey`): Git Bash le pasa a un programa `/c/x` como `C:/x`, y la
+ * casa de `~/` ya sale así. Sin distinguir mayúsculas. Sólo para comparar; null para el recurso administrativo.
  */
 function rutaDeWindows(w) {
-  const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(w));
-  return path.win32.normalize(m ? `${m[1]}:${m[2] || '/'}` : String(w)).toLowerCase();
+  return deOtroEquipo(w) ? null : rutas().pathKey(String(w), 'win32');
 }
 
 function mismaRutaDeWindows(a, b, casa) {
   const conCasa = (w) => (String(w).startsWith('~/') ? path.win32.join(casa, String(w).slice(2)) : String(w));
-  const real = (w) => { const r = rutaDeWindows(conCasa(w)); try { return rutaDeWindows(fs.realpathSync(r)); } catch (_) { return r; } };
-  return real(a) === real(b);
+  const real = (w) => {
+    const r = rutaDeWindows(conCasa(w));
+    if (r === null) return null;
+    try { return rutaDeWindows(fs.realpathSync(r)); } catch (_) { return r; }
+  };
+  const x = real(a);
+  return x !== null && x === real(b);
 }
 
 function porPid(arbol) { return new Map(arbol.map((p) => [p.pid, p])); }
@@ -671,7 +679,7 @@ function controlEnLaOtraForma(palabras, { casa, raices, existe } = {}) {
   try { otro = controlInstalado(a, { casa, raices, existe }).guion; } catch (_) { otro = null; }
   const escrito = String(palabras[0]);
   if (!otro) otro = `${escrito.slice(0, escrito.length - de.length)}${a}`;
-  otro = otro.replace(/\\/g, '/');
+  otro = rutas().slashPath(otro);
   // `~/` queda fuera de las comillas: entre comillas la consola no la expande
   const citado = otro.startsWith('~/') ? `~/${rutaParaLaConsola(otro.slice(2))}` : rutaParaLaConsola(otro);
   return [aNode ? 'node' : 'bash', citado, ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
@@ -697,16 +705,15 @@ function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = proces
   let ruta = String(palabras[0]);
   if (/^~(?=[\\/]|$)/.test(ruta)) ruta = (casa || os.homedir()) + ruta.slice(1);
   if (plataforma === 'win32') {
-    ruta = ruta.replace(/\\/g, '/');
-    const gitBash = /^\/([A-Za-z])(\/|$)/.exec(ruta);
-    if (gitBash) ruta = `${gitBash[1].toUpperCase()}:/${ruta.slice(3)}`;
+    // `/c/x`, `C:\x` y `C:/x` quedan `C:/x`
+    ruta = rutas().slashPath(ruta, 'win32');
   }
   // con las reglas de ruta de Windows aunque el freno corra en otra (las pruebas, la CI): `C:/…` es absoluta
   const p = plataforma === 'win32' ? path.win32 : path;
   const absoluta = p.isAbsolute(ruta) ? ruta : p.resolve(cwd || process.cwd(), ruta);
   // la ruta real resuelve los enlaces; una de Windows leída desde otro sistema se compara tal cual (minúsculas y barras)
-  if (it.inside(instalados, plataforma === 'win32' ? absoluta.replace(/\\/g, '/') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
-  const repetir = [porNode ? 'node' : 'bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+  if (it.inside(instalados, plataforma === 'win32' ? rutas().slashPath(absoluta, 'win32') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
+  const repetir = [porNode ? 'node' : 'bash', rutaParaLaConsola(rutas().slashPath(conGuion)), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
   return `la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (${una(String(palabras[0]), 200)}): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: ${una(repetir, 900)}`;
 }
 
@@ -2251,6 +2258,11 @@ const PLAZO_DEL_PRECHEQUEO_MS = 12000;
 // no se corre: la ventana se abre como siempre, la firma la sigue dando el dueño y el guion comprueba todo al firmar.
 const MARGEN_DEL_FRENO_MS = 3000;
 const MINIMO_DEL_CHEQUEO_MS = 1000;
+// Sin una persona mirando (la firma automática y el desvío a la coordinadora) no hay ventana que esperar: el chequeo usa
+// todo lo que le queda al freno, hasta este techo. Con los 12 s de la ventana, con la máquina cargada el chequeo del
+// camino corto no terminaba, y sin él la firma no se desviaba ni se anotaba en la lista (T-1905, lo midió MB-T1700: tres
+// intentos seguidos con carga 12 a 21)
+const PLAZO_SIN_PERSONA_MS = 45000;
 
 /** Lo que le queda al freno de seguridad antes de que lo corte su reloj, en ms; null si no lo consulta el freno. */
 function quedaAlFreno(env, ahora = Date.now()) {
@@ -2275,9 +2287,13 @@ function sinTiempoParaFirmar(queda, ids, env) {
   return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, ${subir}abrí una sesión nueva: una conversación larga hace más lenta la confirmación.` };
 }
 
-/** El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. */
-function plazoDelChequeo(firma, env, ahora = Date.now()) {
-  const propio = PLAZO_DEL_CHEQUEO[firma] || PLAZO_DEL_PRECHEQUEO_MS;
+/**
+ * El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. Con
+ * `sinPersona` (nadie mira una ventana), al menos `PLAZO_SIN_PERSONA_MS`: lo que le quede al freno.
+ */
+function plazoDelChequeo(firma, env, ahora = Date.now(), { sinPersona = false } = {}) {
+  const suyo = PLAZO_DEL_CHEQUEO[firma] || PLAZO_DEL_PRECHEQUEO_MS;
+  const propio = sinPersona ? Math.max(suyo, PLAZO_SIN_PERSONA_MS) : suyo;
   env = env || process.env;
   const tope = String(env.TYCON_SAFETY_DEADLINE_S || '');
   if (!/^[1-9][0-9]{8,11}$/.test(tope)) return propio;
@@ -2293,14 +2309,14 @@ function plazoDelChequeo(firma, env, ahora = Date.now()) {
  * que null, pero la firma automática y el desvío a la coordinadora, que no tienen a una persona mirando, no siguen sin
  * él: la firma va a la ventana y la da el dueño.
  */
-function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = null }) {
+function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = null, sinPersona = false }) {
   // el de los controles de la base vive en scripts/ci, y es de la consola o, por su entrada, de node; los demás, al lado
   // del pipeline y de node
   const nombre = base(palabras[0]);
   const etapa = require('./owner-approvals.js').anotarEtapa;
   const deControl = esGuionDeControl(palabras[0]);
   const [programa, guion] = deControl ? lanzadorDeControl(palabras) : [process.execPath, path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', nombre)];
-  const plazo = plazoDelChequeo(firma, env);
+  const plazo = plazoDelChequeo(firma, env, Date.now(), { sinPersona });
   if (!plazo) return { sinRespuesta: 'no quedó tiempo para el chequeo del guion antes de que corte el freno' };
   // la firma de controles por rango lleva la lista de esta decisión; sin ella, vacía (nunca la que traiga el ambiente)
   const l = listaDeLaDecision(palabras, cwd);
@@ -2992,14 +3008,15 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
   try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
   const vigentes = [];
   if (!sesion) return { dir, vigentes };
-  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas
+  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas (la regla común);
+  // el recurso administrativo de un equipo no es ninguna carpeta de acá
   const real = (c) => {
-    let w = String(c);
-    const bash = enWindows ? /^\/([A-Za-z])(\/.*)?$/.exec(w) : null;
-    if (bash) w = `${bash[1]}:${bash[2] || '/'}`;
+    if (!enWindows) { try { return fs.realpathSync(String(c)); } catch (_) { return null; } }
+    if (deOtroEquipo(c)) return null;
+    const w = rutas().nativePath(String(c), 'win32');
     let r;
-    try { r = fs.realpathSync(w); } catch (_) { if (!enWindows) return null; r = path.win32.normalize(w); }
-    return enWindows ? path.win32.normalize(r).replace(/[\\/]+$/, '').toLowerCase() : r;
+    try { r = fs.realpathSync(w); } catch (_) { r = w; }
+    return rutas().pathKey(r, 'win32');
   };
   const aca = real(cwd);
   for (const f of archivos) {
@@ -3693,7 +3710,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };

@@ -886,6 +886,27 @@ test('ScreenFiles_MismaRutaEnDosRepos_SeRevisanLasDos @story-7.34 @ac-6 — (A) 
   assert.strictEqual(sinA.missing.length, 1, JSON.stringify(sinA));
 });
 
+// Caso (T-1860, 2.12 de un cliente): las pruebas de la historia (`Tablero.test.tsx`) terminan en .tsx y se tomaban por
+// pantallas: la capa 7 pedía nombrarlas en `screens:` y --ui-texts volcaba sus títulos de prueba como textos visibles.
+// 🔴 Falla con: una prueba o una historia de Storybook que sale como pantalla, o una pantalla de verdad que deja de salir.
+test('ScreenFiles_PruebasYStorybook_NoSonPantallas (T-1860)', () => {
+  const ui = require(path.join(SK, 'lib', 'ui-texts.js'));
+  const dir = fs.mkdtempSync(path.join(TMP, 'pruebas-no-pantallas-'));
+  const archivos = ['src/Tablero.tsx', 'src/Tablero.test.tsx', 'src/Ingreso.spec.jsx', 'src/Boton.stories.tsx', 'src/Lista.vue'];
+  for (const f of archivos) escribir(path.join(dir, f), 'export const X = () => <p>Hola</p>;\n');
+  const fm = `files_to_create:\n${archivos.map((f) => `  - ${f}`).join('\n')}\n`;
+  const r = ui.screenFiles(fm, '', [dir]);
+  assert.deepStrictEqual(r.found.map((s) => s.rel).sort(), ['src/Lista.vue', 'src/Tablero.tsx']);
+  assert.deepStrictEqual(r.missing, []);
+  assert.strictEqual(ui.isScreenFile('src/BarrasPorResultado.test.tsx'), false);
+  assert.strictEqual(ui.isScreenFile('src/BarrasPorResultado.tsx'), true);
+  // en cualquier lenguaje: Storybook en Svelte o Vue, pruebas de componentes de Cypress, y la carpeta __tests__
+  for (const f of ['src/Boton.stories.svelte', 'src/Boton.stories.vue', 'src/Tablero.cy.tsx', 'src/Lista.test.vue', 'src/__tests__/Tablero.tsx', 'src\\__tests__\\Tablero.tsx']) {
+    assert.strictEqual(ui.isScreenFile(f), false, f);
+  }
+  assert.strictEqual(ui.isScreenFile('src/Lista.vue'), true);
+});
+
 test('QaGuide_RepoPropioEntreParentesis_LeeElWorktree @story-7.34 @ac-6 — (<repo de la story>) x desde su worktree', () => {
   // 🔴 `(Specs) x` caería a la carpeta vecina `Specs`, que puede ser el checkout principal en otra rama.
   const lab = hermanos({ declarada: '(Specs) src/Propia.tsx' });
