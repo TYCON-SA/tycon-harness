@@ -2,6 +2,21 @@
 // growth-census.test.js — el censo del arnés (scripts/ci/growth-census.js): ningún contador pasa su techo, en el árbol
 // real; y el que cuenta sabe contar, en árboles de juguete con su propio git. Sin red.
 // stable-data: ninguna prueba depende del día; los commits del laboratorio usan una identidad de prueba.
+//
+// El censo lee todo el código versionado y unos archivos de datos: el camino corto elige esta suite al tocar cualquiera
+// (una prueba de abajo mira que alcance).
+// lane-covers: *.js lane-covers: */*.js lane-covers: */*/*.js lane-covers: */*/*/*.js lane-covers: */*/*/*/*.js
+// lane-covers: */*/*/*/*/*.js lane-covers: */*/*/*/*/*/*.js lane-covers: */*/*/*/*/*/*/*.js lane-covers: *.cjs
+// lane-covers: */*.cjs lane-covers: */*/*.cjs lane-covers: */*/*/*.cjs lane-covers: */*/*/*/*.cjs
+// lane-covers: */*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*/*.cjs lane-covers: *.mjs
+// lane-covers: */*.mjs lane-covers: */*/*.mjs lane-covers: */*/*/*.mjs lane-covers: */*/*/*/*.mjs
+// lane-covers: */*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*/*.mjs lane-covers: *.sh
+// lane-covers: */*.sh lane-covers: */*/*.sh lane-covers: */*/*/*.sh lane-covers: */*/*/*/*.sh
+// lane-covers: */*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*/*.sh lane-covers: *.ps1
+// lane-covers: */*.ps1 lane-covers: */*/*.ps1 lane-covers: */*/*/*.ps1 lane-covers: */*/*/*/*.ps1
+// lane-covers: */*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*/*.ps1
+// lane-covers: scripts/ci/growth-census.json lane-covers: scripts/ci/controls-from-base.json
+// lane-covers: scripts/setup/hooks-list.json lane-covers: scripts/lib/sensitive-paths.json
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -42,10 +57,35 @@ function lab(t, files = {}, ceilings = {}) {
 const run = (repo, ...args) => spawnSync(process.execPath, [SCRIPT, '--root', repo, ...args], { encoding: 'utf8' });
 const numbered = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}(${i});`).join('\n');
 
+let real = null;
+/** El censo del árbol real, contado una sola vez porque tarda segundos: `counts`, `ceilings` y las rutas que leyó. */
+function realCensus() {
+  if (real) return real;
+  const files = new Set();
+  const { readFileSync } = fs;
+  fs.readFileSync = (file, ...rest) => {
+    if (typeof file === 'string') files.add(path.relative(ROOT, file).split(path.sep).join('/'));
+    return readFileSync(file, ...rest);
+  };
+  try { real = { counts: census.count(ROOT), ceilings: census.readCeilings(ROOT), files: [...files] }; } finally { fs.readFileSync = readFileSync; }
+  return real;
+}
+
 test('Arbol_NingunContadorPasaSuTecho — el arnés real no crece: subir un techo pide la firma del dueño', (t) => {
-  const { over, under } = census.compare(census.count(ROOT), census.readCeilings(ROOT));
+  const { over, under } = census.compare(realCensus().counts, realCensus().ceilings);
   for (const line of under) t.diagnostic(`se puede bajar (node scripts/ci/growth-census.js --lower): ${line}`);
   assert.deepStrictEqual(over, [], 'el arnés creció: sacá o juntá algo en este mismo pedido');
+});
+
+test('Censo_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada archivo que el censo lee', () => {
+  const { laneCovers } = require(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'));
+  const covers = laneCovers(fs.readFileSync(__filename, 'utf8'));
+  const { files } = realCensus();
+  for (const f of [census.CEILINGS, 'scripts/ci/controls-from-base.json', 'scripts/setup/hooks-list.json', 'scripts/ci/growth-census.js']) {
+    assert.ok(files.includes(f), `no se vio leer ${f}: la lista no es la del censo`);
+  }
+  const uncovered = files.filter((f) => !covers.some((re) => re.test(f)));
+  assert.deepStrictEqual(uncovered, [], `sumá un renglón «lane-covers:» para: ${uncovered.join(', ')}`);
 });
 
 test('Comparar_FrenaLoQuePasaYLoQueNadieCuenta — en el techo entra; uno más, sin techo o sin contador, no', () => {
