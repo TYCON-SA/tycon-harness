@@ -756,6 +756,54 @@ test('T2 Lock_DeadOwner_TakenOverAtOnce @story-8.223 @ac-2 — el de un pid muer
   lock.release(home, { token: r.token });
 });
 
+test('T2031 Lock_LiveChildrenOfDeadPid_WindowsOnly — los hijos vivos de un pid muerto: por su padre y desde la hora anotada, con margen', () => {
+  const lock = mod('lock');
+  const at = '2026-12-22T14:26:16.393Z';
+  const ms = (d) => new Date(Date.parse(at) + d).toISOString();
+  const leidos = [];
+  const lista = (procs) => (pid) => { leidos.push(pid); return procs; };
+  const procs = [
+    { pid: 11, ppid: 3132, inicio: ms(2), comando: 'conhost.exe 0x4' },
+    { pid: 12, ppid: 3132, inicio: ms(58), comando: '"bash.exe" "codex" "exec" "-p" "tycon-x"' },
+    { pid: 13, ppid: 3132, inicio: ms(-1500), comando: 'dentro del margen' },
+    { pid: 14, ppid: 3132, inicio: ms(-60000), comando: 'número reusado, más viejo' },
+    { pid: 15, ppid: 3132, inicio: '', comando: 'sin hora' },
+    { pid: 16, ppid: 77, inicio: ms(10), comando: 'la consola de la lectura, hija de otro' },
+  ];
+  const pids = (r) => r.map((p) => p.pid);
+  assert.deepStrictEqual(pids(lock.liveChildrenOfDeadPid(3132, { startedAt: at, platform: 'win32', readList: lista(procs) })), [11, 12, 13]);
+  assert.deepStrictEqual(leidos, [3132]);
+  // sin la hora anotada no se sabe si el número se reusó: no cuenta ninguno
+  assert.deepStrictEqual(lock.liveChildrenOfDeadPid(3132, { platform: 'win32', readList: lista(procs) }), []);
+  // la lista no se pudo leer, o la lectura tiró: null (no se sabe)
+  assert.strictEqual(lock.liveChildrenOfDeadPid(3132, { startedAt: at, platform: 'win32', readList: lista(null) }), null);
+  assert.strictEqual(lock.liveChildrenOfDeadPid(3132, { startedAt: at, platform: 'win32', readList: () => { throw new Error('sin PowerShell'); } }), null);
+  // fuera de Windows, o con un pid que no es un número, no se lee nada
+  const antes = leidos.length;
+  assert.deepStrictEqual(lock.liveChildrenOfDeadPid(3132, { startedAt: at, platform: 'darwin', readList: lista(procs) }), []);
+  assert.deepStrictEqual(lock.liveChildrenOfDeadPid('3132', { startedAt: at, platform: 'win32', readList: lista(procs) }), []);
+  assert.strictEqual(leidos.length, antes, 'leyó la lista fuera de Windows o con un pid inválido');
+  assert.strictEqual(lock.ORPHAN_START_MARGIN_MS, 2000);
+});
+
+test('T2031b Lock_DeadOwnerAndChild_LiveGrandchildren_StillHeld — con los dos pids muertos, el candado sigue mientras quede la suite', () => {
+  const lock = mod('lock');
+  const owner = { pid: 999999, host: os.hostname(), token: 't', extra: { childPid: 999998, startedAt: new Date().toISOString() } };
+  const pedidos = [];
+  const quedan = (r) => (pid, o) => { pedidos.push({ pid, startedAt: o.startedAt }); return r; };
+  assert.strictEqual(lock.ownerIsDead(owner, { liveChildren: quedan([{ pid: 5, ppid: 999998 }]) }), false, 'con la suite viva lo dio por muerto');
+  assert.deepStrictEqual(pedidos[0], { pid: 999998, startedAt: owner.extra.startedAt }, 'no preguntó por los hijos del hijo, desde su hora');
+  assert.strictEqual(lock.ownerIsDead(owner, { liveChildren: quedan([]) }), true, 'sin nada vivo no lo dio por muerto');
+  assert.strictEqual(lock.ownerIsDead(owner, { liveChildren: quedan(null) }), false, 'sin poder leer la lista lo dio por muerto');
+  // sin hijo anotado (el candado del instalador) no se pregunta nada
+  const n = pedidos.length;
+  assert.strictEqual(lock.ownerIsDead({ pid: 999999, host: os.hostname(), token: 't', extra: null }, { liveChildren: quedan([{ pid: 5 }]) }), true);
+  assert.strictEqual(pedidos.length, n, 'preguntó por hijos sin hijo anotado');
+  // con el hijo vivo tampoco: vive
+  assert.strictEqual(lock.ownerIsDead({ ...owner, extra: { ...owner.extra, childPid: process.pid } }, { liveChildren: quedan([]) }), false);
+  assert.strictEqual(pedidos.length, n, 'preguntó por hijos con el hijo vivo');
+});
+
 test('T3 Lock_OlderThanBoot_ReusedPid_TakenOver @story-8.223 @ac-3 — tomado antes del arranque de la máquina: se pisa aunque el pid viva', () => {
   const lock = mod('lock');
   const home = casa('t3-8223');

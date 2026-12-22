@@ -373,13 +373,49 @@ test('ReviewersRun_Rerun_KillsLeftoversSkipsDone @story-8.97 @ac-4b', async () =
   assert.strictEqual(checkCount(e).status, 0);
 
   // un pid del registro que el sistema reusó para otro proceso no se corta
-  const ajeno = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const ajeno = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
   try {
     fs.writeFileSync(path.join(path.dirname(reportsDir(e)), 'reviewers-run.pids.json'), JSON.stringify({ iter: 1, procs: { 'tycon-spec-first-checker': { pid: ajeno.pid } } }));
     assert.strictEqual(runReviewers(e).status, 0);
     let vive = true; try { process.kill(ajeno.pid, 0); } catch { vive = false; }
     assert.ok(vive, 'cortó un proceso que no era el revisor');
   } finally { ajeno.kill('SIGKILL'); }
+});
+
+test('ReviewersRun_DeadRecordedPid_KillsOwnLeftoverChildren T-2031 — con el revisor anotado muerto, corta lo que él lanzó y es ese revisor', async () => {
+  const CR = require(path.join(SCRIPTS, 'lib', 'codex-reviewers.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-t2031-'));
+  const pidsFile = path.join(dir, 'reviewers-run.pids.json');
+  const vivo = () => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+  const propio = vivo();
+  const ajeno = vivo();
+  const muerto = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' });
+  await new Promise((res) => muerto.on('exit', res));
+  const startedAt = new Date().toISOString();
+  const vive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    fs.writeFileSync(pidsFile, JSON.stringify({ iter: 1, procs: { 'tycon-a': { pid: muerto.pid, startedAt }, 'tycon-b': { pid: muerto.pid, startedAt } } }));
+    const pedidos = [];
+    const hijos = (pid, o) => {
+      pedidos.push({ pid, startedAt: o.startedAt });
+      return [
+        { pid: ajeno.pid, comando: 'C:\\Windows\\system32\\conhost.exe 0x4' },
+        { pid: propio.pid, comando: '"C:\\Program Files\\Git\\bin\\bash.exe" "codex" "exec" "-p" "tycon-a" "--sandbox" "read-only"' },
+      ];
+    };
+    const r = CR.killLeftovers(pidsFile, { liveChildren: hijos });
+    assert.deepStrictEqual(r, { cut: ['tycon-a'], unchecked: [] });
+    assert.deepStrictEqual(pedidos, [{ pid: muerto.pid, startedAt }, { pid: muerto.pid, startedAt }], 'no preguntó por los hijos del anotado, desde su hora');
+    for (let i = 0; i < 40 && vive(propio.pid); i++) await new Promise((res) => setTimeout(res, 50));
+    assert.ok(!vive(propio.pid), 'no cortó al revisor que quedó vivo');
+    assert.ok(vive(ajeno.pid), 'cortó un proceso que no era el revisor');
+    // la lista no se pudo leer: no se corta nada y se avisa
+    assert.deepStrictEqual(CR.killLeftovers(pidsFile, { liveChildren: () => null }), { cut: [], unchecked: ['tycon-a', 'tycon-b'] });
+    assert.ok(vive(ajeno.pid));
+  } finally {
+    for (const ch of [propio, ajeno]) { try { ch.kill('SIGKILL'); } catch { /* ya terminó */ } }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('ClaudeCode_StepUnchanged_NoDoubleLaunch @story-8.97 @ac-4 @ac-13', () => {

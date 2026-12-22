@@ -79,11 +79,53 @@ function readPid(lockDir) { const o = readOwner(lockDir); return o ? o.pid : nul
 function pidIsDead(pid) {
   try { process.kill(pid, 0); return false; } catch (e) { return !!e && e.code === 'ESRCH'; }
 }
-function ownerIsDead(owner) {
-  if (!owner || (owner.host && owner.host !== os.hostname())) return false;
-  const child = owner.extra && Number.isInteger(owner.extra.childPid) ? owner.extra.childPid : null;
-  return pidIsDead(owner.pid) && (child === null || pidIsDead(child));
+
+// El margen sobre la hora anotada: el pid se anota apenas vuelve `spawn`, y Windows da la hora de creación de los procesos
+// que arrancan en ese mismo instante (la consola del hijo) con su propio reloj. Medido: la consola, 2 ms después de la
+// hora anotada; el nieto, 58 ms. Con 2 s no queda afuera ninguno de esos y un número reusado más viejo sí.
+const ORPHAN_START_MARGIN_MS = 2000;
+// Los hijos del pid, más la consola de esta lectura: la lista nunca vuelve vacía, y vacía se lee como «no se pudo leer»
+const childrenQuery = (pid) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "
+  + "$f=@{n='pid';e={[int]$_.ProcessId}},@{n='ppid';e={[int]$_.ParentProcessId}},@{n='inicio';e={if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}}},@{n='ejecutable';e={$_.ExecutablePath}},@{n='comando';e={$_.CommandLine}}; "
+  + `ConvertTo-Json -Compress -Depth 2 -InputObject @(@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} OR ProcessId=$PID") | Select-Object $f)`;
+
+/**
+ * Los hijos vivos de un pid que ya murió, en Windows: `[{ pid, ppid, inicio, comando }]`, `[]` si no hay o fuera de
+ * Windows, o null si la lista de procesos no se pudo leer. Node mete a cada hijo que no es `detached` en un grupo que
+ * Windows mata cuando muere quien lo lanzó; los nietos se escapan del grupo y quedan vivos con el número de padre
+ * (`ParentProcessId`) del muerto. Windows reusa los números: cuentan sólo los que arrancaron desde la hora anotada
+ * (`startedAt`), con un margen chico; sin una de las dos horas, el proceso no cuenta.
+ * Lee los procesos con PowerShell (de 0,7 a 2,2 s): se llama sólo cuando el pid anotado ya murió.
+ */
+function liveChildrenOfDeadPid(pid, { startedAt = null, platform = process.platform, readList = null } = {}) {
+  if (platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return [];
+  let list = null;
+  try {
+    const read = readList || ((p) => require(path.join(__dirname, '..', '..', 'lib', 'owner-window.js'))
+      .leerArbolWindows({ consulta: childrenQuery(p), etapa: 'leyendo los hijos que quedaron de un proceso muerto (con PowerShell)' }));
+    list = read(pid);
+  } catch (_) { list = null; }
+  if (!Array.isArray(list)) return null;
+  const since = Date.parse(startedAt);
+  return list.filter((p) => p && p.ppid === pid && Number.isFinite(since)
+    && Date.parse(p.inicio) >= since - ORPHAN_START_MARGIN_MS);
 }
+
+/**
+ * ¿Vive el dueño? `{ dead, unreadable }`. Con los dos pids muertos (`pid` y `extra.childPid`), en Windows todavía puede
+ * seguir la suite: los nietos que el hijo lanzó (ver `liveChildrenOfDeadPid`). Si quedan, vive; si la lista no se pudo
+ * leer, no se sabe y el candado sigue puesto (`unreadable`), y lo dice la negativa.
+ */
+function ownerLife(owner, { liveChildren = liveChildrenOfDeadPid } = {}) {
+  if (!owner || (owner.host && owner.host !== os.hostname())) return { dead: false, unreadable: false };
+  const child = owner.extra && Number.isInteger(owner.extra.childPid) ? owner.extra.childPid : null;
+  if (!pidIsDead(owner.pid) || (child !== null && !pidIsDead(child))) return { dead: false, unreadable: false };
+  if (child === null) return { dead: true, unreadable: false };
+  const left = liveChildren(child, { startedAt: owner.extra.startedAt });
+  if (!Array.isArray(left)) return { dead: false, unreadable: true };
+  return { dead: left.length === 0, unreadable: false };
+}
+function ownerIsDead(owner, opts) { return ownerLife(owner, opts).dead; }
 
 /**
  * Por qué se pisa un candado cuyo dueño no murió: null (no se pisa), 'boot', 'hard-cap' o 'age'. Pura: recibe el dueño
@@ -148,7 +190,9 @@ function acquire(home = os.homedir(), {
   const busy = () => {
     const o = readOwner(lockDir);
     const otherHost = o && o.host && o.host !== os.hostname();
-    const state = !o ? '' : otherHost ? ` de ${o.host}` : ownerIsDead(o) ? ', ya no existe' : ', vive';
+    const life = !o || otherHost ? null : ownerLife(o);
+    const state = !o ? '' : otherHost ? ` de ${o.host}` : life.dead ? ', ya no existe'
+      : life.unreadable ? ', murió pero no pude leer si quedaron vivos los procesos de su hijo en Windows' : ', vive';
     const m = mtimeMs(lockDir);
     return { ok: false, held: false, pid: o ? o.pid : null, owner: o, lockDir, ageMs: m === null ? null : Math.max(0, now - m), reason: `otra sesión está actualizando (candado ${lockDir}${o ? `, pid ${o.pid}${state}` : ''})` };
   };
@@ -263,4 +307,5 @@ if (typeof STATE.setWriteGuard === 'function') STATE.setWriteGuard(assertStillMi
 module.exports = {
   STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS, TAKEOVER_STALE_MS, UNREADABLE_MS, HELD_VAR,
   LOCK_LOST, acquire, release, withLock, stillMine, assertStillMine, orphanReason, readOwner, ownerIsDead, writeExtra,
+  liveChildrenOfDeadPid, ORPHAN_START_MARGIN_MS,
 };
