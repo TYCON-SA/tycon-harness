@@ -88,7 +88,8 @@ function correr(dir, { bin, extra = {}, path: PATH } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
+    // USERPROFILE también: en Windows node saca de ahí la carpeta personal, y sin ella la puerta lee la de quien corre
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -106,7 +107,8 @@ test('@story-8.48 @ac-7 T8 TestGate_Pytest_Detected_RunsOnce', () => {
   assert.equal(r.art.suite_green, true);
   assert.equal(fs.readFileSync(lanzamientos, 'utf8').trim().split('\n').length, 1, 'pytest corre una sola vez');
   // la cobertura de pytest (Cobertura) se cruza con las líneas tocadas
-  assert.ok(r.art.coverage.touched_lines.measurable > 0, JSON.stringify(r.art.coverage.touched_lines));
+  // con la cobertura entera (base de las líneas tocadas incluida): si falla, el mensaje ya dice de dónde la sacó
+  assert.ok(r.art.coverage.touched_lines.measurable > 0, JSON.stringify(r.art.coverage));
   assert.equal(r.art.coverage.touched_lines.covered, r.art.coverage.touched_lines.measurable);
 });
 
@@ -339,8 +341,9 @@ test('@story-8.48 @ac-12 TestGate_Parts_SealedCopyIsTheTotal', () => {
     'specs/story-9.48.md': '---\nstory: "9.48"\nfiles_to_modify:\n  - backend/app/util.py\n  - frontend/a.ts\n---\n# x\n' }, ['backend/app/util.py', 'frontend/a.ts']);
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, d, path.join(d, 'specs', 'story-9.48.md')], { encoding: 'utf8', cwd: d,
-    env: { ...env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-')), CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
   assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const sello = path.join(d, '.advisors', 'dod-runtime', '9.48-tests-result.json');
   assert.ok(fs.existsSync(sello), `${r.stdout}\n${r.stderr}`);
