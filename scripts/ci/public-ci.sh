@@ -196,7 +196,7 @@ PART="${TYCON_PUBLIC_CI_PART:-}"; PORTABLE_SHARD=""; PORTABLE_ONLY=""
 # Las suites de lo que corre con el Node DEL SISTEMA, antes de que el arnés tenga el suyo (el arranque, la actualización,
 # el Node propio, la versión bajada y su número). La parte installer-floor las corre con el Node más viejo que acepta el
 # instalador: el resto de la CI corre sólo con Node 24, que es el que el arnés se instala.
-FLOOR_SUITES="tests/harness-bootstrap.test.sh,tests/harness-update.test.sh,tests/harness-node.test.sh,tests/harness-release.test.sh,tests/harness-release-links.test.sh,tests/version-by-merge.test.js"
+FLOOR_SUITES="tests/harness-bootstrap.test.sh,tests/harness-update.p1.test.sh,tests/harness-update.p2.test.sh,tests/harness-update.p3.test.sh,tests/harness-update.p4.test.sh,tests/harness-update.p5.test.sh,tests/harness-node.test.sh,tests/harness-release.test.sh,tests/harness-release-links.test.sh,tests/version-by-merge.test.js"
 case "${PART}" in
   ""|checks|controls-bench) ;;
   # la CI reconoce que la base conoce esta parte buscando «controls-bench-base)» en este guion (.github/workflows/ci.yml)
