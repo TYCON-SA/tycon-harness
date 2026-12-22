@@ -221,6 +221,8 @@ test('NightlyVerdict_EveryJobGreen_OrNoNumber', () => {
   assert.deepStrictEqual(of([...all, job('Suelta · ${{ matrix.scenario }} (parcial, no cuenta como noche)', 'skipped')], { event: 'workflow_dispatch' }), { full: true });
   assert.match(of(all.slice(1)).problem, /faltan 1 de 3 trabajos \(Noche · a\)/);
   for (const c of ['skipped', 'cancelled', 'failure', 'neutral', null]) assert.match(of([...all.slice(1), job('Noche · a', c)]).problem, /no está en verde: Noche · a/, String(c));
+  assert.match(of([...all.slice(1), job('Noche · a', null, 'in_progress')]).pending, /^no medido: .*Noche · a$/, 'sin resultado todavía no es un rojo');
+  assert.match(of([job('Noche · a', null, 'in_progress'), job('Noche · b', 'failure'), all[2]]).problem, /no está en verde: Noche · b/, 'un rojo gana');
   assert.match(of([...all, job('Noche · a', 'failure')]).problem, /no está en verde/, 'uno verde y uno rojo con el mismo nombre');
   assert.deepStrictEqual(of([job('Suelta · x (parcial, no cuenta como noche)'), job('Noche · ${{ matrix.scenario }}', 'skipped')]), { partial: true });
   assert.match(of([]).problem, /faltan 3 de 3/, 'sin trabajos y sin la marca de parcial: no se supone parcial');
@@ -256,6 +258,16 @@ test('Plan_FirstOfTheDayTags_SecondAsks_PartialNothing_NoAnswerThrows', async ()
   calls = 0;
   await assert.rejects(ask(second, '2030.01.17', async () => { calls += 1; return { status: 403, json: null }; }), /HTTP 403/);
   assert.strictEqual(calls, 1, 'un 403 no');
+  calls = 0;
+  await assert.rejects(ask(second, '2030.01.17', async () => { calls += 1; return { status: 429, json: null }; }), /^Error: no medido: .*HTTP 429/);
+  assert.strictEqual(calls, 3, 'un 429 se reintenta');
+  for (const empty of [{}, []]) await assert.rejects(ask(second, '2030.01.17', async () => ({ status: 200, json: empty })), /no medido: la plataforma no dio los datos/);
+  // un trabajo que figura sin terminar: se vuelve a preguntar, y si sigue igual, no medido
+  const late = [job(TOY_JOBS[0], null, 'in_progress'), ...all.slice(1)];
+  let asked = 0;
+  const settles = async (m, route) => { if (!route.endsWith('/7')) asked += 1; return github(second, asked < 2 ? late : all)(m, route); };
+  assert.strictEqual((await ask(second, '2030.01.17', settles)).next, 'tag');
+  await assert.rejects(ask(second, '2030.01.17', github(second, late)), /no medido: la plataforma todavía no da el resultado/);
   await assert.rejects(VT.plan(work, { sha: second, run: 'x', today: '2030.01.17', api: github(second) }), /número de la corrida/);
   // por la consola, sin el ambiente de Actions: 2, nunca un verde
   const cli = spawnSync(process.execPath, [TOOL, 'plan', '--root', work, '--sha', second, '--run', '7'], { encoding: 'utf8', env: { ...ENV, GITHUB_TOKEN: '', GITHUB_OUTPUT: '' } });
@@ -296,6 +308,21 @@ test('PlanCli_ToyServer_WritesNext_OnlyWhenItCould', async () => {
     assert.deepStrictEqual([bad.status, bad.next], [2, ''], bad.err);
     assert.match(bad.err, /no corrió entera/);
   } finally { server.close(); }
+});
+
+// 🔴 Falla con: una consulta sin tope (el trabajo espera hasta que lo cortan), o un corte o una página de error tomados por respuesta
+test('Client_HangCutOrNotJson_NeverAnAnswer', async () => {
+  const server = require('http').createServer((req, res) => {
+    if (req.url.endsWith('/html')) { res.writeHead(200); res.end('<html>'); return; }
+    if (req.url.endsWith('/cut')) { res.writeHead(200, { 'content-length': '100' }); res.write('{"a":'); setTimeout(() => res.destroy(), 20); return; }
+    if (req.url.endsWith('/half')) { res.writeHead(200); res.write('{'); }   // y /hang: nunca contesta
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  try {
+    const api = VT.client({ token: 'x', repo: 'acme/x', base: `http://127.0.0.1:${server.address().port}`, capMs: 300 });
+    assert.deepStrictEqual(await api('GET', '/html'), { status: 200, json: null });
+    for (const route of ['/cut', '/half', '/hang']) await assert.rejects(api('GET', route), undefined, route);
+  } finally { server.closeAllConnections(); server.close(); }
 });
 
 // ── el paso `version` de la CI pública ───────────────────────────────────────────────────────────────────────────────

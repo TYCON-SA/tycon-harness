@@ -121,7 +121,8 @@ function nightlyJobNames(text) {
 
 /**
  * ¿La corrida `run` probó `sha` entero y en verde? `jobs`: los que dio la plataforma; `expected`: los de `nightlyJobNames`.
- * `{ full: true }`, `{ partial: true }` (una corrida de suites nombradas: no numera y no es un error) o `{ problem }`.
+ * `{ full: true }`, `{ partial: true }` (una corrida de suites nombradas: no numera y no es un error), `{ pending }` (un trabajo sin
+ * resultado todavía: no medido) o `{ problem }`.
  */
 function nightlyVerdict({ run, jobs, expected, sha }) {
   const r = run || {};
@@ -137,8 +138,10 @@ function nightlyVerdict({ run, jobs, expected, sha }) {
   const missing = got.filter((g) => !g.found.length).map((g) => g.name);
   if (missing.length === expected.length && jobs.some((j) => /\(parcial, no cuenta como noche\)$/.test(String(j.name)))) return { partial: true };
   if (missing.length) return { problem: `la noche no corrió entera: faltan ${missing.length} de ${expected.length} trabajos (${missing.join(', ')})` };
-  const bad = got.filter((g) => g.found.some((j) => j.status !== 'completed' || j.conclusion !== 'success'));
-  if (bad.length) return { problem: `la noche no está en verde: ${bad.map((g) => `${g.name} (${g.found.map((j) => j.conclusion || j.status).join(', ')})`).join(', ')}` };
+  const bad = got.filter((g) => g.found.some((j) => j.status === 'completed' && j.conclusion !== 'success'));
+  if (bad.length) return { problem: `la noche no está en verde: ${bad.map((g) => `${g.name} (${g.found.map((j) => j.conclusion || 'sin resultado').join(', ')})`).join(', ')}` };
+  const pending = got.filter((g) => g.found.some((j) => j.status !== 'completed')).map((g) => g.name);
+  if (pending.length) return { pending: `no medido: la plataforma todavía no da el resultado de ${pending.join(', ')}` };
   return { full: true };
 }
 
@@ -217,19 +220,29 @@ function cmdTag(root, { sha, dryRun, today, approved }) {
   return 0;
 }
 
-/** Un GET a la API del repo, con reintentos si no contesta o contesta 5xx. Tira si no trae un 200 con JSON. */
+/** `api(método, ruta)` → `{ status, json }` (`json` null si no es JSON). Tira si no contesta en `capMs` o se corta. */
+function client({ token, repo, base, capMs = 30000 }) {
+  // no se toma de weekly-release.js: este archivo es un control (`check-pr`), y lo que carga también lo sería
+  return async (method, route) => {
+    const r = await fetch(`${base}/repos/${repo}${route}`, { method, headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, signal: AbortSignal.timeout(capMs) });
+    const text = await r.text();
+    try { return { status: r.status, json: JSON.parse(text) }; } catch (_) { return { status: r.status, json: null }; }
+  };
+}
+
+/** Un GET a la API del repo, con reintentos si no contesta, contesta 5xx o pide esperar (429). Tira si no trae un 200 con JSON. */
 async function ask(api, route, wait) {
   let last = '';
   for (let i = 1; i <= API_TRIES; i += 1) {
     try {
       const r = await api('GET', route);
       if (r.status === 200 && r.json) return r.json;
-      last = `HTTP ${r.status}`;
-      if (r.status < 500 && r.status !== 200) break;
+      last = r.status === 200 ? 'la respuesta no es JSON' : `HTTP ${r.status}`;
+      if (r.status < 500 && ![200, 429].includes(r.status)) break;
     } catch (e) { last = e.message; }
     if (i < API_TRIES) await wait(i * 5000);
   }
-  throw new Error(`la plataforma no contestó ${route}: ${last}`);
+  throw new Error(`no medido: la plataforma no contestó ${route}: ${last}`);
 }
 
 /** Lo que sigue con el commit que probó la corrida `run`: `{ next: 'tag'|'approval'|'none', why }`. Tira si no se puede numerar. */
@@ -237,14 +250,20 @@ async function plan(root, { sha, run, today, api, wait = (ms) => new Promise((r)
   if (!/^\d+$/.test(String(run || ''))) throw new Error(`--run tiene que ser el número de la corrida, llegó «${run}»`);
   const d = look(root, { sha, today });
   const info = await ask(api, `/actions/runs/${run}`, wait);
+  if (!info.path) throw new Error(`no medido: la plataforma no dio los datos de la corrida ${run}`);
   if (!NIGHTLY_PATH.test(String(info.path))) throw new Error(`la corrida ${run} es de ${info.path}, no de ${NIGHTLY_FILE}`);
   const file = git(root, ['show', `${sha}:${info.path}`]);
   if (!file.ok) throw new Error(`no pude leer ${NIGHTLY_FILE} de ${sha.slice(0, 7)}: ${file.err || 'git falló'}`);
   const expected = nightlyJobNames(file.out);
-  const page = await ask(api, `/actions/runs/${run}/jobs?per_page=100`, wait);
-  if (!Array.isArray(page.jobs) || page.total_count !== page.jobs.length) throw new Error(`la plataforma no dio la lista entera de trabajos de la corrida ${run}`);
-  const v = nightlyVerdict({ run: info, jobs: page.jobs, expected, sha });
-  if (v.problem) throw new Error(v.problem);
+  // la corrida puede figurar terminada unos segundos antes que alguno de sus trabajos: se vuelve a preguntar
+  let v = null;
+  for (let i = 1; i <= API_TRIES && (!v || v.pending); i += 1) {
+    if (i > 1) await wait((i - 1) * 5000);
+    const page = await ask(api, `/actions/runs/${run}/jobs?per_page=100`, wait);
+    if (!Array.isArray(page.jobs) || page.total_count !== page.jobs.length) throw new Error(`no medido: la plataforma no dio la lista entera de trabajos de la corrida ${run}`);
+    v = nightlyVerdict({ run: info, jobs: page.jobs, expected, sha });
+  }
+  if (v.problem || v.pending) throw new Error(v.problem || v.pending);
   if (v.partial) return { next: 'none', why: 'fue una corrida parcial de Windows: ninguna versión sale de ella' };
   if (d.action === 'refuse') throw new Error(d.reason);
   if (d.action === 'skip') return { next: 'none', why: d.reason };
@@ -256,14 +275,8 @@ async function plan(root, { sha, run, today, api, wait = (ms) => new Promise((r)
 async function cmdPlan(root, { sha, run, today }) {
   const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_API_URL: base, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
   if (!token || !repo || !base || !output) return fail('plan: faltan GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL o GITHUB_OUTPUT: corre en Actions (version-tag.yml), que las pone');
-  // la consulta va acá y no se toma de weekly-release.js: este archivo es un control (`check-pr`), y lo que carga también lo sería
-  const api = async (method, route) => {
-    const r = await fetch(`${base}/repos/${repo}${route}`, { method, headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
-    const text = await r.text();
-    try { return { status: r.status, json: JSON.parse(text) }; } catch (_) { return { status: r.status, json: null }; }
-  };
   try {
-    const p = await plan(root, { sha, run, today, api });
+    const p = await plan(root, { sha, run, today, api: client({ token, repo, base }) });
     console.log(`version-tag: ${p.why}`);
     // quien aprueba ve en el resumen de la corrida qué commit es y por qué se le pide
     if (summary) fs.appendFileSync(summary, `${p.why}\n`);
@@ -299,4 +312,4 @@ function main(argv) {
 
 if (require.main === module) Promise.resolve(main(process.argv.slice(2))).then((c) => process.exit(c), (e) => { console.error(e); process.exit(2); });
 
-module.exports = { nextNumber, decide, sameDay, nightlyJobNames, nightlyVerdict, plan, checkPr, readVersionAt, main };
+module.exports = { nextNumber, decide, sameDay, nightlyJobNames, nightlyVerdict, client, plan, checkPr, readVersionAt, main };
