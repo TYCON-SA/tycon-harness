@@ -86,13 +86,15 @@ test('NoAccess_LineaDeComandos_DesdeElBash', (t) => {
   const f = path.join(carpeta(t), 'cerrado.txt');
   fs.writeFileSync(f, 'x');
   // el bash le pasa la ruta a node como la ve él (en Windows, /c/… o /tmp/…): node la recibe en su forma de Windows
-  // el texto del comando es fijo: la orden y las rutas van como argumentos, nunca pegadas adentro
-  const enBash = (orden) => spawnSync(bash, ['-c', 'node "$1" "$2" "$3"', 'no-access', CLI.replace(/\\/g, '/'), orden, f.replace(/\\/g, '/')], { encoding: 'utf8', windowsHide: true });
+  // el bash lee un guion fijo por su entrada (-s) y la orden y las rutas le llegan como argumentos: ningún comando se
+  // arma con texto de afuera
+  const guion = (texto, ...args) => spawnSync(bash, ['-s', '--', ...args], { input: texto, encoding: 'utf8', windowsHide: true });
+  const enBash = (orden) => guion('node "$1" "$2" "$3"\n', CLI.replace(/\\/g, '/'), orden, f.replace(/\\/g, '/'));
   let r = enBash('sin-lectura');
   try {
     assert.strictEqual(r.status, 0, r.stderr);
     assert.throws(() => fs.readFileSync(f), (e) => NO_SE_LEE.includes(e.code), 'cerrado desde el bash');
-    const cat = spawnSync(bash, ['-c', 'cat "$1"', 'cat', f.replace(/\\/g, '/')], { encoding: 'utf8', windowsHide: true });
+    const cat = guion('cat "$1"\n', f.replace(/\\/g, '/'));
     assert.notStrictEqual(cat.status, 0, 'el cat del bash tampoco lo lee');
   } finally { r = enBash('devolver'); }
   assert.strictEqual(r.status, 0, r.stderr);
