@@ -36,6 +36,13 @@ $ErrorActionPreference = 'Continue'
 
 if ($env:TYCON_NO_CLAUDEMD_SYNC -eq '1') { exit 0 }
 
+# 🔴 Sin consola (la salida va a un caño: harness.js, un hook, una prueba), PowerShell escribe y lee con la página de
+# códigos OEM de la máquina: los avisos salían con «?» y «�» en lugar de «⚠», las comillas angulares y los acentos, y lo que node contesta
+# (UTF-8) se leía con otros bytes. Se fija UTF-8 para lo que sale y lo que entra, como install-tycon-hooks.ps1. El
+# gemelo .sh no lo necesita: imprime con Python y no pasa por la consola de PowerShell.
+# Va después de la salida por TYCON_NO_CLAUDEMD_SYNC: apagado, no le cambia nada a la consola. Si no se puede, se sigue.
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
+
 # PowerShell 7 es un requisito: lanzado suelto con Windows PowerShell 5.1, lo dice y no toca el CLAUDE.md.
 # El instalador ya frena antes de llegar acá; esto cubre a quien lo corre a mano. Mismo criterio y misma variable de
 # prueba que install-tycon-hooks.ps1 (sólo simula una versión más vieja; el texto, sin tildes: ver allá).
