@@ -77,11 +77,16 @@ function lab(name, extra = {}) {
   }, extra);
   return { home, env };
 }
+// En Windows pwsh guarda su caché de arranque en `<USERPROFILE>\AppData\Local\Microsoft\PowerShell`: Windows arma esa
+// carpeta con la USERPROFILE del proceso, que acá es la carpeta de laboratorio. Lo escribe pwsh al arrancar, no el
+// guion medido, así que no cuenta como «escribió en la carpeta de usuario». Cualquier otro archivo sí cuenta.
+const PWSH_OWN_CACHE = path.join('AppData', 'Local', 'Microsoft', 'PowerShell') + path.sep;
+const writtenByPwshItself = (rel) => process.platform === 'win32' && rel.startsWith(PWSH_OWN_CACHE);
 const filesIn = (dir) => {
   const out = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out.push(path.relative(dir, p)); } };
   walk(dir);
-  return out;
+  return out.filter((rel) => !writtenByPwshItself(rel));
 };
 /** Los errores de sintaxis de cada archivo, leído como lo lee Windows PowerShell 5.1: `{ archivo: cantidad }`. */
 function parseAsWindowsPowerShell(files, cwd) {
