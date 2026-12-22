@@ -1704,9 +1704,12 @@ They come from a whole day of coordinating several sessions. Each says what to d
   decide. Why: the owner reads to decide, not to follow the work from the inside.
 - **Sessions do not write to each other.** What one wants to tell another goes to the coordinator with the text ready, and
   she forwards it. Why: otherwise she hands out the same thing twice and loses the thread.
-- **A session does not open a box in its own tab.** What needs a person goes to the coordinator and the session moves on to
-  something else. If it is an owner's signature: tell them, and if they do not answer, go on. Why: a box leaves the session
-  stopped until someone sees it, and that can be hours.
+- **A session does not open a box in its own tab, nor write the owner a question there.** What needs a person goes to the
+  coordinator and the session moves on to something else. If it needs a yes from the owner, it sends her the exact
+  question, with the context, the options and what each one costs, and she brings back the owner's answer word for word;
+  `coordination.js open` puts this in the task of every session it opens. If it is an owner's signature: tell them, and
+  if they do not answer, go on. Why: a box leaves the session stopped until someone sees it, and that can be hours; a
+  question written in the tab does not reach the coordinator's list, and the owner has to go looking for it.
 - **A session stuck waiting for the owner is reported at once.** Which one, what they have to answer and the recommended
   answer. Why: a stopped session nobody knows about wastes everyone's time.
 - **Before saying "your turn", ask the session.** The owner writes in the tabs without going through the coordinator. Why:

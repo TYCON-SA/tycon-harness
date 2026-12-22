@@ -1682,9 +1682,12 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   dueño lee para decidir, no para seguir el trabajo por dentro.
 - **Las sesiones no se escriben entre sí.** Lo que una le quiere decir a otra se lo manda a la coordinadora con el texto
   listo, y ella lo reenvía. Por qué: si no, reparte dos veces lo mismo y pierde el hilo.
-- **Una sesión no abre un cuadro en su propia pestaña.** Lo que necesita a una persona se lo pasa a la coordinadora y sigue
-  con otra cosa. Si es una firma del dueño: se le avisa, y si no contesta, se sigue. Por qué: un cuadro deja la sesión
-  parada hasta que alguien lo vea, y eso pueden ser horas.
+- **Una sesión no abre un cuadro en su propia pestaña, ni le escribe ahí la pregunta al dueño.** Lo que necesita a una
+  persona se lo pasa a la coordinadora y sigue con otra cosa. Si necesita un sí del dueño, le manda la pregunta exacta,
+  con el contexto, las opciones y lo que cuesta cada una, y ella le trae su respuesta textual; `coordination.js open` lo
+  pone en el encargo de cada sesión que abre. Si es una firma del dueño: se le avisa, y si no contesta, se sigue. Por
+  qué: un cuadro deja la sesión parada hasta que alguien lo vea, y eso pueden ser horas; una pregunta escrita en la
+  pestaña no queda en la lista de la coordinadora, y el dueño tiene que ir a buscarla.
 - **Una sesión trabada esperando al dueño se le avisa ya.** Cuál es, qué tiene que contestar y la respuesta recomendada.
   Por qué: una sesión parada sin que nadie lo sepa pierde el tiempo de todos.
 - **Antes de decir «te toca», se le pregunta a la sesión.** El dueño escribe en las pestañas sin pasar por la coordinadora.
