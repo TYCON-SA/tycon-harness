@@ -67,8 +67,10 @@ VAR_ENV="CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
 # En Windows el módulo suma una cuarta pieza, la variable de seguridad NoDefaultCurrentDirectoryInExePath (T-908): la
 # mide apply-hooks.test.js, con su plataforma. Esta suite mide las tres piezas que el módulo comparte con el `.sh`, y en
 # Windows las mide con la forma de Mac y Linux (`platform` del módulo) sobre el disco de Windows: las rutas, las
-# escrituras, las copias y los reintentos son los de Windows. S10 y S11 comparan con el `.sh`, que en Windows no corre
-# (ahí el aplicador es install-tycon-hooks.ps1): salen NO MEDIDO, con su motivo.
+# escrituras, las copias y los reintentos son los de Windows. Las otras ramas de Windows del módulo (los permisos de
+# lectura, las reglas deny, los mods) están apagadas en toda la suite. S10 y S11 comparan con el `.sh`, y en Windows
+# harness.js aplica con install-tycon-hooks.ps1 (`applierPath` de scripts/setup/harness.js): el módulo y el `.sh` no se
+# juntan ahí. Salen NO MEDIDO, con su motivo.
 EN_WINDOWS=0; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
 LAB_PLATFORM=""; [ "$EN_WINDOWS" = 1 ] && LAB_PLATFORM=linux
 export LAB_PLATFORM
@@ -76,7 +78,7 @@ no_medido() { suite_check; echo "  ⏭    — $1 NO MEDIDO en Windows: $2"; }
 # sh_runs_here <caso> — ¿corre acá el `.sh` contra el que se compara? En Windows no: lo dice y sale 1
 sh_runs_here() {
   [ "$EN_WINDOWS" = 1 ] || return 0
-  no_medido "$1" "compara con install-tycon-hooks.sh, y en Windows el aplicador es install-tycon-hooks.ps1: el .sh no corre ahí"
+  no_medido "$1" "compara con install-tycon-hooks.sh, y en Windows harness.js aplica con install-tycon-hooks.ps1 (applierPath de scripts/setup/harness.js): el módulo y el .sh no se juntan ahí"
   return 1
 }
 

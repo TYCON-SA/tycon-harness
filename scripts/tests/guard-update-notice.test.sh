@@ -45,8 +45,8 @@ if tiene -- 'eligió «solo»' && tiene -- "sudo bash .*install-guard.sh --allow
 else no "T58c · $(printf '%s' "$s" | tr '\n' ' ' | cut -c1-300)"; fi
 case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*)
-    # el comando es `sudo bash <ruta>`, para una Mac: en Windows el aviso no sale sin /opt/tycon (T58f), y la ruta del
-    # comando no es algo que una persona corra ahí
+    # el comando es `sudo bash <ruta>`, para una Mac. Acá el aviso sale porque la prueba le da una raíz falsa; una
+    # máquina Windows no tiene /opt/tycon real, y sin eso el aviso no sale (T58f)
     echo "⏭ guard-update-notice: T58d NO MEDIDO en Windows: el freno de producción se instala sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»), y \`sudo bash\` no es un comando de Windows" ;;
   *)
     instalador="$(printf '%s' "$s" | sed -n 's/.*sudo bash \([^ ]*install-guard.sh\).*/\1/p' | head -1)"
