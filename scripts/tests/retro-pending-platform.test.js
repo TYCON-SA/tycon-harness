@@ -14,6 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta escrita de otra forma es la misma (en Windows el gancho anota el repo con `/`)
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FAKE_GLAB = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-glab.js');
@@ -127,7 +129,8 @@ test('T2 RetroPending_GitlabEsperando', () => {
   const [e, otra] = lab.renglones();
   assert.ok(e, `el pedido deja su entrada (${r.stderr.trim()})`);
   assert.strictEqual(otra, undefined);
-  assert.deepStrictEqual([e.repoPath, e.sha, e.pr, e.plataforma, e.estado], [dir, punta.slice(0, 12), 7, 'gitlab', 'esperando']);
+  assert.ok(samePath(e.repoPath, dir), `el repo anotado es el del pedido: ${e.repoPath}`);
+  assert.deepStrictEqual([e.sha, e.pr, e.plataforma, e.estado], [punta.slice(0, 12), 7, 'gitlab', 'esperando']);
 });
 
 test('T3 RetroPending_GitlabEntra', () => {

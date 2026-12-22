@@ -265,12 +265,17 @@ rm -rf "$T"
 
 # ── P-12 · el pre-push propio que no se puede ejecutar se DICE; y el freno del árbol no se presta por una variable ─
 T=$(mktemp -d); montar "$T"
-printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$T/hooks/pre-push.local"; chmod -x "$T/hooks/pre-push.local"
-rama "$T" limpia guides/b.md "limpio"
-RC=$(empujar "$T" origin limpia)
-if [ "$RC" = "0" ] && grep -q 'pre-push propio .* no se puede ejecutar' "$T/out.txt"; then ok "P-12 un pre-push.local sin permiso de ejecución no corre, y se dice (no queda callado)"
-else mal "P-12 un pre-push.local sin permiso de ejecución quedó callado (exit $RC)"; sed -n '1,6p' "$T/out.txt"; fi
-rm -f "$T/hooks/pre-push.local"
+if [ "$OSTYPE" = msys ] || [ "$OSTYPE" = cygwin ]; then
+  # en Windows no hay bit de ejecución: el bash de Git da por ejecutable todo archivo que empieza con #!
+  echo "  salteado — P-12 un pre-push.local sin permiso de ejecución: en Windows no hay bit de ejecución que sacarle"
+else
+  printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$T/hooks/pre-push.local"; chmod -x "$T/hooks/pre-push.local"
+  rama "$T" limpia guides/b.md "limpio"
+  RC=$(empujar "$T" origin limpia)
+  if [ "$RC" = "0" ] && grep -q 'pre-push propio .* no se puede ejecutar' "$T/out.txt"; then ok "P-12 un pre-push.local sin permiso de ejecución no corre, y se dice (no queda callado)"
+  else mal "P-12 un pre-push.local sin permiso de ejecución quedó callado (exit $RC)"; sed -n '1,6p' "$T/out.txt"; fi
+  rm -f "$T/hooks/pre-push.local"
+fi
 # un freno falso (sale siempre 0) ofrecido por una variable de entorno: sin arnés instalado, no se usa
 mkdir -p "$T/falso/scripts/hooks" "$T/arnes-vacio/scripts"; printf 'process.exit(0);\n' > "$T/falso/scripts/hooks/public-push-guard.js"
 rama "$T" sucia guides/a.md "con $TERMINO"

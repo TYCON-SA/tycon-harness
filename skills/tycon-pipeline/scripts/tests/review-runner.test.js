@@ -340,9 +340,11 @@ test('T8 ReviewRunner_BinFueraDelPath_LoBuscaEnSusLugares — en el PATH tal cua
     return f;
   };
   const runner = { bin: 'revisor', bin_paths: { darwin: ['~/.editor/extensions/acme.revisor-*/resources/revisor'], win32: ['~/.editor/extensions/acme.revisor-*/resources/revisor.exe'] } };
-  // en el PATH: se lanza por su nombre, como siempre
+  // en el PATH: se lanza por su nombre, como siempre. El PATH es una carpeta de esta máquina: en Windows lleva la
+  // unidad («C:»), que el separador de macOS partiría en dos, así que ahí se lee con el de Windows
   instalar('bin/revisor');
-  assert.strictEqual(RR.resolveBin(runner, 'revisor', { env: { PATH: enPath }, platform: 'darwin', home: casa }).bin, 'revisor');
+  const deEstaMaquina = process.platform === 'win32' ? 'win32' : 'darwin';
+  assert.strictEqual(RR.resolveBin(runner, 'revisor', { env: { PATH: enPath }, platform: deEstaMaquina, home: casa }).bin, 'revisor');
   // fuera del PATH: el lugar de la integración, y entre dos versiones la más nueva
   instalar('.editor/extensions/acme.revisor-1.0/resources/revisor', Date.parse('2026-11-01'));
   const nueva = instalar('.editor/extensions/acme.revisor-1.1/resources/revisor', Date.parse('2026-11-20'));
