@@ -191,22 +191,44 @@ function commandOf(pid) {
   return r.status === 0 ? String(r.stdout || '').trim() : null;
 }
 
+/** ¿La línea de comando es la de ese revisor? El bash de Git de Windows cita cada argumento (`"exec" "-p" "<revisor>"`). */
+function isReviewerCommand(cmd, advisor) {
+  const plain = ` ${String(cmd).replace(/"/g, '')} `;
+  return plain.includes(' exec ') && plain.includes(` ${advisor} `);
+}
+
+/** Los procesos de la ayuda común del candado (`liveChildrenOfDeadPid`), o null sin el módulo al lado. */
+function lockLib() {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'lock.js')); } catch { return null; }
+}
+
 /**
  * Corta lo que una corrida anterior dejó vivo, sólo si el proceso sigue siendo ese revisor (`exec -p <revisor>` en su
- * línea de comando): un pid que el sistema ya reusó para otra cosa no se toca. Devuelve los cortados y los que no se
- * pudieron mirar.
+ * línea de comando): un pid que el sistema ya reusó para otra cosa no se toca. En Windows, el revisor anotado muere con
+ * el lanzador y lo que sigue vivo es lo que él lanzó, con su número como padre: se cortan esos, con la misma prueba de
+ * la línea de comando (`liveChildrenOfDeadPid`). Devuelve los cortados y los que no se pudieron mirar.
  */
-function killLeftovers(pidsFile) {
+function killLeftovers(pidsFile, { liveChildren = null } = {}) {
   const cut = [];
   const unchecked = [];
   let prev = null;
   try { prev = JSON.parse(fs.readFileSync(pidsFile, 'utf8')); } catch { return { cut, unchecked }; }
   for (const [advisor, info] of Object.entries((prev && prev.procs) || {})) {
     const pid = info && info.pid;
-    if (!Number.isInteger(pid) || !alive(pid)) continue;
+    if (!Number.isInteger(pid)) continue;
+    if (!alive(pid)) {
+      const read = liveChildren || (lockLib() || {}).liveChildrenOfDeadPid;
+      // sin la ayuda al lado, en Windows no se sabe si quedó algo: sin mirar, y se avisa
+      const left = read ? read(pid, { startedAt: info.startedAt }) : process.platform === 'win32' ? null : [];
+      if (left === null) { unchecked.push(advisor); continue; }
+      const own = left.filter((p) => isReviewerCommand(p.comando || '', advisor));
+      for (const p of own) killTree(p.pid);
+      if (own.length) cut.push(advisor);
+      continue;
+    }
     const cmd = commandOf(pid);
     if (cmd === null) { unchecked.push(advisor); continue; }
-    if (!cmd.includes('exec') || !cmd.includes(` ${advisor} `)) continue;
+    if (!isReviewerCommand(cmd, advisor)) continue;
     killTree(pid);
     cut.push(advisor);
   }
@@ -296,7 +318,7 @@ async function run(o) {
   const pidsFile = path.join(runDir, PIDS_FILE);
   const { cut, unchecked } = killLeftovers(pidsFile);
   if (cut.length) say(`reviewers-run: corté lo que quedó vivo de la corrida anterior: ${cut.join(', ')}.`);
-  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (sin \`ps\`): no los corté; si quedaron, cortalos a mano.`);
+  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (no pude leer su línea de comando): no los corté; si quedaron, cortalos a mano.`);
 
   const helpers = benchHelpers();
   if (helpers.missing) say(`reviewers-run: sin el examen de revisores al lado (${helpers.missing}): pedido sin preámbulo de MCP y sandbox de sólo lectura.`);

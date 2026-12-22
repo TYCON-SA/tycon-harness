@@ -300,16 +300,27 @@ test('T12 TestGate_Parts_DoNotBlockThemselves @story-8.124 @ac-11 — la puerta 
 
 test('T15 RunCheck_KilledParentLiveChild_StillHeld @story-8.124 @ac-9b — con run-check muerto y el hijo vivo, el candado sigue', async () => {
   const home = casa(); const d = repo();
-  const bg = deFondo(home, d, 'tests');
-  assert.ok(bg.dueno && bg.dueno.childPid, 'el candado no anota el pid del hijo');
-  process.kill(bg.p.pid, 'SIGKILL');
-  await bg.salida;
-  const r1 = correr(home, d, 'tests');
-  process.kill(bg.dueno.childPid, 'SIGKILL');
-  for (let i = 0; i < 40; i++) { try { process.kill(bg.dueno.childPid, 0); dormir(50); } catch (_) { break; } }
-  const r2 = correr(home, d, 'tests');
-  assert.equal(r1.status, 75, `con el hijo vivo no se negó: ${r1.out}`);
-  assert.equal(r2.status, 0, `con los dos muertos no corrió: ${r2.out}`);
+  // El hijo es una consola que lanza la suite, como en el uso real. En Windows, Node mete al hijo en un grupo que muere con
+  // run-check, y lo que sigue vivo es la suite (el nieto), con el número del hijo como padre; fuera de Windows sigue el hijo.
+  const grandchildFile = path.join(home, 't15-grandchild.pid');
+  const cmd = ['bash', '-c', 'node -e "require(\'fs\').writeFileSync(process.env.T15_GRANDCHILD, String(process.pid)); setTimeout(() => {}, 60000)"; true'];
+  const bg = deFondo(home, d, 'tests', cmd, { extra: { T15_GRANDCHILD: grandchildFile } });
+  let grandchild = null;
+  try {
+    assert.ok(bg.dueno && bg.dueno.childPid, 'el candado no anota el pid del hijo');
+    for (let i = 0; i < 300 && !grandchild; i++) { try { grandchild = Number(fs.readFileSync(grandchildFile, 'utf8')) || null; } catch (_) { dormir(50); } }
+    assert.ok(grandchild, 'la consola no lanzó la suite');
+    process.kill(bg.p.pid, 'SIGKILL');
+    await bg.salida;
+    const r1 = correr(home, d, 'tests');
+    for (const pid of [bg.dueno.childPid, grandchild]) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya terminó */ } }
+    for (const pid of [bg.dueno.childPid, grandchild]) { for (let i = 0; i < 40; i++) { try { process.kill(pid, 0); dormir(50); } catch (_) { break; } } }
+    const r2 = correr(home, d, 'tests');
+    assert.equal(r1.status, 75, `con la suite viva no se negó: ${r1.out}`);
+    assert.equal(r2.status, 0, `con todo muerto no corrió: ${r2.out}`);
+  } finally {
+    for (const pid of [bg.dueno && bg.dueno.childPid, grandchild]) { if (pid) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya terminó */ } } }
+  }
 });
 
 test('T16 RunCheck_UnreadableOwner_HeldThenFreed @story-8.124 @ac-9c — dueño ilegible: ocupado el primer minuto, después se libera', () => {
