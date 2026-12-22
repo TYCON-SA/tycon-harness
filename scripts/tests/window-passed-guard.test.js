@@ -4,6 +4,19 @@
  * (tests/lib/window-passed.js) no lo nombra ningún guion fuera de una carpeta de pruebas, y con la HOME de la cuenta no
  * firma nada: fuera de una prueba, cada firma la da el dueño en la ventana.
  */
+// Barre todo el código del repo: el camino corto la elige al tocar cualquiera (una prueba de abajo mira que alcance).
+// lane-covers: *.js lane-covers: */*.js lane-covers: */*/*.js lane-covers: */*/*/*.js lane-covers: */*/*/*/*.js
+// lane-covers: */*/*/*/*/*.js lane-covers: */*/*/*/*/*/*.js lane-covers: */*/*/*/*/*/*/*.js
+// lane-covers: *.cjs lane-covers: */*.cjs lane-covers: */*/*.cjs lane-covers: */*/*/*.cjs lane-covers: */*/*/*/*.cjs
+// lane-covers: */*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*/*.cjs
+// lane-covers: *.mjs lane-covers: */*.mjs lane-covers: */*/*.mjs lane-covers: */*/*/*.mjs lane-covers: */*/*/*/*.mjs
+// lane-covers: */*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*/*.mjs
+// lane-covers: *.sh lane-covers: */*.sh lane-covers: */*/*.sh lane-covers: */*/*/*.sh lane-covers: */*/*/*/*.sh
+// lane-covers: */*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*/*.sh
+// lane-covers: *.ps1 lane-covers: */*.ps1 lane-covers: */*/*.ps1 lane-covers: */*/*/*.ps1 lane-covers: */*/*/*/*.ps1
+// lane-covers: */*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*/*.ps1
+// lane-covers: *.py lane-covers: */*.py lane-covers: */*/*.py lane-covers: */*/*/*.py lane-covers: */*/*/*/*.py
+// lane-covers: */*/*/*/*/*.py lane-covers: */*/*/*/*/*/*.py lane-covers: */*/*/*/*/*/*/*.py
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -361,4 +374,11 @@ test('WindowPassed_ConArbol_PasaLaPlataformaDeLaPrueba — el guion juzga el ár
   // sin la plataforma, la de la máquina: lo que corre fuera de las pruebas no cambia
   const sin = firmar(null);
   assert.strictEqual(sin.codigo === 0, process.platform !== 'win32', sin.motivo);
+});
+
+test('WindowPassed_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada guion que barre', () => {
+  const { laneCovers } = require(path.join(RAIZ, 'scripts', 'tools', 'test-changed.js'));
+  const cubre = laneCovers(fs.readFileSync(__filename, 'utf8'));
+  const sinCubrir = archivosDelRepo().filter(seBarre).filter((f) => !cubre.some((re) => re.test(f)));
+  assert.deepStrictEqual(sinCubrir, [], `sumá un renglón «lane-covers:» para: ${sinCubrir.join(', ')}`);
 });
