@@ -92,9 +92,14 @@ const OWN_NAME = /^Sos\s+(?:la\s+|el\s+)?\S+\.?$/iu;
 // cómo trabajar, no qué hacer: «Avisale a la Coordinadora al arrancar», «Antes de pedir firma, medí…»
 const METHOD = /^(?:avis[aá]|actualiz[aá] tu fila|antes de|al arrancar|dec[ií]\b|ped[ií]\b|mand[aá]|no\b|se dice)/iu;
 // «Hacé el encargo de <archivo>» o «Leé y hacé <archivo>»: el archivo es el encargo. Si sólo lo nombra de paso, no lo es.
-const ENCARGO_FILE = /^(?:hac[eé]\s+el\s+encargo\s|le[eé]\s+y\s+hac[eé]\s).*?((?:~|\/)[^\s«»"']*encargo[^\s«»"']*\.md)(?=[\s.,:;]|$)/iu;
+// La ruta empieza con `/`, `~` o, en Windows, con la unidad y cualquiera de las dos barras (`C:\…`, `C:/…`). «encargo»
+// va en el nombre del archivo: después de él no hay otra carpeta.
+const ENCARGO_FILE = /^(?:hac[eé]\s+el\s+encargo\s|le[eé]\s+y\s+hac[eé]\s).*?((?:~|\/|[A-Za-z]:[\\/])[^\s«»"']*encargo[^\s«»"'\\/]*\.md)(?=[\s.,:;]|$)/iu;
 const ENCARGO_FILE_MAX = 4096;
 const ENCARGO_WORD = /^Encargo:\s*/iu;
+// Los dos puntos que cortan una oración. Los de una unidad de Windows (una letra sola y una barra: `C:\…`, `C:/…`) no
+// cortan: son parte de la ruta.
+const COLON = /:(?![\\/])|(?<!(?:^|[\s«"'(])[A-Za-z]):/u;
 
 // El primer título de un archivo de encargo: sólo un `.md` con «encargo» en el nombre, y sólo su principio.
 function titleOfEncargo(ruta) {
@@ -116,7 +121,8 @@ function encargoOf(text) {
     const pointer = ENCARGO_FILE.exec(part);
     const title = pointer && titleOfEncargo(pointer[1]);
     if (title) return title;
-    const said = plainWhole(part) || (part.includes(':') ? plainWhole(part.slice(0, part.indexOf(':'))) : null);
+    const colon = part.search(COLON);
+    const said = plainWhole(part) || (colon >= 0 ? plainWhole(part.slice(0, colon)) : null);
     if (said) return said.replace(ENCARGO_WORD, '') || said;
   }
   return null;

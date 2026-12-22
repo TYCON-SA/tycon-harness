@@ -22,7 +22,6 @@
     { "id": "windows-10", "reason": "ninguna medición corrió en Windows 10" },
     { "id": "arm64", "reason": "ninguna medición corrió en un Windows ARM64" },
     { "id": "onedrive-profile", "reason": "una carpeta de usuario dentro de OneDrive no se midió: un agente descartable no la tiene" },
-    { "id": "enterprise-policy", "reason": "una máquina con políticas de empresa (ejecución de guiones restringida, antivirus que bloquea archivos) no se midió" },
-    { "id": "harness-repoint-suite", "reason": "la prueba automática de la mudanza de las skills (scripts/tests/harness-repoint.test.sh, story 8.18) no arma su laboratorio en el bash de Git: 21 chequeos bien y 83 mal tal cual, 56 y 36 con ayuda (medido el 2026-10-04 en Windows 11). Lo que la prueba mide —re-apuntar y deshacer— sí se midió a mano en esa máquina, y anda" }
+    { "id": "enterprise-policy", "reason": "una máquina con políticas de empresa (ejecución de guiones restringida, antivirus que bloquea archivos) no se midió" }
   ]
 }

@@ -17,6 +17,10 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GUARD="$RAIZ/scripts/hooks/test-scope-guard-pre.sh"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
+# En Windows node toma la casa de USERPROFILE, no de HOME: la constancia del freno la escribe node. Cada casa de prueba
+# se fija en las dos, con USERPROFILE en la forma de Windows; TN es $T en esa forma, calculada una vez.
+. "$RAIZ/scripts/tests/lib/native-path.sh"
+TN="$(native_path "$T")"
 PASA=0; FALLA=0
 ok() { suite_check; echo "  ok   — $1"; PASA=$((PASA + 1)); }
 mal() { suite_check; echo "  MAL  — $1"; FALLA=$((FALLA + 1)); }
@@ -25,7 +29,7 @@ mal() { suite_check; echo "  MAL  — $1"; FALLA=$((FALLA + 1)); }
 frena() {
   local entrada
   entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' "$1" "$T")"
-  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" "$BASH" "$GUARD" >/dev/null 2>&1
+  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" "$BASH" "$GUARD" >/dev/null 2>&1
   echo $?
 }
 
@@ -82,7 +86,7 @@ printf '#!/bin/sh\nexit 1\n' > "$T/bin-perl-roto/perl"; chmod +x "$T/bin-perl-ro
 frena_con_perl_roto() {
   local entrada
   entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' "$1" "$T")"
-  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" PATH="$T/bin-perl-roto:$PATH" "$BASH" "$GUARD" >/dev/null 2>&1
+  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" PATH="$T/bin-perl-roto:$PATH" "$BASH" "$GUARD" >/dev/null 2>&1
   echo $?
 }
 [ "$(frena_con_perl_roto 'npm test')" = "2" ] && ok "con perl roto, el comando corrido sigue frenando" || mal "con perl roto dejó pasar «npm test»"
@@ -114,7 +118,7 @@ while IFS="$(printf '\t')" read -r i espera grupo cmd; do
   suite_part $((i % 3 + 1)) || continue
   CORRIDOS=$((CORRIDOS + 1))
   # la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
-  env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$T" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
+  env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$T" USERPROFILE="$TN" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
   dio=$?
   if [ "$dio" != "$espera" ]; then
     MAL_T1=$((MAL_T1 + 1))
@@ -138,7 +142,7 @@ if suite_part 4; then
 mkdir -p "$T/bin-node-roto"
 printf '#!/bin/sh\nexit 1\n' > "$T/bin-node-roto/node"; chmod +x "$T/bin-node-roto/node"
 entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: "npm test" }, cwd: "/tmp" }))')"
-dio="$(printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" TYCON_HARNESS_NODE=0 \
+dio="$(printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" TYCON_HARNESS_NODE=0 \
   PATH="$T/bin-node-roto:$PATH" "$BASH" "$GUARD" >/dev/null 2>&1; echo $?)"
 if command -v jq >/dev/null 2>&1; then esperado=2; else esperado=0; fi
 [ "$dio" = "$esperado" ] && ok "con el lector roto, «npm test» sale $esperado (corte de antes o «no pude leer»)" \
@@ -152,7 +156,7 @@ if command -v jq >/dev/null 2>&1; then
   entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: "echo \"a b\" \x27c\x27 x y ls -la (uno) ".repeat(250) + "; npm test" }, cwd: "/tmp" }))')"
   # stable-data: SECONDS mide cuánto tarda el freno, no depende de la fecha
   inicio=$SECONDS
-  dio="$(printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" TYCON_HARNESS_NODE=0 \
+  dio="$(printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" TYCON_HARNESS_NODE=0 \
     PATH="$T/bin-node-roto:$PATH" "$BASH" "$GUARD" >/dev/null 2>&1; echo $?)"
   tardo=$((SECONDS - inicio))
   [ "$dio" = "2" ] && [ "$tardo" -lt 10 ] && ok "con el lector roto, un comando de ${#entrada} caracteres frena en ${tardo} s" \
@@ -164,7 +168,7 @@ fi
 CASA="$T/casa-constancia"; mkdir -p "$CASA"
 for cmd in 'npm test' 'npm test -- Foo' 'TYCON_FULL_SUITE=1 npm test' 'git status'; do
   printf '%s' "$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: "/tmp" }))' "$cmd")" \
-    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$CASA" "$BASH" "$GUARD" >/dev/null 2>&1
+    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$CASA" USERPROFILE="$TN/casa-constancia" "$BASH" "$GUARD" >/dev/null 2>&1
 done
 veredictos="$(grep -o '"veredicto":"[a-z]*"' "$CASA/.claude/.tycon-pipeline/frenos.jsonl" 2>/dev/null | tr '\n' ' ')"
 [ "$veredictos" = '"veredicto":"bloqueo" "veredicto":"paso" "veredicto":"escape" ' ] && ok "la constancia: bloqueo, paso y escape, en orden" \
@@ -174,7 +178,7 @@ veredictos="$(grep -o '"veredicto":"[a-z]*"' "$CASA/.claude/.tycon-pipeline/fren
 # camino, sin dictarle al agente el prefijo pegado al comando (por Bash ni por PowerShell)
 for herr in Bash PowerShell; do
   cartel="$(printf '%s' "$(node -e 'process.stdout.write(JSON.stringify({ tool_name: process.argv[1], tool_input: { command: "npm test" }, cwd: "/tmp" }))' "$herr")" \
-    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" "$BASH" "$GUARD" 2>&1 >/dev/null)"
+    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" "$BASH" "$GUARD" 2>&1 >/dev/null)"
   if printf '%s' "$cartel" | grep -q 'TYCON_FULL_SUITE'; then mal "por $herr, el cartel dicta el escape"
   elif ! printf '%s' "$cartel" | grep -q 'lo decide la persona'; then mal "por $herr, el cartel no dice de quién es la decisión"
   elif ! printf '%s' "$cartel" | grep -q 'test-execution-discipline.md'; then mal "por $herr, el cartel no señala la guía"
@@ -212,15 +216,18 @@ printf 'module.exports = { projects: ["<rootDir>/a", "<rootDir>/b"] }\n' > "$R/p
 printf '{"name":"vc","scripts":{"test":"vitest run"}}' > "$R/packages/vc/package.json"
 printf 'export default { test: { projects: ["a", "b"] } }\n' > "$R/packages/vc/vitest.config.ts"
 printf '\357\273\277{"name":"bom","scripts":{"test":"vitest run"}}' > "$R/packages/bom/package.json"
-# una configuración que no se puede leer cuenta como de varios proyectos
+# una configuración que no se puede leer cuenta como de varios proyectos. `chmod 000` no frena la lectura en Windows:
+# no-access.js la niega igual en los tres sistemas
 printf '{"name":"jr","scripts":{"test":"jest"}}' > "$R/packages/jr/package.json"
-printf 'module.exports = {}\n' > "$R/packages/jr/jest.config.js"; chmod 000 "$R/packages/jr/jest.config.js"
+printf 'module.exports = {}\n' > "$R/packages/jr/jest.config.js"
+node "$RAIZ/scripts/tests/lib/no-access.js" sin-lectura "$R/packages/jr/jest.config.js" \
+  || mal "no pude negar la lectura de la configuración de jr: el caso de jr no mide nada"
 
 # el freno con un comando y la carpeta del evento, con una HOME propia: imprime su salida; el stderr queda en $3.err
 frena_en() { # $1 comando · $2 carpeta (cwd del evento) · $3 HOME
   mkdir -p "$3"
   printf '%s' "$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' "$1" "$2")" \
-    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$3" "$BASH" "$GUARD" >/dev/null 2>"$3.err"
+    | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$3" USERPROFILE="$(native_path "$3")" "$BASH" "$GUARD" >/dev/null 2>"$3.err"
   echo $?
 }
 anotados() { grep -c '"type":"FULL_SUITE_RUN"' "$1/.claude/.tycon-pipeline/bypass.log" 2>/dev/null || true; }
@@ -459,7 +466,7 @@ CASOS
 cartel() {
   local entrada
   entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' "$1" "$2")"
-  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" "$BASH" "$GUARD" 2>&1 >/dev/null
+  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" USERPROFILE="$TN" "$BASH" "$GUARD" 2>&1 >/dev/null
 }
 ARNES="$T/arnes"; COMUN="$T/comun"
 mkdir -p "$ARNES/scripts/tools" "$COMUN"

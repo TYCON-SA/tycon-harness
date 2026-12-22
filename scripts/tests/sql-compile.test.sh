@@ -15,6 +15,7 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$AQUI/scripts/ci/sql-compile.js"
 HOOK="$AQUI/scripts/hooks/git-pre-commit-global.sh"
+. "$AQUI/scripts/tests/lib/native-path.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ sql-compila: $1"; pasaron=$((pasaron+1)); }
@@ -47,7 +48,8 @@ repo(){ # repo nuevo con un commit inicial; deja el cwd ahí
   git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 }
 correr(){ # correr [env extra...] → salida en $TMP/o.txt, imprime rc
-  env HOME="$TMP/h" TYCON_SQL_CMD="$TMP/sqlcmd" "$@" node "$SCRIPT" --staged --repo "$TMP/r" > "$TMP/o.txt" 2>&1
+  # en Windows node toma la casa de USERPROFILE, no de HOME: sin ella el registro iría a la casa real
+  env HOME="$TMP/h" USERPROFILE="$(native_path "$TMP/h")" TYCON_SQL_CMD="$TMP/sqlcmd" "$@" node "$SCRIPT" --staged --repo "$TMP/r" > "$TMP/o.txt" 2>&1
   echo $?
 }
 CONF=(TYCON_SQL_COMPILE_SERVER=prueba.local TYCON_SQL_COMPILE_DATABASE=Pruebas TYCON_SQL_COMPILE_USER=lector SQLCMDPASSWORD=clave-que-no-debe-aparecer)
@@ -123,7 +125,7 @@ rc=$(correr "${CONF[@]}")
 repo
 # el commit con la HOME de juguete: con la real, el pre-commit global de la máquina correría sql-compile.js y anotaría esta
 # migración de prueba en la carpeta de estado REAL
-printf 'PRINT 1;\n' > database/050_vieja.sql && git add database/050_vieja.sql && HOME="$TMP/h" git -c user.email=t@t -c user.name=t commit -q -m vieja
+printf 'PRINT 1;\n' > database/050_vieja.sql && git add database/050_vieja.sql && HOME="$TMP/h" USERPROFILE="$(native_path "$TMP/h")" git -c user.email=t@t -c user.name=t commit -q -m vieja
 git rm -q database/050_vieja.sql
 rc=$(correr "${CONF[@]}")
 { [ "$rc" -eq 0 ] && [ ! -s "$TMP/o.txt" ] && [ "$(llamadas)" -eq 0 ]; } \
@@ -142,7 +144,7 @@ todo="$(cat "$TMP/o.txt" "$TMP/argv.log" 2>/dev/null; cat "$TMP/h/.claude/.tycon
 # ── C9. sin sqlcmd instalado: «sin compilar», no «compila» ───────────────────────────────────────
 repo
 printf 'PRINT 1;\n' > database/060_ok.sql && git add database/060_ok.sql
-env HOME="$TMP/h" TYCON_SQL_CMD="$TMP/no-existe/sqlcmd" "${CONF[@]}" node "$SCRIPT" --staged --repo "$TMP/r" > "$TMP/o.txt" 2>&1; rc=$?
+env HOME="$TMP/h" USERPROFILE="$(native_path "$TMP/h")" TYCON_SQL_CMD="$TMP/no-existe/sqlcmd" "${CONF[@]}" node "$SCRIPT" --staged --repo "$TMP/r" > "$TMP/o.txt" 2>&1; rc=$?
 { [ "$rc" -eq 0 ] && grep -qi 'sin compilar' "$TMP/o.txt" && grep -qi 'sqlcmd' "$TMP/o.txt" && ! grep -qi ' compila ' "$TMP/o.txt"; } \
   && ok "C9: sin sqlcmd la migración queda «sin compilar» con el motivo" \
   || no "C9: rc=$rc · $(salida)"
@@ -189,7 +191,7 @@ rc=$(correr "${CONF[@]}" TYCON_SQL_COMPILE=0)
 # ── C12. el pre-commit global lo corre, y el commit se hace igual ────────────────────────────────
 repo
 printf 'PRINT (SELECT 1);\n' > database/063_hook.sql && git add database/063_hook.sql
-env HOME="$TMP/h" TYCON_GUIDES_DIR="$AQUI" TYCON_SQL_CMD="$TMP/sqlcmd" bash "$HOOK" > "$TMP/o.txt" 2>&1; rc=$?
+env HOME="$TMP/h" USERPROFILE="$(native_path "$TMP/h")" TYCON_GUIDES_DIR="$AQUI" TYCON_SQL_CMD="$TMP/sqlcmd" bash "$HOOK" > "$TMP/o.txt" 2>&1; rc=$?
 { [ "$rc" -eq 0 ] && grep -q '063_hook.sql' "$TMP/o.txt" && grep -qi 'sin compilar' "$TMP/o.txt"; } \
   && ok "C12: el pre-commit global de git corre el aviso y no rechaza el commit" \
   || no "C12: rc=$rc · $(salida)"

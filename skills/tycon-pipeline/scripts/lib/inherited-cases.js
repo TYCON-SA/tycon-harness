@@ -288,9 +288,24 @@ function entornoDeLaBase(casa) {
 // El filtro de vstest: una barra invertida delante de lo que el filtro lee como sintaxis
 const escaparFiltro = (s) => String(s).replace(/[\\()&|=!~,]/g, (c) => `\\${c}`);
 
-/** Una corrida con tope de tiempo: `{ status, salida }`. */
-function correr(cmd, args, { cwd, env }) {
-  const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
+const opcionesDeCorrida = (cwd, env) => ({ cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
+
+/** Una corrida de un programa (npx, dotnet), sin consola de por medio, con tope de tiempo: `{ status, salida }`. */
+function correr(cmd, args, { cwd, env, lanzar = spawnSync }) {
+  return resultadoDeCorrida(lanzar(cmd, args, { ...opcionesDeCorrida(cwd, env), windowsHide: true }));
+}
+
+/**
+ * El comando de una herramienta genérica en `bash -c`, con tope de tiempo: `{ status, salida }`. `comando` sale sólo de la
+ * tabla de herramientas; las rutas le llegan aparte, como sus argumentos (`args`) y por el entorno. Va separado de
+ * `correr()` para que los argumentos de los otros programas nunca vayan a una consola.
+ */
+function correrEnBash(comando, args, { cwd, env, lanzar = spawnSync }) {
+  return resultadoDeCorrida(lanzar('bash', ['-c', comando, 'bash', ...args], { ...opcionesDeCorrida(cwd, env), windowsHide: true }));
+}
+
+/** Lo que dejó una corrida: `{ status, salida }`, con el motivo si se cortó por el tope o no arrancó. */
+function resultadoDeCorrida(r) {
   const salida = `${r.stdout || ''}${r.stderr || ''}`;
   if (r.error && r.error.code === 'ETIMEDOUT') return { status: null, salida: `se cortó a los ${TIEMPO_BASE_S()} s (TYCON_INHERITED_BASE_TIMEOUT_S)` };
   if (r.error) return { status: null, salida: String(r.error.message || r.error) };
@@ -298,6 +313,74 @@ function correr(cmd, args, { cwd, env }) {
 }
 
 const ultimas = (s, n = 3) => String(s || '').trim().split('\n').slice(-n).join(' · ').slice(0, 400);
+
+/**
+ * Con qué se corre `npx` en Windows, sin consola: `{ cmd, pre }` o `{ motivo }`. Se busca como lo busca Windows, en el
+ * PATH: un `npx.exe` (el de Volta, o uno de juguete) se lanza tal cual; un `npx.cmd`, que sólo arranca por la consola,
+ * se cambia por su guion de npm (`node_modules/npm/bin/npx-cli.js` al lado) corrido con este mismo node, para que el
+ * nombre de un archivo nunca se lea como un comando. Si el PATH no lo da, el guion de npm que viene junto a node.
+ * El node que corre el arnés puede no traer npm (en la CI de Windows, uno suelto): el del PATH va primero.
+ */
+function npxDeWindows(env, { lookup, exists = fs.existsSync, execPath = process.execPath } = {}) {
+  const win = path.win32;
+  const enElPath = (lookup || require('./portable-tools.js').windowsLookup)('npx', { env, exists });
+  if (enElPath.exe) return { cmd: enElPath.exe, pre: [] };
+  const delPath = enElPath.script ? win.join(win.dirname(enElPath.script), 'node_modules', 'npm', 'bin', 'npx-cli.js') : null;
+  const deNode = win.join(win.dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  for (const guion of [delPath, deNode]) if (guion && exists(guion)) return { cmd: execPath, pre: [guion] };
+  return { motivo: `no encontré npx: ni en el PATH (${delPath || 'no hay npx'}) ni junto a node (${deNode})` };
+}
+
+// La variable de entorno con la carpeta de resultados, para el bash que corre el comando de la base
+const VAR_RESULTADOS = 'BASE_RESULTS_DIR';
+
+/**
+ * Cambia cada `marca` de un comando de shell por lo que corresponde según dónde cae: fuera de comillas, entre comillas
+ * dobles o entre simples (`{ fuera, dobles, simples }`). Una forma que es `null` deja el comando sin cambiar: devuelve
+ * `null`.
+ */
+function reemplazarEnShell(cmd, marca, formas) {
+  let out = '';
+  let estado = 'fuera';
+  for (let i = 0; i < cmd.length; i++) {
+    if (cmd.startsWith(marca, i)) {
+      const forma = formas[estado];
+      if (forma === null) return null;
+      out += forma;
+      i += marca.length - 1;
+      continue;
+    }
+    const c = cmd[i];
+    if (estado !== 'simples' && c === '\\' && i + 1 < cmd.length) { out += c + cmd[i + 1]; i++; continue; }
+    if (estado === 'fuera' && c === "'") estado = 'simples';
+    else if (estado === 'fuera' && c === '"') estado = 'dobles';
+    else if (estado === 'simples' && c === "'") estado = 'fuera';
+    else if (estado === 'dobles' && c === '"') estado = 'fuera';
+    out += c;
+  }
+  return out;
+}
+
+/**
+ * El comando de una herramienta de test-runners.js para la base, para `bash -c`: su `scoped` con los archivos si lo
+ * tiene; si no, el comando sin cobertura. Las rutas no van dentro del comando, que bash leería como código: los
+ * archivos son sus argumentos (`"$@"`) y la carpeta de resultados, la variable `BASE_RESULTS_DIR`, citada según dónde
+ * la pone la plantilla (sin comillas, entre dobles o entre simples). En Windows las rutas van con `/`, que las lee igual
+ * el bash de Git que la herramienta. `{ cmd, args, env }` o `{ motivo }`.
+ */
+function comandoGenerico(generico, archivos, res, platform = process.platform) {
+  const enWindows = platform === 'win32';
+  const barras = (p) => (enWindows ? String(p).replace(/\\/g, '/') : String(p));
+  const v = VAR_RESULTADOS;
+  let cmd = generico.scoped && archivos.length && !/\{classes\}|\{project\}/.test(generico.scoped)
+    ? reemplazarEnShell(String(generico.scoped), '{files}', { fuera: '"$@"', dobles: null, simples: null })
+    : null;
+  const args = cmd ? archivos.map(barras) : [];
+  if (!cmd) cmd = generico.commandWithoutCoverage || generico.command;
+  if (!cmd) return { motivo: 'no tiene comando para correr en la base' };
+  cmd = reemplazarEnShell(String(cmd), '{results}', { fuera: `"$${v}"`, dobles: `\${${v}}`, simples: `'"$${v}"'` });
+  return { cmd: cmd.replace(/\{tool\}/g, generico.tool || ''), args, env: { [v]: barras(res) } };
+}
 
 /**
  * Corre en la copia de la base lo que falló y devuelve `{ casos }` (lo que corrió, con su resultado) o `{ motivo }`.
@@ -312,13 +395,12 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
       const args = runner === 'jest'
         ? ['jest', '--ci', '--json', '--outputFile', salidaJson, '--runTestsByPath', ...archivos]
         : ['vitest', 'run', '--coverage.enabled=false', '--reporter=json', '--outputFile', salidaJson, ...archivos];
-      // en Windows npx es un .cmd, que sólo arranca por la consola: se corre su guion de npm con este mismo node, sin
-      // consola, para que el nombre de un archivo nunca se lea como un comando
-      const npxCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
       let r;
       if (process.platform !== 'win32') r = correr('npx', args, { cwd: dir, env });
-      else if (fs.existsSync(npxCli)) r = correr(process.execPath, [npxCli, ...args], { cwd: dir, env });
-      else r = { status: null, salida: `no encontré npx junto a node (${npxCli})` };
+      else {
+        const npx = npxDeWindows(env);
+        r = npx.motivo ? { status: null, salida: npx.motivo } : correr(npx.cmd, [...npx.pre, ...args], { cwd: dir, env });
+      }
       if (!fs.existsSync(salidaJson)) {
         return { motivo: `${runner} no dejó su reporte en la base (${r.status === null ? r.salida : `salió ${r.status}`}): las dependencias de ahora no sirven para la base, o falta algo que git no guarda · ${ultimas(r.salida)}` };
       }
@@ -349,12 +431,12 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
     // una herramienta de test-runners.js: su `scoped` con los archivos si lo tiene; si no, el comando sin cobertura
     if (!generico) return { motivo: `no sé cómo correr ${runner} en la base` };
     const archivos = [...new Set(fallas.map((f) => f.file).filter(Boolean))];
-    let cmd = generico.scoped && archivos.length ? String(generico.scoped).replace(/\{files\}/g, archivos.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')) : null;
-    if (cmd && /\{classes\}|\{project\}/.test(cmd)) cmd = null;
-    if (!cmd) cmd = generico.commandWithoutCoverage || generico.command;
-    if (!cmd) return { motivo: `${runner} no tiene comando para correr en la base` };
-    cmd = cmd.replace(/\{results\}/g, res).replace(/\{tool\}/g, generico.tool || '');
-    const r = correr('bash', ['-c', cmd], { cwd: dir, env });
+    const comando = comandoGenerico(generico, archivos, res);
+    if (comando.motivo) return { motivo: `${runner} ${comando.motivo}` };
+    // en Windows, `bash` a secas puede ser el de WSL: spawnTool lo cambia por el bash de Git
+    const lanzar = process.platform === 'win32' ? require('./portable-tools.js').spawnTool : spawnSync;
+    // las rutas van como argumentos y por el entorno, nunca dentro del comando
+    const r = correrEnBash(comando.cmd, comando.args, { cwd: dir, env: { ...env, ...comando.env }, lanzar });
     const defin = { ...generico, results: generico.results ? { ...generico.results, path: String(generico.results.path || '').replace(/\{results\}/g, res) } : null };
     const leidos = casosDeLaCorrida({ runner, resultsDir: res, repoRun: dir, generico: defin });
     if (leidos.error) return { motivo: `${leidos.error} en la base (${r.status === null ? r.salida : `salió ${r.status}`}) · ${ultimas(r.salida)}` };
@@ -483,4 +565,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
+module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, npxDeWindows, comandoGenerico, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
