@@ -292,3 +292,19 @@ test('formasDelGuion: los montajes de Git Bash, en el orden de la consola del co
     fs.rmSync(git, { recursive: true, force: true });
   }
 });
+
+// Mutación: en Windows devolver sólo la lectura de PowerShell (la barra separa), o fuera de Windows dejar el escape.
+test('lecturasDeLaRuta: comillas afuera; en Windows la barra invertida separa y también escapa, fuera de Windows escapa', () => {
+  const { lecturasDeLaRuta } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+  assert.deepStrictEqual(lecturasDeLaRuta('wt-"a"', 'darwin'), ['wt-a'], 'comillas pegadas a la palabra');
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'darwin'), ['repo-wt-a'], 'fuera de Windows, el escape de bash');
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'linux'), ['repo-wt-a']);
+  // en Windows, primero la lectura de siempre (la barra separa) y después la del bash de Git (escapa)
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'win32'), ['repo-wt\\-a', 'repo-wt-a']);
+  assert.deepStrictEqual(lecturasDeLaRuta('C:/repo/wt-a', 'win32'), ['C:/repo/wt-a'], 'sin barra invertida, una sola');
+  assert.deepStrictEqual(lecturasDeLaRuta("'C:/repo/wt a'", 'win32'), ['C:/repo/wt a']);
+  // `\$` y `` \` `` en la lectura de bash quedan escritos: un nombre, no una variable que haga mirar la carpeta entera
+  assert.deepStrictEqual(lecturasDeLaRuta('build\\$name', 'win32'), ['build\\$name']);
+  assert.deepStrictEqual(lecturasDeLaRuta('a\\-b\\$x', 'win32'), ['a\\-b\\$x', 'a-b\\$x']);
+  assert.deepStrictEqual(lecturasDeLaRuta('build\\$name', 'darwin'), ['build$name'], 'fuera de Windows, como siempre');
+});

@@ -269,6 +269,62 @@ test('Merge_ElLanzadorDesdeOtraCasa_SeReconoceComoDelArnes', () => {
   assert.ok(!hecho.includes('C:/otra/casa'), 'la copia de otra casa quedó registrada');
 });
 
+// ¿el hook con este comando sigue en hooks.json después de un despliegue que no lo trae?
+const queda = (command) => JSON.stringify(merge({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }] } }, { hooks: {} }, CASA, SKILLS)) !== '{"hooks":{}}';
+
+// Un hook que el arnés ya no tiene y que quedó apuntando a una copia temporal se saca con la ruta en cualquiera de las
+// formas en que Windows la lleva: sin la unidad (`C:`) la carpeta no se reconoce como temporal. La carpeta temporal se
+// declara por el entorno, y se corre desde la raíz del disco para que en Mac y Linux esa declaración valga como absoluta.
+test('Merge_RutaDeWindows_UnHookRetiradoDeUnaCopiaTemporalSale', () => {
+  const claves = ['TMPDIR', 'TEMP', 'TMP'];
+  const antes = claves.map((k) => process.env[k]);
+  const carpetaActual = process.cwd();
+  try {
+    process.chdir(path.parse(carpetaActual).root);
+    for (const casa of ['C:/Users/dev', 'C:/Users/Ana Paz']) {
+      const temporal = `${casa}/AppData/Local/Temp`;
+      for (const k of claves) process.env[k] = temporal;
+      const enBarras = `${temporal}/copia-vieja/scripts/hooks/retirado.js`;
+      const invertida = enBarras.replace(/\//g, '\\');
+      const mixta = `${temporal.replace(/\//g, '\\')}\\copia-vieja/scripts/hooks/retirado.js`;
+      for (const ruta of [enBarras, invertida, mixta]) {
+        if (!casa.includes(' ')) assert.ok(!queda(`node ${ruta}`), `quedó: node ${ruta}`);
+        assert.ok(!queda(`node "${ruta}"`), `quedó: node "${ruta}"`);
+        assert.ok(!queda(`C:/PROGRA~1/nodejs/node.exe "${ruta}"`), `quedó con el Node por su nombre corto: ${ruta}`);
+      }
+      // lo del dev, fuera de la carpeta temporal, se conserva en las mismas formas
+      for (const propia of [`${casa}/scripts/hooks/mio.js`, `${casa}/scripts/hooks/mio.js`.replace(/\//g, '\\')]) {
+        assert.ok(queda(`node "${propia}"`), `se borró el hook del dev: ${propia}`);
+      }
+    }
+  } finally {
+    process.chdir(carpetaActual);
+    claves.forEach((k, i) => { if (antes[i] === undefined) delete process.env[k]; else process.env[k] = antes[i]; });
+  }
+});
+
+test('Merge_RutaDeWindows_DesdeUnaCarpetaTemporal_ElHookDelDevSeConserva', () => {
+  const carpetaActual = process.cwd();
+  const dir = carpeta();
+  try {
+    process.chdir(dir);
+    for (const c of ['cmd.exe /c C:\\Users\\dev\\scripts\\hooks\\mio.bat', 'node "C:/Users/Ana Paz/scripts/hooks/mio.js"']) assert.ok(queda(c), `se borró: ${c}`);
+  } finally { process.chdir(carpetaActual); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Merge_EnWindows_LaCarpetaTemporalDeVerdad_SeReconoceEnSusFormas', (t) => {
+  if (process.platform !== 'win32') { t.skip('las mayúsculas y los nombres cortos del disco sólo se miden en Windows'); return; }
+  const dir = carpeta();
+  try {
+    const larga = fs.realpathSync.native(dir);
+    const corta = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${larga}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true }).stdout.trim();
+    assert.ok(fs.existsSync(corta), `cmd no dio el nombre corto: «${corta}»`);
+    for (const forma of [dir, larga, larga.toLowerCase(), corta]) {
+      for (const f of [forma, forma.replace(/\\/g, '/')]) assert.ok(!queda(`node "${f}/copia-vieja/scripts/hooks/retirado.js"`), `quedó: ${f}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 const FRENO = { PreToolUse: [{ matcher: 'Bash', hooks: [{ command: 'bash C:/x/scripts/hooks/safety-guard-pre.sh' }] }] };
 
 const DOS = { plataforma: 'win32', consolas: ['cmd', 'pwsh'] };
