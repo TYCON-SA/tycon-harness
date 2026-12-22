@@ -346,7 +346,8 @@ function modulosQueSeLeen(texto, archivo) {
     if (!r || !path.isAbsolute(r)) return null;
     let real;
     try { real = fs.realpathSync.native(fs.existsSync(r) ? r : `${r}.js`); } catch { return null; }
-    const cual = [...DEL_ARNES_QUE_LEEN.keys()].find((rel) => real.split(path.sep).join('/').endsWith(`/${rel}`));
+    const conBarras = require('./path-shape.js').slashPath(real);
+    const cual = [...DEL_ARNES_QUE_LEEN.keys()].find((rel) => conBarras.endsWith(`/${rel}`));
     if (!cual || (!W.versionadoEnElArbolPropio(real, memo) && !W.igualAMainDelArbolPropio(real, memo))) return null;
     // sólo nombres de la lista, tomados por nombre y con `const` (no se pueden ligar de nuevo): el módulo entero
     // (`const m = require(…)`) no
@@ -728,7 +729,7 @@ function objetoQueSeLee(texto, expr, receptor) {
  */
 function asignaciones(texto, nombre, miembro, receptor = '') {
   const W = require('./bash-gate-words.js');
-  const n = nombre.replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   const out = [];
   for (const m of texto.matchAll(new RegExp(`${miembro ? '(?<=\\.)' : '(?<![\\w$.])'}${n}[ \\t]*([-+*/%&|^:?]+)?=(?![=>])[ \\t]*([^;\\n]*)`, 'g'))) {
     if (m[1] || sigueAbajo(texto, m.index + m[0].length)) return null;
@@ -769,7 +770,7 @@ function asignaciones(texto, nombre, miembro, receptor = '') {
 
 /** Lo que devuelve la función propia `nombre()` sin argumentos (cada `return`), con su cuerpo; null si no se lee. */
 function loQueDevuelve(texto, nombre) {
-  const n = nombre.replace(/\$/g, '\\$');
+  const n = escRe(nombre);
   const defs = [...texto.matchAll(new RegExp(`(?:(?:const|let|var)[ \\t]+${n}[ \\t]*=[ \\t]*(?:async[ \\t]*)?\\([ \\t]*\\)[ \\t]*=>|function[ \\t]+${n}[ \\t]*\\([ \\t]*\\))[ \\t]*`, 'g'))];
   if (defs.length !== 1) return null;
   const desde = defs[0].index + defs[0][0].length;
