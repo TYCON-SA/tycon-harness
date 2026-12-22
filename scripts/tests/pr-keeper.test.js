@@ -549,7 +549,7 @@ test('PrKeeper_FlakyRed_RerunOnceThenNotices', async () => {
   const rojo = [pr(43, { ciState: 'FAILURE' })];
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, rojo), readOne: sinLeer });
   // relanza sólo la ejecución cuyo rojo clasificó
-  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}","runs":[11]}`]);
+  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"number":43,"commit":"${'a'.repeat(40)}","runs":[11]}`]);
   assert.match(K.takeNotices({ home: w.home })[0], /pedido 43 \(harness\) tenía un rojo que la CI no explica .*: relancé lo que falló/);
   // corre de nuevo, y vuelve a salir en rojo con la misma punta: no se relanza otra vez, se avisa
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(43, { ciState: 'PENDING' })]), readOne: sinLeer });
@@ -601,7 +601,8 @@ test('PrFixes_GithubConnector_WithToyGithub', async () => {
   const st = path.join(d, 'st.json');
   const registro = '2026-11-30T10:00:00.000Z ❌ base-controls: rojo — afloja un control sin la constancia del dueño';
   fs.writeFileSync(st, JSON.stringify({
-    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head }, files: ['.github/control-changes/x.json', 'a.js'] }] },
+    // `updated_sha`: traerle el destino deja la misma punta, y relanzar (que mira la punta del pedido) sigue en ella
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head }, updated_sha: head, files: ['.github/control-changes/x.json', 'a.js'] }] },
     runs: { [REPO]: [{ id: 11, head_sha: head, status: 'completed', conclusion: 'failure' }, { id: 12, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'failure' }] },
     jobs: { 11: [{ id: 22, name: 'public-ci', conclusion: 'failure' }, { id: 21, name: 'Node 24 · checks', conclusion: 'failure' }] },
     job_logs: { 21: registro, 22: 'nada que decir' },
@@ -617,7 +618,7 @@ test('PrFixes_GithubConnector_WithToyGithub', async () => {
   assert.deepStrictEqual(por.value.runs, [11], 'dice qué ejecución clasificó');
   const sinCuales = await P.run('ci.rerun', { commit: head }, o);
   assert.deepStrictEqual([sinCuales.ok, sinCuales.reason], [false, 'rechazado'], 'sin decir cuáles, no relanza nada');
-  const otra = await P.run('ci.rerun', { commit: head, runs: [11, 12] }, o);
+  const otra = await P.run('ci.rerun', { number: 5, commit: head, runs: [11, 12] }, o);
   assert.deepStrictEqual(otra.value, { rerun: [11] }, 'sólo las de esa punta');
   const ya = JSON.parse(fs.readFileSync(st, 'utf8'));
   assert.deepStrictEqual([ya.updated, ya.reruns], [[`${REPO}#5`], [11]]);
@@ -678,7 +679,7 @@ test('T1070 PrKeeper_QualityFindingInTheLog_IsTheRedOfThePr @T-1070 — un halla
   const w2 = mundo();
   const unexplained = opsDePrueba({ why: chance, update: YA_AL_DIA });
   await pasar({ home: w2.home, tree: w2.tree, ops: unexplained.ops, refresh: conFoto(w2, [pr(48, { ciState: 'FAILURE' })]), readOne: sinLeer });
-  assert.deepStrictEqual(unexplained.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${head}","runs":[41]}`]);
+  assert.deepStrictEqual(unexplained.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"number":48,"commit":"${head}","runs":[41]}`]);
 });
 
 // ── fase 2, revisión 1 ──
@@ -855,6 +856,7 @@ test('PrFixes_Cancelled_NotFlakyAndNotRerun', async () => {
   const head = 'a'.repeat(40);
   const st = path.join(d, 'st.json');
   fs.writeFileSync(st, JSON.stringify({
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head } }] },
     runs: { [REPO]: [{ id: 14, head_sha: head, status: 'completed', conclusion: 'cancelled' }] },
     jobs: { 14: [{ id: 41, name: 'Node 24 · checks', conclusion: 'cancelled' }] },
     job_logs: { 41: 'The operation was canceled.' },
@@ -863,7 +865,7 @@ test('PrFixes_Cancelled_NotFlakyAndNotRerun', async () => {
   const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
   const por = await P.run('ci.why', { commit: head }, o);
   assert.strictEqual(por.value.kind, 'cancelado', JSON.stringify(por));
-  const otra = await P.run('ci.rerun', { commit: head, runs: [14] }, o);
+  const otra = await P.run('ci.rerun', { number: 5, commit: head, runs: [14] }, o);
   assert.deepStrictEqual([otra.ok, otra.reason], [false, 'no_encontrado'], 'una ejecución cancelada no se relanza');
   assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
 });
@@ -891,6 +893,7 @@ test('PrFixes_OnlyTheNewestRunOfEachWorkflowCounts', async () => {
   const st = path.join(d, 'st.json');
   // del mismo flujo, una fallida vieja y una cancelada nueva: cuenta la nueva, cancelada
   fs.writeFileSync(st, JSON.stringify({
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head } }] },
     runs: { [REPO]: [
       { id: 15, workflow_id: 1, head_sha: head, status: 'completed', conclusion: 'failure', created_at: '2026-11-30T10:00:00Z' },
       { id: 16, workflow_id: 1, head_sha: head, status: 'completed', conclusion: 'cancelled', created_at: '2026-11-30T11:00:00Z' },
@@ -901,7 +904,7 @@ test('PrFixes_OnlyTheNewestRunOfEachWorkflowCounts', async () => {
   const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
   const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
   assert.strictEqual((await P.run('ci.why', { commit: head }, o)).value.kind, 'cancelado');
-  const r = await P.run('ci.rerun', { commit: head, runs: [15] }, o);
+  const r = await P.run('ci.rerun', { number: 5, commit: head, runs: [15] }, o);
   assert.deepStrictEqual([r.ok, r.reason], [false, 'no_encontrado'], 'la vieja no se relanza');
   assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
 });
@@ -1200,7 +1203,7 @@ test('T14 Keeper_RandomRed_UpdatesBeforeRerun — trae main antes de relanzar; a
   const w2 = mundo();
   const b = opsDePrueba({ update: YA_AL_DIA });
   await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(91, { ciState: 'FAILURE' })]), readOne: sinLeer });
-  assert.deepStrictEqual(b.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}","runs":[11]}`]);
+  assert.deepStrictEqual(b.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"number":91,"commit":"${'a'.repeat(40)}","runs":[11]}`]);
   assert.match(K.takeNotices({ home: w2.home })[0], /relancé lo que falló/);
   // traer main falla por otra cosa: no relanza y dice qué hacer
   const w3 = mundo();
@@ -1277,4 +1280,92 @@ test('T-1905 PrKeeper_PedidoTraspasadoQueEntro_MandaSuCarpetaALaPapelera @ficha-
     aLaPapelera: () => { throw new Error('disco lleno'); } });
   assert.strictEqual(r2.closed, 1);
   assert.match(r2.problems.join(' · '), /pedido 33: no pude mandar su carpeta a la Papelera \(disco lleno\)/);
+});
+
+// ── T-2045, T-2047 y T-2042: la punta, la CI y el código vigentes ───────────────────────────────────────────────────
+test('T2045 PrFixes_Rerun_HeadMoved_DoesNotRerunTheOldOne @T-2045 — si la punta del pedido cambió, no relanza la corrida vieja', async () => {
+  // 🔴 mutación: sacar la lectura de la punta en relanzar (la corrida vieja comparte el grupo de concurrencia con la de la
+  //    punta nueva y la cancela: #3216, 22/12)
+  const d = tmp('prk-toy-');
+  const vieja = 'a'.repeat(40);
+  const nueva = 'c'.repeat(40);
+  const st = path.join(d, 'st.json');
+  fs.writeFileSync(st, JSON.stringify({
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: nueva } }] },
+    runs: { [REPO]: [{ id: 11, workflow_id: 1, head_sha: vieja, status: 'completed', conclusion: 'failure', created_at: '2026-12-22T09:00:00Z' }] },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  const r = await P.run('ci.rerun', { number: 5, commit: vieja, runs: [11] }, o);
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado'], JSON.stringify(r));
+  assert.match(r.detail, /la punta del pedido #5 cambió \(aaaaaaaaa → ccccccccc\)/);
+  const sinNumero = await P.run('ci.rerun', { commit: vieja, runs: [11] }, o);
+  assert.deepStrictEqual([sinNumero.ok, sinNumero.reason], [false, 'rechazado'], 'sin el número no sabe si sigue siendo la punta');
+  assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined, 'no relanzó nada');
+  // con la punta igual, sí
+  const ya = JSON.parse(fs.readFileSync(st, 'utf8'));
+  ya.pulls[REPO][0].head.sha = vieja;
+  fs.writeFileSync(st, JSON.stringify(ya));
+  assert.deepStrictEqual((await P.run('ci.rerun', { number: 5, commit: vieja, runs: [11] }, o)).value, { rerun: [11] });
+});
+
+test('T2047 PrFixes_ManualRun_IsNotTheCiOfThePr @T-2047 — una corrida a mano en rojo no es un rojo del pedido', async () => {
+  // 🔴 mutación: sacar el filtro de `workflow_dispatch` de vigentesDe (la parcial de Windows en rojo sale «azar», y el
+  //    cuidador trae main y relanza la CI entera de un pedido cuya CI se canceló a propósito: #3228, 22/12)
+  const d = tmp('prk-toy-');
+  const head = 'a'.repeat(40);
+  const st = path.join(d, 'st.json');
+  fs.writeFileSync(st, JSON.stringify({
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head } }] },
+    runs: { [REPO]: [
+      { id: 17, workflow_id: 1, event: 'pull_request', head_sha: head, status: 'completed', conclusion: 'cancelled', created_at: '2026-12-22T10:00:00Z' },
+      { id: 18, workflow_id: 2, event: 'workflow_dispatch', head_sha: head, status: 'completed', conclusion: 'failure', created_at: '2026-12-22T09:00:00Z' },
+    ] },
+    jobs: { 18: [{ id: 81, name: 'Windows · named-suites-1-of-2 (parcial, no cuenta como noche)', conclusion: 'failure' }] },
+    job_logs: { 81: 'The runner has received a shutdown signal.' },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  const por = await P.run('ci.why', { commit: head }, o);
+  assert.strictEqual(por.value.kind, 'cancelado', JSON.stringify(por));
+  const r = await P.run('ci.rerun', { number: 5, commit: head, runs: [18] }, o);
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_encontrado'], 'la corrida a mano no se relanza');
+  assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
+});
+
+test('T2047 PrKeeper_CancelledCi_DoesNotBringMain @T-2047 — atrasado y con la CI cancelada, no trae main', async () => {
+  // 🔴 mutación: sacar el caso `cancelado` antes de traer el destino (traerlo corre la CI que alguien cortó a propósito)
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ why: { ok: true, value: { kind: 'cancelado', text: 'las ejecuciones en rojo de esa punta se cancelaron', jobs: [] } } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(72, { mergeStatus: 'BEHIND', ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.deepStrictEqual(llamadas.filter((l) => /^(update|rerun)/.test(l)), [], llamadas.join('\n'));
+  assert.match(K.takeNotices({ home: w.home }).join('\n'), /pedido 72 \(harness\) le falta lo último de su destino y tiene la CI cancelada: no traigo main/);
+  // atrasado y en verde, sí lo trae: el caso nuevo es sólo el de la CI cancelada
+  const w2 = mundo();
+  const o2 = opsDePrueba();
+  await pasar({ home: w2.home, tree: w2.tree, ops: o2.ops, refresh: conFoto(w2, [pr(73, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.strictEqual(o2.llamadas.filter((l) => l.startsWith('update')).length, 1, o2.llamadas.join('\n'));
+});
+
+test('T2042 PrKeeper_Run_CodeChanged_LeavesAndSaysWhy @T-2042 — si su código cambió en el disco, suelta el puesto y dice por qué', async () => {
+  // 🔴 mutación: sacar el chequeo de `codigoCambio` de run (el cuidador sigue días con el código del día en que arrancó)
+  const w = mundo();
+  let vueltas = 0;
+  let mirado = 0;
+  const r = await K.run({ home: w.home, maquina: () => ({ otra: false }), intervalo: 1, sleep: async () => {}, coordinadora: () => true,
+    vuelta: async () => { vueltas += 1; return { ok: true, problems: [], open: 0, closed: 0, notices: 0 }; },
+    codigoCambio: () => { mirado += 1; return mirado > 1; }, vueltas: 5 });
+  assert.strictEqual(vueltas, 1, 'la vuelta siguiente no corre con el código viejo');
+  assert.strictEqual(r.code, 0);
+  assert.match(r.text, /mi código cambió en el disco.*no es una caída/);
+  assert.strictEqual(K.alive({ home: w.home }), null, 'soltó el puesto: el próximo arranque lo toma');
+  // sin pasarle la función, usa la de la espera de pedidos: un módulo cargado que cambia de fecha la dispara
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const mod = path.join(tmp('prk-codigo-'), 'm.js');
+  fs.writeFileSync(mod, 'module.exports = 1;\n');
+  require(mod);
+  const cambio = C.codeChangedSince();
+  assert.strictEqual(cambio(), false);
+  fs.utimesSync(mod, new Date(), new Date(Date.now() + 60000));
+  assert.strictEqual(cambio(), true);
 });
