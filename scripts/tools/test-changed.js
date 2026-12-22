@@ -69,7 +69,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
  * Salida: 0 todo lo elegido en verde · 1 algo en rojo · 3 verde en lo que corrió, con suites que quedan para la CI ·
- *         77 no medido (no se pudo elegir, no hubo lugar, o el tope cortó antes de que terminara ninguna) · 2 mal llamado, o la carpeta no es el arnés.
+ *         77 no medido (no se pudo elegir, no hubo lugar, el tope cortó antes de que terminara ninguna, o una regla del repo
+ *         pasó su tope de 5 min, `test_changed.repo_rule_cap_ms` del lector de los tiempos de espera) · 2 mal llamado, o la carpeta no es el arnés.
  * Casos: scripts/tests/test-changed.test.js
  */
 const fs = require('fs');
@@ -98,6 +99,9 @@ Sale 0 verde · 1 rojo · 3 verde con suites para la CI · 77 no medido · 2 mal
 
 const TURN_FROM_SUITES = 100;           // la misma línea que los portones (run-suites-json.js)
 const PRE_PUSH_MAX_EACH_MS = 15000;     // en el empuje, sólo las de menos de 15 s cada una
+// el tope de cada regla del repo (T-1916): enteras tardan de 0 a 4 min y acá corren sólo sus casos de regla. Pasado, se
+// corta la regla y lo que lanzó, y queda «no medida»: una colgada retenía el turno de la máquina (21 min el 21/12)
+const REPO_RULE_CAP_MS = 5 * 60000;
 // lo que corre las portables en la CI pública: tocarlo corre todas (la misma lista que `pr_skips`)
 const RUNNER_FILES = /^(scripts\/tests\/portable-suites\.test\.sh|scripts\/ci\/(public-ci\.sh|suites-shard\.js|suites-weights\.json|v8-coverage\.js)|skills\/tycon-pipeline\/scripts\/lib\/suite-times\.js)$/;
 // cuánto valen las verdes anotadas de una ejecución del camino corto que terminó en rojo: lo que dura un carril sin tocarse
@@ -602,6 +606,7 @@ function runAll(opts, d) {
   // sin suites que correr desde lo guardado, las reglas del repo corren igual: miran la lista de suites y los contratos
   const conLasReglas = (verde) => {
     const r = d.runRules();
+    if (r.code === 77) return noMedido(`la regla del repo ${r.failed} ${r.tail}`);
     if (r.code !== 0) {
       cuenta.red = 1;
       say(`❌ ${`regla del repo ${r.failed || ''}`.trim()}`);
@@ -790,7 +795,8 @@ function runAll(opts, d) {
     if (!opts.prePush) {
       const r = d.runRules();
       for (const nota of r.notes || []) say(`⚠️  ${nota}`);
-      if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
+      if (r.code === 77) sinMedir = sinMedir || `la regla del repo ${r.failed} ${r.tail}`;
+      else if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
       else if (!r.ran) sinMedir = sinMedir || 'no encontré ninguna de las reglas del repo en este árbol';
       else say(`✅ reglas del repo: ${r.ran} en verde`);
     }
@@ -1091,6 +1097,7 @@ function realDeps(repo, env) {
     // Cada regla corre como las demás suites: con su carpeta temporal propia, sin las marcas de la sesión, y roja si deja
     // algo que la línea de base no perdona.
     runRules: () => {
+      const capMs = require('../lib/wait-times.js').waitTime('test_changed.repo_rule_cap_ms', REPO_RULE_CAP_MS, { env });
       const base = LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')).suites;
       let ran = 0;
       const notes = [];
@@ -1099,16 +1106,27 @@ function realDeps(repo, env) {
         const carpeta = LAB.carpetaDeSuite(tmpRoot, path.basename(s));
         if (carpeta.problem) return { code: 1, failed: s, tail: carpeta.problem };
         const suyo = LAB.entornoDeSuite(LAB.sinMarcasDeLaSesion(cleanEnv(env)), carpeta.dir);
-        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: capMs, killSignal: 'SIGKILL' });
+        // pasado su tope se corta la regla; lo que lanzó queda vivo y lo corta la espera de abajo, sin esperarlo. Si la
+        // regla ya había terminado y lo que lanzó le retenía la salida, vale su código: no es una cortada
+        const vencida = !!(r.error && r.error.code === 'ETIMEDOUT');
+        const cortada = vencida && r.status === null;
         // los procesos de fondo de la regla terminan antes de medir (o se cortan pasado el tope, y se dice): lo que
         // escriben o borran tarde no cambia el veredicto según la carga (T-1893)
-        const espera = LAB.esperarALaSuiteSync ? LAB.esperarALaSuiteSync(carpeta.dir, { tope: LAB.topeDeEspera(env) }) : null;
+        const espera = LAB.esperarALaSuiteSync ? LAB.esperarALaSuiteSync(carpeta.dir, { tope: vencida ? 0 : LAB.topeDeEspera(env) }) : null;
         const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, s) : null;
         const queda = LAB.juzgarLoQueQueda(carpeta.dir, s.replace(/^(scripts|skills)\//, ''), base);
         if (queda.noBorrada) notes.push(`no pude borrar la carpeta temporal de ${s} (${carpeta.dir}): ${queda.noBorrada}`);
         if (dijoEspera) notes.push(dijoEspera.trim());
-        if (r.error) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
-        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        // cortada no es roja ni verde: lo que dejó en su carpeta no se juzga, y las reglas que siguen no corren
+        if (cortada) {
+          // lo que lanzó se ve y se corta sólo donde se leen los procesos con su ambiente: si no, se dice
+          const loLanzado = espera && espera.visto ? `, con lo que vi que había lanzado${espera.cortados.length ? ` (${espera.cortados.length} proceso(s) más)` : ''}` : '; lo que haya lanzado puede seguir vivo: en esta máquina no veo sus procesos';
+          return { code: 77, failed: s, notes, tail: `pasó su tope de ${Math.round(capMs / 1000)} s: la corté${loLanzado}` };
+        }
+        if (r.error && !vencida) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
+        // una regla que sale sola con 77 es roja: el 77 de acá es sólo el de la cortada por su tope
+        if (r.status !== 0) return { code: r.status === null || r.status === 77 ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
         if (queda.rojo) return { code: 1, failed: s, notes, tail: LAB.detalleDeLoQueDejo(queda) };
         // un filtro que no encuentra su caso sale 0 sin correr nada
         if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, notes, tail: 'salió 0 sin correr su caso: ¿se renombró?' };

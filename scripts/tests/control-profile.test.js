@@ -153,7 +153,9 @@ test('ControlProfile_BadSection_AllOnAndSaid — una relajación mal escrita dej
 
 // 🔴 Falla con: un freno que no pregunta al perfil, o que no anota el paso por el perfil (la tabla dejaría de contarlo).
 test('T19 ControlProfile_HookRelaxed_PassesAndRecords — el freno de un pedido por repo, relajado para fuertes: con opus no frena y anota paso-por-perfil', () => {
-  const t = arbol({ perfil: { relaxed: [relajacion()] } });
+  // stable-data: el freno corre en otro proceso y compara la relajación con el reloj de verdad; vence a 30 días de hoy
+  const enTreintaDias = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10); // stable-data: a días de hoy
+  const t = arbol({ perfil: { relaxed: [relajacion({ review_before: enTreintaDias })] } });
   const freno = arnesDeLaboratorio(t);
   const casa = tmp('casa-');
   const sid = 'sesion-de-prueba-perfil';
