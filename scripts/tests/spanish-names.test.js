@@ -1940,6 +1940,49 @@ test('T10 SpanishNames_OwnOptionOrLoose_AsToday @story-8.278 @ac-14 @ac-15 @ac-2
   assert.ok(d.isSpanish(W.cargar).spanish, 'la opción propia en castellano frena');
 });
 
+// En un guion de shell, la opción que va detrás de git, npm, gh, az, docker o tar en su propio comando es de ese
+// programa (`git update-index --chmod=+x f`): no se mide.
+// 🔴 Falla con: el guion de shell no tiene tramos ajenos y --chmod o --cargar detrás de git salen como nombres nuevos.
+test('SpanishNames_ShellForeignCommandOption_NotAName @ficha-T-2106 — la opción detrás de un programa ajeno en un guion no sale', () => {
+  const sh = [
+    '#!/usr/bin/env bash',
+    'git update-index --' + 'chmod=+x "$f"',
+    `HOME="$H" git -C "$r" log --${W.cargar} x`,
+    `x=$(git rev-parse --${W.datos})`,
+    `if git diff --${W.motivo}; then npm --${W.bajar} run x; fi`,
+    `tar --${W.hoy} -cf a.tar b`,
+    'git log \\',
+    `  --${W.limpiar}`,
+    `cd "$d" && gh pr view --${W.copia}`,
+  ].join('\n');
+  const got = sn.extract('scripts/tests/x.test.sh', sh, { schemaFiles: [] });
+  assert.deepStrictEqual(got.filter((f) => f.category === 'option'), [], `ninguna opción de un programa ajeno: ${JSON.stringify(got)}`);
+});
+
+// Lo que no es del comando ajeno se mide como siempre: el guion propio que sigue en la línea, el comando dentro de
+// `$(…)`, el programa detrás de una función propia, el que está escrito en un texto y la palabra que sólo se llama git.
+// 🔴 Falla con: el tramo ajeno se come el resto de la línea o un texto, y una opción propia en castellano deja de frenar.
+test('SpanishNames_ShellOwnOptionNearForeign_AsToday @ficha-T-2106 — la opción propia junto a un programa ajeno sale como hoy', (t) => {
+  const casos = [
+    `git status && ./mio.sh --${W.cargar}`,
+    `git log | ./mio.sh --${W.cargar}`,
+    `git commit -m "$(./mio.sh --${W.cargar})" -q`,
+    `git log > "$(./mio.sh --${W.cargar})"`,
+    `g "$R" status --${W.cargar}`,
+    `echo "git --${W.cargar}"`,
+    `./mio.sh --${W.cargar} git`,
+    `legit --${W.cargar}`,
+    `"$GIT" log --${W.cargar}`,
+  ];
+  for (const c of casos) {
+    const sale = sn.extract('scripts/tests/x.test.sh', `#!/usr/bin/env bash\n${c}`, { schemaFiles: [] }).filter((f) => f.category === 'option');
+    assert.ok(sale.some((f) => f.name === W.cargar && f.line === 2), `en «${c}», --${W.cargar} sale: ${JSON.stringify(sale)}`);
+  }
+  const d = sn.makeDetector(sn.loadWords(fs.readFileSync(WORDS, 'utf8'), 'scripts/lib/spanish-words.json'), {});
+  if (!d.dictionary) { t.skip('NO MEDIDO: sin /usr/share/dict/words'); return; }
+  assert.ok(d.isSpanish(W.cargar).spanish, 'la opción propia en castellano frena');
+});
+
 // 🔴 Falla con: --check-map no conoce `accepted_until` (un nombre viejo que se sigue aceptando hasta que lo renombre su
 //    dueño): o la frena como campo desconocido, o deja pasar una vacía que no dice por qué.
 test('T42 CheckMap_AcceptedUntil — --check-map acepta accepted_until con su motivo y frena uno vacío o que no es texto', () => {

@@ -306,9 +306,10 @@ function switchCases(code, open) {
   }
   return found;
 }
-// Una opción que va en el arreglo de argumentos de uno de estos programas es de ese programa, no del arnés: no es un
-// nombre. Un intérprete (`node`, `bash`, `python3`) no está: corre guiones que pueden ser del arnés.
-const FOREIGN_PROGRAMS = ['git', 'npm', 'gh', 'az', 'docker'];
+// Una opción que va en el arreglo de argumentos de uno de estos programas, o detrás de él en un guion de shell, es de
+// ese programa, no del arnés: no es un nombre. Un intérprete (`node`, `bash`, `python3`) no está: corre guiones que
+// pueden ser del arnés.
+const FOREIGN_PROGRAMS = ['git', 'npm', 'gh', 'az', 'docker', 'tar'];
 const FOREIGN_LITERAL = `(['"\`])(?:${FOREIGN_PROGRAMS.join('|')})\\1`;
 const FOREIGN_CALL = new RegExp(`\\b(?:spawn|spawnSync|execFile|execFileSync)\\s*\\(\\s*${FOREIGN_LITERAL}\\s*,\\s*\\[`, 'g');
 const FOREIGN_ARRAY = new RegExp(`\\[\\s*${FOREIGN_LITERAL}\\s*,`, 'g');
@@ -383,6 +384,52 @@ function foreignArgRanges(code) {
   for (const m of code.matchAll(FOREIGN_ARRAY)) add(m.index, m.index);
   return ranges;
 }
+
+// En un guion de shell, el programa ajeno en el lugar del comando: al principio de la línea o después de `;`, `&`, `|`,
+// `(`, `{`, `!` o de una palabra que abre un comando (`then`, `do`, …), con asignaciones `X=1` delante.
+const SHELL_FOREIGN = new RegExp(`(?:^|[;&|({!]|\\b(?:then|do|else|elif|if|while|until|time|exec|command|env)\\b)[ \\t]*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*[ \\t]+)*(${FOREIGN_PROGRAMS.join('|')})(?=[ \\t])`, 'gm');
+
+/**
+ * El final del comando de shell que empieza en `from`: el `;`, `&`, `|`, `)`, `<` o `>` fuera de comillas, o el salto de
+ * línea sin `\` delante. Un `$(`, `<(` o una comilla invertida también lo cortan, y una comilla que no cierra en el
+ * renglón: lo que sigue puede ser otro comando, y ahí las opciones se miden como siempre.
+ */
+function shellCommandEnd(code, from) {
+  for (let i = from; i < code.length; i++) {
+    const c = code[i];
+    if (c === '\\') { if (code[i + 1] === '\n') { i++; continue; } i++; continue; }
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < code.length && code[j] !== c && code[j] !== '\n') {
+        if (c === '"' && code[j] === '\\') j++;
+        else if (c === '"' && ((code[j] === '$' && code[j + 1] === '(') || code[j] === '`')) return j;
+        j++;
+      }
+      if (code[j] !== c) return i;
+      i = j;
+      continue;
+    }
+    if (c === '$' && code[i + 1] === '(') return i;
+    if ('\n;&|)<>`'.includes(c)) return i;
+  }
+  return code.length;
+}
+
+/**
+ * Los tramos `[desde, hasta]` de los comandos de un programa ajeno en un guion de shell (`git update-index --chmod=+x f`):
+ * desde el programa hasta el final de su comando. Con el programa en una variable o detrás de una función propia no hay
+ * tramo, ni si el programa está dentro de un texto: ahí las opciones se miden como siempre.
+ */
+function shellForeignRanges(code) {
+  const ranges = [];
+  const inside = quotedMask(code);
+  for (const m of code.matchAll(SHELL_FOREIGN)) {
+    const start = m.index + m[0].length - m[1].length;
+    if (inside[start]) continue;
+    ranges.push([start, shellCommandEnd(code, start + m[1].length)]);
+  }
+  return ranges;
+}
 const BASH_CASE = /case\s+"?\$\{?(?:1|cmd|CMD|sub|SUB|accion|ACCION|modo|MODO|comando|COMANDO|command|COMMAND|action|ACTION)(?::-[^}"]*)?\}?"?\s+in\b/g;
 
 /** Los nombres de un archivo, por categoría: `[{ category, name, line }]`. */
@@ -394,7 +441,7 @@ function extract(rel, text, { schemaFiles = [], renames = null } = {}) {
   if (isExecutable(rel, text)) {
     const shell = isShell(rel, text);
     const code = blankComments(text, /\.(js|mjs|cjs)$/.test(rel) || /^#!.*\bnode\b/.test(text.split('\n', 1)[0]) ? 'js' : 'hash');
-    const foreign = shell ? [] : foreignArgRanges(code);
+    const foreign = shell ? shellForeignRanges(code) : foreignArgRanges(code);
     for (const m of code.matchAll(/(?:^|[\s'"`(\[|,])--([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=[\s'"`=)\]|,;:]|$)/gm)) {
       const at = m.index + m[0].indexOf('--');
       const next = code[at + 2 + m[1].length] || '';
