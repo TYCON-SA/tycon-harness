@@ -96,7 +96,8 @@ function programas() {
   const res = [];
   const andar = (d) => {
     for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
-      const r = path.join(d, e.name);
+      // con `/` también en Windows: las excepciones de abajo están escritas así
+      const r = path.posix.join(d, e.name);
       if (e.isDirectory()) { if (!/node_modules|tests?$/.test(e.name)) andar(r); continue; }
       if (/\.(js|mjs|cjs|tsx)$/.test(e.name) && !/\.test\./.test(e.name)) res.push(r);
     }
@@ -110,7 +111,7 @@ function guiones() {
   const res = ['scripts/install-tycon-hooks.sh', 'scripts/install-tycon-hooks.ps1'].filter((r) => fs.existsSync(path.join(ROOT, r)));
   const andar = (d) => {
     for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
-      const r = path.join(d, e.name);
+      const r = path.posix.join(d, e.name);
       if (e.isDirectory()) { if (!/node_modules|tests?$|^production$/.test(e.name)) andar(r); continue; }
       if (/\.(sh|ps1)$/.test(e.name) && !/\.test\./.test(e.name)) res.push(r);
     }

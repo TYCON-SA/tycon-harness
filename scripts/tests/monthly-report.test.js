@@ -111,7 +111,8 @@ const informeDe = (casa, mes = MES) => mr.informe({ home: casa, mes, ahora: AHOR
 const numero = (md, n) => md.split('\n').find((l) => l.startsWith(`${n}. `));
 
 const correr = (casa, args = []) => spawnSync(process.execPath, [GUION, '--home', casa, ...args], { cwd: casa, encoding: 'utf8', env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEMP_SWEEP: '0', TYCON_PRODUCTION_AUTOINSTALL: '0' } });
-const contenido = (d) => fs.readdirSync(d, { recursive: true }).sort().map((f) => {
+// cada ruta relativa con `/`, también en Windows (readdirSync las da con `\`)
+const contenido = (d) => fs.readdirSync(d, { recursive: true }).map((f) => f.split(path.sep).join('/')).sort().map((f) => {
   const p = path.join(d, f);
   return fs.statSync(p).isFile() ? `${f}:${fs.readFileSync(p, 'base64')}` : `${f}/`;
 });
