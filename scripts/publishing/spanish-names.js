@@ -391,8 +391,8 @@ const SHELL_FOREIGN = new RegExp(`(?:^|[;&|({!]|\\b(?:then|do|else|elif|if|while
 
 /**
  * El final del comando de shell que empieza en `from`: el `;`, `&`, `|`, `)`, `<` o `>` fuera de comillas, o el salto de
- * línea sin `\` delante. Un `$(`, `<(` o una comilla invertida también lo cortan, y una comilla que no cierra en el
- * renglón: lo que sigue puede ser otro comando, y ahí las opciones se miden como siempre.
+ * línea sin `\` delante. Un `--` suelto, un `$(`, `<(` o una comilla invertida también lo cortan, y una comilla que no
+ * cierra en el renglón: lo que sigue puede ser otro comando, y ahí las opciones se miden como siempre.
  */
 function shellCommandEnd(code, from) {
   for (let i = from; i < code.length; i++) {
@@ -410,6 +410,8 @@ function shellCommandEnd(code, from) {
       continue;
     }
     if (c === '$' && code[i + 1] === '(') return i;
+    // un `--` suelto: lo que sigue ya no es del programa (`npm run x -- --y` se lo pasa a un guion que puede ser nuestro)
+    if (c === '-' && code[i + 1] === '-' && /\s/.test(code[i - 1]) && /\s|^$/.test(code[i + 2] || '')) return i;
     if ('\n;&|)<>`'.includes(c)) return i;
   }
   return code.length;

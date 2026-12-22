@@ -1959,13 +1959,15 @@ test('SpanishNames_ShellForeignCommandOption_NotAName @ficha-T-2106 — la opci�
   assert.deepStrictEqual(got.filter((f) => f.category === 'option'), [], `ninguna opción de un programa ajeno: ${JSON.stringify(got)}`);
 });
 
-// Lo que no es del comando ajeno se mide como siempre: el guion propio que sigue en la línea, el comando dentro de
-// `$(…)`, el programa detrás de una función propia, el que está escrito en un texto y la palabra que sólo se llama git.
+// Lo que no es del comando ajeno se mide como siempre: el guion propio que sigue en la línea o detrás de un `--`, el
+// comando dentro de `$(…)`, el programa detrás de una función propia, el que está escrito en un texto y la palabra que
+// sólo se llama git.
 // 🔴 Falla con: el tramo ajeno se come el resto de la línea o un texto, y una opción propia en castellano deja de frenar.
 test('SpanishNames_ShellOwnOptionNearForeign_AsToday @ficha-T-2106 — la opción propia junto a un programa ajeno sale como hoy', (t) => {
   const casos = [
     `git status && ./mio.sh --${W.cargar}`,
     `git log | ./mio.sh --${W.cargar}`,
+    `npm run x -- --${W.cargar}`,
     `git commit -m "$(./mio.sh --${W.cargar})" -q`,
     `git log > "$(./mio.sh --${W.cargar})"`,
     `g "$R" status --${W.cargar}`,
