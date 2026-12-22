@@ -2447,6 +2447,47 @@ test('T18 2.34-Config_VersionDelIndice @story-2.34 @ac-10 — con la copia, la v
   });
 });
 
+// Lectura_ClonConFinalesCRLF_LaVersionYElTextoDeMain @story-2.29 @ac-5
+// En Windows git escribe el clon con CRLF (`core.autocrlf`): los bytes del disco no son los de main aunque el archivo no
+// cambió. El clon de juguete los pide con `.gitattributes` (`eol=crlf`), así se ve igual en los tres sistemas.
+// 🔴 Falla con: la versión sacada de los bytes del disco (no coincide nunca con la de main, y todo pedido sale «el
+//    archivo cambió desde que lo abriste»), la de main para un archivo cambiado de verdad, o una versión inventada
+//    cuando git no puede leer el archivo.
+test('Lectura_ClonConFinalesCRLF_LaVersionYElTextoDeMain @story-2.29 @ac-5', async () => {
+  const ops = clon({ '.gitattributes': '*.json text eol=crlf\n', 'operations.json': opsBase() });
+  fs.rmSync(path.join(ops, 'operations.json'));
+  g(ops, 'checkout', '--', 'operations.json');
+  assert.ok(fs.readFileSync(path.join(ops, 'operations.json'), 'utf8').includes('\r\n'), 'el clon de juguete tiene el archivo con CRLF');
+  const seccion = async () => {
+    let resp = null;
+    await conPestana({ fuentes: fuentesCon({ ops }) }, async ({ h, entrar }) => {
+      resp = (await h.pedir('/api/config', { cookie: await entrar(LEAD) })).json.secciones.find((x) => x.id === 'responsables');
+    });
+    return resp;
+  };
+  const resp = await seccion();
+  assert.strictEqual(resp.estado, 'cargado', JSON.stringify(resp));
+  assert.strictEqual(resp.oid, g(ops, 'rev-parse', 'HEAD:operations.json'), 'la versión de main, no la de los bytes con CRLF');
+  assert.strictEqual(resp.texto, ORG.formatJson(opsBase()), 'y el texto de main, sin CRLF');
+  // cambiado de verdad respecto de HEAD (también con CRLF): la versión es la de sus bytes, distinta de la de main, y el
+  // texto el del disco; el arreglo no tapa un cambio real
+  const cambiado = ORG.formatJson(opsBase({ owners: { default: 'otro@acme.example' } })).replace(/\n/g, '\r\n');
+  fs.writeFileSync(path.join(ops, 'operations.json'), cambiado);
+  const otra = await seccion();
+  assert.strictEqual(otra.estado, 'cargado', JSON.stringify(otra));
+  assert.notStrictEqual(otra.oid, g(ops, 'rev-parse', 'HEAD:operations.json'), 'un cambio real no toma la versión de main');
+  assert.strictEqual(otra.oid, ORG.versionDeTexto(cambiado, 40), 'sino la de los bytes del archivo');
+  assert.strictEqual(otra.texto, cambiado, 'y su texto');
+  // git no puede leerlo con su conversión (un filtro obligatorio que falla): lo dice, sin inventar una versión
+  g(ops, 'config', 'filter.roto.clean', 'false');
+  g(ops, 'config', 'filter.roto.required', 'true');
+  fs.writeFileSync(path.join(ops, '.gitattributes'), '*.json text eol=crlf filter=roto\n');
+  const rota = await seccion();
+  assert.strictEqual(rota.estado, 'ilegible', JSON.stringify(rota));
+  assert.ok(!rota.oid, 'sin versión');
+  assert.match(rota.motivo, /git no pudo leer la versión de operations\.json/);
+});
+
 test('T19 2.34-Proponer_ContraMainFresco @story-2.34 @ac-10 — «Proponer» compara contra main recién traído y arma ahí', { skip: SIN_BACKEND }, async () => {
   // 🔴 rojo: la propuesta compara contra la foto (de hasta 15 minutos atrás) y pisa un cambio mergeado en el medio.
   const { arrancarGithubFalso } = require('./lib/fake-github-api.js');
