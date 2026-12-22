@@ -40,6 +40,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { wildcardName } = require('../../../../scripts/tests/lib/disk-names.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RBC = require(path.join(SCRIPTS, 'lib', 'risk-by-content.js'));
@@ -247,11 +248,12 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
   git(dg, 'commit', '-q', '-m', 'login');
   escribir(dg, 'zz/é-auth.js', 'y\n');
   git(dg, 'mv', 'auth/login.js', 'zz/login.js');
-  escribir(dg, 'a*.js', 'z\n');
+  const conComodin = wildcardName('a', 'b', '.js', '*');   // leído como comodín, alcanza a `ab.js`
+  escribir(dg, conComodin, 'z\n');
   escribir(dg, 'ab.js', 'w\n');
   git(dg, 'add', '.');
-  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril' }).rutas.sort(), ['a*.js', 'ab.js', 'auth/login.js', 'zz/login.js', 'zz/é-auth.js']);
-  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril', rutas: ['a*.js'] }).rutas, ['a*.js'], 'un * en la ruta no es un comodín');
+  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril' }).rutas.sort(), [conComodin, 'ab.js', 'auth/login.js', 'zz/login.js', 'zz/é-auth.js']);
+  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril', rutas: [conComodin] }).rutas, [conComodin], 'un signo de comodín en la ruta no es un comodín');
   // la configuración de git de la máquina no cambia la huella
   const h1 = RBC.huellaDe(RBC.diffDeGit({ repo: dg, origen: 'carril' }).diff);
   git(dg, 'config', 'diff.noprefix', 'true');

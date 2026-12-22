@@ -30,6 +30,7 @@ const path = require('path');
 
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const STEP_TIMES = require('./step-times.js');
+const { readJson: leerJson } = require('../setup/harness/state.js');
 
 // un paso que se llevó al menos esta parte del total cuenta como «donde se trabó»
 const PARTE_TRABADA = 0.15;
@@ -48,7 +49,6 @@ const LENTES = {
 };
 const lente = (l) => LENTES[l] || l;
 
-const leerJson = (archivo) => { try { return JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (_) { return null; } };
 const aMs = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? t : null; };
 
 function duracion(ms) {

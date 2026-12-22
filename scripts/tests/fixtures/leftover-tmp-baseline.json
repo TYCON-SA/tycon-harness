@@ -182,7 +182,6 @@
     "tests/similar-stories.test.js": 68,
     "tests/site-cards.test.js": 79,
     "tests/site-demo.test.js": 112,
-    "tests/site-deploy.test.js": 1,
     "tests/site-findings.test.js": 94,
     "tests/site-language.test.js": 1,
     "tests/site-latest-release.test.js": 12,

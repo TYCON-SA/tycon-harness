@@ -10,6 +10,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el latido la anota con / y node la arma con \
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HEARTBEAT = path.join(ROOT, 'scripts', 'metrics', 'retro-heartbeat.js');
@@ -71,7 +73,7 @@ test('T1 Latido_DesdeUnClonBorrado_SigueCubriendoElMergeDelPrincipal', () => {
   assert.strictEqual(r.status, 0, r.stderr);
   const [archivo] = fs.readdirSync(out);
   const doc = JSON.parse(fs.readFileSync(path.join(out, archivo), 'utf8'));
-  assert.strictEqual(doc.repo, clon, 'la ruta sigue siendo la del clon: es la que se corrió');
+  assert.ok(samePath(doc.repo, clon), `la ruta sigue siendo la del clon: es la que se corrió (vino ${doc.repo}, esperaba ${clon})`);
   assert.strictEqual(doc.repo_remote, 'github.com/acme/acme-backend', 'y anota de qué repo es por su remoto');
   fs.rmSync(clon, { recursive: true, force: true });
   assert.strictEqual(fresca().coveringRecords({ repoPath: dir, sha: merge }, [out]).length, 1, 'con el clon borrado, el merge del principal sigue cubierto');

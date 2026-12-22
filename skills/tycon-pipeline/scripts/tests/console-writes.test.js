@@ -25,6 +25,8 @@ const path = require('path');
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+// Niega la lectura con los permisos también en Windows; donde no frenan, la prueba se saltea.
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 
 function corral() {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-'));
@@ -202,7 +204,9 @@ test('T10i · con el arnés al día y sin el mapa (la copia pública): migra y a
 
 // (SILENT-C1) Si la migración falla, queda en hook-errors.log y la anotación no se pierde:
 // va a la carpeta vieja (el lector del arnés al día lee las dos). Mutación: un solo catch mudo, sin rastro ni anotación.
-test('T10h · si la carpeta vieja no se puede llevar: rastro en hook-errors.log y la anotación va a la vieja', { skip: (typeof process.getuid === 'function' && process.getuid() === 0) && 'como root los permisos no frenan' }, () => {
+// La copia de la carpeta vieja copia también una carpeta en el lugar de un archivo: el archivo tiene que seguir siendo
+// archivo, y se le niega la lectura con los permisos; donde no frenan, la prueba se saltea con su motivo.
+test('T10h · si la carpeta vieja no se puede llevar: rastro en hook-errors.log y la anotación va a la vieja', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-home-'));
   const est = path.join(home, '.claude', '.tycon-pipeline');
   const vieja = path.join(est, OWN_STATES['console-writes']);
@@ -211,7 +215,7 @@ test('T10h · si la carpeta vieja no se puede llevar: rastro en hook-errors.log 
   fs.mkdirSync(vieja, { recursive: true });
   const cerrado = path.join(vieja, 'otra-sesion.jsonl');
   fs.writeFileSync(cerrado, '{"path":"/x","ts":"2026-10-01T00:00:00.000Z"}\n');
-  fs.chmodSync(cerrado, 0o000);
+  NA.sinLecturaPorPermiso(cerrado);
   try {
     const code = `require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))}).handle({ tool_name: 'Bash', session_id: 's-err', cwd: ${JSON.stringify(trabajo)}, tool_input: { command: 'echo x > a.ts' } });`;
     const base = {};
@@ -221,5 +225,9 @@ test('T10h · si la carpeta vieja no se puede llevar: rastro en hook-errors.log 
     assert.match(fs.readFileSync(path.join(est, 'hook-errors.log'), 'utf8'), /console-writes/, 'la falla queda en hook-errors.log');
     const anot = fs.readFileSync(path.join(vieja, 's-err.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.deepStrictEqual(anot.map((x) => x.path), [path.join(trabajo, 'a.ts')], 'la anotación no se pierde: va a la vieja');
-  } finally { fs.chmodSync(cerrado, 0o644); fs.rmSync(home, { recursive: true, force: true }); }
+  } finally {
+    // devolver lee el archivo para ver si reemplaza a una carpeta, y sin lectura tira: la casa de prueba se borra igual
+    try { NA.devolver(cerrado, 0o644); } catch (_) { /* en Mac y Linux se borra sin devolverle la lectura */ }
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

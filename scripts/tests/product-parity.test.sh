@@ -8,7 +8,9 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHK="$AQUI/scripts/ci/check-product-parity.js"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+. "$AQUI/scripts/tests/lib/native-path.sh"
+# el temporal va dentro de los JSON que lee node: en Windows, en la forma que node lee
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0
 ok(){ echo "✅ paridad: $1"; }
 no(){ echo "❌ paridad: $1"; fallos=$((fallos+1)); }
