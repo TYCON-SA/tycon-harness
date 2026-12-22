@@ -635,7 +635,8 @@ fi
 #    sirve … no lo muevo»—, y `doctor` sin decir nada de los dos clones.
 if suite_part 4 && corre T29; then
   transition_said() { grep -c -e 'hay una carpeta real' -e 'no lo muevo' -e 'apunta a otro lado' ; }
-  doctor_alarms() { grep -e '^  ✗ ' -e '^  ! '; }
+  # la velocidad de los frenos no cuenta: depende de la carga de la máquina en ese segundo (la mide harness-node.test.sh)
+  doctor_alarms() { grep -e '^  ✗ ' -e '^  ! ' | grep -v '^  ! arranque de los frenos: '; }
   if ! harness_lab_team_machine "$BASE/t29" real >/dev/null; then mal "T29 no pude armar la máquina del equipo de laboratorio"; else
   SALIDA="$(harness_lab_isolated harness install --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(estado "','.join(s['name'] for s in d['sources'])")" = "harness,agent_skills" ] && [ ! -e "$LAB_TREE/skills" ] \
