@@ -178,13 +178,38 @@ function sinMayoresDeEcho(cmd) {
 /**
  * Las palabras de Set-Content, Out-File y Add-Content que no son opciones, hasta el fin de la instrucción: la ruta puede
  * ir después de una opción con valor (`-Encoding utf8 notas.md`), y el valor cuenta también. Con `soloVariables`, sólo
- * las que empiezan con `$` o `(`.
+ * las que empiezan con `$` o `(`. Una expresión entre paréntesis (`(Join-Path $HOME "x")`, `$("…")`) es una sola palabra:
+ * cuenta por su comienzo, y lo de adentro no es una ruta aparte.
  */
 function rutasDePowerShell(texto, soloVariables) {
-  const palabra = soloVariables ? /(?:^|\s)()([$(][^\s'"]*)/g : /(?:^|\s)(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/g;
   const out = [];
   for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b([^\n;|&]*)/gi)) {
-    for (const w of p[1].matchAll(palabra)) out.push(w[2]);
+    for (const w of palabrasDePowerShell(p[1])) {
+      const m = soloVariables ? /^[$(][^\s'"]*/.exec(w) : /^(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/.exec(w) || /^(['"]?)([^\s'"-][^\s'"]*)/.exec(w);
+      if (m) out.push(soloVariables ? m[0] : m[2]);
+    }
+  }
+  return out;
+}
+
+/** Las palabras de un renglón de PowerShell, con cada `( … )` y cada texto entre comillas adentro de la suya. */
+function palabrasDePowerShell(s) {
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    const desde = i;
+    let hondo = 0;
+    let q = null;
+    for (; i < s.length; i++) {
+      const ch = s[i];
+      if (q) { if (ch === q) q = null; continue; }
+      if (ch === '"' || ch === "'") q = ch;
+      else if (ch === '(') hondo++;
+      else if (ch === ')' && hondo > 0) hondo--;
+      else if (/\s/.test(ch) && hondo === 0) break;
+    }
+    if (i > desde) out.push(s.slice(desde, i));
   }
   return out;
 }

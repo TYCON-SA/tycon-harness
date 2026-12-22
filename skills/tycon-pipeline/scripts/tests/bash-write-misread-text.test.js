@@ -16,7 +16,9 @@
  *      de un `-match` de PowerShell; también un `grep` corrido por `xargs` o por `find -exec`, y el `-Pattern` de
  *      `Select-String`), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia;
  *   6. «baja cambios» con un `` `git pull` `` escrito en el programa de Python o de Node de un heredoc con la marca entre
- *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas.
+ *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas;
+ *   7. los destinos de Set-Content, Out-File y Add-Content: una expresión entre paréntesis es una sola palabra (el
+ *      `$HOME` de `(Join-Path $HOME "x")` no es la casa entera), y la ruta grave adentro de `$( … )` sigue frenando.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -645,5 +647,40 @@ test('T23 OpcionDePowerShell_NoEsUnArchivo', () => {
   const e = escena();
   for (const c of ['Set-Content -Encoding utf8 specs/story-9.1-x.md', 'Set-Content -Value x -Path specs/story-9.1-x.md']) {
     assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+  }
+});
+
+// T24 ExpresionDePowerShell_EsUnaSolaPalabra
+// 🔴 Falla con: tomar cada palabra de adentro de un `( … )` o un `$( … )` de Set-Content, Out-File o Add-Content como un
+//    destino aparte: el `$HOME` de `(Join-Path $HOME "corrio.txt")` cuenta como la casa entera, que tiene el arnés y el
+//    estado adentro, y frena un archivo suelto (el guion del instalador que arma su programa con `printf`). También con
+//    dejar de frenar la ruta grave escrita adentro de `$( … )` o suelta después de una opción con valor.
+test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
+  const e = escena();
+  const prueba = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('texto-mal-leido-ps');
+  raices.push(prueba.dir);
+  const casa = prueba.home;
+  const estado = path.join(casa, '.claude', '.tycon-pipeline');
+  const instalado = path.join(casa, '.claude', 'agent-skills');
+  for (const d of [estado, instalado]) fs.mkdirSync(d, { recursive: true });
+  const enCasa = (command) => {
+    const r = conEnv({ ...prueba.env, ...ENV }, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: e.producto, tool_input: { command } },
+      { stateDir: estado, installedRoots: [instalado] }));
+    return r && r.block ? r.block : '';
+  };
+  const linea = 'Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value "x"';
+  const { rutasDePowerShell } = require(path.join(__dirname, '..', 'lib', 'bash-gate-text-args.js'));
+  for (const soloVariables of [true, false]) {
+    const r = rutasDePowerShell(`${linea}; Set-Content -Path $("$HOME/x") -Value ($a + $b)`, soloVariables);
+    assert.ok(!r.includes('$HOME') && !r.includes('$a') && !r.includes('$b'), `lo de adentro del paréntesis no es una ruta: ${r}`);
+    assert.ok(r.includes('(Join-Path') && r.includes('$('), `la expresión cuenta por su comienzo: ${r}`);
+  }
+  fs.writeFileSync(path.join(e.producto, 'arma.sh'),
+    `printf '${linea}\\nif ($args.Count) { Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value ("con: " + ($args -join " ")) }\\nexit 0\\n' > "$1/x.ps1"\n`);
+  assert.strictEqual(enCasa('bash arma.sh /tmp/salida'), '', 'un archivo suelto en la casa');
+  for (const c of ['Set-Content -Path $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/settings.json") -InputObject x',
+    'Add-Content -LiteralPath $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/.tycon-pipeline/x.json") -InputObject x',
+    'Set-Content -Encoding utf8 $HOME/.claude/.tycon-pipeline/x.json x']) {
+    assert.ok(enCasa(`pwsh -NoProfile -Command '${c}'`), `sigue frenando: ${c}`);
   }
 });
