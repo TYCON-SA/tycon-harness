@@ -98,12 +98,26 @@ node -e '
   });
   fs.writeFileSync(path.join(process.argv[2], "lista.tsv"), lista.join("\n") + "\n");
 ' "$CASOS" "$T/casos"
+# Los casos corren en paralelo: cada uno con su propio proceso del freno, como de a uno, y con su casa vacía (el freno
+# anota ahí lo que decide). En Windows lanzar un proceso cuesta cerca de un segundo, y la tabla entera de a uno pasaba el
+# tope de la suite. El veredicto se junta después, en el orden de la tabla; un caso sin resultado cuenta como mal.
+# la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null)"
+case "$JOBS" in '' | *[!0-9]*) JOBS=2 ;; esac
+[ "$JOBS" -gt 8 ] && JOBS=8
+[ "$JOBS" -lt 2 ] && JOBS=2
+cat > "$T/one-case.sh" <<'SH'
+case_home="$CASE_DIR/home-$1"
+mkdir -p "$case_home"
+env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$case_home" "$BASH" "$GUARD" < "$CASE_DIR/$1.json" >/dev/null 2>&1
+echo $? > "$CASE_DIR/$1.rc"
+SH
+cut -f1 "$T/casos/lista.tsv" | CASE_DIR="$T/casos" GUARD="$GUARD" xargs -n 1 -P "$JOBS" "$BASH" "$T/one-case.sh"
 MAL_T1=0; MAL_T2=0; N_T1=0; N_T2=0
 while IFS="$(printf '\t')" read -r i espera grupo cmd; do
   N_T1=$((N_T1 + 1))
-  # la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
-  env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$T" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
-  dio=$?
+  dio="$(cat "$T/casos/$i.rc" 2>/dev/null)"
+  dio="${dio:-sin resultado}"
   if [ "$grupo" = "pasan-7.51" ] && [ "$espera" = "0" ]; then N_T2=$((N_T2 + 1)); fi
   if [ "$dio" != "$espera" ]; then
     MAL_T1=$((MAL_T1 + 1))

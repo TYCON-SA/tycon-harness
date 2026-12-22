@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
+const { slashPath } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'path-forms.js'));
 const { officeOf, readTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES } = require(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
 
 const NOW = Date.parse('2026-11-01T22:00:00.000Z');
@@ -224,6 +225,28 @@ test('T230 Encargo_NotTheName: «Sos X.» no es el encargo; un archivo de encarg
   const other = path.join(d, 'secreto.md');
   fs.writeFileSync(other, '# Lo privado\n');
   assert.strictEqual(encargoOf(`Hacé el encargo de ${other}. Con cuidado.`), 'Con cuidado.');
+  // la ruta con la otra barra (en Windows, `C:/…`; en Mac es la misma): se lee el encargo y nada más
+  assert.strictEqual(encargoOf(`Leé y hacé ${slashPath(file)}.`), 'el tope de las sesiones');
+  assert.strictEqual(encargoOf(`Hacé el encargo de ${slashPath(other)}. Con cuidado.`), 'Con cuidado.');
+  const notMd = path.join(d, 'encargo-tope.txt');
+  fs.writeFileSync(notMd, '# Lo que no es un encargo\n');
+  assert.strictEqual(encargoOf(`Hacé el encargo de ${notMd}. Medí la cola.`), 'Medí la cola.', 'sólo un .md');
+  // «encargo» en una carpeta no hace encargo al archivo de adentro
+  fs.mkdirSync(path.join(d, 'encargos'));
+  const inFolder = path.join(d, 'encargos', 'secreto.md');
+  fs.writeFileSync(inFolder, '# Lo privado\n');
+  assert.strictEqual(encargoOf(`Leé y hacé ${inFolder}. Con cuidado.`), 'Con cuidado.', 'el nombre, no la carpeta');
+  assert.strictEqual(encargoOf(`Leé y hacé ${slashPath(inFolder)}. Con cuidado.`), 'Con cuidado.', 'el nombre, no la carpeta, con la otra barra');
+  // la ruta con unidad de Windows, medida también fuera de Windows: ahí `C:/x` es una carpeta relativa que se puede crear
+  if (process.platform !== 'win32') {
+    const here = process.cwd();
+    try {
+      process.chdir(d);
+      fs.mkdirSync(path.join('C:', 'x'), { recursive: true });
+      fs.writeFileSync(path.join('C:', 'x', 'encargo-unidad.md'), '# Encargo: la unidad de Windows\n');
+      assert.strictEqual(encargoOf('Leé y hacé C:/x/encargo-unidad.md. Medí.'), 'la unidad de Windows', 'una ruta que empieza con la unidad');
+    } finally { process.chdir(here); }
+  }
   assert.strictEqual(encargoOf('Sos Paz.'), null);
   assert.strictEqual(encargoOf('Avisale a la Coordinadora al arrancar. Antes de pedir firma, medí el tamaño.'), null, 'sólo instrucciones: no hay encargo');
 });
