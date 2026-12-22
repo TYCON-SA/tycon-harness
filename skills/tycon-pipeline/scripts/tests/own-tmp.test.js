@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la carpeta que da el sh y la de node, comparadas como rutas y no como textos
+const { slashPath, isInsidePath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const AYUDANTE = path.join(__dirname, 'lib', 'own-tmp.js');
 
@@ -47,12 +49,15 @@ test('T2 LoDeUnHijo_TambienSeBorra', (t) => {
   const programa = `
     const { spawnSync } = require('child_process');
     require(process.argv[1]);
-    const r = spawnSync('sh', ['-c', 'mktemp -d "\${TMPDIR%/}/hijo.XXXXXX"'], { encoding: 'utf8' });
+    const r = spawnSync('sh', ['-c', 'd=$(mktemp -d "\${TMPDIR%/}/hijo.XXXXXX") && if command -v cygpath >/dev/null 2>&1; then cygpath -m "$d"; else echo "$d"; fi'], { encoding: 'utf8' });
     process.stdout.write(r.stdout);
   `;
   const { base, r } = correr(t, programa);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.stdout.trim().startsWith(base + path.sep + 'prueba-'), `el hijo usó la carpeta propia: ${r.stdout}`);
+  // en Windows el sh da `/tmp/…`: cygpath la pasa a `C:/…` en el mismo sh; en Mac y Linux sale tal cual
+  const childDir = slashPath(r.stdout.trim());
+  assert.ok(isInsidePath(childDir, base) && /^prueba-/.test(path.posix.basename(path.posix.dirname(childDir))),
+    `el hijo usó la carpeta propia: ${r.stdout}`);
   assert.deepStrictEqual(fs.readdirSync(base), []);
 });
 

@@ -40,6 +40,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta de Windows en el texto de un comando va con /: sin comillas, bash lee cada \ como un escape
+const { sh } = require('./lib/shell-path.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LECTOR = path.join(ROOT, 'scripts', 'lib', 'shell-parse.js');
@@ -176,7 +178,7 @@ test('WriteGate_FormaSinLeerYZona_NoSe @story-10.32 @ac-7', () => {
   assert.strictEqual(gate.mencionaZona(`ls ${estado}`, z), estado);
   assert.strictEqual(gate.mencionaZona(`ls ${conTilde}/x`, z), estado);
   assert.strictEqual(gate.mencionaZona(`ls $HOME${estado.slice(casa.length)}`, z), estado);
-  assert.strictEqual(gate.mencionaZona(`ls ${estado.replace('pipeline', 'pipe\\line')}`, z), estado);
+  assert.strictEqual(gate.mencionaZona(sh`ls ${estado}`.replace('pipeline', 'pipe\\line'), z), estado);
   assert.strictEqual(gate.mencionaZona(`ls ${estado}-viejo`, z), null, 'otra carpeta que empieza igual no es la zona');
   assert.strictEqual(gate.mencionaZona('ls /tmp/x; echo "$D/x"', z), null);
 });
@@ -206,9 +208,9 @@ test('WriteGate_ArchivoIntermedioConOtroNombreEnLaMismaCarpeta_NoSe @story-10.32
   const { estado, freno } = casaDePrueba();
   // el mismo archivo escrito `l` y leído `./l` o `"$PWD/l"`, sin `cd` ni `cp`: el freno le pasa al lector la carpeta
   for (const cmd of [
-    `echo ${estado}/active/x.json > l; while read f; do echo x >> "$f"; done < ./l`,
-    `echo ${estado}/active/x.json > l; touch $(cat ./l)`,
-    `echo ${estado}/active/x.json > l; read -r f < "$PWD/l"; touch "$f"`,
+    sh`echo ${estado}/active/x.json > l; while read f; do echo x >> "$f"; done < ./l`,
+    sh`echo ${estado}/active/x.json > l; touch $(cat ./l)`,
+    sh`echo ${estado}/active/x.json > l; read -r f < "$PWD/l"; touch "$f"`,
   ]) assert.match(freno(cmd), NO_SE, `tiene que frenar con «no sé»: ${cmd}`);
   // con xargs ya lo frena la regla que sigue lo que xargs recibe, con su cartel de siempre
   assert.ok(freno(`echo ${estado}/active/x.json > ./l; xargs touch < l`).length > 0, 'xargs con el archivo por otro nombre frena');

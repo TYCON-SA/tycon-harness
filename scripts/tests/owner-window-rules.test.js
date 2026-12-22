@@ -21,8 +21,12 @@ const path = require('path');
 const ow = require('../lib/owner-window.js');
 const R = require('../lib/owner-window-rules.js');
 
+const { shellPath } = require('./lib/shell-path.js');
+
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// la raíz y los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const RAIZ_EN_LA_CONSOLA = shellPath(RAIZ);
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-12-19T06:00:00Z');
 const INICIO = 'Sat Dec 19 02:00:00 2026';
 const CMD = `node ${MARKER} complete-step approve-plan --approved "dale, seguí"`;
@@ -255,7 +259,7 @@ function preparar(casa, p = {}, pedido) {
  */
 function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
   const casa = casaNueva(t);
-  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
+  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ_EN_LA_CONSOLA).split('<casa>').join(casa);
   const pedido = { ...caso.pedido, cmd: conRaiz(caso.pedido.cmd) };
   const ev = { tool_input: { command: pedido.cmd } };
   for (const [k, v] of Object.entries(pedido.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
@@ -270,7 +274,7 @@ function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
     let x = String(s);
     for (const [de, a] of variables) x = x.split(de).join(a);
     for (const de of [fs.realpathSync(casa), casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
+    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
     return x;
   };
   const respuesta = { decision: r.decision, firmas: r.firmas };
@@ -490,7 +494,7 @@ function casaDeQuien(t, p = {}) {
  * inyectadas por nombre. `rastro` junta lo que se gasta, se devuelve y se avisa.
  */
 function opcionesDeQuien(casa, caso, rastro, reglas) {
-  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
+  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ_EN_LA_CONSOLA).split('<casa>').join(casa);
   const p = caso.pedido;
   const ev = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: conRaiz(p.cmd) }, permission_mode: 'default', cwd: casa };
   for (const [k, v] of Object.entries(p.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
@@ -524,7 +528,7 @@ function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(
     // quién firmó y en qué máquina: los de la máquina que corre la prueba
     x = x.replace(/"signer":"[^"]*"/g, '"signer":"<usuario>"').replace(/"machine":"[^"]*"/g, '"machine":"<maquina>"');
     for (const de of [casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
+    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
     return huellaFija(x);
   };
   const respuesta = {};

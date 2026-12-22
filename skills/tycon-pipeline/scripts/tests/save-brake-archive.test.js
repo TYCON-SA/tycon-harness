@@ -15,6 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la ruta de Windows dentro del comando va con /, como la escribe un agente
+const { sh: shellCmd } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const BRAKE_LIB = path.join(__dirname, '..', 'lib', 'save-brake.js');
 const GIT_ENV = { GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@example.com', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@example.com' };
@@ -66,8 +68,8 @@ test('SaveBrake_UnzipQueNoEscribe_NoCuenta: listar no escribe, y extraer escribe
     assert.deepStrictEqual(escritos(`${lista} && git commit -m x`), [], `«${lista}» no escribe`);
   }
   const otra = tmp(t, 'unzip-destino-');
-  assert.deepStrictEqual(escritos(`unzip -o /tmp/x.zip -d ${otra} && git commit -m x`), [otra], 'con -d, escribe en esa carpeta');
-  assert.deepStrictEqual(escritos(`unzip -o -d${otra} /tmp/x.zip && git commit -m x`), [otra], 'con -d pegado antes del zip, igual');
+  assert.deepStrictEqual(escritos(shellCmd`unzip -o /tmp/x.zip -d ${otra} && git commit -m x`), [otra], 'con -d, escribe en esa carpeta');
+  assert.deepStrictEqual(escritos(shellCmd`unzip -o -d${otra} /tmp/x.zip && git commit -m x`), [otra], 'con -d pegado antes del zip, igual');
   // extraer en la carpeta del shell: la carpeta, como antes
   assert.deepStrictEqual(escritos('unzip -o /tmp/x.zip && git commit -m x'), [a], 'sin -d, la carpeta del shell');
   // las letras del valor pegado a -d o a -P no son banderas: «-dout» extrae en «out» aunque traiga una t
@@ -88,14 +90,14 @@ test('SaveBrake_UnzipQueNoEscribe_NoCuenta: listar no escribe, y extraer escribe
     'unzip -o-l /tmp/x.zip', 'unzip -q-t /tmp/x.zip', 'unzip -l --l /tmp/x.zip', 'unzip -- -l /tmp/x.zip', // la negación y «--»
     'unzip /tmp/x.zip -l', 'unzip /tmp/x.zip -x -l', 'unzip /tmp/x.zip -x -t', // después del zip no hay banderas
     'unzip /tmp/x.zip -x -qd/otra', 'unzip /tmp/x.zip -x a -d /otra', // después de -x, la lista
-    `unzip /tmp/x.zip '*' -d . -d ${otra}`, `unzip -d . /tmp/x.zip -d ${otra}`, // dos -d
+    shellCmd`unzip /tmp/x.zip '*' -d . -d ${otra}`, shellCmd`unzip -d . /tmp/x.zip -d ${otra}`, // dos -d
     'unzip -Ocp866 /tmp/x.zip', 'unzip -Iutf-8 /tmp/x.zip', 'unzip -O cp866 /tmp/x.zip', // -O e -I llevan valor
     'unzip -o /tmp/x.zip -d ../rep*', 'unzip -o /tmp/x.zip -d ~/x', 'unzip -o /tmp/x.zip -d {a,b}', // el shell cambia el destino
-    `unzip -o /tmp/x.zip -d${otra}`, // pegado después del zip: no se sabe
+    shellCmd`unzip -o /tmp/x.zip -d${otra}`, // pegado después del zip: no se sabe
     'unzip -o /tmp/x.zip -d', 'unzip -P', // sin valor
     'UNZIP=-- unzip -l /tmp/x.zip', 'export UNZIP=--; unzip -l /tmp/x.zip', 'env UNZIPOPT=-- unzip -l /tmp/x.zip', // el entorno
-    `UNZIP=-dsub unzip /tmp/x.zip a.txt -d ${otra}`,
-    `unzip -: /tmp/x.zip -d ${otra}`, `unzip -o: /tmp/x.zip -d ${otra}`, // -: deja salir de la carpeta de -d
+    shellCmd`UNZIP=-dsub unzip /tmp/x.zip a.txt -d ${otra}`,
+    shellCmd`unzip -: /tmp/x.zip -d ${otra}`, shellCmd`unzip -o: /tmp/x.zip -d ${otra}`, // -: deja salir de la carpeta de -d
     'unzip -x -l /tmp/x.zip', // la x antes del zip (FreeBSD)
   ];
   for (const c of dudosos) assert.deepStrictEqual(escritos(`${c} && git commit -m x`), [a], `«${c}»: la carpeta del shell`);

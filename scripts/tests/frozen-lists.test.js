@@ -15,6 +15,8 @@ const path = require('path');
 const RAIZ = path.join(__dirname, '..', '..');
 const PIPE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts');
 const FL = require('../lib/frozen-lists.js');
+// las rutas de Windows dentro de un comando, con `/` como las escribe un agente (bash se come cada `\` sin comillas)
+const { sh } = require('./lib/shell-path.js');
 const HANDLER = require(path.join(PIPE, 'on-frozen-list-write.js'));
 const BASH = require(path.join(PIPE, 'on-bash-write-gate.js'));
 const { CHAINS } = require(path.join(PIPE, 'dispatch.js'));
@@ -88,7 +90,7 @@ test('T3 Consola_EscribirOBorrar_SeNiega @tablero-unico — echo, sed -i, tee, c
     'cp lista-unica.md apuntes.md',
     'mv lista-unica.md apuntes.md',
     'rm apuntes.md',
-    `echo x >> ${path.join(toy.notas, 'apuntes.md')}`,
+    sh`echo x >> ${path.join(toy.notas, 'apuntes.md')}`,
   ]) assert.ok(negada(consola(toy, cmd)), cmd);
   for (const cmd of ['cat apuntes.md', 'grep -n A1 apuntes.md', 'echo x >> lista-unica.md', 'cp apuntes.md copia.md']) {
     assert.ok(!negada(consola(toy, cmd)), `pasa: ${cmd}`);

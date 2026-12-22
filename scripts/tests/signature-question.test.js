@@ -530,7 +530,8 @@ test('SignatureQuestion_WindowBoxAndList_SameText (T40)', (t) => {
     { pid: 200, ppid: 100, inicio: herramienta.inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
     { pid: 201, ppid: 200, inicio: herramienta.inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   const r = ow.decidir({ evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: APRUEBA_PLAN }, cwd: c.repo },
-    arbol, pid: 201, casa: c.casa, ahora: Date.parse('2026-11-04T12:30:00Z'), delegacion: () => ({ ok: false, motivo: 'sin delegación' }), clasificar: () => null, comprobar: () => null });
+    // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+    arbol, plataforma: 'darwin', pid: 201, casa: c.casa, ahora: Date.parse('2026-11-04T12:30:00Z'), delegacion: () => ({ ok: false, motivo: 'sin delegación' }), clasificar: () => null, comprobar: () => null });
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.ok(r.texto.includes(q.texto), `la ventana no dice la pregunta del cuadro:\n${r.texto}\n${q.texto}`);
   assert.doesNotMatch(r.texto, /Detalle:/);
@@ -945,7 +946,8 @@ const delegacionReal = (o) => DS.delegaSinVentana({ ...o, perfil: () => PERFIL, 
 const aprobaciones = { buscar: (o) => oa.buscar({ ...o, validar: () => ({ ok: true }) }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => null };
 const pedirControl = (c, cmd, { sesion = 'ses-coord', modo, comprobar = () => null } = {}) => ow.decidir({
   evento: { session_id: sesion, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd }, cwd: c.repo, ...(modo ? { permission_mode: modo } : {}) },
-  escapes: [], arbol: arbolDelFreno(), pid: 201, casa: c.casa, ahora: AHORA, delegacion: delegacionReal, clasificar: () => null,
+  // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: c.casa, ahora: AHORA, delegacion: delegacionReal, clasificar: () => null,
   ...(comprobar ? { comprobar } : {}), aprobador: () => APPROVERS.maintainers, aprobaciones });
 const anotarClick = (c, sesion) => oa.anotar(c.casa, { tipo: 'click', sesion, ts: new Date(AHORA - 60000).toISOString(), tool_use_id: 'toolu_1', herramienta: { pid: 100, inicio: INICIO } });
 
@@ -1108,7 +1110,7 @@ test('8.176-SinCuadro_VariasFirmasConUnaDeControl_NoMandaAPending (T10b) @story-
   const dos = ['escape:TYCON_TEST_GATE', 'escape:TYCON_STATUS_GATE'];
   const ventana = ow.decidir({
     evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: 'TYCON_TEST_GATE=1 TYCON_STATUS_GATE=off bash test-gate.sh' }, cwd: c.repo },
-    escapes: dos, arbol: arbolDelFreno(), pid: 201, casa: c.casa, ahora: AHORA, delegacion: delegacionReal, clasificar: () => null, comprobar: () => null,
+    escapes: dos, arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: c.casa, ahora: AHORA, delegacion: delegacionReal, clasificar: () => null, comprobar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones });
   assert.strictEqual(ventana.decision, 'ask', ventana.texto);
   assert.deepStrictEqual(ventana.firmas, dos);
@@ -2157,7 +2159,8 @@ function decisionDelFreno(t, repo, cmd) {
   const casa = temporal(t, 'sigq-casa-');
   fs.mkdirSync(path.join(casa, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
   const evento = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'default', cwd: repo };
-  return ow.decidir({ evento, escapes: [], arbol: ARBOL_DEL_FRENO, pid: 201, casa, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }) });
+  // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  return ow.decidir({ evento, escapes: [], arbol: ARBOL_DEL_FRENO, plataforma: 'darwin', pid: 201, casa, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }) });
 }
 function huellaDelPedido(repo) {
   const pend = spawnSync('bash', [CONTROLES, 'pending', '--root', repo, '--base', 'main', '--range', 'main...HEAD'], { cwd: repo, encoding: 'utf8' });
