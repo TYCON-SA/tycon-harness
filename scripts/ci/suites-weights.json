@@ -10,6 +10,10 @@
   "__signature_question": "signature-question.test.js: 18 s, la mediana de tres corridas en una Mac (2026-11-15) después de darle al repo de juguete de sus preguntas una carpeta propia; antes tardaba de 86 a 134 s y se contaba con el peso por defecto de 3 s. No sale de una noche: se renueva con las demás cuando una noche la mida.",
   "default": 3,
   "weights": {
+    "prod-guard-false-stops.p1.test.js": 37,
+    "prod-guard-false-stops.p2.test.js": 37,
+    "prod-guard-false-stops.p3.test.js": 37,
+    "prod-guard-false-stops.p4.test.js": 37,
     "test-gate-green-saved.p1.test.js": 42,
     "test-gate-green-saved.p2.test.js": 38,
     "test-gate-green-saved.p3.test.js": 42,
@@ -240,6 +244,10 @@
     "__measured": "Los topes medidos de la validación del privado (decisión del dueño, 2026-11-10). Validar baja los suite-times.jsonl de hasta `runs` corridas que los publicaron, mirando las `scan` últimas terminadas de su definición, y `suites-shard.js caps --measured` toma por suite la mediana de sus `last` primeras pasadas más nuevas, por `factor`, con el piso de siempre y el techo `max`; con menos de `min` mediciones, el tope sale del peso. La cortada cuenta con lo que tardó hasta el corte, así su tope sube solo hasta que entra. Por qué: harness-uninstall tarda en el agente el doble de su peso medido en la Mac (301 a 303 s contra 151) y su tope caía justo en su duración normal; public-ci, lo mismo. El techo, 1110 s, es lo más que deja reintentar con el doble dentro de un trabajo de 40 min ((2400 − 180) / 2): una suite colgada no duplica su tope en cada corrida. Una que necesite más es un caso para el dueño, no un tope que crece solo. `scan` es 60 desde el 2026-11-22 (fila 111, decisión del dueño; `min` sigue en 3): con 30, las suites que corren sólo en una validación completa casi nunca juntaban 3 pasadas, porque esas corridas son casi todas de pedidos sin código. La validación del pedido 7011, que corrió las 874, repartió con 11 tiempos medidos y el resto por peso: el peso daba la mitad de lo que tardan (13 466 s medidos contra 6 236), dio que entraba en 40 min y no eligió los trabajos largos.",
     "suite_cap": { "factor": 2, "floor": 180, "per_suite": { "clean-machine.test.sh": 60, "instinct-executor.test.sh": 60 }, "measured": { "runs": 10, "scan": 60, "last": 5, "min": 3, "max": 1110 } },
     "weights": {
+      "prod-guard-false-stops.p1.test.js": 37,
+      "prod-guard-false-stops.p2.test.js": 37,
+      "prod-guard-false-stops.p3.test.js": 37,
+      "prod-guard-false-stops.p4.test.js": 37,
       "test-gate-green-saved.p1.test.js": 42,
       "test-gate-green-saved.p2.test.js": 38,
       "test-gate-green-saved.p3.test.js": 42,

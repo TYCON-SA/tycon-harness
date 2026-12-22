@@ -27,7 +27,9 @@ function judge(guard, argv, event, timeoutMs) {
   return new Promise((resolve) => {
     // reloj: lo que tardó el caso sólo va al mensaje de un caso que falla; no decide nada
     const started = performance.now();
-    const worker = new Worker(guard, { argv, stdin: true, stdout: true, stderr: true });
+    // Un hilo arranca con unos 4 MB de pila y el proceso suelto con 1: con 1 MB, un comando muy anidado desborda en el
+    // hilo antes o igual que suelto, nunca después.
+    const worker = new Worker(guard, { argv, stdin: true, stdout: true, stderr: true, resourceLimits: { stackSizeMb: 1 } });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
