@@ -175,7 +175,7 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
   // la ruta de marker.js entre comillas, como en un comando de verdad: sin ellas, en Windows bash se come cada «\»
   lab.comando = (args) => `node '${MARKER}' ${args.map(comillas).join(' ')}`;
   /** El guion que corre ses-coord después del freno: la verificación de verdad, con el árbol de la prueba. */
-  lab.correr = (args) => lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, lab.comando(args)), pid: 301, ahora: AHORA + 60000 } });
+  lab.correr = (args) => lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, lab.comando(args), 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } });
   lab.vigentes = () => { try { return fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
   return lab;
 }
@@ -1078,7 +1078,7 @@ test('Carril_ConAprobadoDelDueno_SeDeclara', (t) => {
   aprobadoDelDueno(lab, preguntaDe(lab, cmd, 'adhoc-lane'));
   const p = lab.pedir(cmd, { delegada: true });
   assert.deepStrictEqual([p.decision, p.via], ['allow', 'mensaje'], p.texto);
-  const r = lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 } });
+  const r = lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(lab.estado, 'adhoc', `${DESTINO}.json`), 'utf8')).via, 'mensaje');
 });

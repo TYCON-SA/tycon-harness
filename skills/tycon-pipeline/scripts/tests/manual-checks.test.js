@@ -178,7 +178,8 @@ test('ManualChecks_OkQueNombra_Marca @story-7.46 @ac-10', () => {
 });
 
 // La firma de la prueba a mano pedida por la coordinadora para la sesión de la corrida (el resto de T5 vive en
-// pipeline-escape.test.js; ésta necesita el perfil del equipo de este arnés copiado).
+// pipeline-escape.test.js; ésta necesita el perfil del equipo de este arnés copiado). Los dos árboles son de Mac y la
+// plataforma lo dice: en Windows se juzgan con las reglas de Mac, como en la Mac.
 test('MarcaAMano_ForSession_EscribeLaCorridaDestino (T5) @story-8.142 @ac-2 @ac-3', () => {
   const ow = require(path.join(ARNES, 'scripts', 'lib', 'owner-window.js'));
   const { arbolDelFreno, arbolDelGuion } = require(path.join(REAL, 'scripts', 'tests', 'lib', 'window-passed.js'));
@@ -187,10 +188,10 @@ test('MarcaAMano_ForSession_EscribeLaCorridaDestino (T5) @story-8.142 @ac-2 @ac-
   const cmd = `node ${MARKER_CMD} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
   const ahora = Date.now();
   const p = ow.decidir({ evento: { session_id: 's-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
   assert.equal(p.decision, 'ask', p.texto);
   const r = spawnSync(process.execPath, [MARKER, ...args], { cwd: lab.repo, encoding: 'utf8',
-    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: 's-coord' }, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: ahora + 60000 } }) });
+    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: 's-coord' }, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: ahora + 60000, plataforma: 'darwin' } }) });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepEqual(marcas(lab).map((x) => [x.ac, x.story]), [[1, '9.94'], [2, '9.94']], 'las marcas quedaron en la corrida de s-dest');
   const firma = gates(lab).filter((x) => x.name === 'manual-test-signed');
