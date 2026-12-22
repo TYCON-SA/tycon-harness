@@ -17,6 +17,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const H = require('../lib/inherited-cases.js');
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const FECHA = '2026-01-01T00:00:00Z';
@@ -93,7 +94,8 @@ test('@story-8.329 @ac-2 T2 InheritedCases_NoMainBranch_NotMeasured', () => {
 /** Una carpeta de herramientas falsas. Cada una anota sus argumentos y su carpeta en FAKE_LOG. */
 function herramientas() {
   const bin = tmp('hc-bin-');
-  const sh = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env bash\n${cuerpo}\n`); fs.chmodSync(f, 0o755); };
+  // en Windows, cada una con su `.exe` al lado: Node no lanza un guion sin extensión
+  const sh = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env bash\n${cuerpo}\n`); fs.chmodSync(f, 0o755); windowsShim(f); };
   // npx jest …: escribe en --outputFile que «vieja» falla y «otra» pasa en cada archivo pedido; anota si ve node_modules
   sh('npx', `
 echo "npx $* | modulos=$([ -f node_modules/marca ] && echo si || echo no) | casa=$HOME" >> "$FAKE_LOG"
@@ -122,7 +124,7 @@ exit 1`);
 }
 function conPath(bin, fn) {
   const viejo = process.env.PATH;
-  process.env.PATH = `${bin}:${viejo}`;
+  process.env.PATH = `${bin}${path.delimiter}${viejo}`;
   try { return fn(); } finally { process.env.PATH = viejo; }
 }
 
@@ -293,7 +295,7 @@ const DEL_ENTORNO = ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID'
  */
 function herramientasDelPorton() {
   const bin = tmp('hc-tg-bin-');
-  const js = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env node\n${cuerpo}\n`); fs.chmodSync(f, 0o755); };
+  const js = (nombre, cuerpo) => { const f = path.join(bin, nombre); fs.writeFileSync(f, `#!/usr/bin/env node\n${cuerpo}\n`); fs.chmodSync(f, 0o755); windowsShim(f); };
   js('npx', `
 const fs = require('fs'), path = require('path');
 const a = process.argv.slice(2);
@@ -344,7 +346,7 @@ function porton(dir, { bin, home = tmp('hc-tg-home-'), sid = 'hc329', story, ext
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
   const args = [TEST_GATE, dir]; if (story) args.push(story);
-  const r = spawnSync('bash', args, { encoding: 'utf8', cwd: dir, env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, PATH: `${bin}:${process.env.PATH}`, ...extra } });
+  const r = spawnSync('bash', args, { encoding: 'utf8', cwd: dir, env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extra } });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
   return { status: r.status, out: `${r.stdout}\n${r.stderr}`, art };
