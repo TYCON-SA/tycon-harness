@@ -395,26 +395,62 @@ agent_skills_suites() {
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const [ROOT, SK, HOMES, BIN, TMP, OUT, POOL_RAW, CAP_RAW, SK_ERROR] = process.argv.slice(2);
+const [ROOT, SK, HOMES, LINKS, TMP, OUT, POOL_RAW, CAP_RAW, SK_ERROR] = process.argv.slice(2);
 const blocked = (m) => { console.log(`no pude correr: ${m}`); process.exit(9); };
+let BIN = LINKS;   // el PATH de cada suite
 
 // El PATH sin las herramientas del vocabulario, como en portable-suites.test.sh: una carpeta con ENLACES a todo lo demás
 // (un binario copiado pierde sus bibliotecas). En cada nombre gana la primera carpeta del PATH, como en el PATH mismo.
 // Una suite que pide sólo agent-skills declara que no necesita ninguna de las cinco: acá se mide.
 // Una entrada RELATIVA del PATH se lleva a absoluta (contra la raíz, que es desde donde corre cada suite): un enlace con
 // destino relativo se resuelve contra la carpeta armada, queda roto y encima tapa al binario bueno de más adelante.
+// En Windows el PATH viene partido con «;» y un programa se llama con su extensión (node.exe, claude.cmd). Ahí no sirve una
+// carpeta de enlaces: un .exe busca sus bibliotecas al lado, y el bash de Git ubica su raíz por la carpeta donde está. Va el
+// PATH de verdad, y cada carpeta que trae alguna de las cinco, con la extensión que sea, se cambia por una copia sin ellas
+// (node.exe y claude.cmd suelen vivir juntos). La que no se deja leer no va: no se sabe qué trae.
 const VOCABULARY_TOOLS = ['az', 'engram', 'codegraph', 'codex', 'claude'];
+const WIN = process.platform === 'win32';
 const linked = new Set();
-for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) {
-  const dir = path.resolve(ROOT, entry);
-  let names = [];
-  try { names = fs.readdirSync(dir); } catch (_) { continue; }
-  for (const name of names) {
-    if (name.startsWith('.') || VOCABULARY_TOOLS.includes(name) || linked.has(name)) continue;
-    try { fs.symlinkSync(path.join(dir, name), path.join(BIN, name)); linked.add(name); } catch (_) { /* un nombre que no se puede enlazar no está: la suite que lo necesite lo dirá */ }
+let left = [];
+if (WIN) {
+  const toolOf = (name) => VOCABULARY_TOOLS.find((t) => name.toLowerCase().replace(/\.[^.]*$/, '') === t);
+  const kept = [];
+  let bashDir = '';
+  for (const entry of (process.env.PATH || '').split(';').filter(Boolean)) {
+    let dir = path.resolve(ROOT, entry);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (_) { continue; }
+    if (names.some(toolOf)) {
+      const clean = path.join(LINKS, String(kept.length));
+      fs.mkdirSync(clean);
+      for (const name of names.filter((n) => !toolOf(n))) {
+        const from = path.join(dir, name); const to = path.join(clean, name);
+        // un enlace duro no pide permisos; entre dos discos no se puede, y ahí se copia
+        try { if (fs.statSync(from).isDirectory()) fs.symlinkSync(from, to, 'junction'); else { try { fs.linkSync(from, to); } catch (_) { fs.copyFileSync(from, to); } } } catch (_) { /* un nombre que no se puede pasar no está: la suite que lo necesite lo dirá */ }
+      }
+      dir = clean; names = fs.readdirSync(clean);
+    }
+    kept.push(dir);
+    for (const name of names) if (/\.exe$/i.test(name)) linked.add(name.toLowerCase().slice(0, -4));
+    if (!bashDir && names.some((n) => n.toLowerCase() === 'bash.exe')) bashDir = dir;
   }
+  BIN = kept.join(';');
+  // se le pregunta al disco por cada forma que Windows ejecuta, sin pasar por el filtro de arriba
+  left = VOCABULARY_TOOLS.filter((t) => kept.some((d) => ['', '.com', '.exe', '.bat', '.cmd', '.ps1'].some((x) => fs.existsSync(path.join(d, t + x)))));
+  // el bash de esas dos carpetas es el lanzador de WSL: abre un Linux con otro PATH, y ahí no se mide nada
+  if (/[\\/](system32|windowsapps)$/i.test(bashDir)) blocked(`el primer bash del PATH es el de WSL (${bashDir}): corré este guion desde el bash de Git`);
+} else {
+  for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) {
+    const dir = path.resolve(ROOT, entry);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (_) { continue; }
+    for (const name of names) {
+      if (name.startsWith('.') || VOCABULARY_TOOLS.includes(name) || linked.has(name)) continue;
+      try { fs.symlinkSync(path.join(dir, name), path.join(LINKS, name)); linked.add(name); } catch (_) { /* un nombre que no se puede enlazar no está: la suite que lo necesite lo dirá */ }
+    }
+  }
+  left = VOCABULARY_TOOLS.filter((t) => fs.existsSync(path.join(LINKS, t)));
 }
-const left = VOCABULARY_TOOLS.filter((t) => fs.existsSync(path.join(BIN, t)));
 if (left.length) blocked(`${left.join(', ')} sigue en el PATH armado — la medición no vale`);
 if (!linked.has('node') || !linked.has('bash')) blocked('no quedó node o bash en el PATH armado');
 const SUITES = path.join(ROOT, 'scripts', 'tests', 'suites.json');
@@ -447,8 +483,9 @@ function emptyHome() {
   // la carpeta de Claude Code de esa HOME y las skills instaladas, donde las dice tycon-home.js
   const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
   fs.mkdirSync(TH.claudeDir(home), { recursive: true });
-  fs.symlinkSync(SK, TH.installedSkillsDir(home));
-  fs.symlinkSync(path.join(SK, 'agents'), path.join(TH.claudeDir(home), 'agents'));
+  // «junction»: en Windows, el enlace de carpeta que no pide un permiso especial; en Mac y Linux el tipo no cuenta
+  fs.symlinkSync(SK, TH.installedSkillsDir(home), 'junction');
+  fs.symlinkSync(path.join(SK, 'agents'), path.join(TH.claudeDir(home), 'agents'), 'junction');
   const tmp = path.join(TMP, `t${n}`);
   fs.mkdirSync(tmp, { recursive: true });
   const env = {
@@ -489,7 +526,22 @@ function launch() {
     // `detached`: la suite es el líder de su grupo de procesos; al agotarse el tope se mata EL GRUPO (matar sólo a la
     // suite deja vivos a sus hijos, que retienen la salida, y el cierre no llega nunca)
     const p = spawn(/\.js$/.test(e.ruta) ? process.execPath : 'bash', [abs], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    const kill = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
+    // En Windows no hay grupos: se mata el árbol entero con taskkill y se cierran sus salidas, como en portable-suites.test.sh.
+    // Lo que una suite deja de fondo (`algo &`) ya no cuelga de ella y taskkill no lo ve: después se mata su grupo del bash de
+    // Git, que se lee antes, con la suite viva (`ps` lo da por el pid de Windows, su cuarta columna). Si la suite ya salió no se
+    // mata nada: su pid puede ser de otro
+    const GROUP = "ps -e | awk -v w=$1 '{ sub(/^[^0-9]*/, _) } $4 == w { print $3 }'";
+    const run = (cmd, args) => String(require('child_process').spawnSync(cmd, args, { env, encoding: 'utf8', windowsHide: true, timeout: 15000 }).stdout || '').trim();
+    const kill = WIN
+      ? () => {
+        if (p.exitCode === null) {
+          const group = run('bash', ['-c', GROUP, 'group', String(p.pid)]);
+          run('taskkill', ['/T', '/F', '/PID', String(p.pid)]);
+          if (/^[1-9]\d*$/.test(group)) run('bash', ['-c', 'kill -9 -- -$1', 'kill', group]);
+        }
+        p.stdout.destroy(); p.stderr.destroy();
+      }
+      : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     const timer = setTimeout(() => { capped = true; kill(); }, CAP_MS);
     let closed = false;
     const close = (code, failure) => {

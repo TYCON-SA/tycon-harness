@@ -49,6 +49,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="${ROOT}/scripts/ci/public-ci.sh"
 CHECK="${ROOT}/scripts/ci/check-public-workflow.js"
+. "${ROOT}/scripts/tests/lib/make-link.sh"   # make_link y native_path
 T="$(mktemp -d "${TMPDIR:-/tmp}/public-ci-test.XXXXXX")"
 T="$(cd "${T}" && pwd -P)"
 trap 'rm -rf "${T}"' EXIT
@@ -90,6 +91,20 @@ lacks() { if grep -qF -- "$3" "$2" 2>/dev/null; then no "$1 — aparece «${3}»
 no_suite_ran() { if grep -qE '^suite-' "$2" 2>/dev/null; then no "$1 — una suite anotó su renglón en ${2#${T}/}: $(grep -E '^suite-' "$2" | head -n 1)"; else ok "$1"; fi; }
 # los pasos, en el orden en que salieron (sólo las líneas de veredicto: «✅ public-ci: <paso> …» / «❌ public-ci: <paso> …»)
 steps_of() { sed -n 's/^[^ ][^ ]* public-ci: \([a-z][a-z-]*\) .*$/\1/p' "$1" | tr '\n' ' ' | sed 's/ $//'; }
+# same_paths <archivo…> → en Windows, la carpeta de la prueba escrita siempre como en ${T}: git y node la dan `C:/…` o
+# `C:\…` y bash `/tmp/…`, y los renglones se comparan enteros. En Mac y Linux no toca nada
+WIN=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+same_paths() {
+  [ "${WIN}" -eq 1 ] || return 0
+  # ${T} va por la entrada: como argumento o variable, el bash de Git se la da a node ya cambiada
+  printf '%s' "${T}" | node -e 'const fs = require("fs"); const [own, ...files] = process.argv.slice(1); const to = fs.readFileSync(0, "utf8");
+    const slashes = (t) => t.replace(/\\/g, "/"); const forms = [slashes(fs.realpathSync.native(own)), slashes(own)];
+    for (const f of files.filter((x) => fs.existsSync(x))) {
+      let t = slashes(fs.readFileSync(f, "utf8"));
+      for (const form of forms) t = t.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), () => to);
+      fs.writeFileSync(f, t);
+    }' "${T}" "$@"
+}
 # las llamadas que anotaron los guiones de mentira, sin las de las suites (que corren a la vez y no tienen orden)
 calls_of() { grep -v '^suite-' "$1/.calls" 2>/dev/null; }
 
@@ -159,7 +174,7 @@ const fs = require('fs');
 const path = require('path');
 const h = process.env.HOME || '';
 const link = fs.existsSync(path.join(h, '.claude', 'agent-skills', 'skills', 'tycon-pipeline')) ? 'yes' : 'no';
-const engram = (process.env.PATH || '').split(':').some((d) => fs.existsSync(path.join(d, 'engram'))) ? 'yes' : 'no';
+const engram = (process.env.PATH || '').split(path.delimiter).some((d) => fs.existsSync(path.join(d, 'engram'))) ? 'yes' : 'no';
 fs.appendFileSync('.calls', `suite-alpha home=${h} link=${link} engram=${engram} guides=${process.env.TYCON_GUIDES_DIR} skills=${process.env.TYCON_SKILLS_DIR} tmp=${process.env.TMPDIR}\n`);
 console.log('alpha: salida de la suite');
 JS
@@ -212,7 +227,7 @@ RC=0
 run_ci() { # PATH_PREFIX (opcional): entradas que van ADELANTE en el PATH, con su «:» final
   ( cd "${T}/elsewhere" && PATH="${PATH_PREFIX:-}${T}/fakebin:${PATH}" TYCON_PUBLIC_CI_OUT="${R}.ci" TYCON_SKILLS_DIR="${SKILLS_ENV:-${T}/no-skills}" \
       TYCON_PUBLIC_CI_EVENT="${CI_EVENT:-}" bash "${SCRIPT}" --root "${R}" "$@" ) > "${R}.out" 2>&1
-  RC=$?
+  RC=$?; same_paths "${R}/.calls" "${R}/.shell-calls"
 }
 # los pasos sin rango, en orden (el nombre de la variable viene de cuando eran siete)
 SEVEN="node-check build-check build-generate lint shell suites-coverage portable-suites agent-skills-suites controls-bench"
@@ -513,12 +528,60 @@ for form in 'empty-value' 'empty-equals' 'no-value'; do
 done
 # una entrada RELATIVA del PATH (vista desde la raíz, una carpeta con un bash que anda): las suites encuentran igual su
 # intérprete; un enlace armado con destino relativo quedaría roto y taparía al bash bueno de más adelante
-variant relpath; mkdir -p "${R}/tools-rel"; ln -s "$(command -v bash)" "${R}/tools-rel/bash"
+variant relpath; mkdir -p "${R}/tools-rel"
+if [ "${WIN}" -eq 1 ]; then make_link "$(command -v bash).exe" "${R}/tools-rel/bash.exe" || no "T21 no pude enlazar bash.exe en una carpeta relativa del PATH"; else ln -s "$(command -v bash)" "${R}/tools-rel/bash"; fi
 PATH_PREFIX="tools-rel:"; run_ci; PATH_PREFIX=""
 is "T21 con una entrada relativa en el PATH todo verde sale 0" 0 "${RC}"
 printf '✅\t%s\n' "agent-skills/tycon-pipeline/scripts/tests/beta.test.sh" "arnes/tests/alpha.test.js" "arnes/tests/weekly.test.sh" > "${R}.tsv"
 if cmp -s "${R}.ci/agent-skills-suites.tsv" "${R}.tsv"; then ok "T21 con una entrada relativa en el PATH las suites en bash corren (el enlace no queda roto)"
 else no "T21 con una entrada relativa en el PATH las suites no corrieron: $(grep -F 'no pude lanzarla' "${R}.out" | head -n 2 | tr '\n' ' ')"; fi
+# el PATH de Windows (partido con «;», con node.exe y claude.cmd), medido en cualquier sistema: se corre el armado que está
+# en public-ci.sh, tal cual, con la plataforma y el PATH de mentira (T-1953).
+# 🔴 Falla con: partirlo con «:» y buscar «node» a secas («no quedó node o bash»), o comparar los nombres sin su extensión
+#    (claude.cmd y az.cmd quedan adentro y la medición no vale)
+cat > "${T}/windows-path.js" <<'JS'
+const fs = require('fs'); const path = require('path');
+const [script, lab] = process.argv.slice(2);
+const text = fs.readFileSync(script, 'utf8');
+const from = text.indexOf("const VOCABULARY_TOOLS = ["); const last = "blocked('no quedó node o bash en el PATH armado');";
+const to = text.indexOf(last, from);
+if (from < 0 || to < 0) { console.log('no encuentro el armado del PATH en public-ci.sh'); process.exit(1); }
+const build = new Function('process', 'fs', 'path', 'ROOT', 'BIN', 'LINKS', 'blocked', `${text.slice(from, to + last.length)}\nreturn BIN;`);
+const make = (dir, names) => { fs.mkdirSync(path.join(lab, dir), { recursive: true }); for (const n of names) fs.writeFileSync(path.join(lab, dir, n), n); return path.join(lab, dir); };
+let turn = 0;
+const run = (dirs, disk = fs) => {
+  const bin = path.join(lab, `bin-${++turn}`); fs.mkdirSync(bin);
+  try { return build({ platform: 'win32', env: { PATH: dirs.join(';') } }, disk, path, lab, bin, bin, (m) => { throw new Error(m); }).split(';'); } catch (e) { return `no pude correr: ${e.message}`; }
+};
+const git = make('Git usr bin', ['bash.exe', 'sh.exe', 'sed.exe', 'msys-2.0.dll']);
+const nodejs = make('nodejs', ['node.exe', 'npm.cmd', 'claude', 'claude.cmd', 'claude.ps1', 'Codex.CMD']);
+fs.mkdirSync(path.join(nodejs, 'node_modules')); fs.writeFileSync(path.join(nodejs, 'node_modules', 'npm.js'), '');
+const tools = make('tools', ['AZ.cmd', 'engram.exe', 'codegraph.bat', 'claude.exe', 'claude.com', 'az.vbs', 'azcopy.exe']);
+make('relative', ['jq.exe']);
+const got = run([git, nodejs, tools, 'relative', path.join(lab, 'no-existe')]);
+const say = (label, good) => console.log(`${good ? 'ok' : 'no'} ${label}${good ? '' : ` — dio ${JSON.stringify(got)}`}`);
+const names = Array.isArray(got) ? got.map((d) => fs.readdirSync(d).sort()) : [];
+say('queda un PATH partido con «;», en el mismo orden y sin la carpeta que no existe', names.length === 4);
+say('no queda ninguna de las cinco, con ninguna extensión ni caja', names.length > 0 && !names.flat().some((n) => /^(az|engram|codegraph|codex|claude)(\.|$)/i.test(n)));
+say('la carpeta que no trae ninguna va tal cual, con sus bibliotecas al lado', got[0] === git);
+say('de la que trae alguna queda lo demás: node.exe al lado de npm.cmd y su node_modules', JSON.stringify(names[1]) === '["node.exe","node_modules","npm.cmd"]' && fs.existsSync(path.join(got[1], 'node_modules', 'npm.js')));
+say('un nombre que sólo empieza igual no se saca (azcopy.exe)', JSON.stringify(names[2]) === '["azcopy.exe"]');
+say('una entrada relativa se lee desde la raíz', got[3] === path.join(lab, 'relative'));
+say('la carpeta de quien llama no se toca', fs.existsSync(path.join(nodejs, 'claude.cmd')) && fs.existsSync(path.join(tools, 'engram.exe')));
+const blind = run([git, tools]);
+console.log(`${/no quedó node o bash/.test(String(blind)) ? 'ok' : 'no'} sin node.exe en ninguna carpeta es «no pude correr»`);
+// el control final no confía en el filtro: con un listado que no muestra claude.exe, lo encuentra en el disco
+const hidden = run([git, nodejs, tools], { ...fs, readdirSync: (d) => fs.readdirSync(d).filter((n) => d !== tools || n === 'azcopy.exe') });
+console.log(`${/claude.* sigue en el PATH armado/.test(String(hidden)) ? 'ok' : 'no'} una de las cinco que el listado no mostró es «no pude correr»`);
+const wsl = run([make('Windows/System32', ['bash.exe']), git, nodejs]);
+console.log(`${/es el de WSL/.test(String(wsl)) ? 'ok' : 'no'} si el primer bash es el de WSL, es «no pude correr»`);
+JS
+mkdir -p "${T}/windows-path"
+node "${T}/windows-path.js" "${SCRIPT}" "${T}/windows-path" > "${T}/windows-path.out" 2>&1 || no "T21 @ficha-T-1953 la medición del PATH de Windows no terminó: $(head -n 3 "${T}/windows-path.out" | tr '\n' ' ')"
+while IFS= read -r line; do
+  case "${line}" in "ok "*) ok "T21 @ficha-T-1953 el PATH de Windows: ${line#ok }" ;; "no "*) no "T21 @ficha-T-1953 el PATH de Windows: ${line#no }" ;; esac
+done < "${T}/windows-path.out"
+is "T21 @ficha-T-1953 el PATH de Windows: se midieron las diez cosas" 10 "$(grep -cE '^(ok|no) ' "${T}/windows-path.out")"
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T17 · el paso lint: un hallazgo nuevo es rojo; no poder medir (exit 3) o sin la configuración es «no pude
 # correr», nunca verde; con --base, las reglas salen de la base
@@ -882,6 +945,7 @@ PS="${T}/portables"; mkdir -p "${PS}/scripts/tests" "${PS}/scripts/ci" "${PS}/sc
 cp "${ROOT}/scripts/lib/lab-home.js" "${PS}/scripts/lib/lab-home.js"
 cp "${ROOT}/scripts/tests/portable-suites.test.sh" "${PS}/scripts/tests/portable-suites.test.sh"
 cp "${ROOT}/scripts/ci/suites-shard.js" "${PS}/scripts/ci/suites-shard.js"
+cp "${ROOT}/scripts/lib/git-bash.js" "${PS}/scripts/lib/git-bash.js"   # en Windows el corredor busca con ella el bash de Git
 printf '%s\n' '{ "default": 1, "weights": {}, "github": { "default": 1, "weights": { "heavy.test.sh": 50, "mid.test.sh": 20 } } }' > "${PS}/scripts/ci/suites-weights.json"
 for s in a b c heavy d mid e other; do printf '%s\n' "echo ${s} >> \"\${PWD}/.ran\"" > "${PS}/scripts/tests/${s}.test.sh"; done
 # `a` es una portable que usa herramientas comunes del sistema: tiene que encontrarlas, y no ver ninguna del vocabulario
@@ -898,7 +962,9 @@ node -e 'const names = ["a", "b", "c", "heavy", "d", "mid", "e"];
 # y las de siempre) y la carpeta con el engram de mentira, que el corredor tiene que dejar afuera. Con el PATH entero de
 # quien llama (o con /usr/bin entero) cada llamada arma un enlace por programa, cientos o miles de `ln`, y las trece
 # llamadas de acá se vuelven casi todo el tiempo de la suite.
-PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"
+# En Windows va el PATH de quien llama: ahí el corredor no arma enlaces, y un programa suelto pierde sus bibliotecas.
+PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"; PS_PATH="${PS_BIN}:${T}/fakebin"
+if [ "${WIN}" -eq 1 ]; then PS_PATH="${T}/fakebin:${PATH}"; else
 for tool in bash node mktemp dirname uname rm mkdir ln find sed sort cmp diff grep head tr ps; do
   tool_path="$(command -v "${tool}")"
   case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; *) no "T24 (b) no encuentro ${tool} en el PATH para el corredor de las portables" ;; esac
@@ -909,11 +975,12 @@ for tool in sh git awk cat cut wc ls cp mv touch date sleep env xargs tee printf
   tool_path="$(command -v "${tool}")"
   case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; esac
 done
+fi
 # run_ps <parte> → corre la prueba real sobre el repo de mentira, de a una suite (el orden se puede medir); salida en
 # ${PS}.out, lo que corrió en ${PS}.ran (en el orden en que arrancó) y el exit en RC
 run_ps() {
   rm -f "${PS}/.ran"
-  ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_EMPTY_OK="${PS_EMPTY_OK:-}" \
+  ( cd "${PS}" && env PATH="${PS_PATH}" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_EMPTY_OK="${PS_EMPTY_OK:-}" \
       TYCON_COVERAGE_OUT="${PS_COV:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
@@ -1025,29 +1092,29 @@ else
   #   Toda alteración del código rompe además `shape` (la forma exacta del archivo): se espera siempre, sin escribirla.
   #   Si la lista empieza con «=», es la lista exacta (una alteración que toca sólo comentarios no rompe la forma).
   altered() {
-    local name="$1" want="$2" body="$3" got
+    local name="$1" want="$2" body="$3" got file="${T}/alt/${1//[:|]/-}"   # Windows no acepta «:» ni «|» en un nombre
     case "${want}" in "="*) want="${want#=}" ;; *) want="${want} shape" ;; esac
     # shellcheck disable=SC2086
     want="$(printf '%s\n' ${want} | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
     node -e 'const fs = require("fs"); const [src, dst, body] = process.argv.slice(1); const t = fs.readFileSync(src, "utf8");
       const out = new Function("t", body)(t); if (typeof out !== "string" || out === t) process.exit(3); fs.writeFileSync(dst, out);' \
-      "${CI_YML}" "${T}/alt/${name}.yml" "${body}" 2> "${T}/alt/${name}.err" \
-      || { no "T22 (${name}) la alteración no cambió nada: el ci.yml ya no tiene lo que esta prueba altera ($(tr '\n' ' ' < "${T}/alt/${name}.err"))"; return; }
-    node "${CHECK}" "${T}/alt/${name}.yml" > "${T}/alt/${name}.out" 2>&1; RC=$?
-    got="$(sed -n 's/^❌ check-public-workflow: \([a-z-]*\) — .*$/\1/p' "${T}/alt/${name}.out" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+      "${CI_YML}" "${file}.yml" "${body}" 2> "${file}.err" \
+      || { no "T22 (${name}) la alteración no cambió nada: el ci.yml ya no tiene lo que esta prueba altera ($(tr '\n' ' ' < "${file}.err"))"; return; }
+    node "${CHECK}" "${file}.yml" > "${file}.out" 2>&1; RC=$?
+    got="$(sed -n 's/^❌ check-public-workflow: \([a-z-]*\) — .*$/\1/p' "${file}.out" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
     if [ "${RC}" -eq 1 ] && [ "${got}" = "${want}" ]; then ok "T22 (${name}) es rojo nombrando su regla: ${want}"
-    else no "T22 (${name}) esperaba exit 1 con «${want}» y dio exit ${RC} con «${got}»: $(tr '\n' ' ' < "${T}/alt/${name}.out")"; fi
+    else no "T22 (${name}) esperaba exit 1 con «${want}» y dio exit ${RC} con «${got}»: $(tr '\n' ' ' < "${file}.out")"; fi
   }
   # still_green <nombre> <cuerpo JS> → un cambio que NO es del código (o que la forma admite) deja el veredicto en verde
   still_green() {
-    local name="$1" body="$2"
+    local name="$1" body="$2" file="${T}/alt/${1//[:|]/-}"
     node -e 'const fs = require("fs"); const [src, dst, body] = process.argv.slice(1); const t = fs.readFileSync(src, "utf8");
       const out = new Function("t", body)(t); if (typeof out !== "string" || out === t) process.exit(3); fs.writeFileSync(dst, out);' \
-      "${CI_YML}" "${T}/alt/${name}.yml" "${body}" 2> "${T}/alt/${name}.err" \
-      || { no "T22 (${name}) la alteración no cambió nada ($(tr '\n' ' ' < "${T}/alt/${name}.err"))"; return; }
-    node "${CHECK}" "${T}/alt/${name}.yml" > "${T}/alt/${name}.out" 2>&1; RC=$?
+      "${CI_YML}" "${file}.yml" "${body}" 2> "${file}.err" \
+      || { no "T22 (${name}) la alteración no cambió nada ($(tr '\n' ' ' < "${file}.err"))"; return; }
+    node "${CHECK}" "${file}.yml" > "${file}.out" 2>&1; RC=$?
     if [ "${RC}" -eq 0 ]; then ok "T22 (${name}) sigue verde"
-    else no "T22 (${name}) esperaba exit 0 y dio exit ${RC}: $(tr '\n' ' ' < "${T}/alt/${name}.out")"; fi
+    else no "T22 (${name}) esperaba exit 0 y dio exit ${RC}: $(tr '\n' ' ' < "${file}.out")"; fi
   }
   # las seis de la tabla de reglas
   altered "con pull_request_target" "pull-request-target triggers" 'return t.replace(/^  pull_request:/m, "  pull_request_target:");'
