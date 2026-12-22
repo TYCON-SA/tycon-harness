@@ -144,10 +144,10 @@ function plazoMs({ casa, arnes, env } = {}) {
  * coordinadora; el camino corto no tiene desvío (no está en `RUTAS`): ése lo pregunta sólo owner-next.
  */
 function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloRiesgoBajo = undefined } = {}) {
-  // pasar el tope (`adhoc-lane:sobre-cupo`) lo aprueba sólo el click o la terminal de la persona, como lo exige `adhoc set`:
-  // nunca la delegación, con o sin el modo suspendido (T-1335)
-  if (firma === 'adhoc-lane:sobre-cupo') return 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación';
-  if (firma === 'adhoc-lane') {
+  // pasar el tope (`adhoc-lane:sobre-cupo`) se mide como el camino corto, después de las dos mitades (who-signs.js
+  // `sobreCupoDeUnaPersona`): el perfil que la nombra y la lista en los repos del arnés. Sin ellas, la persona (T-1946)
+  const sobreCupo = firma === 'adhoc-lane:sobre-cupo';
+  if (firma === 'adhoc-lane' || sobreCupo) {
     if (!palabras) return 'no pude leer el camino corto que se pide, y sin saber si es de riesgo alto lo abre una persona';
     const sinCarpeta = 'no sé desde qué carpeta se mide el camino corto, y sin ella no sé si es de riesgo alto: lo abre una persona';
     try {
@@ -171,6 +171,12 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
       // `sesion: null`: quien corre el comando delegado no es el destino, así que la carpeta sale de su transcripción
       const carpeta = ow().carpetaYMotivoDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null });
       if (!carpeta.carpeta) return `${sinCarpeta} (${carpeta.problema})`;
+      if (sobreCupo) {
+        const n = require('./who-signs.js').delegacion.sobreCupoDeUnaPersona({ casa, carril: { palabras: comoLaCoordinadora, cwd: null }, sesion: null });
+        if (n) return n;
+        // el riesgo alto lo abre una persona también con la suspensión, y el tope delegado no cuenta: se pasa
+        return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, sobreCupo: true, porDelegacion: false });
+      }
       // la que la coordinadora firma sólo de fábrica se le ofrece sólo con riesgo bajo, como lo mide el freno (T-1026): lo
       // dice la delegación que ya se consultó; sin ella, el perfil
       const deFabrica = soloRiesgoBajo !== undefined ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });

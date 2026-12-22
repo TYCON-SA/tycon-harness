@@ -870,7 +870,7 @@ test('T48 Medida_TraerMainNoVenceLaConstancia @story-8.190 @ac-33', (t) => {
 test('T49 Guia_LimitesDeLaMedida_AlDia @story-8.190 @ac-34', () => {
   for (const g of ['coordination.md', 'coordination.en.md']) {
     const txt = fs.readFileSync(path.join(REPO_DEL_ARNES, 'guides', g), 'utf8');
-    const i = txt.search(/\*\*(Pasar el tope no pasa por vos|Going past the limit does not go through you)/);
+    const i = txt.search(/\*\*(Pasar el tope, casi siempre, no pasa por vos|Going past the limit almost never goes through you)/);
     assert.ok(i >= 0, `${g}: el párrafo del tope`);
     const parrafo = txt.slice(i, txt.indexOf('\n\n', i));
     assert.doesNotMatch(parrafo, /`\| cat`|add -N|cuenta como prueba|counts as a test|cobra el tope de la rama de la sesión|charged the limit of the session/, g);

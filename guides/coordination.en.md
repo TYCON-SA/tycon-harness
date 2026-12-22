@@ -1118,11 +1118,13 @@ lane does not name is still judged by the run. The four pieces read the same rul
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
   quick fix is approved in the target tab's window.
 
-**Going past the limit does not go through you.** Asking for more than 8 files (by default; each organization sets it) is
-the `adhoc-lane:sobre-cupo` signature,
+**Going past the limit almost never goes through you.** Asking for more than 8 files (by default; each organization sets
+it) is the `adhoc-lane:sobre-cupo` signature,
 and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current
-coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» and the
-delegation do not count. Only the implementation files the fix changed count: what came in from `main`, tests, guides
+coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
+count. You sign it by delegation only if the profile names it in `approvals.delegated_signing` and the list is in the
+harness repos that `team-repos.json` names, with nothing high-risk: it is recorded and shows in the report. In a product,
+always the owner. Only the implementation files the fix changed count: what came in from `main`, tests, guides
 and probes do not add up. Past the quota, the fix stops on edit and does not save, and the message recommends a story. Limit:
 it measures the branch being worked on and what is already on disk. Work built on another branch and pushed by its name, or
 created in the same command that pushes, does not add up. That does not let it into `main`, because the pull request still has

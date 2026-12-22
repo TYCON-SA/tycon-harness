@@ -982,7 +982,8 @@ function cmdAdhoc(sub, payloadJson) {
       const completa = [...allowedFiles, ...faltan];
       const { codigo, total } = LISTA.contar(completa);
       const cupoPedido = payload.maxFiles !== undefined ? payload.maxFiles : (actual ? actual.maxFiles : topes.maximo);
-      const cupoNecesario = Math.max(cupoPedido, codigo, Math.ceil(total / 2));
+      // el cupo cuenta sólo el código, como al firmar (adhoc-list.js `problemaDeTopes`)
+      const cupoNecesario = Math.max(cupoPedido, codigo);
       // con todo lo de la rama en la lista, el cupo lo juzga la lista misma (más abajo)
       if (faltan.length) {
         // desde una subcarpeta, lo de arriba no se puede nombrar (la lista no acepta «..» ni rutas enteras): con un solo
@@ -1080,25 +1081,33 @@ function cmdAdhoc(sub, payloadJson) {
     // el arreglo de un rojo de CI (lib/ci-red-lane.js): se valida más abajo, con la firma que pide el comando
     let ciRojo = null;
     let archivosDelRojo = [];
+    // pasar el tope por delegación: sólo con las dos mitades (who-signs.js `sobreCupoDeUnaPersona`, T-1946), el perfil que la
+    // nombra y la lista en los repos del arnés. null si lo puede firmar la coordinadora, o por qué no
+    const pasaElTope = () => firmaDelPedido === firmas.SOBRE_CUPO;
+    const sobreCupoDeUnaPersona = () => {
+      if (!allowedFiles.every((f) => LISTA.raizDe(f))) return 'no sé de qué repo es cada archivo de la lista: pasar el tope lo aprueba el click de la persona';
+      return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.sobreCupoDeUnaPersona({ repos: LISTA.reposDeLaLista(allowedFiles) });
+    };
     // por delegación, el dueño se entera antes de la constancia, por los canales del perfil: sin entrega, no hay arreglo
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
-      // pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
-      // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
       // cada negativa pasa por `negativaDelegada` (adhoc-list.js): la lista única de lo que levanta el modo suspendido
       // del perfil y lo que sigue del dueño, la misma que mira el freno (owner-window.js `pasaDelCupoDelegado`, T-1567).
-      // Pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
-      // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
-      const sobreCupo = LISTA.negativaDelegada('sobre-cupo', firmaDelPedido === firmas.SOBRE_CUPO ? 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' : null);
+      // Pasar el tope se niega acá, antes de firmar: una pestaña sin permisos nunca, y la delegación sin las dos mitades.
+      // Negarlo después de `exigir` cerraba el renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
+      const sobreCupo = LISTA.negativaDelegada('sobre-cupo', !pasaElTope() ? null : viaPedida === 'delegacion' ? sobreCupoDeUnaPersona()
+        : 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos');
       if (sobreCupo) return { codigo: 1, motivo: sobreCupo };
       // la lista con más archivos de implementación que el cupo delegado: la niega también el freno (owner-window.js
-      // `pasaDelCupoDelegado`); acá, para no guardar una lista más larga que el cupo con que queda (T-1799)
-      const fueraDelDelegado = LISTA.negativaDelegada('tope-delegado', deCodigo > topes.delegado ? `la lista nombra ${deCodigo} archivos de implementación y sin una persona se abren hasta ${topes.delegado}: uno mayor lo abre una persona, con su click` : null);
+      // `pasaDelCupoDelegado`); acá, para no guardar una lista más larga que el cupo con que queda (T-1799). Pasar el tope
+      // es justamente eso, y ya tiene sus dos mitades
+      const fueraDelDelegado = LISTA.negativaDelegada('tope-delegado', !pasaElTope() && deCodigo > topes.delegado ? `la lista nombra ${deCodigo} archivos de implementación y sin una persona se abren hasta ${topes.delegado}: uno mayor lo abre una persona, con su click` : null);
       if (fueraDelDelegado) return { codigo: 1, motivo: fueraDelDelegado };
       // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
       // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
-      const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
+      // pasar el tope no: su riesgo alto lo abre siempre una persona
+      const suspendido = viaPedida === 'delegacion' && !pasaElTope() && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
       const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
@@ -1266,9 +1275,12 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`🔒 marker.js adhoc set: la firma volvió por una vía que no conozco (${r.via}); no declaré nada.`);
       process.exit(1);
     }
-    // pasar el tope lo elige el dueño, con su click o su terminal: nunca la delegación
-    if (firmaDelPedido === firmas.SOBRE_CUPO && !['click', 'terminal'].includes(r.via)) {
-      console.error(`🔒 marker.js adhoc set: pasar el tope lo aprueba sólo el click de la persona, nunca la delegación, y volvió por ${r.via}; no declaré nada.`);
+    // pasar el tope lo elige el dueño, con su click o su terminal; la coordinadora por delegación, sólo con las dos mitades
+    const faltaUnaMitad = pasaElTope() && r.via === 'delegacion' ? sobreCupoDeUnaPersona() : null;
+    const delegadoConLasDosMitades = pasaElTope() && r.via === 'delegacion' && faltaUnaMitad === null;
+    if (pasaElTope() && !['click', 'terminal'].includes(r.via) && !delegadoConLasDosMitades) {
+      const porque = faltaUnaMitad ? ` (${faltaUnaMitad})` : '';
+      console.error(`🔒 marker.js adhoc set: pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (salvo la coordinadora en los repos del arnés, si el perfil la nombra), y volvió por ${r.via}${porque}; no declaré nada.`);
       process.exit(1);
     }
     // la carpeta de otra sesión se lee una vez para la lista; si después de la firma da otra, lo que se abriría no es lo

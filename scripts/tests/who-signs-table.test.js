@@ -356,4 +356,125 @@ test('T26 QuienFirma_DuenoAusente_SoloLaVueltaExtra @story-10.35 @ac-27', () => 
   assert.strictEqual(conAusente('owner-away', false).quien, 'dueno');
 });
 
+// T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946, decisión 35 del dueño (21/12)
+// 🔴 Falla con: pasar el tope escrito como sólo de la persona (la coordinadora no lo firma ni en los repos del arnés), o
+// con una sola mitad alcanzando: el perfil que la delega sin el repo en team-repos.json, el repo sin la delegación, la
+// lista en un producto pedida desde una sesión del arnés, `owner_only`, o un `origin` que es una carpeta del arnés.
+test('T27 QuienFirma_SobreCupo_ConLasDosMitades_LaCoordinadora — T-1946', () => {
+  const { execFileSync } = require('child_process');
+  const conOrigen = (nombre, origen = `https://github.com/acme/${nombre}.git`) => {
+    const d = M.repoDeJuguete(nombre);
+    execFileSync('git', ['-C', d, 'remote', 'set-url', 'origin', origen], { windowsHide: true });
+    return d;
+  };
+  // el árbol del perfil: team-repos.json nombra los cuatro repos del arnés de la organización
+  const arnesDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-arnes-'));
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arnesDir, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const arnes = conOrigen('tycon-harness');
+  const producto = conOrigen('juguete-producto');
+  // un clon cuyo origin es la carpeta del arnés: se podría reapuntar, no cuenta
+  const conOrigenLocal = conOrigen('copia-local', arnes);
+  const conDelegada = (modo, extra = {}) => () => ({ ...M.perfilDelModo(modo), delegated_signing: [...M.DELEGADAS, 'adhoc-lane', cat.SOBRE_CUPO], ...extra });
+  const sinDelegada = (modo) => () => ({ ...M.perfilDelModo(modo), delegated_signing: [...M.DELEGADAS, 'adhoc-lane'] });
+  const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
+  const carril = (repo, allowedFiles) => ({ palabras: ['marker.js', 'adhoc', 'set', JSON.stringify({ reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles, maxFiles: 10 }),
+    '--repo', repo, '--for-session', M.OBRERA], cwd: repo });
+  const pide = (modo, repo, perfil, { allowedFiles = nueve, conCarril = true, repoDeLaLista = repo, arnes: elArnes = arnesDir } = {}) =>
+    M.pedido(ESC, modo, cat.SOBRE_CUPO, { repo, perfil, arnes: elArnes, contexto: conCarril ? { carril: carril(repoDeLaLista, allowedFiles) } : {} });
+  const quien = (p) => QF(p).quien;
+  const MODO = 'delegated-confirmed';
+  // las dos mitades: el perfil la delega por su nombre y el repo es uno de los del arnés en team-repos.json
+  assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO))), 'coordinadora', 'con las dos mitades la firma la coordinadora');
+  // una sola mitad: como hoy
+  assert.strictEqual(quien(pide(MODO, producto, conDelegada(MODO))), 'dueno', 'en un producto, la persona aunque el perfil la delegue');
+  assert.strictEqual(quien(pide(MODO, arnes, sinDelegada(MODO))), 'dueno', 'en el arnés sin la delegación en el perfil, la persona');
+  // la mitad del repo se mide en la lista, no en la sesión: una sesión del arnés que pide la lista de un producto
+  assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { repoDeLaLista: producto })), 'dueno', 'la lista en un producto, aunque la sesión sea del arnés');
+  // owner_only la devuelve al dueño
+  assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO, { owner_only: [cat.SOBRE_CUPO] }))), 'dueno', 'owner_only: la persona');
+  // un origin que es una carpeta no es un repo del arnés
+  assert.strictEqual(quien(pide(MODO, conOrigenLocal, conDelegada(MODO))), 'dueno', 'origin local: la persona');
+  // un producto con una reescritura de direcciones que lo muestra como el arnés (git remote get-url ya la aplica): la persona
+  const disfrazado = conOrigen('juguete-disfrazado');
+  execFileSync('git', ['-C', disfrazado, 'config', 'url.https://github.com/acme/tycon-harness.git.insteadOf', 'https://github.com/acme/juguete-disfrazado.git'], { windowsHide: true });
+  assert.strictEqual(quien(pide(MODO, disfrazado, conDelegada(MODO))), 'dueno', 'insteadOf en el repo: la persona');
+  // el origin del arnés con una dirección de empujar ajena (pushurl) o una reescritura sólo de empujar (pushInsteadOf): la persona
+  const empujaAfuera = conOrigen('tycon-harness');
+  execFileSync('git', ['-C', empujaAfuera, 'config', 'remote.origin.pushurl', 'https://github.com/acme/juguete-producto.git'], { windowsHide: true });
+  assert.strictEqual(quien(pide(MODO, empujaAfuera, conDelegada(MODO))), 'dueno', 'pushurl ajeno: la persona');
+  const reescribeAlEmpujar = conOrigen('harness-team-profile');
+  execFileSync('git', ['-C', reescribeAlEmpujar, 'config', 'url.https://github.com/acme/juguete-producto.git.pushInsteadOf', 'https://github.com/acme/harness-team-profile.git'], { windowsHide: true });
+  assert.strictEqual(quien(pide(MODO, reescribeAlEmpujar, conDelegada(MODO))), 'dueno', 'pushInsteadOf: la persona');
+  // el freno (owner-window.js `delegacionDelFreno`) le pasa a quién firma la lista del pedido también al pasar el tope: sin
+  // ella, quién firma no sabe en qué repos cae y siempre manda a la persona
+  const OW = require(path.join(LIB, 'owner-window.js'));
+  let contexto = null;
+  const palabrasDelPedido = carril(arnes, nueve).palabras;
+  const dl = OW.delegacionDelFreno({ pendientes: [cat.SOBRE_CUPO], firmaGuion: cat.SOBRE_CUPO, sesion: M.OBRERA, destino: M.OBRERA,
+    casa: fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-freno-')), repo: arnes, palabras: palabrasDelPedido, cwd: arnes, topes: { maximo: 8 },
+    quienFirma: (q) => { contexto = q.contexto; return { quien: 'coordinadora', delegacion: { ok: true } }; } });
+  assert.ok(dl.delegada, 'el freno la desvía a la coordinadora');
+  assert.deepStrictEqual(contexto && contexto.carril, { palabras: palabrasDelPedido, cwd: arnes, topes: { maximo: 8 } }, 'el freno le pasa la lista a quién firma');
+  // con GIT_CONFIG apuntando a un archivo vacío, `git config` no vería la reescritura del repo que `get-url` aplica: no cuenta
+  const vacio = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-gitconfig-')), 'vacio');
+  fs.writeFileSync(vacio, '');
+  const previo = process.env.GIT_CONFIG;
+  process.env.GIT_CONFIG = vacio;
+  try {
+    assert.strictEqual(quien(pide(MODO, disfrazado, conDelegada(MODO))), 'dueno', 'insteadOf en el repo con GIT_CONFIG vacío: la persona');
+  } finally { if (previo === undefined) delete process.env.GIT_CONFIG; else process.env.GIT_CONFIG = previo; }
+  // la misma reescritura inyectada por el entorno no se lee: el producto sigue siendo un producto
+  const otroProducto = conOrigen('juguete-otro');
+  const inyectada = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.https://github.com/acme/tycon-harness.git.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/acme/juguete-otro.git' };
+  const antes = Object.fromEntries(Object.keys(inyectada).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, inyectada);
+  try {
+    assert.strictEqual(quien(pide(MODO, otroProducto, conDelegada(MODO))), 'dueno', 'insteadOf por el entorno: la persona');
+  } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  // team-repos.json ausente, roto o sin los repos: no se sabe cuáles son del arnés, la persona
+  const arnesRoto = (contenido) => {
+    const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-arnes-roto-'));
+    if (contenido !== null) fs.writeFileSync(path.join(d, 'team-repos.json'), contenido);
+    return d;
+  };
+  for (const [caso, contenido] of [['ausente', null], ['roto', '{ no es json'], ['sin repos', JSON.stringify({ version: 1 })]]) {
+    assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { arnes: arnesRoto(contenido) })), 'dueno', `team-repos.json ${caso}: la persona`);
+  }
+  // un repo sin origin propio no se cubre con un origin puesto en otro archivo de configuración (GIT_CONFIG_GLOBAL)
+  const sinOrigen = conOrigen('juguete-sin-origen');
+  execFileSync('git', ['-C', sinOrigen, 'remote', 'remove', 'origin'], { windowsHide: true });
+  const globalFalso = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-global-')), 'gitconfig');
+  fs.writeFileSync(globalFalso, '[remote "origin"]\n\turl = https://github.com/acme/tycon-harness.git\n');
+  const globalPrevio = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = globalFalso;
+  try {
+    assert.strictEqual(quien(pide(MODO, sinOrigen, conDelegada(MODO))), 'dueno', 'origin sólo en el global: la persona');
+  } finally { if (globalPrevio === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = globalPrevio; }
+  // sin la lista que se pide no se sabe dónde pasa el tope: la persona
+  assert.strictEqual(quien(pide(MODO, arnes, conDelegada(MODO), { conCarril: false })), 'dueno', 'sin la lista del carril, la persona');
+  // riesgo alto (producción, firmas, el perfil, team-repos.json): la persona, aunque rija la suspensión en ese repo
+  const SUSP = 'suspended-by-profile';
+  const suspendido = conDelegada(SUSP, { suspended_until: { until: '2099-01-01', repos: ['tycon-harness'] } });
+  for (const sensible of ['team-repos.json', ['team', 'profile.json'].join('-'), 'scripts/lib/signatures.js', 'scripts/production/guard-libs/lib/tycon-config.js']) {
+    assert.strictEqual(quien(pide(SUSP, arnes, suspendido, { allowedFiles: [...nueve, sensible] })), 'dueno', `${sensible}: riesgo alto, la persona aunque rija la suspensión`);
+  }
+  assert.strictEqual(quien(pide(SUSP, arnes, suspendido)), 'coordinadora', 'sin riesgo alto, con la suspensión, la coordinadora');
+  // sin las dos mitades, la suspensión contesta igual que hoy: pasar el tope sigue del dueño
+  const suspendidoSinDelegada = () => ({ ...sinDelegada(SUSP)(), suspended_until: { until: '2099-01-01', repos: ['tycon-harness', 'juguete-producto'] } });
+  assert.strictEqual(quien(pide(SUSP, arnes, suspendidoSinDelegada)), 'dueno', 'suspendido en el arnés sin la delegación: como hoy');
+  assert.strictEqual(quien(pide(SUSP, producto, conDelegada(SUSP, { suspended_until: { until: '2099-01-01', repos: ['juguete-producto'] } }))), 'dueno',
+    'suspendido en un producto con la delegación: como hoy');
+});
+
+// T28 QuienFirma_SobreCupo_NuncaDeTramite — T-1946
+// 🔴 Falla con: pasar el tope nombrado en approvals.delegated_signing y firmado por el arnés solo, sin nadie (la firma de
+// trámite), en vez de por la coordinadora: sería menos que lo de hoy, no más.
+test('T28 QuienFirma_SobreCupo_NuncaDeTramite — T-1946', () => {
+  const r = require(path.join(LIB, 'automatic-signing.js')).esDeTramite({ firma: cat.SOBRE_CUPO, perfil: () => ({ delegated_signing: ['adhoc-lane', cat.SOBRE_CUPO] }) });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /no sale como trámite/, 'la niega por ser siempre de una persona, no por no estar delegada');
+});
+
 module.exports = { validarTabla };
