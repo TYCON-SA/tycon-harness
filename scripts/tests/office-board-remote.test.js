@@ -39,6 +39,7 @@ const SL = require(path.join(OFFICE, 'site-link.js'));
 const SB = require(path.join(ROOT, 'scripts', 'site', 'shared-board.js'));
 const BR = require(path.join(OFFICE, 'board-remote.js'));
 const B = require(path.join(OFFICE, 'board.js'));
+const { ponerCarpetaPersonal } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
 
 const ZONA = 'America/Argentina/Buenos_Aires';
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -320,9 +321,8 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
   } finally { await sitio.cerrar(); }
 
   // la clave aprobada dice que hubo sitio: sin site.url se dice una vez por día, y un site.url que no se pudo leer, siempre
-  const viejaHome = process.env.HOME;
   const casa = tmp('casa-');
-  process.env.HOME = casa;
+  const volver = ponerCarpetaPersonal(casa);
   try {
     const aprobada = maquina(null);
     const sin = { out: [], err: [] };
@@ -339,7 +339,7 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
       await run(aprobada, rota);
       assert.ok(rota.err.some((l) => /^⚠️ el tablero no va al sitio, uso el local: no pude leer site\.url \(/.test(l)), JSON.stringify(rota));
     }
-  } finally { if (viejaHome === undefined) delete process.env.HOME; else process.env.HOME = viejaHome; }
+  } finally { volver(); }
 });
 
 test('T36 Oficina_CaidaAlLocal_SeMuestra @T-586', () => {
