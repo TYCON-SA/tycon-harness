@@ -40,7 +40,8 @@ function vuelveDeLaPapelera(origen, lugar, dentroDeUnRepo, constancias, antes = 
   // un tramo anterior del mismo comando que nombra la copia la puede haber cambiado: lo del disco ya no es lo que vuelve
   if (antes.some((t) => String(t).includes(path.basename(o)))) return false;
   const papeleras = [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')];
-  const bajoLaPapelera = (p, lista) => lista.some((d) => p.startsWith(d + path.sep));
+  const { insideOf } = require('./path-resolver.js');
+  const bajoLaPapelera = (p, lista) => lista.some((d) => insideOf(d, { strict: true })(p));
   if (!bajoLaPapelera(o, papeleras)) return false;
   // una carpeta de verdad, también por su ruta real: un enlace en la Papelera puede apuntar a un repo
   try {
@@ -83,7 +84,8 @@ function repoPropio(dir) {
   const { gitEnCopiaAjena, idiomaFijo } = require(CLEAN_GIT);
   const r = gitEnCopiaAjena(dir, ['rev-parse', '--absolute-git-dir', '--show-toplevel'], { timeout: 5000, env: idiomaFijo() });
   if (!r.ok) return /not a git repository/i.test(r.err) ? 'no' : 'error';
-  const real = (p) => { try { const x = fs.realpathSync.native(path.resolve(p)); return process.platform === 'win32' ? x.toLowerCase() : x; } catch (_) { return null; } };
+  const { samePath } = require('./path-resolver.js');
+  const real = (p) => { try { return fs.realpathSync.native(path.resolve(p)); } catch (_) { return null; } };
   const [gitDir, raiz] = r.out.split(/\r?\n/);
   let suGit = path.join(dir, '.git');
   try {
@@ -93,8 +95,8 @@ function repoPropio(dir) {
       suGit = path.resolve(dir, m[1].trim());
     }
   } catch (_) { return 'error'; }
-  if (!real(gitDir) || real(gitDir) !== real(suGit)) return 'no';
-  return raiz && real(raiz) === real(dir) ? 'suyo' : 'error';
+  if (!real(gitDir) || !samePath(real(gitDir), real(suGit))) return 'no';
+  return raiz && samePath(real(raiz), real(dir)) ? 'suyo' : 'error';
 }
 
 /**

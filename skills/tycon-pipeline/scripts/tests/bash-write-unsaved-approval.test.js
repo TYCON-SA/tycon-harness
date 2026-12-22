@@ -104,7 +104,9 @@ test('T4 SacarWorktree_ConstanciaBorradaFrena_SoloFinDeLineaPasa — como lo dec
   lab.git(lab.wt, 'add', '-A');
   lab.git(lab.wt, 'commit', '-qm', 'la constancia');
   const constancia = path.join(lab.wt, '.github', 'control-changes', 'abc.json');
-  // la misma con \r\n: sin core.autocrlf es otra; con core.autocrlf es la commiteada
+  // la misma con \r\n: sin core.autocrlf es otra; con core.autocrlf es la commiteada. Git para Windows trae
+  // core.autocrlf=true en la configuración de la máquina: el repo de la prueba la apaga para medir el caso sin conversión
+  lab.git(lab.repo, 'config', 'core.autocrlf', 'false');
   fs.writeFileSync(constancia, '{"firma":"del dueño"}\r\n');
   assert.ok((decidir(lab, `git worktree remove ${lab.wt}`) || {}).block, 'otro fin de línea sin conversión: frena');
   lab.git(lab.repo, 'config', 'core.autocrlf', 'true');

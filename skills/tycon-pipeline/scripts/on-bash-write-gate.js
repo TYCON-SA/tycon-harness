@@ -410,7 +410,7 @@ function handleUnaLectura(event, opts = {}) {
   const resto = restoDeLaLectura(event, opts);
   if (resto && resto.block) {
     return coordinadora && coordinadora.block
-      ? { block: `${resto.block}\n(Además sos la coordinadora: este comando también pide el click del dueño. No le muestres el cuadro mientras lo frene lo de arriba: su click no lo destrabaría.)\n` }
+      ? { block: `${resto.block}\n(Además sos la coordinadora: este comando también pide el click de una persona. No le muestres el cuadro mientras lo frene lo de arriba: ese click no lo destrabaría.)\n` }
       : resto;
   }
   if (coordinadora && coordinadora.block) return coordinadora;
