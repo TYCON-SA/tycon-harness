@@ -33,15 +33,18 @@
 #
 # Uso: bash scripts/tests/harness-failures.test.sh [--only T2|T3|T4|T5|T9|T10|T11|T12|T13]
 set -uo pipefail
+# va en 5 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-failures.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 5
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 export TYCON_STARTUP_DETACH=0
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0; NO_MEDIDOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-no_medido() { echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+no_medido() { suite_check; echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-failures || exit 1
 GRUPOS=""   # los grupos de procesos que lanzó esta prueba: se matan al salir (sólo los propios, por su número)
@@ -99,7 +102,7 @@ corte_apply() {
 }
 
 # ═══ T4 · TwoInstalls_OneApplies_OtherLeaves3 ═══════════════════════════════════════════════════════════════════════
-if corre T4; then
+if suite_part 1 && corre T4; then
   harness_lab_create "$BASE/t4" >/dev/null
   set -m
   ( LAB_APPLIER_SLEEP=6 harness install --yes > "$BASE/t4/a.out" 2>&1; echo $? > "$BASE/t4/a.rc" ) &
@@ -196,13 +199,13 @@ SH
   else mal "T3/$et la vuelta atrás no llegó al comando que escribe un árbol en 60 s: $(cat "$d/r1.out")"; corta "$CORTADO"; fi
   unset TYCON_UPDATE_APPLY
 }
-if corre T3; then
+if suite_part 1 && corre T3; then
   t3_caso primero 1 aviso
   t3_caso ultimo last igual
 fi
 
 # ═══ T2 · Update_KilledWhileWriting_StartupNamesOpenCopy ════════════════════════════════════════════════════════════
-if corre T2; then
+if suite_part 1 && corre T2; then
   harness_lab_create "$BASE/t2" >/dev/null
   # el molde de T9 de harness-install.test.sh: un clon «existente» con los archivos de trabajo encima, y el aplicador real
   T2_ORIGIN="$BASE/t2-origin"
@@ -289,7 +292,7 @@ SH
 fi
 
 # ═══ T10 · Startup_AfterCut_ClearsNotice_StaysGone ══════════════════════════════════════════════════════════════════
-if corre T10; then
+if suite_part 1 && corre T10; then
   instalado "$BASE/t10"
   corte_apply t10a
   if [ -n "$CORTADA" ]; then
@@ -317,21 +320,23 @@ if corre T10; then
 fi
 
 # ═══ T5 · ExistingSuites_StillGreen ═════════════════════════════════════════════════════════════════════════════════
-if corre T5; then
+if { suite_part 2 || suite_part 3; } && corre T5; then
   sub() { # sub <etiqueta> <comando…>
     local etiqueta="$1"; shift
     if "$@" > "$BASE/t5.out" 2>&1; then ok "T5 $etiqueta en verde"; else mal "T5 $etiqueta en rojo: $(grep -E 'MAL|not ok|✖' "$BASE/t5.out" | head -3)"; fi
   }
-  sub "harness-update T3" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T3
-  sub "harness-update T39L" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T39L
-  sub "harness-rollback T23" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T23
-  sub "harness-rollback T24" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T24
-  sub "harness-install T9" bash "$RAIZ/scripts/tests/harness-install.test.sh" --only T9
-  sub "marker-run-check (el candado de run-check)" node --test "$RAIZ/skills/tycon-pipeline/scripts/tests/marker-run-check.test.js"
+  suite_part 2 && sub "harness-update T3" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T3
+  suite_part 2 && sub "harness-update T39L" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T39L
+  suite_part 3 && sub "harness-rollback T23" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T23
+  suite_part 3 && sub "harness-rollback T24" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T24
+  suite_part 3 && sub "harness-install T9" bash "$RAIZ/scripts/tests/harness-install.test.sh" --only T9
+  # sus carpetas temporales van adentro de la de esta suite, que se borra al salir (Windows lee TEMP y TMP)
+  mkdir -p "$BASE/m"
+  suite_part 2 && sub "marker-run-check (el candado de run-check)" env TMPDIR="$BASE/m" TEMP="$BASE/m" TMP="$BASE/m" node --test "$RAIZ/skills/tycon-pipeline/scripts/tests/marker-run-check.test.js"
 fi
 
 # ═══ T9 · HarnessFailedPaths_CloseAsFailed_KeepOlderOpen ════════════════════════════════════════════════════════════
-if corre T9; then
+if suite_part 4 && corre T9; then
   # Antes de cada operación, un corte deja una copia abierta (CORTADA). La operación que falla con el proceso vivo deja
   # TODAS sus copias nuevas con «failed», y la cortada sigue abierta: un fallo no repara lo que dejó un corte.
   # t9_antes: los nombres de las copias que ya están (para separar las que toma la operación)
@@ -530,7 +535,7 @@ SH
 fi
 
 # ═══ T11 · SuccessfulOps_CloseOlderOnlyWhenRewroteAll ═══════════════════════════════════════════════════════════════
-if corre T11; then
+if suite_part 5 && corre T11; then
   # Antes de cada operación, un corte deja una copia abierta (CORTADA). Sólo la operación que reescribió todo (aplicador
   # completo, sin error y con la salud en verde) la cierra, con el nombre de su copia; las demás la dejan abierta.
   t11_antes() { T11_ANTES=" $(copias | awk '{print $1}' | tr '\n' ' ') "; }
@@ -723,7 +728,7 @@ PY
 fi
 
 # ═══ T12 · FixedCopy_RefreshedAfterHealthyUpdate ════════════════════════════════════════════════════════════════════
-if corre T12; then
+if suite_part 4 && corre T12; then
   export TYCON_UPDATE_APPLY=auto
   instalado "$BASE/t12"
   FIJA="$LAB_HOME/.claude/.tycon-pipeline/harness/program/harness"
@@ -761,7 +766,7 @@ if corre T12; then
 fi
 
 # ═══ T13 · ReleaseMachine_Cut_StartupNamesOpenCopy ══════════════════════════════════════════════════════════════════
-if corre T13; then
+if suite_part 4 && corre T13; then
   export TYCON_UPDATE_APPLY=auto
   # la máquina con versión bajada (el molde de harness-release.test.sh): sin arnés, instala una versión del servidor de
   # juguete en la casa propia del arnés, sin git
@@ -799,7 +804,7 @@ if corre T13; then
 fi
 
 # ═══ T14 · TakeSnapshot_EveryErrorReturn_ClosesIt (el caso del pase adversarial) ═══════════════════════════════════
-if corre T14; then
+if suite_part 4 && corre T14; then
   # `install --version` sobre una máquina que ya tiene una versión bajada toma su copia antes del cambio; si después no
   # puede escribir el perfil pedido, sale 2. Esa copia tiene que quedar cerrada como «failed»: abierta, el arranque
   # siguiente avisaría un corte que no hubo
@@ -828,6 +833,8 @@ if corre T14; then
   [ -n "${LAB_RELEASE_PROCESS:-}" ] && kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   unset TYCON_RELEASE_API TYCON_RELEASE_GIT TYCON_RELEASE_RAW TYCON_RELEASE_ARCHIVE   # el servidor ya no está
 fi
+
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then
   if [ "$NO_MEDIDOS" -gt 0 ]; then echo "✅ harness-failures: verde, con $NO_MEDIDOS caso(s) NO MEDIDO(s)"; else echo "✅ harness-failures: todo verde"; fi
