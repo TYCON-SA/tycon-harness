@@ -102,18 +102,16 @@ function distintasDeHead(copia, archivos, { finDeLinea = false, bajo = null } = 
   return bajo ? [...distintas, ...[...deGit.keys()].filter((k) => !enLaCopia.has(k))] : distintas;
 }
 
-const LUGARES_DE_CONSTANCIAS = ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl', '.tycon/exemptions',
-  '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl'];
-
 /**
- * Las constancias de una copia de trabajo que no son las de su último commit: nuevas, cambiadas, borradas, o que no se
- * pueden leer (un enlace, una carpeta de más de 5000 entradas). Si no se puede leer el commit, todas las que hay.
+ * Las constancias de una copia de trabajo que no son las de su último commit, bajo `lugares` (rutas relativas, con «/»):
+ * nuevas, cambiadas, borradas, o que no se pueden leer (un enlace, una carpeta de más de 5000 entradas). Si no se puede
+ * leer el commit, todas las que hay.
  */
-function sinCommitear(dir) {
+function sinCommitear(dir, lugares) {
   if (!fs.existsSync(path.join(dir, '.git'))) return [];
   const archivos = [];
   const raras = [];
-  const pendientes = [...LUGARES_DE_CONSTANCIAS];
+  const pendientes = [...lugares];
   while (pendientes.length) {
     const rel = pendientes.shift();
     let st;
@@ -125,7 +123,7 @@ function sinCommitear(dir) {
     }
     if (archivos.length + pendientes.length > 5000) return [...raras, ...archivos, ...pendientes];
   }
-  const distintas = distintasDeHead(dir, archivos, { finDeLinea: true, bajo: LUGARES_DE_CONSTANCIAS });
+  const distintas = distintasDeHead(dir, archivos, { finDeLinea: true, bajo: lugares });
   return [...raras, ...(distintas || archivos)];
 }
 

@@ -1104,7 +1104,8 @@ const cartelBorraAbierta = (...x) => require('./open-runs.js').cartelBorraAbiert
  * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo no tiene. Se comparan
  * con el último commit de esa copia, sin pedirle a git que la lea (`sinCommitear`).
  */
-const constanciasSinCommitear = (dir) => require('./bash-gate-constancy-names.js').sinCommitear(dir);
+const constanciasSinCommitear = (dir) => require('./bash-gate-constancy-names.js').sinCommitear(dir, ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
+  '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl']);
 
 // El comando borra o mueve una carpeta que contiene la carpeta de una ejecución abierta (D4 de la 8.318: abierta según
 // gates.log). Sólo mira cuando el comando borra o mueve, y lee el registro sólo si hay una carpeta que exista en el disco
