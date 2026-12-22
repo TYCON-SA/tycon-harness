@@ -166,8 +166,11 @@ test('T5 TagCli_RealRepos_NumbersTheTestedCommit_NeverAnOlderOne_NeverOffMain', 
   assert.strictEqual(late.status, 0);
   assert.match(late.stdout, /versión más nueva/);
   assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.17.1']);
-  // --dry-run no crea ni empuja
-  assert.match(tagCli(work, tip, '2030.01.17', ['--dry-run']).stdout, /pondría v2030\.01\.17\.2/);
+  // una por día: la segunda, sólo aprobada. --dry-run no crea ni empuja
+  for (const extra of [[], ['--approved', 'false'], ['--approved', '']]) assert.match(tagCli(work, tip, '2030.01.17', extra).stdout, /hoy ya salió v2030\.01\.17\.1/);
+  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.17.1']);
+  assert.match(tagCli(work, tip, '2030.01.17', ['--approved', 'true', '--dry-run']).stdout, /pondría v2030\.01\.17\.2/);
+  assert.match(tagCli(work, tip, '2030.01.18', ['--dry-run']).stdout, /pondría v2030\.01\.18\.1/);
   // un commit que no está en main: no pude (2), sin etiqueta
   git(work, ['checkout', '--quiet', '-b', 'otra']);
   fs.writeFileSync(path.join(work, 'x.txt'), 'x\n');
@@ -179,6 +182,120 @@ test('T5 TagCli_RealRepos_NumbersTheTestedCommit_NeverAnOlderOne_NeverOffMain', 
   assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.17.1']);
   // un sha que no es un commit completo: no pude (2), nunca un verde
   assert.strictEqual(tagCli(work, 'abc', '2030.01.16').status, 2);
+});
+
+// ── la noche entera, antes de numerar ───────────────────────────────────────────────────────────────────────────────
+const NIGHTLY = '.github/workflows/windows-nightly.yml';
+const TOY_NIGHTLY = ['name: windows-nightly', 'on:', '  schedule:', 'jobs:',
+  ...[['scenarios', 'Noche · ${{ matrix.scenario }}', 'a, b'], ['rehearsal', 'Noche · instalador · ${{ matrix.scenario }}', 'a']].flatMap(([id, name, list]) => [
+    `  ${id}:`, '    if: ${{ !inputs.suites }}', `    name: ${name}`, '    strategy:', '      matrix:', `        scenario: [${list}]`, '']),
+  '  named:', '    if: ${{ inputs.suites }}', '    name: Suelta · ${{ matrix.scenario }} (parcial, no cuenta como noche)', '    strategy:', '      matrix:', '        scenario: [x]', ''].join('\n');
+const TOY_JOBS = ['Noche · a', 'Noche · b', 'Noche · instalador · a'];
+const job = (name, conclusion = 'success', status = 'completed') => ({ name, conclusion, status });
+const nightRun = (sha, over = {}) => ({ id: 7, path: NIGHTLY, head_sha: sha, head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'success', ...over });
+
+// 🔴 Falla con: una lista de trabajos con menos de los que corren de noche: la versión saldría sin haber probado todo
+test('NightlyJobNames_RealFile_EveryScenarioOfTheThreeJobs_NotThePartial', () => {
+  const file = path.join(ROOT, NIGHTLY);
+  if (!fs.existsSync(file)) return;   // el repo del equipo no lleva la carpeta
+  const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
+  const R = require(path.join(ROOT, 'scripts', 'ci', 'windows-rehearsal.js'));
+  const names = VT.nightlyJobNames(fs.readFileSync(file, 'utf8'));
+  const own = [...W.SUITE_SCENARIOS, ...W.SCENARIOS.filter((x) => !W.BRAKE_SCENARIOS.includes(x)), ...W.BENCH_SCENARIOS].map((s) => `Windows de noche · ${s}`);
+  assert.deepStrictEqual([...names].sort(), [...own, ...R.SCENARIOS.map((s) => `Windows de noche · instalador · ${s}`)].sort());
+  assert.strictEqual(names.length, 39);
+  // la marca de la corrida parcial es la que se reconoce
+  assert.match(fs.readFileSync(file, 'utf8'), /^ {4}name: Windows · .*\(parcial, no cuenta como noche\)$/m);
+  assert.deepStrictEqual(VT.nightlyJobNames(TOY_NIGHTLY), TOY_JOBS);
+  assert.deepStrictEqual(VT.nightlyJobNames(TOY_NIGHTLY.replace(/\n/g, '\r\n')), TOY_JOBS);
+  for (const bad of ['', 'jobs:\n', TOY_NIGHTLY.replace('scenario: [a, b]', 'scenario: ${{ fromJSON(x) }}'), TOY_NIGHTLY.replace('Noche · instalador ·', 'Noche ·')]) assert.throws(() => VT.nightlyJobNames(bad));
+});
+
+// 🔴 Falla con: numerar con un trabajo que falta, salteado, cancelado o en rojo; con la corrida de otra rama, otro commit u otro
+// workflow; o poner en rojo una corrida parcial
+test('NightlyVerdict_EveryJobGreen_OrNoNumber', () => {
+  const sha = 'a'.repeat(40);
+  const of = (jobs, over) => VT.nightlyVerdict({ run: nightRun(sha, over), jobs, expected: TOY_JOBS, sha });
+  const all = TOY_JOBS.map((n) => job(n));
+  assert.deepStrictEqual(of(all), { full: true });
+  assert.deepStrictEqual(of([...all, job('Suelta · ${{ matrix.scenario }} (parcial, no cuenta como noche)', 'skipped')], { event: 'workflow_dispatch' }), { full: true });
+  assert.match(of(all.slice(1)).problem, /faltan 1 de 3 trabajos \(Noche · a\)/);
+  for (const c of ['skipped', 'cancelled', 'failure', 'neutral', null]) assert.match(of([...all.slice(1), job('Noche · a', c)]).problem, /no está en verde: Noche · a/, String(c));
+  assert.match(of([...all, job('Noche · a', 'failure')]).problem, /no está en verde/, 'uno verde y uno rojo con el mismo nombre');
+  assert.deepStrictEqual(of([job('Suelta · x (parcial, no cuenta como noche)'), job('Noche · ${{ matrix.scenario }}', 'skipped')]), { partial: true });
+  assert.match(of([]).problem, /faltan 3 de 3/, 'sin trabajos y sin la marca de parcial: no se supone parcial');
+  for (const over of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'otra' }, { event: 'pull_request' }, { path: '.github/workflows/ci.yml' }, { conclusion: 'failure' }, { status: 'in_progress', conclusion: null }]) {
+    assert.match(of(all, over).problem, /no sirve para numerar/, JSON.stringify(over));
+  }
+});
+
+// 🔴 Falla con: una segunda versión el mismo día sin que nadie la apruebe; o numerar cuando GitHub no dio los trabajos
+test('Plan_FirstOfTheDayTags_SecondAsks_PartialNothing_NoAnswerThrows', async () => {
+  const { work } = toy();
+  fs.mkdirSync(path.join(work, path.dirname(NIGHTLY)), { recursive: true });
+  fs.writeFileSync(path.join(work, NIGHTLY), TOY_NIGHTLY);
+  const first = merge(work, 'a');
+  const all = TOY_JOBS.map((n) => job(n));
+  const github = (sha, jobs = all, total = jobs.length) => async (_m, route) => ({ status: 200, json: route.endsWith('/7') ? nightRun(sha) : { total_count: total, jobs } });
+  const ask = (sha, today, api = github(sha)) => VT.plan(work, { sha, run: '7', today, api, wait: async () => {} });
+  assert.strictEqual((await ask(first, '2030.01.16')).next, 'tag');
+  assert.strictEqual((await ask(first, '2030.01.16', github(first, [job('Suelta · x (parcial, no cuenta como noche)')]))).next, 'none');
+  assert.strictEqual(tagCli(work, first, '2030.01.16').status, 0);
+  assert.strictEqual((await ask(first, '2030.01.16')).next, 'none', 'ya tiene su número');
+  const second = merge(work, 'b');
+  const again = await ask(second, '2030.01.16');
+  assert.strictEqual(again.next, 'approval');
+  assert.match(again.why, /hoy ya salió v2030\.01\.16\.1/);
+  assert.strictEqual((await ask(second, '2030.01.17')).next, 'tag', 'al otro día, sin pedir nada');
+  // sin la lista entera, sin respuesta o con un trabajo de menos: no se numera
+  await assert.rejects(ask(second, '2030.01.17', github(second, all, 140)), /lista entera/);
+  await assert.rejects(ask(second, '2030.01.17', github(second, all.slice(1))), /no corrió entera/);
+  let calls = 0;
+  await assert.rejects(ask(second, '2030.01.17', async () => { calls += 1; return { status: 502, json: null }; }), /no contestó .*HTTP 502/);
+  assert.strictEqual(calls, 3, 'un 502 se reintenta');
+  calls = 0;
+  await assert.rejects(ask(second, '2030.01.17', async () => { calls += 1; return { status: 403, json: null }; }), /HTTP 403/);
+  assert.strictEqual(calls, 1, 'un 403 no');
+  await assert.rejects(VT.plan(work, { sha: second, run: 'x', today: '2030.01.17', api: github(second) }), /número de la corrida/);
+  // por la consola, sin el ambiente de Actions: 2, nunca un verde
+  const cli = spawnSync(process.execPath, [TOOL, 'plan', '--root', work, '--sha', second, '--run', '7'], { encoding: 'utf8', env: { ...ENV, GITHUB_TOKEN: '', GITHUB_OUTPUT: '' } });
+  assert.strictEqual(cli.status, 2, cli.stderr);
+});
+
+// 🔴 Falla con: una consulta mal armada (la dirección, el permiso) o un paso que no deja su respuesta en la salida: el trabajo que
+// etiqueta lee `next`, y sin ella no sale ninguna versión
+test('PlanCli_ToyServer_WritesNext_OnlyWhenItCould', async () => {
+  const { work } = toy();
+  fs.mkdirSync(path.join(work, path.dirname(NIGHTLY)), { recursive: true });
+  fs.writeFileSync(path.join(work, NIGHTLY), TOY_NIGHTLY);
+  const sha = merge(work, 'a');
+  const seen = [];
+  let jobs = TOY_JOBS.map((n) => job(n));
+  const server = require('http').createServer((req, res) => {
+    seen.push(`${req.headers.authorization} ${req.url}`);
+    const body = req.url === '/repos/acme/x/actions/runs/7' ? nightRun(sha) : req.url === '/repos/acme/x/actions/runs/7/jobs?per_page=100' ? { total_count: jobs.length, jobs } : null;
+    res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const run = (name) => new Promise((resolve) => {
+    const output = path.join(path.dirname(work), `${name}.out`);
+    fs.writeFileSync(output, '');
+    const env = { ...ENV, GITHUB_TOKEN: 'de-juguete', GITHUB_REPOSITORY: 'acme/x', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' };
+    const c = require('child_process').spawn(process.execPath, [TOOL, 'plan', '--root', work, '--sha', sha, '--run', '7', '--today', '2030.01.16'], { env });
+    let err = '';
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (status) => resolve({ status, err, next: fs.readFileSync(output, 'utf8') }));
+  });
+  try {
+    const ok = await run('verde');
+    assert.deepStrictEqual([ok.status, ok.next], [0, 'next=tag\n'], ok.err);
+    assert.ok(seen.length === 2 && seen.every((l) => l.startsWith('Bearer de-juguete ')), seen.join('\n'));
+    jobs = jobs.slice(1);
+    const bad = await run('falta');
+    assert.deepStrictEqual([bad.status, bad.next], [2, ''], bad.err);
+    assert.match(bad.err, /no corrió entera/);
+  } finally { server.close(); }
 });
 
 // ── el paso `version` de la CI pública ───────────────────────────────────────────────────────────────────────────────
@@ -382,10 +499,12 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   assert.ok(broken('  workflow_dispatch:\n', '  pull_request_target:\n  workflow_dispatch:\n').includes('pull-request-target'));
   // la versión sale sólo con la noche en verde, o con la prueba corta y la aprobación: sin eso, rojo
   for (const [from, to] of [
-    ["github.event.workflow_run.conclusion == 'success' || ", "github.event_name == 'workflow_run' || "],
+    ["(needs.plan.outputs.next == 'tag' || ", "(github.event.workflow_run.conclusion == 'success' || "],
+    ["needs.plan.outputs.next == 'approval'", "needs.plan.outputs.next == 'tag'"],
+    [' --approved "${APPROVED}"', ' --approved true'], ['      actions: read\n', '      actions: write\n'],
     [" || needs.urgent-approval.result == 'success'", " || github.event_name == 'workflow_dispatch'"],
-    ['    needs: [windows-short]\n', ''], ['    environment: urgent-version\n', ''], ['--mode block', '--mode warn'],
-    ['    branches: [main]\n', ''], ['github.event.workflow_run.head_sha || github.sha', 'github.sha'],
+    ['    needs: [plan, windows-short]\n', '    needs: [plan]\n'], ['    environment: urgent-version\n', ''], ['--mode block', '--mode warn'],
+    ['    branches: [main]\n', ''], ['--run "${RUN_ID}"', '--run "${GITHUB_RUN_ID}"'],
   ]) {
     assert.ok(text.includes(from), from);
     assert.ok(broken(from, to).includes('shape'), `${from.trim()} → ${to.trim() || 'nada'}: rojo`);
@@ -398,12 +517,12 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   // el sha sale del workflow: Dependabot lo cambia ahí y una persona en la forma del control; la prueba no se queda atrás
   const checkout = /actions\/checkout@[0-9a-f]{40}/.exec(text)[0];
   assert.ok(broken(checkout, `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'con escritura, otro sha de la acción: rojo');
-  assert.ok(broken('run: node scripts/ci/version-tag.js', 'env:\n          T: ${{ secrets.X }}\n        run: node scripts/ci/version-tag.js').includes('secrets'));
-  // la versión de la semana va DESPUÉS de etiquetar, y es el único paso con el token de la corrida (crear una release es
+  assert.ok(broken('run: node scripts/ci/version-tag.js tag', 'env:\n          T: ${{ secrets.X }}\n        run: node scripts/ci/version-tag.js tag').includes('secrets'));
+  // la versión de la semana va DESPUÉS de etiquetar, y lleva el token de la corrida, como el que mira la noche (crear una release es
   // una llamada a la API): en el paso que etiqueta, o con otro nombre, es rojo
   const tagStep = text.indexOf('node scripts/ci/version-tag.js tag');
   assert.ok(tagStep > 0 && text.indexOf('node scripts/ci/weekly-release.js --sha "${TAG_SHA}"') > tagStep, 'la versión de la semana, después de etiquetar');
-  assert.ok(broken('run: node scripts/ci/version-tag.js', 'env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: node scripts/ci/version-tag.js').includes('secrets'), 'el token en el paso que etiqueta: rojo');
+  assert.ok(broken('run: node scripts/ci/version-tag.js tag', 'env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: node scripts/ci/version-tag.js tag').includes('secrets'), 'el token en el paso que etiqueta: rojo');
   assert.ok(broken('GITHUB_TOKEN: ${{ github.token }}', 'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}').includes('secrets'), 'el token por el contexto de secretos: rojo');
   assert.ok(broken('MAINTAINER_LOGINS: ${{ vars.MAINTAINER_LOGINS }}', 'MAINTAINER_LOGINS: ${{ github.token }}').includes('secrets'), 'el token en otro renglón: rojo');
   // el control de la CI sigue igual

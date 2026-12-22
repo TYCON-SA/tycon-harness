@@ -244,7 +244,7 @@ _scripts/tools/merge-pr.js + scripts/tests/merge-pr.test.js + skills/tycon-merge
 
 _scripts/ci/version-tag.js + .github/workflows/version-tag.yml + scripts/setup/harness/version-order.js + scripts/tests/version-by-merge.test.js_
 
-**Qué es:** `version-tag.js tag` pone la etiqueta `v<número>` en el commit de `main` que la noche de Windows probó en verde: una versión por día, y una urgente a mano.
+**Qué es:** `version-tag.js tag` pone la etiqueta `v<número>` en el commit de `main` que la noche de Windows probó entero y en verde: una versión por día. La segunda del día y la urgente, a mano, las aprueba una persona.
 
 **Por qué existe:** El número de versión lo pone una etiqueta y no cada pedido: así dos pedidos en paralelo nunca toman el mismo número, y ninguna versión sale sin su prueba de Windows.
 

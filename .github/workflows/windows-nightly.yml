@@ -1,6 +1,7 @@
 # windows-nightly — todo Windows, cada noche.
 #
-# En los pedidos y en la cola corre una parte de Windows (ci.yml). Acá corre entero, sobre la punta de main:
+# Windows no corre en la cola de merge ni en main. En un pedido corre sólo si toca lo que se rompe ahí (`windows-scope` de
+# ci.yml). Acá corre entero, sobre la punta de main:
 #   · `scenarios`, una máquina windows-latest por escenario de scripts/ci/windows-pr.js: todas las suites portables en 24
 #     partes (`suites-<i>-of-24`; en Windows tardan unas 10 veces lo de Linux), los ensayos de instalar, actualizar y los
 #     bordes, y cada freno por las dos consolas. Las `brake-suites-<i>-of-4` del pedido no van: esas suites ya están en

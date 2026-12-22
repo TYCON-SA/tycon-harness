@@ -42,9 +42,10 @@ git, tests, brakes) stay in the index.
 **It is written in the public repo, on GitHub.** Everything the harness publishes (code, guides, skills, reviewers) comes in through
 a merge pull request to `main`. That branch's rule demands one control: `public-ci`, the public CI
 (`.github/workflows/ci.yml`). Another workflow sets the version number
-(`.github/workflows/version-tag.yml`), once a day and only with a green Windows night: the `v<number>` tag goes on the commit
-that night tested. For an urgent version, launch that workflow by hand on `main`: it runs a short Windows test and waits for the
-approval of the `urgent-version` environment. That is why the CI's `version` step comes out red if the
+(`.github/workflows/version-tag.yml`), once a day and only with a whole and green Windows night, scheduled or launched by hand: the
+`v<number>` tag goes on the commit that night tested. A second version on the same day waits for the approval of the
+`urgent-version` environment. For an urgent version, launch that workflow by hand on `main`: it runs a short Windows test and waits for that
+same approval. That is why the CI's `version` step comes out red if the
 pull request **touches** the number or the `"numbering": "merge-tag"` mark of `version.json`.
 
 **What is private to the maintainer goes to their maintenance repo.** There lives what is not published (the incident

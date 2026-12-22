@@ -244,7 +244,7 @@ _scripts/tools/merge-pr.js + scripts/tests/merge-pr.test.js + skills/tycon-merge
 
 _scripts/ci/version-tag.js + .github/workflows/version-tag.yml + scripts/setup/harness/version-order.js + scripts/tests/version-by-merge.test.js_
 
-**What it is:** `version-tag.js tag` puts the `v<number>` tag on the `main` commit the Windows night tested green: one version per day, and an urgent one by hand.
+**What it is:** `version-tag.js tag` puts the `v<number>` tag on the `main` commit the Windows night tested whole and green: one version per day. A person approves the second one of the day and the urgent one, launched by hand.
 
 **Why it exists:** A tag sets the version number, not each pull request: that way two pull requests in parallel never take the same number, and no version comes out without its Windows test.
 

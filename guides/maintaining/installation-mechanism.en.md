@@ -120,10 +120,10 @@ red» (no network). It refuses if a source's `origin` is not the one `install` f
 - **How a clone of the public repo is recognized**: by its remote, compared against the list the exporter leaves in the copy
   (`scripts/setup/public-remotes.json`; in the internal repos that file does not exist). With any other remote, both channels
   are `main` without rewriting: it is an internal clone, and `doctor` says so.
-- **The number**: `YYYY.MM.DD.N`, and **one version comes out per day**: when the Windows night ends green, a workflow
+- **The number**: `YYYY.MM.DD.N`, and **one version comes out per day**: when the Windows night, scheduled or launched by hand, runs whole and ends green, a workflow
   (`.github/workflows/version-tag.yml`, with `scripts/ci/version-tag.js`) puts the `v<number>` tag on the `main` commit
-  that night tested. A red night gives no version. The **urgent** one is launched by hand: it goes through a short Windows test
-  and a person approves it. Two versions never take the same number, and the number never goes down. `version.json` brings `"numbering": "merge-tag"` and
+  that night tested. A red night, or a partial run, gives no version. A person approves the second one of the same day (in UTC).
+  The **urgent** one is launched by hand: it goes through a short Windows test and a person approves it too. Two versions never take the same number, and the number never goes down. `version.json` brings `"numbering": "merge-tag"` and
   its `version` stays fixed: it is the **floor**, the number a machine with the earlier code sees (it only looks at that file). The
   number of a commit is that of its tag; a commit without a tag and without the mark, that of its file (the earlier ones). A
   tip with the mark and still without a tag **is not downloaded**: the machine follows the last numbered version `main` contains.

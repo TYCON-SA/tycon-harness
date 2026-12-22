@@ -433,6 +433,38 @@ test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: un pedido que toca sólo una suite de los frenos: `touched-suites` la saltea porque va en `windows-pr`, y si
+// `windows-scope` no la mira no corre en ningún lado
+test('WindowsScope_TouchedBrakeSuite_RunsWindowsPr', () => {
+  const line = require(path.join(__dirname, '..', 'ci', 'check-public-workflow.js')).SHAPE.find((l) => typeof l === 'string' && l.includes('grep -E') && l.includes('corre=si'));
+  const paths = new RegExp(/grep -E '([^']+)'/.exec(line)[1]);
+  const brakes = W.brakeSuites().filter((r) => r.startsWith('tests/'));
+  assert.ok(brakes.length > 20, `se leyeron las suites de los frenos (${brakes.length})`);
+  for (const r of brakes) assert.ok(paths.test(`scripts/${r}`), r);
+  assert.ok(paths.test('scripts/tests/portable-suites.test.sh') && !paths.test('scripts/tests/windows-pr.test.js'));
+});
+
+// 🔴 Falla con: un pedido que arregla una suite y no la prueba en Windows; una suite en las dos partes, o que no entra y no se dice
+test('TouchedSuites_OwnFirst_NamedToo_NoBrakes_SplitInTwo', () => {
+  assert.deepStrictEqual([...W.TOUCHED_SCENARIOS], ['touched-suites-1-of-2', 'touched-suites-2-of-2']);
+  for (const sc of W.TOUCHED_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc) && W.ALL_SCENARIOS.includes(sc) && W.runsSuites(sc), sc); assert.deepStrictEqual(W.STEP_IDS[sc], ['portable-suites']); }
+  const both = (files, opts) => W.TOUCHED_SCENARIOS.map((sc) => W.touchedSuites(files, W.touchedPart(sc), opts));
+  const own = 'scripts/tests/windows-pr.test.js';
+  // la prueba tocada corre, y la que nombra el código tocado también
+  const byTest = both([own]).flatMap((p) => p.run);
+  assert.ok(byTest.includes('tests/windows-pr.test.js'), byTest.join(', '));
+  const byCode = both(['scripts/ci/windows-pr.js']).flatMap((p) => p.run);
+  assert.ok(byCode.includes('tests/windows-pr.test.js'), byCode.join(', '));
+  assert.strictEqual(new Set(byCode).size, byCode.length, 'una suite quedó en dos partes');
+  // las de los frenos van en su propio escenario
+  assert.ok(!both(['scripts/hooks/safety-guard-pre.sh']).flatMap((p) => p.run).some((r) => W.BRAKE_SUITES.test(path.posix.basename(r))));
+  // con el tope, la tocada entra primero y lo que no entra se nombra
+  const [a, b] = both([own, 'scripts/ci/windows-pr.js'], { max: 1 });
+  assert.deepStrictEqual([...a.run, ...b.run], ['tests/windows-pr.test.js']);
+  assert.ok(a.left.length > 0);
+  assert.deepStrictEqual(both(['guides/una.md']).flatMap((p) => p.run), []);
+});
+
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
   assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
   // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz

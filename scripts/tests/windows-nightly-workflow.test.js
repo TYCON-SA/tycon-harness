@@ -3,7 +3,7 @@
 /**
  * windows-nightly-workflow.test.js — todo Windows, cada noche.
  *
- * Entero corre de noche, en
+ * Windows no corre en la cola ni en main, y en el pedido sólo si toca lo que se rompe ahí. Entero corre de noche, en
  * `.github/workflows/windows-nightly.yml`, una máquina por escenario de scripts/ci/windows-pr.js y de windows-rehearsal.js. Corre en el repo PÚBLICO: se lee por texto con
  * `check-public-workflow.js --windows-nightly`, con su forma exacta, como los otros workflows públicos.
  *   · T1 — el archivo real cumple, por la función y por la consola.
@@ -71,8 +71,8 @@ test('T4 WindowsNightly_EverythingRuns_BlockMode @fix-T-1101', () => {
   const scenarios = [...text().matchAll(/^ {8}scenario: \[(.+)\]$/gm)].map((m) => m[1].split(', '));
   assert.strictEqual(scenarios.length, 4, 'cuatro matrices: los escenarios, el ensayo del instalador, el banco (T31) y las suites sueltas');
   assert.deepStrictEqual(scenarios[3], [...W.NAMED_SCENARIOS]);
-  // las `brake-suites` del pedido son suites que ya están en las partes; todo lo demás, va
-  assert.deepStrictEqual([...scenarios[0]].sort(), W.ALL_SCENARIOS.filter((x) => !W.BRAKE_SCENARIOS.includes(x) && !W.BENCH_SCENARIOS.includes(x) && !W.NAMED_SCENARIOS.includes(x)).sort());
+  // las `brake-suites` y las `touched-suites` del pedido son suites que ya están en las partes; todo lo demás, va
+  assert.deepStrictEqual([...scenarios[0]].sort(), W.ALL_SCENARIOS.filter((x) => !W.BRAKE_SCENARIOS.includes(x) && !W.TOUCHED_SCENARIOS.includes(x) && !W.BENCH_SCENARIOS.includes(x) && !W.NAMED_SCENARIOS.includes(x)).sort());
   assert.deepStrictEqual(scenarios[1], R.SCENARIOS, 'los del ensayo del instalador');
   for (const [from, to, why] of [
     [', suites-24-of-24,', ',', 'una parte menos de las suites'],

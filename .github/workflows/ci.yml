@@ -34,18 +34,17 @@
 #     no conoce la parte `controls-bench` corre el banco dentro de `checks`: esa parte sale verde y lo dice;
 #   · en un pull request corren `checks`, `controls-bench` y las suites: el error de un pedido se ve en su pedido, y no
 #     recién en la cola. La cola las corre otra vez sobre el pedido combinado con los que entraron antes, que no es el
-#     commit que probó el pedido. `installer-floor` y los cuatro trabajos de `windows` no corren en un pedido: su `if:`
-#     los saltea antes de pedir máquina, y el veredicto acepta «salteado» sólo para ellos y sólo ahí. Corren enteros en la
-#     cola y en un push a main que no hizo la cola. En 245 corridas ninguno de los cinco frenó un pedido que no frenara
-#     también otra parte, y cada uno, aun terminando al instante, esperaba de 15 a 20 minutos una máquina de la plataforma (el
-#     tope es de 20 trabajos a la vez). `controls-bench-base` corre en un pedido sólo si cambia un gancho, una
+#     commit que probó el pedido. `installer-floor` no corre en un pedido: su `if:` lo saltea antes de pedir
+#     máquina, y el veredicto lo acepta «salteado» sólo ahí. Corre entero en la cola y en un push a main que no hizo la
+#     cola. Aun terminando al instante, un trabajo espera de 15 a 20 minutos una máquina de la plataforma (cuántos corren a la
+#     vez depende del plan de la organización). `controls-bench-base` corre en un pedido sólo si cambia un gancho, una
 #     biblioteca o un caso del banco (lo decide el public-ci.sh de la base). Lo que un administrador mergea salteándola
 #     la corre después, en main, sin que nada la corte (ver `concurrency`);
-#   · el ensayo de Windows (`windows`): un trabajo windows-latest por escenario, los cuatro de
-#     scripts/ci/windows-rehearsal.js. Los escenarios y el job los exige la regla `windows` del control;
-#   · Windows en cada pedido (`windows-pr`, T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js
-#     (los ensayos y, desde T-1053, las suites portables de los frenos), que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main, a la par de `checks` (no la espera), y el veredicto
-#     lo exige en verde.
+#   · Windows no corre en la cola ni en main: corre entero cada noche (windows-nightly.yml): todas las suites portables, el ensayo del instalador, los escenarios de abajo y el banco. En un pedido corre
+#     sólo si toca lo que se rompe en Windows: `windows-scope` lo mira en Linux, sin pedir máquina de Windows;
+#   · Windows en el pedido (`windows-pr`, T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js (los
+#     ensayos y las suites portables de los frenos). El veredicto lo exige en verde si `windows-scope` dijo que corre, y
+#     lo acepta salteado sólo si dijo que no; si `windows-scope` no contestó, es rojo.
 #     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
 #   · la calidad del pedido (`quality`, T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón
 #     del pedido, o si no la midió (integrations/github/scripts/pr-quality-gate.js, sacado de la base). El veredicto la
@@ -57,7 +56,7 @@
 #   · el commit que sólo suma la firma del dueño (T-737): en un pedido, cuando lo único nuevo desde la punta anterior es
 #     una constancia del dueño, las partes que no leen las constancias (las suites, el banco, la calidad y
 #     Windows en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
-#     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
+#     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo lo de Linux. Para leer
 #     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
 #     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
 #     así se sabe de qué pedido es una ejecución. Windows en cada pedido no espera a `checks`: si en la punta anterior
@@ -311,61 +310,54 @@ jobs:
             echo "::endgroup::"
           done
 
-  # El ensayo de Windows sobre el árbol del pedido (scripts/ci/windows-rehearsal.js): el bundle de este checkout y
-  # `rehearse.js` encima, en un agente windows-latest, un escenario por trabajo y los cuatro a la vez. `all` es el alta y
-  # la actualización; `waiver`, las firmas del dueño por terminal; `old-node`, un Node más viejo que el piso; `npx`, el
-  # instalador por npx. Sin setup-node a propósito: se ensaya con el Node que trae la máquina, como un dev. Rojo es no
-  # haber podido ensayar, o que ningún paso midiera; lo que el ensayo encuentra va en el resumen de la corrida y no pone
-  # rojo el trabajo. En un pedido no corre (su `if:`, sin pedir máquina); corre entero en la cola de merge y en
-  # el push a main que no hizo la cola (unos 13 minutos el más largo). El tope
-  # es el de Azure: si un paso se cuelga, cada uno corta en el suyo y el reporte llega a salir.
-  # Obligatorio: el chequeo `public-ci` lo espera como a los demás.
-  windows:
-    name: Windows · ${{ matrix.scenario }}
-    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    runs-on: windows-latest
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [all, waiver, old-node, npx]
+  # ¿El pedido toca lo que se rompe en Windows? Lo mira en Linux, sin pedir máquina de Windows: un gancho, una biblioteca
+  # (las rutas), el instalador, una skill, una integración, un caso del banco, un guion de PowerShell (`.ps1`), los guiones
+  # de Windows de scripts/ci/, una suite de los frenos (corren en `windows-pr`) o su corredor, o este archivo. Son las rutas
+  # con las que public-ci.sh decide el banco de la base en un pedido, más las de Windows. Un `.md` no cuenta. Si no puede leer el cambio, corre. De esto dependen `windows-pr`, que
+  # frena, y `windows-bench-pr`, que avisa; el veredicto lee su respuesta. `suites` dice si corre `windows-touched-pr`: con lo
+  # mismo, y también con cualquier otra prueba (`scripts/tests/`).
+  windows-scope:
+    name: Windows · ¿el pedido toca lo que se rompe ahí?
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      corre: ${{ steps.mira.outputs.corre }}
+      suites: ${{ steps.mira.outputs.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # los comandos que imprime la ejecución perdida, pegados en Windows PowerShell 5.1, PowerShell 7 y cmd (8.318, AC 12):
-      # sale con el código de la prueba, así que un rojo pone rojo el trabajo y el pedido no entra
-      - name: Los comandos de la ejecución perdida en las tres consolas de Windows
-        run: |
-          node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js
-          exit $LASTEXITCODE
-      - name: El ensayo de Windows de este escenario
+      - name: Lo que toca el pedido
+        id: mira
         env:
-          SCENARIO: ${{ matrix.scenario }}
-          WORK: ${{ runner.workspace }}\tycon-rehearsal
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"
-          exit $LASTEXITCODE
+          if ! cambia="$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"; then printf 'corre=si\nsuites=si\n' >> "${GITHUB_OUTPUT}"; echo "no pude leer lo que cambia el pedido: Windows corre"; exit 0; fi
+          if printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^(scripts/(hooks|lib|production|controls-bench|setup)/|skills/|integrations/|adapters/|\.githooks/|scripts/tests/(windows/|portable-suites\.test\.sh$|shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)|scripts/ci/windows-|\.[a-z]+/workflows/ci\.yml$|.*\.ps1$)' > /dev/null; then printf 'corre=si\nsuites=si\n' >> "${GITHUB_OUTPUT}"; echo "toca algo que se rompe en Windows: corre ahí"; exit 0; fi
+          if printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^scripts/tests/' > /dev/null; then printf 'corre=no\nsuites=si\n' >> "${GITHUB_OUTPUT}"; echo "toca una prueba: en Windows corren sólo las suites tocadas, avisando"; exit 0; fi
+          printf 'corre=no\nsuites=no\n' >> "${GITHUB_OUTPUT}"
+          echo "no toca nada de lo que se rompe en Windows: no corre en el pedido (corre entero de noche)"
 
-  # Windows en cada pedido (T-712, scripts/ci/windows-pr.js): lo que se rompió en un Windows de verdad, sobre el árbol
+  # Windows en el pedido (T-712, scripts/ci/windows-pr.js): lo que se rompió en un Windows de verdad, sobre el árbol
   # del pedido y antes de que entre. Un escenario por trabajo, todos a la vez: la instalación de cero desde
   # PowerShell 7 y desde el bash de Git, la actualización desde la versión publicada con el estado en el lugar de
   # siempre y BMAD 7, y los bordes (sqlite3 fuera del PATH, la firma con la carpeta escrita de otra forma). Cada uno
   # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Y `brake-suites-<i>-of-4` (T-1053, T-1149): las
   # suites portables de los frenos, repartidas en cuatro máquinas, con el bash de Git y el mismo corredor que las de Linux;
   # todas las portables no entran en un pedido (en Windows tardan unas 10 veces lo de Linux) y van de noche. Las que no
-  # corren en Windows por diseño las declara el guion con su motivo. Sin setup-node, como el ensayo de arriba.
-  # Lleva la misma condición que `checks` y NO la espera: arranca en el minuto 0, a la par (esperarla sumaba de 11 a 17
-  # minutos a cada corrida, y Windows no usa nada de lo que hace Linux). Corre donde ella corre: en cada pedido que no es
-  # borrador, en la cola y en el push a main que no hizo la cola. Si `checks` sale rojo, Windows igual corre y el pedido
-  # ya está rojo por `checks`.
+  # corren en Windows por diseño las declara el guion con su motivo. Sin setup-node: el Node que trae la máquina, como un dev.
+  # Corre en el pedido que toca lo que se rompe en Windows (`windows-scope`), y no espera a `checks`: si sale rojo,
+  # Windows igual corre. No corre en la cola ni en main: ahí lo cubre la noche. El nombre del trabajo es el que lee
+  # integrations/github/scripts/ci-fast-path.js para heredar un verde.
   # Rojo siempre es no haber podido ensayar. Lo que encuentra pone rojo sólo con TYCON_WINDOWS_PR_MODE en `block`;
   # con `warn` es un aviso en la corrida (el modo lo decide el dueño). El tope de cada paso está en el guion, y juntos
-  # entran en el del trabajo. Obligatorio: el chequeo `public-ci` lo espera, y en un pedido no acepta que se saltee.
+  # entran en el del trabajo. Obligatorio: el chequeo `public-ci` lo espera, y lo acepta salteado sólo si no tocaba.
   windows-pr:
     name: Windows en cada pedido · ${{ matrix.scenario }}
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    needs: [windows-scope]
+    if: needs.windows-scope.outputs.corre == 'si'
     runs-on: windows-latest
     # 40 min de cada parte de los frenos (CAP.brakeSuites) más lo que tarda en prepararse la máquina
     timeout-minutes: 50
@@ -424,69 +416,13 @@ jobs:
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
 
-  # El banco de controles entero en Windows (scripts/ci/windows-pr.js, escenarios `bench-<i>-of-6`): todos los casos que no
-  # declaran otro sistema, repartidos en seis máquinas por la clave de cada caso, con los huecos de Windows declarados en
-  # scripts/tests/windows/known-gaps.json (cada uno con su motivo y lo que lo cierra). Un caso que falla en Windows y no
-  # está ahí deja el pedido afuera. Como el ensayo `windows`, no pide máquina en un pedido (su `if:`): corre en la cola y
-  # en el push a main que no hizo la cola, así nada entra sin él y un empuje a un pedido no suma máquinas. En cada pedido
-  # ya corre cada freno por PowerShell y por el bash de Git (`brakes-by-shell`, arriba), y en el que toca los frenos, el
-  # banco entero sólo avisando (`windows-bench-pr`, abajo). El modo es el de `windows-pr`.
-  # Obligatorio: el chequeo `public-ci` lo espera, y en un pedido lo acepta salteado.
-  windows-bench:
-    name: Windows · banco · ${{ matrix.scenario }}
-    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    runs-on: windows-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Una parte del banco de controles en Windows
-        env:
-          SCENARIO: ${{ matrix.scenario }}
-          WORK: ${{ runner.temp }}\windows-bench
-          TYCON_WINDOWS_PR_MODE: block
-        run: |
-          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
-          exit $LASTEXITCODE
-
-  # El mismo banco también en el pedido, sólo avisando (T-1527, decisión del dueño del 17/12): un caso que falla en
-  # Windows se ve en el pedido que toca los frenos, no recién en la cola, donde traba a todos los que esperan.
-  # `windows-bench-scope` mira en Linux, sin pedir máquina de Windows, si el pedido toca un gancho, una biblioteca, una
-  # skill, una integración, un caso del banco o lo que el banco usa en Windows: scripts/tests/windows/, con la lista de
-  # huecos, y windows-pr.js (las rutas con las que public-ci.sh decide el banco de la base en un pedido, más esas dos). Si toca, `windows-bench-pr` corre las mismas seis partes con
-  # `--mode warn` y sale siempre verde: un hallazgo, y lo que no pudo ensayar, es un aviso de la corrida. El veredicto no
-  # los espera; `windows-bench`, en la cola, sigue frenando.
-  windows-bench-scope:
-    name: Windows · banco del pedido · ¿toca los frenos?
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      corre: ${{ steps.mira.outputs.corre }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Lo que toca el pedido
-        id: mira
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          if ! cambia="$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"; then echo "corre=si" >> "${GITHUB_OUTPUT}"; echo "no pude leer lo que cambia el pedido: el banco corre"; exit 0; fi
-          if printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^(scripts/(hooks|lib|production|controls-bench|setup)/|skills/|integrations/|adapters/|\.githooks/|scripts/tests/windows/|scripts/ci/windows-pr\.js$)' > /dev/null; then echo "corre=si" >> "${GITHUB_OUTPUT}"; echo "toca los frenos: el banco corre, sólo avisando"; exit 0; fi
-          echo "corre=no" >> "${GITHUB_OUTPUT}"
-          echo "no toca los frenos, el banco ni lo que el banco usa en Windows: el banco no corre en el pedido"
+  # El banco de controles en Windows también en el pedido, sólo avisando (T-1527, decisión del dueño del 17/12): las seis
+  # partes de scripts/ci/windows-pr.js (`bench-<i>-of-6`) con `--mode warn`, siempre verdes. Un hallazgo, y lo que no pudo
+  # ensayar, es un aviso de la corrida. El veredicto no lo espera. De noche el mismo banco corre en `block`.
   windows-bench-pr:
     name: Windows · banco del pedido (avisa) · ${{ matrix.scenario }}
-    needs: [windows-bench-scope]
-    if: needs.windows-bench-scope.outputs.corre == 'si'
+    needs: [windows-scope]
+    if: needs.windows-scope.outputs.corre == 'si'
     runs-on: windows-latest
     timeout-minutes: 50
     strategy:
@@ -504,7 +440,36 @@ jobs:
           WORK: ${{ runner.temp }}\windows-bench
         run: |
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
-          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::no pude ensayar $env:SCENARIO (salió $LASTEXITCODE): en el pedido es un aviso; en la cola, windows-bench frena" }
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::no pude ensayar $env:SCENARIO (salió $LASTEXITCODE): en el pedido es un aviso; de noche, frena la versión" }
+          exit 0
+
+  # Las suites que el pedido toca, y las que nombran el código tocado, en Windows y sólo avisando: las elige
+  # scripts/ci/windows-pr.js (`touched-suites-<i>-of-2`) con la regla de la prueba local. Las de los frenos no se repiten: van
+  # en `windows-pr`. Avisa porque muchas suites ya fallan en Windows, y frenaría un pedido que no rompió nada. Cuando la noche
+  # salga en verde pasa a `block` y al veredicto.
+  windows-touched-pr:
+    name: Windows · suites tocadas (avisa) · ${{ matrix.scenario }}
+    needs: [windows-scope]
+    if: needs.windows-scope.outputs.suites == 'si'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [touched-suites-1-of-2, touched-suites-2-of-2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Las suites que toca el pedido, en Windows, sólo avisando
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-touched
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::no pude ensayar $env:SCENARIO (salió $LASTEXITCODE): en el pedido es un aviso; de noche, frena la versión" }
           exit 0
 
   # La calidad del pedido (T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón del pedido, o
@@ -565,8 +530,8 @@ jobs:
 
   # La cobertura en Cobertura XML (T-588): junta la que midieron las partes suites y la pasa con scripts/ci/lcov-to-xml.js.
   # Corre con el permiso de sólo lectura: el código del repo (el del pedido, o el del grupo en la cola) corre acá, y
-  # nunca donde está el permiso de subir. Corre sólo con `checks` en verde, a la par del piso del instalador y de
-  # Windows, y `public-ci` lo espera: en la cola el archivo ya existe cuando main avanza, y `coverage-main` lo encuentra.
+  # nunca donde está el permiso de subir. Corre sólo con `checks` en verde, a la par del piso del instalador,
+  # y `public-ci` lo espera: en la cola el archivo ya existe cuando main avanza, y `coverage-main` lo encuentra.
   # Cada paso lleva `continue-on-error` y su tope, y los topes suman menos que el del trabajo: un paso que falla o se
   # cuelga no cambia el veredicto. Lo que falla fuera de un paso (la máquina se pierde, la preparación no baja una
   # acción) deja el trabajo en rojo, y con él a `public-ci`: falla hacia el rojo, como cualquier otro trabajo.
@@ -626,8 +591,8 @@ jobs:
   # de un job con matriz es uno solo para todas sus combinaciones: `success` sólo si TODAS (cada Node, cada parte)
   # terminaron bien; una que falló, se canceló o no corrió lo deja en otra cosa, y acá eso es rojo. La única excepción es
   # el push a main que hace la cola al entrar un pedido: ahí se saltea con los demás (la cola ya probó ese commit). Y en
-  # un pedido, `installer-floor` y `windows` salen salteados por su `if:`: ahí, y sólo para esos dos, «salteado» vale, y
-  # `checks` tiene que terminar bien.
+  # un pedido, `installer-floor` sale salteado por su `if:`, y `windows-pr` también si `windows-scope` dijo que el pedido no
+  # toca lo que se rompe en Windows. En la cola y en main, los salteados son `windows-scope` y `windows-pr`, los dos y ninguno más.
   # En un pedido en borrador los demás no corren y éste sale ROJO, nunca salteado: un chequeo salteado cuenta como
   # aprobado. Sacar el pedido del borrador corre todo de nuevo.
   #
@@ -639,7 +604,7 @@ jobs:
   # acción de subida lo detecta y no sube; en la cola tampoco sube nada: main la recibe de `coverage-main`.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]
+    needs: [checks, installer-floor, windows-scope, windows-pr, quality, coverage-xml]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -650,6 +615,8 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
+          WINDOWS_SCOPE: ${{ needs.windows-scope.result }}
+          WINDOWS_RUNS: ${{ needs.windows-scope.outputs.corre }}
           WINDOWS_PR: ${{ needs.windows-pr.result }}
           QUALITY: ${{ needs.quality.result }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
@@ -657,21 +624,29 @@ jobs:
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
           echo "resultados: ${RESULTS}"
           [ -n "${RESULTS}" ] || exit 1
-          # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
-          # cada resultado tiene que ser verde o salteado, y checks, Windows en cada pedido y la calidad, verdes; sólo esos dos
-          # pueden saltearse en un pedido que no es borrador (la regla after-queue del control fija la condición de cada job)
+          # en un pedido, checks, la calidad y la mirada de Windows van verdes; Windows, verde si la mirada dijo que corre y
+          # salteado sólo si dijo que no. El piso del instalador no pide máquina: sale salteado
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             [ "${CHECKS}" = "success" ] || exit 1
-            [ "${WINDOWS_PR}" = "success" ] || exit 1
             [ "${QUALITY}" = "success" ] || exit 1
+            [ "${WINDOWS_SCOPE}" = "success" ] || exit 1
+            case "${WINDOWS_RUNS}" in
+              si) [ "${WINDOWS_PR}" = "success" ] || exit 1 ;;
+              no) [ "${WINDOWS_PR}" = "skipped" ] || exit 1 ;;
+              *) exit 1 ;;
+            esac
             for r in ${RESULTS}; do
               [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
             done
             exit 0
           fi
+          # en la cola y en main Windows no corre (corre entero de noche): sus dos trabajos salen salteados, y ningún otro
+          [ "${WINDOWS_SCOPE} ${WINDOWS_PR}" = "skipped skipped" ] || exit 1
+          SKIPPED=0
           for r in ${RESULTS}; do
-            [ "${r}" = "success" ] || exit 1
+            if [ "${r}" = "skipped" ]; then SKIPPED=$((SKIPPED + 1)); else [ "${r}" = "success" ] || exit 1; fi
           done
+          [ "${SKIPPED}" = 2 ] || exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.coverage-xml.outputs.xml == 'si'
         continue-on-error: true

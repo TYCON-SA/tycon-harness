@@ -130,10 +130,10 @@ red». Se niega si el `origin` de una fuente no es el que `install` fijó (`sour
 - **Cómo se reconoce un clon del público**: por su remoto, comparado contra la lista que el exportador deja en la copia
   (`scripts/setup/public-remotes.json`; en los repos internos ese archivo no existe). Con cualquier otro remoto, los dos canales
   son `main` sin reescritura: es un clon interno, y `doctor` lo dice.
-- **El número**: `YYYY.MM.DD.N`, y sale **una versión por día**: cuando la noche de Windows termina en verde, un workflow
+- **El número**: `YYYY.MM.DD.N`, y sale **una versión por día**: cuando la noche de Windows, a mano o programada, corre entera y termina en verde, un workflow
   (`.github/workflows/version-tag.yml`, con `scripts/ci/version-tag.js`) le pone la etiqueta `v<número>` al commit de `main`
-  que esa noche probó. Una noche en rojo no da versión. La **urgente** se lanza a mano: pasa una prueba corta de Windows y la
-  aprueba una persona. Dos versiones nunca toman el mismo número, y el número nunca baja. `version.json` trae `"numbering": "merge-tag"` y
+  que esa noche probó. Una noche en rojo, o una corrida parcial, no da versión. La segunda del mismo día (en UTC) la aprueba una
+  persona. La **urgente** se lanza a mano: pasa una prueba corta de Windows y también la aprueba una persona. Dos versiones nunca toman el mismo número, y el número nunca baja. `version.json` trae `"numbering": "merge-tag"` y
   su `version` queda fijo: es el **piso**, el número que ve una máquina con el código de antes (sólo mira ese archivo). El
   número de un commit es el de su etiqueta; un commit sin etiqueta y sin la marca, el de su archivo (los de antes). Una
   punta con la marca y todavía sin etiqueta **no se baja**: la máquina sigue la última versión numerada que `main` contiene.
