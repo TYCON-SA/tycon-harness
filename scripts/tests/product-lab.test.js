@@ -75,16 +75,30 @@ function correrUno(id, harness, opciones = {}) {
   return resultados[0];
 }
 
+/** Corre node con `args` en otro proceso, sin frenar a los que corren al lado: `{ status, stdout, stderr }`. */
+function correrAparte(args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const salida = { stdout: '', stderr: '' };
+    for (const canal of ['stdout', 'stderr']) p[canal].setEncoding('utf8').on('data', (d) => { salida[canal] += d; });
+    p.on('error', reject);
+    p.on('close', (status) => resolve({ status, ...salida }));
+  });
+}
+
 let reales;
 let salidaReal;
+let salidaSinGuiones;
 let juicio;
 let huellaAntes;
 let huellaDespues;
 
-before(() => {
+before(async () => {
   const raices = CARPETAS_DE_GUIONES.map((c) => path.join(RAIZ, c));
   huellaAntes = huellaDe(raices);
-  salidaReal = spawnSync(process.execPath, [LAB, '--harness', RAIZ, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  // las dos pasadas enteras, a la vez: cada una arma lo suyo en su proceso, y son lo más largo de la suite
+  [salidaReal, salidaSinGuiones] = await Promise.all([RAIZ, juguete({ matriz: null, freno: null, guia: null, retro: null })]
+    .map((harness) => correrAparte([LAB, '--harness', harness, '--json'])));
   huellaDespues = huellaDe(raices);
   reales = JSON.parse(salidaReal.stdout).casos;
   juicio = lab.juzgarHuecos(reales, lab.leerHuecos(HUECOS));
@@ -149,16 +163,16 @@ test('T2 Lab_Fusion_TieneDosPadres @story-8.193 @ac-1', () => {
   });
 });
 
-test('T3 Lab_DosCorridas_MismosResultados @story-8.193 @ac-2', () => {
+test('T3 Lab_DosCorridas_MismosResultados @story-8.193 @ac-2', async () => {
   // dos armados de verdad: la base se arma una vez por proceso, así que cada punta sale de un proceso propio
-  const puntas = () => {
-    const r = spawnSync(process.execPath, ['-e', `const lab = require(${JSON.stringify(LAB)});
-console.log(JSON.stringify(lab.conBase({ tmp: ${JSON.stringify(carpeta())} }, (base) => Object.values(base.repos).map((r) => base.git(r, ['rev-parse', 'origin/main'])))));`],
-    { encoding: 'utf8', timeout: 120000 });
+  const puntas = async () => {
+    const r = await correrAparte(['-e', `const lab = require(${JSON.stringify(LAB)});
+console.log(JSON.stringify(lab.conBase({ tmp: ${JSON.stringify(carpeta())} }, (base) => Object.values(base.repos).map((r) => base.git(r, ['rev-parse', 'origin/main'])))));`]);
     assert.strictEqual(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  assert.deepStrictEqual(puntas(), puntas());
+  const [primera, segunda] = await Promise.all([puntas(), puntas()]);
+  assert.deepStrictEqual(primera, segunda);
   const una = correrUno('cambio-real', RAIZ);
   assert.strictEqual(una.estado, deCaso('cambio-real').estado);
   assert.strictEqual(una.motivo, deCaso('cambio-real').motivo);
@@ -350,8 +364,7 @@ test('T29 Lab_SinGuion_NoMedido @story-8.193 @ac-28', () => {
   const r = correrUno('dev-local-vieja', dir);
   assert.strictEqual(r.estado, 'no-medido');
   assert.match(r.motivo, /retro-pending/);
-  const cli = spawnSync(process.execPath, [LAB, '--harness', juguete({ matriz: null, freno: null, guia: null, retro: null }), '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  assert.strictEqual(cli.status, 2);
+  assert.strictEqual(salidaSinGuiones.status, 2, salidaSinGuiones.stderr);
   for (const args of [['--harness'], ['--harness', '--json']]) {
     const sinValor = spawnSync(process.execPath, [LAB, ...args], { encoding: 'utf8' });
     assert.strictEqual(sinValor.status, 2, args.join(' '));
@@ -489,22 +502,23 @@ test('T56 Lab_LecturaRota_NoMedido @story-8.193 @ac-28', () => {
 test('T63 Lab_NotasDeGit_FaltanVaciasORotas_NoMedido @fix-T-2011', () => {
   const resto = 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
   const con = (hace) => correrUno('cambio-real', juguete({ matriz: `const fs = require("fs"); const notas = require("path").join(require("path").dirname(process.env.LAB_CALLS), "notas-de-git"); ${hace} ${resto}` }), { gitAnota: true });
-  // el control: con las notas como las dejó git, el caso se mide
-  const sana = con('');
+  // el control: con las notas como las dejó git, el caso se mide. Y con otra configuración global, git sigue anotando ahí
+  const sana = con('const antes = fs.statSync(notas).size; require("child_process").spawnSync("git", ["--version"], { env: { ...process.env, GIT_CONFIG_GLOBAL: notas + ".otra" } }); if (fs.statSync(notas).size <= antes) fs.rmSync(notas);');
   assert.notStrictEqual(sana.estado, 'no-medido', sana.motivo);
-  // con otra configuración global, git sigue anotando en el mismo lugar
-  const otraGlobal = con('const antes = fs.statSync(notas).size; require("child_process").spawnSync("git", ["--version"], { env: { ...process.env, GIT_CONFIG_GLOBAL: notas + ".otra" } }); if (fs.statSync(notas).size <= antes) fs.rmSync(notas);');
-  assert.notStrictEqual(otraGlobal.estado, 'no-medido', otraGlobal.motivo);
   for (const [nombre, hace, motivo] of [
     ['falta', 'fs.rmSync(notas);', /no pude leer lo que anotó git: ENOENT/],
     ['no se lee', 'fs.rmSync(notas); fs.mkdirSync(notas);', /no pude leer lo que anotó git: EISDIR/],
-    ['a medio escribir', 'fs.appendFileSync(notas, "{roto");', /no pude leer lo que anotó git: SyntaxError/],
     ['vacía', 'fs.writeFileSync(notas, "");', /git no anotó ninguna llamada/],
-    ['sin llamadas', 'fs.writeFileSync(notas, JSON.stringify({ event: "exit" }));', /git no anotó ninguna llamada/],
   ]) {
     const r = con(hace);
     assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado}`);
     assert.match(r.motivo, motivo, nombre);
+  }
+  // las otras dos formas de no servir, sobre el lector: lo que lanza es lo que el caso da por no medido
+  const notas = path.join(carpeta(), 'notas');
+  for (const [texto, motivo] of [['{"event":"start","argv":["git","log"]}\n{roto', /no pude leer lo que anotó git: SyntaxError/], ['{"event":"exit"}\n', /git no anotó ninguna llamada/]]) {
+    fs.writeFileSync(notas, texto);
+    assert.throws(() => lab.llamadasDeGit(notas), motivo);
   }
 });
 
@@ -719,20 +733,29 @@ console.log(JSON.stringify({ a, b, c, despuesDeDos, alFinal: inits() }));`, { di
 
 test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () => {
   const armarYEsperar = `lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nconsole.log('listo');\nsetInterval(() => {}, 1000);`;
+  // cada hijo con sus carpetas y el git de siempre (acá nadie cuenta sus llamadas): ninguno depende de otro, y van a la vez
+  const vivo = (codigo, senal, datos = {}) => {
+    const tmpdir = carpeta();
+    return hijoLabVivo(codigo, { dirGit: path.dirname(GIT_REAL), tmpdir, datos: { tmp: carpeta(), ...datos } }, senal).then((r) => ({ ...r, tmpdir }));
+  };
+  const senales = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const anotada = path.join(carpeta(), 'anotada');
+  const [conError, conManejador, ...conSenal] = await Promise.all([
+    vivo(`lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nthrow new Error('a propósito');`),
+    vivo(`process.on('SIGTERM', () => { fs.writeFileSync(DATOS.anotada, 'x'); process.exit(0); });\n${armarYEsperar}`, 'SIGTERM', { anotada }),
+    ...senales.map((senal) => vivo(armarYEsperar, senal)),
+  ]);
   // un error después de armar: sale 1 y no deja la plantilla
   {
-    const tmpdir = carpeta();
-    const r = await hijoLabVivo(`lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nthrow new Error('a propósito');`,
-      { dirGit: gitQueCuenta(path.join(carpeta(), 'git.log')), tmpdir, datos: { tmp: carpeta() } });
+    const { tmpdir, ...r } = conError;
     assert.ok(!r.colgado, 'el hijo no terminó');
     assert.strictEqual(r.code, 1, r.err);
     assert.match(r.err, /a propósito/);
     assert.deepStrictEqual(fs.readdirSync(tmpdir), [], 'con un error quedó la plantilla');
   }
   // cada señal: el hijo termina por esa señal y no deja la plantilla
-  for (const senal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    const tmpdir = carpeta();
-    const r = await hijoLabVivo(armarYEsperar, { dirGit: gitQueCuenta(path.join(carpeta(), 'git.log')), tmpdir, datos: { tmp: carpeta() } }, senal);
+  for (const [i, senal] of senales.entries()) {
+    const { tmpdir, ...r } = conSenal[i];
     assert.ok(!r.colgado, `${senal}: el hijo no terminó`);
     // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal. Con
     // SIGHUP, que Windows no deja mandar, el proceso termina por ese error, con el mismo código
@@ -745,10 +768,7 @@ test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () 
   }
   // con un manejador propio que sólo anota la señal y sale: la plantilla no se la traga
   {
-    const tmpdir = carpeta();
-    const anotada = path.join(carpeta(), 'anotada');
-    const r = await hijoLabVivo(`process.on('SIGTERM', () => { fs.writeFileSync(DATOS.anotada, 'x'); process.exit(0); });\n${armarYEsperar}`,
-      { dirGit: gitQueCuenta(path.join(carpeta(), 'git.log')), tmpdir, datos: { tmp: carpeta(), anotada } }, 'SIGTERM');
+    const { tmpdir, ...r } = conManejador;
     assert.ok(!r.colgado, 'con su propio manejador, el hijo no terminó');
     assert.ok(fs.existsSync(anotada), 'el manejador propio no corrió');
     assert.strictEqual(r.code, 0, r.err);
