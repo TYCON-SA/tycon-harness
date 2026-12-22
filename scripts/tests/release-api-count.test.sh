@@ -68,7 +68,7 @@ api() { pedidos api "${1:-}"; }
 limpia() { : > "$LAB_RELEASE_LOG"; }
 # los pedidos a la API, normalizados (método y ruta, los sha y las llaves tapados): lo que se compara contra la línea de base
 api_seq() {
-  python3 - "$LAB_RELEASE_LOG" <<'PY'
+  python3 - "$LAB_RELEASE_LOG" <<'PY' | tr -d '\r'   # Python en Windows termina el renglón con \r\n: sin sacarlo, ningún pedido coincide con la línea de base
 import json, re, sys
 for line in open(sys.argv[1], encoding='utf-8'):
     try: o = json.loads(line)

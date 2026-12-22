@@ -1364,5 +1364,7 @@ harness_lab_git_witness() {
   local real="$HARNESS_LAB_REAL_GIT"   # no el testigo de un laboratorio anterior: anotaría en su registro
   printf '#!/bin/sh\n# git TESTIGO (harness-lab.sh, story 8.23 B): anota la invocación y corre el de verdad\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$LAB_GIT_WITNESS_LOG" "$real" > "$LAB_BIN/git"
   chmod +x "$LAB_BIN/git"
+  # Windows: Node (y el arnés) lanza sólo un .exe; un guion sin extensión «no responde a --version». Fuera de Windows no hace nada.
+  node "$HARNESS_LAB_RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB_BIN/git" || { echo "harness_lab_git_witness: sin el lanzador de Windows del git testigo" >&2; return 1; }
   export PATH="$(bash_path "$LAB_BIN"):$PATH"
 }
