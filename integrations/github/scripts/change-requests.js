@@ -225,11 +225,18 @@ async function abrirPedido(args, ctx) {
   }
 }
 
-/** Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. */
+/**
+ * Si la validación de una punta está corriendo: true, false, o null si los controles no se pudieron leer. Una corrida
+ * lanzada a mano no cuenta (`sinRunsViejos`). Las corridas se leen sólo si hay un control en curso: la lista pregunta por
+ * cada pedido abierto. Si no se pueden leer es true, como si ninguna fuera a mano: con null, el freno que la lee no
+ * contaría el pedido. Van sólo los que están en curso: sin ningún rojo, ahí no se saca una vuelta vieja que todavía corre.
+ */
 function corriendo(ctx, repo, sha) {
   if (!sha) return null;
   const c = controles(ctx, repo, sha);
-  return c.problem ? null : c.value.some((x) => x && x.status !== 'completed');
+  if (c.problem) return null;
+  const enCurso = c.value.filter((x) => x && x.status !== 'completed');
+  return enCurso.length > 0 && sinRunsViejos(ctx, repo, enCurso, { sinLasDeMano: true }).length > 0;
 }
 
 /**
