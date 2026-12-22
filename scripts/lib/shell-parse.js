@@ -2693,8 +2693,19 @@ function programaComun(p) {
 /** El nombre de un programa, sin su carpeta (`/usr/bin/env` es `env`). */
 function nombreDePrograma(p) { return String(p || '').replace(/^.*\//, ''); }
 
-/** Una ruta canónica: absoluta, sin `.` ni `..`, y `/private/tmp` como `/tmp` (en macOS son la misma carpeta). */
-function rutaCanonica(nombre, carpeta, home) {
+// una ruta con la unidad de Windows: una letra, dos puntos y una barra (`C:\…`, `C:/…`)
+const UNIDAD_DE_WINDOWS = /^[A-Za-z]:[\\/]/;
+
+/**
+ * Una ruta canónica: absoluta, sin `.` ni `..`, y `/private/tmp` como `/tmp` (en macOS son la misma carpeta).
+ * `plataforma`: con `win32`, una ruta con unidad, o una relativa sobre una carpeta con unidad, sale `C:/a/b` (ver
+ * `rutaConUnidad`); las demás salen como en las otras plataformas.
+ */
+function rutaCanonica(nombre, carpeta, home, plataforma) {
+  if (plataforma === 'win32') {
+    const conUnidad = rutaConUnidad(nombre, carpeta, home);
+    if (conUnidad !== undefined) return conUnidad;
+  }
   let r = String(nombre).replace(/^~(?=\/|$)/, home);
   if (!r.startsWith('/')) {
     if (!carpeta) return null;
@@ -2707,6 +2718,56 @@ function rutaCanonica(nombre, carpeta, home) {
   }
   return `/${partes.join('/')}`.replace(CARPETAS_PRIVADAS, '');
 }
+
+/**
+ * En Windows, la ruta canónica de lo que tiene unidad: `C:/a/b`, con la unidad en mayúscula, barras `/` y sin `.` ni
+ * `..` (un `..` no saca la unidad: `cd ..` desde `C:/` queda en `C:/`). Es una palabra con unidad, o una relativa sobre
+ * una carpeta con unidad (la del evento llega así: `C:\u\repo`). Sobre esa carpeta, `\x` es la raíz de su unidad,
+ * `\\servidor\x` no se sabe (null), y `C:x` se une como cualquier relativa, igual que en las otras plataformas (no puede
+ * existir en el disco). `~` es la casa antes de mirar la unidad.
+ * `undefined`: sale como en las otras plataformas. Es la forma de Git Bash (`/c/…`, `/tmp/…`), una relativa sobre una
+ * carpeta en esa forma, y todo lo que se lee sin carpeta (tras un `cd` que puede no haber corrido): sin carpeta, una
+ * palabra con unidad queda sin ruta y se compara por el nombre, como en las otras plataformas.
+ */
+function rutaConUnidad(nombre, carpeta, home) {
+  if (!carpeta) return undefined;
+  const r = String(nombre).replace(/^~(?=[\\/]|$)/, () => String(home));
+  if (r.startsWith('/')) return undefined;
+  let unidad;
+  let resto;
+  if (UNIDAD_DE_WINDOWS.test(r)) {
+    unidad = r[0];
+    resto = r.slice(2);
+  } else {
+    if (!UNIDAD_DE_WINDOWS.test(String(carpeta))) return undefined;
+    // `\\servidor\x` es una carpeta de otro equipo: no se sabe
+    if (r.startsWith('\\\\')) return null;
+    unidad = String(carpeta)[0];
+    // `\x` es la raíz de la unidad de la carpeta
+    resto = r.startsWith('\\') ? r : `${String(carpeta).slice(2)}/${r}`;
+  }
+  const partes = [];
+  for (const p of resto.split(/[\\/]/)) {
+    if (!p || p === '.') continue;
+    if (p === '..') partes.pop(); else partes.push(p);
+  }
+  return `${unidad.toUpperCase()}:/${partes.join('/')}`;
+}
+
+/** ¿El lugar tiene una ruta con la unidad de Windows? */
+const conUnidad = (x) => !!(x && x.ruta && UNIDAD_DE_WINDOWS.test(String(x.ruta)));
+/**
+ * El lugar para la segunda comparación: sin su ruta con unidad (se compara por el nombre, como cuando la carpeta no se
+ * sabe), y con las barras de Windows del nombre (`sub\l`, `C:\x\c.sh`) pasadas a `/`, para que su último tramo sea el del
+ * archivo. Las barras se pasan en los dos lados.
+ */
+const sinUnidad = (x) => ({ ...x, ruta: conUnidad(x) ? null : x.ruta, nombre: x.nombre == null ? x.nombre : String(x.nombre).replace(/\\/g, '/') });
+/**
+ * En Windows, dos lugares son el mismo con la comparación de siempre, o, si alguno tiene una ruta con unidad, también
+ * con la de siempre sin esa ruta (por el nombre). El mismo archivo se escribe `C:/x/c.sh`, `/c/x/c.sh` o `/tmp/c.sh` (la
+ * temporal, con un nombre corto que no se puede unir): emparejarlos de más sólo frena de más.
+ */
+const conLaUnidadTambien = (igual) => (a, b) => igual(a, b) || ((conUnidad(a) || conUnidad(b)) && igual(sinUnidad(a), sinUnidad(b)));
 
 /**
  * Una palabra cruda como la arma el shell: `{ textos, patron, conocida }`. `textos`: las palabras que salen (una llave
@@ -3328,7 +3389,8 @@ function formasDelCruce(est) {
   // (sin ruta resuelta se comparan los nombres como están escritos, sin sus comillas: `> "$T"` y `< $T` son el mismo)
   // Si a un lado le falta la ruta (detrás de un `cd x;`, que puede fallar, la carpeta no se sabe) se compara el último
   // tramo del nombre: `> l` y `< /tmp/l` son el mismo archivo si el `cd` llegó (del lado seguro)
-  const limpio = (x) => String(x).replace(/['"]/g, '');
+  // (en Windows el disco no distingue mayúsculas: `\\SRV\L` y `\\srv\l` son el mismo, también sin ruta)
+  const limpio = est.plataforma === 'win32' ? (x) => String(x).replace(/['"]/g, '').toLowerCase() : (x) => String(x).replace(/['"]/g, '');
   const ultimo = (x) => limpio(x).replace(/\/+$/, '').split('/').pop();
   const igual = (a, b) => {
     if (a.ruta && b.ruta) return a.ruta.toLowerCase() === b.ruta.toLowerCase();
@@ -3337,8 +3399,9 @@ function formasDelCruce(est) {
     if (!x || !y) return false;
     return limpio(x) === limpio(y) || (!!ultimo(x) && ultimo(x) === ultimo(y));
   };
+  const mismoLugar = est.plataforma === 'win32' ? conLaUnidadTambien(igual) : igual;
   for (const l of est.lecturasDeArchivo) {
-    if (est.escrituras.some((e) => igual(e, l.lugar))) anotarForma(est, 'archivo-intermedio', l.tramo);
+    if (est.escrituras.some((e) => mismoLugar(e, l.lugar))) anotarForma(est, 'archivo-intermedio', l.tramo);
   }
 }
 
@@ -3354,7 +3417,8 @@ function formasDelCruce(est) {
  * diferencias entre lectores) tiene que mirar las DOS: la de siempre no dice que la variable pudo quedar con lo de antes.
  * `secondReader`: sólo para las pruebas, reemplaza la segunda lectura.
  * @param {string} cmd
- * @param {{ cwd?: string|null, home?: string, env?: object, seguirLoEscrito?: boolean, secondReader?: Function }} [opciones]
+ * `plataforma`: la de las rutas (por omisión, la de la máquina); con `win32` las que tienen unidad salen `C:/a/b`.
+ * @param {{ cwd?: string|null, home?: string, env?: object, plataforma?: string, seguirLoEscrito?: boolean, secondReader?: Function }} [opciones]
  */
 function leerComando(cmd, opciones) {
   const today = readOnce(cmd, opciones, false);
@@ -3392,7 +3456,7 @@ function readOnce(cmd, opciones, keepPrior) {
   if (cwd && env.PWD === undefined) env.PWD = cwd;
   if (env.HOME === undefined) env.HOME = home;
   const est = {
-    home, carpeta: cwd, carpetaSiSale: cwd, paso: 0, ctx: { vars: {}, arrays: {}, env, home, budget: new ExpansionBudget(), keepPrior },
+    home, carpeta: cwd, carpetaSiSale: cwd, plataforma: opciones.plataforma || process.platform, paso: 0, ctx: { vars: {}, arrays: {}, env, home, budget: new ExpansionBudget(), keepPrior },
     comandos: [], textos: [], escrituras: [], corridos: [], copias: [], dudas: [], etapasPorTuberia: [],
     yaCorrio: new Set(),                                  // textos que algo corrió como comandos: no son texto
     // un CDPATH puesto en cualquier lado del texto: un `cd x` relativo puede ir a otra carpeta (del lado seguro)
@@ -4093,7 +4157,7 @@ function correr(nombreCrudo, como, porShell, est, yaLeido) {
  */
 function lugarDe(texto, est, crudo = null) {
   if (texto === null || texto === undefined || texto === '') return { ruta: null, nombre: null, patron: null, crudo };
-  return { ruta: rutaCanonica(texto, est.carpeta, est.home), nombre: texto, patron: null, crudo };
+  return { ruta: rutaCanonica(texto, est.carpeta, est.home, est.plataforma), nombre: texto, patron: null, crudo };
 }
 
 /** La palabra `n` como está escrita (`crudas` van al lado de las palabras), sin los `largo` primeros caracteres. */
@@ -4508,11 +4572,11 @@ function clasificar(palabras00, crudas0, ctx) {
     // la carpeta si el cd sale (y los de antes salieron), adentro de un grupo también
     if (prog === 'popd' || destino === null || w.slice(1).includes('-')) est.carpetaSiSale = null;
     else if (destino === undefined) est.carpetaSiSale = est.home;
-    else est.carpetaSiSale = rutaCanonica(destino, est.carpetaSiSale, est.home);
+    else est.carpetaSiSale = rutaCanonica(destino, est.carpetaSiSale, est.home, est.plataforma);
     let nueva;
     if (ctx.hayGrupo || prog === 'popd' || destino === null || w.slice(1).includes('-')) nueva = null;
     else if (destino === undefined) nueva = est.home;
-    else nueva = rutaCanonica(destino, est.carpeta, est.home);
+    else nueva = rutaCanonica(destino, est.carpeta, est.home, est.plataforma);
     // un `cd` puede fallar: con `&&` lo que sigue corre en la nueva; con `||`, lo que sigue corre sólo si falló (en la de
     // antes) y después queda dudosa, salvo que eso sea un `exit` o un `return`; con `;` o al final de un renglón, dudosa.
     // Con `&&`, la nueva vale mientras siga la cadena de `&&`: tras un `;`, un salto, un `||` o un `&`, lo que sigue corre
@@ -5276,6 +5340,7 @@ function cruzarLoEscrito(est) {
     if (a.patron && !b.ruta && !b.patron && nb && /[^*?]/.test(ultimo(a.patron))) return calza(ultimo(a.patron), nb, false);
     return !!(na && nb && igual(na, nb) && !a.patron && !b.patron);
   };
+  const mismoLugar = est.plataforma === 'win32' ? conLaUnidadTambien(mismo) : mismo;
   // `mismo` mira sólo la ruta, el nombre y el patrón de cada lado. Lo corrido que se repite (el mismo programa en cada
   // renglón de un guion grande) se compara una vez con cada escritura: se guarda hasta dónde se miró la lista de lo
   // escrito, que sólo crece, y lo que calzó, en el orden de la lista (T-1559)
@@ -5291,7 +5356,7 @@ function cruzarLoEscrito(est) {
       if (x.clave === undefined) x.clave = claveDe(x);
       const par = `${x.clave}\u0000${clave}`;
       let calzan = paresVistos.get(par);
-      if (calzan === undefined) { calzan = mismo(x, c); paresVistos.set(par, calzan); }
+      if (calzan === undefined) { calzan = mismoLugar(x, c); paresVistos.set(par, calzan); }
       if (calzan) m.calzan.push(x);
     }
     return m.calzan;
@@ -5301,14 +5366,14 @@ function cruzarLoEscrito(est) {
     if (ev.tipo === 'escribe') escritos.push({ ruta: ev.e.ruta, nombre: ev.e.nombre, patron: ev.e.patron, escritura: ev.e });
     else if (ev.tipo === 'copia') {
       for (const d of ev.c.desde) {
-        const previo = escritos.find((x) => mismo(x, d));
+        const previo = escritos.find((x) => mismoLugar(x, d));
         if (!previo) continue;
         const hacia = [];
         const nombre = base(d);
         if (ev.c.esCarpeta !== true) hacia.push(ev.c.hasta);
         if (ev.c.esCarpeta !== false && nombre && ev.c.hasta.nombre) {
           const n = `${String(ev.c.hasta.nombre).replace(/\/+$/, '')}/${nombre}`;
-          hacia.push({ ruta: rutaCanonica(n, null, est.home) || (ev.c.hasta.ruta ? `${ev.c.hasta.ruta}/${nombre}` : null), nombre: n, patron: null });
+          hacia.push({ ruta: rutaCanonica(n, null, est.home, est.plataforma) || (ev.c.hasta.ruta ? `${ev.c.hasta.ruta}/${nombre}` : null), nombre: n, patron: null });
         }
         for (const h of hacia) escritos.push({ ruta: h.ruta, nombre: h.nombre, patron: h.patron, escritura: previo.escritura });
       }

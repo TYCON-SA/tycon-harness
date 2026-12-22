@@ -230,7 +230,9 @@ encolar(){
 # escriben `fecha: "AAAA-MM-DD"`, y como `"` (0x22) ordena por debajo de cualquier dígito,
 # `[[ "$CREADO" < "$DESDE" ]]` no podía ser verdadero nunca — o sea que CUALQUIER pull request
 # abandonado de la rama se adoptaba como rechazo, sin importar de qué vida fuera.
-escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '"'; }
+# Sin el «\r» de una ficha con fin de renglón de Windows: `43:closed\r` no es `43:closed`. Por lo mismo, los `grep` que
+# terminan en `$` aceptan `[[:space:]]*` antes del final (`veredicto: pendiente\r` es pendiente)
+escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '"\r'; }
 
 # ── La rama de un pedido, sin mover el checkout ────────────────────────────────────────────────
 # Imprime el commit de la rama: el árbol de <base> con la ficha movida de `pending/` a `promoted/` y su
@@ -811,7 +813,7 @@ if [ -z "$SIN_GUARDAR" ] && [ -n "$S_COLA" ] && [ -d "$COLA/decisions" ]; then
     fi
     DA="$COLA/decisions/$D_ID.json"; F="$COLA/pending/$D_ID.yaml"
     # la ficha ya se decidió por otro camino (o se resolvió sola): no hay nada que aplicar ni dónde anotarlo
-    if [ ! -f "$F" ] || ! grep -qE '^veredicto:[ \t]*"?pendiente"?[ \t]*(#.*)?$' "$F" || grep -q '^rechazado:' "$F"; then
+    if [ ! -f "$F" ] || ! grep -qE '^veredicto:[ \t]*"?pendiente"?[[:space:]]*(#.*)?$' "$F" || grep -q '^rechazado:' "$F"; then
       rm -f "$DA"; S_TOCO=1; aviso "$D_ID: la decisión del sitio llegó cuando la ficha ya no estaba pendiente de decidir: no se aplica"; continue
     fi
     ficha_valida "$F" || continue
@@ -884,7 +886,7 @@ for F in "$COLA"/pending/*.yaml; do
   # propósito y que su propio caso 21 verifica— quedaría fuera de TODO el manejo de pull requests, en
   # silencio: no se le abriría uno, no se le adoptaría, no se le anotaría el rechazo, y terminaría
   # archivada como «ignorado». Dos criterios distintos de «viva» en el mismo sistema se separan solos.
-  grep -qE '^veredicto:[ \t]*"?pendiente"?[ \t]*(#.*)?$' "$F" || continue
+  grep -qE '^veredicto:[ \t]*"?pendiente"?[[:space:]]*(#.*)?$' "$F" || continue
   ID=$(basename "$F" .yaml)
   # la que se rechazó recién en el sitio ya está decidida: su motivo lo escribió la noche y `motivo_de` no lo leería
   case "$S_RECHAZADAS" in *" $ID "*) continue ;; esac
@@ -1001,7 +1003,7 @@ for F in "$COLA"/pending/*.yaml; do
     abandoned)
       if grep -q '^rechazado:' "$F"; then
         echo "$ID: ya estaba anotado el rechazo del ${NR}$PR"
-        alinear_issues "$F" "$PR" closed "$(sed -n 's/^motivo_rechazo:[ \t]*//p' "$F" | head -1 | sed -e 's/^"//' -e 's/"$//')"
+        alinear_issues "$F" "$PR" closed "$(sed -n 's/^motivo_rechazo:[ \t]*//p' "$F" | head -1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//')"
       elif ! HILOS=$(hilos_de "$PR"); then
         # "No pude leer el motivo" NO es "sin motivo escrito": no se anota nada y mañana se reintenta.
         fallo "$ID: no se pudo leer los comentarios del ${NR}$PR — $(cat "$ERR")"
@@ -1043,7 +1045,7 @@ for F in "$COLA"/archived/*.yaml "$COLA"/promoted/*.yaml; do
   # request viejo de la noche ya no tiene nada que decidir.
   case "$F" in
     */promoted/*) grep -q '^resuelto:' "$F" \
-      || { [ -n "$SITIO_DECIDE" ] && grep -qE '^veredicto:[ \t]*"?util"?[ \t]*$' "$F"; } || continue ;;
+      || { [ -n "$SITIO_DECIDE" ] && grep -qE '^veredicto:[ \t]*"?util"?[[:space:]]*$' "$F"; } || continue ;;
   esac
   PR=$(escalar "$F" pr)
   if [ -z "$PR" ]; then echo "$ID: cerrada sin pr: — no sé qué PR cerrar"; continue; fi

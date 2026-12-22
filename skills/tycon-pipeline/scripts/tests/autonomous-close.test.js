@@ -19,6 +19,7 @@ const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const sl = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
 const { APPROVERS } = require(path.join(RAIZ, 'scripts', 'lib', 'approver.js'));
+const { slashPath } = require(path.join(SCRIPTS, 'lib', 'path-resolver.js'));
 
 const CRITERIO = 'el aviso queda en el servicio externo';
 const RAZON = 'el servicio externo no tiene ambiente de prueba';
@@ -88,7 +89,9 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
   assert.match(reason, /lista de firmas de la persona/);
   const cmd = (/`([^`]*runtime-waiver[^`]*)`/.exec(reason) || [])[1];
   assert.ok(cmd, `la pista trae el comando: ${reason}`);
-  assert.ok(cmd.includes(E.story), 'con la historia de la corrida');
+  // la pista escribe la ruta con `/` (en Windows, el bash de Git se come las `\` sin comillas)
+  const historia = slashPath(E.story);
+  assert.ok(cmd.includes(historia), `con la historia de la corrida: ${cmd}`);
   // el agente lo corre como dice la pista, en una pestaña donde la ventana de permiso no llega a nadie
   const ahora = Date.now();
   const evento = { session_id: 's-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'bypassPermissions', cwd: E.repo };
@@ -106,7 +109,7 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
   const filas = JSON.parse(fs.readFileSync(sl.archivo(E.home), 'utf8'));
   const fila = filas.find((f) => f.firma === 'runtime-waiver');
   assert.ok(fila, `hay renglón: ${JSON.stringify(filas)}`);
-  assert.ok(String(fila.comando).includes(E.story));
+  assert.ok(String(fila.comando).includes(historia));
   const sig = sl.siguiente({ casa: E.home, env: {}, ahora, arbol: [], sesion: 's-a' });
   assert.strictEqual(sig.tipo, 'firma', JSON.stringify(sig));
   assert.match(JSON.stringify(sig), new RegExp(CRITERIO));

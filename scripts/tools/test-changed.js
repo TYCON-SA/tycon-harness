@@ -327,24 +327,17 @@ function portablesToRun({ planText, suites, scriptsDir, skillsDir }) {
  * el tope no deja afuera. La lista de suites y sus pesos (`LANE_NO_NAMES`) no eligen por nombre: sumarles un renglón no
  * cambia lo que leen las suites que los nombran.
  */
-function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, isDir = exists, tocadas = null }) {
+function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, isDir = exists, tocadas = null, coversLaunches = require('../ci/suites-for-change.js').coversTouchedLaunches }) {
   const porRuta = new Map([].concat(suites.diarias || [], suites.semanales || []).filter((e) => e && typeof e.ruta === 'string').map((e) => [e.ruta, e]));
   const tocados = new Set(files);
   const nombrables = files.filter((f) => !LANE_NO_NAMES.test(f));
   const rel = (abs) => path.relative(repo, abs).split(path.sep).join('/');
   const out = [];
   const carpetas = new Map();
-  // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293)
-  let lanzan = null;
-  const tocaLanzamientos = () => {
-    if (lanzan === null) {
-      lanzan = files.some((f) => {
-        if (!/\.(c|m)?js$/.test(f)) return false;
-        try { return /child_process/.test(read(path.resolve(repo, f))); } catch (_) { return false; }
-      });
-    }
-    return lanzan;
-  };
+  // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293),
+  // con la regla del selector de la CI (`coversTouchedLaunches`), la misma para los dos
+  const lanzamientos = {};
+  const cubreLanzamientos = (texto) => coversLaunches(texto, files, (f) => read(path.resolve(repo, f)), lanzamientos);
   // los ayudantes de las pruebas (tests/lib/): uno que lee una familia de archivos lo declara con `lane-covers:`, y la
   // suite que lo carga cubre lo mismo (marker-source.js lee todas las partes de marker.js, T-1436)
   const ayudantes = [path.join(dirs.skillsDir, 'tycon-pipeline', 'scripts', 'tests', 'lib'), path.join(dirs.scriptsDir, 'tests', 'lib')];
@@ -378,7 +371,7 @@ function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists,
       try { texto = read(a); } catch (_) { texto = null; }
       const cubre = texto === null ? [] : [...laneCovers(texto), ...deAyudantes(texto)];
       if (texto === null || files.some((f) => (nombrables.includes(f) && names(texto, f, { rel: rel(a), ambiguous })) || cubre.some((re) => re.test(f)))) { nombra = true; break; }
-      if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
+      if (cubreLanzamientos(texto)) { nombra = true; break; }
       // la que lee una carpeta entera sin nombrar cada archivo (pieces-cards con guides/pieces/, T-1831)
       if (readsFolder && readsFolder({ text: texto, rel: rel(a), code: [], docs, cache: carpetas, isDir: (d) => isDir(path.resolve(repo, d)) })) { nombra = true; break; }
     }
@@ -401,13 +394,6 @@ function laneCovers(texto) {
   }
   return out;
 }
-
-/**
- * La suite que revisa todos los lanzamientos de procesos del arnés (la ventana oculta en Windows) lo declara con un renglón
- * `lane-covers-launches` en un comentario: el camino corto la elige si un archivo de código tocado carga `child_process`.
- * Sin esto, un lanzamiento nuevo sin la opción salía recién en la CI (T-1293).
- */
-const LANE_COVERS_LAUNCHES = /lane-covers-launches\b/;
 
 /** Lo tocado que cambia cómo corren las portables en la CI: con eso, la CI corre todas. */
 function touchesRunner(files) {
@@ -993,6 +979,7 @@ function realDeps(repo, env) {
       const run = laneSuites({
         rutas, files: codeFiles, docs: docFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
         readsFolder: typeof sel.readsTouchedFolder === 'function' ? sel.readsTouchedFolder : null,
+        ...(typeof sel.coversTouchedLaunches === 'function' ? { coversLaunches: sel.coversTouchedLaunches } : {}),
         isDir: (abs) => { try { return fs.statSync(abs).isDirectory(); } catch (_) { return false; } },
         dirs: { scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') },
         read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), tocadas: propias,
