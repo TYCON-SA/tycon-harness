@@ -14,6 +14,8 @@ const https = require('https');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const { windowsShim } = require('./lib/fake-tool.js');
+const { slashPath } = require('./lib/path-forms.js');
 const SOURCES = path.join(ROOT, 'scripts', 'nightly', 'sources.js');
 const PLATFORM = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js');
 const CLONE_SH = path.join(ROOT, 'pipelines', 'operations', 'github', 'clone-repos.sh');
@@ -308,15 +310,17 @@ test('T7 Noche_SinFuentes_IgualQueHoy @story-1.6 @ac-5', async () => {
  * valía mientras se escribía esa historia, y después frenaba cualquier cambio a los nocturnos de GitHub. Cambiar
  * una comprobación (sacar un renglón y poner otro) no la debilita; sacarla sin poner otra, sí. Tampoco cuenta como
  * agregada una comprobación comentada ni una que no puede fallar (`assert.ok(true)`), y saltear una prueba
- * (`skip`, `todo`) la debilita. Límite: juntar dos comprobaciones en un bucle baja la cuenta y frena; ese cambio
- * se hace aparte de esta guarda.
+ * (`skip`, `todo`) la debilita. En la prueba de bash, un caso es un renglón `caso "…"` y una comprobación uno
+ * `si "…"`, y la vacía es la comentada (`#`) o la que no puede fallar (`si "…" true`). Límite: juntar dos
+ * comprobaciones en un bucle baja la cuenta y frena; ese cambio se hace aparte de esta guarda.
  */
 function debilitaLasPruebas(diff) {
   const renglones = diff.split('\n').filter((l) => /^[+-](?![+-])/.test(l));
-  const vacia = (l) => /^[+-]\s*\/\//.test(l) || /\bassert(\.ok)?\(\s*(true|1|!0)\s*[,)]/.test(l);
+  const vacia = (l) => /^[+-]\s*(\/\/|#)/.test(l) || /\bassert(\.ok)?\(\s*(true|1|!0)\s*[,)]/.test(l)
+    || /^[+-]\s*si\s+("[^"]*"|'[^']*')\s+(true|:)\s*$/.test(l);
   const cuenta = (signo, re) => renglones.filter((l) => l.startsWith(signo) && re.test(l) && !(signo === '+' && vacia(l))).length;
   const motivos = [];
-  for (const [que, re] of [['pruebas', /\btest\(/], ['comprobaciones', /\bassert(\.|\()/]]) {
+  for (const [que, re] of [['pruebas', /\btest\(|^[+-]\s*caso\s/], ['comprobaciones', /\bassert(\.|\()|^[+-]\s*si\s/]]) {
     const fuera = cuenta('-', re); const dentro = cuenta('+', re);
     if (fuera > dentro) motivos.push(`saca ${fuera} renglón(es) con ${que} y agrega ${dentro}`);
   }
@@ -336,14 +340,23 @@ test('T8b Github_LaGuardaFrenaSoloLoQueDebilita (A422)', () => {
   assert.strictEqual(debilitaLasPruebas("-  assert.match(a, /x/);\n+  assert.ok(true);").length, 1, 'cambiarla por una que no puede fallar');
   assert.ok(debilitaLasPruebas("-test('T3 x', () => {\n+test.skip('T3 x', () => {").some((m) => /saltea/.test(m)), 'saltear una prueba');
   assert.strictEqual(debilitaLasPruebas("+test('T3 x', { skip: true }, () => {").length, 1, 'saltearla con la opción');
+  // la de bash: cambiar la preparación o una comprobación, o agregar, vale; sacar, comentar o vaciar una, no
+  assert.deepStrictEqual(debilitaLasPruebas('-  git -C "$J" archive\n+  git -C "$J" -c core.autocrlf=false archive'), [], 'bash: la preparación');
+  assert.deepStrictEqual(debilitaLasPruebas('-  si "sale 0" [ "$RC" = 0 ]\n+  si "sale 0" [ "$RC" -eq 0 ]\n+  caso "T9 nuevo" "@x"\n+  si "y" igual a a'), [], 'bash: cambiar y agregar');
+  assert.strictEqual(debilitaLasPruebas('-  si "sale 0" [ "$RC" = 0 ]').length, 1, 'bash: sacar una comprobación');
+  assert.strictEqual(debilitaLasPruebas('-  caso "T4 x" "@ac-5"').length, 1, 'bash: sacar un caso');
+  assert.strictEqual(debilitaLasPruebas('-  si "sale 0" [ "$RC" = 0 ]\n+  # si "sale 0" [ "$RC" = 0 ]').length, 1, 'bash: comentarla');
+  assert.strictEqual(debilitaLasPruebas('-  si "sale 0" [ "$RC" = 0 ]\n+  si "sale 0" true').length, 1, 'bash: una que no puede fallar');
 });
 
 test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
-  const a = spawnSync(process.execPath, ['--test', path.join(ROOT, 'scripts', 'tests', 'operations-github-workflows.test.js')], { encoding: 'utf8', cwd: ROOT });
-  assert.strictEqual(a.status, 0, a.stdout.slice(-3000));
-  const b = spawnSync('bash', [path.join(ROOT, 'scripts', 'tests', 'open-pr-per-finding-github.test.sh')], { encoding: 'utf8', cwd: ROOT });
-  assert.strictEqual(b.status, 0, (b.stdout + b.stderr).slice(-3000));
-  // sin debilitarlas respecto de main (debilitaLasPruebas), y la prueba de bash sin cambios
+  // que pasen lo miden sus propias suites (operations-github-workflows.test.js y open-pr-per-finding-github.test.sh, las
+  // dos en suites.json): correrlas otra vez acá llevaba la suite más allá de su tope en Windows. Acá queda lo que ellas no
+  // miden: que no queden más débiles que en main
+  for (const ruta of ['tests/operations-github-workflows.test.js', 'tests/open-pr-per-finding-github.test.sh']) {
+    assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8').includes(`"ruta": "${ruta}"`), `${ruta} corre en su propia suite`);
+  }
+  // sin debilitarlas respecto de main (debilitaLasPruebas, la misma regla para la de JS y la de bash)
   const base = baseDelDiff();
   // sin base, o con la base en la punta, la comparación con main no se hizo: no medido, nunca verde
   const sinMedir = motivoSinMedir();
@@ -352,7 +365,6 @@ test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
     const d = spawnSync('git', ['diff', '-U0', base, '--', 'scripts/tests/operations-github-workflows.test.js', 'scripts/tests/open-pr-per-finding-github.test.sh'], { cwd: ROOT, encoding: 'utf8' });
     assert.strictEqual(d.status, 0, d.stderr);
     assert.deepStrictEqual(debilitaLasPruebas(d.stdout), [], `las pruebas de GitHub quedan más débiles que en main:\n${d.stdout.slice(0, 3000)}`);
-    assert.ok(!d.stdout.includes('open-pr-per-finding-github.test.sh'), 'la prueba de bash no cambia');
   }
 });
 
@@ -1189,7 +1201,9 @@ function gitEspia() {
   const bin = tmp('espia-');
   const log = path.join(bin, 'argv.log');
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "ARGV $*" >> '${log}'\ni=0; while [ "$i" -lt "\${GIT_CONFIG_COUNT:-0}" ]; do eval "printf 'KEY %s\\\\n' \\"\\$GIT_CONFIG_KEY_$i\\"" >> '${log}'; i=$((i+1)); done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  // en Windows node no corre un guion sin extensión (windowsShim le pone su .exe al lado), y el sh lee la ruta con «/»
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "ARGV $*" >> '${slashPath(log)}'\ni=0; while [ "$i" -lt "\${GIT_CONFIG_COUNT:-0}" ]; do eval "printf 'KEY %s\\\\n' \\"\\$GIT_CONFIG_KEY_$i\\"" >> '${slashPath(log)}'; i=$((i+1)); done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  windowsShim(path.join(bin, 'git'));
   return { bin, leer: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''), limpiar: () => fs.rmSync(log, { force: true }) };
 }
 

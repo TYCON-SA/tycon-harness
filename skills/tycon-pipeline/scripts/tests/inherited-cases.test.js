@@ -226,6 +226,8 @@ test('@story-8.329 @ac-7 T9 InheritedCases_BaseCouldNotRun_NotMeasured', () => {
   // el npx de la base sale sin dejar el reporte
   const bin = tmp('hc-bin-');
   fs.writeFileSync(path.join(bin, 'npx'), '#!/usr/bin/env bash\necho "Cannot find module jest-environment-jsdom" >&2\nexit 1\n'); fs.chmodSync(path.join(bin, 'npx'), 0o755);
+  // en Windows, con su .exe al lado: sin él la búsqueda de Windows lo saltea y corre el npx de verdad
+  windowsShim(path.join(bin, 'npx'));
   const r = resultados({ 'jest.json': jestJson([{ file: path.join(d, 'a.test.js'), casos: [{ name: 'uno', status: 'failed' }] }]) });
   const { exit, resultado } = conPath(bin, () => H.apply(d, r, { runner: 'jest' }));
   assert.equal(exit, 1);
@@ -495,4 +497,80 @@ test('@story-8.329 @ac-7 T22 InheritedCases_FailureOutsideTests_And_RepeatedKeys
   out = H.apply(d, rep, { runner: 'jest', medir: baseFalsa([{ key: 'js:a.test.js::uno', failed: true }]) });
   assert.equal(out.exit, 1);
   assert.match(out.resultado.blocking[0].detail, /más de una prueba con este nombre/);
+});
+
+test('@story-8.329 @ac-3 T23 InheritedCases_WindowsNpx_PathFirstThenNextToNode', () => {
+  const W = path.win32;
+  const NODE = 'D:\\nodes\\v24\\node.exe';
+  const NPM_DE_NODE = W.join('D:\\nodes\\v24', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const CMD = 'C:\\Program Files\\nodejs\\npx.cmd';
+  const NPM_DEL_PATH = W.join('C:\\Program Files\\nodejs', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const con = (hallado, existen) => H.npxDeWindows({ PATH: 'x' }, {
+    lookup: (nombre, ctx) => { assert.equal(nombre, 'npx'); assert.equal(typeof ctx.exists, 'function'); return { exe: null, script: null, shim: null, ...hallado }; },
+    exists: (p) => existen.includes(p), execPath: NODE,
+  });
+  // el npx.cmd del PATH, aunque el node que corre no traiga npm: su guion de npm, con este node
+  assert.deepEqual(con({ script: CMD }, [NPM_DEL_PATH]), { cmd: NODE, pre: [NPM_DEL_PATH] });
+  // los dos: gana el del PATH
+  assert.deepEqual(con({ script: CMD }, [NPM_DEL_PATH, NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DEL_PATH] });
+  // un npx.cmd sin su guion al lado: el de junto a node
+  assert.deepEqual(con({ script: CMD }, [NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DE_NODE] });
+  // sin npx en el PATH: el de junto a node, como antes
+  assert.deepEqual(con({}, [NPM_DE_NODE]), { cmd: NODE, pre: [NPM_DE_NODE] });
+  // un npx.exe del PATH se lanza tal cual
+  assert.deepEqual(con({ exe: 'C:\\volta\\npx.exe' }, []), { cmd: 'C:\\volta\\npx.exe', pre: [] });
+  // ninguno: el motivo nombra las dos rutas que miró
+  const nada = con({ script: CMD }, []);
+  assert.ok(nada.motivo && nada.motivo.includes(NPM_DEL_PATH) && nada.motivo.includes(NPM_DE_NODE), JSON.stringify(nada));
+  assert.ok(con({}, []).motivo.includes(NPM_DE_NODE));
+});
+
+test('@story-8.329 @ac-5 T25 InheritedCases_GenericCommand_WindowsPathsWithSlashes', () => {
+  const gen = { scoped: 'herramienta {files} --junit={results}/junit.xml', commandWithoutCoverage: 'herramienta --junit={results}/junit.xml', tool: 'h' };
+  // las rutas nunca van dentro del comando: los archivos como argumentos («"$@"») y la carpeta por el entorno
+  const w = H.comandoGenerico(gen, ['pruebas\\x.prueba', "o'tra.prueba"], 'D:\\a\\_temp\\tycon-base-res-1', 'win32');
+  assert.equal(w.cmd, 'herramienta "$@" --junit="$BASE_RESULTS_DIR"/junit.xml');
+  // en Windows, con «/», que el bash de Git y la herramienta leen igual
+  assert.deepEqual(w.args, ['pruebas/x.prueba', "o'tra.prueba"]);
+  assert.deepEqual(w.env, { BASE_RESULTS_DIR: 'D:/a/_temp/tycon-base-res-1' });
+  // la carpeta citada por la plantilla: entre dobles, la variable sin comillas de más; entre simples, se cierran y se abren
+  const dobles = H.comandoGenerico({ commandWithoutCoverage: 'h "--ResultsDirectory:{results}"' }, [], 'C:\\Users\\RUNNER~1\\Ana Paz\\r', 'win32');
+  assert.equal(dobles.cmd, 'h "--ResultsDirectory:${BASE_RESULTS_DIR}"');
+  assert.deepEqual(dobles.env, { BASE_RESULTS_DIR: 'C:/Users/RUNNER~1/Ana Paz/r' });
+  const simples = H.comandoGenerico({ command: "printf 'dir = \"{results}/n\"' > {results}/c.toml" }, [], '/lab/res', 'linux');
+  assert.equal(simples.cmd, "printf 'dir = \"'\"$BASE_RESULTS_DIR\"'/n\"' > \"$BASE_RESULTS_DIR\"/c.toml");
+  // fuera de Windows, las rutas tal cual
+  const l = H.comandoGenerico(gen, ['pruebas/x.prueba'], '/lab/res', 'linux');
+  assert.deepEqual([l.args, l.env], [['pruebas/x.prueba'], { BASE_RESULTS_DIR: '/lab/res' }]);
+  // sin `scoped`, o con {files} entre comillas: el comando entero, sin archivos
+  const entero = H.comandoGenerico({ ...gen, scoped: undefined }, ['a'], '/lab/res', 'darwin');
+  assert.deepEqual([entero.cmd, entero.args], ['herramienta --junit="$BASE_RESULTS_DIR"/junit.xml', []]);
+  assert.deepEqual(H.comandoGenerico({ ...gen, scoped: "herramienta '{files}'" }, ['a'], '/lab/res', 'linux').args, []);
+  assert.deepEqual(H.comandoGenerico({}, [], '/lab/res', 'linux'), { motivo: 'no tiene comando para correr en la base' });
+});
+
+test('@story-8.329 @ac-5 T26 InheritedCases_GenericCommand_PathsWithSpaceAndSemicolonStayPaths', () => {
+  // una carpeta y archivos con espacio, «;» y «$(…)»: bash los recibe como datos, nunca como comandos
+  const raiz = tmp('hc-raro-');
+  const res = path.join(raiz, 'res a;b $(echo X)');
+  fs.mkdirSync(res);
+  const archivos = ['uno dos.prueba', 'x;touch INYECTADO.prueba', '$(touch INYECTADO2).prueba'];
+  const gen = { scoped: "printf '%s\\n' {files} > {results}/lista.txt && printf 'dir = \"{results}\"' > {results}/conf.txt" };
+  const c = H.comandoGenerico(gen, archivos, res);
+  const lanzar = process.platform === 'win32' ? require('../lib/portable-tools.js').spawnTool : spawnSync;
+  const r = lanzar('bash', ['-c', c.cmd, 'bash', ...c.args], { cwd: raiz, env: { ...process.env, ...c.env }, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+  assert.equal(r.status, 0, `${r.stderr || ''}${r.error || ''}`);
+  assert.deepEqual(fs.readFileSync(path.join(res, 'lista.txt'), 'utf8').trim().split('\n'), archivos);
+  const barras = process.platform === 'win32' ? res.replace(/\\/g, '/') : res;
+  assert.equal(fs.readFileSync(path.join(res, 'conf.txt'), 'utf8'), `dir = "${barras}"`);
+  assert.deepEqual(fs.readdirSync(raiz).sort(), ['res a;b $(echo X)'], 'algo de las rutas corrió como comando');
+});
+
+test('@story-8.329 @ac-3 T24 InheritedCases_WindowsNpx_RealLookupReadsThePath', () => {
+  // la búsqueda de verdad (windowsLookup) con un PATH de Windows: halla el npx.cmd del PATH y su guion
+  const CMD_DIR = 'C:\\tools\\nodejs';
+  const GUION = path.win32.join(CMD_DIR, 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  const existen = new Set([path.win32.join(CMD_DIR, 'npx.cmd'), GUION]);
+  const r = H.npxDeWindows({ Path: `C:\\otra;${CMD_DIR}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, { exists: (p) => existen.has(p), execPath: 'D:\\n\\node.exe' });
+  assert.deepEqual(r, { cmd: 'D:\\n\\node.exe', pre: [GUION] });
 });

@@ -106,6 +106,8 @@ const MAX_CASES = 40;
 const MAX_CASE_CONTEXT = 6;
 const MAX_LINE = 300;
 const WRAPPER = path.join(__dirname, 'coverage-wrapper.js');
+// El pedido de la pieza que hace que USERPROFILE siga a HOME, como lo escribe `seguirLaCasa` (scripts/lib/lab-home.js).
+const HOME_FOLLOW = /(?<!\S)--require "[^"]*\/suite-home-follow\.js"(?!\S)/g;
 // Desde cuántas suites por correr se pide el turno de la máquina: dos portones grandes a la vez la saturan, y uno mediano
 // corre cerca de cien. Es el único lugar donde se fija.
 const TURN_FROM_SUITES = 100;
@@ -1190,6 +1192,13 @@ function main(argv, env = process.env) {
     }
     const [ej, args, env1] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p, !!home));
     const childEnv = LAB.entornoDeSuite(env1, tmp);
+    // El envoltorio no carga la pieza que sigue a HOME: el medidor la contaría en toda suite, aunque no corra Node. Se le
+    // pasan aparte las opciones enteras, y él se las pone a la suite.
+    const options = childEnv.NODE_OPTIONS || '';
+    if (covDir && options.search(HOME_FOLLOW) !== -1) {
+      childEnv.NODE_OPTIONS = options.replace(HOME_FOLLOW, '').trim();
+      args.push(options);
+    }
     const t0 = Date.now();
     // detached = grupo de proceso propio: al cortar se mata el grupo entero (la suite y sus hijos).
     const c = spawn(ej, args, { windowsHide: true, cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
