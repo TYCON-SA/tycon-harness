@@ -123,7 +123,7 @@ function selftest() {
   const declarado = {
     hook: 'declarado', script: honesto.script, controles: [control2], event: 'Stop', __file: 'self',
     cases: [{ id: 'la-evidencia-la-produce-un-control-declarado', type: 'must-run',
-      setup: [`node ${control2}`], stdin: {},
+      setup: [`node "${control2}"`], stdin: {},
       expect: { file_contains: [{ path: '${FIXTURE}/salida.txt', re: 'hecho' }] } }],
   };
   // Y el espejo: el MISMO programa en el setup, sin declararlo, sigue siendo vacuo. Declarar es lo
