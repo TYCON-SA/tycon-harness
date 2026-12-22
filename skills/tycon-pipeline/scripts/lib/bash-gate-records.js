@@ -35,7 +35,7 @@ const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
-const { carpetasDelGit, gitSinRepoEn, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
+const { carpetasDelGit, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const EW = require('./bash-gate-editor-words.js');
@@ -897,6 +897,16 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   };
   // cada palabra y cada carpeta una vez: con muchos `cd` se repiten, y cada par es una consulta al disco (T-1130)
   const lugares = [...new Set(bases)];
+  // una ruta que nombra sólo un git (`git checkout otra -- .`, `git restore x`, `git rm x`) no se mira en una carpeta
+  // donde ese git no escribe nada: la que no está en ningún repo, si el comando puede correr en otra que sí lo es
+  // (T-1887, la misma regla que T-1752: gitSinRepoEn). Con un `-C`, o si la ruta la nombra también otra cosa, se mira
+  // en todas como siempre
+  const sinRepoParaGit = (raw, base) => {
+    const deGitSolo = destinosB.filter((d) => d.raw === raw);
+    if (!deGitSolo.length || deGitSolo.some((d) => !d.tramo || d.base)) return false;
+    if (crudos.filter((x) => x === raw).length !== deGitSolo.length) return false;
+    return deGitSolo.every((d) => gitSinRepoEn(base, lugares, cmd, repoDeOtroLadoEn(d.tramo), d.tramo));
+  };
   for (const raw of new Set(crudos)) for (const valor of valoresDe(raw)) {
     // una palabra que no nombra un archivo no es un destino: el `))` que cierra una cuenta queda vacío sin sus
     // paréntesis, y la `/` suelta de un guion (`'s/^a /b /'`) no es la raíz que el editor escribe; la raíz que se
@@ -909,6 +919,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       else sedsDe.set(abs, [...(sedsDe.get(abs) || []), ...seds.filter((x) => x.archivo === raw)]);
     };
     for (const base of lugares) {
+      if (sinRepoParaGit(raw, base)) continue;
       // el comodín de un `sed` que nombra sus archivos cuenta sólo por lo que expande: recortado, puede dejar una
       // historia afuera
       const aviso = {};

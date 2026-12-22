@@ -762,12 +762,13 @@ test('CambioAUnControl_SiguePidiendoLaFirmaDeControl (T14)', (t) => {
 
 /** El carril de un camino rápido, firmado como lo deja `marker.js adhoc set`: la declaración con la hora de su firma y
  *  el renglón `adhoc-lane-signed` de esa hora en gates.log. Sin `firmado`, la declaración sola (no abre nada). */
-function carril(h, { files = [], firmado = true, lastTouch, sid = SID, maxFiles = 5, bases, rutas, riesgoAlto } = {}) {
+function carril(h, { files = [], firmado = true, lastTouch, sid = SID, maxFiles = 5, bases, rutas, riesgoAlto, via } = {}) {
   const ahora = new Date().toISOString();
   fs.mkdirSync(path.join(estado(h), 'adhoc'), { recursive: true });
   fs.writeFileSync(path.join(estado(h), 'adhoc', `${sid}.json`), JSON.stringify({
     reason: 'el combo muestra el nombre completo', maxFiles, files, declaredAt: lastTouch || ahora, lastTouch: lastTouch || ahora,
     ...(firmado ? { firmadaEn: ahora } : {}), ...(bases ? { bases } : {}), ...(rutas ? { rutas } : {}), ...(riesgoAlto ? { riesgoAlto } : {}),
+    ...(via ? { via } : {}),
   }));
   if (firmado) fs.appendFileSync(path.join(estado(h), 'gates.log'), `${JSON.stringify({ name: 'adhoc-lane-signed', status: 'ok', destino: sid, ts: ahora })}\n`);
 }
@@ -2782,4 +2783,76 @@ test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) =
   mezclar('origin/main', 'module.exports = "resuelto";\n');
   const nueva = brake().decidir({ command: 'git push origin sin-empujar', cwd: d, sid: SID, home: h });
   assert.match((nueva || {}).texto || '', /NO SALE/, 'una rama sin empujar');
+});
+
+// ── la tanda ágil con la corrida completa vieja abierta (T-1871) ────────────────────────────────────────────────────────
+// La historia pasó a ágil con su corrida completa de antes abierta: el freno juzgaba el pedido contra la corrida (sin
+// «Preparar», no sale), y cerrarla pedía la firma del dueño. Con el camino corto firmado por una persona después de la
+// corrida, en el repo del comando (la regla común `quienManda`, T-1785), y la corrida sin nada en rojo, lo juzga el
+// carril, como sin corrida. Con un control en rojo, un carril de otro repo, un
+// carril sin firma o el perfil que pide el ok de la coordinadora para commitear, la corrida sigue mandando.
+// 🔴 Mutaciones: juzgar contra la corrida aunque el carril esté firmado; dejar pasar por el carril una corrida con un rojo,
+// un pedido de un repo que el carril no cubre (revisión de Fable) o un commit sin el ok de la coordinadora; tomar un
+// carril sin firma como tanda ágil; dejar pasar con pruebas sin turno, el pase sin cerrar, la corrida detenida o un
+// perfil que no dice con certeza quién firma el commit.
+test('@story-10.35 @ficha-T-1871 SaveBrake_TandaAgilConLaCorridaViejaAbierta_LaJuzgaSuCarrilSalvoConRojo', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  const pedido = 'gh pr create --fill';
+  const decidir = (command = pedido, arnes) => brake().decidir({ command, cwd: d, sid: SID, home: h, arnes });
+  const deLaCorrida = (r) => Boolean(r && r.texto && /clear-session/.test(r.texto));
+  const bases = { [d]: { sha: sh(d, 'rev-parse', 'HEAD') } };
+  carril(h, { bases, via: 'click' });
+  const sinCorrida = decidir();
+  abrir(h, corrida(d));
+  const conCorrida = decidir();
+  assert.deepStrictEqual(conCorrida, sinCorrida, 'con la corrida vieja abierta, el pedido no lo juzgó el carril');
+  // con un control en rojo, frena la corrida, y su salida es cerrarla (del dueño)
+  abrir(h, corrida(d, { checks: { tests: 'red' } }));
+  assert.ok(deLaCorrida(decidir()), 'con un rojo pasó por el carril');
+  // lo mismo con lo demás que sólo el dueño deja atrás: pruebas sin turno, el pase sin cerrar, la corrida detenida
+  for (const [caso, extra] of [['pruebas sin turno', { checks: { tests: 'sin-turno' } }],
+    ['el pase sin cerrar', { adversarial: { runId: 'r', launchedAt: ANTES } }], ['la corrida detenida', { needs_human: true }]]) {
+    abrir(h, corrida(d, extra));
+    assert.ok(deLaCorrida(decidir()), `con ${caso} pasó por el carril`);
+  }
+  // el carril firmado de OTRO repo no cubre el pedido de éste
+  abrir(h, corrida(d));
+  const otro = repoConOrigin(t, 'otro');
+  carril(h, { bases: { [otro]: { sha: sh(otro, 'rev-parse', 'HEAD') } }, via: 'click' });
+  assert.ok(deLaCorrida(decidir()), 'un carril de otro repo dejó salir el pedido de la corrida');
+  // el carril sin firma no es una tanda ágil
+  carril(h, { bases, firmado: false, via: 'click' });
+  assert.ok(deLaCorrida(decidir()), 'un carril sin firma abrió la tanda ágil');
+  // con el perfil que pide el ok de la coordinadora para cada commit, el commit lo sigue mirando la corrida
+  carril(h, { bases, via: 'click' });
+  const arnes = arbolCon(t, { approvals: { relay_session: 'coordinadora', local_commit: 'coordinator' } });
+  assert.match((decidir('git commit -m x', arnes) || {}).texto || '', POR_LA_COORDINADORA);
+  // con un perfil que no dice con certeza quién firma el commit, tampoco: pregunta la corrida
+  const sinCerteza = decidir('git commit -m x', arbolCon(t, { approvals: { local_commit: 'quizas' } }));
+  assert.ok(sinCerteza && sinCerteza.pregunta, JSON.stringify(sinCerteza));
+  // con algo del dueño en la corrida valen los dos frenos y sale el más estricto: la corrida no frena el commit, pero el
+  // tope del carril sí (revisión de Fable). Qué carril toca con dos en la sesión lo decide la regla común (lane-after-run).
+  commitDeArchivos(d, 'tope', 3);
+  carril(h, { bases, via: 'click', maxFiles: 2 });
+  abrir(h, corrida(d, { checks: { tests: 'red' } }));
+  const conRojo = decidir('git commit -m x');
+  assert.ok(conRojo && conRojo.texto, JSON.stringify(conRojo));
+  assert.match(conRojo.texto, elTope);
+});
+
+// 🔴 Mutaciones: quedarse con la decisión más laxa de las dos, o tapar la pregunta o el aviso del carril con la de la
+// corrida cuando pesan lo mismo (revisor de fallos silenciosos).
+test('@story-10.35 @ficha-T-1871 SaveBrake_DosFrenos_SaleElMasEstrictoYUnEmpateMuestraLosDos', () => {
+  const { masEstricto } = brake();
+  assert.deepStrictEqual(masEstricto({ texto: 'carril' }, { pregunta: 'corrida' }), { texto: 'carril' });
+  assert.deepStrictEqual(masEstricto(null, { aviso: 'corrida' }), { aviso: 'corrida' });
+  assert.deepStrictEqual(masEstricto({ aviso: 'carril' }, null), { aviso: 'carril' });
+  assert.strictEqual(masEstricto(null, null), null);
+  assert.deepStrictEqual(masEstricto({ pregunta: 'carril' }, { pregunta: 'corrida' }), { pregunta: 'corrida\n\ncarril' });
+  assert.deepStrictEqual(masEstricto({ aviso: 'igual' }, { aviso: 'igual' }), { aviso: 'igual' });
+  assert.deepStrictEqual(masEstricto({ texto: 'a', aplicarAjeno: true }, { texto: 'b' }), { texto: 'b\n\na', aplicarAjeno: true });
+  // el aviso que acompaña a una pregunta tampoco se pierde
+  assert.deepStrictEqual(masEstricto({ pregunta: 'p', aviso: 'del carril' }, { pregunta: 'p', aviso: 'de la corrida' }),
+    { pregunta: 'p', aviso: 'de la corrida\n\ndel carril' });
 });

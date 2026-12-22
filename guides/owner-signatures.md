@@ -1065,7 +1065,10 @@ firmado de `marker.js adhoc set`, sin vencer), el commit y el empuje de la rama 
 frenos) y quedan en `gates.log`. Antes de todo pull request que se crea o se mergea, y de todo empuje a una rama
 compartida (`main`, `master`, `dev`, `release/*`, o una rama que no se sabe), el gancho le pregunta a la persona en la
 ventana de permiso de siempre, con la evidencia de la ejecución; con el sí, sale. En una ejecución, antes de preguntar
-frena si el paso «Preparar el pull request» no cerró o si el código cambió desde su foto. Lo lee también escondido en `bash -c`, con `-C` o desde una variable. Los comandos de pedido son los que
+frena si el paso «Preparar el pull request» no cerró o si el código cambió desde su foto. La tanda ágil es la excepción
+(T-1871): con la ejecución vieja de la historia sin «Preparar» y sin nada en rojo (ni pruebas sin turno, ni el pase sin
+cerrar, ni una decisión pendiente), y un camino corto firmado, lo que sale lo juzga el camino corto, sin cerrar la
+ejecución. Con un control en rojo frena como siempre, y cerrarla sigue siendo tu firma. Lo lee también escondido en `bash -c`, con `-C` o desde una variable. Los comandos de pedido son los que
 declaran los conectores de plataforma en `changeRequestCommands` de su `integration.json`, y además los de
 `rawCommands` que dicen `pr` y terminan en `create`, `new` o `merge`; si alguna integración no se puede leer, un
 comando que dice `pr` es una duda.

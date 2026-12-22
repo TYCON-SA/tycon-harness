@@ -3242,6 +3242,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 10.25, criterio 31 (T-1467): un freno que entra o cambia trae su caso del banco que corre en Windows con una ruta del bash de Git. Un repo de git temporal con su lista de ganchos y sus casos: el pedido sin el caso es rojo y lo nombra, con el caso verde, el de producción afuera por declaración, sin rango mira todos; y el árbol real se lee entero.",
+      "raiz": "arnes",
+      "ruta": "tests/brake-windows-case.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/console-writes.test.js",
       "requiere": []
