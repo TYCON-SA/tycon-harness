@@ -634,7 +634,7 @@ if harness_lab_team_machine "$BASE/t36" toy >/dev/null && harness install --yes 
   out="$(shape_notice)"
   [ -z "$out" ] && ok "T36 dos clones sin re-apuntar, al día: el aviso calla" || bad "T36 dos clones sin re-apuntar: «${out}»"
   TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] || bad "T36 precondición: el clon viejo no quedó re-apuntado"
+  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || bad "T36 precondición: el clon viejo no quedó re-apuntado"
   out="$(TYCON_UPDATE_SKILLS_SOURCE=unified shape_notice)"
   quiet "$out" && grep -q 're-apuntad' <<<"$out" && ok "T36 recién re-apuntado: ni «atrasado» ni «fuera de main»; sólo el aviso del re-apuntado, dirigido a la persona" || bad "T36 recién re-apuntado: «${out}»"
   TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
@@ -651,7 +651,7 @@ if harness_lab_team_machine "$BASE/t36" toy >/dev/null && harness install --yes 
   [ -z "$out" ] && ok "T36 después del update los dos clones quedan en el mismo commit y el aviso vuelve a callar" || bad "T36 después del update: «${out}»"
   # deshacer: la llave vuelve a separate
   harness startup >/dev/null 2>&1; harness startup >/dev/null 2>&1
-  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ] || bad "T36 precondición: el clon viejo no volvió a su repo"
+  [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$(native_path "$LAB_REMOTE_SKILLS")" ] || bad "T36 precondición: el clon viejo no volvió a su repo"
   out="$(shape_notice)"
   [ -z "$out" ] && ok "T36 después de deshacer el re-apuntado: el aviso calla (el clon viejo no sale «atrasado» contra el repo unificado)" || bad "T36 después de deshacer: «${out}»"
 else
