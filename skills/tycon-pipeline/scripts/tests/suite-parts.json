@@ -66,7 +66,7 @@
       }
     },
     "evidence-vs-commit.test.js": {
-      "__note": "Partida en 3 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 857 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Duraciones medidas el 2026-12-21 en una Mac cargada (el archivo entero, 47 pruebas, 425 s, node --test con un HOME vacío).",
+      "__note": "Partida en 3 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 857 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Duraciones medidas el 2026-12-21 en una Mac cargada (el archivo entero, 47 pruebas, 425 s, node --test con un HOME vacío). El 2026-12-22, T18 dejó de correr entera test-runtime-matrix.js (corre sola en la CI): de 292,6 s a 0,3 s, y el archivo quedó en unos 133 s.",
       "parts": 3,
       "seconds": {
         "T1 Vigente_EvidenciaCommiteada_FechaNueva_Cuenta @story-8.186 @ac-1": 1.8,
@@ -91,7 +91,7 @@
         "T15 Matriz_SinEspejo_ArchivoIgual_NoCuenta @story-8.186 @ac-13": 1.4,
         "T16 Vigente_FechaAnterior_NoLlamaAGit_YUnaPorCalculo @story-8.186 @ac-14": 0.7,
         "T17 Matriz_CodeMtime_SigueSiendoLaFechaDelDisco @story-8.186 @ac-16": 1.5,
-        "T18 Matriz_SuiteVieja_SinCambios_Verde @story-8.186 @ac-15": 292.6,
+        "T18 Matriz_SuiteVieja_SinCambios_Verde @story-8.186 @ac-15": 0.3,
         "T19 Registro_UnaPasadaDeGit_MismoCommitQueLaBusquedaPorLinea": 11.3,
         "T17 EvidenceVsCommit_SameStoryTest_VoidsOnlyItsCriteria @story-8.263 @ac-14 — la prueba que la historia corrigió vence sólo sus criterios": 4.6,
         "EvidenceVsCommit_SameStoryOnlyChangesTags_StillCounts — la historia que sólo suma o saca marcas en la prueba no vence la evidencia": 6.8,
@@ -119,7 +119,7 @@
       }
     },
     "evidence-vs-merge.test.js": {
-      "__note": "Partida en 4 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 926 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Duraciones medidas el 2026-12-21 en una Mac cargada (el archivo entero, 64 pruebas, 565 s, node --test con un HOME vacío).",
+      "__note": "Partida en 4 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 926 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Duraciones medidas el 2026-12-21 en una Mac cargada (el archivo entero, 64 pruebas, 565 s, node --test con un HOME vacío). El 2026-12-22, T36 bajó de 411,8 s a 132 s: corre entera evidence-vs-commit.test.js, que ya no incluye la suite de la matriz (medido con la Mac 5,8 veces más lenta que la tabla: 757 s).",
       "parts": 4,
       "seconds": {
         "T59 Plantilla_SuitesDelPipeline_UnRepoBasePorProceso — los dos repos del laboratorio se arman una vez y cada llamada recibe su copia @story-8.230 @ac-7": 2.1,
@@ -153,7 +153,7 @@
         "T33 Criterio_MideDesdeLaRaizDelRepo @story-8.192 @ac-33": 1.9,
         "T34 Criterio_SaleDeIsTestPath @story-8.192 @ac-34": 0.1,
         "T35 Asunto_GitHubYAzure_LeeLaRama @story-8.192 @ac-1 @ac-14": 0.1,
-        "T36 Suite8186_SigueVerde @story-8.192 @ac-35": 411.8,
+        "T36 Suite8186_SigueVerde @story-8.192 @ac-35": 132,
         "T37 Matriz_CodeMtimeYSuite_SinCambios @story-8.192 @ac-36": 1.9,
         "T38 Vigencia_GitSinRespuesta_NoCuenta @story-8.192 @ac-43": 6.2,
         "T39 Vigencia_HermanoCortado_NoCuenta @story-8.192 @ac-43": 0.9,
