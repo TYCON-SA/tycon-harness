@@ -41,6 +41,10 @@ bash -n "$SRC/bootstrap-fallback.sh" 2>/dev/null && ok "bootstrap-fallback.sh: s
 for needle in "pull --ff-only --autostash" "agent-skills" "install-tycon-hooks.ps1" "startup.log" "notice"; do
   grep -q -- "$needle" "$SRC/bootstrap-fallback.ps1" && ok "bootstrap-fallback.ps1 (por lectura): trae «${needle}»" || bad "bootstrap-fallback.ps1 no trae «${needle}»"
 done
+# node y git, por la ruta que da Find-Program: por el nombre pelado, PowerShell encuentra también un guion sin extensión, y en
+# Windows eso abre una ventana y deja el arranque esperando (T14d lo mide por ejecución)
+BARE="$(grep -nE '^[^#]*& *(node|git)( |$)|^[^#]*& *\$[A-Za-z]+ --version' "$SRC/bootstrap-fallback.ps1" | head -2)"
+[ -z "$BARE" ] && ok "bootstrap-fallback.ps1 (por lectura): node y git, siempre por la ruta de Find-Program" || bad "bootstrap-fallback.ps1 corre node o git sin pasar por Find-Program o Get-NodeVersion: $BARE"
 if grep -nE '/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+' "$SRC/bootstrap.js" "$SRC/bootstrap-fallback.sh" "$SRC/bootstrap-fallback.ps1" >/dev/null; then bad "una ruta de usuario fija en la copia fija (los nombres reales los frena new-names.js en el pre-commit)"; else ok "la copia fija no trae rutas de usuario fijas"; fi
 
 # ─── el laboratorio ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -87,6 +91,14 @@ head_of() { harness_lab_git "$1" rev-parse HEAD; }
 remote_head() { harness_lab_git "$1" rev-parse HEAD; }
 run_line() { # corre la línea de arranque nueva tal como la corre el hook (bash -c) y devuelve su exit code
   bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"
+}
+# En Windows, PowerShell y Node corren un .exe y no un guion: cada juguete lleva al lado su lanzador (<guion>.exe), que corre
+# ese mismo guion. En Mac y Linux no hace nada
+WIN=""; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+win_shim() { [ -z "$WIN" ] || node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$@" || bad "sin el lanzador de Windows de: $*"; }
+run_ps1() { # run_ps1 <archivo de salida> [VAR=valor…]: el respaldo de PowerShell, con $LAB_BIN primero en el PATH; con PS1_CAP, un tope en segundos
+  local out="$1"; shift
+  env "$@" PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off ${PS1_CAP:+timeout "$PS1_CAP"} pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >"$out" 2>&1
 }
 applier_runs() { [ -f "$APPLIER_LOG" ] && grep -c '^run ' "$APPLIER_LOG" || echo 0; }
 log_lines() { [ -f "$HDIR/startup.log" ] && grep -c ' fallback: ' "$HDIR/startup.log" || echo 0; }   # las líneas del respaldo (bootstrap.js anota aparte su motivo)
@@ -185,26 +197,32 @@ grep -q "18.0.0" "$HDIR/startup.log" && ok "T14 · startup.log dice la versión 
 OWN_NODE_DIR="$LAB_HOME/.tycon/node/current/bin"; mkdir -p "$OWN_NODE_DIR"
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$OWN_NODE_DIR/node"; chmod +x "$OWN_NODE_DIR/node"
 harness_lab_fake_node 12.11.1
+OWN_PS1="$OWN_NODE_DIR/node"   # el que nombra el registro del .ps1: en Windows el Node propio es node\current\node.exe, sin bin\
+if [ -n "$WIN" ]; then
+  cp "$OWN_NODE_DIR/node" "$LAB_HOME/.tycon/node/current/node"; win_shim "$LAB_HOME/.tycon/node/current/node" "$LAB_BIN/node"
+  OWN_PS1='\.tycon\node\current\node.exe'
+fi
 for respaldo in sh ps1; do
   if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
   : > "$FAKE_LOG"; : > "$BASE/own-node.uses"; A0="$(applier_runs)"
   if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"; rc=$?
-  else PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >"$BASE/line.out" 2>&1; rc=$?; fi
+  else run_ps1 "$BASE/line.out"; rc=$?; fi
+  OWN_SAID="$OWN_NODE_DIR/node"; [ "$respaldo" = ps1 ] && OWN_SAID="$OWN_PS1"
   [ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ -s "$BASE/own-node.uses" ] && ok "T14c · ($respaldo) con node v12 en el PATH, harness.js arrancó con el Node propio del arnés" \
     || bad "T14c · ($respaldo) con node v12 no arrancó con el Node propio (rc $rc, usos $(wc -l < "$BASE/own-node.uses" | tr -d ' ')): $(cat "$FAKE_LOG") $(cat "$BASE/line.out")"
   [ "$(applier_runs)" = "$A0" ] && ok "T14c · ($respaldo) …sin el trabajo del respaldo" || bad "T14c · ($respaldo) el respaldo corrió el aplicador igual"
-  tail -1 "$HDIR/startup.log" | grep -q "v12.11.1" && tail -1 "$HDIR/startup.log" | grep -q "$OWN_NODE_DIR/node" && ok "T14c · ($respaldo) startup.log dice con qué Node arrancó y por qué" || bad "T14c · ($respaldo) startup.log: $(tail -1 "$HDIR/startup.log")"
+  tail -1 "$HDIR/startup.log" | grep -q "v12.11.1" && tail -1 "$HDIR/startup.log" | grep -qF -- "$OWN_SAID" && ok "T14c · ($respaldo) startup.log dice con qué Node arrancó y por qué" || bad "T14c · ($respaldo) startup.log: $(tail -1 "$HDIR/startup.log")"
 done
 # sin el Node propio y con un nvm que tiene una de 22 o más instalada (no la de por defecto): arranca con ésa
 rm -rf "$LAB_HOME/.tycon"
 NVM22="$NVM_DIR/versions/node/v22.0.0/bin"; NVMW="$LAB/nvm-windows/v22.0.0"; mkdir -p "$NVM22" "$NVMW"
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$NVM22/node"; chmod +x "$NVM22/node"
-cp "$NVM22/node" "$NVMW/node.exe"
+if [ -n "$WIN" ]; then cp "$NVM22/node" "$NVMW/node"; win_shim "$NVMW/node"; else cp "$NVM22/node" "$NVMW/node.exe"; fi
 for respaldo in sh ps1; do
   if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
   : > "$FAKE_LOG"; : > "$BASE/own-node.uses"
   if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1
-  else PATH="$LAB_BIN:$PATH" NVM_HOME="$LAB/nvm-windows" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >/dev/null 2>&1; fi
+  else run_ps1 /dev/null NVM_HOME="$LAB/nvm-windows"; fi
   grep -q '^argv=startup ' "$FAKE_LOG" && [ -s "$BASE/own-node.uses" ] && ok "T14c · ($respaldo) sin el Node propio, arrancó con la 22 de nvm" || bad "T14c · ($respaldo) con la 22 de nvm no arrancó: $(tail -1 "$HDIR/startup.log")"
 done
 rm -rf "$NVM_DIR" "$LAB/nvm-windows"
@@ -213,11 +231,44 @@ for respaldo in sh ps1; do
   if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
   A0="$(applier_runs)"
   if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1
-  else PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >/dev/null 2>&1; fi
+  else run_ps1 /dev/null; fi
   last="$(tail -1 "$HDIR/startup.log")"
   grep -q "v12.11.1" <<<"$last" && grep -q "Node 22" <<<"$last" && grep -q "nvm install 22" <<<"$last" && grep -q "aplicador ok" <<<"$last" \
     && ok "T14c · ($respaldo) sin otro Node, el respaldo corre y su línea dice qué instalar" || bad "T14c · ($respaldo) sin otro Node: $last (aplicador $(applier_runs) vs $A0)"
 done
+
+# ═══ T14d · Windows: un «node» del PATH que no se puede correr no deja el arranque esperando ═════════════════════════════
+# (1) primero en el PATH, un guion sin extensión, y detrás el node de verdad. Por el nombre pelado, Windows abre la ventana
+#     «¿Con qué aplicación…?» y la llamada a veces vuelve y a veces no: por eso son tres vueltas. El respaldo usa el de atrás.
+# (2) un node.exe que no contesta nunca: a los 30 s se lo toma por ausente, y el respaldo hace su trabajo.
+# (3) un cambio de versión a medias (link-swap.json): el respaldo vuelve la unión `harness` a donde estaba, y la crea con node.
+#     Con el node que no contesta no la quita, porque no podría volver a crearla; con uno sano, la vuelve.
+# Cada vuelta con tope: si el defecto vuelve, la prueba sale en rojo y no se cuelga con él.
+if [ -n "$WIN" ] && command -v pwsh >/dev/null 2>&1; then
+  rm -f "$LAB_BIN/node.exe"
+  for vuelta in 1 2 3; do
+    A0="$(applier_runs)"; PS1_CAP=90 run_ps1 /dev/null; rc=$?; last="$(tail -1 "$HDIR/startup.log")"
+    [ "$rc" -eq 0 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node $(node --version)" <<<"$last" \
+      && ok "T14d · (ps1) con un node sin extensión primero en el PATH, el respaldo termina con el node de atrás (vuelta $vuelta)" \
+      || bad "T14d · (ps1) con un node sin extensión primero en el PATH (vuelta $vuelta): rc $rc (124 es colgado), $last"
+  done
+  OWN_WIN="$(cygpath -w "$LAB_HOME/.tycon")"
+  node -e 'const fs=require("fs"),p=require("path"),own=process.argv[1],v=(n)=>p.join(own,"versions",n);
+    for (const n of ["1","2"]) fs.mkdirSync(v(n),{recursive:true});
+    fs.symlinkSync(v("2"),p.join(own,"harness"),"junction");
+    fs.writeFileSync(p.join(own,"link-swap.json"),JSON.stringify({kind:"swap",stage:"harness",harness_was:v("1"),previous_was:"",dest:v("2")}))' "$OWN_WIN" || bad "T14d · no pude armar el cambio de versión a medias"
+  link_now() { node -e 'const fs=require("fs"),p=require("path");let d="ninguno";try{d=p.basename(fs.realpathSync(p.join(process.argv[1],"harness")))}catch(_){}process.stdout.write(d+(fs.existsSync(p.join(process.argv[1],"link-swap.json"))?" con diario":" sin diario"))' "$OWN_WIN"; }
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$LAB_BIN/node"; win_shim "$LAB_BIN/node"
+  A0="$(applier_runs)"; t0=$SECONDS; PS1_CAP=120 run_ps1 /dev/null; rc=$?; dt=$((SECONDS - t0)); last="$(tail -1 "$HDIR/startup.log")"
+  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node ausente" <<<"$last" \
+    && ok "T14d · (ps1) un node.exe que no contesta se toma por ausente a los 30 s, y el respaldo hace su trabajo" \
+    || bad "T14d · (ps1) un node.exe que no contesta: rc $rc (124 es colgado) en $dt s, $last"
+  now="$(link_now)"; [ "$now" = "2 con diario" ] && ok "T14d · (ps1) sin un node que conteste no quita la unión del cambio a medias, y el diario queda para el arranque siguiente" || bad "T14d · (ps1) sin un node que conteste, la unión quedó en: $now"
+  rm -f "$LAB_BIN/node.exe"
+  PS1_CAP=90 run_ps1 /dev/null; rc=$?; now="$(link_now)"
+  [ "$rc" -eq 0 ] && [ "$now" = "1 sin diario" ] && ok "T14d · (ps1) con un node sano, el respaldo vuelve la unión a la versión de antes" || bad "T14d · (ps1) con un node sano: rc $rc, la unión quedó en: $now"
+  rm -rf "$LAB_HOME/.tycon"
+fi
 harness_lab_fake_node 18.0.0
 
 # ═══ T11 · estado developer con el árbol borrado → vuelve solo a managed sobre tree_before, re-apunta el enlace ══════
@@ -367,7 +418,7 @@ if [ -n "\${LAB_GIT_NET_WITNESS:-}" ]; then
 fi
 exec "$REAL_GIT" "\$@"
 EOF
-chmod +x "$BASE/blind-bin/git"
+chmod +x "$BASE/blind-bin/git"; win_shim "$BASE/blind-bin/git"
 run_fallback() { # run_fallback sh|ps1 [VAR=valor…]: el respaldo de la copia fija, con el git de laboratorio delante del PATH
   local impl="$1"; shift
   [ -n "${LAB_HOME:-}" ] && [ "$HOME" = "$LAB_HOME" ] || { bad "T35 · la HOME no es la de juguete (${HOME}): no corro el respaldo"; return 1; }
