@@ -24,6 +24,18 @@ const DS = require('../lib/delegated-signing.js');
 const sl = require('../lib/signature-list.js');
 const OA = require('../lib/owner-approvals.js');
 const DR = require('../lib/delegation-routing.js');
+
+// En Windows no se delega (delegation-routing.js y who-signs.js lo dicen para win32: firman el click o el «aprobado»), y
+// los guiones que lanzan estos casos miran el sistema en que corren: la delegación que miden existe sólo en Mac y Linux.
+// En Windows quedan sin medir, con el motivo a la vista; lo que Windows sí hace lo mide
+// Delegacion_SegunElSistema_EnWindowsFirmanElClickOElAprobado, en todos los sistemas.
+const SIN_DELEGAR = process.platform === 'win32'
+  && 'NO MEDIDO en Windows: en Windows no se delega (firman el click o el «aprobado»); el caso mide la delegación de Mac y Linux';
+// La ventana de Windows pide que al guion lo lance la consola de la herramienta, y en un Windows de verdad el arnés no
+// deja fingir otro sistema (runtime-waiver.js): esa ventana la miden windows-control-signature.test.js y
+// runtime-waiver-windows.test.js
+const SIN_VENTANA = process.platform === 'win32'
+  && 'NO MEDIDO en Windows: la ventana de Windows pide que al guion lo lance la consola de la herramienta, y la prueba no la puede imitar (la miden windows-control-signature y runtime-waiver-windows)';
 const { logPath } = require('../lib/signature-log.js');
 
 // la coordinadora confirmada pide approvals.relay_session en el perfil del árbol del arnés: se lee de una carpeta con
@@ -221,7 +233,7 @@ test('Desvio_Pestana_CompararYPlan_SinVentana (T2) — @story-8.295 @ac-1', (t) 
   assert.strictEqual(desviados(L.casa).length, 2);
 });
 
-test('OwnerNext_Coordinadora_DaElComando_OtraSesionNo (T3) — @story-8.295 @ac-2', (t) => {
+test('OwnerNext_Coordinadora_DaElComando_OtraSesionNo (T3) — @story-8.295 @ac-2', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   ow.decidir(pedido(L, 'ses-a', PLAN(), { cwd: L.ajeno }));
   conversacion(L, 'ses-a', [{ id: 'toolu_01', command: PLAN() }]);
@@ -235,7 +247,7 @@ test('OwnerNext_Coordinadora_DaElComando_OtraSesionNo (T3) — @story-8.295 @ac-
   assert.doesNotMatch(JSON.stringify(s), /--for-session/);
 });
 
-test('Coordinadora_CorreElComando_FirmaPorDelegacionYCierra (T4) — @story-8.295 @ac-3', (t) => {
+test('Coordinadora_CorreElComando_FirmaPorDelegacionYCierra (T4) — @story-8.295 @ac-3', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   ow.decidir(pedido(L, 'ses-a', PLAN(), { cwd: L.ajeno }));
   conversacion(L, 'ses-a', [{ id: 'toolu_01', command: PLAN() }]);
@@ -301,7 +313,7 @@ test('NoDesviada_LaVentanaDiceElMotivoDeDelegable (T7) — @story-8.295 @ac-6 @a
 // El respaldo
 // =====================================================================================================================
 
-test('Respaldo_Ocupada_HastaElPlazoDeElla_DespuesDelDueno (T9) — @story-8.295 @ac-9', (t) => {
+test('Respaldo_Ocupada_HastaElPlazoDeElla_DespuesDelDueno (T9) — @story-8.295 @ac-9', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t, { coord: 'ocupada' });
   const r = ow.decidir(pedido(L, 'ses-a', COMPARA(), { cwd: L.ajeno }));
   assert.strictEqual(r.via, 'desviada', r.texto);
@@ -392,7 +404,7 @@ test('Suplantacion_CuatroIntentos_NingunaFirma (T12) — @story-8.295 @ac-12', (
   assert.deepStrictEqual(firmasComunes(L), []);
 });
 
-test('RenglonAMano_SoloDelDuenoFormaRara_Saltados (T13) — @story-8.295 @ac-13', (t) => {
+test('RenglonAMano_SoloDelDuenoFormaRara_Saltados (T13) — @story-8.295 @ac-13', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   const control = `bash ${CONTROLES} approve --root ${L.ajeno}`;
   const mano = [
@@ -436,7 +448,7 @@ function renglonParaOtra(L) {
   return original;
 }
 
-test('RenglonAMano_OtraSesion_SinSuPedidoEnLaConversacion_VaAlDueno (T14) — @story-8.295 @ac-14', (t) => {
+test('RenglonAMano_OtraSesion_SinSuPedidoEnLaConversacion_VaAlDueno (T14) — @story-8.295 @ac-14', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   const original = renglonParaOtra(L);
   // sin la conversación de ses-b: no se puede leer
@@ -455,7 +467,7 @@ test('RenglonAMano_OtraSesion_SinSuPedidoEnLaConversacion_VaAlDueno (T14) — @s
   assert.doesNotMatch(JSON.stringify(n), /--for-session/);
 });
 
-test('RenglonDelFreno_ConSuPedidoEnLaConversacion_SeDa (T15) — @story-8.295 @ac-14', (t) => {
+test('RenglonDelFreno_ConSuPedidoEnLaConversacion_SeDa (T15) — @story-8.295 @ac-14', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   const original = renglonParaOtra(L);
   // en la cadena, con su hijo: se da
@@ -513,6 +525,20 @@ test('NoDesvia_LoSuyoOWindows (T19) — @story-8.295 @ac-18', (t) => {
   const d = DR.delegable({ firma: 'compare-waiver', destino: 'ses-a', casa: L.casa, palabras: ow.canonica(COMPARA()), cwd: L.ajeno, delegacion: delegacionReal(), plataforma: 'win32', ...L.lista });
   assert.strictEqual(d.ok, false);
   assert.match(d.motivo, /Windows/);
+  assert.deepStrictEqual(desviados(L.casa), []);
+});
+
+// En cada sistema, lo mismo que hace el guion: en Mac y Linux la firma puede ir a la coordinadora; en Windows no se
+// delega y la firman el click o el «aprobado». Corre en todos los sistemas, porque el sistema va como argumento.
+test('Delegacion_SegunElSistema_EnWindowsFirmanElClickOElAprobado — @story-8.295 @ac-18', (t) => {
+  const L = laboratorio(t);
+  const para = (plataforma) => DR.delegable({ firma: 'compare-waiver', destino: 'ses-a', casa: L.casa, palabras: ow.canonica(COMPARA()), cwd: L.ajeno, delegacion: delegacionReal(), plataforma, ...L.lista });
+  for (const plataforma of ['darwin', 'linux']) {
+    const d = para(plataforma);
+    assert.ok(d.ok || !/Windows/.test(d.motivo), `${plataforma}: ${d.motivo}`);
+  }
+  const w = para('win32');
+  assert.deepStrictEqual([w.ok, w.motivo], [false, 'en Windows no se delega']);
   assert.deepStrictEqual(desviados(L.casa), []);
 });
 
@@ -593,7 +619,7 @@ test('AprobacionExplicita_GanaAlDesvio (T23) — @story-8.295 @ac-23', (t) => {
   assert.deepStrictEqual(desviados(L.casa), []);
 });
 
-test('RutaManual_SinRenglonDesviado_SinRouted (T24) — @story-8.295 @ac-21', (t) => {
+test('RutaManual_SinRenglonDesviado_SinRouted (T24) — @story-8.295 @ac-21', { skip: SIN_VENTANA }, (t) => {
   const L = laboratorio(t);
   const { r, e } = correLaCoordinadora(L, 'compare-waiver', COMPARA(' --for-session ses-a'));
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], r.texto);
@@ -609,6 +635,8 @@ test('RutaManual_SinRenglonDesviado_SinRouted (T24) — @story-8.295 @ac-21', (t
 
 test('PalabrasRuteadas_ResuelveCadaRutaComoElGuion (T25) — @story-8.295 @ac-1', (t) => {
   const R = (firma, palabras, cwd = '/w/pedido') => DR.palabrasRuteadas(firma, palabras, 'ses-a', cwd);
+  // lo esperado, con la ruta como la resuelve el sistema: en Windows «/r» es «<unidad>:\\r»
+  const A = (...p) => path.resolve(...p);
   const [M, P, C] = [MARKER_DEL_ARNES, PIPELINE_DEL_ARNES, CONTROLES_DEL_ARNES];
   // la ruta del guion relativa se resuelve contra la carpeta del pedido y tiene que ser el guion de este arnés
   assert.deepStrictEqual(R('extra-round', ['skills/tycon-pipeline/scripts/pipeline.js', 'smart-reloop', '--extra-round', '--repo', '.'], RAIZ),
@@ -624,18 +652,18 @@ test('PalabrasRuteadas_ResuelveCadaRutaComoElGuion (T25) — @story-8.295 @ac-1'
   fs.mkdirSync(path.join(ajena, 'enlace'));
   fs.symlinkSync(P, path.join(ajena, 'enlace', 'pipeline.js'));
   assert.deepStrictEqual(R('extra-round', [path.join(ajena, 'enlace', 'pipeline.js'), 'smart-reloop', '--extra-round', '--repo', '/r']),
-    [P, 'smart-reloop', '--extra-round', '--repo', '/r', '--for-session', 'ses-a']);
+    [P, 'smart-reloop', '--extra-round', '--repo', A('/r'), '--for-session', 'ses-a']);
   // una opción repetida no se rutea: el guion usa la última y la delegación miraría la primera
   assert.strictEqual(R('extra-round', [P, 'smart-reloop', '--extra-round', '--repo', './a', '--repo', './b']), null);
   assert.strictEqual(R('extra-round', [P, 'smart-reloop', '--extra-round', '--story', 'a.md', '--story', 'b.md']), null);
   // --story de la vuelta extra, contra su --repo (como pipeline.js), no contra la carpeta del pedido; sin --repo, contra
   // la carpeta, que es el --repo que se agrega
   assert.deepStrictEqual(R('extra-round', [P, 'smart-reloop', '--extra-round', '--story', 'specs/s.md', '--repo', '/r']),
-    [P, 'smart-reloop', '--extra-round', '--story', '/r/specs/s.md', '--repo', '/r', '--for-session', 'ses-a']);
+    [P, 'smart-reloop', '--extra-round', '--story', A('/r/specs/s.md'), '--repo', A('/r'), '--for-session', 'ses-a']);
   assert.deepStrictEqual(R('extra-round', [P, 'smart-reloop', '--extra-round', '--repo', 'sub', '--story', 'specs/s.md']),
-    [P, 'smart-reloop', '--extra-round', '--repo', '/w/pedido/sub', '--story', '/w/pedido/sub/specs/s.md', '--for-session', 'ses-a']);
+    [P, 'smart-reloop', '--extra-round', '--repo', A('/w/pedido/sub'), '--story', A('/w/pedido/sub/specs/s.md'), '--for-session', 'ses-a']);
   assert.deepStrictEqual(R('extra-round', [P, 'smart-reloop', '--extra-round', '--story', 'specs/s.md']),
-    [P, 'smart-reloop', '--extra-round', '--story', '/w/pedido/specs/s.md', '--repo', '/w/pedido', '--for-session', 'ses-a']);
+    [P, 'smart-reloop', '--extra-round', '--story', A('/w/pedido/specs/s.md'), '--repo', A('/w/pedido'), '--for-session', 'ses-a']);
   // --story de compare-waiver queda tal cual: marker.js la resuelve contra el repo del marcador destino; sin rutas que
   // resolver, no hace falta la carpeta
   assert.deepStrictEqual(R('compare-waiver', [M, 'compare-waiver', '--story', 'specs/s.md', '--command', 'c', '--reason', 'r'], null),
@@ -829,7 +857,7 @@ test('PlanSinSaber_NoDelega — fila 127 (c)', (t) => {
 
 // 🔴 Falla con: owner-next le da a la coordinadora el plan delicado «para vos por delegación» (por la vía del perfil o
 // por un renglón que se desvió cuando la historia era de rutina), con «no se la muestres a la persona».
-test('OwnerNext_PlanDelicado_NoEsPorDelegacion — fila 127 (d)', (t) => {
+test('OwnerNext_PlanDelicado_NoEsPorDelegacion — fila 127 (d)', { skip: SIN_DELEGAR }, (t) => {
   const L = laboratorio(t);
   historiaDeA(L, { delicada: true });
   const NO_DELEGADA = /te la delega|no se la muestres a la persona|[Ff]irmala vos por delegación/;
