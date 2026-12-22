@@ -51,7 +51,8 @@ function ambiente(c, extra = {}) {
   delete e.TYCON_TEST_RUN;
   const previas = String(e.NODE_OPTIONS || '').trim();
   return { ...e, HOME: c.casa, USERPROFILE: c.casa, TYCON_HOME: '', TEST_ACCOUNT_HOME: c.casa, CLAUDE_CODE_SESSION_ID: 'ses-8314',
-    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre}"`, ...extra };
+    // con `/`: dentro de las comillas de NODE_OPTIONS, Node borra la `\` de una ruta de Windows
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre.replace(/\\/g, '/')}"`, ...extra };
 }
 // fecha fija y sin mantenimiento automático: el repo de juguete da siempre el mismo commit
 const FECHA = '2026-11-19T00:00:00Z';
