@@ -226,7 +226,7 @@ is "T21 armar los repos de mentira no toca el repo de quien llama (GIT_DIR y com
 variant green; SKILLS_ENV=""; run_ci
 is "T21 (d) todo verde sale 0" 0 "${RC}"
 is "T21 (d) los ocho pasos, en orden" "${SEVEN}" "$(steps_of "${R}.out")"
-is "T21 (d) una línea «✅ public-ci: <paso> (Ns)» por paso" 10 "$(grep -cE '^✅ public-ci: [a-z-]+ \([0-9]+s\)$' "${R}.out")"
+is "T21 (d) una línea «✅ public-ci: <paso> (Ns)» por paso" 9 "$(grep -cE '^✅ public-ci: [a-z-]+ \([0-9]+s\)$' "${R}.out")"
 is "T21 (d) la última línea es el resumen" "✅ public-ci: 9 pasos verdes" "$(tail -n 1 "${R}.out")"
 printf '%s\n' "build-check " "build-generate --check" "lint check --ci --root ${R}" "suites-coverage " "portable-suites skills=${R}/skills guides=${R} git=${R} shard=" \
   "controls-bench --tool both --baseline check --json ${R}.ci/bench.json" > "${R}.expected"
@@ -380,7 +380,7 @@ variant tracked; ( cd "${R}" && lab_git add scratch/broken.js && lab_git commit 
 is "T21 (d) un .js versionado que no compila sale 1" 1 "${RC}"
 has "T21 (d) …con node-check en rojo" "${R}.out" "❌ public-ci: node-check — rojo (exit 1)"
 has "T21 (d) …nombrando el archivo" "${R}.out" "scratch/broken.js"
-is "T21 (d) …y el resumen nombra el paso" "❌ public-ci: 1 de 10 pasos en rojo: node-check" "$(tail -n 1 "${R}.out")"
+is "T21 (d) …y el resumen nombra el paso" "❌ public-ci: 1 de 9 pasos en rojo: node-check" "$(tail -n 1 "${R}.out")"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T21 (a) · falta el archivo de un paso: rojo «no pude correr», nunca un salto (y los demás corren igual)
@@ -391,7 +391,7 @@ has "T21 (a) el paso es rojo con «no pude correr» y el archivo" "${R}.out" "�
 has "T21 (a) --clean-machine sin su prueba (antes de la tanda C) es rojo «no pude correr»" "${R}.out" "❌ public-ci: clean-machine — no pude correr: falta scripts/tests/clean-machine.test.sh"
 is "T21 (a) el paso que no corrió figura en su lugar: no se saltea" "${SEVEN} clean-machine" "$(steps_of "${R}.out")"
 is "T21 (a) los demás pasos corren igual" "build-check|lint|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
-is "T21 (a) el resumen nombra los pasos en rojo" "❌ public-ci: 2 de 11 pasos en rojo: build-generate, clean-machine" "$(tail -n 1 "${R}.out")"
+is "T21 (a) el resumen nombra los pasos en rojo" "❌ public-ci: 2 de 10 pasos en rojo: build-generate, clean-machine" "$(tail -n 1 "${R}.out")"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T21 (b) · un paso sale distinto de 0, y una suite de las que piden agent-skills da rojo: no corta en el primero
@@ -406,7 +406,7 @@ has "T21 (b) el paso de las suites es rojo" "${R}.out" "❌ public-ci: agent-ski
 has "T21 (b) …y nombra la suite roja" "${R}.out" "❌ arnes/tests/alpha.test.js"
 is "T21 (b) no corta en el primer rojo: salen los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"
 is "T21 (b) …y los pasos de después se corrieron" "build-check|build-generate|lint|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
-is "T21 (b) el resumen nombra los dos" "❌ public-ci: 2 de 10 pasos en rojo: suites-coverage, agent-skills-suites" "$(tail -n 1 "${R}.out")"
+is "T21 (b) el resumen nombra los dos" "❌ public-ci: 2 de 9 pasos en rojo: suites-coverage, agent-skills-suites" "$(tail -n 1 "${R}.out")"
 { printf '✅\t%s\n' "agent-skills/tycon-pipeline/scripts/tests/beta.test.sh"; printf '❌\t%s\n' "arnes/tests/alpha.test.js"; printf '✅\t%s\n' "arnes/tests/weekly.test.sh"; } > "${R}.tsv"
 if cmp -s "${R}.ci/agent-skills-suites.tsv" "${R}.tsv"; then ok "T21 (b) agent-skills-suites.tsv trae la verde y la roja"
 else no "T21 (b) agent-skills-suites.tsv no es el esperado: $(tr '\n\t' '| ' < "${R}.ci/agent-skills-suites.tsv" 2>/dev/null)"; fi
@@ -423,7 +423,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los cuatro pasos del rango (shell, por los gemelos)" "❌ public-ci: 4 de 19 pasos en rojo: shell, spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los cuatro pasos del rango (shell, por los gemelos)" "❌ public-ci: 4 de 18 pasos en rojo: shell, spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
