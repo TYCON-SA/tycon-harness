@@ -38,7 +38,8 @@ const { archivosDeControles } = require(path.join(__dirname, '..', '..', 'skills
 const { esSensible } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-ok.js'));
 // dónde viven las constancias lo sabe control-change-prints.js, el mismo que lee el freno de la consola: no se repite acá
 const { CARPETAS } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'control-change-prints.js'));
-const { git, refDe, nombreDelRepo, leerArchivos, leerAprobaciones, pedidoDelMensaje, iso, dia } = require(path.join(__dirname, 'owner-cost.js'));
+const { gitOrThrow: git } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
+const { refDe, nombreDelRepo, leerArchivos, leerAprobaciones, pedidoDelMensaje, iso, dia } = require(path.join(__dirname, 'owner-cost.js'));
 
 const NO_MEDIDO = 'no medido';
 const CONSTANCIAS = CARPETAS.map((c) => `${c}/`);
