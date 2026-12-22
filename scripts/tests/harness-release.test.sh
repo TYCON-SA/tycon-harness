@@ -37,6 +37,8 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+# los enlaces que arma la prueba, como los arma el arnés: en Windows el `ln -s` del bash de Git copia la carpeta
+source "$RAIZ/scripts/tests/lib/make-link.sh"
 # la política de la máquina de juguete: aplicar sin preguntar (`update --yes` sin terminal exige `auto`); lo de `ask`
 # —la pregunta, el aviso de «disponible»— lo miden otras suites y vale igual para la versión bajada
 export TYCON_UPDATE_APPLY=auto
@@ -57,6 +59,8 @@ no_medido() {
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# qué hay en un lugar que debería ser un enlace, para que el rojo diga la causa: enlace (a dónde y su ruta real), carpeta o nada
+lugar_del_enlace() { if [ -L "$1" ]; then printf "enlace a %s, real %s" "$(readlink "$1" 2>&1)" "$(cd "$1" 2>&1 && pwd -P)"; elif [ -d "$1" ]; then printf "carpeta, no enlace"; elif [ -e "$1" ]; then printf "archivo"; else printf "no está"; fi; }
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
 BASE="$(mktemp -d)"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-release || exit 1
@@ -282,7 +286,7 @@ if corre T8; then
   [ -z "$(grep -E 'incoming/|previous/' "$(ESTADO)")" ] && ok "el estado no nombra incoming/ ni previous/" || mal "el estado nombra incoming/ o previous/"
   # los enlaces de la máquina, al árbol nuevo: el lugar y agent-skills apuntan a ~/.tycon/harness
   for l in "$PLACE_NAME" agent-skills; do
-    if [ -L "$LAB_HOME/.claude/$l" ] && [ "$(cd "$LAB_HOME/.claude/$l" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ]; then ok "el enlace ~/.claude/$l apunta a ~/.tycon/harness"; else mal "el enlace ~/.claude/$l falta o apunta a otro lado: $(readlink "$LAB_HOME/.claude/$l" 2>/dev/null)"; fi
+    if [ -L "$LAB_HOME/.claude/$l" ] && [ "$(cd "$LAB_HOME/.claude/$l" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ]; then ok "el enlace ~/.claude/$l apunta a ~/.tycon/harness"; else mal "el enlace ~/.claude/$l falta o apunta a otro lado: $(lugar_del_enlace "$LAB_HOME/.claude/$l") · ~/.tycon/harness: $(lugar_del_enlace "$(TYCON_DIR)/harness")"; fi
   done
   harness_lab_release_fresh_home
   out="$(harness install --version 2026.10.07.9 --yes 2>&1)"; rc=$?
@@ -353,7 +357,7 @@ if corre T12; then
   # el enlace del lugar ya apunta a OTRA carpeta válida: install lo fuerza a ~/.tycon/harness
   harness_lab_release_fresh_home
   mkdir -p "$BASE/lab12-otro-clon/.git"
-  ln -s "$BASE/lab12-otro-clon" "$LAB_HOME/.claude/$PLACE_NAME"
+  make_link "$BASE/lab12-otro-clon" "$LAB_HOME/.claude/$PLACE_NAME" || mal "T12 no pude armar el enlace del lugar a otro clon"
   INSTALL_OUT="$(harness install --version latest --yes 2>&1)"; INSTALL_RC=$?
   [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
   [ "$(cd "$LAB_HOME/.claude/$PLACE_NAME" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ] && ok "el enlace del lugar que apuntaba a otro clon ahora apunta a ~/.tycon/harness" || mal "el enlace del lugar sigue en $(readlink "$LAB_HOME/.claude/$PLACE_NAME")"
@@ -459,7 +463,13 @@ if corre T12; then
 fi
 
 # ───────────────────────────────────────────── T13 ────────────────────────────────────────────
-if corre T13; then
+# T13 arma a mano el corte del cambio con carpetas (dos rename y swap.json), el de Mac y Linux. En Windows el arnés
+# cambia siempre enlaces (tycon-home.js, linksMode): harness y previous son uniones a versions/<v>, con su propio diario,
+# y mover una unión como si fuera una carpeta arma un disco que ahí no puede pasar. El corte de Windows, en cada etapa,
+# lo mide harness-release-links.test.sh (T5); el respaldo de PowerShell, el ensayo de Windows (T16).
+if corre T13 && [ "$EN_WINDOWS" = 1 ]; then
+  echo "  ⏭    — T13 el corte entre los dos rename NO MEDIDO en Windows: ahí el cambio de versión es con enlaces y no con carpetas; lo mide harness-release-links.test.sh (T5)"
+elif corre T13; then
   echo "T13 · un corte entre los dos rename se repara en el arranque siguiente desde el diario"
   harness_lab_create "$BASE/lab13" || no_medido
   harness_lab_release_server || no_medido
