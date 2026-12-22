@@ -23,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const FIXTURES = path.join(__dirname, 'fixtures', 'mutation');
@@ -310,7 +311,10 @@ test('restore FALLIDO end-to-end: exit 2 gritando, motivo con path y backup, y b
   assert.ok(backupM, 'el motivo cita el path del backup');
   const backupPath = backupM[1].trim();
   assert.ok(fs.existsSync(backupPath), `el backup tiene que existir: ${backupPath}`);
-  assert.equal(Buffer.compare(fs.readFileSync(backupPath), original), 0, 'el backup tiene los bytes originales');
+  const respaldo = fs.readFileSync(backupPath);
+  const retornos = (b) => b.toString('latin1').split('\r').length - 1;
+  assert.equal(Buffer.compare(respaldo, original), 0,
+    `el backup tiene los bytes originales (backup: ${respaldo.length} bytes, ${retornos(respaldo)} \\r · original: ${original.length} bytes, ${retornos(original)} \\r)`);
   fs.unlinkSync(backupPath); // limpieza del test (en la vida real queda para el usuario)
 });
 
@@ -1639,6 +1643,17 @@ test('dos repos: un repo sin pruebas propias dice que son de otro repo, no que n
   assert.doesNotMatch(r.salida, /no declara ningún archivo de test/);
 });
 
+// El git de juguete que no termina. Antes de dormirse suelta la salida: en Windows el tope de Node corta su `.exe`, y el
+// bash que lo corre seguiría vivo con la salida abierta, y Node esperaría a que la cierre. Lo que mide no cambia: un git
+// que no contesta.
+const GIT_DORMIDO = '{ exec </dev/null >/dev/null 2>&1; exec sleep 300; }';
+function gitDeJuguete(bin, cuerpo) {
+  const f = path.join(bin, 'git');
+  fs.writeFileSync(f, cuerpo, { mode: 0o755 });
+  // en Windows, con su `.exe` al lado: sin él, Node corre el git de verdad
+  windowsShim(f);
+}
+
 // 🔴 Falla con: un git que no termina (un `git apply` colgado, sin consumir CPU) dejaba «Correr las pruebas» parado sin
 //    límite: la copia de trabajo se armaba con execFileSync sin tope. Ahora cada llamada a git tiene su tope, y al vencer
 //    la copia no se arma y el chequeo sale «no medido» con el motivo.
@@ -1647,7 +1662,7 @@ test('CopiaDeTrabajo_GitColgado_NoMedidoConMotivo — un git que no termina se c
   // un git de juguete: se queda dormido en `apply`; lo demás lo hace el git de verdad
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = apply ] && exec sleep 300; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nfor a in "$@"; do [ "$a" = apply ] && ${GIT_DORMIDO}; done\nexec "${real}" "$@"\n`);
   const guion = `const c = require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).crearCopiaDeTrabajo(${JSON.stringify(repo)}, () => {}, { topeMs: 1500 });
 process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
   const inicio = Date.now();
@@ -1658,7 +1673,7 @@ process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
   assert.match(c.motivo, /git apply no terminó en 1,5 s/);
   assert.ok(Date.now() - inicio < 20000, 'se cortó a su tope');
   // un git que no contesta si el repo tiene commits no se lee como «sin commits» (eso mutaría en el propio repo)
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = rev-parse ] && exec sleep 300; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nfor a in "$@"; do [ "$a" = rev-parse ] && ${GIT_DORMIDO}; done\nexec "${real}" "$@"\n`);
   const s = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).sinCommits(${JSON.stringify(repo)}, 1500)))`],
     { encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
   assert.equal(s.stdout, 'null', `un rev-parse colgado no es «sin commits» (${s.stderr})`);
@@ -1743,7 +1758,7 @@ process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
 function chequeoConGitColgado(repo, cuando) {
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif ${cuando}; then exec sleep 300; fi\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nif ${cuando}; then ${GIT_DORMIDO}; fi\nexec "${real}" "$@"\n`);
   const guion = `require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).runMutationCheck({ repo: ${JSON.stringify(repo)},
   storyPath: ${JSON.stringify(path.join(repo, 'story-con-tests.md'))}, log: () => {}, topeGitMs: 1500 })
   .then((r) => process.stdout.write(JSON.stringify({ exitCode: r.exitCode, motivo: r.result && r.result.motivo, skipped: r.result && r.result.skipped })));`;
