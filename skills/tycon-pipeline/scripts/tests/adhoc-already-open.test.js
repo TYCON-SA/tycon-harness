@@ -29,6 +29,7 @@ process.env.TYCON_PACKS_DEFAULT = 'all';
 require('./lib/core-signals-pack.js').instalar();
 const SCRIPTS = path.join(__dirname, '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
+const { shellPath } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'shell-path.js'));
 const { conVentana } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
 const ow = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
 const LISTA = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js'));
@@ -125,9 +126,9 @@ test('T2 Freno_PedidoIgualAlAbierto_PasaSinFirma (T-1799)', () => {
   const home = tmp('home-');
   const pedido = { reason: MOTIVO, datos: 'sin-cambio', allowedFiles: LISTA_UNO };
   assert.equal(pedir(home, 'ses', repo, pedido, { ventana: true }).status, 0);
-  const comando = (p) => `node ${MARKER} adhoc set '${JSON.stringify(p)}'`;
+  const comando = (p) => `node ${shellPath(MARKER)} adhoc set '${JSON.stringify(p)}'`;
   const decidir = (p) => ow.decidir({ evento: { session_id: 'ses', tool_use_id: 'toolu_1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repo, tool_input: { command: comando(p) } },
-    escapes: [], casa: home, arbol: [], pid: 201, aprobador: () => ({ label: 'Lo aprobás vos' }), topes: { delegado: 5, maximo: 8 } });
+    escapes: [], casa: home, arbol: [], plataforma: 'darwin', pid: 201, aprobador: () => ({ label: 'Lo aprobás vos' }), topes: { delegado: 5, maximo: 8 } });
   const igual = decidir(pedido);
   assert.equal(igual.decision, 'none', JSON.stringify(igual));
   // el helper dice lo mismo que el guion
