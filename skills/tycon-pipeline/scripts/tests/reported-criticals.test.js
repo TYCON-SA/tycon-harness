@@ -1091,7 +1091,7 @@ test('Hook_TranscripcionIlegibleOFueraDelSetORegistroRoto_NoPide @story-8.296 @a
   const l3 = lab();
   const v3 = revisorEnVuelo(l3);
   v3.decir('Limpio, 0 hallazgos');
-  // el ayudante niega la lectura también en Windows, donde chmod sólo deja el archivo de sólo lectura
+  // el registro pasa a ser una carpeta: leerlo da EISDIR en todos los sistemas, también con root
   const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
   NA.sinLectura(l3.registro);
   try {

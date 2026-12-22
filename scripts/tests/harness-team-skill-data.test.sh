@@ -151,7 +151,9 @@ $OUT"
   [ "$(cat "$(CASA)")" = 'environments: {}' ] && ok "(f) la casa nueva no se pisa" || mal "(f) se pisó la casa"
   case "$UPD_OUT" in *"gana la casa nueva"*) ok "(f) …y se dice" ;; *) mal "(f) no se dice: $UPD_OUT" ;; esac
   # (g) la casa que no se puede escribir: la actualización sigue, nada queda escrito, se dice, y se reintenta la próxima
-  # la escritura se niega con el ayudante común: en Windows `chmod` no le saca la escritura a una carpeta
+  # la escritura se niega con el ayudante común: en Windows `chmod` no le saca la escritura a una carpeta. Negar
+  # escribir en una carpeta depende de los permisos: donde no frenan, (g) y (h) se saltean con ese motivo.
+  if node "$NO_ACCESS" frenan; then
   olvida_mudanza; BLOQ="$BASE/bloqueada"; mkdir -p "$BLOQ"; node "$NO_ACCESS" sin-escritura "$BLOQ"; pone "$(NEW)/$SKILL/$OLD" previous
   nueva_version; UPD_OUT="$(BIZUIT_SDD_HOME="$BLOQ/casa" harness_release update --yes 2>&1)"; UPD_RC=$?
   ALL_OUT="$ALL_OUT
@@ -166,6 +168,9 @@ $UPD_OUT"
   actualiza
   node "$NO_ACCESS" devolver "$LAB_HOME/.tycon" 755
   [ "$UPD_RC" != 0 ] && [ ! -e "$(CASA)" ] && ok "(h) el cambio que no se hizo no deja nada en la casa (rc $UPD_RC)" || mal "(h) rc $UPD_RC, casa $(ls "$(CASA)" 2>&1): $UPD_OUT"
+  else
+  ok "(g) y (h) se saltean — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+  fi
   # (i) un enlace en lugar del archivo y uno de 100 KB: no se copian, y se dice
   olvida_mudanza; mkdir -p "$PROPIA"; conexion enlace > "$BASE/otro.yaml"; ln -s "$BASE/otro.yaml" "$PROPIA/$OLD"
   actualiza

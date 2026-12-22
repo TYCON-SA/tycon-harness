@@ -99,19 +99,19 @@ test('Retomadas_ColaCortadaEnElBorde_NoPierdeUnRenglonEntero (@story-10.34)', ()
 
 // 🔴 Falla con: un registro que está y no se puede leer se tomaba como «no hubo retomadas», sin rastro: la reserva
 // quedaba a nombre de la sesión parada y la retomada sin su camino corto
-test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
+// El registro está y no se deja leer. En Mac y Linux pasa a ser una carpeta con su nombre (leerla da EISDIR), también
+// como root. En Windows una carpeta se abre y se lee vacía: ahí se niega con los permisos, que no frenan como
+// administrador con el privilegio de respaldo.
+const REGISTRO_POR_PERMISO = process.platform === 'win32';
+test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', { skip: REGISTRO_POR_PERMISO && !NA.frenan() && NA.SIN_FRENO }, () => {
   const dir = estado();
   try {
     assert.deepStrictEqual([...R.leer(dir)], [], 'sin archivo, ninguna');
     assert.strictEqual(R.leer(dir).problema, undefined, 'sin archivo no hay problema');
-    // el registro está y no se deja leer; con root, que lee igual, una carpeta en su lugar (en Windows una carpeta se
-    // abre y se lee vacía: no sirve para esto)
     const registro = path.join(dir, 'coordination', 'resumed.jsonl');
-    if (NA.frenan()) {
-      fs.mkdirSync(path.dirname(registro), { recursive: true });
-      fs.writeFileSync(registro, `${JSON.stringify({ de: 'S1', a: 'S2' })}\n`);
-      NA.sinLectura(registro);
-    } else fs.mkdirSync(registro, { recursive: true });
+    fs.mkdirSync(path.dirname(registro), { recursive: true });
+    fs.writeFileSync(registro, `${JSON.stringify({ de: 'S1', a: 'S2' })}\n`);
+    if (REGISTRO_POR_PERMISO) NA.sinLecturaPorPermiso(registro); else NA.sinLectura(registro);
     const filas = R.leer(dir);
     assert.strictEqual(filas.length, 0);
     assert.match(String(filas.problema), /no pude leer el registro de retomadas/);

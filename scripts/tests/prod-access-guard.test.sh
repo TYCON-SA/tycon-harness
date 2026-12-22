@@ -1003,9 +1003,15 @@ i=1; while [ "$i" -le 301 ]; do mkdir -p "$LAB/many/d$i"; i=$((i+1)); done; mkdi
 frena "8.14 FindDelete_ReposFolder_FewChildren_Blocks (control)" "find $LAB/few -name '*.json' -delete"
 frena "8.14 FindDelete_ReposFolder_Child301_Blocks" "find $LAB/many -name '*.json' -delete"
 frena_indecidible "8.14 FindDelete_ReposFolder_TooManyChildren_IsUndecidable" "find $LAB/huge -name '*.json' -delete"
-node "$NO_ACCESS" sin-lectura "$LAB/locked"
-frena_indecidible "8.14 FindDelete_UnreadableFolder_IsUndecidable" "find $LAB/locked -name '*.json' -delete"
-node "$NO_ACCESS" devolver "$LAB/locked"
+# la carpeta tiene que seguir siendo una carpeta: el freno toma un archivo en su lugar (ENOTDIR) como «nada que borrar».
+# Se niega con los permisos, y donde no frenan el caso se saltea.
+if node "$NO_ACCESS" frenan; then
+  node "$NO_ACCESS" sin-lectura-por-permiso "$LAB/locked"
+  frena_indecidible "8.14 FindDelete_UnreadableFolder_IsUndecidable" "find $LAB/locked -name '*.json' -delete"
+  node "$NO_ACCESS" devolver "$LAB/locked"
+else
+  echo "⏭ prod-guard: 8.14 FindDelete_UnreadableFolder_IsUndecidable se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 pasa "8.14 FindDelete_TooManyChildren_PatternCannotBeCatalog_Passes" "find $LAB/huge -name '*.log' -delete"
 pasa "8.14 FindDelete_MissingFolder_Passes" "find $LAB/no-existe -name '*.json' -delete"
 
@@ -1040,9 +1046,15 @@ frena "Caches_ForLoop_UnresolvedWords_Blocks (for d in \$(ls))" "for d in \$(ls 
 mkdir -p "$CASA/Library/Caches/proyecto/.tycon"
 frena "Caches_ForLoop_FindOverFolderWithRepo_Blocks" 'for d in Caches; do find "$HOME/Library/$d" -mindepth 1 -maxdepth 1 -exec rm -rf {} + ; done'
 rm -rf "$CASA/Library/Caches/proyecto"
-mkdir -p "$TMP/cerrada/.x"; node "$NO_ACCESS" sin-lectura "$TMP/cerrada"
-frena "Caches_DotGlob_UnreadableFolder_Blocks" "rm -rf $TMP/cerrada/.[!.]*"
-node "$NO_ACCESS" devolver "$TMP/cerrada"
+# la carpeta tiene que seguir siendo una carpeta: un archivo en su lugar no tiene nada que casar con el comodín. Se
+# niega con los permisos, y donde no frenan el caso se saltea.
+if node "$NO_ACCESS" frenan; then
+  mkdir -p "$TMP/cerrada/.x"; node "$NO_ACCESS" sin-lectura-por-permiso "$TMP/cerrada"
+  frena "Caches_DotGlob_UnreadableFolder_Blocks" "rm -rf $TMP/cerrada/.[!.]*"
+  node "$NO_ACCESS" devolver "$TMP/cerrada"
+else
+  echo "⏭ prod-guard: Caches_DotGlob_UnreadableFolder_Blocks se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 
 # (4b) Con la carpeta de trabajo en la raíz del pipeline: `sed` sin -i no escribe sus archivos, y lo que un intérprete
 # recibe de una variable o sustitución sin resolver es dato de su programa (el programa calcula qué abre).

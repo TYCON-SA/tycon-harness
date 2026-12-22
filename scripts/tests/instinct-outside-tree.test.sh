@@ -83,8 +83,10 @@ instinto() { # $1=archivo  $2=trigger  $3..=renglones extra
 }
 hash_de() { node -e 'process.stdout.write(require("crypto").createHash("sha1").update(process.argv[1] + "::" + process.argv[2]).digest("hex").slice(0, 10))' "$1" "$2"; }
 primer_nivel() { ls -A "$1" | sort | tr '\n' ' '; }
-# como root los permisos no impiden leer ni borrar: los casos de «no se deja leer» no se pueden medir
-ES_ROOT=0; [ "$(id -u)" = 0 ] && ES_ROOT=1
+# las carpetas ilegibles tienen que seguir siendo carpetas (el buzón toma un archivo en su lugar como «no está»), así que
+# la lectura se niega con los permisos, como la escritura: donde no frenan (root, o administrador con el privilegio de
+# respaldo), esos casos se saltean
+PERMISOS_NO_FRENAN=0; node "$NA" frenan || PERMISOS_NO_FRENAN=1
 sin_inbox_en_casa() { ! find "$1" -type d -name inbox 2>/dev/null | grep . >/dev/null; }
 
 # Las observaciones (un patrón repetido en Totora) y el modelo de mentira: propone lo de $LAB/<caso>.propuestas y revisa
@@ -225,10 +227,10 @@ if [ "$RC" = 0 ] && echo "$SAL" | grep -F "1 propuesta(s) que la revisión del o
   ok "T11 (d) list resume la descartada una vez (5 veces) aunque su constancia esté en dos lugares, y nombra las dos carpetas"
 else bad "T11 (d) resumen con dos lugares" "rc=$RC $(echo "$SAL" | tail -4 | tr '\n' '|' | cut -c1-500)"; fi
 # (e) un lugar de lectura cuya carpeta de descartados existe y no se deja leer: el observador lo DICE y sigue
-if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T11 (e) descartados ilegible: NO MEDIDO — como root los permisos no impiden leer"; else
+if [ "$PERMISOS_NO_FRENAN" = 1 ]; then echo "⏭️  T11 (e) descartados ilegible: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"; else
   A=$(arbol t11e sobrante); casa casa-t11e; B=$(modelo t11e dos-cubiertas)
   decidido_aprobado "$CASA"
-  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura "$A/inbox/instincts/descartados"
+  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura-por-permiso "$A/inbox/instincts/descartados"
   observar "$A" "$H" "$B"
   node "$NA" devolver "$A/inbox/instincts/descartados"
   if [ "$RC" = 0 ] && grep -F "no pude leer inbox/instincts/descartados" "$LAB/t11e.log" | grep -F "contador" >/dev/null \
@@ -238,10 +240,10 @@ if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T11 (e) descartados ilegible: NO MEDID
   else bad "T11 (e) descartados ilegible" "rc=$RC $(grep -c 'no pude leer' "$LAB/t11e.log") $(tail -3 "$LAB/t11e.log" | tr '\n' ' ' | cut -c1-300)"; fi
 fi
 # (g) lo ya DECIDIDO en un lugar de lectura que existe y no se deja leer: el observador lo dice (puede volver a proponerse)
-if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T11 (g) decididos ilegibles: NO MEDIDO — como root los permisos no impiden leer"; else
+if [ "$PERMISOS_NO_FRENAN" = 1 ]; then echo "⏭️  T11 (g) decididos ilegibles: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"; else
   A=$(arbol t11g sobrante); casa casa-t11g; B=$(modelo t11g nueva)
   instinto "$A/inbox/instincts/promoted/20260902-y-$H_NUEVA.yaml" "$T_NUEVA" "hash: $H_NUEVA"
-  node "$NA" sin-lectura "$A/inbox/instincts/promoted"
+  node "$NA" sin-lectura-por-permiso "$A/inbox/instincts/promoted"
   observar "$A" "$H" "$B"
   node "$NA" devolver "$A/inbox/instincts/promoted"
   if [ "$RC" = 0 ] && grep -F "no pude leer inbox/instincts/promoted" "$LAB/t11g.log" | grep -F "puede volver a proponerse" >/dev/null \
@@ -309,8 +311,8 @@ if [ "$RC" = 0 ] && echo "$SAL" | grep -F "$CASA" | grep -E '^\* .*pending 2 · 
   ok "T12 status: una línea por lugar con sus cuentas, el de escritura marcado, y dice que la versión bajada no declara el clon que mantiene"
 else bad "T12 status" "rc=$RC $(echo "$SAL" | tr '\n' '|' | cut -c1-500)"; fi
 # una carpeta de pendientes que EXISTE y no se deja leer no es «no hay pendientes»: list lo dice y status pone «?»
-if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T12 carpeta ilegible: NO MEDIDO — como root los permisos no impiden leer"; else
-  node "$NA" sin-lectura "$A/inbox/instincts/pending"
+if [ "$PERMISOS_NO_FRENAN" = 1 ]; then echo "⏭️  T12 carpeta ilegible: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"; else
+  node "$NA" sin-lectura-por-permiso "$A/inbox/instincts/pending"
   revisar "$A" "$H" list; L_SAL="$SAL"; L_RC=$RC
   revisar "$A" "$H" status
   node "$NA" devolver "$A/inbox/instincts/pending"
@@ -320,7 +322,7 @@ if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T12 carpeta ilegible: NO MEDIDO — co
   else bad "T12 carpeta ilegible" "list rc=$L_RC [$(echo "$L_SAL" | grep -c 'no pude leer')] status=[$(echo "$SAL" | tr '\n' '|' | cut -c1-400)]"; fi
   # lo mismo para los demás comandos que leen: show y approve avisan y dicen «no encontrado», sin traza; y el resumen
   # de descartadas de list avisa su carpeta ilegible
-  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura "$A/inbox/instincts/pending"; node "$NA" sin-lectura "$A/inbox/instincts/descartados"
+  mkdir -p "$A/inbox/instincts/descartados"; node "$NA" sin-lectura-por-permiso "$A/inbox/instincts/pending"; node "$NA" sin-lectura-por-permiso "$A/inbox/instincts/descartados"
   revisar "$A" "$H" show b1b1b1b1b1; S_SAL="$SAL"; S_RC=$RC
   revisar "$A" "$H" approve b1b1b1b1b1; A_SAL="$SAL"; A_RC=$RC
   revisar "$A" "$H" list
@@ -401,7 +403,7 @@ if [ "$RC" = 0 ] && [ -f "$CASA/promoted/20261003-rep-d3d3d3d3d3.yaml" ] && [ -f
 else bad "T13 hash repetido" "rc=$RC $(echo "$SAL" | grep -i 'copia' | head -2 | tr '\n' '|') casa=[$(ls "$CASA/promoted" 2>&1 | tr '\n' ' ')]"; fi
 
 # si la pendiente no se puede borrar después de escribir la decisión, la decisión no se pierde: se dice y se sigue
-if [ "$ES_ROOT" = 1 ]; then echo "⏭️  T13 borrado que falla: NO MEDIDO — como root los permisos no impiden borrar"; else
+if [ "$PERMISOS_NO_FRENAN" = 1 ]; then echo "⏭️  T13 borrado que falla: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"; else
   A=$(arbol t13-borrado); casa casa-t13-borrado
   instinto "$CASA/pending/20261005-bo-b8b8b8b8b8.yaml" "MARCA-SIN-BORRAR" "hash: b8b8b8b8b8" "engram_promoted: false"
   mkdir -p "$CASA/promoted"; node "$NA" sin-escritura "$CASA/pending"

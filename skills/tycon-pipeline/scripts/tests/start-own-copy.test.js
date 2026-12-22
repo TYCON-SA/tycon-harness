@@ -29,7 +29,7 @@ const { spawnSync, execFileSync } = require('child_process');
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
-// Niega la lectura o la escritura también en Windows, donde chmod no la saca.
+// Niega la lectura o la escritura con los permisos, también en Windows; donde no frenan, la prueba se saltea.
 const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
 const SID = 'lab-copia-propia-8292';
 const OTRA = 'aaaa1111-otra-sesion';
@@ -187,7 +187,8 @@ test('SC3 Start_StoryOnlyInHead_BaseHead_StoryUncommitted_Pauses @story-8.292 @a
   assert.strictEqual(fs.realpathSync(m.storyPath), fs.realpathSync(s3));
 });
 
-test('SC4 Start_WorktreeAddFails_PausesAndCleans @story-8.292 @ac-4', { skip: !NA.frenan() ? 'como root se escribe en todo' : false }, () => {
+// negar escribir en una carpeta depende de los permisos: donde no frenan, la prueba se saltea con su motivo
+test('SC4 Start_WorktreeAddFails_PausesAndCleans @story-8.292 @ac-4', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   // 🔴 mutación: dejar la carpeta o la rama del intento, escribir el marcador, o seguir en el checkout compartido
   // (a) origin inalcanzable
   const L = laboratorio();
@@ -314,13 +315,15 @@ test('SC8 Start_RepeatedFromCheckout_ReusesItsCopy @story-8.292 @ac-2', () => {
   assert.ok((b2.warnings || []).some((w) => /su ejecución es de la historia en .*queda abandonada/.test(w)), JSON.stringify(b2.warnings));
 });
 
-test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: !NA.frenan() ? 'como root se lee todo' : false }, () => {
+// el lector de sesiones toma «no es una carpeta» (ENOTDIR) por «no hay transcripciones»: la carpeta tiene que seguir
+// siendo carpeta, y se le niega la lectura con los permisos; donde no frenan, la prueba se saltea con su motivo
+test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   // 🔴 mutación: avisar sólo si fallan las dos fuentes: con una ilegible y la otra sin nadie, seguir callado
   const L = laboratorio();
   const d = producto(L);
   const projects = path.join(L.home, '.claude', 'projects');
   fs.mkdirSync(projects, { recursive: true });
-  NA.sinLectura(projects);
+  NA.sinLecturaPorPermiso(projects);
   try {
     const r = start(L, path.join(d, 'specs', 'story-1-1.md'), d).json;
     assert.strictEqual(r.ready, true, JSON.stringify(r));

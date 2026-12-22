@@ -285,11 +285,14 @@ test('T17 Mode_Subcarpetas: una historia en una subcarpeta también cuenta para 
   assert.match(h.stderr, /de profundidad/);
 });
 
-test('T18 Mode_Ilegible_Sale2: un .md que no se puede leer frena en vez de adivinar el número', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () => {
+// El recorrido mira el tipo antes de leer (una carpeta con nombre .md se recorre, no se lee): el .md tiene que seguir
+// siendo un archivo, y se le niega la lectura con los permisos. En Windows el recorrido pregunta con accessSync, que no
+// mira la lista de permisos: esa parte no se puede armar ahí.
+test('T18 Mode_Ilegible_Sale2: un .md que no se puede leer frena en vez de adivinar el número', { skip: process.platform === 'win32' ? 'en Windows accessSync no mira la lista de permisos' : !NA.frenan() && NA.SIN_FRENO }, () => {
   const d = repo();
   historiaDeJuguete(path.join(d, 'stories'), 'cerrada.md', '1.4');
   const f = path.join(d, 'stories', 'cerrada.md');
-  fs.chmodSync(f, 0o000);
+  NA.sinLecturaPorPermiso(f);
   try {
     const r = correr(['mode', '--repo', d]);
     assert.strictEqual(r.status, 2, r.stdout);
@@ -298,6 +301,8 @@ test('T18 Mode_Ilegible_Sale2: un .md que no se puede leer frena en vez de adivi
     assert.strictEqual(w.status, 2, w.stdout);
     assert.deepStrictEqual(fs.readdirSync(path.join(d, 'stories')), ['cerrada.md']);
   } finally {
+    // la prueba sólo corre en Mac y Linux, donde negar por permiso es chmod 000: se devuelve con chmod (devolver intenta
+    // leer el archivo para ver si reemplaza a una carpeta, y sin lectura tira EACCES)
     fs.chmodSync(f, 0o644);
   }
 });
@@ -577,8 +582,8 @@ test('T35 Write_OtroLugar_Sale2: no escribe acá si las historias están en el r
   assert.ok(sinCarpeta(front), 'no escribió al lado del hermano');
 });
 
-test('T36 Mode_CarpetaIlegible_LoDice: un lugar cuyas historias no se pueden leer se nombra, no se cuenta como vacío', (t) => {
-  if (!NA.frenan()) return t.skip('como root los permisos no frenan la lectura');
+test('T36 Mode_CarpetaIlegible_LoDice: un lugar cuyas historias no se pueden leer se nombra, no se cuenta como vacío', () => {
+  // la carpeta pasa a ser un archivo: listarla da ENOTDIR en todos los sistemas, también con root
   const prod = producto();
   const proj = repoDe(prod, 'Project', { historias: ['1.1'] });
   const back = repoDe(prod, 'Backend', { yaml: YAML_HISTORIAS('../Project') });
@@ -602,8 +607,8 @@ test('T37 Mode_YamlEntreLlavesYConComillas: la forma que sugiere el mensaje tamb
   }
 });
 
-test('T38 Mode_YamlIlegible_Sale2: un advisors.yaml que existe y no se lee no se toma por «sin declaración»', (t) => {
-  if (!NA.frenan()) return t.skip('como root los permisos no frenan la lectura');
+test('T38 Mode_YamlIlegible_Sale2: un advisors.yaml que existe y no se lee no se toma por «sin declaración»', () => {
+  // el archivo pasa a ser una carpeta: leerlo da EISDIR en todos los sistemas, también con root
   const back = repoDe(producto(), 'Backend', { yaml: YAML_HISTORIAS('../Project') });
   const f = path.join(back, '.tycon', 'advisors.yaml');
   NA.sinLectura(f);

@@ -33,7 +33,7 @@ const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const ft = () => require(path.join(SCRIPTS, 'lib', 'frozen-tree.js'));
-// Niega la escritura también en Windows, donde chmod no la saca.
+// Niega la lectura en todos los sistemas, y la escritura donde los permisos frenan.
 const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 // La primera aparición de un texto literal, como `replace` con un texto; con corchetes, `replace` se lee como si el
 // texto quisiera ser una expresión regular (CodeQL lo marca).
@@ -122,7 +122,8 @@ test('T11 Freeze_TreeFails_Blocks @story-8.161 @ac-10 — sin poder sellar, el m
   assert.doesNotMatch(s.error, /\n/, 'una línea');
 });
 
-test('T12 Freeze_CopyFails_Blocks @story-8.161 @ac-11 — sin poder armar la copia, el motivo en una línea', () => {
+// negar escribir en una carpeta depende de los permisos: donde no frenan, la prueba se saltea con su motivo
+test('T12 Freeze_CopyFails_Blocks @story-8.161 @ac-11 — sin poder armar la copia, el motivo en una línea', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const r = repoDeJuguete('codigo', { 'src/a.js': '1\n' });
   const s = ft().seal(r.repo);
   const padre = tmp('ft-sinpermiso-');
@@ -543,13 +544,15 @@ test('T10 Matrix_OtherTree_IsNotRun @story-8.161 @ac-9 — un humo de otra versi
   assert.strictEqual(m.perAc[1].verdict, 'RUNTIME', m.warnings.join('\n'));
 });
 
-test('T14 Smoke_TreeFails_NotCountedAsCurrent @story-8.161 @ac-13 — sin poder sellar, el humo no cuenta como de la versión actual', () => {
+// negar escribir en una carpeta depende de los permisos: donde no frenan, la prueba se saltea con su motivo
+test('T14 Smoke_TreeFails_NotCountedAsCurrent @story-8.161 @ac-13 — sin poder sellar, el humo no cuenta como de la versión actual', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const R = repoConHistoria();
   // un archivo cambiado y la base de objetos sin permiso: git no puede escribir el árbol
   fs.writeFileSync(path.join(R.repo, 'src', 'a.js'), 'module.exports = 3;\n');
   const objetos = path.join(R.repo, '.git', 'objects');
-  // en Mac y Linux, toda la base sin escritura; en Windows, donde chmod no la saca, la niega la lista de permisos (lo de
-  // adentro hereda el no borrar, y git no puede mover un objeto nuevo a su lugar)
+  // en Mac y Linux, toda la base sin escritura (las subcarpetas de objetos también: el ayudante niega sólo la carpeta
+  // que se le da); en Windows la niega la lista de permisos (lo de adentro hereda el no borrar, y git no puede mover un
+  // objeto nuevo a su lugar)
   const enWindows = process.platform === 'win32';
   if (enWindows) NA.sinEscritura(objetos); else execFileSync('chmod', ['-R', 'a-w', objetos]);
   let r;
@@ -2769,13 +2772,14 @@ test('PrepareCommit_SubmoduloDelPrincipal_FrenaSiCambiaAdentro — lo sin commit
   r = prepararCommit(C);
   assert.doesNotMatch(salida(r), MISMATCH, salida(r));
   // uno cuyo estado no se puede leer no se da por igual: frena con su carpeta (el sello del repo no lee el índice de un
-  // repo anidado sin registrar; el de un submódulo registrado, sí, y sin él ya frenaba)
+  // repo anidado sin registrar; el de un submódulo registrado, sí, y sin él ya frenaba). El índice pasa a ser una
+  // carpeta: git no lo puede leer en ningún sistema, también con root
   const indice = path.join(anidado, '.git', 'index');
-  fs.chmodSync(indice, 0o000);
+  NA.sinLectura(indice);
   try {
     r = prepararCommit(C);
   } finally {
-    fs.chmodSync(indice, 0o644);
+    NA.devolver(indice);
   }
   assert.strictEqual(r.status, 2, salida(r));
   assert.match(salida(r), /no pude ver el estado del submódulo anidado/, salida(r));

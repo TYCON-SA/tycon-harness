@@ -110,16 +110,19 @@ test('T1 — fuera del portón el corredor no anota, y a sus suites les pasa TYC
   assert.equal(fs.readFileSync(path.join(t.repo, 'scripts', 'tests', 'a.test.js.env'), 'utf8'), 'off');
 });
 
-test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa; la ocupada no anota; la cortada anota lo que terminó', async () => {
+test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa; la ocupada no anota; la cortada anota lo que terminó', async (tt) => {
   // 🔴 mutación: que un registro roto cambie la salida de las suites; anotar la corrida que no arrancó; o, cortada, no
   //    anotar nada (o anotar la que estaba corriendo).
-  const t = toy([{ name: 'a.test.js', body: 'process.exit(0)' }]);
-  const ro = tmp('suite-times-ro-');
-  NA.sinEscritura(ro);
-  const r = runGate(t, { TYCON_SUITE_TIMES: path.join(ro, 'x', 'suite-times.jsonl') });
-  NA.devolver(ro, 0o700);
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /no pude anotar los tiempos/);
+  // negar escribir en una carpeta depende de los permisos: donde no frenan, esa parte no se mide y las otras sí
+  if (NA.frenan()) {
+    const t = toy([{ name: 'a.test.js', body: 'process.exit(0)' }]);
+    const ro = tmp('suite-times-ro-');
+    NA.sinEscritura(ro);
+    const r = runGate(t, { TYCON_SUITE_TIMES: path.join(ro, 'x', 'suite-times.jsonl') });
+    NA.devolver(ro, 0o700);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /no pude anotar los tiempos/);
+  } else tt.diagnostic(`registro sin escritura: no medido, ${NA.SIN_FRENO}`);
 
   // ocupada: 100 suites (el corte del turno) y un módulo de turno de mentira que dice que lo tiene otro
   const many = Array.from({ length: 100 }, (_, i) => ({ name: `s${i}.test.js`, body: 'process.exit(0)' }));
@@ -492,10 +495,8 @@ test('T13 Repeats_NoLogOrNoRuns_Exit3 @story-8.297 @ac-11 — sin registro, ileg
   fs.writeFileSync(ilegible, `${JSON.stringify(run(local(10, 9), 's1', '8.1', 'entera', 'x', 5))}\n`);
   NA.sinLectura(ilegible);
   t.after(() => NA.devolver(ilegible));
-  // como root el archivo sin permisos se lee igual: ese caso no se puede armar, los otros sí
-  const root = !NA.frenan();
   const fuera = gatesLog([run(local(10, 9), 's1', '8.1', 'entera', 'x', 5)]);
-  for (const args of [['--log', path.join(dir, 'no-existe.log')], ...(root ? [] : [['--log', ilegible]]), ['--log', fuera, '--since', '2026-11-20']]) {
+  for (const args of [['--log', path.join(dir, 'no-existe.log')], ['--log', ilegible], ['--log', fuera, '--since', '2026-11-20']]) {
     const r = cli('repeats', ...args);
     assert.equal(r.status, 3, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.match(`${r.stdout}${r.stderr}`, /no hay ejecuciones que leer/);

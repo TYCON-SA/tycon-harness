@@ -97,8 +97,10 @@ test('T3 Models_EffectsGateEveryWrite: todo paso con efectos depende de efectos;
 // ── la plantilla ops-data.yml, corrida de verdad ──────────────────────────────────────────────────────────────
 // Como administrador (root) una carpeta de sólo lectura no frena la escritura: los casos «no pudo dejar el perfil» no se
 // pueden armar y se saltean diciéndolo (le pasa a quien corre las pruebas como root, p. ej. en un contenedor).
-const COMO_ROOT = process.platform !== 'win32' && process.getuid() === 0;
-const SIN_PERMISO_COMO_ROOT = 'como root una carpeta de sólo lectura no frena: el caso «no pudo dejar el perfil» no se puede armar';
+// negar escribir en una carpeta depende de los permisos: no frena como root ni como administrador con el privilegio
+// de respaldo, y ahí el caso «no pudo dejar el perfil» no se puede armar
+const NO_FRENAN = !NA.frenan();
+const SIN_PERMISO_NO_FRENA = `el caso «no pudo dejar el perfil» no se puede armar: ${NA.SIN_FRENO}`;
 function cleanEnv(extra = {}) {
   const e = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(GIT_|HARNESS_|BUILD_|SYSTEM_|AGENT_)/.test(k)) e[k] = v;
@@ -1185,8 +1187,8 @@ test('TeamRepos_DistintoDelPerfil_Avisa: iguales, nada; distintos, las claves si
     assert.doesNotMatch(s.stdout, /variable=TEAM_PROFILE/, `${model}: sin perfil no lo anuncia`);
   }
   // no pudo dejar el perfil (sale 4): no anuncia el que haya quedado, que puede estar a medias o ser de antes
-  if (COMO_ROOT) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_COMO_ROOT}`);
-  for (const model of COMO_ROOT ? [] : ['dependency-audit.yml', PW]) {
+  if (NO_FRENAN) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_NO_FRENA}`);
+  for (const model of NO_FRENAN ? [] : ['dependency-audit.yml', PW]) {
     lab = profileLab({ opsTeamRepos: tr, profileFiles: { 'team-repos.json': JSON.stringify(tr), 'team-profile.json': '{}\n' } });
     const viejo = path.join(lab.tmp, 'perfil', 'team-profile.json');
     fs.mkdirSync(path.dirname(viejo), { recursive: true });
@@ -1579,7 +1581,7 @@ test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependen
   const viejo = path.join(lab.tmp, 'perfil', 'team-repos.json');
   fs.mkdirSync(path.dirname(viejo), { recursive: true });
   fs.writeFileSync(viejo, '{ a medias');
-  if (COMO_ROOT) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_COMO_ROOT}`);
+  if (NO_FRENAN) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_NO_FRENA}`);
   else {
     // la carpeta de sólo lectura: el viejo no se puede sacar ni pisar
     NA.sinEscritura(path.dirname(viejo));

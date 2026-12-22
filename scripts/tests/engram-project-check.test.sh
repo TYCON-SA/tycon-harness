@@ -129,13 +129,16 @@ r="$(madre)"; git -C "$r" init -q 2>/dev/null
 out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
 check "dentro de un repo: sin aviso" "" "$out"; check "dentro de un repo: no escribe" "" "$(ls -A "$r" | grep -F .engram)"
 
-# 18. La madre no deja escribir → avisa, --strict sale 1 y no queda ningún temporal.
-r="$(madre)"; node "$NO_ACCESS" sin-escritura "$r"
-out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
-node "$NO_ACCESS" devolver "$r" 755
+# 18. La madre no deja escribir → avisa, --strict sale 1 y no queda ningún temporal. Negar escribir en una carpeta
+# depende de los permisos: donde no frenan, el caso se saltea con ese motivo.
 if node "$NO_ACCESS" frenan; then
+  r="$(madre)"; node "$NO_ACCESS" sin-escritura "$r"
+  out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+  node "$NO_ACCESS" devolver "$r" 755
   check "sin permiso: exit 1 en --strict" 1 "$rc"; contiene "sin permiso: lo dice" "No pude escribir" "$out"
   check "sin permiso: sin temporales" "" "$(ls -A "$r" | grep -F .engram)"
+else
+  echo "⏭ sin permiso: se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
 fi
 
 # 19. El nombre de la carpeta no sirve como proyecto → lo dice así, sin escribir.

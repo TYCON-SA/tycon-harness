@@ -30,8 +30,11 @@ HOME="$(mktemp -d)"; export HOME
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RECOLECTOR="${RAIZ}/scripts/metrics/collect-findings.js"
-# Niega la lectura de una carpeta también en Windows, donde chmod no la saca.
+# Niega la lectura de una carpeta con los permisos, también en Windows, donde chmod no la saca: el recolector mira el
+# tipo de cada entrada antes de bajar, y una carpeta cambiada por un archivo se saltearía como un archivo cualquiera.
+# Donde los permisos no frenan (root, o el administrador con el privilegio de respaldo), esos casos se saltean.
 NO_ACCESS="${RAIZ}/scripts/tests/lib/no-access.js"
+SIN_FRENO="los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
@@ -339,19 +342,23 @@ recolectar "${C}" --json; RC=$?
   || mal "T8 rc=${RC} — rojo previo: raíz equivocada → «recolectado», exit 0 y un archivo vacío que se sube como «0 hallazgos»"
 
 # ── T9 · lo que no se puede listar se CUENTA ─────────────────────────────────────────────────────
+if node "${NO_ACCESS}" frenan; then
 C="$(nuevo t9)"
 repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[{"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","file":"x","disposition":"open","reason":"y"}]'
 repo "${C}/raiz/repoB"; corrida "${C}/raiz/repoB" "1.2-20260902T090000" '[]'
 corrida "${C}/raiz/repoB" "1.3-20260903T090000" '[]'
 mkdir -p "${C}/raiz/grupo-cerrado/repoC/.git"
-node "${NO_ACCESS}" sin-lectura "${C}/raiz/grupo-cerrado"                                   # un subárbol ilegible
-node "${NO_ACCESS}" sin-lectura "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" # una corrida ilegible
+node "${NO_ACCESS}" sin-lectura-por-permiso "${C}/raiz/grupo-cerrado"                                   # un subárbol ilegible
+node "${NO_ACCESS}" sin-lectura-por-permiso "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" # una corrida ilegible
 recolectar "${C}" --json; RC=$?
 node "${NO_ACCESS}" devolver "${C}/raiz/grupo-cerrado" 755
 node "${NO_ACCESS}" devolver "${C}/raiz/repoB/.advisors/pipeline-runs/1.3-20260903T090000" 755
 CI="$(jq_out carpetas_ilegibles)"
 [ "${RC}" = "0" ] && [ "${CI}" = "2" ] && ok "T9 el subárbol y la ejecución ilegibles se cuentan (2)" \
   || mal "T9 rc=${RC} carpetas_ilegibles=${CI} — rojo previo: desaparecían sin sumar a nada"
+else
+  ok "T9 se saltea — ${SIN_FRENO}"
+fi
 
 # ── T10 · los baldes suman el total de corridas ─────────────────────────────────────────────────
 C="$(nuevo t10)"; repo "${C}/raiz/repoA"
@@ -595,14 +602,18 @@ TYCON_REPOS_ROOT="${C}/no-existe" TYCON_FINDINGS_OUTPUT="${C}/gates.log" TYCON_T
   || mal "T25 rc=${RC} contenido=$(cat "${C}/gates.log" 2>&1) — rojo previo: una medición fallida BORRABA lo que se le pasara"
 
 # ── T26 · un enlace y una carpeta de último nivel ilegible se cuentan ────────────────────────────
+if node "${NO_ACCESS}" frenan; then
 C="$(nuevo t26)"; repo "${C}/raiz/repoA"; corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[]'
 ln -s "${C}/raiz/repoA" "${C}/raiz/enlace"
-mkdir -p "${C}/raiz/Cont/Dos/.git"; node "${NO_ACCESS}" sin-lectura "${C}/raiz/Cont/Dos"
+mkdir -p "${C}/raiz/Cont/Dos/.git"; node "${NO_ACCESS}" sin-lectura-por-permiso "${C}/raiz/Cont/Dos"
 recolectar "${C}" --json; RC=$?
 node "${NO_ACCESS}" devolver "${C}/raiz/Cont/Dos" 755
 [ "$(jq_out enlaces_salteados)" = "1" ] && [ "$(jq_out carpetas_ilegibles)" = "1" ] && [ "$(jq_out repos)" = "1" ] \
   && ok "T26 el enlace se saltea y se cuenta; la carpeta de nivel 2 ilegible se cuenta" \
   || mal "T26 enlaces=$(jq_out enlaces_salteados) ilegibles=$(jq_out carpetas_ilegibles) repos=$(jq_out repos) — rojo previo: desaparecían sin sumar"
+else
+  ok "T26 se saltea — ${SIN_FRENO}"
+fi
 
 # ── T27 · lo que sale de la máquina es una lista de CLAVES, no «todo lo que sea número» ──────────
 node -e '

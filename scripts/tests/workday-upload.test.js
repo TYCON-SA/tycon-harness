@@ -223,7 +223,8 @@ test('T20 Tokens_SoloArchivosDelDia @story-8.209 @ac-10', () => {
   assert.deepStrictEqual(d.tokens, { lectura: 0, escritura: 0, cache: 0, medido: true, por_modelo: {} }, 'la conversación sin tocar desde antes del día no se abrió');
 });
 
-test('T21 Dia_ParteIlegible_NoMedidoConMotivo @story-8.209 @ac-11', () => {
+test('T21 Dia_ParteIlegible_NoMedidoConMotivo @story-8.209 @ac-11', (t) => {
+  // el registro de horas que no se deja leer pasa a ser una carpeta con su nombre (EISDIR), también como root
   const w = world();
   opened(w, '2026-11-09', '2026-11-09 08:00');
   span(w, '2026-11-09', 's1', '2026-11-09 09:00', '2026-11-09 10:00');
@@ -237,28 +238,32 @@ test('T21 Dia_ParteIlegible_NoMedidoConMotivo @story-8.209 @ac-11', () => {
     assert.ok(d.horas.motivo && !d.horas.motivo.includes(w.home) && !d.horas.motivo.includes('/'), d.horas.motivo);
     assert.strictEqual(d.tokens.medido, true, 'la otra parte va igual');
   } finally { NA.devolver(spans, 0o600); }
-  const w2 = world();
-  opened(w2, '2026-11-09', '2026-11-09 08:00');
-  span(w2, '2026-11-09', 's1', '2026-11-09 09:00', '2026-11-09 10:00');
-  const bad = claudeConv(w2, 'c21', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
-  NA.sinLectura(bad);
-  try {
-    prepare(w2, at('2026-11-10 09:00'));
-    const d = dayFile(w2, '2026-11-09');
-    assert.strictEqual(d.tokens.medido, false);
-    assert.ok(d.tokens.motivo && !d.tokens.motivo.includes('/'), d.tokens.motivo);
-    assert.strictEqual(d.horas.medido, true);
-    // los otros días que cubría la conversación rota, si se arman por otro rastro, tampoco salen medidos
-  } finally { NA.devolver(bad, 0o600); }
+  // las conversaciones se buscan entre los archivos de la carpeta: tienen que seguir siendo archivos, sin permiso de
+  // lectura. Depende de los permisos, que no frenan como root ni como administrador con el privilegio de respaldo
   assert.ok(conv);
-  const w3 = world();
-  opened(w3, '2026-11-08', '2026-11-08 08:00');
-  const rota = claudeConv(w3, 'c21b', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
-  NA.sinLectura(rota);
-  try {
-    prepare(w3, at('2026-11-10 09:00'));
-    assert.strictEqual(dayFile(w3, '2026-11-08').tokens.medido, false, 'el 8 se arma por su apertura y la conversación rota lo cubría');
-  } finally { NA.devolver(rota, 0o600); }
+  if (NA.frenan()) {
+    const w2 = world();
+    opened(w2, '2026-11-09', '2026-11-09 08:00');
+    span(w2, '2026-11-09', 's1', '2026-11-09 09:00', '2026-11-09 10:00');
+    const bad = claudeConv(w2, 'c21', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
+    NA.sinLecturaPorPermiso(bad);
+    try {
+      prepare(w2, at('2026-11-10 09:00'));
+      const d = dayFile(w2, '2026-11-09');
+      assert.strictEqual(d.tokens.medido, false);
+      assert.ok(d.tokens.motivo && !d.tokens.motivo.includes('/'), d.tokens.motivo);
+      assert.strictEqual(d.horas.medido, true);
+      // los otros días que cubría la conversación rota, si se arman por otro rastro, tampoco salen medidos
+    } finally { NA.devolver(bad, 0o600); }
+    const w3 = world();
+    opened(w3, '2026-11-08', '2026-11-08 08:00');
+    const rota = claudeConv(w3, 'c21b', [['2026-11-09 09:30', 1, 1, 1]], { mtime: at('2026-11-09 10:00') });
+    NA.sinLecturaPorPermiso(rota);
+    try {
+      prepare(w3, at('2026-11-10 09:00'));
+      assert.strictEqual(dayFile(w3, '2026-11-08').tokens.medido, false, 'el 8 se arma por su apertura y la conversación rota lo cubría');
+    } finally { NA.devolver(rota, 0o600); }
+  } else t.diagnostic(`la conversación que no se deja leer: NO MEDIDO — ${NA.SIN_FRENO}`);
   // los totales guardados de Codex rotos: los tokens de Codex no se restan de otro lado, van sin medir
   const w4 = world();
   opened(w4, '2026-11-09', '2026-11-09 08:00');

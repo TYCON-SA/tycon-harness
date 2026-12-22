@@ -223,15 +223,17 @@ test('SG-A3 SessionStart_SubagentOrMarker_Detected @story-8.292 @ac-10', () => {
   assert.match(porMarcador.stdout, /3\.3/);
 });
 
-test('SG-A4 SessionStart_Unreadable_SaysSo @story-8.292 @ac-11', { skip: !NA.frenan() && 'como root se lee todo' }, () => {
+// las dos carpetas tienen que seguir siendo carpetas: un archivo en su lugar (ENOTDIR) es «no hay», no «no pude mirar».
+// Se niegan con los permisos, que no frenan como root ni como administrador con el privilegio de respaldo
+test('SG-A4 SessionStart_Unreadable_SaysSo @story-8.292 @ac-11', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   // 🔴 mutación: callar cuando no pudo mirar, o frenar la apertura
   const t = toy();
   const checkout = repo(t, 'producto');
   const projects = path.join(t.home, '.claude', 'projects');
   const active = path.join(STATE(t), 'active');
   fs.mkdirSync(active, { recursive: true });
-  NA.sinLectura(projects);
-  NA.sinLectura(active);
+  NA.sinLecturaPorPermiso(projects);
+  NA.sinLecturaPorPermiso(active);
   try {
     const r = run(t, 'SessionStart', checkout);
     assert.strictEqual(r.status, 0, r.stderr);

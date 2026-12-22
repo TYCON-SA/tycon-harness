@@ -273,13 +273,18 @@ story "$M13/specs/fuera.md" "../../fuera"
 r13="$(arrancar s13 "$M13" "$M13/specs/fuera.md")"
 [[ "$r13" == ready=false* ]] || f13="$f13 sin-clave($r13)"
 [ ! -f "$ST/active/s13.json" ] || f13="$f13 sin-clave(escribió el marcador)"
-# sin permiso de escritura en la carpeta de corridas: con el ayudante, que en Windows niega con la lista de permisos
+# sin permiso de escritura en la carpeta de corridas: con el ayudante, que en Windows niega con la lista de permisos.
+# Negar escribir en una carpeta depende de los permisos: donde no frenan, esa mitad se saltea con ese motivo.
 NA="$AQUI/scripts/tests/lib/no-access.js"
-node "$NA" sin-escritura "$M13/.advisors/pipeline-runs"
-r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
-node "$NA" devolver "$M13/.advisors/pipeline-runs"
-[[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
-[ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+if node "$NA" frenan; then
+  node "$NA" sin-escritura "$M13/.advisors/pipeline-runs"
+  r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
+  node "$NA" devolver "$M13/.advisors/pipeline-runs"
+  [[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
+  [ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+else
+  echo "⏭ ejecución: T13 sin permiso de escritura: se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 if [ -z "$f13" ]; then ok "T13 Start_CannotCreateRunDir_Pauses"; else no "T13 Start_CannotCreateRunDir_Pauses —$f13"; fi
 
 # ── T14 — una sola corrida, como hoy ────────────────────────────────────────────────────────────────

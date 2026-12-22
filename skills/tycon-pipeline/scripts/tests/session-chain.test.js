@@ -272,15 +272,17 @@ test('T7i CoordinadoraVivaDe_RegistroIlegible_NoSeSabe_ConfirmadaYViva_LaDa (T-8
   // la sesión terminó: no hay
   fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: 2147483646 }));
   assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null });
-  // el registro no se lee: no se sabe. Con root, que lee igual, una carpeta en su lugar (en Windows una carpeta se abre
-  // y se lee vacía: no sirve para esto)
+  // el registro no se lee: no se sabe. En Mac y Linux pasa a ser una carpeta (leerla da EISDIR, también con root). En
+  // Windows una carpeta se abre y se lee vacía (el lector lee lo que dice su tamaño, 0): ahí se niega con los permisos,
+  // y donde no frenan no se mide
   const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
   const registro = path.join(estado, 'gates.log');
-  if (NA.frenan()) NA.sinLectura(registro);
-  else { fs.rmSync(registro); fs.mkdirSync(registro); }
+  const enWindows = process.platform === 'win32';
+  if (enWindows && !NA.frenan()) { t.diagnostic(`registro ilegible: no medido, ${NA.SIN_FRENO}`); return; }
+  if (enWindows) NA.sinLecturaPorPermiso(registro); else NA.sinLectura(registro);
   try {
     assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
-  } finally { if (NA.frenan()) NA.devolver(registro); }
+  } finally { NA.devolver(registro); }
 });
 
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────

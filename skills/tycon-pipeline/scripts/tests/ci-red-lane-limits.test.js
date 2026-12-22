@@ -21,7 +21,7 @@ const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const MARKER = path.join(SCRIPTS, 'marker.js');
-// Niega la lectura o la escritura también en Windows, donde chmod no la saca.
+// Niega la lectura en todos los sistemas, y la escritura donde los permisos frenan.
 const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
 
 const FECHA = '2026-12-06T10:00:00Z';
@@ -122,8 +122,8 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   assert.match(abrir(m, ['scripts/ci/check-y.js']).problema, /la lista toca lo sensible \(scripts\/ci\/check-y\.js\)/);
   assert.match(abrir(m, ['scripts/lib/signatures.js']).problema, /la lista toca lo sensible \(scripts\/lib\/signatures\.js\)/);
   assert.match(abrir(m, ['pipelines/deploy.yml']).problema, /la lista toca la compilación o los controles del repo \(pipelines\/deploy\.yml\)/);
-  // una lectura que falla es riesgo alto: sin medir no abre
-  if (!NA.frenan()) { t.diagnostic('NO MEDIDO: como root el archivo sin permiso se lee igual'); return; }
+  // una lectura que falla es riesgo alto: sin medir no abre. El archivo pasa a ser una carpeta (leerlo da EISDIR en
+  // todos los sistemas, también con root)
   NA.sinLectura(path.join(m.repo, '.tycon', 'advisors.yaml'));
   t.after(() => { try { NA.devolver(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o644); } catch (_) { /* ya se borró */ } });
   const sinLeer = abrir(m, ['src/a.js']);
@@ -230,7 +230,8 @@ test('CiRedLane_RegistroIlegibleOSinEscribir_NoAbre (T8) @story-9.2 @ac-5 @ac-6'
   assert.ok(!roto.ciRojo);
   assert.match(roto.problema, /no pude leer los arreglos anteriores de este pedido/);
   fs.rmSync(archivo);
-  if (!NA.frenan()) { t.diagnostic('NO MEDIDO: como root la carpeta sin permiso se escribe igual'); return; }
+  // negar escribir en una carpeta depende de los permisos: donde no frenan, esta parte no se mide
+  if (!NA.frenan()) { t.diagnostic(`NO MEDIDO: ${NA.SIN_FRENO}`); return; }
   NA.sinEscritura(path.dirname(archivo));
   let r;
   try {
