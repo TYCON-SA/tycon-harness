@@ -96,9 +96,9 @@ estado() { # <js que devuelve el estado extra de gh>   — con P, C, R, I y OPER
       closed_by: state === "closed" ? "github-actions[bot]" : null });
     const base = { user: "github-actions[bot]", now: "2026-10-14T05:00:00Z", users: ["lider", "dev1"],
       collaborators: { [OPERATIONS_REPO]: ["lider", "dev1"] }, remotes: { [OPERATIONS_REPO]: process.env.REMOTE_PATH }, pulls: {}, comments: {}, reviews: {}, issues: {} };
-    const extra = eval("(" + process.argv[2] + ")");
+    const extra = eval("(" + fs.readFileSync(0, "utf8") + ")");
     fs.writeFileSync(process.argv[1], JSON.stringify({ ...base, ...extra }, null, 2));
-  ' "$T/gh.json" "$1"
+  ' "$T/gh.json" <<< "$1"   # el estado por la entrada, como las consultas de abajo
 }
 armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + arnés en un commit local, sólo `main` traído)
   local J="$T/job"; rm -rf "$J"; mkdir -p "$J/scripts/ci" "$J/scripts/nightly"
@@ -116,7 +116,11 @@ armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + 
     printf '%s\n' "$RJ" > "$J/scripts/nightly/dependencies/repos.json"
   fi
   git -C "$J" init -q; git -C "$J" symbolic-ref HEAD refs/heads/main
-  git -C "$T/remoto.git" archive main inbox | tar -x -C "$J"
+  # con CRLF=1, el árbol entero como en un Windows (core.autocrlf=true también al guardar), no sólo las fichas
+  [ -z "${CRLF:-}" ] || git -C "$J" config core.autocrlf true
+  # las fichas con LF, como en el nocturno de Linux: sin esto el git de Windows (core.autocrlf=true) las saca con CRLF.
+  # CRLF=1 las saca con CRLF a propósito: la noche corrida por una persona en Windows
+  git -C "$T/remoto.git" -c core.autocrlf="$([ -n "${CRLF:-}" ] && echo true || echo false)" archive main inbox | tar -x -C "$J"
   git -C "$J" config user.name 'github-actions[bot]'
   git -C "$J" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
   git -C "$J" add -A -f; git -C "$J" commit -q -m "arnés y datos de operaciones [local, no se empuja]"
@@ -148,11 +152,13 @@ SALIDA() { cat "$T/salida.txt"; }
 enmain()      { git -C "$T/remoto.git" show "main:inbox/dependencies/$1/$2.yaml" 2>/dev/null; }   # <estado> <id>
 rama_existe() { git -C "$T/remoto.git" rev-parse -q --verify "refs/heads/$1" > /dev/null 2>&1; }
 ramas()       { git -C "$T/remoto.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' '; }
-val()         { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];try{console.log(String(eval(process.argv[2])))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$1" "$OPERATIONS_REPO" "$SHOP"; }
-nllam()       { node -e 'const fs=require("fs");const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];
-  const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(x=>JSON.parse(x));
-  try{console.log(l.filter((e)=>eval(process.argv[2])).length)}catch(x){console.log("!error: "+x.message)}' "$T/gh.log" "$1" "$OPERATIONS_REPO" "$SHOP"; }   # cuántas llamadas cumplen el predicado (sobre `e`)
-cambia_estado() { node -e 'const fs=require("fs");const f=process.argv[1];const st=JSON.parse(fs.readFileSync(f,"utf8"));const OPERATIONS_REPO=process.argv[3],SHOP=process.argv[4];eval(process.argv[2]);fs.writeFileSync(f,JSON.stringify(st,null,2))' "$T/gh.json" "$1" "$OPERATIONS_REPO" "$SHOP"; }
+# El código de cada consulta llega por la entrada, nunca como argumento: en Windows el bash de Git reescribe como ruta
+# un argumento con una `/` (`/\/pulls$/`) antes de pasárselo a node. Las rutas de los archivos sí van de argumento.
+val()         { node -e 'const fs=require("fs");const st=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];try{console.log(String(eval(fs.readFileSync(0,"utf8"))))}catch(e){console.log("!error: "+e.message)}' "$T/gh.json" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }
+nllam()       { node -e 'const fs=require("fs");const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];
+  const l=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(x=>JSON.parse(x));const p=fs.readFileSync(0,"utf8");
+  try{console.log(l.filter((e)=>eval(p)).length)}catch(x){console.log("!error: "+x.message)}' "$T/gh.log" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }   # cuántas llamadas cumplen el predicado (sobre `e`)
+cambia_estado() { node -e 'const fs=require("fs");const f=process.argv[1];const st=JSON.parse(fs.readFileSync(f,"utf8"));const OPERATIONS_REPO=process.argv[2],SHOP=process.argv[3];eval(fs.readFileSync(0,"utf8"));fs.writeFileSync(f,JSON.stringify(st,null,2))' "$T/gh.json" "$OPERATIONS_REPO" "$SHOP" <<< "$1"; }
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # T2 — uso, apertura y --record-only
@@ -810,6 +816,22 @@ if quiero T69; then
   si "…los dos quedan cerrados" [ "$(val 'st.pulls[OPERATIONS_REPO].filter(p=>[62,63].includes(p.number)&&p.state==="closed").length')" = 2 ]
   si "…y la de arreglar no queda como rechazada" no_contiene "$(enmain promoted sd02)" '^rechazado:'
   si "…ni la de archivar" no_contiene "$(enmain archived sd03)" '^rechazado:'
+fi
+
+if quiero T4c; then
+  caso "T4c OpenPrGh_FichasConCRLF" "una persona en Windows: git saca las fichas con CRLF y la noche las lee igual"
+  montar
+  ficha pending cr01 2026-10-10 "pr: 61" "pr_repo: $OPERATIONS_REPO" "rechazado: 2026-10-11|61" 'motivo_rechazo: "no aplica"' "alineado: 61:closed" "pedidos:" "  - $SHOP: 9"
+  CRLF=1 armar_todo '({ pulls: { [OPERATIONS_REPO]: [P(61, "dependencias/cr01", "open")] }, issues: { [SHOP]: [I(9, "closed", "not_planned")] } })'
+  # con node y no con grep: el grep de Git para Windows saca el \r antes de comparar, y ahí no lo vería nunca. Sin «/»
+  # en el código: el bash de Windows reescribiría el argumento como ruta
+  si "las fichas del árbol salieron con CRLF" node -e 'process.exit(require("fs").readFileSync(process.argv[1], "utf8").includes("\r\n") ? 0 : 1)' "$T/job/inbox/dependencies/pending/cr01.yaml"
+  correr
+  si "la noche sale 0" [ "$RC" = 0 ]
+  D=$(enmain pending cr01)
+  si "reabierto: se borra el rechazo y su motivo" no_contiene "$D" '^(rechazado|motivo_rechazo):'
+  si "…no lo vuelve a adoptar: ya era su pr:" no_contiene "$(SALIDA)" 'cr01: adoptado'
+  si "…y reabre el issue que cerró por ese rechazo" [ "$(nllam 'e.method==="PATCH"&&e.ruta==="repos/"+SHOP+"/issues/9"&&e.cuerpo.state==="open"')" = 1 ]
 fi
 
 echo

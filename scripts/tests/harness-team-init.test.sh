@@ -169,8 +169,10 @@ mkdir -p "$BASE/perfiles/llena" && printf 'algo\n' > "$BASE/perfiles/llena/READM
 H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/perfiles/llena" < /dev/null > "$BASE/t21full.out" 2>&1; RC=$?
 if [ "$RC" -eq 1 ] && grep -qF "$(como_la_dice "$BASE/perfiles/llena")" "$BASE/t21full.out" && [ "$(files_in "$BASE/perfiles/llena")" = "README.md " ]; then ok "T29 una carpeta que existe y no está vacía: sale 1 nombrándola, sin tocarla"
 else no "T29 carpeta llena (rc $RC): $(brief "$BASE/t21full.out")"; fi
+# se traduce el archivo y «adentro» se agrega después: cygpath no traduce una ruta que pasa por adentro de un archivo, y al
+# programa le llegaría `/tmp/…`, que en Windows es otra carpeta y sí se puede crear
 printf 'un archivo\n' > "$BASE/perfiles/es-archivo"
-H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$(native_path "$BASE/perfiles/es-archivo/adentro")" < /dev/null > "$BASE/t29mk.out" 2>&1; RC=$?
+H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$(native_path "$BASE/perfiles/es-archivo")/adentro" < /dev/null > "$BASE/t29mk.out" 2>&1; RC=$?
 if [ "$RC" -ne 0 ] && grep -q 'carpeta' "$BASE/t29mk.out"; then ok "T29 una carpeta que no se puede crear: sale $RC diciéndolo"
 else no "T29 carpeta imposible (rc $RC): $(brief "$BASE/t29mk.out")"; fi
 

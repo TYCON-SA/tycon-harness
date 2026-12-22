@@ -526,6 +526,17 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
 });
 
+test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T-1963 las suites que miden sólo la puerta de producción no corren en Windows; las que además miden el freno solo, sí', () => {
+  for (const ruta of ['tests/prod-firewall.test.sh', 'tests/prod-firewall-deleted-server.test.sh']) {
+    assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
+    assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
+  }
+  // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
+  for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
+    assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);
+  }
+});
+
 test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
   for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
 });
@@ -1078,4 +1089,55 @@ test('T29 WindowsPr_SuitesDeFrenosEnCero_Frenan @story-10.25 @ac-30', () => {
   W.step(antes, 'suite:bash-gate-una.test.js', 'ok', 'dio verde');
   W.step(antes, 'portable-suites', 'ok', '18 corridas');
   assert.strictEqual(W.verdict(antes, { known, isWin: true }).code, 0);
+});
+
+// T-1963: un carácter de fuera del plano básico (🆕, 🌙) ocupa dos unidades de texto; partido al medio en un aviso de la
+// CI, el programa de la máquina de Windows se cae al escribirlo y la parte entera queda sin medir y sin registro
+const NUEVO = String.fromCodePoint(0x1f195);
+const sinMitades = (s) => !/[\uD800-\uDFFF]/.test(s);
+
+test('T30 avisos: un primer rojo con un emoji en el borde del corte sale entero, sin mitades y sin el emoji', () => {
+  const r = W.newReport('named-suites-1-of-2', 'block');
+  const prefijo = `${r.scenario} · suite:work-items.test.sh: `;
+  // el emoji arranca en la última unidad que entra: un corte por unidades lo parte al medio
+  const relleno = 'x'.repeat(W.ANNOTATION_MAX - 1 - prefijo.length);
+  W.step(r, 'suite:work-items.test.sh', 'finding', `${relleno}${NUEVO} resumen ❌ que sigue\nsegundo renglón`);
+  const lines = W.annotations(r, W.verdict(r, { isWin: true }));
+  assert.strictEqual(lines.length, 1);
+  assert.ok(lines[0].startsWith(`::error::${prefijo}${relleno}`), lines[0].slice(0, 80));
+  assert.ok(sinMitades(lines[0]), 'el aviso no lleva medio emoji');
+  assert.ok(!lines[0].includes(NUEVO), 'el aviso no lleva caracteres de fuera del plano básico');
+  assert.ok(Array.from(lines[0].replace(/^::error::/, '')).length <= W.ANNOTATION_MAX);
+  assert.ok(!lines[0].includes('segundo renglón'), 'sólo el primer renglón');
+});
+
+test('T30 avisos: el corte es por carácter entero y conserva lo del plano básico', () => {
+  assert.strictEqual(W.annotationText(`a${NUEVO}b ❌ ✅ — ñ`), 'ab ❌ ✅ — ñ');
+  const largo = W.annotationText('ñ'.repeat(W.ANNOTATION_MAX + 5));
+  assert.strictEqual(Array.from(largo).length, W.ANNOTATION_MAX);
+  assert.ok(largo.endsWith('…'));
+  assert.strictEqual(W.annotationText(`${String.fromCharCode(0xd83c)} suelto`), ' suelto', 'una mitad suelta tampoco pasa');
+  assert.strictEqual(W.annotationText(null), '');
+});
+
+test('T30 avisos: todos los avisos del ensayo pasan por la misma limpieza', () => {
+  const r = W.newReport('named-suites-1-of-2', 'warn');
+  W.step(r, 'suite:a.test.sh', 'finding', `nueva ${NUEVO}`);
+  W.step(r, 'suite:b.test.sh', 'finding', `conocida ${NUEVO}`);
+  r.suites = { flaky: [{ name: 'c.test.sh', line: `intermitente ${NUEVO}` }] };
+  W.blocked(r, `sin ensayo ${NUEVO}\notro renglón`);
+  const known = [{ scenario: r.scenario, step: 'suite:b.test.sh', task: 'T-1', why: 'x', match: 'conocida' }];
+  const lines = W.annotations(r, W.verdict(r, { known, isWin: true }));
+  assert.strictEqual(lines.length, 4);
+  for (const l of lines) {
+    assert.match(l, /^::(error|warning)::/);
+    assert.ok(sinMitades(l) && !l.includes(NUEVO), l);
+  }
+});
+
+test('T30 avisos: windows-pr.js no escribe ningún aviso de la CI sin annotationText', () => {
+  // cualquier forma de escribirlo (comillas simples, dobles o invertidas); los comentarios no cuentan
+  const src = fs.readFileSync(SCRIPT, 'utf8');
+  const sueltos = src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /['"`]::(error|warning|notice)\b/.test(l));
+  assert.deepStrictEqual(sueltos, []);
 });

@@ -2153,3 +2153,42 @@ test('T9 2.83-Huella_IgnoraSesionesYCompleta @story-2.83 @ac-10 @ac-12', () => {
   assert.deepStrictEqual(cycle.problemasDeForma(f), []);
   assert.deepStrictEqual(cycle.problemasDeForma(h), []);
 });
+
+// En Windows git saca las fichas con fin de renglón CRLF: el formato no borraba ninguna clave ni leía ninguna lista, y
+// el `pr:` de un pedido borrado quedaba escrito (dependency-site-decisions, S11). Corre en las tres plataformas.
+test('T10 FormatoPorSecciones_FichaCRLF_LeeYEscribeComoConLF — y la de LF queda igual byte por byte', () => {
+  const fmt = cycle.formatoPorSecciones({ orden: ['id', 'pr', 'pr_repo', 'rechazado', 'repos', 'notas'], listas: ['repos', 'visto'] });
+  const LF = 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n';
+  const CRLF = LF.replace(/\n/g, '\r\n');
+  const ops = {
+    'borrar un escalar': (t) => fmt.quitarClave(fmt.quitarClave(t, 'pr'), 'pr_repo'),
+    'borrar una lista': (t) => fmt.quitarClave(t, 'visto'),
+    'vaciar una lista': (t) => fmt.ponerLista(t, 'repos', []),
+    'reemplazar una lista': (t) => fmt.ponerLista(t, 'repos', ['acme/otro']),
+    'agregar una lista': (t) => fmt.ponerLista(fmt.quitarClave(t, 'visto'), 'visto', ['2026-12-03']),
+    'renombrar una clave': (t) => fmt.renombrarClave(t, 'rechazado', 'rechazado_antes'),
+    'poner un escalar que está': (t) => fmt.ponerEscalar(t, 'pr', '3411'),
+    'poner un escalar que no está': (t) => fmt.ponerEscalar(fmt.quitarClave(t, 'pr'), 'pr', '3411'),
+  };
+  const esperadoLF = {
+    'borrar un escalar': 'id: jj10\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n',
+    'borrar una lista': 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nnotas: hola\n# pie\n',
+    'vaciar una lista': 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrechazado: 2026-12-01\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n',
+    'reemplazar una lista': 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/otro\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n',
+    'agregar una lista': 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nnotas: hola\nvisto:\n  - 2026-12-03\n# pie\n',
+    'renombrar una clave': 'id: jj10\npr: 3406\npr_repo: duenio/otro\nrepos:\n  - acme/web\n  - acme/api\nvisto:\n  - 2026-12-02\nnotas: hola\nrechazado_antes: 2026-12-01\n# pie\n',
+    'poner un escalar que está': 'id: jj10\npr: 3411\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n',
+    'poner un escalar que no está': 'id: jj10\npr: 3411\npr_repo: duenio/otro\nrechazado: 2026-12-01\nrepos:\n  - acme/web\n  - acme/api\nvisto:\n  - 2026-12-02\nnotas: hola\n# pie\n',
+  };
+  for (const [que, op] of Object.entries(ops)) {
+    assert.strictEqual(op(LF), esperadoLF[que], `${que}: con LF, como siempre`);
+    assert.strictEqual(op(CRLF), esperadoLF[que].replace(/\n/g, '\r\n'), `${que}: con CRLF, lo mismo y todo en CRLF`);
+  }
+  // leer: las listas y los escalares, sin el «\r» pegado
+  for (const t of [LF, CRLF]) {
+    assert.deepStrictEqual(fmt.listaDe(t, 'repos'), ['acme/web', 'acme/api']);
+    const { escalares, listas } = fmt.leerFicha(t);
+    assert.strictEqual(escalares.pr, '3406');
+    assert.deepStrictEqual(listas.visto, ['2026-12-02']);
+  }
+});
