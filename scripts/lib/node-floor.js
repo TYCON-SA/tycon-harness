@@ -195,9 +195,10 @@ function onOldNode(d, mainFile, args, o, version) {
       env: Object.assign({}, env, { TYCON_NODE_FLOOR_FAKE_VERSION: '', TYCON_NODE_FLOOR_RELAUNCHED: '1' }),
       windowsHide: true,
     });
-    // EPIPE: el hijo arrancó y salió sin leer toda la entrada (en Linux, escribírsela falla así). No es una falla al
-    // lanzar: cuenta cómo salió el hijo
-    if (r.error && !(r.error.code === 'EPIPE' && (r.status !== null || r.signal))) {
+    // EPIPE (EOF en Windows): el hijo arrancó y salió sin leer toda la entrada. No es una falla al lanzar: cuenta cómo
+    // salió el hijo. Escrito acá y no con `script-output.js`: este archivo lo lee un Node viejo
+    var closedInput = r.error && (r.error.code === 'EPIPE' || (process.platform === 'win32' && r.error.code === 'EOF'));
+    if (r.error && !(closedInput && (r.status !== null || r.signal))) {
       var unlaunched = 'Node ' + shown + ': no pude lanzar el Node del arnés (' + (r.error.code || r.error.message) + '); corré `' + repairCommand(env) + '`';
       if (o.gate) gateExit(unlaunched);
       process.stderr.write(unlaunched + '\n');
@@ -209,6 +210,11 @@ function onOldNode(d, mainFile, args, o, version) {
       if (o.gate) gateExit(cut);
       process.stderr.write(cut + '\n');
       process.exit(1);
+    }
+    // en Windows el que otro programa mata y el que se cae salen con un código (1, 134, más de 255) y sin señal, y un 2
+    // llega como 1 desde PowerShell: con la entrada sin leer, un freno deja pasar sólo si salió 0
+    if (o.gate && closedInput && process.platform === 'win32' && r.status !== 0) {
+      gateExit('Node ' + shown + ': el freno salió con código ' + r.status + ' sin leer la entrada del evento');
     }
     process.exit(r.status);
   }

@@ -23,6 +23,10 @@ process.env.TYCON_PACKS_DEFAULT = 'all';
 // el escenario tiene el paquete que cubre su código de juguete: sin él, el freno de datos lo da por «no medido»
 require('./lib/core-signals-pack.js').instalar();
 const REPO_DEL_ARNES = path.join(SCRIPTS, '..', '..', '..');
+// una ruta de Windows va con `/` adentro de un comando (bash lee cada `\` como un escape), y se busca en una salida sin
+// mirar con qué barra está escrita
+const { shellPath } = require(path.join(REPO_DEL_ARNES, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const { hasPath } = require(path.join(REPO_DEL_ARNES, 'scripts', 'tests', 'lib', 'path-forms.js'));
 const SID = 'ses-medida';
 const RAMA = 'story/la-medida';
 
@@ -264,12 +268,12 @@ test('T9 Medida_C2_MarcaNoEntraARutasNiSuma @story-8.190 @ac-5', (t) => {
 });
 
 test('T10 Medida_C2_LosRevisoresVenElArchivoDeLaMarca @story-8.190 @ac-5', (t) => {
-  const { d, h } = marcaSinSeguir(t);
+  const { d, h, ajeno } = marcaSinSeguir(t);
   frena(decidir(h, d), REVISORES);
   const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), 'advisors', '--adhoc'], { cwd: d, encoding: 'utf8',
     env: { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: SID }, timeout: 120000 });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /src\/auth\/y\.ts/);
+  assert.ok(hasPath(r.stdout, ajeno), r.stdout);
 });
 
 test('T11 Medida_C2_MarcaLevantadaNoDejaRastro @story-8.190 @ac-6', (t) => {
@@ -469,8 +473,8 @@ function nueveEnLaSesion(t) {
 
 test('T24 Medida_C6_LectorNoSeguro_MideLaSesion @story-8.190 @ac-16', (t) => {
   const { d, h, fuera } = nueveEnLaSesion(t);
-  for (const command of ['eval "$CMD"', `pushd ${fuera} && popd && git push origin x`, `false && cd ${fuera}; git commit -m x`,
-    `if false; then cd ${fuera}; fi; git commit -m x`, `cd ${fuera} | cat; git commit -m x`, `cd ${fuera} & git commit -m x`, 'git -C .git push origin x']) {
+  for (const command of ['eval "$CMD"', `pushd ${shellPath(fuera)} && popd && git push origin x`, `false && cd ${shellPath(fuera)}; git commit -m x`,
+    `if false; then cd ${shellPath(fuera)}; fi; git commit -m x`, `cd ${shellPath(fuera)} | cat; git commit -m x`, `cd ${shellPath(fuera)} & git commit -m x`, 'git -C .git push origin x']) {
     frena(decidir(h, d, command), EL_TOPE, command);
   }
 });
@@ -478,7 +482,7 @@ test('T24 Medida_C6_LectorNoSeguro_MideLaSesion @story-8.190 @ac-16', (t) => {
 test('T25 Medida_C6_CondicionalHaciaOtroRepo_MideLosDos @story-8.190 @ac-16', (t) => {
   const { d, h } = nueveEnLaSesion(t);
   const otro = repoConOrigin(t, 'otro');
-  frena(decidir(h, d, `false && cd ${otro}; git commit -m x`), EL_TOPE);
+  frena(decidir(h, d, `false && cd ${shellPath(otro)}; git commit -m x`), EL_TOPE);
 });
 
 test('T26 Medida_C6_QueNoSeLee_TambienMideElRiesgo @story-8.190 @ac-19', (t) => {
@@ -496,12 +500,12 @@ test('T26 Medida_C6_QueNoSeLee_TambienMideElRiesgo @story-8.190 @ac-19', (t) => 
 
 test('T27 Medida_C6_PedidoDesdeOtraCarpeta_MideLaSesion @story-8.190 @ac-17', (t) => {
   const { d, h, fuera } = nueveEnLaSesion(t);
-  frena(decidir(h, d, `cd ${fuera} && gh pr create --repo o/r --head x --title t`), EL_TOPE);
+  frena(decidir(h, d, `cd ${shellPath(fuera)} && gh pr create --repo o/r --head x --title t`), EL_TOPE);
 });
 
 test('T28 Medida_C6_GuardadoEnOtraCarpeta_NoCobraLaSesion @story-8.190 @ac-18', (t) => {
   const { d, h, fuera } = nueveEnLaSesion(t);
-  for (const command of [`cd ${fuera} && git init -q && git add -A && git commit -m x`, `git -C ${fuera} commit -m x`]) {
+  for (const command of [`cd ${shellPath(fuera)} && git init -q && git add -A && git commit -m x`, `git -C ${shellPath(fuera)} commit -m x`]) {
     guarda(decidir(h, d, command), command);
   }
 });
@@ -509,7 +513,7 @@ test('T28 Medida_C6_GuardadoEnOtraCarpeta_NoCobraLaSesion @story-8.190 @ac-18', 
 test('T29 Medida_C6_CdSeguroAOtroRepo_SoloMideEse @story-8.190 @ac-18', (t) => {
   const { d, h } = nueveEnLaSesion(t);
   const otro = repoConOrigin(t, 'otro');
-  guarda(decidir(h, d, `cd ${otro} && git commit -m x`));
+  guarda(decidir(h, d, `cd ${shellPath(otro)} && git commit -m x`));
 });
 
 // 🔴 Falla con: el pedido abierto en otro repo (el clon compartido) se cuenta como del carril y le cobra el tope de la
@@ -519,7 +523,7 @@ test('Medida_PedidoEnOtroRepo_NoCobraLaSesion — abrir el pedido en otro clon n
   const otro = repoConOrigin(t, 'otro');
   // el carril tiene anotado su repo (como el clon compartido donde arrancó la sesión)
   carril(h, { bases: { [d]: baseDe(d, sh(d, 'rev-parse', 'origin/main')) } });
-  for (const command of [`cd ${otro} && gh pr create --fill`, `gh pr create --fill`, `cd ${otro} && git commit -m x`]) {
+  for (const command of [`cd ${shellPath(otro)} && gh pr create --fill`, `gh pr create --fill`, `cd ${shellPath(otro)} && git commit -m x`]) {
     const cwd = command.startsWith('cd ') ? d : otro;
     guarda(decidir(h, cwd, command), command);
   }
@@ -528,7 +532,7 @@ test('Medida_PedidoEnOtroRepo_NoCobraLaSesion — abrir el pedido en otro clon n
   // un pedido que nombra a qué repo o desde qué rama va lleva esa rama, no la carpeta: desde otro repo es del carril
   const url = origenDe(d);
   for (const command of ['gh pr create -R acme/carril --head story/la-medida --fill', 'gh -R acme/carril pr create --fill',
-    'gh pr create -Racme/carril --fill', `gh pr create --repo=${url} --fill`, 'gh pr create -H story/la-medida --fill',
+    'gh pr create -Racme/carril --fill', `gh pr create --repo=${shellPath(url)} --fill`, 'gh pr create -H story/la-medida --fill',
     'az repos pr create --repository carril --source-branch story/la-medida --target-branch main', 'GH_REPO=acme/carril gh pr create --fill']) {
     frena(decidir(h, otro, command), EL_TOPE, command);
   }
@@ -538,11 +542,11 @@ test('T30 Lector_PushdPopd_VuelveALaCarpeta @story-8.190 @ac-16', (t) => {
   const d = repoConOrigin(t);
   const fuera = tmp(t, 'medida-fuera-');
   const h = home(t);
-  const ida = brake().leerComando(`pushd ${fuera} && popd && git push`, d, 0, [], h);
+  const ida = brake().leerComando(`pushd ${shellPath(fuera)} && popd && git push`, d, 0, [], h);
   assert.deepStrictEqual(ida.cs.map((c) => c.dir), [d]);
   const sinPushd = brake().leerComando('popd && git push', d, 0, [], h);
   assert.strictEqual(sinPushd.segura, false);
-  assert.strictEqual(brake().leerComando(`cd ${fuera} && git commit -m x`, d, 0, [], h).segura, true);
+  assert.strictEqual(brake().leerComando(`cd ${shellPath(fuera)} && git commit -m x`, d, 0, [], h).segura, true);
 });
 
 // ── caso 7: `git add -N` en un repo sin commits ───────────────────────────────────────────────────────────────────────
@@ -738,12 +742,12 @@ test('T54 Medida_MovidoYEditado_GuardaLaRutaVieja @story-8.190 @ac-1', (t) => {
 test('T55 Lector_CdConOpcionesOAdentro_NoAsegura @story-8.190 @ac-16', (t) => {
   const { d, h, fuera } = nueveEnLaSesion(t);
   const leer = (command) => brake().leerComando(command, d, 0, [], h);
-  for (const command of [`cd -- ${fuera} && git commit -m x`, `cd -P -- ${fuera} && git commit -m x`, `bash -c "false && cd ${fuera}; git commit -m x"`,
-    `eval "false && cd ${fuera}; git commit -m x"`]) {
+  for (const command of [`cd -- ${shellPath(fuera)} && git commit -m x`, `cd -P -- ${shellPath(fuera)} && git commit -m x`, `bash -c "false && cd ${shellPath(fuera)}; git commit -m x"`,
+    `eval "false && cd ${shellPath(fuera)}; git commit -m x"`]) {
     assert.strictEqual(leer(command).segura, false, command);
     frena(decidir(h, d, command), EL_TOPE, command);
   }
-  assert.strictEqual(leer(`cd ${fuera} && git commit -m x`).segura, true);
+  assert.strictEqual(leer(`cd ${shellPath(fuera)} && git commit -m x`).segura, true);
 });
 
 // ── modos de falla ────────────────────────────────────────────────────────────────────────────────────────────────────

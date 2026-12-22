@@ -26,6 +26,7 @@ const runs = require(RUNS);
 const access = require(path.join(H.SITE, 'access.js'));
 const { validarConfiguracion } = require(path.join(H.SITE, 'server.js'));
 const TAB = () => require(path.join(H.SITE, 'tabs', 'runs.js'));
+const NA = require('./lib/no-access.js');
 
 const LEAD = 'lead@ejemplo.test';
 const DEV_A = 'dev-a@ejemplo.test';
@@ -648,23 +649,27 @@ test('T17 Modelo_ListaBlanca_SinCamposNuevos @story-2.27 @ac-17', () => {
 
 // ── las fuentes y los modos de falla ──────────────────────────────────────────────────────────────────────────────
 
-test('T18 Buzon_NoLeidoOParcial_BandaConMotivo @story-2.27 @ac-19', async () => {
-  // una carpeta de máquina ilegible: para el dev, «puede faltar alguna corrida tuya», sin el número
-  const espejo = mundo({ marcadores: false });
-  const mala = path.join(espejo, 'maq-z');
-  fs.mkdirSync(mala); fs.chmodSync(mala, 0o000);
-  try {
-    await conPestana({ fuentes: fuentesCon({ espejo }) }, async ({ h, entrar }) => {
-      const dev = await entrar(DEV_A);
-      const l = (await h.pedir('/api/corridas', { cookie: dev })).json;
-      assert.deepStrictEqual(l.buzon, { estado: 'leido', parcial: true });
-      const p = (await h.pedir('/corridas', { cookie: dev })).texto;
-      assert.match(p, /puede faltar alguna ejecución tuya: el depósito no se leyó entero/);
-      assert.doesNotMatch(p, /carpeta de máquina del depósito no se pudo leer/);
-      const pl = (await h.pedir('/corridas', { cookie: await entrar(LEAD) })).texto;
-      assert.match(pl, /1 carpeta de máquina del depósito no se pudo leer/);
-    });
-  } finally { fs.chmodSync(mala, 0o755); }
+test('T18 Buzon_NoLeidoOParcial_BandaConMotivo @story-2.27 @ac-19', async (t) => {
+  // una carpeta de máquina ilegible: para el dev, «puede faltar alguna corrida tuya», sin el número. El armado mira el
+  // tipo antes de listar (un archivo suelto que no es .json se ignora): la carpeta tiene que seguir siendo carpeta, y
+  // se le niega la lectura con los permisos; donde no frenan, esta parte no se mide y lo demás sí
+  if (NA.frenan()) {
+    const espejo = mundo({ marcadores: false });
+    const mala = path.join(espejo, 'maq-z');
+    fs.mkdirSync(mala); NA.sinLecturaPorPermiso(mala);
+    try {
+      await conPestana({ fuentes: fuentesCon({ espejo }) }, async ({ h, entrar }) => {
+        const dev = await entrar(DEV_A);
+        const l = (await h.pedir('/api/corridas', { cookie: dev })).json;
+        assert.deepStrictEqual(l.buzon, { estado: 'leido', parcial: true });
+        const p = (await h.pedir('/corridas', { cookie: dev })).texto;
+        assert.match(p, /puede faltar alguna ejecución tuya: el depósito no se leyó entero/);
+        assert.doesNotMatch(p, /carpeta de máquina del depósito no se pudo leer/);
+        const pl = (await h.pedir('/corridas', { cookie: await entrar(LEAD) })).texto;
+        assert.match(pl, /1 carpeta de máquina del depósito no se pudo leer/);
+      });
+    } finally { NA.devolver(mala); }
+  } else t.diagnostic(`carpeta de máquina ilegible: no medido, ${NA.SIN_FRENO}`);
   // el espejo no se pudo leer: la banda con su motivo para quien mantiene; al dev, que puede faltar alguna suya
   await conPestana({ fuentes: fuentesCon({ espejo: path.join(tmp('site-runs-nada-'), 'no-existe') }) }, async ({ h, entrar }) => {
     const pl = (await h.pedir('/corridas', { cookie: await entrar(LEAD) })).texto;
@@ -2029,7 +2034,8 @@ test('T7 2.77-Guardada_Ilegible_NoSeSirve @story-2.77 @ac-10', async () => {
     ['otro formato', (d) => fs.writeFileSync(VISTA_GUARDADA(d), JSON.stringify({ ...buena, formato: TAB().FORMATO_VISTA - 1 }))],
     ['sin ejecuciones', (d) => fs.writeFileSync(VISTA_GUARDADA(d), JSON.stringify({ ...buena, ejecuciones: null }))],
   ];
-  if (!(process.getuid && process.getuid() === 0)) casos.push(['sin permiso de lectura', (d) => { fs.writeFileSync(VISTA_GUARDADA(d), JSON.stringify(buena)); fs.chmodSync(VISTA_GUARDADA(d), 0o000); }]);
+  // la guardada que no se puede leer (EISDIR, también con root o el privilegio de respaldo)
+  casos.push(['sin permiso de lectura', (d) => { fs.writeFileSync(VISTA_GUARDADA(d), JSON.stringify(buena)); NA.sinLectura(VISTA_GUARDADA(d)); }]);
   for (const [nombre, armarCaso] of casos) {
     const datos = tmp('site-runs-datos-');
     armarCaso(datos);
@@ -2043,7 +2049,7 @@ test('T7 2.77-Guardada_Ilegible_NoSeSirve @story-2.77 @ac-10', async () => {
       assert.strictEqual(r.status, 503, `${nombre}: no se sirve, y se dice que carga`);
       assert.ok(registro.some((l) => /vista guardada/.test(l)), `${nombre}: el registro lo dice (${registro.join(' | ')})`);
     });
-    try { fs.chmodSync(VISTA_GUARDADA(datos), 0o600); } catch { /* ya está */ }
+    try { NA.devolver(VISTA_GUARDADA(datos), 0o600); } catch { /* ya está */ }
   }
   // una ruta del mapa a demanda fuera del buzón: se descarta, nunca se copia
   const datos = tmp('site-runs-datos-');
@@ -2076,7 +2082,7 @@ test('T8 2.77-SinDisco_ComoHoy @story-2.77 @ac-11', async () => {
 });
 
 // rojo si: no poder guardar la vista tumba el armado, o el registro trae una ruta.
-test('T9 2.77-EscrituraFallida_ElArmadoSeSirve @story-2.77 @ac-3', async () => {
+test('T9 2.77-EscrituraFallida_ElArmadoSeSirve @story-2.77 @ac-3', async (t) => {
   const datos = tmp('site-runs-datos-');
   fs.mkdirSync(VISTA_GUARDADA(datos));   // una carpeta en el lugar del archivo: el rename falla
   const registro = [];
@@ -2088,20 +2094,21 @@ test('T9 2.77-EscrituraFallida_ElArmadoSeSirve @story-2.77 @ac-3', async () => {
     assert.ok(!linea.includes(datos), 'sin rutas en el registro');
   });
   // la carpeta de datos sin permiso de escritura: falla la escritura del temporal, no el rename, y el armado igual se sirve
-  if (process.getuid && process.getuid() === 0) return;
+  // negar escribir en una carpeta depende de los permisos: donde no frenan, esta parte no se mide
+  if (!NA.frenan()) { t.diagnostic(`carpeta de datos sin escritura: no medido, ${NA.SIN_FRENO}`); return; }
   const datos2 = tmp('site-runs-datos-');
   const registro2 = [];
   const lento = armadoLento();
   await conPestana({ fuentes: fuentesCon({ espejo: mundo({ marcadores: false }) }), datos: datos2, opciones: { noEsperar: true, armar: lento.armar, log: (l) => registro2.push(l) } }, async ({ h, entrar, vista }) => {
     const lead = await entrar(LEAD);
-    fs.chmodSync(datos2, 0o500);
+    NA.sinEscritura(datos2);
     try {
       lento.soltar(); await vista.listo();
       assert.strictEqual((await h.pedir('/api/corridas', { cookie: lead })).status, 200, 'sin poder escribir el temporal, el armado se sirve');
       const linea = registro2.find((l) => /no se pudo guardar la vista para el próximo arranque/.test(l));
       assert.ok(linea, registro2.join(' | '));
       assert.ok(!linea.includes(datos2), 'sin rutas en el registro');
-    } finally { fs.chmodSync(datos2, 0o700); }
+    } finally { NA.devolver(datos2, 0o700); }
   });
   assert.deepStrictEqual(fs.readdirSync(datos2).filter((f) => f.startsWith('runs-view')), [], 'ni guardada ni temporal');
 });
@@ -2149,7 +2156,8 @@ test('T14 2.77-Guardada_PermisosYSinRuta @story-2.77 @ac-16', async () => {
   const datos = tmp('site-runs-datos-');
   await conPestana({ fuentes: fuentesCon({ espejo: mundo({ marcadores: false }) }), datos }, async ({ h, entrar, vista }) => {
     await vista.listo();
-    assert.strictEqual(fs.statSync(VISTA_GUARDADA(datos)).mode & 0o777, 0o600);
+    // el modo 600 es de Mac y Linux: Windows no tiene bits de modo posix (un archivo escribible se ve como 666)
+    if (process.platform !== 'win32') assert.strictEqual(fs.statSync(VISTA_GUARDADA(datos)).mode & 0o777, 0o600);
     const lead = await entrar(LEAD);
     for (const ruta of ['/runs-view.json', '/corridas/runs-view.json', '/static/runs-view.json', '/api/corridas/runs-view.json']) {
       const r = await h.pedir(ruta, { cookie: lead });
