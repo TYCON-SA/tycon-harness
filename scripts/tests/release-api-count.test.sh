@@ -44,6 +44,16 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
 ok()  { suite_check; echo "  ok   — $1"; }
 mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# sin laboratorio no hay nada que medir: si el servidor de versiones de juguete no arranca o su git no contesta (visto en
+# Windows), cada caso sale rojo sin decir nada del arnés. El último renglón lo dice con el motivo y la suite sale 77, la
+# salida de «no se midió», como harness-release.test.sh
+laboratorio() {
+  harness_lab_create "$1" && harness_lab_release_server && return 0
+  echo "⏭ release-api-count.test.sh: NO MEDIDO — el laboratorio no se armó en esta máquina: ${LAB_NOT_MEASURED:-harness_lab_create falló (arriba, por qué)}"
+  # lo que ya salió rojo antes no queda tapado por el «no se midió»
+  if [ "$FALLOS" -gt 0 ]; then echo "❌ release-api-count: $FALLOS falla(s) antes de esto"; exit 1; fi
+  exit 77
+}
 BASE="$(mktemp -d)"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" release-api-count || exit 1
 trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
@@ -87,8 +97,7 @@ instala() {
 }
 # una máquina con la 2026.10.07.1 instalada sin permiso
 maquina() {
-  harness_lab_create "$1"
-  harness_lab_release_server
+  laboratorio "$1"
   harness_lab_publish_stable 2026.10.07.1
   instala 2026.10.07.1
   [ "$INSTALL_RC" = 0 ] || mal "la instalación de partida salió $INSTALL_RC: $INSTALL_OUT"
@@ -98,8 +107,7 @@ if suite_part 1; then   # ── parte 1 de 2 ──
 # ───────────────────────────────────────────── T13 ────────────────────────────────────────────
 if corre T13; then
   echo "T13 · el juguete: un 304 sin credencial gasta cuota; con credencial, no"
-  harness_lab_create "$BASE/lab13"
-  harness_lab_release_server
+  laboratorio "$BASE/lab13"
   harness_lab_publish_stable 2026.10.07.1
   ref="$LAB_RELEASE_API/repos/$LAB_RELEASE_ORG/$LAB_RELEASE_NAME/git/ref/heads/main"
   quedan() { curl -s -D - -o /dev/null "$@" "$ref" | tr -d '\r' | sed -n 's/^[Xx]-[Rr]ate[Ll]imit-[Rr]emaining: //p'; }
@@ -118,8 +126,7 @@ fi
 # ───────────────────────────────────────────── T2 · T3 · T5 · T7 ─────────────────────────────
 if corre T2 || corre T3 || corre T5 || corre T7; then
   echo "T2 · T3 · T5 · T7 · sin permiso: mirar 0 consultas, bajar 1, terceros 0, sin git, codeload sin credencial"
-  harness_lab_create "$BASE/lab2"
-  harness_lab_release_server
+  laboratorio "$BASE/lab2"
   harness_lab_publish_stable 2026.10.07.1
   harness_lab_git_witness
   : > "$LAB_GIT_WITNESS_LOG"
@@ -356,8 +363,7 @@ fi
 # ───────────────────────────────────────────── T18 ────────────────────────────────────────────
 if corre T18; then
   echo "T18 · install --version <n> sin permiso con la API agotada: sigue por la API y dice el tope y su hora"
-  harness_lab_create "$BASE/lab18"
-  harness_lab_release_server
+  laboratorio "$BASE/lab18"
   harness_lab_publish_stable 2026.10.07.1
   reset=$(( $(date +%s) + 1800 ))
   hora="$(python3 -c "import time,sys; print(time.strftime('%H:%M', time.localtime(int(sys.argv[1]))))" "$reset")"
@@ -374,8 +380,7 @@ fi
 if corre T2 || corre T10; then
   echo "T2 · T10 · migrate --to-home sin permiso: lo de una bajada · con permiso: los pedidos a la API iguales a la línea de base"
   # sin permiso: la máquina instalada desde el clon se muda; gasta lo de una bajada (1) y nada para mirar
-  harness_lab_create "$BASE/lab2m"
-  harness_lab_release_server
+  laboratorio "$BASE/lab2m"
   harness_lab_publish_stable 2026.10.08.1
   harness install --yes >"$BASE/lab2m/install.out" 2>&1 || mal "la instalación desde el clon falló: $(tail -3 "$BASE/lab2m/install.out" | tr '\n' ' ')"
   limpia
@@ -385,8 +390,7 @@ if corre T2 || corre T10; then
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 
   # con permiso: la misma secuencia de operaciones; la API pedido por pedido
-  harness_lab_create "$BASE/lab10"
-  harness_lab_release_server
+  laboratorio "$BASE/lab10"
   harness_lab_release_control '{ "auth": "token:permiso-del-laboratorio" }'
   harness_lab_publish_stable 2026.10.08.1
   printf 'permiso-del-laboratorio' | harness config set github.token >/dev/null 2>&1

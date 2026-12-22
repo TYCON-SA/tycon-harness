@@ -1130,6 +1130,8 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1 || true
   rm -f "$LAB_RELEASE_DIR/ports.env"
+  # lo que el servidor diga desde acá es de este arranque: el motivo de un 500 no puede ser el de uno anterior
+  : > "$LAB_RELEASE_DIR/server.out"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" --repo "$LAB_REMOTE_TREE" --org "$org" --name "$name" \
     --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
@@ -1142,7 +1144,10 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   refs="$(harness_lab_git "$LAB" ls-remote "$LAB_RELEASE_GIT/$org/$name.git" refs/heads/main 2>&1)"
   : > "$LAB_RELEASE_LOG"
   if ! printf '%s\n' "$refs" | grep -q 'refs/heads/main$'; then
-    LAB_NOT_MEASURED="el git de juguete no contesta en esta máquina ($(printf '%s\n' "${refs:-sin respuesta}" | grep -v '^[[:space:]]*$' | tail -1))"
+    # el servidor anota por qué su git falló: va al motivo, así la medición dice la causa y no sólo el 500
+    local servidor
+    servidor="$(grep '^toy-release-server: ' "$LAB_RELEASE_DIR/server.out" 2>/dev/null | tail -1)"
+    LAB_NOT_MEASURED="el git de juguete no contesta en esta máquina ($(printf '%s\n' "${refs:-sin respuesta}" | grep -v '^[[:space:]]*$' | tail -1))${servidor:+ · ${servidor#toy-release-server: }}"
     echo "harness-lab: $LAB_NOT_MEASURED" >&2
     return 1
   fi
