@@ -562,6 +562,9 @@ harness_lab_public() { # harness_lab_public [<url declarada>]
   # una ruta, en la forma en que git la guarda en el origin de cada clon (en Windows `C:/…`): el arnés compara las dos
   case "$url" in /*) url="$(native_path "$url")" ;; esac
   mkdir -p "$a/scripts/setup"
+  # una carpeta va en la forma que lee node: en Windows, `/tmp/…` dentro de un JSON es otra carpeta (D:\tmp\…) y la
+  # copia no se reconoce como pública
+  case "$url" in /*) url="$(native_path "$url")" ;; esac
   printf '{ "remotes": ["%s"] }\n' "$url" > "$a/scripts/setup/public-remotes.json"
   harness_lab_git "$a" add -A >/dev/null
   harness_lab_git "$a" commit -q -m "el remoto público, declarado" >/dev/null
@@ -758,6 +761,7 @@ harness_lab_home_list() {
 harness_lab_home_hash() {
   harness_lab_home_list | shasum -a 256 | cut -d' ' -f1
 }
+
 
 # la huella de un árbol con un solo shasum: tree_file_sums y tree_list
 # shellcheck source=tree-sums.sh
