@@ -434,7 +434,8 @@ test('T28 R3_HarnessAuditAutoheal_HooksRequireLib — el aviso diario corre con 
 
   const salida = execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'), '--force'], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
+    // USERPROFILE también: en Windows node saca la carpeta personal de ahí
+    env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
   });
   assert.match(salida, /SIN nombre de proyecto fijado: repo-de-laboratorio/,
     `el hook no llegó a los chequeos de harness-audit (¿lo busca fuera de scripts/lib/?): ${salida}`);
@@ -475,7 +476,8 @@ test('sin raíz de repos: el aviso dice que no sabe dónde están los repos, y n
 
   const salida = execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'), '--force'], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
+    // USERPROFILE también: en Windows node saca la carpeta personal de ahí
+    env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
   });
   assert.match(salida, /no sé dónde están tus repos/, `el aviso tiene que decir que falta la raíz: ${salida}`);
   assert.match(salida, /sin raíz/, 'con el motivo que da repos-root.js');
