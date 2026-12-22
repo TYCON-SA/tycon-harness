@@ -95,3 +95,23 @@ test('T7 WindowsShim_ProcessEnds_LeavesNothingInTheTempFolder @fix-T-1935', { sk
   assert.strictEqual(sale.status, 7, sale.stderr);
   assert.match(sale.stdout, /arg=\[uno\]/);
 });
+
+test('T8 ReleaseShim_ProcessAlive_EmptiesTheTempFolderAndToolsStillRun @fix-T-2011', () => {
+  const tmp = fs.mkdtempSync(path.join(work, 't8-tmp-'));
+  const dir = path.join(work, 't8');
+  const script = `const fs = require('fs');
+const { fakeTool, releaseShim } = require(${JSON.stringify(path.join(__dirname, 'lib', 'fake-tool.js'))});
+const [dir, tmp] = process.argv.slice(1);
+releaseShim();
+fakeTool(dir, 'gh', '#!/bin/sh\\nexit 7\\n');
+releaseShim();
+const alive = fs.readdirSync(tmp);
+fakeTool(dir, 'az', '#!/bin/sh\\nexit 8\\n');
+console.log(JSON.stringify(alive));`;
+  const r = run(process.execPath, ['-e', script, dir, tmp], { env: { ...process.env, TMP: tmp, TEMP: tmp, TMPDIR: tmp } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [], 'con el proceso vivo quedó la carpeta del lanzador');
+  assert.deepStrictEqual(fs.readdirSync(tmp), [], 'al terminar quedó la carpeta del segundo lanzador');
+  assert.strictEqual(run(path.join(dir, 'gh'), []).status, 7);
+  assert.strictEqual(run(path.join(dir, 'az'), []).status, 8);
+});
