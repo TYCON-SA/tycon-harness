@@ -115,7 +115,9 @@ RESP=$(curl -s --max-time 60 -X POST "${ORG}/${PROY_URL}/_apis/pipelines/${PID}/
   -H "Authorization: Basic ${AUTH}" -H "Content-Type: application/json" --data-binary @"$CUERPO") || {
   echo "[validar] no pude consultar a Azure — eso NO es 'válido'" >&2; exit 2; }
 
-printf '%s' "$RESP" | python3 -c "
+# `-X utf8`: Python en Windows escribe a una tubería en cp1252, y el «✅»/«🔴» del veredicto lo tumbaba con un Traceback
+# (salida 1, que se leía como «Azure lo rechaza»). En UTF-8 sale igual en cualquier sistema.
+printf '%s' "$RESP" | python3 -X utf8 -c "
 import json,sys
 crudo=sys.stdin.read()
 try: d=json.loads(crudo, strict=False)

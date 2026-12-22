@@ -643,9 +643,10 @@ Y cinco más, propios de leer los nombres como el shell:
   Claude Code 2.1.295: el gancho de consola lleva `"onFailure": "block"` en la configuración administrada.
   Con una versión anterior la opción no hace nada: Claude Code corta al lanzador y el comando corre igual.
   Cada corte queda contado: la revisión nocturna de las ejecuciones cuenta cada hook que se pasó de tiempo.
-- 🔴 **En Codex el freno corre sin el lanzador y sin `onFailure`.** Codex llama al freno directo
-  (`node …/prod-access-guard.js`), sin el reloj de 7 s del lanzador, y no tiene la opción de frenar cuando el gancho
-  falla. Si el freno se cae o se cuelga, el comando corre. En Claude Code ese mismo fallo frena.
+- 🔴 **En Codex el freno corre sin `onFailure`.** Con el freno instalado, Codex lo lanza por el mismo lanzador que
+  Claude Code (`/opt/tycon/node-shim.sh`): si el freno no contesta a los 7 s, el lanzador frena. Sin el freno
+  instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj; si el freno se cae o se cuelga, el
+  comando corre. Y Codex no tiene la opción de frenar cuando el propio lanzador falla. En Claude Code esos fallos frenan.
 - **Un freno colgado no se corta desde adentro.** El reloj propio del freno no interrumpe una expresión regular ni un
   análisis que ya empezó. En Claude Code lo ataja el tope del gancho con `onFailure: block`; en Codex, nada. Las
   expresiones del freno que crecían con el cuadrado del largo del comando ya no lo hacen: con el freno entero, una

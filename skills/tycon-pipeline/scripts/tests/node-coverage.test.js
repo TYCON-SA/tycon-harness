@@ -273,11 +273,19 @@ test('T5 …el envoltorio sale con el código de la suite, y nunca 0 si no la co
   assert.match(noArranca.stderr, /no pude lanzar/);
   const kill = path.join(d, 'kill.sh');
   fs.writeFileSync(kill, 'kill -9 $$\n');
-  const killed = correr(['bash', kill]).status;
-  assert.notStrictEqual(killed, 0, 'muerta por una señal: nunca verde');
-  // En Windows el bash de Git no muere por una señal a la vista de node: sale con el número de la señal por 256 (9 → 2304),
-  // y el envoltorio pasa ese código tal cual. En Mac y Linux node ve la señal y el envoltorio da 124.
-  assert.strictEqual(killed, process.platform === 'win32' ? 9 * 256 : 124, 'muerta por una señal');
+  assert.strictEqual(correr(['bash', kill]).status, 124, 'muerta por una señal');
+  // 🔴 rojo: en Windows, la señal que un bash de Git devuelve corrida 8 bits (9 es 2304) sale tal cual, y sus 8 bits bajos son 0
+  const windows = path.join(d, 'windows.js');
+  fs.writeFileSync(windows, "Object.defineProperty(process, 'platform', { value: 'win32' });\n"
+    + "require('child_process').spawnSync = () => ({ status: Number(process.env.FAKE_STATUS), signal: null });\n");
+  const simulado = (status) => spawnSync(process.execPath, ['--require', windows, WRAPPER, 'bash', kill],
+    { encoding: 'utf8', env: { ...env, FAKE_STATUS: String(status) } }).status;
+  assert.strictEqual(simulado(2304), 124, 'muerta por una señal en Windows');
+  assert.strictEqual(simulado(3840), 124, 'muerta por una señal en Windows');
+  assert.strictEqual(simulado(3), 3, 'un código propio sale igual');
+  // 257 no es múltiplo de 256 y 65 no es una señal: no son un corte (fuera de Windows, el sistema recorta el código a 8 bits)
+  for (const codigo of [257, 65 * 256]) assert.notStrictEqual(simulado(codigo), 124, `${codigo} no es una señal`);
+  assert.strictEqual(simulado(0), 0, 'la que pasó, pasó');
 });
 
 test('T5 …joinLcov: sin datos y con un archivo ilegible, cada cosa por su nombre @story-7.31 @ac-5', () => {

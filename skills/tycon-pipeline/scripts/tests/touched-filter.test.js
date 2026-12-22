@@ -77,7 +77,9 @@ function correr({ dir, base }, { bin, touched = true }) {
   const argsLog = path.join(tmp('tf-log-'), 'args.log');
   const r = spawnSync('bash', [TEST_GATE, dir, ...(touched ? ['--touched'] : [])], {
     encoding: 'utf8', cwd: dir, windowsHide: true,
-    env: { ...env, CLAUDE_CODE_SESSION_ID: 'tf-touched', PATH: `${bin}:${process.env.PATH}`,
+    // con el separador de la máquina: en Windows un `:` deja la carpeta de los juguetes fuera del PATH que ve node, y
+    // el dotnet que lanza run-check sería el de la máquina
+    env: { ...env, CLAUDE_CODE_SESSION_ID: 'tf-touched', PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       TYCON_COVERAGE_BASE: base, ARGS_LOG: argsLog },
   });
   let art = null;
