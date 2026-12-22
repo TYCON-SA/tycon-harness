@@ -535,12 +535,12 @@ test('T53 Notify_Night_FallsBackToOldChannel @story-7.40 @ac-20', () => {
     const out = { azure: auth('https://dev.azure.com/acme/Proy/_git/r'), disfrazada: auth('https://otro.example/dev.azure.com/r'), github: auth('https://github.com/acme/r') };
     require('fs').rmSync(dir, { recursive: true, force: true });
     process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, m]) => [k, m ? m[1].toLowerCase() : null]))));`;
-  // con la carpeta temporal de esta suite en todos los sistemas: Windows se la pasa igual al proceso nuevo, y en Mac y Linux
-  // lo que el espía dejara quedaría en /tmp, donde nadie lo ve
-  const conEspia = (extra) => JSON.parse(spawnSync(process.execPath, ['-e', espia], { encoding: 'utf8', env: { PATH: process.env.PATH, TMPDIR: os.tmpdir(), CLONE_TOKEN: TOKEN, ...extra } }).stdout);
-  const espias = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('espia-')).sort();
-  const antes = espias();
+  // con una carpeta temporal propia (node la lee de TMPDIR, o de TEMP en Windows): ahí se ve si el espía deja algo
+  const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'notify-espia-'));
+  const conEspia = (extra) => JSON.parse(spawnSync(process.execPath, ['-e', espia], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, TMPDIR: temporal, TEMP: temporal, TMP: temporal, CLONE_TOKEN: TOKEN, ...extra } }).stdout);
   assert.deepStrictEqual(conEspia({}), { azure: 'bearer', disfrazada: null, github: null }, 'la de Azure no sale de Azure');
   assert.strictEqual(conEspia({ GITHUB_CLONE_TOKEN: TOKEN }).github, 'basic', 'a GitHub, su permiso propio');
-  assert.deepStrictEqual(espias(), antes, 'el espía no deja su carpeta en la temporal');
+  assert.deepStrictEqual(fs.readdirSync(temporal), [], 'el espía no deja su carpeta en la temporal');
+  fs.rmSync(temporal, { recursive: true, force: true });
 });

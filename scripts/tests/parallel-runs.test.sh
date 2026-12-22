@@ -32,7 +32,7 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SK="$AQUI/skills/tycon-pipeline/scripts"
 CI="$AQUI/scripts/ci/tycon-ci-gate.js"
-# make_link (en Windows, una unión: `ln -s` del bash de Git copiaría el arnés entero), native_path, slash_text y has_path
+# make_link (en Windows, una unión: `ln -s` del bash de Git copiaría el arnés entero), native_path y slash_text
 source "$AQUI/scripts/tests/lib/make-link.sh"
 # en Windows, `C:/…`: la ruta va adentro de marcadores, de gates.log y de avisos en JSON que lee node, y ahí nadie traduce
 # el `/tmp/…` del bash de Git
@@ -130,9 +130,9 @@ corrida "$M2" "$VIEJA" 1; corrida "$M2" 1.9-20261002000000 4; hb2="$(huella "$B2
 marcador s2 "{\"sessionId\":\"s2\",\"storyId\":\"1.9\",\"storyPath\":\"$S2\",\"repoPath\":\"$M2\",\"runDir\":\"$A2\",\"stepScheme\":2,\"stepsCompleted\":[\"start\"]}"
 f2=""
 o2="$(cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" run-dir --story "$S2" --repo "$M2" 2>/dev/null)"
-has_path "$o2" "$A2" || f2="$f2 run-dir($o2)"
+[ "$(native_path "$o2")" = "$A2" ] || f2="$f2 run-dir($o2)"
 o2="$(cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" findings-status --story "$S2" --repo "$M2" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).run_dir)}catch(e){console.log("no-json")}})')"
-has_path "$o2" "$A2" || f2="$f2 findings-status($o2)"
+[ "$(native_path "$o2")" = "$A2" ] || f2="$f2 findings-status($o2)"
 printf '[{"rule_id":"N1","severity":"warning","advisor":"rev-a","file":"x.js","disposition":"fixed","reason":"nuevo"},{"rule_id":"N2","severity":"warning","advisor":"rev-a","file":"x.js","disposition":"fixed","reason":"nuevo"}]\n' > "$TMP/h2.json"
 (cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" write-findings --story "$S2" --repo "$M2" --findings "$TMP/h2.json" >/dev/null 2>&1)
 [ "$(hallazgos "$A2/findings.json")" = 2 ] || f2="$f2 write-findings(la del marcador tiene $(hallazgos "$A2/findings.json"))"

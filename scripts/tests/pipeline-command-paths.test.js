@@ -79,8 +79,11 @@ test('Bloque_DaElComandoEntero @story-8.110 @ac-1', () => {
   const l2 = lab();
   const b2 = bloque(l2, { platform: 'linux', env: { CODEX_HOME: path.join(l2.home, 'codex-propio') } });
   assert.ok(b2.includes('`node ~/codex-propio/skills/tycon-pipeline/scripts/pipeline.js <subcomando>`'), b2);
-  // sin pedir ninguna, la de la máquina
-  assert.strictEqual(bloque(l), bloque(l, { platform: process.platform }), 'sin pedir la plataforma, la de la máquina');
+  // sin pedir ninguna, la de esta máquina, escrita acá entera
+  const propia = bloque(l);
+  assert.ok(propia.includes(process.platform === 'win32'
+    ? '`node "$env:USERPROFILE\\.codex\\skills\\tycon-pipeline\\scripts\\pipeline.js" <subcomando>`'
+    : '`node ~/.codex/skills/tycon-pipeline/scripts/pipeline.js <subcomando>`'), propia);
 });
 
 test('Bloque_CarpetaConEspacios_ElComandoAnda @story-8.110 @ac-1', () => {
