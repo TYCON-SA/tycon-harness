@@ -218,7 +218,6 @@
     "scripts/tests/notify.test.js",
     "scripts/tests/npm-package.test.js",
     "scripts/tests/npx-entry.test.js",
-    "scripts/tests/office-board-remote.test.js",
     "scripts/tests/office-hours.test.js",
     "scripts/tests/office-inbox-watch.test.js",
     "scripts/tests/office-live.smoke.js",
