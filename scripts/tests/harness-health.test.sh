@@ -532,6 +532,9 @@ if corre T99; then
   fi
   # la variable la lee node: va en su forma
   GITBASH_FALSO="$(native_path "$U/git/bin/bash.exe")"
+  # en el PATH, en cambio, la forma de bash: el laboratorio está en `C:/…` (BASE), y el bash de Git parte el PATH en cada
+  # «:» — con `C:/…/path-first` la carpeta se pierde y node no encuentra el bash de juguete (como harness_lab_env)
+  PRIMERO_EN_PATH="$(bash_path "$U/path-first")"
   # sin_git <comando>…  — en Windows la búsqueda encuentra el Git de la máquina por el PATH y por las carpetas de
   # instalación: para medir «sin bash de Git» se los esconde (el PATH sin las carpetas que traen git.exe, y Program Files
   # y LOCALAPPDATA en una carpeta vacía). En Mac y Linux, el comando tal cual
@@ -569,7 +572,7 @@ JS
 
   # (a) Windows, con el bash de Git y un `bash` que sale 1 primero en el PATH: la sintaxis se revisa con el de Git
   OUT="$U/t99-a.json"
-  PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
+  PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
   [ "$RC" = 0 ] && [ "$(u99 "any('fine-stop.sh' in f for f in d['failures'])")" = False ] && ok "T99 Windows: un .sh sano no es falla aunque el primer bash del PATH salga 1" || mal "T99 Windows: el .sh sano falló (rc $RC): $(u99 "d['failures']") $(cat "$OUT.err")"
   [ ! -e "$U/bare-bash.log" ] && ok "T99 Windows: el bash del PATH no se usó (ni para la sintaxis ni para lanzar el hook)" || mal "T99 Windows: se usó el bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log")"
   [ "$(grep -c '^git -n ' "$U/git-bash.log" 2>/dev/null)" = 2 ] && ok "T99 Windows: la sintaxis de los dos .sh se revisó con el bash de Git" || mal "T99 Windows: llamadas al bash de Git: $(tr '\n' '|' < "$U/git-bash.log" 2>/dev/null)"
@@ -578,7 +581,7 @@ JS
 
   # (b) Windows sin el bash de Git: «sin comprobar», como aviso; nunca falla, y tampoco cae en el bash del PATH
   OUT="$U/t99-b.json"
-  PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" sin_git salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
+  PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" sin_git salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
   [ "$RC" = 0 ] && [ "$(u99 "d['ok']")" = True ] && [ "$(u99 "len(d['failures'])")" = 0 ] && ok "T99 Windows sin bash de Git: la salud no falla" || mal "T99 Windows sin bash de Git: rc $RC $(cat "$OUT" "$OUT.err" 2>&1)"
   [ "$(u99 "sum(1 for w in d['warnings'] if 'sin comprobar' in w and ('fine-stop.sh' in w or 'broken.sh' in w)) >= 2")" = True ] && ok "T99 Windows sin bash de Git: avisa «sin comprobar» por cada .sh" || mal "T99 Windows sin bash de Git: avisos $(u99 "d['warnings']")"
   [ ! -e "$U/bare-bash.log" ] && ok "T99 Windows sin bash de Git: tampoco usa el bash del PATH" || mal "T99 Windows sin bash de Git: usó el bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log")"
@@ -623,7 +626,7 @@ JS
     [ "$(u99 "any('broken.sh' in f for f in d['failures'])")" = True ] && [ "$(u99 "any('fine-stop.sh' in f or 'crlf-guard.sh' in f for f in d['failures'])")" = False ] && ok "T99 espejo $PLAT: como antes (falla sólo el de sintaxis rota; el \\r\\n no se mira)" || mal "T99 espejo $PLAT: $(u99 "d['failures']") $(cat "$OUT.err")"
     [ ! -e "$U/git-bash.log" ] && ok "T99 espejo $PLAT: no busca ni usa el bash de Git" || mal "T99 espejo $PLAT: usó el bash de Git: $(tr '\n' '|' < "$U/git-bash.log")"
     OUT="$U/t99-d2-$PLAT.json"
-    PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh'; RC=$?
+    PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh'; RC=$?
     [ "$(grep -c '^bare -n ' "$U/bare-bash.log" 2>/dev/null)" = 1 ] && [ "$(u99 "any('fine-stop.sh' in f for f in d['failures'])")" = True ] && ok "T99 espejo $PLAT: usa el bash del PATH, como siempre" || mal "T99 espejo $PLAT: bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log" 2>/dev/null) fallas $(u99 "d['failures']")"
   done
 fi
