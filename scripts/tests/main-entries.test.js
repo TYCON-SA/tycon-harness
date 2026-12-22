@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const GUION = path.join(RAIZ, 'scripts', 'nightly', 'main-entries', 'main-entries.js');
@@ -99,6 +100,8 @@ if (args[0] === 'repos' && args[1] === 'show') { process.stdout.write(JSON.strin
 if (args[0] === 'repos' && args[1] === 'policy' && args[2] === 'list') { process.stdout.write(fs.readFileSync(path.join(D, 'politicas.json'), 'utf8')); process.exit(0); }
 process.stderr.write('az de mentira: no sé contestar ' + args.join(' ') + '\\n'); process.exit(2);
 `, { mode: 0o755 });
+  // en Windows Node no lanza un guion sin extensión: su .exe al lado (fuera de Windows no hace nada)
+  windowsShim(az);
   return az;
 }
 const pedido = (id, horas, bypass) => ({ pullRequestId: id, status: 'completed', closedDate: hace(horas), targetRefName: 'refs/heads/main',
