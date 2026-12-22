@@ -539,19 +539,23 @@ test('T17 Matriz_CodeMtime_SigueSiendoLaFechaDelDisco @story-8.186 @ac-16', () =
 });
 
 test('T18 Matriz_SuiteVieja_SinCambios_Verde @story-8.186 @ac-15', (t) => {
-  const vieja = path.join(__dirname, 'test-runtime-matrix.js');
+  const vieja = path.join(__dirname, 'runtime-matrix.test.js');
   // La suite vieja no se corre acá: corre sola en la CI de cada pedido que la toca y cada noche, y repetirla adentro de
   // esta prueba eran casi 300 s de una Mac. Se mira que siga ahí y anotada para correr por su cuenta: en las diarias,
-  // sin requisitos (también en la CI pública), sin esperar a que el cambio la toque y sin pasar sólo a la noche.
+  // sin requisitos (también en la CI pública), sin esperar a que el cambio la toque y sin pasar sólo a la noche. Partida
+  // (lib/suite-parts.js), el archivo entero no se registra: se mira cada parte.
   assert.ok(fs.existsSync(vieja), 'la suite vieja existe');
+  const partes = fs.readdirSync(__dirname).filter((n) => /^runtime-matrix\.p\d+\.test\.js$/.test(n)).sort();
   const raiz = path.join(SCRIPTS, '..', '..', '..');
   const registro = JSON.parse(fs.readFileSync(path.join(raiz, 'scripts', 'tests', 'suites.json'), 'utf8'));
-  const entrada = (registro.diarias || []).find((e) => e && e.raiz === 'agent-skills' && e.ruta === 'tycon-pipeline/scripts/tests/test-runtime-matrix.js');
-  assert.ok(entrada, 'la suite vieja está en las diarias de scripts/tests/suites.json');
-  assert.deepStrictEqual(entrada.requiere, [], 'corre sin requisitos, también en la CI pública');
-  assert.strictEqual(entrada.gate_only_when_touching, undefined, 'no espera a que el cambio la toque');
   const limite = JSON.parse(fs.readFileSync(path.join(raiz, 'scripts', 'ci', 'suites-over-limit.json'), 'utf8'));
-  assert.ok(!((limite.suites || {})['test-runtime-matrix.js'] || {}).nightly, 'no pasa sólo a la noche');
+  for (const nombre of partes.length ? partes : [path.basename(vieja)]) {
+    const entrada = (registro.diarias || []).find((e) => e && e.raiz === 'agent-skills' && e.ruta === `tycon-pipeline/scripts/tests/${nombre}`);
+    assert.ok(entrada, `${nombre} está en las diarias de scripts/tests/suites.json`);
+    assert.deepStrictEqual(entrada.requiere, [], `${nombre} corre sin requisitos, también en la CI pública`);
+    assert.strictEqual(entrada.gate_only_when_touching, undefined, `${nombre} no espera a que el cambio la toque`);
+    assert.ok(!((limite.suites || {})[nombre] || {}).nightly, `${nombre} no pasa sólo a la noche`);
+  }
   // la suite vieja puede cambiar en una historia futura: el «sin cambios» se mide contra el commit que se le pasa
   if (!process.env.T18_BASE) { t.diagnostic('sin T18_BASE: se midió sólo que está anotada para correr sola'); return; }
   const diff = spawnSync('git', ['diff', '--quiet', process.env.T18_BASE, '--', path.basename(vieja)], { cwd: __dirname, env: entornoGit() });

@@ -9,13 +9,17 @@
 # Mac): el freno corre con el mismo bash que la suite.
 
 set -u
+# va en 4 partes (scripts/tests/lib/suite-parts.sh): cada una es test-scope-guard.p<k>.test.sh; a mano corre todo.
+# Las primeras 3 se reparten la tabla de casos medidos; la 4 corre lo demás.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 4
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GUARD="$RAIZ/scripts/hooks/test-scope-guard-pre.sh"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 PASA=0; FALLA=0
-ok() { echo "  ok   — $1"; PASA=$((PASA + 1)); }
-mal() { echo "  MAL  — $1"; FALLA=$((FALLA + 1)); }
+ok() { suite_check; echo "  ok   — $1"; PASA=$((PASA + 1)); }
+mal() { suite_check; echo "  MAL  — $1"; FALLA=$((FALLA + 1)); }
 
 # el freno con un comando: imprime su código de salida
 frena() {
@@ -25,6 +29,7 @@ frena() {
   echo $?
 }
 
+if suite_part 4; then
 # Guard_GrepForCommandText_Passes @story-7.51 @ac-12 — un texto entre comillas no es un comando corrido
 # stable-data: no crea commits ni lee el reloj; el `git commit -m …` de un caso es un texto que se le pasa al freno
 for cmd in \
@@ -82,6 +87,9 @@ frena_con_perl_roto() {
 }
 [ "$(frena_con_perl_roto 'npm test')" = "2" ] && ok "con perl roto, el comando corrido sigue frenando" || mal "con perl roto dejó pasar «npm test»"
 
+fi
+
+if suite_part 1 || suite_part 2 || suite_part 3; then
 # Guard_MeasuredCases_AllAsExpected @story-7.52 @ac-1 @ac-2 @ac-3 @ac-4 @ac-5 @ac-6 @ac-7 — la tabla de casos medidos, cada
 # uno con lo que tiene que dar. Corre con el bash que corre esta suite: `bash` y `/bin/bash` (el 3.2 de la Mac) dan las dos
 # pasadas. Guard_751Passes_StillPass @story-7.52 @ac-6 — de esos, los que pasaban en la 7.51 siguen pasando.
@@ -98,13 +106,16 @@ node -e '
   });
   fs.writeFileSync(path.join(process.argv[2], "lista.tsv"), lista.join("\n") + "\n");
 ' "$CASOS" "$T/casos"
-MAL_T1=0; MAL_T2=0; N_T1=0; N_T2=0
+MAL_T1=0; MAL_T2=0; N_T1=0; N_T2=0; CORRIDOS=0
 while IFS="$(printf '\t')" read -r i espera grupo cmd; do
   N_T1=$((N_T1 + 1))
+  if [ "$grupo" = "pasan-7.51" ] && [ "$espera" = "0" ]; then N_T2=$((N_T2 + 1)); fi
+  # los mínimos de abajo cuentan la tabla entera en cada parte; correr, cada caso corre en una sola
+  suite_part $((i % 3 + 1)) || continue
+  CORRIDOS=$((CORRIDOS + 1))
   # la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
   env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$T" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
   dio=$?
-  if [ "$grupo" = "pasan-7.51" ] && [ "$espera" = "0" ]; then N_T2=$((N_T2 + 1)); fi
   if [ "$dio" != "$espera" ]; then
     MAL_T1=$((MAL_T1 + 1))
     [ "$grupo" = "pasan-7.51" ] && [ "$espera" = "0" ] && MAL_T2=$((MAL_T2 + 1))
@@ -113,11 +124,14 @@ while IFS="$(printf '\t')" read -r i espera grupo cmd; do
 done < "$T/casos/lista.tsv"
 # el mínimo sigue a la tabla (los 452 del probador, los de los revisores y los que confirmó el pase adversarial): una
 # tabla que se achica en silencio deja formas sin probar
-[ "$N_T1" -ge 550 ] && [ "$MAL_T1" = "0" ] && ok "T1 los $N_T1 casos medidos dan lo esperado ($BASH_VERSION)" \
-  || mal "T1 $MAL_T1 de $N_T1 casos medidos no dan lo esperado ($BASH_VERSION)"
-[ "$N_T2" -gt 50 ] && [ "$MAL_T2" = "0" ] && ok "T2 los $N_T2 que pasaban en la 7.51 siguen pasando" \
-  || mal "T2 $MAL_T2 de $N_T2 que pasaban en la 7.51 ahora frenan"
+[ "$N_T1" -ge 550 ] && [ "$CORRIDOS" -ge $((N_T1 / 3)) ] && [ "$MAL_T1" = "0" ] && ok "T1 $CORRIDOS de los $N_T1 casos medidos corrieron acá y dan lo esperado ($BASH_VERSION)" \
+  || mal "T1 $MAL_T1 de los $CORRIDOS casos medidos que corrieron acá (la tabla tiene $N_T1) no dan lo esperado ($BASH_VERSION)"
+[ "$N_T2" -gt 50 ] && [ "$MAL_T2" = "0" ] && ok "T2 los que pasaban en la 7.51 (la tabla trae $N_T2) siguen pasando" \
+  || mal "T2 $MAL_T2 que pasaban en la 7.51 ahora frenan (la tabla trae $N_T2)"
 
+fi
+
+if suite_part 4; then
 # Guard_ReaderBroken_FallsBackToSimpleCut @story-7.52 @ac-3 — con el lector de Node roto (un `node` que sale 1), el freno
 # no deja pasar en silencio: con `jq` lee la entrada y corta como antes (frena), sin `jq` dice que no pudo leer (sale 0
 # con el aviso en JSON)
@@ -459,6 +473,10 @@ else mal "en el arnés, el cartel no ofrece test-changed.js"; fi
 # TestScopeGuard_Cartel_FueraDelArnesNoLoNombra @story-10.3 @ac-23 — en otro repo no lo nombra: ahí no existe
 if cartel 'npm test' "$COMUN" | grep -q 'test-changed'; then mal "fuera del arnés, el cartel nombra un comando que ahí no existe"
 else ok "fuera del arnés, el cartel no nombra test-changed.js"; fi
+
+fi
+
+suite_parts_end
 
 echo "test-scope-guard: $PASA ok, $FALLA mal"
 [ "$FALLA" = "0" ]

@@ -25,6 +25,13 @@ const bash = (command, cwd, extra = {}) => JSON.stringify({ hook_event_name: 'Pr
 const stop = (extra = {}) => JSON.stringify({ hook_event_name: 'Stop', session_id: SID, stop_hook_active: false, ...extra });
 // la corrida abierta de la sesión: su marcador en la carpeta de estado
 const marcador = (L, contenido = { storyId: '9.99', sessionId: SID }) => fs.writeFileSync(path.join(L.estado, 'active', `${SID}.json`), typeof contenido === 'string' ? contenido : JSON.stringify(contenido));
+// una entrada sana que le llega a safety-guard después de 4 s, por una tubería de bash. El JSON va en un archivo y no
+// pegado dentro de `bash -c`: en Windows, bash le saca la mitad de las barras a la ruta y el freno lee un JSON roto
+const entradaTardia = (L) => {
+  const entrada = path.join(L.dir, 'entrada-tardia.json');
+  fs.writeFileSync(entrada, bash('ls', L.dir));
+  return bashArgv('-c', `(sleep 4; cat "${shellPath(entrada)}") | bash "${shellPath(SAFETY)}"`);
+};
 // el registro de aperturas que no se puede leer: una carpeta en su lugar (EISDIR)
 const registroIlegible = (L) => fs.mkdirSync(path.join(L.estado, 'gates.log'), { recursive: true });
 
@@ -58,12 +65,8 @@ const CASOS = {
       fs.writeFileSync(path.join(L.estado, 'coordination', 'opened.json'), '{roto');
       return L.correr(SESSION_CAP, bash('claude --bg x', L.dir));
     },
-    'no-pude-anotar': (L) => {
-      const coord = path.join(L.estado, 'coordination');
-      fs.mkdirSync(coord, { recursive: true });
-      fs.chmodSync(coord, 0o555);
-      return L.correr(SESSION_CAP, bash('claude --bg x', L.dir));
-    },
+    // la sesión no se puede anotar en opened.json: se niega escribir su temporal (en Windows, chmod no lo impedía)
+    'no-pude-anotar': (L) => L.correr(SESSION_CAP, bash('claude --bg x', L.dir), { extra: L.sinEscritura('opened\\.json\\.[0-9]+\\.tmp$') }),
   },
   'on-bash-write-gate.js': {
     'red-del-freno-caido-escribe-historia': (L) => [
@@ -153,7 +156,7 @@ const CASOS = {
     'entrada-no-json': (L) => [L.correr(SAFETY, 'hola'), L.correr(SAFETY, '[]')],
     'without-jq-or-node': (L) => L.correr(SAFETY, bash('ls', L.dir), { PATH: L.pathSin(['jq', 'node']) }),
     // una entrada sana que tarda más que el reloj: sin el reloj pasaría
-    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: bashArgv('-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${shellPath(SAFETY)}"`), extra: { TYCON_SAFETY_TIMEOUT_S: '1' } }),
+    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: entradaTardia(L), extra: { TYCON_SAFETY_TIMEOUT_S: '1' } }),
   },
   'prod-access-guard.js': {
     'json-ilegible-con-base': (L) => L.correr(PROD, 'sqlcmd -S prod.example.com -Q x'),
@@ -270,7 +273,7 @@ const CONTROLES = {
     'entrada-vacia': (L) => L.correr(SAFETY, bash('ls', L.dir)),
     'entrada-no-json': (L) => L.correr(SAFETY, bash('ls', L.dir)),
     'without-jq-or-node': (L) => L.correr(SAFETY, bash('ls', L.dir), { PATH: L.pathSin(['jq']) }),
-    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: bashArgv('-c', `(sleep 4; printf '%s' '${bash('ls', L.dir)}') | bash "${shellPath(SAFETY)}"`) }),
+    'reloj-vencido': (L) => L.correr(SAFETY, '', { argv: entradaTardia(L) }),
   },
   'prod-access-guard.js': {
     'json-ilegible-con-base': (L) => L.correr(PROD, 'ls -la'),
