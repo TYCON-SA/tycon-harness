@@ -62,9 +62,9 @@ const SIGUEN_DEL_DUENO = Object.freeze([
   'designation-set', 'designation-withdraw', 'designation-confirm',
   // la llave misma: con la suspensión puesta, la coordinadora no se la alarga ni la pone en otro repo
   'owner-key',
-  // pasar el tope del camino corto: `adhoc set` lo abre sólo con el click o la terminal de la persona, y lo que el
-  // guion niega no se ofrece por delegación (T-1335)
-  'adhoc-lane:sobre-cupo',
+  // pasar el tope del camino corto no está: la suspensión sola no lo da, porque quién firma (who-signs.js
+  // `sobreCupoDeUnaPersona`) pide antes las dos mitades, el perfil que la nombra y la lista en los repos del arnés, y
+  // con ellas el riesgo alto lo abre igual una persona (T-1946)
 ]);
 
 const FORMA = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -224,12 +224,16 @@ const REGLAS_SUSPENDIDAS = Object.freeze(['controles', 'porton-instalador-migrac
 // guiones que despliegan, anotan el despliegue o deciden la vuelta atrás, risk-paths.js RE_CONTROL_GRAVE): sigue con
 // revisores y pase aun suspendido, y lo abre una persona (T-1609). Sus pruebas no
 const RE_SIGUE_CON_PASE = Object.freeze([/(^|\/)prod-[^/]*$/i, /(^|\/)guard-record\.js$/i, /^scripts\/ci\/(deploy-plugin|deploy-record|rollback-guard)\.sh$/i]);
+// la lista de los repos del arnés (team-repos.json) también sigue con pase: dice dónde la coordinadora pasa el tope del
+// camino corto, y con la suspensión la ampliaría ella sola con un camino corto común (T-1946). Va aparte porque cuenta
+// aunque la ruta pase por una carpeta de pruebas (un clon que cuelga de `~/test/`)
+const RE_LISTA_DEL_ARNES = /(^|\/)team-repos\.json$/i;
 const RE_PRUEBA = /(^|\/)(tests?|__tests__)\//i;
 
 /** ¿El archivo `f` (ruta relativa o absoluta) es de producción, y sigue con pase aun suspendido? */
 function sigueConPase(f) {
   const r = String((f && f.rel) || f || '').replace(/\\/g, '/');
-  return !RE_PRUEBA.test(r) && RE_SIGUE_CON_PASE.some((re) => re.test(r));
+  return RE_LISTA_DEL_ARNES.test(r) || (!RE_PRUEBA.test(r) && RE_SIGUE_CON_PASE.some((re) => re.test(r)));
 }
 
 /** ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos`? Una regla de la lista y ningún archivo de producción. */

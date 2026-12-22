@@ -39,8 +39,8 @@ const SIN_TRAMITE_PARA_OTRA = new Set(['escape:cerrar-como-deuda', 'escape:rojo-
 const QUIENES = Object.freeze(['dueno', 'coordinadora', 'tramite', 'nadie']);
 
 // las reglas de `quienFirma`, en el orden en que se miran
-const REGLAS = Object.freeze(['fuera-del-catalogo', 'nadie-por-contexto', 'no-para-otra-sesion', 'tramite', 'windows', 'solo-click',
-  'cuadro-de-la-ci', 'delegacion', 'sobre-cupo', 'carril']);
+const REGLAS = Object.freeze(['fuera-del-catalogo', 'sobre-cupo', 'nadie-por-contexto', 'no-para-otra-sesion', 'tramite', 'windows', 'solo-click',
+  'cuadro-de-la-ci', 'delegacion', 'carril']);
 
 const respuesta = (quien, regla, motivo) => ({ quien, regla, motivo });
 
@@ -73,6 +73,121 @@ function suspensionDe({ perfil, casa, env, arnes, ahora } = {}) {
   try { s = perfil ? S.vigente(perfil() || {}, ahora) : S.soloDelPerfil({ env, home: casa, arnes, ahora }); } catch (_) { s = { activa: false }; }
   if (!perfil || casa) { try { s = S.juntar(s, S.deLaLlave({ home: casa, ...(ahora ? { ahora } : {}) })); } catch (_) { /* sin llave legible */ } }
   return s;
+}
+
+// las claves de team-repos.json que nombran los repos del arnés de la organización: las copias del arnés
+// (`harness_copies`) no, porque son de otros equipos
+const REPOS_DEL_ARNES = Object.freeze(['public', 'profile', 'operations', 'maintainers']);
+
+/**
+ * Las identidades (host y ruta) de los repos del arnés que nombra el team-repos.json del árbol del perfil: el del arnés
+ * que corre, o `arnes` en las pruebas. Una variable no lo elige: el agente la puede poner. Sin poder leerlo, ninguna.
+ */
+function identidadesDelArnes(arnes) {
+  try {
+    const TR = require('./team-repos.js');
+    const HR = require('./harness-repo.js');
+    const raiz = arnes || require('./tycon-config.js').RAIZ_ARNES;
+    let texto = require('fs').readFileSync(path.join(raiz, 'team-repos.json'), 'utf8');
+    if (texto.charCodeAt(0) === 0xfeff) texto = texto.slice(1);
+    const r = TR.parse(texto);
+    if (!r || !r.ok || !r.data) return [];
+    return REPOS_DEL_ARNES.map((k) => r.data[k]).filter(Boolean).map((ref) => HR.identidadRemoto(TR.url(ref))).filter(Boolean);
+  } catch (_) { return []; }
+}
+
+/**
+ * ¿Por qué el repo de la carpeta `raiz` no es uno de los del arnés (`ids`)? null si lo es. Lo dice su `origin`, leído
+ * crudo del `.git/config` del propio repo (`--local`): un `remote.origin.url` puesto en otro archivo de configuración (el
+ * global, o el que nombra `GIT_CONFIG_GLOBAL`) no lo hace del arnés. Cada dirección de traer y de empujar tiene que ser
+ * una dirección remota con la identidad de uno de ellos: una carpeta (se podría reapuntar) o un repo sin `origin` no son
+ * del arnés. Una reescritura de direcciones vigente (`url.<base>.insteadOf` o `pushInsteadOf`, en cualquier archivo de
+ * configuración) tampoco: la dirección escrita no sería a dónde va git. La configuración que se inyecta por el entorno
+ * (`GIT_CONFIG`, `GIT_CONFIG_COUNT`/`_KEY_n`/`_VALUE_n`, `GIT_CONFIG_PARAMETERS`) no se lee. Cambiar el `origin` del repo
+ * es la firma `escape:origin-change`, sólo del dueño.
+ */
+function porQueNoEsDelArnes(raiz, ids) {
+  const nombre = path.basename(String(raiz || ''));
+  try {
+    const HR = require('./harness-repo.js');
+    const { spawnSync } = require('child_process');
+    const env = require('./clean-git-env.js').sinGitDelPadre(process.env);
+    for (const k of Object.keys(env)) if (/^GIT_CONFIG(_COUNT|_KEY_\d+|_VALUE_\d+|_PARAMETERS)?$/i.test(k)) delete env[k];
+    const git = (args) => spawnSync('git', ['-C', raiz, ...args], { windowsHide: true, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const noContesta = (r) => `git no contestó en ${nombre} (${r.error ? r.error.message : `salió ${r.status}`}): no sé si es un repo del arnés`;
+    const reescrita = git(['config', '--get-regexp', '^url\\..*\\.(insteadof|pushinsteadof)$']);
+    // sale 1 sin ninguna
+    if (reescrita.status === 0) return `${nombre} tiene una reescritura de direcciones de git (insteadOf): no se le cree a su origin`;
+    if (reescrita.status !== 1) return noContesta(reescrita);
+    // el del repo y el de la copia de trabajo (config.worktree, si el repo lo usa; si no, `--worktree` es el mismo del repo)
+    const leer = (clave) => ['--local', '--worktree'].flatMap((donde) => {
+      const r = git(['config', donde, '--get-all', clave]);
+      if (r.status === 1) return [];
+      if (r.status !== 0) throw noContesta(r);
+      return String(r.stdout).split('\n').map((s) => s.trim()).filter(Boolean);
+    });
+    const traer = leer('remote.origin.url');
+    if (!traer.length) return `${nombre} no tiene origin en su propia configuración: no sé si es un repo del arnés`;
+    const urls = [...traer, ...leer('remote.origin.pushurl')];
+    const ajena = urls.find((u) => { const id = HR.identidadRemoto(u); return !id || !ids.some((x) => HR.mismaIdentidad(x, id)); });
+    return ajena ? `${nombre} no es uno de los repos del arnés que nombra team-repos.json` : null;
+  } catch (e) { return typeof e === 'string' ? e : `no pude leer el origin de ${nombre} (${e && e.message}): no sé si es un repo del arnés`; }
+}
+
+/**
+ * Los repos de la lista de un `adhoc set` (`carril`: `{ palabras, cwd }`), resuelta en la misma carpeta que el guion
+ * (owner-window.js `carpetaYMotivoDelPedido`): `--repo`, la carpeta de la sesión pedida o la del pedido, y cada archivo en
+ * su repo (un hermano, otro). null si no se puede leer, o si un archivo no tiene repo.
+ */
+function reposDelCarril(carril, { casa, sesion } = {}) {
+  if (!carril || !Array.isArray(carril.palabras)) return null;
+  try {
+    const OW = require('./owner-window.js');
+    const L = require(path.join(PIPELINE_LIB, 'adhoc-list.js'));
+    const pedido = OW.pedidoDelComando(carril.palabras.slice(3));
+    if (!pedido || !Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return null;
+    const c = OW.carpetaYMotivoDelPedido({ palabras: carril.palabras, cwd: carril.cwd || null, casa, sesion });
+    if (!c.carpeta) return null;
+    const n = L.normalizar(pedido.allowedFiles, { cwd: c.carpeta });
+    if (!n || n.problema || !Array.isArray(n.lista) || !n.lista.length || n.lista.some((f) => !L.raizDe(f))) return null;
+    return L.reposDeLaLista(n.lista);
+  } catch (_) { return null; }
+}
+
+/**
+ * Pasar el tope del camino corto (`adhoc-lane:sobre-cupo`): por qué lo aprueba una persona, o null si lo puede firmar
+ * la coordinadora (T-1946, decisión 35 del dueño). Hacen falta las dos mitades, y se miran antes que cualquier otra regla,
+ * también la suspensión: el perfil del equipo la nombra por su nombre en `approvals.delegated_signing` (un grupo no la
+ * trae; `owner_only` y `approvals.levels` la devuelven al dueño), y cada repo de la lista del pedido es uno de los del
+ * arnés que nombra team-repos.json, por su `origin`. Con una sola, como siempre: la persona. `repos` (las raíces de la
+ * lista ya normalizada) o `carril` (el pedido) dicen dónde pasa el tope; sin ellos, la persona.
+ */
+function sobreCupoDeUnaPersona({ perfil, env, casa, arnes, carril, sesion, repos } = {}) {
+  const cat = CAT();
+  const SOBRE = cat.SOBRE_CUPO;
+  let a;
+  try { a = (perfil ? perfil() : DS().profileLists({ env, home: casa, arnes }).approvals) || {}; } catch (e) {
+    return `no pude leer el perfil del equipo (${e.message}): pasar el tope lo aprueba el click de la persona`;
+  }
+  const nombra = (v) => (Array.isArray(v) ? v.includes(SOBRE) : v === SOBRE);
+  if (!nombra(a.delegated_signing)) return 'el perfil del equipo no nombra «adhoc-lane:sobre-cupo» en approvals.delegated_signing: pasar el tope lo aprueba el click de la persona';
+  let soloDelDueno = true;
+  try { soloDelDueno = DS().soloDelDueno(SOBRE, { env, home: casa, arnes, perfil }); } catch (_) { soloDelDueno = true; }
+  if (soloDelDueno) return 'pasar el tope es sólo del dueño (approvals.owner_only): lo aprueba su click';
+  let subido = true;
+  try { subido = Boolean(a.levels && typeof a.levels === 'object' && !cat.delegable(SOBRE, a.levels)); } catch (e) {
+    return `no pude leer el nivel de pasar el tope en el perfil (${e.message}): lo aprueba el click de la persona`;
+  }
+  if (subido) return 'el perfil le subió el nivel a pasar el tope (approvals.levels): lo aprueba el click de la persona';
+  const raices = Array.isArray(repos) ? repos : reposDelCarril(carril, { casa, sesion });
+  if (!raices || !raices.length) return 'no pude ubicar en qué repos cae la lista del camino corto: pasar el tope lo aprueba el click de la persona';
+  const ids = identidadesDelArnes(arnes);
+  if (!ids.length) return 'no pude leer los repos del arnés en team-repos.json: pasar el tope lo aprueba el click de la persona';
+  for (const r of raices) {
+    const n = porQueNoEsDelArnes(r, ids);
+    if (n) return `${n}: pasar el tope lo aprueba el click de la persona (la coordinadora, sólo en los repos del arnés)`;
+  }
+  return null;
 }
 
 /** ¿Se lee la huella de esta máquina? Sin ella no hay firma de trámite: la constancia la nombra. */
@@ -163,6 +278,12 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
   if (!s) return respuesta('dueno', 'fuera-del-catalogo', 'no es una firma del catálogo');
   const ctx = contexto || {};
   if (ctx.solo === 'tramite') return tramiteDeLaVentana({ firma, sesion, destino, casa, tramite, ctx, s });
+  // pasar el tope: sin las dos mitades (el perfil que la nombra y la lista en los repos del arnés), la persona, antes de
+  // mirar el trámite, la suspensión o la delegación
+  if (firma === cat.SOBRE_CUPO) {
+    const n = sobreCupoDeUnaPersona({ perfil, env, casa, arnes, carril: ctx.carril, sesion });
+    if (n) return respuesta('dueno', 'sobre-cupo', n);
+  }
   const soloDelegacion = ctx.solo === 'delegacion';
   if (!soloDelegacion) {
     // un escape se firma siempre para la sesión que lo corre (owner-window.js `destinoDe`): no tiene otra sesión destino
@@ -202,15 +323,15 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
   // lo que contestó la delegación va entero en la respuesta, también cuando niega: la ventana dice su motivo o lo calla
   const conDato = (quien, regla, motivo) => ({ ...respuesta(quien, regla, motivo), delegacion: r });
   if (!r || !r.ok) return conDato('dueno', 'delegacion', (r && r.motivo) || 'la delegación no contestó');
-  // pasar el tope del camino corto lo aprueba sólo la persona, nunca la delegación
-  if (firma === cat.SOBRE_CUPO) return conDato('dueno', 'sobre-cupo', 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación');
   // el camino corto delegado, con su pedido entero: el tope, la lista, el riesgo con la rama, la regla de fábrica y el
-  // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`)
-  if (firma === 'adhoc-lane' && ctx.carril && Array.isArray(ctx.carril.palabras)) {
+  // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`). Pasar el tope se mide
+  // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto: ése lo abre siempre una persona
+  const sobreCupo = firma === cat.SOBRE_CUPO;
+  if ((firma === 'adhoc-lane' || sobreCupo) && ctx.carril && Array.isArray(ctx.carril.palabras)) {
     let n;
     try {
       n = require('./owner-window.js').adhocDeUnaPersona({ palabras: ctx.carril.palabras, cwd: ctx.carril.cwd || null, casa, sesion, topes: ctx.carril.topes || null,
-        porDelegacion: true, soloRiesgoBajo: !!r.soloRiesgoBajo });
+        porDelegacion: !sobreCupo, sobreCupo, soloRiesgoBajo: !!r.soloRiesgoBajo });
     } catch (e) {
       return { ...conDato('dueno', 'carril', `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`), fallo: e };
     }
@@ -238,6 +359,8 @@ const modo = Object.freeze({
 const delegacion = Object.freeze({
   /** La delegación del perfil, sin las reglas de la ventana (delegated-signing.js `delegaSinVentana`). */
   delegaSinVentana: (o) => DS().delegaSinVentana(o),
+  /** Pasar el tope del camino corto: por qué lo aprueba una persona, o null con las dos mitades (`sobreCupoDeUnaPersona`). */
+  sobreCupoDeUnaPersona: (o) => sobreCupoDeUnaPersona(o),
   /** ¿El perfil deja `firma` sólo al dueño (`approvals.owner_only`)? */
   soloDelDueno: (firma, o) => DS().soloDelDueno(firma, o),
   /** ¿La coordinadora firmaría `firma` sólo de fábrica? */

@@ -365,6 +365,13 @@
         "**/team-profile.json",
         "team-profile.json"
       ]
+    },
+    {
+      "why": "la lista de los repos del arnés: dice dónde la coordinadora puede pasar el tope del camino corto, y la cambia sólo el dueño (T-1946)",
+      "paths": [
+        "**/team-repos.json",
+        "team-repos.json"
+      ]
     }
   ],
   "requires_sensitive": [

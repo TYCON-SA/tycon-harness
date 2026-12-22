@@ -190,7 +190,8 @@ comando exacto.
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
 `emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:TYCON_PRIVATE_PR_PUBLISH`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
-`designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
+`designation-confirm` y `designation-withdraw`; `adhoc-lane:datos`; `adhoc-lane:sobre-cupo` fuera de los repos del arnés (en
+ellos, ver «Pasar el tope» más abajo); `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
 `escape:dod_runtime_exempt`; `escape:advisors_exempt`; `runtime-waiver` (aceptar un criterio imposible de probar
 en vivo: tampoco sale como trámite).
@@ -954,8 +955,13 @@ avisado»; y lo que el guion iba a negar se niega con su texto, sin renglón.
 
 Pasar el tope de 8 archivos del camino corto (por defecto) es otra firma, `adhoc-lane:sobre-cupo`: la elige el dueño con
 su click en el cuadro, en la pestaña que hace el trabajo o en la de la coordinadora vigente, o en su terminal, y queda
-anotado. Es como el freno de los datos: un «aprobado» escrito no la da, ni la ventana de permiso, ni la delegación, aunque
-el perfil la nombre. Cuentan sólo los archivos de implementación, sin pruebas ni guías. Su renglón en el registro
+anotado. Un «aprobado» escrito no la da, ni la ventana de permiso. La coordinadora la firma por delegación sólo con dos
+condiciones a la vez: el perfil la nombra por su nombre en `approvals.delegated_signing` (un grupo no la trae), y cada
+repo de la lista es uno de los del arnés que nombra `team-repos.json` (el público, el del perfil, el de operaciones y el de
+quienes lo mantienen), reconocido por su `origin`. Con una sola, la firma el dueño. Aun con las dos, una lista con algo de
+riesgo alto (producción, las firmas, el perfil, la lista de repos del arnés) la abre el dueño, también con la suspensión;
+y nunca sale como trámite. En un producto no cambia nada. Queda anotado quién eligió, y sale en el parte. Cuentan sólo
+los archivos de implementación, sin pruebas ni guías: la misma cuenta al firmar y al usar la lista. Su renglón en el registro
 es `adhoc-lane:sobre-cupo-signed`, y abre el portón igual que `adhoc-lane-signed`.
 
 Un camino corto que cambia de dónde sale un dato o quién lo puede ver no guarda: el freno de guardar busca en las líneas
