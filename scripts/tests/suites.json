@@ -6969,6 +6969,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1933 (2026-12-21): una aprobación del dueño y su registro viajan en el mismo commit. Si el commit trae un id de aprobación nuevo (una excepción de prueba en vivo) y otra constancia del disco con ese id queda afuera (el approvals.jsonl de la corrida, pausada o no), el gancho del commit la suma con su review-roster.json, y al revés; con un commit por rutas no suma y avisa. Corre el hook y el commit de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-approval-companions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.16, tanda A (T2, T3, T11): scripts/setup/install-effects.json, la lista declarada de lo que la instalación cambia en la máquina y en cómo trabaja el asistente, contra el instalador en los dos sentidos — una entrada por hook de las dos listas (y por los que sólo registra el instalador de Windows), por bloque, por ajuste y por pieza de la lista del aplicador; una tarea por cada lanzamiento de fondo; `windows` de cada hook contra la lista del .ps1. Una pieza sin entrada, una entrada sin pieza o un lanzamiento sin declarar dan rojo nombrándolo. No usa bash ni toca la HOME.",
       "raiz": "arnes",
       "ruta": "tests/install-effects.test.js",
