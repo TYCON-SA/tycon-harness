@@ -69,8 +69,12 @@ function safeSid(sessionId) {
   return String(sessionId || '_nosession').replace(/[/\\]/g, '_');
 }
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+// Un registro del estado (el marcador, el carril, la nota de la sesión) con sus rutas en forma nativa: en Windows la misma
+// carpeta puede estar guardada como `C:\a`, `C:/a` o `/c/a`, y el freno la compara con la regla común. La regla se carga
+// antes de leer: si falta, la falla sale en vez de pasar por «no hay registro».
+function readJson(file, platform = process.platform) {
+  const { nativeRecord } = require('./path-resolver.js');
+  try { return nativeRecord(JSON.parse(fs.readFileSync(file, 'utf8')), platform); } catch { return null; }
 }
 
 function isStale(obj) {
@@ -124,8 +128,8 @@ function markerPath(stateDir, sessionId) {
   return path.join(stateDir, 'active', `${safeSid(sessionId)}.json`);
 }
 
-function readMarker(stateDir, sessionId) {
-  const m = readJson(markerPath(stateDir, sessionId));
+function readMarker(stateDir, sessionId, { platform = process.platform } = {}) {
+  const m = readJson(markerPath(stateDir, sessionId), platform);
   return m && m.storyId ? m : null;
 }
 
@@ -284,8 +288,8 @@ function esVigente(stateDir, sesion, a) {
 }
 
 /** El carril del número tal cual, si está vigente (con motivo y sin vencer), o null. No elige ni toma. */
-function carrilVigente(stateDir, numero) {
-  const a = readJson(archivoDelCarril(stateDir, numero));
+function carrilVigente(stateDir, numero, { platform = process.platform } = {}) {
+  const a = readJson(archivoDelCarril(stateDir, numero), platform);
   return esVigente(stateDir, sesionDelNumero(numero), a) ? a : null;
 }
 
@@ -293,11 +297,13 @@ function carrilVigente(stateDir, numero) {
  * Lee un archivo de carril: `{ carril }`, `{ falta: true }` si no está, o `{ ilegible: true }` si está y no se lee o no
  * es un objeto.
  */
-function leerArchivoDeCarril(f) {
+function leerArchivoDeCarril(f, platform = process.platform) {
+  const { nativeRecord } = require('./path-resolver.js');
   let txt;
   try { txt = fs.readFileSync(f, 'utf8'); } catch (e) { return e && e.code === 'ENOENT' ? { falta: true } : { ilegible: true }; }
   let c;
-  try { c = JSON.parse(txt); } catch (_) { return { ilegible: true }; }
+  // con sus rutas en forma nativa, como `readJson`
+  try { c = nativeRecord(JSON.parse(txt), platform); } catch (_) { return { ilegible: true }; }
   return c && typeof c === 'object' && !Array.isArray(c) ? { carril: c } : { ilegible: true };
 }
 
@@ -306,12 +312,12 @@ function leerArchivoDeCarril(f) {
  * número y después los de `trabajos/<sesión>/`. Sin `todos`, sólo los vigentes. `ilegibles`: las rutas que no se pudieron
  * leer (un carril roto, o la carpeta de sus carriles), que no son «no lleva».
  */
-function carrilesQueLleva(stateDir, sesion, { todos = false } = {}) {
+function carrilesQueLleva(stateDir, sesion, { todos = false, platform = process.platform } = {}) {
   const s = sesionDelNumero(sesion);
   const carriles = [];
   const ilegibles = [];
   const sumar = (numero, archivo) => {
-    const r = leerArchivoDeCarril(archivo);
+    const r = leerArchivoDeCarril(archivo, platform);
     if (r.falta) return;
     if (r.ilegible) { ilegibles.push(archivo); return; }
     const vigente = esVigente(stateDir, s, r.carril);
@@ -379,9 +385,9 @@ function todosLosCarriles(stateDir) {
  * (`{ problema, ilegibles }`) que nombra lo que no se leyó; la ruta podría ser de ése. Un carril legible sin carpeta ni
  * lista (el formato de antes) es de cualquier copia.
  */
-function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMostrar = false } = {}) {
+function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMostrar = false, platform = process.platform } = {}) {
   const s = sesionDelNumero(sesion);
-  const { carriles, ilegibles } = carrilesQueLleva(stateDir, s);
+  const { carriles, ilegibles } = carrilesQueLleva(stateDir, s, { platform });
   const ruta = archivo || cwd;
   if (ilegibles.length && ruta && !paraMostrar
     && !carriles.some((c) => !copiasDelCarril(c.carril).length || carrilContiene(c.carril, ruta))) {
@@ -987,7 +993,7 @@ function rutasDelPatron(s, carpetas) {
   const bases = conVariableAlPrincipio ? [null] : partida.map((b) => { let x = path.resolve(b); for (let k = 0; k < subir; k++) x = path.dirname(x); return x; });
   // un tramo que es sólo una variable puede valer `.` o varias carpetas: entre barras, opcional
   const unir = (trs) => trs.map((tr, k) => (tr.variable && tr.re === '.*' ? (k ? '(?:/.*)?' : '.*') : `${k ? '/' : ''}${tr.re}`)).join('');
-  const anclar = (trs) => bases.map((b) => new RegExp(`^${b === null ? '' : `${escapar(b.split(path.sep).join('/').replace(/\/$/, ''))}/`}${unir(trs)}$`, banderas));
+  const anclar = (trs) => bases.map((b) => new RegExp(`^${b === null ? '' : `${escapar(require('./path-resolver.js').slashPath(b).replace(/\/$/, ''))}/`}${unir(trs)}$`, banderas));
   const todo = anclar(tramos);
   // el archivo nuevo con el nombre literal, en cada carpeta que calza con el resto: sin variables en las carpetas (con
   // una, la carpeta puede ser cualquiera y un nombre nuevo no se juzga)
@@ -1017,7 +1023,7 @@ function rutasDelPatron(s, carpetas) {
     for (const d of dirs) { const r = raizConGit(d); if (r) raices.add(r); }
   }
   const out = new Set();
-  const calza = (lista, abs) => lista.some((r) => r.test(abs.split(path.sep).join('/')));
+  const calza = (lista, abs) => { const s = require('./path-resolver.js').slashPath(abs); return lista.some((r) => r.test(s)); };
   for (const raiz of raices) {
     // la raíz entera (`"$f"`): como carpeta ya cuenta todo lo de adentro
     if (calza(todo, raiz)) { out.add(raiz); continue; }

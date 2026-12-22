@@ -17,7 +17,9 @@ const DISPATCH = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'dispatc
 const WIP = path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js');
 const FAKE_AZ = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
-const onWindows = process.platform === 'win32' ? 'los dobles de az y gh son guiones con #!, que Windows no corre' : false;
+// en Windows Node no lanza un guion sin extensión: el az de mentira y los espías llevan su .exe (lib/fake-tool.js); el gh
+// de mentira es un .js, que la capa corre con node
+const { windowsShim } = require('./lib/fake-tool.js');
 
 // Las señales duras de una plataforma (las del control de neutralidad) y `gh run`. Los nombres de los archivos de
 // configuración de CI no están: de ahí el revisor lee los disparadores, no son comandos.
@@ -148,6 +150,7 @@ function spies() {
   const log = path.join(bin, 'llamadas.log');
   for (const name of ['az', 'gh']) {
     fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name)} + ' ' + process.argv.slice(2).join(' ') + '\\n');\nprocess.exit(1);\n`, { mode: 0o755 });
+    windowsShim(path.join(bin, name));
   }
   return { bin, calls: () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean); } catch (_) { return []; } } };
 }
@@ -159,6 +162,7 @@ function doubles(w, { azPrs = [], ghPulls = [] } = {}) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  windowsShim(az);
   const gh = tmp('gh-');
   const state = path.join(gh, 'estado.json');
   const ghLog = path.join(gh, 'llamadas.jsonl');
@@ -177,7 +181,7 @@ const QUERIES = [
   { kind: 'azure', org: 'acme', project: 'Proyecto Uno', repo: 'y', branch: 'story/x', name: 'y' },
 ];
 
-test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: los pedidos de la rama salen por la capa; los espías no anotan nada', { skip: onWindows }, async () => {
+test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: los pedidos de la rama salen por la capa; los espías no anotan nada', async () => {
   const w = world();
   const spy = spies();
   const d = doubles(w, {
@@ -209,7 +213,7 @@ test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: los pedidos de la rama 
   assert.strictEqual(ghRoutes.filter((r) => r === 'graphql').length, 1, 'la cola de merge, de una sola consulta');
 });
 
-test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: con la capa que no contesta, el pie dice «no se pudo consultar» y la sesión no queda libre', { skip: onWindows }, async () => {
+test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: con la capa que no contesta, el pie dice «no se pudo consultar» y la sesión no queda libre', async () => {
   const w = world();
   const spy = spies();
   w.env.PATH = `${spy.bin}${path.delimiter}${w.env.PATH}`;
@@ -248,7 +252,7 @@ test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: con la capa que no cont
   assert.deepStrictEqual(spy.calls(), []);
 });
 
-test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: sin sourceBranch, los dos conectores llaman como siempre', { skip: onWindows }, async () => {
+test('T36 Installers_AndWip_UseLayer @story-8.85 @ac-21: sin sourceBranch, los dos conectores llaman como siempre', async () => {
   const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
   const w = world();
   const d = doubles(w, { ghPulls: [pullGh(236), pullGh(9, { head: { ref: 'otra' } })], azPrs: [prAz(4920), prAz(4921, { sourceRefName: 'refs/heads/otra' })] });

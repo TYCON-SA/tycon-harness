@@ -21,7 +21,11 @@ const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
 // los nombres de un motivo que no dice qué se arregla
 const VAGO = /(^|[^\p{L}])(varios|varias|arreglos|pendientes?|etc\.?|cosas|otros|otras)(?=$|[^\p{L}])/iu;
 
+// las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
+// tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
 const norm = (p) => String(p || '').replace(/\\/g, '/');
+// la regla común de rutas (nativePath, samePath, isInside)
+const R = require('./path-resolver.js');
 
 // En Windows la letra de unidad no distingue mayúsculas: VS Code abre la carpeta como `d:\…` y el editor pasa `D:\…`, y
 // `realpathSync` deja la letra como vino. La lista se guarda y se compara con la letra en mayúscula. Una ruta de Mac o
@@ -97,7 +101,7 @@ function normalizar(entradas, { cwd = process.cwd() } = {}) {
     const pedida = h ? path.join(h.raiz, h.resto) : path.resolve(cwd, s);
     const abs = sinEnlaces(pedida);
     // con los enlaces resueltos, la ruta de un hermano queda dentro de su raíz real
-    if (h && !abs.startsWith(h.raiz + path.sep)) return { problema: `«${s}» sale de la raíz de ${h.nombre}` };
+    if (h && !R.relativeInside(h.raiz, abs)) return { problema: `«${s}» sale de la raíz de ${h.nombre}` };
     // por un enlace de la carpeta propia (de una carpeta o del archivo), la ruta real puede caer en otro repo: vale el
     // propio o un hermano declarado, como con `<Nombre>/`
     // un enlace colgante del final no se resuelve: su destino se lee del enlace
@@ -232,7 +236,8 @@ function deUnHermano(s, cwd, hermanos) {
 /** La entrada de la lista como se escribe: `<Nombre>/<ruta>` para un hermano de `hermanos`, o relativa a `cwd`. */
 function relDeLaLista(abs, cwd, hermanos = new Map()) {
   for (const [raiz, nombre] of hermanos) {
-    if (abs.startsWith(raiz + path.sep)) return `${nombre}/${norm(path.relative(raiz, abs))}`;
+    const rel = R.relativeInside(raiz, abs);
+    if (rel) return `${nombre}/${rel}`;
   }
   // contra la carpeta real: la lista guarda rutas reales, y una carpeta pedida por un enlace daría `../…`
   return path.relative(sinEnlaces(cwd), abs) || abs;
@@ -635,7 +640,7 @@ function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   if (!m || (m.fallas && m.fallas.length)) return { riesgo: { regla: 'no-pude-saber', archivo: archivos[0] }, lista: todo, deLaRama };
   const { riesgoDeArchivos } = require('./risk-paths.js');
   for (const repo of Object.keys(rutas)) {
-    const propios = deLaRama.filter((f) => f.startsWith(repo + path.sep)).map((f) => path.relative(repo, f));
+    const propios = deLaRama.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f));
     if (!propios.length) continue;
     let r;
     try { r = riesgoDeArchivos(propios, { repo, carril: 'corto' }); } catch (_) { return { riesgo: { regla: 'no-pude-saber', archivo: path.join(repo, propios[0]) }, lista: todo, deLaRama }; }
@@ -654,7 +659,7 @@ function riesgoDeLoDeLaRama(faltan) {
   const { riesgoDeArchivos } = require('./risk-paths.js');
   const archivos = Array.isArray(faltan) ? faltan.filter((f) => typeof f === 'string' && f) : [];
   for (const repo of reposDeLaLista(archivos)) {
-    const propios = archivos.filter((f) => f.startsWith(repo + path.sep)).map((f) => path.relative(repo, f));
+    const propios = archivos.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f));
     if (!propios.length) continue;
     for (const como of [{ carril: 'corto' }, {}]) {
       let r;
@@ -688,7 +693,7 @@ function loQuePideUnControlNuevo(lista, { conoce = null, riesgo = null } = {}) {
     let conInventario = false;
     try { conInventario = fs.statSync(path.join(repo, INVENTARIO_DE_CONTROLES)).isFile(); } catch (_) { conInventario = false; }
     if (!conInventario) continue;
-    const delRepo = archivos.filter((f) => f.startsWith(repo + path.sep));
+    const delRepo = archivos.filter(R.insideOf(repo, { strict: true }));
     const nuevos = [];
     for (const abs of delRepo) {
       const rel = norm(path.relative(repo, abs));
@@ -755,7 +760,7 @@ function suspensionRigeEnLaLista(lista) {
  * suspensión rige en el repo. Sin la lista de lo sensible tira, como `esSensible`: quien llama dice que falta.
  */
 function sensibleFueraDeLaSuspension(rel, repoRoot) {
-  const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
+  const r = R.slashPath(String(rel));
   if (!require('./save-ok.js').esSensible(r)) return false;
   try {
     const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
@@ -777,8 +782,9 @@ const RE_DECIDE_EL_CARRIL = /(^|\/)(adhoc-[^/]*|marker-adhoc|risk-paths|topics|r
 /** ¿Un archivo de un producto es una prueba o documentación? Relativo a su repo; lo demás (infra, SQL, vistas, config) no. */
 function esPruebaODocumentacion(abs) {
   const raiz = raizDe(abs);
-  const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
-  if (rel.startsWith('..')) return false;
+  // relativa a su repo, con «/»; null si queda afuera
+  const rel = raiz ? R.relativeInside(raiz, abs) : norm(abs);
+  if (rel === null) return false;
   if (RE_INSTRUCCIONES_DE_AGENTE.test(rel)) return false;
   if (require('./risk-paths.js').esManifiesto(rel)) return false;
   if (RE_DOCUMENTACION.test(rel)) return true;
@@ -925,8 +931,8 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
  */
 function esPruebaDe(lista, abs, raiz) {
   if (!raiz) return false;
-  const rel = norm(path.relative(raiz, abs));
-  if (rel.startsWith('..')) return false;
+  const rel = R.relativeInside(raiz, abs);
+  if (rel === null) return false;
   const { isTestPath } = require('./atdd-order.js');
   if (!isTestPath(rel)) return false;
   const base = path.basename(abs);
@@ -1015,7 +1021,7 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   const set = new Set(lista.flatMap((x) => [sinEnlaces(x), escritoDe(x)]));
   // un destino que la lista no nombraba al abrir, alcanzado por un enlace de ahora, vale sólo en un repo de la lista: un
   // enlace creado o reapuntado después no la agranda a otro repo
-  const deLaLista = lista.some((x) => unidadEnMayuscula(String(x)) === abs) || reposEscritos(lista).some((r) => abs === r || abs.startsWith(r + path.sep));
+  const deLaLista = lista.some((x) => unidadEnMayuscula(String(x)) === abs) || reposEscritos(lista).some((r) => R.isInside(abs, r));
   if (set.has(abs) && set.has(escrito) && deLaLista) return null;
   // el laboratorio de un cazador del pase: un repo de prueba descartable, no uno del producto
   if (esLaboratorioDeCazador(abs)) return null;
@@ -1023,7 +1029,7 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   if (!raiz) {
     // la carpeta personal antes que la temporal: al delegado lo frena aunque la carpeta personal caiga en la temporal
     const casa = home ? sinEnlaces(home) : null;
-    if (casa && (abs === casa || abs.startsWith(casa + path.sep))) return delegado ? { archivo: abs, motivo: 'carpeta personal' } : null;
+    if (casa && R.isInside(abs, casa)) return delegado ? { archivo: abs, motivo: 'carpeta personal' } : null;
     if (esTemporal(abs)) return null;
     return { archivo: abs, motivo: 'fuera de un repo' };
   }
@@ -1069,8 +1075,8 @@ function esHistoriaDeOtroRepo(lista, abs, raiz) {
   } catch (_) { return false; }
   // «ya existe» es «su repo ya la tiene guardada»: un `.md` creado recién por otra vía, con un encabezado de historia,
   // no pasa al guardar por historia
-  const rel = norm(path.relative(raiz, abs));
-  if (!rel || rel.startsWith('..') || /[\r\n\0]/.test(rel)) return false;
+  const rel = R.relativeInside(raiz, abs);
+  if (!rel || /[\r\n\0]/.test(rel)) return false;
   const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
   if (enLaPunta.error || enLaPunta.status !== 0) return false;
   // otra copia de un repo de la lista sigue siendo ese repo
