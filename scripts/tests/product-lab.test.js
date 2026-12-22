@@ -75,36 +75,69 @@ function correrUno(id, harness, opciones = {}) {
   return resultados[0];
 }
 
-/** Corre node con `args` en otro proceso, sin frenar a los que corren al lado: `{ status, stdout, stderr }`. */
-function correrAparte(args) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    const salida = { stdout: '', stderr: '' };
-    for (const canal of ['stdout', 'stderr']) p[canal].setEncoding('utf8').on('data', (d) => { salida[canal] += d; });
-    p.on('error', reject);
-    p.on('close', (status) => resolve({ status, ...salida }));
+// A la vez corre como mucho la mitad de los núcleos: la máquina es también de otros.
+const A_LA_VEZ = Math.max(1, Math.floor(os.availableParallelism() / 2));
+
+/** Corre las tareas (funciones que dan una promesa) de a varias, con un lugar menos por el proceso de al lado, y da sus resultados en orden. */
+async function deAVarias(tareas) {
+  const salidas = [];
+  let sigue = 0;
+  const cadena = async () => { while (sigue < tareas.length) { const i = sigue++; salidas[i] = await tareas[i](); } };
+  await Promise.all(Array.from({ length: Math.max(1, A_LA_VEZ - 1) }, cadena));
+  return salidas;
+}
+
+/**
+ * El proceso de al lado. Los casos sueltos sobre un arnés de juguete no dependen de las otras pruebas: se piden al cargar
+ * el archivo (`pedirCaso`, `pedirPasada`), corren uno detrás de otro en UN proceso más, con su propia base, mientras éste
+ * hace las pasadas y las pruebas de siempre, y las pruebas que los miran van al final del archivo. Sin eso la suite no entra
+ * en su tope en Windows, donde cada caso tarda unos diez segundos. Con un solo proceso permitido, corren al llegar a ellas.
+ */
+const pedidos = [];
+const pedirCaso = (caso, guiones, opciones = {}) => pedidos.push({ guiones, args: { solo: [caso], ...opciones } }) - 1;
+const pedirPasada = (guiones) => pedidos.push({ guiones, pasada: true }) - 1;
+const DE_AL_LADO = `const fs = require('fs');
+const lab = require(${JSON.stringify(LAB)});
+const [, lista, salida] = process.argv;
+const corre = ({ pasada, args }) => (pasada
+  ? { status: require('child_process').spawnSync(process.execPath, [${JSON.stringify(LAB)}, '--harness', args.harness, '--json'], { stdio: 'ignore' }).status }
+  : lab.correrCasos(args).resultados);
+fs.writeFileSync(salida, JSON.stringify(JSON.parse(fs.readFileSync(lista, 'utf8')).map(corre)));`;
+let alLado = null;
+function lanzarAlLado() {
+  if (alLado) return alLado;
+  const [lista, salida] = ['lista.json', 'salida.json'].map((n) => path.join(carpeta(), n));
+  fs.writeFileSync(lista, JSON.stringify(pedidos.map(({ guiones, pasada, args }) => ({ pasada, args: { ...args, harness: juguete(guiones), tmp: carpeta() } }))));
+  alLado = new Promise((resolve) => {
+    const p = spawn(process.execPath, ['-e', DE_AL_LADO, lista, salida], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', (e) => { err += e.message; });
+    p.on('close', (code) => resolve({ code, err, resultados: code === 0 ? JSON.parse(fs.readFileSync(salida, 'utf8')) : [] }));
   });
+  return alLado;
+}
+async function loPedido(i) {
+  const r = await lanzarAlLado();
+  assert.strictEqual(r.code, 0, `el proceso de al lado terminó mal: ${r.err}`);
+  return r.resultados[i];
+}
+async function casoPedido(i) {
+  const resultados = await loPedido(i);
+  assert.strictEqual(resultados.length, 1);
+  return resultados[0];
 }
 
 let reales;
 let salidaReal;
-let salidaSinGuiones;
 let juicio;
 let huellaAntes;
 let huellaDespues;
 
-before(async () => {
-  const raices = CARPETAS_DE_GUIONES.map((c) => path.join(RAIZ, c));
-  huellaAntes = huellaDe(raices);
-  // las dos pasadas enteras, a la vez: cada una arma lo suyo en su proceso, y son lo más largo de la suite
-  [salidaReal, salidaSinGuiones] = await Promise.all([RAIZ, juguete({ matriz: null, freno: null, guia: null, retro: null })]
-    .map((harness) => correrAparte([LAB, '--harness', harness, '--json'])));
-  huellaDespues = huellaDe(raices);
-  reales = JSON.parse(salidaReal.stdout).casos;
-  juicio = lab.juzgarHuecos(reales, lab.leerHuecos(HUECOS));
+after(async () => {
+  if (alLado) await alLado;
+  for (const d of temporales) fs.rmSync(d, { recursive: true, force: true });
 });
-
-after(() => { for (const d of temporales) fs.rmSync(d, { recursive: true, force: true }); });
 
 const deCaso = (id) => reales.find((r) => r.id === id);
 
@@ -359,43 +392,12 @@ test('T28 Guia_NombraMedidaYCasoNuevo @story-8.193 @ac-26 @ac-27', () => {
 
 // ---------------------------------------------------------------- modos de falla
 
-test('T29 Lab_SinGuion_NoMedido @story-8.193 @ac-28', () => {
-  const dir = juguete({ retro: null });
-  const r = correrUno('dev-local-vieja', dir);
-  assert.strictEqual(r.estado, 'no-medido');
-  assert.match(r.motivo, /retro-pending/);
-  assert.strictEqual(salidaSinGuiones.status, 2, salidaSinGuiones.stderr);
-  for (const args of [['--harness'], ['--harness', '--json']]) {
-    const sinValor = spawnSync(process.execPath, [LAB, ...args], { encoding: 'utf8' });
-    assert.strictEqual(sinValor.status, 2, args.join(' '));
-    assert.strictEqual(sinValor.stdout, '');
-  }
-});
-
 test('T32 Lab_ComandoColgado_NoMedido @story-8.193 @ac-28', () => {
   const dir = juguete({ matriz: 'setInterval(() => {}, 1000);' });
   const r = correrUno('cambio-real', dir, { topeMs: 1500 });
   assert.strictEqual(r.estado, 'no-medido');
   assert.match(r.motivo, /no terminó/);
   assert.strictEqual(lab.TOPE_MS, 60000);
-});
-
-test('T42 Lab_SalidaInesperada_NoMedido @story-8.193 @ac-28', () => {
-  const rojo = (extra, salida = 1) => `console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [], ...${extra} })); process.exitCode = ${salida};`;
-  for (const [nombre, caso, guiones] of [
-    ['matriz: JSON roto', 'cambio-real', { matriz: 'console.log("{roto"); process.exitCode = 1;' }],
-    ['matriz: sin salida', 'cambio-real', { matriz: 'process.exitCode = 1;' }],
-    ['matriz: código desconocido', 'cambio-real', { matriz: rojo('{}', 7) }],
-    ['matriz: dice verde y sale 1', 'cambio-real', { matriz: rojo('{ green: true }') }],
-    ['matriz: sin criterios', 'cambio-real', { matriz: rojo('{ acs: [] }') }],
-    ['freno: código desconocido', 'freno-cambio-real', { freno: 'console.error("x"); process.exitCode = 3;' }],
-    ['freno: sin salida', 'freno-cambio-real', { freno: '' }],
-    ['guía: sin su resultado', 'hermano-atrasado-guia', { guia: 'console.log("otra cosa");' }],
-    ['retro-pending: código desconocido', 'dev-local-vieja', { retro: 'process.exitCode = 5;' }],
-  ]) {
-    const r = correrUno(caso, juguete(guiones));
-    assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado} — ${r.motivo}`);
-  }
 });
 
 test('T31 Lab_FallaAMitad_BorraLaCarpeta @story-8.193 @ac-30 @ac-31', () => {
@@ -414,112 +416,6 @@ test('T31 Lab_FallaAMitad_BorraLaCarpeta @story-8.193 @ac-30 @ac-31', () => {
   for (const p of padres) assert.deepStrictEqual(fs.readdirSync(p), []);
   assert.deepStrictEqual(fs.readdirSync(home), [], 'escribió en la HOME de quien lo lanza');
   assert.deepStrictEqual(fs.readdirSync(control), [], 'escribió en el repo de las variables de git');
-});
-
-const llamar = (cmd, args) => `require("child_process").spawnSync(${JSON.stringify(cmd)}, ${JSON.stringify(args)}); console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;`;
-
-test('T43 Lab_LlamaAzOGh_NoMedido @story-8.193 @ac-31', () => {
-  for (const cmd of ['az', 'gh']) {
-    const r = correrUno('cambio-real', juguete({ matriz: llamar(cmd, ['repos', 'list']) }));
-    assert.strictEqual(r.estado, 'no-medido', cmd);
-    assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
-  }
-});
-
-test('T44 Lab_LlamaALaRed_NoMedido @story-8.193 @ac-31', () => {
-  const conNode = 'const net = require("net"); let rechazada = false; try { net.connect(443, "ejemplo.invalid"); } catch (_) { rechazada = true; } '
-    + 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [rechazada ? "rechazada" : "abierta"] })); process.exitCode = 1;';
-  const a = correrUno('cambio-real', juguete({ matriz: conNode }));
-  assert.strictEqual(a.estado, 'no-medido');
-  assert.match(a.motivo, /red/);
-  const b = correrUno('cambio-real', juguete({ matriz: llamar('git', ['ls-remote', 'https://ejemplo.invalid/x.git']) }));
-  assert.strictEqual(b.estado, 'no-medido');
-  assert.match(b.motivo, /git/);
-  // UDP y nombres: también se anotan y se rechazan
-  const resto = 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
-  for (const [nombre, intento, marca] of [
-    ['udp', 'try { require("dgram").createSocket("udp4").send("x", 53, "ejemplo.invalid"); } catch (_) {}', /udp/],
-    ['dns', 'try { require("dns").lookup("ejemplo.invalid", () => {}); } catch (_) {}', /dns ejemplo\.invalid/],
-    ['dns: otra consulta', 'try { require("dns").resolveMx("ejemplo.invalid", () => {}); } catch (_) {}', /dns ejemplo\.invalid/],
-    ['dns: al revés', 'try { require("dns").reverse("192.0.2.1", () => {}); } catch (_) {}', /dns 192\.0\.2\.1/],
-  ]) {
-    const r = correrUno('cambio-real', juguete({ matriz: `${intento} ${resto}` }));
-    assert.strictEqual(r.estado, 'no-medido', nombre);
-    assert.match(r.motivo, marca, nombre);
-  }
-  // si la guarda no puede dejar su marca, corta el proceso: el caso no queda medido
-  const sinMarca = correrUno('cambio-real', juguete({ matriz: `process.env.LAB_CALLS = "/no/existe/marcas"; try { require("net").connect(443, "ejemplo.invalid"); } catch (_) {} ${resto}` }));
-  assert.strictEqual(sinMarca.estado, 'no-medido');
-  assert.match(sinMarca.motivo, /salió 86/);
-  // un socket local, conectado por su ruta y con devolución de llamada, no es la red
-  const local = `const net = require("net"); const ruta = ${JSON.stringify(WIN ? '\\\\.\\pipe\\lab-' : '/tmp/lab-')} + process.pid + ".sock";
-    const srv = net.createServer((c) => c.end()).listen(ruta, () => {
-      const c = new net.Socket(); c.on("error", () => {});
-      c.connect(ruta, () => { ${resto} c.destroy(); srv.close(); });
-    });`;
-  const r = correrUno('cambio-real', juguete({ matriz: local }));
-  assert.deepStrictEqual(r.llamadas, [], `${r.estado} — ${r.motivo}`);
-  assert.notStrictEqual(r.estado, 'no-medido', r.motivo);
-});
-
-const ESTADO = JSON.stringify(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-const RETRO_DE_JUGUETE = (aviso) => `const fs = require("fs"); const path = require("path");
-  const d = require(${ESTADO}).stateDir(process.env.HOME); fs.mkdirSync(d, { recursive: true });
-  if (process.argv.includes("--mode")) console.log(${JSON.stringify(aviso)});
-  else fs.appendFileSync(path.join(d, "retro-pending.jsonl"), JSON.stringify({ sha: "aaaaaaaaaaaa" }) + "\\n");`;
-
-test('T55 Lab_JuecesEstrictos_FallanConElAvisoIncompleto @story-8.193 @ac-5 @ac-7 @ac-17', () => {
-  const verdeSinFusion = 'console.log(JSON.stringify({ green: true, acs: [1, 2], perAc: { 1: { verdict: "RUNTIME" }, 2: { verdict: "RUNTIME" } }, warnings: ["se supone que la evidencia corrió sobre esa rama"] }));';
-  const rojoSinCommit = 'console.log(JSON.stringify({ green: false, acs: [1, 2], perAc: { 1: { verdict: "NOT-RUN" }, 2: { verdict: "NOT-RUN" } }, warnings: ["Lab-Backend/src/Clientes/ClienteEndpoint.cs cambió después"] })); process.exitCode = 1;';
-  for (const [caso, guiones, motivo] of [
-    ['fusion-propia', { matriz: verdeSinFusion }, /no nombra la fusión/],
-    ['cambio-real', { matriz: rojoSinCommit }, /no nombra/],
-    ['carpeta-borrada', { retro: RETRO_DE_JUGUETE('  - <lab>/a @ aaaaaaaaaaaa\n  - <lab>/b @ aaaaaaaaaaaa') }, /2 veces/],
-  ]) {
-    const r = correrUno(caso, juguete(guiones));
-    assert.strictEqual(r.estado, 'falla', `${caso}: ${r.estado} — ${r.motivo}`);
-    assert.match(r.motivo, motivo, caso);
-  }
-  // un aviso sin ningún reclamo no se lee como un conteo: no se midió
-  const vacio = correrUno('carpeta-borrada', juguete({ retro: RETRO_DE_JUGUETE('') }));
-  assert.strictEqual(vacio.estado, 'no-medido', vacio.motivo);
-});
-
-test('T56 Lab_LecturaRota_NoMedido @story-8.193 @ac-28', () => {
-  // las marcas de llamadas, cambiadas por una carpeta: no se pueden leer
-  const marcasRotas = 'const fs = require("fs"); fs.rmSync(process.env.LAB_CALLS); fs.mkdirSync(process.env.LAB_CALLS); console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
-  const a = correrUno('cambio-real', juguete({ matriz: marcasRotas }));
-  assert.strictEqual(a.estado, 'no-medido');
-  assert.match(a.motivo, /no pude leer las marcas/);
-  // lo que anotó retro-pending, cambiado por una carpeta
-  const registroRoto = `const fs = require("fs"); const path = require("path"); const d = require(${ESTADO}).stateDir(process.env.HOME); fs.mkdirSync(path.join(d, "retro-pending.jsonl"), { recursive: true });`;
-  const b = correrUno('dev-local-vieja', juguete({ retro: registroRoto }));
-  assert.strictEqual(b.estado, 'no-medido');
-  assert.match(b.motivo, /no pude leer lo que anotó retro-pending/);
-});
-
-// En Windows git anota sus llamadas y el caso las lee al terminar; acá se pide en los tres sistemas.
-test('T63 Lab_NotasDeGit_FaltanVaciasORotas_NoMedido @fix-T-2011', () => {
-  const resto = 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
-  const con = (hace) => correrUno('cambio-real', juguete({ matriz: `const fs = require("fs"); const notas = require("path").join(require("path").dirname(process.env.LAB_CALLS), "notas-de-git"); ${hace} ${resto}` }), { gitAnota: true });
-  // el control: con las notas como las dejó git, el caso se mide. Y con otra configuración global, git sigue anotando ahí
-  const sana = con('const antes = fs.statSync(notas).size; require("child_process").spawnSync("git", ["--version"], { env: { ...process.env, GIT_CONFIG_GLOBAL: notas + ".otra" } }); if (fs.statSync(notas).size <= antes) fs.rmSync(notas);');
-  assert.notStrictEqual(sana.estado, 'no-medido', sana.motivo);
-  for (const [nombre, hace, motivo] of [
-    ['falta', 'fs.rmSync(notas);', /no pude leer lo que anotó git: ENOENT/],
-    ['no se lee', 'fs.rmSync(notas); fs.mkdirSync(notas);', /no pude leer lo que anotó git: EISDIR/],
-    ['vacía', 'fs.writeFileSync(notas, "");', /git no anotó ninguna llamada/],
-  ]) {
-    const r = con(hace);
-    assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado}`);
-    assert.match(r.motivo, motivo, nombre);
-  }
-  // las otras dos formas de no servir, sobre el lector: lo que lanza es lo que el caso da por no medido
-  const notas = path.join(carpeta(), 'notas');
-  for (const [texto, motivo] of [['{"event":"start","argv":["git","log"]}\n{roto', /no pude leer lo que anotó git: SyntaxError/], ['{"event":"exit"}\n', /git no anotó ninguna llamada/]]) {
-    fs.writeFileSync(notas, texto);
-    assert.throws(() => lab.llamadasDeGit(notas), motivo);
-  }
 });
 
 test('T64 Lab_NotasDeGit_RechazaYAnotaLoDeAfuera @fix-T-2011', () => {
@@ -544,14 +440,6 @@ test('T64 Lab_NotasDeGit_RechazaYAnotaLoDeAfuera @fix-T-2011', () => {
 
 test('T45 Lab_ArnesReal_NoLlamaAzGhNiRed @story-8.193 @ac-31', () => {
   for (const r of reales) assert.deepStrictEqual(r.llamadas, [], `${r.id} llamó afuera`);
-});
-
-test('T46 Lab_ClientesDeRed_NoMedido @story-8.193 @ac-31', () => {
-  for (const cmd of ['curl', 'python3']) {
-    const r = correrUno('cambio-real', juguete({ matriz: llamar(cmd, ['--version']) }));
-    assert.strictEqual(r.estado, 'no-medido', cmd);
-    assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
-  }
 });
 
 /** Corre `fn` con esas variables puestas en el entorno de esta prueba, y las deja como estaban. */
@@ -731,51 +619,6 @@ console.log(JSON.stringify({ a, b, c, despuesDeDos, alFinal: inits() }));`, { di
   assert.deepStrictEqual(fs.readdirSync(tmpdir), []);
 });
 
-test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () => {
-  const armarYEsperar = `lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nconsole.log('listo');\nsetInterval(() => {}, 1000);`;
-  // cada hijo con sus carpetas y el git de siempre (acá nadie cuenta sus llamadas): ninguno depende de otro, y van a la vez
-  const vivo = (codigo, senal, datos = {}) => {
-    const tmpdir = carpeta();
-    return hijoLabVivo(codigo, { dirGit: path.dirname(GIT_REAL), tmpdir, datos: { tmp: carpeta(), ...datos } }, senal).then((r) => ({ ...r, tmpdir }));
-  };
-  const senales = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  const anotada = path.join(carpeta(), 'anotada');
-  const [conError, conManejador, ...conSenal] = await Promise.all([
-    vivo(`lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nthrow new Error('a propósito');`),
-    vivo(`process.on('SIGTERM', () => { fs.writeFileSync(DATOS.anotada, 'x'); process.exit(0); });\n${armarYEsperar}`, 'SIGTERM', { anotada }),
-    ...senales.map((senal) => vivo(armarYEsperar, senal)),
-  ]);
-  // un error después de armar: sale 1 y no deja la plantilla
-  {
-    const { tmpdir, ...r } = conError;
-    assert.ok(!r.colgado, 'el hijo no terminó');
-    assert.strictEqual(r.code, 1, r.err);
-    assert.match(r.err, /a propósito/);
-    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], 'con un error quedó la plantilla');
-  }
-  // cada señal: el hijo termina por esa señal y no deja la plantilla
-  for (const [i, senal] of senales.entries()) {
-    const { tmpdir, ...r } = conSenal[i];
-    assert.ok(!r.colgado, `${senal}: el hijo no terminó`);
-    // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal. Con
-    // SIGHUP, que Windows no deja mandar, el proceso termina por ese error, con el mismo código
-    if (WIN) {
-      assert.strictEqual(r.code, 1, `${senal}: terminó de otra forma ${r.err}`);
-      assert.match(r.out, /listo/, `${senal}: el hijo cayó antes de armar la plantilla ${r.err}`);
-      assert.match(r.err, senal === 'SIGHUP' ? /kill ENOSYS/ : /^$/, `${senal}: terminó por otro motivo`);
-    } else assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
-    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], `${senal}: quedó la plantilla`);
-  }
-  // con un manejador propio que sólo anota la señal y sale: la plantilla no se la traga
-  {
-    const { tmpdir, ...r } = conManejador;
-    assert.ok(!r.colgado, 'con su propio manejador, el hijo no terminó');
-    assert.ok(fs.existsSync(anotada), 'el manejador propio no corrió');
-    assert.strictEqual(r.code, 0, r.err);
-    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], 'con un manejador propio quedó la plantilla');
-  }
-});
-
 test('T62 Lab_Plantilla_FallaConValorVacio_SeRelanza @story-8.230 @ac-6', () => {
   // la prueba con que el pase adversarial lo confirmó: `throw undefined` (o 0, '', null, false) quedaba como armada
   const { plantilla } = require('./lib/template-dir.js');
@@ -823,3 +666,205 @@ console.log(JSON.stringify({ vistos, sigue, caso, tras1, alFinal: ${CUENTA_EN_EL
   assert.deepStrictEqual(fs.readdirSync(tmpdir), []);
 });
 
+// Va justo antes de las que esperan al proceso de al lado: sus hijos corren mientras ése termina.
+test('T60 Lab_Plantilla_SeBorraConError_YConSenal @story-8.230 @ac-6', async () => {
+  const armarYEsperar = `lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nconsole.log('listo');\nsetInterval(() => {}, 1000);`;
+  // cada hijo con sus carpetas y el git de siempre (acá nadie cuenta sus llamadas): ninguno depende de otro
+  const vivo = (codigo, senal, datos = {}) => () => {
+    const tmpdir = carpeta();
+    return hijoLabVivo(codigo, { dirGit: path.dirname(GIT_REAL), tmpdir, datos: { tmp: carpeta(), ...datos } }, senal).then((r) => ({ ...r, tmpdir }));
+  };
+  const senales = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const anotada = path.join(carpeta(), 'anotada');
+  const [conError, conManejador, ...conSenal] = await deAVarias([
+    vivo(`lab.correrCasos({ casos: [], tmp: DATOS.tmp });\nthrow new Error('a propósito');`),
+    vivo(`process.on('SIGTERM', () => { fs.writeFileSync(DATOS.anotada, 'x'); process.exit(0); });\n${armarYEsperar}`, 'SIGTERM', { anotada }),
+    ...senales.map((senal) => vivo(armarYEsperar, senal)),
+  ]);
+  // un error después de armar: sale 1 y no deja la plantilla
+  {
+    const { tmpdir, ...r } = conError;
+    assert.ok(!r.colgado, 'el hijo no terminó');
+    assert.strictEqual(r.code, 1, r.err);
+    assert.match(r.err, /a propósito/);
+    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], 'con un error quedó la plantilla');
+  }
+  // cada señal: el hijo termina por esa señal y no deja la plantilla
+  for (const [i, senal] of senales.entries()) {
+    const { tmpdir, ...r } = conSenal[i];
+    assert.ok(!r.colgado, `${senal}: el hijo no terminó`);
+    // la plantilla se la vuelve a mandar al proceso: en Windows eso lo corta con código 1, y el padre no ve la señal. Con
+    // SIGHUP, que Windows no deja mandar, el proceso termina por ese error, con el mismo código
+    if (WIN) {
+      assert.strictEqual(r.code, 1, `${senal}: terminó de otra forma ${r.err}`);
+      assert.match(r.out, /listo/, `${senal}: el hijo cayó antes de armar la plantilla ${r.err}`);
+      assert.match(r.err, senal === 'SIGHUP' ? /kill ENOSYS/ : /^$/, `${senal}: terminó por otro motivo`);
+    } else assert.strictEqual(r.signal, senal, `${senal}: terminó de otra forma (código ${r.code}) ${r.err}`);
+    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], `${senal}: quedó la plantilla`);
+  }
+  // con un manejador propio que sólo anota la señal y sale: la plantilla no se la traga
+  {
+    const { tmpdir, ...r } = conManejador;
+    assert.ok(!r.colgado, 'con su propio manejador, el hijo no terminó');
+    assert.ok(fs.existsSync(anotada), 'el manejador propio no corrió');
+    assert.strictEqual(r.code, 0, r.err);
+    assert.deepStrictEqual(fs.readdirSync(tmpdir), [], 'con un manejador propio quedó la plantilla');
+  }
+});
+
+// ---------------------------------------------------------------- lo que corre en el proceso de al lado (`pedirCaso`)
+// Van al final a propósito: la primera espera a que ese proceso termine.
+
+const ROJO = 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [] })); process.exitCode = 1;';
+
+const SIN_UN_GUION = pedirCaso('dev-local-vieja', { retro: null });
+const SIN_GUIONES = pedirPasada({ matriz: null, freno: null, guia: null, retro: null });
+test('T29 Lab_SinGuion_NoMedido @story-8.193 @ac-28', async () => {
+  const r = await casoPedido(SIN_UN_GUION);
+  assert.strictEqual(r.estado, 'no-medido');
+  assert.match(r.motivo, /retro-pending/);
+  assert.strictEqual((await loPedido(SIN_GUIONES)).status, 2);
+  for (const args of [['--harness'], ['--harness', '--json']]) {
+    const sinValor = spawnSync(process.execPath, [LAB, ...args], { encoding: 'utf8' });
+    assert.strictEqual(sinValor.status, 2, args.join(' '));
+    assert.strictEqual(sinValor.stdout, '');
+  }
+});
+
+const rojo = (extra, salida = 1) => `console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [], ...${extra} })); process.exitCode = ${salida};`;
+const SALIDAS_INESPERADAS = [
+  ['matriz: JSON roto', 'cambio-real', { matriz: 'console.log("{roto"); process.exitCode = 1;' }],
+  ['matriz: sin salida', 'cambio-real', { matriz: 'process.exitCode = 1;' }],
+  ['matriz: código desconocido', 'cambio-real', { matriz: rojo('{}', 7) }],
+  ['matriz: dice verde y sale 1', 'cambio-real', { matriz: rojo('{ green: true }') }],
+  ['matriz: sin criterios', 'cambio-real', { matriz: rojo('{ acs: [] }') }],
+  ['freno: código desconocido', 'freno-cambio-real', { freno: 'console.error("x"); process.exitCode = 3;' }],
+  ['freno: sin salida', 'freno-cambio-real', { freno: '' }],
+  ['guía: sin su resultado', 'hermano-atrasado-guia', { guia: 'console.log("otra cosa");' }],
+  ['retro-pending: código desconocido', 'dev-local-vieja', { retro: 'process.exitCode = 5;' }],
+].map(([nombre, caso, guiones]) => [nombre, pedirCaso(caso, guiones)]);
+test('T42 Lab_SalidaInesperada_NoMedido @story-8.193 @ac-28', async () => {
+  for (const [nombre, pedido] of SALIDAS_INESPERADAS) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado} — ${r.motivo}`);
+  }
+});
+
+const llamar = (cmd, args) => `require("child_process").spawnSync(${JSON.stringify(cmd)}, ${JSON.stringify(args)}); ${ROJO}`;
+const PLATAFORMAS = ['az', 'gh'].map((cmd) => [cmd, pedirCaso('cambio-real', { matriz: llamar(cmd, ['repos', 'list']) })]);
+test('T43 Lab_LlamaAzOGh_NoMedido @story-8.193 @ac-31', async () => {
+  for (const [cmd, pedido] of PLATAFORMAS) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'no-medido', cmd);
+    assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
+  }
+});
+
+const A_LA_RED = [
+  ['red', 'const net = require("net"); let rechazada = false; try { net.connect(443, "ejemplo.invalid"); } catch (_) { rechazada = true; } '
+    + 'console.log(JSON.stringify({ green: false, acs: [1], perAc: { 1: { verdict: "NOT-RUN" } }, warnings: [rechazada ? "rechazada" : "abierta"] })); process.exitCode = 1;', /red/],
+  ['git', llamar('git', ['ls-remote', 'https://ejemplo.invalid/x.git']), /git/],
+  // UDP y nombres: también se anotan y se rechazan
+  ['udp', `try { require("dgram").createSocket("udp4").send("x", 53, "ejemplo.invalid"); } catch (_) {} ${ROJO}`, /udp/],
+  ['dns', `try { require("dns").lookup("ejemplo.invalid", () => {}); } catch (_) {} ${ROJO}`, /dns ejemplo\.invalid/],
+  ['dns: otra consulta', `try { require("dns").resolveMx("ejemplo.invalid", () => {}); } catch (_) {} ${ROJO}`, /dns ejemplo\.invalid/],
+  ['dns: al revés', `try { require("dns").reverse("192.0.2.1", () => {}); } catch (_) {} ${ROJO}`, /dns 192\.0\.2\.1/],
+  // si la guarda no puede dejar su marca, corta el proceso: el caso no queda medido
+  ['sin marca', `process.env.LAB_CALLS = "/no/existe/marcas"; try { require("net").connect(443, "ejemplo.invalid"); } catch (_) {} ${ROJO}`, /salió 86/],
+].map(([nombre, matriz, marca]) => [nombre, pedirCaso('cambio-real', { matriz }), marca]);
+// un socket local, conectado por su ruta y con devolución de llamada, no es la red
+const SOCKET_LOCAL = pedirCaso('cambio-real', { matriz: `const net = require("net"); const ruta = ${JSON.stringify(WIN ? '\\\\.\\pipe\\lab-' : '/tmp/lab-')} + process.pid + ".sock";
+    const srv = net.createServer((c) => c.end()).listen(ruta, () => {
+      const c = new net.Socket(); c.on("error", () => {});
+      c.connect(ruta, () => { ${ROJO} c.destroy(); srv.close(); });
+    });` });
+test('T44 Lab_LlamaALaRed_NoMedido @story-8.193 @ac-31', async () => {
+  for (const [nombre, pedido, marca] of A_LA_RED) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'no-medido', nombre);
+    assert.match(r.motivo, marca, nombre);
+  }
+  const r = await casoPedido(SOCKET_LOCAL);
+  assert.deepStrictEqual(r.llamadas, [], `${r.estado} — ${r.motivo}`);
+  assert.notStrictEqual(r.estado, 'no-medido', r.motivo);
+});
+
+const ESTADO = JSON.stringify(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+const RETRO_DE_JUGUETE = (aviso) => `const fs = require("fs"); const path = require("path");
+  const d = require(${ESTADO}).stateDir(process.env.HOME); fs.mkdirSync(d, { recursive: true });
+  if (process.argv.includes("--mode")) console.log(${JSON.stringify(aviso)});
+  else fs.appendFileSync(path.join(d, "retro-pending.jsonl"), JSON.stringify({ sha: "aaaaaaaaaaaa" }) + "\\n");`;
+
+const AVISOS_INCOMPLETOS = [
+  ['fusion-propia', { matriz: 'console.log(JSON.stringify({ green: true, acs: [1, 2], perAc: { 1: { verdict: "RUNTIME" }, 2: { verdict: "RUNTIME" } }, warnings: ["se supone que la evidencia corrió sobre esa rama"] }));' }, /no nombra la fusión/],
+  ['cambio-real', { matriz: 'console.log(JSON.stringify({ green: false, acs: [1, 2], perAc: { 1: { verdict: "NOT-RUN" }, 2: { verdict: "NOT-RUN" } }, warnings: ["Lab-Backend/src/Clientes/ClienteEndpoint.cs cambió después"] })); process.exitCode = 1;' }, /no nombra/],
+  ['carpeta-borrada', { retro: RETRO_DE_JUGUETE('  - <lab>/a @ aaaaaaaaaaaa\n  - <lab>/b @ aaaaaaaaaaaa') }, /2 veces/],
+].map(([caso, guiones, motivo]) => [caso, pedirCaso(caso, guiones), motivo]);
+const AVISO_VACIO = pedirCaso('carpeta-borrada', { retro: RETRO_DE_JUGUETE('') });
+test('T55 Lab_JuecesEstrictos_FallanConElAvisoIncompleto @story-8.193 @ac-5 @ac-7 @ac-17', async () => {
+  for (const [caso, pedido, motivo] of AVISOS_INCOMPLETOS) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'falla', `${caso}: ${r.estado} — ${r.motivo}`);
+    assert.match(r.motivo, motivo, caso);
+  }
+  // un aviso sin ningún reclamo no se lee como un conteo: no se midió
+  const vacio = await casoPedido(AVISO_VACIO);
+  assert.strictEqual(vacio.estado, 'no-medido', vacio.motivo);
+});
+
+// las marcas de llamadas, y lo que anotó retro-pending, cambiados por una carpeta: no se pueden leer
+const MARCAS_ROTAS = pedirCaso('cambio-real', { matriz: `const fs = require("fs"); fs.rmSync(process.env.LAB_CALLS); fs.mkdirSync(process.env.LAB_CALLS); ${ROJO}` });
+const REGISTRO_ROTO = pedirCaso('dev-local-vieja', { retro: `const fs = require("fs"); const path = require("path"); const d = require(${ESTADO}).stateDir(process.env.HOME); fs.mkdirSync(path.join(d, "retro-pending.jsonl"), { recursive: true });` });
+test('T56 Lab_LecturaRota_NoMedido @story-8.193 @ac-28', async () => {
+  const a = await casoPedido(MARCAS_ROTAS);
+  assert.strictEqual(a.estado, 'no-medido');
+  assert.match(a.motivo, /no pude leer las marcas/);
+  const b = await casoPedido(REGISTRO_ROTO);
+  assert.strictEqual(b.estado, 'no-medido');
+  assert.match(b.motivo, /no pude leer lo que anotó retro-pending/);
+});
+
+// En Windows git anota sus llamadas y el caso las lee al terminar; acá se pide en los tres sistemas.
+const conNotas = (hace) => pedirCaso('cambio-real', { matriz: `const fs = require("fs"); const notas = require("path").join(require("path").dirname(process.env.LAB_CALLS), "notas-de-git"); ${hace} ${ROJO}` }, { gitAnota: true });
+// el control: con las notas como las dejó git, el caso se mide. Y con otra configuración global, git sigue anotando ahí
+const NOTAS_SANAS = conNotas('const antes = fs.statSync(notas).size; require("child_process").spawnSync("git", ["--version"], { env: { ...process.env, GIT_CONFIG_GLOBAL: notas + ".otra" } }); if (fs.statSync(notas).size <= antes) fs.rmSync(notas);');
+const NOTAS_ROTAS = [
+  ['falta', 'fs.rmSync(notas);', /no pude leer lo que anotó git: ENOENT/],
+  ['no se lee', 'fs.rmSync(notas); fs.mkdirSync(notas);', /no pude leer lo que anotó git: EISDIR/],
+  ['vacía', 'fs.writeFileSync(notas, "");', /git no anotó ninguna llamada/],
+].map(([nombre, hace, motivo]) => [nombre, conNotas(hace), motivo]);
+test('T63 Lab_NotasDeGit_FaltanVaciasORotas_NoMedido @fix-T-2011', async () => {
+  const sana = await casoPedido(NOTAS_SANAS);
+  assert.notStrictEqual(sana.estado, 'no-medido', sana.motivo);
+  for (const [nombre, pedido, motivo] of NOTAS_ROTAS) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'no-medido', `${nombre}: ${r.estado}`);
+    assert.match(r.motivo, motivo, nombre);
+  }
+  // las otras dos formas de no servir, sobre el lector: lo que lanza es lo que el caso da por no medido
+  const notas = path.join(carpeta(), 'notas');
+  for (const [texto, motivo] of [['{"event":"start","argv":["git","log"]}\n{roto', /no pude leer lo que anotó git: SyntaxError/], ['{"event":"exit"}\n', /git no anotó ninguna llamada/]]) {
+    fs.writeFileSync(notas, texto);
+    assert.throws(() => lab.llamadasDeGit(notas), motivo);
+  }
+});
+
+const CLIENTES = ['curl', 'python3'].map((cmd) => [cmd, pedirCaso('cambio-real', { matriz: llamar(cmd, ['--version']) })]);
+test('T46 Lab_ClientesDeRed_NoMedido @story-8.193 @ac-31', async () => {
+  for (const [cmd, pedido] of CLIENTES) {
+    const r = await casoPedido(pedido);
+    assert.strictEqual(r.estado, 'no-medido', cmd);
+    assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
+  }
+});
+
+// Al final del archivo, con todos los casos ya pedidos: node corre este gancho apenas se registra.
+before(() => {
+  const raices = CARPETAS_DE_GUIONES.map((c) => path.join(RAIZ, c));
+  huellaAntes = huellaDe(raices);
+  if (A_LA_VEZ > 1) lanzarAlLado();
+  salidaReal = spawnSync(process.execPath, [LAB, '--harness', RAIZ, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  huellaDespues = huellaDe(raices);
+  reales = JSON.parse(salidaReal.stdout).casos;
+  juicio = lab.juzgarHuecos(reales, lab.leerHuecos(HUECOS));
+});
