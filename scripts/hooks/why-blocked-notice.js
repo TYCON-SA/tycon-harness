@@ -74,17 +74,35 @@ function commandOf(input) {
   return Array.isArray(c) ? c.join(' ') : String(c || '');
 }
 
-/** Los frenos del hilo, del primero al último: `[{ message, command, at }]`. Sirve para los hilos de Claude Code y de Codex. */
+/**
+ * Los frenos del hilo, del primero al último: `[{ message, command, at }]`. Sirve para los hilos de Claude Code y de Codex.
+ *
+ * UN FRENO, UNA VEZ. El hilo de Claude Code guarda además copias de lo que se le mandó al modelo (`api-request-blob`), sin
+ * hora y con resultados de herramientas que ya estaban en el hilo. Contadas como frenos nuevos, salían repetidas y sin
+ * hora, y `new Date(null)` las mostraba a las 21:00 (el 1/1/1970 en Argentina). Por eso cada llamada cuenta una vez, y
+ * su hora y su comando salen del registro que los trae.
+ */
 function brakesOf(records) {
   const calls = new Map();
   const out = [];
+  const seen = new Map();
+  const add = (id, brake) => {
+    const was = id ? seen.get(id) : null;
+    if (was) {
+      if (!was.at && brake.at) was.at = brake.at;
+      if (!was.command && brake.command) was.command = brake.command;
+      return;
+    }
+    if (id) seen.set(id, brake);
+    out.push(brake);
+  };
   for (const r of records) {
     const p = r && r.type === 'response_item' && r.payload && typeof r.payload === 'object' ? r.payload : null;
     if (p) {
       if (/^(?:custom_tool_call|function_call|local_shell_call)$/.test(String(p.type)) && p.call_id) calls.set(p.call_id, commandOf(p.input !== undefined ? p.input : p.arguments));
       if (/^(?:custom_tool_call_output|function_call_output)$/.test(String(p.type))) {
         const m = CODEX_BRAKE.exec(textOf(p.output));
-        if (m) out.push({ message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp });
+        if (m) add(p.call_id, { message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp });
       }
       continue;
     }
@@ -99,7 +117,7 @@ function brakesOf(records) {
         let rest = t.replace(CLAUDE_BRAKE, '');
         if (t.startsWith('<tool_use_error>')) rest = rest.replace(CLAUDE_WRAP_END, '');
         if (rest.startsWith('[')) { const i = rest.indexOf(']: '); if (i >= 0) rest = rest.slice(i + 3); }
-        out.push({ message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp });
+        add(b.tool_use_id, { message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp });
       }
     }
   }
@@ -118,7 +136,8 @@ function clean(s, max) {
   const t = redactShapes(sanear(String(s || ''))).trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
-const clock = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : ` (${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')})`; };
+// sin hora no se inventa una: `new Date(null)` es el 1/1/1970
+const clock = (iso) => { const d = iso ? new Date(iso) : null; return !d || Number.isNaN(d.getTime()) ? '' : ` (${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')})`; };
 
 /** El texto para el asistente, o '' si el prompt no pregunta por un freno. */
 function notice(d) {
