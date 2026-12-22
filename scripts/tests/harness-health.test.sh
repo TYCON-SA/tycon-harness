@@ -40,6 +40,11 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+# las rutas que van DENTRO de un texto (el código de un hook, una variable que lee node) van en la forma de node: en
+# Windows, node lee `/tmp/x` como `D:\tmp\x`
+# shellcheck source=lib/native-path.sh
+source "$RAIZ/scripts/tests/lib/native-path.sh"
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ES_WINDOWS=1 ;; *) ES_WINDOWS=0 ;; esac
 # El arranque corre en el lugar: desprendido, con la máquina cargada (la puerta de pruebas corre varias suites a la vez)
 # pasa sus 20 s de espera, sale 0 y sigue aparte con el candado tomado, y el comando siguiente de la prueba sale 3
 # «otra sesión está actualizando». El arranque desprendido con su candado lo mide harness-update.test.sh (T39L).
@@ -49,7 +54,9 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || [ "${1%%-*}" = "$ONLY" ]; }
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")"
+# en Windows, `C:/…`: la forma en que git guarda y contesta el origin que el laboratorio compara (T38 repointed), como
+# en harness-repoint.test.sh
+BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-health || exit 1
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }
@@ -89,6 +96,48 @@ publicar_version() { # publicar_version <n> [harness]
   harness_lab_git "$a" add -A >/dev/null
   harness_lab_git "$a" commit -q -m "versión $v" >/dev/null
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
+}
+# el código del hook de juguete que mata a harness.js en medio de la salud, la primera vez que lo lanzan (mientras exista
+# la bandera). En Mac y Linux sube por los padres con `ps` hasta el proceso de harness.js (el shell de la salud puede
+# haber hecho exec). En Windows no hay `ps -o`, y leer los padres con PowerShell tarda más que el plazo del gancho con la
+# máquina cargada: el número de harness.js sale del candado que tiene tomado mientras corre la salud (el primer renglón
+# de `pid`, scripts/setup/harness/lock.js; la carpeta del estado vieja o la nueva). La bandera y el candado van en la
+# forma de node: en Windows una ruta de bash escrita en el código es otra carpeta
+asesino_js() { # asesino_js <bandera>
+  local js
+  js="$(cat <<'JS'
+const fs = require('fs');
+const { execSync } = require('child_process');
+const bandera = '__BANDERA__';
+if (fs.existsSync(bandera)) {
+  fs.unlinkSync(bandera);
+  const esHarness = (c) => String(c || '').split('\\').join('/').includes('scripts/setup/harness.js');
+  let victima = null;
+  let motivo = 'no encontré harness.js entre los padres de ' + process.pid;
+  if (process.platform === 'win32') {
+    const leido = ['__CANDADO_VIEJO__', '__CANDADO_NUEVO__'].map((f) => { try { return fs.readFileSync(f, 'utf8').split('\n')[0].trim(); } catch (e) { return ''; } });
+    const pid = Number(leido.find(Boolean));
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) victima = pid;
+    else motivo = 'el candado de harness.js no dice su proceso (leí «' + leido.join('» y «') + '»)';
+  } else {
+    let p = process.ppid;
+    for (let i = 0; i < 5 && p > 1; i++) {
+      const [pp, ...cmd] = execSync('ps -o ppid=,command= -p ' + p).toString().trim().split(/\s+/);
+      if (esHarness(cmd.join(' '))) { victima = p; break; }
+      p = Number(pp);
+    }
+  }
+  // sin harness.js entre los padres (o sin poder leerlos) se deja dicho: el caso sale rojo por esto y no por otra causa
+  if (victima) process.kill(victima, 'SIGKILL');
+  else fs.writeFileSync(bandera + '.sin-padre', motivo + '\n');
+}
+process.exit(0);
+JS
+)"
+  js="${js//__BANDERA__/$(native_path "$1")}"
+  js="${js//__CANDADO_VIEJO__/$(native_path "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid")}"
+  js="${js//__CANDADO_NUEVO__/$(native_path "$LAB_HOME/.tycon/state/harness/harness.lock/pid")}"
+  printf '%s' "$js"
 }
 # un arranque que de verdad sale a la red (sin el «< 10 min» de last_fetch)
 arranque() { estado_set "d['last_fetch']=None"; harness startup; }
@@ -228,12 +277,12 @@ if corre REG-H18; then
   harness install --yes >/dev/null 2>&1 || mal "REG-H18 install previo falló"
   arranque >/dev/null 2>&1
   FLAG="$LAB/matar-una-vez"; : > "$FLAG"
-  # sube por los padres hasta el proceso de harness.js (el /bin/sh de la salud puede haber hecho exec) y lo mata
-  harness_lab_publish_hook PreToolUse tycon-pipeline/killer.js "const fs=require('fs');const {execSync}=require('child_process');if(fs.existsSync('$FLAG')){fs.unlinkSync('$FLAG');let p=process.ppid;for(let i=0;i<5&&p>1;i++){const [pp,...cmd]=execSync('ps -o ppid=,command= -p '+p).toString().trim().split(/\s+/);if(cmd.join(' ').includes('scripts/setup/harness.js')){process.kill(p,'SIGKILL');break;}p=Number(pp);}}process.exit(0);"
+  # sube por los padres hasta el proceso de harness.js y lo mata (asesino_js)
+  harness_lab_publish_hook PreToolUse tycon-pipeline/killer.js "$(asesino_js "$FLAG")"
   publicar_version 2
   V2_T="$(head_de "$LAB_AUTHOR_TREE")"; COPIA_V1="$(copia_fija_hash)"
   arranque >/dev/null 2>&1
-  [ ! -f "$FLAG" ] && ok "REG-H18 la salud lanzó el hook y harness.js murió en el medio" || mal "REG-H18 el hook asesino no corrió (la salud no lo lanzó)"
+  [ ! -f "$FLAG" ] && [ ! -f "$FLAG.sin-padre" ] && ok "REG-H18 la salud lanzó el hook y harness.js murió en el medio" || mal "REG-H18 el hook asesino no corrió (la salud no lo lanzó) o no mató: $(cat "$FLAG.sin-padre" 2>/dev/null)"
   rm -rf "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock"   # el candado del proceso muerto (huérfano a los 10 min)
   [ "$(estado "(d.get('failed') or {}).get('pending')")" = health ] && ok "REG-H18 queda constancia de la salud pendiente" || mal "REG-H18 sin constancia de salud pendiente: $(estado "d.get('failed')")"
   arranque >/dev/null 2>&1
@@ -266,10 +315,10 @@ if corre REG-S2; then
   echo "· reg-s2"
   harness_lab_create "$BASE/reg-s2" >/dev/null
   FLAG="$LAB/matar-una-vez"; : > "$FLAG"
-  harness_lab_publish_hook PreToolUse tycon-pipeline/killer.js "const fs=require('fs');const {execSync}=require('child_process');if(fs.existsSync('$FLAG')){fs.unlinkSync('$FLAG');let p=process.ppid;for(let i=0;i<5&&p>1;i++){const [pp,...cmd]=execSync('ps -o ppid=,command= -p '+p).toString().trim().split(/\s+/);if(cmd.join(' ').includes('scripts/setup/harness.js')){process.kill(p,'SIGKILL');break;}p=Number(pp);}}process.exit(0);"
+  harness_lab_publish_hook PreToolUse tycon-pipeline/killer.js "$(asesino_js "$FLAG")"
   harness_lab_git "$LAB_SKILLS" pull -q --ff-only origin main >/dev/null 2>&1
   harness install --yes >/dev/null 2>&1
-  [ ! -f "$FLAG" ] && ok "REG-S2 la salud de install lanzó el hook y harness.js murió en el medio" || mal "REG-S2 el hook asesino no corrió en la salud de install"
+  [ ! -f "$FLAG" ] && [ ! -f "$FLAG.sin-padre" ] && ok "REG-S2 la salud de install lanzó el hook y harness.js murió en el medio" || mal "REG-S2 el hook asesino no corrió en la salud de install o no mató: $(cat "$FLAG.sin-padre" 2>/dev/null)"
   rm -rf "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock"
   [ "$(estado "(d.get('failed') or {}).get('pending')")" = health ] && ok "REG-S2 queda constancia de la salud pendiente de install" || mal "REG-S2 sin constancia: failed=$(estado "d.get('failed')") last_health=$(estado "d.get('last_health')")"
   arranque >/dev/null 2>&1
@@ -415,7 +464,9 @@ if corre T38; then
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     skills_hook tycon-pipeline/lab-t38.js "process.exit(0);"
     SALIDA="$(harness update 2>&1)"; RC=$?
-    RUTA="$(hooks_settings | grep 'lab-t38.js')"
+    # en Windows el instalador escribe la ruta con barras de los dos tipos (`…\agent-skills\skills\…/lab-t38.js`): se
+    # compara con las barras normalizadas (slash_text, de native-path.sh); en Mac y Linux queda tal cual
+    RUTA="$(hooks_settings | grep 'lab-t38.js' | slash_text)"
     [ "$RC" = 0 ] && case "$RUTA" in "PreToolUse|"*"/.claude/agent-skills/skills/tycon-pipeline/lab-t38.js"*) true ;; *) false ;; esac \
       && ok "T38 ($shape) un hook nuevo de skills llega, pasa la salud y queda registrado con la ruta fija ~/.claude/agent-skills" || mal "T38 ($shape) update (rc $RC), hook «${RUTA}»: $SALIDA"
     estado_set "d['last_health']=None"
@@ -431,7 +482,8 @@ if corre T38; then
       SALIDA="$(harness update 2>&1)"; RC=$?
       [ "$RC" = 1 ] && [ "$(head_de "$LAB_TREE")" = "$A_T" ] && [ "$(head_de "$LAB_SKILLS")" = "$A_T" ] && [ "$(estado "d['failed']['reason']")" = health ] \
         && ok "T38 (repointed) espejo: con un hook de skills roto la salud falla y las DOS fuentes vuelven al mismo commit de antes" || mal "T38 (repointed) espejo (rc $RC): arnés $(head_de "$LAB_TREE") skills $(head_de "$LAB_SKILLS") antes $A_T: $SALIDA"
-      [ ! -e "$LAB_SKILLS/scripts" ] && [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] && [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] \
+      # la URL se compara como ruta, en la forma de node las dos: git la guarda `C:/…` en Windows y bash la tiene `/tmp/…`
+      [ ! -e "$LAB_SKILLS/scripts" ] && [ "$(native_path "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] && [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] \
         && ok "T38 (repointed) …y el clon de skills sigue re-apuntado, mostrando sólo lo suyo, con sus skills" || mal "T38 (repointed) el clon de skills cambió de forma después de la vuelta atrás"
     fi
   done
@@ -449,7 +501,8 @@ fi
 # hook `.sh` sano da «falla» y la actualización vuelve atrás. La salud usa el bash de Git; sin él, avisa «sin comprobar».
 # Y un `.sh` con `\r\n` se DICE (`bash -n` lo da por bueno, pero al correr sale 255 y un freno así no frena) como AVISO, no
 # como rojo (el nombre del caso conserva «CrlfIsRed»).
-# La plataforma se inyecta (no hay Windows acá). El «bash de Git» de juguete anota cada llamada y, como el de verdad, pone
+# La plataforma se inyecta (en Mac y Linux no hay Windows; en Windows, los dos bash de juguete llevan su .exe y «sin bash
+# de Git» esconde el Git de la máquina: sin_git). El «bash de Git» de juguete anota cada llamada y, como el de verdad, pone
 # lo suyo primero en el PATH; el `bash` de juguete que queda primero en el PATH anota y sale 1, como el lanzador de WSL.
 # 🔴 Sin el arreglo, en Windows el `.sh` sano falla («bash -n falló: rc 1»), el `bash` del PATH
 #    se usa (queda su registro) y el `.sh` con `\r\n` pasa.
@@ -467,9 +520,31 @@ if corre T99; then
   printf '#!/usr/bin/env bash\r\nexit 0\r\n' > "$LAB_TREE/scripts/hooks/crlf-guard.sh"
   printf 'process.stdout.write(JSON.stringify({mode:"managed",fail:[],warn:[],ok:["todo bien"]}));\n' > "$U/doctor-green.js"
   REAL_BASH="$(command -v bash)"
+  # En Mac y Linux el «bash de Git» es un guion llamado bash.exe, que corre por su `#!`. En un Windows de verdad Node no
+  # lanza un guion (ni con nombre .exe ni sin extensión): los dos de juguete son guiones con su .exe de fake-tool.js,
+  # que los corre con el bash de Git y anota lo mismo
+  if [ "$ES_WINDOWS" = 1 ]; then GITBASH_GUION="$U/git/bin/bash"; else GITBASH_GUION="$U/git/bin/bash.exe"; fi
   printf '#!/bin/sh\n# el primer bash del PATH: como el lanzador de WSL, no corre ningún guion\necho "bare $*" >> "%s"\nexit 1\n' "$U/bare-bash.log" > "$U/path-first/bash"
-  printf '#!/bin/sh\n# el bash de Git de juguete: anota, pone lo suyo primero en el PATH y corre el bash de verdad\necho "git $*" >> "%s"\nPATH="%s:$PATH" exec "%s" "$@"\n' "$U/git-bash.log" "$(dirname "$REAL_BASH")" "$REAL_BASH" > "$U/git/bin/bash.exe"
-  chmod +x "$U/path-first/bash" "$U/git/bin/bash.exe"
+  printf '#!/bin/sh\n# el bash de Git de juguete: anota, pone lo suyo primero en el PATH y corre el bash de verdad\necho "git $*" >> "%s"\nPATH="%s:$PATH" exec "%s" "$@"\n' "$U/git-bash.log" "$(dirname "$REAL_BASH")" "$REAL_BASH" > "$GITBASH_GUION"
+  chmod +x "$U/path-first/bash" "$GITBASH_GUION"
+  if [ "$ES_WINDOWS" = 1 ]; then
+    node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$U/path-first/bash" "$GITBASH_GUION" || mal "T99 no pude armar los bash de juguete con fake-tool.js: lo que sigue no mide"
+  fi
+  # la variable la lee node: va en su forma
+  GITBASH_FALSO="$(native_path "$U/git/bin/bash.exe")"
+  # en el PATH, en cambio, la forma de bash: el laboratorio está en `C:/…` (BASE), y el bash de Git parte el PATH en cada
+  # «:» — con `C:/…/path-first` la carpeta se pierde y node no encuentra el bash de juguete (como harness_lab_env)
+  PRIMERO_EN_PATH="$(bash_path "$U/path-first")"
+  # sin_git <comando>…  — en Windows la búsqueda encuentra el Git de la máquina por el PATH y por las carpetas de
+  # instalación: para medir «sin bash de Git» se los esconde (el PATH sin las carpetas que traen git.exe, y Program Files
+  # y LOCALAPPDATA en una carpeta vacía). En Mac y Linux, el comando tal cual
+  sin_git() {
+    if [ "$ES_WINDOWS" != 1 ]; then "$@"; return; fi
+    local vacia limpio
+    vacia="$(native_path "$U/sin-git")"; mkdir -p "$U/sin-git"
+    limpio="$(IFS=:; out=""; for d in $PATH; do [ -e "$d/git.exe" ] || out="${out:+$out:}$d"; done; printf '%s' "$out")"
+    PATH="$limpio" ProgramFiles="$vacia" ProgramW6432="$vacia" LOCALAPPDATA="$vacia" "$@"
+  }
   python3 - "$TYCON_SETTINGS_PATH" "$LAB_TREE" <<'PY'
 import json, sys
 p, tree = sys.argv[1:3]
@@ -497,7 +572,7 @@ JS
 
   # (a) Windows, con el bash de Git y un `bash` que sale 1 primero en el PATH: la sintaxis se revisa con el de Git
   OUT="$U/t99-a.json"
-  PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="$U/git/bin/bash.exe" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
+  PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
   [ "$RC" = 0 ] && [ "$(u99 "any('fine-stop.sh' in f for f in d['failures'])")" = False ] && ok "T99 Windows: un .sh sano no es falla aunque el primer bash del PATH salga 1" || mal "T99 Windows: el .sh sano falló (rc $RC): $(u99 "d['failures']") $(cat "$OUT.err")"
   [ ! -e "$U/bare-bash.log" ] && ok "T99 Windows: el bash del PATH no se usó (ni para la sintaxis ni para lanzar el hook)" || mal "T99 Windows: se usó el bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log")"
   [ "$(grep -c '^git -n ' "$U/git-bash.log" 2>/dev/null)" = 2 ] && ok "T99 Windows: la sintaxis de los dos .sh se revisó con el bash de Git" || mal "T99 Windows: llamadas al bash de Git: $(tr '\n' '|' < "$U/git-bash.log" 2>/dev/null)"
@@ -506,7 +581,7 @@ JS
 
   # (b) Windows sin el bash de Git: «sin comprobar», como aviso; nunca falla, y tampoco cae en el bash del PATH
   OUT="$U/t99-b.json"
-  PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
+  PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" sin_git salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh'; RC=$?
   [ "$RC" = 0 ] && [ "$(u99 "d['ok']")" = True ] && [ "$(u99 "len(d['failures'])")" = 0 ] && ok "T99 Windows sin bash de Git: la salud no falla" || mal "T99 Windows sin bash de Git: rc $RC $(cat "$OUT" "$OUT.err" 2>&1)"
   [ "$(u99 "sum(1 for w in d['warnings'] if 'sin comprobar' in w and ('fine-stop.sh' in w or 'broken.sh' in w)) >= 2")" = True ] && ok "T99 Windows sin bash de Git: avisa «sin comprobar» por cada .sh" || mal "T99 Windows sin bash de Git: avisos $(u99 "d['warnings']")"
   [ ! -e "$U/bare-bash.log" ] && ok "T99 Windows sin bash de Git: tampoco usa el bash del PATH" || mal "T99 Windows sin bash de Git: usó el bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log")"
@@ -515,7 +590,7 @@ JS
   #     El \r\n está en el disco del clon, no lo trajo la versión nueva: si fuera falla, la
   #     actualización volvería atrás, volver atrás no lo arregla, y se repetiría en cada `update`.
   OUT="$U/t99-c.json"
-  CLAUDE_CODE_GIT_BASH_PATH="$U/git/bin/bash.exe" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
+  CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
   [ "$(u99 "any('crlf-guard.sh' in w and '\\\\r\\\\n' in w and 'rm --cached -r -q .' in w and 'reset --hard -q' in w for w in d['warnings'])")" = True ] && ok "T99 Windows: un .sh con \\r\\n es un aviso, con el guion y el remedio" || mal "T99 Windows: el .sh con \\r\\n no es un aviso con su guion y su remedio: avisos $(u99 "d['warnings']") fallas $(u99 "d['failures']")"
   # Health_CrlfShHook_WarnNotFail_UpdateNotReverted — lo que `finishHealth` (harness.js) mira para volver atrás es `ok`:
   # con sólo el \r\n, la salud queda en verde y la actualización sigue (el camino verde entero lo prueba T25-SANA)
@@ -523,7 +598,7 @@ JS
   [ "$(u99 "any('fine-stop.sh' in x for x in d['failures'] + d['warnings'])")" = False ] && ok "T99 Windows: …y el .sh sano (con \\n) no sale ni como aviso ni como falla" || mal "T99 Windows: el .sh sano salió: fallas $(u99 "d['failures']") avisos $(u99 "d['warnings']")"
   # el espejo: una rotura que SÍ es de la versión (un .sh con error de sintaxis) sigue siendo falla, con el \r\n al lado
   OUT="$U/t99-c2.json"
-  CLAUDE_CODE_GIT_BASH_PATH="$U/git/bin/bash.exe" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
+  CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
   [ "$(u99 "d['ok']")" = False ] && [ "$(u99 "any('broken.sh' in f for f in d['failures'])")" = True ] && [ "$(u99 "any('crlf-guard.sh' in f for f in d['failures'])")" = False ] && [ "$(u99 "any('crlf-guard.sh' in w for w in d['warnings'])")" = True ] \
     && ok "T99 espejo: con un .sh de sintaxis rota al lado, la salud sí falla (por ése), y el \\r\\n sigue siendo aviso" || mal "T99 espejo de la rotura real: ok $(u99 "d['ok']") fallas $(u99 "d['failures']") avisos $(u99 "d['warnings']")"
 
@@ -534,7 +609,7 @@ JS
   printf '#!/usr/bin/env bash\r\nexit 0\r\n' > "$LOCKED"; chmod 000 "$LOCKED"
   if [ -r "$LOCKED" ]; then rm -f "$LOCKED"; mkdir "$LOCKED"; fi
   OUT="$U/t99-c3.json"
-  CLAUDE_CODE_GIT_BASH_PATH="$U/git/bin/bash.exe" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:locked-guard.sh'; RC=$?
+  CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" win32 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:locked-guard.sh'; RC=$?
   [ "$(u99 "any('locked-guard.sh' in w and 'sin comprobar' in w for w in d['warnings'])")" = True ] && ok "T99 Windows: un .sh que no se puede leer es un aviso «sin comprobar» (no un verde callado)" || mal "T99 Windows: el .sh ilegible no dio aviso «sin comprobar»: avisos $(u99 "d['warnings']") fallas $(u99 "d['failures']")"
   [ "$(u99 "d['ok']")" = True ] && [ "$(u99 "any('locked-guard.sh' in f for f in d['failures'])")" = False ] && ok "T99 Windows: …y no es falla (la salud queda en verde)" || mal "T99 Windows: el .sh ilegible salió como falla: $(u99 "d['failures']")"
   [ "$(grep -c 'locked-guard' "$U/git-bash.log" 2>/dev/null)" = 0 ] && ok "T99 Windows: …y su sintaxis no se manda a revisar (fallaría por lo mismo)" || mal "T99 Windows: el .sh ilegible se mandó al bash de Git: $(tr '\n' '|' < "$U/git-bash.log" 2>/dev/null)"
@@ -547,11 +622,11 @@ JS
   # (d) espejo: en Mac y Linux nada cambia — `bash` del PATH para la sintaxis y /bin/sh para lanzar; el \r\n no se mira
   for PLAT in linux darwin; do
     OUT="$U/t99-d-$PLAT.json"
-    CLAUDE_CODE_GIT_BASH_PATH="$U/git/bin/bash.exe" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
+    CLAUDE_CODE_GIT_BASH_PATH="$GITBASH_FALSO" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh' 'Stop:@tcg:broken.sh' 'Stop:@tcg:crlf-guard.sh'; RC=$?
     [ "$(u99 "any('broken.sh' in f for f in d['failures'])")" = True ] && [ "$(u99 "any('fine-stop.sh' in f or 'crlf-guard.sh' in f for f in d['failures'])")" = False ] && ok "T99 espejo $PLAT: como antes (falla sólo el de sintaxis rota; el \\r\\n no se mira)" || mal "T99 espejo $PLAT: $(u99 "d['failures']") $(cat "$OUT.err")"
     [ ! -e "$U/git-bash.log" ] && ok "T99 espejo $PLAT: no busca ni usa el bash de Git" || mal "T99 espejo $PLAT: usó el bash de Git: $(tr '\n' '|' < "$U/git-bash.log")"
     OUT="$U/t99-d2-$PLAT.json"
-    PATH="$U/path-first:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh'; RC=$?
+    PATH="$PRIMERO_EN_PATH:$PATH" CLAUDE_CODE_GIT_BASH_PATH="" salud99 "$OUT" "$PLAT" 'Stop:@tcg:fine-stop.sh'; RC=$?
     [ "$(grep -c '^bare -n ' "$U/bare-bash.log" 2>/dev/null)" = 1 ] && [ "$(u99 "any('fine-stop.sh' in f for f in d['failures'])")" = True ] && ok "T99 espejo $PLAT: usa el bash del PATH, como siempre" || mal "T99 espejo $PLAT: bash del PATH: $(tr '\n' '|' < "$U/bare-bash.log" 2>/dev/null) fallas $(u99 "d['failures']")"
   done
 fi
