@@ -419,6 +419,6 @@ function main(argv) {
   return usage(sub ? `no conozco «${sub}»` : 'falta qué hacer: recent o check');
 }
 
-module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, findTranscript, commandOfWords, quoteWord, withoutSecrets, mirrorMachine, DECIDERS };
+module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, toyEnv, findTranscript, commandOfWords, quoteWord, withoutSecrets, mirrorMachine, DECIDERS };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
