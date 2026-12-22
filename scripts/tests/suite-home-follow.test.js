@@ -55,6 +55,8 @@ test('HomeCambiada_ElProgramaEscribeEnLaDeJuguete_NoEnLaReal', () => {
   correr("require('fs').writeFileSync(require('path').join(require('os').homedir(), 'marca.txt'), 'x');", { ...env, HOME: CASA_A });
   assert.ok(!fs.existsSync(path.join(REAL, 'marca.txt')), 'escribió en la carpeta personal de quien corre');
   assert.ok(fs.existsSync(path.join(CASA_A, 'marca.txt')));
+  // 🔴 mutación: no seguirla al arrancar → el que lee la variable, o lanza un programa que no es Node, ve la real
+  assert.deepStrictEqual(correr('console.log(process.env.USERPROFILE);', { ...env, HOME: CASA_A }), [CASA_A]);
 });
 
 // 🔴 mutación: dejar fija la referencia (no mover SUITE_HOME_SEEN y SUITE_PROFILE_SEEN) → el segundo cambio no se sigue.
@@ -76,6 +78,11 @@ test('MismaCarpetaConOtroNombre_CuentaComoLaMisma — como el nombre corto de Wi
   const enlace = path.join(BASE, 'enlace');
   fs.symlinkSync(REAL, enlace, 'junction');
   assert.deepStrictEqual(correr(DICE, { ...env, HOME: CASA_A, USERPROFILE: enlace }), [CASA_A]);
+  // y la misma HOME escrita de otra forma no es un cambio
+  const distintas = enWindows('otro-nombre-distintas', { HOME: CASA_B });
+  const enlaceB = path.join(BASE, 'enlace b');
+  fs.symlinkSync(CASA_B, enlaceB, 'junction');
+  assert.deepStrictEqual(correr(DICE, { ...distintas.env, HOME: enlaceB }), [REAL]);
 });
 
 // 🔴 mutación: copiar HOME siempre que difiere de USERPROFILE → pisa la que puso la prueba, o la de una máquina que ya
@@ -127,9 +134,12 @@ test('CadaVezQueActua_LoAnota — programa, casa anterior y nueva, en un rengló
 
 // 🔴 mutación: que un corredor no muestre lo anotado → la lista se borra con la carpeta de la corrida y nadie la ve.
 test('LosCorredores_MuestranLoAnotado', () => {
-  for (const f of ['scripts/tests/portable-suites.test.sh', 'scripts/lib/quick-suite-run.js', 'skills/tycon-pipeline/scripts/lib/run-suites-json.js']) {
-    assert.match(fs.readFileSync(path.join(RAIZ, f), 'utf8'), /LAB\.casasSeguidas\(/, f);
-  }
+  // el de las portables se mide corriéndolo (RegistroDeLaCIDeWindows_LoTrae); en los otros dos, que lo pedido se imprima
+  const imprime = {
+    'scripts/lib/quick-suite-run.js': /for \(const renglon of LAB\.casasSeguidas\(.*\)\) logLine\(stateDir, renglon\);/,
+    'skills/tycon-pipeline/scripts/lib/run-suites-json.js': /for \(const renglon of .*LAB\.casasSeguidas\(.*\) console\.log\(renglon\);/,
+  };
+  for (const [f, forma] of Object.entries(imprime)) assert.match(fs.readFileSync(path.join(RAIZ, f), 'utf8'), forma, f);
 });
 
 // 🔴 mutación: imprimirlo sin sangría, sin «ℹ» o, en una roja, después de una línea vacía de su salida → queda en un registro que se borra con la
