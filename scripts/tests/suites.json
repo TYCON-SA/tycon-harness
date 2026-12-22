@@ -2428,6 +2428,12 @@
       "requiere": []
     },
     {
+      "__nota": "el freno de producción no confunde con una consulta la lista de archivos del camino corto del arnés (marker.js adhoc set), y las formas parecidas siguen frenadas; git nombra el archivo de la puerta sin frenar.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-file-list.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []

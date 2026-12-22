@@ -553,6 +553,40 @@ const LEEN_SIN_EJECUTAR = new Set(['echo', 'printf', 'cat', 'head', 'tail', 'gre
   'diff', 'shasum', 'md5', 'basename', 'dirname', 'realpath', 'readlink', 'cut', 'tr', 'which', 'type']);
 const PUERTA = '/opt/tycon/bin/tycon-prod-sql';
 const NOMBRE_PUERTA = 'tycon-prod-sql';
+// El camino corto del arnés recibe la lista de archivos que va a tocar, y esa lista puede nombrar el archivo de la
+// puerta: es un dato, no una llamada. Vale sólo así, entero: `node <el marker.js del arnés instalado> adhoc set …` como
+// el único comando de la línea (otro de antes, como un `export`, cambiaría lo que corre node), el programa escrito tal
+// cual, nada delante (ni variables, ni `env`, ni `sudo`), ninguna opción de node, el marker.js de la carpeta que el
+// arnés resuelve en esta máquina (no otro con el mismo nombre), sin un heredoc, y fuera de las comillas simples sólo
+// palabras literales: ni `$`, ni comillas dobles, ni escapes, ni comodines o paréntesis (en zsh un comodín con
+// calificador corre código).
+const HARNESS_MARKER = ['skills', 'tycon-pipeline', 'scripts', 'marker.js'];
+const LITERAL_OUTSIDE_QUOTES = /^[\w./:@+, -]*$/;
+function outsideSingleQuotes(s) {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== "'") { out += s[i]; continue; }
+    const j = s.indexOf("'", i + 1);
+    if (j < 0) return null;
+    out += ' ';
+    i = j;
+  }
+  return out;
+}
+function isHarnessLaneList(todo, texto, crudos, t) {
+  if (String(texto).includes('__HEREDOC__') || crudos.length !== t.length) return false;
+  if (String(todo).trim() !== String(texto).trim()) return false;
+  const bare = outsideSingleQuotes(String(texto).trim());
+  if (bare === null || !LITERAL_OUTSIDE_QUOTES.test(bare)) return false;
+  if (t.length < 4 || desescapar(t[0]) !== 'node' || t[2] !== 'adhoc' || t[3] !== 'set') return false;
+  const fs = require('fs'); const path = require('path');
+  const given = t[1];
+  if (!path.isAbsolute(given)) return false;
+  let harness = null;
+  try { harness = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).harnessDir(process.env.HOME || require('os').homedir()); } catch (_) { return false; }
+  if (!harness) return false;
+  try { return fs.realpathSync(given) === fs.realpathSync(path.join(harness, ...HARNESS_MARKER)); } catch (_) { return false; }
+}
 // Lista BLANCA: ruta absoluta, nada antes ni después, la sentencia en UN argumento entre comillas
 // simples (o dobles sin $, ` ni \). Una lista negra de envoltorios no se puede completar: la Task 0
 // encontró cinco que esquivan la regla de preguntar (bash -c, sh -c, eval, ruta relativa, alias).
@@ -1196,6 +1230,8 @@ function decidir(entrada) {
     if (!t.length) return false;
     const prog = basename(t[0]);
     if (prog === NOMBRE_PUERTA || t[0] === PUERTA) return true;
+    // la lista de archivos del camino corto del arnés: la nombra como dato (arriba, isHarnessLaneList)
+    if ((texto.trimStart().match(PREFIJOS) || [''])[0] === '' && isHarnessLaneList(todo, texto, crudos, t)) return false;
     // un `for` que sólo le da el nombre a su variable, en un comando que sólo lee (arriba)
     if (cabezaDeFor(t) && soloLeenSinEjecutar(todo)) return false;
     return !lectorQueNoEjecuta(t, (texto.trimStart().match(PREFIJOS) || [''])[0]);
