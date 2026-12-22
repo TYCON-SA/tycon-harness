@@ -135,7 +135,8 @@ base() {
 }
 machine() { mkdir -p "$1/.claude"; printf '%s\n' "$2" > "$1/.claude/tycon.json"; }
 # harness_hooks <home> <árbol> → «EVENTO:ruta de su spec» de cada hook del arnés en settings.json, ordenado
-harness_hooks() { python3 - "$1/.claude/settings.json" "$2" "$1/.claude/agent-skills/skills" <<'PY' | LC_ALL=C sort -u
+# (en Windows python escribe cada renglón con «\r\n»: se saca el «\r», acá y en minimal_hooks, para comparar con printf)
+harness_hooks() { python3 - "$1/.claude/settings.json" "$2" "$1/.claude/agent-skills/skills" <<'PY' | tr -d '\r' | LC_ALL=C sort -u
 import json, os, re, sys
 try: s = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception: sys.exit(0)
@@ -158,7 +159,7 @@ minimal_hooks() { python3 -c "
 import json,sys
 for e in json.load(open(sys.argv[1], encoding='utf-8'))['effects']:
     # los opt-in de minimal que nacen prendidos cuentan (el freno de comandos, 2026-10-05); el de sesiones nace apagado
-    if e['kind']=='hook' and 'minimal' in e['profiles'] and not e['when'].startswith(('integration:','time:','platform:')) and e['when']!='optin:TYCON_SESSION_GUARD': print(e['id'])" "$EFFECTS" | LC_ALL=C sort -u; }
+    if e['kind']=='hook' and 'minimal' in e['profiles'] and not e['when'].startswith(('integration:','time:','platform:')) and e['when']!='optin:TYCON_SESSION_GUARD': print(e['id'])" "$EFFECTS" | tr -d '\r' | LC_ALL=C sort -u; }
 setting() { python3 -c "
 import json,sys
 s=json.load(open(sys.argv[1], encoding='utf-8')); k=sys.argv[2].split('.'); v=s
@@ -326,8 +327,18 @@ if corre T33; then
   H1="$T/t33/unset"; new_home "$H1"; base "$H1"; applier "$H1" "$TREE" "$T/t33/unset.out"
   H2="$FULL_APPLIED"; applied_full "$T/t33/full.out"
   # cada HOME tiene su ruta: se comparan con la HOME pasada a una marca
-  # (en Windows el aplicador la escribe como `C:\\…` o `C:/…`: cada ruta pasa a `C:/…` antes de cambiarla por la marca)
-  home_mark() { slash_text < "$2/.claude/settings.json" | sed -e "s#$(native_path "$2")#@HOME@#g" -e "s#$2#@HOME@#g" > "$1"; }
+  # (en Windows el aplicador la escribe como `C:\…` o `C:/…`: cada texto del JSON ya leído pasa sus rutas a `C:/…` antes
+  # de cambiar la HOME por la marca; sobre el texto crudo del archivo, un `\"` pegado a la ruta rompería el JSON)
+  home_mark() { node -e '
+const fs = require("fs");
+const [entra, sale, casa, raiz] = process.argv.slice(1);
+const { slashText, slashPath } = require(raiz + "/scripts/tests/lib/path-forms.js");
+const h = slashPath(casa).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const marca = new RegExp(h, process.platform === "win32" ? "gi" : "g");
+const cambiar = (v) => (typeof v === "string" ? slashText(v).replace(marca, "@HOME@")
+  : Array.isArray(v) ? v.map(cambiar) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cambiar(x)])) : v);
+fs.writeFileSync(sale, JSON.stringify(cambiar(JSON.parse(fs.readFileSync(entra, "utf8"))), null, 2) + "\n");
+' "$2/.claude/settings.json" "$1" "$2" "$RAIZ"; }
   home_mark "$T/t33/unset.json" "$H1"; home_mark "$T/t33/full.json" "$H2"
   node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t33/unset.json" "$T/t33/full.json" > "$T/t33/eq.out" 2>&1
   EQ=$?
@@ -765,7 +776,13 @@ fi
 # ══ La parte del programa (T35 a T37): harness.js de verdad, con el aplicador real ═════════════════════════════════════
 # shellcheck source=lib/harness-lab.sh
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"   # sólo por harness_lab_pty (la terminal de juguete)
-home_hash() { tree_list "$1" | shasum -a 256 | cut -d' ' -f1; }
+# home_hash guarda la lista de la foto anterior: home_changes dice qué cambió entre las dos últimas fotos, para que un
+# «nada escrito» en rojo nombre lo que apareció
+home_hash() {
+  [ -f "$T/home-list.txt" ] && mv "$T/home-list.txt" "$T/home-list-prev.txt"
+  tree_list "$1" > "$T/home-list.txt"; shasum -a 256 < "$T/home-list.txt" | cut -d' ' -f1
+}
+home_changes() { diff "$T/home-list-prev.txt" "$T/home-list.txt" 2>/dev/null | grep '^[<>]' | head -4 | tr '\n' ' '; }
 # ══ HASH · HomeHash_SeesAStrayFile: la foto ve lo que aparece en la carpeta de inicio ═════════════════════════════════
 # (python ya no escribe su caché durante la prueba; la foto no se achica para eso y tiene que seguir viendo lo demás)
 if corre HASH; then
@@ -828,7 +845,7 @@ if corre T35; then
   H="$T/t35/env"; new_home "$H"; base "$H"; ANTES="$(home_hash "$H")"; RUN_ENV+=(TYCON_INSTALL_PROFILE=full)
   harness "$T/t35/env.out" install --profile minimal --yes
   { [ "$RC" = 2 ] && grep -q 'TYCON_INSTALL_PROFILE' "$T/t35/env.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T35 la variable contradice a --profile: 2 nombrando la variable, nada escrito" \
-    || mal "T35 variable contra --profile: rc ${RC} · $(head -c 200 "$T/t35/env.out")"
+    || mal "T35 variable contra --profile: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -c 200 "$T/t35/env.out")"
   # --profile minimal --yes: la clave y el estado
   H="$T/t35/min"; new_home "$H"; base "$H"
   harness "$T/t35/min.out" install --profile minimal --yes
@@ -842,7 +859,7 @@ if corre T35; then
   H="$T/t35/unset"; new_home "$H"; base "$H"; ANTES="$(home_hash "$H")"
   harness "$T/t35/unset.out" install --yes
   { [ "$RC" = 2 ] && grep -q 'elegí el perfil' "$T/t35/unset.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T35 sin --profile y sin terminal: 2 pidiendo el perfil, nada escrito (tanda D)" \
-    || mal "T35 sin --profile: rc ${RC} · $(head -n 2 "$T/t35/unset.out" | tr '\n' ' ') · tycon.json $(machine_profile "$H")"
+    || mal "T35 sin --profile: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -n 2 "$T/t35/unset.out" | tr '\n' ' ') · tycon.json $(machine_profile "$H")"
   # con el perfil del equipo: full (perfil), sin tocar tycon.json, y una segunda corrida no pregunta (nada que escribir).
   # La copia pública no trae el perfil del equipo: ahí NO MEDIDO (en el repo interno, que falte sigue siendo rojo).
   if [ ! -f "$TEAM_PROFILE" ] && [ ! -f "$RAIZ/scripts/publishing/public-repos.json" ]; then
@@ -899,7 +916,7 @@ print(' '.join(str(r) for r in rs))" "$H/.claude/.tycon-pipeline/harness/backups
   harness "$T/t36/apply-dry.out" apply --dry-run
   { [ "$RC" = 0 ] && grep -q 'pasa de full a minimal' "$T/t36/apply-dry.out" && grep -q '^quita:' "$T/t36/apply-dry.out" && grep -q 'ajustes' "$T/t36/apply-dry.out" && grep -q 'hooks globales de git' "$T/t36/apply-dry.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } \
     && ok "T36 apply --dry-run con el perfil cambiado en el archivo: dice el cambio y lo que quita (ajustes y hooks de git), sin escribir" \
-    || mal "T36 apply --dry-run con el cambio pendiente: rc ${RC} · $(tr '\n' '|' < "$T/t36/apply-dry.out" | head -c 500)"
+    || mal "T36 apply --dry-run con el cambio pendiente: rc ${RC} · cambió en la casa: «$(home_changes)» · $(tr '\n' '|' < "$T/t36/apply-dry.out" | head -c 500)"
   harness "$T/t36/startup.out" startup
   { [ "$RC" = 0 ] && cmp -s <(harness_hooks "$H" "$TREE") <(minimal_hooks) && [ "$(state_profile "$H")" = "minimal|maquina" ]; } && ok "T36 el cambio por archivo lo aplica el próximo startup" \
     || mal "T36 startup tras cambiar el archivo: rc ${RC} · $(harness_hooks "$H" "$TREE" | wc -l | tr -d ' ') hooks · estado $(state_profile "$H")"
@@ -912,7 +929,7 @@ print(' '.join(str(r) for r in rs))" "$H/.claude/.tycon-pipeline/harness/backups
   harness "$T/t36/oo2.out" install --profile minimal --yes
   { [ "$RC" = 0 ] && [ "${N_CMD:-0}" -gt 0 ] && [ "$(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ')" = "$N_CMD" ] && [ -z "$(setting "$H" cleanupPeriodDays)" ]; } \
     && ok "T36 con los comandos apagados a mano, pasar a minimal no los borra (y sí quita lo de full)" \
-    || mal "T36 opt-out en el cambio: rc ${RC} · comandos ${N_CMD} → $(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ') · cleanupPeriodDays «$(setting "$H" cleanupPeriodDays)»"
+    || mal "T36 opt-out en el cambio: rc ${RC} · comandos ${N_CMD} → $(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ') · cleanupPeriodDays «$(setting "$H" cleanupPeriodDays)» · $(tail -n 3 "$T/t36/oo2.out" | tr '\n' ' ')"
   # una integración prendida trae lo suyo también en minimal
   H="$T/t36/engram"; new_home "$H"; base "$H"; RUN_ENV+=(TYCON_ENGRAM=1)
   harness "$T/t36/engram.out" install --profile minimal --yes
@@ -925,18 +942,18 @@ if corre T37; then
   echo "T37 · Profile_Invalid_OptionFileEnv_Exit2NothingWritten"
   H="$T/t37/opt"; new_home "$H"; base "$H"; ANTES="$(home_hash "$H")"
   harness "$T/t37/opt.out" install --profile medio --yes
-  { [ "$RC" = 2 ] && grep -q 'perfil «medio»: tiene que ser minimal o full' "$T/t37/opt.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 --profile medio: 2 con los dos válidos, nada escrito" || mal "T37 --profile medio: rc ${RC} · $(head -c 200 "$T/t37/opt.out")"
+  { [ "$RC" = 2 ] && grep -q 'perfil «medio»: tiene que ser minimal o full' "$T/t37/opt.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 --profile medio: 2 con los dos válidos, nada escrito" || mal "T37 --profile medio: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -c 200 "$T/t37/opt.out")"
   # `--profile` con `--from-existing` (esa corrida no aplica nada): 2, no se ignora en silencio
   harness "$T/t37/fe.out" install --from-existing --profile minimal
   { [ "$RC" = 2 ] && grep -q -- '--profile no va con --from-existing' "$T/t37/fe.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 --profile con --from-existing: 2, nada escrito" \
-    || mal "T37 --profile con --from-existing: rc ${RC} · $(head -c 200 "$T/t37/fe.out")"
+    || mal "T37 --profile con --from-existing: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -c 200 "$T/t37/fe.out")"
   H="$T/t37/file"; new_home "$H"; machine "$H" '{ "install": { "profile": "medio" } }'; base "$H"; ANTES="$(home_hash "$H")"
   harness "$T/t37/file.out" install --yes
   { [ "$RC" = 2 ] && grep -q 'tycon.json' "$T/t37/file.out" && grep -q 'install.profile' "$T/t37/file.out" && grep -q 'minimal, full' "$T/t37/file.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } \
-    && ok "T37 el valor inválido en el archivo: 2 con archivo, clave y motivo, nada escrito" || mal "T37 archivo inválido: rc ${RC} · $(head -c 300 "$T/t37/file.out")"
+    && ok "T37 el valor inválido en el archivo: 2 con archivo, clave y motivo, nada escrito" || mal "T37 archivo inválido: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -c 300 "$T/t37/file.out")"
   H="$T/t37/env"; new_home "$H"; base "$H"; RUN_ENV+=(TYCON_INSTALL_PROFILE=medio); ANTES="$(home_hash "$H")"
   harness "$T/t37/env.out" install --yes
-  { [ "$RC" = 2 ] && grep -q 'TYCON_INSTALL_PROFILE' "$T/t37/env.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 la variable inválida: 2 nombrándola, nada escrito" || mal "T37 variable inválida: rc ${RC} · $(head -c 200 "$T/t37/env.out")"
+  { [ "$RC" = 2 ] && grep -q 'TYCON_INSTALL_PROFILE' "$T/t37/env.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 la variable inválida: 2 nombrándola, nada escrito" || mal "T37 variable inválida: rc ${RC} · cambió en la casa: «$(home_changes)» · $(head -c 200 "$T/t37/env.out")"
   # startup con la configuración rota: sale 0 con su aviso
   H="$FULL_INSTALLED"; installed_full "$T/t37/s1.out"
   machine "$H" '{ "install": { "profile": "medio" } }'
