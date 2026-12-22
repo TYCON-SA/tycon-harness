@@ -355,8 +355,11 @@ function isTycon(command, tcg, skills, formas = []) {
   if (c.includes(tcg) || c.includes(skills) || c.includes(`/${SH_RUNNER}`) || c.includes(String(tcg).replace(/\\/g, '/')) || c.includes(String(skills).replace(/\\/g, '/')) || formas.some((re) => re.test(c))) return true;
   // Un hook que apunta a scripts de una copia temporal tampoco es configuración del dev, aunque el
   // arnés ya no lo tenga: lo dejó un despliegue desde una copia.
-  const ruta = (c.match(/(\/\S*\/(?:scripts|skills)\/\S+)/) || [])[1];
-  return Boolean(ruta) && enCarpetaTemporal(ruta);
+  // En Windows la ruta empieza en la unidad (`C:`), con `/` o `\` y entre comillas si tiene espacios. Se resuelve desde
+  // la raíz: en Mac y Linux una ruta con unidad colgaría de la carpeta actual, que puede ser temporal.
+  const deWindows = c.match(/(?:^|\s)(?:"([A-Za-z]:[\\/][^"]*[\\/](?:scripts|skills)[\\/][^"]+)"|([A-Za-z]:[\\/]\S*[\\/](?:scripts|skills)[\\/]\S+))/);
+  const ruta = deWindows ? (deWindows[1] || deWindows[2]).replace(/\\/g, '/') : (c.match(/(\/\S*\/(?:scripts|skills)\/\S+)/) || [])[1];
+  return Boolean(ruta) && enCarpetaTemporal(path.resolve('/', ruta));
 }
 
 /**
@@ -367,11 +370,13 @@ function isTycon(command, tcg, skills, formas = []) {
 function enCarpetaTemporal(p) {
   // Una ruta que todavía no existe se resuelve por su antepasado más cercano que sí: en macOS las
   // carpetas temporales viven detrás de un enlace (/var → /private/var), y sin esto un destino
-  // nuevo parecería no temporal.
+  // nuevo parecería no temporal. En Windows la da el sistema, con las mayúsculas del disco y el nombre largo: la carpeta
+  // temporal suele venir con el corto (`NOMBRE~1`).
+  const enDisco = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
   const real = (x) => {
     let actual = path.resolve(x), resto = [];
     for (;;) {
-      try { return path.join(fs.realpathSync(actual), ...resto.reverse()); } catch (_) { /* sube */ }
+      try { return path.join(enDisco(actual), ...resto.reverse()); } catch (_) { /* sube */ }
       const padre = path.dirname(actual);
       if (padre === actual) return path.resolve(x);
       resto.push(path.basename(actual)); actual = padre;
