@@ -24,8 +24,9 @@ BASE="$(mktemp -d "${TMPDIR:-/tmp}/tycon-harness-bootstrap.XXXXXX")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-bootstrap || exit 1
 trap 'rm -rf "$BASE"' EXIT
 FALLAS=0
-ok() { echo "✅ harness-bootstrap: $1"; }
-bad() { echo "❌ harness-bootstrap: $1"; FALLAS=$((FALLAS + 1)); }
+SONDA_LOG=""; SONDA_T0=$SECONDS
+ok() { echo "✅ harness-bootstrap: $1"; case "$1" in *ps1*) SONDA_LOG="$SONDA_LOG ¦¦ OK@$((SECONDS - SONDA_T0)) ${1:0:110}" ;; esac; }
+bad() { echo "❌ harness-bootstrap: $1"; FALLAS=$((FALLAS + 1)); SONDA_LOG="$SONDA_LOG ¦¦ MAL@$((SECONDS - SONDA_T0)) ${1:0:420}"; }
 
 SRC="$RAIZ/scripts/setup/harness"
 FIXTURE="$RAIZ/scripts/tests/fixtures/startup-lines.json"
@@ -41,6 +42,10 @@ bash -n "$SRC/bootstrap-fallback.sh" 2>/dev/null && ok "bootstrap-fallback.sh: s
 for needle in "pull --ff-only --autostash" "agent-skills" "install-tycon-hooks.ps1" "startup.log" "notice"; do
   grep -q -- "$needle" "$SRC/bootstrap-fallback.ps1" && ok "bootstrap-fallback.ps1 (por lectura): trae «${needle}»" || bad "bootstrap-fallback.ps1 no trae «${needle}»"
 done
+# node y git, por la ruta que da Find-Program: por el nombre pelado, PowerShell encuentra también un guion sin extensión, y en
+# Windows eso abre una ventana y deja el arranque esperando (T14d lo mide por ejecución)
+BARE="$(grep -nE '^[^#]*& *(node|git)( |$)|^[^#]*& *\$[A-Za-z]+ --version' "$SRC/bootstrap-fallback.ps1" | head -2)"
+[ -z "$BARE" ] && ok "bootstrap-fallback.ps1 (por lectura): node y git, siempre por la ruta de Find-Program" || bad "bootstrap-fallback.ps1 corre node o git sin pasar por Find-Program o Get-NodeVersion: $BARE"
 if grep -nE '/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+' "$SRC/bootstrap.js" "$SRC/bootstrap-fallback.sh" "$SRC/bootstrap-fallback.ps1" >/dev/null; then bad "una ruta de usuario fija en la copia fija (los nombres reales los frena new-names.js en el pre-commit)"; else ok "la copia fija no trae rutas de usuario fijas"; fi
 
 # ─── el laboratorio ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -87,6 +92,14 @@ head_of() { harness_lab_git "$1" rev-parse HEAD; }
 remote_head() { harness_lab_git "$1" rev-parse HEAD; }
 run_line() { # corre la línea de arranque nueva tal como la corre el hook (bash -c) y devuelve su exit code
   bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"
+}
+# En Windows, PowerShell y Node corren un .exe y no un guion: cada juguete lleva al lado su lanzador (<guion>.exe), que corre
+# ese mismo guion. En Mac y Linux no hace nada
+WIN=""; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; esac
+win_shim() { [ -z "$WIN" ] || node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$@" || bad "sin el lanzador de Windows de: $*"; }
+run_ps1() { # run_ps1 <archivo de salida> [VAR=valor…]: el respaldo de PowerShell, con $LAB_BIN primero en el PATH; con PS1_CAP, un tope en segundos
+  local out="$1"; shift
+  env "$@" PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off ${PS1_CAP:+timeout "$PS1_CAP"} pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >"$out" 2>&1
 }
 applier_runs() { [ -f "$APPLIER_LOG" ] && grep -c '^run ' "$APPLIER_LOG" || echo 0; }
 log_lines() { [ -f "$HDIR/startup.log" ] && grep -c ' fallback: ' "$HDIR/startup.log" || echo 0; }   # las líneas del respaldo (bootstrap.js anota aparte su motivo)
@@ -185,78 +198,384 @@ grep -q "18.0.0" "$HDIR/startup.log" && ok "T14 · startup.log dice la versión 
 OWN_NODE_DIR="$LAB_HOME/.tycon/node/current/bin"; mkdir -p "$OWN_NODE_DIR"
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$OWN_NODE_DIR/node"; chmod +x "$OWN_NODE_DIR/node"
 harness_lab_fake_node 12.11.1
+OWN_PS1="$OWN_NODE_DIR/node"   # el que nombra el registro del .ps1: en Windows el Node propio es node\current\node.exe, sin bin\
+if [ -n "$WIN" ]; then
+  cp "$OWN_NODE_DIR/node" "$LAB_HOME/.tycon/node/current/node"; win_shim "$LAB_HOME/.tycon/node/current/node" "$LAB_BIN/node"
+  OWN_PS1='\.tycon\node\current\node.exe'
+fi
 for respaldo in sh ps1; do
   if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
   : > "$FAKE_LOG"; : > "$BASE/own-node.uses"; A0="$(applier_runs)"
   if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >"$BASE/line.out" 2>"$BASE/line.err"; rc=$?
-  else PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >"$BASE/line.out" 2>&1; rc=$?; fi
+  else run_ps1 "$BASE/line.out"; rc=$?; fi
+  OWN_SAID="$OWN_NODE_DIR/node"; [ "$respaldo" = ps1 ] && OWN_SAID="$OWN_PS1"
   [ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ -s "$BASE/own-node.uses" ] && ok "T14c · ($respaldo) con node v12 en el PATH, harness.js arrancó con el Node propio del arnés" \
     || bad "T14c · ($respaldo) con node v12 no arrancó con el Node propio (rc $rc, usos $(wc -l < "$BASE/own-node.uses" | tr -d ' ')): $(cat "$FAKE_LOG") $(cat "$BASE/line.out")"
   [ "$(applier_runs)" = "$A0" ] && ok "T14c · ($respaldo) …sin el trabajo del respaldo" || bad "T14c · ($respaldo) el respaldo corrió el aplicador igual"
-  tail -1 "$HDIR/startup.log" | grep -q "v12.11.1" && tail -1 "$HDIR/startup.log" | grep -q "$OWN_NODE_DIR/node" && ok "T14c · ($respaldo) startup.log dice con qué Node arrancó y por qué" || bad "T14c · ($respaldo) startup.log: $(tail -1 "$HDIR/startup.log")"
+  tail -1 "$HDIR/startup.log" | grep -q "v12.11.1" && tail -1 "$HDIR/startup.log" | grep -qF -- "$OWN_SAID" && ok "T14c · ($respaldo) startup.log dice con qué Node arrancó y por qué" || bad "T14c · ($respaldo) startup.log: $(tail -1 "$HDIR/startup.log")"
 done
 # sin el Node propio y con un nvm que tiene una de 22 o más instalada (no la de por defecto): arranca con ésa
 rm -rf "$LAB_HOME/.tycon"
 NVM22="$NVM_DIR/versions/node/v22.0.0/bin"; NVMW="$LAB/nvm-windows/v22.0.0"; mkdir -p "$NVM22" "$NVMW"
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$BASE/own-node.uses" "$(command -v node)" > "$NVM22/node"; chmod +x "$NVM22/node"
-cp "$NVM22/node" "$NVMW/node.exe"
+if [ -n "$WIN" ]; then cp "$NVM22/node" "$NVMW/node"; win_shim "$NVMW/node"; else cp "$NVM22/node" "$NVMW/node.exe"; fi
+for respaldo in sh ps1; do
+  if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
+  : > "$FAKE_LOG"; : > "$BASE/own-node.uses"
+  if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1
+  else run_ps1 /dev/null NVM_HOME="$LAB/nvm-windows"; fi
+  grep -q '^argv=startup ' "$FAKE_LOG" && [ -s "$BASE/own-node.uses" ] && ok "T14c · ($respaldo) sin el Node propio, arrancó con la 22 de nvm" || bad "T14c · ($respaldo) con la 22 de nvm no arrancó: $(tail -1 "$HDIR/startup.log")"
+done
+rm -rf "$NVM_DIR" "$LAB/nvm-windows"
+# el espejo: sin otro Node de 22 o más, la línea del respaldo dice qué hacer (y el respaldo hace su trabajo, como siempre)
+for respaldo in sh ps1; do
+  if [ "$respaldo" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T14c (ps1) por ejecución: no hay pwsh en esta máquina"; continue; fi
+  A0="$(applier_runs)"
+  if [ "$respaldo" = sh ]; then PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1
+  else run_ps1 /dev/null; fi
+  last="$(tail -1 "$HDIR/startup.log")"
+  grep -q "v12.11.1" <<<"$last" && grep -q "Node 22" <<<"$last" && grep -q "nvm install 22" <<<"$last" && grep -q "aplicador ok" <<<"$last" \
+    && ok "T14c · ($respaldo) sin otro Node, el respaldo corre y su línea dice qué instalar" || bad "T14c · ($respaldo) sin otro Node: $last (aplicador $(applier_runs) vs $A0)"
+done
 
-# ═══ SONDA 2 de T-2010 (rama de prueba, no se mergea): la prueba real hasta acá; ¿en qué renglón queda el respaldo? ═══════
-P="$BASE/probe"; mkdir -p "$P"
-W() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
-one() { tr -d '\r' | sed 's/$/ ¦¦/' | tr '\n' ' '; }
-# el respaldo de verdad, que anota el número de cada renglón de primer nivel y de cada programa que lanza
-cat > "$P/instrument.js" <<'JS'
-const fs = require('fs'), f = process.argv[2];
-const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/);
-const out = [];
-lines.forEach((l, i) => {
-  if (i === 38) out.push('function T([int]$n) { [IO.File]::AppendAllText($env:PROBE_TRACE, "$n@$([int]((Get-Date) - $T0).TotalSeconds) ") }', '$T0 = Get-Date');
-  if (i > 38 && (/^(\$[A-Za-z:]+ = |New-Item|if \(|foreach \(|try \{|Add-Content|exit 0)/.test(l) || /^\s+(& (git|node|pwsh|\$Better)\b|\$(There|Up|Here) = )/.test(l) || /^\s+try \{ \$v = /.test(l))) out.push(`T ${i + 1}`);
-  out.push(l);
-});
-fs.writeFileSync(f, out.join('\n'));
-JS
-node "$P/instrument.js" "$HDIR/bootstrap-fallback.ps1" || echo "❌ la sonda no pudo anotar el respaldo"
-cat > "$P/watch.ps1" <<'PS'
-param([int]$Root)
-$all = @(Get-CimInstance Win32_Process)
-function Tree([int]$Id, [int]$Depth) {
-  foreach ($c in @($all | Where-Object { $_.ParentProcessId -eq $Id -and $_.ProcessId -ne $Id })) {
-    $cl = [string]$c.CommandLine; if ($cl.Length -gt 220) { $cl = $cl.Substring(0, 220) }
-    "$('>' * $Depth)$($c.Name)#$($c.ProcessId) [$cl]"; Tree ([int]$c.ProcessId) ($Depth + 1)
-  }
-}
-$me = $all | Where-Object ProcessId -eq $Root
-"raiz=$($me.Name)#$Root"
-Tree $Root 1
-"esperas=" + (((Get-Process -Id $Root).Threads | Group-Object { "$($_.ThreadState)/$($_.WaitReason)" } | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ',')
-"ventanas=" + ((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)#$($_.Id):«$($_.MainWindowTitle)»" }) -join ' + ')
-"sueltos=" + (($all | Where-Object { $_.Name -match '^(OpenWith|node|git|pwsh|git-credential.*|rundll32|WerFault)' } | ForEach-Object { "$($_.Name)#$($_.ProcessId)<$($_.ParentProcessId)" }) -join ' ')
-PS
-NVMH="$LAB/nvm-windows"
-watch_run() { # watch_run <nombre> <tope s> <pid>: espera; si no vuelve, dice en qué quedó y lo corta
-  local name="$1" cap="$2" pid="$3" t0=$SECONDS state="terminó" win
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ $((SECONDS - t0)) -ge "$cap" ]; then
-      win="$(cat "/proc/$pid/winpid" 2>/dev/null)"; state="COLGADO winpid=$win $(pwsh -NoProfile -NonInteractive -File "$(W "$P/watch.ps1")" -Root "${win:-0}" </dev/null 2>&1 | one)"
-      taskkill //T //F //PID "$win" >/dev/null 2>&1; kill -9 "$pid" 2>/dev/null; break
-    fi
-    sleep 1
+# ═══ T14d · Windows: un «node» del PATH que no se puede correr no deja el arranque esperando ═════════════════════════════
+# (1) primero en el PATH, un guion sin extensión, y detrás el node de verdad. Por el nombre pelado, Windows abre la ventana
+#     «¿Con qué aplicación…?» y la llamada a veces vuelve y a veces no: por eso son tres vueltas. El respaldo usa el de atrás.
+# (2) un node.exe que no contesta nunca: a los 30 s se lo toma por ausente, y el respaldo hace su trabajo.
+# (3) un cambio de versión a medias (link-swap.json): el respaldo vuelve la unión `harness` a donde estaba, y la crea con node.
+#     Con el node que no contesta no la quita, porque no podría volver a crearla; con uno sano, la vuelve.
+# Cada vuelta con tope: si el defecto vuelve, la prueba sale en rojo y no se cuelga con él.
+if [ -n "$WIN" ] && command -v pwsh >/dev/null 2>&1; then
+  rm -f "$LAB_BIN/node.exe"
+  for vuelta in 1 2 3; do
+    A0="$(applier_runs)"; PS1_CAP=90 run_ps1 /dev/null; rc=$?; last="$(tail -1 "$HDIR/startup.log")"
+    [ "$rc" -eq 0 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node $(node --version)" <<<"$last" \
+      && ok "T14d · (ps1) con un node sin extensión primero en el PATH, el respaldo termina con el node de atrás (vuelta $vuelta)" \
+      || bad "T14d · (ps1) con un node sin extensión primero en el PATH (vuelta $vuelta): rc $rc (124 es colgado), $last"
   done
-  wait "$pid" 2>/dev/null
-  echo "SONDA2 $name :: $((SECONDS - t0)) s :: renglones: $(one < "$P/tr.txt" 2>/dev/null) :: $state :: log: $(tail -1 "$HDIR/startup.log" 2>/dev/null | cut -c1-200 | tr -d '\r')"
-}
-PROBE_TRACE="$(W "$P/tr.txt")"; export PROBE_TRACE
-echo "❌ SONDA2"
-if command -v pwsh >/dev/null 2>&1; then
-  F="$HDIR/bootstrap-fallback.ps1"
-  : > "$FAKE_LOG"; PATH="$LAB_BIN:$PATH" bash -c "$NEW_LINE" >/dev/null 2>&1   # la vuelta de shell que va antes
-  # 1: igual que la prueba · 2: sin nvm · 3: a un archivo · 4: sin entrada
-  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >/dev/null 2>&1 & watch_run "igual" 45 $!
-  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >/dev/null 2>&1 & watch_run "sin-nvm" 30 $!
-  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" <&0 >"$P/o.txt" 2>&1 & watch_run "a-archivo" 30 $!
-  : > "$P/tr.txt"; PATH="$LAB_BIN:$PATH" NVM_HOME="$NVMH" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$F" </dev/null >/dev/null 2>&1 & watch_run "sin-entrada" 30 $!
+  OWN_WIN="$(cygpath -w "$LAB_HOME/.tycon")"
+  node -e 'const fs=require("fs"),p=require("path"),own=process.argv[1],v=(n)=>p.join(own,"versions",n);
+    for (const n of ["1","2"]) fs.mkdirSync(v(n),{recursive:true});
+    fs.symlinkSync(v("2"),p.join(own,"harness"),"junction");
+    fs.writeFileSync(p.join(own,"link-swap.json"),JSON.stringify({kind:"swap",stage:"harness",harness_was:v("1"),previous_was:"",dest:v("2")}))' "$OWN_WIN" || bad "T14d · no pude armar el cambio de versión a medias"
+  link_now() { node -e 'const fs=require("fs"),p=require("path");let d="ninguno";try{d=p.basename(fs.realpathSync(p.join(process.argv[1],"harness")))}catch(_){}process.stdout.write(d+(fs.existsSync(p.join(process.argv[1],"link-swap.json"))?" con diario":" sin diario"))' "$OWN_WIN"; }
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$LAB_BIN/node"; win_shim "$LAB_BIN/node"
+  A0="$(applier_runs)"; t0=$SECONDS; PS1_CAP=120 run_ps1 /dev/null; rc=$?; dt=$((SECONDS - t0)); last="$(tail -1 "$HDIR/startup.log")"
+  [ "$rc" -eq 0 ] && [ "$dt" -ge 25 ] && [ "$(applier_runs)" = "$((A0 + 1))" ] && grep -q "node ausente" <<<"$last" \
+    && ok "T14d · (ps1) un node.exe que no contesta se toma por ausente a los 30 s, y el respaldo hace su trabajo" \
+    || bad "T14d · (ps1) un node.exe que no contesta: rc $rc (124 es colgado) en $dt s, $last"
+  now="$(link_now)"; [ "$now" = "2 con diario" ] && ok "T14d · (ps1) sin un node que conteste no quita la unión del cambio a medias, y el diario queda para el arranque siguiente" || bad "T14d · (ps1) sin un node que conteste, la unión quedó en: $now"
+  rm -f "$LAB_BIN/node.exe"
+  PS1_CAP=90 run_ps1 /dev/null; rc=$?; now="$(link_now)"
+  [ "$rc" -eq 0 ] && [ "$now" = "1 sin diario" ] && ok "T14d · (ps1) con un node sano, el respaldo vuelve la unión a la versión de antes" || bad "T14d · (ps1) con un node sano: rc $rc, la unión quedó en: $now"
+  rm -rf "$LAB_HOME/.tycon"
 fi
-echo "SONDA2 FIN"
-exit 1
+harness_lab_fake_node 18.0.0
+
+# ═══ T11 · estado developer con el árbol borrado → vuelve solo a managed sobre tree_before, re-apunta el enlace ══════
+GONE="$LAB/clones/developer-gone"
+mkdir -p "$GONE/scripts/setup"; rm "$LINK"; ln -s "$GONE" "$LINK"; rm -rf "$GONE"
+write_state developer "$GONE" "$LAB_TREE"
+: > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" >"$BASE/bs.out" 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -eq 0 ] && ok "T11 · developer con el árbol borrado: bootstrap.js sale 0 (arrancó por tree_before)" || bad "T11 · salió $rc: $(cat "$BASE/bs.err")"
+[ "$(state_field mode)" = "managed" ] && ok "T11 · el estado volvió a managed" || bad "T11 · mode=$(state_field mode)"
+[ "$(state_field tree)" = "$LAB_TREE" ] && ok "T11 · tree = tree_before" || bad "T11 · tree=$(state_field tree)"
+[ -z "$(state_field tree_before)" ] && ok "T11 · tree_before quedó vacío" || bad "T11 · tree_before=$(state_field tree_before)"
+# el lugar vuelve a tree_before; el nombre viejo colgado ya no se repara (queda como estaba y lo dice doctor)
+T11_PLACE="$LAB_HOME/.claude/$(node -p "require('$SRC/place.js').PLACE_NAME")"
+[ "$(cd -P "$T11_PLACE" 2>/dev/null && pwd -P)" = "$(cd -P "$LAB_TREE" && pwd -P)" ] && ok "T11 · el lugar apunta a tree_before" || bad "T11 · el lugar apunta a $(readlink "$T11_PLACE")"
+[ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$GONE" ] && ok "T11 · el nombre viejo colgado quedó como estaba" || bad "T11 · el nombre viejo colgado se tocó: $(readlink "$LINK")"
+rm "$LINK"; ln -s "$LAB_TREE" "$LINK"   # las pruebas de abajo arrancan por el nombre viejo, como antes
+grep -qi "developer\|desarrollador" <<<"$(state_field notice)" && ok "T11 · notice explica la vuelta a managed" || bad "T11 · notice: «$(state_field notice)»"
+grep -q '^argv=startup ' "$FAKE_LOG" && ok "T11 · y la sesión arrancó por harness.js de tree_before" || bad "T11 · harness.js no corrió tras la vuelta"
+[ ! -d "$HDIR/harness.lock" ] && ok "T11 · el candado quedó suelto" || bad "T11 · harness.lock quedó tomado"
+[ "$(state_field schema)" = "1" ] && ok "T11 · el resto del estado se conservó (schema)" || bad "T11 · el estado perdió campos"
+# otra sesión tiene el candado → no vuelve, sale ≠ 0 y el estado queda como estaba (lo hará la sesión siguiente)
+rm "$LINK"; ln -s "$GONE" "$LINK"; write_state developer "$GONE" "$LAB_TREE"
+# («otra sesión» es un proceso VIVO —esta misma prueba—; el de uno muerto se pisa, abajo)
+mkdir -p "$HDIR/harness.lock"; echo $$ > "$HDIR/harness.lock/pid"
+node "$HDIR/bootstrap.js" >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 0 ] && [ "$(state_field mode)" = "developer" ] && ok "T11 · con el candado tomado no vuelve: sale ≠ 0 y el estado no cambia" || bad "T11 · con el candado tomado: rc=$rc mode=$(state_field mode)"
+rm -rf "$HDIR/harness.lock"
+# T38 · el candado fresco de un proceso que YA NO EXISTE se pisa en el acto: vuelve a managed sin esperar 10 minutos
+DEAD_PID="$(node -e 'process.stdout.write(String(process.pid))')"
+mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\n' "$DEAD_PID" "$(node -e 'process.stdout.write(require("os").hostname())')" > "$HDIR/harness.lock/pid"
+node "$HDIR/bootstrap.js" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(state_field mode)" = "managed" ] && ok "T38 · candado de un proceso muerto: bootstrap.js lo pisa y vuelve a managed" || bad "T38 · candado de un proceso muerto: rc=$rc mode=$(state_field mode)"
+grep -q 'ya no existe' "$HDIR/startup.log" && ok "T38 · el registro dice que lo pisó" || bad "T38 · el registro no dice que pisó el candado"
+[ ! -d "$HDIR/harness.lock" ] && ok "T38 · y lo soltó al terminar" || bad "T38 · harness.lock quedó tomado"
+rm -rf "$HDIR/harness.lock"; rm "$LINK"; ln -s "$GONE" "$LINK"; write_state developer "$GONE" "$LAB_TREE"
+# sin tree_before no hay a dónde volver: sale ≠ 0 (la línea cae al respaldo)
+write_state developer "$GONE" null
+node "$HDIR/bootstrap.js" >/dev/null 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -ne 0 ] && [ "$(state_field mode)" = "developer" ] && ok "T11 · developer sin tree_before: sale ≠ 0 y no inventa un árbol" || bad "T11 · sin tree_before: rc=$rc mode=$(state_field mode)"
+rm "$LINK"; ln -s "$LAB_TREE" "$LINK"
+
+# ═══ Regresiones ════════════════════════════════════════════════════
+# REG-D8 · la vuelta sola a managed también corrige la fuente harness (sources[].dir): si no, update quedaría mirando el
+# clon borrado y la máquina no se actualizaría nunca más
+rm "$LINK"; ln -s "$GONE" "$LINK"; write_state developer "$GONE" "$LAB_TREE"
+node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.sources[0].dir=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(s))' "$STATE" "$GONE"
+node "$HDIR/bootstrap.js" >/dev/null 2>&1
+DIR_H="$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(s.sources[0].dir))' "$STATE")"
+[ "$DIR_H" = "$LAB_TREE" ] && ok "REG-D8 · la vuelta a managed apunta la fuente harness a tree_before" || bad "REG-D8 · sources[harness].dir quedó en $DIR_H"
+rm "$LINK"; ln -s "$LAB_TREE" "$LINK"
+# REG-W4 · el respaldo en shell NO toca el git del clon en modo developer (sólo corre el aplicador): el dev con
+# harness.js roto a medio editar no puede terminar con su HEAD movido ni su trabajo en un autostash
+DEVC="$LAB/clones/dev-propio"; harness_lab_git "$LAB/clones" clone -q "$LAB_REMOTE_TREE" "$DEVC" >/dev/null 2>&1
+printf 'a medio editar\n' >> "$DEVC/README.md"
+harness_lab_publish tree "una versión nueva que el respaldo NO debe traer en developer"
+rm "$LINK"; ln -s "$DEVC" "$LINK"; write_state developer "$DEVC" "$LAB_TREE"
+H_ANTES="$(head_of "$DEVC")"; N0="$(applier_runs)"
+bash "$HDIR/bootstrap-fallback.sh" >/dev/null 2>&1
+[ "$(head_of "$DEVC")" = "$H_ANTES" ] && grep -q 'a medio editar' "$DEVC/README.md" && [ -z "$(harness_lab_git "$DEVC" stash list)" ] && ok "REG-W4 · en developer el respaldo no hizo pull ni autostash" || bad "REG-W4 · el respaldo tocó el clon del dev (HEAD $(head_of "$DEVC") vs $H_ANTES; stash: $(harness_lab_git "$DEVC" stash list))"
+[ "$(applier_runs)" -gt "$N0" ] && ok "REG-W4 · …y sí corrió el aplicador" || bad "REG-W4 · el aplicador no corrió"
+rm "$LINK"; ln -s "$LAB_TREE" "$LINK"; write_state managed "$LAB_TREE" null
+
+# ═══ T24/T26 · rollback y uninstall corren el PROGRAMA de la copia fija ══════════════
+# La copia fija suma `program/harness.js` y `program/harness/*.js` (la última versión que pasó la salud): `bootstrap.js
+# rollback|uninstall` corre ESA, no la del árbol —que puede estar rota, o no estar—; `startup` sigue corriendo la del árbol.
+fake_program() { # el harness.js FALSO de la copia fija: anota «program argv=…» y sale 0
+  mkdir -p "$HDIR/program/harness"
+  printf '%s\n' "'use strict';" "// harness.js FALSO de la copia fija (harness-bootstrap.test.sh)" \
+    "require('fs').appendFileSync(require('path').join(require('os').homedir(), '.claude', '.tycon-pipeline', 'fake-harness.log'), 'program argv=' + process.argv.slice(2).join(' ') + '\n');" \
+    "process.exit(0);" > "$HDIR/program/harness.js"
+}
+publish_harness syntax "un harness.js del árbol roto (rollback y uninstall no lo necesitan)"; pull_tree
+fake_program; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" rollback --list >/dev/null 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^program argv=rollback --list$' "$FAKE_LOG" && ok "T24 · bootstrap.js rollback corre el harness.js de la copia fija con el del árbol roto" \
+  || bad "T24 · bootstrap.js rollback no corrió la copia fija (rc=$rc): $(cat "$FAKE_LOG") $(cat "$BASE/bs.err")"
+: > "$FAKE_LOG"
+rm "$LINK"
+node "$HDIR/bootstrap.js" uninstall --dry-run >/dev/null 2>"$BASE/bs.err"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^program argv=uninstall --dry-run$' "$FAKE_LOG" && ok "T26 · sin enlace ni árbol, bootstrap.js uninstall corre la copia fija" \
+  || bad "T26 · bootstrap.js uninstall sin árbol no corrió la copia fija (rc=$rc): $(cat "$FAKE_LOG") $(cat "$BASE/bs.err")"
+ln -s "$LAB_TREE" "$LINK"
+publish_harness 0 "el árbol sano otra vez"; pull_tree; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" >/dev/null 2>&1
+grep -q '^argv=startup ' "$FAKE_LOG" && ! grep -q '^program ' "$FAKE_LOG" && ok "T24 · startup sigue corriendo el harness.js del árbol (no la copia fija)" \
+  || bad "T24 · startup no corrió el árbol: $(cat "$FAKE_LOG")"
+rm -rf "$HDIR/program"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" rollback --list >/dev/null 2>&1
+grep -q '^argv=rollback --list ' "$FAKE_LOG" && ok "T24 · sin programa en la copia fija, rollback cae al harness.js del árbol" \
+  || bad "T24 · sin programa en la copia fija, rollback no corrió el árbol: $(cat "$FAKE_LOG")"
+
+# ═══ T35 · la guarda del respaldo: nunca avanza a una punta que no trae las skills ═══════════════
+# El respaldo hace `git pull` por su cuenta. Si `main` vuelve a un árbol sin las skills (anterior a juntar los dos repos), el clon del
+# que salen las skills (~/.claude/agent-skills: un clon aparte, re-apuntado o no, o el único árbol) se quedaría sin ellas:
+# el respaldo mira lo traído ANTES de su pull y, si no trae skills/tycon-pipeline, no mueve NINGUNO de los dos clones.
+GUARDA="la versión nueva no trae las skills: no se aplica"
+for needle in "ls-tree -d --name-only" "skills/tycon-pipeline" "$GUARDA" "no pude mirar" "fetch --quiet"; do
+  grep -q -- "$needle" "$SRC/bootstrap-fallback.ps1" && ok "T35 · bootstrap-fallback.ps1 (por lectura): la guarda trae «${needle}»" || bad "T35 · bootstrap-fallback.ps1 no trae «${needle}»"
+done
+publish_harness 0 "el árbol sano, para la guarda"; pull_tree; write_state managed "$LAB_TREE" null
+harness_lab_git "$LAB_AUTHOR_SKILLS" pull -q --ff-only origin main >/dev/null 2>&1
+harness_lab_git "$LAB_AUTHOR_SKILLS" rm -r -q skills >/dev/null 2>&1 && harness_lab_git "$LAB_AUTHOR_SKILLS" commit -q -m "retorno: una punta sin skills/" >/dev/null 2>&1 \
+  && harness_lab_git "$LAB_AUTHOR_SKILLS" push -q origin main >/dev/null 2>&1 || bad "T35 · no pude publicar la punta sin skills"
+harness_lab_publish tree "una versión del arnés que tampoco se trae mientras la guarda frene"
+T_ANTES="$(head_of "$LAB_TREE")"; S_ANTES="$(head_of "$LAB_SKILLS")"; A0="$(applier_runs)"
+[ "$T_ANTES" != "$(remote_head "$LAB_REMOTE_TREE")" ] && [ "$S_ANTES" != "$(remote_head "$LAB_REMOTE_SKILLS")" ] || bad "T35 · precondición: no hay nada nuevo que traer"
+bash "$HDIR/bootstrap-fallback.sh" >"$BASE/guard.out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ -z "$(cat "$BASE/guard.out")" ] && ok "T35 · con una punta sin skills el respaldo sale 0 y callado" || bad "T35 · el respaldo salió $rc o habló: $(cat "$BASE/guard.out")"
+[ "$(head_of "$LAB_SKILLS")" = "$S_ANTES" ] && [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] && ok "T35 · el clon de las skills NO avanzó a la punta sin skills, y las skills siguen" || bad "T35 · el clon de las skills avanzó (o se quedó sin skills): $(head_of "$LAB_SKILLS") vs $S_ANTES"
+[ "$(head_of "$LAB_TREE")" = "$T_ANTES" ] && ok "T35 · …y el clon del arnés tampoco se movió (ninguna fuente se mueve)" || bad "T35 · el arnés avanzó solo: $(head_of "$LAB_TREE") vs $T_ANTES"
+[ "$(applier_runs)" = "$((A0 + 1))" ] && ok "T35 · el aplicador corrió igual, con lo que hay" || bad "T35 · el aplicador no corrió"
+grep -q "$GUARDA" <<<"$(tail -1 "$HDIR/startup.log")" && grep -q "$GUARDA" <<<"$(state_field notice)" && ok "T35 · startup.log y el aviso lo dicen" || bad "T35 · no lo dice: $(tail -1 "$HDIR/startup.log") · aviso «$(state_field notice)»"
+# espejo: una punta que SÍ trae las skills se trae, y el arnés con ella
+mkdir -p "$LAB_AUTHOR_SKILLS/skills/tycon-pipeline"; printf '# la skill, de vuelta\n' > "$LAB_AUTHOR_SKILLS/skills/tycon-pipeline/SKILL.md"
+harness_lab_git "$LAB_AUTHOR_SKILLS" add -A >/dev/null && harness_lab_git "$LAB_AUTHOR_SKILLS" commit -q -m "las skills, de vuelta" >/dev/null && harness_lab_git "$LAB_AUTHOR_SKILLS" push -q origin main >/dev/null 2>&1
+bash "$HDIR/bootstrap-fallback.sh" >/dev/null 2>&1
+[ "$(head_of "$LAB_SKILLS")" = "$(remote_head "$LAB_REMOTE_SKILLS")" ] && [ "$(head_of "$LAB_TREE")" = "$(remote_head "$LAB_REMOTE_TREE")" ] \
+  && ok "T35 · espejo: con una punta que trae las skills el respaldo avanza los dos clones" || bad "T35 · espejo: los clones no avanzaron"
+[ "$(fixed_hash)" = "$H0" ] && ok "T35 · la copia fija sigue igual" || bad "T35 · la copia fija cambió"
+
+# ─── T35 · «no pude mirar» no es «no trae las skills» ─────────────
+# Preguntar con `git cat-file -e <commit>:skills/tycon-pipeline` contesta lo mismo (≠ 0) si el árbol no
+# trae la carpeta que si git no pudo leerlo (un objeto que falta, un candado, un tiempo agotado). Con el árbol de HEAD sin
+# leer, el respaldo entendería «de este clon no salen las skills» y haría el pull: a una punta sin skills. Con el de lo
+# traído sin leer frenaría —bien—, pero diciendo «no trae las skills», que no es cierto. Por eso son tres respuestas: trae ·
+# no trae · no pude mirar; con «no pude mirar» no se mueve NINGÚN clon y la línea lo dice con su causa.
+# Cómo se mide: un `git` de laboratorio delante del PATH que falla (128) sólo cuando le preguntan por el árbol de UN
+# commit (LAB_GIT_BLIND); todo lo demás va al git de verdad. Los dos respaldos por EJECUCIÓN: el .sh, y el .ps1 con pwsh
+# si hay (en el laboratorio el árbol no trae install-tycon-hooks.ps1: el .ps1 sólo tiene el clon de las skills para mover).
+REAL_GIT="$(command -v git)"; mkdir -p "$BASE/blind-bin"
+cat > "$BASE/blind-bin/git" <<EOF
+#!/bin/sh
+# git de laboratorio (harness-bootstrap.test.sh): «no puedo leer el árbol» de \$LAB_GIT_BLIND; lo demás, al git de verdad
+if [ -n "\${LAB_GIT_BLIND:-}" ]; then
+  case " \$* " in
+    *" ls-tree "*"\$LAB_GIT_BLIND^{tree}"*|*" cat-file "*"\$LAB_GIT_BLIND:"*) echo "fatal: unable to read tree (laboratorio)" >&2; exit 128 ;;
+  esac
+fi
+# LAB_GIT_UPSTREAM_FAIL=1: «¿a qué commit avanzaría?» (rev-parse de @{upstream}) no contesta: ni «no hay rama» (1) ni un sha
+if [ "\${LAB_GIT_UPSTREAM_FAIL:-}" = 1 ]; then
+  case " \$* " in *" rev-parse "*"@{upstream}"*) echo "fatal: no pude leer la rama de la que traer (laboratorio)" >&2; exit 128 ;; esac
+fi
+# LAB_GIT_NET_WITNESS=<archivo>: anota con qué ambiente se sale a la red (story 8.23, tanda L: nunca un login invisible)
+if [ -n "\${LAB_GIT_NET_WITNESS:-}" ]; then
+  case " \$* " in *" fetch "*|*" pull "*) printf 'GCM_INTERACTIVE=%s GIT_TERMINAL_PROMPT=%s\n' "\${GCM_INTERACTIVE:-}" "\${GIT_TERMINAL_PROMPT:-}" >> "\$LAB_GIT_NET_WITNESS" ;; esac
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$BASE/blind-bin/git"; win_shim "$BASE/blind-bin/git"
+run_fallback() { # run_fallback sh|ps1 [VAR=valor…]: el respaldo de la copia fija, con el git de laboratorio delante del PATH
+  local impl="$1"; shift
+  [ -n "${LAB_HOME:-}" ] && [ "$HOME" = "$LAB_HOME" ] || { bad "T35 · la HOME no es la de juguete (${HOME}): no corro el respaldo"; return 1; }
+  if [ "$impl" = ps1 ]; then
+    env "$@" PATH="$BASE/blind-bin:$PATH" TYCON_NO_AUTOINSTALL=1 XDG_CACHE_HOME="$BASE/xdg/cache" XDG_DATA_HOME="$BASE/xdg/data" XDG_CONFIG_HOME="$BASE/xdg/config" \
+      POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off pwsh -NoProfile -NonInteractive -File "$HDIR/bootstrap-fallback.ps1" >/dev/null 2>&1
+  else
+    env "$@" PATH="$BASE/blind-bin:$PATH" bash "$HDIR/bootstrap-fallback.sh" >/dev/null 2>&1
+  fi
+}
+skills_tip_without() { # una punta del repo de las skills SIN skills/
+  harness_lab_git "$LAB_AUTHOR_SKILLS" pull -q --ff-only origin main >/dev/null 2>&1
+  harness_lab_git "$LAB_AUTHOR_SKILLS" rm -r -q skills >/dev/null 2>&1 && harness_lab_git "$LAB_AUTHOR_SKILLS" commit -q -m "retorno: una punta sin skills/ ($1)" >/dev/null 2>&1 \
+    && harness_lab_git "$LAB_AUTHOR_SKILLS" push -q origin main >/dev/null 2>&1
+}
+skills_tip_with() { # una punta del repo de las skills que SÍ las trae
+  mkdir -p "$LAB_AUTHOR_SKILLS/skills/tycon-pipeline" && printf '# la skill, de vuelta (%s)\n' "$1" > "$LAB_AUTHOR_SKILLS/skills/tycon-pipeline/SKILL.md" \
+    && harness_lab_git "$LAB_AUTHOR_SKILLS" add -A >/dev/null && harness_lab_git "$LAB_AUTHOR_SKILLS" commit -q -m "las skills, de vuelta ($1)" >/dev/null \
+    && harness_lab_git "$LAB_AUTHOR_SKILLS" push -q origin main >/dev/null 2>&1
+}
+last_line() { tail -1 "$HDIR/startup.log" 2>/dev/null; }
+for impl in sh ps1; do
+  if [ "$impl" = ps1 ] && ! command -v pwsh >/dev/null 2>&1; then echo "⏭ harness-bootstrap: NO MEDIDO — T35 «no pude mirar» en bootstrap-fallback.ps1 por ejecución: no hay pwsh en esta máquina"; continue; fi
+  F="bootstrap-fallback.$impl"
+  # los dos clones al día; después, una punta SIN skills y una versión nueva del arnés
+  harness_lab_git "$LAB_SKILLS" pull -q --ff-only origin main >/dev/null 2>&1; pull_tree
+  skills_tip_without "$impl" || bad "T35 · $F: no pude publicar la punta sin skills"
+  harness_lab_publish tree "una versión del arnés que no se trae si no se pudo mirar ($impl)"
+  S_ANTES="$(head_of "$LAB_SKILLS")"; T_ANTES="$(head_of "$LAB_TREE")"
+  [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] && [ "$S_ANTES" != "$(remote_head "$LAB_REMOTE_SKILLS")" ] || bad "T35 · $F: precondición — el clon de las skills tiene que traerlas y estar atrás de lo publicado"
+  # (1) el árbol de HEAD no se puede leer: no se sabe si de este clon salen las skills → no se mueve nada
+  run_fallback "$impl" LAB_GIT_BLIND=HEAD; rc=$?
+  [ "$rc" -eq 0 ] && [ "$(head_of "$LAB_SKILLS")" = "$S_ANTES" ] && [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] && [ "$(head_of "$LAB_TREE")" = "$T_ANTES" ] \
+    && ok "T35 · $F: sin poder leer el árbol de HEAD no avanza el clon de las skills (ni el del arnés), y las skills siguen" \
+    || bad "T35 · $F: sin poder leer el árbol de HEAD (rc $rc) el clon de las skills quedó en $(head_of "$LAB_SKILLS") (estaba en ${S_ANTES}); skills/: $([ -d "$LAB_SKILLS/skills/tycon-pipeline" ] && echo siguen || echo SE FUERON)"
+  case "$(last_line)" in *"no pude mirar"*"HEAD"*) SAID=1 ;; *) SAID=0 ;; esac
+  [ "$SAID" = 1 ] && ! grep -q "$GUARDA" <<<"$(last_line)" && ok "T35 · $F: …y startup.log lo dice con su causa (no pudo mirar el árbol de HEAD), sin decir «no trae las skills»" \
+    || bad "T35 · $F: sin poder leer HEAD la línea fue: $(last_line)"
+  harness_lab_git "$LAB_SKILLS" reset -q --hard "$S_ANTES" >/dev/null 2>&1   # si avanzó (el rojo de antes), vuelve para lo que sigue
+  # (2) lo publicado SÍ trae las skills, pero su árbol no se puede leer: tampoco se mueve, y no se dice «no las trae»
+  skills_tip_with "$impl" || bad "T35 · $F: no pude publicar la punta con skills"
+  TIP="$(remote_head "$LAB_REMOTE_SKILLS")"
+  run_fallback "$impl" "LAB_GIT_BLIND=$TIP"; rc=$?
+  case "$(last_line)" in *"no pude mirar"*) SAID=1 ;; *) SAID=0 ;; esac
+  [ "$rc" -eq 0 ] && [ "$(head_of "$LAB_SKILLS")" = "$S_ANTES" ] && [ "$(head_of "$LAB_TREE")" = "$T_ANTES" ] && [ "$SAID" = 1 ] && ! grep -q "$GUARDA" <<<"$(last_line)" \
+    && ok "T35 · $F: sin poder leer el árbol de lo traído no se mueve ningún clon, y dice que no pudo mirar (no que «no trae las skills»)" \
+    || bad "T35 · $F: sin poder leer lo traído (rc $rc): skills $(head_of "$LAB_SKILLS") vs ${S_ANTES} — $(last_line)"
+  [ "$impl" = sh ] && { grep -q 'no pude mirar' <<<"$(state_field notice)" && ok "T35 · $F: …y el aviso del estado también lo dice" || bad "T35 · $F: el aviso del estado no lo dice: «$(state_field notice)»"; }
+  # (3) la tercera puerta: git no contesta a qué commit avanzaría el clon (ni «no
+  #     hay rama de la que traer», que sale 1 y callado, ni un sha). Tampoco se mueve ningún clon, y se dice
+  run_fallback "$impl" LAB_GIT_UPSTREAM_FAIL=1; rc=$?
+  case "$(last_line)" in *"no pude mirar a qué versión avanzaría"*) SAID=1 ;; *) SAID=0 ;; esac
+  [ "$rc" -eq 0 ] && [ "$(head_of "$LAB_SKILLS")" = "$S_ANTES" ] && [ "$(head_of "$LAB_TREE")" = "$T_ANTES" ] && [ "$SAID" = 1 ] && ! grep -q "$GUARDA" <<<"$(last_line)" \
+    && ok "T35 · $F: sin poder mirar a qué versión avanzaría no se mueve ningún clon, y dice que no pudo mirar" \
+    || bad "T35 · $F: sin poder mirar a qué versión avanzaría (rc $rc): skills $(head_of "$LAB_SKILLS") vs ${S_ANTES}, arnés $(head_of "$LAB_TREE") vs ${T_ANTES} — $(last_line)"
+  # (espejo) el mismo git, ya pudiendo leer: lo traído trae las skills → avanza
+  : > "$BASE/net-$impl.log"
+  run_fallback "$impl" "LAB_GIT_NET_WITNESS=$BASE/net-$impl.log"; rc=$?
+  [ "$rc" -eq 0 ] && [ "$(head_of "$LAB_SKILLS")" = "$TIP" ] && ok "T35 · $F: espejo — pudiendo mirar, y con las skills en lo traído, avanza" \
+    || bad "T35 · $F: espejo — no avanzó (rc $rc): $(head_of "$LAB_SKILLS") vs ${TIP} — $(last_line)"
+  # T39: el respaldo sale a la red sin poder abrir un login (ni la terminal ni el gestor)
+  if [ -s "$BASE/net-$impl.log" ] && ! grep -v -q '^GCM_INTERACTIVE=never GIT_TERMINAL_PROMPT=0$' "$BASE/net-$impl.log"; then ok "T39 · $F: sus $(wc -l < "$BASE/net-$impl.log" | tr -d ' ') salidas a la red corren con GCM_INTERACTIVE=never y GIT_TERMINAL_PROMPT=0"
+  else bad "T39 · $F: una salida a la red pudo preguntar: $(sort -u "$BASE/net-$impl.log" 2>/dev/null | head -3)"; fi
+done
+[ "$(fixed_hash)" = "$H0" ] && ok "T35 · la copia fija sigue igual después de las ejecuciones sin poder mirar" || bad "T35 · la copia fija cambió"
+
+# la máquina de UN SOLO árbol (~/.claude/agent-skills es un enlace al clon del arnés): el árbol no avanza a la punta sin skills
+harness_lab_single_tree "$BASE/lab-single" >/dev/null || bad "T35 · no pude armar la máquina de un solo árbol"
+PIPE="$LAB_HOME/.claude/.tycon-pipeline"; HDIR="$PIPE/harness"; STATE="$PIPE/harness-state.json"; APPLIER_LOG="$PIPE/lab-applier.log"
+install_fixed_copy; write_state managed "$LAB_TREE" null
+harness_lab_publish_without_skills || bad "T35 · no pude publicar la punta sin skills (un árbol)"
+T_ANTES="$(head_of "$LAB_TREE")"
+bash "$HDIR/bootstrap-fallback.sh" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(head_of "$LAB_TREE")" = "$T_ANTES" ] && [ -d "$LAB_HOME/.claude/skills/tycon-pipeline" ] && grep -q "$GUARDA" "$HDIR/startup.log" \
+  && ok "T35 · un solo árbol: el respaldo no avanza a la punta sin skills, las skills siguen y lo dice" || bad "T35 · un solo árbol: rc $rc, head $(head_of "$LAB_TREE") vs $T_ANTES: $(tail -1 "$HDIR/startup.log" 2>/dev/null)"
+# espejo: la máquina de DOS clones sin re-apuntar — el arnés sí sigue a main
+harness_lab_team_machine "$BASE/lab-team" toy >/dev/null && harness_lab_cut && harness_lab_pull_tree || bad "T35 · no pude armar la máquina de dos clones"
+PIPE="$LAB_HOME/.claude/.tycon-pipeline"; HDIR="$PIPE/harness"; STATE="$PIPE/harness-state.json"; APPLIER_LOG="$PIPE/lab-applier.log"
+install_fixed_copy; write_state managed "$LAB_TREE" null
+harness_lab_publish_without_skills || bad "T35 · no pude publicar la punta sin skills (dos clones)"
+bash "$HDIR/bootstrap-fallback.sh" >/dev/null 2>&1
+[ "$(head_of "$LAB_TREE")" = "$(remote_head "$LAB_REMOTE_TREE")" ] && [ "$(head_of "$LAB_SKILLS")" = "$LAB_COMMIT_SKILLS" ] && [ -d "$LAB_HOME/.claude/skills/tycon-pipeline" ] \
+  && ok "T35 · espejo: con dos clones sin re-apuntar el arnés sigue a main y las skills siguen en el clon viejo" || bad "T35 · espejo dos clones: arnés $(head_of "$LAB_TREE") vs $(remote_head "$LAB_REMOTE_TREE")"
+
+# ═══ T10: la copia fija anterior y la actual, con los dos nombres del lugar ═══════════════════════════
+# La copia fija anterior (congelada en fixtures/bootstrap-legacy-place.js) conoce sólo el nombre viejo: una
+# máquina que no se actualizó la sigue corriendo. Con el código nuevo tiene que seguir arrancando por el viejo (que
+# resuelve y apunta al lugar); la copia nueva prueba primero el lugar y después el viejo; y con la salud
+# roja y el árbol de vuelta al código anterior (es decir: la copia vieja otra vez), ese código encuentra el viejo y arranca.
+harness_lab_create "$BASE/lab-t10" || bad "T10 · no pude armar el laboratorio"
+PIPE="$LAB_HOME/.claude/.tycon-pipeline"; HDIR="$PIPE/harness"; STATE="$PIPE/harness-state.json"; FAKE_LOG="$PIPE/fake-harness.log"
+PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).PLACE_NAME)' "$SRC/place.js")"
+LEGACY_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).LEGACY_PLACE_NAME)' "$SRC/place.js")"
+P_LINK="$LAB_HOME/.claude/$PLACE_NAME"; V_LINK="$LAB_HOME/.claude/$LEGACY_NAME"
+write_state managed "$LAB_TREE" null
+publish_harness 0 "t10: harness.js falso que sale 0"; pull_tree
+OLD_COPY="$RAIZ/scripts/tests/fixtures/bootstrap-legacy-place.js"
+mkdir -p "$HDIR"
+# (1) la copia vieja, con el lugar → árbol y el viejo → el lugar (lo que deja la instalación actual): arranca por el viejo
+ln -s "$LAB_TREE" "$P_LINK"; ln -s "$P_LINK" "$V_LINK"
+cp "$OLD_COPY" "$HDIR/bootstrap.js"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>"$BASE/t10.err"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && ok "T10 · la copia fija VIEJA arranca por el nombre viejo, que pasa por el lugar" || bad "T10 · la copia vieja no arrancó (rc $rc): $(cat "$BASE/t10.err")"
+# (2) la copia nueva: primero el lugar
+cp "$SRC/bootstrap.js" "$HDIR/bootstrap.js"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>"$BASE/t10.err"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && ok "T10 · la copia nueva arranca con los dos nombres" || bad "T10 · la copia nueva no arrancó con los dos (rc $rc): $(cat "$BASE/t10.err")"
+# (3) la copia nueva con sólo el viejo (el lugar todavía no nació): arranca por el viejo, sin decir nada
+rm "$P_LINK" "$V_LINK"; ln -s "$LAB_TREE" "$V_LINK"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>"$BASE/t10.err"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ ! -s "$BASE/t10.err" ] && ok "T10 · la copia nueva, con sólo el viejo, arranca por él y no dice nada" || bad "T10 · con sólo el viejo (rc $rc): $(cat "$BASE/t10.err")"
+# (4) la copia nueva con sólo el lugar (una máquina de afuera): arranca
+rm "$V_LINK"; ln -s "$LAB_TREE" "$P_LINK"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && ok "T10 · la copia nueva, con sólo el lugar, arranca" || bad "T10 · con sólo el lugar salió $rc"
+# (5) ninguno: sale ≠ 0, nombra el lugar y NO nombra el viejo (no existe en esta máquina)
+rm "$P_LINK"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>"$BASE/t10.err"; rc=$?
+[ "$rc" -ne 0 ] && grep -q "$PLACE_NAME" "$BASE/t10.err" && ! grep -q "$LEGACY_NAME" "$BASE/t10.err" && ok "T10 · sin ninguno: sale ≠ 0, nombra el lugar y no el viejo" || bad "T10 · sin ninguno (rc $rc): $(cat "$BASE/t10.err")"
+# (6) la salud roja y el árbol de vuelta: la copia fija vuelve a ser la vieja; con los dos nombres como los deja la instalación actual,
+#     ese código encuentra el viejo y arranca
+ln -s "$LAB_TREE" "$P_LINK"; ln -s "$P_LINK" "$V_LINK"; cp "$OLD_COPY" "$HDIR/bootstrap.js"; : > "$FAKE_LOG"
+node "$HDIR/bootstrap.js" startup >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && ok "T10 · (error) salud roja y el código anterior: encuentra el viejo y arranca" || bad "T10 · el código anterior no arrancó (rc $rc)"
+
+# ─── T23 · Bootstrap_CurrentSanoOQueNoContesta ────────────────────────────────────────────────────────
+# @story-8.39 @ac-8 @ac-16  bootstrap.js lanza harness.js con el Node del arnés (`<casa>/node/current`) sólo si su
+# `--version` contesta en 5 s con n ≥ 20; si sale 1 o se cuelga, con el node que corre la copia fija, y el respaldo NO
+# corre (un current roto no puede hacer volver atrás una versión sana). El Node de juguete es un GUION que anota su uso y
+# llama al node real por su ruta absoluta: nunca un enlace a un binario real.
+publish_harness 0 "t23: harness.js falso que sale 0"; pull_tree
+install_fixed_copy; write_state managed "$LAB_TREE" null
+N23="$LAB_HOME/.tycon/node"; mkdir -p "$N23/versions/v24.21.0/bin"; ln -s versions/v24.21.0 "$N23/current"
+USO23="$BASE/uso-node-arnes.log"
+nodo23() { # nodo23 healthy|fails|timeout  (sano · sale 1 · se cuelga)
+  case "$1" in
+    healthy) printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo v24.21.0; exit 0; fi\necho usado >> "%s"\nexec "%s" "$@"\n' "$USO23" "$(command -v node)" ;;
+    fails) printf '#!/bin/sh\necho roto >&2\nexit 1\n' ;;
+    timeout) printf '#!/bin/sh\nsleep 30\n' ;;
+  esac > "$N23/versions/v24.21.0/bin/node"
+  chmod +x "$N23/versions/v24.21.0/bin/node"
+}
+nodo23 healthy; : > "$USO23"; : > "$FAKE_LOG"
+TYCON_HARNESS_NODE=1 node "$HDIR/bootstrap.js" startup >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ -s "$USO23" ] && grep -q '^argv=startup ' "$FAKE_LOG" && ok "T23 · current sano: harness.js corre con el Node del arnés" || bad "T23 · current sano: rc $rc, uso $(wc -l < "$USO23" | tr -d ' ')"
+for caso in fails timeout; do
+  nodo23 "$caso"; : > "$FAKE_LOG"; t0=$SECONDS
+  TYCON_HARNESS_NODE=1 node "$HDIR/bootstrap.js" startup >/dev/null 2>&1; rc=$?; dt=$(( SECONDS - t0 ))
+  if [ "$rc" -eq 0 ] && grep -q '^argv=startup ' "$FAKE_LOG" && [ "$dt" -lt 7 ] && ! grep -q 'respaldo en shell' "$FAKE_LOG"; then ok "T23 · current que $caso: harness.js con el node de la copia fija, en ${dt} s, sin el respaldo"
+  else bad "T23 · current que $caso: rc $rc en ${dt} s"; fi
+done
+grep -q 'el Node del arnés .* no contesta bien' "$HDIR/startup.log" && ok "T23 · el registro dice que el Node del arnés no contestó" || bad "T23 · el registro no lo dice"
+nodo23 healthy; : > "$USO23"; TYCON_HARNESS_NODE=0 node "$HDIR/bootstrap.js" startup >/dev/null 2>&1
+[ ! -s "$USO23" ] && ok "T23 · apagado: no usa el Node del arnés" || bad "T23 · apagado: lo usó"
+rm -rf "$N23"
+
+# ─── cierre ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+if [ "$FALLAS" -eq 0 ]; then echo "harness-bootstrap: todo verde"; exit 0; fi
+echo "SONDA3 $(tr -d "\r" <<<"$SONDA_LOG" | tr "\n" " ")"; echo "harness-bootstrap: $FALLAS fallas"; exit 1

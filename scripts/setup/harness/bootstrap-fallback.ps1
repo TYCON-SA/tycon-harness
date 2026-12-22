@@ -102,32 +102,69 @@ if (-not $Skills -and $CDir) { $Skills = Join-Path $CDir 'agent-skills' }
 New-Item -ItemType Directory -Force -Path $HDir | Out-Null
 if ((Test-Path $Log) -and ((Get-Item $Log).Length -gt 1048576)) { Move-Item -Force $Log "$Log.1" }
 
+# ── qué programa corre el respaldo ──
+# El primero del PATH con ese nombre que el sistema puede correr, con su ruta entera, o ''. PowerShell también encuentra un
+# archivo sin extensión (el guion de shell que un paquete deja al lado del .cmd): Windows no lo corre, abre la ventana
+# «¿Con qué aplicación…?» y la llamada puede quedar esperando a que alguien la cierre. En el arranque no hay nadie que
+# la vea. Por eso node y git se corren siempre por lo que devuelve esta función, nunca por el nombre pelado.
+function Find-Program([string]$Name) {
+    $Found = @(Get-Command $Name -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Source })
+    if ($IsWindows) { $Found = @($Found | Where-Object { $_ -match '\.(exe|com|cmd|bat)$' }) }
+    if ($Found.Count) { return $Found[0] }
+    return ''
+}
+# La versión que contesta ese node (`v22.1.0`), o '' si no es un node que ande: no es un programa, falla, contesta otra
+# cosa o no contesta en el tope. Se lanza sin la consola de Windows, que es la que abre ventanas. Un node sano contesta en
+# menos de un segundo; el tope de 30 s deja lugar a un equipo cargado o a un antivirus que lo revisa la primera vez.
+function Get-NodeVersion([string]$Exe) {
+    if (-not $Exe) { return '' }
+    $P = $null
+    try {
+        $Start = [System.Diagnostics.ProcessStartInfo]::new($Exe)
+        $Start.ArgumentList.Add('--version')
+        $Start.UseShellExecute = $false
+        $Start.CreateNoWindow = $true
+        $Start.RedirectStandardInput = $true
+        $Start.RedirectStandardOutput = $true
+        $Start.RedirectStandardError = $true
+        $P = [System.Diagnostics.Process]::Start($Start)
+        $P.StandardInput.Close()
+        $Said = $P.StandardOutput.ReadToEndAsync()
+        $null = $P.StandardError.ReadToEndAsync()
+        if (-not $P.WaitForExit(30000)) { try { $P.Kill($true) } catch {}; return '' }
+        if ($P.ExitCode -eq 0 -and $Said.Wait(5000) -and $Said.Result.Trim() -match '^v\d+\.\S+$') { return $Matches[0] }
+    } catch { return '' } finally { if ($P) { $P.Dispose() } }
+    return ''
+}
+function Get-Major([string]$Version) { if ($Version -match '^v(\d+)\.') { return [int]$Matches[1] }; return 0 }
+$GitExe = Find-Program 'git'
+$NodeExe = Find-Program 'node'
+$PathNodeV = Get-NodeVersion $NodeExe
+# un node que no contesta es como si no estuviera: nada de lo que sigue lo corre
+if (-not $PathNodeV) { $NodeExe = '' }
+
 # ── el node del PATH por debajo del piso de bootstrap.js (20; un nvm con una versión vieja por defecto), gemelo del .sh ──
 # bootstrap.js no llegó a correr harness.js. Antes del respaldo, el mismo arranque con un Node de 22 o más (el piso para
 # instalar): el propio del arnés (<casa>\node\current, la regla de tycon-home.js → harnessNode, escrita acá) o uno de nvm
 # (nvm-windows: NVM_HOME\v<versión>\node.exe). Si sale 0, la sesión arrancó como siempre y el respaldo no hace nada más.
 # Sin ninguno, la línea dice qué instalar.
-function Get-NodeMajor([string]$Exe) {
-    try { $v = (& $Exe --version 2>$null) } catch { return 0 }
-    if ([string]$v -match '^v(\d+)\.') { return [int]$Matches[1] }
-    return 0
-}
 $NodeHint = ''
-$PathNodeV = ''
-if (Get-Command node -ErrorAction SilentlyContinue) { try { $PathNodeV = [string](& node --version 2>$null) } catch {} }
-$PathMajor = if ($PathNodeV -match '^v(\d+)\.') { [int]$Matches[1] } else { 0 }
-if ($PathMajor -lt 20) {
+if ((Get-Major $PathNodeV) -lt 20) {
     $Cands = @((Join-Path $Own 'node\current\node.exe'), (Join-Path $Own 'node/current/bin/node'))
     if ($env:NVM_HOME -and (Test-Path $env:NVM_HOME)) { $Cands += @(Get-ChildItem -LiteralPath $env:NVM_HOME -Directory -Filter 'v*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'node.exe' }) }
-    $Better = ''
-    foreach ($c in $Cands) { if (-not $Better -and (Test-Path -LiteralPath $c -PathType Leaf) -and ((Get-NodeMajor $c) -ge 22)) { $Better = $c } }
+    $Better = ''; $BetterV = ''
+    foreach ($c in $Cands) {
+        if ($Better -or -not (Test-Path -LiteralPath $c -PathType Leaf)) { continue }
+        $v = Get-NodeVersion $c
+        if ((Get-Major $v) -ge 22) { $Better = $c; $BetterV = $v }
+    }
     $ShownV = if ($PathNodeV) { $PathNodeV } else { 'ausente' }
     if ($Better) {
         & $Better (Join-Path $PSScriptRoot 'bootstrap.js')
         $Rc = $LASTEXITCODE
         if ($Rc -eq 0) {
             $Stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-            Add-Content -Path $Log -Value "$Stamp fallback: el node del PATH ($ShownV) está debajo del piso: el arranque corrió con $Better ($(& $Better --version 2>$null))"
+            Add-Content -Path $Log -Value "$Stamp fallback: el node del PATH ($ShownV) está debajo del piso: el arranque corrió con $Better ($BetterV)"
             exit 0
         }
         $NodeHint = "el node del PATH ($ShownV) está debajo del piso y bootstrap.js con $Better salió $Rc; "
@@ -171,13 +208,16 @@ function Test-Link([string]$P) { try { $i = Get-Item -LiteralPath $P -Force -Err
 function Get-LinkTarget([string]$P) { try { $t = (Get-Item -LiteralPath $P -Force -ErrorAction Stop).Target; if ($t -is [array]) { $t = $t[0] }; return ([string]$t) -replace '^\\\\\?\\', '' } catch { return '' } }
 function Remove-Link([string]$P) { if (Test-Link $P) { [System.IO.Directory]::Delete($P, $false) } }
 # La unión se crea con Node, como todas las operaciones de enlace del arnés (en Windows el shell no las hace igual):
-# este camino sólo corre con node en el PATH (sin node no se sabe si harness.js arranca, y no se toca nada).
+# sin un node que conteste no se toca ningún enlace.
 function New-Junction([string]$P, [string]$Target) {
-    & node -e "require('fs').symlinkSync(process.argv[2], process.argv[1], 'junction')" $P $Target
+    if (-not $NodeExe) { throw 'no hay un node que conteste en el PATH' }
+    & $NodeExe -e "require('fs').symlinkSync(process.argv[2], process.argv[1], 'junction')" $P $Target
     if ($LASTEXITCODE -ne 0) { throw "node no pudo crear la unión $P → $Target" }
 }
 # (si crear la nueva falla después de quitar la vieja, se recrea la vieja: nunca queda el nombre sin enlace callado)
 function Set-Link([string]$P, [string]$Target) {
+    # antes de quitar el enlace de hoy: sin node no se podría crear el nuevo ni recrear el viejo
+    if (-not $NodeExe) { throw "no pude apuntar $P a ${Target}: no hay un node que conteste en el PATH" }
     $Before = Get-LinkTarget $P
     Remove-Link $P
     try { New-Junction $P $Target }
@@ -259,12 +299,12 @@ $Why = ''
 if ($Release) {
     $Tree = Join-Path $Own 'harness'
     $HarnessJs = Join-Path $Tree 'scripts\setup\harness.js'
-    $HasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
+    $HasNode = [bool]$NodeExe
     $Broken = -not (Test-Path $HarnessJs)
-    if (-not $Broken -and $HasNode) { & node --check $HarnessJs *> $null; if ($LASTEXITCODE -ne 0) { $Broken = $true } }
+    if (-not $Broken -and $HasNode) { & $NodeExe --check $HarnessJs *> $null; if ($LASTEXITCODE -ne 0) { $Broken = $true } }
     if (-not $HasNode) {
         # sin node no se sabe si harness.js arranca (bootstrap.js no corrió por eso): no se vuelve a ninguna versión
-        $Why = 'node no está en el PATH: no puedo saber si harness.js arranca; no vuelvo a ninguna versión; '
+        $Why = 'node no está en el PATH, o no contesta: no puedo saber si harness.js arranca; no vuelvo a ninguna versión; '
     } elseif ($Broken) {
         $OwnPrevious = Join-Path $Own 'previous'
         if ((Test-Link $Tree) -and (Test-Link $OwnPrevious) -and (Test-Path $OwnPrevious)) {
@@ -300,8 +340,7 @@ if ($Release) {
 $Mode = ''
 if (Test-Path $State) { try { $Mode = (Get-Content $State -Raw | ConvertFrom-Json).mode } catch { $Mode = '' } }
 
-$NodeV = ''
-try { $NodeV = (& node --version 2>$null) } catch {}
+$NodeV = $PathNodeV
 $Pulled = ''
 if ($Mode -eq 'developer') { $Pulled = ' ninguno (modo desarrollador: el git del clon es del dev)' }
 
@@ -316,24 +355,24 @@ if ($Mode -eq 'developer') { $Pulled = ' ninguno (modo desarrollador: el git del
 # frenaría diciendo «no trae las skills», que no sería cierto. Tres respuestas: `git ls-tree -d --name-only` sale 0 y nombra
 # la carpeta (yes) · sale 0 y no la nombra (no) · no sale 0 (unknown). Con «unknown» tampoco se mueve ningún clon, y la
 # línea dice qué no se pudo leer. Un clon sin rama de la que traer (rev-parse sale 1) no tiene a dónde avanzar.
-# Casos: scripts/tests/harness-bootstrap.test.sh (T35), con pwsh. En Windows: no medido.
+# Casos: scripts/tests/harness-bootstrap.test.sh (T35), con pwsh.
 function Get-SkillsAt([string]$Rev) {
-    $names = @(& git -C $Skills ls-tree -d --name-only "${Rev}^{tree}" -- 'skills/tycon-pipeline' 2>$null)
+    $names = @(& $GitExe -C $Skills ls-tree -d --name-only "${Rev}^{tree}" -- 'skills/tycon-pipeline' 2>$null)
     if ($LASTEXITCODE -ne 0) { return 'unknown' }
     if ($names -contains 'skills/tycon-pipeline') { return 'yes' }
     return 'no'
 }
 $Guard = $false
 if ($Release) { $Pulled = ' ninguno (versión bajada: sin git)' }
-if (($Mode -ne 'developer') -and (-not $Release) -and $Skills -and (Test-Path $Skills)) {
-    & git -C $Skills rev-parse --git-dir *> $null
+if ($GitExe -and ($Mode -ne 'developer') -and (-not $Release) -and $Skills -and (Test-Path $Skills)) {
+    & $GitExe -C $Skills rev-parse --git-dir *> $null
     if ($LASTEXITCODE -eq 0) {
         $Here = Get-SkillsAt 'HEAD'
         if ($Here -eq 'unknown') {
             $Guard = $true; $Pulled = " ninguno (no pude mirar si de $Skills salen las skills: git no leyó el árbol de HEAD; no se aplica)"
         } elseif ($Here -eq 'yes') {
-            & git -C $Skills fetch --quiet *> $null
-            $Up = (& git -C $Skills rev-parse --verify -q '@{upstream}^{commit}' 2>$null)
+            & $GitExe -C $Skills fetch --quiet *> $null
+            $Up = (& $GitExe -C $Skills rev-parse --verify -q '@{upstream}^{commit}' 2>$null)
             $UpRc = $LASTEXITCODE
             if (($UpRc -eq 0) -and $Up) {
                 $There = Get-SkillsAt "$Up"
@@ -351,10 +390,11 @@ foreach ($d in @($Tree, $Skills)) {
     if ($Mode -eq 'developer') { break }
     if ($Release) { break }
     if ($Guard) { break }
+    if (-not $GitExe) { break }
     if (-not $d -or -not (Test-Path $d)) { continue }
-    & git -C $d rev-parse --git-dir *> $null
+    & $GitExe -C $d rev-parse --git-dir *> $null
     if ($LASTEXITCODE -ne 0) { continue }
-    & git -C $d pull --ff-only --autostash --quiet *> $null
+    & $GitExe -C $d pull --ff-only --autostash --quiet *> $null
     $name = Split-Path -Leaf $d
     if ($LASTEXITCODE -eq 0) { $Pulled += " ${name}:ok" } else { $Pulled += " ${name}:no" }
 }
@@ -383,8 +423,8 @@ $Stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 Add-Content -Path $Log -Value "$Stamp fallback: $Line"
 
 # el aviso en el estado, para que el hook síncrono se lo diga a la persona
-if ((Test-Path $State) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+if ((Test-Path $State) -and $NodeExe) {
     $js = 'const fs=require("fs"),f=process.argv[1],text=process.argv[2];try{const s=JSON.parse(fs.readFileSync(f,"utf8"));if(!s||typeof s!=="object")process.exit(0);s.notice=text+" — mirá "+process.argv[3]+" y corré harness.js doctor";const tmp=f+"."+process.pid+".tmp";fs.writeFileSync(tmp,JSON.stringify(s,null,2)+"\n");fs.renameSync(tmp,f);}catch(e){}'
-    & node -e $js $State $Line $Log *> $null
+    & $NodeExe -e $js $State $Line $Log *> $null
 }
 exit 0
