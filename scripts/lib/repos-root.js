@@ -30,7 +30,8 @@
  *      mayoría (≥ 50 %) de esos repos. En Windows las rutas se comparan sin distinguir mayúsculas (la letra de
  *      unidad). Se deduce de lo que la persona hace, no de dónde se clonó nada.
  *   4. **La carpeta padre del arnés** — la premisa del onboarding (INSTALL.md) es que el arnés se
- *      clona al lado de los repos. Pero SÓLO si ahí hay al menos otro repo git DE TRABAJO (el clon de
+ *      clona al lado de los repos. Nunca la temporal del sistema: el arnés copiado ahí (la copia del empuje, la CI)
+ *      tendría de vecinos los repos de otras pruebas. Y SÓLO si ahí hay al menos otro repo git DE TRABAJO (el clon de
  *      las skills, como el del arnés, es infraestructura y no cuenta): en una
  *      máquina con el arnés en su carpeta de repos y los proyectos en otra, elegir una carpeta con un solo
  *      repo (el arnés) como "la raíz" daría cero repos que auditar, y cero se lee como "todo bien".
@@ -305,9 +306,13 @@ function resolveReposRoot(envValue, opts = {}) {
   //    paso sólo descartara al clon del arnés, con el clon de las skills como único repo al lado su carpeta saldría
   //    como «la raíz» con evidencia 1 —cero repos que auditar, y aguas abajo «no pude mirar» se leería «miré y no
   //    hay nada»— en vez de «sin raíz».
+  //    🔴 Tampoco si la carpeta padre es (o está dentro de) la temporal del sistema, igual que el paso 3 descarta los
+  //    repos que viven ahí: con el arnés copiado a la temporal (la copia del empuje, la CI) el vecino es la temporal
+  //    compartida, donde otras pruebas crean y borran repos, y la raíz quedaría de azar.
   const vecino = P.dirname(clon);
+  const enLaTemporal = (dir) => R.dentroDe(fsx.real(dir) || R.canon(dir), tmp);
   try {
-    if (fs.existsSync(P.join(clon, 'scripts')) && fs.statSync(vecino).isDirectory()) {
+    if (!enLaTemporal(vecino) && fs.existsSync(P.join(clon, 'scripts')) && fs.statSync(vecino).isDirectory()) {
       const otros = reposAlLado(vecino, { R, fsx, excluir: infra }).filter((p) => !R.igual(p, clon));
       if (otros.length) return { root: vecino, roots: [vecino], fuente: 'vecino', evidencia: otros.length };
     }
@@ -315,10 +320,11 @@ function resolveReposRoot(envValue, opts = {}) {
 
   // 5. la carpeta del clon desde el que se MUDÓ la máquina. Mientras el arnés vive en ese clon, la carpeta sale en el paso
   //    4; mudado a `~/.tycon`, el vecino es `~/.tycon` y la raíz se perdería sin que nada cambiara
-  //    en los repos. Vale con las mismas condiciones que el vecino: la carpeta existe y tiene OTROS repos de trabajo.
+  //    en los repos. Vale con las mismas condiciones que el vecino: la carpeta existe, no es la temporal y tiene OTROS
+  //    repos de trabajo.
   const desde = opts.clonMudanza !== undefined ? opts.clonMudanza : clonDeLaMudanza(home);
   const padreMudanza = desde ? P.dirname(desde) : null;
-  if (padreMudanza) {
+  if (padreMudanza && !enLaTemporal(padreMudanza)) {
     const viejo = fsx.real(desde) || desde;
     const otros = reposAlLado(padreMudanza, { R, fsx, excluir: infra }).filter((p) => !R.igual(p, desde) && !R.igual(fsx.real(p) || p, viejo));
     if (otros.length) return { root: padreMudanza, roots: [padreMudanza], fuente: 'mudanza', evidencia: otros.length };

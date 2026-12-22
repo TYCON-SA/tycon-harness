@@ -1127,6 +1127,23 @@ test('PapeleoDeLaHistoria_SoloUnaHistoriaDeVerdad_YLaListaSeValida (T-866)', (t)
   assert.deepStrictEqual(SO.comoLaFoto({ repo: a }).sinLaHistoria, [], 'una foto de antes compara como entonces');
 });
 
+// Caso (T-1791): el índice vive en una carpeta de arriba (`.specs/sprint-status.yaml`, las historias en `.specs/base/`).
+// 🔴 Falla con: el índice de arriba que no sale de la foto (el empuje lo cuenta como código cambiado después de preparar),
+// el de una carpeta de al lado que sale, o uno de arriba que la lista guardada no valida.
+test('PapeleoDeLaHistoria_SprintStatusDeArriba_SaleYSeValida (T-1791)', (t) => {
+  const historia = '.specs/base/story-2.3-ingreso.md';
+  const a = repo(t, { 'LEEME.md': 'hola\n', [historia]: '---\nstory: "2.3"\nstatus: in-progress\n---\n# 2.3\n',
+    '.specs/sprint-status.yaml': '2-3-ingreso: in-progress\n', '.specs/otra/sprint-status.yaml': 'x: y\n' });
+  const p = SO.papeleoDeLaHistoria(a, path.join(a, historia));
+  assert.strictEqual(p.sprint, '.specs/sprint-status.yaml');
+  const lista = SO.sinLaHistoriaEn(a, path.join(a, historia));
+  assert.ok(lista.includes('.specs/sprint-status.yaml'), JSON.stringify(lista));
+  assert.deepStrictEqual(SO.comoLaFoto({ repo: a, sinLaHistoria: [...lista, '.specs/otra/sprint-status.yaml', 'sprint-status.yaml.js'] }).sinLaHistoria, lista);
+  // sin ningún índice hacia arriba, no hay estado del sprint
+  const b = repo(t, { 'LEEME.md': 'hola\n', [historia]: '---\nstory: "2.3"\n---\n# 2.3\n' });
+  assert.strictEqual(SO.papeleoDeLaHistoria(b, path.join(b, historia)).sprint, null);
+});
+
 test('Delegada_HistoriaOcultaEnReview_FirmaYElCodigoNo (T-866)', (t) => {
   const a = repo(t, { 'LEEME.md': 'hola\n', [HISTORIA_OCULTA]: TEXTO_DE_LA_HISTORIA });
   escribir(a, 'LEEME.md', 'cambiado\n');

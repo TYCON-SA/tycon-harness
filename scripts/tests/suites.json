@@ -3242,6 +3242,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 10.25, criterio 31 (T-1467): un freno que entra o cambia trae su caso del banco que corre en Windows con una ruta del bash de Git. Un repo de git temporal con su lista de ganchos y sus casos: el pedido sin el caso es rojo y lo nombra, con el caso verde, el de producción afuera por declaración, sin rango mira todos; y el árbol real se lee entero.",
+      "raiz": "arnes",
+      "ruta": "tests/brake-windows-case.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/console-writes.test.js",
       "requiere": []
@@ -3906,6 +3912,21 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-close-trash.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/trash-folder.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/entered-sessions.test.js",
       "requiere": []
     },
     {
@@ -6951,6 +6972,12 @@
       "__nota": "`git add X && git commit` en una sola línea (2026-10-14): el freno del commit corre antes que el comando entero y veía la versión vieja de X stageada. Si lo que precede al commit son `git add` simples encadenados con && o ;, evalúa una copia del índice con esos add aplicados (lib/chained-add.js); si no, mira lo stageado hoy y, al frenar, pide el add aparte. Corre el hook de verdad: el arreglo que trae el add cuenta; un add de otro archivo no cambia nada; un add que trae una versión rota sobre una sana frena (antes pasaba); lo que no se puede reproducir pide el add aparte; el índice real nunca cambia.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-chained-add.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1933 (2026-12-21): una aprobación del dueño y su registro viajan en el mismo commit. Si el commit trae un id de aprobación nuevo (una excepción de prueba en vivo) y otra constancia del disco con ese id queda afuera (el approvals.jsonl de la corrida, pausada o no), el gancho del commit la suma con su review-roster.json, y al revés; con un commit por rutas no suma y avisa. Corre el hook y el commit de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-approval-companions.test.js",
       "requiere": []
     },
     {

@@ -213,7 +213,7 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       gracia = setTimeout(() => matarGrupo(child.pid, 'SIGKILL'), GRACIA_MS);
     }, tope.ms) : null;
     let listo = false;
-    const fin = (code) => {
+    const fin = async (code) => {
       if (listo) return;
       listo = true;
       clearTimeout(timer);
@@ -221,7 +221,12 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       // lo que la suite dejó corriendo en su grupo no sigue después de ella. En Windows no hay grupo: terminada la suite,
       // su número de proceso puede ser ya de otro programa, y no se corta nada
       if (child.pid && !WIN) matarGrupo(child.pid, 'SIGKILL');
-      vivas.delete(v);
+      vivas.delete(v); // antes de esperar: su grupo ya no es de esta suite, y un corte en la espera no lo vuelve a matar
+      // los de fondo que se fueron de su grupo terminan antes de medir (o se cortan pasado el tope, y se dice): lo que
+      // escriben o borran tarde no cambia el veredicto según la carga (T-1893). La cortada por su tope no espera.
+      const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(carpeta.dir, { tope: cortada ? 0 : LAB.topeDeEspera(env) }) : null;
+      const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, ruta) : null;
+      if (dijoEspera) logLine(stateDir, dijoEspera.trim());
       const j = LAB.juzgarLoQueQueda(carpeta.dir, ruta, base);
       if (j.noBorrada) logLine(stateDir, `no pude borrar la carpeta temporal de ${ruta} (${carpeta.dir}): ${j.noBorrada}`);
       if (cortada) {

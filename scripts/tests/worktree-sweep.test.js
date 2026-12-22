@@ -29,7 +29,8 @@ const { spawnSync } = require('child_process');
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'worktree-sweep.js');
 const { stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-const { branchNamesStory } = require(HOOK);
+const { branchNamesStory, trashIfEntered } = require(HOOK);
+const { trashDir } = require(path.join(REPO, 'scripts', 'lib', 'trash-folder.js'));
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-sweep-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -89,12 +90,14 @@ function mergear(L, rama) {
 function correr(L, args = [], env = {}, cwd = L.base) {
   const r = spawnSync(process.execPath, [HOOK, ...args], {
     cwd, encoding: 'utf8',
-    env: { ...process.env, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, TYCON_REPOS_ROOT: L.root, TYCON_WORKTREE_SWEEP_IDLE_HOURS: '0', TYCON_WORKTREE_SWEEP: '', TYCON_EVAL_SANDBOX: '', ...env },
+    env: { ...process.env, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, XDG_DATA_HOME: path.join(L.home, '.local', 'share'), TYCON_REPOS_ROOT: L.root, TYCON_WORKTREE_SWEEP_IDLE_HOURS: '0', TYCON_WORKTREE_SWEEP: '', TYCON_EVAL_SANDBOX: '', ...env },
   });
   return { rc: r.status, out: r.stdout, err: r.stderr };
 }
 
 const ramas = (L) => git(L.repo, 'branch', '--format=%(refname:short)').split('\n');
+// la Papelera de la casa de prueba, la misma que usa el barrido en este sistema
+const papelera = (L) => trashDir({ home: L.home, env: { XDG_DATA_HOME: path.join(L.home, '.local', 'share') }, stateDir: stateDir(L.home) }).files;
 
 test('Arranque_MergedClean_RemovesFolderAndBranch', () => {
   const L = lugar();
@@ -416,7 +419,9 @@ test('T5 8.164-CierraElMarcador @story-8.164 @ac-5 — sólo la ejecución termi
   assert.match(r2.out, /producto-wt-otra \([^)]*no pude leer el marcador s-rota/, r2.out);
 });
 
-test('T6 8.164-ConCambios_NuncaSeBorra @story-8.164 @ac-6 — sin seguimiento o con evidencia ignorada: quedan, y el aviso las nombra una vez por día', () => {
+// 🔴 Falla con: la carpeta entrada que sólo guarda evidencia ignorada en .advisors quedaba en el disco para siempre (T-1905:
+// 61 carpetas así en la MacBook, y la oficina las recorría con git). Ahora va a la Papelera, con su evidencia.
+test('T6 8.164-ConCambios_NuncaSeBorra @story-8.164 @ac-6 @ficha-T-1905 — sin seguimiento: queda y el aviso la nombra una vez por día; con evidencia ignorada: va a la Papelera con su evidencia', () => {
   const L = lugar();
   const suelta = carpeta(L, 'producto-wt-suelta', 'feat/suelta');
   const evidencia = carpeta(L, 'producto-wt-evidencia', 'feat/evidencia');
@@ -429,9 +434,14 @@ test('T6 8.164-ConCambios_NuncaSeBorra @story-8.164 @ac-6 — sin seguimiento o 
   fs.writeFileSync(path.join(evidencia, '.advisors', 'dod-runtime', 'y.md'), 'evidencia\n');
   arranque(L);
   const primero = arranque(L);
-  assert.ok(fs.existsSync(suelta) && fs.existsSync(evidencia), 'borró una carpeta con trabajo');
+  assert.ok(fs.existsSync(suelta), 'borró una carpeta con trabajo');
   assert.match(primero.out, /producto-wt-suelta \(tiene 1 archivo\(s\) con cambios\)/, primero.out);
-  assert.match(primero.out, /producto-wt-evidencia \(tiene 2 archivo\(s\) de evidencia sin guardar en \.advisors\)/, primero.out);
+  assert.ok(!fs.existsSync(evidencia), `la carpeta entrada con sólo evidencia ignorada quedó en el disco\n${primero.out}`);
+  const guardada = path.join(papelera(L), 'producto-wt-evidencia');
+  assert.ok(fs.existsSync(path.join(guardada, '.advisors', 'dod-runtime', 'x.md')), 'la evidencia no está en la Papelera: se perdió');
+  assert.match(primero.out, /a la Papelera 1 ya mergeada\(s\) con archivos que git no guarda \(producto-wt-evidencia\)/, primero.out);
+  assert.ok(!git(L.repo, 'worktree', 'list').includes('producto-wt-evidencia'), 'el repo sigue anotando la carpeta que se fue a la Papelera');
+  assert.ok(!ramas(L).includes('feat/evidencia'), 'la rama ya entrada no se soltó');
   assert.ok(fs.existsSync(path.join(stateDir(L.home), 'worktree-sweep-notice-last')), 'no anotó el día del aviso');
   const segundo = arranque(L);
   assert.doesNotMatch(segundo.out, /producto-wt-suelta|producto-wt-evidencia/, 'el mismo día las volvió a nombrar');
@@ -586,7 +596,7 @@ test('T5f 8.164-SesionVivaSinCarpeta_NoBorra @story-8.164 @ac-5 — una sesión 
   assert.match(r.out, /producto-wt-dudosa \([^)]*no dice su carpeta/, r.out);
 });
 
-test('T6b 8.164-IgnoradosQueSePierden_Quedan @story-8.164 @ac-6 — lo que git ignora y no se vuelve a armar deja la carpeta; las dependencias no', () => {
+test('T6b 8.164-IgnoradosQueSePierden_Quedan @story-8.164 @ac-6 @ficha-T-1905 — lo que git ignora y no se vuelve a armar manda la carpeta a la Papelera; las dependencias se borran', () => {
   const L = lugar();
   const notas = carpeta(L, 'producto-wt-notas', 'feat/notas');
   const deps = carpeta(L, 'producto-wt-deps', 'feat/deps');
@@ -600,9 +610,11 @@ test('T6b 8.164-IgnoradosQueSePierden_Quedan @story-8.164 @ac-6 — lo que git i
   fs.writeFileSync(path.join(deps, 'node_modules', 'x', 'index.js'), '\n');
   const r = correr(L, ['--force']);
   assert.strictEqual(r.rc, 0, r.err);
-  assert.ok(fs.existsSync(notas), `borró notas y un .env que git ignora\n${r.out}`);
-  assert.match(r.out, /producto-wt-notas \(tiene 2 archivo\(s\) que git ignora y se perderían/, r.out);
+  assert.ok(!fs.existsSync(notas), `la carpeta entrada con notas que git ignora quedó en el disco\n${r.out}`);
+  assert.strictEqual(fs.readFileSync(path.join(papelera(L), 'producto-wt-notas', '.env.local'), 'utf8'), 'CLAVE=x\n', 'el .env no llegó entero a la Papelera');
+  assert.ok(fs.existsSync(path.join(papelera(L), 'producto-wt-notas', 'scratchpad', 'notas.md')), 'las notas no llegaron a la Papelera');
   assert.ok(!fs.existsSync(deps), `node_modules se vuelve a armar: la carpeta tenía que borrarse\n${r.out}`);
+  assert.ok(!fs.existsSync(path.join(papelera(L), 'producto-wt-deps')), 'la que se podía borrar fue a la Papelera: la llena de más');
 });
 
 // La ficha de fondo de una sesión como la deja Claude Code (`<claude>/jobs/<id>/state.json`).
@@ -639,4 +651,130 @@ test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada o re
   assert.ok(!fs.existsSync(vieja), `la parada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(!fs.existsSync(hecha), `la retirada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(fs.existsSync(retirada), `borró la copia de una sesión que retiró Claude Code\n${r.out}`);
+});
+
+// ── Una sola carpeta, al cerrar su sesión o al entrar su pedido (T-1905) ───────────────────────────────────────────
+
+/** trashIfEntered con la casa de prueba y git apuntado a su HOME de git, como en el resto de los casos. */
+function aLaPapelera(L, dir, opts = {}) {
+  const prev = { HOME: process.env.HOME, SWEEP: process.env.TYCON_WORKTREE_SWEEP };
+  process.env.HOME = path.join(tmp, 'git-home');
+  delete process.env.TYCON_WORKTREE_SWEEP;
+  try { return trashIfEntered(dir, { home: L.home, cwd: L.base, ...opts }); } finally {
+    for (const [k, v] of [['HOME', prev.HOME], ['TYCON_WORKTREE_SWEEP', prev.SWEEP]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+/** La Papelera que usa este mismo proceso, con su ambiente: adonde manda trashIfEntered. */
+const papeleraDelProceso = (L) => trashDir({ home: L.home, stateDir: stateDir(L.home) }).files;
+
+// 🔴 Falla con: cerrar una sesión dejaba su carpeta en el disco aunque su trabajo hubiera entrado (T-1905).
+test('T-1905 UnaCarpeta_EntradaYLimpia_VaALaPapelera @ficha-T-1905 — recién usada y entrada: va a la Papelera con lo que git ignora, el repo la olvida y su rama se suelta', () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-sesion', 'wt/sesion');
+  git(wt, 'push', '-q', 'origin', 'wt/sesion');
+  mergear(L, 'wt/sesion');
+  fs.appendFileSync(path.join(L.repo, '.git', 'info', 'exclude'), '.advisors/\n');
+  fs.mkdirSync(path.join(wt, '.advisors'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.advisors', 'evidencia.md'), 'e\n');
+  const r = aLaPapelera(L, wt);
+  assert.strictEqual(r.trashed, true, JSON.stringify(r));
+  assert.ok(!fs.existsSync(wt), 'la carpeta sigue en su lugar');
+  assert.ok(fs.existsSync(path.join(r.dest, '.advisors', 'evidencia.md')), 'la evidencia no llegó a la Papelera');
+  assert.ok(r.dest.startsWith(papeleraDelProceso(L)), `fue a otro lado: ${r.dest}`);
+  assert.ok(!git(L.repo, 'worktree', 'list').includes('producto-wt-sesion'), 'el repo sigue anotando la carpeta');
+  assert.ok(!ramas(L).includes('wt/sesion'), 'la rama ya entrada no se soltó');
+});
+
+// 🔴 Falla con: `git worktree prune` después de mover (de todo el repo: olvidaba también la carpeta de un disco desmontado,
+// y la de la Papelera ya no se podía volver a enganchar).
+test('T-1905 UnaCarpeta_SuRegistroViajaConElla_YLasOtrasNoSeOlvidan @ficha-T-1905 — devolverla la deja andando; la de un disco que no está sigue anotada', () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-vuelve', 'wt/vuelve');
+  const ausente = carpeta(L, 'producto-wt-ausente', 'wt/ausente');
+  git(wt, 'push', '-q', 'origin', 'wt/vuelve');
+  mergear(L, 'wt/vuelve');
+  // la otra carpeta, en un disco desmontado: no está, pero el repo la sigue anotando
+  const lejos = `${ausente}-desmontada`;
+  fs.renameSync(ausente, lejos);
+  const r = aLaPapelera(L, wt);
+  assert.strictEqual(r.trashed, true, JSON.stringify(r));
+  assert.ok(fs.existsSync(path.join(r.dest, '.git-worktree-entry')), 'su registro no viajó con ella');
+  const lista = git(L.repo, 'worktree', 'list', '--porcelain');
+  assert.ok(!lista.includes('producto-wt-vuelve'), 'el repo sigue anotando la que fue a la Papelera');
+  assert.ok(lista.includes('producto-wt-ausente'), 'el repo olvidó la carpeta del disco desmontado');
+  // devolver las dos cosas a su lugar la deja como estaba
+  fs.renameSync(r.dest, wt);
+  fs.renameSync(path.join(wt, '.git-worktree-entry'), path.join(L.repo, '.git', 'worktrees', path.basename(wt)));
+  assert.ok(git(L.repo, 'worktree', 'list').includes('producto-wt-vuelve'), 'devuelta, el repo no la reconoce');
+  assert.ok(git(wt, 'rev-parse', '--git-dir').includes(path.join('.git', 'worktrees')), 'devuelta, git no anda en ella');
+  fs.renameSync(lejos, ausente);
+});
+
+// 🔴 Falla con: un puesto fijo sin `git worktree lock` (`<principal>--slot-<n>`) se iba a la Papelera al cerrar la
+// sesión que lo usó, y la próxima que lo tomaba no lo encontraba.
+test('T-1905 UnaCarpeta_PuestoFijoSinBloquear_Queda @ficha-T-1905 — su rama entró, pero el puesto se reusa: no se mueve', () => {
+  const L = lugar();
+  const puesto = carpeta(L, 'producto--slot-2', 'wt/puesto');
+  git(puesto, 'push', '-q', 'origin', 'wt/puesto');
+  mergear(L, 'wt/puesto');
+  const r = aLaPapelera(L, puesto);
+  assert.strictEqual(r.trashed, false, JSON.stringify(r));
+  assert.ok(fs.existsSync(puesto), 'el puesto se fue a la Papelera');
+});
+
+test('T-1905 UnaCarpeta_ConSubmodulos_Queda @ficha-T-1905 — sus commits viven en el registro de git: no se mueve a medias', () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-sub', 'wt/sub');
+  git(wt, 'push', '-q', 'origin', 'wt/sub');
+  mergear(L, 'wt/sub');
+  fs.appendFileSync(path.join(L.repo, '.git', 'info', 'exclude'), '.gitmodules\n');
+  fs.writeFileSync(path.join(wt, '.gitmodules'), '[submodule "x"]\n');
+  const r = aLaPapelera(L, wt);
+  assert.strictEqual(r.trashed, false, JSON.stringify(r));
+  assert.match(r.why, /submódulos/);
+  assert.ok(fs.existsSync(wt));
+});
+
+test('T-1905 UnaCarpeta_ConTrabajoSinEntrar_Queda @ficha-T-1905 — con commits fuera de main, o con cambios sin guardar: queda y dice por qué', () => {
+  const L = lugar();
+  const sinEntrar = carpeta(L, 'producto-wt-sin-entrar', 'wt/sin-entrar');
+  const conCambios = carpeta(L, 'producto-wt-cambios', 'wt/cambios');
+  mergear(L, 'wt/cambios');
+  fs.writeFileSync(path.join(conCambios, 'a.txt'), 'cambiado\n');
+  const a = aLaPapelera(L, sinEntrar);
+  assert.strictEqual(a.trashed, false);
+  assert.match(a.why, /commits sin mergear a origin\/main/);
+  assert.ok(fs.existsSync(sinEntrar));
+  const b = aLaPapelera(L, conCambios);
+  assert.strictEqual(b.trashed, false);
+  assert.match(b.why, /archivo\(s\) con cambios/);
+  assert.ok(fs.existsSync(conCambios));
+});
+
+test('T-1905 UnaCarpeta_PuestoOPrincipal_NoSeToca @ficha-T-1905 — un puesto fijo (bloqueado) y el checkout principal quedan sin decir nada', () => {
+  const L = lugar();
+  const puesto = path.join(L.root, 'producto--slot-1');
+  git(L.repo, 'worktree', 'add', '-q', '--detach', puesto, 'origin/main');
+  git(L.repo, 'worktree', 'lock', puesto);
+  const a = aLaPapelera(L, puesto);
+  assert.deepStrictEqual(a, { trashed: false });
+  assert.ok(fs.existsSync(puesto));
+  const b = aLaPapelera(L, L.repo);
+  assert.deepStrictEqual(b, { trashed: false });
+  assert.ok(fs.existsSync(L.repo));
+});
+
+test('T-1905 UnaCarpeta_OtraSesionViva_Queda_LaQueSeCierraNo @ficha-T-1905 — otra sesión viva adentro la deja; la que se está cerrando (salvoSesion) no', () => {
+  const L = lugar();
+  const wt = carpeta(L, 'producto-wt-viva', 'wt/viva');
+  mergear(L, 'wt/viva');
+  const sesiones = path.join(L.home, '.claude', 'sessions');
+  fs.mkdirSync(sesiones, { recursive: true });
+  fs.writeFileSync(path.join(sesiones, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'sid-viva', name: 'Viva', cwd: wt }));
+  const a = aLaPapelera(L, wt);
+  assert.strictEqual(a.trashed, false);
+  assert.match(a.why, /es la carpeta de una sesión viva: Viva \(sid-viva\)/);
+  const b = aLaPapelera(L, wt, { salvoSesion: 'sid-viva' });
+  assert.strictEqual(b.trashed, true, JSON.stringify(b));
+  assert.ok(!fs.existsSync(wt));
 });

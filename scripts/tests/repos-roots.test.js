@@ -105,3 +105,26 @@ test('T14 Raices_SinRuido @story-2.67 @ac-9: un repo suelto no es otra raíz, un
   const r = RR.resolveReposRoot(undefined, { home, env: {} });
   assert.deepStrictEqual(r.roots, [a, b], JSON.stringify(r));
 });
+
+test('T15 Raiz_ArnesEnCopiaTemporal @story-10.35 @ficha-T-1873: con el arnés copiado a la temporal, ni su carpeta padre ni la del clon mudado son la raíz', () => {
+  // The push copy (tycon-reglas-*) and the CI put the harness under the system temp folder, where other tests create and
+  // delete repos: its parent folder is the shared temp folder, never "the folder of this person's repos".
+  const fakeTmp = tmp('rr-systmp-');
+  const home = tmp('rr-home-');
+  const projectsDir = path.join(home, '.claude', 'projects');
+  fs.mkdirSync(projectsDir, { recursive: true });
+  const copy = repoAt(path.join(fakeTmp, 'tycon-reglas-abc'));
+  fs.mkdirSync(path.join(copy, 'scripts'));
+  repoAt(path.join(fakeTmp, 'otra-prueba-repo'));   // a repo another test left in the temp folder
+  const base = { home, projectsDir, clon: copy, tmp: fakeTmp, env: {}, ...noConfig };
+  const r4 = RR.resolveReposRoot('', { ...base, clonMudanza: null });
+  assert.strictEqual(r4.fuente, 'sin-raiz', JSON.stringify(r4));
+  assert.strictEqual(r4.root, null);
+  // the folder a machine moved from, if it sits in the temp folder, is not a root either
+  const moved = repoAt(path.join(fakeTmp, 'viejo-clon'));
+  const r5 = RR.resolveReposRoot('', { ...base, clon: path.join(home, '.tycon', 'harness'), clonMudanza: moved });
+  assert.strictEqual(r5.fuente, 'sin-raiz', JSON.stringify(r5));
+  // mirror: the same layout outside the temp folder is still a neighbour
+  const r6 = RR.resolveReposRoot('', { ...base, tmp: tmp('rr-other-tmp-'), clonMudanza: null });
+  assert.strictEqual(r6.fuente, 'vecino', JSON.stringify(r6));
+});

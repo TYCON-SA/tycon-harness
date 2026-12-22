@@ -60,6 +60,7 @@
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/check-bash32-quoting.sh @TYCON-SA/harness-owners
+/scripts/ci/check-brake-windows-case.js @TYCON-SA/harness-owners
 /scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
@@ -154,6 +155,7 @@
 /scripts/hooks/unpushed-work-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/wait-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/why-blocked-notice.js @TYCON-SA/harness-owners
+/scripts/hooks/worktree-sweep.js @TYCON-SA/harness-owners
 /scripts/install-tycon-hooks.sh @TYCON-SA/harness-owners
 /scripts/instincts/instinct-dirs.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-draft.js @TYCON-SA/harness-owners
@@ -183,6 +185,7 @@
 /scripts/lib/dependency-project.js @TYCON-SA/harness-owners
 /scripts/lib/engram-chunk-secrets.js @TYCON-SA/harness-owners
 /scripts/lib/engram-project-name.sh @TYCON-SA/harness-owners
+/scripts/lib/entered-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.json @TYCON-SA/harness-owners
 /scripts/lib/estimates.js @TYCON-SA/harness-owners
@@ -318,6 +321,7 @@
 /scripts/lib/test-scope-options.json @TYCON-SA/harness-owners
 /scripts/lib/test-scope.js @TYCON-SA/harness-owners
 /scripts/lib/transcript-tokens.js @TYCON-SA/harness-owners
+/scripts/lib/trash-folder.js @TYCON-SA/harness-owners
 /scripts/lib/tycon-*-notify.sh @TYCON-SA/harness-owners
 /scripts/lib/tycon-config.js @TYCON-SA/harness-owners
 /scripts/lib/tycon-telegram-notify.sh @TYCON-SA/harness-owners

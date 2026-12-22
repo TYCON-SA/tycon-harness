@@ -1432,6 +1432,71 @@ test('Seal_QaGuideInHiddenFolder_IsPaperwork (T-861) — los informes de la guí
   assert.ok(d.files.includes(informes[0]), JSON.stringify(d));
 });
 
+// Caso (T-1791, 2.3 de un cliente): el índice vive en `.specs/sprint-status.yaml` y las historias en `.specs/base/`.
+// «Preparar» manda pasar el renglón de la historia a review, y el control lo contaba como código sin revisar porque sólo
+// buscaba el índice en la carpeta de la historia.
+// 🔴 Falla con: el renglón propio en el índice de una carpeta de arriba que cuenta como cambio; o, en ese índice, el
+// renglón de otra historia que deja de contar.
+test('ReviewedTree_SprintStatusInParentFolder_OwnRowIsPaperwork (T-1791) — el índice de una carpeta de arriba también es papeleo por su renglón', () => {
+  const storyRel = '.specs/base/story-2.3-ingreso.md';
+  const SPRINT = 'development_status:\n  2-3-ingreso: in-progress\n  2-4-ficha: backlog\n';
+  const R = repoDeJuguete('sprint-arriba', {
+    [storyRel]: '---\nstory: "2.3"\nstatus: in-progress\n---\n# 2.3\n', '.specs/sprint-status.yaml': SPRINT, 'src/a.js': 'module.exports = 1;\n',
+  });
+  const antes = ft().seal(R.repo).tree;
+  fs.writeFileSync(path.join(R.repo, '.specs', 'sprint-status.yaml'), SPRINT.replace('2-3-ingreso: in-progress', '2-3-ingreso: review'));
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual([d.files, d.papeleo], [[], ['.specs/sprint-status.yaml']], JSON.stringify(d));
+  // el renglón de otra historia sigue contando
+  fs.writeFileSync(path.join(R.repo, '.specs', 'sprint-status.yaml'), SPRINT.replace('2-4-ficha: backlog', '2-4-ficha: done'));
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual(d.files, ['.specs/sprint-status.yaml'], JSON.stringify(d));
+  // con un índice en la carpeta de la historia, manda ése: el de arriba vuelve a contar entero
+  const C = repoDeJuguete('sprint-cerca', {
+    [storyRel]: '---\nstory: "2.3"\nstatus: in-progress\n---\n# 2.3\n', '.specs/sprint-status.yaml': SPRINT, '.specs/base/sprint-status.yaml': SPRINT,
+  });
+  const antesC = ft().seal(C.repo).tree;
+  fs.writeFileSync(path.join(C.repo, '.specs', 'sprint-status.yaml'), SPRINT.replace('2-3-ingreso: in-progress', '2-3-ingreso: review'));
+  const dC = ft().changed(C.repo, antesC, ft().seal(C.repo).tree, { storyRel });
+  assert.deepStrictEqual(dC.files, ['.specs/sprint-status.yaml'], JSON.stringify(dC));
+});
+
+// Caso (T-1881, 2.24 de un cliente): la guía del tester pide en «Preparar» corregir la maqueta y aprobarla de nuevo, y
+// el control contaba la maqueta, su aprobación y sus capturas como cambio sin revisar: otra vuelta y dos firmas.
+// 🔴 Falla con: la maqueta con su aprobación vigente que cuenta como cambio; o una maqueta cambiada sin aprobar, la de
+// otra historia, o un archivo cualquiera en la carpeta qa que pasan como papeleo.
+test('ReviewedTree_MockupWithCurrentApproval_IsPaperwork (T-1881) — la maqueta aprobada de ESTA historia es papeleo; sin aprobación vigente, no', () => {
+  const { mockupHash } = require(path.join(SCRIPTS, 'mockup.js'));
+  const qa = '.specs/qa';
+  const storyRel = '.specs/base/story-2.24-tablero.md';
+  const aprobacion = (html) => `${JSON.stringify({ schema: 1, story: '2.24', file: '2.24-mockup.html', sha256: mockupHash(html), approvedAt: '2026-12-21T10:00:00Z' })}\n`;
+  const v1 = '<html>v1</html>\n';
+  const R = repoDeJuguete('maqueta', {
+    [storyRel]: '---\nstory: "2.24"\nstatus: in-progress\n---\n# 2.24\n',
+    [`${qa}/2.24-mockup.html`]: v1, [`${qa}/2.24-mockup-approval.json`]: aprobacion(v1), [`${qa}/2.24-mockup-1440.png`]: 'png1',
+    [`${qa}/2.25-mockup.html`]: v1, [`${qa}/notas.html`]: 'x', 'src/a.js': 'module.exports = 1;\n',
+  });
+  const antes = ft().seal(R.repo).tree;
+  const v2 = '<html>v2</html>\n';
+  const propios = [`${qa}/2.24-mockup-1440.png`, `${qa}/2.24-mockup-approval.json`, `${qa}/2.24-mockup-review.json`, `${qa}/2.24-mockup.html`];
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup.html'), v2);
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup-approval.json'), aprobacion(v2));
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup-1440.png'), 'png2');
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup-review.json'), '{}\n');
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual([d.files, [...d.papeleo].sort()], [[], propios], JSON.stringify(d));
+  // la maqueta cambiada después de aprobada: la aprobación no es de ella, y todo vuelve a contar
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup.html'), '<html>v3</html>\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual([...d.files].sort(), propios, JSON.stringify(d));
+  // con la aprobación vigente, la maqueta de otra historia y otro archivo de la carpeta qa siguen contando
+  fs.writeFileSync(path.join(R.repo, qa, '2.24-mockup.html'), v2);
+  fs.writeFileSync(path.join(R.repo, qa, '2.25-mockup.html'), v2);
+  fs.writeFileSync(path.join(R.repo, qa, 'notas.html'), 'y');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { storyRel });
+  assert.deepStrictEqual([...d.files].sort(), [`${qa}/2.25-mockup.html`, `${qa}/notas.html`], JSON.stringify(d));
+});
+
 test('T16 ReviewedTree_ControlChangeConstancy_NotAChange @story-8.277 @ac-22 — una constancia de cambio de control después de la vuelta es papeleo', () => {
   const C = corrida('s-ft-t16');
   C.vuelta();

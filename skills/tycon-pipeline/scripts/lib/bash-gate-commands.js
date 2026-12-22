@@ -173,7 +173,7 @@ function resolverCd(cmd, baseCwd) {
  * Lo que el comando borra (`rm`, `del`, `Remove-Item` y sus alias, `git rm`) o deshace (`git checkout [<ref>] [--]
  * <ruta>`, `git restore <ruta>`): `[{ raw, kind: 'delete'|'restore', base?, quizas?, git? }]`. `base` es la carpeta de un
  * `git -C`. `quizas`: un `git checkout <nombre>` sin `--`, que es una ruta si existe y si no una rama. `git`: lo borra un
- * `git rm`, que deja el borrado en el índice. Lo que sólo toca el
+ * `git rm`, que deja el borrado en el índice. Cada entrada de git lleva su `tramo`. Lo que sólo toca el
  * índice (`git restore --staged`, `git rm --cached`) no cambia el archivo. Se lee también lo que corre adentro
  * (`$(…)`, comillas invertidas, `sh -c`) y detrás de las palabras del shell (`{`, `if`, `!`, `time`…).
  */
@@ -205,7 +205,7 @@ function destinosBorrados(cmd) {
     }
     const sub = words[i];
     const resto = words.slice(i + 1);
-    const con = (raw, kind, extra) => out.push({ raw, kind, ...(base ? { base } : {}), ...extra });
+    const con = (raw, kind, extra) => out.push({ raw, kind, tramo, ...(base ? { base } : {}), ...extra });
     if (sub === 'rm') {
       if (resto.includes('--cached')) continue;
       for (const w of resto) if (!w.startsWith('-')) con(w, 'delete', { git: true });
