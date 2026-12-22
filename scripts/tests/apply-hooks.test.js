@@ -1945,3 +1945,28 @@ test('T45 Instalador_PoneLaVariableAlCargar @fix-T-908 — harness.js corre desd
   const propia = spawnSync(process.execPath, ['-e', leer], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true });
   assert.strictEqual(propia.stdout, 'x', 'con un valor propio, queda el propio');
 });
+
+// 🔴 Falla con: buscar la ruta vieja, o el intérprete, sólo con barras normales: el gancho se queda en el lugar viejo.
+test('MovedHook_ConBarrasInvertidas_QuedaEnSuRutaNueva @T-2080', () => {
+  const INTS = path.join(ROOT, 'integrations');
+  const list = mod.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), { integrationsDir: INTS });
+  // sin poder leer la configuración, un gancho movido vuelve en su ruta nueva sólo si estaba registrado en la vieja
+  const register = (platform, bin, slash) => {
+    const old = (name) => `${bin} "${['C:', 'Users', 'acme', 'arnes', 'scripts', 'hooks', name].join(slash)}"`;
+    const s = { hooks: {
+      PostToolUse: [{ matcher: '', hooks: [{ type: 'command', command: old('instinct-observe.js'), async: true }] }],
+      SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: old('instincts-notice.js') }] }],
+    } };
+    const decision = mod.decide(list, { env: {}, integ: { state: 'rota', values: {} }, profile: { state: 'rota' }, minimalIds: null, platform });
+    mod.applyToSettings(s, { list, decision, platform, hooksDir: path.join(ROOT, 'scripts', 'hooks'), skills: path.join(ROOT, 'skills'), integrationsDir: INTS, env: {} });
+    return s;
+  };
+  for (const platform of ['posix', 'windows']) {
+    const want = register(platform, 'node', '/');
+    const moved = [...commandsOf(want, 'PostToolUse'), ...commandsOf(want, 'SessionStart')].filter((c) => c.includes('/integrations/instincts/scripts/'));
+    assert.strictEqual(moved.length, 2, `${platform}, la vara: los dos en su ruta nueva: ${moved.join(' | ')}`);
+    for (const bin of ['node', 'C:\\acme\\node.exe', '"C:\\Program Files\\nodejs\\node.exe"']) for (const slash of ['/', '\\']) {
+      assert.deepStrictEqual(register(platform, bin, slash), want, `${platform}, ${bin}, «${slash}»: igual que con barras normales`);
+    }
+  }
+});

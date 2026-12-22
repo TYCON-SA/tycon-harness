@@ -1058,7 +1058,7 @@ function applyToSettings(settings, o) {
         const cmd = preBashHead(cmdOf(hk));
         const cmdFwd = fwd(cmd);
         let why = null; let what = null;
-        const sup = o.list.superseded.find((s) => (windows ? invokesRepoPath(cmd, s) : cmd.includes(s) && JS_RUNNER.test(cmd)));
+        const sup = o.list.superseded.find((s) => (windows ? invokesRepoPath(cmd, s) : cmdFwd.includes(s) && JS_RUNNER.test(cmdFwd)));
         // la ruta vieja de un hook de integración que queda como está (no se sabe qué herramienta eligió) no se saca:
         // sacarla dejaría a la herramienta sin su hook hasta que la configuración se lea
         // …salvo que su archivo ya no exista: un hook que apunta a un archivo movido sólo da error; sale, y si se sabe su
