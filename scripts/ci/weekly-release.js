@@ -4,12 +4,12 @@
  * scripts/ci/weekly-release.js — la versión de la semana, con notas que nombran a quien contribuyó de afuera.
  *
  * POR QUÉ EXISTE. La guía de colaboración (.github/CONTRIBUTING.md) promete que las contribuciones aceptadas se nombran
- * en las notas de la versión publicada. Cada merge a main recibe su etiqueta `v<número>` (version-tag.js), pero una
+ * en las notas de la versión publicada. La versión de cada día recibe su etiqueta `v<número>` (version-tag.js), pero una
  * etiqueta no lleva notas: la versión publicada es una release de GitHub, una por semana.
  *
- * CUÁNDO. Lo corre .github/workflows/version-tag.yml después de etiquetar, en cada push a main. Publica la versión sobre
- * la etiqueta de ese commit si pasaron 7 días desde la última; si no, no hace nada. Un commit sin etiqueta (ya no era la
- * punta de main) tampoco: la corrida siguiente numera la punta y la ve. Una etiqueta que está en la copia y no en el
+ * CUÁNDO. Lo corre .github/workflows/version-tag.yml después de etiquetar. Publica la versión sobre
+ * la etiqueta de ese commit si pasaron 7 días desde la última; si no, no hace nada. Un commit sin etiqueta (ya estaba
+ * adentro de una versión más nueva) tampoco. Una etiqueta que está en la copia y no en el
  * servidor no se publica: crear la versión crearía la etiqueta en otro commit.
  *
  * A QUIÉN NOMBRA. Las notas que arma GitHub (`releases/generate-notes`) listan los pedidos y nombran al autor del

@@ -244,9 +244,9 @@ _scripts/tools/merge-pr.js + scripts/tests/merge-pr.test.js + skills/tycon-merge
 
 _scripts/ci/version-tag.js + .github/workflows/version-tag.yml + scripts/setup/harness/version-order.js + scripts/tests/version-by-merge.test.js_
 
-**Qué es:** `version-tag.js tag` pone la etiqueta `v<número>` en la punta de `main` cuando entra un merge.
+**Qué es:** `version-tag.js tag` pone la etiqueta `v<número>` en el commit de `main` que la noche de Windows probó en verde: una versión por día, y una urgente a mano.
 
-**Por qué existe:** El número de versión lo pone el merge y no cada pedido: así dos pedidos en paralelo nunca toman el mismo número.
+**Por qué existe:** El número de versión lo pone una etiqueta y no cada pedido: así dos pedidos en paralelo nunca toman el mismo número, y ninguna versión sale sin su prueba de Windows.
 
 **Quién la usa:** El workflow `version-tag.yml`; las máquinas instaladas leen la etiqueta al buscar novedades.
 

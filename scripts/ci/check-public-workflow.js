@@ -95,7 +95,7 @@
  *    haya que arreglar relajando la regla: es el punto. Quien cambia lo que corre la CI pública lo dice dos veces, y la
  *    segunda es en un archivo que tiene sus pruebas.
  *
- * EL OTRO WORKFLOW (`--tagger`): `version-tag.yml`, el que le pone a cada merge a main la etiqueta con su número. Es el
+ * EL OTRO WORKFLOW (`--tagger`): `version-tag.yml`, el que le pone la etiqueta con su número a la versión del día. Es el
  * único con permiso de escritura (sólo para empujar esa etiqueta): se controla con su propia forma exacta
  * (`TAGGER_SHAPE`) y con las reglas que valen para cualquier workflow de un repo público.
  *
@@ -753,16 +753,16 @@ const SHAPE = [
 ];
 
 /**
- * LA FORMA de `version-tag.yml` (`--tagger`): el workflow que le pone a cada merge a `main` la etiqueta con su número
- * (scripts/ci/version-tag.js). Es el ÚNICO con permiso de escritura, y sólo en su job: corre en un push a `main` o a
- * mano (nunca con el código de un pedido), una corrida por vez, y no lee ningún secreto (empuja la etiqueta con la credencial que
+ * LA FORMA de `version-tag.yml` (`--tagger`): el workflow que le pone la etiqueta con su número a la versión del día
+ * (scripts/ci/version-tag.js). Es el ÚNICO con permiso de escritura, y sólo en su job: corre cuando la noche de Windows
+ * termina en verde sobre `main`, o a mano con la prueba corta y la aprobación (nunca con el código de un pedido), uno por vez, y no lee ningún secreto (empuja la etiqueta con la credencial que
  * deja el checkout). Cambiarlo es cambiar esto en el mismo commit, como el `ci.yml`.
  * Después de etiquetar publica la versión de la semana (scripts/ci/weekly-release.js), y ése es el único paso con el token de
  * la corrida: crear una release es una llamada a la API, no un empuje. Es el mismo token que ya deja el checkout, en un
  * renglón fijo (`TAGGER_TOKEN_LINE`); la regla `secrets` lo deja pasar ahí y en ningún otro lado.
  */
 const TAGGER_TOKEN_LINE = '          GITHUB_TOKEN: ${{ github.token }}';
-const TAGGER_RELEASE_RUN = '        run: node scripts/ci/weekly-release.js --sha "${GITHUB_SHA}"';
+const TAGGER_RELEASE_RUN = '        run: node scripts/ci/weekly-release.js --sha "${TAG_SHA}"';
 /** ¿El renglón `i` es el token del paso que publica la versión de la semana? El renglón fijo, y su paso corre ese guion. */
 function isWeeklyReleaseToken(lines, i) {
   if (lines[i].raw !== TAGGER_TOKEN_LINE) return false;
@@ -783,18 +783,51 @@ const RELEASE_PINNED_NODE_SETUP = [
 const TAGGER_SHAPE = [
   'name: version-tag',
   'on:',
-  '  push:',
+  '  workflow_run:',
+  '    workflows: [windows-nightly]',
+  '    types: [completed]',
   '    branches: [main]',
   '  workflow_dispatch:',
-  'concurrency:',
-  '  group: version-tag',
-  '  cancel-in-progress: false',
   'permissions:',
   '  contents: read',
   'jobs:',
-  '  tag:',
+  '  windows-short:',
+  `    if: ${CONTEXT}.event_name == 'workflow_dispatch' && ${CONTEXT}.ref == 'refs/heads/main'`,
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 50',
+  '    strategy:',
+  '      matrix:',
+  '        scenario: [install-pwsh, update-published, brakes-by-shell]',
+  '    steps:',
+  '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  '      - name: La prueba corta de Windows',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-short',
+  '        run: |',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block',
+  '          exit $LASTEXITCODE',
+  '  urgent-approval:',
+  '    needs: [windows-short]',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 10',
+  '    environment: urgent-version',
+  '    steps:',
+  '      - name: La versión urgente está aprobada',
+  '        run: echo "versión urgente aprobada para ${GITHUB_SHA}"',
+  '  tag:',
+  '    needs: [urgent-approval]',
+  `    if: \${{ !cancelled() && (${CONTEXT}.event.workflow_run.conclusion == 'success' || needs.urgent-approval.result == 'success') }}`,
+  '    runs-on: ubuntu-latest',
+  '    timeout-minutes: 10',
+  '    concurrency:',
+  '      group: version-tag',
+  '      cancel-in-progress: false',
+  '    env:',
+  `      TAG_SHA: \${{ ${CONTEXT}.event.workflow_run.head_sha || ${CONTEXT}.sha }}`,
   '    permissions:',
   '      contents: write',
   '    steps:',
@@ -804,8 +837,8 @@ const TAGGER_SHAPE = [
   '        with:',
   '          fetch-depth: 0',
   ...RELEASE_PINNED_NODE_SETUP,
-  '      - name: La etiqueta con el número de este merge',
-  '        run: node scripts/ci/version-tag.js tag --sha "${GITHUB_SHA}"',
+  '      - name: La etiqueta con el número de esta versión',
+  '        run: node scripts/ci/version-tag.js tag --sha "${TAG_SHA}"',
   // después de etiquetar: si falla, la etiqueta ya está. El token de la corrida sólo acá (TAGGER_TOKEN_LINE)
   '      - name: La versión de la semana, si pasaron 7 días desde la última',
   '        env:',

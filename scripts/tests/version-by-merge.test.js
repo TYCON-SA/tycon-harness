@@ -129,42 +129,54 @@ test('T3 NextNumber_AboveTagsAndFloor_NeverBackwards', () => {
   assert.strictEqual(VT.nextNumber({ today: '2030.01.16', tags: ['release', 'v1'], floor: FLOOR }), '2030.01.16.1');
 });
 
-test('T4 Decide_TaggedOrNotTip_DoesNothing', () => {
+test('T4 Decide_TaggedOrOlderThanATag_DoesNothing_OffMainRefuses', () => {
   const sha = 'd'.repeat(40);
-  assert.deepStrictEqual(VT.decide({ sha, isTip: true, today: '2030.01.16', tags: [], floor: FLOOR }), { action: 'tag', name: 'v2030.01.16.1', version: '2030.01.16.1' });
-  const tagged = VT.decide({ sha, isTip: true, tipTags: ['v2030.01.16.1'], today: '2030.01.16', tags: ['v2030.01.16.1'], floor: FLOOR });
+  const base = { sha, onMain: true, today: '2030.01.16', tags: [], floor: FLOOR };
+  assert.deepStrictEqual(VT.decide(base), { action: 'tag', name: 'v2030.01.16.1', version: '2030.01.16.1' });
+  const tagged = VT.decide({ ...base, ownTags: ['v2030.01.16.1'], laterTags: ['v2030.01.16.1'], tags: ['v2030.01.16.1'] });
   assert.strictEqual(tagged.action, 'skip');
   assert.match(tagged.reason, /ya tiene su número/);
-  const old = VT.decide({ sha, isTip: false, today: '2030.01.16', tags: [], floor: FLOOR });
+  const old = VT.decide({ ...base, laterTags: ['v2030.01.16.1'], tags: ['v2030.01.16.1'] });
   assert.strictEqual(old.action, 'skip');
-  assert.match(old.reason, /ya no es la punta/);
+  assert.match(old.reason, /adentro de una versión más nueva \(v2030\.01\.16\.1\)/);
+  const off = VT.decide({ ...base, onMain: false });
+  assert.strictEqual(off.action, 'refuse');
 });
 
-test('T5 TagCli_RealRepos_SerialNumbers_IdempotentAndOnlyTheTip', () => {
+// 🔴 Falla con: numerar la punta en vez del commit que la noche probó; un número más alto en un commit más viejo; o un número
+// en un commit que no está en main
+test('T5 TagCli_RealRepos_NumbersTheTestedCommit_NeverAnOlderOne_NeverOffMain', () => {
   const { pub, work } = toy();
   const first = git(work, ['rev-parse', 'HEAD']);
   const a = tagCli(work, first, '2030.01.16');
   assert.strictEqual(a.status, 0, a.stderr);
   assert.match(a.stdout, /v2030\.01\.16\.1/);
-  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1']);
   // otra vez sobre el mismo commit: nada
   const again = tagCli(work, first, '2030.01.16');
   assert.strictEqual(again.status, 0);
   assert.match(again.stdout, /ya tiene su número/);
-  // dos merges seguidos: la corrida del primero llega tarde (ya no es la punta) y no numera; la del segundo, sí
+  // la noche probó `third`, y mientras tanto entró otro merge: numera el probado, no la punta
   const second = merge(work, 'b');
   const third = merge(work, 'c');
-  const late = tagCli(work, second, '2030.01.16');
+  const tip = merge(work, 'd');
+  assert.strictEqual(tagCli(work, third, '2030.01.17').status, 0);
+  assert.strictEqual(git(pub, ['rev-list', '-n', '1', 'v2030.01.17.1']), third);
+  // uno anterior al numerado no recibe un número más alto
+  const late = tagCli(work, second, '2030.01.17');
   assert.strictEqual(late.status, 0);
-  assert.match(late.stdout, /ya no es la punta/);
-  assert.strictEqual(tagCli(work, third, '2030.01.16').status, 0);
-  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.16.2']);
-  assert.strictEqual(git(pub, ['rev-list', '-n', '1', 'v2030.01.16.2']), third);
+  assert.match(late.stdout, /versión más nueva/);
+  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.17.1']);
   // --dry-run no crea ni empuja
-  const fourth = merge(work, 'd');
-  const dry = tagCli(work, fourth, '2030.01.16', ['--dry-run']);
-  assert.match(dry.stdout, /pondría v2030\.01\.16\.3/);
-  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.16.2']);
+  assert.match(tagCli(work, tip, '2030.01.17', ['--dry-run']).stdout, /pondría v2030\.01\.17\.2/);
+  // un commit que no está en main: no pude (2), sin etiqueta
+  git(work, ['checkout', '--quiet', '-b', 'otra']);
+  fs.writeFileSync(path.join(work, 'x.txt'), 'x\n');
+  git(work, ['add', '-A']);
+  git(work, ['commit', '--quiet', '-m', 'fuera de main']);
+  const off = tagCli(work, git(work, ['rev-parse', 'HEAD']), '2030.01.17');
+  assert.strictEqual(off.status, 2);
+  assert.match(off.stderr, /no está en main/);
+  assert.deepStrictEqual(remoteTags(pub), ['v2030.01.16.1', 'v2030.01.17.1']);
   // un sha que no es un commit completo: no pude (2), nunca un verde
   assert.strictEqual(tagCli(work, 'abc', '2030.01.16').status, 2);
 });
@@ -367,7 +379,22 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   const broken = (from, to) => WF.check(text.replace(from, to), { tagger: true }).map((b) => b.rule);
   assert.ok(broken('  contents: read\n', '  contents: write\n').includes('shape'), 'escritura para todo el workflow: rojo');
   assert.ok(broken('cancel-in-progress: false', 'cancel-in-progress: true').includes('shape'), 'cortar una ejecución en fila: rojo');
-  assert.ok(broken('  push:\n', '  pull_request_target:\n  push:\n').includes('pull-request-target'));
+  assert.ok(broken('  workflow_dispatch:\n', '  pull_request_target:\n  workflow_dispatch:\n').includes('pull-request-target'));
+  // la versión sale sólo con la noche en verde, o con la prueba corta y la aprobación: sin eso, rojo
+  for (const [from, to] of [
+    ["github.event.workflow_run.conclusion == 'success' || ", "github.event_name == 'workflow_run' || "],
+    [" || needs.urgent-approval.result == 'success'", " || github.event_name == 'workflow_dispatch'"],
+    ['    needs: [windows-short]\n', ''], ['    environment: urgent-version\n', ''], ['--mode block', '--mode warn'],
+    ['    branches: [main]\n', ''], ['github.event.workflow_run.head_sha || github.sha', 'github.sha'],
+  ]) {
+    assert.ok(text.includes(from), from);
+    assert.ok(broken(from, to).includes('shape'), `${from.trim()} → ${to.trim() || 'nada'}: rojo`);
+  }
+  // los escenarios de la prueba corta existen, y la noche que se espera se llama así
+  const short = /scenario: \[([^\]]*)\]/.exec(text)[1].split(', ');
+  for (const sc of short) assert.ok(require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js')).SCENARIOS.includes(sc), sc);
+  assert.match(fs.readFileSync(path.join(dir, 'windows-nightly.yml'), 'utf8'), /^name: windows-nightly$/m);
+  assert.match(text, /^    workflows: \[windows-nightly\]$/m);
   // el sha sale del workflow: Dependabot lo cambia ahí y una persona en la forma del control; la prueba no se queda atrás
   const checkout = /actions\/checkout@[0-9a-f]{40}/.exec(text)[0];
   assert.ok(broken(checkout, `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'con escritura, otro sha de la acción: rojo');
@@ -375,7 +402,7 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   // la versión de la semana va DESPUÉS de etiquetar, y es el único paso con el token de la corrida (crear una release es
   // una llamada a la API): en el paso que etiqueta, o con otro nombre, es rojo
   const tagStep = text.indexOf('node scripts/ci/version-tag.js tag');
-  assert.ok(tagStep > 0 && text.indexOf('node scripts/ci/weekly-release.js --sha "${GITHUB_SHA}"') > tagStep, 'la versión de la semana, después de etiquetar');
+  assert.ok(tagStep > 0 && text.indexOf('node scripts/ci/weekly-release.js --sha "${TAG_SHA}"') > tagStep, 'la versión de la semana, después de etiquetar');
   assert.ok(broken('run: node scripts/ci/version-tag.js', 'env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: node scripts/ci/version-tag.js').includes('secrets'), 'el token en el paso que etiqueta: rojo');
   assert.ok(broken('GITHUB_TOKEN: ${{ github.token }}', 'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}').includes('secrets'), 'el token por el contexto de secretos: rojo');
   assert.ok(broken('MAINTAINER_LOGINS: ${{ vars.MAINTAINER_LOGINS }}', 'MAINTAINER_LOGINS: ${{ github.token }}').includes('secrets'), 'el token en otro renglón: rojo');

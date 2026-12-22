@@ -120,19 +120,20 @@ red» (no network). It refuses if a source's `origin` is not the one `install` f
 - **How a clone of the public repo is recognized**: by its remote, compared against the list the exporter leaves in the copy
   (`scripts/setup/public-remotes.json`; in the internal repos that file does not exist). With any other remote, both channels
   are `main` without rewriting: it is an internal clone, and `doctor` says so.
-- **The number**: `YYYY.MM.DD.N`, and **the merge** sets it: when a merge gets into `main`, a workflow of the public repo
-  (`.github/workflows/version-tag.yml`, with `scripts/ci/version-tag.js`) puts the `v<number>` tag on it. One
-  run goes at a time and each one numbers the tip: two merges never take the same number, and the number never goes down. `version.json` brings `"numbering": "merge-tag"` and
+- **The number**: `YYYY.MM.DD.N`, and **one version comes out per day**: when the Windows night ends green, a workflow
+  (`.github/workflows/version-tag.yml`, with `scripts/ci/version-tag.js`) puts the `v<number>` tag on the `main` commit
+  that night tested. A red night gives no version. The **urgent** one is launched by hand: it goes through a short Windows test
+  and a person approves it. Two versions never take the same number, and the number never goes down. `version.json` brings `"numbering": "merge-tag"` and
   its `version` stays fixed: it is the **floor**, the number a machine with the earlier code sees (it only looks at that file). The
   number of a commit is that of its tag; a commit without a tag and without the mark, that of its file (the earlier ones). A
-  tip with the mark and still without a tag (the merge just got in) **waits**: it is «up to date» until the tag arrives, and
+  tip with the mark and still without a tag (its version is not out yet) **waits**: it is «up to date» until the tag arrives, and
   if hours go by without it arriving it is said, because no machine updates. The clone brings the tags in the same
   `fetch`; the machine without a clone, in the same `info/refs` (with a saved permission, one more API query, only if the tip
   brings the mark).
 - **Do not go down**: it is decided by number (numeric parts: `2026.09.30.10` is greater than `2026.09.30.9`), not by ancestry. Moving to
   `stable` with a newer installed version does not go down: «instalada X, estable Y: no se baja; para volver, `rollback`» (installed X, stable Y: it does not go down; to go back, `rollback`), and it applies
   the next stable one greater than or equal. An equal number with a different sha is applied in a clone (with the number by tag it does not happen:
-  each merge has its own).
+  each version has its own).
 - **What the person created inside the clone** (an own skill in `skills/`, for example) does not block the move. It is blocked
   only by an untracked file whose path collides with one the new version brings: there nothing is touched and the path is named.
   What on disk is the same file also collides even if it differs in upper/lower case or in the form of an accent (Mac and

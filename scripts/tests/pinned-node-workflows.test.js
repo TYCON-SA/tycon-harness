@@ -99,6 +99,7 @@ function looseInAzure(text, rel) {
  * corre node tiene que instalarlo; uno de acá que ya no corre node (o no existe) también es rojo: la lista no se pudre.
  */
 const IMAGE_NODE_ALLOWED = {
+  '.github/workflows/version-tag.yml:windows-short': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre los escenarios con él; el Node de la máquina sólo corre el guion',
   '.github/workflows/windows-nightly.yml:suites': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre las suites con él; el Node de la máquina sólo corre el guion, como un dev (los trabajos de Windows de ci.yml, igual)',
   '.github/workflows/code-scanning.yml:analyze': 'corre sólo new-quality-findings.js, que lee el informe del análisis: no corre pruebas',
   '.github/workflows/site-image.yml:imagen': 'dos lecturas chicas de JSON (el informe de vulnerabilidades y latest-release.js) y la sonda dentro de la imagen, con el Node de la imagen a propósito: no corre pruebas',

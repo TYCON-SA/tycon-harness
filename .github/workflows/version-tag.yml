@@ -1,16 +1,22 @@
-# version-tag.yml — el número de versión lo pone el merge: cada merge que entra a main recibe una etiqueta v<número>
-# (scripts/ci/version-tag.js). Una máquina instalada compara ese número para saber si hay algo nuevo.
+# version-tag.yml — el número de versión: una etiqueta v<número> por día, sobre el commit de main que la noche de Windows
+# probó entero y dio verde (scripts/ci/version-tag.js). Una máquina instalada compara ese número para saber si hay algo
+# nuevo. Una noche en rojo no da versión: la siguiente en verde numera todo lo que entró.
 #
 # No empuja a main ni a ninguna rama: lo que entra a main entra por la cola de merge, y esto sólo etiqueta lo que ya
-# entró. Por eso es el ÚNICO workflow con permiso de escritura, y el permiso es sólo del job que etiqueta.
+# entró. Por eso es el ÚNICO workflow con permiso de escritura del contenido, y el permiso es sólo del job que etiqueta.
 #
 # Lo que este archivo tiene que cumplir lo verifica scripts/ci/check-public-workflow.js --tagger (lo corre
 # scripts/tests/version-by-merge.test.js), con su forma EXACTA línea por línea: cambiar este archivo es cambiar los dos
 # en el mismo commit.
-#   · corre en un push a main, o a mano (workflow_dispatch: si la corrida de la punta no existió), y en nada más —nunca
-#     con el código de un pedido; a mano sobre otra rama no hace nada, porque sólo numera la punta de main—;
-#   · las corridas no se pisan: corre una por vez y GitHub deja UNA sola esperando (la nueva reemplaza a la que esperaba;
-#     como cada corrida numera la punta de main, no se pierde nada). Dos merges nunca toman el mismo número;
+#   · corre cuando termina windows-nightly sobre main, y numera sólo si terminó en verde; el commit es el que probó esa noche
+#     (`head_sha`), no la punta, que ya puede ser otra;
+#   · la versión urgente es a mano, sobre main (workflow_dispatch): numera la punta de ese momento después de una prueba corta
+#     de Windows (`windows-short`: instalar de cero, actualizar desde lo publicado y los frenos por cada consola) y de la
+#     aprobación de una persona (`urgent-approval`). La aprobación la pide el entorno `urgent-version` de la configuración del
+#     repo, con su aprobador: sin ese entorno configurado, la plataforma no le pide nada a nadie;
+#   · nunca corre con el código de un pedido;
+#   · los que etiquetan no se pisan: uno por vez, y dos versiones nunca toman el mismo número. La fila es del job y no del
+#     workflow: una urgente que espera su aprobación no frena la versión del día;
 #   · el checkout trae la historia y las etiquetas; cada acción va fijada por el sha completo de su commit.
 #
 # Después de etiquetar, publica la versión de la semana (scripts/ci/weekly-release.js) si pasaron 7 días desde la
@@ -21,21 +27,58 @@
 name: version-tag
 
 on:
-  push:
+  workflow_run:
+    workflows: [windows-nightly]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: version-tag
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  tag:
+  # la prueba corta de la urgente: los mismos escenarios que corren en un pedido, y una falla nueva frena
+  windows-short:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      matrix:
+        scenario: [install-pwsh, update-published, brakes-by-shell]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: La prueba corta de Windows
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-short
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block
+          exit $LASTEXITCODE
+
+  # espera a la persona, después de la prueba: aprueba sabiendo que dio verde
+  urgent-approval:
+    needs: [windows-short]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: urgent-version
+    steps:
+      - name: La versión urgente está aprobada
+        run: echo "versión urgente aprobada para ${GITHUB_SHA}"
+
+  tag:
+    needs: [urgent-approval]
+    # la noche en verde (sin la prueba corta ni la aprobación, que se saltean), o la urgente con las dos
+    if: ${{ !cancelled() && (github.event.workflow_run.conclusion == 'success' || needs.urgent-approval.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: version-tag
+      cancel-in-progress: false
+    env:
+      TAG_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     permissions:
       contents: write
     steps:
@@ -54,10 +97,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node-fijo.outputs.version }}
-      - name: La etiqueta con el número de este merge
-        run: node scripts/ci/version-tag.js tag --sha "${GITHUB_SHA}"
+      - name: La etiqueta con el número de esta versión
+        run: node scripts/ci/version-tag.js tag --sha "${TAG_SHA}"
       - name: La versión de la semana, si pasaron 7 días desde la última
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MAINTAINER_LOGINS: ${{ vars.MAINTAINER_LOGINS }}
-        run: node scripts/ci/weekly-release.js --sha "${GITHUB_SHA}"
+        run: node scripts/ci/weekly-release.js --sha "${TAG_SHA}"

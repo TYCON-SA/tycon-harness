@@ -1,33 +1,32 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * scripts/ci/version-tag.js — el número de versión lo pone el merge, no cada pedido.
+ * scripts/ci/version-tag.js — el número de versión lo pone una etiqueta, no cada pedido.
  *
  * POR QUÉ EXISTE. Una máquina instalada sabe si hay algo nuevo comparando números `AAAA.MM.DD.N`. Cuando cada pedido
  * subía `version.json` a mano por encima de `main`, dos pedidos en paralelo tomaban el mismo número: la cola de merge
  * los combina sin choque (es el mismo cambio en la misma línea) y `main` quedaba dos veces con el mismo número, y una
- * máquina sin clon no bajaba el segundo. El número ahora sale de una ETIQUETA `v<número>` que se pone sobre cada merge
- * a `main` después de que entra: nadie empuja a `main` por fuera de la cola; sólo se etiqueta lo que ya entró.
+ * máquina sin clon no bajaba el segundo. El número ahora sale de una ETIQUETA `v<número>` que se pone sobre un commit
+ * de `main` ya probado: el que la noche de Windows dio en verde, uno por día, o la punta en una versión urgente. Nadie empuja a `main` por fuera de la cola; sólo se etiqueta lo que ya entró.
  *
  * LA TRANSICIÓN. `version.json` gana `numbering: "merge-tag"` y su `version` queda FIJO: es el piso. Una máquina con el
  * código de antes sólo mira ese archivo: el pedido que trae este cambio lo sube una última vez, así esa máquina ve un
  * número mayor, baja, y lo que baja ya lee etiquetas. Las etiquetas arrancan por encima del piso.
  *
- *   tag --sha <commit>          (lo corre .github/workflows/version-tag.yml en cada push a main) trae `main` y las
- *                               etiquetas; si `<commit>` ya no es la punta de `main`, no hace nada (la corrida del merge
- *                               siguiente numera la punta); si ya tiene etiqueta, tampoco; si no, crea `v<número>` y la
- *                               empuja. `--dry-run` dice qué haría sin crear ni empujar.
+ *   tag --sha <commit>          (lo corre .github/workflows/version-tag.yml) trae `main` y las etiquetas; si `<commit>`
+ *                               o uno posterior ya tiene número, no hace nada; si no está en `main`, no lo numera
+ *                               (2); si no, crea `v<número>` y la empuja. `--dry-run` dice qué haría sin crear ni empujar.
  *   check-pr --base <rev> --tip <rev>
  *                               el paso `version` de scripts/ci/public-ci.sh: con la marca en la base, el pedido no
  *                               cambia el número ni la marca; sin la marca (antes de la transición), el número tiene que
  *                               SUBIR, como siempre.
  *
  * EL NÚMERO. La fecha es la de hoy en UTC, pero nunca anterior a la de la última etiqueta ni a la del piso (un reloj
- * atrasado no da un número menor); `N` es 1 más el mayor `N` de esa fecha entre las etiquetas y el piso. Las corridas
- * no se pisan (`concurrency`): corre una por vez, y GitHub deja UNA sola esperando —la nueva reemplaza a la que
- * esperaba—; como cada corrida numera la punta de `main`, la reemplazada no hace falta. Dos merges nunca toman el mismo
- * número. Si la corrida de la punta no existió (Actions caído), se corre a mano desde la pestaña Actions
- * (`workflow_dispatch` sobre main): numera la punta.
+ * atrasado no da un número menor); `N` es 1 más el mayor `N` de esa fecha entre las etiquetas y el piso. Los que
+ * etiquetan no se pisan (`concurrency` del job): dos versiones nunca toman el mismo número. Un commit anterior a uno ya
+ * numerado no recibe número: sería una versión más alta con código más viejo. Una noche en rojo no numera nada: la
+ * siguiente en verde trae todo lo que entró. Si hace falta antes, la versión urgente se lanza a mano (`workflow_dispatch`
+ * sobre main).
  *
  * SALIDAS. 0 = hecho (etiquetó, o no le tocaba) · 1 = rojo (check-pr: el pedido toca lo que no debe) · 2 = no pude
  * (git falló, un `version.json` ilegible): nunca es un verde.
@@ -56,13 +55,16 @@ function nextNumber({ today, tags = [], floor = null }) {
 }
 
 /**
- * Qué hacer con un commit recién llegado a `main`: `{ action: 'tag', name, version }` o `{ action: 'skip', reason }`.
- * `tipTags`: las etiquetas que ya apuntan a ese commit; `isTip`: si sigue siendo la punta de `main`.
+ * Qué hacer con un commit probado: `{ action: 'tag', name, version }`, `{ action: 'skip', reason }` o
+ * `{ action: 'refuse', reason }`. `ownTags`: las etiquetas que ya apuntan a ese commit; `laterTags`: las que lo contienen (la
+ * suya incluida); `onMain`: si `main` lo contiene.
  */
-function decide({ sha, isTip, tipTags = [], today, tags = [], floor = null }) {
-  const own = VO.bestTag(tipTags);
+function decide({ sha, onMain, ownTags = [], laterTags = [], today, tags = [], floor = null }) {
+  const own = VO.bestTag(ownTags);
   if (own) return { action: 'skip', reason: `${String(sha).slice(0, 7)} ya tiene su número (${VO.tagName(own)})` };
-  if (!isTip) return { action: 'skip', reason: `${String(sha).slice(0, 7)} ya no es la punta de main: la ejecución del merge siguiente numera la punta` };
+  if (!onMain) return { action: 'refuse', reason: `${String(sha).slice(0, 7)} no está en main: no le pongo número` };
+  const later = VO.bestTag(laterTags);
+  if (later) return { action: 'skip', reason: `${String(sha).slice(0, 7)} ya está adentro de una versión más nueva (${VO.tagName(later)})` };
   const version = nextNumber({ today, tags, floor });
   return { action: 'tag', name: VO.tagName(version), version };
 }
@@ -90,7 +92,7 @@ function checkPr(base, tip) {
 
 function git(root, args) {
   const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
-  return { ok: r.status === 0, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim() };
+  return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim() };
 }
 
 /** El `version.json` de un commit: el objeto, `null` si no lo trae; tira si está y no se lee. */
@@ -112,22 +114,24 @@ function cmdTag(root, { sha, dryRun, today }) {
   if (!/^[0-9a-f]{40}$/.test(String(sha || ''))) return fail(`tag: --sha tiene que ser el commit completo (40 hex), llegó «${sha}»`);
   const f = git(root, ['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main', `+refs/tags/${VO.TAG_PREFIX}*:refs/tags/${VO.TAG_PREFIX}*`]);
   if (!f.ok) return fail(`tag: no pude traer main y las etiquetas: ${f.err || 'git fetch falló'}`);
-  const tip = git(root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main^{commit}']);
-  if (!tip.ok) return fail('tag: no pude leer la punta de main después de traerla');
+  const inMain = git(root, ['merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main']);
+  if (!inMain.ok && inMain.status !== 1) return fail(`tag: no pude mirar si ${sha.slice(0, 7)} está en main: ${inMain.err || 'git falló'}`);
   const all = git(root, ['tag', '--list', `${VO.TAG_PREFIX}*`]);
   // las que ya numeran ese commit: sólo las livianas, como las leen las máquinas
   const own = git(root, ['for-each-ref', '--points-at', sha, '--format=%(objecttype) %(refname:strip=2)', `refs/tags/${VO.TAG_PREFIX}*`]);
-  if (!all.ok || !own.ok) return fail(`tag: no pude listar las etiquetas: ${all.err || own.err}`);
+  const later = git(root, ['for-each-ref', '--contains', sha, '--format=%(objecttype) %(refname:strip=2)', `refs/tags/${VO.TAG_PREFIX}*`]);
+  if (!all.ok || !own.ok || !later.ok) return fail(`tag: no pude listar las etiquetas: ${all.err || own.err || later.err}`);
   let floor = null;
   try { const j = readVersionAt(root, sha); floor = j ? j.version : null; } catch (e) { return fail(`tag: ${e.message}`); }
-  const ownTags = lines(own.out).filter((l) => l.startsWith('commit ')).map((l) => l.slice('commit '.length));
-  const d = decide({ sha, isTip: tip.out === sha, tipTags: ownTags, today, tags: lines(all.out), floor });
+  const light = (r) => lines(r.out).filter((l) => l.startsWith('commit ')).map((l) => l.slice('commit '.length));
+  const d = decide({ sha, onMain: inMain.ok, ownTags: light(own), laterTags: light(later), today, tags: lines(all.out), floor });
+  if (d.action === 'refuse') return fail(`tag: ${d.reason}`);
   if (d.action === 'skip') { console.log(`version-tag: ${d.reason}`); return 0; }
   if (dryRun) { console.log(`version-tag: pondría ${d.name} sobre ${sha.slice(0, 7)} (--dry-run: no creo ni empujo nada)`); return 0; }
   const made = git(root, ['tag', d.name, sha]);
   if (!made.ok) return fail(`tag: no pude crear ${d.name}: ${made.err}`);
   const pushed = git(root, ['push', '-q', 'origin', `refs/tags/${d.name}`]);
-  if (!pushed.ok) return fail(`tag: no pude empujar ${d.name}: ${pushed.err} (la etiqueta quedó sólo en esta copia; la ejecución del merge siguiente numera la punta)`);
+  if (!pushed.ok) return fail(`tag: no pude empujar ${d.name}: ${pushed.err} (la etiqueta quedó sólo en esta copia; volvé a lanzar la corrida)`);
   console.log(`version-tag: ${d.name} sobre ${sha.slice(0, 7)}`);
   return 0;
 }
