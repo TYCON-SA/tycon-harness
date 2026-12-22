@@ -16,6 +16,8 @@ const os = require('os');
 const path = require('path');
 const { ROOT, GUARD, LAUNCHER, lab } = require('./lib/public-guard-lab.js');
 const HL = require('./lib/hook-failure-lab.js');
+const { bashArgv } = require('./lib/real-shell.js');
+const { sh } = require('./lib/shell-path.js');
 const { CASOS, CONTROLES } = require('./lib/hook-failure-cases.js');
 
 const POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hook-failure-policy.json'), 'utf8'));
@@ -43,7 +45,7 @@ test('T11 Matrix_FailClosedToday_EveryPathStillBlocks @story-8.159 @ac-0 — cad
     'entrada-sin-comando-con-gh': () => L.correr(`esto no es json ${EN_TERRENO}`),
     'error-propio-con-gh-o-push': () => [L.correr(L.evento(EN_TERRENO), { guion: L.sola }), L.correr(L.evento('git push origin main'), { guion: L.sola })],
     'error-en-la-salida-principal': () => [L.correr(L.evento(EN_TERRENO), { guion: L.roto('throw') }), L.correr(L.evento(FUERA), { guion: L.roto('throw') })],
-    'sin-node-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { argv: ['/bin/bash', LAUNCHER, 'node-que-no-esta', GUARD] }),
+    'sin-node-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { argv: bashArgv(LAUNCHER, 'node-que-no-esta', GUARD) }),
     'reloj-vencido-en-su-terreno': () => L.correr(L.evento(EN_TERRENO), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }),
   };
   for (const c of [...fila.fail_closed_today, ...fila.fail_closed_new]) {
@@ -59,7 +61,7 @@ test('Matrix_PublicPush_EveryModeInTerrainBlocks_OutsidePasses @story-8.159 @ac-
     'no es JSON': (cmd) => L.correr(`no es json ${cmd}`),
     'JSON sin el campo': (cmd) => L.correr(JSON.stringify({ tool_input: { otra: cmd } })),
     'sin sus bibliotecas': (cmd) => L.correr(L.evento(cmd), { guion: L.sola }),
-    'sin node': (cmd) => L.correr(L.evento(cmd), { argv: ['/bin/bash', LAUNCHER, 'node-que-no-esta', GUARD] }),
+    'sin node': (cmd) => L.correr(L.evento(cmd), { argv: bashArgv(LAUNCHER, 'node-que-no-esta', GUARD) }),
     'reloj vencido': (cmd) => L.correr(L.evento(cmd), { guion: L.roto('hang'), extra: { TYCON_PUBLIC_GUARD_TIMEOUT_S: '1' } }),
   };
   // la entrada vacía no puede traer un `gh`: sólo tiene su variante fuera del terreno
@@ -126,8 +128,8 @@ function correrModo(L, f, modo, entrada, cwd) {
     // la línea que escribe el instalador sin el Node propio del arnés: `node "<guion>"`, o detrás de su lanzador si lo
     // lleva; un guion de shell, tal cual
     const lanzador = f.lanzador && !f.lanzador_repo ? path.join(ROOT, 'scripts', 'hooks', f.lanzador) : null;
-    if (lanzador) o.argv = ['/bin/bash', lanzador, 'node', g];
-    else if (!g.endsWith('.sh')) o.argv = ['/bin/bash', '-c', `node "${g}"`];
+    if (lanzador) o.argv = bashArgv(lanzador, 'node', g);
+    else if (!g.endsWith('.sh')) o.argv = bashArgv('-c', sh`node "${g}"`);
   } else if (modo === 'without-jq-or-node') o.PATH = L.pathSin(['jq', 'node']);
   else if (modo === 'without-ps') o.PATH = L.pathSin(['pgrep', 'ps']);
   else if (modo === 'without-git') o.PATH = L.pathSin(['git']);
