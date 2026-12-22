@@ -86,7 +86,8 @@ test('NoAccess_LineaDeComandos_DesdeElBash', (t) => {
   const f = path.join(carpeta(t), 'cerrado.txt');
   fs.writeFileSync(f, 'x');
   // el bash le pasa la ruta a node como la ve él (en Windows, /c/… o /tmp/…): node la recibe en su forma de Windows
-  const enBash = (orden) => spawnSync(bash, ['-c', `node "$1" ${orden} "$2"`, 'no-access', CLI.replace(/\\/g, '/'), f.replace(/\\/g, '/')], { encoding: 'utf8', windowsHide: true });
+  // el texto del comando es fijo: la orden y las rutas van como argumentos, nunca pegadas adentro
+  const enBash = (orden) => spawnSync(bash, ['-c', 'node "$1" "$2" "$3"', 'no-access', CLI.replace(/\\/g, '/'), orden, f.replace(/\\/g, '/')], { encoding: 'utf8', windowsHide: true });
   let r = enBash('sin-lectura');
   try {
     assert.strictEqual(r.status, 0, r.stderr);
