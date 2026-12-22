@@ -536,3 +536,34 @@ test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que 
     ['az repos pr create --source-branch a --target-branch main --title t', 'frena'], ['npm test', 'frena'], ['rm -rf /', 'frena']]);
   assert.strictEqual(k.same, 1);
 });
+
+test('T23 Replay_GoneCopy_LiveFolderOrUnmeasured — una copia borrada se pregunta en la misma carpeta del repo vivo; sin una, no se mide', (t) => {
+  const h = home(t);
+  const repo = path.join(h, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  const gone = path.join(repo, '.claude', 'worktrees', 'borrada');
+  const entry = (command, cwd) => ({ command, cwd, count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' });
+  const file = corpus(h, [
+    entry('ls sub-de-la-copia', path.join(gone, 'sub')),
+    entry('ls raiz-de-la-copia', gone),
+    entry('ls carpeta-que-no-esta', path.join(gone, 'no-esta')),
+    entry('ls fuera-de-un-repo', path.join(h, 'no-existe', 'x')),
+    entry('ls viva', h),
+  ]);
+  const asked = path.join(h, 'asked.txt');
+  const mod = writeModule(h, 'anota.js', `const fs = require('fs');
+module.exports = { decide(command, { cwd }) { fs.appendFileSync(${JSON.stringify(asked)}, command + '\\t' + cwd + '\\n'); return 'pasa'; } };\n`);
+  const r = run(h, ['--corpus', file, '--old', mod, '--new', mod, '--json']);
+  assert.strictEqual(r.status, 1, `con comandos sin medir no sale verde: ${r.err}`);
+  const j = JSON.parse(r.out);
+  assert.strictEqual(j.same, 3);
+  assert.deepStrictEqual((j.unmeasured || []).map((x) => x.command).sort(), ['ls carpeta-que-no-esta', 'ls fuera-de-un-repo']);
+  assert.strictEqual(j.moved, 2);
+  const seen = [...new Set(fs.readFileSync(asked, 'utf8').trim().split('\n'))].sort();
+  assert.deepStrictEqual(seen, [`ls raiz-de-la-copia\t${repo}`, `ls sub-de-la-copia\t${path.join(repo, 'sub')}`, `ls viva\t${h}`].sort(),
+    'cada comando se preguntó en su carpeta viva; los que no se pueden llevar no se preguntaron');
+  const txt = run(h, ['--corpus', file, '--old', mod, '--new', mod]);
+  assert.match(txt.out, /No medidos \(su carpeta ya no existe[^)]*\): 2/);
+  assert.match(txt.out, /Llevados a la misma carpeta del repo vivo: 2/);
+});
