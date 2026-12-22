@@ -44,6 +44,8 @@ FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 T="$(mktemp -d "${TMPDIR:-/tmp}/harness-questions.XXXXXX")"; T="$(cd "$T" && pwd)"
+# en Windows, `C:/…`: la forma en que git guarda los remotos, que la copia del laboratorio (qlab_copy) tiene que encontrar
+source "$RAIZ/scripts/tests/lib/native-path.sh"; T="$(native_path "$T")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$T" harness-questions --place || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -59,18 +61,22 @@ source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 QLAB_TPL=""; QLAB_VARS=()
 qlab_copy() { # qlab_copy <plantilla> <destino> — copia el laboratorio y cambia la ruta de la plantilla por la del destino
   python3 - "$1" "$2" <<'PY'
-import ctypes, os, shutil, sys
+import ctypes, os, shutil, subprocess, sys
 tpl, dst = sys.argv[1], sys.argv[2]
 cloned = False
 try:
     f = getattr(ctypes.CDLL(None, use_errno=True), "clonefile", None)   # macOS: un árbol entero en una llamada
     cloned = f is not None and f(tpl.encode(), dst.encode(), 0) == 0
-except OSError:
+except (OSError, TypeError):   # TypeError: en Windows CDLL no acepta None, y no hay clonefile
     cloned = False
 if not cloned:
     shutil.rmtree(dst, ignore_errors=True)
-    if os.spawnvp(os.P_WAIT, "cp", ["cp", "-Rp", tpl, dst]) != 0: sys.exit(1)
-old, new = tpl.encode(), dst.encode()
+    if subprocess.call(["cp", "-Rp", tpl, dst]) != 0: sys.exit(1)
+# la ruta de la plantilla, escrita como la escribe cada uno: tal cual y, en Windows, con `\\` (node) y con `\\\\` (un JSON o
+# la configuración de git)
+pairs = [(tpl.encode(), dst.encode())]
+if os.name == "nt":
+    for sep in ("\\", "\\\\"): pairs.append((tpl.replace("/", sep).encode(), dst.replace("/", sep).encode()))
 for root, dirs, files in os.walk(dst):
     # los objetos de git no guardan rutas, y de un árbol de trabajo sólo su .git: lo versionado nace antes que la ruta
     dirs[:] = [d for d in dirs if d != "objects" and (".git" not in dirs or d == ".git")]
@@ -81,8 +87,10 @@ for root, dirs, files in os.walk(dst):
             if tpl in t: os.remove(p); os.symlink(t.replace(tpl, dst), p)
             continue
         with open(p, "rb") as fh: b = fh.read()
-        if old in b:
-            with open(p, "r+b") as fh: fh.write(b.replace(old, new)); fh.truncate()
+        c = b
+        for old, new in pairs: c = c.replace(old, new)
+        if c != b:
+            with open(p, "r+b") as fh: fh.write(c); fh.truncate()
 PY
 }
 qlab() {
