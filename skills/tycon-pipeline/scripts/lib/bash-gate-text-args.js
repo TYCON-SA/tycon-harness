@@ -139,30 +139,59 @@ function taparSimples(s, f) {
   return q ? null : out;
 }
 
-// `echo` o `printf` con sus palabras: las comillas sin `$(` ni comillas invertidas adentro, que sí corren
-const ARGS_DE_ECHO = /(^|[\s;&|(])((?:echo|printf)(?:[ \t]+(?:'[^'\n]*'|"(?:[^"\\$`\n]|\\.|\$(?!\())*"|[^\s;&|<>'"`$()]+|\$\{?\w+\}?))+)/g;
+// `echo` o `printf` al principio de un tramo, con sus palabras: las comillas sin `$(` ni comillas invertidas adentro
+const ARGS_DE_ECHO = /((?:^|[;&|(\n{]|[\s;](?:do|then|else))[ \t]*)((?:echo|printf)(?:[ \t]+(?:'[^'\n]*'|"(?:[^"\\$`\n]|\\.|\$(?!\())*"|[^\s;&|<>'"`$()]+|\$\{?\w+\}?))+)/g;
 
-/**
- * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
- * (`echo "$p => $d"`), no una redirección. Los de afuera de las comillas quedan como están.
- */
-function sinMayoresDeEcho(cmd) {
-  return String(cmd).replace(ARGS_DE_ECHO, (m, antes, resto) => antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')));
+/** Por cada posición del texto, si está afuera de comillas (con `\` que escapa afuera y adentro de las dobles). */
+function posicionesAfuera(s) {
+  const out = [];
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    out[i] = q === null;
+    const ch = s[i];
+    if (q !== "'" && ch === '\\') { out[++i] = q === null; continue; }
+    if (q === null && (ch === '"' || ch === "'")) q = ch;
+    else if (ch === q) q = null;
+  }
+  return out;
 }
 
 /**
- * Las palabras de los `sed` sin `-i` del comando, cuando son los únicos que pueden editar: uno así escribe sólo lo que
- * diga su guion (`w`), aunque el guion llegue en una variable, y las palabras de los otros comandos del renglón no son
- * suyas. null si corre otro editor en el lugar, un `-i` o algo anidado: entonces cuentan todas.
+ * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
+ * (`echo "$p => $d"`), no una redirección. Sólo el que corre como comando (al principio de un tramo, afuera de comillas);
+ * los `<` y `>` de afuera de las comillas quedan como están.
+ */
+function sinMayoresDeEcho(cmd) {
+  const s = String(cmd);
+  const fuera = posicionesAfuera(s);
+  return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length]
+    ? antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')) : m));
+}
+
+/**
+ * Las palabras de los `sed` del comando, cuando son los únicos editores y cada uno sólo imprime un rango: `sed -n
+ * "$A,$Bp" a.txt`, al principio de su tramo, con el guion como un rango que imprime (números o variables que el
+ * comando no asigna ni lee) y archivos escritos. Uno así no escribe nada, y las palabras de los otros comandos del
+ * renglón no son suyas. null en cualquier otro caso (un `-i` o `-I`, otro editor, algo anidado, un `for`, `read`,
+ * `set --`, una función, un `$` en las opciones o en los archivos): entonces cuentan todas.
  */
 function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
-  if (anidados) return null;
+  const c = String(cmd);
+  if (anidados || /\b(?:for|while|until|read|mapfile|readarray|getopts|eval|source|declare|typeset|let|set)\b|\(\)|printf\s+-v/.test(c)) return null;
+  const VALOR = String.raw`(?:\d+|\$|\$\{?[A-Za-z_]\w*\}?)`;
+  const RANGO = new RegExp(`^${VALOR}(?:,${VALOR})?p$`);
   const out = [];
-  for (const t of tramos(cmd)) {
+  for (const t of tramos(c)) {
     if (!editaEnSitio(t)) continue;
     const w = palabras(t).filter(Boolean);
-    const editores = w.filter((x) => /^(?:g?sed|perl|ruby|g?awk|ed|ex)$/.test(path.basename(x)));
-    if (editores.length !== 1 || !/sed$/.test(editores[0]) || w.some((x) => /^(?:-[A-Za-z0-9]*i|--in-place)/.test(x))) return null;
+    if (!/^g?sed$/.test(path.basename(w[0] || ''))) return null;
+    let j = 1;
+    while (/^(?:-[nErsuz]+|--(?:quiet|silent|regexp-extended))$/.test(w[j] || '')) j++;
+    const guion = String(w[j] || '').replace(/["']/g, '');
+    const archivos = w.slice(j + 1);
+    if (!RANGO.test(guion) || archivos.some((x) => /^-|[$`]/.test(x))) return null;
+    // una variable del guion que el comando asigna puede llevar un `w` (`A="1w h.md"`)
+    for (const m of guion.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (new RegExp(`(?:^|[^\\w$])${m[1]}=`).test(c)) return null;
     out.push(...w);
   }
   return out.length ? out : null;

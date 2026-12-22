@@ -547,7 +547,7 @@ test('T18 ComillasInvertidas_QueCorrenDeVerdad_SiguenFrenando', () => {
 //    del mismo renglón (un `grep` que sólo las lee).
 test('T19 SedSinGuionEscrito_LaHistoriaDeOtroComando_NoEsSuya', () => {
   const e = escena();
-  for (const c of ['sed -n "$A,$Bp" a.txt; grep -n x specs/story-9.1-x.md', 'p(){ sed -n "$2,$3p" "$1"; }; p a.txt 1 2; grep -n x specs/story-9.1-x.md']) {
+  for (const c of ['sed -n "$A,$Bp" a.txt; grep -n x specs/story-9.1-x.md', 'sed -n "${A},${B}p" a.txt | head -5; cat specs/story-9.1-x.md']) {
     assert.ok(!juzgar(e, c, e.producto).includes(HISTORIA), `sólo lee: ${c}`);
   }
 });
@@ -563,6 +563,15 @@ test('T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando', () => {
     'sed -n "$A" a.txt; perl -pi -e s/a/b/ specs/story-9.1-x.md',
     'ls specs/story-9.1-x.md | xargs perl -pi -e "$A"',
     'find specs -name "*.md" -exec sed -n "$A" {} \\; -exec perl -pi -e s/a/b/ {} \\;',
+    // el guion o los archivos llegan por otro lado: una variable con `w`, un bucle, los argumentos, una función
+    'G="w specs/story-9.1-x.md"; sed -n "$A,${B}p;$G" a.txt',
+    'A="1w specs/story-9.1-x.md"; sed -n "$A,$Bp" a.txt',
+    'for f in specs/*.md; do sed $I "$A,$Bp" "$f"; done',
+    'for f in specs/story-9.1-x.md; do sed -I "" "$A,$Bp" "$f"; done',
+    'set -- specs/story-9.1-x.md; sed -I "" "$A,$Bp" "$1"',
+    'read f <<< specs/story-9.1-x.md; sed -I "" "$A,$Bp" "$f"',
+    'ls specs/story-9.1-x.md | while read f; do sed $I "$A,$Bp" "$f"; done',
+    'p(){ sed "$@"; }; p -I "" "$A,$Bp" specs/story-9.1-x.md',
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });
@@ -589,6 +598,9 @@ test('T22 RedireccionDeVerdadEnElFor_SigueFrenando', () => {
     'cat specs/story-9.1-x.md; for p in A; do echo "$p => x" >> "specs/story-9.1-x.md"; done',
     'for p in specs/*.md; do echo "x => y" > "$p"; done',
     'echo "a => $(echo x > specs/story-9.1-x.md)"',
+    // un «echo » adentro de un texto de otro programa no es un echo: la redirección de después es de verdad
+    'grep -n "^ echo " a.txt > specs/story-9.1-x.md; printf "listo\\n"',
+    'git log --grep="fix echo " > specs/story-9.1-x.md "--format=%s"',
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });

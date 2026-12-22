@@ -802,7 +802,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (h.length) return h;
     }
   }
-  if (!enSitio && !destinosB.length && !deGit.length && !ESCRIBE.test(TA.sinMayoresDeEcho(cmd || ''))) return [];
+  if (!enSitio && !destinosB.length && !deGit.length && (!ESCRIBE.test(String(cmd || '')) || (!targets.length && !ESCRIBE.test(TA.sinMayoresDeEcho(cmd || ''))))) return [];
   // con todos los editores en el lugar escritos como `sed` que nombra sus archivos, lo que escriben es lo que nombran:
   // la carpeta de un `cd` es desde dónde se leen, y una historia que tocan se ensaya para ver si le cambia el estado
   const seds = enSitio ? sedsLiterales(cmd) : null;
