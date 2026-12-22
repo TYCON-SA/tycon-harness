@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { fullPath, setPath, pathWithout } = require('./real-shell.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'public-push-guard.js');
@@ -47,24 +48,17 @@ function lab(t) {
   const env = (extra = {}) => {
     const e = { ...process.env, HOME: casa, USERPROFILE: casa, ...extra };
     delete e.TYCON_HOME;
-    return e;
+    return setPath(e, extra.PATH === undefined ? fullPath() : extra.PATH);
   };
   const evento = (command, cwd = clon) => JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } });
   const correr = (input, { guion = GUARD, extra = {}, argv = null, timeout = 30000 } = {}) => {
     const r = spawnSync(argv ? argv[0] : process.execPath, argv ? argv.slice(1) : [guion], { input, encoding: 'utf8', env: env(extra), cwd: dir, timeout });
     return { code: r.status, err: r.stderr || '', out: r.stdout || '' };
   };
-  // un PATH con bash y lo básico pero sin node: una carpeta con enlaces a cada programa que se pide
-  const pathSin = (falta, programas = ['bash', 'cat', 'grep', 'printf', 'sed', 'git', 'node', 'head', 'tr']) => {
-    const bin = path.join(dir, `bin-sin-${falta}`);
-    fs.mkdirSync(bin, { recursive: true });
-    for (const p of programas) {
-      if (p === falta) continue;
-      const w = spawnSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8' }).stdout.trim();
-      if (w && !fs.existsSync(path.join(bin, p))) fs.symlinkSync(w, path.join(bin, p));
-    }
-    return bin;
-  };
+  // un PATH con bash y lo básico pero sin lo que falta. En Windows trae además el resto de la máquina: lo que la prueba
+  // necesita que no esté va en `falta`, aunque no esté en `programas`
+  const pathSin = (falta, programas = ['bash', 'cat', 'grep', 'printf', 'sed', 'git', 'node', 'head', 'tr']) => pathWithout(
+    path.join(dir, `bin-sin-${[].concat(falta).join('-')}`), falta, programas);
   return { dir, casa, clon, sola, roto, env, evento, correr, pathSin };
 }
 

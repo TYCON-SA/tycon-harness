@@ -25,6 +25,7 @@ const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const { windowsShim } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-tool.js'));
 const STUB = path.join(__dirname, 'account-home-stub.js');
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -155,6 +156,8 @@ fs.writeFileSync(argv[argv.indexOf('-o') + 1], '## revisor\\nVeredicto: limpio\\
 function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   const bin = tmp('mr-bin-');
   fs.writeFileSync(path.join(bin, 'codex'), CODEX_FALSO, { mode: 0o755 });
+  // en Windows, con su `.exe` al lado: sin él el lanzador no lo arranca y cada revisor sale -1
+  windowsShim(path.join(bin, 'codex'));
   const codexHome = path.join(E.casa, '.codex');
   fs.mkdirSync(codexHome, { recursive: true });
   for (const a of revisores) fs.writeFileSync(path.join(codexHome, `${a}.config.toml`), 'model = "x"\n');

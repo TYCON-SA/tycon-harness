@@ -3753,6 +3753,24 @@ withWaiverLog(() => {
   fs.rmSync(d, { recursive: true, force: true });
 }
 
+// 🔴 Falla con (T-1968): la raíz desde la que se nombra lo que carga una prueba salía de comparar como texto su ruta
+// entera con su ruta en la historia; en Windows una va con `\` y la otra con `/`, y el aviso decía «venció por
+// ..\lib\x.js». Las dos se comparan con `/`, y el archivo cargado se nombra con `/` desde la raíz del repo.
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rmx-carga-'));
+  const prueba = path.join(d, 'tests', 'feature.test.js');
+  fs.mkdirSync(path.dirname(prueba), { recursive: true });
+  fs.mkdirSync(path.join(d, 'lib'));
+  fs.writeFileSync(prueba, "require('../lib/x.js');\ntest('caso @story-9.9 @ac-2', () => {});\n");
+  fs.writeFileSync(path.join(d, 'lib', 'x.js'), 'module.exports = 1;\n');
+  for (const rel of ['tests/feature.test.js', 'tests\\feature.test.js']) {
+    const out = rm.codigoQueCarganLasPruebas([{ abs: prueba, rel }], '9.9', []);
+    check(`Matriz_CargaDeLaPrueba_SeNombraDesdeLaRaiz @T-1968 (${rel})`,
+      out.length === 1 && out[0].rel === 'lib/x.js' && out[0].prueba === rel && String(out[0].criterios) === '2', JSON.stringify(out));
+  }
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
 console.log('');
 if (failures > 0) {
   console.error(`✗ ${failures} caso(s) fallando`);
