@@ -177,7 +177,8 @@ function pestanaDeLaSesion(lab, args) {
         escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora, clasificar: () => null, delegacion: () => ({ ok: false, motivo: 'sin delegación en esta pestaña' }), huellaDeLaMaquina: () => ({ huella: 'a1b2c3d4e5f60718' }) });
     },
     correr: () => spawnSync(process.execPath, [args0(cmd), ...args], { cwd: lab.repo, encoding: 'utf8',
-      env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: DESTINO }, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: ahora + 60000 } }) }),
+      // el registro y el árbol son de Mac: el guion los juzga con sus reglas también en Windows, donde la ventana no tiene esas vías
+      env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: DESTINO }, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: ahora + 60000, plataforma: 'darwin' } }) }),
   };
 }
 const REEMPLAZO = ['approve-mockup', '--replace-delegated', '--approved', 'persona: el dueño aprobó la maqueta'];

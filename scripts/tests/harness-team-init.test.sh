@@ -91,6 +91,12 @@ export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0="url.$GH_BARES/.insteadOf" GIT_CONFIG
   GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1="Persona de laboratorio" GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2="lab@example.invalid"
 
 H() { "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" "$@"; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla (como en harness-plan.test.sh)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "⏭ harness-team-init: $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
+# una carpeta como la escribe el programa: en Windows, `C:\…` (node); en Mac y Linux, tal cual
+como_la_dice() { if [ "$EN_WINDOWS" = 1 ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 jget() { "$REAL_NODE" -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o==null?undefined:o[k],j);console.log(v===undefined?"<ausente>":typeof v==="object"?JSON.stringify(v):String(v))}catch(e){console.log("<ilegible>")}' "$1" "$2"; }
 files_in() { [ -d "$1" ] && (cd "$1" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ') || echo 'no existe'; }
 
@@ -114,6 +120,7 @@ if [ "$RC" -eq 0 ] && [ ! -e "$D" ] && [ "$(harness_lab_home_hash)" = "$HASH0" ]
 else no "T30 --dry-run (rc $RC, carpeta $([ -e "$D" ] && echo existe || echo no)): $(brief "$BASE/t30a.out")"; fi
 
 # ══ T25 · con terminal: pregunta y escribe sólo los tres archivos ═══════════════════════════════════════════════════
+if con_terminal "T25 (las preguntas en una terminal)"; then
 D="$BASE/perfiles/gh"
 # la última respuesta («no») es la del repo de historias, que se pregunta al final
 LAB_PTY_DELAY=3 harness_lab_pty $'acme\ngithub\nacme/harness-team-profile\n'"$D"$'\nn\nno' "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init > "$BASE/t25.out" 2>&1; RC=$?
@@ -128,6 +135,7 @@ if [ "$(jget "$D/team-repos.json" profile)" = '{"platform":"github","org":"acme"
 else no "T25 team-repos.json: $(cat "$D/team-repos.json" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"; fi
 if grep -q 'nombre de la organización' "$BASE/t25.out" && grep -q 'git init' "$BASE/t25.out" && grep -q 'github.com/new' "$BASE/t25.out"; then ok "T25 el resumen dice cómo crear el repo privado vacío y, con «no» a git, imprime los comandos"
 else no "T25 el resumen: $(brief "$BASE/t25.out" 600)"; fi
+fi
 
 # ══ T26 · Azure DevOps ═══════════════════════════════════════════════════════════════════════════════════════════
 D="$BASE/perfiles/az"
@@ -159,10 +167,10 @@ if [ "$RC" -ne 0 ] && grep -q 'org/nombre\|org/repo' "$BASE/t29dir.out" && [ ! -
 else no "T29 dirección inválida (rc $RC): $(brief "$BASE/t29dir.out")"; fi
 mkdir -p "$BASE/perfiles/llena" && printf 'algo\n' > "$BASE/perfiles/llena/README.md"
 H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/perfiles/llena" < /dev/null > "$BASE/t21full.out" 2>&1; RC=$?
-if [ "$RC" -eq 1 ] && grep -qF "$BASE/perfiles/llena" "$BASE/t21full.out" && [ "$(files_in "$BASE/perfiles/llena")" = "README.md " ]; then ok "T29 una carpeta que existe y no está vacía: sale 1 nombrándola, sin tocarla"
+if [ "$RC" -eq 1 ] && grep -qF "$(como_la_dice "$BASE/perfiles/llena")" "$BASE/t21full.out" && [ "$(files_in "$BASE/perfiles/llena")" = "README.md " ]; then ok "T29 una carpeta que existe y no está vacía: sale 1 nombrándola, sin tocarla"
 else no "T29 carpeta llena (rc $RC): $(brief "$BASE/t21full.out")"; fi
 printf 'un archivo\n' > "$BASE/perfiles/es-archivo"
-H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/perfiles/es-archivo/adentro" < /dev/null > "$BASE/t29mk.out" 2>&1; RC=$?
+H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$(native_path "$BASE/perfiles/es-archivo/adentro")" < /dev/null > "$BASE/t29mk.out" 2>&1; RC=$?
 if [ "$RC" -ne 0 ] && grep -q 'carpeta' "$BASE/t29mk.out"; then ok "T29 una carpeta que no se puede crear: sale $RC diciéndolo"
 else no "T29 carpeta imposible (rc $RC): $(brief "$BASE/t29mk.out")"; fi
 
@@ -171,11 +179,13 @@ D="$BASE/perfiles/sin-git"; mkdir -p "$LAB/no-git-bin"
 env PATH="$LAB/no-git-bin" "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$D" < /dev/null > "$BASE/t29a.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'git init' "$BASE/t29a.out" && grep -q 'git push' "$BASE/t29a.out" && [ ! -d "$D/.git" ] && [ "$(files_in "$D")" = "team-layer.json team-profile.json team-repos.json " ]; then ok "T29 sin git en el PATH: escribe los tres archivos e imprime los dos comandos para pegar"
 else no "T29 sin git (rc $RC): $(brief "$BASE/t29a.out" 500)"; fi
+if con_terminal "T29 (el push que falla tras los «s» en una terminal)"; then
 D="$BASE/perfiles/push-falla"
 LAB_PTY_DELAY=2 harness_lab_pty $'s\ns\nno' "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --name acme --platform github --profile-repo acme/no-existe --dir "$D" > "$BASE/t29b.out" 2>&1; RC=$?
 if [ "$RC" -eq 1 ] && [ "$("$REAL_GIT" -C "$D" rev-list --count HEAD 2>/dev/null)" = 1 ] && grep -q 'git push' "$BASE/t29b.out" && ! grep -q 'Instalo esta máquina' "$BASE/t29b.out"; then
   ok "T29 un push que falla: sale 1, deja la carpeta con su commit local, repite los comandos y no ofrece instalar con el perfil"
 else no "T29 push que falla (rc $RC, commits $("$REAL_GIT" -C "$D" rev-list --count HEAD 2>/dev/null)): $(brief "$BASE/t29b.out" 600)"; fi
+fi
 
 # ══ T38 · la versión, la línea pegable y el código de salida ═════════════════════════════
 # en una máquina instalada por versión publicada, «la instalada» es la del estado, nunca el piso de version.json
@@ -190,14 +200,16 @@ STATE_V="$(jget "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json" version.n
 if [ "$RC" -eq 0 ] && grep -qF -- "--version $STATE_V --team acme/harness-team-profile" "$BASE/t32a.out" && ! grep -q '2026\.10\.01\.1' "$BASE/t32a.out" && [ "$(jget "$D/team-layer.json" requires.harness)" = ">= $STATE_V" ]; then
   ok "T38 (clase 11) instalada por versión publicada: el paso 3 y requires.harness usan la versión del estado ($STATE_V), no el piso de version.json"
 else no "T38 la versión instalada (rc $RC, estado $STATE_V, requires $(jget "$D/team-layer.json" requires.harness)): $(grep -o '3\. .*' "$BASE/t32a.out" | cut -c1-300)"; fi
-if grep -qE 'node "[^"]+/scripts/setup/harness\.js" install --version' "$BASE/t32a.out"; then ok "T38 (clase 10) la línea para instalar con el perfil lleva la ruta del árbol entre comillas"
+if grep -qE 'node "[^"]+[/\\]scripts[/\\]setup[/\\]harness\.js" install --version' "$BASE/t32a.out"; then ok "T38 (clase 10) la línea para instalar con el perfil lleva la ruta del árbol entre comillas"
 else no "T38 la ruta sin comillas: $(grep -o '3\. .*' "$BASE/t32a.out" | cut -c1-300)"; fi
 # un git que no puede commitear (sin identidad) tras «s» no sale 0: el perfil no quedó subido
+if con_terminal "T38 (git sin identidad tras el «s» en una terminal)"; then
 D="$BASE/perfiles/sin-identidad"
 LAB_PTY_DELAY=2 harness_lab_pty $'s\nno' env -u EMAIL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_1=user.useConfigOnly GIT_CONFIG_VALUE_1=true GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
   "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --name acme --platform github --profile-repo acme/otro-perfil --dir "$D" > "$BASE/t32c.out" 2>&1; RC=$?
 if [ "$RC" -eq 1 ] && grep -q 'no pudo commitear' "$BASE/t32c.out" && ! grep -q 'Instalo esta máquina' "$BASE/t32c.out"; then ok "T38 (clase 13) git sin identidad tras «s»: sale 1 diciéndolo, como el push que falla"
 else no "T38 commit fallido (rc $RC): $(grep -m2 -E 'falló|no pudo|Instalo' "$BASE/t32c.out" | tr '\n' ' ' | cut -c1-500)"; fi
+fi
 # la organización de Azure va codificada en ado.org (como en la URL del repo que arma parseTeam),
 # y el lector real de la configuración la acepta así
 ADO_OUT="$("$REAL_NODE" -e '
@@ -220,6 +232,7 @@ if [ "$ADO_OUT" = OK ]; then ok "T38 (Azure) ado.org lleva la organización codi
 else no "T38 ado.org codificada: $ADO_OUT"; fi
 
 # ══ T28 · con git: commit, push al repo del perfil e install --team ══════════════════════════════════════════════
+if con_terminal "T28 (los «s» a git y a instalar, en una terminal)"; then
 D="$BASE/perfiles/push"
 LAB_PTY_DELAY=3 harness_lab_pty $'s\ns\ns\nno' "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$D" > "$BASE/t28.out" 2>&1; RC=$?
 PUSHED="$("$REAL_GIT" -C "$PROFILE_BARE" ls-tree --name-only main 2>/dev/null | tr '\n' ' ')"
@@ -235,6 +248,13 @@ if grep -qF 'npx @tyconsa/harness@latest --team acme/harness-team-profile' "$BAS
 else no "T28 el resumen: $(brief "$BASE/t28.out" 600)"; fi
 if grep -q 'TYCON_GITHUB_TOKEN' "$BASE/t28.out" && ! grep -q 'el instalador se lo pide' "$BASE/t28.out"; then ok "T38 (clase 12, GitHub) la línea para el equipo dice que el permiso va en TYCON_GITHUB_TOKEN y no promete que el guion lo pida"
 else no "T38 el permiso del equipo en GitHub: $(grep -o '4\. .*' "$BASE/t28.out" | cut -c1-400)"; fi
+else
+  # sin la terminal, el perfil que T10 lee de un repo remoto se sube a mano: lo que los «s» de T28 hacen con git
+  D="$BASE/perfiles/push"
+  H team-init --name acme --platform github --profile-repo acme/harness-team-profile --dir "$D" --no-stories < /dev/null > "$BASE/t28.out" 2>&1 \
+    && "$REAL_GIT" -C "$D" init -q -b main && "$REAL_GIT" -C "$D" add -A && "$REAL_GIT" -C "$D" commit -q -m "el perfil" \
+    && "$REAL_GIT" -C "$D" push -q "$PROFILE_BARE" main >/dev/null 2>&1 || no "T28 en Windows: no pude subir el perfil a mano para T10: $(brief "$BASE/t28.out")"
+fi
 
 # ══ T45 · el repo de historias ════════════════════════════════════════════════════════════════
 # las plantillas genéricas del núcleo (scripts/setup/harness/team-stories/), llenas y en su lugar del repo, al lado de la carpeta del
@@ -247,7 +267,7 @@ H team-init --name acme --platform github --profile-repo acme/harness-team-profi
 if [ "$RC" -eq 0 ] && [ "$(files_in "$S")" = "$GH_FILES" ] && no_markers "$S" && [ -x "$S/.githooks/pre-commit" ] && grep -q 'Las historias de \*\*acme\*\*' "$S/README.md"; then
   ok "T45 GitHub con --stories: el repo de historias al lado del perfil, en su lugar, sin marcadores y con el hook ejecutable"
 else no "T45 GitHub (rc $RC): $(files_in "$S") — $(brief "$BASE/t45a.out" 500)"; fi
-if grep -q 'acme-stories' "$BASE/t45a.out" && grep -q 'control requerido' "$BASE/t45a.out" && grep -qF "cd \"$S\" && git init" "$BASE/t45a.out" && [ ! -d "$S/.git" ]; then
+if grep -q 'acme-stories' "$BASE/t45a.out" && grep -q 'control requerido' "$BASE/t45a.out" && grep -qF "cd \"$(como_la_dice "$S")\" && git init" "$BASE/t45a.out" && [ ! -d "$S/.git" ]; then
   ok "T45 el resumen dice cómo crearlo, los dos comandos y la política de rama de GitHub, sin hacer git"
 else no "T45 el resumen de GitHub: $(grep -A3 -i 'historias' "$BASE/t45a.out" | tr '\n' ' ' | cut -c1-600)"; fi
 D="$BASE/historias/az/perfil"; S="$BASE/historias/az/acme-stories"
@@ -270,23 +290,27 @@ if [ "$RC" -eq 0 ] && [ ! -e "$BASE/historias/seco" ] && grep -q '.github/workfl
 else no "T45 --dry-run (rc $RC): $(brief "$BASE/t45f.out" 400)"; fi
 mkdir -p "$BASE/historias/ocupada" && printf 'algo\n' > "$BASE/historias/ocupada/README.md"
 H team-init --stories-only --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/historias/ocupada" < /dev/null > "$BASE/t45g.out" 2>&1; RC=$?
-if [ "$RC" -eq 1 ] && grep -qF "$BASE/historias/ocupada" "$BASE/t45g.out" && [ "$(files_in "$BASE/historias/ocupada")" = "README.md " ]; then ok "T45 una carpeta que existe y no está vacía: sale 1 nombrándola, sin tocarla"
+if [ "$RC" -eq 1 ] && grep -qF "$(como_la_dice "$BASE/historias/ocupada")" "$BASE/t45g.out" && [ "$(files_in "$BASE/historias/ocupada")" = "README.md " ]; then ok "T45 una carpeta que existe y no está vacía: sale 1 nombrándola, sin tocarla"
 else no "T45 carpeta ocupada (rc $RC): $(brief "$BASE/t45g.out")"; fi
 TPL="$LAB_HOME/.tycon/harness/scripts/setup/harness/team-stories/README.md"; cp "$TPL" "$BASE/tpl.bak" && printf '\n{{NADIE_LO_LLENA}}\n' >> "$TPL"
 H team-init --stories-only --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/historias/marca" < /dev/null > "$BASE/t45h.out" 2>&1; RC=$?
 cp "$BASE/tpl.bak" "$TPL"
 if [ "$RC" -eq 1 ] && grep -q 'NADIE_LO_LLENA' "$BASE/t45h.out" && [ ! -e "$BASE/historias/marca" ]; then ok "T45 un marcador que team-init no sabe llenar: sale 1 nombrándolo, sin escribir nada"
 else no "T45 marcador desconocido (rc $RC): $(brief "$BASE/t45h.out")"; fi
+if con_terminal "T45 (el nombre por defecto con Enter en una terminal)"; then
 D="$BASE/historias/tty/perfil"
 LAB_PTY_DELAY=3 harness_lab_pty $'acme\ngithub\nacme/harness-team-profile\n'"$D"$'\nn\n' "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init > "$BASE/t45i.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(files_in "$BASE/historias/tty/harness-team-stories")" = "$GH_FILES" ]; then ok "T45 con terminal, Enter acepta el nombre por defecto (<repo del perfil sin -profile>-stories)"
 else no "T45 con terminal (rc $RC): $(ls "$BASE/historias/tty" 2>/dev/null | tr '\n' ' ') — $(brief "$BASE/t45i.out" 500)"; fi
+fi
 
 # T45 · el contenido del repo de historias y el «no» en la terminal
 S="$BASE/historias/gh/acme-stories"
 if grep -q 'CLAUDE.md' "$S/AGENTS.md" 2>/dev/null; then ok "T45 AGENTS.md es un puntero a CLAUDE.md"; else no "T45 AGENTS.md: $(cat "$S/AGENTS.md" 2>/dev/null)"; fi
+if con_terminal "T45 (el «no» al paso 6 en una terminal)"; then
 if [ ! -e "$BASE/perfiles/harness-team-stories" ] && grep -q '6\. ¿Armo también el repo de historias' "$BASE/t25.out"; then ok "T45 con terminal, «no» al paso 6 no arma el repo de historias"
 else no "T45 «no» en la terminal: $(ls "$BASE/perfiles" | tr '\n' ' ')"; fi
+fi
 H team-init --stories-only --no-stories --name acme --platform github --profile-repo acme/harness-team-profile < /dev/null > "$BASE/t45j.out" 2>&1; RC=$?
 H team-init --stories-only --stories no --name acme --platform github --profile-repo acme/harness-team-profile --dir "$BASE/historias/no-es-nombre" < /dev/null > "$BASE/t45k.out" 2>&1; RC2=$?
 if [ "$RC" -eq 2 ] && [ "$RC2" -eq 2 ] && grep -q -- '--no-stories' "$BASE/t45k.out" && [ ! -e "$BASE/historias/no-es-nombre" ]; then ok "T45 --stories-only con --no-stories sale 2; «--stories no» no arma un repo llamado «no» (sale 2 y dice --no-stories)"
@@ -330,7 +354,7 @@ COMMITS="$("$REAL_GIT" -C "$D" rev-list --count main 2>/dev/null)"
 if [ "$RC" -eq 0 ] && [ "$(files_in "$D")" = "team-layer.json team-profile.json " ] && [ "$COMMITS" = 1 ] && [ -z "$("$REAL_GIT" -C "$D" status --porcelain 2>/dev/null)" ] && [ "$(jget "$D/team-layer.json" name)" = solo ]; then
   ok "T46 team-init --local: la declaración y el perfil (sin team-repos.json), con git y un commit en main, sin nada sin commitear"
 else no "T46 --local (rc $RC, commits «${COMMITS}»): $(files_in "$D") — $(brief "$BASE/t46.out" 500)"; fi
-if grep -qF "install --version $VERSION --team \"$D\"" "$BASE/t46.out" && grep -q 'git remote add origin' "$BASE/t46.out" && grep -q 'git push' "$BASE/t46.out" && grep -q 'harness.js install --team' "$BASE/t46.out" && grep -qi 'copia de respaldo' "$BASE/t46.out" && ! grep -q 'github.com/new?owner=' "$BASE/t46.out"; then
+if grep -qF "install --version $VERSION --team \"$(como_la_dice "$D")\"" "$BASE/t46.out" && grep -q 'git remote add origin' "$BASE/t46.out" && grep -q 'git push' "$BASE/t46.out" && grep -q 'harness.js install --team' "$BASE/t46.out" && grep -qi 'copia de respaldo' "$BASE/t46.out" && ! grep -q 'github.com/new?owner=' "$BASE/t46.out"; then
   ok "T46 el resumen ofrece instalar con la carpeta y dice cómo subirlo después (remote, push e install --team), sin pedir dirección"
 else no "T46 el resumen de --local: $(brief "$BASE/t46.out" 700)"; fi
 # sin red: las rutas públicas apuntan a un puerto cerrado; --local arma igual el perfil mínimo que trae esta versión,
@@ -342,9 +366,11 @@ COMMITS="$("$REAL_GIT" -C "$DN" rev-list --count main 2>/dev/null)"
 if [ "$RC" -eq 0 ] && [ "$(files_in "$DN")" = "team-layer.json team-profile.json " ] && [ "$COMMITS" = 1 ] && [ "$(jget "$DN/team-layer.json" name)" = solo ] && [ "$(jget "$DN/team-layer.json" requires.harness)" = ">= $VERSION" ] && [ "$(jget "$DN/team-profile.json" install.profile)" = minimal ] && grep -q 'sin el ejemplo publicado' "$BASE/t46n.out"; then
   ok "T46 --local sin red: arma el perfil mínimo de esta versión, con git y un commit en main, y dice que no usó el ejemplo publicado"
 else no "T46 --local sin red (rc $RC, commits «${COMMITS}»): $(files_in "$DN") — $(brief "$BASE/t46n.out" 500)"; fi
+if con_terminal "T46 (la plataforma «local» contestada en una terminal)"; then
 LAB_PTY_DELAY=3 harness_lab_pty $'solo2\nlocal\n'"$BASE/solo/tty-profile"$'\nn' "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --no-stories > "$BASE/t46b.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(files_in "$BASE/solo/tty-profile")" = "team-layer.json team-profile.json " ]; then ok "T46 con terminal, «local» como plataforma arma el perfil local sin preguntar dirección"
 else no "T46 con terminal (rc $RC): $(files_in "$BASE/solo/tty-profile") — $(brief "$BASE/t46b.out" 500)"; fi
+fi
 env PATH="$LAB/no-git-bin" "$REAL_NODE" "$LAB_HOME/.tycon/harness/scripts/setup/harness.js" team-init --local --name solo --dir "$BASE/solo/sin-git" < /dev/null > "$BASE/t47.out" 2>&1; RC=$?
 if [ "$RC" -eq 1 ] && [ ! -e "$BASE/solo/sin-git" ] && grep -q 'git' "$BASE/t47.out"; then ok "T47 --local sin git en la máquina: sale 1 diciéndolo, sin escribir la carpeta"
 else no "T47 --local sin git (rc $RC): $(brief "$BASE/t47.out" 400)"; fi
@@ -375,7 +401,7 @@ mkdir -p "$LAB_AUTHOR_TREE/skills/tycon-pipeline" && cp -R "$RAIZ/skills/tycon-p
 H install --version latest --team "$D" --yes < /dev/null > "$BASE/t48a.out" 2>&1; RC=$?
 TEAM_IN_STATE="$("$REAL_NODE" -e 'try{const s=require(process.argv[1]);console.log(s.team?s.team.repo:"")}catch{console.log("")}' "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json")"
 PK="$LAB_HOME/.tycon/harness/packs/svelte-fastapi"
-if [ "$RC" -eq 0 ] && [ "$TEAM_IN_STATE" = "$D" ] && [ -f "$PK/pack.json" ] && [ -f "$PK/agents/example-fastapi-reviewer.md" ] && [ -f "$PK/exam/example-fastapi-reviewer.json" ]; then
+if [ "$RC" -eq 0 ] && [ "$TEAM_IN_STATE" = "$(como_la_dice "$D")" ] && [ -f "$PK/pack.json" ] && [ -f "$PK/agents/example-fastapi-reviewer.md" ] && [ -f "$PK/exam/example-fastapi-reviewer.json" ]; then
   ok "T48 install --team <carpeta>: el paquete del perfil local queda instalado (con su examen) y el estado guarda la carpeta"
 else no "T48 install --team local (rc $RC, estado «${TEAM_IN_STATE}»): $(ls "$PK" 2>/dev/null | tr '\n' ' ') — $(brief "$BASE/t48a.out" 600)"; fi
 H install --version latest --defaults --yes < /dev/null > "$BASE/t48b.out" 2>&1; RC=$?
@@ -389,7 +415,7 @@ if [ "$RC" -eq 0 ] && grep -q '"depth": "standard"' "$PK/pack.json" 2>/dev/null;
 else no "T48 update (rc $RC): $(grep -o '"depth": "[a-z]*"' "$PK/pack.json" 2>/dev/null | head -1) — $(brief "$BASE/t48c.out" 500)"; fi
 # T10: el perfil sólo en esta máquina es un aviso amarillo que no cambia el código de doctor
 H doctor < /dev/null > "$BASE/t10.out" 2>&1; RC=$?
-if grep -q '! .*copia de respaldo' "$BASE/t10.out" && grep -qF "$D" "$BASE/t10.out" && ! grep -q '✗ .*copia de respaldo' "$BASE/t10.out" && ! grep -q '✗ .*svelte-fastapi' "$BASE/t10.out"; then
+if grep -q '! .*copia de respaldo' "$BASE/t10.out" && grep -qF "$(como_la_dice "$D")" "$BASE/t10.out" && ! grep -q '✗ .*copia de respaldo' "$BASE/t10.out" && ! grep -q '✗ .*svelte-fastapi' "$BASE/t10.out"; then
   ok "T10 doctor con el perfil local: aviso «sin copia de respaldo» con la carpeta, nunca en rojo (doctor salió $RC)"
 else no "T10 doctor perfil local (rc $RC): $(grep -i 'respaldo\|svelte' "$BASE/t10.out" | tr '\n' ' ' | cut -c1-500)"; fi
 # con el perfil leído de un repo remoto (el de GitHub de juguete de T28), el aviso se va
