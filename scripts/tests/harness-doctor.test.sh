@@ -518,8 +518,8 @@ fi
 # nunca lo lee); cuánto queda registrado por él, archivo por archivo, como dato y con el comando (harness.js relocate);
 # rojo si ningún nombre resuelve o si los dos apuntan a clones distintos; un viejo que es una carpeta ajena o un archivo
 # es un dato. Todo de sólo lectura. Los enlaces se arman por Node (en Windows, junctions).
-PN="$(node -p "require('$RAIZ/scripts/setup/harness/place.js').PLACE_NAME")"
-LN="$(node -p "require('$RAIZ/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
+PN="$(node -p 'require(process.argv[1]).PLACE_NAME' "$RAIZ/scripts/setup/harness/place.js")"   # la ruta, como argumento: metida en el código, en Windows node no la encuentra
+LN="$(node -p 'require(process.argv[1]).LEGACY_PLACE_NAME' "$RAIZ/scripts/setup/harness/place.js")"
 T26_PLACE="$LAB_HOME/.claude/$PN"; T26_OLD="$LAB_HOME/.claude/$LN"
 t26_link() { node -e 'const fs=require("fs");const [t,a]=process.argv.slice(1);try{fs.unlinkSync(a)}catch(_){try{fs.rmdirSync(a)}catch(_){}}if(t!=="-")fs.symlinkSync(t,a,process.platform==="win32"?"junction":"dir")' "$1" "$2"; }
 t26_rm() { node -e 'const fs=require("fs");const a=process.argv[1];try{fs.unlinkSync(a)}catch(_){try{fs.rmdirSync(a)}catch(_){}}' "$1"; }
@@ -1024,6 +1024,9 @@ T79_ALL0H="$(printf '%s' "$JSON" | jtxt "(d['fail'], d['warn'], d['ok'])")"
 T79_WBIN="$BASE/t79/witness-bin"; T79_WLOG="$BASE/t79/git-witness.log"
 mkdir -p "$T79_WBIN"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$T79_WLOG" "$(command -v git)" > "$T79_WBIN/git"; chmod +x "$T79_WBIN/git"
+# en Windows Node sólo lanza un `.exe`: sin él, doctor corre el git de verdad y el testigo no anota nada
+FAKE_TOOL="$RAIZ/scripts/tests/lib/fake-tool.js"
+node "$FAKE_TOOL" shim "$T79_WBIN/git" || mal "$T79 no pude armar el git testigo"
 # el freno REAL, en el árbol (lo que una versión de hoy trae)
 # (se nombra cada archivo, nunca su carpeta: el lector de dependencias de la validación cuenta entera una carpeta nombrada)
 t79_guard_into() {
@@ -1110,6 +1113,7 @@ printf '[core]\n\thooksPath = ~/.git-hooks\n' > "$T79_GITCONFIG"
 # `git config` que sale con un ERROR (ni 0 ni 1): no se pudo mirar, y se dice eso — no «git no tiene carpeta global»
 T79_BADGIT="$BASE/t79/git-roto"; mkdir -p "$T79_BADGIT"
 printf '#!/bin/sh\ncase "$*" in *"--type=path core.hooksPath"*) echo "fatal: de mentira" >&2; exit 3 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$T79_BADGIT/git"; chmod +x "$T79_BADGIT/git"
+node "$FAKE_TOOL" shim "$T79_BADGIT/git" || mal "$T79 no pude armar el git que sale con error"
 JSON="$(PATH="$(bash_path "$T79_BADGIT"):$PATH" GIT_CONFIG_GLOBAL="$T79_GITCONFIG" harness doctor --json 2>/dev/null)"; RC=$?
 t79_has "$JSON" warn "'no pude mirar la carpeta global de hooks de git' in t and 'salió 3' in t" && ! t79_has "$JSON" warn "'git no tiene carpeta global' in t" && [ "$RC" = "$T79_RC0" ] && [ "$(printf '%s' "$JSON" | jtxt "d['fail']")" = "$T79_FAIL0" ] \
   && ok "$T79 git config que sale con un error: «no pude mirar», no «git no tiene carpeta global» (aviso, no rojo)" || mal "$T79 git config con error: rc $RC warn=«$(t79_lines "$JSON" warn)»"
@@ -1142,6 +1146,7 @@ harness_lab_git "$T79_AUTHOR" remote add origin "$T79_REMOTE"; harness_lab_git "
 harness_lab_git "$BASE/t79" clone -q "$T79_REMOTE" "$T79_CLONE" >/dev/null 2>&1
 harness_lab_git "$T79_CLONE" fetch -q origin >/dev/null 2>&1
 T79_CLONE="$(native_path "$(cd "$T79_CLONE" && pwd -P)")"
+T79_CLONE_RX='t79.mantenimiento'   # el clon en lo que anota el git testigo: en Windows doctor se lo pasa a git con «\»
 # declara el clon que mantiene (paths.maintained) y NO el de mantenimiento: la lista sale de ahí, y se avisa con el comando
 t79_config "{ \"paths\": { \"maintained\": \"$T79_CLONE\" } }"
 doctor79
@@ -1209,13 +1214,13 @@ t79_has "$JSON" warn "'clon atrasado' in t and '3 commit(s) atrás de su rama pr
 #    Lo demás de doctor en una máquina con clon sí usa git: por eso el testigo tiene que haber anotado algo
 : > "$T79_WLOG"
 JSON="$(PATH="$(bash_path "$T79_WBIN"):$PATH" TYCON_HARNESS_HEALTH=1 GIT_CONFIG_GLOBAL="$T79_GITCONFIG" harness doctor --json 2>/dev/null)"; RC=$?
-[ -s "$T79_WLOG" ] && [ "$(grep -c -e '--type=path core.hooksPath' -e "$T79_CLONE" "$T79_WLOG")" = 0 ] && [ -z "$(t79_lines "$JSON" ok)$(t79_lines "$JSON" warn)$(t79_lines "$JSON" fail)" ] && [ "$(printf '%s' "$JSON" | jtxt "('publish_guard' in d, d.get('publish_guard'))")" = "(True, None)" ] \
-  && ok "$T79 bajo la comprobación de salud, con un clon atrasado que avisar: ni una línea del bloque, ni una llamada a git por él (git testigo)" || mal "$T79 bajo la salud el bloque corrió: git=«$(grep -e '--type=path core.hooksPath' -e "$T79_CLONE" "$T79_WLOG" | head -3)» warn=«$(t79_lines "$JSON" warn)» ok=«$(t79_lines "$JSON" ok)»"
+[ -s "$T79_WLOG" ] && [ "$(grep -c -e '--type=path core.hooksPath' -e "$T79_CLONE_RX" "$T79_WLOG")" = 0 ] && [ -z "$(t79_lines "$JSON" ok)$(t79_lines "$JSON" warn)$(t79_lines "$JSON" fail)" ] && [ "$(printf '%s' "$JSON" | jtxt "('publish_guard' in d, d.get('publish_guard'))")" = "(True, None)" ] \
+  && ok "$T79 bajo la comprobación de salud, con un clon atrasado que avisar: ni una línea del bloque, ni una llamada a git por él (git testigo)" || mal "$T79 bajo la salud el bloque corrió, o el git testigo no anotó nada ($(grep -c '' "$T79_WLOG") llamadas): git=«$(grep -e '--type=path core.hooksPath' -e "$T79_CLONE_RX" "$T79_WLOG" | head -3)» warn=«$(t79_lines "$JSON" warn)» ok=«$(t79_lines "$JSON" ok)»"
 # …y el espejo: el mismo comando sin esa variable (doctor corrido por una persona) sí le pregunta a git y sí lo dice
 : > "$T79_WLOG"
 JSON="$(PATH="$(bash_path "$T79_WBIN"):$PATH" GIT_CONFIG_GLOBAL="$T79_GITCONFIG" harness doctor --json 2>/dev/null)"; RC=$?
-grep -q -e '--type=path core.hooksPath' "$T79_WLOG" && grep -q -e "$T79_CLONE" "$T79_WLOG" && t79_has "$JSON" warn "'clon atrasado' in t" && t79_has "$JSON" ok "'el pre-push del arnés está en la carpeta global' in t" \
-  && ok "$T79 …y corrido por una persona, el mismo doctor sí mira (la carpeta global de hooks y el clon de la lista) y lo dice" || mal "$T79 sin la variable el bloque no corrió: git=«$(grep -c -e '--type=path core.hooksPath' -e "$T79_CLONE" "$T79_WLOG")» warn=«$(t79_lines "$JSON" warn)»"
+grep -q -e '--type=path core.hooksPath' "$T79_WLOG" && grep -q -e "$T79_CLONE_RX" "$T79_WLOG" && t79_has "$JSON" warn "'clon atrasado' in t" && t79_has "$JSON" ok "'el pre-push del arnés está en la carpeta global' in t" \
+  && ok "$T79 …y corrido por una persona, el mismo doctor sí mira (la carpeta global de hooks y el clon de la lista) y lo dice" || mal "$T79 sin la variable el bloque no corrió, o el git testigo no anotó nada ($(grep -c '' "$T79_WLOG") llamadas): git=«$(grep -c -e '--type=path core.hooksPath' -e "$T79_CLONE_RX" "$T79_WLOG")» warn=«$(t79_lines "$JSON" warn)»"
 SALIDA="$(GIT_CONFIG_GLOBAL="$T79_GITCONFIG" harness doctor 2>&1)"
 case "$SALIDA$JSON" in *"$T79_MARK"*|*"$T79_TERM"*) mal "$T79 doctor cita un término de la lista, el asunto de un commit o una rama del repo privado" ;; *) ok "$T79 doctor no cita ni un término de la lista, ni el asunto de un commit, ni el nombre de una rama" ;; esac
 case "$SALIDA" in *"freno antes de publicar"*"clon atrasado"*) ok "$T79 la salida para una persona lo dice igual" ;; *) mal "$T79 la salida de texto no lo dice: $SALIDA" ;; esac
@@ -1312,6 +1317,7 @@ t221_lines() { printf '%s' "$1" | jtxt "' | '.join(t for t in d['$2'] if 'repos 
 mkdir -p "$LAB_HOME/.tycon"; printf '{ "paths": { "operations": "%s" } }\n' "$T221_OPS" > "$LAB_HOME/.tycon/config.json"
 JSON="$(TYCON_REPOS_ROOT="$T221_ROOT" harness doctor --json 2>/dev/null)"; RC=$?
 L="$(t221_lines "$JSON" ok)"
+L="$(printf '%s' "$L" | slash_text)"   # en Windows doctor escribe la raíz con «\», y T221_ROOT va con «/»
 case "$L" in *"repos declarados por la organización: 3 de 3 en este disco (raíz $T221_ROOT)"*"con huella del arnés sin declarar: 1"*) ok "$T221 T21 con la lista de la organización: «3 de 3 en este disco» (por el origin, también SSH; el repo declarado dos veces cuenta una) y «con huella del arnés sin declarar: 1» (el worktree es el mismo repo)" ;; *) mal "$T221 T21 línea: «${L}» warn=«$(t221_lines "$JSON" warn)» rc=$RC" ;; esac
 [ "$(printf '%s' "$JSON" | jtxt "d['declared_repos']")" = "{'declared': 3, 'on_disk': 4, 'matched': 3, 'undeclared_with_harness': 1}" ] \
   && ok "$T221 T21 --json trae declared_repos { declared, on_disk, matched, undeclared_with_harness }" || mal "$T221 T21 declared_repos: $(printf '%s' "$JSON" | jtxt "d.get('declared_repos', 'sin la clave')")"
@@ -1359,21 +1365,29 @@ mkdir -p "$LAB_TREE/scripts/production"
 NV="v24.21.0"; NDIR839="$LAB_HOME/.tycon/node"
 # un Node de juguete (un GUION que dice la versión y si no llama al node real por su ruta: nunca un enlace a un binario
 # real) y la lista de laboratorio con la huella de ESE binario para la plataforma de esta máquina
-mkdir -p "$NDIR839/versions/$NV/bin"
-printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$NV" "$(command -v node)" > "$NDIR839/versions/$NV/bin/node"
-chmod +x "$NDIR839/versions/$NV/bin/node"; make_link "versions/$NV" "$NDIR839/current"
+# NBIN839, el guion; NEXE839, el binario que el arnés busca; NCUR839, ese mismo por `current`. En Windows el binario es
+# `node.exe`, en la raíz de la versión, y es un lanzador que corre el guion de al lado (Node no lanza un guion)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) NBIN839="$NDIR839/versions/$NV/node"; NEXE839="$NBIN839.exe"; NCUR839="$NDIR839/current/node.exe" ;;
+  *) NBIN839="$NDIR839/versions/$NV/bin/node"; NEXE839="$NBIN839"; NCUR839="$NDIR839/current/bin/node" ;;
+esac
+mkdir -p "$(dirname "$NBIN839")"
+printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$NV" "$(command -v node)" > "$NBIN839"
+chmod +x "$NBIN839"; node "$FAKE_TOOL" shim "$NBIN839" || mal "T27 no pude armar el Node de juguete"
+make_link "versions/$NV" "$NDIR839/current"
 lista839() { # lista839 <versión> <huella del binario>
   node -e '
 const [file, v, sha, hn] = process.argv.slice(1);
 const key = require(hn).platformKey({}).key;
-const files = {}; files[key] = { tar: `node-${v}-${key}.tar.gz`, sha256: "0".repeat(64), node_sha256: sha };
+// en Windows la lista nombra el .exe suelto, y su huella es la del binario
+const files = {}; files[key] = key.startsWith("win-") ? { exe: `${key}/node.exe`, sha256: sha } : { tar: `node-${v}-${key}.tar.gz`, sha256: "0".repeat(64), node_sha256: sha };
 require("fs").writeFileSync(file, JSON.stringify({ version: v, base_url: "http://127.0.0.1:9/", files }, null, 2) + "\n");' "$LAB_TREE/scripts/production/node-official.json" "$1" "$2" "$LAB_TREE/scripts/setup/harness/harness-node.js"
 }
-SHA839="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$NDIR839/versions/$NV/bin/node")"
+SHA839="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$NEXE839")"
 lista839 "$NV" "$SHA839"
 # el aplicador de juguete del laboratorio escribe `node "<guion>"` a mano: el hook queda como lo deja el aplicador real
 # (scripts/setup/apply-hooks.js, probado en apply-hooks.test.js T16) con el Node del arnés
-node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(/^node "/.test(h.command)&&/lab-hook\.js"$/.test(h.command))h.command=h.command.replace(/^node /,b+" ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$NDIR839/current/bin/node"
+node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(/^node "/.test(h.command)&&/lab-hook\.js"$/.test(h.command))h.command=h.command.replace(/^node /,b+" ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$NCUR839"
 JSON="$(harness doctor --json 2>/dev/null)"
 [ "$(printf '%s' "$JSON" | jtxt "(d['harness_node']['own'], d['harness_node']['version'], d['harness_node']['verified'], any(o.startswith('Node del arnés: $NV, el propio') and 'huella del binario igual a la de la lista' in o for o in d['ok']))")" = "(True, '$NV', True, True)" ] \
   && ok "T27 propio y al día: la línea en ok y harness_node con own, version y verified" || mal "T27 propio: $(printf '%s' "$JSON" | jtxt "(d.get('harness_node'), [o for o in d['ok'] if 'Node del' in o], [w for w in d['warn'] if 'Node del' in w])")"
@@ -1387,19 +1401,19 @@ lista839 "$NV" "$(printf 'a%.0s' $(seq 1 64))"; JSON="$(harness doctor --json 2>
 [ "$(printf '%s' "$JSON" | jtxt "any('NO es la de la lista' in w for w in d['warn']) and d['harness_node']['verified'] is False")" = True ] && ok "T27 huella distinta de node_sha256: warn" || mal "T27 huella: $(printf '%s' "$JSON" | jtxt "[w for w in d['warn'] if 'Node del' in w]")"
 # hooks a medias: el hook del arnés (uno de la lista) otra vez con node "
 lista839 "$NV" "$SHA839"
-node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(h.command.startsWith(b+" "))h.command=h.command.replace(b+" ","node ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$NDIR839/current/bin/node"
+node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(h.command.startsWith(b+" "))h.command=h.command.replace(b+" ","node ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$NCUR839"
 JSON="$(harness doctor --json 2>/dev/null)"
 [ "$(printf '%s' "$JSON" | jtxt "any('con el Node del arnés: los acomoda el arranque siguiente; si siguen así, corré' in w and 'install-tycon-hooks' in w for w in d['warn']) and d['harness_node']['hooks']['path_node'] >= 1")" = True ] && ok "T27 hooks a medias (sin saber cuándo corrió el aplicador): dice que los acomoda el arranque siguiente y, si no, el comando; como warn" || mal "T27 hooks a medias: $(printf '%s' "$JSON" | jtxt "([w for w in d['warn'] if 'Node del' in w], d['harness_node'])")"
 # T28: ningún estado pone un fail; bajo la salud, verified en null
 for estado in apagado roto sinlista; do
   case "$estado" in
     apagado) J="$(TYCON_HARNESS_NODE=0 harness doctor --json 2>/dev/null)" ;;
-    roto) printf '#!/bin/sh\nexit 1\n' > "$NDIR839/versions/$NV/bin/node"; J="$(harness doctor --json 2>/dev/null)" ;;
+    roto) printf '#!/bin/sh\nexit 1\n' > "$NBIN839"; J="$(harness doctor --json 2>/dev/null)" ;;
     sinlista) rm -f "$LAB_TREE/scripts/production/node-official.json"; J="$(harness doctor --json 2>/dev/null)" ;;
   esac
   [ "$(printf '%s' "$J" | jtxt "any('Node del arnés' in f for f in d['fail'])")" = False ] && ok "T28 $estado: ningún fail por el Node del arnés" || mal "T28 $estado: fail=$(printf '%s' "$J" | jtxt "d['fail']")"
 done
-printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$NV" "$(command -v node)" > "$NDIR839/versions/$NV/bin/node"
+printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$NV" "$(command -v node)" > "$NBIN839"
 lista839 "$NV" "$SHA839"
 J="$(TYCON_HARNESS_HEALTH=1 harness doctor --json 2>/dev/null)"
 [ "$(printf '%s' "$J" | jtxt "d['harness_node']['verified'] is None and d['harness_node']['own'] is True")" = True ] && ok "T28 bajo la comprobación de salud: verified en null, sin recalcular la huella" || mal "T28 salud: $(printf '%s' "$J" | jtxt "d.get('harness_node')")"

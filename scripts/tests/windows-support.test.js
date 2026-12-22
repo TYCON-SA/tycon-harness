@@ -10,7 +10,9 @@
  *   · `agent-measured` pide al menos una medición en un agente de Azure, con su número de corrida;
  *   · `supported` pide además una medición en una máquina real;
  *   · `recommended: native` sólo vale con `supported`;
- *   · cada pieza que queda afuera (`excluded`) dice qué es y por qué; cada «no medido» dice por qué.
+ *   · cada pieza que queda afuera (`excluded`) dice qué es y por qué; cada «no medido» dice por qué;
+ *   · el motivo de lo que queda afuera no nombra una historia ni una ficha: en Windows `harness.js doctor` se lo muestra
+ *     tal cual a la persona, y ese número no le dice nada.
  * Un archivo ilegible o con una clave que nadie conoce es un rojo: una lista rota no se lee como «no promete nada».
  *
  * No usa bash. Correr:   node scripts/tests/windows-support.test.js
@@ -26,6 +28,9 @@ const STATES = ['preparing', 'agent-measured', 'supported'];
 const PATHS = ['wsl', 'native'];
 const HOW = ['azure-agent', 'real-machine'];
 const KEYS = ['__doc', 'native', 'recommended', 'requirements', 'measured', 'excluded', 'not_measured'];
+
+// una historia o una ficha, en las formas que se usan en los comentarios (los ejemplos, en T23e)
+const INTERNAL_REF = /\b(?:[Ss]tor(?:y|ies)|[Hh]istorias?\s+\d+)\b|\bT-?\d+\b|\b[AB]\d{2,}\b/;
 
 const text = (v) => typeof v === 'string' && v.trim().length > 0;
 
@@ -80,6 +85,10 @@ function supportProblems(s) {
   };
   named(s.excluded, 'excluded', ['id', 'kind', 'reason']);
   named(s.not_measured, 'not_measured', ['id', 'reason']);
+  for (const e of Array.isArray(s.excluded) ? s.excluded : []) {
+    const ref = INTERNAL_REF.exec(String((e && e.reason) || ''));
+    if (ref) problems.push(`excluded-internal: el motivo de «${e.id}» nombra «${ref[0]}», y doctor se lo muestra a la persona`);
+  }
   return problems;
 }
 
@@ -160,6 +169,14 @@ test('T23d WindowsSupport_ExcludedHasReason — lo que queda afuera dice qué es
   assert.deepStrictEqual(supportProblems(copy((c) => { c.excluded = [repetido]; })), []);
   assert.match(supportProblems(copy((c) => { c.not_measured = [{ id: 'arm64' }]; })).join('\n'), /not_measured-reason/);
   assert.match(supportProblems(copy((c) => { c.requirements = { wsl: ['wsl'], native: [] }; })).join('\n'), /requirements: «native»/);
+});
+
+test('T23e WindowsSupport_ExcludedReason_NoInternalReference — el motivo que doctor le muestra a la persona no nombra una historia ni una ficha', () => {
+  const with_ = (reason) => supportProblems(copy((c) => { c.excluded = [{ id: 'x', kind: 'hook', reason }]; }));
+  for (const [reason, ref] of [['sólo en Mac (story 8.1)', 'story'], ['lo dice la story del buzón', 'story'], ['ver historia 8.1', 'historia 8'], ['queda para T-12', 'T-12'], ['como antes (A123)', 'A123']]) {
+    assert.deepStrictEqual(with_(reason), [`excluded-internal: el motivo de «x» nombra «${ref}», y doctor se lo muestra a la persona`]);
+  }
+  assert.deepStrictEqual(with_('no se midió en un Windows ARM64 con PowerShell 5.1, y eso es historia conocida'), []);
 });
 
 module.exports = { supportProblems, STATES };
