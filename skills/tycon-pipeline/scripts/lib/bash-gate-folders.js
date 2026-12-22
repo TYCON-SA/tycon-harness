@@ -292,7 +292,7 @@ function destinoEnLaPapeleraConSubcomando(palabra) {
   if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
   const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
   // en Windows la casa es `C:\Users\x`, y en un comando se escribe con `/`
-  const casa = os.homedir().replace(/^[A-Za-z]:\\.*/, (c) => c.split('\\').join('/')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const casa = require('./path-resolver.js').slashPath(os.homedir()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
   if (!m) return null;
   // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
@@ -425,7 +425,8 @@ const TYCON_HOME = (() => {
 function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []) {
   const casa = process.env.HOME || os.homedir();
   const r = path.resolve(String(ruta));
-  const bajo = (p) => r === p || r.startsWith(p + path.sep);
+  const R = require('./path-resolver.js');
+  const bajo = (p) => R.isInside(r, p);
   if ([path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some(bajo)) return true;
   if (armado) return false;
   const tmp = os.tmpdir();
@@ -433,8 +434,11 @@ function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []
   try { real = require('fs').realpathSync(tmp); } catch (_) { /* sin ella, la de la variable */ }
   // la carpeta de un trabajo de Claude Code: `jobs/<id>/tmp` dentro de la carpeta de Claude Code de la casa
   const jobs = TYCON_HOME ? path.join(TYCON_HOME.claudeDir(casa), 'jobs') : null;
-  const deUnTrabajo = !!jobs && r.startsWith(jobs + path.sep) && /^[^\\/]+[\\/]tmp(?:[\\/]|$)/.test(r.slice(jobs.length + 1));
-  const temporal = ['/tmp', '/private/tmp', tmp, real].some(bajo) || deUnTrabajo;
+  const desdeJobs = jobs ? R.relativeInside(jobs, r) : null;
+  const deUnTrabajo = !!desdeJobs && /^[^/]+\/tmp(?:\/|$)/.test(desdeJobs);
+  // `/tmp` es una carpeta sólo fuera de Windows: ahí la regla común la leería como `\tmp` de la unidad actual
+  const fijas = process.platform === 'win32' ? [] : ['/tmp', '/private/tmp'];
+  const temporal = [...fijas, tmp, real].some(bajo) || deUnTrabajo;
   const sigue = despues.some((t) => /^\s*(?:(?:sudo|command|env|then|do)\s+)*(?:cp|mv|rsync|ditto|install|scp|tar|zip|ln)\b/.test(String(t))
     && String(t).includes(path.basename(r)));
   return temporal && !sigue && !dentroDeUnRepo(r);
