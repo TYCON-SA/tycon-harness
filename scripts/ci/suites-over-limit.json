@@ -4,6 +4,14 @@
   "limit_seconds": 45,
   "weight_set": "pr",
   "suites": {
+    "evidence-vs-commit.p1.test.js": {
+      "nightly": true,
+      "why": "Propuesta del 2026-12-21 (Windows, grupo d), que decide el dueño con la constancia de este cambio. Es la parte de T18 Matriz_SuiteVieja_SinCambios_Verde, que corre entera test-runtime-matrix.js: un solo paso largo que no se parte más. Pesa 48 s (293 de 427 s en una Mac, con la escala de Linux de evidence-vs-merge: 93 s para 564). Misma salida que la decisión del dueño del 2026-11-18 para test-gate-private-tree: sigue corriendo en cada pedido y en la cola de la CI pública, que no leen esta lista; sale sólo de la validación del privado."
+    },
+    "evidence-vs-merge.p1.test.js": {
+      "nightly": true,
+      "why": "Propuesta del 2026-12-21 (Windows, grupo d), que decide el dueño con la constancia de este cambio. Es la parte de una sola prueba, T36 Suite8186_SigueVerde, que corre entera evidence-vs-commit.test.js (y ésa, entera, test-runtime-matrix.js): un solo paso largo que no se parte más. Pesa 68 s (los 93 s de Linux del archivo entero, en proporción a lo que mide la parte: 412 de 564 s en una Mac). Misma salida que la decisión del dueño del 2026-11-18 para test-gate-private-tree: sigue corriendo en cada pedido y en la cola de la CI pública, que no leen esta lista; sale sólo de la validación del privado."
+    },
     "harness-update.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",
@@ -270,10 +278,6 @@
     "public-ci.test.sh": {
       "nightly": true,
       "why": "Decisión del dueño del 2026-11-18, que reemplaza la nota del 2026-11-09 (corría en la validación como siempre). Pesa 160 s (350 verificaciones de public-ci.sh y de las reglas de ci.yml), y partirla exige cortar por dentro su bloque más largo, de 65 s. Sigue corriendo en cada pedido y en la cola de la CI pública, que no lee esta lista; sale sólo de la validación del privado, donde se cortó por tiempo en cuatro corridas. Costo aceptado: un cambio del privado que la rompa se ve a la noche siguiente."
-    },
-    "test-gate-private-tree.test.js": {
-      "nightly": true,
-      "why": "Decisión del dueño del 2026-11-18. Pesa 150 s (51 pruebas que arman repos de juguete, la mayor de 49 s con la máquina cargada) y mide el portón sobre el árbol armado del privado. Sigue corriendo en cada pedido y en la cola de la CI pública, que no lee esta lista; sale sólo de la validación del privado. Costo aceptado: un cambio del privado que la rompa se ve a la noche siguiente."
     }
   }
 }

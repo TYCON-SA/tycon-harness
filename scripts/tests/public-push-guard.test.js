@@ -24,7 +24,8 @@
  * Correr: node --test scripts/tests/public-push-guard.test.js
  */
 
-const test = require('node:test');
+// partida sin mover sus pruebas: cada parte es public-push-guard.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');

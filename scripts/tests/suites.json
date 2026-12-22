@@ -1787,9 +1787,33 @@
       "requiere": []
     },
     {
-      "__nota": "el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "__nota": "Parte 1 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p4.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p5.test.js",
       "requiere": []
     },
     {
@@ -2037,9 +2061,21 @@
       "requiere": []
     },
     {
-      "__nota": "la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "__nota": "Parte 1 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p3.test.js",
       "requiere": []
     },
     {
@@ -2061,9 +2097,27 @@
       "requiere": []
     },
     {
-      "__nota": "la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "__nota": "Parte 1 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p4.test.js",
       "requiere": []
     },
     {
@@ -3854,8 +3908,21 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/coordination.test.js",
+      "ruta": "tests/coordination.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/coordination.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/coordination.p3.test.js",
       "requiere": []
     },
     {
@@ -7444,9 +7511,33 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "__nota": "Parte 1 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
       "raiz": "arnes",
-      "ruta": "tests/public-push-guard.test.js",
+      "ruta": "tests/public-push-guard.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p4.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p5.test.js",
       "requiere": []
     },
     {
@@ -7507,9 +7598,21 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "__nota": "Parte 1 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
       "raiz": "arnes",
-      "ruta": "tests/merge-pr.test.js",
+      "ruta": "tests/merge-pr.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "raiz": "arnes",
+      "ruta": "tests/merge-pr.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "raiz": "arnes",
+      "ruta": "tests/merge-pr.p3.test.js",
       "requiere": []
     },
     {

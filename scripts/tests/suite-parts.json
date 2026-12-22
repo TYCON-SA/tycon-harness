@@ -1,6 +1,18 @@
 {
   "__doc": "Las suites de Node partidas sin mover sus pruebas (story 8.22, tramo F, AC 34): por archivo entero, en cuántas partes va (`parts`) y cuánto tarda cada prueba (`seconds`, por nombre; medido en la Mac y llevado a la escala del agente de la validación). Lo leen scripts/tests/lib/suite-parts.js (reparte las pruebas de la más larga a la más corta, cada una a la parte que va más liviana; una prueba sin duración lleva la mediana) y las pruebas que revisan cómo quedó armada cada una. El archivo entero no va en suites.json: van sus partes, `<suite>.p<k>.test.js`. Las de consola no van acá: cuántas partes tienen lo dice su propio archivo (`suite_parts <n>`). Cuándo tocarlo: al partir una suite, y cuando una parte vuelve a pasar de 45 s (se re-miden sus pruebas o se suma una parte).",
   "suites": {
+    "coordination.test.js": {
+      "__note": "Partida en 3 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 909 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Sin duraciones por prueba: se reparten por cantidad, con la mediana.",
+      "parts": 3
+    },
+    "public-push-guard.test.js": {
+      "__note": "Partida en 5 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 1364 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Sin duraciones por prueba: se reparten por cantidad, con la mediana.",
+      "parts": 5
+    },
+    "merge-pr.test.js": {
+      "__note": "Partida en 3 el 2026-12-21 (Windows, grupo d): en la noche de Windows tardaba 674 s y se cortaba en su tope de 900 s (medido en la corrida 50911713247). Sin duraciones por prueba: se reparten por cantidad, con la mediana.",
+      "parts": 3
+    },
     "safety-escape.test.js": {
       "__note": "Medidas de nuevo el 2026-12-14 en una Mac (el archivo entero, 102 pruebas, 553 s) y llevadas a la escala de la validación (× 0,35). La de ESC-C4 (T19) lleva 22,8 en vez de 9: en Windows su parte tardaba nueve veces lo de la Mac y las demás de cuatro a seis, y el reparto tiene que dejarla casi sola (T-1180).",
       "parts": 9,

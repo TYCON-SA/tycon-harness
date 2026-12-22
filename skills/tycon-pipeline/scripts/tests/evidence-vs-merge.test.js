@@ -10,7 +10,9 @@
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/evidence-vs-merge.test.js
  */
-const { test, after } = require('node:test');
+// partida sin mover sus pruebas: cada parte es evidence-vs-merge.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
+const { after } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync, spawnSync } = require('child_process');
 const crypto = require('crypto');

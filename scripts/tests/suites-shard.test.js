@@ -1412,13 +1412,15 @@ test('Shard_WithoutMeasured_SameBytesAsBefore — sin --measured, list, plan, me
 });
 
 // 🔴 Falla con: la suite del árbol privado cortada de noche a los 180 s cuando tarda 150 (su peso anotado era 33).
+// La del árbol privado va hoy por partes (en Windows pasaba del tope de 900 s): la prueba mira el mismo caso con otra suite
+// real de peso medido largo, la del examen periódico (103 s).
 test('SuitesShardCaps_TestGatePrivateTree_UsesMeasuredWeight @story-8.268 @ac-5', () => {
-  const name = 'test-gate-private-tree.test.js';
+  const name = 'periodic-exam.test.js';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-shard-'));
   labs.push(dir);
   const caps = run(['caps', '--only', onlyFile(dir, [name]), '--suites', REAL_SUITES, '--weights', REAL_WEIGHTS]);
   assert.strictEqual(caps.code, 0, caps.err);
-  assert.deepStrictEqual(caps.lines, [`${name}\t300`], 'el doble de lo medido (150 s), por encima del piso de 180');
+  assert.deepStrictEqual(caps.lines, [`${name}\t206`], 'el doble de lo medido (103 s), por encima del piso de 180');
   const seen = [];
   for (let i = 1; i <= 4; i += 1) {
     const r = run(['list', '--shard', String(i), '--of', '4', '--skills', '/S/skills', '--scripts', '/R/scripts', '--suites', REAL_SUITES, '--weights', REAL_WEIGHTS]);

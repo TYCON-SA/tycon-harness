@@ -3,7 +3,8 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
 // coordination.test.js — the coordinator's recipe: the guide, /coordinate, the machine status, the signature files and
 // opening sessions. Nothing here reads the real HOME: every case builds its own HOME, profile and toy launcher.
 
-const test = require('node:test');
+// partida sin mover sus pruebas: cada parte es coordination.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');

@@ -12,7 +12,9 @@
  * Correr: node --test skills/tycon-pipeline/scripts/tests/evidence-vs-commit.test.js
  * Con T18_BASE=<commit> en el entorno, T18 mira además que la suite vieja no cambió desde ese commit.
  */
-const { test, after } = require('node:test');
+// partida sin mover sus pruebas: cada parte es evidence-vs-commit.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
+const { after } = require('node:test');
 const assert = require('node:assert');
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
