@@ -199,13 +199,40 @@ function git(repo, args, topeMs = TOPE_GIT_MS) {
   return r.stdout;
 }
 function gitConTope(repo, args, topeMs = TOPE_GIT_MS) {
-  return spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', timeout: topeMs, killSignal: 'SIGKILL' });
+  return gitSync(['-C', repo, ...args], { timeout: topeMs });
 }
 const segundosDe = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
 
+/**
+ * Un git con tope, como `spawnSync` (`stdout` y `stderr` en texto). En Windows la salida va a archivos de una carpeta
+ * temporal y no a tubos: el tope corta sólo al lanzador de git, y el git de verdad, su hijo, seguiría con el tubo
+ * abierto y `spawnSync` no volvería nunca. Ese git queda vivo hasta que termine solo; la carpeta se borra si Windows la
+ * suelta. `input` va por la entrada; sin él, la entrada no se abre. `lanzar` es el `spawnSync` (para las pruebas).
+ */
+function gitSync(args, { timeout, input, platform = process.platform, lanzar = spawnSync, ...opts } = {}) {
+  const base = { windowsHide: true, encoding: 'utf8', timeout, killSignal: 'SIGKILL', ...opts, ...(input !== undefined ? { input } : {}) };
+  if (platform !== 'win32') return lanzar('git', args, base);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutation-git-'));
+  const fOut = path.join(dir, 'salida');
+  const fErr = path.join(dir, 'errores');
+  const fdOut = fs.openSync(fOut, 'w');
+  const fdErr = fs.openSync(fErr, 'w');
+  let r;
+  try {
+    r = lanzar('git', args, { ...base, stdio: [input !== undefined ? 'pipe' : 'ignore', fdOut, fdErr] });
+  } finally {
+    fs.closeSync(fdOut);
+    fs.closeSync(fdErr);
+  }
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  const fuera = { ...r, stdout: leer(fOut), stderr: leer(fErr) };
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* el git que sigue vivo la tiene abierta */ }
+  return fuera;
+}
+
 /** ¿El repo no tiene commits? `true` / `false`, o `null` si git no contestó a tiempo (no es «sin commits»). */
 function sinCommits(repo, topeMs = TOPE_GIT_MS) {
-  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD'], { windowsHide: true, encoding: 'utf8', timeout: topeMs, killSignal: 'SIGKILL' });
+  const r = gitSync(['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD'], { timeout: topeMs });
   if (r.error && r.error.code === 'ETIMEDOUT') return null;
   return !!(r.error || r.status !== 0);
 }
@@ -481,25 +508,39 @@ const TOPE_GIT_MS = 120000;
  * { dir: null, motivo }. `noCopiados`: los archivos nuevos que no se pudieron copiar, con el motivo (un Map de la ruta
  * relativa): en la copia faltan, y eso no es «no existe». Nunca escribe en `repo`.
  */
-function crearCopiaDeTrabajo(repo, log, { topeMs = TOPE_GIT_MS } = {}) {
+function crearCopiaDeTrabajo(repo, log, { topeMs = TOPE_GIT_MS, platform = process.platform } = {}) {
   const { execFileSync } = require('child_process');
   // Cada llamada a git con su tope: un git que no termina (un `apply` colgado sin consumir CPU) dejaba «Correr las
   // pruebas» parado sin límite. Al vencer, la copia no se arma y el chequeo sale «no medido» con el motivo.
   const segundos = segundosDe(topeMs);
+  const enWindows = platform === 'win32';
+  // los que escriben en la copia: en Windows, el git cortado puede seguir vivo y escribiendo (gitSync)
+  const ESCRIBEN = new Set(['clone', 'checkout', 'apply']);
   const conTope = (args, opts, corre) => {
     try { return corre({ windowsHide: true, timeout: topeMs, killSignal: 'SIGKILL', ...(opts || {}) }); } catch (e) {
-      if (e && (e.code === 'ETIMEDOUT' || (e.signal && /ETIMEDOUT/.test(String(e.message))))) throw new Error(`git ${args[0]} no terminó en ${segundos} s y se cortó`);
+      if (e && (e.code === 'ETIMEDOUT' || (e.signal && /ETIMEDOUT/.test(String(e.message))))) {
+        const vivo = enWindows && ESCRIBEN.has(args[0]) ? `; en Windows ese git puede seguir vivo y tocar la copia ${dir}` : '';
+        throw new Error(`git ${args[0]} no terminó en ${segundos} s y se cortó${vivo}`);
+      }
       throw e;
     }
   };
-  const g = (cwd, args, opts) => conTope(args, opts, (o) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], ...o, windowsHide: true }));
+  // como execFileSync: la salida, o un error si no arrancó, venció o salió con otro código que 0
+  const execGit = (args, o) => {
+    if (!enWindows) return execFileSync('git', args, { ...o, windowsHide: true });
+    const r = gitSync(args, { timeout: o.timeout, input: o.input, platform, ...(o.maxBuffer ? { maxBuffer: o.maxBuffer } : {}) });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw Object.assign(new Error(`git ${args.join(' ')} salió ${r.status}: ${String(r.stderr).trim().slice(0, 200)}`), { status: r.status, stdout: r.stdout, stderr: r.stderr });
+    return o.stdio === 'ignore' ? null : r.stdout;
+  };
+  const g = (cwd, args, opts) => conTope(args, opts, (o) => execGit(['-C', cwd, ...args], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], ...o }));
   let dir = null;
   try {
     // Por su ruta real: en macOS la carpeta temporal es un enlace (/var → /private/var), y .NET restaura los paquetes con
     // una ruta y compila con la otra, y no los encuentra (la base sale en rojo con la suite verde).
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutation-copia-')));
     const head = g(repo, ['rev-parse', 'HEAD']).trim();
-    conTope(['clone'], { stdio: 'ignore' }, (o) => execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', repo, dir], { ...o, windowsHide: true }));
+    conTope(['clone'], { stdio: 'ignore' }, (o) => execGit(['clone', '-q', '--shared', '--no-checkout', repo, dir], o));
     g(dir, ['checkout', '-q', head]);
     // lo que la story cambió y todavía no commiteó (trackeado)
     const patch = g(repo, ['diff', 'HEAD', '--binary'], { maxBuffer: 256 * 1024 * 1024 });
@@ -1160,5 +1201,5 @@ if (require.main === module) {
 module.exports = {
   looksLikeTestPath, parseAddedLines, addedLinesOf, runMutationCheck, parseArgs, defaultRunTests, runRecipe, countTests,
   crearCopiaDeTrabajo, buscarArchivos, BUDGETS, defaultRun, bashRecipe, topesMedidos, MEASURED_RUN_CEIL_MS,
-  MEASURED_TOTAL_CEIL_MS, storyNamePattern, storyIdDe, sinCommits, TOPE_GIT_MS,
+  MEASURED_TOTAL_CEIL_MS, storyNamePattern, storyIdDe, sinCommits, gitSync, TOPE_GIT_MS,
 };

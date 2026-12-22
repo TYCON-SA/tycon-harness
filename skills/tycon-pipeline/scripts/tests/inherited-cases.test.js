@@ -521,6 +521,19 @@ test('@story-8.329 @ac-3 T23 InheritedCases_WindowsNpx_PathFirstThenNextToNode',
   assert.ok(con({}, []).motivo.includes(NPM_DE_NODE));
 });
 
+test('@story-8.329 @ac-5 T25 InheritedCases_GenericCommand_WindowsPathsWithSlashes', () => {
+  const gen = { scoped: 'herramienta {files} --junit={results}/junit.xml', commandWithoutCoverage: 'herramienta --junit={results}/junit.xml', tool: 'h' };
+  // en Windows: la carpeta y los archivos con «/», que el bash de Git no lee como escapes
+  const w = H.comandoGenerico(gen, ['pruebas\\x.prueba', "o'tra.prueba"], 'D:\\a\\_temp\\tycon-base-res-1', 'win32');
+  assert.equal(w.cmd, "herramienta 'pruebas/x.prueba' 'o'\\''tra.prueba' --junit=D:/a/_temp/tycon-base-res-1/junit.xml");
+  // la carpeta va sin comillas, como fuera de Windows: la plantilla que la cita (dotnet, cargo) no queda con dos
+  assert.equal(H.comandoGenerico({ commandWithoutCoverage: 'h "--ResultsDirectory:{results}"' }, [], 'C:\\Users\\RUNNER~1\\Ana Paz\\r', 'win32').cmd, 'h "--ResultsDirectory:C:/Users/RUNNER~1/Ana Paz/r"');
+  // fuera de Windows, como antes: la carpeta tal cual
+  assert.equal(H.comandoGenerico(gen, ['pruebas/x.prueba'], '/lab/res', 'linux').cmd, "herramienta 'pruebas/x.prueba' --junit=/lab/res/junit.xml");
+  assert.equal(H.comandoGenerico({ ...gen, scoped: undefined }, ['a'], '/lab/res', 'darwin').cmd, 'herramienta --junit=/lab/res/junit.xml');
+  assert.deepEqual(H.comandoGenerico({}, [], '/lab/res', 'linux'), { motivo: 'no tiene comando para correr en la base' });
+});
+
 test('@story-8.329 @ac-3 T24 InheritedCases_WindowsNpx_RealLookupReadsThePath', () => {
   // la búsqueda de verdad (windowsLookup) con un PATH de Windows: halla el npx.cmd del PATH y su guion
   const CMD_DIR = 'C:\\tools\\nodejs';

@@ -288,9 +288,9 @@ function entornoDeLaBase(casa) {
 // El filtro de vstest: una barra invertida delante de lo que el filtro lee como sintaxis
 const escaparFiltro = (s) => String(s).replace(/[\\()&|=!~,]/g, (c) => `\\${c}`);
 
-/** Una corrida con tope de tiempo: `{ status, salida }`. */
-function correr(cmd, args, { cwd, env }) {
-  const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
+/** Una corrida con tope de tiempo: `{ status, salida }`. `lanzar` es el `spawnSync` con que se lanza. */
+function correr(cmd, args, { cwd, env, lanzar = spawnSync }) {
+  const r = lanzar(cmd, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: TIEMPO_BASE_S() * 1000, maxBuffer: 64 * 1024 * 1024 });
   const salida = `${r.stdout || ''}${r.stderr || ''}`;
   if (r.error && r.error.code === 'ETIMEDOUT') return { status: null, salida: `se cortó a los ${TIEMPO_BASE_S()} s (TYCON_INHERITED_BASE_TIMEOUT_S)` };
   if (r.error) return { status: null, salida: String(r.error.message || r.error) };
@@ -314,6 +314,23 @@ function npxDeWindows(env, { lookup, exists = fs.existsSync, execPath = process.
   const deNode = win.join(win.dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
   for (const guion of [delPath, deNode]) if (guion && exists(guion)) return { cmd: execPath, pre: [guion] };
   return { motivo: `no encontré npx: ni en el PATH (${delPath || 'no hay npx'}) ni junto a node (${deNode})` };
+}
+
+/**
+ * El comando de una herramienta de test-runners.js para la base, para `bash -c`: su `scoped` con los archivos si lo
+ * tiene; si no, el comando sin cobertura. En Windows las rutas van con `/`: el bash de Git lee cada `\` como un
+ * escape, y la herramienta escribiría su reporte en otra carpeta. La carpeta va sin comillas, como fuera de Windows: la
+ * plantilla puede citarla ella (`"--ResultsDirectory:{results}"`). `{ cmd }` o `{ motivo }`.
+ */
+function comandoGenerico(generico, archivos, res, platform = process.platform) {
+  const enWindows = platform === 'win32';
+  const barras = (p) => (enWindows ? String(p).replace(/\\/g, '/') : p);
+  const archivo = (a) => `'${barras(a).replace(/'/g, "'\\''")}'`;
+  let cmd = generico.scoped && archivos.length ? String(generico.scoped).replace(/\{files\}/g, archivos.map(archivo).join(' ')) : null;
+  if (cmd && /\{classes\}|\{project\}/.test(cmd)) cmd = null;
+  if (!cmd) cmd = generico.commandWithoutCoverage || generico.command;
+  if (!cmd) return { motivo: 'no tiene comando para correr en la base' };
+  return { cmd: cmd.replace(/\{results\}/g, barras(res)).replace(/\{tool\}/g, generico.tool || '') };
 }
 
 /**
@@ -365,12 +382,11 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
     // una herramienta de test-runners.js: su `scoped` con los archivos si lo tiene; si no, el comando sin cobertura
     if (!generico) return { motivo: `no sé cómo correr ${runner} en la base` };
     const archivos = [...new Set(fallas.map((f) => f.file).filter(Boolean))];
-    let cmd = generico.scoped && archivos.length ? String(generico.scoped).replace(/\{files\}/g, archivos.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')) : null;
-    if (cmd && /\{classes\}|\{project\}/.test(cmd)) cmd = null;
-    if (!cmd) cmd = generico.commandWithoutCoverage || generico.command;
-    if (!cmd) return { motivo: `${runner} no tiene comando para correr en la base` };
-    cmd = cmd.replace(/\{results\}/g, res).replace(/\{tool\}/g, generico.tool || '');
-    const r = correr('bash', ['-c', cmd], { cwd: dir, env });
+    const comando = comandoGenerico(generico, archivos, res);
+    if (comando.motivo) return { motivo: `${runner} ${comando.motivo}` };
+    // en Windows, `bash` a secas puede ser el de WSL: spawnTool lo cambia por el bash de Git
+    const lanzar = process.platform === 'win32' ? require('./portable-tools.js').spawnTool : spawnSync;
+    const r = correr('bash', ['-c', comando.cmd], { cwd: dir, env, lanzar });
     const defin = { ...generico, results: generico.results ? { ...generico.results, path: String(generico.results.path || '').replace(/\{results\}/g, res) } : null };
     const leidos = casosDeLaCorrida({ runner, resultsDir: res, repoRun: dir, generico: defin });
     if (leidos.error) return { motivo: `${leidos.error} en la base (${r.status === null ? r.salida : `salió ${r.status}`}) · ${ultimas(r.salida)}` };
@@ -499,4 +515,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, npxDeWindows, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
+module.exports = { ramaPrincipal, casosDeLaCorrida, casosDeTrx, casosDeJest, casosDeJunit, juzgar, copiaDeLaBase, correrEnLaBase, npxDeWindows, comandoGenerico, apply, escaparFiltro, TOPE_FALLAS, TOPE_FILTRO_DOTNET };
