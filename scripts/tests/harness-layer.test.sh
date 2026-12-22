@@ -108,6 +108,9 @@ node "$TOY" --internal "$INTERNO" --out "$BASE/publico" --leave-out "$PRIVADOS" 
 
 ARBOL="$BASE/arbol"; MANIFIESTO="$BASE/estado/layer.json"
 g "$BASE" clone -q "$BASE/publico" "$ARBOL"
+# layer.js devuelve un pisado al público con `git checkout`, con la configuración de git de la máquina: en Windows,
+# core.autocrlf=true lo escribiría con «\r\n» y el árbol quedaría « M». El árbol de juguete fija el fin de renglón
+g "$ARBOL" config core.autocrlf false
 printf '# lo mío\nmis-notas/\n' > "$ARBOL/.git/info/exclude"
 node "$LAYER" compute --internal "$INTERNO" --public "$ARBOL" --out "$BASE/capa-1.json" >/dev/null 2>&1 || mal "T5 compute v1 no salió 0"
 
@@ -143,8 +146,16 @@ done
 printf '%s\n' "$EXCL" | grep -xF /tasks/tarea.md >/dev/null && mal "T5 un archivo de una carpeta privada entera no va suelto" || ok "T5 dentro de una carpeta privada no hay líneas sueltas"
 ST="$(g "$ARBOL" status --porcelain)"
 [ "$ST" = " M scripts/tests/suites.json" ] && ok "T5 git status muestra sólo el pisado" || mal "T5 git status: «${ST}»"
-[ "$(perm "$ARBOL/scripts/herramienta-privada.sh")" = 755 ] && [ "$(j "$MANIFIESTO" "[f['mode'] for f in d['files'] if f['path']=='scripts/herramienta-privada.sh'][0]")" = 100755 ] \
-  && ok "T5 el ejecutable queda 755 (y 100755 en el manifiesto)" || mal "T5 modo: $(perm "$ARBOL/scripts/herramienta-privada.sh")"
+MODO_MANIFIESTO="$(j "$MANIFIESTO" "[f['mode'] for f in d['files'] if f['path']=='scripts/herramienta-privada.sh'][0]")"
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # Windows no guarda el permiso de ejecución en el disco (stat da 666): se mide lo que viaja, el modo del manifiesto
+    [ "$MODO_MANIFIESTO" = 100755 ] && ok "T5 el ejecutable queda 100755 en el manifiesto" || mal "T5 modo en el manifiesto: ${MODO_MANIFIESTO}"
+    echo "  ⏭    — T5 el 755 en el disco NO MEDIDO en Windows: su sistema de archivos no tiene el permiso de ejecución de POSIX" ;;
+  *)
+    [ "$(perm "$ARBOL/scripts/herramienta-privada.sh")" = 755 ] && [ "$MODO_MANIFIESTO" = 100755 ] \
+      && ok "T5 el ejecutable queda 755 (y 100755 en el manifiesto)" || mal "T5 modo: $(perm "$ARBOL/scripts/herramienta-privada.sh")" ;;
+esac
 [ -z "$(find "$ARBOL" -path "$ARBOL/.git" -prune -o -type l -print)" ] && ok "T5 ningún enlace simbólico en el árbol" || mal "T5 hay enlaces en el árbol"
 NCAT="$(grep -c 'cat-file' "$BASE/git-1.log")"
 [ "$NCAT" = 1 ] && ok "T5 un solo proceso cat-file para toda la capa" || mal "T5 procesos cat-file: $NCAT"
@@ -323,7 +334,7 @@ d = json.load(open(sys.argv[1], encoding='utf-8'))
 d['entries'] = [e for e in d['entries'] if e['path'] in (sys.argv[2], 'tasks/normal.md')]
 open(sys.argv[3], 'w', encoding='utf-8').write(json.dumps(d))
 PY
-  rm -rf "$BASE/arbol-enl"; g "$BASE" clone -q "$BASE/publico-enlaces" "$BASE/arbol-enl"
+  rm -rf "$BASE/arbol-enl"; g "$BASE" clone -q "$BASE/publico-enlaces" "$BASE/arbol-enl"; g "$BASE/arbol-enl" config core.autocrlf false
   ANTES="$(tree_hash "$BASE/arbol-enl")"
   SALIDA="$(node "$LAYER" apply --tree "$BASE/arbol-enl" --from "$ENL" --list "$BASE/capa-$QUE.json" --manifest "$BASE/estado-enl/layer.json" 2>&1)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"$RUTA"*) ok "T5 un $QUE en la capa: exit 2 nombrando la ruta" ;; *) mal "T5 $QUE: no nombra la ruta: $SALIDA" ;; esac || mal "T5 $QUE: rc $RC: $SALIDA"

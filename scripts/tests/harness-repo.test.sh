@@ -613,6 +613,8 @@ fi
 # un git que no contesta no es «no es un clon»: el motivo dice lo que pasó (cazador de fallos silenciosos)
 mkdir -p "$T78/slowbin"
 printf '#!/bin/sh\nsleep 8\n' > "$T78/slowbin/git"; chmod +x "$T78/slowbin/git"
+# en Windows node no lanza un guion sin extensión: sin su .exe al lado (fake-tool.js) correría el git de verdad
+node "$TCG/scripts/tests/lib/fake-tool.js" shim "$T78/slowbin/git" || bad "T78slow no pude armar el git lento para node"
 out78="$(env -u TYCON_HARNESS_IDENTITIES -u TYCON_SKILLS_DIR -u TYCON_HOME -u GIT_DIR -u GIT_WORK_TREE HOME="$T78/home" PATH="$T78/slowbin:$PATH" node -e 'const l=require(process.argv[1]); process.stdout.write(JSON.stringify(l.deLaMaquina()))' "$L78")"
 printf '%s' "$out78" | grep -q 'git no contest' && ! printf '%s' "$out78" | grep -q 'no es la raíz' \
   && ok "T78slow con un git que no contesta, el motivo es «git no contestó», no «no es la raíz de un clon»" || bad "T78slow el motivo de un git colgado es falso: «${out78}»"

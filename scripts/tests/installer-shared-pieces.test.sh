@@ -321,12 +321,16 @@ if corre S7 && suite_part 1; then
     const S = require(process.argv[1]);
     S.applyShared({ home: process.env.HOME, env: process.env, tree: process.argv[2], backup: true, platform: process.env.LAB_PLATFORM || process.platform });' "$MOD" "$TREE" 2>/dev/null
   [ "$(baks "$H")" = "1" ] && ok "S7 con backup: true deja el .bak aunque la variable esté puesta" || mal "S7 backup: true no dejó el .bak"
-  # los permisos del archivo no se abren: uno 600 sigue 600
+  # los permisos del archivo no se abren: uno 600 sigue 600. En Windows stat no da los permisos de POSIX (un archivo
+  # que se puede escribir da 666 con chmod 600 o sin él): ahí se mide que la escritura deja el modo que el archivo tenía
+  modo_de() { node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$1"; }
   new_home "$H"; echo '{"hooks":{}}' > "$H/.claude/settings.json"; chmod 600 "$H/.claude/settings.json"
+  MODO_ANTES="$([ "$EN_WINDOWS" = 1 ] && modo_de "$H/.claude/settings.json" || echo 600)"
   call "$H" "$T/s7c.json"
-  [ "$(node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$H/.claude/settings.json")" = "600" ] \
-    && grep -q '"cleanupPeriodDays": 365' "$H/.claude/settings.json" \
-    && ok "S7 un settings.json con permisos 600 los conserva después de la escritura" || mal "S7 la escritura cambió los permisos de settings.json (o no escribió)"
+  MODO_DESPUES="$(modo_de "$H/.claude/settings.json")"
+  [ "$MODO_DESPUES" = "$MODO_ANTES" ] && grep -q '"cleanupPeriodDays": 365' "$H/.claude/settings.json" \
+    && ok "S7 un settings.json con chmod 600 conserva su modo después de la escritura (${MODO_ANTES})" \
+    || mal "S7 la escritura cambió los permisos de settings.json (antes ${MODO_ANTES}, después ${MODO_DESPUES}) o no escribió"
 fi
 
 if corre S8 && suite_part 1; then
