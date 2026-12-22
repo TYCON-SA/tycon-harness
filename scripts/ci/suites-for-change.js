@@ -57,6 +57,11 @@
  * archivos por una lista o por lo que cargan, sin nombrarlos ni listar el repo. Un archivo nuevo o movido cambia lo que
  * cuentan sin que su código lo nombre: salteada en el pedido, el rojo salía recién en la cola (T-1846, el #3053).
  *
+ * LAS QUE NOMBRAN `ls-files` O `grep` corren siempre con `--direct`: pueden recorrer el repo entero. Se saltea sólo la que
+ * alguien revisó y anotó en scripts/ci/repo-walkers.json, porque los usa como ejemplo o sobre un repo de juguete, y sólo
+ * si el cambio no toca nada de lo que usa por dentro (untouchedNotWalker). Sin anotar, con los renglones cambiados desde
+ * la revisión o con la lista ilegible, corre.
+ *
  * LA COLA COMO RED (`--net-queue`, con `--direct`): en un pedido del repo público la red de lo salteado no es la noche
  * sino la cola de merge, que corre todas las suites antes de que el pedido entre a main. Con esta opción `--direct`
  * saltea sin foto nocturna, como si la red hubiera medido todas. La pasa sólo la CI pública en un `pull_request`
@@ -417,7 +422,23 @@ function readHeavy(file) {
 const GROUP_CRITERION = ['scripts/ci/suites-for-change.js', 'scripts/ci/heavy-suites.json'];
 
 const SELECTION_ITSELF = ['scripts/ci/suites-for-change.js', 'scripts/ci/suite-deps.js', 'scripts/ci/heavy-suites.json',
-  'scripts/ci/suites-over-limit.json', 'pipelines/azure-pipelines-maintainers-pr.yml', 'pipelines/templates/run-suites.yml'];
+  'scripts/ci/suites-over-limit.json', 'scripts/ci/repo-walkers.json', 'pipelines/azure-pipelines-maintainers-pr.yml',
+  'pipelines/templates/run-suites.yml'];
+
+// La revisión, una por una, de las suites que nombran `ls-files` o `grep`.
+const WALKERS_FILE = 'scripts/ci/repo-walkers.json';
+
+/**
+ * Las que no recorren el repo (`not_walkers` de WALKERS_FILE): Map nombre → { lines, sha, why }, con la cantidad y la
+ * huella de los renglones que se miraron. Una entrada incompleta no cuenta. Sin poder leer la lista, `problem` y ninguna.
+ */
+function readNotWalkers(file) {
+  let list = null;
+  try { list = JSON.parse(fs.readFileSync(file, 'utf8')).not_walkers; } catch (e) { return { problem: e.code || e.message, suites: new Map() }; }
+  if (!list || typeof list !== 'object' || Array.isArray(list)) return { problem: 'no trae «not_walkers»', suites: new Map() };
+  const complete = ([, e]) => e && Number.isInteger(e.lines) && /^[0-9a-f]{12}$/.test(e.sha) && typeof e.why === 'string' && e.why.trim();
+  return { suites: new Map(Object.entries(list).filter(complete)) };
+}
 
 /**
  * El criterio de un grupo de heavy-suites.json para quien corre suites fuera de este guion (el portón de las stories,
@@ -732,7 +753,10 @@ function main(argv) {
       process.stderr.write('ℹ️  corren las suites que recorren el repo: miran el contenido de cada archivo\n');
       const ambiguous = repeatedNames(repoRoot);
       if (!ambiguous) process.stderr.write('ℹ️  no pude listar el repo con git: un nombre de archivo repetido cuenta igual que uno único\n');
-      depsSel = { direct: true, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
+      const walkers = readNotWalkers(path.join(repoRoot, WALKERS_FILE));
+      if (walkers.problem) process.stderr.write(`⚠️  ${WALKERS_FILE} no se deja leer (${walkers.problem}): corren siempre todas las que nombran ls-files o grep\n`);
+      const gone = files.some((f) => !fs.existsSync(path.join(repoRoot, f)));
+      depsSel = { direct: true, notWalkers: walkers.suites, gone, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
     }
   } else if (argv.includes('--deps') && listed.known && changed.known) {
     const files = listed.files.map((f) => f.replace(/\\/g, '/'));
@@ -805,7 +829,8 @@ function main(argv) {
       // alcanza con el texto de la suite: armar además todo lo que usa tardaba más que correr las pruebas elegidas
       const code = codePath(s);
       const t = code ? textOf(code) : null;
-      if (t === null || depsSel.D.wholeRepoLines(t) > 0) return false;
+      if (t === null) return false;
+      if (depsSel.D.wholeRepoLines(t) > 0 && !untouchedNotWalker(code, t, files)) return false;
     }
     for (const rel of rels) {
       const t = textOf(rel);
@@ -817,6 +842,22 @@ function main(argv) {
       if (depsSel.structural && walksTouchedFolder(t, rel, files)) return false;
     }
     return true;
+  }
+  // Una suite que nombra `ls-files` o `grep` se puede saltear sólo si está revisada, sus renglones siguen siendo los que se
+  // miraron y el cambio no toca nada de lo que usa por dentro: varias prueban un freno, y mirando sólo su texto se
+  // saltearían cuando cambia una pieza que el freno carga. Con un archivo borrado corre: ya no se puede saber quién lo usaba.
+  function untouchedNotWalker(code, t, files) {
+    const name = path.posix.basename(code);
+    const seen = depsSel.notWalkers.get(name);
+    if (!seen) return false;
+    const now = { lines: depsSel.D.wholeRepoLines(t), sha: depsSel.D.wholeRepoSha(t) };
+    if (seen.lines !== now.lines || seen.sha !== now.sha) {
+      process.stderr.write(`⚠️  ${name}: cambiaron sus renglones con ls-files o grep desde que se revisó: corre siempre hasta que alguien la mire de nuevo (${WALKERS_FILE}: lines ${now.lines}, sha ${now.sha})\n`);
+      return false;
+    }
+    if (depsSel.gone || depsSel.docs === null) return false;
+    const uses = depsSel.D.suiteUses(repoRoot, code, depsSel.cache);
+    return uses !== null && ![...files, ...depsSel.docs].some((f) => uses.has(f));
   }
   // Una suite que lee una carpeta con `readdir` (la de las palabras, que barre los programas de scripts/lib y
   // otras) mira cada archivo de adentro sin nombrarlo: con algo del cambio dentro de una carpeta que lee, corre. También

@@ -55,10 +55,25 @@ function candidates(text) {
 
 function makeResolver(repoRoot) {
   const kind = new Map();
+  // Los nombres de cada carpeta, leídos una sola vez: casi ninguna cadena del código es una ruta, y preguntarle al disco
+  // por cada una eran medio millón de preguntas. null = no hay tal carpeta; `true` = no se deja listar (decide el disco).
+  const names = new Map();
+  const namesIn = (dir) => {
+    if (names.has(dir)) return names.get(dir);
+    let n = null;
+    if (dir === '.' || mayExist(dir)) {
+      try { n = new Set(fs.readdirSync(path.join(repoRoot, dir))); } catch (e) { n = e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : true; }
+    }
+    names.set(dir, n);
+    return n;
+  };
+  const mayExist = (rel) => { const n = namesIn(path.posix.dirname(rel)); return n === true || (n !== null && n.has(path.posix.basename(rel))); };
   const statOf = (rel) => {
     if (kind.has(rel)) return kind.get(rel);
     let k = null;
-    try { const s = fs.statSync(path.join(repoRoot, rel)); k = s.isDirectory() ? 'dir' : s.isFile() ? 'file' : null; } catch (_) { k = null; }
+    if (mayExist(rel)) {
+      try { const s = fs.statSync(path.join(repoRoot, rel)); k = s.isDirectory() ? 'dir' : s.isFile() ? 'file' : null; } catch (_) { k = null; }
+    }
     kind.set(rel, k);
     return k;
   };
@@ -80,13 +95,10 @@ function makeResolver(repoRoot) {
   };
 }
 
-/**
- * Las dependencias de una suite. `cache` (opcional, compartido entre suites) guarda lo leído de cada archivo.
- * Devuelve { files: Set<rel>, dirs: Set<rel>, wholeRepo: bool }.
- */
-function suiteDeps(repoRoot, suiteRel, cache = new Map()) {
+/** Lee un archivo del repo y dice qué nombra y qué carga. `cache` guarda lo leído, compartido entre suites. */
+function makeReader(repoRoot, cache) {
   const resolve = cache.resolve || (cache.resolve = makeResolver(repoRoot));
-  const read = (rel) => {
+  return (rel) => {
     if (cache.has(rel)) return cache.get(rel);
     // Lo que no se deja leer (sin permiso, o más grande que MAX_FILE) no es «no nombra nada»: queda anotado y la suite
     // corre. Leerlo como texto vacío haría que la suite se saltee.
@@ -111,6 +123,14 @@ function suiteDeps(repoRoot, suiteRel, cache = new Map()) {
     cache.set(rel, out);
     return out;
   };
+}
+
+/**
+ * Las dependencias de una suite. `cache` (opcional, compartido entre suites) guarda lo leído de cada archivo.
+ * Devuelve { files: Set<rel>, dirs: Set<rel>, wholeRepo: bool }.
+ */
+function suiteDeps(repoRoot, suiteRel, cache = new Map()) {
+  const read = makeReader(repoRoot, cache);
   const files = new Set();
   const dirs = new Set();
   const add = (r) => { if (r.kind === 'dir') { if (!TOO_BROAD.test(r.rel)) dirs.add(r.rel); } else files.add(r.rel); };
@@ -152,6 +172,33 @@ function touchedBy(deps, changed) {
   return changed.some((f) => deps.files.has(f) || [...deps.dirs].some((d) => f === d || f.startsWith(`${d}/`)));
 }
 
+// La lista de las suites: la nombra casi todo guion que las elige o las reparte, y no por eso la usa quien lo carga.
+const SUITES_LIST = 'scripts/tests/suites.json';
+const SUITE_FILE = /\.test\.(js|sh)$/;
+
+/**
+ * Los archivos que usa una suite por dentro: lo que ella nombra y, entrando en cada programa, lo que ese programa nombra
+ * o carga, sus datos también. No entra en otra suite, y la lista de suites cuenta sólo si la nombra la suite misma. Las
+ * carpetas nombradas no cuentan: entre todos los programas las nombran casi todas. null si algo no se deja leer.
+ */
+function suiteUses(repoRoot, suiteRel, cache = new Map()) {
+  const read = makeReader(repoRoot, cache);
+  const uses = new Set([suiteRel]);
+  const queue = [suiteRel];
+  while (queue.length) {
+    const rel = queue.pop();
+    const r = read(rel);
+    if (r.unreadable) return null;
+    const named = r.mentions.filter((m) => m.kind === 'file').map((m) => m.rel);
+    for (const f of [...named, ...r.requires]) {
+      if (uses.has(f) || (f === SUITES_LIST && rel !== suiteRel)) continue;
+      uses.add(f);
+      if (CODE.test(f) && !SUITE_FILE.test(f)) queue.push(f);
+    }
+  }
+  return uses;
+}
+
 function main(argv) {
   const [repo, suite] = argv;
   if (!repo || !suite) { process.stderr.write('uso: suite-deps.js <repo> <suite relativa al repo> [--changed <archivo>]\n'); return 2; }
@@ -184,4 +231,4 @@ function wholeRepoSha(text) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { suiteDeps, touchedBy, candidates, wholeRepoLines, wholeRepoSha, TOO_BROAD };
+module.exports = { suiteDeps, suiteUses, touchedBy, candidates, wholeRepoLines, wholeRepoSha, TOO_BROAD };

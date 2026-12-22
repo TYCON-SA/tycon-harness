@@ -458,7 +458,7 @@ test('T13 SuiteDeps_WhenInDoubtRuns — cómo se elige, un borrado, una suite au
   const dir = depsRepo();
   const all = ['a.test.js', 'b.test.sh', 'c.test.js', 'd.test.js'];
   // (a) el cambio toca cómo se elige: corre todo, y lo dice
-  for (const f of ['scripts/ci/suites-for-change.js', 'scripts/ci/suite-deps.js', 'scripts/ci/heavy-suites.json', 'scripts/ci/suites-over-limit.json', 'pipelines/azure-pipelines-maintainers-pr.yml']) {
+  for (const f of ['scripts/ci/suites-for-change.js', 'scripts/ci/suite-deps.js', 'scripts/ci/heavy-suites.json', 'scripts/ci/suites-over-limit.json', 'scripts/ci/repo-walkers.json', 'pipelines/azure-pipelines-maintainers-pr.yml']) {
     const p = depsPlan(dir, [f]);
     assert.deepStrictEqual(p.run.sort(), all, `(a) ${f}: corre todo`);
     assert.ok(p.err.includes(`toca cómo se eligen las suites (${f}): corre todo`), `(a) ${f}: con el motivo\n${p.err}`);
@@ -1365,6 +1365,67 @@ test('Direct_RepoWalker_RunsOnAnyChange — una suite que recorre el repo mira e
   const added = directPlan(dir, ['scripts/lib/util.js', 'scripts/lib/nuevo.js'], { addedRemoved: ['scripts/lib/nuevo.js'] });
   assert.deepStrictEqual(added.run.sort(), ['a.test.js', 'c.test.js'], added.err);
   assert.deepStrictEqual(directPlan(dir, ['scripts/lib/util.js'], { addedRemoved: null }).run.sort(), ['a.test.js', 'c.test.js'], 'sin la lista de altas y bajas');
+});
+
+// c nombra `ls-files` en un ejemplo y prueba un freno: carga guard.js, que carga guard-lib.js y lee sus datos (rules.json).
+// `entry`: lo que se anota de ella en la lista (null = la lista sin ella; un texto = el archivo tal cual).
+function walkersRepo(entry = {}) {
+  const D = require(path.join(path.dirname(SCRIPT), 'suite-deps.js'));
+  const dir = depsRepo();
+  const put = (rel, body) => fs.writeFileSync(path.join(dir, rel), body);
+  const code = "frena('git ls-files | xargs rm');\nconst g = 'scripts/hooks/guard.js';\n";
+  put('scripts/tests/c.test.js', code);
+  put('scripts/hooks/guard-lib.js', "const r = path.join(__dirname, 'rules.json'); const s = 'scripts/tests/suites.json';\n");
+  put('scripts/hooks/rules.json', '{}\n');
+  const seen = { lines: D.wholeRepoLines(code), sha: D.wholeRepoSha(code), why: 'es un ejemplo' };
+  if (typeof entry === 'string') put('scripts/ci/repo-walkers.json', entry);
+  else put('scripts/ci/repo-walkers.json', JSON.stringify({ not_walkers: entry ? { 'c.test.js': { ...seen, ...entry } } : {} }));
+  nightlyRan(dir, { ran: ALL4, complete: true });
+  return dir;
+}
+
+test('Direct_ReviewedNotWalker_RunsOnlyWhenTheChangeTouchesWhatItUses @T-1924 — la revisada se saltea, salvo que cambie algo de lo que usa por dentro', { skip: NO_RULE }, () => {
+  // 🔴 mutación: mirar sólo el texto de la suite → cambia una pieza o una regla que el freno carga y su prueba se saltea;
+  //    contar la lista de suites que nombra un programa hondo → casi todo pedido la toca y vuelven a correr siempre.
+  const dir = walkersRepo();
+  const other = directPlan(dir, ['scripts/lib/util.js']);
+  assert.deepStrictEqual(other.run, ['a.test.js'], `no la toca: se saltea\n${other.err}`);
+  assert.match(other.skip.join('\n'), /^SKIP\tc\.test\.js\t/m, 'y queda dicho');
+  for (const f of ['scripts/tests/c.test.js', 'scripts/hooks/guard.js', 'scripts/hooks/guard-lib.js', 'scripts/hooks/rules.json']) {
+    assert.ok(directPlan(dir, ['scripts/lib/util.js', f]).run.includes('c.test.js'), `${f}: corre`);
+  }
+  assert.ok(!directPlan(dir, ['scripts/lib/util.js', 'scripts/tests/suites.json']).run.includes('c.test.js'), 'la lista de suites sólo la nombra un programa hondo');
+  assert.ok(directPlan(dir, ['scripts/lib/util.js', 'scripts/old/gone.js']).run.includes('c.test.js'), 'con un archivo borrado corre: no se sabe quién lo usaba');
+});
+
+test('Direct_NotWalkerList_WhenInDoubtRuns @T-1924 — sin clasificar, con la revisión vencida, incompleta o con la lista ilegible corre siempre', { skip: NO_RULE }, () => {
+  // 🔴 mutación: aceptar una entrada sin comparar sus renglones, o tomar una lista rota como «ninguna recorre el repo».
+  const run = (entry) => directPlan(walkersRepo(entry), ['scripts/lib/util.js']);
+  const cases = [
+    ['sin clasificar', null, null],
+    ['otra cantidad de renglones', { lines: 2 }, /c\.test\.js: cambiaron sus renglones con ls-files o grep desde que se revisó/],
+    ['los mismos, con otro texto', { sha: '000000000000' }, /c\.test\.js: cambiaron sus renglones con ls-files o grep desde que se revisó/],
+    ['sin el motivo', { why: ' ' }, null],
+    ['la lista rota', '{', /repo-walkers\.json no se deja leer .*corren siempre todas/],
+    ['la lista sin su campo', '{}', /repo-walkers\.json no se deja leer .*corren siempre todas/],
+  ];
+  for (const [why, entry, says] of cases) {
+    const p = run(entry);
+    assert.deepStrictEqual(p.run.sort(), ['a.test.js', 'c.test.js'], `${why}\n${p.err}`);
+    if (says) assert.match(p.err, says, why);
+  }
+});
+
+// Una revisión vencida no es roja acá: esa suite corre siempre y el selector lo avisa. Exigirla al día pediría la firma de
+// la lista cada vez que alguien cambia un comando de ejemplo.
+test('RepoWalkers_RealList_EveryEntryIsCompleteAndInOnePlace @T-1924 — la lista de verdad: cada suite con su motivo y en un solo lado', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(path.dirname(SCRIPT), 'repo-walkers.json'), 'utf8'));
+  const walkers = list.walkers.flatMap((g) => { assert.ok(g.why.trim(), 'cada grupo con su motivo'); return g.suites; });
+  assert.strictEqual(new Set(walkers).size, walkers.length, 'ninguna repetida');
+  assert.deepStrictEqual(walkers.filter((n) => list.not_walkers[n]), [], 'en un solo lado');
+  for (const [name, e] of Object.entries(list.not_walkers)) {
+    assert.ok(Number.isInteger(e.lines) && /^[0-9a-f]{12}$/.test(e.sha) && e.why.trim(), `${name}: entrada incompleta`);
+  }
 });
 
 test('Direct_FolderWalker_RunsWhenTheChangeIsInsideTheFolderItReads @T-801 — una suite que lee una carpeta con readdir corre si el cambio cae adentro', { skip: NO_RULE }, () => {

@@ -88,6 +88,7 @@
 /scripts/ci/pr-verdict.js @TYCON-SA/harness-owners
 /scripts/ci/product-parity.json @TYCON-SA/harness-owners
 /scripts/ci/public-ci.sh @TYCON-SA/harness-owners
+/scripts/ci/repo-walkers.json @TYCON-SA/harness-owners
 /scripts/ci/reviewer-rules.js @TYCON-SA/harness-owners
 /scripts/ci/run-base-controls-window.js @TYCON-SA/harness-owners
 /scripts/ci/run-base-controls.sh @TYCON-SA/harness-owners
