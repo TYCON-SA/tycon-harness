@@ -42,7 +42,9 @@ const PERFIL = { approvals: { relay_session: 'coordinadora', delegated_signing: 
 const COPIA = harnessCopy();
 fs.writeFileSync(path.join(COPIA, 'team-profile.json'), JSON.stringify(PERFIL, null, 2));
 const COPIA_SCRIPTS = path.join(COPIA, 'skills', 'tycon-pipeline', 'scripts');
-const MARKER = path.join(COPIA_SCRIPTS, 'marker.js');
+// el guion va dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js); node lo corre igual
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const MARKER = shellPath(path.join(COPIA_SCRIPTS, 'marker.js'));
 const MOCKUP = path.join(COPIA_SCRIPTS, 'mockup.js');
 const PIPELINE = path.join(COPIA_SCRIPTS, 'pipeline.js');
 // el freno y su delegación, los de la copia: leen el perfil de la prueba
@@ -129,7 +131,7 @@ function laboratorio(t, { delicada = false } = {}) {
     const ahora = AHORA + k * 1000;
     const cmd = lab.comando(args);
     const freno = OW.decidir({ evento: { session_id: COORD, tool_use_id: `toolu_${k}`, hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', cwd: repo, tool_input: { command: cmd } },
-      escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora, clasificar: () => null, delegacion, huellaDeLaMaquina: () => ({ huella: HUELLA }) });
+      escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: home, ahora, clasificar: () => null, delegacion, huellaDeLaMaquina: () => ({ huella: HUELLA }) });
     const r = freno.decision === 'allow' ? lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: ahora + 60000 } }) : null;
     return { freno, r };
   };
