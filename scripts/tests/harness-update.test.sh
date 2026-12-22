@@ -79,6 +79,10 @@ estado() { j "$(ESTADO)" "$1"; }
 # edita el estado (sólo las pruebas lo hacen a mano): estado_set "<expresión python sobre d>"
 estado_set() { python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p, encoding='utf-8')); $1; json.dump(d, open(p,'w', encoding='utf-8'), indent=2)" "$(ESTADO)"; }
 head_de() { harness_lab_git "$1" rev-parse HEAD; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 corridas_aplicador() { grep -c '^run check=0' "$LAB_HOME/.claude/.tycon-pipeline/lab-applier.log" 2>/dev/null || echo 0; }
 LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 export TYCON_UPDATE_APPLY=auto   # la política del equipo, sin perfil en el laboratorio
@@ -607,7 +611,7 @@ if suite_part 3 && corre T32; then
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$ANTES" ] && ok "T32 ask con versión nueva: startup no aplica" || mal "T32 ask aplicó o falló: rc $RC HEAD $(head_de "$LAB_TREE"): $SALIDA"
   N="$(estado "d.get('notice') or ''")"
   case "$N" in "arnés "*"+${NUEVO:0:7} disponible (instalada "*"+${ANTES:0:7}, canal stable) · aplicar: node \"\$HOME/"*"harness.js\" update --yes · cambios: "*) ok "T32 el aviso: número de la nueva con su sha, la instalada, el canal y el comando" ;; *) mal "T32 aviso: $N" ;; esac
-  case "$N" in *"cambios: git -C $(cd "$LAB_TREE" && pwd -P) log ${ANTES:0:7}..${NUEVO:0:7}") ok "T32 remoto interno: «cambios» es el git log a..b para pegar" ;; *) mal "T32 cambios (interno): $N" ;; esac
+  case "$N" in *"cambios: git -C $(native_path "$(cd "$LAB_TREE" && pwd -P)") log ${ANTES:0:7}..${NUEVO:0:7}") ok "T32 remoto interno: «cambios» es el git log a..b para pegar" ;; *) mal "T32 cambios (interno): $N" ;; esac
   case "$N" in *"/compare/"*) mal "T32 remoto interno con un enlace de comparación: $N" ;; *) ok "T32 …y sin enlace" ;; esac
   # dos pasos: lo que escribió ESTE arranque lo imprime el hook síncrono de la sesión siguiente, dirigido a la persona
   SALIDA="$(TYCON_UPDATE_APPLY=ask node "$HOOK_DIR/branch-guard-notice.js" 2>&1)"; RC=$?
@@ -657,8 +661,10 @@ if suite_part 3 && corre T32; then
   case "$SALIDA" in *"--yes"*"necesita una terminal"*"apply: auto"*) ok "T32 …y dice «--yes necesita una terminal, o apply: auto en la configuración»" ;; *) mal "T32 --yes sin terminal no lo dice: $SALIDA" ;; esac
   SALIDA="$(ask update --dry-run --yes < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T32 --dry-run no pide terminal (no aplica nada)" || mal "T32 --dry-run --yes sin terminal: rc $RC: $SALIDA"
-  SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty - harness update --yes 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T32 espejo: con terminal, update --yes en ask aplica" || mal "T32 --yes con terminal: rc $RC HEAD $(head_de "$LAB_TREE") (esperado $NUEVO): $SALIDA"
+  if con_terminal "T32 espejo: con terminal, update --yes en ask aplica"; then
+    SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty - harness update --yes 2>&1)"; RC=$?
+    [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T32 espejo: con terminal, update --yes en ask aplica" || mal "T32 --yes con terminal: rc $RC HEAD $(head_de "$LAB_TREE") (esperado $NUEVO): $SALIDA"
+  fi
   # espejo: en auto, --yes sin terminal vale
   harness_lab_publish tree "v3" VERSION 3
   SALIDA="$(harness update --yes < /dev/null 2>&1)"; RC=$?
@@ -695,13 +701,13 @@ if suite_part 3 && corre T32; then
   estado_set "d['last_fetch']=None"
   ask startup >/dev/null 2>&1
   N="$(estado "d.get('notice') or ''")"
-  case "$N" in "arnés 2026.10.02.1 (${M1:0:7}) disponible (instalada 2026.10.01.1, canal stable) · aplicar: "*"update --yes · cambios: $LAB_REMOTE_TREE/compare/$M0...$M1") ok "T32 público en stable: número + sha, y el enlace instalado...nuevo sobre la URL fijada" ;; *) mal "T32 aviso público (stable): $N" ;; esac
+  case "$N" in "arnés 2026.10.02.1 (${M1:0:7}) disponible (instalada 2026.10.01.1, canal stable) · aplicar: "*"update --yes · cambios: $(native_path "$LAB_REMOTE_TREE")/compare/$M0...$M1") ok "T32 público en stable: número + sha, y el enlace instalado...nuevo sobre la URL fijada" ;; *) mal "T32 aviso público (stable): $N" ;; esac
   [ "$(head_de "$LAB_TREE")" = "$M0" ] && ok "T32 …y no aplicó" || mal "T32 público en ask aplicó"
   ask channel latest >/dev/null 2>&1 || mal "T32 channel latest (ask) falló"
   harness_lab_publish_sync 2026.10.02.2; S="$(harness_lab_remote_head mirror/sync)"
   ask startup >/dev/null 2>&1   # channel latest dejó la próxima mirada libre: no hace falta tocar last_fetch
   N="$(estado "d.get('notice') or ''")"
-  case "$N" in "arnés 2026.10.02.2 (${S:0:7}) disponible (instalada 2026.10.01.1, canal latest) · "*" · cambios: $LAB_REMOTE_TREE/compare/$M1...$S") ok "T32 público en latest: el enlace es la punta de main contra el nuevo (no lo instalado)" ;; *) mal "T32 aviso público (latest): $N (main $M1, sync $S, instalada $M0)" ;; esac
+  case "$N" in "arnés 2026.10.02.2 (${S:0:7}) disponible (instalada 2026.10.01.1, canal latest) · "*" · cambios: $(native_path "$LAB_REMOTE_TREE")/compare/$M1...$S") ok "T32 público en latest: el enlace es la punta de main contra el nuevo (no lo instalado)" ;; *) mal "T32 aviso público (latest): $N (main $M1, sync $S, instalada $M0)" ;; esac
 
   # (f) una sola verdad para el canal: la configuración; channel avisa si una variable le gana
   harness_lab_create "$BASE/t32f" >/dev/null
@@ -804,7 +810,7 @@ if suite_part 4 && corre T37; then
   SALIDA="$(harness update --check 2>&1)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"origin de agent_skills cambió"*"install --source"*) true ;; *) false ;; esac && ok "T37 con el origin de agent-skills cambiado update se niega y nombra el remedio" || mal "T37 origin de agent-skills cambiado: rc $RC: $SALIDA"
   SALIDA="$(harness install --yes --source "$OTRO" 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ "$(estado "d['sources'][1]['url']")" = "$OTRO" ] && ok "T37 install --source re-fija la fuente cuyo origin es esa URL (agent_skills)" || mal "T37 --source: rc $RC agent_skills.url=$(estado "d['sources'][1]['url']"): $SALIDA"
+  [ "$RC" = 0 ] && [ "$(native_path "$(estado "d['sources'][1]['url']")")" = "$(native_path "$OTRO")" ] && ok "T37 install --source re-fija la fuente cuyo origin es esa URL (agent_skills)" || mal "T37 --source: rc $RC agent_skills.url=$(estado "d['sources'][1]['url']"): $SALIDA"
   [ "$(estado "d['sources'][0]['url']")" = "$URL_ARNES" ] && ok "T37 …y no pisa el origen fijado del arnés" || mal "T37 --source pisó el del arnés: $(estado "d['sources'][0]['url']")"
   harness update --check >/dev/null 2>&1; RC=$?
   [ "$RC" = 0 ] && ok "T37 …y update vuelve a mirar las dos fuentes (al día)" || mal "T37 update después de --source: rc $RC"
@@ -821,10 +827,12 @@ if suite_part 4 && corre T37; then
   SALIDA="$(sin_variable channel latest < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(canal_en_archivo)" = None ] && ok "T37 pública + auto por archivo: channel latest sin terminal sale 2 y no cambia el canal" || mal "T37 channel latest sin terminal: rc $RC canal $(canal_en_archivo): $SALIDA"
   case "$SALIDA" in *"sin revisión tuya"*terminal*TYCON_UPDATE_APPLY=auto*) ok "T37 …y dice por qué y las dos salidas (una terminal, o la variable)" ;; *) mal "T37 channel latest sin terminal no lo explica: $SALIDA" ;; esac
+  if con_terminal "T37 con terminal pregunta; con «n» no cambia nada, con «s» pasa a latest"; then
   SALIDA="$(harness_lab_pty n env -u TYCON_UPDATE_APPLY node "$LAB_TREE/scripts/setup/harness.js" channel latest 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(canal_en_archivo)" = None ] && case "$SALIDA" in *"sin revisión tuya"*"[s/N]"*"no se cambió"*) true ;; *) false ;; esac && ok "T37 con terminal pregunta; con «n» no cambia nada" || mal "T37 con terminal y «n»: rc $RC canal $(canal_en_archivo): $SALIDA"
   SALIDA="$(harness_lab_pty s env -u TYCON_UPDATE_APPLY node "$LAB_TREE/scripts/setup/harness.js" channel latest 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(canal_en_archivo)" = latest ] && ok "T37 con terminal y «s» pasa a latest" || mal "T37 con terminal y «s»: rc $RC canal $(canal_en_archivo): $SALIDA"
+  fi
   # auto por VARIABLE: ya es la confirmación — pasa sin terminal
   sin_variable channel stable >/dev/null 2>&1
   SALIDA="$(TYCON_UPDATE_APPLY=auto harness channel latest < /dev/null 2>&1)"; RC=$?
@@ -891,7 +899,7 @@ if suite_part 5 && corre S16; then
   SALIDA="$(TYCON_UPDATE_APPLY=auto harness update 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(cat "$LAB_TREE/VERSION")" = 2 ] && ok "S16-T9 update con la política auto aplica la versión nueva" || mal "S16-T9 update (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
   COPIA="$(printf '%s\n' "$SALIDA" | sed -n 's/^copia de antes en \(.*\) · volver: .*$/\1/p' | head -1)"
-  [ -n "$COPIA" ] && [ -d "$COPIA" ] && case "$COPIA" in "$LAB_HOME/.claude/.tycon-pipeline/harness/backups/"*) ok "S16-T9 dice la carpeta de la copia de antes, y existe" ;; *) mal "S16-T9 la copia no está bajo backups/: $COPIA" ;; esac \
+  [ -n "$COPIA" ] && [ -d "$COPIA" ] && case "$(native_path "$COPIA")" in "$(native_path "$LAB_HOME")/.claude/.tycon-pipeline/harness/backups/"*) ok "S16-T9 dice la carpeta de la copia de antes, y existe" ;; *) mal "S16-T9 la copia no está bajo backups/: $COPIA" ;; esac \
     || mal "S16-T9 no dice una copia de antes que exista («${COPIA}»): $SALIDA"
   [ -n "$COPIA" ] && [ "$(j "$COPIA/manifest.json" "d['reason']")" = update ] && ok "S16-T9 …y es la copia que tomó ese update" || mal "S16-T9 la copia nombrada no es la del update: $(cat "$COPIA/manifest.json" 2>&1 | head -3)"
   case "$SALIDA" in *"volver: node \"\$HOME/.claude/tycon-harness/scripts/setup/harness.js\" rollback"*) ok "S16-T9 …y cómo volver (por el lugar: story 8.19)" ;; *) mal "S16-T9 no dice cómo volver: $SALIDA" ;; esac
@@ -942,7 +950,9 @@ if suite_part 5 && corre S16B; then
   # `update --yes` con ask sin terminal: 2, sin pregunta nueva
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness update --yes 2>&1 < /dev/null)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"¿"*) false ;; *"necesita una terminal"*) true ;; *) false ;; esac && ok "S16B T27 update --yes con ask sin terminal: 2 con la línea de la 8.13 D" || mal "S16B T27 update --yes sin terminal (rc $RC): $SALIDA"
-  # con terminal y «n»: la diferencia, la pregunta, y 3 sin aplicar
+  # con terminal y «n»: la diferencia, la pregunta, y 3 sin aplicar. Lo que sigue depende de lo que aplicó la terminal
+  # («s» deja la 2 y auto la 3): en Windows se saltea entero
+  if con_terminal "S16B con terminal («n», «s», auto y con retención)"; then
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty n harness update 2>&1)"; RC=$?
   case "$SALIDA" in *"qué cambia en el comportamiento:"*"Frena un push a main sin revisión"*"¿Aplico ahora? [s/N]"*) ok "S16B con terminal: nombra el freno nuevo y después pregunta" ;; *) mal "S16B con terminal no nombra la diferencia o no pregunta: $SALIDA" ;; esac
   [ "$RC" = 3 ] && [ "$(cat "$LAB_TREE/VERSION")" != 2 ] && case "$SALIDA" in *"la política es «ask»"*) true ;; *) false ;; esac && ok "S16B con «n»: 3 con la línea de siempre, sin aplicar" || mal "S16B con «n» (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
@@ -958,6 +968,7 @@ if suite_part 5 && corre S16B; then
   estado_set "d['hold']={'commit': 'v3', 'sources': None, 'at': '2026-10-04T00:00:00Z', 'reason': 'rollback'}"
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty s harness update 2>&1)"; RC=$?
   [ "$(cat "$LAB_TREE/VERSION")" = 3 ] && case "$SALIDA" in *"¿Aplico ahora?"*) false ;; *) true ;; esac && ok "S16B con retención: no la ofrece ni la aplica" || mal "S16B con retención (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
+  fi
 fi
 
 # ═══ La capa privada — el laboratorio de T8 y T9 ════════════════════════════════
@@ -1066,9 +1077,9 @@ if suite_part 4 && corre T8; then
     || mal "T8 el push del armado lanzó el mantenimiento de git en el bare, o no dejó traza: $(grep '"child_start"' "$BASE/t8/push-trace.json" 2>/dev/null | head -c 300)"
   mira install --yes --harness-clone "$INTERNAL"
   [ "$RC" = 0 ] && ok "T8 install --harness-clone sobre la copia pública: 0" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
-  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(capa reference)" = "$(cd "$INTERNAL" && pwd -P)" ] \
+  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(native_path "$(capa reference)")" = "$(native_path "$(cd "$INTERNAL" && pwd -P)")" ] \
     && ok "T8 el estado: source public, la fuente internal (layer) en el commit del interno, con el clon de la persona de referencia" || mal "T8 estado tras install: source=$(estado "d.get('source')") $(estado "[s for s in d['sources'] if s.get('kind') == 'layer']")"
-  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -q "$(cd "$INTERNAL" && pwd -P)/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
+  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -qF "$(native_path "$(cd "$INTERNAL" && pwd -P)")/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
     && ok "T8 el clon de lectura es --bare y tiene --reference al clon de la persona" || mal "T8 clon de lectura: bare=$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>&1) alternates=$(cat "$READ/objects/info/alternates" 2>&1)"
   [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I1" ] && ok "T8 refs/tycon/layer/2026.10.06.1 (local, del clon de lectura) apunta al commit de la capa" || mal "T8 sin la ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1)"
   [ -f "$LAB_TREE/tasks/plan.md" ] && grep -q 'el exportador saca' "$LAB_TREE/guides/public.md" && ok "T8 la capa quedó apilada (lo privado y el transformado entero)" || mal "T8 la capa no se apiló"
