@@ -516,7 +516,7 @@ function lanzar(comando, opts, ctx = {}) {
   const [programa, ...args] = comando;
   const platform = ctx.platform || process.platform;
   const spawn = ctx.spawn || require('child_process').spawn;
-  if (platform !== 'win32') return spawn(programa, args, opts);
+  if (platform !== 'win32') return spawn(programa, args, { ...opts, windowsHide: true });
   // la búsqueda del bash de Git es la de este arnés, no la de la copia que se mide en el laboratorio
   const propio = path.join(__dirname, '..', '..', '..');
   const busqueda = fs.existsSync(path.join(propio, 'scripts', 'lib', 'git-bash.js')) ? { harnessDir: propio } : {};

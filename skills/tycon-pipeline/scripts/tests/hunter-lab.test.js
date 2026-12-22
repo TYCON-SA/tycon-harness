@@ -401,13 +401,13 @@ test('T-1952 Lanzar_EnWindowsSinConsola — el .exe directo, el .cmd por el bash
   assert.deepEqual(lanzados[0].args, ARGUMENTOS);
   assert.equal(lanzados[1].file, 'C:\\Git\\bin\\bash.exe');
   assert.deepEqual(lanzados[1].args, ['-c', 'exec "$0" "$@"', 'C:/n/npx', ...ARGUMENTOS]);
-  for (const l of lanzados) { assert.ok(!l.opts.shell, 'sin consola'); assert.equal(l.opts.env.A, '1'); }
+  for (const l of lanzados) { assert.ok(!l.opts.shell, 'sin consola'); assert.equal(l.opts.windowsHide, true); assert.equal(l.opts.env.A, '1'); }
   const sinBash = lab.lanzar(['npx', 'jest'], opts, { ...win, findGitBash: () => ({ path: null, reason: 'falta Git for Windows' }) });
   assert.match(sinBash.error.message, /falta Git for Windows/);
   assert.equal(lanzados.length, 2, 'sin bash no lanza otra cosa');
-  // fuera de Windows, el comando va tal cual
+  // fuera de Windows, el comando va tal cual; la ventana oculta se pide en todos los sistemas
   lab.lanzar(['npx', ...ARGUMENTOS], opts, { ...win, platform: 'linux' });
-  assert.deepEqual(lanzados[2], { file: 'npx', args: ARGUMENTOS, opts });
+  assert.deepEqual(lanzados[2], { file: 'npx', args: ARGUMENTOS, opts: { ...opts, windowsHide: true } });
 });
 
 // T-1952 Probar_ElTopeMataAlProgramaDeNpm
