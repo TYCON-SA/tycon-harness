@@ -111,6 +111,7 @@ const path = require('path');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
+const { writeAtomic } = require('../setup/harness/state.js');
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid } = require('./work-in-progress.js');
 
@@ -777,7 +778,9 @@ const reserveFile = (home) => path.join(coordDir(home), 'suite-reserve.json');
 const safeSid = (sid) => String(sid).replace(/[/\\]/g, '_');
 const sessionAlive = (home, sid) => { const s = sid && sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(String(sid)); return Boolean(s && s.alive); };
 
-// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe.
+// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe. No usa writeAtomic: la oficina
+// vigila coordination/ e ignora second-turn-dip.json y los temporales que terminan en `.tmp`; el de writeAtomic no termina
+// así, y cada anotación con poca memoria dispararía una foto (T-1503).
 function writeWhole(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -1699,14 +1702,10 @@ function gateStarted({ home = require('os').homedir(), env = process.env, arnes,
   if (!coordinator({ home, env, arnes })) return { file: null, error: null };
   const file = path.join(gatesDir(home), `${pid}.json`);
   // entera y de una, como el turno: escrita directo, se vería vacía mientras se escribe
-  const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'portón acotado', ...(Number.isInteger(suites) ? { suites } : {}), at: now }));
-    fs.renameSync(tmp, file);
+    writeAtomic(file, JSON.stringify({ pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'portón acotado', ...(Number.isInteger(suites) ? { suites } : {}), at: now }));
     return { file, error: null };
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch { /* no quedó */ }
     return { file: null, error: e.code || oneLine(e.message) };
   }
 }

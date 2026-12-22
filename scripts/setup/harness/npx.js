@@ -9,8 +9,9 @@
  *      Mac sin las herramientas de línea de comandos el python3 de /usr/bin no cuenta); en Windows pwsh 7 y tar. Lo que
  *      falta se dice con el comando sugerido, que se imprime y NUNCA se corre.
  *   2. El repo del perfil (`--team`), con el criterio de `parseTeam`; sin `--team`, «para mí» salvo `--audience`.
- *   3. Una máquina que ya tiene el arnés nunca se reinstala: se compara su commit con el de la punta que trajo el
- *      paquete y se dice «al día», o se pregunta «¿Actualizo?» y corre el `update` de ESTE árbol (el bajado). Con
+ *   3. Una máquina que ya tiene el arnés nunca se reinstala: con la punta que trajo el paquete ya instalada está al día;
+ *      si no, contesta la misma consulta que `update` (la punta puede no tener número todavía): «al día», «no pude mirar»,
+ *      o se pregunta «¿Actualizo?» y corre el `update` de ESTE árbol (el bajado). Con
  *      `--audience org` corre `team-init` y con `--team` sin capa, `install --team`, también de este árbol.
  *   4. Sin Claude Code ni Codex (y sin --tool) sale 1 con cómo instalarlos; sin terminal y sin --yes ni --dry-run sale 2
  *      con la línea exacta para confirmar.
@@ -109,6 +110,17 @@ function installed(home) {
   const source = rel ? (GH_REPO.test(String(rel.repo || '')) && !String(rel.repo).split('/').some(dots) && /^[0-9a-f]{40}$/.test(String(rel.commit || '')) ? rel : { broken: true }) : null;
   return { state: r.state, tree: r.state.tree, harness: path.join(r.state.tree, 'scripts', 'setup', 'harness.js'), source };
 }
+/**
+ * ¿Hay algo que instalar? La consulta de `update`, sobre una copia del estado (acá no se guarda nada): `{ commit }` con lo
+ * que `update` instalaría, null si está al día (o más adelante que lo publicado), o `{ reason }` si no se pudo saber.
+ */
+function newer(here, { env, home }) {
+  const policy = require('./channel.js').read(home, env, { tree: here.tree });   // el canal que va a usar `update`
+  const r = require('./release.js').check({ env, home }, structuredClone(here.state), { channel: policy.errors.length ? null : policy.channel });
+  if (r.status === 'new') return { commit: r.target.commit };
+  if (r.status === 'up_to_date' || r.status === 'older') return null;
+  return { reason: String(r.lines[0]).replace(/^harness\.js update: /, '') };
+}
 /** La configuración guardada tiene que leerse: una que está y no se lee (o no es un objeto) sale 1 sin tocarla. */
 function savedConfig(env) {
   let c;
@@ -190,13 +202,15 @@ function steps({ ctx, env, home, tty, ask, secret, launch, tree, io }) {
     const place = `el arnés ya está en ${here.tree}`, upd = `node "${here.harness}" update --yes`;
     if (audience === 'org') { say(`${place}: sigo con el alta de tu organización (harness.js team-init)`); return launch('harness.js team-init', tree('team-init')); }
     if (src && !here.state.team) { say(`${place}: sumo el perfil del equipo con su propio install --team`); return launch('harness.js install --team', tree('install', '--team', src.repo, ...rest)); }
-    // nunca se reinstala: el commit instalado contra el de la punta que trajo el paquete; con uno nuevo, se pregunta
+    // nunca se reinstala: se mira si hay algo que `update` instalaría y, con una versión nueva, se pregunta
     if (!here.source || here.source.broken) { say(`${place}, ${here.source ? 'pero el estado no dice qué commit tiene' : 'instalado desde un clon'}: para actualizarlo, ${upd}. No cambié nada.`); return 0; }
     if ((here.source.ref || 'main') !== 'main' || (repo && here.source.repo.toLowerCase() !== repo.toLowerCase())) {
       say(`${place}, pero sigue ${here.source.repo} (${here.source.ref || 'main'}) y no la punta de main de ${repo || 'este repo'}: para actualizarlo, ${upd}. No cambié nada.`); return 0;
     }
-    if (commit === here.source.commit) { say(`${place}: está al día. No cambié nada (para dar de alta tu organización, --audience org).`); return 0; }
-    say(`${place}: hay una versión nueva (${commit.slice(0, 7)}).`);
+    const found = commit === here.source.commit ? null : newer(here, { env, home });
+    if (!found) { say(`${place}: está al día. No cambié nada (para dar de alta tu organización, --audience org).`); return 0; }
+    if (!found.commit) { say(`${place}; no pude mirar si hay una versión nueva (${found.reason}): para actualizarlo, ${upd}. No cambié nada.`); return 0; }
+    say(`${place}: hay una versión nueva (${found.commit.slice(0, 7)}).`);
     if (!tty) { say(`para actualizarlo, en una terminal: npx ${PACKAGE}@latest. No cambié nada.`); return 0; }
     if (!rest.includes('--yes')) {
       process.stderr.write('tycon-harness: ¿Actualizo? [s/N] ');

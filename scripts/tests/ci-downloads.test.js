@@ -17,6 +17,10 @@
 //     mismo archivo (`docker build -t`, `docker tag`, `--build-arg`) no baja de ningún registro y no se juzga; la que no
 //     se puede seguir se cuenta. Un respaldo de mirror.gcr.io o de Docker Hub vale sólo con la misma huella que una
 //     imagen buena del mismo archivo, nombrada antes: es la misma imagen, y baja sólo si la principal niega (T-1782);
+//   · la pieza común (scripts/ci/pull-pinned-image.sh) es ese respaldo para todos (T-1959): su principal es de un
+//     registro sin corte y sus respaldos sólo del espejo de Google o de Docker Hub; una llamada a ella se juzga como el
+//     `docker pull` de la imagen que recibe, y la de `--file` no juzga nada: el Dockerfile se juzga solo. Lo que
+//     hace (el orden, la huella, la copia del Dockerfile) se prueba con un docker de juguete;
 //   · lo que ya existía y no cumple está en fixtures/ci-downloads-baseline.json, por archivo y con su motivo: un archivo
 //     con más de lo anotado da rojo nombrando cada renglón, y uno con menos, o que ya no está, pide bajar o sacar su
 //     entrada (la lista sólo baja);
@@ -49,6 +53,12 @@ const DOCKER_HUB = new Set(['docker.io', 'index.docker.io', 'registry-1.docker.i
 // de dónde puede bajar un respaldo (la misma huella, después de la principal): el espejo de Google y Docker Hub
 const RESPALDOS = new Set(['mirror.gcr.io', ...DOCKER_HUB]);
 const HUELLA = /@sha256:[0-9a-f]{64}$/;
+// la pieza común que baja una imagen fijada de su registro y, si ése niega, de sus respaldos (T-1959): sus fuentes se
+// juzgan aparte (revisarPieza), y una llamada a ella se juzga como un `docker pull` de la imagen que recibe
+const PIEZA = 'scripts/ci/pull-pinned-image.sh';
+const LLAMA_A_LA_PIEZA = /(?:^|\/)pull-pinned-image\.sh$/;
+// una fuente con su registro escrito (`host.con.punto/…`): un nombre corto sería Docker Hub sin decirlo
+const CON_REGISTRO = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[a-z0-9._/-]+$/;
 
 // ── los archivos ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -425,6 +435,55 @@ function buildArgsPara(dockerfile, nombre, guiones, textos) {
 }
 
 /**
+ * Las llamadas a la pieza común de un renglón: [{ deArchivo, imagen }]. `deArchivo`: la llamada con `--file`
+ * (no baja una imagen nombrada: baja las bases de un Dockerfile, que se juzga solo). `imagen`: el primer argumento, o
+ * null si falta o es otra opción. Un texto con espacios que termina en el nombre de la pieza (un mensaje) no es una llamada.
+ */
+function llamadasALaPieza(body) {
+  const ts = tokens(body);
+  const out = [];
+  for (let i = 0; i < ts.length; i++) {
+    if (ts[i].separador || /\s/.test(ts[i].v) || !LLAMA_A_LA_PIEZA.test(ts[i].v)) continue;
+    const args = [];
+    for (let j = i + 1; j < ts.length && !ts[j].separador; j++) args.push(ts[j]);
+    if (args[0] && args[0].v === '--file') out.push({ deArchivo: true, imagen: null });
+    else out.push({ deArchivo: false, imagen: args[0] && !args[0].v.startsWith('-') ? args[0].v : null });
+  }
+  return out;
+}
+
+/**
+ * Las fuentes de la pieza común: la principal (`PRINCIPAL=`) tiene que ser de un registro sin corte anónimo, y los
+ * respaldos (`RESPALDOS="…"`, separados por espacios) sólo del espejo de Google o de Docker Hub, todas con su registro
+ * escrito y cada una con un solo valor. Devuelve lo que está mal: [{ n, imagen, que }].
+ */
+function revisarPieza(texto) {
+  const out = [];
+  const renglonDe = (nombre) => (renglones(texto).find((l) => l.body.startsWith(`${nombre}=`)) || { n: 0 }).n;
+  const principal = valoresDeVariable(texto, 'PRINCIPAL');
+  const respaldos = valoresDeVariable(texto, 'RESPALDOS');
+  if (principal.length !== 1 || !CON_REGISTRO.test(principal[0])) {
+    out.push({ n: renglonDe('PRINCIPAL'), imagen: principal.join(' ') || 'PRINCIPAL', que: 'la principal tiene que estar escrita una vez, con su registro' });
+  } else if (!SIN_CORTE.has(registroDe(principal[0]))) {
+    out.push({ n: renglonDe('PRINCIPAL'), imagen: principal[0], que: `la principal no es de un registro sin corte anónimo (${REGISTROS.join(', ')})` });
+  }
+  const lista = respaldos.length === 1 ? respaldos[0].split(/\s+/).filter(Boolean) : [];
+  if (!lista.length) out.push({ n: renglonDe('RESPALDOS'), imagen: 'RESPALDOS', que: 'los respaldos tienen que estar escritos una vez' });
+  for (const x of lista) {
+    if (!CON_REGISTRO.test(x)) out.push({ n: renglonDe('RESPALDOS'), imagen: x, que: 'un respaldo sin su registro escrito' });
+    else if (!RESPALDOS.has(registroDe(x))) out.push({ n: renglonDe('RESPALDOS'), imagen: x, que: `un respaldo de ${registroDe(x)}: sólo valen el espejo de Google y Docker Hub` });
+  }
+  // fuera de esas dos listas la pieza no nombra ningún registro: uno escrito en otro renglón no pasaría por el juicio
+  for (const { n, body } of renglones(texto)) {
+    if (/^(PRINCIPAL|RESPALDOS)=/.test(body)) continue;
+    for (const m of body.matchAll(/(?:^|[\s"'=(])([a-z0-9-]+(?:\.[a-z0-9-]+)+\/[^\s"'$)]*)/g)) {
+      out.push({ n, imagen: m[1], que: 'un registro escrito fuera de PRINCIPAL y RESPALDOS' });
+    }
+  }
+  return out;
+}
+
+/**
  * Las imágenes de la CI: { malas: [{ archivo, n, imagen, que }], noSeguidas: [{ archivo, n, imagen }],
  * armadas: [{ archivo, n, imagen }], buenas: [{ archivo, n, imagen, literal }] }.
  */
@@ -434,13 +493,13 @@ function revisarImagenes(clases, textos) {
   // `orden`: en qué orden se leyó cada imagen (renglón y, dentro de él, de izquierda a derecha; las de una función, en el
   // orden de sus llamadas). `sub`: el subcomando de docker, si vino de uno
   let orden = 0;
-  const juzgar = (archivo, n, imagen, s, sub = null) => {
+  const juzgar = (archivo, n, imagen, s, sub = null, extra = {}) => {
     if (s.armada) r.armadas.push({ archivo, n, imagen });
     if (s.noSeguida) r.noSeguidas.push({ archivo, n, imagen });
     for (const literal of s.literales) {
       const que = juzgarImagen(literal);
-      if (que) r.malas.push({ archivo, n, imagen: literal, que, orden: orden++, sub });
-      else r.buenas.push({ archivo, n, imagen, literal, orden: orden++, sub });
+      if (que) r.malas.push({ archivo, n, imagen: literal, que, orden: orden++, sub, ...extra });
+      else r.buenas.push({ archivo, n, imagen, literal, orden: orden++, sub, ...extra });
     }
   };
   for (const rel of clases.dockerfiles) {
@@ -467,11 +526,23 @@ function revisarImagenes(clases, textos) {
   }
   for (const rel of [...clases.workflows, ...clases.guiones, ...clases.guionesDePrueba]) {
     const texto = textos[rel];
-    if (!/docker|image:|container:/.test(texto)) continue;
+    // la pieza común baja la imagen que recibe: lo suyo son sus fuentes (las llamadas se juzgan donde están)
+    if (rel === PIEZA) {
+      for (const p of revisarPieza(texto)) r.malas.push({ archivo: rel, n: p.n, imagen: p.imagen, que: p.que, orden: orden++, sub: null });
+      continue;
+    }
+    if (!/docker|image:|container:|pull-pinned-image/.test(texto)) continue;
     const armadas = armadasEn(texto);
     const otros = Object.keys(textos).filter((o) => o !== rel).map((o) => textos[o]);
     for (const { n, body } of renglones(texto)) {
-      if (!/docker|image:|container:/.test(body)) continue;
+      if (!/docker|image:|container:|pull-pinned-image/.test(body)) continue;
+      // una llamada a la pieza común: como el `docker pull` de la imagen que recibe (con --file, nada: el Dockerfile se
+      // juzga solo). Marcada: no habilita un respaldo suelto más abajo, que sigue pidiendo su `docker pull` bueno
+      for (const l of llamadasALaPieza(body)) {
+        if (l.deArchivo) continue;
+        if (!l.imagen) { r.noSeguidas.push({ archivo: rel, n, imagen: 'pull-pinned-image.sh sin imagen legible' }); continue; }
+        juzgar(rel, n, l.imagen, resolver(l.imagen, texto, armadas, 0, otros), 'pull', { porLaPieza: true });
+      }
       if (clases.workflows.includes(rel)) {
         // `image:`, `container:` corto o `uses: docker://`, con o sin comentario al final; una que no se puede leer
         // (una expresión `${{ … }}`, por ejemplo) cuenta como no seguida, no se salta
@@ -498,8 +569,8 @@ function revisarImagenes(clases, textos) {
   // mala. Límite: no lee la cadena de `||`, así que un `docker pull` aparte, más abajo, con la misma huella también pasa;
   // y una variable asignada dos veces (la copia de ECR y después Docker Hub) da las dos, y la segunda pasa como respaldo
   const huellaDe = (img) => (img.match(HUELLA) || [''])[0];
-  r.respaldos = r.malas.filter((m) => m.sub === 'pull' && HUELLA.test(m.imagen) && RESPALDOS.has(registroDe(m.imagen))
-    && r.buenas.some((b) => b.sub === 'pull' && b.archivo === m.archivo && b.orden < m.orden && huellaDe(b.literal) === huellaDe(m.imagen)));
+  r.respaldos = r.malas.filter((m) => m.sub === 'pull' && !m.porLaPieza && HUELLA.test(m.imagen) && RESPALDOS.has(registroDe(m.imagen))
+    && r.buenas.some((b) => b.sub === 'pull' && !b.porLaPieza && b.archivo === m.archivo && b.orden < m.orden && huellaDe(b.literal) === huellaDe(m.imagen)));
   r.malas = r.malas.filter((m) => !r.respaldos.includes(m));
   return r;
 }
@@ -713,7 +784,8 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     const sinAviso = texto.replace(/(if \[ "\$\{intento\}" = 3 \]; then )echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos"; (return 1; fi)/, '$1$2');
     // T-1782: sin el resumen de lo que quedó sin bajar (un verde mudo), o usando lo bajado sin comprobar su huella
     const sinResumen = texto.replace(/\n\s+printf '### Sin %s en esta parte[^\n]*/, '');
-    const sinHuella = texto.replace(/ \| grep -q "@\$\{HUELLA_BASH32\}\\\$"/, '');
+    // T-1959: la huella la comprueba la pieza común; bajar bash 3.2 sin ella (un `docker pull` solo) es otro paso
+    const sinHuella = texto.replace('bash scripts/ci/pull-pinned-image.sh "public.ecr.aws/', 'docker pull "public.ecr.aws/');
     const sinBucle = texto.replace(/for intento in 1 2 3; do\n(\s+curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz")/, 'for intento in 1; do\n$1');
     // T-1706: sin la suma fija del binario, o con el shellcheck de Docker Hub de antes
     const sinSuma = texto.replace(/\n\s+echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -/, '');
@@ -796,9 +868,55 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     assert.deepStrictEqual(r.malas.filter((m) => m.archivo === sh).map((m) => m.n), [5, 6], JSON.stringify(r.malas));
     assert.deepStrictEqual(r.malas.filter((m) => m.archivo === solo).map((m) => m.n), [2], 'sin la principal en el mismo archivo no es respaldo');
     assert.deepStrictEqual(r.malas.filter((m) => m.archivo === invertido).map((m) => m.n), [2, 4, 5, 6], 'la principal después, otro registro o un docker run no es respaldo');
-    // el ci.yml real: los respaldos de bash 3.2 están, y pasan por esta regla, no por la línea de base
-    assert.ok(real.imgs.respaldos.some((m) => m.archivo === CI && m.imagen.startsWith('mirror.gcr.io/')), JSON.stringify(real.imgs.respaldos));
-    assert.ok(real.imgs.respaldos.some((m) => m.archivo === CI && m.imagen.startsWith('docker.io/')), JSON.stringify(real.imgs.respaldos));
+    // el ci.yml real: bash 3.2 baja por la pieza común (T-1959), que tiene los respaldos; ya no hay respaldos sueltos
+    assert.ok(real.imgs.buenas.some((b) => b.archivo === CI && b.porLaPieza && /^public\.ecr\.aws\/docker\/library\/bash:3\.2@sha256:[0-9a-f]{64}$/.test(b.literal)),
+      `el ci.yml no baja bash 3.2 por la pieza común: ${JSON.stringify(real.imgs.buenas.filter((b) => b.archivo === CI))}`);
+    assert.deepStrictEqual(real.imgs.respaldos.filter((m) => m.archivo === CI), []);
+  });
+
+  // T-1959: la pieza común tiene la única lista de fuentes; sus fuentes se juzgan, y cada llamada como un `docker pull`
+  await t.test('la pieza común: sus fuentes se juzgan, y una llamada a ella como el docker pull de su imagen @ficha-T-1959', () => {
+    const h = `sha256:${'a'.repeat(64)}`;
+    const pieza = real.textos[PIEZA];
+    assert.ok(pieza, `no encontré ${PIEZA}`);
+    assert.deepStrictEqual(revisarPieza(pieza), [], 'la pieza real tiene sus fuentes bien');
+    assert.deepStrictEqual(real.imgs.malas.filter((m) => m.archivo === PIEZA), []);
+    // La variable del guion, armada en partes: escrita entera en un texto parece una plantilla olvidada.
+    const BACKUPS_VAR = '$' + '{RESPALDOS}';
+    for (const [nombre, alterado] of [
+      ['principal de Docker Hub', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=docker.io/library')],
+      ['principal sin registro', pieza.replace(/^PRINCIPAL=.*$/m, 'PRINCIPAL=library')],
+      ['respaldo de otro registro', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library quay.io/library"')],
+      ['respaldo sin registro', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="mirror.gcr.io/library library"')],
+      ['respaldos sin valor escrito', pieza.replace(/^RESPALDOS=.*$/m, 'RESPALDOS="$1"')],
+      ['sin respaldos', pieza.replace(/^RESPALDOS=.*$/m, '')],
+      ['un registro más en el bucle', pieza.replace(`${BACKUPS_VAR}; do`, `${BACKUPS_VAR} quay.io/library; do`)],
+      ['un docker pull suelto', pieza.replace(/^set -u$/m, 'set -u\ndocker pull docker.io/library/bash:3.2')],
+    ]) {
+      assert.notStrictEqual(alterado, pieza, `${nombre}: el reemplazo no encontró el renglón`);
+      const r = copia(PIEZA, alterado);
+      assert.ok(r.malas.some((m) => m.archivo === PIEZA), `${nombre}: pasó (${JSON.stringify(revisarPieza(alterado))})`);
+    }
+    const wf = '.github/workflows/pieza-de-prueba.yml';
+    const yml = ['jobs:', '  x:', '    steps:', '      - run: |',
+      `          bash scripts/ci/pull-pinned-image.sh "public.ecr.aws/docker/library/bash:3.2@${h}"`,
+      `          bash scripts/ci/pull-pinned-image.sh docker.io/library/bash:3.2@${h}`,
+      '          bash scripts/ci/pull-pinned-image.sh public.ecr.aws/docker/library/bash:3.2',
+      '          bash scripts/ci/pull-pinned-image.sh --file scripts/site/Dockerfile "$RUNNER_TEMP/sitio/Dockerfile"',
+      '          bash scripts/ci/pull-pinned-image.sh',
+      '          echo "no la dio scripts/ci/pull-pinned-image.sh"',
+      `          IMG=public.ecr.aws/docker/library/node:24@${h}`,
+      '          ./scripts/ci/pull-pinned-image.sh "$IMG" || echo nada',
+    ].join('\n');
+    const r = copia(wf, yml, 'workflows');
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === wf).map((m) => m.n), [6, 7], JSON.stringify(r.malas.filter((m) => m.archivo === wf)));
+    assert.deepStrictEqual(r.buenas.filter((b) => b.archivo === wf).map((b) => b.n), [5, 12]);
+    assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9]);
+    // la llamada de la pieza no vuelve buena a un `docker pull` de respaldo suelto: ése pide su principal con docker pull
+    const sh = 'scripts/ci/pieza-y-respaldo-de-prueba.sh';
+    const r2 = copia(sh, ['#!/usr/bin/env bash', `bash scripts/ci/pull-pinned-image.sh public.ecr.aws/docker/library/bash:3.2@${h}`,
+      `docker pull mirror.gcr.io/library/bash:3.2@${h}`].join('\n'), 'guiones');
+    assert.deepStrictEqual(r2.malas.filter((m) => m.archivo === sh).map((m) => m.n), [3]);
   });
 
   // T-1706: clean-machine.test.sh le pasa la imagen a run_scenario como tercer parámetro; antes quedaba sin seguir
@@ -961,4 +1079,119 @@ test('T28 SiteImage_TrivyDesdeElEspejo @story-10.33 @ac-25 @ac-26', () => {
   assert.doesNotMatch(comentarios, /docker hub|docker\.io|hub\.docker/i, 'un comentario de public-ci.sh nombra Docker Hub como origen de las imágenes');
 });
 
-module.exports = { renglones, tokens, llamadasADocker, revisarImagenes, descargasSinReintento, juzgarImagen, contraLaBase, archivosDeLaCi };
+// T-1959: lo que hace la pieza común, frente a un docker de juguete que niega los registros que se le dicen (como
+// public.ecr.aws el 21/12: «429 Too Many Requests · Data limit exceeded»). `sleep` también es de juguete: las esperas
+// entre intentos no cuentan acá. La pieza corre en la CI de Linux y en la Mac; Windows no tiene su bash
+const DOCKER_DE_JUGUETE = [
+  '#!/bin/sh',
+  'echo "$*" >> "$FAKE_DOCKER_LOG"',
+  'if [ "$1" = pull ]; then',
+  '  reg="${2%%/*}"',
+  '  for d in $FAKE_DOCKER_DENY; do [ "$d" = "$reg" ] && { echo "toomanyrequests: Data limit exceeded" >&2; exit 1; }; done',
+  '  echo "$2" >> "$FAKE_DOCKER_STORE"; echo "bajada $2"; exit 0',
+  'fi',
+  'if [ "$1" = image ] && [ "$2" = inspect ]; then',
+  '  if [ "$3" = --format ]; then',
+  '    grep -qxF "$5" "$FAKE_DOCKER_STORE" 2>/dev/null || exit 1',
+  '    repo="${5%%@*}"; repo="${repo%:*}"',
+  '    echo "${repo}@${FAKE_DOCKER_DIGEST:-${5##*@}}"; echo; exit 0',
+  '  fi',
+  '  grep -qxF "$3" "$FAKE_DOCKER_STORE" 2>/dev/null; exit $?',
+  'fi',
+  'exit 3',
+].join('\n');
+
+test('T29 PullPinnedImage_RespaldoPorHuella @ficha-T-1959', { skip: process.platform === 'win32' ? 'la pieza corre con bash, en la CI de Linux y en la Mac' : false }, async (t) => {
+  const os = require('os');
+  const { spawnSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pull-pinned-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'docker'), `${DOCKER_DE_JUGUETE}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const h = `sha256:${'c'.repeat(64)}`;
+  const ecr = `public.ecr.aws/docker/library/bash:3.2@${h}`;
+  const correr = (args, env = {}) => {
+    const log = path.join(dir, 'llamadas.log');
+    const store = path.join(dir, 'imagenes.txt');
+    fs.rmSync(log, { force: true });
+    fs.rmSync(store, { force: true });
+    const r = spawnSync('bash', [path.join(RAIZ, PIEZA), ...args], {
+      encoding: 'utf8', timeout: 60000, windowsHide: true,
+      env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_DOCKER_LOG: log, FAKE_DOCKER_STORE: store, ...env },
+    });
+    const llamadas = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+    return { status: r.status, out: r.stdout.trim(), err: r.stderr, pulls: llamadas.filter((l) => l.startsWith('pull ')).map((l) => l.slice(5)) };
+  };
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  await t.test('con la principal contestando, baja de ahí y nada más', () => {
+    const r = correr([ecr]);
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, ecr, 'en la salida, sólo la referencia con la que quedó');
+    assert.deepStrictEqual(r.pulls, [ecr]);
+  });
+
+  await t.test('si public.ecr.aws niega, tres intentos y después el espejo de Google y Docker Hub, con la misma huella', () => {
+    let r = correr([ecr], { FAKE_DOCKER_DENY: 'public.ecr.aws' });
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, `mirror.gcr.io/library/bash:3.2@${h}`);
+    assert.deepStrictEqual(r.pulls, [ecr, ecr, ecr, `mirror.gcr.io/library/bash:3.2@${h}`]);
+    assert.match(r.err, /bajó de mirror\.gcr\.io, con la misma huella/, 'lo dice');
+    r = correr([ecr], { FAKE_DOCKER_DENY: 'public.ecr.aws mirror.gcr.io' });
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, `docker.io/library/bash:3.2@${h}`);
+    r = correr([ecr], { FAKE_DOCKER_DENY: 'public.ecr.aws mirror.gcr.io docker.io' });
+    assert.strictEqual(r.status, 1, 'ninguna fuente la dio');
+    assert.strictEqual(r.out, '');
+    assert.strictEqual(r.pulls.length, 9);
+  });
+
+  await t.test('lo que quedó con otra huella no vale, de ninguna fuente', () => {
+    const r = correr([ecr], { FAKE_DOCKER_DIGEST: `sha256:${'d'.repeat(64)}` });
+    assert.strictEqual(r.status, 1);
+    assert.strictEqual(r.out, '');
+    assert.match(r.err, /no tiene la huella/);
+  });
+
+  await t.test('sin huella es un error de uso, y no baja nada', () => {
+    const r = correr(['public.ecr.aws/docker/library/bash:3.2']);
+    assert.strictEqual(r.status, 2);
+    assert.deepStrictEqual(r.pulls, []);
+  });
+
+  await t.test('una imagen sin respaldo conocido (mcr.microsoft.com) baja sólo de su registro', () => {
+    const mcr = `mcr.microsoft.com/dotnet/sdk:10.0@${h}`;
+    const r = correr([mcr], { FAKE_DOCKER_DENY: 'mcr.microsoft.com' });
+    assert.strictEqual(r.status, 1);
+    assert.deepStrictEqual(r.pulls, [mcr, mcr, mcr]);
+  });
+
+  await t.test('--file: la copia nombra la fuente que dio cada base, y el resto va igual, con su .dockerignore', () => {
+    const df = path.join(dir, 'Dockerfile');
+    const lineas = ['# la base', `FROM public.ecr.aws/docker/library/node:22@${h} AS armado`, 'FROM $' + '{CORE_IMAGE}', 'RUN echo hola', 'COPY --from=armado /a /b'];
+    fs.writeFileSync(df, `${lineas.join('\n')}\n`);
+    fs.writeFileSync(`${df}.dockerignore`, 'node_modules\n');
+    const copia = path.join(dir, 'copia', 'Dockerfile');
+    const r = correr(['--file', df, copia], { FAKE_DOCKER_DENY: 'public.ecr.aws' });
+    assert.strictEqual(r.status, 0, r.err);
+    const esperado = [...lineas];
+    esperado[1] = `FROM mirror.gcr.io/library/node:22@${h} AS armado`;
+    assert.strictEqual(fs.readFileSync(copia, 'utf8'), `${esperado.join('\n')}\n`);
+    assert.strictEqual(fs.readFileSync(`${copia}.dockerignore`, 'utf8'), 'node_modules\n');
+    const nada = correr(['--file', df, copia], { FAKE_DOCKER_DENY: 'public.ecr.aws mirror.gcr.io docker.io' });
+    assert.strictEqual(nada.status, 1, 'una base que no bajó de ninguna fuente');
+  });
+
+  await t.test('--file sobre los Dockerfile reales: con la principal contestando, la copia es igual al original', () => {
+    for (const rel of ['scripts/site/Dockerfile', 'scripts/tests/clean-machine/Dockerfile']) {
+      const copia = path.join(dir, 'reales', path.basename(path.dirname(rel)), 'Dockerfile');
+      const r = correr(['--file', path.join(RAIZ, rel), copia]);
+      assert.strictEqual(r.status, 0, `${rel}: ${r.err}`);
+      assert.strictEqual(r.pulls.length, 1, `${rel}: una base`);
+      assert.strictEqual(fs.readFileSync(copia, 'utf8'), fs.readFileSync(path.join(RAIZ, rel), 'utf8'), rel);
+    }
+  });
+});
+
+module.exports = { renglones, tokens, llamadasADocker, llamadasALaPieza, revisarPieza, revisarImagenes, descargasSinReintento, juzgarImagen, contraLaBase, archivosDeLaCi };

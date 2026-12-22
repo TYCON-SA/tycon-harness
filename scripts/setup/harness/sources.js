@@ -53,6 +53,8 @@ const PUBLIC_REMOTES_FILE = path.join('scripts', 'setup', 'public-remotes.json')
 const VERSION_FILE = 'version.json';
 /** Cuánto puede esperar una punta su etiqueta antes de que se diga (la pone un proceso de GitHub en un minuto). */
 const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
+/** Cuántos días puede seguir main con merges sin número, ya con una versión numerada, antes de que se diga (UNNUMBERED_SAY_MS de release.js). */
+const UNNUMBERED_SAY_DAYS = 7;
 const THIRD_PARTY_STATE = 'third-party-state.json';   // en la carpeta del estado (tycon-home.js stateDir())
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
@@ -60,6 +62,27 @@ const previousRef = (name) => `refs/tycon/previous/${name}`;
 const firstLine = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
 const lines = (s) => String(s || '').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean);
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+
+/**
+ * `slashPath` de la skill del pipeline. En un árbol que no la trae (uno sin la skill, o una versión anterior a la que
+ * `rollback` acaba de volver) sólo da vuelta las barras: el aviso tiene que salir igual.
+ */
+function slashed(p, platform) {
+  const lib = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  const { slashPath } = fs.existsSync(lib) ? require(lib) : {};
+  return slashPath ? slashPath(p, platform) : String(p).split('\\').join('/');
+}
+/**
+ * `git -C <carpeta>`, el comienzo de todo comando de git que el instalador le aconseja a una persona, listo para pegar.
+ * Es el único lugar que lo arma. En Windows la carpeta va con `/`: el bash de Git lee cada `\` sin comillas como un
+ * escape. Lleva comillas sólo si las necesita (un espacio, un paréntesis): dobles, que leen igual bash, cmd y PowerShell,
+ * o simples si trae algo que adentro de las dobles se interpreta.
+ */
+function gitAt(dir, platform = process.platform) {
+  const d = platform === 'win32' ? slashed(dir, platform) : String(dir);
+  if (/^[\p{L}\p{M}\p{N}_@%+=:./~-]+$/u.test(d)) return `git -C ${d}`;
+  return `git -C ${/["$`\\!]/.test(d) ? `'${d.replace(/'/g, "'\\''")}'` : `"${d}"`}`;
+}
 
 // ── git ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -437,6 +460,21 @@ function versionAt(dir, rev, { env } = {}) {
   // sin etiqueta y con la marca: el merge recién entró y su número (la etiqueta) todavía no llegó; `version` es el piso
   return versionOrder.numberedByTag(j) ? { status: 'ok', version: v, reason: null, pending: true } : { status: 'ok', version: v, reason: null };
 }
+/**
+ * El commit con el número más alto entre los que `tip` contiene (etiquetas livianas `v<número>`): el que se sigue mientras
+ * la punta espera el suyo. `{ sha, version }`, los dos `null` si no hay ninguna; `{ problem }` si git no contestó.
+ */
+function lastNumbered(dir, tip, env) {
+  const r = git(dir, ['for-each-ref', '--merged', tip, '--format=%(objecttype) %(objectname) %(refname)', `refs/tags/${versionOrder.TAG_PREFIX}*`], { env, timeout: 10000 });
+  if (!r.ok) return { problem: `no pude listar las versiones que contiene ${String(tip).slice(0, 7)} (${why(r)})` };
+  const bySha = new Map();
+  for (const l of lines(r.out)) {
+    const [type, sha, name] = l.split(' ');
+    if (type === 'commit') bySha.set(name.replace(/^refs\/tags\//, ''), sha);
+  }
+  const version = versionOrder.bestTag([...bySha.keys()]);
+  return version ? { sha: bySha.get(versionOrder.tagName(version)), version } : { sha: null, version: null };
+}
 /** El motivo, para la persona, de un `version.json` que no se pudo leer: nombra la ref y el archivo. */
 function unreadableVersion(label, rev, v) {
   return `no pude leer ${VERSION_FILE} de ${label}${label.includes(String(rev).slice(0, 7)) ? '' : ` (${String(rev).slice(0, 7)})`}: ${v.reason} — sin su número no se sabe si es más nueva o más vieja: no se aplica`;
@@ -616,8 +654,27 @@ function check(src, { budgetS, env = process.env, channel } = {}) {
   src.ref = ref;
   const a = assess(src, from, to, { env, channel, labels: { to: `origin/${ref}` } });
   if (a.status === 'unknown') return out({ reason: `no pude mirar ${src.name}: ${a.reason}`, to, ref, mainTip: m.to });
+  const numbered = a.pending ? lastNumbered(src.dir, to, env) : null;
+  if (numbered && numbered.problem) return out({ reason: `no pude mirar ${src.name}: ${numbered.problem}`, to, ref, mainTip: m.to });
+  if (numbered && numbered.sha) {
+    // la punta todavía no tiene número: se sigue la última versión numerada que contiene, nunca la punta
+    const waiting = `la punta de origin/${ref} (${to.slice(0, 7)}) todavía no tiene su número: la última versión numerada es ${numbered.version}`;
+    const contained = ancestor(src.dir, numbered.sha, from, env);
+    if (contained === null) return out({ reason: `no pude mirar ${src.name}: ${cannotCompare(`la versión ${numbered.version}`, 'lo instalado (HEAD)')}`, to: numbered.sha, ref, mainTip: m.to });
+    if (contained) {
+      // el primer merge después de esa versión, por su hora: si lleva días, el proceso que numera no corre y se dice
+      const first = git(src.dir, ['log', '--first-parent', '--format=%ct', `${numbered.sha}..${to}`], { env, timeout: 10000 });
+      const since = first.ok ? Number(lines(first.out).pop()) * 1000 : NaN;
+      const days = Math.floor((Date.now() - since) / 86400000);
+      if (days >= UNNUMBERED_SAY_DAYS) return out({ reason: `no pude mirar ${src.name}: origin/${ref} lleva ${days} días con merges sin número (la última versión numerada es ${numbered.version}): ninguna máquina se actualiza — avisá a quien mantiene el arnés`, to: numbered.sha, ref, mainTip: m.to });
+    }
+    if (contained) return out({ status: 'up_to_date', to: numbered.sha, ref, mainTip: m.to, numbers: { from: a.numbers.from, to: numbered.version }, note: waiting });
+    const b = assess(src, from, numbered.sha, { env, channel, labels: { to: `la versión ${numbered.version}` } });
+    if (b.status === 'unknown') return out({ reason: `no pude mirar ${src.name}: ${b.reason}`, to: numbered.sha, ref, mainTip: m.to });
+    return out({ status: b.status, to: numbered.sha, ref, mainTip: m.to, numbers: b.numbers, note: waiting });
+  }
   if (a.pending) {
-    // la punta espera su etiqueta: recién entró, o el proceso que etiqueta no corrió. Se mide por la hora del commit (el
+    // ninguna versión numerada que seguir, y la punta espera su etiqueta: recién entró, o el proceso que etiqueta no corrió. Se mide por la hora del commit (el
     // merge): pasadas unas horas ninguna máquina se actualiza, y eso se dice como algo que no se pudo mirar
     const ct = git(src.dir, ['log', '-1', '--format=%ct', to], { env, timeout: 10000 });
     const ageMs = ct.ok ? Date.now() - Number(ct.out) * 1000 : 0;
@@ -641,7 +698,7 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   const from = head(src.dir, { env });
   // lo traído, en tres estados: una ref remota que no se deja leer no es «todavía no se trajo nada»
   const tip = refState(src.dir, `refs/remotes/origin/${src.ref}`, { env });
-  const to = tip.sha;
+  let to = tip.sha;
   const base = { from, to, dirty: false, divergent: false, upToDate: false, setAside: [], excluded: [] };
   if (!from) {
     if (!isRepo(src.dir, { env })) return Object.assign(base, { ok: false, reason: `${src.name}: ${src.dir} no es un clon de git` });
@@ -649,7 +706,7 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   }
   if (tip.status === 'problem') return Object.assign(base, { ok: false, reason: `${src.name}: no pude leer refs/remotes/origin/${src.ref} (${tip.reason}): no se toca nada` });
   if (!to) return Object.assign(base, { ok: false, reason: `${src.name}: no hay origin/${src.ref} traída (fetch primero)` });
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
   if (!src.rewrites) {
     const cur = branch(src.dir, { env });
     const dirty = dirtyTracked(src.dir, env);
@@ -670,6 +727,19 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
       return Object.assign(base, { ok: false, reason: `${src.name}: lo publicado agrega archivos que acá existen sin trackear: ${blocking.join(', ')} — movelos o borralos (${g} stash push -u -- ${blocking.join(' ')})` });
     }
     return Object.assign(base, { ok: true, reason: null, setAside: colliding });
+  }
+  // con la punta sin número se va a la última versión numerada que contiene, la misma que ofreció `check`; si lo instalado
+  // ya la contiene, no hay a dónde ir (el reset lo haría retroceder)
+  if (from !== to && versionAt(src.dir, to, { env }).pending) {
+    const numbered = lastNumbered(src.dir, to, env);
+    if (numbered.problem) return Object.assign(base, { ok: false, reason: `${src.name}: ${numbered.problem}: no se toca nada` });
+    if (numbered.sha) {
+      to = numbered.sha;
+      base.to = to;
+      const contained = ancestor(src.dir, to, from, env);
+      if (contained === null) return Object.assign(base, { ok: false, reason: `${src.name}: ${cannotCompare(`la versión ${numbered.version}`, 'lo instalado (HEAD)')}` });
+      if (contained) return Object.assign(base, { ok: true, reason: null, upToDate: true });
+    }
   }
   const excluded = [...excludedFor(src, { home }), ...also];
   base.excluded = excluded;
@@ -733,7 +803,7 @@ function offInstalledBranch(src, { env = process.env, home = os.homedir(), onlyF
   if (installed.status === 'problem') return unreadable(`refs/heads/${INSTALLED_BRANCH}`, installed.reason, 'si la rama del mecanismo existe');
   const cur = branch(src.dir, { env });
   if (cur === INSTALLED_BRANCH) return null;
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
   if (installed.status === 'ok') {
     return `${src.name} está en la rama ${cur || '(sin rama)'} y no en ${INSTALLED_BRANCH}: no se toca (${g} checkout ${INSTALLED_BRANCH})`;
   }
@@ -796,7 +866,7 @@ function popStash(dir, env) {
 /** Lo que se dice cuando `popStash` no pudo reaplicar en un camino de ERROR: lo local no se perdió, quedó en el stash, y
  *  hay que decirlo con el comando para verlo. Sin esto, esos dos caminos (el merge de `advance` que falló, el reset de
  *  `revert` que falló) dejarían lo del dev en el stash sin aviso. */
-const keptInStash = (dir, pop) => `lo que tenías sin commitear no se pudo reaplicar (${firstLine(pop.err) || `git salió ${pop.status}`}): no se perdió, quedó en git -C ${dir} stash list`;
+const keptInStash = (dir, pop) => `lo que tenías sin commitear no se pudo reaplicar (${firstLine(pop.err) || `git salió ${pop.status}`}): no se perdió, quedó en ${gitAt(dir)} stash list`;
 
 /**
  * Avanza la fuente a lo traído. Ref fija: stash propio + `merge --ff-only` + pop; ref reescrita: `tycon/installed` +
@@ -810,14 +880,14 @@ function advance(src, { env = process.env, home = os.homedir() } = {}) {
   if (!p.ok) return out;
   if (p.upToDate) return Object.assign(out, { ok: true, reason: null, unchanged: true });
   if (!savePrevious(src, p.from, env)) return Object.assign(out, { reason: `${src.name}: no pude guardar previous (${previousRef(src.name)})` });
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
 
   if (src.rewrites) {
     if (branch(src.dir, { env }) !== INSTALLED_BRANCH) {
       const co = git(src.dir, ['checkout', '-q', '-B', INSTALLED_BRANCH], { env });
       if (!co.ok) return Object.assign(out, { reason: `${src.name}: no pude pararme en ${INSTALLED_BRANCH}: ${firstLine(co.err)}` });
     }
-    const rs = git(src.dir, ['reset', '-q', '--hard', `refs/remotes/origin/${src.ref}`], { env, timeout: 60000 });
+    const rs = git(src.dir, ['reset', '-q', '--hard', p.to], { env, timeout: 60000 });
     if (!rs.ok) return Object.assign(out, { reason: `${src.name}: el reset a ${p.to.slice(0, 7)} falló: ${firstLine(rs.err)} (volver: ${g} reset --hard ${p.from})` });
     return Object.assign(out, { ok: true, reason: null });
   }
@@ -908,16 +978,15 @@ function normalizeEol(dir, { env = process.env, platform = process.platform, mod
   if (before === null) return { status: 'failed', files: 0, line: `no pude mirar los finales de línea de ${dir} (git ls-files --eol falló): sigo sin normalizar` };
   if (!before.length) {
     const inHead = emptyIndexWithHead(dir, env);
-    if (inHead) return { status: 'broken', files: 0, line: `el índice de git de ${dir} está vacío y HEAD tiene ${inHead} archivo(s): para git todo figura «borrado» (una normalización anterior que se cortó a mitad), y así no se ven los finales de línea ni se puede actualizar. No toqué nada. Para rearmarlo, sin tocar tus archivos:  git -C "${dir}" reset -q` };
+    if (inHead) return { status: 'broken', files: 0, line: `el índice de git de ${dir} está vacío y HEAD tiene ${inHead} archivo(s): para git todo figura «borrado» (una normalización anterior que se cortó a mitad), y así no se ven los finales de línea ni se puede actualizar. No toqué nada. Para rearmarlo, sin tocar tus archivos:  ${gitAt(dir)} reset -q` };
     return { status: 'clean', files: 0, line: null };
   }
   const n = before.length;
   const what = `${n} archivo(s) de texto con \\r\\n en ${dir} (un clon anterior a .gitattributes; un hook .sh así no corre)`;
-  // la ruta entre comillas: una carpeta con un espacio (lo común en una carpeta de usuario de Windows) rompería el remedio
-  const recipe = `git -C "${dir}" rm --cached -r -q .   y después   git -C "${dir}" reset --hard -q`;
+  const recipe = `${gitAt(dir)} rm --cached -r -q .   y después   ${gitAt(dir)} reset --hard -q`;
   // Cómo comprobarlo. Después de un intento que quedó a medias, `git status` y `git diff` salen LIMPIOS aunque un archivo
   // siga con \r\n (git compara ya convertido): quien compruebe con ellos no ve nada y descarta el aviso.
-  const verify = `Para comprobarlo:  git -C "${dir}" ls-files --eol  — los que digan w/crlf siguen con \\r\\n (git status y git diff NO los muestran)`;
+  const verify = `Para comprobarlo:  ${gitAt(dir)} ls-files --eol  — los que digan w/crlf siguen con \\r\\n (git status y git diff NO los muestran)`;
   const dirty = dirtyTracked(dir, env);
   if (dirty === null) return { status: 'failed', files: n, line: `hay ${what} y no pude mirar si hay cambios sin commitear (git status falló): no toqué nada` };
   if (dirty) return { status: 'dirty', files: n, line: `hay ${what} y el árbol tiene cambios sin commitear: no toqué nada. Guardá o descartá tus cambios y corré: ${recipe}` };
@@ -926,7 +995,7 @@ function normalizeEol(dir, { env = process.env, platform = process.platform, mod
   if (hidden === null) return { status: 'failed', files: n, line: `hay ${what} y no pude mirar si hay archivos con cambios que git status no muestra (git ls-files -v falló): no toqué nada` };
   if (hidden.length) {
     const named = hidden.slice(0, 3).join(', ') + (hidden.length > 3 ? ` y ${hidden.length - 3} más` : '');
-    return { status: 'dirty', files: n, line: `hay ${what}, y ${hidden.length} archivo(s) marcados --assume-unchanged o --skip-worktree (${named}): git status no muestra sus cambios y la normalización podría pisarlos, así que no toqué nada. Quitales la marca (git -C "${dir}" update-index --no-assume-unchanged <archivo>, o --no-skip-worktree), guardá o descartá sus cambios y corré: ${recipe}` };
+    return { status: 'dirty', files: n, line: `hay ${what}, y ${hidden.length} archivo(s) marcados --assume-unchanged o --skip-worktree (${named}): git status no muestra sus cambios y la normalización podría pisarlos, así que no toqué nada. Quitales la marca (${gitAt(dir)} update-index --no-assume-unchanged <archivo>, o --no-skip-worktree), guardá o descartá sus cambios y corré: ${recipe}` };
   }
   // la receta. `read-tree HEAD` rearma el índice de una vez (con el árbol limpio, es el mismo contenido) y deja sus
   // datos de disco en cero: así `checkout-index -f` ya no da esos archivos por al día y los reescribe desde el índice, por
@@ -976,7 +1045,7 @@ function revert(src, previous, { env = process.env } = {}) {
   const pop = popStash(src.dir, env);
   if (pop.ok) return { ok: true, reason: null, kept: false };
   git(src.dir, ['reset', '-q', '--hard', previous], { env });
-  return { ok: true, kept: true, reason: `${src.name}: lo que tenías sin commitear no se pudo reaplicar sobre ${String(previous).slice(0, 7)}: quedó en git -C ${src.dir} stash list` };
+  return { ok: true, kept: true, reason: `${src.name}: lo que tenías sin commitear no se pudo reaplicar sobre ${String(previous).slice(0, 7)}: quedó en ${gitAt(src.dir)} stash list` };
 }
 
 module.exports = {
@@ -985,5 +1054,5 @@ module.exports = {
   fetch, check, plan, advance, revert, budgetOf, secondsText, originMismatch, isNetworkError,
   remoteIdentity, webBase, publicRemotes, isPublicRemote, channelRef, versionAt, assess, offInstalledBranch, untrackedInTheWay,
   collidingPaths, ownCommits, defaultBranch, refState, commitState, ancestor, ancestorState,
-  crlfOnDisk, normalizeEol, gitEnv,
+  crlfOnDisk, normalizeEol, gitEnv, gitAt,
 };

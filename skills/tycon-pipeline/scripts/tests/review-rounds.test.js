@@ -574,17 +574,19 @@ test('Cap_ExtraRound_Judge: «tercera vuelta» y los ordinales autorizan; negarl
 
 const ow = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
 const { arbolDelFreno, arbolDelGuion } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
+// las rutas dentro del texto del comando: en Windows, con `/` (lib/shell-path.js); el guion las recibe igual
+const { shellPath } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'shell-path.js'));
 const COORD = 'ses-coord';
 // stable-data: el pedido se registra con esta hora y el guion lo verifica un minuto después
 const AHORA = Date.now();
 
 /** La vuelta `iter` pedida por la coordinadora para la sesión del laboratorio; `pedir`: que el freno arme el pedido antes. */
 function vueltaParaOtra(lab, iter, extra, { pedir = true, sesion = COORD } = {}) {
-  const args = [PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js', ...extra];
+  const args = [PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js', ...extra].map((a) => shellPath(a));
   const cmd = `node ${args.join(' ')}`;
   if (pedir) {
     const p = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-      escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null });
+      escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null });
     assert.equal(p.decision, 'ask', p.texto);
   }
   return spawnSync(process.execPath, args, { encoding: 'utf8',
@@ -655,9 +657,9 @@ test('VueltaExtra_ForSession_SinFirmaPendiente_NoSirve @story-8.142 @ac-2', () =
 
 /** El pedido de la ventana de la sesión de la corrida, con el chequeo de verdad en la HOME del laboratorio. */
 function pedirConChequeo(lab, iter, extra = []) {
-  const cmd = `node ${[PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js', '--extra-round', ...extra].join(' ')}`;
+  const cmd = `node ${[PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js', '--extra-round', ...extra].map((a) => shellPath(a)).join(' ')}`;
   return ow.decidir({ evento: { session_id: SID, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd }, cwd: lab.repo },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null,
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null,
     comprobar: (o) => ow.comprobarConElGuion({ ...o, env: lab.env }) });
 }
 const NOTA = ['--repeated', 'El mismo hallazgo de seguridad en las dos vueltas sobre el mismo archivo',
@@ -750,11 +752,11 @@ test('VueltaExtra_ForSession_YaAutorizada_LoDice @story-8.271 @ac-5', () => {
 
 /** La vuelta `iter` pedida desde `cwd` (la carpeta de la coordinadora), sólo con los argumentos de `extra`. */
 function vueltaDesdeOtraCarpeta(lab, cwd, iter, extra, { pedir = true, delegada = false } = {}) {
-  const args = [PIPELINE, 'smart-reloop', '--iter', String(iter), ...extra];
+  const args = [PIPELINE, 'smart-reloop', '--iter', String(iter), ...extra].map((a) => shellPath(a));
   const cmd = `node ${args.join(' ')}`;
   if (pedir) {
     const p = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd }, cwd },
-      escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, clasificar: () => null, comprobar: () => null,
+      escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, clasificar: () => null, comprobar: () => null,
       delegacion: () => (delegada ? { ok: true, maquina: 'm-prueba' } : { ok: false, motivo: 'sin delegación en la prueba' }) });
     assert.deepEqual([p.decision, p.via], delegada ? ['allow', 'delegacion'] : ['ask', undefined], p.texto);
   }

@@ -20,6 +20,8 @@ const BASH = require(path.join(PIPE, 'on-bash-write-gate.js'));
 const { CHAINS } = require(path.join(PIPE, 'dispatch.js'));
 const { designacionVigente } = require(path.join(PIPE, 'lib', 'critical-waivers.js'));
 const { stateDir } = require(path.join(PIPE, 'lib', 'state-dir.js'));
+// una ruta de Windows en un comando de bash va con `/`, como la escribe un agente
+const { sh } = require('./lib/shell-path.js');
 
 const COORD = 'ses-coord';
 const OTRA = 'ses-otra';
@@ -326,7 +328,7 @@ test('T8b SinDato_CdSinResolver_Pasa @story-8.212 @ac-8', (t) => {
     assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
   }
   // lo absoluto se sabe igual
-  assert.ok(negada(consola(toy, `cd "$TMPDIR" && echo x > ${path.join(toy.repo, 'f')}`, COORD, toy.repo)));
+  assert.ok(negada(consola(toy, sh`cd "$TMPDIR" && echo x > ${path.join(toy.repo, 'f')}`, COORD, toy.repo)));
 });
 
 test('T12b Designacion_RenglonAMedias_YRegistroReescrito @story-8.212 @ac-11', (t) => {

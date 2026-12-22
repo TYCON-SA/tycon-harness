@@ -35,7 +35,8 @@ const COMUN = 'ses-comun';
 const MIN = 60000;
 // cuando `open` abrió la sesión de fondo de la máquina de juguete
 const ABIERTA = Date.parse('2026-12-04T10:05:00.000Z');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 
 // la coordinadora confirmada se lee del perfil del árbol del arnés, que el clon de trabajo no trae: la ventana y la lista
 // lo leen, en esta prueba, de una carpeta con ese perfil
@@ -122,7 +123,8 @@ test('T4 Ventana_SesionDeFondoConCoordinadora_NoAbreLaVentana_QuedaEnLaLista @T-
     { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   const pedir = (casa, sid, arnes) => ow.decidir({ lista: { arnes, env: {} },
     evento: { session_id: sid, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `node ${MARKER} mark-tested --acs 1` }, permission_mode: 'default', cwd: '/r' },
-    escapes: [], arbol, pid: 201, casa, ahora: Date.now(), delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+    // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+    escapes: [], arbol, pid: 201, casa, ahora: Date.now(), plataforma: 'darwin', delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
     tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null,
   });
   const toy = maquina(t);
@@ -148,7 +150,7 @@ test('T5 PestanaDelDueno_PreguntaYFirmaEnSuPestana_SalvoConLaMarcaDeAusente @fix
     { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   const pedir = (toy) => ow.decidir({ lista: { arnes: toy.arnes, env: {} },
     evento: { session_id: COMUN, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `node ${MARKER} mark-tested --acs 1` }, permission_mode: 'default', cwd: '/r' },
-    escapes: [], arbol, pid: 201, casa: toy.casa, ahora: Date.now(), delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+    escapes: [], arbol, pid: 201, casa: toy.casa, ahora: Date.now(), plataforma: 'darwin', delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
     tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null,
   });
   const toy = maquina(t, { comun: 'interactive' });

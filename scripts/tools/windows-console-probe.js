@@ -40,6 +40,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { readJson } = require('../setup/harness/state.js');
 
 const EVENTS = ['UserPromptSubmit', 'Stop', 'PostToolUse'];
 const EVENT_WORDS = { UserPromptSubmit: 'al mandar un mensaje', Stop: 'al cerrar el turno', PostToolUse: 'después de una herramienta' };
@@ -48,10 +49,6 @@ const SETTLE_MS = 1500;          // lo que se espera después de cada gancho a q
 const READY_MS = 20000;
 // lo que se apaga para no cambiar la instalación mientras se mide
 const QUIET_ENV = { TYCON_NO_AUTOINSTALL: '1', TYCON_OFFICE_LINK: '0' };
-
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; }
-}
 
 /** Los ganchos de los tres eventos de un objeto de settings (o de un hooks.json de plugin), con su origen. */
 function hooksOf(settings, source, extraEnv = {}) {

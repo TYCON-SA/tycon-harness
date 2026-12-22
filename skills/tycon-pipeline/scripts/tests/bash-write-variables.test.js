@@ -30,7 +30,7 @@ const RUTA_CONSTANCIA_JSON = ['.github', 'control-changes', 'abc.json'].join('/'
 const SCRIPTS = path.join(__dirname, '..');
 const { tiempoDeProcesador, vecesMas } = require('../../../../scripts/tests/lib/time-budget.js');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
-const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
+const { sh, shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SID = 'sesion-725';
 
@@ -527,7 +527,7 @@ const VARIANTES_DE_SUBCOMANDO = [
 test('T4 DestinoConSubcomando_Variantes_SiguenComoHoy', () => {
   const { estado, repo } = corralConHistorias();
   conEnv({ ...ENV, f: 'specs/story-x.md' }, () => {
-    const freno = (c) => tituloDe(bash.handle(ev(c.replaceAll('<estado>', estado), repo), { stateDir: estado, installedRoots: [] }));
+    const freno = (c) => tituloDe(bash.handle(ev(c.replaceAll('<estado>', shellPath(estado)), repo), { stateDir: estado, installedRoots: [] }));
     for (const c of VARIANTES_DE_SUBCOMANDO) assert.equal(freno(c), INVISIBLE, c);
     for (const c of [
       'echo x > out/x-$(date +%D).md', 'echo x > out/x-$(date +%Y/%m).md', 'echo x > out/x-$(date +../specs/story-x).md',

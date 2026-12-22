@@ -24,7 +24,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const LISTA = path.join('docs', 'signature-model', 'modeled-files.json');
+// con `/` en todos los sistemas: es la ruta del repo que nombran los avisos (path.join(root, LISTA) la lee igual)
+const LISTA = 'docs/signature-model/modeled-files.json';
 const AVISO = '⚠️ modeled-files: ';
 
 /** La lista de la carpeta de los modelos: `{ archivo → [modelos] }`; tira con el motivo si no se puede leer. */

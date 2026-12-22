@@ -671,7 +671,7 @@ function undo(skills, from, { env, to = null } = {}) {
   const head = SRC.head(dir, { env });
   if (!head) return no(`no pude leer HEAD de ${dir}`);
   const cur = SRC.branch(dir, { env });
-  if (cur !== MAIN) return no(`el clon está en la rama ${cur || '(sin rama)'} y no en ${MAIN}, y sobre esa rama no se deshace nada — git -C ${dir} checkout ${MAIN}`);
+  if (cur !== MAIN) return no(`el clon está en la rama ${cur || '(sin rama)'} y no en ${MAIN}, y sobre esa rama no se deshace nada — ${SRC.gitAt(dir)} checkout ${MAIN}`);
   if (head !== from.commit) {
     const there = SRC.commitState(dir, from.commit, { env });
     if (there.status !== 'ok') return no(there.status === 'absent' ? `el commit guardado ${sha7(from.commit)} no está en el clon` : `no pude mirar el commit guardado ${sha7(from.commit)} (${there.reason})`);
@@ -686,7 +686,7 @@ function undo(skills, from, { env, to = null } = {}) {
   }
   const off = sparseOff(dir, env, from.sparse);
   if (!off.ok) return no(off.reason);
-  if (off.hidden) notes.push(`${off.hidden} archivo(s) no volvieron a mostrarse porque en su lugar hay algo tuyo: git -C ${dir} status los nombra`);
+  if (off.hidden) notes.push(`${off.hidden} archivo(s) no volvieron a mostrarse porque en su lugar hay algo tuyo: ${SRC.gitAt(dir)} status los nombra`);
   if (SRC.origin(dir, { env }) !== from.url) {
     const r = SRC.git(dir, ['remote', 'set-url', '--', 'origin', from.url], { env });
     if (!r.ok) return no(`no pude volver el origin a ${from.url}: ${firstLine(r.err)}`);
@@ -706,7 +706,7 @@ function forward(ctx, state, o) {
   const skills = sourceOf(state, 'agent_skills');
   const harness = sourceOf(state, 'harness');
   const dir = skills.dir;
-  const g = `git -C ${dir}`;
+  const g = SRC.gitAt(dir);
   const facts = localFacts(skills, harness, env);
   const stop = (b) => block(state, 'unified', dir, Object.assign({ facts }, b), o);
   const cleanStop = (b) => { dropOwnRefs(dir, env); return stop(b); };
@@ -733,10 +733,10 @@ function forward(ctx, state, o) {
   }
   if (harness.rewrites) return stop({ cause: 'not-internal', reason: 'el arnés de esta máquina sigue una copia pública: no hay un clon aparte que re-apuntar' });
   const treeBranch = SRC.branch(harness.dir, { env });
-  if (treeBranch !== MAIN) return stop({ cause: 'tree-branch', reason: `el clon del arnés (${harness.dir}) está en la rama ${treeBranch || '(sin rama)'} y no en ${MAIN}`, fix: `git -C ${harness.dir} checkout ${MAIN}` });
+  if (treeBranch !== MAIN) return stop({ cause: 'tree-branch', reason: `el clon del arnés (${harness.dir}) está en la rama ${treeBranch || '(sin rama)'} y no en ${MAIN}`, fix: `${SRC.gitAt(harness.dir)} checkout ${MAIN}` });
   const treeOwn = ownCommits(harness.dir, env);
   if (treeOwn === null) return stop({ cause: 'tree-unreadable', reason: `no pude contar los commits propios del clon del arnés (${harness.dir})`, transient: true });
-  if (treeOwn > 0) return stop({ cause: 'tree-own-commits', reason: `el clon del arnés (${harness.dir}) tiene ${treeOwn} commit(s) propios que origin no tiene`, fix: `git -C ${harness.dir} log origin/${MAIN}..HEAD` });
+  if (treeOwn > 0) return stop({ cause: 'tree-own-commits', reason: `el clon del arnés (${harness.dir}) tiene ${treeOwn} commit(s) propios que origin no tiene`, fix: `${SRC.gitAt(harness.dir)} log origin/${MAIN}..HEAD` });
 
   // el clon viejo
   const from = SRC.head(dir, { env });
@@ -870,7 +870,7 @@ function back(ctx, state, o) {
   const log = o.log || (() => {});
   const skills = sourceOf(state, 'agent_skills');
   const dir = skills.dir;
-  const g = `git -C ${dir}`;
+  const g = SRC.gitAt(dir);
   const applied = state.repoint.applied;
   const from = applied.from;
   const facts = localFacts(skills, null, env);

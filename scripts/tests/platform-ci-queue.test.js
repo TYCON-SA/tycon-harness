@@ -49,6 +49,7 @@ function conAz(m) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   const poner = (nombre, valor) => fs.writeFileSync(path.join(fix, nombre), JSON.stringify(valor));
   const llamadas = () => { try { return fs.readFileSync(path.join(fix, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => l.split('\t')[0]); } catch (_) { return []; } };
@@ -209,6 +210,68 @@ test('ChangeRequestBuild_GitHub_ByBranch (T6) @story-8.322 @ac-5', async () => {
   assert.deepStrictEqual(r.value.stages.find((s) => s.result === 'failure'), { pipeline: null, name: 'manifest', result: 'failure' });
   conGh(g, { checks: { arreglo: [{ name: 'build', status: 'completed', conclusion: 'success' }] } });
   assert.strictEqual(C().verdictOf(await ci(g, { pullRequest: 12, branch: 'arreglo' }, GH)), 'verde');
+});
+
+// ── dos vueltas sobre la misma punta (T-2005) ───────────────────────────────────────────────────────────────────────
+const PUNTA = 'f'.repeat(40);
+const FLUJO = '.github/workflows/ci.yml';
+/** Las dos lecturas de GitHub (los controles y las corridas de la punta) de unas vueltas `{ id, jobs, … }`. */
+const dosVueltas = (vueltas, extra = {}) => ({
+  checks: { arreglo: vueltas.flatMap((v) => (v.jobs || []).map(([name, conclusion, empezo]) => ({ name, status: conclusion ? 'completed' : 'in_progress', conclusion: conclusion || null,
+    started_at: empezo || v.creada, head_sha: PUNTA, check_suite: v.sinGrupo ? null : { id: v.id * 10 }, app: { slug: 'github-actions' } }))) },
+  runs: { 'acme/widgets': vueltas.filter((v) => !v.sinCorrida).map((v) => ({ id: v.id, path: v.flujo || FLUJO, event: v.evento || 'pull_request', status: v.conclusion ? 'completed' : 'in_progress',
+    conclusion: v.conclusion || null, created_at: v.creada, run_started_at: v.relanzada || v.creada, head_sha: PUNTA, check_suite_id: v.sinGrupo ? null : v.id * 10 })) },
+  ...extra,
+});
+const BORRADOR = { id: 1, creada: '2026-12-22T04:57:42Z', conclusion: 'failure', jobs: [['Node 24', 'skipped'], ['public-ci', 'failure']] };
+const LISTO = { id: 2, creada: '2026-12-22T05:11:57Z' };
+const deLaPunta = async (estado) => { const g = mundo(); conGh(g, estado); const r = await ci(g, { pullRequest: 12, branch: 'arreglo' }, GH); return { v: C().verdictOf(r), r }; };
+
+// 🔴 Falla con: contar el `public-ci` en rojo de la vuelta del borrador cuando ya hay otra más nueva sobre la misma punta
+//    (3165, 3186, 3187 y 3152), o dar verde mientras la nueva no creó todavía el suyo.
+test('T2005 Ci_VueltaDelBorradorVieja_MandaLaNueva', async () => {
+  const casos = [
+    ['la nueva corre un trabajo', { ...LISTO, jobs: [['Node 24', null]] }, 'corriendo'],
+    ['la nueva terminó sus trabajos y falta que cree public-ci', { ...LISTO, jobs: [['Node 24', 'success']] }, 'corriendo'],
+    ['la nueva no tiene ningún trabajo todavía', { ...LISTO, jobs: [] }, 'corriendo'],
+    ['la nueva en verde', { ...LISTO, conclusion: 'success', jobs: [['Node 24', 'success'], ['public-ci', 'success']] }, 'verde'],
+    ['la nueva en verde, relanzada', { ...LISTO, relanzada: '2026-12-22T06:30:00Z', conclusion: 'success', jobs: [['public-ci', 'success']] }, 'verde'],
+    ['la nueva en rojo', { ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'failure'], ['public-ci', 'failure']] }, 'rojo'],
+    ['la nueva terminó mal y su control rojo no vino en la lectura', { ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'success']] }, 'rojo'],
+  ];
+  for (const [caso, nueva, esperado] of casos) {
+    const { v, r } = await deLaPunta(dosVueltas([BORRADOR, nueva]));
+    assert.strictEqual(v, esperado, `${caso}: ${JSON.stringify(r)}`);
+    // el orden en que GitHub las da no cuenta
+    assert.strictEqual((await deLaPunta(dosVueltas([nueva, BORRADOR]))).v, esperado, `${caso}, al revés`);
+  }
+});
+
+// 🔴 Falla con: dar por vieja una vuelta que no lo es: la única, la de otro flujo o de otro evento, una lanzada a mano, o
+//    una que no se sabe si es más vieja; o con que una vuelta salteada entera tape a la que sí midió.
+test('T2005 Ci_RojoQueNoEsDeUnaVueltaVieja_SigueRojo', async () => {
+  const verde = { ...LISTO, conclusion: 'success', jobs: [['Node 24', 'success'], ['public-ci', 'success']] };
+  const casos = [
+    ['una sola vuelta', [BORRADOR]],
+    ['la vieja es de otro flujo', [{ ...BORRADOR, flujo: '.github/workflows/otro.yml' }, verde]],
+    ['la vieja es de otro evento', [{ ...BORRADOR, evento: 'push' }, verde]],
+    // cada una pudo correr otra cosa: a mano con otros datos, o el empuje de otra rama con la misma punta
+    ...['workflow_dispatch', 'repository_dispatch', 'schedule', 'push'].map((evento) => [`las dos de ${evento}`, [{ ...BORRADOR, evento }, { ...verde, evento }]]),
+    ['la vieja sin su grupo', [{ ...BORRADOR, sinGrupo: true }, verde]],
+    ['las dos con la misma fecha', [{ ...BORRADOR, creada: LISTO.creada }, verde]],
+    ['la vieja es de pull_request_target', [{ ...BORRADOR, evento: 'pull_request_target' }, verde]],
+    ['la vieja se relanzó después de la nueva', [{ ...BORRADOR, relanzada: '2026-12-22T06:30:00Z' }, verde]],
+    ['la vieja sin fecha', [{ ...BORRADOR, creada: null }, verde]],
+    ['la vieja no está entre las corridas', [{ ...BORRADOR, sinCorrida: true }, verde]],
+    ['la nueva se salteó entera', [BORRADOR, { ...LISTO, conclusion: 'skipped', jobs: [['public-ci', 'skipped']] }]],
+    ['dos trabajos con el mismo nombre en la misma vuelta', [{ ...LISTO, conclusion: 'failure', jobs: [['Node 24', 'failure'], ['Node 24', 'success', '2026-12-22T05:30:00Z']] }]],
+  ];
+  for (const [caso, vueltas] of casos) {
+    const { v, r } = await deLaPunta(dosVueltas(vueltas));
+    assert.strictEqual(v, 'rojo', `${caso}: ${JSON.stringify(r)}`);
+  }
+  // las corridas que no se pueden leer: no se sabe cuál es la más nueva
+  assert.strictEqual((await deLaPunta(dosVueltas([BORRADOR, verde], { fail: { 'GET repos/acme/widgets/actions/runs': { status: 500 } } }))).v, 'rojo');
 });
 
 test('Ci_Read_ReadFailure_NoMedido @story-8.85 @ac-17', async () => {
@@ -443,6 +506,8 @@ function guion(m, cmd, args, extra = {}) {
   const bin = tmp('bin-');
   const log = path.join(bin, 'curl.log');
   fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> "${log}"\nexit 7\n`, { mode: 0o755 });
+  // con su .exe: en Windows, un guion de Node que llama a curl encontraría el curl.exe de verdad y no este
+  require('./lib/fake-tool.js').windowsShim(path.join(bin, 'curl'));
   const env = { ...m.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_PROFILE: '0', ...extra };
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
   const r = spawnSync(cmd, args, { cwd: tmp('cwd-'), env, encoding: 'utf8', timeout: 60000 });
@@ -514,7 +579,8 @@ test('AzureOnly_Ops_Github_NoSoportadoWithReason @story-8.85 @ac-19', async () =
     let nombres = [];
     try { nombres = fs.readdirSync(dir); } catch (_) { continue; }
     for (const n of nombres) {
-      if (n === 'node' || fs.existsSync(path.join(sinNode, n))) continue;
+      // en Windows node es node.exe (y puede tener su atajo .cmd): también queda afuera
+      if (/^node(\.(exe|cmd|bat|com))?$/i.test(n) || fs.existsSync(path.join(sinNode, n))) continue;
       try { fs.symlinkSync(path.join(dir, n), path.join(sinNode, n)); } catch (_) { /* un nombre repetido en otra carpeta */ }
     }
   }
@@ -561,6 +627,7 @@ test('AzureOnly_Ops_Github_NoSoportadoWithReason @story-8.85 @ac-19', async () =
   execFileSync('git', ['-C', path.join(lab, 'clone'), 'remote', 'add', 'origin', 'https://github.com/acme/harness.git'], { env: genv });
   execFileSync('git', ['-C', path.join(lab, 'clone'), '-c', 'maintenance.auto=false', '-c', 'user.email=lab@example.com', '-c', 'user.name=lab', 'commit', '-q', '--allow-empty', '-m', 'uno'], { env: genv });
   fs.writeFileSync(path.join(lab, 'gh'), '#!/bin/sh\necho \'[{"number":9}]\'\n', { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(path.join(lab, 'gh')); // en Windows Node no lanza un guion sin extensión: lleva su .exe
   const q = spawnSync(process.execPath, [path.join(CI, 'queue-validation.js'), '--org', 'acme', '--project', 'lab'], {
     cwd: path.join(lab, 'clone'), encoding: 'utf8',
     env: { ...gh.env, TYCON_GH: path.join(lab, 'gh'), AZURE_DEVOPS_EXT_PAT: 'de-mentira', TYCON_VALIDATION_PIPELINE: '184', TYCON_ADO_BASE_URL: 'http://127.0.0.1:9' },

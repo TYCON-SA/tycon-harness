@@ -42,6 +42,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { writeAtomic } = require('../../setup/harness/state.js');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 // los lugares de las historias los dice la pieza de crear historias; se carga recién al leer, no cuando la oficina carga esto
@@ -678,13 +679,10 @@ function refresh({ stateDir, now = Date.now(), read }) {
   } catch (e) { if (e.code !== 'ENOENT') return { ran: false, why: e.message }; }
   try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch { return { ran: false, why: 'otra lectura en curso' }; }
   const out = path.join(dir, 'project-stories.json');
-  const part = `${out}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(part, `${JSON.stringify(read(), null, 2)}\n`);
-    fs.renameSync(part, out);
+    writeAtomic(out, `${JSON.stringify(read(), null, 2)}\n`);
     return { ran: true };
   } finally {
-    try { fs.unlinkSync(part); } catch { /* ya renombrado */ }
     try { fs.unlinkSync(lock); } catch { /* ya no está */ }
   }
 }
