@@ -9,6 +9,8 @@
  * Se mira sólo lo que esa sesión usa, según `CLAUDE_CODE_ENTRYPOINT`:
  * - `cli` (terminal y de fondo) y `sdk-cli` (`claude -p`): la consola. La extensión no se mira.
  * - `claude-vscode`: la extensión y la consola.
+ * - `claude-desktop`: la app de escritorio, que trae su propia copia de Claude Code y la actualiza con la app; la consola
+ *   de la terminal no es lo que corre, y `claude update` no toca la de la app.
  * - Sin esa variable (Codex, o fuera de una sesión): nada, y no se pide Claude instalado.
  *
  * La versión de lo que corre sale de `AI_AGENT`, no de lo instalado: una extensión actualizada sigue corriendo la versión
@@ -33,16 +35,21 @@ const MIN_VERSION = '2.1.296';
 
 const CONSOLE_VERSION_TIMEOUT_MS = 3000;
 
-const NAMES = { console: 'consola de Claude', extension: 'extensión de VS Code' };
+const NAMES = { console: 'consola de Claude', extension: 'extensión de VS Code', desktop: 'app de escritorio de Claude' };
 const STEPS = {
   console: 'actualizala en una terminal con `claude update`',
   extension: 'actualizala en el panel de extensiones de VS Code (Claude Code → Actualizar) y recargá la ventana (Developer: Reload Window); `claude update` no la toca',
+  desktop: 'actualizá la app de escritorio, que trae su propia copia de Claude Code; `claude update` no la toca',
 };
 
 const CONSOLE_ENTRYPOINTS = ['cli', 'sdk-cli'];
 const VSCODE_ENTRYPOINT = 'claude-vscode';
+const DESKTOP_ENTRYPOINT = 'claude-desktop';
 // `claude -p` no tiene quien lea el aviso ni conteste un cuadro: al arrancar no se dice nada.
 const STARTUP_ENTRYPOINTS = ['cli', VSCODE_ENTRYPOINT];
+// El aviso de la versión vieja sale también en la app de escritorio. La medición del cuadro (`boxNotice`) no: en la app
+// no se midió todavía cómo sale el cuadro ni cómo se anota el click.
+const VERSION_NOTICE_ENTRYPOINTS = [...STARTUP_ENTRYPOINTS, DESKTOP_ENTRYPOINT];
 
 const SHAPE = /^(\d+)\.(\d+)\.(\d+)$/;
 
@@ -96,16 +103,18 @@ function versionsInUse({ env = process.env, platform = process.platform, run = s
   if (entrypoint === VSCODE_ENTRYPOINT) {
     return { entrypoint, pieces: { console: reading(consoleVersion({ env, platform, run })), extension: reading(running) } };
   }
+  if (entrypoint === DESKTOP_ENTRYPOINT) return { entrypoint, pieces: { desktop: reading(running) } };
   return { entrypoint, pieces: null };
 }
 
-const piecesOf = (pieces) => Object.keys(NAMES).map((key) => ({ key, ...pieces[key] }));
+// sólo las piezas que esa forma de entrar mira: la app de escritorio no aparece en la terminal ni en el editor
+const piecesOf = (pieces) => Object.keys(NAMES).filter((key) => pieces[key]).map((key) => ({ key, ...pieces[key] }));
 const lateText = (key, version) => `tu ${NAMES[key]} está en ${version}, y por debajo de ${MIN_VERSION} tu click en el cuadro no firma: ${STEPS[key]}`;
 
 /** Las líneas del arranque: sólo lo que está por debajo de la mínima. No frena nada. Off: TYCON_CLAUDE_VERSION_NOTICE=0. */
 function startupNotice({ env = process.env, platform = process.platform, run = spawnSync } = {}) {
   if (env.TYCON_CLAUDE_VERSION_NOTICE === '0') return [];
-  if (!STARTUP_ENTRYPOINTS.includes(String(env.CLAUDE_CODE_ENTRYPOINT || ''))) return [];
+  if (!VERSION_NOTICE_ENTRYPOINTS.includes(String(env.CLAUDE_CODE_ENTRYPOINT || ''))) return [];
   const { pieces } = versionsInUse({ env, platform, run });
   return piecesOf(pieces).filter((p) => p.status === 'old').map((p) => `🔔 TYCON — decile a la persona en una línea: ${lateText(p.key, p.version)}. No frena el trabajo.`);
 }
@@ -285,6 +294,7 @@ function clickHint(record) {
   if (!isOlder(version)) return '';
   const entrypoint = String(record.entrypoint || '');
   if (entrypoint === VSCODE_ENTRYPOINT) return `. ${lateText('extension', version)}`;
+  if (entrypoint === DESKTOP_ENTRYPOINT) return `. ${lateText('desktop', version)}`;
   if (CONSOLE_ENTRYPOINTS.includes(entrypoint)) return `. ${lateText('console', version)}`;
   return `. Tu Claude Code está en ${version}, y por debajo de ${MIN_VERSION} tu click en el cuadro no firma: actualizalo`;
 }

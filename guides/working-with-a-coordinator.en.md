@@ -104,8 +104,10 @@ two options. The options come in the harness's Spanish: **Sí, aprobar** (yes, a
 - **With "Sí, aprobar"**, that alone gets signed. The approval is good for one signature and expires after 30 minutes.
 - **With "No"**, the work stays stopped at that step and nothing breaks.
 - **If your tab asks for permissions**, you get the permission window instead of the box. You answer "Yes".
-- **You can also write** «aprobado», if you type it yourself in the console or in the editor extension. Through Telegram or
-  from another session it does not count: there, use the click.
+- **You can also write** «aprobado», if you type it yourself in the console, in the editor extension or in the desktop
+  app. Through Telegram or from another session it does not count: there, use the click.
+- **If you move a session to the desktop app**, write anything first. The first message after the move does not count as
+  yours, and until then the messages from the office do not wake the session either.
 
 What does not accept the click, like turning off a safety control, reaches you as a command to run in your terminal.
 Passwords are typed there too: you type them, and she never sees them.
