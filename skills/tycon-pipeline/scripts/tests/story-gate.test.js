@@ -2792,7 +2792,11 @@ test('CdSinSeguir_SinTopeQueDejeAfuera @T-1054', () => {
 //    `"cd"` y `'cd'` no contaban como cd; una redirección antes de la carpeta se leía como la carpeta; con más de 64 cd de
 //    relleno, el del arnés quedaba afuera del tope de carpetas por destino; y `echo case` abría un case.
 test('CdSinSeguir_SegundoPase @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  // la carpeta como la escribe el comando (en Windows, con `/`: sin comillas, bash toma cada `\` como escape)
+  const tree = conBarras(nativo);
+  // y la nativa entre comillas, la otra forma en que la escribe una sesión de Windows
+  assert.ok(frena(`git status; cd '${nativo}'; echo x > "a".txt`), 'la carpeta nativa entre comillas');
   for (const d of ['"a".txt', "a''.txt", 'a\\ b.txt', '"a b".txt']) assert.ok(frena(`git status; cd ${tree}; echo x > ${d}`), d);
   for (const n of ['\\cd', '"cd"', "'cd'"]) assert.ok(frena(`git status; ${n} ${tree}; echo x > a.txt`), n);
   for (const r of ['>/dev/null', '2>&1', '> /dev/null']) assert.ok(frena(`git status; cd ${r} ${tree}; echo x > a.txt`), r);
@@ -2809,7 +2813,8 @@ test('CdSinSeguir_SegundoPase @T-1054', () => {
 //    comando entero, y la redirección de un bloque (`{ cd X; …; } > v.txt`, `done > x`, `fi > x`), que se abre antes de
 //    que el bloque corra y en la carpeta de antes, caía en el alcance del cd de adentro.
 test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  const tree = conBarras(nativo);
   for (const cmd of [
     `v=\`cd ${tree} && git rev-parse HEAD\`; echo $v > ver.txt`,
     `echo \`cd ${tree}; pwd\` > ver.txt`,
@@ -2830,7 +2835,8 @@ test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
 //    bajo carga pasaba de los 20 segundos (comparación con los comandos reales de T-1054). Por cada carácter se
 //    recortaba de nuevo todo lo de antes, y los blancos largos (el cuerpo de un heredoc en blanco) lo hacían cuadrático.
 test('CdSinSeguir_ComandoLargo_SinDemora @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  const tree = conBarras(nativo);
   const cuerpo = Array.from({ length: 150 }, (_, i) => `  const v${i} = 'un renglón de un guion de prueba ${i}';`).join('\n');
   const cmd = `S=/tmp/sondas; cat > $S/a.js <<'EOF2'\n${cuerpo}\nEOF2\ncd $S && node a.js > salida.txt`;
   const t = process.hrtime.bigint();
