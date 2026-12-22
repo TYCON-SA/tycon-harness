@@ -316,21 +316,55 @@ function npxDeWindows(env, { lookup, exists = fs.existsSync, execPath = process.
   return { motivo: `no encontré npx: ni en el PATH (${delPath || 'no hay npx'}) ni junto a node (${deNode})` };
 }
 
+// La variable de entorno con la carpeta de resultados, para el bash que corre el comando de la base
+const VAR_RESULTADOS = 'BASE_RESULTS_DIR';
+
+/**
+ * Cambia cada `marca` de un comando de shell por lo que corresponde según dónde cae: fuera de comillas, entre comillas
+ * dobles o entre simples (`{ fuera, dobles, simples }`). Una forma que es `null` deja el comando sin cambiar: devuelve
+ * `null`.
+ */
+function reemplazarEnShell(cmd, marca, formas) {
+  let out = '';
+  let estado = 'fuera';
+  for (let i = 0; i < cmd.length; i++) {
+    if (cmd.startsWith(marca, i)) {
+      const forma = formas[estado];
+      if (forma === null) return null;
+      out += forma;
+      i += marca.length - 1;
+      continue;
+    }
+    const c = cmd[i];
+    if (estado !== 'simples' && c === '\\' && i + 1 < cmd.length) { out += c + cmd[i + 1]; i++; continue; }
+    if (estado === 'fuera' && c === "'") estado = 'simples';
+    else if (estado === 'fuera' && c === '"') estado = 'dobles';
+    else if (estado === 'simples' && c === "'") estado = 'fuera';
+    else if (estado === 'dobles' && c === '"') estado = 'fuera';
+    out += c;
+  }
+  return out;
+}
+
 /**
  * El comando de una herramienta de test-runners.js para la base, para `bash -c`: su `scoped` con los archivos si lo
- * tiene; si no, el comando sin cobertura. En Windows las rutas van con `/`: el bash de Git lee cada `\` como un
- * escape, y la herramienta escribiría su reporte en otra carpeta. La carpeta va sin comillas, como fuera de Windows: la
- * plantilla puede citarla ella (`"--ResultsDirectory:{results}"`). `{ cmd }` o `{ motivo }`.
+ * tiene; si no, el comando sin cobertura. Las rutas no van dentro del comando, que bash leería como código: los
+ * archivos son sus argumentos (`"$@"`) y la carpeta de resultados, la variable `BASE_RESULTS_DIR`, citada según dónde
+ * la pone la plantilla (sin comillas, entre dobles o entre simples). En Windows las rutas van con `/`, que las lee igual
+ * el bash de Git que la herramienta. `{ cmd, args, env }` o `{ motivo }`.
  */
 function comandoGenerico(generico, archivos, res, platform = process.platform) {
   const enWindows = platform === 'win32';
-  const barras = (p) => (enWindows ? String(p).replace(/\\/g, '/') : p);
-  const archivo = (a) => `'${barras(a).replace(/'/g, "'\\''")}'`;
-  let cmd = generico.scoped && archivos.length ? String(generico.scoped).replace(/\{files\}/g, archivos.map(archivo).join(' ')) : null;
-  if (cmd && /\{classes\}|\{project\}/.test(cmd)) cmd = null;
+  const barras = (p) => (enWindows ? String(p).replace(/\\/g, '/') : String(p));
+  const v = VAR_RESULTADOS;
+  let cmd = generico.scoped && archivos.length && !/\{classes\}|\{project\}/.test(generico.scoped)
+    ? reemplazarEnShell(String(generico.scoped), '{files}', { fuera: '"$@"', dobles: null, simples: null })
+    : null;
+  const args = cmd ? archivos.map(barras) : [];
   if (!cmd) cmd = generico.commandWithoutCoverage || generico.command;
   if (!cmd) return { motivo: 'no tiene comando para correr en la base' };
-  return { cmd: cmd.replace(/\{results\}/g, barras(res)).replace(/\{tool\}/g, generico.tool || '') };
+  cmd = reemplazarEnShell(String(cmd), '{results}', { fuera: `"$${v}"`, dobles: `\${${v}}`, simples: `'"$${v}"'` });
+  return { cmd: cmd.replace(/\{tool\}/g, generico.tool || ''), args, env: { [v]: barras(res) } };
 }
 
 /**
@@ -386,7 +420,8 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
     if (comando.motivo) return { motivo: `${runner} ${comando.motivo}` };
     // en Windows, `bash` a secas puede ser el de WSL: spawnTool lo cambia por el bash de Git
     const lanzar = process.platform === 'win32' ? require('./portable-tools.js').spawnTool : spawnSync;
-    const r = correr('bash', ['-c', comando.cmd], { cwd: dir, env, lanzar });
+    // las rutas van como argumentos y por el entorno, nunca dentro del comando
+    const r = correr('bash', ['-c', comando.cmd, 'bash', ...comando.args], { cwd: dir, env: { ...env, ...comando.env }, lanzar });
     const defin = { ...generico, results: generico.results ? { ...generico.results, path: String(generico.results.path || '').replace(/\{results\}/g, res) } : null };
     const leidos = casosDeLaCorrida({ runner, resultsDir: res, repoRun: dir, generico: defin });
     if (leidos.error) return { motivo: `${leidos.error} en la base (${r.status === null ? r.salida : `salió ${r.status}`}) · ${ultimas(r.salida)}` };

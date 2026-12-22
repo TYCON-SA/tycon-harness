@@ -527,15 +527,43 @@ test('@story-8.329 @ac-3 T23 InheritedCases_WindowsNpx_PathFirstThenNextToNode',
 
 test('@story-8.329 @ac-5 T25 InheritedCases_GenericCommand_WindowsPathsWithSlashes', () => {
   const gen = { scoped: 'herramienta {files} --junit={results}/junit.xml', commandWithoutCoverage: 'herramienta --junit={results}/junit.xml', tool: 'h' };
-  // en Windows: la carpeta y los archivos con «/», que el bash de Git no lee como escapes
+  // las rutas nunca van dentro del comando: los archivos como argumentos («"$@"») y la carpeta por el entorno
   const w = H.comandoGenerico(gen, ['pruebas\\x.prueba', "o'tra.prueba"], 'D:\\a\\_temp\\tycon-base-res-1', 'win32');
-  assert.equal(w.cmd, "herramienta 'pruebas/x.prueba' 'o'\\''tra.prueba' --junit=D:/a/_temp/tycon-base-res-1/junit.xml");
-  // la carpeta va sin comillas, como fuera de Windows: la plantilla que la cita (dotnet, cargo) no queda con dos
-  assert.equal(H.comandoGenerico({ commandWithoutCoverage: 'h "--ResultsDirectory:{results}"' }, [], 'C:\\Users\\RUNNER~1\\Ana Paz\\r', 'win32').cmd, 'h "--ResultsDirectory:C:/Users/RUNNER~1/Ana Paz/r"');
-  // fuera de Windows, como antes: la carpeta tal cual
-  assert.equal(H.comandoGenerico(gen, ['pruebas/x.prueba'], '/lab/res', 'linux').cmd, "herramienta 'pruebas/x.prueba' --junit=/lab/res/junit.xml");
-  assert.equal(H.comandoGenerico({ ...gen, scoped: undefined }, ['a'], '/lab/res', 'darwin').cmd, 'herramienta --junit=/lab/res/junit.xml');
+  assert.equal(w.cmd, 'herramienta "$@" --junit="$BASE_RESULTS_DIR"/junit.xml');
+  // en Windows, con «/», que el bash de Git y la herramienta leen igual
+  assert.deepEqual(w.args, ['pruebas/x.prueba', "o'tra.prueba"]);
+  assert.deepEqual(w.env, { BASE_RESULTS_DIR: 'D:/a/_temp/tycon-base-res-1' });
+  // la carpeta citada por la plantilla: entre dobles, la variable sin comillas de más; entre simples, se cierran y se abren
+  const dobles = H.comandoGenerico({ commandWithoutCoverage: 'h "--ResultsDirectory:{results}"' }, [], 'C:\\Users\\RUNNER~1\\Ana Paz\\r', 'win32');
+  assert.equal(dobles.cmd, 'h "--ResultsDirectory:${BASE_RESULTS_DIR}"');
+  assert.deepEqual(dobles.env, { BASE_RESULTS_DIR: 'C:/Users/RUNNER~1/Ana Paz/r' });
+  const simples = H.comandoGenerico({ command: "printf 'dir = \"{results}/n\"' > {results}/c.toml" }, [], '/lab/res', 'linux');
+  assert.equal(simples.cmd, "printf 'dir = \"'\"$BASE_RESULTS_DIR\"'/n\"' > \"$BASE_RESULTS_DIR\"/c.toml");
+  // fuera de Windows, las rutas tal cual
+  const l = H.comandoGenerico(gen, ['pruebas/x.prueba'], '/lab/res', 'linux');
+  assert.deepEqual([l.args, l.env], [['pruebas/x.prueba'], { BASE_RESULTS_DIR: '/lab/res' }]);
+  // sin `scoped`, o con {files} entre comillas: el comando entero, sin archivos
+  const entero = H.comandoGenerico({ ...gen, scoped: undefined }, ['a'], '/lab/res', 'darwin');
+  assert.deepEqual([entero.cmd, entero.args], ['herramienta --junit="$BASE_RESULTS_DIR"/junit.xml', []]);
+  assert.deepEqual(H.comandoGenerico({ ...gen, scoped: "herramienta '{files}'" }, ['a'], '/lab/res', 'linux').args, []);
   assert.deepEqual(H.comandoGenerico({}, [], '/lab/res', 'linux'), { motivo: 'no tiene comando para correr en la base' });
+});
+
+test('@story-8.329 @ac-5 T26 InheritedCases_GenericCommand_PathsWithSpaceAndSemicolonStayPaths', () => {
+  // una carpeta y archivos con espacio, «;» y «$(…)»: bash los recibe como datos, nunca como comandos
+  const raiz = tmp('hc-raro-');
+  const res = path.join(raiz, 'res a;b $(echo X)');
+  fs.mkdirSync(res);
+  const archivos = ['uno dos.prueba', 'x;touch INYECTADO.prueba', '$(touch INYECTADO2).prueba'];
+  const gen = { scoped: "printf '%s\\n' {files} > {results}/lista.txt && printf 'dir = \"{results}\"' > {results}/conf.txt" };
+  const c = H.comandoGenerico(gen, archivos, res);
+  const lanzar = process.platform === 'win32' ? require('../lib/portable-tools.js').spawnTool : spawnSync;
+  const r = lanzar('bash', ['-c', c.cmd, 'bash', ...c.args], { cwd: raiz, env: { ...process.env, ...c.env }, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+  assert.equal(r.status, 0, `${r.stderr || ''}${r.error || ''}`);
+  assert.deepEqual(fs.readFileSync(path.join(res, 'lista.txt'), 'utf8').trim().split('\n'), archivos);
+  const barras = process.platform === 'win32' ? res.replace(/\\/g, '/') : res;
+  assert.equal(fs.readFileSync(path.join(res, 'conf.txt'), 'utf8'), `dir = "${barras}"`);
+  assert.deepEqual(fs.readdirSync(raiz).sort(), ['res a;b $(echo X)'], 'algo de las rutas corrió como comando');
 });
 
 test('@story-8.329 @ac-3 T24 InheritedCases_WindowsNpx_RealLookupReadsThePath', () => {
