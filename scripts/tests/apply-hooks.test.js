@@ -500,7 +500,7 @@ test('T18 Instalador_FrenoEnWindows_RegistraLaFormaQueNoDependeDeLaConsola @stor
   // en Mac y Linux, como siempre
   const posix = { hooks: {} };
   mod.applyToSettings(posix, Object.assign(opts(NONE, 'posix'), { decision: mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'posix', has: () => true }) }));
-  assert.strictEqual(pre(posix)[0], `node "${FLOOR}" --gate "${L.abs('@tcg:freno.js')}"`);
+  assert.strictEqual(pre(posix)[0], `node "${conBarras(FLOOR)}" --gate "${conBarras(L.abs('@tcg:freno.js'))}"`);
   // el lanzador, con un freno de juguete que sale 2: la respuesta «deny» y 0, directo y por el piso
   const juguete = path.join(L.base, 'juguete.js');
   fs.writeFileSync(juguete, "process.stderr.write('frené por el motivo del juguete');\nprocess.exit(2);\n");
@@ -1201,9 +1201,14 @@ test('T1 Codex_SinNodeDelArnes_PisoConGateYBarrasNormales @story-8.93 @ac-1', ()
     assert.deepStrictEqual(commandsOf(merged, 'PreToolUse'), ['node C:/del-dev/propio.js', ...commandsOf(next, 'PreToolUse')], `${platform}: el freno, una sola vez`);
     assert.deepStrictEqual(commandsOf(merged, 'Stop'), commandsOf(next, 'Stop'), `${platform}: el del cierre, una sola vez`);
   }
-  // con el Node del arnés, ese Node; apagado a propósito, `node`
-  assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: '/h/node', own: true, switch: 'on' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('/h/node /s/'));
-  assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: 'node', own: false, switch: 'off' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('node /s/'));
+  // con el Node del arnés, ese Node; apagado a propósito, `node`. En Windows, un freno va además por el lanzador
+  for (const [platform, via] of [['darwin', ''], ['win32', '/t/scripts/lib/run-sh-hook.js --gate ']]) {
+    for (const interp of [{ prefix: '/h/node', own: true, switch: 'on' }, { prefix: 'node', own: false, switch: 'off' }]) {
+      const out = C.substitute(frag, '/t', '/s', { interp, platform });
+      assert.deepStrictEqual(commandsOf(out, 'PreToolUse'), [`${interp.prefix} ${via}/s/${gate}`], `${platform}, ${interp.prefix}: el freno`);
+      assert.deepStrictEqual(commandsOf(out, 'Stop'), [`${interp.prefix} /s/${gate}`], `${platform}, ${interp.prefix}: el del cierre`);
+    }
+  }
 });
 
 test('T2 Doctor_HooksPorElPiso_CuentanComoProblema @story-8.93 @ac-2', (t) => {
