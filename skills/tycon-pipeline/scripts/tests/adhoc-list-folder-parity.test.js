@@ -238,7 +238,8 @@ test('T27 CupoDelegado_SinCarpeta_DiceLaCausa @story-10.35 @ac-28', () => {
     const causa = LISTA.carpetaDeLaLista({ palabras, sesion: 'ses-coord', cwd: ajena, casa: E.home }).problema;
     assert.ok(causa, `${k.flags.join(' ')}: carpetaDeLaLista no da carpeta`);
     const cupo = ow.adhocDeUnaPersona({ palabras, cwd: ajena, casa: E.home, sesion: 'ses-coord', topes: TOPES, porDelegacion: true });
-    assert.ok(JSON.stringify(cupo).includes(causa), `${k.flags.join(' ')} · cupo: ${JSON.stringify(cupo)}`);
+    // la causa, escrita como va adentro del JSON: una ruta de Windows lleva sus `\` duplicadas
+    assert.ok(JSON.stringify(cupo).includes(JSON.stringify(causa).slice(1, -1)), `${k.flags.join(' ')} · cupo: ${JSON.stringify(cupo)}`);
     assert.deepStrictEqual(ow.carpetaYMotivoDelPedido({ palabras, cwd: ajena, casa: E.home, sesion: 'ses-coord' }), { carpeta: null, problema: causa });
   }
   // el ruteo de la delegación mide el comando que correría la coordinadora: la causa de su carpeta, no el texto genérico
