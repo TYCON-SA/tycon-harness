@@ -19,6 +19,7 @@ const { spawnSync, execFileSync } = require('child_process');
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
 const GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
+const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
 const MIA = 'bbbb2222-la-mia';
 const OTRA = 'aaaa1111-la-otra';
 
@@ -211,7 +212,7 @@ test('SF7 Stash_FileNamesWithAccentsOrSpaces_AreRecognized @story-8.292 @ac-12 @
   assert.strictEqual(pop.status, 0, pop.stderr);
 });
 
-test('SF8 Stash_LetsThroughUnmeasured_SaysSo @story-8.292 @ac-16', () => {
+test('SF8 Stash_LetsThroughUnmeasured_SaysSo @story-8.292 @ac-16', (t) => {
   // 🔴 mutación: dejar pasar sin decir nada cuando git falla o cuando no se puede leer lo que la sesión escribió
   const { evaluar } = require(path.join(SCRIPTS, 'lib', 'stash-guard.js'));
   const otraPorTranscripcion = (L) => {
@@ -245,19 +246,20 @@ test('SF8 Stash_LetsThroughUnmeasured_SaysSo @story-8.292 @ac-16', () => {
   fs.mkdirSync(path.join(stateDir(C.home), 'console-writes', `${MIA}.jsonl`), { recursive: true });
   const c = correr(C);
   assert.ok(c.avisos.some((m) => /consola/.test(m) && /bbbb2222/.test(m)), c.avisos.join('\n'));
-  // (d) las sesiones vivas no se pueden leer: pasa porque no ve a nadie, y lo dice
-  if (!(process.getuid && process.getuid() === 0)) {
+  // (d) las sesiones vivas no se pueden leer: pasa porque no ve a nadie, y lo dice. La carpeta sigue siendo una carpeta,
+  // sin permiso de lectura: sin ella, el freno la toma por ausente y no hay nada que decir
+  if (NA.frenan()) {
     const D = laboratorio();
     cambiar(D, 'a.md');
     const projects = path.join(D.home, '.claude', 'projects');
     fs.mkdirSync(projects, { recursive: true });
-    fs.chmodSync(projects, 0o000);
+    NA.sinLecturaPorPermiso(projects);
     try {
       const d = correr(D);
       assert.strictEqual(d.v, null);
       assert.ok(d.avisos.some((m) => /no pude leer las transcripciones/.test(m)), d.avisos.join('\n'));
-    } finally { fs.chmodSync(projects, 0o755); }
-  }
+    } finally { NA.devolver(projects, 0o755); }
+  } else t.diagnostic(`SF8 (d): NO MEDIDO — las transcripciones sin permiso de lectura: ${NA.SIN_FRENO}`);
 });
 
 test('SF5 MergeToMain_NoStashOptionWithOtherSession_GuideSaysIt @story-8.292 @ac-17 @ac-18', () => {
@@ -304,8 +306,9 @@ test('SF9 Stash_WindowsPathsInQuotes_KeepTheirBackslashes @T-1495', () => {
 
 // Las rutas del pedido las resuelve git (T-1495, revisión de Fable): git toma la barra de una ruta como escape de
 // comodín, así que `"mi\ archivo.md"` se lleva `mi archivo.md`, y `'*.md'` se lleva todos. Compararlas a mano dejaba
-// pasar los dos stash de lo ajeno.
-test('SF10 Stash_PathspecWithEscapesOrGlobs_IsResolvedByGit @T-1495', () => {
+// pasar los dos stash de lo ajeno. En Windows git lee la barra invertida de una ruta como separador de carpetas: ahí
+// `"mi\ archivo.md"` no nombra el archivo, el stash no se lo lleva, y el freno, que le pregunta a git, lo deja pasar.
+test('SF10 Stash_PathspecWithEscapesOrGlobs_IsResolvedByGit @T-1495', (t) => {
   // 🔴 mutación: volver a filtrar las rutas a mano: `mi\ archivo.md` y `*.md` no coinciden con nada y el stash pasa
   const L = laboratorio();
   const suyo = 'mi archivo.md';
@@ -316,7 +319,18 @@ test('SF10 Stash_PathspecWithEscapesOrGlobs_IsResolvedByGit @T-1495', () => {
   marcador(L, OTRA, { storyId: '9.9', filesTouched: [path.join(L.repo, suyo), path.join(L.repo, 'sub', 'e.md')] });
   marcador(L, MIA, { storyId: '8.8', filesTouched: [path.join(L.repo, 'b.md')] });
   cambiar(L, suyo, 'b.md', 'sub/e.md');
-  for (const cmd of ['git stash push -- "mi\\ archivo.md"', "git stash push -- '*.md'", 'git stash push -- "mi?archivo.md"']) {
+  // lo que espera la ruta con barra lo dice el mismo git: fuera de Windows tiene que nombrar el archivo
+  const conBarra = 'git stash push -- "mi\\ archivo.md"';
+  const gitLaNombra = git(L.home, L.repo, 'diff', '--name-only', 'HEAD', '--', 'mi\\ archivo.md').split('\n').includes(suyo);
+  if (process.platform !== 'win32') assert.ok(gitLaNombra, 'fuera de Windows, la barra escapa el blanco');
+  const formas = ["git stash push -- '*.md'", 'git stash push -- "mi?archivo.md"'];
+  if (gitLaNombra) formas.unshift(conBarra);
+  else {
+    const r = gate(L, conBarra);
+    assert.strictEqual(r.status, 0, `${conBarra}: git no la nombra, y el stash no se la lleva: ${r.stderr}`);
+    t.diagnostic('SF10: en Windows git lee la barra como separador de carpetas: la ruta con barra no nombra el archivo');
+  }
+  for (const cmd of formas) {
     const r = gate(L, cmd);
     assert.strictEqual(r.status, 2, `${cmd}: ${r.stderr}`);
     assert.match(r.stderr, /mi archivo\.md.*aaaa1111/, cmd);
