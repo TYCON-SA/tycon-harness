@@ -1745,12 +1745,18 @@ r=$(snap 2026-09-02 "const c=s.carpetas[0];console.log(s.repos.some(r=>r.subruta
   || no "T7 4.8 apagada: auditada|hallazgos|cuenta = $r"
 
 # T2 (más) @story-4.8 @ac-3 — un nombre de carpeta con un salto de línea no llega a la ficha: NO MEDIDO con su motivo
+# En Windows no existe una carpeta así: el sistema de archivos no acepta un salto de línea (ni «:») en un nombre, y el bash
+# de Git lo cambia por otro carácter al crearla. Ahí el caso no se puede armar, y lo dice.
+if [ -n "${WINDIR:-}" ]; then
+  echo "– nocturno-deps: T2 4.8 NO MEDIDO en Windows: su sistema de archivos no deja crear una carpeta con un salto de línea en el nombre"
+else
 rm -rf "$TMP/out" "$TMP/pend"; mundoforms A "$(printf 'F2r\nveredicto: util')"
 echo "$LIMPIO" > "$TMP/fix/A.json"; config "$TMP/c48.json" 2 A
 noche "$TMP/c48.json" 2026-09-01 >/dev/null
 r=$(snap 2026-09-01 "const c=s.carpetas[0];console.log(s.repos.filter(r=>r.medido).length+'|'+s.no_medidos.some(x=>/nombre/.test(x.motivo)&&!/\n/.test(x.ruta))+'|'+c.miradas+'/'+c.total)")
 [ "$r" = "1|true|1/2" ] && ok "T2 4.8 una carpeta con un nombre que podría inyectar claves en la ficha sale NO MEDIDO, sin el salto de línea" \
   || no "T2 4.8 nombre raro: medidos|no-medido|cuenta = $r"
+fi
 
 # T5 (más) @story-4.8 @ac-4 — `exclude` que no es una lista sale 2; una exclusión que no se aplicó se dice «sin efecto»
 rm -rf "$TMP/out" "$TMP/pend"; mundoforms A F5c
@@ -2104,9 +2110,16 @@ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421" node "$NOC" run --config "$TMP/c421
   || no "A421 tope heredado: $(tr '\n' ' ' < "$TMP/fix/topes421.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (3) la carpeta de herramientas no se recorre buscando packages.config
 rm -rf "$TMP/r401"; mkdir -p "$TMP/r401/.claude/skills" "$TMP/r401/src"; : > "$TMP/r401/src/a.csproj"
-ln -s "/no/existe/$$" "$TMP/r401/.claude/skills/roto"
-SIN=$(node -e 'const A=require(process.argv[1]); const r=A.packagesConfigDe(process.argv[2]); console.log(JSON.stringify(r.sinMirar))' "$AQUI/scripts/ci/audit-dependencies.js" "$TMP/r401" 2>&1)
-[ "$SIN" = "[]" ] && ok "A401 un enlace roto dentro de .claude/ no deja el repo sin mirar" || no "A401 .claude: $SIN"
+# el enlace roto lo crea node: el `ln -s` del bash de Git copia en vez de enlazar, y sin destino no crea nada (el caso
+# pasaba sin enlace que mirar)
+if node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2])' "/no/existe/$$" "$TMP/r401/.claude/skills/roto" 2>/dev/null; then
+  SIN=$(node -e 'const A=require(process.argv[1]); const r=A.packagesConfigDe(process.argv[2]); console.log(JSON.stringify(r.sinMirar))' "$AQUI/scripts/ci/audit-dependencies.js" "$TMP/r401" 2>&1)
+  [ "$SIN" = "[]" ] && ok "A401 un enlace roto dentro de .claude/ no deja el repo sin mirar" || no "A401 .claude: $SIN"
+elif [ -n "${WINDIR:-}" ]; then
+  echo "– nocturno-deps: A401 NO MEDIDO: Windows no deja crear un enlace simbólico sin permiso de administrador o el modo de desarrollador"
+else
+  no "A401 no pude crear el enlace roto de la prueba"
+fi
 # dos entradas de la misma ruta con ramas distintas: la lista lo avisa (la segunda saldría NO MEDIDO)
 configsub "$TMP/c401e.json" '{"producto":"B","ruta":"B","ado":"ado/B","tipo":"npm","rama":"master"}, {"producto":"B","ruta":"B","subruta":"x","ado":"ado/B","tipo":"npm"}'
 node "$NOC" clone-list --config "$TMP/c401e.json" --with-platform --with-branch > "$TMP/cle.txt" 2> "$TMP/cle.err"

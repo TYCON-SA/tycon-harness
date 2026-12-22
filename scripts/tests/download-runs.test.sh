@@ -35,6 +35,8 @@ BASE="$(native_path "$(mktemp -d)")"
 PIDS=""
 trap 'for p in ${PIDS}; do kill "${p}" 2>/dev/null; done; rm -rf "${BASE}"' EXIT
 mkdir -p "${BASE}/home"; export HOME="${BASE}/home"
+# en Windows os.homedir() lee USERPROFILE, no HOME: la misma casa de laboratorio
+export USERPROFILE="${HOME}"
 unset TYCON_MAILBOX_JSON TYCON_MAILBOX_URL_BASE TYCON_MAILBOX_DIR TYCON_AZ_BIN TYCON_DOWNLOADS_LOG
 
 # ── el buzón de mentira (lectura) ───────────────────────────────────────────────────────────────
@@ -133,6 +135,8 @@ az_doble() {
     no-session) printf '#!/bin/sh\necho "$@" >> "%s/az.log"\necho "ERROR: Please run '"'"'az login'"'"' to setup account." >&2\nexit 1\n' "$1" ;;
   esac > "$1/bin/az"
   chmod +x "$1/bin/az"
+  # en Windows Node no lanza un guion sin extensión: su .exe al lado (fuera de Windows no hace nada)
+  node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "$1/bin/az" || mal "no pude armar el lanzador de Windows del az de juguete"
 }
 # bajar <caso> [az] [args...] → RC; salida en <caso>/out.json, <caso>/err.txt
 bajar() {
@@ -317,6 +321,7 @@ done
 grep -q "'login'" "${BAJAR}" && mal "T11 el script invoca az login" || ok "T11 el script nunca invoca «az login»"
 T="${BASE}/t11-stdin"; buzon "${T}/b"; config "${T}/cfg.json"; mkdir -p "${T}/bin"
 printf '#!/bin/sh\nif [ -t 0 ]; then echo tty >> "%s/stdin.log"; else read -r x && echo "leyo:$x" >> "%s/stdin.log"; fi\necho token-bueno\n' "${T}" "${T}" > "${T}/bin/az"; chmod +x "${T}/bin/az"
+node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "${T}/bin/az" || mal "no pude armar el lanzador de Windows del az de juguete"
 blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.json"
 ( echo "no-deberia-leerse" | TYCON_MAILBOX_JSON="${T}/cfg.json" TYCON_MAILBOX_URL_BASE="${URL_BUZON}" TYCON_AZ_BIN="${T}/bin/az" TYCON_MAILBOX_DIR="${T}/estado/corridas-buzon" node "${BAJAR}" --json > "${T}/out.json" 2>&1 )
 ! grep -q 'leyo:no-deberia-leerse\|tty' "${T}/stdin.log" 2>/dev/null && ok "T11 az corre sin entrada: no hereda la terminal ni lo que venga por stdin (nunca puede preguntar)" || mal "T11 az leyó la entrada: $(cat "${T}/stdin.log")"
@@ -351,7 +356,7 @@ instalar9() {  # <líneas esperadas> <VAR=valor>...
   : > "${T}/orden.txt"; rm -rf "${T}/home/.claude"
   # TYCON_INTEG_MAILBOX=1: el bloque extraído lee la llave del buzón que el instalador resuelve más arriba; acá es un
   # dato de entrada, y el caso de abajo la apaga para probar que apaga sólo lo suyo.
-  env "${SIN_LLAVES[@]}" HOME="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 PROFILE_FULL=1 "$@" \
+  env "${SIN_LLAVES[@]}" HOME="${T}/home" USERPROFILE="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 PROFILE_FULL=1 "$@" \
     bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
   # lo esperado, con un tope amplio (los pasos son procesos de fondo que con la máquina cargada tardan en arrancar)
   local n=0; while [ "${n}" -lt 240 ]; do [ "$(wc -l < "${T}/orden.txt" | tr -d ' ')" -ge "${esperadas}" ] && break; sleep 0.25; n=$((n+1)); done
@@ -404,13 +409,13 @@ rm -f "${T}/scripts/metrics/collect-findings.js"   # los casos que siguen miden 
 #    agente, y la carpeta de la máquina efímera del agente llega al buzón del equipo.
 printf "setTimeout(() => require('fs').appendFileSync(process.env.ORDER_LOG, 'recoleccion\\\\n'), 200);\n" > "${T}/scripts/metrics/collect-findings.js"
 : > "${T}/orden.txt"; rm -rf "${T}/home/.claude"
-env HOME="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 PROFILE_FULL=1 TF_BUILD=True bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
+env HOME="${T}/home" USERPROFILE="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 PROFILE_FULL=1 TF_BUILD=True bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
 sleep 2
 [ ! -s "${T}/orden.txt" ] && [ ! -e "${T}/home/.claude/.tycon-pipeline/upload-runs.log" ] && grep -q 'ejecución de Azure DevOps' "${T}/inst.log" \
   && ok "2.12-T14 InstaladorEnCi_NoLanzaLaTanda: con TF_BUILD=True el bloque no lanza barrido, recolección, subida ni bajada, y lo dice por stderr" \
   || mal "2.12-T14 InstaladorEnCi_NoLanzaLaTanda con TF_BUILD=True se lanzó: $(tr '\n' '|' < "${T}/orden.txt") · salida: $(head -c 200 "${T}/inst.log")"
 : > "${T}/orden.txt"; rm -rf "${T}/home/.claude"
-env HOME="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 PROFILE_FULL=1 TF_BUILD=true bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
+env HOME="${T}/home" USERPROFILE="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 PROFILE_FULL=1 TF_BUILD=true bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
 sleep 2
 [ ! -s "${T}/orden.txt" ] && ok "2.12-T14 también con TF_BUILD=true en minúsculas" || mal "2.12-T14 con TF_BUILD=true se lanzó: $(tr '\n' '|' < "${T}/orden.txt")"
 rm -f "${T}/scripts/metrics/collect-findings.js"
@@ -451,7 +456,7 @@ grep -q 'const esFallaDeRegistro = (x) => REGISTROS.some(' "${RAIZ}/scripts/metr
 mkdir -p "${T}/home/.claude/.tycon-pipeline"; : > "${T}/orden.txt"
 echo "LINEA-DE-LA-SESION-ANTERIOR" > "${T}/home/.claude/.tycon-pipeline/upload-runs.log"
 echo "LINEA-DE-LA-SESION-ANTERIOR" > "${T}/home/.claude/.tycon-pipeline/download-runs.log"
-env "${SIN_LLAVES[@]}" HOME="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 TYCON_X=0 bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
+env "${SIN_LLAVES[@]}" HOME="${T}/home" USERPROFILE="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 TYCON_X=0 bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
 # Sin PROFILE_FULL el bloque lanza la subida y la bajada, no el barrido: son DOS líneas. Esperar tres agota los 10 s del
 # tope en cada una de estas dos corridas.
 n=0; while [ "${n}" -lt 40 ]; do [ "$(wc -l < "${T}/orden.txt" | tr -d ' ')" -ge 2 ] && break; sleep 0.25; n=$((n+1)); done; sleep 1
@@ -460,7 +465,7 @@ grep -q 'LINEA-DE-LA-SESION-ANTERIOR' "${T}/home/.claude/.tycon-pipeline/upload-
 # pasado el tope (~512 KB) el registro viejo se mueve a .1 y el nuevo arranca de cero
 # 🔴 Falla con: sin rotación, un registro que se agrega crece para siempre.
 : > "${T}/orden.txt"; head -c 600000 /dev/zero | tr '\0' 'x' > "${T}/home/.claude/.tycon-pipeline/upload-runs.log"
-env "${SIN_LLAVES[@]}" HOME="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 TYCON_X=0 bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
+env "${SIN_LLAVES[@]}" HOME="${T}/home" USERPROFILE="${T}/home" PATH="$(bash_path "${T}")/bin:${PATH}" ORDER_LOG="${T}/orden.txt" SCRIPT_DIR="${T}/scripts" STATE_DIR="${T}/home/.claude/.tycon-pipeline" CHECK_ONLY=0 TYCON_INTEG_MAILBOX=1 TYCON_X=0 bash -c 'source "$1"' _ "${T}/bloque.sh" > "${T}/inst.log" 2>&1
 n=0; while [ "${n}" -lt 40 ]; do [ "$(wc -l < "${T}/orden.txt" | tr -d ' ')" -ge 2 ] && break; sleep 0.25; n=$((n+1)); done; sleep 1
 [ "$(wc -c < "${T}/home/.claude/.tycon-pipeline/upload-runs.log.1" 2>/dev/null | tr -d ' ')" = "600000" ] && [ "$(wc -c < "${T}/home/.claude/.tycon-pipeline/upload-runs.log" | tr -d ' ')" -lt 1000 ] && ok "T9 registro de más de 512 KB → pasa a .1 entero y el nuevo arranca chico" || mal "T9 rotación: .1=$(wc -c < "${T}/home/.claude/.tycon-pipeline/upload-runs.log.1" 2>/dev/null) actual=$(wc -c < "${T}/home/.claude/.tycon-pipeline/upload-runs.log")"
 
@@ -719,7 +724,7 @@ print(json.dumps(f(json.JSONDecoder().raw_decode(t[i:])[0]), sort_keys=True, ind
   # lo único distinto entre las dos pasadas es el buzón: el mismo día y el mismo instante (no el reloj, que avanza entre
   # una y otra), una casa vacía propia y una carpeta del tablero vacía (no la del árbol, que otra prueba puede tocar)
   mkdir -p "${T}/casa-${B}" "${T}/tablero-vacio"
-  HOME="${T}/casa-${B}" TYCON_TODAY=2026-10-21 TYCON_MACHINE=maq-otra node "${TABLERO}" --nightly --mailbox "${E}" --mailbox-state "${T}/${B}-estado.json" --dir "${T}/tablero-vacio" --now 1792584000000 --output "${T}/${B}-noche.html" --json > "${T}/${B}-noche.crudo" 2>/dev/null
+  HOME="${T}/casa-${B}" USERPROFILE="${T}/casa-${B}" TYCON_TODAY=2026-10-21 TYCON_MACHINE=maq-otra node "${TABLERO}" --nightly --mailbox "${E}" --mailbox-state "${T}/${B}-estado.json" --dir "${T}/tablero-vacio" --now 1792584000000 --output "${T}/${B}-noche.html" --json > "${T}/${B}-noche.crudo" 2>/dev/null
   # el nocturno imprime su resumen de fuentes y después el modelo en JSON: se toma el JSON
   sed "s#${E}#ESPEJO#g; s#${T}/casa-${B}#CASA#g; s#${T}/${B}#CASO#g" "${T}/${B}-noche.crudo" | sin_hora > "${T}/${B}-noche.json"
 done
@@ -1235,7 +1240,7 @@ blob "${T}/b" "maq-d-44444444/2.1-2026-10-15T1000.json" 600
 # bajar_js <home> <dirBuzon o vacío> [VAR=valor…] → corre bajar() desde node; RC y <caso>/js-err.txt
 bajar_js() {
   local h="$1" d="$2"; shift 2
-  env -u TYCON_MAILBOX_DIR HOME="${h}" TYCON_MAILBOX_JSON="${T}/cfg.json" TYCON_MAILBOX_URL_BASE="${URL_BUZON}" TYCON_AZ_BIN="${T}/bin/az" "$@" node -e '
+  env -u TYCON_MAILBOX_DIR HOME="${h}" USERPROFILE="${h}" TYCON_MAILBOX_JSON="${T}/cfg.json" TYCON_MAILBOX_URL_BASE="${URL_BUZON}" TYCON_AZ_BIN="${T}/bin/az" "$@" node -e '
 const { bajar } = require(process.argv[1]);
 const antes = JSON.stringify(process.env);
 bajar(process.argv[2] ? { dirBuzon: process.argv[2], sinHilos: true } : { sinHilos: true })
