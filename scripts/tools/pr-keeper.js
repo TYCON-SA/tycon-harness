@@ -81,7 +81,7 @@ const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..', '..');
 const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-const { writeAtomic } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
+const { writeAtomic, readJson: leerJson } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 
 // cada 9 minutos: la foto queda siempre por debajo de los 10 que el aviso da por vigentes
 const INTERVALO_S = 540;
@@ -134,7 +134,6 @@ const asList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(',
 const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
 const esBot = (a) => /\[bot\]$|^app\/|^(dependabot|renovate)\b/i.test(String(a || ''));
 
-function leerJson(archivo) { try { return JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch { return null; } }
 const escribirJson = (archivo, valor) => writeAtomic(archivo, JSON.stringify(valor));
 const procesoVivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const unico = () => `${process.pid}.${process.hrtime.bigint()}`;

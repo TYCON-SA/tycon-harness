@@ -5744,6 +5744,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/harness-state-json.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la primera historia de la máquina y la oferta de la instalación completa al cerrarla: el lector por evidencia (instalación nueva, sin corridas cerradas, sin historial podado; en la duda, no medido), la oferta una sola vez desde el cierre, el «sí», el «no», sin persona, cierres a la vez bajo un candado y el clon de skills aparte.",
       "raiz": "arnes",
       "ruta": "tests/first-story.test.js",

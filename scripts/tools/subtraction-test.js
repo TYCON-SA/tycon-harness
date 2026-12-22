@@ -75,7 +75,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const TCG = path.resolve(__dirname, '..', '..');
-const { writeAtomic } = require(path.join(TCG, 'scripts', 'setup', 'harness', 'state.js'));
+const { writeAtomic, readJson: leerJson } = require(path.join(TCG, 'scripts', 'setup', 'harness', 'state.js'));
 const BANCO = path.join(TCG, 'scripts', 'controls-bench');
 const CASOS_POR_DEFECTO = path.join(BANCO, 'cases', 'subtraction');
 // los dos modelos que se comparan si el caso ni la línea de comandos dicen otros
@@ -92,10 +92,6 @@ const ARCHIVOS_DE_EXIGENCIAS_DEL_PIPELINE = ['skills/tycon-pipeline/scripts/lib/
 
 // los nombres de los controles se comparan sin mayúsculas ni espacios de los bordes: «Story-Gate» es story-gate
 const normal = (s) => String(s).trim().toLowerCase();
-
-function leerJson(ruta, porDefecto) {
-  try { return JSON.parse(fs.readFileSync(ruta, 'utf8')); } catch (_) { return porDefecto; }
-}
 
 function adentro(base, ruta) {
   const r = path.resolve(base, ruta);
