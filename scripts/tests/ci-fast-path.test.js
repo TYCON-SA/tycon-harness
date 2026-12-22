@@ -48,7 +48,7 @@ const ENV = (() => {
 // la biblioteca llama a git con el entorno del proceso: estas pruebas no dependen de la configuración de la máquina
 for (const k of ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) process.env[k] = ENV[k];
 // sin el mantenimiento automático de git (no deja procesos sueltos) y con fechas fijas (commits reproducibles)
-const git = (dir, args) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...args], { encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (dir, args, input = '') => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...args], { encoding: 'utf8', env: ENV, input, stdio: 'pipe' }).trim();
 
 const REPO = 'acme/arnes';
 const HEX = (c) => c.repeat(64);
@@ -73,6 +73,16 @@ const escribir = (dir, rel, texto) => {
   fs.writeFileSync(path.join(dir, rel), texto);
 };
 const commit = (dir, msg = 'cambio') => { git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', msg]); };
+/**
+ * Un commit con un archivo de ese nombre, sin escribirlo en el disco: Windows no acepta `:` ni un salto de línea en un
+ * nombre, y el guion lo lee de los commits. El árbol se arma con `mktree` y no con el índice: el git de Windows rechaza en
+ * el índice un nombre que empieza como una unidad (`::…`).
+ */
+const commitSinDisco = (dir, nombre) => {
+  const entradas = `${git(dir, ['ls-tree', '-z', 'HEAD'])}100644 blob ${git(dir, ['rev-parse', 'HEAD:a.js'])}\t${nombre}\0`;
+  const arbol = git(dir, ['mktree', '-z'], entradas);
+  git(dir, ['update-ref', 'HEAD', git(dir, ['commit-tree', arbol, '-p', 'HEAD', '-m', 'cambio'])]);
+};
 const CUERPO = `{"hash":"${HEX('a')}","rules":[]}\n`;
 const soloConstancia = (dir) => { escribir(dir, CONSTANCIA, CUERPO); commit(dir, 'chore: constancia'); };
 // la rama del pedido: la de la ejecución real que dejamos en los datos
@@ -343,7 +353,7 @@ test('T14 por línea de comandos: sin token, sin evento o sin el nombre del trab
 
 test('T15 un nombre de archivo armado como una orden del corredor no llega a la salida, ni un porqué con : o #', () => {
   for (const nombre of ['##[set-output name=hereda;]si', '::set-output name=hereda::si', 'a\n::warning::x']) {
-    const r = repo((d) => { escribir(d, nombre, 'x\n'); commit(d); });
+    const r = repo((d) => commitSinDisco(d, nombre));
     const evPath = path.join(SCRATCH, `evento-${n}.json`);
     fs.writeFileSync(evPath, JSON.stringify(evento(r)));
     const x = spawnSync(process.execPath, [SCRIPT, '--root', r.dir], { encoding: 'utf8', env: Object.assign({}, ENV, {
@@ -353,6 +363,7 @@ test('T15 un nombre de archivo armado como una orden del corredor no llega a la 
     const lineas = x.stdout.split('\n').filter(Boolean);
     assert.strictEqual(lineas.length, 1, x.stdout);
     assert.match(lineas[0], /^corre entera: [^:#]*$/);
+    assert.match(lineas[0], /el archivo nuevo no es una constancia/, 'llegó a mirar el nombre');
     assert.ok(!x.stdout.includes('set-output') && !x.stdout.includes('warning'), x.stdout);
   }
   assert.strictEqual(fp.limpio('a::b\n##[c]\r'), 'a  b   [c] ');
