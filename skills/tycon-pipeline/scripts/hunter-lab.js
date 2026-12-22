@@ -382,7 +382,8 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
     const largas = (ctx.platform || process.platform) === 'win32' ? ['-c', 'core.longpaths=true'] : [];
     const rt = git([...largas, '-C', delRepo, 'read-tree', `${rev}^{tree}`], { env });
     if (!rt.ok) return { error: `no pude leer ${rev} en ${repo}: ${rt.err}` };
-    const co = git([...largas, '-C', delRepo, `--work-tree=${lab.repo}`, 'checkout-index', '-a', '-f'], { env });
+    // con los bytes del commit: la configuración de git de la máquina no le cambia los saltos de línea
+    const co = git([...largas, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-C', delRepo, `--work-tree=${lab.repo}`, 'checkout-index', '-a', '-f'], { env });
     try { fs.unlinkSync(env.GIT_INDEX_FILE); } catch (_) { /* no llegó a existir */ }
     if (!co.ok) return { error: `no pude volcar ${rev} de ${repo}: ${co.err}` };
   }
@@ -436,8 +437,6 @@ function commitear(p, mensaje, ctx = {}) {
   return h.ok ? { commit: h.out } : { error: `git rev-parse: ${h.err}` };
 }
 
-// en Windows `npm`, `npx` o `yarn` son `.cmd` y sólo corren por la consola: ahí va con su shell, cada palabra citada
-const citarWin = (w) => (/[\s"&|<>^]/.test(w) ? `"${String(w).replace(/"/g, '""')}"` : w);
 // el comando como lo lee el freno de pruebas: cada palabra citada para el shell cuando hace falta
 const citarSh = (w) => (/^[A-Za-z0-9_/.:=@%+,-]+$/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
 
@@ -507,6 +506,26 @@ function carpetaDePrueba(carpeta, lab, platform = process.platform) {
 }
 
 /**
+ * Lanza `comando` sin consola: cada argumento llega entero y ninguna consola lo lee como un comando. En Windows va por
+ * `spawnTool` (lib/portable-tools.js): un `.exe` directo, y `npm`, `npx` u otro `.cmd` por el bash de Git. Devuelve el
+ * proceso, o `{ error }` si no se pudo lanzar. `ctx` (platform, spawn, env, exists, findGitBash) es para las pruebas.
+ * Por el bash de Git, lo que se mide hereda MSYS_NO_PATHCONV y MSYS2_ARG_CONV_EXCL: sin ellas, un argumento `/una/ruta`
+ * llegaría cambiado. A cambio, un guion de bash que esas pruebas lancen le pasa a node sus rutas `/c/…` sin convertir.
+ */
+function lanzar(comando, opts, ctx = {}) {
+  const [programa, ...args] = comando;
+  const platform = ctx.platform || process.platform;
+  const spawn = ctx.spawn || require('child_process').spawn;
+  if (platform !== 'win32') return spawn(programa, args, opts);
+  // la búsqueda del bash de Git es la de este arnés, no la de la copia que se mide en el laboratorio
+  const propio = path.join(__dirname, '..', '..', '..');
+  const busqueda = fs.existsSync(path.join(propio, 'scripts', 'lib', 'git-bash.js')) ? { harnessDir: propio } : {};
+  try {
+    return require('./lib/portable-tools.js').spawnTool(programa, args, opts, { ...busqueda, ...ctx, platform, spawnSync: spawn });
+  } catch (error) { return { error }; }
+}
+
+/**
  * El vigilante (`__vigilar <ms> <marca> -- <comando…>`; sólo lo lanza `probar`): corre el comando en su propio grupo de
  * procesos y, al vencer el tope, deja la marca y mata el grupo entero. El tope de spawnSync mata sólo al proceso que
  * lanzó, y sus hijos (`node --test` lanza uno por archivo; `bash x.test.sh` y `npm test`, los suyos) seguían
@@ -529,12 +548,14 @@ function vigilar(argv, env = process.env) {
     return;
   }
   const enWindows = process.platform === 'win32';
-  const { spawn } = require('child_process');
   const hijoEnv = { ...process.env };
   delete hijoEnv[VIGILANTE];
-  const hijo = spawn(enWindows ? citarWin(comando[0]) : comando[0], enWindows ? comando.slice(1).map(citarWin) : comando.slice(1), {
-    stdio: 'inherit', detached: !enWindows, shell: enWindows, windowsHide: true, env: hijoEnv,
-  });
+  const hijo = lanzar(comando, { stdio: 'inherit', detached: !enWindows, windowsHide: true, env: hijoEnv });
+  if (hijo.error) {
+    process.stderr.write(`${hijo.error.message}\n`);
+    process.exitCode = 127;
+    return;
+  }
   let cortado = false;
   const matar = () => {
     if (!hijo.pid) return;
@@ -713,7 +734,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, gitInjertado, nuevo, commitear, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
+module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, gitInjertado, nuevo, commitear, lanzar, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
 
 if (require.main === module) {
   const codigo = main(process.argv.slice(2));
