@@ -55,6 +55,10 @@ const SUITES = {
   semanales: [],
 };
 const DIRS = { scriptsDir: '/r/scripts', skillsDir: '/r/skills' };
+// los archivos de juguete de laneSuites, por ruta: el arnés pide cada uno con path.resolve o path.join, que en Windows dan
+// D:\r\… o \r\…; la clave sigue esa forma (en Mac y Linux, la misma ruta)
+const toyKey = (abs) => path.resolve(abs);
+const toyTexts = (textos) => new Map(Object.entries(textos).map(([k, v]) => [toyKey(k), v]));
 
 test('T1 TestChanged_ListaDeCambios_UneRangoYArbol @story-10.3 @ac-1', (t) => {
   const T = tmpDir(t, 'tc-cambios-');
@@ -546,11 +550,12 @@ test('T16 TestChanged_Lane_SoloLasSuitesDeLoTocado (T-1172)', () => {
     '/r/scripts/tests/grande.test.js': "const a = require('../lib/a.js');",
     '/r/skills/tycon-pipeline/scripts/tests/p.test.js': "require('../lib/nada.js');",
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos,
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)),
   });
   // la que nombra lo tocado, la tocada, la que no se deja leer (ante la duda corre) y la partida cuyo entero lo nombra
   assert.deepStrictEqual(elegir(['scripts/lib/a.js', 'scripts/tests/tocada.test.js']),
@@ -588,12 +593,13 @@ test('TestChanged_Lane_AyudanteConLaneCovers_EligeLaSuiteQueLoCarga (T-1436)', (
     '/r/scripts/tests/lib/otro-ayudante.js': 'module.exports = 1;',
     '/r/scripts/tests/lib/familia.js': '// lane-covers: scripts/lib/familia-*.js\nmodule.exports = 1;',
   };
-  const existen = new Set([...Object.keys(textos), '/r/scripts/tests/lib/roto.js']);
+  const toy = toyTexts(textos);
+  const existen = new Set([...Object.keys(textos), '/r/scripts/tests/lib/roto.js'].map(toyKey));
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => existen.has(abs),
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => existen.has(toyKey(abs)),
   });
   // el ayudante que está pero no se deja leer cubre todo: ante la duda, la suite que lo carga corre
   assert.deepStrictEqual(elegir(['skills/tycon-pipeline/scripts/lib/marker-complete-step.js']), ['tests/lee-partes.test.js', 'tests/ilegible.test.js']);
@@ -618,12 +624,13 @@ test('TestChanged_Lane_SuiteQueLeeLaCarpeta_SeElige @T-1831', () => {
     '/r/scripts/tests/lee-hooks.test.js': "for (const f of fs.readdirSync(path.join(ROOT, 'scripts', 'hooks'))) leer(f);",
     '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
   };
-  const carpetas = new Set(['/r/guides/pieces', '/r/scripts/hooks']);
+  const toy = toyTexts(textos);
+  const carpetas = new Set(['/r/guides/pieces', '/r/scripts/hooks'].map(toyKey));
   const elegir = (files, docs) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, docs, suites, dirs: DIRS, repo: '/r', names: sel.names, ambiguous: null,
     readsFolder: sel.readsTouchedFolder,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos || carpetas.has(abs), isDir: (abs) => carpetas.has(abs),
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)) || carpetas.has(toyKey(abs)), isDir: (abs) => carpetas.has(toyKey(abs)),
   });
   assert.deepStrictEqual(elegir([], ['guides/pieces/ci.md']), ['tests/lee-fichas.test.js'], 'una ficha: la suite que lee su carpeta');
   // un archivo de código en la carpeta que lee la elige la CI del pedido, no el camino corto (lo multiplicaba por cinco)
@@ -649,11 +656,12 @@ test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-12
     '/r/scripts/lib/lanza.js': "const { spawnSync } = require('child_process');",
     '/r/scripts/lib/quieto.js': 'module.exports = 1;',
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const elegir = (files) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
-    exists: (abs) => abs in textos,
+    read: (abs) => { if (!toy.has(toyKey(abs))) throw new Error('no se deja leer'); return toy.get(toyKey(abs)); },
+    exists: (abs) => toy.has(toyKey(abs)),
   });
   assert.deepStrictEqual(elegir(['scripts/lib/lanza.js']), ['tests/lanzamientos.test.js']);
   assert.deepStrictEqual(elegir(['scripts/lib/quieto.js']), []);
@@ -1257,11 +1265,12 @@ test('T26 TestChanged_Lane_LaListaDeSuitesNoEligePorNombre (T-1795)', () => {
     '/r/scripts/tests/nombra.test.js': "require('../lib/a.js');",
     '/r/scripts/tests/nueva.test.js': "require('../lib/otra.js');",
   };
+  const toy = toyTexts(textos);
   const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
   const tocadas = [];
   const elegir = (files, out) => tc.laneSuites({
     rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
-    read: (abs) => textos[abs], exists: (abs) => abs in textos, tocadas: out,
+    read: (abs) => toy.get(toyKey(abs)), exists: (abs) => toy.has(toyKey(abs)), tocadas: out,
   });
   // la prueba nueva y su renglón en la lista: sólo la prueba nueva
   assert.deepStrictEqual(elegir(['scripts/tests/suites.json', 'scripts/tests/nueva.test.js'], tocadas), ['tests/nueva.test.js']);

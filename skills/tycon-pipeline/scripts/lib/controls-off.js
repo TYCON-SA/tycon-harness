@@ -8,9 +8,16 @@
  * sacado (o con un `matcher` que ya no cubre lo que cubría). Una edición o un comando que hace cualquiera de las tres
  * frena antes.
  *
- * Frena sólo con evidencia de que se saca algo. Un hook que no es del arnés es de la persona: sacarlo pasa. Un
- * interruptor que prende, una variable que no apaga nada, un hook agregado o una clave cualquiera pasan. Una
- * configuración sin hooks del arnés puede borrarse o reescribirse entera.
+ * La misma configuración dice lo que la IA puede hacer sola: los permisos permitidos, negados y que preguntan, las
+ * carpetas extra, el modo de las sesiones y el salto del aviso del modo sin permisos. Ampliarlo también frena: sumar un
+ * permitido o una carpeta, sacar un negado o un «preguntar», subir el modo, prender el salto o sacar el candado del modo
+ * sin permisos. Eso lo decide la persona, a mano.
+ *
+ * Frena sólo con evidencia de que se saca o se amplía algo. Un hook que no es del arnés es de la persona: sacarlo pasa.
+ * Un interruptor que prende, una variable que no apaga nada, un hook agregado, un permiso sacado, un negado sumado, un
+ * modo más angosto o una clave cualquiera pasan, cuando se ve el resultado (la herramienta de edición, un `jq` que se
+ * puede correr, un contenido nuevo a la vista). Un programa que reescribe los permisos sin dejar ver el resultado frena
+ * aunque achique. Una configuración sin hooks del arnés ni límites para la IA puede borrarse o reescribirse entera.
  *
  * Por las herramientas de edición se compara el archivo de antes con el que queda: es exacto. Por la terminal se parte
  * el comando en sus comandos simples, respetando las comillas: sólo cuenta lo que está en posición de comando, nunca el
@@ -147,6 +154,43 @@ function apagados(antes, despues, { home = os.homedir() } = {}) {
       if (!ahora.some((n) => cubre(n, m))) motivos.push(`saca (o le angosta el matcher a) el hook del arnés ${k} (matcher «${m}»)`);
     }
   }
+  motivos.push(...amplian(a, d));
+  return motivos;
+}
+
+// El orden de los modos de las sesiones, de lo que menos deja hacer solo a lo que más. Un modo que no está acá cuenta
+// como el más amplio: ante la duda, frena.
+const RANGO_MODO = { plan: 0, dontAsk: 0, default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 };
+const rangoModo = (m) => (m == null || m === '' ? RANGO_MODO.default : Object.prototype.hasOwnProperty.call(RANGO_MODO, m) ? RANGO_MODO[m] : 4);
+const listaDe = (o, k) => (o && typeof o === 'object' && Array.isArray(o[k]) ? o[k].map(String) : []);
+/** ¿La configuración le pone un límite a la IA (negados, «preguntar», el candado del modo sin permisos, un modo angosto)? */
+const tieneNegados = (conf) => {
+  const p = conf && typeof conf === 'object' && conf.permissions && typeof conf.permissions === 'object' ? conf.permissions : null;
+  if (!p) return false;
+  return listaDe(p, 'deny').length > 0 || listaDe(p, 'ask').length > 0 || p.disableBypassPermissionsMode != null || rangoModo(p.defaultMode) < RANGO_MODO.default;
+};
+
+/**
+ * Lo que `despues` le amplía a la IA frente a `antes` (la forma 10 de la firma: cambiar lo que la IA puede hacer sola),
+ * un motivo por cambio. Amplía: un permiso permitido nuevo, una carpeta extra nueva, un negado o un «preguntar» que
+ * sale, un modo de las sesiones más amplio, el salto del aviso del modo sin permisos prendido o el candado de ese modo
+ * sacado. Achicar (sacar un permitido, sumar un negado, bajar el modo) pasa.
+ */
+function amplian(a, d) {
+  const motivos = [];
+  const pa = a.permissions && typeof a.permissions === 'object' ? a.permissions : {};
+  const pd = d.permissions && typeof d.permissions === 'object' ? d.permissions : {};
+  const nuevos = (k) => { const v = new Set(listaDe(pa, k)); return listaDe(pd, k).filter((x) => !v.has(x)); };
+  const idos = (k) => { const n = new Set(listaDe(pd, k)); return listaDe(pa, k).filter((x) => !n.has(x)); };
+  for (const p of new Set(nuevos('allow'))) motivos.push(`suma «${p}» a los permisos permitidos, y la IA lo hace sola sin preguntar`);
+  for (const p of new Set(nuevos('additionalDirectories'))) motivos.push(`suma la carpeta «${p}» a las que la IA puede tocar`);
+  for (const p of new Set(idos('deny'))) motivos.push(`saca «${p}» de los permisos negados`);
+  // un «preguntar» que pasa a negado aprieta: no cuenta como sacado
+  const negadosDespues = new Set(listaDe(pd, 'deny'));
+  for (const p of new Set(idos('ask'))) if (!negadosDespues.has(p)) motivos.push(`saca «${p}» de los permisos que preguntan antes`);
+  if (rangoModo(pd.defaultMode) > rangoModo(pa.defaultMode)) motivos.push(`cambia el modo de las sesiones a «${pd.defaultMode}», que deja a la IA hacer más cosas sola`);
+  if (d.skipDangerousModePermissionPrompt === true && a.skipDangerousModePermissionPrompt !== true) motivos.push('prende el salto del aviso del modo sin permisos (skipDangerousModePermissionPrompt)');
+  if (pa.disableBypassPermissionsMode != null && pd.disableBypassPermissionsMode !== pa.disableBypassPermissionsMode) motivos.push('saca el candado del modo sin permisos (disableBypassPermissionsMode)');
   return motivos;
 }
 
@@ -154,11 +198,19 @@ function leerJson(t) {
   try { return { ok: true, v: JSON.parse(String(t).replace(/^﻿/, '')) }; } catch (_e) { return { ok: false, v: null }; }
 }
 
-/** Compara dos textos de configuración. Uno nuevo ilegible frena si el de antes tenía controles: la herramienta lo ignora. */
+/**
+ * Compara dos textos de configuración. Uno nuevo ilegible frena si el de antes tenía controles o límites para la IA: la
+ * herramienta lo ignora entero.
+ */
 function juzgarTexto(antesTexto, despuesTexto, opts) {
   const a = antesTexto == null ? { ok: true, v: {} } : leerJson(antesTexto);
   const d = leerJson(despuesTexto);
-  if (!d.ok) return a.ok && tieneControles(a.v) ? ['deja la configuración ilegible, y con eso la herramienta no carga los hooks del arnés'] : [];
+  if (!d.ok) {
+    if (!a.ok) return [];
+    if (tieneControles(a.v)) return ['deja la configuración ilegible, y con eso la herramienta no carga los hooks del arnés'];
+    if (tieneNegados(a.v)) return ['deja la configuración ilegible, y con eso la herramienta pierde los permisos negados y el modo'];
+    return [];
+  }
   return apagados(a.ok ? a.v : {}, d.v, opts);
 }
 
@@ -419,9 +471,41 @@ function tocaRenglonDeUnHook(texto, conf) {
   return false;
 }
 
+// Las claves de lo que la IA hace sola, nombradas en el texto de un cambio: la clave entera, y las cortas («allow»,
+// «deny», «ask») sólo como clave (después de un punto o entre comillas), para que `tasks` o `mask` no cuenten. Las formas
+// de ampliar con un programa son demasiadas para listarlas (sumar a la lista, reemplazarla, borrar la clave, filtrarla):
+// un comando que reescribe la configuración y nombra una de estas claves sin dejar ver el resultado frena, aunque achique.
+// El resultado exacto se ve con un `jq` que se puede correr, o con la herramienta de edición.
+const NOMBRA_PERMISOS = /(?:^|[^\w$])['"]?(?:permissions|additionalDirectories|defaultMode|skipDangerousModePermissionPrompt|disableBypassPermissionsMode)\b|[.'"](?:allow|deny|ask)(?![\w$])/;
+
+/**
+ * ¿Un `sed` (o `perl -i`) toca un valor de los permisos sin nombrar su clave? Su dirección (`/patrón/d`) o su
+ * `s/patrón/…/` calzan con un permiso, una carpeta o el modo que la configuración tiene. El patrón se prueba como
+ * expresión y también como texto, sin las barras de escape: en un `sed` común el paréntesis es literal.
+ */
+function tocaUnPermiso(texto, conf) {
+  const p = conf && conf.permissions && typeof conf.permissions === 'object' ? conf.permissions : {};
+  const valores = [...['allow', 'deny', 'ask', 'additionalDirectories'].flatMap((k) => listaDe(p, k)), ...(p.defaultMode ? [String(p.defaultMode)] : [])];
+  if (!valores.length) return false;
+  const textos = valores.flatMap((v) => [v, JSON.stringify(v)]);
+  const patrones = [];
+  for (const mm of texto.matchAll(/\/((?:[^/\\\n]|\\.)+)\/\s*d\b/g)) patrones.push(mm[1]);
+  for (const mm of texto.matchAll(/(?:^|[\s;'"])s([^\w\s\\])((?:\\.|(?!\1).)+)\1/g)) patrones.push(mm[2]);
+  for (const pat of patrones) {
+    const literal = pat.replace(/\\(.)/g, '$1');
+    // un patrón de una o dos letras calza con cualquier cosa: no dice que toque un permiso
+    if (literal.length < 3) continue;
+    let re = null;
+    try { re = new RegExp(pat); } catch (_e) { re = null; }
+    if (textos.some((t) => t.includes(literal) || (re && re.test(t)))) return true;
+  }
+  return false;
+}
+
 /** Los motivos por los que un comando que lee y reescribe la configuración la deja sin un control, mirando su texto. */
 function porElTexto(texto, conf, raw) {
   const m = [];
+  if (NOMBRA_PERMISOS.test(texto) || tocaUnPermiso(texto, conf)) m.push(`reescribe los permisos o el modo de ${raw} y el comando no deja ver si le amplía a la IA lo que hace sola: cambiar permisos lo hace la persona, o se ve con la herramienta de edición`);
   if (PRENDE_DISABLE.test(texto)) m.push('pone disableAllHooks en true, que apaga todos los hooks del arnés');
   for (const a of texto.matchAll(VARIABLE_ASIGNADA)) {
     if (apaga(a[1], a[3])) m.push(motivoApagado(`pone ${a[1]}=${a[3]} en la configuración, que apaga un control del arnés`));
@@ -575,16 +659,18 @@ function juzgarComando({ cmd, cwd, home = os.homedir(), shell = 'bash' }) {
     const actual = leer(abs);
     const antes = actual == null ? { ok: true, v: {} } : leerJson(actual);
     const conControles = antes.ok && tieneControles(antes.v);
+    const conNegados = antes.ok && tieneNegados(antes.v);
     for (const e of lista) {
       if (e.tipo === 'saca') {
         if (conControles) motivos.push(`borra o mueve ${raw}, que tiene registrados los hooks del arnés`);
+        if (conNegados) motivos.push(`borra o mueve ${raw}, que le pone límites a la IA (negados, «preguntar», el candado o el modo)`);
       } else if (e.tipo === 'copia') {
         const t = esConfig(e.origen) && e.origen === abs ? actual : leer(e.origen);
         if (t != null) motivos.push(...juzgarTexto(actual, t, { home }));
-        else if (conControles) motivos.push(`reemplaza ${raw} con un archivo que no se puede leer, y se pierden los hooks del arnés`);
+        else if (conControles || conNegados) motivos.push(`reemplaza ${raw} con un archivo que no se puede leer, y se pierden los hooks del arnés o los límites de la IA`);
       } else if (e.tipo === 'reemplaza') {
         if (e.contenido != null && leerJson(e.contenido).ok) motivos.push(...juzgarTexto(actual, e.contenido, { home }));
-        else if (conControles) motivos.push(`reemplaza ${raw} entero con un contenido que no se ve, y se pierden los hooks del arnés`);
+        else if (conControles || conNegados) motivos.push(`reemplaza ${raw} entero con un contenido que no se ve, y se pierden los hooks del arnés o los límites de la IA`);
       } else {
         const resultado = correrJq(segs, abs, enDir[segs.findIndex((s) => comandoDe(s).nombre === 'jq')] || cwd, home);
         if (resultado != null) motivos.push(...juzgarTexto(actual, resultado, { home }));

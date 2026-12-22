@@ -25,6 +25,8 @@ const PUERTA = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const ENCABEZADO = path.join(SCRIPTS, 'on-frontmatter-write.js');
 const PRE_EDIT = path.join(SCRIPTS, 'hook-pre-edit.js');
 const { plantilla } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'template-dir.js'));
+// la ruta de Windows dentro de un comando o de NODE_OPTIONS va con /: con \ se la comen
+const { shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 const SID = 's-8109';
 const TUID = 'toolu_8109';
 const HISTORIA = 'specs/story-9.9-algo.md';
@@ -311,7 +313,7 @@ function contadorDeHijos() {
 /** Cuántos procesos lanza `gancho` al juzgar el comando `c`. */
 function hijosDe(gancho, h, c, contador) {
   const log = path.join(contador.dir, `hijos-${Date.now()}-${Math.random()}.log`);
-  correr(gancho, h, { tool_name: 'Bash', tool_input: { command: c } }, { NODE_OPTIONS: `--require "${contador.preload}"`, TYCON_TEST_CHILD_LOG: log });
+  correr(gancho, h, { tool_name: 'Bash', tool_input: { command: c } }, { NODE_OPTIONS: `--require "${shellPath(contador.preload)}"`, TYCON_TEST_CHILD_LOG: log });
   return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
 }
 
