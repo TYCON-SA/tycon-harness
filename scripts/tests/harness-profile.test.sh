@@ -775,16 +775,14 @@ fi
 
 # ══ La parte del programa (T35 a T37): harness.js de verdad, con el aplicador real ═════════════════════════════════════
 # shellcheck source=lib/harness-lab.sh
-source "$RAIZ/scripts/tests/lib/harness-lab.sh"   # sólo por harness_lab_pty (la terminal de juguete)
+source "$RAIZ/scripts/tests/lib/harness-lab.sh"   # por harness_lab_pty (la terminal de juguete) y la foto de la casa
 # home_hash guarda la lista de la foto anterior: home_changes dice qué cambió entre las dos últimas fotos, para que un
 # «nada escrito» en rojo nombre lo que apareció
-# En Windows PowerShell escribe su caché de arranque (AppData/Local/Microsoft/PowerShell/) en la casa con que arranca: no
-# es del arnés y queda fuera de la foto, esa carpeta exacta y sus tres padres vacíos; cualquier otra cosa en AppData cuenta
+# La foto es la del laboratorio compartido (harness_lab_home_list), que deja fuera la caché de arranque que PowerShell
+# escribe en Windows en la casa con que arranca, y sólo esa carpeta
 home_hash() {
   [ -f "$T/home-list.txt" ] && mv "$T/home-list.txt" "$T/home-list-prev.txt"
-  if [ "$ON_WINDOWS" = 1 ]; then
-    tree_list "$1" | grep -vE '^\./AppData/(Local/(Microsoft/)?)?$|(^|[ *])\./AppData/Local/Microsoft/PowerShell(/|$)' > "$T/home-list.txt"
-  else tree_list "$1" > "$T/home-list.txt"; fi
+  LAB_HOME="$1" harness_lab_home_list > "$T/home-list.txt"
   shasum -a 256 < "$T/home-list.txt" | cut -d' ' -f1
 }
 home_changes() { diff "$T/home-list-prev.txt" "$T/home-list.txt" 2>/dev/null | grep '^[<>]' | head -4 | tr '\n' ' '; }
@@ -934,7 +932,7 @@ print(' '.join(str(r) for r in rs))" "$H/.claude/.tycon-pipeline/harness/backups
   harness "$T/t36/oo2.out" install --profile minimal --yes
   { [ "$RC" = 0 ] && [ "${N_CMD:-0}" -gt 0 ] && [ "$(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ')" = "$N_CMD" ] && [ -z "$(setting "$H" cleanupPeriodDays)" ]; } \
     && ok "T36 con los comandos apagados a mano, pasar a minimal no los borra (y sí quita lo de full)" \
-    || mal "T36 opt-out en el cambio: rc ${RC} · comandos ${N_CMD} → $(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ') · cleanupPeriodDays «$(setting "$H" cleanupPeriodDays)» · $(grep -E '❌|⚠|aplicador|no pude|fall|salió' "$T/t36/oo2.out" | head -n 6 | tr '\n' '|' | head -c 900)"
+    || mal "T36 opt-out en el cambio: rc ${RC} · comandos ${N_CMD} → $(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ') · cleanupPeriodDays «$(setting "$H" cleanupPeriodDays)» · salida: $(tail -n 15 "$T/t36/oo2.out" | tr '\n' '|' | head -c 2500)"
   # una integración prendida trae lo suyo también en minimal
   H="$T/t36/engram"; new_home "$H"; base "$H"; RUN_ENV+=(TYCON_ENGRAM=1)
   harness "$T/t36/engram.out" install --profile minimal --yes
