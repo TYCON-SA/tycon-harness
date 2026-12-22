@@ -54,7 +54,8 @@ old_clone() { # old_clone <ruta relativa>…
 }
 crlf_count() { local n; n="$(harness_lab_git "$LAB_TREE" ls-files --eol | grep -c 'w/crlf')"; echo "${n:-0}"; }
 dirty() { harness_lab_git "$LAB_TREE" status --porcelain --untracked-files=no; }
-has_cr() { LC_ALL=C grep -q $'\r' "$1"; }
+# el byte, leído por node: el grep del bash de Git para Windows no ve el \r de un renglón (lo quita al leer)
+has_cr() { node -e 'process.exit(require("fs").readFileSync(process.argv[1]).includes(13) ? 0 : 1)' "$1"; }
 said() { case "$1" in *"finales de línea"*) return 0 ;; *) return 1 ;; esac; }
 # en el registro, la última línea del paso quedó ANTES que la última del aplicador
 step_before_applier() {
@@ -71,8 +72,9 @@ harness install --yes >/dev/null 2>&1 || mal "T98 install previo falló"
 old_clone "$APPLIER" "$HOOK"
 [ "$(crlf_count)" = 2 ] && [ -z "$(dirty)" ] && has_cr "$LAB_TREE/$HOOK" && ok "T98 el laboratorio es un clon viejo: 2 archivos de texto con \\r\\n en disco y el árbol limpio" || mal "T98 el laboratorio no quedó como un clon viejo: con \\r\\n $(crlf_count), sucio «$(dirty)»"
 
-# el espejo primero (lo que NO pasa): en Linux el paso no corre — el clon queda como estaba y nada lo nombra
-SALIDA="$(harness apply 2>&1)"; RC=$?
+# el espejo primero (lo que NO pasa): en Linux el paso no corre — el clon queda como estaba y nada lo nombra. La
+# plataforma se fija igual que la de Windows: en una máquina Windows, sin fijarla, el paso corre
+SALIDA="$(TYCON_HARNESS_EOL_PLATFORM=linux harness apply 2>&1)"; RC=$?
 [ "$(crlf_count)" = 2 ] && ! said "$SALIDA" && ok "T98 linux: el paso no corre (el clon queda como estaba, sin una línea)" || mal "T98 linux: con \\r\\n $(crlf_count) · $SALIDA"
 [ "$RC" != 0 ] && ok "T98 …y por eso importa: el aplicador con \\r\\n no corre (apply sale $RC)" || mal "T98 el aplicador con \\r\\n corrió igual (rc 0): el caso no mide lo que dice"
 
@@ -130,6 +132,10 @@ said "$SALIDA" && case "$SALIDA" in *"no pude"*) true ;; *) false ;; esac && ok 
 echo "· la corrección queda a medias"
 if [ "$(id -u)" = 0 ]; then
   echo "  ⏭   — omitido: como root los permisos no frenan a git (no hay cómo dejar la corrección a medias)"
+elif [ -n "${WINDIR:-}" ]; then
+  # en Windows `chmod 555` no frena a git, y el agente corre como administrador: negarlo con la lista de permisos
+  # tampoco frena (no-access.js). La trampa se mide en Mac y Linux, donde el mismo paso falla igual
+  echo "  ⏭   — NO MEDIDO en Windows: los permisos de una carpeta no frenan a git (no hay cómo dejar la corrección a medias)"
 else
   old_clone "$HOOK" README.md
   [ "$(crlf_count)" = 2 ] || mal "la corrección a medias: el laboratorio no quedó con 2 archivos con \\r\\n ($(crlf_count))"
@@ -305,7 +311,7 @@ said "$SALIDA" && step_before_applier && ok "T98 install: lo dice, y el paso que
 # espejo: una instalación en Linux sobre el mismo clon viejo no lo toca
 lab t98-install-linux
 old_clone "$HOOK"
-SALIDA="$(harness install --yes 2>&1)"; RC=$?
+SALIDA="$(TYCON_HARNESS_EOL_PLATFORM=linux harness install --yes 2>&1)"; RC=$?
 [ "$RC" = 0 ] && [ "$(crlf_count)" = 1 ] && ! said "$SALIDA" && ok "T98 espejo: install en Linux no toca los finales de línea" || mal "T98 install en Linux: rc $RC, con \\r\\n $(crlf_count) · $SALIDA"
 
 # ═══ doctor después de normalizar: la copia fija no sale «vieja» por un \r\n ═════════════════════════════════════════
@@ -320,7 +326,8 @@ lab eol-doctor
 FIXED="scripts/setup/harness/bootstrap.js"
 FIXED_COPY="$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js"
 old_clone "$FIXED" scripts/setup/harness.js
-harness install --yes >/dev/null 2>&1 || mal "doctor: install previo falló"
+# la copia fija se toma del clon viejo: el install previo, sin el paso (en Windows, sin fijar la plataforma, normaliza)
+TYCON_HARNESS_EOL_PLATFORM=linux harness install --yes >/dev/null 2>&1 || mal "doctor: install previo falló"
 has_cr "$FIXED_COPY" && ok "doctor: la copia fija se tomó del clon viejo, con \\r\\n" || mal "doctor: la copia fija no quedó con \\r\\n (el caso no mide lo que dice)"
 stale() { case "$1" in *"copia fija de arranque vieja"*) return 0 ;; *) return 1 ;; esac; }
 DOC="$(harness doctor 2>&1)"
