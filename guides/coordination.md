@@ -1617,6 +1617,12 @@ muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado 
 puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
 sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
 
+**Una máquina que ya leía el tablero del sitio no pasa sola al suyo.** Si el sitio contesta que no tiene tablero, que no
+tiene disco o que no tiene centro, puede ser un disco vacío o sin montar: contesta igual que un sitio sin migrar. Cada
+cambio queda en la cola de la máquina, `board.js` lo dice, y sale cuando el sitio vuelve a tener el tablero. El sitio
+dice «sin tablero» sólo con su carpeta del tablero limpia: si queda un rastro (el contador, la historia, la marca de la
+migración o un temporal), dice que lo perdió, y nombra los temporales que no pudo recuperar solo.
+
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
 contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el

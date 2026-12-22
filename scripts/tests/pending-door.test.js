@@ -1281,23 +1281,35 @@ test('T39 Pendientes_ReglaRota_SeDiceCual @T-1541: cuando el tablero rechaza un 
   assert.match(sola.detail, /el tablero no lo cerró: ⛔ otra cosa$/);
 });
 
-test('T40 Pendientes_SitioSinTablero_SeDiceLaCaida @T-1533: una máquina que trabajaba con el tablero del sitio pasa a su tablero local cuando el sitio dice que no tiene tablero, y la respuesta de la puerta lo dice en vez de callarlo', async () => {
-  const { sitio, b, BR, maquinas: [a, otra] } = await sitioConDosMaquinas();
+test('T40 Pendientes_SitioSinTablero_SeDiceLaCaida @T-1533 @T-2087: con el sitio sin tablero, una máquina que leía el tablero del sitio deja la ficha en la cola y lo dice (un disco vacío contesta igual que uno sin migrar); una que nunca lo leyó sigue con su tablero local, y se dice una vez en vez de callarlo', async () => {
+  const { sitio, b, BR, maquinas: [a] } = await sitioConDosMaquinas();
+  const nueva = { stateDir: tmp('maquina-'), home: tmp('casa-'), connector: 'site' };
   try {
     fs.rmSync(b, { recursive: true, force: true });
-    const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-local', title: 'Va al local' }, a);
+    const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-cola', title: 'Va a la cola' }, a);
     assert.strictEqual(r.ok, true, JSON.stringify(r));
-    assert.match(r.aviso || '', /el tablero dejó de ir al sitio \(el sitio no tiene tablero todavía[^)]*\): desde ahora es el de esta máquina/);
-    assert.strictEqual(BR.sharedMode(a.stateDir), false, 'como decidió la historia 8.341: el tablero pasa al local');
-    // la caída se dice una vez: la lectura siguiente ya es la del local
-    const l = await PD.run('pending.list', {}, a);
+    assert.match(JSON.stringify(r), /quedó en la cola de esta máquina/);
+    assert.strictEqual(BR.sharedMode(a.stateDir), true, 'la máquina sigue con el sitio');
+    assert.ok(!fs.existsSync(path.join(a.stateDir, 'coordination', 'tablero.json')), 'no escribe el tablero local');
+    // una máquina con la clave aprobada que nunca leyó el tablero del sitio: su tablero es el local, y se dice
+    const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+    SL.writeLinkState(nueva.stateDir, 'aprobada');
+    await sitio.registrar(SL.ensureKey(nueva.stateDir), { persona: 'maquina-c@acme.example', maquina: 'maquina-c' });
+    const dijo = [];
+    assert.strictEqual(await BR.run(['check', '--state-dir', nueva.stateDir], { site: sitio.base, out: (x) => dijo.push(x), err: (x) => dijo.push(x), pausa: async () => {} }), 0);
+    assert.match(dijo.join('\n'), /el tablero es el local: el sitio no tiene tablero todavía/);
+    const n = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-local', title: 'Va al local' }, nueva);
+    assert.strictEqual(n.ok, true, JSON.stringify(n));
+    assert.strictEqual(BR.sharedMode(nueva.stateDir), false);
+    assert.ok(fs.existsSync(path.join(nueva.stateDir, 'coordination', 'tablero.json')), 'escribe su tablero local');
+    // la caída se dice una vez: check ya la dijo, y la puerta no la repite
+    assert.strictEqual(n.aviso, undefined, JSON.stringify(n.aviso));
+    const l = await PD.run('pending.list', {}, nueva);
     assert.strictEqual(l.aviso, undefined, JSON.stringify(l.aviso));
-    // si la primera lectura que la ve es un cierre que falla, la caída va en su detalle
-    // (la otra máquina todavía no leyó el sitio sin tablero)
-    const c = await PD.run('pending.close', { id: 'T-1', outcome: 'hecho', reason: 'listo' }, otra);
-    assert.strictEqual(c.ok, false);
-    assert.match(c.detail, /el tablero dejó de ir al sitio/);
-  } finally { await sitio.cerrar(); }
+  } finally {
+    await sitio.cerrar();
+    for (const d of [nueva.stateDir, nueva.home]) fs.rmSync(d, { recursive: true, force: true });
+  }
 });
 
 test('T41 Pendientes_FichasParecidas @T-1547: una ficha que dice casi lo mismo con otra clave se avisa al anotarla y la lista related; dos que comparten pocas palabras no', async () => {

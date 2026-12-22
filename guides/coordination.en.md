@@ -1636,6 +1636,13 @@ shows it among what could not be read. What is broken (no connection, a lock in 
 write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
 site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
 
+**A machine that already read the site's board does not switch to its own on its own.** If the site answers that it has
+no board, no disk or no machine center, it may be an empty or unmounted disk: it answers the same as a site not yet
+migrated. Each change stays in the machine's queue, `board.js` says so, and it goes out when the site has its board
+again. The site says "no board" only when its board folder is clean: if a trace is left (the counter, the history, the
+migration mark or a temporary file), it says it lost the board, and names the temporary files it could not recover on
+its own.
+
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
 and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
