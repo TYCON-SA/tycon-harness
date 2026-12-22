@@ -376,6 +376,9 @@ test('T9 ReviewRunner_BinFueraDelPath_CorreDesdeSuLugar_YSiNoEstaDiceLaSalida �
   const lugar = path.join(a.lab, 'ext', `${nombre}-3.2`);
   fs.mkdirSync(lugar, { recursive: true });
   fs.renameSync(path.join(a.lab, 'bin', 'uno'), path.join(lugar, nombre));
+  // en Windows el .exe del falso no se mudó con él: se arma otro en su lugar nuevo y el viejo se borra
+  FAKE_TOOL.removeFakeTool(path.join(a.lab, 'bin', 'uno'));
+  FAKE_TOOL.windowsShim(path.join(lugar, nombre));
   integ.runners.uno.bin = nombre;
   integ.runners.uno.bin_paths = { [process.platform]: [path.join(a.lab, 'ext', `${nombre}-*`, nombre)] };
   fs.writeFileSync(archivo, JSON.stringify(integ));

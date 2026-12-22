@@ -31,8 +31,6 @@ for a in "$@"; do [ "$a" = "policy" ] && [ -n "${AZ_POLICY_FALLA:-}" ] && exit 1
 exit "${AZ_EXIT:-0}"
 AZ
 chmod +x "$TMP/bin/az"
-# Windows: Node no lanza un guion sin extensión; el doble lleva su lanzador .exe (scripts/tests/lib/fake-tool.js)
-node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin/az" || exit 1
 
 export TYCON_PR_ONE_PER_REPO=1   # el freno esta APAGADO por default: el banco lo enciende
 corre(){ # <comando> ; usa AZ_SALIDA y AZ_EXIT del entorno
@@ -372,14 +370,13 @@ rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 HUELLA_OTRO="$(node -e 'console.log(require("crypto").createHash("sha256").update("github.com/acme/otro").digest("hex").slice(0,16))')"
 printf '{"sid":"ses-prio3","origen":"github.com/acme/otro","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
 printf '#!/bin/sh\necho "gh de mentira: sin red" >&2\nexit 1\n' > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
-node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/bin/gh" || exit 1
 rc=$(TYCON_PLATFORM=github AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
   && ok "T22 un pedido abierto con la capa de plataforma queda detrás de la espera" || no "T22 🔴 la capa de plataforma abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
 # sin plataforma elegida, la capa no sabe a qué plataforma va el repo: la prioridad no se mira, y se dice
 # 🔴 Falla con: dar por hecha una plataforma, o seguir callado como si el repo no tuviera prioridad
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
-rm -f "$TMP/bin/gh" "$TMP/bin/gh.exe" "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+rm -f "$TMP/bin/gh" "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
 { [ "$rc" -eq 0 ] && grep -q "no sé de qué plataforma es el repo del pedido: esta vez no miro la prioridad" "$TMP/err.txt"; } \
   && ok "T22 sin plataforma elegida, la capa no mira la prioridad y lo dice" || no "T22 🔴 sin plataforma elegida, frenó o se calló ($rc): $(head -c 200 "$TMP/err.txt")"
 # la capa con la otra plataforma: la clave sale de su conector y da la misma que el pedido por el comando de Azure
