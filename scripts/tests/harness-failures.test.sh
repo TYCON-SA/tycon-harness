@@ -155,7 +155,6 @@ esac
 exit \$rc
 SH
   chmod +x "$d/bin/git"
-  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$d/bin/git" || mal "T3/$et no pude armar el git de mentira"   # en Windows, Node lanza sólo un .exe
   set -m
   ( PATH="$d/bin:$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
   local CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
@@ -212,7 +211,7 @@ if suite_part 1 && corre T2; then
   for p in scripts/setup scripts/lib scripts/hooks scripts/install-tycon-hooks.sh scripts/install-tycon-hooks.ps1 scripts/publishing claude-md-blocks; do
     [ -e "$RAIZ/$p" ] && { rm -rf "${DEV:?}/$p"; cp -R "$RAIZ/$p" "$DEV/$p"; }
   done
-  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"   # el `ln -s` del bash de Git copia
+  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; ln -s "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"
   harness_lab_old_line canonical
   # todo lo que sale a la red o a la máquina, apagado; los bloques del CLAUDE.md, PRENDIDOS (el corte es antes de ellos)
   AISLADO=(env TYCON_NO_CANONICAL_PATH=1 TYCON_NO_AZ_PROJECTS_REFRESH=1
@@ -235,9 +234,8 @@ for ev, groups in (s.get("hooks") or {}).items():
         for h in list(g.get("hooks") or []):
             # uno de los ganchos de scripts/hooks/ (los escribe apply-hooks.js, antes de los bloques); no la línea de
             # arranque, que la escribe otro paso
-            cmd = str(h.get("command", "")).replace(chr(92), "/")   # en Windows puede venir con barras invertidas
-            if gone is None and "/scripts/hooks/" in cmd:
-                g["hooks"].remove(h); gone = os.path.basename(cmd.split("/scripts/hooks/", 1)[1].split('"')[0])
+            if gone is None and "/scripts/hooks/" in str(h.get("command", "")):
+                g["hooks"].remove(h); gone = os.path.basename(str(h.get("command")).split("/scripts/hooks/", 1)[1].split('"')[0])
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
 print(gone or "")
 PY
@@ -259,7 +257,6 @@ fi
 exec "$REAL_PY" "\$@"
 SH
   chmod +x "$BASE/t2/bin/python3"
-  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t2/bin/python3" || mal "T2 no pude armar el python3 de mentira"
   set -m
   ( PATH="$BASE/t2/bin:$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
   CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
@@ -634,7 +631,7 @@ p = sys.argv[1]; s = json.load(open(p, encoding="utf-8"))
 s.setdefault("hooks", {}).setdefault("SessionStart", []).append({"hooks": [{"type": "command", "command": 'node "%s"' % sys.argv[2]}]})
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2) + "\n")
 PY
-    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
+    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || ln -s "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
     t11_antes
     SALIDA="$(harness relocate 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"total: 1 cambio"*) true ;; *) false ;; esac && ok "T11/relocate sale 0 y mudó lo registrado por el nombre viejo" || mal "T11/relocate rc $RC: $(printf '%s' "$SALIDA" | tail -3)"
