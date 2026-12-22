@@ -940,7 +940,8 @@ test('T15 Office_FirmaSinAprobar_ComoHoy @story-8.234 @ac-15: sin aprobación, l
 // la foto real: collect lee el registro y marca las ya aprobadas con el mismo chequeo que owner-next
 const slG = require('../lib/signature-list.js');
 const oaG = require('../lib/owner-approvals.js');
-const MARKER_G = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// va dentro del texto del comando: en Windows, con `/` (lib/shell-path.js)
+const MARKER_G = require('./lib/shell-path.js').shellPath(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const { stateDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 function homeConFirma() {
   const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'office-g-'));
