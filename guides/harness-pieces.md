@@ -214,6 +214,7 @@ En [pieces/metrics.md](pieces/metrics.md):
 - [scripts/metrics/controls-table.js](pieces/metrics.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
 - [scripts/metrics/monthly-report.js](pieces/metrics.md#scriptsmetricsmonthly-reportjs)
 - [scripts/metrics/owner-cost.js](pieces/metrics.md#scriptsmetricsowner-costjs)
+- [scripts/metrics/daily-control-changes.js](pieces/metrics.md#scriptsmetricsdaily-control-changesjs)
 - [scripts/nightly/dashboard/reducer.js](pieces/metrics.md#scriptsnightlydashboardreducerjs)
 - [lib/installed-tree.js](pieces/metrics.md#libinstalled-treejs)
 - [test-gate.sh](pieces/metrics.md#test-gatesh) _(test-gate.sh (AgentSkills) + la ficha «evaluaron el umbral»)_

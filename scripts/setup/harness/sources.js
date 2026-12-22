@@ -63,6 +63,27 @@ const firstLine = (s) => String(s || '').split('\n').map((l) => l.trim()).filter
 const lines = (s) => String(s || '').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean);
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
 
+/**
+ * `slashPath` de la skill del pipeline. En un árbol que no la trae (uno sin la skill, o una versión anterior a la que
+ * `rollback` acaba de volver) sólo da vuelta las barras: el aviso tiene que salir igual.
+ */
+function slashed(p, platform) {
+  const lib = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  const { slashPath } = fs.existsSync(lib) ? require(lib) : {};
+  return slashPath ? slashPath(p, platform) : String(p).split('\\').join('/');
+}
+/**
+ * `git -C <carpeta>`, el comienzo de todo comando de git que el instalador le aconseja a una persona, listo para pegar.
+ * Es el único lugar que lo arma. En Windows la carpeta va con `/`: el bash de Git lee cada `\` sin comillas como un
+ * escape. Lleva comillas sólo si las necesita (un espacio, un paréntesis): dobles, que leen igual bash, cmd y PowerShell,
+ * o simples si trae algo que adentro de las dobles se interpreta.
+ */
+function gitAt(dir, platform = process.platform) {
+  const d = platform === 'win32' ? slashed(dir, platform) : String(dir);
+  if (/^[\p{L}\p{M}\p{N}_@%+=:./~-]+$/u.test(d)) return `git -C ${d}`;
+  return `git -C ${/["$`\\!]/.test(d) ? `'${d.replace(/'/g, "'\\''")}'` : `"${d}"`}`;
+}
+
 // ── git ──────────────────────────────────────────────────────────────────────────────────────────
 
 // sin preguntar NADA: ni la terminal ni el gestor de credenciales, que en Windows abre un login invisible que deja al
@@ -685,7 +706,7 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
   }
   if (tip.status === 'problem') return Object.assign(base, { ok: false, reason: `${src.name}: no pude leer refs/remotes/origin/${src.ref} (${tip.reason}): no se toca nada` });
   if (!to) return Object.assign(base, { ok: false, reason: `${src.name}: no hay origin/${src.ref} traída (fetch primero)` });
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
   if (!src.rewrites) {
     const cur = branch(src.dir, { env });
     const dirty = dirtyTracked(src.dir, env);
@@ -782,7 +803,7 @@ function offInstalledBranch(src, { env = process.env, home = os.homedir(), onlyF
   if (installed.status === 'problem') return unreadable(`refs/heads/${INSTALLED_BRANCH}`, installed.reason, 'si la rama del mecanismo existe');
   const cur = branch(src.dir, { env });
   if (cur === INSTALLED_BRANCH) return null;
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
   if (installed.status === 'ok') {
     return `${src.name} está en la rama ${cur || '(sin rama)'} y no en ${INSTALLED_BRANCH}: no se toca (${g} checkout ${INSTALLED_BRANCH})`;
   }
@@ -845,7 +866,7 @@ function popStash(dir, env) {
 /** Lo que se dice cuando `popStash` no pudo reaplicar en un camino de ERROR: lo local no se perdió, quedó en el stash, y
  *  hay que decirlo con el comando para verlo. Sin esto, esos dos caminos (el merge de `advance` que falló, el reset de
  *  `revert` que falló) dejarían lo del dev en el stash sin aviso. */
-const keptInStash = (dir, pop) => `lo que tenías sin commitear no se pudo reaplicar (${firstLine(pop.err) || `git salió ${pop.status}`}): no se perdió, quedó en git -C ${dir} stash list`;
+const keptInStash = (dir, pop) => `lo que tenías sin commitear no se pudo reaplicar (${firstLine(pop.err) || `git salió ${pop.status}`}): no se perdió, quedó en ${gitAt(dir)} stash list`;
 
 /**
  * Avanza la fuente a lo traído. Ref fija: stash propio + `merge --ff-only` + pop; ref reescrita: `tycon/installed` +
@@ -859,7 +880,7 @@ function advance(src, { env = process.env, home = os.homedir() } = {}) {
   if (!p.ok) return out;
   if (p.upToDate) return Object.assign(out, { ok: true, reason: null, unchanged: true });
   if (!savePrevious(src, p.from, env)) return Object.assign(out, { reason: `${src.name}: no pude guardar previous (${previousRef(src.name)})` });
-  const g = `git -C ${src.dir}`;
+  const g = gitAt(src.dir);
 
   if (src.rewrites) {
     if (branch(src.dir, { env }) !== INSTALLED_BRANCH) {
@@ -957,16 +978,15 @@ function normalizeEol(dir, { env = process.env, platform = process.platform, mod
   if (before === null) return { status: 'failed', files: 0, line: `no pude mirar los finales de línea de ${dir} (git ls-files --eol falló): sigo sin normalizar` };
   if (!before.length) {
     const inHead = emptyIndexWithHead(dir, env);
-    if (inHead) return { status: 'broken', files: 0, line: `el índice de git de ${dir} está vacío y HEAD tiene ${inHead} archivo(s): para git todo figura «borrado» (una normalización anterior que se cortó a mitad), y así no se ven los finales de línea ni se puede actualizar. No toqué nada. Para rearmarlo, sin tocar tus archivos:  git -C "${dir}" reset -q` };
+    if (inHead) return { status: 'broken', files: 0, line: `el índice de git de ${dir} está vacío y HEAD tiene ${inHead} archivo(s): para git todo figura «borrado» (una normalización anterior que se cortó a mitad), y así no se ven los finales de línea ni se puede actualizar. No toqué nada. Para rearmarlo, sin tocar tus archivos:  ${gitAt(dir)} reset -q` };
     return { status: 'clean', files: 0, line: null };
   }
   const n = before.length;
   const what = `${n} archivo(s) de texto con \\r\\n en ${dir} (un clon anterior a .gitattributes; un hook .sh así no corre)`;
-  // la ruta entre comillas: una carpeta con un espacio (lo común en una carpeta de usuario de Windows) rompería el remedio
-  const recipe = `git -C "${dir}" rm --cached -r -q .   y después   git -C "${dir}" reset --hard -q`;
+  const recipe = `${gitAt(dir)} rm --cached -r -q .   y después   ${gitAt(dir)} reset --hard -q`;
   // Cómo comprobarlo. Después de un intento que quedó a medias, `git status` y `git diff` salen LIMPIOS aunque un archivo
   // siga con \r\n (git compara ya convertido): quien compruebe con ellos no ve nada y descarta el aviso.
-  const verify = `Para comprobarlo:  git -C "${dir}" ls-files --eol  — los que digan w/crlf siguen con \\r\\n (git status y git diff NO los muestran)`;
+  const verify = `Para comprobarlo:  ${gitAt(dir)} ls-files --eol  — los que digan w/crlf siguen con \\r\\n (git status y git diff NO los muestran)`;
   const dirty = dirtyTracked(dir, env);
   if (dirty === null) return { status: 'failed', files: n, line: `hay ${what} y no pude mirar si hay cambios sin commitear (git status falló): no toqué nada` };
   if (dirty) return { status: 'dirty', files: n, line: `hay ${what} y el árbol tiene cambios sin commitear: no toqué nada. Guardá o descartá tus cambios y corré: ${recipe}` };
@@ -975,7 +995,7 @@ function normalizeEol(dir, { env = process.env, platform = process.platform, mod
   if (hidden === null) return { status: 'failed', files: n, line: `hay ${what} y no pude mirar si hay archivos con cambios que git status no muestra (git ls-files -v falló): no toqué nada` };
   if (hidden.length) {
     const named = hidden.slice(0, 3).join(', ') + (hidden.length > 3 ? ` y ${hidden.length - 3} más` : '');
-    return { status: 'dirty', files: n, line: `hay ${what}, y ${hidden.length} archivo(s) marcados --assume-unchanged o --skip-worktree (${named}): git status no muestra sus cambios y la normalización podría pisarlos, así que no toqué nada. Quitales la marca (git -C "${dir}" update-index --no-assume-unchanged <archivo>, o --no-skip-worktree), guardá o descartá sus cambios y corré: ${recipe}` };
+    return { status: 'dirty', files: n, line: `hay ${what}, y ${hidden.length} archivo(s) marcados --assume-unchanged o --skip-worktree (${named}): git status no muestra sus cambios y la normalización podría pisarlos, así que no toqué nada. Quitales la marca (${gitAt(dir)} update-index --no-assume-unchanged <archivo>, o --no-skip-worktree), guardá o descartá sus cambios y corré: ${recipe}` };
   }
   // la receta. `read-tree HEAD` rearma el índice de una vez (con el árbol limpio, es el mismo contenido) y deja sus
   // datos de disco en cero: así `checkout-index -f` ya no da esos archivos por al día y los reescribe desde el índice, por
@@ -1025,7 +1045,7 @@ function revert(src, previous, { env = process.env } = {}) {
   const pop = popStash(src.dir, env);
   if (pop.ok) return { ok: true, reason: null, kept: false };
   git(src.dir, ['reset', '-q', '--hard', previous], { env });
-  return { ok: true, kept: true, reason: `${src.name}: lo que tenías sin commitear no se pudo reaplicar sobre ${String(previous).slice(0, 7)}: quedó en git -C ${src.dir} stash list` };
+  return { ok: true, kept: true, reason: `${src.name}: lo que tenías sin commitear no se pudo reaplicar sobre ${String(previous).slice(0, 7)}: quedó en ${gitAt(src.dir)} stash list` };
 }
 
 module.exports = {
@@ -1034,5 +1054,5 @@ module.exports = {
   fetch, check, plan, advance, revert, budgetOf, secondsText, originMismatch, isNetworkError,
   remoteIdentity, webBase, publicRemotes, isPublicRemote, channelRef, versionAt, assess, offInstalledBranch, untrackedInTheWay,
   collidingPaths, ownCommits, defaultBranch, refState, commitState, ancestor, ancestorState,
-  crlfOnDisk, normalizeEol, gitEnv,
+  crlfOnDisk, normalizeEol, gitEnv, gitAt,
 };

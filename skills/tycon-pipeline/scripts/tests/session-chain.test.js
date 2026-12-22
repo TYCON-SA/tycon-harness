@@ -41,6 +41,7 @@ const MARKER = path.join(SCRIPTS, 'marker.js');
 const ronda = require(path.join(SCRIPTS, 'lib', 'advisor-round.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { samePath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // la carpeta del estado en una HOME de laboratorio sin `.tycon/`
@@ -181,7 +182,9 @@ test('T5 TomaDelCaminoCorto_SinOtraFirma (T-880, @story-10.34)', () => {
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880-a.json')), 'la sesión vieja queda sin el camino corto');
   const nuevo = JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880-b.json'), 'utf8'));
   assert.strictEqual(nuevo.adoptedFrom, 's-880-a');
-  assert.deepStrictEqual(nuevo.allowedFiles, C.carril.allowedFiles);
+  // en Windows la toma lleva la ruta del bash de Git (/r/…) a la de Windows (R:\…): es la misma ruta
+  assert.strictEqual(nuevo.allowedFiles.length, C.carril.allowedFiles.length);
+  nuevo.allowedFiles.forEach((p, i) => assert.ok(samePath(p, C.carril.allowedFiles[i]), `${p} ≠ ${C.carril.allowedFiles[i]}`));
   // la firma del dueño era para la sesión vieja y sigue valiendo para la que tomó
   assert.ok(io.adhocFirmado(C.estado, 's-880-b', nuevo), 'la firma del carril tomado vale');
   // la firma no se transfiere a un carril que no dice de quién viene
