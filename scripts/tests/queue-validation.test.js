@@ -18,6 +18,8 @@ const assert = require('node:assert');
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: cada herramienta de juguete lleva su .exe al lado (fuera de Windows no hace nada)
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const SCRIPT = path.resolve(__dirname, '..', 'ci', 'queue-validation.js');
 const { fromOrigin } = require(SCRIPT);
@@ -219,6 +221,7 @@ function githubClone(prs) {
   fs.writeFileSync(gh, prs === null
     ? '#!/bin/sh\necho "gh: sin sesión" >&2\nexit 1\n'
     : `#!/bin/sh\necho "$*" >> "${dir}/gh-calls.txt"\necho '${JSON.stringify(prs)}'\n`, { mode: 0o755 });
+  windowsShim(gh);
   return { dir, clone: path.join(dir, 'clone'), gh };
 }
 
@@ -421,6 +424,7 @@ test('T10 QueueValidation_OriginThatCouldNotBeRead_IsNotAMissingOrigin', async (
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-git-'));
     labs.push(dir);
     fs.writeFileSync(path.join(dir, 'git'), '#!/bin/sh\necho "fatal: detected dubious ownership in repository" >&2\nexit 128\n', { mode: 0o755 });
+    windowsShim(path.join(dir, 'git'));
     let r = await run(az.url, [], { PATH: `${dir}${path.delimiter}${process.env.PATH}` });
     assert.strictEqual(r.code, 2, r.err);
     assert.match(r.err, /no pude leer el origin/);

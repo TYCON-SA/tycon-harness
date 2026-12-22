@@ -52,7 +52,8 @@ function laboratorio({ sid = 's-cs', criticos = [{ rule_id: REGLA, file: ARCHIVO
 }
 
 const sh = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
-const comando = (rule = REGLA, file = ARCHIVO, reason = MOTIVO, extra = '') => `node ${MARKER} waive-critical --rule ${rule} --file ${sh(file)} --reason ${sh(reason)}${extra}`;
+// la ruta de marker.js entre comillas, como en un comando de verdad: sin ellas, en Windows bash se come cada «\»
+const comando = (rule = REGLA, file = ARCHIVO, reason = MOTIVO, extra = '') => `node ${sh(MARKER)} waive-critical --rule ${rule} --file ${sh(file)} --reason ${sh(reason)}${extra}`;
 
 /**
  * La puerta Bash del portón de carril, como la corre Claude Code antes de un comando. Corre desde una copia propia del
@@ -223,7 +224,7 @@ test('CriticalShown_8_94_ComandoConVariable_LoMuestra @story-8.94 @ac-1', () => 
   }
   // y por la puerta de verdad: el comando con la variable muestra el crítico
   const lab = laboratorio({ sid: 's-cs-var' });
-  const p = puertaBash(lab, `M=${MARKER}; node "$M" waive-critical --rule ${REGLA} --file ${sh(ARCHIVO)} --reason ${sh(MOTIVO)}`);
+  const p = puertaBash(lab, `M=${sh(MARKER)}; node "$M" waive-critical --rule ${REGLA} --file ${sh(ARCHIVO)} --reason ${sh(MOTIVO)}`);
   assert.equal(p.status, 0, p.stderr);
   assert.match(JSON.parse(p.stdout).systemMessage, /TEST-C1/);
   assert.equal(muestras(lab).length, 1);
@@ -302,7 +303,7 @@ test('CriticalShown_OtrosAbiertos_SinLosArreglados @T-1767 — un crítico «fix
 test('CriticalShown_8_94_CasoReal273 @story-8.94 @ac-1 @ac-2', () => {
   const lab = laboratorio({ sid: 's-cs-273', criticos: CRITICOS_273 });
   // el agente pide la muestra con el ejecutable en una variable: el arnés muestra los dos, con el código largo entero
-  const p = puertaBash(lab, `M=${MARKER}; node "$M" waive-critical --rule ${REGLA} --file ${sh(ARCHIVO)} --reason ${sh(MOTIVO)}`);
+  const p = puertaBash(lab, `M=${sh(MARKER)}; node "$M" waive-critical --rule ${REGLA} --file ${sh(ARCHIVO)} --reason ${sh(MOTIVO)}`);
   assert.equal(p.status, 0, p.stderr);
   const aviso = JSON.parse(p.stdout).systemMessage;
   assert.ok(aviso.includes(REGLA) && aviso.includes(LARGO), aviso);

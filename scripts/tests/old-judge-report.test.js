@@ -26,6 +26,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta de Windows en un comando de bash va con `/`: tar lee `C:\…` como otra máquina
+const { sh } = require('./lib/shell-path.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APPLY = path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js');
@@ -73,7 +75,7 @@ function oldTree(t, ref = OLD_REF, version = 'v2026.10.20.52') {
   if (has.status !== 0) { t.skip(`NO MEDIDO: el commit ${ref} (${version}) no está en la historia de este clon`); return null; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-judge-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const tar = spawnSync('bash', ['-c', `git -C "${ROOT}" archive ${ref} scripts | tar -x -C "${dir}"`], { encoding: 'utf8' });
+  const tar = spawnSync('bash', ['-c', sh`git -C "${ROOT}" archive ${ref} scripts | tar -x -C "${dir}"`], { encoding: 'utf8' });
   assert.strictEqual(tar.status, 0, tar.stderr);
   return dir;
 }

@@ -132,9 +132,14 @@ test('T20 · --staged también ve un archivo que pasa a ser enlace (T), y mira t
 
 test('T20 · nombres que Windows no escribe, dos rutas que sólo difieren en mayúsculas, y atributos que cambian bytes frenan; un # en el medio del patrón no es comentario', () => {
   const r = toyRepo();
-  fs.writeFileSync(path.join(r.dir, 'scripts', 'lib', 'con:dos.js'), 'module.exports = 4;\n');
   fs.writeFileSync(path.join(r.dir, '.gitattributes'), '*.sh eol=crlf\n*.js ident\n# scripts/** export-ignore\nscripts/#raro.js export-ignore\n*.md filter=lfs\n');
-  git(r.dir, ['add', '-A', '--', '.gitattributes', 'scripts/lib/con:dos.js']);
+  git(r.dir, ['add', '-A', '--', '.gitattributes']);
+  // con:dos.js va directo al índice, como llegaría desde un commit hecho en Mac o Linux: en Windows ese nombre no se
+  // puede escribir en el disco (NTFS lo toma como un flujo alterno de «con» y git no lo ve), y git para Windows lo
+  // rechaza en el índice salvo con core.protectNTFS apagado, sólo para esta llamada
+  const blobConDos = git(r.dir, ['hash-object', '-w', '--stdin'], { input: 'module.exports = 4;\n' }).stdout.trim();
+  const conDos = git(r.dir, ['-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', `100644,${blobConDos},scripts/lib/con:dos.js`]);
+  assert.strictEqual(conDos.status, 0, `con:dos.js no entró al índice: ${conDos.stderr}`);
   // A.js junto a a.js: en un disco que no distingue mayúsculas (este Mac) una pisa a la otra, así que va directo al
   // índice, como llegaría desde un commit hecho en Linux. («.git» como segmento lo rechaza git mismo: no hace falta probarlo)
   const blob = git(r.dir, ['hash-object', '-w', '--stdin'], { input: 'module.exports = 3;\n' }).stdout.trim();

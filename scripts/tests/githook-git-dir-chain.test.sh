@@ -12,6 +12,7 @@
 # publicación (dice si corrió y cuándo).
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$RAIZ/scripts/tests/lib/native-path.sh"
 PRE="$RAIZ/scripts/hooks/git-pre-commit-global.sh"
 POST="$RAIZ/scripts/hooks/git-post-commit-global.sh"
 PUSH="$RAIZ/scripts/hooks/git-pre-push-global.sh"
@@ -113,9 +114,11 @@ FRENO1="$(veces "$T" freno)"
 con_cadena "$T" "$T/repo" push -q origin main; RC2=$?
 REMOTA2="$(g -C "$T/remoto.git" rev-parse main)"
 ORDEN="$(tr '\n' ' ' < "$T/log")"
+# la dirección que recibió el gancho: en Windows, git la guarda ya traducida (`C:/…`) y acá es `/tmp/…`
+DIRECCION="$(sed -n 's/^args:origin|//p' "$T/log.detalle" 2>/dev/null | head -n 1)"
 if [ "$RC1" -ne 0 ] && [ "$REMOTA1" != "$PUNTA" ] && [ "$FRENO1" = 0 ]; then T4A=1; else T4A=0; fi
 if [ "$T4A" = 1 ] && [ "$RC2" -eq 0 ] && [ "$REMOTA2" = "$PUNTA" ] && [ "$ORDEN" = "prepush prepush freno " ] \
-   && grep -q "^args:origin|$T/remoto.git\$" "$T/log.detalle" && grep -q "^in:refs/heads/main $PUNTA refs/heads/main " "$T/log.detalle"; then
+   && [ -n "$DIRECCION" ] && [ "$(native_path "$DIRECCION")" = "$(native_path "$T/remoto.git")" ] && grep -q "^in:refs/heads/main $PUNTA refs/heads/main " "$T/log.detalle"; then
   ok "T4 PrePush_GitDirHook_ArgumentosEntradaYVeredicto: su rechazo frena; si acepta, sale y el freno corre después"
 else mal "T4 rechazo rc=$RC1 (freno $FRENO1) · acepta rc=$RC2 · remota=$REMOTA2 punta=$PUNTA · orden «${ORDEN}»"; cat "$T/log.detalle" 2>/dev/null | head -4; fi
 

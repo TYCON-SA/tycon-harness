@@ -527,8 +527,9 @@ test('NewNames_CouldNotLook_Blocks', () => {
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\necho "git de mentira" >&2\nexit 1\n');
   fs.chmodSync(path.join(bin, 'git'), 0o755);
+  require('./lib/fake-tool.js').windowsShim(path.join(bin, 'git')); // en Windows, el PATH busca git.exe
   stage(l.arnes, name);
-  const r = brake(l, { env: { PATH: `${bin}:${process.env.PATH}` } });
+  const r = brake(l, { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
   assert.strictEqual(r.code, 2, r.out);
   assert.match(r.out, /no pude mirar/);
 });

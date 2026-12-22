@@ -50,7 +50,10 @@ node -e 'for (const h of require(process.argv[1]).hooks) if (!h.spec.startsWith(
 done
 # CLAUDE_CODE_PLUGIN_DIRS fuera: la pone el instalador en cada máquina con el arnés y, heredada, la
 # instalación de prueba anotaría la carpeta de mods DE VERDAD de quien corre la suite.
-ISOLATED=(env -u CLAUDE_CODE_PLUGIN_DIRS TYCON_CODEX=0 TYCON_BENCH_DAILY=0 TYCON_STAGE_METRICS=0 CODEX_HOME="$T/codex-home")
+# Sin skills de terceros y con el reporte de paridad en su carpeta: el instalador no escribe en skills/ ni en
+# scripts/controls-bench/.bench/ del árbol, que las suites que corren a la vez leen.
+ISOLATED=(env -u CLAUDE_CODE_PLUGIN_DIRS TYCON_CODEX=0 TYCON_BENCH_DAILY=0 TYCON_STAGE_METRICS=0 CODEX_HOME="$T/codex-home"
+  TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="$T/bench")
 run() { TYCON_SETTINGS_PATH="$1" "${ISOLATED[@]}" bash "$INST" "${@:2}"; }   # <settings> [args] → el instalador; exit code real
 
 # Los hooks que miran comandos, en su evento (los de agent-skills por su ruta dentro de skills/).
@@ -70,7 +73,8 @@ const s = JSON.parse(fs.readFileSync(file, 'utf8'));
 const out = [];
 const rows = [];   // { event, matcher, cmd }
 for (const [event, bucket] of Object.entries(s.hooks || {})) for (const e of bucket) for (const h of e.hooks || []) {
-  const cmd = String(h.command || '');
+  // en Windows el instalador escribe las rutas con «\»: se comparan con «/», como las compara el instalador
+  const cmd = String(h.command || '').replace(/\\/g, '/');
   // la entrada única de los frenos de consola (historia 10.27): cada freno va adentro, con su matcher, y cuenta como
   // un registro suyo
   if (/\/pre-bash\.js"/.test(cmd)) { for (const m of cmd.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) rows.push({ event, matcher: norm(m[2]), cmd: `node "${m[1]}"` }); continue; }
@@ -110,7 +114,7 @@ make_old() {
     delete s.hooks.PostToolUseFailure;
     // antes no había entrada única de los frenos de consola (historia 10.27): cada freno iba suelto, con su matcher
     for (const e of s.hooks.PreToolUse || []) {
-      const group = (e.hooks || []).find((h) => /\/pre-bash\.js"/.test(h.command));
+      const group = (e.hooks || []).find((h) => /[\\/]pre-bash\.js"/.test(h.command));
       if (!group) continue;
       e.hooks = e.hooks.filter((h) => h !== group);
       for (const m of group.command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
@@ -155,7 +159,9 @@ G="$(grep -c 'lo corre la entrada única' "$T/2.out")"
   || bad "2. el reporte nombra $G freno(s) que pasan a la entrada única (esperaba al menos 7) · $(grep -m1 'pre-bash.js' "$T/2.out")"
 # el guion migrado es el mismo archivo de antes, ahora dentro de la entrada única
 SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks){const m=/"([^"]*safety-guard-pre\.sh)"$/.exec(h.command);if(m)console.log(m[1])}' "$T/old.before.json")"
-[ -n "$SG" ] && grep -qF -- "--member \\\"$SG\\\"" "$T/old.json" && ok "2. el guion migrado es el mismo archivo, dentro de la entrada única" \
+# (se compara en el JSON leído: en el archivo, una ruta de Windows lleva cada «\» doble)
+[ -n "$SG" ] && node -e 'const [f, sg] = process.argv.slice(1); const s = JSON.parse(require("fs").readFileSync(f, "utf8"));
+  process.exit(s.hooks.PreToolUse.some((e) => (e.hooks || []).some((h) => String(h.command).includes(`--member "${sg}"`))) ? 0 : 1)' "$T/old.json" "$SG" && ok "2. el guion migrado es el mismo archivo, dentro de la entrada única" \
   || bad "2. safety-guard no quedó en la entrada única con su ruta de antes ($SG)"
 
 # 3) idempotente
@@ -188,12 +194,15 @@ run "$T/check.json" --check > "$T/5.out" 2>&1; RC=$?
 # 6) la de antes, reinstalada llamando al instalador por OTRA ruta al mismo clon (un enlace):
 #    si la migración reconociera el guion sólo por el texto de su ruta, con el enlace dejaría el viejo Y el nuevo (en Bash,
 #    cada freno dos veces; engram-pre-commit, dos `engram sync` a la vez). «Ya está» lo decide names_file.
-ln -s "$ROOT" "$T/link"
+#    El enlace lo crea node como unión de carpetas: en Windows, el `ln -s` del bash de Git copia la carpeta.
+node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.platform === "win32" ? "junction" : "dir")' "$ROOT" "$T/link"
 cp "$T/old.before.json" "$T/via-link.json"
 TYCON_SETTINGS_PATH="$T/via-link.json" "${ISOLATED[@]}" bash "$T/link/scripts/install-tycon-hooks.sh" > "$T/6.out" 2>&1; RC=$?
 R="$(node "$T/check.js" "$T/via-link.json" foreign)"; CK=$?
 [ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && ok "6. la de antes reinstalada por un enlace al clon: una entrada por guion, con el matcher nuevo" \
   || bad "6. la de antes reinstalada por un enlace al clon (rc $RC): $R"
+# el enlace apunta al clon: se quita solo (sin recorrerlo) antes de que el rm -rf del final pase por ahí
+node -e 'require("fs").unlinkSync(process.argv[1])' "$T/link" || bad "6. no pude quitar el enlace al clon"
 
 # 7) el matcher escrito con coma («Bash, PowerShell»: la documentación de hooks acepta las dos formas) es el mismo:
 #    no se agrega otro registro

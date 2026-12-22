@@ -246,6 +246,7 @@ function mktempDeMac(dir) {
  * también se borran las que difieren sólo en mayúsculas (`Temp`, `tmp`): una copia del ambiente las trae así, y la
  * que queda gana al leerlas. En Mac, además, el `mktemp` que mira TMPDIR va primero en el PATH. La caché de compilación
  * de Node va apagada: `npm` la prende y la deja en la carpeta temporal, cientos de archivos que no son de la suite.
+ * En Windows, además, cada Node de la suite carga la pieza que hace que USERPROFILE siga a HOME (`seguirLaCasa`).
  */
 function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
@@ -255,7 +256,50 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   out.NODE_DISABLE_COMPILE_CACHE = '1';
   const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
   if (bin) out.PATH = [bin, ...String(out.PATH || '').split(':').filter((d) => d && d !== bin)].join(':');
+  if (plataforma === 'win32') seguirLaCasa(out, dir);
   return out;
+}
+
+// Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
+const registroDeCasas = (dir) => `${dir}.home-follow.jsonl`;
+/**
+ * Le suma a `env` la carga de suite-home-follow.js: en Windows, Node lee la carpeta personal de USERPROFILE, y una prueba
+ * que cambia sólo HOME leería y escribiría en la de quien corre. Una casa armada adentro de una suite no la carga dos
+ * veces y anota en el registro de afuera, el que el corredor muestra. Sin la pieza al lado, o sin la regla de rutas que
+ * ella carga (una copia de este archivo sola), no se pide: con un `--require` que no carga, ningún Node arranca.
+ */
+function seguirLaCasa(env, dir) {
+  const pieza = path.join(__dirname, 'suite-home-follow.js');
+  const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
+  if (!fs.existsSync(pieza) || !fs.existsSync(reglaDeRutas)) return;
+  // adentro de las comillas de NODE_OPTIONS, la barra invertida es un escape: la ruta va con `/`
+  const pedido = `--require "${require(reglaDeRutas).slashPath(pieza)}"`;
+  const previas = String(env.NODE_OPTIONS || '').trim();
+  if (!previas.includes(pedido)) env.NODE_OPTIONS = `${previas} ${pedido}`.trim();
+  env.SUITE_HOME_SEEN = env.HOME || '';
+  env.SUITE_PROFILE_SEEN = env.USERPROFILE || '';
+  if (!env.SUITE_HOME_LOG) env.SUITE_HOME_LOG = registroDeCasas(dir);
+}
+
+/**
+ * Los programas de la suite de `dir` que recibieron HOME cambiada sin USERPROFILE, un renglón por programa, o `[]`. Los
+ * que nombra dependen de `seguirLaCasa`: ésa es la lista de lo que hay que arreglar en su lugar. Todos empiezan con
+ * `HOME-SIN-USERPROFILE`, para sacarlos del registro de la CI con una sola búsqueda.
+ */
+function casasSeguidas(dir, ruta) {
+  let texto;
+  try { texto = fs.readFileSync(registroDeCasas(dir), 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' ? [] : [`HOME-SIN-USERPROFILE ${ruta} · no pude leer lo anotado (${e.code || e.message})`];
+  }
+  const programas = new Map();
+  for (const renglon of texto.split('\n').filter(Boolean)) {
+    let nota;
+    // dos programas que anotan a la vez pueden dejar un renglón partido: cuenta como uno sin nombre
+    try { nota = JSON.parse(renglon); } catch { nota = { program: '(renglón ilegible)', from: '?', to: '?' }; }
+    const visto = programas.get(nota.program);
+    if (visto) visto.veces += 1; else programas.set(nota.program, { ...nota, veces: 1 });
+  }
+  return [...programas.values()].map((n) => `HOME-SIN-USERPROFILE ${ruta} · ${n.program} · ${n.veces} ${n.veces === 1 ? 'vez' : 'veces'} · la primera, de ${n.from} a ${n.to}`);
 }
 
 // La marca de los procesos de una suite es su carpeta temporal: la heredan todos los que la suite lanza, también los de
@@ -472,7 +516,7 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
   procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };

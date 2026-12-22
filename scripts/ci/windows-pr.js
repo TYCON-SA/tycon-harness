@@ -148,18 +148,27 @@ const NOT_ON_WINDOWS = Object.freeze({
   'tests/windows-guided-lab.p1.test.js': GUIDED_LAB_WHY,
   'tests/windows-guided-lab.p2.test.js': GUIDED_LAB_WHY,
 });
+/** El nombre de una suite sin su carpeta, su parte ni su extensión: `a/x.p2.test.js` y `x.test.sh` dan `x`. */
+const suiteStem = (ruta) => path.posix.basename(ruta).replace(/(\.p\d+)?(\.test)?\.(js|sh)$/, '');
 /**
  * De las suites que nombra `text` (rutas separadas por coma o espacio), las de la parte `i`: `{ run }`, o `{ problem }`. Es texto de afuera: vale sólo
- * lo que es, letra por letra, la ruta de una suite portable de suites.json que corre en Windows. Lo demás se muestra escapado.
+ * lo que es, letra por letra, la ruta de una suite portable de suites.json que corre en Windows, como está ahí o desde la
+ * raíz del repo (con su `scripts/` o `skills/` adelante). Lo demás se muestra escapado, con las rutas que se le parecen.
  */
 function namedSuites(text, i) {
-  const names = [...new Set(String(text || '').split(/[\s,]+/).filter(Boolean))];
-  if (!names.length) return { problem: 'no nombraste ninguna suite: van rutas de scripts/tests/suites.json, separadas por coma' };
-  if (names.length > NAMED_MAX) return { problem: `nombraste ${names.length} suites y el tope es ${NAMED_MAX}: para más, corré la noche entera` };
+  const typed = [...new Set(String(text || '').split(/[\s,]+/).filter(Boolean))];
+  if (!typed.length) return { problem: 'no nombraste ninguna suite: van rutas de scripts/tests/suites.json, separadas por coma' };
+  if (typed.length > NAMED_MAX) return { problem: `nombraste ${typed.length} suites y el tope es ${NAMED_MAX}: para más, corré la noche entera` };
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
-  const portable = new Set([...(cfg.diarias || []), ...(cfg.semanales || [])]
-    .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0).map((e) => e.ruta));
-  const shown = (x) => JSON.stringify(x.slice(0, 80)).replace(/[^\x20-\x7e]/g, '?');
+  const entries = [...(cfg.diarias || []), ...(cfg.semanales || [])]
+    .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0);
+  const portable = new Set(entries.map((e) => e.ruta));
+  const fromRoot = new Map(entries.map((e) => [`${e.raiz === 'arnes' ? 'scripts' : 'skills'}/${e.ruta}`, e.ruta]));
+  const names = [...new Set(typed.map((x) => fromRoot.get(x) || x))];
+  const shown = (x) => {
+    const near = [...portable].filter((ruta) => suiteStem(ruta) === suiteStem(x) && !Object.prototype.hasOwnProperty.call(NOT_ON_WINDOWS, ruta)).slice(0, 3);
+    return `${JSON.stringify(x.slice(0, 80)).replace(/[^\x20-\x7e]/g, '?')}${near.length ? ` (parecida: ${near.join(', ')})` : ''}`;
+  };
   const unknown = names.filter((x) => !portable.has(x));
   if (unknown.length) return { problem: `no es la ruta de una suite portable de scripts/tests/suites.json: ${unknown.map(shown).join(', ')}` };
   const off = names.filter((x) => Object.prototype.hasOwnProperty.call(NOT_ON_WINDOWS, x));
@@ -1269,8 +1278,11 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
     // la temporal con su nombre largo: en la CI viene corta (RUNNER~1) y git devuelve la larga; el corredor arma ahí sus casas
     try { env.TEMP = env.TMP = fs.realpathSync.native(os.tmpdir()); } catch (e) { /* queda la que trae la máquina */ }
   }
-  // las de los frenos por su ruta, o una parte de todas
-  Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(','), TYCON_PORTABLE_CAP_MS: String(BRAKE_SUITE_CAP_S * 1000) } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
+  // las de una lista por su ruta, o una parte de todas. El tope corto de cada suite es sólo de las de los frenos: las
+  // nombradas a mano llevan el de la noche (el de fábrica del corredor), o una que de noche termina saldría cortada
+  const named = NAMED_SCENARIOS.includes(report.scenario);
+  Object.assign(env, only ? { TYCON_PORTABLE_ONLY: only.join(',') } : { TYCON_PORTABLE_SHARD: `${i}/${n}` });
+  if (only && !named) Object.assign(env, { TYCON_PORTABLE_CAP_MS: String(BRAKE_SUITE_CAP_S * 1000) });
   Object.assign(env, {
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
@@ -1290,7 +1302,7 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
   if (firstRun.measured.length) console.log([`::group::lo que midieron ${firstRun.measured.length} verde(s)`, ...firstRun.measured.flatMap((x) => [x.name, ...x.lines.map((l) => `  ${l}`)]), '::endgroup::'].join('\n'));
   // con este renglón se rehace leftover-tmp-baseline.json: va a la salida del trabajo por lo mismo
   if (o.leftover) console.log(o.leftover);
-  report.suites = { part: `${i}/${n}`, brakes: Boolean(only) && !NAMED_SCENARIOS.includes(report.scenario), wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
+  report.suites = { part: `${i}/${n}`, brakes: Boolean(only) && !named, wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
   if (r.timedOut) {
     // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
     const part = partialSuites(r.stdout);

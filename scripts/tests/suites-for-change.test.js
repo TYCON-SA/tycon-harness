@@ -1318,7 +1318,7 @@ test('Direct_NightlyPipeline_RunsItsOwnSuites — un YAML nocturno o a mano no c
   const dir = depsRepo();
   nightlyRan(dir, { ran: ALL4, complete: true });
   const nocturnos = ['pipelines/azure-pipelines-banco.yml', 'pipelines/azure-pipelines-tablero.yml', 'pipelines/azure-pipelines-windows.yml',
-    'pipelines/azure-pipelines.yml', 'pipelines/operations/team-dashboard.yml', 'pipelines/operations/github/site-update.yml'];
+    'pipelines/azure-pipelines.yml', 'pipelines/azure-pipelines-comportamiento.yml', 'pipelines/operations/team-dashboard.yml', 'pipelines/operations/github/site-update.yml'];
   fs.writeFileSync(path.join(dir, 'scripts', 'tests', 'a.test.js'), `require('../lib/util.js'); const y = [${nocturnos.map((n) => `'${n}'`).join(', ')}];\n`);
   // d recorre la carpeta sin nombrar ningún YAML (arma los nombres por partes): también los prueba, y corre
   fs.writeFileSync(path.join(dir, 'scripts', 'tests', 'd.test.js'), "const e = path.join(ROOT, 'scripts', 'publishing', 'export.js'); const dir = path.join(ROOT, 'pipelines'); const n = ['', '-x'].map((s) => `azure${s}.yml`);\n");

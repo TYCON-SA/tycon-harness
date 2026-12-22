@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+// una ruta de Windows en NODE_OPTIONS va con `/`: node lee la `\` como escape
+const { shellPath } = require('./lib/shell-path.js');
 
 const BOARD_JS = path.join(__dirname, '..', 'tools', 'office', 'board.js');
 const board = require(BOARD_JS);
@@ -1264,7 +1266,7 @@ function cuenta8314(t) {
 }
 function correr8314(c, argv, { cwd = c.b, env = {} } = {}) {
   const e = { ...process.env, HOME: c.casa, USERPROFILE: c.casa, TYCON_HOME: '', TEST_ACCOUNT_HOME: c.casa, TYCON_PROFILE: '0', TYCON_LANE_LLM: '0',
-    CLAUDE_CODE_SESSION_ID: '11111111-2222-3333-4444-555555555555', NODE_OPTIONS: `--require "${c.pre}"`, ...env };
+    CLAUDE_CODE_SESSION_ID: '11111111-2222-3333-4444-555555555555', NODE_OPTIONS: `--require "${shellPath(c.pre)}"`, ...env };
   delete e.NODE_TEST_CONTEXT;
   // la marca de prueba, sólo cuando el caso la pone: corrida por smoke-run.sh la trae el ambiente
   if (!('TYCON_TEST_RUN' in env)) delete e.TYCON_TEST_RUN;
