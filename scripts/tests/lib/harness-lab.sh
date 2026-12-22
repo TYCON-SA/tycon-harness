@@ -532,6 +532,9 @@ harness_lab_public() { # harness_lab_public [<url declarada>]
   local a="$LAB_AUTHOR_TREE" url="${1:-$LAB_REMOTE_TREE}"
   harness_lab_git "$a" pull -q --ff-only origin main >/dev/null 2>&1 || true
   mkdir -p "$a/scripts/setup"
+  # una carpeta va en la forma que lee node: en Windows, `/tmp/…` dentro de un JSON es otra carpeta (D:\tmp\…) y la
+  # copia no se reconoce como pública
+  case "$url" in /*) url="$(native_path "$url")" ;; esac
   printf '{ "remotes": ["%s"] }\n' "$url" > "$a/scripts/setup/public-remotes.json"
   harness_lab_git "$a" add -A >/dev/null
   harness_lab_git "$a" commit -q -m "el remoto público, declarado" >/dev/null
@@ -716,14 +719,32 @@ __harness_lab_tree_digest() {
   find . "$@" -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r shasum -a 256
 }
 
-# un hash de todo el HOME de juguete (contenido y rutas; sin los .git, que cambian solos con un fetch)
-harness_lab_home_hash() {
-  ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune ) | shasum -a 256 | cut -d' ' -f1
+# la lista de todo el HOME de juguete, un renglón por archivo y por enlace (sin los .git, que cambian solos con un fetch)
+harness_lab_home_list() {
+  ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune )
 }
+
+# un hash de todo el HOME de juguete (contenido y rutas)
+harness_lab_home_hash() {
+  harness_lab_home_list | shasum -a 256 | cut -d' ' -f1
+}
+
 
 # la huella de un árbol con un solo shasum: tree_file_sums y tree_list
 # shellcheck source=tree-sums.sh
 source "$HARNESS_LAB_RAIZ/scripts/tests/lib/tree-sums.sh"
+# shellcheck source=native-path.sh
+source "$HARNESS_LAB_RAIZ/scripts/tests/lib/native-path.sh"
+
+# __harness_lab_link_dir <destino> <enlace>  — una carpeta enlazada como en una máquina de verdad. En Windows el `ln -s`
+# del bash de Git copia la carpeta en vez de enlazarla: ahí la crea node, como junction. En Mac y Linux, `ln -s`.
+__harness_lab_link_dir() {
+  if [ -n "${WINDIR:-}" ]; then
+    node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$1" "$2"
+  else
+    ln -s "$1" "$2"
+  fi
+}
 
 # ══ La máquina del equipo en la transición ══════════════════════════════════════════
 # Los dos repos internos (el arnés y agent-skills) se unen en uno, y cada máquina del equipo sigue un tiempo
@@ -890,9 +911,9 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
   harness_lab_git "$LAB_SKILLS" stash push -q -m "lab: trabajo a medias" || return 1
 
   # 5 · los enlaces de una máquina del equipo
-  ln -s "$LAB_TREE" "$LAB_HOME/.claude/tycon-claude-guides" || return 1
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills" || return 1
-  ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents" || return 1
+  __harness_lab_link_dir "$LAB_TREE" "$LAB_HOME/.claude/tycon-claude-guides" || return 1
+  __harness_lab_link_dir "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills" || return 1
+  __harness_lab_link_dir "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents" || return 1
   _harness_lab_machine
 }
 
@@ -906,9 +927,9 @@ harness_lab_single_tree() { # harness_lab_single_tree <dir>
   harness_lab_pull_tree || return 1
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents" || return 1
   rm -rf "$LAB_SKILLS" || return 1
-  ln -s "$LAB_TREE" "$LAB_HOME/.claude/agent-skills" || return 1
-  ln -s "$LAB_TREE/skills" "$LAB_HOME/.claude/skills" || return 1
-  ln -s "$LAB_TREE/agents" "$LAB_HOME/.claude/agents" || return 1
+  __harness_lab_link_dir "$LAB_TREE" "$LAB_HOME/.claude/agent-skills" || return 1
+  __harness_lab_link_dir "$LAB_TREE/skills" "$LAB_HOME/.claude/skills" || return 1
+  __harness_lab_link_dir "$LAB_TREE/agents" "$LAB_HOME/.claude/agents" || return 1
   export LAB_KIND=single
 }
 
