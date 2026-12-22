@@ -37,6 +37,7 @@ unset TYCON_MAILBOX
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/native-path.sh
 . "$RAIZ/scripts/tests/lib/native-path.sh"
+. "$RAIZ/scripts/tests/lib/make-link.sh"   # make_link: los enlaces de una casa copiada (mold_links)
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ON_WINDOWS=1 ;; *) ON_WINDOWS=0 ;; esac
 FIX="$RAIZ/scripts/tests/fixtures/harness-managed-pieces.json"
 EFFECTS="$RAIZ/scripts/setup/install-effects.json"
@@ -184,17 +185,32 @@ launches_wait() { # launches_wait <tarea>… → espera a que estén todas anota
 # applied_full <salida> → en $FULL_APPLIED, una HOME nueva con `install.profile: full` y el aplicador corrido. La primera
 # vez lo corre; las siguientes, la copia de esa primera en la MISMA ruta (los caminos que el aplicador escribe adentro
 # siguen valiendo). Deja RC y la salida de esa corrida, y el ambiente de esa HOME en RUN_ENV.
+# En Windows el arnés enlaza con uniones (junction), y `cp -Rp` del bash de Git no las copia como enlaces: la casa
+# copiada del molde queda con una carpeta común, o con un enlace a otro lado, donde el arnés dejó un enlace, y doctor
+# lo da por roto. mold_links anota los enlaces de la casa antes de copiarla al molde; links_back los rehace con
+# make_link en la casa copiada, como los arma el arnés. En Mac y Linux `cp -Rp` copia el enlace tal cual: no hace nada.
+mold_links() { ( cd "$1" && find . -type l -print | while IFS= read -r l; do printf '%s\t%s\n' "$l" "$(readlink "$l")"; done ) > "$2"; }
+links_back() {
+  [ "$ON_WINDOWS" = 1 ] || return 0
+  local l t p
+  while IFS=$'\t' read -r l t; do
+    p="$1/${l#./}"
+    if [ -L "$p" ]; then rm -f "$p"; else rm -rf "$p"; fi
+    make_link "$t" "$p" || mal "molde: no pude rehacer el enlace ${l} → ${t}"
+  done < "$2"
+}
 FULL_APPLIED="$T/full-applied/home"
 applied_full() {
   mkdir -p "$(dirname "$1")"   # la carpeta del caso, que antes creaba su HOME
   if [ -d "$T/full-applied.molde" ]; then
-    rm -rf "$FULL_APPLIED"; cp -Rp "$T/full-applied.molde" "$FULL_APPLIED"; cp "$T/full-applied.out" "$1"; RC="$FULL_APPLIED_RC"
+    rm -rf "$FULL_APPLIED"; cp -Rp "$T/full-applied.molde" "$FULL_APPLIED"; links_back "$FULL_APPLIED" "$T/full-applied.links"
+    cp "$T/full-applied.out" "$1"; RC="$FULL_APPLIED_RC"
     base "$FULL_APPLIED"; return
   fi
   new_home "$FULL_APPLIED"; machine "$FULL_APPLIED" '{ "install": { "profile": "full" } }'; base "$FULL_APPLIED"; : > "$LANZ"
   applier "$FULL_APPLIED" "$TREE" "$1"; FULL_APPLIED_RC="$RC"
   launches_wait $FULL_LAUNCHED   # lo que lanza esta corrida queda anotado antes de copiarla
-  cp "$1" "$T/full-applied.out"; cp -Rp "$FULL_APPLIED" "$T/full-applied.molde"
+  cp "$1" "$T/full-applied.out"; mold_links "$FULL_APPLIED" "$T/full-applied.links"; cp -Rp "$FULL_APPLIED" "$T/full-applied.molde"
 }
 FULL_TASKS='harness-parity.js|sdlc-stage-metrics.js|tokens-digest.js|collect-findings.js|periodic-exam.js'
 FULL_LAUNCHED='harness-parity.js tokens-digest.js collect-findings.js periodic-exam.js'   # las que full lanza siempre (T32)
@@ -804,12 +820,13 @@ FULL_INSTALLED="$T/full-installed/home"
 installed_full() {
   mkdir -p "$(dirname "$1")"   # la carpeta del caso, que antes creaba su HOME
   if [ -d "$T/full-installed.molde" ]; then
-    rm -rf "$FULL_INSTALLED"; cp -Rp "$T/full-installed.molde" "$FULL_INSTALLED"; cp "$T/full-installed.out" "$1"; RC="$FULL_INSTALLED_RC"
+    rm -rf "$FULL_INSTALLED"; cp -Rp "$T/full-installed.molde" "$FULL_INSTALLED"; links_back "$FULL_INSTALLED" "$T/full-installed.links"
+    cp "$T/full-installed.out" "$1"; RC="$FULL_INSTALLED_RC"
     base "$FULL_INSTALLED"; return
   fi
   new_home "$FULL_INSTALLED"; base "$FULL_INSTALLED"
   harness "$1" install --profile full --yes; FULL_INSTALLED_RC="$RC"
-  cp "$1" "$T/full-installed.out"; cp -Rp "$FULL_INSTALLED" "$T/full-installed.molde"
+  cp "$1" "$T/full-installed.out"; mold_links "$FULL_INSTALLED" "$T/full-installed.links"; cp -Rp "$FULL_INSTALLED" "$T/full-installed.molde"
 }
 state_profile() { python3 -c "
 import json,sys
