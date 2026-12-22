@@ -2422,6 +2422,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1888: huecos del freno de producción en el código de un intérprete (lo que imprime o escribe y corre otro shell, execa, argumentos y listas armados) y el cliente en una variable detrás de winpty o gtimeout.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-interpreter-gaps.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []
