@@ -954,24 +954,39 @@ test('Watch_NoticeNeverArrives_ProbeServesIt @T-1461: sin el aviso del sistema, 
 
 test('Watch_NoticeArrives_ProbeStaysQuiet @T-1461: con el aviso llegado, el repaso no dispara una segunda lectura', async () => {
   const lab = probeLab();
+  // En Windows el reloj de Node puede ir unos milisegundos atrás de la hora que el disco le pone al archivo: un aviso en
+  // ese instante parece anterior al cambio. Se avisa cuando el reloj pasó esa hora, sin soltar el hilo: el repaso no
+  // puede correr entre la escritura y el aviso.
+  const clocks = [];
+  const writeAndNotify = (name) => {
+    const file = path.join(lab.sub, name);
+    fs.writeFileSync(file, '{}');
+    const { ctimeMs, mtimeMs } = fs.lstatSync(file);
+    const stamp = Math.max(ctimeMs, mtimeMs);
+    const ahead = stamp - Date.now();
+    const limit = performance.now() + 1000;
+    while (Date.now() < stamp && performance.now() < limit) { /* espera al reloj */ }
+    clocks.push(`${name}: la hora del archivo menos el reloj era ${ahead.toFixed(1)} ms al escribirlo y ${(stamp - Date.now()).toFixed(1)} ms al avisar`);
+    lab.notices.fire(lab.sub, 'rename', name);
+  };
+  const counted = (n) => {
+    assert.strictEqual(lab.n, n, `${lab.n} lectura(s) y no ${n}; ${clocks.join('; ')}`);
+    assert.strictEqual(lab.stats.rescues || 0, 0, `el repaso hizo una lectura de más; ${clocks.join('; ')}`);
+  };
   try {
     lab.start(40);
-    fs.writeFileSync(path.join(lab.sub, 's1.json'), '{}');
-    lab.notices.fire(lab.sub, 'rename', 's1.json');
+    writeAndNotify('s1.json');
     await until(() => lab.stats.probes >= 4, PLAZO);
-    assert.strictEqual(lab.n, 1);
-    assert.strictEqual(lab.stats.rescues || 0, 0);
+    counted(1);
     // lo que board.js escribe para sí mismo tampoco es novedad para el repaso, ni solo ni pegado a un cambio con aviso:
     // el candado del tablero mueve la fecha de la carpeta después del aviso
-    fs.writeFileSync(path.join(lab.sub, 's2.json'), '{}');
-    lab.notices.fire(lab.sub, 'rename', 's2.json');
+    writeAndNotify('s2.json');
     await sleep(15);
     fs.mkdirSync(path.join(lab.sub, 'tablero.lock'));
     fs.rmdirSync(path.join(lab.sub, 'tablero.lock'));
     const seen = lab.stats.probes;
     await until(() => lab.stats.probes >= seen + 3, PLAZO);
-    assert.strictEqual(lab.n, 2);
-    assert.strictEqual(lab.stats.rescues || 0, 0, 'ninguna lectura de más');
+    counted(2);
     // un nombre que se borra sin aviso sí lo ve el repaso
     fs.rmSync(path.join(lab.sub, 's2.json'));
     assert.ok(await until(() => lab.n === 3, PLAZO), 'el borrado sin aviso llega por el repaso');
