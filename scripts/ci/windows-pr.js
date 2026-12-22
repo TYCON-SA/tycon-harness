@@ -100,7 +100,7 @@ const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-publ
 const NAMED_PARTS = 2;
 const NAMED_SCENARIOS = Object.freeze(Array.from({ length: NAMED_PARTS }, (_, i) => `named-suites-${i + 1}-of-${NAMED_PARTS}`));
 const NAMED_MAX = 40;
-const PARTIAL_NOTE = 'CORRIDA PARCIAL: sólo las suites nombradas. No cuenta como noche en verde, y ninguna versión sale de ella.';
+const PARTIAL_NOTE = 'EJECUCIÓN PARCIAL: sólo las suites nombradas. No cuenta como noche en verde, y ninguna versión sale de ella.';
 const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...BENCH_SCENARIOS, ...SUITE_SCENARIOS, ...NAMED_SCENARIOS]);
 /** ¿Es una parte del banco? `{ i, n }`, o null. */
 function benchPart(scenario) {
