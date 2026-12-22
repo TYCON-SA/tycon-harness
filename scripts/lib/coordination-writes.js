@@ -284,9 +284,10 @@ function herramientaDelFreno() {
 
 /**
  * ¿El dueño aprobó con un click `comando` en `cwd` para `session`? El click lo tiene que haber anotado el mismo proceso de
- * la herramienta que corre el freno. Si sí, consume la aprobación. `{ ok }` o `{ ok: false, motivo, cuadro }`.
+ * la herramienta que corre el freno. Si sí, consume la aprobación; con `gastar: false` la devuelve sin consumirla, para
+ * consumirla cuando el comando entero pase. `{ ok }`, `{ ok, pendiente }` o `{ ok: false, motivo, cuadro }`.
  */
-function aprobadoPorElDueno({ comando, session, casa, cwd, buscar, ahora, herramienta }) {
+function aprobadoPorElDueno({ comando, session, casa, cwd, buscar, ahora, herramienta, gastar = true }) {
   const a = approvals();
   const cuadro = cuadroDelComando(comando, session, cwd);
   if (!cuadro) return { ok: false, motivo: NO_ENTRA, cuadro: null };
@@ -294,8 +295,15 @@ function aprobadoPorElDueno({ comando, session, casa, cwd, buscar, ahora, herram
   if (!h.herramienta) return { ok: false, motivo: h.motivo, cuadro };
   const r = (buscar || a.buscar)({ casa, sesion: session, cuadro, cwd, herramienta: h.herramienta, ...(h.arbol ? { arbol: h.arbol } : {}), ...(ahora ? { ahora } : {}) });
   if (!r.ok) return { ok: false, motivo: r.motivo, cuadro };
+  // sin la aprobación no hay nada que gastar después: no pasa
+  if (!gastar) return r.aprobacion ? { ok: true, pendiente: r.aprobacion, cuadro } : { ok: false, motivo: 'el click no trae su aprobación', cuadro };
   const c = a.consumir(casa, r.aprobacion, { firma: FIRMA, sesion: session });
   return c.ok ? { ok: true } : { ok: false, motivo: c.motivo, cuadro };
+}
+
+/** El click usado queda en el registro, con el archivo, la sesión y la huella del comando. */
+function anotarElClick(dir, session, archivo, comando, cwd) {
+  try { fs.appendFileSync(path.join(dir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'coordinator-repo-write', status: 'ok', sesion: session, archivo, huella: huellaDe(comando, cwd), via: 'click' })}\n`); } catch { /* el click ya se consumió: pasa igual */ }
 }
 
 /** El texto de la negativa: qué no hace, dónde, y qué hacer en cambio. Con `cuadro`, el camino del click del dueño. */
@@ -324,8 +332,11 @@ function refusal(file, session, cuadro = null, motivo = null) {
  * El juicio: `{ block }` si la sesión es la coordinadora y alguno de los archivos cae en un repo; si no, null.
  * `sessionId` es el del evento tal cual: sin él, pasa y lo anota. `files` es la lista, o una función que la da: la
  * consola la calcula sólo si la sesión es la coordinadora.
+ * Con `diferir`, el click no se gasta acá: con uno sin usar devuelve `{ pendiente }`, una función que lo gasta (null, o
+ * `{ block }` si ya no se puede), y la negativa que se destraba con un click lleva `conClick`. Así quien llama puede
+ * juzgar antes el resto del comando: si otra cosa lo frena, el dueño no clickea para nada.
  */
-function judge({ sessionId, files, home, stateDir, installedRoots, env = process.env, comando = null, cwd, casa, buscar, ahora, herramienta } = {}) {
+function judge({ sessionId, files, home, stateDir, installedRoots, env = process.env, comando = null, cwd, casa, buscar, ahora, herramienta, diferir = false } = {}) {
   if (apagado(env) || !files) return null;
   const dir = stateDir || stateDirOf(home);
   const sid = sessionId == null ? '' : String(sessionId);
@@ -341,17 +352,30 @@ function judge({ sessionId, files, home, stateDir, installedRoots, env = process
     if (!comando) return { block: refusal(f, sid) };
     // un comando de la consola: pasa con el click del dueño a ese comando exacto
     let ok;
+    let c = null;
     try {
-      const c = casa || home || require('./real-home.js').casaDeLaCuenta();
-      ok = aprobadoPorElDueno({ comando, session: sid, casa: c, cwd, buscar, ahora, herramienta });
+      c = casa || home || require('./real-home.js').casaDeLaCuenta();
+      ok = aprobadoPorElDueno({ comando, session: sid, casa: c, cwd, buscar, ahora, herramienta, gastar: !diferir });
     } catch (e) {
       ok = { ok: false, motivo: `no pude buscar el click del dueño (${e.message})`, cuadro: (() => { try { return cuadroDelComando(comando, sid, cwd); } catch { return null; } })() };
     }
+    if (ok.ok && ok.pendiente) {
+      const { pendiente, cuadro } = ok;
+      return {
+        pendiente: () => {
+          let g;
+          try { g = approvals().consumir(c, pendiente, { firma: FIRMA, sesion: sid }); } catch (e) { g = { ok: false, motivo: `no pude usar el click del dueño (${e.message})` }; }
+          if (!g.ok) return { block: refusal(f, sid, cuadro, g.motivo) };
+          anotarElClick(dir, sid, f, comando, cwd);
+          return null;
+        },
+      };
+    }
     if (ok.ok) {
-      try { fs.appendFileSync(path.join(dir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'coordinator-repo-write', status: 'ok', sesion: sid, archivo: f, huella: huellaDe(comando, cwd), via: 'click' })}\n`); } catch { /* el click ya se consumió: pasa igual */ }
+      anotarElClick(dir, sid, f, comando, cwd);
       return null;
     }
-    return { block: refusal(f, sid, ok.cuadro, ok.motivo) };
+    return { block: refusal(f, sid, ok.cuadro, ok.motivo), conClick: Boolean(ok.cuadro) };
   }
   return null;
 }
