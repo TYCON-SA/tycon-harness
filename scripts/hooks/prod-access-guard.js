@@ -1907,8 +1907,10 @@ function conPasos(fn) {
     return v;
   } finally { if (afuera) pasosDelCodigo = Infinity; }
 }
-// Un texto entre comillas desde `i` (con prefijo f/r/b/u y comillas triples), o null: { texto, fin }
-function textoDelCodigo(c, i) {
+// Un texto entre comillas desde `i` (con prefijo f/r/b/u y comillas triples), o null: { texto, fin }. Con `decodificar`,
+// los escapes de un carácter por su número (`'\x2dS'`, `'\u002dS'`, `'\055S'`) quedan como el carácter: así los recibe el
+// programa. Se decodifican en el mismo recorrido, para que `'\\x2d'` (la barra escapada) no se lea como un guion (T-1888)
+function textoDelCodigo(c, i, decodificar = false) {
   let k = i;
   while (k < c.length && /[frbuFRBU]/.test(c[k]) && k - i < 2) k++;
   const cruda = /[rR]/.test(c.slice(i, k));
@@ -1928,6 +1930,11 @@ function textoDelCodigo(c, i) {
   for (; j < c.length && !c.startsWith(cierre, j); j++) {
     // en una cadena cruda (`r"C:\Tools\sqlcmd"`) la barra queda; si no, `\\` es una y `\"` la comilla
     if (c[j] === '\\' && j + 1 < c.length) {
+      const num = decodificar && !cruda ? /^(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|([0-7]{1,3}))/.exec(c.slice(j + 1, j + 6)) : null;
+      if (num) {
+        v += String.fromCharCode(parseInt(num[1] || num[2] || num[3], num[3] ? 8 : 16));
+        j += num[0].length; continue;
+      }
       if (cruda || !/[\\\x27\x22\x60]/.test(c[j + 1])) v += '\\';
       v += c[j + 1]; j++; continue;
     }
@@ -1945,13 +1952,62 @@ function listaDelCodigo(c, i) {
   let k = i + 1;
   while (k < c.length && partes.length < 256) {
     while (k < c.length && /[\s,]/.test(c[k])) k++;
-    if (c[k] === cierre) return { texto: partes.join(' '), fin: k + 1 };
+    // un comentario entre los elementos (`# it's …`) se salta hasta el fin del renglón: su apóstrofo abría un
+    // texto que no existe y la lista se leía mal (T-1888)
+    if (esComentarioEnLista(c, k)) { k = finDeRenglon(c, k); continue; }
+    if (c[k] === cierre) {
+      // la lista sumada a otra (`['sqlcmd'] + ['-S', x]`): el programa recibe las dos (T-1888)
+      let m = k + 1;
+      while (m < c.length && /[ \t]/.test(c[m])) m++;
+      if (c[m] === '+') {
+        m++;
+        while (m < c.length && /\s/.test(c[m])) m++;
+        const otra = c[m] === '[' || c[m] === '(' ? listaDelCodigo(c, m) : null;
+        if (otra) return { texto: [...partes, otra.texto].filter(Boolean).join(' '), fin: otra.fin };
+      }
+      return { texto: partes.join(' '), fin: k + 1 };
+    }
+    // la lista desempaquetada adentro de otra (`*['-S', x]` de python, `...['-S', x]` de javascript): sus elementos van
+    // sueltos, como los recibe el programa (T-1888)
+    const desempaca = c[k] === '*' && c[k + 1] !== '*' ? 1 : c.startsWith('...', k) ? 3 : 0;
+    if (desempaca && (c[k + desempaca] === '[' || c[k + desempaca] === '(')) {
+      const adentro = listaDelCodigo(c, k + desempaca);
+      if (adentro) { if (adentro.texto) partes.push(adentro.texto); k = adentro.fin; continue; }
+    }
     const e = elementoDeLista(c, k, cierre);
     if (!e) return null;
-    partes.push(e.texto);
+    partes.push(citarElemento(e.texto));
     k = e.fin;
   }
   return null;
+}
+// Un elemento de una lista, citado como una sola palabra del shell: el programa lo recibe entero, y un `;`, un `#`, un
+// salto de renglón o un blanco adentro (`'\x3b'`, `'a b'`) no parten el comando. Lo que no se sabe (`${DESCONOCIDO}`)
+// queda como una variable entre comillas dobles, que se sigue leyendo como algo que no se sabe (T-1888)
+function citarElemento(e) {
+  const s = String(e);
+  if (/^[\w@%+=:,./-]+$/.test(s)) return s;
+  return `"${s.replace(/[\\"`]/g, '\\$&').replace(/\$(?!\{DESCONOCIDO\}|DESCONOCIDO(?!\w))/g, '\\$')}"`;
+}
+// Un comentario de renglón en `k` adentro de una lista: `# …` (python, ruby, perl). El `//` no: en python, perl, ruby y
+// lua es un operador (`a // b`), y leído como comentario se comía el resto del renglón
+function esComentarioEnLista(c, k) {
+  return c[k] === '#' && /\s/.test(c[k + 1] === undefined ? '\n' : c[k + 1]);
+}
+function finDeRenglon(c, k) {
+  const n = c.indexOf('\n', k);
+  pasosDelCodigo -= (n < 0 ? c.length : n) - k;
+  return n < 0 ? c.length : n + 1;
+}
+// Las marcas `{…}` de un texto con formato: la que trae un texto escrito (`{"S"}` de una f-string) vale ese texto, las
+// demás lo que no se sabe; `{{` y `}}` son la llave misma
+function marcasDeFormato(texto, literales) {
+  return String(texto).replace(/\{\{|\}\}|\{([^{}]*)\}/g, (todo, adentro) => {
+    if (todo === '{{') return '{';
+    if (todo === '}}') return '}';
+    const lit = literales ? /^\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*$/.exec(adentro) : null;
+    return lit ? (lit[1] !== undefined ? lit[1] : lit[2]) : '${DESCONOCIDO}';
+  });
 }
 // Un elemento de una lista desde `k`, hasta la próxima coma o el cierre al mismo nivel, o null: { texto, fin }. El
 // elemento armado por partes es UNA palabra, como la recibe el programa: `'-'+'S'`, `"-" "S"` (dos textos seguidos de
@@ -1961,11 +2017,41 @@ function listaDelCodigo(c, i) {
 function elementoDeLista(c, k, cierre) {
   const pedazos = [];
   const desde = k;
+  let trasSuma = false;
   while (k < c.length && c[k] !== ',' && c[k] !== cierre) {
     if (sinPasos()) return null;
     if (/\s/.test(c[k])) { k++; continue; }
-    const t = textoDelCodigo(c, k);
-    if (t) { pedazos.push(t.texto); k = t.fin; continue; }
+    if (esComentarioEnLista(c, k)) { k = finDeRenglon(c, k); continue; }
+    // los escapes por número (`'\x2dS'`) como el carácter; una f-string (`f'-{"S"}'`) con sus marcas leídas (T-1888)
+    const t = textoDelCodigo(c, k, true);
+    if (t) {
+      const conFormato = /[fF]/.test(c.slice(k, k + 3).replace(/['"`].*$/, ''));
+      pedazos.push(conFormato ? marcasDeFormato(t.texto, true) : t.texto);
+      k = t.fin; trasSuma = false; continue;
+    }
+    // el formato de `str.format` (`'-{}'.format(x)`): cada marca vale lo que no se sabe, y la llamada se salta (T-1888)
+    if (typeof pedazos[pedazos.length - 1] === 'string' && c.startsWith('.format(', k)) {
+      pedazos[pedazos.length - 1] = marcasDeFormato(pedazos[pedazos.length - 1], false);
+      if (pedazos.length === 1 && pedazos[0].startsWith('${DESCONOCIDO}')) pedazos[0] = null;
+      k += '.format'.length;
+      let nivel = 0;
+      for (; k < c.length; k++) {
+        const t2 = nivel > 0 ? textoDelCodigo(c, k) : null;
+        if (t2) { k = t2.fin - 1; continue; }
+        if (c[k] === '(') nivel++;
+        else if (c[k] === ')') { nivel -= 1; if (nivel === 0) { k++; break; } }
+      }
+      continue;
+    }
+    // un paréntesis al empezar o detrás de una suma agrupa (`('-' + 'S')`): vale lo de adentro. Detrás de un nombre es una
+    // llamada, y sigue siendo algo que no se sabe (T-1888)
+    if (c[k] === '(' && (!pedazos.length || trasSuma)) {
+      const g = elementoDeLista(c, k + 1, ')');
+      if (g && c[g.fin] === ')') {
+        pedazos.push(g.texto === '$DESCONOCIDO' ? null : g.texto);
+        k = g.fin + 1; trasSuma = false; continue;
+      }
+    }
     // el formato de python (`'-%s' % x`, `'h,%d' % port`): cada marca del texto vale lo que no se sabe, y lo de la derecha
     // del `%` (un texto, un nombre, una tupla) se salta
     if (typeof pedazos[pedazos.length - 1] === 'string' && c[k] === '%' && c[k + 1] !== '=') {
@@ -1990,8 +2076,10 @@ function elementoDeLista(c, k, cierre) {
     // la suma de textos: `+` (python, node), `..` (lua), `.` (perl, php); un `.nombre` pegado es un método
     if (pedazos.length && (c[k] === '+' || (c[k] === '.' && !/\w/.test(c[k + 1] || '')))) {
       k += c.startsWith('..', k) ? 2 : 1;
+      trasSuma = true;
       continue;
     }
+    trasSuma = false;
     const numero = /^\d+(?![\w.])/.exec(c.slice(k, k + 24));
     if (numero && !pedazos.length) { pedazos.push(numero[0]); k += numero[0].length; continue; }
     // otra cosa: un nombre, una llamada con sus paréntesis, un índice; los textos de adentro se saltan enteros
@@ -2199,6 +2287,11 @@ function comandosDelCodigoSinTope(codigo) {
       if (sinPasos() || vencido()) { out.incompleto = true; return out; }
       if (/[\w$]/.test(c[k - 1] || '') || /[\w$]/.test(c[k + nombre.length] || '')) continue;
       let i = k + nombre.length;
+      // execa 5, el módulo entero: `execa.sync(…)`, `execa.command('…')`, `execa.commandSync('…')`, `execa.node(…)` (T-1888)
+      if (nombre === 'execa') {
+        const metodo = /^\.(?:commandSync|command|sync|node)(?!\w)/.exec(c.slice(i, i + 16));
+        if (metodo) i += metodo[0].length;
+      }
       while (i < c.length && /\s/.test(c[i])) i++;
       const abre = c[i];
       if (CON_PARENTESIS.has(nombre) && abre !== '(' && abre !== '\x22' && abre !== '\x27') continue;
@@ -2227,6 +2320,17 @@ function comandosDelCodigoSinTope(codigo) {
         const valores = valoresDeVariableDelCodigo(c, variable);
         if (valores.incompleto) out.incompleto = true;
         out.push(...valores);
+        // el programa en la variable y sus argumentos en una lista detrás (`os.posix_spawn(p, [p, '-S', …], env)`): la
+        // lista se lee también, como la de `subprocess.run([p, …])` (T-1888)
+        const enTexto = textoDelCodigo(c, i);
+        let m = enTexto ? enTexto.fin : i + variable.length;
+        while (m < c.length && /\s/.test(c[m])) m++;
+        if (c[m] === ',') {
+          m++;
+          while (m < c.length && /\s/.test(c[m])) m++;
+          const trasLaVariable = c[m] === '[' || c[m] === '(' ? listaDelCodigo(c, m) : null;
+          if (trasLaVariable && trasLaVariable.texto.trim()) out.push(trasLaVariable.texto);
+        }
         continue;
       }
       const t = textoDelCodigo(c, i);
@@ -2234,6 +2338,9 @@ function comandosDelCodigoSinTope(codigo) {
       // `execFileSync('sqlcmd', ['-S', …])`: el programa y después su lista; `exec "sqlcmd", "-S", …` de perl: los
       // textos seguidos, separados por comas
       const palabrasJuntas = [t.texto];
+      // con argumentos detrás, cada uno es una palabra del programa: se citan (una lista ya viene citada). Solo, el texto
+      // es el comando entero que corre un shell (`system('sqlcmd -S …')`), y va tal cual (T-1888)
+      const junta = () => (palabrasJuntas.length > 1 ? [citarElemento(palabrasJuntas[0]), ...palabrasJuntas.slice(1)].join(' ') : palabrasJuntas[0]);
       let j = t.fin;
       for (let n = 0; n < 64; n++) {
         let k2 = j;
@@ -2250,14 +2357,28 @@ function comandosDelCodigoSinTope(codigo) {
           // el nombre pudo ligarse a otro valor (un parámetro de función, un `for … of`) que este recorrido no sigue
           const valores = valoresDeVariableDelCodigo(c, variable2);
           if (valores.incompleto) out.incompleto = true;
-          for (const v of valores) out.push(`${palabrasJuntas.join(' ')} ${v}`);
+          for (const v of valores) out.push(`${palabrasJuntas.length > 1 ? junta() : palabrasJuntas[0]} ${v}`);
           break;
         }
+        // entre paréntesis, cada argumento hasta su coma, armado por partes como en una lista (`'-' + 'S'`) (T-1888)
+        // Un argumento que no es un texto (un objeto de opciones, un `nombre=valor`, una función de vuelta) no es una palabra
+        // del programa: ahí termina la lista, como antes
+        if (abre === '(') {
+          if (c[k2] === '{' || /^[A-Za-z_]\w*\s*=(?![=>])/.test(c.slice(k2, k2 + 40))) break;
+          const e = elementoDeLista(c, k2, ')');
+          if (!e || /^\$\{?DESCONOCIDO\}?$/.test(e.texto)) break;
+          palabrasJuntas.push(citarElemento(e.texto));
+          j = e.fin;
+          continue;
+        }
         if (!t2) break;
-        palabrasJuntas.push(t2.texto);
+        palabrasJuntas.push(citarElemento(t2.texto));
         j = t2.fin;
       }
-      out.push(palabrasJuntas.join(' '));
+      out.push(junta());
+      // el primer texto con blancos puede ser el comando entero que corre un shell (`execSync('sqlcmd -S …', algo)`): se
+      // lee también solo, así un argumento de más no lo esconde adentro de una palabra citada
+      if (palabrasJuntas.length > 1 && /\s/.test(palabrasJuntas[0])) out.push(palabrasJuntas[0]);
     }
   }
   const invertidas = textosEntreComillasInvertidas(c);
@@ -2267,6 +2388,65 @@ function comandosDelCodigoSinTope(codigo) {
     out.push(pasado);
   }
   return out;
+}
+
+// Los archivos que escribe el código de un intérprete, con lo que les escribe (T-1888): `open('<ruta>', 'w').write('…')`
+// y `with open(…, 'w') as f:` con su `.write(…)` (python), `Path('<ruta>').write_text('…')`, `writeFileSync('<ruta>',
+// '…')` y compañía (node), `File.write('<ruta>', '…')` (ruby) y `file_put_contents` (php). El texto que no es un texto
+// escrito (una variable, una suma con algo que no se sabe) es null: lo escrito no se ve. Una ruta que no es un texto no
+// se empareja con nada. Lo lee `textosEscondidos`, que cruza cada ruta con lo que el comando corre por un shell
+const ESCRIBEN_ARCHIVO = ['writeFileSync', 'writeFile', 'appendFileSync', 'appendFile', 'File.write', 'IO.write',
+  'file_put_contents'];
+function escriturasDelCodigo(codigo) {
+  return conPasos(() => {
+    const c = String(codigo);
+    const out = [];
+    const saltar = (k) => { while (k < c.length && /\s/.test(c[k])) k++; return k; };
+    // el texto de un argumento desde `k`, armado por partes como en una lista; `undefined` si no hay argumento
+    const argumento = (k, cierre) => {
+      const e = elementoDeLista(c, saltar(k), cierre);
+      if (!e) return { texto: null, fin: k };
+      return { texto: /\$\{?DESCONOCIDO\}?/.test(e.texto) ? null : e.texto, fin: e.fin };
+    };
+    out.incompleto = false;
+    // más escrituras que el tope: las que quedan no se leyeron, y eso se dice (`incompleto`), no se calla
+    const anotar = (e) => { if (out.length >= MAX_TEXTOS_DEL_CODIGO) out.incompleto = true; else out.push(e); };
+    const sigue = () => !out.incompleto && !sinPasos();
+    // la ruta que no es un texto (`open(p, 'w')`, `writeFileSync(f, …)`) queda en null: puede ser cualquier archivo
+    for (const nombre of ESCRIBEN_ARCHIVO) {
+      for (let k = c.indexOf(nombre); k >= 0 && sigue(); k = c.indexOf(nombre, k + 1)) {
+        if (/[\w$]/.test(c[k - 1] || '') || /\w/.test(c[k + nombre.length] || '')) continue;
+        const i = saltar(k + nombre.length);
+        if (c[i] !== '(') continue;
+        const ruta = argumento(i + 1, ')');
+        if (c[ruta.fin] !== ',') { anotar({ ruta: ruta.texto, texto: null }); continue; }
+        anotar({ ruta: ruta.texto, texto: argumento(ruta.fin + 1, ')').texto });
+      }
+    }
+    // python: `open(ruta, 'w')` y el primer `.write(` que sigue; `Path(ruta).write_text(…)`. Un modo que no se lee
+    // (`mode=m`) puede ser de escritura
+    for (let k = c.indexOf('open('); k >= 0 && sigue(); k = c.indexOf('open(', k + 1)) {
+      if (/[\w$]/.test(c[k - 1] || '')) continue;
+      const ruta = argumento(k + 'open('.length, ')');
+      if (c[ruta.fin] !== ',') continue;                                   // sin modo: se lee
+      const modo = argumento(ruta.fin + 1, ')');
+      if (modo.texto !== null && !/[wax+]/.test(modo.texto)) continue;
+      // un solo `.write(` en el código: es lo que se escribe. Con varios (o `.writelines(`) no se sabe cuál va a qué archivo
+      // ni en qué orden: lo escrito no se ve (T-1888)
+      const w = c.indexOf('.write(', modo.fin);
+      const unoSolo = modo.texto !== null && w >= 0 && c.indexOf('.write(', w + 1) < 0 && c.indexOf('.write(') === w && !c.includes('.writelines(');
+      anotar({ ruta: ruta.texto, texto: unoSolo ? argumento(w + '.write('.length, ')').texto : null });
+    }
+    for (let k = c.indexOf('.write_text('); k >= 0 && sigue(); k = c.indexOf('.write_text(', k + 1)) {
+      const texto = argumento(k + '.write_text('.length, ')').texto;
+      const p = c.lastIndexOf('Path(', k);
+      const ruta = p < 0 ? null : argumento(p + 'Path('.length, ')');
+      // la ruta escrita pegada al `.write_text(`, o una que no se sabe (`p.write_text(…)`)
+      const pegada = ruta && ruta.texto && c[ruta.fin] === ')' && saltar(ruta.fin + 1) === k;
+      anotar({ ruta: pegada ? ruta.texto : null, texto });
+    }
+    return out;
+  });
 }
 
 // El cliente de base que nombra una palabra, o null: como lo deja el shell, que se come la barra de escape (`s\qlcmd`
@@ -3024,6 +3204,10 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (!lee2 && !codigo2 && !expect2 && !xargs2) continue;
       const p1 = tkLex.length ? nombreDePrograma(tkLex[0]) : (tk.length ? nombreDePrograma(tk[0]) : '');
       const aEstaMaquina = local && (sudo2 || (t2.length > 0 && ES_SHELL.has(nombreDePrograma(t2[0]))));
+      // lo que imprime el código de un intérprete (`python3 - <<'EOF' … print('…') … EOF | ssh h`, también `> >(sh)`) le
+      // llega a algo que lo corre como comandos: el freno no lee lo que el código imprime, así que no se ve (T-1888). Un
+      // shell de esta máquina ya frenaba por la forma sin leer; ssh y la sustitución de salida no
+      if (lee2 && (INTERPRETES_DE_LA_ENTRADA.has(p1) || Boolean(INTERPRETES[p1]))) opaco = true;
       if (p1 === 'echo' || p1 === 'printf') {
         const texto1 = salidaDeEco(crudas, p1);
         if (xargs2) {
@@ -3135,6 +3319,33 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (typeof aprox === 'string' && !soloExpansiones(aprox)) agregar(aprox, local && porShell, false, false, !porShell);
     }
   };
+  // las rutas que el comando corre por un shell, como las lee el lector común; `/private/tmp` es `/tmp` (T-1888)
+  let rutasPorShell = null;
+  // sin mayúsculas: en macOS y en Windows `/tmp/C.SH` es `/tmp/c.sh` (en Linux, emparejar de más sólo frena de más)
+  // En Windows, con barras `/` y sin la letra de la unidad: `D:\private\tmp\c.sh` y `/tmp/c.sh` se emparejan (de más, sólo
+  // frena de más)
+  const sinPrivada = (r) => pathM.normalize(String(r)).replace(/\\/g, '/').replace(/^[a-z]:(?=\/)/i, '')
+    .replace(/^\/private\/(tmp|var)\//, '/$1/').toLowerCase();
+  // 'exacto': el comando corre esa ruta por un shell; 'dudoso': no se sabe (la ruta escrita no es un texto y algo corre
+  // un guion por un shell, o lo corrido no tiene ruta legible: `bash "$f"`); null: nada la corre
+  let corridoSinRuta = false;
+  const corridoPorShell = (ruta) => {
+    if (rutasPorShell === null) {
+      rutasPorShell = new Set();
+      try {
+        const l = spEntrada.leerComando(String(cmd), { cwd: carpetaDelComando || process.cwd(), home: process.env.HOME || require('os').homedir(), env: {} });
+        for (const c of l.corridos || []) {
+          if (!c.porShell) continue;
+          if (c.ruta) rutasPorShell.add(sinPrivada(c.ruta));
+          else corridoSinRuta = true;
+        }
+      } catch { opaco = true; }
+    }
+    if (ruta === null || ruta === undefined) return rutasPorShell.size || corridoSinRuta ? 'dudoso' : null;
+    const abs = pathM.isAbsolute(String(ruta)) ? String(ruta) : pathM.resolve(carpetaDelComando || process.cwd(), String(ruta));
+    if (rutasPorShell.has(sinPrivada(abs))) return 'exacto';
+    return corridoSinRuta ? 'dudoso' : null;
+  };
   entradas(partes, true);
   loEscritoQueSeCorre(cmd, true);
   porSustitucionDeProceso(cmd, true);
@@ -3189,6 +3400,17 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       const delCodigo = comandosDelCodigo(x.texto);
       if (delCodigo.incompleto) opaco = true;
       for (const pasado of delCodigo) { agregar(pasado, false); const e = out.find((y) => y.texto === pasado); if (e) e.pasado = true; }
+      // el guion que el código escribe y el comando corre después por un shell (`open('/tmp/c.sh', 'w').write('…')` y
+      // `bash /tmp/c.sh`): lo escrito son comandos de esta máquina. Lo escrito que no se ve, opaco (T-1888)
+      const escrituras = escriturasDelCodigo(x.texto);
+      if (escrituras.incompleto) opaco = true;
+      for (const { ruta, texto } of escrituras) {
+        const corrido = corridoPorShell(ruta);
+        if (!corrido) continue;
+        if (corrido === 'dudoso') { opaco = true; continue; }
+        if (typeof texto === 'string' && !soloExpansiones(texto)) agregar(texto, true);
+        else opaco = true;
+      }
       if (!(x.shell || x.ps || x.pasado)) continue;
     }
     if (!(x.shell || x.ps || x.pasado)) continue;
@@ -3259,7 +3481,7 @@ function sinEnvoltorios(palabras) {
       if (!/^-./.test(a)) break;
       i += conArg && conArg.test(a) ? 2 : 1;
     }
-    if (b === 'timeout' && i < t.length) i++;                       // la duración
+    if ((b === 'timeout' || b === 'gtimeout') && i < t.length) i++;  // la duración
     t = t.slice(i);
   }
   return t;
@@ -4385,6 +4607,8 @@ const PREFIJOS_DE_PROGRAMA = {
   sudo: /^-[ugChpDrRtUT]$/, doas: /^-[uC]$/, nice: /^-n$/, env: /^-[uSCP]$/, timeout: /^-[sk]$/, exec: /^-a$/,
   nohup: null, time: null, command: null, builtin: null, noglob: null, nocorrect: null,
   stdbuf: /^-[ioe]$/, caffeinate: /^-[tw]$/, arch: /^-(?:arch|d|e)$/, ionice: /^-[cnp]$/, setsid: null, unbuffer: null,
+  // el `timeout` de GNU con el nombre de Homebrew, y el que conecta la terminal de Git para Windows (T-1888)
+  gtimeout: /^-[sk]$/, winpty: null,
 };
 Object.setPrototypeOf(PREFIJOS_DE_PROGRAMA, null);
 // Los shells: lo que corren con `-c` (sola o junta: `-lc`, `-euo pipefail -c`), un `<(…)` como guion o su entrada
@@ -5202,7 +5426,7 @@ function escrituraProtegida(cmd, payload) {
         if (!/^-./.test(a)) break;
         i += conArg && conArg.test(a) ? 2 : 1;
       }
-      if (b === 'timeout' && i < words.length) i++;                     // la duración
+      if ((b === 'timeout' || b === 'gtimeout') && i < words.length) i++;  // la duración
     }
     return i;
   }
@@ -8935,6 +9159,10 @@ function clienteDeVariable(w, vars, texto = '') {
     const palabras = String(vars[m[1]]).trim().split(/\s+/);
     const n = nombreDeClienteEn(palabras[0] || '');
     if (n && CLIENTES[n]) return { clientes: [n], soloProduccion: false, nombre: m[1], palabras };
+    // el valor entero como una sola palabra: la ruta con espacios (`"/c/Program Files/…/SQLCMD.EXE"`), que `"$S"` corre
+    // entera. Sin comillas el shell la partiría y no correría el cliente: frenar igual es el lado seguro (T-1888)
+    const entero = nombreDeClienteEn(String(vars[m[1]]).trim());
+    if (entero && CLIENTES[entero]) return { clientes: [entero], soloProduccion: false, nombre: m[1], palabras: [String(vars[m[1]]).trim()] };
   }
   const asignados = clientesAsignados(texto, m[1]);
   if (asignados.length) return { clientes: [...asignados], soloProduccion: false, nombre: m[1], palabras: asignados.palabras };
@@ -8962,6 +9190,9 @@ function clientesAsignados(texto, nombre) {
     const programa = buscador ? palabras[palabras.length - 1] : palabras[0];
     const c = programa ? nombreDeClienteEn(programa) : null;
     if (c && FORMAS_DE_SERVIDOR[c]) out.add(c);
+    // entre comillas, el valor entero puede ser una sola ruta con espacios (`S="/c/Program Files/…/SQLCMD.EXE"`) (T-1888)
+    const entero = !c && !buscador && /^["']/.test(m[1]) && palabras.length > 1 ? nombreDeClienteEn(v.trim()) : null;
+    if (entero && FORMAS_DE_SERVIDOR[entero]) { out.add(entero); valores.push([v.trim()]); continue; }
     valores.push(!buscador && /^["']/.test(m[1]) ? palabras : null);
   }
   const lista = [...out];
