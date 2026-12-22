@@ -137,7 +137,8 @@ function maqueta(t, { sensible = false } = {}) {
   L.correr = (sid, args, extra = {}) => {
     const cmd = L.comando(args);
     return spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
-      env: conVentana(ambiente(home, sid, extra), { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: AHORA + 60000 } }) });
+      // el registro y el árbol son de Mac: el guion los juzga con sus reglas también en Windows, donde la ventana no tiene esas vías
+      env: conVentana(ambiente(home, sid, extra), { arbol: { arbol: arbolDelGuion(home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } }) });
   };
   return L;
 }
