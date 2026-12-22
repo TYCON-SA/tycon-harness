@@ -204,11 +204,17 @@ for p in A B C D E; do mkdir -p "$TMP/repo/$p"; echo '<packages />' > "$TMP/repo
 rc=$(corre --type nuget)
 { [ "$rc" -eq 2 ] && grep -q "packages.config: 5 proyecto" "$TMP/out.txt" && grep -q "y 2 más" "$TMP/out.txt"; } \
   && ok "con más de tres rutas el motivo nombra tres y cuenta el resto" || no "recorte salió $rc: $(cat "$TMP/out.txt")"
-if [ "$(id -u)" -ne 0 ]; then
-  rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Cerrada"; : > "$TMP/repo/x.sln"; chmod 000 "$TMP/repo/Cerrada"
-  rc=$(corre --type nuget); chmod 755 "$TMP/repo/Cerrada"
-  { [ "$rc" -eq 2 ] && grep -q "Cerrada (EACCES)" "$TMP/out.txt"; } \
+# La carpeta se cierra con los permisos (no-access.js, que también la niega en Windows; allí el sistema avisa EPERM en
+# vez de EACCES): el recorrido mira el tipo de cada entrada antes de listarla, y una carpeta cambiada por un archivo se
+# saltearía como un archivo cualquiera. Donde los permisos no frenan, la prueba se saltea con ese motivo.
+NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
+if node "$NO_ACCESS" frenan; then
+  rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Cerrada"; : > "$TMP/repo/x.sln"; node "$NO_ACCESS" sin-lectura-por-permiso "$TMP/repo/Cerrada"
+  rc=$(corre --type nuget); node "$NO_ACCESS" devolver "$TMP/repo/Cerrada" 755
+  { [ "$rc" -eq 2 ] && grep -Eq "Cerrada \((EACCES|EPERM)\)" "$TMP/out.txt"; } \
     && ok "una carpeta ilegible sale no medido y la nombra" || no "carpeta ilegible salió $rc: $(cat "$TMP/out.txt")"
+else
+  echo "⏭ auditar-deps: carpeta ilegible: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
 fi
 
 # ── 13. un repo que no existe no se lee como limpio ──────────────────────────────────────────

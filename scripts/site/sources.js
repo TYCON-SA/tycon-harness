@@ -59,6 +59,8 @@ const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 const OPS = require('../lib/operations-config.js');
+// el temporal lleva algo al azar: las réplicas de un contenedor son todas el proceso 1 y comparten la carpeta de datos
+const { writeAtomic: escribirAtomico } = require('../setup/harness/state.js');
 // el sitio lee un buzón de un conector: el perfil se valida con los conectores de buzón de integrations/
 try { require('../lib/integrations.js').giveMailboxConnectors(OPS); } catch (_) { /* sin integraciones, el lector solo */ }
 const people = require('../lib/people.js');
@@ -241,14 +243,6 @@ function nubesDeCloud(log) {
     } catch (e) { log(`el módulo cloud/${f} no carga (${(e && e.name) || 'error'}): lo de esa nube no está disponible`); }
   }
   return out;
-}
-
-function escribirAtomico(archivo, contenido) {
-  fs.mkdirSync(path.dirname(archivo), { recursive: true });
-  // con algo al azar: las réplicas de un contenedor son todas el proceso 1 y comparten la carpeta de datos
-  const tmp = `${archivo}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  fs.writeFileSync(tmp, contenido);
-  fs.renameSync(tmp, archivo);
 }
 
 // ── Lo que el sitio acaba de escribir ────────────────────────────────────────────────────────────────────────────

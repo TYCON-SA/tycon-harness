@@ -60,6 +60,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const SWEEP = require(path.join(ROOT, 'scripts', 'metrics', 'retro-sweep.js'));
 const RC = require(path.join(ROOT, 'scripts', 'lib', 'retro-coverage.js'));
+const { writeAtomic } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 const TEAM = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
 const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 
@@ -444,13 +445,6 @@ async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
   return out;
 }
 
-function escribirAtomico(destino, texto) {
-  fs.mkdirSync(path.dirname(destino), { recursive: true });
-  const tmp = `${destino}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, texto);
-  fs.renameSync(tmp, destino);
-}
-
 /** ¿Le toca? `{ toca, motivo }`. El sello es la hora de la última corrida completa. */
 function leToca(sello, ahora) {
   const t = Date.parse(String(sello || '').trim());
@@ -516,7 +510,7 @@ async function main() {
     informe.estado = estado;
     informe.motivo = motivo;
     informe.motivo_corto = corto;
-    escribirAtomico(path.join(out, INFORME), `${JSON.stringify(informe, null, 2)}\n`);
+    writeAtomic(path.join(out, INFORME), `${JSON.stringify(informe, null, 2)}\n`);
     if (motivo) log(motivo);
     if (RT) {
       const files = [{ path: RT.PATHS.report, mode: 'replace', source: path.join(out, INFORME) }];

@@ -39,6 +39,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const { readEnv } = require('../lib/legacy-names.js');
+const { readJson: leerJson } = require('../setup/harness/state.js');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const SIN_NOTICIAS_DIAS = 2;
@@ -68,11 +69,6 @@ function carpetaPorOmision({ home = os.homedir(), env = process.env } = {}) {
 
 /** Compara dos textos por sus caracteres, igual en toda máquina (sin depender del idioma de la terminal). */
 const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Un JSON de la máquina, o null. */
-function leerJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; }
-}
 
 /**
  * Las líneas de un `frenos.jsonl.gz`: `{ filas, rotas }` o `{ filas: [], problema }`. Lo escribe otra máquina: se

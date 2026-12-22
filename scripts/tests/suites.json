@@ -5775,6 +5775,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/harness-state-json.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la primera historia de la máquina y la oferta de la instalación completa al cerrarla: el lector por evidencia (instalación nueva, sin corridas cerradas, sin historial podado; en la duda, no medido), la oferta una sola vez desde el cierre, el «sí», el «no», sin persona, cierres a la vez bajo un candado y el clon de skills aparte.",
       "raiz": "arnes",
       "ruta": "tests/first-story.test.js",
@@ -6849,6 +6854,12 @@
       "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
       "raiz": "arnes",
       "ruta": "tests/fake-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "épica 11 (Windows): el ayudante que les saca la lectura o la escritura a un archivo o una carpeta en las pruebas (scripts/tests/lib/no-access.js) — chmod en Mac y Linux, la lista de permisos (icacls) en Windows, donde chmod no saca la lectura; frena de verdad desde node y desde el bash, y devolverla la devuelve. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/no-access.test.js",
       "requiere": []
     },
     {
