@@ -2660,3 +2660,39 @@ test('FirmasHeredables_SonDelCatalogo_SinProduccionNiControles @story-10.34 @ac-
   for (const f of ['production-query', 'trust-folder', 'control-change', 'refresh-after-main', 'save']) assert.ok(!oa.FIRMAS_HEREDABLES.includes(f), f);
   assert.ok(!oa.FIRMAS_HEREDABLES.some((f) => f.startsWith('escape:')));
 });
+
+// 10.25 D3: las rutas de los ganchos se comparan con la regla común, sin abrir lo que antes no pasaba
+test('@story-10.25 @ac-26 rutaComparable: sin msys, «\\c\\x» no es una ruta local, y el recurso de otro equipo no es la unidad local', () => {
+  assert.strictEqual(oa.rutaComparable('\\c\\Users\\x\\a.js'), null);
+  assert.strictEqual(oa.rutaComparable('/c/Users/x/a.js'), null);
+  assert.strictEqual(oa.rutaComparable('\\\\otro\\c$\\Users\\x\\a.js'), null);
+  assert.strictEqual(oa.rutaComparable('//otro/c$/Users/x/a.js', { msys: true }), null);
+  // el mismo recurso en otras escrituras que la forma nativa lee como la unidad de acá
+  for (const otra of ['\\\\?\\UNC\\otro\\c$\\Users\\x\\a.js', '//?/UNC/otro/c$/Users/x/a.js', '\\\\otro\\x\\..\\c$\\Users\\x\\a.js',
+    '//otro/./c$/Users/x/a.js', '\\\\.otro\\c$\\Users\\x\\a.js', '\\\\?\\c$\\Users\\x\\a.js', '\\\\.\\c$\\Users\\x\\a.js']) {
+    assert.strictEqual(oa.rutaComparable(otra), null, otra);
+  }
+  // el prefijo largo de una unidad sí es de acá
+  assert.strictEqual(oa.rutaComparable('\\\\?\\C:\\Users\\X\\a.js'), oa.rutaComparable('C:\\Users\\X\\a.js'));
+  // una carpeta de red común sí: una casa puede estar en un servidor
+  assert.ok(oa.rutaComparable('//servidor/casas/dev/a.js'));
+  assert.notStrictEqual(oa.rutaComparable('//servidor/casas/dev/a.js'), oa.rutaComparable('C:/casas/dev/a.js'));
+  // las tres formas de la misma ruta local dan la misma clave (la de Git Bash, sólo con msys)
+  const k = oa.rutaComparable('C:\\Users\\X\\a.js');
+  assert.ok(k);
+  assert.strictEqual(oa.rutaComparable('c:/users/x/a.js'), k);
+  assert.strictEqual(oa.rutaComparable('/c/Users/x/a.js', { msys: true }), k);
+});
+
+test('@story-10.25 @ac-26 ganchoDelArnesSinArchivo: un Node fuera de la carpeta del arnés no pasa por un prefijo parecido', () => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-node-'));
+  try {
+    const hooks = path.join(casa, '.tycon', 'harness', 'scripts', 'hooks');
+    const sinArchivo = path.join(hooks, 'no-esta.js');
+    const bueno = path.join(casa, '.tycon', 'node', 'current', 'bin', 'node');
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${bueno} ${sinArchivo}`, casa), true);
+    // `<casa>//.tycon/nodeOTRO/node`: con la barra repetida, el corte por largo caía dentro de la carpeta del arnés
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${casa}//.tycon/nodeOTRO/node ${sinArchivo}`, casa), false);
+    assert.strictEqual(oa.ganchoDelArnesSinArchivo(`${path.join(casa, '.tycon', 'nodeOTRO', 'node')} ${sinArchivo}`, casa), false);
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
