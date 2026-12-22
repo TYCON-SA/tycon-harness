@@ -4,7 +4,7 @@
  *
  * Cuando un guion escribe en un destino que el lector no termina de leer (`fs.writeFileSync(a.out, …)`), el freno cuenta
  * cada argumento como destino, también la carpeta del arnés que recibe para leerla (`--repo .`). Una carpeta con algo
- * adentro deja de contar sólo si todo esto se lee: el guion es de node o de python; cada llamada es de una lista de
+ * adentro deja de contar sólo si todo esto se lee: el guion es de node; cada llamada es de una lista de
  * funciones conocidas o la define el mismo guion; los otros programas que corre son git sin subcomandos que escriben; y
  * cada destino sin leer es un argumento tal cual. Lo que no se lee frena como siempre.
  */
@@ -41,22 +41,6 @@ const METODOS_JS = new RegExp(`^(?:${[
   'test|toFixed|toISOString|toString|trim|update|userInfo|values|write|writeFileSync',
 ].join('|')})$`);
 const MODULOS_JS = /^(?:node:)?(?:fs|path|os|crypto|child_process)$/;
-const PALABRAS_PY = /^(?:if|elif|while|for|return|not|and|or|in|with|except|lambda|assert|del|yield|is|from|import|as|class|def|raise|await|async|else|print)$/;
-const GLOBALES_PY = new RegExp(`^(?:${[
-  'len|str|int|float|bool|list|dict|set|tuple|frozenset|sorted|reversed|range|enumerate|zip|map|filter|min|max|sum|any',
-  'all|abs|round|repr|isinstance|open|iter|next|format|super|\\w*Error|Exception|Path|PurePath|ArgumentParser|defaultdict',
-  'Counter|OrderedDict|namedtuple|datetime|date|timedelta',
-].join('|')})$`);
-const METODOS_PY = new RegExp(`^(?:${[
-  'add_argument|parse_args|parse_known_args|add_mutually_exclusive_group|add_argument_group|ArgumentParser|listdir|join',
-  'exists|isdir|isfile|basename|dirname|abspath|realpath|expanduser|normpath|splitext|relpath|getcwd|get|load|loads|dump',
-  'dumps|compile|match|search|sub|findall|finditer|fullmatch|group|groups|read|readline|readlines|write|strip|lstrip',
-  'rstrip|split|rsplit|splitlines|startswith|endswith|lower|upper|items|keys|values|append|extend|insert|pop',
-  'update|sort|count|index|format|encode|decode|exit|isoformat|now|today|strftime|strptime|glob|walk|stat|getsize',
-  'getmtime|is_dir|is_file|iterdir|rglob|read_text|read_bytes|resolve|with_suffix|with_name|relative_to|as_posix|hexdigest',
-  'sha256|sha1|md5|most_common|setdefault|time|monotonic|fromisoformat|timestamp|total_seconds',
-].join('|')})$`);
-const MODULOS_PY = /^(?:sys|os|os\.path|json|re|argparse|pathlib|collections|datetime|time|math|itertools|functools|typing|hashlib|glob|string|textwrap|dataclasses|enum|statistics)$/;
 
 // cada carácter de un texto o un comentario queda en blanco, salvo los saltos: las posiciones son las del guion
 const blanco = (s) => s.replace(/[^\n]/g, ' ');
@@ -197,13 +181,10 @@ function ambitoDe(codigo, pos, nombre) {
 }
 
 /** Los nombres que define el guion: sus funciones, sus clases y los métodos de sus clases. */
-function nombresPropios(codigo, python) {
-  const re = python
-    ? /\b(?:def|class)[ \t]+([A-Za-z_]\w*)/g
-    : /\bfunction\*?[ \t]*([A-Za-z_$][\w$]*)|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[A-Za-z_$][\w$]*[ \t]*=>)|^[ \t]*(?:async[ \t]+|static[ \t]+)*([A-Za-z_$][\w$]*)[ \t]*\([^()]*\)[ \t]*\{|\bclass[ \t]+([A-Za-z_$][\w$]*)/gm;
+function nombresPropios(codigo) {
+  const re = /\bfunction\*?[ \t]*([A-Za-z_$][\w$]*)|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]*)?(?:function\b|\([^()]*\)[ \t]*=>|[A-Za-z_$][\w$]*[ \t]*=>)|^[ \t]*(?:async[ \t]+|static[ \t]+)*([A-Za-z_$][\w$]*)[ \t]*\([^()]*\)[ \t]*\{|\bclass[ \t]+([A-Za-z_$][\w$]*)/gm;
   const out = new Set();
   for (const m of codigo.matchAll(re)) out.add(m[1] || m[2] || m[3] || m[4]);
-  if (python) return out;
   // `const f = c ? (d ? g : h) : k`: elige entre funciones propias, y es propia
   const eligen = [...codigo.matchAll(/\bconst[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*([\w$.\s?:()!]+?)[ \t]*;/g)].filter((m) => m[2].includes('?'));
   for (let vuelta = 0; vuelta < 4; vuelta++) {
@@ -220,16 +201,16 @@ function nombresPropios(codigo, python) {
  * ¿Cada llamada del guion es conocida o propia, cada módulo que carga es de la lista y cada git que corre no escribe?
  * Una llamada indirecta (`x[k](…)`, `f()(…)`) no se lee.
  */
-function llamadasConocidas(texto, python, archivo = '') {
-  const limpio = python ? codigoPy(texto) : codigoJs(texto);
+function llamadasConocidas(texto, archivo = '') {
+  const limpio = codigoJs(texto);
   if (limpio === null) return false;
-  // `f?.(x)` y `a?.b` son `f(x)` y `a.b`; en python, un `\` al final sigue en el renglón de abajo
-  const codigo = (python ? limpio.replace(/\\\r?\n/g, (s) => ' '.repeat(s.length)) : limpio).replace(/\?\.(?=\s*\()/g, '  ').replace(/\?\./g, ' .');
+  // `f?.(x)` y `a?.b` son `f(x)` y `a.b`
+  const codigo = limpio.replace(/\?\.(?=\s*\()/g, '  ').replace(/\?\./g, ' .');
   if (/[\])]\s*\(/.test(codigo.replace(/\b(?:if|for|while|switch|catch|with|elif|return|in|and|or|not)\s*\(/g, ';('))) return false;
-  const propios = nombresPropios(codigo, python);
-  const modulos = python ? modulosDePython(codigo) : modulosDeNode(codigo);
+  const propios = nombresPropios(codigo);
+  const modulos = modulosDeNode(codigo);
   if (!modulos) return false;
-  const revisados = python ? new Set() : modulosQueSeLeen(texto, archivo);
+  const revisados = modulosQueSeLeen(texto, archivo);
   if (!revisados) return false;
   // un nombre del arnés que el guion toma también de otro módulo, o define, no se sabe cuál es
   for (const n of revisados) {
@@ -253,19 +234,19 @@ function llamadasConocidas(texto, python, archivo = '') {
     const tomado = !m[1] && modulos.get(n);
     if (typeof tomado === 'string' && !revisados.has(n)) {
       // con otro nombre (`{ writeFileSync: w }`) la escritura no se ve donde se buscan los destinos
-      if (tomado !== n || propios.has(n) || !(python ? METODOS_PY.test(tomado) || GLOBALES_PY.test(tomado) : GLOBALES_JS.test(tomado) || METODOS_JS.test(tomado))) return false;
+      if (tomado !== n || propios.has(n) || !(GLOBALES_JS.test(tomado) || METODOS_JS.test(tomado))) return false;
       continue;
     }
-    if ((python ? PALABRAS_PY : PALABRAS_JS).test(n)) continue;
+    if (PALABRAS_JS.test(n)) continue;
     // un nombre propio con receptor (`fs.rmSync` junto a un `function rmSync`) es el del receptor, salvo `this`/`self`
     if (propios.has(n) && (!m[1] || /(?:^|[^\w$.])(?:this|self)\s*$/.test(llamado.slice(Math.max(0, m.index - 8), m.index)))) continue;
-    if (!(m[1] ? (python ? METODOS_PY : METODOS_JS) : (python ? GLOBALES_PY : GLOBALES_JS)).test(n)) return false;
+    if (!(m[1] ? METODOS_JS : GLOBALES_JS).test(n)) return false;
   }
-  // una global que abre, carga o corre algo, también: pasada como valor (`map(open, rutas, ['w'])`) escribe donde los
-  // destinos no se buscan
+  // una global que carga o corre algo, también: pasada como valor (`map(require, rutas)`) escribe donde los destinos no
+  // se buscan
   // (`require.main === module` sólo pregunta)
-  const abre = python ? /(?<![\w.])open(?!\s*\()(?!\w)/ : /(?<![\w$.])(?:require(?!\s*\.\s*main\b)|execFileSync|execFile|spawnSync|spawn)(?!\s*\()(?![\w$])/;
-  if (abre.test(codigo.replace(python ? /^[ \t]*(?:from|import)\b[^\n]*/gm : /\b(?:const|let|var)\s*\{[^{}]{0,300}\}\s*=\s*require\b/g, ''))) return false;
+  const abre = /(?<![\w$.])(?:require(?!\s*\.\s*main\b)|execFileSync|execFile|spawnSync|spawn)(?!\s*\()(?![\w$])/;
+  if (abre.test(codigo.replace(/\b(?:const|let|var)\s*\{[^{}]{0,300}\}\s*=\s*require\b/g, ''))) return false;
   // un método que escribe o abre, tomado sin llamarlo (`map(P.write_text, …)`, `require('fs').writeFileSync`)
   if (/\.\s*(?:write\w*|append\w*|open\w*|touch|mkdir\w*|makedirs|unlink\w*|rm\w*|rmdir\w*|rmtree|remove\w*|rename\w*|replace|copy\w*|cp\w*|move|symlink\w*|link\w*|hardlink_to|chmod\w*|chown\w*|truncate\w*|create\w*)(?![\w$])(?!\s*\()/.test(codigo)) return false;
   // un módulo, o una función tomada de él, sólo se usa llamándola: pasada como valor (`forEach(fs.unlinkSync)`) o
@@ -277,15 +258,14 @@ function llamadasConocidas(texto, python, archivo = '') {
       const resto = codigo.slice(u.index + n.length, u.index + n.length + 300);
       if (modulos.declarados.has(u.index)) continue;
       if (funcion && /^\s*\(/.test(resto)) continue;
-      if (funcion && !python) return false;
+      if (funcion) return false;
       const cadena = /^((?:\s*\.\s*[A-Za-z_$][\w$]*)+)(\s*\()?/.exec(resto);
       if (!cadena) return false;
       const partes = cadena[1].split('.').map((x) => x.trim()).filter(Boolean);
       const sueltas = cadena[2] ? partes.slice(0, -1) : partes;
-      if (!sueltas.every((x) => (python ? PROPIEDADES_PY : PROPIEDADES_JS).test(x) || /^[A-Z][A-Z0-9_]*$/.test(x) || (python && /^[A-Z]\w*$/.test(x)))) return false;
+      if (!sueltas.every((x) => PROPIEDADES_JS.test(x) || /^[A-Z][A-Z0-9_]*$/.test(x))) return false;
     }
   }
-  if (python) return true;
   if (/^[ \t]*import\b|\bimport\s*\(/m.test(codigo)) return false;
   if (!procesosSoloGit(texto)) return false;
   if (!/(?<![\w$.])(?:execFileSync|execFile|spawnSync|spawn)\s*\(/.test(codigo)) return true;
@@ -294,7 +274,6 @@ function llamadasConocidas(texto, python, archivo = '') {
 
 // lo que se lee de un módulo sin llamarlo: sus constantes y sus submódulos
 const PROPIEDADES_JS = /^(?!)/;
-const PROPIEDADES_PY = /^(?:path|sep|altsep|extsep|linesep|pathsep|curdir|pardir|devnull|environ|argv|stdout|stderr|stdin|name|platform|version|version_info|executable|maxsize|datetime|date|time|timedelta|timezone)$/;
 
 /**
  * Los nombres que el guion toma de `require` (`const fs = require('fs')` → fs, un módulo; `const { join } =
@@ -312,32 +291,6 @@ function modulosDeNode(codigo) {
     for (const x of ligado.slice(1, -1).split(',')) { const y = x.split(':').pop().trim(); if (y) out.set(y, x.split(':')[0].trim()); }
   }
   return out;
-}
-
-/** Lo mismo para python, o null si importa un módulo que no es de la lista. */
-function modulosDePython(codigo) {
-  const out = new Map();
-  out.declarados = new Set();
-  let vistos = 0;
-  for (const m of codigo.matchAll(/^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import[ \t]+\(?([\w, \t]+)\)?|import[ \t]+([\w., \t]+))[ \t]*$/gm)) {
-    vistos++;
-    for (const x of m[0].matchAll(/[A-Za-z_]\w*/g)) out.declarados.add(m.index + x.index);
-    if (m[1]) {
-      if (!MODULOS_PY.test(m[1])) return null;
-      for (const x of m[2].split(',')) {
-        const [orig, alias] = x.trim().split(/[ \t]+as[ \t]+/).map((s) => s.trim());
-        if (orig) out.set(alias || orig, orig === 'path' ? false : orig);
-      }
-    } else {
-      for (const x of m[3].split(',')) {
-        const [mod, alias] = x.trim().split(/[ \t]+as[ \t]+/);
-        if (!MODULOS_PY.test(mod.trim())) return null;
-        out.set((alias || mod.split('.')[0]).trim(), false);
-      }
-    }
-  }
-  // cada `import` del código es uno de los leídos: `import os; import shutil` en un renglón no se lee
-  return vistos === (codigo.match(/\bimport\b/g) || []).length ? out : null;
 }
 
 // lo que un `-c` de git puede cambiar: sólo cómo se muestra lo leído (`core.pager`, `alias.*` o `core.fsmonitor`
@@ -881,14 +834,14 @@ function destinoDeUnValor(expr, texto, vistos = new Set(), hondo = 0) {
  * ¿Lo que el guion lee como argumento (`argv[…]`) es lo que trae el comando? Un `argv` propio (`const argv = [x]`),
  * uno pisado (`process.argv[3] = …`, `argv.push(…)`) o el de una función que recibe otra cosa no lo es.
  */
-function argvSinTocar(texto, python) {
-  const codigo = python ? codigoPy(texto) : codigoJs(texto);
+function argvSinTocar(texto) {
+  const codigo = codigoJs(texto);
   if (codigo === null) return false;
-  const de = python ? '(?:sys\\s*\\.\\s*)?' : '(?:process\\s*\\.\\s*)?';
+  const de = '(?:process\\s*\\.\\s*)?';
   const muta = 'push|pop|shift|unshift|splice|fill|copyWithin|sort|reverse|append|insert|extend|remove|clear';
   if (new RegExp(`(?<![\\w$.])${de}argv\\s*\\.\\s*(?:${muta})\\s*\\(|\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${de}argv\\b`).test(codigo)) return false;
   // cada valor que se le da a un `argv`: sólo el del proceso, entero o sin sus primeros
-  const propio = python ? /^\s*sys\s*\.\s*argv\s*(?:\[\s*\d*\s*:\s*\]\s*)?$/ : /^\s*process\s*\.\s*argv\s*(?:\.\s*slice\s*\(\s*\d+\s*\)\s*)?$/;
+  const propio = /^\s*process\s*\.\s*argv\s*(?:\.\s*slice\s*\(\s*\d+\s*\)\s*)?$/;
   for (const m of codigo.matchAll(new RegExp(`(?<![\\w$.])${de}argv\\s*(?:\\[[^\\]\\n]*\\]\\s*)?(?:[-+*/%&|^]|\\*\\*|<<|>>>?|\\?\\?|\\|\\||&&)?=(?![=>])([^;\\n]*)`, 'g'))) {
     if (!/\[|[-+*/%&|^?<>]=$/.test(m[0].slice(0, m[0].length - m[1].length).trim()) && propio.test(m[1]) && !/(?:process|sys)\s*\.\s*argv\s*=/.test(m[0])) continue;
     return false;
@@ -896,8 +849,8 @@ function argvSinTocar(texto, python) {
   if (/\{[^{}]*\bargv\b[^{}]*\}\s*=\s*(?!process\b)/.test(codigo) || /\[[^\][]*\bargv\b[^\][]*\]\s*=(?![=>])/.test(codigo)) return false;
   // una función que recibe `argv`: cada llamada le pasa el del proceso (o su propio `argv`), y no se pasa como valor
   // salvo para exportarla
-  const cabeceras = python ? /\bdef[ \t]+(\w+)[ \t]*\(([^)]*)\)/g : /\bfunction\*?[ \t]*([\w$]*)[ \t]*\(([^)]*)\)|(?:\(([^()]*)\)|(?<![\w$.])(argv))\s*=>/g;
-  const exportado = python ? '' : (/\bmodule\s*\.\s*exports\s*=\s*\{[^{}]*\}/.exec(codigo) || [''])[0];
+  const cabeceras = /\bfunction\*?[ \t]*([\w$]*)[ \t]*\(([^)]*)\)|(?:\(([^()]*)\)|(?<![\w$.])(argv))\s*=>/g;
+  const exportado = (/\bmodule\s*\.\s*exports\s*=\s*\{[^{}]*\}/.exec(codigo) || [''])[0];
   const funciones = new Set();
   const parametros = new Set();
   for (const h of codigo.matchAll(cabeceras)) {
@@ -917,13 +870,12 @@ function argvSinTocar(texto, python) {
     }
   }
   // cada `argv` suelto se lee (`argv[…]`, `argv.length`), se le da el valor de arriba, es el parámetro de una de esas
-  // funciones o se le pasa a una. Otra forma de darle valor (`for (const argv of …)`, `catch (argv)`, un método,
-  // `lambda argv:`) no se lee
+  // funciones o se le pasa a una. Otra forma de darle valor (`for (const argv of …)`, `catch (argv)`, un método) no se
+  // lee
   for (const u of codigo.matchAll(/(?<![\w$.])argv(?![\w$])/g)) {
     const antes = codigo.slice(Math.max(0, u.index - 60), u.index);
     const despues = codigo.slice(u.index + 4, u.index + 44);
     if (parametros.has(u.index) || /^\s*[[.]/.test(despues) || /^\s*=(?![=>])/.test(despues)) continue;
-    if (python && /\bfrom[ \t]+sys[ \t]+import[ \t]+[\w, \t]*$/.test(antes)) continue;
     const llamada = /([A-Za-z_$][\w$]*)\s*\(\s*$/.exec(antes);
     if (llamada && funciones.has(llamada[1]) && /^\s*[,)]/.test(despues)) continue;
     return false;
@@ -935,9 +887,8 @@ function guionEscribeSoloValores(g) {
   const texto = String((g && g.texto) || '');
   const programa = path.basename(String((g && g.interprete) || '')).toLowerCase();
   const ext = path.extname(String((g && g.archivo) || '')).toLowerCase();
-  const python = /^python[\d.]*(?:\.exe)?$/.test(programa) || (!programa && ext === '.py');
-  // sólo node: ninguno de los guiones que esta excepción destraba es de python, que frena como antes
-  if (!texto || python || (!/^node(?:\.exe)?$/.test(programa) && !(!programa && /^\.[cm]?js$/.test(ext)))) return false;
+  // sólo node: ninguno de los guiones que esta excepción destraba es de otro programa, que frena como antes
+  if (!texto || (!/^node(?:\.exe)?$/.test(programa) && !(!programa && /^\.[cm]?js$/.test(ext)))) return false;
   // abrir un archivo con otra forma (`readFileSync(p, { flag: 'w+' })`) escribe donde los destinos no se buscan
   // `flag` en cualquier lado, y un `readFileSync` cuyo segundo argumento no es una codificación escrita (`'utf8'`)
   if (/flag/i.test(texto)) return false;
@@ -953,10 +904,10 @@ function guionEscribeSoloValores(g) {
     // (un `...` puede traer el segundo argumento escondido)
     if (!args || args.some((x) => String(x).includes('...')) || (args.length > 1 && !/^(['"])[\w-]+\1$/.test(String(args[1]).trim()))) return false;
   }
-  if (!llamadasConocidas(texto, python, g.archivo) || !argvSinTocar(texto, python)) return false;
+  if (!llamadasConocidas(texto, g.archivo) || !argvSinTocar(texto)) return false;
   // con git, una opción del comando que el guion no conoce (`--output=<raíz>/x`) le puede llegar a git: cada argumento
   // con `-` es una opción que el guion compara (`k === '--repo'`)
-  if (!python && /(?<![\w$.])(?:execFileSync|execFile|spawnSync|spawn)\s*\(/.test(texto)) {
+  if (/(?<![\w$.])(?:execFileSync|execFile|spawnSync|spawn)\s*\(/.test(texto)) {
     const conocidas = new Set([...texto.matchAll(/(?:[!=]==?|\bcase)\s*(['"])(-[^'"\n]*)\1|(['"])(-[^'"\n]*)\3\s*[!=]==?/g)].map((m) => m[2] || m[4]));
     // igual a una opción comparada, entera (`--output=<raíz>/x` no es `--output`). Una que trae su valor pegado y git
     // la lee como opción que escribe (`--outp=…`, `-pO…`) frena aunque el guion la compare. Suelta (`--out`), su valor
