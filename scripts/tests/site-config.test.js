@@ -869,7 +869,7 @@ async function opsPorHttp(archivos) {
   const dir = path.join(raiz, 'clon-del-sitio');
   // 🔴 asíncrono: el repo HTTP vive en este mismo proceso, y un git sincrónico lo dejaría sin bucle para contestar
   try {
-    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir]);
+    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir], { env: require('../site/sources.js').entornoDeGit() });
   } catch (e) { await cerrarTodos(r); throw e; } // el clon falló: el servidor no queda abierto colgando la prueba
   return { r, dir };
 }
@@ -2447,45 +2447,35 @@ test('T18 2.34-Config_VersionDelIndice @story-2.34 @ac-10 — con la copia, la v
   });
 });
 
-// Lectura_ClonConFinalesCRLF_LaVersionYElTextoDeMain @story-2.29 @ac-5
-// En Windows git escribe el clon con CRLF (`core.autocrlf`): los bytes del disco no son los de main aunque el archivo no
-// cambió. El clon de juguete los pide con `.gitattributes` (`eol=crlf`), así se ve igual en los tres sistemas.
-// 🔴 Falla con: la versión sacada de los bytes del disco (no coincide nunca con la de main, y todo pedido sale «el
-//    archivo cambió desde que lo abriste»), la de main para un archivo cambiado de verdad, o una versión inventada
-//    cuando git no puede leer el archivo.
-test('Lectura_ClonConFinalesCRLF_LaVersionYElTextoDeMain @story-2.29 @ac-5', async () => {
-  const ops = clon({ '.gitattributes': '*.json text eol=crlf\n', 'operations.json': opsBase() });
-  fs.rmSync(path.join(ops, 'operations.json'));
-  g(ops, 'checkout', '--', 'operations.json');
-  assert.ok(fs.readFileSync(path.join(ops, 'operations.json'), 'utf8').includes('\r\n'), 'el clon de juguete tiene el archivo con CRLF');
-  const seccion = async () => {
-    let resp = null;
-    await conPestana({ fuentes: fuentesCon({ ops }) }, async ({ h, entrar }) => {
-      resp = (await h.pedir('/api/config', { cookie: await entrar(LEAD) })).json.secciones.find((x) => x.id === 'responsables');
-    });
-    return resp;
+// Clon_ConAutocrlfGlobal_BajaConLosBytesDeMain @story-2.29 @ac-5
+// Git escribe un clon con CRLF cuando la configuración pide `core.autocrlf=true`: la del sistema (Git para Windows la
+// trae) o la de la persona. El clon del sitio baja con su propio entorno (`entornoDeGit` de sources.js), sin la del
+// sistema y con autocrlf apagado: los bytes del disco son los de main, y su versión es la de main. Acá la pide una
+// configuración global de juguete, así se mide igual en los tres sistemas.
+// 🔴 Falla con: un entorno que no apaga autocrlf (el clon baja con CRLF, su versión no coincide nunca con la de main y
+//    todo pedido sale «el archivo cambió desde que lo abriste»). El control (un clon a secas baja con CRLF) dice que la
+//    prueba mide algo en esta máquina.
+test('Clon_ConAutocrlfGlobal_BajaConLosBytesDeMain @story-2.29 @ac-5', async () => {
+  const { entornoDeGit } = require(path.join(H.SITE, 'sources.js'));
+  const ops = clon({ 'operations.json': opsBase() });
+  const raiz = tmp('site-config-crlf-');
+  const global = path.join(raiz, 'gitconfig');
+  fs.writeFileSync(global, '[core]\n\tautocrlf = true\n');
+  const clonar = (destino, env) => {
+    const r = spawnSync('git', ['clone', '-q', ops, destino], { encoding: 'utf8', env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return fs.readFileSync(path.join(destino, 'operations.json'), 'utf8');
   };
-  const resp = await seccion();
+  assert.ok(clonar(path.join(raiz, 'a-secas'), { ...process.env, GIT_CONFIG_GLOBAL: global }).includes('\r\n'), 'el control: un clon a secas baja con CRLF');
+  const delSitio = path.join(raiz, 'del-sitio');
+  assert.ok(!clonar(delSitio, entornoDeGit({ ...process.env, GIT_CONFIG_GLOBAL: global })).includes('\r'), 'el clon del sitio baja con los bytes de main');
+  let resp = null;
+  await conPestana({ fuentes: fuentesCon({ ops: delSitio }) }, async ({ h, entrar }) => {
+    resp = (await h.pedir('/api/config', { cookie: await entrar(LEAD) })).json.secciones.find((x) => x.id === 'responsables');
+  });
   assert.strictEqual(resp.estado, 'cargado', JSON.stringify(resp));
-  assert.strictEqual(resp.oid, g(ops, 'rev-parse', 'HEAD:operations.json'), 'la versión de main, no la de los bytes con CRLF');
-  assert.strictEqual(resp.texto, ORG.formatJson(opsBase()), 'y el texto de main, sin CRLF');
-  // cambiado de verdad respecto de HEAD (también con CRLF): la versión es la de sus bytes, distinta de la de main, y el
-  // texto el del disco; el arreglo no tapa un cambio real
-  const cambiado = ORG.formatJson(opsBase({ owners: { default: 'otro@acme.example' } })).replace(/\n/g, '\r\n');
-  fs.writeFileSync(path.join(ops, 'operations.json'), cambiado);
-  const otra = await seccion();
-  assert.strictEqual(otra.estado, 'cargado', JSON.stringify(otra));
-  assert.notStrictEqual(otra.oid, g(ops, 'rev-parse', 'HEAD:operations.json'), 'un cambio real no toma la versión de main');
-  assert.strictEqual(otra.oid, ORG.versionDeTexto(cambiado, 40), 'sino la de los bytes del archivo');
-  assert.strictEqual(otra.texto, cambiado, 'y su texto');
-  // git no puede leerlo con su conversión (un filtro obligatorio que falla): lo dice, sin inventar una versión
-  g(ops, 'config', 'filter.roto.clean', 'false');
-  g(ops, 'config', 'filter.roto.required', 'true');
-  fs.writeFileSync(path.join(ops, '.gitattributes'), '*.json text eol=crlf filter=roto\n');
-  const rota = await seccion();
-  assert.strictEqual(rota.estado, 'ilegible', JSON.stringify(rota));
-  assert.ok(!rota.oid, 'sin versión');
-  assert.match(rota.motivo, /git no pudo leer la versión de operations\.json/);
+  assert.strictEqual(resp.oid, g(ops, 'rev-parse', 'HEAD:operations.json'), 'la versión de main');
+  assert.strictEqual(resp.texto, ORG.formatJson(opsBase()), 'y el texto de main');
 });
 
 test('T19 2.34-Proponer_ContraMainFresco @story-2.34 @ac-10 — «Proponer» compara contra main recién traído y arma ahí', { skip: SIN_BACKEND }, async () => {

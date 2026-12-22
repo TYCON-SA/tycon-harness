@@ -90,17 +90,7 @@ function leer(dir, rel, indice = null) {
   let crudo = null;
   try { const b = fs.readFileSync(ruta); crudo = crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${b.length}\0`), b])).digest('hex'); } catch { crudo = null; }
   if (r.status !== 0) return crudo && fs.existsSync(path.join(dir, '.git')) ? { estado: 'leido', texto, oid: crudo } : { estado: 'ilegible', motivo: M('config.gitSinVersion', { rel }) };
-  const enHead = r.stdout.trim();
-  if (!crudo || crudo === enHead) return { estado: 'leido', texto, oid: crudo || enHead };
-  // Los bytes pueden diferir de HEAD sin que el archivo haya cambiado: git escribe el clon con otros finales de línea
-  // (`core.autocrlf` en Windows, o `eol=crlf` en .gitattributes). Si git, con esa conversión, lo lee igual que HEAD, la
-  // versión y el texto son los de HEAD, los que tiene main. Si git no contesta, se dice: ninguna versión inventada
-  const limpio = spawnSync('git', ['-C', dir, 'hash-object', '--', rel], { encoding: 'utf8', windowsHide: true });
-  if (limpio.status !== 0) return { estado: 'ilegible', motivo: M('config.gitSinVersion', { rel }) };
-  if (limpio.stdout.trim() !== enHead) return { estado: 'leido', texto, oid: crudo };
-  const deHead = spawnSync('git', ['-C', dir, 'cat-file', 'blob', enHead], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  if (deHead.status !== 0) return { estado: 'ilegible', motivo: M('config.gitSinVersion', { rel }) };
-  return { estado: 'leido', texto: deHead.stdout, oid: enHead };
+  return { estado: 'leido', texto, oid: crudo || r.stdout.trim() };
 }
 // con la marca de orden de bytes, como la lee la máquina (team.js)
 const docDe = (t) => { try { const v = JSON.parse(String(t).replace(/^﻿/, '')); return isObject(v) ? v : null; } catch { return null; } };
