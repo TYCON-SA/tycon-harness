@@ -263,12 +263,14 @@ if suite_part 1 && corre T9; then
   # las ramas del repo que corre la prueba (el agente de la CI lo baja con HEAD suelto y sin `main` local, y ahí T9 daría
   # «couldn't find remote ref refs/heads/main» y «(sin rama)»)
   T9_ORIGIN="$BASE/t9-origin"; T9_RAMA="lab-work"
-  harness_lab_git "$BASE" clone -q --shared "$RAIZ" "$T9_ORIGIN" >/dev/null 2>&1
-  harness_lab_git "$T9_ORIGIN" checkout -q -B main >/dev/null 2>&1
-  harness_lab_git "$T9_ORIGIN" branch -q -f "$T9_RAMA" main >/dev/null 2>&1
+  # t9_git <carpeta> <git …>: si git falla se dice con su error; sin eso el clon queda en otra rama y el rojo sale lejos
+  t9_git() { local out rc=0; out="$(harness_lab_git "$@" 2>&1)" || rc=$?; [ "$rc" = 0 ] || mal "T9 git $2 en $1 salió $rc: $(printf '%s\n' "$out" | tail -3)"; }
+  t9_git "$BASE" clone -q --shared "$RAIZ" "$T9_ORIGIN"
+  t9_git "$T9_ORIGIN" checkout -q -B main
+  t9_git "$T9_ORIGIN" branch -q -f "$T9_RAMA" main
   arma_dev() { # arma_dev <dir> <rama>
-    rm -rf "$1"; harness_lab_git "$(dirname "$1")" clone -q --shared "$T9_ORIGIN" "$1" >/dev/null 2>&1
-    harness_lab_git "$1" checkout -q -B "$2" >/dev/null 2>&1
+    rm -rf "$1"; t9_git "$(dirname "$1")" clone -q --shared "$T9_ORIGIN" "$1"
+    t9_git "$1" checkout -q -B "$2"
     for p in scripts/setup scripts/lib scripts/hooks scripts/install-tycon-hooks.sh scripts/install-tycon-hooks.ps1 scripts/publishing; do
       rm -rf "$1/$p"; cp -R "$RAIZ/$p" "$1/$p"
     done
