@@ -4,22 +4,26 @@
  *
  * run-suites-json.js, con la cobertura pedida, corre cada suite así:
  *     node --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=<suite>.lcov \
- *          --test-coverage-exclude=<este archivo> coverage-wrapper.js <ejecutable> <suite>
+ *          --test-coverage-exclude=<este archivo> coverage-wrapper.js <ejecutable> <suite> [<NODE_OPTIONS de la suite>]
  * El medidor sólo arranca con una prueba de `node:test` en marcha, y mide también lo que corre en los procesos hijos
  * (les deja su carpeta en la variable de V8). Por eso hace falta este envoltorio: una suite de bash, o un `.js` suelto
  * que no usa `node:test`, quedarían sin medir si se los corriera directo.
  *
  * La suite corre igual que sin medir: con su salida tal cual (la del medidor va al archivo, no a la pantalla) y con su
  * mismo código de salida; murió por una señal → 124, no arrancó → 127, como cuenta el corredor de suites.
+ *
+ * Lo que este proceso carga por NODE_OPTIONS también se mide. Por eso, en Windows, el corredor lo lanza sin la pieza que
+ * hace que USERPROFILE siga a HOME y le pasa las opciones enteras como tercer argumento: son las que recibe la suite.
  */
 const { test } = require('node:test');
 const { spawnSync } = require('child_process');
 
-const [ejecutable, suite] = process.argv.slice(2);
+const [ejecutable, suite, nodeOptions] = process.argv.slice(2);
 if (!ejecutable || !suite) {
-  process.stderr.write('uso: coverage-wrapper.js <ejecutable> <suite>\n');
+  process.stderr.write('uso: coverage-wrapper.js <ejecutable> <suite> [<NODE_OPTIONS de la suite>]\n');
   process.exit(2);
 }
+if (nodeOptions) process.env.NODE_OPTIONS = nodeOptions;
 // Hasta que la suite devuelva su código, «no corrió»: si algo tira antes, el envoltorio no puede salir 0.
 let status = 127;
 

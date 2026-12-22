@@ -441,10 +441,16 @@ function nochesParaResolver(rutaOperations) {
 /**
  * Leer y escribir una ficha por sección sin tocar las otras ni los comentarios. `orden` es el orden canónico de las
  * claves (sólo se usa para saber DÓNDE insertar una que no está); `listas`, las claves que son listas.
+ *
+ * Lee igual una ficha con fin de renglón de Windows (CRLF, como la saca git en Windows) que una con LF, y lo que agrega
+ * va con el fin de renglón que la ficha traía. Sin eso, en una ficha CRLF no se borraba ninguna clave ni se leía ninguna
+ * lista, en silencio.
  */
 function formatoPorSecciones({ orden, listas }) {
-  const reLista = (k) => new RegExp(`^${k}:[ \\t]*\\n((?:[ \\t]+-[ \\t].*\\n)*)`, 'm');
+  const reLista = (k) => new RegExp(`^${k}:[ \\t]*\\r?\\n((?:[ \\t]+-[ \\t].*\\r?\\n)*)`, 'm');
   const reEscalar = (k) => new RegExp(`^${k}:[ \\t]*(.*)$`, 'm');
+  // el fin de renglón de la ficha: lo que se agrega lo usa, y una ficha con LF queda byte por byte como antes
+  const finDe = (txt) => (/\r\n/.test(txt) ? '\r\n' : '\n');
 
   function listaDe(txt, k) {
     const m = txt.match(reLista(k));
@@ -484,11 +490,11 @@ function formatoPorSecciones({ orden, listas }) {
     const primera = txt.search(/^[A-Za-z_][\w-]*:/m);
     const c = primera >= 0 ? txt.slice(primera).match(/^#/m) : null;
     if (c) return txt.slice(0, primera + c.index) + texto + txt.slice(primera + c.index);
-    return txt.endsWith('\n') || txt === '' ? txt + texto : `${txt}\n${texto}`;
+    return txt.endsWith('\n') || txt === '' ? txt + texto : `${txt}${finDe(txt)}${texto}`;
   }
 
   function ponerEscalar(txt, clave, valor) {
-    const linea = `${clave}: ${valor}\n`;
+    const linea = `${clave}: ${valor}${finDe(txt)}`;
     // 🔴 La cadena de reemplazo va por una FUNCIÓN. Con la forma `txt.replace(re, cadena)`,
     // `String.replace` interpreta los patrones `$&`, `$'`, `` $` `` y `$$` que traiga el valor — y
     // `motivo_rechazo:` es el comentario de un pull request, o sea texto escrito por cualquiera que
@@ -503,7 +509,7 @@ function formatoPorSecciones({ orden, listas }) {
 
   function quitarClave(txt, clave) {
     if (listas.includes(clave)) return txt.replace(reLista(clave), '');
-    return txt.replace(new RegExp(`^${clave}:[ \\t]*.*\\n`, 'm'), '');
+    return txt.replace(new RegExp(`^${clave}:[ \\t]*.*\\r?\\n`, 'm'), '');
   }
 
   /** Reemplaza (o agrega, o borra si viene vacía) UNA sección, sin tocar las otras ni los comentarios. */
@@ -513,7 +519,8 @@ function formatoPorSecciones({ orden, listas }) {
     // (`visto_cerrado:`, `avisado_cerrado_vivo:`) pierde sólo la cabecera y sus ítems quedan pegados a la
     // lista anterior, creciendo con cada reapertura.
     if (!items.length) return reLista(clave).test(txt) ? txt.replace(reLista(clave), '') : quitarClave(txt, clave);
-    const bloque = `${clave}:\n${items.map((x) => `  - ${x}`).join('\n')}\n`;
+    const fin = finDe(txt);
+    const bloque = `${clave}:${fin}${items.map((x) => `  - ${x}`).join(fin)}${fin}`;
     return reLista(clave).test(txt) ? txt.replace(reLista(clave), () => bloque) : insertarClave(txt, clave, bloque);
   }
 

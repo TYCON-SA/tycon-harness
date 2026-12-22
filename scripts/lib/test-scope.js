@@ -33,6 +33,18 @@
  */
 const path = require('path');
 const sp = require('./shell-parse.js');
+// La carpeta en la forma del disco: en Windows, la de Git Bash es la de Windows (`/c/u/repo` es `C:\u\repo`, y `/tmp/x`
+// es la temporal de la persona). Con la regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos,
+// y sin ella la carpeta queda como viene (en Windows, la forma de Git Bash no se encuentra en el disco y no cuenta como
+// proyecto propio: frena). Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue
+// saliendo.
+function carpetaNativa(carpeta) {
+  let formas = null;
+  try { formas = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-shape.js')) throw e;
+  }
+  return formas ? formas.montajeDeGitBash(carpeta) || formas.nativePath(carpeta) : carpeta;
+}
 
 // Si el texto no nombra ninguna de estas, no hay nada que mirar. El guion del freno filtra con la misma lista
 // (NOMBRA_PRUEBAS) antes de arrancar Node: si se agrega una herramienta acá, va también allá.
@@ -373,6 +385,7 @@ function cambiarCarpeta(carpeta, p, sep) {
  */
 function proyectoPropio(carpeta) {
   if (!carpeta) return false;
+  carpeta = carpetaNativa(carpeta);
   const fs = require('fs');
   let raiz = null;
   for (let d = carpeta; ; d = path.dirname(d)) {
