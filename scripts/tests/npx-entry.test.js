@@ -11,6 +11,7 @@
  *           configuración que está y no se lee (sale 1 sin tocarla).
  *   · T8  — una máquina con el arnés: «al día», la pregunta «¿Actualizo?» y el `update` del árbol que corre (no el del
  *           instalado); con `--audience org` el `team-init` y con `--team` sin capa el `install --team`, también de este árbol.
+ *           Con la punta de main sin número contesta lo mismo que `update`: sigue la última versión numerada.
  *   · T9  — un solo número de versión: el instalado no se nombra como si fuera el actual.
  *   · T10 — el paquete 1.0.x (el de la historia de git) contra el árbol de esta rama sigue instalando con
  *           `harness.js install --version latest`.
@@ -38,7 +39,9 @@ const read = (f) => fs.readFileSync(f, 'utf8');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const OLD = 'b'.repeat(40);   // el commit instalado
 const NEW = 'c'.repeat(40);    // la punta que trajo el paquete
+const TAGGED = 'e'.repeat(40);   // una versión numerada que no es la punta
 const MAIN_REPO = 'TYCON-SA/tycon-harness';
+const FLOOR = '2030.01.01.1';   // el piso de version.json: lo que dice una punta que todavía no tiene número
 
 // el guion del hijo: corre `run` con lo que toca la máquina inyectado, y dice qué hijos habría lanzado
 const DRIVER = [
@@ -61,14 +64,30 @@ async function serve(routes) {
 }
 const gitRefs = (repo) => (u) => (u.startsWith(`/${repo}.git/info/refs`) ? { status: 200, body: Buffer.from(`001e# service=git-upload-pack\n0000003f${OLD} refs/heads/main\n0000`, 'latin1') } : null);
 
+/**
+ * El repo del arnés publicado: main en NEW, con sus etiquetas `tags` ({ '<número>': sha }). `compare(base, head)` contesta la
+ * comparación de dos commits: un estado de GitHub ('ahead', 'diverged'…) o un código de error.
+ */
+const published = (tags, compare = () => 500) => serve((u) => {
+  if (u.startsWith(`/${MAIN_REPO}.git/info/refs`)) {
+    const pkt = (l) => `${(l.length + 5).toString(16).padStart(4, '0')}${l}\n`;
+    const refs = [`${NEW} refs/heads/main`, ...Object.entries(tags).map(([v, sha]) => `${sha} refs/tags/v${v}`)];
+    return { status: 200, body: `${pkt('# service=git-upload-pack')}0000${refs.map(pkt).join('')}0000` };
+  }
+  if (u.endsWith('/version.json')) return { status: 200, body: JSON.stringify({ version: FLOOR, numbering: 'merge-tag' }) };
+  const m = /\/compare\/(\w{40})\.\.\.(\w{40})/.exec(u);
+  const x = m ? compare(m[1], m[2]) : 404;
+  return typeof x === 'number' ? { status: x, body: '{}' } : { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: x }) };
+});
+
 /** Un estado de arnés instalado de juguete, con su árbol (que sólo sirve para nombrarlo). */
-function installedAt(home, { commit = OLD, repo = MAIN_REPO, ref = 'main', release = true, team = null } = {}) {
+function installedAt(home, { commit = OLD, repo = MAIN_REPO, ref = 'main', release = true, team = null, version = '2030.01.16.1' } = {}) {
   const own = path.join(home, '.tycon'); const tree = path.join(own, 'harness');
   fs.mkdirSync(path.join(tree, 'scripts', 'setup'), { recursive: true });
   fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'harness.js'), '// el arnés instalado: no tiene que correr\n');
   fs.mkdirSync(path.join(own, 'state'), { recursive: true });
-  const sources = release ? [{ name: 'harness', kind: 'release', url: `https://github.com/${repo}`, repo, ref, commit, tree, version: '1.2.3' }] : [{ name: 'harness', kind: 'tree', tree }];
-  fs.writeFileSync(path.join(own, 'state', 'harness-state.json'), JSON.stringify({ schema: 1, tree, sources, version: { number: '1.2.3' }, team, mode: 'managed', channel: 'stable' }));
+  const sources = release ? [{ name: 'harness', kind: 'release', url: `https://github.com/${repo}`, repo, ref, commit, tree, version }] : [{ name: 'harness', kind: 'tree', tree }];
+  fs.writeFileSync(path.join(own, 'state', 'harness-state.json'), JSON.stringify({ schema: 1, tree, sources, version: { number: version }, team, mode: 'managed', channel: 'stable' }));
   return tree;
 }
 
@@ -81,7 +100,7 @@ async function drive(box, spec, { env = {}, server = null, agent = true, home = 
   if (agent) fs.writeFileSync(path.join(h, '.claude.json'), '{}');
   const driver = path.join(box, 'driver.js'); fs.writeFileSync(driver, DRIVER);
   const e = Object.assign({ PATH: process.env.PATH, HOME: h, USERPROFILE: h, TYCON_HOME: path.join(h, '.tycon'), TYCON_NPX_COMMIT: NEW, TYCON_NPX_REPO: MAIN_REPO,
-    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(h, 'gitconfig'), TYCON_AZURE_GIT_CREDENTIAL: '0' }, server ? { TYCON_RELEASE_API: server.base, TYCON_RELEASE_GIT: server.base, TYCON_RELEASE_ARCHIVE: server.base } : {}, env);
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(h, 'gitconfig'), TYCON_AZURE_GIT_CREDENTIAL: '0' }, server ? { TYCON_RELEASE_API: server.base, TYCON_RELEASE_GIT: server.base, TYCON_RELEASE_RAW: server.base, TYCON_RELEASE_ARCHIVE: server.base } : {}, env);
   if (process.platform === 'win32') for (const k of ['SystemRoot', 'PATHEXT']) e[k] = process.env[k];
   const child = spawn(process.execPath, [driver, NPX, JSON.stringify(Object.assign({ tools: true }, spec))], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', out = '';
@@ -285,81 +304,117 @@ test('T7 NpxEntry_ParaQuienYEquipo @story-8.80 @ac-5 @ac-6', async () => {
 
 test('T8 NpxEntry_YaInstalado_ActualizaConElArbolNuevo @story-8.80 @ac-7', async () => {
   const box = tmp('npx-instalado-');
+  const server = await published({ '2030.01.16.2': NEW });
   try {
     assert.strictEqual(N.HARNESS_JS, HARNESS, 'el harness.js de ESTE árbol, el de al lado de npx.js');
     const home = () => { const h = fs.mkdtempSync(path.join(box, 'home-')); return h; };
     // al día: el commit instalado es el de la punta; no se pregunta ni se corre nada
     let h = home(); installedAt(h, { commit: NEW });
-    let r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer: 's' }, { home: h });
+    let r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer: 's' }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /está al día/); assert.deepStrictEqual(r.launches, []);
     // una punta más nueva, con terminal y «s»: corre el update del árbol que corre (no el del instalado)
     h = home(); const installedTree = installedAt(h);
-    r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer: 's' }, { home: h });
+    r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer: 's' }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /hay una versión nueva \(ccccccc\)/); assert.match(r.out, /¿Actualizo\? \[s\/N\]/);
     assert.deepStrictEqual(r.launches.map((l) => l.args), [treeArgs('update', '--yes')]);
     assert.ok(!r.launches[0].args[0].startsWith(installedTree), 'no es el harness.js del instalado');
     // con `--yes` y terminal no se pregunta
-    r = await drive(box, { argv: ['--yes'], tty: true, answer: 'n' }, { home: h });
+    r = await drive(box, { argv: ['--yes'], tty: true, answer: 'n' }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.ok(!/¿Actualizo/.test(r.out)); assert.deepStrictEqual(r.launches.map((l) => l.args), [treeArgs('update', '--yes')]);
     // «no», vacío o fin de entrada: no actualiza
     for (const answer of ['n', '', 'quizás']) {
-      r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer }, { home: h });
+      r = await drive(box, { argv: ['--tool', 'codex'], tty: true, answer }, { home: h, server });
       assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /no actualicé/); assert.deepStrictEqual(r.launches, [], `«${answer}»`);
     }
     // sin terminal: avisa y no corre nada, ni con --yes
     for (const argv of [['--tool', 'codex'], ['--yes']]) {
-      r = await drive(box, { argv }, { home: h });
+      r = await drive(box, { argv }, { home: h, server });
       assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /para actualizarlo/); assert.deepStrictEqual(r.launches, []);
     }
     // el hijo falla: el código del hijo
-    r = await drive(box, { argv: ['--yes'], tty: true, status: 3 }, { home: h });
+    r = await drive(box, { argv: ['--yes'], tty: true, status: 3 }, { home: h, server });
     assert.strictEqual(r.code, 3, r.out);
     // con --audience org, el team-init de este árbol; con --team y sin capa, install --team de este árbol
-    r = await drive(box, { argv: ['--audience', 'org'] }, { home: h });
+    r = await drive(box, { argv: ['--audience', 'org'] }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.deepStrictEqual(r.launches.map((l) => l.args), [treeArgs('team-init')]);
-    r = await drive(box, { argv: ['--team', 'acme/team-profile', '--yes'] }, { home: h });
+    r = await drive(box, { argv: ['--team', 'acme/team-profile', '--yes'] }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.deepStrictEqual(r.launches.map((l) => l.args), [treeArgs('install', '--team', 'acme/team-profile', '--yes')]);
     // con la capa ya puesta, `--team` no pide nada: sigue la comparación de commits
     h = home(); installedAt(h, { commit: NEW, team: { repo: 'acme/team-profile' } });
-    r = await drive(box, { argv: ['--team', 'acme/team-profile'] }, { home: h });
+    r = await drive(box, { argv: ['--team', 'acme/team-profile'] }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /está al día/); assert.deepStrictEqual(r.launches, []);
     // instalado desde un clon, o con otro repo u otra rama: no se compara, se dice cómo actualizar
     h = home(); installedAt(h, { release: false });
-    r = await drive(box, { argv: ['--yes'], tty: true }, { home: h });
+    r = await drive(box, { argv: ['--yes'], tty: true }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /instalado desde un clon/); assert.deepStrictEqual(r.launches, []);
     for (const opt of [{ repo: 'otra/cosa' }, { ref: 'latest' }]) {
       h = home(); installedAt(h, opt);
-      r = await drive(box, { argv: ['--yes'], tty: true }, { home: h });
+      r = await drive(box, { argv: ['--yes'], tty: true }, { home: h, server });
       assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /para actualizarlo/); assert.deepStrictEqual(r.launches, [], JSON.stringify(opt));
     }
     // un estado cuyo árbol ya no está es «sin arnés»: la instalación sigue (como el paquete 1.0.3)
     h = home(); fs.rmSync(installedAt(h), { recursive: true, force: true });
-    r = await drive(box, { argv: ['--yes', '--tool', 'codex'] }, { home: h });
+    r = await drive(box, { argv: ['--yes', '--tool', 'codex'] }, { home: h, server });
     assert.strictEqual(r.code, 0, r.out); assert.deepStrictEqual(r.launches.map((l) => l.args), [installArgs('--defaults', '--yes', '--tool', 'codex')]);
     // un estado que está y no se lee sale 1 sin instalar encima
     h = home(); fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
     fs.writeFileSync(path.join(h, '.tycon', 'state', 'harness-state.json'), '{ no es json');
-    r = await drive(box, { argv: ['--yes'] }, { home: h });
+    r = await drive(box, { argv: ['--yes'] }, { home: h, server });
     assert.strictEqual(r.code, 1, r.out); assert.match(r.out, /no instalo encima/); assert.deepStrictEqual(r.launches, []);
     // sin el commit del paquete (corrido a mano) no hay con qué comparar
     r = await drive(box, { argv: ['--yes'] }, { env: { TYCON_NPX_COMMIT: '' } });
     assert.strictEqual(r.code, 2, r.out); assert.match(r.out, /lo corre el paquete/);
+  } finally { server.close(); fs.rmSync(box, { recursive: true, force: true }); }
+});
+
+test('NpxEntry_PuntaSinNumero_ContestaLoMismoQueUpdate', async () => {
+  // 🔴 Falla con: comparar el commit instalado contra la punta. Con main más adelante y sin número, una máquina al día leía
+  // «hay una versión nueva», y el `update` que se le ofrecía no tenía nada que instalar
+  const box = tmp('npx-sin-numero-');
+  const tags = { '2030.01.16.2': TAGGED };
+  const onMain = (base, head) => (base === TAGGED && head === NEW ? 'ahead' : 'diverged');
+  const cases = [
+    { name: 'instalada la última numerada', at: { commit: TAGGED, version: '2030.01.16.2' }, says: /está al día/ },
+    { name: 'una numerada más nueva: nombra ésa, no la punta', compare: onMain, at: {}, says: /hay una versión nueva \(eeeeeee\)/, offers: true },
+    { name: 'más adelante que la última numerada, todavía con el piso', compare: () => 'ahead', at: { version: FLOOR }, says: /está al día/ },
+    { name: 'un número más alto que el publicado', at: { version: '2030.02.01.1' }, says: /está al día/ },
+    { name: 'sin poder comprobar que la numerada esté en main', at: {}, says: /no pude mirar si hay una versión nueva \(no pude comprobar/ },
+    { name: 'sin poder comprobar si lo instalado ya la trae', compare: (base, head) => (head === NEW ? 'ahead' : 500), at: { version: FLOOR }, says: /no pude mirar si hay una versión nueva \(/ },
+    { name: 'GitHub caído', down: true, at: {}, says: /no pude mirar si hay una versión nueva \(/ },
+  ];
+  try {
+    for (const c of cases) {
+      const server = c.down ? await serve(() => ({ status: 500, body: '{}' })) : await published(tags, c.compare);
+      try {
+        const h = fs.mkdtempSync(path.join(box, 'home-')); installedAt(h, c.at);
+        const state = path.join(h, '.tycon', 'state', 'harness-state.json');
+        const before = read(state);
+        const r = await drive(box, { argv: ['--yes'], tty: true }, { home: h, server });
+        assert.strictEqual(r.code, 0, `${c.name}: ${r.out}`);
+        assert.match(r.out, c.says, c.name);
+        const answers = [/está al día/, /: hay una versión nueva/, /; no pude mirar/].filter((x) => x.test(r.out));
+        assert.strictEqual(answers.length, 1, `${c.name}: una sola respuesta — ${r.out}`);
+        assert.deepStrictEqual(r.launches.map((l) => l.args), c.offers ? [treeArgs('update', '--yes')] : [], c.name);
+        assert.strictEqual(read(state), before, `${c.name}: mirar no toca el estado`);
+      } finally { server.close(); }
+    }
   } finally { fs.rmSync(box, { recursive: true, force: true }); }
 });
 
 test('T9 NpxEntry_UnSoloNumero @story-8.80 @ac-8', async () => {
   const box = tmp('npx-numero-');
+  const server = await published({ '2030.01.16.2': NEW });
   try {
     const src = read(NPX);
     assert.ok(!/\.version\b|versión \$\{/.test(src), 'npx.js no lee ni nombra el número de versión instalado');
     const number = /\d+\.\d+\.\d+/;
     // la máquina instalada tiene una versión vieja: ninguna salida de npx.js la nombra (la línea de versión es la del instalador)
     let h = fs.mkdtempSync(path.join(box, 'home-')); installedAt(h, { commit: NEW });
-    let r = await drive(box, { argv: ['--tool', 'codex'] }, { home: h });
+    let r = await drive(box, { argv: ['--tool', 'codex'] }, { home: h, server });
     assert.ok(!number.test(r.out) && !/versión \d/.test(r.out), `al día: ${r.out}`);
     h = fs.mkdtempSync(path.join(box, 'home-')); installedAt(h);
     for (const spec of [{ argv: ['--yes'], tty: true }, { argv: ['--tool', 'codex'], tty: true, answer: 'n' }, { argv: ['--tool', 'codex'] }]) {
-      r = await drive(box, spec, { home: h });
+      r = await drive(box, spec, { home: h, server });
       assert.ok(!number.test(r.out) && !/versión \d/.test(r.out), `actualización: ${r.out}`);
     }
     // la instalación nueva y el alta de la organización: nada de números
@@ -371,7 +426,7 @@ test('T9 NpxEntry_UnSoloNumero @story-8.80 @ac-8', async () => {
         assert.ok(!number.test(r.out), `instalación: ${r.out}`);
       }
     } finally { toy.close(); }
-  } finally { fs.rmSync(box, { recursive: true, force: true }); }
+  } finally { server.close(); fs.rmSync(box, { recursive: true, force: true }); }
 });
 
 test('T10 NpxEntry_PaqueteViejoSigueAndando @story-8.80 @ac-9', async (t) => {

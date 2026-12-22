@@ -537,8 +537,13 @@ for k in ["ado.org","integraciones.clockify","integraciones.engram","integracion
   clone_machine_g "$BASE/lab28yd"
   printf '%s' "permiso-lab-28y" | harness config set github.token >/dev/null 2>&1
   TYCON_MIGRATE_DIE_AT=start harness migrate --to-home >/dev/null 2>&1
-  PERM="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(JOURNAL)" 2>/dev/null)"
-  [ "$PERM" = 600 ] && ok "el diario de la mudanza (que guarda el texto de config.json, con el permiso) queda 0600" || bad "el diario quedó con permisos $PERM"
+  # el modo 0600 es de POSIX: en Windows no se aplica y el modo que se lee (666) no dice quién puede leer el archivo
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — el diario de la mudanza en 0600 NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod no cambia nada)" ;;
+    *)
+      PERM="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$(JOURNAL)" 2>/dev/null)"
+      [ "$PERM" = 600 ] && ok "el diario de la mudanza (que guarda el texto de config.json, con el permiso) queda 0600" || bad "el diario quedó con permisos $PERM" ;;
+  esac
   harness startup >/dev/null 2>&1
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   # (d) un perfil ROTO en el clon: precondición fallida, 1, HOME idéntica; sin perfil: «nada que pasar» y la mudanza sigue

@@ -422,9 +422,8 @@ test('T19 Release_SameCommitGetsItsTag_AdoptsTheNumber', () => {
 
 test('T20 Sources_Check_PendingTip_QuietWhenFresh_SaysItWhenOld', () => {
   for (const [hoursAgo, quiet] of [[0, true], [8, false]]) {
+    // ninguna versión numerada en la rama: no hay qué seguir mientras la punta espera
     const { pub, work } = toy();
-    git(work, ['tag', 'v2030.01.16.1', 'HEAD']);
-    git(work, ['push', '--quiet', 'origin', 'refs/tags/v2030.01.16.1']);
     const clone = path.join(SCRATCH, `c${serial += 1}`);
     execFileSync('git', ['clone', '--quiet', pub, clone], { env: ENV });
     // el merge siguiente, sin etiqueta, hecho hace `hoursAgo` horas
@@ -442,6 +441,85 @@ test('T20 Sources_Check_PendingTip_QuietWhenFresh_SaysItWhenOld', () => {
       assert.match(r.reason, /sin su número .* ninguna máquina se actualiza/);
     }
   }
+});
+
+// ── la última versión numerada, cuando la punta no tiene número ──────────────────────────────────────────────────────
+// 🔴 Falla con: un clon que espera a la punta (no se actualiza nunca si no todos los commits reciben número), que baja la
+// punta sin número, o que retrocede a una versión que ya contiene
+test('Sources_UntaggedTip_FollowsTheLastNumbered_NeverTheTip_NeverBack', () => {
+  const { pub, work } = toy();
+  const installed = git(work, ['rev-parse', 'HEAD']);
+  git(work, ['tag', 'v2030.01.16.1', installed]);
+  const clone = path.join(SCRATCH, `c${serial += 1}`);
+  execFileSync('git', ['clone', '--quiet', pub, clone], { env: ENV });
+  git(clone, ['checkout', '--quiet', '-B', SRC.INSTALLED_BRANCH]);
+  const numbered = merge(work, 'b');
+  git(work, ['tag', 'v2030.01.16.2', numbered]);
+  // una etiqueta más alta en un commit que main no contiene no cuenta
+  git(work, ['checkout', '--quiet', '-b', 'otra']);
+  fs.writeFileSync(path.join(work, 'x.txt'), 'x\n');
+  git(work, ['add', '-A']);
+  git(work, ['commit', '--quiet', '-m', 'fuera de main']);
+  git(work, ['tag', 'v2030.01.16.9', 'HEAD']);
+  git(work, ['checkout', '--quiet', 'main']);
+  git(work, ['push', '--quiet', 'origin', '--tags']);
+  const tip = merge(work, 'c');
+  const src = { name: 'harness', dir: clone, ref: 'main', rewrites: true, commit: installed };
+  const look = () => SRC.check(src, { env: ENV, channel: 'stable', budgetS: 30 });
+  const c = look();
+  assert.deepStrictEqual([c.status, c.to, c.numbers.to], ['new', numbered, '2030.01.16.2'], JSON.stringify(c));
+  const a = SRC.advance(src, { env: ENV, home: SCRATCH });
+  assert.strictEqual(a.ok, true, a.reason);
+  assert.strictEqual(git(clone, ['rev-parse', 'HEAD']), numbered, 'va a la numerada, no a la punta');
+  const again = look();
+  assert.strictEqual(again.status, 'up_to_date', JSON.stringify(again));
+  assert.match(again.note, /todavía no tiene su número: la última versión numerada es 2030\.01\.16\.2/);
+  assert.strictEqual(SRC.plan(src, { env: ENV, home: SCRATCH }).upToDate, true);
+  // con días de merges sin número, lo dice: los commits de juguete se fechan hace 8 días
+  const old = new Date(Date.now() - 8 * 86400000).toISOString();
+  const dated = path.join(SCRATCH, `c${serial += 1}`);
+  execFileSync('git', ['clone', '--quiet', pub, dated], { env: ENV });
+  git(dated, ['checkout', '--quiet', '-B', 'main', numbered]);
+  execFileSync('git', ['-C', dated, 'commit', '--quiet', '--allow-empty', '-m', 'viejo'], { env: Object.assign({}, ENV, { GIT_COMMITTER_DATE: old }) });
+  git(dated, ['push', '--quiet', '--force', 'origin', 'main']);
+  const late = look();
+  assert.strictEqual(late.status, 'unknown', JSON.stringify(late));
+  assert.match(late.reason, /lleva 8 días con merges sin número .* ninguna máquina se actualiza/);
+  git(work, ['push', '--quiet', '--force', 'origin', 'main']);
+  // instalada la punta sin número (quedó con el piso): ya contiene la numerada, no se vuelve atrás
+  git(clone, ['reset', '--quiet', '--hard', tip]);
+  merge(work, 'd');
+  assert.strictEqual(look().status, 'up_to_date');
+  assert.strictEqual(SRC.advance(src, { env: ENV, home: SCRATCH }).unchanged, true);
+  assert.strictEqual(git(clone, ['rev-parse', 'HEAD']), tip);
+});
+
+// 🔴 Falla con: una etiqueta puesta en un commit que no está en main, instalada en todas las máquinas; o una que no se pudo
+// comprobar, dada por buena
+test('Release_UntaggedTip_FollowsTheLastNumbered_OnlyIfMainHasIt', () => {
+  const [TIP, GOOD, BAD, OLD] = ['a', 'b', 'c', 'd'].map((x) => x.repeat(40));
+  const tags = { 'v2030.01.16.1': OLD, 'v2030.01.16.2': GOOD, 'v2030.01.16.10': BAD };
+  const client = (compare) => {
+    const asked = [];
+    return { asked, get(route) { asked.push(route); const st = compare(route); return typeof st === 'number' ? { ok: true, status: st, headers: {}, json: null } : { ok: true, status: 200, headers: {}, json: { status: st } }; } };
+  };
+  const tip = () => ({ status: 'ok', ref: 'main', commit: TIP, version: FLOOR, tagged: false, pending: true, tags, note: null });
+  const real = (route) => (route.includes(BAD) ? 'diverged' : 'ahead');
+  const good = RL.followNumbered(client(real), 'o/n', tip(), tags, '2030.01.16.1');
+  assert.deepStrictEqual([good.commit, good.version, good.pending, good.etag], [GOOD, '2030.01.16.2', false, null], 'la de afuera de main se saltea');
+  assert.match(good.note, /la última versión numerada es 2030\.01\.16\.2/);
+  // lo que no es más nuevo que lo instalado no gasta la API
+  const quiet = client(real);
+  assert.strictEqual(RL.followNumbered(quiet, 'o/n', tip(), { 'v2030.01.16.2': GOOD }, '2030.01.16.2').commit, GOOD);
+  assert.deepStrictEqual(quiet.asked, []);
+  // sin poder comprobarlo, sin ninguna etiqueta o con todas afuera: la punta, esperando
+  for (const [c, t] of [[client(() => 500), tags], [client(real), {}], [client(() => 'diverged'), tags]]) {
+    const r = RL.followNumbered(c, 'o/n', tip(), t, null);
+    assert.deepStrictEqual([r.commit, r.pending], [TIP, true]);
+  }
+  // una punta con su número no cambia
+  const numbered = { status: 'ok', commit: TIP, pending: false };
+  assert.strictEqual(RL.followNumbered(client(real), 'o/n', numbered, tags, null), numbered);
 });
 
 test('T21 Sources_AnnotatedTag_DoesNotNumber', () => {

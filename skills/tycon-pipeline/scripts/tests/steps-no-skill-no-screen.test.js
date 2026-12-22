@@ -23,6 +23,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
+// una ruta en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
+const { slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 const STEPS = path.join(SCRIPTS, '..', 'steps');
 const leer = (f) => fs.readFileSync(path.join(STEPS, f), 'utf8');
 
@@ -92,8 +94,8 @@ function juguete(armarComando) {
   const evid = path.join(repo, '.advisors', 'dod-runtime');
   for (const [ac, args] of [[1, '5, 3'], [2, '2, 5']]) {
     const cmd = armarComando(ac, args)
-      .replace('~/.claude/agent-skills/skills/tycon-pipeline/scripts/smoke-run.sh', path.join(SCRIPTS, 'smoke-run.sh'))
-      .replace('<evidence-dir>', evid).replace('<ruta-de-la-story.md>', story);
+      .replace('~/.claude/agent-skills/skills/tycon-pipeline/scripts/smoke-run.sh', slashPath(path.join(SCRIPTS, 'smoke-run.sh')))
+      .replace('<evidence-dir>', slashPath(evid)).replace('<ruta-de-la-story.md>', slashPath(story));
     const r = spawnSync('bash', ['-c', cmd], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 0, `el humo del criterio ${ac}: ${r.stdout}${r.stderr}`);
   }

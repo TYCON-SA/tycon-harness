@@ -523,9 +523,10 @@ function launcherDenial(said) {
   if (!said || !said.deny) return null;
   const r = String(said.reason || '');
   // el lanzador (`no pudo correr: …`), la entrada única con el freno que murió (`… y su regla es frenar`) o que venció
-  // (`no decidió a tiempo: el comando no corrió`) y el piso de Node con un Node viejo
+  // (`no decidió a tiempo: el comando no corrió`) y el piso de Node con un Node viejo, o con un freno que se cortó o que
+  // en Windows se cayó sin leer la entrada. El que salió con 2 frenó: ése es del freno
   return /el freno \S+ (?:no pudo correr(?::| y su regla es frenar)|no decidió a tiempo: el comando no corrió)/.test(r)
-    || /^Node [^:\n]+: (el arnés necesita Node|el Node del arnés también es viejo|no pude)/m.test(r) ? r : null;
+    || /^Node [^:\n]+: (el arnés necesita Node|el Node del arnés (?:también es viejo|se cortó)|no pude|el freno salió con código (?!2 )\d+ sin leer)/m.test(r) ? r : null;
 }
 
 /**
@@ -988,11 +989,14 @@ function runCase(tool, hookDef, caseDef, ctx) {
     }
     // 🔴 Un hook que SE VA SIN LEER su entrada no es un rojo. Los hooks "quiet" —el opt-in apagado, el comando que no es
     // el suyo— salen en las primeras líneas, antes de leer stdin. Si el corredor todavía está escribiendo la entrada
-    // cuando el proceso cierra, el sistema devuelve EPIPE: en una Mac el buffer del pipe se lo traga y nunca se ve; en
+    // cuando el proceso cierra, el sistema devuelve EPIPE (EOF en Windows): en una Mac el buffer del pipe se lo traga y nunca se ve; en
     // ubuntu aparece como "ERROR: spawnSync bash EPIPE" y una paridad rota, sobre un caso que en las dos herramientas
     // hace exactamente lo que promete. El proceso SÍ corrió y SÍ terminó (hay `status`): se evalúa lo que hizo, como a
     // cualquier otro.
-    if (res.error && res.error.code === 'EPIPE' && res.status !== null) res.error = null;
+    // Uno que no arrancó o que cortó una señal no trae código: sigue siendo un error. Escrito acá y no con
+    // `scripts/lib/script-output.js`: el corredor se copia solo a otros árboles, que no lo traen.
+    const entradaCerrada = res.error && (res.error.code === 'EPIPE' || (process.platform === 'win32' && res.error.code === 'EOF'));
+    if (entradaCerrada && typeof res.status === 'number' && !res.signal) res.error = null;
     if (res.error) throw res.error;
     // por el comando registrado, el lanzador y el piso de Node también niegan cuando el freno NO corrió (sin Git Bash,
     // sin el archivo, con un Node viejo): esa negativa no dice nada del freno, y contarla como «frenó» daría un verde sin medir
