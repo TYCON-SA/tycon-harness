@@ -3,7 +3,8 @@
 //
 // La CI: cada control de la punta (check-runs sin los de vueltas viejas, y estados de commit, de cada contexto el más
 // nuevo) es una etapa, con su conclusión tal como la da GitHub; `running` si alguno no terminó, `failed` si alguno
-// terminó mal, `none` sin ninguno. El valor no dice «desplegado»: un control verde no es un despliegue.
+// terminó mal, `none` sin ninguno. Los de una corrida lanzada a mano no cuentan, como en el
+// estado que GitHub le da al pedido (`ciState` de la lista). El valor no dice «desplegado»: un control verde no es un despliegue.
 //
 // La cola: las corridas `queued` e `in_progress` de cada repo (`args.repos`, o los repos de GitHub de team-repos.json),
 // con quién las disparó y desde cuándo, y cuando GitHub lo dice, de qué rama (`branch`), de qué pedido (`changeRequest`)
@@ -23,7 +24,7 @@ function leerCi(args, ctx) {
   if (!repo) return no('rechazado', 'el repo no tiene forma de repo de GitHub (dueño/nombre)');
   const punta = String(args.commit || args.branch || '');
   if (!/^(?!-)(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/.test(punta)) return no('rechazado', 'falta el commit o la rama, o no tiene forma de commit o de rama');
-  const c = controles(ctx, repo, encodeURIComponent(punta));
+  const c = controles(ctx, repo, encodeURIComponent(punta), { sinLasDeMano: true });
   if (c.problem) return comoLectura(c.problem);
   const stages = c.value.map((x) => ({ pipeline: null, name: String(x.name || ''), result: x.status === 'completed' && x.conclusion ? String(x.conclusion) : null }));
   if (!stages.length) return { ok: true, value: { state: 'none', stages } };
