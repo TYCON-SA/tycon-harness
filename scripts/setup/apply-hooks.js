@@ -803,6 +803,12 @@ function leadingInterpreter(cmd) {
   return m ? m[1] : null;
 }
 const fwd = (p) => String(p).replace(/\\/g, '/');
+/**
+ * Una ruta como se escribe en un comando: en Windows, con barras normales. También con `--platform posix`, que ahí es el
+ * instalador de consola corrido por Git Bash: con barras invertidas, owner-approvals.js toma por ajenos los ganchos del
+ * arnés. En Mac y Linux, tal cual: la barra invertida puede ser parte de un nombre.
+ */
+const inCommand = (p, windows = false) => (windows || process.platform === 'win32' ? fwd(p) : p);
 const nameOf = (spec) => spec.replace(/^@tcg:/, '');
 
 /** Tres resultados, nunca dos: tiene \r\n · no tiene · no se pudo leer (con el motivo). */
@@ -919,7 +925,7 @@ function hookHeads(o) {
     const here = path.join(script.slice(0, -rel.length), ...file.split(/[\\/]/).slice(-3));
     return !unsafeChar(here) && fs.existsSync(here) && fileId(here) === fileId(file) ? here : file;
   };
-  const written = (file, h, script) => { const p = beside(file, h, script); return windows ? fwd(p) : p; };
+  const written = (file, h, script) => { const p = beside(file, h, script); return inCommand(p, windows); };
   const jsHead = (h, script) => (useFloor ? `node "${written(floorAbs, h, script)}"${isGate(h) ? ' --gate' : ''}` : jsPrefix);
   // un freno con lanzador (`launcher` en la lista) va detrás de él: `bash "<lanzador>" <intérprete> "<guion>"`. En
   // Windows no: la herramienta lanza ahí los ganchos con el bash de Git y el lanzador no está medido (límite declarado)
@@ -967,9 +973,9 @@ function applyToSettings(settings, o) {
   // tres clases de spec: `@tcg:` (scripts/hooks del árbol), `@int:` (integrations/ del árbol) y el resto (skills/)
   const intDir = o.integrationsDir || path.join(path.dirname(path.dirname(o.hooksDir)), 'integrations');
   const resolve = (spec) => {
-    if (spec.startsWith('@tcg:')) return path.join(o.hooksDir, spec.slice(5));
+    if (spec.startsWith('@tcg:')) return inCommand(path.join(o.hooksDir, spec.slice(5)));
     const i = intSpec(spec);
-    return i ? path.join(intDir, i.name, i.rel) : path.join(o.skills, spec);
+    return inCommand(i ? path.join(intDir, i.name, i.rel) : path.join(o.skills, spec));
   };
   const repoPathOf = (spec) => {
     if (spec.startsWith('@tcg:')) return `scripts/hooks/${spec.slice(5)}`;
@@ -1158,7 +1164,7 @@ function applyToSettings(settings, o) {
     if (!now || !/(?:^|[/"])node(?:\.exe)?"?$/i.test(now)) return null;
     // el guion queda como estaba escrito si existe; la ruta de una versión, borrada o no, vuelve a la estable
     const old = scriptOf(cmd);
-    const script = old && fs.existsSync(old) && !deadSame(cmd, h) ? old : absCmd;
+    const script = old && fs.existsSync(old) && !deadSame(cmd, h) ? inCommand(old) : absCmd;
     // el lanzador escrito queda si existe, y sale por el árbol del guion si ahí es el mismo archivo: correr el aplicador
     // por el enlace o por el clon no cambia la línea
     const keptL = launched && /"([^"]+)"/.exec(launched[0])[1];

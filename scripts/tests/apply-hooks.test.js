@@ -876,7 +876,9 @@ test('T16 ApplyHooks_NodeDelArnes_FormaDelComando @story-8.39 @ac-5 — T13 de l
     const stop = commandsOf(settingsOf(L), 'Stop');
     const comienzo = EN_WINDOWS ? comienzoEnWindows(bin, c.name === 'casa simple' ? 'own' : 'path') : c.want(bin);
     assert.deepStrictEqual(stop, [`${comienzo}"${conBarras(L.abs('@tcg:s.js'))}"`], `${c.name}: la forma del .js`);
-    assert.deepStrictEqual(commandsOf(settingsOf(L), 'PreToolUse'), [`bash "${conBarras(L.abs('@tcg:b.sh'))}"`], `${c.name}: el .sh no cambia`);
+    // en Windows, con el Node del arnés escrito por su ruta, un `.sh` va por el lanzador; si no, con `bash`, como en Mac
+    const antesDelSh = EN_WINDOWS && c.name === 'casa simple' ? `${comienzo}"${conBarras(RUN_SH)}"` : 'bash';
+    assert.deepStrictEqual(commandsOf(settingsOf(L), 'PreToolUse'), [`${antesDelSh} "${conBarras(L.abs('@tcg:b.sh'))}"`], `${c.name}: la forma del .sh`);
     // el instalador corrido suelto otra vez (sin harness.js ni TYCON_NODE_BIN): la misma forma, nada que cambiar
     const h = sha(L.settingsPath);
     assert.strictEqual(run(L, [], env).status, 0);
@@ -1067,8 +1069,8 @@ test('T2 ApplyHooks_SinNodeDelArnes_LanzadorYLineaRoja @story-8.93 @ac-2', (t) =
     const L = lab(t, { list: LIST_A(), files: FILES_A, settings: {} });
     const r = run(L, ['--platform', platform]);
     assert.strictEqual(r.status, 0, r.stderr);
-    const fl = platform === 'windows' ? FLOOR.replace(/\\/g, '/') : FLOOR;
-    const ab = (spec) => (platform === 'windows' ? L.abs(spec).replace(/\\/g, '/') : L.abs(spec));
+    const fl = conBarras(FLOOR);
+    const ab = (spec) => conBarras(L.abs(spec));
     const s = settingsOf(L);
     // en Windows el freno va además por el lanzador con --gate: niega en JSON con 0
     const via = platform === 'windows' ? ` "${RUN_SH.replace(/\\/g, '/')}" --gate` : '';
@@ -1093,7 +1095,7 @@ test('T3 ApplyHooks_RutaVieja_SeReArraiga @story-8.93 @ac-3', (t) => {
     const r = run(L, ['--platform', platform]);
     assert.strictEqual(r.status, 0, r.stderr);
     const cmds = commandsOf(settingsOf(L), 'PostToolUse');
-    const live = platform === 'windows' ? L.abs('tycon-pipeline/scripts/anota.js').replace(/\\/g, '/') : L.abs('tycon-pipeline/scripts/anota.js');
+    const live = conBarras(L.abs('tycon-pipeline/scripts/anota.js'));
     assert.strictEqual(cmds.length, 1, `${platform}: uno solo, no el muerto al lado del nuevo: ${JSON.stringify(cmds)}`);
     assert.ok(cmds[0].endsWith(`"${live}"`), `${platform}: la ruta estable: ${cmds[0]}`);
     assert.ok(!cmds[0].includes('2026.10.20.36'), `${platform}: la carpeta borrada no queda`);
@@ -1121,7 +1123,7 @@ test('T3 ApplyHooks_TrasladadoDeMatcherChico_RutaYFormaBien @story-8.93 @ac-3', 
     const cmds = commandsOf(settingsOf(L), 'PostToolUse');
     assert.strictEqual(cmds.length, 1, JSON.stringify(cmds));
     assert.ok(!cmds[0].includes('undefined'), cmds[0]);
-    assert.ok(cmds[0].endsWith(`"${L.abs('tycon-pipeline/scripts/anota.js')}"`), cmds[0]);
+    assert.ok(cmds[0].endsWith(`"${conBarras(L.abs('tycon-pipeline/scripts/anota.js'))}"`), cmds[0]);
   }
 });
 
@@ -1186,7 +1188,19 @@ test('T1 Codex_SinNodeDelArnes_PisoConGateYBarrasNormales @story-8.93 @ac-1', ()
   const formas = C.plantillas(frag);
   const otra = `node C:\\Users\\dev\\copia\\harness\\scripts\\lib\\node-floor.js --gate C:\\Users\\dev\\copia\\skills/${gate}`;
   assert.ok(formas.some((re) => re.test(otra)), 'la forma del piso de otro árbol de Windows es del arnés');
-  assert.ok(formas.some((re) => re.test(pre)), 'y la que acaba de escribir también');
+  assert.ok(formas.some((re) => re.test(stop)), 'y la que acaba de escribir también');
+  // lo recién escrito, visto por un despliegue desde otro árbol, se reemplaza y no se suma; el gancho del dev queda. En
+  // Windows el freno va por el lanzador, y se reconoce por él
+  for (const platform of ['darwin', 'win32']) {
+    const interp = { prefix: 'node', own: false, switch: 'on' };
+    const written = C.substitute(frag, ROOT, 'C:/Users/dev/skills', { interp, platform });
+    assert.strictEqual(written.hooks.PreToolUse[0].hooks[0].command.includes('run-sh-hook.js'), platform === 'win32', `${platform}, la vara: el lanzador, sólo en Windows`);
+    written.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'node C:/del-dev/propio.js' }] });
+    const next = C.substitute(frag, 'C:/otra/harness', 'C:/otra/skills', { interp, platform });
+    const merged = C.merge(written, next, 'C:/otra/harness', 'C:/otra/skills', formas);
+    assert.deepStrictEqual(commandsOf(merged, 'PreToolUse'), ['node C:/del-dev/propio.js', ...commandsOf(next, 'PreToolUse')], `${platform}: el freno, una sola vez`);
+    assert.deepStrictEqual(commandsOf(merged, 'Stop'), commandsOf(next, 'Stop'), `${platform}: el del cierre, una sola vez`);
+  }
   // con el Node del arnés, ese Node; apagado a propósito, `node`
   assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: '/h/node', own: true, switch: 'on' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('/h/node /s/'));
   assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: 'node', own: false, switch: 'off' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('node /s/'));
@@ -1288,6 +1302,8 @@ function maquinaConVersiones(t) {
   return { home, version, apuntar, aplicar, comandos, settingsPath, skills, listPath };
 }
 
+// La forma de Mac y Linux también se mide en Windows: es la del instalador de consola corrido por Git Bash.
+// 🔴 Falla con: en Windows, un comando con barras invertidas: los ganchos del arnés cuentan como ajenos.
 test('ApplyHooks_InstalarYActualizar_LosGanchosNombranElEnlace', (t) => {
   const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
   for (const platform of ['posix', 'windows']) {
@@ -1422,16 +1438,17 @@ function placeOnlyMachine(t) {
   };
   const read = () => JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   // cambia una carpeta por otra en todos los comandos, con la barra con que cada plataforma la escribe
-  const reroot = (from, to) => {
+  const edit = (change) => {
     const s = read();
-    const slash = (p) => p.replace(/\\/g, '/');
-    for (const g of Object.values(s.hooks).flat()) for (const h of g.hooks) h.command = h.command.split(from).join(to).split(slash(from)).join(slash(to));
+    for (const g of Object.values(s.hooks).flat()) for (const h of g.hooks) h.command = change(h.command);
     fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2));
   };
+  const slash = (p) => p.replace(/\\/g, '/');
+  const reroot = (from, to) => edit((c) => c.split(from).join(to).split(slash(from)).join(slash(to)));
   const commands = () => Object.values(read().hooks).flat().flatMap((g) => g.hooks.map((h) => h.command));
   // qué queda registrado, sin mirar por qué carpeta: evento, filtro y guion, en su orden
   const registered = () => Object.entries(read().hooks).flatMap(([ev, groups]) => groups.flatMap((g) => g.hooks.map((h) => `${ev}|${g.matcher || ''}|${path.basename(mod.scriptOf(h.command))}`)));
-  return { base, place, clone, point, apply, reroot, commands, registered };
+  return { base, place, clone, point, apply, edit, reroot, commands, registered };
 }
 const quotedOf = (c) => [...c.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 
@@ -1459,6 +1476,13 @@ for (const platform of ['windows', 'posix']) {
     assert.notDeepStrictEqual(M.commands(), cmds, `${platform}, la vara: la línea quedó a medias`);
     M.apply(root, platform);
     assert.deepStrictEqual(M.commands(), cmds, `${platform}: la línea a medias se pone al día`);
+    // una línea de antes del lanzador, con el guion por el lugar: el lanzador que se le suma va por el lugar
+    if (platform === 'posix') {
+      M.edit((c) => c.replace(/^bash "[^"]*node-missing-launcher\.sh" /, ''));
+      assert.notDeepStrictEqual(M.commands(), cmds, 'la vara: la línea quedó sin lanzador');
+      M.apply(root, platform);
+      assert.deepStrictEqual(M.commands(), cmds, 'el lanzador que se suma va por el lugar');
+    }
   });
 }
 
