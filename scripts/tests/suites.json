@@ -7274,6 +7274,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2004 (rojas de Windows): la consola con que una prueba de Node corre un guion y un PATH sin un programa (tests/lib/real-shell.js: /bin/bash en Mac y Linux, el bash de adentro de Git en Windows), y un nombre raro que el disco admite (tests/lib/disk-names.js). Las ramas de Windows se miden desde cualquier máquina. Lanza dos bash y un git de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/real-shell-and-names.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.115 (T12): los tres frenos de shell que leen la entrada (safety-guard-pre.sh, test-scope-guard-pre.sh, engram-pre-commit.sh) con un jq que imita al de Windows (escribe \\r\\n salvo con -b), uno que no conoce -b y el respaldo con node: los comandos de varios renglones frenan como en la Mac, todo \\r en el comando (y en PowerShell los separadores raros) frena por CMD-C1 en los tres, también con el freno de seguridad apagado, y el freno no se relanza a sí mismo. Cada llamada con tope de 60 s.",
       "raiz": "arnes",
       "ruta": "tests/jq-carriage-return.test.js",
@@ -7955,6 +7961,12 @@
       "__nota": "cada prueba aislada de la máquina: la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja.",
       "raiz": "arnes",
       "ruta": "tests/test-isolation.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "en Windows, Node lee la carpeta personal de USERPROFILE y no de HOME: entornoDeSuite carga scripts/lib/suite-home-follow.js para que una prueba que cambia sólo HOME no lea ni escriba en la de quien corre, y anota cada vez que actúa. Imita a Windows desde cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/suite-home-follow.test.js",
       "requiere": []
     },
     {

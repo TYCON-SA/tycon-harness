@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { wildcardName } = require('../../../../scripts/tests/lib/disk-names.js');
 
 const dep = require('../lib/deprecated.js');
 const cs = require('../lib/config-source.js');
@@ -194,13 +195,15 @@ test('Deprecated_NoSePuedeMirar_NoClasifica', () => {
 });
 
 test('Deprecated_BordesDeLosGlobs', () => {
+  // `matchGlob` no conoce `?` ni `[`: son un caracter más, como en la superficie de los revisores
+  const literal = `src/${wildcardName('v', '1', '.js', '?')}`;
   const yaml = [
     'deprecated:',
     '  paths:',
     '    - path: src/viejo/',
     '      level: frozen',
     '      reason: "carpeta con barra final"',
-    '    - path: "src/v?.js"',   // `matchGlob` no conoce `?`: es un caracter más, como en la superficie de los revisores
+    `    - path: "${literal}"`,
     '      level: frozen',
     '      reason: "un signo literal"',
     '    - path: "src/{a,b}.old.js"',
@@ -213,10 +216,10 @@ test('Deprecated_BordesDeLosGlobs', () => {
     '      level: dead',
     '      reason: "dos"',
   ].join('\n') + '\n';
-  const d = repo({ commiteado: yaml, archivos: { 'src/viejo/a.js': 'x\n', 'src/v?.js': 'x\n', 'src/v1.js': 'x\n', 'src/a.old.js': 'x\n', 'src/c.old.js': 'x\n', 'src/doble/x.js': 'x\n' } });
+  const d = repo({ commiteado: yaml, archivos: { 'src/viejo/a.js': 'x\n', [literal]: 'x\n', 'src/v1.js': 'x\n', 'src/a.old.js': 'x\n', 'src/c.old.js': 'x\n', 'src/doble/x.js': 'x\n' } });
   const lv = (rel) => { const c = dep.clasificar(d, path.join(d, rel), { stateDir: estado() }); return c && c.level; };
   assert.equal(lv('src/viejo/a.js'), 'frozen');
-  assert.equal(lv('src/v?.js'), 'frozen');
+  assert.equal(lv(literal), 'frozen');
   assert.equal(lv('src/v1.js'), null);
   assert.equal(lv('src/a.old.js'), 'frozen');
   assert.equal(lv('src/c.old.js'), null);

@@ -21,6 +21,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { gitQuotedName } = require('./lib/disk-names.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const FRENO = path.join(RAIZ, 'scripts', 'ci', 'check-staged-ci-rules.js');
@@ -82,10 +83,11 @@ test('StagedCiRules_GrepQPipefail_RedWithFileLineAndFix', () => {
 
 test('StagedCiRules_OddPathNames — una ruta con comillas o espacios no se saltea', () => {
   const d = lab();
-  stage(d, 'scripts/tools/con "comillas" y espacio.sh', MALO_SH);
+  const nombre = gitQuotedName(gitQuotedName('con ', 'comillas'), ' y espacio.sh');
+  stage(d, `scripts/tools/${nombre}`, MALO_SH);
   const r = run(d);
   assert.strictEqual(r.rc, 1, r.out);
-  assert.match(r.out, /con "comillas" y espacio\.sh:3/);
+  assert.ok(r.out.includes(`${nombre}:3`), r.out);
 });
 
 test('StagedCiRules_ReadsTheIndexNotTheDisk — arreglado en el disco sin git add sigue frenando', () => {

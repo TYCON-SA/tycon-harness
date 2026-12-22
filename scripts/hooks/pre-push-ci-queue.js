@@ -19,8 +19,10 @@
  * las que nombran el pedido y no la rama). El pedido de la rama que se empuja no suma una ejecución si su CI ya está en
  * marcha (la nueva reemplaza la vieja), pero sigue ocupando su lugar: en un empuje de varias ramas cuenta para las
  * demás. No cuentan la cola de merge, que tiene su propio tope, ni las ejecuciones de `main` que no nombran un pedido
- * (las de cada merge). Un empuje de varias ramas suma cada una, y uno con más ramas que el tope no sale nunca: se empuja
- * de a menos.
+ * (las de cada merge). La de un pedido en borrador cuenta sólo en curso: en cola no usa máquinas, y la que arrancó en
+ * borrador saltea casi todo (22/12: una así ocupaba un lugar entero y dejó esperando dos veces un empuje listo). En curso
+ * cuenta, porque pudo arrancar antes de pasar a borrador, y sin estado también. Un empuje de varias ramas suma cada una,
+ * y uno con más ramas que el tope no sale nunca: se empuja de a menos.
  *
  * LAS COLGADAS. Una ejecución que lleva más de 2 horas en cola mientras la plataforma ya puso en curso otra más nueva
  * no cuenta: la plataforma reparte máquinas y a ésa la salteó (8/12: dos así, de dos pedidos, en cola desde el día
@@ -31,7 +33,8 @@
  * ninguna si no hay otra más nueva en curso (la plataforma puede estar trabada entera, y ahí el tope hace falta) o si
  * alguna ejecución trae una hora posterior a la de esta máquina (el reloj no es de fiar).
  *
- * QUÉ NO FRENA. Una rama cuyo pedido abierto está en borrador (su CI no corre). Una rama sin pedido sí: el empuje es el
+ * QUÉ NO FRENA. Una rama cuyo pedido abierto está en borrador (su ejecución saltea casi todo y no suma: su ejecución en
+ * curso, si la tiene, ya cuenta). Una rama sin pedido sí: el empuje es el
  * turno del pedido que viene.
  *
  * LÍMITES DECLARADOS (decisión de la coordinadora, 7/12: el freno es contra muchos empujes a lo largo de una hora, no
@@ -45,7 +48,9 @@
  * nueva que otra que espera hace más de 2 horas sin estar colgada, y esa otra deja de contar. Al revés, con la
  * plataforma ociosa (nada en curso) las colgadas cuentan: con 3 pedidos que sólo tienen colgadas, una rama nueva espera
  * hasta que algo arranque (empujar a una de esas ramas sale, y su ejecución en curso destraba a las demás). Un reloj de
- * la máquina adelantado acorta las 2 horas, y eso no se detecta. Un empuje
+ * la máquina adelantado acorta las 2 horas, y eso no se detecta. La plataforma no dice si una ejecución arrancó antes o
+ * después de que su pedido pasara a borrador: una en cola de un pedido que pasó a borrador con su CI ya lanzada no
+ * cuenta, aunque al arrancar corra entera; una en curso que arrancó en borrador cuenta, aunque sea chica. Un empuje
  * lanzado con una señal ignorada (`nohup`, o de fondo desde un guion) deja de ignorarla mientras dura la pregunta: si
  * llega, la pregunta se corta y el empuje sale con el aviso de que el freno no pudo correr.
  *
@@ -142,8 +147,8 @@ function pushedBranches(input) {
 
 /**
  * Los pedidos que cuentan: abiertos, distintos, con alguna ejecución en cola o en curso. `runs` es lo que devuelve
- * `queue.read` (`branch`, `changeRequest`, `mergeQueue`), `open` lo de `change-request.list` (`number`, `sourceBranch`),
- * `pushed` las ramas que se empujan. Devuelve `{ running: [{ number, branch, since? }], mine, unknown }`: `since` es la
+ * `queue.read` (`branch`, `changeRequest`, `mergeQueue`, `state`), `open` lo de `change-request.list` (`number`,
+ * `sourceBranch`, `draft`), `pushed` las ramas que se empujan. La de un pedido en borrador, en cola, no cuenta. Devuelve `{ running: [{ number, branch, since? }], mine, unknown }`: `since` es la
  * hora de su ejecución más vieja, si la plataforma la dio; `mine`, las ramas que se empujan cuyo pedido ya tiene la CI en
  * marcha; `unknown` cuenta las ejecuciones que no dicen de qué rama ni de qué pedido son. Una ejecución colgada (en cola,
  * `state: 'queued'`, hace más de 2 horas a la hora `now`, con otra más nueva ya en curso) no cuenta para nada de eso; si
@@ -153,6 +158,7 @@ function pushedBranches(input) {
 function countRunning({ runs, open, pushed, now = Date.now() }) {
   const byBranch = new Map(open.map((p) => [String(p.sourceBranch), Number(p.number)]));
   const branchOf = new Map(open.map((p) => [Number(p.number), String(p.sourceBranch)]));
+  const drafts = new Set(open.filter((p) => p.draft === true).map((p) => Number(p.number)));
   const found = new Map();
   const mine = new Set();
   const hung = new Map();
@@ -172,6 +178,8 @@ function countRunning({ runs, open, pushed, now = Date.now() }) {
     if (r.changeRequest === undefined && r.branch === 'main') continue;
     const n = r.changeRequest !== undefined ? Number(r.changeRequest) : byBranch.get(r.branch);
     if (n === undefined || !branchOf.has(n)) continue;
+    // la de un pedido en borrador cuenta sólo en curso: en cola no usa máquinas, y la de un borrador casi no las pide
+    if (drafts.has(n) && r.state === 'queued') continue;
     const branch = branchOf.get(n);
     // la colgada no cuenta, tampoco para la rama que se empuja: ese empuje arranca una ejecución de verdad
     if (isStuck(r)) {
@@ -321,8 +329,8 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
 
 /**
  * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, own, total, nuevas, running,
- * mine, unknown, stuck }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no
- * corre) ni las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha,
+ * mine, unknown, stuck }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su
+ * ejecución saltea casi todo) ni las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha,
  * también los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `own` son las ramas
  * del empuje que van a quedar con la CI en marcha; `tooMany`: son más que el tope, y esperar no lo arregla.
  */

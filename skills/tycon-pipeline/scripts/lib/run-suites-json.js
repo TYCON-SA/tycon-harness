@@ -1234,6 +1234,8 @@ function main(argv, env = process.env) {
         : await LAB.esperarALaSuite(tmp, { tope: vencida ? 0 : LAB.topeDeEspera(env) });
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, p.entrada.ruta) : null;
       if (dijoEspera) console.log(`[suites.json] ${dijoEspera.trim()}`);
+      // la skill puede correr con un lab-home.js más viejo, que no la trae
+      for (const renglon of LAB.casasSeguidas ? LAB.casasSeguidas(tmp, p.entrada.ruta) : []) console.log(renglon);
       const cortados = espera && espera.cortados.length ? espera.cortados.length : 0;
       if (cortados) leftover.background_cut.push({ suite: p.entrada.ruta, processes: cortados, commands: espera.cortados.slice(0, 3).map((x) => x.cmd) });
       if (home) removeTree(home);   // lo que quede, lo vuelve a intentar removeHomes al final
