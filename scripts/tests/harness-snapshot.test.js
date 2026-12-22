@@ -28,6 +28,8 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SNAPSHOT = path.join(RAIZ, 'scripts', 'setup', 'harness', 'snapshot.js');
 const INSTALLER = path.join(RAIZ, 'scripts', 'install-tycon-hooks.sh');
+// Niega la escritura también en Windows, donde chmod no la saca.
+const NA = require('./lib/no-access.js');
 
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-harness-snapshot-'));
 require('./lib/lab-guard.js').labGuard(BASE, 'harness-snapshot');
@@ -325,12 +327,14 @@ test('T20 · F10 · copia también los comandos del dev que están en subcarpeta
   fs.symlinkSync(outside, path.join(commands, 'linked'), linkType);
   fs.symlinkSync(commands, path.join(commands, 'team', 'loop'), linkType);
   // lo que no se puede leer no entra en la lista: leerlo tiraría y la copia entera no se tomaría. Un enlace que se
-  // apunta a sí mismo, uno colgado y (donde se puede negar) un archivo sin permiso
+  // apunta a sí mismo, uno colgado y (donde se puede negar) un archivo sin permiso. La lista separa carpetas de archivos
+  // antes de mirar si se leen: el comando tiene que seguir siendo un archivo, sin permiso de lectura. En Windows la
+  // prueba de lectura de la lista no ve la lista de permisos: ahí no se mide
   const locked = path.join(commands, 'team', 'locked.md');
-  const canDeny = process.platform !== 'win32' && !(typeof process.getuid === 'function' && process.getuid() === 0);
+  const canDeny = process.platform !== 'win32' && NA.frenan();
   if (process.platform !== 'win32') { fs.symlinkSync('self.md', path.join(commands, 'team', 'self.md')); fs.symlinkSync('missing-target.md', path.join(commands, 'team', 'dangling.md')); }
-  if (canDeny) { write(locked, 'SIN PERMISO\n'); fs.chmodSync(locked, 0o000); } else process.stdout.write('# ⏭ T20 F10: NO MEDIDO — un comando sin permiso de lectura (Windows o root: no hay permiso que negar así)\n');
-  t.after(() => { try { fs.chmodSync(locked, 0o644); } catch (_) { /* no se creó */ } });
+  if (canDeny) { write(locked, 'SIN PERMISO\n'); NA.sinLecturaPorPermiso(locked); } else t.diagnostic(`T20 F10: NO MEDIDO — un comando sin permiso de lectura: ${process.platform === 'win32' ? 'en Windows la lista no mira la lista de permisos' : NA.SIN_FRENO}`);
+  t.after(() => { if (canDeny) NA.devolver(locked, 0o644); });
   const list = S.files({ home, env: {}, tree }).filter((p) => p.startsWith(commands + path.sep));
   assert.deepStrictEqual(list, [
     path.join(commands, 'mine.md'), path.join(commands, 'tycon-instincts.md'),
@@ -727,9 +731,11 @@ test('T55 · el aplicador deja el pre-push global del arnés, y el que la person
   assert.strictEqual(r.rc, 0, `el aplicador salió ${r.rc}: ${r.all.slice(-2000)}`);
   const placed = fs.readFileSync(path.join(r.gitHooks, 'pre-push'), 'utf8');
   assert.strictEqual(placed, fs.readFileSync(path.join(RAIZ, 'scripts', 'hooks', 'git-pre-push-global.sh'), 'utf8'), 'el pre-push global es el del arnés, byte a byte');
-  assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push')).mode & 0o111) !== 0, 'el pre-push global quedó ejecutable');
+  // Windows no tiene el bit de ejecución: ahí git corre el gancho igual, y el modo no dice nada.
+  const conBitDeEjecucion = process.platform !== 'win32';
+  if (conBitDeEjecucion) assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push')).mode & 0o111) !== 0, 'el pre-push global quedó ejecutable');
   assert.strictEqual(fs.readFileSync(path.join(r.gitHooks, 'pre-push.local'), 'utf8'), own, 'el propio sigue, como pre-push.local');
-  assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push.local')).mode & 0o111) !== 0, 'y sigue ejecutable');
+  if (conBitDeEjecucion) assert.ok((fs.statSync(path.join(r.gitHooks, 'pre-push.local')).mode & 0o111) !== 0, 'y sigue ejecutable');
   assert.match(r.all, /tu pre-push global anterior sigue corriendo desde/);
   assert.deepStrictEqual(listBak(r.gitHooks, 'pre-push'), [], 'no queda un pre-push.bak-*: el propio no se perdió, pasó a .local');
 });
@@ -847,7 +853,7 @@ test('T8 FailedPaths_CloseAsFailed_KeepOlderOpen @story-8.224 @ac-1 — tool-cha
 
 // ─── T15 · una copia que no se pudo cerrar lo dice: nunca queda abierta en silencio ─────────────────────────────────
 
-test('T15 Close_CannotClose_SaysSo @story-8.224 @ac-1 — close con el manifiesto ilegible y closeOlder con una vieja que no se deja escribir: lo dicen por el log y no tiran', () => {
+test('T15 Close_CannotClose_SaysSo @story-8.224 @ac-1 — close con el manifiesto ilegible y closeOlder con una vieja que no se deja escribir: lo dicen por el log y no tiran', (t) => {
   const S = snapshot();
   const home = makeHome('t15'); const tree = makeTree('t15', []);
   const settings = path.join(home, '.claude', 'settings.json');
@@ -860,16 +866,16 @@ test('T15 Close_CannotClose_SaysSo @story-8.224 @ac-1 — close con el manifiest
   assert.strictEqual(S.close(broken.dir, { closedBy: 'failed', log: (l) => said.push(l) }), null);
   assert.ok(said.some((l) => l.includes(nameOf(broken.dir)) && /no pude/.test(l)), `close no dijo que no pudo cerrar ${nameOf(broken.dir)}: ${JSON.stringify(said)}`);
   // (b) closeOlder: la vieja abierta está en una carpeta que no se deja escribir
-  if (typeof process.getuid === 'function' && process.getuid() === 0) return;   // root escribe igual: no se puede medir
+  if (!NA.frenan()) { t.diagnostic(`(b) NO MEDIDO — ${NA.SIN_FRENO}`); return; }
   write(settings, '{"v":1}\n');
   const old = S.take({ home, env: {}, tree, reason: 'update', now: now() });
   write(settings, '{"v":2}\n');
   const later = S.take({ home, env: {}, tree, reason: 'startup', force: true, now: now() });
-  fs.chmodSync(old.dir, 0o555);
+  NA.sinEscritura(old.dir);
   const said2 = [];
   try {
     assert.doesNotThrow(() => S.finish(later.dir, { home, env: {}, closedBy: 'startup', older: true, log: (l) => said2.push(l) }));
-  } finally { fs.chmodSync(old.dir, 0o755); }
+  } finally { NA.devolver(old.dir, 0o755); }
   assert.strictEqual(manifestOf(old.dir).open, true, 'la vieja se cerró aunque su carpeta no se dejaba escribir');
   assert.ok(said2.some((l) => l.includes(nameOf(old.dir)) && /sigue abierta/.test(l)), `closeOlder no dijo que ${nameOf(old.dir)} sigue abierta: ${JSON.stringify(said2)}`);
 });
@@ -903,7 +909,6 @@ test('T9 CloseOlder_CopiaFueraDeLaLista_Avisa @story-8.283 @ac-17 @ac-18 — una
 // ─── El doctor vuelve a mirar la copia antes de mostrar el aviso de un cambio a medias ─────────────────────────────
 
 const HARNESS_JS = path.join(RAIZ, 'scripts', 'setup', 'harness.js');
-const comoRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 const CUT = (name) => `a medias: un cambio del arnés se cortó (copia ${name}, update, —): harness.js rollback --to ${name} vuelve a como estaba`;
 /**
  * Una casa de juguete con el estado escrito y el aviso guardado, y una copia `update` tomada (abierta). `release`: la
@@ -1011,7 +1016,7 @@ test('Doctor_CopiaAMedias_AvisaComoHoy_EIlegibleLoDice (T11) @story-8.281 @ac-19
     assert.strictEqual(lines.length, 1, `${label}: ${JSON.stringify(lines)}`);
     assert.match(lines[0], /^aviso pendiente: algo · a medias: .*\(no pude confirmar si la copia sigue abierta: /, label);
     fs.rmSync(other.dir, { recursive: true });
-    // la carpeta de copias ilegible: un archivo en su lugar (en todo sistema) y sin permiso de lectura (POSIX sin root)
+    // la carpeta de copias ilegible: un archivo en su lugar (en todo sistema) y sin permiso de lectura (donde los permisos frenan)
     const root = backupsDir(L.home);
     fs.renameSync(root, `${root}.aparte`);
     fs.writeFileSync(root, 'no es una carpeta');
@@ -1019,10 +1024,11 @@ test('Doctor_CopiaAMedias_AvisaComoHoy_EIlegibleLoDice (T11) @story-8.281 @ac-19
     assert.match(lines.join('\n'), /no pude confirmar si la copia sigue abierta: no pude leer la carpeta de copias \(ENOTDIR\)/, label);
     if (!release) assert.ok(doctorWarns(L).some((w) => /^copias de seguridad: no pude leer todo \(no pude leer la carpeta de copias \(ENOTDIR\)\)/.test(w)), `${label}: la cuenta de copias lo dice`);
     fs.rmSync(root); fs.renameSync(`${root}.aparte`, root);
-    if (process.platform !== 'win32' && !comoRoot) {
-      fs.chmodSync(root, 0o000);
-      try { lines = pendingLines(L); } finally { fs.chmodSync(root, 0o755); }
-      assert.match(lines.join('\n'), /no pude confirmar si la copia sigue abierta: no pude leer la carpeta de copias \(EACCES\)/, label);
+    // y una carpeta que sigue siéndolo, sin permiso de lectura: depende de los permisos
+    if (NA.frenan()) {
+      NA.sinLecturaPorPermiso(root);
+      try { lines = pendingLines(L); } finally { NA.devolver(root, 0o755); }
+      assert.match(lines.join('\n'), /no pude confirmar si la copia sigue abierta: no pude leer la carpeta de copias \((EACCES|EPERM)\)/, label);
     }
     // sin la carpeta de copias: no hay copias, el tramo se quita sin aviso
     fs.rmSync(root, { recursive: true });

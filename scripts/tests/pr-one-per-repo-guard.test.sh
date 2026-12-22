@@ -11,6 +11,8 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$AQUI/scripts/hooks/pr-one-per-repo-guard.js"
+# niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
+NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # HOME de la prueba para toda la suite: el freno deja su constancia en frenos.jsonl.
 source "$AQUI/scripts/tests/lib/fake-home.sh"
@@ -411,16 +413,16 @@ rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-ot
 # 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
 printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
 VIGENTES="$ESTADO912/work-mode-choices/vigentes"
-chmod 000 "$VIGENTES"
+node "$NO_ACCESS" sin-lectura "$VIGENTES"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
-chmod 755 "$VIGENTES"
+node "$NO_ACCESS" devolver "$VIGENTES"
 { [ "$rc" -eq 0 ] && [ -f "$ESPERAS/$HUELLA-ses-prio.json" ] && grep -q "no cuenta esta vez" "$TMP/err.txt"; } \
   && ok "T23 con las fichas ilegibles, la espera no cuenta, se dice y queda" || no "T23 🔴 borró la espera o se calló ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
 rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 # la carpeta de las esperas ilegible: se dice y no frena
-chmod 000 "$ESPERAS"
+node "$NO_ACCESS" sin-lectura "$ESPERAS"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
-chmod 755 "$ESPERAS"
+node "$NO_ACCESS" devolver "$ESPERAS"
 { [ "$rc" -eq 0 ] && grep -q "no pude leer las esperas con prioridad" "$TMP/err.txt"; } && ok "T23 con la carpeta de las esperas ilegible, lo dice y no frena" || no "T23 🔴 la carpeta ilegible frenó o se calló ($rc): $(head -c 200 "$TMP/err.txt")"
 
 echo "─────────────"
