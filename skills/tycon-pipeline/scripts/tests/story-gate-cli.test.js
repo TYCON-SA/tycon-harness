@@ -1397,8 +1397,8 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     `node ${work}/codigo.js ${clon} origin/main ${work}/pub.json`, `node ${work}/codigo.js . origin/main ${work}/pub.json`,
     `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ${work}/g.txt`,
     // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16 tal cual
-    `node ${parteReal} --controls --repo . --since 2026-12-19 --until 2026-12-21`,
-    `node ${parteReal} --controls --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
+    `node ${parteReal} --repo . --since 2026-12-19 --until 2026-12-21`,
+    `node ${parteReal} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
   ]) cuenta(cmd, 'pasa');
   for (const cmd of [
     // python no entra en la excepción: ningún guion que destraba es de python
