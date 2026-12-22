@@ -25,6 +25,8 @@ const ROOT = path.resolve(SCRIPTS, '..', '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const DISPATCH = path.join(SCRIPTS, 'dispatch.js');
 const { fakeHomeEnv } = require('./lib/fake-home.js');
+// una ruta de Windows dentro de un comando va con `/`, como la escribe un agente; en Mac y Linux queda igual
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 const CO = require('../lib/controls-off.js');
 
 const HOOK_ARNES = 'node "/h/.tycon/harness/scripts/hooks/retro-pending.js"';
@@ -158,9 +160,9 @@ test('T11 Terminal_ReemplazarEntera_FrenaSiPierdeLosControles_ConLosControlesNoF
   pasa(comando(`cat > ~/.claude/settings.json <<'FIN'\n${conTodo}FIN`, c), 'heredoc con los controles');
   const respaldo = path.join(c.h, 'respaldo.json');
   fs.writeFileSync(respaldo, texto(config()));
-  pasa(comando(`cp ${respaldo} ~/.claude/settings.json`, c), 'restaurar un respaldo con los controles');
+  pasa(comando(sh`cp ${respaldo} ~/.claude/settings.json`, c), 'restaurar un respaldo con los controles');
   fs.writeFileSync(respaldo, texto(config({ hooks: false })));
-  frena(comando(`cp ${respaldo} ~/.claude/settings.json`, c), 'restaurar uno sin los controles');
+  frena(comando(sh`cp ${respaldo} ~/.claude/settings.json`, c), 'restaurar uno sin los controles');
 });
 
 test('T12 Terminal_ElComandoNoNombraLaConfig_NoMira', () => {
@@ -198,7 +200,7 @@ test('T15 Edicion_OtroArchivoOConfigSinControles_NoMira', () => {
 
 // ── las formas que la primera versión leía mal (cada una con su gemela) ─────────────────────────────────────────────
 
-const enTmp = (c) => `> ${c.h}/s.json && mv ${c.h}/s.json ~/.claude/settings.json`;
+const enTmp = (c) => sh`> ${c.h}/s.json && mv ${c.h}/s.json ~/.claude/settings.json`;
 
 test('T16 Terminal_SacarEsUnComando_ElTextoDeUnMensajeNoBorra', () => {
   const c = casa();
@@ -228,8 +230,8 @@ test('T18 Terminal_CatQueEscribeLaConfig_SeJuzgaPorLoQueDeja', () => {
   frena(comando(`cat > ~/.claude/settings.json <<'EOF'\n{"model":"sonnet"}\nEOF`, c), 'cat heredoc sin los hooks');
   const sin = path.join(c.h, 'sin.json'); fs.writeFileSync(sin, texto(config({ hooks: false })));
   const con = path.join(c.h, 'con.json'); fs.writeFileSync(con, texto(config()));
-  frena(comando(`cat ${sin} > ~/.claude/settings.json`, c), 'cat de un archivo sin los hooks');
-  pasa(comando(`cat ${con} > ~/.claude/settings.json`, c), 'cat de un archivo con los hooks');
+  frena(comando(sh`cat ${sin} > ~/.claude/settings.json`, c), 'cat de un archivo sin los hooks');
+  pasa(comando(sh`cat ${con} > ~/.claude/settings.json`, c), 'cat de un archivo con los hooks');
   pasa(comando('cat ~/.claude/settings.json', c), 'leerla');
 });
 
@@ -309,11 +311,11 @@ test('T24 Terminal_EscriturasArmadasYCopiasAUnaCarpeta_SeJuzganIgual', () => {
   fs.mkdirSync(path.dirname(sin), { recursive: true });
   fs.writeFileSync(sin, texto(config({ hooks: false })));
   fs.mkdirSync(path.join(c.h, 'otra'));
-  frena(comando(`dd if=${sin} of=~/.claude/settings.json`, c), 'dd');
-  pasa(comando(`dd if=~/.claude/settings.json of=${c.h}/respaldo.json`, c), 'dd de respaldo');
-  frena(comando(`cp -t ~/.claude/ ${sin}`, c), 'cp -t a la carpeta');
-  frena(comando(`cp ${sin} ~/.claude/`, c), 'cp a la carpeta');
-  pasa(comando(`cp ${sin} ${c.h}/otra/`, c), 'cp a otra carpeta');
+  frena(comando(sh`dd if=${sin} of=~/.claude/settings.json`, c), 'dd');
+  pasa(comando(sh`dd if=~/.claude/settings.json of=${c.h}/respaldo.json`, c), 'dd de respaldo');
+  frena(comando(sh`cp -t ~/.claude/ ${sin}`, c), 'cp -t a la carpeta');
+  frena(comando(sh`cp ${sin} ~/.claude/`, c), 'cp a la carpeta');
+  pasa(comando(sh`cp ${sin} ${c.h}/otra/`, c), 'cp a otra carpeta');
 });
 
 // T2 ControlsOff_ApagaUsesTheList @story-8.256 @ac-3 @ac-27

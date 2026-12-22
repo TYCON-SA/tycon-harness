@@ -25,6 +25,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la ruta de Windows: con / dentro de un comando, y comparada como ruta en lo que imprime
+const { shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
+const { hasPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SK = path.join(__dirname, '..');
 const RAIZ = path.join(SK, '..', '..', '..');
@@ -82,7 +85,7 @@ test('T1 UiReadability_StoryConPantalla_ExigeArchivo', () => {
   guiaLista(repo);
   const r = check(s);
   assert.strictEqual(r.rc, 2, r.out);
-  assert.match(r.out, /specs\/qa\/1\.1-legibilidad-ui\.md/, r.out);
+  assert.ok(hasPath(r.out, 'specs/qa/1.1-legibilidad-ui.md'), r.out);
 });
 
 test('T2 UiReadability_VeredictoMarcas_BloqueaEnLaPantalla', () => {
@@ -401,7 +404,7 @@ function mundoConCapa(screens = [CAPA_EDITAR, CAPA_PROBAR], pantalla = PANTALLA_
 // el humo de la prueba en vivo, corrido por smoke-run.sh (lo único que cuenta como evidencia): escribe la línea del probe
 // (con `--project-test`, como lo pide la capa 12: la segunda corrida, sin la HOME ni las variables del arnés)
 function humoDeCapa(m, resultado, { sale = 0, proyecto = true, js: propio = null } = {}) {
-  const js = propio || `console.log(require(${JSON.stringify(LAYER_PROBE)}).linea(${JSON.stringify(resultado)})); process.exit(${sale})`;
+  const js = propio || `console.log(require(${JSON.stringify(shellPath(LAYER_PROBE))}).linea(${JSON.stringify(resultado)})); process.exit(${sale})`;
   const r = spawnSync('bash', [SMOKE_RUN, m.dod, '1.1', '--acs', '1', '--pass-if', 'layer-check', ...(proyecto ? ['--project-test'] : []), '--', 'node', '-e', js],
     { env: { ...process.env, HOME }, cwd: m.repo, encoding: 'utf8' });
   if (sale === 0) assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
@@ -495,7 +498,7 @@ test('Capa_PruebaQueNecesitaLaHome_NoCuenta @capa-de-la-maqueta', () => {
   const m = mundoConCapa();
   const linea = JSON.stringify({ screen: 'Probar', trigger: 'Probar', dialog: true, texts: ['Probar la plantilla', 'Generar'] });
   const js = `const fs = require('fs'); const p = require('path').join(process.env.HOME, '.tycon', 'ayudante-de-capa.txt');`
-    + ` if (!fs.existsSync(p)) process.exit(1); console.log(require(${JSON.stringify(LAYER_PROBE)}).linea(${linea}))`;
+    + ` if (!fs.existsSync(p)) process.exit(1); console.log(require(${JSON.stringify(shellPath(LAYER_PROBE))}).linea(${linea}))`;
   fs.mkdirSync(path.join(HOME, '.tycon'), { recursive: true });
   fs.writeFileSync(path.join(HOME, '.tycon', 'ayudante-de-capa.txt'), 'x');
   humoDeCapa(m, null, { js, sale: 1 });
