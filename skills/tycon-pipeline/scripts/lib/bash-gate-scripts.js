@@ -1175,8 +1175,8 @@ function borraEjecucionAbierta(event) {
   };
   const motivos = [];
   if (prune.length) {
-    for (const desde of cwds) for (const b of prune) {
-      const dir = b ? resolver(lecturasDeLaRuta(b)[0], null, desde).abs : desde;
+    for (const desde of cwds) for (const b of prune) for (const lb of b ? lecturasDeLaRuta(b) : [null]) {
+      const dir = lb ? resolver(lb, null, desde).abs : desde;
       if (!dir) { motivos.push('no pude resolver la carpeta del `git worktree prune`'); continue; }
       const r = lasQuePoda(dir);
       if (!r.ok) motivos.push(r.motivo);
