@@ -12,11 +12,13 @@
  * un `.exe` (o la lanza el arnés por su `.cmd` con el bash de Git): la falsa tiene que ser un `.exe` también.
  *
  * ── QUÉ HACE ────────────────────────────────────────────────────────────────────────────────────────────────────
- * En Windows deja al lado del guion `<guion>.exe`: un lanzador que corre ese guion con el bash de Git, con los mismos
+ * En Windows deja al lado del guion `<guion>.exe` (y, en la misma carpeta, el guion intermedio
+ * `fake-tool-trampoline.sh`): un lanzador que corre ese guion con el bash de Git, con los mismos
  * argumentos (la línea de comando tal como llegó), la misma entrada y salida, y sale con su código. Lo que el guion
  * hace, anota o contesta no cambia. Un guion con `#!` corre por su `#!` (sh, bash o node); sin `#!`, con bash.
- * El lanzador se compila una vez por carpeta temporal con el compilador de C# que trae Windows (.NET Framework 4,
- * `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), con la ruta del bash de Git escrita adentro.
+ * El lanzador se compila una vez por proceso, en una carpeta temporal que se borra al salir, con el compilador de C#
+ * que trae Windows (.NET Framework 4, `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), con la ruta del
+ * bash de Git escrita adentro.
  * Fuera de Windows no hace nada: el guion ya se lanza solo.
  *
  * ── CÓMO SE USA ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -33,7 +35,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const IS_WIN = process.platform === 'win32';
@@ -48,12 +49,15 @@ const TRAMPOLINE = [
   'exec bash "$s" "$@"',
   '',
 ].join('\n');
+const TRAMPOLINE_NAME = 'fake-tool-trampoline.sh';
 
 // El lanzador. Vuelve a escribir cada argumento SIEMPRE entre comillas dobles: el bash de Git, cuando lo lanza un programa
 // de Windows, expande lo que llega sin comillas (`@archivo` por el contenido del archivo, `{a,b}`, `*`) y toma el
 // apóstrofo como comilla; Node deja sin comillas todo argumento sin espacios. Las barras invertidas siguen la regla de
 // Windows: sólo se duplican las que van delante de una comilla o al final.
-function shimSource(bash, trampoline) {
+// El guion intermedio lo busca al lado de sí mismo (TRAMPOLINE_NAME): la carpeta donde se compiló se borra al terminar
+// el proceso que lo armó, y el `.exe` copiado se sigue usando después (el modo `shim` de un .sh).
+function shimSource(bash) {
   const lit = (s) => '@"' + s.replace(/"/g, '""') + '"';
   return `using System;
 using System.Diagnostics;
@@ -61,12 +65,13 @@ using System.IO;
 using System.Text;
 static class FakeToolShim {
   const string Bash = ${lit(bash)};
-  const string Trampoline = ${lit(trampoline)};
   static int Main() {
     string self = System.Reflection.Assembly.GetEntryAssembly().Location;
     if (!self.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { Console.Error.WriteLine("fake-tool: no termina en .exe: " + self); return 127; }
     string script = self.Substring(0, self.Length - 4);
     if (!File.Exists(script)) { Console.Error.WriteLine("fake-tool: no está el guion " + script); return 127; }
+    string Trampoline = Path.Combine(Path.GetDirectoryName(self), ${lit(TRAMPOLINE_NAME)});
+    if (!File.Exists(Trampoline)) { Console.Error.WriteLine("fake-tool: no está el guion intermedio " + Trampoline); return 127; }
     string[] argv = Environment.GetCommandLineArgs();
     StringBuilder rest = new StringBuilder();
     for (int k = 1; k < argv.Length; k++) rest.Append(' ').Append(Quote(argv[k]));
@@ -102,33 +107,28 @@ function findCsc(env = process.env) {
 
 let built = null;
 
-/** El lanzador compilado (lo compila la primera vez por carpeta temporal). Tira con el motivo si no puede. */
+/**
+ * El lanzador compilado: una vez por proceso, en una carpeta propia de la temporal que se borra cuando el proceso
+ * termina. Cada `.exe` que se deja al lado de un guion es una copia, así que borrarla no rompe nada. Una carpeta
+ * compartida entre procesos quedaba en la temporal de la suite, y la suite salía en rojo por dejarla.
+ * Tira con el motivo si no puede.
+ */
 function shimExe() {
-  if (built && fs.existsSync(built)) return built;
+  if (built && fs.existsSync(built.exe)) return built.exe;
   const found = require('../../lib/git-bash.js').findGitBash();
   if (!found || !found.path) throw new Error(`fake-tool: sin el bash de Git (${(found && found.reason) || 'sin motivo'})`);
   const csc = findCsc();
   if (!csc) throw new Error('fake-tool: sin el compilador de C# de Windows (Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe)');
-  const key = crypto.createHash('sha256').update(TRAMPOLINE).update(shimSource(found.path, '')).update(found.path).digest('hex').slice(0, 12);
-  const dir = path.join(os.tmpdir(), `fake-tool-shim-${key}`);
-  const exe = path.join(dir, 'fake-tool-shim.exe');
-  if (fs.existsSync(exe)) { built = exe; return exe; }
-  // se arma en una carpeta propia y se renombra: dos suites a la vez no ven un lanzador a medio escribir
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-tool-build-'));
-  const trampoline = path.join(dir, 'fake-tool-trampoline.sh');
-  fs.writeFileSync(path.join(work, 'fake-tool-trampoline.sh'), TRAMPOLINE);
-  fs.writeFileSync(path.join(work, 'shim.cs'), shimSource(found.path, trampoline));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-tool-shim-'));
+  if (!built) process.on('exit', () => { if (built) fs.rmSync(built.dir, { recursive: true, force: true }); });
+  built = { dir, exe: path.join(dir, 'fake-tool-shim.exe') };
+  fs.writeFileSync(path.join(dir, 'shim.cs'), shimSource(found.path));
   try {
-    execFileSync(csc, ['/nologo', '/target:exe', `/out:${path.join(work, 'fake-tool-shim.exe')}`, path.join(work, 'shim.cs')], { stdio: 'pipe', windowsHide: true, timeout: 120000 });
+    execFileSync(csc, ['/nologo', '/target:exe', `/out:${built.exe}`, path.join(dir, 'shim.cs')], { stdio: 'pipe', windowsHide: true, timeout: 120000 });
   } catch (e) {
     throw new Error(`fake-tool: el compilador de C# no armó el lanzador: ${String((e.stdout || '') + (e.stderr || '') || e.message).trim().split('\n').slice(0, 3).join(' · ')}`);
   }
-  try { fs.renameSync(work, dir); } catch (e) {
-    if (!fs.existsSync(exe)) throw e; // otra suite lo armó primero: vale el suyo
-    fs.rmSync(work, { recursive: true, force: true });
-  }
-  built = exe;
-  return exe;
+  return built.exe;
 }
 
 /** En Windows, deja `<guion>.exe` al lado del guion y devuelve su ruta; fuera de Windows, `null`. */
@@ -138,6 +138,9 @@ function windowsShim(script, opts = {}) {
   if (!fs.existsSync(script)) throw new Error(`fake-tool: no está el guion ${script}`);
   const target = `${script}.exe`;
   fs.copyFileSync(shimExe(), target);
+  // sólo si falta: reescribirlo mientras otro doble de la misma carpeta corre se lo dejaría a medio leer
+  const trampoline = path.join(path.dirname(script), TRAMPOLINE_NAME);
+  if (!fs.existsSync(trampoline)) fs.writeFileSync(trampoline, TRAMPOLINE);
   return target;
 }
 

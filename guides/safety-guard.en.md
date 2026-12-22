@@ -340,7 +340,11 @@ the person typed it.
 Each escape is recorded in `~/.claude/.tycon-pipeline/frenos.jsonl`, with the rule skipped and the route (`ventana`,
 `delegacion` with the session that signed, or `persona` for the emergency), without the command's text. Writing a
 turn-off into `.zshrc` is stopped by `HARNESS-C1`. Removing a check from the tool's configuration (`disableAllHooks`, a
-switch in `env`, a harness hook) is stopped by `HARNESS-C2`, through the terminal and through the editing tools.
+switch in `env`, a harness hook) is stopped by `HARNESS-C2`, through the terminal and through the editing tools. The
+same brake guards what the AI may do on its own, which lives in the same configuration: adding an allowed permission
+or an extra folder, removing a denied or an «ask» entry, raising the session mode (`defaultMode`) or turning on the
+skip of the no-permissions mode warning is stopped, and the person does it by hand. Narrowing (removing an allowed
+entry, adding a denied one, lowering the mode) passes.
 
 **Codex** has no permission window: the emergency is the same, in the terminal.
 

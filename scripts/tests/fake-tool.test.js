@@ -80,3 +80,18 @@ test('T6 WindowsShim_OnWindows_LeavesTheExeNextToTheScript @fix-T-1076', { skip:
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), 'otro');
 });
+
+test('T7 WindowsShim_ProcessEnds_LeavesNothingInTheTempFolder @fix-T-1935', { skip: !IS_WIN && 'el lanzador .exe sólo se arma en Windows (en Mac y Linux el guion se lanza solo por su #!)' }, () => {
+  // un proceso aparte con su propia carpeta temporal, como la que el corredor le da a cada suite
+  const tmp = fs.mkdtempSync(path.join(work, 't7-tmp-'));
+  const tool = path.join(work, 't7', 'gh');
+  fs.mkdirSync(path.dirname(tool), { recursive: true });
+  fs.writeFileSync(tool, ECHO_TOOL, { mode: 0o755 });
+  const r = run(process.execPath, [path.join(__dirname, 'lib', 'fake-tool.js'), 'shim', tool], { env: { ...process.env, TMP: tmp, TEMP: tmp, TMPDIR: tmp } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(`${tool}.exe`), 'el .exe queda al lado del guion');
+  assert.deepStrictEqual(fs.readdirSync(tmp), [], 'la carpeta del lanzador se borra cuando el proceso termina');
+  const sale = run(tool, ['uno']);
+  assert.strictEqual(sale.status, 7, sale.stderr);
+  assert.match(sale.stdout, /arg=\[uno\]/);
+});
