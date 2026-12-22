@@ -120,6 +120,44 @@ test('VsCode_LoQueNoSePudoLeerEsNoSeNuncaBien', () => {
   }
 });
 
+// --- caso 2b: la app de escritorio (T-2065) --------------------------------------------------------------------------
+
+test('T-2065 AppDeEscritorio_MiraSuPropiaCopia_YNoLaConsola', () => {
+  const run = consola(NUEVA);
+  const env = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', AI_AGENT: agente(VIEJA) };
+  const lineas = cv.startupNotice({ env, run });
+  assert.strictEqual(lineas.length, 1);
+  assert.match(lineas[0], /app de escritorio de Claude está en 2\.1\.292/);
+  assert.match(lineas[0], /actualizá la app de escritorio/);
+  assert.match(lineas[0], /`claude update` no la toca/);
+  assert.deepStrictEqual(run.llamadas, [], 'la consola de la terminal no es lo que corre en la app');
+  assert.deepStrictEqual(cv.startupNotice({ env: { ...env, AI_AGENT: agente(NUEVA) }, run }), []);
+  assert.match(cv.clickHint({ version: VIEJA, entrypoint: 'claude-desktop' }), /app de escritorio de Claude está en 2\.1\.292/);
+});
+
+test('T-2065 AppDeEscritorio_DoctorDiceSuVersion_NoUnaFormaDesconocida', () => {
+  const doctor = cv.doctorItems({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', AI_AGENT: agente(NUEVA) } });
+  assert.deepStrictEqual(doctor[0], { level: 'ok', text: `Claude — app de escritorio de Claude: ${NUEVA}` });
+  // la versión al día no dice que la firma con cuadro ande en la app: eso no está medido, y se dice
+  assert.strictEqual(doctor.length, 2);
+  assert.strictEqual(doctor[1].level, 'warn');
+  assert.match(doctor[1].text, /no medí si el cuadro de firma sale ni si tu click se anota/);
+  const sinDato = cv.doctorItems({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } });
+  assert.strictEqual(sinDato.length, 2);
+  assert.strictEqual(sinDato[0].level, 'warn', 'lo que no se pudo leer es «no sé», nunca «bien»');
+  assert.match(sinDato[0].text, /app de escritorio de Claude: no sé qué versión es/);
+  // en la terminal la app no aparece
+  assert.ok(!cv.doctorItems({ env: { CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: agente(NUEVA) } }).some((i) => /app de escritorio/.test(i.text)));
+});
+
+test('T-2065 AppDeEscritorio_NoMideElCuadro_SinMedicionEnLaApp', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-app-'));
+  try {
+    const diagnose = () => { throw new Error('no se mide el cuadro en la app'); };
+    assert.deepStrictEqual(cv.boxNotice({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', AI_AGENT: agente(NUEVA) }, home, diagnose }), []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
 // --- caso 3: Codex ---------------------------------------------------------------------------------------------------
 
 test('Codex_NoAplicaYNoPideClaudeInstalado', () => {

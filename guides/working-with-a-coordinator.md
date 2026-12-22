@@ -100,8 +100,10 @@ aprobar** y **No**.
 - **Con «Sí, aprobar»**, se firma eso solo. La aprobación sirve para una firma y vence a los 30 minutos.
 - **Con «No»**, el trabajo queda frenado en ese paso y no se rompe nada.
 - **Si tu pestaña pide permisos**, en lugar del cuadro te aparece la ventana de permiso. Contestás «Sí».
-- **También podés escribir** «aprobado», si lo tipeás vos en la consola o en la extensión del editor. Por Telegram o desde
-  otra sesión no vale: ahí, usá el click.
+- **También podés escribir** «aprobado», si lo tipeás vos en la consola, en la extensión del editor o en la app de
+  escritorio. Por Telegram o desde otra sesión no vale: ahí, usá el click.
+- **Si pasás una sesión a la app de escritorio**, escribí primero cualquier cosa. El primer mensaje después de pasarla no
+  cuenta como tuyo, y hasta ese mensaje los de la oficina tampoco despiertan a la sesión.
 
 Lo que no acepta el click, como apagar un freno de seguridad, te llega como un comando para correr en tu terminal. Las
 contraseñas también se escriben ahí: la escribís vos, y ella nunca la ve.

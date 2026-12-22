@@ -139,7 +139,7 @@ test('T46 Vigilante_SinPantalla_SeVaEnseguida @story-8.183 @ac-40: bajo claude -
 
 test('T1 Vigilante_EnLaExtension_SeArma @story-8.213 @ac-1 @ac-3: con la entrada de VS Code deja su candado, toma el mensaje y sale 2 con el sobre', async () => {
   const { WAKE_ENTRYPOINTS, wakes } = require(HOOK);
-  assert.deepStrictEqual(WAKE_ENTRYPOINTS, ['cli', 'claude-vscode']);
+  assert.deepStrictEqual(WAKE_ENTRYPOINTS, ['cli', 'claude-vscode', 'claude-desktop']);
   assert.strictEqual(wakes('claude-vscode'), true);
   const m = toy();
   const h = hook(m, { env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' } });
@@ -149,6 +149,21 @@ test('T1 Vigilante_EnLaExtension_SeArma @story-8.213 @ac-1 @ac-3: con la entrada
   assert.strictEqual(r.code, 2);
   assert.strictEqual(r.err, om.envelope('revisá el pedido 12', { id: left.id }));
   assert.deepStrictEqual(inboxFiles(m), []);
+});
+
+test('T-2065 Vigilante_EnLaAppDeEscritorio_SeArma @t-2065: con la entrada de la app de escritorio deja su candado, toma el mensaje y sale 2 con el sobre', async () => {
+  const { wakes } = require(HOOK);
+  assert.strictEqual(wakes('claude-desktop'), true);
+  const m = toy();
+  try {
+    const h = hook(m, { env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } });
+    assert.ok(await until(() => om.watcherState(m.sdir, 's1').alive), 'el vigilante quedó vivo');
+    const left = om.leave(m.sdir, { sid: 's1', text: 'mirá el pedido 7', now: Date.now() });
+    const r = await h.done;
+    assert.strictEqual(r.code, 2);
+    assert.strictEqual(r.err, om.envelope('mirá el pedido 7', { id: left.id }));
+    assert.deepStrictEqual(inboxFiles(m), []);
+  } finally { fs.rmSync(m.home, { recursive: true, force: true }); }
 });
 
 test('T2 Vigilante_OtraEntrada_SeVa @story-8.213 @ac-5 @ac-3: con sdk-cli, sdk-ts, vacía u otro editor sale 0 enseguida, sin candado y sin tomar nada', async () => {
@@ -169,7 +184,9 @@ test('T2 Vigilante_OtraEntrada_SeVa @story-8.213 @ac-5 @ac-3: con sdk-cli, sdk-t
 
 test('T44 Vigilante_NombreDeLaHerramienta_LoReconoce @story-8.183 @ac-40: los nombres reales del proceso de la herramienta, y no otros', () => {
   const { isToolName } = require(HOOK);
-  for (const yes of ['claude', '/usr/local/bin/claude', 'claude bg-spare', '/Users/x/.nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe']) assert.strictEqual(isToolName(yes), true, yes);
+  // la app de escritorio (T-2065): su propia copia de Claude Code, en una carpeta con espacio, con y sin la versión en la ruta
+  const app = ['/Users/x/Library/Application Support/Claude/claude-code/2.1.354/b8afcb8ba871/claude.app/Contents/MacOS/claude', '/Users/x/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude'];
+  for (const yes of ['claude', '/usr/local/bin/claude', 'claude bg-spare', '/Users/x/.nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe', ...app]) assert.strictEqual(isToolName(yes), true, yes);
   for (const no of ['node', '/bin/zsh', 'claude-helper', 'myclaude', '']) assert.strictEqual(isToolName(no), false, no);
 });
 
