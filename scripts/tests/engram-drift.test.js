@@ -713,9 +713,48 @@ test('T-2068 SinExportar_LeeSoloLosChunksNuevos_YRehaceLaCarpetaQueCambio @T-206
     fs.rmSync(path.join(chunks, 'aaaa.jsonl.gz'));
     assert.equal(varadas(), 1, 'la carpeta que cambió se rehace');
     // 6. lo guardado roto: se lee todo, como antes
-    const guardado = execFileSync('find', [home, '-name', 'engram-chunks-read.json'], { encoding: 'utf8' }).trim();
-    assert.ok(guardado, 'lo leído queda guardado en la carpeta del estado');
+    const guardado = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'engram-chunks-read.json');
+    assert.ok(fs.existsSync(guardado), 'lo leído queda guardado en la carpeta del estado');
     fs.writeFileSync(guardado, '{ roto');
     assert.equal(varadas(), 1);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('T-2068 SinExportar_LoGuardado_ConservaLaOtraRaiz_YSoltaLaCarpetaQueYaNoEsta @T-2068', { skip: SKIP }, () => {
+  // 🔴 mutación: guardar sólo las carpetas de esta vuelta (con dos raíces, cada una borraría lo de la otra y se leería
+  //    todo siempre), o conservar una carpeta que ya no existe (lo guardado crecería para siempre)
+  const zlib = require('zlib');
+  const base = tmp();
+  const home = path.join(base, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const db = path.join(base, 'engram.db');
+  execFileSync('sqlite3', [db], { input: [
+    'CREATE TABLE observations (id INTEGER PRIMARY KEY, project TEXT, deleted_at TEXT, sync_id TEXT);',
+    "INSERT INTO observations VALUES (1, 'p', NULL, 's1');",
+  ].join('\n') });
+  const raiz = (nombre) => {
+    const root = path.join(base, nombre);
+    const chunks = path.join(root, 'r', '.engram', 'chunks');
+    fs.mkdirSync(chunks, { recursive: true });
+    fs.writeFileSync(path.join(root, 'r', '.engram', 'config.json'), JSON.stringify({ project_name: 'p' }));
+    fs.writeFileSync(path.join(chunks, 'aaaa.jsonl.gz'), zlib.gzipSync(Buffer.from(JSON.stringify({ observations: [{ sync_id: 's1' }] }) + '\n')));
+    return { root, chunks };
+  };
+  const mirar = (root) => execFileSync(process.execPath, ['-e',
+    `require(${JSON.stringify(AUDIT)}).engramUnexportedByRepo(${JSON.stringify(root)}, ${JSON.stringify(db)});`],
+  { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const guardadas = () => {
+    const f = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'engram-chunks-read.json');
+    return Object.keys(JSON.parse(fs.readFileSync(f, 'utf8')).carpetas).map((d) => path.resolve(d));
+  };
+  try {
+    const A = raiz('raizA');
+    const B = raiz('raizB');
+    mirar(A.root);
+    mirar(B.root);
+    assert.deepEqual(guardadas().sort(), [path.resolve(A.chunks), path.resolve(B.chunks)].sort(), 'cada raíz conserva la otra');
+    fs.rmSync(A.root, { recursive: true, force: true });
+    mirar(B.root);
+    assert.deepEqual(guardadas(), [path.resolve(B.chunks)], 'la carpeta que ya no está se suelta');
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
