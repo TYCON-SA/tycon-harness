@@ -108,12 +108,14 @@ function identidadesDelArnes(arnes) {
  */
 function porQueNoEsDelArnes(raiz, ids) {
   const nombre = path.basename(String(raiz || ''));
+  // sin carpeta, git leería el repo de la carpeta del proceso
+  if (!raiz) return 'no sé en qué repo cae la lista: no sé si es un repo del arnés';
   try {
     const HR = require('./harness-repo.js');
-    const { spawnSync } = require('child_process');
-    const env = require('./clean-git-env.js').sinGitDelPadre(process.env);
+    const { sinGitDelPadre, runGit } = require('./clean-git-env.js');
+    const env = sinGitDelPadre(process.env);
     for (const k of Object.keys(env)) if (/^GIT_CONFIG(_COUNT|_KEY_\d+|_VALUE_\d+|_PARAMETERS)?$/i.test(k)) delete env[k];
-    const git = (args) => spawnSync('git', ['-C', raiz, ...args], { windowsHide: true, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const git = (args) => runGit(raiz, args, { env, timeout: 5000 });
     const noContesta = (r) => `git no contestó en ${nombre} (${r.error ? r.error.message : `salió ${r.status}`}): no sé si es un repo del arnés`;
     const reescrita = git(['config', '--get-regexp', '^url\\..*\\.(insteadof|pushinsteadof)$']);
     // sale 1 sin ninguna
@@ -124,7 +126,7 @@ function porQueNoEsDelArnes(raiz, ids) {
       const r = git(['config', donde, '--get-all', clave]);
       if (r.status === 1) return [];
       if (r.status !== 0) throw noContesta(r);
-      return String(r.stdout).split('\n').map((s) => s.trim()).filter(Boolean);
+      return String(r.raw).split('\n').map((s) => s.trim()).filter(Boolean);
     });
     const traer = leer('remote.origin.url');
     if (!traer.length) return `${nombre} no tiene origin en su propia configuración: no sé si es un repo del arnés`;
