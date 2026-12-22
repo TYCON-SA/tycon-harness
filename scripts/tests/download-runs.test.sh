@@ -296,10 +296,15 @@ blob "${T}/b" "maq-f/1.1-2026-09-01T1000.json" 300
 bajar "${T}" "${T}/bin/az"
 [ "${RC}" -eq 0 ] && [ "$(campo "${T}" bajados)" = "1" ] || mal "T10f preparación: la primera bajada no bajó (rc=${RC})"
 head -c 300 /dev/urandom > "${T}/b/blobs/corridas/maq-f/1.1-2026-09-01T1000.json"   # cambió en el buzón
-# la carpeta pasa a ser un archivo con su nombre (mirar lo de adentro da ENOTDIR): frena también en Windows y con root
+# la carpeta pasa a ser un archivo con su nombre: mirar lo de adentro da ENOTDIR en Mac y Linux, también con root. En
+# Windows da ENOENT («no existe»): el programa lo baja, no lo puede escribir y lo cuenta en no_bajados. Ahí el paso por
+# no_leidos no se puede provocar así; lo que sí se exige igual es que se cuente y nunca quede «bajado»
 node "${RAIZ}/scripts/tests/lib/no-access.js" sin-lectura "${T}/estado/corridas-buzon/maq-f"
 bajar "${T}" "${T}/bin/az"; node "${RAIZ}/scripts/tests/lib/no-access.js" devolver "${T}/estado/corridas-buzon/maq-f" 755
-[ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "parcial" ] && [ "$(campo "${T}" bajado)" = "false" ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert any('1.1-2026-09-01T1000.json' in x for x in d.get('no_leidos',[])), d" "${T}/out.json" 2>/dev/null && ok "T10f carpeta local que no se puede mirar → parcial, exit 1, nombrada en no_leidos" || mal "T10f sin permiso para mirar → rc=${RC} estado=$(campo "${T}" estado) no_leidos=$(campo "${T}" no_leidos)"
+# en no_bajados cae cualquier bajada fallida: en Windows se exige también el motivo de la escritura
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) COUNTED_IN=no_bajados; COUNTED_WHY='no se pudo escribir' ;; *) COUNTED_IN=no_leidos; COUNTED_WHY='' ;; esac
+[ "${RC}" -eq 1 ] && [ "$(campo "${T}" estado)" = "parcial" ] && [ "$(campo "${T}" bajado)" = "false" ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert any('1.1-2026-09-01T1000.json' in x and sys.argv[3] in x for x in d.get(sys.argv[2],[])), d" "${T}/out.json" "${COUNTED_IN}" "${COUNTED_WHY}" 2>/dev/null && ok "T10f carpeta local que no se puede mirar → parcial, exit 1, nombrada en ${COUNTED_IN}" || mal "T10f sin permiso para mirar → rc=${RC} estado=$(campo "${T}" estado) ${COUNTED_IN}=$(campo "${T}" "${COUNTED_IN}")"
+[ "${COUNTED_IN}" = no_bajados ] && echo "– bajar-corridas: T10f el paso por no_leidos NO MEDIDO: en Windows mirar adentro de un archivo da ENOENT, no ENOTDIR; se midió que lo cuenta en no_bajados"
 blob "${T}/b" "maq-f/1.2-2026-09-02T1000.json" 300
 # negar la escritura en una carpeta depende de los permisos: en Windows como administrador (la de GitHub) o con root no frena
 if node "${RAIZ}/scripts/tests/lib/no-access.js" frenan; then

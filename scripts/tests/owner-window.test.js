@@ -5817,3 +5817,31 @@ test('OwnerWindow_ClickQueYaVolvio_SePierdeAvisado — @fix-T-1315', (t) => {
   assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-b', AHORA + 4000), null, 'otra sesión no tiene nada');
   assert.strictEqual(ow.anotarClickPerdido(casa, '../x', {}), false, 'una sesión con otra forma no se anota');
 });
+
+test('Exigir_LaPlataformaQueSePasa_JuzgaElArbolConSusReglas (T-1945)', (t) => {
+  // el guion dentro del texto del comando: en Windows, con `/` (lib/shell-path.js)
+  const guion = require('./lib/shell-path.js').shellPath(MARKER);
+  const cmd = `node ${guion} complete-step approve-plan --for-session ses-a --approved "el plan de 5 pasos"`;
+  const argv = [guion, 'complete-step', 'approve-plan', '--for-session', 'ses-a', '--approved', 'el plan de 5 pasos'];
+  // el freno arma el pedido con el árbol de Mac y sus reglas; el guion lo verifica con el árbol de Mac y la plataforma dada
+  const firmar = (o) => {
+    const casa = casaNueva(t);
+    const r = ow.decidir({ evento: evento(cmd), escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION,
+      tramite: SIN_TRAMITE, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES });
+    assert.strictEqual(r.decision, 'ask', r.texto);
+    const e = ow.exigir({ firma: 'plan-approval', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a', ...o });
+    return { e, firmadas: gates(casa).filter((x) => x.name === 'plan-approval-signed') };
+  };
+  // con la plataforma del árbol firma en cualquier máquina
+  const mac = firmar({ plataforma: 'darwin' });
+  assert.strictEqual(mac.e.codigo, 0, mac.e.motivo);
+  assert.strictEqual(mac.e.via, 'ventana');
+  assert.strictEqual(mac.firmadas.length, 1);
+  // el mismo árbol de Mac leído con las reglas de Windows no pasa por la ventana, y no firma nada
+  const win = firmar({ plataforma: 'win32' });
+  assert.notStrictEqual(win.e.codigo, 0, 'un árbol de Mac no tiene la forma de la consola de Windows');
+  assert.strictEqual(win.firmadas.length, 0);
+  // sin la plataforma, la de la máquina: lo que corre fuera de las pruebas no cambia
+  const sin = firmar({});
+  assert.strictEqual(sin.e.codigo === 0, process.platform !== 'win32', sin.e.motivo);
+});
