@@ -581,6 +581,12 @@ test('T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando', () => {
     'sed -n "$A,$Bp" a.txt; sort -o specs/story-9.1-x.md a.txt',
     'sed -n "$A,$Bp" a.txt; touch specs/story-9.1-x.md',
     'sed -n "$A,$Bp" a.txt > specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; uniq a.txt specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt | uniq - specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; cat a.txt <(rm specs/story-9.1-x.md)',
+    'sed -n "$A,$Bp" a.txt; ./cat specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; rg --pre rm x specs/story-9.1-x.md',
+    "sed -n \"$A,$Bp\" a.txt; ls *(e:'rm specs/story-9.1-x.md':)",
   ];
   for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
 });

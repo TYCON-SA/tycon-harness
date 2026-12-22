@@ -173,7 +173,7 @@ function sinMayoresDeEcho(cmd) {
 }
 
 // los programas que pueden ir en el renglón de un `sed` que sólo imprime: leen y no escriben
-const SOLO_LEEN = /^(?:cat|head|tail|grep|egrep|fgrep|rg|wc|nl|cut|uniq|ls|diff|cmp|file|stat|tr|column)$/;
+const SOLO_LEEN = /^(?:cat|head|tail|grep|egrep|fgrep|wc|nl|cut|ls|diff|cmp|file|stat|tr|column)$/;
 
 /**
  * Las palabras de los `sed` del comando, cuando son los únicos editores y cada uno sólo imprime un rango: `sed -n
@@ -186,10 +186,10 @@ const SOLO_LEEN = /^(?:cat|head|tail|grep|egrep|fgrep|rg|wc|nl|cut|uniq|ls|diff|
 function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
   const c = String(cmd);
   if (anidados || /\b(?:for|while|until|read|mapfile|readarray|getopts|eval|source|declare|typeset|let|set|function)\b|\(\)/.test(c)) return null;
-  // sin asignaciones ni redirecciones a un archivo afuera de comillas (`2>&1` y `>/dev/null` no escriben nada)
+  // sin asignaciones, redirecciones a un archivo ni paréntesis afuera de comillas (`2>&1` y `>/dev/null` no escriben)
   const fuera = posicionesAfuera(c);
   const sinNulos = c.replace(/\d?>&\d|\d?>\s*\/dev\/null/g, (m) => ' '.repeat(m.length));
-  for (let i = 0; i < sinNulos.length; i++) if (fuera[i] && (sinNulos[i] === '=' || sinNulos[i] === '>')) return null;
+  for (let i = 0; i < sinNulos.length; i++) if (fuera[i] && /[=<>()]/.test(sinNulos[i])) return null;
   const veces = (texto, nombre) => (String(texto).match(new RegExp(`(?<!\\w)${nombre}(?!\\w)`, 'g')) || []).length;
   const VALOR = String.raw`(?:\d+|\$|\$\{?[A-Za-z_]\w*\}?)`;
   const RANGO = new RegExp(`^${VALOR}(?:,${VALOR})?p$`);
@@ -198,8 +198,9 @@ function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
     const w = palabras(t).filter(Boolean);
     if (!w.length) continue;
     // los otros tramos del renglón, sólo programas que leen
-    if (!editaEnSitio(t)) { if (!SOLO_LEEN.test(path.basename(w[0]))) return null; continue; }
-    if (!/^g?sed$/.test(path.basename(w[0] || ''))) return null;
+    // por su nombre solo, sin ruta: un `./cat` es otro programa
+    if (!editaEnSitio(t)) { if (!SOLO_LEEN.test(w[0])) return null; continue; }
+    if (!/^g?sed$/.test(w[0])) return null;
     let j = 1;
     while (/^(?:-[nErsuz]+|--(?:quiet|silent|regexp-extended))$/.test(w[j] || '')) j++;
     const guion = String(w[j] || '').replace(/["']/g, '');
