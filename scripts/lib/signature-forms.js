@@ -19,6 +19,10 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  * nueva; un archivo de control que el cambio borra se busca en el inventario de la base. «Datos» son los de ese conjunto
  * que no son código (.json, .yaml, .yml, .txt, .tsv).
  *
+ * Sólo lee. La base y la punta llegan a git una sola vez, en `aSha`, detrás de `--end-of-options`; de ahí en más los
+ * comandos reciben su sha, que git no puede tomar por una opción (`git diff --output=<archivo>` escribe). Tampoco corre los
+ * programas de diff que declare la configuración del repo.
+ *
  *   detectar({ repo, base, punta }) → { estado: 'medido', base, punta, archivos, formas: [id], hallazgos: [{ forma, archivo, motivo }] }
  *                                    · { estado: 'no_medido', motivo }
  *
@@ -28,7 +32,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('./clean-git-env.js');
 
 const LISTA = path.join(__dirname, 'signature-forms.json');
 const NO_MEDIDO = 3;
@@ -58,15 +62,21 @@ function aExpresion(patron) {
     .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*')}$`);
 }
 
-function git(repo, args) {
-  return spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+/**
+ * El sha de una referencia, o `{ error }` con lo que dijo git. Lo que no es un sha solo (`^HEAD` sale con su `^`) no sirve
+ * para comparar. `--end-of-options` lo entiende rev-parse desde git 2.30.
+ */
+function aSha(repo, ref) {
+  const r = runGit(repo, ['rev-parse', '--verify', '--end-of-options', String(ref)]);
+  if (r.ok && /^[0-9a-f]{40,64}$/.test(r.out)) return { sha: r.out };
+  return { error: r.err || 'no nombra un objeto del repo' };
 }
 
-/** Los archivos que cambian entre dos puntas: `[{ estado: 'A'|'M'|'D', archivo }]`, o `{ error }`. */
+/** Los archivos que cambian entre dos puntas, dadas por su sha: `[{ estado: 'A'|'M'|'D', archivo }]`, o `{ error }`. */
 function cambios(repo, base, punta) {
-  const r = git(repo, ['diff', '--name-status', '--no-renames', '-z', base, punta]);
-  if (r.status !== 0) return { error: `git diff ${base} ${punta} no corrió: ${(r.stderr || '').trim() || r.status}` };
-  const partes = r.stdout.split('\0').filter((x) => x !== '');
+  const r = runGit(repo, ['diff', '--name-status', '--no-renames', '-z', base, punta, '--']);
+  if (!r.ok) return { error: `git diff ${base} ${punta} no corrió: ${r.err || r.status}` };
+  const partes = r.raw.split('\0').filter((x) => x !== '');
   const out = [];
   for (let i = 0; i + 1 < partes.length; i += 2) out.push({ estado: partes[i][0], archivo: partes[i + 1] });
   return { lista: out };
@@ -74,13 +84,13 @@ function cambios(repo, base, punta) {
 
 /** Los renglones agregados y sacados de un archivo entre dos puntas, sin el contexto. */
 function renglones(repo, base, punta, archivo) {
-  const r = git(repo, ['diff', '--no-renames', '-U0', base, punta, '--', archivo]);
-  if (r.status !== 0) return { error: `git diff de ${archivo} no corrió`, mas: [], menos: [] };
+  const r = runGit(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-U0', base, punta, '--', archivo]);
+  if (!r.ok) return { error: `git diff de ${archivo} no corrió`, mas: [], menos: [] };
   // la cabecera del diff (`--- a/…`, `+++ b/…`) va antes del primer `@@`; después, un renglón que empieza con `--` es
   // contenido (sacar `--no-verify` de una lista)
   const trozos = [];
   let actual = null;
-  for (const l of r.stdout.split('\n')) {
+  for (const l of r.raw.split('\n')) {
     if (l.startsWith('@@')) { actual = { mas: [], menos: [] }; trozos.push(actual); continue; }
     if (!actual) continue;
     if (l.startsWith('+')) actual.mas.push(l.slice(1));
@@ -123,7 +133,8 @@ function netos(mas, menos) {
   return { mas: masNetos, menos: menosNetos, crudos: { mas, menos } };
 }
 
-const mostrar = (repo, ref, archivo) => { const r = git(repo, ['show', `${ref}:${archivo}`]); return r.status === 0 ? r.stdout : null; };
+/** El texto de un archivo en una punta, dada por su sha, o null si no está. */
+const mostrar = (repo, sha, archivo) => { const r = runGit(repo, ['show', '--no-textconv', `${sha}:${archivo}`]); return r.ok ? r.raw : null; };
 
 /** Los archivos de control del inventario de una punta que no está en el disco: sólo los que nombra (sin el cierre). */
 function controlesNombradosEn(repo, ref) {
@@ -214,20 +225,24 @@ function detectar({ repo, base, punta = 'HEAD', lista = null, controles = null, 
   if (!repo || !base) return { estado: 'no_medido', motivo: 'falta el repo o la base' };
   let formas;
   try { formas = lista || leerLista(); } catch (e) { return { estado: 'no_medido', motivo: `no pude leer la lista de las formas: ${e.message}` }; }
-  const c = cambios(repo, base, punta);
+  const [shaBase, shaPunta] = [aSha(repo, base), aSha(repo, punta)];
+  for (const [cual, ref, x] of [['base', base, shaBase], ['punta', punta, shaPunta]]) {
+    if (x.error) return { estado: 'no_medido', motivo: `git diff no corrió: la ${cual} «${ref}» no es una referencia de este repo (${x.error})` };
+  }
+  const c = cambios(repo, shaBase.sha, shaPunta.sha);
   if (c.error) return { estado: 'no_medido', motivo: c.error };
   if (!controles || banco == null) {
     // los archivos de control y el banco salen del disco: medir otra punta con ellos daría el inventario de la copia
-    const sha = (ref) => { const r = git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return r.status === 0 ? r.stdout.trim() : null; };
-    const enDisco = sha('HEAD');
-    if (!enDisco || sha(punta) !== enDisco) return { estado: 'no_medido', motivo: `la punta ${punta} no es la que está en el disco de ${repo}: medila desde una copia en esa punta` };
+    const commit = (ref) => aSha(repo, `${ref}^{commit}`).sha || null;
+    const enDisco = commit('HEAD');
+    if (!enDisco || commit(shaPunta.sha) !== enDisco) return { estado: 'no_medido', motivo: `la punta ${punta} no es la que está en el disco de ${repo}: medila desde una copia en esa punta` };
   }
   let ctl = controles;
   if (!ctl) {
     try {
       ctl = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'topics.js')).archivosDeControles(repo) || new Set();
     } catch (e) { return { estado: 'no_medido', motivo: `no pude armar los archivos de control: ${e.message}` }; }
-    ctl = new Set([...ctl, ...controlesNombradosEn(repo, base)]);
+    ctl = new Set([...ctl, ...controlesNombradosEn(repo, shaBase.sha)]);
   }
   const textoBanco = banco != null ? banco : null;
   let bancoLeido = textoBanco;
@@ -243,7 +258,7 @@ function detectar({ repo, base, punta = 'HEAD', lista = null, controles = null, 
 
   const hallazgos = [];
   const memoRenglones = new Map();
-  const losRenglones = (a) => { if (!memoRenglones.has(a)) memoRenglones.set(a, renglones(repo, base, punta, a)); return memoRenglones.get(a); };
+  const losRenglones = (a) => { if (!memoRenglones.has(a)) memoRenglones.set(a, renglones(repo, shaBase.sha, shaPunta.sha, a)); return memoRenglones.get(a); };
   for (const { estado, archivo } of c.lista) {
     const rel = archivo.replace(/\\/g, '/');
     const min = rel.toLowerCase();
@@ -277,7 +292,7 @@ function detectar({ repo, base, punta = 'HEAD', lista = null, controles = null, 
         }
         case 'old_test_verdict': {
           if (estado === 'A') break;
-          const vieja = mostrar(repo, base, rel);
+          const vieja = mostrar(repo, shaBase.sha, rel);
           if (vieja == null) break;
           const nombra = basesDeControl.filter((b) => vieja.includes(b));
           if (!nombra.length) break;
@@ -298,7 +313,8 @@ module.exports = { detectar, leerLista, aExpresion, archivosDeCi, veredictosQueC
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const val = (f, d = null) => { const i = args.indexOf(f); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : d; };
+  // el valor va como vino, también si empieza con guiones: una punta que no sirve sale «no medido», no se cambia por HEAD
+  const val = (f, d = null) => { const i = args.indexOf(f); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
   const repo = path.resolve(val('--repo', process.cwd()));
   const r = detectar({ repo, base: val('--base'), punta: val('--tip', 'HEAD') });
   if (args.includes('--json')) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);

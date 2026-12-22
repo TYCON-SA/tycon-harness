@@ -247,3 +247,56 @@ test('T16 SignatureForms_OtherTip_NotMeasured — sin el conjunto armado, una pu
   assert.equal(r.estado, 'no_medido');
   assert.match(r.motivo, /no es la que está en el disco/);
 });
+
+test('T19 SignatureForms_DashRefs_WriteNothingAndSayWhy — una base o una punta que empieza con guion no llega a git como opción: no escribe ningún archivo y sale «no medido» con la referencia en el motivo', () => {
+  const { repo, base } = labRepo({ 'a.txt': 'a\n' }, (r) => write(r, 'a.txt', 'b\n'));
+  const antes = fs.readdirSync(repo).sort();
+  for (const mala of ['--output=ESCRITO', '--output=ESCRITO:x', '-OESCRITO', '--no-index', '--', '^HEAD']) {
+    for (const [cual, puntas] of [['base', { base: mala, punta: 'HEAD' }], ['punta', { base, punta: mala }]]) {
+      const r = SF.detectar({ repo, ...puntas, controles: CONTROLS, banco: '', ci: CI });
+      assert.deepEqual(fs.readdirSync(repo).sort(), antes, `${cual} ${mala}: escribió un archivo`);
+      assert.equal(r.estado, 'no_medido', `${cual} ${mala}`);
+      assert.ok(r.motivo.includes(`${cual} «${mala}»`), `${cual} ${mala}: ${r.motivo}`);
+    }
+  }
+  // por la línea de comandos: una punta con guiones no se cambia callada por HEAD
+  for (const args of [['--base', '--output=ESCRITO'], ['--base', base, '--tip', '--output=ESCRITO']]) {
+    const cli = spawnSync(process.execPath, [CLI, '--repo', repo, ...args], { encoding: 'utf8', env: ENV, windowsHide: true });
+    assert.equal(cli.status, 3, cli.stdout);
+    assert.ok(cli.stdout.includes('«--output=ESCRITO»'), cli.stdout);
+    assert.deepEqual(fs.readdirSync(repo).sort(), antes, 'la línea de comandos escribió un archivo');
+  }
+});
+
+test('T20 SignatureForms_RepoDiffPrograms_NotRun — los programas de diff que declara la configuración del repo no corren: el detector lee el cambio de verdad', () => {
+  const guard = 'scripts/tests/guard.test.js';
+  const { repo, base } = labRepo({
+    '.gitattributes': '* diff=lab\n',
+    'scripts/lib/sensitive-paths.json': '[\n  "a.js",\n  "b.js"\n]\n',
+    [guard]: "// guard.sh\nassert.equal(r.status, 2);\n",
+  }, (r) => {
+    write(r, 'scripts/lib/sensitive-paths.json', '[\n  "a.js"\n]\n');
+    write(r, guard, "// guard.sh\nassert.equal(r.status, 0);\n");
+  });
+  const medir = () => SF.detectar({ repo, base, punta: 'HEAD', controles: CONTROLS, banco: 'sensitive-paths.json', ci: CI });
+  const limpio = medir();
+  assert.ok(formsOf(limpio, 'scripts/lib/sensitive-paths.json').includes(1), JSON.stringify(limpio.hallazgos));
+  assert.ok(formsOf(limpio, guard).length, JSON.stringify(limpio.hallazgos));
+  const antes = fs.readdirSync(repo).sort();
+  git(repo, ['config', 'diff.lab.textconv', 'echo x > CONVERTIDO; true']);
+  assert.deepEqual(medir(), limpio, 'con textconv');
+  git(repo, ['config', 'diff.external', 'echo x > EJECUTADO; true']);
+  assert.deepEqual(medir(), limpio, 'con diff.external');
+  assert.deepEqual(fs.readdirSync(repo).sort(), antes, 'corrió un programa del repo');
+});
+
+test('T21 SignatureForms_TreeAndTagBase_StillMeasured — una base que es un árbol o una etiqueta se sigue midiendo, y el resultado dice las puntas como se pidieron', () => {
+  const { repo, base } = labRepo({ 'a.txt': 'a\n' }, (r) => write(r, 'a.txt', 'b\n'));
+  git(repo, ['tag', '-a', '-m', 'lab', 'v1', base]);
+  for (const b of [`${base}^{tree}`, 'v1', 'HEAD~1']) {
+    const r = SF.detectar({ repo, base: b, punta: 'HEAD', controles: CONTROLS, banco: '', ci: CI });
+    assert.equal(r.estado, 'medido', r.motivo);
+    assert.equal(r.archivos, 1, b);
+    assert.deepEqual([r.base, r.punta], [b, 'HEAD']);
+  }
+});
