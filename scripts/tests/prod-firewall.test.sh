@@ -810,5 +810,166 @@ if [ "$rc" = 2 ] && grep -q "no pudo crear la regla" "$TMP/err" && grep -q "Auth
   ok "M2 OpenFirewall_AccountWithoutPermission_Exit2AndKeepsTrace · sale 2 con el motivo de Azure y la regla anotada"
 else no "M2 · rc=$rc · $(cat "$TMP/out" "$TMP/err") · estado: $(estado)"; fi
 
+# ── U · un click por consulta (2.6) ──────────────────────────────────────────────────────────────────────────────
+# Con el firewall cerrado, una consulta a un Azure SQL pedía dos o tres clicks: la sentencia, abrir el firewall y la
+# sentencia otra vez (el primer click ya se había gastado). Ahora un solo cuadro cubre las dos cosas, y lo dice. La
+# puerta prueba la entrada SIN la clave antes de leerla; abre la regla sólo si el firewall rechaza, y corre la sentencia
+# una sola vez. Un servidor que no es de Azure no hace el intento ni nombra el firewall.
+# Los dobles de esta sección: `security` con el volcado real del Llavero (la puerta lo mira antes de leer la clave) y un
+# `sqlcmd` que atiende según la regla anotada en az-reglas: el intento sin clave recibe el rechazo con la IP, o «Login
+# failed» si la regla ya está; la consulta con la clave, el rechazo o sus filas. Todo anota su turno en orden.log.
+mundo_consulta(){
+  mundo
+  cat > "$RAIZ/usr/bin/security" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$TMP/security.log"
+printf 'security %s\n' "\$1" >> "$TMP/orden.log"
+case "\$1" in
+  find-generic-password)
+    [ "\$(cat "$TMP/security-modo" 2>/dev/null)" = sin-entrada ] && { echo "security: The specified item could not be found in the keychain." >&2; exit 44; }
+    for a in "\$@"; do [ "\$a" = "-w" ] && { printf '%s\n' "$CLAVE_MARCA"; exit 0; }; done
+    printf '"acct"<blob>="usuario-de-prueba"\n'; exit 0 ;;
+  dump-keychain)
+    printf 'keychain: "%s"\nclass: "genp"\nattributes:\n    "acct"<blob>="usuario-de-prueba"\naccess: 3 entries\n' "$CASA/Library/Keychains/tycon-prod.keychain-db"
+    printf '    entry 0:\n        authorizations (6): decrypt derive export_clear export_wrapped mac sign\n'
+    printf '        applications (1):\n            0: /usr/bin/security (OK)\n                requirement: identifier "com.apple.security" and anchor apple\n'
+    printf '    entry 1:\n        authorizations (1): encrypt\n        applications: <null>\n'
+    printf '    entry 2:\n        authorizations (1): change_acl\n        applications (0):\n'
+    exit 0 ;;
+esac
+exit 0
+SH
+  cat > "$RAIZ/opt/tycon/bin/sqlcmd" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$TMP/sqlcmd.log"
+servidor=""; p=("\$@"); for ((i=0; i<\${#p[@]}; i++)); do [ "\${p[i]}" = -S ] && servidor="\${p[i+1]}"; done
+abierta=0; grep -q " \${FAKE_IP:-$IP_PUB}\$" "$TMP/az-reglas" 2>/dev/null && abierta=1
+if [ "\${SQLCMDPASSWORD:-}" = "$SONDA" ]; then printf 'intento\n' >> "$TMP/orden.log"; else printf 'consulta\n' >> "$TMP/orden.log"; fi
+if [ "\${SQLCMDPASSWORD:-}" = "$SONDA" ] && [ "\$abierta" = 0 ]; then
+  case "\$(cat "$TMP/sonda-modo" 2>/dev/null)" in
+    vencida) echo "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Login timeout expired."; exit 1 ;;
+    privada) echo "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Cannot open server '$CORTO' requested by the login. Client with IP address '10.1.2.3' is not allowed to access the server."; exit 1 ;;
+  esac
+fi
+case "\$servidor" in
+  $PROD)
+    if [ "\$abierta" = 0 ]; then echo "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Cannot open server '$CORTO' requested by the login. Client with IP address '\${FAKE_IP:-$IP_PUB}' is not allowed to access the server."; exit 1; fi
+    if [ "\${SQLCMDPASSWORD:-}" = "$SONDA" ]; then echo "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Login failed for user '$SONDA'."; exit 1; fi
+    printf 'corrida\n' >> "$TMP/sentencias.log"; echo "fila-de-produccion"; exit 0 ;;
+  *) printf 'corrida\n' >> "$TMP/sentencias.log"; echo "fila-del-propio"; exit 0 ;;
+esac
+SH
+  # el cuadro del sistema anota lo que muestra (la puerta corrida desde una terminal, sin sesión)
+  printf '#!/usr/bin/env bash\nprintf "cuadro\\n" >> "%s/cuadro.log"\nfor a in "$@"; do printf "%%s\\n" "$a"; done >> "%s/cuadro-sistema.txt"\necho "button returned:Aprobar, gave up:false"\n' "$TMP" "$TMP" > "$RAIZ/usr/bin/osascript"
+  chmod +x "$RAIZ/usr/bin/security" "$RAIZ/opt/tycon/bin/sqlcmd" "$RAIZ/usr/bin/osascript"
+  # el click en la sesión: el doble aprueba sólo la forma que diga $TMP/forma-aprobada (sin el archivo, cualquiera);
+  # con «ninguna», no hay click
+  cat > "$TMP/aprobacion-de-la-sesion.js" <<JS
+const fs = require('fs');
+const argv = process.argv.slice(2);
+fs.writeFileSync('$TMP/aprobacion-argv.json', JSON.stringify(argv));
+fs.appendFileSync('$TMP/cuadro.log', 'cuadro\n');
+const forma = argv[argv.indexOf('--kind') + 1];
+let aprobada = null; try { aprobada = fs.readFileSync('$TMP/forma-aprobada', 'utf8').trim(); } catch (_) { /* cualquiera */ }
+if (aprobada === null || aprobada === forma) { process.stdout.write('id-de-prueba\n'); process.exit(0); }
+process.stdout.write('Mostrale AskUserQuestion con una sola pregunta (firma production-query · sesión s · código c)\n'); process.exit(1);
+JS
+  rm -f "$TMP/orden.log" "$TMP/sentencias.log" "$TMP/cuadro-sistema.txt" "$TMP/aprobacion-argv.json" "$TMP/forma-aprobada" "$TMP/security-modo" "$TMP/sonda-modo"
+}
+pidio_forma(){ grep -q "\"$1\"" "$TMP/aprobacion-argv.json" 2>/dev/null; }
+
+# U1 · con el firewall cerrado, un click abre la regla de la sesión y la sentencia corre una sola vez
+mundo_consulta; SES=$SES_A; viva $SES_A
+rc="$(puerta "$PROD" 'select 1')"
+REGLA="$(regla_de_la_maquina)"
+if [ "$rc" = 0 ] && [ "$(grep -c '^cuadro$' "$TMP/cuadro.log" 2>/dev/null)" = 1 ] && pidio_forma consulta-con-firewall \
+   && grep -q "^$REGLA $IP_PUB$" "$TMP/az-reglas" && [ "$(grep -c '^corrida$' "$TMP/sentencias.log" 2>/dev/null)" = 1 ] \
+   && grep -q "fila-de-produccion" "$TMP/out" && estado | grep "$SES_A" >/dev/null \
+   && registro | grep '"accion":"open-firewall"' | grep '"via":"consulta"' >/dev/null; then
+  ok "U1 OneClick_AzureQueryFirewallClosed_OpensRuleAndRunsOnce · un cuadro, la regla de la sesión y la sentencia una vez"
+else no "U1 · rc=$rc · cuadros: $(grep -c '^cuadro$' "$TMP/cuadro.log" 2>/dev/null) · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · reglas: $(cat "$TMP/az-reglas") · $(cat "$TMP/out" "$TMP/err" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# U2 · con el acceso ya abierto, la consulta no toca Azure
+mundo_consulta; SES=$SES_A; viva $SES_A; echo "$(regla_de_la_maquina) $IP_PUB" > "$TMP/az-reglas"
+rc="$(puerta "$PROD" 'select 1')"
+if [ "$rc" = 0 ] && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null \
+   && [ "$(grep -c '^corrida$' "$TMP/sentencias.log" 2>/dev/null)" = 1 ]; then
+  ok "U2 OneClick_AzureQueryWithAccess_DoesNotTouchFirewall · la regla ya está: no crea ni actualiza nada"
+else no "U2 · rc=$rc · az: $(cat "$TMP/az.log" 2>/dev/null) · $(cat "$TMP/err")"; fi
+
+# U3 · un SQL propio (no Azure): sin intento sin clave, sin firewall, la pregunta de siempre
+mundo_consulta; SES=$SES_A; viva $SES_A
+rc="$(puerta "$PROPIO" 'select 1')"
+if [ "$rc" = 0 ] && ! grep -q '^intento$' "$TMP/orden.log" 2>/dev/null && [ ! -s "$TMP/az.log" ] \
+   && pidio_forma consulta && ! pidio_forma consulta-con-firewall; then
+  ok "U3 OneClick_OwnSqlServer_NoProbeNoFirewallLine · ni intento, ni az, ni firewall en la pregunta"
+else no "U3 · rc=$rc · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null) · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null)"; fi
+
+# U4 · el orden: lo que se mira del Llavero sin leer la clave, el intento sin clave (y la regla), recién ahí la clave y
+# la sentencia
+mundo_consulta; SES=$SES_A; viva $SES_A
+puerta "$PROD" 'select 1' >/dev/null
+ORDEN="$(grep -v '^cuadro$' "$TMP/orden.log" 2>/dev/null | tr '\n' ' ')"
+if [[ "$ORDEN" == "security dump-keychain security find-generic-password intento security find-generic-password consulta "* ]]; then
+  ok "U4 OneClick_ProbeBeforeKey_KeyReadOnlyAfterRuleOpens · el Llavero sin la clave, el intento, y recién ahí la clave y la sentencia"
+else no "U4 · orden: $ORDEN"; fi
+
+# U6 · sin click no hay intento de conexión ni Azure: el intento ya es una conexión a producción
+mundo_consulta; SES=$SES_A; viva $SES_A; echo ninguna > "$TMP/forma-aprobada"
+rc="$(puerta "$PROD" 'select 1')"
+if [ "$rc" = 2 ] && [ ! -s "$TMP/sqlcmd.log" ] && [ ! -s "$TMP/az.log" ] && [ ! -s "$TMP/security.log" ]; then
+  ok "U6 OneClick_NoClick_NoProbeNoAzure · sin click, ni intento, ni az, ni Llavero"
+else no "U6 · rc=$rc · sqlcmd: $(cat "$TMP/sqlcmd.log" 2>/dev/null) · az: $(cat "$TMP/az.log" 2>/dev/null)"; fi
+
+# U7 · abrir la regla falla: sale 2 sin pedir la clave ni correr la sentencia
+mundo_consulta; SES=$SES_A; viva $SES_A; FAKE_AZ=crear-sin-permiso
+rc="$(puerta "$PROD" 'select 1')"; unset FAKE_AZ
+if [ "$rc" = 2 ] && grep -q "firewall-rule create" "$TMP/az.log" 2>/dev/null && ! grep -qE -- "(^|[[:space:]])-w([[:space:]]|$)" "$TMP/security.log" 2>/dev/null \
+   && [ ! -s "$TMP/sentencias.log" ]; then
+  ok "U7 OneClick_OpenFails_Exit2WithoutKeyOrStatement · la regla no se pudo abrir: ni clave ni sentencia"
+else no "U7 · rc=$rc · security: $(tr '\n' ' ' < "$TMP/security.log" 2>/dev/null) · $(cat "$TMP/err" | tr '\n' ' ' | cut -c1-200)"; fi
+
+# U8 · falta la clave en el Llavero: no se abre la regla
+mundo_consulta; SES=$SES_A; viva $SES_A; echo sin-entrada > "$TMP/security-modo"
+rc="$(puerta "$PROD" 'select 1')"
+if [ "$rc" != 0 ] && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null && ! grep -q '^intento$' "$TMP/orden.log" 2>/dev/null; then
+  ok "U8 OneClick_MissingKey_NoRuleOpened · sin la entrada del Llavero, ni intento ni regla"
+else no "U8 · rc=$rc · az: $(cat "$TMP/az.log" 2>/dev/null) · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null)"; fi
+
+# U9 · el rechazo trae una IP privada, o el intento no contesta: no abre nada
+for modo in privada vencida; do
+  mundo_consulta; SES=$SES_A; viva $SES_A; echo "$modo" > "$TMP/sonda-modo"
+  rc="$(puerta "$PROD" 'select 1')"
+  if grep -q '^intento$' "$TMP/orden.log" 2>/dev/null && ! grep -q "firewall-rule create\|firewall-rule update" "$TMP/az.log" 2>/dev/null; then
+    ok "U9 OneClick_ProbeUnclear_NoRuleOpened · «${modo}»: probó la entrada y no abrió nada"
+  else no "U9 · «${modo}» rc=$rc · orden: $(tr '\n' ' ' < "$TMP/orden.log" 2>/dev/null) · az: $(cat "$TMP/az.log" 2>/dev/null)"; fi
+done
+
+# U10 · un click a la consulta sin firewall no corre contra un Azure SQL: la puerta pide la pregunta que lo nombra
+mundo_consulta; SES=$SES_A; viva $SES_A; echo consulta > "$TMP/forma-aprobada"
+rc="$(puerta "$PROD" 'select 1')"
+if [ "$rc" = 2 ] && [ ! -s "$TMP/sqlcmd.log" ] && [ ! -s "$TMP/az.log" ] && pidio_forma consulta-con-firewall; then
+  ok "U10 OneClick_PlainQueryClick_DoesNotRunAgainstAzure · el click viejo no sirve: pide el de la forma con firewall"
+else no "U10 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · sqlcmd: $(cat "$TMP/sqlcmd.log" 2>/dev/null)"; fi
+
+# U11 · el servidor escrito con mayúsculas es el mismo: misma forma, y la regla queda con el nombre normalizado
+mundo_consulta; SES=$SES_A; viva $SES_A
+rc="$(puerta "$(printf '%s' "$PROD" | tr '[:lower:]' '[:upper:]')" 'select 1')"
+if pidio_forma consulta-con-firewall && estado | grep "\"host\":\"$PROD\"" >/dev/null; then
+  ok "U11 OneClick_HostCase_NormalizedBeforeForm · la forma con firewall y el estado con el nombre normalizado"
+else no "U11 · rc=$rc · forma: $(cat "$TMP/aprobacion-argv.json" 2>/dev/null) · estado: $(estado) · $(cat "$TMP/err" | tr '\n' ' ' | cut -c1-200)"; fi
+
+# U5 · desde una terminal, el cuadro del sistema de una consulta a Azure dice que puede abrir el firewall
+mundo_consulta; SES=""
+rc="$(puerta "$PROD" 'select 1')"
+if grep -q "$PROD" "$TMP/cuadro-sistema.txt" 2>/dev/null && grep -qi "firewall" "$TMP/cuadro-sistema.txt" 2>/dev/null; then
+  ok "U5 OneClick_SystemDialog_AzureShowsFirewallLine · el servidor, la sentencia y la línea del firewall"
+else no "U5 · rc=$rc · cuadro: $(tr '\n' ' ' < "$TMP/cuadro-sistema.txt" 2>/dev/null | cut -c1-300)"; fi
+mundo_consulta; SES=""
+puerta "$PROPIO" 'select 1' >/dev/null
+if grep -q "$PROPIO" "$TMP/cuadro-sistema.txt" 2>/dev/null && ! grep -qi "firewall" "$TMP/cuadro-sistema.txt" 2>/dev/null; then
+  ok "U5 · el cuadro del sistema de un SQL propio no nombra el firewall"
+else no "U5 · propio: $(tr '\n' ' ' < "$TMP/cuadro-sistema.txt" 2>/dev/null | cut -c1-300)"; fi
+
 echo "— prod-firewall: $pasaron ok, $fallos fallos —"
 [ "$fallos" = 0 ]

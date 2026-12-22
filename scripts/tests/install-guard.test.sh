@@ -1965,6 +1965,106 @@ rc="$(chk34)"
 if [ "$rc" = 1 ] && grep -q "lib/suelto.js no está declarado" "$TMP/chk34"; then ok "T34h · un archivo en la copia propia que sources.json no declara frena y lo nombra"
 else no "T34h · archivo sin declarar: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
 
+# ── T35 · el lector de comandos del freno se arma al instalar (C3, decisión 23) ───────────────────────────────────
+# El lector de la copia propia era byte a byte el compartido: 5.803 renglones repetidos. Ahora no hay copia en el repo:
+# sources.json guarda la versión revisada (`reviewed`, el blob de git) y marca la pieza con `built`; el instalador copia
+# scripts/lib/shell-parse.js sólo si su blob es ése. Cambiar el lector del arnés no cambia el freno: sin mover `reviewed`
+# (un cambio del freno, con su dueño) el instalador no instala, lo dice, y el freno de antes sigue frenando.
+GL35="scripts/production/guard-libs"; LECTOR35="lib/shell-parse.js"
+salida="$(node - "$AQUI" <<'JS' 2>&1
+const fs = require('fs'); const path = require('path');
+const AQUI = process.argv[2];
+const f = JSON.parse(fs.readFileSync(path.join(AQUI, 'scripts/production/guard-libs/sources.json'), 'utf8')).files.find((x) => x.copy === 'lib/shell-parse.js');
+const errores = [];
+if (!f) errores.push('sources.json no declara el lector');
+else if (f.built !== true) errores.push('la entrada del lector no está marcada como armada al instalar (built)');
+if (fs.existsSync(path.join(AQUI, 'scripts/production/guard-libs/lib/shell-parse.js'))) errores.push('la copia del lector sigue en el repo');
+for (const e of errores) console.log(e);
+process.exit(errores.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T35a BuiltReader_NoCopyInRepo_SourcesMarksBuilt · sin copia en el repo; sources.json la marca armada"
+else no "T35a · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# un clon de laboratorio con lo que instala el instalador, el lector compartido y sin la copia
+arma35(){
+  H35="$TMP/harness-t35"; S35="$TMP/sys35"
+  rm -rf "$H35" "$S35"; mkdir -p "$H35" "$S35/Library/Application Support/ClaudeCode" "$S35/opt"
+  for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/shell-parse.js "$GL35/sources.json" scripts/lib/renames.json team-profile.json perfil-equipo.json; do
+    [ -f "$AQUI/$f" ] || continue
+    mkdir -p "$H35/$(dirname "$f")"; cp "$AQUI/$f" "$H35/$f"
+  done
+  rm -f "$H35/$GL35/$LECTOR35"
+  ( cd "$H35" && git init -q . && git add -A && git -c user.email=t@example.com -c user.name=t commit -qm base \
+      && git remote add origin "https://dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
+  doble_node
+}
+instala35(){ PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="https://dev.azure.com/lab-org" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin$NODO_Y_GIT" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$S35" TYCON_PROD_HARNESS="$H35" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-35" 2>&1; }
+arma35; instala35; rc35=$?
+if [ "$rc35" = 0 ] && cmp -s "$S35/opt/tycon/lib/shell-parse.js" "$AQUI/scripts/lib/shell-parse.js"; then
+  ok "T35b BuiltReader_InstallsSharedWhenBlobMatchesReviewed · sin copia en el repo, lo instalado es byte a byte el lector revisado"
+else no "T35b · rc=$rc35 · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# el lector compartido cambió y nadie movió `reviewed`: no instala nada y lo dice
+arma35
+printf '\n// un cambio del lector del arnés que nadie revisó para el freno\n' >> "$H35/scripts/lib/shell-parse.js"
+( cd "$H35" && git -c user.email=t@example.com -c user.name=t commit -qam cambio ) >/dev/null 2>&1
+instala35; rc35=$?
+if [ "$rc35" != 0 ] && [ ! -e "$S35/opt/tycon/lib/shell-parse.js" ] && [ ! -e "$S35/opt/tycon/hooks/prod-access-guard.js" ] \
+   && grep -q "shell-parse.js" "$TMP/inst-35" && grep -qi "revis" "$TMP/inst-35"; then
+  ok "T35c BuiltReader_SharedChangedWithoutReview_InstallRefusesAndSaysWhy · no instala nada y nombra el lector sin revisar"
+else no "T35c · rc=$rc35 · instalado: $(ls "$S35/opt/tycon/lib" 2>/dev/null | tr '\n' ' ') · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# el control de quien mantiene, sin copia: verde; con la compartida cambiada, rojo; `refresh` mueve `reviewed` y no
+# escribe ninguna copia
+salida="$(node - "$AQUI" <<'JS' 2>&1
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { spawnSync } = require('child_process');
+const AQUI = process.argv[2];
+const GL = 'scripts/production/guard-libs';
+const LAB = fs.mkdtempSync(path.join(os.tmpdir(), 'built-reader-'));
+const fuentes = JSON.parse(fs.readFileSync(path.join(AQUI, GL, 'sources.json'), 'utf8')).files;
+const copiar = (rel) => { const d = path.join(LAB, rel); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.cpSync(path.join(AQUI, rel), d, { recursive: true }); };
+for (const rel of [GL, 'scripts/production/guard-libs-check.js', 'scripts/hooks/prod-access-guard.js', 'scripts/production/production-index.js', 'scripts/production/tycon-prod-sql', ...fuentes.map((f) => f.source)]) copiar(rel);
+fs.rmSync(path.join(LAB, GL, 'lib/shell-parse.js'), { force: true });
+const cli = (...a) => spawnSync(process.execPath, [path.join(LAB, 'scripts/production/guard-libs-check.js'), '--repo', LAB, ...a], { encoding: 'utf8' });
+const errores = [];
+let r = cli();
+if (r.status !== 0) errores.push(`sin copia y con el lector igual a reviewed salió ${r.status}: ${r.stdout.slice(0, 200)}`);
+fs.appendFileSync(path.join(LAB, 'scripts/lib/shell-parse.js'), '\n// cambio\n');
+r = cli();
+if (r.status !== 1) errores.push(`con el lector cambiado salió ${r.status}, esperaba 1`);
+r = cli('refresh', 'lib/shell-parse.js');
+const f = JSON.parse(fs.readFileSync(path.join(LAB, GL, 'sources.json'), 'utf8')).files.find((x) => x.copy === 'lib/shell-parse.js');
+const blob = require(path.join(LAB, 'scripts/production/guard-libs-check.js')).blobOf(fs.readFileSync(path.join(LAB, 'scripts/lib/shell-parse.js')));
+if (!f || f.reviewed !== blob) errores.push('refresh no movió reviewed al blob del lector');
+if (fs.existsSync(path.join(LAB, GL, 'lib/shell-parse.js'))) errores.push('refresh escribió una copia del lector');
+if (cli().status !== 0) errores.push('después de refresh no quedó en verde');
+fs.rmSync(LAB, { recursive: true, force: true });
+for (const e of errores) console.log(e);
+process.exit(errores.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T35d BuiltReader_CheckGreenWithoutCopy_RefreshMovesReviewedOnly · el control sin copia, y refresh sin copiar"
+else no "T35d · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
+
+# el aviso de arranque compara el lector instalado con `reviewed`, no con un archivo de la copia
+salida="$(node - "$AQUI/scripts/hooks/production-notice.js" "$AQUI" <<'JS' 2>&1
+const fs = require('fs'); const path = require('path');
+const [notice, AQUI] = process.argv.slice(2);
+const m = require(notice);
+const errores = [];
+const lector = m.BIBLIOTECAS_DEL_FRENO.find((b) => b.opt === 'lib/shell-parse.js');
+if (!lector) errores.push('el aviso no compara el lector');
+else if (lector.built !== true) errores.push(`el aviso compara el lector con ${lector.repo}, no con la versión revisada`);
+for (const b of m.BIBLIOTECAS_DEL_FRENO) if (!b.built && !fs.existsSync(path.join(AQUI, b.repo))) errores.push(`el aviso compara ${b.repo}, que no está en el repo`);
+for (const e of errores) console.log(e);
+process.exit(errores.length ? 1 : 0);
+JS
+)"
+if [ $? -eq 0 ]; then ok "T35e BuiltReader_NoticeComparesInstalledAgainstReviewed · el lector se juzga contra reviewed"
+else no "T35e · $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-300)"; fi
+
 # ── RetireD_OldMemoryMergedBeforeDelete · el instalador borra lo de antes del renombre sólo si ya está en lo nuevo ──
 # Sin esto, reinstalar borraría una memoria vieja con un servidor de producción que la nueva todavía no tiene, y ese
 # servidor dejaría de frenarse. Los nombres de antes, armados por partes (como en las pruebas de nombres).
