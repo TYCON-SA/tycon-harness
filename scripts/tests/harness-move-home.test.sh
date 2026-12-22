@@ -50,7 +50,9 @@ runs() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FAILURES=0
 ok()  { suite_check; echo "  ok   — $1"; }
 bad() { suite_check; echo "  MAL  — $1"; FAILURES=$((FAILURES+1)); }
-BASE="$(mktemp -d)"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN="" ;; esac
+# en Windows, `C:/…`: una ruta que node lee también por la entrada de un comando o adentro de un JSON
+BASE="$(native_path "$(mktemp -d)")"
 VIEJO="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "${ROOT}/scripts/setup/harness/place.js")"
 PLACE="$(node -p "require(process.argv[1]).PLACE_NAME" "${ROOT}/scripts/setup/harness/place.js")"
 case "$BASE" in *"${VIEJO}"*|*agent-skills*|*/.claude*|*/.tycon*) echo "❌ harness-move-home: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
@@ -67,7 +69,8 @@ state() { j "$(STATE_FILE)" "$1"; }
 LOG() { if [ -d "$LAB_HOME/.tycon/state" ]; then printf '%s' "$LAB_HOME/.tycon/state/harness/startup.log"; else printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; fi; }
 JOURNAL() { printf '%s' "$LAB_HOME/.tycon/migrate.json"; }
 NEW_TREE() { printf '%s' "$LAB_HOME/.tycon/harness"; }
-link_to() { readlink "$1" 2>/dev/null || true; }
+# a dónde apunta un enlace (vacío si no es un enlace); en Windows, en la forma de $BASE (`C:/…`)
+link_to() { local d; d="$(readlink "$1" 2>/dev/null)" || return 0; native_path "$d"; }
 # todos los comandos de hooks de settings.json, uno por línea (todos los eventos)
 hook_cmds() {
   python3 -c 'import json,sys
@@ -191,20 +194,21 @@ if suite_part 1 && runs T28; then
   [ -f "$(NEW_TREE)/version.json" ] && [ "$(j "$(NEW_TREE)/version.json" "d['version']")" = 2026.10.08.1 ] && ok "la versión 2026.10.08.1 vive en ~/.tycon/harness" || bad "~/.tycon/harness no trae la versión: $(ls "$(NEW_TREE)" 2>/dev/null | head -5 | tr '\n' ' ')"
   # la forma con enlaces (T12): con TYCON_RELEASE_LINKS=1 (la forma de Windows, en Mac sólo de pruebas) la
   # mudanza deja ~/.tycon/harness como enlace a versions/<v>; sin la variable, una carpeta, como siempre
-  if [ "${TYCON_RELEASE_LINKS:-}" = 1 ]; then
+  # (en Windows es la única forma: la variable no la apaga)
+  if [ "${TYCON_RELEASE_LINKS:-}" = 1 ] || [ -n "$WIN" ]; then
     [ -L "$(NEW_TREE)" ] && case "$(readlink "$(NEW_TREE)")" in */versions/2026.10.08.1) true ;; *) false ;; esac && ok "con la forma con enlaces, ~/.tycon/harness es un enlace a versions/2026.10.08.1" || bad "con TYCON_RELEASE_LINKS=1 la mudanza no dejó el enlace: $(ls -la "$LAB_HOME/.tycon" | tr '\n' ' ')"
   else
     [ -d "$(NEW_TREE)" ] && [ ! -L "$(NEW_TREE)" ] && ok "~/.tycon/harness es una carpeta (sin la forma con enlaces)" || bad "~/.tycon/harness no es una carpeta"
   fi
   [ -f "$(NEW_STATE)" ] && [ ! -L "$LAB_HOME/.tycon/state" ] && ok "el estado vive en ~/.tycon/state" || bad "el estado no está en ~/.tycon/state"
-  [ "$(state "d['tree']")" = "$(NEW_TREE)" ] && ok "el estado apunta al árbol nuevo" || bad "el estado apunta a $(state "d['tree']")"
+  [ "$(state "d['tree']" | slash_text)" = "$(NEW_TREE)" ] && ok "el estado apunta al árbol nuevo" || bad "el estado apunta a $(state "d['tree']")"
   [ -L "$LAB_HOME/.claude/.tycon-pipeline" ] && [ "$(cd "$LAB_HOME/.claude/.tycon-pipeline" && pwd -P)" = "$(cd "$LAB_HOME/.tycon/state" && pwd -P)" ] && ok "~/.claude/.tycon-pipeline es un enlace al estado nuevo" || bad ".tycon-pipeline no es un enlace al estado: $(link_to "$LAB_HOME/.claude/.tycon-pipeline")"
   [ -L "$LAB_HOME/.claude/$PLACE" ] && [ "$(cd "$LAB_HOME/.claude/$PLACE" && pwd -P)" = "$(cd "$(NEW_TREE)" && pwd -P)" ] && ok "el lugar ~/.claude/$PLACE es un enlace a ~/.tycon/harness" || bad "el lugar apunta a $(link_to "$LAB_HOME/.claude/$PLACE")"
   [ -L "$LAB_HOME/.claude/agent-skills" ] && [ "$(cd "$LAB_HOME/.claude/agent-skills" && pwd -P)" = "$(cd "$(NEW_TREE)" && pwd -P)" ] && ok "~/.claude/agent-skills es un enlace a ~/.tycon/harness" || bad "agent-skills apunta a $(link_to "$LAB_HOME/.claude/agent-skills")"
   ls -d "$LAB_HOME"/.claude/agent-skills.before-migrate-* >/dev/null 2>&1 && ok "…y el clon viejo de skills quedó apartado al lado, no borrado" || bad "el clon viejo de skills no quedó apartado"
   # la configuración: fundida, con lo que ya estaba en ~/.tycon/config.json intacto; la vieja, un enlace
   [ "$(j "$LAB_HOME/.tycon/config.json" "d['install']['profile']")" = full ] && [ "$(j "$LAB_HOME/.tycon/config.json" "d['integrations']['clockify']")" = False ] && ok "~/.tycon/config.json trae lo de ~/.claude/tycon.json" || bad "la configuración no se fundió: $(cat "$LAB_HOME/.tycon/config.json" 2>/dev/null)"
-  [ "$(j "$LAB_HOME/.tycon/config.json" "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "…y conserva lo que ya tenía (paths.maintained)" || bad "paths.maintained se perdió en la fusión: $(cat "$LAB_HOME/.tycon/config.json" 2>/dev/null)"
+  [ "$(j "$LAB_HOME/.tycon/config.json" "d['paths']['maintained']" | slash_text)" = "$LAB_TREE" ] && ok "…y conserva lo que ya tenía (paths.maintained)" || bad "paths.maintained se perdió en la fusión: $(cat "$LAB_HOME/.tycon/config.json" 2>/dev/null)"
   [ -L "$LAB_HOME/.claude/tycon.json" ] && [ "$(j "$LAB_HOME/.claude/tycon.json" "d['install']['profile']")" = full ] && ok "~/.claude/tycon.json quedó como enlace a la nueva" || bad "tycon.json viejo: $(ls -l "$LAB_HOME/.claude/tycon.json" 2>&1)"
   # el .dashboard copiado, el clon intacto
   [ -f "$LAB_HOME/.tycon/state/dashboard/metrics-2026-10-07.json" ] && [ -f "$LAB_TREE/.dashboard/metrics-2026-10-07.json" ] && ok "el .dashboard del clon se copió a ~/.tycon/state/dashboard y el clon lo conserva" || bad "el .dashboard no se copió o el clon lo perdió"
@@ -246,7 +250,7 @@ if suite_part 1 && runs T28; then
   clone_machine "$BASE/lab28n"
   mkdir -p "$LAB_HOME/.tycon/node/versions/v24.21.0/bin"
   printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo v24.21.0; exit 0; fi\nexec "%s" "$@"\n' "$(command -v node)" > "$LAB_HOME/.tycon/node/versions/v24.21.0/bin/node"
-  chmod +x "$LAB_HOME/.tycon/node/versions/v24.21.0/bin/node"; ln -s versions/v24.21.0 "$LAB_HOME/.tycon/node/current"
+  chmod +x "$LAB_HOME/.tycon/node/versions/v24.21.0/bin/node"; make_link versions/v24.21.0 "$LAB_HOME/.tycon/node/current"
   N0="$(cd "$LAB_HOME/.tycon/node" && find . | sort | shasum)"
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T26 con ~/.tycon/node la mudanza pasa (node es nuestra)" || bad "T26 la mudanza con ~/.tycon/node: rc $RC: $OUT"
@@ -303,7 +307,7 @@ if suite_part 1 && runs T28x; then
     OLD_SKILLS="$LAB_HOME/.claude/agent-skills"
     personal_entries "$OLD_SKILLS"
     rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"
-    ln -s "$OLD_SKILLS/skills" "$LAB_HOME/.claude/skills"; ln -s "$OLD_SKILLS/agents" "$LAB_HOME/.claude/agents"
+    make_link "$OLD_SKILLS/skills" "$LAB_HOME/.claude/skills"; make_link "$OLD_SKILLS/agents" "$LAB_HOME/.claude/agents"
   }
   clone_machine_f "$BASE/lab28x"
   H_BEFORE="$(personal_hash "$OLD_SKILLS")"
@@ -407,7 +411,7 @@ if suite_part 1 && runs T28x; then
   # puso la mudanza se sacan (apuntarían a una versión que ya no está); los que no puso ella no se tocan
   clone_machine_f "$BASE/lab28x5"
   rm "$LAB_HOME/.claude/skills"; mkdir -p "$LAB_HOME/.claude/skills/otra"; printf '# ya estaba acá\n' > "$LAB_HOME/.claude/skills/otra/SKILL.md"
-  ln -s "$LAB_HOME/.claude/tycon.json" "$LAB_HOME/.claude/skills/enlace-ajeno"   # un enlace que no es del arnés, puesto por la persona
+  make_link "$LAB_HOME/.claude/tycon.json" "$LAB_HOME/.claude/skills/enlace-ajeno"   # un enlace que no es del arnés, puesto por la persona
   OUT="$(TYCON_MIGRATE_FAIL_AFTER=personal harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 1 ] && ok "con carpeta real previa, el fallo tras «personal» sale 1" || bad "rc $RC: $OUT"
   [ -d "$LAB_HOME/.claude/skills" ] && [ ! -L "$LAB_HOME/.claude/skills" ] && [ "$(cat "$LAB_HOME/.claude/skills/otra/SKILL.md")" = "# ya estaba acá" ] && ok "…la carpeta real previa sigue siendo real y con lo suyo" || bad "la carpeta previa cambió: $(ls -la "$LAB_HOME/.claude/skills" 2>&1 | tr '\n' ' ')"
@@ -429,7 +433,7 @@ if suite_part 1 && runs T28x; then
   # activo, lo personal de la carpeta vieja va adentro, y el plan lo dice
   clone_machine_f "$BASE/lab28x7"
   mkdir -p "$LAB_HOME/mis-skills/propia"; printf '# la mía, en mi carpeta\n' > "$LAB_HOME/mis-skills/propia/SKILL.md"
-  rm "$LAB_HOME/.claude/skills"; ln -s "$LAB_HOME/mis-skills" "$LAB_HOME/.claude/skills"
+  rm "$LAB_HOME/.claude/skills"; make_link "$LAB_HOME/mis-skills" "$LAB_HOME/.claude/skills"
   OUT="$(harness migrate --to-home --dry-run 2>&1)"
   case "$OUT" in *"tu carpeta, por el enlace"*"propia (ya en su lugar)"*) ok "el plan reconoce tu carpeta propia y cuenta lo tuyo como ya en su lugar" ;; *) bad "el plan con carpeta propia: $(printf '%s\n' "$OUT" | grep -i conserva)" ;; esac
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
@@ -441,7 +445,7 @@ if suite_part 1 && runs T28x; then
   # (i) en una carpeta real previa hay un enlace por entrada que apunta a la carpeta vieja (quedaría colgado al
   # apartarla): no cuenta como «ya existe», se reemplaza por lo personal real
   clone_machine_f "$BASE/lab28x8"
-  rm "$LAB_HOME/.claude/skills"; mkdir -p "$LAB_HOME/.claude/skills"; ln -s "$OLD_SKILLS/skills/mi-skill" "$LAB_HOME/.claude/skills/mi-skill"
+  rm "$LAB_HOME/.claude/skills"; mkdir -p "$LAB_HOME/.claude/skills"; make_link "$OLD_SKILLS/skills/mi-skill" "$LAB_HOME/.claude/skills/mi-skill"
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ -d "$LAB_HOME/.claude/skills/mi-skill" ] && [ ! -L "$LAB_HOME/.claude/skills/mi-skill" ] && [ -f "$LAB_HOME/.claude/skills/mi-skill/SKILL.md" ] && ok "un enlace por entrada a la carpeta vieja se reemplaza por lo personal real (no queda colgado ni cuenta como «ya existe»)" || bad "el enlace viejo a mi-skill no se reemplazó (rc $RC): $(ls -ld "$LAB_HOME/.claude/skills/mi-skill" 2>&1) $OUT"
   case "$OUT" in *"no se pisaron: skills/mi-skill"*) bad "la salida cuenta mi-skill como no pisada, pero era un enlace colgado" ;; *) ok "…y la salida no la cuenta como «ya existía»" ;; esac
@@ -484,7 +488,7 @@ if suite_part 2 && runs T28y; then
 import json,sys
 d=json.load(sys.stdin); v=d["valores"]; o=d["origenes"]
 for k in ["ado.org","integraciones.clockify","integraciones.engram","integraciones.nightly","integraciones.codex","update.channel","update.apply","packs.default","install.profile"]:
-    s,c=k.split("."); print("%s=%s %s" % (k, json.dumps(v[s][c]), o[k]))'
+    s,c=k.split("."); print("%s=%s %s" % (k, json.dumps(v[s][c]), o[k]))' | tr -d '\r'   # Python en Windows termina la línea con \r\n
   }
   clone_machine_g "$BASE/lab28y"
   BEFORE="$(explain_keys "$LAB_TREE")"
@@ -616,7 +620,7 @@ if suite_part 2 && runs T29; then
   case "$OUT" in *"sin clon declarado"*paths.maintained*) ok "doctor: sin clon declarado, dice cómo declararlo" ;; *) bad "doctor no habla del clon mantenido: $OUT" ;; esac
   printf '%s' "$LAB_TREE" | harness config set paths.maintained >/dev/null 2>&1 || bad "config set paths.maintained falló"
   OUT="$(harness doctor 2>&1)"
-  case "$OUT" in *"clon que esta máquina mantiene"*"$LAB_TREE"*) ok "doctor nombra el clon que la máquina mantiene" ;; *) bad "doctor no nombra el clon mantenido: $OUT" ;; esac
+  case "$(printf '%s\n' "$OUT" | slash_text)" in *"clon que esta máquina mantiene"*"$LAB_TREE"*) ok "doctor nombra el clon que la máquina mantiene" ;; *) bad "doctor no nombra el clon mantenido: $OUT" ;; esac
   [ "$(clone_hash)" = "$C0" ] && ok "…y doctor tampoco lo tocó" || bad "doctor cambió el clon"
   # el freno de producción de ANTES de la mudanza: instalado desde un clon, su origen fijado no trae `repo`; anda por
   # los enlaces y doctor pide reinstalarlo. Con el freno nuevo (con `repo`), nada que decir. Raíz de sistema falsa (TYCON_PROD_ROOT)
@@ -809,7 +813,7 @@ if suite_part 2 && runs T14; then
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 1 ] && ok "(b) capa inválida para la versión que baja: migrate sale 1" || bad "(b) rc $RC: $OUT"
   case "$OUT" in *"team-repos.json de la capa"*"owners"*"la capa no se apila"*) ok "(b) …nombrando la clave que esa versión rechaza" ;; *) bad "(b) no dice por qué: $OUT" ;; esac
-  case "$OUT" in *"$LAB_TREE"*) bad "(b) juzgó con el clon: $OUT" ;; *) ok "(b) …juzgada con la versión bajada, no con el clon" ;; esac
+  case "$(printf '%s\n' "$OUT" | slash_text)" in *"$LAB_TREE"*) bad "(b) juzgó con el clon: $OUT" ;; *) ok "(b) …juzgada con la versión bajada, no con el clon" ;; esac
   [ "$(harness_lab_home_hash)" = "$H0" ] && ok "(b) …y la HOME quedó idéntica (ni diario, ni incoming/, ni la capa)" || bad "(b) la HOME cambió: $(cd "$LAB_HOME" && find .tycon 2>/dev/null | head -5 | tr '\n' ' ')"
   [ "$(state "d['sources'][0].get('kind','tree')")" != release ] && ok "(b) …y la máquina sigue en el clon" || bad "(b) la máquina dejó el clon"
   # (c) la capa válida otra vez: la mudanza entera, con team-repos.json apilado
@@ -844,7 +848,8 @@ if suite_part 2 && runs T5; then
   SETTINGS_0="$BASE/t5-settings.json"; cp "$TYCON_SETTINGS_PATH" "$SETTINGS_0"
   # la regla del lugar de la versión instalada, como la corre su aplicador (sin --home: la casa de la sesión)
   place_rule() { node "$(NEW_TREE)/scripts/lib/canonical-path.js" --ensure-link --clone "$(NEW_TREE)" 2>&1; }
-  settings_has() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1], encoding="utf-8")); print(sum(json.dumps(s).count(x) for x in sys.argv[2:]))' "$TYCON_SETTINGS_PATH" "$@"; }
+  # (el bash de Git toma `/nombre/` por una ruta y se la cambia a python: los argumentos van tal cual)
+  settings_has() { MSYS2_ARG_CONV_EXCL='*' python3 -c 'import json,sys; s=json.load(open(sys.argv[1], encoding="utf-8")); print(sum(json.dumps(s).count(x) for x in sys.argv[2:]))' "$TYCON_SETTINGS_PATH" "$@"; }
   perms() { python3 - "$TYCON_SETTINGS_PATH" "$@" <<'PY'
 import json, sys
 p, *items = sys.argv[1:]
@@ -856,7 +861,7 @@ PY
   allow_list() { python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1], encoding="utf-8")).get("permissions",{}).get("allow",[])))' "$TYCON_SETTINGS_PATH"; }
 
   # (a) un enlace al lugar y sólo permisos: uno con la forma vieja sola, otro con las dos formas
-  ln -s "$PLACEN" "$OLDN"
+  make_link "$PLACEN" "$OLDN"
   perms "Bash(node ~/.claude/$VIEJO/scripts/setup/harness.js doctor)" "Bash(node ~/.claude/$VIEJO/scripts/x.js)" "Bash(node ~/.claude/$PLACE/scripts/x.js)"
   OUT="$(place_rule)"; RC=$?
   [ "$RC" = 0 ] && ok "(a) la regla del lugar sale 0" || bad "(a) rc $RC: $OUT"
@@ -877,7 +882,7 @@ PY
 
   # (b) un enlace roto: queda, y doctor lo dice
   cp "$SETTINGS_0" "$TYCON_SETTINGS_PATH"
-  ln -s "$LAB_HOME/no-existe" "$OLDN"
+  make_link "$LAB_HOME/no-existe" "$OLDN"
   OUT="$(place_rule)"
   [ -L "$OLDN" ] && [ "$(link_to "$OLDN")" = "$LAB_HOME/no-existe" ] && ok "(b) el enlace roto queda como estaba" || bad "(b) el enlace roto se tocó: $(ls -la "$OLDN" 2>&1) — $OUT"
   case "$(harness doctor 2>&1)" in *"$VIEJO"*colgado*) ok "(b) doctor lo dice" ;; *) bad "(b) doctor no dice el enlace roto: $(harness doctor 2>&1 | grep "$VIEJO")" ;; esac
@@ -891,7 +896,7 @@ PY
   rm -rf "$OLDN"
 
   # (d) un enlace al lugar con un hook registrado por él: es un uso; queda, el hook sigue, y doctor lo dice
-  ln -s "$PLACEN" "$OLDN"
+  make_link "$PLACEN" "$OLDN"
   python3 - "$TYCON_SETTINGS_PATH" "$VIEJO" <<'PY'
 import json, sys
 p, old = sys.argv[1:3]
@@ -930,7 +935,7 @@ PY
   echo "T5 · la mudanza con el nombre viejo: no lo retira durante; lo retira la corrida siguiente"
   clone_machine "$BASE/lab5m"
   OLDN="$LAB_HOME/.claude/$VIEJO"; PLACEN="$LAB_HOME/.claude/$PLACE"
-  ln -s "$PLACEN" "$OLDN"
+  make_link "$PLACEN" "$OLDN"
   perms "Bash(node ~/.claude/$VIEJO/scripts/x.js)"
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "(m) la mudanza sale 0" || bad "(m) la mudanza: rc $RC: $OUT"
@@ -995,7 +1000,7 @@ PY2
   to_new "$OLDS" "$NEWS" && ok "T5b (m) la mudanza deja ~/.claude/.tycon-pipeline como enlace al estado nuevo" || bad "T5b (m) .tycon-pipeline tras la mudanza: $(ls -la "$OLDS" 2>&1)"
   to_new "$OLDC" "$NEWC" && ok "T7 (m) …y ~/.claude/tycon.json como enlace a la configuración nueva" || bad "T7 (m) tycon.json tras la mudanza: $(ls -la "$OLDC" 2>&1)"
   grep -qF '.tycon/state\\hooks\\lab-win.js' "$TYCON_SETTINGS_PATH" && ! grep -qF '.tycon-pipeline\\hooks' "$TYCON_SETTINGS_PATH" && ok "T5b (w) el gancho con forma de Windows pasó al estado nuevo en la misma mudanza" || bad "T5b (w) el gancho: $(grep -F lab-win "$TYCON_SETTINGS_PATH")"
-  grep -qF "$LAB_HOME/.tycon/state/hooks/lab-codex.js" "$CODEX_CFG" && ! grep -qF '.tycon-pipeline' "$CODEX_CFG" && ok "T5b (w) …y el renglón de Codex también" || bad "T5b (w) Codex: $(cat "$CODEX_CFG")"
+  has_path "$(cat "$CODEX_CFG")" "$LAB_HOME/.tycon/state/hooks/lab-codex.js" && ! grep -qF '.tycon-pipeline' "$CODEX_CFG" && ok "T5b (w) …y el renglón de Codex también" || bad "T5b (w) Codex: $(cat "$CODEX_CFG")"
   ls "$(dirname "$TYCON_SETTINGS_PATH")" | grep "^$(basename "$TYCON_SETTINGS_PATH").bak-reroot-" >/dev/null && ls "$(dirname "$CODEX_CFG")" | grep '^config.toml.bak-reroot-' >/dev/null && ok "T5b (w) …con respaldo al lado de cada archivo" || bad "T5b (w) sin respaldo: $(ls "$(dirname "$TYCON_SETTINGS_PATH")" "$(dirname "$CODEX_CFG")" | tr '\n' ' ')"
   case "$OUT" in *"nombraban la carpeta del estado de siempre pasaron a"*) ok "T5b (w) …y la mudanza lo dice" ;; *) bad "T5b (w) la salida de la mudanza no lo dice: $OUT" ;; esac
 
@@ -1020,7 +1025,7 @@ PY2
   gone "$OLDS" && ok "T5b (b) el arranque siguiente no la vuelve a crear" || bad "T5b (b) volvió: $(ls -la "$OLDS" 2>&1)"
   case "$OUT2" in *tycon-pipeline*) bad "T5b (b) la segunda corrida lo vuelve a decir: $OUT2" ;; *) ok "T5b (b) …ni lo vuelve a decir" ;; esac
   # (c) la línea vieja que no se puede reescribir (settings.json ilegible): queda, y doctor lo dice
-  ln -s "$NEWS" "$OLDS"; cp "$TYCON_SETTINGS_PATH" "$BASE/t5b-ok.json"
+  make_link "$NEWS" "$OLDS"; cp "$TYCON_SETTINGS_PATH" "$BASE/t5b-ok.json"
   printf '{ esto no es json\n' > "$TYCON_SETTINGS_PATH"
   OUT="$(place_rule)"
   to_new "$OLDS" "$NEWS" && ok "T5b (c) con settings.json ilegible, la carpeta vieja queda" || bad "T5b (c) se retiró sin poder leer la línea — $OUT"
@@ -1037,7 +1042,7 @@ PY2
   OUT="$(place_rule)"
   gone "$OLDS" && grep -qF '.tycon/state/lab-hook.js' "$TYCON_SETTINGS_PATH" && ! grep -qF '.tycon-pipeline' "$TYCON_SETTINGS_PATH" && ok "T5b (d) un hook registrado en settings.json pasa al estado nuevo y la carpeta vieja se retira" || bad "T5b (d) — $OUT · $(grep -F lab-hook "$TYCON_SETTINGS_PATH")"
   # (d2) lo que el retiro no reescribe (una línea @ de CLAUDE.md): queda, y settings.json no se toca
-  ln -s "$NEWS" "$OLDS"; cp "$BASE/t5b-ok.json" "$TYCON_SETTINGS_PATH"
+  make_link "$NEWS" "$OLDS"; cp "$BASE/t5b-ok.json" "$TYCON_SETTINGS_PATH"
   MD="${CLAUDE_MD_PATH:-$LAB_HOME/.claude/CLAUDE.md}"; cp "$MD" "$BASE/t5b-md.bak" 2>/dev/null || : > "$BASE/t5b-md.bak"
   printf '@~/.claude/.tycon-pipeline/notas.md\n' >> "$MD"
   S1="$(shasum -a 256 < "$TYCON_SETTINGS_PATH")"
@@ -1047,16 +1052,16 @@ PY2
   cp "$BASE/t5b-md.bak" "$MD"
   cp "$BASE/t5b-ok.json" "$TYCON_SETTINGS_PATH"
   # (e) un enlace a otro lado: no se toca
-  unlink "$OLDS"; mkdir -p "$BASE/otro-estado"; ln -s "$BASE/otro-estado" "$OLDS"
+  unlink "$OLDS"; mkdir -p "$BASE/otro-estado"; make_link "$BASE/otro-estado" "$OLDS"
   OUT="$(place_rule)"
-  [ -L "$OLDS" ] && [ "$(readlink "$OLDS")" = "$BASE/otro-estado" ] && ok "T5b (e) un enlace a otro lado queda como estaba" || bad "T5b (e) — $OUT"
+  [ -L "$OLDS" ] && [ "$(link_to "$OLDS")" = "$BASE/otro-estado" ] && ok "T5b (e) un enlace a otro lado queda como estaba" || bad "T5b (e) — $OUT"
   case "$(doctor_line ".tycon-pipeline")" in *"no lo toco"*) ok "T5b (e) …y doctor lo dice" ;; *) bad "T5b (e) doctor: $(doctor_line ".tycon-pipeline")" ;; esac
   unlink "$OLDS"
 
   echo "T7 · la configuración vieja espera al freno de producción que la lee"
   SYS="$BASE/t7-sistema"; OPT="$SYS/opt/tycon"
   freno() { mkdir -p "$OPT/hooks"; printf '// freno de juguete\n' > "$OPT/hooks/prod-access-guard.js"; printf '%s\n' "$1" > "$OPT/places.json"; }
-  relink() { [ -L "$OLDC" ] && unlink "$OLDC"; ln -s "$NEWC" "$OLDC"; }
+  relink() { [ -L "$OLDC" ] && unlink "$OLDC"; make_link "$NEWC" "$OLDC"; }
   rule_with() { TYCON_PROD_ROOT="$SYS" node "$(NEW_TREE)/scripts/lib/canonical-path.js" --ensure-link --clone "$(NEW_TREE)" 2>&1; }
   doctor_conf() { TYCON_PROD_ROOT="$SYS" harness doctor 2>&1 | grep -F tycon.json; }
   # la raíz de juguete vale sólo donde no hay freno instalado (la misma regla que el freno): con /opt/tycon, no se mide
@@ -1084,12 +1089,12 @@ PY2
   OUT="$(rule_with)"
   gone "$OLDC" && ok "T7 (d) con config_file en ~/.tycon/config.json, se retira" || bad "T7 (d) sigue — $OUT"
   # (e) TYCON_HOME: el freno anotó ~/.tycon/config.json y la persona usa otra casa: queda (falla cerrado)
-  OTRA="$BASE/t7-otra-casa"; mkdir -p "$OTRA/state"; cp "$NEWC" "$OTRA/config.json"; ln -s "$OTRA/config.json" "$OLDC"
+  OTRA="$BASE/t7-otra-casa"; mkdir -p "$OTRA/state"; cp "$NEWC" "$OTRA/config.json"; make_link "$OTRA/config.json" "$OLDC"
   OUT="$(TYCON_HOME="$OTRA" rule_with)"
   [ -L "$OLDC" ] && ok "T7 (e) con TYCON_HOME en otra casa y el freno anotando la de siempre, el enlace queda" || bad "T7 (e) se retiró — $OUT"
   # (lo que lee doctor: el plan de la regla, con el ambiente de la persona)
   WHY="$(TYCON_HOME="$OTRA" TYCON_PROD_ROOT="$SYS" node -e 'const p=require(process.argv[1]).oldPlacesPlan({}).find((x)=>x.id==="tycon.json"); console.log(`${p.keep}|${p.reason}`)' "$(NEW_TREE)/scripts/lib/canonical-path.js")"
-  case "$WHY" in "guard|"*"$OTRA/config.json"*) ok "T7 (e) …porque el freno lee otra configuración (doctor pide reinstalarlo)" ;; *) bad "T7 (e) motivo: $WHY" ;; esac
+  case "$(printf '%s\n' "$WHY" | slash_text)" in "guard|"*"$OTRA/config.json"*) ok "T7 (e) …porque el freno lee otra configuración (doctor pide reinstalarlo)" ;; *) bad "T7 (e) motivo: $WHY" ;; esac
   [ -L "$OLDC" ] && unlink "$OLDC"
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
