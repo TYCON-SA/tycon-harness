@@ -30,9 +30,9 @@ FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
-# el nombre viejo del lugar sale de place.js, como en el resto del arnés (no se escribe a mano)
-VIEJO="$(node -p "require('${RAIZ}/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
-case "$BASE" in *"${VIEJO}"*|*agent-skills*|*/.claude*) echo "❌ harness-layer: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
+# la guarda común (el nombre viejo del lugar sale de place.js). Escrita a mano, con la ruta de bash dentro del texto de
+# `node -p`, en Windows node no cargaba place.js, el nombre salía vacío y la guarda frenaba cualquier carpeta
+node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-layer || exit 1
 trap 'rm -rf "$BASE"' EXIT
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
@@ -45,6 +45,8 @@ REAL_GIT="$(command -v git)"
 mkdir -p "$BASE/bin"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "${TYCON_TEST_GIT_LOG:-/dev/null}"\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin/git"
 chmod 755 "$BASE/bin/git"
+# en Windows, node (layer.js lanza `git` por el PATH) no lanza un guion sin extensión: su .exe al lado (fake-tool.js)
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/bin/git" || { echo "❌ harness-layer: no pude armar el git envoltorio para node"; exit 1; }
 
 g() { local d="$1"; shift; "$REAL_GIT" -c core.autocrlf=false -c commit.gpgsign=false -c init.defaultBranch=main -c core.hooksPath=/dev/null -C "$d" "$@"; }
 put() { mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "$3" > "$1/$2"; }
