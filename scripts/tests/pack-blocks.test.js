@@ -29,6 +29,15 @@ const R = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return
 const count = (text, s) => (text || '').split(s).length - 1;
 const BLOCK = 'TYCON_BLOCK:packs/juguete/regla';
 const PWSH = (() => { const r = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0'], { encoding: 'utf8' }); return r.status === 0; })();
+// El sincronizador de bash sale 0 y callado ante cualquier problema (sin python3, por ejemplo): un caso en rojo dice qué
+// devolvió y qué python3 encuentra bash con el mismo ambiente del caso, para que la causa se vea en el registro.
+const pythonDeBash = (env) => {
+  const r = spawnSync('bash', ['-c', 'command -v python3 && python3 -c "import sys; print(sys.version)"'], { encoding: 'utf8', env });
+  return `${r.status} ${`${r.stdout || ''}${r.stderr || ''}`.trim() || '(nada)'}`;
+};
+const visto = (r, L) => `salió ${r.status}${r.error ? ` (${r.error.message})` : ''} · salida: ${JSON.stringify(r.stdout)} · errores: ${JSON.stringify(r.stderr)} · python3 de bash: ${pythonDeBash(L.env())}`;
+// el diagnóstico arranca bash y python3: sólo cuando la salida no es la esperada
+const salidaDice = (r, L, re) => { if (!re.test(r.stdout)) assert.fail(`${re} no aparece · ${visto(r, L)}`); };
 
 /** Un árbol de juguete con un bloque del núcleo y el paquete «juguete» con su regla; un perfil con `packs.default`. */
 function lab(t) {
@@ -72,7 +81,7 @@ test('PackBlocks_Claude_ActivePackWrites_InactiveRemoves_FileAsBefore', (t) => {
   assert.equal(count(sinPaquete, BLOCK), 0, 'sin el paquete activo, su regla no se escribe');
   L.packs(['juguete']);
   const r = L.sh();
-  assert.match(r.stdout, /bloque CLAUDE\.md 'packs\/juguete\/regla' agregado/);
+  salidaDice(r, L, /bloque CLAUDE\.md 'packs\/juguete\/regla' agregado/);
   const con = R(L.claude);
   assert.equal(count(con, `<!-- ${BLOCK} START`), 1, 'el bloque del paquete, una vez');
   assert.ok(con.includes('sólo con el paquete activo'), 'con su cuerpo');
@@ -95,7 +104,7 @@ test('PackBlocks_Claude_PackNoLongerBringsIt_Removed', (t) => {
   assert.equal(count(R(L.claude), `<!-- ${BLOCK} START`), 1);
   fs.rmSync(path.join(L.tree, 'packs', 'juguete', 'claude-md-blocks'), { recursive: true });
   const r = L.sh();
-  assert.match(r.stdout, /'packs\/juguete\/regla' quitado \(el paquete «juguete» ya no lo trae\)/);
+  salidaDice(r, L, /'packs\/juguete\/regla' quitado \(el paquete «juguete» ya no lo trae\)/);
   assert.equal(count(R(L.claude), BLOCK), 0);
 });
 
@@ -105,7 +114,7 @@ test('PackBlocks_Claude_CannotKnowActivePacks_KeepsAndSays', (t) => {
   const con = R(L.claude);
   L.packs(['no-instalado']);
   const r = L.sh();
-  assert.match(r.stdout, /'packs\/juguete\/regla': no pude saber si su paquete está activo \(.*no-instalado.*\): queda donde está/);
+  salidaDice(r, L, /'packs\/juguete\/regla': no pude saber si su paquete está activo \(.*no-instalado.*\): queda donde está/);
   assert.equal(R(L.claude), con, 'no saber no es «inactivo»: el bloque queda');
 });
 
@@ -117,14 +126,15 @@ test('PackBlocks_Claude_ProfileMarker_Obeyed', (t) => {
   assert.equal(count(con, `<!-- ${BLOCK} START`), 1, 'con el perfil full, el bloque del paquete');
   assert.ok(!con.includes('requires-profile'), 'el marcador no se copia');
   const r = L.sh([], { TYCON_INSTALL_PROFILE: 'minimal' });
-  assert.match(r.stdout, /'packs\/juguete\/regla' quitado \(perfil «minimal»\)/, r.stdout + r.stderr);
+  salidaDice(r, L, /'packs\/juguete\/regla' quitado \(perfil «minimal»\)/);
   assert.equal(count(R(L.claude), BLOCK), 0);
 });
 
 test('PackBlocks_Claude_ReportAndPlanNameTheBlock', (t) => {
   const L = lab(t);
   const pieces = path.join(L.dir, 'pieces.tsv');
-  L.sh([], { TYCON_REPORT_PIECES: pieces });
+  const r = L.sh([], { TYCON_REPORT_PIECES: pieces });
+  if (R(pieces) === null) assert.fail(`el reporte de piezas no se escribió · ${visto(r, L)}`);
   assert.ok(R(pieces).split('\n').some((l) => l.endsWith(`\t${BLOCK}`) && l.startsWith('block\t')), `el reporte de piezas nombra el bloque: ${R(pieces)}`);
   L.packs('none');
   const plan = path.join(L.dir, 'plan.tsv');

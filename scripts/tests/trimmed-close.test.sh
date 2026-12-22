@@ -420,7 +420,14 @@ else
     echo "$linea" | grep -E ' 0 rojos · ([0-9]+ rojos conocidos \(known-gaps\.json\) · )?0 NO MEDIDOS' >/dev/null && [ "$r" = "0" ] || res11="$res11 $o(rc=$r: $linea)"
   done
   if [ -z "$res11" ]; then ok "T11 el banco de on-pre-commit, on-frontmatter-write y on-dod-evidence-guard sigue verde"
-  else no "T11 banco:$res11"; fi
+  else
+    no "T11 banco:$res11"
+    # qué casos del banco salieron en rojo: sin esto, el registro dice cuántos y no cuáles
+    for o in on-pre-commit frontmatter dod-evidence; do
+      case "$res11" in *" $o("*) echo "── T11, el banco de $o (los renglones en rojo y el final):"
+        grep -E '❌|🔴|ROJ|rojo' "$TMP/banco-$o.out" | head -40; tail -15 "$TMP/banco-$o.out" ;; esac
+    done
+  fi
   rm -f "$AQUI"/scripts/controls-bench/.bench/last-run-claude-parcial-{on-pre-commit,frontmatter,dod-evidence}-*.json 2>/dev/null
 fi
 
