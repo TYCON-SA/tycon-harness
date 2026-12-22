@@ -557,9 +557,18 @@ withWaiverLog(() => {
   // sin candado lo podría correr el agente — reescribir la razón de un AC y migrar daría una firma válida que nadie firmó.
   const antes = fs.readFileSync(destino, 'utf8');
   if (!waiverLib.hasTty()) {
-    const sinTerminal = correr('--apply');
+    // En Windows no hay /dev/tty: `--apply` abre la ventana nueva y firma sólo ahí. Sin nadie en la ventana, vence (un
+    // plazo corto, para no esperar los 5 minutos) y no escribe nada.
+    const onWindows = process.platform === 'win32';
+    const sinTerminal = onWindows
+      ? spawnSync(process.execPath, [MIGRATE, '--repos', repo, '--apply'],
+        { encoding: 'utf8', env: { ...process.env, TYCON_WAIVER_LOG: homeLog, TYCON_WAIVER_TIMEOUT_S: '5' } })
+      : correr('--apply');
+    const namesWhoRunsIt = onWindows
+      ? /ventana[\s\S]*no se escribió nada/.test(sinTerminal.stderr)
+      : /requiere una terminal/.test(sinTerminal.stderr);
     check('T18b `--apply` sin terminal NO escribe: sale ≠ 0 y dice que lo corre el dev',
-      sinTerminal.status !== 0 && /requiere una terminal/.test(sinTerminal.stderr) && fs.readFileSync(destino, 'utf8') === antes,
+      sinTerminal.status !== 0 && namesWhoRunsIt && fs.readFileSync(destino, 'utf8') === antes,
       `${sinTerminal.status}\n${sinTerminal.stderr}`);
   } else {
     console.log('  ⏭ T18b no se corre desde una terminal de verdad: el candado pediría la confirmación a mano (corre en CI y sin terminal)');
@@ -3662,8 +3671,10 @@ withWaiverLog(() => {
     const s = (r.simulados || []).find((x) => x.ac === 1);
     check('10.2 RuntimeMatrix_SimuladoPorImportacion_NombraElSpec', s && /story-9-9\.spec\.ts$/.test(s.importadoPor || ''), JSON.stringify(r.simulados));
     const md = rm.renderMd(r);
+    // el renglón del aviso primero: el resumen de la CI corta el motivo, y así se ve la ruta que salió
+    const simulatedLine = md.split('\n').find((l) => /cuenta como simulado por importar/.test(l)) || '(sin renglón del aviso)';
     check('10.2 la salida dice «<spec> cuenta como simulado por importar <ayudante>, que intercepta … en la línea N»',
-      /web\/tests\/story-9-9\.spec\.ts` cuenta como simulado por importar `web\/tests\/ayuda\.ts`, que intercepta .+ en la línea 2/.test(md), md.slice(-1800));
+      /web\/tests\/story-9-9\.spec\.ts` cuenta como simulado por importar `web\/tests\/ayuda\.ts`, que intercepta .+ en la línea 2/.test(md), `${simulatedLine}\n${md.slice(-1800)}`);
   }
 
   // 10.3 — la fila que no nombra su archivo de prueba se juzga por el portón entero: se dice
