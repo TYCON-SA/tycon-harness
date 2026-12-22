@@ -687,8 +687,8 @@ The steps, in order and with one line each: `node --check` of each versioned `.j
 disk) · `build/check.js` · `build/generate.js --check` · `suites-coverage.test.js` · `portable-suites.test.sh` · the
 suites of `suites.json` that ask for exactly `["agent-skills"]` (four at a time, each one in its empty HOME and without the
 vocabulary's tools on the PATH, like the portable ones) · the controls bench (`--tool both --baseline check`,
-like the nightly) · the size of the controls (`control-size.js`, with `--range` if there is one: each warning goes up as a warning
-of the pull request) · with `--range`, `spanish-names.js --range` · with `--clean-machine`, `clean-machine.test.sh` in its
+like the nightly)
+· with `--range`, `spanish-names.js --range` · with `--clean-machine`, `clean-machine.test.sh` in its
 public mode (`TYCON_CLEAN_MACHINE=1` and `TYCON_CLEAN_MACHINE_SOURCE=<raíz>` (root): asked for explicitly and on that repo).
 
 - **It does not cut at the first red**: it runs all of them and exits 1 if any did not end green; 0 only with all green.
