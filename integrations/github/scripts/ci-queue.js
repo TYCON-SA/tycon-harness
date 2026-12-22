@@ -1,9 +1,9 @@
 'use strict';
 // ci-queue.js — la CI de un repo de GitHub (`ci.read`) y la cola de las Actions de los repos del equipo (`queue.read`).
 //
-// La CI: cada control de la punta (check-runs y estados de commit, de cada contexto el más nuevo) es una etapa, con su
-// conclusión tal como la da GitHub; `running` si alguno no terminó, `failed` si alguno terminó mal, `none` sin ninguno.
-// El valor no dice «desplegado»: un control verde no es un despliegue.
+// La CI: cada control de la punta (check-runs sin los de vueltas viejas, y estados de commit, de cada contexto el más
+// nuevo) es una etapa, con su conclusión tal como la da GitHub; `running` si alguno no terminó, `failed` si alguno
+// terminó mal, `none` sin ninguno. El valor no dice «desplegado»: un control verde no es un despliegue.
 //
 // La cola: las corridas `queued` e `in_progress` de cada repo (`args.repos`, o los repos de GitHub de team-repos.json),
 // con quién las disparó y desde cuándo, y cuando GitHub lo dice, de qué rama (`branch`), de qué pedido (`changeRequest`)

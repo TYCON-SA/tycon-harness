@@ -20,6 +20,9 @@ VALIDAR="$TCG/integrations/azure-devops/scripts/validate-pipeline-in-ado.sh"
 OBSERVE="$TCG/integrations/instincts/scripts/instinct-observe.js"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/config-consumidores.XXXXXX")"
 trap 'rm -rf "$BASE"' EXIT
+. "$TCG/scripts/tests/lib/native-path.sh"
+# en Windows node saca la carpeta personal de USERPROFILE, y `env -i` no la deja: va la misma casa, en la forma de node
+CASA_NODE="$(native_path "$BASE/home")"
 FALLAS=0
 ok() { echo "✅ config-consumidores: $1"; }
 bad() { echo "❌ config-consumidores: $1"; FALLAS=$((FALLAS + 1)); }
@@ -36,7 +39,7 @@ chmod +x "$BASE/bin/curl"
 # EXTRA_ENV nunca queda vacío: bash 3.2 (macOS) trata "${vacio[@]}" con set -u como variable sin definir
 EXTRA_ENV=(TYCON_NOTHING_SET=1)
 correr() { # $@ = argumentos del script; HOME temporal, PATH con el curl de mentira, sin perfil del equipo
-  env -i PATH="$BASE/bin:$PATH" HOME="$BASE/home" AZURE_DEVOPS_EXT_PAT=de-mentira TYCON_PROFILE=0 "${EXTRA_ENV[@]}" bash "$VALIDAR" "$@"
+  env -i PATH="$BASE/bin:$PATH" HOME="$BASE/home" USERPROFILE="$CASA_NODE" AZURE_DEVOPS_EXT_PAT=de-mentira TYCON_PROFILE=0 "${EXTRA_ENV[@]}" bash "$VALIDAR" "$@"
 }
 
 # ── T1 · con las DOS variables definidas y distintas gana TYCON_ADO_ORG, como en el lector ──────────
@@ -87,8 +90,9 @@ else bad "T3 Azure DevOps apagado (rc=$rc): $salida"; fi
 
 # ── T4 · instinct-observe.js: `~` en TYCON_REPOS_ROOT se expande — la observación es del repo ──────
 mkdir -p "$BASE/home/Proyectos/miRepo/sub" "$BASE/obs"
-printf '{"session_id":"abcdefgh","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"%s"}' "$BASE/home/Proyectos/miRepo/sub" \
-  | env -i PATH="$PATH" HOME="$BASE/home" TYCON_PROFILE=0 TYCON_INSTINCTS=1 TYCON_INSTINCT_OBS_DIR="$BASE/obs" \
+# el cwd va dentro del JSON, que node lee tal cual: en la forma de node
+printf '{"session_id":"abcdefgh","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"%s"}' "$(native_path "$BASE/home/Proyectos/miRepo/sub")" \
+  | env -i PATH="$PATH" HOME="$BASE/home" USERPROFILE="$CASA_NODE" TYCON_PROFILE=0 TYCON_INSTINCTS=1 TYCON_INSTINCT_OBS_DIR="$BASE/obs" \
       TYCON_REPOS_ROOT='~/Proyectos' node "$OBSERVE"
 if cat "$BASE/obs"/*.jsonl 2>/dev/null | grep -q '"project":"miRepo"'; then
   ok "T4 instinct-observe.js: con TYCON_REPOS_ROOT='~/Proyectos' la observación se atribuye al repo (miRepo), no a «sub»"

@@ -370,6 +370,16 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 **Dónde se prueba:** `scripts/tests/owner-cost.test.js` y `scripts/tests/dashboard-owner-cost.test.js`
 
+## scripts/metrics/daily-control-changes.js
+
+**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron, qué renglón se sumó a qué lista y qué formas de las que firma el dueño toca cada entrada. Los lunes suma los clicks de la semana.
+
+**Por qué existe:** Para pedir menos firmas hace falta ver al día siguiente qué control entró sin una. Sólo lee, y lo que no pudo medir sale «no medido».
+
+**Quién la usa:** Quien mantiene el arnés, a mano, y el resumen de la mañana, que recibe una línea sólo con números (`--line`).
+
+**Dónde se prueba:** `scripts/tests/daily-control-changes.test.js`
+
 ## scripts/nightly/dashboard/reducer.js
 
 **Qué es:** Cuenta los frenos y los escapes de todas las máquinas desde el buzón de corridas y publica sólo las cuentas. También junta qué máquina tiene una vuelta atrás vigente (no se actualiza sola), qué versión deshizo y desde cuándo.
