@@ -631,20 +631,30 @@ fi
 
 # ═══ REAL · con el aplicador de verdad: re-apuntar no le hace decir nada nuevo ═══════════════════════════════════════
 if suite_part 2 && corre REAL; then
+  # el aplicador que harness.js corre en este sistema (harness.js, applierPath): en Windows, el .ps1. El .sh registra los
+  # frenos .js con la forma de Mac y Linux: corrido en Windows, cada uno reescribe lo que dejó el otro y lo dice
+  real_applier() { # real_applier [--check]
+    case "$(uname -s 2>/dev/null)" in
+      MINGW*|MSYS*|CYGWIN*)
+        local check=""; [ "${1:-}" = --check ] && check=-Check
+        harness_lab_isolated pwsh -NoProfile -ExecutionPolicy Bypass -File "$LAB_TREE/scripts/install-tycon-hooks.ps1" ${check:+"$check"} ;;
+      *) harness_lab_real_applier "$@" ;;
+    esac
+  }
   if ! lab_team "$BASE/real" real; then mal "REAL no pude armar la máquina del equipo con el árbol de verdad"; else
     harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "REAL install falló"
     harness_lab_cut || mal "REAL el corte falló"
     harness_lab_isolated harness update >/dev/null 2>&1
     [ "$(head_de "$LAB_TREE")" = "$LAB_COMMIT_UNION" ] || mal "REAL precondición: el arnés no llegó a la unión"
-    harness_lab_real_applier >/dev/null 2>&1   # una corrida para que lo que escribe la primera vez ya esté
-    harness_lab_real_applier > "$BASE/real/antes.out" 2>&1; RC_A=$?
-    harness_lab_real_applier --check > "$BASE/real/antes.check" 2>&1
+    real_applier >/dev/null 2>&1   # una corrida para que lo que escribe la primera vez ya esté
+    real_applier > "$BASE/real/antes.out" 2>&1; RC_A=$?
+    real_applier --check > "$BASE/real/antes.check" 2>&1
     SETTINGS0="$(shasum -a 256 < "$TYCON_SETTINGS_PATH")"; ENLACES0="$(harness_lab_links)"; EXTRAS0="$(harness_lab_clone_extras "$LAB_SKILLS")"
     SALIDA="$(con_llave harness_lab_isolated harness startup 2>&1)"; RC=$?
     [ "$RC" = 0 ] && [ "$(origen_de "$LAB_SKILLS")" = "$LAB_REMOTE_UNIFIED" ] && [ "$(head_de "$LAB_SKILLS")" = "$(head_de "$LAB_TREE")" ] && [ "$(harness_lab_clone_extras "$LAB_SKILLS")" = "$EXTRAS0" ] \
       && ok "REAL con el aplicador de verdad: la ida pasa y lo del dev queda idéntico" || mal "REAL la ida (rc $RC): $SALIDA"
-    harness_lab_real_applier > "$BASE/real/despues.out" 2>&1; RC_D=$?
-    harness_lab_real_applier --check > "$BASE/real/despues.check" 2>&1
+    real_applier > "$BASE/real/despues.out" 2>&1; RC_D=$?
+    real_applier --check > "$BASE/real/despues.check" 2>&1
     [ "$RC_A" = 0 ] && [ "$RC_D" = 0 ] && igual "$BASE/real/antes.out" "$BASE/real/despues.out" && igual "$BASE/real/antes.check" "$BASE/real/despues.check" \
       && ok "REAL después de re-apuntar el aplicador dice exactamente lo mismo que antes, también con --check (cero líneas nuevas)" || mal "REAL el aplicador cambió lo que dice (rc $RC_A y $RC_D): $( { diff "$BASE/real/antes.out" "$BASE/real/despues.out"; diff "$BASE/real/antes.check" "$BASE/real/despues.check"; } | head -30 | cut -c1-300 | tr '\n' '|')"
     [ "$(shasum -a 256 < "$TYCON_SETTINGS_PATH")" = "$SETTINGS0" ] && [ "$(harness_lab_links)" = "$ENLACES0" ] \
@@ -1199,7 +1209,7 @@ fi
 # Situación: en los caminos de error de `advance` (el merge falla) y de `revert` (el reset falla) se reaplica
 # lo local del stash propio: si los dos intentos fallan, lo del dev queda en el stash y no puede quedar sin aviso.
 # No se pierde nada, pero hay que decirlo, con el comando para verlo.
-if suite_part 4 && corre POP; then
+if suite_part 1 && corre POP; then
   # (1) advance: la actualización de todos los días, con un cambio del dev sin commitear en el clon de skills
   maquina "$BASE/pop" || mal "POP no pude armar la máquina del equipo después del corte"
   ARCH="$(sk ls-files | grep -v '^\.' | head -1)"
@@ -1245,7 +1255,7 @@ fi
 # En `restorePartial`: para limpiar un merge que murió a medias se listan las
 # rutas que cambian entre el commit de antes y el de destino; si git no puede listarlas, no se lee como «el merge ni
 # empezó» ni la mudanza se da por deshecha: queda en curso, se dice, y el arranque siguiente la termina.
-if suite_part 4 && corre PARTIAL; then
+if suite_part 1 && corre PARTIAL; then
   maquina "$BASE/partial" || mal "PARTIAL no pude armar la máquina del equipo después del corte"
   # el destino de la ida: la unión más un archivo NUEVO en la vista (skills/lab-partial/NEW.md), armado en un clon aparte
   # (no toca los remotos) y traído al clon de skills. Una ida que se cortó en el merge: HEAD sigue en el commit de antes
