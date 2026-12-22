@@ -102,7 +102,9 @@ function repo(archivos, { tocar = [], remote = null } = {}) {
 /** Un árbol del arnés con la configuración de la organización. */
 function arbol(test_runners) {
   const a = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nf-arbol-')));
-  fs.mkdirSync(path.join(a, 'scripts'));
+  fs.mkdirSync(path.join(a, 'scripts', 'lib'), { recursive: true });
+  // en Windows el portón busca con esta pieza el bash con que lanza la herramienta; sin ella no la lanza
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js'), path.join(a, 'scripts', 'lib', 'git-bash.js'));
   fs.writeFileSync(path.join(a, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
   fs.writeFileSync(path.join(a, 'team-repos.json'), JSON.stringify({ ...REPOS_BASE, stack: { test_runners } }));
   return a;

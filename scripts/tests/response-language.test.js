@@ -229,3 +229,13 @@ test('T9 ConfigSet_AutoConFrenoViejo_NoLoEscribe @story-8.149 @ac-11 — con un 
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(leido(h2), 'auto');
 });
+
+// 🔴 Falla con (T-1967): en Windows, python en modo texto cambia cada «\n» por «\r\n» al escribir, y CLAUDE.md quedaba con
+// finales de Windows (las referencias de T5 no coincidían). El sincronizador escribe con `newline="\n"` en cada archivo
+// que abre para escribir o agregar. La traducción depende del sistema donde corre python: se mira el texto del guion.
+test('T10 Sincronizador_EscribeConFinalesDeUnix @T-1967 — cada escritura del sincronizador fija newline="\\n"', () => {
+  const texto = read(SYNC_SH);
+  const escrituras = [...texto.matchAll(/(?:os\.fdopen|\bopen)\([^\n]*?,\s*"[wa]"[^\n]*\)/g)].map((m) => m[0]);
+  assert.ok(escrituras.length >= 4, `el sincronizador escribe en al menos 4 lugares: ${escrituras.length}`);
+  for (const e of escrituras) assert.match(e, /newline="\\n"/, e);
+});

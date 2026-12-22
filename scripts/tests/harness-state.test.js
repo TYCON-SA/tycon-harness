@@ -2912,9 +2912,10 @@ function rollbackLab(name) {
   /** Corre la vuelta atrás al commit `to`, con la fuente `source` (la del laboratorio si no se pasa otra). */
   const restore = (to, source = st, runApplier = () => { calls.applier += 1; return { ok: true, report: null }; }) => {
     const s = state.defaults({ tree: st.dir, sources: [Object.assign({}, source)], mode: 'managed' });
+    // `copy` con barra normal en cualquier sistema, como lo escribe snapshot.js: con la de Windows la copia no vale
     const copy = {
       dir: copyDir, name: 'copy-1',
-      manifest: { seq: 1, reason: 'before-update', sources: { harness: to }, files: [{ path: file, existed: true, sha256: sha256(BEFORE), sha256_after: sha256(AFTER), copy: path.join('files', 'settings.json') }] },
+      manifest: { seq: 1, reason: 'before-update', sources: { harness: to }, files: [{ path: file, existed: true, sha256: sha256(BEFORE), sha256_after: sha256(AFTER), copy: 'files/settings.json' }] },
     };
     return rollback.restore({ home: L.home, env: L.env, tree: st.dir }, s, copy, { runApplier });
   };
@@ -2931,7 +2932,7 @@ function rollbackLab(name) {
   const restored = (r) => {
     assert.strictEqual(r.ok, true, JSON.stringify(r.lines));
     assert.deepStrictEqual(r.moved, [{ name: 'harness', from: v2, to: v1 }]);
-    assert.deepStrictEqual([headOf(st.dir), branchOf(st.dir), fs.readFileSync(file, 'utf8'), calls.applier], [v1, 'main', BEFORE, 1]);
+    assert.deepStrictEqual([headOf(st.dir), branchOf(st.dir), fs.readFileSync(file, 'utf8'), calls.applier], [v1, 'main', BEFORE, 1], JSON.stringify(r.lines));
   };
   return { L, st, v1, v2, restore, untouched, restored };
 }
@@ -3045,11 +3046,13 @@ function expectedLab(name, { ps1 = undefined, conditions = undefined, support = 
     for (const id of ids) {
       const i = id.indexOf(':');
       const [event, rel] = [id.slice(0, i), id.slice(i + 1)];
-      const root = platform === 'win32' ? 'C:/lab/.claude' : path.join(home, '.claude');
+      // la forma de Windows es `C:/…`, con barras. Fuera de Windows `C:/lab/…` no es absoluta: la cuenta no la puede
+      // mirar y no la da por faltante. En Windows sí lo es, así que ahí va una carpeta de esta prueba, con su guion
+      const enWindows = process.platform === 'win32';
+      const root = platform === 'win32' ? (enWindows ? path.join(home, '.claude').replace(/\\/g, '/') : 'C:/lab/.claude') : path.join(home, '.claude');
       const file = rel.startsWith('@tcg:') ? `${root}/tycon-claude-guides/scripts/hooks/${rel.slice(5)}` : `${root}/agent-skills/skills/${rel}`;
-      // el guion, en el disco (la cuenta mira que exista); la forma de Windows (`C:/lab/…`) no se puede crear acá, y
-      // fuera de Windows esa ruta no es absoluta: la cuenta no la puede mirar y no la da por faltante
-      if (platform !== 'win32') { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); }
+      // el guion, en el disco (la cuenta mira que exista); `C:/lab/…` no se crea fuera de Windows
+      if (platform !== 'win32' || enWindows) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); }
       const matcher = /^(PreToolUse|PostToolUse)$/.test(event) ? (rel.includes('on-create.js') ? 'Write' : 'Bash') : undefined;
       (hooks[event] = hooks[event] || []).push(Object.assign(matcher ? { matcher } : {}, { hooks: [{ type: 'command', command: `${rel.endsWith('.sh') ? 'bash' : 'node'} "${file}"` }] }));
     }

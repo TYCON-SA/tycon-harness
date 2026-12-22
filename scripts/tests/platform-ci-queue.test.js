@@ -609,7 +609,8 @@ test('AzureOnly_Ops_Github_NoSoportadoWithReason @story-8.85 @ac-19', async () =
     let nombres = [];
     try { nombres = fs.readdirSync(dir); } catch (_) { continue; }
     for (const n of nombres) {
-      if (n === 'node' || fs.existsSync(path.join(sinNode, n))) continue;
+      // en Windows node es node.exe (y puede tener su atajo .cmd): también queda afuera
+      if (/^node(\.(exe|cmd|bat|com))?$/i.test(n) || fs.existsSync(path.join(sinNode, n))) continue;
       try { fs.symlinkSync(path.join(dir, n), path.join(sinNode, n)); } catch (_) { /* un nombre repetido en otra carpeta */ }
     }
   }

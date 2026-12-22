@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { bashArgv, fullPath, setPath, pathWithout } = require('./real-shell.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const POLICY_PATH = path.join(ROOT, 'scripts', 'setup', 'hook-failure-policy.json');
@@ -36,20 +37,10 @@ function lab(t) {
     // la cuenta de cierres seguidos de los frenos del cierre (lib/stop-cap.js) también vive en el laboratorio
     const e = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_STOP_CAP_DIR: path.join(dir, 'stop-cap'), ...extra };
     for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) if (!(k in extra)) delete e[k];
-    return e;
+    return setPath(e, extra.PATH === undefined ? fullPath() : extra.PATH);
   };
-  // un PATH con los básicos menos los que faltan: una carpeta de enlaces
-  const pathSin = (faltan) => {
-    const bin = path.join(dir, `bin-sin-${[].concat(faltan).join('-')}`);
-    if (fs.existsSync(bin)) return bin;
-    fs.mkdirSync(bin, { recursive: true });
-    for (const p of BASICOS) {
-      if ([].concat(faltan).includes(p)) continue;
-      const w = spawnSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8' }).stdout.trim();
-      if (w && w.startsWith('/') && !fs.existsSync(path.join(bin, p))) fs.symlinkSync(w, path.join(bin, p));
-    }
-    return bin;
-  };
+  // un PATH con los básicos menos los que faltan (en Windows, el de la máquina menos los que faltan)
+  const pathSin = (faltan) => pathWithout(path.join(dir, `bin-sin-${[].concat(faltan).join('-')}`), faltan, BASICOS);
   // el guion copiado solo, en la misma posición relativa, sin sus vecinos
   const solo = (guion) => {
     const rel = path.relative(ROOT, guion);
@@ -78,8 +69,8 @@ function lab(t) {
    */
   const correr = (guionDelRenglon, input, { guion = guionDelRenglon, argv = null, extra = {}, cwd = dir, timeout = 60000, PATH = null } = {}) => {
     const e = env(extra);
-    if (PATH) e.PATH = PATH;
-    const arranque = argv || (guion.endsWith('.sh') ? ['/bin/bash', guion] : [process.execPath, guion]);
+    if (PATH) setPath(e, PATH);
+    const arranque = argv || (guion.endsWith('.sh') ? bashArgv(guion) : [process.execPath, guion]);
     const r = spawnSync(arranque[0], arranque.slice(1), { input, encoding: 'utf8', env: e, cwd, timeout });
     const out = r.stdout || '';
     let retiene = false;
@@ -93,14 +84,15 @@ function lab(t) {
     }
     return { code: r.status === null ? (r.signal ? `señal ${r.signal}` : null) : r.status, out, err: r.stderr || '', retiene, niega };
   };
-  // una biblioteca que no carga: un módulo que se carga antes y hace fallar el `require` de las rutas que cuadran
+  // una biblioteca que no carga: un módulo que se carga antes y hace fallar el `require` de las rutas que cuadran con el
+  // patrón; se comparan con `/`, porque en Windows la ruta de un `require` llega con `\`
   const sinModulo = (patron) => {
     const pre = path.join(dir, 'sin-modulo.js');
     if (!fs.existsSync(pre)) {
       fs.writeFileSync(pre, [
-        "const Module = require('module'); const orig = Module._load; const re = new RegExp(process.env.HOOK_MATRIX_MISSING_MODULE);",
+        "const Module = require('module'); const { sep } = require('path'); const orig = Module._load; const re = new RegExp(process.env.HOOK_MATRIX_MISSING_MODULE);",
         'Module._load = function (req) {',
-        "  if (re.test(String(req))) { const e = new Error(`Cannot find module '${req}' (la matriz de fallas lo saca)`); e.code = 'MODULE_NOT_FOUND'; throw e; }",
+        "  if (re.test(String(req).split(sep).join('/'))) { const e = new Error(`Cannot find module '${req}' (la matriz de fallas lo saca)`); e.code = 'MODULE_NOT_FOUND'; throw e; }",
         '  return orig.apply(this, arguments);',
         '};',
       ].join('\n'));

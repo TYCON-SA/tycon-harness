@@ -1277,7 +1277,8 @@ test('T62 Mockup_Status_SinCalcularLaMatriz: status ubica la maqueta sin calcula
     "m.compute = function (...a) { require('fs').appendFileSync(process.env.T62_CALLS_FILE, 'compute\\n'); return original.apply(this, a); };",
   ].join('\n'));
   const r = run(['status', '--story', s, '--json'], { env: {
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${gancho}"`.trim(), T62_MATRIX_MODULE: path.join(SK, 'runtime-matrix.js'), T62_CALLS_FILE: marca,
+    // node lee cada `\` de NODE_OPTIONS como escape: la ruta va con `/`
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${gancho.split(path.sep).join('/')}"`.trim(), T62_MATRIX_MODULE: path.join(SK, 'runtime-matrix.js'), T62_CALLS_FILE: marca,
   } });
   assert.strictEqual(r.rc, 0, r.all);
   const st = JSON.parse(r.out);

@@ -26,6 +26,8 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const G = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'git-hooks-path.js'));
+// una ruta escrita de otra forma es la misma (en Windows git la guarda con `/`, como dice G6)
+const { samePath } = require('./lib/path-forms.js');
 
 /** Una HOME de juguete con su configuración global de git vacía, y la carpeta de hooks con (o sin) el pre-push del arnés. */
 function lab({ prePush = 'ours' } = {}) {
@@ -126,7 +128,7 @@ test('G5 · release: la saca si es la que puso; si la persona la cambió, no; si
     const r = G.ensure({ home: L.home, env: L.env, profile: 'full' });
     assert.equal(r.status, 'set');
     assert.equal(G.release({ env: L.env, recorded: null }).status, 'none');
-    assert.equal(value(L.env), L.hooks, 'sin anotación no la toca');
+    assert.ok(samePath(value(L.env), L.hooks), `sin anotación no la toca: ${value(L.env)}`);
     const other = path.join(L.dir, 'de-la-persona');
     setValue(L.env, other);
     const kept = G.release({ env: L.env, recorded: { value: r.value } });

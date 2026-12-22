@@ -87,7 +87,9 @@ function batch(steps, home, { extraArgs = [] } = {}) {
 
 /** Lo que cambia sólo por la carpeta: la HOME escrita como <HOME>, y el sello de hora de un respaldo. */
 function norm(s, home) {
-  return String(s == null ? '' : s).split(home).join('<HOME>').replace(/(\.bak[.-][A-Za-z-]*)\d[\dT:.Z-]*/g, '$1<SELLO>');
+  // la HOME también dentro de un JSON: en Windows ahí va con cada `\` duplicada
+  const enJson = JSON.stringify(home).slice(1, -1);
+  return String(s == null ? '' : s).split(home).join('<HOME>').split(enJson).join('<HOME>').replace(/(\.bak[.-][A-Za-z-]*)\d[\dT:.Z-]*/g, '$1<SELLO>');
 }
 
 /** Lo que quedó en la HOME: cada archivo con su contenido normalizado (los respaldos, por su nombre). */

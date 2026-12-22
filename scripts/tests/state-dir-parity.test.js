@@ -39,6 +39,8 @@ function nativeLines(lines) {
 
 /** ¿Las dos listas nombran las mismas carpetas, una por una? */
 const sameLines = (a, b) => a.length === b.length && a.every((p, i) => samePath(p, b[i]));
+/** ¿La ruta que imprimió el shell es `want`? */
+const isPath = (printed, want) => sameLines(nativeLines([String(printed)]), [want]);
 
 function cleanEnv(home, tyconHome) {
   const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home });
@@ -190,7 +192,33 @@ test('T2 PreCommit_OwnHome_TrimsLikeJs — la casa propia del pre-commit recorta
     fs.mkdirSync(path.join(h, 'casa', 'harness', 'scripts'), { recursive: true });
     for (const v of [`\n${path.join(h, 'casa')}`, `  ${path.join(h, 'casa')}\n`, `﻿${path.join(h, 'casa')} `]) {
       const r = spawnSync('bash', ['-c', 'eval "$FN"; harness_own_home'], { env: { ...cleanEnv(h, v), FN: fn }, encoding: 'utf8' });
-      assert.strictEqual(r.stdout, path.join(h, 'casa', 'harness'), `TYCON_HOME=${JSON.stringify(v)}: ${JSON.stringify(r.stdout)} ${r.stderr}`);
+      assert.ok(isPath(r.stdout, path.join(h, 'casa', 'harness')), `TYCON_HOME=${JSON.stringify(v)}: ${JSON.stringify(r.stdout)} ${r.stderr}`);
+    }
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+// 🔴 Falla con (T-1961): el pre-commit tomaba como absoluta sólo una TYCON_HOME que empieza con `/`. Una de Windows
+// (`C:\…`, `C:/…`) caía a ~/.tycon, y state-dir.sh sí la toma (con cygpath, en Git Bash). Un cygpath de juguete al frente
+// del PATH la lleva a la casa del laboratorio: así se mide en cualquier sistema, y los dos tienen que dar la misma casa
+test('T2c PreCommit_OwnHome_WindowsDriveLikeStateDir — la casa C:/… del pre-commit es la de state-dir.sh', () => {
+  // stable-data: lee el texto del gancho para sacar una función; no crea ningún commit
+  const hook = fs.readFileSync(path.join(ROOT, 'scripts', 'hooks', 'git-pre-commit-global.sh'), 'utf8');
+  const fn = (hook.match(/^harness_own_home\(\) \{[\s\S]*?^\}$/m) || [])[0];
+  assert.ok(fn, 'el pre-commit tiene harness_own_home');
+  const h = lab();
+  try {
+    const casa = path.join(h, 'casa');
+    fs.mkdirSync(path.join(casa, 'harness', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(h, 'bin'));
+    fs.writeFileSync(path.join(h, 'bin', 'cygpath'), '#!/bin/sh\n[ "$1" = -u ] && printf \'%s\' "$FAKE_CYGPATH_OUT"\n', { mode: 0o755 });
+    for (const v of ['C:\\casa-de-prueba', 'C:/casa-de-prueba', ' d:\\casa-de-prueba\n']) {
+      const env = { ...cleanEnv(h, v), FN: fn, STATE_DIR_SH: SH, FAKE_CYGPATH_OUT: casa, PATH: `${path.join(h, 'bin')}${path.delimiter}${process.env.PATH}` };
+      const r = spawnSync('bash', ['-c', 'eval "$FN"; harness_own_home'], { env, encoding: 'utf8' });
+      assert.ok(isPath(r.stdout, path.join(casa, 'harness')), `pre-commit, TYCON_HOME=${JSON.stringify(v)}: ${JSON.stringify(r.stdout)} ${r.stderr}`);
+      const s = spawnSync('bash', ['-c', '. "$STATE_DIR_SH"; _tycon_home_root'], { env, encoding: 'utf8' });
+      assert.ok(isPath(s.stdout, casa), `state-dir.sh, TYCON_HOME=${JSON.stringify(v)}: ${JSON.stringify(s.stdout)} ${s.stderr}`);
     }
   } finally {
     fs.rmSync(h, { recursive: true, force: true });
