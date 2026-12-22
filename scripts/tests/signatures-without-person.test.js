@@ -23,7 +23,8 @@ const ow = require('../lib/owner-window.js');
 const SIG = require('../lib/signatures.js');
 const { arbolDelGuion, arbolDelFreno } = require('./lib/window-passed.js');
 
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-10-27T13:00:00Z');
 const INICIO = 'Tue Oct 27 10:00:00 2026';
 const PLAN = `node ${MARKER} complete-step approve-plan --for-session ses-a --approved "el plan"`;
@@ -110,7 +111,8 @@ test('T4 Decidir_Avisado_PassesViaToPrecheck @story-8.255 @ac-3', (t) => {
   const vias = [];
   const decidir = (comprobar) => ow.decidir({
     evento: { session_id: 'ses-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+    // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
     clasificar: () => null, comprobar: (o) => { vias.push(o.via); return comprobar(o); }, aprobador: () => ({ label: 'El dueño' }),
     aprobaciones: { buscar: () => ({ ok: false, motivo: 'no hay un click' }), consumir: () => ({ ok: true }), devolver: () => {}, coordinadoraConfirmada: () => null },
   });
