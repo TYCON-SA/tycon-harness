@@ -70,9 +70,12 @@ test('T4 GuionConAlgoQueCorreAdentro_NoSeExime', () => {
   ]) assert.ok(T.carpetasDelEditor(cmd, [HIST, 'notas.txt']).includes(HIST), cmd);
 });
 
-// 🔴 Falla con: eximir un guion escrito en un archivo que el mismo comando corre después, o uno que aparece otra vez.
+// 🔴 Falla con: eximir un guion escrito en un archivo que el mismo comando corre después, o uno que aparece otra vez;
+//    también con un tramo sin programa (sólo una redirección), que no es un comando del común.
 test('T5 GuionQueOtroComandoPuedeCorrer_NoSeExime', () => {
   for (const cmd of [
+    "sed -i '' 's#a#b#' f.sh; < f.sh",
+    "sed -i '' 's#a#b#' f.sh && 2> x",
     "perl -pi -e 's#x#y#' f.sh; bash f.sh",
     "sed -i '' 's#a#b#' f.sh && make",
     "sed -i '' 's#a#b#' f.sh; echo 's#a#b#'",
@@ -158,7 +161,11 @@ test('T11 TextoDeLaLectura_VaConSuComando_YSinDuenoNoSeExime', () => {
   assert.ok(programa && programa.comando && programa.comando.palabras.includes('s#x#y#g'), 'el programa va con su perl');
   assert.deepStrictEqual(T.analizar(cmd, lectura, textos).noCorren.map((g) => g.texto), ['s#x#y#g']);
   assert.deepStrictEqual(T.analizar(cmd, lectura, [{ texto: 's#x#y#g', comando: null }]).noCorren, []);
+  assert.deepStrictEqual(T.analizar(cmd, { ...lectura, dudas: ['algo sin leer'] }, textos).noCorren, [],
+    'con una duda del común no se exime nada');
   assert.strictEqual(T.textosConSuComando({ comandos: [] }), null, 'sin textos no hay lista');
   const dos = T.textosConSuComando({ textos: ['x'], comandos: [{ palabras: ['x'] }, { palabras: ['x'] }] });
   assert.deepStrictEqual(dos, [{ texto: 'x', comando: null }], 'de dos comandos no es de ninguno');
+  const otro = T.textosConSuComando({ textos: ['x'], comandos: [{ palabras: ['y'] }] });
+  assert.deepStrictEqual(otro, [{ texto: 'x', comando: null }], 'de un comando que no lo tiene no es suyo');
 });

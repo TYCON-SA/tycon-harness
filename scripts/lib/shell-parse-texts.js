@@ -257,12 +257,14 @@ function analizar(cmd, est, vistos) {
   const comandos = (est && est.comandos) || [];
   const dudoso = comandos.some(correTextoSinVer);
   const nada = { noCorren: [], dudoso };
-  if (!Array.isArray(vistos) || REUSA_UN_TEXTO.test(s) || /<</.test(s)) return nada;
+  // lo que el común no supo leer entero tampoco exime nada
+  if (!Array.isArray(vistos) || REUSA_UN_TEXTO.test(s) || /<</.test(s) || (est.dudas || []).length) return nada;
   const funciones = (est.funciones && est.funciones.size) || (est.formasSinLeer || []).some((f) => f.forma === 'funcion');
   if (funciones || comandos.some((k) => k.via !== 'directo' || DEFINE_O_RELEE.has(nombreDe(k)))) return nada;
   const afuera = afueraDeComillas(s);
   // un paréntesis afuera de las comillas (un grupo, una función, `$(…)`) o una palabra del shell como comando
-  if (/[()]/.test(afuera) || primerasPalabras(afuera).some((w) => PALABRA_DEL_SHELL.test(w))) return nada;
+  // (o un tramo sin programa, que empieza con una redirección: no es un comando del común, y el shell lo lee igual)
+  if (/[()]/.test(afuera) || primerasPalabras(afuera).some((w) => PALABRA_DEL_SHELL.test(w) || /^\d*[<>]/.test(w))) return nada;
   const noCorren = [];
   const duenos = new Set();
   for (const k of comandos) {
