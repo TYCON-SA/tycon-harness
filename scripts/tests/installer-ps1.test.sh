@@ -832,7 +832,7 @@ for rel in safety-guard-pre.sh test-scope-guard-pre.sh engram-pre-commit.sh; do
 done
 same_cmd "$ST" Stop '' large-read-meter.js "node \"$CLONE/scripts/hooks/large-read-meter.js\"" || BAD="$BAD large-read-meter.js(«$(hook_cmd "$ST" Stop '' large-read-meter.js)»)"
 same_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js "node \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/on-bash-write-gate.js\"" || BAD="$BAD on-bash-write-gate.js(«$(hook_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js)»)"
-same_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js "node \"$CLONE/scripts/lib/run-sh-hook.js\" --gate \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/hook-pre-edit.js\"" || BAD="$BAD hook-pre-edit.js(«$(hook_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js)»)"
+same_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js "node \"$HT/.claude/agent-skills/scripts/lib/run-sh-hook.js\" --gate \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/hook-pre-edit.js\"" || BAD="$BAD hook-pre-edit.js(«$(hook_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js)»)"
 if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda como bash \"<ruta>\", un .js como node \"<ruta>\" y un freno .js suelto detrás del lanzador"
 else no "(o) T91 el comando no es <intérprete> \"<ruta>\":$BAD"; fi
 cp "$ST" "$T/t.settings.json"

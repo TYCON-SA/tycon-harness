@@ -3,9 +3,9 @@
  * catch-up-main.test.js — el ayudante que pone al día con main un pedido que choca sólo en los índices y las firmas.
  *
  * El caso: dos historias en paralelo suman cada una su renglón en `specs/epics.md` y `specs/sprint-status.yaml`, y su
- * firma en `.tycon/runtime-waivers.jsonl`. La que entra segunda choca en esos tres archivos, aunque los dos lados sólo
- * sumaron renglones. El ayudante trae `origin/main`, junta los dos lados de esos tres archivos y commitea el merge con
- * los controles de siempre; cualquier otro choque lo deja como estaba.
+ * firma en `.tycon/runtime-waivers.jsonl`; y cada rama que suma memoria, su pedazo en `.engram/manifest.json`. La que
+ * entra segunda choca en esos archivos, aunque los dos lados sólo sumaron. El ayudante trae `origin/main`, junta los dos
+ * lados de esos archivos y commitea el merge con los controles de siempre; cualquier otro choque lo deja como estaba.
  *
  * Cada prueba arma en una carpeta temporal un remoto vacío y un clon con una rama y un main que divergen, con su propia
  * HOME y sin la configuración global de git, y corre el ayudante como lo corre una persona. Las firmas son reales
@@ -32,6 +32,7 @@ const FECHA = '2026-11-05T12:00:00Z';
 const EPICS = 'specs/epics.md';
 const SPRINT = 'specs/sprint-status.yaml';
 const FIRMAS = '.tycon/runtime-waivers.jsonl';
+const MEMORIA = '.engram/manifest.json';
 
 /** La ruta del git de verdad, buscada en el PATH (sin el sustituto). */
 function gitDeVerdad() {
@@ -433,6 +434,124 @@ test('CatchUpMain_RegeneratesFromMergedTreeNotDisk (T15) @story-8.226 @ac-10', (
   const r = correr(lab);
   assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(lab.git('show', `HEAD:${SPRINT}`), /8-9-borrador/, 'el borrador no entró al índice commiteado');
+});
+
+// El índice de la memoria del equipo: cada rama que suma memoria agrega su pedazo al final, y dos así chocan siempre.
+const pedazo = (id, hora, extra = {}) => ({ id, created_by: 'deva', created_at: `2026-11-05T${hora}:00Z`, sessions: 1, memories: 2, prompts: 0, ...extra });
+const indice = (chunks, extra = {}) => JSON.stringify({ version: 1, ...extra, chunks }, null, 2);
+const VIEJO = pedazo('aaaa1111', '08:00');
+const DE_LA_RAMA = pedazo('bbbb2222', '10:00');
+const DE_MAIN = pedazo('cccc3333', '09:00');
+
+/** Un laboratorio que choca sólo en el índice de la memoria: `base`, `rama` y `main` son el texto de cada versión. */
+function armarMemoria(t, { base, rama, main }) {
+  const lab = armar(t, {
+    ramaHace: (l) => {
+      // la versión común entra a main antes de que las dos ramas se separen
+      l.git('checkout', '-q', 'main');
+      l.escribir(MEMORIA, base); l.git('add', '-A'); l.git('commit', '-q', '-m', 'memoria');
+      l.git('checkout', '-q', '-B', 'rama');
+      l.escribir(MEMORIA, rama);
+    },
+    mainHace: (l) => { l.escribir(MEMORIA, main); },
+  });
+  return lab;
+}
+
+/** El choque quedó sin resolver: sale 1, nombra el archivo y la rama está como antes. */
+function comprobarSinResolver(lab, r) {
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /\.engram\/manifest\.json/);
+  assert.match(r.out, /Dejé la rama como estaba/);
+  assert.equal(lab.git('rev-parse', 'HEAD').trim(), lab.antes);
+  assert.equal(enCurso(lab), false);
+  assert.equal(lab.git('status', '--porcelain').trim(), '');
+}
+
+test('Ayudante_MemoriaConUnPedazoDeCadaLado_QuedanLosDosEnElMismoOrden', (t) => {
+  const base = indice([VIEJO]);
+  const conRama = indice([VIEJO, DE_LA_RAMA]);
+  const conMain = indice([VIEJO, DE_MAIN]);
+  const ida = armarMemoria(t, { base, rama: conRama, main: conMain });
+  const vuelta = armarMemoria(t, { base, rama: conMain, main: conRama });
+  for (const lab of [ida, vuelta]) {
+    const r = correr(lab);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(enCurso(lab), false, 'el merge quedó commiteado');
+    assert.ok(lab.git('log', '-1', '--format=%B').includes(MEMORIA), 'el mensaje nombra el archivo');
+    assert.equal(lab.git('show', `HEAD:${MEMORIA}`), indice([VIEJO, DE_MAIN, DE_LA_RAMA]), 'los dos, por fecha, en el formato de engram');
+  }
+});
+
+test('Ayudante_MemoriaConElMismoPedazoEnLosDosLados_QuedaUnaVez', (t) => {
+  const repetido = pedazo('dddd4444', '08:30');
+  const lab = armarMemoria(t, {
+    base: indice([VIEJO]), rama: indice([VIEJO, repetido, DE_LA_RAMA]), main: indice([VIEJO, repetido, DE_MAIN]),
+  });
+  const r = correr(lab);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(lab.leer(MEMORIA), indice([VIEJO, repetido, DE_MAIN, DE_LA_RAMA]));
+});
+
+test('Ayudante_MemoriaQueNoSePuedeUnir_DejaElChoqueALaVista', async (t) => {
+  const base = indice([VIEJO]);
+  const casos = {
+    'el archivo de la rama está roto': { base, rama: indice([VIEJO, DE_LA_RAMA]).slice(0, -20), main: indice([VIEJO, DE_MAIN]) },
+    'el archivo de main está roto': { base, rama: indice([VIEJO, DE_LA_RAMA]), main: indice([VIEJO, DE_MAIN]).slice(0, -20) },
+    'los dos cambiaron el mismo pedazo distinto': { base, rama: indice([{ ...VIEJO, memories: 7 }]), main: indice([{ ...VIEJO, memories: 9 }]) },
+    'los dos sumaron el mismo pedazo distinto': { base, rama: indice([VIEJO, DE_MAIN]), main: indice([VIEJO, { ...DE_MAIN, memories: 9 }]) },
+  };
+  for (const [nombre, versiones] of Object.entries(casos)) {
+    await t.test(nombre, (t) => {
+      const lab = armarMemoria(t, versiones);
+      comprobarSinResolver(lab, correr(lab));
+    });
+  }
+});
+
+test('UnirMemoria_CadaLadoConLoSuyo', async (t) => {
+  const { unirMemoria } = require(HELPER);
+  const base = indice([VIEJO, DE_MAIN]);
+  await t.test('la versión que subió un solo lado queda subida', () => {
+    assert.equal(unirMemoria(base, base, indice([VIEJO, DE_MAIN], { version: 2 })), indice([VIEJO, DE_MAIN], { version: 2 }));
+    assert.equal(unirMemoria(base, indice([VIEJO, DE_MAIN], { version: 2 }), base), indice([VIEJO, DE_MAIN], { version: 2 }));
+  });
+  await t.test('los dos cambiaron la versión: queda la más alta', () => {
+    const dos = indice([VIEJO], { version: 2 });
+    const tres = indice([VIEJO], { version: 3 });
+    assert.equal(unirMemoria(indice([VIEJO]), dos, tres), tres);
+    assert.equal(unirMemoria(indice([VIEJO]), tres, dos), tres);
+  });
+  await t.test('sin versión común (el índice nació en los dos lados) también se unen', () => {
+    assert.equal(unirMemoria('', indice([DE_LA_RAMA]), indice([DE_MAIN], { version: 2 })), indice([DE_MAIN, DE_LA_RAMA], { version: 2 }));
+  });
+  await t.test('un campo que no conoce, cambiado distinto en los dos lados, no se une', () => {
+    assert.throws(() => unirMemoria(base, indice([VIEJO], { otro: 'a' }), indice([VIEJO], { otro: 'b' })), /otro/);
+  });
+  await t.test('lo que corrigió un solo lado queda corregido', () => {
+    const corregido = indice([{ ...VIEJO, memories: 7 }, DE_MAIN]);
+    assert.equal(unirMemoria(base, base, corregido), corregido);
+    assert.equal(unirMemoria(base, corregido, base), corregido);
+  });
+  await t.test('a un solo lado le falta un pedazo que ya estaba: no se une, y dice cuál lado y qué pedazo', () => {
+    assert.throws(() => unirMemoria(base, indice([VIEJO, DE_LA_RAMA]), base), /la rama le falta el pedazo cccc3333/);
+    assert.throws(() => unirMemoria(base, base, indice([VIEJO, DE_LA_RAMA])), /main le falta el pedazo cccc3333/);
+  });
+  await t.test('los dos sacaron el mismo pedazo: no vuelve', () => {
+    assert.equal(unirMemoria(base, indice([VIEJO, DE_LA_RAMA]), indice([VIEJO])), indice([VIEJO, DE_LA_RAMA]));
+  });
+  await t.test('los que main ya publicó no se mueven aunque no vengan por fecha', () => {
+    const tarde = pedazo('eeee5555', '11:00');
+    const publicado = [VIEJO, tarde, DE_MAIN];
+    const nuevo = pedazo('ffff7777', '12:00');
+    assert.equal(unirMemoria(indice([VIEJO]), indice([VIEJO, nuevo]), indice(publicado)), indice([...publicado, nuevo]));
+  });
+  await t.test('un pedazo nuevo sin fecha no tiene lugar que darle: no se une', () => {
+    assert.throws(() => unirMemoria(base, indice([VIEJO, DE_MAIN, { id: 'ffff6666' }]), base), /ffff6666/);
+  });
+  await t.test('un pedazo repetido con datos distintos en un mismo lado: no se une', () => {
+    assert.throws(() => unirMemoria(base, indice([VIEJO, DE_MAIN, { ...DE_MAIN, memories: 9 }]), base), /cccc3333/);
+  });
 });
 
 test('Ayudante_FirmaSinHora_NoResuelveYDejaLaRama', (t) => {
