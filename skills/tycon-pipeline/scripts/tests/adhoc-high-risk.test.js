@@ -2416,11 +2416,10 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       escribir(d, sql, LIMPIAR);
       return { d, r: RP().sqlSuelto(d, sql) };
     };
-    // en un .json, la clave exacta de un objeto no es una ruta: el package.json de casi todo repo trae «"scripts": {»
+    // en un package.json o un dotnet-tools.json, la clave exacta de un objeto es una sección: casi todo repo trae «"scripts": {»
     const claves = [
       [{ 'package.json': '{ "scripts": { "build": "tsc" } }\n' }, 'scripts/limpiar.sql'],
       [{ '.config/dotnet-tools.json': '{ "version": 1, "tools" :\n  { "dotnet-ef": { "version": "8.0.0" } } }\n' }, 'tools/limpiar.sql'],
-      [{ 'appsettings.json': '{ "sql": { "timeout": 30 } }\n' }, 'sql/limpiar.sql'],
     ];
     for (const [archivos, sql] of claves) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: true }, Object.keys(archivos)[0]);
     const { d } = caso(claves[0][0], claves[0][1]);
@@ -2450,6 +2449,11 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       [{ 'deploy.js': "switch (carpeta) { case 'sql': { fs.cpSync(carpeta, destino); } }\n" }, 'sql/limpiar.sql', 'deploy.js'],
       [{ 'copias.json': '{ "sql": "/opt/db" }\n' }, 'sql/limpiar.sql', 'copias.json'],
       [{ 'package.json': '{ "exports": { "./sql": { "default": "./dist/index.js" } } }\n' }, 'sql/limpiar.sql', 'package.json'],
+      // la sección se saca sola: lo que el mismo package.json dice de la carpeta sigue contando
+      [{ 'package.json': '{ "scripts": { "deploy": "cp -r scripts /out" } }\n' }, 'scripts/limpiar.sql', 'package.json'],
+      // un manifiesto propio puede desplegar por sus claves, y fuera de los dos formatos conocidos una clave cuenta
+      [{ 'copias.json': '{ "sql": { "destino": "/opt/db" } }\n' }, 'sql/limpiar.sql', 'copias.json'],
+      [{ 'appsettings.json': '{ "sql": { "timeout": 30 } }\n' }, 'sql/limpiar.sql', 'appsettings.json'],
     ];
     for (const [archivos, sql, quien] of altos) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: false, por: `carpeta (${quien})` }, quien);
   });

@@ -284,6 +284,8 @@ const CAMBIA_EL_ESQUEMA = /\b(create|alter|drop)(\s+(or\s+(alter|replace)|define
 const NO_DESPLIEGA = /\.(md|txt)$|(^|\/)\.advisors\/|(^|\/)\.(git|docker|npm|prettier|eslint)ignore$|(^|\/)\.gitattributes$|(^|\/)\.tycon\/|(^|\/)\.githooks\/|(^|\/)\.husky\/|(^|\/)pre-commit$/i;
 // un guion que se corre a mano: cuenta sólo si lo alcanza algo que construye o despliega
 const GUION_A_MANO = /\.(ps1|psm1|sh|bash|cmd|bat|sql)$/i;
+// los formatos conocidos cuyas secciones se llaman como carpetas comunes: sus claves no despliegan nada
+const CLAVES_QUE_NO_SON_RUTAS = /(^|\/)(package|dotnet-tools)\.json$/i;
 const TOPE_DE_TEXTO = 64 * 1024 * 1024;
 const TOPE_POR_ARCHIVO = 2 * 1024 * 1024;
 const TOPE_DE_SQL = 5000;
@@ -349,13 +351,13 @@ function nombraA(t, rel, desde = null, memo = null) {
   const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
   const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
   const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
-  const esJson = !!desde && /\.json$/i.test(desde);
+  const conClaves = !!desde && CLAVES_QUE_NO_SON_RUTAS.test(slashPath(desde));
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
-      // en un .json, la carpeta como clave exacta de un objeto (`"scripts": {` de un package.json, `"tools": {` de un
-      // dotnet-tools.json) es un nombre, no una ruta: no cuenta. Como valor, como parte de una ruta (`"./sql": {`) o en
-      // otro archivo, sí
-      const texto = esJson ? t.replace(new RegExp(`"${enTexto(d)}"\\s*:\\s*\\{`, 'g'), ' ') : t;
+      // en un package.json o un dotnet-tools.json, la carpeta como clave exacta de un objeto (`"scripts": {`,
+      // `"tools": {`) es una sección del formato, no una ruta: no cuenta. Como valor, como parte de una ruta
+      // (`"./sql": {`) o en otro archivo (un manifiesto propio puede desplegar por sus claves), sí
+      const texto = conClaves ? t.replace(new RegExp(`"${enTexto(d)}"\\s*:\\s*\\{`, 'g'), ' ') : t;
       if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(texto)) return 'carpeta';
     }
   }
