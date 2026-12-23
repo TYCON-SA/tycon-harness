@@ -39,8 +39,10 @@ as away): before that, `plan-review` refuses without launching anything and says
 story, for any reason, is decided by a person: their «review» to the question, or the signed extra round; being away is
 not enough. The coordinator launches it (`marker.js plan-review --for-session <session>`); without a coordinator, the session
 itself (`marker.js plan-review`). The session's own review approves a routine plan just like the coordinator's; it only
-informs on a delicate story or with `plan_review.routine_approval: person`. Built-in, it runs one lens,
-«suposicion-falsa»: what the plan believes about the code and is not true. The results:
+informs on a delicate story or with `plan_review.routine_approval: person`. Built-in, it runs two lenses:
+«suposicion-falsa», what the plan believes about the code and is not true, and «demasiado-complicado», a plan bigger than
+the problem it solves. If it is, the finding says what the simple version is; a code improvement is not too much for being
+large. The results:
 
 | Result | What happens |
 |---|---|
@@ -188,7 +190,7 @@ recorded as a critical and a person decides it at the close.
 | O15 | The rounds cap, the same for plan and code | `review.max_rounds` | integer from 1 to 6 | `3` | lower to stop sooner; higher if your stories are long |
 | O16 | How many verifiers | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` to measure one per finding |
 | O17 | From what severity a confirmed finding blocks | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` or `all` to also block on the rest |
-| O18 | Which lenses the plan review runs | `plan_review.lenses` | list of `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | add lenses for a wider review, at the cost of more agents |
+| O18 | Which lenses the plan review runs | `plan_review.lenses` | list of `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` · `demasiado-complicado` | `["suposicion-falsa","demasiado-complicado"]` | add lenses for a wider review, at the cost of more agents |
 
 ## If the coordinator does not attend
 

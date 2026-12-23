@@ -521,7 +521,7 @@ test('ModoPlan_Veredictos (T4) @story-1.29 @ac-3', async () => {
   const correr = (a) => guion()(argsDelPlan(), () => {}, agentes(a), parallel, null);
   const lentes = [];
   const r1 = await correr({ cazar: (l) => { lentes.push(l); return l === 'ac-sin-cubrir' ? [HALLAZGO] : []; }, verificar: () => CONFIRMA });
-  assert.deepStrictEqual(lentes.sort(), ['ac-sin-cubrir', 'prueba-que-falta', 'riesgo-sin-defensa', 'suposicion-falsa']);
+  assert.deepStrictEqual(lentes.sort(), ['ac-sin-cubrir', 'demasiado-complicado', 'prueba-que-falta', 'riesgo-sin-defensa', 'suposicion-falsa']);
   assert.strictEqual(r1.veredicto, 'rechazado');
   assert.strictEqual(r1.confirmed.length, 1);
   const r2 = await correr({});
