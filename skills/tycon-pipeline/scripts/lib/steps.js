@@ -20,23 +20,13 @@ const path = require('path');
 
 const SCHEME = 2;
 
-// `old`: los pasos del marcador viejo que equivalen a éste. `flag`: la bandera del marcador que lo da por hecho (los que
-// no se cierran con `complete-step`). `waitsForPerson`: el paso que puede esperar a una persona.
-const STEPS = [
-  { number: 1, id: 'start', name: 'Arranque', file: 'step-01-start.md', old: ['0', '0b', '0c'] },
-  { number: 2, id: 'validate-story', name: 'Validar la historia', file: 'step-02-validate-story.md', old: ['1'] },
-  { number: 3, id: 'plan', name: 'Armar el plan', file: 'step-03-plan.md', old: ['2'] },
-  { number: 4, id: 'approve-plan', name: 'Aprobar el plan', file: 'step-04-approve-plan.md', old: ['3'], waitsForPerson: true },
-  { number: 5, id: 'implement', name: 'Implementar', file: 'step-05-implement.md', old: ['4'] },
-  { number: 6, id: 'run-tests', name: 'Correr las pruebas', file: 'step-06-run-tests.md', old: ['4'] },
-  { number: 7, id: 'reviewers', name: 'Revisores', file: 'step-07-reviewers.md', old: ['5', '7b'] },
-  { number: 8, id: 'adversarial-pass', name: 'Pase adversarial', file: 'step-08-adversarial-pass.md', old: ['5b'], flag: 'deepReviewDone' },
-  { number: 9, id: 'findings', name: 'Hallazgos', file: 'step-09-findings.md', old: ['6', '7'], waitsForPerson: true },
-  { number: 10, id: 'live-check', name: 'Probar en vivo', file: 'step-10-live-check.md', old: ['7c'], flag: 'dodRuntimeChecked' },
-  { number: 11, id: 'prepare-commit', name: 'Preparar el pull request', file: 'step-11-prepare-commit.md', old: ['8'] },
-];
+// Los datos de cada paso (número, nombre de máquina y llano, archivo, equivalencia con el marcador viejo, bandera, si
+// espera a una persona, cómo lo prende un modo y su caja en la oficina) viven en scripts/lib/pipeline-steps.json, sin
+// dependencias: lo leen también los modos y la oficina. Qué es cada campo lo dice su `__doc`.
+const DATA = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pipeline-steps.json'));
+const STEPS = DATA.steps;
 // Corre aparte, después del merge (`/tycon-pipeline close`): no está en la numeración.
-const CLOSE_STEP = { id: 'close-work-item', name: 'Cerrar la historia', file: 'close-work-item.md', old: ['9'] };
+const CLOSE_STEP = DATA.close;
 const TOTAL = STEPS.length;
 
 // Los pasos del marcador viejo, por su número de entonces. Sólo para leer ejecuciones en vuelo y volcados guardados.

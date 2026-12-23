@@ -10,17 +10,14 @@
  */
 const path = require('path');
 
-const { STEPS, CLOSE_STEP } = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
-
-// Cada caja con los pasos del pipeline que junta, por su nombre de máquina. Entre todas, cada paso una sola vez.
-const BOXES = Object.freeze([
-  { id: 'validar', nombre: 'Validar', pasos: ['start', 'validate-story'] },
-  { id: 'planear', nombre: 'Planear', pasos: ['plan', 'approve-plan'] },
-  { id: 'programar', nombre: 'Programar', pasos: ['implement', 'run-tests'] },
-  { id: 'revisar', nombre: 'Revisar', pasos: ['reviewers', 'adversarial-pass', 'findings', 'live-check'] },
-  { id: 'cerrar', nombre: 'Cerrar', pasos: ['prepare-commit', CLOSE_STEP.id] },
-]);
+// los datos de los pasos, los mismos que lee la tabla del pipeline: cada uno dice su caja (`box`)
+const { steps: STEPS, close: CLOSE_STEP } = require(path.join(__dirname, '..', '..', 'lib', 'pipeline-steps.json'));
 const ALL_STEPS = [...STEPS, CLOSE_STEP];
+
+// Cada caja con los pasos del pipeline que junta, por su nombre de máquina, en el orden de los pasos. Entre todas, cada
+// paso una sola vez.
+const BOXES = Object.freeze([['validar', 'Validar'], ['planear', 'Planear'], ['programar', 'Programar'], ['revisar', 'Revisar'], ['cerrar', 'Cerrar']]
+  .map(([id, nombre]) => ({ id, nombre, pasos: ALL_STEPS.filter((s) => s.box === id).map((s) => s.id) })));
 const STEP_NAME = new Map(ALL_STEPS.map((s) => [s.id, s.name]));
 const STEP_OF_NAME = new Map(ALL_STEPS.map((s) => [s.name, s.id]));
 const BOX_OF_STEP = new Map(BOXES.flatMap((b) => b.pasos.map((p) => [p, b.id])));
