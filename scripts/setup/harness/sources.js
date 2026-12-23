@@ -42,6 +42,11 @@ const path = require('path');
 const { stateDir: stateDirOf } = require('./tycon-home.js');   // la carpeta del estado, de una sola pieza
 const { spawnSync } = require('child_process');
 const versionOrder = require('./version-order.js');
+// El corte del árbol de git vive en la biblioteca de git del arnés, fuera de esta carpeta. Se carga SI ESTÁ, por su ruta:
+// la copia fija del programa trae sólo los .js de esta carpeta, y ahí `clone` y `fetch` cortan sólo a git, como antes.
+// Si está y no carga, tira.
+const spawnGitCuttingTree = (() => { const lib = path.join(__dirname, '..', '..', 'lib', 'clean-git-env.js'); return fs.existsSync(lib) ? require(lib).spawnGitCuttingTree : null; })();
+const NETWORK_COMMANDS = new Set(['clone', 'fetch']);
 
 const STASH_MSG = 'tycon-harness';
 const REGENERABLE = [/^\.dashboard\//];
@@ -101,16 +106,22 @@ function git(dir, args, { env, timeout = 30000, input } = {}) {
   // `input`: lo que va por stdin (una lista para `--stdin`); sin él, stdin cerrado como siempre
   // `timeout` en milisegundos ENTEROS (Node rechaza otro): el tope que le queda a una fuente puede llegar con decimales
   // Un entero pasa igual.
-  const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', dir, ...args], { windowsHide: true,
+  // `clone` y `fetch` lanzan a quien habla con la red y a quien escribe lo que llega: al vencer el tope se los corta
+  // también (spawnGitCuttingTree), o siguen escribiendo en la carpeta que quien llama borra después de un corte
+  const argv = ['-c', 'core.hooksPath=/dev/null', '-C', dir, ...args];
+  const options = {
     encoding: 'utf8', env: gitEnv(env), timeout: Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : timeout, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], input,
     maxBuffer: GIT_MAX_BUFFER,
-  });
-  const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT') || (r.status === null && r.signal === 'SIGTERM');
+  };
+  const r = NETWORK_COMMANDS.has(args[0]) && spawnGitCuttingTree ? spawnGitCuttingTree(argv, { ...options, windowsHide: true }) : spawnSync('git', argv, { ...options, windowsHide: true });
+  const timedOut = Boolean(r.timedOut) || Boolean(r.error && r.error.code === 'ETIMEDOUT') || (r.status === null && r.signal === 'SIGTERM');
+  // sin git, el node chico del corte en Windows sale 127 con el error de Node en stderr
+  const missing = (r.error && r.error.code === 'ENOENT') || (r.status === 127 && /ENOENT/.test(r.stderr || ''));
   return {
     ok: r.status === 0 && !r.error,
     out: (r.stdout || '').trim(),
     raw: r.stdout || '',
-    err: r.error ? (r.error.code === 'ENOENT' ? 'git no está en el PATH' : r.error.message) : (r.stderr || '').trim(),
+    err: missing ? 'git no está en el PATH' : r.error ? r.error.message : (r.stderr || '').trim(),
     status: r.status,
     timedOut,
   };
