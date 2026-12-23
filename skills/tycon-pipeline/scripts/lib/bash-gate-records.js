@@ -29,17 +29,14 @@ const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSepara
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
 const GA = require('./bash-gate-git-archive.js');
-const TA = require('./bash-gate-text-args.js');
-const { partidorComun } = require('./bash-gate-expansions.js');
 const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { vuelveDeLaPapelera } = require('./bash-gate-constancy-names.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn, unirCarpetas } = require('./bash-gate-git-batch.js');
-const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
+const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos, TEXTOS: TA } = require('./bash-gate-targets.js');
 const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
-const EW = require('./bash-gate-editor-words.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
 
 // las cinco de abajo sólo las usa este módulo: viven acá para que bash-gate-expansions.js quede debajo del tope de tamaño
@@ -265,8 +262,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // programa—, falla cerrado: la redirección citada cuenta, y cada texto citado se mira también como un comando (el que
   // entra a un shell por tubería, por `<<<`, por un guion escrito antes o leído con `read`)
   // (lo que no corre —una sustitución entre comillas simples, el texto de la herramienta de pendientes— no cuenta:
-  // bash-gate-text-args.js)
-  const ejecuta = ejecutaTexto(TA.paraVerSiCorreTexto(cmd, partidorComun()));
+  // el lector aparte de los textos)
+  const ejecuta = ejecutaTexto(TA.paraVerSiCorreTexto(cmd));
   if (ejecuta) todos.push(...citados(cmd).flatMap((c) => comandosAnidados(c)).flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
   // lo mismo con el cuerpo de un heredoc: lo que imprime un `$(cat <<EOF … EOF)` (o `tee`, `sed`, `cat -`…) lo puede
   // correr un `eval`, un `sh -c` o una variable que se corre después. Quedan afuera los que el freno ya sabe que son texto
@@ -825,7 +822,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   // con su comodín expandido; la que no se sabe resolver frena
   const carpetasDeCd = [];
   const cdSinResolver = [];
-  if (enSitio && cdInicial(cmd) == null && EW.editorQueCorre(cmd)) {
+  if (enSitio && cdInicial(cmd) == null && TA.editorQueCorre(cmd, cwd)) {
     // un comodín puede dejar varias carpetas: el `cd` que sigue se resuelve desde todas
     let previas = [sesion];
     const absoluta = (v, b) => resolveTarget(v, b, process.platform, { homeVariable: true });
@@ -861,7 +858,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   const soloRepone = new Set(conRef ? [] : destinosB.filter((d) => d.kind === 'restore').map((d) => d.raw));
   const nombradas = seds ? seds.map((x) => x.archivo) : palabrasDelEditor(cmd);
   // la carpeta que cuenta entera, sólo la que nombra un comando que corre (T-1157)
-  const delEditor = enSitio ? EW.carpetasDelEditor(cmd, nombradas) : [];
+  const delEditor = enSitio ? TA.carpetasDelEditor(cmd, nombradas, cwd) : [];
   const crudos = [
     ...targets,
     ...deGit,
@@ -873,7 +870,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? ((!seds && TA.palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados: anidadosHasta(cmd).leidos.length })) || nombradas) : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? ((!seds && TA.palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados: anidadosHasta(cmd).leidos.length })) || nombradas) : (TA.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)
@@ -1211,4 +1208,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, vuelveDeLaPapelera, forDelShell: EW.forDelShell };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, vuelveDeLaPapelera, forDelShell: TA.forDelShell };

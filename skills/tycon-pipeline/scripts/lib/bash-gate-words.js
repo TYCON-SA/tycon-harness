@@ -25,7 +25,11 @@ const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gat
 const { expandirRuta, cadenaAnsiC, ASIGNACION_DE_ENV } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
-const { guionDeSedSinEfectos } = require('./bash-gate-sed-script.js');
+// los lenguajes de sed y perl, en el archivo aparte del lector común: al lado del común o en el arnés instalado
+const { guionDeSedSinEfectos, programaDePerlSoloSustituye } = (() => {
+  const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
+  return fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');
+})();
 // un nombre que se busca en el texto de un guion, tal cual: ningún carácter suyo cuenta como parte de la expresión
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1214,37 +1218,6 @@ function textosCitados(tramo, entero) {
     if (mensaje && pegado && OPCIONES_DE_TEXTO.has(pegado[1]) && citable(pegado[2])) out.add(pegado[2]);
   });
   return out;
-}
-
-/**
- * ¿El programa de un `perl -pi -e` es sólo sustituciones? Uno o más `s<d>…<d>…<d><indicadores>` separados por `;`, con
- * un delimitador que no abre ni cierra (`/ # | ! , : ~`) y los indicadores `g i m s x`, sin `$`, `@`, llaves, comillas
- * invertidas ni salto de renglón, y sin una barra seguida de una cifra en el reemplazo (perl lee `\1` como `$1`, y
- * `\1[…]` calcula su índice): perl no tiene ahí nada que leer como una variable ni que correr como código. Lo que no se
- * sabe leer cuenta como que no.
- */
-function programaDePerlSoloSustituye(programa) {
-  const s = String(programa);
-  if (/[$@{}`\n\r]/.test(s)) return false;
-  // hasta el delimitador sin escapar; -1 si no cierra
-  const hasta = (d, j) => { for (; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === d) return j; } return -1; };
-  let i = 0;
-  let sustituciones = 0;
-  while (i < s.length) {
-    while (/[\s;]/.test(s[i] || '')) i++;
-    if (i >= s.length) break;
-    if (s[i] !== 's' || !/[/#|!,:~]/.test(s[i + 1] || '')) return false;
-    const d = s[i + 1];
-    const medio = hasta(d, i + 2);
-    if (medio < 0) return false;
-    const fin = hasta(d, medio + 1);
-    if (fin < 0 || /\\\d/.test(s.slice(medio + 1, fin))) return false;
-    i = fin + 1;
-    while (/[gimsx]/.test(s[i] || '')) i++;
-    if (i < s.length && !/[\s;]/.test(s[i])) return false;
-    sustituciones++;
-  }
-  return sustituciones > 0;
 }
 
 /**
