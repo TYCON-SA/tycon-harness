@@ -139,4 +139,123 @@ function taparSimples(s, f) {
   return q ? null : out;
 }
 
-module.exports = { paraVerSiCorreTexto };
+// `echo` o `printf` al principio de un tramo, con sus palabras: las comillas sin `$(` ni comillas invertidas adentro
+const ARGS_DE_ECHO = /((?:^|[;&|(\n{]|[\s;](?:do|then|else))[ \t]*)((?:echo|printf)(?:[ \t]+(?:'[^'\n]*'|"(?:[^"\\$`\n]|\\.|\$(?!\())*"|[^\s;&|<>'"`$()]+|\$\{?\w+\}?))+)/g;
+
+/** Por cada posición del texto, si está afuera de comillas (con `\` que escapa afuera, en las dobles y en `$'…'`). */
+function posicionesAfuera(s) {
+  const out = [];
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    out[i] = q === null;
+    const ch = s[i];
+    if (q !== "'" && ch === '\\') { out[++i] = q === null; continue; }
+    if (q === null && ch === '$' && s[i + 1] === "'") { q = '$'; out[++i] = false; continue; }
+    if (q === null && (ch === '"' || ch === "'")) q = ch;
+    else if (q === '$' ? ch === "'" : ch === q) q = null;
+  }
+  return out;
+}
+
+/**
+ * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
+ * (`echo "$p => $d"`), no una redirección. Sólo el que corre como comando (al principio de un tramo, afuera de comillas y
+ * de paréntesis) y cuya salida no va a otro programa (`|`); los `<` y `>` de afuera de las comillas quedan como están.
+ */
+function sinMayoresDeEcho(cmd) {
+  const s = String(cmd);
+  const fuera = posicionesAfuera(s);
+  // con un heredoc, comillas invertidas, un comentario, un `$(` entre comillas, un `eval`, un `alias` o una función, el
+  // texto puede correr como comando: queda como está
+  const dudoso = (m) => (m[0].startsWith('$') ? !fuera[m.index] : fuera[m.index + m[1].length]);
+  if (/<<|`|\b(?:eval|alias|function)\b|\(\s*\)/.test(s) || [...s.matchAll(/(^|\s)#|\$\(/g)].some(dudoso)) return s;
+  const adentro = (pos) => { let d = 0; for (let i = 0; i < pos; i++) if (fuera[i]) d += s[i] === '(' ? 1 : s[i] === ')' ? -1 : 0; return d > 0; };
+  return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length] && !adentro(en + antes.length)
+    && !/^[ \t]*\|(?!\|)/.test(s.slice(en + m.length))
+    ? antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')) : m));
+}
+
+/**
+ * Las palabras de Set-Content, Out-File y Add-Content que no son opciones, hasta el fin de la instrucción: la ruta puede
+ * ir después de una opción con valor (`-Encoding utf8 notas.md`), y el valor cuenta también. Con `soloVariables`, sólo
+ * las que empiezan con `$` o `(`. Una expresión entre paréntesis (`(Join-Path $HOME "x")`, `$("…")`) es una sola palabra:
+ * cuenta por su comienzo, y lo de adentro no es una ruta aparte. Cada aparición del cmdlet se lee desde ella, también la
+ * que va adentro del paréntesis o de las comillas de otra.
+ */
+function rutasDePowerShell(texto, soloVariables) {
+  const out = [];
+  for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?=([^\n;|&]*))/gi)) {
+    for (const palabra of palabrasDePowerShell(p[1])) {
+      // `-Path:<ruta>`: el valor pegado a la opción con dos puntos cuenta como una palabra más
+      const w = /^-\w+:(?!$)/.test(palabra) ? palabra.slice(palabra.indexOf(':') + 1) : palabra;
+      const m = soloVariables ? /^[$(][^\s'"]*/.exec(w) : /^(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/.exec(w) || /^(['"]?)([^\s'"-][^\s'"]*)/.exec(w);
+      if (m) out.push(soloVariables ? m[0] : m[2]);
+    }
+  }
+  return out;
+}
+
+/** Las palabras de un renglón de PowerShell, con cada `( … )` y cada texto entre comillas adentro de la suya. */
+function palabrasDePowerShell(s) {
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    const desde = i;
+    let hondo = 0;
+    let q = null;
+    for (; i < s.length; i++) {
+      const ch = s[i];
+      if (q) { if (ch === q) q = null; continue; }
+      if (ch === '"' || ch === "'") q = ch;
+      else if (ch === '(') hondo++;
+      else if (ch === ')' && hondo > 0) hondo--;
+      else if (/\s/.test(ch) && hondo === 0) break;
+    }
+    if (i > desde) out.push(s.slice(desde, i));
+  }
+  return out;
+}
+
+// los programas que pueden ir en el renglón de un `sed` que sólo imprime: leen y no escriben
+const SOLO_LEEN = /^(?:cat|head|tail|grep|egrep|fgrep|wc|nl|cut|ls|diff|cmp|file|stat|tr|column)$/;
+
+/**
+ * Las palabras de los `sed` del comando, cuando son los únicos editores y cada uno sólo imprime un rango: `sed -n
+ * "$A,$Bp" a.txt`, al principio de su tramo, con el guion como un rango que imprime (números o variables que el
+ * comando no nombra en otro lado) y archivos escritos, y los otros tramos son programas que sólo leen. Uno así no
+ * escribe nada, y las palabras de los otros comandos del renglón no son suyas. null en cualquier otro caso (un `-i` o
+ * `-I`, otro editor, algo anidado, un `for`, `read`, `set --`, una función, una asignación, una redirección, un `$` en
+ * las opciones o en los archivos): entonces cuentan todas.
+ */
+function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
+  const c = String(cmd);
+  if (anidados || /\b(?:for|while|until|read|mapfile|readarray|getopts|eval|source|declare|typeset|let|set|function)\b|\(\)/.test(c)) return null;
+  // sin asignaciones, redirecciones a un archivo ni paréntesis afuera de comillas (`2>&1` y `>/dev/null` no escriben)
+  const fuera = posicionesAfuera(c);
+  const sinNulos = c.replace(/\d?>&\d|\d?>\s*\/dev\/null/g, (m) => ' '.repeat(m.length));
+  for (let i = 0; i < sinNulos.length; i++) if (fuera[i] && /[=<>()]/.test(sinNulos[i])) return null;
+  const veces = (texto, nombre) => (String(texto).match(new RegExp(`(?<!\\w)${nombre}(?!\\w)`, 'g')) || []).length;
+  const VALOR = String.raw`(?:\d+|\$|\$\{?[A-Za-z_]\w*\}?)`;
+  const RANGO = new RegExp(`^${VALOR}(?:,${VALOR})?p$`);
+  const out = [];
+  for (const t of tramos(c)) {
+    const w = palabras(t).filter(Boolean);
+    if (!w.length) continue;
+    // los otros tramos del renglón, sólo programas que leen
+    // por su nombre solo, sin ruta: un `./cat` es otro programa
+    if (!editaEnSitio(t)) { if (!SOLO_LEEN.test(w[0])) return null; continue; }
+    if (!/^g?sed$/.test(w[0])) return null;
+    let j = 1;
+    while (/^(?:-[nErsuz]+|--(?:quiet|silent|regexp-extended))$/.test(w[j] || '')) j++;
+    const guion = String(w[j] || '').replace(/["']/g, '');
+    const archivos = w.slice(j + 1);
+    if (!RANGO.test(guion) || archivos.some((x) => /^-|[$`]/.test(x))) return null;
+    // una variable del guion que el comando nombra en otro lado puede recibir un `w` (`A="1w h.md"`)
+    for (const m of guion.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (veces(c, m[1]) > veces(t, m[1])) return null;
+    out.push(...w);
+  }
+  return out.length ? out : null;
+}
+
+module.exports = { paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI, rutasDePowerShell };

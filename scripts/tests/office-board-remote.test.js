@@ -995,11 +995,12 @@ test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @story-8.341 @
     const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
     const r = SC.run('pending.list', {}, { stateDir: m, home: tmp('casa-') });
     assert.deepStrictEqual(r, { ok: true, value: [] }, JSON.stringify(r));
-    // con una copia de antes que decía compartido, check también la corrige
+    // con una copia que dice compartido, la máquina leía del sitio: check no la pasa sola al local, y lo dice (T-2087:
+    // un disco vacío o sin montar contesta igual que un sitio sin migrar)
     const vieja = maquina(sitio);
     BR.escribirCopia(vieja, { compartido: true, site: sitio.base, filas: [] });
-    await correr(vieja, sitio.base, ['check']);
-    assert.strictEqual(BR.sharedMode(vieja), false);
+    assert.match((await correr(vieja, sitio.base, ['check'])).texto, /no paso sola al tablero local/);
+    assert.strictEqual(BR.sharedMode(vieja), true);
   } finally { await sitio.cerrar(); }
 });
 
@@ -1029,4 +1030,39 @@ test('T41 BoardRemote_CopiaLocal_LaOrganizacionMigra_LaPuertaSeEntera @story-8.3
     assert.deepStrictEqual(r.value.map((p) => p.id), ['T-7'], 'lee el tablero del sitio, no el local');
     assert.strictEqual(BR.sharedMode(m), true);
   } finally { await sitio.cerrar(); }
+});
+
+test('T2087c BoardRemote_LeiaDelSitio_SinTablero_VaALaCola @T-2087', async () => {
+  // 🔴 rojo si: una máquina que leía el tablero del sitio pasa sola al tablero local cuando el sitio contesta «sin
+  // tablero», «sin disco» o «sin centro» (un disco vacío o sin montar): el cambio queda donde nadie lo ve
+  const sitio = await sitioDePrueba();
+  const m = maquina(sitio);
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    assert.strictEqual(BR.leerCopia(m).compartido, true);
+    const sinTablero = () => fs.rmSync(path.join(sitio.dataDir, 'board'), { recursive: true, force: true });
+    const casos = [['sin tablero', sinTablero], ['sin disco', () => sitio.usar({ dataDir: null })], ['sin centro', () => { sitio.modo = '404centro'; }]];
+    for (const [i, [nombre, romper]] of casos.entries()) {
+      romper();
+      const r = await correr(m, sitio.base, ['add', 'corto=c', `titulo=Con ${nombre}`, 'estado=sin-empezar']);
+      assert.strictEqual(r.code, 0, `${nombre}: ${r.texto}`);
+      assert.match(r.texto, /no paso sola al tablero local.*quedó en la cola/, nombre);
+      assert.doesNotMatch(r.texto, /migrate-to-site/, `${nombre}: no aconseja migrar`);
+      assert.ok(!fs.existsSync(coord(m, 'tablero.json')), `${nombre}: no escribe el local`);
+      assert.strictEqual(cola(m).length, i + 1, nombre);
+      assert.strictEqual(BR.leerCopia(m).compartido, true, `${nombre}: sigue con el sitio`);
+      assert.match((await correr(m, sitio.base, ['check'])).texto, /el tablero vive en el sitio, pero/, nombre);
+    }
+    // el tablero vuelve: la cola sale al sitio
+    sitio.modo = null;
+    sitio.usar();
+    sembrar(sitio.dataDir, [F1]);
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    assert.strictEqual(cola(m).length, 0);
+    assert.deepStrictEqual(filasDelSitio(sitio.dataDir).map((x) => x.titulo).slice(1), ['Con sin tablero', 'Con sin disco', 'Con sin centro']);
+  } finally {
+    await sitio.cerrar();
+    for (const d of [sitio.dataDir, m]) fs.rmSync(d, { recursive: true, force: true });
+  }
 });
