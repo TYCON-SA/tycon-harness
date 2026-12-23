@@ -3,9 +3,11 @@
  * adhoc-base.js — la base del camino rápido: contra qué se mide lo que cambió, y qué archivos son suyos. Una sola medida
  * para todos los que preguntan (el tope, la pantalla, los datos, el riesgo, la huella, los revisores y «descartar»).
  *
- *   traerBase(repo)           trae `main` del remoto y devuelve su commit: `{ sha, traida: true, ts, origen }`; sin red (o sin
- *                             remoto) `{ sha: null, traida: false, motivo, ts, origen }`. `origen` es el `origin` de ese
- *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/main` local, que puede
+ *   ramaPrincipal(repo)       la rama contra la que se mide el repo: `main` si el remoto la tiene, si no la que nombra
+ *                             `origin/HEAD` (un repo con `master`), y sin saberla `main` con aviso. `{ rama, sabida, aviso, remota }`.
+ *   traerBase(repo)           trae esa rama del remoto y devuelve su commit: `{ sha, traida: true, ts, origen, rama }`; sin red (o
+ *                             sin remoto) `{ sha: null, traida: false, motivo, ts, origen, rama }`. `origen` es el `origin` de ese
+ *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/<rama>` local, que puede
  *                             estar movido o atrasado: lee lo que trajo (FETCH_HEAD).
  *   conBase(adhoc, repo)      el carril con la base de ese repo anotada, si todavía no la tenía (el primer toque).
  *   loQueLaRamaYaGuardo(repo) los archivos de los commits de la rama desde su base: el pedido del carril los nombra.
@@ -141,17 +143,29 @@ function origenDe(repo) {
   }
 }
 
+/**
+ * La rama contra la que se mide el camino corto en un repo, y la principal que dice su remoto: la lectura de save-ok.js
+ * (`ramaPrincipal`, la única), con la memoria de la decisión. `{ rama, sabida, aviso, remota }`.
+ */
+function ramaPrincipal(repo) {
+  return deLaDecision(null, `principal\0${repo}`, () => require('./save-ok.js').ramaPrincipal(repo));
+}
+/** Las ramas de integración de un repo: la principal del remoto y `dev`. */
+const ramasDeIntegracion = (repo) => [...new Set([ramaPrincipal(repo).rama, RAMA_DE_TRABAJO])];
+
 function traerBase(repo) {
-  // traer main mueve `origin/main`: el punto con main y lo que se comparó con él ya no valen
+  // traer la rama principal mueve su `origin/<rama>`: el punto con ella y lo que se comparó con ella ya no valen
   olvidarLoComparado();
   const ts = new Date().toISOString();
   let origen = null;
   try { origen = origenDe(repo); } catch (_) { /* git que no contesta: el fetch lo dice */ }
+  const principal = ramaPrincipal(repo);
+  const sinSaber = principal.sabida ? {} : { aviso: principal.aviso };
   try {
-    git(repo, ['fetch', '--quiet', '--no-tags', 'origin', RAMA], TOPE_MS);
-    return { sha: git(repo, ['rev-parse', 'FETCH_HEAD^{commit}']), traida: true, ts, origen };
+    git(repo, ['fetch', '--quiet', '--no-tags', 'origin', principal.rama], TOPE_MS);
+    return { sha: git(repo, ['rev-parse', 'FETCH_HEAD^{commit}']), traida: true, ts, origen, rama: principal.rama, ...sinSaber };
   } catch (e) {
-    return { sha: null, traida: false, motivo: `no pude traer ${RAMA} de origin: ${primeraLinea(e).trim()}`, ts, origen };
+    return { sha: null, traida: false, motivo: `no pude traer ${principal.rama} de origin: ${primeraLinea(e).trim()}${principal.sabida ? '' : ` (${principal.aviso})`}`, ts, origen, rama: principal.rama, ...sinSaber };
   }
 }
 
@@ -425,7 +439,7 @@ function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
   }
   if (nacido) {
     const candidatas = [];
-    for (const rama of [RAMA, RAMA_DE_TRABAJO]) {
+    for (const rama of ramasDeIntegracion(repo)) {
       try {
         const sha = git(repo, ['merge-base', 'HEAD', `origin/${rama}`]);
         candidatas.push({ sha, adelante: Number(git(repo, ['rev-list', '--count', `${sha}..HEAD`])) });
@@ -450,9 +464,9 @@ function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
       return { sha: M, de: 'integracion', ...(aviso ? { aviso } : {}) };
     }
   }
-  if (!shaAnotado) return sinBase((anotada && anotada.motivo) || `sin origin/${RAMA}`);
+  if (!shaAnotado) return sinBase((anotada && anotada.motivo) || `sin origin/${ramaPrincipal(repo).rama}`);
   if (!existeElCommit(repo, shaAnotado)) {
-    return { falla: `camino corto: la base anotada de ${repo} (${corto(shaAnotado)}) no está en el repo: con red, repetí el comando (trae ${RAMA} de nuevo); sin red, cerrá y reabrí el carril (marker.js adhoc clear y adhoc set)` };
+    return { falla: `camino corto: la base anotada de ${repo} (${corto(shaAnotado)}) no está en el repo: con red, repetí el comando (trae ${ramaPrincipal(repo).rama} de nuevo); sin red, cerrá y reabrí el carril (marker.js adhoc clear y adhoc set)` };
   }
   return { sha: nacido ? puntoDeSalida(repo, shaAnotado) : null, de: 'anotada' };
 }
@@ -830,7 +844,7 @@ function puntaApilada(repo, M, { adhoc = null, dir = estadoDelArnes(), pedidoAbi
     const porCommit = new Map();
     for (const l of git(repo, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')) {
       const [sha, r] = l.trim().split(' ');
-      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || propias.has(r)) continue;
+      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || r === ramaPrincipal(repo).rama || propias.has(r)) continue;
       if (!porCommit.has(sha)) porCommit.set(sha, []);
       porCommit.get(sha).push(r);
     }
@@ -863,7 +877,7 @@ function traeDeIntegracion(repo) {
     throw e;
   }
   if (puntas.length !== 1) return false;
-  return [RAMA, RAMA_DE_TRABAJO].some((rama) => {
+  return ramasDeIntegracion(repo).some((rama) => {
     try { git(repo, ['merge-base', '--is-ancestor', puntas[0], `origin/${rama}`]); return true; } catch (e) {
       if (e.status === 1 || /not a valid object name/i.test(String(e.stderr || e.message))) return false;
       throw e;
@@ -876,7 +890,7 @@ const INTEGRACIONES_MAX = 10;
 
 /** Si `sha` ya está en `main` o en `dev` del remoto: eso ya es integración por la regla de siempre. */
 function enRamaDeIntegracion(repo, sha) {
-  return [RAMA, RAMA_DE_TRABAJO].some((rama) => {
+  return ramasDeIntegracion(repo).some((rama) => {
     try { git(repo, ['merge-base', '--is-ancestor', sha, `origin/${rama}`]); return true; } catch (e) {
       if (e.status === 1 || /not a valid object name/i.test(String(e.stderr || e.message))) return false;
       throw e;
@@ -912,7 +926,7 @@ function integracionesConPedido(repo, baseSha, { pedidoAbierto = consultarPedido
   for (const sha of [...new Set(candidatos)].filter((x) => ES_SHA.test(x))) {
     if (enRamaDeIntegracion(repo, sha)) continue;
     const ramas = git(repo, ['for-each-ref', '--points-at', sha, '--format=%(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')
-      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && !propias.has(r));
+      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && r !== ramaPrincipal(repo).rama && !propias.has(r));
     if (!ramas.length) continue;
     const r = deLaDecision(null, `pedido\0${repo}\0${sha}`, () => pedidoAbierto({ sha, ramas, cwd: repo }));
     if (r && r.pedido) out.push({ sha, pedido: r.pedido, rama: r.rama });
@@ -1514,6 +1528,6 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, ramaPrincipal, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia, estanteDe,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

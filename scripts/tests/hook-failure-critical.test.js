@@ -85,13 +85,15 @@ test('T14b Installer_WritesLauncher_UpgradesOld_NotOnWindows @story-8.159 @ac-0 
   const comandos = (s) => (s.hooks.PreToolUse || []).flatMap((e) => e.hooks.map((h) => h.command));
   const nuevo = { hooks: {} };
   aplicar(nuevo, 'posix');
-  assert.deepStrictEqual(comandos(nuevo), [`bash "${path.join(dir, 'node-missing-launcher.sh')}" node "${path.join(dir, 'public-push-guard.js')}"`]);
+  // el instalador escribe las rutas de la línea con `/`, también en Windows
+  assert.deepStrictEqual(comandos(nuevo), [`bash "${slashPath(path.join(dir, 'node-missing-launcher.sh'))}" node "${slashPath(path.join(dir, 'public-push-guard.js'))}"`]);
   const otraVez = aplicar(nuevo, 'posix');
   assert.deepStrictEqual(otraVez.reformed, [], 'la segunda vez no cambia nada');
   assert.strictEqual(comandos(nuevo).length, 1, 'sin repetirlo');
   // por otra ruta al mismo árbol (el enlace estable o el clon), la línea queda como estaba escrita
   const enlace = path.join(L.dir, 'enlace');
-  fs.symlinkSync(dir, enlace);
+  // en Windows, una unión de carpetas: un enlace de carpeta pide un privilegio que la máquina puede no dar
+  fs.symlinkSync(dir, enlace, process.platform === 'win32' ? 'junction' : 'dir');
   const porEnlace = (() => {
     const d = AH.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'posix', has: () => true });
     return AH.applyToSettings(nuevo, { list: cargada, decision: d, platform: 'posix', hooksDir: enlace, skills: enlace, env: {}, check: false, floor: null, settingsPath: path.join(dir, 'settings.json') });

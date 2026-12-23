@@ -158,7 +158,9 @@ test('T2043_SinCarpeta_ElNombreSinMayusculas_SoloEnWindows', () => {
   assert.strictEqual(intermedio(leer(cmd, 'C:/u/repo')), true, ver(leer(cmd, 'C:/u/repo')));
   for (const plataforma of ['darwin', 'linux']) {
     const r = leer(cmd, '/w', plataforma, '/h');
-    assert.strictEqual(intermedio(r), intermedio(P.leerComando(cmd, { cwd: '/w', home: '/h', env: {} })), `${plataforma}: ${ver(r)}`);
     assert.strictEqual(intermedio(r), false, `${plataforma}: ${ver(r)}`);
   }
+  // sin decir la plataforma, vale la regla de esta máquina
+  const sinDecirla = P.leerComando(cmd, { cwd: '/w', home: '/h', env: {} });
+  assert.strictEqual(intermedio(sinDecirla), process.platform === 'win32', `${process.platform}: ${ver(sinDecirla)}`);
 });

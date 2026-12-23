@@ -445,9 +445,34 @@ function cmdSet(payloadJson) {
     if (conArranque) marker.stepTimings = conArranque.stepTimings;
   }
   writeMarker(marker);
+  // sólo al abrirla: con la misma historia (también renumerada) la sesión ya la tenía
+  if (at(existing, 'storyId') !== marker.storyId) borrarNotaAnterior(marker.lastTouch, marker.storyId);
   // un set que retoma con otros pasos o reemplaza la story cambia lo que el archivo de estado dice
   syncSessionState(estado.SID);
   process.stdout.write(JSON.stringify(marker, null, 2));
+}
+
+/**
+ * La sesión toma una historia (la abre, la adopta o la restaura) a la hora `tomada`: su nota de antes (`marker.js doing`)
+ * es de otro trabajo y se borra. Con la historia abierta `doing` no deja reemplazarla, y la oficina seguiría mostrando su
+ * hora. Se llama con el marcador ya escrito, y no frena: lo que no se pudo leer o borrar se dice en una línea.
+ */
+function borrarNotaAnterior(tomada, story) {
+  const file = doingFileOf(estado.SID);
+  try {
+    const nota = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const anotada = Date.parse(nota && nota.at);
+    if (!Number.isFinite(anotada)) throw new Error('no dice cuándo se anotó');
+    if (anotada >= Date.parse(tomada)) return;
+    fs.unlinkSync(file);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    const motivo = String(e.message).replace(/\s+/g, ' ');
+    process.stderr.write(`[marker] la historia ${story} quedó abierta, pero no pude borrar la nota anterior de esta sesión (${motivo}): borrala con marker.js doing clear\n`);
+    return;
+  }
+  avisarOficina();
+  appendLog('doing.log', { kind: 'DOING_CLEAR', story: String(story), reason: 'story-taken' });
 }
 
 function cmdGet(opcion) {
@@ -1444,5 +1469,5 @@ module.exports = {
   anotarEsperaMainEnDoing, limpiarEsperaMainEnDoing, cmdWaitingOnMain, firmasDelVolcado, cmdAppendFile,
   rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre,
   anotarEnElRegistro, cmdPr, pedidosDeLaCorrida, avisarPedidosSinAnotar, frenarSiFaltanPedidos, reposSinPr,
-  lanzarEsperaDeCompilacion, cmdClear, cmdIsActive,
+  lanzarEsperaDeCompilacion, cmdClear, cmdIsActive, borrarNotaAnterior,
 };

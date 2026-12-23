@@ -3,11 +3,16 @@
 #    latido lee ~/.claude/.tycon-pipeline/timing-history/; acá nunca puede encontrar un volcado real.
 #    Lo único que se toma del HOME de verdad es DÓNDE está agent-skills, para leer dos textos (T8).
 AS_DIR="${TYCON_AGENT_SKILLS_DIR:-${HOME}/.claude/agent-skills}"
-HOME="$(mktemp -d)"; export HOME
+# las rutas van adentro de JSON, de variables y de comparaciones: en la forma que lee node (lib/native-path.sh)
+. "$(dirname "${BASH_SOURCE[0]}")/lib/make-link.sh"
+HOME="$(native_path "$(mktemp -d)")"; export HOME
 # Esta suite arma sus repos en el temporal del sistema, y retro-pending.js no anota ni reclama los repos de laboratorio:
 # se declara que no hay carpetas de laboratorio, para medirlos como repos de verdad. El criterio de
 # laboratorio se mide en T11c, con su carpeta declarada.
 export TYCON_RETRO_LAB_DIRS=""
+# Sin red: los `origin` de GitHub de los casos no existen, y preguntarles despierta al ayudante de credenciales de la
+# máquina (en Windows deja su carpeta en la temporal). Git contesta en el acto que no puede, como sin conexión.
+export GIT_ALLOW_PROTOCOL=file
 #
 # retro-heartbeat.test.sh — red de `scripts/metrics/retro-heartbeat.js`.
 #
@@ -44,7 +49,7 @@ if [ ! -f "${LATIDO}" ]; then
   echo "❌ retro-latido: falta ${LATIDO}"; exit 1
 fi
 
-BASE="$(mktemp -d)"
+BASE="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${BASE}" "${HOME}"' EXIT
 unset TYCON_TODAY TYCON_RETRO_HEARTBEAT_FORCE_ROUNDS TYCON_RETRO_PENDING TYCON_RETRO_PENDING_SCOPE
 HIST="${HOME}/.claude/.tycon-pipeline/timing-history"
@@ -61,7 +66,7 @@ mkdir -p "${REPO}/specs"
 SHA1="$(git -C "${REPO}" rev-parse HEAD)"
 ( cd "${REPO}" && echo x > otro.txt && git add -A && git -c user.email=t@t -c user.name=t commit -q -m "fix: otro" )
 SHA2="$(git -C "${REPO}" rev-parse HEAD)"
-REPO_REAL="$(cd "${REPO}" && pwd -P)"
+REPO_REAL="$(native_path "$(cd "${REPO}" && pwd -P)")"
 ENC="$(printf '%s' "${REPO_REAL}" | sed 's/[^A-Za-z0-9]/-/g')"
 SESION="${BASE}/claude-501/${ENC}/sesion-1/scratchpad"
 mkdir -p "${REPO}/.advisors/pipeline-runs/9.9-20260916-1000"
@@ -106,7 +111,7 @@ if [ "${RC}" = "0" ] && [ -f "${ARCH1}" ]; then
   # que nada esté roto: crece con la carga de un minuto por núcleo, hasta 4 veces (T-1243). Holgada, 2 s como siempre.
   TOPE1="$(node -e 'const os = require("os"); const n = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length; console.log(Math.round(2000 * Math.min(4, Math.max(1, os.loadavg()[0] / (n || 1)))))')"
   [ "${MS}" -lt "${TOPE1}" ] && ok "T1 a tiempo (${MS} ms, tope ${TOPE1} ms)" || bad "T1 tardó" "${MS} ms (tope ${TOPE1} ms)"
-  [ "$(cat "${BASE}/stdout")" = "${ARCH1}" ] && ok "T1 imprime la ruta escrita" || bad "T1 stdout" "$(cat "${BASE}/stdout")"
+  [ "$(slash_text < "${BASE}/stdout")" = "${ARCH1}" ] && ok "T1 imprime la ruta escrita" || bad "T1 stdout" "$(cat "${BASE}/stdout")"
   V="$(campo "${ARCH1}" 'd.metrics.advisor_rerun_loop_iterations.value')"
   [ "${V}" = "3" ] && ok "T1 vueltas = 3: la del CLON de este repo, no la del otro repo (7) ni la del proyecto de prueba de la sesión (9)" \
     || bad "T1 vueltas" "esperaba 3 (clon), vino ${V} — mutación: elegir por número de story sin mirar el repo, o no reconocer el clon"
@@ -331,7 +336,7 @@ H4="${BASE}/home-t4"; mkdir -p "${H4}"
 latido_en "${H4}" "${BASE}/llaves/no-esta.json"
 RC="$(cat "${BASE}/rc")"
 [ "${RC}" = "0" ] && [ -f "${H4}/.claude/.tycon-pipeline/dashboard/${ARCH_ADHOC}" ] && grep -q "no viaja" "${BASE}/stderr" \
-  && [ "$(cat "${BASE}/stdout")" = "${H4}/.claude/.tycon-pipeline/dashboard/${ARCH_ADHOC}" ] \
+  && [ "$(slash_text < "${BASE}/stdout")" = "${H4}/.claude/.tycon-pipeline/dashboard/${ARCH_ADHOC}" ] \
   && ok "T4 sin llave: escribe en la carpeta de estado, sale 0 y dice por stderr que no viaja (stdout sólo la ruta)" \
   || bad "T4 Heartbeat_NoKey_SaysNotTravel" "rc=${RC} · $(cat "${BASE}/stdout") · $(head -c 300 "${BASE}/stderr")"
 
@@ -364,6 +369,12 @@ if [ -d "${REPO}--merge" ]; then
 else
   bad "T1b" "no se pudo armar el worktree <Repo>--merge para la prueba"
 fi
+# T1e — un clon descartable escrito con barras invertidas (lo que guarda el marcador en Windows). Falla si: la carpeta de
+#       la sesión o la historia se buscan sólo con «/»; el clon no se reconoce y las vueltas salen null con motivo falso.
+#       El primer carácter queda como está: en Mac y Linux una ruta que no empieza con «/» no es absoluta.
+CLON_INV="${SESION:0:1}$(printf '%s' "${SESION:1}/tcg-9-8" | tr '/' '\\')"
+volcado "${HIST}/9.8-2026-09-16T1000.json" 9.8 "${CLON_INV}" "${CLON_INV}\\specs\\story-9.9.md" '{"1":1,"2":1}' '{}' "2026-09-16T10:00:00.000Z"
+t1x 9.8 "${REPO}" 2 "T1e un clon descartable escrito con barras invertidas es de este repo (2 vueltas)"
 # T1c — repoPath RELATIVO ('.', 'mcp', 'MiBackend'). Falla si: se resuelve contra la carpeta desde donde
 #       corre el latido; desde adentro del repo toma las vueltas de otro proyecto y desde afuera da null —
 #       el mismo comando, dos archivos distintos.
@@ -562,7 +573,7 @@ fi
   G20 checkout -q -b dev; echo dos > "${P20}/a.txt"; G20 commit -q -am "cambio en dev"
   TIP20="$(G20 rev-parse HEAD)"
   G20 checkout -q -b otra; echo tres > "${P20}/a.txt"; G20 commit -q -am "cambio en otra"
-  P20_REAL="$(cd "${P20}" && pwd -P)"
+  P20_REAL="$(native_path "$(cd "${P20}" && pwd -P)")"
   LED20="${HOME}/.claude/.tycon-pipeline/retro-pending.jsonl"
   # pedir <herramienta> <comando> → corre el hook como lo corre la herramienta; deja rc y stderr
   pedir() {
@@ -648,7 +659,7 @@ fi
   O20="${T20}/otro"; git init -q -b main "${O20}"; git -C "${O20}" remote add origin https://github.com/acme/otro.git
   G20 worktree add -q -b wt-x "${T20}/producto--wt-x" dev
   mkdir -p "${T20}/producto--wt-x/.tycon"
-  WT20_REAL="$(cd "${T20}/producto--wt-x" && pwd -P)"
+  WT20_REAL="$(native_path "$(cd "${T20}/producto--wt-x" && pwd -P)")"
   rm -f "${LED20}"
   node -e 'process.stdout.write(JSON.stringify({ session_id: "s-t20", tool_name: "Bash", cwd: process.argv[1], tool_input: { command: "gh pr create -R acme/producto --base main --head wt-x --title t --body b" } }))' "${O20}" \
     | node "${H20}/scripts/hooks/retro-pending.js" > "${T20}/stdout" 2> "${T20}/stderr"; echo $? > "${T20}/rc"
@@ -680,7 +691,7 @@ fi
   pedir Bash 'GH_REPO=acme/otro-repo gh pr create --base main --title t --body b'
   dicho && ok "T20 con GH_REPO de otro repo no anota y lo dice" || bad "T20 GH_REPO ajeno" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null)"
   # un `cd ~/…` literal es una carpeta que se sabe: la de la persona
-  ln -s "${P20}" "${HOME}/producto-t20"
+  make_link "${P20}" "${HOME}/producto-t20"
   rm -f "${LED20}"
   node -e 'process.stdout.write(JSON.stringify({ session_id: "s-t20", tool_name: "Bash", cwd: process.argv[1], tool_input: { command: "cd ~/producto-t20 && gh pr create --base main --title t --body b" } }))' "${BASE}" \
     | node "${H20}/scripts/hooks/retro-pending.js" > "${T20}/stdout" 2> "${T20}/stderr"
@@ -752,10 +763,11 @@ fi
   FAKE20="${T20}/git-que-falla"; mkdir -p "${FAKE20}"
   printf '#!/bin/sh\ncase " $* " in *" get-url "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "${FAKE20}/git"
   chmod +x "${FAKE20}/git"
-  PATH="${FAKE20}:${PATH}" pedir Bash 'az repos pr create --source-branch dev --target-branch main'
+  node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "${FAKE20}/git" || bad "T20 git de mentira" "no se pudo armar"
+  PATH="$(bash_path "${FAKE20}"):${PATH}" pedir Bash 'az repos pr create --source-branch dev --target-branch main'
   dicho && grep -q "no pude leer el origin" "${T20}/stderr" \
     && ok "T20 si git no pudo leer el origin, sin --repository: no anota y lo dice" || bad "T20 origin ilegible, sin --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
-  PATH="${FAKE20}:${PATH}" pedir Bash 'az repos pr create --repository R --source-branch dev --target-branch main'
+  PATH="$(bash_path "${FAKE20}"):${PATH}" pedir Bash 'az repos pr create --repository R --source-branch dev --target-branch main'
   dicho && ok "T20 si git no pudo leer el origin, con --repository: no anota y lo dice" || bad "T20 origin ilegible, con --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
   # sin origin no hay identidad que contradiga al comando: vale la carpeta (los casos del banco)
   G20 remote remove origin

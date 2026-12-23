@@ -53,9 +53,10 @@
  * se deja leer no saltea ninguna.
  *
  * LAS DE CENSO (`"census": true` en suites.json) no se saltean nunca, ni con `--deps` ni con `--direct`: cuentan algo
- * en el árbol real (las comparaciones de rutas de cada freno y de lo que carga) contra una línea de base, y llegan a los
- * archivos por una lista o por lo que cargan, sin nombrarlos ni listar el repo. Un archivo nuevo o movido cambia lo que
- * cuentan sin que su código lo nombre: salteada en el pedido, el rojo salía recién en la cola (T-1846, el #3053).
+ * en el árbol real (las comparaciones de rutas de cada freno, los casos de las suites vigiladas) contra una línea de base,
+ * una lista o una regla, y llegan a los archivos por esa lista, por lo que cargan o recorriendo carpetas, sin nombrarlos.
+ * Un cambio en uno de esos archivos las pone en rojo sin que su código lo nombre: salteadas en el pedido, el rojo sale
+ * recién en la cola (T-1846, T-2145). Cada una tarda pocos segundos: corre en todos los pedidos.
  *
  * LA COLA COMO RED (`--net-queue`, con `--direct`): en un pedido del repo público la red de lo salteado no es la noche
  * sino la cola de merge, que corre todas las suites antes de que el pedido entre a main. Con esta opción `--direct`

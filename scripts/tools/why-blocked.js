@@ -59,7 +59,6 @@ const DECIDERS = {
   'public-push-guard.js': 'freno de publicación',
   'pr-auto-complete-guard.js': 'freno de pedidos armados a mano',
   'session-cap-guard.js': 'freno del tope de sesiones',
-  'session-collision-guard.js': 'freno de dos sesiones en la misma copia',
   'background-question-guard.js': 'freno de las sesiones de fondo',
 };
 const HOW_RE = /^[\s>·•*(-]*(?:Cómo seguir:|Alternativa:|Salida:|Usá|Corré|Pedile|Si querés)/;

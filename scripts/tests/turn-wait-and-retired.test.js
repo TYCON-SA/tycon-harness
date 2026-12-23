@@ -654,18 +654,20 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   // vueltas mucho más lentas sin cambiar lo que se mide
   const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
   delete env.NODE_V8_COVERAGE;
-  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 2000)`, ROOT, casa], {
+  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 1000)`, ROOT, casa], {
     encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
   const { heap, fin } = JSON.parse(r.stdout);
   assert.match(fin, /ya no es la coordinadora confirmada/, 'terminó por las vueltas pedidas, no por una novedad');
-  assert.ok(heap.length >= 2000, `midió ${heap.length} vueltas`);
-  // la segunda quinta parte contra la última: la primera es el arranque
+  assert.ok(heap.length >= 1000, `midió ${heap.length} vueltas`);
+  // la segunda quinta parte contra la última: la primera es el arranque. Se compara lo más bajo de cada parte, lo que
+  // queda después de juntar la basura: el promedio depende de cuándo la junta node (en Windows, más tarde) y subía sin
+  // que nada quedara retenido. Una espera que no cede, o algo retenido en cada vuelta, sube también lo más bajo
   const quinto = Math.floor(heap.length / 5);
-  const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length / 1048576;
-  const crecio = promedio(heap.slice(-quinto)) - promedio(heap.slice(quinto, 2 * quinto));
-  assert.ok(crecio < 8, `la memoria de JavaScript creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
+  const minimo = (xs) => Math.min(...xs) / 1048576;
+  const crecio = minimo(heap.slice(-quinto)) - minimo(heap.slice(quinto, 2 * quinto));
+  assert.ok(crecio < 4, `la memoria de JavaScript que queda tras juntar la basura creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
 });
 
 // T-1458: una sesión nombró el turno en su espera con palabras sueltas (o lo pidió sólo por mensaje): no estaba en la

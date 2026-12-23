@@ -152,10 +152,17 @@ sg_fin() {
   fi
   return 0
 }
+# Sin `ps -o` (el `ps` del bash de Git no lo entiende) se lee /proc/<pid>/cmdline con `read` de bash: separado por NUL,
+# sin lanzar un `tr` en cada llamada del freno. Las dos lecturas del reloj usan la misma forma, y eso es lo que compara.
+# Un último argumento sin NUL al final también cuenta, como con `tr`
 sg_identity() {
-  local s
+  local s _sg_arg="" _sg_args=()
   s="$(ps -p "$1" -o lstart=,command= 2>/dev/null)"
-  if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then s="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; fi
+  if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then
+    # tolera: el proceso puede terminar entre mirar el archivo y leerlo; sin leerlo, la identidad queda vacía, como cuando ps no lo encuentra
+    while IFS= read -r -d '' _sg_arg || [[ -n "$_sg_arg" ]]; do _sg_args+=("$_sg_arg"); _sg_arg=""; done 2>/dev/null < "/proc/$1/cmdline"
+    s="${_sg_args[*]-}"
+  fi
   printf '%s' "$s"
 }
 # cómo se ve este freno en la lista de procesos: la toma el reloj de fondo al arrancar, no el freno (un `ps` menos en el

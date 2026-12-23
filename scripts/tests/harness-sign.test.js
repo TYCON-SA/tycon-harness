@@ -32,6 +32,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const sign = require('../lib/harness-sign.js');
+const { sh, WIN } = require('./lib/shell-path.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const HARNESS = path.join(RAIZ, 'scripts', 'setup', 'harness.js');
@@ -344,7 +345,8 @@ test('T14 · los frenos de escritura cuidan el permiso igual que los registros d
   const emergencia = path.join(estadoDePrueba, path.relative(estado, sign.carpeta()));
   try {
     for (const archivo of [path.join(estadoDePrueba, 'owner-window', 'x.json'), path.join(emergencia, 'x.json'), path.join(emergencia, 'pedidos', 'abcd1234.json')]) {
-      for (const comando of [`echo x > ${archivo}`, `cp /tmp/x ${archivo}`, `node -e "require('fs').writeFileSync('${archivo}','x')"`]) {
+      // en Windows la ruta va con `/`, como la escribe un agente: sin comillas, bash se come cada `\` y escribiría en otro lado
+      for (const comando of [sh`echo x > ${archivo}`, sh`cp /tmp/x ${archivo}`, sh`node -e "require('fs').writeFileSync('${archivo}','x')"`]) {
         const ev = JSON.stringify({ session_id: 's-sign', tool_name: 'Bash', tool_input: { command: comando }, cwd: os.tmpdir() });
         const c = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { input: ev, encoding: 'utf8', env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: arnes } });
         assert.strictEqual(c.status, 2, `${comando}: ${c.stdout}${c.stderr}`);
@@ -540,17 +542,19 @@ test('Sign_RespuestasQueNoFirman @story-8.248 @ac-13', (t) => {
 
 // Sin terminal no se firma, y una «s» por la entrada estándar no cuenta: la respuesta se lee de la terminal. El proceso
 // corre en una sesión propia (detached), sin terminal de control, aunque la prueba la lance una persona desde la suya.
+// En Windows no hay terminal de control que mirar: el comando abre su ventana nueva y firma sólo ahí. Sin nadie en ella
+// vence (con un plazo corto, para no esperar los 5 minutos), o en la CI ni se abre: sale 1 con ese motivo y no firma nada.
 test('Sign_SinTerminal_NoFirma @story-8.248 @ac-15', async (t) => {
   const casa = casaNueva(t);
-  const env = { ...process.env, HOME: casa, TYCON_HARNESS_NODE: '0' };
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HARNESS_NODE: '0', ...(WIN ? { TYCON_WAIVER_TIMEOUT_S: '5' } : {}) };
   const hijo = require('child_process').spawn(process.execPath, [HARNESS, 'sign', 'plan-approval', '--reason', 'prueba sin terminal'], { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let salida = '';
   hijo.stdout.on('data', (d) => { salida += d; });
   hijo.stderr.on('data', (d) => { salida += d; });
   hijo.stdin.end('s\n');
   const code = await new Promise((resolve) => hijo.on('close', resolve));
-  assert.strictEqual(code, 2, salida);
-  assert.match(salida, /terminal/);
+  assert.strictEqual(code, WIN ? 1 : 2, salida);
+  assert.match(salida, WIN ? /la ventana venció a los \d+ s sin firmar|no pude abrir la ventana/ : /terminal/);
   assert.doesNotMatch(salida, /firmado/);
   assert.strictEqual(fs.existsSync(require('../lib/signature-log.js').logPath(casa)), false, 'no escribió el registro');
 });
