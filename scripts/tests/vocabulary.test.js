@@ -76,6 +76,8 @@ function hookBlock() {
 /** Corre el bloque del pre-commit sobre un repo de juguete que trae el guion del control. */
 function runHookBlock(dir) {
   fs.copyFileSync(TOOL, path.join(dir, 'scripts', 'ci', 'vocabulary.js'));
+  fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'), path.join(dir, 'scripts', 'lib', 'clean-git-env.js'));
   return spawnSync('bash', ['-c', `set -uo pipefail\nREPO_ROOT=${JSON.stringify(dir)}\nTCG=${JSON.stringify(dir)}\n${hookBlock()}\nexit 0\n`], { encoding: 'utf8' });
 }
 
