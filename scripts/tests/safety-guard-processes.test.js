@@ -235,7 +235,9 @@ test('T6 Rules_TableDecides @decision-91 — cambiar la fila cambia el freno: la
   }
   // el lector que ve el hecho (SQL que corre un cliente) caído: no hay hecho y decide la regla de texto, como hoy
   const sinSql = arbol(t, { 'scripts/lib/sql-text-search.js': caido });
-  assert.equal(llamarA(sinSql, L, 'Bash', 'sqlcmd -Q "drop table foo"').code, 0, 'sin el lector de SQL, la sentencia en minúscula pasa y se anota');
+  assert.equal(llamarA(sinSql, L, 'Bash', 'sqlcmd -Q "drop table foo"').code, 0, 'sin el lector de SQL, la sentencia en minúscula pasa');
+  const { stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  assert.match(fs.readFileSync(path.join(stateDir(L.casa), 'hook-errors.log'), 'utf8'), /safety-guard sql-corre: el lector de SQL no contestó/, 'y se anota');
 });
 
 // 🔴 Falla con: un gancho que deja pasar cuando no puede preguntarle a la tabla.

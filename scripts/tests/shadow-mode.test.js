@@ -232,7 +232,7 @@ test('R5 Rules_SecurityRowsAsToday @decision-91 — borrados, secretos y git con
 
 const conectados = (guard) => {
   const src = fuente(guard);
-  return new Set(TABLA.filter((r) => r.guard === guard && new RegExp(`(ask_rules |FS_FACT=")${r.fact}\\b|fact: '${r.fact}'`).test(src)).map((r) => r.fact));
+  return new Set(TABLA.filter((r) => r.guard === guard && new RegExp(`(ask_rules |FS_FACT=")${r.fact}(?![\\w-])|fact: '${r.fact}'`).test(src)).map((r) => r.fact));
 };
 
 test('R6 Rules_UnconnectedRowsSayWhatTheHookSays @decision-91 — una regla sin conectar tiene en la tabla el texto de su freno', () => {

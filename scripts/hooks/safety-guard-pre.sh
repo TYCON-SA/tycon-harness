@@ -2964,7 +2964,7 @@ _sql_solo_busca_texto() {
   esac
   # la pieza, buscada desde la raíz como la busca `_sql_lector`
   # tolera: sin la raíz no se sabe si la pieza está, y queda «missing», que en la tabla frena igual que «failed»
-  _r="$(cd "$_SG_DIR/../.." 2>/dev/null && pwd)" || _r=""
+  _r="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || _r=""
   if [[ -n "$_r" && -f "$_r/scripts/lib/sql-text-search.js" ]] && command -v "$HNODE" >/dev/null 2>&1; then _SQL_LEYO="failed"; fi
   return 1
 }
