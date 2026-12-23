@@ -4,24 +4,14 @@
  *
  * Responsabilidad: los guiones en archivo y los borrados: lo que escribe un guion o corre otro programa, borrar o mover carpetas, la ejecución abierta y los destinos de la coordinadora.
  *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
 const path = require('path');
 const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 const { resolveSessionId } = require('./session-id.js');
-// ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
-// da rutas falsas — la cabecera de command-vars.js dice por qué.)
+// las variables, con command-vars.js: el lector común (shell-parse.js) da rutas falsas (la cabecera de command-vars.js dice por qué)
 const { expandirRuta } = require('./command-vars.js');
 const { PIPELINE_LEE, PIPELINE_LISTA } = require('./marker-command.js');
 const { NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
@@ -104,7 +94,7 @@ const suitesDelComodin = (...a) => require('./bash-gate-zones.js').suitesDelComo
 /**
  * Si un guion grande de otra copia tiene los bytes del main que trajo esa copia (su `refs/remotes/origin/main` en la
  * misma ruta). Es sólo para el mensaje: no lo deja pasar, porque esa copia la escribe quien corre el comando, pero dice
- * que el arnés que frena tiene un main más viejo y cómo ponerlo al día (A224: un merge recién traído frenaba las pruebas).
+ * que el arnés que frena tiene un main más viejo y cómo ponerlo al día.
  */
 function igualAlMainDeSuCopia(real) {
   try {
@@ -236,8 +226,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // antes sin argumentos como candidato de un bucle), se anota otra vez con ellos para la prueba de los argumentos
   const anotados = new Map();
   // lo revisado (los bytes de main en otra copia) no se lee entero: el grande, porque no se puede, y la prueba chica,
-  // porque sus casos nombran como datos lo que el freno mira (`node --test bash-write-variables.test.js` frenaba por
-  // una constancia escrita en un caso, T-698). Un guion chico que no es una prueba se lee igual aunque sea de main: la
+  // porque sus casos nombran como datos lo que el freno mira (una constancia escrita en un caso). Un guion chico que no es una prueba se lee igual aunque sea de main: la
   // firma de una copia (`run-base-controls.sh`) escribe una constancia y la escribe sólo el instalado
   const esRevisado = (real, leido) => (leido.grande || ES_PRUEBA.test(real)) && igualAMainDelArbolPropio(real, memo);
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
@@ -516,14 +505,6 @@ function palabrasDelBucleSiFueraSoloSeLee(cmd, bases, instalados) {
 }
 
 /**
- * Las historias que el comando puede escribir: sus destinos de escritura, el destino de un guion que sale de una ruta
- * literal (`const f='…'`) y, con un editor en el lugar o un `for` que escribe, cada palabra y cada comodín que nombra
- * (`ls … | xargs sed -i`, `find specs -name '*.md' -exec sed -i`). Se resuelven desde la carpeta de la sesión, cada `cd`
- * y cada carpeta de un `find`. Desde un comando no se ve qué queda escrito: la historia se edita con Edit/Write y el
- * estado lo cambia marker.js. Un borrador pasa sólo si el comando lo reescribe entero con un heredoc legible que lo
- * deja en borrador (ahí lo juzga el freno de la historia sin validar); escribirle encima de otra forma podría cerrarla.
- */
-/**
  * Lo que escribe en el estado del pipeline una orden que corre adentro de otro programa: el cuerpo de un `sh -c`, de un
  * `eval` o de un `su -c`, la orden de un `xargs`, de un `find -exec` o de un `parallel`, y un guion de shell escrito por
  * un heredoc del mismo comando. Cada una se mira como un comando, un nivel, con la misma lectura que las historias. El
@@ -536,7 +517,7 @@ function estadoPorOtroPrograma(cmd, cwd, sesion, enElEstado) {
     // (un `touch` cuenta: sólo frena lo que cae en el estado)
     for (const d of destinosResueltos(texto, cwd, process.platform, { keep: () => true, vacios: true })) if (enElEstado(d.abs)) return d.abs;
   }
-  // lo relativo que escribe tras entrar al estado con un `cd` que el portón no sigue (T-1039)
+  // lo relativo que escribe tras entrar al estado con un `cd` que el portón no sigue
   return escritoTrasUnCd(cmd, [cmd, ...porOtro, ...adentro], [cwd, sesion], enElEstado);
 }
 
@@ -843,11 +824,6 @@ function renameOrCopyOfExistingStory(cmd, cwd) {
   } catch (e) { logHookError(e); return null; }   // sin mirarla, la copia se juzga como historia nueva
 }
 
-/**
- * La puerta entera: primero el código deprecado del repo (on-deprecated-edit.js), que frena por su cuenta y no depende
- * de los demás frenos de esta puerta; después el carril y la historia a mano. Un aviso de lo deprecado viaja como
- * `aviso` si nada frena.
- */
 // Con la ejecución perdida, lo único que pasa por la terminal es leer y la salida: cada tramo del comando, un programa de
 // esta lista con palabras literales, sin redirecciones, sin `$(…)`, sin heredocs y sin asignaciones delante.
 const LEE = new Set(['cat', 'ls', 'grep', 'head', 'tail']);
@@ -939,7 +915,7 @@ function soloLee(cmd, shell, cwd) {
 }
 
 // una función o un guion de arranque que el comando le pasa al shell por el entorno (lib/bash-gate-env-functions.js):
-// frena lo que no sólo lee (T-1095); también un guion corrido desde un `env -C` cuya carpeta no se lee (T-1096)
+// frena lo que no sólo lee; también un guion corrido desde un `env -C` cuya carpeta no se lee
 function funcionExportada(cmd, event) {
   const cartel = cambiaElShell(cmd) ? cartelDeCambiaElShell : envSinCarpeta(cmd) ? cartelDeEnvSinCarpeta : null;
   if (!cartel || soloLee(cmd, event?.tool_name === 'PowerShell' ? 'powershell' : 'bash', nativePath(event?.cwd || process.cwd()))) return null;
@@ -973,6 +949,11 @@ function ejecucionPerdida(event) {
  */
 const comoTramo = (words) => words.map((w) => (/[\s'"\\$`]/.test(w) ? `'${w.split("'").join("'\\''")}'` : w)).join(' ');
 
+/**
+ * Lo que el comando borra o mueve, para buscar adentro una ejecución abierta: `{ rutas: [{ raw, base? }], prune: [base] }`.
+ * Lo que borra un `rm -r`, `Remove-Item`, `rd` o `del` (no `git rm|checkout|restore` ni `find -delete`), los orígenes de
+ * `mv`, `Move-Item` y `Rename-Item`, y `git worktree remove|move`; `prune`, la carpeta de cada `git worktree prune`.
+ */
 function carpetasQueBorraOMueve(cmd) {
   // `cmd /c`, `pushd` y `Set-Location` cambian de forma, no de efecto; las palabras de control del shell (`if`, `then`,
   // `do`, `else`, `time`, `!`, `{`, `(`) no son el comando
@@ -1100,16 +1081,16 @@ const cartelBorraAbierta = (...x) => require('./open-runs.js').cartelBorraAbiert
 
 /**
  * Las constancias firmadas (las de control: `.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`;
- * las de las exenciones: `.tycon/exemptions/`, `.tycon/runtime-waivers/` y sus `.jsonl`, T-572) sin commitear en el repo
+ * las de las exenciones: `.tycon/exemptions/`, `.tycon/runtime-waivers/` y sus `.jsonl`) sin commitear en el repo
  * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo no tiene. Se comparan
  * con el último commit de esa copia, sin pedirle a git que la lea (`sinCommitear`).
  */
 const constanciasSinCommitear = (dir) => require('./bash-gate-constancy-names.js').sinCommitear(dir, ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
   '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl']);
 
-// El comando borra o mueve una carpeta que contiene la carpeta de una ejecución abierta (D4 de la 8.318: abierta según
-// gates.log). Sólo mira cuando el comando borra o mueve, y lee el registro sólo si hay una carpeta que exista en el disco
-// (o un `git worktree prune`). Un registro que no se puede leer frena: lo indecidible frena (8.121, decisión 13).
+// El comando borra o mueve una carpeta que contiene la carpeta de una ejecución abierta (abierta según gates.log). Sólo
+// mira cuando el comando borra o mueve, y lee el registro sólo si hay una carpeta que exista en el disco (o un `git
+// worktree prune`). Un registro que no se puede leer frena: lo indecidible frena.
 function borraEjecucionAbierta(event) {
   if (event?.tool_name && event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') return null;
   const cmd = event?.tool_input?.command;
@@ -1216,7 +1197,7 @@ function borraEjecucionAbierta(event) {
   // `../$w`: con una ejecución abierta adentro, frena sin nombrarla
   const a = apr.size && or.abiertasDentro([...apr]);
   if (a && (!a.ok || a.abiertas.length)) return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta es, y adentro ${a.ok ? 'hay' : 'quizás hay'} una ejecución abierta. Escribí cada ruta entera, sin variables.`, 'ruta con variable');
-  // `rm -rf $w` (T-1249): puede ser cualquier carpeta; frena si hay alguna ejecución abierta en la máquina
+  // `rm -rf $w`: puede ser cualquier carpeta; frena si hay alguna ejecución abierta en la máquina
   const h = sueltas && or.hayAbiertas();
   if (h && (!h.ok || h.n > 0)) return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta es, y en esta máquina ${h.ok ? 'hay' : 'quizás hay'} una ejecución abierta. Escribí cada ruta entera, sin variables.`, 'ruta con variable');
   if (motivos.length) {
@@ -1343,4 +1324,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { suitesDelComodin, carpetasDeSubshells, igualAlMainDeSuCopia, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { suitesDelComodin, igualAlMainDeSuCopia, noCorreSusArgumentos, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, VECINOS, soloLee, ejecucionPerdida, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, borraEjecucionAbierta, OPCION_CON_VALOR, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };

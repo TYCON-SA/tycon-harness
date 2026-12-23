@@ -4,20 +4,12 @@
  *
  * Responsabilidad: los destinos: dónde escribe o arma un comando, los heredocs, los guiones en línea y los comentarios que no corren.
  *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-// ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve del lado seguro (si cae en el repo, frena) y el mensaje lo dice.
 // Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
 // (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
@@ -1231,8 +1223,7 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
   };
   // un destino que no se lee hasta correr (una variable, una sustitución, o relativo después de un `cd`) cuenta como de
   // la revisión si el comando nombra la carpeta de la revisión (`plan-review`, o `…}-review` armada por partes) o el
-  // estado; «review» suelto en otra palabra (`code-review`, `preview`, un subcomando `review`) no. El límite de la guía sigue:
-  // esto cierra el camino fácil, no una falsificación armada a propósito
+  // estado; «review» suelto en otra palabra (`code-review`, `preview`, un subcomando `review`) no
   const nombraLaRevision = /(^|[^\w-])plan-review|\}-review|tycon[\\/]state|\.tycon-pipeline/i.test(String(cmd || ''));
   const cambiaDeCarpeta = /(^|[;&|(\s])(?:cd|pushd)(\s|$)/.test(String(cmd));
   // las palabras del comando como las lee el shell, sólo en la forma que imprime el arnés: un solo comando, con caracteres
@@ -1417,10 +1408,7 @@ function heredocs(cmd) {
   for (const h of heredocsCerrados(lineas)) sumar(h.abre, h.operador.inicio, h.operador.fin, h.desde, h.cierre);
   return out;
 }
-/**
- * Cada destino de escritura del comando, con su ruta absoluta: `[{ raw, abs, sinResolver: [nombres] }]`.
- * `sinResolver` lista lo que no se pudo resolver (vacía si se resolvió todo).
- */
+
 // Lo que el shell pone y nunca trae una barra ni `..`: un número (`$$`, `$!`, `$?`, `$#`). `$RANDOM`, `$SECONDS` y los
 // demás no: con `unset RANDOM` vuelven a ser variables comunes (`RANDOM=../src`)
 const SIN_BARRAS = new Set(['$$', '$!', '$?', '$#']);
@@ -1462,19 +1450,6 @@ function nameSuggestsStory(abs) {
 }
 
 /**
- * Anota dónde escribe un comando de consola, en
- * `<estado>/console-writes/<sesión>.jsonl`: una línea `{path, ts}` por destino. Lo lee
- * `scripts/metrics/run-change.js` (el arnés) al archivar la corrida, para saber en qué
- * repos buscar el cambio: sin esto, un repo que la corrida tocó sólo por consola no se mira nunca.
- * 🔴 NO va a `file-events/` ni al marcador: esos los leen los frenos de ATDD, y una escritura por consola
- *    ahí cambiaría sus veredictos. Es un registro, no un control: nunca cambia la decisión y un error al
- *    escribir no rompe nada. Apagado: TYCON_NO_RUN_CHANGE=1.
- * Si la carpeta todavía tiene el nombre en castellano, la primera anotación se lleva la vieja
- * entera (`prepareStateWrite` del puente) y el lector mira las dos mientras dure el renombre. Con un arnés anterior al
- * renombre el puente devuelve la vieja (es la que lee ese arnés). Si la migración falla, queda en hook-errors.log y la
- * anotación va a la vieja: perderla sería callar.
- */
-/**
  * Lo que un `git rm` borra con permiso de la story: va a los archivos tocados de la corrida y a sus eventos (como una
  * edición por el editor, para que la vuelta siguiente de revisores lo mire), con su línea en gates.log. Se anota antes de
  * que el comando corra: si `git rm` falla, el archivo sigue y la corrida lo tiene de más, no de menos.
@@ -1514,6 +1489,13 @@ function anotarBorradosDeLaStory({ stateDir, sessionId, marker, rutas, via }) {
   } catch (e) { logHookError(e); }
 }
 
+/**
+ * Anota dónde escribe un comando de consola, en `<estado>/console-writes/<sesión>.jsonl`: una línea `{path, ts}` por
+ * destino. Lo lee `scripts/metrics/run-change.js` al archivar la corrida, para saber en qué repos buscar el cambio.
+ * 🔴 NO va a `file-events/` ni al marcador: esos los leen los frenos de ATDD, y una escritura por consola ahí cambiaría
+ *    sus veredictos. Es un registro, no un control: nunca cambia la decisión. Apagado: TYCON_NO_RUN_CHANGE=1. Si la
+ *    carpeta tiene el nombre viejo, `prepareStateWrite` la muda; si la mudanza falla, va a la vieja y queda en hook-errors.log.
+ */
 function anotarEscriturasConsola(stateDir, sessionId, rutas, kind = null) {
   const legacy = require('./legacy-names.js');
   const where = 'skills/tycon-pipeline/scripts/on-bash-write-gate.js';
@@ -1569,17 +1551,7 @@ function sedQueLee(w) {
     && resto.every((x) => x.literal && !x.texto.startsWith('-'));
 }
 
-// ── la carpeta de una ejecución abierta no se borra ni se mueve: primero se cierra la ejecución (@story-8.318) ────────
-
-/**
- * Lo que el comando borra o mueve, para buscar adentro una ejecución abierta: `{ rutas: [{ raw, base? }], prune: [base] }`.
- * Los borrados de un programa que borra (`rm -r`, `Remove-Item`, `rd`, `del`; no los de `git rm|checkout|restore`, que sólo
- * tocan lo versionado, ni `find -delete`, que borra por nombre), los orígenes de `mv`, `Move-Item` y `Rename-Item`,
- * también detrás de `cmd /c`, y la carpeta de `git worktree remove|move`. `prune` trae la carpeta desde la que corre cada
- * `git worktree prune` (la de `-C`, o null para la del comando).
- */
-// las palabras de control del shell y los envoltorios que corren otro comando (@story-8.318)
-// `time` va con los envoltorios: lleva opciones (`time -p`)
+// las palabras de control del shell y los envoltorios que corren otro comando; `time` va con los envoltorios: lleva opciones (`time -p`)
 const CONTROL = new Set(['if', 'while', 'until', 'then', 'do', 'else', 'elif', '!', '{', '(']);
 const ENVOLTORIOS = new Set(['sudo', 'doas', 'setsid', 'ionice', 'nice', 'env', 'command', 'exec', 'time', 'timeout', 'nohup', 'stdbuf', 'chrt', 'taskset']);
 
@@ -1592,4 +1564,4 @@ function modoDeLectura(cambios = {}) {
   return { leerComentarios, apagoAlgo, soloDecidir };
 }
 
-module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosDelLector, palabrasDelDestino, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
+module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };

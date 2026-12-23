@@ -9,12 +9,6 @@
 
 const fs = require('fs');
 const path = require('path');
-// ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve del lado seguro (si cae en el repo, frena) y el mensaje lo dice.
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
@@ -25,7 +19,6 @@ const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require
 const cdsQueCorren = (s, re) => { const p = partidorComun(); const f = p && p.posicionesFueraDeComillas(s); return [...s.matchAll(re)].filter((m) => !f || (f(m.index) && !f.esComentario(m.index))); };
 // los programas que pueden ir antes de un `cd` del medio que se sigue: no escriben archivos ni cambian de carpeta
 const LEEN_ANTES_DEL_CD = new Set(['cat', 'echo', 'printf', 'ls', 'pwd', 'true', 'false', 'test', '[', 'date', 'sleep', 'grep', 'head', 'tail', 'wc', 'stat', 'set']);
-// los valores de cada variable viven con los de los bucles: este módulo queda debajo del tope de tamaño
 const { asignacionesDe, primeraYUltima } = require('./bash-gate-loop-values.js');
 
 /**
@@ -42,7 +35,7 @@ function cwdDelComando(cmd, baseCwd) {
 
 /**
  * Las carpetas donde puede caer una escritura relativa del comando: una sola, salvo que sea ambiguo (un segundo `cd`
- * antes de una escritura relativa, fuera de la forma mínima, o un `cd` que no se sigue: T-1054). Ahí, la de la sesión,
+ * antes de una escritura relativa, fuera de la forma mínima, o un `cd` que no se sigue). Ahí, la de la sesión,
  * la del `cd` del principio y la de cada `cd` que se pueda resolver (bash-gate-cd-folders.js).
  */
 function carpetasDelComando(cmd, baseCwd) {
@@ -450,9 +443,6 @@ const marcasDeTerminalTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd,
 // el registro del modo de trabajo (work-mode-choice.js): borrar una elección o una propuesta cambia lo que eligió el dev
 const eleccionesDeModoTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd, stateDir, 'work-mode-choices', require('./story-gate.js').isWorkModeChoicesRecord);
 
-// los registros de abajo viven en bash-gate-zones.js, para que este módulo quede debajo del tope de tamaño
-const { lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada } = require('./bash-gate-zones.js');
-
 /**
  * Lo que el comando borra o mueve de una zona del estado: `carpeta` y `nombres` adentro del estado, o lo que `pieza` dice.
  * `enTexto`: cuándo un texto la nombra sin que la ruta se pueda resolver (un guion que la arma por partes); sin él, el nombre de la carpeta del estado.
@@ -491,7 +481,7 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
     return resolveTarget(expandirRuta(cmd, raw).valor, desde, process.platform, { homeVariable: true });
   };
   // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador. `state`
-  // (~/.tycon/state) es común: va con su carpeta de arriba (T-411), o suelto si el comando nombra esa carpeta
+  // (~/.tycon/state) es común: va con su carpeta de arriba, o suelto si el comando nombra esa carpeta
   // (`cd ~/.tycon; rm -rf state`, `join(home, '.tycon', 'state')`)
   const comun = path.basename(stateDir) === 'state';
   const padre = path.basename(path.dirname(stateDir));
@@ -656,7 +646,7 @@ function palabrasDelSed(texto) {
  * conoce. Con esa forma, lo que el editor escribe es sólo lo que nombra.
  */
 function sedsLiterales(cmd) {
-  // un `for` cambia lo que edita sólo por una variable: si ningún editor tiene un `$`, no lo toca (T-412)
+  // un `for` cambia lo que edita sólo por una variable: si ningún editor tiene un `$`, no lo toca
   if (FOR_IN.test(String(cmd || '')) && tramos(cmd).some((t) => /\$/.test(t) && editaEnSitio(t))) return null;
   const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
   const bsd = process.platform === 'darwin';
@@ -845,7 +835,6 @@ function cuerpoDelShell(tramo, lectura = 'bash') {
  * Cada uno se mira como otro comando. El texto de un heredoc que nadie corre no es un comando.
  * Un mismo texto a la misma hondura se lee una sola vez (`vistos` guarda su lista) y cada repetición la vuelve a sumar en
  * su lugar; cada lista queda con la primera y la última aparición de cada texto, que es lo que miran las reglas de orden.
- * Abrir cada valor por cada uso hacía crecer la lista hasta romper el lector (prod-firewall.test.sh).
  */
 function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()) {
   const cmd = sinTextoDeHeredocs(comando);
@@ -861,8 +850,8 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
   // es un anidado: lo lee la segunda lectura del freno (`handle`)
   if (hondo === 0) for (const v of variantesConSeparador(cmd)) juntar(comandosAnidados(v, 1, valores).slice(1));
   // Lo que el comando guarda en una variable (`c='cp … constancia'`) es texto hasta que se corre: con `eval "$c"`,
-  // `bash -c "$c"` o `$c` como programa. Ahí su valor se mira como un comando más; sin esto, guardarlo antes en una
-  // variable era el camino para que el freno no lo viera. Los valores de todo el comando, también los de afuera.
+  // `bash -c "$c"` o `$c` como programa. Ahí su valor se mira como un comando más. Los valores de todo el comando,
+  // también los de afuera.
   const asignados = valores || asignacionesDe(cmd);
   const valoresEn = (c) => [...new Set([...new Set([...String(c || '').matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)].map((m) => m[1]))]
     .flatMap((n) => asignados.get(n) || []))];
@@ -981,7 +970,7 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
       const i = w.findIndex((x) => x === '-exec' || x === '-execdir' || x === '-ok');
       if (i >= 0) {
         const fin = w.findIndex((x, k) => k > i && (x === ';' || x === '+' || x === '\\;' || x === '\\'));
-        // con un separador del shell va citada: `'a(b|c)'` es una palabra, no comandos (T-1216); `$`, `` ` `` y `\` no
+        // con un separador del shell va citada: `'a(b|c)'` es una palabra, no comandos; `$`, `` ` `` y `\` no
         sumar(w.slice(i + 1, fin < 0 ? undefined : fin).map((x) => (/[|;&<>()]/.test(x) && !/[$`]/.test(x) ? citarParaElShell(x) : x)).join(' '));
       }
     }
@@ -1047,8 +1036,8 @@ const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|da
  * Los guiones de shell del disco que el comando corre: con un shell (también detrás de `env`, `time`, `nice`, `nohup`,
  * `command`, `exec` o `xargs`), `.` o `source`, como programa (`./g.sh`, con `#!` de un shell o `.sh`) o por la entrada.
  * Devuelve [{ archivo, texto, grande, argv }]: `grande` si pasa de `tope` (su texto, hasta `topeDuro`, sólo para buscar un
- * nombre; vacío más allá); `argv`, las palabras que le pasa, sin comillas. El hallado en otra carpeta posible (`env -C sub`,
- * T-1096) lleva delante un `cd` a ella. Los del árbol instalado no cuentan; los de un `-c` los lee `comandosAnidados`, y los
+ * nombre; vacío más allá); `argv`, las palabras que le pasa, sin comillas. El hallado en otra carpeta posible (`env -C sub`)
+ * lleva delante un `cd` a ella. Los del árbol instalado no cuentan; los de un `-c` los lee `comandosAnidados`, y los
  * escritos en el mismo comando, `guionesDeShellEscritos`.
  */
 function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, topeDuro = 64 * 1024 * 1024) {
@@ -1180,10 +1169,7 @@ function shellDelHeredoc(linea, indice) {
   }
   return null;
 }
-/**
- * Las palabras que un `<<<` le da a un `xargs`: la palabra leída como el shell (comillas pegadas, `$'…'`, una variable
- * asignada en el comando), partida por el separador del `xargs` (`-0`, `-d`) y también por los espacios.
- */
+
 /** Las entradas de un `<<<` a un `xargs`: una por cada forma de la palabra (ver `variantesDeVariables`). */
 function entradasPorCadena(cadena, crudas, asignados) {
   const vs = ['bash', 'texto'].map((l) => variantesDeVariables(palabrasConAnsi(cadena, l)[0] || '', asignados));
@@ -1279,14 +1265,13 @@ function comandosPorOtroPrograma(cmd, cwd) {
         const escritor = nombreDeComando(fuente[0]) || '';
         const escribe = /^(?:echo|printf|print)$/.test(escritor);
         // una variable asignada en el comando vale lo asignado (`f=h.md; echo $f | xargs rm` borra `h.md`); con varias
-        // asignaciones, cualquiera (A57): cada combinación es una entrada aparte (`entradasAlternativas`)
+        // asignaciones, cualquiera: cada combinación es una entrada aparte (`entradasAlternativas`)
         const asignados = asignacionesDe(texto);
         // Lo que llega de un programa (`ls specs`, `find`, `git ls-files`) o de un archivo no se ve. Se prueba con cada
         // carpeta de la fuente que existe en el disco (`git ls-files specs` da `specs/…`) y con sus comodines
         // (`ls -d specs/*`). El comodín suelto (cualquier archivo de donde corre) va cuando el marcador o el argumento del
         // cuerpo va pegado a otra ruta (`specs/{}`, `specs/"$0"`, `f=$0`: la entrada es un nombre suelto, como el de
-        // `ls specs`) o cuando la fuente no nombra ninguna carpeta. Si no, `grep -rl x src | xargs sed -i` (el reemplazo
-        // en bloque de `src/`) y todo `xargs rm` de otra carpeta frenaban por el comodín suelto en la raíz
+        // `ls specs`) o cuando la fuente no nombra ninguna carpeta. Las carpetas de la fuente
         // acotan sólo las palabras de la fuente: una carpeta nombrada en un filtro (`grep -v build`) no dice de dónde
         // salen los archivos
         const fuentes = fuente.slice(1);
@@ -1383,14 +1368,14 @@ function comandosPorOtroPrograma(cmd, cwd) {
         .replace(/"?\$\{?[@*]\}?"?/g, () => args.join(' '));
       for (const b of cuerpoConValores(conArgs, asignacionesDe(texto))) if (b !== cuerpo) out.push(b);
     }
-    // con un delimitador que no se lee (`'E F'`), lo que sigue (A245)
+    // con un delimitador que no se lee (`'E F'`), lo que sigue
     out.push(...require('./bash-gate-heredoc-shell.js').cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }));
   }
-  // los bucles que recorren lo que lista un `find` (A50)
+  // los bucles que recorren lo que lista un `find`
   out.push(...require('./bash-gate-folders.js').ordenesDeBucles(s, { palabras, alcanzadas: (w, recursivo) => alcanzadasPorFind(w, absoluta, { recursivo }),
     citar: citarParaElShell, ruta: (a) => { const rel = require('./path-resolver.js').relativeInside(cwd, a); return rel === null ? a : rel; } }));
   return [...new Set(out)];
 }
 
-module.exports = { cwdDelComando, carpetasDelComando, relativosDe, resolverCd, destinosBorrados, deshacenEnBloque, CD_INICIAL, CD_PERL, cdInicial, palabrasDelEditor, anidadosHasta, borradosProfundos, marcadoresTocados, aprobacionesTocadas, marcasDeTerminalTocadas, eleccionesDeModoTocadas, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada, zonaTocada, editaEnSitio, destinosDeGuionDeSed, palabrasDelSed, sedsLiterales, FOR_IN, movidosFueraDeMd, sinTextoDeHeredocs, sinCuerposDeTexto, PALABRA_CON_ANSI, CADENA_A_LA_ENTRADA, palabrasConAnsi, cuerpoDelShell, comandosAnidados, asignacionesDe, destinosDeCopia, guionesDeShellEscritos, guionesDeShellEnDisco, tuberiasDelRenglon, heredocVaAUnShell, entradaPorCadena, entradasPorCadena, comandosPorOtroPrograma };
+module.exports = { cwdDelComando, carpetasDelComando, relativosDe, resolverCd, destinosBorrados, deshacenEnBloque, cdInicial, palabrasDelEditor, anidadosHasta, marcadoresTocados, aprobacionesTocadas, marcasDeTerminalTocadas, eleccionesDeModoTocadas, zonaTocada, editaEnSitio, destinosDeGuionDeSed, sedsLiterales, FOR_IN, movidosFueraDeMd, sinCuerposDeTexto, comandosAnidados, destinosDeCopia, guionesDeShellEscritos, guionesDeShellEnDisco, tuberiasDelRenglon, heredocVaAUnShell, comandosPorOtroPrograma };
 require('./bash-gate-once.js').porLectura(module.exports);
