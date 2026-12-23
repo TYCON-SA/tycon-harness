@@ -104,7 +104,7 @@ function semana() {
   return { a, ops, enSemana: a.shas.slice(1), vieja: a.shas[0] };
 }
 /** Un commit directo en main, con su autor y su asunto (los guardados de los nocturnos entran así). Devuelve el sha. */
-function directo(dir, date, author, subject, files = { [`n-${date}.txt`]: 'x\n' }) {
+function directo(dir, date, author, subject, files = { [`n-${date.replace(/:/g, '')}.txt`]: 'x\n' }) {
   for (const [rel, body] of Object.entries(files)) write(dir, rel, body);
   git(dir, ['add', '-A']);
   git(dir, ['commit', '--quiet', '-m', subject], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: author, GIT_COMMITTER_NAME: author });
