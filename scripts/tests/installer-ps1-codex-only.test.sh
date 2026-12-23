@@ -28,17 +28,11 @@ FAILURES=0; TOTAL=0
 ok() { TOTAL=$((TOTAL+1)); echo "✅ installer-ps1-codex-only: $1"; }
 no() { TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ installer-ps1-codex-only: $1"; }
 . "$ROOT/scripts/tests/lib/native-path.sh"
-# Lo que Windows necesita aunque el ambiente vaya vacío: sin PATHEXT, PowerShell no encuentra `node` (es node.exe), y sin
-# TEMP usa la carpeta de la persona. Los nombres se buscan sin mirar mayúsculas: el bash de Git cambia algunos. En Mac y
-# Linux, nada.
-WIN_ENV=()
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
-  while IFS= read -r v; do WIN_ENV+=("$v"); done < <(env | grep -iE '^(SystemRoot|SystemDrive|windir|ComSpec|PATHEXT)=')
-  WIN_ENV+=("TEMP=$T/tmp" "TMP=$T/tmp") ;;
-esac
+. "$ROOT/scripts/tests/lib/windows-env.sh"
+windows_env "$T/tmp"
 # Windows no lanza un guion sin extensión: cada programa de mentira lleva su .exe al lado (lib/fake-tool.js). En Mac y
 # Linux no hace nada.
-exes() { node "$ROOT/scripts/tests/lib/fake-tool.js" shim "$@" || { echo "❌ installer-ps1-codex-only: no pude armar los programas de mentira"; exit 1; }; }
+exes() { windows_exes "$@" || { echo "❌ installer-ps1-codex-only: no pude armar los programas de mentira"; exit 1; }; }
 sqlite_exe() { # <carpeta> <versión>: un sqlite3.exe de mentira que arranca (en Mac y Linux, un guion con ese nombre)
   mkdir -p "$1"
   case "$(uname -s)" in

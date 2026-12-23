@@ -580,7 +580,8 @@ try:
             _peek = fh.read()
     except OSError:
         _peek = ""
-    if PACK_BLOCK_RE.search(_peek) or glob.glob(os.path.join(os.path.dirname(os.path.abspath(blocks_dir)), "packs", "*", "claude-md-blocks", "*.md")):
+    pack_files = glob.glob(os.path.join(os.path.dirname(os.path.abspath(blocks_dir)), "packs", "*", "claude-md-blocks", "*.md"))
+    if PACK_BLOCK_RE.search(_peek) or pack_files:
         packs_data, packs_why = ask_pack_blocks()
         if packs_data:
             entries += [(b["name"], b["file"], False) for b in packs_data["blocks"]
@@ -601,6 +602,14 @@ try:
     changed = []
     removed = {}   # bloque → por qué se quita (la integración apagada, o el perfil que no lo trae)
     unknown = []   # avisos: bloques cuya integración o perfil no se pudo saber
+    # el árbol trae un bloque de paquete que el CLAUDE.md todavía no tiene y el lector no contestó: sus reglas pueden faltar,
+    # y se dice (una organización que no activa paquetes contesta, y calla; un árbol sin bloques de paquete no tiene nada que
+    # pueda faltar; uno ya escrito lo dice su propia línea, «queda donde está»). El .ps1 dice la misma línea.
+    pack_missing = [n for n in ("packs/%s/%s" % (os.path.basename(os.path.dirname(os.path.dirname(p))), os.path.splitext(os.path.basename(p))[0])
+                                for p in pack_files) if n not in set(PACK_BLOCK_RE.findall(content))]
+    if packs_data is None and pack_missing:
+        unknown.append("⚠ tycon: bloques de paquete de CLAUDE.md: no pude saber qué paquetes activa la organización (%s): "
+                       "sus reglas pueden faltar" % packs_why)
 
     final = {}     # bloque → su texto entero entre marcadores, como debería quedar (para el reporte del aplicador)
     for name, path, is_variant in entries:

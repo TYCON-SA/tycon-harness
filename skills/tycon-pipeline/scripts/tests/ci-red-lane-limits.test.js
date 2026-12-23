@@ -29,7 +29,9 @@ const git = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@exampl
   { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA } });
 function tmp(t, p) {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
-  t.after(() => { try { fs.chmodSync(d, 0o755); } catch (_) { /* ya no está */ } fs.rmSync(d, { recursive: true, force: true }); });
+  // `adhoc clear` deja de fondo la espera de la CI, que nace parada en el repo y lee su remoto. En Windows no se borra una
+  // carpeta con un proceso adentro (EPERM): se reintenta hasta que la espera termina, unos segundos
+  t.after(() => { try { fs.chmodSync(d, 0o755); } catch (_) { /* ya no está */ } fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return d;
 }
 function escribir(dir, rel, txt = 'x\n') {
