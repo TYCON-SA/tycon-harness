@@ -1,407 +1,165 @@
 'use strict';
-/**
- * applier-batch.test.js — la tanda del aplicador: varios pasos de Node en un solo proceso, cada uno con la misma
- * respuesta que su llamada suelta (T1-T3).
- *
- * POR QUÉ. El aplicador de Windows (`install-tycon-hooks.ps1`) corre en cada arranque de sesión y lanza
- * ~16 procesos de Node; en Windows cada uno cuesta ~50-100 ms sólo en lanzarse desde PowerShell. La tanda
- * (`scripts/setup/applier-batch.js`) corre varios de esos pasos en un solo proceso. Lo que no puede pasar: que un paso
- * conteste distinto que su llamada suelta. Si contesta distinto, el aplicador hace otra cosa.
- *
- * Cómo mide:
- *   · T1: cada paso de la lista cerrada, en una HOME de juguete con cada estado que el aplicador conoce, corrido suelto
- *     (`node <guion> <args>`) y en la tanda, sobre dos copias iguales de la HOME: mismo código, misma salida, misma
- *     salida de error (con la HOME escrita como <HOME>), y lo que dejan en el disco, igual. También todos juntos, en el
- *     orden en que los corre el aplicador.
- *   · T2: la mecánica, en el mismo proceso con una lista de pasos de prueba: un paso que tira y uno que llama a
- *     `process.exit(3)` cuentan como un Node caído, el siguiente corre, y las variables puestas para un paso vuelven.
- *   · T3: un paso fuera de la lista: la tanda sale 2 y no corre ninguno (ni escribe su resultado).
- *
- * Correr: node --test scripts/tests/applier-batch.test.js
- */
-
+// SÓLO PARA MEDIR, en una rama sin pedido: cuánto espera una sesión al abrir con los avisos de a uno y con el arranque
+// único. Dos casas nuevas con el instalador de verdad, en la misma máquina, y N arranques intercalados de cada una.
+// Tiempo de reloj hasta que termina el último gancho, y procesos que se abrieron (el registro de Windows, evento 4688).
+// stable-data: mide cuánto tarda; el reloj es lo medido y no se compara con nada guardado
+// reloj: mide cuánto tarda, y sólo lo informa: ningún tiempo pone la prueba en rojo
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const BATCH = path.join(ROOT, 'scripts', 'setup', 'applier-batch.js');
-const SCRIPTS = {
-  'skills-dir': path.join(ROOT, 'scripts', 'lib', 'skills-dir.js'),
-  'tycon-config': path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'),
-  'legacy-names': path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'),
-  'apply-hooks': path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'),
-  // los enlaces y el paso de terceros
-  'canonical-path': path.join(ROOT, 'scripts', 'lib', 'canonical-path.js'),
-  'install-third-party': path.join(ROOT, 'scripts', 'publishing', 'install-third-party.js'),
-  // la mudanza del historial viejo de los hooks
-  'loose-logs': path.join(ROOT, 'scripts', 'lib', 'loose-logs.js'),
-};
+const ROOT = process.env.MEASURE_ROOT || path.resolve(__dirname, '..', '..');
+const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
+const WIN = process.platform === 'win32';
+const N = Number(process.env.MEASURE_ROUNDS || 5);
+const T0 = Date.now();
+const LAST_ROUND_MS = 11.5 * 60000;   // el corredor corta la suite a los 15 min: después de esto no empieza otra vuelta
+const SETTLE_MS = 5000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+const sec = (ms) => (ms / 1000).toFixed(1);
 
-const labs = [];
-test.after(() => { for (const d of labs) fs.rmSync(d, { recursive: true, force: true }); });
+const bash = WIN ? require(path.join(ROOT, 'scripts', 'lib', 'git-bash.js')).findGitBash({}).path : '/bin/bash';
 
-/** Una carpeta de laboratorio nueva (con la ruta real: en macOS /tmp es un enlace). */
-function lab(name) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `applier-batch-${name}-`)));
-  labs.push(d);
-  return d;
+async function startServer(work, bare) {
+  const url = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'public-remotes.json'), 'utf8')).remotes[0];
+  const [, org, name] = /^https:\/\/[^/]+\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
+  const dir = path.join(work, 'server');
+  fs.mkdirSync(dir, { recursive: true });
+  const control = path.join(dir, 'control.json');
+  const ports = path.join(dir, 'ports.txt');
+  fs.writeFileSync(control, '{ "auth": "none" }\n');
+  const out = fs.openSync(path.join(dir, 'server.out'), 'a');
+  const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'tests', 'fixtures', 'toy-release-server.js'), '--repo', bare, '--org', org, '--name', name,
+    '--control', control, '--log', path.join(dir, 'requests.log'), '--port-file', ports], { stdio: ['ignore', out, out], windowsHide: true });
+  fs.closeSync(out);
+  for (let i = 0; i < 200 && !fs.existsSync(ports); i++) await sleep(100);
+  assert.ok(fs.existsSync(ports), 'el servidor de juguete no arrancó');
+  const p = Object.fromEntries(fs.readFileSync(ports, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  return { stop: () => child.kill(), env: { TYCON_RELEASE_API: p.API, TYCON_RELEASE_GIT: p.GIT, TYCON_RELEASE_RAW: p.RAW, TYCON_RELEASE_ARCHIVE: p.CODELOAD } };
 }
 
-/** Una HOME de juguete armada por `setup(home)`, en dos copias iguales: una para la llamada suelta, otra para la tanda. */
-function twoHomes(name, setup) {
-  const base = lab(name);
-  const a = path.join(base, 'a');
-  const b = path.join(base, 'b');
-  for (const h of [a, b]) { fs.mkdirSync(path.join(h, '.claude'), { recursive: true }); setup(h); }
-  return [a, b];
-}
-
-/** El ambiente de una corrida: sólo lo necesario, con la HOME de juguete (nada del ambiente de quien corre la prueba). */
-function envFor(home, extra = {}) {
-  return Object.assign({ PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: os.tmpdir(), LANG: process.env.LANG || 'en_US.UTF-8' }, extra);
-}
-
-/** La llamada suelta: `node <guion> <args>`, con el ambiente del paso aplicado. */
-function separate(step, home) {
-  const env = envFor(home);
-  for (const [k, v] of Object.entries(step.env || {})) { if (v === null) delete env[k]; else env[k] = v; }
-  const r = spawnSync(process.execPath, [SCRIPTS[step.script], ...step.args.map((x) => x.split('<HOME>').join(home))], { cwd: home, env, encoding: 'utf8' });
-  return { rc: r.status, stdout: r.stdout, stderr: r.stderr };
-}
-
-/** La tanda: un plan con los pasos, su resultado leído del archivo `--out`. */
-function batch(steps, home, { extraArgs = [] } = {}) {
-  const dir = lab('plan');
-  const plan = path.join(dir, 'plan.json');
-  const out = path.join(dir, 'out.json');
-  fs.writeFileSync(plan, JSON.stringify({ steps: steps.map((s, i) => ({ id: s.id || `p${i}`, script: s.script, args: s.args.map((x) => x.split('<HOME>').join(home)), env: s.env || {} })) }));
-  const r = spawnSync(process.execPath, [BATCH, '--plan', plan, '--out', out, ...extraArgs], { cwd: home, env: envFor(home), encoding: 'utf8' });
-  let res = null;
-  try { res = JSON.parse(fs.readFileSync(out, 'utf8')); } catch (_) { res = null; }
-  return { rc: r.status, stdout: r.stdout, stderr: r.stderr, res, outExists: fs.existsSync(out) };
-}
-
-/** Lo que cambia sólo por la carpeta: la HOME escrita como <HOME>, y el sello de hora de un respaldo. */
-function norm(s, home) {
-  // la HOME también dentro de un JSON: en Windows ahí va con cada `\` duplicada
-  const enJson = JSON.stringify(home).slice(1, -1);
-  return String(s == null ? '' : s).split(home).join('<HOME>').split(enJson).join('<HOME>').replace(/(\.bak[.-][A-Za-z-]*)\d[\dT:.Z-]*/g, '$1<SELLO>');
-}
-
-/** La lista del arranque único dice cuándo se escribió, y cada llamada tiene su hora: se tapa sólo ese valor. */
-const withoutListTime = (name, text) => (/^startup-notices\.[a-z]+\.json$/.test(name)
-  ? text.replace(/("written_at": ")\d{4}-\d\d-\d\dT[\d:.]+Z(")/, '$1<HORA>$2') : text);
-
-/** Lo que quedó en la HOME: cada archivo con su contenido normalizado (los respaldos, por su nombre). */
-function snapshot(home) {
-  const out = {};
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
-      const p = path.join(d, e.name);
-      const rel = norm(path.relative(home, p), home);
-      if (e.isSymbolicLink()) out[rel] = `(enlace) → ${norm(fs.readlinkSync(p), home)}`;   // los enlaces del lugar: a dónde apuntan
-      else if (e.isDirectory()) walk(p);
-      else out[rel] = /\.bak/.test(e.name) ? '(respaldo)' : withoutListTime(e.name, norm(fs.readFileSync(p, 'utf8'), home));
-    }
-  };
-  walk(home);
-  return out;
-}
-
-function assertSame(step, a, b, label) {
-  const s = separate(step, a);
-  const t = batch([step], b);
-  assert.strictEqual(t.rc, 0, `${label}: la tanda salió ${t.rc}: ${t.stderr}`);
-  const got = t.res && t.res.steps && t.res.steps[step.id || 'p0'];
-  assert.ok(got, `${label}: la tanda no trajo el resultado del paso`);
-  assert.strictEqual(got.rc, s.rc, `${label}: código (suelto ${s.rc}, tanda ${got.rc}) — tanda dijo: ${got.stderr}`);
-  assert.strictEqual(norm(got.stdout, b), norm(s.stdout, a), `${label}: salida distinta`);
-  assert.strictEqual(norm(got.stderr, b), norm(s.stderr, a), `${label}: salida de error distinta`);
-  assert.deepStrictEqual(snapshot(b), snapshot(a), `${label}: lo que quedó en la HOME es distinto`);
-  return { s, got };
-}
-
-// ── los estados ─────────────────────────────────────────────────────────────────────────────────────────────────
-const sane = () => {};
-const brokenConfig = (h) => fs.writeFileSync(path.join(h, '.claude', 'tycon.json'), '{ esto no es JSON');
-const minimalProfile = (h) => fs.writeFileSync(path.join(h, '.claude', 'tycon.json'), JSON.stringify({ install: { profile: 'minimal' } }));
-const installedSkills = (h) => { fs.mkdirSync(path.join(h, '.claude', 'agent-skills', 'skills', 'tycon-pipeline'), { recursive: true }); };
-const emptySettings = (h) => fs.writeFileSync(path.join(h, '.claude', 'settings.json'), '{\n  "hooks": {}\n}\n');
-const brokenSettings = (h) => fs.writeFileSync(path.join(h, '.claude', 'settings.json'), '{ "hooks": ');
-const brokenMap = (h) => fs.writeFileSync(path.join(h, 'renames.json'), '{ roto');
-
-const SKILLS = path.join(ROOT, 'skills');
-const applyStep = { script: 'apply-hooks', args: ['--settings', '<HOME>/.claude/settings.json', '--hooks-dir', path.join(ROOT, 'scripts', 'hooks'), '--skills', SKILLS, '--platform', 'windows', '--json-out', '<HOME>/apply.json'] };
-const legacyStep = { script: 'legacy-names', args: ['--migrate-machine', '--guides', ROOT, '--skills', ROOT] };
-
-test('T1 Batch_SameAsSeparateCall — cada paso de la lista, en cada estado, igual que su llamada suelta', () => {
-  const cases = [
-    ['skills-dir --skills, instaladas', installedSkills, { script: 'skills-dir', args: ['--skills', '--installed'], env: { TYCON_SKILLS_DIR: '' } }],
-    ['skills-dir --source, instaladas', installedSkills, { script: 'skills-dir', args: ['--source', '--installed'], env: { TYCON_SKILLS_DIR: '' } }],
-    ['skills-dir --skills, sin instalar (el propio clon)', sane, { script: 'skills-dir', args: ['--skills', '--installed'], env: { TYCON_SKILLS_DIR: '' } }],
-    ['skills-dir --skills, la carpeta no existe', sane, { script: 'skills-dir', args: ['--skills', '--installed'], env: { TYCON_SKILLS_DIR: '<HOME>/no-existe' } }],
-    ['skills-dir sin qué pedir (uso)', sane, { script: 'skills-dir', args: [] }],
-    ['tycon-config integrations --json, sana', sane, { script: 'tycon-config', args: ['integrations', '--json'] }],
-    ['tycon-config integrations --json, rota', brokenConfig, { script: 'tycon-config', args: ['integrations', '--json'] }],
-    ['tycon-config get install.profile, sin valor', sane, { script: 'tycon-config', args: ['get', 'install.profile'] }],
-    ['tycon-config get install.profile, minimal', minimalProfile, { script: 'tycon-config', args: ['get', 'install.profile'] }],
-    ['tycon-config get install.profile, rota', brokenConfig, { script: 'tycon-config', args: ['get', 'install.profile'] }],
-    ['tycon-config get de una clave mal escrita (uso)', sane, { script: 'tycon-config', args: ['get', 'NoEsClave'] }],
-    ['legacy-names --migrate-machine, sin mapa', emptySettings, legacyStep],
-    ['legacy-names --migrate-machine, mapa ilegible', (h) => { emptySettings(h); brokenMap(h); }, { script: 'legacy-names', args: [...legacyStep.args, '--map', '<HOME>/renames.json'] }],
-    ['legacy-names, opción desconocida', sane, { script: 'legacy-names', args: ['--does-not-exist'] }],
-    ['apply-hooks, settings.json vacío', emptySettings, applyStep],
-    ['apply-hooks, settings.json vacío y configuración rota', (h) => { emptySettings(h); brokenConfig(h); }, applyStep],
-    ['apply-hooks, perfil minimal', (h) => { emptySettings(h); minimalProfile(h); }, applyStep],
-    ['apply-hooks, settings.json roto', brokenSettings, applyStep],
-    ['apply-hooks, -Check', emptySettings, { script: 'apply-hooks', args: [...applyStep.args, '--check'] }],
-    ['loose-logs --move-old, casa propia con historial viejo', (h) => { fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true }); fs.writeFileSync(path.join(h, '.claude', 'safety-guard.log'), 'una línea\n'); }, { script: 'loose-logs', args: ['--move-old'] }],
-    ['loose-logs --move-old, máquina de siempre (no hace nada)', sane, { script: 'loose-logs', args: ['--move-old'] }],
-  ];
-  for (const [label, setup, step] of cases) {
-    const [a, b] = twoHomes('t1', setup);
-    assertSame(step, a, b, label);
+function homeEnv(home, extra) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TYCON_|CLAUDE_|CLAUDECODE|CODEX_|NODE_TEST_CONTEXT|NODE_V8_COVERAGE)/i.test(k)));
+  Object.assign(env, { TYCON_TEMP_SWEEP: '0', TYCON_WORKTREE_SWEEP: '0', TYCON_PRODUCTION_AUTOINSTALL: '0', TYCON_UPDATE: '0', TYCON_OFFICE_LINK: '0', TYCON_TEAM_REFRESH: '0',
+    TYCON_NO_NIGHTLY_EXAM: '1', TYCON_BENCH_DAILY: '0', TYCON_NO_GUI_ENV: '1', LAUNCHCTL_BIN: '/usr/bin/true', TYCON_EXAM_LAUNCHAGENTS: path.join(home, 'LaunchAgents'), TYCON_CODEX: '0',
+    TYCON_PROFILE: '0', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, extra, { HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, '.tycon'), CODEX_HOME: path.join(home, '.codex') });
+  if (WIN) {
+    env.HOMEDRIVE = path.parse(home).root.replace(/\\$/, '');
+    env.HOMEPATH = home.slice(env.HOMEDRIVE.length);
+    env.APPDATA = path.join(home, 'AppData', 'Roaming');
+    env.LOCALAPPDATA = path.join(home, 'AppData', 'Local');
+    for (const d of [env.APPDATA, env.LOCALAPPDATA]) fs.mkdirSync(d, { recursive: true });
   }
-});
+  return env;
+}
 
-test('T1d Batch_LinkAndThirdPartySteps_SameAsSeparateCall — los enlaces y el paso de terceros (tanda B), en cada estado', () => {
-  const PLACE = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'place.js'));
-  const placeIn = (h) => path.join(h, '.claude', PLACE.PLACE_NAME);
-  const placed = (h) => { fs.symlinkSync(ROOT, placeIn(h), 'dir'); };
-  const dangling = (h) => { fs.symlinkSync(path.join(h, 'no-esta'), placeIn(h), 'dir'); };
-  const otherClone = (h) => { fs.mkdirSync(path.join(h, 'otro-clon', 'scripts'), { recursive: true }); fs.symlinkSync(path.join(h, 'otro-clon'), placeIn(h), 'dir'); };
-  const repoLinked = (h) => { fs.symlinkSync(ROOT, path.join(h, '.claude', 'agent-skills'), 'dir'); };
-  const off = { TYCON_THIRD_PARTY: '0' };
-  const cases = [
-    ['el lugar del arnés, por estrenar', sane, { script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT] }],
-    ['el lugar del arnés, ya puesto', placed, { script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT] }],
-    ['el lugar del arnés, colgado', dangling, { script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT] }],
-    ['el lugar del arnés, con -Check', sane, { script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT, '--check'] }],
-    ['el lugar del arnés, con un -Link que no se puede cumplir (sale 2)', sane, { script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT, '--link', '<HOME>/no-esta'] }],
-    ['el enlace de agent-skills, por estrenar', placed, { script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'agent-skills'] }],
-    ['el enlace de agent-skills, con -Check', placed, { script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'agent-skills', '--check'] }],
-    ['los enlaces de agents y skills, por estrenar', (h) => { placed(h); repoLinked(h); }, { script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'entries'] }],
-    ['el enlace de agent-skills, ya puesto', (h) => { placed(h); repoLinked(h); }, { script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'agent-skills'] }],
-    ['terceros prendido sobre un clon de juguete', (h) => { placed(h); fs.mkdirSync(path.join(h, 'juguete', 'skills'), { recursive: true }); }, { script: 'install-third-party', args: ['--repo', '<HOME>/juguete'] }],
-    ['--only mal escrito (uso)', sane, { script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'otra-cosa'] }],
-    ['el aviso, sin el lugar', sane, { script: 'canonical-path', args: [] }],
-    ['el aviso, con el lugar en otro clon', otherClone, { script: 'canonical-path', args: [] }],
-    ['las piezas del lugar', placed, { script: 'canonical-path', args: ['--place-pieces', '--home', '<HOME>'] }],
-    ['terceros apagado', (h) => { placed(h); repoLinked(h); }, { script: 'install-third-party', args: ['--repo', ROOT], env: off }],
-    ['terceros, revisión sin red (-Check)', (h) => { placed(h); repoLinked(h); }, { script: 'install-third-party', args: ['--repo', ROOT, '--check'] }],
-    ['terceros, opción desconocida', sane, { script: 'install-third-party', args: ['--no-such-option'] }],
-  ];
-  for (const [label, setup, step] of cases) {
-    const [a, b] = twoHomes('t1d', setup);
-    assertSame(step, a, b, label);
-  }
-});
+/** Un programa con su salida a un archivo (lo que deje de fondo no retiene la espera): `{ code, ms, out }`. */
+function exec(cmd, args, { env, cwd, log, capMs }) {
+  return new Promise((resolve) => {
+    const t = Date.now();
+    const fd = fs.openSync(log, 'w');
+    const c = spawn(cmd, args, { cwd, env, stdio: ['ignore', fd, fd], windowsHide: true });
+    fs.closeSync(fd);
+    const k = setTimeout(() => c.kill(), capMs);
+    const end = (code) => { clearTimeout(k); resolve({ code, ms: Date.now() - t, out: fs.readFileSync(log, 'utf8') }); };
+    c.on('error', (e) => { fs.appendFileSync(log, e.message); end(null); });
+    c.on('exit', end);
+  });
+}
 
-test('T1b Batch_SameAsSeparateCall_InApplierOrder — la lectura y la aplicación, juntas, como las corre el aplicador', () => {
-  const read = [
-    { id: 'place', script: 'canonical-path', args: ['--ensure-link', '--clone', ROOT] },
-    { id: 'links', script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'agent-skills'] },
-    { id: 'notice', script: 'canonical-path', args: [] },
-    { id: 'skills', script: 'skills-dir', args: ['--skills', '--installed'], env: { TYCON_SKILLS_DIR: '' } },
-    { id: 'source', script: 'skills-dir', args: ['--source', '--installed'], env: { TYCON_SKILLS_DIR: '' } },
-    { id: 'integrations', script: 'tycon-config', args: ['integrations', '--json'] },
-    { id: 'profile', script: 'tycon-config', args: ['get', 'install.profile'] },
-    { id: 'pieces', script: 'canonical-path', args: ['--place-pieces', '--home', '<HOME>'] },
-  ];
-  const apply = [
-    { id: 'third', script: 'install-third-party', args: ['--repo', ROOT, '--check'] },
-    { id: 'entries', script: 'canonical-path', args: ['--ensure-repo-links', '--clone', ROOT, '--only', 'entries'] },
-    Object.assign({ id: 'legacy' }, legacyStep), Object.assign({ id: 'apply' }, applyStep),
-  ];
-  for (const [label, setup] of [['sana', (h) => { installedSkills(h); emptySettings(h); }], ['configuración rota', (h) => { installedSkills(h); emptySettings(h); brokenConfig(h); }]]) {
-    const [a, b] = twoHomes('t1b', setup);
-    for (const plan of [read, apply]) {
-      const want = plan.map((s) => separate(s, a));
-      const t = batch(plan, b);
-      assert.strictEqual(t.rc, 0, `${label}: la tanda salió ${t.rc}: ${t.stderr}`);
-      plan.forEach((s, i) => {
-        const got = t.res.steps[s.id];
-        assert.strictEqual(got.rc, want[i].rc, `${label} · ${s.id}: código`);
-        assert.strictEqual(norm(got.stdout, b), norm(want[i].stdout, a), `${label} · ${s.id}: salida`);
-        assert.strictEqual(norm(got.stderr, b), norm(want[i].stderr, a), `${label} · ${s.id}: salida de error`);
-      });
-    }
-    assert.deepStrictEqual(snapshot(b), snapshot(a), `${label}: lo que quedó en la HOME es distinto`);
-  }
-});
+/** Un gancho, como lo lanza Claude Code: el bash de Git con `-c` y el evento por la entrada. */
+function fire(command, { env, cwd, payload }) {
+  return new Promise((resolve) => {
+    const t = Date.now();
+    let out = '';
+    const c = spawn(bash, ['-c', command], { cwd, env, windowsHide: true });
+    const k = setTimeout(() => c.kill(), 90000);
+    c.stdout.on('data', (b) => { out += b; }); c.stderr.on('data', () => {});
+    c.on('error', () => { clearTimeout(k); resolve({ ms: Date.now() - t, code: null, out }); });
+    // un momento para que llegue lo escrito; el tiempo es el de la salida
+    c.on('exit', (code) => { clearTimeout(k); const ms = Date.now() - t; setTimeout(() => { c.stdout.destroy(); c.stderr.destroy(); resolve({ ms, code, out }); }, 200); });
+    c.stdin.on('error', () => {});
+    c.stdin.end(JSON.stringify(payload));
+  });
+}
+const pwsh = (script) => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 1 << 28 });
 
-test('T1c Batch_ChunksKeepOrderAcrossChannels — cada trozo con su canal, en el orden en que se escribió', () => {
-  const [, b] = twoHomes('t1c', brokenConfig);
-  const t = batch([{ id: 'x', script: 'tycon-config', args: ['integrations', '--json'] }, { id: 'y', script: 'skills-dir', args: [] }], b);
-  for (const id of ['x', 'y']) {
-    const got = t.res.steps[id];
-    assert.ok(Array.isArray(got.chunks) && got.chunks.length > 0, `${id}: sin trozos`);
-    assert.ok(got.chunks.every((c) => typeof c === 'string' && /^[oe]/.test(c)), `${id}: cada trozo es un texto con su canal en la primera letra`);
-    assert.strictEqual(got.chunks.filter((c) => c[0] === 'o').map((c) => c.slice(1)).join(''), got.stdout, `${id}: la salida no es la suma de sus trozos`);
-    assert.strictEqual(got.chunks.filter((c) => c[0] === 'e').map((c) => c.slice(1)).join(''), got.stderr, `${id}: la salida de error no es la suma de sus trozos`);
-  }
-});
+/** Los procesos abiertos desde `since`: `[{ at, pid, parent, name }]`, o null si Windows no los dio. */
+let why = '';
+function processLog(since) {
+  const r = pwsh(`$ErrorActionPreference='Stop'; Get-WinEvent -FilterHashtable @{LogName='Security';Id=4688;StartTime=[DateTimeOffset]::FromUnixTimeMilliseconds(${since}).LocalDateTime} | ForEach-Object { $x=([xml]$_.ToXml()).Event.EventData.Data; $h=@{}; foreach($d in $x){$h[$d.Name]=$d.'#text'}; '{0}|{1}|{2}|{3}' -f ([DateTimeOffset]$_.TimeCreated).ToUnixTimeMilliseconds(),$h['NewProcessId'],$h['ProcessId'],$h['NewProcessName'] }`);
+  if (r.status !== 0) { why = String(r.stderr || r.error || r.signal).replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').slice(0, 150); return null; }
+  return r.stdout.split(/\r?\n/).filter(Boolean).reverse().map((l) => { const [at, pid, parent, name] = l.split('|'); return { at: Number(at), pid: Number(pid), parent: Number(parent), name: path.win32.basename(name || '').toLowerCase() }; }).sort((a, b) => a.at - b.at);
+}
+/** De esos, los que bajan de este proceso entre `from` y `to`. */
+function descendants(log, from, to) {
+  const mine = new Set([process.pid]);
+  return log.filter((e) => e.at >= from - 50 && e.at <= to && mine.has(e.parent) && mine.add(e.pid));
+}
 
-test('T2 Batch_StepThrows_OthersRunEnvRestored — tirar y process.exit cuentan como un Node caído; el resto corre', () => {
-  const { runPlan } = require(BATCH);
-  const before = process.env.TYCON_SKILLS_DIR;
-  process.env.TYCON_SKILLS_DIR = 'valor-de-antes';
-  const exitCodeBefore = process.exitCode;
-  const seen = [];
-  const registry = {
-    throws: () => () => { process.stdout.write('antes de tirar\n'); throw new Error('se cayó a propósito'); },
-    exits: () => () => { process.stderr.write('saliendo\n'); process.exit(3); },
-    exitsZero: () => () => { process.exitCode = 5; process.exit(); },
-    sane: () => (argv) => { seen.push(process.env.TYCON_SKILLS_DIR); process.stdout.write(`sano ${argv.join(' ')}\n`); return 0; },
-  };
-  let res;
+test('Medicion_AbrirUnaSesion_DeAUnoContraElUnico', async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'm-'));
+  W.logsIn(path.join(work, 'logs'));
+  const head = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  const server = await startServer(work, W.makeBare(work, { head }));
   try {
-    res = runPlan({ steps: [
-      { id: 'a', script: 'throws', args: [], env: { TYCON_SKILLS_DIR: '' } },
-      { id: 'b', script: 'exits', args: [], env: { TYCON_SKILLS_DIR: null } },
-      { id: 'c', script: 'exitsZero', args: [] },
-      { id: 'd', script: 'sane', args: ['uno', 'dos'] },
-    ] }, registry);
-  } finally {
-    var after = process.env.TYCON_SKILLS_DIR;
-    var exitCodeAfter = process.exitCode;
-    if (before === undefined) delete process.env.TYCON_SKILLS_DIR; else process.env.TYCON_SKILLS_DIR = before;
-    process.exitCode = exitCodeBefore;
-  }
-  assert.strictEqual(res.steps.a.rc, 1, 'el que tira sale 1');
-  assert.match(res.steps.a.stderr, /se cayó a propósito/, 'el que tira deja su mensaje por la salida de error');
-  assert.strictEqual(res.steps.a.stdout, 'antes de tirar\n', 'lo que escribió antes de tirar queda');
-  assert.strictEqual(res.steps.b.rc, 3, 'process.exit(3) sale 3');
-  assert.strictEqual(res.steps.b.stderr, 'saliendo\n');
-  assert.strictEqual(res.steps.c.rc, 5, 'process.exit() sin código sale con el process.exitCode que dejó el paso');
-  assert.strictEqual(res.steps.d.rc, 0, 'el sano corre después de los caídos');
-  assert.strictEqual(res.steps.d.stdout, 'sano uno dos\n');
-  assert.deepStrictEqual(seen, ['valor-de-antes'], 'el sano ve la variable como estaba: las de los pasos anteriores volvieron');
-  assert.strictEqual(after, 'valor-de-antes', 'la variable vuelve a su valor al terminar');
-  assert.strictEqual(exitCodeAfter, exitCodeBefore, 'el process.exitCode de un paso no se queda en la tanda');
-});
-
-test('T3 Batch_UnknownStep_Refused — un paso fuera de la lista: sale 2 y no corre ninguno', () => {
-  const [, b] = twoHomes('t3', sane);
-  const t = batch([applyStep, { script: 'no-esta-en-la-lista', args: [] }], b);
-  assert.strictEqual(t.rc, 2, `salió ${t.rc}`);
-  assert.match(t.stderr, /no-esta-en-la-lista/, 'nombra el paso');
-  assert.strictEqual(t.outExists, false, 'no escribe el resultado');
-  assert.strictEqual(fs.existsSync(path.join(b, '.claude', 'settings.json')), false, 'no corrió el paso que sí está en la lista');
-  const noPlan = spawnSync(process.execPath, [BATCH, '--out', path.join(b, 'x.json')], { env: envFor(b), encoding: 'utf8' });
-  assert.strictEqual(noPlan.status, 2, 'sin --plan, sale 2');
-});
-
-test('T2b Batch_OddReturns_CountAsFailure — un código que no es entero o una promesa no se leen como éxito; la escritura con Buffer y con callback se atrapa', () => {
-  const { captured } = require(BATCH);
-  const odd = captured(() => { process.exit('x'); });
-  assert.strictEqual(odd.rc, 1, 'process.exit con un código que no es entero sale 1');
-  const prom = captured(() => Promise.resolve(0));
-  assert.strictEqual(prom.rc, 1, 'un paso que devuelve una promesa sale 1');
-  assert.match(prom.stderr, /promesa/, 'y lo dice por la salida de error');
-  let called = 0;
-  const buf = captured(() => { process.stdout.write(Buffer.from('con buffer\n')); process.stderr.write('con callback\n', () => { called++; }); process.stdout.write('con encoding\n', 'utf8', () => { called++; }); return 0; });
-  assert.strictEqual(buf.stdout, 'con buffer\ncon encoding\n');
-  assert.strictEqual(buf.stderr, 'con callback\n');
-  assert.strictEqual(called, 2, 'los callbacks de write se llaman');
-});
-
-test('T3b Batch_BadPlan_RefusedBeforeRunning — un plan mal armado no corre ningún paso', () => {
-  const { runPlan } = require(BATCH);
-  let ran = 0;
-  const registry = { sane: () => () => { ran++; return 0; } };
-  const bad = [
-    ['sin steps', {}],
-    ['un paso sin id', { steps: [{ script: 'sane', args: [] }] }],
-    ['un id vacío', { steps: [{ id: '', script: 'sane', args: [] }] }],
-    ['un id repetido', { steps: [{ id: 'a', script: 'sane', args: [] }, { id: 'a', script: 'sane', args: [] }] }],
-    ['argumentos que no son textos', { steps: [{ id: 'a', script: 'sane', args: [1] }] }],
-    ['argumentos que no son lista', { steps: [{ id: 'a', script: 'sane', args: 'x' }] }],
-    ['variables que no son objeto', { steps: [{ id: 'a', script: 'sane', args: [], env: ['X'] }] }],
-    ['una variable con un número', { steps: [{ id: 'a', script: 'sane', args: [], env: { X: 1 } }] }],
-  ];
-  for (const [label, plan] of bad) {
-    assert.throws(() => runPlan(plan, registry), (e) => e instanceof Error && e.constructor.name === 'PlanError', label);
-  }
-  assert.strictEqual(ran, 0, 'ningún paso corrió');
-});
-
-test('T3c Batch_PlanFileAndOutErrors — plan que no es JSON o que no existe: 2; con marca de codificación: corre; sin dónde escribir: 1 y nada corrido', () => {
-  const [, b] = twoHomes('t3c', sane);
-  const run = (plan, out) => spawnSync(process.execPath, [BATCH, '--plan', plan, '--out', out], { cwd: b, env: envFor(b), encoding: 'utf8' });
-  fs.writeFileSync(path.join(b, 'basura.json'), 'esto no es JSON');
-  const junk = run(path.join(b, 'basura.json'), path.join(b, 'r1.json'));
-  assert.strictEqual(junk.status, 2, 'plan que no es JSON: sale 2');
-  assert.strictEqual(fs.existsSync(path.join(b, 'r1.json')), false, 'y no escribe el resultado');
-  const missing = run(path.join(b, 'no-esta.json'), path.join(b, 'r2.json'));
-  assert.strictEqual(missing.status, 2, 'plan que no existe: sale 2');
-  const step = { id: 'p', script: 'tycon-config', args: ['get', 'install.profile'], env: {} };
-  fs.writeFileSync(path.join(b, 'bom.json'), `﻿${JSON.stringify({ steps: [step] })}`);
-  const bom = run(path.join(b, 'bom.json'), path.join(b, 'r3.json'));
-  assert.strictEqual(bom.status, 0, `plan con marca de codificación: corre (${bom.stderr})`);
-  const res = JSON.parse(fs.readFileSync(path.join(b, 'r3.json'), 'utf8'));
-  assert.strictEqual(res.complete, true, 'el resultado de una tanda entera dice complete: true');
-  // lo que sale el paso suelto en el mismo ambiente: 3 sin perfil; 0 donde el árbol trae un perfil del equipo que lo fija
-  // (la corrida nocturna pone el público encima del privado, y ése trae perfil-equipo.json con install.profile)
-  assert.strictEqual(res.steps.p.rc, separate(step, b).rc, 'y trae el paso, con lo mismo que sale suelto');
-  const applyPlan = { steps: [{ id: 'a', script: 'apply-hooks', args: applyStep.args.map((x) => x.split('<HOME>').join(b)), env: {} }] };
-  fs.writeFileSync(path.join(b, 'apply.json'), JSON.stringify(applyPlan));
-  const noWhere = run(path.join(b, 'apply.json'), path.join(b, 'no-existe', 'r4.json'));
-  assert.strictEqual(noWhere.status, 1, 'sin dónde escribir el resultado: sale 1');
-  assert.match(noWhere.stderr, /no corrí ningún paso/, 'y dice que no corrió nada');
-  assert.strictEqual(fs.existsSync(path.join(b, '.claude', 'settings.json')), false, 'y no corrió el paso');
-});
-
-test('T3d Batch_CutMidway_DoneStepsStayRecorded — si deja de poder anotar, se corta ahí y lo anotado queda', () => {
-  const { runPlan } = require(BATCH);
-  const ran = [];
-  const registry = { step: () => (argv) => { ran.push(argv[0]); return 0; } };
-  const written = [];
-  let calls = 0;
-  assert.throws(() => runPlan({ steps: [{ id: 'a', script: 'step', args: ['a'] }, { id: 'b', script: 'step', args: ['b'] }, { id: 'c', script: 'step', args: ['c'] }] }, registry, (sofar) => {
-    calls++;
-    if (calls === 3) throw new Error('disco lleno (laboratorio)');
-    written.push(Object.keys(sofar).join(','));
-  }), /disco lleno/);
-  assert.deepStrictEqual(ran, ['a', 'b'], 'el tercero no corre');
-  assert.deepStrictEqual(written, ['', 'a'], 'quedó anotado el arranque y el primero');
-});
-
-test('T3e Batch_FinalWriteFails_SaysHowManyRan — si falla la escritura final, dice cuántos corrieron y cuántos quedaron anotados', () => {
-  const [, b] = twoHomes('t3e', sane);
-  const plan = path.join(b, 'p.json');
-  const out = path.join(b, 'r.json');
-  fs.writeFileSync(plan, JSON.stringify({ steps: [{ id: 'p', script: 'tycon-config', args: ['get', 'install.profile'], env: {} }] }));
-  // la escritura final es la tercera (arranque, después del paso, final): se rompe con un renombrado que falla esa vez
-  const wrap = path.join(b, 'wrap.js');
-  fs.writeFileSync(wrap, `const fs = require('fs'); const r = fs.renameSync; let n = 0;
-fs.renameSync = (a, d) => { if (++n === 3) throw Object.assign(new Error('lab'), { code: 'EIO' }); return r(a, d); };
-process.exitCode = require(${JSON.stringify(BATCH)}).main(process.argv.slice(2));\n`);
-  const r = spawnSync(process.execPath, [wrap, '--plan', plan, '--out', out], { cwd: b, env: envFor(b), encoding: 'utf8' });
-  assert.strictEqual(r.status, 1, `sale 1 (${r.stderr})`);
-  assert.match(r.stderr, /corrí 1 paso\(s\) y quedan anotados 1/, 'el conteo es el de lo que corrió');
-  const res = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.strictEqual(res.complete, false, 'el resultado que quedó dice que no terminó');
-  assert.strictEqual(res.steps.p.rc, separate({ script: 'tycon-config', args: ['get', 'install.profile'], env: {} }, b).rc, 'y trae el paso que sí corrió, con lo mismo que sale suelto');
-});
-
-// 🔴 Falla con: el paso tycon-home que sólo contesta --claude-dir. El aplicador de Windows preguntaría la carpeta del
-// estado con un Node aparte en cada arranque, o la fijaría en la carpeta de Claude Code aunque la máquina viva en la casa
-// propia (donde la leen los guiones).
-test('T4 Batch_TyconHome_StateDir — la carpeta del estado, la de la regla: la de siempre o la de la casa propia', () => {
-  const tycon = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-  const [comun] = twoHomes('statedir-comun', sane);
-  const [propia] = twoHomes('statedir-propia', (h) => fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true }));
-  for (const h of [comun, propia]) {
-    const r = batch([{ id: 'sd', script: 'tycon-home', args: ['--state-dir'] }], h);
-    assert.strictEqual(r.rc, 0, r.stderr);
-    assert.strictEqual(r.res.steps.sd.rc, 0, r.res.steps.sd.stderr);
-    assert.strictEqual(r.res.steps.sd.stdout, tycon.stateDir(h));
-  }
-  assert.strictEqual(batch([{ id: 'sd', script: 'tycon-home', args: ['--state-dir'] }], propia).res.steps.sd.stdout, path.join(propia, '.tycon', 'state'));
-  assert.strictEqual(batch([{ id: 'x', script: 'tycon-home', args: ['--other'] }], comun).res.steps.x.rc, 2, 'otra pregunta, no');
+    const sides = {};
+    await Promise.all([['uno', { TYCON_STARTUP_DISPATCH: '0' }], ['juntos', {}]].map(async ([id, extra]) => {
+      const home = path.join(work, id);
+      fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.claude.json'), '{}\n');
+      const env = homeEnv(home, { ...server.env, ...extra });
+      const args = ['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes'];
+      const r = WIN
+        ? await exec('pwsh', ['-NoProfile', '-File', path.join(ROOT, 'scripts', 'setup', 'get-harness.ps1'), '--', ...args], { cwd: work, env, log: path.join(work, `install-${id}.log`), capMs: 480000 })
+        : await exec(bash, [path.join(ROOT, 'scripts', 'setup', 'get-harness.sh'), '--', ...args], { cwd: work, env, log: path.join(work, `install-${id}.log`), capMs: 480000 });
+      assert.strictEqual(r.code, 0, `la instalación «${id}» salió ${r.code} a los ${sec(r.ms)} s:\n${r.out.slice(-1500)}`);
+      const repo = path.join(work, `repo-${id}`);
+      const c = spawnSync('git', ['clone', '-q', '--shared', ROOT, repo], { env, encoding: 'utf8' });
+      assert.strictEqual(c.status, 0, c.stderr);
+      sides[id] = { id, home, env: { ...env, CLAUDE_PROJECT_DIR: repo }, repo, installMs: r.ms, runs: [] };
+    }));
+    // el mismo filtro que Claude Code: los de «startup»; afuera, los vigías que quedan abiertos toda la sesión
+    const commands = (s) => JSON.parse(fs.readFileSync(path.join(s.home, '.claude', 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).hooks.SessionStart
+      .filter((g) => !g.matcher || g.matcher.split('|').includes('startup')).flatMap((g) => g.hooks.map((h) => h.command)).filter((c) => !/office-inbox-watch|coordination-tasks-watch/.test(c));
+    const one = async (s, i) => {
+      const payload = { session_id: `m-${s.id}-${i}`, transcript_path: path.join(work, 't.jsonl'), cwd: s.repo, hook_event_name: 'SessionStart', source: 'startup', permission_mode: 'default' };
+      const cmds = commands(s);
+      const from = Date.now();
+      const rs = await Promise.all(cmds.map((c) => fire(c, { env: s.env, cwd: s.repo, payload }).then((r) => ({ name: W.hookName(c), ...r }))));
+      const wall = Math.max(...rs.map((r) => r.ms));
+      await sleep(SETTLE_MS);
+      return { i, from, wall, count: cmds.length, rs, boot: Math.max(0, ...rs.filter((r) => /bootstrap/.test(r.name)).map((r) => r.ms)), notices: Math.max(0, ...rs.filter((r) => !/bootstrap/.test(r.name)).map((r) => r.ms)),
+        late: rs.filter((r) => /startup-notices/.test(r.name) && /siguen corriendo|con tu próximo mensaje/.test(r.out)).length, bad: rs.filter((r) => r.code !== 0).map((r) => `${r.name}:${r.code}`) };
+    };
+    const { uno, juntos } = sides;
+    assert.ok(!commands(uno).some((c) => /startup-notices/.test(c)), 'la casa «de a uno» quedó con el gancho único');
+    assert.ok(commands(juntos).some((c) => /startup-notices/.test(c)), 'la casa «juntos» quedó sin el gancho único');
+    let defender = 'no aplica';
+    if (WIN) {
+      const a = pwsh("auditpol /set '/subcategory:Process Creation' /success:enable | Out-Null; $a = $LASTEXITCODE; $s = Get-MpComputerStatus; \"antivirus en tiempo real: $($s.RealTimeProtectionEnabled), auditoría $a\"");
+      defender = (a.stdout || a.stderr || 'no lo pude leer').trim().split(/\r?\n/).pop();
+    }
+    // la primera de cada casa calienta el disco y no cuenta
+    await one(uno, 'calienta'); await one(juntos, 'calienta');
+    const since = Date.now();
+    for (let i = 0; i < N && Date.now() - T0 < LAST_ROUND_MS; i++) {
+      for (const s of i % 2 ? [juntos, uno] : [uno, juntos]) s.runs.push(await one(s, i));
+    }
+    assert.ok(uno.runs.length, 'no hubo tiempo para ninguna vuelta');
+    const log = WIN ? processLog(since) : null;
+    const procs = (s) => (log && log.length ? s.runs.map((r) => [descendants(log, r.from, r.from + r.wall).length, descendants(log, r.from, r.from + r.wall + SETTLE_MS).length]) : null);
+    const list = (s, k) => s.runs.map((r) => sec(r[k])).join(' ');
+    const names = (s) => { const r = s.runs.slice().sort((x, y) => x.wall - y.wall)[s.runs.length >> 1]; return r.rs.slice().sort((x, y) => y.ms - x.ms).slice(0, 2).map((x) => `${x.name} ${sec(x.ms)}`).join(', '); };
+    t.diagnostic(`${os.cpus().length} núcleos, ${defender}; ganchos ${uno.runs[0].count} → ${juntos.runs[0].count}; instalar ${sec(uno.installMs)}/${sec(juntos.installMs)} s; fallaron ${[...uno.runs, ...juntos.runs].flatMap((r) => r.bad).join(',') || 'ninguno'}; tarde ${juntos.runs.filter((r) => r.late).length}`);
+    t.diagnostic(`espera s · de a uno ${sec(med(uno.runs.map((r) => r.wall)))} (${list(uno, 'wall')}) · juntos ${sec(med(juntos.runs.map((r) => r.wall)))} (${list(juntos, 'wall')})`);
+    t.diagnostic(`sólo avisos s · de a uno ${sec(med(uno.runs.map((r) => r.notices)))} (${list(uno, 'notices')}) · juntos ${sec(med(juntos.runs.map((r) => r.notices)))} (${list(juntos, 'notices')})`);
+    t.diagnostic(`reaplicar s · de a uno ${sec(med(uno.runs.map((r) => r.boot)))} (${list(uno, 'boot')}) · juntos ${sec(med(juntos.runs.map((r) => r.boot)))} (${list(juntos, 'boot')}) · lentos: ${names(uno)} / ${names(juntos)}`);
+    const a = procs(uno); const b = procs(juntos);
+    t.diagnostic(a ? `procesos en la espera · de a uno ${med(a.map((x) => x[0]))} (${a.map((x) => x[0]).join(' ')}) · juntos ${med(b.map((x) => x[0]))} (${b.map((x) => x[0]).join(' ')}) · con los de fondo ${med(a.map((x) => x[1]))} / ${med(b.map((x) => x[1]))}` : `procesos: Windows no los dio · ${why || 'registro vacío'}`);
+  } finally { server.stop(); await sleep(1000); try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (_) { /* la máquina se borra */ } }
 });
