@@ -33,10 +33,12 @@
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|TT]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+# los enlaces que arma la prueba, como los arma el arnés: en Windows el `ln -s` del bash de Git copia la carpeta
+source "$RAIZ/scripts/tests/lib/make-link.sh"
 # la política de la máquina de juguete: aplicar sin preguntar (`update --yes` sin terminal exige `auto`); lo de `ask`
 # —la pregunta, el aviso de «disponible»— lo miden otras suites y vale igual para la versión bajada
 export TYCON_UPDATE_APPLY=auto
@@ -57,6 +59,8 @@ no_medido() {
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# qué hay en un lugar que debería ser un enlace, para que el rojo diga la causa: enlace (a dónde y su ruta real), carpeta o nada
+lugar_del_enlace() { if [ -L "$1" ]; then printf "enlace a %s, real %s" "$(readlink "$1" 2>&1)" "$(cd "$1" 2>&1 && pwd -P)"; elif [ -d "$1" ]; then printf "carpeta, no enlace"; elif [ -e "$1" ]; then printf "archivo"; else printf "no está"; fi; }
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
 BASE="$(mktemp -d)"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-release || exit 1
@@ -67,7 +71,10 @@ estado() { j "$(ESTADO)" "$1"; }
 LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 TYCON_DIR() { printf '%s' "$LAB_HOME/.tycon"; }
 # el nombre del lugar del arnés se lee de su definición, no se escribe (T36 de mirror-pipeline: coincide con el repo público)
-PLACE_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').PLACE_NAME")"
+# la ruta va como argumento y no dentro del texto: Git Bash traduce /c/… a C:/… sólo en los argumentos, y el Node de
+# Windows no abre una ruta de bash (el nombre salía vacío y los casos del enlace miraban ~/.claude/ entera)
+PLACE_NAME="$(node -p "require(process.argv[1]).PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
+[ -n "$PLACE_NAME" ] || { echo "🔴 no pude leer el nombre del lugar de tycon-home.js"; exit 1; }
 # por la API: sin las rutas públicas (sin TYCON_RELEASE_GIT, la salvaguarda de public-git.js): el camino por la API,
 # el de una máquina con permiso y el respaldo de una sin permiso cuando github.com no contesta
 por_api() { ( unset TYCON_RELEASE_GIT; "$@" ); }
@@ -78,6 +85,49 @@ instala() {
   harness_lab_release_fresh_home
   INSTALL_OUT="$(harness install --version "${1:-latest}" --yes 2>&1)"; INSTALL_RC=$?
 }
+
+# ───────────────────────────────────────────── TT ─────────────────────────────────────────────
+# 🔴 T-2143: la restitución de una skill de terceros baja su comprimido a una carpeta temporal; si algo fallaba entre que
+# la creaba y la borraba (acá, la caché de terceros que no es una carpeta), la carpeta quedaba tirada en el temporal del
+# sistema, una por cada skill y cada arranque. Sin laboratorio ni red: el cliente devuelve el comprimido. Va antes de
+# los casos con laboratorio: si el laboratorio no se arma, no_medido sale 77 y este igual quedó medido.
+if corre TT; then
+  echo "TT · RestoreThirdParty_MiddleStepFails_NoTempLeft — la carpeta temporal de terceros se borra también cuando algo falla"
+  out="$(node - "$RAIZ" <<'JS' 2>&1
+const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+const ROOT = process.argv[2];
+const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-terceros-'));
+const TMP = path.join(base, 'tmp'); fs.mkdirSync(TMP);
+const H = path.join(base, 'home'); fs.mkdirSync(path.join(H, '.tycon'), { recursive: true });
+const src = path.join(base, 'src'); fs.mkdirSync(path.join(src, 'repo-abc', 'x'), { recursive: true });
+fs.writeFileSync(path.join(src, 'repo-abc', 'x', 'a.txt'), 'hola\n');
+const tgz = path.join(base, 't.tgz');
+// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina)
+execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc']);
+const GH = require(path.join(ROOT, 'scripts', 'lib', 'git-tree-hash.js'));
+const tree = GH.treeSha([{ mode: '100644', path: 'a.txt', sha: GH.blobSha(Buffer.from('hola\n')) }]);
+const inc = path.join(base, 'incoming'); fs.mkdirSync(path.join(inc, 'scripts', 'publishing'), { recursive: true });
+fs.writeFileSync(path.join(inc, 'scripts', 'publishing', 'third-party-skills.json'), JSON.stringify({ third_party: [
+  { install: 'download', target: 'skills/x', path: 'x', origin: 'https://github.com/org/name', commit: 'a'.repeat(40), tree }] }));
+const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+const c = { public: null, get: () => ({ ok: true, status: 200, body: fs.readFileSync(tgz) }) };
+process.env.TMPDIR = TMP; process.env.TEMP = TMP; process.env.TMP = TMP;
+const ctx = { home: H, env: {} };
+const left = () => fs.readdirSync(TMP).filter((n) => n.startsWith('tycon-third-party-'));
+let r = REL.restoreThirdParty(ctx, c, inc, {});
+const sano = r.notes.length === 0 && left().length === 0 && fs.existsSync(path.join(inc, 'skills', 'x', 'a.txt'));
+console.log(`SANO ${sano ? 1 : 0} ${JSON.stringify(r.notes)} restos=${left().join(',')}`);
+fs.rmSync(path.join(H, '.tycon', 'third-party'), { recursive: true, force: true });
+fs.writeFileSync(path.join(H, '.tycon', 'third-party'), 'no soy una carpeta');
+r = REL.restoreThirdParty(ctx, c, inc, {});
+const dicho = r.notes.some((n) => n.includes('skills/x') && n.includes('queda para el aplicador'));
+console.log(`FALLA ${dicho ? 1 : 0} restos=${left().length} ${left().join(',')}`);
+fs.rmSync(base, { recursive: true, force: true });
+JS
+)"
+  case "$out" in *"SANO 1 "*) ok "sin falla: la skill se copia y el temporal queda vacío" ;; *) mal "sin falla: $out" ;; esac
+  case "$out" in *"FALLA 1 restos=0"*) ok "con la caché rota: lo dice («queda para el aplicador») y no deja la carpeta temporal" ;; *) mal "con la caché rota: $out" ;; esac
+fi
 
 # ───────────────────────────────────────────── T9 ─────────────────────────────────────────────
 if corre T9; then
@@ -282,7 +332,7 @@ if corre T8; then
   [ -z "$(grep -E 'incoming/|previous/' "$(ESTADO)")" ] && ok "el estado no nombra incoming/ ni previous/" || mal "el estado nombra incoming/ o previous/"
   # los enlaces de la máquina, al árbol nuevo: el lugar y agent-skills apuntan a ~/.tycon/harness
   for l in "$PLACE_NAME" agent-skills; do
-    if [ -L "$LAB_HOME/.claude/$l" ] && [ "$(cd "$LAB_HOME/.claude/$l" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ]; then ok "el enlace ~/.claude/$l apunta a ~/.tycon/harness"; else mal "el enlace ~/.claude/$l falta o apunta a otro lado: $(readlink "$LAB_HOME/.claude/$l" 2>/dev/null)"; fi
+    if [ -L "$LAB_HOME/.claude/$l" ] && [ "$(cd "$LAB_HOME/.claude/$l" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ]; then ok "el enlace ~/.claude/$l apunta a ~/.tycon/harness"; else mal "el enlace ~/.claude/$l falta o apunta a otro lado: $(lugar_del_enlace "$LAB_HOME/.claude/$l") · ~/.tycon/harness: $(lugar_del_enlace "$(TYCON_DIR)/harness")"; fi
   done
   harness_lab_release_fresh_home
   out="$(harness install --version 2026.10.07.9 --yes 2>&1)"; rc=$?
@@ -353,7 +403,7 @@ if corre T12; then
   # el enlace del lugar ya apunta a OTRA carpeta válida: install lo fuerza a ~/.tycon/harness
   harness_lab_release_fresh_home
   mkdir -p "$BASE/lab12-otro-clon/.git"
-  ln -s "$BASE/lab12-otro-clon" "$LAB_HOME/.claude/$PLACE_NAME"
+  make_link "$BASE/lab12-otro-clon" "$LAB_HOME/.claude/$PLACE_NAME" || mal "T12 no pude armar el enlace del lugar a otro clon"
   INSTALL_OUT="$(harness install --version latest --yes 2>&1)"; INSTALL_RC=$?
   [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
   [ "$(cd "$LAB_HOME/.claude/$PLACE_NAME" 2>/dev/null && pwd -P)" = "$(cd "$(TYCON_DIR)/harness" && pwd -P)" ] && ok "el enlace del lugar que apuntaba a otro clon ahora apunta a ~/.tycon/harness" || mal "el enlace del lugar sigue en $(readlink "$LAB_HOME/.claude/$PLACE_NAME")"
@@ -459,7 +509,13 @@ if corre T12; then
 fi
 
 # ───────────────────────────────────────────── T13 ────────────────────────────────────────────
-if corre T13; then
+# T13 arma a mano el corte del cambio con carpetas (dos rename y swap.json), el de Mac y Linux. En Windows el arnés
+# cambia siempre enlaces (tycon-home.js, linksMode): harness y previous son uniones a versions/<v>, con su propio diario,
+# y mover una unión como si fuera una carpeta arma un disco que ahí no puede pasar. El corte de Windows, en cada etapa,
+# lo mide harness-release-links.test.sh (T5); el respaldo de PowerShell, el ensayo de Windows (T16).
+if corre T13 && [ "$EN_WINDOWS" = 1 ]; then
+  echo "  ⏭    — T13 el corte entre los dos rename NO MEDIDO en Windows: ahí el cambio de versión es con enlaces y no con carpetas; lo mide harness-release-links.test.sh (T5)"
+elif corre T13; then
   echo "T13 · un corte entre los dos rename se repara en el arranque siguiente desde el diario"
   harness_lab_create "$BASE/lab13" || no_medido
   harness_lab_release_server || no_medido
@@ -633,7 +689,9 @@ if corre T17; then
     esac
   }
   for b in node python3 bash sh; do p="$(real_de $b)"; [ -n "$p" ] && ln -sf "$p" "$BASE/bin-sin-git/$b"; done
-  out="$(PATH="$BASE/bin-sin-git" harness_release doctor 2>&1)"; rc=$?
+  # en Windows el arnés pide PowerShell 7 (doctor lo da por requisito): va su carpeta, que no trae git
+  SIN_GIT="$BASE/bin-sin-git"; [ "$EN_WINDOWS" = 1 ] && SIN_GIT="$SIN_GIT:$(dirname "$(command -v pwsh)")"
+  out="$(PATH="$SIN_GIT" harness_release doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "sin git en el PATH, doctor sale 0" || mal "sin git: doctor salió $rc: $out"
   case "$out" in *"falta git"*) mal "pide git: $out" ;; *) ok "no pide git" ;; esac
   [ "$(( $(pedidos repos) + $(pedidos info/refs) ))" = 0 ] && ok "sin --fetch no sale a la red" || mal "doctor salió a la red sin --fetch"
@@ -671,14 +729,19 @@ if corre T18; then
     [ "$rc" = 2 ] && ok "paths.maintained rechaza «$(basename "$bad")» (${out})" || mal "paths.maintained aceptó «${bad}» (rc=${rc})"
   done
   # con el clon que la máquina mantiene declarado: los que miran el repo lo leen
-  printf '%s' "$LAB_TREE" | harness_release config set paths.maintained >/dev/null 2>&1
+  # la ruta entra por la entrada estándar, que Git Bash no traduce: en Windows va como la escribiría una persona ahí
+  # (C:/…), no con la forma de bash (/tmp/…), que el Node de Windows no encuentra
+  MANT="$LAB_TREE"; [ "$EN_WINDOWS" = 1 ] && MANT="$(cygpath -m "$LAB_TREE")"
+  out="$(printf '%s' "$MANT" | harness_release config set paths.maintained 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "paths.maintained acepta el clon" || mal "paths.maintained rechazó el clon (rc=${rc}): $out"
   : > "$LAB_GIT_WITNESS_LOG"
   corre_avisos "con paths.maintained:"
   [ -z "$(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" 2>/dev/null)" ] && ok "tampoco ahora git sobre ~/.tycon" || mal "git sobre ~/.tycon: $(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" | head -3)"
-  [ "$(node -e 'const h=require(process.argv[1]);process.stdout.write(String(h.maintainedDir(process.env.HOME, "x")))' "$RAIZ/scripts/setup/harness/tycon-home.js")" = "$LAB_TREE" ] && ok "maintainedDir devuelve el clon declarado" || mal "maintainedDir no devuelve paths.maintained"
+  [ "$(node -e 'const h=require(process.argv[1]);process.stdout.write(String(h.maintainedDir(process.env.HOME, "x")))' "$RAIZ/scripts/setup/harness/tycon-home.js")" = "$MANT" ] && ok "maintainedDir devuelve el clon declarado" || mal "maintainedDir no devuelve paths.maintained"
   # y con el clon de MANTENIMIENTO declarado (de ahí leen la noche los avisos: scripts/lib/night-data.js; su lectura
   # la prueba scripts/tests/night-notices.test.js): tampoco git sobre ~/.tycon, ni queja
-  printf '%s' "$LAB_TREE" | harness_release config set paths.maintainers >/dev/null 2>&1
+  out="$(printf '%s' "$MANT" | harness_release config set paths.maintainers 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "paths.maintainers acepta el clon (la misma forma que paths.maintained)" || mal "paths.maintainers rechazó el clon (rc=${rc}): $out"
   : > "$LAB_GIT_WITNESS_LOG"
   corre_avisos "con paths.maintainers:"
   [ -z "$(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" 2>/dev/null)" ] && ok "con el clon de mantenimiento declarado, tampoco git sobre ~/.tycon" || mal "git sobre ~/.tycon: $(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" | head -3)"
@@ -731,7 +794,12 @@ if corre T19; then
 fi
 
 # ───────────────────────────────────────────── T14 ────────────────────────────────────────────
-if corre T14; then
+# En Windows el cambio de versión es con enlaces: previous/ es un enlace a versions/<v> y no hay una carpeta previous/
+# vieja que apartar a trash/. La limpieza que le corresponde (versions/ libre se va, la tomada y la nombrada quedan) la
+# mide harness-release-links.test.sh (T11). Mac y Linux la siguen midiendo acá.
+if corre T14 && [ "$EN_WINDOWS" = 1 ]; then
+  echo "  ⏭    — T14 la previous/ vieja a trash/ NO MEDIDO en Windows: ahí previous/ es un enlace a versions/<v> y no una carpeta; la limpieza de versions/ la mide harness-release-links.test.sh (T11)"
+elif corre T14; then
   echo "T14 · la previous/ vieja se aparta en el cambio y se borra en el arranque siguiente; nombrada por el estado o un enchufe, no"
   harness_lab_create "$BASE/lab14" || no_medido
   harness_lab_release_server || no_medido
@@ -829,8 +897,9 @@ PY2
   [ "$n5" = "$((n4 + 1))" ] && ok "cambió la configuración de la máquina: el arranque corre el aplicador" || mal "cambió la configuración y el aplicador corrió $((n5 - n4)) vez/veces"
   win --force; n6="$(corridas)"
   [ "$n6" = "$((n5 + 1))" ] && ok "con --force corre el aplicador" || mal "con --force el aplicador corrió $((n6 - n5)) vez/veces"
-  # fuera de Windows el arranque corre el aplicador siempre, como antes
-  harness_release startup >/dev/null 2>&1; n7="$(corridas)"
+  # fuera de Windows el arranque corre el aplicador siempre, como antes (la plataforma se nombra: en un Windows de
+  # verdad, sin nombrarla, el arranque ES Windows)
+  TYCON_HARNESS_APPLIER_PLATFORM=linux harness_release startup >/dev/null 2>&1; n7="$(corridas)"
   [ "$n7" = "$((n6 + 1))" ] && ok "fuera de Windows el arranque corre el aplicador como siempre" || mal "fuera de Windows el aplicador corrió $((n7 - n6)) vez/veces"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
@@ -939,12 +1008,14 @@ if corre T46; then
   T="$(TYCON_DIR)"
   cfg() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$T/config.json" 2>/dev/null || echo "(sin config.json)"; }
   # el valor por argumento (lo que el mensaje final de la mudanza y la guía ya sugerían)
-  out="$(harness_release config set paths.maintained "$LAB_TREE" 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "config set paths.maintained <ruta> por argumento guarda" || mal "por argumento: rc $rc: $out · $(cat "$T/config.json" 2>/dev/null)"
+  # en Windows, `C:/…`: por una tubería nadie le traduce a node una ruta del bash, y es la forma en que la guarda
+  MANT="$(native_path "$LAB_TREE")"
+  out="$(harness_release config set paths.maintained "$MANT" 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$MANT" ] && ok "config set paths.maintained <ruta> por argumento guarda" || mal "por argumento: rc $rc: $out · $(cat "$T/config.json" 2>/dev/null)"
   harness_release config unset paths.maintained >/dev/null 2>&1
   # una tubería con el escritor vivo (gh auth token | …): se espera a los datos
-  out="$( (sleep 0.5; printf '%s' "$LAB_TREE") | harness_release config set paths.maintained 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "una tubería con el escritor vivo guarda igual (sin EAGAIN)" || mal "tubería viva: rc $rc: $out"
+  out="$( (sleep 0.5; printf '%s' "$MANT") | harness_release config set paths.maintained 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$MANT" ] && ok "una tubería con el escritor vivo guarda igual (sin EAGAIN)" || mal "tubería viva: rc $rc: $out"
   case "$out" in *EAGAIN*) mal "la tubería viva dio EAGAIN: $out" ;; *) ok "…sin «EAGAIN» en la salida" ;; esac
   # el secreto NUNCA por argumento: 2 con el motivo, y nada escrito
   out="$(harness_release config set github.token un-valor-que-no-va 2>&1)"; rc=$?
@@ -1039,7 +1110,8 @@ if corre T47; then
   out="$(node "$TP" --repo "$REPO" --manifest "$M" --check 2>&1)"
   case "$out" in *"lab-third"*"no da el árbol declarado"*) ok "con un contenido que no da el árbol declarado, lo nombra" ;; *) mal "no nombra el contenido distinto: «${out}»" ;; esac
   # un enlace adentro del destino: no se lee a través de él (escribiría/leería afuera) y se dice
-  rm -rf "$T/harness/skills/lab-third"; mkdir -p "$T/harness/skills/lab-third"; ln -s /etc/hosts "$T/harness/skills/lab-third/SKILL.md"
+  rm -rf "$T/harness/skills/lab-third"; mkdir -p "$T/harness/skills/lab-third"; printf '# afuera\n' > "$BASE/lab47/outside.md"
+  make_link "$BASE/lab47/outside.md" "$T/harness/skills/lab-third/SKILL.md" || mal "no pude armar el enlace adentro del destino"
   out="$(node "$TP" --repo "$REPO" --manifest "$M" --check 2>&1)"
   case "$out" in *"lab-third"*"enlace"*) ok "con un enlace adentro del destino, lo nombra como tal" ;; *) mal "no nombra el enlace: «${out}»" ;; esac
   rm -rf "$T/harness/skills/lab-third"
@@ -1068,6 +1140,8 @@ if corre HP; then
   harness_lab_release_fresh_home
   HPCFG="${LAB}/hp-gitconfig"; : > "${HPCFG}"
   hpv() { GIT_CONFIG_GLOBAL="${HPCFG}" git config --global --get core.hooksPath; }
+  # en Windows, `C:/…`: la forma en que el arnés la recibe y git la contesta
+  HPDIR="$(native_path "${TYCON_GIT_HOOKS_DIR}")"
   hpn() { estado "d.get('notice') or ''"; }
   hpforget() { python3 -c 'import json,sys; f=sys.argv[1]; d=json.load(open(f)); d.pop("git_hooks_path", None); json.dump(d, open(f, "w"), indent=2)' "$(ESTADO)"; }
   out="$(GIT_CONFIG_GLOBAL="${HPCFG}" harness install --version latest --yes 2>&1)"; rc=$?
@@ -1079,9 +1153,9 @@ if corre HP; then
     && ok "con ask, el arranque no la pone y el aviso la pide" || mal "ask: core.hooksPath=«$(hpv)» aviso=«$(hpn)»"
   # auto (la del perfil del equipo): la pone el arranque, la anota y lo dice una vez
   GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release startup --force >/dev/null 2>&1
-  [ "$(hpv)" = "${TYCON_GIT_HOOKS_DIR}" ] && case "$(hpn)" in *"el arnés puso la carpeta global de hooks de git"*) true ;; *) false ;; esac \
-    && [ "$(estado "(d.get('git_hooks_path') or {}).get('value')")" = "${TYCON_GIT_HOOKS_DIR}" ] \
-    && ok "con auto, el arranque la pone, la anota y lo dice en el aviso" || mal "auto: core.hooksPath=«$(hpv)» aviso=«$(hpn)»"
+  [ "$(hpv)" = "${HPDIR}" ] && case "$(hpn)" in *"el arnés puso la carpeta global de hooks de git"*) true ;; *) false ;; esac \
+    && [ "$(estado "(d.get('git_hooks_path') or {}).get('value')")" = "${HPDIR}" ] \
+    && ok "con auto, el arranque la pone, la anota y lo dice en el aviso" || mal "auto: core.hooksPath=«$(hpv)» anotada=«$(estado "(d.get('git_hooks_path') or {}).get('value')")» aviso=«$(hpn)»"
   GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release startup --force >/dev/null 2>&1
   case "$(hpn)" in *"carpeta global de hooks"*) mal "el arranque siguiente lo repite: «$(hpn)»" ;; *) ok "…y el arranque siguiente ya no lo dice" ;; esac
   # la persona la sacó: el arranque no la vuelve a poner
@@ -1091,7 +1165,7 @@ if corre HP; then
   # update que aplica (acá con auto: sin terminal, --yes exige auto) la pone en una máquina que el arnés nunca la puso
   hpforget
   out="$(GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release update --yes 2>&1)"; rc=$?
-  [ "$(hpv)" = "${TYCON_GIT_HOOKS_DIR}" ] && case "${out}" in *"git usa ahora la carpeta global de hooks del arnés"*) true ;; *) false ;; esac \
+  [ "$(hpv)" = "${HPDIR}" ] && case "${out}" in *"git usa ahora la carpeta global de hooks del arnés"*) true ;; *) false ;; esac \
     && ok "update --yes la pone y lo dice" || mal "update --yes (rc ${rc}, core.hooksPath=«$(hpv)»): ${out}"
   kill "${LAB_RELEASE_PROCESS}" 2>/dev/null
 fi
@@ -1211,6 +1285,7 @@ if corre PF; then
   [ "$rc" = 2 ] && case "$out" in *"elegí el perfil"*) true ;; *) false ;; esac && ok "…y con --yes sale 2 pidiéndolo, como dice el plan" || mal "--yes sin perfil (rc $rc): $out"
   # con terminal, el perfil contestado: el plan lo nombra como respuesta, queda escrito y el
   # doctor lo da por elegido en la máquina
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — el perfil contestado en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   out="$(TYCON_PROFILE= python3 - "$LAB_TREE" <<'PY'
 import os, pty, sys, time, select
 tree = sys.argv[1]
@@ -1239,6 +1314,7 @@ PY
   case "$out" in *"perfil: minimal (respuesta)"*) ok "con terminal y el perfil contestado, el plan dice «perfil: minimal (respuesta)»" ;; *) mal "el plan con el perfil contestado: $out" ;; esac
   [ "$(pf_saved)" = minimal ] && [ "$(pf_doctor)" = "minimal True False" ] && [ "$(estado "d['profile']['origin']")" = maquina ] \
     && ok "…queda escrito y el doctor lo da por elegido en la máquina" || mal "el perfil contestado: perfil=«$(pf_saved)» doctor=«$(pf_doctor)» estado=«$(estado "d.get('profile')")»"
+  fi
   # el perfil del equipo fija minimal: el plan (con terminal) nombra minimal, no el full del árbol que corre
   harness_lab_team_repo
   printf '{ "install": { "profile": "minimal" } }\n' > "$LAB_AUTHOR_TEAM/team-profile.json"
@@ -1247,6 +1323,7 @@ PY
   pf_fresh
   out="$(TYCON_PROFILE= harness install --version latest --team "$LAB_TEAM" --dry-run 2>&1)"; rc=$?
   [ "$rc" = 0 ] && case "$out" in *"perfil: el que fije el perfil del equipo"*) true ;; *) false ;; esac && ok "--dry-run con --team: dice que el perfil lo fija el equipo (si no, se pregunta)" || mal "--dry-run con --team (rc $rc): $out"
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — el plan con el perfil del equipo en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   out="$(TYCON_PROFILE= python3 - "$LAB_TREE" "$LAB_TEAM" <<'PY'
 import os, pty, sys, time, select
 tree, team = sys.argv[1], sys.argv[2]
@@ -1276,6 +1353,7 @@ print(out.decode('utf-8', 'replace'))
 PY
 )"
   case "$out" in *"perfil: minimal (perfil)"*) ok "el plan con el perfil del equipo dice «perfil: minimal (perfil)»" ;; *) mal "el plan con el perfil del equipo no dice minimal: $out" ;; esac
+  fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

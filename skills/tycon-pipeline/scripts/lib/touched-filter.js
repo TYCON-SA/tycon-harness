@@ -26,7 +26,6 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const JS_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte']);
 // lo que cambia todas las pruebas de la herramienta: con uno de éstos tocado, corre entero
@@ -39,9 +38,9 @@ const MAX_FILES = 200;
 
 /** Las rutas de lo tocado relativas a la carpeta que corre, sólo las de adentro. `null` si no se puede saber. */
 function insideRun(repoRun, files) {
-  const top = spawnSync('git', ['-C', repoRun, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true });
-  if (top.status !== 0) return null;
-  const root = fs.realpathSync(top.stdout.trim());
+  const top = require('./path-resolver.js').gitOut(repoRun, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
+  if (top === null) return null;
+  const root = fs.realpathSync(top);
   const run = fs.realpathSync(repoRun);
   const prefix = path.relative(root, run).split(path.sep).join('/');
   const out = [];

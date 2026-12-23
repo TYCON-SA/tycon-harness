@@ -152,10 +152,17 @@ sg_fin() {
   fi
   return 0
 }
+# Sin `ps -o` (el `ps` del bash de Git no lo entiende) se lee /proc/<pid>/cmdline con `read` de bash: separado por NUL,
+# sin lanzar un `tr` en cada llamada del freno. Las dos lecturas del reloj usan la misma forma, y eso es lo que compara.
+# Un último argumento sin NUL al final también cuenta, como con `tr`
 sg_identity() {
-  local s
+  local s _sg_arg="" _sg_args=()
   s="$(ps -p "$1" -o lstart=,command= 2>/dev/null)"
-  if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then s="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; fi
+  if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then
+    # tolera: el proceso puede terminar entre mirar el archivo y leerlo; sin leerlo, la identidad queda vacía, como cuando ps no lo encuentra
+    while IFS= read -r -d '' _sg_arg || [[ -n "$_sg_arg" ]]; do _sg_args+=("$_sg_arg"); _sg_arg=""; done 2>/dev/null < "/proc/$1/cmdline"
+    s="${_sg_args[*]-}"
+  fi
   printf '%s' "$s"
 }
 # cómo se ve este freno en la lista de procesos: la toma el reloj de fondo al arrancar, no el freno (un `ps` menos en el
@@ -920,13 +927,15 @@ fi
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
 # por la limpieza de temporales, sin permiso), prueba en la carpeta temporal del sistema, sin $TMPDIR: en Linux, `mktemp`
 # sin argumentos también la usa y volvería a fallar. Si tampoco se puede, frena.
-_firma_solo_lee() {
+# _lector_dice <pregunta> <respuesta> <comando>: le pregunta al lector y sale con 0 sólo si contesta eso
+_lector_dice() {
   tool_is_ps && return 1
   local _lib _salida _pid _vigia _respuesta
   _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
-  printf '%s' "$_c3_lee" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
+  # tolera: si el lector falla, su error no sirve al freno; la respuesta no es la pedida y el freno frena como siempre
+  printf '%s' "$3" | "$HNODE" "$_lib" "$1" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
@@ -935,8 +944,9 @@ _firma_solo_lee() {
   kill "$_vigia" 2>/dev/null
   _respuesta="$(cat "$_salida" 2>/dev/null)"
   rm -f "$_salida"
-  [[ "$_respuesta" == "firma=0" ]]
+  [[ "$_respuesta" == "$2" ]]
 }
+_firma_solo_lee() { _lector_dice --sign-gate firma=0 "$_c3_lee"; }
 _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
 # sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
 shopt -s nocasematch
@@ -1983,6 +1993,9 @@ fs_rule() {
 
 fs_rule "$CMD"
 if [[ -n "$FS_RULE" ]] && fs_strip_text_heredocs; then fs_rule "$FS_CMD"; fi
+# Un comando que sólo lee o guarda en git no borra nada, aunque su texto nombre un borrado: el patrón de un grep o el
+# mensaje de un commit. Lo decide el lector (`--fs-reads`); si no está, se cae o no contesta en 5 s, frena como siempre
+if [[ -n "$FS_RULE" ]] && _lector_dice --fs-reads no-borra=1 "$CMD"; then FS_RULE=""; fi
 case "$FS_RULE" in
   FS-C1) block "FS-C1" \
     "sudo rm es irrecuperable y suele indicar workaround a un permission issue real." \

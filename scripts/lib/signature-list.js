@@ -223,7 +223,8 @@ function firmasDelRegistroComun(casa, problemas) {
   const fuera = [];
   for (const l of texto.split('\n')) {
     if (!l.trim()) continue;
-    try { const r = JSON.parse(l); if (r && r.signature) fuera.push(r); } catch { /* renglón a medias */ }
+    // un renglón con `event` es un suceso del común (un escape), no una firma
+    try { const r = JSON.parse(l); if (r && r.signature && r.event == null) fuera.push(r); } catch { /* renglón a medias */ }
   }
   return fuera;
 }
@@ -595,7 +596,7 @@ function planDe(casa, destino) {
     const m = ow().marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`));
     if (!m || !m.storyId || require(path.join(SKILL_LIB, 'steps.js')).isDone(m, 'approve-plan')) return {};
     const storyPath = m.storyPath && !path.isAbsolute(m.storyPath) ? path.join(m.repoPath || process.cwd(), m.storyPath) : m.storyPath;
-    const run = require(path.join(SKILL_LIB, '..', 'pipeline.js')).resolveRunDir(m.repoPath || process.cwd(), String(m.storyId), false, storyPath || undefined, { marker: m });
+    const run = require(path.join(SKILL_LIB, 'run-dir.js')).resolveRunDir(m.repoPath || process.cwd(), String(m.storyId), false, storyPath || undefined, { marker: m });
     if (!run) return {};
     const { PLAN_FILE } = require(path.join(SKILL_LIB, 'plan-display.js'));
     const txt = fs.readFileSync(path.join(run, PLAN_FILE), 'utf8');

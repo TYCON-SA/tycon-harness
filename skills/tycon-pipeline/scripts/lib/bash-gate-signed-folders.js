@@ -69,15 +69,7 @@ function tipoDe(abs) {
 }
 
 /** La carpeta de arriba más cercana con `.git` (archivo o carpeta), o null: la raíz del repo o de la copia de trabajo. */
-function raizDelRepo(abs) {
-  let d = path.dirname(abs);
-  for (;;) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const arriba = path.dirname(d);
-    if (arriba === d) return null;
-    d = arriba;
-  }
-}
+const raizDelRepo = (abs) => require('./bash-gate-git-batch.js').raizDelRepo(path.dirname(abs));
 
 /**
  * ¿Borrar o mover `abs` saca firmas de un repo? `[tipo]` de lo que alcanza, vacío si nada. Fuera de un repo no cuenta, y
@@ -411,13 +403,19 @@ function rutasQueElLectorNoVe(cmd, cwd, guionesDeShell = []) {
 
 /**
  * Las rutas escritas a la vista en el texto de un guion que no se lee entero (`scripts/lib/x.js`, `.githooks/pre-commit`):
- * hasta `tope`. Lo que arma a pedazos lo busca rutasPorPiezas.
+ * hasta `tope`. Con `escapadas`, también las absolutas entre comillas con las barras escapadas como las lee node
+ * (`'C:\\Users\\x'`, `'\/Users\/x'`), menos una raíz sola. Lo que arma a pedazos lo busca rutasPorPiezas.
  */
-function rutasNombradasEnTexto(texto, tope = 5000) {
+function rutasNombradasEnTexto(texto, tope = 5000, { escapadas = false } = {}) {
   const out = new Set();
   // cada palabra se prueba sólo desde su principio: una de cien mil letras sin barras se recorría una vez por letra
   for (const m of String(texto || '').matchAll(/(?:~\/|\.{1,2}\/|\/)?(?<![\w.@+-])(?:[\w.@+-]+\/)+[\w.@+-]+/g)) {
     out.add(m[0]);
+    if (out.size >= tope) return [...out];
+  }
+  if (escapadas) for (const m of String(texto || '').matchAll(/(['"])((?:[^'"\\\n]|\\[\\/]){0,512}?\\[\\/](?:[^'"\\\n]|\\[\\/]){0,512})\1/g)) {
+    const valor = m[2].replace(/\\([\\/])/g, '$1');
+    if (path.isAbsolute(valor) && path.dirname(valor) !== valor) out.add(valor);
     if (out.size >= tope) break;
   }
   return [...out];
@@ -679,11 +677,11 @@ function rutasPorPiezas(texto, bases, archivo) {
 function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae }) {
   const abs = [];
   const grandes = [];
-  const nombradas = (texto, base) => { for (const r of rutasNombradasEnTexto(texto)) abs.push(resolveTarget(r, base, process.platform, { homeVariable: true })); };
+  const nombradas = (texto, base, opciones) => { for (const r of rutasNombradasEnTexto(texto, 5000, opciones)) abs.push(resolveTarget(r, base, process.platform, { homeVariable: true })); };
   for (const p of porNombre) {
     if (p.abs) abs.push(...p.abs);
     else if (p.escribe) {
-      nombradas(p.g.texto, p.aqui);
+      nombradas(p.g.texto, p.aqui, { escapadas: true });
       // un módulo chico que quedó más allá del recorrido (más módulos o más niveles que el tope) también llega como uno
       // que no se lee entero, pero su texto está: las rutas que arma se siguen como en cualquier guion chico (T-1717)
       if (Buffer.byteLength(p.g.texto) > GUION_TOPE) grandes.push(p);
@@ -910,7 +908,8 @@ function bloquesDe(texto) {
  * una carpeta conocida y sigue con un pedazo que no se lee cuenta lo que hay debajo y el guion nombra (T-1714). Cada
  * nombre vale lo que se le asigna en el bloque desde donde se escribe (T-1760).
  */
-function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
+function rutasArmadasDelGuion(g, aqui, cmd, sinSaber, escapes = /\\[\\/]/.test(String(g.texto || ''))) {
+  if (escapes === true) return [...new Set([...rutasArmadasDelGuion(g, aqui, cmd, sinSaber, false), ...rutasArmadasDelGuion(g, aqui, cmd, sinSaber, 'leídas')])];
   const W = require('./bash-gate-words.js');
   const T = require('./bash-gate-targets.js');
   const texto = String(g.texto || '');
@@ -993,8 +992,10 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     if (nivel > 10) { cortado = true; return null; }
     while (e[0] === '(' && e.endsWith(')') && W.primerArgumento(e, 1).fin === e.length - 1) e = e.slice(1, -1).trim();
     const ver = (x) => valores(x, nivel + 1, viendo, donde);
-    const lit = /^(['"])((?:(?!\1)[^\\\n])*)\1$/.exec(e);
-    if (lit) return [lit[2]];
+    // un texto fijo; con barras escapadas (`'C:\\Users\\x'`; en Python `\/` no lo es) se lee sin y con ellas (arriba)
+    const lit = (escapes === false ? /^(['"])((?:(?!\1)[^\\\n])*)\1$/ : python ? /^(['"])((?:\\\\|(?!\1)[^\\\n])*)\1$/ : /^(['"])((?:\\[\\/]|(?!\1)[^\\\n])*)\1$/).exec(e);
+    const suValor = lit && lit[2].replace(/\\([\\/])/g, '$1');
+    if (lit && (suValor === lit[2] || path.isAbsolute(suValor))) return [suValor];
     if (CARPETA_DE_TRABAJO.test(e)) return [aqui];
     if (CARPETA_DEL_GUION.test(e)) return [path.dirname(g.archivo)];
     // el guion mismo: `Path(__file__)`, `os.path.abspath(__file__)`, `__filename` (T-1724)

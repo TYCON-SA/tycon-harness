@@ -58,11 +58,11 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/hooks/session-collision-guard.js
 
-**Qué es:** Avisa al abrir una sesión donde ya vive otra en el mismo checkout; con `TYCON_SESSION_GUARD=1`, frena que las dos toquen git.
+**Qué es:** Avisa al abrir una sesión donde ya vive otra en el mismo checkout.
 
 **Por qué existe:** Con dos chats en el mismo clon, un commit de uno puede llevarse cambios del otro o caer en la rama que el otro acaba de cambiar, sin un solo error de git.
 
-**Quién la usa:** Hook al abrir la sesión (aviso) y antes de un git que escribe (freno); mira el disco con `scripts/lib/live-sessions.js`.
+**Quién la usa:** Hook al abrir la sesión; mira el disco con `scripts/lib/live-sessions.js`.
 
 **Dónde se prueba:** `controls-bench/cases/hooks/38-session-collision-guard.json`
 
@@ -162,7 +162,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/lib/deferred-notice.js
 
-**Qué es:** Los avisos de arranque lentos (el del banco, el del freno de producción, el de dependencias, el de pedidos trabados, el de ejecuciones sin cerrar y el de pendientes fuera de la puerta) se miran de fondo: el arranque dice lo que dejó la mirada anterior, con su edad, y lanza la de ahora. Lo que se dice una vez sigue saliendo una vez.
+**Qué es:** Los avisos de arranque lentos (el del banco, el del freno de producción, el de dependencias, el de pedidos trabados y el de ejecuciones sin cerrar) se miran de fondo: el arranque dice lo que dejó la mirada anterior, con su edad, y lanza la de ahora. Lo que se dice una vez sigue saliendo una vez.
 
 **Por qué existe:** La sesión espera al gancho más lento. Con la máquina cargada, esos avisos tardaban de 4 a 9 s cada uno (T-997).
 
@@ -236,25 +236,13 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-session-noticejs)
 
-## scripts/hooks/deprecated-read-notice.js
-
-**Qué es:** Cuando el agente lee un archivo deprecado, le agrega el motivo y que no lo use de ejemplo.
-
-**Por qué existe:** La lista del arranque se pierde entre muchas cosas; el aviso llega justo cuando el archivo entra en la conversación. Una vez por archivo y sesión.
-
-**Quién la usa:** El hook que corre tras cada lectura (Read) y cada comando de terminal; en Codex, sólo la terminal. Nace apagado: se prende con `TYCON_DEPRECATED_READ_NOTICE=1`.
-
-**Dónde se prueba:** `scripts/tests/deprecated-notices.test.js` y el caso 64 del banco
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-read-noticejs)
-
 ## skills/tycon-pipeline/scripts/lib/deprecated.js
 
 **Qué es:** Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo.
 
-**Por qué existe:** Una sola respuesta para todos los que la necesitan: el arranque, el aviso al leer, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
+**Por qué existe:** Una sola respuesta para todos los que la necesitan: el arranque, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
 
-**Quién la usa:** Los avisos del código deprecado, `pipeline.js` y `on-deprecated-edit.js`.
+**Quién la usa:** El aviso del código deprecado al arrancar, `pipeline.js` y `on-deprecated-edit.js`.
 
 **Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/deprecated.test.js`
 

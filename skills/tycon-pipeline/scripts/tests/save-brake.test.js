@@ -85,6 +85,19 @@ function repoConOrigin(t, nombre = 'repo') {
   sh(d, 'update-index', '-q', '--refresh');
   return d;
 }
+// el freno de lo que sale sin carril y la pregunta del git que no se lee son de los repos del arnés (T-2136): el repo pasa
+// a serlo por su remoto, una identidad inventada en la variable de identidades mientras dura la prueba, y empuja al repo
+// desnudo local
+const ARNES_DE_PRUEBA = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+function delArnes(t, d) {
+  const local = sh(d, 'remote', 'get-url', 'origin').trim();
+  sh(d, 'remote', 'set-url', 'origin', ARNES_DE_PRUEBA);
+  sh(d, 'remote', 'set-url', '--push', 'origin', local);
+  const antes = process.env.TYCON_HARNESS_IDENTITIES;
+  process.env.TYCON_HARNESS_IDENTITIES = ARNES_DE_PRUEBA;
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_HARNESS_IDENTITIES; else process.env.TYCON_HARNESS_IDENTITIES = antes; });
+  return d;
+}
 function armarRepoConOrigin(base, nombre) {
   const origen = path.join(base, 'origen.git');
   const d = path.join(base, nombre);
@@ -576,7 +589,7 @@ test('OkDelChat_NoSaltaLaVentana (T7) @story-8.151 @ac-7', async (t) => {
 // y no se lee (`${G} push`) saliendo sin preguntar mientras uno que se lee pregunta (T-1906).
 test('NoSePuedeLeer_Pregunta (T8) @story-8.151 @ac-8', (t) => {
   const h = home(t);
-  const a = repoConOrigin(t);
+  const a = delArnes(t, repoConOrigin(t));
   // adentro
   // desde la 8.242: el empuje de la rama de trabajo pasa con un aviso; el pedido frena (no se sabe si se preparó)
   for (const raro of ['{ esto no es json', 'null', '[]', '{}', '"9.99"']) {
@@ -2635,7 +2648,7 @@ test('SaveBrake_RiesgoAlto_ConElModoSuspendido_GuardaSinRevisores (T-1257)', (t)
 // 🔴 Falla con: el empuje sin carril de una ruta de riesgo alto (T-1102) que frena con el modo suspendido del perfil
 // vigente en su repo (T-1257: el #2858 en la MacBook), o que sale cuando el repo no está en la suspensión.
 test('SaveBrake_SinCarril_RiesgoAlto_ConElModoSuspendido_Sale (T-1281)', (t) => {
-  const d = repoConOrigin(t);
+  const d = delArnes(t, repoConOrigin(t));
   const h = home(t);
   sh(d, 'push', '-q', 'origin', `HEAD:refs/heads/${RAMA}`);
   escribir(d, 'scripts/production/consulta.js', 'module.exports = "consulta";\n');
@@ -2668,7 +2681,7 @@ test('SaveBrake_SinCarril_RiesgoAlto_ConElModoSuspendido_Sale (T-1281)', (t) => 
   assert.ok(!v || !v.texto, `sale con la suspensión: ${JSON.stringify(v)}`);
   assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /modo suspendido hasta el 2026-12-22/);
   // a otro remoto, la suspensión del origin no vale: no sale (Fable)
-  sh(d, 'remote', 'add', 'otro', sh(d, 'remote', 'get-url', 'origin').trim());
+  sh(d, 'remote', 'add', 'otro', sh(d, 'remote', 'get-url', '--push', 'origin').trim());
   const otro = brake().decidir({ command: `git push otro ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((otro || {}).texto || '', /NO SALE/);
 });
@@ -2706,7 +2719,7 @@ test('SaveBrake_Pedido_ConElModoSuspendido_SaleSinPreparar (T-1295)', (t) => {
 // que sale sin carril: un commit común después de la mezcla, una mezcla con otra rama que no es main, una resolución que
 // suma un archivo que la rama no llevaba, una rama sin empujar.
 test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) => {
-  const d = repoConOrigin(t);
+  const d = delArnes(t, repoConOrigin(t));
   const h = home(t);
   // la rama ya lleva el archivo de riesgo alto, empujada (con su carril, en su momento)
   escribir(d, 'scripts/production/consulta.js', 'module.exports = "rama";\n');
@@ -2776,7 +2789,7 @@ test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) =
   mezclar('origin/main', 'module.exports = "resuelto";\n');
   const otroComando = brake().decidir({ command: `git revert --no-edit HEAD~1 && git push origin ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((otroComando || {}).texto || '', /NO SALE/, 'un revert antes del empuje');
-  const aUnaDireccion = brake().decidir({ command: `git push ${sh(d, 'remote', 'get-url', 'origin')} ${RAMA}`, cwd: d, sid: SID, home: h });
+  const aUnaDireccion = brake().decidir({ command: `git push ${sh(d, 'remote', 'get-url', '--push', 'origin')} ${RAMA}`, cwd: d, sid: SID, home: h });
   assert.match((aUnaDireccion || {}).texto || '', /NO SALE/, 'un empuje a una dirección');
   volver();
   // una rama que nunca se empujó, con la mezcla
@@ -2856,4 +2869,30 @@ test('@story-10.35 @ficha-T-1871 SaveBrake_DosFrenos_SaleElMasEstrictoYUnEmpateM
   // el aviso que acompaña a una pregunta tampoco se pierde
   assert.deepStrictEqual(masEstricto({ pregunta: 'p', aviso: 'del carril' }, { pregunta: 'p', aviso: 'de la corrida' }),
     { pregunta: 'p', aviso: 'de la corrida\n\ndel carril' });
+});
+
+// 🔴 Falla con: el empuje frenado de un clon que no es la carpeta de la sesión, que manda a pedir el carril como si lo
+// fuera: abierto desde la carpeta de la sesión no cubre ese clon, y con `cd` delante la firma lo niega (T-2134).
+test('SaveBrake_SinCarril_EmpujeDeOtraCarpeta_DiceQueElCarrilVaConRepo (T-2134)', (t) => {
+  const d = delArnes(t, repoConOrigin(t));
+  const sesion = repoConOrigin(t, 'sesion');
+  const h = home(t);
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "consulta";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'consulta');
+  const deOtra = brake().decidir({ command: `git -C ${d} push origin HEAD:${RAMA}`, cwd: sesion, sid: SID, home: h });
+  assert.match((deOtra || {}).texto || '', /NO SALE/, JSON.stringify(deOtra));
+  assert.match(deOtra.texto, /no es la de esta sesión: marker\.js adhoc set '<json>' --repo /);
+  assert.match(deOtra.texto, /sin `cd` delante/);
+  // desde la carpeta del repo, el texto de siempre: no nombra otra carpeta
+  const desdeAhi = brake().decidir({ command: `git push origin HEAD:${RAMA}`, cwd: d, sid: SID, home: h });
+  assert.match((desdeAhi || {}).texto || '', /NO SALE/);
+  assert.doesNotMatch(desdeAhi.texto, /--repo/);
+  // en un producto, el mismo empuje sale como antes del 14/12: con la ventana de siempre, sin frenar (T-2136)
+  const p = repoConOrigin(t, 'producto');
+  escribir(p, 'scripts/production/consulta.js', 'module.exports = "consulta";\n');
+  sh(p, 'add', '-A');
+  sh(p, 'commit', '-q', '-m', 'consulta');
+  const enUnProducto = brake().decidir({ command: `git push origin HEAD:${RAMA}`, cwd: p, sid: SID, home: h });
+  assert.ok(enUnProducto && enUnProducto.pregunta && !enUnProducto.texto, JSON.stringify(enUnProducto));
 });

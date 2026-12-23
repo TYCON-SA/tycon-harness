@@ -29,6 +29,10 @@ HOME="$(mktemp -d)"; export HOME
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# En Windows las rutas que van adentro del código de Python (`open('${C}/…')`) tienen que estar en la forma que él lee
+# (`C:/…`): la de bash (`/tmp/…`) no la abre. La casa también la lee node por USERPROFILE.
+. "${RAIZ}/scripts/tests/lib/native-path.sh"
+HOME="$(native_path "${HOME}")"; export HOME; export USERPROFILE="${HOME}"
 RECOLECTOR="${RAIZ}/scripts/metrics/collect-findings.js"
 # Niega la lectura de una carpeta con los permisos, también en Windows, donde chmod no la saca: el recolector mira el
 # tipo de cada entrada antes de bajar, y una carpeta cambiada por un archivo se saltearía como un archivo cualquiera.
@@ -42,7 +46,7 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== collect-findings.test.sh =="
 [ -f "${RECOLECTOR}" ] || { mal "no existe ${RECOLECTOR} (rojo previo: el recolector todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+BASE="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${BASE}" "${HOME}"' EXIT
 unset TYCON_REPOS_ROOT TYCON_FINDINGS_OUTPUT TYCON_TODAY TYCON_CATALOG TYCON_REVIEWERS_DIR TYCON_HISTORY_DIR
 # Las carpetas de corrida llevan la hora LOCAL de la máquina: los casos fijan la zona para que el
@@ -100,7 +104,8 @@ nuevo() {                  # $1 = nombre → crea el caso y lo imprime
   roster "${C}/revisores" tycon-silent-failure-hunter tycon-plugin-security-basics
   echo "${C}"
 }
-py() { python3 -c "$1" 2>/dev/null; }
+# en Windows Python termina cada renglón con \r\n: el \r quedaría pegado al valor que se compara
+py() { python3 -c "$1" 2>/dev/null | tr -d '\r'; }
 
 # ── T1 · la proyección: seis claves, ni una más ─────────────────────────────────────────────────
 C="$(nuevo t1)"
@@ -544,14 +549,20 @@ volcado_h() {   # $1 = dir historia ; $2 = nombre ; $3 = storyId ; $4 = repoPath
 # 🔴 sin esto, el cruce suma oportunidades de toda corrida con conteo, también de las que no dejaron
 #    hallazgos legibles (49 de 113 en el material real). Esas se leen como «cero hallazgos».
 C="$(nuevo t23)"; R="${C}/raiz/repoA"; repo "${R}"; H="${C}/historia"
-# 2.1: con hallazgos (carpeta 09:51 hora local = 12:51Z; sesión 12:45Z → 13:20Z)
-corrida "${R}" "2.1-20260831-095132" '[{"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","disposition":"fixed"}]'
+# La carpeta lleva la hora LOCAL de la máquina, y el recolector la lee así. Su nombre sale de la hora local que ve node
+# (el mismo que corre el recolector): en Windows, node no ve el TZ que se fija desde el bash de Git, y un nombre escrito
+# para UTC−3 cae fuera de la sesión. `local_de <instante UTC> <separador>` → AAAAMMDD<sep>HHMMSS en la hora local.
+local_de() { node -e 'const d=new Date(process.argv[1]);const p=(n)=>String(n).padStart(2,"0");console.log(`${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}${process.argv[2]}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`)' "$1" "$2"; }
+# 2.1: con hallazgos (carpeta 12:51:32Z en hora local, 09:51 en UTC−3; sesión 12:45Z → 13:20Z)
+C21="2.1-$(local_de 2026-08-31T12:51:32Z -)"
+corrida "${R}" "${C21}" '[{"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","disposition":"fixed"}]'
 volcado_h "${H}" "2.1-2026-08-31T1320" "2.1" "${R}" "2026-08-31T12:45:16Z" "2026-08-31T13:20:00Z"
-# 2.2: revisó y no encontró nada
-corrida "${R}" "2.2-20260901T100000" '[]'
+# 2.2: revisó y no encontró nada (carpeta 13:00Z en hora local)
+corrida "${R}" "2.2-$(local_de 2026-09-01T13:00:00Z T)" '[]'
 volcado_h "${H}" "2.2-2026-09-01T1400" "2.2" "${R}" "2026-09-01T12:55:00Z" "2026-09-01T14:00:00Z"
 # 2.3: corrieron revisores y no quedó el archivo
-corrida "${R}" "2.3-20260902T100000" ''; reportes "${R}" "2.3-20260902T100000"
+C23="2.3-$(local_de 2026-09-02T13:00:00Z T)"
+corrida "${R}" "${C23}" ''; reportes "${R}" "${C23}"
 volcado_h "${H}" "2.3-2026-09-02T1400" "2.3" "${R}" "2026-09-02T12:55:00Z" "2026-09-02T14:00:00Z"
 # 2.4: el volcado de un repo que ya no existe (un clon borrado)
 volcado_h "${H}" "2.4-2026-09-03T1400" "2.4" "${C}/raiz/borrado" "2026-09-03T12:55:00Z" "2026-09-03T14:00:00Z"

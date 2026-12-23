@@ -19,7 +19,9 @@ TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STEP="$TCG/scripts/publishing/install-third-party.js"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/tycon-terceros.XXXXXX")"
 node "$TCG/scripts/tests/lib/lab-guard.js" "$BASE" install-third-party || exit 1
+. "$TCG/scripts/tests/lib/native-path.sh"
 SRV_PID=""; PROXY_PID=""
+EN_WINDOWS=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
 trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; [ -n "$PROXY_PID" ] && kill "$PROXY_PID" 2>/dev/null; rm -rf "$BASE"' EXIT
 FALLAS=0
 ok() { echo "✅ install-third-party: $1"; }
@@ -41,7 +43,7 @@ toy_server() {
 const [file, kind, count] = process.argv.slice(1); const fs = require("fs");
 const s = kind === "403"
   ? require("http").createServer((q, r) => { fs.appendFileSync(count, "1\n"); r.writeHead(403); r.end("prohibido"); })
-  : require("net").createServer(() => {});
+  : require("net").createServer((c) => { c.on("error", () => {}); }); // un corte de golpe reinicia la conexión: sin esto se cae
 s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>"$1.err" </dev/null
 }
 # hash de árbol de git del contenido de una carpeta en disco (sin tocar la carpeta)
@@ -74,10 +76,16 @@ require("fs").writeFileSync(file, JSON.stringify(m, null, 2));' "$@"
 }
 # el paso, como lo corre el instalador: HOME de laboratorio, red bloqueada salvo lo que el caso pida. La casa va también
 # como USERPROFILE: en Windows node toma de ahí la carpeta personal, y sin ella el estado caería en la casa real.
+# la carpeta temporal del laboratorio es LAB_TMP; va también en TEMP y TMP, que son las que Node lee en Windows
+LAB_TMP="$BASE/tmp"
+lab_env() { # lab_env <home> [VAR=valor...] <programa> [argumentos...]
+  local h="$1" t; shift; t="$(native_path "$LAB_TMP")"
+  env -i HOME="$h" USERPROFILE="$h" PATH="$PATH" TMPDIR="$t" TEMP="$t" TMP="$t" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file \
+    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@"
+}
 step() { # step <home> <repo> <manifest> [VAR=valor...]
   local h="$1" r="$2" m="$3"; shift 3
-  env -i HOME="$h" USERPROFILE="$h" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@" node "$STEP" --repo "$r" --manifest "$m"
+  lab_env "$h" "$@" node "$STEP" --repo "$r" --manifest "$m"
 }
 mkdir -p "$BASE/tmp"
 # enlace a una carpeta, creado por node (en Windows, una unión de carpetas): el `ln -s` del bash de Git copia la carpeta
@@ -254,8 +262,46 @@ else
   H="$BASE/h17"; mkdir -p "$H"; R="$BASE/r17"; without_history "$R"; M="$BASE/m17.json"; manifest "$M" done "http://127.0.0.1:$PORT/acme/skills.git" "$C1" "$T1"
   export http_proxy="http://127.0.0.1:$PROXY_PORT" https_proxy="http://127.0.0.1:$PROXY_PORT" ALL_PROXY="http://127.0.0.1:$PROXY_PORT"
   export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy" all_proxy="$ALL_PROXY"
+  # En una carpeta temporal propia: el paso que T15 mata de golpe deja la suya en la de todos. La seña comprueba que Node
+  # usa esa carpeta: si usara otra, el conteo de abajo daría 0 sin haber medido.
+  LAB_TMP="$BASE/tmp17"; mkdir -p "$LAB_TMP"
+  lab_env "$H" node -e 'require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "lab-mark-"))'
   out="$(step "$H" "$R" "$M" GIT_ALLOW_PROTOCOL=file:http TYCON_THIRD_PARTY_NETWORK_BUDGET_S=2 2>&1)"; rc=$?
+  LAB_TMP="$BASE/tmp"
   unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
+  quedo="$(ls "$BASE/tmp17" | grep -c '^tycon-third-party-')"
+  # En Windows, el control del corte del árbol: cortar sólo a git deja vivo al que habla con la red, y la carpeta no se deja
+  # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Git corre con el ambiente del
+  # laboratorio, el que arma lab_env (lo deja escrito un node lanzado con él), y no ve el proxy de T20. Los procesos se
+  # cuentan fuera de ese ambiente, con la lectura de procesos de Windows del arnés (leerArbolWindows: PowerShell de su ruta
+  # fija, medido de 0,7 a 2,2 s): adentro, en una casa vacía, PowerShell arranca en frío y una noche pasó de 60 s. Si no
+  # contesta, o si git no queda esperando al servidor mudo, sale 2: no medido, con cuánto esperó la lectura, para que
+  # «lento» no se confunda con «colgado».
+  # reloj: T17 muestra cuánto esperó la lectura de procesos, para separar lento de colgado; no afirma ninguna duración
+  if [ "$EN_WINDOWS" = 1 ]; then
+    lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.env))' "$(native_path "$BASE/env17.json")"
+    causa="$(node -e '
+const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
+process.on("uncaughtException", (e) => { fs.writeSync(1, "el control no pudo correr: " + e.message); process.exit(2); });
+const [tmp, port, envFile, lib] = process.argv.slice(1); const env = JSON.parse(fs.readFileSync(envFile, "utf8"));
+const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
+spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true, env });
+const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000, env });
+if (!r.error || r.error.code !== "ETIMEDOUT") { fs.writeSync(1, "git no quedó esperando al servidor mudo: " + (r.error ? r.error.code : "salió " + r.status + " " + String(r.stderr).slice(0, 300))); process.exit(2); }
+const t0 = Date.now(); const arbol = require(lib).leerArbolWindows({ timeout: 60000 }); const espero = ((Date.now() - t0) / 1000).toFixed(1);
+if (!arbol) { fs.writeSync(1, "PowerShell no contó los procesos: la lectura esperó " + espero + " s, con tope de 60"); process.exit(2); }
+const primero = (c) => { const m = /^\s*(?:"([^"]*)"|([^"]*?\.exe)(?=\s|$)|(\S+))/i.exec(String(c)); return m ? m[1] || m[2] || m[3] : ""; };
+const nombre = (p) => path.win32.basename(p.ejecutable || primero(p.comando));
+const left = arbol.filter((p) => /^git/i.test(nombre(p)) && String(p.comando).includes("127.0.0.1:" + port)).map(nombre);
+let rm = "la borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }
+console.log("git " + (r.error ? r.error.code : "salió " + r.status) + ", siguen " + left.length + " proceso(s) [" + left.join(", ") + "] (contados en " + espero + " s), borrar la carpeta " + rm);
+process.exitCode = left.length && fs.existsSync(dir) ? 0 : 1;' "$(native_path "$BASE/tmp")" "$PORT" "$(native_path "$BASE/env17.json")" "$(native_path "$TCG/scripts/lib/owner-window.js")" 2>&1)"
+    case $? in
+      0) ok "T17 control: cortar sólo a git deja la carpeta ($causa)" ;;
+      1) bad "T17 control: cortar sólo a git no deja la carpeta, la causa es otra: $causa" ;;
+      *) bad "T17 control no medido: $causa" ;;
+    esac
+  fi
   kill "$SRV_PID" 2>/dev/null; SRV_PID=""
   pedidos="$(grep -c . "$BASE/proxy.count")"
   # un proxy muerto también deja el conteo en 0: un pedido de la prueba tiene que sumarle uno
@@ -267,12 +313,113 @@ else
      && [ "$rc2" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ]; then
     ok "T17 un origen que no contesta corta en su tope de 2 s nombrando lo pendiente; el siguiente arranque lo completa"
   else bad "T17 (rc=$rc, siguiente rc=$rc2): $out | $out2"; fi
+  if ! ls "$BASE/tmp17" | grep -q '^lab-mark-'; then bad "T17 no medido: Node no usa la carpeta temporal del laboratorio, y el conteo de lo que quedó no diría nada"
+  elif [ "$quedo" = 0 ]; then ok "T17 el corte por tiempo no deja su carpeta temporal"
+  else bad "T17 el corte por tiempo dejó $quedo carpeta(s) temporal(es): $out"; fi
   if [ "$cuenta" != "$((pedidos + 1))" ]; then
     bad "T20 no medido: el proxy de juguete no contó el pedido de la prueba ($pedidos → $cuenta): $(cat "$BASE/proxy.port.err" 2>/dev/null)"
   elif [ "$pedidos" = 0 ]; then ok "T20 con las variables de proxy en el ambiente, el paso no le pidió nada al proxy"
   else bad "T20 el paso le pidió $pedidos cosa(s) al proxy de las variables del ambiente: $out"; fi
 fi
 kill "$PROXY_PID" 2>/dev/null; PROXY_PID=""
+
+# ═══ T21 · la carpeta temporal que no se deja borrar ═════════════════════════════════════════════════════════════════
+# Un git de mentira deja la carpeta de la bajada sin poder borrarse: en Mac y Linux, con una subcarpeta sin permiso; en
+# Windows, donde el permiso no frena a un administrador, con un proceso que trabaja adentro hasta que la prueba lo corta: el
+# git de mentira espera a que haya arrancado, y sin su número el caso no se mide.
+# El paso lo tiene que decir, y soltar igual el cerrojo: antes la falla del borrado cortaba el paso con el cerrojo puesto.
+if [ "$EN_WINDOWS" != 1 ] && ! node "$TCG/scripts/tests/lib/no-access.js" frenan >/dev/null 2>&1; then
+  echo "⏭️  T21 carpeta temporal que no se deja borrar: NO MEDIDO — los permisos no frenan acá (root): se borra igual"
+else
+  H="$BASE/h21"; mkdir -p "$H" "$BASE/bin21"; R="$BASE/r21"; without_history "$R"; M="$BASE/m21.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
+  OCUPA="$BASE/ocupa21"
+  if [ "$EN_WINDOWS" = 1 ]; then
+    OCUPAR="( cd \"\$2\" && exec node -e \"console.log(process.pid); setTimeout(() => {}, 120000)\" ) >\"$OCUPA\" 2>\"$OCUPA.err\" </dev/null &
+for i in \$(seq 1 200); do [ -s \"$OCUPA\" ] && break; sleep 0.1; done"
+  else OCUPAR='mkdir "$2/fija" && : > "$2/fija/x" && chmod 555 "$2/fija"'; fi
+  printf '#!/bin/bash\nif [ "$3" = fetch ]; then\n%s\necho "fatal: de juguete" >&2; exit 128\nfi\nexec "%s" "$@"\n' "$OCUPAR" "$(command -v git)" > "$BASE/bin21/git"
+  chmod +x "$BASE/bin21/git"; node "$TCG/scripts/tests/lib/fake-tool.js" shim "$BASE/bin21/git"
+  out="$(step "$H" "$R" "$M" PATH="$BASE/bin21:$PATH" 2>&1)"; rc=$?
+  cerrojos="$(find "$H" -name 'third-party-*.lock' | wc -l | tr -d ' ')"
+  if [ "$EN_WINDOWS" = 1 ] && [ ! -s "$OCUPA" ]; then bad "T21 no medido: el proceso que ocupa la carpeta no arrancó: $(cat "$OCUPA.err" 2>/dev/null)"
+  elif [ "$rc" -eq 0 ] && [ "$(grep -c 'no pude borrar la carpeta temporal' <<<"$out")" = 1 ] && [ "$cerrojos" = 0 ] && ! grep -q 'falló sin terminar' <<<"$out"; then
+    ok "T21 una carpeta temporal que no se deja borrar se dice en un renglón, y el paso termina y suelta el cerrojo"
+  else bad "T21 (rc=$rc, cerrojos $cerrojos): $out"; fi
+  # el proceso de Windows se corta por su número, el que él mismo anotó
+  if [ "$EN_WINDOWS" != 1 ]; then chmod -R u+w "$BASE/tmp"
+  elif [ -s "$OCUPA" ]; then node -e 'try { process.kill(Number(process.argv[1])); } catch { /* ya terminó */ }' "$(tr -d '\r\n' < "$OCUPA")"; fi
+fi
+
+# ═══ T22 · al vencer el tope se corta también lo que git lanzó, y recién después se borra la carpeta ═════════════════
+# En un `fetch` o un `clone`, git lanza a quien habla con la red y a quien escribe lo que llega, con la carpeta como su
+# carpeta de trabajo. Cortado sólo git, esos siguen vivos y, en Mac y Linux, vuelven a escribir en la carpeta después de
+# borrada: la carpeta reaparece. El git de mentira lo hace sin azar: su `fetch` o su `clone` deja un hijo que escribe en la
+# carpeta 4 s después, y se queda esperando; antes de esperar deja una marca. Sin la marca, el hijo no llegó a nacer antes
+# del corte (una máquina cargada) y el caso dice «no medido» en vez de un verde que no midió. Se mide en las dos bajadas
+# con tope: la de este paso (su carpeta temporal) y el clon de lectura del instalador (sources.js, que borra el clon a
+# medias si no llegó). El control lanza al mismo git de mentira cortando sólo a git: si la carpeta no reaparece, el de
+# mentira no reproduce la falla y el caso no mide nada. Otro git, ajeno a la bajada (uno de verdad, esperando su
+# entrada), tiene que seguir vivo: el corte es por el grupo que se lanzó, nunca por nombre.
+# En Windows lo mide el control de T17 (ahí la carpeta abierta no se deja borrar).
+if [ "$EN_WINDOWS" = 1 ]; then
+  echo "⏭️  T22 hijo de git que sigue escribiendo: NO MEDIDO en Windows — ahí lo mide el control de T17"
+else
+  H="$BASE/h22"; mkdir -p "$H" "$BASE/bin22" "$BASE/tmp22" "$BASE/otro22"; R="$BASE/r22"; without_history "$R"; M="$BASE/m22.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
+  MARK="$BASE/marca22"
+  cat > "$BASE/bin22/git" <<'SH'
+#!/bin/bash
+cmd=""; dir=""; prev=""; last=""
+for a in "$@"; do [ "$prev" = -C ] && dir="$a"; case "$a" in fetch|clone) [ -z "$cmd" ] && cmd="$a" ;; esac; prev="$a"; last="$a"; done
+if [ -n "$cmd" ]; then
+  [ "$cmd" = clone ] && dir="$last"
+  ( sleep 4; mkdir -p "$dir/objects/pack"; echo x > "$dir/objects/pack/tmp_pack_hijo" ) </dev/null >/dev/null 2>&1 &
+  echo "$cmd" >> @MARK@
+  exec sleep 30
+fi
+exec @GIT@ "$@"
+SH
+  sed -i.bak -e "s|@GIT@|$(command -v git)|" -e "s|@MARK@|$MARK|" "$BASE/bin22/git"; chmod +x "$BASE/bin22/git"
+  marcas() { if [ -f "$MARK" ]; then grep -c . "$MARK"; else echo 0; fi; }
+  # el ajeno: un git de verdad que espera su entrada por una tubería con nombre; al cerrarla, termina solo
+  mkfifo "$BASE/fifo22"; git -C "$R" cat-file --batch-check <"$BASE/fifo22" >/dev/null 2>&1 & OTRO=$!; exec 9>"$BASE/fifo22"
+  : > "$MARK"
+  control="$(PATH="$BASE/bin22:$PATH" node -e '
+const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
+const dir = fs.mkdtempSync(path.join(process.argv[1], "solo-git-"));
+const r = spawnSync("git", ["-C", dir, "fetch", "-q", "x"], { timeout: 1000 });
+fs.rmSync(dir, { recursive: true, force: true });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+console.log((r.error ? r.error.code : "salió " + r.status) + (fs.existsSync(dir) ? " reaparece" : " no reaparece"));' "$BASE/otro22" 2>&1)"
+  m_control="$(marcas)"; : > "$MARK"
+  LAB_TMP="$BASE/tmp22"
+  out="$(step "$H" "$R" "$M" PATH="$BASE/bin22:$PATH" TYCON_THIRD_PARTY_NETWORK_BUDGET_S=1 2>&1)"; rc=$?
+  LAB_TMP="$BASE/tmp"
+  m_paso="$(marcas)"; : > "$MARK"
+  clon="$(lab_env "$H" PATH="$BASE/bin22:$PATH" node -e '
+const fs = require("fs"); const path = require("path");
+const SRC = require(process.argv[1]); const dest = path.join(process.argv[2], "lectura.git");
+const r = SRC.git(process.argv[2], ["clone", "-q", "--bare", "x", dest], { timeout: 1000 });
+fs.rmSync(dest, { recursive: true, force: true });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+console.log((r.timedOut ? "cortado" : "no cortado") + (fs.existsSync(dest) ? " reaparece" : " no reaparece"));' "$TCG/scripts/setup/harness/sources.js" "$BASE/otro22" 2>&1)"
+  m_clon="$(marcas)"
+  sleep 5
+  quedo="$(ls "$BASE/tmp22" | grep -c '^tycon-third-party-')"
+  if kill -0 "$OTRO" 2>/dev/null; then otro=vivo; else otro=muerto; fi
+  exec 9>&-
+  if [ "$m_control" = 0 ] || [ "$m_paso" = 0 ] || [ "$m_clon" = 0 ]; then
+    bad "T22 no medido: el hijo del git de mentira no nació antes del corte (control $m_control, paso $m_paso, clon $m_clon)"
+  elif [ "$control" != "ETIMEDOUT reaparece" ]; then bad "T22 control: cortar sólo al git de mentira no hace reaparecer la carpeta ($control): el caso no mide nada"
+  else
+    if [ "$rc" -eq 0 ] && [ "$quedo" = 0 ] && grep -qi 'tiempo' <<<"$out"; then
+      ok "T22 al vencer el tope, el paso corta también al hijo de git y su carpeta temporal no reaparece (control: cortar sólo a git la deja)"
+    else bad "T22 el paso (rc=$rc, quedó $quedo carpeta(s)): $out"; fi
+    if [ "$clon" = "cortado no reaparece" ]; then ok "T22 el clon de lectura del instalador, cortado por su tope, no deja hijos que lo vuelvan a escribir"
+    else bad "T22 el clon de lectura: $clon"; fi
+  fi
+  if [ "$otro" = vivo ]; then ok "T22 otro git de la máquina, ajeno a la bajada, sigue vivo: el corte es por el grupo que se lanzó"
+  else bad "T22 otro git de la máquina, ajeno a la bajada, no siguió vivo"; fi
+fi
 
 # ═══ T18 · propietarias: una línea por día, nunca baja nada ══════════════════════════════════════════════════════════
 H="$BASE/h18"; mkdir -p "$H"; R="$BASE/r18"; with_history "$R"; M="$BASE/m18.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1" plugin

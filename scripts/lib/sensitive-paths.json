@@ -113,13 +113,6 @@
       ]
     },
     {
-      "why": "la mirada de después: la foto de lo protegido, y el freno que deja cuando no pudo mirar",
-      "paths": [
-        "skills/tycon-pipeline/scripts/lib/protected-photo.js",
-        "skills/tycon-pipeline/scripts/on-bash-write-after.js"
-      ]
-    },
-    {
       "why": "lo que decide si la story está limpia: el pase, los hallazgos, las exenciones y el portón de pruebas",
       "paths": [
         "skills/tycon-pipeline/scripts/marker.js",
@@ -153,12 +146,6 @@
       ]
     },
     {
-      "why": "el criterio de las listas congeladas: lo cargan la puerta de la consola y el freno de Edit y Write",
-      "paths": [
-        "scripts/lib/frozen-lists.js"
-      ]
-    },
-    {
       "why": "el nombre de la sesión lo carga el marcador al escribir: corre dentro de él",
       "paths": [
         "scripts/lib/session-name.js"
@@ -168,6 +155,12 @@
       "why": "el lector del bloque `pipelines:` lo carga el cierre de tanda del marcador: decide si una tanda pasa a done",
       "paths": [
         "scripts/lib/pipelines-block.js"
+      ]
+    },
+    {
+      "why": "la función con que el arnés llama a git: la cargan el marcador y el pipeline, y decide si un control distingue «no hay» de «no pude mirar» (T-1987)",
+      "paths": [
+        "scripts/lib/clean-git-env.js"
       ]
     },
     {

@@ -35,6 +35,24 @@ const BROWSER = [
   'skills/tycon-pipeline/scripts/lib/mockup-shots.js',
 ];
 
+// Las copias de bibliotecas que lleva el freno de producción cargan dos vecinas que en el repo no están a su lado:
+// instalado, ese lugar lo ocupan las compartidas de scripts/lib. Para esas dos cargas, pedidas desde esa carpeta, el
+// resolvedor de la regla de cargas sin archivo mira la compartida; cualquier otra carga se resuelve como siempre. No
+// usa la ruta de este archivo, que en la CI se lee desde una carpeta temporal.
+const GUARD_LIBS = 'scripts/production/guard-libs/lib';
+const INSTALLED_NEIGHBORS = ['./skills-dir.js', './legacy-names.js'];
+const installedNeighbors = {
+  apply(resolver) {
+    const hook = resolver.getHook('resolve');
+    hook.tapAsync({ name: 'guard-libs-installed-neighbors', stage: -100 }, (request, resolveContext, callback) => {
+      const dir = String(request.path || '').split('\\').join('/');
+      if (!dir.endsWith(`/${GUARD_LIBS}`) || !INSTALLED_NEIGHBORS.includes(request.request)) return callback();
+      const shared = { ...request, request: `../../../lib/${request.request.slice(2)}` };
+      return resolver.doResolve(hook, shared, `${request.request}: la compartida de scripts/lib`, resolveContext, callback);
+    });
+  },
+};
+
 module.exports = function lintConfig({ n, regexp, globals }) {
   return [
     // un comentario dentro del archivo (`eslint-disable`, `global`) no apaga nada: si lo hiciera, un archivo nuevo
@@ -94,6 +112,12 @@ module.exports = function lintConfig({ n, regexp, globals }) {
       // falte es lo esperado. Es una excepción de este archivo, no un cambio al freno
       files: ['scripts/hooks/prod-access-guard.js'],
       rules: { 'n/no-missing-require': 'off' },
+    },
+    {
+      // las copias del freno de producción: sus dos vecinas instaladas se buscan en las compartidas (ver arriba). La
+      // regla sigue prendida para todo lo demás que cargan
+      files: [`${GUARD_LIBS}/*.js`],
+      settings: { n: { resolverConfig: { plugins: [installedNeighbors] } } },
     },
   ];
 };

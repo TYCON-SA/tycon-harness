@@ -173,11 +173,11 @@ const CHUNK = 200;   // cuántos archivos se leen de git por vez: un empuje enor
 const short = (sha) => String(sha).slice(0, 10);
 
 function git(cwd, args, { input, binary = false, env = null } = {}) {
-  // la entrada va como bytes: con `encoding: 'buffer'` Node no sabe convertir un texto
   // GIT_NO_REPLACE_OBJECTS: se lee el objeto de VERDAD. Con un reemplazo (`git replace`) git muestra otro objeto en su
   // lugar, pero el empuje manda el original: un commit sucio «arreglado» con un reemplazo se miraría limpio y saldría tal cual.
-  return spawnSync('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], {
-    input: input === undefined ? undefined : Buffer.from(input), ...(binary ? {} : { encoding: 'utf8' }), maxBuffer: 1024 * 1024 * 1024, windowsHide: true,
+  // Con tope y la entrada por un archivo (spawnGit): un git cortado sale sin código, y eso es «no pude mirar»
+  return gitLanguage().spawnGit(cwd, ['-c', 'core.quotePath=false', ...args], {
+    input, binary, maxBuffer: 1024 * 1024 * 1024,
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', ...env },
   });
 }
@@ -1775,8 +1775,11 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     const list = resolveList(anyTop, env, { optional: !certain });
     const scan = historyScanner(anyTop ? { top: anyTop, remote: null } : null);
     const R = makeReview(list, scan);
+    // en una llamada directa a la API, el identificador opaco de un campo `…Id` (`PR_kw…`) o el sha de uno `…Oid` no es
+    // texto: sus letras al azar pueden formar una sigla de la lista. Con blancos, corto, sin esa forma o en otro comando, se revisa
+    const ID_OPACO = /(\b\w*I[dD]"?\s*:\s*")[A-Z]{1,4}_k[\w-]{10,}(?=")|(\b\w*Oid"?\s*:\s*")[0-9a-f]{40}(?=")/g;
     for (const { c, dir, top } of mine) {
-      for (const t of c.textos) R.message(t.texto, (linea) => `el texto de ${t.de === 'argumento' ? 'un argumento' : t.de} de \`${c.resumen}\` (línea ${linea})`, ROUTES.pullRequest);
+      for (const t of c.textos) R.message(c.grupo === 'api' ? t.texto.replace(ID_OPACO, (m, a, b) => a || b) : t.texto, (linea) => `el texto de ${t.de === 'argumento' ? 'un argumento' : t.de} de \`${c.resumen}\` (línea ${linea})`, ROUTES.pullRequest);
       for (const a of c.archivos) reviewLocalFile(R, list, a, c, dir, top);
     }
     if (R.findings.length) {

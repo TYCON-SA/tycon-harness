@@ -171,6 +171,27 @@ function gitDe(raiz, args, input) {
   const r = spawnSync('git', ['-C', raiz, ...args], { encoding: 'utf8', input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 && !r.error ? r.stdout : null;
 }
+// ¿La carpeta no es un repo? Lo tienen que decir el disco y git. El disco: su `.git` no está, o es una carpeta que se lee
+// y no tiene ni `HEAD` ni `objects`. Un repo roto también le contesta «not a git repository» a git (una copia de trabajo
+// cuyo `.git` apunta a una carpeta que no está, un `.git` sin permiso, un `HEAD` vacío), y ése no es «no es un repo». Git,
+// con el idioma fijo (el texto se lee en inglés) y sin las variables que cambian dónde busca el repo
+function noEsUnRepo(raiz) {
+  let entradas = null;
+  try { entradas = fs.readdirSync(path.join(raiz, '.git')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  if (entradas && (entradas.includes('HEAD') || entradas.includes('objects'))) return false;
+  const CG = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const env = CG.idiomaFijo(CG.objetosDeVerdad(CG.sinGitDelPadre()));
+  delete env.GIT_CEILING_DIRECTORIES;
+  delete env.GIT_DISCOVERY_ACROSS_FILESYSTEM;
+  const r = spawnSync('git', ['-C', raiz, 'rev-parse', '--git-dir'], { encoding: 'utf8', env, timeout: 15000, windowsHide: true });
+  return !r.error && r.status === 128 && /not a git repository/i.test(r.stderr || '');
+}
+// lo mismo, en bytes: el contenido de un archivo en UTF-16 no sobrevive a leerlo como texto
+function bytesDeGit(raiz, args) {
+  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad();
+  const r = spawnSync('git', ['-C', raiz, ...args], { env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  return r.status === 0 && !r.error ? r.stdout : null;
+}
 
 /**
  * Los bytes de la plantilla instalada que anota `anotada`, sólo si son los que publicó el perfil: su id de git es el
@@ -249,7 +270,238 @@ function esCopiaOficial(raiz, rel, salida) {
   });
 }
 
-function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null, carril = null, salida = null } = {}) {
+// ── el .sql suelto (T-2136, decisión 63 del dueño: «Sí, sólo las migraciones») ─────────────────────────────────────
+// En el camino corto y en el empuje, un .sql deja de ser riesgo alto si se prueba que es suelto: no es una migración y
+// nada que construye, instala o despliega lo carga. En duda, riesgo alto, como siempre. Una historia no cambia.
+const CARPETA_DE_MIGRACIONES = /(^|\/)(migrations|drizzle|database|db|bd|flyway)\//i;
+// una carpeta con número de versión (scripts/5.0.3/…): los scripts que se aplican al subir esa versión
+const CARPETA_DE_VERSION = /(^|\/)v?\d+(\.\d+){1,3}\//i;
+const NOMBRE_VERSIONADO = /(^|\/)(v\d+(?:[._]\d+)*__[^/]*|\d{8,14}[_-][^/]*)\.sql$/i;
+// lo que cambia el esquema, fuera de los comentarios: una migración aunque nada la cargue. Un usuario, un login o un rol
+// no son del esquema: los permisos los ve el control de datos, en la pregunta de abrir
+const CAMBIA_EL_ESQUEMA = /\b(create|alter|drop)(\s+(or\s+(alter|replace)|definer\s*=\s*\S+|unique|clustered|nonclustered|columnstore|fulltext|spatial|materialized|temporary|temp|global|external|if\s+not\s+exists))*\s+(table|view|proc|procedure|function|trigger|index|schema|type|sequence|synonym|database|statistics)\b/i;
+// lo que no construye, instala ni despliega: documentación, las listas de lo ignorado, los controles del commit
+const NO_DESPLIEGA = /\.(md|txt)$|(^|\/)\.advisors\/|(^|\/)\.(git|docker|npm|prettier|eslint)ignore$|(^|\/)\.gitattributes$|(^|\/)\.tycon\/|(^|\/)\.githooks\/|(^|\/)\.husky\/|(^|\/)pre-commit$/i;
+// un guion que se corre a mano: cuenta sólo si lo alcanza algo que construye o despliega
+const GUION_A_MANO = /\.(ps1|psm1|sh|bash|cmd|bat|sql)$/i;
+const TOPE_DE_TEXTO = 64 * 1024 * 1024;
+const TOPE_POR_ARCHIVO = 2 * 1024 * 1024;
+const TOPE_DE_SQL = 5000;
+
+// sin los comentarios, recorriendo el texto: un `--` o un `/*` dentro de un texto entre comillas no es un comentario, y
+// un apóstrofo dentro de un comentario no abre un texto. Lo de adentro de las comillas queda tal cual: el SQL dinámico
+// (`EXEC('CREATE PROCEDURE …')`, `sp_executesql N'ALTER TABLE …'`) también cambia el esquema
+function sinComentariosSql(t) {
+  const s = String(t);
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === "'" || c === '"' || c === '[' || c === '`') {
+      const fin = c === '[' ? ']' : c;
+      let j = i + 1;
+      for (; j < s.length; j++) {
+        if (s[j] === fin) { if (fin !== ']' && s[j + 1] === fin) { j++; continue; } break; }
+      }
+      // sin cerrar: lo que sigue se mira tal cual (esconderlo sería perder un cambio del esquema)
+      if (j >= s.length) { out += s.slice(i); break; }
+      out += s.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '-' && s[i + 1] === '-') {
+      const j = s.indexOf('\n', i);
+      out += ' ';
+      i = j < 0 ? s.length : j;
+    } else if (c === '/' && s[i + 1] === '*') {
+      const j = s.indexOf('*/', i + 2);
+      if (j < 0) { out += s.slice(i + 2); break; }
+      out += ' ';
+      i = j + 2;
+    } else { out += c; i++; }
+  }
+  return out;
+}
+const escaparRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// una ruta escrita en un texto, con cualquiera de las dos barras: el texto no se reescribe, se busca con las dos
+const enTexto = (s) => escaparRe(s).split('/').join('[\\\\/]');
+// del portón por otra cosa que ser un .sql (el instalador, los ganchos, drizzle): esas reglas no cambian
+const delPortonPorOtraCosa = (rel) => RE_PORTON.test(String(rel).replace(/\.sql$/i, '.x'));
+
+// el texto de un archivo con el lector común de las señales (UTF-8, UTF-16 por su marca o Latin-1; null con nulos sin
+// marca): la regla del .sql suelto y el control de datos leen igual el mismo archivo
+const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
+
+/** Los comodines de .sql de un texto, como la carpeta desde donde cubren ('' = todo el repo). */
+function comodinesDeSql(t) {
+  const out = [];
+  const re = /([\w./\\-]*)\*\*?(?:[\\/]\*\*?)*[\\/]?\*?\.sql/g;
+  let m;
+  while ((m = re.exec(t))) out.push(slashPath(m[1]).replace(/^\.?\//, '').replace(/\*.*$/, ''));
+  return out;
+}
+
+/**
+ * ¿El texto (en minúsculas, con cualquiera de las dos barras) nombra a `rel`? 'nombrado', 'carpeta', 'comodin' o null. `desde`: el
+ * archivo que nombra; su carpeta cuenta como raíz de lo que escribe (un `.csproj` con `Scripts\**\*.sql`, un guion con
+ * `sql/*.sql`), además de la raíz del repo.
+ */
+function nombraA(t, rel, desde = null, memo = null) {
+  const r = slashPath(rel).toLowerCase();
+  if (new RegExp(`(^|[^\\w.-])${escaparRe(path.posix.basename(r))}($|[^\\w.-])`).test(t)) return 'nombrado';
+  const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
+  const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
+  const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
+  for (const x of rutas) {
+    for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
+      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
+    }
+  }
+  // los comodines de un texto se buscan una vez: el mismo texto se pregunta por cada guion del repo
+  const comodines = r.endsWith('.sql') ? (memo ? (memo.comodines || (memo.comodines = comodinesDeSql(t))) : comodinesDeSql(t)) : [];
+  if (comodines.some((p) => !p || rutas.some((x) => x.startsWith(p)))) return 'comodin';
+  return null;
+}
+
+// lo leído de cada repo, una vez por proceso: el freno decide en un proceso corto
+// el plazo de la regla del .sql en un repo, en total (leer y buscar): pasado, no se sabe. El freno tiene su propio reloj, y
+// un repo con miles de guiones no puede comérselo. El reloj, cambiable sólo desde las pruebas
+const PLAZO_DE_SQL_MS = 5000;
+const SIN_PLAZO = `la regla del .sql suelto pasó su plazo de ${PLAZO_DE_SQL_MS / 1000} s leyendo el repo`;
+const paraPruebas = { reloj: () => Date.now() };
+const lecturasDeSql = new Map();
+const listasDeSql = new Map();
+/** Los .sql que el repo sigue, sin leer nada más: `{ seguidos, sqls }` o `{ error }`. */
+function sqlsDelRepo(repo) {
+  if (listasDeSql.has(repo)) return listasDeSql.get(repo);
+  const out = gitDe(repo, ['-c', 'core.quotepath=false', 'ls-files', '-z']);
+  let r;
+  // una carpeta que no es un repo no sigue ningún .sql: no hay qué empezar a nombrar. Que git falle en un repo, sí es no saber
+  if (out === null && noEsUnRepo(repo)) r = { seguidos: [], sqls: [] };
+  else if (out === null) r = { error: 'git no dijo qué archivos sigue el repo' };
+  else {
+    const seguidos = out.split('\0').filter(Boolean);
+    const sqls = seguidos.filter((f) => /\.sql$/i.test(f));
+    r = sqls.length > TOPE_DE_SQL ? { error: `tiene más de ${TOPE_DE_SQL} .sql` } : { seguidos, sqls };
+  }
+  listasDeSql.set(repo, r);
+  return r;
+}
+/**
+ * Lo que el repo tiene para decidir si un .sql es suelto: `{ sqls, proyectos, alcanzados }`, o `{ error }` si no se
+ * pudo leer entero (git no contestó, o pasa los topes). `alcanzados`: el texto de lo que construye, instala o despliega
+ * y de los guiones que eso alcanza, directo o por otro guion alcanzado.
+ */
+function lecturaDeSql(repo) {
+  if (lecturasDeSql.has(repo)) return lecturasDeSql.get(repo);
+  const inicio = paraPruebas.reloj();
+  const vencido = () => paraPruebas.reloj() - inicio > PLAZO_DE_SQL_MS;
+  const leer = () => {
+    // lo que construye o despliega se lee también sin seguir (un Makefile nuevo que corre el .sql); los .sql de la regla
+    // inversa son los que el repo ya sigue: los nuevos del cambio se miden ellos mismos, como sueltos o no
+    const lista = sqlsDelRepo(repo);
+    if (lista.error) return { error: lista.error };
+    const { seguidos, sqls } = lista;
+    const nuevos = gitDe(repo, ['-c', 'core.quotepath=false', 'ls-files', '-z', '--others', '--exclude-standard']);
+    if (nuevos === null) return { error: 'git no dijo qué archivos sigue el repo' };
+    const archivos = [...seguidos, ...nuevos.split('\0').filter(Boolean)];
+    let total = 0;
+    const textos = [];
+    for (const rel of archivos) {
+      if (vencido()) return { error: SIN_PLAZO };
+      if (NO_DESPLIEGA.test(rel)) continue;
+      let st;
+      try { st = fs.statSync(path.join(repo, rel)); } catch (_) { continue; }
+      if (!st.isFile()) continue;
+      if (st.size > TOPE_POR_ARCHIVO) { if (!GUION_A_MANO.test(rel)) continue; return { error: `${rel} pasa el tope de lectura` }; }
+      total += st.size;
+      if (total > TOPE_DE_TEXTO) return { error: 'el repo pasa el tope de lectura' };
+      let t;
+      try { t = decodificar(fs.readFileSync(path.join(repo, rel))); } catch (e) { return { error: `no pude leer ${rel} (${e.code || e.message})` }; }
+      // un binario (una imagen, una biblioteca) no nombra nada; un guion que no se puede leer puede: sin leerlo no se sabe
+      if (t === null) { if (GUION_A_MANO.test(rel)) return { error: `no pude decodificar ${rel}` }; continue; }
+      textos.push({ rel, t: t.toLowerCase() });
+    }
+    const alcanzados = textos.filter((x) => !GUION_A_MANO.test(x.rel));
+    const aMano = textos.filter((x) => GUION_A_MANO.test(x.rel));
+    // cada texto alcanzado se mira una vez contra los guiones que faltan: un guion que pasa a alcanzado entra en la cola
+    for (let k = 0; k < alcanzados.length && aMano.length; k++) {
+      if (vencido()) return { error: SIN_PLAZO };
+      const x = alcanzados[k];
+      for (let i = aMano.length - 1; i >= 0; i--) {
+        if (x.rel !== aMano[i].rel && nombraA(x.t, aMano[i].rel, x.rel, x)) alcanzados.push(aMano.splice(i, 1)[0]);
+      }
+    }
+    return { vence: inicio + PLAZO_DE_SQL_MS, sqls, proyectos: archivos.filter((f) => /\.sqlproj$/i.test(f)).map((f) => path.posix.dirname(slashPath(f))), alcanzados };
+  };
+  const r = leer();
+  lecturasDeSql.set(repo, r);
+  return r;
+}
+
+/**
+ * ¿El .sql `rel` del repo es suelto? `{ suelto: true }`, o `{ suelto: false, por }` con la regla que lo deja en riesgo
+ * alto: 'migraciones', 'cambia-el-esquema', 'proyecto', 'nombrado', 'carpeta', 'comodin' o 'no-pude-saber: …'.
+ */
+function sqlSuelto(repo, rel) {
+  const r = slashPath(rel);
+  if (CARPETA_DE_MIGRACIONES.test(r) || CARPETA_DE_VERSION.test(r) || NOMBRE_VERSIONADO.test(r)) return { suelto: false, por: 'migraciones' };
+  let contenido;
+  try { contenido = decodificar(fs.readFileSync(path.join(repo, rel))); } catch (e) {
+    // borrado: lo que se borra se mide por lo que era, y eso no se lee acá
+    return { suelto: false, por: `no-pude-saber: no pude leer ${rel} (${e.code || e.message})` };
+  }
+  if (contenido === null) return { suelto: false, por: `no-pude-saber: no pude decodificar ${rel} (ni UTF-8 ni UTF-16 con su marca)` };
+  if (CAMBIA_EL_ESQUEMA.test(sinComentariosSql(contenido))) return { suelto: false, por: 'cambia-el-esquema' };
+  const l = lecturaDeSql(repo);
+  if (l.error) return { suelto: false, por: `no-pude-saber: ${l.error}` };
+  if (l.proyectos.some((d) => d === '.' || relativeInside(d, r) !== null)) return { suelto: false, por: 'proyecto' };
+  for (const x of l.alcanzados) {
+    if (paraPruebas.reloj() > l.vence) return { suelto: false, por: `no-pude-saber: ${SIN_PLAZO}` };
+    if (x.rel === rel) continue;
+    const k = nombraA(x.t, rel, x.rel, x);
+    if (k) return { suelto: false, por: `${k} (${x.rel})` };
+  }
+  return { suelto: true };
+}
+
+/**
+ * La regla inversa: un archivo del cambio que empieza a nombrar un .sql del repo (su nombre, su carpeta o un comodín)
+ * es riesgo alto, aunque el .sql no esté en el cambio. Sin ella, un pedido sube el .sql suelto y otro, que sólo toca el
+ * pipeline, lo empieza a desplegar sin revisores. `base`: el commit contra el que se compara; sin él, o sin poder leer
+ * lo de antes, cuenta lo que nombra ahora. `{ rel, sql }` del primero que encuentra, `{ error }`, o null.
+ */
+function baseDeLaRama(repo) {
+  try {
+    const mb = gitDe(repo, ['merge-base', `origin/${require('./adhoc-base.js').ramaPrincipal(repo).rama}`, 'HEAD']);
+    return mb ? mb.trim() : null;
+  } catch (_) { return null; }
+}
+
+function empiezaANombrarUnSql(repo, files, base) {
+  const candidatos = files.filter((f) => !NO_DESPLIEGA.test(f.rel) && !/\.sql$/i.test(f.rel));
+  if (!candidatos.length) return null;
+  // sólo la lista de los .sql: lo que el cambio empieza a nombrar se lee del cambio, no del repo entero
+  const l = sqlsDelRepo(repo);
+  if (l.error) return { error: l.error };
+  if (!l.sqls.length) return null;
+  // sin base pasada, la de la rama: donde salió de la principal, la misma contra la que mide el freno de guardar. Sin
+  // poder ubicarla, todo lo que nombra cuenta como nuevo
+  const desde = base || baseDeLaRama(repo);
+  for (const f of candidatos) {
+    let ahora;
+    try { ahora = decodificar(fs.readFileSync(f.abs || path.join(repo, f.rel))); } catch (_) { continue; }
+    // un binario no nombra nada; un guion que no se puede leer, puede
+    if (ahora === null) { if (GUION_A_MANO.test(f.rel)) return { error: `no pude decodificar ${f.rel}` }; continue; }
+    ahora = ahora.toLowerCase();
+    // un archivo nuevo, o lo de antes que no se lee: todo lo que nombra es nuevo
+    const antes = desde ? bytesDeGit(repo, ['show', `${desde}:${f.rel}`]) : null;
+    const viejo = antes === null ? '' : (decodificar(antes) || '').toLowerCase();
+    for (const s of l.sqls) {
+      if (nombraA(ahora, s, f.rel) && !nombraA(viejo, s, f.rel)) return { rel: f.rel, sql: s };
+    }
+  }
+  return null;
+}
+
+function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null, carril = null, salida = null, base = null } = {}) {
   // en un camino corto, de los controles cuenta sólo lo grave; en la historia (sin `carril`), todos
   const cuentaComoControl = (f) => carril !== 'corto' || esControlGrave(f.rel);
   const si = (rule, file, detalle) => ({ value: true, rule, file, reason: `${rule}: ${detalle || file}` });
@@ -276,8 +528,21 @@ function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = su
     if (RE_STAGE_PROD.test(txt)) return si('produccion', f.rel, `${f.rel}: tiene un paso a producción`);
   }
   // con `salida` (los commits de un empuje o un pedido), la copia exacta de una plantilla oficial no cuenta
-  const porton = files.find((f) => RE_PORTON.test(f.rel) && !(salida && esCopiaOficial(repo, f.rel, salida)));
-  if (porton) return si('porton-instalador-migracion', porton.rel);
+  // en el camino corto y el empuje, un .sql suelto no es del portón (T-2136): lo que lo deja en alto va en el motivo
+  const sueltoDelPorton = (f) => {
+    if (carril !== 'corto' || !repo || !/\.sql$/i.test(f.rel) || delPortonPorOtraCosa(f.rel)) return false;
+    return sqlSuelto(repo, f.rel).suelto;
+  };
+  const porton = files.find((f) => RE_PORTON.test(f.rel) && !(salida && esCopiaOficial(repo, f.rel, salida)) && !sueltoDelPorton(f));
+  if (porton) {
+    const por = carril === 'corto' && repo && /\.sql$/i.test(porton.rel) && !delPortonPorOtraCosa(porton.rel) ? sqlSuelto(repo, porton.rel).por : null;
+    return si('porton-instalador-migracion', porton.rel, por ? `${porton.rel} (${por})` : null);
+  }
+  if (carril === 'corto' && repo) {
+    const n = empiezaANombrarUnSql(repo, files, base);
+    if (n && n.error) return noPude(`no pude saber si el cambio empieza a cargar un .sql (${n.error})`);
+    if (n) return si('porton-instalador-migracion', n.rel, `${n.rel} empieza a nombrar ${n.sql}: lo puede instalar o desplegar`);
+  }
   if (antesDeLosControles) {
     const r = antesDeLosControles();
     if (r) return r;
@@ -306,6 +571,6 @@ function riesgoDeRuta(abs, { repo, superficie, carril = null } = {}) {
 
 module.exports = {
   riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto, esControlGrave,
-  esControlGraveODeSeguridad, esCopiaOficial, COPIAS_OFICIALES,
+  esControlGraveODeSeguridad, esCopiaOficial, COPIAS_OFICIALES, sqlSuelto, empiezaANombrarUnSql, PLAZO_DE_SQL_MS, paraPruebas,
   VALORES_RIESGO_ALTO_POR, RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD,
 };

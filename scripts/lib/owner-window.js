@@ -838,7 +838,6 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'mark-tested') return 'manual-test';
     if (sub === 'runtime-waiver') return 'runtime-waiver';
     if (sub === 'compare-waiver') return 'compare-waiver';
-    if (sub === 'release-write-after') return 'write-after-release';
     if (sub === 'sign-adversarial-skip') return 'adversarial-skip';
     // contestar «skip» a la pregunta del pase del código lo contesta la persona; la coordinadora, con el dueño ausente y
     // la celda en skip, lo anota con --by-profile, que el guion comprueba. Una palabra opaca cuenta como el pedido
@@ -3152,8 +3151,10 @@ const VIA_COMUN = { ventana: 'window', terminal: 'terminal', delegacion: 'delega
 /**
  * El renglón `<firma>-signed` del gates.log: cómo se firmó, quién y para quién. Va antes de la constancia del guion.
  * `anotar(renglon)`: el guion que lo escribe en su propio registro (marker.js, con su carpeta de estado).
- * Después, el renglón del registro común de las firmas; si no se puede escribir, avisa y la firma sigue. `routed`: la
- * firma cierra un renglón que el freno desvió a la coordinadora.
+ * Después, el renglón del registro común de las firmas, con el de gates.log entero (`gatesLine`): es el que leen los
+ * frenos, y si no se puede escribir, tira y la firma no cuenta. `anotar` devuelve el renglón tal como lo escribió; si no
+ * lo devuelve, el común va como antes y sólo avisa si falla. `routed`: la firma cierra un renglón que el freno desvió a
+ * la coordinadora.
  * El renglón común dice si el proceso donde contestó la persona tenía el control remoto encendido
  * (`controlRemotoDeLaFirma`: `remotoConocido`, lo anotado al contestar, y `herramienta`, el proceso de la ventana). Si lo
  * tenía, o no se pudo saber, se le avisa por los canales de la sesión (`notificar(texto)`, o notify.js).
@@ -3165,11 +3166,16 @@ function firmar({ firma, via, sesion = null, destino = null, resumen = '', key =
   // lo que el guion suma al renglón (el ok de guardar, sus huellas) va primero: no pisa quién ni cómo se firmó
   const renglon = { ...(typeof extra === 'function' ? extra({ via, sesion, destino }) : extra || {}), name: `${firma}-signed`, status: 'ok', via, sesion, destino, resumen: una(resumen, 200),
     ...(typeof aprobadaTs === 'string' ? { aprobada_ts: aprobadaTs } : {}) };
-  if (anotar) anotar(renglon);
-  else {
+  // el renglón tal como quedó en gates.log: el que lo anota lo devuelve con lo que le sumó (la sesión, el repo, la historia)
+  let escrito = null;
+  if (anotar) {
+    const r = anotar(renglon);
+    escrito = r && typeof r === 'object' && r.name === renglon.name ? r : null;
+  } else {
     const dir = stateDir(casa === undefined ? casaDeLaCuenta() : casa);
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, 'gates.log'), `${JSON.stringify({ ts: new Date(ahora).toISOString(), ...renglon })}\n`);
+    escrito = { ts: new Date(ahora).toISOString(), ...renglon };
+    fs.appendFileSync(path.join(dir, 'gates.log'), `${JSON.stringify(escrito)}\n`);
   }
   // por la revisión que lanzó la propia sesión (sin coordinadora): firma la revisión, no una coordinadora
   const propia = via === 'revision' && sesion && sesion === destino;
@@ -3182,11 +3188,20 @@ function firmar({ firma, via, sesion = null, destino = null, resumen = '', key =
   const home = casa !== undefined ? casa : anotar ? os.homedir() : undefined;
   const remoto = controlRemotoDeLaFirma({ via, sesion, remotoConocido, herramienta, casa, casaDeCuenta });
   const enPantalla = avisar || ((m) => console.error(m));
+  // con el renglón de gates.log entero, el común es el que leen los frenos (signature-log.js `conFirmasDelComun`): si no
+  // se escribe, la firma no cuenta y el comando falla a la vista. Sin él (un guion que anota sin devolver lo escrito), el
+  // común queda como antes y avisa si falla: los frenos usan su par de gates.log
+  const enFirme = Boolean(escrito);
   let r;
   try {
     r = escribir({ signature: firma, via: VIA_COMUN[via] || via, signer: quien, orderedBy: sesion, target: destino, reason: resumen,
-      source: path.basename(process.argv[1] || '') || null, ...(key ? { key } : {}), ...(routed ? { routed: true } : {}), remoteControl: remoto, home, now: ahora, huella });
-  } catch (e) { r = { ok: false, error: e.message }; }
+      source: path.basename(process.argv[1] || '') || null, ...(key ? { key } : {}), ...(routed ? { routed: true } : {}), remoteControl: remoto, home, now: ahora, huella,
+      ...(enFirme ? { gatesLine: escrito, strict: true } : {}) });
+  } catch (e) {
+    if (enFirme) throw e;
+    r = { ok: false, error: e.message };
+  }
+  if (enFirme && (!r || !r.ok)) throw new Error(`la firma no quedó en el registro común de firmas: ${(r && r.error) || 'sin respuesta'}`);
   if (!r || !r.ok) enPantalla(`⚠️ la firma se dio, pero no quedó en el registro común de firmas: ${(r && r.error) || 'sin respuesta'}`);
   if (hayQueAvisar(remoto, via)) avisarFirmaADistancia({ firma, via, sesion, destino, ahora, remoto, notificar, avisar: enPantalla, que: aviso });
   avisarOficina(destino || sesion, home);

@@ -491,7 +491,7 @@ PY
   else mal "T27 control sin archivo: commits=$(git -C "$P" rev-list --count HEAD 2>/dev/null) hook-errors: $(head -2 "$H/.claude/.tycon-pipeline/hook-errors.log" 2>/dev/null)"; fi
   G0 "$GH" checkout -q -- scripts/ci/sql-compile.js
   # 6 · los dos repos desfasados: agent-skills llama la lib del arnés con el nombre viejo (regla entre repos)
-  CIERRE="$SKILLS_REPO/skills/tycon-pipeline/scripts/lib/constancia-cierre.js"
+  CIERRE="$SKILLS_REPO/skills/tycon-pipeline/scripts/lib/closing-record.js"
   anota_desde_skills() { # la constancia que anota un hook de agent-skills, contra el arnés en el sha que se le pase
     G0 "$GH" checkout -q "$1"
     ( fake_home_create "$H" && env TYCON_GUIDES_DIR="$GH" node -e '

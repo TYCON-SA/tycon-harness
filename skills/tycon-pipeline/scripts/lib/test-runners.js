@@ -15,7 +15,6 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const RESULT_FORMATS = Object.freeze(['junit', 'jest-json', 'trx']);
 // hasta dónde puede buscar su archivo detector una herramienta (`detect_depth`): 0 es sólo la carpeta que se prueba
@@ -332,9 +331,12 @@ function hallar(dir, nombre, hondo, problems) {
  * la entrada de la configuración: del repo probado no sale nada más.
  */
 function repoDe(dir) {
-  if (spawnSync('git', ['--version'], { windowsHide: true, encoding: 'utf8' }).error) return { id: null, problema: `no pude correr git para leer el remoto de ${dir}` };
   let r;
-  try { r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).resolverRemoto(dir); } catch (e) {
+  // adentro del `try`: mutation-check.js pasa por acá también en una copia de sólo skills, sin `scripts/lib` al lado
+  try {
+    if (require('./path-resolver.js').runGit(null, ['--version']).error) return { id: null, problema: `no pude correr git para leer el remoto de ${dir}` };
+    r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).resolverRemoto(dir);
+  } catch (e) {
     return { id: null, problema: `no pude cargar harness-repo.js del arnés para reconocer el remoto (${e && e.code ? e.code : e})` };
   }
   if (r.por === 'remoto-ilegible' || r.por === 'tope-de-saltos') return { id: null, problema: `no reconozco el remoto de ${dir} (${r.por}${r.url ? `: ${r.url}` : ''})` };

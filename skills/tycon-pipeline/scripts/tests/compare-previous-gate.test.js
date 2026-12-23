@@ -15,6 +15,8 @@
 //   T35      un archivo cuyo cambio ya entró a main del repo hermano cuenta como comparado (el privado de una tanda
 //            que sólo trae la historia); uno que el hermano todavía trae sigue pidiendo su humo
 //   T36      con la mezcla de main abierta (choque resuelto, sin commitear), lo que sólo trajo main no es candidato
+//   T37      `--covers` repetida suma, por smoke-run.sh de verdad: lo no declarado, lo vacío y lo que no existe no quedan cubiertos
+//   T2154    el mismo comando con distinto `--covers` son dos humos: ninguno tapa al otro
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/compare-previous-gate.test.js < /dev/null
 
@@ -492,6 +494,46 @@ test('T34 Candidatos_CoversDeclarado_CubiertoPorDeclaracion @story-8.167 @ac-22 
   assert.deepStrictEqual(e.covers, ['cli.js:get']);
 });
 
+test('T37 SmokeRun_CoversRepetido_SumaLosCandidatos @ficha-T-1635 — repetida, con comas o mezclada cubre lo mismo; lo no declarado, lo vacío y lo que no existe siguen sin cubrir', () => {
+  const archivos = { 'cli.js': CLI, 'otro.js': CLI, 'tercero.js': CLI, 'lab.js': '#!/usr/bin/env node\nconsole.log(1);\n' };
+  const L = laboratorio({ archivos, cambios: { 'cli.js': enGet, 'otro.js': enLaParteComun, 'tercero.js': enLaParteComun }, modificar: ['cli.js', 'otro.js', 'tercero.js'] });
+  // el humo de verdad, por smoke-run.sh; el comando va adentro de un `bash -c` por las llaves (ver T34)
+  const correr = (opciones, comando = ['{raiz}/lab.js']) => {
+    const linea = [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), L.storyPath, ...opciones, '--', process.execPath, ...comando]
+      .map((x) => `'${x.replace(/'/g, "'\\''")}'`).join(' ');
+    const r = spawnSync('bash', ['-c', `exec bash ${linea}`], { cwd: L.repo, encoding: 'utf8', env: L.env() });
+    return { ...r, e: cp().leerInforme(L.runDir()).at(-1) };
+  };
+  const { candidatos } = cp().candidatos({ storyPath: L.storyPath, repos: [L.repo] });
+  const faltan = (e) => cp().juicio({ candidatos, sinRepo: [], entradas: [e], exenciones: new Map(), storyText: '' }).faltan.map((f) => f.archivo);
+  const casos = [
+    // `{raiz}` como argumento suelto también llega entero al informe, y el humo cubre
+    [['--covers', 'cli.js:get', '--covers', 'otro.js'], ['cli.js:get', 'otro.js'], ['tercero.js'], ['lab.js', '{raiz}']],
+    [['--covers', 'cli.js:get,otro.js', '--covers', 'tercero.js'], ['cli.js:get', 'otro.js', 'tercero.js'], []],
+    // una lista vacía no cubre nada, ni borra lo que declaró la otra
+    [['--covers', ''], [], ['cli.js', 'otro.js', 'tercero.js']],
+    [['--covers', 'otro.js', '--covers', ''], ['otro.js'], ['cli.js', 'tercero.js']],
+  ];
+  for (const [opciones, covers, sinCubrir, comando] of casos) {
+    const r = correr(['--compare', ...opciones], comando);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.e.resultado, 'igual', JSON.stringify(r.e));
+    if (comando) assert.match(r.e.cmd, / lab\.js '?\{raiz\}'?$/);
+    assert.deepStrictEqual(r.e.covers, covers, opciones.join(' '));
+    assert.deepStrictEqual(faltan(r.e), sinCubrir, opciones.join(' '));
+  }
+  // un archivo que no existe: no se compara, se dice, y no cubre a ninguno aunque el último declarado exista
+  const { e } = correr(['--compare', '--covers', 'fantasma.js', '--covers', 'otro.js']);
+  assert.strictEqual(e.resultado, 'no-comparado');
+  assert.match(e.motivo, /nombra un archivo que no está en ningún repo/);
+  assert.deepStrictEqual(faltan(e), ['cli.js', 'otro.js', 'tercero.js']);
+  // la repetida sin valor, o sin `--compare`: sale 2 y no corre nada
+  const antes = cp().leerInforme(L.runDir()).length;
+  assert.strictEqual(correr(['--compare', '--covers', 'otro.js', '--covers']).status, 2);
+  assert.strictEqual(correr(['--covers', 'otro.js', '--covers', 'tercero.js']).status, 2);
+  assert.strictEqual(cp().leerInforme(L.runDir()).length, antes);
+});
+
 // ── Lo que encontró el pase adversarial de la 8.243 ───────────────────────────────────────────────────────────────────
 const analizar = (codigo, buscar, sh = false) => {
   const lineas = codigo.join('\n').split('\n');
@@ -573,6 +615,28 @@ test('P5 NoComparado_NoBorraUnDistinto @story-8.167 @ac-12 — repetir el humo y
   assert.strictEqual(juzgar(['distinto', 'no-comparado']).noDeclaradas.length, 1, 'el «distinto» sigue frenando');
   // un «igual» posterior sí reemplaza al «distinto» (se arregló el código y se volvió a correr)
   assert.strictEqual(juzgar(['distinto', 'igual']).noDeclaradas.length, 0);
+});
+
+// T2154: el mismo comando con distinto `--covers` son dos humos
+const conCovers = (covers, resultado, ts) => ({ cmd: 'node {raiz}/lab.js', archivo: 'lab.js', repo: RAIZ, covers, resultado, ts });
+const quedan = (...entradas) => cp().ultimas(entradas).map((e) => e.ts);
+
+test('T2154 SameCommandOtherCovers_BothCount @ficha-T-2154 — cada humo cubre lo que declara, y el orden de `--covers` no cuenta', () => {
+  const candidatos = ['a.js', 'b.js'].map((archivo) => ({ archivo, repo: RAIZ, subcomandos: [], sinSubcomando: true }));
+  const j = cp().juicio({ candidatos, entradas: [conCovers(['a.js'], 'igual', 1), conCovers(['b.js'], 'igual', 2)] });
+  assert.deepStrictEqual([j.faltan, j.cubiertos.map((c) => c.archivo)], [[], ['a.js', 'b.js']]);
+  assert.deepStrictEqual(quedan(conCovers(['a.js', 'b.js'], 'igual', 1), conCovers(['b.js', 'a.js', 'b.js'], 'igual', 2)), [2]);
+});
+
+test('T2154 LaterNotCompared_KeepsDifference @ficha-T-2154 — ni un «no comparado» ni el «igual» de otro `--covers` tapan un «distinto»', () => {
+  for (const [covers, resultado] of [[['a.js'], 'no-comparado'], [['b.js'], 'no-comparado'], [['a.js', 'b.js'], 'igual']]) {
+    const j = cp().juicio({ entradas: [conCovers(['a.js'], 'distinto', 1), conCovers(covers, resultado, 2)] });
+    assert.deepStrictEqual(j.noDeclaradas.map((e) => e.ts), [1], `${covers} ${resultado}`);
+  }
+});
+
+test('T2154 SameSmokeAgain_ReplacesFirst @ficha-T-2154 — la segunda corrida igual a la primera la reemplaza', () => {
+  assert.deepStrictEqual(quedan(conCovers(['a.js'], 'distinto', 1), conCovers(['a.js'], 'igual', 2)), [2]);
 });
 
 test('P6 HumoDeOtraVersion_NoCuenta @story-8.167 @ac-11 — el freno mira sobre qué árbol corrió el humo', () => {

@@ -28,7 +28,7 @@ _(scripts/nightly/watcher/vigilante.js + inbox/watcher/)_
 
 **Quién la usa:** El disparador del sistema que genera desde `exam-config.json` y el aviso de arranque; `--dry-run` diagnostica sin gastar.
 
-**Dónde se prueba:** `periodic-exam.test.js`
+**Dónde se prueba:** `periodic-exam.test.js` y, la tarea programada de la Mac, `periodic-exam-mac.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscontrols-benchperiodic-examjs)
 
@@ -455,16 +455,6 @@ _(pipelines/azure-pipelines-tablero.yml + scripts/nightly/dashboard/seal.js + sc
 **Dónde se prueba:** sin suite propia
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscontrols-benchreport-namejs)
-
-## scripts/hooks/pending-outside-notice.js
-
-**Qué es:** Avisa al abrir la sesión si un commit de los últimos 7 días escribió una deuda o una propuesta de guía en `tasks/todo.md` o en `guides/guide-update-proposals.md`, congelados desde la mudanza de los pendientes (T-596).
-
-**Por qué existe:** El tablero es la única fuente de los pendientes: lo que se escribe en el archivo viejo no lo ve nadie.
-
-**Quién la usa:** El arranque, en el repo de la sesión. Compara por clave con el commit anterior: reescribir, cerrar o mover no cuenta. Medido contra el mes anterior: ningún falso, por eso no va en sombra. Se apaga con `TYCON_PENDING_OUTSIDE_NOTICE=0`.
-
-**Dónde se prueba:** `scripts/tests/pending-outside-door.test.js`
 
 ## scripts/tools/pending.js
 

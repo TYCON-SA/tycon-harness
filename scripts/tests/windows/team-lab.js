@@ -531,10 +531,11 @@ function settingsFacts(file, { platform = process.platform } = {}) {
   const s = read.value && typeof read.value === 'object' ? read.value : {};
   out.env = s.env && typeof s.env === 'object' ? s.env : null;
   out.cleanup_period_days = s.cleanupPeriodDays === undefined ? null : s.cleanupPeriodDays;
-  const all = C.registeredHooks(s);
+  // cada freno de la línea agrupada, por su nombre: si se cae uno entre dos fotos, `comparePhotos` lo ve
+  const all = C.registeredControls(s);
   out.hooks = all.filter((h) => !isHarnessStartup(h.command)).map((h) => {
     const item = { event: h.event, matcher: h.matcher, name: h.file ? F.hookName(h.file, platform) : L.clip(h.command, 120), runner: h.runner, file: h.file, command: h.command, is_async: h.is_async };
-    item.exists = h.file ? fs.existsSync(h.file) : null;
+    item.exists = h.file ? !C.missingFile(h) : null;
     if (h.file && /\.sh$/.test(h.file) && item.exists) { try { item.has_cr = fs.readFileSync(h.file).includes('\r\n'); } catch (_) { item.has_cr = null; } }
     return item;
   });

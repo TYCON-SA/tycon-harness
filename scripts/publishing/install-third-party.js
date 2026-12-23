@@ -45,9 +45,8 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const { loadManifest, DEFAULT_MANIFEST } = require('./third-party-coverage.js');
-const { sinGitDelPadre, idiomaFijo } = require('../lib/clean-git-env.js');
+const { sinGitDelPadre, idiomaFijo, spawnGitCuttingTree } = require('../lib/clean-git-env.js');
 
 const TAG = 'skills de terceros';
 const TMP_MARK = '.tycon-tmp';
@@ -65,16 +64,35 @@ const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 const { blobSha, treeSha } = require('../lib/git-tree-hash.js');
 
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// El `fetch` del origen va con tope: al vencer, spawnGitCuttingTree corta también a lo que git lanzó, que si no sigue
+// escribiendo en la carpeta temporal después de borrada (Mac y Linux) o la tiene abierta (Windows; lo mide el control de
+// T17, en su prueba).
 function git(cwd, args, { input, timeout, binary = false } = {}) {
-  const r = spawnSync('git', ['-C', cwd, ...args], {
+  const r = spawnGitCuttingTree(['-C', cwd, ...args], {
     windowsHide: true,
     input, timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
     // mensajes de git en inglés siempre: la clasificación de fallas (no-network / no-origin / missing-commit) los lee
     env: idiomaFijo(sinGitDelPadre({ GIT_TERMINAL_PROMPT: '0' })),
   });
-  const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT');
+  const { timedOut } = r;
   const stderr = Buffer.isBuffer(r.stderr) ? r.stderr.toString('utf8') : (r.stderr || '');
   return { status: r.status, stdout: r.stdout, stderr: r.error && !timedOut ? `${r.error.message} ${stderr}` : stderr, timedOut };
+}
+/**
+ * Borra una carpeta temporal del paso. En Windows reintenta unos 3 s: un proceso recién cortado tarda en soltarla. En Mac
+ * y Linux una carpeta en uso se borra igual, y reintentar no cambia nada. Si no puede, lo dice en un renglón, y lo que sigue —soltar el cerrojo— se hace igual.
+ */
+function dropTmp(dir) {
+  const until = Date.now() + 3000;
+  let why = '';
+  for (;;) {
+    // sin `maxRetries`: ese tope se cuenta por cada carpeta de adentro, y con varias la espera se multiplica
+    try { fs.rmSync(dir, { recursive: true, force: true }); why = ''; } catch (e) { why = e.code || e.message; }
+    if (!fs.existsSync(dir)) return;
+    if (process.platform !== 'win32' || Date.now() >= until) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  }
+  say(`⚠ ${TAG}: no pude borrar la carpeta temporal ${dir} (${why || 'sigue ahí'}) — no molesta a nada; podés borrarla a mano`);
 }
 /** Qué árboles están en el clon (una sola llamada para todos). */
 function presentTrees(repo, trees) {
@@ -606,7 +624,7 @@ function run({ repo, manifestPath, statePath, check = false, env = process.env }
     proprietaryNotice(manifest, env, daily);
     if (!check && JSON.stringify(state) !== before) saveState(statePath, state);
   } finally {
-    for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of tmpDirs) dropTmp(d);
     if (!check) fs.rmSync(lockDir, { recursive: true, force: true });
   }
 }

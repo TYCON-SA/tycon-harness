@@ -91,10 +91,10 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { execFileSync } = require('child_process');
+const { gitOrThrow } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 
 function git(repo, args, opts) {
-  return execFileSync('git', ['-C', repo, ...args],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 32 * 1024 * 1024, ...(opts || {}) });
+  return gitOrThrow(repo, args, { timeout: 20000, maxBuffer: 32 * 1024 * 1024, ...opts });
 }
 
 // 🔴 El criterio de "esto es una story" se IMPORTA del lint local, no se reescribe: un detector propio tomaría por
@@ -1090,7 +1090,7 @@ function rutaEnEsteRepo(declarada, enGit, porCaja) {
 /** El sha256 de lo que guarda git en `ref:rel`, o null. La salida se compara sin los `\r` de fin de línea, como la matriz. */
 function huellaEnGit(repo, ref, rel, binario) {
   let bytes;
-  try { bytes = execFileSync('git', ['-C', repo, 'show', `${ref}:${rel}`], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 64 * 1024 * 1024 }); } catch (_e) { return null; }
+  try { bytes = gitOrThrow(repo, ['show', `${ref}:${rel}`], { timeout: 20000, maxBuffer: 64 * 1024 * 1024, binary: true }); } catch (_e) { return null; }
   return crypto.createHash('sha256').update(binario ? bytes : bytes.toString('utf8').replace(/\r\n/g, '\n')).digest('hex');
 }
 
@@ -1356,7 +1356,8 @@ function revisarConstancias({ repo, base, staged, fase }) {
 // la regla de la mudanza es la misma que usa el lint de historias del commit: vive en scripts/lib/story-move.js, con el git
 // del portón; scripts/lib/rule-places.json frena otra copia de ella
 const SM = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
-const gitDe = (repo) => (args, opts) => git(repo, args, opts);
+// y la lectura en bytes que ella pide (`encoding: 'buffer'`) se traduce a la de la función única de git
+const gitDe = (repo) => (args, { encoding, ...opts } = {}) => git(repo, args, { ...opts, binary: encoding === 'buffer' });
 
 function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
   const hallazgos = [];
@@ -1850,7 +1851,7 @@ function autoprueba() {
   const HOY_FIJO = '2026-11-01';
   const os = require('os');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-'));
-  const sh = (...a) => execFileSync('git', ['-C', tmp, ...a], { stdio: 'ignore' });
+  const sh = (...a) => gitOrThrow(tmp, a);
   fs.mkdirSync(path.join(tmp, 'specs', 'stories'), { recursive: true });
   const story = (estado, extra = '') => `---\nstory: "1.1"\nepic: "1"\nstatus: ${estado}\n${extra}---\n# Story 1.1\n`;
   fs.writeFileSync(path.join(tmp, 'specs', 'stories', '1-1.md'), story('in-progress'));
@@ -2071,7 +2072,7 @@ function autoprueba() {
   // máquina, un hook salteado): el freno del commit no los toca. Mismo criterio que el hook, misma
   // asimetría — lo que el pull request ROMPE frena; lo que ya venía roto avisa.
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-engram-'));
-  const sh2 = (...a) => execFileSync('git', ['-C', tmp2, ...a], { stdio: 'ignore' });
+  const sh2 = (...a) => gitOrThrow(tmp2, a);
   const commit2 = (m) => { sh2('add', '-A'); sh2('-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', m); };
   const entrada = (id, mes) => ({ id, created_by: 't', created_at: `2026-${String(mes).padStart(2, '0')}-01T00:00:00Z`, sessions: 0, memories: 1, prompts: 0 });
   const escribirIndice = (ids) => fs.writeFileSync(path.join(tmp2, '.engram', 'manifest.json'),
@@ -2092,7 +2093,7 @@ function autoprueba() {
   // Heredado: la base YA venía en deriva y el pull request no empeora nada (toca otra cosa de
   // `.engram/`, así que el chequeo igual mira).
   const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-engram2-'));
-  const sh3 = (...a) => execFileSync('git', ['-C', tmp3, ...a], { stdio: 'ignore' });
+  const sh3 = (...a) => gitOrThrow(tmp3, a);
   fs.mkdirSync(path.join(tmp3, '.engram', 'chunks'), { recursive: true });
   sh3('init', '-q', '-b', 'main', '.');
   for (const id of ['aaaa1111', 'bbbb2222', 'cccc3333']) fs.writeFileSync(path.join(tmp3, '.engram', 'chunks', `${id}.jsonl.gz`), zlib.gzipSync('{}\n'));
@@ -2118,7 +2119,7 @@ function autoprueba() {
   // La referencia vieja ilegible: avisa, no frena. Nunca se rechaza un pull request por lo que no
   // se pudo comparar, y nunca se lo da por bueno por eso mismo.
   const tmp4 = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-engram3-'));
-  const sh4 = (...a) => execFileSync('git', ['-C', tmp4, ...a], { stdio: 'ignore' });
+  const sh4 = (...a) => gitOrThrow(tmp4, a);
   fs.mkdirSync(path.join(tmp4, '.engram', 'chunks'), { recursive: true });
   sh4('init', '-q', '-b', 'main', '.');
   fs.writeFileSync(path.join(tmp4, '.engram', 'chunks', 'aaaa1111.jsonl.gz'), zlib.gzipSync('{}\n'));
@@ -2133,7 +2134,7 @@ function autoprueba() {
   // 🔴 Base de merge, no punta de main: main repara el índice DESPUÉS
   // del fork; la rama, abierta antes, ni tocó esos ids. Contra la punta saldrían como «perdidas».
   const tmp5 = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-engram4-'));
-  const sh5 = (...a) => execFileSync('git', ['-C', tmp5, ...a], { stdio: 'ignore' });
+  const sh5 = (...a) => gitOrThrow(tmp5, a);
   const commit5 = (m) => { sh5('add', '-A'); sh5('-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', m); };
   fs.mkdirSync(path.join(tmp5, '.engram', 'chunks'), { recursive: true });
   sh5('init', '-q', '-b', 'main', '.');
@@ -2161,7 +2162,7 @@ function autoprueba() {
 
   // 🔴 Sin base de merge (historias sin ancestro común, clon shallow) → AVISA, no cae a la punta.
   const tmp6 = fs.mkdtempSync(path.join(os.tmpdir(), 'cigate-engram5-'));
-  const sh6 = (...a) => execFileSync('git', ['-C', tmp6, ...a], { stdio: 'ignore' });
+  const sh6 = (...a) => gitOrThrow(tmp6, a);
   fs.mkdirSync(path.join(tmp6, '.engram', 'chunks'), { recursive: true });
   sh6('init', '-q', '-b', 'main', '.');
   for (const id of ['aaaa1111', 'bbbb2222']) fs.writeFileSync(path.join(tmp6, '.engram', 'chunks', `${id}.jsonl.gz`), zlib.gzipSync('{}\n'));
@@ -2180,7 +2181,7 @@ function autoprueba() {
   // otro por `--staged`.
   const memoryRepo = (prefix) => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-    const sh = (...a) => execFileSync('git', ['-C', d, ...a], { stdio: 'ignore' });
+    const sh = (...a) => gitOrThrow(d, a);
     fs.mkdirSync(path.join(d, '.engram', 'chunks'), { recursive: true });
     sh('init', '-q', '-b', 'main', '.');
     for (const id of ['aaaa1111', 'bbbb2222']) fs.writeFileSync(path.join(d, '.engram', 'chunks', `${id}.jsonl.gz`), zlib.gzipSync(`{"id":"${id}"}\n`));

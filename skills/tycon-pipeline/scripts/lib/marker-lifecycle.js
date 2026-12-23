@@ -445,9 +445,34 @@ function cmdSet(payloadJson) {
     if (conArranque) marker.stepTimings = conArranque.stepTimings;
   }
   writeMarker(marker);
+  // sólo al abrirla: con la misma historia (también renumerada) la sesión ya la tenía
+  if (at(existing, 'storyId') !== marker.storyId) borrarNotaAnterior(marker.lastTouch, marker.storyId);
   // un set que retoma con otros pasos o reemplaza la story cambia lo que el archivo de estado dice
   syncSessionState(estado.SID);
   process.stdout.write(JSON.stringify(marker, null, 2));
+}
+
+/**
+ * La sesión toma una historia (la abre, la adopta o la restaura) a la hora `tomada`: su nota de antes (`marker.js doing`)
+ * es de otro trabajo y se borra. Con la historia abierta `doing` no deja reemplazarla, y la oficina seguiría mostrando su
+ * hora. Se llama con el marcador ya escrito, y no frena: lo que no se pudo leer o borrar se dice en una línea.
+ */
+function borrarNotaAnterior(tomada, story) {
+  const file = doingFileOf(estado.SID);
+  try {
+    const nota = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const anotada = Date.parse(nota && nota.at);
+    if (!Number.isFinite(anotada)) throw new Error('no dice cuándo se anotó');
+    if (anotada >= Date.parse(tomada)) return;
+    fs.unlinkSync(file);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    const motivo = String(e.message).replace(/\s+/g, ' ');
+    process.stderr.write(`[marker] la historia ${story} quedó abierta, pero no pude borrar la nota anterior de esta sesión (${motivo}): borrala con marker.js doing clear\n`);
+    return;
+  }
+  avisarOficina();
+  appendLog('doing.log', { kind: 'DOING_CLEAR', story: String(story), reason: 'story-taken' });
 }
 
 function cmdGet(opcion) {
@@ -1366,7 +1391,7 @@ function cmdClear(rest = []) {
           if (!clave) process.stderr.write(`[marker] el volcado de tiempos va suelto a ${runsDir}: no pude calcular la clave de la carpeta de la story (${ki.error}).\n`);
           // la carpeta de la corrida que se limpia (su `runDir`, o la de su apertura): la misma regla que todos
           // (lib/run-dir.js); sin ninguna, la de la regla sin marcador
-          if (clave) target = require('../pipeline.js').resolveRunDir(marker.repoPath, String(marker.storyId), false, sp || undefined, { marker }) || null;
+          if (clave) target = require('./run-dir.js').resolveRunDir(marker.repoPath, String(marker.storyId), false, sp || undefined, { marker }) || null;
         } catch (e) {
           process.stderr.write(`[marker] no pude calcular la carpeta de la corrida para el volcado de tiempos (${e.message}): va suelto a ${runsDir}.\n`);
         }
@@ -1444,5 +1469,5 @@ module.exports = {
   anotarEsperaMainEnDoing, limpiarEsperaMainEnDoing, cmdWaitingOnMain, firmasDelVolcado, cmdAppendFile,
   rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre,
   anotarEnElRegistro, cmdPr, pedidosDeLaCorrida, avisarPedidosSinAnotar, frenarSiFaltanPedidos, reposSinPr,
-  lanzarEsperaDeCompilacion, cmdClear, cmdIsActive,
+  lanzarEsperaDeCompilacion, cmdClear, cmdIsActive, borrarNotaAnterior,
 };

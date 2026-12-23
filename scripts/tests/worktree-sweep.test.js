@@ -46,8 +46,26 @@ let serial = 0;
 
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, HOME: path.join(tmp, 'git-home') } });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr || r.error || `salió ${r.status}`}`);
   return r.stdout.trim();
+}
+
+/** Un repo con su remoto desnudo y un commit en main; `declara` son los repos hermanos que nombra su configuración. */
+function clonar(base, root, nombre, declara = []) {
+  const bare = path.join(base, `${nombre}.git`);
+  git(base, 'init', '-q', '--bare', '-b', 'main', bare);
+  const repo = path.join(root, nombre);
+  git(base, 'clone', '-q', bare, repo);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'uno\n');
+  if (declara.length) {
+    fs.mkdirSync(path.join(repo, '.tycon'));
+    fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos:\n${declara.map((d) => `    - ${d}\n`).join('')}`);
+  }
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'primero');
+  git(repo, 'push', '-q', 'origin', 'HEAD:main');
+  git(repo, 'fetch', '-q', 'origin');
+  return repo;
 }
 
 /** Un lugar nuevo: { root (la carpeta de los repos), repo (clon con origin), home }. */
@@ -58,15 +76,7 @@ function lugar() {
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(path.join(tmp, 'git-home'), { recursive: true });
-  const bare = path.join(base, 'remoto.git');
-  git(base, 'init', '-q', '--bare', '-b', 'main', bare);
-  const repo = path.join(root, 'producto');
-  git(base, 'clone', '-q', bare, repo);
-  fs.writeFileSync(path.join(repo, 'a.txt'), 'uno\n');
-  git(repo, 'add', 'a.txt');
-  git(repo, 'commit', '-q', '-m', 'primero');
-  git(repo, 'push', '-q', 'origin', 'HEAD:main');
-  git(repo, 'fetch', '-q', 'origin');
+  const repo = clonar(base, root, 'producto');
   return { base, root, repo, home };
 }
 
@@ -205,7 +215,7 @@ test('Close_Story_FetchesOrigin_BeforeJudging', () => {
   const wt = carpeta(L, 'producto-wt-9', 'feat/9.1-x');
   // el merge entra al remoto desde otro clon: el clon local no lo sabe hasta traer origin
   const otro = path.join(L.base, 'otro-clon');
-  git(L.base, 'clone', '-q', path.join(L.base, 'remoto.git'), otro);
+  git(L.base, 'clone', '-q', path.join(L.base, 'producto.git'), otro);
   git(L.repo, 'push', '-q', 'origin', 'feat/9.1-x');
   git(otro, 'fetch', '-q', 'origin');
   git(otro, 'merge', '-q', '--no-ff', '-m', 'merge', 'origin/feat/9.1-x');
@@ -292,6 +302,145 @@ test('T21 WorktreeSweep_RegistroIlegible_NoBorraNinguna @story-8.318 @ac-17 — 
     assert.ok(fs.existsSync(wt), 'borró sin poder ver');
     assert.match(r.out, /producto-wt-x \(no pude ver si tiene una ejecución abierta/);
   } finally { fs.chmodSync(log, 0o644); }
+});
+
+// ── la copia de código de una corrida abierta en otro repo (@ficha-T-2055) ───────────────────────────────────────────
+// Una historia de varios repos tiene su corrida abierta en la copia de documentos; su copia de código, limpia y atrasada,
+// se ve igual que una ya mergeada.
+
+/** La corrida `sid` de `story`, abierta en una copia del repo `documentos` (que declara a `producto`) en la rama `rama`. */
+function corridaEnDocumentos(L, { rama, story = '7.2', sid = 's-docs', en = 'documentos-wt' }) {
+  const D = { ...L, repo: clonar(L.base, L.root, 'documentos', ['producto']) };
+  const wt = path.join(L.root, en);
+  git(D.repo, 'worktree', 'add', '-q', '-b', rama, wt, 'origin/main');
+  return { wt, ...abrirEn(D, wt, sid, story) };
+}
+
+/** Una copia limpia y sin commits propios, atrasada: main avanzó después de crearla. */
+function atrasada(L, nombre, rama) {
+  const wt = path.join(L.root, nombre);
+  git(L.repo, 'worktree', 'add', '-q', '-b', rama, wt, 'origin/main');
+  git(L.repo, 'commit', '-q', '--allow-empty', '-m', `main avanza después de ${nombre}`);
+  git(L.repo, 'push', '-q', 'origin', 'HEAD:main');
+  git(L.repo, 'fetch', '-q', 'origin');
+  return wt;
+}
+
+test('T-2055 Barrido_CopiaDeUnaCorridaDeOtroRepo_Queda @ficha-T-2055 — la de la misma rama en un repo hermano y la que nombra la historia quedan con su rama; la ajena se borra; con la corrida cerrada, todas', () => {
+  const L = lugar();
+  const misma = atrasada(L, 'producto-wt-misma', 'feat/turnos');
+  const nombra = atrasada(L, 'producto-wt-nombra', 'story/7-2-api');
+  const carpetaNombra = atrasada(L, 'producto-wt-7.2', 'feat/pantalla');
+  const ajena = atrasada(L, 'producto-wt-ajena', 'feat/17.2-otra');
+  corridaEnDocumentos(L, { rama: 'feat/turnos' });
+  const r = correr(L, ['--force']);
+  assert.strictEqual(r.rc, 0, r.err);
+  for (const wt of [misma, nombra, carpetaNombra]) assert.ok(fs.existsSync(wt), `borró ${path.basename(wt)}: ${r.out}`);
+  assert.ok(ramas(L).includes('feat/turnos') && ramas(L).includes('story/7-2-api'), 'borró la rama');
+  assert.match(r.out, /producto-wt-misma \(es de una ejecución abierta en documentos-wt: su misma rama \(story 7\.2, sesión s-docs\)\)/);
+  assert.match(r.out, /producto-wt-nombra \(es de una ejecución abierta en documentos-wt: nombra su historia \(story 7\.2, sesión s-docs\)\)/);
+  assert.ok(!fs.existsSync(ajena), `la que nadie nombra quedó: ${r.out}`);
+  // el cierre de la historia, con la corrida todavía abierta: el mismo criterio
+  assert.match(correr(L, ['--story', '7.2']).out, /no la toqué: producto-wt-nombra — es de una ejecución abierta en documentos-wt/);
+  assert.ok(fs.existsSync(nombra));
+  // una corrida cerrada no protege más: la misma regla de gates.log que protege la carpeta de la corrida
+  openRuns.cerrar({ sid: 's-docs', sesion: 's-docs', home: L.home, motivo: 'prueba' });
+  correr(L, ['--force']);
+  for (const wt of [misma, nombra, carpetaNombra]) assert.ok(!fs.existsSync(wt), `la corrida cerrada sigue protegiendo ${path.basename(wt)}`);
+});
+
+test('T-2055 Barrido_MismaRamaEnUnRepoQueNoEsHermano_SeBorra @ficha-T-2055 — el mismo nombre de rama en un repo que nadie declaró no protege', () => {
+  const L = lugar();
+  const T = { ...L, repo: clonar(L.base, L.root, 'tercero') };
+  const wt = atrasada(T, 'tercero-wt-misma', 'feat/turnos');
+  corridaEnDocumentos(L, { rama: 'feat/turnos' });
+  const r = correr(L, ['--force']);
+  assert.ok(!fs.existsSync(wt), r.out);
+});
+
+test('T-2055 Barrido_HermanoDeclaradoQueNoSeUbica_Queda @ficha-T-2055 — con la corrida en una copia adentro de su repo y dos repos con el nombre del hermano, la copia de la misma rama queda', () => {
+  const L = lugar();
+  const wt = atrasada(L, 'producto-wt-misma', 'feat/turnos');
+  const ajena = atrasada(L, 'producto-wt-ajena', 'feat/otra');
+  fs.mkdirSync(path.join(L.root, 'cliente'));
+  clonar(path.join(L.root, 'cliente'), path.join(L.root, 'cliente'), 'producto');
+  corridaEnDocumentos(L, { rama: 'feat/turnos', en: path.join('documentos', '.claude', 'worktrees', 'turnos') });
+  const r = correr(L, ['--force']);
+  assert.ok(fs.existsSync(wt), r.out);
+  assert.match(r.out, /producto-wt-misma \(es de una ejecución abierta en turnos: su misma rama/);
+  assert.ok(!fs.existsSync(ajena), r.out);
+});
+
+test('T-2055 Barrido_DosCopiasConSuCorridaTerminada_SeBorran @ficha-T-2055 — dos copias de la misma historia, cada una con su corrida terminada, no se protegen entre sí', () => {
+  const L = lugar();
+  const copias = ['a', 'b'].map((n) => atrasada(L, `producto-wt-${n}`, `story/7-2-${n}`));
+  copias.forEach((wt, i) => { marcador(L, `s-${i}`, wt); abrirEn(L, wt, `s-${i}`, '7.2'); });
+  correr(L, ['--force']);   // cierra los marcadores
+  const r = correr(L, ['--force']);
+  for (const wt of copias) assert.ok(!fs.existsSync(wt), r.out);
+});
+
+test('T-2055 Barrido_CorridaTerminadaCuyaCarpetaQueda_Protege @ficha-T-2055 — terminada y sin cerrar, con commits sin mergear en su copia: el barrido no la cierra, y sus copias de código quedan', () => {
+  const L = lugar();
+  const misma = atrasada(L, 'producto-wt-misma', 'feat/turnos');
+  const nombra = atrasada(L, 'producto-wt-nombra', 'story/7-2-api');
+  const { wt } = corridaEnDocumentos(L, { rama: 'feat/turnos' });
+  marcador(L, 's-docs', wt);
+  git(wt, 'commit', '-q', '--allow-empty', '-m', 'historia sin mergear');
+  const r = correr(L, ['--force']);
+  assert.ok(fs.existsSync(misma) && fs.existsSync(nombra), r.out);
+});
+
+test('T-2055 UnaCarpeta_CopiaDeUnaCorridaDeOtroRepo_NoVaALaPapelera @ficha-T-2055 — el cierre de una sesión y el cuidador la dejan y dicen por qué', () => {
+  const L = lugar();
+  const wt = atrasada(L, 'producto-wt-misma', 'feat/turnos');
+  corridaEnDocumentos(L, { rama: 'feat/turnos' });
+  const r = aLaPapelera(L, wt);
+  assert.strictEqual(r.trashed, false);
+  assert.match(r.why, /es de una ejecución abierta en documentos-wt/);
+  assert.ok(fs.existsSync(wt));
+});
+
+test('T-2055 Barrido_CorridaQueNoSePuedeLeer_NoBorra @ficha-T-2055 — sin saber la rama o los hermanos de una corrida abierta no borra ninguna y lo dice', () => {
+  const casos = {
+    'git no lee su carpeta': (c) => fs.writeFileSync(path.join(c.wt, '.git'), 'roto\n'),
+    'su apertura no dice dónde está': (c, L) => fs.appendFileSync(path.join(stateDir(L.home), 'gates.log'), `${JSON.stringify({ name: 'run-open', sesion: 's-docs', story: '7.2' })}\n`),
+  };
+  for (const [caso, romper] of Object.entries(casos)) {
+    const L = lugar();
+    const wt = atrasada(L, 'producto-wt-x', 'feat/x');
+    romper(corridaEnDocumentos(L, { rama: 'feat/turnos' }), L);
+    const r = correr(L, ['--force']);
+    assert.strictEqual(r.rc, 0, r.err);
+    assert.ok(fs.existsSync(wt), `${caso}: borró sin saber`);
+    assert.match(r.out, /producto-wt-x \(no pude ver si es de una ejecución abierta \(story 7\.2, sesión s-docs\): .+marker\.js clear-session s-docs/, caso);
+  }
+});
+
+test('T-2055 Barrido_CorridaSinSuCarpeta_SoloProtegeLoQueNombraSuHistoria @ficha-T-2055 — una corrida cuya copia ya no está no apaga el barrido de las demás', () => {
+  const L = lugar();
+  const nombra = atrasada(L, 'producto-wt-nombra', 'story/7-2-api');
+  const ajena = atrasada(L, 'producto-wt-ajena', 'feat/otra');
+  fs.rmSync(corridaEnDocumentos(L, { rama: 'feat/turnos' }).wt, { recursive: true });
+  const r = correr(L, ['--force']);
+  assert.ok(fs.existsSync(nombra), r.out);
+  assert.ok(!fs.existsSync(ajena), r.out);
+});
+
+test('T-2055 Barrido_MarcadorTerminadoEnUnaCopiaProtegida_NoSeCierra @ficha-T-2055 — la copia queda con su marcador; y la corrida terminada de la propia carpeta no la protege de sí misma', () => {
+  const L = lugar();
+  const protegida = atrasada(L, 'producto-wt-nombra', 'story/7-2-api');
+  const propia = atrasada(L, 'producto-wt-propia', 'story/8-1-api');
+  const m = marcador(L, 's-protegida', protegida);
+  marcador(L, 's-propia', propia);
+  abrirEn(L, propia, 's-propia', '8.1');
+  corridaEnDocumentos(L, { rama: 'feat/turnos' });
+  // la primera pasada cierra el marcador de la propia y la segunda la borra
+  const r = correr(L, ['--force']);
+  assert.ok(fs.existsSync(protegida) && fs.existsSync(m), r.out);
+  const otra = correr(L, ['--force']);
+  assert.ok(fs.existsSync(protegida) && fs.existsSync(m), otra.out);
+  assert.ok(!fs.existsSync(propia), otra.out);
 });
 
 // ── la máquina se limpia sola: el barrido en cada arranque, de fondo (@story-8.164) ──────────────────────────────────
@@ -467,7 +616,7 @@ test('T17 8.164-ConteoSemanal_DeRamas @story-8.164 @ac-17 — una vez por semana
   }
   git(L.repo, 'fetch', '-q', 'origin');
   // el servidor ya borró feat/z: el clon todavía la ve
-  git(path.join(L.base, 'remoto.git'), 'branch', '-D', 'feat/z');
+  git(path.join(L.base, 'producto.git'), 'branch', '-D', 'feat/z');
   arranque(L);
   const primero = arranque(L);
   assert.match(primero.out, /2 rama\(s\) remota\(s\) ya entrada\(s\) a main/, primero.out);
@@ -651,6 +800,164 @@ test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada o re
   assert.ok(!fs.existsSync(vieja), `la parada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(!fs.existsSync(hecha), `la retirada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(fs.existsSync(retirada), `borró la copia de una sesión que retiró Claude Code\n${r.out}`);
+});
+
+// ── T-2176: las referencias origin/* de ramas que el servidor ya no tiene se sacan en la pasada semanal ──
+// En una máquina quedaron 2.580 referencias contra 168 ramas del servidor, y `git remote prune` fallaba entero en macOS
+// con dos ramas que sólo difieren en una mayúscula.
+
+const remotas = (L) => git(L.repo, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin').split('\n').filter(Boolean);
+const listasDir = (L) => path.join(stateDir(L.home), 'remote-refs-pruned');
+const listas = (L) => { try { return fs.readdirSync(listasDir(L)).map((f) => path.join(listasDir(L), f)); } catch (_) { return []; } };
+const selloSemanal = (L) => path.join(stateDir(L.home), 'branch-count-last');
+
+/** Sube cada rama al servidor y la trae; con `borrar`, el servidor después la borra (el clon todavía la ve). */
+function ramasEnServidor(L, subir, borrar = []) {
+  for (const rama of subir) git(L.repo, 'push', '-q', 'origin', `HEAD:refs/heads/${rama}`);
+  git(L.repo, 'fetch', '-q', 'origin');
+  for (const rama of borrar) git(path.join(L.base, 'producto.git'), 'update-ref', '-d', `refs/heads/${rama}`);
+}
+
+/**
+ * El par de mayúsculas como queda en una Mac: la vieja en minúscula en packed-refs y la viva en mayúscula como archivo
+ * suelto, con el mismo commit (en el disco de macOS sacar la vieja suelta se llevaba la viva); y un par entero de viejas,
+ * que en una misma tanda se trababa.
+ */
+function parDeMayusculas(L) {
+  // wt/Vieja7 nunca está en el servidor: si se trajera, su archivo suelto y el de wt/vieja7 serían uno solo en macOS
+  ramasEnServidor(L, ['wt/Fila159']);
+  const sha = git(L.repo, 'rev-parse', 'HEAD');
+  git(L.repo, 'update-ref', '-d', 'refs/remotes/origin/wt/Fila159');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/fila159', sha);
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/vieja7', sha);
+  git(L.repo, 'pack-refs', '--all');
+  git(L.repo, 'fetch', '-q', 'origin');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/Vieja7', sha);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159', 'wt/Vieja7', 'wt/fila159', 'wt/vieja7']);
+  return sha;
+}
+
+test('T-2176 Ramas_LasQueElServidorYaNoTiene_SeSacan', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/viva', 'feat/vieja', 'wt/otra-vieja'], ['feat/vieja', 'wt/otra-vieja']);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'feat/viva', 'main'], 'no sacó las que el servidor ya no tiene, o sacó de más');
+  assert.strictEqual(resultado(L).branches.pruned, 2, JSON.stringify(resultado(L).branches));
+  assert.ok(fs.existsSync(selloSemanal(L)), 'no selló la semana');
+});
+
+test('T-2176 Ramas_LaVivaLaQueSigueUnaRamaLocalYLaDeUnaCopia_NoSeTocan', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/viva', 'feat/sigue', 'feat/copia', 'feat/suelta'], ['feat/sigue', 'feat/copia', 'feat/suelta']);
+  git(L.repo, 'branch', '-q', '--track', 'feat/sigue', 'origin/feat/sigue');
+  git(L.repo, 'worktree', 'add', '-q', '-b', 'feat/copia', path.join(L.root, 'producto-wt-copia'), 'origin/main');
+  git(L.repo, 'branch', '-q', 'feat/local', 'HEAD');
+  const locales = ramas(L).sort();
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'feat/copia', 'feat/sigue', 'feat/viva', 'main'], 'tocó una que no debía, o dejó la suelta');
+  assert.deepStrictEqual(ramas(L).sort(), locales, 'tocó una rama local');
+});
+
+test('T-2176 Ramas_DosQueSoloDifierenEnUnaMayuscula_AndaIgual', () => {
+  const L = lugar();
+  const sha = parDeMayusculas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159'], JSON.stringify(resultado(L).branches));
+  assert.strictEqual(git(L.repo, 'rev-parse', 'refs/remotes/origin/wt/Fila159'), sha, 'la viva cambió');
+  assert.deepStrictEqual(resultado(L).branches.pruneErrors, []);
+});
+
+test('T-2176 Ramas_OtraSesionTieneElCandado_NoSacaNadaYQuedaParaLaVueltaSiguiente', () => {
+  const L = lugar();
+  parDeMayusculas(L);
+  const candadoGit = path.join(L.repo, '.git', 'packed-refs.lock');
+  fs.writeFileSync(candadoGit, '');
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'con el candado de otra sesión sacó referencias');
+  assert.deepStrictEqual(resultado(L).branches.pruneErrors, [], 'el candado de otra sesión no es un error');
+  assert.ok(!fs.existsSync(selloSemanal(L)), 'selló la semana con la limpieza pendiente');
+  fs.rmSync(candadoGit);
+  const otra = correr(L, ['--pass']);
+  assert.strictEqual(otra.rc, 0, otra.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159'], 'la vuelta siguiente no las sacó');
+});
+
+test('T-2176 Ramas_SinRed_NoCambiaNada', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  fs.renameSync(path.join(L.base, 'producto.git'), path.join(L.base, 'remoto-apagado.git'));
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'sin red sacó referencias');
+  assert.deepStrictEqual(listas(L), [], 'sin red guardó una lista');
+  assert.ok(!fs.existsSync(selloSemanal(L)), 'sin red selló la semana');
+});
+
+test('T-2176 Ramas_SinPoderEscribirLaLista_NoSacaNadaYLoAnota', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  fs.mkdirSync(stateDir(L.home), { recursive: true });
+  fs.writeFileSync(listasDir(L), 'un archivo donde va la carpeta\n');
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'sacó referencias sin la lista escrita');
+  assert.match(resultado(L).branches.pruneErrors.join(' '), /producto: no pude guardar la lista/);
+});
+
+test('T-2176 Ramas_LaListaQuedaGuardada_YLasDeMasDe30DiasSeBorran', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  const sha = git(L.repo, 'rev-parse', 'refs/remotes/origin/feat/vieja');
+  fs.mkdirSync(listasDir(L), { recursive: true });
+  const fechar = (nombre, dias) => { const f = path.join(listasDir(L), nombre); fs.writeFileSync(f, 'x\n'); const t = (Date.now() - dias * 24 * 3600 * 1000) / 1000; fs.utimesSync(f, t, t); return f; };
+  const vieja = fechar('vieja.txt', 31);
+  const reciente = fechar('reciente.txt', 10);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.ok(!fs.existsSync(vieja), 'no borró la lista de hace más de 30 días');
+  assert.ok(fs.existsSync(reciente), 'borró una lista de hace 10 días');
+  const nueva = listas(L).filter((f) => f !== reciente);
+  assert.strictEqual(nueva.length, 1, nueva.join(', '));
+  assert.match(path.basename(nueva[0]), /^\d{4}-\d{2}-\d{2}T.*-producto-[0-9a-f]{8}\.txt$/);
+  const renglones = fs.readFileSync(nueva[0], 'utf8').split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.deepStrictEqual(renglones, [`${sha} feat/vieja`]);
+});
+
+test('T-2176 Ramas_DosReposConElMismoNombre_CadaUnoGuardaSuLista', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja-uno'], ['feat/vieja-uno']);
+  // otro repo que también se llama producto, en otra carpeta de la raíz de repos, con su propio servidor
+  const bare = path.join(L.base, 'otro-remoto.git');
+  git(L.base, 'init', '-q', '--bare', '-b', 'main', bare);
+  const otro = path.join(L.root, 'otra-carpeta', 'producto');
+  git(L.base, 'clone', '-q', bare, otro);
+  git(otro, 'commit', '-q', '--allow-empty', '-m', 'primero');
+  git(otro, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:refs/heads/feat/vieja-dos');
+  git(otro, 'fetch', '-q', 'origin');
+  git(bare, 'update-ref', '-d', 'refs/heads/feat/vieja-dos');
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  const textos = listas(L).map((f) => fs.readFileSync(f, 'utf8')).sort();
+  assert.strictEqual(textos.length, 2, `una lista pisó a la otra\n${textos.join('\n')}`);
+  assert.match(textos.join('\n'), / feat\/vieja-uno\n/);
+  assert.match(textos.join('\n'), / feat\/vieja-dos\n/);
+});
+
+test('T-2176 Ramas_ElConteoSemanal_NoCuentaLaQueElServidorYaBorro', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/x', 'feat/sigue'], ['feat/sigue']);
+  git(L.repo, 'branch', '-q', '--track', 'feat/sigue', 'origin/feat/sigue');
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.ok(remotas(L).includes('feat/sigue'), 'sacó la que sigue una rama local');
+  assert.strictEqual(resultado(L).branches.total, 1, 'contó como «el servidor no borró» una que el servidor ya borró');
 });
 
 // ── Una sola carpeta, al cerrar su sesión o al entrar su pedido (T-1905) ───────────────────────────────────────────

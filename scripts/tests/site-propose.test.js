@@ -694,7 +694,8 @@ async function sitioConPlataforma({ plataforma, repo = 'operaciones', archivos, 
     fuentes.refrescar = async () => {
       fuentes.st.refrescos += 1;
       await gitHttp(dir, 'fetch', '-q', '--depth', '1', 'origin', 'main');
-      g(dir, 'reset', '-q', '--hard', 'FETCH_HEAD');
+      // con el git del sitio, como el refresco de verdad: el de la máquina puede cambiar los finales de línea
+      await gitHttp(dir, 'reset', '-q', '--hard', 'FETCH_HEAD');
     };
     const reloj = { t: AHORA };
     const env = repo === 'perfil' ? { ...PERFIL_ENV, SITE_PROFILE_WRITE_TOKEN: ESCRITURA } : { SITE_OPERATIONS_WRITE_TOKEN: ESCRITURA };

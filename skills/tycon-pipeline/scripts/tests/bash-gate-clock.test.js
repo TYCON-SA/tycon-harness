@@ -210,6 +210,57 @@ test('T11b BashGateClock_HungLaunch_IsCut @story-8.308 @ac-1 — un programa col
   assert.deepStrictEqual(quedan, [], 'quedó vivo el programa que lanzó el análisis');
 });
 
+// 🔴 Falla con: lo lanzado y esperado sin tope, que deja al hilo esperando al programa (en Windows, también a la salida);
+//    o un hilo que sigue tras el tope en lugar de quedarse quieto
+test('T11c BashGateClock_DeadlineCut_ThreadStops @story-8.308 @ac-1 — lo lanzado y esperado termina en la hora límite, y el hilo no sigue', async () => {
+  const { Worker } = require('worker_threads');
+  const G = require(RELOJ);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-tope-'));
+  const pids = path.join(dir, 'pids');
+  const anotados = () => (fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+  const cuerpo = `const { spawnSync } = require('child_process');
+const { parentPort } = require('worker_threads');
+const r = spawnSync(process.execPath, ['-e', 'require("fs").appendFileSync(process.env.TOY_CHILD_LOG, process.pid + "\\\\n"); setTimeout(() => {}, 30000)'], { env: { ...process.env, TOY_CHILD_LOG: ${JSON.stringify(pids)} } });
+parentPort.postMessage('siguió: ' + (r.error ? r.error.code : r.status));`;
+  // la hora límite, tal que el tope vence en 3 s: tiempo para que el programa arranque y se anote, también con carga
+  const hasta = Date.now() - G.TOPE_TRAS_EL_RELOJ_MS + 3000;
+  const hilo = new Worker(cuerpo, { eval: true, workerData: { lanzo: new Int32Array(new SharedArrayBuffer(4)), hasta }, execArgv: ['--require', RELOJ] });
+  const mensajes = [];
+  hilo.on('message', (m) => mensajes.push(m));
+  try {
+    const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
+    await new Promise((r) => setTimeout(r, 6000));
+    assert.deepStrictEqual(mensajes, [], 'cortado por el tope, el hilo no sigue');
+    assert.ok(anotados().length > 0, 'el programa llegó a arrancar (sin esto, nada que cortar daría verde)');
+    assert.deepStrictEqual(anotados().filter(vivo), [], 'el programa terminó en el tope');
+    const salio = new Promise((r) => hilo.once('exit', () => r(true)));
+    hilo.terminate();
+    assert.ok(await Promise.race([salio, new Promise((r) => setTimeout(() => r(false), 3000))]), 'el hilo quieto se deja parar');
+  } finally {
+    for (const pid of anotados()) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+    await hilo.terminate();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+// 🔴 Falla con: el tope puesto encima de un plazo propio más corto, o las opciones en un lugar que node no lee
+test('T11d BashGateClock_Deadline_RespectsOwnTimeoutAndOptions @story-8.308 @ac-1 — el tope respeta el plazo propio y las opciones de la llamada', () => {
+  const { conTope, TOPE_TRAS_EL_RELOJ_MS: TOPE } = require(RELOJ);
+  const puesto = { timeout: 1000 + TOPE, killSignal: 'SIGKILL' };
+  assert.strictEqual(conTope(['git', ['status']], null, 0), null, 'sin hora límite, la llamada como siempre');
+  const t = conTope(['git', ['status']], 1000, 0);
+  assert.deepStrictEqual(t.args, ['git', ['status'], puesto]);
+  assert.deepStrictEqual(conTope(['git', ['status'], { cwd: 'x', timeout: 999999999 }], 1000, 0).args[2], { cwd: 'x', ...puesto }, 'un plazo propio más largo baja al tope y el resto queda');
+  assert.strictEqual(conTope(['git', ['status'], { timeout: 5 }], 1000, 0), null, 'un plazo propio más corto queda');
+  assert.deepStrictEqual(conTope(['git status', { encoding: 'utf8' }], 1000, 0).args, ['git status', { encoding: 'utf8', ...puesto }], 'execSync con opciones');
+  assert.deepStrictEqual(conTope(['git'], 1000, 0).args, ['git', puesto], 'sin argumentos ni opciones');
+  assert.deepStrictEqual(conTope(['git', ['status'], undefined], 1000, 0).args, ['git', ['status'], puesto], 'las opciones en el lugar del undefined');
+  assert.strictEqual(conTope(['git'], 1000, 1000 + TOPE + 5000).args[1].timeout, 1, 'pasada la hora, el tope más corto (0 sería sin tope)');
+  assert.strictEqual(t.vencio({ code: 'ETIMEDOUT' }), true);
+  assert.strictEqual(t.vencio({ code: 'ENOENT' }), false);
+  assert.strictEqual(t.vencio(undefined), false);
+});
+
 test('T2 BashGateClock_Verdict_PassesThrough @story-8.308 @ac-2 — el veredicto del análisis pasa tal cual', (t) => {
   const c = corral(t);
   let r = c.correr('healthy', 'ls');
@@ -559,18 +610,24 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     // el freno de juguete: sale como dice su entrada, o se cae; y dice si recibió la marca de hijo
     fs.writeFileSync(hijo, [
       "const { salida } = JSON.parse(require('fs').readFileSync(0, 'utf8'));",
-      "if (!process.argv.includes('--gate-child')) { process.stderr.write('sin la marca'); process.exit(7); }",
+      // el reloj ya le sacó la marca de los argumentos (el freno no la ve) y sabe que es el hijo
+      `if (!require(${JSON.stringify(RELOJ)}).esHijo() || process.argv.includes('--gate-child')) { process.stderr.write('sin la marca'); process.exit(7); }`,
       "process.stdout.write('hijo:' + salida);",
       "if (salida === 'abort') process.abort();",
       "if (salida === 'colgado') setInterval(() => {}, 1000);",
+      // el freno al que se le venció el reloj con algo lanzado: le pide al padre que corte su árbol y espera
+      "else if (salida === 'cortame' || salida === 'cortame0') { process.send({ cortame: salida === 'cortame' ? 2 : 0 }); setInterval(() => {}, 1000); }",
       "else process.exit(salida);",
     ].join('\n'));
     const padre = path.join(d, 'padre.js');
     fs.writeFileSync(padre, [
-      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: Number(process.argv[3]) });`,
-      "process.stdout.write('siguió en este proceso:' + r);",
+      // con `pasar`, el padre lee la entrada antes (como el freno de publicación) y se la da al hijo
+      "const entrada = process.argv[5] === 'pasar' ? require('fs').readFileSync(0, 'utf8') : null;",
+      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: Number(process.argv[3]), frenaSiCae: process.argv[4] !== 'no', entrada });`,
+      // en Windows sigue el hijo y este proceso sale cuando él decide; si no, el freno sigue acá
+      "if (!r) process.stdout.write('siguió en este proceso:' + r);",
     ].join('\n'));
-    const correr = (salida, plataforma = 'win32', margen = 1) => spawnSync(process.execPath, [padre, plataforma, String(margen)], {
+    const correr = (salida, plataforma = 'win32', margen = 1, frenaSiCae = 'si', entrada = 'hereda') => spawnSync(process.execPath, [padre, plataforma, String(margen), frenaSiCae, entrada], {
       input: JSON.stringify({ salida }), encoding: 'utf8', env: { ...process.env, HOME: d, USERPROFILE: d }, timeout: 30000, windowsHide: true,
     });
     let r = correr(0);
@@ -592,6 +649,22 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     // queda en el registro de fallas, como las otras caídas del freno
     const registro = fs.readFileSync(path.join(d, '.claude', '.tycon-pipeline', 'hook-errors.log'), 'utf8');
     assert.match(registro, /on-bash-write-gate FRENÓ POR FALLA: se cayó \(salida 5\)/);
+    // 🔴 Falla con (T-2140): el hijo que pide el corte al vencer su reloj y el padre que no lo corta (sale recién con el
+    // margen) o que no sale con la decisión del hijo
+    // stable-data: lo que se mide es cuánto tardó el padre en salir; no es una fecha
+    const t0 = Date.now();
+    r = correr('cortame', 'win32', 20);
+    assert.strictEqual(r.status, 2, `sale con la decisión del hijo: ${r.stderr}`);
+    assert.ok(Date.now() - t0 < 15000, `corta enseguida, sin esperar el margen (${Date.now() - t0} ms)`);
+    // el freno que al vencer decide dejar pasar (alVencer): el padre corta igual y sale con 0
+    r = correr('cortame0', 'win32', 20);
+    assert.strictEqual(r.status, 0, `deja pasar como decidió el hijo: ${r.stderr}`);
+    // un freno al que una caída no lo frena (los que no son el de escrituras): otra salida pasa tal cual, como sin padre
+    r = correr(5, 'win32', 1, 'no');
+    assert.strictEqual(r.status, 5, r.stderr);
+    // la entrada que el padre ya leyó le llega entera al hijo (la estándar no se lee dos veces)
+    r = correr(2, 'win32', 1, 'si', 'pasar');
+    assert.deepStrictEqual([r.status, r.stdout], [2, 'hijo:2'], r.stderr);
     // fuera de Windows no hay padre: el freno sigue en su proceso, sin leer la entrada
     r = correr(0, 'darwin');
     assert.deepStrictEqual([r.status, r.stdout], [0, 'siguió en este proceso:false']);

@@ -20,8 +20,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *     (scripts/lib/trash-folder.js) en lugar de borrarse, así no se pierde y no queda en el disco para siempre
  *     (T-1905). Las que tienen cambios o commits sin mergear sólo las nombra, una vez por día (`worktree-sweep-notice-last`). Hay una sola pasada viva por máquina
  *     (`worktree-sweep.lock`, con el pid; el de un proceso muerto se pisa). Una vez por semana (`branch-count-last`),
- *     la pasada trae las ramas del servidor (`git fetch --prune`) y cuenta las remotas ya entradas a main; el arranque
- *     siguiente dice cuántas y el comando para borrarlas.
+ *     la pasada trae las ramas del servidor (`git fetch`), saca las referencias `origin/*` de las que el servidor ya no
+ *     tiene (`pruneGoneRefs`) y cuenta las remotas ya entradas a main; el arranque siguiente dice cuántas y el comando
+ *     para borrarlas.
  *   · Al cerrar una story (`/tycon-pipeline close`, «Cerrar la historia»): `--story <N.M>` limita a las carpetas cuya rama nombra
  *     la story, trae origin primero (`git fetch`) y dice qué hizo con cada una.
  *
@@ -43,6 +44,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   · una carpeta bloqueada (`git worktree lock`), una que ya no existe en disco, o la que contiene el cwd de esta sesión;
  *   · una carpeta con una ejecución abierta adentro (su apertura vigente en gates.log, lib/open-runs.js): borrarla deja
  *     la ejecución perdida. Si el registro no se puede leer, no se borra ninguna (@story-8.318);
+ *   · la copia de una ejecución abierta en OTRA carpeta: la que está en su misma rama en un repo hermano, o la que nombra
+ *     su historia (`lectorDeAbiertas`). Limpia y sin commits propios se ve igual que una ya mergeada. Con una ejecución
+ *     abierta que no se puede leer no se borra ninguna, y el motivo dice cuál es y cómo se cierra (@ficha-T-2055);
  *   · al arrancar, además: una carpeta usada en las últimas horas (puede ser de otra sesión viva que acaba de mergear y
  *     sigue ahí) y una recién creada sin trabajo propio (su HEAD es justo la punta de origin/main).
  * Al arrancar no se hace `git fetch`: con los refs de origin viejos se borra de menos, nunca de más.
@@ -94,8 +98,8 @@ const WIN = process.platform === 'win32';
 // la copia de la apertura de una ejecución (lib/open-runs.js) no es evidencia: la juzga el chequeo de ejecuciones abiertas
 const RUN_OPEN_COPY = /^\.advisors\/pipeline-runs\/[^/]+\/run-open\.json$/;
 
-function git(cwd, args, timeout = GIT_TIMEOUT_MS) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+function git(cwd, args, timeout = GIT_TIMEOUT_MS, input = undefined) {
+  const r = spawnSync('git', args, { cwd, input, encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
@@ -206,14 +210,7 @@ function branchNamesStory(branch, story) {
 function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun = false, fetch = false, home = os.homedir(), max = 0, cursor = '' }) {
   const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 0, unreadable: [], cursor: '' };
   // las ejecuciones abiertas (gates.log), leídas una vez y sólo si alguna carpeta llega a borrarse (@story-8.318)
-  let abiertas;
-  // `salvo`: la sesión cuya ejecución terminada se va a cerrar, que no cuenta como la de otra
-  const abiertaEn = (wt, { salvo = null } = {}) => {
-    if (abiertas === undefined) abiertas = ejecucionesAbiertas(home);
-    if (!abiertas.ok) return { why: `no pude ver si tiene una ejecución abierta (${abiertas.error})` };
-    const a = abiertas.lib.abiertasDentro(wt, { eventos: abiertas.eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
-    return a ? { why: `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` } : null;
-  };
+  const abiertas = lectorDeAbiertas(home);
   // los marcadores, las firmas pendientes y las sesiones vivas: también una vez, y sólo si alguna llega a borrarse
   let ctx;
   const contexto = () => { if (ctx === undefined) ctx = leerContexto(home); return ctx; };
@@ -240,7 +237,7 @@ function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun 
     res.checked++;
     const name = path.basename(item.w.path);
     // una carpeta que no se puede juzgar queda, con su motivo, y la pasada sigue con las demás
-    try { juzgarCarpeta(item, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto }); } catch (e) {
+    try { juzgarCarpeta(item, { res, name, cwd, story, idleMs, now, dryRun, home, abiertas, contexto }); } catch (e) {
       res.kept.push({ name, why: `no pude juzgarla (${(e && e.message) || e})` });
     }
   }
@@ -268,7 +265,7 @@ function esPuesto(repo, wtPath) {
  * `sinEspera`: no espera las horas de quietud ni salta la recién creada (quien llama sabe que su trabajo terminó).
  * `salvoSesion`: el id de la sesión que se está cerrando, cuyo archivo de sesión puede tardar en irse.
  */
-function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto, papelera = 'si-pierde', sinEspera = false, salvoSesion = null }) {
+function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertas, contexto, papelera = 'si-pierde', sinEspera = false, salvoSesion = null }) {
   const estricta = Boolean(story) || sinEspera;
   if (cwd && inside(cwd, w.path)) { res.kept.push({ name, why: 'es la carpeta de esta sesión' }); return; }
   if (w.locked) { if (estricta) res.kept.push({ name, why: 'está bloqueada (git worktree lock)' }); return; }
@@ -297,14 +294,15 @@ function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now
   const parada = sesionParadaEn(contexto(), w.path);
   if (parada) { res.kept.push({ name, why: parada }); return; }
   // una ejecución abierta de OTRA sesión adentro: la carpeta queda, y el marcador de la terminada no se cierra
-  const ajena = abiertaEn(w.path, { salvo: marcadorDe(contexto(), w.path) });
-  if (ajena) { res.kept.push({ name, why: ajena.why }); return; }
+  const ajena = abiertas.adentro(w.path, { salvo: marcadorDe(contexto(), w.path) }) 
+    || abiertas.enOtraCopia(repo, w, { cwd, story, idleMs, now, home, abiertas, contexto, papelera, sinEspera, salvoSesion });
+  if (ajena) { res.kept.push({ name, why: ajena }); return; }
   // el marcador de una ejecución terminada se cierra antes de borrar; con cualquier otro, la carpeta queda
   const marca = juzgarMarcadores(contexto(), w.path, { home, dryRun });
   if (marca) { res.kept.push({ name, why: marca }); return; }
   // con la carpeta de una ejecución abierta adentro, borrarla deja la ejecución perdida: se cierra antes
-  const abierta = abiertaEn(w.path);
-  if (abierta) { res.kept.push({ name, why: abierta.why }); return; }
+  const abierta = abiertas.adentro(w.path);
+  if (abierta) { res.kept.push({ name, why: abierta }); return; }
   if (aLaPapelera) {
     // con submódulos, su repo vive en el registro de la carpeta dentro de .git, no en ella: no se mueve a medias
     if (fs.existsSync(path.join(w.path, '.gitmodules'))) { res.kept.push({ name, why: 'tiene submódulos: sus commits viven en el registro de git, no en la carpeta' }); return; }
@@ -599,6 +597,92 @@ function ejecucionesAbiertas(home) {
 }
 
 /**
+ * Las dos preguntas sobre las ejecuciones abiertas, cada una con su motivo para no borrar o null. Lee el registro una vez,
+ * y sólo si alguien pregunta. «Abierta» es la regla del arnés: el último evento de la sesión en gates.log es su apertura.
+ *   · `adentro(wt, { salvo })`: una ejecución abierta con su carpeta en `wt`. `salvo` es la sesión cuya ejecución
+ *     terminada se va a cerrar, que no cuenta como la de otra;
+ *   · `enOtraCopia(repo, w)`: `w` es una copia de trabajo de una ejecución abierta en otra carpeta. No cuenta la
+ *     que se borraría con su carpeta (`seBorraria`): dos copias de una historia terminada se cuidarían entre sí para
+ *     siempre. `opciones` son las de `juzgarCarpeta`.
+ */
+function lectorDeAbiertas(home) {
+  let leidas;
+  let corridas;
+  const leer = () => { if (leidas === undefined) leidas = ejecucionesAbiertas(home); return leidas; };
+  const ciego = () => (leer().ok ? null : `no pude ver si tiene una ejecución abierta (${leer().error})`);
+  return {
+    adentro(wt, { salvo = null } = {}) {
+      if (ciego()) return ciego();
+      const a = leer().lib.abiertasDentro(wt, { eventos: leer().eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
+      return a ? `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` : null;
+    },
+    enOtraCopia(repo, w, opciones) {
+      if (ciego()) return ciego();
+      const { lib, eventos } = leer();
+      if (corridas === undefined) corridas = eventos.filter((e) => e.name === 'run-open' && lib.vigente(e.sesion, { eventos }) === e).map((e) => corridaAbierta(e, lib));
+      // la que está adentro de esta misma carpeta ya la juzgó `adentro`
+      const otras = corridas.filter((c) => !inside(c.runDir, w.path));
+      for (const c of otras) {
+        const mismaRama = c.rama && c.rama === w.branch && (c.repos.some((x) => inside(x, repo) && inside(repo, x)) || c.sinUbicar.has(path.basename(repo).toLowerCase()));
+        if (!mismaRama && ![w.branch, path.basename(w.path)].some((n) => c.nombra(n))) continue;
+        if (!seBorraria(c, opciones)) return `es de una ejecución abierta en ${c.donde}: ${mismaRama ? 'su misma rama' : 'nombra su historia'} ${c.quien}`;
+      }
+      const rota = otras.find((c) => c.error);
+      return rota ? `no pude ver si es de una ejecución abierta ${rota.quien}: ${rota.error}; hasta cerrarla no borro ninguna: marker.js clear-session ${rota.sesion}, con --lost si está perdida` : null;
+    },
+  };
+}
+
+/**
+ * ¿La carpeta de la ejecución `c` también se borraría, con su marcador cerrado? Se juzga en seco como cualquier otra, sin
+ * contar su propia ejecución ni las de otras copias. Un checkout principal, una carpeta que ya no está o una ejecución sin
+ * su marcador, no: esa ejecución sigue abierta.
+ */
+function seBorraria(c, opciones) {
+  if (marcadorDe(opciones.contexto(), c.raiz) !== c.sesion) return false;
+  const repo = mainRepoOf(c.raiz);
+  const w = repo && (listWorktrees(repo) || []).slice(1).find((x) => inside(c.raiz, x.path) && inside(x.path, c.raiz));
+  const target = w && targetRef(repo);
+  if (!target) return false;
+  const res = { removed: [], trashed: [], kept: [], branchKept: [] };
+  const abiertas = { adentro: (wt) => opciones.abiertas.adentro(wt, { salvo: c.sesion }), enOtraCopia: () => null };
+  juzgarCarpeta({ repo, target, w }, { ...opciones, res, name: c.donde, dryRun: true, abiertas });
+  return res.removed.length + res.trashed.length > 0;
+}
+
+/**
+ * Lo que hace falta de una apertura para reconocer sus copias: su rama y sus repos (el suyo, el de la historia y los
+ * hermanos que declaran, companion-repos.js), y `nombra(texto)`, si un nombre dice su historia. Con `error`, no se pudo
+ * saber. `sinUbicar`: los tramos de la ruta de cada hermano declarado que no se encontró (dos repos con ese nombre, o una
+ * copia que no está al lado de su repo): un repo que se llama así puede ser el hermano. Si su carpeta ya no está no es un
+ * error: el registro no guarda la rama, y sólo quedan las que nombran su historia.
+ */
+function corridaAbierta(e, lib) {
+  const c = { sesion: e.sesion, runDir: e.runDir, quien: `(story ${e.story || '?'}, sesión ${e.sesion})`, donde: 'una carpeta que ya no está', raiz: String(e.repo || e.runDir), rama: null, repos: [], sinUbicar: new Set(), nombra: () => false, error: null };
+  try {
+    const libs = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+    const hermanos = require(path.join(libs, 'companion-repos.js'));
+    const story = e.story ? String(e.story) : '';
+    // `ABC-1.4` también se nombra `1.4`: las ramas suelen ir sin el prefijo del producto
+    const numeros = story ? [story, story.replace(/^[a-z]+[._-](?=\d+[._-]\d)/i, '')] : [];
+    c.nombra = (texto) => numeros.some((n) => hermanos.ramaNombraLaStory(texto, n) || branchNamesStory(texto, n));
+    const rutas = [e.repo, e.runDir].filter((p) => typeof p === 'string' && path.isAbsolute(p));
+    if (!rutas.length) throw new Error('su apertura no dice en qué carpeta está');
+    // `throwIfNoEntry` sólo perdona que no exista: una que no se deja mirar tira
+    const dir = rutas.find((p) => fs.statSync(p, { throwIfNoEntry: false }));
+    if (!dir) return c;
+    c.raiz = lib.raizDeGit(dir) || dir;
+    c.donde = path.basename(c.raiz);
+    const t = require(path.join(libs, 'work-id.js')).trabajoDe(dir);
+    if (t.noMedido || t.fuera) throw new Error(t.problema);
+    c.rama = t.rama || null;
+    const onMissing = (m) => String(m).toLowerCase().split(/[\\/]/).forEach((tramo) => c.sinUbicar.add(tramo));
+    if (c.rama) c.repos = hermanos.runRepos(dir, e.storyPath, { asDeclared: true, onMissing }).map(mainRepoOf).filter(Boolean);
+  } catch (err) { c.error = String((err && err.message) || err).split('\n')[0]; }
+  return c;
+}
+
+/**
  * La lectura de las aperturas cuando este archivo viaja suelto, sin open-runs.js (el banco lo copia solo): los renglones
  * `run-open` y `run-close` de gates.log, el último de cada sesión, y la carpeta adentro por prefijo de ruta.
  */
@@ -616,6 +700,7 @@ function lectorSuelto() {
       }
       return { ok: true, eventos };
     },
+    vigente: (sid, { eventos }) => eventos.filter((e) => e.sesion === sid).pop() || null,
     abiertasDentro(carpeta, { eventos = [] } = {}) {
       const ultimo = new Map();
       for (const e of eventos) ultimo.set(e.sesion, e);
@@ -643,37 +728,119 @@ function startupLine(res, dryRun, { sinNombrar = false } = {}) {
   return parts.length ? `carpetas de trabajo: ${parts.join(' · ')}. Apagar: TYCON_WORKTREE_SWEEP=0` : null;
 }
 
-/** La línea de las ramas remotas ya entradas, o null. */
+/** La línea de las ramas remotas ya entradas y de las referencias sacadas, o null. */
 function branchesLine(b) {
-  if (!b || !b.total) return null;
-  const cuenta = b.repos.filter((r) => r.n).map((r) => `${path.basename(r.repo)}: ${r.n}`).join(', ');
-  const comandos = b.repos.filter((r) => r.n).map((r) => `git -C "${r.repo}" for-each-ref --merged ${r.target} --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v -x -e HEAD -e ${r.target.replace(/^origin\//, '')} | xargs -n 50 git -C "${r.repo}" push origin --delete`);
-  return `ramas: ${b.total} rama(s) remota(s) ya entrada(s) a main que el servidor no borró (${cuenta}). Para borrarlas: ${comandos.join(' ; ')}`;
+  if (!b || (!b.total && !b.pruned)) return null;
+  const partes = [];
+  if (b.pruned) partes.push(`saqué ${b.pruned} referencia(s) de ramas que el servidor ya no tiene (la lista, en ${PRUNED_DIR} de la carpeta del estado)`);
+  if (b.total) {
+    const cuenta = b.repos.filter((r) => r.n).map((r) => `${path.basename(r.repo)}: ${r.n}`).join(', ');
+    const comandos = b.repos.filter((r) => r.n).map((r) => `git -C "${r.repo}" for-each-ref --merged ${r.target} --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v -x -e HEAD -e ${r.target.replace(/^origin\//, '')} | xargs -n 50 git -C "${r.repo}" push origin --delete`);
+    partes.push(`${b.total} rama(s) remota(s) ya entrada(s) a main que el servidor no borró (${cuenta}). Para borrarlas: ${comandos.join(' ; ')}`);
+  }
+  return `ramas: ${partes.join(' · ')}`;
+}
+
+const PRUNED_DIR = 'remote-refs-pruned';
+const PRUNED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const ORIGIN = 'refs/remotes/origin/';
+
+/**
+ * Saca las referencias `origin/*` de ramas que el servidor ya no tiene (T-2176): un clon que sólo trae junta miles, y
+ * `git remote prune` falla entero en macOS y Windows si dos ramas sólo difieren en una mayúscula (traba las dos a la vez).
+ * Nunca saca origin/HEAD, la rama por defecto, la que sigue una rama local ni la de una carpeta de trabajo. Antes guarda
+ * la lista «commit rama» en `<estado>/remote-refs-pruned/` (las de más de 30 días se borran); una se vuelve con
+ * `git update-ref refs/remotes/origin/<rama> <commit>`. Sin red o con un error no saca nada: `{ n, error }`.
+ */
+function pruneGoneRefs(repo, home, now = Date.now()) {
+  const vivo = git(repo, ['ls-remote', '--heads', 'origin'], FETCH_TIMEOUT_MS);
+  if (!vivo.ok) return { n: 0, error: `no pude ver las ramas del servidor (${vivo.err.split('\n')[0] || 'sin motivo'})` };
+  const enServidor = new Set(vivo.out.split('\n').map((l) => (l.split('\t')[1] || '').replace(/^refs\/heads\//, ORIGIN)));
+  // `vivas`: el conteo semanal no cuenta como «el servidor no borró» la que el servidor ya no tiene
+  return { ...sacarViejas(repo, home, now, enServidor), vivas: enServidor };
+}
+
+/** La parte de `pruneGoneRefs` que saca, con las ramas que el servidor tiene (`enServidor`) ya leídas. */
+function sacarViejas(repo, home, now, enServidor) {
+  const target = targetRef(repo);
+  // un servidor que no muestra su rama por defecto no es una lista en la que confiar
+  if (!target || !enServidor.has(`refs/remotes/${target.name}`)) return { n: 0, error: 'el servidor no muestra su rama por defecto' };
+  const cuidadas = new Set([`${ORIGIN}HEAD`, `${ORIGIN}main`, `refs/remotes/${target.name}`]);
+  const sigue = git(repo, ['for-each-ref', '--format=%(upstream)', 'refs/heads']);
+  const copias = listWorktrees(repo);
+  const locales = git(repo, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/remotes/origin']);
+  if (!sigue.ok || !copias || !locales.ok) return { n: 0, error: 'no pude leer sus ramas locales, sus carpetas o sus referencias' };
+  for (const u of sigue.out.split('\n')) cuidadas.add(u);
+  for (const w of copias) if (w.branch) cuidadas.add(ORIGIN + w.branch);
+  const todas = locales.out.split('\n').filter(Boolean).map((l) => ({ sha: l.slice(0, l.indexOf(' ')), ref: l.slice(l.indexOf(' ') + 1) }));
+  const fuera = todas.filter((x) => !enServidor.has(x.ref) && !cuidadas.has(x.ref));
+  if (!fuera.length) return { n: 0 };
+  // otra sesión de git que está escribiendo las referencias tiene su candado: se deja para la vuelta siguiente
+  const ocupado = (r) => /\.lock'?: File exists|Unable to create '[^']*\.lock'/.test(r.err);
+  // para el disco de macOS y Windows, dos nombres que sólo difieren en una mayúscula son el mismo archivo: sacar uno
+  // suelto se lleva el otro. Con todas juntas en packed-refs no hay archivo, y cada uno del par va en otra tanda
+  const clave = (x) => x.ref.toLowerCase();
+  const usos = new Map();
+  for (const x of todas) usos.set(clave(x), (usos.get(clave(x)) || 0) + 1);
+  if (fuera.some((x) => usos.get(clave(x)) > 1)) {
+    const p = git(repo, ['pack-refs', '--all']);
+    if (!p.ok) return ocupado(p) ? { n: 0, later: true } : { n: 0, error: `git pack-refs no anduvo (${p.err.split('\n')[0] || 'sin motivo'})` };
+  }
+  // sin la lista escrita y releída, no se saca nada: es lo único que permite volver una
+  const dir = path.join(stateDirOf(home), PRUNED_DIR);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) { const p = path.join(dir, f); if (now - fs.statSync(p).mtimeMs > PRUNED_KEEP_MS) fs.rmSync(p, { force: true }); }
+    const fecha = new Date(now).toISOString();
+    // la marca de la ruta: dos repos con el mismo nombre en la misma pasada no se pisan la lista
+    const marca = require('crypto').createHash('sha1').update(repo).digest('hex').slice(0, 8);
+    const lista = path.join(dir, `${fecha.replace(/[:.]/g, '-')}-${path.basename(repo)}-${marca}.txt`);
+    const texto = `# ${repo} ${fecha}\n${fuera.map((x) => `${x.sha} ${x.ref.slice(ORIGIN.length)}`).join('\n')}\n`;
+    fs.writeFileSync(lista, texto);
+    if (fs.readFileSync(lista, 'utf8') !== texto) throw new Error('la lista releída no es la escrita');
+  } catch (e) { return { n: 0, error: `no pude guardar la lista (${(e && (e.code || e.message)) || 'error'})` }; }
+  const tandas = [];
+  const vistas = new Map();
+  for (const x of fuera) { const k = vistas.get(clave(x)) || 0; vistas.set(clave(x), k + 1); (tandas[k] = tandas[k] || []).push(x); }
+  let n = 0;
+  let error = null;
+  let later = false;
+  for (const t of tandas) {
+    const r = git(repo, ['update-ref', '--stdin'], FETCH_TIMEOUT_MS, t.map((x) => `delete ${x.ref} ${x.sha}\n`).join(''));
+    if (r.ok) n += t.length; else if (ocupado(r)) later = true; else error = error || `git no las quiso sacar (${r.err.split('\n')[0] || 'sin motivo'})`;
+  }
+  return { n, ...(error ? { error } : {}), ...(later ? { later } : {}) };
 }
 
 /**
- * Una vez por semana: trae las ramas del servidor (`fetch --prune`, sin pedir clave) y cuenta las remotas ya entradas.
- * Un repo que no se pudo traer no se cuenta esa vez. `null` si no tocaba o si no pudo contar ninguno.
+ * Una vez por semana: trae las ramas del servidor (`fetch`, sin pedir clave), saca las referencias de las que ya no
+ * están (`pruneGoneRefs`) y cuenta las remotas ya entradas. Un repo que no se pudo traer no se toca ni se cuenta esa
+ * vez. `null` si no tocaba o si no pudo hacer nada en ninguno; el sello, sólo si contó alguno.
  */
 function countBranches(repos, home, now = Date.now()) {
   const sello = path.join(stateDirOf(home), BRANCH_STAMP_NAME);
   try { if (now - fs.statSync(sello).mtimeMs < BRANCH_EVERY_MS) return null; } catch (_) { /* sin sello: toca */ }
-  const out = { total: 0, repos: [], skipped: [] };
+  const out = { total: 0, repos: [], skipped: [], pruned: 0, pruneErrors: [] };
   for (const repo of repos) {
-    const f = git(repo, ['fetch', '--quiet', '--prune', 'origin'], FETCH_TIMEOUT_MS);
+    // sin --prune: el de git saca también la que sigue una rama local, y se traba con el par de mayúsculas
+    const f = git(repo, ['fetch', '--quiet', 'origin'], FETCH_TIMEOUT_MS);
     if (!f.ok) { out.skipped.push(path.basename(repo)); continue; }
+    const p = pruneGoneRefs(repo, home, now);
+    out.pruned += p.n;
+    if (p.error) out.pruneErrors.push(`${path.basename(repo)}: ${p.error}`);
+    if (p.later) out.pruneLater = true;
     const target = targetRef(repo);
     if (!target) { out.skipped.push(path.basename(repo)); continue; }
     const r = git(repo, ['for-each-ref', '--merged', target.sha, '--format=%(refname)', 'refs/remotes/origin']);
     if (!r.ok) { out.skipped.push(path.basename(repo)); continue; }
     const propia = `refs/remotes/${target.name}`;
-    const n = r.out.split('\n').filter((x) => x && x !== propia && x !== 'refs/remotes/origin/HEAD').length;
+    const n = r.out.split('\n').filter((x) => x && x !== propia && x !== 'refs/remotes/origin/HEAD' && (!p.vivas || p.vivas.has(x))).length;
     out.repos.push({ repo, target: target.name, n });
     out.total += n;
   }
-  if (!out.repos.length) return null;
-  try { fs.mkdirSync(path.dirname(sello), { recursive: true }); fs.writeFileSync(sello, new Date(now).toISOString() + '\n'); } catch (_) { /* sin sello: se cuenta de nuevo */ }
-  return out;
+  // lo que quedó para la vuelta siguiente no sella la semana: la próxima pasada lo intenta de nuevo
+  if (out.repos.length && !out.pruneLater) { try { fs.mkdirSync(path.dirname(sello), { recursive: true }); fs.writeFileSync(sello, new Date(now).toISOString() + '\n'); } catch (_) { /* sin sello: se cuenta de nuevo */ } }
+  return out.repos.length || out.pruned || out.pruneErrors.length ? out : null;
 }
 
 /** Las horas de quietud: `maintenance.worktree_idle_hours` (o su variable); si el lector no está o falla, la variable o 4. */
@@ -809,16 +976,10 @@ function trashIfEntered(dir, { home = os.homedir(), cwd = process.cwd(), fetch =
   const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 1, unreadable: [], dest: {} };
   let ctx;
   const contexto = () => { if (ctx === undefined) ctx = leerContexto(home); return ctx; };
-  let abiertas;
-  const abiertaEn = (wt, { salvo = null } = {}) => {
-    if (abiertas === undefined) abiertas = ejecucionesAbiertas(home);
-    if (!abiertas.ok) return { why: `no pude ver si tiene una ejecución abierta (${abiertas.error})` };
-    const a = abiertas.lib.abiertasDentro(wt, { eventos: abiertas.eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
-    return a ? { why: `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` } : null;
-  };
+  const abiertas = lectorDeAbiertas(home);
   const name = path.basename(w.path);
   try {
-    juzgarCarpeta({ repo, target, w }, { res, name, cwd, story: null, idleMs: 0, now, dryRun, home, abiertaEn, contexto, papelera: 'siempre', sinEspera: true, salvoSesion });
+    juzgarCarpeta({ repo, target, w }, { res, name, cwd, story: null, idleMs: 0, now, dryRun, home, abiertas, contexto, papelera: 'siempre', sinEspera: true, salvoSesion });
   } catch (e) { return { trashed: false, why: `no pude juzgarla (${(e && e.message) || e})` }; }
   if (res.trashed.length) return { trashed: true, dest: res.dest[name] || null, ...(res.branchKept.length ? { branchKept: res.branchKept[0] } : {}) };
   return { trashed: false, why: res.kept.length ? res.kept[0].why : 'no la toqué' };

@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const NA = require('./lib/no-access.js');
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'pipelines', 'operations');
@@ -462,7 +463,8 @@ function parityLab(cfg, { clones = {}, org = {}, script = true } = {}) {
   const s = path.join(base, 's');
   const temp = path.join(base, 't');
   fs.mkdirSync(path.join(s, 'scripts', 'ci'), { recursive: true });
-  if (script) for (const f of ['check-product-parity.js', 'legacy-options.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'ci', f), path.join(s, 'scripts', 'ci', f));
+  fs.mkdirSync(path.join(s, 'scripts', 'lib'), { recursive: true });
+  if (script) for (const f of ['ci/check-product-parity.js', 'ci/legacy-options.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(s, 'scripts', f));
   fs.writeFileSync(path.join(s, 'scripts', 'ci', 'product-parity.json'), JSON.stringify(cfg));
   const publish = (dir, yml, bare) => {
     fs.mkdirSync(dir, { recursive: true });
@@ -1401,7 +1403,8 @@ test('RehearsalIndex_DespuesDeSync_LaCuentaDelGuardado: parte de la base que dej
   const w = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n', 'scripts/nightly/dashboard/sources.json': '{"thresholds":{}}\n' });
   const r = runOpsData(w);
   assert.strictEqual(r.code, 0, r.out);
-  for (const f of ['rehearsal-index.js', 'push-nightly-data.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'ci', f), path.join(w.s, 'scripts', 'ci', f));
+  fs.mkdirSync(path.join(w.s, 'scripts', 'lib'), { recursive: true });
+  for (const f of ['ci/rehearsal-index.js', 'ci/push-nightly-data.js', 'lib/clean-git-env.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(w.s, 'scripts', f));
   // main se mueve después del checkout: otra corrida dejó su foto
   const otro = path.join(w.base, 'otro');
   git(w.base, ['clone', '--quiet', w.opsRemote, otro]);
@@ -1568,7 +1571,9 @@ test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependen
     assert.strictEqual(s.status, 0, `${caso}: ${s.stdout}${s.stderr}`);
     const dejado = path.join(lab.tmp, 'perfil', 'team-repos.json');
     if (anuncia) {
-      assert.ok(s.stdout.includes(`##vso[task.setvariable variable=TEAM_REPOS_PROFILE]${dejado}`), `${caso}: lo anuncia`);
+      // el paso arma la ruta con «/» detrás de la carpeta temporal: en Windows queda con las dos barras, y se compara la ruta
+      const anunciada = /##vso\[task\.setvariable variable=TEAM_REPOS_PROFILE\]([^\r\n]+)/.exec(s.stdout);
+      assert.ok(anunciada && samePath(anunciada[1], dejado), `${caso}: lo anuncia (${anunciada && anunciada[1]})`);
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(dejado, 'utf8')), tr, `${caso}: el del perfil, tal cual`);
     } else {
       assert.doesNotMatch(s.stdout, /variable=TEAM_REPOS_PROFILE/, `${caso}: no lo anuncia`);

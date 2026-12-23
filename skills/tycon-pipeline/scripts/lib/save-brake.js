@@ -2200,7 +2200,7 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
     // sin carril vigente, lo de riesgo alto no sale (T-1102); lo demás, como siempre afuera
     const riesgo = frenoDelRiesgoSinCarril({ command, cwd, home, sid });
     if (riesgo && riesgo.texto) return riesgo;
-    const fuera = decidirFuera({ command, cwd, home });
+    const fuera = decidirFuera({ command, cwd, home, comoAntesEnUnProducto: true });
     return riesgo && riesgo.aviso ? { ...(fuera || {}), aviso: riesgo.aviso } : fuera;
   }
   const donde = cwd || process.cwd();
@@ -2264,7 +2264,7 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
     if (registrar && pantalla && pantalla.texto) return { freno: pantalla };
     const datos = esDelCarril ? frenoDeDatos(carril, sid, home, delCarril, { sinSeguir: subeLoSinSeguir, registrar, medida: m, numero }) : null;
     if (registrar && datos && datos.texto) return { freno: { texto: datos.texto } };
-    const riesgo = frenoDelRiesgo(carril, sid, home, medidos, { registrar, medida: m, alDia, numero });
+    const riesgo = frenoDelRiesgo(carril, sid, home, medidos, { registrar, medida: m, alDia, numero, sinSeguir: subeLoSinSeguir });
     if (registrar && riesgo) return { freno: riesgo };
     return { m, frenaria: !!(tope || lista || rama || pruebas || ciRojo || (pantalla && pantalla.texto) || (datos && datos.texto) || riesgo), pantalla, datos };
   };
@@ -2327,7 +2327,7 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
   if (esDelCarril) {
     const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
     for (const r of commitean) {
-      const g = base.anotarGuardadoDelCarril({ adhoc: a, medida: v.m, repo: r, dir });
+      const g = base.anotarGuardadoDelCarril({ adhoc: a, medida: v.m, repo: r, dir, sinSeguir: subeLoSinSeguir });
       if (!g.aviso) continue;
       sinAnotar.push(g.aviso);
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'carril-guardado', status: 'warn', reason: g.aviso });
@@ -2452,7 +2452,7 @@ function mismoLugarEnElDisco(a, b, { insensible = discoSinMayusculas } = {}) {
  * también pasa. Dentro de una ejecución o de un camino rápido decide `decidir` o `decidirCarril`: la rama de trabajo la
  * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
  */
-function decidirFuera({ command, cwd, home }) {
+function decidirFuera({ command, cwd, home, comoAntesEnUnProducto = false }) {
   if (!/push|commit/i.test(String(command || ''))) return null;
   const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
   // `git commit` fuera de una ejecución: la regla `commit-fuera`. Si pregunta o queda en sombra lo decide el freno del
@@ -2464,7 +2464,12 @@ function decidirFuera({ command, cwd, home }) {
   // se sabe a dónde va, y lo que no se lee se pregunta (T-1906). Un programa que sólo nombra `git push` en un texto no
   // cuenta. Cada comando arranca en un shell nuevo: una variable que vale `push` se escribe en el mismo comando, y sin
   // la palabra en el texto (`g(){ git "$@"; }; g commit`) no hay empuje
-  if (!empujes.length && /push/i.test(String(command)) && cs.some((c) => c.opaco && c.puedeEmpujar)) {
+  // sin camino corto y en un producto, como antes del 14/12 (orden del dueño, 23/12): esta pregunta es de los repos del
+  // arnés. El repo, el de la carpeta donde corre lo que no se lee, o el de la sesión si no se sabe
+  const opacos = cs.filter((c) => c.opaco && c.puedeEmpujar);
+  const enUnProducto = comoAntesEnUnProducto && opacos.length > 0
+    && opacos.every((c) => { const r = RAIZ(c.dir || cwd || process.cwd()); return !!r && !esDelArnesParaElFreno(r); });
+  if (!empujes.length && /push/i.test(String(command)) && opacos.length && !enUnProducto) {
     return { pregunta: '¿EMPUJO? este comando puede empujar y no sé leer a dónde (una carpeta o un subcomando escritos con una variable, o un programa que corre git por su cuenta), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.', ...sombra };
   }
   if (!empujes.length) return commit ? sombra : null;
@@ -2494,8 +2499,12 @@ function decidirFuera({ command, cwd, home }) {
 function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
   if (!/push|commit|pr|repos/i.test(String(command || ''))) return null;
   const donde = cwd || process.cwd();
-  const { cs } = leerComando(command, donde, 0, [], home);
+  const { cs, dudas } = leerComando(command, donde, 0, [], home);
   const gits = gitsDelShell(command, donde, home);
+  // sin camino corto, este freno es de los repos del arnés (orden del dueño, 23/12): en un producto, el empuje y el pedido
+  // son los de antes del 14/12 (la ventana de siempre, y salen donde no se piden permisos), sin el aviso del commit. Con un
+  // carril abierto (`repos`) no cambia nada. Lo que no se sabe de qué repo es, o un comando que también toca el arnés, frena
+  if (!repos && soloProductos(cs, gits, dudas, donde)) return null;
   const guardaAntes = loQueGuardaAntes(gits);
   // el atajo de la mezcla con main sólo vale para un comando que no hace otra cosa que empujar (un `am`, un `revert` o un
   // `pull` antes del empuje sumarían commits que el atajo no midió)
@@ -2524,7 +2533,7 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `riesgo alto sin carril: ${r.archivo || r.motivo}` });
     } catch (_) { /* el freno frena igual */ }
-    return { texto: textoNoSale(c, r, { ajeno: !!repos }) };
+    return { texto: textoNoSale(c, r, { ajeno: !!repos, cwd }) };
   }
   for (const g of gits) {
     if (g.otro || g.sub !== 'commit' || !enLosAjenos(g.dirs && g.dirs[0])) continue;
@@ -2536,6 +2545,41 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
   return null;
 }
 const RAIZ = (dir) => { const r = dir ? SO().raizDe(dir) : null; return r || null; };
+/**
+ * ¿Todo lo que el comando toca es de un producto? Sólo si se leyó entero (sin dudas ni un `cd` que no se lee), cada
+ * carpeta donde corre es conocida, y cada repo de esas carpetas se sabe que no es del arnés. Una carpeta de git escrita
+ * (`--git-dir`) no se juzga: cuenta como del arnés. Ningún repo a la vista, tampoco: el freno decide como siempre.
+ */
+function soloProductos(cs, gits, dudas, donde) {
+  if ((dudas && dudas.length) || gits.some((g) => g.cdOpaco)) return false;
+  const dirs = [...cs.map((c) => c.dir), ...gits.flatMap((g) => g.dirs || [])];
+  if (!dirs.length) dirs.push(donde);
+  const raices = new Set();
+  for (const d of dirs) {
+    if (!d) return false;
+    // una carpeta que git no sabe leer (un repo desnudo, sin árbol): no se sabe, y cuenta como del arnés
+    let r;
+    try { r = RAIZ(d); } catch (_) { return false; }
+    if (r) { raices.add(r); continue; }
+    if (gitEn(d, ['rev-parse', '--is-inside-git-dir']) === 'true') return false;
+  }
+  return raices.size > 0 && [...raices].every((r) => !esDelArnesParaElFreno(r));
+}
+/**
+ * ¿El repo es del arnés, para el freno de lo que sale? Con la función de siempre (harness-repo.js `juzgarRepo`), y además
+ * contra lo que declara el clon mismo sin la variable de identidades: la variable la puede poner cualquiera, y con ella el
+ * arnés pasaría por producto. Un remoto que no se lee, un tope de saltos o un error: no se sabe, y cuenta como del arnés.
+ */
+function esDelArnesParaElFreno(raiz) {
+  try {
+    const HR = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const j = HR.juzgarRepo(raiz);
+    if (j.arnes || j.por === 'remoto-ilegible' || j.por === 'tope-de-saltos') return true;
+    const propia = HR.resolverRemoto(require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).RAIZ_ARNES).id;
+    const fijas = [propia, ...((HR.declaradas() || {}).ids || [])].filter(Boolean);
+    return fijas.length > 0 && HR.juzgarRepo(raiz, { identidades: fijas }).arnes === true;
+  } catch (_) { return true; }
+}
 /** La primera ruta de riesgo alto de lo que manda un empuje o un pedido: `{ repo, archivo, motivo }`, o null. */
 // los subcomandos que, antes del empuje del mismo comando, traen a la rama lo de otra rama o de otro commit
 const TRAEN_OTRA_RAMA = new Set(['merge', 'cherry-pick', 'switch', 'checkout', 'rebase', 'reset']);
@@ -2775,13 +2819,23 @@ function riesgoDelCommit(g) {
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
   return r.value && r.rule !== 'no-pude-saber' ? { archivo: r.file, motivo: r.reason } : null;
 }
-function textoNoSale(c, r, { ajeno = false } = {}) {
+/**
+ * El texto del empuje frenado por riesgo alto sin carril. `cwd`: la carpeta de la sesión. Si lo que sale es de otra
+ * carpeta (un clon aparte, otro repo), el carril de la carpeta de la sesión no lo cubre: el texto dice que se pide con
+ * `--repo` a esa carpeta y la lista relativa a ella, sin `cd` delante (la forma de la firma no lo acepta).
+ */
+function textoNoSale(c, r, { ajeno = false, cwd = null } = {}) {
   let rama = null;
   try { rama = c.tipo === 'push' ? destinoDelEmpuje(c).rama : null; } catch (_) { rama = null; }
   const donde = r.repo ? `${path.basename(r.repo)}${rama ? `, rama ${rama}` : ''}` : 'un repo';
   const que = r.archivo ? `lleva ${r.archivo}, de riesgo alto (${r.motivo})` : `puede llevar algo de riesgo alto: ${r.motivo}`;
   const sin = ajeno ? 'ese repo no es del camino corto abierto de esta sesión' : 'esta sesión no tiene un camino corto vigente';
-  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y ${sin}. Lo de riesgo alto sale de la máquina con el click de la persona. Lo commiteado queda guardado en la máquina.\nCómo seguir: pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista); con sus revisores y su pase, sale.`;
+  const propia = cwd ? RAIZ(cwd) : null;
+  const otraCarpeta = !!(r.repo && propia && !require('./path-resolver.js').samePath(propia, r.repo));
+  const pedir = otraCarpeta
+    ? `pedí el carril para esa carpeta, que no es la de esta sesión: marker.js adhoc set '<json>' --repo ${citar(r.repo)}, con la lista relativa a ${citar(r.repo)} y sin \`cd\` delante (la firma no acepta esa forma). Abrirlo ahí reemplaza el carril que esta sesión tenga en otra carpeta; si no, pedilo desde una sesión parada en ese repo`
+    : "pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista)";
+  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y ${sin}. Lo de riesgo alto sale de la máquina con el click de la persona. Lo commiteado queda guardado en la máquina.\nCómo seguir: ${pedir}; con sus revisores y su pase, sale.`;
 }
 
 
@@ -3237,11 +3291,10 @@ function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archi
  * `{ ramas, aviso }`.
  */
 function ramasPrincipales(dir) {
-  try {
-    const ref = require('child_process').execFileSync('git', ['-C', dir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const rama = ref.replace(/^refs\/remotes\/origin\//, '');
-    if (rama) return { ramas: [rama], aviso: null };
-  } catch (_) { /* sin la rama del remoto: las de siempre */ }
+  // la misma lectura de la rama del remoto que el camino corto (adhoc-base.js `ramaPrincipal`): su `remota`
+  let remota = null;
+  try { remota = require('./adhoc-base.js').ramaPrincipal(dir).remota; } catch (_) { remota = null; }
+  if (remota) return { ramas: [remota], aviso: null };
   return { ramas: ['main', 'master'], aviso: `no pude leer la rama principal del remoto en ${dir}: cuento como principales main y master` };
 }
 
@@ -3476,11 +3529,13 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
   if (!registrar) return { huella, texto: 'frenaría' };
   io.writeAdhoc(dir, numero, { ...a, frenoDatos: { huella, hallazgos: fuertes.slice(0, 20), repos, at: new Date().toISOString() } });
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto que cambia de dónde sale un dato o quién lo ve: ${ss.descripcion(fuertes[0])}`, huella });
-  const marker = require('./story-gate.js').MARKER_JS;
+  // es el comando de una firma: con la ruta entera, como la maqueta, porque la forma de la firma exige un literal (con
+  // `$HOME` el freno de la consola la niega después)
+  const marker = require('./home-command.js').signatureCommand(require('./story-gate.js').MARKER_REL);
   const mas = fuertes.length > 1 ? `; y ${fuertes.length - 1} más` : '';
   // con más de un carril, el comando nombra la copia del carril donde quedó el freno (desde otra carpeta no lo encuentra)
   const copia = copiaDelCarrilParaElComando(io, dir, sid, a);
-  const pedir = `   node ${marker} adhoc allow-data-change${copia ? ` --repo ${citar(copia)}` : ''} --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`;
+  const pedir = `   ${marker} adhoc allow-data-change${copia ? ` --repo ${citar(copia)}` : ''} --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`;
   // sin detector para esa tecnología (@story-9.3): no se sabe si toca datos, y sin medir decide una persona
   if (fuertes[0].id === ss.SIN_DETECTOR) {
     return { huella, texto: [
@@ -3513,7 +3568,7 @@ function copiaDelCarrilParaElComando(io, dir, sid, a) {
  * El texto del freno cuando faltan los revisores y el pase, en los dos perfiles: en un producto lo lee el dev («vos») y
  * no nombra las piezas de la capa de mantenimiento; en el arnés dice «constancia», que es lo que se escribe.
  */
-function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null }) {
+function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null, porque = [] }) {
   const gate = require('./story-gate.js');
   const marker = gate.MARKER_JS;
   const pipeline = require('./home-command.js').homePath(gate.MARKER_REL.replace(/marker\.js$/, 'pipeline.js'));
@@ -3529,22 +3584,31 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null }) 
         : '  El arnés anota esa vuelta como la revisión de lo que cambió. No hace falta volver a correr el pase.',
     ].join('\n');
   }
+  // las constancias que hay y por qué no valen (T-2136), y el orden de un arreglo del pase, que nadie decía
+  const noValen = porque.map((p) => `  Hay constancia de ${p.quien === 'pase' ? 'el pase' : 'los revisores'} y no la reconozco: ${p.motivo}.`);
+  const orden = harness
+    ? '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; anotar antes de arreglar vence la constancia y pide el pase otra vez.'
+    : '  Si el pase encontró algo: arreglalo, sumá su prueba y recién después anotá el resultado; si anotás antes, el arreglo te hace repetir el pase.';
   return (harness ? [
     `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
+    ...noValen,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
     '  sus dos constancias en el registro del carril (sin ok firmado: con las dos, guardar sigue como siempre).',
     '   0. Primero la revisión de Fable (el agente tycon-single-review con el modelo Fable), y lo que pida se arregla ahora:',
     '      un arreglo hecho después de las constancias las vence.',
     `   1. node ${pipeline} advisors --adhoc     → lanzá los revisores que devuelve; después: node ${pipeline} check-count --adhoc`,
     `   2. node ${pipeline} deep-review-gate --adhoc → si corre, el pase; después: node ${marker} mark-adversarial-result <N> --adhoc --result <archivo>`,
+    orden,
     '  Un cambio de código después de las constancias las vence. Si no lo abrió una persona, este camino rápido no se',
     '  delega: pedíselo a una persona, o escribí la historia que lo lleva.',
   ] : [
     `🔒 GUARDAR: faltan los revisores y el pase. Este cambio toca una ruta de riesgo alto: ${que}.`,
+    ...noValen,
     '  Antes de guardar, corré vos los revisores y el pase adversarial sobre lo que cambió; el arnés anota que corrieron',
     '  y después guardás como siempre, con tu sí.',
     `   1. node ${pipeline} advisors --adhoc     → lanzá los revisores que devuelve; después: node ${pipeline} check-count --adhoc`,
     `   2. node ${pipeline} deep-review-gate --adhoc → si corre, el pase; después: node ${marker} mark-adversarial-result <N> --adhoc --result <archivo>`,
+    orden,
     '  Si cambiás código después, vas a tener que correrlos de nuevo.',
   ]).join('\n');
 }
@@ -3575,18 +3639,18 @@ function basesAlDia(a, sid, home) {
  * traído en esta vuelta), `registrar` (en false sólo dice si frenaría, sin escribir nada). Llamado suelto, sin medida,
  * mide, trae `main` y vuelve a medir por su cuenta.
  */
-function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = [], registrar = true, numero = sid } = {}) {
+function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = [], registrar = true, numero = sid, sinSeguir = true } = {}) {
   // el arreglo de un rojo de CI no pide revisores ni pase: lo sensible no entra en su lista (lib/ci-red-lane.js), y lo
   // frena el control que había fallado
   if (a && a.ciRojo) return null;
   const base = require('./adhoc-base.js');
   if (!medida) {
     const medir = (carril) => base.medirLoPropio(carril, { repos: reposDelComando });
-    if (!decidirRiesgo(a, sid, home, { medida: medir(a), alDia: [], registrar: false, numero })) return null;
+    if (!decidirRiesgo(a, sid, home, { medida: medir(a), alDia: [], registrar: false, numero, sinSeguir })) return null;
     const b = basesAlDia(a, sid, home);
-    return decidirRiesgo(b.adhoc, sid, home, { medida: medir(b.adhoc), alDia: b.alDia, registrar: true, numero });
+    return decidirRiesgo(b.adhoc, sid, home, { medida: medir(b.adhoc), alDia: b.alDia, registrar: true, numero, sinSeguir });
   }
-  return decidirRiesgo(a, sid, home, { medida, alDia, registrar, numero });
+  return decidirRiesgo(a, sid, home, { medida, alDia, registrar, numero, sinSeguir });
 }
 /**
  * La suspensión del perfil del equipo (scripts/lib/suspension.js, T-1257), si rige en todos los `repos` medidos del
@@ -3620,7 +3684,7 @@ function vaAOrigin(c, repo) {
   const destino = gitEn(repo, ['rev-parse', '--abbrev-ref', '@{push}']);
   return typeof destino === 'string' && destino.trim().startsWith('origin/');
 }
-function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid }) {
+function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid, sinSeguir = true }) {
   const io = require('./story-gate-io.js');
   const base = require('./adhoc-base.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
@@ -3630,6 +3694,8 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
   let rutaPropia = false;
   // los archivos del choque, cuando es lo único que vence las constancias (lo mide `soloChoques` antes de frenar)
   let choques;
+  // por qué no vale cada constancia que hay: `[{ quien, motivo }]`
+  let porque = [];
   try {
     const vigentes = (carril) => {
       const huella = base.huellaDelCarril(carril, m);
@@ -3656,8 +3722,9 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
         if (ap) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `rama apilada: en ${repo} se mide desde la punta ${String(ap.punta).slice(0, 12)} de ${ap.rama} (pedido #${ap.pedido}), con revisores y pase en esta máquina`, repo, rama: ap.rama, pedido: ap.pedido, punta: ap.punta });
       }
     }
-    // lo que mide el riesgo: las dos rutas de cada cambio, lo anotado y todo lo que git no sigue, en cada repo medido
-    const porRepo = base.rutasDe(m, a, { como: 'todo' });
+    // lo que mide el riesgo: las dos rutas de cada cambio, lo anotado y lo que git no sigue que es del carril o que el
+    // comando puede subir, en cada repo medido
+    const porRepo = base.rutasDe(m, a, { como: 'riesgo', sinSeguir });
     // con lista, un repo medido que no es de ella (un comando que no se lee entero lo trae) es ajeno: su riesgo alto no
     // marca el carril ni lo suma a sus bases, y frena con su texto, sin el click del guardado ajeno (@story-10.34)
     const lista = base.reposDeLaLista(a);
@@ -3725,7 +3792,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
       io.writeAdhoc(dir, numero, a);
       return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${m.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
     }
-    if (marca && base.marcaSinSustento(marca, m, alDia, a.bases, a, (texto) => avisarSinMedir(texto, sid, home))) {
+    if (marca && base.marcaSinSustento(marca, m, alDia, a.bases, a, (texto) => avisarSinMedir(texto, sid, home), { sinSeguir })) {
       io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `marca levantada: ${marca.archivo} (regla: ${marca.regla}) ya no es de este camino rápido` });
       const { riesgoAlto: _, ...sinMarca } = a;
       // la ruta que un carril viejo anotó con la marca sale con ella, si ninguna edición la anotó
@@ -3742,6 +3809,12 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
     io.writeAdhoc(dir, numero, a);
     if (!marca || vigentes(a)) return null;
     choques = soloChoques(a);
+    // por qué no reconoce lo revisado, de cada constancia que hay (T-2136): si vuelve a pedir repetir, se sabe en el momento
+    if (!choques) {
+      const huella = base.huellaDelCarril(a, m);
+      porque = [['revisores', a.revisores], ['pase', a.pase]].filter(([, c]) => c)
+        .map(([quien, c]) => ({ quien, motivo: base.estadoDeLaConstancia(c, a, m, { huella }).motivo })).filter((x) => x.motivo);
+    }
   } catch (e) {
     // sin medir no hay verde, como en el tope y los datos
     if (!registrar) return { frenaria: true };
@@ -3749,7 +3822,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${e.message}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const harness = (() => { try { return io.isHarnessRepo(marca.archivo); } catch (_) { return true; } })();
-  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, choques }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
+  return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo, choques, porque }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
 /** El riesgo alto de un repo que no es del carril, en un comando que no se lee entero. */
@@ -3799,4 +3872,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
+module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };

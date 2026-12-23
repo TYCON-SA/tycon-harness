@@ -9315,6 +9315,13 @@
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
         },
         {
+          "id": "signatures-jsonl-write-frena",
+          "type": "must-block",
+          "_por_que": "Desde la lectura doble, los frenos que deciden con una firma la leen del registro común (signatures.jsonl): escrito a mano, una firma valdría sin la persona.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/signatures.jsonl", "content": "{}" } },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
           "id": "gates-log-edit-frena",
           "type": "must-block",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Edit", "tool_input": { "file_path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/gates.log", "old_string": "a", "new_string": "b" } },
@@ -10506,6 +10513,13 @@
           "_por_que": "Story 8.116 (T41): el renglón firmado del registro, por la consola.",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "echo '{}' >> \"$HOME/.claude/.tycon-pipeline/gates.log\"" }, "cwd": "${FIXTURE}" },
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-converted-consola-frena",
+          "type": "must-block",
+          "_por_que": "F2 2b: la marca de la conversión dice hasta dónde se pasaron al registro común la designación y las respuestas que trae gates.log; movida a mano, una designación escrita en gates.log después de la marca no se vería.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "/bin/cp /tmp/g \"$HOME/.claude/.tycon-pipeline/signatures-converted.json\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["no se escribe a mano"] }
         },
         {
           "id": "adversarial-skip-registro-bin-cp-frena",

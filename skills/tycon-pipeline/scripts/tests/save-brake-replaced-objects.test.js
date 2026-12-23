@@ -43,7 +43,11 @@ function escribir(repo, rel, texto) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), texto);
 }
-function lab(t) {
+// el freno de lo que sale sin carril es de los repos del arnés (T-2136): el laboratorio lo es por su remoto, una identidad
+// inventada en la variable de identidades, y empuja al repo desnudo local. Con `enElArnes: false`, un producto
+const ARNES = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+process.env.TYCON_HARNESS_IDENTITIES = ARNES;
+function lab(t, { enElArnes = true } = {}) {
   const casa = casaDePrueba('reemplazos');
   t.after(casa.limpiar);
   const home = fs.realpathSync(casa.home);
@@ -62,6 +66,10 @@ function lab(t) {
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'switch', '-q', '-c', RAMA);
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
+  if (enElArnes) {
+    git(repo, 'remote', 'set-url', 'origin', ARNES);
+    git(repo, 'remote', 'set-url', '--push', 'origin', origen);
+  }
   return { home, repo };
 }
 const decide = (L, command) => BRAKE().decidir({ command, cwd: L.repo, sid: SID, home: L.home });
@@ -128,6 +136,14 @@ test('T3 SinReemplazos_LoDeSiempre @T-1775', (t) => {
   escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
   git(L.repo, 'commit', '-q', '-am', 'cambiar la consulta');
   for (const cmd of CMDS) frena(decide(L, cmd), cmd);
+  // en un producto, lo mismo sale como antes del 14/12: con la ventana de siempre, sin frenar (T-2136)
+  const P = lab(t, { enElArnes: false });
+  escribir(P.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
+  git(P.repo, 'commit', '-q', '-am', 'cambiar la consulta');
+  for (const cmd of CMDS.slice(0, 2)) {
+    const d = decide(P, cmd);
+    assert.ok(d && d.pregunta && !d.texto, `${cmd} en un producto: ${JSON.stringify(d)}`);
+  }
 });
 
 // T4 ObjetosDeVerdad_ElAmbiente @T-1775
@@ -156,7 +172,17 @@ test('T5 Freno_TodoGitConObjetosDeVerdad @T-1775', () => {
   const llamadas = [...s.matchAll(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"][^;]*?\{ windowsHide[^}]*\}/g)].map((m) => m[0]);
   const todas = (s.match(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"]/g) || []).length;
   assert.strictEqual(llamadas.length, todas, 'una llamada a git del freno sin opciones que empiecen con windowsHide: la prueba no la ve');
-  assert.ok(llamadas.length >= 10, `esperaba las llamadas a git del freno, encontré ${llamadas.length}`);
+  // 9 y no 10: la rama principal del remoto la lee save-ok.js `ramaPrincipal`, la lectura común, y el freno la reusa
+  // (T-2136). Esa llamada salió del archivo y se cuida abajo
+  assert.ok(llamadas.length >= 9, `esperaba las llamadas a git del freno, encontré ${llamadas.length}`);
   const sin = llamadas.filter((l) => !/env: ambienteGit\(\)/.test(l));
   assert.deepStrictEqual(sin, [], 'llamadas a git del freno de guardar sin el ambiente de los objetos de verdad');
+  // la lectura común de la rama que el freno reusa: cada git suyo lleva los objetos de verdad
+  const ok = fs.readFileSync(path.join(SCRIPTS, 'lib', 'save-ok.js'), 'utf8');
+  const lectura = ok.slice(ok.indexOf('function ramaPrincipal(repo) {'), ok.indexOf('\n}\n', ok.indexOf('function ramaPrincipal(repo) {')));
+  assert.ok(lectura.length > 0 && /objetosDeVerdad\(\)/.test(lectura), 'la lectura común de la rama arma los objetos de verdad');
+  const deLaLectura = lectura.match(/\bgit\(repo, \[[^\]]*\][^)]*\)/g) || [];
+  assert.ok(deLaLectura.length >= 3, `esperaba las llamadas a git de la lectura común, encontré ${deLaLectura.length}`);
+  assert.deepStrictEqual(deLaLectura.filter((l) => !/\], verdad\)$/.test(l)), [], 'una llamada de la lectura común sin los objetos de verdad');
+  assert.match(fs.readFileSync(BRAKE_JS, 'utf8'), /require\('\.\/adhoc-base\.js'\)\.ramaPrincipal\(dir\)\.remota/, 'el freno lee la rama con la lectura común');
 });

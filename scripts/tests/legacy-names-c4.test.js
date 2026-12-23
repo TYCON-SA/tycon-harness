@@ -30,11 +30,12 @@ const MAP = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP);
 const SKIP_PUBLIC = !TEAM && 'copia pública: sin el mapa';
 const SHIM_MARK = 'tycon-legacy-shim:';
+const { isRetired, shimProblem } = require('./lib/kept-shims.js');
 // La clasificación de cada aparición, hecha antes de tocar nada.
 const CLASSIFICATION = path.join(RAIZ, '.advisors', 'pipeline-runs', '8.9-C4-20261001-1100', 'clasificacion-c4.tsv');
 
-// Lo esperado: 5 ejecutables con reemplazo y 5 `.json` renombrados sin reemplazo.
-const EXPECTED_SHIMS = 5;
+// Lo esperado: 5 ejecutables, con reemplazo hasta su retiro, y 5 `.json` renombrados sin reemplazo.
+const EXPECTED_EXECUTABLES = 5;
 const EXPECTED_RENAMED_JSON = 5;
 // Los tres guiones del arnés que el pre-commit de agent-skills corre por ruta.
 const PRE_COMMIT_SCRIPTS = ['new-names.js', 'spanish-names.js', 'third-party-coverage.js'];
@@ -77,19 +78,18 @@ test('T43 · BatchC4_FoldersPathsNotValues — las cuatro carpetas mudadas; reem
     assert.ok(legacy.isMoved(e, RAIZ), `${e.old} → ${e.new}: no está mudada (la nueva no existe o en la vieja queda algo que no es un reemplazo)`);
   }
   const files = c4Files();
-  const withShim = files.filter((e) => e.callers.some((c) => !['same-repo', 'ado'].includes(c)));
-  const renamed = files.filter((e) => !withShim.includes(e));
-  assert.strictEqual(withShim.length, EXPECTED_SHIMS, `con reemplazo: ${withShim.map((e) => e.old).join(', ')}`);
+  const all = entries();
+  const renamed = files.filter((e) => e.old.endsWith('.json') && e.new.endsWith('.json'));
+  const executables = files.filter((e) => !renamed.includes(e));
+  assert.strictEqual(executables.length, EXPECTED_EXECUTABLES, `ejecutables: ${executables.map((e) => e.old).join(', ')}`);
   assert.strictEqual(renamed.length, EXPECTED_RENAMED_JSON, `renombrados sin reemplazo: ${renamed.map((e) => e.old).join(', ')}`);
   for (const e of files) {
     assert.ok(fs.existsSync(path.join(RAIZ, e.new)), `${e.new} no existe`);
-    const old = path.join(RAIZ, e.old);
-    if (withShim.includes(e)) {
-      assert.ok(fs.existsSync(old) && firstLines(old).includes(`${SHIM_MARK} ${e.new}`), `${e.old}: no es el reemplazo de ${e.new}`);
-    } else {
-      assert.ok(e.old.endsWith('.json') && e.new.endsWith('.json'), `${e.old}: sólo los .json se renombran sin reemplazo`);
-      assert.ok(!fs.existsSync(old), `${e.old} sigue en el disco (nadie lo lee de afuera: no lleva reemplazo)`);
-    }
+    assert.strictEqual(shimProblem(RAIZ, e, all), null);
+    // un .json nunca llevó reemplazo; un ejecutable sin el suyo tiene que ser uno retirado
+    const onDisk = fs.existsSync(path.join(RAIZ, e.old));
+    if (renamed.includes(e)) assert.ok(!onDisk, `${e.old} sigue en el disco (nadie lo lee de afuera: no lleva reemplazo)`);
+    else assert.ok(onDisk || isRetired(e), `${e.old}: sin reemplazo y sin retirar`);
   }
 });
 
@@ -198,13 +198,18 @@ test('T43c · BatchC4_FoldersPathsNotValues — el pre-commit de agent-skills co
   assert.deepStrictEqual(stale.ran, PRE_COMMIT_SCRIPTS.map((s) => `${p.old}/${s}`), 'arnés atrasado: corre los tres por la carpeta vieja');
 });
 
-test('T43d · BatchC4_FoldersPathsNotValues — la ruta vieja de los frenos corre el de verdad', { skip: SKIP_PUBLIC || (!SKILLS && 'sin agent-skills') }, () => {
+test('T43d · BatchC4_FoldersPathsNotValues — la ruta vieja de los frenos corre el de verdad, o ya se retiró', { skip: SKIP_PUBLIC || (!SKILLS && 'sin agent-skills') }, () => {
   const p = publishing();
   // El reemplazo anota el uso de la ruta vieja en la HOME: con la real, esta prueba ensuciaría el registro de la máquina.
   const home = tmp('home');
   const env = cleanEnv({ HOME: home, TYCON_SKILLS_DIR: SKILLS });
   const cases = [['new-names.js', ['--range', 'HEAD...HEAD', '--json']], ['spanish-names.js', ['--check-map', '--repo', RAIZ]]];
+  const all = entries();
   for (const [s, args] of cases) {
+    const entry = all.find((e) => e.kind === 'file' && e.old === `${p.old}/${s}`);
+    assert.ok(entry, `${p.old}/${s}: sin entrada en el mapa`);
+    assert.strictEqual(shimProblem(RAIZ, entry, all), null);
+    if (isRetired(entry)) continue;
     const viaOld = spawnSync(process.execPath, [path.join(RAIZ, p.old, s), ...args], { cwd: RAIZ, encoding: 'utf8', env });
     const viaNew = spawnSync(process.execPath, [path.join(RAIZ, p.new, s), ...args], { cwd: RAIZ, encoding: 'utf8', env });
     assert.ok(firstLines(path.join(RAIZ, p.old, s)).includes(`${SHIM_MARK} ${p.new}/${s}`), `${p.old}/${s} no es el reemplazo`);

@@ -393,6 +393,15 @@ try {
     $changed = @()
     $removed = @{}   # bloque → la integración apagada por la que se quita
     $unknown = @()   # avisos: bloques cuya integración no se pudo saber
+    # el árbol trae un bloque de paquete que el CLAUDE.md todavía no tiene y el lector no contestó: sus reglas pueden faltar,
+    # y se dice (una organización que no activa paquetes contesta, y calla; un árbol sin bloques de paquete no tiene nada que
+    # pueda faltar; uno ya escrito lo dice su propia línea, «queda donde está»). El .sh dice la misma línea.
+    # (-cnotcontains: distingue mayúsculas, como el .sh)
+    $packWritten = @([regex]::Matches($content, $SyncPackBlockRe) | ForEach-Object { $_.Groups[1].Value })
+    $packMissing = @($packFiles | ForEach-Object { "packs/$($_.Directory.Parent.Name)/$($_.BaseName)" } | Where-Object { $packWritten -cnotcontains $_ })
+    if (-not ($packs -and $packs.Data) -and $packMissing.Count) {
+        $unknown += "⚠ tycon: bloques de paquete de CLAUDE.md: no pude saber qué paquetes activa la organización ($($packs.Why)): sus reglas pueden faltar"
+    }
     $configReader = Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'tycon-config.js'
 
     $final = @{}   # bloque → su texto entero entre marcadores, como debería quedar (para el reporte del aplicador)

@@ -38,9 +38,9 @@
  *   verdict  --out …      Dice el veredicto y sale 0 (verde) o 1 (rojo).
  *   all      (las opciones de init)      init + los pasos del escenario + finish + verdict, de una.
  *
- * EL VEREDICTO. Lo que el ensayo encuentra NO pone roja la corrida: una máquina que no se actualiza o que pierde un
- * hook es un HECHO del reporte, con su gravedad («rompe el trabajo del dev», «pierde un control», «ruido»). Roja es
- * no haber podido ENSAYAR: un paso en «error», o un paso del escenario que no corrió.
+ * EL VEREDICTO. Cada hallazgo lleva su gravedad («rompe el trabajo del dev», «pierde un control», «ruido»). Roja es la
+ * corrida que encontró algo de las dos primeras, y la que no pudo ENSAYAR: un paso en «error», o un paso del escenario
+ * que no corrió. El ruido y los hallazgos sin gravedad de los pasos de medición quedan en el reporte y no la ponen roja.
  * «No medido» tampoco es rojo —tiene su motivo: por ejemplo, en el árbol interno el alta sin clon no se ensaya (se
  * ensaya contra una copia publicada)—, pero no pasa callado: cada paso «no medido» deja un aviso
  * en la corrida, y si NINGÚN paso del escenario midió (fuera del inventario) la corrida termina CON AVISOS, no en verde.
@@ -174,13 +174,14 @@ function compose(out) {
 }
 
 /**
- * El veredicto de un reporte. Función pura. Rojo sólo si no se pudo ensayar: un error, o un paso del escenario que falta.
- * `{ color, nothing_measured, errors, missing_steps, not_measured, by_severity }`
+ * El veredicto de un reporte. Función pura. Rojo si no se pudo ensayar (un error, o un paso del escenario que falta) o si
+ * un hallazgo rompe el trabajo o pierde un control (`serious`: cada uno, en una línea).
+ * `{ color, nothing_measured, errors, missing_steps, serious, not_measured, by_severity }`
  * `nothing_measured`: sin errores, ningún paso del escenario midió (fuera del inventario, que sólo mira la máquina).
  * No es un rojo —«no medido» tiene su motivo— pero tampoco es un verde: la corrida termina CON AVISOS.
  */
 function verdict(report) {
-  const v = { color: 'green', nothing_measured: false, errors: [], missing_steps: [], not_measured: [], by_severity: { breaks: 0, 'loses-control': 0, noise: 0, unrated: 0 } };
+  const v = { color: 'green', nothing_measured: false, errors: [], missing_steps: [], serious: [], not_measured: [], by_severity: { breaks: 0, 'loses-control': 0, noise: 0, unrated: 0 } };
   const steps = report && Array.isArray(report.steps) ? report.steps : [];
   if (!steps.length) v.errors.push('el reporte no trae ningún paso: un reporte vacío no es verde');
   if (report && report.run && report.run.init_problem) v.errors.push(report.run.init_problem);
@@ -191,15 +192,30 @@ function verdict(report) {
     if (!s || !Object.values(L.STATUS).includes(s.status)) { v.errors.push(`${s && s.name ? s.name : '(paso sin nombre)'}: estado desconocido «${s && s.status}»`); continue; }
     if (s.status === L.STATUS.error) v.errors.push(`${s.name}: ${s.reason || 'error sin motivo'}`);
     if (s.status === L.STATUS.notMeasured) v.not_measured.push(`${s.name}: ${s.reason || 'sin motivo'}`);
-    for (const f of s.findings || []) v.by_severity[T.SEVERITY_ORDER.includes(f.severity) ? f.severity : 'unrated']++;
+    for (const f of s.findings || []) {
+      v.by_severity[T.SEVERITY_ORDER.includes(f.severity) ? f.severity : 'unrated']++;
+      if ([T.SEVERITY.breaks, T.SEVERITY.loses].includes(f.severity)) v.serious.push(`${T.SEVERITY_TEXT[f.severity]} — ${s.name} · ${f.id}: ${L.clip(f.detail, 300)}`);
+    }
   }
-  if (v.errors.length || v.missing_steps.length) v.color = 'red';
+  if (v.errors.length || v.missing_steps.length || v.serious.length) v.color = 'red';
   const own = steps.filter((s) => s && s.name !== 'inventory');
   v.nothing_measured = v.color === 'green' && own.length > 0 && own.every((s) => s.status === L.STATUS.notMeasured);
   return v;
 }
-/** Cómo se dice el veredicto: rojo, con avisos (nada midió) o verde. `verb`: «ensayar» o «medir». */
-const verdictText = (v, verb) => (v.color !== 'green' ? `ROJO (no se pudo ${verb})` : (v.nothing_measured ? `CON AVISOS (se pudo correr, pero ningún paso del escenario midió)` : `VERDE (se pudo ${verb})`));
+/** Cómo se dice el veredicto: `[color, motivo]`. Rojo (no se pudo, o encontró algo grave), con avisos (nada midió) o verde. `verb`: «ensayar» o «medir». */
+function verdictWords(v, verb) {
+  if (v.color === 'green') return v.nothing_measured ? ['CON AVISOS', 'se pudo correr, pero ningún paso del escenario midió'] : ['VERDE', `se pudo ${verb}`];
+  const n = (v.serious || []).length;
+  if (n && !v.errors.length && !v.missing_steps.length) return ['ROJO', `se pudo ${verb}, y ${n} hallazgo(s) rompen el trabajo o pierden un control`];
+  return ['ROJO', `NO se pudo ${verb}`];
+}
+const verdictText = (v, verb) => { const [color, why] = verdictWords(v, verb); return `${color} (${why})`; };
+/** El veredicto en el reporte legible, igual para las dos formas del ensayo. */
+function pushVerdict(M, v) {
+  M.push(`## Veredicto: ${verdictWords(Object.assign({ errors: [], missing_steps: [] }, v), 'ensayar').join(' — ')}`, '');
+  M.push('Verde es que el ensayo pudo correr y nada de lo que encontró rompe el trabajo ni pierde un control. Los hallazgos están abajo.', '');
+  if ((v.serious || []).length) M.push('Lo que lo pone rojo:', '', ...v.serious.map((l) => `- ${l}`), '');
+}
 
 const stepOf = (report, name) => (report.steps || []).find((s) => s && s.name === name) || null;
 const bySeverity = (findings) => T.SEVERITY_ORDER.map((sev) => [sev, findings.filter((f) => f.severity === sev)]).filter(([, list]) => list.length);
@@ -317,8 +333,7 @@ function renderGuided(report) {
   M.push('# El arnés en Windows — el ensayo sobre la página pública de instalación', '');
   M.push(`Ejecución **${run.id === null || run.id === undefined ? 'sin número' : run.id}**${run.number ? ` (${run.number})` : ''} · escenario \`${run.scenario || '—'}\` · ${run.platform || '—'}${run.lab_mode ? ' — **modo de laboratorio: esto NO es un Windows**' : ''} · Node ${run.node || '—'}`, '');
   if (run.commits && run.commits.harness) M.push('| Lo que se ensaya | Commit | Versión de la copia |', '|---|---|---|', `| una copia publicada del arnés | \`${short(run.commits.harness.today)}\` (${cell(run.commits.harness.today_ref)}) | ${cell(any.facts.rehearsed_version)} |`, '');
-  M.push(`## Veredicto: ${v.color !== 'green' ? 'ROJO — NO se pudo ensayar' : (v.nothing_measured ? 'CON AVISOS — se pudo correr, pero ningún paso del escenario midió' : 'VERDE — se pudo ensayar')}`, '');
-  M.push('El color dice si el ensayo PUDO CORRER, no si Windows anda bien: lo que encontró está abajo, con su gravedad.', '');
+  pushVerdict(M, v);
   const bullets = (title, items) => { if (items && items.length) { M.push(`**${title} (${items.length})**`, ''); for (const i of items) M.push(`- ${i}`); M.push(''); } };
   bullets('No pude ensayar', v.errors);
   bullets('Pasos que faltan', v.missing_steps);
@@ -501,8 +516,7 @@ function renderMarkdown(report) {
     if (run.commits.skills) M.push(`| agent-skills | \`${short(run.commits.skills.friday)}\` | \`${short(run.commits.skills.today)}\` (${cell(run.commits.skills.today_ref)}) | ${cell(run.commits.skills.between)} |`);
     M.push('');
   }
-  M.push(`## Veredicto: ${v.color !== 'green' ? 'ROJO — NO se pudo ensayar' : (v.nothing_measured ? 'CON AVISOS — se pudo correr, pero ningún paso del escenario midió' : 'VERDE — se pudo ensayar')}`, '');
-  M.push('El color dice si el ensayo PUDO CORRER, no si Windows anda bien: lo que encontró está abajo, con su gravedad.', '');
+  pushVerdict(M, v);
   const bullets = (title, items) => { if (items && items.length) { M.push(`**${title} (${items.length})**`, ''); for (const i of items) M.push(`- ${i}`); M.push(''); } };
   bullets('No pude ensayar', v.errors);
   bullets('Pasos que faltan', v.missing_steps);
@@ -682,9 +696,7 @@ function cmdVerdict(args) {
   const v = report.verdict;
   if (!v) return fail('el reporte no trae veredicto (¿corrió «finish»?)');
   for (const s of report.steps || []) say(`  ${s.name.padEnd(16)} ${STATUS_TEXT[s.status] || s.status}${s.reason ? ` — ${s.reason}` : ''} · ${(s.findings || []).length} hallazgo(s)`);
-  for (const l of [...v.errors.map((e) => `no pude ensayar — ${e}`), ...v.missing_steps.map((s) => `falta el paso ${s}: no corrió`)]) say(`##vso[task.logissue type=error]${l}`);
-  // lo grave se dice en la corrida como aviso (no la pone roja): que nadie tenga que abrir el artefacto para enterarse
-  for (const s of report.steps || []) for (const f of (s.findings || []).filter((x) => x.severity === T.SEVERITY.breaks)) say(`##vso[task.logissue type=warning]${T.SEVERITY_TEXT[f.severity]} — ${f.id}: ${L.clip(f.detail, 300)}`);
+  for (const l of [...v.errors.map((e) => `no pude ensayar — ${e}`), ...v.missing_steps.map((s) => `falta el paso ${s}: no corrió`), ...(v.serious || [])]) say(`##vso[task.logissue type=error]${l}`);
   // «no medido» no es un rojo, pero tampoco pasa callado: un aviso por paso, y si ningún paso del escenario midió la
   // corrida termina CON AVISOS —nunca en un verde liso que parezca un ensayo hecho—
   for (const l of v.not_measured || []) say(`##vso[task.logissue type=warning]no medido — ${L.clip(l, 400)}`);

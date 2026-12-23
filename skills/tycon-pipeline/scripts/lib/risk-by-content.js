@@ -221,13 +221,14 @@ function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
   // sin candados opcionales: `git diff HEAD` refresca el índice y tomaría .git/index.lock, y el juicio del guardado
   // corre al lado del commit que lo pidió
   // con los objetos de verdad: sin reemplazos ni injertos, que mostrarían otro contenido que el que sale (T-1889)
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
+  const { objetosDeVerdad, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const env = objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
+  const r = runGit(repo, [...GIT_FIJO, ...args], { env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF });
   if (r.error && r.error.code === 'ENOBUFS') return { grande: true };
-  if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? `git tardó más de ${Math.round(tope / 1000)} s` : r.error.message };
-  if (!vale.includes(r.status)) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
-  return { out: r.stdout };
+  if (r.error) return { falla: r.timedOut ? `git tardó más de ${Math.round(tope / 1000)} s` : r.err };
+  if (!vale.includes(r.status)) return { falla: r.err.split('\n').pop() || `git salió ${r.status}` };
+  return { out: r.raw };
 }
 
 /** La base de la historia: donde la punta se separó de main (la remota primero). null si no hay. */
@@ -278,20 +279,26 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
     return { motivo: `origen desconocido: ${origen}`, causa: 'falla' };
   }
   const delCarril = origen !== 'historia' && rutas.length ? ['--', ...rutas] : [];
+  const lista = (o) => String(o || '').split('\0').filter(Boolean);
+  // En el guardado, los archivos nuevos se leen ANTES que lo cambiado: el commit que lo pidió puede terminar en el medio.
+  // Leídos después, uno que el commit agregó entre las dos lecturas no estaba en lo cambiado (todavía no lo seguía git) ni
+  // en los nuevos (ya lo sigue): el juicio no veía nada y callaba. Leídos antes, está en los nuevos y, si el commit ganó,
+  // también en lo cambiado: entra una sola vez
+  const nuevos = origen === 'guardado' ? gitDe(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(delCarril.length ? delCarril : ['--'])]) : null;
   // los nombres separados por NUL: sin comillas ni recortes, y con --no-renames entran el origen y el destino de un renombre
   const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', '-z', ...rango, ...delCarril]);
-  const lista = (o) => String(o || '').split('\0').filter(Boolean);
   const diff = gitDe(repo, ['diff', ...opciones, ...rango, ...delCarril]);
   if (diff.grande) return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: lista(nombres.out) };
   if (nombres.out === undefined || diff.out === undefined) return { motivo: `git no dio el diff (${nombres.falla || diff.falla || 'sin salida'})`, causa: 'falla' };
   if (origen !== 'guardado') return { diff: diff.out, rutas: lista(nombres.out) };
-  const nuevos = gitDe(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(delCarril.length ? delCarril : ['--'])]);
   if (nuevos.out === undefined) return { motivo: `git no dio los archivos nuevos (${nuevos.falla || 'la salida no entra'})`, causa: nuevos.grande ? 'grande' : 'falla' };
   let texto = diff.out;
   const rutasDelDiff = lista(nombres.out);
   const nuevosLeidos = [];
+  // lo cambiado ya lo trae (el commit ganó entre las lecturas): no se repite
+  const enLoCambiado = (f) => rutasDelDiff.includes(f) || `\n${diff.out}`.includes(`\ndiff --git a/${f} b/${f}\n`);
   // git nombra un repo anidado como su carpeta, con la barra al final: no es un archivo de este repo
-  const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/'));
+  const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/') && !enLoCambiado(f));
   for (const f of archivosNuevos) {
     const d = enlaceNuevo(repo, f) || gitDe(repo, ['diff', ...opciones, '--no-index', '--', '/dev/null', f], { vale: [0, 1] });
     if (d.grande || Buffer.byteLength(texto, 'utf8') + Buffer.byteLength(d.out || '', 'utf8') > LECTURA_DEL_DIFF) {

@@ -3,9 +3,11 @@
  * adhoc-base.js — la base del camino rápido: contra qué se mide lo que cambió, y qué archivos son suyos. Una sola medida
  * para todos los que preguntan (el tope, la pantalla, los datos, el riesgo, la huella, los revisores y «descartar»).
  *
- *   traerBase(repo)           trae `main` del remoto y devuelve su commit: `{ sha, traida: true, ts, origen }`; sin red (o sin
- *                             remoto) `{ sha: null, traida: false, motivo, ts, origen }`. `origen` es el `origin` de ese
- *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/main` local, que puede
+ *   ramaPrincipal(repo)       la rama contra la que se mide el repo: `main` si el remoto la tiene, si no la que nombra
+ *                             `origin/HEAD` (un repo con `master`), y sin saberla `main` con aviso. `{ rama, sabida, aviso, remota }`.
+ *   traerBase(repo)           trae esa rama del remoto y devuelve su commit: `{ sha, traida: true, ts, origen, rama }`; sin red (o
+ *                             sin remoto) `{ sha: null, traida: false, motivo, ts, origen, rama }`. `origen` es el `origin` de ese
+ *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/<rama>` local, que puede
  *                             estar movido o atrasado: lee lo que trajo (FETCH_HEAD).
  *   conBase(adhoc, repo)      el carril con la base de ese repo anotada, si todavía no la tenía (el primer toque).
  *   loQueLaRamaYaGuardo(repo) los archivos de los commits de la rama desde su base: el pedido del carril los nombra.
@@ -141,17 +143,29 @@ function origenDe(repo) {
   }
 }
 
+/**
+ * La rama contra la que se mide el camino corto en un repo, y la principal que dice su remoto: la lectura de save-ok.js
+ * (`ramaPrincipal`, la única), con la memoria de la decisión. `{ rama, sabida, aviso, remota }`.
+ */
+function ramaPrincipal(repo) {
+  return deLaDecision(null, `principal\0${repo}`, () => require('./save-ok.js').ramaPrincipal(repo));
+}
+/** Las ramas de integración de un repo: la principal del remoto y `dev`. */
+const ramasDeIntegracion = (repo) => [...new Set([ramaPrincipal(repo).rama, RAMA_DE_TRABAJO])];
+
 function traerBase(repo) {
-  // traer main mueve `origin/main`: el punto con main y lo que se comparó con él ya no valen
+  // traer la rama principal mueve su `origin/<rama>`: el punto con ella y lo que se comparó con ella ya no valen
   olvidarLoComparado();
   const ts = new Date().toISOString();
   let origen = null;
   try { origen = origenDe(repo); } catch (_) { /* git que no contesta: el fetch lo dice */ }
+  const principal = ramaPrincipal(repo);
+  const sinSaber = principal.sabida ? {} : { aviso: principal.aviso };
   try {
-    git(repo, ['fetch', '--quiet', '--no-tags', 'origin', RAMA], TOPE_MS);
-    return { sha: git(repo, ['rev-parse', 'FETCH_HEAD^{commit}']), traida: true, ts, origen };
+    git(repo, ['fetch', '--quiet', '--no-tags', 'origin', principal.rama], TOPE_MS);
+    return { sha: git(repo, ['rev-parse', 'FETCH_HEAD^{commit}']), traida: true, ts, origen, rama: principal.rama, ...sinSaber };
   } catch (e) {
-    return { sha: null, traida: false, motivo: `no pude traer ${RAMA} de origin: ${primeraLinea(e).trim()}`, ts, origen };
+    return { sha: null, traida: false, motivo: `no pude traer ${principal.rama} de origin: ${primeraLinea(e).trim()}${principal.sabida ? '' : ` (${principal.aviso})`}`, ts, origen, rama: principal.rama, ...sinSaber };
   }
 }
 
@@ -425,7 +439,7 @@ function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
   }
   if (nacido) {
     const candidatas = [];
-    for (const rama of [RAMA, RAMA_DE_TRABAJO]) {
+    for (const rama of ramasDeIntegracion(repo)) {
       try {
         const sha = git(repo, ['merge-base', 'HEAD', `origin/${rama}`]);
         candidatas.push({ sha, adelante: Number(git(repo, ['rev-list', '--count', `${sha}..HEAD`])) });
@@ -450,9 +464,9 @@ function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
       return { sha: M, de: 'integracion', ...(aviso ? { aviso } : {}) };
     }
   }
-  if (!shaAnotado) return sinBase((anotada && anotada.motivo) || `sin origin/${RAMA}`);
+  if (!shaAnotado) return sinBase((anotada && anotada.motivo) || `sin origin/${ramaPrincipal(repo).rama}`);
   if (!existeElCommit(repo, shaAnotado)) {
-    return { falla: `camino corto: la base anotada de ${repo} (${corto(shaAnotado)}) no está en el repo: con red, repetí el comando (trae ${RAMA} de nuevo); sin red, cerrá y reabrí el carril (marker.js adhoc clear y adhoc set)` };
+    return { falla: `camino corto: la base anotada de ${repo} (${corto(shaAnotado)}) no está en el repo: con red, repetí el comando (trae ${ramaPrincipal(repo).rama} de nuevo); sin red, cerrá y reabrí el carril (marker.js adhoc clear y adhoc set)` };
   }
   return { sha: nacido ? puntoDeSalida(repo, shaAnotado) : null, de: 'anotada' };
 }
@@ -528,15 +542,17 @@ function contenidosDe(repo, rels) {
  * propio no anota. `{ anotado }`, o `{ anotado: false, aviso }` si algo impidió anotarlo: nunca tira, y quien guarda
  * sigue igual.
  */
-function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), ahora = new Date().toISOString() } = {}) {
+function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), ahora = new Date().toISOString(), sinSeguir = true } = {}) {
   const no = (por) => ({ anotado: false, aviso: `camino corto: no anoté la constancia del guardado en ${repo} (${por}): el próximo arreglo de la rama se mide desde main` });
   try {
     if (!medida || (medida.fallas || []).length) return { anotado: false };
     const e = medida.porRepo && (medida.porRepo[repo] || medida.porRepo[rutaReal(repo)]);
     if (!e) return no('el repo no está en la medida del carril');
     if (!e.base || !e.base.sha) return no('la medida no tiene base');
-    // lo que git todavía no sigue también: un `git add` en el mismo comando lo sube al commit
-    const rels = [...new Set([...e.cambios.flatMap((c) => [c.ruta, c.vieja]), ...e.anotados, ...(e.sinSeguir || [])].filter(Boolean))].sort();
+    // lo que git todavía no sigue, sólo lo que contó el riesgo (`rutasDe` «riesgo»): un archivo sin anotar que el commit
+    // suba deja la punta sin reconocer, y el carril siguiente mide desde main
+    const k = Object.keys(medida.porRepo).find((r) => medida.porRepo[r] === e);
+    const rels = rutasDe(medida, adhoc, { como: 'riesgo', repos: [k], sinSeguir })[k] || [];
     if (!rels.length) return { anotado: false };
     const rama = ramaDe(repo);
     if (!rama) return no('HEAD suelto, sin rama');
@@ -826,11 +842,13 @@ function puntaApilada(repo, M, { adhoc = null, dir = estadoDelArnes(), pedidoAbi
     const propias = new Set();
     try { propias.add(git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim()); } catch (_e) { /* HEAD suelto */ }
     try { propias.add(git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']).trim().replace(/^origin\//, '')); } catch (_e) { /* sin rama seguida */ }
-    // las ramas de `origin` leídas una vez, por el commit al que apuntan
+    // las ramas de `origin` leídas una vez, por el commit al que apuntan. La principal, antes del bucle: adentro, son dos
+    // procesos de git por rama, y un repo con 1.600 ramas no termina a tiempo
+    const principal = ramaPrincipal(repo).rama;
     const porCommit = new Map();
     for (const l of git(repo, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')) {
       const [sha, r] = l.trim().split(' ');
-      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || propias.has(r)) continue;
+      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || r === principal || propias.has(r)) continue;
       if (!porCommit.has(sha)) porCommit.set(sha, []);
       porCommit.get(sha).push(r);
     }
@@ -863,7 +881,7 @@ function traeDeIntegracion(repo) {
     throw e;
   }
   if (puntas.length !== 1) return false;
-  return [RAMA, RAMA_DE_TRABAJO].some((rama) => {
+  return ramasDeIntegracion(repo).some((rama) => {
     try { git(repo, ['merge-base', '--is-ancestor', puntas[0], `origin/${rama}`]); return true; } catch (e) {
       if (e.status === 1 || /not a valid object name/i.test(String(e.stderr || e.message))) return false;
       throw e;
@@ -876,7 +894,7 @@ const INTEGRACIONES_MAX = 10;
 
 /** Si `sha` ya está en `main` o en `dev` del remoto: eso ya es integración por la regla de siempre. */
 function enRamaDeIntegracion(repo, sha) {
-  return [RAMA, RAMA_DE_TRABAJO].some((rama) => {
+  return ramasDeIntegracion(repo).some((rama) => {
     try { git(repo, ['merge-base', '--is-ancestor', sha, `origin/${rama}`]); return true; } catch (e) {
       if (e.status === 1 || /not a valid object name/i.test(String(e.stderr || e.message))) return false;
       throw e;
@@ -911,8 +929,9 @@ function integracionesConPedido(repo, baseSha, { pedidoAbierto = consultarPedido
   const out = [];
   for (const sha of [...new Set(candidatos)].filter((x) => ES_SHA.test(x))) {
     if (enRamaDeIntegracion(repo, sha)) continue;
+    const principal = ramaPrincipal(repo).rama;
     const ramas = git(repo, ['for-each-ref', '--points-at', sha, '--format=%(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')
-      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && !propias.has(r));
+      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && r !== principal && !propias.has(r));
     if (!ramas.length) continue;
     const r = deLaDecision(null, `pedido\0${repo}\0${sha}`, () => pedidoAbierto({ sha, ramas, cwd: repo }));
     if (r && r.pedido) out.push({ sha, pedido: r.pedido, rama: r.rama });
@@ -1038,20 +1057,29 @@ const sumaAlTope = (rel) => require('./atdd-order.js').isImplPath(rel) && requir
  *    anotado y todo lo sin seguir: un `git add -A` lo puede subir.
  *  - `como: 'propio'` (el tope, los datos y «descartar»): cada cambio una vez, con su ruta nueva si ésa suma (`suma`) o si
  *    la vieja tampoco; lo anotado; y de lo sin seguir, sólo lo anotado, o todo con `sinSeguir`.
+ *  - `como: 'riesgo'` (el riesgo, la marca y el guardado anotado): como `todo`, pero con lista, de lo sin seguir sólo lo
+ *    de la lista, lo que la sesión tocó (sin la marca que no editó) o todo con `sinSeguir` (el comando lo puede subir). Un
+ *    archivo sin versionar que no es del cambio (el catálogo local de producción) no hace de riesgo alto lo que no lo es.
+ *    Si después se sube, es un cambio de la rama, y lo mide el guardado siguiente.
  * `repos`: sólo esos (null: todos los medidos).
  */
 function rutasDe(medida, adhoc, { como = 'todo', repos = null, sinSeguir = false, suma = () => true } = {}) {
   const anotadas = new Set(anotadasDe(adhoc, { sinMarca: como !== 'todo' }));
+  const lista = como === 'riesgo' && adhoc && Array.isArray(adhoc.allowedFiles) ? new Set(adhoc.allowedFiles.filter((f) => typeof f === 'string' && path.isAbsolute(f)).map(rutaResuelta)) : null;
+  const cuentaSinSeguir = (abs) => como === 'todo' || sinSeguir || anotadas.has(abs) || (como === 'riesgo' && (!lista || lista.has(abs)));
   const out = {};
   for (const repo of Object.keys(medida.porRepo)) {
     if (repos && !repos.includes(repo)) continue;
     const e = medida.porRepo[repo];
     const set = new Set();
+    const noSeguidos = new Set(e.sinSeguir || []);
     for (const c of e.cambios) {
-      if (como === 'todo') { set.add(c.ruta); if (c.vieja) set.add(c.vieja); } else set.add(!c.vieja || suma(c.ruta, repo) || !suma(c.vieja, repo) ? c.ruta : c.vieja);
+      if (como === 'todo' || como === 'riesgo') { set.add(c.ruta); if (c.vieja) set.add(c.vieja); } else set.add(!c.vieja || suma(c.ruta, repo) || !suma(c.vieja, repo) ? c.ruta : c.vieja);
     }
-    for (const r of e.anotados) if (como === 'todo' || anotadas.has(path.join(repo, r))) set.add(r);
-    for (const r of e.sinSeguir) if (como === 'todo' || sinSeguir || anotadas.has(path.join(repo, r))) set.add(r);
+    for (const r of e.anotados) {
+      if (como === 'riesgo' ? (!noSeguidos.has(r) || cuentaSinSeguir(path.join(repo, r))) : (como === 'todo' || anotadas.has(path.join(repo, r)))) set.add(r);
+    }
+    for (const r of e.sinSeguir) if (cuentaSinSeguir(path.join(repo, r))) set.add(r);
     out[repo] = [...set].sort();
   }
   return out;
@@ -1102,7 +1130,7 @@ function reposQueSeMiden({ adhoc, cs = [], dudas = [], cwd, segura = true, raiz 
  * no está y el repo no conoce la ruta (un worktree borrado: su rama puede seguir viva y desde afuera no se ve). La duda
  * deja la marca; si la duda es un git que no contestó, `avisar` lo dice.
  */
-function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {}) {
+function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {}, { sinSeguir = true } = {}) {
   if (medida.fallas.length || !marca || !marca.archivo) return false;
   for (const r of Object.keys(bases || {})) {
     if (!relDe(r, path.resolve(marca.archivo)) && r !== marca.archivo) continue;
@@ -1117,7 +1145,7 @@ function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {})
   const repo = raizDe(abs);
   if (!repo || !alDia.includes(repo) || !medida.porRepo[repo]) return false;
   const rel = relDe(repo, abs);
-  if (!rel || (rutasDe(medida, adhoc, { como: 'todo', repos: [repo] })[repo] || []).includes(rel)) return false;
+  if (!rel || (rutasDe(medida, adhoc, { como: 'riesgo', repos: [repo], sinSeguir })[repo] || []).includes(rel)) return false;
   const avisos = [];
   if (!fs.existsSync(path.dirname(abs)) && !repoConoce(repo, rel, avisos)) return false;
   if (avisos.length) return false;
@@ -1419,16 +1447,26 @@ function constanciaVigente(c, adhoc, medida, { huella } = {}) {
  * (un cambio propio, un error al comparar, sin constancia o sin sello) es null.
  */
 function estadoDeLaConstancia(c, adhoc, medida, { huella } = {}) {
-  const no = { vigente: false, choques: null };
-  if (!c || typeof c !== 'object') return no;
+  // `motivo`: por qué no vale, en una frase para el texto del freno (T-2136); null si vale o si no hay constancia
+  const no = (motivo = null) => ({ vigente: false, choques: null, motivo });
+  if (!c || typeof c !== 'object') return no();
   const m = medida || module.exports.medirLoPropio(adhoc);
   const h = huella !== undefined ? huella : module.exports.huellaDelCarril(adhoc, m);
-  if (!huellaCompleta(h)) return no;
-  if (c.huella === h) return { vigente: true, choques: null };
-  if (!c.sello || typeof c.sello !== 'object') return no;
+  if (!huellaCompleta(h)) return no(`no pude medir entero lo de ahora (${(m && m.fallas && m.fallas[0]) || 'git no contestó'}), y sin medir no reconozco nada`);
+  if (c.huella === h) return { vigente: true, choques: null, motivo: null };
+  if (!c.sello || typeof c.sello !== 'object') return no('lo de ahora no es lo revisado, y la constancia no trae el sello para ver qué cambió');
   const r = module.exports.loQueVenceDesdeElSello(c.sello, adhoc, m);
-  if (r.error || r.distintos.length) return no;
-  return r.choques.length ? { vigente: false, choques: r.choques } : { vigente: true, choques: null };
+  if (r.error) return no(`no pude comparar lo de ahora con lo revisado (${r.error})`);
+  if (r.distintos.length) return no(`cambió desde lo revisado: ${distintosEnTexto(r.distintos)}`);
+  return r.choques.length ? { vigente: false, choques: r.choques, motivo: null } : { vigente: true, choques: null, motivo: null };
+}
+
+/** Los archivos que vencen una constancia, en una línea: hasta tres, con si cuentan como código, y cuántos más. */
+function distintosEnTexto(distintos) {
+  const { isCodeFile } = require('./story-gate.js');
+  const uno = (x) => `${path.join(x.repo, x.f)} (${isCodeFile(x.f) ? 'código' : 'cuenta como riesgo alto'})`;
+  const mas = distintos.length - 3;
+  return `${distintos.slice(0, 3).map(uno).join('; ')}${mas > 0 ? ` y ${mas} más` : ''}`;
 }
 
 /** Los choques de una constancia en una línea: `<repo>/<archivo> (renglones 3-5, 9, borrado)`, separados por «; ». */
@@ -1513,7 +1551,27 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
-module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
+// ── T-2136 §2 A: lo que mide el camino corto al abrir ───────────────────────────────────────────────────────────────────
+/**
+ * Lo que el control de datos encuentra al abrir un camino corto (T-2136 §2 A): la misma búsqueda que `frenoDeDatos`,
+ * contra las bases que el carril va a anotar, sobre los archivos de la lista que ya cambiaron. `{ huella, hallazgos }`
+ * con las fuertes (la huella es la misma que va a calcular el freno al guardar si nada cambió); `{ huella: null }` sin
+ * ninguna; `{ problema }` si no pudo medir: entonces el click de los datos queda para guardar, como hoy.
+ */
+function datosAlAbrir(a, repos, { cargar, medir } = {}) {
+  const ss = require('./source-signals.js');
+  let r;
+  try {
+    const deCargar = new Map();
+    const senales = (repo) => { if (!deCargar.has(repo)) deCargar.set(repo, (cargar || ss.cargar)({ repo }).senales); return deCargar.get(repo); };
+    r = (medir || ss.buscar)(a, senales, { repos, sinSeguir: true });
+  } catch (e) { return { problema: e.message }; }
+  if (r.fallas.length) return { problema: r.fallas[0] };
+  const fuertes = [...r.hallazgos.filter((h) => h.strength === 'strong' && h.id !== ss.SIN_DETECTOR), ...r.hallazgos.filter((h) => h.strength === 'strong' && h.id === ss.SIN_DETECTOR)];
+  return fuertes.length ? { huella: ss.huella(fuertes), hallazgos: fuertes } : { huella: null, hallazgos: [] };
+}
+
+module.exports = { datosAlAbrir, traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, ramaPrincipal, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia, estanteDe,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

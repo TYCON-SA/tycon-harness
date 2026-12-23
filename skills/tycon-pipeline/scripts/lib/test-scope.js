@@ -353,15 +353,8 @@ function deduceScope({ files, candidates }) {
 
 // ── El borde: story o diff ───────────────────────────────────────────────────
 function changedFiles(repoDir) {
-  const { execFileSync } = require('child_process');
-  const run = (args) => {
-    try {
-      return execFileSync('git', ['-C', repoDir, ...args], {
-        windowsHide: true,
-        encoding: 'utf8', timeout: 20000, stdio: ['pipe', 'pipe', 'pipe'],
-      });
-    } catch (_e) { return ''; }
-  };
+  const { gitOut } = require('./path-resolver.js');
+  const run = (args) => gitOut(repoDir, args, { timeout: 20000, maxBuffer: 1024 * 1024 }) || '';
   const out = `${run(['diff', 'HEAD', '--name-only'])}\n${run(['ls-files', '--others', '--exclude-standard'])}`;
   return [...new Set(out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
 }
@@ -379,13 +372,9 @@ function delRepo(files, repoDir, storyPath) {
   // la story adentro del repo (no la raíz misma): sus rutas son de este repo y quedan como están
   if (relativeInside(raiz, storyPath)) return files;
   const nombres = new Set([path.basename(raiz).toLowerCase()]);
-  try {
-    const comun = require('child_process').execFileSync('git', ['-C', raiz, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
-      windowsHide: true,
-      encoding: 'utf8', timeout: 20000, stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-    if (path.basename(comun) === '.git') nombres.add(path.basename(path.dirname(comun)).toLowerCase());
-  } catch (_e) { /* sin git: sólo la carpeta del checkout */ }
+  // sin git: sólo la carpeta del checkout
+  const comun = require('./path-resolver.js').gitOut(raiz, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 20000, maxBuffer: 1024 * 1024 });
+  if (comun && path.basename(comun) === '.git') nombres.add(path.basename(path.dirname(comun)).toLowerCase());
   const sinPrefijo = (f) => {
     const partes = f.split('/');
     const i = partes[0] === '..' ? 1 : 0;

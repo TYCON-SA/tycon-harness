@@ -1340,7 +1340,7 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
     assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
   }
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
-  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
+  for (const rel of ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);
     const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
     assert.equal(r.value, false, `${rel} en el arnés: ${r.reason}`);
@@ -1896,10 +1896,23 @@ function conArnes(arnes, fn) {
   riskPaths.riesgoDeArchivos = (f, o = {}) => real(f, o.salida ? { ...o, salida: { ...o.salida, arnes } } : o);
   try { return fn(); } finally { riskPaths.riesgoDeArchivos = real; }
 }
+// el freno de lo que sale sin carril es de los repos del arnés (T-2136, orden del dueño del 23/12): el repo del alta lo es
+// por su remoto, una identidad inventada que va en la variable de identidades mientras decide el freno, y el empuje va al
+// repo desnudo local. Con `enElArnes: false`, un producto
+const ARNES_DE_PRUEBA = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+function conIdentidadDelArnes(fn) {
+  const antes = process.env.TYCON_HARNESS_IDENTITIES;
+  process.env.TYCON_HARNESS_IDENTITIES = ARNES_DE_PRUEBA;
+  try { return fn(); } finally { if (antes === undefined) delete process.env.TYCON_HARNESS_IDENTITIES; else process.env.TYCON_HARNESS_IDENTITIES = antes; }
+}
 /** El repo de historias del alta, con `main` en el remoto y la rama `alta` sin empujar. */
-function altaDeProducto(prefijo) {
+function altaDeProducto(prefijo, { enElArnes = true } = {}) {
   const raiz = tmp(prefijo);
   const d = repoConOrigen(raiz, 'historias');
+  if (enElArnes) {
+    git(d, 'remote', 'set-url', 'origin', ARNES_DE_PRUEBA);
+    git(d, 'remote', 'set-url', '--push', 'origin', path.join(raiz, 'historias-origen.git'));
+  }
   git(d, 'switch', '-qc', 'alta');
   return { raiz, d, home: tmp('home-'), arnes: arnesDePrueba(raiz) };
 }
@@ -1909,7 +1922,7 @@ function commitearGancho(d, contenido, modo = 0o755) {
   git(d, 'add', '.');
   commitear(d, 'gancho');
 }
-const empujar = (m, command = 'git push origin alta') => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home }));
+const empujar = (m, command = 'git push origin alta') => conIdentidadDelArnes(() => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home })));
 const NO_SALE_GANCHO = /NO SALE[\s\S]*\.githooks\/pre-commit/;
 const sale = (r) => !(r && r.texto && /NO SALE/.test(r.texto));
 const conSalida = (m, rel, incluye = ['HEAD']) => riskPaths.riesgoDeArchivos([rel], { repo: m.d, carril: 'corto', salida: { incluye, excluye: ['refs/remotes/origin/main'], arnes: m.arnes } });
@@ -1940,6 +1953,12 @@ test('T81 CopiaOficial_UnByteDistinto_Frena (T-1731)', () => {
     commitearGancho(m.d, contenido);
     assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, JSON.stringify(contenido));
   }
+  // en un producto sale como antes del 14/12: con la ventana de siempre (T-2136)
+  const p = altaDeProducto('t81p-', { enElArnes: false });
+  commitearGancho(p.d, `${PLANTILLA} `);
+  const r = conArnes(p.arnes, () => saveBrake.decidir({ command: 'git push origin alta', cwd: p.d, sid: 's80', home: p.home }));
+  assert.ok(r && r.pregunta && !r.texto, JSON.stringify(r));
+  assert.match(r.pregunta, /¿EMPUJO\?/);
 });
 
 // 🔴 Falla con: un enlace o un submódulo con el id de la plantilla que pasa por copia, o la carpeta del gancho que es un
@@ -2133,6 +2152,9 @@ test('T91 CopiaOficial_ClonSuperficial_Frena (T-1731)', () => {
   const m = altaDeProducto('t91-');
   const clon = path.join(m.raiz, 'historias-superficial');
   execFileSync('git', ['clone', '-q', '--depth', '1', `file://${path.join(m.raiz, 'historias-origen.git')}`, clon], { windowsHide: true });
+  // el clon también es del arnés por su remoto (T-2136), y empuja al repo desnudo
+  git(clon, 'remote', 'set-url', '--push', 'origin', `file://${path.join(m.raiz, 'historias-origen.git')}`);
+  git(clon, 'remote', 'set-url', 'origin', ARNES_DE_PRUEBA);
   git(clon, 'switch', '-qc', 'alta');
   commitearGancho(clon, PLANTILLA);
   assert.match((empujar({ ...m, d: clon }) || {}).texto || '', NO_SALE_GANCHO);
@@ -2159,3 +2181,494 @@ test('T90 CopiaOficial_DosPaquetesYSelloSha256 (T-1731)', () => {
   const r = empujar(limpio);
   assert.ok(sale(r), JSON.stringify(r));
 });
+
+// ── T92-T93: un repo cuya rama principal no es `main` (T-2136) ───────────────────────────────────
+
+/** Un repo con su origen en `rama` y `origin/HEAD` fijado (como lo deja `git clone`), en la rama de trabajo `herramientas`. */
+function repoEnRama(raiz, rama, { conHead = true } = {}) {
+  const origen = path.join(raiz, 'producto-origen.git');
+  const dir = path.join(raiz, 'producto');
+  execFileSync('git', ['init', '-q', '--bare', '-b', rama, origen]);
+  execFileSync('git', ['init', '-q', '-b', rama, dir]);
+  git(dir, 'remote', 'add', 'origin', origen);
+  escribir(dir, 'README.md', 'x\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'base');
+  git(dir, 'push', '-q', '-u', 'origin', rama);
+  if (conHead) git(dir, 'remote', 'set-head', 'origin', rama);
+  git(dir, 'switch', '-qc', 'herramientas');
+  return dir;
+}
+/** Cuatro herramientas sueltas en el carril, revisadas: las dos constancias con la medida de ese momento. */
+function herramientasRevisadas(dir, home, sid) {
+  const rels = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  for (const rel of rels) escribir(dir, rel, `-- ${rel}\nselect 1;\n`);
+  const rutas = rels.map((rel) => path.join(dir, rel));
+  const carril = { rutas, allowedFiles: rutas, bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: { regla: 'porton-instalador-migracion', archivo: rutas[0], motivo: 'de prueba', ts: new Date().toISOString() } };
+  const constancia = adhocBase.constanciaDelCarril(carril);
+  conCarril(home, sid, { ...carril, revisores: constancia, pase: { ...constancia, confirmados: 0 } });
+  return carril;
+}
+const pideRevisoresYPase = (d) => !!d && /faltan los revisores y el pase/.test(d.texto || '');
+
+// 🔴 Falla con: la base del carril que se busca siempre en `main`: en un repo con `master` queda vacía, el carril se mide
+// desde el commit, y lo revisado y commiteado sin cambios vuelve a pedir los revisores y el pase al empujar.
+test('T92 RamaMaster_LoRevisadoYCommiteado_SinCambios_SaleSinPedirloDeNuevo (T-2136)', () => {
+  const home = tmp('home-');
+  const dir = repoEnRama(tmp('t92-'), 'master');
+  const carril = herramientasRevisadas(dir, home, 's92');
+  assert.ok(!pideRevisoresYPase(saveBrake.decidir({ command: 'git commit -m herramientas', cwd: dir, sid: 's92', home })), 'el commit no las pide');
+  git(dir, 'add', '.');
+  commitear(dir, 'herramientas');
+  const empuje = saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid: 's92', home });
+  assert.ok(!pideRevisoresYPase(empuje), JSON.stringify(empuje));
+  assert.ok(carril.bases[dir].traida && carril.bases[dir].sha, `la base de master se trae: ${JSON.stringify(carril.bases[dir])}`);
+  assert.equal(carril.bases[dir].rama, 'master');
+  // un renglón cambiado después de la revisión, commiteado: el empuje las vuelve a pedir
+  fs.appendFileSync(path.join(dir, 'tools/alta.sql'), 'select 2;\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'otro renglón');
+  assert.ok(pideRevisoresYPase(saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid: 's92', home })), 'un renglón nuevo vence lo revisado');
+});
+
+/**
+ * Lo que el pase deja en la carpeta del repo, como en un producto que no ignora `.advisors`: lo que corrió cada cazador y
+ * cada verificador. `n` cambia los nombres (una vuelta después de otra).
+ */
+function notasDelPase(dir, n) {
+  const sin = '.advisors/pipeline-runs/adversarial-sin-corrida';
+  // una vuelta nueva aparta la anterior a `step-05b-probes-anteriores/<hora>/`, como el arnés (adversarial-verdict.js)
+  const vigente = path.join(dir, sin, 'step-05b-probes');
+  if (fs.existsSync(vigente)) {
+    const destino = path.join(dir, sin, 'step-05b-probes-anteriores', `2026-12-22T21-0${n}-00`);
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.renameSync(vigente, destino);
+  }
+  escribir(dir, `${sin}/adversarial-agentes/hunt_${n}.json`, `{"n":${n}}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/COMO-SE-CORRIO.txt`, `vuelta ${n}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/sonda.ps1.txt`, `Write-Output ${n}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/sonda.py.txt`, `print(${n})\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/registro.jsonl`, `{"n":${n}}\n`);
+  escribir(dir, `${sin}/step-05b-adversarial.json`, `{"confirmados":0,"n":${n}}\n`);
+}
+/** Las herramientas revisadas con las notas del pase en la carpeta, sin ignorar: los revisores antes de las notas, el pase después. */
+function herramientasConNotas(dir, home, sid) {
+  const rels = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  for (const rel of rels) escribir(dir, rel, `-- ${rel}\nselect 1;\n`);
+  const rutas = rels.map((rel) => path.join(dir, rel));
+  const carril = { rutas, allowedFiles: rutas, bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: { regla: 'porton-instalador-migracion', archivo: rutas[0], motivo: 'de prueba', ts: new Date().toISOString() } };
+  notasDelPase(dir, 1);
+  const deLosRevisores = adhocBase.constanciaDelCarril(carril);
+  notasDelPase(dir, 2);
+  const delPase = adhocBase.constanciaDelCarril(carril);
+  conCarril(home, sid, { ...carril, revisores: deLosRevisores, pase: { ...delPase, confirmados: 0 } });
+  return { carril, rels };
+}
+
+// 🔴 Falla con: las notas que el pase deja en `.advisors` (sin ignorar en el repo) que entran al sello y vencen lo
+// revisado: el commit de las cuatro herramientas y su empuje vuelven a pedir los revisores y el pase.
+for (const rama of ['master', 'main']) {
+  test(`T94 NotasDelPaseSinIgnorar_ElCommitDeLoRevisado_SaleSinPedirloDeNuevo, ${rama} (T-2136)`, () => {
+    const home = tmp('home-');
+    const sid = `s94${rama}`;
+    const dir = repoEnRama(tmp(`t94${rama}-`), rama);
+    const { rels } = herramientasConNotas(dir, home, sid);
+    assert.ok(!pideRevisoresYPase(saveBrake.decidir({ command: `git add ${rels.join(' ')} && git commit -m herramientas`, cwd: dir, sid, home })), 'el commit no las pide');
+    git(dir, 'add', ...rels);
+    commitear(dir, 'herramientas');
+    const empuje = saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid, home });
+    assert.ok(!pideRevisoresYPase(empuje), JSON.stringify(empuje));
+  });
+}
+
+// 🔴 Falla con: un repo sin `origin/HEAD` que se mide sin decirlo, o uno con otra rama principal que no se lee de
+// `origin/HEAD`. Sin saberla se usa `main`, y se dice.
+test('T93 RamaPrincipal_SinOriginHead_UsaMainYLoDice_ConOtroNombreLaLee (T-2136)', () => {
+  // con `origin/main`, sin `origin/HEAD`: main, como hoy, sin aviso (un repo que se mide contra main no cambia)
+  const sinHead = repoEnRama(tmp('t93a-'), 'main', { conHead: false });
+  const r1 = adhocBase.ramaPrincipal(sinHead);
+  assert.deepEqual([r1.rama, r1.sabida, r1.aviso], ['main', true, null]);
+  const b1 = adhocBase.traerBase(sinHead);
+  assert.ok(b1.traida && !b1.aviso, JSON.stringify(b1));
+  // sin `origin/main` ni `origin/HEAD`: main, y el aviso lo dice con cómo se arregla
+  const r0 = adhocBase.ramaPrincipal(repoEnRama(tmp('t93d-'), 'master', { conHead: false }));
+  assert.deepEqual([r0.rama, r0.sabida], ['main', false]);
+  assert.match(r0.aviso, /no tiene origin\/HEAD.*remote set-head origin --auto/);
+  const otra = repoEnRama(tmp('t93b-'), 'trunk');
+  assert.deepEqual([adhocBase.ramaPrincipal(otra).rama, adhocBase.ramaPrincipal(otra).sabida], ['trunk', true]);
+  assert.ok(adhocBase.traerBase(otra).traida);
+  // sin origin/HEAD y con una rama que no es main: no se trae nada, y el motivo dice por qué
+  const b3 = adhocBase.traerBase(repoEnRama(tmp('t93c-'), 'master', { conHead: false }));
+  assert.equal(b3.traida, false);
+  assert.match(b3.motivo, /no pude traer main.*no tiene origin\/HEAD/);
+  // un clon de una sola rama (`develop`) de un remoto que también tiene main: no ve `origin/main`, y sigue main, como hoy
+  // (Fable): medir contra `develop` sería medir menos
+  const raiz = tmp('t93e-');
+  const conDos = repoEnRama(raiz, 'main');
+  git(conDos, 'push', '-q', 'origin', 'HEAD:refs/heads/develop');
+  const clon = path.join(raiz, 'clon');
+  execFileSync('git', ['clone', '-q', '--single-branch', '--branch', 'develop', path.join(raiz, 'producto-origen.git'), clon]);
+  git(clon, 'remote', 'set-head', 'origin', 'develop');
+  const r4 = adhocBase.ramaPrincipal(clon);
+  assert.deepEqual([r4.rama, r4.sabida, r4.remota], ['main', false, 'develop']);
+  assert.match(r4.aviso, /no trae todas las ramas/);
+  assert.ok(adhocBase.traerBase(clon).traida, 'trae main del remoto');
+});
+
+// 🔴 Falla con: el camino corto que al abrir dice sólo las pruebas, y al guardar pide de a uno los revisores, el pase y el
+// click de los datos (T-2136): lo que va a pedir se dice junto, con la regla y el archivo, y sin prometer un solo click.
+test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)', () => {
+  const { textoDeLoQuePide } = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const relLista = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  const alto = textoDeLoQuePide({ obj: { via: 'delegacion' }, riesgo: { regla: 'porton-instalador-migracion', archivo: 'tools/alta.sql' }, relLista, cwd: process.cwd() });
+  assert.match(alto, /firmas: la de abrirlo, ya dada por la coordinadora, por delegación/);
+  assert.match(alto, /los mira el control de datos \(tools\/alta\.sql, tools\/baja\.sql, tools\/cambio\.ps1\), y puede pedir un segundo click tuyo/);
+  assert.doesNotMatch(alto, /LEEME\.md/, 'una guía no la mira el control de datos');
+  assert.match(alto, /regla: porton-instalador-migracion, tools\/alta\.sql\), pide los revisores .* y el pase si su portón lo decide/);
+  assert.doesNotMatch(alto, /una (sola )?firma/, 'no promete una firma');
+  const comun = textoDeLoQuePide({ obj: { via: 'click' }, riesgo: null, relLista: ['README.md'], cwd: process.cwd() });
+  assert.match(comun, /revisores y pase: no los pide/);
+  assert.doesNotMatch(comun, /control de datos/);
+  // abierto sin persona, con aviso: no dice que firmó una (Fable)
+  const avisado = textoDeLoQuePide({ obj: { via: 'avisado' }, riesgo: null, relLista: ['README.md'], cwd: process.cwd() });
+  assert.match(avisado, /firmas: ninguna para abrirlo/);
+  assert.doesNotMatch(avisado, /una persona \(avisado\)/);
+});
+
+// ── T-2136, pedido 2: un .sql suelto no es del portón en el camino corto (§1), y lo que el control de datos midió al
+// abrir lo cubre el sí de una persona en su terminal (§2 A). Repos de juguete con nombres inventados, en carpetas
+// temporales; la casa de prueba, de mkdtemp. En un bloque: sus nombres son suyos ──
+{
+  const SCRIPTS = path.join(__dirname, '..');
+  const RP = () => require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  const SS = () => require(path.join(SCRIPTS, 'lib', 'source-signals.js'));
+  const SB = () => require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
+  const AB = () => require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const VACIA = fs.mkdtempSync(path.join(os.tmpdir(), 'git-config-vacia-'));
+  fs.writeFileSync(path.join(VACIA, 'gitconfig'), '');
+  const ENV = { ...process.env, GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@example.invalid', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@example.invalid' };
+  const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const utf16 = (t) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(t, 'utf16le')]);
+
+  function escribir(d, rel, contenido) {
+    fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+    fs.writeFileSync(path.join(d, rel), contenido);
+    return path.join(d, rel);
+  }
+
+  /** Un repo de producto con su origen local, rama principal `master` (como el caso de referencia), y lo de `base`. */
+  function producto(t, base = {}, rama = 'master') {
+    const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sql-suelto-')));
+    t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+    const origen = path.join(raiz, 'origen.git');
+    const d = path.join(raiz, 'ventas');
+    execFileSync('git', ['init', '-q', '--bare', '-b', rama, origen]);
+    execFileSync('git', ['init', '-q', '-b', rama, d]);
+    git(d, 'remote', 'add', 'origin', origen);
+    escribir(d, 'README.md', 'ventas\n');
+    escribir(d, 'src/App.cs', 'class App {}\n');
+    escribir(d, 'azure-pipelines.yml', 'steps:\n- script: dotnet build src\n');
+    for (const [rel, c] of Object.entries(base)) escribir(d, rel, c);
+    git(d, 'add', '-A');
+    git(d, 'commit', '-qm', 'base');
+    git(d, 'push', '-q', 'origin', rama);
+    git(d, 'remote', 'set-head', 'origin', rama);
+    git(d, 'switch', '-q', '-c', 'herramientas');
+    return d;
+  }
+
+  // da permisos en la base y mira quién es cada usuario: la señal de quién ve qué dato la ve el control de datos
+  const PERMISOS = ['GRANT SELECT ON dbo.Pedidos TO lector;', 'GRANT SELECT ON dbo.Clientes TO lector;', 'GRANT EXECUTE ON dbo.ListarPedidos TO lector;',
+    'SELECT Rol FROM dbo.Permisos WHERE UsuarioId = @usuario;', 'UPDATE dbo.Permisos SET Rol = @rol WHERE UsuarioId = @usuario;'].join('\n') + '\n';
+  const HERRAMIENTAS = {
+    'tools/permisos.sql': PERMISOS,
+    'tools/consulta.sql': 'SELECT Id, Fecha FROM dbo.Pedidos WHERE Fecha > @desde;\n',
+    'tools/correr.ps1': 'sqlcmd -i permisos.sql\nsqlcmd -i consulta.sql\n',
+    'tools/LEEME.md': 'Corré correr.ps1 a mano: corre permisos.sql y consulta.sql.\n',
+  };
+
+  test('T2136-1 CasoDeReferencia_HerramientasSueltas_NoSonDelPorton (T-2136 §1)', (t) => {
+    const d = producto(t);
+    const abs = Object.entries(HERRAMIENTAS).map(([rel, c]) => escribir(d, rel, c));
+    assert.strictEqual(RP().sqlSuelto(d, 'tools/permisos.sql').suelto, true);
+    assert.strictEqual(RP().sqlSuelto(d, 'tools/consulta.sql').suelto, true);
+    const r = RP().riesgoDeArchivos(abs, { repo: d, carril: 'corto' });
+    assert.notStrictEqual(r.rule, 'porton-instalador-migracion', JSON.stringify(r));
+    // fuera del camino corto, el portón sigue como hoy
+    assert.strictEqual(RP().riesgoDeArchivos(abs, { repo: d }).rule, 'porton-instalador-migracion');
+  });
+
+  test('T2136-2 GuionAlLado_LoLlamaElPipeline_Cuenta_NadieLoLlama_NoCuenta (T-2136 §1)', (t) => {
+    const llamado = producto(t, { 'azure-pipelines.yml': 'steps:\n- pwsh: tools/correr.ps1\n' });
+    for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(llamado, rel, c);
+    assert.strictEqual(RP().sqlSuelto(llamado, 'tools/permisos.sql').suelto, false);
+    const suelto = producto(t);
+    for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(suelto, rel, c);
+    assert.strictEqual(RP().sqlSuelto(suelto, 'tools/permisos.sql').suelto, true);
+  });
+
+  test('T2136-17 ReglaDelSql_PasaSuPlazo_NoSabe (T-2136 §1)', (t) => {
+    // un repo con muchos guiones no puede comerse el reloj del freno: pasado el plazo, «no pude saber», como un tope
+    const d = producto(t);
+    for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(d, rel, c);
+    const reloj = RP().paraPruebas.reloj;
+    t.after(() => { RP().paraPruebas.reloj = reloj; });
+    let ahora = 0;
+    // cada pregunta al reloj avanza más que el plazo entero
+    RP().paraPruebas.reloj = () => { ahora += RP().PLAZO_DE_SQL_MS + 1; return ahora; };
+    const r = RP().sqlSuelto(d, 'tools/permisos.sql');
+    assert.strictEqual(r.suelto, false);
+    assert.match(r.por, /^no-pude-saber: .*plazo/);
+    assert.strictEqual(RP().riesgoDeArchivos([path.join(d, 'tools/permisos.sql')], { repo: d, carril: 'corto' }).value, true);
+  });
+
+  test('T2136-18 GuionesEncadenados_ElUltimoAlcanzadoCuenta (T-2136 §1)', (t) => {
+    // el pipeline corre uno.sh, que corre dos.ps1, que corre el .sql: la búsqueda de una vuelta por texto llega igual
+    const d = producto(t, {
+      'azure-pipelines.yml': 'steps:\n- script: bash deploy/uno.sh\n',
+      'deploy/uno.sh': 'pwsh ../ops/dos.ps1\n',
+      'ops/dos.ps1': 'sqlcmd -i ..\\datos\\cargar.sql\n',
+    });
+    escribir(d, 'datos/cargar.sql', "INSERT INTO dbo.Paises VALUES ('AR');\n");
+    escribir(d, 'datos/otro.sql', "INSERT INTO dbo.Paises VALUES ('UY');\n");
+    assert.strictEqual(RP().sqlSuelto(d, 'datos/cargar.sql').suelto, false);
+    // un guion que nadie alcanza no hace de despliegue
+    const suelto = producto(t, { 'ops/dos.ps1': 'sqlcmd -i ..\\datos\\cargar.sql\n' });
+    escribir(suelto, 'datos/cargar.sql', "INSERT INTO dbo.Paises VALUES ('AR');\n");
+    assert.strictEqual(RP().sqlSuelto(suelto, 'datos/cargar.sql').suelto, true);
+  });
+
+  test('T2136-3 LasTresMigracionesQueSeColaban_SiguenEnElPorton (T-2136 §1)', (t) => {
+    const d = producto(t);
+    escribir(d, 'scripts/5.0.3/3230/ListarPedidos.sql', 'SELECT 1;\n');
+    escribir(d, 'scripts/5.0.8/4479/Historial.sql', 'SELECT 2;\n');
+    escribir(d, 'esquema_ventas.sql', '-- esquema\nCREATE TABLE Ventas (Id int);\n');
+    for (const rel of ['scripts/5.0.3/3230/ListarPedidos.sql', 'scripts/5.0.8/4479/Historial.sql', 'esquema_ventas.sql']) {
+      assert.strictEqual(RP().sqlSuelto(d, rel).suelto, false, rel);
+      assert.strictEqual(RP().riesgoDeArchivos([path.join(d, rel)], { repo: d, carril: 'corto' }).rule, 'porton-instalador-migracion', rel);
+    }
+  });
+
+  test('T2136-4 LaBaseEntera_YElUtf16_CambianElEsquema (T-2136 §1)', (t) => {
+    const d = producto(t);
+    escribir(d, 'tools/a.sql', 'DROP DATABASE Ventas;\n');
+    escribir(d, 'tools/b.sql', 'ALTER DATABASE Ventas SET OFFLINE;\n');
+    escribir(d, 'tools/c.sql', utf16('CREATE TABLE Cuotas (Id int);\n'));
+    escribir(d, 'tools/d.sql', utf16('SELECT 1;\n'));
+    escribir(d, 'tools/e.sql', '-- antes había un create table acá\nSELECT 1;\n');
+    for (const rel of ['tools/a.sql', 'tools/b.sql', 'tools/c.sql']) assert.strictEqual(RP().sqlSuelto(d, rel).suelto, false, rel);
+    for (const rel of ['tools/d.sql', 'tools/e.sql']) assert.strictEqual(RP().sqlSuelto(d, rel).suelto, true, rel);
+  });
+
+  test('T2136-12 LoQueSeColabaDelPrimerPase_SigueEnElPorton (T-2136 §1)', (t) => {
+    // un proyecto que incluye sus .sql con una ruta relativa a su carpeta, y un guion que los recorre desde la suya
+    const d = producto(t, { 'src/App/App.csproj': '<Project><ItemGroup><EmbeddedResource Include="Scripts\\**\\*.sql" /></ItemGroup></Project>\n',
+      'deploy/run.sh': 'for f in sql/*.sql; do sqlcmd -i "$f"; done\n', 'azure-pipelines.yml': 'steps:\n- script: bash deploy/run.sh\n' });
+    escribir(d, 'src/App/Scripts/alta.sql', 'SELECT 1;\n');
+    escribir(d, 'deploy/sql/baja.sql', 'SELECT 2;\n');
+    assert.strictEqual(RP().sqlSuelto(d, 'src/App/Scripts/alta.sql').suelto, false);
+    assert.strictEqual(RP().sqlSuelto(d, 'deploy/sql/baja.sql').suelto, false);
+    // un archivo nuevo, sin seguir todavía, que corre el .sql
+    const n = producto(t);
+    escribir(n, 'tools/carga.sql', 'SELECT 3;\n');
+    escribir(n, 'Makefile', 'carga:\n\tsqlcmd -i tools/carga.sql\n');
+    assert.strictEqual(RP().sqlSuelto(n, 'tools/carga.sql').suelto, false);
+    // un «--» dentro de un texto no esconde lo que sigue, y los cambios del esquema con sus palabras de más
+    const e = producto(t);
+    const esquema = { 'tools/a.sql': "SELECT '--'; CREATE TABLE T (Id int);\n", 'tools/b.sql': 'CREATE UNIQUE CLUSTERED INDEX ix ON T (Id);\n',
+      'tools/c.sql': 'CREATE MATERIALIZED VIEW v AS SELECT 1;\n', 'tools/d.sql': 'CREATE DEFINER=`app`@`%` PROCEDURE p() SELECT 1;\n',
+      'tools/e.sql': "-- don't\nCREATE TABLE U (Id int);\n", 'tools/f.sql': 'SELECT [col--x] FROM T; ALTER TABLE T ADD c int;\n',
+      // el SQL dinámico de los guiones idempotentes: el cambio del esquema va entre comillas
+      'tools/h.sql': "IF OBJECT_ID('dbo.P') IS NULL EXEC('CREATE PROCEDURE dbo.P AS SELECT 1');\n",
+      'tools/i.sql': "EXEC sp_executesql N'ALTER TABLE dbo.Pedidos DROP COLUMN Nota';\n" };
+    for (const [rel, c] of Object.entries(esquema)) escribir(e, rel, c);
+    for (const rel of Object.keys(esquema)) assert.strictEqual(RP().sqlSuelto(e, rel).suelto, false, rel);
+    // lo que sólo consulta, con comillas y comentarios, sigue suelto
+    escribir(e, 'tools/g.sql', "/* create table vieja */ SELECT 'ventas -- del mes' AS texto; -- drop table\n");
+    assert.strictEqual(RP().sqlSuelto(e, 'tools/g.sql').suelto, true);
+  });
+
+  test('T2136-5 ReglaInversa_EmpezarANombrarUnSql_PideMas (T-2136 §1)', (t) => {
+    const d = producto(t, { 'tools/permisos.sql': PERMISOS });
+    const yml = escribir(d, 'azure-pipelines.yml', 'steps:\n- script: dotnet build src\n- script: sqlcmd -i tools/permisos.sql\n');
+    const r = RP().riesgoDeArchivos([yml], { repo: d, carril: 'corto' });
+    assert.strictEqual(r.rule, 'porton-instalador-migracion', JSON.stringify(r));
+    // lo que ya nombraba en la base no es nuevo
+    const ya = producto(t, { 'tools/permisos.sql': PERMISOS, 'azure-pipelines.yml': 'steps:\n- script: sqlcmd -i tools/permisos.sql\n' });
+    const yml2 = escribir(ya, 'azure-pipelines.yml', 'steps:\n- script: sqlcmd -i tools/permisos.sql\n- script: dotnet build src\n');
+    assert.notStrictEqual(RP().riesgoDeArchivos([yml2], { repo: ya, carril: 'corto' }).rule, 'porton-instalador-migracion');
+  });
+
+  test('T2136-6 SqlSuelto_BorrarSinCondicion_LoSigueViendoElControlDeDatos (T-2136 §1)', (t) => {
+    const d = producto(t);
+    const abs = [escribir(d, 'tools/limpiar.sql', 'DELETE FROM dbo.Pedidos;\nUPDATE dbo.Clientes SET Activo = 0;\n')];
+    assert.strictEqual(RP().sqlSuelto(d, 'tools/limpiar.sql').suelto, true);
+    const a = { allowedFiles: abs, files: [], bases: {} };
+    const conBase = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js')).conBase(a, d).adhoc;
+    const m = AB().datosAlAbrir(conBase, [d]);
+    assert.ok(m.huella && m.hallazgos.some((h) => h.id === SS().MIGRACION), JSON.stringify(m));
+  });
+
+  test('T2136-7 DatosAlAbrir_LaMismaHuellaQueAlGuardar_YOtraSiCambia (T-2136 §2 A)', (t) => {
+    const d = producto(t);
+    const abs = Object.entries(HERRAMIENTAS).map(([rel, c]) => escribir(d, rel, c));
+    const adhocBase = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+    const a = adhocBase.conBase({ allowedFiles: abs, files: [], bases: {} }, d).adhoc;
+    const alAbrir = AB().datosAlAbrir(a, [d]);
+    assert.ok(alAbrir.huella, `el archivo de permisos trae una señal real: ${JSON.stringify(alAbrir)}`);
+    // al guardar, con lo mismo preparado, el control de datos encuentra la misma huella
+    git(d, 'add', '-A');
+    const alGuardar = AB().datosAlAbrir({ ...a, files: abs }, [d]);
+    assert.strictEqual(alGuardar.huella, alAbrir.huella);
+    // un renglón más que da permisos: otra huella, y pide su click
+    escribir(d, 'tools/permisos.sql', `${PERMISOS}DELETE FROM dbo.Permisos WHERE UsuarioId = @usuario;\n`);
+    const otra = AB().datosAlAbrir({ ...a, files: abs }, [d]);
+    assert.ok(otra.huella && otra.huella !== alAbrir.huella, JSON.stringify(otra));
+  });
+
+  /** Una casa de prueba con el carril de `sid` ya abierto como lo deja `adhoc set` (con su renglón de firma). */
+  function casaConCarril(t, sid, carril) {
+    const h = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'casa-')));
+    t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+    const est = path.join(h, '.claude', '.tycon-pipeline');
+    fs.mkdirSync(path.join(est, 'adhoc'), { recursive: true });
+    fs.mkdirSync(path.join(est, 'active'), { recursive: true });
+    const ts = new Date().toISOString();
+    fs.writeFileSync(path.join(est, 'adhoc', `${sid}.json`), JSON.stringify({ reason: 'herramientas sueltas de la base', maxFiles: 5, declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio', ...carril }));
+    fs.appendFileSync(path.join(est, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: sid, via: carril.via })}\n`);
+    return h;
+  }
+
+  /** Los clicks que pide guardar: el de los datos, si el freno lo pide. */
+  function clicksAlGuardar(d, sid, h) {
+    const r = SB().decidir({ command: 'git commit -m herramientas', cwd: d, sid, home: h });
+    return r && /de dónde sale un dato o quién lo ve/.test(r.texto || '') ? 1 : 0;
+  }
+
+  test('T2136-8 CaminoEntero_CasoDeReferencia_UnClickSiLaPersonaVeLosDatos_DosSiNo (T-2136 §1 y §2 A)', (t) => {
+    const adhocBase = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+    const cuenta = {};
+    // en su terminal la persona ve la pregunta entera, con los datos; el cuadro de la coordinadora muestra el motivo y la
+    // lista: ese sí no cubre los datos, y su click queda para guardar
+    for (const [quien, via] of [['persona en su terminal', 'terminal'], ['persona en el cuadro', 'click'], ['coordinadora', 'delegacion']]) {
+      const d = producto(t);
+      const abs = Object.entries(HERRAMIENTAS).map(([rel, c]) => escribir(d, rel, c));
+      // abrir: la lista no es de riesgo alto (los .sql están sueltos), y el control de datos mide lo que ya está escrito
+      assert.strictEqual(RP().riesgoDeArchivos(abs, { repo: d, carril: 'corto' }).value, false, quien);
+      const a = adhocBase.conBase({ allowedFiles: abs, files: [], bases: {} }, d).adhoc;
+      const alAbrir = AB().datosAlAbrir(a, [d]);
+      assert.ok(alAbrir.huella, quien);
+      // el sí a la pregunta de abrir cubre esa huella sólo si lo da una persona (marker-adhoc.js `adhoc set`)
+      const datosPermitido = via === 'terminal' ? { huella: alAbrir.huella, hallazgos: alAbrir.hallazgos.slice(0, 5), alAbrir: true, via } : undefined;
+      git(d, 'add', '-A');
+      const sid = `ses-${quien.replace(/\s+/g, '-')}`;
+      const h = casaConCarril(t, sid, { allowedFiles: abs, files: abs, bases: a.bases, cwd: d, via, ...(datosPermitido ? { datosPermitido } : {}) });
+      cuenta[quien] = 1 + clicksAlGuardar(d, sid, h);
+    }
+    assert.deepStrictEqual(cuenta, { 'persona en su terminal': 1, 'persona en el cuadro': 2, coordinadora: 2 });
+  });
+
+  // herramientas sueltas con nombres inventados: un .sql que crea un usuario y le da permisos, el guion que cambia las
+  // conexiones y su instructivo, ya en la base; el cambio es un nombre. En la copia hay archivos sin versionar que no son
+  // del cambio: el catálogo local de producción y los del sistema
+  const USUARIO = ['CREATE LOGIN AppVentas WITH PASSWORD = \'x\', CHECK_POLICY = ON;', 'CREATE USER AppVentas FOR LOGIN AppVentas;',
+    'ALTER ROLE db_owner ADD MEMBER AppVentas;', 'GRANT EXECUTE ON dbo.Exportar TO AppVentas;'].join('\n') + '\n';
+  const CASO = {
+    'Herramientas/CambioUsuario/1-crear-usuario.sql': USUARIO,
+    'Herramientas/CambioUsuario/2-cambiar-conexiones.ps1': '$usuario = "AppVentas"\nInvoke-Sqlcmd -InputFile 1-crear-usuario.sql\n',
+    'Herramientas/CambioUsuario/LEEME-paso-a-paso.md': 'Corré 1-crear-usuario.sql y después 2-cambiar-conexiones.ps1.\n',
+  };
+  const sinVersionar = (d) => {
+    escribir(d, '.tycon/production.json', '{ "servers": [] }\n');
+    escribir(d, '.DS_Store', 'x');
+    escribir(d, 'Herramientas/.DS_Store', 'x');
+  };
+  const pideRevisores = (r) => !!(r && /revisores/.test(r.texto || ''));
+
+  test('T2136-14 CasoReal_UsuarioYPermisos_ConArchivosSinVersionar_UnClickDePuntaAPunta (T-2136 §1 y §2 A)', (t) => {
+    const d = producto(t, CASO);
+    sinVersionar(d);
+    const abs = Object.entries(CASO).map(([rel, c]) => escribir(d, rel, c.replace(/AppVentas/g, 'AppVentas2')));
+    // crear un usuario o dar permisos no es del esquema: el .sql es suelto
+    assert.deepStrictEqual(RP().sqlSuelto(d, 'Herramientas/CambioUsuario/1-crear-usuario.sql'), { suelto: true });
+    // en el camino corto la lista no es de riesgo alto; abrirla la firma una persona (el .sql es del portón fuera del
+    // camino corto), y lo sin versionar que no es del cambio no suma nada al abrir
+    assert.strictEqual(RP().riesgoDeArchivos(abs, { repo: d, carril: 'corto' }).value, false);
+    const LISTA = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js'));
+    assert.strictEqual(LISTA.riesgoConLaRama(abs, {}).riesgo.regla, 'porton-instalador-migracion');
+    const sinSql = abs.filter((f) => !f.endsWith('.sql'));
+    assert.strictEqual(LISTA.riesgoConLaRama(sinSql, {}).riesgo, null, JSON.stringify(LISTA.riesgoConLaRama(sinSql, {}).riesgo));
+    // el control de datos no encuentra nada que pida su click: crear un usuario no cambia de dónde sale un dato. El único
+    // click es el de abrir, también desde el cuadro
+    const a = AB().conBase({ allowedFiles: abs, files: [], bases: {} }, d).adhoc;
+    assert.deepStrictEqual(AB().datosAlAbrir(a, [d]), { huella: null, hallazgos: [] });
+    const sid = 'ses-caso-real';
+    const h = casaConCarril(t, sid, { allowedFiles: abs, files: abs, bases: a.bases, cwd: d, via: 'click' });
+    // guardar: sin revisores, sin pase y sin otro click
+    git(d, 'add', '--', ...abs);
+    const alGuardar = SB().decidir({ command: 'git commit -m "cambio de usuario"', cwd: d, sid, home: h });
+    assert.ok(!alGuardar || !alGuardar.texto, alGuardar && alGuardar.texto);
+    git(d, 'commit', '-qm', 'cambio de usuario');
+    // empujar: tampoco
+    const alEmpujar = SB().decidir({ command: 'git push -u origin herramientas', cwd: d, sid, home: h });
+    assert.ok(!pideRevisores(alEmpujar), alEmpujar && alEmpujar.texto);
+  });
+
+  test('T2136-16 ReglaInversa_FueraDeUnRepo_NoHayQueNombrar_ConGitRoto_NoSabe (T-2136 §1)', (t) => {
+    // una carpeta con un .git vacío, fuera de todo repo (la carpeta temporal de Windows): no sigue ningún .sql
+    const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sin-repo-')));
+    t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(raiz, '.git'));
+    const js = escribir(raiz, 'lib/nueva.js', '1;\n');
+    assert.strictEqual(RP().riesgoDeArchivos([js], { repo: raiz, carril: 'corto' }).value, false);
+    // en un repo donde git no contesta (su base de objetos rota), no saber sigue siendo riesgo alto
+    const d = producto(t);
+    const otro = escribir(d, 'deploy/run.sh', 'echo hola\n');
+    fs.rmSync(path.join(d, '.git', 'HEAD'));
+    fs.writeFileSync(path.join(d, '.git', 'HEAD'), 'ref: refs/heads/no-existe\n');
+    fs.rmSync(path.join(d, '.git', 'index'), { force: true });
+    fs.writeFileSync(path.join(d, '.git', 'index'), 'roto');
+    assert.strictEqual(RP().riesgoDeArchivos([otro], { repo: d, carril: 'corto' }).rule, 'no-pude-saber');
+    // un repo roto le contesta a git «not a git repository», y no por eso deja de ser un repo: una copia de trabajo cuyo
+    // `.git` apunta a una carpeta que no está, y un `.git` con su `HEAD` vacío
+    for (const [cual, armar] of [
+      ['copia de trabajo rota', (r) => fs.writeFileSync(path.join(r, '.git'), `gitdir: ${path.join(r, 'no-esta')}\n`)],
+      ['HEAD vacío', (r) => { fs.mkdirSync(path.join(r, '.git')); fs.writeFileSync(path.join(r, '.git', 'HEAD'), ''); }],
+    ]) {
+      const r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-roto-')));
+      t.after(() => fs.rmSync(r, { recursive: true, force: true }));
+      armar(r);
+      const f = escribir(r, 'deploy/run.sh', 'echo hola\n');
+      assert.strictEqual(RP().riesgoDeArchivos([f], { repo: r, carril: 'corto' }).rule, 'no-pude-saber', cual);
+    }
+  });
+
+  test('T2136-15 SinVersionar_LoTocadoOLoQueElComandoSube_CuentaComoHoy (T-2136)', (t) => {
+    // lo sin versionar que la sesión tocó cuenta, aunque no esté en la lista
+    const d = producto(t, CASO);
+    sinVersionar(d);
+    const abs = [escribir(d, 'Herramientas/CambioUsuario/LEEME-paso-a-paso.md', 'otro paso\n')];
+    const prod = path.join(d, '.tycon', 'production.json');
+    const a = AB().conBase({ allowedFiles: abs, files: [...abs, prod], bases: {} }, d).adhoc;
+    const h = casaConCarril(t, 'ses-tocado', { allowedFiles: abs, files: [...abs, prod], bases: a.bases, cwd: d, via: 'terminal' });
+    assert.ok(pideRevisores(SB().decidir({ command: 'git commit -m paso', cwd: d, sid: 'ses-tocado', home: h })), 'lo tocado por la sesión cuenta');
+    // lo que el comando puede subir (un add de todo y un empuje en el mismo comando) cuenta, aunque nadie lo tocó
+    const e = producto(t, CASO);
+    sinVersionar(e);
+    const abs2 = [escribir(e, 'Herramientas/CambioUsuario/LEEME-paso-a-paso.md', 'otro paso\n')];
+    const b = AB().conBase({ allowedFiles: abs2, files: abs2, bases: {} }, e).adhoc;
+    const h2 = casaConCarril(t, 'ses-todo', { allowedFiles: abs2, files: abs2, bases: b.bases, cwd: e, via: 'terminal' });
+    const r = SB().decidir({ command: 'git add -A && git commit -m paso && git push -u origin herramientas', cwd: e, sid: 'ses-todo', home: h2 });
+    assert.ok(r && r.texto, 'lo que el comando sube cuenta');
+    // el riesgo mismo: lo sin versionar entra sólo si el comando lo puede subir (la lista frena antes y no lo prueba)
+    const m = AB().medirLoPropio(b, { repos: [e] });
+    const delRiesgo = (sinSeguir) => AB().rutasDe(m, b, { como: 'riesgo', sinSeguir })[e] || [];
+    assert.ok(delRiesgo(true).includes('.tycon/production.json'), JSON.stringify(delRiesgo(true)));
+    assert.ok(!delRiesgo(false).includes('.tycon/production.json'), JSON.stringify(delRiesgo(false)));
+    // y una vez guardado, deja de ser «sin versionar»: el empuje que sigue lo mide como cambio de la rama, fuera de la lista
+    git(e, 'add', '-A');
+    git(e, 'commit', '-qm', 'todo');
+    const empuje = SB().decidir({ command: 'git push -u origin herramientas', cwd: e, sid: 'ses-todo', home: h2 });
+    assert.match((empuje && empuje.texto) || '', /production\.json/);
+  });
+}

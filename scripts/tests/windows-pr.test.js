@@ -427,8 +427,8 @@ test('T2013 NamedSuites_RepoRootPrefix_AcceptedAndSuggested', () => {
   assert.match(W.namedSuites('scripts/tests/install-guard.test.sh', 1).problem, /no corre en Windows por diseño/);
 });
 
-// 🔴 Falla con: que las suites nombradas hereden el tope corto de los frenos (una que de noche termina sale cortada), que
-//    los frenos pierdan el suyo, o que doce suites lentas nombradas juntas no entren en el tope del paso
+// 🔴 Falla con: que la noche, las suites nombradas o las que toca el pedido pierdan sus 30 minutos por suite (una sana sale
+//    cortada), que los frenos pierdan el suyo, corto, o que las doce suites más lentas nombradas juntas no entren en el tope del paso
 test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-cap-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -437,19 +437,22 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
   const capsOf = async (scenario, part) => {
     let seen = null;
     await W.scenarioSuites(W.newReport(scenario, 'block'), work, part, [], { run: async (_cmd, _args, o) => { seen = o; return { code: 0, stdout, out: stdout, ms: 5, timedOut: false }; } });
+    assert.strictEqual(seen.env.TYCON_PORTABLE_WEIGHT_SET, 'windows', 'se reparten con lo que tardan en Windows');
     return { suite: seen.env.TYCON_PORTABLE_CAP_MS, step: seen.capS };
   };
   const only = ['tests/windows-pr.test.js'];
   const night = await capsOf(W.SUITE_SCENARIOS[0], { i: 1, n: W.SUITE_PARTS });
   const named = await capsOf(W.NAMED_SCENARIOS[0], { i: 1, n: W.NAMED_SCENARIOS.length, only });
+  const touched = await capsOf(W.TOUCHED_SCENARIOS[0], { i: 1, n: W.TOUCHED_SCENARIOS.length, only });
   const brakes = await capsOf(W.BRAKE_SCENARIOS[0], { i: 1, n: W.BRAKE_SCENARIOS.length, only });
+  assert.strictEqual(night.suite, String(W.NIGHT_SUITE_CAP_S * 1000), 'la noche, el suyo y no el del corredor');
   assert.strictEqual(named.suite, night.suite, 'el tope de cada suite, el de la noche');
+  assert.strictEqual(touched.suite, night.suite, 'las que toca el pedido, también');
   assert.strictEqual(brakes.suite, String(W.BRAKE_SUITE_CAP_S * 1000), 'los frenos, el suyo');
-  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina: aunque todas llegaran a su tope,
-  // entran en el del paso. Con cuarenta en su tope no entrarían, tampoco con el de los frenos: ahí la parte sale cortada, en rojo
-  const runner = fs.readFileSync(path.join(__dirname, 'portable-suites.test.sh'), 'utf8');
-  const nightCapS = Number(/TYCON_PORTABLE_CAP_MS \|\| (\d+)\)/.exec(runner)[1]) / 1000;
-  assert.ok(nightCapS > W.BRAKE_SUITE_CAP_S);
+  // una suite colgada que arranca al principio se corta sola; una que arranca tarde corta su parte entera, en rojo
+  assert.ok(W.BRAKE_SUITE_CAP_S < W.NIGHT_SUITE_CAP_S && W.NIGHT_SUITE_CAP_S < night.step, `${W.NIGHT_SUITE_CAP_S} s de una suite en ${night.step} s de su parte`);
+  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina, entran en el tope del paso con lo
+  // que tarda cada una. Si varias llegaran a su tope no entrarían: la parte sale cortada, en rojo
   const { weights } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
   const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'suites.json'), 'utf8'));
   const weightOf = (ruta) => (Object.hasOwn(weights, path.posix.basename(ruta)) ? weights[path.posix.basename(ruta)] : 0);
@@ -457,7 +460,9 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
     .map((e) => e.ruta).sort((a, b) => weightOf(b) - weightOf(a)).slice(0, 12);
   for (const i of [1, 2]) {
     const mine = W.namedSuites(heaviest.join(','), i).run;
-    assert.ok(mine.length && Math.ceil(mine.length / 4) * nightCapS < named.step, `parte ${i}: ${mine.length} suites de ${nightCapS} s no entran en ${named.step} s`);
+    const busy = [0, 0, 0, 0];
+    for (const s of mine.map(weightOf).sort((a, b) => b - a)) busy[busy.indexOf(Math.min(...busy))] += s;
+    assert.ok(mine.length && Math.max(...busy) < named.step, `parte ${i}: ${mine.length} suites tardan ${Math.max(...busy)} s y no entran en ${named.step} s`);
   }
 });
 
@@ -552,6 +557,8 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del instalador no está declarada fuera de Windows');
   assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
   assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
+  // y su actualizador, que instala ese mismo instalador
+  assert.match(W.NOT_ON_WINDOWS['tests/update-guard.test.sh'] || '', /sólo se instala en Mac/);
   // es una decisión, no una falla anotada: no va en las dos listas
   const { known } = W.readKnown();
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
@@ -564,6 +571,9 @@ test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T
     assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
     assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
   }
+  // la suite de la puerta tampoco: los casos del freno van en prod-access-guard, que corre en Windows
+  assert.match(W.NOT_ON_WINDOWS['tests/tycon-prod-sql.test.sh'] || '', /sólo existe en Mac/);
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/prod-access-guard.test.sh'));
   // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
   for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
     assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);
@@ -844,16 +854,17 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
   const list = W.readKnown();
-  const k = list.known.find((x) => x.step === 'suite:bash-write-variables.test.js');
-  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (exit 1) — ✖ T9'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (se agotó el tope de 900s; seguían vivos: x)'));
+  // la forma común, escrita acá: no depende de que una suite en particular siga anotada
+  const COMMON = '^\\S+ \\(exit \\d+\\)';
+  assert.ok(new RegExp(COMMON).test('tests/ejemplo.test.js (exit 1) — ✖ T9'));
+  assert.ok(!new RegExp(COMMON).test('tests/ejemplo.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(COMMON).test('tests/ejemplo.test.js (se agotó el tope de 900s; seguían vivos: x)'));
   // las que en Windows llegan al tope de la suite (T-1108, T-1149) tapan también ese corte; las demás, sólo su salida con
   // error. Una que se arregló y salió de la lista no rompe esta prueba
   const slow = ['bash-write-nested.test.js', 'bash-write-after.test.js', 'prod-access-guard.test.sh'];
   for (const x of list.known) {
     const name = x.step.replace(/^suite:/, '');
-    if (!slow.includes(name)) { assert.strictEqual(x.match, k.match, x.step); continue; }
+    if (!slow.includes(name)) { assert.strictEqual(x.match, COMMON, x.step); continue; }
     assert.ok(new RegExp(x.match).test(`tests/${name} (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)`), name);
     assert.ok(new RegExp(x.match).test(`tests/${name} (exit 1) — ✖ T49`), name);
     assert.ok(!new RegExp(x.match).test(`tests/${name} — terminó (exit 0) pero su salida seguía abierta`), name);

@@ -395,7 +395,7 @@ cambio_tipico; rc="$(correr)"
 # el script copiado solo, sin el descubridor de stories al lado: no puede saber si el repo usa el pipeline
 SIN_PIPELINE=1 repo; cambio_tipico
 SOLO="${TMP}/solo/scripts/ci"; mkdir -p "${SOLO}" "${TMP}/solo/scripts/lib" "${TMP}/solo/scripts/publishing"
-cp "${SCRIPT}" "${SOLO}/" && cp "${AQUI}/scripts/lib/legacy-names.js" "${TMP}/solo/scripts/lib/" 2>/dev/null
+cp "${SCRIPT}" "${SOLO}/" && cp "${AQUI}/scripts/lib/legacy-names.js" "${AQUI}/scripts/lib/clean-git-env.js" "${TMP}/solo/scripts/lib/" 2>/dev/null
 [ -f "${AQUI}/scripts/publishing/denylist.json" ] && cp "${AQUI}/scripts/publishing/denylist.json" "${TMP}/solo/scripts/publishing/"
 env -u TYPESAFE_API_KEY node "${SOLO}/reviewer-rules.js" --staged --repo "${TMP}/r" > "${TMP}/o.txt" 2>&1
 [ "$(grep -c 'movela a «Reglas para revisores»' "${TMP}/o.txt")" = "2" ] && ok "T20 SinDescubridor_AvisaComoHoy @story-8.106 @ac-4 — «no sé» avisa" \
@@ -411,6 +411,38 @@ console.log([R.usaPipeline(repo, { descubridor: d + "/parcial.js" }), R.usaPipel
 ' "${SCRIPT}" "${TMP}/desc" "${TMP}/r")"
 [ "${t20b}" = "null,null,false" ] && ok "T20 escaneo incompleto y descubridor roto: «no sé» (null); escaneo completo sin stories: false" \
   || no "T20 las formas de «no sé» dieron ${t20b} (se esperaba null,null,false)"
+
+# ── T36 · 🔴 git no puede listar lo preparado: lo dice con el motivo, y sale 0 como siempre ─────────────────────────
+# El doble de git falla sólo en la orden que lleva la palabra $GIT_FALLA_EN (sale 128 o, con GIT_FALLA=signal, lo corta
+# una señal) y pasa todo lo demás al de verdad.
+mkdir -p "${TMP}/gitbin" "${TMP}/vacio"
+printf '#!/bin/sh\ncase " $* " in *" $GIT_FALLA_EN "*) if [ "$GIT_FALLA" = signal ]; then kill -9 $$; fi; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "${TMP}/gitbin/git"
+chmod +x "${TMP}/gitbin/git"
+node "${AQUI}/scripts/tests/lib/fake-tool.js" shim "${TMP}/gitbin/git" || exit 1
+for como in exit signal; do
+  repo; cambio_tipico
+  rc="$(correr PATH="${TMP}/gitbin:${PATH}" GIT_FALLA_EN=--name-status GIT_FALLA="${como}")"
+  { [ "${rc}" = "0" ] && grep -q 'no pude mirar qué trae el commit.*no se revisó' "${TMP}/o.txt"; } \
+    && ok "T36 git falla (${como}) al listar lo preparado: dice que no se revisó, y sale 0" \
+    || no "T36 ${como}: rc=${rc} · «$(cat "${TMP}/o.txt")»"
+done
+# sin --repo, desde una subcarpeta: si git no dice cuál es la raíz, mirar la carpeta actual daría «nada que avisar»
+mkdir -p "${TMP}/r/sub"
+( cd "${TMP}/r/sub" && env -u TYPESAFE_API_KEY PATH="${TMP}/gitbin:${PATH}" GIT_FALLA_EN=--show-toplevel GIT_FALLA=exit node "${SCRIPT}" --staged ) > "${TMP}/o.txt" 2>&1; rc=$?
+{ [ "${rc}" = "0" ] && grep -q 'no pude mirar qué trae el commit' "${TMP}/o.txt"; } \
+  && ok "T36 sin --repo y sin la raíz del repo también lo dice" || no "T36 sin raíz: rc=${rc} · «$(cat "${TMP}/o.txt")»"
+NODO="$(command -v node)"
+env -u TYPESAFE_API_KEY PATH="${TMP}/vacio" "${NODO}" "${SCRIPT}" --staged --repo "${TMP}/r" > "${TMP}/o.txt" 2>&1; rc=$?
+{ [ "${rc}" = "0" ] && grep -q 'no pude mirar qué trae el commit.*ENOENT' "${TMP}/o.txt"; } \
+  && ok "T36 sin git en el PATH también lo dice" || no "T36 sin git: rc=${rc} · «$(cat "${TMP}/o.txt")»"
+
+# ── T37 · un repo sin commits: git contesta, y no se avisa de más ───────────────────────────────────────────────────
+rm -rf "${TMP}/r"; mkdir -p "${TMP}/r"; cd "${TMP}/r" || exit 9
+git init -q . && echo x > otro.txt && git add otro.txt
+rc="$(correr)"
+{ [ "${rc}" = "0" ] && [ ! -s "${TMP}/o.txt" ]; } \
+  && ok "T37 repo sin commits y sin CLAUDE.md preparado: silencio" || no "T37 rc=${rc} · «$(cat "${TMP}/o.txt")»"
+cd "${AQUI}" || exit 9
 
 if [ "${not_measured}" -gt 0 ]; then echo "reglas-revisores: ${pasaron} ok, ${fallos} fallos, ${not_measured} no medido(s) (copia pública)"
 else echo "reglas-revisores: ${pasaron} ok, ${fallos} fallos"; fi

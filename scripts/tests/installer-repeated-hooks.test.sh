@@ -36,9 +36,9 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-# El freno de sesiones lo prende la sesión del arnés que corre la prueba (TYCON_SESSION_GUARD=1). Heredado, el aplicador
-# lo registra y cambia la cuenta de hooks: cada laboratorio nace sin él, como nace con su propia HOME.
-unset TYCON_SESSION_GUARD
+# Heredado de la sesión que corre la prueba, prendería el aviso de consulta vacía y cambiaría la cuenta de hooks: cada
+# laboratorio nace sin él, como nace con su propia HOME.
+unset TYCON_FAILED_QUERY_NOTICE
 ONLY=""
 [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 case "$ONLY" in ""|CASE|HOOKSPATH) ;; *) echo "❌ installer-repeated-hooks: --only CASE|HOOKSPATH («${ONLY}» no existe)"; exit 2 ;; esac
@@ -50,6 +50,7 @@ not_measured() { echo "  ⏭ NO MEDIDO — $1"; NOT_MEASURED=$((NOT_MEASURED+1))
 command -v python3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1 && command -v git >/dev/null 2>&1 \
   || { echo "⏭ installer-repeated-hooks: NO MEDIDO — faltan python3, node o git en esta máquina"; exit 0; }
 BASE="$(mktemp -d)" && BASE="$(cd "$BASE" && pwd -P)" || { echo "❌ installer-repeated-hooks: no pude crear la carpeta temporal"; exit 1; }
+BASE="$(native_path "$BASE")"   # en Windows, `C:/…`: la forma en que git y el aplicador escriben las rutas que se comparan
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" installer-repeated-hooks || exit 1
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
 
@@ -61,7 +62,7 @@ applier_by() { local root="$1"; shift; harness_lab_isolated bash "$root/scripts/
 #   repeated  cuántos están de más: mismo evento, mismo matcher (en cualquier orden) y el MISMO archivo por dispositivo e inodo
 #   order     «evento|matcher|archivo», uno por línea y en el orden del archivo (sin la carpeta: por dónde se llegó no cuenta)
 #   naming    cuántos comandos traen ese texto (con un evento después del texto, sólo los de ese evento: un guion puede
-#             estar registrado en dos, como session-collision-guard.js con su aviso siempre y su freno opcional)
+#             estar registrado en varios)
 #   both      cuántos comandos traen los dos textos (un freno dentro de la entrada única de los frenos de consola)
 cat > "$BASE/census.py" <<'PY'
 import collections, json, os, re, sys
@@ -73,7 +74,7 @@ for ev, bucket in (s.get("hooks") or {}).items():
         matcher = "|".join(sorted(t.strip() for t in (entry.get("matcher") or "").split("|") if t.strip()))
         for h in entry.get("hooks", []):
             cmd = h.get("command", ""); total += 1
-            q = re.search(r'"(/[^"]+)"', cmd)
+            q = re.search(r'"((?:[A-Za-z]:)?/[^"]+)"', cmd)
             if q and os.path.exists(q.group(1)):
                 st = os.stat(q.group(1)); seen[(ev, matcher, st.st_dev, st.st_ino)] += 1
             else:
@@ -89,7 +90,8 @@ elif mode == "order": print("\n".join(order))
 elif mode in ("naming", "both"): print(naming)
 else: sys.exit(2)
 PY
-census() { python3 "$BASE/census.py" "$TYCON_SETTINGS_PATH" "$@"; }
+# MSYS2_ARG_CONV_EXCL: el bash de Git tomaría «/safety-guard-pre.sh"» por una ruta y la cambiaría por C:/Program Files/Git/…
+census() { MSYS2_ARG_CONV_EXCL='*' python3 "$BASE/census.py" "$TYCON_SETTINGS_PATH" "$@"; }
 # add_hook.py <settings.json> <evento> <matcher o vacío> <comando>: un hook más, en un bloque propio al final de su evento
 cat > "$BASE/add_hook.py" <<'PY'
 import json, sys
@@ -100,7 +102,7 @@ if matcher: entry["matcher"] = matcher
 s.setdefault("hooks", {}).setdefault(ev, []).append(entry)
 json.dump(s, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False); open(path, "a").write("\n")
 PY
-add_hook() { python3 "$BASE/add_hook.py" "$TYCON_SETTINGS_PATH" "$@"; }
+add_hook() { MSYS2_ARG_CONV_EXCL='*' python3 "$BASE/add_hook.py" "$TYCON_SETTINGS_PATH" "$@"; }
 
 # ═══ CASE · la misma carpeta escrita con otras mayúsculas ════════════════════════════════════════════════════
 if runs CASE; then
@@ -143,14 +145,13 @@ if runs CASE; then
     || bad "CASE el hook que vuelve (rc $RC): $(census naming '/safety-guard-pre.sh"') vez/veces, $(census total) hooks, $(census repeated) repetidos; orden: $(diff <(printf '%s\n' "$ORDER_BEFORE") <(census order) | head -4 | tr '\n' ' ')"
   cp "$BASE/case-before.json" "$TYCON_SETTINGS_PATH"
 
-  # un hook apagado (el freno de dos sesiones nace apagado) que quedó registrado por la otra caja: se saca igual. Se cuenta
-  # sólo el PreToolUse: el aviso de llegada del mismo guion (SessionStart) va siempre y se queda
-  add_hook PreToolUse Bash "node \"$OTHER/scripts/hooks/session-collision-guard.js\""
-  [ -f "$LAB_TREE/scripts/hooks/session-collision-guard.js" ] && [ "$(census naming '/session-collision-guard.js"' PreToolUse)" = 1 ] || bad "CASE no pude sembrar el hook apagado por la otra caja"
+  # un hook apagado (el aviso de consulta vacía nace apagado) que quedó registrado por la otra caja: se saca igual
+  add_hook PostToolUse Bash "node \"$OTHER/scripts/hooks/failed-query-notice.js\""
+  [ -f "$LAB_TREE/scripts/hooks/failed-query-notice.js" ] && [ "$(census naming '/failed-query-notice.js"' PostToolUse)" = 1 ] || bad "CASE no pude sembrar el hook apagado por la otra caja"
   applier_by "$LAB_TREE" >/dev/null 2>&1; RC=$?
-  [ "$RC" = 0 ] && [ "$(census naming '/session-collision-guard.js"' PreToolUse)" = 0 ] && [ "$(census total)" = "$N" ] \
+  [ "$RC" = 0 ] && [ "$(census naming '/failed-query-notice.js"' PostToolUse)" = 0 ] && [ "$(census total)" = "$N" ] \
     && ok "CASE un hook apagado que estaba registrado por la otra caja se saca (el archivo está: se compara qué archivo es)" \
-    || bad "CASE el hook apagado por la otra caja (rc $RC) sigue $(census naming '/session-collision-guard.js"' PreToolUse) vez/veces"
+    || bad "CASE el hook apagado por la otra caja (rc $RC) sigue $(census naming '/failed-query-notice.js"' PostToolUse) vez/veces"
   cp "$BASE/case-before.json" "$TYCON_SETTINGS_PATH"
   # …y uno cuyo archivo ya NO está en el disco (sin archivo no hay identidad: vale la ruta, con la caja que diga el disco)
   add_hook SessionStart "" "bash \"$OTHER/scripts/hooks/telegram-zombie-sweep.sh\""
@@ -240,8 +241,14 @@ if runs HOOKSPATH; then
 
   # (no pude mirar) una carpeta que ESTÁ y no se deja leer no es «sin hooks»
   if [ "$(id -u)" = 0 ]; then not_measured "HOOKSPATH (no pude mirar): corriendo como root no hay carpeta que no se deje leer"; else
-    chmod 000 "$LAB_SKILLS/.githooks"
-    OUT="$(applier_by "$LAB_TREE" 2>&1)"; RC=$?
+    chmod 000 "$LAB_SKILLS/.githooks"; FIND_PATH="$PATH"
+    # en Windows chmod no saca el permiso de leer: contesta que no se deja un `find` puesto delante, con el que mira el aplicador
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+      mkdir -p "$BASE/find-bin"; FIND_PATH="$(bash_path "$BASE/find-bin"):$PATH"
+      printf '#!/bin/sh\ncase "$1" in *.githooks) echo "find: $1: Permission denied" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v find)" > "$BASE/find-bin/find"
+      chmod +x "$BASE/find-bin/find" ;;
+    esac
+    OUT="$(PATH="$FIND_PATH" applier_by "$LAB_TREE" 2>&1)"; RC=$?
     chmod 755 "$LAB_SKILLS/.githooks"
     case "$(said "$OUT")" in *"no pude mirar"*"no lo toco"*) LOOKED=1 ;; *) LOOKED=0 ;; esac
     [ "$RC" = 0 ] && [ "$LOOKED" = 1 ] && [ "$(hooks_path)" = .githooks ] \

@@ -43,9 +43,13 @@ function leer(stateDir, { entero = false } = {}) {
   const f = archivoDe(stateDir);
   let txt = '';
   try {
-    const { size } = fs.statSync(f);
-    const fd = fs.openSync(f, 'r');
+    // una carpeta con el nombre del registro es un registro que no se puede leer, no uno vacío: en Windows se abre sin
+    // error y mide 0 bytes. Se mira lo que se abrió antes de leer; sin bloquear, así una tubería no deja esperando
+    const fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
     try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw Object.assign(new Error('no es un archivo común'), { code: st.isDirectory() ? 'EISDIR' : 'ENOTREG' });
+      const { size } = st;
       const n = entero ? size : Math.min(size, COLA_BYTES);
       // con la cola cortada se lee también el byte de antes: si es un salto de línea, la primera línea está entera
       const extra = n < size ? 1 : 0;
