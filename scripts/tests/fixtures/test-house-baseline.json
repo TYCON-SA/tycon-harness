@@ -251,7 +251,6 @@
     "scripts/tests/pass-open-tests.test.js",
     "scripts/tests/pending-connectors.test.js",
     "scripts/tests/pending-door.test.js",
-    "scripts/tests/pending-outside-door.test.js",
     "scripts/tests/periodic-exam.test.js",
     "scripts/tests/permission-notice.test.js",
     "scripts/tests/pipeline-command-paths.test.js",
