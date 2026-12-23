@@ -70,6 +70,7 @@ jobs:
           exit "${RC}"
       # El buscador de secretos (gitleaks), sobre los commits que trae el pedido y no sobre el árbol entero: lo viejo
       # se limpia aparte. Si el pedido trae commits y no escaneó ninguno, es rojo: un escaneo que no corrió no es limpio.
+      # Salvo el que trae sólo memoria de engram (.engram/chunks/*.gz): ésa se descomprime y se mira aparte, siempre.
       - name: Secretos en lo que trae el pedido (gitleaks)
         env:
           BASE: ${{ github.base_ref }}
@@ -95,6 +96,77 @@ jobs:
           printf '%s\n' "${SALIDA}"
           ESCANEADOS=$(printf '%s\n' "${SALIDA}" | sed -n 's/.* \([0-9][0-9]*\) commits scanned.*/\1/p' | tail -1)
           if [ "${RC}" -ne 0 ] && [ "${RC}" -ne 1 ]; then echo "::error::gitleaks terminó con código ${RC}: el escaneo no corrió bien"; exit 1; fi
-          if [ "${ESPERADOS}" -gt 0 ] && [ "${ESCANEADOS:-0}" -eq 0 ]; then echo "::error::el pedido trae ${ESPERADOS} commit(s) y gitleaks no escaneó ninguno"; exit 1; fi
+          REPO="${GITHUB_WORKSPACE}"; TARGET="${BASE}"; TEMPORAL="${RUNNER_TEMP}"
+          error() { echo "::error::$1"; }
+          # >>> MEMORIA COMPRIMIDA (igual en todas las plantillas)
+          # gitleaks saltea los binarios: los .engram/chunks/*.gz se descomprimen aparte y se miran con la misma imagen y la
+          # misma configuración. Van los de la punta y los de cada commit, como el texto. Lo que no se pudo mirar es rojo.
+          TOPE=$((64 * 1024 * 1024)); TOPE_TOTAL=$((1024 * 1024 * 1024))
+          MAL=0; MIRADOS=0; BYTES=0; TOTAL=0; SOLO_MEMORIA=1
+          falla() { error "$1"; MAL=1; }
+          MEM=$(mktemp -d "$TEMPORAL/memoria.XXXXXX") || { error "no pude crear la carpeta para descomprimir la memoria"; exit 1; }
+          if ! { git -C "$REPO" log --no-merges --no-renames --no-abbrev --format= --raw -z "origin/$TARGET..HEAD" \
+            && git -C "$REPO" diff --no-renames --no-abbrev --raw -z "origin/$TARGET...HEAD"; } > "$MEM.lista"; then
+            error "no pude leer qué archivos trae el pedido"; exit 1
+          fi
+          while IFS= read -r -d '' DATOS; do
+            [ -n "$DATOS" ] || continue
+            IFS= read -r -d '' RUTA || { falla "no pude leer qué archivos trae el pedido"; break; }
+            case "$RUTA" in .engram/chunks/*.gz) ;; *) SOLO_MEMORIA=0; continue ;; esac
+            read -r _ _ _ BLOB ESTADO <<< "$DATOS"
+            [ "$ESTADO" != D ] || continue
+            if ! [[ "$RUTA" =~ ^\.engram/chunks/[A-Za-z0-9_-]+\.jsonl\.gz$ ]]; then falla "$(printf '%q' "$RUTA"): no es un nombre de memoria de engram"; continue; fi
+            SALE="$MEM/$BLOB/${RUTA%.gz}"
+            [ ! -e "$SALE" ] || continue
+            mkdir -p "${SALE%/*}"
+            git -C "$REPO" cat-file blob "$BLOB" | gzip -dc | head -c $((TOPE + 1)) > "$MEM.uno" && PASOS="${PIPESTATUS[*]}" || PASOS="${PIPESTATUS[*]}"
+            if [ "$(wc -c < "$MEM.uno")" -gt "$TOPE" ]; then falla "$RUTA: descomprimido pasa el tope de $((TOPE / 1048576)) MB"; continue; fi
+            if [ "$PASOS" != "0 0 0" ]; then falla "$RUTA: no se pudo descomprimir"; continue; fi
+            if [ "$(head -c 1 "$MEM.uno" | LC_ALL=C tr -d '\000')" != "{" ] || [ "$(LC_ALL=C tr -dc '\000' < "$MEM.uno" | wc -c)" -ne 0 ]; then falla "$RUTA: descomprimido no tiene la forma de una memoria de engram"; continue; fi
+            # La memoria es un solo renglón de JSON. Un renglón en blanco entre notas evita que gitleaks, que lee de a tramos, corte
+            # una clave. Va dos veces: tal cual, y con los escapes de JSON traducidos (\n, \", \u003c…), porque la letra de un escape
+            # pegada a una clave la esconde. Cada campo y cada renglón de una nota quedan en su propio renglón, como en un archivo
+            { LC_ALL=C sed $'s/},{/},\\\n\\\n{/g' "$MEM.uno" && printf '\n\n' \
+              && LC_ALL=C sed -e $'s/},{/},\\\n\\\n{/g' -e 's/\\\\*u003c/</g; s/\\\\*u003e/>/g; s/\\\\*u0026/\&/g; s/\\\\*u[0-9a-f]\{4\}/ /g' \
+                -e 's/\\\\*"/"/g; s/\\\\*[rtbf]/ /g' -e $'s/","/",\\\n"/g' -e $'s/\\\\\\\\*n/\\\n/g' "$MEM.uno"; } > "$SALE" || { falla "$RUTA: no se pudo preparar para mirarlo"; continue; }
+            MIRADOS=$((MIRADOS + 1)); BYTES=$((BYTES + $(wc -c < "$SALE"))); TOTAL=$((TOTAL + $(wc -c < "$MEM.uno")))
+            if [ "$TOTAL" -gt "$TOPE_TOTAL" ]; then falla "la memoria descomprimida pasa el tope de $((TOPE_TOTAL / 1048576)) MB en total"; break; fi
+          done < "$MEM.lista" || { error "no pude leer qué archivos trae el pedido"; exit 1; }
+          rm -f "$MEM.uno" "$MEM.lista"
+          if [ "$MIRADOS" -gt 0 ]; then
+            chmod -R a+rX "$MEM"   # el contenedor puede correr con otro usuario
+            # Las excepciones de la memoria, sólo para la regla generic-api-key, que ve una clave por la palabra «key»: el
+            # identificador de una relación (entity_key: «rel-» y 16 hex) y el nombre del tema de una nota (topic_key: palabras en
+            # minúscula unidas por - _ . /, con una de 4 letras o más y los tramos con números de hasta 10). Van en una configuración aparte, que sólo mira la memoria, y
+            # sin `paths`: con `paths`, gitleaks saltea el archivo entero al mirar una carpeta.
+            { cat "$CFG" && cat <<'GITLEAKS_MEMORIA'
+            [[allowlists]]
+            description = "la memoria de engram: identificadores de relación (entity_key) y nombres de tema (topic_key)"
+            targetRules = ["generic-api-key"]
+            regexTarget = "match"
+            regexes = ['''^entity_key"\s*:\s*"rel-[0-9a-f]{16}"$''', '''^topic_key"\s*:\s*"(?:(?:(?:[a-z]+|[a-z0-9]{1,10})[-_./])+[a-z]{4,}(?:[-_./](?:[a-z]+|[a-z0-9]{1,10}))*|[a-z]{4,}(?:[-_./](?:[a-z]+|[a-z0-9]{1,10}))+)"$''']
+          GITLEAKS_MEMORIA
+            } > "$CFG.memoria" || { error "no pude armar la configuración para mirar la memoria"; exit 1; }
+            # --ignore-gitleaks-allow: una nota que nombra ese comentario no tapa lo demás de su renglón
+            mirar_memoria() {
+              docker run --rm -v "$REPO":/repo:ro -v "$MEM":/memoria:ro -v "$1":/cfg/gitleaks.toml:ro \
+                zricethezav/gitleaks:v8.30.1 dir /memoria --config /cfg/gitleaks.toml --ignore-gitleaks-allow --redact --verbose --no-banner --no-color 2>&1
+            }
+            SALIDA_MEM=$(mirar_memoria "$CFG.memoria") && RC_MEM=0 || RC_MEM=$?
+            # el repo puede apagar generic-api-key en su .gitleaks.toml: sin esa regla las excepciones sobran, y gitleaks no las carga
+            if [[ "$SALIDA_MEM" == *"target rule ID 'generic-api-key' does not exist"* ]]; then
+              SALIDA_MEM=$(mirar_memoria "$CFG") && RC_MEM=0 || RC_MEM=$?
+            fi
+            printf '%s\n' "$SALIDA_MEM"
+            LEIDOS=$(printf '%s\n' "$SALIDA_MEM" | sed -n 's/.* scanned ~\([0-9][0-9]*\) bytes.*/\1/p' | tail -1)
+            if [ "$RC_MEM" -eq 1 ] && [ "${LEIDOS:-0}" -gt 0 ]; then falla "la memoria comprimida trae secretos (arriba, tapados, con su archivo): sacalos de la memoria y del commit, y rotalos si son reales"
+            elif [ "$RC_MEM" -ne 0 ]; then falla "gitleaks terminó con código $RC_MEM en la memoria comprimida: el escaneo no corrió bien"; fi
+            if [ "${LEIDOS:-0}" -ne "$BYTES" ]; then falla "gitleaks miró ${LEIDOS:-0} de $BYTES bytes de la memoria comprimida: no se puede dar por limpia"; fi
+          fi
+          rm -rf "$MEM"
+          echo "memoria comprimida: $MIRADOS archivo(s) mirados"
+          # <<< MEMORIA COMPRIMIDA
+          if [ "${ESPERADOS}" -gt 0 ] && [ "${ESCANEADOS:-0}" -eq 0 ] && { [ "${SOLO_MEMORIA}" -eq 0 ] || [ "${MIRADOS}" -eq 0 ]; }; then echo "::error::el pedido trae ${ESPERADOS} commit(s) y gitleaks no escaneó ninguno"; exit 1; fi
           if [ "${RC}" -eq 1 ]; then echo "::error::el pedido trae secretos (arriba, tapados): sacalos del commit y rotalos si son reales"; exit 1; fi
-          echo "sin secretos en los ${ESCANEADOS} commit(s) que trae el pedido"
+          if [ "${MAL}" -ne 0 ]; then exit 1; fi
+          echo "sin secretos en los ${ESCANEADOS:-0} commit(s) y los ${MIRADOS} archivo(s) de memoria que trae el pedido"

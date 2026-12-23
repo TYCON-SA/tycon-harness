@@ -10,12 +10,21 @@
  * Sin red ni docker: la prueba lee la excepción del archivo (sus rutas y su expresión) y la ejercita contra la expresión de
  * generic-api-key de gitleaks v8.30.1 (la versión fija de las plantillas), con el motor de expresiones de Node: las
  * formas que usan las dos (clases, cuantificadores, `(?-i:…)`) se leen igual en RE2 y en JavaScript.
+ *
+ * El paso de secretos del repo de historias también mira la memoria comprimida de engram (.engram/chunks/*.gz), que
+ * gitleaks saltea por binaria. Esa parte corre el paso entero, sacado de cada plantilla, en un repo de juguete y con un
+ * `docker` de mentira que imita lo medido de gitleaks v8.30.1. Con REAL_SCANNER=1 corre los mismos casos con la
+ * imagen de verdad (pide docker).
  * Correr: node --test scripts/tests/secret-scan-evidence-hashes.test.js
  */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
+const { execFile } = require('child_process');
+const { sinGitDelPadre } = require('../lib/clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const CANON = fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'secret-scan', 'evidence-hashes.toml'), 'utf8');
@@ -117,4 +126,229 @@ test('GitleaksHuellas_LasPlantillasLlevanLaExcepcion', (t) => {
     assert.match(texto, /path = "\/repo\/\.gitleaks\.toml"/, `${f}: el .gitleaks.toml del repo tiene que seguir valiendo`);
     assert.match(texto, /useDefault = true/, `${f}: sin .gitleaks.toml del repo, las reglas de fábrica`);
   }
+});
+
+// ---------------------------------------------------------------- la memoria comprimida de engram
+
+const DE_VERDAD = process.env.REAL_SCANNER === '1';
+const PRIVADA = path.join(process.env.TYCON_PACKS_DIR || path.join(ROOT, 'packs'), 'bizuit', 'templates', 'pipelines', 'stories-gate.yml');
+const DE_HISTORIAS = ['azure', 'github'].map((p) => path.join(ROOT, 'scripts', 'setup', 'harness', 'team-stories', p, 'stories-gate.yml'))
+  .concat(fs.existsSync(PRIVADA) ? [PRIVADA] : []);
+const sinMargen = (lineas) => {
+  const n = Math.min(...lineas.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
+  return lineas.map((l) => l.slice(n)).join('\n');
+};
+
+/** El guion del paso de secretos de una plantilla, y si corre como lo corre GitHub (bash -e) o Azure. */
+function pasoDe(ruta) {
+  const lineas = fs.readFileSync(ruta, 'utf8').split('\n');
+  const github = lineas.some((l) => /^ *runs-on:/.test(l));
+  const desde = lineas.findIndex((l) => (github ? /- name: Secretos en lo que trae/ : /- job: SecretScan/).test(l));
+  const abre = lineas.findIndex((l, i) => i > desde && (github ? /^ *run: \|$/ : /^ *- script: \|$/).test(l));
+  const margen = lineas[abre + 1].match(/^ */)[0].length;
+  const hasta = lineas.findIndex((l, i) => i > abre && l.trim() && l.match(/^ */)[0].length < margen);
+  return { github, guion: sinMargen(lineas.slice(abre + 1, hasta < 0 ? undefined : hasta)) };
+}
+
+/** Un `docker` de mentira con lo medido de gitleaks v8.30.1: qué cuenta, qué saltea y qué frena en cada modo. */
+const DOCKER = `#!${process.execPath}
+'use strict';
+const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');
+const a = process.argv.slice(2);
+if (a[0] === 'pull') process.exit(0);
+const montajes = a.flatMap((x, i) => (a[i - 1] === '-v' ? [x.split(':')] : []));
+const enDisco = (r) => { const m = montajes.find((x) => r === x[1] || r.startsWith(x[1] + '/')); return m[0] + r.slice(m[1].length); };
+const GENERIC = new RegExp(${JSON.stringify(GENERIC.source)}, 'g');
+const cfg = fs.readFileSync(enDisco(a[a.indexOf('--config') + 1]), 'utf8');
+const permisos = cfg.split('[[allowlists]]').slice(1).map((t) => {
+  const lista = (k) => [...((t.match(new RegExp('^ *' + k + ' = \\\\[(.*)\\\\]$', 'm')) || [])[1] || '').matchAll(/'''(.*?)'''/g)].map((m) => new RegExp(m[1]));
+  return { paths: lista('paths'), regexes: lista('regexes') };
+});
+const delRepo = cfg.includes('path = "/repo/.gitleaks.toml"') ? fs.readFileSync(enDisco('/repo/.gitleaks.toml'), 'utf8') : 'useDefault = true';
+const conGenerica = delRepo.includes('useDefault = true') && !delRepo.includes('disabledRules');
+if (!conGenerica && cfg.includes('targetRules')) { console.error("3:37PM FTL Failed to load config error=[[allowlists]] target rule ID 'generic-api-key' does not exist"); process.exit(1); }
+const POR_RENGLON = /--mount=type=secret,|import[ \\t]+\\{[ \\t\\w,]+\\}[ \\t]+from[ \\t]+['"][^'"]+['"]/;
+const hallazgos = [];
+function mirar(ruta, texto) {
+  for (const l of texto.split('\\n')) {
+    if (conGenerica && !POR_RENGLON.test(l)) for (const m of l.matchAll(GENERIC)) if (!permisos.some((p) => (!p.paths.length || p.paths.some((r) => r.test(ruta))) && p.regexes.some((r) => r.test(m[0])))) hallazgos.push(ruta);
+    if (/\\b(?:sk|rk)_live_[a-zA-Z0-9]{10,99}(?:[\\x60'"\\s;]|\\\\[nr]|$)/.test(l)) hallazgos.push(ruta);
+  }
+}
+let bytes = 0;
+if (a.includes('detect')) {
+  const repo = enDisco('/repo'); const git = (...x) => execFileSync('git', ['-C', repo, ...x], { encoding: 'utf8' });
+  const rango = a.find((x) => x.startsWith('--log-opts=')).slice(11).split(' ').pop();
+  let commits = 0;
+  for (const sha of git('rev-list', '--no-merges', rango).split('\\n').filter(Boolean)) {
+    const mas = git('show', '--format=', '-U0', sha).split('\\n').filter((l) => /^\\+(?!\\+\\+ )/.test(l));
+    if (mas.length) commits += 1;
+    mirar(git('show', '--format=', '--name-only', sha).split('\\n')[0], mas.map((l) => l.slice(1)).join('\\n'));
+  }
+  console.error('3:37PM INF ' + commits + ' commits scanned.');
+} else if (process.env.FAKE_SCANNER !== 'skips') {
+  const raiz = a[a.indexOf('dir') + 1];
+  for (const f of fs.readdirSync(enDisco(raiz), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())) {
+    const enBase = path.join(f.parentPath || f.path, f.name); const ruta = raiz + enBase.slice(enDisco(raiz).length);
+    if (permisos.some((p) => p.paths.some((r) => r.test(ruta)))) continue;   // medido: en una carpeta, un permiso con ruta saltea el archivo
+    const t = fs.readFileSync(enBase, 'utf8'); bytes += Buffer.byteLength(t); mirar(ruta, t);
+  }
+}
+if (process.env.FAKE_SCANNER === 'crashes' && a.includes('dir')) process.exit(126);
+for (const h of hallazgos) console.log('Secret:      REDACTED\\nFile:        ' + h);
+console.error('3:37PM INF scanned ~' + bytes + ' bytes (x) in 1ms');
+process.exit(hallazgos.length ? 1 : 0);
+`;
+
+const FECHA = '2026-12-01T12:00:00Z';   // fija: nada depende del reloj
+const ENTORNO = { ...sinGitDelPadre(), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA };
+const correr = (cmd, args, opciones) => new Promise((listo) => {
+  execFile(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opciones }, (e, stdout, stderr) => listo({ sale: e ? e.code : 0, dice: `${stdout}${stderr}` }));
+});
+async function git(repo, ...a) {
+  const r = await correr('git', ['-C', repo, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { env: ENTORNO });
+  assert.strictEqual(r.sale, 0, `git ${a.join(' ')}: ${r.dice}`);
+}
+async function guardar(repo, archivos) {
+  for (const [f, contenido] of Object.entries(archivos)) {
+    const abs = path.join(repo, f);
+    if (contenido === null) { fs.rmSync(abs); continue; }
+    fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, contenido);
+  }
+  await git(repo, 'add', '-A'); await git(repo, 'commit', '-q', '-m', 'un cambio');
+}
+
+// el repo de juguete del que parte cada caso: la rama principal con una memoria vieja, y la rama del pedido
+const CASAS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'secretos-memoria-')));
+test.after(() => fs.rmSync(CASAS, { recursive: true, force: true }));
+let base;
+function repoBase() {
+  base = base || (async () => {
+    const repo = path.join(CASAS, 'base'); fs.mkdirSync(repo);
+    await git(repo, 'init', '-q', '-b', 'main');
+    await guardar(repo, { 'README.md': 'hola\n', '.engram/chunks/0a0a0a0a.jsonl.gz': memoria({ content: 'una nota vieja' }) });
+    await git(repo, 'remote', 'add', 'origin', '.'); await git(repo, 'fetch', '-q', 'origin');
+    await git(repo, 'checkout', '-q', '-b', 'pedido');
+    return repo;
+  })();
+  return base;
+}
+
+/** Corre el paso de una plantilla sobre un repo cuyo pedido trae `commits`: cada uno, `{ ruta: contenido | null }` o una función del repo. */
+async function correrPaso(ruta, commits, env = {}) {
+  const { github, guion } = pasoDe(ruta);
+  const casa = fs.mkdtempSync(path.join(CASAS, 'caso-'));
+  const [repo, temporal, bin] = ['repo', 'tmp', 'bin'].map((d) => path.join(casa, d));
+  fs.cpSync(await repoBase(), repo, { recursive: true });
+  for (const d of [temporal, bin]) fs.mkdirSync(d);
+  for (const c of commits) await (typeof c === 'function' ? c(repo) : guardar(repo, c));
+  if (!DE_VERDAD) fs.writeFileSync(path.join(bin, 'docker'), DOCKER, { mode: 0o755 });
+  const archivo = path.join(casa, 'paso.sh');
+  fs.writeFileSync(archivo, guion.replaceAll('$(Build.SourcesDirectory)', repo).replaceAll('$(Agent.TempDirectory)', temporal).replaceAll('$(System.PullRequest.TargetBranch)', 'refs/heads/main'));
+  const r = await correr('bash', [...(github ? ['-e'] : []), archivo], {
+    cwd: repo, env: { ...ENTORNO, PATH: `${bin}${path.delimiter}${process.env.PATH}`, BASE: 'main', GITHUB_WORKSPACE: repo, RUNNER_TEMP: temporal, ...env },
+  });
+  return { ...r, quedo: fs.readdirSync(temporal).filter((f) => f.startsWith('memoria.')) };
+}
+
+// la clave inventada, armada por partes: nunca entera en el repo
+const CLAVE = ['q7Zt2', 'Lw9Xb', '4Rk8V', 'n3Hd6', 'Yp1Ms'].join('');
+const DE_PROVEEDOR = ['sk', 'live', '4eC39HqLyjWDarjtT1zdp7dc'].join('_');
+/** Una memoria como la que exporta engram: un solo renglón, con una nota (`campos`) y una relación. */
+function memoria(campos = {}, relacion = {}) {
+  return zlib.gzipSync(JSON.stringify({
+    sessions: [{ id: 's-1', project: 'juguete' }],
+    observations: [{ title: 'una nota', topic_key: 'tema-corto', content: 'nada raro', ...campos }],
+    mutations: [{ seq: 0, entity: 'relation', entity_key: 'rel-0f1e2d3c4b5a6978', op: 'upsert', ...relacion }],
+  }));
+}
+/** Un merge que, al guardarse, suma `archivos`: no están en ninguno de sus dos padres. */
+const conUnMerge = (archivos) => async (repo) => {
+  await git(repo, 'checkout', '-q', '-b', 'otra', 'main'); await guardar(repo, { 'specs/b.md': 'otra historia\n' });
+  await git(repo, 'checkout', '-q', 'pedido'); await git(repo, 'merge', '-q', '--no-ff', '--no-commit', 'otra');
+  await guardar(repo, archivos);
+};
+const M = '.engram/chunks/1b2c3d4e.jsonl.gz';
+const TEXTO = { 'specs/a.md': 'una historia\n' };
+const BINARIO = { 'a.bin': Buffer.from([0, 1, 2, 0]) };
+const SIN_LA_GENERICA = { '.gitleaks.toml': '[extend]\nuseDefault = true\ndisabledRules = ["generic-api-key"]\n' };
+const PASA = [
+  ['memoria limpia en un repo que apaga la regla genérica', [{ [M]: memoria(), ...SIN_LA_GENERICA }]],
+  ['sólo memoria limpia, con una relación rel-…', [{ [M]: memoria() }]],
+  ['sólo memoria, con otra que se borra', [{ [M]: memoria(), '.engram/chunks/0a0a0a0a.jsonl.gz': null }]],
+  ['un nombre de tema largo', [{ [M]: memoria({ topic_key: 't123-nombre-inventado' }) }]],
+  ['memoria limpia y texto', [{ [M]: memoria() }, TEXTO]],
+  ['sólo texto', [TEXTO]],
+];
+const EN_LA_MEMORIA = /File: .*1b2c3d4e\.jsonl/;
+const FRENA = [
+  ['una clave en la memoria, sola', [{ [M]: memoria({ api_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['una clave en la memoria, junto con texto', [{ [M]: memoria({ api_key: CLAVE }) }, TEXTO], EN_LA_MEMORIA],
+  ['una clave en el mismo objeto que la relación', [{ [M]: memoria({}, { api_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['una clave citada dentro de una nota, con las comillas escapadas', [{ [M]: memoria({ content: `respondió ${JSON.stringify({ api_key: CLAVE })}` }) }], EN_LA_MEMORIA],
+  ['una de proveedor en el renglón siguiente de una nota', [{ [M]: memoria({ content: `la clave:\n${DE_PROVEEDOR}\n` }) }], EN_LA_MEMORIA],
+  ['una de proveedor entre signos que JSON escapa', [{ [M]: zlib.gzipSync(`{"content":"\\u003ckey\\u003e${DE_PROVEEDOR}\\n\\u003c/key\\u003e"}`) }], EN_LA_MEMORIA],
+  ['una de proveedor en una nota dentro de otra', [{ [M]: memoria({}, { payload: JSON.stringify({ content: `la clave:\n${DE_PROVEEDOR}\n` }) }) }], EN_LA_MEMORIA],
+  ['una de proveedor detrás de una barra de verdad', [{ [M]: memoria({ content: `x\\${DE_PROVEEDOR.replace('sk', 'rk')}` }) }], EN_LA_MEMORIA],
+  ['una clave en una memoria que otro commit saca', [{ [M]: memoria({ api_key: CLAVE }) }, { [M]: null, ...TEXTO }], EN_LA_MEMORIA],
+  ['una de proveedor en un repo que apaga la regla genérica', [{ [M]: memoria({ content: DE_PROVEEDOR }), ...SIN_LA_GENERICA }], EN_LA_MEMORIA],
+  ['una clave en el renglón siguiente de un import', [{ [M]: memoria({ content: `import { useState } from 'react'\napi_key = "${CLAVE}"\n` }) }], EN_LA_MEMORIA],
+  ['una clave en el campo siguiente de un import', [{ [M]: memoria({ content: "import { useState } from 'react'", api_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['una clave que entra al resolver un merge', [TEXTO, conUnMerge({ [M]: memoria({ api_key: CLAVE }) })], EN_LA_MEMORIA],
+  ['una clave en una nota que nombra gitleaks:allow', [{ [M]: memoria({ api_key: CLAVE, content: 'el comentario gitleaks:allow' }) }], EN_LA_MEMORIA],
+  ['entity_key con una clave', [{ [M]: memoria({}, { entity_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['entity_key con rel- y otra forma', [{ [M]: memoria({}, { entity_key: `rel-${CLAVE}` }) }], EN_LA_MEMORIA],
+  ['topic_key con mayúsculas y números', [{ [M]: memoria({ topic_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['topic_key con letras y números sin palabras', [{ [M]: memoria({ topic_key: ['a1b2c3', 'd4e5f6', '7a8b9c', '0d1e2f'].join('-') }) }], EN_LA_MEMORIA],
+  ['topic_key con una tira larga y una palabra', [{ [M]: memoria({ topic_key: [['q7zt2', 'lw9xb', '4rk8v', 'n3hd6'].join(''), 'prod'].join('-') }) }], EN_LA_MEMORIA],
+  ['topic_key con una de proveedor', [{ [M]: memoria({ topic_key: DE_PROVEEDOR }) }], EN_LA_MEMORIA],
+  ['un nombre de tema y una clave en otro campo', [{ [M]: memoria({ topic_key: 't123-nombre-inventado', api_key: CLAVE }) }], EN_LA_MEMORIA],
+  ['un .gz roto', [{ [M]: Buffer.from('esto no es gzip') }], /1b2c3d4e\.jsonl\.gz: no se pudo descomprimir/],
+  ['un .gz cortado, junto con texto', [{ [M]: memoria().subarray(0, 60), ...TEXTO }], /1b2c3d4e\.jsonl\.gz: no se pudo descomprimir/],
+  ['un .gz que pasa el tope', [{ [M]: zlib.gzipSync(Buffer.alloc(65 * 1024 * 1024, '{')) }], /1b2c3d4e\.jsonl\.gz: descomprimido pasa el tope/],
+  ['un .gz adentro de otro', [{ [M]: zlib.gzipSync(memoria()) }], /1b2c3d4e\.jsonl\.gz: descomprimido no tiene la forma/],
+  ['un .gz con ceros entre las letras', [{ [M]: zlib.gzipSync(Buffer.from('{"a":"b"}', 'utf16le')) }], /1b2c3d4e\.jsonl\.gz: descomprimido no tiene la forma/],
+  ['un nombre que gitleaks saltea', [{ '.engram/chunks/a.pdf.gz': memoria({ api_key: CLAVE }) }], /no es un nombre de memoria/],
+  ['memoria limpia y otro binario', [{ [M]: memoria(), ...BINARIO }], /no escaneó ninguno/],
+  ['otro binario, sin memoria', [BINARIO], /no escaneó ninguno/],
+  ['una clave en el texto', [{ 'specs/a.md': `api_key = "${CLAVE}"\n` }], /trae secretos/],
+];
+
+// 🔴 Falla con: un paso que no descomprime la memoria, o que da por limpio lo que no pudo mirar.
+for (const ruta of DE_HISTORIAS) {
+  const cual = path.relative(ROOT, ruta).split(path.sep).slice(-2).join('/');
+  const skip = process.platform === 'win32' ? 'NO MEDIDO: el paso corre en agentes Linux' : false;
+  test(`GitleaksMemoria_ElPasoEntero — ${cual} (T-2188)`, { skip, concurrency: 4 }, async (t) => {
+    const casos = PASA.map(([que, commits]) => t.test(`pasa: ${que}`, async () => {
+      const r = await correrPaso(ruta, commits);
+      assert.strictEqual(r.sale, 0, r.dice);
+      assert.deepStrictEqual(r.quedo, [], 'la memoria descomprimida no queda en el disco');
+    }));
+    const frena = (que, commits, dice, env) => t.test(`frena: ${que}`, async () => {
+      const r = await correrPaso(ruta, commits, env);
+      assert.strictEqual(r.sale, 1, r.dice);
+      assert.match(r.dice, dice);
+      for (const clave of [CLAVE, DE_PROVEEDOR]) assert.ok(!r.dice.includes(clave), 'la clave no sale en el registro');
+    });
+    casos.push(...FRENA.map((c) => frena(...c)));
+    // un gitleaks que no miró, o que no corrió, no es un «limpio»: sólo se puede simular
+    if (!DE_VERDAD) {
+      casos.push(frena('gitleaks no miró la memoria', [{ [M]: memoria(), ...TEXTO }], /miró 0 de \d+ bytes/, { FAKE_SCANNER: 'skips' }));
+      casos.push(frena('gitleaks no corrió sobre la memoria', [{ [M]: memoria(), ...TEXTO }], /código 126/, { FAKE_SCANNER: 'crashes' }));
+    }
+    await Promise.all(casos);
+  });
+}
+
+// 🔴 Falla con: una plantilla del repo de historias sin el bloque de la memoria, o con uno distinto del de las demás.
+test('GitleaksMemoria_ElMismoBloqueEnTodasLasPlantillas (T-2188)', () => {
+  const bloques = DE_HISTORIAS.map((ruta) => {
+    const m = fs.readFileSync(ruta, 'utf8').match(/^ *# >>> MEMORIA COMPRIMIDA[\s\S]*?# <<< MEMORIA COMPRIMIDA$/m);
+    assert.ok(m, `${path.relative(ROOT, ruta)}: no mira la memoria comprimida`);
+    return sinMargen(m[0].split('\n'));
+  });
+  for (const b of bloques) assert.strictEqual(b, bloques[0]);
+  // el de mentira no imita ese comentario: su efecto lo mide la imagen de verdad
+  assert.match(bloques[0], / dir \/memoria .*--ignore-gitleaks-allow /, 'un gitleaks:allow en una nota taparía su renglón entero');
+  assert.match(bloques[0], /^ *targetRules = \["generic-api-key"\]$/m, 'las excepciones valen sólo para generic-api-key');
 });
