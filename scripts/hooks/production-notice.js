@@ -323,9 +323,10 @@ function actualizacionSinTerminar(bajada) {
 // compartidas cambian todo el tiempo por motivos que no son del freno. Por eso `repo` es la copia del freno
 // (scripts/production/guard-libs/), que cambia sólo cuando alguien lo decide (guard-libs-check.js); `antes` es la
 // compartida de la que se copiaba hasta entonces: un freno instalado así se reconoce como «quedó viejo», no «alterado».
-// El lector de comandos es la excepción (`built`): no tiene copia; el instalador copia la compartida sólo si su blob es
-// el revisado para el freno (`reviewed` en guard-libs/sources.json), y el aviso lo compara con ese `reviewed`, no con un
-// archivo. Su `antes` es la ruta de la copia que tuvo: la constancia de un freno instalado entonces la nombra.
+// Las piezas armadas son la excepción (`built`): el lector de comandos y las tres que dicen dónde está cada cosa
+// (tycon-home, skills-dir, legacy-names). No tienen copia; el instalador copia la compartida sólo si su blob es el revisado
+// para el freno (`reviewed` en guard-libs/sources.json), y el aviso la compara con ese `reviewed`, no con un archivo. Su
+// `antes` es la ruta de la copia que tuvo: la constancia de un freno instalado entonces la nombra.
 const COPIA_PROPIA = 'scripts/production/guard-libs/';
 const FUENTES_DE_LA_COPIA = `${COPIA_PROPIA}sources.json`;
 const BIBLIOTECAS_DEL_FRENO = [
@@ -334,20 +335,20 @@ const BIBLIOTECAS_DEL_FRENO = [
   { opt: 'lib/guard-record.js', repo: `${COPIA_PROPIA}lib/guard-record.js`, antes: 'scripts/lib/guard-record.js' },
   { opt: 'lib/repos-root.js', repo: `${COPIA_PROPIA}lib/repos-root.js`, antes: 'scripts/lib/repos-root.js' },
   { opt: 'lib/tycon-config.js', repo: `${COPIA_PROPIA}lib/tycon-config.js`, antes: 'scripts/lib/tycon-config.js' },
-  { opt: 'lib/legacy-names.js', repo: `${COPIA_PROPIA}lib/legacy-names.js`, antes: 'scripts/lib/legacy-names.js' },
-  { opt: 'lib/skills-dir.js', repo: `${COPIA_PROPIA}lib/skills-dir.js`, antes: 'scripts/lib/skills-dir.js' },
+  { opt: 'lib/legacy-names.js', repo: 'scripts/lib/legacy-names.js', antes: `${COPIA_PROPIA}lib/legacy-names.js`, built: true },
+  { opt: 'lib/skills-dir.js', repo: 'scripts/lib/skills-dir.js', antes: `${COPIA_PROPIA}lib/skills-dir.js`, built: true },
   // dónde vive cada cosa en la máquina: tycon-config.js y skills-dir.js la cargan si está
-  { opt: 'setup/harness/tycon-home.js', repo: `${COPIA_PROPIA}setup/harness/tycon-home.js`, antes: 'scripts/setup/harness/tycon-home.js' },
+  { opt: 'setup/harness/tycon-home.js', repo: 'scripts/setup/harness/tycon-home.js', antes: `${COPIA_PROPIA}setup/harness/tycon-home.js`, built: true },
 ];
-/** El `reviewed` del lector armado en un texto de guard-libs/sources.json; null si no se lee o no lo trae. */
-function revisadoDelLector(texto) {
+/** El `reviewed` de una pieza armada (por su ruta en /opt) en un texto de guard-libs/sources.json; null si no se lee o no lo trae. */
+function revisadoDelLector(texto, copia = 'lib/shell-parse.js') {
   try {
-    const f = (JSON.parse(texto).files || []).find((x) => x && x.copy === 'lib/shell-parse.js');
+    const f = (JSON.parse(texto).files || []).find((x) => x && x.copy === copia);
     return f && f.built === true && typeof f.reviewed === 'string' ? f.reviewed : null;
   } catch { return null; }
 }
 /**
- * El estado del lector armado: igual al `reviewed` publicado es al día; igual a lo que dejó el instalador (versión
+ * El estado de una pieza armada: igual al `reviewed` publicado es al día; igual a lo que dejó el instalador (versión
  * bajada) o a una versión publicada de la compartida o de la copia que tuvo (clon), quedó viejo; otro, alguien lo cambió.
  * @param {{ bajada?: string, corre?: Map<string,string>, dejado?: Map<string,string>|null }} donde la versión bajada que
  *   corre, con su manifiesto y la constancia; sin `bajada`, el clon (origin/main)
@@ -358,7 +359,7 @@ function estadoDelLectorArmado(instalado, b, { bajada, dejado } = {}) {
   let texto = null;
   if (bajada) { try { texto = fs.readFileSync(path.join(bajada, FUENTES_DE_LA_COPIA), 'utf8'); } catch { texto = null; } }
   else { const r = git(['show', `origin/main:${FUENTES_DE_LA_COPIA}`]); texto = r.status === 0 ? r.stdout : null; }
-  const revisado = texto === null ? null : revisadoDelLector(texto);
+  const revisado = texto === null ? null : revisadoDelLector(texto, b.opt);
   if (!revisado) return 'sin-publicado';
   if (revisado === blob) return 'al-dia';
   if (bajada) {

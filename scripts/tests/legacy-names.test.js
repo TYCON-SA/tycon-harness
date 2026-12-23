@@ -962,6 +962,38 @@ test('T24 Export_BrokenMapBlocksCopyNotTheBeforeSnapshot', () => {
 });
 
 // ── T25 · todo require de lo que se copia a /opt está en lo que se copia ────────────────────────────────────────
+// Las funciones de una pieza que el freno instalado no llama nunca: su `require` no cuenta para T25, porque en /opt no
+// corre. Que ninguna sea alcanzable desde lo que el freno usa lo mide T25b; sin esa prueba, esta lista sería un agujero.
+// `gitAt` es la medición de usos de los nombres viejos (pide clean-git-env.js, que /opt no tiene).
+const FUERA_DEL_FRENO = Object.freeze({ 'scripts/lib/legacy-names.js': ['gitAt'] });
+
+/** Las funciones de primer nivel de un archivo, con su texto sin comentarios de renglón (por texto: ante la duda, suma). */
+function funcionesDe(text) {
+  const out = new Map();
+  let cur = null;
+  for (const l of text.split('\n')) {
+    const m = /^(?:async\s+)?function\s+([A-Za-z0-9_$]+)|^(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=/.exec(l);
+    if (m) { cur = m[1] || m[2]; out.set(cur, []); }
+    if (cur) out.get(cur).push(l.replace(/\/\/.*$/, ''));
+  }
+  return out;
+}
+
+/** El texto del archivo sin el cuerpo de las funciones que el freno no llama. */
+function sinLoDeFuera(rel, text) {
+  const fuera = FUERA_DEL_FRENO[rel];
+  if (!fuera) return text;
+  const lines = text.split('\n');
+  const keep = [];
+  let dentro = false;
+  for (const l of lines) {
+    const m = /^(?:async\s+)?function\s+([A-Za-z0-9_$]+)|^(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=/.exec(l);
+    if (m) dentro = fuera.includes(m[1] || m[2]);
+    if (!dentro) keep.push(l);
+  }
+  return keep.join('\n');
+}
+
 test('T25 ProdGuard_ArchivosRequireClosure', () => {
   const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
   const m = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh);
@@ -981,7 +1013,7 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
   const missing = [];
   for (const rel of files) {
     const abs = path.join(RAIZ, rel);
-    const text = fs.readFileSync(abs, 'utf8');
+    const text = sinLoDeFuera(rel, fs.readFileSync(abs, 'utf8'));
     if (!/\.js$/.test(rel) && !/^#!.*\bnode\b/.test(text)) continue;
     const reqs = [];
     for (const r of text.matchAll(/require\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/g)) reqs.push(path.join(path.dirname(enOpt(rel)), r[2]));
@@ -1002,6 +1034,47 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
   // plantillas y los datos del instalador se usan de otra forma)
   const sinPaso = files.filter((rel) => /\.js$/.test(rel)).filter((rel) => !new RegExp(`\\ninstalar ${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s`).test(sh));
   assert.deepStrictEqual(sinPaso, [], `archivos de ARCHIVOS sin su línea «instalar»: ${sinPaso.join(' · ')}`);
+});
+
+// ── T25b · lo que T25 deja afuera, el freno instalado no lo llama ─────────────────────────────────────────────────
+// Desde cada función de la pieza que nombran los otros archivos de /opt (`legacy.loadMap`, `require('./legacy-names.js')
+// .aliasArgv`…), se sigue por texto lo que cada una nombra adentro del archivo. Ninguna de FUERA_DEL_FRENO puede
+// aparecer: si aparece, el freno instalado podría pedir un módulo que /opt no tiene y quedarse sin contestar.
+test('T25b ProdGuard_FueraDelFrenoInalcanzable', () => {
+  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
+  const files = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh)[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const [rel, fuera] of Object.entries(FUERA_DEL_FRENO)) {
+    assert.ok(files.includes(rel), `${rel} está en FUERA_DEL_FRENO pero no viaja a /opt: sacalo de la lista`);
+    const base = path.basename(rel);
+    const piezas = funcionesDe(fs.readFileSync(path.join(RAIZ, rel), 'utf8'));
+    for (const f of fuera) assert.ok(piezas.has(f), `${rel} ya no tiene ${f}: sacalo de FUERA_DEL_FRENO`);
+    // lo que los otros archivos de /opt le piden
+    const entradas = new Set();
+    for (const otro of files.filter((x) => x !== rel && /\.js$/.test(x))) {
+      const t = fs.readFileSync(path.join(RAIZ, otro), 'utf8');
+      if (!t.includes(base)) continue;
+      const alias = [...t.matchAll(new RegExp(`(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=[^\\n]*require\\([^)]*${base.replace(/[.]/g, '\\.')}`, 'g'))].map((x) => x[1]);
+      for (const a of alias) for (const x of t.matchAll(new RegExp(`\\b${a}\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+      for (const x of t.matchAll(new RegExp(`require\\([^)]*${base.replace(/[.]/g, '\\.')}['"]\\)\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+    }
+    assert.ok(entradas.size > 0, `no encontré qué le piden a ${rel} los archivos de /opt: la prueba no estaría midiendo nada`);
+    // «main» casa con require.main: la entrada de consola no la llama nadie de /opt
+    const nombres = [...piezas.keys()].filter((x) => x !== 'main');
+    const visto = new Set();
+    const camino = new Map([...entradas].map((e) => [e, [e]]));
+    const cola = [...entradas];
+    while (cola.length) {
+      const n = cola.shift();
+      if (visto.has(n) || !piezas.has(n)) continue;
+      visto.add(n);
+      const cuerpo = piezas.get(n).join('\n');
+      for (const o of nombres) {
+        if (o === n || visto.has(o)) continue;
+        if (new RegExp(`\\b${o.replace(/\$/g, '\\$')}\\b`).test(cuerpo)) { if (!camino.has(o)) camino.set(o, [...camino.get(n), o]); cola.push(o); }
+      }
+    }
+    for (const f of fuera) assert.ok(!visto.has(f), `el freno instalado llega a ${rel} ${f}: ${(camino.get(f) || []).join(' → ')}`);
+  }
 });
 
 // ── laboratorio del mapa ─────────────────────────────────────────────────────────────────────────────────────────

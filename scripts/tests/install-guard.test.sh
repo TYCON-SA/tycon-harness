@@ -171,7 +171,7 @@ if [ -f "$SHIM" ]; then
   cp "$AQUI/scripts/hooks/prod-access-guard.js" "$RAIZ2/opt/tycon/hooks/"
   cp "$AQUI/scripts/lib/shell-parse.js" "$AQUI/scripts/production/guard-libs/lib/repos-root.js" "$RAIZ2/opt/tycon/lib/"
   # tycon-home.js viaja con el freno (el instalador lo deja en setup/harness/): el freno le pide la carpeta del estado
-  mkdir -p "$RAIZ2/opt/tycon/setup/harness" && cp "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js" "$RAIZ2/opt/tycon/setup/harness/"
+  mkdir -p "$RAIZ2/opt/tycon/setup/harness" && cp "$AQUI/scripts/setup/harness/tycon-home.js" "$RAIZ2/opt/tycon/setup/harness/"
   cp "$AQUI/scripts/production/production-index.js" "$RAIZ2/opt/tycon/production/"
   cp "$(command -v node)" "$RAIZ2/opt/tycon/bin/node"
   printf '{"/opt/tycon/bin/node":"%s"}' "$(shasum -a 256 "$RAIZ2/opt/tycon/bin/node" | cut -d' ' -f1)" > "$RAIZ2/opt/tycon/huellas.json"
@@ -530,7 +530,7 @@ SH
   # (5) sin freno anterior, vacío y callado
   FUNC824="$(awk '/^nodo_de_pruebas\(\)\{/{print} /^lugar_instalado\(\)\{/{on=1} on{print} on&&/^\}$/{exit}' "$INSTALADOR")"
   R824="$TMP/sys-824f"; C824="$TMP/casa-824f"; rm -rf "$R824" "$C824"; mkdir -p "$R824/opt/tycon/setup/harness" "$C824"
-  cp "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js" "$R824/opt/tycon/setup/harness/"
+  cp "$AQUI/scripts/setup/harness/tycon-home.js" "$R824/opt/tycon/setup/harness/"
   lugar824(){ ( SIN_SUDO=1; TYCON_PROD_ROOT="$R824"; TYCON_PROD_NODE_LOCAL=1; eval "$FUNC824"; NODO_PRUEBAS="$(nodo_de_pruebas)"; lugar_instalado "$C824" "$1" ) 2>"$TMP/824f-err"; }
   e824="$(node -e 'console.log(require(process.argv[1]).legacyStateDir(process.argv[2]))' "$AQUI/scripts/setup/harness/tycon-home.js" "$C824")"
   [ "$(lugar824 legacy_state_dir)" = "$e824" ] && ok "T824f · un freno de antes de places.json: le pregunta a su tycon-home.js" \
@@ -1139,7 +1139,7 @@ json.dump({"schema": 1, "version": "2026.10.08.1", "ref": "main", "commit": sys.
   else no "T30b · el origen fijado no es el repo de GitHub: $(cat "$FIJ30" 2>/dev/null | tr '\n' ' ')"; fi
   if grep -q "verificada contra su manifiesto" "$TMP/inst-30"; then ok "T30c · …y lo dice (verificada contra el manifiesto y el estado)"
   else no "T30c · no dice que verificó: $(grep -i arnés "$TMP/inst-30" | head -2 | tr '\n' ' ')"; fi
-  if [ -f "$SYS30/opt/tycon/setup/harness/tycon-home.js" ] && cmp -s "$SYS30/opt/tycon/setup/harness/tycon-home.js" "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js"; then ok "T30d · tycon-home.js copiado a /opt/tycon/setup/harness/ (la copia propia del freno, en la misma posición relativa)"
+  if [ -f "$SYS30/opt/tycon/setup/harness/tycon-home.js" ] && cmp -s "$SYS30/opt/tycon/setup/harness/tycon-home.js" "$AQUI/scripts/setup/harness/tycon-home.js"; then ok "T30d · tycon-home.js copiado a /opt/tycon/setup/harness/ (la copia propia del freno, en la misma posición relativa)"
   else no "T30d · falta /opt/tycon/setup/harness/tycon-home.js o no es el del repo"; fi
   # la copia de /opt lee las rutas NUEVAS por tycon-home.js: en una HOME mudada (~/.tycon/state existe) la configuración
   # de la máquina es ~/.tycon/config.json, y las skills instaladas ~/.claude/agent-skills (lo que tycon-home.js diga)
@@ -1376,11 +1376,11 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
 
   # (b) un archivo editado en ~/.tycon/harness: no se instala, y se nombra
   rm -rf "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt"
-  printf '\n// editado a mano en la máquina\n' >> "$ARNES30/scripts/production/guard-libs/lib/skills-dir.js"
-  if ! instala30 && grep -q 'skills-dir.js (editado)' "$TMP/inst-30" && grep -q 'NO es la publicada' "$TMP/inst-30"; then ok "T30g · un archivo editado en la versión bajada frena la instalación y lo nombra"
-  else no "T30g · con skills-dir.js editado: rc $? — $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-200)"; fi
+  printf '\n// editado a mano en la máquina\n' >> "$ARNES30/scripts/production/guard-libs/lib/repos-root.js"
+  if ! instala30 && grep -q 'repos-root.js (editado)' "$TMP/inst-30" && grep -q 'NO es la publicada' "$TMP/inst-30"; then ok "T30g · un archivo editado en la versión bajada frena la instalación y lo nombra"
+  else no "T30g · con repos-root.js editado: rc $? — $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-200)"; fi
   [ -d "$SYS30/opt/tycon" ] && no "T30g · …y además dejó algo en /opt/tycon" || ok "T30h · …sin dejar nada en /opt"
-  cp "$AQUI/scripts/production/guard-libs/lib/skills-dir.js" "$ARNES30/scripts/production/guard-libs/lib/skills-dir.js"
+  cp "$AQUI/scripts/production/guard-libs/lib/repos-root.js" "$ARNES30/scripts/production/guard-libs/lib/repos-root.js"
   # (c) la carpeta no es la que registra el estado (otro árbol): tampoco
   estado30 "$(printf 'b%.0s' $(seq 1 40))"
   if ! instala30 && grep -q 'no es el que registra el estado' "$TMP/inst-30"; then ok "T30i · un árbol distinto del que registra el estado frena y lo dice"
@@ -1452,15 +1452,15 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
   mv "$TMP/guard-record.30" "$ARNES30/scripts/production/guard-libs/lib/guard-record.js"
   # (e) 🔴 el manifiesto y el estado FORJADOS para que cierren con un archivo editado: el
   # blob y el árbol recalculados con git; GitHub dice otro árbol para ese commit → no se instala
-  printf '\n// editado a mano, con el manifiesto y el estado acomodados\n' >> "$ARNES30/scripts/production/guard-libs/lib/skills-dir.js"
-  cp "$ARNES30/scripts/production/guard-libs/lib/skills-dir.js" "$SRC30/scripts/production/guard-libs/lib/skills-dir.js"
+  printf '\n// editado a mano, con el manifiesto y el estado acomodados\n' >> "$ARNES30/scripts/production/guard-libs/lib/repos-root.js"
+  cp "$ARNES30/scripts/production/guard-libs/lib/repos-root.js" "$SRC30/scripts/production/guard-libs/lib/repos-root.js"
   python3 - "$ARNES30" "$SRC30" "$ESTADO30" <<'PY'
 import json, os, subprocess, sys
 arnes, src, estado = sys.argv[1], sys.argv[2], sys.argv[3]
-nb = subprocess.check_output(["git", "-C", src, "hash-object", "scripts/production/guard-libs/lib/skills-dir.js"]).decode().strip()
+nb = subprocess.check_output(["git", "-C", src, "hash-object", "scripts/production/guard-libs/lib/repos-root.js"]).decode().strip()
 m = json.load(open(arnes + "/.tycon-release.json"))
 for f in m["files"]:
-    if f["path"] == "scripts/production/guard-libs/lib/skills-dir.js": f["blob"] = nb
+    if f["path"] == "scripts/production/guard-libs/lib/repos-root.js": f["blob"] = nb
 env = dict(os.environ, GIT_INDEX_FILE=src + "/.git/forjado.idx")
 subprocess.run(["git", "-C", src, "add", "-A"], env=env, check=True)
 t = subprocess.check_output(["git", "-C", src, "write-tree"], env=env).decode().strip()
@@ -1470,7 +1470,7 @@ PY
   if ! instala30 && grep -q 'NO es el del commit' "$TMP/inst-30" && grep -q 'GitHub' "$TMP/inst-30"; then ok "T30k · manifiesto y estado forjados con un archivo editado: GitHub dice otro árbol y no se instala"
   else no "T30k · el forjado pasó o frenó por otro motivo: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-240)"; fi
   [ -d "$SYS30/opt/tycon" ] && no "T30k · …y dejó algo en /opt/tycon" || ok "T30l · …sin dejar nada en /opt"
-  G30 checkout -q -- scripts/production/guard-libs/lib/skills-dir.js; rm -f "$SRC30/.git/forjado.idx"; cp "$AQUI/scripts/production/guard-libs/lib/skills-dir.js" "$ARNES30/scripts/production/guard-libs/lib/skills-dir.js"; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
+  G30 checkout -q -- scripts/production/guard-libs/lib/repos-root.js; rm -f "$SRC30/.git/forjado.idx"; cp "$AQUI/scripts/production/guard-libs/lib/repos-root.js" "$ARNES30/scripts/production/guard-libs/lib/repos-root.js"; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
   # (e2) 🔴 la versión numerada por su etiqueta: al bajarla, el instalador reescribe version.json con el número de la
   # etiqueta (release.js, stampVersion) y anota en el manifiesto el blob del texto nuevo, con el árbol del commit. El
   # árbol se recalcula con el version.json de git de ese commit, y lo del disco tiene que ser el estampado de ése.
@@ -1516,9 +1516,9 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
   else no "T30m · atrasada con el mismo freno: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-240) — $(grep '⚠' "$TMP/inst-30" | head -1 | cut -c1-240)"; fi
   # (f2) 🔴 atrasada y el freno CAMBIÓ en la punta (un arreglo del freno publicado después): una versión vieja verifica contra
   # GitHub igual, y el asistente la puede bajar — no se instala un freno viejo
-  G30 reset -q --hard "$C2_30"; printf '\n// arreglo del freno publicado después\n' >> "$SRC30/scripts/production/guard-libs/lib/skills-dir.js"; G30 add -A >/dev/null; G30 commit -q -m "arreglo del freno" >/dev/null; G30 push -q "$BARE30" main >/dev/null 2>&1; G30 reset -q --hard "$C1_30"; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
+  G30 reset -q --hard "$C2_30"; printf '\n// arreglo del freno publicado después\n' >> "$SRC30/scripts/production/guard-libs/lib/repos-root.js"; G30 add -A >/dev/null; G30 commit -q -m "arreglo del freno" >/dev/null; G30 push -q "$BARE30" main >/dev/null 2>&1; G30 reset -q --hard "$C1_30"; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
   rm -rf "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt"
-  if ! instala30 && grep -q 'es de main pero VIEJA' "$TMP/inst-30" && grep -q 'scripts/production/guard-libs/lib/skills-dir.js' "$TMP/inst-30" && [ ! -d "$SYS30/opt/tycon" ]; then ok "T30m2 · una versión de main atrasada con el freno cambiado en la punta frena, nombra el archivo y no deja nada en /opt"
+  if ! instala30 && grep -q 'es de main pero VIEJA' "$TMP/inst-30" && grep -q 'scripts/production/guard-libs/lib/repos-root.js' "$TMP/inst-30" && [ ! -d "$SYS30/opt/tycon" ]; then ok "T30m2 · una versión de main atrasada con el freno cambiado en la punta frena, nombra el archivo y no deja nada en /opt"
   else no "T30m2 · atrasada con otro freno en la punta: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-240)"; fi
   G30 push -q -f "$BARE30" main >/dev/null 2>&1
   # (f3) 🔴 un commit que no está en main (una rama publicada en el repo, o un cambio local): GitHub lo sirve por su sha
@@ -1595,10 +1595,10 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
     # y un archivo de ARCHIVOS que la versión publicada NO trae (el manifiesto y GitHub cierran sin él) pero está en el disco:
     # el instalador no copia nada que no esté verificado, frena nombrándolo
     rm -rf "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt"
-    G30 rm -q --cached scripts/production/guard-libs/lib/skills-dir.js >/dev/null 2>&1; G30 commit -q -m "sin skills-dir" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
-    if ! instala30 && grep -q 'skills-dir.js está en' "$TMP/inst-30" && grep -q 'NO en el manifiesto' "$TMP/inst-30"; then ok "T30r · un archivo a copiar que la versión publicada no trae (sólo está en el disco) frena y lo nombra"
+    G30 rm -q --cached scripts/production/guard-libs/lib/repos-root.js >/dev/null 2>&1; G30 commit -q -m "sin repos-root" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
+    if ! instala30 && grep -q 'repos-root.js está en' "$TMP/inst-30" && grep -q 'NO en el manifiesto' "$TMP/inst-30"; then ok "T30r · un archivo a copiar que la versión publicada no trae (sólo está en el disco) frena y lo nombra"
     else no "T30r · archivo fuera del manifiesto: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-240)"; fi
-    cp "$MAPA_BAK30" "$SRC30/scripts/lib/renames.json"; G30 add -A >/dev/null; G30 commit -q -m "con el mapa y skills-dir" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
+    cp "$MAPA_BAK30" "$SRC30/scripts/lib/renames.json"; G30 add -A >/dev/null; G30 commit -q -m "con el mapa y repos-root" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
   fi
   # (i) una máquina que no se mudó a ~/.tycon (el estado donde siempre) y nunca tuvo el freno: no hay un freno anterior
   # que diga dónde queda ese estado, y el instalador no lo adivina. Frena diciendo qué hacer: las máquinas del equipo ya

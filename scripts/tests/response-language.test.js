@@ -164,7 +164,8 @@ test('T7 Auto_ValorFueraDeLista_Rota @story-8.149 @ac-1 — auto en mayúsculas 
     return C.cargar({ home, arnes, env: {} });
   };
   for (const file of [LIB, GUARD_LIB]) {
-    const C = require(file);
+    // la copia del freno, cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+    const C = file === GUARD_LIB ? require('./lib/guard-opt.js').guardLib('lib/tycon-config.js') : require(file);
     for (const v of ['AUTO', 'Auto', 'automatico']) {
       assert.ok(cargarCon(C, v).errores.some((e) => /response\.language/.test(e.clave)), `${path.relative(ROOT, file)}: ${JSON.stringify(v)} rota`);
     }
