@@ -532,8 +532,8 @@ test('T15 Coordinadora_SedConComillaMetida_EditaSuMemoria @T-967', (t) => {
   const meter = `'"'"'`;
   const expr = `'s|^a.*|b: x=${meter}q(\\$id){ y }${meter} -f id="$ID" y z|'`;
   for (const cmd of [
-    `sed -i '' ${expr} ${memo} && tail -1 ${memo}`,
-    `sed -i '' 's|a|x${meter}y|' ${memo}`,
+    sh`sed -i '' ${expr} ${memo} && tail -1 ${memo}`,
+    sh`sed -i '' 's|a|x${meter}y|' ${memo}`,
   ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
   // un archivo del repo sigue frenado, con la misma expresión y nombrado entero (sin la comilla suelta)
   const r = consola(toy, `sed -i '' ${expr} r.md`, COORD, toy.repo);
@@ -585,16 +585,16 @@ test('T16 Coordinadora_SigueElCdDelComando @T-1048', (t) => {
   const toy = casaNueva(t);
   designar(toy);
   for (const cmd of [
-    `cat /etc/hosts; echo; cd ${toy.notas}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`,
-    `echo hola\ncd ${toy.notas}\ngh pr checks 1 > c.txt`,
-    `cd ${toy.repo} && S=${toy.notas}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    sh`cat /etc/hosts; echo; cd ${toy.notas}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`,
+    sh`echo hola\ncd ${toy.notas}\ngh pr checks 1 > c.txt`,
+    sh`cd ${toy.repo} && S=${toy.notas}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
   ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
   // las negativas: el cd lleva a un repo (o al arnés instalado), del principio o del medio
   for (const cmd of [
-    `echo hola; cd ${toy.repo}; echo x > a.txt`,
-    `cat /etc/hosts; cd ${toy.puesto}; gh pr checks 1 > c.txt`,
-    `cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
-    `echo hola; cd ${toy.arnes}; echo x > a.txt`,
+    sh`echo hola; cd ${toy.repo}; echo x > a.txt`,
+    sh`cat /etc/hosts; cd ${toy.puesto}; gh pr checks 1 > c.txt`,
+    sh`cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
+    sh`echo hola; cd ${toy.arnes}; echo x > a.txt`,
   ]) assert.ok(negada(consola(toy, cmd, COORD, toy.notas)), cmd);
 });
 
@@ -669,7 +669,7 @@ test('T18 CarpetaQueVuelveDeLaPapelera_ConLasConstanciasDeGit_SeFirma @T-1957', 
   const toy = casaFueraDeLaTemporal(t);
   designar(toy);
   const copia = copiaEnLaPapelera(toy);
-  const vuelve = `mv ${copia} ${toy.raiz}/`;
+  const vuelve = sh`mv ${copia} ${toy.raiz}/`;
   // otra sesión: pasa sin nada
   assert.strictEqual(conElClick(toy, vuelve, sinClick, OTRA), null, 'otra sesión, pasa');
   // la coordinadora: es su regla la que pide el click, y con él pasa y lo gasta
@@ -686,7 +686,7 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
   designar(toy);
   const copia = copiaEnLaPapelera(toy);
   // adentro de un repo
-  const adentro = conElClick(toy, `mv ${copia} acme/`, conClick('click-adentro'), OTRA);
+  const adentro = conElClick(toy, sh`mv ${copia} acme/`, conClick('click-adentro'), OTRA);
   assert.ok(adentro && adentro.block && CONSTANCIA_A_MANO.test(adentro.block), adentro && adentro.block);
   // una constancia cambiada u otra nueva
   for (const [archivo, texto] of [['a.json', '{"a":2}\n'], ['b.json', '{}\n']]) {
@@ -694,7 +694,7 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
     const antes = fs.existsSync(ruta) ? fs.readFileSync(ruta, 'utf8') : null;
     fs.writeFileSync(ruta, texto);
     for (const sid of [OTRA, COORD]) {
-      const r = conElClick(toy, `mv ${copia} ${toy.raiz}/`, conClick(`click-${archivo}`), sid);
+      const r = conElClick(toy, sh`mv ${copia} ${toy.raiz}/`, conClick(`click-${archivo}`), sid);
       assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${archivo} ${sid}: ${r && r.block}`);
       assert.ok(!clickUsado(toy, `click-${archivo}`), 'el click no se gastó');
     }
@@ -702,30 +702,30 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
   }
   // a un lugar que ya existe, copiada en vez de movida, o sin su `.git`: como siempre
   fs.mkdirSync(path.join(toy.raiz, 'ocupado', 'acme--wt'), { recursive: true });
-  for (const cmd of [`mv ${copia} ${toy.raiz}/ocupado/`, `cp -R ${copia} ${toy.raiz}/`]) {
+  for (const cmd of [sh`mv ${copia} ${toy.raiz}/ocupado/`, sh`cp -R ${copia} ${toy.raiz}/`]) {
     const r = conElClick(toy, cmd, sinClick, OTRA);
     assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${cmd}: ${r && r.block}`);
   }
   const sinGit = path.join(toy.casa, '.Trash', 'sin-git');
   fs.mkdirSync(path.join(sinGit, '.github', 'control-changes'), { recursive: true });
   fs.writeFileSync(path.join(sinGit, '.github', 'control-changes', 'a.json'), '{"a":1}\n');
-  const r = conElClick(toy, `mv ${sinGit} ${toy.raiz}/`, sinClick, OTRA);
+  const r = conElClick(toy, sh`mv ${sinGit} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), r && r.block);
   // un enlace en la Papelera que apunta a una copia de afuera no es una carpeta que vuelve
   const afuera = path.join(toy.raiz, 'afuera');
   fs.renameSync(copia, afuera);
   fs.symlinkSync(afuera, copia, 'dir');
-  const enlace = conElClick(toy, `mv ${copia} ${toy.raiz}/nuevo`, sinClick, OTRA);
+  const enlace = conElClick(toy, sh`mv ${copia} ${toy.raiz}/nuevo`, sinClick, OTRA);
   assert.ok(enlace && enlace.block && FRENA_LA_CONSTANCIA.test(enlace.block), enlace && enlace.block);
   fs.unlinkSync(copia);
   fs.renameSync(afuera, copia);
   // un tramo anterior del mismo comando que toca la copia: lo del disco ya no es lo que vuelve
-  const antes = conElClick(toy, `touch ${copia}/x && mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  const antes = conElClick(toy, sh`touch ${copia}/x && mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(antes && antes.block && FRENA_LA_CONSTANCIA.test(antes.block), antes && antes.block);
   // una que git ignora tampoco es una que git conoce
   fs.writeFileSync(path.join(copia, '.gitignore'), 'c.json\n');
   fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'c.json'), '{}\n');
-  const ignorada = conElClick(toy, `mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  const ignorada = conElClick(toy, sh`mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(ignorada && ignorada.block && FRENA_LA_CONSTANCIA.test(ignorada.block), ignorada && ignorada.block);
 });
 
