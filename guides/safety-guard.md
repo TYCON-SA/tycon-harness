@@ -372,19 +372,19 @@ Los interruptores que apagan un control para toda la sesión (`TYCON_ROSTER_GATE
 entorno de la herramienta: pegados al comando no hacen nada. Los pone la persona antes de abrir la sesión. Que el agente
 los persista lo frenan `HARNESS-C1` (el `.zshrc`) y `HARNESS-C2` (la configuración de la herramienta).
 
-### Cuatro frenos que corren sólo en el arnés
+### Tres frenos que corren sólo en el arnés
 
-Por decisión del dueño (la 110), cuatro frenos no corren cuando lo que se toca es de un repo de producto. Cuidan cosas
+Por decisión del dueño (la 110), tres frenos no corren cuando lo que se toca es de un repo de producto. Cuidan cosas
 del arnés, y en los productos frenaban sin evitar un daño. En los repos del arnés siguen igual:
 
 - escribir una historia por consola («HISTORIA ESCRITA POR CONSOLA»);
 - cambiar, borrar o deshacer código por consola con una ejecución abierta («EDICIÓN INVISIBLE»);
-- las constancias que git trae de otra rama, al traer main o al cambiar de rama;
 - el cierre del plan que pide «## Suposiciones sobre el código».
 
-Decide el repo del archivo o de la rama que se toca, no la carpeta de la sesión, y lo dice su remoto, con el mismo
+Decide el repo del archivo que se toca, no la carpeta de la sesión, y lo dice su remoto, con el mismo
 criterio que usa el resto del arnés. Un repo sin remoto, un remoto que no se lee o una ruta que no se resuelve frenan
-como en el arnés. Escribir a mano una firma o una exención sigue frenando en todos los repos.
+como en el arnés. Escribir a mano una firma o una exención sigue frenando en todos los repos, y las constancias que git trae de otra rama
+al traer main o al cambiar de rama se siguen mirando también en los productos.
 
 ### El estado de la historia y el marcador
 

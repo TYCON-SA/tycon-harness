@@ -240,8 +240,18 @@ test('CodigoPorConsola_EnUnProducto_Pasa_EnElArnesFrena @decision-110', () => {
     assert.strictEqual(judgeApart(producto, cmd), '', `producto: ${cmd}`);
     assert.match(judgeApart(arnes, cmd), new RegExp(INVISIBLE), `arnés: ${cmd}`);
   }
-  // una variable que nadie define no dice en qué repo cae: frena también en el producto
-  assert.match(judgeApart(producto, 'echo x > "$OUT"'), new RegExp(INVISIBLE));
+  // una ruta que no se ve no dice en qué repo cae: frena también en el producto
+  const armada = "python3 - <<'PY'\np = 'src/' + 'a.js'\nopen(p, 'w').write('x')\nPY";
+  for (const cmd of ['echo x > "$OUT"', armada]) assert.match(judgeApart(producto, cmd), new RegExp(INVISIBLE), cmd);
+});
+
+// 🔴 Falla con: que una firma o una exención escrita con la ruta armada pase en un producto.
+test('FirmaConRutaArmada_EnUnProducto_SigueFrenando @decision-110', () => {
+  const producto = corralWithRemote(PRODUCT_URL);
+  for (const nombre of ['exemptions.jsonl', 'control-changes.jsonl']) {
+    const cmd = `python3 - <<'PY'\np = '.tycon/' + '${nombre}'\nopen(p, 'a').write('x')\nPY`;
+    assert.notStrictEqual(judgeApart(producto, cmd), '', cmd);
+  }
 });
 
 // 🔴 Falla con: que la excepción del producto alcance también a escribir a mano una firma o una exención.

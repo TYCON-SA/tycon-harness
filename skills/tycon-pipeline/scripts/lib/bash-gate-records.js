@@ -531,10 +531,10 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     // git en una carpeta que no está en ningún repo no lee ni escribe nada ahí: no puede traer una constancia, si el
     // comando corre en otra carpeta posible que sí es un repo (T-1752; la regla entera, en gitSinRepoEn)
     let gitSinRepo = false;
-    let repoDeOtroLado = false;
     if (c === 'git') {
       // las opciones de git antes del subcomando, con su valor; `-C` cambia la carpeta de las rutas
       let i = 0;
+      let repoDeOtroLado = false;
       const conC = [];
       while (i < args.length && args[i].startsWith('-')) {
         if (/^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(args[i])) repoDeOtroLado = true;
@@ -674,12 +674,6 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
       // `git config --global` corre igual fuera de un repo
       if (gitSinRepo && c !== 'git config') continue;
-      // traer main o cambiar de rama en un repo de producto no mira las constancias (decisión 110): son del arnés. Se
-      // miran como siempre si no se sabe qué repo es (`--git-dir`, `-c`, una variable de git, un `cd` sin resolver), si
-      // corre otros comandos (`rebase -x`, `--continue`) o con `git config`, que con `--global` llega a todos los repos
-      const correOtros = c === 'git rebase' && args.some((w) => /^-[A-Za-z]*x|^--(?:exec|continue)\b/.test(w));
-      if (c !== 'git config' && !repoDeOtroLado && !cdSinResolver && !correOtros && !/\bGIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|NAMESPACE)\b/.test(String(cmd))
-        && require('./story-gate-io.js').isProductRepo(base)) continue;
       const desde = base;
       out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, bases, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
     } else if (c === 'git apply' || c === 'git am' || c === 'patch') {
