@@ -784,6 +784,7 @@
 /skills/tycon-pipeline/scripts/lib/status-comment-writer.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/step-runners.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/steps.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/steps.json @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-claim-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-discovery.js @TYCON-SA/harness-owners
