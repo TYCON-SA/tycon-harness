@@ -142,7 +142,8 @@ test('Windows_VentanaSinArrancarElComando_NoDiceQueNoSeAbrio', () => {
 // usan. Una forma que no está en la tabla no firma y queda anotada.
 
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// en el texto del comando, como lo escribe un agente en Windows (`C:/…`): bash lee cada `\` suelto como un escape
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-12-17T20:00:00Z');
 const INICIO = 'Thu Dec 17 16:00:00 2026';
 const MAC_TOOL = { pid: 100, ppid: 1, inicio: INICIO, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' };
@@ -392,7 +393,8 @@ test('T11 ReconocerConsola_SinFotoConVuelta_Zsh @ficha-T-2098', (t) => {
   const guarda = rm.slice(rm.indexOf('{ { \\builtin test -x'), rm.indexOf("eval '"));
   assert.ok(guarda.length > 40, 'el ejemplo de rm trae su bloque');
   const conGuarda = linea.replace("eval '", `${guarda}eval '`);
-  assert.deepStrictEqual(R.reconocerConsola(conGuarda, { casa, guardia: `${escRe(path.join(casa, '.claude'))}/rm-guard/` }), { comando: plan, consola: 'zsh' });
+  // la carpeta del bloque, escrita como la escribe el ejemplo (`<casa>/.claude`): la misma en la Mac y en Windows
+  assert.deepStrictEqual(R.reconocerConsola(conGuarda, { casa, guardia: `${escRe(`${casa}/.claude`)}/rm-guard/` }), { comando: plan, consola: 'zsh' });
   // la firma con esa consola pasa: el freno la pide y el guion la reconoce en el árbol
   const r = ow.decidir({ evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', tool_name: 'Bash', tool_input: { command: plan }, permission_mode: 'default' },
     arbol: [MAC_TOOL, { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/owner-window.js gate' }],
