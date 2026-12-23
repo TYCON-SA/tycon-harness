@@ -65,16 +65,44 @@ const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 const { blobSha, treeSha } = require('../lib/git-tree-hash.js');
 
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// En Windows, el tope de spawnSync corta a git y no a lo que git lanzó: el proceso que habla con la red sigue, con la
+// carpeta temporal abierta, y la carpeta no se puede borrar. Con git muerto ya no hay cómo encontrar a sus hijos. Por eso
+// ahí un git con tope lo lanza este node chico, que al vencer corta el árbol entero con git todavía vivo.
+const CUT_EXIT = 124;
+const CUT_TREE = `
+const { spawn, spawnSync } = require('child_process');
+const [ms, ...args] = process.argv.slice(1);
+const child = spawn('git', args, { stdio: 'inherit', windowsHide: true });
+const timer = setTimeout(() => {
+  const taskkill = require('path').join(process.env.SystemRoot || 'C:\\\\Windows', 'System32', 'taskkill.exe');
+  spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+  process.exit(${CUT_EXIT});
+}, Number(ms));
+child.on('error', (e) => { clearTimeout(timer); console.error(e.message); process.exit(127); });
+child.on('exit', (code) => { clearTimeout(timer); process.exit(code === null ? 1 : code); });
+`;
 function git(cwd, args, { input, timeout, binary = false } = {}) {
-  const r = spawnSync('git', ['-C', cwd, ...args], {
+  const cutTree = Boolean(timeout) && process.platform === 'win32';
+  const [bin, argv] = cutTree ? [process.execPath, ['-e', CUT_TREE, String(Math.ceil(timeout)), '-C', cwd, ...args]] : ['git', ['-C', cwd, ...args]];
+  const r = spawnSync(bin, argv, {
     windowsHide: true,
-    input, timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
+    // con el corte del árbol, el tope de acá es sólo por si el node chico no termina
+    input, timeout: cutTree ? timeout + 20000 : timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
     // mensajes de git en inglés siempre: la clasificación de fallas (no-network / no-origin / missing-commit) los lee
     env: idiomaFijo(sinGitDelPadre({ GIT_TERMINAL_PROMPT: '0' })),
   });
-  const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT');
+  const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT') || (cutTree && r.status === CUT_EXIT);
   const stderr = Buffer.isBuffer(r.stderr) ? r.stderr.toString('utf8') : (r.stderr || '');
   return { status: r.status, stdout: r.stdout, stderr: r.error && !timedOut ? `${r.error.message} ${stderr}` : stderr, timedOut };
+}
+/**
+ * Borra una carpeta temporal del paso. Reintenta unos 3 s lo que Windows da por ocupado (un proceso recién cortado tarda
+ * en soltarla). Si no puede, lo dice en un renglón, y lo que sigue —soltar el cerrojo— se hace igual.
+ */
+function dropTmp(dir) {
+  let why = '';
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 60 }); } catch (e) { why = e.code || e.message; }
+  if (why || fs.existsSync(dir)) say(`⚠ ${TAG}: no pude borrar la carpeta temporal ${dir} (${why || 'sigue ahí'}) — no molesta a nada; podés borrarla a mano`);
 }
 /** Qué árboles están en el clon (una sola llamada para todos). */
 function presentTrees(repo, trees) {
@@ -606,7 +634,7 @@ function run({ repo, manifestPath, statePath, check = false, env = process.env }
     proprietaryNotice(manifest, env, daily);
     if (!check && JSON.stringify(state) !== before) saveState(statePath, state);
   } finally {
-    for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of tmpDirs) dropTmp(d);
     if (!check) fs.rmSync(lockDir, { recursive: true, force: true });
   }
 }

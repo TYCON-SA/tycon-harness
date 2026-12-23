@@ -366,6 +366,8 @@ if suite_part 1 && runs T54; then
   printf '#!/bin/sh\nexit 1\n' > "$H2/bin/sqlite3"; chmod +x "$H2/bin/sqlite3"
   env -i PATH="$H2/bin:/usr/bin:/bin" HOME="$H2" TYCON_HARNESS_CLAUDE=off TYCON_SQLITE_AUTO_INSTALL=0 bash "$ROOT/scripts/setup/ensure-sqlite3.sh" >/dev/null 2>&1
   [ -f "$H2/.tycon/state/sqlite3-install-last-try" ] && [ -z "$(claude_listing "$H2")" ] && ok "el sello de sqlite3 quedó en ~/.tycon/state" || bad "el sello de sqlite3: $(find "$H2" -name 'sqlite3-install-last-try' 2>/dev/null | tr '\n' ' ')"
+  # el chequeo de engram pide python3 y sin él calla; con el PATH recortado, el bash de Git de Windows no lo tiene
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v python3)" > "$H2/bin/python3"; chmod +x "$H2/bin/python3"
   # engram con una versión nueva afuera: el sello del aviso, también en el estado
   printf '#!/bin/sh\necho "engram 1.20.0"\necho "Update available: 1.20.0 -> 9.9.9" >&2\n' > "$H2/bin/engram"; chmod +x "$H2/bin/engram"
   env -i PATH="$H2/bin:/usr/bin:/bin" HOME="$H2" TYCON_HARNESS_CLAUDE=off TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ROOT/scripts/setup/check-engram-version.sh" >/dev/null 2>&1
@@ -374,6 +376,7 @@ if suite_part 1 && runs T54; then
   # casa propia (con Claude Code): el chequeo nunca desinstala el cask viejo, dice que es el cask y da el comando del
   # guion que lo actualiza, para que lo corra la persona
   H3="$(off_home t54c)"; mkdir -p "$H3/bin" "$H3/.claude"; echo migracion > "$H3/.claude/.tycon-engram-upgrade-failed"
+  cp "$H2/bin/python3" "$H3/bin/python3"
   printf '#!/bin/sh\necho "engram 1.0.0"\n' > "$H3/bin/engram"; chmod +x "$H3/bin/engram"
   printf '#!/bin/sh\necho "brew $*" >> "$HOME/brew-calls.txt"\ncase "$*" in "list --formula engram") exit 1 ;; "list --cask engram") exit 0 ;; *) exit 0 ;; esac\n' > "$H3/bin/brew"; chmod +x "$H3/bin/brew"
   env -i PATH="$H3/bin:/usr/bin:/bin" HOME="$H3" bash "$ROOT/scripts/setup/check-engram-version.sh" > "$H3/out.txt" 2>&1
