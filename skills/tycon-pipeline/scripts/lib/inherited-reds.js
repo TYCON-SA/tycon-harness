@@ -67,6 +67,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
+const { runGit } = require('./path-resolver.js');
 
 const SNAPSHOT = path.join('scripts', 'controls-bench', 'ultimo-suites.json');
 const JUDGE = path.join('scripts', 'ci', 'pr-verdict.js');
@@ -130,9 +131,9 @@ function casosDelPorton(fallas) {
 function porLaFoto(tree, rojos, fallas = []) {
   const judge = path.join(tree, JUDGE);
   const snapshot = path.join(tree, SNAPSHOT);
-  const tocada = spawnSync('git', ['-C', tree, 'status', '--porcelain', '--', SNAPSHOT], { windowsHide: true, encoding: 'utf8' });
-  if (tocada.status !== 0) return { ok: false, line: 'no pude ver si la foto nocturna tiene cambios en el árbol: no se perdona nada' };
-  if (tocada.stdout.trim()) return { ok: false, line: 'la foto nocturna tiene cambios sin commitear en el árbol: no se perdona nada' };
+  const tocada = runGit(tree, ['status', '--porcelain', '--', SNAPSHOT]);
+  if (!tocada.ok) return { ok: false, line: 'no pude ver si la foto nocturna tiene cambios en el árbol: no se perdona nada' };
+  if (tocada.out) return { ok: false, line: 'la foto nocturna tiene cambios sin commitear en el árbol: no se perdona nada' };
   let snap;
   try { snap = JSON.parse(fs.readFileSync(snapshot, 'utf8')); } catch (e) {
     return { ok: false, line: `la foto nocturna no se deja leer (${e.message}): no se perdona nada` };
@@ -184,7 +185,7 @@ function casosNuevos(ahora, enLaBase) {
 }
 
 /** Una sola línea de la salida de un comando, para el motivo. */
-const ultimaLinea = (r) => String((r && (r.stderr || r.stdout)) || '').trim().split('\n').pop().slice(0, 200);
+const ultimaLinea = (r) => (r.err || r.out).split('\n').pop().slice(0, 200);
 
 /**
  * Corre las fallas sobre la base. Devuelve `{ base, suites, heredadas }`: `suites` con el veredicto de cada una
@@ -200,19 +201,20 @@ function medirEnLaBase(tree, fallas, ausentes, { max, timeout, assembled, privat
     for (const a of ausentes) suites.push({ ruta: String(a), raiz: null, verdict: 'no-medido', motivo: 'no medido: la suite no existe en el cambio' });
     return { base, suites, heredadas };
   };
-  const g = (...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', tree, ...a], { windowsHide: true, encoding: 'utf8' });
+  // diez minutos de tope: arma un árbol entero
+  const g = (...a) => runGit(tree, ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { timeout: 10 * 60 * 1000 });
   if (assembled && !(privateRoot && publicRoot)) { todas('no medido: el árbol armado del privado mezcla dos repos y no sé de qué repos'); return fin(null); }
   if (!fallas.length) return fin(null);
   if (assembled) return medirEnLosDosMain(fallas, ausentes, { max, timeout, privateRoot, publicRoot, suites, heredadas, todas, fin, coverage });
   if (g('rev-parse', '--is-inside-work-tree').status !== 0) { todas('no medido: el árbol no es un repo de git'); return fin(null); }
   if (g('rev-parse', '--verify', '--quiet', 'origin/main^{commit}').status !== 0) { todas('no medido: no hay origin/main contra qué medir'); return fin(null); }
   // con una mezcla de main sin cerrar, la base de la mezcla: un rojo que trajo main es heredado aunque HEAD no lo tenga
-  const mb = mergeBaseWithOpenMerge('origin/main', (a) => { const r = g(...a); return { ok: r.status === 0, out: String(r.stdout || '').trim(), err: ultimaLinea(r) || `git salió ${r.status}` }; });
+  const mb = mergeBaseWithOpenMerge('origin/main', (a) => { const r = g(...a); return { ok: r.ok, out: r.out, err: ultimaLinea(r) || `git salió ${r.status}` }; });
   const base = mb.sha || '';
   if (!base) { todas(`no medido: no pude calcular la base (${mb.error})`); return fin(null); }
-  const head = g('rev-parse', 'HEAD').stdout.trim();
+  const head = g('rev-parse', 'HEAD').out;
   const sucio = g('status', '--porcelain');
-  if (head === base && sucio.status === 0 && !sucio.stdout.trim()) { todas('no medido: el árbol es la base, sin cambios'); return fin(base); }
+  if (head === base && sucio.ok && !sucio.out) { todas('no medido: el árbol es la base, sin cambios'); return fin(base); }
 
   const medibles = losMedibles(fallas, max, suites);
   if (!medibles) return fin(base);
@@ -227,7 +229,7 @@ function medirEnLaBase(tree, fallas, ausentes, { max, timeout, assembled, privat
     }
     armado = true;
     // el árbol que se mide puede ser una subcarpeta del repo (el portón acotado a un proyecto): en la base, la misma
-    const prefijo = g('rev-parse', '--show-prefix').stdout.trim();
+    const prefijo = g('rev-parse', '--show-prefix').out;
     const raizBase = prefijo ? path.join(arbolBase, prefijo) : arbolBase;
     correrEnLaBase(medibles, { raizBase, raizRama: ramaSola ? tree : null, dir, timeout, extra: [], suites, heredadas, coverage });
     return fin(base);

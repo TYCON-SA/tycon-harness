@@ -20,18 +20,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
-const R = require('./path-resolver.js');
+const R =require('./path-resolver.js');
 const { nativeRecord } = require('./path-resolver.js');
 
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const entornoDeGit = () => require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 
-// sin las variables de git del proceso padre (un hook las exporta y ganan sobre `-C`), y con el idioma fijo
+// sin las variables de git del proceso padre (un hook las exporta y ganan sobre `-C`), y con el idioma fijo. Diez minutos
+// de tope: algunas escriben un árbol entero
 function git(args, env) {
   const e = entornoDeGit();
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', env: e.idiomaFijo(e.sinGitDelPadre(process.env), env || {}), maxBuffer: 256 * 1024 * 1024 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim() };
+  const { ok, out, raw, err } = e.runGit(null, args, { env: e.idiomaFijo(e.sinGitDelPadre(process.env), env || {}), timeout: 10 * 60 * 1000 });
+  return { ok, out, crudo: raw, err };
 }
 const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || 'sin detalle';
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -168,10 +168,7 @@ function puntoComunConMain(repo) {
  */
 function baseDelPase(repo) {
   const e = entornoDeGit();
-  const correr = (args, timeout) => {
-    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, env: e.idiomaFijo(e.sinGitDelPadre(process.env), {}) });
-    return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: String((r.error && r.error.message) || r.stderr || '').trim() };
-  };
+  const correr = (args, timeout) => e.runGit(repo, args, { timeout, env: e.idiomaFijo(e.sinGitDelPadre(process.env), {}) });
   const traer = correr(['fetch', '-q', 'origin'], 120000);
   if (!traer.ok) return { base: null, sin_base: `no se pudo traer origin (${unaLinea(traer.err)})` };
   const cabeza = correr(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], 15000);
@@ -1189,17 +1186,14 @@ function fusionLimpia(repo, rel, { revisado, antes, main, ahora }) {
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fusion-limpia-'));
     const archivo = (nombre, obj) => {
-      const c = spawnSync('git', ['-C', repo, 'cat-file', 'blob', obj], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
-      if (c.error || c.status !== 0) throw new Error(`no pude leer ${obj.slice(0, 12)}`);
       const f = path.join(tmp, nombre);
-      fs.writeFileSync(f, c.stdout);
+      fs.writeFileSync(f, e.gitOrThrow(repo, ['cat-file', 'blob', obj], { env, binary: true }));
       return f;
     };
-    const m = spawnSync('git', ['merge-file', '-p', '-q', archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)],
-      { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
-    if (m.error || m.status !== 0) return false;
-    // con tope y la entrada por un archivo (runGit): cortado, no es una fusión limpia
-    const h = e.runGit(repo, ['hash-object', '--stdin'], { env, input: m.stdout });
+    // cortado por el tope, no es una fusión limpia
+    const m = e.runGit(null, ['merge-file', '-p', '-q', archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)], { env, binary: true });
+    if (!m.ok) return false;
+    const h = e.runGit(repo, ['hash-object', '--stdin'], { env, input: m.raw });
     return h.ok && h.out === b.obj;
   } catch (_) {
     return false;
@@ -1231,17 +1225,13 @@ function choqueResuelto(repo, rel, { revisado, antes, main, ahora }) {
   let tmp = null;
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'choque-resuelto-'));
-    const leerObj = (obj) => {
-      const c = spawnSync('git', ['-C', repo, 'cat-file', 'blob', obj], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
-      if (c.error || c.status !== 0) throw new Error(`no pude leer ${obj.slice(0, 12)}`);
-      return c.stdout;
-    };
+    const leerObj = (obj) => e.gitOrThrow(repo, ['cat-file', 'blob', obj], { env, binary: true });
     const archivo = (nombre, obj) => { const f = path.join(tmp, nombre); fs.writeFileSync(f, leerObj(obj)); return f; };
-    const m = spawnSync('git', ['merge-file', '-p', '-q', `--marker-size=${MARCA_DEL_CHOQUE}`,
-      archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+    const m = e.runGit(null, ['merge-file', '-p', '-q', `--marker-size=${MARCA_DEL_CHOQUE}`,
+      archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)], { env, binary: true });
     // 0: sin choques (fusionLimpia); negativo o una señal: error
     if (m.error || m.status === null || m.status <= 0 || m.status > 127) return null;
-    const texto = m.stdout.toString('latin1');
+    const texto = m.raw.toString('latin1');
     const ahoraTxt = leerObj(b.obj).toString('latin1');
     if (texto.includes('\0') || ahoraTxt.includes('\0')) return null;
     // los tramos fijos (lo que la mezcla dejó fuera de los choques) y, entre cada dos, un choque
@@ -1432,14 +1422,14 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
 function contenidoDelSello(repo, tree, rel, { timeout } = {}) {
   const e = entornoDeGit();
   const opts = { env: e.idiomaFijo(e.sinGitDelPadre(process.env), {}), maxBuffer: 8 * 1024 * 1024, ...(timeout ? { timeout } : {}) };
-  const ls = spawnSync('git', ['-C', repo, 'ls-tree', '-z', tree, '--', rel], { ...opts, windowsHide: true, encoding: 'utf8' });
-  if (ls.error || ls.status !== 0) return { error: `no pude leer ${rel} en el sello: ${unaLinea((ls.error && ls.error.message) || ls.stderr)}` };
-  const m = /^(\d{6}) blob ([0-9a-f]{40,64})\t/.exec(String(ls.stdout || ''));
+  const ls = e.runGit(repo, ['ls-tree', '-z', tree, '--', rel], opts);
+  if (!ls.ok) return { error: `no pude leer ${rel} en el sello: ${unaLinea(ls.err)}` };
+  const m = /^(\d{6}) blob ([0-9a-f]{40,64})\t/.exec(ls.raw);
   if (!m) return { error: `${rel} no está en el sello como archivo` };
   if (m[1] !== '100644' && m[1] !== '100755') return { error: `${rel} no es un archivo común en el sello (${m[1]})` };
-  const cat = spawnSync('git', ['-C', repo, 'cat-file', 'blob', m[2]], { ...opts, windowsHide: true });
-  if (cat.error || cat.status !== 0 || !Buffer.isBuffer(cat.stdout)) return { error: `no pude leer ${rel} en el sello: ${unaLinea((cat.error && cat.error.message) || String(cat.stderr || ''))}` };
-  return { modo: m[1], buf: cat.stdout };
+  const cat = e.runGit(repo, ['cat-file', 'blob', m[2]], { ...opts, binary: true });
+  if (!cat.ok) return { error: `no pude leer ${rel} en el sello: ${unaLinea(cat.err)}` };
+  return { modo: m[1], buf: cat.raw };
 }
 
 /**

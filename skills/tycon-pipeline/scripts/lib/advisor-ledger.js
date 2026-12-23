@@ -37,7 +37,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // la carpeta del estado, de una sola pieza
-const { execFileSync } = require('child_process');
+const { gitOut } = require('./path-resolver.js');
 
 // Resolución PEREZOSA (mismo motivo que en repo-attrib.js): con las rutas congeladas al cargar el
 // módulo, un test no puede aislarse del estado real — o lo ensucia, o se salta sus aserciones sin
@@ -180,11 +180,7 @@ function readSummaries(archivo) {
 const ORIGEN = new Map();
 function origenDe(dir) {
   if (ORIGEN.has(dir)) return ORIGEN.get(dir);
-  let url = null;
-  try {
-    url = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch (_e) { url = null; }
+  const url = gitOut(dir, ['remote', 'get-url', 'origin']);
   // Misma identidad escrita de varias formas: mayúsculas, `.git` al final, credenciales en la URL.
   const norm = url
     ? url.toLowerCase().replace(/\.git$/, '').replace(/\/+$/, '').replace(/^(https?:\/\/)[^@/]*@/, '$1')

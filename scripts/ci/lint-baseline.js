@@ -46,6 +46,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { createRequire } = require('module');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const SCOPE_DIRS = ['scripts/', 'skills/tycon-pipeline/scripts/', 'build/', 'integrations/'];
 const INSTALL_TIMEOUT_MS = 120000;
@@ -261,12 +262,13 @@ function writeBaseline(root, counts) {
 }
 
 function git(root, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-  if (r.status !== 0) {
-    if (allowFail) return null;
-    throw new NotMeasured(`git ${args[0]} falló: ${String(r.stderr).trim().split('\n')[0]}`);
+  const r = runGit(root, ['-c', 'core.quotepath=false', ...args]);
+  if (!r.ok) {
+    // cortado por el tope no es «no está»: callado, el control seguiría sin lo que iba a comparar
+    if (allowFail && !r.timedOut) return null;
+    throw new NotMeasured(`git ${args[0]} falló: ${r.err.split('\n')[0]}`);
   }
-  return r.stdout;
+  return r.raw;
 }
 
 function increasesBetween(oldFiles, newFiles) {

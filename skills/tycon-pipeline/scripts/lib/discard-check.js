@@ -30,7 +30,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const UNTRACKED_FLAGS = new Set(['-u', '--include-untracked', '-a', '--all']);
 const HARD = /^--ha(r(d)?)?$/;
@@ -41,9 +40,9 @@ const unreadable = (w) => /[$`]/.test(String(w));
 
 function git(dir, args) {
   // con el idioma fijo: `notARepo` lee la frase de git, que en otro idioma cambia
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 15000, env });
-  return { status: r.status, out: String(r.stdout || ''), err: String(r.stderr || '') };
+  const { idiomaFijo, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  // 1 MB a propósito: con más salida el freno dice que no pudo mirar, en vez de contar
+  return runGit(dir, args, { timeout: 15000, maxBuffer: 1024 * 1024, env: idiomaFijo() });
 }
 const notARepo = (r) => r.status === 128 && /not a git repository/i.test(r.err);
 
@@ -53,7 +52,7 @@ function pending(dir, withUntracked) {
   const r = git(dir, ['status', '--porcelain', `--untracked-files=${withUntracked ? 'all' : 'no'}`]);
   if (notARepo(r)) return null;
   if (r.status !== 0) throw new Error(`git status no contestó en ${dir} (${r.err.trim().split('\n')[0] || `salida ${r.status}`})`);
-  return r.out.split('\n').filter(Boolean);
+  return r.raw.split('\n').filter(Boolean);
 }
 
 function stashCount(dir) {

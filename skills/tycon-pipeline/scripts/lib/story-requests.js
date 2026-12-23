@@ -8,9 +8,9 @@
  * Es un archivo editable. Por eso lo lee sólo la regla de la entrada (lib/evidence-vs-commit.js), donde únicamente puede
  * decir «esta fusión es propia» y vencer de más: las reglas que aflojan el control no lo miran.
  */
-const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { gitOrThrow } = require('./path-resolver.js');
 
 const SUFIJO = '-pedidos.jsonl';
 
@@ -20,7 +20,7 @@ const claveDePedido = (repo, pedido) => `${repo}#${pedido}`;
 /** El nombre del repo: el de su checkout principal, también desde un worktree. El mismo que usa el ancla de un humo. */
 function nombreDelRepo(carpeta) {
   try {
-    const comun = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: carpeta, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    const comun = gitOrThrow(carpeta, ['rev-parse', '--git-common-dir']).trim();
     const dir = path.resolve(carpeta, comun);
     return path.basename(path.basename(dir) === '.git' ? path.dirname(dir) : dir);
   } catch (_) {
