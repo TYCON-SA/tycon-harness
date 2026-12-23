@@ -523,7 +523,10 @@ the run, not that the number is an honest measurement. `duration_ms` is taken by
   no style; `pascal` asks for `PascalCase_Descriptivo` (e.g. `PostPedidos_NoApiKey_Returns401`); `snake` asks for
   `snake_case` (e.g. `test_post_pedidos_sin_clave_da_401`)
 - **`AC` column (MANDATORY)**: list of AC numbers the test covers (e.g. `1` or `1,3`). Every AC must appear in at least one row (GOLD rule #2, checked mechanically by ACCOV-C5)
-- **`Nivel` column (MANDATORY)**: `unit` | `integration` | `e2e`
+- **`Nivel` column (MANDATORY)**: `unit` | `integration` | `e2e` | `smoke`. A live test that runs its own script with
+  `smoke-run.sh` takes `smoke`; `e2e` is for the browser test that the gate runs. With `e2e`, the tester's guide may
+  say that script did not run, even if its smoke run is green.
+  Example: `| T9 | \`Pedidos_FlujoEnVivo\` | 4 | smoke | \`tests/smoke/pedidos.spec.sh <url>\` | 200 y el pedido creado |`
 - **`Archivos` column (OPTIONAL)**: the declared files (`files_to_modify` / `files_to_create`, written the same way) that
   the test exercises, separated by commas. It keeps a small change from forcing you to repeat all the smoke runs: when
   a code file changes, the matrix expires only the evidence of the criteria whose tests exercise it, and that of

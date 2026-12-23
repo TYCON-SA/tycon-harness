@@ -95,9 +95,10 @@ const RUNTIME_NIVEL_RE = /e2e|smoke|runtime|playwright/i;
 const STAGING_NIVEL_RE = /^\s*staging\b/i;
 // ¿La fila en vivo dice que se corre con un humo? Por su nivel, por la marca `[smoke]` o por nombrar `smoke-run`. Una que
 // nombra un portón de navegador (su archivo de prueba, `e2e-gate` o el nivel Playwright) se corre con él: un humo no la da
-// por corrida. La palabra Playwright en el escenario no alcanza: un humo también puede abrir un navegador.
+// por corrida. La palabra Playwright en el escenario no alcanza: un humo también puede abrir un navegador. Un `.spec.sh` es
+// un guion de consola, no una prueba de navegador.
 const declaraHumo = (r) => (/^[`*_\s]*smoke\b/i.test(r.nivel || '') || /\[smoke\]|\bsmoke-run\b/i.test(r.raw))
-  && !/playwright/i.test(r.nivel || '') && !/\.(spec|cy)\b|\be2e-gate\b/i.test(r.raw);
+  && !/playwright/i.test(r.nivel || '') && !/\.(spec(?!\.sh\b)|cy)\b|\be2e-gate\b/i.test(r.raw);
 // El código es el de lib/code-files.js (con lo que sume la organización); la matriz suma `.sql` (migraciones).
 const codeFilesLib = require('./lib/code-files.js');
 function isCodeFile(f, { extra } = {}) {
