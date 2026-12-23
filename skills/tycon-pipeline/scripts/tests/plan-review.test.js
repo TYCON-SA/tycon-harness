@@ -2065,8 +2065,9 @@ test('GatesLog_Ilegible_AvisaYNoEsVacio (T8) @story-8.281 @ac-13 @ac-14 @ac-15 @
     assert.ok(org.reviewConfigProblems.some((p) => GATES_ILEGIBLE.test(p.message)), `${como}: ${JSON.stringify(org.reviewConfigProblems)}`);
     volver();
   }
-  // sin el archivo: vacío y sin aviso, como hoy
+  // sin los registros: vacío y sin aviso, como hoy. Borrar gates.log solo ya no saca la respuesta, que vive en el común
   fs.rmSync(path.join(lab.estado, 'gates.log'));
+  for (const f of ['signatures.jsonl', 'signatures-converted.json']) fs.rmSync(path.join(lab.estado, f), { force: true });
   const vacio = [];
   assert.deepStrictEqual(consultas(vacio), { abiertas: [], respuesta: null, seguir: false });
   assert.deepStrictEqual(vacio, []);

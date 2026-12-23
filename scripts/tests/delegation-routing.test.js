@@ -151,7 +151,8 @@ const pedido = (L, sid, cmd, { cwd, modo, id, arbol = DE_FONDO, delegacion = del
 const renglones = (casa) => { try { return JSON.parse(fs.readFileSync(sl.archivo(casa), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 const desviados = (casa) => renglones(casa).filter((f) => f.delegable);
 const gates = (L) => fs.readFileSync(path.join(L.estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-const firmasComunes = (L) => { try { return fs.readFileSync(logPath(L.casa), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+// las firmas del registro común, sin los sucesos (la designación y las respuestas también viven ahí)
+const firmasComunes = (L) => { try { return fs.readFileSync(logPath(L.casa), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.event == null); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 // el plan de una historia de rutina: una firma de rutina que el perfil delega y que se desvía a la coordinadora
 const PLAN = (extra = '') => `node ${MARKER} complete-step approve-plan --approved revisado${extra}`;
 const EXTRA = (extra = '') => `node ${PIPELINE} smart-reloop --iter 3 --extra-round${extra}`;
