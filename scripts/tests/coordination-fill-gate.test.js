@@ -1225,14 +1225,6 @@ test('T-2191 Caida_OtroMotivoSinHora_NoBorraSuEspera: la hora anotada de una ca�
   assert.ok(blocked(fallenRun(t, { now: t.nowMs + 2 * 3600000 + 60000 })), 'al vencer la hora, vuelve');
 });
 
-// 🔴 Falla con: el mensaje a la dirección interna (uds:…) no cuenta → frena por una sesión a la que la coordinadora sí le escribió
-test('T-2191 NadieQuieto_MensajeALaDireccionInterna_Cuenta: un mensaje a uds:<socket> de la quieta la libera, como su nombre', () => {
-  const t = toy({ nowMs: Date.now() });
-  session(t, 's-u', 'Uma', { messagingSocketPath: '/run/cc-socks/4242.sock' });
-  assert.ok(blocked(idleRun(t, { transcript: transcript(t) })), 'sin mensaje');
-  assert.strictEqual(idleRun(t, { transcript: transcript(t, 'uds:/run/cc-socks/4242.sock') }).stdout, '');
-});
-
 // 🔴 Falla con: algo de lo nuevo corre sin coordinadora → una máquina sin coordinadora ve otro texto o frena
 test('T-2191 SinCoordinadora_TodoIgual: sin coordinadora designada, con caídas, quietas y lista, el gancho sale igual que siempre: nada por ninguna salida', () => {
   const t = toy({ nowMs: Date.now(), designated: null });

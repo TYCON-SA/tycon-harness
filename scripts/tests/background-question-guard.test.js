@@ -362,13 +362,13 @@ test('T10 FirmaEnLanzada_TextoALaCoordinadora @story-8.211 @ac-12', (t) => {
   }
   // la cadena entera: la sesión lanzada, con la coordinadora viva, da la coordinadora; otra, nada
   const toy = maquina(t);
-  assert.deepStrictEqual(G.coordinadoraDeLaSesion({ home: toy.casa, sid: LANZADA, arnes: toy.arnes }), { name: 'Coordinadora', sid: COORD, duda: false });
+  assert.deepStrictEqual(G.coordinadoraDeLaLanzada({ home: toy.casa, sid: LANZADA, arnes: toy.arnes }), { name: 'Coordinadora', sid: COORD, duda: false });
   sesion(toy, 'ses-otra', { nombre: 'Otra', kind: 'bg', startedAt: AT + 7000 });
-  assert.strictEqual(G.coordinadoraDeLaSesion({ home: toy.casa, sid: 'ses-otra', arnes: toy.arnes }), null);
-  assert.strictEqual(G.coordinadoraDeLaSesion({ home: toy.casa, sid: COORD, arnes: toy.arnes }), null);
+  assert.strictEqual(G.coordinadoraDeLaLanzada({ home: toy.casa, sid: 'ses-otra', arnes: toy.arnes }), null);
+  assert.strictEqual(G.coordinadoraDeLaLanzada({ home: toy.casa, sid: COORD, arnes: toy.arnes }), null);
   // sin approvals.relay_session en el perfil no hay coordinadora confirmada: la lanzada pregunta como siempre
   fs.writeFileSync(path.join(toy.arnes, 'team-profile.json'), JSON.stringify({ approvals: {} }));
-  assert.strictEqual(G.coordinadoraDeLaSesion({ home: toy.casa, sid: LANZADA, arnes: toy.arnes }), null, 'sin la clave del perfil');
+  assert.strictEqual(G.coordinadoraDeLaLanzada({ home: toy.casa, sid: LANZADA, arnes: toy.arnes }), null, 'sin la clave del perfil');
   fs.writeFileSync(path.join(toy.arnes, 'team-profile.json'), JSON.stringify(PERFIL));
   const lanzada = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, coord);
   assert.match(lanzada.texto, /SendMessage/);

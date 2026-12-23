@@ -223,6 +223,33 @@ function textoDeLaNegativa({ nombre, sid, firma = null, soloClick = false, duda 
 }
 
 /**
+ * A quién va una pregunta de la sesión `sid`: `{ name, sid, duda }` de la coordinadora si la pregunta no le llega a la
+ * persona, o null si pregunta como siempre. No le llega si la sesión la abrió `open`, o si es de fondo y no se pudo leer
+ * el registro de las lanzadas (`duda`), con una coordinadora confirmada y viva que no es ella. Lo que no se pudo leer
+ * queda en hook-errors.log; sin poder saber si es de fondo, pregunta. La usan este freno y el de firmas (owner-window.js).
+ */
+function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
+  try {
+    const sl = require('../lib/signature-list.js');
+    const s = sl.sesiones(home);
+    // la misma confirmación que la lista de firmas, con el perfil del árbol `arnes` (en las pruebas, uno de juguete)
+    const confirmada = require('../lib/owner-approvals.js').coordinadoraConfirmada(home, { env, arnes });
+    const coord = confirmada && sl.vive(s, confirmada) === true ? confirmada : null;
+    if (!coord || coord === sid) return null;
+    const lanzada = require('../tools/coordination.js').launchedBy({ home, sid });
+    if (lanzada.problem) {
+      logError(home, `no pude saber si ${sid} la abrió la coordinadora (${lanzada.problem}): ${lanzada.background ? 'es de fondo, la frené' : 'la dejé preguntar'}`);
+      if (!lanzada.background) return null;
+    } else if (!lanzada.launched) return null;
+    const c = s.mapa.get(coord);
+    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: !!lanzada.problem };
+  } catch (e) {
+    logError(home, `${(e && e.message) || e}: dejé preguntar a ${sid}`);
+    return null;
+  }
+}
+
+/**
  * A quién va una pregunta de la sesión `sid`: `{ name, sid, duda }` de la coordinadora confirmada y viva, o null si la
  * sesión pregunta y firma en su propia pestaña. Criterio del dueño (T-807): la sesión que abrió él (VS Code, la terminal o
  * un trabajo de fondo suyo) pregunta en su pestaña; va a la coordinadora sólo con la marca de ausente puesta, y ella le
@@ -575,9 +602,7 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   return { decision: 'deny', reason: `${base}${aviso}` };
 }
 
-// `destinosDe` y `sesionesVivas` también los usa el freno del cierre de la coordinadora: un mensaje a la dirección interna
-// de una sesión cuenta como mensaje a ella (coordination.js `idleCheck`)
-module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, destinosDe, sesionesVivas, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaSesion, esDeFondo };
+module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo };
 
 if (require.main === module) {
   if (process.env.TYCON_BG_QUESTION_GUARD === '0') process.exit(0);

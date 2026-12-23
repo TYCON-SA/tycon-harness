@@ -166,6 +166,7 @@ const MEASURES = {
   'Una sesión que espera una firma recibe lo liviano': 'aviso',
   'Ordenar los trabajos que tocan el mismo archivo': 'aviso',
   'Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno': 'freno',
+  'Una sesión que abrió la coordinación y cerró Claude Code se decide': 'freno',
   'Un rojo no se deja': 'nadie',
   'No aflojar una revisión, no hacer papeleo': 'nadie',
   'Comprobar un mensaje para el equipo': 'nadie',
