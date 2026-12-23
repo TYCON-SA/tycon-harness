@@ -30,6 +30,8 @@ const STYLES = ['executive', 'detailed', 'neutral'];
 const LANGS = ['es', 'en'];
 const HAS_PWSH = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['pwsh'], { encoding: 'utf8' }).status === 0;
 
+/** El control y la función única de git que carga, copiados a un repo de juguete. */
+const copyCheck = (repo) => { for (const f of [CHECK, path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')]) fs.cpSync(f, path.join(repo, path.relative(ROOT, f))); };
 const read = (f) => fs.readFileSync(f, 'utf8');
 const startOf = (name) => `<!-- TYCON_BLOCK:${name} START`;
 const endOf = (name) => `<!-- TYCON_BLOCK:${name} END -->`;
@@ -234,8 +236,7 @@ test('T10 BlockTitles_NoDatesNoHistory_GuardBlocks @story-2.31 @ac-9 —ningún 
   for (const title of ['# REGLA X (2026-07-25)', '# REGLA X — podada', '# REGLA Y (cableado el martes)']) {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cmb-title-'));
     fs.mkdirSync(path.join(repo, 'claude-md-blocks'), { recursive: true });
-    fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
-    fs.copyFileSync(CHECK, path.join(repo, 'scripts', 'ci', 'check-claude-md-blocks.js'));
+    copyCheck(repo);
     fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'budget.json'), JSON.stringify({ default: 2000, total: 9000, blocks: {} }));
     fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'x.md'), `# ===\n${title}\n# ===\n\ncuerpo\n`);
     const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'ci', 'check-claude-md-blocks.js'), '--repo', repo], { encoding: 'utf8' });
@@ -321,8 +322,7 @@ test('A3 Check_HistorySignalsInVariants_TitlesOnlyInShippedBlocks @story-2.31 @a
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cmb-var-'));
   fs.mkdirSync(path.join(repo, 'claude-md-blocks', 'response-style'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'claude-md-blocks', 'names'), { recursive: true });
-  fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
-  fs.copyFileSync(CHECK, path.join(repo, 'scripts', 'ci', 'check-claude-md-blocks.js'));
+  copyCheck(repo);
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'budget.json'), JSON.stringify({ default: 9000, total: 99000, blocks: {} }));
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'response-style', 'neutral.es.md'), '# ===\n# REGLA\n# ===\n\ncuerpo\n');
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'names', 'README.md'), '# ===\n# Notas (2026-07-25)\n# ===\n');
@@ -394,8 +394,7 @@ test('A8 Check_VariantsWeightBothSides_LooseFolderIgnored @story-2.31 @ac-20 (vu
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cmb-peso-'));
   fs.mkdirSync(path.join(repo, 'claude-md-blocks', 'estilo'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'claude-md-blocks', 'suelta'), { recursive: true });
-  fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
-  fs.copyFileSync(CHECK, path.join(repo, 'scripts', 'ci', 'check-claude-md-blocks.js'));
+  copyCheck(repo);
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'budget.json'), JSON.stringify({ default: 3000, total: 9000, total_codex: 9000, blocks: {} }));
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'estilo.md'), '<!-- variants: response -->\n');
   fs.writeFileSync(path.join(repo, 'claude-md-blocks', 'estilo', 'neutral.es.md'), 'x'.repeat(1000));
