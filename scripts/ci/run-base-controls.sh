@@ -1128,7 +1128,9 @@ function analyze() {
   const entries = anclar(root, signedRev, porForma.length ? porForma : changed);
   // con la mezcla, la firma ancla lo del pedido y se mide lo mezclado: si en una regla difieren (main la cambió o la
   // renombró también), lo firmado no sería lo medido, y la constancia serviría después para otra cosa. Ahí no se firma
-  const desparejos = mezclado ? changed.filter((p) => blobOf(root, signedRev, p) !== blobOf(root, tip, p)) : [];
+  // CODEOWNERS no se escribe a mano: lo da el inventario. Si en la mezcla cuadra con el inventario de la mezcla, que
+  // difiera del pedido no es un desparejo (lo firmado es el inventario, y ése sí se compara)
+  const desparejos = mezclado ? changed.filter((p) => blobOf(root, signedRev, p) !== blobOf(root, tip, p) && !(p === CODEOWNERS_FILE && codeownersCuadra(root, tip))) : [];
   const files = approvalFiles(inv);
   const target = approvalsTarget(changed, files, opt('--approvals-out'), files[0] || '.tycon/control-changes.jsonl');
   // el pedido que declara un cambio de control lo firma el dueño entero (T-575), si el inventario de la base trae la regla
@@ -1345,20 +1347,29 @@ const CODEOWNERS_HEAD = [
   '# scripts/lib/sensitive-paths.json: no se edita a mano.',
   '',
 ];
-function codeownersText(root, rev, inv) {
+function codeownersText(root, rev, inv, fallar = notRun) {
   const owners = Array.isArray(inv.code_owners) ? inv.code_owners.filter((o) => typeof o === 'string' && /^@[\w.-]+(\/[\w.-]+)?$/.test(o)) : [];
-  if (!owners.length || owners.length !== (inv.code_owners || []).length) notRun('«code_owners» del inventario va con una lista de dueños, como ["@usuario"] o ["@org/equipo"]');
+  if (!owners.length || owners.length !== (inv.code_owners || []).length) fallar('«code_owners» del inventario va con una lista de dueños, como ["@usuario"] o ["@org/equipo"]');
   const r = resolveInventory(root, rev, inv);
   const rutas = new Set([...r.rules, ...r.workflows.map((w) => w.path), ...approvalFiles(inv), '.github/CODEOWNERS']);
   const sens = show(root, rev, SENSITIVE_LIST);
   if (sens !== null) {
     let j;
-    try { j = JSON.parse(sens); } catch (e) { notRun(`${SENSITIVE_LIST} no es JSON válido (${e.message})`); }
+    try { j = JSON.parse(sens); } catch (e) { fallar(`${SENSITIVE_LIST} no es JSON válido (${e.message})`); }
     for (const g of (j && j.sensitive) || []) for (const p of (g && g.paths) || []) if (typeof p === 'string') rutas.add(p);
   }
   const raras = [...rutas].filter((p) => /[\s#\\!\[\]]/.test(p));
-  if (raras.length) notRun(`estas rutas no se pueden escribir en un CODEOWNERS: ${raras.map(safe).join(', ')}`);
+  if (raras.length) fallar(`estas rutas no se pueden escribir en un CODEOWNERS: ${raras.map(safe).join(', ')}`);
   return [...CODEOWNERS_HEAD, ...[...rutas].sort().map((p) => `/${p} ${owners.join(' ')}`)].join('\n') + '\n';
+}
+const CODEOWNERS_FILE = '.github/CODEOWNERS';
+// ¿el CODEOWNERS de <rev> es el que da su inventario? Lo que no se puede medir cuenta como que no
+function codeownersCuadra(root, rev) {
+  const read = readInventory(root, rev);
+  if (read.missing || read.error) return false;
+  let text;
+  try { text = codeownersText(root, rev, read.inv, (msg) => { throw new Error(msg); }); } catch (_) { return false; }
+  return show(root, rev, CODEOWNERS_FILE) === text;
 }
 function cmdCodeowners() {
   const rootArg = opt('--root'); if (!rootArg) usage(2);

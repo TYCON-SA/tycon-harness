@@ -996,6 +996,35 @@ has "CODE-OWNERS sin «code_owners»: dice qué va" "${T}/co-sin.out" "«code_ow
 inv "${R}" 'j.code_owners = ["@bien", "sin arroba"]'
 bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-mal.out" 2>&1; RC=$?
 is "CODE-OWNERS con un dueño mal escrito: no pude correr" "9" "${RC}"
+# el pedido y main regeneran el CODEOWNERS por cambios distintos: si en la mezcla cuadra con su inventario, no es un
+# desparejo (lo firmado es el inventario) y se ofrece la firma; si no cuadra, sigue pidiendo traer main.
+# 🔴 Falla con: un CODEOWNERS generado que traba la firma, o uno que no cuadra y no la traba
+R="${T}/co-mezcla"; make_base "${R}"
+inv "${R}" 'j.code_owners = ["@dueno-de-prueba"]; j.controls.find((c) => c.name === "base-controls").rules.push(".github/CODEOWNERS")'
+mkdir -p "${R}/scripts/lib"
+printf '%s\n' '{ "sensitive": [{ "why": "prueba", "paths": ["scripts/lib/signatures.js"] }], "requires_sensitive": [] }' > "${R}/scripts/lib/sensitive-paths.json"
+bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-mezcla.gen" 2>/dev/null; mv "${T}/co-mezcla.gen" "${R}/.github/CODEOWNERS"
+commit "${R}" "los dueños"
+pr "${R}"
+inv "${R}" 'j.controls.find((c) => c.name === "toy").rules.push("scripts/ci/a-del-pedido.json")'
+printf '{}\n' > "${R}/scripts/ci/a-del-pedido.json"
+bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-mezcla.gen" 2>/dev/null; mv "${T}/co-mezcla.gen" "${R}/.github/CODEOWNERS"
+commit "${R}" "el pedido suma una regla"
+lab_git -C "${R}" checkout -q main
+printf '%s\n' '{ "sensitive": [{ "why": "prueba", "paths": ["scripts/lib/signatures.js", "scripts/production/**"] }], "requires_sensitive": [] }' > "${R}/scripts/lib/sensitive-paths.json"
+bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-mezcla.gen" 2>/dev/null; mv "${T}/co-mezcla.gen" "${R}/.github/CODEOWNERS"
+commit "${R}" "main suma una ruta sensible"
+lab_git -C "${R}" checkout -q pedido
+pendiente "${R}" "${T}/co-mezcla.out"
+lacks "CODE-OWNERS generado y cuadrado en la mezcla: no es un desparejo" "${T}/co-mezcla.out" "el pedido y main cambian la misma regla"
+has "CODE-OWNERS …y se ofrece la firma" "${T}/co-mezcla.out" "approve --root"
+# main lo escribe a mano: en la mezcla no cuadra, y sigue el desparejo
+lab_git -C "${R}" checkout -q main
+printf '/docs/leeme.txt @otro\n' >> "${R}/.github/CODEOWNERS"; commit "${R}" "main lo edita a mano"
+lab_git -C "${R}" checkout -q pedido
+pendiente "${R}" "${T}/co-mezcla-mano.out"
+has "CODE-OWNERS que no cuadra en la mezcla: sigue el desparejo" "${T}/co-mezcla-mano.out" "el pedido y main cambian la misma regla (.github/CODEOWNERS)"
+lacks "CODE-OWNERS …y no se ofrece la firma" "${T}/co-mezcla-mano.out" "approve --root"
 
 
 
