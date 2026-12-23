@@ -27,7 +27,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { nativeRecord } = require('./path-resolver.js');
 
 const TAG = '[stash-guard]';
@@ -44,8 +43,8 @@ const debajo = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? di
 const corto = (sid) => String(sid).slice(0, 8);
 
 function git(dir, args) {
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  return { code: r.error ? null : r.status, out: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] };
+  const r = libDelArnes('clean-git-env.js').runGit(dir, ['-c', 'core.fsmonitor=false', ...args], { timeout: 15000, maxBuffer: 1024 * 1024 });
+  return { code: r.error ? null : r.status, out: r.raw, err: r.err.split('\n')[0] };
 }
 
 // Las piezas del arnés: la lib de sesiones vive en scripts/ del mismo árbol (skills/tycon-pipeline/scripts/lib → raíz).
@@ -171,8 +170,8 @@ function deLaEntrada(raiz, ref) {
 function constancia(stateDir, cmd) {
   process.stderr.write(`${TAG} TYCON_STASH_GUARD_OK=1: dejo pasar el stash con otra sesión viva. Lo decidió la persona; queda dicho.\n`);
   try {
-    fs.mkdirSync(stateDir, { recursive: true });
-    fs.appendFileSync(path.join(stateDir, 'bypass.log'), JSON.stringify({ ts: new Date().toISOString(), type: 'STASH_GUARD_OK', command: String(cmd).slice(0, 500) }) + '\n');
+    require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+      .appendEscape(stateDir, { ts: new Date().toISOString(), type: 'STASH_GUARD_OK', command: String(cmd).slice(0, 500) }, { aviso: 'stash-guard' });
   } catch { /* la constancia en stderr ya salió */ }
 }
 

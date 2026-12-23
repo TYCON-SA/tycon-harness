@@ -14,6 +14,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { gitOrThrow, sinGitDelPadre } = require('../lib/clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'scripts', 'setup', 'harness', 'team-stories');
@@ -27,7 +28,12 @@ const PRODUCT = new RegExp(`\\b${'biz' + 'uit'}\\b|\\bplugins?\\b|formularios?|\
 test('T44 TeamStoriesTemplates_AllPresent — las comunes y el portón de cada plataforma', () => {
   const missing = ALL.filter((f) => !fs.existsSync(path.join(DIR, f)));
   assert.deepStrictEqual(missing, [], `faltan: ${missing.join(', ')}`);
-  assert.ok(fs.statSync(path.join(DIR, 'githooks-pre-commit')).mode & 0o111, 'githooks-pre-commit es ejecutable');
+  // en Windows el disco no tiene permiso de ejecución: ahí se mira el modo que guarda git (100755), el que recibe un clon
+  const hook = path.join(DIR, 'githooks-pre-commit');
+  const mode = process.platform === 'win32'
+    ? parseInt(gitOrThrow(ROOT, ['ls-files', '-s', '--', path.relative(ROOT, hook).split(path.sep).join('/')], { env: sinGitDelPadre() }).split(' ')[0], 8)
+    : fs.statSync(hook).mode;
+  assert.ok(mode & 0o111, 'githooks-pre-commit es ejecutable');
 });
 
 test('T44 TeamStoriesTemplates_Generic_NoProductNames — ninguna nombra un producto', () => {

@@ -256,7 +256,14 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   out.NODE_DISABLE_COMPILE_CACHE = '1';
   const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
   if (bin) out.PATH = [bin, ...String(out.PATH || '').split(':').filter((d) => d && d !== bin)].join(':');
-  if (plataforma === 'win32') seguirLaCasa(out, dir);
+  if (plataforma === 'win32') {
+    seguirLaCasa(out, dir);
+    // Git para Windows trae `core.autocrlf=true` en la configuración del sistema: con ella, todo archivo que git saca
+    // de un repo de juguete llega con CRLF, y una prueba que compara los bytes con los que escribió ve otra cosa. La
+    // suite no lee la configuración de git del sistema, como la casa de prueba (`casaDePrueba`); la del repo y la global
+    // sí, así que una prueba que pide autocrlf a propósito lo sigue teniendo.
+    out.GIT_CONFIG_NOSYSTEM = '1';
+  }
   return out;
 }
 

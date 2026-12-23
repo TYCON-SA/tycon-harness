@@ -143,7 +143,7 @@ only its own (in Codex, its file). `TYCON_NO_DENY_RULES=1` does not add them, an
 
 ## When a brake cannot decide in time
 
-The rule: a brake that could not decide in time does not let the command through. All twelve shell brakes follow it:
+The rule: a brake that could not decide in time does not let the command through. All ten shell brakes follow it:
 each has its own clock and, if it cannot decide before its limit, it cuts itself off and stops the command, instead of
 waiting for Claude Code to cut it at 600 s while the command runs. The ones that run on every command have 50 s, so they
 do not cut too early on a loaded machine. The clock costs a thread per command: about 20 ms more on each brake, measured
@@ -154,7 +154,6 @@ permission).
 | Brake | Own clock | If it hangs |
 |---|---|---|
 | `on-pre-commit.js` | 50 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry. All its queries to the platform share 80% of that time: it names what it could not look at and does not stop because of it. With a clock of a few seconds it cannot look at anything: it always lets the command through, and says so |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `public-push-guard.js` | 50 s (`TYCON_PUBLIC_GUARD_TIMEOUT_S`, from 1 to 50) | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
@@ -162,7 +161,6 @@ permission).
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, from 1 to 50); once it starts exporting the memory it adds three times that (200 s in all), because on a loaded machine the export alone takes more than 50 s | Stops and asks to retry |
-| `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, from 1 to 50) | Stops the session: exits 2 and says that what the command wrote was not checked |
 

@@ -121,6 +121,66 @@ test('CasaDePrueba_NoVeLaMaquina — HOME nueva, sin las casas mudadas, repos va
   }
 });
 
+// 🔴 mutación: no poner GIT_CONFIG_NOSYSTEM en Windows → el archivo sale de git con CRLF; ponerlo fuera de Windows → cambia
+//    el ambiente de las suites de Mac y Linux.
+test('EntornoDeSuite_EnWindows_SinLaConfigDeGitDelSistema — con autocrlf en el sistema, git devuelve los bytes que se escribieron', () => {
+  const lh = require(LAB_HOME);
+  const afuera = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'casa-git-sistema-')));
+  try {
+    // la configuración del sistema de Git para Windows, de juguete: GIT_CONFIG_SYSTEM la pone en cualquier máquina
+    const sistema = path.join(afuera, 'sistema.cfg');
+    fs.writeFileSync(sistema, '[core]\n\tautocrlf = true\n');
+    const casa = path.join(afuera, 'casa');
+    const global = path.join(afuera, 'global.cfg');
+    fs.mkdirSync(casa);
+    fs.writeFileSync(global, '');
+    // el ambiente de quien corre (Windows no lanza git sin SystemRoot y compañía), sin ninguna variable de git: ni la del
+    // corredor que apaga la configuración del sistema, ni las que git le pasa a sus ganchos
+    const propio = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
+    const de = { ...propio, HOME: casa, USERPROFILE: casa, GIT_CONFIG_SYSTEM: sistema, GIT_CONFIG_GLOBAL: global,
+      GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@lab', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@lab',
+      GIT_AUTHOR_DATE: '2026-12-23T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-23T10:00:00Z' };
+    const git = (env, repo, ...a) => {
+      const r = spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'commit.gpgsign=false', ...a], { env, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    // un archivo con LF que vuelve del repo: los bytes que deja git y el autocrlf que ve
+    const sacado = (env, nombre) => {
+      const repo = path.join(afuera, nombre);
+      fs.mkdirSync(repo);
+      git(env, repo, 'init', '-q');
+      fs.writeFileSync(path.join(repo, 'a.txt'), 'uno\ndos\n');
+      git(env, repo, 'add', 'a.txt');
+      git(env, repo, 'commit', '-q', '-m', 'a');
+      fs.rmSync(path.join(repo, 'a.txt'));
+      git(env, repo, 'checkout', '--', 'a.txt');
+      const autocrlf = spawnSync('git', ['-C', repo, 'config', 'core.autocrlf'], { env, encoding: 'utf8' }).stdout.trim();
+      return { bytes: fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), autocrlf };
+    };
+    // el control: sin la pieza, el sistema de juguete llega a git y el archivo vuelve con CRLF
+    assert.deepStrictEqual(sacado(de, 'sin-pieza'), { bytes: 'uno\r\ndos\r\n', autocrlf: 'true' }, 'el sistema de juguete no llega a git: la prueba no mide nada');
+    const tmpWin = path.join(afuera, 'tmp-win');
+    fs.mkdirSync(tmpWin);
+    const win = lh.entornoDeSuite(de, tmpWin, { plataforma: 'win32' });
+    assert.strictEqual(win.GIT_CONFIG_NOSYSTEM, '1');
+    assert.deepStrictEqual(sacado(win, 'con-pieza'), { bytes: 'uno\ndos\n', autocrlf: '' });
+    // la configuración del repo sigue valiendo: una prueba que pide autocrlf a propósito lo tiene
+    const local = path.join(afuera, 'local');
+    fs.mkdirSync(local);
+    git(win, local, 'init', '-q');
+    git(win, local, 'config', 'core.autocrlf', 'true');
+    assert.strictEqual(git(win, local, 'config', 'core.autocrlf'), 'true');
+    for (const plataforma of ['darwin', 'linux']) {
+      const dir = path.join(afuera, `tmp-${plataforma}`);
+      fs.mkdirSync(dir);
+      assert.ok(!('GIT_CONFIG_NOSYSTEM' in lh.entornoDeSuite(de, dir, { plataforma })), `${plataforma}: el ambiente de la suite no cambia`);
+    }
+  } finally {
+    fs.rmSync(afuera, { recursive: true, force: true });
+  }
+});
+
 test('CasaDePrueba_NoNaceEnLaCasaDeLaCuenta — con la carpeta temporal adentro de la casa real, no se crea', () => {
   const lh = require(LAB_HOME);
   const casa = lh.casaDeLaCuenta();

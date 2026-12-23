@@ -26,7 +26,6 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { nativePath, samePath } = require('./path-resolver.js');
 
 const KEYS = Object.freeze({
@@ -173,7 +172,7 @@ const unaLineaDeCola = (v) => { const m = /^([A-Za-z0-9-]+)\s*[:=]\s*(.*)$/s.exe
 
 function gitMessageOf(dir, ref) {
   try {
-    return execFileSync('git', ['log', '-1', '--format=%B', ref], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true });
+    return require('./path-resolver.js').gitOrThrow(dir, ['log', '-1', '--format=%B', ref], { timeout: 5000, maxBuffer: 1024 * 1024 });
   } catch (_) { return null; }
 }
 

@@ -116,6 +116,39 @@ test('el diagnóstico queda escrito en gates.log (la retro lo lee sin reporte a 
   assert.ok(entry.gitFiles >= 1);
 });
 
+// 🔴 Falla con: un git que no contesta se lee como «git no ve cambios», y salen un delta chico o una foto que no miraron nada
+test('git no contesta → set completo con el motivo, y la foto no se da por buena', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
+  const repo = mkRepoGit();
+  const deVerdad = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'blind-git-'));
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"diff --name-only HEAD") kill -9 $$;; esac\nexec "${deVerdad}" "$@"\n`, { mode: 0o755 });
+  const real = path.join(repo, 'src', 'PluginManager.cs');
+  const home = mkHome({
+    storyId: '9.3.1', repoPath: repo,
+    filesTouched: [real],
+    fileEvents: [{ path: real, ts: new Date().toISOString() }],
+    iterations: { 1: { ts: new Date(Date.now() - 60000).toISOString(), filesSnapshot: [real] } },
+  });
+  const { codigoDespuesDelUltimoRevisor } = require(path.join(SCRIPTS, 'lib', 'late-snapshot.js'));
+  const ledgerLineas = [
+    { ts: '2026-01-01T00:00:00.000Z', event: 'step5-start', iter: 1, expected: ['tycon-plugin-security-basics'] },
+    { ts: '2026-01-01T00:00:01.000Z', advisor: 'tycon-plugin-security-basics', story: '9.3.1' },
+  ].map((x) => JSON.stringify(x));
+  const antes = process.env.PATH;
+  let out;
+  let foto;
+  process.env.PATH = `${bin}${path.delimiter}${antes}`;
+  try {
+    out = reloop(repo, home);
+    foto = codigoDespuesDelUltimoRevisor({ ledgerLineas, marker: {}, repoRoot: repo, iter: 1 });
+  } finally { process.env.PATH = antes; }
+  assert.equal(out.mode, 'force-full-reloop');
+  assert.match(out.ledger_blind_reason, /no pude mirar los cambios/);
+  assert.deepEqual(out.rerun, out.all);
+  assert.equal(foto.medible, false);
+  assert.match(foto.motivo, /no pude mirar los cambios/);
+});
+
 // ── La foto de la iteración no se ensucia con probes ─────────────────────────
 
 test('snapshot-iter deja los probes del pase adversarial FUERA de la foto', () => {

@@ -51,6 +51,7 @@ const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSy
 const SKIP_PUBLIC = !TEAM && 'NO MEDIDO — copia pública sin el mapa';
 const CLASSIFICATION = path.join(__dirname, 'fixtures', 'legacy-names-f', 'classification.tsv');
 const SHIM_MARK = 'tycon-legacy-shim:';
+const { shimProblem } = require('./lib/kept-shims.js');
 
 // Los cuatro destinos. Las carpetas viejas se toman del mapa por su destino.
 const QUEUE_DEPS = 'inbox/dependencies';
@@ -59,7 +60,7 @@ const MINI_CLASS = 'onboarding/mini-class';
 const DEPS_CONFIG = 'scripts/nightly/dependencies';
 const DESTINATIONS = [QUEUE_DEPS, QUEUE_WATCHER, MINI_CLASS, DEPS_CONFIG];
 const CONFIG_FILES = ['repos.json', 'summary.json'];
-const EXPECTED_SHIMS_LEFT = 3;
+const EXPECTED_MOVED_SCRIPTS = 3;   // los que dejaron un reemplazo en la carpeta vieja; cada uno está hasta que se retira
 
 /**
  * agent-skills, por la regla común (scripts/lib/skills-dir.js): TYCON_SKILLS_DIR (el clon o su carpeta `skills`) › el
@@ -273,7 +274,7 @@ const photoNeighbors = () => [
   [SCRIPT_DEPS, QUEUE_DEPS, 1], [SCRIPT_WORK_ITEMS, QUEUE_DEPS, 1], [scriptWatcher(), QUEUE_WATCHER, 1],
 ];
 
-test('T59a · BatchF_ClassifiedBeforeRename — las cuatro carpetas mudadas; en la vieja de los .json, sólo los tres reemplazos', { skip: SKIP_PUBLIC }, () => {
+test('T59a · BatchF_ClassifiedBeforeRename — las cuatro carpetas mudadas; en la vieja de los .json, sólo los reemplazos sin retirar', { skip: SKIP_PUBLIC }, () => {
   const legacy = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
   const folders = fFolders();
   assert.deepStrictEqual(folders.map((e) => e.new).sort(), [...DESTINATIONS].sort(), 'carpetas con batch F en el mapa');
@@ -286,7 +287,11 @@ test('T59a · BatchF_ClassifiedBeforeRename — las cuatro carpetas mudadas; en 
     assert.deepStrictEqual(files.filter((f) => f.startsWith(`${e.old}/`)), [], `${e.old}/ sigue teniendo archivos versionados`);
   }
   const left = files.filter((f) => f.startsWith(`${config.old}/`));
-  assert.strictEqual(left.length, EXPECTED_SHIMS_LEFT, `en ${config.old}/ quedan: ${left.join(', ')}`);
+  const all = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries;
+  const moved = all.filter((e) => e.kind === 'file' && (e.repo || 'arnes') === 'arnes' && e.old.startsWith(`${config.old}/`));
+  assert.ok(moved.length >= EXPECTED_MOVED_SCRIPTS, `con entrada propia en ${config.old}/: ${moved.map((e) => e.old).join(', ')}`);
+  for (const e of moved) assert.strictEqual(shimProblem(RAIZ, e, all), null);
+  assert.deepStrictEqual(left.filter((f) => !moved.some((e) => e.old === f && legacy.needsShim(e))), [], `en ${config.old}/ queda algo que no es un reemplazo sin retirar`);
   for (const rel of left) {
     assert.ok(firstLines(path.join(RAIZ, rel)).includes(`${SHIM_MARK} ${DEPS_CONFIG}/`), `${rel} no es un reemplazo de un guion de ${DEPS_CONFIG}/`);
   }

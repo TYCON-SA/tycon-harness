@@ -592,3 +592,25 @@ test('T2125 Compare_HarnessPathWithSpaces_BothSidesRun @ficha-T-2125 — con el 
   assert.ok(e, r.stderr);
   assert.deepStrictEqual([e.resultado, e.main.exit, e.cambio.exit], ['igual', 0, 0], JSON.stringify(e));
 });
+
+test('T2160 Compare_NodeDoesNotStart_NotCompared @ficha-T-2160 — si el entorno no deja arrancar a Node en un lado, no se compara; un código de error a propósito, sí', () => {
+  // 🔴 mutación: sin el arranque de prueba, los dos lados mueren con el mismo error y el informe da «igual»
+  const arnes = path.join(tmp('cp-arnes-'), 'arnes');
+  for (const rel of ['skills/tycon-pipeline/scripts', 'scripts/lib']) {
+    fs.cpSync(path.join(SCRIPTS, '..', '..', '..', rel), path.join(arnes, rel), { recursive: true, filter: (f) => path.basename(f) !== 'tests' });
+  }
+  const lib = path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  // un freno: sale 2 a propósito en los dos lados
+  const L = laboratorio({ herramienta: 'console.error("freno"); process.exitCode = 2;\n', cambio: 'console.error("freno"); process.exitCode = 2;\n// x\n' });
+  const correrCon = (pieza) => {
+    fs.writeFileSync(path.join(lib, 'compare-shims', 'no-network.js'), pieza);
+    return L.comparar(node('tool.js'), {}, { programa: path.join(lib, 'compare-previous.js') }).e;
+  };
+  for (const [pieza, lado] of [['throw new Error("entorno roto");\n', 'main'], ['if (/compare-casa-cambio-/.test(process.env.HOME)) throw new Error("entorno roto");\n', 'cambio']]) {
+    const e = correrCon(pieza);
+    assert.strictEqual(e.resultado, 'no-comparado', JSON.stringify(e));
+    assert.match(e.motivo, new RegExp(`Node no arranca en el entorno de ${lado}: Error: entorno roto`));
+  }
+  const sano = correrCon('');
+  assert.deepStrictEqual([sano.resultado, sano.main && sano.main.exit, sano.cambio && sano.cambio.exit], ['igual', 2, 2], JSON.stringify(sano));
+});

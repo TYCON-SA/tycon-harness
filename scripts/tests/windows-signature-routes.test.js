@@ -28,8 +28,10 @@ const ow = require('../lib/owner-window.js');
 const sl = require('../lib/signature-list.js');
 const oa = require('../lib/owner-approvals.js');
 const DS = require('../lib/delegated-signing.js');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-const RBC = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
+const RBC = shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh'));
 const W_BIN = 'C:\\Program Files\\Git\\bin\\bash.exe';
 const CON_GIT = () => ({ path: W_BIN });
 const SIN_GIT = () => ({ path: null, reason: 'no está' });
@@ -44,7 +46,8 @@ const GUION_SH = `bash ${RBC} approve --root /repo --entries '[]'`;
 // una casa sin el arnés instalado: el comando de node de un cambio de controles sale del guion que nombra el pedido
 const CASA_SIN_ARNES = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-routes-casa-'));
 const ofrece = (cmd, o = {}) => ow.ofrecerEnWindows({ evento: evento(cmd, o.evento), escapes: o.escapes || [], firmas: o.firmas, plataforma: o.plataforma || 'win32', gitBash: o.gitBash || CON_GIT, casa: CASA_SIN_ARNES });
-const ENTRADA_DE_NODE = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js');
+// la entrada de node que el texto ofrece sale del guion del comando: con `/`, como él
+const ENTRADA_DE_NODE = shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js'));
 
 // ── El freno ofrece sólo lo que anda (AC 1, 2) ──────────────────────────────────────────────────────────────────────
 
@@ -198,8 +201,9 @@ test('T5 OwnerNext_OtraSesionNo_DaLaPestana @story-8.319 @ac-4', (t) => {
 test('T6 OwnerNext_DelegadaSigueDelegada @story-8.319 @ac-4', (t) => {
   const toy = casaNueva(t);
   // no con el plan ni con eximir de la comparación con main: con una historia delicada, o sin marcador que diga cuál, los
-  // da una persona aunque el perfil los delegue (fila 127 y T-542, delegation-routing.test.js)
-  const v = sl.viaQueAnda({ id: 'f-d', firma: 'write-after-release', destino: 'ses-a', comando: `node ${MARKER} release-write-after --for-session ses-a --reason x` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }) });
+  // da una persona aunque el perfil los delegue (fila 127 y T-542, delegation-routing.test.js). Con la plataforma de Mac:
+  // en Windows el freno no consulta la delegación (T-949, owner-window.test.js) y la lista tampoco
+  const v = sl.viaQueAnda({ id: 'f-d', firma: 'write-after-release', destino: 'ses-a', comando: `node ${MARKER} release-write-after --for-session ses-a --reason x` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   assert.strictEqual(v.delegada, true, 'lo que el perfil delega sigue delegado');
 });
 
@@ -255,7 +259,7 @@ test('T11b AdhocSet_LaVentanaLeeElRepo @story-8.319 @ac-8 — del pase adversari
   const palabras = [MARKER, 'adhoc', 'set', '{}', '--terminal', '--for-session', 'ses-a', '--repo', otro];
   assert.strictEqual(ow.carpetaDelPedido({ palabras, cwd: '/aca', sesion: 'ses-a' }), otro);
   assert.strictEqual(ow.carpetaDelPedido({ palabras: [...palabras.slice(0, 8), path.join(otro, 'no-existe')], cwd: '/aca', sesion: 'ses-a' }), null);
-  assert.strictEqual(ow.carpetaDelPedido({ palabras: palabras.slice(0, 7), cwd: '/aca', sesion: 'ses-a' }), '/aca');
+  assert.strictEqual(ow.carpetaDelPedido({ palabras: palabras.slice(0, 7), cwd: '/aca', sesion: 'ses-a' }), path.resolve('/aca'));
 });
 
 // ── Un comando que se pega tal cual (AC 6-8, 10, 11) ────────────────────────────────────────────────────────────────

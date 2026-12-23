@@ -95,9 +95,10 @@ const RUNTIME_NIVEL_RE = /e2e|smoke|runtime|playwright/i;
 const STAGING_NIVEL_RE = /^\s*staging\b/i;
 // ¿La fila en vivo dice que se corre con un humo? Por su nivel, por la marca `[smoke]` o por nombrar `smoke-run`. Una que
 // nombra un portón de navegador (su archivo de prueba, `e2e-gate` o el nivel Playwright) se corre con él: un humo no la da
-// por corrida. La palabra Playwright en el escenario no alcanza: un humo también puede abrir un navegador.
+// por corrida. La palabra Playwright en el escenario no alcanza: un humo también puede abrir un navegador. Un `.spec.sh` es
+// un guion de consola, no una prueba de navegador.
 const declaraHumo = (r) => (/^[`*_\s]*smoke\b/i.test(r.nivel || '') || /\[smoke\]|\bsmoke-run\b/i.test(r.raw))
-  && !/playwright/i.test(r.nivel || '') && !/\.(spec|cy)\b|\be2e-gate\b/i.test(r.raw);
+  && !/playwright/i.test(r.nivel || '') && !/\.(spec(?!\.sh\b)|cy)\b|\be2e-gate\b/i.test(r.raw);
 // El código es el de lib/code-files.js (con lo que sume la organización); la matriz suma `.sql` (migraciones).
 const codeFilesLib = require('./lib/code-files.js');
 function isCodeFile(f, { extra } = {}) {
@@ -1143,13 +1144,12 @@ function nacioAntesDelAcExacto(storyPath) {
   if (_nacimiento.has(storyPath)) return _nacimiento.get(storyPath);
   let antes = false;
   try {
-    const { sinGitDelPadre, idiomaFijo } = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
-    const git = (args) => require('child_process').spawnSync('git', args,
-      { cwd: path.dirname(storyPath), encoding: 'utf8', env: idiomaFijo(sinGitDelPadre()), timeout: 15000, windowsHide: true });
+    const { sinGitDelPadre, idiomaFijo, runGit } = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+    const git = (args) => runGit(path.dirname(storyPath), args, { env: idiomaFijo(sinGitDelPadre()), timeout: 15000, maxBuffer: 1024 * 1024 });
     const nombre = path.basename(storyPath);
     if (git(['ls-files', '--error-unmatch', '--', nombre]).status === 0) {
       const r = git(['log', '--no-renames', '--diff-filter=A', '--format=%cI', '-1', '--', nombre]);
-      const fecha = r.status === 0 ? String(r.stdout).trim() : '';
+      const fecha = r.status === 0 ? r.out : '';
       if (fecha) antes = fecha.slice(0, 10) < AC_EXACTO_DESDE;
     }
   } catch (_e) { antes = false; }

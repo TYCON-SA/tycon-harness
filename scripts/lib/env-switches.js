@@ -280,11 +280,12 @@ function anotarEscape({ stateDir, home = os.homedir(), sessionId, kind, variable
       // La marca se toma antes de escribir, y de una sola vez: dos procesos a la par no anotan el mismo escape dos veces.
       try { fs.writeFileSync(marca, '', { flag: 'wx' }); } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
     }
-    try {
-      fs.appendFileSync(path.join(dir, 'bypass.log'), JSON.stringify({ ts, sessionId: sessionId || null, kind, variable, ...campos }) + '\n', 'utf8');
-    } catch (e) {
+    const r = require('./signature-log.js').appendEscape(dir, { ts, sessionId: sessionId || null, kind, variable, ...campos });
+    const viejo = r.errors.find((f) => f.file === 'bypass.log');
+    for (const f of r.errors) if (f !== viejo) process.stderr.write(`⚠️  no pude anotar el escape ${variable} en ${f.file} (${f.code})\n`);
+    if (viejo) {
       if (marca) { try { fs.unlinkSync(marca); } catch (_e) { /* la marca sin línea sólo pierde el aviso de hoy */ } }
-      throw e;
+      throw Object.assign(new Error(viejo.code), { code: viejo.code });
     }
     return true;
   } catch (e) {

@@ -13,6 +13,7 @@ const { spawnSync, execFileSync } = require('child_process');
 
 const GUION = path.join(__dirname, '..', 'metrics', 'daily-control-changes.js');
 const dc = require(GUION);
+const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { stateDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 
 const SES_A = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -36,8 +37,8 @@ function escribir(dir, nombre, texto) {
 function repoNuevo(t, casa, nombre = 'acme-app') {
   const repo = path.join(casa, 'repos', nombre);
   fs.mkdirSync(repo, { recursive: true });
-  const env = { ...process.env, GIT_AUTHOR_NAME: 'Dev A', GIT_AUTHOR_EMAIL: 'dev-a@example.com', GIT_COMMITTER_NAME: 'Dev A', GIT_COMMITTER_EMAIL: 'dev-a@example.com', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull };
-  const git = (args, cuando) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', `core.excludesFile=${os.devNull}`, '-c', 'gc.auto=0', '-C', repo, ...args], { encoding: 'utf8', env: cuando ? { ...env, GIT_AUTHOR_DATE: cuando, GIT_COMMITTER_DATE: cuando } : env }).trim();
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Dev A', GIT_AUTHOR_EMAIL: 'dev-a@example.com', GIT_COMMITTER_NAME: 'Dev A', GIT_COMMITTER_EMAIL: 'dev-a@example.com', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig() };
+  const git = (args, cuando) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', `core.excludesFile=${emptyGitConfig()}`, '-c', 'gc.auto=0', '-C', repo, ...args], { encoding: 'utf8', env: cuando ? { ...env, GIT_AUTHOR_DATE: cuando, GIT_COMMITTER_DATE: cuando } : env }).trim();
   git(['init', '-q', '-b', 'main']);
   fs.writeFileSync(path.join(repo, 'leeme.txt'), 'hola\n');
   git(['add', '.']);

@@ -437,6 +437,7 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
   const capsOf = async (scenario, part) => {
     let seen = null;
     await W.scenarioSuites(W.newReport(scenario, 'block'), work, part, [], { run: async (_cmd, _args, o) => { seen = o; return { code: 0, stdout, out: stdout, ms: 5, timedOut: false }; } });
+    assert.strictEqual(seen.env.TYCON_PORTABLE_WEIGHT_SET, 'windows', 'se reparten con lo que tardan en Windows');
     return { suite: seen.env.TYCON_PORTABLE_CAP_MS, step: seen.capS };
   };
   const only = ['tests/windows-pr.test.js'];
@@ -519,6 +520,8 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del instalador no está declarada fuera de Windows');
   assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
   assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
+  // y su actualizador, que instala ese mismo instalador
+  assert.match(W.NOT_ON_WINDOWS['tests/update-guard.test.sh'] || '', /sólo se instala en Mac/);
   // es una decisión, no una falla anotada: no va en las dos listas
   const { known } = W.readKnown();
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
@@ -531,6 +534,9 @@ test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T
     assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
     assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
   }
+  // la suite de la puerta tampoco: los casos del freno van en prod-access-guard, que corre en Windows
+  assert.match(W.NOT_ON_WINDOWS['tests/tycon-prod-sql.test.sh'] || '', /sólo existe en Mac/);
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/prod-access-guard.test.sh'));
   // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
   for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
     assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);
@@ -811,16 +817,17 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.strictEqual(W.verdict(c, { isWin: true }).code, 1);
   // la firma tapa «<suite> (exit N)» al principio, y no otra falla que nombre un exit más adelante
   const list = W.readKnown();
-  const k = list.known.find((x) => x.step === 'suite:bash-write-variables.test.js');
-  assert.ok(new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (exit 1) — ✖ T9'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js — terminó (exit 0) pero su salida seguía abierta'));
-  assert.ok(!new RegExp(k.match).test('tycon-pipeline/scripts/tests/bash-write-variables.test.js (se agotó el tope de 900s; seguían vivos: x)'));
+  // la forma común, escrita acá: no depende de que una suite en particular siga anotada
+  const COMMON = '^\\S+ \\(exit \\d+\\)';
+  assert.ok(new RegExp(COMMON).test('tests/ejemplo.test.js (exit 1) — ✖ T9'));
+  assert.ok(!new RegExp(COMMON).test('tests/ejemplo.test.js — terminó (exit 0) pero su salida seguía abierta'));
+  assert.ok(!new RegExp(COMMON).test('tests/ejemplo.test.js (se agotó el tope de 900s; seguían vivos: x)'));
   // las que en Windows llegan al tope de la suite (T-1108, T-1149) tapan también ese corte; las demás, sólo su salida con
   // error. Una que se arregló y salió de la lista no rompe esta prueba
   const slow = ['bash-write-nested.test.js', 'bash-write-after.test.js', 'prod-access-guard.test.sh'];
   for (const x of list.known) {
     const name = x.step.replace(/^suite:/, '');
-    if (!slow.includes(name)) { assert.strictEqual(x.match, k.match, x.step); continue; }
+    if (!slow.includes(name)) { assert.strictEqual(x.match, COMMON, x.step); continue; }
     assert.ok(new RegExp(x.match).test(`tests/${name} (se agotó el tope de 600s; seguían vivos: no se puede saber en Windows)`), name);
     assert.ok(new RegExp(x.match).test(`tests/${name} (exit 1) — ✖ T49`), name);
     assert.ok(!new RegExp(x.match).test(`tests/${name} — terminó (exit 0) pero su salida seguía abierta`), name);

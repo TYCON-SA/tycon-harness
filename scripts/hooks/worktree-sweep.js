@@ -20,8 +20,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *     (scripts/lib/trash-folder.js) en lugar de borrarse, así no se pierde y no queda en el disco para siempre
  *     (T-1905). Las que tienen cambios o commits sin mergear sólo las nombra, una vez por día (`worktree-sweep-notice-last`). Hay una sola pasada viva por máquina
  *     (`worktree-sweep.lock`, con el pid; el de un proceso muerto se pisa). Una vez por semana (`branch-count-last`),
- *     la pasada trae las ramas del servidor (`git fetch --prune`) y cuenta las remotas ya entradas a main; el arranque
- *     siguiente dice cuántas y el comando para borrarlas.
+ *     la pasada trae las ramas del servidor (`git fetch`), saca las referencias `origin/*` de las que el servidor ya no
+ *     tiene (`pruneGoneRefs`) y cuenta las remotas ya entradas a main; el arranque siguiente dice cuántas y el comando
+ *     para borrarlas.
  *   · Al cerrar una story (`/tycon-pipeline close`, «Cerrar la historia»): `--story <N.M>` limita a las carpetas cuya rama nombra
  *     la story, trae origin primero (`git fetch`) y dice qué hizo con cada una.
  *
@@ -97,8 +98,8 @@ const WIN = process.platform === 'win32';
 // la copia de la apertura de una ejecución (lib/open-runs.js) no es evidencia: la juzga el chequeo de ejecuciones abiertas
 const RUN_OPEN_COPY = /^\.advisors\/pipeline-runs\/[^/]+\/run-open\.json$/;
 
-function git(cwd, args, timeout = GIT_TIMEOUT_MS) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+function git(cwd, args, timeout = GIT_TIMEOUT_MS, input = undefined) {
+  const r = spawnSync('git', args, { cwd, input, encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
@@ -727,37 +728,119 @@ function startupLine(res, dryRun, { sinNombrar = false } = {}) {
   return parts.length ? `carpetas de trabajo: ${parts.join(' · ')}. Apagar: TYCON_WORKTREE_SWEEP=0` : null;
 }
 
-/** La línea de las ramas remotas ya entradas, o null. */
+/** La línea de las ramas remotas ya entradas y de las referencias sacadas, o null. */
 function branchesLine(b) {
-  if (!b || !b.total) return null;
-  const cuenta = b.repos.filter((r) => r.n).map((r) => `${path.basename(r.repo)}: ${r.n}`).join(', ');
-  const comandos = b.repos.filter((r) => r.n).map((r) => `git -C "${r.repo}" for-each-ref --merged ${r.target} --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v -x -e HEAD -e ${r.target.replace(/^origin\//, '')} | xargs -n 50 git -C "${r.repo}" push origin --delete`);
-  return `ramas: ${b.total} rama(s) remota(s) ya entrada(s) a main que el servidor no borró (${cuenta}). Para borrarlas: ${comandos.join(' ; ')}`;
+  if (!b || (!b.total && !b.pruned)) return null;
+  const partes = [];
+  if (b.pruned) partes.push(`saqué ${b.pruned} referencia(s) de ramas que el servidor ya no tiene (la lista, en ${PRUNED_DIR} de la carpeta del estado)`);
+  if (b.total) {
+    const cuenta = b.repos.filter((r) => r.n).map((r) => `${path.basename(r.repo)}: ${r.n}`).join(', ');
+    const comandos = b.repos.filter((r) => r.n).map((r) => `git -C "${r.repo}" for-each-ref --merged ${r.target} --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v -x -e HEAD -e ${r.target.replace(/^origin\//, '')} | xargs -n 50 git -C "${r.repo}" push origin --delete`);
+    partes.push(`${b.total} rama(s) remota(s) ya entrada(s) a main que el servidor no borró (${cuenta}). Para borrarlas: ${comandos.join(' ; ')}`);
+  }
+  return `ramas: ${partes.join(' · ')}`;
+}
+
+const PRUNED_DIR = 'remote-refs-pruned';
+const PRUNED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const ORIGIN = 'refs/remotes/origin/';
+
+/**
+ * Saca las referencias `origin/*` de ramas que el servidor ya no tiene (T-2176): un clon que sólo trae junta miles, y
+ * `git remote prune` falla entero en macOS y Windows si dos ramas sólo difieren en una mayúscula (traba las dos a la vez).
+ * Nunca saca origin/HEAD, la rama por defecto, la que sigue una rama local ni la de una carpeta de trabajo. Antes guarda
+ * la lista «commit rama» en `<estado>/remote-refs-pruned/` (las de más de 30 días se borran); una se vuelve con
+ * `git update-ref refs/remotes/origin/<rama> <commit>`. Sin red o con un error no saca nada: `{ n, error }`.
+ */
+function pruneGoneRefs(repo, home, now = Date.now()) {
+  const vivo = git(repo, ['ls-remote', '--heads', 'origin'], FETCH_TIMEOUT_MS);
+  if (!vivo.ok) return { n: 0, error: `no pude ver las ramas del servidor (${vivo.err.split('\n')[0] || 'sin motivo'})` };
+  const enServidor = new Set(vivo.out.split('\n').map((l) => (l.split('\t')[1] || '').replace(/^refs\/heads\//, ORIGIN)));
+  // `vivas`: el conteo semanal no cuenta como «el servidor no borró» la que el servidor ya no tiene
+  return { ...sacarViejas(repo, home, now, enServidor), vivas: enServidor };
+}
+
+/** La parte de `pruneGoneRefs` que saca, con las ramas que el servidor tiene (`enServidor`) ya leídas. */
+function sacarViejas(repo, home, now, enServidor) {
+  const target = targetRef(repo);
+  // un servidor que no muestra su rama por defecto no es una lista en la que confiar
+  if (!target || !enServidor.has(`refs/remotes/${target.name}`)) return { n: 0, error: 'el servidor no muestra su rama por defecto' };
+  const cuidadas = new Set([`${ORIGIN}HEAD`, `${ORIGIN}main`, `refs/remotes/${target.name}`]);
+  const sigue = git(repo, ['for-each-ref', '--format=%(upstream)', 'refs/heads']);
+  const copias = listWorktrees(repo);
+  const locales = git(repo, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/remotes/origin']);
+  if (!sigue.ok || !copias || !locales.ok) return { n: 0, error: 'no pude leer sus ramas locales, sus carpetas o sus referencias' };
+  for (const u of sigue.out.split('\n')) cuidadas.add(u);
+  for (const w of copias) if (w.branch) cuidadas.add(ORIGIN + w.branch);
+  const todas = locales.out.split('\n').filter(Boolean).map((l) => ({ sha: l.slice(0, l.indexOf(' ')), ref: l.slice(l.indexOf(' ') + 1) }));
+  const fuera = todas.filter((x) => !enServidor.has(x.ref) && !cuidadas.has(x.ref));
+  if (!fuera.length) return { n: 0 };
+  // otra sesión de git que está escribiendo las referencias tiene su candado: se deja para la vuelta siguiente
+  const ocupado = (r) => /\.lock'?: File exists|Unable to create '[^']*\.lock'/.test(r.err);
+  // para el disco de macOS y Windows, dos nombres que sólo difieren en una mayúscula son el mismo archivo: sacar uno
+  // suelto se lleva el otro. Con todas juntas en packed-refs no hay archivo, y cada uno del par va en otra tanda
+  const clave = (x) => x.ref.toLowerCase();
+  const usos = new Map();
+  for (const x of todas) usos.set(clave(x), (usos.get(clave(x)) || 0) + 1);
+  if (fuera.some((x) => usos.get(clave(x)) > 1)) {
+    const p = git(repo, ['pack-refs', '--all']);
+    if (!p.ok) return ocupado(p) ? { n: 0, later: true } : { n: 0, error: `git pack-refs no anduvo (${p.err.split('\n')[0] || 'sin motivo'})` };
+  }
+  // sin la lista escrita y releída, no se saca nada: es lo único que permite volver una
+  const dir = path.join(stateDirOf(home), PRUNED_DIR);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) { const p = path.join(dir, f); if (now - fs.statSync(p).mtimeMs > PRUNED_KEEP_MS) fs.rmSync(p, { force: true }); }
+    const fecha = new Date(now).toISOString();
+    // la marca de la ruta: dos repos con el mismo nombre en la misma pasada no se pisan la lista
+    const marca = require('crypto').createHash('sha1').update(repo).digest('hex').slice(0, 8);
+    const lista = path.join(dir, `${fecha.replace(/[:.]/g, '-')}-${path.basename(repo)}-${marca}.txt`);
+    const texto = `# ${repo} ${fecha}\n${fuera.map((x) => `${x.sha} ${x.ref.slice(ORIGIN.length)}`).join('\n')}\n`;
+    fs.writeFileSync(lista, texto);
+    if (fs.readFileSync(lista, 'utf8') !== texto) throw new Error('la lista releída no es la escrita');
+  } catch (e) { return { n: 0, error: `no pude guardar la lista (${(e && (e.code || e.message)) || 'error'})` }; }
+  const tandas = [];
+  const vistas = new Map();
+  for (const x of fuera) { const k = vistas.get(clave(x)) || 0; vistas.set(clave(x), k + 1); (tandas[k] = tandas[k] || []).push(x); }
+  let n = 0;
+  let error = null;
+  let later = false;
+  for (const t of tandas) {
+    const r = git(repo, ['update-ref', '--stdin'], FETCH_TIMEOUT_MS, t.map((x) => `delete ${x.ref} ${x.sha}\n`).join(''));
+    if (r.ok) n += t.length; else if (ocupado(r)) later = true; else error = error || `git no las quiso sacar (${r.err.split('\n')[0] || 'sin motivo'})`;
+  }
+  return { n, ...(error ? { error } : {}), ...(later ? { later } : {}) };
 }
 
 /**
- * Una vez por semana: trae las ramas del servidor (`fetch --prune`, sin pedir clave) y cuenta las remotas ya entradas.
- * Un repo que no se pudo traer no se cuenta esa vez. `null` si no tocaba o si no pudo contar ninguno.
+ * Una vez por semana: trae las ramas del servidor (`fetch`, sin pedir clave), saca las referencias de las que ya no
+ * están (`pruneGoneRefs`) y cuenta las remotas ya entradas. Un repo que no se pudo traer no se toca ni se cuenta esa
+ * vez. `null` si no tocaba o si no pudo hacer nada en ninguno; el sello, sólo si contó alguno.
  */
 function countBranches(repos, home, now = Date.now()) {
   const sello = path.join(stateDirOf(home), BRANCH_STAMP_NAME);
   try { if (now - fs.statSync(sello).mtimeMs < BRANCH_EVERY_MS) return null; } catch (_) { /* sin sello: toca */ }
-  const out = { total: 0, repos: [], skipped: [] };
+  const out = { total: 0, repos: [], skipped: [], pruned: 0, pruneErrors: [] };
   for (const repo of repos) {
-    const f = git(repo, ['fetch', '--quiet', '--prune', 'origin'], FETCH_TIMEOUT_MS);
+    // sin --prune: el de git saca también la que sigue una rama local, y se traba con el par de mayúsculas
+    const f = git(repo, ['fetch', '--quiet', 'origin'], FETCH_TIMEOUT_MS);
     if (!f.ok) { out.skipped.push(path.basename(repo)); continue; }
+    const p = pruneGoneRefs(repo, home, now);
+    out.pruned += p.n;
+    if (p.error) out.pruneErrors.push(`${path.basename(repo)}: ${p.error}`);
+    if (p.later) out.pruneLater = true;
     const target = targetRef(repo);
     if (!target) { out.skipped.push(path.basename(repo)); continue; }
     const r = git(repo, ['for-each-ref', '--merged', target.sha, '--format=%(refname)', 'refs/remotes/origin']);
     if (!r.ok) { out.skipped.push(path.basename(repo)); continue; }
     const propia = `refs/remotes/${target.name}`;
-    const n = r.out.split('\n').filter((x) => x && x !== propia && x !== 'refs/remotes/origin/HEAD').length;
+    const n = r.out.split('\n').filter((x) => x && x !== propia && x !== 'refs/remotes/origin/HEAD' && (!p.vivas || p.vivas.has(x))).length;
     out.repos.push({ repo, target: target.name, n });
     out.total += n;
   }
-  if (!out.repos.length) return null;
-  try { fs.mkdirSync(path.dirname(sello), { recursive: true }); fs.writeFileSync(sello, new Date(now).toISOString() + '\n'); } catch (_) { /* sin sello: se cuenta de nuevo */ }
-  return out;
+  // lo que quedó para la vuelta siguiente no sella la semana: la próxima pasada lo intenta de nuevo
+  if (out.repos.length && !out.pruneLater) { try { fs.mkdirSync(path.dirname(sello), { recursive: true }); fs.writeFileSync(sello, new Date(now).toISOString() + '\n'); } catch (_) { /* sin sello: se cuenta de nuevo */ } }
+  return out.repos.length || out.pruned || out.pruneErrors.length ? out : null;
 }
 
 /** Las horas de quietud: `maintenance.worktree_idle_hours` (o su variable); si el lector no está o falla, la variable o 4. */

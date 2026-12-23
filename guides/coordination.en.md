@@ -605,8 +605,10 @@ The harness controls this, not anyone's memory:
   the second exited 77 because the other place was taken. The reservation did not help: it is not set while a large run
   is going (T-1123). Now the session keeps its place while the first runs, with
   `heavy-turn.js next --for "<what runs next>"`. When the first ends, the place stays its own for ten minutes and the
-  second uses it with no «arrancá» and no memory check. It is for a single next step: for a third, ask the coordinator
-  for a turn. It is not kept for a pass, and the kept place counts as a large run of the session: its pass waits, and
+  second uses it with no «arrancá» and no memory check. It is for a single next step: for three or more, the
+  coordinator gives the session turn with its hours (below), and several `command-replay.js` sets go in a single run,
+  with `--corpus` repeated (T-2148: three sessions went back to the queue between one set and the next on the night of
+  22/12). It is not kept for a pass, and the kept place counts as a large run of the session: its pass waits, and
   with its pass in flight the second does not start. Unused for ten minutes it frees itself, and the next take says so.
   The session frees it earlier with `heavy-turn.js release --held`. A coordinator who tries to reserve the
   next step for a session that is running gets this same path in the message.
@@ -700,8 +702,6 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
   without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
   queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without
   getting in, it stops holding the others back, and says so.
-- **One pull request per repo** (with the guard on). If a build stops a session with priority, the session writes down
-  its wait; until it opens its own, no other session opens a pull request in that repo. The wait expires after an hour.
 
 What is already running is never cut: an open session, a suite with the turn, a pass in flight, a pull request in the
 queue, a build. Two with priority: the one with the older choice goes first.
@@ -709,10 +709,9 @@ queue, a build. Two with priority: the one with the older choice goes first.
 **What it does not protect:**
 
 - A pull request that a person queues by hand gets in when that person queues it.
-- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue and
-  in the one-pull-request-per-repo guard.
-- The main queue only looks at the repos the harness declares: in a product repo, priority applies in the
-  one-pull-request-per-repo guard, not in the queue.
+- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue.
+- The main queue only looks at the repos the harness declares: in a product repo, priority does not change
+  the order of the pull requests.
 - A session reopened on the branch of a change with priority keeps it for up to 12 hours from the choice.
 
 ## The automatic reviews: what the coordinator does
@@ -1442,11 +1441,9 @@ the coordinator loads them with `add`. Only the coordinator saves the whole boar
 An assignment carries the number of its row (T-41), and the session puts it in what it is doing
 (`marker.js doing "T-41 · …"`).
 
-**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
-comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
-or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
-whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
-turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+**Old lists are not written any more.** A pending list that is no longer used can carry the mark `tycon:congelada` on its
+line 1 (in a comment: `<!-- tycon:congelada -->`): it tells whoever opens it that pending items go to the board. It is a
+note, not a brake.
 
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office

@@ -432,6 +432,9 @@ test('Findings_OutsideFix_Deferred (T22) @story-8.322 @ac-19 @ac-20 @ac-21', (t)
   assert.strictEqual(fixScope.estaFuera(h({ file: 'src/a.js', line: 10 }), dos), false, 'src/a.js está en los dos: no se sabe de cuál es');
   assert.strictEqual(fixScope.estaFuera(h({ file: 'src/c.js', line: 1 }), dos), true);
   assert.strictEqual(fixScope.estaFuera(h({ file: 'src/no-existe.js', line: 1 }), dos), false);
+  // 🔴 Falla con: tomar por «no lo tiene» al repo en el que git no pudo mirar
+  const sinMirar = { iter: 2, repos: [...dos.repos, { repo: tmp(t, 'arreglo-sin-git-'), desde: antes, hasta: ahora }] };
+  assert.strictEqual(fixScope.estaFuera(h({ file: 'src/b.js', line: 1 }), sinMirar), false, 'en el tercero no se pudo mirar: no se sabe de cuál es');
   // con una sola vuelta no hay arreglo que medir; con el diff ilegible, como vino
   assert.strictEqual(fixScope.alcanceDelArreglo({ stateDir: casa, sid: 's1', story: '7.7' }), null);
   assert.strictEqual(fixScope.estaFuera(h({ file: 'src/b.js' }), { iter: 2, repos: [{ repo, desde: 'f'.repeat(40), hasta: ahora }] }), false);

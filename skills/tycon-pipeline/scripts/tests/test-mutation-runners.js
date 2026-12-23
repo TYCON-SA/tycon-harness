@@ -464,7 +464,10 @@ test('@story-8.204 @ac-17 T21 Mutar_SoloLineasAgregadas_YRestaura', async () => 
       { 'calc.py': 'def v(a):\n    return a == 0\ndef n(a):\n    return a != 1\n' }, ['calc.py', 'tests/test_calc.py'], 'calc.py', 4],
   ];
   for (const [base, nuevos, decl, target, lineaNueva] of casos) {
-    const d = repo(base, nuevos);
+    // La copia de trabajo es un clon que lee la configuración de git de la máquina: con `core.autocrlf=true` (la de Git
+    // for Windows) saca los archivos con CRLF y cada línea difiere de la del repo, escrito con LF. Con `-text` el clon
+    // deja los bytes como están, y la comparación byte a byte mide lo que cambió el mutante.
+    const d = repo({ '.gitattributes': '* -text\n', ...base }, nuevos);
     const original = fs.readFileSync(path.join(d, target));
     const vistas = [];
     let restaurado = true;

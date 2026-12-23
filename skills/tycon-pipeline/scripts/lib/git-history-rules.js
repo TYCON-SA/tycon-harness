@@ -39,7 +39,6 @@
  * `cd "$LAB"`, o uno a una carpeta que todavía no existe, que deja dos posibles) no se juzga acá: juzgarlo contra la
  * carpeta de la sesión frenaría un laboratorio. Si git no contesta, la regla no frena: no saber no es una violación.
  */
-const { spawnSync } = require('child_process');
 
 const RAMAS_PRINCIPALES = new Set(['main', 'master']);
 const MERGE_QUE_PASA = new Set(['--no-ff', '--abort', '--continue', '--quit']);
@@ -59,10 +58,7 @@ const carpeta = (g) => (!g.cdOpaco && Array.isArray(g.dirs) && g.dirs.length ===
 const relativo = (rev) => /^(HEAD|@|ORIG_HEAD|FETCH_HEAD)(?=$|[~^{@])/.test(rev);
 const conVariable = (x) => /[$`]/.test(x);
 
-function git(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), error: Boolean(r.error) };
-}
+const git = (dir, args) => require('./path-resolver.js').runGit(dir, args, { timeout: 10000, maxBuffer: 1024 * 1024 });
 
 const gits = (command, cwd, home) => require('./save-brake.js').gitsDelShell(command, cwd, home);
 

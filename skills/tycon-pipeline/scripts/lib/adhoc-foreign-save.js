@@ -16,7 +16,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 
 const LARGO_MAXIMO = 160;
 const VIGENCIA_MS = 30 * 60 * 1000;
@@ -68,16 +67,17 @@ const COMMIT_CON_VALOR = new Set(['-m', '-F', '-C', '-c', '-t', '--author', '--d
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
 function git(dir, args, { binario = false, sale = [0] } = {}) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: binario ? 'buffer' : 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
+  const r = require('./path-resolver.js').runGit(dir, args, { binary: binario, timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || !sale.includes(r.status)) throw new Error(`git ${args.filter((x) => !x.startsWith('-')).slice(0, 2).join(' ')} no contestó en ${dir}`);
-  return { salida: binario ? r.stdout : String(r.stdout), codigo: r.status };
+  return { salida: r.raw, codigo: r.status };
 }
 
 /**
  * La URL de un remoto, igual por ssh o https: sin usuario ni `.git` final, y entera en minúsculas (los servidores de
- * repos no distinguen la ruta; comparar de más sólo niega de más). Una ruta, real.
+ * repos no distinguen la ruta; comparar de más sólo niega de más). Una ruta, real. `plataforma` existe para las pruebas:
+ * en Windows la barra invertida también separa carpetas, y la ruta real la trae así.
  */
-function normalizarUrl(url, base) {
+function normalizarUrl(url, base, { plataforma = process.platform } = {}) {
   const u = String(url || '').trim();
   const m = servidorYRuta(u);
   if (m) {
@@ -85,8 +85,10 @@ function normalizarUrl(url, base) {
     const ruta = m.ruta.replace(/\/+$/, '').replace(/\.git$/i, '').replace(/^\/+/, '').toLowerCase();
     return deAzure(host, ruta) || `${host}/${ruta}`;
   }
-  // una ruta: la del repo y la de su carpeta `.git` son el mismo repo
-  const sinGit = (p) => p.replace(/\/+$/, '').replace(/\/\.git$/i, '').replace(/\.git$/i, '');
+  // una ruta: la del repo y la de su carpeta `.git` son el mismo repo, con la barra que separa carpetas en el sistema
+  const sinGit = plataforma === 'win32'
+    ? (p) => p.replace(/[\\/]+$/, '').replace(/[\\/]\.git$/i, '').replace(/\.git$/i, '')
+    : (p) => p.replace(/\/+$/, '').replace(/\/\.git$/i, '').replace(/\.git$/i, '');
   try { return sinGit(fs.realpathSync(path.resolve(base || process.cwd(), u.replace(/^file:\/\//, '')))); } catch (_) { return sinGit(u); }
 }
 

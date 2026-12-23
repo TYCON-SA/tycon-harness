@@ -46,7 +46,7 @@ let serial = 0;
 
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, HOME: path.join(tmp, 'git-home') } });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr || r.error || `salió ${r.status}`}`);
   return r.stdout.trim();
 }
 
@@ -800,6 +800,164 @@ test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada o re
   assert.ok(!fs.existsSync(vieja), `la parada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(!fs.existsSync(hecha), `la retirada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
   assert.ok(fs.existsSync(retirada), `borró la copia de una sesión que retiró Claude Code\n${r.out}`);
+});
+
+// ── T-2176: las referencias origin/* de ramas que el servidor ya no tiene se sacan en la pasada semanal ──
+// En una máquina quedaron 2.580 referencias contra 168 ramas del servidor, y `git remote prune` fallaba entero en macOS
+// con dos ramas que sólo difieren en una mayúscula.
+
+const remotas = (L) => git(L.repo, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin').split('\n').filter(Boolean);
+const listasDir = (L) => path.join(stateDir(L.home), 'remote-refs-pruned');
+const listas = (L) => { try { return fs.readdirSync(listasDir(L)).map((f) => path.join(listasDir(L), f)); } catch (_) { return []; } };
+const selloSemanal = (L) => path.join(stateDir(L.home), 'branch-count-last');
+
+/** Sube cada rama al servidor y la trae; con `borrar`, el servidor después la borra (el clon todavía la ve). */
+function ramasEnServidor(L, subir, borrar = []) {
+  for (const rama of subir) git(L.repo, 'push', '-q', 'origin', `HEAD:refs/heads/${rama}`);
+  git(L.repo, 'fetch', '-q', 'origin');
+  for (const rama of borrar) git(path.join(L.base, 'producto.git'), 'update-ref', '-d', `refs/heads/${rama}`);
+}
+
+/**
+ * El par de mayúsculas como queda en una Mac: la vieja en minúscula en packed-refs y la viva en mayúscula como archivo
+ * suelto, con el mismo commit (en el disco de macOS sacar la vieja suelta se llevaba la viva); y un par entero de viejas,
+ * que en una misma tanda se trababa.
+ */
+function parDeMayusculas(L) {
+  // wt/Vieja7 nunca está en el servidor: si se trajera, su archivo suelto y el de wt/vieja7 serían uno solo en macOS
+  ramasEnServidor(L, ['wt/Fila159']);
+  const sha = git(L.repo, 'rev-parse', 'HEAD');
+  git(L.repo, 'update-ref', '-d', 'refs/remotes/origin/wt/Fila159');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/fila159', sha);
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/vieja7', sha);
+  git(L.repo, 'pack-refs', '--all');
+  git(L.repo, 'fetch', '-q', 'origin');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/wt/Vieja7', sha);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159', 'wt/Vieja7', 'wt/fila159', 'wt/vieja7']);
+  return sha;
+}
+
+test('T-2176 Ramas_LasQueElServidorYaNoTiene_SeSacan', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/viva', 'feat/vieja', 'wt/otra-vieja'], ['feat/vieja', 'wt/otra-vieja']);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'feat/viva', 'main'], 'no sacó las que el servidor ya no tiene, o sacó de más');
+  assert.strictEqual(resultado(L).branches.pruned, 2, JSON.stringify(resultado(L).branches));
+  assert.ok(fs.existsSync(selloSemanal(L)), 'no selló la semana');
+});
+
+test('T-2176 Ramas_LaVivaLaQueSigueUnaRamaLocalYLaDeUnaCopia_NoSeTocan', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/viva', 'feat/sigue', 'feat/copia', 'feat/suelta'], ['feat/sigue', 'feat/copia', 'feat/suelta']);
+  git(L.repo, 'branch', '-q', '--track', 'feat/sigue', 'origin/feat/sigue');
+  git(L.repo, 'worktree', 'add', '-q', '-b', 'feat/copia', path.join(L.root, 'producto-wt-copia'), 'origin/main');
+  git(L.repo, 'branch', '-q', 'feat/local', 'HEAD');
+  const locales = ramas(L).sort();
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'feat/copia', 'feat/sigue', 'feat/viva', 'main'], 'tocó una que no debía, o dejó la suelta');
+  assert.deepStrictEqual(ramas(L).sort(), locales, 'tocó una rama local');
+});
+
+test('T-2176 Ramas_DosQueSoloDifierenEnUnaMayuscula_AndaIgual', () => {
+  const L = lugar();
+  const sha = parDeMayusculas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159'], JSON.stringify(resultado(L).branches));
+  assert.strictEqual(git(L.repo, 'rev-parse', 'refs/remotes/origin/wt/Fila159'), sha, 'la viva cambió');
+  assert.deepStrictEqual(resultado(L).branches.pruneErrors, []);
+});
+
+test('T-2176 Ramas_OtraSesionTieneElCandado_NoSacaNadaYQuedaParaLaVueltaSiguiente', () => {
+  const L = lugar();
+  parDeMayusculas(L);
+  const candadoGit = path.join(L.repo, '.git', 'packed-refs.lock');
+  fs.writeFileSync(candadoGit, '');
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'con el candado de otra sesión sacó referencias');
+  assert.deepStrictEqual(resultado(L).branches.pruneErrors, [], 'el candado de otra sesión no es un error');
+  assert.ok(!fs.existsSync(selloSemanal(L)), 'selló la semana con la limpieza pendiente');
+  fs.rmSync(candadoGit);
+  const otra = correr(L, ['--pass']);
+  assert.strictEqual(otra.rc, 0, otra.err);
+  assert.deepStrictEqual(remotas(L).sort(), ['HEAD', 'main', 'wt/Fila159'], 'la vuelta siguiente no las sacó');
+});
+
+test('T-2176 Ramas_SinRed_NoCambiaNada', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  fs.renameSync(path.join(L.base, 'producto.git'), path.join(L.base, 'remoto-apagado.git'));
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'sin red sacó referencias');
+  assert.deepStrictEqual(listas(L), [], 'sin red guardó una lista');
+  assert.ok(!fs.existsSync(selloSemanal(L)), 'sin red selló la semana');
+});
+
+test('T-2176 Ramas_SinPoderEscribirLaLista_NoSacaNadaYLoAnota', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  fs.mkdirSync(stateDir(L.home), { recursive: true });
+  fs.writeFileSync(listasDir(L), 'un archivo donde va la carpeta\n');
+  const antes = remotas(L);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.deepStrictEqual(remotas(L), antes, 'sacó referencias sin la lista escrita');
+  assert.match(resultado(L).branches.pruneErrors.join(' '), /producto: no pude guardar la lista/);
+});
+
+test('T-2176 Ramas_LaListaQuedaGuardada_YLasDeMasDe30DiasSeBorran', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja'], ['feat/vieja']);
+  const sha = git(L.repo, 'rev-parse', 'refs/remotes/origin/feat/vieja');
+  fs.mkdirSync(listasDir(L), { recursive: true });
+  const fechar = (nombre, dias) => { const f = path.join(listasDir(L), nombre); fs.writeFileSync(f, 'x\n'); const t = (Date.now() - dias * 24 * 3600 * 1000) / 1000; fs.utimesSync(f, t, t); return f; };
+  const vieja = fechar('vieja.txt', 31);
+  const reciente = fechar('reciente.txt', 10);
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.ok(!fs.existsSync(vieja), 'no borró la lista de hace más de 30 días');
+  assert.ok(fs.existsSync(reciente), 'borró una lista de hace 10 días');
+  const nueva = listas(L).filter((f) => f !== reciente);
+  assert.strictEqual(nueva.length, 1, nueva.join(', '));
+  assert.match(path.basename(nueva[0]), /^\d{4}-\d{2}-\d{2}T.*-producto-[0-9a-f]{8}\.txt$/);
+  const renglones = fs.readFileSync(nueva[0], 'utf8').split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.deepStrictEqual(renglones, [`${sha} feat/vieja`]);
+});
+
+test('T-2176 Ramas_DosReposConElMismoNombre_CadaUnoGuardaSuLista', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/vieja-uno'], ['feat/vieja-uno']);
+  // otro repo que también se llama producto, en otra carpeta de la raíz de repos, con su propio servidor
+  const bare = path.join(L.base, 'otro-remoto.git');
+  git(L.base, 'init', '-q', '--bare', '-b', 'main', bare);
+  const otro = path.join(L.root, 'otra-carpeta', 'producto');
+  git(L.base, 'clone', '-q', bare, otro);
+  git(otro, 'commit', '-q', '--allow-empty', '-m', 'primero');
+  git(otro, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:refs/heads/feat/vieja-dos');
+  git(otro, 'fetch', '-q', 'origin');
+  git(bare, 'update-ref', '-d', 'refs/heads/feat/vieja-dos');
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  const textos = listas(L).map((f) => fs.readFileSync(f, 'utf8')).sort();
+  assert.strictEqual(textos.length, 2, `una lista pisó a la otra\n${textos.join('\n')}`);
+  assert.match(textos.join('\n'), / feat\/vieja-uno\n/);
+  assert.match(textos.join('\n'), / feat\/vieja-dos\n/);
+});
+
+test('T-2176 Ramas_ElConteoSemanal_NoCuentaLaQueElServidorYaBorro', () => {
+  const L = lugar();
+  ramasEnServidor(L, ['feat/x', 'feat/sigue'], ['feat/sigue']);
+  git(L.repo, 'branch', '-q', '--track', 'feat/sigue', 'origin/feat/sigue');
+  const r = correr(L, ['--pass']);
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.ok(remotas(L).includes('feat/sigue'), 'sacó la que sigue una rama local');
+  assert.strictEqual(resultado(L).branches.total, 1, 'contó como «el servidor no borró» una que el servidor ya borró');
 });
 
 // ── Una sola carpeta, al cerrar su sesión o al entrar su pedido (T-1905) ───────────────────────────────────────────
