@@ -35,7 +35,7 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "crossing-files": { "ceiling": 354 },
+    "crossing-files": { "ceiling": 353 },
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 

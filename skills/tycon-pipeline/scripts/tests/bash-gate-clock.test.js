@@ -210,6 +210,57 @@ test('T11b BashGateClock_HungLaunch_IsCut @story-8.308 @ac-1 — un programa col
   assert.deepStrictEqual(quedan, [], 'quedó vivo el programa que lanzó el análisis');
 });
 
+// 🔴 Falla con: lo lanzado y esperado sin tope, que deja al hilo esperando al programa (en Windows, también a la salida);
+//    o un hilo que sigue tras el tope en lugar de quedarse quieto
+test('T11c BashGateClock_DeadlineCut_ThreadStops @story-8.308 @ac-1 — lo lanzado y esperado termina en la hora límite, y el hilo no sigue', async () => {
+  const { Worker } = require('worker_threads');
+  const G = require(RELOJ);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-tope-'));
+  const pids = path.join(dir, 'pids');
+  const anotados = () => (fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+  const cuerpo = `const { spawnSync } = require('child_process');
+const { parentPort } = require('worker_threads');
+const r = spawnSync(process.execPath, ['-e', 'require("fs").appendFileSync(process.env.TOY_CHILD_LOG, process.pid + "\\\\n"); setTimeout(() => {}, 30000)'], { env: { ...process.env, TOY_CHILD_LOG: ${JSON.stringify(pids)} } });
+parentPort.postMessage('siguió: ' + (r.error ? r.error.code : r.status));`;
+  // la hora límite, tal que el tope vence en 3 s: tiempo para que el programa arranque y se anote, también con carga
+  const hasta = Date.now() - G.TOPE_TRAS_EL_RELOJ_MS + 3000;
+  const hilo = new Worker(cuerpo, { eval: true, workerData: { lanzo: new Int32Array(new SharedArrayBuffer(4)), hasta }, execArgv: ['--require', RELOJ] });
+  const mensajes = [];
+  hilo.on('message', (m) => mensajes.push(m));
+  try {
+    const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
+    await new Promise((r) => setTimeout(r, 6000));
+    assert.deepStrictEqual(mensajes, [], 'cortado por el tope, el hilo no sigue');
+    assert.ok(anotados().length > 0, 'el programa llegó a arrancar (sin esto, nada que cortar daría verde)');
+    assert.deepStrictEqual(anotados().filter(vivo), [], 'el programa terminó en el tope');
+    const salio = new Promise((r) => hilo.once('exit', () => r(true)));
+    hilo.terminate();
+    assert.ok(await Promise.race([salio, new Promise((r) => setTimeout(() => r(false), 3000))]), 'el hilo quieto se deja parar');
+  } finally {
+    for (const pid of anotados()) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+    await hilo.terminate();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+// 🔴 Falla con: el tope puesto encima de un plazo propio más corto, o las opciones en un lugar que node no lee
+test('T11d BashGateClock_Deadline_RespectsOwnTimeoutAndOptions @story-8.308 @ac-1 — el tope respeta el plazo propio y las opciones de la llamada', () => {
+  const { conTope, TOPE_TRAS_EL_RELOJ_MS: TOPE } = require(RELOJ);
+  const puesto = { timeout: 1000 + TOPE, killSignal: 'SIGKILL' };
+  assert.strictEqual(conTope(['git', ['status']], null, 0), null, 'sin hora límite, la llamada como siempre');
+  const t = conTope(['git', ['status']], 1000, 0);
+  assert.deepStrictEqual(t.args, ['git', ['status'], puesto]);
+  assert.deepStrictEqual(conTope(['git', ['status'], { cwd: 'x', timeout: 999999999 }], 1000, 0).args[2], { cwd: 'x', ...puesto }, 'un plazo propio más largo baja al tope y el resto queda');
+  assert.strictEqual(conTope(['git', ['status'], { timeout: 5 }], 1000, 0), null, 'un plazo propio más corto queda');
+  assert.deepStrictEqual(conTope(['git status', { encoding: 'utf8' }], 1000, 0).args, ['git status', { encoding: 'utf8', ...puesto }], 'execSync con opciones');
+  assert.deepStrictEqual(conTope(['git'], 1000, 0).args, ['git', puesto], 'sin argumentos ni opciones');
+  assert.deepStrictEqual(conTope(['git', ['status'], undefined], 1000, 0).args, ['git', ['status'], puesto], 'las opciones en el lugar del undefined');
+  assert.strictEqual(conTope(['git'], 1000, 1000 + TOPE + 5000).args[1].timeout, 1, 'pasada la hora, el tope más corto (0 sería sin tope)');
+  assert.strictEqual(t.vencio({ code: 'ETIMEDOUT' }), true);
+  assert.strictEqual(t.vencio({ code: 'ENOENT' }), false);
+  assert.strictEqual(t.vencio(undefined), false);
+});
+
 test('T2 BashGateClock_Verdict_PassesThrough @story-8.308 @ac-2 — el veredicto del análisis pasa tal cual', (t) => {
   const c = corral(t);
   let r = c.correr('healthy', 'ls');

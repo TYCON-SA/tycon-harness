@@ -1001,13 +1001,16 @@ function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null, entri
   for (const e of entries) {
     const dest = path.join(incomingDir, ...String(e.target).split('/'));
     const cacheDir = path.join(own.thirdParty, String(e.commit).slice(0, 12), String(e.target).replace(/[\\/]/g, '__'));
+    // la carpeta temporal del comprimido se borra en el finally: un error entre que se crea y se borra (la caché que no
+    // se puede escribir, el disco lleno) la dejaba tirada en el temporal del sistema, una por skill y por arranque
+    let tmp = null;
     try {
       const cached = cacheGood(cacheDir, e);
       if (cached) { copyFiles(cacheDir, cached, dest); if (log) log(`release: terceros: ${e.target} desde la caché (${sha7(e.tree)})`); continue; }
       const tar = tarballOf(e);
       if (tar.failure) { failed(tar.failure, e.target); continue; }
       // sólo la subcarpeta de la skill: lo demás del repo de origen (enlaces incluidos) no se juzga ni se escribe
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-third-party-'));
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-third-party-'));
       const x = TR.extractTarGz(tar.body, tmp, { stripRoot: true, only: e.path || null });
       if (!x.ok) { fs.rmSync(tmp, { recursive: true, force: true }); notes.push(`skills de terceros: ${e.target}: ${x.reason}`); continue; }
       const prefix = e.path ? `${String(e.path).replace(/\/+$/, '')}/` : '';
@@ -1025,7 +1028,9 @@ function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null, entri
       fs.rmSync(tmp, { recursive: true, force: true });
       copyFiles(cacheDir, files, dest);
       if (log) log(`release: terceros: ${e.target} bajada de ${e.origin} (${sha7(e.commit)}) y guardada en la caché`);
-    } catch (err) { notes.push(`skills de terceros: ${e.target}: ${err.message}; queda para el aplicador`); }
+    } catch (err) { notes.push(`skills de terceros: ${e.target}: ${err.message}; queda para el aplicador`); } finally {
+      if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* el temporal del sistema: lo limpia él */ } }
+    }
   }
   // un mismo motivo (el origen no se ve, sin red) se dice UNA vez con cuántas skills alcanza, no setenta veces
   for (const [why, targets] of byFailure) notes.push(`skills de terceros: ${targets.length} skill(s) no se pudieron bajar (${targets.slice(0, 3).join(', ')}${targets.length > 3 ? ', …' : ''}): ${why}; las repone npx @tyconsa/harness@latest cuando haya red`);

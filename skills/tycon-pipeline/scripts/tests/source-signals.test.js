@@ -624,3 +624,21 @@ test('T20 Textos_GuiasYSkill_PreguntaYFreno @story-8.196 @ac-17', () => {
   assert.match(leer('guides/owner-signatures.md'), /adhoc-lane:datos/);
   assert.match(leer('guides/coordination.md'), /«Sí, aprobar».*«No»|«No».*«Sí, aprobar»/s);
 });
+
+test('T33 LeerTexto_PorSuMarca_Utf8Utf16YLatin1_ConNulosSinMarcaNoSeSabe (T-2144)', () => {
+  const { leerTexto } = SS();
+  const TEXTO = 'DELETE FROM Pedidos;\n';
+  const le = Buffer.from(TEXTO, 'utf16le');
+  const be = Buffer.from(le);
+  for (let i = 0; i + 1 < be.length; i += 2) { const x = be[i]; be[i] = be[i + 1]; be[i + 1] = x; }
+  assert.strictEqual(leerTexto(Buffer.from(TEXTO)), TEXTO);
+  assert.strictEqual(leerTexto(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(TEXTO)])), TEXTO);
+  assert.strictEqual(leerTexto(Buffer.concat([Buffer.from([0xff, 0xfe]), le])), TEXTO);
+  assert.strictEqual(leerTexto(Buffer.concat([Buffer.from([0xfe, 0xff]), be])), TEXTO);
+  // un byte suelto de Latin-1 (una «ñ»): se lee, y la palabra sigue a la vista
+  assert.match(leerTexto(Buffer.concat([Buffer.from([0x2d, 0x2d, 0x20, 0x61, 0xf1, 0x6f, 0x0a]), Buffer.from(TEXTO)])), /año\nDELETE FROM/);
+  // UTF-16 sin marca, o un binario: no se sabe qué dice
+  assert.strictEqual(leerTexto(le), null);
+  assert.strictEqual(leerTexto(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d])), null);
+  assert.strictEqual(leerTexto(Buffer.alloc(0)), '');
+});

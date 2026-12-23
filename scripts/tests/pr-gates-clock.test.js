@@ -16,6 +16,8 @@ const { fakeTool } = require('./lib/fake-tool.js');
 const ROOT = path.join(__dirname, '..', '..');
 const PRE_COMMIT = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-pre-commit.js');
 const AUTO_COMPLETE = path.join(ROOT, 'scripts', 'hooks', 'pr-auto-complete-guard.js');
+const WRITE_GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+const PUBLIC_PUSH = path.join(ROOT, 'scripts', 'hooks', 'public-push-guard.js');
 // un freno trabado espera esto antes de que la prueba lo corte: con reloj de 2 s tiene que salir mucho antes
 const CORTE_MS = 25000;
 
@@ -118,6 +120,26 @@ test('T1 PreCommit_GitHangs_BlocksWithinItsClock @story-8.308 — con git trabad
 });
 
 // 🔴 Falla con: el freno de auto-completar sin reloj, colgado al cargar una pieza, espera hasta que la herramienta lo corta.
+// 🔴 Falla con: un freno que espera al programa colgado más allá de su reloj, o que no frena al vencerlo
+test('T1b FourGates_ProgramHangs_BlockWithinTheirClock @story-8.308 — con un programa colgado, cada uno de los cuatro frenos frena a tiempo y lo dice', (t) => {
+  const casos = [
+    ['escrituras', WRITE_GATE, 'echo hola > specs/a.md', 'TYCON_BASH_GATE_TIMEOUT_S', /el freno de escrituras no alcanzó a decidir/],
+    ['commit', PRE_COMMIT, 'git commit -m x', 'TYCON_PRE_COMMIT_TIMEOUT_S', /el freno del commit no alcanzó a decidir/],
+    ['publicación', PUBLIC_PUSH, 'gh pr merge 5 --auto --merge', 'TYCON_PUBLIC_GUARD_TIMEOUT_S', /el freno de publicación no alcanzó a revisar/],
+    ['auto-completar', AUTO_COMPLETE, 'az repos pr update --id 5 --draft false', 'TYCON_PR_AUTO_COMPLETE_TIMEOUT_S', /el freno de auto-completar no alcanzó a decidir/],
+  ];
+  for (const [nombre, guion, command, variable, dice] of casos) {
+    const L = lab(t);
+    const r = L.correr(guion, command, { PATH: binTrabado(L.dir), [variable]: '2' });
+    assert.strictEqual(r.code, 2, `${nombre}: frena (salió ${r.code} en ${r.ms} ms): ${r.err.slice(0, 200)}`);
+    assert.ok(r.ms < 12000, `${nombre}: frena a tiempo (${r.ms} ms)`);
+    assert.match(r.err, dice, `${nombre}: dice que no alcanzó`);
+    const quedan = vivos(L.dir);
+    for (const pid of quedan) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+    assert.deepStrictEqual(quedan, [], `${nombre}: al frenar no queda vivo nada de lo que lanzó el freno`);
+  }
+});
+
 test('T2 AutoComplete_PieceHangs_BlocksWithinItsClock @story-8.308 — colgado por dentro, el freno de auto-completar frena a los 2 s', (t) => {
   const L = lab(t);
   const guion = arbolConPiezaColgada(L.dir, 'legacy-names.js');

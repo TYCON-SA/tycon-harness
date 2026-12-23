@@ -3572,6 +3572,53 @@ block('El portón cuenta para un criterio sólo por su @ac', () => {
       h.perAc[3].verdict === 'RUNTIME' && JSON.stringify(h.perAc[3].enVivoSinCorrer) === '["E1"]' && !h.perAc[1].enVivoSinCorrer,
       JSON.stringify([h.perAc[1], h.perAc[3]]));
   }
+  // la fila que declara un humo corrió, para un criterio, si ese criterio tiene un humo vigente y en verde; la que nombra
+  // un portón de navegador, no
+  {
+    const conFila = (fila, preparar) => {
+      const g = makeWorkspace();
+      const t = fs.readFileSync(g.storyPath, 'utf8');
+      fs.writeFileSync(g.storyPath, t.replace(/^\| E1 \|.*$/m, fila));
+      preparar(g);
+      return rm.compute({ storyPath: g.storyPath, gatesLogPath: g.gatesLog, stateDir: path.join(g.ws, 'estado') });
+    };
+    const L = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
+    // la misma hora en todos: el hash que se compara la lleva
+    const ts = L.nowTs();
+    const humo = (acs, extra = {}) => (g) => L.append({ dodDir: g.dodDir, gatesLog: g.gatesLog, story: '9.9', acs, ts, ...extra });
+    const sinCorrer = (m) => JSON.stringify(m.perAc[3].enVivoSinCorrer || []);
+    const MARCA = '| E1 | `Humo_Flujo` | 1,3 | e2e | `[smoke]` contra el servidor local | y |';
+    const navegador = conFila('| E1 | `story-9-9.spec.ts::flujo` | 1,3 | e2e | x | y |', humo([3]));
+    for (const [forma, fila] of Object.entries({
+      'la marca [smoke]': MARCA,
+      'el nivel smoke': '| E1 | `Humo_Flujo` | 1,3 | smoke | contra el servidor local | y |',
+      'smoke-run.sh en la fila': '| E1 | `Humo_Flujo` | 1,3 | e2e | con `smoke-run.sh` | y |',
+      'un humo que abre un navegador': '| E1 | `Humo_Flujo` | 1,3 | e2e | con `smoke-run.sh`, navegador real (Playwright) | y |',
+    })) {
+      const m = conFila(fila, humo([3]));
+      check(`Matriz_FilaDeHumoConSuHumo_Corrio — ${forma}: E1 no figura sin correr en el 3, sí en el 1, y el veredicto es el de siempre`,
+        m.perAc[3].verdict === 'RUNTIME' && sinCorrer(m) === '[]' && JSON.stringify(m.perAc[1].enVivoSinCorrer) === '["E1"]'
+          && m.hash === navegador.hash, JSON.stringify([m.perAc[1], m.perAc[3], m.hash, navegador.hash]));
+    }
+    for (const [forma, fila] of Object.entries({
+      'nombra su spec': '| E1 | `story-9-9.spec.ts::flujo` | 1,3 | e2e | x | y |',
+      'nombra su spec y lleva la marca': '| E1 | `story-9-9.spec.ts::flujo` | 1,3 | e2e | `[smoke]` | y |',
+      'el nivel es Playwright': '| E1 | `Flujo` | 1,3 | e2e (Playwright) | `[smoke]` | y |',
+      'el nivel mezcla e2e y smoke': '| E1 | `Flujo` | 1,3 | e2e smoke | x | y |',
+    })) {
+      const m = conFila(fila, humo([3]));
+      check(`Matriz_FilaDeNavegadorConHumo_SigueSinCorrer — ${forma}`, sinCorrer(m) === '["E1"]', JSON.stringify(m.perAc[3]));
+    }
+    for (const [caso, preparar] of Object.entries({
+      'un humo vencido': humo([3], { ts: '2026-01-05T10:00:00Z' }),
+      'un humo en rojo': humo([3], { exit: 1 }),
+      'el humo de otro criterio': humo([1]),
+      'un humo que sólo corre pruebas de código': humo([3], { cmd: 'node --test a.test.js' }),
+    })) {
+      const m = conFila(MARCA, preparar);
+      check(`Matriz_FilaDeHumoSinHumoQueValga_SigueSinCorrer — ${caso}`, sinCorrer(m) === '["E1"]', JSON.stringify(m.perAc[3]));
+    }
+  }
   const otraHistoria = r(['flujo @story-9.9 @ac-1', 'de otra historia @story-9.8 @ac-3']);
   check('Matriz_AcDeOtraHistoria_NoCuenta — @story-9.8 @ac-3 no cubre el criterio 3 de la 9.9',
     otraHistoria.perAc[3].verdict !== 'RUNTIME', JSON.stringify(otraHistoria.perAc[3]));
