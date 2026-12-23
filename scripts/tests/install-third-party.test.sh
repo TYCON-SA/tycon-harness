@@ -271,22 +271,30 @@ else
   unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
   quedo="$(ls "$BASE/tmp17" | grep -c '^tycon-third-party-')"
   # En Windows, el control del corte del árbol: cortar sólo a git deja vivo al que habla con la red, y la carpeta no se deja
-  # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Los procesos se cuentan con el PowerShell
-  # que trae Windows; si no contesta, o si git no queda esperando al servidor mudo, sale 2: no medido.
+  # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Git corre con el ambiente del
+  # laboratorio, el que arma lab_env (lo deja escrito un node lanzado con él), y no ve el proxy de T20. Los procesos se
+  # cuentan fuera de ese ambiente, con la lectura de procesos de Windows del arnés (leerArbolWindows: PowerShell de su ruta
+  # fija, medido de 0,7 a 2,2 s): adentro, en una casa vacía, PowerShell arranca en frío y una noche pasó de 60 s. Si no
+  # contesta, o si git no queda esperando al servidor mudo, sale 2: no medido, con cuánto esperó la lectura, para que
+  # «lento» no se confunda con «colgado».
+  # reloj: T17 muestra cuánto esperó la lectura de procesos, para separar lento de colgado; no afirma ninguna duración
   if [ "$EN_WINDOWS" = 1 ]; then
-    causa="$(lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e '
+    lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.env))' "$(native_path "$BASE/env17.json")"
+    causa="$(node -e '
 const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
-const [tmp, port] = process.argv.slice(1); const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
-spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true });
-const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000 });
+const [tmp, port, envFile, lib] = process.argv.slice(1); const env = JSON.parse(fs.readFileSync(envFile, "utf8"));
+const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
+spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true, env });
+const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000, env });
 if (!r.error || r.error.code !== "ETIMEDOUT") { fs.writeSync(1, "git no quedó esperando al servidor mudo: " + (r.error ? r.error.code : "salió " + r.status + " " + String(r.stderr).slice(0, 300))); process.exit(2); }
-const ps = "Get-CimInstance Win32_Process | Where-Object { $_.Name -like \"git*\" -and $_.CommandLine -like \"*127.0.0.1:" + port + "*\" } | ForEach-Object { $_.Name }";
-const q = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, encoding: "utf8", timeout: 60000 });
-if (q.error || q.status !== 0) { fs.writeSync(1, "PowerShell no contó los procesos: " + (q.error ? q.error.code : "salió " + q.status + " " + String(q.stderr).slice(0, 300))); process.exit(2); }
-const left = String(q.stdout).split(/\s+/).filter(Boolean);
+const t0 = Date.now(); const arbol = require(lib).leerArbolWindows({ timeout: 60000 }); const espero = ((Date.now() - t0) / 1000).toFixed(1);
+if (!arbol) { fs.writeSync(1, "PowerShell no contó los procesos: la lectura esperó " + espero + " s, con tope de 60"); process.exit(2); }
+const primero = (c) => { const m = /^\s*(?:"([^"]*)"|(\S+))/.exec(String(c)); return m ? m[1] || m[2] : ""; };
+const nombre = (p) => path.win32.basename(p.ejecutable || primero(p.comando));
+const left = arbol.filter((p) => /^git/i.test(nombre(p)) && String(p.comando).includes("127.0.0.1:" + port)).map(nombre);
 let rm = "la borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }
-console.log("git " + (r.error ? r.error.code : "salió " + r.status) + ", siguen " + left.length + " proceso(s) [" + left.join(", ") + "], borrar la carpeta " + rm);
-process.exitCode = left.length && fs.existsSync(dir) ? 0 : 1;' "$(native_path "$BASE/tmp")" "$PORT" 2>&1)"
+console.log("git " + (r.error ? r.error.code : "salió " + r.status) + ", siguen " + left.length + " proceso(s) [" + left.join(", ") + "] (contados en " + espero + " s), borrar la carpeta " + rm);
+process.exitCode = left.length && fs.existsSync(dir) ? 0 : 1;' "$(native_path "$BASE/tmp")" "$PORT" "$(native_path "$BASE/env17.json")" "$(native_path "$TCG/scripts/lib/owner-window.js")" 2>&1)"
     case $? in
       0) ok "T17 control: cortar sólo a git deja la carpeta ($causa)" ;;
       1) bad "T17 control: cortar sólo a git no deja la carpeta, la causa es otra: $causa" ;;
