@@ -185,6 +185,7 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
           SUITES: ${{ inputs.suites }}
+          TYCON_PORTABLE_CAP_MS: '2700000'
           WORK: ${{ runner.temp }}\windows-pr
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
