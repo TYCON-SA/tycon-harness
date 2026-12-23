@@ -313,3 +313,22 @@ test('Reenvio T-839: el comentario «# tanda» del renglón ata el archivo con e
   assert.deepEqual(nombres(`src/${NFD}.js`, `src/${NFC}.js`), ['B']);
   assert.deepEqual(nombres(`src/${NFC}.js`, `src/${NFD}.js`), ['B']);
 });
+
+test('T-1987: la función única de git se pide acá, y contesta lo mismo que la de scripts/lib', () => {
+  const G = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+  const rama = ['rev-parse', '--abbrev-ref', 'HEAD'];
+  assert.equal(R.gitOut(COPY, rama), 'feat/1-2-algo');
+  assert.equal(R.gitOrThrow(COPY, rama), G.gitOrThrow(COPY, rama));
+  assert.deepEqual(R.runGit(COPY, ['rev-parse', '--verify', '--quiet', 'no-existe']), G.runGit(COPY, ['rev-parse', '--verify', '--quiet', 'no-existe']));
+  assert.throws(() => R.gitOrThrow(COPY, ['rev-parse', '--verify', '--quiet', 'no-existe']));
+});
+
+test('T-1987: sin scripts/lib al lado, path-resolver.js carga y contesta de rutas; las de git tiran', () => {
+  const solo = path.join(LAB, 'solo-skills', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  fs.mkdirSync(solo, { recursive: true });
+  for (const f of ['path-resolver.js', 'path-shape.js']) fs.copyFileSync(path.join(LIB, f), path.join(solo, f));
+  const S = require(path.join(solo, 'path-resolver.js'));
+  assert.equal(S.isInside(path.join(REPO, 'src'), REPO), true);
+  assert.equal(S.gitCommonDir(COPY), R.gitCommonDir(COPY));
+  for (const f of ['runGit', 'gitOut', 'gitOrThrow']) assert.throws(() => S[f](COPY, ['--version']), { code: 'MODULE_NOT_FOUND' }, f);
+});

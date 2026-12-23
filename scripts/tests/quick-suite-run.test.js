@@ -62,6 +62,9 @@ function entorno(c, env = {}) {
   for (const k of ['TYCON_HOME', 'TYCON_SUITE_TURN', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete base[k];
   return { ...base, ...env };
 }
+// Windows corta un proceso sin avisarle: no suelta nada ni borra su casa. Lo que deja lo toma el arranque siguiente
+const CORTE_SIN_AVISO = process.platform === 'win32';
+const temporalPropia = (c) => ({ TMPDIR: c.base, TEMP: c.base, TMP: c.base });
 function correr(c, files, env = {}) {
   return spawnSync(process.execPath, args(c, files), { encoding: 'utf8', env: entorno(c, env), timeout: 60000 });
 }
@@ -106,15 +109,16 @@ test('QuickSuite_Red_RunsAgainAndSaysSo — una suite roja sale 1 y el arranque 
 test('QuickSuite_Killed_RunsAgainAndReleasesLock — una corrida cortada no cuenta como probada ni deja el candado', async () => {
   const c = armar();
   const f = suite(c, 'lenta');
-  const p = spawn(process.execPath, args(c, [f]), { stdio: 'ignore', env: entorno(c, { QS_MS: '4000' }) });
+  const p = spawn(process.execPath, args(c, [f]), { stdio: 'ignore', env: entorno(c, { QS_MS: '4000', ...temporalPropia(c) }) });
   const deadline = Date.now() + 10000;
   while (corridas(c, 'lenta') === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   const fin = p.exitCode !== null ? Promise.resolve() : new Promise((r) => p.on('exit', r));
   p.kill('SIGTERM');
   await fin;
-  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite.lock')), 'cortada, dejó el candado tomado');
+  assert.strictEqual(fs.existsSync(path.join(c.state, 'quick-suite.lock')), CORTE_SIN_AVISO, 'cortada, dejó el candado tomado');
   correr(c, [f]);   // la misma suite, sin tocar nada en disco
   assert.strictEqual(corridas(c, 'lenta'), 2, 'el arranque siguiente no la volvió a correr: un corte la dejó callada');
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite.lock')), 'el arranque siguiente no soltó el candado de la cortada');
 });
 
 test('QuickSuite_Cap_HalfTheCores — corre a lo sumo la mitad de los núcleos a la vez (mínimo 1)', () => {
@@ -195,14 +199,16 @@ test('QuickSuite_HeavyTurn_KilledReleasesIt — cortada mientras corre con el tu
   const c = armar();
   const f = suite(c, 'lenta');
   const turno = archivoDelTurno(c);
-  const p = spawn(process.execPath, args(c, [f]), { stdio: 'ignore', env: entorno(c, { QS_MS: '4000', TYCON_SUITE_TURN: '1' }) });
+  const p = spawn(process.execPath, args(c, [f]), { stdio: 'ignore', env: entorno(c, { QS_MS: '4000', TYCON_SUITE_TURN: '1', ...temporalPropia(c) }) });
   const deadline = Date.now() + 10000;
   while (corridas(c, 'lenta') === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   assert.ok(fs.existsSync(turno), 'corría sin el turno tomado');
   const fin = p.exitCode !== null ? Promise.resolve() : new Promise((r) => p.on('exit', r));
   p.kill('SIGTERM');
   await fin;
-  assert.ok(!fs.existsSync(turno), 'cortada, dejó el turno tomado');
+  assert.strictEqual(fs.existsSync(turno), CORTE_SIN_AVISO, 'cortada, dejó el turno tomado');
+  correr(c, [f], { TYCON_SUITE_TURN: '1' });
+  assert.ok(corridas(c, 'lenta') === 2 && !fs.existsSync(turno), 'el turno de la cortada trabó el arranque siguiente, o quedó tomado');
 });
 
 test('QuickSuite_HeavyTurn_CannotAsk_RunsAndSaysSo — sin poder pedir el turno, corre igual y lo escribe', () => {

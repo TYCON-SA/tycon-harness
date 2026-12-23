@@ -28,6 +28,8 @@ const REPO = path.resolve(__dirname, '..', '..');
 const LIB = path.join(REPO, 'scripts', 'lib', 'bmad-guard.js');
 const GUARD = path.join(REPO, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const { juzgar, repoEsNuestro } = require(LIB);
+// la ruta de Windows dentro del comando va con `/`, como la escribe un agente: bash se come cada `\` sin comillas
+const { sh } = require('./lib/shell-path.js');
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bmad-guard-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -108,16 +110,16 @@ test('T6 Limpieza_AbreviadaComoLaAceptaPython_Frena', () => {
 
 test('T7 Limpieza_ConLaRaizEscritaEnteraOConIgual_MiraEsaRaiz', () => {
   const l = lugar();
-  const cmd = (raiz) => `python3 ${MIG} --project-root=${raiz} --skill s --clean`;
+  const cmd = (raiz) => sh`python3 ${MIG} --project-root=${raiz} --skill s --clean`;
   assert.strictEqual(regla(juzgar(cmd(l.conTycon), { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
   assert.strictEqual(juzgar(cmd(l.ajeno), { cwd: l.conTycon, home: l.home }), null, 'la raíz absoluta manda, no la carpeta de la sesión');
-  assert.strictEqual(regla(juzgar(`python3 ${MIG} --p ${l.conHistoria} --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1', '--p es --project-root abreviado');
+  assert.strictEqual(regla(juzgar(sh`python3 ${MIG} --p ${l.conHistoria} --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1', '--p es --project-root abreviado');
 });
 
 test('T8 Limpieza_DespuesDeUnCd_MiraLaCarpetaDelCd', () => {
   const l = lugar();
-  assert.strictEqual(regla(juzgar(`cd ${l.conTycon} && ${limpiar(' --clean')}`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
-  assert.strictEqual(regla(juzgar(`(cd ${l.ajeno}); ${limpiar(' --clean')}`, { cwd: l.conTycon, home: l.home })), 'BMAD-C1',
+  assert.strictEqual(regla(juzgar(sh`cd ${l.conTycon} && ${limpiar(' --clean')}`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
+  assert.strictEqual(regla(juzgar(sh`(cd ${l.ajeno}); ${limpiar(' --clean')}`, { cwd: l.conTycon, home: l.home })), 'BMAD-C1',
     'un cd en una subshell no se lleva la carpeta: ante la duda cuenta también la de la sesión');
 });
 
@@ -327,7 +329,7 @@ test('T30 Limpieza_ConLaRaizEnPWD_MiraLaCarpetaDondeCorre', () => {
   const c = `python3 ${MIG} --project-root "$PWD" --skill s --clean`;
   assert.strictEqual(juzgar(c, { cwd: l.ajeno, home: l.home }), null);
   assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1');
-  assert.strictEqual(regla(juzgar(`cd ${l.conHistoria} && python3 ${MIG} --project-root "\${PWD}" --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
+  assert.strictEqual(regla(juzgar(sh`cd ${l.conHistoria} && python3 ${MIG} --project-root "\${PWD}" --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
 });
 
 test('T32 InformeConRmYHeredocQueNombraLaLimpieza_Pasa — A488', () => {

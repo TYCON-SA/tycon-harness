@@ -15,8 +15,10 @@ const path = require('path');
 
 // `*` y `?`: los corchetes y las llaves son nombres de verdad en las rutas dinámicas (`app/[id]/page.tsx`)
 const COMODIN = /[*?]/;
-// la evidencia del arnés: los registros de `.advisors/` y lo que el pase guarda de cada prueba (`*.txt`, COMO-SE-CORRIO)
-const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes\/.+)$/i;
+// la evidencia del arnés: los registros de `.advisors/` y lo que el pase guarda de cada prueba (`*.txt`, COMO-SE-CORRIO),
+// en la carpeta de la vuelta vigente y en la que el arnés aparta al lanzar la siguiente (`step-05b-probes-anteriores/<hora>/`,
+// adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
+const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
 // los nombres de un motivo que no dice qué se arregla
 const VAGO = /(^|[^\p{L}])(varios|varias|arreglos|pendientes?|etc\.?|cosas|otros|otras)(?=$|[^\p{L}])/iu;

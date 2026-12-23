@@ -220,20 +220,20 @@ function computeDodCheckerNeeded(args, deps = {}) {
     motivos.push(`no pude mirar el diff de la corrida (sin base: ${por}): se invoca`);
     preguntas.worker = { respuesta: null, detalle: 'sin base de la corrida' };
   } else {
-    const { spawnSync } = require('child_process');
+    const { runGit } = require('./path-resolver.js');
     // Todo desde la RAÍZ del repo y sin comillas: `ls-files` desde una subcarpeta sólo lista esa subcarpeta, y con
     // `core.quotePath` por defecto una ruta con tilde sale entre comillas y con escapes.
-    const t = spawnSync('git', ['-C', repo, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const top = t.error || t.status !== 0 ? null : t.stdout.trim();
-    const git = (argv) => spawnSync('git', ['-C', top || repo, '-c', 'core.quotePath=false', ...argv], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    const t = runGit(repo, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
+    const top = t.ok ? t.out : null;
+    const git = (argv) => runGit(top, ['-c', 'core.quotePath=false', ...argv], { maxBuffer: 64 * 1024 * 1024 });
     const d = top ? git(['diff', '--name-only', '-z', base.ref]) : null;
     const u = top ? git(['ls-files', '--others', '--exclude-standard', '-z']) : null;
-    const falla = [t, d, u].find((r) => !r || r.error || r.status !== 0);
+    const falla = [t, d, u].find((r) => !r || !r.ok);
     if (falla) {
-      motivos.push(`no pude mirar el diff (${(falla && falla.error && falla.error.code) || (falla && (falla.stderr || '').trim().split('\n')[0]) || (falla ? `git salió ${falla.status}` : 'sin raíz del repo')}): se invoca`);
+      motivos.push(`no pude mirar el diff (${(falla.error && falla.error.code) || falla.err.split('\n')[0] || `git salió ${falla.status}`}): se invoca`);
       preguntas.worker = { respuesta: null, detalle: 'git diff falló' };
     } else {
-      const delDiff = [...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean)
+      const delDiff = [...d.raw.split('\0'), ...u.raw.split('\0')].filter(Boolean)
         .filter((f) => grupoDeWorker(f)).map((f) => path.join(top, f));
       const tocados = [...new Set([...delDiff, ...deLaCorrida])];
       const workers = [];
