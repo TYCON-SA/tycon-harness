@@ -349,11 +349,14 @@ function nombraA(t, rel, desde = null, memo = null) {
   const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
   const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
   const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
+  const esJson = !!desde && /\.json$/i.test(desde);
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
-      // la carpeta como clave de un JSON o de un objeto (`"scripts":` de un package.json) es un nombre, no una ruta: no
-      // cuenta. Como palabra suelta o como valor (un COPY de un Dockerfile, una lista de archivos), sí
-      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}(?!["']\\s*:)($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
+      // en un .json, la carpeta como clave exacta de un objeto (`"scripts": {` de un package.json, `"tools": {` de un
+      // dotnet-tools.json) es un nombre, no una ruta: no cuenta. Como valor, como parte de una ruta (`"./sql": {`) o en
+      // otro archivo, sí
+      const texto = esJson ? t.replace(new RegExp(`"${enTexto(d)}"\\s*:\\s*\\{`, 'g'), ' ') : t;
+      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(texto)) return 'carpeta';
     }
   }
   // los comodines de un texto se buscan una vez: el mismo texto se pregunta por cada guion del repo

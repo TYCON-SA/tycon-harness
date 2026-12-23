@@ -2416,11 +2416,11 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       escribir(d, sql, LIMPIAR);
       return { d, r: RP().sqlSuelto(d, sql) };
     };
-    // una clave no es una ruta: el package.json de casi todo repo trae «"scripts":»
+    // en un .json, la clave exacta de un objeto no es una ruta: el package.json de casi todo repo trae «"scripts": {»
     const claves = [
       [{ 'package.json': '{ "scripts": { "build": "tsc" } }\n' }, 'scripts/limpiar.sql'],
-      [{ 'appsettings.json': '{ "tools" : { "x": 1 } }\n' }, 'tools/limpiar.sql'],
-      [{ 'config.js': "module.exports = { 'sql': 1 };\n" }, 'sql/limpiar.sql'],
+      [{ '.config/dotnet-tools.json': '{ "version": 1, "tools" :\n  { "dotnet-ef": { "version": "8.0.0" } } }\n' }, 'tools/limpiar.sql'],
+      [{ 'appsettings.json': '{ "sql": { "timeout": 30 } }\n' }, 'sql/limpiar.sql'],
     ];
     for (const [archivos, sql] of claves) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: true }, Object.keys(archivos)[0]);
     const { d } = caso(claves[0][0], claves[0][1]);
@@ -2442,6 +2442,14 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
       [{ 'angular.json': '{ "assets": ["sql"] }\n' }, 'sql/limpiar.sql', 'angular.json'],
       // una variable con el nombre de la carpeta no despliega, pero no se distingue de una palabra suelta: en duda, alto
       [{ 'src/Repo.cs': 'var sql = "SELECT 1";\n' }, 'sql/limpiar.sql', 'src/Repo.cs'],
+      // comilla y dos puntos fuera de un .json, o con un valor que no es un objeto, puede desplegar
+      [{ 'setup.py': "setup(package_data={'sql': ['*']})\n" }, 'sql/limpiar.sql', 'setup.py'],
+      [{ 'deploy.js': 'const copias = { "sql": "/opt/db" };\nfor (const [de, a] of Object.entries(copias)) fs.cpSync(de, a);\n' }, 'sql/limpiar.sql', 'deploy.js'],
+      [{ 'deploy.py': 'if carpeta == "sql":\n    shutil.copytree(carpeta, destino)\n' }, 'sql/limpiar.sql', 'deploy.py'],
+      [{ 'build.js': 'const dir = prod ? "sql" : "sql-dev";\nfs.cpSync(dir, out);\n' }, 'sql/limpiar.sql', 'build.js'],
+      [{ 'deploy.js': "switch (carpeta) { case 'sql': { fs.cpSync(carpeta, destino); } }\n" }, 'sql/limpiar.sql', 'deploy.js'],
+      [{ 'copias.json': '{ "sql": "/opt/db" }\n' }, 'sql/limpiar.sql', 'copias.json'],
+      [{ 'package.json': '{ "exports": { "./sql": { "default": "./dist/index.js" } } }\n' }, 'sql/limpiar.sql', 'package.json'],
     ];
     for (const [archivos, sql, quien] of altos) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: false, por: `carpeta (${quien})` }, quien);
   });
