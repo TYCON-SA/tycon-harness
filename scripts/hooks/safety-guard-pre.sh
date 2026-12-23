@@ -706,6 +706,31 @@ block() {
   exit 2
 }
 
+# ask_rules <hecho> [lectura] [forma] [detalle] — qué hace el reglamento (scripts/lib/command-rules.json, por la
+# función `answer` de scripts/lib/shadow-mode.js) con lo que el freno vio. La lectura dice si el lector que lo confirma
+# leyó (`ok`), se cayó (`failed`) o falta (`missing`); la forma, si lo que disparó fue la de bash o la de PowerShell. Con
+# `stop` frena con la regla y los textos de la tabla (la emergencia, el registro y la salida siguen en `block`); con
+# `pass` vuelve y el freno sigue con las demás reglas. Sin una respuesta clara (sin node, sin la tabla, una respuesta que
+# este freno no sabe mostrar) frena por `block` con la regla RULES-C1 y un cartel corto. El detalle va por la entrada,
+# nunca como argumento. Se lee en el shell principal (un `exit` de `block` dentro de una tubería no saldría del freno), y
+# cada `read` va en una lista con `||`: la trampa de errores dejaría pasar.
+ask_rules() {
+  local _raiz="" _lib _r="" _regla="" _motivo="" _alt=""
+  # tolera: sin la raíz no hay tabla, y el freno frena abajo con el cartel corto
+  _raiz="$(cd "$_SG_DIR/../.." 2>/dev/null && pwd)" || _raiz=""
+  _lib="$_raiz/scripts/lib/shadow-mode.js"
+  if [[ -n "$_raiz" && -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    # tolera: una respuesta que no llega entera (o el error de node) deja _r vacío, y el freno frena con el cartel corto
+    { IFS= read -r -d '' _r && IFS= read -r -d '' _regla && IFS= read -r -d '' _motivo && IFS= read -r -d '' _alt; } < <(printf '%s' "${4:-}" | "$HNODE" "$_lib" answer "$1" "${2:-ok}" "${3:-bash}" 2>/dev/null) || _r=""
+  fi
+  case "$_r" in
+    pass) return 0 ;;
+    stop) if [[ -n "$_regla" && -n "$_motivo" ]]; then block "$_regla" "$_motivo" "$_alt"; fi ;;
+  esac
+  block "RULES-C1" "El reglamento de los frenos no dio una respuesta clara para «$1»${_motivo:+ (${_motivo})}. Lo que no se pudo mirar no pasa callado." \
+    "Reinstalá el arnés (/tycon-harness dice si quedó bien instalado)."
+}
+
 # ============================================================
 # Reglas (orden = prioridad de match)
 # ============================================================
@@ -927,12 +952,17 @@ fi
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
 # por la limpieza de temporales, sin permiso), prueba en la carpeta temporal del sistema, sin $TMPDIR: en Linux, `mktemp`
 # sin argumentos también la usa y volvería a fallar. Si tampoco se puede, frena.
-# _lector_dice <pregunta> <respuesta> <comando>: le pregunta al lector y sale con 0 sólo si contesta eso
+# _lector_dice <pregunta> <respuesta> <comando>: le pregunta al lector y sale con 0 sólo si contesta eso. Deja en
+# _LECTOR_LEYO si leyó (`ok`: contestó, eso u otra cosa), si se cayó (`failed`) o si falta (`missing`: sin la pieza, sin
+# node, o PowerShell, que no lee); el reglamento elige con eso la respuesta.
+_LECTOR_LEYO=""
 _lector_dice() {
+  _LECTOR_LEYO="missing"
   tool_is_ps && return 1
   local _lib _salida _pid _vigia _respuesta
   _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  _LECTOR_LEYO="failed"
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
   # tolera: si el lector falla, su error no sirve al freno; la respuesta no es la pedida y el freno frena como siempre
   printf '%s' "$3" | "$HNODE" "$_lib" "$1" >"$_salida" 2>/dev/null &
@@ -944,6 +974,7 @@ _lector_dice() {
   kill "$_vigia" 2>/dev/null
   _respuesta="$(cat "$_salida" 2>/dev/null)"
   rm -f "$_salida"
+  if [[ "$_respuesta" == "${2%%=*}="[01] ]]; then _LECTOR_LEYO="ok"; fi
   [[ "$_respuesta" == "$2" ]]
 }
 _firma_solo_lee() { _lector_dice --sign-gate firma=0 "$_c3_lee"; }
@@ -1954,74 +1985,49 @@ fs_strip_text_heredocs() {
   [[ "$removed" == "1" ]]
 }
 
-# fs_rule <texto> — deja en FS_RULE la primera regla de borrado que el texto dispara (vacío si ninguna). Cada regla,
-# con su forma de PowerShell (`:ps`), en el orden de siempre.
-FS_RULE=""
+# fs_rule <texto> — deja en FS_FACT el primer borrado que el texto dispara (vacío si ninguno) y en FS_FORM si lo
+# disparó la forma de bash o la de PowerShell, en el orden de siempre. Qué contesta cada uno lo dice el reglamento.
+FS_FACT=""; FS_FORM=""
 fs_rule() {
   local c="$1"
-  FS_RULE=""
+  FS_FACT=""; FS_FORM="bash"
   # rm -rf de raíz / home / cwd / parent. Bloqueamos cualquier `rm -rf` con
   # targets críticos. Detección con regex tolerante a espacios y flags mezclados.
   if [[ "$c" =~ (^|[[:space:]])sudo[[:space:]]+rm[[:space:]] ]]; then
-    FS_RULE="FS-C1"
+    FS_FACT="sudo-rm"
   # `rm -rf /` o variantes con paths críticos absolutos
   elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+|-[-rfRF]*[[:space:]]+)*/([[:space:]]|$|\*) ]]; then
-    FS_RULE="FS-C2"
+    FS_FACT="deletes-root"
   # …y su forma de PowerShell: Remove-Item (o un alias) sobre `/`, `\` o la raíz de una unidad (`C:\`).
   elif ps_match "${_PS_DEL}"'(/|\\|[a-z]:[\\/]?|\$env:SystemDrive[\\/]?|\$\{env:SystemDrive\}[\\/]?)\*?'"${_PS_END}" "$c"; then
-    FS_RULE="FS-C2:ps"
+    FS_FACT="deletes-root"; FS_FORM="powershell"
   # `rm -rf ~` / `rm -rf $HOME` (raíz del home).
   # El target debe ser EXACTAMENTE `~` / `~/` / `$HOME` / `$HOME/` (la raíz del home, nada después):
   # `/?([[:space:]]|$)` exige que tras `~`/`$HOME` venga fin-de-token, no un path. Sin esto, un
   # `rm -f ~/.cache/foo` (archivo puntual bajo $HOME) daría falso positivo.
   elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\~|\$HOME)/?([[:space:]]|$) ]]; then
-    FS_RULE="FS-C3"
+    FS_FACT="deletes-home"
   # …y su forma de PowerShell: Remove-Item sobre `~`, `$HOME` o `$env:USERPROFILE` (la raíz, nada después).
   elif ps_match "${_PS_DEL}"'(~|\$home|\$env:userprofile|\$env:home|\$\{env:userprofile\}|\$\{env:home\})[\\/]?'"${_PS_END}" "$c"; then
-    FS_RULE="FS-C3:ps"
+    FS_FACT="deletes-home"; FS_FORM="powershell"
   # `rm -rf .` o `rm -rf ./` o `rm -rf ..` (cwd o parent wipe)
   elif [[ "$c" =~ (^|[[:space:]])rm[[:space:]]+(-[rRfF]+[[:space:]]+)*(\.|\.\/|\.\.|\.\.\/)([[:space:]]|$) ]]; then
-    FS_RULE="FS-C4"
+    FS_FACT="deletes-cwd"
   # …y su forma de PowerShell: Remove-Item sobre `.` o `..` (con o sin la barra de cualquiera de los dos lados).
   elif ps_match "${_PS_DEL}"'(\.|\.\.)[\\/]?'"${_PS_END}" "$c"; then
-    FS_RULE="FS-C4:ps"
+    FS_FACT="deletes-cwd"; FS_FORM="powershell"
   # `chmod -R 777` o `chmod 777 /`
   elif [[ "$c" =~ chmod[[:space:]]+(-R[[:space:]]+)?777([[:space:]]+/|[[:space:]]+\~|[[:space:]]+\$HOME)?([[:space:]]|$) ]]; then
-    FS_RULE="FS-C5"
+    FS_FACT="chmod-777"
   fi
 }
 
 fs_rule "$CMD"
-if [[ -n "$FS_RULE" ]] && fs_strip_text_heredocs; then fs_rule "$FS_CMD"; fi
+if [[ -n "$FS_FACT" ]] && fs_strip_text_heredocs; then fs_rule "$FS_CMD"; fi
 # Un comando que sólo lee o guarda en git no borra nada, aunque su texto nombre un borrado: el patrón de un grep o el
-# mensaje de un commit. Lo decide el lector (`--fs-reads`); si no está, se cae o no contesta en 5 s, frena como siempre
-if [[ -n "$FS_RULE" ]] && _lector_dice --fs-reads no-borra=1 "$CMD"; then FS_RULE=""; fi
-case "$FS_RULE" in
-  FS-C1) block "FS-C1" \
-    "sudo rm es irrecuperable y suele indicar workaround a un permission issue real." \
-    "Diagnosticá el permiso o pediendo elevación puntual, no borres con sudo." ;;
-  FS-C2) block "FS-C2" \
-    "rm -rf sobre raíz '/'. Irreversible y catastrófico." \
-    "Si querés borrar algo, especificá el path completo (ej: /tmp/foo, ~/Downloads/bar)." ;;
-  FS-C2:ps) block "FS-C2" \
-    "Remove-Item sobre la raíz ('/', '\\' o la de una unidad). Irreversible y catastrófico." \
-    "Si querés borrar algo, especificá la ruta completa (ej: C:\\Users\\vos\\proyecto\\bin)." ;;
-  FS-C3) block "FS-C3" \
-    "rm -rf sobre \$HOME. Te borra todo el laburo, ssh keys, .zshrc, etc." \
-    "Si querés limpiar algo específico bajo \$HOME, nombralo (ej: ~/.cache/foo)." ;;
-  FS-C3:ps) block "FS-C3" \
-    "Remove-Item sobre la carpeta del usuario. Te borra todo el laburo, las llaves ssh, la configuración." \
-    "Si querés limpiar algo específico ahí adentro, nombralo (ej: \$HOME\\.cache\\foo)." ;;
-  FS-C4) block "FS-C4" \
-    "rm -rf sobre . o .. Borra el cwd completo (típicamente un repo entero)." \
-    "Especificá qué borrar (ej: rm -rf node_modules, rm -rf bin obj)." ;;
-  FS-C4:ps) block "FS-C4" \
-    "Remove-Item sobre . o .. Borra la carpeta actual completa (típicamente un repo entero)." \
-    "Especificá qué borrar (ej: Remove-Item -Recurse -Force node_modules)." ;;
-  FS-C5) block "FS-C5" \
-    "chmod 777 abre todos los permisos. Es señal de workaround a un permission issue mal diagnosticado." \
-    "Diagnosticá quién falla con permisos y dale solo lo necesario (chmod u+x, chown deva, etc.)." ;;
-esac
+# mensaje de un commit. Lo decide el lector (`--fs-reads`); si no está, se cae o no contesta en 5 s, decide el reglamento
+if [[ -n "$FS_FACT" ]] && _lector_dice --fs-reads no-borra=1 "$CMD"; then FS_FACT=""; fi
+if [[ -n "$FS_FACT" ]]; then ask_rules "$FS_FACT" "$_LECTOR_LEYO" "$FS_FORM"; fi
 
 # --- Git destructivo ---------------------------------------------------------
 
@@ -2945,9 +2951,22 @@ _sql_lector() {
   rm -f "$_salida"
   return 0
 }
+# Deja en _SQL_LEYO si el lector leyó (`ok`), se cayó (`failed`) o falta (`missing`: sin la pieza, sin node o PowerShell)
+_SQL_LEYO=""
 _sql_solo_busca_texto() {
+  local _r=""
+  _SQL_LEYO="missing"
   tool_is_ps && return 1
-  [[ "$(_sql_lector)" == "busca=1" ]]
+  _r="$(_sql_lector)"
+  case "$_r" in
+    busca=1) _SQL_LEYO="ok"; return 0 ;;
+    busca=0) _SQL_LEYO="ok"; return 1 ;;
+  esac
+  # la pieza, buscada desde la raíz como la busca `_sql_lector`
+  # tolera: sin la raíz no se sabe si la pieza está, y queda «missing», que en la tabla frena igual que «failed»
+  _r="$(cd "$_SG_DIR/../.." 2>/dev/null && pwd)" || _r=""
+  if [[ -n "$_r" && -f "$_r/scripts/lib/sql-text-search.js" ]] && command -v "$HNODE" >/dev/null 2>&1; then _SQL_LEYO="failed"; fi
+  return 1
 }
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
@@ -2958,17 +2977,13 @@ else
   shopt -u nocasematch
 fi
 if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca && ! _sql_solo_busca_texto; then
-  block "SQL-C1" \
-    "DROP DATABASE. Te llevás esquema + datos + historial." \
-    "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup."
+  ask_rules drop-database "$_SQL_LEYO"
 fi
 
 # DROP TABLE — block solo si NO está en un .sql migration file (esos son legítimos).
 # Heurística: si el comando incluye 'DROP TABLE' y NO incluye un path .sql, block.
 if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_solo_busca_texto; then
-  block "SQL-C2" \
-    "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
-    "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."
+  ask_rules drop-table "$_SQL_LEYO"
 fi
 
 # SQL-C1 y SQL-C2 donde corre SQL (U1c, 12/12): la regla de texto de arriba ve la sentencia en mayúsculas; el lector común
@@ -2988,14 +3003,8 @@ shopt -u nocasematch
 if [[ "$_sql_pregunta" == 1 ]]; then
   _sql_corre="$(_sql_lector --runs --cwd "$CWD")"
   case "$_sql_corre" in
-    corre=SQL-C1)
-      block "SQL-C1" \
-        "DROP DATABASE que corre un cliente de base. Te llevás esquema + datos + historial." \
-        "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup." ;;
-    corre=SQL-C2)
-      block "SQL-C2" \
-        "DROP TABLE que corre un cliente de base (no una migration file). Las modificaciones de schema van por una migración numerada del repo." \
-        "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)." ;;
+    corre=SQL-C1) ask_rules drop-database-runs ;;
+    corre=SQL-C2) ask_rules drop-table-runs ;;
     corre=0) ;;
     corre=0\ *) sg_registro sql-corre "${_sql_corre#corre=0 }" ;;
     *) sg_registro sql-corre "el lector de SQL no contestó: decide la regla de texto" ;;

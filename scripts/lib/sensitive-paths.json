@@ -106,6 +106,13 @@
       ]
     },
     {
+      "why": "el reglamento de los frenos (decisión 91): la tabla dice qué contesta cada freno y con qué texto, y shadow-mode.js la lee; editar cualquiera de los dos cambia lo que frena",
+      "paths": [
+        "scripts/lib/command-rules.json",
+        "scripts/lib/shadow-mode.js"
+      ]
+    },
+    {
       "why": "el portón de carril: lo que deja editar sin historia",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/story-gate.js",
