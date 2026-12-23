@@ -27,6 +27,11 @@ $ErrorActionPreference = 'Continue'
 
 if ($env:TYCON_NO_ENGRAM_VERSION_CHECK -eq '1') { exit 0 }
 
+# 🔴 Sin consola (lanzado por un gancho o por otro programa), PowerShell escribe y lee con la página de códigos de la
+# máquina: los avisos salen con las tildes y los símbolos rotos. Se fija UTF-8 para lo que sale y lo que entra, como
+# install-tycon-hooks.ps1 y sync-claude-md-blocks.ps1. Si no se puede, se sigue.
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
+
 # PowerShell 7 es un requisito: lanzado suelto con Windows PowerShell 5.1, lo dice en una línea y sale 1
 # antes de lanzar nada. El instalador ya frena antes de llegar acá; esto cubre a quien lo corre a mano. Mismo criterio y
 # misma variable de prueba que install-tycon-hooks.ps1 (sólo simula una versión más vieja; el texto, sin tildes: ver allá).

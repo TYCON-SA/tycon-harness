@@ -19,6 +19,7 @@
  *                                                     siguen siendo Date
  *   T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope de la noche, la anota como no medida y deja
  *                                                     el árbol como estaba
+ *   T10 GraceDeadlines_TempPathWithSpaces_StillMeasures — con la carpeta temporal en una ruta con espacios, mide igual
  *
  * 🔴 Falla con: una prueba de una regla con fecha de arranque que lee la fecha del día (main rojo el 3/12, por
  *    EXEMPT_REASON_FROM): la herramienta tiene que nombrarla una semana antes. Y con el `date` del shell sin adelantar.
@@ -263,6 +264,27 @@ test('T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope, q
   assert.ok(d.failures.includes('plazo:no-medido') && d.unmeasured.includes('plazo:no-medido'), 'cortada: no medida, nunca verde');
   assert.match(d.motivos['plazo:no-medido'], /cortada por SIGTERM/);
   assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'el árbol como estaba');
+});
+
+test('T10 GraceDeadlines_TempPathWithSpaces_StillMeasures @ficha-T-2125 — con la carpeta temporal en una ruta con espacios, mide igual', async (t) => {
+  // 🔴 mutación: la ruta del reloj va sin comillas en NODE_OPTIONS (Node la corta en el espacio), o con comillas y sin
+  // escapar la barra invertida (Node la borra): ninguna suite de Node arranca y quedan todas sin medir
+  const dir = repoDeJuguete(t);
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-tmp-'));
+  const temporal = path.join(base, process.platform === 'win32' ? 'casa con espacio' : 'casa con espacio\\y barra');
+  fs.mkdirSync(temporal);
+  // lo que NODE_OPTIONS ya traía llega a la suite: sin eso, ésta rompe con cualquier reloj y queda sin medir
+  fs.appendFileSync(path.join(dir, 'scripts/tests/toy-rule-fixed.test.js'), "test('opciones', () => assert.match(process.env.NODE_OPTIONS, /--no-deprecation --require/));\n");
+  const antes = ['TMPDIR', 'TMP', 'TEMP', 'NODE_OPTIONS'].map((k) => [k, process.env[k]]);
+  for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = temporal;
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --no-deprecation`.trim();
+  t.after(() => {
+    for (const [k, v] of antes) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  const r = await G.revisar({ root: dir, hoy: '2030-01-05', dias: 7, jobs: 2 });
+  assert.deepStrictEqual(r.plazos[0].rompen.sort(), ['tests/toy-rule-shell.test.sh', 'tests/toy-rule-today.test.js']);
+  assert.deepStrictEqual(r.sinMedir.sort(), ['tests/toy-rule-age.test.js', 'tests/toy-rule-broken.test.js']);
 });
 
 test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como Date', (t) => {

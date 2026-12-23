@@ -30,6 +30,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Salida: 0 verde · 1 hay algo nuevo · 2 argumentos · 3 no medido · 4 sin shellcheck (o con otra versión) fuera de la
  * CI: el pre-commit lo dice como «no revisado» y deja pasar, porque la CI lo mira siempre.
+ * Sin shellcheck fuera de la CI, las formas de bash 4 y la regla «tolera» se miden igual (no usan el programa): un
+ * hallazgo de ellas sale 1 y frena el commit; sin hallazgos sale 4, porque la parte de shellcheck quedó sin mirar. Los
+ * avisos de shellcheck de la línea de base no se comparan entonces: sin el programa no se ven, y no son «de más».
  *
  * Cada proceso que lanza lleva tope de tiempo: git, 60 s; la versión de shellcheck, 60 s; shellcheck y el intérprete de
  * `parse`, 5 min (el árbol entero tarda medio minuto). Uno que lo pasa es «no medido» (3), nunca verde. `--cap-ms <ms>`
@@ -252,6 +255,16 @@ function compare(base, counts, files) {
   return { news, stale };
 }
 
+/** La línea de base sin los avisos de shellcheck: lo que se compara cuando el programa no corrió. */
+function withoutShellcheck(files) {
+  const out = {};
+  for (const [file, rules] of Object.entries(files)) {
+    const own = Object.fromEntries(Object.entries(rules || {}).filter(([rule]) => !/^SC\d+$/.test(rule)));
+    if (Object.keys(own).length) out[file] = own;
+  }
+  return out;
+}
+
 const baselinePath = (root) => path.join(root, 'build', 'shellcheck', 'baseline.json');
 function readBaseline(text, where) {
   let b;
@@ -292,14 +305,19 @@ function carryRenames(baseFiles, nameStatus) {
   return out;
 }
 
-function report({ findings, news, stale, changed, increases, scanned, tolerate, tolerateBlind }) {
+function report({ findings, news, stale, changed, increases, scanned, tolerate, tolerateBlind, notReviewed }) {
   const lines = [];
+  if (notReviewed) lines.push(`⚠️ shellcheck: ${notReviewed}`);
   if (tolerateBlind) lines.push('⚠️ shellcheck: la regla «tolera» no se midió: sin --staged ni --base no hay renglones cambiados');
   for (const u of increases) lines.push(`⚠️ shellcheck: la línea de base sube — ${u.file} · ${u.rule}: +${u.now - u.base} (${u.base} → ${u.now}). Queda a la vista en este cambio.`);
   if (stale.length) {
     lines.push('⚠️ shellcheck: la línea de base quedó más alta que lo que hay (avisa, no frena):');
     for (const s of stale) lines.push(`   ${s.file} · ${s.rule}: ${s.base} en la línea de base, ${s.now} hoy`);
     lines.push(`   Bajala con: ${UPDATE_CMD}`);
+  }
+  if (!news.length && !tolerate.length && notReviewed) {
+    lines.push(`▸ shellcheck: las formas de bash 4 y la regla «tolera» sí se miraron: sin nada nuevo (${scanned} guion(es) mirado(s))`);
+    return { text: lines.join('\n'), code: NO_TOOL };
   }
   if (!news.length && !tolerate.length) {
     lines.push(`✅ shellcheck: sin avisos nuevos (${scanned} guion(es) mirado(s))`);
@@ -373,8 +391,12 @@ function check(opts) {
     items = files.map((f) => ({ rel: f, abs: path.join(root, f) }));
   }
   try {
-    const bin = shellcheckTool(opts, pinnedVersion(root, pinnedText === null ? '' : pinnedText));
-    const findings = shellcheckFindings(bin, items);
+    const pinned = pinnedVersion(root, pinnedText === null ? '' : pinnedText);
+    // sin shellcheck fuera de la CI, lo que no lo usa se mide igual: un hallazgo propio frena aunque falte el programa
+    let bin = null;
+    let notReviewed = null;
+    try { bin = shellcheckTool(opts, pinned); } catch (e) { if (!(e instanceof NoTool)) throw e; notReviewed = e.message; }
+    const findings = bin ? shellcheckFindings(bin, items) : [];
     const tolerate = [];
     for (const it of items) {
       const text = fs.readFileSync(it.abs, 'utf8');
@@ -383,8 +405,9 @@ function check(opts) {
     }
     sortFindings(findings);
     const scope = staged ? files : [...new Set([...files, ...Object.keys(baseFiles)])].sort();
-    const { news, stale } = compare(baseFiles, countsOf(findings), scope);
-    const out = report({ findings, news, stale, changed, increases, scanned: files.length, tolerate, tolerateBlind: !staged && !base });
+    const measured = bin ? baseFiles : withoutShellcheck(baseFiles);
+    const { news, stale } = compare(measured, countsOf(findings), scope);
+    const out = report({ findings, news, stale, changed, increases, scanned: files.length, tolerate, tolerateBlind: !staged && !base, notReviewed });
     console.log(out.text);
     return out.code;
   } finally {

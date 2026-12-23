@@ -23,6 +23,7 @@
  * T29 LiveBoard_FirmaNoCanonica_Rechaza             T30 SharedBoard_FirmasVistas_SePodanEnMarcha
  * T31 SharedBoard_Pedidos_ConTopePorClave           T32 SharedBoard_Sync_HoraFueraDeRango
  * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan   T34 SharedBoard_Sync_TipoNoTexto
+ * T2097 LiveBoard_Archivos_LaOtraMaquinaVeQuienLosTiene (la misma puerta firmada, sin pasar por el tablero)
  *
  * stable-data: las horas entran por `ahora` fijo; la zona va en cada pedido.
  */
@@ -1112,6 +1113,51 @@ test('T718b LiveBoard_LaFotoDiceSuVersion_LaLecturaLaDevuelve @t-718', async () 
     abiertas[1].close();
     const sinConexion = await hasta(async () => { const l = await lista(a.k); const x = l.find((y) => y.maquina === 'maquina-b'); return x && x.conectada === false ? x : null; }, 3000, 'la desconexión');
     assert.deepStrictEqual(sinConexion, { maquina: 'maquina-b', version: null, conectada: false });
+  } finally { for (const ws of abiertas) ws.close(); await h.cerrar(); }
+});
+
+test('T2097 LiveBoard_Archivos_LaOtraMaquinaVeQuienLosTiene @ficha-T-2097', async () => {
+  // 🔴 mutación: el sitio manda el pedido al tablero (lo rechaza como comando desconocido), devuelve los archivos de la
+  // propia máquina, o los de una oficina que la persona de la clave no ve
+  const WS = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
+  const hasta = async (fn, ms, que) => {
+    const t0 = Date.now();
+    for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`no llegó ${que}`); await pausa(25); }
+  };
+  const h = await montar();
+  const abiertas = [];
+  const conectar = async (nombre) => {
+    const k = h.maquinaAprobada(nombre);
+    const ws = new WS(`${h.base.replace('http', 'ws')}/live/machine`);
+    abiertas.push(ws);
+    const msgs = [];
+    ws.on('message', (m) => { try { msgs.push(JSON.parse(String(m))); } catch { /* no es JSON */ } });
+    ws.on('error', () => {});
+    const reto = await hasta(() => msgs.find((m) => m.type === 'challenge'), 3000, 'el desafío');
+    const firma = crypto.sign(null, Buffer.from(F.signedText(h.base, reto.nonce)), crypto.createPrivateKey(k.privateKey)).toString('base64');
+    ws.send(JSON.stringify({ type: 'auth', publicKey: k.publicKey, fingerprint: k.fingerprint, signature: firma }));
+    await hasta(() => msgs.some((m) => m.type === 'ack'), 3000, 'el ack');
+    return { k, foto: (data) => ws.send(JSON.stringify({ type: 'foto', data: { agents: [], free: [], unreadable: [], ...data } })) };
+  };
+  const archivos = async (k) => { const r = await h.board(k, { comando: 'archivos' }); assert.strictEqual(r.status, 200, r.texto); return r.json.value; };
+  try {
+    sembrar(h.dir, [F1]);
+    // con la perilla abierta a todos, como una organización donde las máquinas son de la misma persona o se ven
+    h.fuentes.st.config = { ...h.fuentes.st.config, site: { ...h.fuentes.st.config.site, offices: { visibility: 'everyone' } } };
+    const a = await conectar('maquina-a');
+    const b = await conectar('maquina-b');
+    assert.deepStrictEqual(await archivos(a.k), [], 'sin fotos con archivos, nada');
+    a.foto({ archivos: [{ sesion: 'Pepe', archivos: ['Backend/src/a.js'] }] });
+    b.foto({ archivos: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] });
+    const deA = await hasta(async () => { const v = await archivos(a.k); return v.length ? v : null; }, 3000, 'los archivos de B');
+    assert.deepStrictEqual(deA, [{ maquina: 'maquina-b', sesiones: [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }] }], 'sólo los de la otra');
+    assert.deepStrictEqual(await archivos(b.k), [{ maquina: 'maquina-a', sesiones: [{ sesion: 'Pepe', archivos: ['Backend/src/a.js'] }] }]);
+    // con la perilla en «maintainers», la máquina de otra persona no recibe los de una oficina que no ve
+    h.fuentes.st.config = { ...h.fuentes.st.config, site: { ...h.fuentes.st.config.site, offices: { visibility: 'maintainers' } } };
+    assert.deepStrictEqual(await archivos(b.k), []);
+    // el tablero no se tocó: la lectura sigue con su fila
+    const leido = await h.board(a.k, { comando: 'read' });
+    assert.strictEqual(leido.status, 200, leido.texto);
   } finally { for (const ws of abiertas) ws.close(); await h.cerrar(); }
 });
 
