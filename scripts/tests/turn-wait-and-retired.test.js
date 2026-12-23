@@ -696,3 +696,37 @@ test('T-1458 TurnWait_NombraElTurnoSinDeclararlo_LaCoordinadoraLoLeeUnaVez', () 
   const limpio = toy();
   assert.ok(!('turnOutsideQueue' in C.status(limpio.opts)));
 });
+
+// 🔴 Falla con: owner-wait dice la caída una sola vez (T-2191) → la de las 9:06 esperó 251 min sin que nadie la decidiera
+test('T-2191 OwnerWait_CaidaSinDecidir_VuelveCada30MinOAlVencerSuEspera', () => {
+  const t = toy();
+  daemon(t, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
+  const at = (min) => C.ownerWaitOnce({ ...t.opts, now: NOW + min * 60000 }).lines;
+  assert.strictEqual(at(0).length, 1, 'la primera vez, como siempre');
+  assert.deepStrictEqual(at(29), [], 'antes de los 30 min no vuelve');
+  const otra = at(31);
+  assert.strictEqual(otra.length, 1);
+  assert.match(otra[0], /^trabajo-norte: la cerró Claude Code .* Sigue sin decidir \(cayó hace 32 min\): relanzala, cerrala con coordination\.js close --id aaaabbbb, o anotá por qué espera: keep-idle --reason "<por qué>" --until HH:MM \(hasta 4 h\)\.$/);
+  // con su espera anotada hasta una hora, no vuelve antes de esa hora
+  fs.writeFileSync(path.join(C.coordinationDir(t.home), 'idle-reason.json'), JSON.stringify({ at: NOW + 31 * 60000, expiresAt: NOW + 61 * 60000, retiredUntil: NOW + 150 * 60000, sid: COORD, reason: 'espero el pedido', sids: ['aaaabbbb'] }));
+  assert.deepStrictEqual(at(100), [], 'cubierta por la espera');
+  assert.strictEqual(at(151).length, 1, 'vencida la espera, vuelve');
+});
+
+// 🔴 Falla con: repetir también las que no abrió la coordinación, o las de sin registro (Fable 6) → el aviso nombra cada
+//    30 min las sesiones del dueño
+test('T-2191 OwnerWait_SinRegistroOAjena_NoVuelve: sin launched.json la caída sale una vez y no vuelve; la de otro nombre no sale', () => {
+  const t = toy();
+  daemon(t, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  assert.strictEqual(C.ownerWaitOnce(t.opts).lines.length, 1);
+  assert.deepStrictEqual(C.ownerWaitOnce({ ...t.opts, now: NOW + 40 * 60000 }).lines, []);
+  const t2 = toy();
+  daemon(t2, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t2, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t2, 'otra-sesion');
+  assert.deepStrictEqual(C.ownerWaitOnce(t2.opts).lines, []);
+  assert.deepStrictEqual(C.ownerWaitOnce({ ...t2.opts, now: NOW + 40 * 60000 }).lines, []);
+});

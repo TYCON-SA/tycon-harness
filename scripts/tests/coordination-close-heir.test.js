@@ -349,3 +349,46 @@ test('T1127d Close_TraspasoAlCuidador_RamaDejadaAlSoltar @T-1127: la rama del pe
   assert.strictEqual(r.closed, true, r.message);
   assert.match(r.message, /Su rama wt\/pedido no entró a main: la sigue el cuidador con el pedido 2601 \(harness\)\./);
 });
+
+// Una sesión de fondo que Claude Code cerró: sin archivo de sesión, con su ficha de fondo y su renglón en el registro.
+function fallenJob(t, id, name, cwd) {
+  fs.appendFileSync(path.join(t.home, '.claude', 'daemon.log'), `[${new Date(NOW - 40 * 60000).toISOString()}] [bg] bg retire ${id}: idle-prompt, idle 27m [low memory]\n`);
+  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', id), { recursive: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', id, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: `${id}-sesion`, cwd, createdAt: new Date(NOW - 3 * 3600000).toISOString() }));
+}
+
+// 🔴 Falla con: `close` busca sólo en los archivos de sesión, y una caída ya no tiene el suyo (T-2191) → «No encuentro
+//    la sesión» y la coordinadora no tiene cómo decidirla
+test('T-2191 Close_PorId_CierraUnaCaida: con su carpeta limpia, close --id la borra con rm (sin stop, ya no corre) y saca su renglón de las lanzadas', () => {
+  const t = closeLab();
+  fallenJob(t, 'aaaa1111', 'Caida limpia', t.repo);
+  fs.mkdirSync(C.coordinationDir(t.home), { recursive: true });
+  fs.writeFileSync(path.join(C.coordinationDir(t.home), 'launched.json'), JSON.stringify([{ name: 'Caida limpia', cwd: t.repo, at: NOW - 3600000, por: COORD_SID }]));
+  assert.match(C.close({ ...t.closeOpts, name: 'Caida limpia', launcher: closer(t) }).message, /No encuentro la sesión/, 'por el nombre no la encuentra');
+  const r = C.close({ ...t.closeOpts, id: 'aaaa1111', launcher: closer(t) });
+  assert.strictEqual(r.closed, true, r.message);
+  assert.strictEqual(r.name, 'Caida limpia');
+  assert.deepStrictEqual(closed(t), ['rm aaaa1111']);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(C.coordinationDir(t.home), 'launched.json'), 'utf8')), []);
+});
+
+// 🔴 Falla con: la caída se cierra sin mirar su carpeta → se borra trabajo sin empujar
+test('T-2191 Close_PorId_ConCambios_NoCierra: una caída con un archivo sin commitear en su carpeta no se cierra y dice qué falta', () => {
+  const t = closeLab();
+  fallenJob(t, 'bbbb2222', 'Caida sucia', t.repo);
+  fs.writeFileSync(path.join(t.repo, 'a-medio-hacer.txt'), 'x\n');
+  const r = C.close({ ...t.closeOpts, id: 'bbbb2222', launcher: closer(t) });
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /No cierro «Caida sucia»: falta/);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+// 🔴 Falla con: --id sin forma, sin ficha, o pedido por otra sesión que no es la coordinadora → toca lo que no debe
+test('T-2191 Close_PorId_LoQueNoCorresponde: un id sin forma, uno sin ficha o una sesión que no es la coordinadora no cierran nada', () => {
+  const t = closeLab();
+  fallenJob(t, 'cccc3333', 'Caida', t.repo);
+  assert.match(C.close({ ...t.closeOpts, id: 'x;rm', launcher: closer(t) }).message, /close --id va con el id de fondo, de 8 caracteres/);
+  assert.match(C.close({ ...t.closeOpts, id: 'dddd4444', launcher: closer(t) }).message, /No encuentro la sesión de fondo dddd4444: no tiene ficha/);
+  assert.match(C.close({ ...t.closeOpts, env: { ...t.closeOpts.env, CLAUDE_CODE_SESSION_ID: 'otra-sesion' }, id: 'cccc3333', launcher: closer(t) }).message, /la coordinadora designada o una persona en su terminal/);
+  assert.deepStrictEqual(closed(t), []);
+});

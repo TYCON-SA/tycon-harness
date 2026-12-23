@@ -128,15 +128,16 @@ function retiredSessions({ home, now = Date.now(), claudeDir } = {}) {
   return { measured: true, why: null, bytesRead: read.bytes, retired };
 }
 
-// El nombre, la carpeta y la hora de creación de la sesión de fondo `short`, tal como los guardó Claude Code en su archivo
-// de trabajo: `{ name, cwd, createdAt }` (cada uno null si no está; la hora en milisegundos), o null si el archivo no se
-// lee o `short` no es un nombre de carpeta. La hora de creación no cambia cuando Claude Code relanza el trabajo.
+// El nombre, la carpeta, la conversación y la hora de creación de la sesión de fondo `short`, tal como los guardó Claude
+// Code en su archivo de trabajo: `{ name, cwd, sessionId, createdAt }` (cada uno null si no está; la hora en
+// milisegundos), o null si el archivo no se lee o `short` no es un nombre de carpeta. La hora de creación no cambia
+// cuando Claude Code relanza el trabajo.
 function jobInfo({ home, claudeDir, short } = {}) {
   if (!/^[\w-]+$/.test(String(short))) return null;
   try {
     const j = JSON.parse(fs.readFileSync(path.join(claudeDir || claudeDirOf(home), 'jobs', String(short), 'state.json'), 'utf8'));
     const createdAt = typeof j.createdAt === 'string' ? Date.parse(j.createdAt) : NaN;
-    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: typeof j.cwd === 'string' && j.cwd ? j.cwd : null, createdAt: Number.isFinite(createdAt) ? createdAt : null };
+    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: typeof j.cwd === 'string' && j.cwd ? j.cwd : null, sessionId: typeof j.sessionId === 'string' && j.sessionId ? j.sessionId : null, createdAt: Number.isFinite(createdAt) ? createdAt : null };
   } catch { return null; }
 }
 

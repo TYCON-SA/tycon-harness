@@ -36,7 +36,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            en las dos formas, el encargo sale del archivo en vez de ir después de `--`: así no pasa
  *                            por la consola, y un encargo que nombra comandos no frena como uno de esta sesión
  *   close --name <n>         cierra una sesión de fondo si quedó limpia; si falta algo, o no pudo mirarlo, no cierra y dice
- *                            qué. A una interactiva la verifica y avisa
+ *                            qué. A una interactiva la verifica y avisa. Con --id <id de fondo>, también la que cerró
+ *                            Claude Code, que ya no tiene archivo de sesión: la lee de su ficha de fondo
  *   stop --name <n>          para una sesión de fondo con el id que anotó (claude stop no la encuentra por el nombre ni
  *                            por el ref de ListAgents); no borra nada y se retoma con relaunch --id <id>
  *   relaunch --id <id> [--mode <modo>] [--model <modelo>]
@@ -74,7 +75,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            código cambió en el disco), se relanza con el mismo comando y sigue con la versión nueva.
  *                            De fondo no le quita a la coordinadora la firma por delegación (scripts/lib/owner-window.js)
  *   keep-free --reason "<por qué>"
- *   keep-idle --reason "<por qué>"   (por qué la coordinadora deja quietas a sesiones con trabajo liviano a mano)
+ *   keep-idle --reason "<por qué>" [--until HH:MM]   (por qué deja quietas a sesiones con trabajo liviano, o sin decidir
+ *                            a las que abrió y cerró Claude Code: para éstas, --until la espera hasta 4 h)
  *                            la coordinadora anota por qué deja lugares libres: con lugar, memoria libre y una historia
  *                            lista, el freno del cierre del turno (scripts/hooks/coordination-fill-gate.js, `fillCheck`)
  *                            no la deja cerrar hasta que abra una sesión o deje este motivo, que vale 30 minutos y cubre
@@ -2460,23 +2462,63 @@ function cuadroNotCoordinated(home, stalled, now) {
   return out;
 }
 
-// Las cerradas por Claude Code que NO abrió ni relanzó la coordinación, por su id corto: una abierta a mano, o de otro
-// proyecto, no es trabajo suyo. Se reconocen por su renglón en el registro de `open` y `relaunch` (`launched.json`):
-// mismo nombre y misma carpeta que guardó Claude Code de la sesión. Sin poder mirarlo (el registro no está o no se lee,
-// o el archivo de la sesión no se lee), se anuncian todas, como antes: callar una cerrada de la coordinación sería peor que una de más.
-function retiredNotCoordinated(home, retired) {
-  if (!retired.length) return new Set();
+// Las cerradas por Claude Code partidas por el registro de las lanzadas (`open` y `relaunch`): `{ mine, others, jobs }`
+// por id corto, con la ficha de cada una; suya es la de mismo nombre y misma carpeta. Sin el registro, o sin poder leerlo,
+// `unknown`: el anuncio las dice todas (callar una de la coordinación sería peor) y el freno no cuenta ninguna, porque
+// las que abrió el dueño no son suyas. Sin ficha de fondo no está en ninguna.
+function retiredSplit(home, retired) {
+  const out = { mine: new Set(), others: new Set(), jobs: new Map() };
+  if (!retired.length) return out;
+  if (!fs.existsSync(launchedFile(home))) return { ...out, unknown: true };
   let rows;
   let jobInfo;
-  // un registro que no está no dice que ninguna sea suya: se anuncian todas, igual que con uno ilegible
-  if (!fs.existsSync(launchedFile(home))) return new Set();
-  try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
-  const out = new Set();
+  try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch (e) { return { ...out, unknown: true, problem: `las sesiones que abrió la coordinación (${e.code || e.message})` }; }
   for (const x of retired) {
     const j = jobInfo({ home, short: x.short });
     if (!j || !j.name || !j.cwd) continue;
+    out.jobs.set(String(x.short), j);
     const mine = rows.some((r) => r && typeof r.name === 'string' && r.cwd && listedName(r.name) === listedName(j.name) && realDir(r.cwd) === realDir(j.cwd));
-    if (!mine) out.add(String(x.short));
+    (mine ? out.mine : out.others).add(String(x.short));
+  }
+  return out;
+}
+
+// Las caídas sin decidir (T-2191): las suyas según `retiredSplit` que no volvieron, ni con su número (`retiredOf` ya
+// las saca) ni retomadas con otro (resumed.jsonl, o viva con su nombre en su carpeta desde después de caer).
+function retiredUndecided(home, retired, problems = [], r = retiredSplit(home, retired)) {
+  if (r.problem) problems.push(r.problem);
+  if (r.unknown || !r.mine.size) return [];
+  const filas = require('../lib/resumed-sessions.js').leer(stateDir(home));
+  if (filas.problema) problems.push(filas.problema);
+  const vivas = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).values()].filter((s) => s.alive && s.name && s.cwd);
+  return retired.filter((x) => {
+    const j = r.jobs.get(String(x.short));
+    if (!r.mine.has(String(x.short)) || (x.sid && filas.some((f) => f.de === String(x.sid)))) return false;
+    return !vivas.some((s) => s.name === listedName(j.name) && realDir(s.cwd) === realDir(j.cwd) && Number(s.startedAt) > x.at);
+  });
+}
+
+const RETIRED_REPEAT_MS = 30 * 60000;
+const retiredHint = (x, now) => ` Sigue sin decidir (cayó hace ${Math.max(0, Math.round((now - x.at) / 60000))} min): relanzala, cerrala con coordination.js close --id ${x.short}, o anotá por qué espera: keep-idle --reason "<por qué>" --until HH:MM (hasta 4 h).`;
+
+// Las cerradas por Claude Code que se anuncian ahora (owner-wait y el aviso del turno, con lo anunciado en `a.retired`):
+// una vez, menos las que no son de la coordinación; las suyas sin decidir, otra vez cada RETIRED_REPEAT_MS o al vencer
+// la espera anotada que las cubre (T-2191)
+function retiredToSay(home, retired, a, now) {
+  const sp = retiredSplit(home, retired);
+  const undecided = new Set(retiredUndecided(home, retired, [], sp).map((x) => String(x.short)));
+  let rec = null;
+  try { rec = readJson(idleReasonFile(home), null); } catch { rec = null; }
+  const until = (x) => (rec && Array.isArray(rec.sids) && rec.sids.includes(String(x.short)) ? Number(rec.retiredUntil || rec.expiresAt) || 0 : 0);
+  const out = [];
+  for (const x of retired) {
+    if (!sp.unknown && sp.others.has(String(x.short))) continue;
+    const key = `${x.short}@${x.at}`;
+    const prev = a.retired[key];
+    const again = undecided.has(String(x.short));
+    if (prev && !(again && now >= Math.max(Number(prev.next) || 0, until(x)))) continue;
+    out.push(prev ? `${retiredLine(x)}${retiredHint(x, now)}` : retiredLine(x));
+    a.retired[key] = again ? { next: Math.max(now + RETIRED_REPEAT_MS, until(x)) } : true;
   }
   return out;
 }
@@ -2540,15 +2582,8 @@ function ownerWaitOnce(opts = {}) {
     } else lines.push(`${prev.session} se cerró con ${prev.cuadro ? 'un cuadro' : 'un permiso'} abierto`);
     delete a.waits[sid];
   }
-  const otherRetired = retiredNotCoordinated(home, s.retired.filter((y) => y.sid !== me));
-  for (const x of s.retired.filter((y) => y.sid !== me)) {
-    const key = `${x.short}@${x.at}`;
-    if (a.retired[key]) continue;
-    // la que no abrió ni relanzó la coordinación (a mano, de otro proyecto) no es trabajo suyo
-    if (otherRetired.has(String(x.short))) continue;
-    lines.push(retiredLine(x));
-    a.retired[key] = true;
-  }
+  // la que no abrió ni relanzó la coordinación (a mano, de otro proyecto) no es trabajo suyo
+  lines.push(...retiredToSay(home, s.retired.filter((y) => y.sid !== me), a, opts.now == null ? Date.now() : Number(opts.now)));
   const sinLeer = unreadRetiredLine(s, a);
   if (sinLeer) lines.push(sinLeer);
   // la que espera a su agente callado: una vez por agente; si el agente vuelve a escribir o termina, se olvida
@@ -2789,14 +2824,7 @@ function ownerWaitLines(opts, sid, s) {
     a.waits[x.sid] = { since: x.since, session: x.session, key: x.key, ...(x.cuadro ? { cuadro: true } : {}) };
     said = true;
   }
-  const mine = s.retired.filter((y) => y.sid !== sid && !a.retired[`${y.short}@${y.at}`]);
-  const otherRetired = retiredNotCoordinated(home, mine);
-  for (const x of mine) {
-    if (otherRetired.has(String(x.short))) continue;
-    out.push(`Coordinación: ${retiredLine(x)}`);
-    a.retired[`${x.short}@${x.at}`] = true;
-    said = true;
-  }
+  for (const l of retiredToSay(home, s.retired.filter((y) => y.sid !== sid), a, now)) { out.push(`Coordinación: ${l}`); said = true; }
   const sinLeer = unreadRetiredLine(s, a);
   if (sinLeer) { out.push(`Coordinación: ${sinLeer}`); said = true; }
   if (said) writeJson(ownerWaitFile(home), a);
@@ -4156,9 +4184,11 @@ function messagedThisTurn(transcriptPath) {
   let lines;
   try { lines = fs.readFileSync(String(transcriptPath), 'utf8').split('\n'); } catch (e) { return { to: new Set(), problem: `la conversación de la coordinadora (${e.code || e.message})` }; }
   const to = new Set();
+  let fromPerson = null;
   for (let i = lines.length - 1; i >= 0; i--) {
     let r;
     try { r = lines[i] ? JSON.parse(lines[i]) : null; } catch { continue; }
+    if (fromPerson === null && r && !r.isSidechain) fromPerson = sentByPerson(r);
     if (!r || !r.message || r.isSidechain) continue;
     const c = r.message.content;
     if (r.type === 'user') {
@@ -4179,7 +4209,22 @@ function messagedThisTurn(transcriptPath) {
       for (const x of c) if (x && x.type === 'tool_use' && x.name === 'SendMessage' && x.input && x.input.to) to.add(String(x.input.to).trim());
     }
   }
-  return { to, problem: null };
+  return { to, problem: null, fromPerson: fromPerson === true };
+}
+
+// ¿Lo último que le llegó a la coordinadora es de la persona (true), de otra sesión o una tarea de fondo (false), o no lo
+// dice (null: un resultado, un recordatorio, el aviso de un freno)? En un turno de la persona no frena una caída (T-2191).
+function sentByPerson(r) {
+  const q = r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
+  if (q) return q.commandMode === 'prompt' && !(q.origin && q.origin.kind === 'peer') && !/^\s*<(cross-session-message|task-notification)/.test(String(q.prompt));
+  if (r.type !== 'user' || !r.message) return null;
+  const c = r.message.content;
+  if (Array.isArray(c) && c.some((x) => x && x.type === 'tool_result')) return null;
+  if (Array.isArray(c) && c.some((x) => x && typeof x === 'object' && x.type !== 'text')) return true;
+  const real = withoutReminders(typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => String((x && x.text) || '')).join('') : '').trim();
+  if (/^(Another Claude session|<cross-session-message|<task-notification>)/.test(real)) return false;
+  if (r.isMeta || !real || MID_TURN_TEXT.test(real)) return null;
+  return true;
 }
 
 /**
@@ -4208,49 +4253,86 @@ function idleCheck(opts = {}) {
     .map((w) => ({ sid: w.sid, session: w.session, what: `${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)} desde las ${hhmm(w.since)}${w.claim || ''}` }));
   const seen = new Set();
   out.idle = [...quietas, ...esperan].filter((x) => (seen.has(x.sid) ? false : seen.add(x.sid)));
-  if (!out.idle.length) return { ...out, why: 'nadie-quieto' };
-  const b = boardRows(home, opts);
-  if (b.listProblem) out.problems.push(b.listProblem);
-  out.light = b.light;
-  if (!out.light.length) return { ...out, why: 'sin-trabajo-liviano' };
+  // las que abrió y cerró Claude Code sin que nadie decida (T-2191): cuentan aunque no haya trabajo liviano
+  out.fallen = retiredUndecided(home, s.retired.filter((x) => x.sid !== sid), out.problems)
+    .map((x) => ({ sid: String(x.short), session: x.session, what: `la cerró Claude Code a las ${hhmm(x.at)}, hace ${Math.max(0, Math.round((now - x.at) / 60000))} min` }));
+  if (!out.idle.length && !out.fallen.length) return { ...out, why: 'nadie-quieto' };
+  if (out.idle.length) {
+    const b = boardRows(home, opts);
+    if (b.listProblem) out.problems.push(b.listProblem);
+    out.light = b.light;
+    if (!out.light.length && !out.fallen.length) return { ...out, why: 'sin-trabajo-liviano' };
+    if (!out.light.length) out.idle = [];
+  }
   const m = messagedThisTurn(opts.transcriptPath);
   if (m.problem) return { ...out, why: 'conversacion-ilegible', problems: [...out.problems, m.problem] };
-  out.idle = out.idle.filter((x) => !m.to.has(x.session) && !m.to.has(String(x.sid)));
-  if (!out.idle.length) return { ...out, why: 'avisadas' };
+  // un mensaje a la dirección interna de la sesión (uds:…, bridge:…) también es a ella
+  const to = new Set(m.to);
+  try { const BQ = require('../hooks/background-question-guard.js'); const vivas = BQ.sesionesVivas(home, []); for (const d of m.to) for (const x of BQ.destinosDe(d, vivas)) to.add(String(x)); } catch { /* sólo el nombre y el id */ }
+  out.idle = out.idle.filter((x) => !to.has(x.session) && !to.has(String(x.sid)));
+  // en un turno de la persona, la caída no frena: su respuesta es lo último que ve
+  if (m.fromPerson) out.fallen = [];
+  if (!out.idle.length && !out.fallen.length) return { ...out, why: 'avisadas' };
   if (!opts.ignoreReason) {
     let rec = null;
     try { rec = readJson(idleReasonFile(home), null); } catch (e) { out.problems.push(`el motivo de las quietas (${label(e.code || e.message, 120)}): lo cuento como no anotado`); }
-    if (rec && Number(rec.expiresAt) > now && Array.isArray(rec.sids) && out.idle.every((x) => rec.sids.includes(String(x.sid)))) return { ...out, why: 'motivo-vigente' };
+    const covers = (list, until) => Boolean(rec && until > now && Array.isArray(rec.sids) && list.every((x) => rec.sids.includes(String(x.sid))));
+    if (rec && covers(out.idle, Number(rec.expiresAt))) out.idle = [];
+    if (rec && covers(out.fallen, Number(rec.retiredUntil || rec.expiresAt))) out.fallen = [];
+    if (!out.idle.length && !out.fallen.length) return { ...out, why: 'motivo-vigente' };
   }
   out.block = true;
+  const keep = `node "${__filename}" keep-idle --reason "<por qué>"`;
   out.reason = [
-    `Coordinación: no dejes quieta a ninguna sesión con trabajo liviano a mano. Sin un mensaje tuyo en este turno: ${out.idle.map((x) => `${x.session} (${x.what})`).join(' · ')}.`,
-    `Lo liviano de la fila: ${lightText(out.light)}.`,
-    `Mandale algo por SendMessage, o anotá por qué no (por ejemplo «sin memoria» o «tope de máquina»): node "${__filename}" keep-idle --reason "<por qué>" (vale 30 min y queda anotado).`,
+    ...(out.fallen.length ? [
+      `Coordinación: se cayeron sesiones que abriste y nadie decidió qué hacer: ${out.fallen.map((x) => `${x.session} (${x.what})`).join(' · ')}.`,
+      `Por cada una: relanzala (node "${__filename}" relaunch --id <id>), cerrala si quedó limpia (close --id <id>), o anotá por qué espera y hasta qué hora: ${keep} --until HH:MM (hasta 4 h; uno vale para todas las de ahora). Ids: ${out.fallen.map((x) => x.sid).join(', ')}.`,
+    ] : []),
+    ...(out.idle.length ? [
+      `Coordinación: no dejes quieta a ninguna sesión con trabajo liviano a mano. Sin un mensaje tuyo en este turno: ${out.idle.map((x) => `${x.session} (${x.what})`).join(' · ')}.`,
+      `Lo liviano de la fila: ${lightText(out.light)}.`,
+      `Mandale algo por SendMessage, o anotá por qué no (por ejemplo «sin memoria» o «tope de máquina»): ${keep} (vale 30 min y queda anotado).`,
+    ] : []),
   ].join('\n');
   return out;
 }
 
-/** `keep-idle --reason`: anota por qué la coordinadora deja quietas a esas sesiones. `{ code, message }`, como keep-free. */
+// Lo más que espera una caída con su motivo anotado (T-2191); al vencer, owner-wait la vuelve a decir y el freno vuelve
+const RETIRED_WAIT_MAX_MS = 4 * 3600000;
+// `--until HH:MM` en milisegundos, la próxima vez que llega esa hora desde `now`; null si no tiene esa forma
+const untilMs = (text, now) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(text).trim()); if (!m) return null; const d = new Date(now).setHours(Number(m[1]), Number(m[2]), 0, 0); return d <= now ? d + 24 * 3600000 : d; };
+// el motivo vigente de las quietas y las caídas, y su historia; tira si no puede
+function noteIdleReason(home, rec) {
+  writeJson(idleReasonFile(home), rec);
+  fs.appendFileSync(path.join(coordinationDir(home), 'idle-reason.jsonl'), `${JSON.stringify(rec)}\n`);
+}
+
+/**
+ * `keep-idle --reason [--until HH:MM]`: anota por qué la coordinadora deja quietas a esas sesiones (30 min) y por qué
+ * esperan las que cerró Claude Code (hasta `--until`, como mucho 4 h; sin él, 30 min). `{ code, message }`, como keep-free.
+ */
 function keepIdle(opts = {}) {
   const reason = opts.reason;
   if (typeof reason !== 'string' || !reason.trim()) return { code: 2, message: 'keep-idle pide --reason "<por qué no les das trabajo>".' };
   if (FS.reasonLength(reason) < FS.MIN_REASON) return { code: 2, message: `El motivo tiene menos de ${FS.MIN_REASON} letras: decí por qué no les das trabajo.` };
+  const home = opts.home || require('os').homedir();
+  const now = opts.now == null ? Date.now() : Number(opts.now);
+  const until = opts.until === undefined ? null : untilMs(opts.until, now);
+  if (opts.until !== undefined && until === null) return { code: 2, message: '--until va con una hora HH:MM (por ejemplo 11:30).' };
+  if (until !== null && until - now > RETIRED_WAIT_MAX_MS) return { code: 2, message: `--until ${String(opts.until).trim()} pasa de 4 h: una caída espera como mucho hasta las ${hhmm(new Date(now + RETIRED_WAIT_MAX_MS).toISOString())}.` };
   const r = idleCheck({ ...opts, ignoreReason: true, transcriptPath: null });
   if (r.why === 'no-coordinadora') return { code: 1, message: 'keep-idle lo corre la coordinadora designada: esta sesión no lo es.' };
   if (r.why === 'estado-ilegible') return { code: 1, message: `No pude leer el estado de la máquina (${label(r.problems.join(' · '), 200)}).` };
-  const home = opts.home || require('os').homedir();
-  const now = opts.now == null ? Date.now() : Number(opts.now);
   // sin conversación que leer, idleCheck se corta antes de filtrar: el motivo cubre a todas las quietas que hay
   const s = status({ ...opts, home, now, noTranscripts: true, readMemory: MUTE_MEMORY });
   const me = sessionOf(opts);
-  const sids = [...s.quiet.map((q) => q.sid), ...(s.outsideWaiting || []).map((w) => w.sid)].filter((x) => x && x !== me).map(String);
-  const rec = { at: now, expiresAt: now + IDLE_REASON_TTL_MS, sid: me, reason: FS.cleanReason(reason), sids: [...new Set(sids)] };
-  try {
-    writeJson(idleReasonFile(home), rec);
-    fs.appendFileSync(path.join(coordinationDir(home), 'idle-reason.jsonl'), `${JSON.stringify(rec)}\n`);
-  } catch (e) { return { code: 1, message: `No pude anotar el motivo (${label(e.code || e.message, 120)}).` }; }
-  return { code: 0, message: `Anotado: vale hasta las ${hhmm(new Date(rec.expiresAt).toISOString())} para ${rec.sids.length} sesión(es) quieta(s) o esperando; si aparece otra, el freno vuelve.` };
+  const sids = [...new Set([...s.quiet.map((q) => q.sid), ...(s.outsideWaiting || []).map((w) => w.sid)].filter((x) => x && x !== me).map(String))];
+  const caidas = s.retired.filter((x) => x.sid !== me).map((x) => String(x.short));
+  const rec = { at: now, expiresAt: now + IDLE_REASON_TTL_MS, sid: me, reason: FS.cleanReason(reason), sids: [...new Set([...sids, ...caidas])], ...(until !== null && caidas.length ? { retiredUntil: until } : {}) };
+  try { noteIdleReason(home, rec); } catch (e) { return { code: 1, message: `No pude anotar el motivo (${label(e.code || e.message, 120)}).` }; }
+  const deCaidas = caidas.length ? ` Cubre también ${caidas.length} que cerró Claude Code, hasta las ${hhmm(new Date(rec.retiredUntil || rec.expiresAt).toISOString())}: al vencer, owner-wait te las vuelve a decir.`
+    : until !== null ? ' --until sólo alarga la espera de las que cerró Claude Code, y ahora no hay ninguna.' : '';
+  return { code: 0, message: `Anotado: vale hasta las ${hhmm(new Date(rec.expiresAt).toISOString())} para ${sids.length} sesión(es) quieta(s) o esperando; si aparece otra, el freno vuelve.${deCaidas}` };
 }
 
 /**
@@ -4969,7 +5051,14 @@ function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
   // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
   const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
-  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s))));
+  // la que cayó también lo guarda mientras el registro de fondo la nombra (T-2191): sin él, el freno del cierre no la vería
+  let caidas = [];
+  try {
+    const CR = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'));
+    caidas = CR.retiredSessions({ home, now }).retired.map((x) => CR.jobInfo({ home, short: x.short })).filter((j) => j && j.name && j.cwd);
+  } catch { caidas = []; }
+  const cayo = (r) => typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd));
+  const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s)) || cayo(r)));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
 }
@@ -6025,16 +6114,11 @@ const NOMBRE_BUSCADO_RE = /^[^\u0000-\u001f\u007f]{1,200}$/;
  */
 function namedSession(opts, w) {
   const home = opts.home || require('os').homedir();
-  const env = opts.env || process.env;
   const name = opts.name;
   const nada = `no ${w.hecho} nada.`;
   if (typeof name !== 'string' || !name.trim() || !NOMBRE_BUSCADO_RE.test(name)) return { error: `${w.cmd} va con --name <el nombre de la sesión, o su id>: ${nada}` };
-  if (isCodex(env) && !opts.launcher) return { error: `Codex no tiene sesiones de fondo que ${w.inf}: ${nada}` };
-  // el nombre lo escribe la coordinadora o una persona en su terminal: una sesión de trabajo no toca a otra
-  const caller = sessionOf({ ...opts, env });
-  const d = designacionVigente({ home });
-  if (d && d.error) return { error: `No pude saber cuál es la coordinadora (${d.error}): ${nada}` };
-  if (caller && (!d || d.sesion !== caller)) return { error: `Una sesión ${w.tercera} la coordinadora designada o una persona en su terminal: ${nada}` };
+  const { error, caller } = mayTouch(opts, w);
+  if (error) return { error };
   const unreadable = [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, path.join(claudeDir(home), 'projects'));
   if (unreadable.length) return { error: `No pude leer todas las sesiones (${unreadable[0]}): ${nada}` };
@@ -6059,6 +6143,41 @@ function namedSession(opts, w) {
   const [sid, s] = alive[0] || found[0];
   if (sid === caller) return { error: `Una sesión no ${w.reflexivo} a sí misma: ${nada}` };
   return { home, sid, s, sessions };
+}
+
+// Quién puede tocar otra sesión: la coordinadora designada o una persona en su terminal (`caller` null). `{ error }` o `{ caller }`.
+function mayTouch(opts, w) {
+  const env = opts.env || process.env;
+  const nada = `no ${w.hecho} nada.`;
+  if (isCodex(env) && !opts.launcher) return { error: `Codex no tiene sesiones de fondo que ${w.inf}: ${nada}` };
+  // el nombre lo escribe la coordinadora o una persona en su terminal: una sesión de trabajo no toca a otra
+  const caller = sessionOf({ ...opts, env });
+  const d = designacionVigente({ home: opts.home || require('os').homedir() });
+  if (d && d.error) return { error: `No pude saber cuál es la coordinadora (${d.error}): ${nada}` };
+  if (caller && (!d || d.sesion !== caller)) return { error: `Una sesión ${w.tercera} la coordinadora designada o una persona en su terminal: ${nada}` };
+  return { caller };
+}
+
+// La sesión de `close --id` (T-2191): la del archivo de sesión con ese id de fondo, o la caída, que Claude Code cerró y
+// ya no lo tiene, armada de su ficha de fondo como la lee `relaunch`. `{ error }` o lo de namedSession, con `name`.
+function fallenSession(opts, w) {
+  const home = opts.home || require('os').homedir();
+  const id = String(opts.id || '');
+  const nada = `no ${w.hecho} nada.`;
+  if (!RELAUNCH_ID_RE.test(id)) return { error: `${w.cmd} --id va con el id de fondo, de 8 caracteres: ${nada}` };
+  const { error, caller } = mayTouch(opts, w);
+  if (error) return { error };
+  const unreadable = [];
+  const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, path.join(claudeDir(home), 'projects'));
+  if (unreadable.length) return { error: `No pude leer todas las sesiones (${unreadable[0]}): ${nada}` };
+  const con = [...sessions.entries()].filter(([, x]) => x.jobId === id);
+  if (con.length > 1) return { error: `Hay más de una sesión con el id de fondo ${id}: ${nada}` };
+  const j = con.length ? null : require(path.join(__dirname, '..', 'lib', 'claude-retired.js')).jobInfo({ home, short: id });
+  if (!con.length && !j) return { error: `No encuentro la sesión de fondo ${id}: no tiene ficha (si ya la cerraron, no queda nada que cerrar): ${nada}` };
+  const [sid, s] = con.length ? con[0] : [j.sessionId || id, { name: j.name || id, cwd: j.cwd, kind: 'bg', alive: false, jobId: id, status: null, ...(Number.isFinite(j.createdAt) ? { startedAt: j.createdAt } : {}) }];
+  if (sid === caller) return { error: `Una sesión no ${w.reflexivo} a sí misma: ${nada}` };
+  const full = con.length ? fullSessionName(home, sid, opts) : null;
+  return { home, sid, s, sessions, name: typeof full === 'string' ? full : s.name || id };
 }
 
 /**
@@ -6092,10 +6211,16 @@ const LIST_REF_RE = /^[0-9a-f]{6}$/i;
  * interactiva la verifica y avisa: esa pestaña la cierra la persona. `{ ok, closed, message }`.
  */
 function close(opts = {}) {
-  const name = opts.name;
   const no = (message) => ({ ok: false, closed: false, message: oneLine(message) });
-  const found = namedSession(opts, { cmd: 'close', inf: 'cerrar', hecho: 'cerré', tercera: 'la cierra', reflexivo: 'se cierra' });
+  const w = { cmd: 'close', inf: 'cerrar', hecho: 'cerré', tercera: 'la cierra', reflexivo: 'se cierra' };
+  // con --id, también la caída que ya no tiene archivo de sesión (T-2191); el nombre sale de su ficha
+  const found = opts.id !== undefined ? fallenSession(opts, w) : namedSession(opts, w);
   if (found.error) return no(found.error);
+  const name = opts.id !== undefined ? found.name : opts.name;
+  return { ...closeFound(opts, found, name, no), name };
+}
+
+function closeFound(opts, found, name, no) {
   const { home, sid, s, sessions } = found;
   const env = opts.env || process.env;
   const missing = [];
@@ -7041,8 +7166,8 @@ function main(argv) {
     return 0;
   }
   if (cmd === 'close') {
-    const r = close({ ...base, name: f.name });
-    process.stdout.write(`${r.message}${r.ok && r.closed ? freeRows({ name: f.name }) : ''}\n`);
+    const r = close({ ...base, name: f.name, ...(f.id !== undefined ? { id: f.id } : {}) });
+    process.stdout.write(`${r.message}${r.ok && r.closed ? freeRows({ name: r.name }) : ''}\n`);
     return r.ok ? 0 : 1;
   }
   if (cmd === 'stop') {
@@ -7083,15 +7208,15 @@ function main(argv) {
     return r.code;
   }
   if (cmd === 'keep-idle') {
-    const r = keepIdle({ ...base, reason: f.reason });
+    const r = keepIdle({ ...base, reason: f.reason, ...(f.until !== undefined ? { until: f.until } : {}) });
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close --name <n> | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close (--name <n> | --id <id de fondo>) | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" [--until HH:MM] | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
-module.exports = { shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, coordinatorReading, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, noteIdleReason, IDLE_REASON_TTL_MS, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 
