@@ -106,11 +106,11 @@ function git(dir, args, { env, timeout = 30000, input } = {}) {
   // `clone` y `fetch` lanzan a quien habla con la red y a quien escribe lo que llega: al vencer el tope se los corta
   // también (spawnGitCuttingTree), o siguen escribiendo en la carpeta que quien llama borra después de un corte
   const argv = ['-c', 'core.hooksPath=/dev/null', '-C', dir, ...args];
-  const options = { windowsHide: true,
+  const options = {
     encoding: 'utf8', env: gitEnv(env), timeout: Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : timeout, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], input,
     maxBuffer: GIT_MAX_BUFFER,
   };
-  const r = NETWORK_COMMANDS.has(args[0]) ? spawnGitCuttingTree(argv, options) : spawnSync('git', argv, options);
+  const r = NETWORK_COMMANDS.has(args[0]) ? spawnGitCuttingTree(argv, { ...options, windowsHide: true }) : spawnSync('git', argv, { ...options, windowsHide: true });
   const timedOut = Boolean(r.timedOut) || Boolean(r.error && r.error.code === 'ETIMEDOUT') || (r.status === null && r.signal === 'SIGTERM');
   // sin git, el node chico del corte en Windows sale 127 con el error de Node en stderr
   const missing = (r.error && r.error.code === 'ENOENT') || (r.status === 127 && /ENOENT/.test(r.stderr || ''));
