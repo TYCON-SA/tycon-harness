@@ -39,7 +39,28 @@ function carpetaDelComando({ soloCarpeta = false } = {}) {
 }
 
 /**
- * Los carriles de la sesión que sobran: uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
+ * Lo que el camino corto que se abre va a pedir antes de guardar, además de las pruebas, en un solo texto (T-2136): las
+ * firmas y de quién, si pide revisores y pase, y por qué regla y qué archivo. El control de datos se mide con el cambio
+ * escrito: el texto dice qué archivos mira y que puede pedir otro click, sin prometer que no lo pida.
+ */
+function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
+  const LISTA = require('./adhoc-list.js');
+  // quién abrió: sin persona, el texto no dice que firmó una («avisado»: riesgo bajo, abierto con aviso)
+  const abrir = obj.via === 'delegacion' ? 'la de abrirlo, ya dada por la coordinadora, por delegación'
+    : obj.via === 'avisado' ? 'ninguna para abrirlo: se abrió sin firma, con aviso a la persona, por ser de riesgo bajo'
+      : `la de abrirlo, ya dada por una persona${obj.via ? ` (${obj.via})` : ''}`;
+  const deCodigo = relLista.filter((f) => require('./story-gate.js').isCodeFile(f));
+  const nombrados = `${deCodigo.slice(0, 4).join(', ')}${deCodigo.length > 4 ? ` y ${deCodigo.length - 4} más` : ''}`;
+  const renglones = ['Lo que este camino corto va a pedir antes de guardar:',
+    `· firmas: ${abrir}.${deCodigo.length ? ` Además, estos archivos los mira el control de datos (${nombrados}), y puede pedir un segundo click tuyo (adhoc allow-data-change) si no los puede medir o si cambian de dónde sale un dato o quién lo ve.` : ''}`,
+    riesgo
+      ? `· revisores y pase: por ${LISTA.textoDelRiesgo(riesgo, { cwd })}, pide los revisores (pipeline.js advisors --adhoc) y el pase si su portón lo decide con lo escrito: pipeline.js deep-review-gate --adhoc lo dice, correlo al terminar de escribir.`
+      : '· revisores y pase: no los pide, la lista no tiene nada de riesgo alto. Si al guardar la rama lleva algo de riesgo alto, el freno lo dice.'];
+  return renglones.join('\n');
+}
+
+/**
+ * Los carriles de la sesión que sobran:uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
  * versión anterior que abrió otro en el primer lugar). Gana el primero; éstos los nombra `adhoc get` y los borra el
  * próximo `adhoc set` o `adhoc clear` en esa copia. Un carril vigente no sobra junto a un primero vencido: con el mismo
  * criterio que el freno de copias compartidas de `adhoc set` (que compara sólo con los vigentes), es otro carril de la
@@ -1401,6 +1422,8 @@ function cmdAdhoc(sub, payloadJson) {
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
     console.error(`Si este camino corto cambia código, guardar pide una corrida en verde: ${require('./open-runs.js').markerEstable(os.homedir())} adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.`);
+    // y lo demás que va a pedir antes de guardar, todo junto al abrir y no de a uno al guardar (T-2136)
+    if (!ciRojo) console.error(textoDeLoQuePide({ obj, riesgo: riesgoDeLaLista, relLista, cwd: carpetaDeLaLista }));
     // en el repo del arnés el comando es uno, las pruebas de lo tocado (save-brake.js `textoFaltanLasPruebas`). Se mira si
     // el comando está en la carpeta, no el criterio del arnés: leerlo avisa cuando el arnés no está instalado
     if (fs.existsSync(path.join(carpetaDeLaLista, 'scripts', 'tools', 'test-changed.js'))) console.error('En el repo del arnés, el comando es node scripts/tools/test-changed.js --lane: las pruebas de lo tocado; el resto de las pruebas lo corre la CI del pedido.');
@@ -1443,5 +1466,5 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
 }
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir, textoDeLoQuePide,
 };

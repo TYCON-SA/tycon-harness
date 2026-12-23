@@ -6,7 +6,7 @@
  * `marker.js approve-save` lo firma y deja `saveOk` en el marcador de la corrida; `marker.js save-check` dice si
  * sigue valiendo. Acá vive todo lo que eso mide, sin depender de marker.js:
  *   · reposDeLaCorrida  el repo de la story más todo repo con cambios reales (los de `fileEvents` y los hermanos);
- *   · huellas           por repo, la rama, la base (`origin/main`) y el árbol que produciría su cambio, armado con un
+ *   · huellas           por repo, la rama, la base (su rama principal del remoto) y el árbol que produciría su cambio, armado con un
  *                       índice temporal: entran los archivos sin seguimiento y el índice de la persona no se toca;
  *   · vigente           si cada repo sigue en la rama y con el árbol de la huella (o ya commiteado);
  *   · controlesDelCommit el gancho pre-commit de cada repo sobre lo que guardaría el commit, en sólo lectura: lo que lo
@@ -32,7 +32,6 @@ const catalogo = () => require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'
 // git en inglés: `raizDe` reconoce «fuera de un repo» por el texto del error, que git traduce
 const entornoDeGit = () => require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 
-const BASE = 'origin/main';
 // la evidencia que escribe el pipeline (hallazgos, aprobaciones, la ronda de revisores): no es código de la story. Sólo
 // sus datos y sus informes; cualquier otro archivo bajo `.advisors/` es código, y además sensible (ver `sensibles`)
 const EVIDENCIA = '.advisors';
@@ -359,7 +358,7 @@ function raizDeCarpeta(d) {
 function tieneCambios(repo) {
   const st = git(repo, ['status', '--porcelain']);
   if (!st.ok || st.out) return true;   // «no pude mirar» cuenta como cambio: el repo entra y su huella dice qué hay
-  const d = git(repo, ['diff', '--name-only', `${BASE}...HEAD`]);
+  const d = git(repo, ['diff', '--name-only', `${BASE(repo)}...HEAD`]);
   return !d.ok || !!d.out;
 }
 
@@ -546,7 +545,7 @@ function sacarAjenos(repo, env, tieneHead, rels) {
 }
 
 /**
- * La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo).
+ * La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si su rama principal del remoto no se resuelve; `error` si no se pudo).
  * Con `{ conPapeleo: true }`, `arbol` es el del commit entero, papeleo incluido: lo que mira el gancho pre-commit.
  * `sinLaHistoria`: rutas exactas que también salen del árbol si son archivos comunes (la historia de la corrida y su guía,
  * `sinLaHistoriaEn`); la huella las trae para que quien la compare después saque las mismas. Con `conPapeleo`, no se usa.
@@ -557,7 +556,7 @@ function huella(repo, opciones) {
   const sinLaHistoria = !conPapeleo && opciones && typeof opciones === 'object' && Array.isArray(opciones.sinLaHistoria) ? opciones.sinLaHistoria : [];
   const sinAjenos = opciones && typeof opciones === 'object' && Array.isArray(opciones.sinAjenos) ? opciones.sinAjenos : [];
   const rama = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  const base = git(repo, ['rev-parse', '--verify', '--quiet', `${BASE}^{commit}`]);
+  const base = git(repo, ['rev-parse', '--verify', '--quiet', `${BASE(repo)}^{commit}`]);
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
   if (!rama.ok || !gitDir.ok) return { repo, rama: null, base: null, arbol: null, error: rama.err || gitDir.err || 'no es un repo de git' };
   // el árbol que produciría el commit de todo: un índice aparte, desde HEAD, con todo lo del disco (respeta .gitignore).
@@ -920,10 +919,10 @@ function patron(p) {
  */
 function cambiados(repo) {
   const out = new Set();
-  const mb = git(repo, ['merge-base', BASE, 'HEAD']);
-  if (!mb.ok || !mb.out) return { error: `no pude ubicar dónde salió la rama de ${BASE} (${mb.err || 'sin salida'})` };
+  const mb = git(repo, ['merge-base', BASE(repo), 'HEAD']);
+  if (!mb.ok || !mb.out) return { error: `no pude ubicar dónde salió la rama de ${BASE(repo)} (${mb.err || 'sin salida'})` };
   const d = git(repo, ['diff', '--name-only', '-z', '--no-renames', mb.out]);
-  if (!d.ok) return { error: `no pude leer el cambio contra ${BASE} (${d.err})` };
+  if (!d.ok) return { error: `no pude leer el cambio contra ${BASE(repo)} (${d.err})` };
   for (const f of d.crudo.split('\0').filter(Boolean)) out.add(f);
   const sin = git(repo, ['ls-files', '-z', '--others', '--exclude-standard']);
   if (!sin.ok) return { error: `no pude listar los archivos sin seguimiento (${sin.err})` };
@@ -1015,7 +1014,7 @@ function ultimoCambio(marker, repos) {
   for (const repo of repos) {
     const p = papeleo(marker, repo);
     // un cambio por consola ya commiteado no deja archivo cambiado: lo fecha su commit
-    const mb = git(repo, ['merge-base', BASE, 'HEAD']);
+    const mb = git(repo, ['merge-base', BASE(repo), 'HEAD']);
     if (!mb.ok || !mb.out) return Infinity;
     const c = git(repo, ['log', '-1', '--format=%ct', `${mb.out}..HEAD`, '--', '.', ...p.rutas]);
     if (!c.ok) return Infinity;
@@ -1052,7 +1051,7 @@ function limpia({ marker, repos, ahora: hs, findings = [], firmasDeLaCorrida = [
   const pasos = Array.isArray(marker.stepsCompleted) ? marker.stepsCompleted : [];
   if (!pasos.includes('prepare-commit') || !Array.isArray(marker.prepareCommitHuellas)) return falta('la preparación del commit no está cerrada (complete-step prepare-commit)');
   const sinBase = hs.find((h) => !h.base);
-  if (sinBase) return falta(`${sinBase.repo}: su base (${BASE}) no se puede resolver`);
+  if (sinBase) return falta(`${sinBase.repo}: su base (${BASE(sinBase.repo)}) no se puede resolver`);
   const medida = hs.find((h) => h.error);
   if (medida) return falta(`${medida.repo}: no pude medirlo (${medida.error})`);
   const prev = new Map(marker.prepareCommitHuellas.map((h) => [h.repo, h]));
@@ -1236,4 +1235,36 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+/**
+ * La rama contra la que se mide un repo, y la principal que dice su remoto: la única lectura de esa rama, la del ok y la
+ * del camino corto (adhoc-base.js `ramaPrincipal` la reusa, con memoria). No llama a la red. `{ rama, sabida, aviso, remota }`:
+ *   · `remota`: la que nombra `refs/remotes/origin/HEAD` (la deja `git clone`), o null si no se puede leer.
+ *   · `rama`: `main` si el repo tiene `origin/main`, como siempre: un repo que hoy se mide contra main no pasa a medirse
+ *     contra otra. Sin `origin/main`, la `remota`; sin ninguna de las dos, `main`, con el `aviso` que lo dice.
+ *     Que falte `origin/main` dice que el remoto no la tiene sólo si el clon trae todas las ramas (`remote.origin.fetch`
+ *     con `refs/heads/*`): un clon de una sola rama no la ve aunque exista, y ahí sigue `main`, como hoy, con aviso.
+ * Vive acá y no en adhoc-base.js: adhoc-base ya carga este archivo, y al revés alargaría la cadena de módulos que el freno
+ * de la consola recorre con un tope de niveles.
+ */
+const PRINCIPAL = 'main';
+function ramaPrincipal(repo) {
+  // con los objetos de verdad, como el freno de guardar, que la usa (T-1775): un reemplazo no cambia lo que se lee
+  const verdad = entornoDeGit().objetosDeVerdad();
+  const ref = git(repo, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], verdad);
+  const remota = ref.ok && ref.out.startsWith('refs/remotes/origin/') ? ref.out.slice('refs/remotes/origin/'.length) || null : null;
+  const conMain = git(repo, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${PRINCIPAL}`], verdad).ok;
+  if (conMain || remota === PRINCIPAL) return { rama: PRINCIPAL, sabida: true, aviso: null, remota };
+  const fetch = git(repo, ['config', '--get-all', 'remote.origin.fetch'], verdad);
+  const todas = fetch.ok && fetch.out.split('\n').some((l) => /^\+?refs\/heads\/\*:refs\/remotes\/origin\/\*$/.test(l.trim()));
+  if (remota && !todas) {
+    return { rama: PRINCIPAL, sabida: false, remota,
+      aviso: `el clon de ${repo} no trae todas las ramas del remoto: no sé si tiene ${PRINCIPAL}, y mido contra ${PRINCIPAL}, como siempre` };
+  }
+  if (remota) return { rama: remota, sabida: true, aviso: null, remota };
+  return { rama: PRINCIPAL, sabida: false, remota: null,
+    aviso: `no sé la rama principal del remoto de ${repo} (no tiene origin/HEAD): mido contra ${PRINCIPAL}. Se arregla con git -C "${repo}" remote set-head origin --auto` };
+}
+// la base de cada repo: `origin/<su rama principal>`
+function BASE(repo) { return `origin/${ramaPrincipal(repo).rama}`; }
+
+module.exports = { ramaPrincipal, FIRMA:'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

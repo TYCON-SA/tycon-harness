@@ -2159,3 +2159,156 @@ test('T90 CopiaOficial_DosPaquetesYSelloSha256 (T-1731)', () => {
   const r = empujar(limpio);
   assert.ok(sale(r), JSON.stringify(r));
 });
+
+// ── T92-T93: un repo cuya rama principal no es `main` (T-2136) ───────────────────────────────────
+
+/** Un repo con su origen en `rama` y `origin/HEAD` fijado (como lo deja `git clone`), en la rama de trabajo `herramientas`. */
+function repoEnRama(raiz, rama, { conHead = true } = {}) {
+  const origen = path.join(raiz, 'producto-origen.git');
+  const dir = path.join(raiz, 'producto');
+  execFileSync('git', ['init', '-q', '--bare', '-b', rama, origen]);
+  execFileSync('git', ['init', '-q', '-b', rama, dir]);
+  git(dir, 'remote', 'add', 'origin', origen);
+  escribir(dir, 'README.md', 'x\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'base');
+  git(dir, 'push', '-q', '-u', 'origin', rama);
+  if (conHead) git(dir, 'remote', 'set-head', 'origin', rama);
+  git(dir, 'switch', '-qc', 'herramientas');
+  return dir;
+}
+/** Cuatro herramientas sueltas en el carril, revisadas: las dos constancias con la medida de ese momento. */
+function herramientasRevisadas(dir, home, sid) {
+  const rels = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  for (const rel of rels) escribir(dir, rel, `-- ${rel}\nselect 1;\n`);
+  const rutas = rels.map((rel) => path.join(dir, rel));
+  const carril = { rutas, allowedFiles: rutas, bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: { regla: 'porton-instalador-migracion', archivo: rutas[0], motivo: 'de prueba', ts: new Date().toISOString() } };
+  const constancia = adhocBase.constanciaDelCarril(carril);
+  conCarril(home, sid, { ...carril, revisores: constancia, pase: { ...constancia, confirmados: 0 } });
+  return carril;
+}
+const pideRevisoresYPase = (d) => !!d && /faltan los revisores y el pase/.test(d.texto || '');
+
+// 🔴 Falla con: la base del carril que se busca siempre en `main`: en un repo con `master` queda vacía, el carril se mide
+// desde el commit, y lo revisado y commiteado sin cambios vuelve a pedir los revisores y el pase al empujar.
+test('T92 RamaMaster_LoRevisadoYCommiteado_SinCambios_SaleSinPedirloDeNuevo (T-2136)', () => {
+  const home = tmp('home-');
+  const dir = repoEnRama(tmp('t92-'), 'master');
+  const carril = herramientasRevisadas(dir, home, 's92');
+  assert.ok(!pideRevisoresYPase(saveBrake.decidir({ command: 'git commit -m herramientas', cwd: dir, sid: 's92', home })), 'el commit no las pide');
+  git(dir, 'add', '.');
+  commitear(dir, 'herramientas');
+  const empuje = saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid: 's92', home });
+  assert.ok(!pideRevisoresYPase(empuje), JSON.stringify(empuje));
+  assert.ok(carril.bases[dir].traida && carril.bases[dir].sha, `la base de master se trae: ${JSON.stringify(carril.bases[dir])}`);
+  assert.equal(carril.bases[dir].rama, 'master');
+  // un renglón cambiado después de la revisión, commiteado: el empuje las vuelve a pedir
+  fs.appendFileSync(path.join(dir, 'tools/alta.sql'), 'select 2;\n');
+  git(dir, 'add', '.');
+  commitear(dir, 'otro renglón');
+  assert.ok(pideRevisoresYPase(saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid: 's92', home })), 'un renglón nuevo vence lo revisado');
+});
+
+/**
+ * Lo que el pase deja en la carpeta del repo, como en un producto que no ignora `.advisors`: lo que corrió cada cazador y
+ * cada verificador. `n` cambia los nombres (una vuelta después de otra).
+ */
+function notasDelPase(dir, n) {
+  const sin = '.advisors/pipeline-runs/adversarial-sin-corrida';
+  // una vuelta nueva aparta la anterior a `step-05b-probes-anteriores/<hora>/`, como el arnés (adversarial-verdict.js)
+  const vigente = path.join(dir, sin, 'step-05b-probes');
+  if (fs.existsSync(vigente)) {
+    const destino = path.join(dir, sin, 'step-05b-probes-anteriores', `2026-12-22T21-0${n}-00`);
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.renameSync(vigente, destino);
+  }
+  escribir(dir, `${sin}/adversarial-agentes/hunt_${n}.json`, `{"n":${n}}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/COMO-SE-CORRIO.txt`, `vuelta ${n}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/sonda.ps1.txt`, `Write-Output ${n}\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/sonda.py.txt`, `print(${n})\n`);
+  escribir(dir, `${sin}/step-05b-probes/caza-${n}/registro.jsonl`, `{"n":${n}}\n`);
+  escribir(dir, `${sin}/step-05b-adversarial.json`, `{"confirmados":0,"n":${n}}\n`);
+}
+/** Las herramientas revisadas con las notas del pase en la carpeta, sin ignorar: los revisores antes de las notas, el pase después. */
+function herramientasConNotas(dir, home, sid) {
+  const rels = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  for (const rel of rels) escribir(dir, rel, `-- ${rel}\nselect 1;\n`);
+  const rutas = rels.map((rel) => path.join(dir, rel));
+  const carril = { rutas, allowedFiles: rutas, bases: { [dir]: adhocBase.traerBase(dir) }, riesgoAlto: { regla: 'porton-instalador-migracion', archivo: rutas[0], motivo: 'de prueba', ts: new Date().toISOString() } };
+  notasDelPase(dir, 1);
+  const deLosRevisores = adhocBase.constanciaDelCarril(carril);
+  notasDelPase(dir, 2);
+  const delPase = adhocBase.constanciaDelCarril(carril);
+  conCarril(home, sid, { ...carril, revisores: deLosRevisores, pase: { ...delPase, confirmados: 0 } });
+  return { carril, rels };
+}
+
+// 🔴 Falla con: las notas que el pase deja en `.advisors` (sin ignorar en el repo) que entran al sello y vencen lo
+// revisado: el commit de las cuatro herramientas y su empuje vuelven a pedir los revisores y el pase.
+for (const rama of ['master', 'main']) {
+  test(`T94 NotasDelPaseSinIgnorar_ElCommitDeLoRevisado_SaleSinPedirloDeNuevo, ${rama} (T-2136)`, () => {
+    const home = tmp('home-');
+    const sid = `s94${rama}`;
+    const dir = repoEnRama(tmp(`t94${rama}-`), rama);
+    const { rels } = herramientasConNotas(dir, home, sid);
+    assert.ok(!pideRevisoresYPase(saveBrake.decidir({ command: `git add ${rels.join(' ')} && git commit -m herramientas`, cwd: dir, sid, home })), 'el commit no las pide');
+    git(dir, 'add', ...rels);
+    commitear(dir, 'herramientas');
+    const empuje = saveBrake.decidir({ command: 'git push -u origin herramientas', cwd: dir, sid, home });
+    assert.ok(!pideRevisoresYPase(empuje), JSON.stringify(empuje));
+  });
+}
+
+// 🔴 Falla con: un repo sin `origin/HEAD` que se mide sin decirlo, o uno con otra rama principal que no se lee de
+// `origin/HEAD`. Sin saberla se usa `main`, y se dice.
+test('T93 RamaPrincipal_SinOriginHead_UsaMainYLoDice_ConOtroNombreLaLee (T-2136)', () => {
+  // con `origin/main`, sin `origin/HEAD`: main, como hoy, sin aviso (un repo que se mide contra main no cambia)
+  const sinHead = repoEnRama(tmp('t93a-'), 'main', { conHead: false });
+  const r1 = adhocBase.ramaPrincipal(sinHead);
+  assert.deepEqual([r1.rama, r1.sabida, r1.aviso], ['main', true, null]);
+  const b1 = adhocBase.traerBase(sinHead);
+  assert.ok(b1.traida && !b1.aviso, JSON.stringify(b1));
+  // sin `origin/main` ni `origin/HEAD`: main, y el aviso lo dice con cómo se arregla
+  const r0 = adhocBase.ramaPrincipal(repoEnRama(tmp('t93d-'), 'master', { conHead: false }));
+  assert.deepEqual([r0.rama, r0.sabida], ['main', false]);
+  assert.match(r0.aviso, /no tiene origin\/HEAD.*remote set-head origin --auto/);
+  const otra = repoEnRama(tmp('t93b-'), 'trunk');
+  assert.deepEqual([adhocBase.ramaPrincipal(otra).rama, adhocBase.ramaPrincipal(otra).sabida], ['trunk', true]);
+  assert.ok(adhocBase.traerBase(otra).traida);
+  // sin origin/HEAD y con una rama que no es main: no se trae nada, y el motivo dice por qué
+  const b3 = adhocBase.traerBase(repoEnRama(tmp('t93c-'), 'master', { conHead: false }));
+  assert.equal(b3.traida, false);
+  assert.match(b3.motivo, /no pude traer main.*no tiene origin\/HEAD/);
+  // un clon de una sola rama (`develop`) de un remoto que también tiene main: no ve `origin/main`, y sigue main, como hoy
+  // (Fable): medir contra `develop` sería medir menos
+  const raiz = tmp('t93e-');
+  const conDos = repoEnRama(raiz, 'main');
+  git(conDos, 'push', '-q', 'origin', 'HEAD:refs/heads/develop');
+  const clon = path.join(raiz, 'clon');
+  execFileSync('git', ['clone', '-q', '--single-branch', '--branch', 'develop', path.join(raiz, 'producto-origen.git'), clon]);
+  git(clon, 'remote', 'set-head', 'origin', 'develop');
+  const r4 = adhocBase.ramaPrincipal(clon);
+  assert.deepEqual([r4.rama, r4.sabida, r4.remota], ['main', false, 'develop']);
+  assert.match(r4.aviso, /no trae todas las ramas/);
+  assert.ok(adhocBase.traerBase(clon).traida, 'trae main del remoto');
+});
+
+// 🔴 Falla con: el camino corto que al abrir dice sólo las pruebas, y al guardar pide de a uno los revisores, el pase y el
+// click de los datos (T-2136): lo que va a pedir se dice junto, con la regla y el archivo, y sin prometer un solo click.
+test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)', () => {
+  const { textoDeLoQuePide } = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
+  const relLista = ['tools/alta.sql', 'tools/baja.sql', 'tools/cambio.ps1', 'tools/LEEME.md'];
+  const alto = textoDeLoQuePide({ obj: { via: 'delegacion' }, riesgo: { regla: 'porton-instalador-migracion', archivo: 'tools/alta.sql' }, relLista, cwd: process.cwd() });
+  assert.match(alto, /firmas: la de abrirlo, ya dada por la coordinadora, por delegación/);
+  assert.match(alto, /los mira el control de datos \(tools\/alta\.sql, tools\/baja\.sql, tools\/cambio\.ps1\), y puede pedir un segundo click tuyo/);
+  assert.doesNotMatch(alto, /LEEME\.md/, 'una guía no la mira el control de datos');
+  assert.match(alto, /regla: porton-instalador-migracion, tools\/alta\.sql\), pide los revisores .* y el pase si su portón lo decide/);
+  assert.doesNotMatch(alto, /una (sola )?firma/, 'no promete una firma');
+  const comun = textoDeLoQuePide({ obj: { via: 'click' }, riesgo: null, relLista: ['README.md'], cwd: process.cwd() });
+  assert.match(comun, /revisores y pase: no los pide/);
+  assert.doesNotMatch(comun, /control de datos/);
+  // abierto sin persona, con aviso: no dice que firmó una (Fable)
+  const avisado = textoDeLoQuePide({ obj: { via: 'avisado' }, riesgo: null, relLista: ['README.md'], cwd: process.cwd() });
+  assert.match(avisado, /firmas: ninguna para abrirlo/);
+  assert.doesNotMatch(avisado, /una persona \(avisado\)/);
+});

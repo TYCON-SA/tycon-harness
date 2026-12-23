@@ -255,6 +255,9 @@ test('T7 FrenoDeDatos_TerminacionSinDetector_NoMedidoFrena @story-9.3 @ac-4', (t
   assert.match(r.texto, /No guardo: no tengo cómo medir/);
   assert.match(r.texto, /no tengo detector de quién ve qué dato para \.java, src\/Cliente\.java/);
   assert.match(r.texto, /adhoc allow-data-change --changed/);
+  // el comando de la firma va con la ruta entera: con `$HOME` el freno de la consola lo niega (T-2136)
+  const pedido = r.texto.split('\n').find((l) => l.includes('allow-data-change'));
+  assert.ok(!pedido.includes('$HOME') && /node "[^"$]*marker\.js"/.test(pedido), pedido);
   // con el click sobre esa huella, pasa
   const permitido = { ...a, datosPermitido: { huella: r.huella } };
   assert.ok(!(frenar(permitido, h, [d]) || {}).texto);
