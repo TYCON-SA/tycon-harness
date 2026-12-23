@@ -1214,15 +1214,16 @@ function declara(renglon, cmd) {
 }
 
 /**
- * Una entrada por comando: la última que comparó («igual» o «distinto»), o la última si ninguna comparó. Un «no
- * comparado» posterior no borra un «distinto»: no prueba que la diferencia se fue.
+ * Una entrada por comando y sus `--covers`, en cualquier orden: la última que comparó («igual» o «distinto»), o la última
+ * si ninguna comparó. Un «no comparado» posterior no borra un «distinto»: no prueba que la diferencia se fue.
  */
 function ultimas(entradas) {
   const m = new Map();
   for (const e of entradas || []) {
     if (!e || !e.cmd) continue;
-    const previa = m.get(e.cmd);
-    if (!previa || CUMPLE.has(e.resultado) || !CUMPLE.has(previa.resultado)) m.set(e.cmd, e);
+    const clave = JSON.stringify([e.cmd, ...[...new Set(e.covers)].sort()]);
+    const previa = m.get(clave);
+    if (!previa || CUMPLE.has(e.resultado) || !CUMPLE.has(previa.resultado)) m.set(clave, e);
   }
   return [...m.values()];
 }
