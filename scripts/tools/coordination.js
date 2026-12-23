@@ -1219,7 +1219,9 @@ function jobInfo(dir, jobId) {
   const mode = i >= 0 ? flags[i + 1] : eq ? eq.slice('--permission-mode='.length) : 'default';
   if (!LAUNCHER_MODES.has(mode)) return { problem: `la ficha de fondo ${jobId} dice el modo «${shownMode(mode, 30)}», que no conozco` };
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  return { mode: canonMode(mode), flags: flags.map(String), sessionId: str(j.sessionId), name: str(j.name), cwd: str(j.cwd) };
+  // el número va a `--resume`: uno que no tiene la forma de Claude Code (o empieza con «-», que se leería como opción) no sirve
+  const sid = str(j.sessionId);
+  return { mode: canonMode(mode), flags: flags.map(String), sessionId: sid && /^\w[\w-]*$/.test(sid) ? sid : null, name: str(j.name), cwd: str(j.cwd) };
 }
 
 /**
@@ -2475,6 +2477,8 @@ function retiredSplit(home, retired) {
   try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch (e) { return { ...out, unknown: true, problem: `las sesiones que abrió la coordinación (${e.code || e.message})` }; }
   for (const x of retired) {
     const j = jobInfo({ home, short: x.short });
+    // una ficha que está y no se lee no cuenta, y se dice
+    if (!j && !out.problem && fs.existsSync(path.join(claudeDir(home), 'jobs', String(x.short), 'state.json'))) out.problem = `la ficha de fondo de ${x.short}`;
     if (!j || !j.name || !j.cwd) continue;
     out.jobs.set(String(x.short), j);
     const mine = rows.some((r) => r && typeof r.name === 'string' && r.cwd && listedName(r.name) === listedName(j.name) && realDir(r.cwd) === realDir(j.cwd));
@@ -2490,7 +2494,10 @@ function retiredUndecided(home, retired, problems = [], r = retiredSplit(home, r
   if (r.unknown || !r.mine.size) return [];
   const filas = require('../lib/resumed-sessions.js').leer(stateDir(home));
   if (filas.problema) problems.push(filas.problema);
-  const vivas = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).values()].filter((s) => s.alive && s.name && s.cwd);
+  const unreadable = [];
+  const vivas = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null).values()].filter((s) => s.alive && s.name && s.cwd);
+  // sin leer todas las sesiones no se sabe si una ya volvió con otro número: ninguna cuenta, y se dice
+  if (unreadable.length) { problems.push(`las sesiones vivas (${unreadable[0]})`); return []; }
   return retired.filter((x) => {
     const j = r.jobs.get(String(x.short));
     if (!r.mine.has(String(x.short)) || (x.sid && filas.some((f) => f.de === String(x.sid)))) return false;
@@ -5078,8 +5085,9 @@ function pruneLaunched({ home, now, drop = null, sessions = null }) {
   try {
     const CR = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'));
     caidas = CR.retiredSessions({ home, now }).retired.map((x) => CR.jobInfo({ home, short: x.short })).filter((j) => j && j.name && j.cwd);
-  } catch { caidas = []; }
-  const cayo = (r) => typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd));
+  } catch { caidas = null; }
+  // sin poder leer las caídas no se poda ningún renglón viejo: podarlo dejaría al freno sin verla
+  const cayo = (r) => caidas === null || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
   const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s)) || cayo(r)));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;

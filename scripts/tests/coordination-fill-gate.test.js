@@ -1198,6 +1198,21 @@ test('T-2191 Caida_TurnoDeLaPersonaFrenadoPorUnaQuieta_SigueSiendoSuyo: frenado 
   assert.ok(!blocked(idleRun(t, { transcript: write([seguí, ...frenado, aBeto]) })));
 });
 
+// 🔴 Falla con: con un archivo de sesión ilegible, una caída que ya volvió con otro número parece sin decidir y frena
+test('T-2191 Caida_SesionIlegible_NoFrena: sin poder leer todas las sesiones vivas, la caída no frena', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  fs.writeFileSync(path.join(claudeDir(t.home), 'sessions', 'rota.json'), '{roto');
+  const r = fallenRun(t);
+  assert.ok(!blocked(r), r.stdout);
+  assert.doesNotMatch(r.stderr, /Uma/);
+  // el número de sesión de una ficha de fondo que se leería como opción de `claude --resume` no se usa
+  const dir = path.join(claudeDir(t.home), 'jobs', 'bbbb2222');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ respawnFlags: ['--permission-mode', 'default'], sessionId: '--print' }));
+  assert.strictEqual(C.jobInfo(claudeDir(t.home), 'bbbb2222').sessionId, null);
+});
+
 // 🔴 Falla con: un keep-idle sin hora, o el motivo del cuarto cierre, reescriben el motivo y borran la espera de la caída
 test('T-2191 Caida_OtroMotivoSinHora_NoBorraSuEspera: la hora anotada de una caída sobrevive a un keep-idle sin --until y al motivo del cuarto cierre', () => {
   const t = toy({ nowMs: Date.now() });
