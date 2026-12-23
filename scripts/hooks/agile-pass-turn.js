@@ -221,7 +221,6 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   }
   const quien = [
     ...d.corriendo(),
-    ...(d.wideOthers ? d.wideOthers(sid) : []),
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
     ...extras.map((e) => `el pase extra de ${e.toSession || 'otra sesión'}`),
@@ -294,8 +293,6 @@ function lectores(home, now, cwd, sid = null) {
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
     // las ejecuciones grandes de otras sesiones que corren ahora (T-1217)
     foreignRuns: (s) => HT.holders({ home, now }).filter((h) => h.sid !== s).map((h) => HT.describe(h)),
-    // los turnos de sesión de otras, entre tandas (T-1255): ocupan un lugar
-    wideOthers: (s) => HT.wideHolders({ home, now, sid: s }).map((h) => HT.describe(h)),
     // espera a que owner-wait le ponga a `s` la reserva (o el «arrancá») del turno libre (T-1247): 'reserve' o 'grant' si
     // llegó, false si no. Sin owner-wait vivo no espera
     awaitTurn: (s) => {

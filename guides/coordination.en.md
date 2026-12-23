@@ -654,6 +654,16 @@ The harness controls this, not anyone's memory:
   large run, gate, pass in flight, reservation or «go» in force), `owner-wait` gives it to the first one in the queue:
   the reservation if it waits for a pass, the «go» if it waits for a gate. The coordinator tells it to start.
   `coordination.js status` shows the reservation, the «go» in force and the queue.
+- **The «go» promises what the turn gives, and the second place is given by itself too.** On 23/12 `grant` said «it is
+  hers for 10 min» several times and then `take` gave 77, and the coordinator handed out the turn by hand more than
+  fifteen times (T-2192). Now `grant` and `take` ask the same question (`heavy-turn.js fits`): two at most, the second
+  with free memory at or above the floor, and a «go» not yet taken holds a place. One that does not fit is refused with
+  the reason and the time. With only large runs going, `owner-wait` gives the second place to the first in the queue
+  that waits for a gate, once the first run has gone for five minutes and the load is two per core or less; on Windows,
+  which does not measure memory, it does not give it by itself. The session turn no longer holds a place between batches:
+  that day, with two given, nobody ran on a free machine. Each batch takes a free place when it runs. And a small gate
+  takes its session out of the queue: one that had already run its tests that way got the «go» three times without
+  using it.
 - **The pass without the pipeline also asks for the turn.** A session without a pipeline run (one the coordinator
   opened for a fix, or a loose one) launches its pass with the Agent or Workflow tool, with no marker to count it. On
   23/11 at 05:45, with several of those at once, the machine ran out of processes. The `agile-pass-turn.js` hook looks
