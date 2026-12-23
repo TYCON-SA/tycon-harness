@@ -28,7 +28,7 @@ _(scripts/nightly/watcher/vigilante.js + inbox/watcher/)_
 
 **Who uses it:** The system trigger it generates from `exam-config.json`, and the startup notice; `--dry-run` diagnoses without spending.
 
-**Where it is tested:** `periodic-exam.test.js`
+**Where it is tested:** `periodic-exam.test.js` and, for the Mac scheduled task, `periodic-exam-mac.test.js`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscontrols-benchperiodic-examjs)
 

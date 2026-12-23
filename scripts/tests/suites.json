@@ -1277,8 +1277,16 @@
       "exclusive": true,
       "gate_only_when_touching": [
         "scripts/controls-bench/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/tests/lib/**"
       ]
+    },
+    {
+      "raiz": "arnes",
+      "__nota": "T-2122: los casos del examen que instalan la tarea programada de la Mac o le preguntan a su shell de inicio, salidos de periodic-exam.test.js. Exclusiva como ella. En Windows no corre (NOT_ON_WINDOWS, scripts/ci/windows-pr.js).",
+      "ruta": "tests/periodic-exam-mac.test.js",
+      "requiere": [],
+      "exclusive": true
     },
     {
       "raiz": "arnes",
