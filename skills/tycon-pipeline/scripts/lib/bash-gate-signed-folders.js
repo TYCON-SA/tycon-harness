@@ -404,10 +404,10 @@ function rutasQueElLectorNoVe(cmd, cwd, guionesDeShell = []) {
 /**
  * Las rutas escritas a la vista en el texto de un guion que no se lee entero (`scripts/lib/x.js`, `.githooks/pre-commit`):
  * hasta `tope`. Con `escapadas` (el texto de un programa), también las absolutas escritas entre comillas con sus barras
- * escapadas (`'C:\\Users\\x'` en Windows, `'\/Users\/x'`), con el valor que les da node. Lo que arma a pedazos lo busca
- * rutasPorPiezas.
+ * escapadas (`'C:\\Users\\x'` en Windows, `'\/Users\/x'` en JavaScript), con el valor que les da su intérprete: con
+ * `python`, sólo `\\`. Lo que arma a pedazos lo busca rutasPorPiezas.
  */
-function rutasNombradasEnTexto(texto, tope = 5000, { escapadas = false } = {}) {
+function rutasNombradasEnTexto(texto, tope = 5000, { escapadas = false, python = false } = {}) {
   const out = new Set();
   // cada palabra se prueba sólo desde su principio: una de cien mil letras sin barras se recorría una vez por letra
   for (const m of String(texto || '').matchAll(/(?:~\/|\.{1,2}\/|\/)?(?<![\w.@+-])(?:[\w.@+-]+\/)+[\w.@+-]+/g)) {
@@ -415,7 +415,8 @@ function rutasNombradasEnTexto(texto, tope = 5000, { escapadas = false } = {}) {
     if (out.size >= tope) return [...out];
   }
   if (escapadas) {
-    for (const m of String(texto || '').matchAll(/(['"])((?:[^'"\\\n]|\\[\\/]){0,4096}?\\[\\/](?:[^'"\\\n]|\\[\\/]){0,4096})\1/g)) {
+    const re = python ? /(['"])((?:[^'"\\\n]|\\\\){0,512}?\\\\(?:[^'"\\\n]|\\\\){0,512})\1/g : /(['"])((?:[^'"\\\n]|\\[\\/]){0,512}?\\[\\/](?:[^'"\\\n]|\\[\\/]){0,512})\1/g;
+    for (const m of String(texto || '').matchAll(re)) {
       const valor = m[2].replace(/\\([\\/])/g, '$1');
       // una raíz sola (`'\\'`, `'\/'`) es un separador escrito, no una ruta
       if (path.isAbsolute(valor) && path.dirname(valor) !== valor) out.add(valor);
@@ -685,7 +686,7 @@ function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave
   for (const p of porNombre) {
     if (p.abs) abs.push(...p.abs);
     else if (p.escribe) {
-      nombradas(p.g.texto, p.aqui, { escapadas: true });
+      nombradas(p.g.texto, p.aqui, { escapadas: true, python: /^python|^pypy/i.test(path.basename(String(p.g.interprete || ''))) || /\.pyw?$/i.test(String(p.g.archivo || '')) });
       // un módulo chico que quedó más allá del recorrido (más módulos o más niveles que el tope) también llega como uno
       // que no se lee entero, pero su texto está: las rutas que arma se siguen como en cualquier guion chico (T-1717)
       if (Buffer.byteLength(p.g.texto) > GUION_TOPE) grandes.push(p);
@@ -997,10 +998,11 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     const ver = (x) => valores(x, nivel + 1, viendo, donde);
     const lit = /^(['"])((?:(?!\1)[^\\\n])*)\1$/.exec(e);
     if (lit) return [lit[2]];
-    // una ruta absoluta con sus barras escapadas (`'C:\\Users\\x'` en Windows, `'\/Users\/x'`): su valor, como lo lee node.
-    // Con otro escape, o relativa, no se lee
-    const escapada = /^(['"])((?:\\[\\/]|(?!\1)[^\\\n])*)\1$/.exec(e);
-    if (escapada && path.isAbsolute(escapada[2].replace(/\\([\\/])/g, '$1'))) return [escapada[2].replace(/\\([\\/])/g, '$1')];
+    // una ruta absoluta con sus barras escapadas (`'C:\\Users\\x'` en Windows, `'\/Users\/x'` en JavaScript): su valor,
+    // como lo lee su intérprete (en Python `\/` no es un escape). Con otro escape, o relativa, no se lee
+    const escapada = (python ? /^(['"])((?:\\\\|(?!\1)[^\\\n])*)\1$/ : /^(['"])((?:\\[\\/]|(?!\1)[^\\\n])*)\1$/).exec(e);
+    const suValor = escapada && escapada[2].replace(/\\([\\/])/g, '$1');
+    if (suValor && path.isAbsolute(suValor)) return [suValor];
     if (CARPETA_DE_TRABAJO.test(e)) return [aqui];
     if (CARPETA_DEL_GUION.test(e)) return [path.dirname(g.archivo)];
     // el guion mismo: `Path(__file__)`, `os.path.abspath(__file__)`, `__filename` (T-1724)
