@@ -520,6 +520,8 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del instalador no está declarada fuera de Windows');
   assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
   assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
+  // y su actualizador, que instala ese mismo instalador
+  assert.match(W.NOT_ON_WINDOWS['tests/update-guard.test.sh'] || '', /sólo se instala en Mac/);
   // es una decisión, no una falla anotada: no va en las dos listas
   const { known } = W.readKnown();
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
@@ -532,6 +534,9 @@ test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T
     assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
     assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
   }
+  // la suite de la puerta tampoco: los casos del freno van en prod-access-guard, que corre en Windows
+  assert.match(W.NOT_ON_WINDOWS['tests/tycon-prod-sql.test.sh'] || '', /sólo existe en Mac/);
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/prod-access-guard.test.sh'));
   // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
   for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
     assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);

@@ -147,6 +147,8 @@ const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, pa
 const GATE_ONLY_WHY = 'mide sólo la puerta de producción (tycon-prod-sql) y el gancho que cierra su regla de firewall, que instala sólo el instalador de macOS: en Windows no existen, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»)';
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/update-guard.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/tycon-prod-sql.test.sh': 'la puerta de consultas a producción sólo existe en Mac: usa el Llavero (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
   'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
   'tests/prod-guard-file-list.test.js': 'el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
