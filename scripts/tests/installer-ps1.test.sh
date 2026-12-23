@@ -1791,7 +1791,7 @@ w4_defects_section() {
   h="$(new_home w4-no-skills)"
   PS1_ENTRY="$bare/scripts/install-tycon-hooks.ps1" installer "$h" > "$W/x5.out" 2>&1; rc=$?
   local esc; esc="$(printf '\033')"
-  if [ "$rc" -eq 1 ] && [ "$(grep -c 'agent-skills no encontrado' "$W/x5.out")" = 1 ] && grep -q "^✗ tycon: agent-skills no encontrado — .* — ver el README.md del arnés, 'Instalación'\$" "$W/x5.out" && has_path "$(cat "$W/x5.out")" "$h/.claude/agent-skills/skills" \
+  if [ "$rc" -eq 1 ] && [ "$(grep -c 'agent-skills no encontrado' "$W/x5.out")" = 1 ] && grep -q "^✗ tycon: agent-skills no encontrado — .* — ver el README.md del arnés, 'Instalación'\$" "$W/x5.out" && has_path "$(grep 'agent-skills no encontrado' "$W/x5.out")" "$h/.claude/agent-skills/skills" \
      && ! grep -qE 'Write-Error|Line \||~~~~|CategoryInfo' "$W/x5.out" && ! grep -qF "$esc" "$W/x5.out"; then
     ok "(x) AC 36 · sin agent-skills: sale 1 con UNA línea limpia («✗ tycon: agent-skills no encontrado — … — ver …»), sin el formato de error de PowerShell"
   else no "(x) AC 36 · sin agent-skills (rc $rc): $(grep -c '' "$W/x5.out") renglón(es) · $(brief "$W/x5.out" 240)"; fi
@@ -2039,16 +2039,17 @@ PS
     ok "get-harness.ps1 · con -- --tool codex y sin python3 ni bash: no son requisitos (los pide el aplicador de Claude Code), baja e instala"
   else no "get-harness.ps1 · con -- --tool codex sin python3 (rc $rc; llamada: $(tail -1 "$calls" 2>/dev/null)): $(brief "$gl/codex.out")"; fi
   # T54: `--tool` como lo lee install (mayúsculas, comas, repetida). La red a un puerto
-  # cerrado: sólo importa si pide python3 y bash o no. En Windows el guion no los pide nunca: ahí todos los casos van con «no»
+  # cerrado: sólo importa si pide python3 y bash o no. En Windows el guion no los pide nunca: ahí todos
+  # los casos van con «no». El «no» pide además «no pude llegar a»: el guion revisó los requisitos y siguió hasta la red
   for c in 'no:--tool Codex' 'no:--tool=codex' 'si:--tool claude,codex' 'si:--tool codex --tool claude'; do
     want="${c%%:*}"; on_windows && want=no; read -r -a t54args <<< "${c#*:}"; h="$(new_home "gh-t54-${want}")"
     ps_gh "$h" "$gl/bin-codex" TYCON_RELEASE_API=http://127.0.0.1:9 TYCON_RELEASE_GIT=http://127.0.0.1:9 -- -- "${t54args[@]}" > "$gl/t54.out" 2>&1
-    if { [ "$want" = si ] && grep -q 'falta python3' "$gl/t54.out"; } || { [ "$want" = no ] && ! grep -q 'falta python3\|falta bash' "$gl/t54.out"; }; then ok "get-harness.ps1 · T54 --tool como install (${c#*:}): python3 $([ "$want" = si ] && echo 'se pide' || echo 'no se pide')"
+    if { [ "$want" = si ] && grep -q 'falta python3' "$gl/t54.out"; } || { [ "$want" = no ] && grep -q 'no pude llegar a' "$gl/t54.out" && ! grep -q 'falta python3\|falta bash' "$gl/t54.out"; }; then ok "get-harness.ps1 · T54 --tool como install (${c#*:}): python3 $([ "$want" = si ] && echo 'se pide' || echo 'no se pide')"
     else no "get-harness.ps1 · T54 --tool ${c#*:} (esperaba python3 $want): $(brief "$gl/t54.out")"; fi
   done
   h="$(new_home gh-t54-espacio)"   # el valor con espacios alrededor, en un solo argumento (no entra en la lista de arriba)
   ps_gh "$h" "$gl/bin-codex" TYCON_RELEASE_API=http://127.0.0.1:9 TYCON_RELEASE_GIT=http://127.0.0.1:9 -- -- --tool ' codex ' > "$gl/t54.out" 2>&1
-  if ! grep -q 'falta python3\|falta bash' "$gl/t54.out"; then ok "get-harness.ps1 · T54 --tool ' codex ' (con espacios): python3 no se pide"
+  if grep -q 'no pude llegar a' "$gl/t54.out" && ! grep -q 'falta python3\|falta bash' "$gl/t54.out"; then ok "get-harness.ps1 · T54 --tool ' codex ' (con espacios): python3 no se pide"
   else no "get-harness.ps1 · T54 --tool ' codex ': $(brief "$gl/t54.out")"; fi
   # T14 · sin permiso y con las rutas públicas del juguete (TYCON_RELEASE_GIT / _ARCHIVE): main de info/refs y el
   # comprimido de codeload, sin ninguna consulta a la API; con la API agotada (por la API: con permiso), la hora del tope
