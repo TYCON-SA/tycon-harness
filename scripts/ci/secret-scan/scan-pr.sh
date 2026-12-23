@@ -13,7 +13,7 @@ set -u
 REPO="${1:?uso: scan-pr.sh <repo> <rama destino>}"
 TARGET="${2:?uso: scan-pr.sh <repo> <rama destino>}"
 TARGET="${TARGET#refs/heads/}"
-IMAGE=zricethezav/gitleaks:v8.30.1
+IMAGE=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 # un aviso en la forma de cada plataforma: report <error|warning> <texto>
 report() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::$1::$2"; else echo "##vso[task.logissue type=$1]$2"; fi; }
@@ -28,10 +28,10 @@ if ! git -C "$REPO" rev-parse --verify -q "origin/$TARGET" >/dev/null; then
 fi
 
 # la imagen se baja antes, con reintento: un corte del registro no es un hallazgo
-for TRY in 1 2 3; do
+for intento in 1 2 3; do
   docker pull -q "$IMAGE" >/dev/null && break
-  if [ "$TRY" = 3 ]; then report error "No se pudo bajar $IMAGE tras 3 intentos: el escaneo no puede correr"; exit 1; fi
-  sleep $((TRY * 10))
+  if [ "$intento" = 3 ]; then report error "No se pudo bajar $IMAGE tras 3 intentos: el escaneo no puede correr"; exit 1; fi
+  sleep $((intento * 10))
 done
 
 # la configuración: las reglas de fábrica (o el .gitleaks.toml del repo, si trae uno) más la excepción de las huellas
