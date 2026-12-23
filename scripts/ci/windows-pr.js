@@ -146,7 +146,10 @@ const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, pa
 // suites de la puerta que además miden el freno solo (que en Windows registra Codex) siguen corriendo ahí.
 const GATE_ONLY_WHY = 'mide sólo la puerta de producción (tycon-prod-sql) y el gancho que cierra su regla de firewall, que instala sólo el instalador de macOS: en Windows no existen, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»)';
 const NOT_ON_WINDOWS = Object.freeze({
+  'tests/periodic-exam-mac.test.js': 'prueba la tarea programada de la Mac (launchd) y su shell de inicio, que Windows no tiene; lo que el examen contesta ahí lo mide periodic-exam.test.js (T47b)',
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/update-guard.test.sh': 'el actualizador del freno de producción sólo se instala en Mac (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/tycon-prod-sql.test.sh': 'la puerta de consultas a producción sólo existe en Mac: usa el Llavero (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
   'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
   'tests/prod-guard-file-list.test.js': 'el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
@@ -1292,8 +1295,9 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
   Object.assign(env, {
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
-    // cuántas a la vez en cada parte: las mismas cuatro que en la CI de Linux
+    // cuántas a la vez en cada parte: las mismas cuatro que en la CI de Linux; y repartidas por lo que tardan en Windows
     TYCON_PORTABLE_PARALLEL: '4',
+    TYCON_PORTABLE_WEIGHT_SET: 'windows',
     // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
     TYCON_PUBLIC_CI_OUT: out,
   });

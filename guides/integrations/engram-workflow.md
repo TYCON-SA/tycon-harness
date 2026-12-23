@@ -379,7 +379,18 @@ git merge-tree --write-tree origin/main origin/<rama-del-pedido>   # sale ≠ 0 
 
 El manifest es una lista donde cada rama/sesión que sincroniza agrega su entrada al final — dos
 ramas que tocaron memoria van a conflictuar ahí CASI SIEMPRE al mergear (medido: pasó en los dos
-merges del 2026-08-22). **La resolución correcta NO es mergear el JSON a mano**:
+merges del 2026-08-22). **Al traer `main` a tu rama lo resuelve un comando**, que deja los pedazos de los dos lados:
+
+```bash
+git merge --abort                                             # sólo si ya tenés el merge chocado a medias
+node <arnés>/scripts/tools/catch-up-main.js --repo <repo>     # 0 hecho o al día · 1 no lo une y deja la rama como estaba
+```
+
+Los pedazos de `main` quedan en su orden y los de la rama entran por fecha. Si los dos cambiaron `version`, queda la más
+alta. No lo une si un lado no se puede leer, si a uno solo le falta un pedazo que ya estaba (un índice corto pierde
+memoria sin dar error), si los dos cambiaron el mismo pedazo de forma distinta, si un pedazo nuevo no trae fecha, o si un
+lado borró el índice (la transición de arriba). En esos casos es a mano, y **NO es mergear el JSON
+renglón por renglón**:
 
 ```bash
 # 1. Quedarse con el manifest de la rama que MÁS entradas tenga (casi siempre main)

@@ -15,7 +15,8 @@
  *     puerto cerrado, NODE_OPTIONS con compare-shims/no-network.js, y el encierro del sistema cuando está (en macOS
  *     `sandbox-exec`, que corta la red y la escritura fuera de las corridas; en Linux `unshare -rn`, sólo la red).
  *   - Lo que se niega a comparar, sin correrlo: un comando que nombra la raíz del repo real o la casa real por ruta
- *     absoluta, o que empieza con `sudo`. `{raiz}` en el comando se reemplaza por la raíz de cada clon.
+ *     absoluta, o que empieza con `sudo`. `{raiz}` en el comando se reemplaza por la raíz de cada clon. Tampoco compara si
+ *     `node -e 0` no arranca en el entorno de un lado.
  *
  * Lo que sigue sin aislar, dicho: las corridas ejecutan código fuera de los ganchos de seguridad; sin encierro, un
  * programa que abre la red sin Node, sin el proxy y sin los reemplazos llega a la red, y uno que escribe por ruta
@@ -33,7 +34,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { relativeInside, nativeRecord } = require('./path-resolver.js');
+const { relativeInside, nativeRecord, slashPath } = require('./path-resolver.js');
 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 const SHIMS = path.join(__dirname, 'compare-shims');
@@ -55,8 +56,8 @@ const topes = (env = process.env) => ({
 const entornoDeGit = () => require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'clean-git-env.js'));
 function git(args, { env = {}, timeout = 60000 } = {}) {
   const e = entornoDeGit();
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', env: e.idiomaFijo(e.sinGitDelPadre(process.env), env), timeout, maxBuffer: 64 * 1024 * 1024 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim() };
+  const { ok, out, raw: crudo, err } = e.runGit(null, args, { env: e.idiomaFijo(e.sinGitDelPadre(process.env), env), timeout, maxBuffer: 64 * 1024 * 1024 });
+  return { ok, out, crudo, err };
 }
 const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || 'sin detalle';
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -401,7 +402,9 @@ function entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir = null }) {
     GIT_ALLOW_PROTOCOL: '',
     HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     http_proxy: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', all_proxy: 'http://127.0.0.1:1',
-    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require ${NO_NETWORK}`,
+    // entre comillas y con «/»: sin comillas Node corta la ruta en un espacio y ningún lado arranca; con la barra invertida
+    // de Windows doblada, project-test-run.js no reconocería la carpeta del arnés
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require ${JSON.stringify(slashPath(NO_NETWORK))}`,
     TYCON_COMPARE_MARKS: marcas,
     TYCON_COMPARE_REAL_GIT: gitReal,
   };
@@ -631,18 +634,25 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
       casas.push(casa);
       const marcas = path.join(c.base, `marcas-${lado}.txt`);
       fs.rmSync(marcas, { force: true });
-      const restante = tp.totalMs - gastado - (Date.now() - t0);
-      if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
       // la carpeta temporal de la corrida vive en su casa: el encierro deja escribir sólo en los clones y las casas
       const temporal = path.join(casa, 'tmp');
       fs.mkdirSync(temporal, { recursive: true });
-      const perfil = perfilSandbox([c.base, casa]);
       const dirTrabajo = path.join(raizClon, cwdRel);
-      const corrida = await correr({
-        argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)),
+      const lugar = {
         cwd: fs.existsSync(dirTrabajo) ? dirTrabajo : raizClon,
         env: { ...entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
-        enc, perfil, tiempoMs: Math.min(tp.corridaMs, restante), salidaF: path.join(casa, 'salida.txt'), entradaF,
+        enc, perfil: perfilSandbox([c.base, casa]), salidaF: path.join(casa, 'salida.txt'),
+      };
+      // si Node no arranca en este entorno, los dos lados morirían con el mismo error y darían «igual» sin haber corrido.
+      // El código de error del comando no sirve para saberlo: un freno sale con error a propósito
+      const arranque = await correr({ ...lugar, argv: [process.execPath, '-e', '0'], tiempoMs: Math.min(tp.corridaMs, quedaMs) });
+      if (arranque.exit !== 0 && !arranque.tope) {
+        return noComparado(`Node no arranca en el entorno de ${lado}: ${unaLinea((/^\w*Error\b.*$/m.exec(arranque.salida) || [arranque.salida])[0])}`);
+      }
+      const restante = tp.totalMs - gastado - (Date.now() - t0);
+      if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
+      const corrida = await correr({
+        ...lugar, argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)), tiempoMs: Math.min(tp.corridaMs, restante), entradaF,
       });
       let marcasTxt = '';
       try { marcasTxt = fs.readFileSync(marcas, 'utf8').trim(); } catch (_) { marcasTxt = ''; }
@@ -1204,15 +1214,16 @@ function declara(renglon, cmd) {
 }
 
 /**
- * Una entrada por comando: la última que comparó («igual» o «distinto»), o la última si ninguna comparó. Un «no
- * comparado» posterior no borra un «distinto»: no prueba que la diferencia se fue.
+ * Una entrada por comando y sus `--covers`, en cualquier orden: la última que comparó («igual» o «distinto»), o la última
+ * si ninguna comparó. Un «no comparado» posterior no borra un «distinto»: no prueba que la diferencia se fue.
  */
 function ultimas(entradas) {
   const m = new Map();
   for (const e of entradas || []) {
     if (!e || !e.cmd) continue;
-    const previa = m.get(e.cmd);
-    if (!previa || CUMPLE.has(e.resultado) || !CUMPLE.has(previa.resultado)) m.set(e.cmd, e);
+    const clave = JSON.stringify([e.cmd, ...[...new Set(e.covers)].sort()]);
+    const previa = m.get(clave);
+    if (!previa || CUMPLE.has(e.resultado) || !CUMPLE.has(previa.resultado)) m.set(clave, e);
   }
   return [...m.values()];
 }

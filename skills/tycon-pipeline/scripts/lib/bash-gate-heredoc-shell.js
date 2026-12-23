@@ -53,13 +53,64 @@ function sinOperadores(linea) {
   return linea.replace(OPERADOR_Y_PALABRA, ' ');
 }
 
+/** Lo que un shell puede correr sin que el freno lo lea: heredocs raros, `<(…)` a un shell y funciones que corren lo que reciben. */
+function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
+  const s = lineas.join('\n');
+  const otras = [...ordenesDeSustituciones(s), ...ordenesDeFunciones(s)];
+  return lineas.some((l) => l.includes('<<')) ? [...cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }), ...otras] : otras;
+}
+
+// las palabras de un tramo, sin las del shell (las dos bibliotecas se cargan al usarse: se cargan entre sí)
+const palabrasDe = (t) => require('./bash-gate-words.js').palabras(require('./bash-gate-expansions.js').sinPalabrasDelShell(String(t).trim())).filter((w) => w !== '');
+// un cuerpo que corre lo que recibe: con un shell (`bash -c "$1"`), con `eval "$@"` o como el comando mismo (`"$@"`)
+const CORRE_SUS_ARGUMENTOS = /(?:\b(?:sh|bash|zsh|dash|ksh|mksh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s+|\beval\s+|(?:^|[;{&|(]\s*|\b(?:then|do|else)\s+))["']?\$(?:[@*1-9]|\{[@*1-9]\})/;
+const DEFINICION = /(?:^|[\s;&|(])(?:function\s+([\w.:-]+)\s*(?:\(\s*\))?|([\w.:-]+)\s*\(\s*\))\s*\{([\s\S]*?)\}(?=\s*(?:[;&|\n]|$))/g;
+// los que corren lo que reciben como guion (`bash <(…)`, `source <(…)`) o por la entrada (`sh < <(…)`)
+const CORREN_UN_GUION = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'source', '.']);
+
+/** Los argumentos de cada llamada a una función que corre lo que recibe (`f() { bash -c "$1"; }; f '…'`), como comando. */
+function ordenesDeFunciones(s) {
+  if (!/\(\s*\)|\bfunction\b/.test(s)) return [];
+  const nombres = new Set([...s.matchAll(DEFINICION)].filter((m) => CORRE_SUS_ARGUMENTOS.test(m[3].trim())).map((m) => m[1] || m[2]));
+  return nombres.size ? tramosDe(s).map(palabrasDe).filter((w) => w.length > 1 && nombres.has(w[0])).map((w) => w.slice(1).join(' ')) : [];
+}
+// los tramos de cada tubería de `s`, renglón por renglón como los lee el shell
+const tramosDe = (s) => require('./bash-gate-expansions.js').renglonesDelShell(s).flatMap((r) => require('./bash-gate-commands.js').tuberiasDelRenglon(r).flat());
+// lo que escribe cada `echo` o `printf` de una sustitución que lee un shell (`bash <(echo …)`, `sh < <(…)`) es su guion,
+// como en `echo … | sh`; la que lee otro programa (`diff <(echo …) x`) no corre nada
+function ordenesDeSustituciones(s) {
+  if (!s.includes('<(')) return [];
+  const E = require('./bash-gate-expansions.js');
+  const { cierreDeUnaSustitucion } = require('./bash-gate-targets.js');
+  const out = [];
+  for (let i = 0, q = null, inicio = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '\\') { i++; continue; }
+    if (/[;&|\n]/.test(c)) { inicio = i + 1; continue; }
+    if (c !== '<' || s[i + 1] !== '(') continue;
+    // hasta su `)`, como el de un `$(…)`: con comillas, paréntesis y heredocs adentro (sin cerrar, hasta el final)
+    const j = cierreDeUnaSustitucion(`${s.slice(0, i)}$${s.slice(i + 1)}`, i);
+    const fin = j < 0 ? s.length : j;
+    if (CORREN_UN_GUION.has(E.nombreDeComando(palabrasDe(s.slice(inicio, i).replace(/<\s*$/, ''))[0] || ''))) {
+      for (const w of tramosDe(s.slice(i + 2, fin)).map(palabrasDe)) {
+        const programa = E.nombreDeComando(w[0] || '');
+        if (programa === 'echo' || programa === 'print') out.push(w.slice(1).filter((x) => !/^-[neE]+$/.test(x)).join(' '));
+        else if (programa === 'printf') out.push(E.formatoDePrintf(w.slice(1)));
+      }
+    }
+    i = fin;
+  }
+  return out;
+}
+
 /**
  * Lo que puede correr un shell en un comando con heredocs de delimitador que el freno no lee: si algún renglón fuera
  * de un cuerpo leído le da su entrada a un shell (tal cual, cortado en el primer `#` que puede abrir un comentario, o
  * sin comillas), todo lo que sigue al primer renglón raro, sin sus `<<` raros, como un comando. Vacío si no hay ninguno.
  */
-function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
-  if (!lineas.some((l) => l.includes('<<'))) return [];
+function cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
   // (el cuerpo de un heredoc que va a un shell es comando: un heredoc raro adentro cuenta)
   const enCuerpo = new Set();
   for (const { abre, desde, cierre, indice } of heredocsCerrados(lineas)) {

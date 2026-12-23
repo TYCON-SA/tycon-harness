@@ -244,7 +244,8 @@ function lanzable(bin, env) {
  * intérprete que no está da `ENOENT`, como antes.
  */
 function lanzarGancho(bin, args, opciones, ctx) {
-  if (platformOf(ctx) === 'win32') return spawnSync(bin, args, opciones);
+  // en Windows, el real o el simulado por el caso (`ctx.platform`), se lanza directo: lo de abajo necesita un sh
+  if (platformOf(ctx) === 'win32' || process.platform === 'win32') return spawnSync(bin, args, opciones);
   const sinLanzar = (code, detalle) => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error(`spawnSync ${bin} ${detalle || code}`), { code, path: bin }) });
   if (!lanzable(bin, opciones.env)) return sinLanzar('ENOENT');
   const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };

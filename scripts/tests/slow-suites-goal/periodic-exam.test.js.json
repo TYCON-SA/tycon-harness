@@ -22,6 +22,13 @@
         "historia": "8.312",
         "motivo": "lo mismo (3475d343b, 19/11): el resultado ya no se empuja a la rama del clon"
       }
+    ],
+    "partida_en": [
+      {
+        "archivo": "scripts/tests/periodic-exam-mac.test.js",
+        "historia": "T-2122",
+        "motivo": "los casos que instalan la tarea programada de la Mac (launchd) o le preguntan a su shell de inicio no tienen qué medir en Windows. En su propia suite corren enteros en Mac y Linux, sin salteos, y Windows la declara con su motivo (NOT_ON_WINDOWS). Aprobado por el dueño el 23/12 (vía la coordinadora)"
+      }
     ]
   }
 ]

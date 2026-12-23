@@ -11,7 +11,7 @@
  * una referencia fijada sobre las mismas entradas, guardadas en tests/fixtures/test-gate-report/.
  *
  * Tampoco depende de `timeout` ni de `realpath` (en un Git Bash pueden faltar): el tiempo máximo de cada `git` lo
- * pone spawnSync y la ruta real la resuelve `rutaReal()`, que hace lo que `os.path.realpath` de Python —resuelve lo que
+ * pone la función de git y la ruta real la resuelve `rutaReal()`, que hace lo que `os.path.realpath` de Python —resuelve lo que
  * existe y deja el resto como está—.
  *
  * Uso (argumentos posicionales; los últimos son opcionales):
@@ -34,7 +34,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // la carpeta del estado, de una sola pieza
-const { spawnSync } = require('child_process');
 const { readLcov } = require('./node-coverage.js');   // el lcov del corredor de suites.json
 
 const codeFiles = require('./code-files.js');
@@ -533,15 +532,13 @@ function descendientes(el, tag) {
 }
 const atributo = (el, k, def) => (Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : def);
 
-// ── git, con su propio tiempo máximo (spawnSync, no el comando `timeout`) ───────────────────────────────────────
+// ── git, con su propio tiempo máximo (el de la función de git, no el comando `timeout`) ─────────────────────────
 
 function correrGit(args, timeoutMs) {
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024 });
-  if (r.error) {
-    if (r.error.code === 'ETIMEDOUT') throw new Error(`Command '${['git', ...args].join(' ')}' timed out after ${timeoutMs / 1000} seconds`);
-    throw r.error;
-  }
-  return { returncode: r.status === null ? -1 : r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+  const r = require('./path-resolver.js').runGit(null, args, { timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024 });
+  if (r.timedOut) throw new Error(`Command '${['git', ...args].join(' ')}' timed out after ${timeoutMs / 1000} seconds`);
+  if (r.error) throw r.error;
+  return { returncode: r.status === null ? -1 : r.status, stdout: r.raw, stderr: r.err };
 }
 
 /**

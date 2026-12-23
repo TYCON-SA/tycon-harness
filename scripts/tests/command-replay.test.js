@@ -520,8 +520,8 @@ test('T22 Replay_Deciders_ZeroDiff_Sample @story-10.27 @ac-8 — los frenos que 
   const r = run(h, ['--corpus', sample, '--old', `deciders:${ROOT}`, '--new', `group:${ROOT}`, '--timeout', '45', '--json']);
   assert.strictEqual(r.status, 0, `${r.err}\n${r.out}`);
   const j = JSON.parse(r.out);
-  assert.match(j.old, /los 8 frenos que sólo deciden, sueltos/);
-  assert.match(j.new, /la entrada única con los 8 frenos/);
+  assert.match(j.old, /los 7 frenos que sólo deciden, sueltos/);
+  assert.match(j.new, /la entrada única con los 7 frenos/);
   assert.deepStrictEqual({ stricter: j.stricter.length, looser: j.looser.length, failed: j.failed.length, unstable: j.unstable.length, same: j.same },
     { stricter: 0, looser: 0, failed: 0, unstable: 0, same: total });
 

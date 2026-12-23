@@ -696,8 +696,6 @@ cuatro lugares:
 - **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
   minutos, y los demás de su repo esperan a que entre. Nunca salta al frente de la cola ni saca a nadie: entra detrás de
   lo que ya corre. Si lleva una hora listo sin entrar, deja de retener a los demás y se dice.
-- **Un pedido a la vez por repo** (con el freno prendido). Si a una sesión con prioridad la frena una construcción, anota
-  su espera; hasta que abra el suyo, ninguna otra abre un pedido en ese repo. La espera vence a la hora.
 
 Lo que ya corre no se corta: una sesión abierta, una suite con turno, un pase en vuelo, un pedido en la cola, una
 construcción. Dos con prioridad: va la de elección más vieja.
@@ -705,10 +703,9 @@ construcción. Dos con prioridad: va la de elección más vieja.
 **Lo que no protege:**
 
 - Un pedido que una persona encola a mano entra cuando ella lo encola.
-- Sin coordinadora viva no hay fila de sesiones ni turno pesado: la prioridad sólo manda en la cola de main y en el freno
-  de un pedido por repo.
-- La cola de main sólo mira los repos que declara el arnés: en un repo de producto, la prioridad manda en el freno de un
-  pedido por repo, no en la cola.
+- Sin coordinadora viva no hay fila de sesiones ni turno pesado: la prioridad sólo manda en la cola de main.
+- La cola de main sólo mira los repos que declara el arnés: en un repo de producto, la prioridad no cambia el orden de los
+  pedidos.
 - Una sesión reabierta sobre la rama de un cambio con prioridad la conserva hasta 12 horas desde la elección.
 
 ## Las revisiones automáticas: qué hace la coordinadora
@@ -1429,11 +1426,9 @@ la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`co
 coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
 Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
 
-**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
-`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
-borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
-cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
-errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+**Las listas viejas no se escriben más.** Una lista de pendientes que ya no se usa puede llevar en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`): le dice a quien la abre que los pendientes van al
+tablero. Es un aviso, no un freno.
 
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
@@ -1851,7 +1846,7 @@ la de un producto. Cada una, con su porqué.
 | Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». La que traspasó su pedido (`pr-keeper.js hand-off`, con el cuidador vivo): «cerrala ya»; si trabaja, cuando quede quieta, y con cambios sin commitear o un «no» de `close`, todavía no. A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día, la nota de ahora y los traspasos del cuidador; no frena. El traspaso no se anota si nadie miraría el pedido (sin cuidador vivo, otro repo o un borrador). |
 | Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
-| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
+| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint, `todo.md`, las líneas de base ni el censo de crecimiento. También suma lo de afuera (T-2097): las sesiones de la otra máquina, que llegan con la foto de su oficina al sitio y vuelven por el pedido firmado del tablero («Kiko (máquina B)»), y las ramas `wt/*` empujadas que no entraron a main, con un commit de los últimos 7 días («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` lo dice antes de la firma de la lista; con el sitio caído dice «no pude mirar la otra máquina» y sigue. No frena ni ordena: el orden lo decide la coordinadora (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |

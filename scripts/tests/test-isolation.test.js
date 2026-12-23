@@ -86,13 +86,16 @@ test('Marcas_LaCoordinadoraSacaLaIdentidad_ComoHoy @story-10.33 @ac-4', () => {
 //    carpeta temporal con todo lo demás que corre.
 test('T8 CasaDePrueba_TraeSuCarpetaTemporal @story-10.33 @ac-6 — casaDePrueba y fake_home_create', () => {
   const c = LAB.casaDePrueba('aislamiento');
+  const real = LAB.casaDeLaCuenta();
+  // en Windows la carpeta temporal del sistema vive adentro del perfil: es la única parte de la casa real que vale
+  const temporal = process.platform === 'win32' ? path.join(real, 'AppData', 'Local', 'Temp') : null;
   try {
     for (const k of ['TMPDIR', 'TEMP', 'TMP']) {
       const v = c.env[k];
       assert.ok(v && fs.statSync(v).isDirectory(), `${k} no es una carpeta: ${v}`);
       assert.ok(LAB.adentro(v, c.dir), `${k} (${v}) no está adentro del laboratorio ${c.dir}`);
       assert.ok(!v.includes('//'), `${k} lleva doble barra: ${v}`);
-      assert.ok(!LAB.adentro(v, LAB.casaDeLaCuenta()), `${k} cae en la casa real`);
+      assert.ok(!LAB.adentro(v, real) || (temporal && LAB.adentro(v, temporal)), `${k} cae en la casa real: ${v}`);
     }
     assert.strictEqual(c.env.TEMP, c.env.TMPDIR);
     assert.strictEqual(c.env.TMP, c.env.TMPDIR);
@@ -114,6 +117,33 @@ test('T8 CasaDePrueba_TraeSuCarpetaTemporal @story-10.33 @ac-6 — casaDePrueba 
     assert.strictEqual(r2.status, 0, r2.stderr);
     assert.deepStrictEqual(r2.stdout.trim().split('\n'), [path.join(c.dir, 'mia'), `${c.dir}/casa2/.tmp`]);
   } finally { c.limpiar(); }
+});
+
+// 🔴 mutación: aceptar en Windows cualquier carpeta del perfil (que `temporalDeWindows` mire la casa y no su Temp), o
+//    aceptar la Temp del perfil fuera de Windows → una casa de laboratorio cae en la casa de quien corre.
+test('CasaReal_EnWindows_SoloValeLaTemporalDelPerfil @ficha-T-2127 — otra carpeta de la casa real se sigue negando', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-casa-')));
+  try {
+    const casa = path.join(raiz, 'ana');
+    const userInfo = () => ({ homedir: casa });
+    const temporal = path.join(casa, 'AppData', 'Local', 'Temp');
+    const otras = [casa, path.join(casa, 'Documents'), path.join(casa, 'AppData', 'Local'), `${temporal}-otra`];
+    for (const d of [temporal, ...otras]) fs.mkdirSync(d, { recursive: true });
+    const salida = (dir, platform) => {
+      let code = 0;
+      LAB.refuseRealHome('prueba', { env: { USERPROFILE: dir }, userInfo, platform, err: () => {}, exit: (n) => { code = n; } });
+      return code;
+    };
+    assert.strictEqual(salida(path.join(temporal, 'lab'), 'win32'), 0, 'la temporal del perfil vale en Windows');
+    for (const d of otras) assert.strictEqual(salida(d, 'win32'), 3, `en Windows se niega ${d}`);
+    assert.strictEqual(salida(path.join(temporal, 'lab'), 'darwin'), 3, 'fuera de Windows se niega toda la casa');
+    // y la casa de laboratorio no se crea ahí, en el sistema que corre
+    for (const d of otras) {
+      const antes = fs.readdirSync(d);
+      assert.throws(() => LAB.labHouse('prueba', { env: { TMPDIR: d }, userInfo }), { code: 'LAB_HOUSE_INSIDE' }, d);
+      assert.deepStrictEqual(fs.readdirSync(d), antes, `dejó algo en ${d}`);
+    }
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
 // 🔴 mutación: poner TEMP/TMP sólo en Windows, o no borrar las variantes en minúscula de Windows →

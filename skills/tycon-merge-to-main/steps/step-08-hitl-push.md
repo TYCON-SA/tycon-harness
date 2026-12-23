@@ -4,6 +4,61 @@
 
 ## Acciones
 
+### 8.0 — Modo `pr`: el control del pedido, antes de abrirlo
+
+En modo `push` este punto no corre: sigue el 8.1.
+
+El pedido corre el portón del arnés (`tycon-ci-gate.js`) contra la rama destino. Lo que más sorprende ahí es una
+evidencia vieja: al traer la destino a la rama cambió código que una historia ya había probado en vivo. Antes del commit
+eso no se mide, porque se compara sobre commits. Acá los commits ya están: se corre **ese mismo control**, sobre una
+copia descartable de lo que va a tener el pedido. Tarda segundos. Es un adelanto: el que decide sigue siendo el pedido.
+
+Los campos, escritos enteros: `<step>` es el del Step 0.7, y `<copia>` es la ruta de una carpeta temporal que todavía no
+existe. La copia lleva la misma fusión que arma el servidor: la destino con `<source>` encima. Con `9c`, antes
+`<source>` trae la destino, como hace el 9b.2. Son commits sueltos: ninguna rama se mueve.
+
+```bash
+HARNESS="${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}"
+NM="⚠️ control del pedido NO MEDIDO:"
+if [ ! -f "$HARNESS/scripts/ci/tycon-ci-gate.js" ]; then echo "$NM no está el portón en $HARNESS"
+elif ! git -C '<repo>' fetch --quiet origin '<target>'; then echo "$NM no pude traer origin/<target>"
+elif ! git -C '<repo>' grep -qF tycon-ci-gate.js '<source>' -- ':(glob)*.yml' ':(glob)*.yaml' ':(glob).*/workflows/*' pipelines; then echo "$NM ningún pipeline de <source> nombra el portón"
+elif ! TREE="$(git -C '<repo>' merge-tree --write-tree 'origin/<target>' '<source>')"; then echo "$NM no pude mezclar <source> con origin/<target> (¿hay conflictos?)"
+else
+  TIP='<source>'
+  if [ '<step>' = 9c ]; then TIP="$(git -C '<repo>' commit-tree "$TREE" -p '<source>' -p 'origin/<target>' -m 'copia: la destino traída')"; fi
+  MERGE="$(git -C '<repo>' commit-tree "$TREE" -p 'origin/<target>' -p "$TIP" -m 'copia: la fusión del pedido')"
+  if git -C '<repo>' worktree add --quiet --detach '<copia>' "$MERGE"; then
+    node "$HARNESS/scripts/lib/node-floor.js" --gate "$HARNESS/scripts/ci/tycon-ci-gate.js" --repo '<copia>' --base 'origin/<target>'; echo "control del pedido: salió $?"
+    git -C '<repo>' worktree remove --force '<copia>'
+  else echo "$NM no pude armar la copia"; fi
+fi
+```
+
+El cierre del portón («Que hayan llegado acá significa…») habla del servidor: acá no aplica.
+
+- **Salió 0 con el ✅ del portón** → sigue el 8.1, con una línea en el resumen: «Control del pedido: ✅». Si la salida trae
+  avisos, o dice «no medido» o «no verificable desde este repo» en la evidencia de una historia, esa parte va como **sin
+  medir**, no como ✅.
+- **Salió 1 con la lista `❌ tycon-ci-gate`** → 🔴 **el pedido no se abre**: no se ofrece la opción (a) ni se pasa al 9b.
+  El pedido saldría rojo por lo mismo. Decir cada problema de la lista. Con `evidencia-vieja`, tres cosas:
+  1. qué historia (el archivo que nombra el renglón);
+  2. qué archivo cambió y en qué commit (están en el mismo renglón; un commit que no está en `<source>` es la mezcla de la
+     copia: el cambio viene de la destino);
+  3. qué prueba hay que repetir: la que guardó la evidencia de esa historia. Con el archivo de la historia, la lista:
+
+  ```bash
+  KEY="$(node "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/skills/tycon-pipeline/scripts/pipeline.js" evidence-key --story '<repo>/<archivo de la historia>')" \
+    && git -C '<repo>' ls-tree -r --name-only '<source>' -- .advisors/dod-runtime/ | grep -F "/$KEY-"
+  ```
+
+  La prueba se repite sobre `<source>` como la va a llevar el pedido, su evidencia se commitea en `<source>`, y se vuelve
+  a correr el skill desde el Step 0. 🔴 Con `9c`, antes se trae la destino a `<source>` con el `update-branch` del 9b.2:
+  si se la trae después, la mezcla queda más nueva que la evidencia y vuelve el rojo. Una evidencia con la fecha
+  cambiada, sin repetir la prueba, no vale.
+- **`NO MEDIDO`, o salió sin ese ✅ ni esa lista** (no pudo revisar) → **no es verde**. El resumen del 8.1 lleva «Control del
+  pedido: ⚠️ sin medir — <motivo>», y el dev decide sabiéndolo.
+
 ### 8.1 — Presentar resumen
 
 ```

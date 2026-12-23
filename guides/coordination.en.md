@@ -702,8 +702,6 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
   without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
   queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without
   getting in, it stops holding the others back, and says so.
-- **One pull request per repo** (with the guard on). If a build stops a session with priority, the session writes down
-  its wait; until it opens its own, no other session opens a pull request in that repo. The wait expires after an hour.
 
 What is already running is never cut: an open session, a suite with the turn, a pass in flight, a pull request in the
 queue, a build. Two with priority: the one with the older choice goes first.
@@ -711,10 +709,9 @@ queue, a build. Two with priority: the one with the older choice goes first.
 **What it does not protect:**
 
 - A pull request that a person queues by hand gets in when that person queues it.
-- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue and
-  in the one-pull-request-per-repo guard.
-- The main queue only looks at the repos the harness declares: in a product repo, priority applies in the
-  one-pull-request-per-repo guard, not in the queue.
+- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue.
+- The main queue only looks at the repos the harness declares: in a product repo, priority does not change
+  the order of the pull requests.
 - A session reopened on the branch of a change with priority keeps it for up to 12 hours from the choice.
 
 ## The automatic reviews: what the coordinator does
@@ -1444,11 +1441,9 @@ the coordinator loads them with `add`. Only the coordinator saves the whole boar
 An assignment carries the number of its row (T-41), and the session puts it in what it is doing
 (`marker.js doing "T-41 · …"`).
 
-**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
-comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
-or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
-whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
-turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+**Old lists are not written any more.** A pending list that is no longer used can carry the mark `tycon:congelada` on its
+line 1 (in a comment: `<!-- tycon:congelada -->`): it tells whoever opens it that pending items go to the board. It is a
+note, not a brake.
 
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
@@ -1881,7 +1876,7 @@ product's. Each one, with its why.
 | One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». The one that handed off its pull request (`pr-keeper.js hand-off`, with the keeper alive): «cerrala ya». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day, the current note and the keeper's handoffs; it does not brake. The handoff is not recorded if nobody would watch the pull request (no live keeper, another repo or a draft). |
 | Sessions write to the coordinator only in four cases | nadie | `coordination.js open` puts it in the task of every session it opens; no control looks at the messages. |
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
-| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
+| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status, `todo.md`, the baselines and the growth census do not count. It also adds what is outside (T-2097): the other machine's sessions, which reach the site with its office snapshot and come back through the signed board request («Kiko (máquina B)»), and the pushed `wt/*` branches not yet in main with a commit in the last 7 days («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` says it before the list is signed; with the site down it says «no pude mirar la otra máquina» and goes on. It neither stops nor orders: the coordinator decides the order (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |

@@ -17,6 +17,7 @@
 # lista es inventada: ningún término sale de una lista de verdad.
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$RAIZ/scripts/tests/lib/native-path.sh"   # has_path: una ruta, escrita como la escriba cada sistema
 GLOBAL="$RAIZ/scripts/hooks/git-pre-push-global.sh"
 REPO_HOOK="$RAIZ/.githooks/pre-push"
 FALLOS=0
@@ -117,7 +118,13 @@ printf '#!/bin/sh\n{ echo "args: $1 $2"; cat; } > "%s/propio.txt"\nexit 0\n' "$T
 rama "$T" limpia guides/b.md "limpio"
 SHA="$(g -C "$T/repo" rev-parse refs/heads/limpia)"
 RC=$(empujar "$T" origin limpia)
-if [ "$RC" = "0" ] && grep -q "^args: origin $T/publico/remoto.git$" "$T/propio.txt" && grep -q "^refs/heads/limpia $SHA refs/heads/limpia 0\{40\}$" "$T/propio.txt"; then
+# la dirección, exacta; en Windows git la recibe en su forma nativa (`C:/…`), no en la de mktemp (`/tmp/…`)
+ARGS="$(sed -n 's/^args: origin //p' "$T/propio.txt" 2>/dev/null)"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) has_path "$ARGS" "$T/publico/remoto.git"; MISMA=$? ;;
+  *) [ "$ARGS" = "$T/publico/remoto.git" ]; MISMA=$? ;;
+esac
+if [ "$RC" = "0" ] && [ "$MISMA" = "0" ] && grep -q "^refs/heads/limpia $SHA refs/heads/limpia 0\{40\}$" "$T/propio.txt"; then
   ok "P-06 el pre-push propio (pre-push.local) corre con los mismos argumentos y la misma entrada que le da git"
 else mal "P-06 el pre-push propio no corrió igual (exit $RC)"; cat "$T/propio.txt" 2>/dev/null; sed -n '1,6p' "$T/out.txt"; fi
 rama "$T" sucia guides/a.md "con $TERMINO"
@@ -186,15 +193,27 @@ else mal "P-08 sin el guion del freno, salió (exit $RC)"; sed -n '1,6p' "$T/out
 RC=$(EMPUJE_ARNES="$T/arnes-vacio" empujar "$T" local limpia)
 if [ "$RC" != "0" ] && ! en_remoto "$T/local.git" refs/heads/limpia && grep -q 'no pude correr las reglas del repo' "$T/out.txt"; then ok "P-08 sin el guion, un empuje del arnés a un remoto local tampoco sale: las reglas del repo no se pudieron correr"
 else mal "P-08 sin el guion, un empuje del arnés a un remoto local salió sin las reglas del repo (exit $RC)"; sed -n '1,6p' "$T/out.txt"; fi
-# sin `node` en el PATH: una carpeta con sólo lo que el despachador y git necesitan
-mkdir -p "$T/bin"
-for herramienta in git bash sh cat dirname basename mktemp rm grep sed tr env uname printf; do
-  ruta="$(command -v "$herramienta" 2>/dev/null)"; [ -n "$ruta" ] && [ -x "$ruta" ] && ln -sf "$ruta" "$T/bin/$herramienta"
-done
-if PATH="$T/bin" command -v node >/dev/null 2>&1; then
+# sin `node` en el PATH: una carpeta con sólo lo que el despachador y git necesitan. En Windows, el PATH de siempre sin
+# las carpetas que traen node: ahí `ln -s` copia el .exe sin sus bibliotecas y la copia no arranca (127), y git sólo
+# lanza programas .exe, no un guion con el mismo nombre
+mkdir -p "$T/bin"; SIN_NODE="$T/bin"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    SIN_NODE=""
+    while IFS= read -r carpeta; do
+      [ -n "$carpeta" ] || continue
+      if [ -e "$carpeta/node" ] || [ -e "$carpeta/node.exe" ] || [ -e "$carpeta/node.cmd" ]; then continue; fi
+      SIN_NODE="${SIN_NODE:+$SIN_NODE:}$carpeta"
+    done < <(printf '%s\n' "$PATH" | tr ':' '\n') ;;
+  *)
+    for herramienta in git bash sh cat dirname basename mktemp rm grep sed tr env uname printf; do
+      ruta="$(command -v "$herramienta" 2>/dev/null)"; [ -n "$ruta" ] && [ -x "$ruta" ] && ln -sf "$ruta" "$T/bin/$herramienta"
+    done ;;
+esac
+if PATH="$SIN_NODE" command -v node >/dev/null 2>&1; then
   mal "P-08 no pude armar un PATH sin node: el caso no mide"
 else
-  RC=$(EMPUJE_PATH="$T/bin" empujar "$T" origin limpia)
+  RC=$(EMPUJE_PATH="$SIN_NODE" empujar "$T" origin limpia)
   if [ "$RC" != "0" ] && ! en_remoto "$T/publico/remoto.git" refs/heads/limpia && grep -q 'no pude correr el freno' "$T/out.txt" && grep -q 'node' "$T/out.txt"; then ok "P-08 sin node, un empuje a lo público no sale y dice que falta node"
   else mal "P-08 sin node, salió (exit $RC)"; sed -n '1,6p' "$T/out.txt"; fi
 fi

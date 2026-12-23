@@ -35,14 +35,23 @@ function lab(t, { conJq = true } = {}) {
     fs.chmodSync(path.join(bin, p), 0o755);
   }
   // sin jq: cada carpeta del PATH que trae jq se cambia por una copia de enlaces sin él. Sacar la carpeta entera no
-  // sirve: en Linux jq vive en /usr/bin, junto con bash y lo básico
+  // sirve: en Linux jq vive en /usr/bin, junto con bash y lo básico. En Windows se llama jq.exe, y bash lo encuentra
+  // igual como `jq`: se saca con cualquiera de los dos nombres
+  const esJq = (e) => e === 'jq' || e.toLowerCase() === 'jq.exe';
   const sinJq = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d, i) => {
-    if (!fs.existsSync(path.join(d, 'jq'))) return d;
+    let entradas;
+    try { entradas = fs.readdirSync(d); } catch { return d; }
+    if (!entradas.some(esJq)) return d;
     const espejo = path.join(raiz, `sin-jq-${i}`);
     fs.mkdirSync(espejo);
-    for (const e of fs.readdirSync(d)) if (e !== 'jq') { try { fs.symlinkSync(path.join(d, e), path.join(espejo, e)); } catch { /* una entrada que no se enlaza no hace falta */ } }
+    for (const e of entradas) if (!esJq(e)) { try { fs.symlinkSync(path.join(d, e), path.join(espejo, e)); } catch { /* una entrada que no se enlaza no hace falta */ } }
     return espejo;
   });
+  // si quedó un jq a mano, la prueba no mide lo que dice: se dice, en vez de dar por bueno un node que no se pidió
+  if (!conJq) {
+    const queda = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8', env: { ...process.env, PATH: sinJq.join(path.delimiter) } }).stdout.trim();
+    assert.strictEqual(queda, '', `el PATH sin jq todavía trae ${queda}`);
+  }
   const PATH = [bin, ...(conJq ? (process.env.PATH || '').split(path.delimiter) : sinJq)].join(path.delimiter);
   return { casa, registro, PATH };
 }

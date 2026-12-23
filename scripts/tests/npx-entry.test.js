@@ -207,7 +207,9 @@ test('T7 NpxEntry_ParaQuienYEquipo @story-8.80 @ac-5 @ac-6', async () => {
     assert.strictEqual(r.code, 2, r.out); assert.deepStrictEqual(r.launches, []);
     assert.match(r.out, /es una carpeta de esta máquina/);
     // el arnés donde lo va a dejar la instalación (la casa propia de esta HOME), y las mismas herramientas
-    assert.ok(r.out.includes(`${path.join('.tycon', 'harness', 'scripts', 'setup', 'harness.js')} install --team /tmp/un-perfil-local`), r.out);
+    // en Windows la ruta lleva barras invertidas y sale entre comillas (la de PowerShell): «…harness.js' install»
+    assert.ok(r.out.includes(path.join('.tycon', 'harness', 'scripts', 'setup', 'harness.js')), r.out);
+    assert.match(r.out, /harness\.js'? install --team \/tmp\/un-perfil-local/, r.out);
     r = await drive(box, { argv: ['--team', '/tmp/un-perfil-local', '--tool', 'codex', '--yes'] });
     assert.strictEqual(r.code, 2, r.out); assert.deepStrictEqual(r.launches, []);
     assert.ok(r.out.includes('npx @tyconsa/harness@latest --tool codex)'), r.out);
@@ -446,7 +448,8 @@ test('T10 NpxEntry_PaqueteViejoSigueAndando @story-8.80 @ac-9', async (t) => {
     fs.writeFileSync(path.join(top, 'harness.js'), [
       "const fs=require('fs');const a=process.argv.slice(2);const r=require(process.env.BRANCH_HARNESS).parse(a);",
       "fs.appendFileSync(process.env.FAKE_LOG,JSON.stringify({argv:a,error:r.error||null,cmd:r.cmd||null})+'\\n');", ''].join('\n'));
-    const tgz = path.join(box, 'arnes.tgz'); execFileSync('tar', ['-czf', tgz, '-C', path.join(box, 'src'), 'example-harness-main']);
+    // el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina y no arma nada)
+    const tgz = path.join(box, 'arnes.tgz'); execFileSync(N.tarCmd(),['-czf', tgz, '-C', path.join(box, 'src'), 'example-harness-main']);
     const srv = await serve((u) => (u.includes('/info/refs') ? { status: 200, body: Buffer.from(`001e# service=git-upload-pack\n0000003f${NEW} refs/heads/main\n0000`, 'latin1') } : (u.includes('/tar.gz/') ? { status: 200, body: fs.readFileSync(tgz) } : null)));
     const home = fs.mkdtempSync(path.join(box, 'home-')); fs.writeFileSync(path.join(home, '.claude.json'), '{}');
     const log = path.join(home, 'fake.log');
@@ -474,7 +477,7 @@ async function pkgRun(box, args, { routes, env = {}, config = null }) {
     fs.mkdirSync(path.join(top, 'harness'), { recursive: true });
     fs.writeFileSync(path.join(top, 'harness', 'npx.js'), '// juguete\n');
     fs.writeFileSync(path.join(top, 'harness.js'), "require('fs').appendFileSync(process.env.FAKE_LOG,JSON.stringify({token:process.env.TYCON_GITHUB_TOKEN||null})+'\\n');\n");
-    execFileSync('tar', ['-czf', path.join(box, 'arnes.tgz'), '-C', path.join(box, 'src'), 'example-harness-main']);
+    execFileSync(N.tarCmd(), ['-czf', path.join(box, 'arnes.tgz'), '-C', path.join(box, 'src'), 'example-harness-main']);
   }
   const srv = await serve((u, hd) => routes(u, hd, fs.readFileSync(path.join(box, 'arnes.tgz'))));
   const home = fs.mkdtempSync(path.join(box, 'home-')); const log = path.join(home, 'fake.log');
@@ -577,7 +580,9 @@ test('complejidad NpxEntry_ProximoPaso: una instalación nueva para mí termina 
       const scratch = fs.mkdtempSync(path.join(box, 'molde-'));
       const tree = installedAt(scratch);
       const file = path.join(scratch, '.tycon', 'state', 'harness-state.json');
-      const body = read(file).split(scratch).join(home);
+      // la casa de molde por la de verdad, también escrita en JSON (en Windows, con las barras invertidas escapadas)
+      const inJson = (p) => JSON.stringify(p).slice(1, -1);
+      const body = read(file).split(scratch).join(home).split(inJson(scratch)).join(inJson(home));
       fs.mkdirSync(path.join(home, '.tycon', 'harness', 'scripts', 'setup'), { recursive: true });
       fs.copyFileSync(path.join(tree, 'scripts', 'setup', 'harness.js'), path.join(home, '.tycon', 'harness', 'scripts', 'setup', 'harness.js'));
       return { home, installs: { file: path.join(home, '.tycon', 'state', 'harness-state.json'), body } };
