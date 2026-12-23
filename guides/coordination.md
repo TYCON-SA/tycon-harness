@@ -483,7 +483,8 @@ por su ficha de fondo aunque ya no tenga archivo de sesión) o anota por qué es
 (`coordination.js keep-idle --reason "<por qué>" --until HH:MM`, como mucho 4 h; uno vale para todas las caídas de ese
 momento). Cuentan todas las que abrió la coordinación, sin adivinar si les quedó trabajo; las que abrió el dueño no, y
 sin el registro de las lanzadas no cuenta ninguna. Una relanzada, también con otro número, ya está decidida. No frena un
-turno que empezó la persona: su respuesta queda como lo último que ve. owner-wait la vuelve a decir cada 30 minutos, o
+turno que empezó la persona, aunque a mitad llegue otra sesión o una tarea de fondo, ni el cierre siguiente si lo
+frenó otra cosa: su respuesta queda como lo último que ve. Una espera anotada con hora no la borra otro motivo sin hora. owner-wait la vuelve a decir cada 30 minutos, o
 al vencer su espera, hasta que se decida. Tres bloqueos seguidos y al cuarto deja cerrar con un motivo de 30 min.
 
 **Una épica congelada no ofrece sus historias.** Congelar una épica la decide quien prioriza el trabajo y se escribe en

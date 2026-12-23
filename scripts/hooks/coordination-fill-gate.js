@@ -123,19 +123,37 @@ function run({ event, home = os.homedir(), env = process.env, arnes, now = Date.
       else if (r.problems.length) say(`no freno (${r.why}); no pude leer: ${cut(r.problems)}`);
       if (r.why !== 'no-coordinadora') clean();
       if (r.why === 'no-coordinadora') return out;
-      return idleGate({ event, home, env, arnes, now, sid, out, say });
     }
-    return capped({ file, reason: r.reason, out, say, prefix: '', atCap: () => {
+    const person = personTurn(event, home, sid, now);
+    const res = !r.block ? idleGate({ event, home, env, arnes, now, sid, out, say, person }) : capped({ file, reason: r.reason, out, say, prefix: '', atCap: () => {
       const rec = FS.record({ kind: 'closed-without-reason', at: now, sid, session: r.session, reason: 'cerró sin abrir ni motivo', working: r.working, cap: r.cap, memoryPct: r.memoryPct, work: r.keys });
       try { FS.write(stateDir(home), rec); } catch (e) { say(`no pude anotar el cierre sin motivo (${firstLine(e)}): dejo cerrar igual`); return; }
       say(`${MAX_BLOCKS} bloqueos seguidos: dejo cerrar y anoto «cerró sin abrir ni motivo» hasta las ${hhmm(rec.expiresAt)}; /wip y la oficina lo muestran`);
     } });
+    noteChain(home, sid, res, person, now);
+    return res;
   } catch (e) {
     return { code: 0, stdout: '', stderr: `${out.stderr}${TAG}: ${firstLine(e)}: no freno\n` };
   }
 }
 
 const idleCountFile = (home, sid) => path.join(C.coordinationDir(home), `idle-gate-${safeSid(sid)}.count`);
+// ¿El turno que se cierra lo empezó la persona? Lo dice su conversación desde el último cierre que se dejó, o lo que este
+// freno anotó al frenar un cierre anterior del mismo turno (vale 30 min): ese cierre no queda marcado como frenado en la
+// conversación, y sin la nota el turno de la persona pasaría a frenar por una caída (T-2191)
+const chainFile = (home, sid) => path.join(C.coordinationDir(home), `stop-chain-${safeSid(sid)}.json`);
+function personTurn(event, home, sid, now) {
+  let chain = null;
+  try { chain = JSON.parse(fs.readFileSync(chainFile(home, sid), 'utf8')); } catch { chain = null; }
+  if (chain && chain.person === true && now - Number(chain.at) < 30 * 60000) return true;
+  return event.transcript_path ? C.messagedThisTurn(event.transcript_path).fromPerson === true : false;
+}
+function noteChain(home, sid, res, person, now) {
+  try {
+    if (res.stdout) fs.writeFileSync(chainFile(home, sid), JSON.stringify({ at: now, person }));
+    else fs.unlinkSync(chainFile(home, sid));
+  } catch { /* sin la nota, el cierre siguiente se lee de la conversación */ }
+}
 
 /**
  * El tope de bloqueos seguidos, el mismo para las dos condiciones: frena con `reason` y sube el contador, o al llegar al
@@ -162,8 +180,8 @@ function capped({ file, reason, out, say, prefix, atCap }) {
  * (`coordination.js keep-idle`). Con su propio tope de bloqueos seguidos: nunca la traba. Al llegar al tope deja un motivo
  * vigente por 30 min, así el turno siguiente no frena tres veces más; owner-wait vuelve a decir las caídas al vencer.
  */
-function idleGate({ event, home, env, arnes, now, sid, out, say }) {
-  const r = C.idleCheck({ home, env, arnes, now, sessionId: sid, transcriptPath: event.transcript_path || null });
+function idleGate({ event, home, env, arnes, now, sid, out, say, person }) {
+  const r = C.idleCheck({ home, env, arnes, now, sessionId: sid, transcriptPath: event.transcript_path || null, personTurn: person });
   const file = idleCountFile(home, sid);
   if (!r.block) {
     if (r.problems.length) say(`nadie quieto: no freno (${r.why}); no pude leer: ${cut(r.problems)}`);
@@ -173,7 +191,7 @@ function idleGate({ event, home, env, arnes, now, sid, out, say }) {
   const todas = [...r.idle, ...(r.fallen || [])];
   return capped({ file, reason: r.reason, out, say, prefix: 'nadie quieto: ', atCap: () => {
     say(`nadie quieto: ${MAX_BLOCKS} bloqueos seguidos, dejo cerrar; quedaron quietas ${todas.map((x) => x.session).join(', ')}`);
-    try { C.noteIdleReason(home, { at: now, expiresAt: now + C.IDLE_REASON_TTL_MS, sid, reason: 'cerró sin darles trabajo ni motivo', sids: todas.map((x) => String(x.sid)) }); } catch { /* se dijo arriba */ }
+    try { C.noteIdleReason(home, { at: now, expiresAt: now + C.IDLE_REASON_TTL_MS, sid, reason: 'cerró sin darles trabajo ni motivo', sids: todas.map((x) => String(x.sid)) }); } catch (e) { say(`nadie quieto: no pude anotar el motivo del cuarto cierre (${firstLine(e)}): el turno siguiente puede frenar otra vez`); }
   } });
 }
 function main() {

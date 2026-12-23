@@ -491,7 +491,8 @@ background job file even without a session file) or writes down why it waits and
 (`coordination.js keep-idle --reason "<why>" --until HH:MM`, at most 4 h; one covers every fallen session at that
 moment). Every one the coordination opened counts, without guessing whether work was left; the owner's do not, and
 without the launched-sessions record none counts. A relaunched one, also under another number, is decided. It does not
-block a turn the person started: her answer stays the last thing they see. owner-wait says it again every 30 minutes, or
+block a turn the person started, even if another session or a background task arrives midway, nor its next close if
+something else blocked it: her answer stays the last thing they see. A wait written with a time is not erased by a later reason without one. owner-wait says it again every 30 minutes, or
 when its wait expires, until it is decided. Three blocks in a row and on the fourth it lets the turn close with a 30-min reason.
 
 **A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in

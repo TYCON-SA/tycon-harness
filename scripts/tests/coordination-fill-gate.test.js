@@ -1154,7 +1154,7 @@ test('T-2191 Caida_RenglonDeMasDe24h_SeGuarda: abrir otra sesión no poda el ren
 });
 
 // 🔴 Falla con: frenar en un turno que empezó la persona → la respuesta de la coordinadora deja de ser lo último que ve
-test('T-2191 Caida_TurnoDeLaPersona_NoFrena: un turno que empezó la persona (también con un mensaje a mitad de turno) no frena por la caída; uno de otra sesión o de una tarea de fondo, sí', () => {
+test('T-2191 Caida_TurnoDeLaPersona_NoFrena: un turno que empezó la persona no frena por la caída, aunque a mitad llegue otra sesión o una tarea de fondo; uno de otra sesión o de una tarea, sí', () => {
   const t = toy({ nowMs: Date.now() });
   fallen(t, 'aaaa1111', 'Uma');
   assert.ok(!blocked(fallenRun(t, { transcript: transcript(t) })), 'el «seguí» de la persona');
@@ -1164,10 +1164,48 @@ test('T-2191 Caida_TurnoDeLaPersona_NoFrena: un turno que empezó la persona (ta
   const tarea = { type: 'user', message: { role: 'user', content: '<task-notification><task-id>x</task-id></task-notification>' } };
   const freno = { type: 'user', isMeta: true, message: { role: 'user', content: 'Stop hook feedback: se cayeron sesiones' } };
   const seguí = { type: 'user', message: { role: 'user', content: 'seguí' } };
-  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, peer]) })), 'lo último es de otra sesión');
-  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, peer, persona]) })), 'la persona escribió a mitad de turno');
-  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, tarea]) })), 'una tarea de fondo');
+  // el turno anterior termina así en la conversación
+  const fin = { type: 'system', subtype: 'turn_duration', durationMs: 1000 };
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, fin, peer]) })), 'un turno que empezó otra sesión');
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, fin, tarea]) })), 'un turno que empezó una tarea de fondo');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, peer]) })), 'otra sesión a mitad del turno de la persona');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, tarea]) })), 'una tarea de fondo a mitad del turno de la persona');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, fin, peer, persona]) })), 'la persona escribió a mitad de turno');
   assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, freno]) })), 'el aviso del freno no cambia de quién es el turno');
+  // así queda un cierre en la conversación: con lo que frenó otro gancho por la salida de error, o limpio
+  const cierre = (hookErrors) => ({ type: 'system', subtype: 'stop_hook_summary', hookCount: 3, hookErrors, preventedContinuation: false });
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, cierre(['⛔ otro gancho']), peer]) })), 'un cierre que frenó otro gancho no termina el turno');
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, cierre([]), peer]) })), 'un cierre limpio sí');
+});
+
+// 🔴 Falla con: el freno frena un cierre del turno de la persona por una quieta y el cierre siguiente, sin rastro en la
+// conversación, frena por la caída
+test('T-2191 Caida_TurnoDeLaPersonaFrenadoPorUnaQuieta_SigueSiendoSuyo: frenado una vez por una quieta, el cierre siguiente del mismo turno no frena por la caída', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  session(t, 's-b', 'Beto');
+  const write = (rows) => { const f = path.join(t.root, `${Math.random()}.jsonl`); fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n')); return f; };
+  const seguí = { type: 'user', message: { role: 'user', content: 'seguí' } };
+  const primero = idleRun(t, { transcript: write([seguí]) });
+  assert.ok(blocked(primero), 'Beto quieta frena');
+  assert.doesNotMatch(JSON.parse(primero.stdout).reason, /Uma/);
+  const aBeto = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu9', name: 'SendMessage', input: { to: 'Beto', message: 'tomá esto' } }] } };
+  // el cierre que frenó este freno queda limpio en la conversación: lo que dice que el turno es de la persona es su nota
+  const r = idleRun(t, { transcript: write([seguí, { type: 'system', subtype: 'stop_hook_summary', hookErrors: [] }, aBeto]) });
+  assert.ok(!blocked(r), r.stdout);
+  assert.ok(!fs.existsSync(path.join(t.state, 'coordination', `stop-chain-${COORD}.json`)), 'al dejar cerrar, la nota se borra');
+});
+
+// 🔴 Falla con: un keep-idle sin hora, o el motivo del cuarto cierre, reescriben el motivo y borran la espera de la caída
+test('T-2191 Caida_OtroMotivoSinHora_NoBorraSuEspera: la hora anotada de una caída sobrevive a un keep-idle sin --until y al motivo del cuarto cierre', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs + 2 * 3600000) })).code, 0);
+  assert.strictEqual(C.keepIdle(keepBase(t, { now: t.nowMs + 60000, reason: 'Beto espera a la persona, sin trabajo' })).code, 0);
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 40 * 60000 })), 'pasados los 30 min del segundo, sigue la hora del primero');
+  C.noteIdleReason(t.home, { at: t.nowMs + 50 * 60000, expiresAt: t.nowMs + 80 * 60000, sid: COORD, reason: 'cerró sin darles trabajo ni motivo', sids: ['s-b'] });
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 90 * 60000 })), 'el motivo del cuarto cierre tampoco la borra');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 2 * 3600000 + 60000 })), 'al vencer la hora, vuelve');
 });
 
 // 🔴 Falla con: el mensaje a la dirección interna (uds:…) no cuenta → frena por una sesión a la que la coordinadora sí le escribió

@@ -2509,7 +2509,7 @@ function retiredToSay(home, retired, a, now) {
   const undecided = new Set(retiredUndecided(home, retired, [], sp).map((x) => String(x.short)));
   let rec = null;
   try { rec = readJson(idleReasonFile(home), null); } catch { rec = null; }
-  const until = (x) => (rec && Array.isArray(rec.sids) && rec.sids.includes(String(x.short)) ? Number(rec.retiredUntil || rec.expiresAt) || 0 : 0);
+  const until = (x) => retiredCover(rec, x.short);
   const out = [];
   for (const x of retired) {
     if (!sp.unknown && sp.others.has(String(x.short))) continue;
@@ -4184,11 +4184,16 @@ function messagedThisTurn(transcriptPath) {
   let lines;
   try { lines = fs.readFileSync(String(transcriptPath), 'utf8').split('\n'); } catch (e) { return { to: new Set(), problem: `la conversación de la coordinadora (${e.code || e.message})` }; }
   const to = new Set();
-  let fromPerson = null;
+  // de la persona si algo de este turno lo escribió ella, aunque después llegue otra sesión o una tarea de fondo. El
+  // turno anterior termina en el resumen de un cierre que nadie frenó (un gancho que frena por la salida de error lo
+  // deja en `hookErrors`; el que frena por stdout no deja rastro, y por eso el freno del cierre anota lo suyo)
+  let fromPerson = false;
+  let ended = false;
   for (let i = lines.length - 1; i >= 0; i--) {
     let r;
     try { r = lines[i] ? JSON.parse(lines[i]) : null; } catch { continue; }
-    if (fromPerson === null && r && !r.isSidechain) fromPerson = sentByPerson(r);
+    if (r && r.type === 'system' && (r.subtype === 'turn_duration' || (r.subtype === 'stop_hook_summary' && !(Array.isArray(r.hookErrors) && r.hookErrors.length)))) ended = true;
+    if (!ended && r && !r.isSidechain && sentByPerson(r) === true) fromPerson = true;
     if (!r || !r.message || r.isSidechain) continue;
     const c = r.message.content;
     if (r.type === 'user') {
@@ -4209,11 +4214,11 @@ function messagedThisTurn(transcriptPath) {
       for (const x of c) if (x && x.type === 'tool_use' && x.name === 'SendMessage' && x.input && x.input.to) to.add(String(x.input.to).trim());
     }
   }
-  return { to, problem: null, fromPerson: fromPerson === true };
+  return { to, problem: null, fromPerson };
 }
 
-// ¿Lo último que le llegó a la coordinadora es de la persona (true), de otra sesión o una tarea de fondo (false), o no lo
-// dice (null: un resultado, un recordatorio, el aviso de un freno)? En un turno de la persona no frena una caída (T-2191).
+// ¿Este renglón de la conversación lo escribió la persona (true), otra sesión o una tarea de fondo (false), o no lo dice
+// (null: un resultado, un recordatorio, el aviso de un freno)? En un turno de la persona no frena una caída (T-2191).
 function sentByPerson(r) {
   const q = r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
   if (q) return q.commandMode === 'prompt' && !(q.origin && q.origin.kind === 'peer') && !/^\s*<(cross-session-message|task-notification)/.test(String(q.prompt));
@@ -4271,14 +4276,14 @@ function idleCheck(opts = {}) {
   try { const BQ = require('../hooks/background-question-guard.js'); const vivas = BQ.sesionesVivas(home, []); for (const d of m.to) for (const x of BQ.destinosDe(d, vivas)) to.add(String(x)); } catch { /* sólo el nombre y el id */ }
   out.idle = out.idle.filter((x) => !to.has(x.session) && !to.has(String(x.sid)));
   // en un turno de la persona, la caída no frena: su respuesta es lo último que ve
-  if (m.fromPerson) out.fallen = [];
+  if (m.fromPerson || opts.personTurn) out.fallen = [];
   if (!out.idle.length && !out.fallen.length) return { ...out, why: 'avisadas' };
   if (!opts.ignoreReason) {
     let rec = null;
     try { rec = readJson(idleReasonFile(home), null); } catch (e) { out.problems.push(`el motivo de las quietas (${label(e.code || e.message, 120)}): lo cuento como no anotado`); }
     const covers = (list, until) => Boolean(rec && until > now && Array.isArray(rec.sids) && list.every((x) => rec.sids.includes(String(x.sid))));
     if (rec && covers(out.idle, Number(rec.expiresAt))) out.idle = [];
-    if (rec && covers(out.fallen, Number(rec.retiredUntil || rec.expiresAt))) out.fallen = [];
+    if (rec && out.fallen.every((x) => retiredCover(rec, x.sid) > now)) out.fallen = [];
     if (!out.idle.length && !out.fallen.length) return { ...out, why: 'motivo-vigente' };
   }
   out.block = true;
@@ -4301,8 +4306,22 @@ function idleCheck(opts = {}) {
 const RETIRED_WAIT_MAX_MS = 4 * 3600000;
 // `--until HH:MM` en milisegundos, la próxima vez que llega esa hora desde `now`; null si no tiene esa forma
 const untilMs = (text, now) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(text).trim()); if (!m) return null; const d = new Date(now).setHours(Number(m[1]), Number(m[2]), 0, 0); return d <= now ? d + 24 * 3600000 : d; };
-// el motivo vigente de las quietas y las caídas, y su historia; tira si no puede
+// Hasta cuándo espera la caída `short` según el motivo `rec`: su hora anotada (`retiredSids`, `retiredUntil`) o, si sólo la
+// nombra el motivo, su vencimiento; 0 si no la cubre. Un motivo viejo sin `retiredSids` cubre con `sids`.
+function retiredCover(rec, short) {
+  if (!rec) return 0;
+  const has = (l) => Array.isArray(l) && l.includes(String(short));
+  if (rec.retiredUntil && has(rec.retiredSids || rec.sids)) return Number(rec.retiredUntil) || 0;
+  return has(rec.sids) ? Number(rec.expiresAt) || 0 : 0;
+}
+// el motivo vigente de las quietas y las caídas, y su historia; tira si no puede. Uno sin hora no borra la espera anotada
+// de las caídas del anterior: la hereda hasta que vence
 function noteIdleReason(home, rec) {
+  if (!rec.retiredUntil) {
+    let prev = null;
+    try { prev = readJson(idleReasonFile(home), null); } catch { prev = null; }
+    if (prev && Number(prev.retiredUntil) > rec.at) Object.assign(rec, { retiredUntil: Number(prev.retiredUntil), retiredSids: prev.retiredSids || prev.sids || [] });
+  }
   writeJson(idleReasonFile(home), rec);
   fs.appendFileSync(path.join(coordinationDir(home), 'idle-reason.jsonl'), `${JSON.stringify(rec)}\n`);
 }
@@ -4328,7 +4347,7 @@ function keepIdle(opts = {}) {
   const me = sessionOf(opts);
   const sids = [...new Set([...s.quiet.map((q) => q.sid), ...(s.outsideWaiting || []).map((w) => w.sid)].filter((x) => x && x !== me).map(String))];
   const caidas = s.retired.filter((x) => x.sid !== me).map((x) => String(x.short));
-  const rec = { at: now, expiresAt: now + IDLE_REASON_TTL_MS, sid: me, reason: FS.cleanReason(reason), sids: [...new Set([...sids, ...caidas])], ...(until !== null && caidas.length ? { retiredUntil: until } : {}) };
+  const rec = { at: now, expiresAt: now + IDLE_REASON_TTL_MS, sid: me, reason: FS.cleanReason(reason), sids: [...new Set([...sids, ...caidas])], ...(until !== null && caidas.length ? { retiredUntil: until, retiredSids: caidas } : {}) };
   try { noteIdleReason(home, rec); } catch (e) { return { code: 1, message: `No pude anotar el motivo (${label(e.code || e.message, 120)}).` }; }
   const deCaidas = caidas.length ? ` Cubre también ${caidas.length} que cerró Claude Code, hasta las ${hhmm(new Date(rec.retiredUntil || rec.expiresAt).toISOString())}: al vencer, owner-wait te las vuelve a decir.`
     : until !== null ? ' --until sólo alarga la espera de las que cerró Claude Code, y ahora no hay ninguna.' : '';
