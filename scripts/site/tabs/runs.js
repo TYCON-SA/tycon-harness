@@ -138,7 +138,8 @@ async function armarEnElHilo({ buzon, skillsDir = null, sinHilos = false, umbral
  * (sin llegar al techo de memoria) se corta a los `tiempoMs` (10 minutos): sin eso, la pestaña no volvería a armar nunca.
  */
 function armarEnWorker(opts) {
-  return new Promise((resolve, reject) => {
+  // con el turno de los hilos pesados del sitio (summaries.js): nunca a la vez que la bajada, las fichas o un texto
+  return require('../summaries.js').enTurno(() => new Promise((resolve, reject) => {
     let listo = false;
     // el hilo no hereda el freno del modo demo: lo pone él mismo con la carpeta del proceso (demo-guard.js)
     const w = new Worker(__filename, { workerData: { __armarCorridas: true, __frenoDemo: frenoDemo(), ...opts }, resourceLimits: { maxOldGenerationSizeMb: opts.memoriaMb || 512 } });
@@ -148,7 +149,7 @@ function armarEnWorker(opts) {
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error(FRASE_FALLA), { code: m.error })) : fin(resolve, m)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error(FRASE_FALLA), { code: `SALIDA_${codigo}` })));
-  });
+  }));
 }
 
 /** El freno del modo demo de este proceso (`{ dir }`), o null: se lo pasa a cada hilo aparte. */
@@ -159,7 +160,7 @@ const frenoDemo = () => { const f = require('../demo-guard.js').frenoActual(); r
  * cual, o un error con su código (`ENOENT` si no hay). La forma la valida `vistaUsable`.
  */
 function leerVistaEnWorker(archivo, { tiempoMs = 60000 } = {}) {
-  return new Promise((resolve, reject) => {
+  return require('../summaries.js').enTurno(() => new Promise((resolve, reject) => {
     let listo = false;
     const w = new Worker(__filename, { workerData: { __leerVista: true, __frenoDemo: frenoDemo(), archivo } });
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
@@ -168,7 +169,7 @@ function leerVistaEnWorker(archivo, { tiempoMs = 60000 } = {}) {
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error('lectura'), { code: m.error })) : fin(resolve, m && m.vista)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error('lectura'), { code: `SALIDA_${codigo}` })));
-  });
+  }));
 }
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
@@ -463,9 +464,7 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
       st.pico_mb = Number.isFinite(r.pico_mb) ? r.pico_mb : null;
       // lo de abajo ya no puede marcar el armado como fallado: el modelo nuevo está puesto
       try {
-        // la memoria del sitio por parte, con el modelo nuevo puesto: el proceso, el montón y lo de fuera de él (archivos y búferes)
-        const u = process.memoryUsage(); const mb = (x) => Math.round(x / 1048576);
-        log(`ejecuciones: vista armada (${r.M.corridas.length} ejecuciones, ${Math.round((ahora() - t0) / 1000)} s, pico ${st.pico_mb === null ? '¿?' : st.pico_mb} MB; memoria: proceso ${mb(u.rss)} MB, montón ${mb(u.heapUsed)} de ${mb(u.heapTotal)} MB, fuera del montón ${mb(u.external)} MB)`);
+        log(`ejecuciones: vista armada (${r.M.corridas.length} ejecuciones, ${Math.round((ahora() - t0) / 1000)} s, pico ${st.pico_mb === null ? '¿?' : st.pico_mb} MB; memoria con el modelo nuevo puesto: ${require('../summaries.js').memoria()})`);
         if (viejo && viejo !== textosDir) borrar(viejo, 'del armado anterior');
       } catch { /* el registro no tumba el armado */ }
     }, (e) => {

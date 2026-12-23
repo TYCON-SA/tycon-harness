@@ -62,8 +62,28 @@ function huellaEnWorker({ dir, extra = [], memoriaMb = 256, tiempoMs = 300000 })
   return enWorker({ __huella: true, dir, extra }, { memoriaMb, tiempoMs, frase: 'la huella del espejo no terminó a tiempo' });
 }
 
+// 🔴 Un hilo pesado por vez en todo el proceso: cada uno tiene su techo, pero dos a la vez (el armado con las fichas, un
+//    texto a demanda con la bajada) sumaban más que el contenedor. El que llega espera; uno que falla o se corta lo suelta
+let turno = Promise.resolve();
+const enTurno = (fn) => { const p = turno.then(() => fn()); turno = p.then(() => {}, () => {}); return p; };
+// adónde va el renglón de memoria al terminar cada hilo (el registro del sitio lo pone al arrancar)
+const registro = { log: null };
+/** La memoria del sitio: la del proceso y, donde se puede leer, la del contenedor en programa y caché de archivos. */
+function memoria() {
+  const u = process.memoryUsage();
+  const mb = (x) => Math.round(Number(x) / 1048576);
+  let c = 'contenedor: no medido';
+  for (const f of ['/sys/fs/cgroup/memory.stat', '/sys/fs/cgroup/memory/memory.stat']) {
+    let s = {};
+    try { s = Object.fromEntries(require('fs').readFileSync(f, 'utf8').split('\n').map((l) => l.split(' '))); } catch { continue; }
+    if (s.anon || s.rss) { c = `contenedor: programa ${mb(s.anon || s.rss)} MB, caché de archivos ${mb(s.file || s.cache || 0)} MB`; break; }
+  }
+  return `proceso ${mb(u.rss)} MB, montón ${mb(u.heapUsed)} de ${mb(u.heapTotal)} MB, fuera del montón ${mb(u.external)} MB; ${c}`;
+}
+
 function enWorker(datos, { memoriaMb, tiempoMs, frase, log = () => {} }) {
-  return new Promise((resolve, reject) => {
+  const paso = Object.keys(datos).find((k) => k.startsWith('__')) || '__hilo';
+  return enTurno(() => new Promise((resolve, reject) => {
     let listo = false;
     // el hilo no hereda el freno del modo demo: lo pone él mismo con la carpeta del proceso (demo-guard.js)
     const freno = require('./demo-guard.js').frenoActual();
@@ -78,7 +98,7 @@ function enWorker(datos, { memoriaMb, tiempoMs, frase, log = () => {} }) {
     });
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error(`el hilo salió (${codigo})`), { code: `SALIDA_${codigo}` })));
-  });
+  }).finally(() => { try { if (registro.log) registro.log(`memoria tras ${paso.slice(2)}: ${memoria()}`); } catch { /* el registro no corta el trabajo */ } }));
 }
 
 const mensajeDe = (e) => (e && (e.code ? `${e.code}: ${e.message}` : e.message)) || String(e);
@@ -105,4 +125,4 @@ if (!isMainThread && workerData && workerData.__fichas) {
 if (!isMainThread && workerData && workerData.__resumir) trabajo(() => resumirAca(workerData));
 if (!isMainThread && workerData && workerData.__textos) trabajo(() => require(RUNS).textosDeUnaCorrida(workerData.volcado, { skillsDir: workerData.skillsDir }));
 
-module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, leerHuellasEnWorker, huellaEnWorker };
+module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, leerHuellasEnWorker, huellaEnWorker, enTurno, memoria, registro };
