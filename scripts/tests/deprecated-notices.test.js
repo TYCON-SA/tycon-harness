@@ -1,11 +1,10 @@
 'use strict';
 
 /**
- * deprecated-notices.test.js — los avisos del código deprecado: al arrancar, al leer y en la foto de la noche.
+ * deprecated-notices.test.js — los avisos del código deprecado: al arrancar y en la foto de la noche.
  *
- * El arranque le da al modelo la lista con su regla, y avisa una vez por día y repo de las entradas podridas. Al leer
- * un archivo deprecado (Read, o `cat`/`sed -n`/`head` por la terminal, también desde Codex) el arnés agrega el aviso una
- * vez por archivo y sesión. La noche suma las entradas podridas a la foto del repo.
+ * El arranque le da al modelo la lista con su regla, y avisa una vez por día y repo de las entradas podridas. La noche
+ * suma las entradas podridas a la foto del repo.
  *
  * Cada caso corre con su propia casa (HOME y USERPROFILE): el estado de los avisos nunca toca el de la máquina.
  */
@@ -19,7 +18,6 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SESSION = path.join(ROOT, 'scripts', 'hooks', 'deprecated-session-notice.js');
-const READ = path.join(ROOT, 'scripts', 'hooks', 'deprecated-read-notice.js');
 
 // fechas fijas y sin el mantenimiento automático de git: el mismo repo de juguete en cada corrida
 const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-10-22T12:00:00Z', GIT_COMMITTER_DATE: '2026-10-22T12:00:00Z' };
@@ -111,53 +109,6 @@ test('Arranque_ListaPodrida_AvisaUnaVezPorDia', () => {
   assert.match(otroDia.stdout, /ya no alcanza/);
 });
 
-const LISTA = 'deprecated:\n  paths:\n    - path: "src/legacy/**"\n      level: frozen\n      reason: "reemplazado por src/billing"\n';
-
-function contexto(r) {
-  if (!r.stdout.trim()) return '';
-  return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-}
-
-test('Leer_ArchivoDeprecado_AgregaElAviso', () => {
-  const d = repo(LISTA, { 'src/legacy/x.js': 'x\n' });
-  const r = correr(READ, casa(), {
-    hook_event_name: 'PostToolUse', session_id: 's1', cwd: d,
-    tool_name: 'Read', tool_input: { file_path: path.join(d, 'src/legacy/x.js') },
-  });
-  assert.equal(r.code, 0);
-  const c = contexto(r);
-  assert.match(c, /deprecado \(congelado\): reemplazado por src\/billing — no lo uses de ejemplo/);
-  assert.match(c, /src\/legacy\/x\.js/);
-});
-
-test('Leer_UnaVezPorArchivo', () => {
-  const d = repo(LISTA, { 'src/legacy/x.js': 'x\n', 'src/vivo.js': 'x\n' });
-  const h = casa();
-  const ev = (f, sid = 's1') => ({ hook_event_name: 'PostToolUse', session_id: sid, cwd: d, tool_name: 'Read', tool_input: { file_path: path.join(d, f) } });
-  assert.notEqual(contexto(correr(READ, h, ev('src/legacy/x.js'))), '');
-  assert.equal(contexto(correr(READ, h, ev('src/legacy/x.js'))), '', 'la segunda lectura en la sesión, nada');
-  assert.notEqual(contexto(correr(READ, h, ev('src/legacy/x.js', 's2'))), '', 'otra sesión, de nuevo');
-  assert.equal(contexto(correr(READ, h, ev('src/vivo.js'))), '', 'un archivo vivo, nada');
-});
-
-test('Leer_PorLaTerminal_TambienEnCodex', () => {
-  const d = repo(LISTA, { 'src/legacy/a.js': 'x\n', 'src/legacy/b.js': 'x\n', 'src/legacy/c.js': 'x\n' });
-  const comandos = ['cat src/legacy/a.js', "sed -n '1,20p' src/legacy/b.js", 'head -40 src/legacy/c.js'];
-  for (const herramienta of ['claude', 'codex']) {
-    const h = casa();
-    for (const command of comandos) {
-      const ev = { hook_event_name: 'PostToolUse', session_id: `s-${herramienta}`, cwd: d, tool_name: 'Bash', tool_input: { command } };
-      if (herramienta === 'codex') ev.turn_id = 't1';
-      const c = contexto(correr(READ, h, ev));
-      assert.match(c, /deprecado \(congelado\)/, `${herramienta}: ${command}`);
-    }
-  }
-  // `sed -i` es escribir, no leer: no trae el aviso de lectura, sino el de escritura (modo warn)
-  const r = correr(READ, casa(), { hook_event_name: 'PostToolUse', session_id: 's9', cwd: d, tool_name: 'Bash', tool_input: { command: 'sed -i s/x/y/ src/legacy/a.js' } });
-  assert.doesNotMatch(contexto(r), /— no lo uses de ejemplo/);
-  assert.match(contexto(r), /Ojo: src\/legacy\/a\.js está deprecado/);
-});
-
 test('Noche_ListaPodridaEnElResumen', () => {
   const story = [
     '---', 'epic: 1', 'story: "1.1"', 'title: "una"', 'status: ready-for-dev', '---', '', '# Story 1.1', '',
@@ -173,15 +124,6 @@ test('Noche_ListaPodridaEnElResumen', () => {
   const podrida = alertas.find((a) => a.tipo === 'deprecado_podrido');
   assert.ok(podrida, `la foto trae la entrada podrida: ${r.stdout}${r.stderr}`);
   assert.match(podrida.detalle, /src\/ya-no-esta/);
-});
-
-test('Adversarial_EscribirPorLaTerminalEnWarn_LeLlegaAlModelo', () => {
-  const d = repo('deprecated:\n  paths:\n    - path: docs/viejo\n      level: dead\n      reason: "no se usa"\n', { 'docs/viejo/n.txt': 'a\n' });
-  const r = correr(READ, casa(), { hook_event_name: 'PostToolUse', session_id: 's1', cwd: d, tool_name: 'Bash', tool_input: { command: 'sed -i s/a/b/ docs/viejo/n.txt' } });
-  assert.match(contexto(r), /docs\/viejo\/n\.txt está deprecado \(muerto\): no se usa/);
-  const bloqueado = repo('deprecated:\n  edit: block\n  paths:\n    - path: docs/viejo\n      level: dead\n      reason: "no se usa"\n', { 'docs/viejo/n.txt': 'a\n' });
-  const r2 = correr(READ, casa(), { hook_event_name: 'PostToolUse', session_id: 's1', cwd: bloqueado, tool_name: 'Bash', tool_input: { command: 'sed -i s/a/b/ docs/viejo/n.txt' } });
-  assert.equal(contexto(r2), '', 'con block el comando no corrió: no hay nada que avisar después');
 });
 
 function foto(d) {

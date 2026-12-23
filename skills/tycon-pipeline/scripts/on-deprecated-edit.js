@@ -180,11 +180,10 @@ function clasificarRuta(abs, stateDir, sessionId, memo) {
 
 /**
  * La terminal: las escrituras de un comando (`sed -i`, heredoc, redirección, `cp`, `mv` encima) sobre lo deprecado.
- * @param {{cmd, cwd, destinos: (cmd, cwd) => string[], sessionId, stateDir, via, soloAvisar}} args  `destinos` es el lector de
- *   la puerta; `soloAvisar` (después del comando) devuelve sólo los avisos de `warn`, sin anotarlos otra vez
+ * @param {{cmd, cwd, destinos: (cmd, cwd) => string[], sessionId, stateDir, via}} args  `destinos` es el lector de la puerta
  * @returns {{block: string}|{aviso: string}|null}
  */
-function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via, soloAvisar = false }) {
+function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via }) {
   const texto = String(cmd).replace(AMPERSAND_SUELTO, '$1;');
   // la raíz de cada carpeta y la lista de cada repo, una vez por comando: son llamadas a git, y con la máquina cargada
   // cada una tarda; un comando que escribe en 60 archivos del mismo repo pregunta una vez, no 120
@@ -206,7 +205,6 @@ function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via, soloAvisa
     if (movidos.has(abs)) continue;
     const d = decidir({ abs, sessionId, stateDir, via, memo });
     if (!d || d.action === 'pass') continue;
-    if (soloAvisar) { if (d.action === 'warn') avisos.push(d.message); continue; }
     anotar(stateDir, sessionId, { status: d.action === 'block' ? 'blocked' : 'warned', repoPath: d.repo, file: d.rel, level: d.c.level, via: via || null });
     if (d.action === 'block') return { block: d.message + '\n' };
     avisos.push(d.message);

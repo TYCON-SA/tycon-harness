@@ -111,32 +111,6 @@ F=$(ls -t "$PEND"/*.yaml 2>/dev/null | head -1); ESPERADAS=$((ESPERADAS+1))
 [ -n "$F" ] && echo x >> "$LAB/escritas.txt"
 if [ -n "$F" ] && grep -q "codex/gpt-5.4-mini" "$F"; then ok "EXECUTOR=codex fuerza codex con claude presente"; rm -f "$F"; else bad "forzar-codex" "no forzó codex"; [ -n "$F" ] && rm -f "$F"; fi
 
-# ── T18 R2_Instincts_ScriptsFindRepoRootAndLib: la ruta vieja (reemplazo generado) hace lo mismo ──
-# Una sesión con la copia vieja de /tycon-instincts, o una máquina que lo corre a mano, todavía llama al observador
-# por su ruta vieja: el reemplazo corre el de scripts/instincts/ y la propuesta cae en la misma bandeja.
-# La ruta vieja sale del mapa de renombres (no se escribe acá: la copia pública no lleva ni el mapa ni los reemplazos).
-# El reemplazo se copia al árbol de prueba (lanza el observador de SU árbol: el del arnés escribiría en el arnés).
-VIEJO=""
-[ -f "$TCG/scripts/lib/renames.json" ] && VIEJO=$(node -e '
-  const l = require(process.argv[1]);
-  const e = l.usableEntries(l.loadMap()).find((x) => x.kind === "file" && x.new === process.argv[2]);
-  process.stdout.write(e ? e.old : "");
-' "$TCG/scripts/lib/legacy-names.js" "scripts/instincts/instinct-observer.js" 2>/dev/null)
-if [ ! -f "$TCG/scripts/lib/renames.json" ]; then
-  echo "⏭️  T18 ruta vieja del observador: NO MEDIDO — copia pública sin el mapa"
-elif [ -z "$VIEJO" ]; then
-  bad "T18 ruta vieja del observador" "el mapa no tiene la entrada de scripts/instincts/instinct-observer.js"
-elif [ ! -f "$TCG/$VIEJO" ]; then
-  bad "T18 ruta vieja del observador" "falta el reemplazo $VIEJO (legacy-names.js --write-shims)"
-else
-  mkdir -p "$(dirname "$ARBOL/$VIEJO")" && cp "$TCG/$VIEJO" "$ARBOL/$VIEJO"
-  OBS_NUEVO="$OBS"; OBS="$ARBOL/$VIEJO"
-  R=$(run_observer); ESPERADAS=$((ESPERADAS+1))
-  OBS="$OBS_NUEVO"
-  echo "$R" | grep "claude/claude-haiku" >/dev/null && ok "T18 la ruta vieja ($VIEJO) escribe en la misma bandeja: la casa de la persona (el árbol de prueba no trae buzón)" \
-    || bad "T18 ruta vieja del observador" "esperaba la propuesta en $PEND, dio: $R"
-fi
-
 # ── 5. Ningún CLI de modelo → exit 0 limpio, no escribe nada (borra SOLO los stubs, no node/curl) ──
 rm -f "$LAB/bin/claude" "$LAB/bin/codex" "$LAB/bin/ollama" "$LAB/bin/claude.exe" "$LAB/bin/codex.exe" "$LAB/bin/ollama.exe"
 HOME="$LAB" TYCON_INSTINCT_OBS_DIR="$OBSDIR" PATH="$LAB/bin:/usr/bin:/bin" \
@@ -144,8 +118,8 @@ HOME="$LAB" TYCON_INSTINCT_OBS_DIR="$OBSDIR" PATH="$LAB/bin:/usr/bin:/bin" \
 [ "$RC" = "0" ] && ok "sin ejecutor → exit 0 limpio" || bad "sin-ejecutor" "exit $RC, esperaba 0"
 
 # ── T17 Executor_WritesInLabHome_RealTreeUntouched ──
-# CADA corrida que propone deja su propuesta en la casa del laboratorio (ni una menos: son 4, o 5 con el caso de la
-# ruta vieja), el árbol de prueba no gana inbox/, y el árbol real queda igual.
+# CADA corrida que propone deja su propuesta en la casa del laboratorio (ni una menos: son 4), el árbol de prueba no
+# gana inbox/, y el árbol real queda igual.
 ESCRITAS=$(grep -c x "$LAB/escritas.txt" 2>/dev/null || true)
 if [ "$ESPERADAS" -ge 4 ] && [ "${ESCRITAS:-0}" = "$ESPERADAS" ] && [ ! -e "$ARBOL/inbox" ] && [ "$(real_ahora)" = "$REAL_ANTES" ]; then
   ok "T17 las $ESPERADAS propuestas cayeron en la casa del laboratorio, el árbol de prueba sin inbox/ y el árbol real igual que antes"

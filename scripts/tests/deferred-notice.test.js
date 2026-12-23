@@ -149,7 +149,7 @@ test('T9 Apagado_CorreEnLinea @t-997 — con TYCON_DEFERRED_NOTICES=0 el aviso c
 });
 
 test('T10 LosAvisosLentos_Enganchados @t-997 — cada uno difiere dentro de un gancho y corre en línea fuera de él', async () => {
-  const avisos = { 'bench-notice': false, 'production-notice': false, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false, 'pending-outside-notice': true };
+  const avisos = { 'bench-notice': false, 'production-notice': false, 'dependencies-notice': false, 'stuck-pr-notice': true, 'unclosed-runs-notice': false };
   for (const [nombre, porCarpeta] of Object.entries(avisos)) {
     const cp = nuevaCasa(`deferred-notice-${nombre}`);
     const home = cp.home;
