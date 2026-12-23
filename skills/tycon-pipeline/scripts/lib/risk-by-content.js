@@ -212,9 +212,10 @@ const LECTURA_DEL_DIFF = 16 * 1024 * 1024;
 // `diff.orderFile` en /dev/null: un archivo de orden de la máquina cambiaría el orden de los archivos del diff, y con él
 // la huella (vacío no vale: git lo lee como un archivo sin nombre y sale con error; Git for Windows lee /dev/null como nul)
 const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false',
-  '-c', 'diff.orderFile=/dev/null', '--literal-pathspecs'];
+  '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.orderFile=/dev/null', '--literal-pathspecs'];
+// `--submodule=short`: un submódulo es un bloque `diff --git` como los demás, aunque la máquina pida su historia
 const DIFF_FIJO = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative',
-  '--diff-algorithm=myers', '--unified=3'];
+  '--diff-algorithm=myers', '--unified=3', '--submodule=short'];
 
 // `vale`: las salidas de git que no son una falla (`diff --no-index` sale 1 cuando hay diferencias)
 function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
@@ -263,9 +264,10 @@ const ESCAPES_DE_GIT = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, 
 function rutaEntreComillas(s, i) {
   const bytes = [];
   for (let k = i + 1; k < s.length; k++) {
-    const c = s[k];
+    // por carácter, no por unidad de UTF-16: uno fuera del plano básico son dos unidades
+    const c = String.fromCodePoint(s.codePointAt(k));
     if (c === '"') return { ruta: Buffer.from(bytes).toString('utf8'), fin: k + 1 };
-    if (c !== '\\') { bytes.push(...Buffer.from(c, 'utf8')); continue; }
+    if (c !== '\\') { bytes.push(...Buffer.from(c, 'utf8')); k += c.length - 1; continue; }
     const e = s[++k];
     if (/[0-7]/.test(e || '')) { bytes.push(parseInt(s.slice(k, k + 3), 8)); k += 2; } else if (e in ESCAPES_DE_GIT) bytes.push(ESCAPES_DE_GIT[e]); else return null;
   }
@@ -338,7 +340,7 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
   if (diff.out === undefined) return { motivo: `git no dio el diff (${diff.falla || 'sin salida'})`, causa: 'falla' };
   const rutasDelDiff = rutasDe(diff.out);
   if (!rutasDelDiff) return { motivo: 'git dio un diff con un encabezado que no se lee', causa: 'falla' };
-  if (origen !== 'guardado') return { diff: diff.out, rutas: rutasDelDiff };
+  if (origen !== 'guardado') return { diff: diff.out, rutas: sinRepetir(rutasDelDiff) };
   if (nuevos.out === undefined) return { motivo: `git no dio los archivos nuevos (${nuevos.falla || 'la salida no entra'})`, causa: nuevos.grande ? 'grande' : 'falla' };
   let texto = diff.out;
   const nuevosLeidos = [];
@@ -369,12 +371,15 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
 function enElOrdenDeGit(editado, rutas, nuevos) {
   const bloques = String(editado || '').split(/^(?=diff --git )/m).filter(Boolean);
   if (bloques.length !== rutas.length) {
-    return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: [...rutas, ...nuevos.map((n) => n.ruta)] };
+    return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: sinRepetir([...rutas, ...nuevos.map((n) => n.ruta)]) };
   }
   const todos = [...rutas.map((r, i) => ({ ruta: r, diff: bloques[i] })), ...nuevos];
   todos.sort((a, b) => Buffer.compare(Buffer.from(a.ruta, 'utf8'), Buffer.from(b.ruta, 'utf8')));
-  return { diff: todos.map((x) => x.diff).join(''), rutas: todos.map((x) => x.ruta) };
+  return { diff: todos.map((x) => x.diff).join(''), rutas: sinRepetir(todos.map((x) => x.ruta)) };
 }
+
+// un archivo que cambia de tipo (de archivo a enlace) son dos bloques con la misma ruta: la ruta va una vez
+const sinRepetir = (rutas) => [...new Set(rutas)];
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
 

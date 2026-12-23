@@ -943,13 +943,21 @@ test('T31 RiesgoPorContenido_RutasDelMismoDiff @story-10.36 T-2211', () => {
   // 🔴 mutación: con las rutas leídas de los encabezados mal (sin sacar las comillas, o partiendo en el primer « b/»), no
   // coinciden con las de git. En Windows, sólo los nombres que su disco acepta
   const raros = ['con espacio.txt', 'acentuación ñ.txt', 'x b/x', 'a/b/c.js'];
-  if (process.platform !== 'win32') raros.push('comilla"doble.txt', 'tab\tadentro.txt', 'barra\\invertida.txt', 'salto\nde línea.txt');
+  const enWindows = process.platform === 'win32';
+  if (!enWindows) raros.push('comilla"doble.txt', 'tab\tadentro.txt', 'barra\\invertida.txt', 'salto\nde línea.txt', 'cara\u{1F600}"y comilla.txt');
   const d = repo('t31-');
+  // un archivo que pasa a ser enlace: dos bloques con la misma ruta, y la ruta va una vez
+  if (!enWindows) { escribir(d, 'pasa-a-enlace', 'x\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'tipo'); }
   for (const n of raros) escribir(d, n, 'contenido\n');
   escribir(d, 'README.md', 'base\neditado\n');
+  if (!enWindows) { fs.rmSync(path.join(d, 'pasa-a-enlace')); fs.symlinkSync('README.md', path.join(d, 'pasa-a-enlace')); }
   git(d, 'add', '-A');
+  // con la configuración de la máquina que cambia prefijos y submódulos, el diff se lee igual
+  git(d, 'config', 'diff.srcPrefix', 'x/');
+  git(d, 'config', 'diff.dstPrefix', 'y/');
+  git(d, 'config', 'diff.submodule', 'log');
   const g = RBC.diffDeGit({ repo: d, origen: 'carril', rutas: [] });
   const deGit = git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--no-renames', '--name-only', '-z').split('\0').filter(Boolean);
-  assert.deepStrictEqual(g.rutas, deGit, JSON.stringify(g.rutas));
-  assert.strictEqual(g.rutas.length, raros.length + 1);
+  assert.deepStrictEqual(g.rutas, deGit, JSON.stringify(g));
+  assert.strictEqual(g.rutas.length, raros.length + (enWindows ? 1 : 2));
 });
