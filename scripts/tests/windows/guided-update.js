@@ -139,7 +139,8 @@ function judgeByHand({ exit, error = null, said = '', version_before: before, ve
 }
 
 /**
- * La máquina sin `pwsh`: si no se actualizó, se dice; y si además nada se lo avisa a la persona, también. «Algo le
+ * La máquina sin `pwsh`: si no se actualizó, se dice; y si además nada se lo avisa a la persona, también. Sin `pwsh` no
+ * se puede actualizar: con el aviso dado es lo esperado (ruido), y callada pierde un control. «Algo le
  * avisa» es: algún hook de la sesión imprime un texto sobre eso, o el diagnóstico marca el requisito que falta. Lo que
  * devuelve la propia línea de arranque NO cuenta (ver `toldBy`): el error del shell por no encontrar `pwsh` nombra a
  * `pwsh`, y con él toda máquina «avisaría».
@@ -151,7 +152,7 @@ function judgePwshMissing({ updated, sessions, doctor }) {
   const findings = [];
   // (`updated` es de tres estados: nulo —no se pudo leer la versión— no es «no se actualizó»)
   if (updated === false) {
-    findings.push({ id: 'update:pwsh-missing:not-updated', severity: T.SEVERITY.loses, kind: 'update', detail: `sin pwsh en el PATH la máquina no se actualizó: ${startup.map((h) => `la línea de arranque, lanzada por ${h.form}, ${h.error ? `no arrancó (${h.error})` : `salió ${h.exit}`}${h.said ? ` — ${h.said}` : ''}`).join(' · ') || 'no hay línea de arranque que disparar'}` });
+    findings.push({ id: 'update:pwsh-missing:not-updated', severity: hook || flagged ? T.SEVERITY.noise : T.SEVERITY.loses, kind: 'update', detail: `sin pwsh en el PATH la máquina no se actualizó: ${startup.map((h) => `la línea de arranque, lanzada por ${h.form}, ${h.error ? `no arrancó (${h.error})` : `salió ${h.exit}`}${h.said ? ` — ${h.said}` : ''}`).join(' · ') || 'no hay línea de arranque que disparar'}` });
     if (!hook && !flagged) findings.push({ id: 'update:pwsh-missing:silent', severity: T.SEVERITY.loses, kind: 'update', detail: 'sin pwsh en el PATH la máquina no se actualizó y nada se lo avisa a la persona: ningún hook de la sesión lo dice y el diagnóstico no marca el requisito que falta' });
   }
   return { findings, startup_hooks: startup, something_tells: { hook: hook ? L.clip(hook, 400) : null, doctor: flagged ? L.clip(flagged, 400) : null } };
