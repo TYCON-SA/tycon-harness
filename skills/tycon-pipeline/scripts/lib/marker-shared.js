@@ -86,8 +86,6 @@ const PARA_OTRA_SESION = {
   'restore': { firma: 'lost-run', nombra: 3 },
   // el arreglo rápido de otra pestaña: se escribe en adhoc/<destino>.json, no en un marcador
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
-  // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
-  'release-write-after': { firma: 'write-after-release' },
   // seguir en autónomo: la coordinadora lo pide para la sesión detenida; lo decide el click del dueño en su cuadro o,
   // de fábrica, la coordinadora misma (T-949)
   'resume-autonomy': { firma: 'autonomy-resume', marcador: true },
@@ -462,6 +460,7 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
       try { repoPath = require('./repo-attrib.js').gitRoot(process.cwd()); } catch (_e) { /* sin git */ }
     }
     const escrito = { ts: nowIso(), sessionId: estado.SID, repoPath, ...(storyPath ? { storyPath } : {}), ...obj };
+    if (fileName === 'bypass.log') return anotarEscapeDeMarker(escrito, estricto);
     const linea = JSON.stringify(escrito) + '\n';
     if (PREVIO) { LOGS_DEL_CHEQUEO.push([path.join(STATE_DIR, fileName), linea]); return escrito; }
     fs.appendFileSync(path.join(STATE_DIR, fileName), linea, 'utf8');
@@ -472,6 +471,17 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
     if (estricto) throw e;
     try { process.stderr.write(`⚠ marker.js: no pude escribir el renglón en ${fileName} (${(e && (e.code || e.message)) || e}): queda sin registrar.\n`); } catch (_e) { /* sin salida */ }
   }
+}
+
+function anotarEscapeDeMarker(escrito, estricto) {
+  const r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+    .appendEscape(STATE_DIR, escrito, PREVIO ? { defer: LOGS_DEL_CHEQUEO } : {});
+  for (const f of r.errors) {
+    try { process.stderr.write(`⚠ marker.js: no pude escribir el renglón en ${f.file} (${f.code}): queda sin registrar.\n`); } catch (_e) { /* sin salida */ }
+  }
+  const sinElViejo = r.errors.some((f) => f.file === 'bypass.log');
+  if (sinElViejo && estricto) throw Object.assign(new Error(`no pude escribir el renglón en bypass.log (${r.errors[0].code})`), { code: r.errors[0].code });
+  return sinElViejo ? undefined : escrito;
 }
 
 // Las rutas de la corrida, absolutas contra su repo y nunca contra la carpeta del proceso (lib/run-dir.js): las usan la

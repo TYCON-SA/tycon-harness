@@ -1594,12 +1594,6 @@
       "requiere": []
     },
     {
-      "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "Un texto con forma de comodín que no se puede convertir no abre el freno: es texto. Tampoco lo abre una carpeta que no se puede leer, ni lo cuelga una tira de estrellas, y el registro dice «FAILED OPEN» sólo si dejó pasar el comando sin mirarlo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
@@ -5507,7 +5501,7 @@
       "requiere": []
     },
     {
-      "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
+      "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa. También los escapes en los dos registros (appendEscape y readEscapes): cada escritor pasa por la función y nadie más escribe bypass.log; ningún lector de firmas cuenta un escape; los informes cuentan cada escape una vez.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
       "requiere": []

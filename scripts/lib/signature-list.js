@@ -223,7 +223,8 @@ function firmasDelRegistroComun(casa, problemas) {
   const fuera = [];
   for (const l of texto.split('\n')) {
     if (!l.trim()) continue;
-    try { const r = JSON.parse(l); if (r && r.signature) fuera.push(r); } catch { /* renglón a medias */ }
+    // un renglón con `event` es un suceso del común (un escape), no una firma
+    try { const r = JSON.parse(l); if (r && r.signature && r.event == null) fuera.push(r); } catch { /* renglón a medias */ }
   }
   return fuera;
 }

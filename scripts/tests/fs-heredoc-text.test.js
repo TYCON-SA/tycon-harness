@@ -10,7 +10,8 @@
  * python o a un `| sh`; un heredoc sin comillas con un `$(…)`; un guion que se escribe y después se corre; un documento
  * que el comando vuelve a nombrar (también entre comillas dobles, donde un `$(cat …)` corre); un `tee` sin
  * `> /dev/null` dentro de un grupo que va a un shell; un heredoc sin cierre; un `<<` dentro de las comillas de un `pwsh -c`; y el borrado
- * de la raíz fuera de todo heredoc, por Bash y por PowerShell.
+ * de la raíz fuera de todo heredoc, por Bash y por PowerShell. Un comando que sólo lee o guarda en git (un commit cuyo
+ * mensaje nombra un borrado, un grep que lo busca) tampoco borra: pasa, y su vecino con un tramo que borra sigue frenado.
  *
  * Cada caso corre el freno de verdad, con una casa de prueba.
  *
@@ -46,6 +47,18 @@ function runGuard(command, tool = 'Bash') {
 }
 
 const lines = (...rows) => rows.join('\n');
+// un commit real cuyo mensaje nombra un borrado (`del` y una `/` más adelante), y una búsqueda real de borrados
+const MENSAJE = lines(
+  "git add a.js && git commit -q -F - <<'EOF'",
+  'test(freno): el caso ya no depende del nombre de las carpetas de arriba',
+  '',
+  'Si una carpeta de esa ruta trae algo, el freno la lee',
+  'del corredor, la de la suite y la de own-tmp.js. Alcanza con que una empiece con O: cerca de 1 corrida de cada 21.',
+  'desde el repo (`../../trabajo`, `../clon`). Con una ruta entera, un guion de prueba da rojo siempre y no a veces.',
+  'EOF',
+  "git status -sb | head -5; git log -1 --format='%h%n%B'",
+);
+const BUSQUEDA = "cd docs; uptime; grep -n \"'rm -rf\\|rm -rf \\|Remove-Item\\|sudo\" scripts/a.js | cut -c1-260; echo \"--- b\"; grep -n \"b\" -B1 -A6 scripts/b.js | sed -n 1,70p";
 const NOTE = '- (del pase de la sesión, #12, otra máquina): T-1 su -c / bash <<< / parallel / watch no leen comillas';
 
 const MUST_PASS = [
@@ -106,6 +119,9 @@ const MUST_PASS = [
     '\tdel / al final queda la raíz',
     '\tEOF',
   )],
+  // un comando que sólo lee o guarda en git no borra, aunque su texto nombre un borrado
+  ['un git add y un git commit con un mensaje que nombra un borrado, y después lecturas', MENSAJE],
+  ['una búsqueda de borrados con grep, junto a otras lecturas', BUSQUEDA],
 ];
 
 const MUST_BLOCK = [
@@ -209,6 +225,17 @@ const MUST_BLOCK = [
     'rm -rf /',
     'EOF',
   ), 'FS-C2'],
+  // los vecinos de los que sólo leen: un tramo que borra, que corre algo o que se escapa del lector
+  ['el mismo mensaje de commit y después un borrado', `${MENSAJE}\nrm -rf /`, 'FS-C2'],
+  ['la misma búsqueda con un borrado en el medio', BUSQUEDA.replace('uptime', 'rm -rf /'), 'FS-C2'],
+  ['un grep y después un borrado', 'grep x; rm -rf /', 'FS-C2'],
+  ['git rm, que borra', 'git rm -rf /', 'FS-C2'],
+  ['git restore y un borrado del home', 'git restore -- a; rm -rf ~', 'FS-C3'],
+  ['un grep con un borrado adentro de $(…)', 'grep $(rm -rf /) x', 'FS-C2'],
+  ['un grep con un borrado adentro de <(…)', 'grep x <(rm -rf /)', 'FS-C2'],
+  ['un echo a un shell', 'echo rm -rf / | sh', 'FS-C2'],
+  ['un borrado por xargs', 'cat x | xargs rm -rf /', 'FS-C2'],
+  ['un grep que busca el borrado y después lo hace', 'grep "rm -rf ." a; rm -rf .', 'FS-C4'],
 ];
 
 for (const [name, command] of MUST_PASS) {

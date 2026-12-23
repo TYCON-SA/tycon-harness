@@ -374,7 +374,8 @@ function cambiarCarpeta(carpeta, p, sep) {
   const w = p.words.map(palabra);
   const destino = w.length === 2 && w[0].texto === 'cd' && !w[1].dinamica && !/^[-~]/.test(w[1].texto) ? w[1].texto : null;
   if (!destino || sep !== '&&') { carpeta.valor = null; return; }
-  if (path.isAbsolute(destino)) carpeta.valor = path.resolve(destino);
+  // en Windows, `/c/u/repo` es de Git Bash: se traduce antes de resolverla (Node la pegaría a la unidad de su carpeta)
+  if (path.isAbsolute(destino)) carpeta.valor = path.resolve(carpetaNativa(destino));
   else carpeta.valor = carpeta.valor ? path.resolve(carpeta.valor, destino) : null;
 }
 

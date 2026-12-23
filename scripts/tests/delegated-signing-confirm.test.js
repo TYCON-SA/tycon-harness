@@ -329,7 +329,7 @@ test('DelegadasPorDefecto_SinNombrarlas_LaCoordinadoraLasFirma (T-949)', (t) => 
   assert.ok(DSL.callarSinCoordinadora(sinClave), 'sin relay_session: la ventana calla');
   const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
   const pide = (firma, perfil) => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa, estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }) });
-  assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['adhoc-lane', 'autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion', 'write-after-release']);
+  assert.deepStrictEqual([...cat.DELEGADAS_POR_DEFECTO].sort(), ['adhoc-lane', 'autonomy-resume', 'compare-waiver', 'lost-run', 'lost-run:particion']);
   for (const firma of cat.DELEGADAS_POR_DEFECTO) {
     // el camino corto de fábrica sale marcado: el freno y el guion lo abren sólo con riesgo bajo (T-1026)
     const esperado = firma === 'adhoc-lane' ? { ok: true, maquina: 'm1', soloRiesgoBajo: true } : { ok: true, maquina: 'm1' };
