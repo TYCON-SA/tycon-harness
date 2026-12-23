@@ -4,29 +4,20 @@
  *
  * Responsabilidad: los destinos: dónde escribe o arma un comando, los heredocs, los guiones en línea y los comentarios que no corren.
  *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-// ── variables del comando ─────────────────────────────────────
-// `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
-// tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
-// Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
-// las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// Qué palabras son destinos lo dice el lector común (`leerComando` de `scripts/lib/shell-parse.js`), pero su manera de
-// expandir las variables no sirve acá: da rutas falsas (la cabecera de command-vars.js dice por qué). Por eso un destino
-// con variables llega como está escrito y lo expande command-vars.js (`palabrasDelDestino`).
+// Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
+// (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
+const { rutasDePowerShell } = require('./bash-gate-text-args.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
-const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
+const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
  * El tramo desde el programa que corre, con el programa por su nombre (`/bin/cp` y `\cp` son `cp`): sin las variables de
@@ -47,13 +38,12 @@ function desdeElPrograma(seg) {
  * (`/bin/cp` y `\cp` son `cp`), sin las variables de delante, las redirecciones ni los envoltorios con sus opciones. null
  * si no queda programa.
  */
-function programaEntre(piezas, info = null) {
+function programaEntre(piezas) {
   // las opciones del envoltorio que se está leyendo (null fuera de uno), las palabras que siguen y no son el programa (el
   // valor de una opción), y si al terminar sus opciones le sigue una palabra suya
   let opciones = null;
   let saltar = 0;
   let propia = false;
-  let envoltorio = null;
   let k = -1;
   for (const pieza of piezas) {
     k++;
@@ -65,9 +55,6 @@ function programaEntre(piezas, info = null) {
     const crudo = pieza.slice(0, antesDeUnaRedireccion(pieza));
     const w = palabraConAnsi(crudo);
     if (opciones !== null && w.startsWith('-')) {
-      // el texto de `env -S`, que quien llama lee como otro comando: en qué pieza está y lo que va pegado
-      const s = envoltorio === 'env' && /^(?:-[i0v]*S|--s[\w-]*=?)([\s\S]*)$/.exec(w);
-      if (s && info) info.envS = { k, pegado: s[1] };
       // también con las opciones juntas (`-iu root`), si la primera que lleva valor es la última; antes, el resto de la
       // palabra es su valor (`-uroot`, `-uP`) y el programa es la palabra que sigue
       const juntas = /^-[A-Za-z]{2,}$/.test(w) && opciones && [...w.slice(1)].findIndex((l) => opciones.test(`-${l}`)) === w.length - 2;
@@ -83,7 +70,7 @@ function programaEntre(piezas, info = null) {
     const todos = [...nombres, ...nombres.map(sinSustitucionesCerradas)];
     const n = todos.find((x) => ESCRIBE_LO_QUE_NOMBRA.test(x)) || todos.find((x) => x === 'busybox' || ENVOLTORIOS.has(x) || MODIFICADORES_DE_ZSH.has(x)) || nombres[0];
     if (n === 'busybox' || MODIFICADORES_DE_ZSH.has(n)) continue;
-    if (ENVOLTORIOS.has(n)) { opciones = opcionesDelEnvoltorio(n) || false; propia = CON_PALABRA_PROPIA.has(n); envoltorio = n; continue; }
+    if (ENVOLTORIOS.has(n)) { opciones = opcionesDelEnvoltorio(n) || false; propia = CON_PALABRA_PROPIA.has(n); continue; }
     return { k, n };
   }
   return null;
@@ -501,8 +488,9 @@ function destinosDelLector(raw, keep, out, vacios) {
   // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
   for (const texto of (/[>]!/).test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
     const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
-    destinosDeUnaLectura(leer(), keep, out, vacios);
-    if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out, vacios);
+    const una = (k, fn) => require('./bash-gate-once.js').unaVezPorLectura('destinos-del-lector', `${k}\0${texto}`, fn); // una vez por decisión
+    destinosDeUnaLectura(una(0, () => p.conLectura('operador', leer)), keep, out, vacios);
+    if (!una('c', () => p.lecturasCoinciden(texto))) destinosDeUnaLectura(una(1, () => p.conLectura('comillas', leer)), keep, out, vacios);
   }
 }
 
@@ -599,8 +587,7 @@ function destinosDeEscritura(raw, s, keep, out) {
     const reRubyWrite = /\b(?:File|IO)\.(?:write|binwrite)\(\s*(['"])([^'"]+)\1/g;
     while ((m = reRubyWrite.exec(texto))) out.add(m[2]);
   }
-  const rePs = /\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+(['"]?)([^\s'"]+)\1/gi;
-  while ((m = rePs.exec(raw))) out.add(m[2]);
+  for (const r of rutasDePowerShell(raw)) out.add(r);
   // [IO.File]::WriteAllText / AppendAllText / WriteAllLines('f', …): escriben como Set-Content
   const reDotNet = /\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\(\s*(['"])([^'"]+)\1/gi;
   while ((m = reDotNet.exec(raw))) out.add(m[2]);
@@ -628,8 +615,10 @@ function destinosDeEscritura(raw, s, keep, out) {
   //    relativa es desde esa carpeta: cuentan las dos. `git` se busca en cualquier lugar del tramo: detrás de `env`,
   //    `xargs` o `find -exec` también corre.
   const esOutput = (w) => { const nombre = w.split('=')[0]; return nombre.length >= 4 && '--output'.startsWith(nombre); };
+  const todas = new RegExp(Q, 'g');
+  const entera = new RegExp(`^${Q}$`);
   for (const seg of splitSegments(s)) {
-    const words = (seg.match(new RegExp(Q, 'g')) || []).map((w) => { const mm = w.match(new RegExp(`^${Q}$`)); return mm ? tok(mm, 1) : null; }).filter((w) => w != null);
+    const words = (seg.match(todas) || []).map((w) => { const mm = w.match(entera); return mm ? tok(mm, 1) : null; }).filter((w) => w != null);
     const k = words.findIndex((w) => path.basename(w) === 'git');
     if (k < 0) continue;
     let carpeta = null;
@@ -671,7 +660,7 @@ function scriptsInline(cmd) {
   // cada parte con una sola lectura posible: una barra invertida es siempre escape, una opción empieza con letra
   const conFlag = new RegExp(`${inicio}((?:\\s+-{1,2}[A-Za-z][\\w-]*(?:=[^\\s'"]+)?)*?)\\s+(?:-[a-zA-Z]*[epc]|--eval|--print|-Command)\\s+(['"])((?:\\\\[\\s\\S]|(?!\\2)[^\\\\])*)\\2([^\\n;&|]*)`, 'gi');
   // sin los cuerpos de los heredocs: un `node -e` adentro de un `.md` que se escribe es texto, no un comando
-  const sinCuerpos = raw.replace(/((?<!<)<<(?!<)(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*<<)(?<!\$\(\([^\n]*<<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\2(?=[\s;&|()<>]|$)[^\n]*\n)(?:[\s\S]*?\n)??[ \t]*\3[ \t]*(?=\n|$)/g, '$1');
+  const sinCuerpos = raw.replace(HEREDOC_CON_CUERPO, '$1');
   for (const m of sinCuerpos.matchAll(conFlag)) out.push({ script: m[3], argv: argumentosDe(m[4]) });
   // por la entrada: el heredoc o el here-string que llega a un intérprete como su programa, detrás de un envoltorio,
   // en otra etapa de la tubería o con `/dev/stdin`
@@ -831,7 +820,7 @@ function destinosArmados(cmd, guiones = scriptsInline(cmd)) {
     // perl: open(my $fh, '>', <destino>)
     for (const m of script.matchAll(/\bopen\s*\(?\s*(?:my\s+)?\$\w+\s*,\s*['"]\+?>{1,2}['"]\s*,\s*/g)) add(primerArgumento(script, m.index + m[0].length).arg.replace(/\)\s*;?$/, ''));
     // powershell: Set-Content / Out-File / Add-Content con una variable o una expresión, y [IO.File]::Write*
-    for (const m of script.matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+([$(][^\s'"]*)/gi)) add(m[1]);
+    for (const r of rutasDePowerShell(script, true)) add(r);
     llamadas(/\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\s*\(/gi);
   }
   return [...vistos.values()];
@@ -872,12 +861,19 @@ function* aperturasDeHeredoc(linea) {
       const fin = finDeCuenta(linea, i);
       if (fin < 0) return;
       i = fin;
-    } else if (c === '<' && linea[i + 1] === '<' && linea[i - 1] !== '<' && linea[i + 2] !== '<') {
-      DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
-      const m = DELIMITADOR_DE_HEREDOC.exec(linea);
-      if (m) yield { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex };
+    } else {
+      const a = aperturaEn(linea, i);
+      if (a) yield a;
     }
   }
+}
+
+// el heredoc que abre un `<<` (no `<<<`) en `i`, con su delimitador, o null
+function aperturaEn(linea, i) {
+  if (linea[i] !== '<' || linea[i + 1] !== '<' || linea[i - 1] === '<' || linea[i + 2] === '<') return null;
+  DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
+  const m = DELIMITADOR_DE_HEREDOC.exec(linea);
+  return m ? { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex } : null;
 }
 
 /**
@@ -900,11 +896,8 @@ function* aperturasComoAntes(linea) {
       i = fin;
       continue;
     }
-    if (c === '<' && linea[i + 1] === '<' && linea[i - 1] !== '<' && linea[i + 2] !== '<') {
-      DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
-      const m = DELIMITADOR_DE_HEREDOC.exec(linea);
-      if (m) yield { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex };
-    }
+    const a = aperturaEn(linea, i);
+    if (a) yield a;
   }
 }
 
@@ -1230,8 +1223,7 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
   };
   // un destino que no se lee hasta correr (una variable, una sustitución, o relativo después de un `cd`) cuenta como de
   // la revisión si el comando nombra la carpeta de la revisión (`plan-review`, o `…}-review` armada por partes) o el
-  // estado; «review» suelto en otra palabra (`code-review`, `preview`, un subcomando `review`) no. El límite de la guía sigue:
-  // esto cierra el camino fácil, no una falsificación armada a propósito
+  // estado; «review» suelto en otra palabra (`code-review`, `preview`, un subcomando `review`) no
   const nombraLaRevision = /(^|[^\w-])plan-review|\}-review|tycon[\\/]state|\.tycon-pipeline/i.test(String(cmd || ''));
   const cambiaDeCarpeta = /(^|[;&|(\s])(?:cd|pushd)(\s|$)/.test(String(cmd));
   // las palabras del comando como las lee el shell, sólo en la forma que imprime el arnés: un solo comando, con caracteres
@@ -1313,7 +1305,7 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
     });
     for (const destino of destinos) {
       const opaco = /[$`]/.test(destino) || (cambiaDeCarpeta && !path.isAbsolute(destino) && !/^~/.test(destino));
-      const abs = opaco ? null : resolveTarget(destino, cwd, process.platform, { homeVariable: true });
+      const abs = opaco ? null : rutaDesde(destino, cwd);
       if (opaco ? !nombraLaRevision : !enLaRevision(abs)) continue;
       if (opaco || destinos.length !== 1 || !esElCorredor(cmd, abs)) return abs || destino;
     }
@@ -1356,11 +1348,11 @@ function carpetasDeLosCdDeConstancias(tramosDelComando, cmd, partida) {
     }
     const ex = expandirRuta(cmd, destino);
     if (ex.sinResolver.length || /\$|`/.test(String(ex.valor))) { sinResolver = true; continue; }
-    if (path.isAbsolute(String(ex.valor))) absolutos.add(resolveTarget(ex.valor, '/', process.platform, { homeVariable: true }));
+    if (path.isAbsolute(String(ex.valor))) absolutos.add(rutaDesde(ex.valor, '/'));
     else otroCd = true;
     for (const desde of [...carpetas]) {
       if (carpetas.length >= TOPE_DE_CARPETAS_DE_CD) break;
-      const dir = resolveTarget(ex.valor, desde, process.platform, { homeVariable: true });
+      const dir = rutaDesde(ex.valor, desde);
       if (!carpetas.includes(dir)) carpetas.push(dir);
     }
     // con demasiados `cd`, lo que quede afuera del tope no se sabe dónde cae
@@ -1416,10 +1408,7 @@ function heredocs(cmd) {
   for (const h of heredocsCerrados(lineas)) sumar(h.abre, h.operador.inicio, h.operador.fin, h.desde, h.cierre);
   return out;
 }
-/**
- * Cada destino de escritura del comando, con su ruta absoluta: `[{ raw, abs, sinResolver: [nombres] }]`.
- * `sinResolver` lista lo que no se pudo resolver (vacía si se resolvió todo).
- */
+
 // Lo que el shell pone y nunca trae una barra ni `..`: un número (`$$`, `$!`, `$?`, `$#`). `$RANDOM`, `$SECONDS` y los
 // demás no: con `unset RANDOM` vuelven a ser variables comunes (`RANDOM=../src`)
 const SIN_BARRAS = new Set(['$$', '$!', '$?', '$#']);
@@ -1461,19 +1450,6 @@ function nameSuggestsStory(abs) {
 }
 
 /**
- * Anota dónde escribe un comando de consola, en
- * `<estado>/console-writes/<sesión>.jsonl`: una línea `{path, ts}` por destino. Lo lee
- * `scripts/metrics/run-change.js` (el arnés) al archivar la corrida, para saber en qué
- * repos buscar el cambio: sin esto, un repo que la corrida tocó sólo por consola no se mira nunca.
- * 🔴 NO va a `file-events/` ni al marcador: esos los leen los frenos de ATDD, y una escritura por consola
- *    ahí cambiaría sus veredictos. Es un registro, no un control: nunca cambia la decisión y un error al
- *    escribir no rompe nada. Apagado: TYCON_NO_RUN_CHANGE=1.
- * Si la carpeta todavía tiene el nombre en castellano, la primera anotación se lleva la vieja
- * entera (`prepareStateWrite` del puente) y el lector mira las dos mientras dure el renombre. Con un arnés anterior al
- * renombre el puente devuelve la vieja (es la que lee ese arnés). Si la migración falla, queda en hook-errors.log y la
- * anotación va a la vieja: perderla sería callar.
- */
-/**
  * Lo que un `git rm` borra con permiso de la story: va a los archivos tocados de la corrida y a sus eventos (como una
  * edición por el editor, para que la vuelta siguiente de revisores lo mire), con su línea en gates.log. Se anota antes de
  * que el comando corra: si `git rm` falla, el archivo sigue y la corrida lo tiene de más, no de menos.
@@ -1513,6 +1489,13 @@ function anotarBorradosDeLaStory({ stateDir, sessionId, marker, rutas, via }) {
   } catch (e) { logHookError(e); }
 }
 
+/**
+ * Anota dónde escribe un comando de consola, en `<estado>/console-writes/<sesión>.jsonl`: una línea `{path, ts}` por
+ * destino. Lo lee `scripts/metrics/run-change.js` al archivar la corrida, para saber en qué repos buscar el cambio.
+ * 🔴 NO va a `file-events/` ni al marcador: esos los leen los frenos de ATDD, y una escritura por consola ahí cambiaría
+ *    sus veredictos. Es un registro, no un control: nunca cambia la decisión. Apagado: TYCON_NO_RUN_CHANGE=1. Si la
+ *    carpeta tiene el nombre viejo, `prepareStateWrite` la muda; si la mudanza falla, va a la vieja y queda en hook-errors.log.
+ */
 function anotarEscriturasConsola(stateDir, sessionId, rutas, kind = null) {
   const legacy = require('./legacy-names.js');
   const where = 'skills/tycon-pipeline/scripts/on-bash-write-gate.js';
@@ -1568,17 +1551,7 @@ function sedQueLee(w) {
     && resto.every((x) => x.literal && !x.texto.startsWith('-'));
 }
 
-// ── la carpeta de una ejecución abierta no se borra ni se mueve: primero se cierra la ejecución (@story-8.318) ────────
-
-/**
- * Lo que el comando borra o mueve, para buscar adentro una ejecución abierta: `{ rutas: [{ raw, base? }], prune: [base] }`.
- * Los borrados de un programa que borra (`rm -r`, `Remove-Item`, `rd`, `del`; no los de `git rm|checkout|restore`, que sólo
- * tocan lo versionado, ni `find -delete`, que borra por nombre), los orígenes de `mv`, `Move-Item` y `Rename-Item`,
- * también detrás de `cmd /c`, y la carpeta de `git worktree remove|move`. `prune` trae la carpeta desde la que corre cada
- * `git worktree prune` (la de `-C`, o null para la del comando).
- */
-// las palabras de control del shell y los envoltorios que corren otro comando (@story-8.318)
-// `time` va con los envoltorios: lleva opciones (`time -p`)
+// las palabras de control del shell y los envoltorios que corren otro comando; `time` va con los envoltorios: lleva opciones (`time -p`)
 const CONTROL = new Set(['if', 'while', 'until', 'then', 'do', 'else', 'elif', '!', '{', '(']);
 const ENVOLTORIOS = new Set(['sudo', 'doas', 'setsid', 'ionice', 'nice', 'env', 'command', 'exec', 'time', 'timeout', 'nohup', 'stdbuf', 'chrt', 'taskset']);
 
@@ -1591,4 +1564,4 @@ function modoDeLectura(cambios = {}) {
   return { leerComentarios, apagoAlgo, soloDecidir };
 }
 
-module.exports = { adentroDeUnaCuenta, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosDelLector, palabrasDelDestino, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
+module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };

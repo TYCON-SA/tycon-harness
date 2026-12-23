@@ -835,6 +835,40 @@ test('T40 CarpetaDelComando_Nombrada_Frena @A50 — la carpeta del comando nombr
   pasa(c, 'ls $PWD/specs');
 });
 
+// T40b CarpetaDelComando_ConUnidad_SeEscribeConBarras @A50
+// 🔴 Falla con: la carpeta de Windows (`C:\w\repo`) escrita tal cual en el comando que se vuelve a leer como bash: sin
+//    comillas, bash toma cada `\` como escape y la ruta queda otra (`C:wrepo`). Se simula la carpeta de Windows, así que
+//    falla también en Mac y Linux.
+test('T40b CarpetaDelComando_ConUnidad_SeEscribeConBarras @A50', () => {
+  const { conCarpetasNombradas, conCarpetasPorTramo } = require(path.join(__dirname, '..', 'lib', 'bash-gate-folders.js'));
+  const formas = [
+    `rm $PWD/${H}`, `rm "$PWD/${H}"`, `rm "$(pwd)/${H}"`, `rm ~+/${H}`, `f=$PWD/${H}; rm "$f"`,
+    `ROOT=$(git rev-parse --show-toplevel); rm "$ROOT/${H}"`, `echo $PWD/${H} | xargs rm`, `xargs rm <<< $PWD/${H}`,
+    "find ~+ -name 'story-*.md' -exec rm {} \\;", "find \"$(pwd -P)\" -name 'story-*.md' -exec rm {} \\;",
+    "find ${PWD:-.} -name 'story-*.md' -exec rm {} \\;", "find $OLDPWD -name 'story-*.md' -exec rm {} \\;",
+    "find \"$PWD\"/docs -name '*.md' -exec rm {} \\;", "find $PWD -name 'story-1.1.md' -delete",
+  ];
+  const deMac = { raiz: '/w/repo', carpetaAnterior: '/w/antes' };
+  const deWindows = { raiz: 'C:\\w\\repo', carpetaAnterior: 'C:\\w\\antes' };
+  const conUnidad = (s) => s.split('/w/').join('C:/w/');
+  for (const cmd of formas) {
+    const esperado = conUnidad(conCarpetasNombradas(cmd, '/w/repo', deMac));
+    const leido = conCarpetasNombradas(cmd, 'C:\\w\\repo', deWindows);
+    assert.strictEqual(leido, esperado, cmd);
+    assert.ok(!leido.includes('C:\\'), `sin la forma con \\: ${leido}`);
+    // tramo por tramo pasa por la misma lectura (sin un cd: el cd resuelve la carpeta con las reglas de cada sistema)
+    assert.strictEqual(conCarpetasPorTramo(cmd, 'C:\\w\\repo', { raiz: 'C:\\w\\repo' }), conUnidad(conCarpetasPorTramo(cmd, '/w/repo', { raiz: '/w/repo' })), cmd);
+  }
+  // con un espacio, un `&`, un `;` o un paréntesis en el nombre, la forma pegada sigue yendo entre comillas
+  for (const nombre of ['mi repo', 'R&D', 'a;b', 'x(1)']) {
+    assert.strictEqual(conCarpetasNombradas("find \"$PWD\"/docs -name '*.md'", `C:\\w\\${nombre}`), `find "C:/w/${nombre}"/docs -name '*.md'`, nombre);
+    assert.strictEqual(conCarpetasNombradas("find \"$PWD\"/docs -name '*.md'", `/w/${nombre}`), `find "/w/${nombre}"/docs -name '*.md'`, nombre);
+  }
+  // la carpeta de Mac o Linux queda como está
+  assert.strictEqual(conCarpetasNombradas(`rm $PWD/${H}`, '/w/repo'), `rm /w/repo/${H}`);
+  assert.strictEqual(conCarpetasNombradas('rm $PWD/a', '/w/mi\\ dir'), 'rm /w/mi\\ dir/a');
+});
+
 // T41 CarpetaDelComando_DespuesDeUnCd @A50
 // 🔴 Falla con: el recorrido que arranca desde la carpeta ya movida al primer `cd` (lo aplicaba dos veces), `cd -` que
 // no vuelve, un `cd` entre paréntesis que mueve el resto, `pushd` o las opciones de `cd` leídas como carpeta, o un
@@ -1264,4 +1298,26 @@ test('T50 SaltoEnSustitucion_Y_CabecerasSinPuntoYComa @A217 @A218 — lo de desp
     `gh pr comment 12 --body "cierra #12" --repo=x/y\ngit commit -m "nota\n\nrm ${H} no se puede"`,
     `cat > notas.txt <<'EOF'\nEjemplo: if (true) then rm ${H}; fi\ncurl a \\\nEOF`,
   ]) pasa(c, cmd);
+});
+
+// T51 SustitucionDeProceso_QueCorreUnShell_EsComando
+// 🔴 Falla con: leer `bash <(echo …)` como un shell que corre un archivo que no se ve. Lo que escribe el `echo` o el
+//    `printf` de la sustitución es el guion que corre el shell, como en `echo … | sh`.
+test('T51 SustitucionDeProceso_QueCorreUnShell_EsComando — como guion, por la entrada o con source; otro programa la lee', () => {
+  const c = corral();
+  for (const cmd of [`bash <(echo 'printf x > ${H}')`, `bash <(printf 'printf x > ${H}')`, `sh < <(echo 'printf x > ${H}')`,
+    `. <(echo 'printf x > ${H}')`, `source <(echo "cp README.md ${H}")`, `bash -x <(echo 'rm ${H}')`,
+    `bash <(echo ls; echo 'rm ${H}')`]) frena(c, cmd);
+  for (const cmd of [`diff <(echo 'rm ${H}') README.md`, `bash <(echo ls)`, `cat <(echo 'rm ${H}')`]) pasa(c, cmd);
+});
+
+// T52 FuncionQueCorreSusArgumentos_LaLlamadaEsComando
+// 🔴 Falla con: leer la llamada a una función como un programa que no escribe. Si el cuerpo corre lo que recibe (con
+//    un shell, con `eval` o como comando), los argumentos de la llamada son un comando.
+test('T52 FuncionQueCorreSusArgumentos_LaLlamadaEsComando — con un shell, con eval o como comando; otra función no', () => {
+  const c = corral();
+  for (const cmd of [`f() { bash -c "$1"; }; f 'printf x > ${H}'`, `f() { eval "$@"; }; f rm ${H}`, `f() { "$@"; }; f rm ${H}`,
+    `echo() { bash -c "$1"; }; echo 'printf x > ${H}'`, `f() { sh -c "$*"; }; f 'rm ${H}'`,
+    `function f { eval "$1"; }; f 'rm ${H}'`, `function f() { $@; }; f rm ${H}`]) frena(c, cmd);
+  for (const cmd of [`f() { echo "$1"; }; f 'rm ${H}'`, `f() { bash -c "$1"; }; f ls`, `f() { grep -n "$1" README.md; }; f 'rm ${H}'`]) pasa(c, cmd);
 });

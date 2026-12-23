@@ -97,10 +97,27 @@ if [[ "$CODEX_ON" != "1" ]] && [[ -f "$CODEX_TARGET" ]] && grep -q 'TYCON_BLOCK:
 fi
 
 [[ -d "$BLOCKS_DIR" ]] || exit 0
-command -v python3 >/dev/null 2>&1 || exit 0
+# sin python3 no se sincroniza nada: fail-open (sale 0), pero lo dice, como un corte; con --check y plan, además la frase
+# que harness.js lee como plan incompleto
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "⚠ tycon: el sincronizador de bloques de CLAUDE.md no corrió: falta python3 en el PATH — las reglas pueden no estar al día; instalá Python 3 y corré sync-claude-md-blocks.sh"
+  if [[ "$CHECK_ONLY" == "1" && -n "${TYCON_PLAN_PIECES:-}" ]]; then
+    echo "⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: falta python3 en el PATH"
+  fi
+  exit 0
+fi
 
 python3 - "$BLOCKS_DIR" "$TARGET" "$CHECK_ONLY" "$SCRIPT_DIR/../lib/tycon-config.js" "$SCRIPT_DIR/../lib/pack-pieces.js" <<'PYEOF'
 import os, sys, glob, datetime, tempfile, re, json, subprocess
+
+# La salida en UTF-8 aunque la consola no lo sea: en Windows, Python escribe a una tubería o un archivo en cp1252, que no
+# tiene «⚠» ni «✓»; el primer aviso tiraba un error, el `except` de abajo lo callaba y el plan quedaba a medias. Quien
+# lee esta salida (harness.js, el arranque) la lee en UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 blocks_dir, target, check_only = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 config_reader = sys.argv[4]
@@ -512,6 +529,18 @@ def marker_start(name):
 def marker_end(name):
     return "<!-- TYCON_BLOCK:%s END -->" % name
 
+def cut(why, what="las reglas pueden no estar al día"):
+    """Un corte se dice (fail-open: sale 0 igual). Por stdout, que el instalador descarta el stderr; con --check y plan,
+    además la frase que harness.js lee como plan incompleto, para que no lo muestre entero."""
+    try:
+        print("⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (%s): %s — corré sync-claude-md-blocks.sh"
+              % (why, what))
+        if check_only and plan_path:
+            print("⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: el sincronizador cortó a mitad (%s)" % why)
+    except Exception:
+        pass
+    sys.exit(0)
+
 def atomic_write(path, content, original, label):
     """Backup (si había contenido) + escritura atómica. Devuelve el path del backup o None."""
     backup = None
@@ -551,7 +580,8 @@ try:
             _peek = fh.read()
     except OSError:
         _peek = ""
-    if PACK_BLOCK_RE.search(_peek) or glob.glob(os.path.join(os.path.dirname(os.path.abspath(blocks_dir)), "packs", "*", "claude-md-blocks", "*.md")):
+    pack_files = glob.glob(os.path.join(os.path.dirname(os.path.abspath(blocks_dir)), "packs", "*", "claude-md-blocks", "*.md"))
+    if PACK_BLOCK_RE.search(_peek) or pack_files:
         packs_data, packs_why = ask_pack_blocks()
         if packs_data:
             entries += [(b["name"], b["file"], False) for b in packs_data["blocks"]
@@ -565,13 +595,21 @@ try:
             original = fh.read()
     except FileNotFoundError:
         original = ""
-    except OSError:
-        sys.exit(0)
+    except OSError as e:
+        cut("no pude leer %s: %s" % (target, e), "las reglas no se sincronizaron")
 
     content = original
     changed = []
     removed = {}   # bloque → por qué se quita (la integración apagada, o el perfil que no lo trae)
     unknown = []   # avisos: bloques cuya integración o perfil no se pudo saber
+    # el árbol trae un bloque de paquete que el CLAUDE.md todavía no tiene y el lector no contestó: sus reglas pueden faltar,
+    # y se dice (una organización que no activa paquetes contesta, y calla; un árbol sin bloques de paquete no tiene nada que
+    # pueda faltar; uno ya escrito lo dice su propia línea, «queda donde está»). El .ps1 dice la misma línea.
+    pack_missing = [n for n in ("packs/%s/%s" % (os.path.basename(os.path.dirname(os.path.dirname(p))), os.path.splitext(os.path.basename(p))[0])
+                                for p in pack_files) if n not in set(PACK_BLOCK_RE.findall(content))]
+    if packs_data is None and pack_missing:
+        unknown.append("⚠ tycon: bloques de paquete de CLAUDE.md: no pude saber qué paquetes activa la organización (%s): "
+                       "sus reglas pueden faltar" % packs_why)
 
     final = {}     # bloque → su texto entero entre marcadores, como debería quedar (para el reporte del aplicador)
     for name, path, is_variant in entries:
@@ -731,8 +769,8 @@ try:
         else:
             try:
                 backup = atomic_write(target, content, original, "CLAUDE.md")
-            except OSError:
-                sys.exit(0)
+            except OSError as e:
+                cut("no pude escribir %s: %s" % (target, e), "las reglas no se actualizaron")
             for name, what in real_changes:
                 print("✓ tycon: bloque CLAUDE.md '%s' %s" % (name, what))
             if backup:
@@ -753,10 +791,21 @@ try:
     for name in sorted(n for n in removed if n not in set(e[0] for e in entries)):
         plan("block", target, "TYCON_BLOCK:%s" % name, "remove")   # los de un paquete que ya no corresponde
 
-except Exception:
-    # Fail-open: este script jamás debe romper el arranque de una sesión.
-    sys.exit(0)
+except Exception as e:
+    # Fail-open: este script jamás debe romper el arranque de una sesión. Pero el corte se dice, por stdout (el instalador
+    # descarta el stderr de este guion): callado, las reglas quedaban viejas o el plan a medias y nadie lo veía.
+    cut("%s: %s" % (type(e).__name__, str(e).splitlines()[0] if str(e) else "sin detalle"),
+        "las reglas de %s pueden no estar al día" % target)
 PYEOF
+PY_RC=$?
+# un Python que muere fuera del try (no arranca, un python3 roto, el atajo de la Tienda de Windows) sale distinto de 0;
+# cut() sale 0, así que esto es sólo lo que no llegó a decirse. Fail-open igual: el guion sale 0.
+if [[ "$PY_RC" != "0" ]]; then
+  echo "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (python3 salió $PY_RC): las reglas pueden no estar al día — corré sync-claude-md-blocks.sh"
+  if [[ "$CHECK_ONLY" == "1" && -n "${TYCON_PLAN_PIECES:-}" ]]; then
+    echo "⚠ tycon: no pude anotar los bloques de CLAUDE.md en el plan: python3 salió $PY_RC"
+  fi
+fi
 
 # ============================================================
 # Lado Codex: los bloques en ~/.codex/AGENTS.md, entre sus marcas.

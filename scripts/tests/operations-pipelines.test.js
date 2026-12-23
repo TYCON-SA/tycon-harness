@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const NA = require('./lib/no-access.js');
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'pipelines', 'operations');
@@ -1568,7 +1569,9 @@ test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependen
     assert.strictEqual(s.status, 0, `${caso}: ${s.stdout}${s.stderr}`);
     const dejado = path.join(lab.tmp, 'perfil', 'team-repos.json');
     if (anuncia) {
-      assert.ok(s.stdout.includes(`##vso[task.setvariable variable=TEAM_REPOS_PROFILE]${dejado}`), `${caso}: lo anuncia`);
+      // el paso arma la ruta con «/» detrás de la carpeta temporal: en Windows queda con las dos barras, y se compara la ruta
+      const anunciada = /##vso\[task\.setvariable variable=TEAM_REPOS_PROFILE\]([^\r\n]+)/.exec(s.stdout);
+      assert.ok(anunciada && samePath(anunciada[1], dejado), `${caso}: lo anuncia (${anunciada && anunciada[1]})`);
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(dejado, 'utf8')), tr, `${caso}: el del perfil, tal cual`);
     } else {
       assert.doesNotMatch(s.stdout, /variable=TEAM_REPOS_PROFILE/, `${caso}: no lo anuncia`);

@@ -249,15 +249,18 @@ is a merge to `main` with `/tycon-merge-to-main`, and the notice offers it separ
 ## A pull request in conflict only because of the indexes or the signatures
 
 Two stories in parallel each add their line to `specs/epics.md` and `specs/sprint-status.yaml`, and their signature to
-`.tycon/runtime-waivers.jsonl`. The one that goes in second conflicts on those three files, and the pull request server
-does not apply the `.gitattributes` union. That is what `node scripts/tools/catch-up-main.js --repo <dir> [--push]` is
+`.tycon/runtime-waivers.jsonl`. And each branch that adds memory appends its chunk to the team memory index,
+`.engram/manifest.json`. The one that goes in second conflicts on those four files, and the pull request server does not
+apply the `.gitattributes` union. That is what `node scripts/tools/catch-up-main.js --repo <dir> [--push]` is
 for:
 
-- it brings in `origin/main` with a merge and joins both sides of those three files. In the indexes there is one line
-  per story (the branch's, if the branch changed it); in the signatures, all of them, once each and in time order;
+- it brings in `origin/main` with a merge and joins both sides of those four files. In the indexes there is one line
+  per story (the branch's, if the branch changed it); in the signatures, all of them, once each and in time order; in the
+  memory index, the chunks of both sides, once each and the new ones by date;
 - it commits the merge with a normal commit, with all the checks. With `--push` it pushes without forcing;
-- if it conflicts on any other file, or a check rejects the commit, it undoes the merge and leaves the branch as it
-  was.
+- if it conflicts on any other file, if the memory index cannot be read, is missing a chunk that was already there
+  or has the same one changed in different ways on both sides, or if a check rejects the commit, it undoes the merge and
+  leaves the branch as it was.
 
 The closing guard does not charge that merge for the stories that `main` brings in: what the index has identical to
 the branch being brought in already went through its own pull request. What was resolved by hand is judged.

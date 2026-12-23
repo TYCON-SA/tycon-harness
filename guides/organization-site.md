@@ -608,8 +608,10 @@ encargo, lo que está haciendo y su última acción; el tablero, las tablas, los
 avioncitos), la conversación de cada sesión, que se abre con «Ver conversación», como en la máquina, y los dos números
 de los racks: el porcentaje de memoria y el de procesador en uso, enteros de 0 a 100 (ni el nombre de la máquina, ni sus
 procesos, ni totales en bytes), y, si corre una ejecución grande de pruebas, el nombre de la sesión que tiene el turno de
-tarea pesada y cuántas suites corre (sin su proceso ni su carpeta). Cada texto sale sin
-la carpeta personal ni las claves que se reconocen. La conversación viaja aparte de la foto, sólo a un sitio que la
+tarea pesada y cuántas suites corre (sin su proceso ni su carpeta), y los archivos que declara cada sesión viva: su
+nombre y rutas dentro del repo (`<repo>/<ruta>`), nunca de fuera de un repo. El sitio no los dibuja: se los da, por el
+pedido firmado del tablero, a las otras máquinas cuyas oficinas ve la persona de esa máquina, para que avisen si declaran
+el mismo archivo (T-2097). Cada texto sale sin la carpeta personal ni las claves que se reconocen. La conversación viaja aparte de la foto, sólo a un sitio que la
 entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su disco. Así, quien mantiene ve en vivo qué
 hace cada dev; cada dev lo sabe por la línea de la huella.
 

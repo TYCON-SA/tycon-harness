@@ -8,6 +8,7 @@
  *   T3  Shell_UpdateRefusesIncrease — `update` no sube la línea de base sin --allow-increase
  *   T4  Shell_Bash4Form_Red — `${x,,}` en código da rojo; en un comentario o entre comillas simples, no
  *   T6  Shell_NoShellcheck_NotReviewed — sin shellcheck, u otra versión: sale 4 («no revisado») y con --ci sale 3
+ *   T6d Shell_NoShellcheck_OwnRulesStillRed — sin shellcheck, bash 4 y «tolera» se miden igual: un hallazgo sale 1 (T-2149)
  *   T7  Shell_RealTree_BaselineGreen — el árbol del repo contra su línea de base: verde, sin SC2154, y cada regla con su motivo
  *   T8  Tolerate_NewOrTrue_Red — un `|| true` nuevo en un guion de control frena sin `# tolera:`; con la marca, no
  *   T9  Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian
@@ -246,6 +247,34 @@ test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u
   const r2 = run(['check', '--staged', '--root', old], { cwd: old, bin });
   assert.equal(r2.code, 4, r2.out);
   assert.match(r2.out, /cuenta distinto que la 0\.1\.0/);
+});
+
+test('@ficha-T-2149 T6d Shell_NoShellcheck_OwnRulesStillRed — sin shellcheck, las formas de bash 4 y la regla «tolera» se miden igual: sale 1', (t) => {
+  // la línea de base trae avisos de shellcheck que sin él no se ven: no son «más altos que lo que hay» ni verdes
+  const d = toyRepo(t, { baseline: { 'scripts/lib/viejo.sh': { SC2154: 2 } }, files: { 'scripts/lib/viejo.sh': UNASSIGNED } });
+  const none = path.join(d, 'no-esta', 'shellcheck');
+  stage(d, 'scripts/hooks/freno.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true\n');
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\nx=HOLA\necho "${x,,}"\n');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin: none });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /scripts\/hooks\/freno\.sh:2\s+tolera/);
+  assert.match(r.out, /scripts\/lib\/nuevo\.sh:3:\d+\s+bash4/);
+  assert.match(r.out, /no revisado: no encuentro shellcheck/);
+  // con lo propio limpio: la parte de shellcheck sigue «no revisada» (4), sin verde, y la línea de base no se lee vieja
+  stage(d, 'scripts/hooks/freno.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true   # tolera: el archivo puede no estar\n');
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
+  const clean = run(['check', '--staged', '--root', d], { cwd: d, bin: none });
+  assert.equal(clean.code, 4, clean.out);
+  assert.match(clean.out, /no revisado: no encuentro shellcheck/);
+  assert.match(clean.out, /bash 4 y la regla «tolera».*sin nada nuevo/);
+  assert.doesNotMatch(clean.out, /✅|más alta que lo que hay/);
+  // en la CI todo sigue como hoy: sin shellcheck es «no medido» (3)
+  stage(d, 'scripts/hooks/freno.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true\n');
+  assert.equal(run(['check', '--staged', '--ci', '--root', d], { cwd: d, bin: none }).code, 3);
+  // sobre el árbol entero, sin --staged: tampoco lee la línea de base de shellcheck como vieja
+  const tree = run(['check', '--root', d], { cwd: d, bin: none });
+  assert.equal(tree.code, 4, tree.out);
+  assert.doesNotMatch(tree.out, /más alta que lo que hay/);
 });
 
 test('@story-10.13 @ac-6 T7 Shell_RealTree_BaselineGreen — el árbol del repo contra su línea de base: verde, sin variables sin asignar, y cada regla con su motivo', (t) => {

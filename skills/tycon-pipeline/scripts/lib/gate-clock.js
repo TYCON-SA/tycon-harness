@@ -15,25 +15,65 @@ const path = require('path');
 // lanzó algo. Este módulo se carga en el hilo del análisis antes que el freno (`--require`, en `vigilar`): cuenta también
 // lo que el freno tomó de child_process al cargar. Se anota antes de lanzar, así que un programa colgado ya cuenta.
 // Cada función por su nombre: así la sigue el control de las ventanas ocultas (hidden-window), que no lee corchetes. El
-// envoltorio no lanza nada: le pasa a la función de node lo mismo que recibió.
-function anotarLanzamientos(marca) {
+// envoltorio no lanza nada: le pasa a la función de node lo mismo que recibió, y a lo que se espera, el tope de abajo.
+function anotarLanzamientos(marca, hasta = null) {
   const cp = require('child_process');
   if (cp.spawn.name === 'anotaElLanzamiento') return;
-  const anotando = (original) => {
-    const envuelta = function anotaElLanzamiento(...a) { Atomics.store(marca, 0, 1); return original.apply(this, a); };
+  const anotando = (original, espera = false) => {
+    const envuelta = function anotaElLanzamiento(...a) {
+      Atomics.store(marca, 0, 1);
+      const tope = espera ? conTope(a, hasta) : null;
+      if (!tope) return original.apply(this, a);
+      let r;
+      try { r = original.apply(this, tope.args); } catch (e) { if (tope.vencio(e)) quieto(); throw e; }
+      if (tope.vencio(r && r.error)) quieto();
+      return r;
+    };
     // `util.promisify(execFile)` usa la versión que trae la función (un símbolo): también se anota
     for (const s of Object.getOwnPropertySymbols(original)) envuelta[s] = typeof original[s] === 'function' ? anotando(original[s]) : original[s];
     return envuelta;
   };
   cp.spawn = anotando(cp.spawn);
-  cp.spawnSync = anotando(cp.spawnSync);
+  cp.spawnSync = anotando(cp.spawnSync, true);
   cp.exec = anotando(cp.exec);
-  cp.execSync = anotando(cp.execSync);
+  cp.execSync = anotando(cp.execSync, true);
   cp.execFile = anotando(cp.execFile);
-  cp.execFileSync = anotando(cp.execFileSync);
+  cp.execFileSync = anotando(cp.execFileSync, true);
   cp.fork = anotando(cp.fork);
 }
-if (!isMainThread && workerData && workerData.lanzo instanceof Int32Array) anotarLanzamientos(workerData.lanzo);
+if (!isMainThread && workerData && workerData.lanzo instanceof Int32Array) anotarLanzamientos(workerData.lanzo, workerData.hasta);
+
+// Lo que el análisis lanza y espera (spawnSync, execSync, execFileSync) termina a más tardar TOPE_TRAS_EL_RELOJ_MS
+// después de que vence el reloj: si no, el hilo queda esperando al programa y, en Windows, `process.exit` lo espera a él.
+// El tope vence después del reloj, que ya decidió; cortado por el tope, el hilo se queda quieto hasta que lo paran, y lo
+// que vale es la decisión del reloj. Vence también después del corte de lo lanzado (cortarLoLanzado: en Windows, PowerShell
+// hasta CORTE_WINDOWS_MS; en Mac y Linux, la memoria libre y las pasadas con `ps`), que corta el árbol entero: node corta
+// sólo al programa que lanzó
+const CORTE_WINDOWS_MS = 5000;
+const TOPE_TRAS_EL_RELOJ_MS = 6000;
+/**
+ * Los argumentos con el tope puesto, y cómo saber si lo que volvió es ese tope vencido. `null` sin hora límite, o si la
+ * llamada ya trae un plazo propio más corto.
+ */
+function conTope(args, hasta, ahora = Date.now()) {
+  if (!Number.isFinite(hasta)) return null;
+  const ms = Math.max(1, hasta + TOPE_TRAS_EL_RELOJ_MS - ahora);
+  const a = args.slice();
+  // `spawnSync(cmd, args, undefined)`: las opciones van en el lugar del undefined, no después
+  while (a.length > 1 && a[a.length - 1] === undefined) a.pop();
+  const ultimo = a.length - 1;
+  const conOpciones = ultimo >= 1 && a[ultimo] !== null && typeof a[ultimo] === 'object' && !Array.isArray(a[ultimo]);
+  const opciones = conOpciones ? a[ultimo] : {};
+  if (Number.isFinite(opciones.timeout) && opciones.timeout > 0 && opciones.timeout <= ms) return null;
+  const puestas = { ...opciones, timeout: ms, killSignal: 'SIGKILL' };
+  if (conOpciones) a[ultimo] = puestas; else a.push(puestas);
+  return { args: a, ms, vencio: (e) => Boolean(e && e.code === 'ETIMEDOUT') };
+}
+// el hilo cortado por el tope no sigue: espera de a ratos, para que pararlo (Worker.terminate) entre entre uno y otro
+function quieto() {
+  const celda = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) Atomics.wait(celda, 0, 0, 50);
+}
 
 const SEGUNDOS_POR_DEFECTO = 20;
 // El freno de escrituras mira el carril y las historias en cada comando: con la máquina cargada o lenta (poca memoria
@@ -164,7 +204,7 @@ function cortarLoLanzado(lanzo = null) {
     if (process.platform === 'win32') {
       if (lanzo && Atomics.load(lanzo, 0) === 0) return;
       const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
-      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 5000, windowsHide: true, stdio: 'ignore' });
+      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: CORTE_WINDOWS_MS, windowsHide: true, stdio: 'ignore' });
       return;
     }
     const hasta = Date.now() + CORTE_TOPE_MS;
@@ -289,7 +329,7 @@ function vigilar({
     const caer = (e) => { if (!visto) { visto = true; alCaer(e); } };
     const recibido = new Int32Array(new SharedArrayBuffer(4));
     let hilo;
-    const datos = { modo, recibido, lanzo, ...(entrada === null ? {} : { entrada }), ...extra };
+    const datos = { modo, recibido, lanzo, hasta: inicio + segundos * 1000, ...(entrada === null ? {} : { entrada }), ...extra };
     try {
       hilo = new Worker(destino, { workerData: datos, execArgv: [...process.execArgv, '--require', __filename] });
     } catch {
@@ -368,4 +408,4 @@ function comoHijo({ archivo, nombre = 'on-bash-write-gate', que = 'el freno de e
   return frenar(`se cayó (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`);
 }
 
-module.exports = { comoHijo, MARCA_DE_HIJO, vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };
+module.exports = { comoHijo, MARCA_DE_HIJO, vigilar, conTope, TOPE_TRAS_EL_RELOJ_MS, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };

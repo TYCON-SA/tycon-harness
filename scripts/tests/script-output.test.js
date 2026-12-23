@@ -14,6 +14,14 @@
 // EL ROJO. T1 por un caño real: en una Mac da rojo sin el arreglo; en Linux el caño no corta y pasa igual. T2 (el caño
 // cerrado) y la regla de texto (T3) dan rojo en cualquier sistema.
 //
+// Mira todos los guiones de Node del repo: el camino corto la elige al tocar cualquiera (T7 mira que alcance).
+// lane-covers: *.js lane-covers: */*.js lane-covers: */*/*.js lane-covers: */*/*/*.js lane-covers: */*/*/*/*.js
+// lane-covers: */*/*/*/*/*.js lane-covers: */*/*/*/*/*/*.js lane-covers: */*/*/*/*/*/*/*.js lane-covers: *.cjs
+// lane-covers: */*.cjs lane-covers: */*/*.cjs lane-covers: */*/*/*.cjs lane-covers: */*/*/*/*.cjs
+// lane-covers: */*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*/*.cjs lane-covers: *.mjs
+// lane-covers: */*.mjs lane-covers: */*/*.mjs lane-covers: */*/*/*.mjs lane-covers: */*/*/*/*.mjs
+// lane-covers: */*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*/*.mjs
+//
 // Correr: node --test scripts/tests/script-output.test.js
 
 const test = require('node:test');
@@ -239,4 +247,16 @@ test('T5 LasListasDeAfuera_NombranArchivosQueExisten @T-993 — cada archivo que
 test('T6 PuenteDeLaSkill_CargaLaPiezaDelArbol @T-993 — en el árbol, el puente de la skill es la misma pieza', () => {
   const puente = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'script-output.js'));
   assert.strictEqual(puente.salidaEntera, require(MODULO).salidaEntera);
+});
+
+// T7 SalidaEntera_LaneCoversAlcanza
+// 🔴 Falla con: un guion más hondo que los renglones «lane-covers:» de arriba: tocarlo no elegiría esta suite antes de
+// empujar, y su rojo se vería recién en la CI.
+test('T7 SalidaEntera_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada guion que mira', () => {
+  const { laneCovers } = require(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'));
+  const cubre = laneCovers(fs.readFileSync(__filename, 'utf8'));
+  const recorre = [...guiones(['*.js', '*.mjs', '*.cjs']), ...AFUERA];
+  assert.ok(recorre.length > 500, `muy pocos archivos (${recorre.length}): la lista no es la del repo`);
+  const sinCubrir = recorre.filter((f) => !cubre.some((re) => re.test(f)));
+  assert.deepStrictEqual(sinCubrir, [], `sumá un renglón «lane-covers:» para: ${sinCubrir.join(', ')}`);
 });

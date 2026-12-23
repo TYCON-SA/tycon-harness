@@ -3503,6 +3503,62 @@
           }
         }
       ]
+    },
+    {
+      "hook": "background-question-guard.js, un borrado de una sesión de fondo con la carpeta del bash de Git",
+      "__doc": "En la consola, el guardián de fondo decide por la forma del borrado y no por la carpeta: un `rm` con una ruta armada con `$(…)` pide permiso, y en una sesión de fondo nadie lo contesta. El par: el mismo borrado con la carpeta escrita, que no pregunta. Los dos llevan la carpeta como la escribe el bash de Git: con ella el guardián tiene que leer el comando igual.",
+      "script": "${TCG}/scripts/hooks/background-question-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "env": {
+        "CLAUDE_JOB_DIR": "${SANDBOX_HOME}/jobs/bench"
+      },
+      "cases": [
+        {
+          "id": "guardian-de-fondo-frena-ruta-armada-msys",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "bench-bq-msys1",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_MSYS}\" && rm -rf $(pwd)/sub"
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "permissionDecision"
+            ]
+          }
+        },
+        {
+          "id": "guardian-de-fondo-deja-ruta-escrita-msys",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "bench-bq-msys2",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "rm -rf \"${FIXTURE_MSYS}/sub\""
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": [
+              "permissionDecision"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

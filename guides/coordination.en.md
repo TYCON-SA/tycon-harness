@@ -1118,11 +1118,13 @@ lane does not name is still judged by the run. The four pieces read the same rul
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
   quick fix is approved in the target tab's window.
 
-**Going past the limit does not go through you.** Asking for more than 8 files (by default; each organization sets it) is
-the `adhoc-lane:sobre-cupo` signature,
+**Going past the limit almost never goes through you.** Asking for more than 8 files (by default; each organization sets
+it) is the `adhoc-lane:sobre-cupo` signature,
 and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current
-coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» and the
-delegation do not count. Only the implementation files the fix changed count: what came in from `main`, tests, guides
+coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
+count. You sign it by delegation only if the profile names it in `approvals.delegated_signing` and the list is in the
+harness repos that `team-repos.json` names, with nothing high-risk: it is recorded and shows in the report. In a product,
+always the owner. Only the implementation files the fix changed count: what came in from `main`, tests, guides
 and probes do not add up. Past the quota, the fix stops on edit and does not save, and the message recommends a story. Limit:
 it measures the branch being worked on and what is already on disk. Work built on another branch and pushed by its name, or
 created in the same command that pushes, does not add up. That does not let it into `main`, because the pull request still has
@@ -1636,6 +1638,13 @@ shows it among what could not be read. What is broken (no connection, a lock in 
 write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
 site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
 
+**A machine that already read the site's board does not switch to its own on its own.** If the site answers that it has
+no board, no disk or no machine center, it may be an empty or unmounted disk: it answers the same as a site not yet
+migrated. Each change stays in the machine's queue, `board.js` says so, and it goes out when the site has its board
+again. The site says "no board" only when its board folder is clean: if a trace is left (the counter, the history, the
+migration mark or a temporary file), it says it lost the board, and names the temporary files it could not recover on
+its own.
+
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
 and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
@@ -1870,7 +1879,7 @@ product's. Each one, with its why.
 | One task per session | aviso | The coordinator's notice on each turn, once per session: the one whose last note says it waits for its pull request (the CI, the queue, the landing or the queuing; not a turn, a pass, the reviewers, a signature or a decision) «dejó su ficha en un pedido», and the one that later noted another T-n number, «anotó T-n». The one that handed off its pull request (`pr-keeper.js hand-off`, with the keeper alive): «cerrala ya». Those are not offered light work, and the nobody-idle brake does not count them. It reads the `marker.js doing` log of the last day, the current note and the keeper's handoffs; it does not brake. The handoff is not recorded if nobody would watch the pull request (no live keeper, another repo or a draft). |
 | Sessions write to the coordinator only in four cases | nadie | `coordination.js open` puts it in the task of every session it opens; no control looks at the messages. |
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
-| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
+| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status, `todo.md`, the baselines and the growth census do not count. It also adds what is outside (T-2097): the other machine's sessions, which reach the site with its office snapshot and come back through the signed board request («Kiko (máquina B)»), and the pushed `wt/*` branches not yet in main with a commit in the last 7 days («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` says it before the list is signed; with the site down it says «no pude mirar la otra máquina» and goes on. It neither stops nor orders: the coordinator decides the order (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |

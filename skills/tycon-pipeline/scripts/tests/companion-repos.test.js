@@ -22,7 +22,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync, execFileSync } = require('child_process');
+const { spawnSync, execFile, execFileSync } = require('child_process');
+const { promisify } = require('util');
 
 const SCRIPTS = path.join(__dirname, '..');
 const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
@@ -32,6 +33,7 @@ const { SKIP_PUBLIC } = require('./lib/public-copy.js');
 const CON_PAQUETE = SKIP_PUBLIC ? { skip: `${SKIP_PUBLIC}: este caso espera un revisor del paquete del stack — NO MEDIDO acá` } : {};
 const MARKER = path.join(SCRIPTS, 'marker.js');
 const TEST_GATE = path.join(SCRIPTS, 'test-gate.sh');
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 
 // Variables del entorno de quien corre la suite que cambian un veredicto o el lugar del estado: fuera, siempre.
 const DEL_ENTORNO = ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS',
@@ -59,8 +61,11 @@ function repoGit(dir, archivos) {
   fs.mkdirSync(dir, { recursive: true });
   for (const [rel, texto] of Object.entries(archivos)) escribir(dir, rel, texto);
   git(dir, 'init', '-q', '-b', 'main');
-  // con rutas largas también en Windows (el laboratorio de la fila 215 trae una de más de 260 caracteres)
-  git(dir, '-c', 'core.longpaths=true', 'add', '-A');
+  // con rutas largas también en Windows (el laboratorio de la fila 215 trae una de más de 260 caracteres). Queda en la
+  // configuración del repo, como en un repo real con rutas largas: con la opción sólo al agregar, el `git status` de
+  // después no encuentra el archivo largo y el repo cuenta como cambiado
+  git(dir, 'config', 'core.longpaths', 'true');
+  git(dir, 'add', '-A');
   git(dir, '-c', 'user.email=lab@lab', '-c', 'user.name=lab', 'commit', '-q', '-m', 'base');
   return dir;
 }
@@ -333,6 +338,120 @@ test('smart-reloop: un arreglo en el hermano después de la foto entra al delta'
   assert.ok(cableado && /X\.tsx/.test(cableado.reason), JSON.stringify(out.rerun_reasons));
 });
 
+/**
+ * La vuelta 2 de una corrida en `A` (o en el repo de la historia, con `mismoRepo`) con la historia en `B`: después de la
+ * foto se editan la historia y, si viene, `editado` (`<repo>/<ruta>`). `declara`: qué repo declara al otro como hermano.
+ * `porGancho: false`: la edición sólo la ve git. `copia`: la edición cae en otro worktree de `B`, en otra rama.
+ */
+async function vueltaConLaHistoriaAparte({ editado = null, declara = null, porGancho = true, copia = false, mismoRepo = false }) {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermano-vuelta-')));
+  const codigo = { 'src/x.cs': 'class X {}\n', 'tests/x.test.js': 'test("x", () => {});\n' };
+  const yaml = (quien, otro) => (declara === quien ? { '.tycon/advisors.yaml': `evidence:\n  companion_repos:\n    - ${otro}\n` } : {});
+  const lab = {
+    A: repoGit(path.join(raiz, 'A'), { ...codigo, ...yaml('A', 'B') }),
+    B: repoGit(path.join(raiz, 'B'), { ...codigo, 'specs/s.md': STORY({ modificar: ['src/x.cs'] }), ...yaml('B', 'A') }),
+  };
+  if (copia) { lab.copia = path.join(raiz, 'B--otra'); git(lab.B, 'worktree', 'add', '-q', '-b', 'otra-rama', lab.copia); }
+  const corrida = mismoRepo ? lab.B : lab.A;
+  const story = path.join(lab.B, 'specs', 's.md');
+  const deAntes = path.join(corrida, 'src', 'x.cs');
+  const ahora = new Date().toISOString();
+  fs.appendFileSync(deAntes, '// lo que vio la vuelta 1\n');
+  const hace = (Date.now() - 600000) / 1000;
+  fs.utimesSync(deAntes, hace, hace);
+  fs.appendFileSync(story, 'un texto nuevo\n');
+  const cambiados = [story];
+  let abs = null;
+  if (editado) {
+    const [repo, ...rel] = editado.split('/');
+    abs = path.join(copia ? lab.copia : lab[repo], ...rel);
+    fs.appendFileSync(abs, '// el arreglo\n');
+    if (porGancho) cambiados.push(abs);
+  }
+  const home = casa(); const sid = 'vuelta-aparte';
+  const dir = path.join(home, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(dir, { recursive: true });
+  // la foto ya conoce los archivos: lo que los trae al delta es la edición de después, no el nombre nuevo
+  fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({
+    storyId: '9.26', storyPath: story, repoPath: corrida, sessionId: sid,
+    filesTouched: [deAntes, ...cambiados], fileEvents: cambiados.map((p) => ({ path: p, ts: ahora })),
+    iterations: { 1: { ts: new Date(Date.now() - 60000).toISOString(), filesSnapshot: [deAntes, ...cambiados] } },
+  }));
+  // sin esperar bloqueado (y tira si sale distinto de 0): los casos corren de a varios
+  const r = await promisify(execFile)(process.execPath, [PIPELINE, 'smart-reloop', '--iter', '2', '--repo', corrida, '--story', story, '--files', 'src/x.cs'],
+    { encoding: 'utf8', env: entorno(home, sid), cwd: corrida });
+  const out = JSON.parse(r.stdout);
+  return { out, abs, cerroSola: out.no_code_delta === true };
+}
+
+// 🔴 Falla con: un delta que sólo mira el repo de la corrida, la carpeta de la historia y los hermanos declarados. El
+//    código arreglado en el repo de la historia queda afuera, y la vuelta se cierra sola sin que nadie lo revise.
+test('smart-reloop: la historia en otro repo que la corrida (T-2090)', { concurrency: 4 }, async (t) => {
+  const casos = [];
+  for (const [caso, opciones] of [
+    ['el repo de la historia, sin hermanos declarados', { editado: 'B/src/x.cs' }],
+    ['el repo de la historia, si la edición sólo la ve git', { editado: 'B/src/x.cs', porGancho: false }],
+    ['otra copia del repo de la historia', { editado: 'B/src/x.cs', copia: true }],
+    ['el repo de la historia, que declara al del código', { editado: 'B/src/x.cs', declara: 'B' }],
+    ['el repo de la historia, declarado por el del código', { editado: 'B/src/x.cs', declara: 'A' }],
+    ['el repo de la corrida', { editado: 'A/src/x.cs' }],
+    ['un solo repo: el de la corrida y la historia', { editado: 'B/src/x.cs', mismoRepo: true }],
+  ]) {
+    casos.push(t.test(`un arreglo en ${caso} pide revisión`, async () => {
+      const { out, abs, cerroSola } = await vueltaConLaHistoriaAparte(opciones);
+      assert.equal(cerroSola, false, `la vuelta se cerró sola con código sin revisar — delta: ${JSON.stringify(out.delta_files)}`);
+      assert.ok(out.rerun.length > 0, 'vuelve algún revisor');
+      assert.equal(out.delta_files.filter((f) => fs.realpathSync(f) === abs).length, 1, `el arreglo está una sola vez en el delta: ${JSON.stringify(out.delta_files)}`);
+    }));
+  }
+  for (const [caso, opciones] of [
+    ['la historia', {}],
+    ['una prueba del repo de la historia', { editado: 'B/tests/x.test.js' }],
+    ['la historia, en el repo de la corrida', { mismoRepo: true }],
+    ['una prueba, con todo en un solo repo', { editado: 'B/tests/x.test.js', mismoRepo: true }],
+  ]) {
+    casos.push(t.test(`si sólo cambió ${caso}, la vuelta se cierra sola`, async () => {
+      const { out, cerroSola } = await vueltaConLaHistoriaAparte(opciones);
+      assert.equal(cerroSola, true, `no se cerró — delta: ${JSON.stringify(out.delta_files)}, vuelven: ${out.rerun.join(', ')}`);
+    }));
+  }
+  await Promise.all(casos);
+});
+
+test('runRepos: el repo de la corrida, el de la historia y los hermanos de los dos, cada uno una vez (T-2090)', () => {
+  const { runRepos } = require(path.join(SCRIPTS, 'lib', 'companion-repos.js'));
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermano-lista-')));
+  const declara = (...otros) => ({ '.tycon/advisors.yaml': `evidence:\n  companion_repos:\n${otros.map((o) => `    - ${o}\n`).join('')}` });
+  const c = repoGit(path.join(raiz, 'C'), { x: 'x\n' });
+  const a = repoGit(path.join(raiz, 'A'), { x: 'x\n', 'sub/x': 'x\n', 'specs/s.md': STORY({}), ...declara('B', 'C') });
+  const b = repoGit(path.join(raiz, 'B'), { 'specs/s.md': STORY({}), ...declara('A', 'C', 'NoExiste') });
+  const aparte = path.join(b, 'specs', 's.md');
+  const propia = path.join(a, 'specs', 's.md');
+  for (const opts of [{}, { asDeclared: true }]) {
+    const faltan = [];
+    assert.deepEqual(runRepos(a, aparte, { ...opts, onMissing: (m) => faltan.push(m) }), [a, b, c], JSON.stringify(opts));
+    assert.deepEqual(faltan, ['NoExiste'], 'el declarado que no está se dice');
+    assert.deepEqual(runRepos(a, propia, opts), [a, b, c], 'con la historia en el repo de la corrida, ese repo va una vez');
+    assert.deepEqual(runRepos(c, null, opts), [c], 'sin historia ni hermanos, sólo el de la corrida');
+  }
+  // `--repo` en una subcarpeta: la historia vive en el mismo repo de git, así que no se suma la raíz entera
+  assert.deepEqual(runRepos(path.join(a, 'sub'), propia), [path.join(a, 'sub'), b, c]);
+  // y con la historia aparte, los hermanos que declara la raíz de ese repo también cuentan
+  const d = repoGit(path.join(raiz, 'D'), { 'specs/s.md': STORY({}) });
+  for (const opts of [{}, { asDeclared: true }]) {
+    assert.deepEqual(runRepos(path.join(a, 'sub'), path.join(d, 'specs', 's.md'), opts), [path.join(a, 'sub'), d, b, c], JSON.stringify(opts));
+  }
+  // una ruta relativa se lee desde el repo de la corrida, no desde la carpeta donde corre el proceso
+  for (const opts of [{}, { asDeclared: true }]) {
+    assert.deepEqual(runRepos(d, 'specs/s.md', opts), [d], JSON.stringify(opts));
+    assert.deepEqual(runRepos(d, path.join('..', 'A', 'specs', 's.md'), opts), [d, a, b, c], JSON.stringify(opts));
+  }
+  // la corrida en un worktree y la historia en el clon compartido del mismo repo: ese clon no se mira entero
+  const copia = path.join(raiz, 'D--copia');
+  git(d, 'worktree', 'add', '-q', '-b', 'la-copia', copia);
+  assert.deepEqual(runRepos(copia, path.join(d, 'specs', 's.md')), [copia]);
+});
+
 // ── Pase adversarial ──────────────────────────────────────────────────────────────────────────
 
 const LANZADO = '2026-09-18T01:00:00.000Z';
@@ -449,14 +568,15 @@ test('F209 companionTargets_SolucionEnUnaSubcarpeta_ElAlcanceEsEsaCarpeta: el ú
   assert.equal(porNombre.Raiz.scope, '');
 });
 
-test('test-gate: si no se pudo averiguar qué hermanos toca la story, no sale verde', (t) => {
-  if (process.getuid && process.getuid() === 0) { t.skip('como root la story sin permiso igual se lee'); return; }
+// La story tiene que seguir siendo un archivo (la puerta mira `-f`): se le niega la lectura con los permisos, y donde no
+// frenan (root, o el administrador de Windows con el privilegio de respaldo) la prueba se saltea con ese motivo.
+test('test-gate: si no se pudo averiguar qué hermanos toca la story, no sale verde', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const lab = laboratorioDePruebas({ backConSuite: true });
   const home = casa();
   const archivoMarker = markerFalso(home, 't17', lab.back, lab.story);
-  fs.chmodSync(lab.story, 0o000);
+  NA.sinLecturaPorPermiso(lab.story);
   let r;
-  try { r = testGate(lab, home, 't17'); } finally { fs.chmodSync(lab.story, 0o644); }
+  try { r = testGate(lab, home, 't17'); } finally { NA.devolver(lab.story, 0o644); }
   assert.equal(r.status, 4, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, /no pude averiguar los repos hermanos/);
   const m = JSON.parse(fs.readFileSync(archivoMarker, 'utf8'));
@@ -525,8 +645,9 @@ test('test-gate: con dos hermanos corren los dos aunque la suite del primero lea
     story: STORY({ crear: ['Front/app/src/x.js', 'Front2/app/src/y.js'], modificar: ['src/A.cs'] }),
   });
   // La suite de Front lee la entrada estándar antes de correr: con la lista de hermanos en esa entrada, se la tragaba.
+  // La lee un node y no `cat`, y los dos van con `&&`: npm corre el guion con sh en Mac y Linux, y con cmd en Windows.
   fs.writeFileSync(path.join(lab.front, 'app', 'package.json'),
-    JSON.stringify({ name: 'p', version: '1.0.0', scripts: { test: 'cat > /dev/null; node --test' } }) + '\n');
+    JSON.stringify({ name: 'p', version: '1.0.0', scripts: { test: 'node -e "process.stdin.resume()" && node --test' } }) + '\n');
   const front2 = repoGit(path.join(lab.raiz, 'Front2'), { 'app/package.json': PKG_NODE_TEST, 'app/tests/y.test.js': PRUEBA_VERDE });
   escribir(front2, 'app/src/y.js', 'module.exports = 2;\n');
   fs.writeFileSync(path.join(lab.back, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - Front\n    - Front2\n');
@@ -701,8 +822,9 @@ test('T17 8.55-TestGate_RepoConStoryDeOtroRepo_SinAcotar @story-8.55 @ac-5 — u
 test('T18 8.55-TestGate_Salida7DeOtroCorredor_EsRojo @story-8.55 @ac-5 @ac-7 — un 7 sin la constancia de «sin acotar» es un rojo', () => {
   // 🔴 mutación: cualquier salida 7 (jest, vitest, npm test, dotnet o una suite) pasa a «sin-acotar» y no frena nada.
   const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'siete-rojo-')));
+  // las pruebas en verde y después un 7; con `&&` y un node, el guion de npm se lee igual en sh y en cmd (Windows)
   const repo = repoGit(path.join(raiz, 'R'), {
-    'package.json': JSON.stringify({ name: 'r', version: '1.0.0', scripts: { test: 'node --test; exit 7' } }) + '\n',
+    'package.json': JSON.stringify({ name: 'r', version: '1.0.0', scripts: { test: 'node --test && node -e "process.exit(7)"' } }) + '\n',
     'test/a.test.js': PRUEBA_VERDE,
   });
   const home = casa();
@@ -806,7 +928,8 @@ test('T26 8.55-GitQueNoContesta_SeDice @story-8.55 @ac-2 @ac-3 — cuando git no
   fs.mkdirSync(suelta);
   fs.writeFileSync(path.join(suelta, 's.md'), STORY({}));
   const code = repoGit(path.join(raiz, 'Code'), CON_SUITES);
-  const g = spawnSync('/bin/bash', [TEST_GATE, code, path.join(suelta, 's.md')], { encoding: 'utf8', env: entorno(casa(), 't855i'), cwd: code });
+  // en Mac, el bash del sistema (3.2); en Windows node no encuentra `/bin/bash`: el bash del PATH
+  const g = spawnSync(process.platform === 'win32' ? 'bash' : '/bin/bash', [TEST_GATE, code, path.join(suelta, 's.md')], { encoding: 'utf8', env: entorno(casa(), 't855i'), cwd: code });
   assert.match(g.stderr, /no pude averiguar el repo git de [^\n]*suelta/, g.stderr);
   assert.doesNotMatch(g.stdout + g.stderr, /\[test-gate\] la story vive en otro repo: corren sólo/);
 });

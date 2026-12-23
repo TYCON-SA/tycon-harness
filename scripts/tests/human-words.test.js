@@ -15,6 +15,28 @@
  * Los nombres que lee la máquina (claves, rutas, ids, archivos) siguen diciendo «corrida»: T5 lo cuida. T4 y T6 leen
  * las cadenas de los programas sin sus comentarios, que quedan como están.
  */
+// Recorre los programas y los guiones de scripts/ y del mod: el camino corto la elige al tocar cualquiera (una prueba de
+// abajo mira que alcance). Las dos guías que lee T7 no van: el camino corto no elige por un .md, y las mide la CI.
+// lane-covers: scripts/*.sh lane-covers: scripts/*.ps1 lane-covers: scripts/*/*.js lane-covers: scripts/*/*/*.js
+// lane-covers: scripts/*/*/*/*.js lane-covers: scripts/*/*/*/*/*.js lane-covers: scripts/*/*/*/*/*/*.js
+// lane-covers: scripts/*/*/*/*/*/*/*.js lane-covers: scripts/*/*.cjs lane-covers: scripts/*/*/*.cjs
+// lane-covers: scripts/*/*/*/*.cjs lane-covers: scripts/*/*/*/*/*.cjs lane-covers: scripts/*/*/*/*/*/*.cjs
+// lane-covers: scripts/*/*/*/*/*/*/*.cjs lane-covers: scripts/*/*.mjs lane-covers: scripts/*/*/*.mjs
+// lane-covers: scripts/*/*/*/*.mjs lane-covers: scripts/*/*/*/*/*.mjs lane-covers: scripts/*/*/*/*/*/*.mjs
+// lane-covers: scripts/*/*/*/*/*/*/*.mjs lane-covers: scripts/*/*.tsx lane-covers: scripts/*/*/*.tsx
+// lane-covers: scripts/*/*/*/*.tsx lane-covers: scripts/*/*/*/*/*.tsx lane-covers: scripts/*/*/*/*/*/*.tsx
+// lane-covers: scripts/*/*/*/*/*/*/*.tsx lane-covers: scripts/*/*.sh lane-covers: scripts/*/*/*.sh
+// lane-covers: scripts/*/*/*/*.sh lane-covers: scripts/*/*/*/*/*.sh lane-covers: scripts/*/*/*/*/*/*.sh
+// lane-covers: scripts/*/*/*/*/*/*/*.sh lane-covers: scripts/*/*.ps1 lane-covers: scripts/*/*/*.ps1
+// lane-covers: scripts/*/*/*/*.ps1 lane-covers: scripts/*/*/*/*/*.ps1 lane-covers: scripts/*/*/*/*/*/*.ps1
+// lane-covers: scripts/*/*/*/*/*/*/*.ps1
+// lane-covers: mods/harness-mods/hooks/*.js lane-covers: mods/harness-mods/hooks/*/*.js
+// lane-covers: mods/harness-mods/hooks/*/*/*.js lane-covers: mods/harness-mods/hooks/*.cjs
+// lane-covers: mods/harness-mods/hooks/*/*.cjs lane-covers: mods/harness-mods/hooks/*/*/*.cjs
+// lane-covers: mods/harness-mods/hooks/*.mjs lane-covers: mods/harness-mods/hooks/*/*.mjs
+// lane-covers: mods/harness-mods/hooks/*/*/*.mjs lane-covers: mods/harness-mods/hooks/*.tsx
+// lane-covers: mods/harness-mods/hooks/*/*.tsx lane-covers: mods/harness-mods/hooks/*/*/*.tsx
+// lane-covers: scripts/nightly/dashboard/sources.json
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -306,6 +328,13 @@ test('T51 2.79-HumanWords_UnaPalabraPorConcepto @story-2.79 @ac-41', () => {
   assert.deepStrictEqual(malas, [], 'una palabra por concepto (decisión 5)');
 });
 
+// Todo el código del sitio, también el del navegador, y las frases que arma la vista de ejecuciones
+function archivosConPlurales() {
+  const delSitio = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? delSitio(`${dir}/${e.name}`) : e.name.endsWith('.js') ? [`${dir}/${e.name}`] : []));
+  return [...delSitio('scripts/site'), 'scripts/nightly/dashboard/runs.js', 'scripts/metrics/run-change.js'];
+}
+
 // 2.79-Textos_SinPluralesAMedias
 // 🔴 Falla con: «1 paso(s)», «2 repo(s)» o «conversación(es)» en un texto del sitio, de la vista de ejecuciones o de
 //    sus registros, o el sello que dice «1 no se pudieron leer».
@@ -318,9 +347,7 @@ test('T82 2.79-Textos_SinPluralesAMedias @story-2.79 @ac-75 — ningún texto ll
     for (const idioma of ['es', 'en']) if (typeof v[idioma] === 'string' && MEDIAS.test(v[idioma])) malas.push(`${k} [${idioma}]: ${v[idioma].slice(0, 80)}`);
   }
   // los registros del sitio (todo su código, también el del navegador) y las frases que arma la vista de ejecuciones
-  const delSitio = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory()
-    ? delSitio(`${dir}/${e.name}`) : e.name.endsWith('.js') ? [`${dir}/${e.name}`] : []));
-  const archivos = [...delSitio('scripts/site'), 'scripts/nightly/dashboard/runs.js', 'scripts/metrics/run-change.js'];
+  const archivos = archivosConPlurales();
   assert.ok(archivos.includes('scripts/site/tabs/findings.js') && archivos.length > 10, `control: el recorrido del sitio encontró ${archivos.length} archivos`);
   for (const rel of archivos) {
     for (const s of cadenas(leer(rel))) if (MEDIAS.test(s)) malas.push(`${rel}: ${s.slice(0, 80)}`);
@@ -341,4 +368,16 @@ test('T82 2.79-Textos_SinPluralesAMedias @story-2.79 @ac-75 — ningún texto ll
   } finally { fs.rmSync(vacia, { recursive: true, force: true }); }
   // con {n} = 1, la vista elige el singular, como ya hace su navegador
   assert.strictEqual(TEXTS.t('es', 'corridas.v.pasosSinMarca1', { n: 1 }), '1 paso sin marca');
+});
+
+test('HumanWords_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada archivo que recorre', () => {
+  const { laneCovers } = require(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'));
+  const propio = fs.readFileSync(__filename, 'utf8');
+  const cubre = laneCovers(propio);
+  const sueltos = [...propio.matchAll(/leer\('([^']+)'\)/g)].map((m) => m[1]).filter((f) => !f.endsWith('.md'));
+  assert.ok(sueltos.includes('scripts/nightly/dashboard/sources.json'), 'control: los archivos que se leen por su nombre se encuentran');
+  const recorre = [...new Set([...programas(), ...guiones(), ...programasDePagina(), ...archivosConPlurales(), ...sueltos])];
+  assert.ok(recorre.length > 300, `muy pocos archivos (${recorre.length}): la lista no es la del repo`);
+  const sinCubrir = recorre.filter((f) => !cubre.some((re) => re.test(f)));
+  assert.deepStrictEqual(sinCubrir, [], `sumá un renglón «lane-covers:» para: ${sinCubrir.join(', ')}`);
 });

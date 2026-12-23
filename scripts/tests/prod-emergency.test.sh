@@ -14,7 +14,8 @@
 #   T2 — `--help` con la ruta absoluta pasa el freno, y la puerta lista las formas y la emergencia sin tocar nada
 #   T3 — el nombre pelado con `--help` se frena, y el mensaje da la forma canónica con todas las opciones
 #   T4 — `az sql db list` sobre producción se frena y dice qué consulta usar por la puerta, y cómo abrir el firewall
-#   T5 — la consulta por la puerta, rechazada por el firewall: la puerta da el comando para abrirlo
+#   T5 — la consulta por la puerta, con el firewall cerrado: el mismo click abre la regla de la sesión y la consulta corre
+#   T5r — si igual la rechaza el firewall (la regla todavía no llegó), la puerta da el comando para abrirlo
 #   T6 — el comando que dio la puerta pasa el freno y abre la regla de esta máquina, con cuadro
 #   T7 — la misma consulta, ahora conecta; el cambio (alter database) pasa el freno y corre, con su cuadro
 #   T8 — nada escribe sin el cuadro: con el cuadro rechazado, el cambio no llega al cliente de base
@@ -64,7 +65,8 @@ cat > "$RAIZ/opt/tycon/bin/sqlcmd" <<SH
 [ -n "\${SQLCMDPASSWORD:-}" ] || { echo "liner: function not supported in this terminal"; exit 1; }
 # el servidor propio (no Azure) contesta con el mismo texto de rechazo: la puerta no tiene que mandarlo al firewall
 case "\$*" in *"$PROPIO"*) echo "Client with IP address '$IP_PUB' is not allowed to access the server."; exit 1 ;; esac
-if [ ! -s "$TMP/az-reglas" ]; then
+# con regla-sin-llegar, rechaza aunque la regla ya esté: la regla todavía no llegó al servidor
+if [ ! -s "$TMP/az-reglas" ] || [ -f "$TMP/regla-sin-llegar" ]; then
   echo "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Cannot open server '$CORTO' requested by the login. Client with IP address '$IP_PUB' is not allowed to access the server.  To enable access, use the Azure Management Portal or run sp_set_firewall_rule on the master database to create a firewall rule for this IP address or address range.  It may take up to five minutes for this change to take effect."
   exit 1
 fi
@@ -164,11 +166,21 @@ if [ "$rc" = 2 ] && [ -n "$LEER" ] && grep -q -- "$RUTA --open-firewall $PROD" "
   ok "T4 Emergencia_LecturaAzure_FrenaYDaLaConsultaPorLaPuerta"
 else no "T4 · rc=$rc · $(head -c 600 "$TMP/freno.err")"; fi
 
-# ── T5 · la consulta que dio el freno: el firewall la rechaza, y la puerta dice qué hacer ────────────────────────
+# ── T5 · la consulta que dio el freno, con el firewall cerrado: el mismo click abre la regla y la consulta corre ──
 # T5 a T8 corren la puerta, uno detrás del otro: en Windows no se miden
-if gate_case "T5, T5b, T6, T7 y T8"; then
+if gate_case "T5, T5r, T5b, T6, T7 y T8"; then
 : > "$TMP/cuadro.log"
 r="$(correr "$LEER")"
+if [ "$r" = "puerta:0" ] && grep -q " $IP_PUB$" "$TMP/az-reglas" && grep -q "sys.database_files" "$TMP/sentencias.log" \
+   && grep -q "$SES_A" "$CASA/.claude/.tycon-pipeline/production-firewall.json"; then
+  ok "T5 Emergencia_FirewallCerrado_ElMismoClickAbreLaReglaYCorre"
+else no "T5 · $r · reglas=$(cat "$TMP/az-reglas") · sentencias=$(cat "$TMP/sentencias.log" 2>/dev/null) · $(tail -c 600 "$TMP/out")"; fi
+eval "puerta --close-firewall $PROD" >/dev/null; : > "$TMP/sentencias.log"
+
+# ── T5r · si igual la rechaza el firewall (la regla todavía no llegó), la puerta dice qué hacer ───────────────────
+: > "$TMP/cuadro.log"; : > "$TMP/regla-sin-llegar"
+r="$(correr "$LEER")"
+rm -f "$TMP/regla-sin-llegar"
 # Desde una sesión, abrir el firewall lo corre la sesión y el dueño lo aprueba con su click en la sesión (fila 286). Si
 # el modo automático del asistente no la deja (fila 248), el mensaje trae además el comando para la terminal de la
 # persona, a nombre de la sesión que lo pidió.
@@ -176,8 +188,10 @@ ABRIR="$(comando_en "$TMP/out" "--open-firewall [^ ]+ --session [^ ]+")"
 SESION_ABRE="$(grep -xE "     $RUTA --open-firewall [^ ]+" "$TMP/out" | head -1 | sed 's/^ *//')"
 if [ "$r" = "puerta:1" ] && [ "$SESION_ABRE" = "$RUTA --open-firewall $PROD" ] && [ "$ABRIR" = "$RUTA --open-firewall $PROD --session $SES_A" ] \
    && grep -q "No hace falta el portal" "$TMP/out" && grep -q "el dueño la aprueba con su click" "$TMP/out" && grep -q "modo automático" "$TMP/out"; then
-  ok "T5 Emergencia_RechazoDelFirewall_LaSesionLoAbreConElClick_YSiNoLaDejan_ElComandoParaLaTerminal"
-else no "T5 · $r · sesión=«${SESION_ABRE}» · abrir=«${ABRIR}» · $(tail -c 600 "$TMP/out")"; fi
+  ok "T5r Emergencia_RechazoDelFirewall_LaSesionLoAbreConElClick_YSiNoLaDejan_ElComandoParaLaTerminal"
+else no "T5r · $r · sesión=«${SESION_ABRE}» · abrir=«${ABRIR}» · $(tail -c 600 "$TMP/out")"; fi
+# la regla que abrió la consulta se cierra para que T5b la abra con su propio comando
+eval "puerta --close-firewall $PROD" >/dev/null
 
 # ── T5b · la sesión corre ese comando: lo aprueba el click en la sesión, sin el cuadro del sistema, a nombre de la sesión
 : > "$TMP/cuadro.log"; : > "$TMP/cuadro-texto.log"
