@@ -256,15 +256,9 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     };
     const gitDiff = (cwd, rutas) => {
       const base = baseDe(cwd);
-      const r = require('child_process').spawnSync('git', ['-C', cwd, 'diff', base.ref, '--', ...rutas], {
-        windowsHide: true,
-        encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (r.error || r.status !== 0) {
-        const motivo = String((r.stderr || '').split('\n').find((l) => l.trim()) || (r.error && r.error.message) || `salió ${r.status}`).trim();
-        return { text: '', error: motivo, base: base.nombre };
-      }
-      return { text: r.stdout || '', error: null, base: base.nombre };
+      const r = require('./path-resolver.js').runGit(cwd, ['diff', base.ref, '--', ...rutas], { maxBuffer: 50 * 1024 * 1024 });
+      if (!r.ok) return { text: '', error: r.err.split('\n')[0].trim() || `salió ${r.status}`, base: base.nombre };
+      return { text: r.raw, error: null, base: base.nombre };
     };
     // Con `--files` vacío el alcance es el working tree entero del repo (como siempre). Con `--files` sólo del
     // hermano, el repo no aporta diff: un `git diff <base> --` sin rutas traería todo el working tree, que nadie pidió.
@@ -909,16 +903,14 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
 // puede afirmar que la carpeta está vacía. Tampoco frena parada en la propia rama principal. Los commits desde el
 // `baseSha` del marcador también cuentan como trabajo.
 function emptyWorkGate(args) {
-  const { spawnSync } = require('child_process');
   const repo = path.resolve(args.repo || '.');
-  const git = (a) => spawnSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  const top = git(['rev-parse', '--show-toplevel']);
-  if (top.error || top.status !== 0) return null;
+  const git = (a) => require('./path-resolver.js').runGit(repo, a, { timeout: 10000, maxBuffer: 1024 * 1024 });
+  if (!git(['rev-parse', '--show-toplevel']).ok) return null;
   const status = git(['status', '--porcelain', '--untracked-files=normal']);
-  if (status.error || status.status !== 0 || String(status.stdout).trim()) return null;
+  if (!status.ok || status.out) return null;
   const ahead = (ref) => {
     const r = git(['rev-list', '--count', `${ref}..HEAD`]);
-    return r.error || r.status !== 0 ? null : Number(String(r.stdout).trim());
+    return r.ok ? Number(r.out) : null;
   };
   let marcador = null;
   try { marcador = readSessionMarkerStrict().marcador; } catch (_e) { marcador = null; }
@@ -927,11 +919,11 @@ function emptyWorkGate(args) {
     if (n === null || n > 0) return null;
   }
   const principal = ['origin/main', 'main', 'origin/master', 'master']
-    .find((ref) => { const r = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return !r.error && r.status === 0; });
+    .find((ref) => git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).ok);
   if (!principal) return null;
   // Parado en la propia rama principal no hay contra qué comparar: el trabajo pudo commitearse ahí antes de la corrida.
   const rama = git(['symbolic-ref', '--short', '-q', 'HEAD']);
-  if (!rama.error && rama.status === 0 && String(rama.stdout).trim() === principal.replace(/^origin\//, '')) return null;
+  if (rama.ok && rama.out === principal.replace(/^origin\//, '')) return null;
   const n = ahead(principal);
   if (n === null || n > 0) return null;
   return `🛑 La carpeta de la story no tiene ningún cambio contra ${principal}: ni commits propios ni cambios sin commitear (${repo}).\n` +

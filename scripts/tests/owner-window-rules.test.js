@@ -21,7 +21,7 @@ const path = require('path');
 const ow = require('../lib/owner-window.js');
 const R = require('../lib/owner-window-rules.js');
 
-const { shellPath } = require('./lib/shell-path.js');
+const { shellPath, WIN } = require('./lib/shell-path.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 // la raíz y los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
@@ -262,6 +262,21 @@ function preparar(casa, p = {}, pedido) {
 }
 
 /**
+ * Un texto con las carpetas de esta corrida escritas como en las tablas: `<casa>` y `<raiz>`, con `/`. En Windows el
+ * programa las escribe con `\`, como se abren ahí (y con `\\` adentro de un JSON), y un comando las trae con `/`: cuentan
+ * las tres formas. Sólo cambian las barras de una ruta que empieza en una de esas carpetas detrás de una comilla o un
+ * paréntesis: suelta en un comando, bash se comería cada `\`, y ahí tiene que dar rojo.
+ */
+function conCarpetasFijas(s, casas) {
+  const formas = (d) => new Set([JSON.stringify(d).slice(1, -1), d, shellPath(d)]);
+  let x = String(s);
+  for (const [nombre, carpetas] of [['<casa>', casas], ['<raiz>', [fs.realpathSync(RAIZ), RAIZ]]]) {
+    for (const de of carpetas.flatMap((d) => [...formas(d)])) x = x.split(de).join(nombre);
+  }
+  return WIN ? x.replace(/(?<=["(])<(?:casa|raiz)>(?:[\\/]+[\w.@~-]+)+/g, (ruta) => ruta.replace(/\\+/g, '/')) : x;
+}
+
+/**
  * El caso corrido con todas las reglas reales, o con `reemplazos` por nombre: la respuesta entera, con los textos que
  * varían escritos fijos, las reglas llamadas en orden y la casa de prueba.
  */
@@ -281,9 +296,7 @@ function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
   const fijo = (s) => {
     let x = String(s);
     for (const [de, a] of variables) x = x.split(de).join(a);
-    for (const de of [fs.realpathSync(casa), casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
-    return x;
+    return conCarpetasFijas(x, [fs.realpathSync(casa), casa]);
   };
   const respuesta = { decision: r.decision, firmas: r.firmas };
   if (r.texto !== undefined) respuesta.texto = fijo(r.texto);
@@ -393,10 +406,13 @@ test('T13 ReglaSacada_DevuelveUnaDeTres @story-10.35 @ac-13', async (t) => {
   // lo que contesta cada regla en todos los casos de la tabla y en los de T11, con todas las reglas reales
   const vistas = new Map(Object.keys(R.REGLAS).map((n) => [n, []]));
   const espia = Object.fromEntries(Object.keys(R.REGLAS).map((n) => [n, (ctx) => { const r = R.REGLAS[n](ctx); vistas.get(n).push(r); return r; }]));
-  for (const caso of JSON.parse(fs.readFileSync(TABLA, 'utf8')).casos) {
-    if (caso.soloPosix && process.platform === 'win32') continue;
-    await t.test(caso.id, (tt) => { correrCaso(tt, caso, espia); });
-  }
+  const casos = JSON.parse(fs.readFileSync(TABLA, 'utf8')).casos;
+  const seSaltea = (caso) => !!caso.soloPosix && process.platform === 'win32';
+  for (const caso of casos) if (!seSaltea(caso)) await t.test(caso.id, (tt) => { correrCaso(tt, caso, espia); });
+  // en Windows, una regla con todos sus casos salteados no tiene quién la dispare: ahí no se le exige, y la salida la nombra
+  const sinCasoAca = new Set(casos.filter(seSaltea).map((c) => c.regla)
+    .filter((n) => !casos.some((c) => c.regla === n && !seSaltea(c)) && !CASOS.some(([regla]) => regla === n)));
+  if (sinCasoAca.size) t.diagnostic(`en esta plataforma no se exige que un caso dispare: ${[...sinCasoAca].join(', ')} (sus casos se saltean)`);
   await t.test('los de la consola y el árbol', (tt) => {
     for (const [, o] of CASOS) pedir(casaNueva(tt), o, espia);
     pedir(casaNueva(tt), { arbol: ARBOL_DE_FONDO }, espia);
@@ -410,7 +426,7 @@ test('T13 ReglaSacada_DevuelveUnaDeTres @story-10.35 @ac-13', async (t) => {
     for (const r of rs) assert.ok(r && tres.has(r.que), `${nombre}: devolvió ${JSON.stringify(r)}`);
     assert.ok(rs.some((r) => r.que === 'sigo'), `${nombre}: ningún caso la dejó seguir`);
     if (nombre === 'sesionDeFondo') assert.ok(rs.some((r) => r.datos && r.datos.deFondo) && rs.some((r) => r.datos && !r.datos.deFondo), nombre);
-    else if (!sinNegar.has(nombre)) assert.ok(rs.some((r) => r.que !== 'sigo'), `${nombre}: ningún caso la disparó`);
+    else if (!sinNegar.has(nombre) && !sinCasoAca.has(nombre)) assert.ok(rs.some((r) => r.que !== 'sigo'), `${nombre}: ningún caso la disparó`);
   }
 });
 
@@ -462,14 +478,14 @@ function aprobacionesDePrueba(que, rastro) {
   };
 }
 
-/** Todos los archivos de la casa, con su contenido. */
+/** Todos los archivos de la casa, con su contenido. El nombre va con `/`, como en la tabla, también en Windows. */
 function fotoDe(casa) {
   const out = {};
   const recorrer = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
       if (e.isDirectory()) recorrer(f);
-      else if (e.isFile()) out[path.relative(casa, f)] = fs.readFileSync(f, 'utf8');
+      else if (e.isFile()) out[path.relative(casa, f).split(path.sep).join('/')] = fs.readFileSync(f, 'utf8');
     }
   };
   recorrer(casa);
@@ -535,14 +551,17 @@ function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(
     x = x.replace(/código [0-9a-f]{8}\b/g, 'código <codigo>');
     // quién firmó y en qué máquina: los de la máquina que corre la prueba
     x = x.replace(/"signer":"[^"]*"/g, '"signer":"<usuario>"').replace(/"machine":"[^"]*"/g, '"machine":"<maquina>"');
-    for (const de of [casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
-    return huellaFija(x);
+    return huellaFija(conCarpetasFijas(x, [casa]));
   };
   const respuesta = {};
   for (const k of ['decision', 'via', 'firmas', 'texto', 'relevo']) if (r[k] !== undefined) respuesta[k] = typeof r[k] === 'string' ? fijo(r[k]) : r[k];
   const archivos = {};
-  for (const [f, c] of Object.entries(despues)) if (antes[f] !== c) archivos[fijo(f)] = fijo(c);
+  for (const [f, c] of Object.entries(despues)) {
+    if (antes[f] === c) continue;
+    // un JSON con las `\` de Windows sin escapar no se lee: `fijo` las igualaría
+    if (f.endsWith('.json')) JSON.parse(c);
+    archivos[fijo(f)] = fijo(c);
+  }
   return { respuesta, rastro: { aprobaciones: rastro, archivos } };
 }
 

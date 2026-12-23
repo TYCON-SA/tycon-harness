@@ -15,7 +15,6 @@
  *   · `aplicar(records, alcance)` → `{ records, fuera: [records movidos] }`.
  */
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { relativeInside, slashPath } = require('./path-resolver.js');
 
 /** Las dos últimas vueltas de revisores de la historia en la ejecución (con `marker`; sin él, en la sesión), como alcance; null si hay menos de dos. */
@@ -36,10 +35,10 @@ function alcanceDelArreglo({ stateDir, sid, story, marker = null }) {
 
 /** Las líneas (del lado nuevo) que cambió el arreglo en un archivo: `{ cambio: bool, rangos: [[desde, hasta]] }` o null. */
 function lineasDelArreglo(r, rel) {
-  const d = spawnSync('git', ['-C', r.repo, 'diff', '-U0', '--no-color', r.desde, r.hasta, '--', rel], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  if (d.status !== 0) return null;
+  const d = require('./path-resolver.js').gitOut(r.repo, ['diff', '-U0', '--no-color', r.desde, r.hasta, '--', rel], { maxBuffer: 64 * 1024 * 1024 });
+  if (d === null) return null;
   const rangos = [];
-  for (const m of String(d.stdout).matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+  for (const m of d.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
     const quitados = m[1] === undefined ? 1 : Number(m[1]);
     const desde = Number(m[2]);
     const n = m[3] === undefined ? 1 : Number(m[3]);
@@ -51,19 +50,23 @@ function lineasDelArreglo(r, rel) {
   return { cambio: rangos.length > 0, rangos };
 }
 
-/** ¿El hallazgo cae fuera del arreglo? true sólo cuando se pudo medir y no toca nada de lo que el arreglo cambió. */
-/** ¿El archivo está en el árbol sellado de la vuelta? */
-const enElSello = (r, rel) => spawnSync('git', ['-C', r.repo, 'cat-file', '-e', `${r.hasta}:${rel}`], { windowsHide: true }).status === 0;
+/** ¿El archivo está en el árbol sellado de la vuelta? null si git no contestó. */
+function enElSello(r, rel) {
+  const sale = require('./path-resolver.js').gitOut(r.repo, ['ls-tree', '--full-tree', '--name-only', r.hasta, '--', rel], { maxBuffer: 1024 * 1024 });
+  return sale === null ? null : sale !== '';
+}
 
+/** ¿El hallazgo cae fuera del arreglo? true sólo cuando se pudo medir y no toca nada de lo que el arreglo cambió. */
 function estaFuera(f, alcance) {
   if (!alcance || !Number.isInteger(f.iter) || f.iter < 2 || f.iter !== alcance.iter || !f.file) return false;
   // con la ruta relativa y varios repos, el repo del hallazgo es el único cuyo sello tiene ese archivo; si son varios o
-  // ninguno, no se sabe de cuál es, y ante la duda es del arreglo
+  // ninguno, o si git no contestó en alguno, no se sabe de cuál es, y ante la duda es del arreglo
   let candidatos = alcance.repos;
   if (!path.isAbsolute(f.file)) {
     const rel = slashPath(String(f.file));
-    candidatos = alcance.repos.filter((r) => enElSello(r, rel));
-    if (candidatos.length !== 1) return false;
+    const esta = alcance.repos.map((r) => enElSello(r, rel));
+    candidatos = alcance.repos.filter((_r, i) => esta[i]);
+    if (candidatos.length !== 1 || esta.includes(null)) return false;
   }
   for (const r of candidatos) {
     const abs = path.isAbsolute(f.file) ? f.file : path.join(r.repo, f.file);

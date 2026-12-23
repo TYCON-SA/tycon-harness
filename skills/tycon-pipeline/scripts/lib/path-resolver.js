@@ -54,6 +54,17 @@ try { shape = require('./path-shape.js'); } catch (e) {
 }
 const { nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath } = shape;
 
+// se carga al usarla: este archivo contesta también donde no está scripts/lib (las skills sueltas)
+const cleanGit = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+
+/**
+ * La función única de git del arnés (scripts/lib/clean-git-env.js, que dice qué devuelve cada una). Un archivo del
+ * pipeline que sólo necesita llamar a git la pide acá, y no suma otro cruce a scripts/lib. Sin scripts/lib, tiran.
+ */
+const runGit = (...args) => cleanGit().runGit(...args);
+const gitOut = (...args) => cleanGit().gitOut(...args);
+const gitOrThrow = (...args) => cleanGit().gitOrThrow(...args);
+
 /**
  * El entorno de cada git que pregunta por una carpeta: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro
  * de un gancho de git o de un guion de otro repo (con ellos, `git -C <carpeta>` contesta por ese otro repo), y con el
@@ -62,7 +73,7 @@ const { nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath } = sha
  */
 function gitEnv() {
   let cge;
-  try { cge = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')); } catch (_) { cge = null; }
+  try { cge = cleanGit(); } catch (_) { cge = null; }
   if (cge) return cge.idiomaFijo(cge.sinGitDelPadre());
   const env = { ...process.env };
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY',
@@ -351,7 +362,7 @@ function writtenNamesPath(written, own) {
 
 module.exports = {
   pathKey, samePath, sameResolvedPath, remoteAsLocal, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
-  gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
+  runGit, gitOut, gitOrThrow, gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
   writtenPath, writtenPathKey, writtenNamesPath,
   nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath,
 };

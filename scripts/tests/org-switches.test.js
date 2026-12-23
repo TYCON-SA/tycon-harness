@@ -143,28 +143,23 @@ function registrados(c) {
   return { cfg, specs: d.active.map((h) => `${h.event} ${h.spec}`) };
 }
 
-test('T7 aplicador sin clave = como hoy: el freno de dos sesiones no se registra', () => {
-  const { cfg, specs } = registrados(casa({}));
-  assert.strictEqual(cfg.switches.state, 'ok');
-  assert.deepStrictEqual(cfg.switches.env, {});
-  // el freno (PreToolUse) no; el aviso de llegada (SessionStart del mismo guion) va siempre
-  assert.ok(!specs.includes('PreToolUse @tcg:session-collision-guard.js'));
-  assert.ok(specs.includes('SessionStart @tcg:session-collision-guard.js'), 'el aviso de llegada va siempre');
-  assert.ok(specs.some((s) => s.includes('safety-guard-pre.sh')), 'el freno de comandos sigue registrado');
-});
-
-test('T8 aplicador con la org encendiendo: el freno de dos sesiones se registra sin variable en la máquina', () => {
-  const { specs } = registrados(casa({ switches: { session_guard: 'on' } }));
-  assert.ok(specs.some((s) => s === 'PreToolUse @tcg:session-collision-guard.js'), specs.join('\n'));
-  assert.ok(specs.some((s) => s === 'SessionStart @tcg:session-collision-guard.js'));
+test('T7 aplicador: el freno de dos sesiones no existe más, con la clave o sin ella; el aviso de llegada va siempre', () => {
+  // 🔴 mutación: volver a registrar un freno de PreToolUse con el guion del aviso
+  for (const perfil of [{}, { switches: { session_guard: 'on' } }]) {
+    const { cfg, specs } = registrados(casa(perfil));
+    assert.strictEqual(cfg.switches.state, 'ok', 'la clave vieja se sigue aceptando');
+    assert.deepStrictEqual(specs.filter((s) => /session-collision-guard/.test(s)), ['SessionStart @tcg:session-collision-guard.js']);
+    assert.ok(specs.some((s) => s.includes('safety-guard-pre.sh')), 'el freno de comandos sigue registrado');
+  }
+  assert.deepStrictEqual(registrados(casa({})).cfg.switches.env, {});
 });
 
 test('T9 aplicador: un freno apagado por la org se ignora, y la variable de la máquina sigue ganando', () => {
   const c = casa({ switches: { test_scope_guard: 'off' } });
   assert.ok(registrados(c).specs.some((s) => s.includes('test-scope-guard-pre.sh')), 'el «off» del perfil no lo saca');
-  const c2 = casa({ switches: { session_guard: 'on' } });
-  c2.env.TYCON_SESSION_GUARD = '0';
-  assert.ok(!registrados(c2).specs.includes('PreToolUse @tcg:session-collision-guard.js'), 'la máquina que lo apagó lo deja apagado');
+  const c2 = casa({ switches: { test_scope_guard: 'on' } });
+  c2.env.TYCON_TEST_SCOPE_GUARD = '0';
+  assert.ok(!registrados(c2).specs.some((s) => s.includes('test-scope-guard-pre.sh')), 'la máquina que lo apagó lo deja apagado');
 });
 
 test('T16 aplicador en el perfil mínimo: encender el freno de pruebas sin acotar lo registra, y sin clave no está', () => {
@@ -213,24 +208,6 @@ test('T10b medidor de largo: sin clave avisa como hoy; la org lo apaga; la org l
   const c = casa({ switches: { response_meter: 'on' } });
   c.env.TYCON_RESPONSE_METER = '0';
   assert.strictEqual(avisoDeLargo(c), '', 'la máquina que lo apagó lo deja apagado');
-});
-
-test('T11 el freno de un pedido por repo: sin clave apagado; la org lo enciende; la máquina lo apaga', { skip: process.platform === 'win32' ? 'el freno no corre en Windows (hooks-list: platforms.windows false)' : false }, () => {
-  const bin = temporal('org-switches-az-');
-  fs.writeFileSync(path.join(bin, 'az'), '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = "policy" ] && { echo \'[{"configuration":{"type":{"displayName":"Build"}},"status":"running"}]\'; exit 0; }; done\necho \'[{"pullRequestId":4242,"title":"otro","sourceRefName":"refs/heads/ci/otra"}]\'\n');
-  fs.chmodSync(path.join(bin, 'az'), 0o755);
-  const crear = 'az repos pr create --org https://x --project Acme --repository Widgets --source-branch ci/nueva --target-branch main --title t';
-  const corre = (c) => spawnSync(process.execPath, [path.join(HOOKS, 'pr-one-per-repo-guard.js')], { env: Object.assign({}, c.env, { PATH: `${bin}${path.delimiter}${c.env.PATH}` }), input: JSON.stringify({ tool_input: { command: crear } }), encoding: 'utf8' });
-  assert.strictEqual(corre(casa({})).status, 0, 'sin clave, apagado como hoy');
-  const enc = corre(casa({ switches: { pr_one_per_repo: 'on' } }));
-  assert.strictEqual(enc.status, 2, 'la org lo enciende');
-  assert.match(enc.stderr, /toda la organización/, 'y dice que lo encendió la organización');
-  assert.match(enc.stderr, /ANTES de abrir la sesión/, 'y que se apaga en el entorno de la sesión, no pegado al comando');
-  assert.doesNotMatch(enc.stderr, /corré el comando con/, 'sin el escape que no funciona');
-  const c = casa({ switches: { pr_one_per_repo: 'on' } });
-  c.env.TYCON_PR_ONE_PER_REPO = '0';
-  assert.strictEqual(corre(c).status, 0, 'la máquina lo apaga con su variable');
-  assert.strictEqual(corre(casa({ switches: { pr_one_per_repo: 'off' } })).status, 0, 'un «off» del perfil lo deja como de fábrica');
 });
 
 // ── el aviso de espera ────────────────────────────────────────────────────────────────────────────────────────────

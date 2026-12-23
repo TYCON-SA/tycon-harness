@@ -125,7 +125,9 @@ test('T8 ReadRules_DespuesDelAplicador @story-8.66 @ac-1 @ac-3 — el pase propi
     const L = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'report.js')).leftCounts([...antes.pieces, ...r.pieces]);
     const linea = L.find((l) => /lee sin preguntar/.test(l));
     assert.ok(linea && linea.includes('5 carpetas') && linea.includes('~/.claude/skills/tycon-pipeline') && /editarlas/.test(linea), L.join('\n'));
-    assert.ok(L.includes('ajustes de settings.json: 3'), `los ajustes cuentan sin las reglas: ${L.join(' | ')}`);
+    // en Windows el perfil escribe un ajuste más: la variable de seguridad (NoDefaultCurrentDirectoryInExePath)
+    const ajustes = process.platform === 'win32' ? 4 : 3;
+    assert.ok(L.includes(`ajustes de settings.json: ${ajustes}`), `los ajustes cuentan sin las reglas: ${L.join(' | ')}`);
     // con el interruptor, nada
     const off = SH.applyReadRules({ home: m.home, env: { ...m.env, TYCON_NO_READ_PERMISSIONS: '1' }, tree: m.tree, backup: false });
     assert.deepStrictEqual(off.pieces, []);
@@ -296,6 +298,8 @@ test('UpdateNotes_SoloSiSumaOSaca @story-8.66.1 @ac-3 — la nota de lo que camb
   } finally { fs.rmSync(m.home, { recursive: true, force: true }); }
 });
 
+// En Windows la regla no sigue el enlace de la carpeta personal: la ruta que llega resuelta va entera, con su unidad
+// (`//c/…`), que nombra la misma carpeta.
 test('RuleFor_CarpetaPersonalEnlazada @story-8.66.2 @ac-1 — con la carpeta personal enlazada, la forma ~/… igual', () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rp-enl-')));
   try {
@@ -303,9 +307,15 @@ test('RuleFor_CarpetaPersonalEnlazada @story-8.66.2 @ac-1 — con la carpeta per
     fs.mkdirSync(path.join(realHome, '.tycon', 'harness'), { recursive: true });
     const home = path.join(base, 'ana');
     fs.symlinkSync(realHome, home, 'dir');
-    assert.strictEqual(RP.ruleFor(path.join(realHome, '.tycon', 'harness'), { home, platform: 'darwin' }), 'Read(~/.tycon/harness/**)');
+    const win = process.platform === 'win32';
+    const platform = win ? 'win32' : 'darwin';
+    const entera = (p) => (win ? `Read(//${p[0].toLowerCase()}${p.slice(2).replace(/\\/g, '/')}/**)` : `Read(/${p}/**)`);
+    const arnes = path.join(realHome, '.tycon', 'harness');
+    assert.strictEqual(RP.ruleFor(arnes, { home, platform }), win ? entera(arnes) : 'Read(~/.tycon/harness/**)');
+    // por la carpeta personal tal cual, la forma ~/… en los tres sistemas
+    assert.strictEqual(RP.ruleFor(path.join(home, '.tycon', 'harness'), { home, platform }), 'Read(~/.tycon/harness/**)');
     // una carpeta fuera de las dos sigue con la forma absoluta
-    assert.strictEqual(RP.ruleFor(path.join(base, 'otra'), { home, platform: 'darwin' }), `Read(/${path.join(base, 'otra')}/**)`);
+    assert.strictEqual(RP.ruleFor(path.join(base, 'otra'), { home, platform }), entera(path.join(base, 'otra')));
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 

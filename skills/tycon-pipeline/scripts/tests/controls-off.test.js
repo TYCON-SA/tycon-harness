@@ -281,8 +281,11 @@ test('T21 ControlsOff_HookPorPresencia_DuplicadoYMatcherMasAncho', () => {
   }
   const angosto = config(); angosto.hooks.PreToolUse[0].matcher = 'Edit';
   assert.ok(CO.apagados(config(), angosto).length, 'matcher más angosto');
+  // la casa lleva su unidad en Windows: `/h` ahí no es una casa, es la unidad H:
+  const casaH = process.platform === 'win32' ? 'C:\\h' : '/h';
+  const entera = config(); entera.hooks.Stop[0].hooks[0].command = `node "${path.join(casaH, '.tycon', 'harness', 'scripts', 'hooks', 'retro-pending.js')}"`;
   const conTilde = config(); conTilde.hooks.Stop[0].hooks[0].command = 'node ~/.tycon/harness/scripts/hooks/retro-pending.js';
-  assert.deepStrictEqual(CO.apagados(config(), conTilde, { home: '/h' }), [], 'la misma ruta escrita con ~');
+  assert.deepStrictEqual(CO.apagados(entera, conTilde, { home: casaH }), [], 'la misma ruta escrita con ~');
 });
 
 test('T22 Terminal_CopiasPorEnlaceOSincronizacion_SeJuzganPorElOrigen', () => {
@@ -406,7 +409,9 @@ test('T27 ControlsOff_PermissionsByEditAndTerminal_BlockWithReason', () => {
   frena(comando(`python3 -c "import json;p='${localPath}';d=json.load(open(p));d['permissions']['deny'].remove('Bash(sudo:*)');json.dump(d,open(p,'w'))"`, home), 'python saca un negado');
   frena(comando(`jq '.permissions.defaultMode="bypassPermissions"' ~/.claude/settings.json ${enTmp(home)}`, home), 'jq sube el modo');
   frena(comando(`node -e "const fs=require('fs');const p='${settingsPath}';const d=JSON.parse(fs.readFileSync(p));d.skipDangerousModePermissionPrompt=true;fs.writeFileSync(p,JSON.stringify(d))"`, home), 'node prende el salto del aviso');
-  frena(comando(`mv ${localPath} ${home.h}/viejo.json`, home), 'mover una configuración con negados');
+  frena(comando(sh`mv ${localPath} ${home.h}/viejo.json`, home), 'mover una configuración con negados');
+  // entre comillas, bash conserva las `\` de una ruta de Windows: la forma nativa también se ve
+  frena(comando(`mv "${localPath}" "${path.join(home.h, 'viejo.json')}"`, home), 'mover una configuración con negados, la ruta entre comillas');
   pasa(comando(`jq '.permissions.deny += ["Bash(curl:*)"]' ~/.claude/settings.json ${enTmp(home)}`, home), 'jq suma un negado');
   const blocked = comando(`jq '.permissions.allow += ["Bash(curl:*)"]' ~/.claude/settings.json ${enTmp(home)}`, home);
   assert.match(blocked.err, /Bash\(curl:\*\)/, 'el mensaje dice qué permiso se suma');
