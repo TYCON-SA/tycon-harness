@@ -270,3 +270,12 @@ test('T7 Rules_BrokenTableBlocks @decision-91 — sin la tabla, con la tabla rot
   assert.equal(r.code, 2, `sin node: ${r.err}`);
   assert.match(r.err, /BLOCK \[RULES-C1\]/, 'sin node: el cartel corto, la única diferencia con main');
 });
+
+// 🔴 Falla con: la frase de la terminal de vuelta en la alternativa de la aprobación del plan o del cambio de un control.
+test('T8 Rules_SignatureAltsWithoutTerminal @decision-91 — ESC-C6 y ESC-C7 dicen la ventana, el cuadro o el «aprobado», sin la terminal', () => {
+  const src = fs.readFileSync(path.join(REPO, 'scripts', 'hooks', 'safety-guard-pre.sh'), 'utf8');
+  const alts = [/Corré la aprobación en su forma exacta, sola: la aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito\.\}/,
+    /Corré run-base-controls\.sh approve en su forma exacta, sola: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito\.\}/];
+  for (const alt of alts) assert.match(src, alt);
+  assert.doesNotMatch(src, /La terminal queda como opción/);
+});

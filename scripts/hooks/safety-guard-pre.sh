@@ -1518,10 +1518,10 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
   case "$OW_FIRMA" in
     plan-approval) block "ESC-C6" \
         "Aprobar el plan es una firma de la persona, y este comando no la puede pedir en la ventana de permiso." \
-        "Mostrale el plan a la persona. ${alt:-Corré la aprobación en su forma exacta, sola: la aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito. La terminal queda como opción.}" ;;
+        "Mostrale el plan a la persona. ${alt:-Corré la aprobación en su forma exacta, sola: la aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
     control-change|refresh-after-main) block "ESC-C7" \
         "Aprobar un cambio de los controles del repo es una firma de una persona, y este comando no la puede pedir en la ventana de permiso." \
-        "${alt:-Corré run-base-controls.sh approve en su forma exacta, sola: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito. La terminal queda como opción.}" ;;
+        "${alt:-Corré run-base-controls.sh approve en su forma exacta, sola: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
     escape:merge-bypass) block "GIT-C5" \
         "Mergear salteando la cola y la CI de main, o aflojar las políticas de la rama, lo aprueba una persona, una vez por comando, y nunca por delegación." \
         "El camino normal es encolar el pedido: gh pr merge <n> --merge. Si de verdad hace falta saltear, decíselo a la persona. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
