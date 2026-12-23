@@ -8,15 +8,16 @@
  * Qué corre cada trabajo lo elige la matriz del job (`--scenario`): `all` (el alta y la actualización), `waiver` (las
  * firmas del dueño), `old-node` y `npx`. La base portable (unos 48 minutos) no entra: la corre el ensayo de Azure.
  *
- * El veredicto es el de `rehearse.js`: rojo si no se pudo ensayar (un paso en error o uno que no corrió). En Windows,
- * también si ningún paso del escenario midió. Lo que el ensayo encuentra va en el reporte, con su gravedad, y no pone
- * rojo el trabajo. El reporte se imprime en la salida y,
+ * El veredicto es el de `rehearse.js`: rojo si no se pudo ensayar (un paso en error o uno que no corrió), o si el ensayo
+ * encontró algo que rompe el trabajo del dev o pierde un control. En Windows, también si ningún paso del escenario midió.
+ * El ruido y lo que no tiene gravedad van en el reporte y no ponen rojo el trabajo. El reporte se imprime en la salida y,
  * en GitHub, en el resumen de la corrida.
  *
  * Uso: node scripts/ci/windows-rehearsal.js --scenario <escenario> --work <carpeta>
  *   <carpeta>: donde van el laboratorio, el bundle y el reporte. No puede ser la carpeta de usuario ni estar dentro de ella
  *   o de la carpeta temporal (son las reglas del laboratorio).
- * SALIDAS: 0 se pudo ensayar · 1 no se pudo, o no se pudo armar el bundle · 2 uso.
+ * SALIDAS: 0 se pudo ensayar y no encontró nada grave · 1 no se pudo, encontró algo grave, o no se pudo armar el bundle ·
+ *   2 uso.
  */
 const fs = require('fs');
 const path = require('path');

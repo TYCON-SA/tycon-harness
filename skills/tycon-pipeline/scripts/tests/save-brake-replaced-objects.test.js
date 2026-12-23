@@ -43,7 +43,11 @@ function escribir(repo, rel, texto) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), texto);
 }
-function lab(t) {
+// el freno de lo que sale sin carril es de los repos del arnés (T-2136): el laboratorio lo es por su remoto, una identidad
+// inventada en la variable de identidades, y empuja al repo desnudo local. Con `enElArnes: false`, un producto
+const ARNES = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+process.env.TYCON_HARNESS_IDENTITIES = ARNES;
+function lab(t, { enElArnes = true } = {}) {
   const casa = casaDePrueba('reemplazos');
   t.after(casa.limpiar);
   const home = fs.realpathSync(casa.home);
@@ -62,6 +66,10 @@ function lab(t) {
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'switch', '-q', '-c', RAMA);
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
+  if (enElArnes) {
+    git(repo, 'remote', 'set-url', 'origin', ARNES);
+    git(repo, 'remote', 'set-url', '--push', 'origin', origen);
+  }
   return { home, repo };
 }
 const decide = (L, command) => BRAKE().decidir({ command, cwd: L.repo, sid: SID, home: L.home });
@@ -128,6 +136,14 @@ test('T3 SinReemplazos_LoDeSiempre @T-1775', (t) => {
   escribir(L.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
   git(L.repo, 'commit', '-q', '-am', 'cambiar la consulta');
   for (const cmd of CMDS) frena(decide(L, cmd), cmd);
+  // en un producto, lo mismo sale como antes del 14/12: con la ventana de siempre, sin frenar (T-2136)
+  const P = lab(t, { enElArnes: false });
+  escribir(P.repo, RIESGO, 'module.exports = "consulta cambiada";\n');
+  git(P.repo, 'commit', '-q', '-am', 'cambiar la consulta');
+  for (const cmd of CMDS.slice(0, 2)) {
+    const d = decide(P, cmd);
+    assert.ok(d && d.pregunta && !d.texto, `${cmd} en un producto: ${JSON.stringify(d)}`);
+  }
 });
 
 // T4 ObjetosDeVerdad_ElAmbiente @T-1775

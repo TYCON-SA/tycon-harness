@@ -303,7 +303,7 @@ El freno que impide **promover a producción un paquete MENOR que el instalado**
 
 _(scripts/ci/growth-census.js + scripts/ci/growth-census.json + scripts/tests/growth-census.test.js)_
 
-¿El arnés creció? Cuenta el árbol real —líneas y archivos de código, renglones copiados, funciones repetidas, archivos
+¿El arnés creció? Cuenta el árbol real —líneas de código, renglones copiados, funciones repetidas, archivos
 que llaman a git por su cuenta, controles, ganchos, bibliotecas del freno de escrituras, los cuatro archivos más
 grandes— y compara cada número con su techo. 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en
 rojo si un contador pasa su techo. Por qué: la regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los

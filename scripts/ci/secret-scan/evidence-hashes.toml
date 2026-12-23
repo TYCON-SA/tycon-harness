@@ -8,8 +8,9 @@
 # sólo bajo .advisors/. Mira el tramo que encontró la regla (`match`), nunca el renglón entero: un secreto de verdad en el
 # mismo renglón se sigue frenando. Un 40 hex con una clave que no es un archivo («api_key», «token») frena igual.
 #
-# Las plantillas de pipelines copian el bloque [[allowlists]] tal cual (la prueba secret-scan-evidence-hashes.test.js lo
-# compara) y, si el repo trae su propio .gitleaks.toml, extienden ése en lugar de las reglas de fábrica.
+# scan-pr.sh toma el bloque [[allowlists]] de acá; las plantillas del paquete bizuit lo copian tal cual (la prueba
+# secret-scan-evidence-hashes.test.js lo compara). Si el repo trae su propio .gitleaks.toml, se extiende ése en lugar de
+# las reglas de fábrica.
 
 [extend]
 useDefault = true

@@ -12,7 +12,7 @@
   ],
   "controls": [
     { "name": "story-frontmatter", "script": "scripts/lib/lint-story-frontmatter.js", "rules": ["scripts/metrics/rework-causes.json", "scripts/lib/vendor/intent-spec/schema.json"] },
-    { "name": "ci-gate", "script": "scripts/ci/tycon-ci-gate.js", "rules": [] },
+    { "name": "ci-gate", "script": "scripts/ci/tycon-ci-gate.js", "rules": ["skills/tycon-pipeline/scripts/lib/steps.json"] },
     { "name": "new-names", "script": "scripts/publishing/new-names.js", "rules": [
       "scripts/publishing/allowlist.json",
       "scripts/publishing/names-ceiling.json",
