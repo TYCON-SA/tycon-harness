@@ -1270,6 +1270,27 @@ test('T-2191 Caida_HoraYaPasada_EsDeManana: --until con una hora que ya pasó es
   assert.match(r.message, /pasa de 4 h/);
 });
 
+// 🔴 Falla con: sin trabajo liviano, el freno de una caída nombra también a la quieta; o con las dos, calla una parte
+test('T-2191 Caida_ConUnaQuieta_CadaParteSiCorresponde: sin trabajo liviano sólo nombra la caída; con él, las dos', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  session(t, 's-b', 'Beto');
+  const vacia = path.join(t.root, 'vacia.md');
+  fs.writeFileSync(vacia, '# Lista\n\n- ~~hecho~~\n');
+  const run = (lista) => G.run({ event: stopEvent(t, COORD, { transcript_path: sessionTurn(t) }), home: t.home, arnes: t.arnes, env: { ...t.env, TYCON_COORDINATION_LIGHT_LIST: lista }, now: t.nowMs, readMemory: mem(10), refreshLauncher: () => {} });
+  const sola = run(vacia);
+  assert.ok(blocked(sola), sola.stderr);
+  const a = JSON.parse(sola.stdout).reason;
+  assert.match(a, /se cayeron sesiones que abriste/);
+  assert.doesNotMatch(a, /Beto|trabajo liviano/, 'sin trabajo liviano, la quieta no se nombra');
+  const dos = run(listaLiviana(t));
+  assert.ok(blocked(dos), dos.stderr);
+  const b = JSON.parse(dos.stdout).reason;
+  assert.match(b, /se cayeron sesiones que abriste y nadie decidió qué hacer: Uma/);
+  assert.match(b, /no dejes quieta a ninguna sesión con trabajo liviano a mano\. Sin un mensaje tuyo en este turno: Beto/);
+  assert.match(b, /Lo liviano de la fila: /);
+});
+
 // 🔴 Falla con: algo de lo nuevo corre sin coordinadora → una máquina sin coordinadora ve otro texto o frena
 test('T-2191 SinCoordinadora_TodoIgual: sin coordinadora designada, con caídas, quietas y lista, el gancho sale igual que siempre: nada por ninguna salida', () => {
   const t = toy({ nowMs: Date.now(), designated: null });

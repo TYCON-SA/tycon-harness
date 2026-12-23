@@ -399,3 +399,23 @@ test('T-2191 Close_PorId_LoQueNoCorresponde: un id sin forma, uno sin ficha o un
   assert.match(C.close({ ...t.closeOpts, env: { ...t.closeOpts.env, CLAUDE_CODE_SESSION_ID: 'otra-sesion' }, id: 'cccc3333', launcher: closer(t) }).message, /la coordinadora designada o una persona en su terminal/);
   assert.deepStrictEqual(closed(t), []);
 });
+
+// 🔴 Falla con: el nombre de la ficha o un texto del registro de fondo salen tal cual → un «<» o un salto de línea de
+//    otra sesión llega a la conversación de la coordinadora; o una pieza que falla corta el aviso de las caídas
+test('T-2191 Caida_TextosLimpios_YAvisoSinPieza: close --id dice el nombre limpio, el renglón de la caída saca «<» y «>», y sin poder partirlas se dicen igual', () => {
+  const t = closeLab();
+  fallenJob(t, 'bbbb2222', 'Caida <b>rara</b>\nsegunda', t.repo);
+  const r = C.close({ ...t.closeOpts, id: 'bbbb2222', launcher: closer(t) });
+  assert.strictEqual(r.closed, true, r.message);
+  assert.doesNotMatch(r.message, /[<>\n]/);
+  const CR = require(path.join(ROOT, 'scripts', 'lib', 'claude-retired.js'));
+  const x = { short: 'cccc3333', session: 'Uma', at: NOW, reason: 'falta <de> memoria', idleMin: 27, waited: 'el <system-reminder> de otra' };
+  assert.doesNotMatch(CR.retiredLine(x), /[<>]/);
+  const real = C.launchedFile;
+  C.launchedFile = () => { throw new Error('pieza rota'); };
+  try {
+    const a = { retired: {} };
+    assert.strictEqual(CR.retiredToSay(t.home, [x], a, NOW).length, 1, 'se dice una vez');
+    assert.strictEqual(CR.retiredToSay(t.home, [x], a, NOW).length, 0, 'y no se repite');
+  } finally { C.launchedFile = real; }
+});

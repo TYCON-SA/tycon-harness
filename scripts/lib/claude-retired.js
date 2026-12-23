@@ -150,8 +150,8 @@ const wip = once(() => require(path.join(__dirname, '..', 'tools', 'work-in-prog
 const stateDirOf = (home) => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
 
 // qué esperaba, si lo anotó: sin eso nadie sabe qué hay que darle al levantarla; y desde cuándo, de su nota de espera
-const retiredWaited = (x) => (x.waited ? `, esperando ${co().oneLine(x.waited).slice(0, 160)}${x.waitingSince == null ? '' : ` desde las ${co().hhmm(x.waitingSince)}`}` : ', sin anotar qué esperaba');
-const retiredLine = (x) => `${x.session}: la cerró Claude Code a las ${co().hhmm(x.at)} por ${x.reason}, quieta ${x.idleMin} min${retiredWaited(x)}. Para levantarla: coordination.js relaunch --id ${x.short}`;
+const retiredWaited = (x) => (x.waited ? `, esperando ${co().label(x.waited, 160)}${x.waitingSince == null ? '' : ` desde las ${co().hhmm(x.waitingSince)}`}` : ', sin anotar qué esperaba');
+const retiredLine = (x) => `${x.session}: la cerró Claude Code a las ${co().hhmm(x.at)} por ${co().label(x.reason, 160)}, quieta ${x.idleMin} min${retiredWaited(x)}. Para levantarla: coordination.js relaunch --id ${x.short}`;
 
 // Un registro de fondo que existe y no se entiende deja sin aviso a toda sesión que Claude Code cierre (T-1517): el renglón
 // que lo dice, una vez por motivo, y otra cuando vuelve a leerse; null si no hay nada nuevo. Anota lo dicho en `a`; lo
@@ -229,8 +229,13 @@ function retiredCover(rec, short) {
 // las que no son de la coordinación; las suyas sin decidir, otra vez cada RETIRED_REPEAT_MS o al vencer la espera
 // anotada que las cubre (T-2191)
 function retiredToSay(home, retired, a, now) {
-  const sp = retiredSplit(home, retired);
-  const undecided = new Set(retiredUndecided(home, retired, [], sp).map((x) => String(x.short)));
+  let sp;
+  let undecided;
+  // sin poder partirlas (una pieza que falla), se dicen todas una vez, como antes: callar una caída sería peor
+  try {
+    sp = retiredSplit(home, retired);
+    undecided = new Set(retiredUndecided(home, retired, [], sp).map((x) => String(x.short)));
+  } catch { sp = { unknown: true, others: new Set() }; undecided = new Set(); }
   let rec = null;
   // un motivo ilegible no cubre a nadie: la caída se vuelve a decir, y el freno del cierre dice que no lo pudo leer
   try { rec = co().readJson(co().idleReasonFile(home), null); } catch { rec = null; }
@@ -307,7 +312,7 @@ function fallenSession(opts, w) {
   const j = con.length ? null : jobInfo({ home, short: id });
   if (!con.length && !j && fs.existsSync(path.join(claudeDirOf(home), 'jobs', id, 'state.json'))) return { error: `No pude leer la ficha de fondo de ${id} (está rota): ${nada}` };
   if (!con.length && !j) return { error: `No encuentro la sesión de fondo ${id}: no tiene ficha (si ya la cerraron, no queda nada que cerrar): ${nada}` };
-  const [sid, s] = con.length ? con[0] : [j.sessionId || id, { name: j.name || id, cwd: j.cwd, kind: 'bg', alive: false, jobId: id, status: null, ...(Number.isFinite(j.createdAt) ? { startedAt: j.createdAt } : {}) }];
+  const [sid, s] = con.length ? con[0] : [j.sessionId || id, { name: j.name ? C.label(j.name) : id, cwd: j.cwd, kind: 'bg', alive: false, jobId: id, status: null, ...(Number.isFinite(j.createdAt) ? { startedAt: j.createdAt } : {}) }];
   if (sid === caller) return { error: `Una sesión no ${w.reflexivo} a sí misma: ${nada}` };
   const full = con.length ? C.fullSessionName(home, sid, opts) : null;
   return { home, sid, s, sessions, name: typeof full === 'string' ? full : s.name || id };
