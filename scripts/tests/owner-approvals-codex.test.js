@@ -34,6 +34,7 @@ const HARNESS = path.join(RAIZ, 'scripts', 'setup', 'harness.js');
 const oa = require('../lib/owner-approvals.js');
 const firma = require('../lib/harness-sign.js');
 const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+const { shellPath } = require('./lib/shell-path.js');
 
 const AHORA = Date.parse('2026-11-11T18:00:00Z');
 const hace = (min) => AHORA - min * 60000;
@@ -245,6 +246,9 @@ test('T10 CodexTerminal_SignatureIsTheConstancia — la terminal deja renglón y
   // TYCON_HARNESS_NODE=0: el harness.js de la prueba no baja su node
   const env = { ...process.env, HOME: casaK, USERPROFILE: casaK, TYCON_HARNESS_NODE: '0' };
   delete env.TYCON_HOME;
+  // en Windows la terminal no se lee y el comando abre una ventana nueva para firmar: acá corre como adentro de esa
+  // ventana, donde sin terminal sale 2 como en Mac (sin esto la prueba abre una ventana de verdad y espera su tope)
+  if (process.platform === 'win32') env.TYCON_WAIVER_IN_WINDOW = '1';
   const k = spawnSync(process.execPath, [HARNESS, 'sign', 'acknowledge', '--session', SES, '--seal', SELLO, '--text', '-no, la (b)'], { encoding: 'utf8', env, input: '' });
   const dijo = `${k.stdout}${k.stderr}`;
   assert.doesNotMatch(dijo, /necesita un valor|catálogo/, dijo);
@@ -381,8 +385,8 @@ test('T19 CodexTerminalMark_ProtectedByBrakes — los frenos cuidan la marca y e
     }
     const d = sg.computeStoryGate({ filePath: archivo, stateDir: null, homeDir: casa, repoRoot: null });
     assert.equal(d.action, 'block', archivo);
-    // la consola: escribir, borrar y mover
-    for (const cmd of [`echo '{}' > ${archivo}`, `rm ${archivo}`, `mv ${archivo} ${path.join(casa, 'x')}`]) {
+    // la consola: escribir, borrar y mover (la ruta en el texto del comando, con `/` en Windows: lib/shell-path.js)
+    for (const cmd of [`echo '{}' > ${shellPath(archivo)}`, `rm ${shellPath(archivo)}`, `mv ${shellPath(archivo)} ${shellPath(path.join(casa, 'x'))}`]) {
       const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { input: JSON.stringify({ session_id: 's-t19', tool_name: 'Bash', cwd: casa, tool_input: { command: cmd } }), env, encoding: 'utf8', cwd: casa });
       assert.ok(frenado(r), `no frenó: ${cmd}\n${out(r)}`);
     }

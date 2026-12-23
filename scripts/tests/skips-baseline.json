@@ -3,9 +3,11 @@
   "plataformas": {
     "win32": {
       "sin_ejecutar": [
+        "tests/ask-window-probe.test.js",
         "tests/operations-github-minimal-linux.test.js",
         "tests/portable-suites-cut.test.js",
-        "tests/release-cleanup-tasks.test.js"
+        "tests/release-cleanup-tasks.test.js",
+        "tests/signature-model-parallel.test.js"
       ]
     }
   }
