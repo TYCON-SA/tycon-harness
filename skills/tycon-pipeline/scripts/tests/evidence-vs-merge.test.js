@@ -26,6 +26,7 @@ const ledgerLine = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
 const juezLib = require(path.join(SCRIPTS, 'lib', 'evidence-vs-commit.js'));
 const commitStory = () => require(path.join(SCRIPTS, 'lib', 'commit-story.js'));
 const { plantilla } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'template-dir.js'));
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 
 const temporales = [];
 after(() => { for (const d of temporales) fs.rmSync(d, { recursive: true, force: true }); });
@@ -1044,11 +1045,13 @@ test('T54 Vigencia_GitSinRespuesta_EnLasOtrasPreguntas_NoCuenta @story-8.192 @ac
   // la huella de un archivo que no se puede leer: ese hermano queda sin ancla
   const f = labMatriz();
   const abs = escribir(f.back, 'src/Feature.cs', '// sin commitear\n');
-  fs.chmodSync(abs, 0o000);
+  // (chmod 000 no deja nada ilegible en Windows. Tiene que seguir siendo un archivo, o git lo da por borrado: se niega con
+  // los permisos, que en Windows son la lista de permisos, y quien lo lee es git, sin el privilegio de respaldo de node)
+  NA.sinLecturaPorPermiso(abs);
   try {
     const [ancla] = require(path.join(SCRIPTS, 'lib', 'companion-repos.js')).anclasDeLaEvidencia(f.esp, '5.28');
     assert.ok(ancla.sinAncla && !ancla.commit, JSON.stringify(ancla));
-  } finally { fs.chmodSync(abs, 0o644); }
+  } finally { NA.devolver(abs); }
 });
 
 test('T55 Ancla_GitSinRespuestaConHuellaDeBorrado_NoCuenta @story-8.192 @ac-43 @ac-44', () => {

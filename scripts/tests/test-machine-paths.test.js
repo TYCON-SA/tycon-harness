@@ -144,6 +144,7 @@ test('T4 ElFrenoDelCommit_LoCorre', () => {
   fs.mkdirSync(path.join(arnes, 'scripts', 'ci'), { recursive: true });
   fs.mkdirSync(path.join(arnes, 'scripts', 'lib'), { recursive: true });
   fs.copyFileSync(CHK, path.join(arnes, 'scripts', 'ci', 'check-test-machine-paths.js'));
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'), path.join(arnes, 'scripts', 'lib', 'clean-git-env.js'));
   fs.writeFileSync(path.join(arnes, 'scripts', 'lib', 'harness-sign.js'),
     "require('fs').appendFileSync(process.env.SIGN_LOG, `${process.argv[2]}\\n`); process.exit(process.env.HAS_PERMIT === '1' ? 0 : 1);\n");
   poner(d, { 'tests/capa.spec.js': `const lp = require('${CASA}/.tycon/harness/skills/tycon-pipeline/scripts/lib/layer-probe.js')\n` });

@@ -203,7 +203,7 @@ test('T6 OwnerNext_DelegadaSigueDelegada @story-8.319 @ac-4', (t) => {
   // no con el plan ni con eximir de la comparación con main: con una historia delicada, o sin marcador que diga cuál, los
   // da una persona aunque el perfil los delegue (fila 127 y T-542, delegation-routing.test.js). Con la plataforma de Mac:
   // en Windows el freno no consulta la delegación (T-949, owner-window.test.js) y la lista tampoco
-  const v = sl.viaQueAnda({ id: 'f-d', firma: 'write-after-release', destino: 'ses-a', comando: `node ${MARKER} release-write-after --for-session ses-a --reason x` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
+  const v = sl.viaQueAnda({ id: 'f-d', firma: 'lost-run', destino: 'ses-a', comando: `node ${MARKER} clear-session ses-a --lost` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   assert.strictEqual(v.delegada, true, 'lo que el perfil delega sigue delegado');
 });
 

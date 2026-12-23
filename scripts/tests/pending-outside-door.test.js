@@ -214,6 +214,20 @@ test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo
   assert.doesNotMatch(added.stderr, /DEF-2\.2-de-main/);
 });
 
+test('FueraDeLaPuerta_PreCommit_MergeSinMirar_NoMedido: si git no dice dónde está su carpeta no se sabe si hay un merge en curso: sale 3, no lo mide como un commit común', (t) => {
+  // 🔴 mutación: leer esa falla como «ningún otro padre»
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const r = repo([{ date: '2026-12-01T10:00:00Z', files: { [TODO]: `# TODO\n${OD.MARCA}\n` } }]);
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = tmp('git-sin-carpeta-');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = --absolute-git-dir ] && { echo "fatal: simulado" >&2; exit 128; }; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const look = (extra) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'check-frozen-pending.js'), '--repo', r.dir], { env: env(extra), encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(look().status, 0);
+  const blind = look({ PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  assert.strictEqual(blind.status, 3, blind.stderr);
+  assert.match(blind.stderr, /⛔ no pude mirar si hay un merge en curso \(fatal: simulado\): no medido\./);
+});
+
 // ── plazos en Windows (8/12): git que no contesta al arrancar ─────────────────────────────────────────────────────────
 // 🔴 mutación: leer la casilla abierta con un solo espacio (el control de las aprobaciones, retirado en T-639, la leía
 // con varios espacios o un tabulador: ese renglón entraría sin freno), o dejar que un commit saque la marca de congelado

@@ -64,6 +64,24 @@ trap 'rm -rf "$T"' EXIT
 
 VAR_ENV="CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
 
+# En Windows el módulo suma una cuarta pieza, la variable de seguridad NoDefaultCurrentDirectoryInExePath (T-908): la
+# mide apply-hooks.test.js, con su plataforma. Esta suite mide las tres piezas que el módulo comparte con el `.sh`, y en
+# Windows las mide con la forma de Mac y Linux (`platform` del módulo) sobre el disco de Windows: las rutas, las
+# escrituras, las copias y los reintentos son los de Windows. Las otras ramas de Windows del módulo (los permisos de
+# lectura, las reglas deny, los mods) están apagadas en toda la suite. S10 y S11 comparan con el `.sh`, y en Windows
+# harness.js aplica con install-tycon-hooks.ps1 (`applierPath` de scripts/setup/harness.js): el módulo y el `.sh` no se
+# juntan ahí. Salen NO MEDIDO, con su motivo.
+EN_WINDOWS=0; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
+LAB_PLATFORM=""; [ "$EN_WINDOWS" = 1 ] && LAB_PLATFORM=linux
+export LAB_PLATFORM
+no_medido() { suite_check; echo "  ⏭    — $1 NO MEDIDO en Windows: $2"; }
+# sh_runs_here <caso> — ¿corre acá el `.sh` contra el que se compara? En Windows no: lo dice y sale 1
+sh_runs_here() {
+  [ "$EN_WINDOWS" = 1 ] || return 0
+  no_medido "$1" "compara con install-tycon-hooks.sh, y en Windows harness.js aplica con install-tycon-hooks.ps1 (applierPath de scripts/setup/harness.js): el módulo y el .sh no se juntan ahí"
+  return 1
+}
+
 # Lo que se borra del ambiente de quien corre la suite (podría estar corriendo bajo harness.js, o con sus interruptores).
 ENV_UNSET=(-u TYCON_SETTINGS_PATH -u CLAUDE_MD_PATH -u CODEX_AGENTS_MD_PATH -u TYCON_HARNESS_SNAPSHOT_DIR -u TYCON_REPORT_PIECES -u TYCON_REPORT_HOOK_PREFIXES -u TYCON_REPORT_HOOK_EVENTS
      -u TYCON_HARNESS_LOCK_HELD -u TYCON_HARNESS_SHARED_DONE -u TYCON_NO_AUTOINSTALL -u TYCON_NO_CLAUDEMD_SYNC
@@ -88,11 +106,13 @@ call() {
   # las reglas deny, deny-permissions.test.js
   env "${ENV_UNSET[@]}" HOME="$h" TYCON_NO_MODS=1 TYCON_NO_READ_PERMISSIONS=1 TYCON_NO_DENY_RULES=1 LAB_TREE="${LAB_TREE:-$TREE}" LAB_MOD="${LAB_MOD:-$MOD}" "$@" node -e '
     const S = require(process.env.LAB_MOD);
-    const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE });
+    const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE, platform: process.env.LAB_PLATFORM || process.platform });
     process.stdout.write(JSON.stringify(r) + "\n");
   ' > "$out" 2> "$out.err"
 }
-# q <resultado.json> <expresión sobre r> — un valor del resultado (texto tal cual; lo demás, en JSON)
+# q <resultado.json> <expresión sobre r> — un valor del resultado (texto tal cual; lo demás, en JSON). La expresión no
+# empieza con «/»: el bash de Git en Windows lee un argumento que empieza con «/» como una ruta y lo convierte
+# (`/EBUSY/.test(…)` llegaría como `C:/Program Files/Git/EBUSY/…`)
 q() {
   node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     const v = new Function("r", "return (" + process.argv[2] + ")")(r);
@@ -299,14 +319,18 @@ if corre S7 && suite_part 1; then
   new_home "$H"; echo '{"hooks":{}}' > "$H/.claude/settings.json"
   env "${ENV_UNSET[@]}" HOME="$H" TYCON_NO_MODS=1 TYCON_NO_READ_PERMISSIONS=1 TYCON_NO_DENY_RULES=1 TYCON_HARNESS_SNAPSHOT_DIR="$T/s7-snap" node -e '
     const S = require(process.argv[1]);
-    S.applyShared({ home: process.env.HOME, env: process.env, tree: process.argv[2], backup: true });' "$MOD" "$TREE" 2>/dev/null
+    S.applyShared({ home: process.env.HOME, env: process.env, tree: process.argv[2], backup: true, platform: process.env.LAB_PLATFORM || process.platform });' "$MOD" "$TREE" 2>/dev/null
   [ "$(baks "$H")" = "1" ] && ok "S7 con backup: true deja el .bak aunque la variable esté puesta" || mal "S7 backup: true no dejó el .bak"
-  # los permisos del archivo no se abren: uno 600 sigue 600
+  # los permisos del archivo no se abren: uno 600 sigue 600. En Windows stat no da los permisos de POSIX (un archivo
+  # que se puede escribir da 666 con chmod 600 o sin él): ahí se mide que la escritura deja el modo que el archivo tenía
+  modo_de() { node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$1"; }
   new_home "$H"; echo '{"hooks":{}}' > "$H/.claude/settings.json"; chmod 600 "$H/.claude/settings.json"
+  MODO_ANTES="$([ "$EN_WINDOWS" = 1 ] && modo_de "$H/.claude/settings.json" || echo 600)"
   call "$H" "$T/s7c.json"
-  [ "$(node -p '(require("fs").statSync(process.argv[1]).mode & 0o777).toString(8)' "$H/.claude/settings.json")" = "600" ] \
-    && grep -q '"cleanupPeriodDays": 365' "$H/.claude/settings.json" \
-    && ok "S7 un settings.json con permisos 600 los conserva después de la escritura" || mal "S7 la escritura cambió los permisos de settings.json (o no escribió)"
+  MODO_DESPUES="$(modo_de "$H/.claude/settings.json")"
+  [ "$MODO_DESPUES" = "$MODO_ANTES" ] && grep -q '"cleanupPeriodDays": 365' "$H/.claude/settings.json" \
+    && ok "S7 un settings.json con chmod 600 conserva su modo después de la escritura (${MODO_ANTES})" \
+    || mal "S7 la escritura cambió los permisos de settings.json (antes ${MODO_ANTES}, después ${MODO_DESPUES}) o no escribió"
 fi
 
 if corre S8 && suite_part 1; then
@@ -386,7 +410,7 @@ run_installer() { # run_installer <home> <salida.txt> [VAR=valor…] [-- args de
     ${extra[@]+"${extra[@]}"} bash "$INST" "$@" > "$out" 2>&1
 }
 
-if corre S10 && suite_part 1; then
+if corre S10 && suite_part 1 && sh_runs_here S10; then
   echo "S10 · Shared_ByteForByte_AgainstRealInstaller"
   # 🔴 Sin el módulo la HOME «M» queda con la entrada sin tocar y `cmp` contra la del instalador falla.
   # El instalador REAL, suelto (sin TYCON_HARNESS_LOCK_HELD). Son TRES HOME distintas (la que prepara la entrada, la del
@@ -483,7 +507,7 @@ PY
     || mal "S10 las piezas difieren: ${PIEZAS}"
 fi
 
-if corre S11 && suite_part 2; then
+if corre S11 && suite_part 2 && sh_runs_here S11; then
   echo "S11 · Applier_UnderSharedDone_SkipsThree_LockOnlyDoesThem"
   # 🔴 Un `.sh` que no conociera la variable, bajo
   #    TYCON_HARNESS_SHARED_DONE=1 escribiría igual cleanupPeriodDays y la variable de env, copiaría los comandos y
@@ -656,7 +680,7 @@ if corre S12 && suite_part 1; then
         return real(from, to);
       };
       const S = require(process.env.LAB_MOD);
-      const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE });
+      const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE, platform: process.env.LAB_PLATFORM || process.platform });
       r.attempts = at.length; r.gaps = at.slice(1).map((t, i) => t - at[i]);
       process.stdout.write(JSON.stringify(r) + "\n");
     ' > "$out" 2> "$out.err"
@@ -683,7 +707,7 @@ if corre S12 && suite_part 1; then
     new_home "$H"; echo '{"hooks":{},"model":"x"}' > "$H/.claude/settings.json"; chmod "$mode" "$H/.claude/settings.json"; cp "$H/.claude/settings.json" "$T/s12-before.json"
     rc=0; call_busy "$H" "$T/s12b.json" EBUSY 99 || rc=$?
     if [ "$rc" = "0" ] && [ "$(q "$T/s12b.json" 'r.ok')" = "false" ] && [ "$(q "$T/s12b.json" 'r.attempts')" = "3" ] \
-       && [ "$(q "$T/s12b.json" '/EBUSY/.test(r.reason) && r.pieces.length === 0')" = "true" ] && cmp -s "$T/s12-before.json" "$H/.claude/settings.json" \
+       && [ "$(q "$T/s12b.json" 'r.pieces.length === 0 && /EBUSY/.test(r.reason)')" = "true" ] && cmp -s "$T/s12-before.json" "$H/.claude/settings.json" \
        && [ "$(leftovers "$H")" = "0" ] && [ "$(baks "$H")" = "0" ] && [ ! -e "$H/.claude/commands" ]; then
       ok "S12 ocupado siempre (settings.json ${mode}): tres intentos, ok:false con el motivo, nada escrito y nada tirado (ni temporal ni .bak)"
     else
@@ -694,7 +718,7 @@ if corre S12 && suite_part 1; then
   # 3. un código que NO es de «ocupado» no se reintenta (aunque el segundo intento hubiera pasado)
   new_home "$H"; echo '{"hooks":{}}' > "$H/.claude/settings.json"; cp "$H/.claude/settings.json" "$T/s12-before.json"
   rc=0; call_busy "$H" "$T/s12c.json" ENOSPC 1 || rc=$?
-  [ "$rc" = "0" ] && [ "$(q "$T/s12c.json" 'r.ok')" = "false" ] && [ "$(q "$T/s12c.json" 'r.attempts')" = "1" ] && [ "$(q "$T/s12c.json" '/ENOSPC/.test(r.reason)')" = "true" ] \
+  [ "$rc" = "0" ] && [ "$(q "$T/s12c.json" 'r.ok')" = "false" ] && [ "$(q "$T/s12c.json" 'r.attempts')" = "1" ] && [ "$(q "$T/s12c.json" 'r.ok === false && /ENOSPC/.test(r.reason)')" = "true" ] \
     && cmp -s "$T/s12-before.json" "$H/.claude/settings.json" && [ "$(leftovers "$H")" = "0" ] && [ "$(baks "$H")" = "0" ] \
     && ok "S12 ENOSPC (no es «ocupado»): un solo intento, ok:false, nada escrito ni tirado" \
     || mal "S12 ENOSPC: rc $rc · ok $(q "$T/s12c.json" 'r.ok') · intentos $(q "$T/s12c.json" 'r.attempts') · temporales $(leftovers "$H") · .bak $(baks "$H")"
@@ -728,7 +752,7 @@ if corre S13 && suite_part 1; then
       fs.renameSync = (from, to) => { if (/settings\.json$/.test(String(to))) throw busy("rename"); return realRename(from, to); };
       fs.rmSync = (p, o) => { if (stuck && stuck.test(String(p))) throw busy("rm"); return realRm(p, o); };
       const S = require(process.env.LAB_MOD);
-      const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE });
+      const r = S.applyShared({ home: process.env.HOME, env: process.env, tree: process.env.LAB_TREE, platform: process.env.LAB_PLATFORM || process.platform });
       process.stdout.write(JSON.stringify(r) + "\n");
     ' > "$2" 2> "$2.err"
   }
@@ -741,7 +765,7 @@ if corre S13 && suite_part 1; then
   rc=0; call_stuck "$H" "$T/s13a.json" tmp || rc=$?
   LEFT="$(leftover_tmp "$H")"
   if [ "$rc" = "0" ] && [ "$(q "$T/s13a.json" 'r.ok')" = "false" ] && [ -n "$LEFT" ] \
-     && [ "$(LEFT="$LEFT" q "$T/s13a.json" '/EBUSY/.test(r.reason) && r.reason.includes(process.env.LEFT)')" = "true" ]; then
+     && [ "$(LEFT="$LEFT" q "$T/s13a.json" 'r.reason.includes(process.env.LEFT) && /EBUSY/.test(r.reason)')" = "true" ]; then
     ok "S13 el temporal no se dejó borrar: ok:false, y el motivo nombra la ruta del temporal que quedó"
   else
     mal "S13 el temporal no se dejó borrar: rc $rc · ok $(q "$T/s13a.json" 'r.ok') · quedó «${LEFT}» · motivo «$(q "$T/s13a.json" 'r.reason')»"

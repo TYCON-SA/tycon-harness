@@ -373,8 +373,8 @@ function casa(t) {
   return { base, home, settings, list, suelta };
 }
 /** Corre un aplicador como lo corren los instaladores, con la casa de juguete. */
-function aplicar(C, { applier = APPLY, list = LIST, args = [], env = {} } = {}) {
-  const r = spawnSync(process.execPath, [applier, '--settings', C.settings, '--hooks-dir', path.join(ROOT, 'scripts', 'hooks'), '--skills', path.join(ROOT, 'skills'),
+function aplicar(C, { applier = APPLY, list = LIST, args = [], env = {}, skills = path.join(ROOT, 'skills') } = {}) {
+  const r = spawnSync(process.execPath, [applier, '--settings', C.settings, '--hooks-dir', path.join(ROOT, 'scripts', 'hooks'), '--skills', skills,
     '--list', list, '--effects', EFFECTS, '--report-out', path.join(C.base, 'r.txt'), '--json-out', path.join(C.base, 'r.json'), ...args], {
     encoding: 'utf8', timeout: 120000,
     env: { PATH: process.env.PATH, ...fakeHomeEnv(C.home), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', ...env },
@@ -418,8 +418,6 @@ test('T1 PreBash_OneEntry_ReplacesLooseOnes @story-10.27 @ac-1 @ac-15', (t) => {
   assert.deepStrictEqual([...veces.keys()].sort(), [...hoy.keys()].sort(), 'los mismos frenos que hoy');
   // el gancho escrito a mano, intacto
   assert.ok(s.hooks.PreToolUse.some((b) => JSON.stringify(b) === JSON.stringify(MANO)), 'el gancho a mano queda como estaba');
-  // la parte Edit|Write de on-bash-write-after.js, suelta
-  assert.ok(antes(s).some((x) => x.matcher === 'Edit|Write|MultiEdit|NotebookEdit' && /on-bash-write-after\.js"/.test(x.command)), 'la parte de Edit|Write queda suelta');
   // otra vez: no cambia nada
   const bytes = fs.readFileSync(C.settings, 'utf8');
   aplicar(C);
@@ -465,8 +463,8 @@ test('T13 PreBash_EntryTimeout_OnlyWithNumbers @story-10.27 @ac-13', () => {
 
 // ── T15 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** El aplicador y la lista de antes de la historia, en una carpeta que ve las bibliotecas de hoy; null sin git. */
-function versionDeAntes(C) {
-  const show = (rel) => spawnSync('git', ['-C', ROOT, 'show', `${BASE}:${rel}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function versionDeAntes(C, commit = BASE) {
+  const show = (rel) => spawnSync('git', ['-C', ROOT, 'show', `${commit}:${rel}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const ap = show('scripts/setup/apply-hooks.js');
   const li = show('scripts/setup/hooks-list.json');
   if (ap.status !== 0 || li.status !== 0) return null;
@@ -688,7 +686,7 @@ test('T13 PreBash_OwnClock_DecidesApart_HungThreadDoesNotHold @story-10.27 @ac-1
 // 🔴 Falla con: un freno que frena al vencer su propio reloj y que, cortado por el grupo, deja pasar el comando sin mirarlo
 // (T-1696: con carga 140 el freno de escrituras anotó FRENÓ, tardó 8 s en salir, el grupo lo cortó y el comando corrió).
 // La tabla es la de verdad; los frenos, de juguete con su nombre.
-const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'on-bash-write-after.js', 'pr-auto-complete-guard.js',
+const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'pr-auto-complete-guard.js',
   'session-cap-guard.js', 'background-question-guard.js'];
 const textoDe = (r) => blockText({ code: r.code, stdout: r.stdout, stderr: r.stderr });
 for (const [caso, cuerpo] of [
@@ -933,4 +931,118 @@ test('T27 PreBash_Windows_UnsafeTree_OldEntryOut_NoDoubleRun @story-10.27 @ac-15
   const veces = antes(leer(C)).filter((x) => alcanzaConsola(x.matcher) && /on-bash-write-gate\.js"/.test(x.command)).length;
   assert.strictEqual(veces, 1, 'el freno de las skills corre una vez antes de cada comando');
   assert.ok(!antes(leer(C)).some((x) => /\$/.test(x.command)), 'ningún comando con la ruta insegura');
+});
+
+// ── el freno de escrituras de después, retirado ─────────────────────────────────────────────────────────────────────
+// El último main que todavía lo registraba: su aplicador y su lista son los de una máquina instalada hoy.
+const CON_EL_DE_DESPUES = '6acd8ba2286acb15256087d3173ca268bb32a9c7';
+const DE_DESPUES = path.join('tycon-pipeline', 'scripts', 'on-bash-write-after.js');
+const EL_QUE_QUEDA = path.join(ROOT, 'skills', DE_DESPUES);
+const LANZADOR_WIN = path.join(ROOT, 'scripts', 'lib', 'run-sh-hook.js');
+const EDICION = JSON.stringify({ session_id: 'prueba', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'a.txt', old_string: 'a', new_string: 'b' } });
+/** Los archivos que nombra el comando de un gancho, entre comillas. */
+const archivosDe = (cmd) => [...String(cmd).matchAll(/"([^"$%]+\.(?:js|sh|ps1))"/g)].map((m) => m[1]);
+/** Las skills de la máquina de antes: las de hoy, sin sus pruebas, con el freno de después de ese commit. */
+function skillsDeAntes(C) {
+  const r = spawnSync('git', ['-C', ROOT, 'show', `${CON_EL_DE_DESPUES}:skills/${DE_DESPUES.split(path.sep).join('/')}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) return null;
+  const dir = path.join(C.base, 'skills');
+  fs.cpSync(path.join(ROOT, 'skills'), dir, { recursive: true, filter: (p) => !p.split(path.sep).some((x) => x === 'tests' || x === 'node_modules') });
+  fs.writeFileSync(path.join(dir, DE_DESPUES), r.stdout);
+  return dir;
+}
+/** Una máquina instalada con la versión de antes: sus skills y su registro de ganchos. */
+function maquinaDeAntes(t, plataforma) {
+  const C = casa(t);
+  const vieja = versionDeAntes(C, CON_EL_DE_DESPUES);
+  const skills = vieja && skillsDeAntes(C);
+  if (!skills) return null;
+  aplicar(C, { applier: vieja.applier, list: vieja.list, args: ['--platform', plataforma], skills });
+  return { C, skills };
+}
+/** Los comandos del registro que nombran al freno retirado. */
+const comandosDelRetirado = (s) => Object.values(s.hooks || {}).flatMap((bs) => bs.flatMap((b) => (b.hooks || []).map((h) => h.command)))
+  .filter((c) => /on-bash-write-after\.js"/.test(c));
+/** Corre con el lanzador de Windows cada registro viejo del freno retirado, como lo haría una sesión con ese registro. */
+function correrRegistrosViejos(comandos, archivo) {
+  return comandos.map((c) => {
+    const gate = /run-sh-hook\.js" --gate /.test(c);
+    const r = spawnSync(process.execPath, [LANZADOR_WIN, ...(gate ? ['--gate'] : []), archivo], { input: EDICION, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    return { gate, code: r.status, niega: /"permissionDecision":"deny"/.test(r.stdout || '') };
+  });
+}
+
+// 🔴 Falla con: una máquina que actualiza desde la versión que todavía lo registraba queda con un registro suyo, o pierde
+//    el freno de antes en la entrada de los frenos de consola; en Mac y Linux, y con el aplicador de Windows.
+test('PreBash_Upgrade_WriteAfterRetired_NoHookToMissingFile_WriteGateStays', (t) => {
+  for (const plataforma of ['posix', 'windows']) {
+    const m = maquinaDeAntes(t, plataforma);
+    if (!m) { t.skip(`sin el commit ${CON_EL_DE_DESPUES.slice(0, 9)} en este clon: no hay versión de antes`); return; }
+    const { C, skills } = m;
+    assert.ok(comandosDelRetirado(leer(C)).length > 0, `${plataforma}: la versión de antes lo registra`);
+    // la versión nueva trae el archivo que no hace nada
+    fs.copyFileSync(EL_QUE_QUEDA, path.join(skills, DE_DESPUES));
+    aplicar(C, { args: ['--platform', plataforma], skills });
+    const s = leer(C);
+    assert.deepStrictEqual(comandosDelRetirado(s), [], `${plataforma}: al actualizar no queda ningún registro suyo`);
+    assert.ok(antes(s).some((x) => ah.isPreBashCmd(x.command) && /on-bash-write-gate\.js"/.test(x.command)),
+      `${plataforma}: el freno de antes sigue en la entrada de los frenos de consola`);
+    if (plataforma === 'posix' && !EN_WINDOWS) {
+      for (const ev of Object.keys(s.hooks)) {
+        for (const b of s.hooks[ev]) for (const h of b.hooks || []) {
+          for (const f of archivosDe(h.command).filter((x) => path.isAbsolute(x))) assert.ok(fs.existsSync(f), `${ev}: ${f} no existe`);
+        }
+      }
+    }
+  }
+});
+
+// 🔴 Falla con: en Windows, un registro viejo del freno retirado niega toda edición, en los dos momentos en que todavía
+//    existe: mientras la máquina se actualiza (los archivos ya cambiaron y los registros no), y en una sesión abierta
+//    desde antes, que sigue con los registros que leyó al abrir aunque la máquina ya los reescribió.
+test('PreBash_Windows_OldRegistrationOfRetiredBrake_DoesNotDenyEdits', (t) => {
+  const m = maquinaDeAntes(t, 'windows');
+  if (!m) { t.skip(`sin el commit ${CON_EL_DE_DESPUES.slice(0, 9)} en este clon: no hay versión de antes`); return; }
+  const { C, skills } = m;
+  const viejos = comandosDelRetirado(leer(C));
+  assert.ok(viejos.some((c) => /run-sh-hook\.js" --gate /.test(c)), 'la versión de antes lo registra en Windows como un freno, con el lanzador');
+  const archivo = path.join(skills, DE_DESPUES);
+  // la prueba puede fallar: sin el archivo, el lanzador niega
+  fs.rmSync(archivo);
+  assert.ok(correrRegistrosViejos(viejos, archivo).some((r) => r.niega), 'sin el archivo, el registro viejo niega la edición');
+  // durante la actualización: los archivos ya son los nuevos, el registro todavía el viejo
+  fs.copyFileSync(EL_QUE_QUEDA, archivo);
+  for (const r of correrRegistrosViejos(viejos, archivo)) {
+    assert.deepStrictEqual([r.niega, r.code], [false, 0], `durante la actualización (${r.gate ? 'freno' : 'aviso'}): no niega`);
+  }
+  // la sesión abierta desde antes: la máquina ya reescribió sus registros, la sesión sigue con los viejos
+  aplicar(C, { args: ['--platform', 'windows'], skills });
+  assert.deepStrictEqual(comandosDelRetirado(leer(C)), [], 'la máquina ya no lo registra');
+  for (const r of correrRegistrosViejos(viejos, archivo)) {
+    assert.deepStrictEqual([r.niega, r.code], [false, 0], `sesión abierta con el registro viejo (${r.gate ? 'freno' : 'aviso'}): no niega`);
+  }
+});
+
+// 🔴 Falla con: el archivo que queda en lugar del freno retirado carga otra pieza del arnés (con el árbol a medio cambiar
+//    no la encontraría), espera de más o sale con algo que no es 0.
+test('PreBash_RetiredBrakePlaceholder_ExitsZeroAlone', () => {
+  const texto = fs.readFileSync(EL_QUE_QUEDA, 'utf8');
+  assert.doesNotMatch(texto, /require\(/, 'no carga ninguna otra pieza');
+  const conEvento = spawnSync(process.execPath, [EL_QUE_QUEDA], { input: EDICION, encoding: 'utf8', timeout: 10000, windowsHide: true });
+  assert.deepStrictEqual([conEvento.status, conEvento.stdout, conEvento.stderr], [0, '', '']);
+  const sinEntrada = spawnSync(process.execPath, [EL_QUE_QUEDA], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 10000, windowsHide: true });
+  assert.strictEqual(sinEntrada.status, 0);
+});
+
+// 🔴 Falla con: cuando el archivo de un freno retirado ya no está, la entrada de los frenos de consola que todavía lo
+//    nombra deja de frenar lo que frena otro, o frena todo lo que antes pasaba.
+test('PreBash_MemberFileGone_TheOthersDecideAsBefore', (t) => {
+  const L = lab(t);
+  const falta = path.join(L.base, 'on-bash-write-after.js');
+  const frena = L.toy('frena.js', "process.stderr.write('FRENA-EL-DE-ANTES\\n'); process.exit(2);");
+  const r = launch(L, [[frena, 'Bash|PowerShell|Monitor'], [falta, 'Bash|PowerShell|Monitor']], ev('Bash', 'echo x > a.txt'));
+  assert.match(blockText(r) || '', /FRENA-EL-DE-ANTES/, `frena aunque falte el archivo de otro freno: ${r.code} ${r.stderr}`);
+  const pasa = L.toy('pasa.js', 'process.exit(0);');
+  const p = launch(L, [[pasa, 'Bash|PowerShell|Monitor'], [falta, 'Bash|PowerShell|Monitor']], ev('Bash', 'ls'));
+  assert.strictEqual(blockText(p), null, `lo que pasaba sigue pasando: ${p.code} ${p.stdout} ${p.stderr}`);
 });

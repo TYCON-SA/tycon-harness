@@ -14,6 +14,8 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$RAIZ/scripts/publishing/profile-equivalence.js"
+# shellcheck source=lib/native-path.sh
+. "$RAIZ/scripts/tests/lib/native-path.sh"
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
@@ -163,8 +165,10 @@ rc=$(correr "$T/gc-a.json" "$T/gc-b.json")
 # REG-D10c · un clon del arnés en una carpeta con cualquier nombre (el aplicador escribe la ruta real del clon): sus
 # hooks cuentan; uno que falta → 1
 CLON="$T/otra-carpeta/mi-arnes"; mkdir -p "$CLON/scripts/hooks"; : > "$CLON/scripts/install-tycon-hooks.sh"; : > "$CLON/scripts/hooks/retro-pending.js"; : > "$CLON/scripts/hooks/branch-guard-notice.js"
-printf '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/branch-guard-notice.js\\"" } ] } ], "PostToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/retro-pending.js\\"" } ] } ] } }\n' "$CLON" "$CLON" > "$T/cl-a.json"
-printf '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/branch-guard-notice.js\\"" } ] } ] } }\n' "$CLON" > "$T/cl-b.json"
+# la ruta del clon, como la escribe el aplicador: la que lee Node (en Windows `C:/…`, no la `/tmp/…` del bash de Git)
+CLON_N="$(native_path "$CLON")"
+printf '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/branch-guard-notice.js\\"" } ] } ], "PostToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/retro-pending.js\\"" } ] } ] } }\n' "$CLON_N" "$CLON_N" > "$T/cl-a.json"
+printf '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "node \\"%s/scripts/hooks/branch-guard-notice.js\\"" } ] } ] } }\n' "$CLON_N" > "$T/cl-b.json"
 rc=$(correr "$T/cl-a.json" "$T/cl-b.json")
 [ "$rc" = "1" ] && grep -q 'retro-pending' "$T/salida.txt" && ok "REG-D10c clon en otra carpeta: falta retro-pending → 1 y lo nombra" \
   || mal "REG-D10c clon en otra carpeta → rc $rc: $(cat "$T/salida.txt")"
