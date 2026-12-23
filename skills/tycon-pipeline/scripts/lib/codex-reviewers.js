@@ -264,7 +264,7 @@ async function run(o) {
   const repo = path.resolve(o.repo || marker.repoPath || process.cwd());
   const storyPath = o.story ? path.resolve(o.story) : marker.storyPath;
   const storyId = marker.storyId ? String(marker.storyId) : null;
-  const { resolveRunDir } = require('../pipeline.js');
+  const { resolveRunDir } = require('./run-dir.js');
   const runDir = storyId ? resolveRunDir(repo, storyId, true, storyPath || undefined) : null;
   if (!runDir) return fail('no encuentro la carpeta de la ejecución (sin marcador con la story de esta sesión).');
   const reportsDir = path.join(runDir, REPORTS_DIR);

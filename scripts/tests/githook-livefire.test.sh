@@ -922,11 +922,10 @@ fi
 rm -rf "$T"
 fi
 
-# ── C-28 · T26 R3_DashboardSeries_PipelinesAndCapturerShim ──────────────
+# ── C-28 · T26 R3_DashboardSeries_PipelinesAndPreCommit ──────────────
 # Cinco piezas viven en scripts/lib/. Los pipelines del arnés corren en Azure desde un checkout del arnés: si un yml
-# siguiera nombrando la ruta vieja andaría por el reemplazo… que la copia pública no lleva. Así que (a) los yml parsean,
-# (b) ningún archivo de este carril nombra una ruta vieja y cada ruta nueva existe, (c) el reemplazo de la vieja da lo
-# mismo que la nueva (el revisor de retrospectiva de agent-skills sigue llamando la vieja hasta el retiro) y (d) el
+# siguiera nombrando la ruta vieja, no la encontraría. Así que (a) los yml parsean,
+# (b) ningún archivo de este carril nombra una ruta vieja y cada ruta nueva existe y (c) el
 # pre-commit real lintea por la ruta nueva aunque la vieja no esté. Las rutas viejas salen del mapa, nunca escritas acá.
 # los yml del arnés viven en pipelines/ y la plantilla en pipelines/templates/
 # (la validación y su plantilla son del repo privado; la plantilla del hook de stories vive
@@ -950,7 +949,7 @@ else
   suite_check; echo "  ⚠️   — C-28 T26 yml NO MEDIDO — sin PyYAML en esta máquina. No es un verde."
 fi
 if [ ! -f "$RAIZ/perfil-equipo.json" ] || [ ! -f "$RAIZ/scripts/lib/renames.json" ]; then
-  echo "  ⏭️   — C-28 T26 rutas viejas y reemplazo: NO MEDIDO — copia pública sin el mapa"
+  echo "  ⏭️   — C-28 T26 rutas viejas: NO MEDIDO — copia pública sin el mapa"
 else
   # «vieja<TAB>nueva» de las cinco piezas
   R3_PARES="$(node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -972,34 +971,7 @@ else
     mal "C-28 T26 rutas de la tanda R3 (entradas en el mapa: $R3_N):$R3_PROBLEMAS"
   fi
 
-  # (c) el validador del tablero por la ruta vieja (el reemplazo) y por la nueva: misma salida, mismo código
-  DS_NUEVA="$(printf '%s\n' "$R3_PARES" | awk -F'\t' '$2 ~ /\/dashboard-series\.js$/ {print $2}')"
-  DS_VIEJA="$(printf '%s\n' "$R3_PARES" | awk -F'\t' '$2 ~ /\/dashboard-series\.js$/ {print $1}')"
-  if [ -z "$DS_VIEJA" ] || [ ! -f "$RAIZ/$DS_VIEJA" ] || [ ! -f "$RAIZ/$DS_NUEVA" ]; then
-    mal "C-28 T26 falta el validador del tablero en la ruta nueva o su reemplazo en la vieja (${DS_VIEJA:-sin entrada} → ${DS_NUEVA:-?})"
-  else
-    T=$(mktemp -d); mkdir -p "$T/sano" "$T/roto" "$T/casa"
-    ULTIMO="$(ls "$RAIZ/.dashboard" 2>/dev/null | grep -E '^metrics-.*\.json$' | tail -1)"
-    [ -n "$ULTIMO" ] && cp "$RAIZ/.dashboard/$ULTIMO" "$T/sano/"
-    printf '{' > "$T/roto/metrics-2026-01-01-lab-roto.json"
-    R3_DIF=""
-    for d in sano roto; do
-      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" USERPROFILE="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_VIEJA" --validate --dir "$T/$d" ) > "$T/v.out" 2> "$T/v.err"; RCV=$?
-      ( cd "$RAIZ" && env -u TF_BUILD HOME="$T/casa" USERPROFILE="$T/casa" TYCON_NO_NIGHTLY_EXAM=1 node "$DS_NUEVA" --validate --dir "$T/$d" ) > "$T/n.out" 2> "$T/n.err"; RCN=$?
-      if [ "$RCV" != "$RCN" ] || ! cmp -s "$T/v.out" "$T/n.out" || ! cmp -s "$T/v.err" "$T/n.err"; then
-        R3_DIF="$R3_DIF · $d (vieja exit $RCV, nueva exit $RCN)"
-      fi
-      [ "$d" = "roto" ] && RC_ROTO=$RCN
-    done
-    if [ -z "$R3_DIF" ] && [ "${RC_ROTO:-0}" = "1" ]; then
-      ok "C-28 T26 el validador del tablero por la ruta vieja (el reemplazo) da la misma salida y el mismo código que por la nueva (sano y roto)"
-    else
-      mal "C-28 T26 la ruta vieja y la nueva difieren:${R3_DIF:- (el roto no salió 1: exit ${RC_ROTO:-?})}"; sed -n '1,6p' "$T/v.err"
-    fi
-    rm -rf "$T"
-  fi
-
-  # (d) el pre-commit real del arnés, sin la ruta vieja del lint en el laboratorio: igual lintea (por la nueva)
+  # (c) el pre-commit real del arnés, sin la ruta vieja del lint en el laboratorio: igual lintea (por la nueva)
   LINT_VIEJA="$(printf '%s\n' "$R3_PARES" | awk -F'\t' '$2 ~ /\/lint-story-frontmatter\.js$/ {print $1}')"
   T=$(mktemp -d); montar "$T"
   if [ -n "$LINT_VIEJA" ] && [ -f "$T/repo/$LINT_VIEJA" ]; then
