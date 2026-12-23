@@ -83,18 +83,23 @@
 #   GUARD · la suite corta si la HOME no es la del laboratorio (nada corre sobre la ~/.claude de verdad).
 # Uso: bash scripts/tests/harness-repoint.test.sh [--only T32|T33|T34|T35|LINK|CRASH|ADOPT|REAL|SAME|VIEW|BACK|STATE|NFF|ARGS|REDETECT|IDENTITY|HIDDEN|POP|PARTIAL|CONTAINS|GUARD]
 set -uo pipefail
+# va en 4 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-repoint.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 4
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"   # negar de verdad la escritura, también en Windows
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # lo que esta máquina no deja medir: se cuenta, y una suite con algo sin medir no dice «todo verde»
 NO_MEDIDOS=0
-no_medido() { echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
+no_medido() { suite_check; echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
 T_INICIO=$(date +%s)
-BASE="$(mktemp -d)"
+# en Windows, `C:/…`: la forma en que git guarda y contesta el origin que esta suite compara
+BASE="$(native_path "$(mktemp -d)")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-repoint || exit 1
 # u+rwx (no sólo u+w): una carpeta que una prueba dejó en `chmod 000` también se puede recorrer y borrar
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
@@ -107,7 +112,8 @@ estado() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1
 # estado_set '<sentencias js sobre d>'  — edita el estado a mano (sólo las pruebas lo hacen)
 estado_set() { node -e 'const fs=require("fs"),p=process.argv[1];const d=JSON.parse(fs.readFileSync(p,"utf8"));(new Function("d",process.argv[2]))(d);fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n")' "$(ESTADO)" "$1"; }
 fuente() { estado "(d.sources.find((s)=>s.name==='$1')||{})['$2']"; }
-doctor_json() { node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
+# (el bash de Git toma el `/…/` de una expresión regular por una ruta y se la cambia a node: el argumento va tal cual)
+doctor_json() { MSYS2_ARG_CONV_EXCL='*' node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{const d=JSON.parse(s);const v=(new Function("d","return ("+process.argv[1]+")"))(d);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})' "$1" 2>/dev/null; }
 head_de() { harness_lab_git "$1" rev-parse HEAD; }
 sk() { harness_lab_git "$LAB_SKILLS" "$@"; }          # git en el clon viejo de agent-skills
 origen_de() { harness_lab_git "$1" remote get-url origin; }
@@ -205,6 +211,8 @@ cat > "$BASE/blind-bin/git" <<EOF
 # LAB_GIT_ARM, recién empieza a fallar DESPUÉS de una llamada que calza con ese patrón (la deja pasar y prende la marca
 # LAB_GIT_ARMED): así falla una lectura que el comando repite, sólo a partir de cierto paso
 all=" \$* "
+# node le pasa a git la carpeta con la barra de Windows, y los patrones están escritos con la otra
+case "\$all" in *\\\\*) all="\$(printf '%s' "\$all" | tr '\\\\' '/')" ;; esac
 if [ -n "\${LAB_GIT_ARM:-}" ]; then
   case "\$all" in \$LAB_GIT_ARM) : > "\$LAB_GIT_ARMED"; exec "$LAB_REAL_GIT" "\$@" ;; esac
   [ -f "\$LAB_GIT_ARMED" ] || exec "$LAB_REAL_GIT" "\$@"
@@ -223,14 +231,17 @@ fi
 exec "$LAB_REAL_GIT" "\$@"
 EOF
 chmod +x "$BASE/blind-bin/git"
-blind_git() { local pats="$1"; shift; PATH="$BASE/blind-bin:$PATH" LAB_GIT_FAIL="$pats" "$@"; }
+# en Windows Node sólo lanza un `.exe`: sin él, el git de laboratorio no se usa y el arnés llama al de verdad
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/blind-bin/git" || mal "no pude armar el git de laboratorio"
+BLIND_PATH="$(bash_path "$BASE/blind-bin")"
+blind_git() { local pats="$1"; shift; PATH="$BLIND_PATH:$PATH" LAB_GIT_FAIL="$pats" "$@"; }
 # blind_git_after '<patrón que arma>' '<patrones>' <comando…>  — igual, pero falla recién después de la llamada que arma
 # blind_git_once '<patrones>' <comando…>  — igual, pero sólo falla la primera llamada que calza
-blind_git_once() { local pats="$1"; shift; rm -f "$BASE/blind-bin/once"; PATH="$BASE/blind-bin:$PATH" LAB_GIT_ONCE="$BASE/blind-bin/once" LAB_GIT_FAIL="$pats" "$@"; }
-blind_git_after() { local arm="$1" pats="$2"; shift 2; rm -f "$BASE/blind-bin/armed"; PATH="$BASE/blind-bin:$PATH" LAB_GIT_ARM="$arm" LAB_GIT_ARMED="$BASE/blind-bin/armed" LAB_GIT_FAIL="$pats" "$@"; }
+blind_git_once() { local pats="$1"; shift; rm -f "$BASE/blind-bin/once"; PATH="$BLIND_PATH:$PATH" LAB_GIT_ONCE="$BASE/blind-bin/once" LAB_GIT_FAIL="$pats" "$@"; }
+blind_git_after() { local arm="$1" pats="$2"; shift 2; rm -f "$BASE/blind-bin/armed"; PATH="$BLIND_PATH:$PATH" LAB_GIT_ARM="$arm" LAB_GIT_ARMED="$BASE/blind-bin/armed" LAB_GIT_FAIL="$pats" "$@"; }
 
 # ═══ T32 · Repoint_FastForward_NothingMovesOnDisk_StateUpdated_Idempotent ════════════════════════════════════════════
-if corre T32; then
+if suite_part 1 && corre T32; then
   maquina "$BASE/t32" || mal "T32 no pude armar la máquina del equipo después del corte"
   [ -f "$LAB_SKILLS/.githooks/pre-commit" ] && [ ! -e "$LAB_SKILLS/scripts" ] || mal "T32 precondición: el clon viejo no tiene la forma esperada"
   EXTRAS0="$(harness_lab_clone_extras "$LAB_SKILLS")"; STATUS0="$(sk status --porcelain --ignored)"; STASH0="$(sk stash list --format='%H %gs')"
@@ -325,12 +336,12 @@ if corre T32; then
 fi
 
 # ═══ T34 · Repoint_KeyOff_BackToOldRemoteAndCommit_RoundTripIdentical ════════════════════════════════════════════════
-if corre T34 || corre CRASH; then
+if suite_part 1 && { corre T34 || corre CRASH; }; then
   maquina "$BASE/t34" || mal "T34 no pude armar la máquina del equipo después del corte"
   printf 'dentro de una carpeta que deja de verse\n' > "$LAB_SKILLS/.tycon/lab-local.txt"   # sin versionar, en una carpeta que la ida oculta
   foto "$BASE/t34/antes"; foto_estado "$BASE/t34/antes.estado"
 fi
-if corre T34; then
+if suite_part 1 && corre T34; then
   SALIDA="$(con_llave harness startup 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(origen_de "$LAB_SKILLS")" = "$LAB_REMOTE_UNIFIED" ] && [ "$(head_de "$LAB_SKILLS")" = "$LAB_COMMIT_UNION" ] && [ -f "$LAB_SKILLS/.tycon/lab-local.txt" ] && [ ! -e "$LAB_SKILLS/.tycon/lab-config.yaml" ] \
     && ok "T34 la ida: re-apuntado, y lo sin versionar de una carpeta que deja de verse sigue en su lugar" || mal "T34 la ida no pasó (rc $RC): $SALIDA"
@@ -386,7 +397,7 @@ if corre T34; then
 fi
 
 # ═══ CRASH · una ida que se cortó en el medio se deshace sola ═════════════════════════════════════════════════════════
-if corre CRASH; then
+if suite_part 1 && corre CRASH; then
   [ "$(origen_de "$LAB_SKILLS")" = "$LAB_REMOTE_SKILLS" ] || { harness update >/dev/null 2>&1; }
   harness_lab_pull_tree >/dev/null 2>&1; harness update >/dev/null 2>&1
   foto "$BASE/t34/crash.antes"; foto_estado "$BASE/t34/crash.antes.estado"
@@ -408,7 +419,7 @@ if corre CRASH; then
 fi
 
 # ═══ T33 · Repoint_CannotMove_NothingTouched_NoticeNamesCause ════════════════════════════════════════════════════════
-if corre T33; then
+if suite_part 1 && corre T33; then
   maquina "$BASE/t33" || mal "T33 no pude armar la máquina del equipo después del corte"
   harness_lab_publish tree "versión nueva: si algo se moviera, se vería" skills/tycon-pipeline/V2.md "v2"
   FRASE='la llave pide el repo unificado y este clon sigue en el viejo'
@@ -467,21 +478,21 @@ if corre T33; then
     && ok "T33 sin red: no se movió nada, el aviso dice «sin red» y la causa queda como pasajera" || mal "T33 sin red: rc $RC, blocked $(estado 'd.repoint.blocked'), aviso $(estado 'd.notice') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -4)"
   harness_lab_git "$LAB_TREE" remote set-url origin "$URL_BUENA"; estado_set "d.sources.find((s)=>s.name==='harness').url='$URL_BUENA'"
   # (f) un fallo a mitad de camino (la carpeta del clon no deja escribir): vuelve a como estaba y lo dice
-  if [ "$(id -u)" != 0 ]; then
-    chmod 555 "$LAB_SKILLS"
+  if node "$NO_ACCESS" frenan; then
+    node "$NO_ACCESS" sin-escritura "$LAB_SKILLS"
     foto "$BASE/t33/antes"
     SALIDA="$(con_llave harness update 2>&1)"; RC=$?
     COPIAS="$(copias_de repoint)"
     con_llave harness startup >/dev/null 2>&1   # el arranque siguiente reintenta (es pasajero) y vuelve a fallar
     COPIAS2="$(copias_de repoint)"
-    chmod 755 "$LAB_SKILLS"
+    node "$NO_ACCESS" devolver "$LAB_SKILLS" 755
     foto "$BASE/t33/despues"
     [ "$RC" = 2 ] && igual "$BASE/t33/antes" "$BASE/t33/despues" && [ "$(estado 'd.repoint.pending')" = null ] && [ "$(estado 'd.repoint.applied')" = null ] \
       && ok "T33 un fallo a mitad de camino (no se puede escribir en el clon): la máquina vuelve a como estaba y lo dice" || mal "T33 fallo a mitad de camino: rc $RC, repoint $(estado 'd.repoint') · $(diff "$BASE/t33/antes" "$BASE/t33/despues" | head -8): $SALIDA"
     [ "$(estado 'd.repoint.blocked.transient')" = true ] && [ "$COPIAS" = 1 ] && [ "$COPIAS2" = 1 ] \
       && ok "T33 …es pasajero (un archivo tomado por otro programa): se reintenta en el arranque siguiente, sin ir gastando copias de seguridad" || mal "T33 fallo a mitad de camino: pasajero=$(estado 'd.repoint.blocked.transient'), copias $COPIAS → $COPIAS2"
   else
-    echo "  ⏭   — T33 NO MEDIDO: «un fallo a mitad de camino» (corre como root: no hay permiso que negar)"
+    no_medido T33 "«un fallo a mitad de camino»: los permisos no frenan acá (root, o un administrador de Windows con el privilegio de respaldo)"
   fi
   # (g) historia sin unir: el repo viejo recibió un commit DESPUÉS de la unión y el clon lo bajó
   harness_lab_publish skills "un commit en el repo viejo, después de la unión"
@@ -500,7 +511,7 @@ if corre T33; then
 fi
 
 # ═══ T35 · Guard_TipWithoutSkills_NeverApplied ═══════════════════════════════════════════════════════════════════════
-if corre T35; then
+if suite_part 2 && corre T35; then
   GUARDA='la versión nueva no trae las skills: no se aplica'
   # (1) la máquina re-apuntada
   maquina "$BASE/t35a" || mal "T35 no pude armar la máquina del equipo"
@@ -562,11 +573,11 @@ if corre T35; then
 fi
 
 # ═══ LINK · ~/.claude/agent-skills es un enlace a un clon viejo que vive en otra carpeta ══════════════════════════════
-if corre LINK; then
+if suite_part 1 && corre LINK; then
   lab_team "$BASE/link" toy || mal "LINK no pude armar la máquina"
   OTRA="$LAB/clones/skills-in-another-folder"
-  mv "$LAB_SKILLS" "$OTRA" && ln -s "$OTRA" "$LAB_SKILLS" || mal "LINK no pude mover el clon viejo"
-  rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; ln -s "$OTRA/skills" "$LAB_HOME/.claude/skills"; ln -s "$OTRA/agents" "$LAB_HOME/.claude/agents"
+  mv "$LAB_SKILLS" "$OTRA" && make_link "$OTRA" "$LAB_SKILLS" || mal "LINK no pude mover el clon viejo"
+  rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; make_link "$OTRA/skills" "$LAB_HOME/.claude/skills"; make_link "$OTRA/agents" "$LAB_HOME/.claude/agents"
   harness install --yes >/dev/null 2>&1 && harness_lab_cut && harness update >/dev/null 2>&1 || mal "LINK la máquina no quedó instalada después del corte"
   foto "$BASE/link/antes"; foto_estado "$BASE/link/antes.estado"
   CANON="$LAB_TREE/scripts/lib/canonical-path.js"
@@ -588,7 +599,7 @@ fi
 # con la llave prendida el arranque encontraba un clon «con una vista reducida propia», no lo podía re-apuntar y —por la
 # regla «ninguna fuente se mueve»— la máquina dejaba de actualizarse. El clon guarda su propia constancia (dentro de su
 # .git): el mecanismo la reconoce, no dice nada, y la vuelta sigue sabiendo a dónde volver.
-if corre ADOPT; then
+if suite_part 2 && corre ADOPT; then
   maquina "$BASE/adopt" || mal "ADOPT no pude armar la máquina del equipo después del corte"
   foto "$BASE/adopt/antes"
   con_llave harness startup >/dev/null 2>&1
@@ -619,23 +630,33 @@ if corre ADOPT; then
 fi
 
 # ═══ REAL · con el aplicador de verdad: re-apuntar no le hace decir nada nuevo ═══════════════════════════════════════
-if corre REAL; then
+if suite_part 2 && corre REAL; then
+  # el aplicador que harness.js corre en este sistema (harness.js, applierPath): en Windows, el .ps1. El .sh registra los
+  # frenos .js con la forma de Mac y Linux: corrido en Windows, cada uno reescribe lo que dejó el otro y lo dice
+  real_applier() { # real_applier [--check]
+    case "$(uname -s 2>/dev/null)" in
+      MINGW*|MSYS*|CYGWIN*)
+        local check=""; [ "${1:-}" = --check ] && check=-Check
+        harness_lab_isolated pwsh -NoProfile -ExecutionPolicy Bypass -File "$LAB_TREE/scripts/install-tycon-hooks.ps1" ${check:+"$check"} ;;
+      *) harness_lab_real_applier "$@" ;;
+    esac
+  }
   if ! lab_team "$BASE/real" real; then mal "REAL no pude armar la máquina del equipo con el árbol de verdad"; else
     harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "REAL install falló"
     harness_lab_cut || mal "REAL el corte falló"
     harness_lab_isolated harness update >/dev/null 2>&1
     [ "$(head_de "$LAB_TREE")" = "$LAB_COMMIT_UNION" ] || mal "REAL precondición: el arnés no llegó a la unión"
-    harness_lab_real_applier >/dev/null 2>&1   # una corrida para que lo que escribe la primera vez ya esté
-    harness_lab_real_applier > "$BASE/real/antes.out" 2>&1; RC_A=$?
-    harness_lab_real_applier --check > "$BASE/real/antes.check" 2>&1
+    real_applier >/dev/null 2>&1   # una corrida para que lo que escribe la primera vez ya esté
+    real_applier > "$BASE/real/antes.out" 2>&1; RC_A=$?
+    real_applier --check > "$BASE/real/antes.check" 2>&1
     SETTINGS0="$(shasum -a 256 < "$TYCON_SETTINGS_PATH")"; ENLACES0="$(harness_lab_links)"; EXTRAS0="$(harness_lab_clone_extras "$LAB_SKILLS")"
     SALIDA="$(con_llave harness_lab_isolated harness startup 2>&1)"; RC=$?
     [ "$RC" = 0 ] && [ "$(origen_de "$LAB_SKILLS")" = "$LAB_REMOTE_UNIFIED" ] && [ "$(head_de "$LAB_SKILLS")" = "$(head_de "$LAB_TREE")" ] && [ "$(harness_lab_clone_extras "$LAB_SKILLS")" = "$EXTRAS0" ] \
       && ok "REAL con el aplicador de verdad: la ida pasa y lo del dev queda idéntico" || mal "REAL la ida (rc $RC): $SALIDA"
-    harness_lab_real_applier > "$BASE/real/despues.out" 2>&1; RC_D=$?
-    harness_lab_real_applier --check > "$BASE/real/despues.check" 2>&1
+    real_applier > "$BASE/real/despues.out" 2>&1; RC_D=$?
+    real_applier --check > "$BASE/real/despues.check" 2>&1
     [ "$RC_A" = 0 ] && [ "$RC_D" = 0 ] && igual "$BASE/real/antes.out" "$BASE/real/despues.out" && igual "$BASE/real/antes.check" "$BASE/real/despues.check" \
-      && ok "REAL después de re-apuntar el aplicador dice exactamente lo mismo que antes, también con --check (cero líneas nuevas)" || mal "REAL el aplicador cambió lo que dice: $(diff "$BASE/real/antes.out" "$BASE/real/despues.out" | head -6) $(diff "$BASE/real/antes.check" "$BASE/real/despues.check" | head -4)"
+      && ok "REAL después de re-apuntar el aplicador dice exactamente lo mismo que antes, también con --check (cero líneas nuevas)" || mal "REAL el aplicador cambió lo que dice (rc $RC_A y $RC_D): $( { diff "$BASE/real/antes.out" "$BASE/real/despues.out"; diff "$BASE/real/antes.check" "$BASE/real/despues.check"; } | head -30 | cut -c1-300 | tr '\n' '|')"
     [ "$(shasum -a 256 < "$TYCON_SETTINGS_PATH")" = "$SETTINGS0" ] && [ "$(harness_lab_links)" = "$ENLACES0" ] \
       && ok "REAL settings.json y los enlaces: iguales que antes de re-apuntar" || mal "REAL settings.json o los enlaces cambiaron"
     [ ! -e "$LAB_SKILLS/scripts/install-tycon-hooks.sh" ] && ok "REAL el instalador no está en el clon re-apuntado" || mal "REAL el clon re-apuntado muestra el instalador"
@@ -649,7 +670,7 @@ fi
 # clon del arnés (canonical-path.js --ensure-repo-links). El estado sigue listando la fuente `agent_skills`. Con la llave
 # en `unified` la ida le pondría la vista reducida AL CLON DEL ARNÉS (desaparecería scripts/, con harness.js adentro) y la
 # vuelta le haría `reset --hard` al commit viejo de agent-skills. Y `install`, el remedio, tiene que volver a detectar las fuentes.
-if corre SAME; then
+if suite_part 3 && corre SAME; then
   # el dev borra el clon viejo y el aplicador deja el enlace al clon del arnés
   un_arbol_de_hecho() {
     rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
@@ -731,7 +752,7 @@ fi
 # a `.git/config`. La mudanza tiene que leer y escribir el valor efectivo, no sólo `.git/config`: con `core.sparseCheckout=false` en el otro archivo,
 # `reapply` falla en la ida y al deshacer, y la mudanza queda «en curso» para siempre; una vista propia hecha con el
 # comando estándar no se detecta; y `git sparse-checkout disable`, el remedio del aviso, no destraba.
-if corre VIEW; then
+if suite_part 3 && corre VIEW; then
   efectiva() { sk config --type=bool --get core.sparseCheckout; }
   # (1) el clon viejo de un dev que alguna vez probó sparse-checkout y lo apagó: ida y vuelta, byte a byte
   maquina "$BASE/view" || mal "VIEW no pude armar la máquina del equipo después del corte"
@@ -748,8 +769,9 @@ if corre VIEW; then
     && ok "VIEW …y la vuelta lo deja byte a byte como estaba, config.worktree incluido" || mal "VIEW la vuelta (rc $RC): $(diff "$BASE/view/antes" "$BASE/view/despues" | head -8) $(diff "$BASE/view/antes.estado" "$BASE/view/despues.estado" | head -3): $SALIDA"
   # (2) una vista propia hecha con el comando estándar: se detecta, no se pisa, y el remedio del aviso destraba
   maquina "$BASE/view2" || mal "VIEW no pude armar la segunda máquina"
-  sk sparse-checkout set --no-cone '/*' '!/packs/' >/dev/null 2>&1
-  [ "$(efectiva)" = true ] && [ -z "$(sk config --local --get core.sparseCheckout)" ] && [ ! -e "$LAB_SKILLS/packs" ] || mal "VIEW precondición: la vista propia del dev no quedó puesta"
+  # los patrones van tal cual: el bash de Git toma el «/*» por una ruta y a git le llega otra cosa
+  MSYS2_ARG_CONV_EXCL='/*;!/' sk sparse-checkout set --no-cone '/*' '!/packs/' >/dev/null 2>&1
+  [ "$(efectiva)" = true ] && [ -z "$(sk config --local --get core.sparseCheckout)" ] && [ ! -e "$LAB_SKILLS/packs" ] || mal "VIEW precondición: la vista propia del dev no quedó puesta: efectiva «$(efectiva)», patrones «$(sk sparse-checkout list 2>&1 | tr '\n' ' ')»"
   foto "$BASE/view2/antes"
   SALIDA="$(con_llave harness update 2>&1)"; RC=$?
   foto "$BASE/view2/despues"
@@ -791,7 +813,7 @@ fi
 # Situación: la ida frena ante un archivo del dev en el camino; la vuelta (`reset --hard` al
 # commit guardado) no lo puede pisar sin aviso ni copia. Una mudanza en curso no se deshace sobre la rama en la que esté
 # parado el dev. Lo que estaba en el índice vuelve al índice. Y un renombre sin commitear no esconde la ruta vieja.
-if corre BACK; then
+if suite_part 3 && corre BACK; then
   FRASE_VUELTA='la llave volvió a «separate» y este clon sigue en el repo unificado'
   maquina "$BASE/back" || mal "BACK no pude armar la máquina del equipo después del corte"
   con_llave harness startup >/dev/null 2>&1
@@ -881,14 +903,14 @@ fi
 # Situación: «sin constancia» tiene que decir «no frena a nadie»; si desde el segundo arranque congelara la
 # máquina sería un defecto; seguir el remedio del aviso tiene que soltar `repoint.applied`; `update --dry-run` no deja nada grabado; y con el clon
 # reemplazado por uno del repo viejo, doctor no puede seguir diciendo «✓ re-apuntados».
-if corre STATE; then
+if suite_part 4 && corre STATE; then
   FRASE_VUELTA='la llave volvió a «separate» y este clon sigue en el repo unificado'
   # la máquina cuyo ~/.claude/agent-skills se volvió a clonar a mano desde el repo unificado: sin constancia de la mudanza
   lab_team "$BASE/state" toy || mal "STATE no pude armar la máquina"
   harness_lab_cut && harness_lab_pull_tree || mal "STATE el corte falló"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
   harness_lab_git "$LAB_HOME/.claude" clone -q "$LAB_REMOTE_UNIFIED" "$LAB_SKILLS" || mal "STATE no pude clonar agent-skills desde el repo unificado"
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
+  make_link "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
   harness install --yes >/dev/null 2>&1 || mal "STATE install falló"
   [ "$(fuente agent_skills url)" = "$LAB_REMOTE_UNIFIED" ] && [ "$(estado 'd.repoint')" = null ] || mal "STATE precondición: fuente $(fuente agent_skills url), repoint $(estado 'd.repoint')"
   # --dry-run no deja nada grabado
@@ -973,7 +995,7 @@ fi
 # del clon local del arnés, y con el clon de skills frenado no se actualiza ninguna fuente: aunque el repo
 # unificado mergee ese commit, el clon del arnés nunca lo baja. `harness.js update` pedido a mano —el comando que el
 # aviso nombra— trae primero el arnés, SÓLO si lo publicado ya contiene el commit del clon, y reintenta la mudanza.
-if corre NFF; then
+if suite_part 2 && corre NFF; then
   maquina "$BASE/nff" || mal "NFF no pude armar la máquina del equipo después del corte"
   harness_lab_publish skills "un PR tardío en el repo viejo, después de la unión"
   harness update >/dev/null 2>&1
@@ -1007,7 +1029,7 @@ fi
 # ═══ ARGS · una URL del estado que empieza con «-» no llega a git como opción ═════════════════════════════════════════
 # Situación: `git ls-remote <url>` sin el separador `--` lee una URL que empieza con «-» como una
 # opción; `--upload-pack=<comando>` corre ese comando. La URL sale del estado y de la constancia del clon.
-if corre ARGS; then
+if suite_part 1 && corre ARGS; then
   maquina "$BASE/args" || mal "ARGS no pude armar la máquina del equipo después del corte"
   URL_BUENA="$(fuente harness url)"; MARCA="$BASE/args/corrio-un-comando"
   estado_set "d.sources.find((s)=>s.name==='harness').url='--upload-pack=touch $MARCA'"
@@ -1044,15 +1066,15 @@ fi
 # no puede tomar CUALQUIER falla al resolver la carpeta de una fuente (permisos, un disco que no responde) como «ya no existe»:
 # soltaría la fuente de skills y BORRARÍA lo anotado de su mudanza —de dónde venía el clon, o una mudanza a medias—, y la
 # vuelta ya no se podría hacer sola. Se suelta sólo la que de verdad no está.
-if corre REDETECT; then
+if suite_part 4 && corre REDETECT; then
   maquina "$BASE/redetect" || mal "REDETECT no pude armar la máquina del equipo después del corte"
   con_llave harness startup >/dev/null 2>&1
   [ "$(estado 'd.repoint.applied.from.url')" = "$LAB_REMOTE_SKILLS" ] || mal "REDETECT precondición: la máquina no quedó re-apuntada"
   # el clon pasa a vivir detrás de una carpeta que no se deja mirar (la carpeta queda sin permisos)
   LEJOS="$LAB/far"; mkdir -p "$LEJOS"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"
-  mv "$LAB_SKILLS" "$LEJOS/agent-skills" && ln -s "$LEJOS/agent-skills" "$LAB_SKILLS" || mal "REDETECT no pude mover el clon de skills"
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
+  mv "$LAB_SKILLS" "$LEJOS/agent-skills" && make_link "$LEJOS/agent-skills" "$LAB_SKILLS" || mal "REDETECT no pude mover el clon de skills"
+  make_link "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents"
   chmod 000 "$LEJOS"
   if node -e 'require("fs").realpathSync(process.argv[1])' "$LAB_SKILLS" >/dev/null 2>&1; then
     chmod 755 "$LEJOS"
@@ -1081,7 +1103,7 @@ if corre REDETECT; then
   maquina "$BASE/redetect2" || mal "REDETECT no pude armar la segunda máquina"
   LEJOS="$LAB/far"; mkdir -p "$LEJOS/agent-skills"
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
-  ln -s "$LAB_TREE" "$LAB_SKILLS"; ln -s "$LAB_TREE/skills" "$LAB_HOME/.claude/skills"; ln -s "$LAB_TREE/agents" "$LAB_HOME/.claude/agents"
+  make_link "$LAB_TREE" "$LAB_SKILLS"; make_link "$LAB_TREE/skills" "$LAB_HOME/.claude/skills"; make_link "$LAB_TREE/agents" "$LAB_HOME/.claude/agents"
   estado_set "d.sources.find((s)=>s.name==='agent_skills').dir='$LEJOS/agent-skills'"
   chmod 000 "$LEJOS"
   if node -e 'require("fs").realpathSync(process.argv[1])' "$LEJOS/agent-skills" >/dev/null 2>&1; then
@@ -1106,13 +1128,13 @@ fi
 # que no es letra por letra la misma (otra caja, en un disco que no distingue mayúsculas), la vuelta le haría `reset
 # --hard` al clon del arnés, al commit viejo de agent-skills. Tres respuestas: mismo · distinto · no pude mirar; con «no
 # pude mirar» ni la ida, ni la vuelta, ni deshacer, ni reconocer: no se toca nada, se dice, y se reintenta.
-if corre IDENTITY; then
+if suite_part 4 && corre IDENTITY; then
   # identity_case <etiqueta> <otra ruta al MISMO repo del arnés> <qué es esa ruta>  — el dev borra el clon viejo y enlaza
   # agent-skills (y skills/, agents/) a esa otra ruta. Mide la vuelta sin poder leer la identidad, y su espejo
   identity_case() {
     local tag="$1" other="$2" what="$3"
     rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents"; rm -rf "$LAB_SKILLS"
-    ln -s "$other" "$LAB_SKILLS"; ln -s "$other/skills" "$LAB_HOME/.claude/skills"; ln -s "$other/agents" "$LAB_HOME/.claude/agents"
+    make_link "$other" "$LAB_SKILLS"; make_link "$other/skills" "$LAB_HOME/.claude/skills"; make_link "$other/agents" "$LAB_HOME/.claude/agents"
     foto_arbol "$BASE/identity/$tag-antes"
     SALIDA="$(blind_git '* rev-parse --git-common-dir *' harness startup 2>&1)"; RC=$?
     foto_arbol "$BASE/identity/$tag-despues"
@@ -1154,7 +1176,7 @@ fi
 # Situación: si `git ls-files -t` falla, lo oculto no puede contarse como 0: la vuelta saltearía volver a mostrar y
 # diría «muestra todo otra vez» sin saberlo. Es una falla con su causa: la mudanza queda a medias y el arranque
 # siguiente la termina.
-if corre HIDDEN; then
+if suite_part 4 && corre HIDDEN; then
   maquina "$BASE/hidden" || mal "HIDDEN no pude armar la máquina del equipo después del corte"
   con_llave harness startup >/dev/null 2>&1
   [ "$(origen_de "$LAB_SKILLS")" = "$LAB_REMOTE_UNIFIED" ] && [ "$(sk ls-files -t | grep -c '^S ')" -gt 0 ] || mal "HIDDEN precondición: la máquina no quedó re-apuntada con la vista reducida"
@@ -1187,7 +1209,7 @@ fi
 # Situación: en los caminos de error de `advance` (el merge falla) y de `revert` (el reset falla) se reaplica
 # lo local del stash propio: si los dos intentos fallan, lo del dev queda en el stash y no puede quedar sin aviso.
 # No se pierde nada, pero hay que decirlo, con el comando para verlo.
-if corre POP; then
+if suite_part 1 && corre POP; then
   # (1) advance: la actualización de todos los días, con un cambio del dev sin commitear en el clon de skills
   maquina "$BASE/pop" || mal "POP no pude armar la máquina del equipo después del corte"
   ARCH="$(sk ls-files | grep -v '^\.' | head -1)"
@@ -1233,7 +1255,7 @@ fi
 # En `restorePartial`: para limpiar un merge que murió a medias se listan las
 # rutas que cambian entre el commit de antes y el de destino; si git no puede listarlas, no se lee como «el merge ni
 # empezó» ni la mudanza se da por deshecha: queda en curso, se dice, y el arranque siguiente la termina.
-if corre PARTIAL; then
+if suite_part 1 && corre PARTIAL; then
   maquina "$BASE/partial" || mal "PARTIAL no pude armar la máquina del equipo después del corte"
   # el destino de la ida: la unión más un archivo NUEVO en la vista (skills/lab-partial/NEW.md), armado en un clon aparte
   # (no toca los remotos) y traído al clon de skills. Una ida que se cortó en el merge: HEAD sigue en el commit de antes
@@ -1308,7 +1330,7 @@ fi
 # ═══ CONTAINS · «no pude comparar» no es «todavía no lo contiene» ════════════════════════════════════════════════════
 # Situación: `update` a mano con el freno «no avanza en línea recta» mira si lo publicado del repo unificado ya
 # contiene el commit del clon de skills. Si git no puede compararlos, no lo informa como «todavía no lo contiene».
-if corre CONTAINS; then
+if suite_part 2 && corre CONTAINS; then
   maquina "$BASE/contains" || mal "CONTAINS no pude armar la máquina del equipo después del corte"
   harness_lab_publish skills "un PR tardío en el repo viejo, después de la unión"
   harness update >/dev/null 2>&1
@@ -1320,7 +1342,7 @@ if corre CONTAINS; then
   harness_lab_git "$LAB_AUTHOR_TREE" merge -q --no-ff -m "unión: entra el PR tardío del repo viejo" FETCH_HEAD
   harness_lab_git "$LAB_AUTHOR_TREE" push -q origin main
   foto "$BASE/contains/antes"
-  SALIDA="$(blind_git '* -C */clones/harness merge-base *' con_llave harness update 2>&1)"; RC=$?
+  SALIDA="$(blind_git '* -C *[/\\]clones[/\\]harness merge-base *' con_llave harness update 2>&1)"; RC=$?
   foto "$BASE/contains/despues"
   [ "$RC" = 2 ] && igual "$BASE/contains/antes" "$BASE/contains/despues" && [ "$(head_de "$LAB_TREE")" = "$LAB_COMMIT_UNION" ] \
     && ok "CONTAINS sin poder comparar, update a mano sale 2 y no mueve ninguna fuente" || mal "CONTAINS (rc $RC): arnés $(head_de "$LAB_TREE") · $(diff "$BASE/contains/antes" "$BASE/contains/despues" | head -6): $SALIDA"
@@ -1355,7 +1377,7 @@ fi
 # las secciones seguirían y correrían `harness startup` y el remedio del aviso sobre la ~/.claude de verdad.
 # sólo la corre GUARD (con LAB_SELF_CHECK=1): una sección que no mide nada, para ver qué dice el cierre
 if [ "${LAB_SELF_CHECK:-}" = 1 ] && [ "$ONLY" = UNMEASURED ]; then no_medido UNMEASURED "la sección de control de GUARD"; fi
-if corre GUARD; then
+if suite_part 3 && corre GUARD; then
   ( HOME="/tmp/no-es-el-laboratorio"; lab_guard ) >/dev/null 2>&1 && mal "GUARD con la HOME fuera del laboratorio, lab_guard no cortó" \
     || ok "GUARD con la HOME fuera del laboratorio, lab_guard corta la suite"
   ( HOME="$BASE/una/home"; lab_guard ) >/dev/null 2>&1 && ok "GUARD espejo: con la HOME del laboratorio, sigue" || mal "GUARD espejo: con la HOME del laboratorio, cortó igual"
@@ -1377,6 +1399,8 @@ if corre GUARD; then
     && ok "GUARD por ejecución: con el armado roto antes de tomar la HOME, las 20 secciones cortan en rojo sin seguir, y la HOME de afuera queda intacta" \
     || mal "GUARD por ejecución: no cortaron:${SIN_CORTE:- (todas cortaron)} · en la HOME de afuera: $(ls -A "$BASE/guard-home" | tr '\n' ' ')"
 fi
+
+suite_parts_end
 
 echo "harness-repoint: $(( $(date +%s) - T_INICIO )) s"
 # «todo verde» sólo si se midió todo. Con algo sin medir y sin fallos sale 0 —una máquina que no deja medir un caso no

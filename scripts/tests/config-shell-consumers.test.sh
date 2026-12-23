@@ -71,9 +71,14 @@ rm -f "$BASE/home/.claude/tycon.json"
 # ── T3b · el lector no pudo contestar (sin node en el PATH): «no pude preguntar», exit 2 — nunca «apagado» ────────
 #          (regla 5 del bloque ADO: un rc 127 dejaría ORG vacío y se leería como apagada, exit 0)
 : > "$LOG"
+# cada herramienta es un lanzador a la de verdad, no un enlace: en Git Bash `ln -s` copia el .exe sin sus bibliotecas y la
+# copia no arranca (127). bash va por su ruta entera: el que corre el guion no se busca en el PATH sin node
 SIN_NODE="$BASE/bin-sin-node"; mkdir -p "$SIN_NODE"; ln -sf "$BASE/bin/curl" "$SIN_NODE/curl"
-for b in bash sh mktemp cat tr head rm sed grep dirname python3; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -sf "$p" "$SIN_NODE/$b"; done
-salida="$(env -i PATH="$SIN_NODE" HOME="$BASE/home" AZURE_DEVOPS_EXT_PAT=de-mentira TYCON_PROFILE=0 bash "$VALIDAR" --project Proy --pipeline 7 2>&1)"; rc=$?
+for b in bash sh mktemp cat tr head rm sed grep dirname python3; do
+  p="$(command -v "$b" 2>/dev/null)" && [ -n "$p" ] && printf '#!%s\nexec "%s" "$@"\n' "$(command -v sh)" "$p" > "$SIN_NODE/$b" && chmod +x "$SIN_NODE/$b"
+done
+REAL_BASH="$(command -v bash)"
+salida="$(env -i PATH="$SIN_NODE" HOME="$BASE/home" AZURE_DEVOPS_EXT_PAT=de-mentira TYCON_PROFILE=0 "$REAL_BASH" "$VALIDAR" --project Proy --pipeline 7 2>&1)"; rc=$?
 # la primera pregunta que no se puede hacer sin node es la de la plataforma: «no pude preguntar» vale lo mismo
 if [ "$rc" -eq 2 ] && printf '%s' "$salida" | grep -qiE 'no pude (leer|preguntar)' && ! printf '%s' "$salida" | grep -qi 'apagad' && [ ! -s "$LOG" ]; then
   ok "T3b sin node el lector no contesta: sale 2 con «no pude leer» o «no pude preguntar», no «apagado», y no consulta nada"

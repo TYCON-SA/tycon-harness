@@ -9,6 +9,7 @@
 const { salidaGrande, estadoPipeline, MODELOS, PROPIA, RUNS_DIR, codeFiles, companionLib, deriveStoryId, esCodex, exists, fs, leerMarcadorDeLaCorrida, os, parseFrontmatterPipeline, path, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, sessionLogPath, stackConfig, stateDirOf } = require('./pipeline-shared.js');
 const { ADVISOR_COST_TIER, gitAddedLinesByFile, lanzadorCodex, readSessionMarkerStrict, revisorDePaquete, revisoresPorConfirmar } = require('./pipeline-advisor-set.js');
 const { detectarWordSplit } = require('./pipeline-deep-review.js');
+const { posixRelative } = require('./path-forms.js');
 const BATCH_RULE_CODEX = 'Bajo Codex los revisores NO los lanza el modelo: correr el comando de `launch` (pipeline.js reviewers-run). ' +
   'Aplica la ventana (4 vivos; 2 con el pase adversarial en vuelo), anota cada lanzamiento para check-count y deja los reportes ' +
   'en step-05-advisor-reports/. Necesita red: si la caja de arena no la tiene, sale 2 sin lanzar y dice qué hacer.';
@@ -342,10 +343,10 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     // de git, no de la lista vacía. Los caps de abajo siguen gobernando el peso.
     const untrackedCandidates = files.length ? propios : [...git.untracked];
     // `{ nombre, abs }`: el nombre es como se lista (relativo al repo, o `(<hermano>) <ruta>` para los del hermano).
-    const untrackedInDiff = untrackedCandidates.filter((f) => {
-      const rel = path.isAbsolute(f) ? path.relative(repo, f) : f;
-      return git.untracked.has(rel);
-    }).map((f) => ({ nombre: path.isAbsolute(f) ? path.relative(repo, f) : f, abs: path.isAbsolute(f) ? f : path.join(repo, f) }));
+    // la ruta relativa al repo con `/`, como la lista git: con `\` (Windows) un archivo nuevo no se encontraba
+    const rutaDelRepo = (f) => (path.isAbsolute(f) ? posixRelative(repo, f) : f);
+    const untrackedInDiff = untrackedCandidates.filter((f) => git.untracked.has(rutaDelRepo(f)))
+      .map((f) => ({ nombre: rutaDelRepo(f), abs: path.isAbsolute(f) ? f : path.join(repo, f) }));
     // Los nuevos sin seguimiento de cada hermano, con el git de SU repo.
     const hermanosSinNuevos = [];   // hermanos cuyo git no pudo listar sus archivos nuevos: se dice, no se calla
     for (const s of seccionesHermanos) {
@@ -387,7 +388,7 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     // Lista mostrada = unión de lo que el caller pidió + lo que el diff realmente trajo +
     // los untracked. Nunca puede quedar vacía teniendo contenido adentro.
     const shownFiles = [...new Set([
-      ...propios.map((f) => (path.isAbsolute(f) ? path.relative(repo, f) : f)),
+      ...propios.map(rutaDelRepo),
       ...seccionesHermanos.flatMap((s) => s.files.map((x) => (s.root ? `(${s.etiqueta}) ${x.rel}` : x.original))),
       ...filesFromDiff,
       ...untrackedInDiff.map((u) => u.nombre),

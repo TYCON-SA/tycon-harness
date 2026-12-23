@@ -21,6 +21,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const COMPARE = path.join(RAIZ, 'scripts', 'publishing', 'export-compare.js');
@@ -290,6 +291,8 @@ test('T6c_SnapshotCeilingGitFails_Exit2 (silent, re-loop R2)', () => {
   created.push(bin);
   fs.writeFileSync(path.join(bin, 'git'), "#!/bin/sh\necho \"fatal: detected dubious ownership in repository at '$PWD'\" >&2\nexit 128\n");
   fs.chmodSync(path.join(bin, 'git'), 0o755);
+  // en Windows node no corre un guion sin extensión: sin su .exe al lado contestaría el git de la máquina
+  windowsShim(path.join(bin, 'git'));
   const r = snapshotLab({ LAB_SHA: sha, TYCON_GUIDES_DIR: repo, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   assert.strictEqual(r.code, 2, `git que no pudo contestar = no pude sacar la foto\n${r.out}\n${r.err}`);
   assert.match(r.err, /dubious ownership/, 'dice qué pasó');

@@ -48,7 +48,7 @@ const ENV = (() => {
 // la biblioteca llama a git con el entorno del proceso: estas pruebas no dependen de la configuración de la máquina
 for (const k of ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) process.env[k] = ENV[k];
 // sin el mantenimiento automático de git (no deja procesos sueltos) y con fechas fijas (commits reproducibles)
-const git = (dir, args) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...args], { encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (dir, args, input = '') => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...args], { encoding: 'utf8', env: ENV, input, stdio: 'pipe' }).trim();
 
 const REPO = 'acme/arnes';
 const HEX = (c) => c.repeat(64);
@@ -73,6 +73,16 @@ const escribir = (dir, rel, texto) => {
   fs.writeFileSync(path.join(dir, rel), texto);
 };
 const commit = (dir, msg = 'cambio') => { git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', msg]); };
+/**
+ * Un commit con un archivo de ese nombre, sin escribirlo en el disco: Windows no acepta `:` ni un salto de línea en un
+ * nombre, y el guion lo lee de los commits. El árbol se arma con `mktree` y no con el índice: el git de Windows rechaza en
+ * el índice un nombre que empieza como una unidad (`::…`).
+ */
+const commitSinDisco = (dir, nombre) => {
+  const entradas = `${git(dir, ['ls-tree', '-z', 'HEAD'])}100644 blob ${git(dir, ['rev-parse', 'HEAD:a.js'])}\t${nombre}\0`;
+  const arbol = git(dir, ['mktree', '-z'], entradas);
+  git(dir, ['update-ref', 'HEAD', git(dir, ['commit-tree', arbol, '-p', 'HEAD', '-m', 'cambio'])]);
+};
 const CUERPO = `{"hash":"${HEX('a')}","rules":[]}\n`;
 const soloConstancia = (dir) => { escribir(dir, CONSTANCIA, CUERPO); commit(dir, 'chore: constancia'); };
 // la rama del pedido: la de la ejecución real que dejamos en los datos
@@ -145,6 +155,32 @@ test('T3b la calidad del pedido (T-862) hereda si estaba verde, también con che
   assert.ok((await decidir(r, { job, jobs: con('success') })).hereda);
   assert.match((await decidir(r, { job, jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
   assert.match((await decidir(r, { jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
+});
+
+test('T3c la calidad como paso de public-ci (T-2091): hereda si el paso salió verde, también con checks rojo; rojo o salteado, nadie hereda @ficha-T-2091', async () => {
+  // 🔴 mutación: mirar sólo los trabajos (partesDe sin los pasos): «no tiene un único trabajo Calidad del pedido» y el
+  // commit de la constancia vuelve a esperar el análisis entero; o heredar con el paso salteado
+  const r = repo(soloConstancia);
+  const job = 'Calidad del pedido';
+  const con = (conclusion, status = 'completed') => (js) => js
+    .filter((j) => j.name !== 'public-ci')
+    .map((j) => (/checks$/.test(j.name) ? Object.assign(j, { conclusion: 'failure' }) : j))
+    .concat([{ id: 2, name: 'public-ci', status: 'completed', conclusion: 'failure', steps: [
+      { name: 'El verde de la punta anterior, si este commit sólo suma una constancia', status: 'completed', conclusion: 'skipped' },
+      { name: job, status, conclusion },
+      { name: 'Todos los jobs terminaron bien', status: 'completed', conclusion: 'skipped' },
+    ] }]);
+  assert.ok((await decidir(r, { job, jobs: con('success') })).hereda, 'el paso verde se hereda');
+  assert.ok((await decidir(r, { jobs: con('success') })).hereda, 'las suites heredan con el paso verde');
+  assert.match((await decidir(r, { job, jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
+  assert.match((await decidir(r, { jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/, 'con la calidad roja, las suites tampoco');
+  assert.match((await decidir(r, { job, jobs: con('skipped') })).porque, /no salió verde: Calidad del pedido/, 'salteada no se hereda');
+  assert.match((await decidir(r, { job, jobs: con(null, 'in_progress') })).porque, /no salió verde: Calidad del pedido/);
+  // un paso con otro nombre no es una parte: public-ci sigue corriendo siempre
+  assert.match((await decidir(r, { job: 'public-ci', jobs: con('success') })).porque, /corre siempre/);
+  // dos partes con el mismo nombre (el trabajo y el paso) no son «una sola»: corre entera
+  const doble = (js) => con('success')(js).concat([{ id: 3, name: job, status: 'completed', conclusion: 'success' }]);
+  assert.match((await decidir(r, { job, jobs: doble })).porque, /no tiene un único trabajo/);
 });
 
 test('T4 vale la última ejecución de la punta anterior (un borrador que pasó a listo deja dos)', async () => {
@@ -343,7 +379,7 @@ test('T14 por línea de comandos: sin token, sin evento o sin el nombre del trab
 
 test('T15 un nombre de archivo armado como una orden del corredor no llega a la salida, ni un porqué con : o #', () => {
   for (const nombre of ['##[set-output name=hereda;]si', '::set-output name=hereda::si', 'a\n::warning::x']) {
-    const r = repo((d) => { escribir(d, nombre, 'x\n'); commit(d); });
+    const r = repo((d) => commitSinDisco(d, nombre));
     const evPath = path.join(SCRATCH, `evento-${n}.json`);
     fs.writeFileSync(evPath, JSON.stringify(evento(r)));
     const x = spawnSync(process.execPath, [SCRIPT, '--root', r.dir], { encoding: 'utf8', env: Object.assign({}, ENV, {
@@ -353,6 +389,7 @@ test('T15 un nombre de archivo armado como una orden del corredor no llega a la 
     const lineas = x.stdout.split('\n').filter(Boolean);
     assert.strictEqual(lineas.length, 1, x.stdout);
     assert.match(lineas[0], /^corre entera: [^:#]*$/);
+    assert.match(lineas[0], /el archivo nuevo no es una constancia/, 'llegó a mirar el nombre');
     assert.ok(!x.stdout.includes('set-output') && !x.stdout.includes('warning'), x.stdout);
   }
   assert.strictEqual(fp.limpio('a::b\n##[c]\r'), 'a  b   [c] ');

@@ -9,6 +9,7 @@
 const { estadoPipeline, MODELOS, codeFiles, companionLib, deriveStoryId, fs, logGate, matchGlob, os, packsLib, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, stackConfig, stateDirOf } = require('./pipeline-shared.js');
 const { normalizeFindingRecord } = require('./pipeline-findings.js');
 const { relativeInside, slashPath } = require('./path-resolver.js');
+const { posixRelative } = require('./path-forms.js');
 function lanzadorCodex(args) {
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`);
   // sin --story en la llamada, el comando tampoco lo lleva: reviewers-run toma la story del marcador
@@ -248,7 +249,8 @@ function dependenciaCambiada(repo, files) {
   const { execFileSync } = require('child_process');
   const mapa = depsDelPaquete;
   for (const f of pkgs) {
-    const rel = path.isAbsolute(f) ? path.relative(repo, f) : f;
+    // `git show HEAD:<ruta>` busca la ruta como la guarda git, con `/`
+    const rel = path.isAbsolute(f) ? posixRelative(repo, f) : f;
     const abs = path.isAbsolute(f) ? f : path.join(repo, f);
     let antes = null;
     try {

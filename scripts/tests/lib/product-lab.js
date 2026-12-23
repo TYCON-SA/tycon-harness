@@ -20,6 +20,14 @@
  * «no medido». Límite: no es una jaula. Un binario llamado por su ruta absoluta, o que no está en la lista, puede salir a la
  * red, sin credenciales. Cerrarlo pide un contenedor sin red.
  *
+ * En Windows el aislamiento es el mismo y se arma de otra forma: un programa enlazado no encuentra su instalación, y Node
+ * no lanza un guion de sh. Las marcas son un `.exe` (lib/fake-tool.js) en una carpeta que va primera en el `PATH`, con las
+ * carpetas de verdad detrás. A git no se le pone un guion en el medio, que en miles de llamadas cuesta minutos: su propia
+ * configuración rechaza todo remoto que no sea local y anota cada llamada, y el laboratorio lee esas notas al terminar el
+ * caso. Sin notas, o con notas que no se leen, el caso da «no medido». Dos límites propios de Windows: el bash de Git pone
+ * sus carpetas primeras en el `PATH`, así que un cliente de red llamado desde un guion de bash no pasa por su marca; y un
+ * comando que saca todas las variables de git y además pone su propia configuración global corre git sin notas ni rechazo.
+ *
  * Uso: node scripts/tests/lib/product-lab.js [--harness <carpeta>] [--json] [--with-mode]
  * Con `--with-mode`, una segunda pasada con el registro del modo «Funcionalidad nueva» de fábrica en cada repo:
  * la salida JSON suma `conModo`, y cada caso tiene que dar el mismo resultado y el mismo motivo que sin él.
@@ -37,6 +45,8 @@ const path = require('path');
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 const ledgerLine = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'smoke-ledger-line.js'));
 const { plantilla } = require(path.join(__dirname, 'template-dir.js'));
+const { fakeTool, releaseShim } = require(path.join(__dirname, 'fake-tool.js'));
+const { WIN, shellPath } = require(path.join(__dirname, 'shell-path.js'));
 
 const TOPE_MS = 60000;
 const T0 = 1790000000;
@@ -99,21 +109,38 @@ function aEnlazar(dirs) {
   return vistos;
 }
 
-/** La carpeta de herramientas de una corrida: enlaces a lo del `PATH`, marcas en lugar de lo prohibido y la guarda de red. */
+/** El guion que va en lugar de un cliente de red: anota la llamada y sale 127. */
+const marcaDe = (nombre) => `#!/bin/sh\nprintf '%s\\n' "${nombre} $*" >> "$LAB_CALLS" || exit ${SIN_MARCA}\necho "${nombre}: el laboratorio no deja llamarlo" >&2\nexit 127\n`;
+
+/** El `PATH` en Windows: la carpeta de marcas primera, y detrás el node de esta corrida y las carpetas de verdad. */
+function caminoEnWindows(bin, dirs) {
+  for (const nombre of PROHIBIDOS) fakeTool(bin, nombre, marcaDe(nombre));
+  // la carpeta donde se compiló el lanzador, ya: el laboratorio no deja nada suyo en la temporal, tampoco si lo cortan
+  releaseShim();
+  return [bin, path.dirname(process.execPath), ...dirs].join(path.delimiter);
+}
+
+/**
+ * La carpeta de herramientas de una corrida: enlaces a lo del `PATH`, marcas en lugar de lo prohibido y la guarda de red.
+ * `camino` es el `PATH` con que corre cada comando.
+ */
 function armarHerramientas(dir) {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.resolve(d));
   const todos = aEnlazar(dirs);
-  const git = todos.get('git');
+  const git = todos.get(WIN ? 'git.exe' : 'git');
   if (!git) throw new NoMedido('no hay git en el PATH');
+  const guarda = path.join(dir, 'guarda-de-red.js');
+  fs.writeFileSync(guarda, GUARDA_DE_RED);
+  if (WIN) return { camino: caminoEnWindows(bin, dirs), guarda };
   for (const [nombre, destino] of todos) {
     if (PROHIBIDOS.includes(nombre) || nombre === 'git' || nombre === 'node') continue;
     try { fs.symlinkSync(destino, path.join(bin, nombre)); } catch (_) { /* un nombre raro: queda sin enlazar */ }
   }
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   for (const nombre of PROHIBIDOS) {
-    fs.writeFileSync(path.join(bin, nombre), `#!/bin/sh\nprintf '%s\\n' "${nombre} $*" >> "$LAB_CALLS" || exit ${SIN_MARCA}\necho "${nombre}: el laboratorio no deja llamarlo" >&2\nexit 127\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, nombre), marcaDe(nombre), { mode: 0o755 });
   }
   // Sólo mira los subcomandos que salen a un remoto: `git log -S` lleva líneas del espejo, y esas nombran URLs de la app.
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
@@ -137,9 +164,33 @@ case "$sub" in
 esac
 exec '${git.split("'").join("'\\''")}' "$@"
 `, { mode: 0o755 });
-  const guarda = path.join(dir, 'guarda-de-red.js');
-  fs.writeFileSync(guarda, GUARDA_DE_RED);
-  return { bin, guarda };
+  return { camino: bin, guarda };
+}
+
+/** La configuración con que git rechaza todo remoto que no sea local y anota cada llamada, con sus argumentos, en `notas`. */
+const gitQueAnota = (notas) => ['[trace2]', `\teventTarget = ${JSON.stringify(shellPath(notas))}`,
+  '[protocol]', '\tallow = never', '[protocol "file"]', '\tallow = always', ''].join('\n');
+
+const GIT_CON_VALOR = ['-c', '-C', '--git-dir', '--work-tree', '--namespace'];
+const GIT_A_UN_REMOTO = ['clone', 'fetch', 'pull', 'push', 'ls-remote', 'remote', 'submodule'];
+const DE_AFUERA = /(https?|ssh|git):\/\/|git@/;
+
+/**
+ * Las llamadas de git a un remoto de afuera, de lo que git anotó: la misma regla que el guion de Mac y Linux. Lanza si las
+ * notas no están, no se leen o no traen ninguna llamada: el laboratorio usa git en cada caso, así que vacías no miden nada.
+ */
+function llamadasDeGit(notas) {
+  let eventos;
+  try { eventos = fs.readFileSync(notas, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) {
+    throw new NoMedido(`no pude leer lo que anotó git: ${e.code || e.name}`);
+  }
+  const llamadas = eventos.filter((e) => e.event === 'start' && Array.isArray(e.argv)).map((e) => e.argv.slice(1));
+  if (!llamadas.length) throw new NoMedido('git no anotó ninguna llamada');
+  return llamadas.filter((args) => {
+    let i = 0;
+    while (i < args.length && args[i].startsWith('-')) i += GIT_CON_VALOR.includes(args[i]) ? 2 : 1;
+    return GIT_A_UN_REMOTO.includes(args[i]) && DE_AFUERA.test(args.join(' '));
+  }).map((args) => `git ${args.join(' ')}`);
 }
 
 /** El entorno de un comando: desde cero, con lo que pasa de la lista cerrada y lo del laboratorio. */
@@ -148,7 +199,7 @@ function entornoDe(c, extra = {}) {
   for (const k of VARIABLES_QUE_PASAN) if (process.env[k] !== undefined) env[k] = process.env[k];
   return {
     ...env,
-    PATH: c.herramientas.bin,
+    PATH: c.herramientas.camino,
     HOME: c.home,
     USERPROFILE: c.home,
     TMPDIR: c.tmp,
@@ -160,6 +211,8 @@ function entornoDe(c, extra = {}) {
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ALLOW_PROTOCOL: 'file',
     GIT_TERMINAL_PROMPT: '0',
+    // la variable vale más que la configuración: un comando que sólo cambia la global sigue anotado
+    ...(c.notasDeGit ? { GIT_TRACE2_EVENT: shellPath(c.notasDeGit) } : {}),
     ...extra,
   };
 }
@@ -168,7 +221,7 @@ function entornoDe(c, extra = {}) {
 
 function correrGit(c, repo, args, fecha = T0) {
   const r = spawnSync('git', ['-c', 'user.name=Lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false',
-    '-c', 'gc.auto=0', '-c', `core.hooksPath=${os.devNull}`, ...args], {
+    '-c', 'gc.auto=0', '-c', `core.hooksPath=${path.join(c.dir, 'sin-hooks')}`, ...args], {
     cwd: repo,
     encoding: 'utf8',
     maxBuffer: 1 << 26,
@@ -335,8 +388,8 @@ function armarBase(c) {
   correrGit(c, historias, ['push', '-q', 'origin', 'main'], T0 + 60);
 }
 
-/** Lo que cada corrida y cada caso necesitan, en una carpeta propia. */
-function contexto(dir, herramientas, topeMs, harness) {
+/** Lo que cada corrida y cada caso necesitan, en una carpeta propia. `gitAnota`: git anota sus llamadas también fuera de Windows. */
+function contexto(dir, herramientas, topeMs, harness, gitAnota = false) {
   const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), gitconfig: path.join(dir, 'gitconfig'), pedido: 100, repos: {} };
   fs.mkdirSync(c.home, { recursive: true });
   fs.mkdirSync(c.tmp, { recursive: true });
@@ -344,6 +397,12 @@ function contexto(dir, herramientas, topeMs, harness) {
   // la configuración global de git, vacía y en la carpeta del caso: os.devNull no anda en el git de Windows, y una en el
   // temporal del proceso ensuciaría la carpeta temporal que el caso exige vacía
   fs.writeFileSync(c.gitconfig, '');
+  if (WIN || gitAnota) {
+    c.notasDeGit = path.join(dir, 'notas-de-git');
+    fs.writeFileSync(c.notasDeGit, '');
+    // también en la casa del caso: un comando que saca las variables de git lee la de ahí
+    for (const f of [c.gitconfig, path.join(c.home, '.gitconfig')]) fs.writeFileSync(f, gitQueAnota(c.notasDeGit));
+  }
   return c;
 }
 
@@ -367,9 +426,9 @@ const BASE = plantilla('lab-producto-base-', (dir) => {
 });
 const laBase = () => BASE.obtener(process.env.PATH || '').valor;
 
-function copiaDeLaBase(base, dir, topeMs, harness) {
+function copiaDeLaBase(base, dir, topeMs, harness, gitAnota) {
   fs.cpSync(base.dir, dir, { recursive: true, verbatimSymlinks: true });
-  const c = contexto(dir, base.herramientas, topeMs, harness);
+  const c = contexto(dir, base.herramientas, topeMs, harness, gitAnota);
   c.dirBase = path.dirname(base.dir);
   for (const nombre of Object.keys(base.repos)) {
     c.repos[nombre] = path.join(dir, 'repos', nombre);
@@ -383,7 +442,11 @@ function copiaDeLaBase(base, dir, topeMs, harness) {
 /** Saca de un texto las carpetas de la corrida y la del arnés: la salida se puede pegar sin nombrar la máquina. */
 function sanear(texto, carpetas) {
   let t = String(texto);
-  for (const [ruta, rotulo] of carpetas) if (ruta) t = t.split(ruta).join(rotulo);
+  for (const [ruta, rotulo] of carpetas) {
+    if (!ruta) continue;
+    // en Windows la misma carpeta sale con `\`, con `/` (git) y con `\\` (adentro de un JSON); en Mac y Linux las tres son una
+    for (const forma of new Set([JSON.stringify(ruta).slice(1, -1), ruta, shellPath(ruta)])) t = t.split(forma).join(rotulo);
+  }
   return t;
 }
 /** Las carpetas que un texto de la corrida en `raiz` no puede nombrar. */
@@ -1021,7 +1084,11 @@ function correrCaso(caso, c, { conModo = false } = {}) {
   try { llamadas = fs.readFileSync(c.llamadas, 'utf8'); } catch (e) {
     return { ...res, estado: 'no-medido', motivo: `no pude leer las marcas de llamadas: ${e.code}` };
   }
-  res.llamadas = llamadas.split('\n').filter(Boolean).map((l) => sinCarpeta(c, l));
+  let deGit = [];
+  if (c.notasDeGit) {
+    try { deGit = llamadasDeGit(c.notasDeGit); } catch (e) { return { ...res, estado: 'no-medido', motivo: e.message }; }
+  }
+  res.llamadas = [...llamadas.split('\n').filter(Boolean), ...deGit].map((l) => sinCarpeta(c, l));
   if (res.llamadas.length) {
     res.estado = 'no-medido';
     res.motivo = `llamó afuera: ${res.llamadas[0]}`;
@@ -1031,9 +1098,10 @@ function correrCaso(caso, c, { conModo = false } = {}) {
 
 /**
  * Corre los casos contra una versión del arnés. `solo`: los ids; `casos`: otra lista; `topeMs`: el tope de cada comando;
- * `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos (la segunda pasada).
+ * `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos (la segunda pasada). `gitAnota`: git
+ * anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas sólo si una prueba lo pide.
  */
-function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false } = {}) {
+function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, gitAnota = false } = {}) {
   const lista = solo ? casos.filter((k) => solo.includes(k.id)) : casos;
   return conCarpeta(tmp, 'lab-producto-', (raiz) => {
     let base;
@@ -1046,7 +1114,7 @@ function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_M
     const resultados = lista.map((caso, i) => {
       const dir = path.join(raiz, `caso-${i}`);
       try {
-        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness), { conModo });
+        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness, gitAnota), { conModo });
       } catch (e) {
         return { id: caso.id, ac: caso.ac, estado: 'no-medido', motivo: sanear(e.message, [[path.dirname(base.dir), '<lab>'], ...carpetasDe(raiz, harness)]), llamadas: [], detalle: {} };
       } finally {
@@ -1103,7 +1171,7 @@ function juzgarHuecos(resultados, huecos) {
   return salida;
 }
 
-module.exports = { CASOS, TOPE_MS, rutasDeComandos, correrCasos, conBase, leerHuecos, juzgarHuecos };
+module.exports = { CASOS, TOPE_MS, gitQueAnota, llamadasDeGit, rutasDeComandos, correrCasos, conBase, leerHuecos, juzgarHuecos };
 
 // ---------------------------------------------------------------- línea de comandos
 

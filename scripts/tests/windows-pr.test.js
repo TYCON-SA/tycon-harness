@@ -409,6 +409,58 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: rechazar la ruta de una suite escrita desde la raíz del repo, correrla dos veces si va de las dos formas, o
+//    no decir cuál se le parece cuando no existe: la corrida gasta dos máquinas y no mide nada
+test('T2013 NamedSuites_RepoRootPrefix_AcceptedAndSuggested', () => {
+  const run = (text) => [1, 2].flatMap((i) => W.namedSuites(text, i).run).sort();
+  const skill = W.brakeSuites().find((r) => r.startsWith('tycon-pipeline/'));
+  assert.ok(skill, 'una suite de skills/');
+  assert.deepStrictEqual(run(`scripts/tests/windows-pr.test.js,skills/${skill}`), [skill, 'tests/windows-pr.test.js'].sort());
+  assert.deepStrictEqual(run('scripts/tests/windows-pr.test.js,tests/windows-pr.test.js'), ['tests/windows-pr.test.js']);
+  // el prefijo es el de su carpeta, y uno solo
+  for (const bad of ['skills/tests/windows-pr.test.js', 'scripts/scripts/tests/windows-pr.test.js', `scripts/${skill}`]) assert.match(W.namedSuites(bad, 1).problem, /no es la ruta de una suite portable/, bad);
+  // la parecida: otra carpeta, otra extensión, o una suite que va en partes
+  for (const bad of ['windows-pr.test.js', 'scripts/test/windows-pr.test.js', 'tests/windows-pr.test.sh']) assert.match(W.namedSuites(bad, 1).problem, /\(parecida: tests\/windows-pr\.test\.js\)$/, bad);
+  assert.match(W.namedSuites('tests/safety-escape.test.js', 1).problem, /\(parecida: \S*safety-escape\.p\d+\.test\.js, /);
+  // ninguna parecida, o una que en Windows no corre: ofrecerla gastaría otra corrida
+  for (const bad of ['tests/no-existe.test.js', 'install-guard.test.sh']) assert.doesNotMatch(W.namedSuites(bad, 1).problem, /parecida/, bad);
+  assert.match(W.namedSuites('scripts/tests/install-guard.test.sh', 1).problem, /no corre en Windows por diseño/);
+});
+
+// 🔴 Falla con: que las suites nombradas hereden el tope corto de los frenos (una que de noche termina sale cortada), que
+//    los frenos pierdan el suyo, o que doce suites lentas nombradas juntas no entren en el tope del paso
+test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-cap-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  const stdout = ['✅ windows-pr.test.js (2s)', 'suites-portables: 1 corridas · 1 verdes · 0 rojas · 0 no medidas · 2s con 4 a la vez'].join('\n');
+  const capsOf = async (scenario, part) => {
+    let seen = null;
+    await W.scenarioSuites(W.newReport(scenario, 'block'), work, part, [], { run: async (_cmd, _args, o) => { seen = o; return { code: 0, stdout, out: stdout, ms: 5, timedOut: false }; } });
+    return { suite: seen.env.TYCON_PORTABLE_CAP_MS, step: seen.capS };
+  };
+  const only = ['tests/windows-pr.test.js'];
+  const night = await capsOf(W.SUITE_SCENARIOS[0], { i: 1, n: W.SUITE_PARTS });
+  const named = await capsOf(W.NAMED_SCENARIOS[0], { i: 1, n: W.NAMED_SCENARIOS.length, only });
+  const brakes = await capsOf(W.BRAKE_SCENARIOS[0], { i: 1, n: W.BRAKE_SCENARIOS.length, only });
+  assert.strictEqual(named.suite, night.suite, 'el tope de cada suite, el de la noche');
+  assert.strictEqual(brakes.suite, String(W.BRAKE_SUITE_CAP_S * 1000), 'los frenos, el suyo');
+  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina: aunque todas llegaran a su tope,
+  // entran en el del paso. Con cuarenta en su tope no entrarían, tampoco con el de los frenos: ahí la parte sale cortada, en rojo
+  const runner = fs.readFileSync(path.join(__dirname, 'portable-suites.test.sh'), 'utf8');
+  const nightCapS = Number(/TYCON_PORTABLE_CAP_MS \|\| (\d+)\)/.exec(runner)[1]) / 1000;
+  assert.ok(nightCapS > W.BRAKE_SUITE_CAP_S);
+  const { weights } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'suites.json'), 'utf8'));
+  const weightOf = (ruta) => (Object.hasOwn(weights, path.posix.basename(ruta)) ? weights[path.posix.basename(ruta)] : 0);
+  const heaviest = [...cfg.diarias, ...cfg.semanales].filter((e) => Array.isArray(e.requiere) && !e.requiere.length && !Object.hasOwn(W.NOT_ON_WINDOWS, e.ruta))
+    .map((e) => e.ruta).sort((a, b) => weightOf(b) - weightOf(a)).slice(0, 12);
+  for (const i of [1, 2]) {
+    const mine = W.namedSuites(heaviest.join(','), i).run;
+    assert.ok(mine.length && Math.ceil(mine.length / 4) * nightCapS < named.step, `parte ${i}: ${mine.length} suites de ${nightCapS} s no entran en ${named.step} s`);
+  }
+});
+
 // 🔴 Falla con: un texto de afuera que llega a un comando o a la salida sin escapar; una ruta que no es de la lista; o una
 // corrida de suites sueltas que no dice que es parcial
 test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {
@@ -504,6 +556,17 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
   // el catálogo de producción sí se revisa en Windows: su suite corre
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
+});
+
+test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T-1963 las suites que miden sólo la puerta de producción no corren en Windows; las que además miden el freno solo, sí', () => {
+  for (const ruta of ['tests/prod-firewall.test.sh', 'tests/prod-firewall-deleted-server.test.sh']) {
+    assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
+    assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
+  }
+  // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
+  for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
+    assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);
+  }
 });
 
 test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
@@ -1058,4 +1121,55 @@ test('T29 WindowsPr_SuitesDeFrenosEnCero_Frenan @story-10.25 @ac-30', () => {
   W.step(antes, 'suite:bash-gate-una.test.js', 'ok', 'dio verde');
   W.step(antes, 'portable-suites', 'ok', '18 corridas');
   assert.strictEqual(W.verdict(antes, { known, isWin: true }).code, 0);
+});
+
+// T-1963: un carácter de fuera del plano básico (🆕, 🌙) ocupa dos unidades de texto; partido al medio en un aviso de la
+// CI, el programa de la máquina de Windows se cae al escribirlo y la parte entera queda sin medir y sin registro
+const NUEVO = String.fromCodePoint(0x1f195);
+const sinMitades = (s) => !/[\uD800-\uDFFF]/.test(s);
+
+test('T30 avisos: un primer rojo con un emoji en el borde del corte sale entero, sin mitades y sin el emoji', () => {
+  const r = W.newReport('named-suites-1-of-2', 'block');
+  const prefijo = `${r.scenario} · suite:work-items.test.sh: `;
+  // el emoji arranca en la última unidad que entra: un corte por unidades lo parte al medio
+  const relleno = 'x'.repeat(W.ANNOTATION_MAX - 1 - prefijo.length);
+  W.step(r, 'suite:work-items.test.sh', 'finding', `${relleno}${NUEVO} resumen ❌ que sigue\nsegundo renglón`);
+  const lines = W.annotations(r, W.verdict(r, { isWin: true }));
+  assert.strictEqual(lines.length, 1);
+  assert.ok(lines[0].startsWith(`::error::${prefijo}${relleno}`), lines[0].slice(0, 80));
+  assert.ok(sinMitades(lines[0]), 'el aviso no lleva medio emoji');
+  assert.ok(!lines[0].includes(NUEVO), 'el aviso no lleva caracteres de fuera del plano básico');
+  assert.ok(Array.from(lines[0].replace(/^::error::/, '')).length <= W.ANNOTATION_MAX);
+  assert.ok(!lines[0].includes('segundo renglón'), 'sólo el primer renglón');
+});
+
+test('T30 avisos: el corte es por carácter entero y conserva lo del plano básico', () => {
+  assert.strictEqual(W.annotationText(`a${NUEVO}b ❌ ✅ — ñ`), 'ab ❌ ✅ — ñ');
+  const largo = W.annotationText('ñ'.repeat(W.ANNOTATION_MAX + 5));
+  assert.strictEqual(Array.from(largo).length, W.ANNOTATION_MAX);
+  assert.ok(largo.endsWith('…'));
+  assert.strictEqual(W.annotationText(`${String.fromCharCode(0xd83c)} suelto`), ' suelto', 'una mitad suelta tampoco pasa');
+  assert.strictEqual(W.annotationText(null), '');
+});
+
+test('T30 avisos: todos los avisos del ensayo pasan por la misma limpieza', () => {
+  const r = W.newReport('named-suites-1-of-2', 'warn');
+  W.step(r, 'suite:a.test.sh', 'finding', `nueva ${NUEVO}`);
+  W.step(r, 'suite:b.test.sh', 'finding', `conocida ${NUEVO}`);
+  r.suites = { flaky: [{ name: 'c.test.sh', line: `intermitente ${NUEVO}` }] };
+  W.blocked(r, `sin ensayo ${NUEVO}\notro renglón`);
+  const known = [{ scenario: r.scenario, step: 'suite:b.test.sh', task: 'T-1', why: 'x', match: 'conocida' }];
+  const lines = W.annotations(r, W.verdict(r, { known, isWin: true }));
+  assert.strictEqual(lines.length, 4);
+  for (const l of lines) {
+    assert.match(l, /^::(error|warning)::/);
+    assert.ok(sinMitades(l) && !l.includes(NUEVO), l);
+  }
+});
+
+test('T30 avisos: windows-pr.js no escribe ningún aviso de la CI sin annotationText', () => {
+  // cualquier forma de escribirlo (comillas simples, dobles o invertidas); los comentarios no cuentan
+  const src = fs.readFileSync(SCRIPT, 'utf8');
+  const sueltos = src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /['"`]::(error|warning|notice)\b/.test(l));
+  assert.deepStrictEqual(sueltos, []);
 });

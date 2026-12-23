@@ -31,6 +31,10 @@ HOME="$(mktemp -d)"; export HOME
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Las carpetas de la prueba van en la forma que lee node (en Windows, `C:/…`): viajan en variables de ambiente y en
+# NODE_OPTIONS, donde el bash de Git no convierte `/tmp/…` y node no las encuentra.
+. "${RAIZ}/scripts/tests/lib/native-path.sh"
+HOME="$(native_path "${HOME}")"; export HOME
 REDUCTOR="${RAIZ}/scripts/nightly/dashboard/reducer.js"
 TABLERO="${RAIZ}/scripts/nightly/dashboard/dashboard.js"
 FALLOS=0
@@ -40,7 +44,9 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== telemetry-leak.test.sh =="
 [ -f "${REDUCTOR}" ] || { mal "no existe ${REDUCTOR} (rojo previo: el reductor todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+BASE="$(native_path "$(mktemp -d)")"
+# El espía se suma a lo que ya traiga NODE_OPTIONS, sin pisarlo (quien corre la suite puede cargar algo ahí)
+ESPIA="${NODE_OPTIONS:+${NODE_OPTIONS} }--require ${BASE}/espia.js"
 trap 'rm -rf "${BASE}" "${HOME}"' EXIT
 unset TYCON_LOGS_SOURCE TYCON_LOGS_DIR TYCON_MAILBOX_DIR TYCON_SOURCES_JSON TYCON_TODAY TYCON_MACHINE
 
@@ -163,7 +169,8 @@ sembrar "${HOME_A}"; sembrar "${HOME_B}"
 cat > "${BASE}/espia.js" <<'JS'
 const fs = require('fs');
 const log = process.env.SPY_LOG;
-const anotar = (p) => { try { fs.appendFileSync(log, String(p) + '\n'); } catch (_) {} };
+// con `/`: los controles de abajo buscan `/lane/`, `/timing-history/`…, y en Windows node abre las rutas con `\`
+const anotar = (p) => { try { fs.appendFileSync(log, String(p).replace(/\\/g, '/') + '\n'); } catch (_) {} };
 for (const k of ['openSync', 'readFileSync', 'readdirSync', 'createReadStream', 'statSync', 'existsSync']) {
   const orig = fs[k];
   fs[k] = function (p, ...r) { if (typeof p === 'string' || p instanceof URL) anotar(p); return orig.call(this, p, ...r); };
@@ -229,7 +236,7 @@ mkdir -p "${BASE}/buzon/${NOMBRE_A}"
 cp "${HOME_A}/.claude/.tycon-pipeline/timing-history/9.1-a.json" "${BASE}/buzon/${NOMBRE_A}/9.1-a.json"
 # el cambio de git también viaja al buzón, al lado de su volcado
 cp "${HOME_A}/.claude/.tycon-pipeline/timing-history/2.5-x.cambio.json.gz" "${BASE}/buzon/${NOMBRE_A}/9.1-a.cambio.json.gz"
-HOME="${HOME_A}" TYCON_LOGS_DIR="${BASE}/buzon/${NOMBRE_A}/registros" SPY_LOG="${BASE}/prep.espia" NODE_OPTIONS="--require ${BASE}/espia.js" \
+HOME="${HOME_A}" TYCON_LOGS_DIR="${BASE}/buzon/${NOMBRE_A}/registros" SPY_LOG="${BASE}/prep.espia" NODE_OPTIONS="${ESPIA}" \
   node -e 'const r = require(process.argv[1]).prepararRegistros(); console.log(JSON.stringify(r)); process.exitCode = r.estado === "preparado" ? 0 : 1' "${RAIZ}/scripts/metrics/upload-runs.js" > "${BASE}/prep.out" 2> "${BASE}/prep.err"
 RC_P=$?
 [ "${RC_P}" = "0" ] && [ -f "${BASE}/buzon/${NOMBRE_A}/registros/gates.log.gz" ] && [ -f "${BASE}/buzon/${NOMBRE_A}/registros/frenos.jsonl.gz" ] && [ -f "${BASE}/buzon/${NOMBRE_A}/registros/carriles.jsonl.gz" ] && [ -f "${BASE}/buzon/${NOMBRE_A}/registros/cobertura.json" ] \
@@ -251,12 +258,12 @@ printf '{"ts":1760605200,"session_id":"%s","tool":"Bash","repo":"%s","summary":"
 printf '{"marker":{"storyId":"%s"}}\n' "${M_INSTINTO}" > "${BASE}/buzon/${NOMBRE_A}/instincts/marcador.json"
 
 # ── máquina B: el reductor cuenta sus registros locales y los bajados ──────────────────────────────
-HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" TYCON_MAILBOX_DIR="${BASE}/buzon" SPY_LOG="${BASE}/b.espia" NODE_OPTIONS="--require ${BASE}/espia.js" \
+HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" TYCON_MAILBOX_DIR="${BASE}/buzon" SPY_LOG="${BASE}/b.espia" NODE_OPTIONS="${ESPIA}" \
   node "${REDUCTOR}" --json > "${BASE}/b.out" 2> "${BASE}/b.err"
 RC_B=$?
 [ "${RC_B}" = "0" ] && ok "el reductor contó (exit 0)" || mal "el reductor no contó: rc=${RC_B} — $(head -c 300 "${BASE}/b.err")"
 
-HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" SPY_LOG="${BASE}/t.espia" NODE_OPTIONS="--require ${BASE}/espia.js" \
+HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" SPY_LOG="${BASE}/t.espia" NODE_OPTIONS="${ESPIA}" \
   node "${TABLERO}" --mailbox "${BASE}/buzon" --output "${BASE}/pagina.html" --json > "${BASE}/tablero.out" 2> "${BASE}/tablero.err"
 RC_T=$?
 [ -f "${BASE}/pagina.html" ] && ok "el tablero generó la página (exit ${RC_T})" || mal "el tablero no generó la página (exit ${RC_T}): $(head -c 300 "${BASE}/tablero.err")"
@@ -438,7 +445,7 @@ json.dump({"archivedAt": f"{ayer}T12:00:00Z",
 PY
 echo '{"codigo":0,"estado":"al_dia","sin_tiempo":0,"completo":true,"bajados":1,"al_dia":0,"omitidos":0}' > "${BASE}/bajada-ok.json"
 : > "${BASE}/n.espia"
-HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" SPY_LOG="${BASE}/n.espia" NODE_OPTIONS="--require ${BASE}/espia.js" \
+HOME="${HOME_B}" TYCON_MACHINE="maquina-b-9931" SPY_LOG="${BASE}/n.espia" NODE_OPTIONS="${ESPIA}" \
   node "${TABLERO}" --nightly --mailbox "${BASE}/buzon" --mailbox-state "${BASE}/bajada-ok.json" --output "${BASE}/pagina-n.html" --json > "${BASE}/tablero-n.out" 2> "${BASE}/tablero-n.err"
 [ -f "${BASE}/pagina-n.html" ] && ok "2.21-T20 el nocturno generó la página con el buzón de las dos máquinas" || mal "2.21-T20 el nocturno no generó la página: $(head -c 300 "${BASE}/tablero-n.err")"
 FUGA=0

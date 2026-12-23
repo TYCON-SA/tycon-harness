@@ -220,12 +220,12 @@
     "skills/tycon-pipeline/scripts/tests/marker-archive-change.test.js",
     "skills/tycon-pipeline/scripts/tests/navigation-drift.test.js",
     "skills/tycon-pipeline/scripts/tests/replace-section.test.js",
+    "skills/tycon-pipeline/scripts/tests/runtime-matrix.test.js",
     "skills/tycon-pipeline/scripts/tests/smart-reloop-blindness.test.js",
     "skills/tycon-pipeline/scripts/tests/smoke-secrets.test.js",
     "skills/tycon-pipeline/scripts/tests/story-discovery.test.js",
     "skills/tycon-pipeline/scripts/tests/story-gate-cli.test.js",
     "skills/tycon-pipeline/scripts/tests/test-mutation-check.js",
-    "skills/tycon-pipeline/scripts/tests/test-runtime-matrix.js",
     "skills/tycon-pipeline/scripts/tests/ui-readability.test.js",
     "skills/tycon-pipeline/scripts/tests/validator-reloop.test.js"
   ]

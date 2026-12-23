@@ -59,14 +59,17 @@
 #   S16B · con `ask`, versión nueva y terminal: qué cambia en el comportamiento y
 #         «¿Aplico ahora?»; sin terminal como antes; `auto` sin pregunta; con retención no se ofrece.
 set -uo pipefail
+# va en 5 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-update.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 5
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 source "$RAIZ/scripts/tests/lib/copy-tree.sh"
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-update || exit 1
 trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
@@ -76,6 +79,10 @@ estado() { j "$(ESTADO)" "$1"; }
 # edita el estado (sólo las pruebas lo hacen a mano): estado_set "<expresión python sobre d>"
 estado_set() { python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p, encoding='utf-8')); $1; json.dump(d, open(p,'w', encoding='utf-8'), indent=2)" "$(ESTADO)"; }
 head_de() { harness_lab_git "$1" rev-parse HEAD; }
+# En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
+# en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
+con_terminal() { [ "$EN_WINDOWS" = 0 ] && return 0; echo "  ⏭    — $1 NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; return 1; }
 corridas_aplicador() { grep -c '^run check=0' "$LAB_HOME/.claude/.tycon-pipeline/lab-applier.log" 2>/dev/null || echo 0; }
 LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 export TYCON_UPDATE_APPLY=auto   # la política del equipo, sin perfil en el laboratorio
@@ -86,7 +93,7 @@ export TYCON_STARTUP_DETACH=0
 ORIG_PATH="$PATH"
 
 # ═══ T3 · Harness_Lock_TwoStartupsWithNewVersion_OneAppliesNoFailed ══════════════════════════════════════════════════
-if corre T3; then
+if suite_part 1 && corre T3; then
   harness_lab_create "$BASE/t3" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T3 install previo falló"
   harness_lab_publish tree "v2" VERSION 2; harness_lab_publish skills "v2" VERSION 2
@@ -113,7 +120,7 @@ if corre T3; then
 fi
 
 # ═══ T4 · Harness_Startup_NoNetwork_Under35s_AlwaysExit0 ═════════════════════════════════════════════════════════════
-if corre T4; then
+if suite_part 1 && corre T4; then
   export TYCON_UPDATE_NETWORK_BUDGET_S=3
   # (a) una IP no ruteable como origen de las dos fuentes (fijada ANTES de instalar: el estado guarda esa url)
   harness_lab_create "$BASE/t4a" >/dev/null
@@ -151,7 +158,7 @@ if corre T4; then
 fi
 
 # ═══ T6 · Harness_Startup_Order_EngramOnlyIfOn_ApplierAlways_FetchThrottle ═══════════════════════════════════════════
-if corre T6; then
+if suite_part 1 && corre T6; then
   harness_lab_create "$BASE/t6" >/dev/null
   # un engram de mentira que anota cada llamada
   printf '#!/bin/sh\necho "$*" >> "%s/engram-calls.log"\nexit 0\n' "$LAB" > "$LAB_BIN/engram"; chmod +x "$LAB_BIN/engram"
@@ -179,7 +186,7 @@ fi
 # En un repo en «índice local» (`.engram/manifest.json` ignorado y fuera de git), el arranque rehace el índice desde los
 # chunks ANTES de `engram sync --import`: el importador lee el índice, y un chunk sin entrada no existe para él. Un engram
 # de mentira anota cuántas entradas tiene el índice cuando lo llaman.
-if corre T131; then
+if suite_part 1 && corre T131; then
   harness_lab_create "$BASE/t131" >/dev/null
   printf '#!/bin/sh\nn=$(node -e '"'"'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(".engram/manifest.json","utf8")).chunks.length))}catch(e){process.stdout.write("sin-indice")}'"'"')\necho "$* entradas=$n" >> "%s/engram-calls.log"\nexit 0\n' "$LAB" > "$LAB_BIN/engram"; chmod +x "$LAB_BIN/engram"
   node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB_BIN/engram" || mal "sin el lanzador de Windows del engram de mentira"  # Windows: Node no lanza un guion sin extensión
@@ -238,7 +245,7 @@ fi
 # TYCON_HARNESS_GIT_BASH_HEALTH=1, que la salud que lo juzga usa el bash de Git; sin el aviso, el .ps1 deja los .sh para
 # la corrida siguiente (installer-ps1.test.sh, sección u). Acá: harness.js pone el aviso en CADA camino que lanza el
 # aplicador —install, startup, el update de un startup y apply—, y el aplicador corrido suelto no lo tiene.
-if corre GBH; then
+if suite_part 1 && corre GBH; then
   harness_lab_create "$BASE/gbh" >/dev/null
   LAB_LOG="$LAB_HOME/.claude/.tycon-pipeline/lab-applier.log"
   harness install --yes >/dev/null 2>&1 || mal "GBH install previo falló"
@@ -255,7 +262,7 @@ if corre GBH; then
 fi
 
 # ═══ T7 · Harness_Update_TwoSources_BothOrNone_StashDivergedRewrite ══════════════════════════════════════════════════
-if corre T7; then
+if suite_part 2 && corre T7; then
   # (a) avance limpio en las dos, agent-skills primero, y recién ahí el aplicador
   harness_lab_create "$BASE/t7a" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T7 install previo (a) falló"
@@ -329,7 +336,7 @@ if corre T7; then
 fi
 
 # ═══ Regresiones ═════════════════════════════════════════
-if corre REG; then
+if suite_part 2 && corre REG; then
   # REG-D5 · un aviso de falla se borra cuando la falla ya no se da (si quedara, el hook lo repetiría)
   harness_lab_create "$BASE/reg-d5" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "REG-D5 install previo falló"
@@ -397,7 +404,7 @@ fi
 
 # ═══ REG-H8: con `apply: ask`, la retención y un intento fallido sobre las mismas
 # puntas mandan sobre «arnés nuevo disponible» (no se ofrece reinstalar lo que se deshizo o lo que ya falló) ════════════
-if corre REG; then
+if suite_part 2 && corre REG; then
   harness_lab_create "$BASE/reg-h8" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "REG-H8 install previo falló"
   harness_lab_publish tree "v2" VERSION 2
@@ -421,7 +428,7 @@ fi
 # update ya pasó sin refrescarla. El aviso dice lo que pasa: la refresca la próxima actualización que
 # traiga una versión nueva y pase la salud, o `harness.js install`. El espejo: un update con versión nueva la refresca.
 # 🔴 Sin esto, tras el update el aviso prometería el update.
-if corre CA; then
+if suite_part 1 && corre CA; then
   harness_lab_create "$BASE/ca" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "CA install previo falló"
   FIXED="scripts/setup/harness/bootstrap.js"
@@ -466,7 +473,7 @@ fi
 # tocó» (salud roja y vuelta atrás, que además NO repondría la copia fija: toda actualización siguiente fallaría igual).
 # Se exige: (a) el estado se graba apenas se refresca la copia; (b) con la salud pendiente, la copia distinta es un aviso,
 # no un fallo; (c) la vuelta atrás repone la copia fija desde el árbol restaurado.
-if corre CB; then
+if suite_part 1 && corre CB; then
   harness_lab_create "$BASE/cb" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "CB install previo falló"
   FIXED="scripts/setup/harness/bootstrap.js"
@@ -509,7 +516,7 @@ fi
 # por algo que se arregla solo al volver la red (la portada promete «dice sin red»). El espejo: una falla que NO
 # es de red (el origen no es un repo) sigue siendo «no pude traer» y SÍ deja el aviso: la lista de errores de red es
 # positiva, lo que no reconoce no lo calla.
-if corre K1; then
+if suite_part 1 && corre K1; then
   # (a) la lista, con los textos reales de git, curl y ssh (en inglés: sources.js corre git con LC_ALL=C)
   node - "$RAIZ/scripts/setup/harness/sources.js" > "$BASE/k1-unit.txt" 2>&1 <<'JS'
 const S = require(process.argv[2]);
@@ -590,7 +597,7 @@ fi
 # hace <minutos>: esa hora en UTC, con la forma que escribe el programa (2026-10-03T12:00:00.000Z)
 hace() { python3 -c "import datetime,sys; print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%S.000Z'))" "$1"; }
 ask() { TYCON_UPDATE_APPLY=ask harness "$@"; }
-if corre T32; then
+if suite_part 3 && corre T32; then
   # el hook síncrono, copiado suelto a una carpeta que no es un repo (como en branch-guard-notice.test.sh)
   HOOK_DIR="$BASE/t32-hook/scripts/hooks"; mkdir -p "$HOOK_DIR"; cp "$RAIZ/scripts/hooks/branch-guard-notice.js" "$HOOK_DIR/"
 
@@ -604,7 +611,7 @@ if corre T32; then
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$ANTES" ] && ok "T32 ask con versión nueva: startup no aplica" || mal "T32 ask aplicó o falló: rc $RC HEAD $(head_de "$LAB_TREE"): $SALIDA"
   N="$(estado "d.get('notice') or ''")"
   case "$N" in "arnés "*"+${NUEVO:0:7} disponible (instalada "*"+${ANTES:0:7}, canal stable) · aplicar: node \"\$HOME/"*"harness.js\" update --yes · cambios: "*) ok "T32 el aviso: número de la nueva con su sha, la instalada, el canal y el comando" ;; *) mal "T32 aviso: $N" ;; esac
-  case "$N" in *"cambios: git -C $(cd "$LAB_TREE" && pwd -P) log ${ANTES:0:7}..${NUEVO:0:7}") ok "T32 remoto interno: «cambios» es el git log a..b para pegar" ;; *) mal "T32 cambios (interno): $N" ;; esac
+  case "$N" in *"cambios: git -C $(native_path "$(cd "$LAB_TREE" && pwd -P)") log ${ANTES:0:7}..${NUEVO:0:7}") ok "T32 remoto interno: «cambios» es el git log a..b para pegar" ;; *) mal "T32 cambios (interno): $N" ;; esac
   case "$N" in *"/compare/"*) mal "T32 remoto interno con un enlace de comparación: $N" ;; *) ok "T32 …y sin enlace" ;; esac
   # dos pasos: lo que escribió ESTE arranque lo imprime el hook síncrono de la sesión siguiente, dirigido a la persona
   SALIDA="$(TYCON_UPDATE_APPLY=ask node "$HOOK_DIR/branch-guard-notice.js" 2>&1)"; RC=$?
@@ -654,8 +661,10 @@ if corre T32; then
   case "$SALIDA" in *"--yes"*"necesita una terminal"*"apply: auto"*) ok "T32 …y dice «--yes necesita una terminal, o apply: auto en la configuración»" ;; *) mal "T32 --yes sin terminal no lo dice: $SALIDA" ;; esac
   SALIDA="$(ask update --dry-run --yes < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T32 --dry-run no pide terminal (no aplica nada)" || mal "T32 --dry-run --yes sin terminal: rc $RC: $SALIDA"
-  SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty - harness update --yes 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T32 espejo: con terminal, update --yes en ask aplica" || mal "T32 --yes con terminal: rc $RC HEAD $(head_de "$LAB_TREE") (esperado $NUEVO): $SALIDA"
+  if con_terminal "T32 espejo: con terminal, update --yes en ask aplica"; then
+    SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty - harness update --yes 2>&1)"; RC=$?
+    [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T32 espejo: con terminal, update --yes en ask aplica" || mal "T32 --yes con terminal: rc $RC HEAD $(head_de "$LAB_TREE") (esperado $NUEVO): $SALIDA"
+  fi
   # espejo: en auto, --yes sin terminal vale
   harness_lab_publish tree "v3" VERSION 3
   SALIDA="$(harness update --yes < /dev/null 2>&1)"; RC=$?
@@ -692,13 +701,13 @@ if corre T32; then
   estado_set "d['last_fetch']=None"
   ask startup >/dev/null 2>&1
   N="$(estado "d.get('notice') or ''")"
-  case "$N" in "arnés 2026.10.02.1 (${M1:0:7}) disponible (instalada 2026.10.01.1, canal stable) · aplicar: "*"update --yes · cambios: $LAB_REMOTE_TREE/compare/$M0...$M1") ok "T32 público en stable: número + sha, y el enlace instalado...nuevo sobre la URL fijada" ;; *) mal "T32 aviso público (stable): $N" ;; esac
+  case "$N" in "arnés 2026.10.02.1 (${M1:0:7}) disponible (instalada 2026.10.01.1, canal stable) · aplicar: "*"update --yes · cambios: $(native_path "$LAB_REMOTE_TREE")/compare/$M0...$M1") ok "T32 público en stable: número + sha, y el enlace instalado...nuevo sobre la URL fijada" ;; *) mal "T32 aviso público (stable): $N" ;; esac
   [ "$(head_de "$LAB_TREE")" = "$M0" ] && ok "T32 …y no aplicó" || mal "T32 público en ask aplicó"
   ask channel latest >/dev/null 2>&1 || mal "T32 channel latest (ask) falló"
   harness_lab_publish_sync 2026.10.02.2; S="$(harness_lab_remote_head mirror/sync)"
   ask startup >/dev/null 2>&1   # channel latest dejó la próxima mirada libre: no hace falta tocar last_fetch
   N="$(estado "d.get('notice') or ''")"
-  case "$N" in "arnés 2026.10.02.2 (${S:0:7}) disponible (instalada 2026.10.01.1, canal latest) · "*" · cambios: $LAB_REMOTE_TREE/compare/$M1...$S") ok "T32 público en latest: el enlace es la punta de main contra el nuevo (no lo instalado)" ;; *) mal "T32 aviso público (latest): $N (main $M1, sync $S, instalada $M0)" ;; esac
+  case "$N" in "arnés 2026.10.02.2 (${S:0:7}) disponible (instalada 2026.10.01.1, canal latest) · "*" · cambios: $(native_path "$LAB_REMOTE_TREE")/compare/$M1...$S") ok "T32 público en latest: el enlace es la punta de main contra el nuevo (no lo instalado)" ;; *) mal "T32 aviso público (latest): $N (main $M1, sync $S, instalada $M0)" ;; esac
 
   # (f) una sola verdad para el canal: la configuración; channel avisa si una variable le gana
   harness_lab_create "$BASE/t32f" >/dev/null
@@ -792,7 +801,7 @@ fi
 #    rojo; `channel latest` e `install --channel latest` nunca preguntarían ni mirarían si hay terminal.
 sin_variable() { env -u TYCON_UPDATE_APPLY node "$LAB_TREE/scripts/setup/harness.js" "$@"; }
 canal_en_archivo() { j "$LAB_HOME/.claude/tycon.json" "d.get('update',{}).get('channel')"; }
-if corre T37; then
+if suite_part 4 && corre T37; then
   # (a) install --source re-fija la fuente cuyo origin actual es esa URL
   harness_lab_create "$BASE/t37a" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T37 install previo (a) falló"
@@ -801,7 +810,7 @@ if corre T37; then
   SALIDA="$(harness update --check 2>&1)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"origin de agent_skills cambió"*"install --source"*) true ;; *) false ;; esac && ok "T37 con el origin de agent-skills cambiado update se niega y nombra el remedio" || mal "T37 origin de agent-skills cambiado: rc $RC: $SALIDA"
   SALIDA="$(harness install --yes --source "$OTRO" 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && [ "$(estado "d['sources'][1]['url']")" = "$OTRO" ] && ok "T37 install --source re-fija la fuente cuyo origin es esa URL (agent_skills)" || mal "T37 --source: rc $RC agent_skills.url=$(estado "d['sources'][1]['url']"): $SALIDA"
+  [ "$RC" = 0 ] && [ "$(native_path "$(estado "d['sources'][1]['url']")")" = "$(native_path "$OTRO")" ] && ok "T37 install --source re-fija la fuente cuyo origin es esa URL (agent_skills)" || mal "T37 --source: rc $RC agent_skills.url=$(estado "d['sources'][1]['url']"): $SALIDA"
   [ "$(estado "d['sources'][0]['url']")" = "$URL_ARNES" ] && ok "T37 …y no pisa el origen fijado del arnés" || mal "T37 --source pisó el del arnés: $(estado "d['sources'][0]['url']")"
   harness update --check >/dev/null 2>&1; RC=$?
   [ "$RC" = 0 ] && ok "T37 …y update vuelve a mirar las dos fuentes (al día)" || mal "T37 update después de --source: rc $RC"
@@ -818,10 +827,12 @@ if corre T37; then
   SALIDA="$(sin_variable channel latest < /dev/null 2>&1)"; RC=$?
   [ "$RC" = 2 ] && [ "$(canal_en_archivo)" = None ] && ok "T37 pública + auto por archivo: channel latest sin terminal sale 2 y no cambia el canal" || mal "T37 channel latest sin terminal: rc $RC canal $(canal_en_archivo): $SALIDA"
   case "$SALIDA" in *"sin revisión tuya"*terminal*TYCON_UPDATE_APPLY=auto*) ok "T37 …y dice por qué y las dos salidas (una terminal, o la variable)" ;; *) mal "T37 channel latest sin terminal no lo explica: $SALIDA" ;; esac
+  if con_terminal "T37 con terminal pregunta; con «n» no cambia nada, con «s» pasa a latest"; then
   SALIDA="$(harness_lab_pty n env -u TYCON_UPDATE_APPLY node "$LAB_TREE/scripts/setup/harness.js" channel latest 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(canal_en_archivo)" = None ] && case "$SALIDA" in *"sin revisión tuya"*"[s/N]"*"no se cambió"*) true ;; *) false ;; esac && ok "T37 con terminal pregunta; con «n» no cambia nada" || mal "T37 con terminal y «n»: rc $RC canal $(canal_en_archivo): $SALIDA"
   SALIDA="$(harness_lab_pty s env -u TYCON_UPDATE_APPLY node "$LAB_TREE/scripts/setup/harness.js" channel latest 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(canal_en_archivo)" = latest ] && ok "T37 con terminal y «s» pasa a latest" || mal "T37 con terminal y «s»: rc $RC canal $(canal_en_archivo): $SALIDA"
+  fi
   # auto por VARIABLE: ya es la confirmación — pasa sin terminal
   sin_variable channel stable >/dev/null 2>&1
   SALIDA="$(TYCON_UPDATE_APPLY=auto harness channel latest < /dev/null 2>&1)"; RC=$?
@@ -854,7 +865,7 @@ fi
 # `update --check` sale 3 con versión nueva y 0 al día, `update` la aplica, y `version` dice lo que hay — con la fuente
 # `agent_skills` mientras hay dos clones, y un solo commit cuando los dos clones siguen el mismo repo. El recorrido de la
 # llave (la ida, la vuelta, lo que no puede pasar, la guarda) vive en harness-repoint.test.sh.
-if corre T38; then
+if suite_part 5 && corre T38; then
   for shape in two-clones repointed single; do
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     SALIDA="$(harness update --check 2>&1)"; RC=$?
@@ -881,14 +892,14 @@ fi
 # ═══ S16-T9 · Update_Applied_SaysWhereTheBackupIs ═══════════════════════════════════════
 # Un `update` que aplica una versión dice dónde quedó la copia de antes y cómo volver. `startup`, que aplica lo mismo con
 # la política `auto`, no lo imprime: sigue en una línea como mucho.
-if corre S16; then
+if suite_part 5 && corre S16; then
   harness_lab_create "$BASE/s16-t9" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "S16-T9 install previo falló"
   harness_lab_publish tree "v2" VERSION 2
   SALIDA="$(TYCON_UPDATE_APPLY=auto harness update 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ "$(cat "$LAB_TREE/VERSION")" = 2 ] && ok "S16-T9 update con la política auto aplica la versión nueva" || mal "S16-T9 update (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
   COPIA="$(printf '%s\n' "$SALIDA" | sed -n 's/^copia de antes en \(.*\) · volver: .*$/\1/p' | head -1)"
-  [ -n "$COPIA" ] && [ -d "$COPIA" ] && case "$COPIA" in "$LAB_HOME/.claude/.tycon-pipeline/harness/backups/"*) ok "S16-T9 dice la carpeta de la copia de antes, y existe" ;; *) mal "S16-T9 la copia no está bajo backups/: $COPIA" ;; esac \
+  [ -n "$COPIA" ] && [ -d "$COPIA" ] && case "$(native_path "$COPIA")" in "$(native_path "$LAB_HOME")/.claude/.tycon-pipeline/harness/backups/"*) ok "S16-T9 dice la carpeta de la copia de antes, y existe" ;; *) mal "S16-T9 la copia no está bajo backups/: $COPIA" ;; esac \
     || mal "S16-T9 no dice una copia de antes que exista («${COPIA}»): $SALIDA"
   [ -n "$COPIA" ] && [ "$(j "$COPIA/manifest.json" "d['reason']")" = update ] && ok "S16-T9 …y es la copia que tomó ese update" || mal "S16-T9 la copia nombrada no es la del update: $(cat "$COPIA/manifest.json" 2>&1 | head -3)"
   case "$SALIDA" in *"volver: node \"\$HOME/.claude/tycon-harness/scripts/setup/harness.js\" rollback"*) ok "S16-T9 …y cómo volver (por el lugar: story 8.19)" ;; *) mal "S16-T9 no dice cómo volver: $SALIDA" ;; esac
@@ -926,7 +937,7 @@ PY
   harness_lab_git "$a" commit -q -m "v$1: un freno nuevo" >/dev/null
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
 }
-if corre S16B; then
+if suite_part 5 && corre S16B; then
   echo "S16B · Update_AskWithTty_BehaviorDiffThenAsk_NoTtyUnchanged_AutoSilent"
   harness_lab_create "$BASE/s16b" >/dev/null
   TYCON_UPDATE_APPLY=ask harness install --yes >/dev/null 2>&1 < /dev/null || mal "S16B install previo falló"
@@ -939,7 +950,9 @@ if corre S16B; then
   # `update --yes` con ask sin terminal: 2, sin pregunta nueva
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness update --yes 2>&1 < /dev/null)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"¿"*) false ;; *"necesita una terminal"*) true ;; *) false ;; esac && ok "S16B T27 update --yes con ask sin terminal: 2 con la línea de la 8.13 D" || mal "S16B T27 update --yes sin terminal (rc $RC): $SALIDA"
-  # con terminal y «n»: la diferencia, la pregunta, y 3 sin aplicar
+  # con terminal y «n»: la diferencia, la pregunta, y 3 sin aplicar. Lo que sigue depende de lo que aplicó la terminal
+  # («s» deja la 2 y auto la 3): en Windows se saltea entero
+  if con_terminal "S16B con terminal («n», «s», auto y con retención)"; then
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty n harness update 2>&1)"; RC=$?
   case "$SALIDA" in *"qué cambia en el comportamiento:"*"Frena un push a main sin revisión"*"¿Aplico ahora? [s/N]"*) ok "S16B con terminal: nombra el freno nuevo y después pregunta" ;; *) mal "S16B con terminal no nombra la diferencia o no pregunta: $SALIDA" ;; esac
   [ "$RC" = 3 ] && [ "$(cat "$LAB_TREE/VERSION")" != 2 ] && case "$SALIDA" in *"la política es «ask»"*) true ;; *) false ;; esac && ok "S16B con «n»: 3 con la línea de siempre, sin aplicar" || mal "S16B con «n» (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
@@ -955,6 +968,7 @@ if corre S16B; then
   estado_set "d['hold']={'commit': 'v3', 'sources': None, 'at': '2026-10-04T00:00:00Z', 'reason': 'rollback'}"
   SALIDA="$(TYCON_UPDATE_APPLY=ask harness_lab_pty s harness update 2>&1)"; RC=$?
   [ "$(cat "$LAB_TREE/VERSION")" = 3 ] && case "$SALIDA" in *"¿Aplico ahora?"*) false ;; *) true ;; esac && ok "S16B con retención: no la ofrece ni la aplica" || mal "S16B con retención (rc $RC, VERSION $(cat "$LAB_TREE/VERSION")): $SALIDA"
+  fi
 fi
 
 # ═══ La capa privada — el laboratorio de T8 y T9 ════════════════════════════════
@@ -1053,7 +1067,7 @@ capa_lab() { # capa_lab <dir>  — la máquina del equipo con la copia pública 
 }
 
 # ═══ T8 · LayerCommit_MachinePicksNewestCompatibleFromInternalMain_NeverTrusts_NeverWrites ═════════════════════
-if corre T8; then
+if suite_part 4 && corre T8; then
   echo "T8 · el commit de la capa: el más nuevo de main interno que es compatible"
   capa_lab "$BASE/t8"
   # el armado no deja un mantenimiento de git corriendo de fondo en un repo que T8 mide (ver capa_lab).
@@ -1063,9 +1077,9 @@ if corre T8; then
     || mal "T8 el push del armado lanzó el mantenimiento de git en el bare, o no dejó traza: $(grep '"child_start"' "$BASE/t8/push-trace.json" 2>/dev/null | head -c 300)"
   mira install --yes --harness-clone "$INTERNAL"
   [ "$RC" = 0 ] && ok "T8 install --harness-clone sobre la copia pública: 0" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
-  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(capa reference)" = "$(cd "$INTERNAL" && pwd -P)" ] \
+  [ "$(estado "d.get('source')")" = public ] && [ "$(capa kind)" = layer ] && [ "$(capa name)" = internal ] && [ "$(capa commit)" = "$I1" ] && [ "$(native_path "$(capa reference)")" = "$(native_path "$(cd "$INTERNAL" && pwd -P)")" ] \
     && ok "T8 el estado: source public, la fuente internal (layer) en el commit del interno, con el clon de la persona de referencia" || mal "T8 estado tras install: source=$(estado "d.get('source')") $(estado "[s for s in d['sources'] if s.get('kind') == 'layer']")"
-  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -q "$(cd "$INTERNAL" && pwd -P)/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
+  [ "$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>/dev/null)" = true ] && grep -qF "$(native_path "$(cd "$INTERNAL" && pwd -P)")/.git/objects" "$READ/objects/info/alternates" 2>/dev/null \
     && ok "T8 el clon de lectura es --bare y tiene --reference al clon de la persona" || mal "T8 clon de lectura: bare=$(harness_lab_git "$READ" rev-parse --is-bare-repository 2>&1) alternates=$(cat "$READ/objects/info/alternates" 2>&1)"
   [ "$(ref_lectura refs/tycon/layer/2026.10.06.1)" = "$I1" ] && ok "T8 refs/tycon/layer/2026.10.06.1 (local, del clon de lectura) apunta al commit de la capa" || mal "T8 sin la ref de la capa: $(ref_lectura refs/tycon/layer/2026.10.06.1)"
   [ -f "$LAB_TREE/tasks/plan.md" ] && grep -q 'el exportador saca' "$LAB_TREE/guides/public.md" && ok "T8 la capa quedó apilada (lo privado y el transformado entero)" || mal "T8 la capa no se apiló"
@@ -1119,7 +1133,7 @@ fi
 # tomado. Con el arranque REAL: una actualización lenta (git fetch dormido) → el hook vuelve a tiempo y la deja seguir
 # aparte; `kill -9` de esa corrida a mitad → el arranque siguiente pisa el candado del muerto en el acto (sin los 10
 # minutos) y actualiza. El testigo: un `git` delante en el PATH que anota con qué ambiente se lo llamó para salir a la red.
-if corre T39L; then
+if suite_part 1 && corre T39L; then
   harness_lab_create "$BASE/t39l" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T39L install previo falló"
   harness_lab_publish tree "v2" VERSION 2; harness_lab_publish skills "v2" VERSION 2
@@ -1135,18 +1149,27 @@ esac
 exec "$REAL_GIT" "\$@"
 SH
   chmod +x "$BASE/t39l/bin/git"
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t39l/bin/git" || mal "T39L no pude armar el git de mentira"   # en Windows, Node lanza sólo un .exe
+  # el pid que anota harness.js es el del sistema; el `kill` del bash de Git conoce sólo los suyos: la señal va con node
+  signal_node() { node -e 'try { process.kill(Number(process.argv[2]), process.argv[1] === "0" ? 0 : process.argv[1]); } catch { process.exit(1); }' "$1" "$2"; }
   : > "$LENTO"
   T0=$(date +%s)
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=1500 harness startup > "$BASE/t39l/s1.out" 2>&1; RC=$?
   DUR=$(( $(date +%s) - T0 ))
   [ "$RC" = 0 ] && [ "$DUR" -lt 15 ] && ok "T39L con la actualización lenta, el hook vuelve a tiempo (${DUR} s) y sale 0" || mal "T39L hook: rc $RC en ${DUR} s: $(cat "$BASE/t39l/s1.out")"
   HIJO="$(sed -n 's/.*sigue aparte del hook (pid \([0-9]*\)).*/\1/p' "$(LOG)" | tail -1)"
-  [ -n "$HIJO" ] && kill -0 "$HIJO" 2>/dev/null && ok "T39L la actualización sigue aparte (pid $HIJO) después de que el hook terminó" || mal "T39L no quedó corriendo aparte: $(tail -3 "$(LOG)")"
+  [ -n "$HIJO" ] && signal_node 0 "$HIJO" && ok "T39L la actualización sigue aparte (pid $HIJO) después de que el hook terminó" || mal "T39L no quedó corriendo aparte: $(tail -3 "$(LOG)")"
   for _ in $(seq 1 40); do [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L la ejecución aparte tiene el candado" || mal "T39L la ejecución aparte no tomó el candado"
+  # el dueño del candado es el que quedó aparte; en Windows, el proceso que ése lanza y que muere con él (detach.js, el relevo)
+  DUENO="$HIJO"
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+    for _ in $(seq 1 20); do [ -s "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid" ] && break; sleep 0.5; done
+    DUENO="$(head -1 "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid" 2>/dev/null)" ;;
+  esac
   # se corta a mitad (lo que hacía el tope del hook): con el candado tomado
   # (sólo los dos procesos de esta prueba, por su PID: nunca por nombre, que se lleva puestos procesos ajenos)
-  [ -n "$HIJO" ] && kill -9 "$HIJO" 2>/dev/null; [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null; sleep 0.5
+  [ -n "$HIJO" ] && signal_node SIGKILL "$HIJO"; [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null; sleep 0.5
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L cortada a mitad, quedó el candado del muerto (el caso de la máquina trabada)" || mal "T39L el corte no dejó el candado: la prueba no reproduce el caso"
   rm -f "$LENTO"
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=60000 harness startup > "$BASE/t39l/s2.out" 2>&1; RC=$?
@@ -1154,7 +1177,7 @@ SH
   for _ in $(seq 1 240); do [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   grep -q "sigue aparte del hook" "$BASE/t39l/s2.out" "$(LOG)" && [ "$(grep -c "sigue aparte del hook" "$(LOG)")" -ge 2 ] && ok "T39L con la versión nueva el hook no esperó los 60 s: se fue al empezar lo largo" || mal "T39L el hook esperó a la actualización: $(tail -4 "$(LOG)")"
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T39L el arranque siguiente actualiza enseguida (no espera los 10 minutos)" || mal "T39L no actualizó: rc $RC, $(head_de "$LAB_TREE") vs $NUEVO: $(tail -4 "$(LOG)")"
-  grep -q "era del pid $HIJO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $HIJO" || mal "T39L el registro no dice qué candado pisó: $(tail -4 "$(LOG)")"
+  [ -n "$DUENO" ] && grep -q "era del pid $DUENO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $DUENO" || mal "T39L el registro no dice qué candado pisó (se cortó el pid $HIJO, el candado era de «${DUENO}»): $(grep -i candado "$(LOG)" | tail -3 | tr '\n' ' ')"
   [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L y lo soltó al terminar" || mal "T39L quedó el candado"
   # nunca un login: toda salida a la red del arranque corrió sin poder preguntar nada
   if [ -s "$TESTIGO" ] && ! grep -v -q '^GCM_INTERACTIVE=never GIT_TERMINAL_PROMPT=0$' "$TESTIGO"; then ok "T39L las $(wc -l < "$TESTIGO" | tr -d ' ') salidas a la red corrieron con GCM_INTERACTIVE=never y GIT_TERMINAL_PROMPT=0"
@@ -1164,7 +1187,7 @@ fi
 # ═══ T10L · Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts (la parte integrada) ═════════════════════════════════
 # Una actualización detenida a mitad de camino (el aplicador de juguete duerme adentro del candado) a la que otro le
 # pisa el candado: al seguir, se va sin grabar el estado y no suelta el candado del otro.
-if corre T10L; then
+if suite_part 1 && corre T10L; then
   harness_lab_create "$BASE/t10l" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T10L install previo falló"
   harness_lab_publish tree "v2" VERSION 2; harness_lab_publish skills "v2" VERSION 2
@@ -1191,6 +1214,8 @@ if corre T10L; then
     mal "T10L la actualización no llegó al aplicador con el candado tomado: $(cat "$BASE/t10l/u.out")"; wait "$PU" 2>/dev/null
   fi
 fi
+
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-update: todo verde"; exit 0; fi
 echo "❌ harness-update: $FALLOS fallo(s)"; exit 1

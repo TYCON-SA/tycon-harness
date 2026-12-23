@@ -148,6 +148,70 @@ test('T28w Advance_StageThrows_ReturnsNotOk_SnapshotFollowsMovedState', () => {
   assert.equal(fs.lstatSync(oldState).isSymbolicLink(), true, 'el estado ya se había mudado (un enlace atrás)');
 });
 
+// T42: el deshacer devuelve un enlace reescrito con su texto de antes. En Windows una unión guarda siempre una ruta
+// absoluta, así que un texto relativo va como enlace simbólico; sin permiso para crearlo (EPERM), queda la unión al mismo
+// lugar. Se mide con el creador de enlaces inyectado, desde cualquier sistema.
+// 🔴 Sin el arreglo, en Windows el relativo vuelve como unión absoluta y pierde su texto.
+test('T42 Undo_RelativeLinkOnWindows_KeepsItsText_JunctionOnlyWithoutPermission', () => {
+  const home = casa('t42-relink');
+  const target = path.join(home, 'extra', 'rel'); fs.mkdirSync(target, { recursive: true });
+  const at = path.join(home, '.claude', 'agent-skills', 'skills', 'rel');
+  const text = path.relative(path.dirname(at), target);
+  const calls = [];
+  MH.__test.relinkBack(text, at, 'win32', { symlink: (...a) => { calls.push(a); } });
+  assert.deepEqual(calls, [[text, at, 'dir']], 'el relativo va como enlace simbólico de carpeta, con su texto');
+  calls.length = 0;
+  const sinPermiso = (...a) => { calls.push(a); if (a[2] !== 'junction') { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; } };
+  assert.equal(MH.__test.relinkBack(text, at, 'win32', { symlink: sinPermiso }), 'union', 'devuelve «union» para que el deshacer lo diga');
+  assert.deepEqual(calls, [[text, at, 'dir'], [target, at, 'junction']], 'sin permiso, la unión al mismo lugar');
+  // el enlace está en la carpeta apartada, que después vuelve a su sitio: la unión apunta a donde el texto apunta desde ahí
+  calls.length = 0;
+  const finalAt = path.join(home, 'sitio', 'skills', 'rel');
+  MH.__test.relinkBack(text, at, 'win32', { symlink: sinPermiso, finalAt });
+  assert.deepEqual(calls[1], [path.resolve(path.dirname(finalAt), text), at, 'junction'], 'la unión se lee desde el lugar final');
+  // carpeta o archivo se mira desde el lugar final: un archivo que sólo está visto desde ahí vuelve como enlace de archivo
+  calls.length = 0;
+  const lejos = path.join(home, 'sitio', 'notas.md'); fs.mkdirSync(path.dirname(lejos), { recursive: true }); fs.writeFileSync(lejos, 'x\n');
+  const deLejos = path.relative(path.dirname(finalAt), lejos);
+  MH.__test.relinkBack(deLejos, at, 'win32', { symlink: (...a) => { calls.push(a); }, finalAt });
+  assert.deepEqual(calls, [[deLejos, at, 'file']], 'el tipo sale del lugar final');
+  // un error al mirarlo que no es «no está» sube, sin crear nada
+  calls.length = 0;
+  const statReal = fs.statSync;
+  fs.statSync = () => { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; };
+  try { assert.throws(() => MH.__test.relinkBack(text, at, 'win32', { symlink: (...a) => { calls.push(a); } }), /EACCES/); }
+  finally { fs.statSync = statReal; }
+  assert.deepEqual(calls, [], 'sin permiso para mirarlo: el error sube');
+  calls.length = 0;
+  MH.__test.relinkBack(text, at, 'darwin', { symlink: (...a) => { calls.push(a); } });
+  assert.deepEqual(calls, [[text, at]], 'fuera de Windows, como siempre');
+  // una carpeta por su ruta entera: la unión guarda el mismo texto
+  calls.length = 0;
+  MH.__test.relinkBack(target, at, 'win32', { symlink: (...a) => { calls.push(a); } });
+  assert.deepEqual(calls, [[target, at, 'junction']], 'absoluto a una carpeta: la unión');
+  // un archivo, relativo o por su ruta entera: enlace de archivo; sin permiso el error sube (una unión no nombra archivos)
+  const file = path.join(home, 'extra', 'a.md'); fs.writeFileSync(file, 'x\n');
+  const fileText = path.relative(path.dirname(at), file);
+  for (const t of [fileText, file]) {
+    calls.length = 0;
+    MH.__test.relinkBack(t, at, 'win32', { symlink: (...a) => { calls.push(a); } });
+    assert.deepEqual(calls, [[t, at, 'file']], `a un archivo (${t}): enlace de archivo`);
+    calls.length = 0;
+    assert.throws(() => MH.__test.relinkBack(t, at, 'win32', { symlink: sinPermiso }), /EPERM/, 'a un archivo sin permiso: el error sube');
+    assert.deepEqual(calls, [[t, at, 'file']], '…sin intentar una unión');
+  }
+  // un destino que no está: como carpeta, igual que lo dejaba la unión
+  calls.length = 0;
+  const colgado = path.relative(path.dirname(at), path.join(home, 'no-esta'));
+  MH.__test.relinkBack(colgado, at, 'win32', { symlink: (...a) => { calls.push(a); } });
+  assert.deepEqual(calls, [[colgado, at, 'dir']], 'colgado: como carpeta');
+  // otro error que no es de permiso sube, sin unión
+  calls.length = 0;
+  const ocupado = (...a) => { calls.push(a); const e = new Error('EEXIST'); e.code = 'EEXIST'; throw e; };
+  assert.throws(() => MH.__test.relinkBack(text, at, 'win32', { symlink: ocupado }), /EEXIST/);
+  assert.deepEqual(calls, [[text, at, 'dir']], 'otro error: sube sin intentar la unión');
+});
+
 // T42: la clasificación de lo que hay en la carpeta vieja de agent-skills — del arnés (está
 // en el clon que corre), de terceros (destino o enlace en third-party-skills.json) o PERSONAL (lo demás: .trash, un archivo
 // suelto, un enlace sano o colgado) — y la línea del plan con N y M.
@@ -318,11 +382,13 @@ test('T42 ClassifyOldEntries_Harness_ThirdParty_Personal_TrashFilesAndLinksArePe
   assert.equal(fs.readlinkSync(path.join(sk9, 'al-arnes')), path.join(home9, '.tycon', 'harness', 'skills', 'tycon-pipeline'), 'el que apuntaba a algo del arnés apunta a la versión instalada');
   assert.equal(fs.readFileSync(path.join(sk9, 'al-arnes', 'SKILL.md'), 'utf8'), 'la versión instalada\n');
   assert.deepEqual(Object.keys(j9.personal.skills.relinked).sort(), ['al-arnes', 'gsap', 'hermana', 'rel']);
-  // y el deshacer repone el texto original de cada enlace en la carpeta apartada
+  // y el deshacer repone el texto original de cada enlace en la carpeta apartada (en Windows node escribe el texto de un
+  // enlace simbólico con `\`: la misma ruta, con la barra del sistema)
+  const conBarra = (t) => t.split('/').join(path.sep);
   MH.__test.undo(ctx9, j9, {}, { log: () => {}, why: 'prueba' });
-  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'rel')), '../../extra/rel', 'el relativo vuelve con su texto');
-  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'gsap')), '../../../.agents/skills/gsap');
-  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'al-arnes')), './tycon-pipeline', 'el que apuntaba al arnés vuelve con su texto');
+  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'rel')), conBarra('../../extra/rel'), 'el relativo vuelve con su texto');
+  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'gsap')), conBarra('../../../.agents/skills/gsap'));
+  assert.equal(fs.readlinkSync(path.join(old9, 'skills', 'al-arnes')), conBarra('./tycon-pipeline'), 'el que apuntaba al arnés vuelve con su texto');
 
   // agent-skills es un ENLACE a un clon viejo que vive aparte (la transición del arnés unificado): lo personal de ese
   // clon se clasifica igual y la etapa lo ENLAZA (de un clon ajeno no se saca nada)

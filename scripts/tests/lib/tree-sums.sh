@@ -10,11 +10,12 @@
 
 # tree_file_sums  — lee rutas separadas por NUL y escribe «ruta <sha256>  -» por cada una, en el mismo orden: lo mismo que
 # `printf '%s ' "$f"; shasum -a 256 < "$f"` archivo por archivo. shasum escapa un nombre con barra invertida (una «\»
-# al principio del renglón y la barra doble): se deshace. Un nombre con salto de línea no da lo mismo, pero el lazo de un
+# al principio del renglón y la barra doble): se deshace. La marca de modo, entre la suma y el nombre, se conserva: en
+# Windows shasum lee en binario y marca «*» («<sha256> *ruta», y «<sha256> *-» con la entrada), no un espacio. Un nombre con salto de línea no da lo mismo, pero el lazo de un
 # shasum por archivo tampoco lo leía entero.
 tree_file_sums() {
   xargs -0 -r shasum -a 256 \
-    | sed -E -e '/^\\[0-9a-f]{64}  /{s/^\\([0-9a-f]{64})  (.*)$/\2 \1  -/;s/\\\\/\\/g;b' -e '}' -e 's/^([0-9a-f]{64})  (.*)$/\2 \1  -/'
+    | sed -E -e '/^\\[0-9a-f]{64} [ *]/{s/^\\([0-9a-f]{64}) ([ *])(.*)$/\3 \1 \2-/;s/\\\\/\\/g;b' -e '}' -e 's/^([0-9a-f]{64}) ([ *])(.*)$/\3 \1 \2-/'
 }
 
 # tree_list <dir>  — una línea por ruta de <dir>, en el orden de sus rutas: «ruta -> destino» (enlace), «ruta <sha256>  -»

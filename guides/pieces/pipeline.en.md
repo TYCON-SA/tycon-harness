@@ -112,7 +112,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The `marker.js runtime-waiver` command, the matrix, step 8 and the commit guard.
 
-**Where it is tested:** `unit.test.js`, `test-runtime-matrix.js`, `dod-hook-smoke-test.sh`
+**Where it is tested:** `unit.test.js`, `runtime-matrix.test.js`, `dod-hook-smoke-test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
 

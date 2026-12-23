@@ -566,6 +566,7 @@
     "skills/tycon-pipeline/scripts/tests/reported-criticals.test.js",
     "skills/tycon-pipeline/scripts/tests/review-cap-holes.test.js",
     "skills/tycon-pipeline/scripts/tests/run-suites-json.test.js",
+    "skills/tycon-pipeline/scripts/tests/runtime-matrix.test.js",
     "skills/tycon-pipeline/scripts/tests/session-chain.test.js",
     "skills/tycon-pipeline/scripts/tests/session-cut.test.js",
     "skills/tycon-pipeline/scripts/tests/sibling-copies.test.js",
@@ -579,7 +580,6 @@
     "skills/tycon-pipeline/scripts/tests/test-group-findings.js",
     "skills/tycon-pipeline/scripts/tests/test-mutation-check.js",
     "skills/tycon-pipeline/scripts/tests/test-mutation-runners.js",
-    "skills/tycon-pipeline/scripts/tests/test-runtime-matrix.js",
     "skills/tycon-pipeline/scripts/tests/ui-readability.test.js",
     "skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js",
     "skills/tycon-pipeline/scripts/tests/unit.test.js"

@@ -1249,16 +1249,21 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
 //    carpeta sólo importa si el guion le pega un nombre, y eso sigue frenando (T-1937, casos 2 y 17 de la MacBook)
 test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa con la raíz del arnés en otro argumento (T-1937)', () => {
   const tcg = tcgDeMentira('harness-repo.js');
-  // sin guion antes de las letras al azar: con uno, `trabajo-Oxxxxx` trae `-O…`, que el freno lee como la opción de git
-  // que escribe, y el caso frenaba una de cada tantas veces
-  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton_')), 'ES-ARNES', 'clon'));
+  // La carpeta de arriba trae `-O` siempre, a propósito: en la ruta de un argumento el freno lo lee como la opción de git
+  // que escribe, y con un nombre al azar eso pasa sólo a veces. Un guion que llama a git y tiene que pasar recibe rutas
+  // desde el repo (`../../trabajo`, `../clon`), nunca enteras: con una entera, un guion de `trabajo` da rojo siempre, y el
+  // parte de verdad, apenas cambia respecto de main (T-2061)
+  const arriba = fs.mkdtempSync(path.join(os.tmpdir(), 'arriba-O'));
+  const clon = repoGit(path.join(arriba, 'ES-ARNES', 'clon'));
   fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
   fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
   for (const rel of ['.githooks/pre-commit-checks', 'scripts/setup/hooks-list.json', 'docs/nota.md']) {
     fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
     fs.writeFileSync(path.join(clon, rel), '{}\n');
   }
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo_'));
+  const carpeta = path.join(arriba, 'trabajo');
+  fs.mkdirSync(carpeta);
+  const work = '../../trabajo';
   const parteReal = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'metrics', 'owner-cost.js');
   // las opciones como las lee owner-cost.js: cada valor por `v()`, el destino en `a.out`
   const opciones = (cuerpo, destino) => "const fs = require('fs');\nconst path = require('path');\nfunction parseArgs(argv) {\n"
@@ -1384,7 +1389,7 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     'campo.py': "import argparse, os\np = argparse.ArgumentParser()\np.add_argument('--repo')\np.add_argument('--out')\nargs = p.parse_args()\n"
       + "args.__dict__.update(out=os.path.join(args.repo, 'scripts', 'x'))\nopen(args.out, 'w').write('x')\n",
   };
-  for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(work, name), text);
+  for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(carpeta, name), text);
   const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
   const result = {};
   // la clave, entera: cortada, dos comandos con la misma ruta larga quedaban en una y el segundo tapaba al primero
@@ -1396,12 +1401,15 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     // el caso 17 y el 12 (la raíz con `.`, con su ruta entera y con "$PWD"), el 16 (con --out a la carpeta temporal)
     `node ${work}/parte.js --controls --repo . --since 2026-12-19`, `node ${work}/parte.js --repo ${clon} --since 2026-12-19`,
     `node ${work}/parte.js --repo "$PWD"`, `node ${work}/parte.js --repo . --out ${work}/parte.md`,
+    // con la ruta entera en el --out: este guion no llama a git, y el `-O` de arriba no cuenta
+    `node ${work}/parte.js --repo . --out ${carpeta}/parte.md`,
     // el caso 2: la raíz por posición, el destino derivado del tercero
     `node ${work}/codigo.js ${clon} origin/main ${work}/pub.json`, `node ${work}/codigo.js . origin/main ${work}/pub.json`,
     `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ${work}/g.txt`,
-    // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16 tal cual
+    // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16
     `node ${parteReal} --repo . --since 2026-12-19 --until 2026-12-21`,
-    `node ${parteReal} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
+    // (llama a git: la raíz va como `../clon`, porque con su ruta entera el `-O` de arriba lo frenaría)
+    `node ${parteReal} --repo ../clon --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
   ]) cuenta(cmd, 'pasa');
   for (const cmd of [
     // python no entra en la excepción: ningún guion que destraba es de python

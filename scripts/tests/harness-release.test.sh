@@ -117,7 +117,11 @@ if corre T9; then
   # con el candado tomado por otro proceso vivo (un arranque o un team-refresh que tarda), --check mira igual: sólo mira,
   # y el candado es para escribir. Dice quién lo tiene, dice la versión nueva y no graba el estado
   lock="$(node -e "console.log(require(process.argv[1]).paths(process.argv[2]).lockDir)" "$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js" "$LAB_HOME")"
-  sleep 300 & vivo=$!
+  sleep 300 & dormido=$!; vivo=$dormido
+  # en el candado, el número que escribe el arnés: en Windows el de Windows (`$!` es el de MSYS, que Windows no conoce)
+  [ "$EN_WINDOWS" = 1 ] && vivo="$(cat "/proc/$!/winpid" 2>/dev/null)"
+  # sin el número, el candado quedaría vacío y el caso no mediría nada
+  [ -n "$vivo" ] || { mal "candado tomado: no pude leer el número de proceso de Windows (/proc/$!/winpid)"; vivo="sin-numero"; }
   mkdir -p "$lock"; printf '%s\n%s\n' "$vivo" "$(node -e 'process.stdout.write(require("os").hostname())')" > "$lock/pid"
   antes="$(cksum < "$(ESTADO)")"
   out="$(harness_release update --check 2>&1)"; rc=$?
@@ -126,7 +130,7 @@ if corre T9; then
   case "$out" in *"otra sesión"*) ok "candado tomado: dice que otra sesión tiene el candado" ;; *) mal "candado tomado: no dice que otra sesión lo tiene: $out" ;; esac
   [ "$(cksum < "$(ESTADO)")" = "$antes" ] && ok "candado tomado: el estado no se grabó" || mal "candado tomado: --check grabó el estado sin el candado"
   [ -d "$lock" ] && [ "$(head -1 "$lock/pid")" = "$vivo" ] && ok "candado tomado: el candado del otro sigue intacto" || mal "candado tomado: --check tocó el candado del otro"
-  kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null; rm -rf "$lock"
+  kill "$dormido" 2>/dev/null; wait "$dormido" 2>/dev/null; rm -rf "$lock"
 
   # latest: mirror/sync MAYOR que main → 3 por la ref con barra; MENOR → lee main (nota); AUSENTE → lee main
   # (T44: con un público que no tiene esa rama, o que la dejó
@@ -496,7 +500,10 @@ if corre T13; then
   # con el candado del arnés tomado por un proceso vivo —una actualización en curso—, ni bootstrap.js ni el respaldo en
   # shell tocan el diario: es de ese cambio, y uno cortado lo repara el arranque siguiente (T-1535)
   LOCKD="$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock"
-  sleep 300 & VIVO=$!
+  sleep 300 & DORMIDO=$!; VIVO=$DORMIDO
+  # el número que escribe el arnés: en Windows el de Windows, como arriba
+  [ "$EN_WINDOWS" = 1 ] && VIVO="$(cat "/proc/$!/winpid" 2>/dev/null)"
+  [ -n "$VIVO" ] || { mal "candado del arnés: no pude leer el número de proceso de Windows (/proc/$!/winpid)"; VIVO="sin-numero"; }
   mkdir -p "$LOCKD" && printf '%s\n%s\ntoken-lab\n' "$VIVO" "$(node -p 'require("os").hostname()')" > "$LOCKD/pid"
   mv "$T/harness" "$T/incoming/2026.10.07.9"
   printf '{ "schema": 1, "stage": "harness-out", "incoming": "%s", "version": "2026.10.07.9", "harness": "%s", "previous": "%s" }\n' "$T/incoming/2026.10.07.9" "$T/harness" "$T/previous" > "$T/swap.json"
@@ -505,7 +512,7 @@ if corre T13; then
   grep -q "no lo reparo ahora" "$(LOG)" && ok "y lo dice en el registro" || mal "el registro no dice por qué no reparó: $(tail -2 "$(LOG)")"
   bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
   [ ! -e "$T/harness" ] && [ -d "$T/incoming/2026.10.07.9" ] && [ -e "$T/swap.json" ] && ok "el respaldo en shell tampoco" || mal "el respaldo en shell reparó con el candado tomado: $(ls "$T")"
-  kill "$VIVO" 2>/dev/null; wait "$VIVO" 2>/dev/null
+  kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
   node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
   [ -d "$T/harness" ] && [ ! -e "$T/swap.json" ] && ok "con el dueño del candado muerto, el arranque siguiente lo pisa y repara" || mal "no reparó con el candado huérfano: $(ls "$T")"
   # sin node en el PATH el respaldo no sabe si harness.js arranca: no vuelve a nada, y lo dice. «Sin node» de verdad: los

@@ -16,7 +16,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const Module = require('module');
 const { spawnSync } = require('child_process');
+const { fakeTool } = require('./lib/fake-tool.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const LECTOR = path.join(RAIZ, 'scripts', 'lib', 'external-pr.js');
@@ -76,10 +78,13 @@ function carpeta(t, prefijo) {
   return d;
 }
 
-/** Una carpeta con el `gh` falso, para poner delante en el PATH. */
+/**
+ * Una carpeta con el `gh` falso, para poner delante en el PATH. Con `fakeTool`: en Windows Node no lanza un guion sin
+ * extensión, y sin su `.exe` el lector encontraría el `gh` de verdad de la máquina.
+ */
 function ghFalso(t) {
   const d = carpeta(t, 'gh-falso-');
-  fs.writeFileSync(path.join(d, 'gh'), GH_FALSO, { mode: 0o755 });
+  fakeTool(d, 'gh', GH_FALSO);
   return d;
 }
 
@@ -170,7 +175,7 @@ test('T3 Decidir_NoSeSabeDeQuienEs_Frena — sin red, sin perfil que se lea, sin
   assert.match(decidir(t, 'gh pr merge 77 -R acme/arnes --merge', { gh, tree: arbol(t, null), env: { GH_FALSO_SIN_YO: '1' } }).frena, /no pude leer con qué cuenta/);
   // un `gh` que contesta algo que no se lee
   const raro = carpeta(t, 'gh-raro-');
-  fs.writeFileSync(path.join(raro, 'gh'), '#!/bin/bash\necho no-es-json\n', { mode: 0o755 });
+  fakeTool(raro, 'gh', '#!/bin/bash\necho no-es-json\n');
   assert.match(decidir(t, 'gh pr merge 1304 -R acme/arnes --merge', { gh: raro, tree: arbol(t) }).frena, /no se lee/);
 });
 
@@ -319,8 +324,10 @@ test('T9 Pase_LoQueSeEscapaba — el verbo con comillas o tras -R, el repo armad
 test('T10 Pase_LoQueMolestaba — el cd a la carpeta del repo, leer si ya entró, un bot con su sufijo', (t) => {
   const gh = ghFalso(t);
   const tree = arbol(t, { pull_requests: { team_authors: ['equipo-uno', 'robot-del-equipo[bot]'] } });
-  const dir = carpeta(t, 'external-pr-repo-');
+  // con `/`: en el texto de un comando de bash la `\` de Windows es un escape
+  const dir = carpeta(t, 'external-pr-repo-').split(path.sep).join('/');
   assert.strictEqual(decidir(t, `cd ${dir} && gh pr merge 77 --merge`, { gh, tree }), null, 'del equipo, desde la carpeta del repo');
+  assert.ok((decidir(t, `cd ${dir} && gh pr merge 1304 --merge`, { gh, tree }) || {}).firmas, 'de afuera, desde la carpeta del repo: pide la firma');
   assert.strictEqual(decidir(t, 'gh api repos/acme/arnes/pulls/1304/merge', { gh, tree }), null, 'leer si ya entró no mergea');
   assert.strictEqual(decidir(t, 'gh pr merge 56 -R acme/arnes --merge', { gh, tree }), null, 'el bot del equipo escrito con [bot]');
   assert.ok(decidir(t, 'gh api --method PUT repos/acme/arnes/pulls/1304/merge', { gh, tree }).firmas);
@@ -420,8 +427,8 @@ test('T14 Vigilante_ConsultasDeSoloLecturaEnUnBucle_NoFrenan — y encolar o mer
 test('T15 Carpeta_CdRelativo_PreguntaDesdeLaCarpetaDelMerge — y lo que no se sabe dónde queda, frena', (t) => {
   // el `gh` falso contesta según la carpeta desde donde corre: en «otro», el 77 es de afuera; en las demás, del equipo
   const gh = carpeta(t, 'gh-falso-');
-  fs.writeFileSync(path.join(gh, 'gh'), GH_FALSO.replace('if [ "$1" = "pr" ] && [ "$2" = "view" ]; then dato "$3"; exit $?; fi',
-    'if [ "$1" = "pr" ] && [ "$2" = "view" ]; then case "$PWD" in */otro) dato 1304; exit $? ;; esac; dato "$3"; exit $?; fi'), { mode: 0o755 });
+  fakeTool(gh, 'gh', GH_FALSO.replace('if [ "$1" = "pr" ] && [ "$2" = "view" ]; then dato "$3"; exit $?; fi',
+    'if [ "$1" = "pr" ] && [ "$2" = "view" ]; then case "$(pwd -P)" in */otro) dato 1304; exit $? ;; esac; dato "$3"; exit $?; fi'));
   const tree = arbol(t);
   const base = carpeta(t, 'external-pr-dos-repos-');
   for (const d of ['sesion', 'otro', 'sesion/sub']) fs.mkdirSync(path.join(base, d), { recursive: true });
@@ -458,6 +465,57 @@ test('T15 Carpeta_CdRelativo_PreguntaDesdeLaCarpetaDelMerge — y lo que no se s
   }
   // sin `..` detrás del enlace, las dos lecturas coinciden y pregunta desde donde corre
   assert.ok((decidirDesde(sesion, 'cd enlace && gh pr merge 77 --merge') || {}).firmas, 'cd a un enlace al otro repo pregunta desde el otro repo');
+});
+
+/** El lector con las rutas de Windows, en cualquier sistema: su `path` es el de Windows y en su disco sólo está `carpetaWin`. */
+function lectorEnWindows(tree, carpetaWin) {
+  const archivo = require.resolve(path.join(tree, 'scripts', 'lib', 'external-pr.js'));
+  const partes = carpetaWin.split('\\');
+  const enDisco = new Set(partes.map((_, k) => partes.slice(0, k + 1).join('\\')).concat(`${partes[0]}\\`));
+  const falta = (p) => Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
+  const disco = { ...fs,
+    readFileSync: (p, ...resto) => fs.readFileSync(String(p).replace(/\\/g, '/'), ...resto),
+    statSync: (p) => { if (!enDisco.has(p)) throw falta(p); return { isDirectory: () => true }; },
+    realpathSync: (p) => { if (!enDisco.has(p)) throw falta(p); return p; } };
+  const cargar = Module._load;
+  Module._load = function cargarConRutasDeWindows(pedido, padre, ...resto) {
+    if (padre && padre.filename === archivo && pedido === 'path') return path.win32;
+    if (padre && padre.filename === archivo && pedido === 'fs') return disco;
+    return cargar.call(this, pedido, padre, ...resto);
+  };
+  try { delete require.cache[archivo]; return require(archivo); } finally { Module._load = cargar; delete require.cache[archivo]; }
+}
+
+// 🔴 Falla con: la carpeta con su unidad (`cd C:/repo`) armada como `C:\C:\repo`. No está, y el freno decía que el `cd`
+//    pasa por un enlace simbólico: en Windows frenaba todo merge sin -R tras un `cd` con la ruta entera, propio o ajeno, y
+//    al de afuera nunca le pedía la firma con su autor.
+test('T16 Carpeta_ConUnidadDeWindows_ElPropioPasaYElDeAfueraPideFirma — @fix-T-2050', (t) => {
+  const tree = arbol(t);
+  const E = lectorEnWindows(tree, 'C:\\trabajo\\repo');
+  const autor = { 77: 'equipo-uno', 1304: 'colaborador-externo' };
+  const desde = [];
+  // GitHub contesta por `run`: acá se mira la carpeta, y desde cuál se le pregunta
+  const run = (_, args, { cwd }) => {
+    desde.push(cwd);
+    const stdout = args[0] === 'pr'
+      ? JSON.stringify({ number: Number(args[2]), title: 'Un cambio', changedFiles: 1, author: { login: autor[args[2]] }, url: `https://github.com/acme/arnes/pull/${args[2]}` })
+      : 'docs/a.md\t\n';
+    return { status: 0, stdout, stderr: '' };
+  };
+  const casa = carpeta(t, 'external-pr-casa-');
+  const decide = (comando) => E.decidir(comando, { cwd: 'C:\\trabajo', home: casa, arnes: tree, env: {}, run });
+  for (const cd of ['cd C:/trabajo/repo', 'cd "C:\\trabajo\\repo"', 'cd repo']) {
+    desde.length = 0;
+    const r = decide(`${cd} && gh pr merge 1304 --merge`);
+    assert.ok(r && r.firmas && r.firmas.length === 1, `${cd}: el de afuera pide la firma: ${JSON.stringify(r)}`);
+    assert.match(r.firmas[0], /acme\/arnes#1304 de colaborador-externo/, cd);
+    assert.strictEqual(decide(`${cd} && gh pr merge 77 --merge`), null, `${cd}: el del equipo pasa`);
+    assert.deepStrictEqual([...new Set(desde)], ['C:\\trabajo\\repo'], `${cd}: pregunta desde la carpeta del merge`);
+  }
+  // una carpeta que no está, o que está en otra unidad, frena los dos sin preguntar
+  for (const cd of ['cd C:/trabajo/no-esta', 'cd D:/trabajo/repo']) {
+    for (const n of [77, 1304]) assert.match((decide(`${cd} && gh pr merge ${n} --merge`) || {}).frena || '', /no está/, `${cd}: ${n}`);
+  }
 });
 
 // A439 — un pedido de afuera que toca un workflow o una constancia no se encola ni con firma: en su CI corre su propio

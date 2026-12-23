@@ -685,8 +685,8 @@ Los pasos, en orden y con una línea cada uno: `node --check` de cada `.js` vers
 disco) · `build/check.js` · `build/generate.js --check` · `suites-coverage.test.js` · `portable-suites.test.sh` · las
 suites de `suites.json` que piden exactamente `["agent-skills"]` (de a cuatro, cada una en su HOME vacía y sin las
 herramientas del vocabulario en el PATH, como las portables) · el banco de controles (`--tool both --baseline check`,
-como el nocturno) · el tamaño de los controles (`control-size.js`, con `--range` si lo hay: cada aviso sube como aviso
-del pedido) · con `--range`, `spanish-names.js --range` · con `--clean-machine`, `clean-machine.test.sh` en su
+como el nocturno)
+· con `--range`, `spanish-names.js --range` · con `--clean-machine`, `clean-machine.test.sh` en su
 modo público (`TYCON_CLEAN_MACHINE=1` y `TYCON_CLEAN_MACHINE_SOURCE=<raíz>`: pedida de forma explícita y sobre ese repo).
 
 - **No corta en el primer rojo**: corre todos y sale 1 si alguno no quedó verde; 0 sólo con todos verdes.

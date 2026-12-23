@@ -154,12 +154,21 @@ function fakeTool(dir, name, body) {
   return script;
 }
 
+/**
+ * Borra ya la carpeta donde se compiló el lanzador, sin esperar a que el proceso termine: los `.exe` copiados siguen
+ * andando, y si después hace falta otro se compila de nuevo. Para quien mira su carpeta temporal con el proceso vivo, o
+ * puede terminar cortado. Fuera de Windows no hay nada que borrar.
+ */
+function releaseShim() {
+  if (built) fs.rmSync(built.dir, { recursive: true, force: true });
+}
+
 /** Borra el guion falso y su `.exe` (para simular que la herramienta no está instalada). */
 function removeFakeTool(script) {
   for (const p of [script, `${script}.exe`]) fs.rmSync(p, { force: true });
 }
 
-module.exports = { fakeTool, windowsShim, removeFakeTool, findCsc, shimSource, TRAMPOLINE };
+module.exports = { fakeTool, windowsShim, releaseShim, removeFakeTool, findCsc, shimSource, TRAMPOLINE };
 
 if (require.main === module) {
   const [cmd, ...files] = process.argv.slice(2);

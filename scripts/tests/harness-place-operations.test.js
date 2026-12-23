@@ -85,6 +85,8 @@ const isRealDir = (p) => { try { const s = fs.lstatSync(p); return s.isDirectory
 const exists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
 const direct = (p) => { try { return path.resolve(path.dirname(p), fs.readlinkSync(p)); } catch (_) { return null; } };
 const link = (target, at) => fs.symlinkSync(target, at, LINK_TYPE);
+// un archivo enlazado (settings.json): en Windows una unión sólo vale para carpetas, y a un archivo no se lo puede leer
+const linkFile = (target, at) => fs.symlinkSync(target, at, 'file');
 function cli(args, env = {}) {
   return spawnSync(process.execPath, [CP_FILE, ...args], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_NO_CANONICAL_PATH: '' }, env) });
 }
@@ -325,7 +327,7 @@ test('T42 LateMachine_RetiresLegacyWhateverItsShape_NoOrderDependency', () => {
   const K = clone('tarde-enlace'); const h = home('tarde-settings-enlace'); link(K, legacyOf(h));
   const cfg = dir('config-repo', `c-${++seq}`); const realSettings = path.join(cfg, 'settings.json');
   fs.writeFileSync(realSettings, JSON.stringify({ permissions: { allow: [`Read(~/.claude/${old}/**)`], extra: { deep: [`~/.claude/${old}/x`] } } }, null, 2) + '\n');
-  link(realSettings, settingsOf(h));
+  linkFile(realSettings, settingsOf(h));
   CP.ensurePlace({ clon: K, home: h });
   assert.ok(!exists(legacyOf(h)), 'con settings.json enlazado, el viejo no se retiró');
   assert.ok(isLink(settingsOf(h)), 'settings.json dejó de ser un enlace');
@@ -395,7 +397,7 @@ test('T43 Retirement_NotThroughItself_NotUnderThePlace_KeepLegacyForTheMove', ()
     const K8 = clone('falla'); const h8 = home('permisos-que-fallan'); link(K8, placeOf(h8)); link(placeOf(h8), legacyOf(h8));
     const ro = dir('config-ro', `r-${++seq}`); const roSettings = path.join(ro, 'settings.json');
     const text8 = JSON.stringify({ permissions: { allow: [`Read(~/.claude/${PLACE.LEGACY_PLACE_NAME}/**)`] } }, null, 2) + '\n';
-    fs.writeFileSync(roSettings, text8); link(roSettings, path.join(h8, '.claude', 'settings.json'));
+    fs.writeFileSync(roSettings, text8); linkFile(roSettings, path.join(h8, '.claude', 'settings.json'));
     fs.chmodSync(ro, 0o555);
     let r8; try { r8 = CP.ensurePlace({ clon: K8, home: h8 }); } finally { fs.chmodSync(ro, 0o755); }
     assert.match(r8.mensaje, /no pude sacar los permisos/, `(7) la escritura no falló donde se esperaba: ${r8.mensaje}`);
