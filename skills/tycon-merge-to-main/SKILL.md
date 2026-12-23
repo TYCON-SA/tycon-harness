@@ -176,7 +176,7 @@ Seguí EN ORDEN los 10 steps definidos en `steps/`:
    frena.
    Skip-condition verificable: repo sin `e2e.gate` en `.tycon/advisors.yaml` (anunciarlo en 1 línea).
    **🔴 Regla general anti-espera (misma decisión)**: NINGÚN paso del skill puede dejar al user mirando una consola por >2-3 min. Toda espera larga (E2E full, CI post-push, deploys) va a background con watcher + aviso al completar. Si un resultado es prerequisito de un paso posterior, el skill entrega el control al user y retoma cuando llega la notificación.
-8. **step-08-hitl-push.md** — HITL #2: confirmar push. Cancelar deja merge local sin push.
+8. **step-08-hitl-push.md** — en modo `pr`, antes (8.0): el control que corre el pedido (`tycon-ci-gate.js`), adelantado en la máquina; en rojo (por ejemplo, una evidencia que quedó vieja al traer la destino) el pedido no se abre. Después, HITL #2: confirmar push. Cancelar deja merge local sin push.
    (En modo `pr` no hay merge local: cancelar acá simplemente no pushea la source ni crea el PR.)
 9. **step-09-push.md** — push + retry una vez si race condition. **(modo `push`)**
 9b. **step-09b-create-change-request.md** — **(modo `pr`: Azure DevOps, GitHub u otra plataforma que atiende la capa, `host: platform`)** push de la
@@ -225,7 +225,7 @@ Termina exitosamente en Step 10. Termina anticipado (con código apropiado) en c
 - Step 5: target divergió (no fast-forward)
 - Step 6: conflict no resuelto
 - Step 7: tests fallan
-- Step 8: usuario cancela el push (deja merge local)
+- Step 8: el control del pedido sale rojo (modo `pr`), o el usuario cancela el push (deja merge local)
 - Step 9: race condition no resuelta tras retry
 
 En todos los casos, el skill deja el repo en estado consistente — **nunca** queda merge a medio aplicar sin avisar.

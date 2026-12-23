@@ -52,7 +52,11 @@ function lab(t) {
     agents: path.join(home, '.codex', 'AGENTS.md'),
     packs(value) { W(perfil, `${JSON.stringify({ packs: { default: value } })}\n`); },
     env(extra = {}) {
-      return { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_PROFILE: perfil, TYCON_GUIDES_DIR: tree,
+      // en Windows, PowerShell encuentra `node` por PATHEXT y Windows la trae siempre: sin ella el sincronizador .ps1 no
+      // podía preguntar qué paquetes activa la organización y escribía sólo los bloques del núcleo
+      const win = {};
+      for (const k of ['PATHEXT', 'SystemRoot', 'SYSTEMROOT']) if (process.env[k] !== undefined) win[k] = process.env[k];
+      return { PATH: process.env.PATH, ...win, HOME: home, USERPROFILE: home, TYCON_PROFILE: perfil, TYCON_GUIDES_DIR: tree,
         CLAUDE_MD_PATH: L.claude, CODEX_AGENTS_MD_PATH: L.agents, TYCON_HARNESS_SNAPSHOT_DIR: path.join(dir, 'snap'), ...extra };
     },
     sh(args = [], extra = {}) { return spawnSync('bash', [path.join(tree, 'scripts', 'setup', 'sync-claude-md-blocks.sh'), ...args], { encoding: 'utf8', env: L.env(extra) }); },
@@ -146,6 +150,49 @@ test('PackBlocks_Claude_Windows_SameBytesAsMac', (t) => {
     assert.equal(count(R(L.claude), `<!-- ${BLOCK} START`), value === 'none' ? 0 : 1);
     if (value === 'none') assert.match(r.stdout, /'packs\/juguete\/regla' quitado \(el paquete «juguete» no está activo\)/);
   }
+});
+
+// 🔴 T-2132: si el lector de paquetes no contestaba y el CLAUDE.md todavía no tenía un bloque de paquete, las reglas del
+// paquete faltaban sin una palabra (sólo se decía de un bloque ya escrito). Los dos sincronizadores lo dicen con la misma
+// línea; una organización que no activa paquetes, y un árbol sin bloques de paquete, siguen callados.
+const NO_PACKS = /⚠ tycon: bloques de paquete de CLAUDE\.md: no pude saber qué paquetes activa la organización \(no encontré el lector de paquetes \(scripts\/lib\/pack-pieces\.js\)\): sus reglas pueden faltar/;
+const SILENT = /no pude saber qué paquetes activa/;
+test('PackBlocks_Claude_ReaderSilent_TreeBringsBlocks_Says_NoPacksOrNoBlocksSilent', (t) => {
+  const runners = (L) => [['sh', (a) => L.sh(a)], ...(PWSH ? [['ps1', (a) => L.ps1(a)]] : [])];
+  // el lector no está y el árbol trae el bloque del paquete: se dice, con y sin --check, y el CLAUDE.md queda sin el bloque
+  const L = lab(t);
+  fs.rmSync(path.join(L.tree, 'scripts', 'lib', 'pack-pieces.js'));
+  const lines = {};
+  for (const [name, run] of runners(L)) {
+    for (const args of [[], ['--check']]) {
+      const r = run(args);
+      assert.equal(r.status, 0, `${name} ${args.join(' ')}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout, NO_PACKS, `${name} ${args.join(' ')} lo dice: ${r.stdout}`);
+      lines[`${name}${args.join('')}`] = r.stdout.split('\n').find((l) => NO_PACKS.test(l));
+    }
+    assert.equal(count(R(L.claude), `<!-- ${BLOCK} START`), 0, `${name}: sin lector no escribe el bloque del paquete`);
+  }
+  if (PWSH) assert.equal(lines.ps1, lines.sh, 'el .sh y el .ps1 dicen lo mismo');
+  // una organización sin paquetes activos: el lector contesta y nadie dice nada
+  const N = lab(t);
+  N.packs('none');
+  for (const [name, run] of runners(N)) { const r = run([]); assert.equal(r.status, 0); assert.doesNotMatch(r.stdout, SILENT, `${name}: ${r.stdout}`); }
+  // el bloque del paquete ya escrito: lo dice su propia línea («queda donde está»), no dos líneas por la misma causa
+  for (const [name] of runners(L)) {
+    const K = lab(t);
+    const run = name === 'sh' ? (a) => K.sh(a) : (a) => K.ps1(a);
+    run([]);
+    assert.equal(count(R(K.claude), `<!-- ${BLOCK} START`), 1, `${name}: el bloque quedó escrito`);
+    fs.rmSync(path.join(K.tree, 'scripts', 'lib', 'pack-pieces.js'));
+    const r = run([]);
+    assert.match(r.stdout, /'packs\/juguete\/regla': no pude saber si su paquete está activo .*queda donde está/, `${name}: ${r.stdout}`);
+    assert.doesNotMatch(r.stdout, SILENT, `${name}: una sola línea por la misma causa: ${r.stdout}`);
+  }
+  // un árbol sin bloques de paquete: aunque el lector no esté, no hay reglas que puedan faltar
+  const E = lab(t);
+  fs.rmSync(path.join(E.tree, 'scripts', 'lib', 'pack-pieces.js'));
+  fs.rmSync(path.join(E.tree, 'packs', 'juguete', 'claude-md-blocks'), { recursive: true, force: true });
+  for (const [name, run] of runners(E)) { const r = run([]); assert.equal(r.status, 0); assert.doesNotMatch(r.stdout, SILENT, `${name}: ${r.stdout}`); }
 });
 
 test('PackBlocks_Codex_AppearsWithPack_GoesWithout', (t) => {

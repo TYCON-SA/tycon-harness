@@ -200,12 +200,15 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
   // 🔴 Los repos hermanos también: en una story de dos repos, los arreglos del hermano quedarían afuera del
   // delta y los revisores de su superficie se saltearían por «superficie no tocada».
   // Sus archivos entran por las mismas fuentes que los del repo.
-  const hermanosDelDelta = companionLib.companionRoots(repo, story, {
-    onMissing: (nombre, quien) => process.stderr.write(`⚠ el repo hermano «${nombre}» que declara ${companionLib.label(quien)}/.tycon/advisors.yaml no está en disco: sus ediciones no entran al delta\n`),
+  // 🔴 Y el repo de la historia entero, no sólo su carpeta: un arreglo en su código quedaba afuera y la vuelta se cerraba
+  // sola. La lista es la misma que mira `pideOtraVuelta` (companion-repos.js `runRepos`), también para otra copia de uno.
+  const reposDelDelta = companionLib.runRepos(repo, story, {
+    onMissing: (nombre, quien) => process.stderr.write(`⚠ el repo hermano «${nombre}» que declara ${companionLib.label(quien)}/.tycon/advisors.yaml no está en disco: lo que git vea en él no entra al delta\n`),
   });
-  const raicesDelDelta = [repo, ...(story ? [path.dirname(path.resolve(String(story)))] : []), ...hermanosDelDelta];
-  const workingTreeDeTodos = () => [repo, ...hermanosDelDelta].flatMap((r) => gitArchivosDelWorkingTree(r));
-  const delRepo = (files) => files.filter((f) => raicesDelDelta.some((r) => honesty.esDelRepo(f, r)));
+  const raicesDelDelta = [...(story ? [path.dirname(path.resolve(String(story)))] : []), ...reposDelDelta];
+  const workingTreeDeTodos = () => reposDelDelta.flatMap((r) => gitArchivosDelWorkingTree(r));
+  const { inRunRepos } = require('./reloop-code.js');
+  const delRepo = (files) => files.filter((f) => raicesDelDelta.some((r) => honesty.esDelRepo(f, r)) || inRunRepos(f, { storyPath: story, repoPath: repo }));
   // sin los probes del pase adversarial ni lo que el pipeline escribe en .advisors/: no es trabajo del repo
   const currentFiles = delRepo(honesty.sinRuido(marker.filesTouched || []));
   const prevSet = new Set(prevSnapshot);

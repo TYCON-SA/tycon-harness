@@ -15,7 +15,7 @@
  * T30 Alta_TopesPorDireccion_YVenceASieteDias         T31 Maquina_LaDiceLaClave_YLaNuevaDesplaza
  * T32 Revision_CadaSesentaSegundos                    T33 Replicas_UnaEnCadaReceta
  * T35 RutasSinSesion_ListaFijada_RecetaConTrustProxy  T42 Imagen_TraeLoQueCargaElCentro
- * T51 Latido_AlNavegador_AunqueNadaCambie
+ * T51 Latido_AlNavegador_AunqueNadaCambie            T52 Archivos_LosDeclaradosSeLosDaALasOtrasMaquinas
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -513,6 +513,27 @@ test('T51 Latido_AlNavegador_AunqueNadaCambie — @fix-oficina-sitio-en-vivo', a
     ma.ws.send(JSON.stringify({ type: 'foto', data: FOTO('Despues del latido') }));
     await hasta(() => oficinas(nav).get('maquina-a').foto.agents[0].nombre === 'Despues del latido', 2000, 'el cambio');
     nav.ws.close(); ma.ws.close(); mb.ws.close();
+  } finally { await h.cerrar(); }
+});
+
+test('T52 Archivos_LosDeclaradosSeLosDaALasOtrasMaquinas — @ficha-T-2097', async () => {
+  // lo que declara cada sesión viaja con la foto; el sitio se lo da a las otras máquinas conectadas, nunca a la propia
+  const h = await montar();
+  try {
+    const { ma, mb } = await dosMaquinasConectadas(h);
+    const archivos = [{ sesion: 'Kiko', archivos: ['Backend/src/app.js'] }];
+    mb.ws.send(JSON.stringify({ type: 'foto', data: { ...FOTO('Sesion de B'), archivos } }));
+    const deA = { maquina: 'maquina-a', persona: LEAD };
+    await hasta(() => h.centro.archivosDeOtras(deA).length === 1, 2000, 'los archivos de B');
+    assert.deepStrictEqual(h.centro.archivosDeOtras(deA), [{ maquina: 'maquina-b', sesiones: archivos }]);
+    assert.deepStrictEqual(h.centro.archivosDeOtras({ maquina: 'maquina-b', persona: LEAD }), [], 'la propia no, y A no declaró nada');
+    // con la regla de la página de oficinas: quien no ve la oficina de B no recibe sus archivos
+    assert.deepStrictEqual(h.centro.archivosDeOtras({ maquina: 'maquina-a', persona: 'nadie@acme.example' }), []);
+    // una máquina desconectada no dice qué tiene ahora
+    mb.ws.close();
+    await hasta(() => !h.centro.conectada('maquina-b'), 2000, 'el cierre de B');
+    assert.deepStrictEqual(h.centro.archivosDeOtras(deA), []);
+    ma.ws.close();
   } finally { await h.cerrar(); }
 });
 

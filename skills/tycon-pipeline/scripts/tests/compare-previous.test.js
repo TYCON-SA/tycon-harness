@@ -71,8 +71,8 @@ function laboratorio({ herramienta = 'console.log("hola");\n', cambio = null, si
     delete e.NODE_TEST_CONTEXT;
     return e;
   };
-  const comparar = (argv, extra = {}, { covers = [], sidPropio = sid } = {}) => {
-    const r = spawnSync(process.execPath, [CP, 'humo', '--run-dir', runDir, '--state-dir', state, '--sid', sidPropio,
+  const comparar = (argv, extra = {}, { covers = [], sidPropio = sid, programa = CP } = {}) => {
+    const r = spawnSync(process.execPath, [programa, 'humo', '--run-dir', runDir, '--state-dir', state, '--sid', sidPropio,
       ...(covers.length ? ['--covers', covers.join(',')] : []), '--', ...argv], { cwd: repo, encoding: 'utf8', env: env(extra) });
     const informe = cp().leerInforme(runDir);
     return { r, e: informe[informe.length - 1], informe };
@@ -575,4 +575,20 @@ test('T780b Compare_TemporalDentroDeLaCasaReal_NoCompara @t-780 @t-727 — con T
   assert.strictEqual(e.resultado, 'no-comparado', JSON.stringify(e));
   assert.match(e.motivo, /la carpeta temporal del sistema .* queda dentro de la casa real/);
   assert.deepStrictEqual(fs.readdirSync(inside).filter((n) => /^compare-casa-/.test(n)), [], 'no armó casas ahí');
+});
+
+test('T2125 Compare_HarnessPathWithSpaces_BothSidesRun @ficha-T-2125 — con el arnés en una carpeta con espacios, los dos lados corren y con la red cortada', () => {
+  // 🔴 mutación: la ruta de no-network.js va sin comillas en NODE_OPTIONS (Node la corta en el espacio): ningún Node
+  // arranca, y como fallan los dos lados el informe da «igual». En Windows, también: con la barra invertida en la ruta
+  const arnes = path.join(tmp('cp-arnes-'), 'arnes con espacio');
+  for (const rel of ['skills/tycon-pipeline/scripts', 'scripts/lib']) {
+    fs.cpSync(path.join(SCRIPTS, '..', '..', '..', rel), path.join(arnes, rel), { recursive: true, filter: (f) => path.basename(f) !== 'tests' });
+  }
+  // sale 0 sólo si cargó la pieza que corta la red, sigue lo que NODE_OPTIONS ya traía y la ruta va con «/»
+  const L = laboratorio({ herramienta: 'const cargada = Object.keys(require.cache).some((f) => f.endsWith("no-network.js"));\n'
+    + 'process.exitCode = cargada && /--no-warnings --require "[^"\\\\]*\\/no-network\\.js"$/.test(process.env.NODE_OPTIONS) ? 0 : 3;\n' });
+  const { r, e } = L.comparar(node('tool.js'), { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --no-warnings`.trim() },
+    { programa: path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'compare-previous.js') });
+  assert.ok(e, r.stderr);
+  assert.deepStrictEqual([e.resultado, e.main.exit, e.cambio.exit], ['igual', 0, 0], JSON.stringify(e));
 });

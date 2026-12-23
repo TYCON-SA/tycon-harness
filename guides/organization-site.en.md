@@ -607,8 +607,10 @@ assignment, what it is doing and its last action; the board, the tables, the tok
 paper planes), each session's conversation, which opens with «See conversation», as on the machine, and the two numbers
 of the racks: the percentage of memory and of processor in use, whole numbers from 0 to 100 (not the machine's name, nor
 its processes, nor totals in bytes), and, while a large test run is going, the name of the session that holds the
-heavy-test turn and how many suites it runs (not its process nor its folder). Each text leaves
-without the home folder or the keys that are recognized. The conversation travels apart from the snapshot, only to a site
+heavy-test turn and how many suites it runs (not its process nor its folder), and the files each live session declares:
+its name and paths inside the repo (`<repo>/<path>`), never outside a repo. The site does not draw them: through the
+signed board request it hands them to the other machines whose offices that machine's person sees, so they warn when
+they declare the same file (T-2097). Each text leaves without the home folder or the keys that are recognized. The conversation travels apart from the snapshot, only to a site
 that understands it, and the site keeps it only in memory: nothing from the office stays on its disk. So maintainers see
 live what each dev is doing; each dev knows it from the fingerprint line.
 

@@ -38,14 +38,15 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * y las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector). Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
- * nombra lo tocado, no hay con qué guardar: «no medido».
+ * nombra lo tocado, no hay con qué guardar: «sin pruebas», no medido.
  *
- * Lo tocado, para guardar, es lo que cambió desde lo último guardado (T-1795), no la rama entera contra main: de los
- * archivos de la rama, los que también cambiaron desde lo último empujado (`origin/<rama>`) o desde la última ejecución
- * del camino corto en verde (su árbol queda anotado en la carpeta de estado), el más cercano de los dos. Lo que trajo
- * main no cuenta. Una rama nueva, sin empujar y sin verde, se prueba entera. Nada cambió desde lo guardado, o lo que
- * cambió no es código (guías, la lista de suites): verde sin correr; código que ninguna suite nombra: la rama entera. Un
- * rojo deja lo tocado pendiente hasta la próxima verde, aunque se empuje; una verde con algo que esta máquina no midió
+ * Lo tocado, para guardar, es lo que cambió desde la última ejecución del camino corto en verde (T-1795), no la rama
+ * entera contra main: su árbol queda anotado en la carpeta de estado, con la rama y la base contra la que se midió. Lo que
+ * trajo main no cuenta. Empujar no es probar (T-2024): una rama sin una verde anotada de esta máquina, empujada o no, se
+ * prueba entera contra la base. Nada cambió desde la verde, o lo que cambió no es código (guías, la lista de suites):
+ * verde sin correr, porque eso ya se probó. Código que ninguna suite nombra: la rama entera. Sin una verde y sin ninguna
+ * prueba que correr, «sin pruebas»: sale 77, nunca verde.
+ * Un rojo deja lo tocado pendiente hasta la próxima verde, aunque se empuje; una verde con algo que esta máquina no midió
  * no se anota. El tope es de `LANE_MAX_SUITES`: las suites tocadas corren siempre y, de las que nombran lo tocado, las más
  * cortas por el peso de la CI; lo demás lo corre la CI del pedido. La lista de suites y sus pesos (`LANE_NO_NAMES`) no
  * eligen suites por nombre. `--all` vuelve a la rama entera, sin tope y sin lo anotado.
@@ -89,8 +90,8 @@ const LANE_NO_NAMES = /^scripts\/(tests\/suites\.json|ci\/(suites-weights|heavy-
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
   --budget    cuántos segundos de suites corre como mucho (120); las que no entran quedan para la CI
-  --lane      el camino corto: las suites tocadas y las que nombran lo que cambió desde lo último empujado o desde la
-              última verde, hasta ${LANE_MAX_SUITES}; lo demás, la CI del pedido.
+  --lane      el camino corto: las suites tocadas y las que nombran lo que cambió desde la última verde (sin una, la
+              rama entera), hasta ${LANE_MAX_SUITES}; lo demás, la CI del pedido.
               Después de un rojo, con lo tocado igual, repite sólo las que no quedaron en verde
   --all       con --lane: la rama entera contra la base, sin tope y sin usar lo anotado
   --repo      el clon del arnés (la carpeta de git donde se lo llama, si no se dice)
@@ -223,38 +224,25 @@ function worktreeTree({ repo, env, tmpDir }) {
 }
 
 /**
- * Lo que cambió desde lo último guardado (T-1795), contra el árbol del disco `tree`: desde lo último empujado de esta rama
- * (`origin/<rama>`) y desde la última ejecución del camino corto en verde (`green`: `{ tree, branch, at }`, de esta misma
- * rama y con su árbol en git). Vale el más cercano: el que deja menos archivos. Lo que dio rojo después de esa verde
- * (`green.pendientes`, de la misma rama) se suma: empujar un rojo no lo da por probado. `{ files, desde }`; null si no
- * hay ninguno (una rama nueva: se prueba la rama entera); `{ error }` si git no contestó. Un renombrado da sus dos nombres.
+ * Lo que cambió desde la última ejecución del camino corto en verde (`green`: `{ tree, branch, base, at }`), contra el
+ * árbol del disco `tree`. Lo empujado no cuenta: empujar no es probar (T-2024). La verde sirve si es de esta rama, si se
+ * midió contra la misma `base` (con otra, probó otra cosa) y si git tiene su árbol. Lo que dio rojo después de esa verde
+ * (`green.pendientes`) se suma. `{ files, desde }`; null si no hay una verde que sirva: se prueba la rama entera;
+ * `{ error }` si git no contestó. Un renombrado da sus dos nombres.
  */
-function sinceSaved({ repo, env, tree, green }) {
+function sinceSaved({ repo, env, tree, green, base }) {
   const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], env);
   const rama = s.status === 0 ? lineas(s.stdout)[0] : null;
-  const puntos = [];
-  if (rama) {
-    const p = git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${rama}^{commit}`], env);
-    if (p.status === 0 && lineas(p.stdout)[0]) puntos.push({ ref: lineas(p.stdout)[0], desde: `lo último empujado (origin/${rama})` });
-  }
-  if (rama && green && typeof green.tree === 'string' && /^[0-9a-f]{40,64}$/.test(green.tree) && green.branch === rama
-    && git(repo, ['cat-file', '-e', `${green.tree}^{tree}`], env).status === 0) {
-    const at = new Date(Number(green.at));
-    const hora = Number.isFinite(at.getTime()) ? ` de las ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
-    puntos.push({ ref: green.tree, desde: `la ejecución en verde${hora}` });
-  }
-  if (!puntos.length) return null;
-  let mejor = null;
-  for (const p of puntos) {
-    const d = git(repo, ['diff', '--name-only', '--no-renames', p.ref, tree], env);
-    if (d.status !== 0) return { error: `git diff no pudo comparar con ${p.desde}: ${lineas(d.stderr).pop() || `salió ${d.status}`}` };
-    const files = lineas(d.stdout);
-    if (!mejor || files.length <= mejor.files.length) mejor = { files, desde: p.desde };
-  }
-  // lo que dio rojo después de la última verde sigue pendiente aunque se haya empujado: se suma a lo nuevo
-  const pendientes = green && green.branch === rama && Array.isArray(green.pendientes) ? green.pendientes.filter((f) => typeof f === 'string') : [];
-  const mas = pendientes.filter((f) => !mejor.files.includes(f));
-  return mas.length ? { files: mejor.files.concat(mas), desde: `${mejor.desde}, más lo que dio rojo después` } : mejor;
+  if (!rama || !green || green.branch !== rama || green.base !== base || !/^[0-9a-f]{40,64}$/.test(String(green.tree))
+    || git(repo, ['cat-file', '-e', `${green.tree}^{tree}`], env).status !== 0) return null;
+  const at = new Date(Number(green.at));
+  const hora = Number.isFinite(at.getTime()) ? ` de las ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+  const desde = `la ejecución en verde${hora}`;
+  const d = git(repo, ['diff', '--name-only', '--no-renames', green.tree, tree], env);
+  if (d.status !== 0) return { error: `git diff no pudo comparar con ${desde}: ${lineas(d.stderr).pop() || `salió ${d.status}`}` };
+  const files = lineas(d.stdout);
+  const pendientes = Array.isArray(green.pendientes) ? green.pendientes.filter((f) => typeof f === 'string' && !files.includes(f)) : [];
+  return pendientes.length ? { files: files.concat(pendientes), desde: `${desde}, más lo que dio rojo después` } : { files, desde };
 }
 
 /**
@@ -608,27 +596,28 @@ function runAll(opts, d) {
   const ch = d.changedFiles({ base: opts.base });
   if (ch.error) return noMedido(ch.error);
   const files = ch.files;
-  // lo que se prueba en el camino corto: lo de la rama que cambió desde lo último guardado (la rama entera, sin punto)
+  // lo que se prueba en el camino corto: lo de la rama que cambió desde la última verde (sin una, la rama entera)
   let tocado = files;
   let guardado = null;
   cuenta.files = files.length;
+  if (!files.length && opts.lane) return noMedido(`sin pruebas: nada tocado contra ${opts.base}, no hay con qué guardar`);
   if (!files.length) return terminar(0, `✅ test-changed: nada tocado contra ${opts.base}: no hay pruebas que correr`);
   const aviso = upstreamWarning(d.upstream());
   if (aviso) say(aviso);
   say(`test-changed: base ${opts.base} · ${files.length} archivo(s) tocado(s)${opts.prePush ? ' · desde el empuje' : ''}`);
-  // el camino corto guarda con lo que cambió desde lo último guardado (T-1795): lo de la rama que también cambió desde lo
-  // último empujado o desde la última ejecución en verde. Lo que trajo main no es de la rama; lo ya guardado lo mide la CI
-  // del pedido. Sin punto de guardado (una rama nueva), con `--all` o si git no contesta, la rama entera, como antes
+  // el camino corto guarda con lo que cambió desde su última ejecución en verde (T-1795). Lo que trajo main no es de la
+  // rama; lo que ya dio verde lo repite la CI del pedido. Sin una verde (aunque la rama esté empujada, T-2024), con
+  // `--all` o si git no contesta, la rama entera
   if (opts.lane && d.savedPoint) {
     let s;
-    try { s = d.savedPoint.since(); } catch (e) { s = { error: String((e && e.message) || e).split('\n')[0] }; }
-    if (!opts.all && s && s.error) say(`⚠️  test-changed --lane: no pude saber qué cambió desde lo último guardado (${s.error}): pruebo la rama entera`);
+    try { s = d.savedPoint.since({ base: opts.base }); } catch (e) { s = { error: String((e && e.message) || e).split('\n')[0] }; }
+    if (!opts.all && s && s.error) say(`⚠️  test-changed --lane: no pude saber qué cambió desde la última verde (${s.error}): pruebo la rama entera`);
     else if (!opts.all && s && Array.isArray(s.files)) {
       const nuevos = new Set(s.files);
       tocado = files.filter((f) => nuevos.has(f));
       guardado = s;
       cuenta.files = tocado.length;
-      say(`test-changed --lane: desde ${s.desde}: ${tocado.length} de los ${files.length} archivo(s) de la rama; lo demás ya se guardó y lo mide la CI del pedido (la rama entera: --lane --all)`);
+      say(`test-changed --lane: desde ${s.desde}: ${tocado.length} de los ${files.length} archivo(s) de la rama; lo demás ya dio verde (la rama entera: --lane --all)`);
       if (!tocado.length) return conLasReglas(`✅ test-changed: nada cambió desde ${s.desde}: no hay pruebas de lo tocado que correr; el resto de las pruebas lo corre la CI del pedido`);
     }
   }
@@ -662,7 +651,7 @@ function runAll(opts, d) {
       lane = d.laneSuites(candidatas, splitLists(tocado).code, mdTocados(tocado));
       if (lane.error) return noMedido(`no pude elegir las suites de lo tocado: ${lane.error}`);
     }
-    if (!lane.run.length) return noMedido('ninguna suite del pedido nombra lo tocado ni fue tocada: no hay con qué guardar (sumá la prueba de lo que cambiaste)');
+    if (!lane.run.length) return noMedido('sin pruebas: ninguna suite del pedido nombra lo tocado ni fue tocada: no hay con qué guardar (sumá la prueba de lo que cambiaste)');
     // el tope en local (T-1795): las tocadas siempre; de las demás, las más cortas. Con `--all`, sin tope
     let deLoTocado = lane.run;
     if (!opts.all && lane.run.length > LANE_MAX_SUITES) {
@@ -836,8 +825,8 @@ function runAll(opts, d) {
   if (opts.lane && d.savedPoint && (code === 0 || code === 1)) {
     try {
       if (code === 1 && typeof d.savedPoint.markRed === 'function') d.savedPoint.markRed(tocado);
-      else if (code === 0 && !sinMedirEnLaMaquina && notMeasuredNow.length === 0 && typeof d.savedPoint.markGreen === 'function') d.savedPoint.markGreen({ conservarPendientes: Boolean(cuenta.capped) });
-    } catch (e) { say(`⚠️  test-changed --lane: no pude anotar ${code === 0 ? 'esta verde' : 'este rojo'} (${String((e && (e.code || e.message)) || e).split('\n')[0]})${code === 0 ? ': la próxima prueba desde lo último empujado' : ': la próxima, con --lane --all'}`); }
+      else if (code === 0 && !sinMedirEnLaMaquina && notMeasuredNow.length === 0 && typeof d.savedPoint.markGreen === 'function') d.savedPoint.markGreen({ base: opts.base, conservarPendientes: Boolean(cuenta.capped) });
+    } catch (e) { say(`⚠️  test-changed --lane: no pude anotar ${code === 0 ? 'esta verde' : 'este rojo'} (${String((e && (e.code || e.message)) || e).split('\n')[0]})${code === 0 ? ': la próxima no la cuenta' : ': la próxima, con --lane --all'}`); }
   }
   const keptBefore = laneRun && laneRun.earlier ? laneRun.earlier.green.length : 0;
   if (keptBefore) cuenta.kept = keptBefore;
@@ -1144,8 +1133,8 @@ function laneStateFile(repo, ext) {
 }
 
 /**
- * Lo último guardado de este clon (T-1795): `since()` dice qué cambió desde lo último empujado o desde la última verde
- * anotada, contra el árbol del disco de ahora; `markGreen()` anota ese mismo árbol, el de antes de correr, con la rama.
+ * La última verde de este clon (T-1795): `since()` dice qué cambió desde ella contra el árbol del disco de ahora;
+ * `markGreen()` anota ese mismo árbol, el de antes de correr, con la rama y la base contra la que se midió.
  * El árbol se toma una vez por ejecución: lo que se anota es lo que se probó, aunque las pruebas escriban algo.
  */
 function realSavedPoint(repo, env, tmpRoot, file = laneStateFile(repo, '.green.json')) {
@@ -1158,15 +1147,15 @@ function realSavedPoint(repo, env, tmpRoot, file = laneStateFile(repo, '.green.j
     try { const rec = JSON.parse(texto); return rec && typeof rec === 'object' ? { rec } : { error: 'lo anotado está roto' }; } catch (_) { return { error: 'lo anotado está roto (no es JSON)' }; }
   };
   return {
-    since: () => {
+    since: ({ base }) => {
       const t = tree();
       if (t.error) return { error: t.error };
       const l = leer();
       if (l.error) return { error: l.error };
-      return sinceSaved({ repo, env: cleanEnv(env), tree: t.tree, green: l.rec });
+      return sinceSaved({ repo, env: cleanEnv(env), tree: t.tree, green: l.rec, base });
     },
     // `conservarPendientes`: con el tope, la suite de un rojo pendiente pudo quedar afuera; lo pendiente sigue
-    markGreen: ({ conservarPendientes = false } = {}) => {
+    markGreen: ({ base, conservarPendientes = false }) => {
       const t = tree();
       if (t.error) throw new Error(t.error);
       const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], cleanEnv(env));
@@ -1175,14 +1164,14 @@ function realSavedPoint(repo, env, tmpRoot, file = laneStateFile(repo, '.green.j
       const l = conservarPendientes ? leer() : { rec: null };
       const previos = l.rec && l.rec.branch === branch && Array.isArray(l.rec.pendientes) ? l.rec.pendientes : [];
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify({ tree: t.tree, branch, at: Date.now(), ...(previos.length ? { pendientes: previos } : {}) }));
+      fs.writeFileSync(file, JSON.stringify({ tree: t.tree, branch, base, at: Date.now(), ...(previos.length ? { pendientes: previos } : {}) }));
     },
     // lo que dio rojo queda pendiente hasta la próxima verde, sumado a lo anotado de la misma rama
     markRed: (files) => {
       const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], cleanEnv(env));
       const branch = s.status === 0 ? lineas(s.stdout)[0] : null;
       if (!branch) return;
-      // lo anotado roto se reemplaza por este rojo solo (sin árbol: la próxima prueba desde lo empujado más esto)
+      // lo anotado roto se reemplaza por este rojo solo (sin árbol: la próxima prueba la rama entera)
       const antes = leer().rec || null;
       const misma = antes && typeof antes === 'object' && antes.branch === branch;
       const previos = misma && Array.isArray(antes.pendientes) ? antes.pendientes : [];
