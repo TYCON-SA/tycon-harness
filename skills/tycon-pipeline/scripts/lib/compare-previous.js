@@ -33,7 +33,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { relativeInside, nativeRecord } = require('./path-resolver.js');
+const { relativeInside, nativeRecord, slashPath } = require('./path-resolver.js');
 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 const SHIMS = path.join(__dirname, 'compare-shims');
@@ -401,7 +401,9 @@ function entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir = null }) {
     GIT_ALLOW_PROTOCOL: '',
     HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     http_proxy: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', all_proxy: 'http://127.0.0.1:1',
-    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require ${NO_NETWORK}`,
+    // entre comillas y con «/»: sin comillas Node corta la ruta en un espacio y ningún lado arranca; con la barra invertida
+    // de Windows doblada, project-test-run.js no reconocería la carpeta del arnés
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require ${JSON.stringify(slashPath(NO_NETWORK))}`,
     TYCON_COMPARE_MARKS: marcas,
     TYCON_COMPARE_REAL_GIT: gitReal,
   };
