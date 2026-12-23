@@ -2947,6 +2947,15 @@ async function collect(opts = {}) {
   }
   if (board.board && !compartido && Number.isFinite(board.writtenAt)) data.kanban.escrito = `Tablero escrito a las ${hhmm(board.writtenAt)}${nowMs - board.writtenAt > quietMin * 60000 ? ' (vieja)' : ''}`;
   data.kanban.linea = boardLine(data.kanban, { trabado: data.meta.trabado, escritoAt: board.board && !compartido ? board.writtenAt : null });
+  // los archivos que declara cada trabajo vivo de esta máquina: con la foto llegan al sitio, y la otra máquina avisa si
+  // declara lo mismo (T-2097). Sólo lo de acá: lo que esta máquina leyó de otras no vuelve a viajar
+  try {
+    const SF = require(path.join(__dirname, '..', 'lib', 'shared-files.js'));
+    const isLive = (sid) => Boolean(sessions.get(String(sid)) && sessions.get(String(sid)).alive);
+    const labelOf = (sid) => (sessions.get(String(sid)) && sessions.get(String(sid)).name) || String(sid).slice(0, 8);
+    const archivos = SF.forPhoto(SF.collect({ stateDir: sdir, isLive, labelOf, home, others: false }));
+    if (archivos.length) data.archivos = archivos;
+  } catch (e) { problems.push(`los archivos que declara cada trabajo no se pudieron leer (${e.code || e.message})`); }
   data.unreadable.push(...problems);
   // el enlace al sitio, sólo con una dirección web: cualquier otra cosa no se muestra
   let site;
