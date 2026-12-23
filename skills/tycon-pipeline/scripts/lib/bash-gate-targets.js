@@ -13,18 +13,11 @@ const path = require('path');
 // Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
 // (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
-// lo que el lector común aprende de los textos, en su archivo aparte: al lado del común o en el arnés instalado, como el
-// común (partidorComun). Sin él el freno no carga, y frena todo
-const TEXTOS = (() => {
-  const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
-  const t = fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');
-  if (!t || typeof t.textosQueNoCorren !== 'function') throw new Error('falta scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos');
-  return t;
-})();
-const { rutasDePowerShell } = TEXTOS;
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
-const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
+const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos, TEXTOS } = require('./bash-gate-words.js');
+// lo que el lector común aprende de los textos: lo carga bash-gate-words.js, con todas las funciones que usa el freno
+const { rutasDePowerShell } = TEXTOS;
 const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**

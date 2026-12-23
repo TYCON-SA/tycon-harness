@@ -15,6 +15,13 @@
  *   T9  — una sustitución entre comillas simples no corre; con `printf -v` sí; la herramienta de pendientes guarda
  *   T10 — las rutas de las órdenes de PowerShell que escriben, y la expresión como una sola palabra
  *   T11 — cada texto de la lectura va con su comando; uno que no se sabe de quién es no deja eximir a otro igual
+ *   T12 — un comando que corre un texto que nadie ve marca la lectura como dudosa
+ *   T13 — un guion repetido en el comando no se exime, aunque la otra vez no sea de ningún comando
+ *   T14 — un heredoc, un comando por un envoltorio o una función: ningún texto se exime
+ *   T15 — el `for` de un intérprete al lado de un comentario, un `$'…'`, un renglón partido o una marca rara: se lee entero
+ *   T16 — qué tapa `paraVerSiCorreTexto` y qué deja como está; los `<` y `>` de un echo, exactos
+ *   T17 — las palabras de los `sed` que sólo imprimen, y cuándo no se sabe (null)
+ *   T18 — con un lector al que le falta una función (a mitad de una actualización), el freno de escrituras no carga
  *
  * 🔴 Las mutaciones que más pesan: T1 (eximir sin los textos de la lectura), T11 (eximir con un texto sin dueño), T4 y T5 (eximir un texto que corre).
  *
@@ -26,6 +33,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const S = require(path.join(ROOT, 'scripts', 'lib', 'shell-parse.js'));
@@ -146,7 +154,7 @@ test('T10 PowerShell_LasRutasQueEscribe', () => {
   // la expresión cuenta por su comienzo, y lo de adentro del paréntesis no es una ruta
   const r = T.rutasDePowerShell('Set-Content -Path $("$HOME/x") -Value ($a + $b)', true);
   assert.ok(r.includes('$(') && !r.includes('$HOME') && !r.includes('$b'), String(r));
-  assert.ok(T.sinMayoresDeEcho('echo "a => b"').includes('a    b') || !T.sinMayoresDeEcho('echo "a => b"').includes('>'));
+  assert.strictEqual(T.sinMayoresDeEcho('echo "a => b"'), 'echo "a =  b"');
   assert.strictEqual(T.sinMayoresDeEcho('echo "a" > b'), 'echo "a" > b', 'la redirección de afuera queda');
 });
 
@@ -168,4 +176,91 @@ test('T11 TextoDeLaLectura_VaConSuComando_YSinDuenoNoSeExime', () => {
   assert.deepStrictEqual(dos, [{ texto: 'x', comando: null }], 'de dos comandos no es de ninguno');
   const otro = T.textosConSuComando({ textos: ['x'], comandos: [{ palabras: ['y'] }] });
   assert.deepStrictEqual(otro, [{ texto: 'x', comando: null }], 'de un comando que no lo tiene no es suyo');
+});
+
+// 🔴 Falla con: no marcar como dudosa una lectura con una variable o un shell que lee su entrada como programa.
+test('T12 TextoQueNadieVe_LaLecturaEsDudosa', () => {
+  for (const cmd of ['$X notas.txt', 'bash -s < guion', "sed -i '' 's#a#b#' f.txt; $X"]) {
+    const lectura = S.leerComando(cmd, { cwd: null });
+    assert.strictEqual(T.analizar(cmd, lectura, T.textosConSuComando(lectura) || []).dudoso, true, cmd);
+  }
+  const cmd = "sed -i '' 's#a#b#' f.txt";
+  const lectura = S.leerComando(cmd, { cwd: null });
+  assert.strictEqual(T.analizar(cmd, lectura, []).dudoso, false);
+});
+
+// 🔴 Falla con: contar sólo los comandos del común y no el texto entero: el guion repetido en un comentario no es de
+//    ningún comando.
+test('T13 GuionRepetido_NoSeExime', () => {
+  assert.deepStrictEqual(noCorren("sed -i '' 's#a#b#' f.txt # 's#a#b#'"), []);
+  assert.deepStrictEqual(noCorren("sed -i '' 's#a#b#' f.txt; sed -i '' 's#a#b#' g.txt"), []);
+});
+
+// 🔴 Falla con: eximir con un heredoc, con el editor detrás de un envoltorio o con una función definida en el comando.
+test('T14 HeredocEnvoltorioOFuncion_NingunoSeExime', () => {
+  for (const cmd of [
+    "sed -i '' 's#a#b#' f.txt <<< x",
+    "env sed -i '' 's#a#b#' f.txt",
+    "command sed -i '' 's#a#b#' f.txt",
+    "function f { :; }; sed -i '' 's#a#b#' f.txt",
+  ]) assert.deepStrictEqual(noCorren(cmd), [], cmd);
+  // el editor que el común lee detrás de otro programa (`via` no es `directo`), aunque lo demás del comando no frene
+  const cmd = "sed -i '' 's#a#b#' f.txt";
+  const lectura = S.leerComando(cmd, { cwd: null });
+  const detras = { ...lectura, comandos: lectura.comandos.map((k) => ({ ...k, via: 'xargs' })) };
+  assert.deepStrictEqual(T.analizar(cmd, lectura, []).noCorren.map((g) => g.texto), ['s#a#b#']);
+  assert.deepStrictEqual(T.analizar(cmd, detras, []).noCorren, []);
+});
+
+// 🔴 Falla con: sacar el programa del intérprete cuando el comando tiene algo que el corte no sabe leer.
+test('T15 ForDeUnInterprete_ConAlgoRaro_SeLeeEntero', () => {
+  const programa = 'python3 -c "import y; for x in y: pass"';
+  assert.strictEqual(T.forDelShell(programa), false, 'el programa solo no es un for de la consola');
+  assert.strictEqual(T.forDelShell(`${programa} # nota`), true, 'con un comentario');
+  assert.strictEqual(T.forDelShell(`${programa}; echo $'a'`), true, "con un $'…'");
+  assert.strictEqual(T.forDelShell(`${programa} \\\n && true`), true, 'con un renglón partido');
+  assert.strictEqual(T.forDelShell("python3 - <<'PY'\nfor x in y: pass\nPY"), false, 'el heredoc de marca simple');
+  assert.strictEqual(T.forDelShell("python3 - <<'P-Y'\nfor x in y: pass\nP-Y"), true, 'con una marca rara');
+});
+
+// 🔴 Falla con: tapar las comillas simples cuando el comando trae algo que puede volver a expandirlas, o tapar los
+//    `<` y `>` de un echo cuya salida va a otro programa.
+test('T16 LoQueSeTapa_YLoQueQuedaComoEsta', () => {
+  assert.strictEqual(T.paraVerSiCorreTexto("echo '$(x)'"), "echo '  x '");
+  for (const cmd of ["echo '$(x)' $'a'", "echo '$(x)' ${A}", "cat <<< '$(x)'", "echo '$(x)"]) {
+    assert.strictEqual(T.paraVerSiCorreTexto(cmd), cmd, cmd);
+  }
+  for (const cmd of ['echo "a > b" | cat', '(echo "a > b")', 'eval echo "a > b"', 'echo "a > b" `x`', 'cat <<E\na > b\nE']) {
+    assert.strictEqual(T.sinMayoresDeEcho(cmd), cmd, cmd);
+  }
+});
+
+// 🔴 Falla con: dar las palabras de un sed que escribe, que tiene otro programa al lado o que el comando redirige.
+test('T17 SedsQueSoloImprimen_SusPalabras', () => {
+  const opciones = {
+    tramos: (c) => c.split(/\s*(?:\||;|&&)\s*/),
+    palabras: (t) => t.trim().split(/\s+/),
+    editaEnSitio: (t) => /^g?sed\b/.test(t.trim()),
+    anidados: 0,
+  };
+  assert.deepStrictEqual(T.palabrasDeSedsSinI("sed -n '1,5p' a.txt | head", opciones), ['sed', '-n', "'1,5p'", 'a.txt']);
+  for (const cmd of ["sed -n '1,5p' a.txt > b.txt", "sed -n '1w x' a.txt", "sed -n '1,5p' a.txt | ./cat", "for f in a; do sed -n '1p' $f; done"]) {
+    assert.strictEqual(T.palabrasDeSedsSinI(cmd, opciones), null, cmd);
+  }
+  assert.strictEqual(T.palabrasDeSedsSinI("sed -n '1,5p' a.txt", { ...opciones, anidados: 1 }), null, 'con algo anidado');
+});
+
+// 🔴 Falla con: que el freno de escrituras cargue con un lector incompleto y recién falle al decidir un comando.
+test('T18 LectorIncompleto_ElFrenoNoCarga', () => {
+  const words = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-words.js');
+  const texts = path.join(ROOT, 'scripts', 'lib', 'shell-parse-texts.js');
+  const probe = (quitar) => spawnSync(process.execPath, ['-e', [
+    `const p = ${JSON.stringify(texts)};`,
+    'const real = require(p);',
+    `if (${JSON.stringify(quitar)}) { require.cache[p].exports = { ...real }; delete require.cache[p].exports[${JSON.stringify(quitar)}]; }`,
+    `try { require(${JSON.stringify(words)}); console.log('cargó'); } catch (e) { console.log(e.message); }`,
+  ].join('\n')], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.match(probe('forDelShell').stdout, /no está entero: falta forDelShell/);
+  assert.match(probe('anotarFallas').stdout, /no está entero: falta anotarFallas/);
+  assert.match(probe('').stdout, /cargó/);
 });

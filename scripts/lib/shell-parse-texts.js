@@ -26,6 +26,13 @@ const os = require('os');
 const path = require('path');
 const S = require('./shell-parse.js');
 
+// quién anota una falla propia del lector (la da el freno que lo carga, con `anotarFallas`): lo que falla se lee como
+// lo que no se sabe leer, y además queda en el registro de fallas del freno
+let anotar = null;
+/** El freno que carga el lector le pasa cómo anotar una falla suya (`f(error, motivo)`); sin eso no se anota nada. */
+function anotarFallas(f) { anotar = typeof f === 'function' ? f : null; }
+const fallo = (e) => { if (anotar) try { anotar(e, 'shell-parse-texts: cuenta como lo que no se sabe leer'); } catch (_) { /* sin registro */ } };
+
 // ── los lenguajes de sed y perl ────────────────────────────────────────────
 
 /**
@@ -307,7 +314,8 @@ function leer(cmd, cwd) {
   try {
     const r = S.leerComando(s, { cwd: donde });
     valor = analizar(s, r, textosConSuComando(r));
-  } catch (_) {
+  } catch (e) {
+    fallo(e);
     valor = { noCorren: [], dudoso: true };
   }
   memo = { cmd: s, cwd: donde, valor };
@@ -328,7 +336,7 @@ function nombraLaPalabra(texto, w) {
 /** ¿Algún comando del común edita en el lugar? (`sed`/`perl`/`ruby -i`, `awk -i inplace`, `ed`, `ex`). */
 function hayEditorEnElLugar(cmd) {
   let comandos;
-  try { comandos = S.leerComando(String(cmd || ''), { cwd: null }).comandos; } catch (_) { return true; }
+  try { comandos = S.leerComando(String(cmd || ''), { cwd: null }).comandos; } catch (e) { fallo(e); return true; }
   return comandos.some((k) => {
     const n = nombreDe(k);
     const resto = k.palabras.slice(1).map((w) => (typeof w === 'string' ? w : ''));
@@ -378,7 +386,7 @@ function posicionesDeComando(s) {
   const f = S.posicionesFueraDeComillas(s);
   const es = Array.from(s, (_, i) => f(i) || f.esComentario(i));
   let hs = [];
-  try { hs = S.heredocs(s); } catch (_) { return es.map(() => false); }
+  try { hs = S.heredocs(s); } catch (e) { fallo(e); return es.map(() => false); }
   for (const h of hs) {
     const desde = s.indexOf('\n', h.indice) + 1;
     if (desde > 0) for (let i = desde; i < h.fin && i < s.length; i++) es[i] = false;
@@ -654,7 +662,7 @@ function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
 }
 
 module.exports = {
-  analizar, textosConSuComando, textosQueNoCorren, carpetasDelEditor, editorQueCorre, forDelShell,
+  anotarFallas, analizar, textosConSuComando, textosQueNoCorren, carpetasDelEditor, editorQueCorre, forDelShell,
   paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI, rutasDePowerShell,
   guionDeSedSinEfectos, programaDePerlSoloSustituye,
 };
