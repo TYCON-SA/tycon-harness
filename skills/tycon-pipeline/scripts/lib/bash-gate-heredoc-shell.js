@@ -72,24 +72,16 @@ const CORREN_UN_GUION = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'so
 function ordenesDeFunciones(s) {
   if (!/\(\s*\)|\bfunction\b/.test(s)) return [];
   const nombres = new Set([...s.matchAll(DEFINICION)].filter((m) => CORRE_SUS_ARGUMENTOS.test(m[3].trim())).map((m) => m[1] || m[2]));
-  return nombres.size ? pedazos(s).map(palabrasDe).filter((w) => w.length > 1 && nombres.has(w[0])).map((w) => w.slice(1).join(' ')) : [];
+  return nombres.size ? tramosDe(s).map(palabrasDe).filter((w) => w.length > 1 && nombres.has(w[0])).map((w) => w.slice(1).join(' ')) : [];
 }
-/** Los pedazos de `s` separados por `;`, `&&`, `||`, `|` o un salto, fuera de comillas. */
-function pedazos(s) {
-  const out = [''];
-  for (let i = 0, q = null; i < s.length; i++) {
-    let c = s[i];
-    if (!q && /[;&|\n]/.test(c)) { out.push(''); continue; }
-    if (c === '\\' && q !== "'") c += s[++i] || ''; else if (c === q) q = null; else if (!q && (c === "'" || c === '"')) q = c;
-    out[out.length - 1] += c;
-  }
-  return out;
-}
+// los tramos de cada tubería de `s`, renglón por renglón como los lee el shell
+const tramosDe = (s) => require('./bash-gate-expansions.js').renglonesDelShell(s).flatMap((r) => require('./bash-gate-commands.js').tuberiasDelRenglon(r).flat());
 // lo que escribe cada `echo` o `printf` de una sustitución que lee un shell (`bash <(echo …)`, `sh < <(…)`) es su guion,
 // como en `echo … | sh`; la que lee otro programa (`diff <(echo …) x`) no corre nada
 function ordenesDeSustituciones(s) {
   if (!s.includes('<(')) return [];
   const E = require('./bash-gate-expansions.js');
+  const { cierreDeUnaSustitucion } = require('./bash-gate-targets.js');
   const out = [];
   for (let i = 0, q = null, inicio = 0; i < s.length; i++) {
     const c = s[i];
@@ -98,21 +90,17 @@ function ordenesDeSustituciones(s) {
     if (c === '\\') { i++; continue; }
     if (/[;&|\n]/.test(c)) { inicio = i + 1; continue; }
     if (c !== '<' || s[i + 1] !== '(') continue;
-    let j = i + 2; // hasta su `)`, con comillas y paréntesis adentro
-    for (let hondo = 1, qq = null; j < s.length && hondo; j++) {
-      const d = s[j];
-      if (qq) { if (d === '\\' && qq === '"') j++; else if (d === qq) qq = null; } else if (d === "'" || d === '"') qq = d;
-      else if (d === '\\') j++;
-      else hondo += d === '(' ? 1 : d === ')' ? -1 : 0;
-    }
+    // hasta su `)`, como el de un `$(…)`: con comillas, paréntesis y heredocs adentro (sin cerrar, hasta el final)
+    const j = cierreDeUnaSustitucion(`${s.slice(0, i)}$${s.slice(i + 1)}`, i);
+    const fin = j < 0 ? s.length : j;
     if (CORREN_UN_GUION.has(E.nombreDeComando(palabrasDe(s.slice(inicio, i).replace(/<\s*$/, ''))[0] || ''))) {
-      for (const w of pedazos(s.slice(i + 2, j - 1)).map(palabrasDe)) {
+      for (const w of tramosDe(s.slice(i + 2, fin)).map(palabrasDe)) {
         const programa = E.nombreDeComando(w[0] || '');
         if (programa === 'echo' || programa === 'print') out.push(w.slice(1).filter((x) => !/^-[neE]+$/.test(x)).join(' '));
         else if (programa === 'printf') out.push(E.formatoDePrintf(w.slice(1)));
       }
     }
-    i = j - 1;
+    i = fin;
   }
   return out;
 }
