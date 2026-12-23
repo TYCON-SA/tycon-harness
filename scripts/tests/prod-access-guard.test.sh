@@ -37,6 +37,7 @@ GUIA="$AQUI/guides/production-with-permission.md"
 # la carpeta de la prueba y la de trabajo del evento, en la forma que lee node: para node, el `/tmp` de Windows es otra
 TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 CWD_DEL_EVENTO="$(native_path /tmp)"
+. "$AQUI/scripts/tests/lib/windows-env.sh"   # on_windows
 # La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
 # /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
 # la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
@@ -46,6 +47,39 @@ mkdir -p "$TYCON_PROD_ROOT"
 fallos=0; pasaron=0
 ok(){ echo "✅ prod-guard: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ prod-guard: $1"; fallos=$((fallos+1)); }
+# Los casos que en Windows no corren: son casos de la puerta, que no se instala en Windows. Van por nombre, uno por uno:
+# un caso nuevo de la puerta corre también ahí. En Mac y Linux corren todos.
+CASOS_DE_LA_PUERTA='T30h · sin snapshot, bash de login limpio pasa
+6.6 T1 Guard_File_AlwaysBlocks · huella buena
+6.6 T1 Guard_File_AlwaysBlocks · huella vieja
+6.6 T1 Guard_File_AlwaysBlocks · sin huella
+6.6 T1 Guard_File_AlwaysBlocks · con --max-rows
+6.6 T1 Guard_File_AlwaysBlocks · el comando listo conserva --max-rows
+6.6 T2 Guard_File_GivesInlineCommand · el comando listo pasa al cuadro como forma canónica
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · carpeta
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · enlace.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · grande.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · binario.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · ansi.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · c1.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · invisible.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · largo.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · vacio.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · guion.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · go.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · r.sql
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · production.json
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · credenciales
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · clave.txt
+6.6 T4 Guard_File_BadFile_NoCommandWithReason · .oculta/c.sql
+8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · final.sql
+8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · crlf.sql
+8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · un retorno de carro adentro sigue frenando'
+salteados=0
+de_la_puerta_en_windows(){ # ¿el caso $1 se saltea acá? Sale 0, lo dice con su motivo y lo cuenta
+  on_windows && grep -qxF -- "$1" <<<"$CASOS_DE_LA_PUERTA" || return 1
+  echo "⏭ prod-guard: $1 se saltea — es un caso de la puerta, que no se instala en Windows"; salteados=$((salteados+1))
+}
 
 PROD=acme-sql.database.windows.net
 STAGING=acme-sql-staging.database.windows.net
@@ -640,7 +674,8 @@ mundo
 frena "T30g · sin snapshot y un shell que no sé leer (fish) frena" "$PUERTA $PROD 'select 1'" SHELL=/usr/local/bin/fish
 # bash: la misma pregunta con `type -t`; .profile no está en el barrido estático de los rc
 mundo
-pasa  "T30h · sin snapshot, bash de login limpio pasa" "$PUERTA $PROD 'select 1'" SHELL=/bin/bash
+de_la_puerta_en_windows "T30h · sin snapshot, bash de login limpio pasa" ||
+  pasa "T30h · sin snapshot, bash de login limpio pasa" "$PUERTA $PROD 'select 1'" SHELL=/bin/bash
 mundo; printf 'tycon-prod-sql() { echo tomada; }\n' > "$CASA/.profile"
 frena "T30i · sin snapshot, bash: una función en .profile frena" "$PUERTA $PROD 'select 1'" SHELL=/bin/bash
 
@@ -2007,7 +2042,9 @@ H66="$(shasum -a 256 "$TMP/q/consulta.sql" | cut -d' ' -f1)"
 mkdir -p "$TMP/q/con espacio"; cp "$TMP/q/consulta.sql" "$TMP/q/con espacio/c.sql"
 
 # T1 · toda invocación con --file sale 2, sin systemMessage; las formas raras, sin comando listo
-t1(){ local etiqueta="$1" cmd="$2" listo="$3" rc; rc="$(corre "$cmd")"
+t1(){ local etiqueta="$1" cmd="$2" listo="$3" rc
+  de_la_puerta_en_windows "6.6 T1 Guard_File_AlwaysBlocks · $etiqueta" && return
+  rc="$(corre "$cmd")"
   if [ "$rc" = 2 ] && ! grep -q systemMessage "$TMP/out" && grep -q "no muestra el contenido de un archivo" "$TMP/err" \
      && { [ "$listo" = si ] && grep -qF "$PUERTA $PROD 'select top 3" "$TMP/err" || { [ "$listo" = no ] && ! grep -qF "$PUERTA $PROD '" "$TMP/err"; }; }; then
     ok "6.6 T1 Guard_File_AlwaysBlocks · $etiqueta"
@@ -2016,7 +2053,8 @@ t1 "huella buena" "$PUERTA $PROD --file $TMP/q/consulta.sql --sha256 $H66" si
 t1 "huella vieja" "$PUERTA $PROD --file $TMP/q/consulta.sql --sha256 0000000000000000000000000000000000000000000000000000000000000000" si
 t1 "sin huella" "$PUERTA $PROD --file $TMP/q/consulta.sql" si
 t1 "con --max-rows" "$PUERTA $PROD --file $TMP/q/consulta.sql --sha256 $H66 --max-rows 7" si
-grep -qF -- "--max-rows 7" "$TMP/err" && ok "6.6 T1 Guard_File_AlwaysBlocks · el comando listo conserva --max-rows" || no "6.6 T1 · el comando listo perdió --max-rows — err: $(head -c 200 "$TMP/err")"
+de_la_puerta_en_windows "6.6 T1 Guard_File_AlwaysBlocks · el comando listo conserva --max-rows" ||
+  { grep -qF -- "--max-rows 7" "$TMP/err" && ok "6.6 T1 Guard_File_AlwaysBlocks · el comando listo conserva --max-rows" || no "6.6 T1 · el comando listo perdió --max-rows — err: $(head -c 200 "$TMP/err")"; }
 t1 "ruta con espacios" "$PUERTA $PROD --file '$TMP/q/con espacio/c.sql' --sha256 $H66" no
 t1 "--file antes del host" "$PUERTA --file $TMP/q/consulta.sql $PROD" no
 t1 "--file=<ruta>" "$PUERTA $PROD --file=$TMP/q/consulta.sql" no
@@ -2031,7 +2069,8 @@ LISTO="$(node -e '
   if (i < 0) process.exit(1);
   const resto = t.slice(i); const m = /^\S+ \S+ (?:\x27(?:[^\x27]|\x27\\\x27\x27)*\x27)(?: --max-rows \d+)?/.exec(resto);
   if (!m) process.exit(1); process.stdout.write(m[0]);' "$TMP/err" "$PUERTA $PROD '")" || LISTO=""
-if [ "$rc" = 2 ] && [ -n "$LISTO" ]; then
+if de_la_puerta_en_windows "6.6 T2 Guard_File_GivesInlineCommand · el comando listo pasa al cuadro como forma canónica"; then :
+elif [ "$rc" = 2 ] && [ -n "$LISTO" ]; then
   rc2="$(corre "$LISTO")"
   if [ "$rc2" = 0 ]; then ok "6.6 T2 Guard_File_GivesInlineCommand · el comando listo pasa al cuadro como forma canónica"
   else no "6.6 T2 Guard_File_GivesInlineCommand · el comando listo no es canónico (rc=$rc2) — err: $(head -c 200 "$TMP/err")"; fi
@@ -2058,6 +2097,7 @@ for caso in "carpeta:archivo común" "enlace.sql:enlace" "grande.sql:mide" "bina
             "invisible.sql:invisible" "largo.sql:partila" "vacio.sql:vacía" "guion.sql:«-»" "go.sql:GO" "r.sql:comando del cliente" \
             "production.json:protegido" "credenciales:.sql" "clave.txt:.sql" ".oculta/c.sql:carpeta oculta"; do
   f="${caso%%:*}"; motivo="${caso#*:}"
+  de_la_puerta_en_windows "6.6 T4 Guard_File_BadFile_NoCommandWithReason · $f" && continue
   rc="$(corre "$PUERTA $PROD --file $TMP/q/$f --sha256 $H66")"
   if [ "$rc" = 2 ] && grep -qF -- "$motivo" "$TMP/err" && ! grep -qF "$PUERTA $PROD '" "$TMP/err" && ! grep -q "SECRETO-DEL-CATALOGO" "$TMP/err"; then
     ok "6.6 T4 Guard_File_BadFile_NoCommandWithReason · $f"
@@ -2288,13 +2328,15 @@ esperado83="$PUERTA $PROD 'select 1,
   2
 from t'"
 for f in final.sql crlf.sql; do
+  de_la_puerta_en_windows "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · $f" && continue
   rc="$(corre "$PUERTA $PROD --file $TMP/q83/$f")"
   L="$(listo83)" || L=""
   if [ "$rc" = 2 ] && [ "$L" = "$esperado83" ]; then ok "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · $f"
   else no "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · $f (rc=$rc) — listo: $(printf '%s' "$L" | tail -c 40 | od -c | head -2)"; fi
 done
 rc="$(corre "$PUERTA $PROD --file $TMP/q83/cr-adentro.sql")"
-if [ "$rc" = 2 ] && grep -qF "control" "$TMP/err" && ! grep -qF "$PUERTA $PROD '" "$TMP/err"; then ok "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · un retorno de carro adentro sigue frenando"
+if de_la_puerta_en_windows "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · un retorno de carro adentro sigue frenando"; then :
+elif [ "$rc" = 2 ] && grep -qF "control" "$TMP/err" && ! grep -qF "$PUERTA $PROD '" "$TMP/err"; then ok "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · un retorno de carro adentro sigue frenando"
 else no "8.283 T3 ProdGuard_ArchivoConSaltoFinal_SinRenglonVacio · el retorno de carro adentro pasó (rc=$rc) — err: $(head -c 200 "$TMP/err")"; fi
 
 # ── la puerta no corre de fondo ───────────────────────────────────────────────────────────────
@@ -2416,5 +2458,6 @@ else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · la principal recibió el me
 if grep -rqs '"puerta-subagente"' "$CASA"; then ok "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · el bloqueo queda anotado con su regla"
 else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · no encontré la regla puerta-subagente en el registro de decisiones"; fi
 
+[ "$salteados" -eq 0 ] || echo "⏭ prod-guard: $salteados casos de la puerta salteados en Windows, cada uno con su motivo arriba"
 echo "— prod-guard: $pasaron ok, $fallos fallos —"
 [ "$fallos" -eq 0 ]
