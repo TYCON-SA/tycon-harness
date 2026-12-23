@@ -71,7 +71,10 @@ estado() { j "$(ESTADO)" "$1"; }
 LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 TYCON_DIR() { printf '%s' "$LAB_HOME/.tycon"; }
 # el nombre del lugar del arnés se lee de su definición, no se escribe (T36 de mirror-pipeline: coincide con el repo público)
-PLACE_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').PLACE_NAME")"
+# la ruta va como argumento y no dentro del texto: Git Bash traduce /c/… a C:/… sólo en los argumentos, y el Node de
+# Windows no abre una ruta de bash (el nombre salía vacío y los casos del enlace miraban ~/.claude/ entera)
+PLACE_NAME="$(node -p "require(process.argv[1]).PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
+[ -n "$PLACE_NAME" ] || { echo "🔴 no pude leer el nombre del lugar de tycon-home.js"; exit 1; }
 # por la API: sin las rutas públicas (sin TYCON_RELEASE_GIT, la salvaguarda de public-git.js): el camino por la API,
 # el de una máquina con permiso y el respaldo de una sin permiso cuando github.com no contesta
 por_api() { ( unset TYCON_RELEASE_GIT; "$@" ); }
@@ -643,7 +646,9 @@ if corre T17; then
     esac
   }
   for b in node python3 bash sh; do p="$(real_de $b)"; [ -n "$p" ] && ln -sf "$p" "$BASE/bin-sin-git/$b"; done
-  out="$(PATH="$BASE/bin-sin-git" harness_release doctor 2>&1)"; rc=$?
+  # en Windows el arnés pide PowerShell 7 (doctor lo da por requisito): va su carpeta, que no trae git
+  SIN_GIT="$BASE/bin-sin-git"; [ "$EN_WINDOWS" = 1 ] && SIN_GIT="$SIN_GIT:$(dirname "$(command -v pwsh)")"
+  out="$(PATH="$SIN_GIT" harness_release doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "sin git en el PATH, doctor sale 0" || mal "sin git: doctor salió $rc: $out"
   case "$out" in *"falta git"*) mal "pide git: $out" ;; *) ok "no pide git" ;; esac
   [ "$(( $(pedidos repos) + $(pedidos info/refs) ))" = 0 ] && ok "sin --fetch no sale a la red" || mal "doctor salió a la red sin --fetch"
@@ -681,11 +686,14 @@ if corre T18; then
     [ "$rc" = 2 ] && ok "paths.maintained rechaza «$(basename "$bad")» (${out})" || mal "paths.maintained aceptó «${bad}» (rc=${rc})"
   done
   # con el clon que la máquina mantiene declarado: los que miran el repo lo leen
-  printf '%s' "$LAB_TREE" | harness_release config set paths.maintained >/dev/null 2>&1
+  # la ruta entra por la entrada estándar, que Git Bash no traduce: en Windows va como la escribiría una persona ahí
+  # (C:/…), no con la forma de bash (/tmp/…), que el Node de Windows no encuentra
+  MANT="$LAB_TREE"; [ "$EN_WINDOWS" = 1 ] && MANT="$(cygpath -m "$LAB_TREE")"
+  printf '%s' "$MANT" | harness_release config set paths.maintained >/dev/null 2>&1
   : > "$LAB_GIT_WITNESS_LOG"
   corre_avisos "con paths.maintained:"
   [ -z "$(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" 2>/dev/null)" ] && ok "tampoco ahora git sobre ~/.tycon" || mal "git sobre ~/.tycon: $(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" | head -3)"
-  [ "$(node -e 'const h=require(process.argv[1]);process.stdout.write(String(h.maintainedDir(process.env.HOME, "x")))' "$RAIZ/scripts/setup/harness/tycon-home.js")" = "$LAB_TREE" ] && ok "maintainedDir devuelve el clon declarado" || mal "maintainedDir no devuelve paths.maintained"
+  [ "$(node -e 'const h=require(process.argv[1]);process.stdout.write(String(h.maintainedDir(process.env.HOME, "x")))' "$RAIZ/scripts/setup/harness/tycon-home.js")" = "$MANT" ] && ok "maintainedDir devuelve el clon declarado" || mal "maintainedDir no devuelve paths.maintained"
   # y con el clon de MANTENIMIENTO declarado (de ahí leen la noche los avisos: scripts/lib/night-data.js; su lectura
   # la prueba scripts/tests/night-notices.test.js): tampoco git sobre ~/.tycon, ni queja
   printf '%s' "$LAB_TREE" | harness_release config set paths.maintainers >/dev/null 2>&1
@@ -741,7 +749,12 @@ if corre T19; then
 fi
 
 # ───────────────────────────────────────────── T14 ────────────────────────────────────────────
-if corre T14; then
+# En Windows el cambio de versión es con enlaces: previous/ es un enlace a versions/<v> y no hay una carpeta previous/
+# vieja que apartar a trash/. La limpieza que le corresponde (versions/ libre se va, la tomada y la nombrada quedan) la
+# mide harness-release-links.test.sh (T11). Mac y Linux la siguen midiendo acá.
+if corre T14 && [ "$EN_WINDOWS" = 1 ]; then
+  echo "  ⏭    — T14 la previous/ vieja a trash/ NO MEDIDO en Windows: ahí previous/ es un enlace a versions/<v> y no una carpeta; la limpieza de versions/ la mide harness-release-links.test.sh (T11)"
+elif corre T14; then
   echo "T14 · la previous/ vieja se aparta en el cambio y se borra en el arranque siguiente; nombrada por el estado o un enchufe, no"
   harness_lab_create "$BASE/lab14" || no_medido
   harness_lab_release_server || no_medido
@@ -839,8 +852,9 @@ PY2
   [ "$n5" = "$((n4 + 1))" ] && ok "cambió la configuración de la máquina: el arranque corre el aplicador" || mal "cambió la configuración y el aplicador corrió $((n5 - n4)) vez/veces"
   win --force; n6="$(corridas)"
   [ "$n6" = "$((n5 + 1))" ] && ok "con --force corre el aplicador" || mal "con --force el aplicador corrió $((n6 - n5)) vez/veces"
-  # fuera de Windows el arranque corre el aplicador siempre, como antes
-  harness_release startup >/dev/null 2>&1; n7="$(corridas)"
+  # fuera de Windows el arranque corre el aplicador siempre, como antes (la plataforma se nombra: en un Windows de
+  # verdad, sin nombrarla, el arranque ES Windows)
+  TYCON_HARNESS_APPLIER_PLATFORM=linux harness_release startup >/dev/null 2>&1; n7="$(corridas)"
   [ "$n7" = "$((n6 + 1))" ] && ok "fuera de Windows el arranque corre el aplicador como siempre" || mal "fuera de Windows el aplicador corrió $((n7 - n6)) vez/veces"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
@@ -1221,6 +1235,7 @@ if corre PF; then
   [ "$rc" = 2 ] && case "$out" in *"elegí el perfil"*) true ;; *) false ;; esac && ok "…y con --yes sale 2 pidiéndolo, como dice el plan" || mal "--yes sin perfil (rc $rc): $out"
   # con terminal, el perfil contestado: el plan lo nombra como respuesta, queda escrito y el
   # doctor lo da por elegido en la máquina
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — el perfil contestado en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   out="$(TYCON_PROFILE= python3 - "$LAB_TREE" <<'PY'
 import os, pty, sys, time, select
 tree = sys.argv[1]
@@ -1249,6 +1264,7 @@ PY
   case "$out" in *"perfil: minimal (respuesta)"*) ok "con terminal y el perfil contestado, el plan dice «perfil: minimal (respuesta)»" ;; *) mal "el plan con el perfil contestado: $out" ;; esac
   [ "$(pf_saved)" = minimal ] && [ "$(pf_doctor)" = "minimal True False" ] && [ "$(estado "d['profile']['origin']")" = maquina ] \
     && ok "…queda escrito y el doctor lo da por elegido en la máquina" || mal "el perfil contestado: perfil=«$(pf_saved)» doctor=«$(pf_doctor)» estado=«$(estado "d.get('profile')")»"
+  fi
   # el perfil del equipo fija minimal: el plan (con terminal) nombra minimal, no el full del árbol que corre
   harness_lab_team_repo
   printf '{ "install": { "profile": "minimal" } }\n' > "$LAB_AUTHOR_TEAM/team-profile.json"
@@ -1257,6 +1273,7 @@ PY
   pf_fresh
   out="$(TYCON_PROFILE= harness install --version latest --team "$LAB_TEAM" --dry-run 2>&1)"; rc=$?
   [ "$rc" = 0 ] && case "$out" in *"perfil: el que fije el perfil del equipo"*) true ;; *) false ;; esac && ok "--dry-run con --team: dice que el perfil lo fija el equipo (si no, se pregunta)" || mal "--dry-run con --team (rc $rc): $out"
+  if [ "$EN_WINDOWS" = 1 ]; then echo "  ⏭    — el plan con el perfil del equipo en la terminal NO MEDIDO en Windows: Windows no tiene la terminal simulada de Python (pty y termios no existen)"; else
   out="$(TYCON_PROFILE= python3 - "$LAB_TREE" "$LAB_TEAM" <<'PY'
 import os, pty, sys, time, select
 tree, team = sys.argv[1], sys.argv[2]
@@ -1286,6 +1303,7 @@ print(out.decode('utf-8', 'replace'))
 PY
 )"
   case "$out" in *"perfil: minimal (perfil)"*) ok "el plan con el perfil del equipo dice «perfil: minimal (perfil)»" ;; *) mal "el plan con el perfil del equipo no dice minimal: $out" ;; esac
+  fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
