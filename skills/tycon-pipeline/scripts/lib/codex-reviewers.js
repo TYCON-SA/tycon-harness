@@ -195,15 +195,22 @@ function commandOf(pid) {
  * Corta lo que una corrida anterior dejó vivo, sólo si el proceso sigue siendo ese revisor (`exec -p <revisor>` en su
  * línea de comando): un pid que el sistema ya reusó para otra cosa no se toca. Devuelve los cortados y los que no se
  * pudieron mirar.
+ * Límite conocido de Windows: el revisor anotado muere con el lanzador (Node lo mete en un grupo que Windows mata con
+ * él), pero lo que el revisor lanzó puede seguir corriendo, y leer la lista de procesos ahí es lento. Por eso, en Windows,
+ * un revisor anotado que ya murió no se corta ni se busca: va a «sin mirar» y se avisa que pudo quedar algo corriendo.
  */
-function killLeftovers(pidsFile) {
+function killLeftovers(pidsFile, { platform = process.platform } = {}) {
   const cut = [];
   const unchecked = [];
   let prev = null;
   try { prev = JSON.parse(fs.readFileSync(pidsFile, 'utf8')); } catch { return { cut, unchecked }; }
   for (const [advisor, info] of Object.entries((prev && prev.procs) || {})) {
     const pid = info && info.pid;
-    if (!Number.isInteger(pid) || !alive(pid)) continue;
+    if (!Number.isInteger(pid)) continue;
+    if (!alive(pid)) {
+      if (platform === 'win32') unchecked.push(advisor);
+      continue;
+    }
     const cmd = commandOf(pid);
     if (cmd === null) { unchecked.push(advisor); continue; }
     if (!cmd.includes('exec') || !cmd.includes(` ${advisor} `)) continue;
@@ -296,7 +303,7 @@ async function run(o) {
   const pidsFile = path.join(runDir, PIDS_FILE);
   const { cut, unchecked } = killLeftovers(pidsFile);
   if (cut.length) say(`reviewers-run: corté lo que quedó vivo de la corrida anterior: ${cut.join(', ')}.`);
-  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (sin \`ps\`): no los corté; si quedaron, cortalos a mano.`);
+  if (unchecked.length) say(`reviewers-run: no pude mirar si siguen vivos los procesos anteriores de ${unchecked.join(', ')} (sin \`ps\`, o en Windows, donde lo que lanzó un revisor puede seguir corriendo): no los corté; si quedaron, cortalos a mano.`);
 
   const helpers = benchHelpers();
   if (helpers.missing) say(`reviewers-run: sin el examen de revisores al lado (${helpers.missing}): pedido sin preámbulo de MCP y sandbox de sólo lectura.`);
@@ -338,8 +345,13 @@ async function run(o) {
     try { fs.writeFileSync(pidsFile, JSON.stringify({ iter: start.iter ?? null, procs }, null, 2)); } catch { /* el relanzado sólo pierde el corte */ }
   };
   const children = new Set();
-  // los revisores corren en su propio grupo: un Ctrl-C de la terminal no les llega solo, se cortan acá
-  const onSignal = (sig) => { for (const c of children) killTree(c.pid); process.exit(sig === 'SIGINT' ? 130 : 143); };
+  // los revisores corren en su propio grupo: un Ctrl-C de la terminal no les llega solo, se cortan acá. Cortados todos,
+  // el archivo de pids se borra: si no, el relanzado avisaría en Windows por revisores que ya no corren
+  const onSignal = (sig) => {
+    for (const c of children) killTree(c.pid);
+    try { fs.rmSync(pidsFile, { force: true }); } catch { /* el relanzado sólo avisa de más */ }
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  };
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
 

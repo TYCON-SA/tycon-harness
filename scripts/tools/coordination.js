@@ -3194,7 +3194,7 @@ function typedMessages(file, from = 0) {
       text = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, start));
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  const { TIPEADO, respuestaEncolada } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
+  const { TIPEADO, respuestaEncolada, turnoDeLaPersona } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
   const out = [];
   for (const l of text.split('\n')) {
     let r;
@@ -3205,7 +3205,7 @@ function typedMessages(file, from = 0) {
     const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '';
     if (!said.trim()) continue;
     // los mismos criterios de quién escribió que mensajeEnLaTranscripcion, sin su sello: una respuesta no lo tiene
-    const typed = r.isMeta !== true && Boolean(r.origin) && r.origin.kind === 'human' && typedBy(TIPEADO, r.entrypoint, r.promptSource);
+    const typed = r.isMeta !== true && Boolean(r.origin) && r.origin.kind === 'human' && turnoDeLaPersona(r) && typedBy(TIPEADO, r.entrypoint, r.promptSource);
     out.push({ sha: sha256(said.trim()), typed, said: said.trim() });
   }
   return out;

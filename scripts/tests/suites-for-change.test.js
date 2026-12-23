@@ -427,6 +427,41 @@ test('T12 SuiteDeps_RunsOnlyWhatTheChangeTouches — lo que carga, lo que nombra
   assert.strictEqual(depsPlan(dir, ['scripts/lib/util.js'], { deps: false }).run.length, 5, 'sin --deps, como siempre: corren todas');
 });
 
+// La suite que revisa todos los lanzamientos (la ventana oculta) no nombra los archivos que revisa: con --deps se salteaba
+// aunque el cambio agregara un lanzamiento, y el rojo salía recién en la cola de merge (#3225). La regla es la del camino
+// corto (T-1293), una sola para los dos, y sólo suma suites.
+// 🔴 mutación: sacar la regla de `depsSkip` → con un archivo que carga child_process, h.test.js queda en SKIP.
+test('T-2077 SuiteDeps_TouchedFileLaunches_RunsTheLaunchesSuite — lo tocado que carga child_process corre la suite que lo declara', { skip: NO_RULE }, () => {
+  const dir = depsRepo();
+  const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  put('scripts/tests/h.test.js', '// lane-covers-launches: recorre todo el árbol\nconst x = 1;\n');
+  put('scripts/lib/lanza.js', "const { spawnSync } = require('child_process');\n");
+  const suitesFile = path.join(dir, 'scripts', 'tests', 'suites.json');
+  const suites = JSON.parse(fs.readFileSync(suitesFile, 'utf8'));
+  suites.diarias.push({ raiz: 'arnes', ruta: 'tests/h.test.js', requiere: [] });
+  fs.writeFileSync(suitesFile, JSON.stringify(suites));
+  const lanza = depsPlan(dir, ['scripts/lib/lanza.js']);
+  assert.ok(lanza.run.includes('h.test.js'), `un archivo que lanza procesos no eligió la suite de los lanzamientos\n${lanza.err}`);
+  const quieto = depsPlan(dir, ['scripts/lib/util.js']);
+  assert.ok(!quieto.run.includes('h.test.js') && quieto.skip.some((s) => s.startsWith('SKIP\th.test.js\t')), 'sin lanzamientos, la suite se saltea como cualquiera');
+  assert.ok(quieto.run.includes('a.test.js'), 'la regla sacó una suite que corría');
+  // la regla compartida: sólo código, un archivo borrado no lanza nada, y la respuesta se guarda por cambio
+  const { coversTouchedLaunches } = require(SCRIPT);
+  const textos = { 'scripts/lib/lanza.js': "require('child_process')", 'guides/x.md': 'child_process' };
+  const leer = (f) => { if (!(f in textos)) throw new Error('no está'); return textos[f]; };
+  const marca = '// lane-covers-launches';
+  assert.strictEqual(coversTouchedLaunches(marca, ['scripts/lib/lanza.js'], leer), true);
+  assert.strictEqual(coversTouchedLaunches('// otra suite', ['scripts/lib/lanza.js'], leer), false);
+  assert.strictEqual(coversTouchedLaunches(marca, ['guides/x.md'], leer), false, 'un .md que nombra child_process no lanza nada');
+  assert.strictEqual(coversTouchedLaunches(marca, ['scripts/lib/borrado.js'], leer), false);
+  const memo = {};
+  let lecturas = 0;
+  const contar = (f) => { lecturas++; return leer(f); };
+  coversTouchedLaunches(marca, ['scripts/lib/lanza.js'], contar, memo);
+  coversTouchedLaunches(marca, ['scripts/lib/lanza.js'], contar, memo);
+  assert.strictEqual(lecturas, 1, 'releyó lo tocado en cada suite');
+});
+
 // Un pedazo suelto de un `path.join` (`'ci'` en `path.join(__dirname, '..', 'ci', 'x.sh')`) o un valor de una palabra
 // (`'ci'` como nombre de modo) no nombra una carpeta: sólo la encuentra el intento con `scripts/` o `skills/` delante.
 // Contarlo hacía depender a la suite de toda esa carpeta: cualquier cambio en scripts/ci/ corría las del instalador.

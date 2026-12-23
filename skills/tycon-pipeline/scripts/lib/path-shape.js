@@ -87,6 +87,16 @@ function slashPath(p, platform = process.platform) {
   return String(nativePath(p, platform) || '').split('\\').join('/');
 }
 
+/**
+ * Una carpeta de Windows con unidad (`C:\…`) escrita con `/` (`C:/…`), para ponerla adentro de un comando que se vuelve a
+ * leer como bash: sin comillas, bash toma cada `\` como escape y la ruta queda otra. Con `/` la leen igual bash, node y
+ * los frenos. Cualquier otra (una de Mac o Linux, que empieza con `/`, o una relativa) queda como está, en cualquier
+ * plataforma: no cambia la forma, sólo las barras de una que ya tiene su unidad.
+ */
+function driveSlashPath(p) {
+  return typeof p === 'string' && /^[A-Za-z]:\\/.test(p) ? p.split('\\').join('/') : p;
+}
+
 // Las claves que guardan rutas en lo que el arnés escribe en disco: el marcador de una ejecución, la declaración del
 // camino corto, las aperturas y cierres de `gates.log`, el registro de empujes y el de retrospectivas (`principal`).
 const PATH_KEYS = new Set(['repoPath', 'storyPath', 'runDir', 'repo', 'cwd', 'allowedFiles', 'files', 'rutas', 'filesTouched', 'principal']);
@@ -196,4 +206,17 @@ function guionEnDisco(valor, base, real) {
   return null;
 }
 
-module.exports = { nativePath, nativeEvent, slashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };
+/**
+ * Las lecturas de una ruta escrita en un comando, sin las comillas pegadas a la palabra (`wt-"a"` es `wt-a`). Fuera de
+ * Windows, una: la de bash, donde `\` escapa (`wt\-a` es `wt-a`). En Windows `\` separa para PowerShell y escapa para
+ * el bash de Git: las dos, primero la que separa. Quien frena por una ruta mira todas. En la segunda, `\$` y `` \` ``
+ * quedan escritos: son un nombre, no una variable.
+ */
+function lecturasDeLaRuta(raw, platform = process.platform) {
+  const sinComillas = String(raw).replace(/["']/g, '');
+  if (platform !== 'win32') return [sinComillas.replace(/\\(.)/g, '$1')];
+  const deBash = sinComillas.replace(/\\([^$`])/g, '$1');
+  return deBash === sinComillas ? [sinComillas] : [sinComillas, deBash];
+}
+
+module.exports = { nativePath, nativeEvent, slashPath, driveSlashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola, lecturasDeLaRuta };

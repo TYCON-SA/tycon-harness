@@ -66,6 +66,7 @@ function todas(ctx, ruta, de = (v) => v) {
  * es la más nueva: quedan todos.
  * Con `sinLasDeMano` tampoco quedan los de una corrida lanzada a mano (`workflow_dispatch`), en rojo, en verde o en curso:
  * GitHub no la cuenta en el estado del pedido. Ahí las corridas se leen siempre; si no se pueden leer, también quedan todos.
+ * Los de la parcial de Windows (`esParcialDeWindows`, por la ruta del flujo) no quedan nunca, cuando las corridas se leen.
  */
 function sinRunsViejos(ctx, repo, todos, { sinLasDeMano = false } = {}) {
   const conPunta = todos.find((c) => c && c.head_sha);
@@ -73,13 +74,14 @@ function sinRunsViejos(ctx, repo, todos, { sinLasDeMano = false } = {}) {
   if (!conPunta || !(sinLasDeMano || hayRojo(todos))) return todos;
   const leidas = todas(ctx, `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(conPunta.head_sha)}`, (v) => v && v.workflow_runs);
   if (leidas.problem) return todos;
-  const deMano = (w) => Boolean(sinLasDeMano && w && w.event === 'workflow_dispatch');
+  // la parcial de Windows no cuenta nunca, lanzada a mano o no (`esParcialDeWindows`)
+  const deMano = (w) => Boolean(w && ((sinLasDeMano && w.event === 'workflow_dispatch') || esParcialDeWindows(w.path, w.event)));
   const gruposDeMano = new Set(leidas.value.filter((w) => deMano(w) && w.check_suite_id).map((w) => w.check_suite_id));
   const runs = todos.filter((c) => !(c && c.check_suite && gruposDeMano.has(c.check_suite.id)));
   if (!hayRojo(runs)) return runs;
   const l = { value: leidas.value.filter((w) => !deMano(w)) };
   const nodo = (c, w) => ({ __typename: 'CheckRun', name: c.name, status: c.status, conclusion: c.conclusion, startedAt: c.started_at, run: c, checkSuite: {
-    app: c.app, ...(w ? { status: w.status, conclusion: w.conclusion, workflowRun: { databaseId: w.id, event: w.event, createdAt: w.created_at, startedAt: w.run_started_at, workflow: { name: w.path } } } : {}) } });
+    app: c.app, ...(w ? { status: w.status, conclusion: w.conclusion, workflowRun: { databaseId: w.id, event: w.event, createdAt: w.created_at, startedAt: w.run_started_at, workflow: { name: w.path, resourcePath: w.path } } } : {}) } });
   const grupo = (c) => (c && c.check_suite ? c.check_suite.id : null);
   const conControles = new Set(runs.map(grupo));
   const nodes = [
@@ -267,7 +269,7 @@ const MAX_CONSULTAS = 60;
 const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$first:Int!){repository(owner:$owner,name:$name){'
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
-  + 'nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt checkSuite{status conclusion app{slug} workflowRun{databaseId event createdAt workflow{name}}}}}}}}}} '
+  + 'nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt checkSuite{status conclusion app{slug} workflowRun{databaseId event createdAt workflow{name resourcePath}}}}}}}}}} '
   + 'mergeStateStatus headRefName headRefOid isCrossRepository createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
@@ -310,6 +312,34 @@ function puntaAlCaer(ev) {
 const DE_PEDIDO = new Set(['pull_request', 'pull_request_target']);
 const terminado = (x) => String(x.status || '').toUpperCase() === 'COMPLETED';
 const esRojo = (x) => terminado(x) && MALOS.has(String(x.conclusion || '').toLowerCase());
+
+// LA CORRIDA PARCIAL DE WINDOWS no es una comprobación del pedido (T-2101). windows-nightly.yml corre de noche sobre main
+// o a mano sobre una rama («parcial, no cuenta como noche»), nunca por un pedido: su rojo puede ser de pruebas de otro
+// pedido. Se la reconoce por el archivo del flujo que la corre, no por el nombre del trabajo. La usan todas las lecturas
+// de las comprobaciones de un pedido: el estado de la CI de la lista (`estadoDeLaCi`, el que leen el cuidador y el aviso
+// de los listos), los controles de una punta (`sinRunsViejos`, el de pr-wait --ci) y el porqué de un rojo (pr-fixes.js).
+const FLUJO_PARCIAL_DE_WINDOWS = 'windows-nightly.yml';
+// los eventos de un pedido: una corrida por uno de éstos es la CI del pedido, se llame como se llame su flujo
+const EVENTOS_DEL_PEDIDO = new Set([...DE_PEDIDO, 'merge_group']);
+/**
+ * Si una corrida es la parcial de Windows: su flujo es windows-nightly.yml, por la ruta de REST
+ * (`.github/workflows/<archivo>`) o la de GraphQL (`/<dueño>/<repo>/actions/workflows/<archivo>`), y no la lanzó un
+ * pedido. Sin ruta o sin evento no lo es: el control cuenta como cualquier otro.
+ */
+function esParcialDeWindows(ruta, evento) {
+  return typeof ruta === 'string' && ruta.split('/').pop() === FLUJO_PARCIAL_DE_WINDOWS
+    && typeof evento === 'string' && evento !== '' && !EVENTOS_DEL_PEDIDO.has(evento);
+}
+/** Si un control de la consulta es de la parcial de Windows; sin la ruta o el evento de su corrida, no. */
+const deLaParcial = (n) => {
+  const v = n && n.checkSuite && n.checkSuite.workflowRun;
+  return Boolean(v && v.workflow && esParcialDeWindows(v.workflow.resourcePath, v.event));
+};
+/** Los controles sin los de la parcial de Windows; la misma lista (el mismo objeto) si no hay ninguno. */
+function sinLaParcial(nodes) {
+  const quedan = nodes.filter((n) => !deLaParcial(n));
+  return quedan.length === nodes.length ? nodes : quedan;
+}
 /** Los nodos que valen; la misma lista (el mismo objeto) si no hay ninguno viejo. */
 function sinVueltasViejas(nodes) {
   const suite = (n) => (n && n.checkSuite) || {};
@@ -343,22 +373,37 @@ function sinVueltasViejas(nodes) {
   }
   return vivos;
 }
-/** El estado de la CI de la punta: el de GitHub, salvo un rojo que sólo viene de vueltas viejas (`sinVueltasViejas`). */
+/**
+ * El estado de la CI de la punta: el de GitHub, salvo un rojo que sólo viene de vueltas viejas (`sinVueltasViejas`), y sin
+ * la parcial de Windows (`sinLaParcial`): con ella, el estado se recalcula con los demás, y también con la vuelta de cada
+ * uno: una que no terminó (todavía crea sus trabajos) es PENDING, y una que terminó mal sin un trabajo en rojo, FAILURE.
+ * Sólo la parcial es PENDING: la CI del pedido no apareció todavía, y eso no es verde. Lo que GitHub espera y todavía no
+ * apareció (EXPECTED) no se vuelve verde.
+ */
 function estadoDeLaCi(rollup) {
   if (!rollup) return null;
   const estado = String(rollup.state || '');
   const c = rollup.contexts;
   // sólo se recalcula con todos los controles leídos y todos de la forma conocida; si no, manda lo que dice GitHub
-  if (!['FAILURE', 'ERROR'].includes(estado.toUpperCase()) || !c || !Array.isArray(c.nodes) || Number(c.totalCount) > c.nodes.length) return estado;
+  if (!c || !Array.isArray(c.nodes) || Number(c.totalCount) > c.nodes.length) return estado;
   if (!c.nodes.length || c.nodes.some((n) => !n || n.__typename !== 'CheckRun')) return estado;
-  const vivos = sinVueltasViejas(c.nodes);
-  if (vivos === c.nodes || vivos.some(esRojo)) return estado;
-  return vivos.every(terminado) ? 'SUCCESS' : 'PENDING';
+  const rojoDeGithub = ['FAILURE', 'ERROR'].includes(estado.toUpperCase());
+  const delPedido = sinLaParcial(c.nodes);
+  const conParcial = delPedido !== c.nodes;
+  if (!conParcial && !rojoDeGithub) return estado;
+  if (!delPedido.length) return estado.toUpperCase() === 'EXPECTED' ? estado : 'PENDING';
+  const vivos = sinVueltasViejas(delPedido);
+  if (!conParcial && (vivos === c.nodes || vivos.some(esRojo))) return estado;
+  // sin la parcial, la vuelta de cada control cuenta también: `sinVueltasViejas` la suma sólo si sacó una vieja
+  const vueltas = conParcial ? vivos.map((n) => n.checkSuite).filter((s) => s && s.status) : [];
+  if (vivos.some(esRojo) || vueltas.some(esRojo)) return rojoDeGithub ? estado : 'FAILURE';
+  if (!vivos.every(terminado) || !vueltas.every(terminado)) return 'PENDING';
+  return estado.toUpperCase() === 'EXPECTED' ? estado : 'SUCCESS';
 }
-/** Los controles de la punta sin los de vueltas viejas, para el análisis; cortados (sin leer todos), tal cual. */
+/** Los controles de la punta sin los de vueltas viejas ni la parcial de Windows, para el análisis; cortados, tal cual. */
 function controlesVigentes(contexts) {
   if (!contexts || !Array.isArray(contexts.nodes) || Number(contexts.totalCount) > contexts.nodes.length) return contexts || null;
-  const vivos = sinVueltasViejas(contexts.nodes);
+  const vivos = sinVueltasViejas(sinLaParcial(contexts.nodes));
   return { ...contexts, totalCount: vivos.length, nodes: vivos };
 }
 
@@ -784,4 +829,4 @@ function comentarioDeLaEjecucion(args, ctx) {
 
 module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados, 'change-request.status-comment': comentarioDeLaEjecucion };
 // los ayudantes que reusa la lectura de la CI y de la cola (y la limpieza, para las pruebas), fuera del mapa de operaciones
-for (const [k, v] of Object.entries({ todas, controles, repoDe, MALOS, sinSalteos, deGraphql, conAnalisis, analisisDelRepo, topeDe, motivoDelRegistro })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });
+for (const [k, v] of Object.entries({ todas, controles, repoDe, MALOS, sinSalteos, deGraphql, conAnalisis, analisisDelRepo, topeDe, motivoDelRegistro, esParcialDeWindows }))Object.defineProperty(module.exports, k, { value: v, enumerable: false });

@@ -95,7 +95,8 @@ const RE_CONTROL_GRAVE = Object.freeze([
   /(^|\/)(run-mode|dispatch)\.js$/,
   /(^|\/)sensitive-paths\.json$/,
   /^scripts\/ci\/(run-base-controls[^/]*|controls-from-base\.json)$/,
-  /(^|\/)(team-profile|perfil-equipo)\.json$/,
+  // y la lista de los repos del arnés, que dice dónde la coordinadora puede pasar el tope del camino corto (T-1946)
+  /(^|\/)(team-profile|perfil-equipo|team-repos)\.json$/,
   // el freno de mano y lo que decide qué saltea la cola o la CI: cobran las firmas que da sólo el dueño
   /(^|\/)safety-guard[^/]*$/,
   /(^|\/)ci-bypass\.js$/,

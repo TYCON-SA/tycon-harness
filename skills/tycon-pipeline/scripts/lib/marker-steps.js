@@ -19,7 +19,7 @@ const {
   citaDe, conPersona, hechaSinPersona, modoDeLaFirma, quienDeLaMaqueta, reemplazada, soloLaPersona, aprobadaPorPersona, noPisaLaPersona,
 } = require('./marker-shared.js');
 const frenarEstadoSiEsperaMain = (...a) => require('./marker-lifecycle.js').frenarEstadoSiEsperaMain(...a);
-const { nativeRecord } = require('./path-resolver.js');
+const { nativeRecord, slashPath } = require('./path-resolver.js');
 
 function cmdSnapshotIter(nRaw, flags) {
   const fecharAlUltimo = Array.isArray(flags) && flags.includes('--date-at-last-reviewer');
@@ -772,8 +772,9 @@ function frenarDoneSinMatriz(storyPath) {
     return;
   }
   const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
+  // la ruta de la historia se compara con `/`: un renglón escrito en Windows antes de que se guardara así la trae con `\`
   const misma = (l) => (donde.storyRel && donde.repoCommon && l.storyRel && l.repoCommon
-    ? l.storyRel === donde.storyRel && real(l.repoCommon) === real(donde.repoCommon)
+    ? slashPath(l.storyRel) === slashPath(donde.storyRel) && real(l.repoCommon) === real(donde.repoCommon)
     : Boolean(l.storyPath) && real(l.storyPath) === real(storyPath));
   let lineas = [];
   try { lineas = fs.readFileSync(path.join(STATE_DIR, 'gates.log'), 'utf8').split('\n'); } catch (_e) { lineas = []; }

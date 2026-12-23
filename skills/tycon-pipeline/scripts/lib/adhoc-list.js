@@ -233,14 +233,18 @@ function deUnHermano(s, cwd, hermanos) {
   return { raiz: h.raiz, nombre: h.nombre, resto: p.resto };
 }
 
-/** La entrada de la lista como se escribe: `<Nombre>/<ruta>` para un hermano de `hermanos`, o relativa a `cwd`. */
+/**
+ * La entrada de la lista como se escribe: `<Nombre>/<ruta>` para un hermano de `hermanos`, o relativa a `cwd`. Siempre con
+ * `/`, también en Windows: así la pide una sesión, la lee quien firma y la nombra git.
+ */
 function relDeLaLista(abs, cwd, hermanos = new Map()) {
   for (const [raiz, nombre] of hermanos) {
     const rel = R.relativeInside(raiz, abs);
     if (rel) return `${nombre}/${rel}`;
   }
   // contra la carpeta real: la lista guarda rutas reales, y una carpeta pedida por un enlace daría `../…`
-  return path.relative(sinEnlaces(cwd), abs) || abs;
+  // sólo la barra del sistema: en Mac y Linux una `\` es parte del nombre
+  return path.relative(sinEnlaces(cwd), abs).split(path.sep).join('/') || abs;
 }
 
 /**
@@ -478,11 +482,14 @@ function contar(lista, { esCod = esCodigo } = {}) {
   return { codigo: lista.filter((f) => esCod(f)).length, total: lista.length };
 }
 
-/** Por qué una lista no entra en el cupo `cupo` (código hasta el cupo; el resto hasta el doble), o null. */
+/**
+ * Por qué una lista no entra en el cupo `cupo`, o null. Cuentan sólo los archivos de implementación: las pruebas, los
+ * datos y las guías no, igual que al firmar (signatures.js `firmaDelPedidoAdhoc`) y al guardar (story-gate.js). Una sola
+ * cuenta en los tres: lo que se firmó no se niega al usarlo (T-1946).
+ */
 function problemaDeTopes(lista, cupo, opciones) {
-  const { codigo, total } = contar(lista, opciones);
+  const { codigo } = contar(lista, opciones);
   if (codigo > cupo) return `la lista nombra ${codigo} archivos de código y el cupo es ${cupo}: pedí un cupo mayor o achicá la lista`;
-  if (total > cupo * 2) return `la lista tiene ${total} entradas y el tope es el doble del cupo (${cupo * 2})`;
   return null;
 }
 
@@ -558,7 +565,7 @@ const NEGATIVAS_DELEGADAS = Object.freeze({
   'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
   'otro-carril': { conLaSuspension: 'coordinadora', porque: 'ya hay otro camino corto delegado en el mismo repo' },
   'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
-  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (T-1335)' },
+  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
   'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
   'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
 });
@@ -824,9 +831,9 @@ function clasificarCarril({ lista, datos, cwd = null, riesgo = riesgoDeLaLista, 
   // el criterio del repo del arnés, sin el aviso del portón cuando el arnés no está instalado: en duda, no es del arnés
   const esDelArnes = delArnes || esDelRepoDelArnes;
   const decide = archivos.find((f) => esDelArnes(f) && decideElCarril(f));
-  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${path.relative(cwd || process.cwd(), decide) || decide} decide qué abre el camino corto o quién firma` };
+  if (decide) return { nivel: 'alto', regla: 'decide-el-carril', archivo: decide, motivo: `${relDeLaLista(decide, cwd || process.cwd())} decide qué abre el camino corto o quién firma` };
   const deProducto = archivos.find((f) => !esBajo(f) && !esDelArnes(f));
-  if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${path.relative(cwd || process.cwd(), deProducto) || deProducto} es de un producto y no es una prueba ni documentación` };
+  if (deProducto) return { nivel: 'comun', archivo: deProducto, motivo: `${relDeLaLista(deProducto, cwd || process.cwd())} es de un producto y no es una prueba ni documentación` };
   return { nivel: 'bajo', motivo: 'sólo pruebas, documentación o guiones del arnés, sin riesgo alto ni cambio de datos' };
 }
 
@@ -842,7 +849,7 @@ function negativaDeFabrica({ via, clasificacion, deFabrica }) {
 /** El renglón del riesgo alto para el resumen de la firma y los rechazos: la regla y el archivo. */
 function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
   if (!riesgo) return '';
-  const rel = path.relative(cwd, riesgo.archivo || '') || riesgo.archivo;
+  const rel = riesgo.archivo ? relDeLaLista(riesgo.archivo, cwd) : riesgo.archivo;
   return `riesgo alto (regla: ${riesgo.regla}, ${rel}${riesgo.deLaRama ? ', que la rama ya cambió' : ''})`;
 }
 

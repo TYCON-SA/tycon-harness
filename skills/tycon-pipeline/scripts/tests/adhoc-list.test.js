@@ -6,6 +6,7 @@
  *   T27 la lista se guarda normalizada y la firma la muestra
  *   T28 una lista inválida se niega antes de pedir la firma; más código que el tope es pasar el tope
  *   T28d pasar el tope por delegación se niega antes de firmar: el renglón de la lista no se cierra (T-1347)
+ *   T28f al cupo cuentan sólo los archivos de implementación, al firmar y al repetir el pedido (T-1946)
  *   T29 el motivo con un salto de línea se niega antes de pedir nada
  *   T30 un motivo con varios temas no lo abre la coordinadora ni una pestaña sin permisos
  *   T31 un motivo vago, tampoco
@@ -43,6 +44,10 @@ const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+// los frenos nombran la ruta entera, en Windows con `\`: se busca en cualquiera de sus formas. En un comando va como la
+// lee bash
+const { hasPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
+const { sh } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commitear = (dir, msg = 'x') => git(dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', msg);
@@ -144,7 +149,6 @@ test('T28 Lista_Invalida_SeNiega — @story-8.174 @ac-25 @ac-26 @ac-27', () => {
     [undefined, /lista/], [[], /lista/], [['src/*.js'], /comod/], [['src'], /carpeta/], [['src/'], /carpeta/],
     [['../otro/x.js'], /\.\./], [[path.join(dir, 'src/a.js')], /absoluta/],
     [['src/a.js', 'src/b.js', 'src/c.js'], /c[oó]digo/, 2],
-    [['a.md', 'b.md', 'c.md', 'd.md', 'e.md'], /entradas|doble/, 2],
   ];
   for (const [allowedFiles, re, maxFiles] of malas) {
     for (const quien of [{ ventana: true }, { delegadaPor: 'coord' }]) {
@@ -185,7 +189,7 @@ test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el contr
   const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
   const r = marker(h, 's28d', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, delegadaPor: 'coord' });
   assert.notEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /pasar el tope lo aprueba s[oó]lo el click/);
+  assert.match(r.stderr, /pasar el tope lo aprueba el click de la persona/);
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
   const gates = path.join(estado(h), 'gates.log');
   const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
@@ -196,6 +200,83 @@ test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el contr
   assert.notEqual(av.status, 0, av.stderr);
   const g2 = path.join(estado(h2), 'gates.log');
   assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
+});
+
+// la copia del arnés con las dos mitades de T-1946: el perfil nombra pasar el tope, y team-repos.json, los repos del arnés
+let copiaConLasDosMitades = null;
+function markerConLasDosMitades() {
+  if (!copiaConLasDosMitades) {
+    copiaConLasDosMitades = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js')).harnessCopy();
+    fs.writeFileSync(path.join(copiaConLasDosMitades, 'team-profile.json'), JSON.stringify({ approvals: { delegated_signing: ['adhoc-lane', 'adhoc-lane:sobre-cupo'] } }, null, 2));
+    const ref = (r) => ({ platform: 'github', org: 'acme', repo: r });
+    fs.writeFileSync(path.join(copiaConLasDosMitades, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+      operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }, null, 2));
+  }
+  return path.join(copiaConLasDosMitades, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+}
+
+test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1946, decisión 35 del dueño', () => {
+  const raiz = tmp('t28e-');
+  const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
+  // el origin, con la dirección de la organización; sin red: el fetch de la base falla enseguida y queda sin traer
+  const conOrigen = (nombre) => { const dir = repo(raiz, nombre); git(dir, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`); return dir; };
+  const correr = (h, sid, dir, allowedFiles = nueve) => {
+    const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: emptyReposRoot(), GIT_ALLOW_PROTOCOL: 'file' };
+    delete env.NODE_OPTIONS;
+    return spawnSync(process.execPath, [markerConLasDosMitades(), 'adhoc', 'set', pedido({ allowedFiles })], { cwd: dir, encoding: 'utf8', env: conVentana(env, { delegadaPor: 'coord' }) });
+  };
+  // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y llega al aviso a la
+  // persona, lo último que mira antes de abrir (en la prueba no tiene canal: ahí frena)
+  const arnes = conOrigen('tycon-harness');
+  const h = tmp('home-');
+  const r = correr(h, 's28e', arnes);
+  assert.match(r.stderr, /sin aviso a la persona/, r.stderr);
+  assert.doesNotMatch(r.stderr, /pasar el tope|repos del arn[eé]s/);
+  // en un producto, con el mismo perfil, la coordinadora lo intenta y se le niega por el tope, antes del aviso
+  const producto = conOrigen('producto');
+  const h2 = tmp('home-');
+  const p = correr(h2, 's28p', producto);
+  assert.notEqual(p.status, 0, p.stderr);
+  assert.match(p.stderr, /repos del arn[eé]s/);
+  assert.doesNotMatch(p.stderr, /sin aviso a la persona/, 'se niega antes del aviso');
+  assert.ok(!fs.existsSync(path.join(estado(h2), 'adhoc', 's28p.json')));
+  // con un archivo de riesgo alto en la lista, aun en el repo del arnés, lo abre una persona: no llega al aviso
+  for (const sensible of ['team-repos.json', 'team-profile.json']) {
+    const h3 = tmp('home-');
+    const s = correr(h3, 's28s', arnes, [...nueve, sensible]);
+    assert.notEqual(s.status, 0, `${sensible}: ${s.stderr}`);
+    assert.doesNotMatch(s.stderr, /sin aviso a la persona/, sensible);
+    assert.ok(!fs.existsSync(path.join(estado(h3), 'adhoc', 's28s.json')), sensible);
+  }
+});
+
+test('T28f Cupo_LaMismaCuentaAlFirmarYAlUsar_SinPruebasNiGuias — T-1946 (caso T-1959: «1 de 13, cupo 5» y después «tope de 10»)', () => {
+  // la regla escrita: al cupo cuentan sólo los archivos de implementación; las pruebas, los datos y las guías no
+  const doce = Array.from({ length: 12 }, (_, i) => `/r/tests/caso${i}.test.js`);
+  assert.equal(lista().problemaDeTopes(['/r/src/a.js', ...doce], 5, { esCod: (f) => f.includes('/src/') }), null);
+  assert.match(String(lista().problemaDeTopes(['/r/src/a.js', '/r/src/b.js', ...doce], 1, { esCod: (f) => f.includes('/src/') })), /c[oó]digo/);
+  // la firma que pide la lista (la que leen el freno, la lista de firmas y el guion) cuenta igual: 13 entradas con 1 de
+  // código no pasan el tope de 8; con 9 de código, sí
+  const F = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
+  const treceRel = ['src/a.js', ...Array.from({ length: 12 }, (_, i) => `src/a${i}.test.js`)];
+  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: treceRel })], 8), 'adhoc-lane');
+  assert.equal(F.firmaDelPedidoAdhoc([pedido({ allowedFiles: [...treceRel, ...Array.from({ length: 8 }, (_, i) => `src/b${i}.js`)] })], 8), F.SOBRE_CUPO);
+  // de punta a punta: una lista de 13 con 1 de código y cupo 5 abre, y repetir el mismo pedido no lo niega por las entradas
+  const raiz = tmp('t28f-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  const trece = ['src/a.js', ...Array.from({ length: 12 }, (_, i) => `src/a${i}.test.js`)];
+  const primero = marker(h, 's28f', ['adhoc', 'set', pedido({ allowedFiles: trece, maxFiles: 5 })], { cwd: dir, ventana: true });
+  assert.equal(primero.status, 0, primero.stderr);
+  assert.equal(leerCarril(h, 's28f').maxFiles, 5);
+  const otra = marker(h, 's28f', ['adhoc', 'set', pedido({ allowedFiles: trece, maxFiles: 5 })], { cwd: dir, ventana: true });
+  assert.doesNotMatch(otra.stderr, /entradas|doble del cupo/);
+  assert.equal(otra.status, 0, otra.stderr);
+  // y la coordinadora, por delegación, no se frena por las entradas: llega al aviso a la persona (sin canal en la prueba)
+  const h2 = tmp('home-');
+  const del = marker(h2, 's28g', ['adhoc', 'set', pedido({ allowedFiles: trece })], { cwd: dir, delegadaPor: 'coord' });
+  assert.doesNotMatch(del.stderr, /entradas|doble del cupo/);
+  assert.match(del.stderr, /sin aviso a la persona/, del.stderr);
 });
 
 test('T29 Motivo_ConSaltoDeLinea_SeNiegaAntes — @story-8.174 @ac-27', () => {
@@ -267,7 +348,7 @@ test('T32 Lista_FueraFrena_DentroPasa — @story-8.174 @ac-30', () => {
       const r = ev(state, 's32', path.join(dir, rel), dir);
       assert.equal(r.verdict.action, 'block', `${nombre} ${rel}`);
       assert.equal(r.verdict.kind, 'adhoc-out-of-list', `${nombre} ${rel}`);
-      assert.match(r.message, /src\/a\.js/);
+      assert.ok(hasPath(r.message, path.join(dir, 'src/a.js')), r.message);
       assert.match(r.message, /adhoc set/);
     }
     assert.notEqual(ev(state, 's32', path.join(dir, 'src/a.js'), dir).verdict.kind, 'adhoc-out-of-list');
@@ -323,7 +404,7 @@ test('T33 Lista_PorLaRutaReal — @story-8.174 @ac-31', () => {
   fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
   git(dir, 'mv', 'src/a.js', 'lib/a.js');
   const g = guardar(dir, 's33', h);
-  assert.ok(g && g.texto && /lib\/a\.js/.test(g.texto), JSON.stringify(g));
+  assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'lib/a.js')), JSON.stringify(g));
 });
 
 test('T34 Lista_PruebaDelArchivoPasa — @story-8.174 @ac-32', () => {
@@ -504,7 +585,7 @@ test('T38 Guardar_FueraDeLaLista_Frena — @story-8.174 @ac-36', () => {
   git(dir, 'add', '.');
   for (const command of ['git commit -m x', 'git push origin HEAD', 'gh pr create --fill']) {
     const g = guardar(dir, 's38', h, command);
-    assert.ok(g && g.texto && /src\/otro\.js/.test(g.texto) && /lista/.test(g.texto), `${command}: ${JSON.stringify(g)}`);
+    assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'src/otro.js')) && /lista/.test(g.texto), `${command}: ${JSON.stringify(g)}`);
   }
   // lo exento y la prueba del archivo no frenan
   git(dir, 'reset', '-q');
@@ -613,7 +694,7 @@ test('T51 Guardar_EntradaQueSale_Frena — @story-8.174 @ac-48', () => {
   // la persona sacó src/b.js de la lista y b tenía cambios
   conCarril(h, 's51', { allowedFiles: [a], files: [a, b] });
   const g = guardar(dir, 's51', h);
-  assert.ok(g && g.texto && /src\/b\.js/.test(g.texto), JSON.stringify(g));
+  assert.ok(g && g.texto && hasPath(g.texto, path.join(dir, 'src/b.js')), JSON.stringify(g));
 });
 
 test('T52 CarrilViejoSinLista_ComoHoyHastaElSet — @story-8.174 @ac-49', () => {
@@ -1436,7 +1517,7 @@ test('T65 Lista_LaboratorioDelCazador_Pasa — el de hunter-lab pasa; uno con el
     const sonda = path.join(fs.realpathSync(n.repo), 'src', 'sonda.js');
     for (const [state, sid] of [[per, 'per'], [del, 'del']]) {
       assert.notEqual(ev(state, sid, sonda, dir).verdict.kind, 'adhoc-out-of-list', `${sid}: la sonda en el laboratorio`);
-      assert.equal(porConsola(state, sid, dir, `echo x > ${sonda}`), null, `${sid}: por la consola también`);
+      assert.equal(porConsola(state, sid, dir, sh`echo x > ${sonda}`), null, `${sid}: por la consola también`);
       // un archivo nuevo con el nombre de un laboratorio, adentro de uno: manda el de afuera
       assert.notEqual(ev(state, sid, path.join(fs.realpathSync(n.repo), 'tycon-lab.cfg'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: tycon-lab.cfg adentro`);
       assert.equal(ev(state, sid, path.join(falso, 'repo', 'a.js'), dir).verdict.kind, 'adhoc-out-of-list', `${sid}: el laboratorio falso frena`);

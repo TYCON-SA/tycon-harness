@@ -252,6 +252,27 @@ function names(text, f, { rel = null, ambiguous = null } = {}) {
   return relativeRefs(text).some((r) => path.posix.join(path.posix.dirname(rel), r) === f || path.posix.join(path.posix.dirname(rel), `${r}.js`) === f);
 }
 
+// La suite que revisa todos los lanzamientos de procesos del arnés (la ventana oculta en Windows) lo declara con un renglón
+// `lane-covers-launches` en un comentario: no nombra los archivos que revisa, así que sus dependencias no la eligen.
+const COVERS_LAUNCHES = /lane-covers-launches\b/;
+
+/**
+ * ¿Corre la suite de texto `text` porque el cambio lanza procesos? Sí si la suite lo declara (`lane-covers-launches`) y un
+ * archivo de código tocado (`files`, rutas del repo) carga `child_process`. `read(f)` da el texto de un archivo tocado; uno
+ * que no se deja leer (borrado) no lanza nada. `memo` (un objeto) guarda la respuesta del cambio entre suites. La usan el
+ * camino corto (test-changed.js) y la CI del pedido: es una sola regla, y sólo suma suites.
+ */
+function coversTouchedLaunches(text, files, read, memo = null) {
+  if (!COVERS_LAUNCHES.test(String(text || ''))) return false;
+  if (memo && typeof memo.launches === 'boolean') return memo.launches;
+  const launches = files.some((f) => {
+    if (!/\.(c|m)?js$/.test(f)) return false;
+    try { return /child_process/.test(read(f)); } catch (_) { return false; }
+  });
+  if (memo) memo.launches = launches;
+  return launches;
+}
+
 // las rutas relativas entre comillas (`'../state.js'`, `"./lib/x"`): resueltas desde la suite, dicen qué archivo es
 function relativeRefs(text) {
   return [...text.matchAll(/['"`](\.\.?\/[^'"`\s]+)['"`]/g)].map((m) => m[1]);
@@ -748,10 +769,27 @@ function main(argv) {
   }
   // ¿Se puede saltear `s` porque el cambio (`files`) no toca nada de lo que usa su código? `ignoreWhole`: la pesada con
   // `deps: "graph"`, cuyo ls-files o grep es sobre un repo de juguete — no depende de todo por eso.
+  // la suite de los lanzamientos: una vez por lista de archivos, si el cambio carga child_process; sólo entonces se lee el
+  // texto de cada suite
+  const launchesMemo = new Map();
+  const readTouched = (f) => fs.readFileSync(path.join(repoRoot, f), 'utf8');
+  const launchesSkipNot = (s, files) => {
+    const rel = codePath(s);
+    if (!rel || !files) return false;
+    const key = files.join('\n');
+    if (!launchesMemo.has(key)) launchesMemo.set(key, {});
+    const memo = launchesMemo.get(key);
+    if (!coversTouchedLaunches('lane-covers-launches', files, readTouched, memo)) return false;
+    let text = null;
+    try { text = fs.readFileSync(path.join(repoRoot, rel), 'utf8'); } catch (_) { return false; }
+    return coversTouchedLaunches(text, files, readTouched, memo);
+  };
   const depsSkip = (s, files = depsSel && depsSel.files, ignoreWhole = false) => {
     if (!depsSel) return false;
     // una suite de censo (`census: true`) cuenta en el árbol real contra una línea de base: no se saltea nunca
     if (s.census === true) return false;
+    // la que revisa todos los lanzamientos corre si el cambio lanza procesos (la misma regla que el camino corto)
+    if (launchesSkipNot(s, files)) return false;
     if (depsSel.direct) return directSkip(s, files);
     const rel = codePath(s);
     if (!rel) return false;   // fuera del repo (skills instaladas): no hay código que leer, corre
@@ -952,4 +990,4 @@ function main(argv) {
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 // `names`, `repeatedNames` y `readsTouchedFolder` también los usa `test-changed.js --lane` (las suites que nombran lo
 // tocado o leen su carpeta): la misma regla
-module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames, readsTouchedFolder };
+module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames, readsTouchedFolder, coversTouchedLaunches };

@@ -749,9 +749,12 @@ __harness_lab_tree_digest() {
   find . "$@" -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r shasum -a 256
 }
 
-# la lista de todo el HOME de juguete, un renglón por archivo y por enlace (sin los .git, que cambian solos con un fetch)
+# la lista de todo el HOME de juguete, un renglón por archivo y por enlace (sin los .git, que cambian solos con un fetch).
+# Tampoco va la caché de arranque de PowerShell: en Windows pwsh la escribe al arrancar en la carpeta del usuario, que acá
+# es la de juguete, y no la escribe el comando que se mide (ps1-readable.test.js descuenta la misma). Sólo esa carpeta:
+# cualquier otro archivo de AppData cuenta.
 harness_lab_home_list() {
-  ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune )
+  ( cd "$LAB_HOME" && __harness_lab_tree_digest '(' -path '*/.git' -o -path './AppData/Local/Microsoft/PowerShell' ')' -prune )
 }
 
 # un hash de todo el HOME de juguete (contenido y rutas)
@@ -976,7 +979,9 @@ harness_lab_shape() { # harness_lab_shape <dir> <two-clones|repointed|single>
       if [ "$shape" = repointed ]; then
         printf '{ "update": { "skills_source": "unified" } }\n' > "$LAB_HOME/.claude/tycon.json"
         __paso "update re-apuntado" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" update || return 1
-        [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] || { echo "harness-lab: la máquina no quedó re-apuntada" >&2; return 1; }
+        # el origin es una ruta, y en Windows git la guarda como `C:/…` mientras la del laboratorio es `/tmp/…`: las dos
+        # van en la forma de node antes de compararlas enteras
+        [ "$(native_path "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || { echo "harness-lab: la máquina no quedó re-apuntada" >&2; return 1; }
       fi ;;
     single)
       __paso "el árbol único" harness_lab_single_tree "$dir" || return 1

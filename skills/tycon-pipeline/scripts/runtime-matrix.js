@@ -238,6 +238,13 @@ const { discoverRepoRoot } = require(path.join(__dirname, 'lib', 'evidence-confi
 // las preguntas de ruta y de nombre de repo: la misma ruta, adentro de una raíz, el mismo nombre
 const pathResolver = require(path.join(__dirname, 'lib', 'path-resolver.js'));
 
+// La ruta que se escribe en un aviso: relativa a la raíz del repo si queda adentro, si no la que vino; siempre con «/»,
+// para que el texto sea el mismo en Windows (path.relative da «web\tests\…» ahí) que en Mac y Linux.
+function repoRelativePath(repoRoot, p) {
+  const r = repoRoot ? path.relative(repoRoot, p) : p;
+  return pathResolver.slashPath(r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p);
+}
+
 function parseNotVerifiable(fm) {
   const out = [];
   if (!fm) return out;
@@ -2419,7 +2426,7 @@ function compute(opts) {
   const simFrom = Date.parse(opts.simulatedFrom || SIMULATED_SERVER_FROM);
   const simuladoAntesDelCorte = () => { const ar = arranque(); return ar.ms !== null && Number.isFinite(simFrom) && ar.ms < simFrom; };
   const corteSim = Number.isFinite(simFrom) ? new Date(simFrom).toISOString().slice(0, 10) : '?';
-  const relSim = (p) => { const r = repoRoot ? path.relative(repoRoot, p) : p; return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p; };
+  const relSim = (p) => repoRelativePath(repoRoot, p);
   const listaSim = (hs) => hs.slice(0, 3).map((h) => (h.importadoPor
     ? `${relSim(h.importadoPor)} (importa ${relSim(h.archivo)}, que intercepta ${h.via} en la línea ${h.linea})`
     : `${relSim(h.archivo)}:${h.linea} (${h.via})`)).join(', ') + (hs.length > 3 ? ` y ${hs.length - 3} más` : '');
@@ -3218,7 +3225,7 @@ function renderMd(r) {
   }
   const simulados = r.simulados || [];
   if (simulados.length) {
-    const rel = (p) => { const x = r.repoRoot ? path.relative(r.repoRoot, p) : p; return x && !x.startsWith('..') && !path.isAbsolute(x) ? x : p; };
+    const rel = (p) => repoRelativePath(r.repoRoot, p);
     L.push('');
     L.push(`## 🧪 Probados con servidor simulado — no cuentan como prueba en vivo (${new Set(simulados.map((s) => s.ac)).size})`);
     L.push('');

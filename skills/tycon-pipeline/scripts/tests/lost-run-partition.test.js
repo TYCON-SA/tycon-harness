@@ -23,6 +23,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const MARKER = path.join(SCRIPTS, 'marker.js');
+// en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
+const MARKER_CMD = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js')).slashPath(MARKER);
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const or = require(path.join(SCRIPTS, 'lib', 'open-runs.js'));
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
@@ -92,8 +94,8 @@ const salida = (r) => `${r.stderr || ''}${r.stdout || ''}`;
 
 test('T8 LostRun_SupersededByPartition_LevelOne @story-8.276 @ac-10', () => {
   // el freno elige la firma por la bandera, sin leer la historia
-  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER} clear-session s-p --lost --partition`), ['lost-run:particion']);
-  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER} clear-session s-p --lost`), ['lost-run']);
+  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER_CMD} clear-session s-p --lost --partition`), ['lost-run:particion']);
+  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER_CMD} clear-session s-p --lost`), ['lost-run']);
   const nivel = firmas.LEVELS.find((l) => l.id === 'lost-run:particion');
   assert.strictEqual(nivel && nivel.level, 1, 'de rutina');
   assert.ok(firmas.SIGNATURES.find((s) => s.id === 'lost-run:particion'), 'en el catálogo de firmas');
@@ -143,8 +145,8 @@ test('T9 LostRun_OtherRuns_StillLevelTwo @story-8.276 @ac-11', () => {
 });
 
 test('T10 LostRun_RestoreAndEscapes_Unchanged @story-8.276 @ac-12 @ac-19', () => {
-  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER} restore s-p`), ['lost-run']);
-  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER} restore s-p --partition`), ['lost-run'], 'restore no tiene forma de rutina');
+  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER_CMD} restore s-p`), ['lost-run']);
+  assert.deepStrictEqual(ow.firmasDelComando(`node ${MARKER_CMD} restore s-p --partition`), ['lost-run'], 'restore no tiene forma de rutina');
   for (const e of ['escape:cerrar-la-ejecucion', 'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz']) {
     assert.deepStrictEqual(firmas.SIGNATURES.find((s) => s.id === e).covers, ['lost-run'], e);
   }
