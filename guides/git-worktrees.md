@@ -26,22 +26,17 @@ cuando se corre una story a la vez, que es el caso del 95% del tiempo.
 >   guardó otra (la pila de stash es común a todas las copias del repo). La salida es de la persona:
 >   `TYCON_STASH_GUARD_OK=1` pegado al comando, con constancia.
 >
-> El **freno de git** del mismo guion sigue opcional (`TYCON_SESSION_GUARD=1`): frena
-> `commit`/`checkout`/`switch`/`rebase`/`stash`/`reset`/`merge`/`pull` cuando OTRA sesión tuvo
-> actividad en el mismo checkout en los últimos 3 minutos. Una sesión parada (sin proceso) no cuenta, aunque haya
-> escrito hace segundos. Por qué: con dos sesiones sobre el mismo checkout, un
-> commit puede arrastrar una deleción ajena del índice y otro caer en la rama de la otra sesión.
-> En los dos repos donde el worktree está prohibido (éste y `agent-skills`) el consejo es coordinar,
-> no abrir un worktree. Si la persona decide seguir igual porque está coordinado, el comando lleva
-> `TYCON_SESSION_GUARD_OK=1` pegado adelante: pasa y queda constancia, que la revisión de la noche
-> cuenta. Lo decide la persona, no el agente.
+> Por qué importa: con dos sesiones sobre el mismo checkout, un commit puede arrastrar una deleción ajena del índice y
+> otro caer en la rama de la otra sesión. Ningún freno lo impide: una sola sesión toca git a la vez, y la otra trabaja en
+> su propia copia. En los dos repos donde el worktree está prohibido (éste y `agent-skills`) el consejo es coordinar, no
+> abrir un worktree.
 >
 > **Cómo se trabaja entonces con otra sesión viva:** en un CLON
 > descartable en el scratchpad de la sesión, con `origin` apuntando al remoto real, y se pushea desde
 > ahí; el checkout compartido no se toca. El costo es que el checkout queda atrás y el dev no ve nada
 > en su editor hasta el próximo arranque (medido: 21 commits atrás). Por eso, **al
 > terminar la tanda**, si ninguna otra sesión tocó git en los últimos 3 minutos (el mismo criterio
-> del freno), el agente adelanta el checkout con `git merge --ff-only --autostash origin/main` y lo
+> del aviso), el agente adelanta el checkout con `git merge --ff-only --autostash origin/main` y lo
 > dice; si hay actividad, lo dice y el checkout se actualiza solo al arrancar. No se permiten
 > worktrees acá: habría que arreglar antes el freno de `git add -A` para que reconozca el repo por
 > identidad y no por ruta, y el `.git` compartido es justo lo que dos sesiones se pisan.

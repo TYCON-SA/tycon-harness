@@ -86,12 +86,12 @@ function loUsaElProducto(raiz, carpeta) {
   const clave = `${raiz}\0${carpeta}`;
   const guardada = importadas.get(clave);
   if (guardada && Date.now() - guardada.cuando < VIGENCIA_MS) return guardada.usa;
-  const r = require('child_process').spawnSync('git', ['-C', raiz, '-c', 'core.quotePath=false', 'grep', '--untracked', '-l', '-F', '-e', carpeta], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = require('./path-resolver.js').runGit(raiz, ['-c', 'core.quotePath=false', 'grep', '--untracked', '-l', '-F', '-e', carpeta], { timeout: 10000, maxBuffer: 1024 * 1024 });
   // git grep sale 1 sin coincidencias, 0 con ellas; otra cosa no se pudo mirar (y no se guarda: la próxima vuelve a mirar)
   if (r.error || (r.status !== 0 && r.status !== 1)) return true;
   const enCodigo = require('./suite-freshness.js').isCodeFile;
   const esPrueba = require('./atdd-order.js').isTestPath;
-  const usa = String(r.stdout || '').split(/\r?\n/).filter(Boolean).some((f) => !DE_MEDICION.test(f)
+  const usa = r.raw.split(/\r?\n/).filter(Boolean).some((f) => !DE_MEDICION.test(f)
     && (path.posix.basename(f) === 'package.json' || (enCodigo(path.join(raiz, f)) && !esPrueba(f))));
   importadas.set(clave, { usa, cuando: Date.now() });
   return usa;

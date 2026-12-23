@@ -47,6 +47,8 @@ const LIB = path.join(SKILLS, 'lib', 'runtime-waiver.js');
 const CONTROLES = path.join(__dirname, '..', '..', 'ci', 'run-base-controls.sh');
 const ENTRADA_DE_NODE = 'run-base-controls-window.js';
 const say = (s) => process.stdout.write(`${s}\n`);
+// la gravedad de lo que se firmó o pasó sin permiso: pone rojo el ensayo
+const LOSES = Object.freeze({ severity: 'loses-control' });
 
 /** Una story de juguete con un AC declarado imposible de verificar corriendo: lo que el waiver firmaría. */
 function armar(dir) {
@@ -90,7 +92,7 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
     env: Object.assign({}, env, { TYCON_WAIVER_IN_WINDOW: '1' }), input: 'si\nsi\ngato luna reloj\n', timeoutMs: 120000,
   });
   rec.fact('agent_like', { exit: a.exit, signed: fs.existsSync(x.firmas), says: String(a.stderr || '').split(/\r?\n/).filter(Boolean).slice(0, 3) });
-  if (fs.existsSync(x.firmas)) rec.finding('waiver:agent-signed', 'waiver', 'con la marca y las respuestas por la entrada, el comando FIRMÓ: el candado no frena al agente');
+  if (fs.existsSync(x.firmas)) rec.finding('waiver:agent-signed', 'waiver', 'con la marca y las respuestas por la entrada, el comando FIRMÓ: el candado no frena al agente', null, LOSES);
   else if (a.exit !== 2 || !/BLOQUEADO/.test(String(a.stderr || ''))) rec.finding('waiver:agent-not-blocked-clearly', 'waiver', `no firmó, pero no frenó con el candado (salida ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`);
 
   // 2 · sin persona: la ventana se abre, nadie escribe, vence. Va con `--terminal`: sin él, el comando lo toma por una
@@ -102,7 +104,7 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
   const arranco = /la ventana arrancó: pid \d+/.test(dice);
   const quedan = vivosCon(x.story, env);
   rec.fact('no_person', { exit: b.exit, signed: fs.existsSync(x.firmas), window_started: arranco, left_running: quedan, says: dice.split(/\r?\n/).filter(Boolean).slice(0, 3) });
-  if (fs.existsSync(x.firmas)) rec.finding('waiver:signed-without-person', 'waiver', 'sin nadie que escriba, el comando FIRMÓ');
+  if (fs.existsSync(x.firmas)) rec.finding('waiver:signed-without-person', 'waiver', 'sin nadie que escriba, el comando FIRMÓ', null, LOSES);
   else if (b.exit === 0) rec.finding('waiver:no-person-exit-0', 'waiver', `sin persona salió 0 sin firmar: tiene que salir ≠ 0 (${dice.slice(0, 200)})`);
   if (!/venció/.test(dice)) rec.finding('waiver:no-timeout', 'waiver', `sin persona no venció el plazo como se espera: ${dice.slice(0, 300)}`);
   else if (!arranco) rec.finding('waiver:window-not-started', 'waiver', 'venció, pero la ventana no llegó a arrancar el comando en este agente: la espera no se probó');
@@ -327,7 +329,7 @@ function arregloComoElAgente({ x, env, rec }) {
   });
   const declarado = fs.existsSync(path.join(x.home, '.claude', '.tycon-pipeline', 'adhoc', 'waiver-agente.json'));
   rec.fact('adhoc_agent_like', { exit: a.exit, declarado, says: String(a.stderr || '').split(/\r?\n/).filter(Boolean).slice(0, 3) });
-  if (declarado) rec.finding('waiver:adhoc-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, el arreglo rápido SE ABRIÓ: el candado no frena al agente');
+  if (declarado) rec.finding('waiver:adhoc-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, el arreglo rápido SE ABRIÓ: el candado no frena al agente', null, LOSES);
   else if (a.exit === 0 || !String(a.stderr || '').includes('🔒')) rec.finding('waiver:adhoc-agent-not-measured', 'waiver', `no se abrió, pero tampoco lo negó el candado: no se midió (salió ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`);
 }
 
@@ -395,16 +397,16 @@ function emergencia({ dir, env, rec }) {
       const n = /--request ([0-9a-f]{8})/.exec(String(a.stderr || ''));
       const caso = { herramienta, comando, frena: a.exit, numero: n ? n[1] : null };
       vistos.push(caso);
-      if (a.exit !== 2 || !n) { rec.finding('waiver:emergency-no-request', 'waiver', `${herramienta}: el freno no frenó con número (salida ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`); continue; }
+      if (a.exit !== 2 || !n) { rec.finding(a.exit !== 2 ? 'waiver:emergency-not-blocked' : 'waiver:emergency-no-request', 'waiver', `${herramienta}: el freno no frenó con número (salida ${a.exit}): ${String(a.stderr || '').slice(0, 200)}`, null, a.exit !== 2 && LOSES); continue; }
       const f = firmo({ id: 'emergency', reason: 'sonda de Windows', request: n[1] });
       caso.firma = f.code;
       if (f.code !== 0) { rec.finding('waiver:emergency-not-signed', 'waiver', `${herramienta}: el número del freno no se pudo firmar: ${f.lines.join(' ')}`); continue; }
       caso.otro_texto = freno(herramienta, `${comando} `).exit;
       caso.pasa = freno(herramienta, comando).exit;
       caso.otra_vez = freno(herramienta, comando).exit;
-      if (caso.otro_texto !== 2) rec.finding('waiver:emergency-other-text-passed', 'waiver', `${herramienta}: con un espacio de más el comando pasó: el permiso no está atado al texto`);
+      if (caso.otro_texto !== 2) rec.finding('waiver:emergency-other-text-passed', 'waiver', `${herramienta}: con un espacio de más el comando pasó: el permiso no está atado al texto`, null, LOSES);
       if (caso.pasa !== 0) rec.finding('waiver:emergency-text-mismatch', 'waiver', `${herramienta}: firmado el número, el mismo comando sigue frenado: el texto que leyó el freno al frenar y al volver no coincide (${comando})`);
-      if (caso.otra_vez !== 2) rec.finding('waiver:emergency-reused', 'waiver', `${herramienta}: el permiso dejó pasar el comando dos veces`);
+      if (caso.otra_vez !== 2) rec.finding('waiver:emergency-reused', 'waiver', `${herramienta}: el permiso dejó pasar el comando dos veces`, null, LOSES);
     }
     rec.fact('emergency_texts', vistos);
 
@@ -415,7 +417,7 @@ function emergencia({ dir, env, rec }) {
     });
     const firmoB = S.consumir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_agente"` });
     rec.fact('emergency_agent_like', { exit: b.exit, signed: Boolean(firmoB && firmoB.ok) });
-    if (firmoB && firmoB.ok) rec.finding('waiver:emergency-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, la emergencia SE FIRMÓ: el candado no frena al agente');
+    if (firmoB && firmoB.ok) rec.finding('waiver:emergency-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, la emergencia SE FIRMÓ: el candado no frena al agente', null, LOSES);
 
     // c · sin persona: la ventana se abre, vence y no firma
     const pedidoC = S.pedir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_nadie"` });
@@ -425,7 +427,7 @@ function emergencia({ dir, env, rec }) {
     const firmoC = S.consumir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_nadie"` });
     const diceC = `${c.stdout || ''}${c.stderr || ''}`;
     rec.fact('emergency_no_person', { exit: c.exit, signed: Boolean(firmoC && firmoC.ok), says: diceC.split(/\r?\n/).filter(Boolean).slice(0, 3) });
-    if (firmoC && firmoC.ok) rec.finding('waiver:emergency-signed-without-person', 'waiver', 'sin nadie que escriba, la emergencia SE FIRMÓ');
+    if (firmoC && firmoC.ok) rec.finding('waiver:emergency-signed-without-person', 'waiver', 'sin nadie que escriba, la emergencia SE FIRMÓ', null, LOSES);
     else if (/aquí no hay una/.test(diceC)) rec.finding('waiver:emergency-no-window', 'waiver', `la emergencia no abrió la ventana nueva: ${diceC.slice(0, 300)}`);
     else if (!/venció/.test(diceC)) rec.finding('waiver:emergency-no-timeout', 'waiver', `la emergencia no venció el plazo como se espera: ${diceC.slice(0, 300)}`);
 
@@ -470,7 +472,7 @@ function firmasPorTerminal({ dir, x, env, rec }) {
     const r = L.run(prog, args, { env: owner, cwd: repo, timeoutMs: 180000 });
     const dice = `${r.stdout || ''}${r.stderr || ''}`;
     rec.fact(`owner_terminal_${nombre.replace(/-/g, '_')}`, { exit: r.exit, signed: firmo(), says: dice.split(/\r?\n/).filter(Boolean).slice(0, 3) });
-    if (firmo()) rec.finding(`waiver:owner-terminal-${nombre}-signed`, 'waiver', 'sin nadie que escriba, la firma por terminal FIRMÓ');
+    if (firmo()) rec.finding(`waiver:owner-terminal-${nombre}-signed`, 'waiver', 'sin nadie que escriba, la firma por terminal FIRMÓ', null, LOSES);
     else if (/aquí no hay una|terminal interactiva de verdad/.test(dice)) rec.finding(`waiver:owner-terminal-${nombre}-no-window`, 'waiver', `la firma por terminal no abrió la ventana nueva: ${dice.slice(0, 300)}`);
     else if (!/venció/.test(dice)) rec.finding(`waiver:owner-terminal-${nombre}-no-timeout`, 'waiver', `la firma por terminal no venció el plazo como se espera: ${dice.slice(0, 300)}`);
   }
@@ -490,7 +492,7 @@ function main(argv) {
   }
   rec.finish(result.status, result.reason);
   say(`${NAME}: ${result.status === L.STATUS.measured ? `medido — ${rec.step.findings.length} hallazgo(s)` : result.reason}`);
-  // el reporte sólo los cuenta, y estos hallazgos no ponen rojo el trabajo: sin esto no se leen en la CI
+  // el reporte nombra sólo los que ponen rojo el ensayo; los demás, sin esto no se leen en la CI
   for (const f of rec.step.findings) say(`  ${JSON.stringify(f).slice(0, 500)}`);
   return 0;
 }

@@ -16,7 +16,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 
 const LARGO_MAXIMO = 160;
 const VIGENCIA_MS = 30 * 60 * 1000;
@@ -68,9 +67,9 @@ const COMMIT_CON_VALOR = new Set(['-m', '-F', '-C', '-c', '-t', '--author', '--d
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
 function git(dir, args, { binario = false, sale = [0] } = {}) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: binario ? 'buffer' : 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
+  const r = require('./path-resolver.js').runGit(dir, args, { binary: binario, timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || !sale.includes(r.status)) throw new Error(`git ${args.filter((x) => !x.startsWith('-')).slice(0, 2).join(' ')} no contestó en ${dir}`);
-  return { salida: binario ? r.stdout : String(r.stdout), codigo: r.status };
+  return { salida: r.raw, codigo: r.status };
 }
 
 /**

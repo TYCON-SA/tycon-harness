@@ -277,7 +277,7 @@ rm -rf "$T"
 
 # ── C-09 · el módulo no ejecuta al requerirse ──
 # 🔴 rojo previo: quitar el guard `require.main === module`.
-node -e "require('$TABLERO')" >/dev/null 2>&1 && ok "C-09 requerirlo no dispara una ejecución" || mal "C-09 el módulo corre al requerirse"
+node -e 'require(process.argv[1])' "$TABLERO" >/dev/null 2>&1 && ok "C-09 requerirlo no dispara una ejecución" || mal "C-09 el módulo corre al requerirse"
 
 # ── C-10 · sin silenciadores en el colector ──
 # 🔴 rojo previo: agregar un `?? 0` o un `2>/dev/null` a cualquier línea.
@@ -943,7 +943,7 @@ rm -rf "$T"
 # ── C-34 · la carpeta bajada que no se puede leer se DICE en la página (2.5 · AC 8) ──
 # 🔴 rojo previo: un readdir que falla leído como «no hay máquinas» → la página dice sólo «reportaron 0 de 1».
 T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local"; reg_gates "$T/local/gates.log" "$AYER25" tests 5 1; echo x > "$T/archivo"
-TYCON_MACHINE=maquina-c34 node "$TABLERO" --dir "$T" --logs "$T/local" --mailbox "$T/archivo/sub" --output "$T/o.html" >/dev/null 2>&1
+TYCON_MACHINE=maquina-c34 node "$TABLERO" --dir "$T" --logs "$T/local" --mailbox "$T/archivo" --output "$T/o.html" >/dev/null 2>&1
 grep -q 'no se pudo leer la carpeta bajada' "$T/o.html" && ok "C-34 la nota de la pregunta 4 dice que no se pudo leer la carpeta bajada: las otras máquinas faltan, no son cero" || mal "C-34 la página calla la carpeta ilegible: $(grep -o 'Frenos y escapes[^<]*' "$T/o.html" | head -1)"
 rm -rf "$T"
 

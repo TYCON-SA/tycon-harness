@@ -61,10 +61,13 @@ test('T19 Reroot_AllWrittenForms_NoRealpath_EndOfPathBorder_SameExpressionAsDoct
   assert.strictEqual(typeof LN.placeForms, 'function', 'legacy-names.js no exporta placeForms');
   assert.strictEqual(typeof LN.rerootText, 'function', 'legacy-names.js no exporta rerootText');
   const L = PLACE.LEGACY_PLACE_NAME; const N = PLACE.PLACE_NAME;
-  // darwin: absoluta, ~/, $HOME/, ${HOME}/ — y NO la ruta real (un enlace no se sigue)
+  // darwin: absoluta, ~/, $HOME/, ${HOME}/, y ninguna más
+  assert.deepStrictEqual([...LN.placeForms(dd0(), '/Users/Lab', 'darwin')].sort(), [dd0(), `~/.claude/${L}`, `$HOME/.claude/${L}`, `\${HOME}/.claude/${L}`].sort());
+  // sobre una casa de verdad: esas cuatro, y NO la ruta real (un enlace no se sigue). La casa del disco es de esta máquina,
+  // así que en Windows va con las reglas de Windows
   const h = home('formas'); const C = clone('C');
   fs.symlinkSync(C, legacyOf(h), LABLIB.LINK_TYPE);
-  const forms = LN.placeForms(legacyOf(h), h, 'darwin');
+  const forms = LN.placeForms(legacyOf(h), h, IS_WIN ? 'win32' : 'darwin');
   for (const f of [legacyOf(h), `~/.claude/${L}`, `$HOME/.claude/${L}`, `\${HOME}/.claude/${L}`]) assert.ok(forms.includes(f), `falta la forma ${f}: ${forms.join(' | ')}`);
   assert.ok(!forms.some((f) => f.includes(C)), `placeForms siguió el enlace hasta ${C}`);
   // win32: con \ y con /, la unidad en mayúscula y minúscula, Git Bash, %USERPROFILE%, $env:USERPROFILE y \\ escapadas

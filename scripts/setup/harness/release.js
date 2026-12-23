@@ -2416,6 +2416,14 @@ function auditTree(ctx, tree) {
   let isLayerTemp = () => false;
   try { const TEAM = require('./team.js'); teamPaths = new Set(TEAM.layerPaths(tree)); isLayerTemp = TEAM.isLayerTemp; } catch (_) { teamPaths = new Set(); }
   const skip = (rel) => rel === MANIFEST_NAME || teamPaths.has(rel) || modGenerated(rel) || rel.startsWith('.dashboard/') || rel.startsWith('.advisors/') || rel.startsWith('node_modules/') || thirdTargets.some((t) => rel === t || rel.startsWith(`${t}/`));
+  // …y el archivo mínimo de un gancho retirado que deja el aplicador (apply-hooks.js): sólo con su ruta de gancho y su
+  // contenido exacto; con otro contenido corre como gancho y sigue siendo «de más»
+  let retired = null;
+  try { const A = require('../apply-hooks.js'); retired = { text: Buffer.from(A.RETIRED_HOOK_TEXT, 'utf8'), re: A.RETIRED_HOOK_RE }; } catch (_) { retired = null; }
+  const isRetiredStub = (r, abs) => {
+    if (!retired || !retired.re.test(r)) return false;
+    try { return fs.readFileSync(abs).equals(retired.text); } catch (_) { return false; }
+  };
   const walk = (dir, rel) => {
     let ents = [];
     try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
@@ -2423,7 +2431,7 @@ function auditTree(ctx, tree) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (skip(r)) continue;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
-      else if (!known.has(r) && !isLayerTemp(r)) extra.push(r);
+      else if (!known.has(r) && !isLayerTemp(r) && !isRetiredStub(r, path.join(dir, e.name))) extra.push(r);
     }
   };
   walk(tree, '');

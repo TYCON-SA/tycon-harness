@@ -466,7 +466,7 @@ test('PrKeeper_Once_EndToEnd_WithToyGithub', () => {
   const gh = path.join(tmp('prk-gh-'), 'estado.json');
   fs.writeFileSync(gh, JSON.stringify({ pulls: { [REPO]: [{ number: 21, state: 'open', title: 'choca', head: { ref: 'wt/21', sha: 'd'.repeat(40) },
     base: { repo: { full_name: REPO } }, user: { login: 'alguien', type: 'User' }, mergeable: false, mergeable_state: 'dirty', created_at: '2026-11-30T10:00:00Z' }] } }));
-  const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
+  const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
   const r = spawnSync(process.execPath, [KEEPER, 'once'], { env, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -490,7 +490,7 @@ test('PrKeeper_StartupNotice_UsesTheKeeperPhotoWithoutNetwork', () => {
   // un gh que falla si lo llaman: el arranque no tiene que salir a la red
   const gh = path.join(tmp('prk-gh-'), 'estado.json');
   fs.writeFileSync(gh, JSON.stringify({ fail: { 'POST graphql': { status: 500, message: 'no debía salir a la red' } } }));
-  const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
+  const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
     TYCON_HARNESS_IDENTITIES: 'https://github.com/acme/harness', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js')], { input: JSON.stringify({ source: 'startup', cwd }), env, encoding: 'utf8', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
