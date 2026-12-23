@@ -437,6 +437,7 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
   const capsOf = async (scenario, part) => {
     let seen = null;
     await W.scenarioSuites(W.newReport(scenario, 'block'), work, part, [], { run: async (_cmd, _args, o) => { seen = o; return { code: 0, stdout, out: stdout, ms: 5, timedOut: false }; } });
+    assert.strictEqual(seen.env.TYCON_PORTABLE_WEIGHT_SET, 'windows', 'se reparten con lo que tardan en Windows');
     return { suite: seen.env.TYCON_PORTABLE_CAP_MS, step: seen.capS };
   };
   const only = ['tests/windows-pr.test.js'];

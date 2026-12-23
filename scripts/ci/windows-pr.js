@@ -1292,8 +1292,9 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
   Object.assign(env, {
     TYCON_PORTABLE_SKIP: skip.join(','),
     TYCON_PORTABLE_SKIP_WHY: 'que no corren en Windows por diseño (scripts/ci/windows-pr.js, NOT_ON_WINDOWS)',
-    // cuántas a la vez en cada parte: las mismas cuatro que en la CI de Linux
+    // cuántas a la vez en cada parte: las mismas cuatro que en la CI de Linux; y repartidas por lo que tardan en Windows
     TYCON_PORTABLE_PARALLEL: '4',
+    TYCON_PORTABLE_WEIGHT_SET: 'windows',
     // la salida entera de cada suite roja queda en esta carpeta, y el registro de tiempos sale en su renglón marcado
     TYCON_PUBLIC_CI_OUT: out,
   });
