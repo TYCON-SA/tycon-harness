@@ -1112,6 +1112,18 @@ else
     if [ "${RC}" -eq 0 ]; then ok "T22 (${name}) sigue verde"
     else no "T22 (${name}) esperaba exit 0 y dio exit ${RC}: $(tr '\n' ' ' < "${file}.out")"; fi
   }
+  # Cuándo corre cada trabajo no lo mira el control: se mira acá, en el ci.yml real. El push a main que hace la cola al
+  # entrar un pedido no corre nada (la cola ya probó ese commit), y sólo ése: cualquier otro push a main —el merge directo de
+  # un administrador— corre entero. En un pedido en borrador no corre nada más que el veredicto, que sale rojo.
+  # 🔴 Falla con: un job que corre también en borrador, o uno que se saltea en la cola o en un push de una persona
+  when_of() { sed -n "/^  $1:\$/,/^    if: /s/^    if: //p" "${CI_YML}"; }
+  is "T22 (cuándo corre) la matriz: no en borrador ni en el push de la cola" \
+    "github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')" "$(when_of checks)"
+  is "T22 (cuándo corre) el piso del instalador: no en un pedido ni en el push de la cola" \
+    "github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')" "$(when_of installer-floor)"
+  is "T22 (cuándo corre) la mirada de Windows: sólo en un pedido que no es borrador" \
+    "github.event_name == 'pull_request' && github.event.pull_request.draft != true" "$(when_of windows-scope)"
+  is "T22 (cuándo corre) Windows: sólo si la mirada dijo que sí" "needs.windows-scope.outputs.corre == 'si'" "$(when_of windows-pr)"
   # las de los disparadores, los secretos, las acciones y los permisos
   altered "con pull_request_target" "pull-request-target triggers" 'return t.replace(/^  pull_request:/m, "  pull_request_target:");'
   altered "con secrets." "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
