@@ -1008,7 +1008,7 @@ function cierreHallazgosCriticos(c) {
     let motivo = null;
     try {
       const storyAbs78 = resolveStoryPath(marker.storyPath, marker) || undefined;
-      rd = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs78, { marker });
+      rd = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs78, { marker });
       if (!rd) motivo = 'no encontré la carpeta de la corrida';
     } catch (e) { motivo = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
     // Un salteo firmado del pase (mark-adversarial-skipped o set-size liviana) se sostiene sólo si su constancia sigue
@@ -1144,7 +1144,7 @@ function cierreComparacionConMain(c) {
   let noMedido = null;
   if (storyAbs) {
     try {
-      const rdc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
+      const rdc = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
       // los hermanos, tengan o no cambios: un archivo cuyo cambio ya entró a su main no es «sin repo»
       f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), hermanos: hermanosDeLaCorrida(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
     } catch (e) { noMedido = String(e.message || e).split('\n')[0]; }
@@ -1180,7 +1180,7 @@ function cierreCriticosAbiertos(c) {
   const rr = require('./review-rounds.js');
   let rd8 = null;
   let noMirado = null;
-  try { rd8 = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
+  try { rd8 = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
   const h = rr.hallazgosDe(rd8);
   // «no pude mirar» no es «no quedó nada abierto»: sin poder calcular la carpeta no se cierra. Un findings.json que
   // falta o no se lee lo frena el control de findings.json que sigue, con su propio mensaje.
@@ -1543,7 +1543,7 @@ function bloqueoDeLaGuiaDelTester(c, previo, maqueta) {
   if (!blocked && qaStoryPath) {
     try {
       const esPantalla = markerStoryHasScreens(marker) || !!(marker.mockupApproval && maqueta.compare);
-      const rdMc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
+      const rdMc = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
       const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla, marker });
       appendLog('gates.log', { name: 'manual-checks', status: f.status, story: marker.storyId, ...(f.faltan.length ? { faltan: f.faltan } : {}) });
       if (f.status === 'blocked') {
