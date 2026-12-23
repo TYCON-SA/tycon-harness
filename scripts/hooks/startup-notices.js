@@ -452,7 +452,7 @@ function sweepOld(env) {
 // sin otro mensaje, la próxima lo entrega: toma la carpeta de la corrida cambiándole el nombre (la toma una sola, aunque
 // abran dos juntas) y desde ahí es suya, así lo que no entra ahora sale con su próximo mensaje como cualquier otro.
 const RESCUED = '-rescued';
-const TAKEN = /^(.+)-(\d+)-\d+-\d+-rescued$/;   // quién la tomó: su sesión y su proceso, en el nombre, que cambia de una vez
+const TAKEN = /^(.+)-(\d+)-(\d+)-\d+-rescued$/;   // quién la tomó y cuándo: sesión, proceso y hora, en el nombre, que cambia de una vez
 const RESCUE_MS = 24 * 3600 * 1000;
 const RESCUE_MAX = 5;   // corridas por arranque: con muchas juntas, el resto queda para el siguiente
 
@@ -488,7 +488,8 @@ function rescue(payload, tool, env, machine, acc, extra) {
     const has = (f) => fs.existsSync(path.join(dir, f));
     if (took >= RESCUE_MAX || d.startsWith(mine) || !has('run.json')) continue;   // sin run.json: el resto de una entregada
     const by = TAKEN.exec(d);
-    if (by && stillOpen({ tool, owner: Number(by[2]) }, by[1])) continue;   // la está diciendo la sesión que la tomó
+    // la está diciendo la sesión que la tomó: sigue abierta, o la tomó recién (dos con el mismo proceso, o sin registro)
+    if (by && (Date.now() - by[3] < PLAZO_MS || stillOpen({ tool, owner: Number(by[2]) }, by[1]))) continue;
     let before = [];
     let run = null;
     let broken = false;
@@ -632,7 +633,7 @@ function onPrompt(payload, env) {
     const nowDelivered = (delivered || []).concat(bad);
     if (bad.length) acc.system.push(`⚠️ la ejecución de avisos de arranque nombra avisos que no valen (${bad.map((n) => JSON.stringify(n)).join(', ')}): no se entregan.`);
     const fresh = names.filter((n) => ready.includes(n) && !nowDelivered.includes(n));
-    const pending = names.filter((n) => !ready.includes(n));
+    const pending = names.filter((n) => !ready.includes(n) && !nowDelivered.includes(n));   // lo ya nombrado no se repite
     if (pending.length && runnerGone) {
       const labels = pending.map((n) => n.replace(/\.js$/, ''));
       acc.system.push(`⚠️ avisos de arranque que no terminaron (el corredor de fondo se cortó antes): ${labels.join(', ')}; no sé qué iban a decir.`);

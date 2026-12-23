@@ -142,7 +142,7 @@ APAGADAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TR
 PRENDIDAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"
 desplegar_arbol() { # <codex home> <VAR=valor…>: el despliegue del árbol de verdad
   local destino="$1"; shift
-  env -u TYCON_ENGRAM_HOOK HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$destino" "$@" node "$RAIZ/build/deploy-codex-hooks.js" > "$T/out9" 2>&1
+  env -u TYCON_ENGRAM_HOOK -u TYCON_HOME HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$destino" "$@" node "$RAIZ/build/deploy-codex-hooks.js" > "$T/out9" 2>&1
 }
 cuantos() { local n; n="$(grep -c -F -- "$1" "$2" 2>/dev/null)"; echo "${n:-0}"; }
 TOTAL_FRAG=$(comandos "$RAIZ/adapters/codex/hooks.json")

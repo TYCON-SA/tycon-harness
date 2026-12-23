@@ -209,7 +209,7 @@ test('T9 Aplicador_NacePrendidoPrimeroEntreLosDelArnesYApagarVuelveIgual', () =>
   const mixed = path.join(home, '.claude', 'mixed.json');
   fs.writeFileSync(mixed, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: other }] }] } }));
   const off2 = apply(home, mixed, '0');
-  const cmds = JSON.parse(apply(home, mixed, '')).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command));
+  const cmds = JSON.parse(apply(home, mixed, '1')).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command));
   assert.strictEqual(cmds[0], other, 'el de la otra herramienta queda donde estaba');
   assert.ok(cmds[1].includes('startup-notices.js'), cmds[1]);
   assert.strictEqual(apply(home, mixed, '0'), off2, 'apagar vuelve exactamente a como estaba, con el ajeno en su lugar');
@@ -583,16 +583,18 @@ test('T32 Rescate_DosSesionesQueAbrenJuntas_LoDiceUnaSola', async () => {
 
 // 🔴 Falla con: la carpeta tomada seguía diciendo que su dueño cerró, y otra sesión se la sacaba a la que la estaba leyendo
 test('T32b Rescate_LoQueTomoUnaSesionAbierta_NoSeLoSacaOtra', () => {
-  const taken = (pid) => {
+  const taken = (pid, at = 1, live = []) => {
     const b = leftover();
+    registry(b, live);
     const root = path.join(b.state, 'startup-notices');
-    fs.renameSync(path.join(root, 'vieja-1-1'), path.join(root, `s1-${pid}-1-0-rescued`));
+    fs.renameSync(path.join(root, 'vieja-1-1'), path.join(root, `s1-${pid}-${at}-0-rescued`));
     return b;
   };
-  const b = taken(process.ppid);   // un proceso vivo que no es el que lanza el gancho
+  const b = taken(process.ppid, 1, ['s1']);   // un proceso vivo que no es el que lanza el gancho; en Windows, el registro
   assert.ok(!open(b, 's2').all.includes('lo que no llegó'), 'la dice la que la tomó');
   assert.deepStrictEqual(runsLeft(b), [`s1-${process.ppid}-1-0-rescued`]);
   assert.match(open(taken(goneProcess), 's2').all, /lo que no llegó/, 'la que la tomó cerró sin decirla');
+  assert.ok(!open(taken(process.pid, Date.now()), 's2').all.includes('lo que no llegó'), 'recién tomada, aunque sea del mismo proceso');
 });
 
 test('T33 Rescate_VenceALas24Horas_YLoQueYaDijoEstaSesionNoSeRepite', () => {
@@ -648,10 +650,11 @@ test('T34c Rescate_LoQueElCorredorNoTermino_SeNombraUnaVez', () => {
 });
 
 test('T35 Rescate_LoQueNoEntra_SaleConElProximoMensajeYConSuHora', () => {
-  const b = leftover({ says: { 'uno.js': 'UNO' + 'x'.repeat(5000), 'dos.js': 'DOS' + 'x'.repeat(5000) } });
+  const b = leftover({ says: { 'uno.js': 'UNO' + 'x'.repeat(5000), 'dos.js': 'DOS' + 'x'.repeat(5000) }, run: { notices: ['uno.js', 'dos.js', 'cortado.js'] } });
   const r = open(b, 's2');
   const p = run(b, { session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'hola' });
   for (const t of ['UNO', 'DOS']) assert.strictEqual([r, p].filter((o) => o.all.includes(t)).length, 1, `${t}, una vez`);
+  assert.strictEqual([r, p].filter((o) => o.all.includes('cortado')).length, 1, 'lo que no terminó se nombra una vez');
   assert.match(r.all, /un aviso de arranque más sale con tu próximo mensaje/);
   for (const o of [r, p]) assert.match(o.all, /medido el/);
   assert.deepStrictEqual(runsLeft(b), []);
