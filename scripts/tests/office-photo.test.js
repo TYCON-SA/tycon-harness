@@ -1680,9 +1680,10 @@ test('OF-RENGLON Card_CarriesTheStepLine — la tarjeta de una ejecución lleva 
   assert.strictEqual('renglon' in byName(data, 'Marcada'), false, 'la marca manda: la tarjeta dice la marca');
 });
 
-test('T2097 Foto_LlevaLosArchivosDeclarados_SoloRutasDelRepo @ficha-T-2097 — la foto dice qué archivos declara cada sesión viva, con rutas del repo', async () => {
+test('T2097 Foto_LlevaLosArchivosDeclarados_SoloRutasDelRepo @ficha-T-2097 — la foto dice qué archivos declara cada sesión viva, con rutas del repo', async (t) => {
   const { collect } = require(OFFICE);
   const home = emptyHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const repo = path.join(home, 'repos', 'Backend');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true });

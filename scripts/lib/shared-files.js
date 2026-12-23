@@ -694,9 +694,14 @@ function listNotice(files, { stateDir, session = null, home = os.homedir(), plat
 module.exports = { collect, overlaps, overlapLines, storyFiles, forPhoto, listNotice, refreshOthers, othersFromCache, branchWorks, worksOfOthers, EVERYBODY_TOUCHES };
 
 if (require.main === module) {
-  const [cmd, sdir] = process.argv.slice(2);
-  if (cmd !== 'refresh-others' || !sdir) {
-    process.stderr.write('uso: shared-files.js refresh-others <carpeta del estado>\n');
+  const [cmd, sdir, ...rest] = process.argv.slice(2);
+  if (cmd === 'list-notice' && sdir && rest.length >= 1) {
+    // lo que corre `marker.js adhoc set`, en un proceso aparte: el despachador no carga esta biblioteca, y lo que tarde o
+    // falle acá no toca la firma de la lista. Un renglón de aviso por línea
+    const [session, ...files] = rest;
+    for (const l of listNotice(files, { stateDir: sdir, session })) process.stdout.write(`${l}\n`);
+  } else if (cmd !== 'refresh-others' || !sdir) {
+    process.stderr.write('uso: shared-files.js refresh-others <carpeta del estado> | list-notice <carpeta del estado> <sesión> <archivo>…\n');
     process.exitCode = 2;
   } else {
     refreshOthers(sdir).then((r) => process.stdout.write(`${JSON.stringify(r.problem ? { problem: r.problem } : { ok: true, skipped: Boolean(r.skipped) })}\n`));
