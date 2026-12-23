@@ -901,8 +901,8 @@ function raizConGit(d) {
   return null;
 }
 
+const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function rutasDelPatron(s, carpetas) {
-  const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // en macOS y Windows el disco no distingue mayúsculas: `scripts/LIB/sig*` cae en `scripts/lib`
   const banderas = process.platform === 'darwin' || process.platform === 'win32' ? 'i' : '';
   let hayPatron = false;
@@ -966,11 +966,23 @@ function rutasDelPatron(s, carpetas) {
     poner(escapar(c), c);
   }
   if (!hayPatron) return null;
+  // en Windows `/c/…` es la unidad C como la escribe el bash de Git: se busca en ella y también donde dice el texto
+  const deBash = process.platform === 'win32' && tramos.length > 2 && tramos[0].lit === '' && !tramos[0].comodin
+    && !tramos[1].comodin && /^[A-Za-z]$/.test(tramos[1].lit);
+  const enLaUnidad = deBash ? [{ ...tramos[1], re: escapar(`${tramos[1].lit}:`), lit: `${tramos[1].lit}:` }, ...tramos.slice(2)] : null;
+  return [...new Set([...tramosEnElDisco(tramos, carpetas, banderas), ...(enLaUnidad ? tramosEnElDisco(enLaUnidad, carpetas, banderas) : [])])];
+}
+
+/** Lo que existe en el disco donde caen los `tramos` de un patrón ya leído (`rutasDelPatron`), desde `carpetas`. */
+function tramosEnElDisco(tramos, carpetas, banderas) {
   // la ruta normalizada, como la ve el disco: sin `.`, sin tramos vacíos (`//`, la barra del final) y con `..` aplicado
   // (después de una variable o un comodín, `..` deja la carpeta sin saber: cualquiera)
   if (tramos[0].lit === '~+' && !tramos[0].comodin) tramos[0] = { re: '', lit: '.', variable: false, comodin: false };
   const enCasa = tramos[0].lit === '~' && !tramos[0].comodin;
-  const absoluto = enCasa || (tramos.length > 1 && tramos[0].lit === '' && !tramos[0].comodin);
+  // en Windows una ruta con unidad (`C:/…`) arranca en la raíz de esa unidad, como la lee el bash de Git
+  const unidad = process.platform === 'win32' && tramos.length > 1 && !tramos[0].comodin && /^[A-Za-z]:$/.test(tramos[0].lit)
+    ? `${tramos[0].lit.toUpperCase()}\\` : null;
+  const absoluto = enCasa || !!unidad || (tramos.length > 1 && tramos[0].lit === '' && !tramos[0].comodin);
   const resto = absoluto ? tramos.slice(1) : tramos;
   const norm = [];
   let subir = 0;
@@ -990,7 +1002,7 @@ function rutasDelPatron(s, carpetas) {
   const conVariableAlPrincipio = !absoluto && tramos[0].variable && tramos[0].re.startsWith('.*');
   // las carpetas de partida: la raíz del disco, la casa o cada carpeta donde cae (con `..` del principio, la de arriba);
   // con una variable al principio, cualquiera (la expresión no se ancla)
-  const partida = absoluto ? [enCasa ? os.homedir() : path.parse(process.cwd()).root] : carpetas;
+  const partida = absoluto ? [enCasa ? os.homedir() : unidad || path.parse(process.cwd()).root] : carpetas;
   const bases = conVariableAlPrincipio ? [null] : partida.map((b) => { let x = path.resolve(b); for (let k = 0; k < subir; k++) x = path.dirname(x); return x; });
   // un tramo que es sólo una variable puede valer `.` o varias carpetas: entre barras, opcional
   const unir = (trs) => trs.map((tr, k) => (tr.variable && tr.re === '.*' ? (k ? '(?:/.*)?' : '.*') : `${k ? '/' : ''}${tr.re}`)).join('');
@@ -1033,7 +1045,7 @@ function rutasDelPatron(s, carpetas) {
     for (const { rel, carpeta } of [{ rel: '', carpeta: true }, ...entradas]) {
       const abs = rel ? path.join(raiz, rel) : raiz;
       if (rel && calza(todo, abs)) out.add(abs);
-      if (carpeta && conNuevo && calza(deCarpetas, abs)) out.add(path.join(abs, t().lit));
+      if (carpeta && conNuevo && calza(deCarpetas, abs)) out.add(path.join(abs, tramos[tramos.length - 1].lit));
     }
   }
   return [...out];

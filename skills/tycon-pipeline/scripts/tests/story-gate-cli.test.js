@@ -3146,3 +3146,30 @@ test('LectorDeGuiones_NombreConSignosDeExpresion_SeBuscaTalCual (T-1937)', () =>
   assert.strictEqual(W.vecesAsignado('a\\ = 1\n', 'a\\'), 1);
   assert.strictEqual(W.vecesAsignado('a = 1\n', 'a\\'), 0);
 });
+
+// En Windows, un destino con unidad (`C:/…`, o `/c/…` como lo escribe el bash de Git) y una variable de un `for` se
+// busca desde la raíz de su unidad, como en Mac desde `/`, y alcanza el control que escribe (T-2159). Lo que alcanza sólo
+// archivos comunes sigue pasando
+test('harness: un destino absoluto con unidad y una variable de un for alcanza la ruta grave (T-2159)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['scripts/lib/signatures.js', 'docs/a.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-u',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  // el clon como lo escribe bash: en Windows `C:/Users/…` y `/c/Users/…`; en Mac y Linux, la ruta de siempre
+  const conBarras = clon.split('\\').join('/');
+  const formas = process.platform === 'win32' ? [conBarras, conBarras.replace(/^([A-Za-z]):/, (x, l) => `/${l.toLowerCase()}`)] : [clon];
+  for (const c of formas) {
+    const arriba = path.posix.dirname(c);
+    const frenan = [`for r in clon; do echo x >> ${arriba}/$r/scripts/lib/signatures.js; done`,
+      `for r in clon; do echo x >> "${arriba}/$r/scripts/lib/signatures.js"; done`];
+    if (c.startsWith('/')) frenan.push(`for d in ${c.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`);
+    for (const cmd of frenan) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+    const comun = `for r in clon; do echo x >> ${arriba}/$r/docs/a.md; done`;
+    assert.deepStrictEqual(consola(comun), { pasa: true }, comun);
+  }
+});
