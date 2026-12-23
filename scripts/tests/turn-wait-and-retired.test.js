@@ -633,10 +633,12 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
   const confirmada = OA.coordinadoraConfirmada;
   let vueltas = -1;
   const heap = [];
-  // cada vuelta pregunta una vez quién es la coordinadora: ahí se mide, y tras las vueltas pedidas deja de serlo. Antes de
-  // medir se junta la basura: sin eso se mide cuándo la junta node (en Windows, más tarde), no lo que queda retenido
+  // cada vuelta pregunta una vez quién es la coordinadora, y tras las vueltas pedidas deja de serlo. Se mide cada
+  // MEDIR_CADA vueltas, después de juntar la basura: sin eso se mide cuándo la junta node (en Windows, más tarde), no lo
+  // que queda retenido; juntarla en cada vuelta hacía la prueba más lenta que su tope en Windows
+  const MEDIR_CADA = 50;
   OA.coordinadoraConfirmada = (casa, o = {}) => {
-    if (vueltas >= 0) { if (global.gc) global.gc(); heap.push(process.memoryUsage().heapUsed); }
+    if (vueltas >= 0 && vueltas % MEDIR_CADA === 0) { if (global.gc) global.gc(); heap.push(process.memoryUsage().heapUsed); }
     vueltas += 1;
     return vueltas > vueltasPedidas ? null : confirmada(casa, { arnes, ...o });
   };
@@ -644,7 +646,7 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
   C.ownerWaitOnce(opts);
   vueltas = 0;
   Promise.resolve(C.ownerWait(opts)).then((r) => {
-    process.stdout.write(JSON.stringify({ heap, fin: r.text }));
+    process.stdout.write(JSON.stringify({ heap, vueltas, fin: r.text }));
   });
 }
 
@@ -659,9 +661,10 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
     encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
-  const { heap, fin } = JSON.parse(r.stdout);
+  const { heap, vueltas, fin } = JSON.parse(r.stdout);
   assert.match(fin, /ya no es la coordinadora confirmada/, 'terminó por las vueltas pedidas, no por una novedad');
-  assert.ok(heap.length >= 2000, `midió ${heap.length} vueltas`);
+  assert.ok(vueltas >= 2000, `dio ${vueltas} vueltas`);
+  assert.ok(heap.length >= 40, `midió ${heap.length} veces`);
   // la segunda quinta parte contra la última: la primera es el arranque
   const quinto = Math.floor(heap.length / 5);
   const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length / 1048576;
