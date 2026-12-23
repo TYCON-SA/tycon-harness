@@ -665,7 +665,7 @@ test('T12 FallaSinFrenar_QuedaAnotada @story-9.14 @ac-12', () => {
 
 // --- cómo corre --------------------------------------------------------------------------------------------------------
 
-test('T13 QueEsFallar @story-9.14 @ac-13', () => {
+test('T13 QueEsFallar @story-9.14 @ac-13', (t) => {
   const R = repoDePrueba();
   let r = correrMomento({ repo: R.dir, lista: [a('exit-two'), a('sleep'), a('create-file')] });
   const res = (ref) => r.resultados.find((x) => x.ref === `acciones-de-prueba/${ref}`);
@@ -703,7 +703,14 @@ test('T13 QueEsFallar @story-9.14 @ac-13', () => {
   assert.equal(r.resultados[0].resultado, 'ok', JSON.stringify(r.resultados));
   // una que mataron no «se pasó del tope»
   r = correrMomento({ repo: R.dir, lista: [a('kill-self')] });
-  assert.equal(r.resultados[0].motivo, 'la cortaron (SIGKILL)');
+  if (process.platform === 'win32') {
+    // matar un proceso en Windows lo termina con un código de salida, no con una señal: falla, y no por el tope
+    assert.equal(r.resultados[0].resultado, 'falla', JSON.stringify(r.resultados));
+    assert.doesNotMatch(r.resultados[0].motivo || '', /no terminó/, JSON.stringify(r.resultados));
+    t.diagnostic('NO MEDIDO en Windows: «la cortaron (SIGKILL)» — Windows no tiene señales POSIX, un proceso matado sale con un código y se lee «salió N»');
+  } else {
+    assert.equal(r.resultados[0].motivo, 'la cortaron (SIGKILL)');
+  }
   // un archivo de resultados ilegible: se guarda una copia, se anota y se vuelve a escribir bien
   const base = tmp('ea-ilegible-');
   fs.writeFileSync(path.join(base, 'extra-actions.json'), '{ esto no es json');

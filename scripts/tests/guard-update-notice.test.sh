@@ -43,8 +43,15 @@ rm -f "$PROD/auto-update.json"; perfil auto; s="$(aviso)"
 if tiene -- 'eligió «solo»' && tiene -- "sudo bash .*install-guard.sh --allow-auto-update" && tiene -- "contraseña"; then
   ok "T58c · marca ausente y «auto»: lo dice con el comando exacto para instalar el permiso (pide la contraseña)"
 else no "T58c · $(printf '%s' "$s" | tr '\n' ' ' | cut -c1-300)"; fi
-instalador="$(printf '%s' "$s" | sed -n 's/.*sudo bash \([^ ]*install-guard.sh\).*/\1/p' | head -1)"
-[ -n "$instalador" ] && [ -f "$instalador" ] && ok "T58d · la ruta del instalador del comando existe" || no "T58d · la ruta del comando («${instalador}») no existe"
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # el comando es `sudo bash <ruta>`, para una Mac. Acá el aviso sale porque la prueba le da una raíz falsa; una
+    # máquina Windows no tiene /opt/tycon real, y sin eso el aviso no sale (T58f)
+    echo "⏭ guard-update-notice: T58d NO MEDIDO en Windows: el freno de producción se instala sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»), y \`sudo bash\` no es un comando de Windows" ;;
+  *)
+    instalador="$(printf '%s' "$s" | sed -n 's/.*sudo bash \([^ ]*install-guard.sh\).*/\1/p' | head -1)"
+    [ -n "$instalador" ] && [ -f "$instalador" ] && ok "T58d · la ruta del instalador del comando existe" || no "T58d · la ruta del comando («${instalador}») no existe" ;;
+esac
 perfil password; s="$(aviso)"
 [ -z "$s" ] && ok "T58e · sin permiso y «con la contraseña» (lo de fábrica): no dice nada" || no "T58e · coincidiendo en lo de fábrica habló: $s"
 

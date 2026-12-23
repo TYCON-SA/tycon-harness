@@ -1068,3 +1068,54 @@ test('T8 (story 8.30) PushNightlyData_PublicTree_UsesHarnessTree: un árbol sin 
   assert.match(r.out, /scripts\/run\.sh/, 'y lo que cambió');
   assert.strictEqual(mainTip(w), before, 'nada viaja');
 });
+
+/** Un guardado en este proceso, con el git de verdad salvo lo que decida `push(n, real)`, que recibe el empuje n. */
+function saveInProcess(t, w, push) {
+  const cp = require('child_process');
+  const spawn = cp.spawnSync;
+  const limits = { fetch: [], push: [] };
+  t.mock.method(cp, 'spawnSync', (cmd, args, opts) => {
+    const order = cmd === 'git' && ['fetch', 'push'].find((o) => args.includes(o));
+    if (!order) return spawn(cmd, args, opts);
+    limits[order].push(opts.timeout);
+    const real = () => spawn(cmd, args, opts);
+    return order === 'push' ? push(limits.push.length, real) : real();
+  });
+  const said = [];
+  t.mock.method(console, 'log', (m) => said.push(m));
+  const code = require(SCRIPT).main(['save', '--repo', w.job, '--wait-ms', '0', '--message', 'm', '--', 'ultimo.json'],
+    { env: cleanEnv({ HARNESS_TREE: TREE }), log: (m) => said.push(m) });
+  t.mock.restoreAll();
+  return { code, limits, out: said.join('\n') };
+}
+const cutPush = () => ({ status: null, signal: 'SIGTERM', stdout: '', stderr: '', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) });
+
+test('PushNightlyData_EmpujeCortadoQueLlego_TerminaBien: traer y empujar tienen 3 minutos; el intento siguiente ve que main ya lo tiene', (t) => {
+  const w = world('cut-but-arrived');
+  writeFiles(w.job, { 'ultimo.json': '{"ts":"nuevo"}\n' });
+  const r = saveInProcess(t, w, (n, real) => { real(); return cutPush(); });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /intento 1: el empuje a main no terminó en 3 minutos; puede haber llegado igual/);
+  assert.match(r.out, /main ya tiene lo que escribió el paso/);
+  assert.deepStrictEqual(r.limits, { fetch: [180000, 180000], push: [180000] });
+  assert.strictEqual(mainText(w, 'ultimo.json'), '{"ts":"nuevo"}\n');
+});
+
+test('PushNightlyData_EmpujeCortado_NoAfirmaQueNoViajo: con un empuje cortado el rojo dice que no lo sabe, aunque el último intento falle por otra cosa', (t) => {
+  // 🔴 mutación: mirar sólo cómo terminó el último intento
+  const refused = () => ({ status: 1, signal: null, stdout: '', stderr: 'remote: rechazado a propósito' });
+  for (const [tag, push] of [['todos cortados', cutPush], ['cortado y después rechazado', (n) => (n === 1 ? cutPush() : refused())]]) {
+    const w = world('cut');
+    writeFiles(w.job, { 'ultimo.json': '{"ts":"nuevo"}\n' });
+    const r = saveInProcess(t, w, push);
+    assert.strictEqual(r.code, 1, `${tag}: ${r.out}`);
+    assert.match(r.out, /##vso\[task\.logissue type=error\][^\n]*— no sé si el resultado viajó: correr el trabajo de nuevo lo resuelve/, tag);
+    assert.doesNotMatch(r.out, /NO viajó/, tag);
+  }
+  // sin ninguno cortado, lo de siempre
+  const w = world('refused');
+  writeFiles(w.job, { 'ultimo.json': '{"ts":"nuevo"}\n' });
+  const r = saveInProcess(t, w, refused);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /el resultado NO viajó/);
+});

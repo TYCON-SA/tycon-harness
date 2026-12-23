@@ -120,6 +120,67 @@ function useRealObjects(env = process.env) {
   return env;
 }
 
+// ── git con tope que corta todo lo que lanzó ──────────────────────────────────────────────────────────────────────
+// El tope de spawnSync corta a git y no a lo que git lanzó. En un `fetch` o un `clone` git lanza a quien habla con la red
+// (`git-remote-http`) y a quien escribe lo que llega (`index-pack`), con la carpeta del repo como su carpeta de trabajo.
+// Cortado sólo git, esos siguen vivos: en Mac y Linux vuelven a escribir en la carpeta después de que quien llamó la
+// borró, y la carpeta reaparece; en Windows la tienen abierta y no se deja borrar.
+// Por eso un git con tope lo lanza un node chico que vive con quien llama y corta el árbol de git entero: al vencer el
+// tope, ante Ctrl-C o el pedido de terminar, y si muere quien lo lanzó. En Windows con `taskkill /T` mientras git vive (con
+// la raíz muerta ya no encuentra a los hijos). En Mac y Linux git corre en su propio grupo de procesos y se corta ese
+// grupo, sólo ése: primero el pedido de terminar (git borra sus temporales) y, al segundo, a la fuerza. Si git corriera
+// directo en un grupo propio, un Ctrl-C ya no le llegaría y seguiría bajando solo. En su grupo, git no tiene terminal:
+// nada le puede preguntar (ni ssh una clave de máquina o una contraseña), como ya pedían quienes lo llaman.
+const TREE_CUT_EXIT = 124;
+const TREE_CUT = `
+const { spawn, spawnSync } = require('child_process');
+const [ms, ...args] = process.argv.slice(1);
+const win = process.platform === 'win32';
+const child = spawn('git', args, { stdio: 'inherit', windowsHide: true, detached: !win }); // sin-tope: lo corta el reloj de este node chico, de abajo
+const parent = process.ppid;
+let ending = false;
+const groupAlive = () => { try { process.kill(-child.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const signalGroup = (s) => { try { process.kill(-child.pid, s); } catch (_) { /* ya no está */ } };
+function end(code) {
+  if (ending) return;
+  ending = true;
+  clearTimeout(timer);
+  if (watch) clearInterval(watch);
+  if (!child.pid) process.exit(code);
+  if (win) {
+    const taskkill = require('path').join(process.env.SystemRoot || 'C:\\\\Windows', 'System32', 'taskkill.exe');
+    spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 4000 });
+    process.exit(code);
+  }
+  signalGroup('SIGTERM');
+  const t0 = Date.now();
+  let killed = false;
+  setInterval(() => {
+    if (!groupAlive() || Date.now() - t0 > 2000) process.exit(code);
+    if (!killed && Date.now() - t0 > 1000) { killed = true; signalGroup('SIGKILL'); }
+  }, 20);
+}
+// un tope más grande que el que acepta setTimeout vencería al instante: se lo deja en el más grande
+const timer = setTimeout(() => end(${TREE_CUT_EXIT}), Math.min(Number(ms), 2147483647));
+const watch = win ? null : setInterval(() => { if (process.ppid !== parent) end(1); }, 500);
+if (!win) for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => end(130));
+child.on('error', (e) => { clearTimeout(timer); if (watch) clearInterval(watch); console.error(e.message); process.exitCode = 127; });
+child.on('exit', (code) => { if (ending) return; clearTimeout(timer); if (watch) clearInterval(watch); process.exitCode = code === null ? 1 : code; });
+`;
+/**
+ * `spawnSync('git', argv, options)` que, si vence `options.timeout`, corta también a todo lo que git lanzó y vuelve
+ * recién entonces: lo que venga después (borrar la carpeta) ya no tiene a nadie escribiendo en ella. Devuelve lo de
+ * spawnSync con `timedOut`; cortado, `status` es 124 y `error` queda vacío. Sin `timeout`, es spawnSync tal cual.
+ */
+function spawnGitCuttingTree(argv, options = {}) {
+  const { spawnSync } = require('child_process');
+  if (!options.timeout) return Object.assign(spawnSync('git', argv, { ...options, windowsHide: true }), { timedOut: false }); // sin-tope: sin tope pedido es el spawnSync de quien llama, que decide el suyo (los git locales del paso de terceros, como antes)
+  // el tope de acá llega 5 s después: por si el node chico no termina, o si algo que el corte no alcanzó sigue con la
+  // salida abierta (spawnSync espera a que se cierre)
+  const r = spawnSync(process.execPath, ['-e', TREE_CUT, String(Math.ceil(options.timeout)), ...argv], { ...options, timeout: options.timeout + 5000, windowsHide: true });
+  return Object.assign(r, { timedOut: Boolean(r.error && r.error.code === 'ETIMEDOUT') || r.status === TREE_CUT_EXIT });
+}
+
 // El tope por defecto de Node es 1 MB: con él, un listado de un repo grande vuelve cortado y con error.
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 // Sin tope, un git colgado (un candado, un disco de red, un remoto mudo) deja esperando para siempre a quien lo llamó. Es
@@ -252,3 +313,4 @@ function gitEnCopiaAjena(dir, args, opts = {}) {
 }
 
 module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, spawnGit, runGit, gitOut, gitOrThrow, gitEnCopiaAjena };
+module.exports.spawnGitCuttingTree = spawnGitCuttingTree;
