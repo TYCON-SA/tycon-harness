@@ -526,6 +526,17 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
 });
 
+test('NotOnWindows_GateOnlySuites_Declared_TheOnesThatAlsoMeasureTheBrakeStay @T-1963 las suites que miden sólo la puerta de producción no corren en Windows; las que además miden el freno solo, sí', () => {
+  for (const ruta of ['tests/prod-firewall.test.sh', 'tests/prod-firewall-deleted-server.test.sh']) {
+    assert.match(W.NOT_ON_WINDOWS[ruta] || '', /sólo la puerta de producción/, ruta);
+    assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/, ruta);
+  }
+  // el freno corre en Windows (lo registra Codex), y estas dos miden veredictos suyos que ninguna otra suite mide ahí
+  for (const ruta of ['tests/prod-emergency.test.sh', 'tests/prod-azure-admin.test.sh', 'tests/production-single-name.test.sh']) {
+    assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), `${ruta} no se declara fuera de Windows`);
+  }
+});
+
 test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
   for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
 });
