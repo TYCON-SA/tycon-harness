@@ -325,9 +325,6 @@ test('T8 Inventario_ElArnesNoTieneNinguno', (t) => {
   assert.deepStrictEqual(r.sinFijar, [], dicho);
   assert.deepStrictEqual(r.aMano, [], dicho);
   assert.deepStrictEqual(r.excepcionesMuertas, [], dicho);
-  const copia = 'scripts/production/guard-libs/lib/legacy-names.js';
-  assert.ok(Object.prototype.hasOwnProperty.call(INV.EXCEPCIONES, copia), 'la copia del freno de producción está en EXCEPCIONES');
-  assert.match(fs.readFileSync(path.join(REPO, copia), 'utf8'), /LC_ALL: 'C'/, 'la copia del freno de producción sigue con su idioma propio');
   // los casos del banco que copian suelto un guion que carga la biblioteca la copian también: sin ella el guion calla,
   // frena o dice «git no contestó», y el caso mide otra cosa (lo encontró el pase adversarial en el aviso de engram)
   const sinBiblioteca = casosDelBancoSinLaBiblioteca(path.join(REPO, 'scripts', 'controls-bench', 'cases'));

@@ -98,6 +98,8 @@ function designarCoordinadora(home, { sid = 's-coord', enviados = ['m-1'], frase
 
 const CRITICO = { rule_id: 'DODRT-C9', severity: 'CRITICAL', advisor: 'orquestador', file: '.advisors/dod-runtime/9.91-smoke.md', disposition: 'waived', reason: 'repo sin commits' };
 const lineas = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** La firma de la exención en el registro común. */
+const firmaDeLaExencion = (estado) => require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js')).firmas(estado).firmas.map((f) => f.renglon).find((g) => g.name === 'critical-waiver-signed');
 // como en Claude Code: antes del comando corre la puerta Bash, que le muestra el crítico a la persona. Corre desde una
 // copia propia del arnés, igual que el guion que nombra el comando: el freno reconoce un guion del arnés según el estado
 // de git del clon
@@ -359,7 +361,7 @@ test('WaiveCritical_OkDelDevEnElChat_Manual @story-8.63 @ac-2', () => {
   assert.deepEqual([c.rule_id, c.file, c.tipo, c.quien, c.via, c.cita], [CRITICO.rule_id, CRITICO.file, 'manual', 'dev-de-prueba', 'waive-critical (ventana)', undefined]);
   const ap = lineas(path.join(lab.runDir, 'approvals.jsonl')).find((l) => /DODRT-C9/.test(l.que));
   assert.deepEqual([ap.tipo, ap.quien], ['manual', 'dev-de-prueba']);
-  const firma = lineas(path.join(lab.home, '.claude', '.tycon-pipeline', 'gates.log')).find((l) => l.name === 'critical-waiver-signed');
+  const firma = firmaDeLaExencion(path.join(lab.home, '.claude', '.tycon-pipeline'));
   assert.deepEqual([firma && firma.via, firma && firma.destino], ['ventana', lab.sid]);
   const w = lab.writeFindings([CRITICO]);
   assert.equal(w.status, 0, `${w.stdout}${w.stderr}`);
@@ -405,7 +407,7 @@ test('WaiveCritical_PorDelegacion_DiceQueFirmoLaCoordinadora @story-8.139 @ac-30
   assert.ok(c.delegacion, 'nombra en nombre de quién firmó');
   const st = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(lab.home);
   const gates = fs.readFileSync(path.join(st, 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const firmada = gates.find((g) => g.name === 'critical-waiver-signed');
+  const firmada = firmaDeLaExencion(st);
   assert.deepEqual([firmada.via, firmada.sesion, firmada.destino], ['delegacion', 's-coord', lab.sid]);
   assert.equal(gates.find((g) => g.name === 'critical-waiver').via, c.via);
   assert.match(r.stderr, /automático, por delegación, coordinadora \(sesión s-coord\) por /);

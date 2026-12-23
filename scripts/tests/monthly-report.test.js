@@ -433,6 +433,9 @@ test('MonthlyReport_Termometro_ConsumoPorClase', (t) => {
   assert.strictEqual(mr.claseDelPaso('4'), null, 'el 4 viejo era implementar y correr las pruebas');
   assert.strictEqual(mr.claseDelPaso('1+2'), null, 'validar la historia y armar el plan son de clases distintas');
   assert.strictEqual(mr.claseDelPaso('zzz'), null);
+  // la clase sale de los datos de los pasos: ninguno queda sin ella
+  const pasos = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'));
+  for (const s of [...pasos.steps, pasos.close]) assert.ok(['crear', 'verificar', 'tramite'].includes(mr.claseDelPaso(s.id)), s.id);
 
   // ninguna corrida del mes con su consumo: no es «0 %»
   const vacia = casaNueva(t);

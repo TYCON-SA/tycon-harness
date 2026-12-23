@@ -653,7 +653,8 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   // lleva el mismo número de vuelta. Pedida para otra sesión, la de la variable ya es la de esa corrida (paraOtraSesion)
   const sid = sesion || sessionIdFileKey();
   const corrida = rr.deLaCorrida(marcador, sid);
-  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g, destino: g.destino || sid })}\n`); };
+  const deLaVuelta = (g) => ({ ts: new Date().toISOString(), story: storyId, iter, ...g, destino: g.destino || sid });
+  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify(deLaVuelta(g))}\n`); };
   // pedida para otra sesión sin firma que dar: se dice por qué no la necesita y quién la pide
   const laPideLaCorrida = 'La pide la sesión de la corrida, con el set sin --extra-round ni --for-session';
   // la vuelta extra para otra sesión es de la historia de su corrida, no de la que diga --story
@@ -782,7 +783,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     }
     const ow = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
     const r = ow.exigir({ firma: 'extra-round', argv: process.argv.slice(1), resumen: `vuelta extra ${iter} de revisores de la story ${storyId}`,
-      propia: PROPIA, anotar: (g) => anotar(g), antes });
+      propia: PROPIA, anotar: deLaVuelta, antes });
     if (r.codigo !== 0) return `🛑 No se autorizó la vuelta extra ${iter}: ${r.motivo}.\n`;
     const f = ow.fijarDestino({ r, propia: PROPIA, necesitaMarcador: !!estadoPipeline.paraOtra, leerMarcador: (sid) => ow.marcadorEn(path.join(stateDir, 'active', `${sid}.json`)) });
     if (f.codigo !== 0) { process.stderr.write(`🛑 No se sirvió la vuelta extra ${iter}: ${f.motivo}. No escribí nada.\n`); process.exit(f.codigo); }

@@ -191,15 +191,13 @@ test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el contr
   assert.notEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /pasar el tope lo aprueba el click de la persona/);
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
-  const gates = path.join(estado(h), 'gates.log');
-  const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
-  assert.doesNotMatch(firmado, /adhoc-lane:sobre-cupo-signed/, 'la delegación no firma lo que el guion niega después');
+  const firmado = (casa) => require('../../../../scripts/lib/signature-log.js').firmas(estado(casa)).firmas.map((f) => f.renglon.name);
+  assert.deepStrictEqual(firmado(h), [], 'la delegación no firma lo que el guion niega después');
   // con «hecho y avisado» (pestaña sin permisos), tampoco
   const h2 = tmp('home-');
   const av = marker(h2, 's28e', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, via: 'avisado' });
   assert.notEqual(av.status, 0, av.stderr);
-  const g2 = path.join(estado(h2), 'gates.log');
-  assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
+  assert.deepStrictEqual(firmado(h2), []);
 });
 
 // la copia del arnés con las dos mitades de T-1946: el perfil nombra pasar el tope, y team-repos.json, los repos del arnés

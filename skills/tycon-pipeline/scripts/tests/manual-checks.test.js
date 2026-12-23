@@ -112,6 +112,8 @@ const marcar = (lab, acs, extra = [], opts = {}) => lab.marker(['mark-tested', '
 const lineas = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const marcas = (lab) => lineas(path.join(lab.runDir, 'manual-checks.jsonl'));
 const gates = (lab) => lineas(path.join(lab.stateDir, 'gates.log'));
+/** Las firmas de la prueba a mano en el registro común. */
+const firmasAMano = (lab) => require(path.join(REAL, 'scripts', 'lib', 'signature-log.js')).firmas(lab.stateDir).firmas.map((f) => f.renglon).filter((x) => x.name === 'manual-test-signed');
 const cierre = (lab) => MC().freno({ storyPath: lab.story, storyId: '9.94', runDir: lab.runDir, stateDir: lab.stateDir, esPantalla: true });
 
 test('ManualChecks_ClaveRota_SeTrataComoPrendida @story-7.46 @ac-8', () => {
@@ -172,7 +174,7 @@ test('ManualChecks_OkQueNombra_Marca @story-7.46 @ac-10', () => {
   assert.deepEqual(m.map((x) => x.ac), [2, 3]);
   assert.ok(m.every((x) => x.quien === 'Dev de Prueba' && x.via === 'ventana' && !('cita' in x) && x.story === '9.94'));
   assert.equal(gates(lab).filter((x) => x.name === 'manual-check').length, 2);
-  const firma = gates(lab).filter((x) => x.name === 'manual-test-signed');
+  const firma = firmasAMano(lab);
   assert.equal(firma.length, 1);
   assert.deepEqual([firma[0].via, firma[0].destino], ['ventana', lab.sid]);
 });
@@ -194,7 +196,7 @@ test('MarcaAMano_ForSession_EscribeLaCorridaDestino (T5) @story-8.142 @ac-2 @ac-
     env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: 's-coord' }, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: ahora + 60000, plataforma: 'darwin' } }) });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepEqual(marcas(lab).map((x) => [x.ac, x.story]), [[1, '9.94'], [2, '9.94']], 'las marcas quedaron en la corrida de s-dest');
-  const firma = gates(lab).filter((x) => x.name === 'manual-test-signed');
+  const firma = firmasAMano(lab);
   assert.deepEqual([firma.length, firma[0].sesion, firma[0].destino], [1, 's-coord', 's-dest']);
   const aprobacion = lineas(path.join(lab.runDir, 'approvals.jsonl')).find((l) => /prueba a mano/.test(l.que));
   assert.equal(aprobacion.por, 's-coord', 'la constancia dice quién la pidió');

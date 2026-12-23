@@ -2875,3 +2875,20 @@ test('T2173-5 Turno_Tomado_LaPestanaContestaCargandoYDespuesLaVista @ficha-T-217
     });
   } finally { soltar(); }
 });
+
+test('Filas_SalenDeLaTablaDePasos_MismosNumerosPublicados — las filas del tablero salen de steps.json con los números de antes', () => {
+  // los números que publica el tablero: un paso sumado al final no los mueve; uno en el medio cambia el sentido de la
+  // página, y esta prueba lo frena
+  const published = { start: 0, 'validate-story': 1, plan: 2, 'approve-plan': 3, implement: 4, 'run-tests': 5, reviewers: 7,
+    'adversarial-pass': 7, findings: 8, 'live-check': 8, 'prepare-commit': 9,
+    0: 0, '0b': 0, '0c': 0, 1: 1, 2: 2, 3: 3, 4: 6, 5: 7, '5b': 7, '7b': 7, 6: 8, 7: 8, '7c': 8, 8: 9 };
+  const run = (marker) => runs.modeloDeCorrida({ marker: { startedAt: '2026-12-01T10:00:00Z', ...marker }, gates: [] });
+  for (const [id, row] of Object.entries(published)) assert.strictEqual(run({ stepsCompleted: [id] }).ultimo_paso, row, id);
+  // sin marcas: el esquema nuevo no pide la fila del 4 viejo; el viejo no pide las dos que lo partieron
+  assert.deepStrictEqual(run({ stepScheme: 2 }).sin_marca, [0, 1, 2, 3, 4, 5, 7, 8, 9]);
+  assert.deepStrictEqual(run({ stepTimings: { 0: { completedAt: '2026-12-01T10:01:00Z' } } }).sin_marca, [1, 2, 3, 6, 7, 8, 9]);
+  // los pasos con bandera y los sub-pasos viejos no son fila propia: no quedan «en curso»
+  const running = (k) => run({ stepScheme: 2, stepTimings: { [k]: { startedAt: '2026-12-01T10:05:00Z' } } }).paso_en_curso;
+  for (const k of ['adversarial-pass', 'live-check', '0b', '0c', '5b', '7b', '7c']) assert.strictEqual(running(k), null, k);
+  assert.strictEqual(running('reviewers'), 7);
+});
