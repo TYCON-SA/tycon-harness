@@ -16,6 +16,7 @@
  *
  * Sin `strict` no lanza: si no puede escribir, devuelve `{ ok: false, error }`. `firmar()` lo llama en firme.
  * Los escapes del freno de seguridad no pasan por acá: su constancia se escribe al pedir la ventana, antes de la firma.
+ * Los escapes también van al común, como sucesos: los escribe `appendEscape` y los leen los informes con `readEscapes`.
  */
 const fs = require('fs');
 const path = require('path');
@@ -26,6 +27,8 @@ const { casaDeLaCuenta } = require('./real-home.js');
 const stateDir = (casa) => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa);
 
 const FILE = 'signatures.jsonl';
+// un renglón con `event` es un suceso (un escape), no una firma: ningún lector de firmas lo cuenta
+const esSuceso = (o) => !!o && typeof o === 'object' && o.event != null;
 // `review`: la coordinadora por delegación, respaldada por el veredicto aprobado de la revisión automática que ella lanzó
 // (la aprobación de un plan de rutina): nivel 1, delegada
 // `notified`: lo de rutina que se hizo sin firma en una pestaña sin permisos, con aviso a la persona (owner-window.js)
@@ -193,7 +196,7 @@ function leerComun(estado, { estricto = false } = {}) {
  */
 function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = false } = {}) {
   const { filas } = leerComun(estado, { estricto });
-  const primera = filas.find((c) => c && c.v === VERSION && Number.isFinite(hora(c)));
+  const primera = filas.find((c) => c && !esSuceso(c) && c.v === VERSION && Number.isFinite(hora(c)));
   if (!primera) return renglones;
   const corte = hora(primera);
   const desdeElCorte = (o) => !(hora(o) < corte);
@@ -202,7 +205,7 @@ function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = f
   const porClave = new Map();
   const viejas = [];
   for (const c of filas) {
-    if (!c || typeof c.signature !== 'string' || !desdeElCorte(c)) continue;
+    if (!c || esSuceso(c) || typeof c.signature !== 'string' || !desdeElCorte(c)) continue;
     if (c.v !== VERSION) { viejas.push(c); continue; }
     const r = comoRenglonDeGates(c);
     const k = clave(r);
@@ -278,7 +281,7 @@ function lastSignatureFor(sessionId, { paths = [logPath()], now = Date.now() } =
       if (!l.includes(sessionId)) continue;
       let o;
       try { o = JSON.parse(l); } catch (_) { continue; }
-      if (!o || (o.target !== sessionId && o.ordered_by !== sessionId)) continue;
+      if (!o || esSuceso(o) || (o.target !== sessionId && o.ordered_by !== sessionId)) continue;
       const t = typeof o.ts === 'string' ? Date.parse(o.ts) : NaN;
       if (!Number.isFinite(t) || t > now) continue;
       if (ultima === null || t > ultima) ultima = t;
@@ -298,4 +301,119 @@ function signedSince(sessionId, estado, cutoffMs) {
   return { viva: r.ts !== null && Date.parse(r.ts) >= cutoffMs };
 }
 
-module.exports = { FILE, VIAS, VERSION, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun, sinElComun };
+// ── Los escapes: sucesos del común, no firmas ────────────────────────────────────────────────────────────────────────
+// Mientras dure la transición, un escape va tal cual a `bypass.log` y al común como `{ ts, event: 'escape', escape }`,
+// sin campos de firma: quien cuenta firmas lo saltea por `event`. Ésta es la única función que escribe un escape.
+
+const ESCAPES_FILE = 'bypass.log';
+const EVENT_ESCAPE = 'escape';
+
+/**
+ * Anota el escape `linea` en los dos registros de la carpeta `estado`. Nunca tira: `{ ok, errors: [{ file, code }] }`.
+ * `text`: el renglón de bypass.log ya armado (el del gancho de shell). `defer`: una lista donde deja los pares
+ * `[archivo, texto]` sin escribirlos (el chequeo previo de marker.js). `aviso`: quien escribe, para decir cada falla en stderr.
+ */
+function appendEscape(estado, linea, { text = null, defer = null, aviso = null } = {}) {
+  const r = escribirEscape(estado, linea, { text, defer });
+  if (aviso) {
+    for (const f of r.errors) {
+      try { process.stderr.write(`⚠️  ${aviso}: no pude anotar el escape en ${f.file} (${f.code})\n`); } catch (_) { /* sin salida */ }
+    }
+  }
+  return r;
+}
+
+function escribirEscape(estado, linea, { text, defer }) {
+  const errors = [];
+  try {
+    if (!linea || typeof linea !== 'object' || Array.isArray(linea)) throw Object.assign(new Error('el escape no es un objeto'), { code: 'EINVAL' });
+    const pares = [
+      [path.join(estado, ESCAPES_FILE), `${typeof text === 'string' ? text.replace(/\n+$/, '') : JSON.stringify(linea)}\n`],
+      [path.join(estado, FILE), `${JSON.stringify({ ts: typeof linea.ts === 'string' ? linea.ts : new Date().toISOString(), event: EVENT_ESCAPE, escape: linea })}\n`],
+    ];
+    if (Array.isArray(defer)) { defer.push(...pares); return { ok: true, errors }; }
+    try { fs.mkdirSync(estado, { recursive: true }); } catch (_) { /* lo dice la escritura de cada uno */ }
+    for (const [archivo, texto] of pares) {
+      try { fs.appendFileSync(archivo, texto, 'utf8'); } catch (e) { errors.push({ file: path.basename(archivo), code: (e && (e.code || e.message)) || String(e) }); }
+    }
+  } catch (e) {
+    errors.push({ file: ESCAPES_FILE, code: (e && (e.code || e.message)) || String(e) }, { file: FILE, code: (e && (e.code || e.message)) || String(e) });
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Los escapes de los dos registros de `estado`, cada uno una vez: bypass.log entero, más cada escape del común sin su igual
+ * en bypass.log (de a uno). Con la forma de `leerRegistro` (controls-table.js): `{ estado, filas, malas, sinFecha, body }`.
+ * Un común ilegible no cambia lo de bypass.log (`comun: 'ilegible'`). `body`: bypass.log tal cual, más los que sólo están
+ * en el común (lo que sube la subida). Con `desde` o `hasta` (ISO), `filas` son las de [desde, hasta).
+ */
+function readEscapes(estado, { desde, hasta } = {}) {
+  let crudo = null;
+  try { crudo = fs.readFileSync(path.join(estado, ESCAPES_FILE)); } catch (e) {
+    if (!e || e.code !== 'ENOENT') return { estado: 'ilegible', filas: [], malas: 0, sinFecha: 0, motivo: (e && (e.code || e.message)) || String(e), body: null };
+  }
+  const viejas = [];
+  let malas = 0;
+  for (const l of (crudo ? crudo.toString('utf8') : '').split('\n')) {
+    if (!l.trim()) continue;
+    let r;
+    try { r = JSON.parse(l); } catch (_) { malas++; continue; }
+    if (!r || typeof r !== 'object' || Array.isArray(r)) { malas++; continue; }
+    viejas.push(r);
+  }
+  let comun = 'ok';
+  const soloEnElComun = [];
+  try {
+    const sinPar = new Map();
+    for (const r of viejas) { const k = JSON.stringify(r); sinPar.set(k, (sinPar.get(k) || 0) + 1); }
+    for (const c of leerComun(estado).filas) {
+      if (!c || c.event !== EVENT_ESCAPE || !c.escape || typeof c.escape !== 'object' || Array.isArray(c.escape)) continue;
+      const k = JSON.stringify(c.escape);
+      if (sinPar.get(k) > 0) { sinPar.set(k, sinPar.get(k) - 1); continue; }
+      soloEnElComun.push(c.escape);
+    }
+  } catch (_) { comun = 'ilegible'; }
+  if (crudo === null && !soloEnElComun.length) return { estado: 'ausente', filas: [], malas: 0, sinFecha: 0, body: null, ...(comun === 'ok' ? {} : { comun }) };
+  const filas = [];
+  let sinFecha = 0;
+  for (const r of [...viejas, ...soloEnElComun]) {
+    // con un período, un renglón sin fecha no se sabe de cuándo es: no entra, y se cuenta aparte
+    if ((desde || hasta) && typeof r.ts !== 'string') { sinFecha++; continue; }
+    if (desde && r.ts < desde) continue;
+    if (hasta && r.ts >= hasta) continue;
+    filas.push(r);
+  }
+  let body = crudo || Buffer.alloc(0);
+  if (soloEnElComun.length) {
+    const sep = body.length && body[body.length - 1] !== 0x0a ? '\n' : '';
+    body = Buffer.concat([body, Buffer.from(`${sep}${soloEnElComun.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8')]);
+  }
+  return { estado: 'ok', filas, malas, sinFecha, body, ...(comun === 'ok' ? {} : { comun }) };
+}
+
+/** Si el común tiene renglones y todos son sucesos: para quien cuenta firmas es «no hay registro», no «cero firmas». */
+function soloSucesos(texto) {
+  const lineas = String(texto || '').split('\n').filter((l) => l.trim());
+  if (!lineas.length) return false;
+  return lineas.every((l) => { try { return esSuceso(JSON.parse(l)); } catch (_) { return false; } });
+}
+/** `soloSucesos` del archivo `archivo`; lo que no se lee no es «sólo sucesos» (lo dice quien lo lee). */
+function soloSucesosEn(archivo) {
+  try { return soloSucesos(fs.readFileSync(archivo, 'utf8')); } catch (_) { return false; }
+}
+
+module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun, sinElComun, appendEscape, readEscapes, soloSucesos, soloSucesosEn };
+
+// El gancho de shell: `printf '<renglón>' | node signature-log.js escape --state <carpeta>`; sale 1 si bypass.log falló.
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--state');
+  if (args[0] !== 'escape' || i < 0 || !args[i + 1]) { process.stderr.write('uso: node signature-log.js escape --state <carpeta> < renglón\n'); process.exit(2); }
+  let text = '';
+  let linea = null;
+  try { text = fs.readFileSync(0, 'utf8').trim(); linea = JSON.parse(text); } catch (_) { linea = null; }
+  if (!linea || typeof linea !== 'object' || Array.isArray(linea)) { process.stderr.write('signature-log.js escape: el renglón no es un objeto JSON\n'); process.exit(1); }
+  const r = appendEscape(args[i + 1], linea, { text, aviso: 'signature-log.js escape' });
+  process.exit(r.errors.some((e) => e.file === ESCAPES_FILE) ? 1 : 0);
+}

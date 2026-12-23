@@ -241,10 +241,8 @@ function ghMergeIlegible(comando) {
 function constancia(tipo, texto, comando) {
   console.error(`${TAG} ${texto}`);
   try {
-    const dir = path.join(stateDirOf(os.homedir()));
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, 'bypass.log'),
-      JSON.stringify({ ts: new Date().toISOString(), type: tipo, command: String(comando).slice(0, 500) }) + '\n');
+    require(path.join(__dirname, '..', 'lib', 'signature-log.js')).appendEscape(path.join(stateDirOf(os.homedir())),
+      { ts: new Date().toISOString(), type: tipo, command: String(comando).slice(0, 500) }, { aviso: 'pr-auto-complete-guard' });
   } catch { /* la constancia en stderr ya salió */ }
 }
 
