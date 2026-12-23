@@ -183,9 +183,14 @@ function leerComun(estado, { estricto = false } = {}) {
  *   · con un renglón del común sin v 2 que lo empareja (el código de antes), queda el de gates.log;
  *   · sin ninguno de los dos, no cuenta.
  * Una firma v 2 sin su renglón en gates.log tampoco cuenta: mientras se escriben los dos, borrar uno solo basta para que
- * una firma deje de valer, como hasta ahora. `estricto`: ver `leerComun`.
+ * una firma deje de valer, como hasta ahora. Es la lectura de los frenos a los que una firma les da permiso.
+ * `cualquiera`: la de los frenos a los que una firma les quita permiso (la presencia del dueño, las exenciones que le
+ * sacan el ok de guardar a la coordinadora). Ahí perder una firma afloja, así que cuenta la de cualquiera de los dos
+ * registros: cada `-signed` de gates.log queda (el emparejado, sacado del común), y al final, en el orden del común, las
+ * firmas v 2 sin su renglón. Esos frenos leen todas las firmas y filtran después: el orden no les importa.
+ * `estricto`: ver `leerComun`.
  */
-function conFirmasDelComun(estado, renglones, { estricto = false } = {}) {
+function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = false } = {}) {
   const { filas } = leerComun(estado, { estricto });
   const primera = filas.find((c) => c && c.v === VERSION && Number.isFinite(hora(c)));
   if (!primera) return renglones;
@@ -213,12 +218,14 @@ function conFirmasDelComun(estado, renglones, { estricto = false } = {}) {
     return true;
   };
   const out = [];
+  const usadas = new Set();
   for (const o of renglones) {
     if (!esFirmaDeGates(o) || !desdeElCorte(o)) { out.push(o); continue; }
     const lista = porClave.get(clave(o));
-    if (lista && lista.length) { out.push(nuevas[lista.shift()]); continue; }
-    if (conParViejo(o)) out.push(o);
+    if (lista && lista.length) { const i = lista.shift(); usadas.add(i); out.push(nuevas[i]); continue; }
+    if (cualquiera || conParViejo(o)) out.push(o);
   }
+  if (cualquiera) nuevas.forEach((r, i) => { if (!usadas.has(i)) out.push(r); });
   return out;
 }
 

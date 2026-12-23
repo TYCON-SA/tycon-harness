@@ -737,8 +737,9 @@ function firmasDeLaCorrida(m) {
     try { j = JSON.parse(l); } catch (_) { throw new Error(`${p} tiene un renglón de firma que no se lee: podría ser una exención`); }
     if (j && /-signed$/.test(String(j.name))) firmadas.push(j);
   }
-  // desde el corte, las firmas salen del registro común, leído entero y en firme (signature-log.js `conFirmasDelComun`)
-  const conElComun = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(STATE_DIR, firmadas, { estricto: true });
+  // desde el corte, también las del registro común, leído entero y en firme (signature-log.js `conFirmasDelComun`): una
+  // exención perdida dejaría a la coordinadora dar un ok que hoy no da; por eso cuenta la de cualquiera de los dos registros
+  const conElComun = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(STATE_DIR, firmadas, { estricto: true, cualquiera: true });
   return require('./save-ok.js').exencionesDeLaCorrida(conElComun, m);
 }
 

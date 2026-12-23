@@ -131,8 +131,9 @@ function firmasDeGates(estado) {
     try { j = JSON.parse(l); } catch (_) { continue; }
     if (j && typeof j.name === 'string' && /-signed$/.test(j.name)) out.push(j);
   }
-  // desde el corte, las firmas salen del registro común (signature-log.js `conFirmasDelComun`)
-  return require('./signature-log.js').conFirmasDelComun(estado, out);
+  // desde el corte, también las del registro común (signature-log.js `conFirmasDelComun`): una firma perdida haría ver al
+  // dueño ausente, que le da más a la coordinadora; por eso cuenta la de cualquiera de los dos registros
+  return require('./signature-log.js').conFirmasDelComun(estado, out, { cualquiera: true });
 }
 
 /**

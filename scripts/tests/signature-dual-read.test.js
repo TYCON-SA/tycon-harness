@@ -144,15 +144,35 @@ test('T8 un común ilegible: una carpeta en su lugar tira; en firme, un renglón
   assert.deepStrictEqual(log.conFirmasDelComun(otro, [primera]).map((o) => o.name), ['save-signed']);
 });
 
-test('T9 la presencia del dueño (owner-away.js) sale del común desde el corte', (t) => {
+test('T9 la presencia del dueño (owner-away.js) cuenta la firma de cualquiera de los dos registros', (t) => {
   const dir = carpeta(t);
   const antes = firmado('save', AHORA - 7200000);
   const despues = firmado('save', AHORA, { via: 'click', aprobada_ts: iso(AHORA - 30000) });
-  escribir(dir, 'gates.log', [antes, despues, firmado('save', AHORA + 60000)]);
+  const soloGates = firmado('save', AHORA + 60000);
+  escribir(dir, 'gates.log', [antes, despues, soloGates]);
   assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA + 60000);
+  // desde el corte, la que está sólo en gates.log sigue contando: perderla haría ver al dueño ausente
   escribir(dir, 'signatures.jsonl', [filaV2(despues, 'click')]);
-  // el -signed de gates.log de después del corte ya no cuenta; el del común, con la hora de su click
-  assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA - 30000);
+  assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA + 60000);
+  // y la que está sólo en el común, también
+  const soloComun = firmado('save', AHORA + 120000);
+  escribir(dir, 'gates.log', [antes, despues]);
+  escribir(dir, 'signatures.jsonl', [filaV2(despues, 'click'), filaV2(soloComun)]);
+  assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA + 120000);
+});
+
+test('T16 «cualquiera»: cada -signed de gates.log queda, el emparejado sale del común, y al final las v 2 sin su renglón', (t) => {
+  const dir = carpeta(t);
+  const par = firmado('critical-waiver', AHORA, { storyPath: '/repo/h.md' });
+  const soloGates = firmado('runtime-waiver', AHORA + 1000);
+  const soloComun = firmado('critical-waiver', AHORA + 2000, { sesion: 'ses-z', destino: 'ses-z' });
+  escribir(dir, 'signatures.jsonl', [filaV2(par), filaV2(soloComun)]);
+  const vistos = log.conFirmasDelComun(dir, [par, soloGates], { cualquiera: true });
+  assert.deepStrictEqual(vistos.map((o) => `${o.name}@${o.ts}`), [par, soloGates, soloComun].map((o) => `${o.name}@${o.ts}`));
+  assert.deepStrictEqual(vistos[0], par);
+  assert.strictEqual(vistos[1], soloGates);
+  // la lectura de los dos registros, con los mismos renglones, deja sólo la emparejada
+  assert.deepStrictEqual(log.conFirmasDelComun(dir, [par, soloGates]).map((o) => o.name), ['critical-waiver-signed']);
 });
 
 test('T10 las vueltas extra (review-rounds.js) ven la firma con los dos registros, y sin el común no', (t) => {
