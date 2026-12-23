@@ -450,3 +450,48 @@ test('CiRedLane_FueraDelRepo_EnlacesYPuntos (T16) @story-9.2 @ac-1', (t) => {
   assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, 'afuera', 'nuevo', 'x.js')), true, 'un enlace hacia afuera');
   assert.doesNotMatch(String(abrir(m, [], { allowedFiles: [path.join(enlace, 'src', 'nueva', 'x.js')] }).problema), /no son del repo/);
 });
+
+// 🔴 Falla con: el resultado de la CI de un camino corto del arnés que sale por los canales con la coordinadora viva, o el
+//    de un producto (solo o mezclado con uno del arnés), sin repo, sin coordinadora viva o sin poder leer que deja de salir;
+//    o el renglón de gates.log de un producto que cambia (T-2200).
+test('CiRedLane_CiDelCaminoCortoDelArnes_SoloAlCuidador (T18) — T-2200', async (t) => {
+  const m = mundo(t);
+  const delArnes = (repos) => (repos.every((r) => r === m.repo) ? null : 'no es uno de los repos del arnés');
+  const viva = () => ({ sesion: 'coord' });
+  const P = [{ repo: m.repo, numero: 7 }];
+  assert.strictEqual(espera.soloAlCuidador(P, { porQueNo: delArnes, viva }), true, 'del arnés con coordinadora viva');
+  assert.strictEqual(espera.soloAlCuidador(P, { porQueNo: delArnes, viva: () => null }), false, 'sin coordinadora viva');
+  assert.strictEqual(espera.soloAlCuidador([...P, { repo: path.join(m.home, 'producto'), numero: 8 }], { porQueNo: delArnes, viva }), false, 'mezclado con un producto');
+  assert.strictEqual(espera.soloAlCuidador([{ repo: path.join(m.home, 'producto'), numero: 8 }], { porQueNo: delArnes, viva }), false, 'un producto');
+  assert.strictEqual(espera.soloAlCuidador([{ numero: 7 }], { porQueNo: delArnes, viva }), false, 'sin repo');
+  assert.strictEqual(espera.soloAlCuidador([], { porQueNo: delArnes, viva }), false, 'sin pedidos');
+  assert.strictEqual(espera.soloAlCuidador(P, { porQueNo: () => { throw new Error('no se lee'); }, viva }), false, 'sin poder leer');
+  // la espera del arreglo de un rojo es de un camino corto; la de una corrida avisa siempre
+  assert.strictEqual(espera.alCuidadorDeLaLista({ closeAdhoc: true, pedidos: P }, { porQueNo: delArnes, viva }), true, 'el arreglo de un rojo');
+  assert.strictEqual(espera.alCuidadorDeLaLista({ storyId: '9.2', pedidos: P }, { porQueNo: delArnes, viva }), false, 'la corrida de una historia');
+  // los avisos, espiados: notify.js reemplazado en la caché, así ninguno sale de verdad
+  const rutaNotify = require.resolve(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
+  const enviados = [];
+  const previo = require.cache[rutaNotify];
+  require.cache[rutaNotify] = { id: rutaNotify, filename: rutaNotify, loaded: true, exports: { canalesListos: () => ({ canales: ['espia'] }), avisar: (o) => { enviados.push(o.texto); } } };
+  t.after(() => { if (previo) require.cache[rutaNotify] = previo; else delete require.cache[rutaNotify]; });
+  // la espera: con el cuidador, el renglón lo dice y no sale por los canales; la de un producto avisa y deja el renglón de siempre
+  const listar = async () => ({ ok: true, value: [{ number: 7, sourceBranch: 'story/9.2' }] });
+  const verde = async () => ({ ok: true, value: { state: 'succeeded', stages: [] } });
+  const ramas = [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }];
+  const comun = { stateDir: m.state, listar, leer: verde, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1 };
+  const antes = process.env.HOME;
+  process.env.HOME = m.home;
+  try {
+    await espera.esperarRamas({ ...comun, lista: { session: 's1', ramas }, cuidador: () => true });
+    assert.deepStrictEqual(enviados, [], 'con el cuidador no sale ningún aviso');
+    await espera.esperarRamas({ ...comun, lista: { session: 's2', ramas }, cuidador: () => false });
+    assert.strictEqual(enviados.length, 1, 'un producto avisa como siempre');
+    assert.match(enviados[0], /Camino corto \(rama story\/9\.2\)/);
+    // la coordinadora viva la lee de verdad: en una casa sin coordinadora, avisa
+    assert.strictEqual(espera.soloAlCuidador(P, { porQueNo: () => null }), false, 'sin coordinadora en la casa');
+  } finally { process.env.HOME = antes; }
+  const renglones = fs.readFileSync(path.join(m.state, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.name === 'pr-build');
+  assert.deepStrictEqual(renglones.map((x) => [x.session, x.aviso]), [['s1', 'cuidador'], ['s2', undefined]]);
+  assert.deepStrictEqual(Object.keys(renglones[1]), ['ts', 'session', 'name', 'story', 'origen', 'estado', 'pedidos'], 'el renglón de siempre');
+});
