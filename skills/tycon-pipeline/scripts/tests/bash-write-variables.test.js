@@ -129,8 +129,9 @@ test('T9 BashWrite_EscapeDelDev_DejaConstancia — el escape pasa y queda en gat
 // guarda sólo la ÚLTIMA asignación, no mira el ambiente y toma `$(mktemp -d)` como texto. El lector propio tiene
 // que resolver como el shell o, si no puede, decir que no pudo (nunca una ruta inventada).
 test('T19 BashWrite_CasosDelPaseAdversarial_ResuelveComoElShellONoResuelve', () => {
-  const home = os.homedir();
-  conEnv({ ...ENV, SP: '/tmp/out', REPO: undefined, TMPDIR: '/tmp/zz' }, () => {
+  // los comandos se leen como en Linux: la casa también es de Linux, no la de la máquina (en Windows, `D:\…`)
+  const home = '/home/dev';
+  conEnv({ ...ENV, SP: '/tmp/out', REPO: undefined, TMPDIR: '/tmp/zz', HOME: home, USERPROFILE: home }, () => {
     const uno = (cmd) => { const r = bash.destinosResueltos(cmd, '/repo', 'linux'); assert.equal(r.length, 1, cmd); return r[0]; };
     // un `$(mktemp -d)` solo se sabe dónde queda (en $TMPDIR), aunque no su nombre: lib/command-vars.js `carpetaDeMktemp`
     assert.deepEqual(uno('SP=$(mktemp -d); echo hi > "$SP/x.cs"'), { raw: '$SP/x.cs', abs: '/tmp/zz/tmp.XXXXXXXXXX/x.cs', sinResolver: [], temporal: true });
@@ -143,7 +144,7 @@ test('T19 BashWrite_CasosDelPaseAdversarial_ResuelveComoElShellONoResuelve', () 
     // una asignación que no se resuelve NO cae al valor viejo del ambiente (SP=/tmp/out)
     assert.deepEqual(uno('SP=$REPO/src; cat > $SP/a.cs').sinResolver, ['SP']);
     // armada desde el ambiente: $HOME y $TMPDIR se resuelven
-    assert.equal(uno('D=$HOME/x; echo hi > $D/a.cs').abs, path.join(home, 'x', 'a.cs'));
+    assert.equal(uno('D=$HOME/x; echo hi > $D/a.cs').abs, `${home}/x/a.cs`);
     assert.equal(uno('T=$TMPDIR/w; echo hi > $T/a.cs').abs, '/tmp/zz/w/a.cs');
     // ${VAR:-x}, ${VAR%…}: no se interpreta → sin resolver, nunca una ruta corrupta
     for (const cmd of ['SP=/tmp/x; echo hi > "${SP:-/z}/a.cs"', 'R=/repo; echo hi > ${R%/}/src/a.cs']) {

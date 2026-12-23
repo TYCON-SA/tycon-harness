@@ -410,20 +410,21 @@ const EFECTOS = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'set
 
 test('2.57 · Textos_ElCatalogoEnElIdiomaDeLaPagina @story-2.57 @ac-4', async () => {
   const T = TEXTS();
-  const guarda = EFECTOS().find((e) => e.id === 'PreToolUse:@tcg:session-collision-guard.js');
+  const guarda = EFECTOS().find((e) => e.id === 'PreToolUse:@tcg:test-scope-guard-pre.sh');
+  const aviso = EFECTOS().find((e) => e.id === 'SessionStart:@tcg:session-collision-guard.js');
   const frenos = EFECTOS().find((e) => e.id === 'PreToolUse:@tcg:safety-guard-pre.sh');
   const en = await configuracionAcme('en');
   // en inglés: el título, el detalle y dónde se cambia, con la frase del interruptor en inglés
   for (const x of [guarda.en.title, guarda.en.does, frenos.en.title, frenos.en.does]) assert.ok(en.textos.includes(x), `en inglés falta «${x}»`);
-  // el freno de dos sesiones lo enciende la organización desde «Frenos y medidores»: la frase dice dónde, en inglés
-  const donde = T.t('en', 'pantalla.vieneApagado') + T.t('en', 'pantalla.seCambiaEnConfiguracion') + T.t('en', 'pantalla.reglasDeMerge') + ' → ' + T.t('en', 'pantalla.interruptoresTitulo') + '.';
-  assert.strictEqual(donde, 'Off by default. Change it in Configuration → Merge rules → Brakes and meters.', 'la frase se lee entera en inglés');
+  // el freno de pruebas sin acotar lo cambia la organización desde «Frenos y medidores»: la frase dice dónde, en inglés
+  const donde = T.t('en', 'pantalla.vienePrendido') + T.t('en', 'pantalla.seCambiaEnConfiguracion') + T.t('en', 'pantalla.reglasDeMerge') + ' → ' + T.t('en', 'pantalla.interruptoresTitulo') + '.';
+  assert.strictEqual(donde, 'On by default. Change it in Configuration → Merge rules → Brakes and meters.', 'la frase se lee entera en inglés');
   assert.ok(en.textos.some((t) => t.startsWith(donde)), `en inglés: «${donde}» (${en.textos.filter((t) => t.includes('Brakes and meters')).join(' | ')})`);
-  for (const x of [guarda.title, guarda.does, frenos.title, guarda.switch]) assert.ok(!en.textos.some((t) => t.includes(x)), `en inglés sale el castellano «${x}»`);
+  for (const x of [guarda.title, guarda.does, frenos.title, aviso.switch]) assert.ok(!en.textos.some((t) => t.includes(x)), `en inglés sale el castellano «${x}»`);
   // en castellano: lo mismo, en castellano
   const es = await configuracionAcme('es');
   for (const x of [guarda.title, guarda.does, frenos.title]) assert.ok(es.textos.includes(x), `en castellano falta «${x}»`);
-  assert.ok(es.textos.some((t) => t.startsWith('Viene apagado. Se cambia en Configuración → Reglas de merge → Frenos y medidores.')), 'en castellano, dónde se cambia');
+  assert.ok(es.textos.some((t) => t.startsWith('Viene prendido. Se cambia en Configuración → Reglas de merge → Frenos y medidores.')), 'en castellano, dónde se cambia');
   assert.ok(!es.textos.includes(guarda.en.title), 'en castellano no sale el inglés');
   // una pieza sin su inglés, con la página en inglés: sale en castellano (decisión 7), no vacía
   const api = JSON.parse(JSON.stringify(en.api));
@@ -467,7 +468,7 @@ test('2.57 · Textos_TodasLasSeccionesDeConfiguracionEnIngles @story-2.57 @ac-6 
   assert.deepStrictEqual(delCatalogo, [], `piezas en castellano en la página en inglés:\n${delCatalogo.join('\n')}`);
   // y la frase en castellano de los interruptores («lo prende»), que va dentro de una oración: se busca adentro
   const frases = EFECTOS().map((e) => (typeof e.switch === 'string' ? e.switch.trim().split(' ').slice(1).join(' ') : '')).filter(Boolean);
-  assert.strictEqual(frases.length, 14, `los catorce interruptores con frase (${frases.join(' | ')})`);
+  assert.strictEqual(frases.length, 12, `los doce interruptores con frase (${frases.join(' | ')})`);
   const conFrase = textos.filter((t) => frases.some((f) => t.includes(f)));
   assert.deepStrictEqual(conFrase, [], `interruptores en castellano en la página en inglés:\n${conFrase.join('\n')}`);
 });

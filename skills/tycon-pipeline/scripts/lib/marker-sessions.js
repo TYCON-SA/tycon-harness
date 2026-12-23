@@ -176,7 +176,7 @@ function reemplazadaPorParticion(apertura, sesion, podada) {
     return tandas.includes(String(m.batch)) ? { ok: false, motivo: `su tanda ${m.batch} sigue en la historia` } : { ok: true };
   }
   const dir = path.dirname(storyPath);
-  const git = (args) => require('child_process').execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const git = (args) => require('./path-resolver.js').gitOrThrow(dir, args, { maxBuffer: 1024 * 1024 }).trim();
   let alArrancar;
   try {
     const sha = git(['log', '-1', `--before=${apertura.ts}`, '--format=%H', '--', path.basename(storyPath)]);

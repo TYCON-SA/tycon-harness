@@ -314,6 +314,24 @@ test('decide_LaEjecucionEnColaDeUnBorradorNoOcupaLugar_LaEnCursoSi @T-2000', asy
   assert.deepStrictEqual(Q.countRunning({ runs: vieja, open: [borrador], pushed: [], now: NOW }), { running: [], mine: [], unknown: 0 });
 });
 
+// 🔴 Falla con: con la CI de tres pedidos cortada, sus análisis de calidad en espera los seguían contando y el empuje esperó
+test('decide_UnaEjecucionQueNoEsLaCiDelPedido_NoOcupaLugar_SinElDatoCuenta @T-2112', async () => {
+  const siete = [0, 1, 2, 3, 4, 5, 6].map((i) => abierto(100 + i, `wt/p${i}`));
+  const corren = siete.map((p) => ({ branch: p.sourceBranch, state: 'running', changeRequestCi: true }));
+  const cortado = abierto(300, 'wt/cortado');
+  const cola = (extra) => async () => ({ ok: true, open: [...siete, cortado], runs: [...corren, { changeRequest: 300, state: 'queued', ...extra }] });
+  // 7 con su CI y un análisis en espera del octavo, que no es su CI: hay lugar
+  assert.deepStrictEqual(await Q.decide(base({ ask: cola({ changeRequestCi: false }), maxOf: () => 8 })), { code: 0, lines: [] });
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ changeRequest: 300, state: 'queued', changeRequestCi: false }], open: [cortado], pushed: [] }), { running: [], mine: [], unknown: 0 });
+  // tampoco pone en `mine` a la rama que se empuja: ese empuje arranca su CI de verdad
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ branch: 'wt/cortado', state: 'running', changeRequestCi: false }], open: [cortado], pushed: ['wt/cortado'] }), { running: [], mine: [], unknown: 0 });
+  // la que sí es su CI cuenta, y la que no lo dice también: lo que no se sabe ocupa lugar
+  assert.strictEqual((await Q.decide(base({ ask: cola({ changeRequestCi: true }), maxOf: () => 8 }))).code, 1);
+  assert.strictEqual((await Q.decide(base({ ask: cola({}), maxOf: () => 8 }))).code, 1);
+  // una que no dice de qué pedido es sigue contando como desconocida aunque diga que no es una CI de pedido
+  assert.strictEqual(Q.countRunning({ runs: [{ state: 'queued', changeRequestCi: false }], open: [cortado], pushed: [] }).unknown, 1);
+});
+
 test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () => {
   // con 3 ajenos en marcha y el mío también: mi empuje reemplaza su ejecución, no suma una
   const elMioCorre = enMarcha(3, [{ branch: 'wt/yo' }], [abierto(200, 'wt/yo')]);

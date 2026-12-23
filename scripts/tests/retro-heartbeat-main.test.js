@@ -12,6 +12,8 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawnSync, spawn } = require('child_process');
+const { fakeTool, removeFakeTool } = require('./lib/fake-tool.js');
+const { slashPath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HEARTBEAT = path.join(ROOT, 'scripts', 'metrics', 'retro-heartbeat.js');
@@ -74,21 +76,28 @@ function repoDelCaso(base = tmp()) {
 /** `az` y `gh` de mentira: contestan lo que diga `<bin>/respuesta-<az|gh>` y anotan cada llamada en `<bin>/llamadas`. */
 function binDeMentira(base, { conGit = true } = {}) {
   const bin = path.join(base, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
+  const enSh = slashPath(bin);   // la ruta va escrita en un guion de sh
   for (const herramienta of ['az', 'gh']) {
-    const archivo = path.join(bin, herramienta);
-    fs.writeFileSync(archivo, `#!/bin/sh
-echo "${herramienta} $*" >> "${bin}/llamadas"
-R="${bin}/respuesta-${herramienta}"
-[ -f "${bin}/demora" ] && exec sleep "$(cat "${bin}/demora")"
-[ -f "${bin}/error-${herramienta}" ] && { cat "${bin}/error-${herramienta}" >&2; exit 1; }
+    fakeTool(bin, herramienta, `#!/bin/sh
+echo "${herramienta} $*" >> "${enSh}/llamadas"
+R="${enSh}/respuesta-${herramienta}"
+[ -f "${enSh}/demora" ] && exec sleep "$(cat "${enSh}/demora")"
+[ -f "${enSh}/error-${herramienta}" ] && { cat "${enSh}/error-${herramienta}" >&2; exit 1; }
 [ -f "$R" ] && cat "$R"
 exit 0
 `);
-    fs.chmodSync(archivo, 0o755);
   }
-  if (!conGit) for (const h of ['az', 'gh']) fs.rmSync(path.join(bin, h));
+  if (!conGit) for (const h of ['az', 'gh']) removeFakeTool(path.join(bin, h));
   return bin;
+}
+/** Una carpeta para el PATH que tiene git y no tiene `az` ni `gh`. */
+function carpetaConSoloGit() {
+  // git.exe busca lo suyo al lado: en Windows va su propia carpeta, que no trae las otras herramientas
+  if (process.platform === 'win32') return path.dirname(spawnSync('where', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0]);
+  const carpeta = path.join(tmp(), 'sologit');
+  fs.mkdirSync(carpeta);
+  fs.symlinkSync(spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim(), path.join(carpeta, 'git'));
+  return carpeta;
 }
 const llamadas = (bin) => (fs.existsSync(path.join(bin, 'llamadas')) ? fs.readFileSync(path.join(bin, 'llamadas'), 'utf8').split('\n').filter(Boolean) : []);
 
@@ -269,15 +278,17 @@ test('T3 Pedido_Entro_ReclamaElCommitDeMain: la entrada reclama el commit de mai
 test('T4 Pedido_Consulta_TopeYUnaCadaDiezMinutos: corta en el tope y no vuelve a consultar antes de diez minutos', () => {
   const { dir } = repoDelCaso();
   const bin = binDeMentira(tmp());
-  // el tope tiene que dejar arrancar a la capa (cargar node y sus conectores) con la máquina cargada; la demora lo pasa
+  // el tope tiene que dejar arrancar a la capa (cargar node y sus conectores) con la máquina cargada; la demora lo pasa.
+  // En Windows el doble arranca más despacio (cmd, su lanzador y el bash de Git): el tope es mayor, siempre bajo la demora
+  const [tope, limite] = process.platform === 'win32' ? ['8000', 18000] : ['3000', 12000];
   fs.writeFileSync(path.join(bin, 'demora'), '20');
   fs.writeFileSync(path.join(bin, 'respuesta-az'), pedidoAz({ status: 'completed' }));
-  const lab = laboratorio({ bin, extra: { TYCON_RETRO_ASK_PR_MS: '3000' } });
+  const lab = laboratorio({ bin, extra: { TYCON_RETRO_ASK_PR_MS: tope } });
   conOrigen(dir);
   pedidoEsperando(lab, dir);
   const t0 = Date.now();
   const r1 = lab.cierre(dir);
-  assert.ok(Date.now() - t0 < 12000, `cortó en el tope (${Date.now() - t0} ms)`);
+  assert.ok(Date.now() - t0 < limite, `cortó en el tope (${Date.now() - t0} ms)`);
   assert.strictEqual(r1.stdout, '', 'una consulta que no contesta no frena');
   assert.strictEqual(llamadas(bin).length, 1);
   assert.ok(fs.existsSync(path.join(lab.estado, 'retro-pending-consultas.json')));
@@ -293,13 +304,13 @@ test('T4 Pedido_Consulta_TopeYUnaCadaDiezMinutos: corta en el tope y no vuelve a
   conOrigen(otro, 'github');
   const bin2 = binDeMentira(tmp());
   fs.writeFileSync(path.join(bin2, 'demora'), '20');
-  const lab2 = laboratorio({ bin: bin2, extra: { TYCON_RETRO_ASK_PR_MS: '3000' } });
+  const lab2 = laboratorio({ bin: bin2, extra: { TYCON_RETRO_ASK_PR_MS: tope } });
   git(otro, ['checkout', '--quiet', 'pedido-abierto']);
   lab2.pedido('gh pr create --base main --title t --body b', otro, 'https://github.com/acme/acme-backend/pull/101\n');
   git(otro, ['checkout', '--quiet', 'main']);
   const t1 = Date.now();
   assert.strictEqual(lab2.cierre(otro).stdout, '', 'gh que no contesta no frena');
-  assert.ok(Date.now() - t1 < 12000, `GitHub: cortó en el tope (${Date.now() - t1} ms)`);
+  assert.ok(Date.now() - t1 < limite, `GitHub: cortó en el tope (${Date.now() - t1} ms)`);
   assert.strictEqual(llamadas(bin2).filter((l) => /^gh /.test(l)).length, 1, 'le preguntó a gh');
 });
 
@@ -339,11 +350,7 @@ test('T6 Pedido_NoSePudoConsultar_AvisoSinFrenar: cada «no» de la capa es «no
     if (caso !== 'sin origin') conOrigen(dir);
     const bin = binDeMentira(tmp(), { conGit: caso !== 'sin la herramienta' });
     if (error) fs.writeFileSync(path.join(bin, 'error-az'), error);
-    // sin la herramienta: un PATH con sólo git
-    const soloGit = path.join(tmp(), 'sologit');
-    fs.mkdirSync(soloGit);
-    fs.symlinkSync(spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim(), path.join(soloGit, 'git'));
-    const lab = laboratorio(caso === 'sin la herramienta' ? { extra: { PATH: soloGit } } : { bin });
+    const lab = laboratorio(caso === 'sin la herramienta' ? { extra: { PATH: carpetaConSoloGit() } } : { bin });
     pedidoEsperando(lab, dir);
     assert.strictEqual(lab.cierre(dir).stdout, '', `${caso}: no frena`);
     assert.strictEqual(lab.renglones().find((l) => l.tipo === 'pedido'), undefined, `${caso}: la entrada sigue esperando`);
