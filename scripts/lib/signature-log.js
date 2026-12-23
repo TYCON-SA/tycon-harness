@@ -484,8 +484,17 @@ function conCandado(estado, fn) {
   for (let i = 0; ; i++) {
     try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
       if (!e || e.code !== 'EEXIST') throw e;
-      // un candado que quedó de un proceso que murió no frena para siempre
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > CANDADO_VIEJO_MS) { fs.rmSync(lock, { force: true }); continue; } } catch (_) { /* lo sacó otro */ }
+      // un candado que quedó de un proceso que murió no frena para siempre. Se aparta con un nombre propio (renombrar lo
+      // logra uno solo) y se mira de nuevo: si el apartado era uno recién tomado por otro, vuelve a su lugar
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > CANDADO_VIEJO_MS) {
+          const aparte = `${lock}.${process.pid}.viejo`;
+          fs.renameSync(lock, aparte);
+          if (Date.now() - fs.statSync(aparte).mtimeMs <= CANDADO_VIEJO_MS) { try { fs.linkSync(aparte, lock); } catch (_) { /* ya hay otro */ } }
+          fs.rmSync(aparte, { force: true });
+          continue;
+        }
+      } catch (_) { /* lo apartó otro */ }
       if (i >= 200) throw Object.assign(new Error('otro proceso está convirtiendo los renglones viejos del registro'), { code: 'EBUSY' });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
@@ -517,7 +526,6 @@ function convertirAdentro(estado) {
   const partes = buf.toString('utf8').split('\n');
   for (let i = 0; i < partes.length; i++) {
     const texto = partes[i];
-    const inicio = pos;
     pos += Buffer.byteLength(texto) + (i < partes.length - 1 ? 1 : 0);
     if (!haySuceso(texto)) continue;
     let o;
@@ -528,8 +536,9 @@ function convertirAdentro(estado) {
       if (!comun().copias.has(String(o[EN_COMUN]))) throw Object.assign(new Error('el registro común no tiene renglones que gates.log dice que se escribieron'), { code: 'EINTEGRIDAD', archivo: FILE });
       continue;
     }
-    // la huella lleva la posición: dos renglones iguales en gates.log son dos sucesos
-    const sha = shaDe(`${inicio}\n${texto}`);
+    // la huella es el texto, sin la posición: un gates.log recortado o reescrito corre los renglones y no los repite.
+    // Dos renglones iguales (la misma hora al milésimo) son el mismo suceso
+    const sha = shaDe(texto);
     if (comun().shas.has(sha)) continue;
     comun().shas.add(sha);
     nuevos.push(JSON.stringify({ ts: typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o, gates_at: pos, migrated: true, gates_sha: sha, ...(SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
@@ -583,10 +592,13 @@ function appendSuceso(estado, tipo, linea, { defer = null } = {}) {
     fs.appendFileSync(comun, renglon({ gates_at: antes }));
     fs.appendFileSync(gates, enGates);
     // con todo lo de antes convertido, la marca pasa la copia recién escrita: borrar sólo el común deja sin el suceso, y
-    // no se lee como un común que perdió renglones. Si otro escribió en el medio, la marca queda y se relee
+    // no se lee como un común que perdió renglones. Si otro escribió en el medio, la marca queda y se relee. Los dos
+    // renglones ya quedaron: si la marca no se puede mover, el suceso vale igual y la próxima lectura relee
     if (hasta === antes) {
-      const g = gatesDesde(estado, (st) => st.size);
-      if (g && g.st.size === antes + Buffer.byteLength(enGates)) moverMarca(estado, g.st, g.st.size, g.cola);
+      try {
+        const g = gatesDesde(estado, (st) => st.size);
+        if (g && g.st.size === antes + Buffer.byteLength(enGates)) moverMarca(estado, g.st, g.st.size, g.cola);
+      } catch (_) { /* la marca es un atajo: sin moverla, se relee y la huella evita repetir */ }
     }
     return { ok: true, copia };
   });
@@ -601,7 +613,7 @@ function sucesos(estado, tipo) {
   const out = [];
   for (const c of leerComun(estado).filas) {
     if (!c || c.event !== tipo || !c[tipo] || typeof c[tipo] !== 'object') continue;
-    out.push({ renglon: c[tipo], gates_at: Number.isInteger(c.gates_at) ? c.gates_at : null });
+    out.push({ renglon: c[tipo], gates_at: Number.isInteger(c.gates_at) ? c.gates_at : null, copia: typeof c.copia === 'string' ? c.copia : null });
   }
   return out;
 }
@@ -633,21 +645,29 @@ function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS) } = {}) {
   for (const t of tipos) lista.push(...sucesos(estado, t));
   const archivo = path.join(estado, 'gates.log');
   let deGates;
-  let largo;
-  try { deGates = leerConPosicion(archivo); largo = largoDe(archivo); } catch (e) { throw Object.assign(e, { archivo: 'gates.log' }); }
-  // estable: dos con la misma posición quedan en el orden del común
-  const lugar = (s) => (s.gates_at > largo ? -1 : s.gates_at);
-  const conPos = lista.filter((s) => s.gates_at !== null).sort((a, b) => lugar(a) - lugar(b));
+  try { deGates = leerConPosicion(archivo); } catch (e) { throw Object.assign(e, { archivo: 'gates.log' }); }
+  // cada suceso va donde está hoy su renglón en gates.log: la copia (por su id) o, si se convirtió de una versión
+  // anterior, el renglón original. Uno que gates.log ya no tiene (vaciado, recortado) es de antes de todo
   const quitar = (o) => tipos.some((t) => SUCESOS[t].es(o));
+  const dondeCopia = new Map();
+  const dondeTexto = new Map();
+  for (const { renglon, fin } of deGates) {
+    if (!quitar(renglon)) continue;
+    if (renglon[EN_COMUN] != null) dondeCopia.set(String(renglon[EN_COMUN]), fin);
+    else { const k = JSON.stringify(renglon); if (!dondeTexto.has(k)) dondeTexto.set(k, fin); }
+  }
+  const lugar = new Map(lista.map((s) => [s, s.copia && dondeCopia.has(s.copia) ? dondeCopia.get(s.copia) : (dondeTexto.has(JSON.stringify(s.renglon)) ? dondeTexto.get(JSON.stringify(s.renglon)) : -1)]));
+  // estable: dos con la misma posición quedan en el orden del común
+  const conPos = lista.filter((s) => s.gates_at !== null || lugar.get(s) >= 0).sort((a, b) => lugar.get(a) - lugar.get(b));
   const out = [];
   let k = 0;
-  while (k < conPos.length && conPos[k].gates_at > largo) out.push(conPos[k++].renglon);
+  while (k < conPos.length && lugar.get(conPos[k]) < 0) out.push(conPos[k++].renglon);
   for (const { renglon, fin } of deGates) {
-    while (k < conPos.length && conPos[k].gates_at < fin) out.push(conPos[k++].renglon);
+    while (k < conPos.length && lugar.get(conPos[k]) <= fin) out.push(conPos[k++].renglon);
     if (!quitar(renglon)) out.push(renglon);
   }
   while (k < conPos.length) out.push(conPos[k++].renglon);
-  for (const s of lista.filter((x) => x.gates_at === null)) {
+  for (const s of lista.filter((x) => x.gates_at === null && lugar.get(x) < 0)) {
     const t = Date.parse(s.renglon.ts);
     let i = out.length;
     while (i > 0 && Date.parse(out[i - 1].ts) > t) i--;

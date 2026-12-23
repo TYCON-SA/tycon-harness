@@ -128,6 +128,48 @@ test('Mix_EmptiedGates_OlderEventsFirst — con gates.log vaciado, lo de antes v
   assert.deepEqual(rows.map((r) => r.choice || r.name), ['skip', 'review-ask']);
 });
 
+// 🔴 Falla con: un gates.log recortado se relee y vuelve a sumar lo ya convertido después del retiro (revive a la coordinadora).
+test('Conversion_TrimmedGates_DoesNotReviveWithdrawn — recortar gates.log no repite lo convertido ni revive una designación retirada', (t) => {
+  const dir = newDir(t);
+  const d = designation('s-a', 1);
+  oldWrite(dir, { ts: at(0), name: 'story-gate', status: 'ok', reason: 'x'.repeat(300) });
+  oldWrite(dir, d);
+  oldWrite(dir, cw.confirmationRecord(d, at(2)));
+  assert.equal(cw.designacionConfirmada({ dir }).sesion, 's-a');
+  log.appendSuceso(dir, 'designation', withdrawal('s-a', 3));
+  assert.equal(current(dir), null);
+  // se saca el primer renglón, como un recorte: los demás cambian de posición y el archivo es otro
+  const rest = fs.readFileSync(gatesOf(dir), 'utf8').split('\n').slice(1).join('\n');
+  fs.writeFileSync(`${gatesOf(dir)}.tmp`, rest);
+  fs.renameSync(`${gatesOf(dir)}.tmp`, gatesOf(dir));
+  assert.equal(current(dir), null, 'sigue retirada');
+  assert.equal(log.sucesos(dir, 'designation').length, 3, 'ni un renglón repetido');
+});
+
+// 🔴 Falla con: con gates.log vaciado y crecido otra vez más allá de la posición vieja, un suceso de antes cae en el medio.
+test('Mix_EmptiedThenGrown_OlderEventsStayFirst — vaciado y crecido de nuevo, lo de antes sigue antes de todo', (t) => {
+  const dir = newDir(t);
+  for (let i = 0; i < 3; i++) oldWrite(dir, { ts: at(0), name: 'story-gate', status: 'ok', reason: 'x'.repeat(100) });
+  log.appendSuceso(dir, 'answer', answer('review', 1));
+  fs.writeFileSync(gatesOf(dir), '');
+  for (let i = 0; i < 20; i++) oldWrite(dir, { ts: at(2), name: 'story-gate', status: 'ok', reason: 'x'.repeat(100) });
+  oldWrite(dir, { ts: at(3), name: 'review-ask', status: 'ok', sesion: 's-dest', kind: 'plan' });
+  const rows = log.bitacoraConSucesos(dir, { tipos: ['answer'] }).renglones;
+  assert.equal(rows[0].choice, 'review', 'la respuesta vieja va primero');
+  assert.equal(rows[rows.length - 1].name, 'review-ask');
+});
+
+// 🔴 Falla con: una marca que no se puede mover después de escribir los dos renglones se informa como «no se anotó».
+test('AppendEvent_MarkCannotMove_StillOk — si la marca no se mueve, el suceso escrito vale y se informa como escrito', (t) => {
+  const dir = newDir(t);
+  const rename = fs.renameSync;
+  fs.renameSync = function (from, to) { if (String(to).endsWith(log.MARCA)) throw Object.assign(new Error('sin permiso'), { code: 'EACCES' }); return rename.call(fs, from, to); };
+  let result;
+  try { result = log.appendSuceso(dir, 'designation', designation('s-coord', 1)); } finally { fs.renameSync = rename; }
+  assert.equal(result.ok, true);
+  assert.equal(current(dir).sesion, 's-coord');
+});
+
 // 🔴 Falla con: dos sucesos con la misma posición cambian de orden.
 test('Mix_SamePosition_CommonOrder — dos sucesos en la misma posición quedan en el orden del común', (t) => {
   const dir = newDir(t);
