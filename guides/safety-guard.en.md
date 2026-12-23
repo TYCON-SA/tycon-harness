@@ -143,7 +143,7 @@ only its own (in Codex, its file). `TYCON_NO_DENY_RULES=1` does not add them, an
 
 ## When a brake cannot decide in time
 
-The rule: a brake that could not decide in time does not let the command through. All ten shell brakes follow it:
+The rule: a brake that could not decide in time does not let the command through. All nine shell brakes follow it:
 each has its own clock and, if it cannot decide before its limit, it cuts itself off and stops the command, instead of
 waiting for Claude Code to cut it at 600 s while the command runs. The ones that run on every command have 50 s, so they
 do not cut too early on a loaded machine. The clock costs a thread per command: about 20 ms more on each brake, measured
@@ -162,7 +162,6 @@ permission).
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, from 1 to 50); once it starts exporting the memory it adds three times that (200 s in all), because on a loaded machine the export alone takes more than 50 s | Stops and asks to retry |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
-| `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, from 1 to 50) | Stops the session: exits 2 and says that what the command wrote was not checked |
 
 Each brake has a proposed class: **requirement** (it protects something that cannot be undone or that does not belong to
 the agent: production and data, secrets, the shared branch and what is public, the owner's signatures, the stories and
@@ -427,52 +426,11 @@ the story; `git stash pop`; a link (`ln -sf`) over the marker; and the state fol
 a wildcard (`cd ~/.claude/.tyc* && rm -rf act*`). The check for undeclared changes at close time and the commit's diff
 see that; and if what went away is the marker, the second layer below sees it, when it goes missing.
 
-### The after look: what the command wrote
-
-The brake before the command decides by reading the command's text, and an interpreter the shell resolves at run time
-(`${N:-node} x.js`, `"${CMD[@]}"`) is out of its sight. The second layer (`on-bash-write-after.js`) does not read the
-command: it looks at what ended up written.
-
-- **How it comes on.** In the **recording** mode: it compares and leaves the line in `gates.log`, without undoing,
-  without stopping and without telling the agent. That way, for a week, it measures how much it would undo and in which
-  command forms, before letting it undo. Undo is turned on with `TYCON_WRITE_AFTER_MODE=undo`, and only with `undo` (in
-  upper or lower case): `on`, `1` or `true` keep recording. Below it says what each mode does. It is registered as a brake, because with undo it can stop:
-  that is why, on a machine without the harness's Node, the Node floor stops it like the other before-command brakes. A brake that an earlier test left with undo stays on
-  disk and stops again when it is turned on.
-- **What it looks at.** Before each terminal command (Bash, PowerShell, Monitor) it takes a snapshot of what is
-  protected: the stories that are not drafts, the drafts' status, the records and the markers. After the command, also
-  if it fails, it compares by content. A command that only reads (`cat`, `grep`, `ls`, `git rev-parse`…) takes no
-  snapshot: it cannot have written.
-- **What it records.** What changed and should not have is recorded as `escritura-vista-despues` in `gates.log`: the
-  session, the call id, the path and its class, what undo would do, the command's programs and its first 160
-  characters, and the command's shape (git alone, git with another program, a harness script with another program, or
-  something else). With git in the command, also whether what was left equals what was committed. Never the file's
-  content. In the recording mode, with `status: would-undo`; with undo, `undone`.
-- **What it undoes, with undo on.** What changed and should not have goes back to what the snapshot had, or is deleted
-  if it did not exist, and the notice reaches the agent.
-- **What it does not undo.** What `marker.js` or an installed harness script wrote, alone in the command; what a command
-  that is only git brought in and that equals what was committed. A change that another live session on the same working
-  copy may have made, or an edit by the same session on that file at the same time, is not undone: it is left as
-  `escritura-dudosa`, recorded (and, with undo, notified).
-- **When it cannot look.** If the snapshot is missing, cannot be read or does not match its fingerprint: in the recording
-  mode `mirada-fallida` is left in `gates.log` and the command goes on. With undo on, or if it could not undo, the
-  session is stopped: it runs only reads until another session releases it with
-  `marker.js release-write-after --for-session <S> --reason "<qué miró>"`. The signature is an exception: the person
-  gives it, or the designated coordinator if the profile delegates it; never the stopped session nor the routine
-  signature. A state folder that cannot be written to stops as well, and the folder is fixed.
-- **What it does not see.** A process the command leaves alive (`&`, `nohup`, the Monitor command and the Bash one with
-  `run_in_background`, which run in the background) and that writes when the command has already finished; a command cut
-  by time that does not reach the after event; a command the person cancels with Esc (no event arrives); a script that
-  writes in another repo without naming it with `cd`. In Codex it is not registered (the asymmetry is declared in
-  `adapters/codex/hooks.json`): there the before-command brake remains. For all of that, the commit's net remains.
-- **How it is turned off.** With the same switch as the before-command brake: `TYCON_STORY_GATE=off`. That switch also
-  turns off the before-command brake and the edit gate: there is no switch that turns off only this piece.
-
 **Known limit: a script written and run in the same command.** The before-command brake reads the shell scripts the
 command runs. For stories it also looks at one written with a heredoc in that same command. For control-change records
 it looks only at the ones already on disk. So `cat > /outside/g.sh <<'EOF' … EOF` followed by `bash /outside/g.sh`,
 with a script that writes a record, gets past the before-command brake. Inside the repo it does not get that far:
-writing the `.sh` there is already stopped as code. This layer sees it: the record is in its snapshot. It stays noted
+writing the `.sh` there is already stopped as code. It stays noted
 and is not fixed, because the brake is against mistakes, not against someone who tries to get around it. Measured over
 30 days: 332 commands write and run a script like that; none touched a record. If a real case shows up, the fix is to
 read those scripts for records too, as for stories. A script written by an interpreter (`node -e` that builds a `.sh`)

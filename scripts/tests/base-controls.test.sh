@@ -304,13 +304,14 @@ fi
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 make_vocab_base() {
   local r="$1"
-  mkdir -p "${r}/.githooks" "${r}/scripts/ci" "${r}/.github/workflows" "${r}/guides"
+  mkdir -p "${r}/.githooks" "${r}/scripts/ci" "${r}/scripts/lib" "${r}/.github/workflows" "${r}/guides"
   cat > "${r}/.githooks/pre-commit-checks" <<'SH'
 #!/usr/bin/env bash
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 node "$REPO_ROOT/scripts/ci/vocabulary.js" --repo "$REPO_ROOT" || exit 1
 SH
   cp "${ROOT}/scripts/ci/vocabulary.js" "${r}/scripts/ci/vocabulary.js"
+  cp "${ROOT}/scripts/lib/clean-git-env.js" "${r}/scripts/lib/clean-git-env.js"
   printf '%s\n' '{ "terms": [ { "use": "revisor", "avoid": ["advisor", "advisors"] } ], "exceptions": [], "ceiling": { "guides/x.md": 1 } }' > "${r}/scripts/ci/vocabulary.json"
   cat > "${r}/scripts/ci/controls-from-base.json" <<'JSON'
 {

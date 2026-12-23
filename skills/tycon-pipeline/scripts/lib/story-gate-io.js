@@ -777,6 +777,13 @@ function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
  * busca cuál fue.
  */
 function primeraGraveSinCarril(rutasEscritas, { llegan = null } = {}) {
+  // en Windows, `/a` es `A:\` como lo lee bash, no `\a` en la unidad de la carpeta de node. Sin la pieza de rutas, se
+  // miran como vienen escritas
+  if (process.platform === 'win32') {
+    try {
+      [rutasEscritas, llegan] = [rutasEscritas.map(rutaDeWindows), llegan && new Map([...llegan].map(([k, v]) => [rutaDeWindows(k), v]))];
+    } catch (e) { process.stderr.write(`tycon: no pude leer las rutas como las lee bash (${(e && e.message) || e}) — el portón las mira como vienen escritas\n`); }
+  }
   // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
   // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
   // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
@@ -1313,6 +1320,11 @@ function gateEnabledForRepo(repoRoot, key = 'story_gate') {
 
 function appendLog(stateDir, fileName, sessionId, obj) {
   try {
+    if (fileName === 'bypass.log') {
+      require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+        .appendEscape(stateDir, { ts: new Date().toISOString(), sessionId, ...obj }, { aviso: 'story-gate' });
+      return;
+    }
     fs.mkdirSync(stateDir, { recursive: true });
     fs.appendFileSync(
       path.join(stateDir, fileName),

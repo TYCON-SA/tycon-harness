@@ -25,8 +25,92 @@ const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 const { expandirRuta } = require('./command-vars.js');
 const { FORMAS_DE_ESCRIBIR, logHookError } = require('./bash-gate-net.js');
 const { noEsHistoriaPorSuLugar, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
-// los `$'…'` y las palabras del shell, en su módulo
-const { LECTURAS, PALABRA_CON_ANSI, conLecturas, desdeElProgramaEnLecturas, ansiC, ansiC32, ansiCZsh, cortarEnNul, lecturasConAnsi, palabraConAnsi, palabraDelShell, palabrasConAnsi } = require('./bash-gate-dollar-quotes.js');
+// los `$'…'` los decodifica el lector común (scripts/lib/shell-parse.js), medido con /bin/bash 3.2 y `zsh -f` 5.9; acá
+// van las palabras del shell con cada lectura
+// (sin ellos, el lector común es de otra versión: `partidorComun` no lo da y el freno no carga y frena todo, como con una
+// pieza rota)
+const DECODIFICADORES = ['decodeAnsiC', 'decodeAnsiC32', 'decodeAnsiCZsh', 'cutAtNul'];
+const decodificador = (f) => (s) => {
+  const p = partidorComun();
+  if (!p) throw new Error("scripts/lib/shell-parse.js no cargó o no trae los decodificadores de $'…'");
+  return p[f](String(s));
+};
+const ansiC = decodificador('decodeAnsiC');
+const ansiC32 = decodificador('decodeAnsiC32');
+const ansiCZsh = decodificador('decodeAnsiCZsh');
+const cortarEnNul = decodificador('cutAtNul');
+
+// las lecturas de un `$'…'` en una palabra y en el cuerpo de un shell con -c: bash, zsh y bash 3.2, que no conoce `\u`
+// y lo deja tal cual (`bash -c $'true \u0027; rm h.md \u0027'` borra en bash 3.2: el `\u0027` no es una comilla)
+const LECTURAS = ['bash', 'zsh', 'bash32'];
+
+/** Una palabra del shell con sus comillas y sus escapes resueltos: `.tycon/'control-changes.jsonl'` es una sola ruta. */
+function palabraDelShell(w) {
+  return String(w).replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (m, simple, doble, escapado) => (simple !== undefined ? simple
+    : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado));
+}
+
+/**
+ * `palabraDelShell`, también con el citado ANSI-C y sus escapes: `$'\x63p'` es `cp`. Un NUL adentro (`\0`, `\x00`, `\c@`…)
+ * corta distinto en cada shell (medido con /bin/bash 3.2 y `zsh -f` 5.9): bash corta sólo el pedazo `$'…'` y
+ * sigue con el resto de la palabra (`$'a\0b'c` es `ac`); zsh guarda el NUL y, al pasar la palabra a un programa o a una
+ * ruta, la corta entera ahí (`$'a\0b'c` es `a`). Los escapes, cada uno con los suyos: en zsh `\c@` es `c@` y `\C-@` es el
+ * NUL (`ansiCZsh`). `lectura` elige cuál: 'bash' (la de siempre), 'zsh' o 'bash32', que deja `\u` y `\U` tal cual.
+ */
+function palabraConAnsi(w, lectura = 'bash') {
+  const zsh = lectura === 'zsh';
+  const leer = (x) => (zsh ? ansiCZsh(x) : cortarEnNul(lectura === 'bash32' ? ansiC32(x) : ansiC(x)));
+  const s = palabraDelShell(String(w).replace(/\$'((?:\\[\s\S]|[^'\\])*)'/g, (m, x) => `'${leer(x).replace(/'/g, "'\\''")}'`));
+  return zsh ? cortarEnNul(s) : s;
+}
+/** Las lecturas de una palabra (una sola si coinciden): ver `palabraConAnsi`. */
+const lecturasConAnsi = (w) => [...new Set(LECTURAS.map((l) => palabraConAnsi(w, l)))];
+/** Lo que da `f` con cada lectura de la palabra, sin repetir. */
+const conLecturas = (w, f) => [...new Set(lecturasConAnsi(w).flatMap((x) => f(x)))];
+
+/**
+ * El valor de un `$'…'` asignado a una variable, en cada lectura del shell: 'bash', 'bash32' y 'zsh' lo cortan en el NUL
+ * (bash al asignar; zsh al pasarlo a un programa o a lo que exporta), y 'zsh-arg' lo guarda entero, como zsh adentro del
+ * comando: armado en el texto de un `sh -c "…${F}…"`, el argumento entero se corta en el NUL.
+ */
+function valorEnLecturas(x) {
+  return { bash: cortarEnNul(ansiC(x)), bash32: cortarEnNul(ansiC32(x)), zsh: cortarEnNul(ansiCZsh(x)), 'zsh-arg': ansiCZsh(x) };
+}
+
+// una palabra del shell entera: también con `$'…'`, `$"…"` y con tramos citados pegados (`'a'"'"'b'` es `a'b`)
+const PALABRA_CON_ANSI = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|\$?"(?:\\.|[^"\\])*"|\\.|[^\s'"|;&<>\\])+/g;
+
+/**
+ * Las palabras de un tramo como las lee el shell, con sus comillas, sus escapes y los `$'…'` resueltos. Un NUL de un
+ * `$'…'`: 'bash' corta el pedazo, 'zsh' corta la palabra entera (ver `palabraConAnsi`) y 'texto' lo deja, como
+ * zsh en lo que va a la entrada de un programa (`<<< $'a\0b'`), que no es un argumento. 'zsh' y 'texto', con los
+ * escapes de zsh (`ansiCZsh`). 'bash32' es bash 3.2 (el /bin/bash de la Mac): corta como bash, pero no conoce `\u` ni
+ * `\U` y los deja tal cual.
+ */
+function palabrasConAnsi(tramo, lectura = 'bash') {
+  return (String(tramo).match(PALABRA_CON_ANSI) || []).map((w) => {
+    const s = w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|\$?"((?:\\.|[^"\\])*)"|\\(.)/g,
+      (m, ansi, simple, doble, escapado) => (ansi !== undefined ? (lectura === 'bash' ? cortarEnNul(ansiC(ansi))
+        : lectura === 'bash32' ? cortarEnNul(ansiC32(ansi)) : ansiCZsh(ansi))
+        : simple !== undefined ? simple : doble !== undefined ? doble.replace(/\\(["\\$`])/g, '$1') : escapado));
+    return lectura === 'zsh' ? cortarEnNul(s) : s;
+  });
+}
+
+/**
+ * Las palabras de un comando desde su programa, con cada lectura de `$'…'` de sus palabras crudas: el programa y lo que
+ * le sigue. El programa disfrazado (`rsync$x`) se encuentra por la primera palabra que lo nombra; sin ninguna, nada.
+ */
+function desdeElProgramaEnLecturas(crudas, programa) {
+  const out = [];
+  for (const l of LECTURAS) {
+    const ws = (crudas || []).map((w) => palabraConAnsi(w, l));
+    let k = ws.findIndex((w) => w.replace(/^.*\//, '') === programa);
+    if (k < 0) k = ws.findIndex((w) => w.includes(programa));
+    if (k >= 0) out.push([programa, ...ws.slice(k + 1)]);
+  }
+  return out;
+}
 
 // Las opciones de un envoltorio que llevan su valor en la palabra siguiente: las de `ENVOLTORIOS_CON_VALOR` (más abajo en
 // el archivo: se juntan la primera vez que se piden) y las de estos
@@ -456,7 +540,7 @@ function partidorComun() {
     // no se reemplaza, y el freno frena todo)
     const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse.js');
     try { partidor = require(alLado); } catch (e) { partidor = fs.existsSync(alLado) ? null : require('./harness-path.js').lib('scripts/lib/shell-parse.js'); if (!partidor) logHookError(e); }
-    if (partidor && typeof partidor.ejecutaTexto !== 'function') partidor = null;
+    if (partidor && [...DECODIFICADORES, 'ejecutaTexto'].some((f) => typeof partidor[f] !== 'function')) partidor = null;
   }
   return partidor;
 }
@@ -1123,4 +1207,134 @@ function cuerpoDePowerShell(tramo, lectura = 'bash') {
   return w.slice(i + 1).join(' ');
 }
 
-module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, lecturasConAnsi, cortarEnNul, ansiCZsh, ansiC32, LECTURAS, conLecturas, desdeElProgramaEnLecturas, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_CON_CUERPO, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, rutaDesde, conCarpetaDelComando, alcanzadasPorFind };
+// ── la regla del entorno del shell y del `env -C` (T-1095, T-1096), tal cual era en su biblioteca aparte ────────────
+// Una función exportada (`env 'BASH_FUNC_git%%=() { …; }' bash g.sh`) cambia lo que hace cualquier comando del shell
+// que arranca, y `BASH_ENV` le hace correr otro guion antes del suyo: el freno no lee ninguno de los dos. `cambiaElShell`
+// dice si el comando asigna uno de esos nombres en cualquier tramo, también anidado o detrás de `env -S` (con `palabras`,
+// que resuelve `$'\x42…'`), o si detrás de `env` hay una asignación con el nombre armado o una palabra que sólo se arma
+// al correr; `envSinCarpeta`, si un `env -C` con una carpeta que no se lee corre un shell o un guion. Es regla del freno
+// de escrituras, no del lector común: se apoya en sus lectores de tramos y de lo anidado (se cargan al usarse: los dos
+// cargan esta pieza)
+const tramos = (x) => require('./bash-gate-targets.js').tramos(x);
+const comandosAnidados = (x) => require('./bash-gate-commands.js').comandosAnidados(x);
+// la palabra que asigna uno de esos nombres: también con `+=`, con el `(` o la `{` de un grupo pegados delante
+// (`(BASH_ENV=g.sh bash ok.sh)`), o guardada en el valor de otra para pasarla después (`N='BASH_FUNC_x%%=…'; env "$N"`)
+const ASIGNA_UNO = /^[({]*(?:BASH_FUNC_[^=]*|BASH_ENV\+?)=/;
+const asignaUno = (w) => ASIGNA_UNO.test(w) || (w.includes('=') && ASIGNA_UNO.test(w.slice(w.indexOf('=') + 1)));
+const OPCION_DE_ENV_CON_VALOR = /^-[iv0]*[uCPaS]$|^--[ucas][\w-]*$/;
+
+/** El nombre que asigna una palabra (lo de antes del primer `=`), o null si no tiene `=`. */
+const nombreAsignado = (w) => (w.includes('=') ? w.slice(0, w.indexOf('=')) : null);
+
+/**
+ * Si detrás de un `env` del tramo hay una asignación de nombre armado, o una palabra que sólo se arma al correr (con
+ * `$(…)` o comillas invertidas). Una variable sola (`env -u X $N g.js`) es el programa: lo mira el resto del freno.
+ */
+function armadoDetrasDeEnv(tramo) {
+  const ws = palabrasEnteras(tramo);
+  // `env` también escrito con un comodín (`/usr/bin/[e]nv`)
+  for (let j = ws.findIndex((w) => path.basename(w).replace(/[[\]]/g, '') === 'env') + 1; j > 0 && j < ws.length; j++) {
+    const w = ws[j];
+    if (OPCION_DE_ENV_CON_VALOR.test(w)) { j++; continue; }
+    if (w.startsWith('-')) continue;
+    const nombre = nombreAsignado(w);
+    if (nombre === null) return /\$\(|`/.test(w);
+    if (/[$`]/.test(nombre)) return true;
+  }
+  return false;
+}
+
+/** Si el comando le pasa al shell una función o un guion de arranque por el entorno, o puede pasárselo. */
+function cambiaElShell(cmd) {
+  const t = String(cmd);
+  // sin `BASH` ni `env` a la vista (sin comillas, barras ni corchetes) ni una cadena `$'…'`, no hay cómo nombrarlos
+  if (!/BASH|env/i.test(t.replace(/['"\\[\]]/g, '')) && !t.includes("$'")) return false;
+  // las dos lecturas de las palabras: `palabras` resuelve `$'…'`, y `palabrasEnteras` las comillas pegadas a texto
+  // (`BASH_"FUNC"_x%%=…`)
+  return comandosAnidados(t).flatMap((x) => tramos(x)).some((tramo) =>
+    [...palabras(tramo), ...palabrasEnteras(tramo)].some(asignaUno) || armadoDetrasDeEnv(tramo));
+}
+
+// un shell, o un programa nombrado por su ruta relativa (`./g.sh`, `sub/g.sh`, `g.sh`): lo que se busca en la carpeta
+const SHELL_O_GUION = /^(?:\S*\/)?(?:sh|bash|zsh|dash|ksh)$|^(?![\\/~])\S*(?:\/|\.sh$)/;
+// los envoltorios sin opciones con valor que pueden ir entre el `env` y el programa
+const ENVOLTORIOS_SIMPLES = /^(?:nohup|command|exec|time|builtin|env)$/;
+
+/** El programa de las palabras `ws`: sin las asignaciones ni los envoltorios, con sus opciones y sus valores. */
+function programaDe(ws) {
+  let i = 0;
+  while (i < ws.length) {
+    const w = ws[i];
+    if (/^[^=\s-][^=\s]*=/.test(w)) { i++; continue; }
+    const b = path.basename(w);
+    const valor = Object.prototype.hasOwnProperty.call(ENVOLTORIOS_CON_VALOR, b) ? ENVOLTORIOS_CON_VALOR[b] : null;
+    if (!valor && !ENVOLTORIOS_SIMPLES.test(b)) return w;
+    i++;
+    while (i < ws.length && ws[i].startsWith('-')) i += valor && valor.test(ws[i]) ? 2 : 1;
+    // `timeout` lleva además la duración
+    if (b === 'timeout') i++;
+  }
+  return undefined;
+}
+
+// un shell por su nombre, en cualquier lugar de las palabras
+const NOMBRE_DE_SHELL = /^(?:\S*\/)?(?:sh|bash|zsh|dash|ksh)$/;
+// los programas que corren otro con las palabras que siguen (`env -C "$D" xargs bash`)
+const CORRE_OTRO = /^(?:xargs|parallel)$/;
+
+/**
+ * Si un `env -C`/`--chdir` con una carpeta que no se lee tal cual (una variable, `$(…)`, un comodín) corre un shell o un
+ * programa por su ruta relativa (T-1096): el lector de guiones no sabe en qué carpeta buscar el guion, y lo que no se sabe
+ * frena. Mira cada `env` del tramo, esté donde esté (detrás de un `&`, de la cabeza de un `case` o de una función); con
+ * `env` anidados (`env -C a env -C "$D" bash g.sh`), cuenta cualquiera de sus carpetas. Si la carpeta tiene un `$(…)` o
+ * unas comillas invertidas que se partieron en palabras, no se sabe dónde empieza el programa: frena si alguna palabra es
+ * un shell, o si no queda programa.
+ */
+function envSinCarpeta(cmd) {
+  const t = String(cmd);
+  if (!/env/.test(t.replace(/['"\\[\]]/g, ''))) return false;
+  const { RUTA_LISA } = require('./bash-gate-cd-parts.js');
+  // el tramo entero (`pelarEnv` resuelve un `env` escrito con comillas o barras: `\env`, `"env"`) y desde cada `env` que
+  // no está adentro de unas comillas (el texto de un `-m` que lo nombra no corre); los de adentro de otro shell
+  // (`bash -c "…"`) los trae `comandosAnidados`
+  const desdeCadaEnv = (tramo) => {
+    const tapado = tramo.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (m) => ' '.repeat(m.length));
+    return [tramo, ...[...tapado.matchAll(/(?:^|[\s;&|(){}])(?=(?:\S*\/)?env(?:\s|$))/g)].map((m) => tramo.slice(m.index + m[0].length))];
+  };
+  return comandosAnidados(t).flatMap((x) => tramos(x)).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/)).flatMap(desdeCadaEnv).some((tramo) => {
+    let r = pelarEnv(tramo);
+    let dudosa = false;
+    let armada = false;
+    for (let k = 0; k < 8 && r.carpetas.length; k++) {
+      if (r.carpetas.some((c) => !RUTA_LISA.test(c))) dudosa = true;
+      // partida en palabras: un `$(` sin su `)` o unas comillas invertidas sin cerrar (`$(echo sub)` sin comillas)
+      if (r.carpetas.some((c) => (c.match(/\(/g) || []).length > (c.match(/\)/g) || []).length || c.split('`').length % 2 === 0)) armada = true;
+      const siguiente = pelarEnv(r.resto);
+      if (!siguiente.carpetas.length) break;
+      r = siguiente;
+    }
+    if (!dudosa) return false;
+    const ws = palabrasEnteras(r.resto);
+    if (armada && ws.some((w) => NOMBRE_DE_SHELL.test(w))) return true;
+    // con la carpeta partida, el programa va después de la palabra que la cierra
+    let resto = r.resto;
+    if (armada) { const cierre = /[)`]\S*(?=\s|$)/.exec(resto); resto = cierre ? resto.slice(cierre.index + cierre[0].length) : ''; }
+    const delResto = palabrasEnteras(resto);
+    const programa = programaDe(delResto);
+    if (programa === undefined) return armada;
+    if (CORRE_OTRO.test(path.basename(programa))) return delResto.some((w) => NOMBRE_DE_SHELL.test(w) || /\.sh$/i.test(w));
+    return SHELL_O_GUION.test(programa);
+  });
+}
+
+/** El cartel del freno de `envSinCarpeta`, con el comando. */
+function cartelDeEnvSinCarpeta(via) {
+  return `⛔ tycon-pipeline — GUION EN UNA CARPETA QUE NO SE PUEDE LEER\n\n  ${via}\n  El comando corre un shell o un guion desde la carpeta de un \`env -C\` (o \`--chdir\`) que no se lee tal cual\n  (una variable, \`$(…)\`, un comodín): el freno no sabe qué guion corre ni qué hace.\n  Cómo seguir: escribí la carpeta tal cual (\`env -C sub bash g.sh\`), o entrá antes con \`cd\`.\n`;
+}
+
+/** El cartel del freno, con el comando. */
+function cartelDeCambiaElShell(via) {
+  return `⛔ tycon-pipeline — FUNCIÓN O GUION DE ARRANQUE POR EL ENTORNO\n\n  ${via}\n  El comando le pasa al shell una función (\`BASH_FUNC_…\`), un guion de arranque (\`BASH_ENV\`) o una variable de\n  nombre armado: adentro puede cambiar lo que hace cualquier comando, y el freno no ve qué corre.\n  Cómo seguir: corré el comando sin esa variable; si la función o el arranque hacen falta, escribilos en el guion.\n`;
+}
+
+module.exports = { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta, PALABRA_CON_ANSI, palabrasConAnsi, lecturasConAnsi, valorEnLecturas, cortarEnNul, ansiCZsh, ansiC32, LECTURAS, conLecturas, desdeElProgramaEnLecturas, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin: origen.yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_CON_CUERPO, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, rutaDesde, conCarpetaDelComando, alcanzadasPorFind };

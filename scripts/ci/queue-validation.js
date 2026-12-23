@@ -49,6 +49,7 @@
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { runGit, gitOut, idiomaFijo } = require('../lib/clean-git-env.js');
 
 const POOL_NAME = 'Azure Pipelines';
 const EMPTY_LOCK = '00000000-0000-0000-0000-000000000000';
@@ -56,10 +57,6 @@ const EMPTY_LOCK = '00000000-0000-0000-0000-000000000000';
 function arg(argv, name) {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : null;
-}
-
-function git(args) {
-  try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (_) { return ''; }
 }
 
 /**
@@ -153,14 +150,10 @@ const isAzure = (url) => { const p = serverAndPath(url); return !!p && /(^|\.)(d
  * es el del público, y con eso si antes de encolar hay que mirar los pedidos abiertos).
  */
 function readOrigin() {
-  const env = require('../lib/clean-git-env.js').idiomaFijo();
-  try {
-    return { ok: true, url: execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim() };
-  } catch (e) {
-    const err = String((e.stderr && e.stderr.toString()) || e.message).trim();
-    if (/not a git repository|No such remote/i.test(err)) return { ok: true, url: '' };
-    return { ok: false, reason: err.split('\n')[0] };
-  }
+  const r = runGit(null, ['remote', 'get-url', 'origin'], { env: idiomaFijo() });
+  if (r.ok) return { ok: true, url: r.out };
+  if (/not a git repository|No such remote/i.test(r.err)) return { ok: true, url: '' };
+  return { ok: false, reason: r.err.split('\n')[0] || `git salió ${r.status}` };
 }
 
 
@@ -207,7 +200,7 @@ async function main(argv) {
   // `--all`: la validación completa de la rama — el parámetro `runAll` de la validación corre todas las suites
   const all = argv.includes('--all');
   const allNote = all ? ', corre todo' : '';
-  const branch = arg(argv, '--branch') || git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = arg(argv, '--branch') || gitOut(null, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const read = readOrigin();
   if (!read.ok) { process.stderr.write(`queue-validation: no pude leer el origin del clon (${read.reason}): no sé si es el del público, no se cortó ni se encoló nada\n`); return 2; }
   // Sin origin (fuera de un clon, o un clon sin ese remoto) no hay de dónde leer nada: no es el clon del público, y la

@@ -34,6 +34,12 @@ podría confirmar, así que no se anota: primero se retira a la confirmada. Si l
 cerró), otra sesión la retira con `marker.js withdraw-relay --session <su id>`, con el click del dueño; el comando se
 niega si la lista de sesiones no se puede leer bien o si esa sesión sigue viva.
 
+La designación, su confirmación y su retiro quedan en el registro común de las firmas (`signatures.jsonl`, en la
+carpeta del estado), con una copia en `gates.log` para una versión anterior del arnés. Vaciar `gates.log` ya no saca a
+la coordinadora ni las respuestas a una revisión: las saca borrar el registro común. Para empezar de cero se borran los
+tres: `gates.log`, `signatures.jsonl` y `signatures-converted.json`. Si falta sólo el registro común y `gates.log` tiene
+copias de lo que había, el arnés no adivina: dice que el registro no se puede leer.
+
 Al designarse, la sesión recibe la orden de leer esta guía, y la recibe otra vez después de compactar o de limpiar su
 conversación, porque ahí se pierde. **Limpiar la conversación le quita la designación**: para el arnés es otra
 conversación. La sesión recibe cómo recuperarla, pero no la recupera sola: el dueño tiene que volver a pedírselo y dar
@@ -600,7 +606,9 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   primera y la segunda salió con 77, porque el otro lugar estaba ocupado. La reserva no servía: no se pone mientras corre
   una ejecución grande (T-1123). Ahora la sesión guarda su lugar mientras corre la primera, con
   `heavy-turn.js next --for "<qué corre después>"`. Al terminar la primera, el lugar queda suyo diez minutos y la segunda
-  lo usa sin «arrancá» ni memoria. Es para un solo paso siguiente: para una tercera, se le pide turno a la coordinadora.
+  lo usa sin «arrancá» ni memoria. Es para un solo paso siguiente: para tres o más, la coordinadora da el turno de sesión
+  con sus horas (abajo), y varios conjuntos de `command-replay.js` van en una sola ejecución, con `--corpus` repetido
+  (T-2148: tres sesiones volvieron a la fila entre conjunto y conjunto la noche del 22/12).
   No se guarda para un pase, y el lugar guardado cuenta como una ejecución grande de la sesión: su pase espera, y con su
   pase en vuelo la segunda no arranca. Sin usarse en diez minutos se libera solo, y la toma siguiente lo dice. La sesión lo
   suelta antes con `heavy-turn.js release --held`. La coordinadora que quiere reservarle el paso

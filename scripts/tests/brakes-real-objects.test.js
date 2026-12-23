@@ -119,7 +119,6 @@ test('RealObjects_FrenoDeConsola_MideConLosObjetosDeVerdadAunqueNoLosPida @ficha
 const ENTRIES = [
   ['scripts', 'hooks', 'pre-bash.js'],
   ['skills', 'tycon-pipeline', 'scripts', 'hook-pre-edit.js'],
-  ['skills', 'tycon-pipeline', 'scripts', 'on-bash-write-after.js'],
 ];
 const PIECES = [
   ['skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-base.js'],

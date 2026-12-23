@@ -1621,10 +1621,15 @@ test('T48 PrShards_BenchThatHangs_IsCutByItsOwnCapAndTheJobGoesOn — un banco c
   // entrar (por ejemplo 43,6 min contra 40) y esto se pone rojo: se le da
   // tope propio a alguna (`suite_cap.per_suite` del juego `pr`) o lo decide el dueño; el número del YAML no se sube solo.
   const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
-  const alone = Object.values(registry).filter(Array.isArray).flat().filter((s) => s && s.exclusive === true).map((s) => path.basename(s.ruta));
-  // 🔴 Cuántas son depende de DÓNDE corre esta prueba: en el repo del equipo son 7; en la copia pública
-  // quedan 4, porque tres no viajan (la copia de verdad, la capa de verdad y el laboratorio guiado de Windows). Exigir
-  // «al menos 6» dejaría esta prueba roja en la copia sin llegar a hacer la cuenta, y con el freno de suites prendido eso
+  // Las que la validación deja para el nocturno (`nightly` en suites-over-limit.json) no cuentan: con un cambio conocido no
+  // corren acá. Si no se sabe qué cambió corren también, y ahí la suma de los topes puede pasar los 40 min.
+  const over = require(path.join(ROOT, 'scripts', 'ci', 'suites-for-change.js')).readOverLimit(path.join(ROOT, 'scripts', 'ci', 'suites-over-limit.json'));
+  assert.strictEqual(over.problem, undefined, over.problem);
+  const alone = Object.values(registry).filter(Array.isArray).flat().filter((s) => s && s.exclusive === true).map((s) => path.basename(s.ruta))
+    .filter((name) => !over.nightly.has(name));
+  // 🔴 Cuántas son depende de DÓNDE corre esta prueba: en la copia pública son menos que en el repo del
+  // equipo, porque algunas no viajan (la copia de verdad, la capa de verdad y el laboratorio guiado de Windows). Exigir
+  // las del equipo dejaría esta prueba roja en la copia sin llegar a hacer la cuenta, y con el freno de suites prendido eso
   // frenaría todo pedido al repo público. El piso es que haya alguna: sin ninguna, la cuenta de abajo no mide nada.
   assert.ok(alone.length >= 1, `suites.json no trae ninguna suite que corra sola: la cuenta del tope no mide nada (${alone.join(' ')})`);
   const asked = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'suites-shard.js'), 'caps', '--weight-set', 'pr'], { cwd: ROOT, encoding: 'utf8' });

@@ -570,9 +570,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-constancy-names.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-memo.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-record.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-dollar-quotes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-editor-words.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-env-functions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-expansions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-folders.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-archive.js @TYCON-SA/harness-owners
@@ -729,7 +727,6 @@
 /skills/tycon-pipeline/scripts/lib/preexisting-scope.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/private-tree.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/product-siblings.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/protected-photo.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/qa-dir.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/real-hours.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/red-test-edit.js @TYCON-SA/harness-owners
@@ -829,7 +826,6 @@
 /skills/tycon-pipeline/scripts/on-advisor-cap.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-advisor-run.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-atdd-preedit.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/on-bash-write-after.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-bash-write-gate.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-config-lint.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/on-controls-off.js @TYCON-SA/harness-owners
