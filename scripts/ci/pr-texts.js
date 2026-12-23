@@ -32,7 +32,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const DEFAULT_API = 'https://api.github.com';
 const LOCAL_HOSTS = Object.freeze(['127.0.0.1', 'localhost', '[::1]']);
@@ -79,13 +79,15 @@ function apiBase(text) {
 
 /**
  * La credencial que el checkout dejó en el clon para github.com: el valor de su cabecera `AUTHORIZATION`, o null.
- * Cualquier cosa que no sea exactamente eso —otra cabecera, otro servidor, una carpeta que no es un clon— es «no hay».
+ * Cualquier cosa que no sea exactamente eso —otra cabecera, otro servidor, una carpeta que no es un clon— es «no hay». Si git no
+ * contestó, también es null, pero se avisa.
  */
 function credentialFrom(dir) {
   if (!dir) return null;
-  const r = spawnSync('git', ['-C', dir, 'config', '--local', '--get-regexp', '^http\\..*\\.extraheader$'], { encoding: 'utf8', windowsHide: true });
-  if (r.error || r.status !== 0) return null;
-  for (const line of String(r.stdout || '').split('\n')) {
+  const r = runGit(dir, ['config', '--local', '--get-regexp', '^http\\..*\\.extraheader$']);
+  if (r.status === null) process.stderr.write(`⚠️ pr-texts: no pude mirar la credencial del checkout (${r.err || 'a git lo cortaron'}): sigo sin ella\n`);
+  if (!r.ok) return null;
+  for (const line of r.raw.split('\n')) {
     const m = /^http\.(\S+)\.extraheader AUTHORIZATION: (\S+ \S+)$/i.exec(line.trim());
     if (!m) continue;
     let host = null;
