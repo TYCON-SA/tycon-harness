@@ -334,7 +334,7 @@ function repoDe(dir) {
   let r;
   // adentro del `try`: mutation-check.js pasa por acá también en una copia de sólo skills, sin `scripts/lib` al lado
   try {
-    if (require('../../../../scripts/lib/clean-git-env.js').runGit(null, ['--version']).error) return { id: null, problema: `no pude correr git para leer el remoto de ${dir}` };
+    if (require('./path-resolver.js').runGit(null, ['--version']).error) return { id: null, problema: `no pude correr git para leer el remoto de ${dir}` };
     r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).resolverRemoto(dir);
   } catch (e) {
     return { id: null, problema: `no pude cargar harness-repo.js del arnés para reconocer el remoto (${e && e.code ? e.code : e})` };

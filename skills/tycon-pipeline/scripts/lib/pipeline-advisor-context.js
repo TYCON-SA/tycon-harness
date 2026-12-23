@@ -256,7 +256,7 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     };
     const gitDiff = (cwd, rutas) => {
       const base = baseDe(cwd);
-      const r = require('../../../../scripts/lib/clean-git-env.js').runGit(cwd, ['diff', base.ref, '--', ...rutas], { maxBuffer: 50 * 1024 * 1024 });
+      const r = require('./path-resolver.js').runGit(cwd, ['diff', base.ref, '--', ...rutas], { maxBuffer: 50 * 1024 * 1024 });
       if (!r.ok) return { text: '', error: r.err.split('\n')[0].trim() || `salió ${r.status}`, base: base.nombre };
       return { text: r.raw, error: null, base: base.nombre };
     };
@@ -904,7 +904,7 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
 // `baseSha` del marcador también cuentan como trabajo.
 function emptyWorkGate(args) {
   const repo = path.resolve(args.repo || '.');
-  const git = (a) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, a, { timeout: 10000, maxBuffer: 1024 * 1024 });
+  const git = (a) => require('./path-resolver.js').runGit(repo, a, { timeout: 10000, maxBuffer: 1024 * 1024 });
   if (!git(['rev-parse', '--show-toplevel']).ok) return null;
   const status = git(['status', '--porcelain', '--untracked-files=normal']);
   if (!status.ok || status.out) return null;

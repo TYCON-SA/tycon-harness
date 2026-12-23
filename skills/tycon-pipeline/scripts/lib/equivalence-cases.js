@@ -28,7 +28,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 function git(dir, ...args) {
-  const r = require('../../../../scripts/lib/clean-git-env.js').runGit(dir, args, { maxBuffer: 1024 * 1024 });
+  const r = require('./path-resolver.js').runGit(dir, args, { maxBuffer: 1024 * 1024 });
   if (r.error) throw new Error(`git no se pudo ejecutar (${r.error.code || r.error.message})`);   // binario ausente ≠ comando fallido
   if (!r.ok) throw new Error(`git ${args.join(' ')} en ${dir}: ${r.err}`);
   return r.raw;

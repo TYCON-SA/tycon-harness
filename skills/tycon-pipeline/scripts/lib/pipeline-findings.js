@@ -220,7 +220,7 @@ function computeDodCheckerNeeded(args, deps = {}) {
     motivos.push(`no pude mirar el diff de la corrida (sin base: ${por}): se invoca`);
     preguntas.worker = { respuesta: null, detalle: 'sin base de la corrida' };
   } else {
-    const { runGit } = require('../../../../scripts/lib/clean-git-env.js');
+    const { runGit } = require('./path-resolver.js');
     // Todo desde la RAÍZ del repo y sin comillas: `ls-files` desde una subcarpeta sólo lista esa subcarpeta, y con
     // `core.quotePath` por defecto una ruta con tilde sale entre comillas y con escapes.
     const t = runGit(repo, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });

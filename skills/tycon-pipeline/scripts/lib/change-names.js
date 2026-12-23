@@ -38,7 +38,7 @@ const CASE = /^\s*case\s+(['"`])([^'"`]+)\1\s*:/;
 const IF_LABEL = /^\s*(?:\}\s*)?(?:else\s+)?if\s*\(/;
 const EQ_LIT = new RegExp(`${ID}(?:\\.${ID}|\\[\\d+\\])*\\s*===?\\s*(['"\`])([^'"\`]+)\\1`, 'gu');
 
-const git = (repo, args) => require('../../../../scripts/lib/clean-git-env.js').gitOrThrow(repo, args, { maxBuffer: 64 * 1024 * 1024 });
+const git = (repo, args) => require('./path-resolver.js').gitOrThrow(repo, args, { maxBuffer: 64 * 1024 * 1024 });
 
 /**
  * Las llaves de código de cada renglón, en orden (`'{'`/`'}'`), sin las de strings, comentarios, expresiones regulares

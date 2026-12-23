@@ -44,7 +44,7 @@ const TIEMPO_BASE_S = () => {
   return Number.isFinite(n) && n > 0 ? n : 900;
 };
 
-const git = (dir, args, timeout) => require('../../../../scripts/lib/clean-git-env.js').runGit(dir, args, { timeout });
+const git = (dir, args, timeout) => require('./path-resolver.js').runGit(dir, args, { timeout });
 
 /**
  * La base: `{ ref, sha, fecha }`, la bifurcación de HEAD con la rama principal, o `{ motivo }`. No trae nada de la red:

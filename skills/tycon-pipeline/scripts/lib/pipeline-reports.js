@@ -157,7 +157,7 @@ function bloqueCanonicoReconocible(texto) {
 
 /** El `probe` real: le pregunta a git. 0 = ignorada · 1 = no · cualquier otra cosa = no sé. */
 function gitIgnoraProbe(repo) {
-  const { runGit } = require('../../../../scripts/lib/clean-git-env.js');
+  const { runGit } = require('./path-resolver.js');
   return (rel) => {
     const { status } = runGit(repo, ['check-ignore', '-q', '--', rel]);
     return status === 0 ? true : status === 1 ? false : null;

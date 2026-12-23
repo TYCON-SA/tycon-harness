@@ -35,7 +35,7 @@ function alcanceDelArreglo({ stateDir, sid, story, marker = null }) {
 
 /** Las líneas (del lado nuevo) que cambió el arreglo en un archivo: `{ cambio: bool, rangos: [[desde, hasta]] }` o null. */
 function lineasDelArreglo(r, rel) {
-  const d = require('../../../../scripts/lib/clean-git-env.js').gitOut(r.repo, ['diff', '-U0', '--no-color', r.desde, r.hasta, '--', rel], { maxBuffer: 64 * 1024 * 1024 });
+  const d = require('./path-resolver.js').gitOut(r.repo, ['diff', '-U0', '--no-color', r.desde, r.hasta, '--', rel], { maxBuffer: 64 * 1024 * 1024 });
   if (d === null) return null;
   const rangos = [];
   for (const m of d.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
@@ -52,7 +52,7 @@ function lineasDelArreglo(r, rel) {
 
 /** ¿El archivo está en el árbol sellado de la vuelta? null si git no contestó. */
 function enElSello(r, rel) {
-  const sale = require('../../../../scripts/lib/clean-git-env.js').gitOut(r.repo, ['ls-tree', '--full-tree', '--name-only', r.hasta, '--', rel], { maxBuffer: 1024 * 1024 });
+  const sale = require('./path-resolver.js').gitOut(r.repo, ['ls-tree', '--full-tree', '--name-only', r.hasta, '--', rel], { maxBuffer: 1024 * 1024 });
   return sale === null ? null : sale !== '';
 }
 

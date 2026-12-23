@@ -39,12 +39,10 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-// se carga al usarla: `detect` no la necesita, y contesta también en una copia de sólo skills, sin `scripts/lib` al lado
-const runGit = (...a) => require('../../../../scripts/lib/clean-git-env.js').runGit(...a);
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 const { OVERLAY, detectThin, isThinPrivate } = require('./thin-private.js');
-const { insideOf, slashPath } = require('./path-resolver.js');
+const { insideOf, runGit, slashPath } = require('./path-resolver.js');
 
 class NoPublic extends Error {}
 // La salida de `detect` cuando el repo NO es el privado adelgazado. No es 1: es lo que da node al caerse.

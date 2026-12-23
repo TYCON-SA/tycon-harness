@@ -98,7 +98,7 @@ function defaultInvokeCheck({ scriptPath, repo, storyPath, maxMutants, deadlineM
 }
 
 /** El `.git` común de un repo: dos worktrees del mismo repo lo comparten. null si git no contesta. */
-const gitComun = (dir) => require('../../../../scripts/lib/clean-git-env.js').gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { maxBuffer: 1024 * 1024 });
+const gitComun = (dir) => require('./path-resolver.js').gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { maxBuffer: 1024 * 1024 });
 
 /**
  * Los repos donde se miden los mutantes: los hermanos que la story toca (lib/companion-repos.js) y el de la story si

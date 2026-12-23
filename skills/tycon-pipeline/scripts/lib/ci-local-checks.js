@@ -106,7 +106,7 @@ function controlesDe(repo, { leerPaquetes = deLosPaquetes } = {}) {
 
 /** ¿El repo tiene en su raíz, sin ignorar, un archivo con ese nombre? Lo responde git: lo seguido y lo nuevo sin ignorar. */
 function tieneArchivo(repo, nombre) {
-  const sale = require('../../../../scripts/lib/clean-git-env.js').gitOut(repo, ['ls-files', '-co', '--exclude-standard', '--', nombre], { maxBuffer: 1024 * 1024 });
+  const sale = require('./path-resolver.js').gitOut(repo, ['ls-files', '-co', '--exclude-standard', '--', nombre], { maxBuffer: 1024 * 1024 });
   return sale === null ? null : sale.split('\n').some((l) => l.trim() === nombre);
 }
 

@@ -44,7 +44,7 @@ const CERRADO = new Set(['fixed', 'refuted', 'waived']);
 
 /** Los archivos que cambió la rama contra main, más los sin seguimiento: `{ archivos }` o `{ error }`. */
 function archivosDeGit(repo) {
-  const git = (args) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
+  const git = (args) => require('./path-resolver.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
   const mb = git(['merge-base', BASE, 'HEAD']);
   if (!mb.ok || !mb.out) return { error: `no pude ubicar dónde salió la rama de ${BASE}` };
   const d = git(['diff', '--name-only', '-z', '--no-renames', mb.out]);

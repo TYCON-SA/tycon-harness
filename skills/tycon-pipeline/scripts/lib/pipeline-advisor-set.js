@@ -37,7 +37,7 @@ function readJson(p) {
 const _addedLinesCache = new Map();
 function gitAddedLinesByFile(repo) {
   if (_addedLinesCache.has(repo)) return _addedLinesCache.get(repo);
-  const { gitOrThrow } = require('../../../../scripts/lib/clean-git-env.js');
+  const { gitOrThrow } = require('./path-resolver.js');
   const result = { byFile: new Map(), untracked: new Set(), gitOk: false };
   try {
     const diff = gitOrThrow(repo, ['diff', '-U0', 'HEAD'], { maxBuffer: 50 * 1024 * 1024 });
@@ -240,7 +240,7 @@ function collectPackageDeps(repo, files) {
 function dependenciaCambiada(repo, files) {
   const pkgs = files.filter((f) => /(^|\/)package\.json$/.test(slashPath(String(f))));
   if (!pkgs.length) return false;
-  const { gitOrThrow } = require('../../../../scripts/lib/clean-git-env.js');
+  const { gitOrThrow } = require('./path-resolver.js');
   const mapa = depsDelPaquete;
   for (const f of pkgs) {
     // `git show HEAD:<ruta>` busca la ruta como la guarda git, con `/`

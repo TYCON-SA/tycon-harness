@@ -41,7 +41,7 @@ const DEL_ENTORNO = /^(NODE_ENV|NODE_OPTIONS|TZ|LANG|LC_ALL|CI|DATABASE_URL)$|^(
 const CARPETA_IGNORADA = /\/$/;
 
 function git(repo, args, env) {
-  const r = require('../../../../scripts/lib/clean-git-env.js').runGit(repo, ['-c', 'core.quotePath=false', ...args], { env: env && { ...process.env, ...env } });
+  const r = require('./path-resolver.js').runGit(repo, ['-c', 'core.quotePath=false', ...args], { env: env && { ...process.env, ...env } });
   if (!r.ok) throw new Error(`git ${args[0]}: ${r.err.split('\n')[0]}`);
   return r.raw;
 }

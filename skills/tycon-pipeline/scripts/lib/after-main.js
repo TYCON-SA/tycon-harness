@@ -49,7 +49,7 @@ const CAMBIO_DURANTE = 'la carpeta cambió mientras corría';
 const CAMBIO_DURANTE_ARBOL = 'una carpeta cambió mientras corría';
 const IDENTIDAD = { GIT_AUTHOR_NAME: 'portón', GIT_AUTHOR_EMAIL: 'gate@localhost', GIT_COMMITTER_NAME: 'portón', GIT_COMMITTER_EMAIL: 'gate@localhost' };
 
-const git = (repo, args, env) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { env: env && { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
+const git = (repo, args, env) => require('./path-resolver.js').runGit(repo, args, { env: env && { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
 
 // La constancia que deja el propio portón en la carpeta de la evidencia: la escribe después de tomar la foto, y un repo
 // que guarda esa carpeta en git (el privado) la vería cambiar en cada corrida. No es parte de lo que se mide.

@@ -32,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const { isInside } = require('./path-resolver.js');
 
-const git = (repo, args, timeout) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { timeout, maxBuffer: 1024 * 1024 });
+const git = (repo, args, timeout) => require('./path-resolver.js').runGit(repo, args, { timeout, maxBuffer: 1024 * 1024 });
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas

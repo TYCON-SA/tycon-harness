@@ -38,7 +38,7 @@ const MAX_FILES = 200;
 
 /** Las rutas de lo tocado relativas a la carpeta que corre, sólo las de adentro. `null` si no se puede saber. */
 function insideRun(repoRun, files) {
-  const top = require('../../../../scripts/lib/clean-git-env.js').gitOut(repoRun, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
+  const top = require('./path-resolver.js').gitOut(repoRun, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
   if (top === null) return null;
   const root = fs.realpathSync(top);
   const run = fs.realpathSync(repoRun);

@@ -159,7 +159,7 @@ function frenarFiltrada(marker, n) {
 function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
   const desde = Date.parse(startedAt || '');
   if (!Number.isFinite(desde)) return null;
-  const git = (repo, args) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
+  const git = (repo, args) => require('./path-resolver.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
   const sinNadaPropio = (repo) => {
     const st = git(repo, ['status', '--porcelain', '--untracked-files=no']);
     if (!st.ok || st.out) return false;

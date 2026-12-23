@@ -176,7 +176,7 @@ function reemplazadaPorParticion(apertura, sesion, podada) {
     return tandas.includes(String(m.batch)) ? { ok: false, motivo: `su tanda ${m.batch} sigue en la historia` } : { ok: true };
   }
   const dir = path.dirname(storyPath);
-  const git = (args) => require('../../../../scripts/lib/clean-git-env.js').gitOrThrow(dir, args, { maxBuffer: 1024 * 1024 }).trim();
+  const git = (args) => require('./path-resolver.js').gitOrThrow(dir, args, { maxBuffer: 1024 * 1024 }).trim();
   let alArrancar;
   try {
     const sha = git(['log', '-1', `--before=${apertura.ts}`, '--format=%H', '--', path.basename(storyPath)]);
@@ -348,6 +348,8 @@ function cmdSalidaPerdida(modo, sesion) {
     ...(podada ? [{ que: 'podada', sesion }] : []),
   ] };
   const hecho = require('./restore-steps.js').correrRestore({ pendiente, pasos: pasosDelRestore, escribirMarcador: guardarPendiente(nuevo) });
+  // con el marcador escrito la historia ya es de esta sesión, aunque falte un cierre; si ya la tenía, no la toma ahora
+  if (!sigue && hecho.falto !== 'marcador') require('./marker-lifecycle.js').borrarNotaAnterior(nuevo.restoredAt, nuevo.storyId);
   if (hecho.ok && herencia) anotarHerencia({ story: nuevo.storyId, desde: sesion, ...herencia, via: 'restore' });
   terminar(hecho, base.story);
 }
@@ -647,6 +649,7 @@ function cmdAdoptSession(sid) {
   else delete adopted.sesionesAnteriores;
   const herencia = heredarElPlan(adopted);
   writeMarker(adopted);
+  require('./marker-lifecycle.js').borrarNotaAnterior(adopted.adoptedAt, adopted.storyId);
   anotarHerencia({ story: adopted.storyId, desde: safe, ...herencia, via: 'adopt-session' });
   try { fs.unlinkSync(otherPath); } catch (_e) { /* pruneStale lo limpia */ }
   // el corte de la sesión adoptada ya se retomó: su registro no avisa más

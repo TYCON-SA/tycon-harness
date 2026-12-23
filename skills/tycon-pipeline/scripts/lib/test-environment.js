@@ -59,7 +59,7 @@ const readyList = (env) => String(env[READY_VAR] || '').split(':').filter(Boolea
 
 /** La carpeta raíz del repo de `dir` (`{ root }`): la de git, o `dir` si no es un repo. `{ problem }` si git no contestó. */
 function repoRoot(dir) {
-  const r = require('../../../../scripts/lib/clean-git-env.js').runGit(dir, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
+  const r = require('./path-resolver.js').runGit(dir, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
   if (r.status === null) return { problem: `no pude mirar cuál es la raíz de ${dir} (${r.err || 'git no contestó'})` };
   return { root: path.resolve(r.out || dir) };
 }

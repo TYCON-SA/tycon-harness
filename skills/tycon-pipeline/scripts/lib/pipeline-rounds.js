@@ -83,7 +83,7 @@ const REGLAS_QUE_MECH_COMPRUEBA = new Set(['ACCOV-C1', 'ACCOV-C5']);
 // lib/ledger-honesty.js). git no tiene ese punto ciego: ve el working tree.
 // Una carpeta que no es un repo da la lista vacía; si git no contestó, tira: no es lo mismo que «no hay cambios».
 function gitArchivosDelWorkingTree(repo) {
-  const { runGit } = require('../../../../scripts/lib/clean-git-env.js');
+  const { runGit } = require('./path-resolver.js');
   const correr = (args) => {
     const r = runGit(repo, args);
     if (r.status === null) throw new Error(`no pude mirar los cambios de ${repo} (git ${args[0]}: ${r.err || 'git no contestó'})`);

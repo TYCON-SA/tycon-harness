@@ -1462,17 +1462,25 @@ test('Direct_FolderWalker_MdInsideTheFolderItReads @T-1831 — un .md dentro de 
   assert.ok(!directPlan(dir, ['scripts/lib/util.js']).run.includes('p.test.js'), 'sin la lista entera, como antes');
 });
 
-// 🔴 Falla con: la suite real que lee las fichas no se elige al tocar una (el caso del #3063, T-1831).
+// 🔴 Falla con: la suite real que lee las fichas no se elige al tocar una (el caso del #3063, T-1831). Se mira sin su marca
+//    de censo: con ella corre siempre, y la regla de las carpetas quedaría sin medir.
 test('Direct_PiecesCard_ElectsPiecesCards @T-1831 — en el repo real, tocar una ficha de guides/pieces/ corre pieces-cards.test.js', { skip: NO_RULE }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-pieces-'));
   clones.push(tmp);
   fs.writeFileSync(path.join(tmp, 'code.txt'), '');
-  fs.writeFileSync(path.join(tmp, 'docs.txt'), 'guides/pieces/ci.md\n');
-  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
-    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
-    '--changed', path.join(tmp, 'code.txt'), '--changed-with-docs', path.join(tmp, 'docs.txt'), '--direct', '--net-queue'], { encoding: 'utf8' });
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^RUN\t.*[\\/]pieces-cards\.test\.js$/m, r.stdout.split('\n').filter((l) => /pieces/.test(l)).join('\n'));
+  const suites = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  for (const s of suites.diarias) if (s.ruta === 'tests/pieces-cards.test.js') delete s.census;
+  fs.writeFileSync(path.join(tmp, 'suites.json'), JSON.stringify(suites));
+  const plan = (doc) => {
+    fs.writeFileSync(path.join(tmp, 'docs.txt'), `${doc}\n`);
+    const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(tmp, 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+      '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+      '--changed', path.join(tmp, 'code.txt'), '--changed-with-docs', path.join(tmp, 'docs.txt'), '--direct', '--net-queue'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.split('\n').filter((l) => /pieces-cards/.test(l)).join('\n');
+  };
+  assert.match(plan('guides/pieces/ci.md'), /^RUN\t.*[\\/]pieces-cards\.test\.js$/m);
+  assert.match(plan('README.md'), /^SKIP\tpieces-cards\.test\.js\t/m, 'fuera de las fichas se saltea: la eligió la carpeta');
 });
 
 // 🔴 Falla con: la suite de censo real se saltea cuando el pedido mueve una comparación de rutas a un archivo nuevo que
@@ -1495,6 +1503,25 @@ test('Direct_CensusSuite_RunsWithoutNamingTheChange @T-1846 — en el repo real,
   for (const n of ['rule-places', 'test-machine-rules']) {
     assert.match(r.stdout, new RegExp(`^RUN\\t.*[\\\\/]${n}\\.test\\.js$`, 'm'), r.stdout.split('\n').filter((l) => l.includes(n)).join('\n'));
   }
+});
+
+// 🔴 Falla con: tocar una suite vigilada sin que corra la que la vigila (el caso del #3289: cambió periodic-exam.test.js y
+//    slow-suites-goal, que compara sus casos y sus saltos con los de antes, quedó para la cola de merge; T-2145).
+test('Direct_WatchedSuite_ElectsItsWatchers @T-2145 — en el repo real, tocar una suite vigilada corre las que cuentan en todo el árbol', { skip: NO_RULE }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-watchers-'));
+  clones.push(tmp);
+  const watched = 'scripts/tests/periodic-exam.test.js';
+  assert.ok(fs.existsSync(path.join(REPO, 'scripts', 'tests', 'slow-suites-goal', 'periodic-exam.test.js.json')), 'slow-suites-goal ya no vigila esta suite: elegí otra de su carpeta');
+  const changed = path.join(tmp, 'changed.txt');
+  fs.writeFileSync(changed, `${watched}\n`);
+  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', changed, '--changed-with-docs', changed, '--direct', '--net-queue'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^SKIP\t/m, `el plan saltea algo: si corre todo, la prueba no mide nada\n${r.stderr}`);
+  const run = r.stdout.split('\n').filter((l) => l.startsWith('RUN\t')).map((l) => path.basename(l.split('\t')[1]));
+  const watchers = ['slow-suites-goal', 'suites-listed', 'pieces-cards', 'platform-neutrality', 'work-modes'];
+  assert.deepStrictEqual(watchers.filter((n) => !run.includes(`${n}.test.js`)), [], 'cuentan en el árbol entero y quedaron para la cola');
 });
 
 // 🔴 mutación: sacar la línea de `census` en depsSkip → k.test.js sale SKIP con --direct y con --deps.
