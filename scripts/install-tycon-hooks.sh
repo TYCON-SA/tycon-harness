@@ -1593,9 +1593,16 @@ GIT_HOOKS_DIR="${TYCON_GIT_HOOKS_DIR:-$HOME/.git-hooks}"
 replace_hook_file() {
   local src="$1" dst="$2" tmp
   [[ -d "$dst" ]] && return 1
-  if [[ -L "$dst" ]]; then cp "$src" "$dst" 2>/dev/null && chmod +x "$dst" 2>/dev/null; return; fi
+  # el enlace se reconoce con Node, como en el resto del instalador: en Windows el `-L` del bash de Git no lo ve igual
+  if node -e 'try { process.exit(require("fs").lstatSync(process.argv[1]).isSymbolicLink() ? 0 : 1) } catch { process.exit(1) }' "$dst"; then
+    # tolera: la falla sale por el código de salida y quien llama la dice con su «✗ no pude dejar el … global»
+    cp "$src" "$dst" 2>/dev/null && chmod +x "$dst" 2>/dev/null
+    return
+  fi
   tmp="$(dirname "$dst")/.$(basename "$dst").tmp.$$"
+  # tolera: la falla sale por el código de salida y quien llama la dice con su «✗ no pude dejar el … global»
   if cp "$src" "$tmp" 2>/dev/null && chmod +x "$tmp" 2>/dev/null && mv -f "$tmp" "$dst" 2>/dev/null; then return 0; fi
+  # tolera: el temporal puede no existir (falló el cp) o no poder borrarse en una carpeta sin permiso; ya se sale con 1
   rm -f "$tmp" 2>/dev/null
   return 1
 }
