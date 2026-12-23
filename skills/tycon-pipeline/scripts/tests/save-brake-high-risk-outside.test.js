@@ -45,7 +45,12 @@ function escribir(repo, rel, texto) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), texto);
 }
-function lab(t) {
+// el freno es de los repos del arnés (orden del dueño, 23/12): el repo del laboratorio lo es por su remoto, con una
+// identidad inventada en la variable de identidades, y el empuje va al repo desnudo local (`pushurl`). Sin `url`, un
+// producto, con `origin` en el repo desnudo
+const ARNES = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+process.env.TYCON_HARNESS_IDENTITIES = ARNES;
+function lab(t, { url = ARNES } = {}) {
   const casa = casaDePrueba('riesgo-alto');
   t.after(casa.limpiar);
   const home = fs.realpathSync(casa.home);
@@ -60,11 +65,12 @@ function lab(t) {
   escribir(repo, RIESGO, 'module.exports = "consulta";\n');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'el primer commit del laboratorio');
-  git(repo, 'remote', 'add', 'origin', origen);
+  git(repo, 'remote', 'add', 'origin', url || origen);
+  if (url) git(repo, 'remote', 'set-url', '--push', 'origin', origen);
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'switch', '-q', '-c', RAMA);
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
-  return { home, repo, env: casa.env };
+  return { home, repo, origen, env: casa.env };
 }
 const estado = (h) => path.join(h, '.claude', '.tycon-pipeline');
 const decide = (L, command) => BRAKE().decidir({ command, cwd: L.repo, sid: SID, home: L.home });
@@ -86,7 +92,7 @@ function gancho(L, command, modo) {
   const ev = { session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: L.repo, ...(modo ? { permission_mode: modo } : {}) };
   const r = spawnSync(process.execPath, [HOOK], {
     cwd: L.repo, input: JSON.stringify(ev), encoding: 'utf8', timeout: 60000,
-    env: { ...sinSesion(L.env), ...GIT_ENV, TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off' },
+    env: { ...sinSesion(L.env), ...GIT_ENV, TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off', TYCON_HARNESS_IDENTITIES: ARNES },
   });
   return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
 }
@@ -191,13 +197,13 @@ test('T2 CarrilVencido_RiesgoAltoNoSale @T-1102', (t) => {
 test('T3 Bypass_RiesgoAltoNoSale @T-1102', (t) => {
   const L = lab(t);
   commitDeRiesgo(L);
-  const antes = git(L.repo, 'ls-remote', 'origin', RAMA);
+  const antes = git(L.repo, 'ls-remote', L.origen, RAMA);
   for (const modo of ['bypassPermissions', 'default']) {
     const r = gancho(L, `git push origin ${RAMA}`, modo);
     assert.strictEqual(r.status, 2, `${modo}: frena: ${r.stdout} ${r.stderr}`);
     assert.match(r.stderr, FRENA, modo);
   }
-  assert.strictEqual(git(L.repo, 'ls-remote', 'origin', RAMA), antes, 'el gancho no empuja');
+  assert.strictEqual(git(L.repo, 'ls-remote', L.origen, RAMA), antes, 'el gancho no empuja');
 });
 
 // T4 SinCarril_ElCommitGuardaConAviso @T-1102
@@ -234,4 +240,83 @@ test('T5 SinCarril_LoDemasComoSiempre @T-1102', (t) => {
   const d = decide(L, `git push -u origin ${RAMA}`);
   assert.ok(d && d.pregunta && !d.texto, JSON.stringify(d));
   assert.match(d.pregunta, /¿EMPUJO\?/);
+});
+
+// ── En un producto, como antes del 14/12 (orden del dueño, 23/12): este freno es de los repos del arnés ──
+
+/** Lo que decidía el freno antes del 14/12 sin camino corto: la decisión de afuera, sin el freno de lo que sale. */
+const comoAntes = (L, command) => BRAKE().decidirFuera({ command, cwd: L.repo, home: L.home, comoAntesEnUnProducto: true });
+const MIGRACION = path.join('db', 'migrations', '002_columna.sql');
+const DATOS = path.join('Herramientas', 'altas', '1-altas.sql');
+function commitDe(L, archivos) {
+  for (const [rel, texto] of Object.entries(archivos)) escribir(L.repo, rel, texto);
+  git(L.repo, 'add', '-A');
+  git(L.repo, 'commit', '-q', '-m', 'lo del producto');
+}
+const DEL_PRODUCTO = { [RIESGO]: 'module.exports = "otra";\n', [MIGRACION]: 'ALTER TABLE t ADD c int;\n', [DATOS]: "INSERT INTO clientes VALUES (1, 'x');\n" };
+const EMPUJES = ['git push', `git push -u origin ${RAMA}`, 'git status && git push', 'gh pr create --fill', 'gh pr create --draft --fill',
+  'git add -A && git commit -m x && git push', 'git commit -m x', 'git -C "$X" push', 'watch git push'];
+
+// T9 Producto_SqlMigracionYProduccion_ComoAntesDel14 @T-2136
+// 🔴 Falla con: el freno de lo que sale en un producto: un .sql de datos, una migración o una ruta de producción sin
+// camino corto no salían, ni con la ventana ni donde no se piden permisos, y el dueño pidió que esté como estaba antes
+test('T9 Producto_SqlMigracionYProduccion_ComoAntesDel14 @T-2136', (t) => {
+  const L = lab(t, { url: null });
+  commitDe(L, DEL_PRODUCTO);
+  for (const cmd of EMPUJES) assert.deepStrictEqual(decide(L, cmd), comoAntes(L, cmd), cmd);
+  const d = decide(L, `git push -u origin ${RAMA}`);
+  assert.ok(d && d.pregunta && !d.texto, JSON.stringify(d));
+  assert.match(d.pregunta, /¿EMPUJO\?/);
+  // el git que puede empujar y no se lee tampoco pregunta en un producto (como antes de T-1906)
+  const opaco = decide(L, 'git -C "$X" push');
+  assert.ok(!opaco || !opaco.pregunta, JSON.stringify(opaco));
+  // el commit, sin el aviso del freno que ya no está
+  escribir(L.repo, MIGRACION, 'ALTER TABLE t ADD d int;\n');
+  git(L.repo, 'add', MIGRACION);
+  const c = decide(L, 'git commit -m "otra columna"');
+  assert.ok(!c || !FRENA.test(String(c.aviso || '')), JSON.stringify(c));
+  // donde no se piden permisos, sale: el gancho no frena
+  git(L.repo, 'commit', '-q', '-m', 'otra columna');
+  const r = gancho(L, `git push origin ${RAMA}`, 'bypassPermissions');
+  assert.notStrictEqual(r.status, 2, `${r.stdout} ${r.stderr}`);
+});
+
+// T10 RepoDesconocido_Frena @T-2136
+// 🔴 Falla con: un repo cuyo remoto no se lee tratado como producto: el arnés con un remoto raro saldría sin carril
+test('T10 RepoDesconocido_Frena @T-2136', (t) => {
+  const L = lab(t, { url: 'un-remoto-que-no-se-lee' });
+  commitDeRiesgo(L);
+  frena(decide(L, `git push -u origin ${RAMA}`), 'con un remoto que no se lee');
+});
+
+// T11 Mezcla_ProductoYArnes_Frena @T-2136
+// 🔴 Falla con: un comando que también toca el repo del arnés medido como de un producto
+test('T11 Mezcla_ProductoYArnes_Frena @T-2136', (t) => {
+  const P = lab(t, { url: null });
+  const A = lab(t);
+  commitDeRiesgo(P);
+  frena(decide(P, `git -C ${JSON.stringify(A.repo)} status && git push -u origin ${RAMA}`), 'el producto con el arnés en el mismo comando');
+});
+
+// T12 VariableDeIdentidades_NoHaceProductoAlArnes @T-2136
+// 🔴 Falla con: la variable de identidades apuntando a otro lado: el repo del arnés pasaría por un producto y saldría
+// sin carril. Lo que declara el clon mismo cuenta igual
+test('T12 VariableDeIdentidades_NoHaceProductoAlArnes @T-2136', (t) => {
+  const HR = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+  const propio = HR.resolverRemoto(require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).RAIZ_ARNES);
+  assert.ok(propio.por === 'remoto' && propio.url, `el clon de las pruebas tiene que tener su remoto: ${JSON.stringify(propio)}`);
+  const L = lab(t, { url: propio.url });
+  commitDeRiesgo(L);
+  frena(decide(L, `git push -u origin ${RAMA}`), 'con el remoto del arnés y la variable en otro lado');
+});
+
+// T13 CarrilAbierto_EnUnProducto_NoCambia @T-2136
+// 🔴 Falla con: la excepción del producto aplicada adentro de un camino corto abierto: ahí el freno decide como hoy
+test('T13 CarrilAbierto_EnUnProducto_NoCambia @T-2136', (t) => {
+  const L = lab(t, { url: null });
+  carril(L, new Date().toISOString());
+  commitDeRiesgo(L);
+  const d = decide(L, `git push -u origin ${RAMA}`);
+  assert.ok(d && (d.texto || d.pregunta), `con el carril abierto, el freno de siempre: ${JSON.stringify(d)}`);
+  assert.notDeepStrictEqual(d, comoAntes(L, `git push -u origin ${RAMA}`));
 });

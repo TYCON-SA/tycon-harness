@@ -610,6 +610,12 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
   }, lastTouch: nowIso() });
   if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
+  // con hallazgos y el código igual que cuando se lanzó el pase, el arreglo todavía no está: hecho después, vence esta
+  // constancia y pide el pase otra vez (T-2136). Sólo avisa: lo anotado queda igual
+  if (confirmados > 0 && delPase && delPase === huella) {
+    console.error(`⚠️  marker.js mark-adversarial-result --adhoc: anoté ${confirmados} confirmado(s) con el código igual que cuando se lanzó el pase. `
+      + 'Si todavía hay que arreglarlos, el arreglo vence esta constancia y pide el pase otra vez: arreglá, sumá su prueba y recién después anotá.');
+  }
   console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella: constancia.huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
 }
 
