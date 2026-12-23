@@ -1406,10 +1406,14 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     // el caso 2: la raíz por posición, el destino derivado del tercero
     `node ${work}/codigo.js ${clon} origin/main ${work}/pub.json`, `node ${work}/codigo.js . origin/main ${work}/pub.json`,
     `node ${work}/lee-git.js --repo . --since 2026-12-19 --out ${work}/g.txt`,
+    // un guion que llama a git con la raíz entera, que trae el `-O` de arriba: con los subcomandos que leen, `-O` sólo
+    // ordena los archivos de la salida, así que adentro de una ruta no cuenta como una opción que escribe
+    `node ${work}/lee-git.js --repo ${clon} --since 2026-12-19 --out ${work}/g.txt`,
+    `node ${work}/lee-git.js --repo ${clon} --out ${carpeta}/g.txt`,
     // el parte de verdad, que carga sus módulos del arnés: el caso 17 y el 16
     `node ${parteReal} --repo . --since 2026-12-19 --until 2026-12-21`,
-    // (llama a git: la raíz va como `../clon`, porque con su ruta entera el `-O` de arriba lo frenaría)
     `node ${parteReal} --repo ../clon --since 2026-12-19 --until 2026-12-21 --out ${work}/parte-real.md`,
+    `node ${parteReal} --repo ${clon} --since 2026-12-19 --until 2026-12-21 --out ${carpeta}/parte-real.md`,
   ]) cuenta(cmd, 'pasa');
   for (const cmd of [
     // python no entra en la excepción: ningún guion que destraba es de python
@@ -1444,6 +1448,37 @@ test('harness: sin camino rápido, un guion que escribe sólo en su --out pasa c
     `cat > ${work}/editar.py <<'E'\np='scripts/setup/hooks-list.json'\ns=open(p).read()\nopen(p,'w').write(s.replace('{}','{1}'))\nE\npython3 ${work}/editar.py && node --test x.test.js`,
   ]) cuenta(cmd, 'frena');
   assert.deepStrictEqual(Object.entries(result).filter(([, v]) => v === 'PASA' || v === 'FRENA'), [], JSON.stringify(result, null, 1));
+});
+
+// 🔴 Falla con: sumar a los subcomandos que leen uno que con `-O<algo>` corre un programa o escribe un archivo (`grep`
+//    abre lo que encuentra con el programa que le dan): la excepción del --out no cuenta `-O` adentro de una ruta
+test('harness: con los subcomandos de git que leen, «-O<algo>» no corre un programa ni escribe', () => {
+  const { GIT_QUE_LEE } = require(path.join(SCRIPTS, 'lib', 'bash-gate-script-values.js'));
+  const subs = GIT_QUE_LEE.source.replace(/^\^\(\?:|\)\$$/g, '').split('|');
+  assert.ok(subs.length > 10 && subs.every((s) => /^[a-z-]+$/.test(s)) && !subs.includes('grep'), subs.join(','));
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-orden-')));
+  const repo = repoGit(path.join(raiz, 'repo'));
+  fs.writeFileSync(path.join(repo, 'src', 'a.txt'), 'hola\n');
+  const git = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd: repo, encoding: 'utf8', timeout: 20000, windowsHide: true, env: { ...process.env, GIT_PAGER: 'cat', PAGER: 'cat' } });
+  git(['add', '.']);
+  git(['commit', '-qm', 'uno']);
+  const marca = path.join(raiz, 'marca');
+  const programa = path.join(raiz, 'programa.sh');
+  fs.writeFileSync(programa, `#!/bin/sh\ntouch '${marca}'\n`, { mode: 0o755 });
+  const fuera = () => fs.readdirSync(raiz).sort().join(',') + '|' + fs.readdirSync(path.join(repo, 'src')).sort().join(',');
+  const antes = fuera();
+  for (const sub of subs) {
+    for (const o of [`-O${programa}`, `-O${marca}`, `-O${path.join(raiz, 'nuevo')}`]) {
+      for (const resto of [[], ['HEAD'], ['HEAD', '--', 'src']]) git([sub, o, ...resto]);
+    }
+  }
+  assert.ok(!fs.existsSync(marca), 'un subcomando que lee corrió el programa de -O');
+  assert.strictEqual(fuera(), antes, 'un subcomando que lee escribió un archivo con -O');
+  // la prueba ve lo que busca: `git grep -O<programa>` sí lo corre
+  if (process.platform !== 'win32') {
+    git(['grep', `-O${programa}`, 'hola']);
+    assert.ok(fs.existsSync(marca), 'git grep -O no corrió el programa: la prueba no mide');
+  }
 });
 
 // el repo de juguete de la T-1711, los guiones que escriben un control armando su ruta, los que no, y cómo preguntarle al freno

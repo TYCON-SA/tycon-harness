@@ -657,6 +657,15 @@ test('T1070 PrKeeper_QualityFindingInTheLog_IsTheRedOfThePr @T-1070 — un halla
   world(qualityLog);
   const quality = await P.run('ci.why', { commit: head }, opts);
   assert.deepStrictEqual([quality.value.kind, quality.value.text], ['calidad', finding], JSON.stringify(quality));
+  // T-2091: la calidad es un paso de public-ci; su rojo está en el registro de public-ci, que se lee después de los
+  // otros rojos (acá, checks sin una línea que diga por qué)
+  fs.writeFileSync(statePath, JSON.stringify({
+    runs: { [REPO]: [{ id: 41, head_sha: head, status: 'completed', conclusion: 'failure' }] },
+    jobs: { 41: [{ id: 52, name: 'public-ci', conclusion: 'failure' }, { id: 53, name: 'Node 24 · checks', conclusion: 'failure' }] },
+    job_logs: { 52: qualityLog, 53: unexplainedLog },
+  }));
+  const asStep = await P.run('ci.why', { commit: head }, opts);
+  assert.deepStrictEqual([asStep.value.kind, asStep.value.text], ['calidad', finding], `el rojo de la calidad dentro de public-ci: ${JSON.stringify(asStep)}`);
   // los otros rojos del pedido que dice el control, y la orden tal como la escribe (sin pasar por el registro)
   const { motivoDelRegistro } = require(path.join(ROOT, 'integrations', 'github', 'scripts', 'change-requests.js'));
   for (const line of [

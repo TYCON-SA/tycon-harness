@@ -285,7 +285,9 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
   const zonaDeLosTramos = (partes, abs, texto, desconocidoEntero) => {
     const i = partes.findIndex((p) => /[*?[{(]/.test(p));
     if (i < 0) return null;
-    const nombraPadre = (p) => /^\./.test(p) && /[*?[]/.test(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
+    // un tramo con punto al principio, escapado o no (`.*`, `\.*`), puede nombrar `..`: el shell no saltea los puntos por
+    // la barra del escape. Se lee igual en todos los sistemas, también donde la ruta resuelta ya perdió esa barra
+    const nombraPadre = (p) => /^\\?\./.test(p) && /[*?[]/.test(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
     const P = process.platform === 'win32' ? path.win32 : path;
     // un `..` después del comodín sube desde donde el comodín cayó (un enlace: `l?/../x` sube desde el destino del enlace)
     // unas llaves con una barra adentro Y otras llaves anidadas (`{x,l{1..1}/active}`: la expansión de llaves con coma no
