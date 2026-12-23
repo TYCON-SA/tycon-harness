@@ -1557,9 +1557,11 @@ function bigScriptLab() {
     'scripts/ci/loads.js': `${js}const list = require(path.join(__dirname, '..', 'setup', 'hooks-list.json'));\nconsole.log('mirá scripts/setup/hooks-list.json', list);\nfs.writeFileSync('nota.md', 'x');\n`,
   };
   // un proceso por tanda: le pregunta al freno por cada comando, `[carpeta, comando]`
-  const ask = (list) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([cwd,command])=>{const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd,tool_input:{command}},{stateDir:process.argv[2]});return String((r&&r.block)||'')})))`, [JSON.stringify(list)])
-    .map((block) => (/RUTA DE RIESGO ALTO DEL ARNÉS/.test(block) ? 'frena' : block ? block.trim().split('\n')[0] : 'pasa'));
-  return { GUION_TOPE, clon, work, js, brakes, passes, ask };
+  // cada respuesta con los segundos de procesador que gastó el freno en contestarla: el trabajo, no el reloj
+  const askWork = (list) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([cwd,command])=>{const t=process.cpuUsage();const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd,tool_input:{command}},{stateDir:process.argv[2]});const u=process.cpuUsage(t);return [String((r&&r.block)||''),(u.user+u.system)/1e6]})))`, [JSON.stringify(list)])
+    .map(([block, cpu]) => ({ answer: /RUTA DE RIESGO ALTO DEL ARNÉS/.test(block) ? 'frena' : block ? block.trim().split('\n')[0] : 'pasa', cpu }));
+  const ask = (list) => askWork(list).map((r) => r.answer);
+  return { GUION_TOPE, clon, work, js, brakes, passes, ask, askWork };
 }
 
 // 🔴 Falla con: mirar en un guion de más del tope de lectura sólo las rutas escritas enteras. El mismo guion que chico
@@ -1589,9 +1591,10 @@ test('harness: sin camino rápido, un guion que no se lee entero y arma por part
 });
 
 // 🔴 Falla con: una búsqueda sin límite de trabajo. Uno de 5 MB que nombra su carpeta cientos de miles de veces acercaba el
-//    freno a sus 50 s o los pasaba, y el comando sano que lo corre frenaba por tiempo (T-1711)
+//    freno a sus 50 s o los pasaba, y el comando sano que lo corre frenaba por tiempo (T-1711). Mide el procesador que
+//    gasta el freno y no el reloj: con cuatro suites a la vez, la espera por un núcleo no cuenta
 test('harness: un guion de varios MB se juzga en segundos, y el que pasa el límite de trabajo no pasa callado (T-1711)', () => {
-  const { GUION_TOPE, clon, work, js, brakes, passes, ask } = bigScriptLab();
+  const { GUION_TOPE, clon, work, js, brakes, passes, askWork } = bigScriptLab();
   // 5 MB con miles de nombres y de rutas delante de un control que todavía no existe: lo ve igual, y en segundos
   let long = '';
   for (let i = 0; long.length < 5 * 1024 * 1024; i++) long += `const v${i} = path.join(base, 'carpeta-${i}', 'parte-${i}.json');\n`;
@@ -1607,10 +1610,8 @@ test('harness: un guion de varios MB se juzga en segundos, y el que pasa el lím
   fs.writeFileSync(path.join(own, 'calls.js'), `const d = __dirname;\n${fill('rm(d,')}\n${passes['note.js']}`);
   const slow = [];
   for (const [cwd, file, answer] of [[clon, path.join(work, 'long.js'), 'frena'], [clon, path.join(work, 'chain.js'), 'pasa'], [work, path.join(own, 'hops.js'), 'frena'], [work, path.join(own, 'calls.js'), 'frena']]) {
-    const start = performance.now();
-    const got = ask([[cwd, `node ${file}`]])[0];
-    const seconds = Math.round((performance.now() - start) / 1000);
-    if (got !== answer || seconds >= 15) slow.push(`${path.basename(file)}: ${got} en ${seconds} s`);
+    const [{ answer: got, cpu }] = askWork([[cwd, `node ${file}`]]);
+    if (got !== answer || cpu >= 15) slow.push(`${path.basename(file)}: ${got} con ${cpu.toFixed(1)} s de procesador`);
   }
   assert.deepStrictEqual(slow, [], 'cada uno contesta lo que debe, y en segundos');
 });
