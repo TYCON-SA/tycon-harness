@@ -689,14 +689,16 @@ if corre T18; then
   # la ruta entra por la entrada estándar, que Git Bash no traduce: en Windows va como la escribiría una persona ahí
   # (C:/…), no con la forma de bash (/tmp/…), que el Node de Windows no encuentra
   MANT="$LAB_TREE"; [ "$EN_WINDOWS" = 1 ] && MANT="$(cygpath -m "$LAB_TREE")"
-  printf '%s' "$MANT" | harness_release config set paths.maintained >/dev/null 2>&1
+  out="$(printf '%s' "$MANT" | harness_release config set paths.maintained 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "paths.maintained acepta el clon" || mal "paths.maintained rechazó el clon (rc=${rc}): $out"
   : > "$LAB_GIT_WITNESS_LOG"
   corre_avisos "con paths.maintained:"
   [ -z "$(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" 2>/dev/null)" ] && ok "tampoco ahora git sobre ~/.tycon" || mal "git sobre ~/.tycon: $(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" | head -3)"
   [ "$(node -e 'const h=require(process.argv[1]);process.stdout.write(String(h.maintainedDir(process.env.HOME, "x")))' "$RAIZ/scripts/setup/harness/tycon-home.js")" = "$MANT" ] && ok "maintainedDir devuelve el clon declarado" || mal "maintainedDir no devuelve paths.maintained"
   # y con el clon de MANTENIMIENTO declarado (de ahí leen la noche los avisos: scripts/lib/night-data.js; su lectura
   # la prueba scripts/tests/night-notices.test.js): tampoco git sobre ~/.tycon, ni queja
-  printf '%s' "$LAB_TREE" | harness_release config set paths.maintainers >/dev/null 2>&1
+  out="$(printf '%s' "$MANT" | harness_release config set paths.maintainers 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "paths.maintainers acepta el clon (la misma forma que paths.maintained)" || mal "paths.maintainers rechazó el clon (rc=${rc}): $out"
   : > "$LAB_GIT_WITNESS_LOG"
   corre_avisos "con paths.maintainers:"
   [ -z "$(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" 2>/dev/null)" ] && ok "con el clon de mantenimiento declarado, tampoco git sobre ~/.tycon" || mal "git sobre ~/.tycon: $(grep -- "/.tycon/" "$LAB_GIT_WITNESS_LOG" | head -3)"
