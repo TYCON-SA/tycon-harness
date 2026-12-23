@@ -178,6 +178,17 @@ test('GatesLog_Ilegible_AvisaYNoEsVacio (T8, owner-away) @story-8.281 @ac-13 @ac
     assert.strictEqual(fs.readFileSync(path.join(L.estado, OA.ARCHIVO), 'utf8'), marca, como);
     if (como === 'carpeta') { fs.rmSync(gates, { recursive: true }); fs.writeFileSync(gates, antes); } else fs.chmodSync(gates, 0o644);
   }
+  // el registro común de las firmas, igual: si no se lee, no se sabe si el dueño firmó después
+  const comun = path.join(L.estado, 'signatures.jsonl');
+  const deAntes = fs.existsSync(comun) ? fs.readFileSync(comun, 'utf8') : null;
+  fs.rmSync(comun, { force: true });
+  fs.mkdirSync(comun);
+  const sinComun = OA.get({ estado: L.estado, ahora: T0 + 60000 });
+  assert.strictEqual(sinComun.mark, null, 'sin poder leer las firmas, el dueño cuenta como presente');
+  assert.match(sinComun.problem || '', /no pude leer signatures\.jsonl: E[A-Z]+/);
+  assert.strictEqual(fs.readFileSync(path.join(L.estado, OA.ARCHIVO), 'utf8'), marca);
+  fs.rmSync(comun, { recursive: true });
+  if (deAntes !== null) fs.writeFileSync(comun, deAntes);
   // con el registro ilegible, la marca que existe se informa aparte: el mensaje de la persona la sigue borrando (borrarla
   // no depende del registro). Registro de sólo escritura (POSIX sin root) y una carpeta en su lugar (en todo sistema)
   // (el gancho lee el reloj: la marca se pone con la hora de ahora, como en las pruebas del gancho de arriba)

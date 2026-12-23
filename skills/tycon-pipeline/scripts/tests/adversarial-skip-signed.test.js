@@ -4,8 +4,8 @@
  *
  * Todo pedido de saltear (la bandera, la variable, `deep_review: off`, `set-size liviana` con código) es un pedido: sin
  * constancia el pase corre, y el pedido anota la muestra que el dueño firma en la ventana o en su terminal
- * (`marker.js sign-adversarial-skip`). La constancia vale para una ejecución y la ata su renglón en el `gates.log` de la
- * casa de la cuenta.
+ * (`marker.js sign-adversarial-skip`). La constancia vale para una ejecución y la ata su firma en el registro común de
+ * la casa de la cuenta.
  *
  * Todo en proceso: la casa, el árbol de procesos, la terminal y la hora se pasan como parámetros. Ninguna prueba finge
  * la constancia por el ambiente; las de subproceso sólo prueban la dirección segura (sin constancia, el pase corre), y
@@ -57,7 +57,10 @@ function casaNueva(t) {
   return casa;
 }
 
-const gates = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+const pasos = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+const firmasDelComun = (casa) => require('../../../../scripts/lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon);
+const gates = (casa) => [...pasos(casa).filter((g) => !/-signed$/.test(g.name)), ...firmasDelComun(casa)];
 const lineas = (carpeta, archivo = sk.FILE) => { try { return fs.readFileSync(path.join(carpeta, archivo), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
 
 /** Un repo de juguete con su story y la carpeta de la ejecución. `docs`: la story declara sólo documentación. */
@@ -278,18 +281,29 @@ test('AdversarialSkip_RegistroNoSeEscribe_NoFirma (T16)', async (t) => {
     assert.match(r.motivo, /registro|renglón/);
     assert.deepStrictEqual(lineas(carpeta), []);
   });
-  await t.test('gates.log que no se escribe: no firma', (tt) => {
-    if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) { tt.skip('los permisos de sólo lectura no frenan a root ni en Windows'); return; }
-    const casa = casaNueva(tt);
-    const { carpeta } = repoNuevo(tt);
-    mostrar(casa, carpeta);
-    const log = path.join(casa, '.claude', '.tycon-pipeline', 'gates.log');
-    fs.chmodSync(log, 0o444);
-    tt.after(() => { try { fs.chmodSync(log, 0o644); } catch (_) { /* la casa ya se borró */ } });
-    const r = firmarPorTerminal(casa);
-    assert.notStrictEqual(r.codigo, 0);
-    assert.deepStrictEqual(lineas(carpeta), []);
-  });
+  // la firma vive en el registro común: es el único que, sin poder escribirse, la niega. gates.log cerrado se avisa
+  for (const [nombre, cerrados, firma] of [['el registro común', ['signatures.jsonl'], false], ['gates.log', ['gates.log'], true], ['los dos', ['signatures.jsonl', 'gates.log'], false]]) {
+    await t.test(`${nombre} de sólo lectura: ${firma ? 'firma y lo avisa' : 'no firma'}`, (tt) => {
+      if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) { tt.skip('los permisos de sólo lectura no frenan a root ni en Windows'); return; }
+      const casa = casaNueva(tt);
+      const { carpeta } = repoNuevo(tt);
+      mostrar(casa, carpeta);
+      const rutas = cerrados.map((f) => path.join(casa, '.claude', '.tycon-pipeline', f));
+      for (const f of rutas) { fs.writeFileSync(f, '', { flag: 'a' }); fs.chmodSync(f, 0o444); }
+      const abrir = () => { for (const f of rutas) { try { fs.chmodSync(f, 0o644); } catch (_) { /* la casa ya se borró */ } } };
+      tt.after(abrir);
+      const dicho = tt.mock.method(console, 'error', () => {});
+      const r = firmarPorTerminal(casa);
+      const avisos = dicho.mock.calls.map((c) => String(c.arguments[0])).filter((x) => /no puedo escribir gates\.log/.test(x));
+      dicho.mock.restore();
+      abrir();
+      assert.strictEqual(r.codigo === 0, firma, r.motivo);
+      assert.strictEqual(lineas(carpeta).length, firma ? 1 : 0);
+      assert.strictEqual(gates(casa).filter((g) => g.name === 'adversarial-skip-signed').length, firma ? 1 : 0);
+      assert.strictEqual(avisos.length, firma ? 1 : 0, avisos.join(' | '));
+    });
+  }
+
 });
 
 // ── Lo que vale y lo que no ─────────────────────────────────────────────────────────────────────────────────────────
@@ -549,7 +563,7 @@ test('AdversarialSkip_CierresReverifican (T18)', (t) => {
   assert.match(String(sk.reverificar({ marker, carpeta, casa })), /no vale|huella/);
   // el registro borrado
   fs.writeFileSync(path.join(carpeta, sk.FILE), `${JSON.stringify(l)}\n`);
-  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), '');
+  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'signatures.jsonl'), '');
   assert.match(String(sk.reverificar({ marker, carpeta, casa })), /registro/);
   // la constancia vigente es otra que la que anotó el salteo
   const otra = { ...marker, adversarialSkip: { firmado: { ...marker.adversarialSkip.firmado, huella: '0000000000000000' } } };
@@ -567,7 +581,7 @@ test('AdversarialSkip_CierresReverifican_ElTamañoForzado (T18)', async (t) => {
     assert.match(String(sk.reverificar({ marker: { ...marker, sizeForced: { firmado: { ...firmado, huella: '0000000000000000' } } }, carpeta, casa })), /set-size liviana/);
     // vuelta a completa: el tamaño forzado ya no saltea nada
     assert.deepStrictEqual(sk.firmasDelSalteo({ ...marker, size: 'completa' }), []);
-    fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), '');
+    fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'signatures.jsonl'), '');
     assert.match(String(sk.reverificar({ marker, carpeta, casa })), /registro/);
   });
   // los dos cierres de verdad, como subproceso: sin constancia en la casa de la cuenta, frenan (la dirección segura)
@@ -624,8 +638,8 @@ test('AdversarialSkip_NoPudeLeer_NoEsNoHay', (t) => {
   assert.doesNotMatch(r.motivo, /no hay una muestra/);
   // los renglones de firma rotos se cuentan cuando ninguna firma vale
   const { casa: c2, carpeta } = firmadaEn(t);
-  const g = path.join(c2, '.claude', '.tycon-pipeline', 'gates.log');
-  fs.writeFileSync(g, '{"name":"adversarial-skip-signed", roto\n');
+  const g = path.join(c2, '.claude', '.tycon-pipeline', 'signatures.jsonl');
+  fs.writeFileSync(g, '{"signature":"adversarial-skip", roto\n');
   assert.match(sk.vigente({ story: '9.99', carpeta, ejecucion: EJECUCION, casa: c2 }).motivo, /1 renglón\(es\) de firma ilegible/);
 });
 
