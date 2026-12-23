@@ -175,7 +175,7 @@ test('T16 «cualquiera»: cada -signed de gates.log queda, el emparejado sale de
   assert.deepStrictEqual(log.conFirmasDelComun(dir, [par, soloGates]).map((o) => o.name), ['critical-waiver-signed']);
 });
 
-test('T10 las vueltas extra (review-rounds.js) ven la firma con los dos registros, y sin el común no', (t) => {
+test('T10 las vueltas extra (review-rounds.js) ven la firma de cualquiera de los dos registros', (t) => {
   const dir = carpeta(t);
   const firma = firmado('extra-round', AHORA, { story: '7', iter: 4, destino: 'ses-b' });
   escribir(dir, 'gates.log', [firma, { ts: iso(AHORA + 10), name: 'extra-round', status: 'ok', story: '7', iter: 4 }]);
@@ -183,11 +183,12 @@ test('T10 las vueltas extra (review-rounds.js) ven la firma con los dos registro
   const r = rounds.extras({ stateDir: dir, story: '7' });
   assert.strictEqual(r.length, 1);
   assert.strictEqual(r[0].destino, 'ses-b');
-  // la misma firma sin su renglón del común, desde el corte, no cuenta: la vuelta queda sin el destino que da la firma
-  escribir(dir, 'signatures.jsonl', [filaV2(firmado('save', AHORA - 1000))]);
+  // la misma firma sin su renglón del común, desde el corte, sigue dando el destino: perderla le quitaría la vuelta a
+  // la sesión de la firma, y la próxima le saldría sin firma
+  escribir(dir, 'signatures.jsonl', [filaV2(firmado('save', AHORA - 1000)), `${JSON.stringify(filaV2(firma)).slice(0, 40)}`]);
   const sin = rounds.extras({ stateDir: dir, story: '7' });
   assert.strictEqual(sin.length, 1);
-  assert.strictEqual(sin[0].destino, undefined);
+  assert.strictEqual(sin[0].destino, 'ses-b');
 });
 
 test('T11 el portón del camino corto (story-gate-io.js) acepta la firma de los dos registros a su hora y no otra', (t) => {
