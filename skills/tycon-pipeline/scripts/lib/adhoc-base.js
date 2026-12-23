@@ -542,15 +542,17 @@ function contenidosDe(repo, rels) {
  * propio no anota. `{ anotado }`, o `{ anotado: false, aviso }` si algo impidió anotarlo: nunca tira, y quien guarda
  * sigue igual.
  */
-function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), ahora = new Date().toISOString() } = {}) {
+function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), ahora = new Date().toISOString(), sinSeguir = true } = {}) {
   const no = (por) => ({ anotado: false, aviso: `camino corto: no anoté la constancia del guardado en ${repo} (${por}): el próximo arreglo de la rama se mide desde main` });
   try {
     if (!medida || (medida.fallas || []).length) return { anotado: false };
     const e = medida.porRepo && (medida.porRepo[repo] || medida.porRepo[rutaReal(repo)]);
     if (!e) return no('el repo no está en la medida del carril');
     if (!e.base || !e.base.sha) return no('la medida no tiene base');
-    // lo que git todavía no sigue también: un `git add` en el mismo comando lo sube al commit
-    const rels = [...new Set([...e.cambios.flatMap((c) => [c.ruta, c.vieja]), ...e.anotados, ...(e.sinSeguir || [])].filter(Boolean))].sort();
+    // lo que git todavía no sigue, sólo lo que contó el riesgo (`rutasDe` «riesgo»): un archivo sin anotar que el commit
+    // suba deja la punta sin reconocer, y el carril siguiente mide desde main
+    const k = Object.keys(medida.porRepo).find((r) => medida.porRepo[r] === e);
+    const rels = rutasDe(medida, adhoc, { como: 'riesgo', repos: [k], sinSeguir })[k] || [];
     if (!rels.length) return { anotado: false };
     const rama = ramaDe(repo);
     if (!rama) return no('HEAD suelto, sin rama');
@@ -1055,20 +1057,29 @@ const sumaAlTope = (rel) => require('./atdd-order.js').isImplPath(rel) && requir
  *    anotado y todo lo sin seguir: un `git add -A` lo puede subir.
  *  - `como: 'propio'` (el tope, los datos y «descartar»): cada cambio una vez, con su ruta nueva si ésa suma (`suma`) o si
  *    la vieja tampoco; lo anotado; y de lo sin seguir, sólo lo anotado, o todo con `sinSeguir`.
+ *  - `como: 'riesgo'` (el riesgo, la marca y el guardado anotado): como `todo`, pero con lista, de lo sin seguir sólo lo
+ *    de la lista, lo que la sesión tocó (sin la marca que no editó) o todo con `sinSeguir` (el comando lo puede subir). Un
+ *    archivo sin versionar que no es del cambio (el catálogo local de producción) no hace de riesgo alto lo que no lo es.
+ *    Si después se sube, es un cambio de la rama, y lo mide el guardado siguiente.
  * `repos`: sólo esos (null: todos los medidos).
  */
 function rutasDe(medida, adhoc, { como = 'todo', repos = null, sinSeguir = false, suma = () => true } = {}) {
   const anotadas = new Set(anotadasDe(adhoc, { sinMarca: como !== 'todo' }));
+  const lista = como === 'riesgo' && adhoc && Array.isArray(adhoc.allowedFiles) ? new Set(adhoc.allowedFiles.filter((f) => typeof f === 'string' && path.isAbsolute(f)).map(rutaResuelta)) : null;
+  const cuentaSinSeguir = (abs) => como === 'todo' || sinSeguir || anotadas.has(abs) || (como === 'riesgo' && (!lista || lista.has(abs)));
   const out = {};
   for (const repo of Object.keys(medida.porRepo)) {
     if (repos && !repos.includes(repo)) continue;
     const e = medida.porRepo[repo];
     const set = new Set();
+    const noSeguidos = new Set(e.sinSeguir || []);
     for (const c of e.cambios) {
-      if (como === 'todo') { set.add(c.ruta); if (c.vieja) set.add(c.vieja); } else set.add(!c.vieja || suma(c.ruta, repo) || !suma(c.vieja, repo) ? c.ruta : c.vieja);
+      if (como === 'todo' || como === 'riesgo') { set.add(c.ruta); if (c.vieja) set.add(c.vieja); } else set.add(!c.vieja || suma(c.ruta, repo) || !suma(c.vieja, repo) ? c.ruta : c.vieja);
     }
-    for (const r of e.anotados) if (como === 'todo' || anotadas.has(path.join(repo, r))) set.add(r);
-    for (const r of e.sinSeguir) if (como === 'todo' || sinSeguir || anotadas.has(path.join(repo, r))) set.add(r);
+    for (const r of e.anotados) {
+      if (como === 'riesgo' ? (!noSeguidos.has(r) || cuentaSinSeguir(path.join(repo, r))) : (como === 'todo' || anotadas.has(path.join(repo, r)))) set.add(r);
+    }
+    for (const r of e.sinSeguir) if (cuentaSinSeguir(path.join(repo, r))) set.add(r);
     out[repo] = [...set].sort();
   }
   return out;
@@ -1119,7 +1130,7 @@ function reposQueSeMiden({ adhoc, cs = [], dudas = [], cwd, segura = true, raiz 
  * no está y el repo no conoce la ruta (un worktree borrado: su rama puede seguir viva y desde afuera no se ve). La duda
  * deja la marca; si la duda es un git que no contestó, `avisar` lo dice.
  */
-function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {}) {
+function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {}, { sinSeguir = true } = {}) {
   if (medida.fallas.length || !marca || !marca.archivo) return false;
   for (const r of Object.keys(bases || {})) {
     if (!relDe(r, path.resolve(marca.archivo)) && r !== marca.archivo) continue;
@@ -1134,7 +1145,7 @@ function marcaSinSustento(marca, medida, alDia, bases, adhoc, avisar = () => {})
   const repo = raizDe(abs);
   if (!repo || !alDia.includes(repo) || !medida.porRepo[repo]) return false;
   const rel = relDe(repo, abs);
-  if (!rel || (rutasDe(medida, adhoc, { como: 'todo', repos: [repo] })[repo] || []).includes(rel)) return false;
+  if (!rel || (rutasDe(medida, adhoc, { como: 'riesgo', repos: [repo], sinSeguir })[repo] || []).includes(rel)) return false;
   const avisos = [];
   if (!fs.existsSync(path.dirname(abs)) && !repoConoce(repo, rel, avisos)) return false;
   if (avisos.length) return false;
@@ -1436,16 +1447,26 @@ function constanciaVigente(c, adhoc, medida, { huella } = {}) {
  * (un cambio propio, un error al comparar, sin constancia o sin sello) es null.
  */
 function estadoDeLaConstancia(c, adhoc, medida, { huella } = {}) {
-  const no = { vigente: false, choques: null };
-  if (!c || typeof c !== 'object') return no;
+  // `motivo`: por qué no vale, en una frase para el texto del freno (T-2136); null si vale o si no hay constancia
+  const no = (motivo = null) => ({ vigente: false, choques: null, motivo });
+  if (!c || typeof c !== 'object') return no();
   const m = medida || module.exports.medirLoPropio(adhoc);
   const h = huella !== undefined ? huella : module.exports.huellaDelCarril(adhoc, m);
-  if (!huellaCompleta(h)) return no;
-  if (c.huella === h) return { vigente: true, choques: null };
-  if (!c.sello || typeof c.sello !== 'object') return no;
+  if (!huellaCompleta(h)) return no(`no pude medir entero lo de ahora (${(m && m.fallas && m.fallas[0]) || 'git no contestó'}), y sin medir no reconozco nada`);
+  if (c.huella === h) return { vigente: true, choques: null, motivo: null };
+  if (!c.sello || typeof c.sello !== 'object') return no('lo de ahora no es lo revisado, y la constancia no trae el sello para ver qué cambió');
   const r = module.exports.loQueVenceDesdeElSello(c.sello, adhoc, m);
-  if (r.error || r.distintos.length) return no;
-  return r.choques.length ? { vigente: false, choques: r.choques } : { vigente: true, choques: null };
+  if (r.error) return no(`no pude comparar lo de ahora con lo revisado (${r.error})`);
+  if (r.distintos.length) return no(`cambió desde lo revisado: ${distintosEnTexto(r.distintos)}`);
+  return r.choques.length ? { vigente: false, choques: r.choques, motivo: null } : { vigente: true, choques: null, motivo: null };
+}
+
+/** Los archivos que vencen una constancia, en una línea: hasta tres, con si cuentan como código, y cuántos más. */
+function distintosEnTexto(distintos) {
+  const { isCodeFile } = require('./story-gate.js');
+  const uno = (x) => `${path.join(x.repo, x.f)} (${isCodeFile(x.f) ? 'código' : 'cuenta como riesgo alto'})`;
+  const mas = distintos.length - 3;
+  return `${distintos.slice(0, 3).map(uno).join('; ')}${mas > 0 ? ` y ${mas} más` : ''}`;
 }
 
 /** Los choques de una constancia en una línea: `<repo>/<archivo> (renglones 3-5, 9, borrado)`, separados por «; ». */
@@ -1530,7 +1551,27 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
-module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
+// ── T-2136 §2 A: lo que mide el camino corto al abrir ───────────────────────────────────────────────────────────────────
+/**
+ * Lo que el control de datos encuentra al abrir un camino corto (T-2136 §2 A): la misma búsqueda que `frenoDeDatos`,
+ * contra las bases que el carril va a anotar, sobre los archivos de la lista que ya cambiaron. `{ huella, hallazgos }`
+ * con las fuertes (la huella es la misma que va a calcular el freno al guardar si nada cambió); `{ huella: null }` sin
+ * ninguna; `{ problema }` si no pudo medir: entonces el click de los datos queda para guardar, como hoy.
+ */
+function datosAlAbrir(a, repos, { cargar, medir } = {}) {
+  const ss = require('./source-signals.js');
+  let r;
+  try {
+    const deCargar = new Map();
+    const senales = (repo) => { if (!deCargar.has(repo)) deCargar.set(repo, (cargar || ss.cargar)({ repo }).senales); return deCargar.get(repo); };
+    r = (medir || ss.buscar)(a, senales, { repos, sinSeguir: true });
+  } catch (e) { return { problema: e.message }; }
+  if (r.fallas.length) return { problema: r.fallas[0] };
+  const fuertes = [...r.hallazgos.filter((h) => h.strength === 'strong' && h.id !== ss.SIN_DETECTOR), ...r.hallazgos.filter((h) => h.strength === 'strong' && h.id === ss.SIN_DETECTOR)];
+  return fuertes.length ? { huella: ss.huella(fuertes), hallazgos: fuertes } : { huella: null, hallazgos: [] };
+}
+
+module.exports = { datosAlAbrir, traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, ramaPrincipal, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia, estanteDe,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

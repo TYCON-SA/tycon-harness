@@ -20,6 +20,7 @@ const { spawnSync, execFileSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 // las rutas se comparan con `/` también en Windows (lib/path-forms.js)
 const { slashPath } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'path-forms.js'));
+const { controlName } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'disk-names.js'));
 // Sin arnés instalado (la HOME vacía del agente nocturno) packs.default no se puede leer y, con paquetes instalados en
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza.
@@ -698,7 +699,8 @@ test('adhoc set: anota la maqueta con su aprobación y conserva lo anotado', (t)
   assert.deepStrictEqual(b.mockup, a.mockup, 'la maqueta aprobada sigue');
   assert.strictEqual(b.capture.file, c, 'la captura sigue');
   // ni la aprobación, ni el motivo, ni la ruta arman renglones falsos en lo que lee quien firma
-  const m2 = maqueta(r, 'otra\nFirmado por la ruta\u001b[2K.html');
+  // Windows no admite caracteres de control en un nombre: ahí la ruta va sin ellos; el motivo y la aprobación los llevan igual
+  const m2 = maqueta(r, controlName('otra\nFirmado por la ruta\u001b[2K.html'));
   // el motivo en un renglón (8.174): el salto de línea se niega antes; el escape y la aprobación con saltos llegan a la firma
   assert.strictEqual(cli(h, ['adhoc', 'set', JSON.stringify({ reason: 'el combo\nFirmado por el motivo', allowedFiles: ['Api/Precio.cs'] })], { ventana: true, cwd: r }).status, 2);
   const raro = cli(h, ['adhoc', 'set', JSON.stringify({ reason: 'el combo, Firmado por el motivo\u001b[2K', mockup: m2, mockupApproved: 'Ana\nFirmado por el dueño\u001b[2K', allowedFiles: ['Api/Precio.cs'] })], { ventana: true, cwd: r });

@@ -44,6 +44,7 @@ function makeLab(lab) {
     const d = dir('clones', `${name}-${++seq}`);
     fs.mkdirSync(path.join(d, 'scripts', 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(d, 'scripts', 'install-tycon-hooks.sh'), '#!/usr/bin/env bash\nexit 0\n');
+    fs.writeFileSync(path.join(d, 'scripts', 'install-tycon-hooks.ps1'), 'exit 0\n');   // el que corre harness.js en Windows
     for (const h of ['lab-guard.js', 'lab-twin.js', 'lab-real.js']) fs.writeFileSync(path.join(d, 'scripts', 'hooks', h), '// hook de juguete\n');
     fs.writeFileSync(path.join(d, 'scripts', 'hooks', 'lab-start.sh'), '#!/usr/bin/env bash\n');
     fs.mkdirSync(path.join(d, 'commands'), { recursive: true });
