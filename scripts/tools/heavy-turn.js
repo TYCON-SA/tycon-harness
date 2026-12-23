@@ -597,7 +597,8 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   // todo «no» a un portón lo anota en la fila: desde ahí, el turno libre lo toma con el «arrancá» de la coordinadora
   // con `enqueue: false` (las pruebas de lo tocado del empuje) respeta la fila y el «arrancá», pero su «no» no la anota:
   // el empuje sale igual y nadie va a esperar el «arrancá»
-  const refuse = (r) => { if (lined && enqueue) noteWait(home, sid, what, now); return r; };
+  // la que tiene el turno de sesión no va a la fila: sus tandas no esperan el «arrancá»
+  const refuse = (r) => { if (lined && enqueue && !(view.grantIs === 'for' && view.grant.wide)) noteWait(home, sid, what, now); return r; };
   if (lined) renoteAfterLapsedGrant({ home, sid, what, now, enqueue });
   const view = turnView({ home, env, now, sid });
   const { pass } = view;
@@ -703,7 +704,8 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
       // la reserva de otra sesión ocupa un lugar, salvo que lo que corre sea de su dueña (es el suyo)
       const foreign = running.filter((t) => t.sid !== sid);
       const rsv = view.reserveIs === 'other' && !foreign.some((t) => t.sid && t.sid === reserveOwner(reserved)) ? [{ session: reserveWho(home, reserved), what: `reserva para «${oneLine(reserved.what)}»`, at: reserved.at }] : [];
-      const f = fits({ home, env, arnes, now, taken: [...foreign, ...rsv], readMemory });
+      // el «arrancá» sin tomar de otra también ocupa un lugar: owner-wait se lo dio con la misma pregunta
+      const f = fits({ home, env, arnes, now, taken: [...foreign, ...rsv, ...pendingGrants(home, now, sid)], readMemory });
       if (!f.ok) return refuse({ ok: false, taken: false, note, holder: foreign[0] || null, holders: running, message: `Tenés el turno de sesión, pero ${f.why}. ${wait.replace('que termine', 'que termine una')}. ${unstick(foreign)}` });
       const free = slots.find((sl) => !inForce(sl.turn, now) && !sl.unreadable);
       if (!free) return refuse({ ok: false, taken: false, note, message: `Tenés el turno de sesión, pero no encontré un lugar del turno que se pueda escribir: ${wait}.` });
@@ -970,6 +972,9 @@ function writeGrants(home, now, change) {
   });
   if (!r.ran) throw new Error('no pude escribir el «arrancá»: el candado de su archivo no se soltó');
 }
+// Los «arrancá» de un uso vigentes de otras sesiones que `sid`, sin tomar: cada uno ocupa un lugar (T-2192).
+const pendingGrants = (home, now, sid) => grantsInForce({ home, now }).filter((g) => !g.wide && grantRelation(g, sid) !== 'for')
+  .map((g) => ({ session: sessionName(home, g.to), at: g.at, until: grantEnds(g), grant: true }));
 function dropGrant(home, sid) {
   if (!readGrants(home).some((g) => grantRelation(g, sid) === 'for')) return;
   try { writeGrants(home, Date.now(), (list) => list.filter((g) => grantRelation(g, sid) !== 'for')); } catch (e) {
@@ -1150,12 +1155,12 @@ const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
  * Le da el turno libre a la primera de la fila, a nombre de la coordinadora (lo llama owner-wait, que corre en su
  * sesión): la reserva para ella si espera un pase, el «arrancá» si espera un portón. `{ ok, code, message, como }` (@T-580).
  */
-function giveTurn({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now(), priorityHead, ...rest } = {}) {
+function giveTurn({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now(), priorityHead } = {}) {
   if (PARA_UN_PASE.test(String(what || ''))) {
     const r = reserve({ home, env, arnes, what: oneLine(what) || 'pase adversarial', to, now, priorityHead });
     return { ...r, como: 'reserva' };
   }
-  return { ...grant({ home, env, arnes, to, now, priorityHead, ...rest }), como: 'arranca' };
+  return { ...grant({ home, env, arnes, to, now, priorityHead }), como: 'arranca' };
 }
 
 /**
@@ -1266,8 +1271,7 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   let room = null;
   if (!beside) {
     const runs = holders({ home, now }).filter((t) => !(t.sid && t.sid === r.sid));
-    const pending = grantsInForce({ home, now }).filter((g) => !g.wide && grantRelation(g, r.sid) !== 'for')
-      .map((g) => ({ session: sessionName(home, g.to), at: g.at, until: grantEnds(g), grant: true }));
+    const pending = pendingGrants(home, now, r.sid);
     const what = wide ? 'el turno de sesión' : 'el «arrancá»';
     const w = !wide && runs.length ? readWait(home, r.sid, now, { keep: true }) : null;
     const no = w ? secondTurnBlocked({ what: w.what }) : null;

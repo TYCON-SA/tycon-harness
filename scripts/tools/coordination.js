@@ -2573,12 +2573,13 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   const libre = turnIsFree({ home, env: opts.env || process.env, now, s, pase });
   // con sólo ejecuciones grandes corriendo, el segundo lugar (T-2192): un pase no va al lado, y sigue esperando
   const segundo = !libre && !pase && secondPlaceOpen(home, now, s);
-  let queue = libre || segundo ? turnQueue(s, me, s.turnGrant) : [];
-  const w0 = segundo && queue.length ? HT.readWait(home, queue[0].sid, now, { keep: true }) : null;
-  if (segundo && queue.length && (queue[0].pass || PARA_UN_PASE.test(String((w0 && w0.what) || queue[0].what || '')))) queue = [];
+  // la que tiene el turno de sesión no espera el «arrancá»: grant se lo niega, y taparía a las de atrás
+  const anchas = new Set((s.turnGrants || []).filter((g) => g && g.inForce && g.wide).map((g) => g.to));
+  let queue = libre || segundo ? turnQueue(s, me, s.turnGrant).filter((x) => !anchas.has(x.sid)) : [];
+  const w = queue.length ? HT.readWait(home, queue[0].sid, now, { keep: true }) : null;
+  if (segundo && queue.length && (queue[0].pass || PARA_UN_PASE.test(String((w && w.what) || queue[0].what || '')))) queue = [];
   if (queue.length) {
     const first = queue[0];
-    const w = HT.readWait(home, first.sid, now, { keep: true });
     const env = { ...(opts.env || process.env), CLAUDE_CODE_SESSION_ID: me };
     // la que espera su pase con prioridad no tiene nota de espera: lo que espera lo dice la fila. La cabeza con prioridad
     // ya está calculada (es la primera): grant y reserve no vuelven a armar el estado

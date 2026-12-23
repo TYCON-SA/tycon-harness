@@ -169,8 +169,7 @@ test('TPW4 el turno de sesión cubre todas las tandas, y entre tandas no ocupa l
     HT.release({ home: m.home, pid });
   }
   assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-ana' }).wide, true);
-  // la tanda frenada la anotó en la fila; sin volver a pedir, sale
-  HT.dropWait(m.home, 's-ana');
+  assert.strictEqual(HT.readWait(m.home, 's-ana', Date.now(), { keep: true }), null, 'su tanda frenada no la pone en la fila');
   // entre tandas no ocupa lugar: Uma y Eva toman los dos
   assert.strictEqual(takeAs(m, 's-uma', proc(t), '204 suites de repo', 10).taken, true, 'el primero, sin mirar la memoria');
   const eva = proc(t);
@@ -180,6 +179,12 @@ test('TPW4 el turno de sesión cubre todas las tandas, y entre tandas no ocupa l
   assert.match(full.message, /^Tenés el turno de sesión, pero los dos lugares están ocupados: Uma .* y Eva /);
   // con uno libre, su tanda va de segunda con la memoria en el piso, como cualquiera
   HT.release({ home: m.home, pid: eva });
+  // el «arrancá» sin tomar de otra ocupa el lugar libre: la tanda no se lo lleva
+  assert.strictEqual(grantTo(m, 's-eva').ok, true);
+  const pend = takeAs(m, 's-ana', proc(t));
+  assert.strictEqual(pend.taken, false);
+  assert.match(pend.message, /los dos lugares están ocupados: Uma .* y Eva \(«arrancá» sin tomar/);
+  assert.strictEqual(HT.releaseGrant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-eva' }).ok, true);
   const low = takeAs(m, 's-ana', proc(t), '204 suites de repo', 10);
   assert.strictEqual(low.taken, false);
   assert.match(low.message, /^Tenés el turno de sesión, pero corre Uma .* y la memoria libre está en 10 %/);

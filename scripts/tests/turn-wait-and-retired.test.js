@@ -528,6 +528,8 @@ test('T-2192 OwnerWait_TurnosDeSesionEntreTandas_NoTapanElTurnoLibre @T-2192', (
   const t = toy();
   for (const [sid, name] of [['ses-ana', 'Ana'], ['ses-uma', 'Uma'], ['ses-bea', 'Bea'], ['ses-cami', 'Cami']]) viva(t, sid, name);
   for (const to of ['ses-ana', 'ses-uma']) assert.strictEqual(HT.grant({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to, wide: true, now: NOW, priorityHead: null }).ok, true);
+  // Ana, con su turno de sesión, quedó anotada antes que nadie: no espera el «arrancá» y no tapa a las de atrás
+  espera(t, 'ses-ana', '204 suites de repo', mins(50));
   espera(t, 'ses-cami', '80 suites de repo', mins(40));
   espera(t, 'ses-bea', '120 suites de repo', mins(30));
   // Cami corrió sus pruebas en un portón chico: ya no espera
