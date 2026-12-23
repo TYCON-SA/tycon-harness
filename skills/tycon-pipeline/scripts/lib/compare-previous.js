@@ -56,8 +56,8 @@ const topes = (env = process.env) => ({
 const entornoDeGit = () => require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'clean-git-env.js'));
 function git(args, { env = {}, timeout = 60000 } = {}) {
   const e = entornoDeGit();
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', env: e.idiomaFijo(e.sinGitDelPadre(process.env), env), timeout, maxBuffer: 64 * 1024 * 1024 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String((r.error && r.error.message) || r.stderr || '').trim() };
+  const { ok, out, raw: crudo, err } = e.runGit(null, args, { env: e.idiomaFijo(e.sinGitDelPadre(process.env), env), timeout, maxBuffer: 64 * 1024 * 1024 });
+  return { ok, out, crudo, err };
 }
 const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || 'sin detalle';
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };

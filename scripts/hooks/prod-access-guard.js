@@ -3483,6 +3483,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   const mirador = crearMirador();
   const carpetas = mirador.texto(cmd, [carpetaDelComando || process.cwd()], true);
   for (const x of out) if (x.shell) mirador.texto(x.texto, carpetas, true);
+  mirador.deWindows();
   out.opaco = opaco;
   out.guardados = mirador.guardados;
   out.noMirados = mirador.noMirados;
@@ -3513,14 +3514,19 @@ const MAX_INCLUDES_DE_MAKE = 256;           // nombres distintos de `include` qu
 /** El nombre con que se reconoce un programa: sin ruta ni `.exe`, y sin la versión de `python3.12` o `node22`. */
 const nombreDePrograma = (tok) => basename(sinComillas(tok)).toLowerCase().replace(/\.exe$/, '')
   .replace(/^python[\d.]*$/, 'python3').replace(/^(ruby|perl|php|node)[\d.]+$/, '$1').replace(/^(lua|luajit)-?[\d.]+$/, '$1');
+/** El nombre del programa como lo busca Windows: también con su ruta de barras invertidas (`"C:\…\bash.exe"`). */
+const programaEnWindows = (tok) => nombreDePrograma(desescaparRuta(sinComillas(tok)));
 
-/** Las palabras desde el programa de verdad: saltea asignaciones y envoltorios (`/usr/bin/env`, `caffeinate -i`, `xargs`). */
-function sinEnvoltorios(palabras) {
+/**
+ * Las palabras desde el programa de verdad: saltea asignaciones y envoltorios (`/usr/bin/env`, `caffeinate -i`, `xargs`).
+ * `nombre` lee el nombre de cada palabra: por omisión, el de la ruta tal cual.
+ */
+function sinEnvoltorios(palabras, nombre = basename) {
   let t = palabras.slice();
   for (let vuelta = 0; vuelta < 8 && t.length; vuelta++) {
     while (t.length && ASIGNACION.test(t[0])) t.shift();
     if (!t.length) break;
-    const b = basename(t[0]);
+    const b = nombre(t[0]);
     let i = 1;
     if (b === 'xargs' || b === 'gxargs') {
       while (i < t.length && /^-/.test(t[i])) i += XARGS_CON_ARGUMENTO.test(t[i]) ? 2 : 1;
@@ -3672,10 +3678,11 @@ function carpetasTrasCd(carpetas, prog, t) {
 
 /**
  * Los archivos que corren estas palabras (`node scripts/x.js`, `bash y.sh`, `scripts/z.sh`). Una palabra que sigue a una
- * bandera puede ser su valor, así que no cierra la búsqueda; la primera que no sigue a una bandera es el guion.
+ * bandera puede ser su valor, así que no cierra la búsqueda; la primera que no sigue a una bandera es el guion. `nombre` lee
+ * el nombre del programa.
  */
-function archivosDePalabras(t) {
-  const prog = nombreDePrograma(t[0]);
+function archivosDePalabras(t, nombre = nombreDePrograma) {
+  const prog = nombre(t[0]);
   if (!CORRE_ARCHIVO.has(prog) && prog !== 'bun') return desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]) ? [{ ruta: t[0], prog: 'ruta' }] : [];
   const conTexto = INTERPRETES[prog] || [];
   const out = [];
@@ -3777,6 +3784,8 @@ function crearMirador() {
     return corto;
   };
   const palabras = (s) => sinEnvoltorios(tokensDeSegmento(s, tokens, PREFIJOS));
+  const palabrasEnWindows = (s) => sinEnvoltorios(tokensDeSegmento(s, tokens, PREFIJOS), programaEnWindows);
+  const porWindows = [];
 
   function archivo({ ruta, prog, porShell }, carpetas) {
     const r = guionComoLoLeeBash(desescaparRuta(ruta).replace(/^~(?=\/|$)/, process.env.HOME || '~').replace(/^\$(?:PWD|\{PWD\}|\(pwd\))(?=\/)/, '.'));
@@ -3811,6 +3820,9 @@ function crearMirador() {
         if (CAMBIAN_CARPETA.has(b)) { carpetas = carpetasTrasCd(carpetas, b, t); return; }
         const prog = nombreDePrograma(t[0]);
         for (const a of archivosDePalabras(t)) archivo(a, carpetas);
+        // también con el programa leído como lo busca Windows (`nohup.exe`, `"C:\…\bash.exe"`): eso se lee al final, con
+        // `deWindows`, y no le quita lugar a la lectura de siempre
+        porWindows.push({ s: p.texto, t, carpetas });
         // `cat x | bash`, y `bash <(cat x)` o `eval "$(cat x)"`: el archivo llega por otro lado, pero está nombrado acá
         const delCat = (ws, quien) => {
           if (ws.length && basename(ws[0]) === 'cat') for (const a of ws.slice(1)) if (!a.startsWith('-')) archivo({ ruta: a, prog: quien, porShell: ES_SHELL.has(quien) }, carpetas);
@@ -3834,7 +3846,15 @@ function crearMirador() {
     });
     return carpetas;
   }
-  return { texto, guardados, noMirados };
+  /** Lo que encuentra la lectura del programa como lo busca Windows, después de la de siempre: se suma a lo leído. */
+  function deWindows() {
+    for (const { s, t, carpetas } of porWindows.splice(0)) {
+      const tw = palabrasEnWindows(s);
+      if (!tw.length || (tw.length === t.length && programaEnWindows(tw[0]) === nombreDePrograma(tw[0]))) continue;
+      for (const a of archivosDePalabras(tw, programaEnWindows)) archivo(a, carpetas);
+    }
+  }
+  return { texto, deWindows, guardados, noMirados };
 }
 
 const GESTORES = new Set(['npm', 'yarn', 'pnpm', 'bun']);

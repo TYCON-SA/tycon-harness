@@ -645,9 +645,8 @@ function screenSearch(repoRoot, notes, storyPath) {
   const lib = require(path.join(__dirname, 'lib', 'companion-repos.js'));
   // El repo de git de una carpeta (el mismo para el checkout principal y todos sus worktrees), o null.
   const repoGit = (dir) => {
-    const r = require('child_process').spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 });
-    return r.status === 0 ? lib.real(String(r.stdout || '').trim()) : null;
+    const comun = require('./lib/path-resolver.js').gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 15000, maxBuffer: 1024 * 1024 });
+    return comun === null ? null : lib.real(comun);
   };
   const propio = repoGit(repoRoot);
   if (!propio && notes) notes.push(`no pude identificar el repo git de la story (${repoRoot}): una pantalla escrita como «(<repo de la story>) ruta» se busca en la carpeta con ese nombre, que puede estar en otra rama`);

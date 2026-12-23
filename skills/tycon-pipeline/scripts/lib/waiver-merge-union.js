@@ -21,7 +21,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { relativeInside, slashPath } = require('./path-resolver.js');
 
 const ARCHIVO = /(^|\/)\.tycon\/runtime-waivers\.jsonl$/i;
@@ -102,8 +101,8 @@ function esLaUnion({ resultado, head, merge, verifyChain }) {
 }
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-  return r.error || r.status !== 0 ? null : String(r.stdout);
+  const r = require('./path-resolver.js').runGit(repo, args, { timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+  return r.ok ? r.raw : null;
 }
 
 /**
