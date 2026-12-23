@@ -1340,7 +1340,7 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
     assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
   }
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
-  for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
+  for (const rel of ['scripts/hooks/pr-auto-complete-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
     assert.equal(riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null }).rule, 'controles', `${rel} en la historia`);
     const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
     assert.equal(r.value, false, `${rel} en el arnés: ${r.reason}`);
