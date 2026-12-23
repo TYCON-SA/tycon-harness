@@ -16,6 +16,7 @@
 //            que sólo trae la historia); uno que el hermano todavía trae sigue pidiendo su humo
 //   T36      con la mezcla de main abierta (choque resuelto, sin commitear), lo que sólo trajo main no es candidato
 //   T37      `--covers` repetida suma, por smoke-run.sh de verdad: lo no declarado, lo vacío y lo que no existe no quedan cubiertos
+//   T2154    el mismo comando con distinto `--covers` son dos humos: ninguno tapa al otro
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/compare-previous-gate.test.js < /dev/null
 
@@ -614,6 +615,28 @@ test('P5 NoComparado_NoBorraUnDistinto @story-8.167 @ac-12 — repetir el humo y
   assert.strictEqual(juzgar(['distinto', 'no-comparado']).noDeclaradas.length, 1, 'el «distinto» sigue frenando');
   // un «igual» posterior sí reemplaza al «distinto» (se arregló el código y se volvió a correr)
   assert.strictEqual(juzgar(['distinto', 'igual']).noDeclaradas.length, 0);
+});
+
+// T2154: el mismo comando con distinto `--covers` son dos humos
+const conCovers = (covers, resultado, ts) => ({ cmd: 'node {raiz}/lab.js', archivo: 'lab.js', repo: RAIZ, covers, resultado, ts });
+const quedan = (...entradas) => cp().ultimas(entradas).map((e) => e.ts);
+
+test('T2154 SameCommandOtherCovers_BothCount @ficha-T-2154 — cada humo cubre lo que declara, y el orden de `--covers` no cuenta', () => {
+  const candidatos = ['a.js', 'b.js'].map((archivo) => ({ archivo, repo: RAIZ, subcomandos: [], sinSubcomando: true }));
+  const j = cp().juicio({ candidatos, entradas: [conCovers(['a.js'], 'igual', 1), conCovers(['b.js'], 'igual', 2)] });
+  assert.deepStrictEqual([j.faltan, j.cubiertos.map((c) => c.archivo)], [[], ['a.js', 'b.js']]);
+  assert.deepStrictEqual(quedan(conCovers(['a.js', 'b.js'], 'igual', 1), conCovers(['b.js', 'a.js'], 'igual', 2)), [2]);
+});
+
+test('T2154 LaterNotCompared_KeepsDifference @ficha-T-2154 — con el mismo `--covers` o con otro, el «distinto» sigue', () => {
+  for (const covers of [['a.js'], ['b.js']]) {
+    const j = cp().juicio({ entradas: [conCovers(['a.js'], 'distinto', 1), conCovers(covers, 'no-comparado', 2)] });
+    assert.deepStrictEqual(j.noDeclaradas.map((e) => e.ts), [1], covers[0]);
+  }
+});
+
+test('T2154 SameSmokeAgain_ReplacesFirst @ficha-T-2154 — la segunda corrida igual a la primera la reemplaza', () => {
+  assert.deepStrictEqual(quedan(conCovers(['a.js'], 'distinto', 1), conCovers(['a.js'], 'igual', 2)), [2]);
 });
 
 test('P6 HumoDeOtraVersion_NoCuenta @story-8.167 @ac-11 — el freno mira sobre qué árbol corrió el humo', () => {
