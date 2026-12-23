@@ -135,14 +135,46 @@ function gitCall(dir, args, { env, timeout = GIT_TIMEOUT_MS, killSignal, input, 
   // es un número finito vale como no haberlo dado
   const limit = Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : GIT_TIMEOUT_MS;
   return [[...(dir ? ['-C', dir] : []), ...args], limit, {
-    // sin `encoding`, Node devuelve un Buffer; con 'buffer' escrito, rechaza un `input` de texto
+    // sin `encoding`, Node devuelve un Buffer
     encoding: binary ? undefined : 'utf8',
-    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     killSignal,
     env,
-    input,
     maxBuffer,
-  }];
+  }, input];
+}
+
+/**
+ * Corre `run(stdin)` con la entrada de git ya lista: 'ignore' sin entrada, o el descriptor de un archivo que la lleva.
+ * La entrada no va por un caño: con más de 64 KB, Node a veces no termina de pasarla y git espera el final para
+ * siempre (medido en macOS: una o dos llamadas de cada mil). Desde un archivo, git lee hasta el final y sigue.
+ * El archivo va en una carpeta propia, que sólo lee el usuario, porque lleva lo que se compara; se borra siempre, también
+ * si git se corta por el tope o tira.
+ */
+function withStdinFile(input, run) {
+  if (input === undefined) return run('ignore');
+  const fs = require('fs');
+  const dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'git-input-'));
+  let fd = null;
+  try {
+    const file = require('path').join(dir, 'stdin');
+    fs.writeFileSync(file, input, { mode: 0o600 });
+    fd = fs.openSync(file, 'r');
+    return run(fd);
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) { /* ya cerrado */ } }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* es temporal */ }
+  }
+}
+
+/** Lo que devuelve `spawnSync` para `git <args>`, con el tope y la entrada de `gitCall`. Si la entrada no se pudo
+ *  escribir, el mismo resultado que un git que no corrió: `status` null y el error. */
+function spawnGit(dir, args, opts) {
+  const [argv, timeout, options, input] = gitCall(dir, args, opts);
+  try {
+    return withStdinFile(input, (stdin) => require('child_process').spawnSync('git', argv, { ...options, stdio: [stdin, 'pipe', 'pipe'], timeout, windowsHide: true }));
+  } catch (error) {
+    return { status: null, signal: null, stdout: null, stderr: null, error };
+  }
 }
 
 /**
@@ -166,8 +198,7 @@ function gitCall(dir, args, { env, timeout = GIT_TIMEOUT_MS, killSignal, input, 
  * Una opción que no está en esta lista tira un TypeError. Sin `dir`, corre en la carpeta del proceso. No reintenta.
  */
 function runGit(dir, args, opts) {
-  const [argv, timeout, options] = gitCall(dir, args, opts);
-  const r = require('child_process').spawnSync('git', argv, { ...options, timeout, windowsHide: true });
+  const r = spawnGit(dir, args, opts);
   const raw = r.stdout || (opts && opts.binary ? Buffer.alloc(0) : '');
   return {
     ok: r.status === 0 && !r.error,
@@ -188,8 +219,8 @@ function gitOut(dir, args, opts) {
 
 /** La salida tal cual, o tira el error de `execFileSync` (`status`, `stderr`, `code`). Mismas opciones que `runGit`. */
 function gitOrThrow(dir, args, opts) {
-  const [argv, timeout, options] = gitCall(dir, args, opts);
-  return require('child_process').execFileSync('git', argv, { ...options, timeout, windowsHide: true });
+  const [argv, timeout, options, input] = gitCall(dir, args, opts);
+  return withStdinFile(input, (stdin) => require('child_process').execFileSync('git', argv, { ...options, stdio: [stdin, 'pipe', 'pipe'], timeout, windowsHide: true }));
 }
 
 /**
@@ -220,4 +251,4 @@ function gitEnCopiaAjena(dir, args, opts = {}) {
     { ...opts, env });
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, runGit, gitOut, gitOrThrow, gitEnCopiaAjena };
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects, spawnGit, runGit, gitOut, gitOrThrow, gitEnCopiaAjena };
