@@ -821,9 +821,10 @@ test('T21 LegacyNames_ShimMarkerExempt', () => {
     // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van
     const esperado = pol.substitute(pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment.hooks, pol.TCG, pol.SKILLS);
     const first = Object.values(esperado)[0][0].hooks[0];
-    const m = /"(\\/[^"]+)"/.exec(first.command) || /(\\/[^\\s"']+)/.exec(first.command);
-    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + m[1] + '\\n');
-    first.command = first.command.replace(m[1], ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
+    // el guion del hook es la última ruta del comando: en Windows va detrás del lanzador, y las rutas llevan su disco
+    const guion = first.command.match(/(?:[A-Za-z]:)?\\/[^\\s"']+\\.(?:sh|js)/g).pop();
+    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + guion + '\\n');
+    first.command = first.command.replace(guion, () => ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
     ctx.hooksDeployed = esperado;
     const s = p.collect(ctx).find((x) => x.name === 'hooks');
     process.stdout.write(JSON.stringify(s));`;
@@ -1765,7 +1766,9 @@ test('T19d R2Adversarial_LeftoversInOldFolder_UntrackedOrIgnored_StillMoved — 
 test('T19e R2AdversarialSilent_GitFailsForReal_StopsInsteadOfFallingBackToDisk — adversarial R2 / silent: sólo «no es un repo» mira el disco', () => {
   const root = tmp('r2-silent');
   const bin = tmp('r2-silent-bin');
-  const fakeGit = (body) => { fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${body}\n`); fs.chmodSync(path.join(bin, 'git'), 0o755); };
+  // en Windows, Node sólo encuentra un `git.exe`: fake-tool.js lo deja al lado del guion
+  const { fakeTool, removeFakeTool } = require('./lib/fake-tool.js');
+  const fakeGit = (body) => fakeTool(bin, 'git', `#!/bin/sh\n${body}\n`);
   const savedPath = process.env.PATH;
   try {
     const L = lib();
@@ -1782,7 +1785,7 @@ test('T19e R2AdversarialSilent_GitFailsForReal_StopsInsteadOfFallingBackToDisk �
     fakeGit('echo "fatal: not a git repository (or any of the parent directories): .git" >&2\nexit 128');
     assert.strictEqual(L.isMoved(folder, root), false, '«not a git repository»: mira el disco');
     // sin git en la máquina: el disco
-    fs.rmSync(path.join(bin, 'git'));
+    removeFakeTool(path.join(bin, 'git'));
     process.env.PATH = bin;
     assert.strictEqual(L.isMoved(folder, root), false, 'sin git: mira el disco');
   } finally {
