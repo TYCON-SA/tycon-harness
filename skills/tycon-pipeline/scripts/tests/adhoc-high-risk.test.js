@@ -1896,10 +1896,23 @@ function conArnes(arnes, fn) {
   riskPaths.riesgoDeArchivos = (f, o = {}) => real(f, o.salida ? { ...o, salida: { ...o.salida, arnes } } : o);
   try { return fn(); } finally { riskPaths.riesgoDeArchivos = real; }
 }
+// el freno de lo que sale sin carril es de los repos del arnés (T-2136, orden del dueño del 23/12): el repo del alta lo es
+// por su remoto, una identidad inventada que va en la variable de identidades mientras decide el freno, y el empuje va al
+// repo desnudo local. Con `enElArnes: false`, un producto
+const ARNES_DE_PRUEBA = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+function conIdentidadDelArnes(fn) {
+  const antes = process.env.TYCON_HARNESS_IDENTITIES;
+  process.env.TYCON_HARNESS_IDENTITIES = ARNES_DE_PRUEBA;
+  try { return fn(); } finally { if (antes === undefined) delete process.env.TYCON_HARNESS_IDENTITIES; else process.env.TYCON_HARNESS_IDENTITIES = antes; }
+}
 /** El repo de historias del alta, con `main` en el remoto y la rama `alta` sin empujar. */
-function altaDeProducto(prefijo) {
+function altaDeProducto(prefijo, { enElArnes = true } = {}) {
   const raiz = tmp(prefijo);
   const d = repoConOrigen(raiz, 'historias');
+  if (enElArnes) {
+    git(d, 'remote', 'set-url', 'origin', ARNES_DE_PRUEBA);
+    git(d, 'remote', 'set-url', '--push', 'origin', path.join(raiz, 'historias-origen.git'));
+  }
   git(d, 'switch', '-qc', 'alta');
   return { raiz, d, home: tmp('home-'), arnes: arnesDePrueba(raiz) };
 }
@@ -1909,7 +1922,7 @@ function commitearGancho(d, contenido, modo = 0o755) {
   git(d, 'add', '.');
   commitear(d, 'gancho');
 }
-const empujar = (m, command = 'git push origin alta') => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home }));
+const empujar = (m, command = 'git push origin alta') => conIdentidadDelArnes(() => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home })));
 const NO_SALE_GANCHO = /NO SALE[\s\S]*\.githooks\/pre-commit/;
 const sale = (r) => !(r && r.texto && /NO SALE/.test(r.texto));
 const conSalida = (m, rel, incluye = ['HEAD']) => riskPaths.riesgoDeArchivos([rel], { repo: m.d, carril: 'corto', salida: { incluye, excluye: ['refs/remotes/origin/main'], arnes: m.arnes } });
@@ -1940,6 +1953,12 @@ test('T81 CopiaOficial_UnByteDistinto_Frena (T-1731)', () => {
     commitearGancho(m.d, contenido);
     assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, JSON.stringify(contenido));
   }
+  // en un producto sale como antes del 14/12: con la ventana de siempre (T-2136)
+  const p = altaDeProducto('t81p-', { enElArnes: false });
+  commitearGancho(p.d, `${PLANTILLA} `);
+  const r = conArnes(p.arnes, () => saveBrake.decidir({ command: 'git push origin alta', cwd: p.d, sid: 's80', home: p.home }));
+  assert.ok(r && r.pregunta && !r.texto, JSON.stringify(r));
+  assert.match(r.pregunta, /¿EMPUJO\?/);
 });
 
 // 🔴 Falla con: un enlace o un submódulo con el id de la plantilla que pasa por copia, o la carpeta del gancho que es un
@@ -2133,6 +2152,9 @@ test('T91 CopiaOficial_ClonSuperficial_Frena (T-1731)', () => {
   const m = altaDeProducto('t91-');
   const clon = path.join(m.raiz, 'historias-superficial');
   execFileSync('git', ['clone', '-q', '--depth', '1', `file://${path.join(m.raiz, 'historias-origen.git')}`, clon], { windowsHide: true });
+  // el clon también es del arnés por su remoto (T-2136), y empuja al repo desnudo
+  git(clon, 'remote', 'set-url', '--push', 'origin', `file://${path.join(m.raiz, 'historias-origen.git')}`);
+  git(clon, 'remote', 'set-url', 'origin', ARNES_DE_PRUEBA);
   git(clon, 'switch', '-qc', 'alta');
   commitearGancho(clon, PLANTILLA);
   assert.match((empujar({ ...m, d: clon }) || {}).texto || '', NO_SALE_GANCHO);

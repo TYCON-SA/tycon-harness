@@ -2557,7 +2557,9 @@ function soloProductos(cs, gits, dudas, donde) {
   const raices = new Set();
   for (const d of dirs) {
     if (!d) return false;
-    const r = RAIZ(d);
+    // una carpeta que git no sabe leer (un repo desnudo, sin árbol): no se sabe, y cuenta como del arnés
+    let r;
+    try { r = RAIZ(d); } catch (_) { return false; }
     if (r) { raices.add(r); continue; }
     if (gitEn(d, ['rev-parse', '--is-inside-git-dir']) === 'true') return false;
   }
