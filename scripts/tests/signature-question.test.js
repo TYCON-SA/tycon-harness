@@ -478,10 +478,14 @@ test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
 
 // 🔴 Falla con: una ruta larga que empuja la nota «(no pude leerlo…)» del plan fuera del recorte de «Qué hace».
 test('SignatureQuestion_PlanIlegibleRutaLarga_NotaVisible', (t) => {
-  const largo = temporal(t, `sigq-${'r'.repeat(120)}-`);
-  const antes = process.env.TMPDIR;
-  process.env.TMPDIR = largo;
-  t.after(() => { if (antes === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = antes; });
+  // unas 130 letras de temporal en cualquier máquina: la ruta del plan pasa el recorte y no llega a las 260 de Windows
+  const largo = temporal(t, `sigq-${'r'.repeat(Math.max(1, 120 - os.tmpdir().length))}-`);
+  // la temporal de Node: TMPDIR en Mac y Linux, TEMP y TMP en Windows
+  for (const k of ['TMPDIR', 'TEMP', 'TMP']) {
+    const antes = process.env[k];
+    process.env[k] = largo;
+    t.after(() => { if (antes === undefined) delete process.env[k]; else process.env[k] = antes; });
+  }
   const c = corrida(t);
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
   const q = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta;
@@ -861,7 +865,8 @@ function repoConArchivos(t, rutas, { fijas = [], config = [] } = {}) {
     { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha } });
   const escribir = (texto, lista = rutas) => { for (const r of lista) { fs.mkdirSync(path.dirname(path.join(c.repo, r)), { recursive: true }); fs.writeFileSync(path.join(c.repo, r), texto); } };
   git('init', '-q');
-  for (const [k, v] of config) git('config', k, v);
+  // en Windows, git no guarda una ruta de más de 260 letras sin esta clave; fuera de Windows no hace nada
+  for (const [k, v] of [['core.longpaths', 'true'], ...config]) git('config', k, v);
   escribir('a=1\n'); escribir('fija\n', fijas); git('add', '.'); git('commit', '-qm', 'base');
   const base = git('rev-parse', 'HEAD').stdout.trim();
   escribir('a=1\nb=2\n'); git('add', '.'); git('commit', '-qm', 'cambio');
@@ -968,12 +973,16 @@ test('8.176-Coordinadora_SinClickNoFirma_ConClickEsDeLaPersona (T7) @story-8.176
   const sinClick = pedirControl(c, cmd, { modo: 'bypassPermissions' });
   assert.strictEqual(sinClick.decision, 'deny', sinClick.texto);
   assert.notStrictEqual(sinClick.via, 'delegacion');
-  assert.strictEqual(ow.exigir({ firma: 'control-change', argv, pid: 301, arbol: arbolDelGuion(c.casa, cmd), casa: c.casa, ahora: AHORA + 60000, propia: 'ses-coord' }).codigo, 1);
+  // el árbol del guion también es de Mac: se juzga con sus reglas
+  const exigir = () => ow.exigir({ firma: 'control-change', argv, pid: 301, arbol: arbolDelGuion(c.casa, cmd), plataforma: 'darwin', casa: c.casa, ahora: AHORA + 60000, propia: 'ses-coord' });
+  const sinPedido = exigir();
+  assert.strictEqual(sinPedido.codigo, 1);
+  assert.match(sinPedido.motivo, /no hay un pedido vigente de la ventana para este comando/);
   // con el click de la persona en esa pestaña: es suyo, y el registro lo dice
   anotarClick(c, 'ses-coord');
   const conClick = pedirControl(c, cmd, { modo: 'bypassPermissions' });
   assert.deepStrictEqual([conClick.decision, conClick.via], ['allow', 'click'], conClick.texto);
-  const e = ow.exigir({ firma: 'control-change', argv, pid: 301, arbol: arbolDelGuion(c.casa, cmd), casa: c.casa, ahora: AHORA + 60000, propia: 'ses-coord' });
+  const e = exigir();
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'click');
   const firmado = fs.readFileSync(path.join(c.estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((x) => x.name === 'control-change-signed');
@@ -1848,13 +1857,14 @@ test('Marker_RelativeRepo_StoresAbsoluteRunDir (T3) @story-8.287 @ac-5', (t) => 
 test('RunPaths_EveryWriter_StoresAbsolute (T7) @story-8.287 @ac-12', (t) => {
   const rd = require(RUN_DIR);
   // la función única, sobre las formas de la regla (sin carpeta del proceso)
-  const R = path.join(path.sep, 'x', 'repo');
-  const B = path.join(path.sep, 'x', 'backend');
+  // absolutas de verdad: en Windows llevan unidad (`\x\repo` se lee como la carpeta de la unidad X: de Git Bash)
+  const R = path.resolve(path.sep, 'x', 'repo');
+  const B = path.resolve(path.sep, 'x', 'backend');
   const abs = (repo, n = 'k-1') => path.join(repo, TRAMO, n);
   assert.strictEqual(rd.rutasDeLaCorrida({ repoPath: '.', runDir: abs(R) }).repoPath, R);
   assert.strictEqual(rd.rutasDeLaCorrida({ runDir: abs(R) }).repoPath, R);
   assert.strictEqual(rd.rutasDeLaCorrida({ repoPath: B, runDir: path.join('backend', TRAMO, 'k-1') }).runDir, abs(B));
-  const doble = path.join(path.sep, 'a', TRAMO, 'z');
+  const doble = path.resolve(path.sep, 'a', TRAMO, 'z');
   assert.strictEqual(rd.rutasDeLaCorrida({ runDir: abs(doble) }).repoPath, doble, 'con el tramo dos veces, el repo es lo de antes del último');
   assert.strictEqual(rd.rutasDeLaCorrida({ repoPath: R, runDir: abs(R), storyPath: path.join('specs', 's.md') }).storyPath, path.join(R, 'specs', 's.md'));
   const rara = rd.rutasDeLaCorrida({ runDir: path.join('otra', 'forma') });

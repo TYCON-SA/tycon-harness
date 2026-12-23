@@ -80,10 +80,10 @@ source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # pasa sus 20 s de espera, sale 0 y sigue aparte con el candado tomado, y el comando siguiente de la prueba sale 3
 # «otra sesión está actualizando». El arranque desprendido con su candado lo mide harness-update.test.sh (T39L).
 export TYCON_STARTUP_DETACH=0
-# El freno de sesiones lo prende la sesión del arnés que corre la prueba (TYCON_SESSION_GUARD=1). Heredado, el aplicador
+# El aviso de consulta vacía lo puede tener prendido la sesión que corre la prueba (TYCON_FAILED_QUERY_NOTICE=1). Heredado, el aplicador
 # lo registra en cada llamada y T37 no puede medir su apagado: cada laboratorio nace sin él, como nace con su propia HOME,
 # y T37 lo prende a mano donde lo necesita.
-unset TYCON_SESSION_GUARD
+unset TYCON_FAILED_QUERY_NOTICE
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 # los dos nombres del lugar del arnés, de su constante
 PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).PLACE_NAME)' "$RAIZ/scripts/setup/harness/place.js")"
@@ -1038,18 +1038,17 @@ PY
   read -r _N N_REP <<< "$(hooks_census)"
   [ "$(n_hooks_with safety-guard-pre.sh)" = 1 ] && [ "$N_REP" = 0 ] && ok "T37 (espejo) prendido otra vez, vuelve UNA vez: el clon reconoce el que registró el enlace" || mal "T37 de vuelta prendido: safety-guard-pre.sh $(n_hooks_with safety-guard-pre.sh) veces, ${N_REP:-?} repetido(s)"
   # …y un hook que entra por la otra ruta entra en SU LUGAR (settings.json es función de la configuración, no de por dónde
-  # se llamó al instalador). Se mide con el freno de sesiones, que va DESPUÉS de hooks del arnés registrados por el clon:
+  # se llamó al instalador). Se mide con el aviso de consulta vacía, que nace apagado y va DESPUÉS de hooks del arnés registrados por el clon:
   # la vara es el orden que deja el clon al prenderlo; después se apaga y se prende por el enlace.
   # 🔴 Sin la otra ruta en la tabla del orden, por el enlace entra antes del freno de
   #    comandos destructivos en vez de al final de su bloque.
-  TYCON_SESSION_GUARD=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"
+  TYCON_FAILED_QUERY_NOTICE=1 by_clone >/dev/null 2>&1; ORDER_REF="$(hooks_order)"
   by_clone >/dev/null 2>&1
-  # apagado queda 1: el aviso de llegada (SessionStart) va siempre desde la story 8.292; el freno (PreToolUse) se va
-  [ "$(n_hooks_with session-collision-guard.js)" = 1 ] || mal "T37 la vara del orden: apagado, el freno de sesiones sigue registrado ($(n_hooks_with session-collision-guard.js); se espera sólo el aviso)"
-  TYCON_SESSION_GUARD=1 by_link >/dev/null 2>&1
-  [ "$(n_hooks_with session-collision-guard.js)" = 2 ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
+  [ "$(n_hooks_with failed-query-notice.js)" = 0 ] || mal "T37 la vara del orden: apagado, el aviso de consulta vacía sigue registrado ($(n_hooks_with failed-query-notice.js))"
+  TYCON_FAILED_QUERY_NOTICE=1 by_link >/dev/null 2>&1
+  [ "$(n_hooks_with failed-query-notice.js)" = 1 ] && [ -n "$ORDER_REF" ] && [ "$(hooks_order)" = "$ORDER_REF" ] \
     && ok "T37 un hook que entra por el enlace queda en su lugar: el mismo orden que cuando lo prende el clon" \
-    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with session-collision-guard.js) registrados): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
+    || mal "T37 el hook que entró por el enlace no quedó en su lugar ($(n_hooks_with failed-query-notice.js) registrados): $(diff <(printf '%s\n' "$ORDER_REF") <(hooks_order) | grep '^[<>]' | head -4 | tr '\n' ' ' | cut -c1-400)"
   by_clone >/dev/null 2>&1   # apagado otra vez: la máquina queda como estaba
 
   # (d) el orden inverso y los pasos a mano: una HOME con algo propio, el enlace, y el aplicador SOLO (sin harness.js) por
@@ -1626,6 +1625,36 @@ if suite_part 1 && corre T79; then
     chmod 755 "$GH_DIR/cerrada"
     gh_warned "es otra que no se deja leer" "$GH_DIR/cerrada" "apunta a OTRA carpeta" "NO corren"
   fi
+
+  # T-2023: el instalador cambia cada gancho global de una sola vez (un temporal en la misma carpeta, renombrado encima),
+  # así un git que lo corre mientras tanto no lee uno a medio escribir. La señal: un enlace duro a la versión vieja sigue
+  # con el texto viejo (escrito encima del vivo, cambiaría también); el nuevo queda ejecutable; no queda ningún temporal.
+  gh_set "$OURS"; gh_old_ok=1
+  for gh_hook in pre-commit post-commit prepare-commit-msg pre-push; do
+    printf '#!/bin/sh\n# git-%s-global.sh (versión vieja, laboratorio)\n' "$gh_hook" > "$OURS/$gh_hook" \
+      && ln -f "$OURS/$gh_hook" "$GH_DIR/$gh_hook.vieja" || gh_old_ok=0
+  done
+  gh_run
+  gh_bad=""
+  for gh_hook in pre-commit post-commit prepare-commit-msg pre-push; do
+    grep -q 'versión vieja, laboratorio' "$GH_DIR/$gh_hook.vieja" 2>/dev/null || gh_bad="$gh_bad $gh_hook:escrito-encima"
+    { grep -q "git-$gh_hook-global.sh" "$OURS/$gh_hook" && ! grep -q 'versión vieja, laboratorio' "$OURS/$gh_hook" && [ -x "$OURS/$gh_hook" ]; } \
+      || gh_bad="$gh_bad $gh_hook:sin-cambiar"
+  done
+  gh_tmp="$(ls -A "$OURS" | grep -c '\.tmp\.' || true)"
+  [ "$RC" = 0 ] && [ "$gh_old_ok" = 1 ] && [ -z "$gh_bad" ] && [ "$gh_tmp" = 0 ] \
+    && ok "T79 cada gancho global se cambia de una sola vez: la versión vieja queda entera, la nueva ejecutable y sin temporales" \
+    || mal "T79 cambiar los ganchos de una sola vez (rc $RC, armado $gh_old_ok, temporales $gh_tmp):$gh_bad"
+
+  # Un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace:
+  # renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
+  printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$GH_DIR/pre-push.suyo" \
+    && rm -f "$OURS/pre-push" && make_link "$GH_DIR/pre-push.suyo" "$OURS/pre-push"
+  gh_run
+  { [ "$RC" = 0 ] && [ -L "$OURS/pre-push" ] && grep -q 'git-pre-push-global.sh' "$GH_DIR/pre-push.suyo" \
+      && ! grep -q 'versión vieja, laboratorio' "$GH_DIR/pre-push.suyo" && [ -x "$GH_DIR/pre-push.suyo" ]; } \
+    && ok "T79 el gancho global que es un enlace se escribe a través del enlace y el enlace queda" \
+    || mal "T79 el gancho que es un enlace (rc $RC): enlace $([ -L "$OURS/pre-push" ] && echo sí || echo no)"
   fi
 fi
 

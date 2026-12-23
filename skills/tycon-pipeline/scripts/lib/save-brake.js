@@ -2524,7 +2524,7 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `riesgo alto sin carril: ${r.archivo || r.motivo}` });
     } catch (_) { /* el freno frena igual */ }
-    return { texto: textoNoSale(c, r, { ajeno: !!repos }) };
+    return { texto: textoNoSale(c, r, { ajeno: !!repos, cwd }) };
   }
   for (const g of gits) {
     if (g.otro || g.sub !== 'commit' || !enLosAjenos(g.dirs && g.dirs[0])) continue;
@@ -2775,13 +2775,23 @@ function riesgoDelCommit(g) {
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
   return r.value && r.rule !== 'no-pude-saber' ? { archivo: r.file, motivo: r.reason } : null;
 }
-function textoNoSale(c, r, { ajeno = false } = {}) {
+/**
+ * El texto del empuje frenado por riesgo alto sin carril. `cwd`: la carpeta de la sesión. Si lo que sale es de otra
+ * carpeta (un clon aparte, otro repo), el carril de la carpeta de la sesión no lo cubre: el texto dice que se pide con
+ * `--repo` a esa carpeta y la lista relativa a ella, sin `cd` delante (la forma de la firma no lo acepta).
+ */
+function textoNoSale(c, r, { ajeno = false, cwd = null } = {}) {
   let rama = null;
   try { rama = c.tipo === 'push' ? destinoDelEmpuje(c).rama : null; } catch (_) { rama = null; }
   const donde = r.repo ? `${path.basename(r.repo)}${rama ? `, rama ${rama}` : ''}` : 'un repo';
   const que = r.archivo ? `lleva ${r.archivo}, de riesgo alto (${r.motivo})` : `puede llevar algo de riesgo alto: ${r.motivo}`;
   const sin = ajeno ? 'ese repo no es del camino corto abierto de esta sesión' : 'esta sesión no tiene un camino corto vigente';
-  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y ${sin}. Lo de riesgo alto sale de la máquina con el click de la persona. Lo commiteado queda guardado en la máquina.\nCómo seguir: pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista); con sus revisores y su pase, sale.`;
+  const propia = cwd ? RAIZ(cwd) : null;
+  const otraCarpeta = !!(r.repo && propia && !require('./path-resolver.js').samePath(propia, r.repo));
+  const pedir = otraCarpeta
+    ? `pedí el carril para esa carpeta, que no es la de esta sesión: marker.js adhoc set '<json>' --repo ${citar(r.repo)}, con la lista relativa a ${citar(r.repo)} y sin \`cd\` delante (la firma no acepta esa forma). Abrirlo ahí reemplaza el carril que esta sesión tenga en otra carpeta; si no, pedilo desde una sesión parada en ese repo`
+    : "pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista)";
+  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y ${sin}. Lo de riesgo alto sale de la máquina con el click de la persona. Lo commiteado queda guardado en la máquina.\nCómo seguir: ${pedir}; con sus revisores y su pase, sale.`;
 }
 
 
@@ -3237,11 +3247,10 @@ function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archi
  * `{ ramas, aviso }`.
  */
 function ramasPrincipales(dir) {
-  try {
-    const ref = require('child_process').execFileSync('git', ['-C', dir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const rama = ref.replace(/^refs\/remotes\/origin\//, '');
-    if (rama) return { ramas: [rama], aviso: null };
-  } catch (_) { /* sin la rama del remoto: las de siempre */ }
+  // la misma lectura de la rama del remoto que el camino corto (adhoc-base.js `ramaPrincipal`): su `remota`
+  let remota = null;
+  try { remota = require('./adhoc-base.js').ramaPrincipal(dir).remota; } catch (_) { remota = null; }
+  if (remota) return { ramas: [remota], aviso: null };
   return { ramas: ['main', 'master'], aviso: `no pude leer la rama principal del remoto en ${dir}: cuento como principales main y master` };
 }
 
@@ -3476,11 +3485,13 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
   if (!registrar) return { huella, texto: 'frenaría' };
   io.writeAdhoc(dir, numero, { ...a, frenoDatos: { huella, hallazgos: fuertes.slice(0, 20), repos, at: new Date().toISOString() } });
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto que cambia de dónde sale un dato o quién lo ve: ${ss.descripcion(fuertes[0])}`, huella });
-  const marker = require('./story-gate.js').MARKER_JS;
+  // es el comando de una firma: con la ruta entera, como la maqueta, porque la forma de la firma exige un literal (con
+  // `$HOME` el freno de la consola la niega después)
+  const marker = require('./home-command.js').signatureCommand(require('./story-gate.js').MARKER_REL);
   const mas = fuertes.length > 1 ? `; y ${fuertes.length - 1} más` : '';
   // con más de un carril, el comando nombra la copia del carril donde quedó el freno (desde otra carpeta no lo encuentra)
   const copia = copiaDelCarrilParaElComando(io, dir, sid, a);
-  const pedir = `   node ${marker} adhoc allow-data-change${copia ? ` --repo ${citar(copia)}` : ''} --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`;
+  const pedir = `   ${marker} adhoc allow-data-change${copia ? ` --repo ${citar(copia)}` : ''} --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`;
   // sin detector para esa tecnología (@story-9.3): no se sabe si toca datos, y sin medir decide una persona
   if (fuertes[0].id === ss.SIN_DETECTOR) {
     return { huella, texto: [

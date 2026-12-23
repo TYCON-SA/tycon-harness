@@ -179,27 +179,25 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'har
 const { execFileSync } = require('child_process');
 // La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
 // vienen y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
-// que falta adentro de ella, u otra falla, sigue saliendo.
+// que falta adentro de ella, u otra falla, sigue saliendo. Se carga acá, fuera de todo try: una regla presente pero rota
+// se cae al cargar y lo dice la red de arranque, en vez de dejar el evento vacío en el try de quien la usa.
 const formasDeRuta = (() => {
-  let m;
-  return () => {
-    if (m === undefined) {
-      try { m = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
-        if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
-        m = null;
-      }
-    }
-    return m;
-  };
+  try { return { ...require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'), ...require('../../skills/tycon-pipeline/scripts/lib/path-shape.js') }; } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !/path-(?:resolver|shape)\.js/.test(String(e.message).split('\n')[0])) throw e;
+    return null;
+  }
 })();
-const nativeEvent = (evento) => (formasDeRuta() ? formasDeRuta().nativeEvent(evento) : evento);
-const nativeRecord = (registro) => (formasDeRuta() ? formasDeRuta().nativeRecord(registro) : registro);
-// se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de arranque, en vez de
-// dejar el evento vacío en el try de quien la usa
-formasDeRuta();
+const nativeEvent = (evento) => (formasDeRuta ? formasDeRuta.nativeEvent(evento) : evento);
+const nativeRecord = (registro) => (formasDeRuta ? formasDeRuta.nativeRecord(registro) : registro);
+// una ruta escrita adentro del comando, con la `~` de la persona (la terminal la expande, `path` no): en Windows llega
+// como la escribe el bash de Git (`/c/repo`, `/tmp/args.json`)
+function rutaEscrita(p) {
+  const r = String(p).replace(/^~(?=$|[\\/])/, os.homedir());
+  return formasDeRuta ? formasDeRuta.montajeDeGitBash(r) || formasDeRuta.nativePath(r) : r;
+}
 // sin la regla, como en main: sin mayúsculas en Mac y Windows, con corte en el separador
 function isInside(p, root) {
-  if (formasDeRuta()) return formasDeRuta().isInside(p, root);
+  if (formasDeRuta) return formasDeRuta.isInside(p, root);
   if (!p || !root) return false;
   const caja = (x) => (process.platform === 'win32' || process.platform === 'darwin' ? String(x).toLowerCase() : String(x));
   const a = caja(p);
@@ -1418,8 +1416,8 @@ function pedidosDeGh(cmd, cwd, powershell) {
     if (c.porOtroPrograma && !c.loLanzaOtro) continue;
     if (c.base && !/^(main|master)$/.test(c.base)) continue;
     if (c.cwdDesconocido || c.cdIncierto || c.repoDesconocido) { out.push({ resuelto: false }); continue; }
-    // los `cd` literales de la línea, en orden; `~` es la carpeta de la persona (la terminal la expande, `path` no)
-    const dir = (c.cds || []).reduce((d, paso) => path.resolve(d, String(paso).replace(/^~(?=$|[\\/])/, os.homedir())), cwd);
+    // los `cd` literales de la línea, en orden
+    const dir = (c.cds || []).reduce((d, paso) => path.resolve(d, rutaEscrita(paso)), cwd);
     // desde la carpeta que agrupa los repos, `--repo` elige al hijo cuyo origin es ese repo
     let root = git(dir, ['rev-parse', '--show-toplevel']) || (c.repo ? hijoConOrigen(dir, c.repo) : null);
     const propia = c.head && !c.head.includes(':') ? c.head : null;
@@ -1462,7 +1460,7 @@ function pedidosDeCapa(cmd, cwd) {
   for (const seg of az.segmentos(cmd)) {
     const t = seg.map((x) => x.texto);
     if (t[0] === 'cd') {
-      if (seg.length === 2 && !seg[1].expande) dir = path.resolve(dir, String(t[1]).replace(/^~(?=$|[\\/])/, os.homedir()));
+      if (seg.length === 2 && !seg[1].expande) dir = path.resolve(dir, rutaEscrita(t[1]));
       else dirIncierto = true;
       continue;
     }
@@ -1471,7 +1469,7 @@ function pedidosDeCapa(cmd, cwd) {
     const valor = (n) => { const k = t.indexOf(n, i); return k >= 0 ? t[k + 1] : undefined; };
     let args = null;
     const a = valor('--args');
-    try { args = a ? JSON.parse(a.startsWith('@') ? fs.readFileSync(path.resolve(dir, a.slice(1)), 'utf8') : a) : null; } catch { args = null; }
+    try { args = a ? JSON.parse(a.startsWith('@') ? fs.readFileSync(path.resolve(dir, rutaEscrita(a.slice(1))), 'utf8') : a) : null; } catch { args = null; }
     if (!args || typeof args.targetBranch !== 'string') { out.push({ resuelto: false }); continue; }
     if (!esPrincipal(args.targetBranch)) continue;
     if (dirIncierto) { out.push({ resuelto: false }); continue; }
