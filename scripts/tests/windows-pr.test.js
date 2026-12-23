@@ -427,8 +427,8 @@ test('T2013 NamedSuites_RepoRootPrefix_AcceptedAndSuggested', () => {
   assert.match(W.namedSuites('scripts/tests/install-guard.test.sh', 1).problem, /no corre en Windows por diseño/);
 });
 
-// 🔴 Falla con: que las suites nombradas hereden el tope corto de los frenos (una que de noche termina sale cortada), que
-//    los frenos pierdan el suyo, o que doce suites lentas nombradas juntas no entren en el tope del paso
+// 🔴 Falla con: que la noche o las suites nombradas pierdan sus 30 minutos por suite (una sana sale cortada), que los frenos
+//    pierdan el suyo, corto, o que las doce suites más lentas nombradas juntas no entren en el tope del paso
 test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-cap-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -444,13 +444,13 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
   const night = await capsOf(W.SUITE_SCENARIOS[0], { i: 1, n: W.SUITE_PARTS });
   const named = await capsOf(W.NAMED_SCENARIOS[0], { i: 1, n: W.NAMED_SCENARIOS.length, only });
   const brakes = await capsOf(W.BRAKE_SCENARIOS[0], { i: 1, n: W.BRAKE_SCENARIOS.length, only });
+  assert.strictEqual(night.suite, String(W.NIGHT_SUITE_CAP_S * 1000), 'la noche, el suyo y no el del corredor');
   assert.strictEqual(named.suite, night.suite, 'el tope de cada suite, el de la noche');
   assert.strictEqual(brakes.suite, String(W.BRAKE_SUITE_CAP_S * 1000), 'los frenos, el suyo');
-  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina: aunque todas llegaran a su tope,
-  // entran en el del paso. Con cuarenta en su tope no entrarían, tampoco con el de los frenos: ahí la parte sale cortada, en rojo
-  const runner = fs.readFileSync(path.join(__dirname, 'portable-suites.test.sh'), 'utf8');
-  const nightCapS = Number(/TYCON_PORTABLE_CAP_MS \|\| (\d+)\)/.exec(runner)[1]) / 1000;
-  assert.ok(nightCapS > W.BRAKE_SUITE_CAP_S);
+  // una suite colgada que arranca al principio se corta sola; una que arranca tarde corta su parte entera, en rojo
+  assert.ok(W.BRAKE_SUITE_CAP_S < W.NIGHT_SUITE_CAP_S && W.NIGHT_SUITE_CAP_S < night.step, `${W.NIGHT_SUITE_CAP_S} s de una suite en ${night.step} s de su parte`);
+  // las doce que más pesan en Windows, con el reparto de verdad y de a cuatro por máquina, entran en el tope del paso con lo
+  // que tarda cada una. Si varias llegaran a su tope no entrarían: la parte sale cortada, en rojo
   const { weights } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
   const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'suites.json'), 'utf8'));
   const weightOf = (ruta) => (Object.hasOwn(weights, path.posix.basename(ruta)) ? weights[path.posix.basename(ruta)] : 0);
@@ -458,7 +458,9 @@ test('T2013 NamedSuites_UseTheNightCap_BrakesKeepTheirs', { skip: process.platfo
     .map((e) => e.ruta).sort((a, b) => weightOf(b) - weightOf(a)).slice(0, 12);
   for (const i of [1, 2]) {
     const mine = W.namedSuites(heaviest.join(','), i).run;
-    assert.ok(mine.length && Math.ceil(mine.length / 4) * nightCapS < named.step, `parte ${i}: ${mine.length} suites de ${nightCapS} s no entran en ${named.step} s`);
+    const busy = [0, 0, 0, 0];
+    for (const s of mine.map(weightOf).sort((a, b) => b - a)) busy[busy.indexOf(Math.min(...busy))] += s;
+    assert.ok(mine.length && Math.max(...busy) < named.step, `parte ${i}: ${mine.length} suites tardan ${Math.max(...busy)} s y no entran en ${named.step} s`);
   }
 });
 
