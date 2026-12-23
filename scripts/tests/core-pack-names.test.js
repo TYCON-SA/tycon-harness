@@ -28,7 +28,9 @@ function lab(files, ceilings = {}) {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
     fs.writeFileSync(path.join(repo, rel), text);
   }
-  // el control carga el de plataformas de al lado (su regla de qué es núcleo)
+  // el control carga el de plataformas de al lado (su regla de qué es núcleo) y la función única de git
+  fs.mkdirSync(path.join(repo, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'), path.join(repo, 'scripts', 'lib', 'clean-git-env.js'));
   fs.copyFileSync(NEUTRALITY, path.join(repo, 'scripts', 'ci', 'check-core-neutrality.js'));
   fs.copyFileSync(SCRIPT, path.join(repo, 'scripts', 'ci', 'core-pack-names.js'));
   g('add', '-A');

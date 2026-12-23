@@ -26,7 +26,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 const { readState, stepCommit, cleanPaths, withIdentity, Red, Usage } = require('./push-nightly-data.js');
 
 function parse(argv) {
@@ -56,19 +56,19 @@ function covers(spec, rel) {
 function index(o, say) {
   const repo = path.resolve(o.repo);
   const specs = cleanPaths(o.paths, 'las rutas del ensayo');
-  const head = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'HEAD^{commit}'], { encoding: 'utf8' });
-  if (head.status !== 0) throw new Red(`no pude leer HEAD de ${repo}`);
+  const head = runGit(repo, ['rev-parse', '--verify', 'HEAD^{commit}']);
+  if (!head.ok) throw new Red(`no pude leer HEAD de ${repo}`);
   const env = withIdentity(repo, process.env);
-  const { base } = readState(repo, head.stdout.trim(), env, say);
+  const { base } = readState(repo, head.out, env, say);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
   const out = path.resolve(o.out);
   const result = { generated_at: new Date().toISOString(), base, files: [], empty: [], markers: [], deleted: [], summary: null };
   try {
     const commit = stepCommit(repo, base, specs, 'ensayo [no se empuja]', env, tmp, say);
     if (commit) {
-      const diff = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', 'diff', '--name-status', '--no-renames', '-z', base, commit], { maxBuffer: 1 << 30 });
-      if (diff.status !== 0) throw new Red('no pude listar lo que se habría guardado');
-      const fields = diff.stdout.toString('utf8').split('\0').filter(Boolean);
+      const diff = runGit(repo, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--no-renames', '-z', base, commit], { maxBuffer: 1 << 30 });
+      if (!diff.ok) throw new Red('no pude listar lo que se habría guardado');
+      const fields = diff.raw.split('\0').filter(Boolean);
       for (let i = 0; i + 1 < fields.length; i += 2) {
         const [status, rel] = [fields[i], fields[i + 1]];
         if (status === 'D') { result.deleted.push(rel); continue; }

@@ -29,7 +29,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 function arg(name, def = null) { const i = process.argv.indexOf(name); return i >= 0 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : def; }
 const REPO = path.resolve(arg('--repo', process.cwd()));
@@ -50,8 +50,8 @@ const say = (l) => process.stdout.write(`${l}\n`);
 const cannot = (why) => { process.stderr.write(`check-publishable-tree: no pude mirar — ${why}. No medido no es verde.\n`); return 2; };
 
 function git(args) {
-  const r = spawnSync('git', ['-C', REPO, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? { ok: true, out: r.stdout } : { ok: false, err: (r.stderr || r.error && r.error.message || `git salió ${r.status}`).trim().split('\n')[0] };
+  const r = runGit(REPO, args, { maxBuffer: 64 * 1024 * 1024 });
+  return r.ok ? { ok: true, out: r.raw } : { ok: false, err: (r.err || `git salió ${r.status}`).split('\n')[0] };
 }
 
 /** El predicado «esta ruta se publica», con la lista blanca y los excluidos del exportador. */

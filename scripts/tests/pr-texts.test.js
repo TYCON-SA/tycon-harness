@@ -291,3 +291,16 @@ test('T64_ApiBase_OnlyChangesTowardsThisMachine_AndBadArgumentsAreTwo', async (t
   assert.match(source, /https:\/\/api\.github\.com/);
   assert.ok(!/process\.env\.[A-Z_]*API/.test(source), 'la base de la API no sale del entorno: sólo de --api, que el paso de la validación no usa');
 });
+
+test('PrTexts_GitNoContesta_AvisaYSigue: sin git no se sabe si el checkout dejó una credencial: lo dice, y lee el pedido sin ella', async (t) => {
+  // 🔴 mutación: leer «git no corrió» como «no hay credencial» (seguía callado)
+  const fx = lab(t);
+  persistCredential(fx);
+  const api = await fakeApi(t, () => ({ status: 200, json: pull() }));
+  const r = await run(fx, argsFor(fx, api, ['--credential-from', fx.clone]), { PATH: path.join(fx.root, 'sin-git') });
+  assert.strictEqual(r.status, 0, r.all);
+  assert.match(r.stderr, /⚠️ pr-texts: no pude mirar la credencial del checkout \([^)]*ENOENT[^)]*\): sigo sin ella/);
+  assert.strictEqual(fs.readFileSync(fx.title, 'utf8'), TITLE);
+  assert.strictEqual(api.requests[0].headers.authorization, undefined);
+  noTexts(r);
+});

@@ -24,7 +24,7 @@
 // Casos: scripts/tests/operations-pipelines.test.js (TeamRepos_DistintoDelPerfil_Avisa).
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit, idiomaFijo } = require('../lib/clean-git-env.js');
 const TR = require('../lib/team-repos.js');
 const RS = require('../metrics/retro-sweep.js');
 
@@ -45,11 +45,10 @@ function parse(argv) {
 /** El contenido de un archivo en main del perfil, o null si no está; una falla de git que no es «no está» se lanza. */
 function show(dir, ref, file) {
   // git en inglés: «no está» se reconoce por el texto del error, que git traduce
-  const env = require('../lib/clean-git-env.js').idiomaFijo();
-  const g = spawnSync('git', ['-C', dir, 'show', `${ref}:${file}`], { encoding: 'utf8', windowsHide: true, timeout: 60000, env });
-  if (g.status === 0) return g.stdout;
-  if (/does not exist|exists on disk, but not in/i.test(String(g.stderr || ''))) return null;
-  throw new Error(RS.clean(String(g.stderr || '').trim().split('\n')[0] || `git salió ${g.status}`));
+  const g = runGit(dir, ['show', `${ref}:${file}`], { timeout: 60000, env: idiomaFijo() });
+  if (g.ok) return g.raw;
+  if (/does not exist|exists on disk, but not in/i.test(g.err)) return null;
+  throw new Error(RS.clean(g.err.split('\n')[0] || `git salió ${g.status}`));
 }
 
 /** El JSON con las claves ordenadas en todos los niveles: dos archivos iguales salvo el orden dan el mismo texto. */
