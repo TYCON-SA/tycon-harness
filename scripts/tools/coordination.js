@@ -1092,8 +1092,7 @@ function askingOf(s, f, now) {
 }
 
 // Las sesiones de fondo que Claude Code cerró y no se levantaron (claude-retired.js, `retiredOf`); sin la pieza, no medido.
-let retiredMod = null;
-const retiredLib = () => retiredMod || (retiredMod = require(path.join(__dirname, '..', 'lib', 'claude-retired.js')));
+const retiredLib = () => require(path.join(__dirname, '..', 'lib', 'claude-retired.js'));
 function retiredOf(home, now, sessions) {
   let r;
   try { r = require(path.join(__dirname, '..', 'lib', 'claude-retired.js')).retiredSessions({ home, now }); } catch (e) {
@@ -4163,6 +4162,7 @@ function idleCheck(opts = {}) {
   const seen = new Set();
   out.idle = [...quietas, ...esperan].filter((x) => (seen.has(x.sid) ? false : seen.add(x.sid)));
   // las que abrió y cerró Claude Code sin que nadie decida (T-2191): cuentan aunque no haya trabajo liviano
+  if (s.retiredMeasured === false && !/^no hay registro/.test(String(s.retiredWhy))) out.problems.push(`las caídas (${label(s.retiredWhy, 160)})`);
   out.fallen = retiredLib().retiredUndecided(home, s.retired.filter((x) => x.sid !== sid), out.problems)
     .map((x) => ({ sid: String(x.short), session: x.session, what: `la cerró Claude Code a las ${hhmm(x.at)}, hace ${Math.max(0, Math.round((now - x.at) / 60000))} min` }));
   if (!out.idle.length && !out.fallen.length) return { ...out, why: 'nadie-quieto' };

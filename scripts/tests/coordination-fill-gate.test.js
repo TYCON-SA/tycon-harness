@@ -1225,6 +1225,51 @@ test('T-2191 Caida_OtroMotivoSinHora_NoBorraSuEspera: la hora anotada de una ca�
   assert.ok(blocked(fallenRun(t, { now: t.nowMs + 2 * 3600000 + 60000 })), 'al vencer la hora, vuelve');
 });
 
+// 🔴 Falla con: un motivo ilegible cubre a la caída, o el motivo nuevo hereda una hora que no se pudo leer
+test('T-2191 Caida_MotivoIlegible_NoLaCubre: con el motivo ilegible la caída frena, y el motivo siguiente no hereda su hora', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs + 2 * 3600000) })).code, 0);
+  const f = path.join(t.state, 'coordination', 'idle-reason.json');
+  fs.writeFileSync(f, '{roto');
+  const r = fallenRun(t, { now: t.nowMs + 10 * 60000 });
+  assert.ok(blocked(r), 'ilegible no cubre a nadie');
+  assert.match(r.stderr, /el motivo de las quietas/);
+  C.noteIdleReason(t.home, { at: t.nowMs + 20 * 60000, expiresAt: t.nowMs + 50 * 60000, sid: COORD, reason: 'Uma espera la CI', sids: ['aaaa1111'] });
+  assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).retiredUntil, undefined, 'no hereda la hora ilegible');
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 40 * 60000 })), 'cubierta por el motivo nuevo');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 60 * 60000 })), 'vencidos sus 30 min, vuelve');
+});
+
+// 🔴 Falla con: un registro de fondo que no se entiende deja podar el renglón de una caída, o el freno calla sin decirlo
+test('T-2191 Caida_RegistroDeFondoIlegible_NoPodaYLoDice: el registro de lanzadas no se poda, y el freno dice que no pudo leer las caídas', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma', { rowAgoMin: 30 * 60 });
+  fs.appendFileSync(path.join(claudeDir(t.home), 'daemon.log'), '[no es una fecha] [bg] bg retire bbbb2222: idle-prompt, idle 8h\n');
+  const CR = require(path.join(ROOT, 'scripts', 'lib', 'claude-retired.js'));
+  assert.strictEqual(CR.fallenJobs({ home: t.home, now: t.nowMs }), null);
+  C.noteLaunched({ home: t.home, now: t.nowMs, name: 'Nueva', cwd: t.root, por: COORD });
+  const names = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'launched.json'), 'utf8')).map((x) => x.name);
+  assert.ok(names.includes('Uma'), names.join(','));
+  const r = fallenRun(t);
+  assert.ok(!blocked(r), r.stdout);
+  assert.match(r.stderr, /no pude leer: .*las caídas \(no entiendo un renglón del registro de fondo/);
+});
+
+// 🔴 Falla con: una hora ya pasada se lee como de hoy → la espera vence en el acto, o se anota una de casi un día
+test('T-2191 Caida_HoraYaPasada_EsDeManana: --until con una hora que ya pasó es la de mañana, y keep-idle la rechaza por pasar de 4 h', () => {
+  const CR = require(path.join(ROOT, 'scripts', 'lib', 'claude-retired.js'));
+  const now = new Date(2026, 11, 23, 10, 0, 0).getTime();
+  assert.strictEqual(CR.untilMs('09:00', now), new Date(2026, 11, 24, 9, 0, 0).getTime());
+  assert.strictEqual(CR.untilMs('11:30', now), new Date(2026, 11, 23, 11, 30, 0).getTime());
+  assert.strictEqual(CR.untilMs('9h', now), null);
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  const r = C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs - 3600000) }));
+  assert.strictEqual(r.code, 2);
+  assert.match(r.message, /pasa de 4 h/);
+});
+
 // 🔴 Falla con: algo de lo nuevo corre sin coordinadora → una máquina sin coordinadora ve otro texto o frena
 test('T-2191 SinCoordinadora_TodoIgual: sin coordinadora designada, con caídas, quietas y lista, el gancho sale igual que siempre: nada por ninguna salida', () => {
   const t = toy({ nowMs: Date.now(), designated: null });
