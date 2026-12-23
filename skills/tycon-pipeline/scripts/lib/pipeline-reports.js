@@ -157,17 +157,10 @@ function bloqueCanonicoReconocible(texto) {
 
 /** El `probe` real: le pregunta a git. 0 = ignorada · 1 = no · cualquier otra cosa = no sé. */
 function gitIgnoraProbe(repo) {
-  // 🔴 `execFileSync` NO está en el scope del módulo (cada función lo requiere local). Sin esta
-  // línea la sonda tiraría ReferenceError adentro del try, devolvería `null` en TODOS los casos, y el
-  // preflight diría "no pude preguntarle a git" sin agregar ni avisar nada — un control muerto.
-  const { execFileSync } = require('child_process');
+  const { runGit } = require('./path-resolver.js');
   return (rel) => {
-    try {
-      execFileSync('git', ['-C', repo, 'check-ignore', '-q', '--', rel], { windowsHide: true, stdio: 'ignore' });
-      return true;
-    } catch (e) {
-      return e && e.status === 1 ? false : null;
-    }
+    const { status } = runGit(repo, ['check-ignore', '-q', '--', rel]);
+    return status === 0 ? true : status === 1 ? false : null;
   };
 }
 

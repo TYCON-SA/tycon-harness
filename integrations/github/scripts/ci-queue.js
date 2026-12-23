@@ -8,8 +8,8 @@
 //
 // La cola: las corridas `queued` e `in_progress` de cada repo (`args.repos`, o los repos de GitHub de team-repos.json),
 // con quién las disparó y desde cuándo, y cuando GitHub lo dice, de qué rama (`branch`), de qué pedido (`changeRequest`)
-// y si es de la cola de merge (`mergeQueue`). Un repo que no se lee hace no_medido la cola entera: una cola a medias se lee
-// como «hay lugar».
+// y si es de la cola de merge (`mergeQueue`) o la CI del pedido (`changeRequestCi`). Un repo que no se lee hace
+// no_medido la cola entera: una cola a medias se lee como «hay lugar».
 
 const path = require('path');
 const { esRepoGithub } = require('./gh-api.js');
@@ -92,6 +92,9 @@ function leerCola(args, ctx) {
           ...(ref && !pr ? { branch: ref } : {}),
           ...(delPedido ? { changeRequest: delPedido } : {}),
           ...(w.event === 'merge_group' ? { mergeQueue: true } : {}),
+          // si es la CI del pedido: la del evento `pull_request`. Un análisis que GitHub lanza solo (`dynamic`, como
+          // «Code Quality: PR #N») o una corrida a mano nombran el pedido y no son su CI. Sin evento, no se dice
+          ...(typeof w.event === 'string' && w.event ? { changeRequestCi: w.event === 'pull_request' } : {}),
         });
       }
     }

@@ -96,8 +96,12 @@ async function enMarcha(t) {
   const j = juguete();
   const c = lanzar(j);
   const pid = (n) => leerPid(path.join(j.pids, n));
-  t.after(() => {
+  t.after(async () => {
     for (const n of ['hijo', 'suite', 'reparte']) { const x = pid(n); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ } }
+    // muerto el que reparte, el bash sigue: compara su foto y, al salir, borra su carpeta de la corrida (en $TMPDIR).
+    // Matarlo antes de que salga deja esa carpeta en la carpeta temporal de la suite, y el control de restos la da roja.
+    // 🔴 mutación: sacar esta espera (con el mktemp de Linux, que respeta $TMPDIR, T4 deja a veces «tmp.XXXXXXXXXX»)
+    await mientrasCorra(c, () => false);
     try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
     fs.rmSync(j.root, { recursive: true, force: true });
   });

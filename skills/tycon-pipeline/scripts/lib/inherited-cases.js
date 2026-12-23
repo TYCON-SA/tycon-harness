@@ -44,8 +44,7 @@ const TIEMPO_BASE_S = () => {
   return Number.isFinite(n) && n > 0 ? n : 900;
 };
 
-const git = (dir, ...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true });
-const fuera = (r) => String((r && r.stdout) || '').trim();
+const git = (dir, args, timeout) => require('./path-resolver.js').runGit(dir, args, { timeout });
 
 /**
  * La base: `{ ref, sha, fecha }`, la bifurcación de HEAD con la rama principal, o `{ motivo }`. No trae nada de la red:
@@ -53,22 +52,25 @@ const fuera = (r) => String((r && r.stdout) || '').trim();
  */
 function ramaPrincipal(repo) {
   let ref = null;
-  const cabeza = git(repo, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD');
-  if (cabeza.status === 0 && fuera(cabeza)) ref = fuera(cabeza).replace(/^refs\/remotes\//, '');
+  const cabeza = git(repo, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']);
+  if (cabeza.ok && cabeza.out) ref = cabeza.out.replace(/^refs\/remotes\//, '');
   for (const r of [ref, 'origin/main', 'origin/master']) {
     if (!r) continue;
-    if (git(repo, 'rev-parse', '--verify', '-q', `${r}^{commit}`).status === 0) { ref = r; break; }
+    if (git(repo, ['rev-parse', '--verify', '-q', `${r}^{commit}`]).ok) { ref = r; break; }
     ref = null;
   }
   if (!ref) return { motivo: 'el repo no tiene origin/HEAD, origin/main ni origin/master: no hay base contra la que medir' };
-  const base = git(repo, 'merge-base', 'HEAD', ref);
-  if (base.status !== 0 || !fuera(base)) return { motivo: `no encontré dónde se separa HEAD de ${ref}` };
-  const sha = fuera(base);
-  const head = fuera(git(repo, 'rev-parse', 'HEAD'));
-  if (head === sha && !fuera(git(repo, 'status', '--porcelain', '--untracked-files=normal'))) {
+  const base = git(repo, ['merge-base', 'HEAD', ref]);
+  if (!base.ok || !base.out) return { motivo: `no encontré dónde se separa HEAD de ${ref}` };
+  const sha = base.out;
+  const head = git(repo, ['rev-parse', 'HEAD']);
+  // los cambios sin commitear sólo hacen falta si HEAD es la base
+  const cambios = head.ok && head.out !== sha ? null : git(repo, ['status', '--porcelain', '--untracked-files=normal']);
+  if (!head.ok || (cambios && !cambios.ok)) return { motivo: `no pude mirar si el árbol tiene cambios (${head.err || cambios.err || 'git no contestó'})` };
+  if (cambios && !cambios.out) {
     return { motivo: `el árbol es la base (${ref}) y no tiene cambios: no hay cambio que juzgar` };
   }
-  return { ref, sha, fecha: fuera(git(repo, 'log', '-1', '--format=%cI', ref)) };
+  return { ref, sha, fecha: git(repo, ['log', '-1', '--format=%cI', ref]).out };
 }
 
 // ── leer las fallas de un reporte, sin tope ─────────────────────────────────────────────────────────────────────────
@@ -244,18 +246,19 @@ function carpetasDeModulos(repo) {
 function copiaDeLaBase(repo, sha) {
   const raiz = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-base-')), 'arbol');
   // la carpeta que se probó puede ser una subcarpeta del repo: la base corre en la misma subcarpeta de la copia
-  const top = fuera(git(repo, 'rev-parse', '--show-toplevel'));
-  const rel = top ? path.relative(R.rutaReal(top), R.rutaReal(repo)) : '';
+  const top = git(repo, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { motivo: `no pude mirar cuál es la raíz del repo (${top.err.split('\n')[0] || 'git no contestó'})` };
+  const rel = path.relative(R.rutaReal(top.out), R.rutaReal(repo));
   const dir = rel && !rel.startsWith('..') ? path.join(raiz, rel) : raiz;
-  const r = git(repo, 'worktree', 'add', '--detach', '-q', raiz, sha);
-  if (r.status !== 0) return { motivo: `no pude armar la copia de la base (${String(r.stderr || '').trim().split('\n')[0]})` };
+  const r = git(repo, ['worktree', 'add', '--detach', '-q', raiz, sha], TIEMPO_BASE_S() * 1000);
+  if (!r.ok) return { motivo: `no pude armar la copia de la base (${r.err.split('\n')[0] || 'git no contestó'})` };
   let borrada = false;
   const borrar = () => {
     if (borrada) return;
     borrada = true;
-    git(repo, 'worktree', 'remove', '--force', raiz);
+    git(repo, ['worktree', 'remove', '--force', raiz]);
     try { fs.rmSync(path.dirname(raiz), { recursive: true, force: true }); } catch (_) { /* lo que quede lo limpia el sistema */ }
-    git(repo, 'worktree', 'prune');
+    git(repo, ['worktree', 'prune']);
   };
   process.once('exit', borrar);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => { borrar(); process.exit(1); });
@@ -455,9 +458,11 @@ function correrEnLaBase({ dir, runner, fallas, generico, env }) {
 function dependenciasTocadas(repo, sha) {
   const modulos = carpetasDeModulos(repo);
   if (!modulos.length) return null;
-  const top = fuera(git(repo, 'rev-parse', '--show-toplevel'));
-  const cambiados = [...fuera(git(repo, 'diff', '--name-only', sha)).split('\n'),
-    ...fuera(git(repo, 'ls-files', '--others', '--exclude-standard', '--full-name')).split('\n')].filter(Boolean);
+  const [raiz, cambio, nuevos] = [['rev-parse', '--show-toplevel'], ['diff', '--name-only', sha],
+    ['ls-files', '--others', '--exclude-standard', '--full-name']].map((args) => git(repo, args));
+  const falla = [raiz, cambio, nuevos].find((r) => !r.ok);
+  if (falla) return `no pude mirar si el cambio toca las dependencias (${falla.err.split('\n')[0] || 'git no contestó'})`;
+  const cambiados = [...cambio.out.split('\n'), ...nuevos.out.split('\n')].filter(Boolean);
   const deps = cambiados.find((f) => DEPENDENCIAS_JS.has(path.posix.basename(f)));
   if (deps) return `el cambio toca las dependencias (${deps}): las de ahora no sirven para medir la base`;
   // los paquetes del repo enlazados en node_modules (un monorepo): apuntan al código de ahora, no al de la base
@@ -473,7 +478,7 @@ function dependenciasTocadas(repo, sha) {
         try {
           if (!fs.lstatSync(p).isSymbolicLink()) continue;
           const real = fs.realpathSync(p);
-          const rel = top ? path.relative(R.rutaReal(top), real) : '';
+          const rel = path.relative(R.rutaReal(raiz.out), real);
           if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.split(path.sep).includes('node_modules')) enlazados.push(rel.split(path.sep).join('/'));
         } catch (_) { /* un enlace roto no lleva a ningún paquete */ }
       }

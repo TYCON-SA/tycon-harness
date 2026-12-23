@@ -42,7 +42,7 @@ const { spawnSync } = require('child_process');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 const { OVERLAY, detectThin, isThinPrivate } = require('./thin-private.js');
-const { insideOf, slashPath } = require('./path-resolver.js');
+const { insideOf, runGit, slashPath } = require('./path-resolver.js');
 
 class NoPublic extends Error {}
 // La salida de `detect` cuando el repo NO es el privado adelgazado. No es 1: es lo que da node al caerse.
@@ -56,12 +56,12 @@ const SIN_GIT_DEL_LLAMADOR = (() => {
   return e;
 })();
 
-function git(cwd, args, env) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: env || SIN_GIT_DEL_LLAMADOR,
-    maxBuffer: 256 * 1024 * 1024 });
+// diez minutos: acá se clona y se baja el árbol entero de un repo, que con la máquina cargada pasa de los dos de siempre
+function git(cwd, args) {
+  const r = runGit(cwd, args, { env: SIN_GIT_DEL_LLAMADOR, timeout: 10 * 60 * 1000 });
   if (r.error) throw new Error(`git ${args[0]} no se pudo ejecutar en ${cwd} (${r.error.code || r.error.message})`);
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')} en ${cwd}: ${(r.stderr || '').trim().split('\n')[0] || `salió ${r.status}`}`);
-  return r.stdout;
+  if (!r.ok) throw new Error(`git ${args.join(' ')} en ${cwd}: ${r.err.split('\n')[0] || `salió ${r.status}`}`);
+  return r.raw;
 }
 const lista0 = (s) => s.split('\0').filter(Boolean);
 
@@ -130,8 +130,7 @@ function findPublic(repo, story) {
     // El origin/main de un clon que nadie pone al día está tan atrás como su main: se trae antes, con un tope y sin
     // pedir credenciales. Sin red, el que había (el renglón del portón dice su fecha).
     if (leer()) {
-      spawnSync('git', ['-C', base, 'fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { windowsHide: true, stdio: 'ignore',
-        timeout: 30000, env: { ...SIN_GIT_DEL_LLAMADOR, GIT_TERMINAL_PROMPT: '0' } });
+      runGit(base, ['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { timeout: 30000, env: { ...SIN_GIT_DEL_LLAMADOR, GIT_TERMINAL_PROMPT: '0' } });
     }
     servidor = leer();
   }
@@ -363,10 +362,7 @@ function desdeLaBifurcacion(repo, story, motivo, base) {
   try { main = tf.branchCommits(repo, base); } catch (_) { return null; }
   if (!main || !main.main) return null;
   // con una mezcla de main sin cerrar, la bifurcación de la mezcla: lo que trae ya está en la carpeta y no es de la rama
-  const mb = mergeBaseWithOpenMerge(main.main, (a) => {
-    const r = spawnSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8' });
-    return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: String(r.stderr || '') };
-  });
+  const mb = mergeBaseWithOpenMerge(main.main, (a) => runGit(repo, a, { maxBuffer: 1024 * 1024 }));
   const sha = mb.sha || '';
   if (!sha) return null;
   const b = { sha, rama: main.main };

@@ -35,18 +35,18 @@ const faltantes = (lista, guia) => {
 test('T9 UndecidedGuards_GuideCoversEveryBlockingHook @story-8.308 @ac-9 — la tabla cubre cada freno de consola, y uno nuevo da rojo', () => {
   const lista = JSON.parse(leer('scripts/setup/hooks-list.json'));
   const guia = leer('guides/safety-guard.md');
-  assert.strictEqual(frenosDeConsola(lista).length, 12, 'la lista de frenos de consola cambió: revisar la guía');
+  assert.strictEqual(frenosDeConsola(lista).length, 10, 'la lista de frenos de consola cambió: revisar la guía');
   assert.deepStrictEqual(faltantes(lista, guia), []);
   const conGancho = { hooks: [...lista.hooks, { event: 'PreToolUse', matcher: 'Bash|PowerShell', spec: '@tcg:freno-de-juguete.js', effect: 'blocks' }] };
   assert.deepStrictEqual(faltantes(conGancho, guia), ['freno-de-juguete.js']);
 });
 
-test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 @fix-T-672 — los doce frenos de consola tienen reloj propio y frenan al vencer', () => {
+test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 @fix-T-672 — los diez frenos de consola tienen reloj propio y frenan al vencer', () => {
   const filas = filasDeLaGuia(leer('guides/safety-guard.md'));
   const conReloj = filas.filter((f) => /^\d+ s\b/.test(f.reloj)).map((f) => f.guion).sort();
   assert.deepStrictEqual(conReloj, ['background-question-guard.js', 'engram-pre-commit.sh', 'on-bash-write-after.js', 'on-bash-write-gate.js', 'on-pre-commit.js',
-    'pr-auto-complete-guard.js', 'pr-one-per-repo-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh', 'session-cap-guard.js',
-    'session-collision-guard.js', 'test-scope-guard-pre.sh']);
+    'pr-auto-complete-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh', 'session-cap-guard.js',
+    'test-scope-guard-pre.sh']);
   for (const f of filas) {
     if (conReloj.includes(f.guion)) assert.match(f.siSeTraba, /frena/i, f.guion);
     else assert.match(f.siSeTraba, /600 s/, f.guion);
@@ -61,9 +61,9 @@ test('T9c UndecidedGuards_ProductionGuideSaysHowItCloses @story-8.308 @ac-9 — 
   assert.match(guia, /falta el lanzador[\s\S]{0,400}sudo[\s\S]{0,200}reinstal[\s\S]{0,300}managed-settings\.d/i);
 });
 
-// ── Los siete frenos que no tenían reloj propio se cortan solos y frenan (T-672) ──────────────────────────────────────
+// ── Los cinco frenos que no tenían reloj propio se cortan solos y frenan (T-672) ──────────────────────────────────────
 // Cinco frenos cumplían la regla con su reloj (lib/gate-clock.js en JavaScript, el reloj propio de safety-guard-pre.sh en
-// consola). Estos siete no: si se trababan, Claude Code los cortaba a los 600 s y el comando corría igual. Trabado, cada
+// consola). Estos cinco no: si se trababan, Claude Code los cortaba a los 600 s y el comando corría igual. Trabado, cada
 // uno tiene que cortarse solo antes de su tope (acá 2 s), salir 2, decirlo y anotarlo como «FRENÓ POR FALLA». Se traban
 // así: los de JavaScript, con un módulo cargado antes (`-r`) que cuelga la lectura de la entrada, el primer paso de
 // todos; los de consola, con un `jq` de mentira que se duerme. Todo en una casa (HOME) temporal.
@@ -74,9 +74,7 @@ const { spawnSync } = require('child_process');
 const CUT_MS = 20000;
 const CLOCK_S = '2';
 const BRAKES = [
-  { name: 'pr-one-per-repo-guard', file: 'scripts/hooks/pr-one-per-repo-guard.js', clock: 'TYCON_PR_ONE_PER_REPO_TIMEOUT_S', command: 'az repos pr create --title x' },
   { name: 'session-cap-guard', file: 'scripts/hooks/session-cap-guard.js', clock: 'TYCON_SESSION_CAP_TIMEOUT_S', command: 'claude --bg "hacé algo"' },
-  { name: 'session-collision-guard', file: 'scripts/hooks/session-collision-guard.js', clock: 'TYCON_SESSION_COLLISION_TIMEOUT_S', command: 'git commit -m "algo"' },
   { name: 'background-question-guard', file: 'scripts/hooks/background-question-guard.js', clock: 'TYCON_BACKGROUND_QUESTION_TIMEOUT_S', command: 'ls' },
   { name: 'on-bash-write-after', file: 'skills/tycon-pipeline/scripts/on-bash-write-after.js', clock: 'TYCON_BASH_WRITE_AFTER_TIMEOUT_S', command: 'echo x > archivo.txt', event: 'PostToolUse' },
   { name: 'test-scope-guard', file: 'scripts/hooks/test-scope-guard-pre.sh', clock: 'TYCON_TEST_SCOPE_TIMEOUT_S', command: 'npm test', shell: true },
