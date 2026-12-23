@@ -292,3 +292,33 @@ test('T10 GuionDeShellEnDisco_CarpetaDeArribaRara_SegundoNivelFrena — con un ~
     }
   } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
 });
+
+// T11 GuionDeShellEnDisco_EntornoComoSiempre_Frena
+// 🔴 Falla con: un comando que pasa una función o un guion de arranque por el entorno, o corre un guion desde un `env -C`
+// que no se lee, que pasa aunque no sólo lee: con un programa entre dos `env`, anidado, con varios `-S`, o con el valor de
+// una opción de un programa que lee; o un comando que sólo nombra esas palabras, que frena
+test('T11 GuionDeShellEnDisco_EntornoComoSiempre_Frena — la regla del entorno en todas sus formas', () => {
+  const c = corral();
+  try {
+    const freno = juzgador(c);
+    const ENTORNO = '⛔ tycon-pipeline — FUNCIÓN O GUION DE ARRANQUE POR EL ENTORNO';
+    const CARPETA = '⛔ tycon-pipeline — GUION EN UNA CARPETA QUE NO SE PUEDE LEER';
+    // stable-data: los comandos sólo se le pasan al freno como texto; ninguno corre
+    for (const prog of ['chrt 1', 'taskset -c 0', 'flock f', 'chroot /', 'xargs', 'ssh host', 'watch', 'A=1 xargs']) {
+      assert.strictEqual(freno(`env ${prog} env -C "$D" bash g.sh`), CARPETA, prog);
+    }
+    for (const cmd of ["env -S 'chrt 1 env -C \"$D\" bash g.sh'", 'env -S x -S x -S x -S x env -C "$D" bash g.sh',
+      String.raw`bash -c 'bash -c "bash -c \"env -C \\\"\$D\\\" bash g.sh\""'`]) {
+      assert.strictEqual(freno(cmd), CARPETA, cmd);
+    }
+    for (const cmd of ['echo $($($($($($($(env BASH_ENV=g.sh bash ok.sh)))))))', "ag --pager 'BASH_ENV=g.sh bash' foo",
+      "ack --pager='BASH_ENV=g.sh bash' foo", "rg --pre 'BASH_ENV=g.sh' foo", "sort --compress-program='BASH_ENV=g.sh' f",
+      "grep -r 'BASH_ENV=' . | sh", "grep -r 'BASH_ENV=' $D", "X=1 grep -r 'BASH_ENV=' .", "nice grep -r 'BASH_ENV=' ."]) {
+      assert.strictEqual(freno(cmd), ENTORNO, cmd);
+    }
+    // nombrar esas palabras sin asignarlas no frena
+    for (const cmd of ['grep -rn BASH_FUNC_ .', "rg 'BASH_ENV' lib", 'env | grep BASH_ENV']) {
+      assert.strictEqual(freno(cmd), '', cmd);
+    }
+  } finally { fs.rmSync(c.raiz, { recursive: true, force: true }); }
+});

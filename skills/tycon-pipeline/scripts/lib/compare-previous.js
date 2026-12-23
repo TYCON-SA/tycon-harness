@@ -1429,7 +1429,7 @@ if (require.main === module) {
         const r = require('./run-dir.js').rutasDeLaCorrida(m);
         const abs = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : null);
         const repo = abs(r.repoPath);
-        runDir = abs(r.runDir) || (m.storyId && repo ? require('../pipeline.js').resolveRunDir(repo, String(m.storyId), true, abs(r.storyPath) || undefined, { marker: m }) : null);
+        runDir = abs(r.runDir) || (m.storyId && repo ? require('./run-dir.js').resolveRunDir(repo, String(m.storyId), true, abs(r.storyPath) || undefined, { marker: m }) : null);
       } catch (_) { runDir = null; }
     }
     if (!runDir) {

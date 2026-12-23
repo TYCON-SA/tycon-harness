@@ -1391,7 +1391,7 @@ function cmdClear(rest = []) {
           if (!clave) process.stderr.write(`[marker] el volcado de tiempos va suelto a ${runsDir}: no pude calcular la clave de la carpeta de la story (${ki.error}).\n`);
           // la carpeta de la corrida que se limpia (su `runDir`, o la de su apertura): la misma regla que todos
           // (lib/run-dir.js); sin ninguna, la de la regla sin marcador
-          if (clave) target = require('../pipeline.js').resolveRunDir(marker.repoPath, String(marker.storyId), false, sp || undefined, { marker }) || null;
+          if (clave) target = require('./run-dir.js').resolveRunDir(marker.repoPath, String(marker.storyId), false, sp || undefined, { marker }) || null;
         } catch (e) {
           process.stderr.write(`[marker] no pude calcular la carpeta de la corrida para el volcado de tiempos (${e.message}): va suelto a ${runsDir}.\n`);
         }

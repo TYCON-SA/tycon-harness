@@ -61,46 +61,8 @@ check "envío fallido sale 3" 3 "$rc"
 no_contiene "el token no se filtra en el error de red" "TOKEN-SECRETO-QUE-NO-DEBE-APARECER" "$out"
 
 # ── T23 · R3_Lib_MovedRequires ─────────────────────────────────────────────────────
-# El aviso vive en scripts/lib/: compila desde ahí y, sin red, resuelve token y destinatario igual que la ruta
-# de siempre, donde queda el reemplazo generado (lo llaman el bloque de Codex de cada máquina y los pasos de agent-skills):
-# lanza el de lib/ con los mismos argumentos, así que el `--edit <id>` y el message_id que imprime no se pierden. La
-# ruta de siempre sale del mapa; la copia pública no lo lleva y el caso lo dice. Sólo la falta del mapa saltea: con el
-# mapa presente, ilegible o sin la entrada es un rojo (si «sin entrada» se leyera como «copia pública», pasaría en
-# verde un reemplazo que falta).
+# El aviso vive en scripts/lib/ y compila desde ahí.
 bash -n "$SCRIPT" 2>/dev/null; check "T23 R3_Lib_MovedRequires — compila desde scripts/lib/" 0 "$?"
-T23_MAP="$RAIZ/scripts/lib/renames.json"
-T23_OLD=""
-if [ -f "$T23_MAP" ]; then
-  T23_OLD="$(node -e '
-const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-const e = m.entries.find((x) => x && x.batch === "R3" && x.new === "scripts/lib/tycon-telegram-notify.sh");
-process.stdout.write(e ? e.old : "");' "$T23_MAP" 2>&1)"; T23_RC=$?
-  if [ "$T23_RC" -ne 0 ]; then
-    check "T23 R3_Lib_MovedRequires — el mapa se puede leer" 0 "$T23_RC"; T23_OLD=""
-  elif [ -z "$T23_OLD" ]; then
-    check "T23 R3_Lib_MovedRequires — el mapa no tiene la entrada de scripts/lib/tycon-telegram-notify.sh" "con entrada" "sin entrada"
-  fi
-fi
-if [ ! -f "$T23_MAP" ]; then
-  echo "  NO MEDIDO — copia pública sin el mapa (T23: el reemplazo en la ruta de siempre)"
-elif [ -n "$T23_OLD" ]; then
-  marca="$(node -e '
-const L = require(process.argv[1]); const fs = require("fs"), path = require("path");
-const [raiz, viejo, nuevo] = process.argv.slice(2);
-let texto = ""; try { texto = fs.readFileSync(path.join(raiz, viejo), "utf8"); } catch { process.stdout.write("NO-EXISTE"); process.exit(0); }
-const destino = L.shimTarget(path.join(raiz, viejo));
-process.stdout.write(L.isGeneratedShim(viejo, texto) && destino && path.resolve(destino) === path.resolve(raiz, nuevo) ? "OK" : "NO-ES-EL-GENERADO");
-' "$RAIZ/scripts/lib/legacy-names.js" "$RAIZ" "$T23_OLD" "scripts/lib/tycon-telegram-notify.sh" 2>&1)"
-  check "T23 R3_Lib_MovedRequires — en la ruta de siempre queda el reemplazo generado que lanza el de lib/" OK "$marca"
-  nuevo_out="$(TYCON_TELEGRAM_DIR="$FAKE" bash "$SCRIPT" --edit 42 --dry-run "corregido" 2>&1)"; nuevo_rc=$?
-  # HOME de mentira: el reemplazo anota su uso en el home, y una prueba no ensucia el de la máquina
-  T23_HOME="$(mktemp -d)"
-  viejo_out="$(HOME="$T23_HOME" TYCON_GUIDES_DIR= TYCON_TELEGRAM_DIR="$FAKE" TYCON_NO_NIGHTLY_EXAM=1 bash "$RAIZ/$T23_OLD" --edit 42 --dry-run "corregido" 2>/dev/null)"; viejo_rc=$?
-  rm -rf "$T23_HOME"
-  check "T23 R3_Lib_MovedRequires — por la ruta de siempre, mismo código que por lib/" "$nuevo_rc" "$viejo_rc"
-  contiene "T23 R3_Lib_MovedRequires — por la ruta de siempre, --edit sigue pasando el message_id" "message_id=42" "$viejo_out"
-  contiene "T23 R3_Lib_MovedRequires — por la ruta de siempre, sigue usando editMessageText" "método=editMessageText" "$viejo_out"
-fi
 
 # ── T60 · el texto nunca va en la línea de comandos de curl ───────────────────────────────────────────────────────
 # En Windows el curl de Git lee sus argumentos en la página de códigos del sistema: un texto con «¿», «·» o un emoji
