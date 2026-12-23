@@ -16,12 +16,11 @@ const { expandirRuta } = require('./command-vars.js');
 const { PIPELINE_LEE, PIPELINE_LISTA } = require('./marker-command.js');
 const { NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TOPE, GUION_TOPE_DURO, INTERPRETE_DE, PREFIJO, Q, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, RECORRIDO_NIVELES, expandirLlaves, familiaDe, importsLocales, isInsideReal, nativePath, noSeLeeElPrograma, palabraExpandida, palabras, rutaRealDelGuion, sinGrupo, splitSegments, tok, versionadoEnElArbolPropio, igualAMainDelArbolPropio } = require('./bash-gate-words.js');
-const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, rutaDesde, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta, programaEscrito, resolveTarget, rutaDesde, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { PLATAFORMA, comandoQuieto, cuentaComoArgumento, enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
-const { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta } = require('./bash-gate-env-functions.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -911,7 +910,7 @@ function soloLee(cmd, shell, cwd) {
   });
 }
 
-// una función o un guion de arranque que el comando le pasa al shell por el entorno (lib/bash-gate-env-functions.js):
+// una función o un guion de arranque que el comando le pasa al shell por el entorno (la regla de bash-gate-expansions.js):
 // frena lo que no sólo lee; también un guion corrido desde un `env -C` cuya carpeta no se lee
 function funcionExportada(cmd, event) {
   const cartel = cambiaElShell(cmd) ? cartelDeCambiaElShell : envSinCarpeta(cmd) ? cartelDeEnvSinCarpeta : null;
