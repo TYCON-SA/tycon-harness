@@ -6072,9 +6072,9 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.23 (tanda B, T8-T16, T19): la instalación release —una versión bajada de GitHub como archivos, sin git— sobre la máquina de juguete y el servidor de versiones de juguete (scripts/tests/fixtures/toy-release-server.js): install --version, update --check por la API (ref, ETag, proxy, red, 401/404/límite), la credencial siempre pegada y nunca escrita, el cambio con diario y su reparación (bootstrap.js y el respaldo en shell), la previous/ diferida, rollback, y nada fuera de ~/.tycon que nombre incoming/ ni previous/. Sin red real: todo en localhost.",
+      "__nota": "Parte 1 de 2 de tests/harness-release.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): TT, T8 a T13, SJ, CF y T17. story 8.23 (tanda B, T8-T16, T19): la instalación release —una versión bajada de GitHub como archivos, sin git— sobre la máquina de juguete y el servidor de versiones de juguete (scripts/tests/fixtures/toy-release-server.js): install --version, update --check por la API (ref, ETag, proxy, red, 401/404/límite), la credencial siempre pegada y nunca escrita, el cambio con diario y su reparación (bootstrap.js y el respaldo en shell), la previous/ diferida, rollback, y nada fuera de ~/.tycon que nombre incoming/ ni previous/. Sin red real: todo en localhost.",
       "raiz": "arnes",
-      "ruta": "tests/harness-release.test.sh",
+      "ruta": "tests/harness-release.p1.test.sh",
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/setup/**",
@@ -6084,9 +6084,34 @@
       ]
     },
     {
-      "__nota": "story 8.33 (T2-T8, T10-T14): la versión bajada con ENLACES —la forma de Windows: ~/.tycon/harness y ~/.tycon/previous enlaces a ~/.tycon/versions/<v>—, ejercitada en Mac con la variable sólo de pruebas TYCON_RELEASE_LINKS=1 y una envoltura de fs.renameSync que simula la carpeta tomada: el cambio sin renombrar versiones y sin hueco, la activa tomada que igual se aplica, nada escrito que nombre versions/ (con Codex enchufado), la reparación de link-swap.json en cada etapa, el respaldo viejo que no toca el diario nuevo, rollback de ida y vuelta, la salud roja, la conversión trabada con su aviso de una vez, la limpieza y el aviso de los 7 días, uninstall sin borrar a través de un enlace y doctor. Sobre la máquina de juguete y el servidor de versiones de juguete; sin red real.",
+      "__nota": "Parte 2 de 2 de tests/harness-release.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T18, T19, T14, AP, SK, T15, T15b, T16, T46, T47, HP, VC y PF. Los avisos sobre una versión bajada, `config set`, las skills de terceros, la carpeta global de hooks de git y el perfil elegido al instalar.",
       "raiz": "arnes",
-      "ruta": "tests/harness-release-links.test.sh",
+      "ruta": "tests/harness-release.p2.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/tests/lib/**",
+        "scripts/tests/fixtures/**"
+      ]
+    },
+    {
+      "__nota": "Parte 1 de 2 de tests/harness-release-links.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T0 a T8 y T10. story 8.33 (T2-T8, T10-T14): la versión bajada con ENLACES —la forma de Windows: ~/.tycon/harness y ~/.tycon/previous enlaces a ~/.tycon/versions/<v>—, ejercitada en Mac con la variable sólo de pruebas TYCON_RELEASE_LINKS=1 y una envoltura de fs.renameSync que simula la carpeta tomada: el cambio sin renombrar versiones y sin hueco, la activa tomada que igual se aplica, nada escrito que nombre versions/ (con Codex enchufado), la reparación de link-swap.json en cada etapa, el respaldo viejo que no toca el diario nuevo, rollback de ida y vuelta, la salud roja, la conversión trabada con su aviso de una vez, la limpieza y el aviso de los 7 días, uninstall sin borrar a través de un enlace y doctor. Sobre la máquina de juguete y el servidor de versiones de juguete; sin red real.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-release-links.p1.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/tests/lib/**",
+        "scripts/tests/fixtures/**",
+        "build/**"
+      ]
+    },
+    {
+      "__nota": "Parte 2 de 2 de tests/harness-release-links.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T11 a T15. La limpieza de versions/ y el aviso de los 7 días, install en una casa vacía, uninstall sin borrar a través de un enlace, doctor, y que en Mac y Linux no aparece nada de la forma con enlaces.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-release-links.p2.test.sh",
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/setup/**",
@@ -6751,8 +6776,15 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 2 de tests/harness-health.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T25, REG-H3, REG-H18 y REG-S1. La salud después de aplicar una versión: con un hook que niega todo, uno que no compila o una suite roja, vuelve sola a la anterior; la sana la deja anotada; y la salud pendiente la corre el arranque siguiente.",
       "raiz": "arnes",
-      "ruta": "tests/harness-health.test.sh",
+      "ruta": "tests/harness-health.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tests/harness-health.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): REG-S2, REG-H19, UNIT, T38, T99, T38-PROFILE y EPIPE. `health.check` directo, la salud en las tres formas de máquina y en el perfil minimal, y un corte de la entrada que no se toma por un hook roto.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-health.p2.test.sh",
       "requiere": []
     },
     {
@@ -7104,27 +7136,39 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK, ARGS, POP y PARTIAL. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
+      "__nota": "Parte 1 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH y LINK. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos) y se deshace dejando la máquina de juguete byte a byte como al principio.",
       "raiz": "arnes",
       "ruta": "tests/harness-repoint.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
+      "__nota": "Parte 2 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): REAL y NFF. Con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
       "raiz": "arnes",
       "ruta": "tests/harness-repoint.p2.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
+      "__nota": "Parte 3 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
       "raiz": "arnes",
       "ruta": "tests/harness-repoint.p3.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
+      "__nota": "Parte 4 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
       "raiz": "arnes",
       "ruta": "tests/harness-repoint.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T33, ARGS, POP y PARTIAL. El clon viejo de las skills no se mueve cuando no puede pasar, y se nombra la causa.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p5.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 6 de 6 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y «no pude mirar» lo publicado sale 2 sin mover ninguna fuente.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p6.test.sh",
       "requiere": []
     },
     {

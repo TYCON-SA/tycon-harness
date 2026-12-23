@@ -83,9 +83,9 @@
 #   GUARD · la suite corta si la HOME no es la del laboratorio (nada corre sobre la ~/.claude de verdad).
 # Uso: bash scripts/tests/harness-repoint.test.sh [--only T32|T33|T34|T35|LINK|CRASH|ADOPT|REAL|SAME|VIEW|BACK|STATE|NFF|ARGS|REDETECT|IDENTITY|HIDDEN|POP|PARTIAL|CONTAINS|GUARD]
 set -uo pipefail
-# va en 4 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-repoint.p<k>.test.sh; a mano corre todo
+# va en 6 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-repoint.p<k>.test.sh; a mano corre todo
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
-suite_parts 4
+suite_parts 6
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"   # negar de verdad la escritura, también en Windows
@@ -419,7 +419,7 @@ if suite_part 1 && corre CRASH; then
 fi
 
 # ═══ T33 · Repoint_CannotMove_NothingTouched_NoticeNamesCause ════════════════════════════════════════════════════════
-if suite_part 1 && corre T33; then
+if suite_part 5 && corre T33; then
   maquina "$BASE/t33" || mal "T33 no pude armar la máquina del equipo después del corte"
   harness_lab_publish tree "versión nueva: si algo se moviera, se vería" skills/tycon-pipeline/V2.md "v2"
   FRASE='la llave pide el repo unificado y este clon sigue en el viejo'
@@ -511,7 +511,7 @@ if suite_part 1 && corre T33; then
 fi
 
 # ═══ T35 · Guard_TipWithoutSkills_NeverApplied ═══════════════════════════════════════════════════════════════════════
-if suite_part 2 && corre T35; then
+if suite_part 6 && corre T35; then
   GUARDA='la versión nueva no trae las skills: no se aplica'
   # (1) la máquina re-apuntada
   maquina "$BASE/t35a" || mal "T35 no pude armar la máquina del equipo"
@@ -599,7 +599,7 @@ fi
 # con la llave prendida el arranque encontraba un clon «con una vista reducida propia», no lo podía re-apuntar y —por la
 # regla «ninguna fuente se mueve»— la máquina dejaba de actualizarse. El clon guarda su propia constancia (dentro de su
 # .git): el mecanismo la reconoce, no dice nada, y la vuelta sigue sabiendo a dónde volver.
-if suite_part 2 && corre ADOPT; then
+if suite_part 6 && corre ADOPT; then
   maquina "$BASE/adopt" || mal "ADOPT no pude armar la máquina del equipo después del corte"
   foto "$BASE/adopt/antes"
   con_llave harness startup >/dev/null 2>&1
@@ -1029,7 +1029,7 @@ fi
 # ═══ ARGS · una URL del estado que empieza con «-» no llega a git como opción ═════════════════════════════════════════
 # Situación: `git ls-remote <url>` sin el separador `--` lee una URL que empieza con «-» como una
 # opción; `--upload-pack=<comando>` corre ese comando. La URL sale del estado y de la constancia del clon.
-if suite_part 1 && corre ARGS; then
+if suite_part 5 && corre ARGS; then
   maquina "$BASE/args" || mal "ARGS no pude armar la máquina del equipo después del corte"
   URL_BUENA="$(fuente harness url)"; MARCA="$BASE/args/corrio-un-comando"
   estado_set "d.sources.find((s)=>s.name==='harness').url='--upload-pack=touch $MARCA'"
@@ -1209,7 +1209,7 @@ fi
 # Situación: en los caminos de error de `advance` (el merge falla) y de `revert` (el reset falla) se reaplica
 # lo local del stash propio: si los dos intentos fallan, lo del dev queda en el stash y no puede quedar sin aviso.
 # No se pierde nada, pero hay que decirlo, con el comando para verlo.
-if suite_part 1 && corre POP; then
+if suite_part 5 && corre POP; then
   # (1) advance: la actualización de todos los días, con un cambio del dev sin commitear en el clon de skills
   maquina "$BASE/pop" || mal "POP no pude armar la máquina del equipo después del corte"
   ARCH="$(sk ls-files | grep -v '^\.' | head -1)"
@@ -1255,7 +1255,7 @@ fi
 # En `restorePartial`: para limpiar un merge que murió a medias se listan las
 # rutas que cambian entre el commit de antes y el de destino; si git no puede listarlas, no se lee como «el merge ni
 # empezó» ni la mudanza se da por deshecha: queda en curso, se dice, y el arranque siguiente la termina.
-if suite_part 1 && corre PARTIAL; then
+if suite_part 5 && corre PARTIAL; then
   maquina "$BASE/partial" || mal "PARTIAL no pude armar la máquina del equipo después del corte"
   # el destino de la ida: la unión más un archivo NUEVO en la vista (skills/lab-partial/NEW.md), armado en un clon aparte
   # (no toca los remotos) y traído al clon de skills. Una ida que se cortó en el merge: HEAD sigue en el commit de antes
@@ -1330,7 +1330,7 @@ fi
 # ═══ CONTAINS · «no pude comparar» no es «todavía no lo contiene» ════════════════════════════════════════════════════
 # Situación: `update` a mano con el freno «no avanza en línea recta» mira si lo publicado del repo unificado ya
 # contiene el commit del clon de skills. Si git no puede compararlos, no lo informa como «todavía no lo contiene».
-if suite_part 2 && corre CONTAINS; then
+if suite_part 6 && corre CONTAINS; then
   maquina "$BASE/contains" || mal "CONTAINS no pude armar la máquina del equipo después del corte"
   harness_lab_publish skills "un PR tardío en el repo viejo, después de la unión"
   harness update >/dev/null 2>&1

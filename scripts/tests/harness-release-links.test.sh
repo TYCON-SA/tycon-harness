@@ -47,6 +47,9 @@
 # @story-8.33
 # Uso: bash scripts/tests/harness-release-links.test.sh [--only T2|T3|…]
 set -uo pipefail
+# va en 2 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-release-links.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 export TYCON_UPDATE_APPLY=auto
@@ -58,8 +61,8 @@ export TYCON_RELEASE_LINKS=1
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN="" ;; esac
 # en Windows, `C:/…`: una ruta que node lee también adentro de NODE_OPTIONS, de un JSON o de una lista
 BASE="$(native_path "$(mktemp -d)")"
@@ -140,6 +143,7 @@ con_registro() { : > "$RENAMES"; NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_RE
 # ¿algún rename tuvo como ORIGEN una carpeta de versions/? (lo que la forma nueva no hace nunca)
 renombro_versiones() { grep -q "^$(TYCON_DIR)/versions/" "$RENAMES" 2>/dev/null; }
 
+if suite_part 1; then
 # ───────────────────────────────────────────── T0 ─────────────────────────────────────────────
 # la pieza de scripts/tests/lib/make-link.sh, antes de armar nada con ella: una copia en lugar de un enlace deja verdes
 # las pruebas que miran adentro y rojas las que preguntan si es un enlace
@@ -518,6 +522,8 @@ PY
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
+fi
+if suite_part 2; then
 # ───────────────────────────────────────────── T11 ────────────────────────────────────────────
 if corre T11; then
   echo "T11 · Cleanup_FreeGone_HeldKept_NamedKept — la limpieza de versions/ y el aviso de los 7 días"
@@ -662,6 +668,9 @@ if corre T15; then
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
+
+fi
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-release-links: todo en verde"; exit 0; fi
 echo "❌ harness-release-links: $FALLOS fallo(s)"

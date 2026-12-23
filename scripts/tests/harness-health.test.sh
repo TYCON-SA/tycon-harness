@@ -38,6 +38,9 @@
 # Uso: bash scripts/tests/harness-health.test.sh [--only T25|T25-DENY|T25-SYNTAX|T25-HARNESS|T25-SUITE|T25-SANA|T25-INTERRUPTED|UNIT|T38|T38-PROFILE|T99|EPIPE]
 #   (T38 es la salud en las tres formas de máquina; T38-PROFILE, la salud en minimal, con eventos sin hooks)
 set -uo pipefail
+# va en 2 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-health.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # las rutas que van DENTRO de un texto (el código de un hook, una variable que lee node) van en la forma de node: en
@@ -52,8 +55,8 @@ export TYCON_STARTUP_DETACH=0
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || [ "${1%%-*}" = "$ONLY" ]; }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # en Windows, `C:/…`: la forma en que git guarda y contesta el origin que el laboratorio compara (T38 repointed), como
 # en harness-repoint.test.sh
 BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")")"
@@ -190,6 +193,7 @@ caso_roto() { # caso_roto <id> <deny|syntax|harness|suite> <reasons aceptadas, s
   [ "$RC" != 0 ] && [ "$(head_de "$LAB_TREE")" = "$V1_T" ] && [ "$(head_de "$LAB_SKILLS")" = "$V1_S" ] && ok "$id …sigue rota: sale $RC y restaura otra vez" || mal "$id update --yes: rc $RC HEAD $(head_de "$LAB_TREE"): $SALIDA"
 }
 
+if suite_part 1; then
 corre T25-DENY    && caso_roto t25-deny    deny    health
 corre T25-SYNTAX  && caso_roto t25-syntax  syntax  health
 corre T25-HARNESS && caso_roto t25-harness harness health
@@ -309,6 +313,8 @@ if corre REG-S1; then
   [ "$(estado "(d.get('failed') or {}).get('reason')")" = health ] && [ "$(head_de "$LAB_TREE")" = "$V1_T" ] && ok "REG-S1 la salud retomada ve el «FALLÓ» guardado y vuelve a v1" || mal "REG-S1 salud retomada ciega: failed=$(estado "d.get('failed')") HEAD $(head_de "$LAB_TREE") (v1 $V1_T)"
 fi
 
+fi
+if suite_part 2; then
 # S2 (fallos silenciosos) · `install` también deja la constancia de salud pendiente: si la sesión muere en
 # el medio, el arranque siguiente la corre (sin esto, la instalación queda «sana» sin haberse comprobado)
 if corre REG-S2; then
@@ -764,6 +770,9 @@ JS
   [ "$(b "'EOF' in d['notStarted'] and 'EOF' in d['cut']")" = True ] && ok "banco en Windows (EOF): el que no arrancó y el que cortó una señal salen en rojo" || mal "banco, EOF sin código o con señal: $(cat "$U/bench.json" "$U/bench.err" 2>/dev/null | head -c 300)"
   [ "$(e "' '.join(d['eofElsewhere'])")" = "error error" ] && ok "EPIPE: un EOF en Mac o Linux sigue siendo error" || mal "EPIPE: EOF fuera de Windows: $(e "d['eofElsewhere']")"
 fi
+
+fi
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-health: todo verde"; exit 0; fi
 echo "❌ harness-health: $FALLOS fallo(s)"; exit 1

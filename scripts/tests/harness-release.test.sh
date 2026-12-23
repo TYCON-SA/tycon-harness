@@ -35,6 +35,9 @@
 #
 # Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|TT]
 set -uo pipefail
+# va en 2 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-release.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # los enlaces que arma la prueba, como los arma el arnés: en Windows el `ln -s` del bash de Git copia la carpeta
@@ -57,8 +60,8 @@ no_medido() {
   exit 77
 }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # qué hay en un lugar que debería ser un enlace, para que el rojo diga la causa: enlace (a dónde y su ruta real), carpeta o nada
 lugar_del_enlace() { if [ -L "$1" ]; then printf "enlace a %s, real %s" "$(readlink "$1" 2>&1)" "$(cd "$1" 2>&1 && pwd -P)"; elif [ -d "$1" ]; then printf "carpeta, no enlace"; elif [ -e "$1" ]; then printf "archivo"; else printf "no está"; fi; }
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
@@ -86,6 +89,7 @@ instala() {
   INSTALL_OUT="$(harness install --version "${1:-latest}" --yes 2>&1)"; INSTALL_RC=$?
 }
 
+if suite_part 1; then
 # ───────────────────────────────────────────── TT ─────────────────────────────────────────────
 # 🔴 T-2143: la restitución de una skill de terceros baja su comprimido a una carpeta temporal; si algo fallaba entre que
 # la creaba y la borraba (acá, la caché de terceros que no es una carpeta), la carpeta quedaba tirada en el temporal del
@@ -701,6 +705,8 @@ if corre T17; then
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
+fi
+if suite_part 2; then
 # ───────────────────────────────────────────── T18 ────────────────────────────────────────────
 if corre T18; then
   echo "T18 · los avisos sobre una instalación release: ninguno corre git sobre ~/.tycon; leen el clon declarado o callan; ninguno rojo"
@@ -1008,12 +1014,14 @@ if corre T46; then
   T="$(TYCON_DIR)"
   cfg() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$T/config.json" 2>/dev/null || echo "(sin config.json)"; }
   # el valor por argumento (lo que el mensaje final de la mudanza y la guía ya sugerían)
-  out="$(harness_release config set paths.maintained "$LAB_TREE" 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "config set paths.maintained <ruta> por argumento guarda" || mal "por argumento: rc $rc: $out · $(cat "$T/config.json" 2>/dev/null)"
+  # en Windows, `C:/…`: por una tubería nadie le traduce a node una ruta del bash, y es la forma en que la guarda
+  MANT="$(native_path "$LAB_TREE")"
+  out="$(harness_release config set paths.maintained "$MANT" 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$MANT" ] && ok "config set paths.maintained <ruta> por argumento guarda" || mal "por argumento: rc $rc: $out · $(cat "$T/config.json" 2>/dev/null)"
   harness_release config unset paths.maintained >/dev/null 2>&1
   # una tubería con el escritor vivo (gh auth token | …): se espera a los datos
-  out="$( (sleep 0.5; printf '%s' "$LAB_TREE") | harness_release config set paths.maintained 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$LAB_TREE" ] && ok "una tubería con el escritor vivo guarda igual (sin EAGAIN)" || mal "tubería viva: rc $rc: $out"
+  out="$( (sleep 0.5; printf '%s' "$MANT") | harness_release config set paths.maintained 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(cfg "d['paths']['maintained']")" = "$MANT" ] && ok "una tubería con el escritor vivo guarda igual (sin EAGAIN)" || mal "tubería viva: rc $rc: $out"
   case "$out" in *EAGAIN*) mal "la tubería viva dio EAGAIN: $out" ;; *) ok "…sin «EAGAIN» en la salida" ;; esac
   # el secreto NUNCA por argumento: 2 con el motivo, y nada escrito
   out="$(harness_release config set github.token un-valor-que-no-va 2>&1)"; rc=$?
@@ -1108,7 +1116,8 @@ if corre T47; then
   out="$(node "$TP" --repo "$REPO" --manifest "$M" --check 2>&1)"
   case "$out" in *"lab-third"*"no da el árbol declarado"*) ok "con un contenido que no da el árbol declarado, lo nombra" ;; *) mal "no nombra el contenido distinto: «${out}»" ;; esac
   # un enlace adentro del destino: no se lee a través de él (escribiría/leería afuera) y se dice
-  rm -rf "$T/harness/skills/lab-third"; mkdir -p "$T/harness/skills/lab-third"; ln -s /etc/hosts "$T/harness/skills/lab-third/SKILL.md"
+  rm -rf "$T/harness/skills/lab-third"; mkdir -p "$T/harness/skills/lab-third"; printf '# afuera\n' > "$BASE/lab47/outside.md"
+  make_link "$BASE/lab47/outside.md" "$T/harness/skills/lab-third/SKILL.md" || mal "no pude armar el enlace adentro del destino"
   out="$(node "$TP" --repo "$REPO" --manifest "$M" --check 2>&1)"
   case "$out" in *"lab-third"*"enlace"*) ok "con un enlace adentro del destino, lo nombra como tal" ;; *) mal "no nombra el enlace: «${out}»" ;; esac
   rm -rf "$T/harness/skills/lab-third"
@@ -1137,6 +1146,8 @@ if corre HP; then
   harness_lab_release_fresh_home
   HPCFG="${LAB}/hp-gitconfig"; : > "${HPCFG}"
   hpv() { GIT_CONFIG_GLOBAL="${HPCFG}" git config --global --get core.hooksPath; }
+  # en Windows, `C:/…`: la forma en que el arnés la recibe y git la contesta
+  HPDIR="$(native_path "${TYCON_GIT_HOOKS_DIR}")"
   hpn() { estado "d.get('notice') or ''"; }
   hpforget() { python3 -c 'import json,sys; f=sys.argv[1]; d=json.load(open(f)); d.pop("git_hooks_path", None); json.dump(d, open(f, "w"), indent=2)' "$(ESTADO)"; }
   out="$(GIT_CONFIG_GLOBAL="${HPCFG}" harness install --version latest --yes 2>&1)"; rc=$?
@@ -1148,9 +1159,9 @@ if corre HP; then
     && ok "con ask, el arranque no la pone y el aviso la pide" || mal "ask: core.hooksPath=«$(hpv)» aviso=«$(hpn)»"
   # auto (la del perfil del equipo): la pone el arranque, la anota y lo dice una vez
   GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release startup --force >/dev/null 2>&1
-  [ "$(hpv)" = "${TYCON_GIT_HOOKS_DIR}" ] && case "$(hpn)" in *"el arnés puso la carpeta global de hooks de git"*) true ;; *) false ;; esac \
-    && [ "$(estado "(d.get('git_hooks_path') or {}).get('value')")" = "${TYCON_GIT_HOOKS_DIR}" ] \
-    && ok "con auto, el arranque la pone, la anota y lo dice en el aviso" || mal "auto: core.hooksPath=«$(hpv)» aviso=«$(hpn)»"
+  [ "$(hpv)" = "${HPDIR}" ] && case "$(hpn)" in *"el arnés puso la carpeta global de hooks de git"*) true ;; *) false ;; esac \
+    && [ "$(estado "(d.get('git_hooks_path') or {}).get('value')")" = "${HPDIR}" ] \
+    && ok "con auto, el arranque la pone, la anota y lo dice en el aviso" || mal "auto: core.hooksPath=«$(hpv)» anotada=«$(estado "(d.get('git_hooks_path') or {}).get('value')")» aviso=«$(hpn)»"
   GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release startup --force >/dev/null 2>&1
   case "$(hpn)" in *"carpeta global de hooks"*) mal "el arranque siguiente lo repite: «$(hpn)»" ;; *) ok "…y el arranque siguiente ya no lo dice" ;; esac
   # la persona la sacó: el arranque no la vuelve a poner
@@ -1160,7 +1171,7 @@ if corre HP; then
   # update que aplica (acá con auto: sin terminal, --yes exige auto) la pone en una máquina que el arnés nunca la puso
   hpforget
   out="$(GIT_CONFIG_GLOBAL="${HPCFG}" TYCON_UPDATE_APPLY=auto harness_release update --yes 2>&1)"; rc=$?
-  [ "$(hpv)" = "${TYCON_GIT_HOOKS_DIR}" ] && case "${out}" in *"git usa ahora la carpeta global de hooks del arnés"*) true ;; *) false ;; esac \
+  [ "$(hpv)" = "${HPDIR}" ] && case "${out}" in *"git usa ahora la carpeta global de hooks del arnés"*) true ;; *) false ;; esac \
     && ok "update --yes la pone y lo dice" || mal "update --yes (rc ${rc}, core.hooksPath=«$(hpv)»): ${out}"
   kill "${LAB_RELEASE_PROCESS}" 2>/dev/null
 fi
@@ -1351,5 +1362,8 @@ PY
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
+
+fi
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "harness-release: todo verde"; else echo "❌ harness-release: $FALLOS fallo(s)"; exit 1; fi
