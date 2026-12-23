@@ -1208,7 +1208,7 @@ test('T40 Eventos_LlegaEnDosSegundos_SinProcesoNoFrena: el aviso llega; sin proc
   const steppedAt = fs.statSync(active).mtimeMs;
   const nextStep = 'Va por el paso «Armar el plan».';
   assert.ok(await until(() => says(page, nextStep) && says(site, nextStep), 3000), `${stepped.stderr}${JSON.stringify(site.fotos[site.fotos.length - 1].data.agents)}`);
-  // lo que tarda acá un aviso que se ve en la primera foto: es el costo de esta máquina, con la carga de este momento
+  // lo que tarda un aviso que se ve en la primera foto
   const directMs = says(site, nextStep).at - steppedAt;
   assert.ok(directMs < 2000, `el cambio de paso, en menos de 2 s (tardó ${directMs} ms)`);
 
@@ -1233,10 +1233,12 @@ test('T40 Eventos_LlegaEnDosSegundos_SinProcesoNoFrena: el aviso llega; sin proc
   // como los otros dos cambios: se cuenta desde que hay algo que mostrar, no desde antes de la espera de 700 ms
   const stateAt = fs.statSync(stateFile).mtimeMs;
   assert.ok(await until(() => says(page, waits) && says(site, waits), 10000), 'la espera llegó');
-  // Este cambio se ve recién en la segunda foto, que el proceso arma más de un segundo después del aviso. Los 2 s son para
-  // lo que espera el proceso: se descuenta lo que esta máquina tarda en un aviso directo, que con carga pasa del segundo.
+  // Este cambio se ve recién en la segunda foto, que el proceso arma más de un segundo después del aviso: con carga, lo que
+  // queda de los 2 s no alcanza. Se descuenta lo que esta máquina tarda en un aviso directo, sin los 250 ms que el proceso
+  // espera a propósito (DEBOUNCE_MS), y hasta 1 s: un programa más lento no se esconde en el descuento.
   const waitMs = says(site, waits).at - stateAt;
-  assert.ok(waitMs - directMs < 2000, `en menos de 2 s más que un aviso directo (tardó ${waitMs} ms; el directo, ${directMs} ms)`);
+  const machineMs = Math.min(1000, Math.max(0, directMs - 250));
+  assert.ok(waitMs - machineMs < 2000, `en menos de 2 s, sin el costo de la máquina (tardó ${waitMs} ms; descuento, ${machineMs} ms)`);
   // quien espera sigue diciendo por qué paso va; lo que espera va aparte, y la tarjeta del sitio lo dice igual que la local
   const asking = (holder) => says(holder, waits).data.agents.find((a) => a.nombre === 'Alfa');
   assert.strictEqual(asking(site).estado, 'firma');
