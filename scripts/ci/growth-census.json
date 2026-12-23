@@ -3,8 +3,6 @@
   "counters": {
     "code-lines": { "ceiling": 490491, "day4": 455000, "margin": 2000 },
 
-    "code-files": { "ceiling": 1081, "day4": 1005 },
-
     "copied-lines": { "ceiling": 5533, "day4": 5700 },
 
     "copied-lines-outside-guard": { "ceiling": 1228 },

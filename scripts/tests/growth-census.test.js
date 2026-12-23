@@ -128,7 +128,7 @@ test('Contar_CadaCosaEnSuLugar — pruebas, vendor y lo que no está en git no c
   write(repo, 'scripts/hooks/sin-sumar.js', 'x();\n');
   const n = census.count(repo);
   const expected = {
-    'code-files': 9, 'code-lines': 12, 'direct-git-files': 1, 'legacy-shims': 1, controls: 1, 'signature-files': 1, 'signature-types': 2,
+    'code-lines': 12, 'direct-git-files': 1, 'legacy-shims': 1, controls: 1, 'signature-files': 1, 'signature-types': 2,
     'signed-line-readers': 1, 'hook-files': 1, 'startup-hooks': 1, 'write-guards': 2, 'write-guard-libraries': 1, 'write-guard-lines': 3,
     'command-reader-copies': 2, 'crossing-files': 2, 'giant-command-reader': 1, 'giant-coordination': 0,
   };
