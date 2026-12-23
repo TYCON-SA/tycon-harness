@@ -150,6 +150,7 @@
 /scripts/hooks/session-collision-guard.js @TYCON-SA/harness-owners
 /scripts/hooks/startup-notices.js @TYCON-SA/harness-owners
 /scripts/hooks/stuck-pr-notice.js @TYCON-SA/harness-owners
+/scripts/hooks/temp-sweep.js @TYCON-SA/harness-owners
 /scripts/hooks/test-scope-guard-pre.sh @TYCON-SA/harness-owners
 /scripts/hooks/unpushed-work-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/wait-notice.js @TYCON-SA/harness-owners
