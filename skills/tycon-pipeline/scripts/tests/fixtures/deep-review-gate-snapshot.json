@@ -20,7 +20,7 @@
         "umbral_lineas": 300,
         "shared_surface_declared": false,
         "shared_surface_note": "este repo NO declaró `deep_review_always_paths` en .tycon/advisors.yaml, así que el skip se decidió SÓLO por tamaño de diff: si el cambio toca código que corre en nombre de todos los plugins/clientes, este gate no lo puede saber. Declararlo es de una vez por repo.",
-        "question": "Sin preguntar aparte: marker.js review-ask --kind code y, solo, marker.js review-answer --kind code --choice skip. Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (--choice review)",
+        "question": "No le preguntes nada antes, ni en texto ni con un cuadro tuyo: corré marker.js review-ask --kind code y después, solo, marker.js review-answer --kind code --choice skip, aunque no haya ventana: el freno lo niega y da el cuadro. «Sí» saltea el pase; «No» lo corre (--choice review)",
         "reason": "risk-class LOW → chica (1 archivos de código, hasta 6): ask (deep_review.small_routine_day) (2 líneas agregadas < 300): se le pregunta a la persona"
       }
     },
@@ -55,7 +55,7 @@
         "umbral_lineas": 300,
         "shared_surface_declared": false,
         "shared_surface_note": "este repo NO declaró `deep_review_always_paths` en .tycon/advisors.yaml, así que el skip se decidió SÓLO por tamaño de diff: si el cambio toca código que corre en nombre de todos los plugins/clientes, este gate no lo puede saber. Declararlo es de una vez por repo.",
-        "question": "Sin preguntar aparte: marker.js review-ask --kind code y, solo, marker.js review-answer --kind code --choice skip. Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (--choice review)",
+        "question": "No le preguntes nada antes, ni en texto ni con un cuadro tuyo: corré marker.js review-ask --kind code y después, solo, marker.js review-answer --kind code --choice skip, aunque no haya ventana: el freno lo niega y da el cuadro. «Sí» saltea el pase; «No» lo corre (--choice review)",
         "reason": "deep_review: off no hace falta: el pase no corre por el criterio de siempre · risk-class LOW → chica (1 archivos de código, hasta 6): ask (deep_review.small_routine_day) (2 líneas agregadas < 300): se le pregunta a la persona"
       }
     },

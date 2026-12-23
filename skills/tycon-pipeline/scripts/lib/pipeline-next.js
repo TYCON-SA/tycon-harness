@@ -124,7 +124,7 @@ function accionDelPase(marker, story, { sidNow, nextStep } = {}) {
     if (gate.decision === 'ask' || gate.decision === 'wait') {
       return { pending_action: { kind: 'preguntar-revision-del-codigo',
         message: gate.decision === 'ask'
-          ? 'el portón pide preguntarle a la persona si revisar el código, sin preguntar aparte: marker.js review-ask --kind code y, solo, marker.js review-answer --kind code --choice skip. Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (--choice review)'
+          ? 'el portón pide preguntarle a la persona si revisar el código. No le preguntes nada antes, ni en texto ni con un cuadro tuyo: corré marker.js review-ask --kind code y después, solo, marker.js review-answer --kind code --choice skip, aunque no haya ventana: el freno lo niega y da el cuadro. «Sí» saltea el pase; «No» lo corre (--choice review)'
           : 'el portón pide esperar a la persona para decidir la revisión del código: no se lanza ni se saltea hasta su respuesta (marker.js review-answer)' } };
     }
     return {};

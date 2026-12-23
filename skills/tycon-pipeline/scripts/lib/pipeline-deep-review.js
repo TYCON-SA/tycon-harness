@@ -348,7 +348,7 @@ function criterioDeLaMatriz(args, { model, extras }) {
   // preguntar o esperar no es «no medible» (`run: null`, que corta con 2): el pase no corre todavía y la salida es 0
   if (contestoSkip) return { run: false, risk, model: null, ...comun, ...superficie, decision: 'skip', reason: `${porque} → contestaron «skip» (review-answer)` };
   if (m.decision === 'ask') {
-    return { run: false, risk, model: null, ...comun, ...superficie, question: 'Sin preguntar aparte: marker.js review-ask --kind code y, solo, marker.js review-answer --kind code --choice skip. Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (--choice review)',
+    return { run: false, risk, model: null, ...comun, ...superficie, question: 'No le preguntes nada antes, ni en texto ni con un cuadro tuyo: corré marker.js review-ask --kind code y después, solo, marker.js review-answer --kind code --choice skip, aunque no haya ventana: el freno lo niega y da el cuadro. «Sí» saltea el pase; «No» lo corre (--choice review)',
       reason: `${porque} (${lineas}): se le pregunta a la persona` };
   }
   if (m.decision === 'wait') return { run: false, risk, model: null, ...comun, ...superficie, reason: `${porque} (${lineas}): espera a la persona` };
