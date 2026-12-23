@@ -488,7 +488,8 @@ test('NamedSuites_OnlyListedPaths_OutsideTextNeverEchoedRaw', () => {
 // 🔴 Falla con: un pedido que toca sólo una suite de los frenos: `touched-suites` la saltea porque va en `windows-pr`, y si
 // `windows-scope` no la mira no corre en ningún lado
 test('WindowsScope_TouchedBrakeSuite_RunsWindowsPr', () => {
-  const line = require(path.join(__dirname, '..', 'ci', 'check-public-workflow.js')).SHAPE.find((l) => typeof l === 'string' && l.includes('grep -E') && l.includes('corre=si'));
+  const ci = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  const line = ci.split('\n').find((l) => l.includes('grep -E') && l.includes('corre=si'));
   const paths = new RegExp(/grep -E '([^']+)'/.exec(line)[1]);
   const brakes = W.brakeSuites().filter((r) => r.startsWith('tests/'));
   assert.ok(brakes.length > 20, `se leyeron las suites de los frenos (${brakes.length})`);

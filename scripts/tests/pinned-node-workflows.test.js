@@ -14,8 +14,8 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
 //   · en Azure, `UseNode@1` sólo vive en la plantilla pipelines/operations/templates/pinned-node.yml, y todo modelo que
 //     corre node la incluye (directo o por fetch-harness.yml);
 //   · la plantilla, corrida con bash: lee la versión de la lista, sale roja sin ella y comprueba el node del camino.
-// `ci.yml` no se mira acá: lo cuida la regla `node-matrix` de scripts/ci/check-public-workflow.js (T-1886), que además
-// sabe del piso del instalador (Node 22).
+// En `ci.yml` (T-1886) hay una excepción, el trabajo `installer-floor`: prueba el instalador con Node 22, el más viejo que
+// acepta.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -27,6 +27,8 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const LIST = path.join(ROOT, 'scripts', 'production', 'node-official.json');
 const TEMPLATE = 'pipelines/operations/templates/pinned-node.yml';
 const CI_WORKFLOW = '.github/workflows/ci.yml';
+/** El piso del instalador, en su trabajo de ci.yml: el único Node escrito a mano. */
+const FLOOR = /^( {2}installer-floor:\n(?: {4}.*\n)*?) {6}- uses: actions\/setup-node@\S+ # \S+\n {8}with:\n {10}node-version: 22\n/m;
 const PINNED_VALUE = '${{ steps.node-fijo.outputs.version }}';
 
 /** Los .yml bajo `rel`, con su ruta desde la raíz y barras normales. */
@@ -110,6 +112,10 @@ function looseInAzure(text, rel) {
  * corre node tiene que instalarlo; uno de acá que ya no corre node (o no existe) también es rojo: la lista no se pudre.
  */
 const IMAGE_NODE_ALLOWED = {
+  '.github/workflows/ci.yml:windows-pr': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre los escenarios con él; el Node de la máquina sólo corre el guion',
+  '.github/workflows/ci.yml:windows-touched-pr': 'por diseño: el mismo guion que `windows-pr`',
+  '.github/workflows/ci.yml:coverage-xml': 'sólo pasa la cobertura ya medida a XML (lcov-to-xml.js, que pide el piso del arnés): no corre pruebas',
+  '.github/workflows/ci.yml:public-ci': 'corre dos guiones de la base que leen respuestas de la plataforma (la herencia y la calidad): no corre pruebas',
   '.github/workflows/version-tag.yml:windows-short': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre los escenarios con él; el Node de la máquina sólo corre el guion',
   '.github/workflows/windows-nightly.yml:scenarios': 'por diseño: scripts/ci/windows-pr.js baja el node.exe de node-official.json, verifica su huella y corre las suites con él; el Node de la máquina sólo corre el guion, como un dev (los trabajos de Windows de ci.yml, igual)',
   '.github/workflows/windows-nightly.yml:named': 'por diseño: el mismo guion que `scenarios`, que baja el node.exe fijo, verifica su huella y corre las suites con él',
@@ -136,7 +142,7 @@ function githubJobs(text) {
 const RUNS_NODE = /(^|[\s;|&(`"'=$])node(\s|$)/m;
 
 const githubFiles = () => [
-  ...yamlUnder('.github/workflows').filter((f) => f !== CI_WORKFLOW).map((f) => ({ rel: f, prefix: '' })),
+  ...yamlUnder('.github/workflows').map((f) => ({ rel: f, prefix: '' })),
   ...yamlUnder('pipelines/operations/github').map((f) => ({ rel: f, prefix: 'harness/' })),
 ];
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -144,7 +150,13 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 test('T1 GithubWorkflows_InstallThePinnedNode: cada setup-node del público instala el Node fijo, leído de la lista', () => {
   let installs = 0;
   for (const { rel, prefix } of githubFiles()) {
-    const text = read(rel);
+    let text = read(rel);
+    if (rel === CI_WORKFLOW) {
+      assert.match(text, FLOOR, 'installer-floor prueba con Node 22, el piso del instalador');
+      text = text.replace(FLOOR, '$1');
+      const major = JSON.parse(read('scripts/production/node-official.json')).version.replace(/^v(\d+)\..*$/, '$1');
+      assert.match(text, new RegExp(`^ {8}node: \\[${major}\\]$`, 'm'), 'el nombre de los trabajos dice el mayor del Node fijo');
+    }
     const loose = looseInGithub(text, prefix);
     assert.deepStrictEqual(loose, [], `${rel} instala un Node suelto:\n${loose.map((l) => `  línea ${l.line}: ${l.why}`).join('\n')}`);
     installs += (text.match(/^\s*(-\s*)?uses:\s*actions\/setup-node@/gm) || []).length;

@@ -521,29 +521,48 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   const text = fs.readFileSync(path.join(dir, 'version-tag.yml'), 'utf8');
   assert.deepStrictEqual(WF.check(text, { tagger: true }), [], 'el workflow que etiqueta cumple su forma');
   const broken = (from, to) => WF.check(text.replace(from, to), { tagger: true }).map((b) => b.rule);
-  assert.ok(broken('  contents: read\n', '  contents: write\n').includes('shape'), 'escritura para todo el workflow: rojo');
-  assert.ok(broken('cancel-in-progress: false', 'cancel-in-progress: true').includes('shape'), 'cortar una ejecución en fila: rojo');
+  assert.ok(broken('  contents: read\n', '  contents: write\n').includes('permissions'), 'escritura para todo el workflow: rojo');
+  assert.ok(broken('cancel-in-progress: false', 'cancel-in-progress: true').includes('tag-gate'), 'cortar una ejecución en fila: rojo');
   assert.ok(broken('  workflow_dispatch:\n', '  pull_request_target:\n  workflow_dispatch:\n').includes('pull-request-target'));
   // la versión sale sólo con la noche en verde, o con la prueba corta y la aprobación: sin eso, rojo
-  for (const [from, to] of [
+  for (const [from, to, rule = 'tag-gate'] of [
     ["(needs.plan.outputs.next == 'tag' || ", "(github.event.workflow_run.conclusion == 'success' || "],
     ["needs.plan.outputs.next == 'approval'", "needs.plan.outputs.next == 'tag'"],
-    [' --approved "${APPROVED}"', ' --approved true'], ['      actions: read\n', '      actions: write\n'],
+    [' --approved "${APPROVED}"', ' --approved true'], ['      actions: read\n', '      actions: write\n', 'permissions'],
     [" || needs.urgent-approval.result == 'success'", " || github.event_name == 'workflow_dispatch'"],
-    ['    needs: [plan, windows-short]\n', '    needs: [plan]\n'], ['    environment: urgent-version\n', ''], ['--mode block', '--mode warn'],
-    ['    branches: [main]\n', ''], ['--run "${RUN_ID}"', '--run "${GITHUB_RUN_ID}"'],
+    ['    needs: [plan, windows-short]\n', '    needs: [plan]\n'], ['    environment: urgent-version\n', ''],
+    ['    branches: [main]\n', '', 'triggers'], ['--run "${RUN_ID}"', '--run "${GITHUB_RUN_ID}"'],
+    // una noche parcial numeraría: la respuesta escrita a mano, el verde de la ejecución en vez de «plan», u otro commit
+    ['next: ${{ steps.plan.outputs.next }}', 'next: tag'],
+    [" && github.event.workflow_run.conclusion == 'success'\n", '\n'],
+    ['      TAG_SHA: ${{ github.event.workflow_run.head_sha }}\n', '      TAG_SHA: ${{ github.sha }}\n'],
+    ["APPROVED: ${{ needs.urgent-approval.result == 'success' }}", 'APPROVED: true'],
+    // el único trabajo que escribe no corre otra cosa, y ningún otro escribe ni lleva variables propias
+    ['      - name: La etiqueta con el número de esta versión\n', '      - run: git push origin HEAD:main\n      - name: La etiqueta con el número de esta versión\n'],
+    ['          MAINTAINER_LOGINS: ', '          NODE_OPTIONS: --require ./x.js\n          MAINTAINER_LOGINS: '],
+    ['  windows-short:\n', '  windows-short:\n    permissions:\n      contents: write\n', 'permissions'],
+    ['  windows-short:\n', '  windows-short:\n    env:\n      SHELLOPTS: noexec\n', 'plain-form'],
+    ['  windows-short:\n', '  windows-short:\n    continue-on-error: true\n', 'plain-form'],
+    ['  windows-short:\n', '  public-ci:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hola\n  windows-short:\n', 'aggregate-job'],
   ]) {
     assert.ok(text.includes(from), from);
-    assert.ok(broken(from, to).includes('shape'), `${from.trim()} → ${to.trim() || 'nada'}: rojo`);
+    assert.ok(broken(from, to).includes(rule), `${from.trim()} → ${to.trim() || 'nada'}: rojo en ${rule}`);
   }
+  // adentro del trabajo que etiqueta, tampoco en el paso que lee el Node ni en el checkout
+  const tagAt = text.indexOf('\n  tag:\n');
+  for (const [from, to] of [['        run: |\n', '        run: |\n          git push origin HEAD:main\n'], ['          fetch-depth: 0\n', '          fetch-depth: 0\n          ref: otra\n']]) {
+    const changed = text.slice(0, tagAt) + text.slice(tagAt).replace(from, to);
+    assert.deepStrictEqual(WF.check(changed, { tagger: true }).map((b) => b.rule), ['tag-gate'], `en el trabajo que etiqueta, ${to.trim()}: rojo`);
+  }
+  assert.match(text, /windows-pr\.js --scenario "\$env:SCENARIO" --work "\$env:WORK" --mode block\n {10}exit \$LASTEXITCODE\n/, 'una falla nueva de la prueba corta frena');
   // los escenarios de la prueba corta existen, y la noche que se espera se llama así
   const short = /scenario: \[([^\]]*)\]/.exec(text)[1].split(', ');
   for (const sc of short) assert.ok(require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js')).SCENARIOS.includes(sc), sc);
   assert.match(fs.readFileSync(path.join(dir, 'windows-nightly.yml'), 'utf8'), /^name: windows-nightly$/m);
   assert.match(text, /^    workflows: \[windows-nightly\]$/m);
-  // el sha sale del workflow: Dependabot lo cambia ahí y una persona en la forma del control; la prueba no se queda atrás
+  // una acción por su tag, que alguien puede mover, es rojo
   const checkout = /actions\/checkout@[0-9a-f]{40}/.exec(text)[0];
-  assert.ok(broken(checkout, `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'con escritura, otro sha de la acción: rojo');
+  assert.ok(broken(checkout, 'actions/checkout@v7').includes('uses-by-sha'), 'una acción por tag: rojo');
   assert.ok(broken('run: node scripts/ci/version-tag.js tag', 'env:\n          T: ${{ secrets.X }}\n        run: node scripts/ci/version-tag.js tag').includes('secrets'));
   // la versión de la semana va DESPUÉS de etiquetar, y lleva el token de la corrida, como el que mira la noche (crear una release es
   // una llamada a la API): en el paso que etiqueta, o con otro nombre, es rojo

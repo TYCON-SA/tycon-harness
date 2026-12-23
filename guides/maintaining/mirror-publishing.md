@@ -720,43 +720,37 @@ por un sintético, como los demás). Lo que tiene que cumplir lo verifica **por 
 
 | Regla | Qué exige |
 |---|---|
+| `plain-form` | Una clave o un elemento por renglón, listas en un renglón y bloques `\|`; lo demás es rojo aunque sea YAML válido. Sin `defaults:`, `container:`, `services:`, `BASH_ENV` ni `GITHUB_ENV`, y `env:` sólo dentro de un paso. Una expresión `${{ }}` cierra en su renglón, y en un `run:` no va en un comentario. |
 | `triggers` | Corre en `pull_request`, en `merge_group` (la cola de merge, que prueba cada pedido combinado con los que entraron antes) y en `push` a `main`, y en nada más. |
 | `pull-request-target` | Ese disparador no aparece en ninguna parte: corre el código del pull request con los permisos del repo. |
-| `secrets` | No lee ningún secreto, tampoco el token por otro camino (con punto, por índice o volcando el contexto entero). |
+| `secrets` | No lee ningún secreto, tampoco el token por otro camino (con punto, por índice o volcando el contexto entero), salvo en los pasos que lo necesitan y no corren código del pedido. |
 | `uses-by-sha` | Cada `uses:` va fijado por el sha completo de su commit, con el tag como comentario. |
-| `permissions` | Un solo bloque `permissions`, arriba de todo, con `contents: read`. |
-| `fetch-depth` | El checkout trae la historia completa (`fetch-depth: 0`): la necesita `--range`. |
-| `node-matrix` | La matriz (`strategy: matrix:`) es Node 24 y es la que se instala; aparte, el job `installer-floor` instala Node 22 (el piso del instalador), una vez y sólo ahí. |
-| `range` | En un pull request y en la cola de merge, `public-ci.sh` corre con `--range origin/<base>...HEAD`. |
-| `clean-machine` | Toda llamada a `public-ci.sh` lleva `--clean-machine`. |
-| `aggregate-job` | El job `public-ci` corre siempre (`if: always()`), depende de todos los demás y falla si alguno no dio `success`. |
-| `parts` | La matriz parte la corrida en `checks` y `suites-1-of-<n>` … `suites-<n>-of-<n>`, todas, en orden y una vez, y la parte llega al guion desde la matriz: una que falta deja suites sin correr y el veredicto igual verde. |
-| `after-queue` | Cada job se saltea en el push a `main` que hace la cola de merge al entrar un pedido (quien empuja es `github-merge-queue[bot]`), y sólo en ése: la cola ya probó exactamente ese commit. Cualquier otro push a `main` corre entero, como el merge directo de un administrador que salteó la cola (la salida de urgencia); en un pedido y en la cola no cambia nada. El job `public-ci` suma la condición detrás de `always()`. |
-| `shape` | Las líneas de código del archivo son EXACTAMENTE las que el control lleva adentro (`SHAPE`), en ese orden. |
+| `permissions` | Los permisos de una tabla, arriba y por trabajo. Un trabajo que escribe no trae el repo ni corre comandos y usa sólo acciones de GitHub, y el checkout no deja la credencial guardada. |
+| `aggregate-job` | El job `public-ci` —la calidad del pedido y el veredicto— va copiado en el control, corre siempre y espera por lo menos a `checks`, `installer-floor`, `windows-scope` y `windows-pr`. |
+| `base-controls` | El paso de `checks` que corre los controles de la base va copiado, y la matriz trae esa parte. |
+| `fast-path` | El paso que decide si se hereda el verde de la punta anterior va copiado, y su salida se lee sólo donde corresponde. |
 
 🔴 **El job `public-ci` es el chequeo con nombre estable** que las reglas de la rama exigen: renombrarlo
 deja los merges esperando un chequeo que no llega. Corre siempre porque un job que depende de otro que falló se saltea,
 y un chequeo salteado cuenta como aprobado.
 
-🔴 **`shape` es la red, y es a propósito.** Las doce primeras reglas dicen por qué algo está mal; pero una regla que busca
-«lo prohibido» por texto siempre deja pasar otra forma de escribirlo —la opción dentro de un comentario de shell, la
-llamada con otra ruta, un `|| true` que se traga el rojo, un `exclude` en la matriz, un `if:` en un paso, un job en estilo
-flujo (`{ … }`), el token por índice, un escape `\x65`, un retorno de carro suelto que para YAML es un salto de línea—.
-Medido: una revisión adversarial encontró trece clases así. En vez de una regla más por cada forma, el control lleva
-adentro la forma exacta del `ci.yml` que hay: sacadas las líneas vacías y las que son sólo comentario, las líneas del
-archivo tienen que ser las de `SHAPE`, literales (con su sangría y sin un comentario al final) y en ese orden. Sólo en las
-dos líneas `uses:` el sha completo y el tag (`# vX.Y.Z`) pueden ser otros. Un `\r` que no va seguido de `\n`, un tabulador
-o un carácter de control son rojo antes de mirar nada más; los finales de línea de Windows se aceptan. El rojo dice la
-primera línea que no coincide: su número, lo que hay y lo que se esperaba.
+🔴 **Lo que juzga va copiado, y es a propósito.** Una regla que busca «lo prohibido» por texto deja pasar otra forma de
+escribirlo: la opción dentro de un comentario de shell, un `|| true` que se traga el rojo, un `if:` en un paso, un job en
+estilo flujo (`{ … }`), un escape `\x65`, un retorno de carro suelto. Por eso el control hace dos cosas. Lee un
+subconjunto chico de YAML, donde esas formas son rojo (`plain-form`). Y lleva copiado, renglón por renglón, lo que juzga un
+pedido; no cuentan los renglones vacíos ni los de sólo comentario, y en un `uses:` el sha y el tag pueden ser otros. El rojo
+dice el primer renglón que no coincide.
 
-**Cambiar el `ci.yml` es cambiar dos archivos en el mismo commit**: el `ci.yml` y `SHAPE` en
-`scripts/ci/check-public-workflow.js`. No se arregla relajando la regla. Las dos reglas que buscan algo prohibido
-(`pull-request-target`, `secrets`) miran además los comentarios. Al subir la versión de una acción no hace falta tocar
-`SHAPE`: el sha se lee del tag (`git ls-remote https://github.com/actions/checkout 'refs/tags/v*'`) y el tag queda al lado.
+**Cambiar lo que juzga es cambiar dos archivos en el mismo commit**: el `ci.yml` y la copia de
+`scripts/ci/check-public-workflow.js`. Lo demás —las partes, los escenarios, el tope de otro trabajo, uno que avisa— se cambia
+sólo en el `ci.yml`. El límite: un lector por texto no entiende la consola, y quien esconde algo a propósito en un `run:`
+libre puede lograrlo; eso lo ve quien firma el cambio del flujo. Las dos reglas que buscan algo prohibido
+(`pull-request-target`, `secrets`) miran además los comentarios. Al subir la versión de una acción no hace falta tocar el
+control: el sha se lee del tag (`git ls-remote https://github.com/actions/checkout 'refs/tags/v*'`) y el tag queda al lado.
 
 Red: `scripts/tests/public-ci.test.sh` (portable; corre también adentro de la copia) —el guion sobre un repo de mentira
-con un guion mínimo por paso, y el `ci.yml` real más copias alteradas: una por regla y una por cada una de esas
-clases—. La suite corre entera con `GIT_DIR` y compañía apuntando a un repo de afuera, que al final tiene que estar
+con un guion mínimo por paso, y el `ci.yml` real más copias alteradas: por lo menos una por regla y una por cada
+forma prohibida—. La suite corre entera con `GIT_DIR` y compañía apuntando a un repo de afuera, que al final tiene que estar
 idéntico. El guion real sobre el repo entero lo corre hoy la CI pública misma, en cada pedido. Hasta el 2026-10-13 lo corría
 también `export-real.test.sh`, en la copia y en el interno, y comparaba los dos veredictos.
 

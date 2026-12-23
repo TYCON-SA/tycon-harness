@@ -9,11 +9,8 @@
 # prenden aparte, en la configuración del repo, y abren sus pedidos sueltos (por ejemplo, los del paquete de npm).
 #
 # Lo que el pedido de Dependabot NO trae y le hace falta para entrar (se completa a mano, sobre su rama):
-#   · la constancia del dueño: los seis workflows piden su firma en cada cambio (scripts/ci/controls-from-base.json);
-#   · si cambia `checkout` o `setup-node`: el sha y el tag nuevos en `TAGGER_SHAPE` y `PUBLISHER_SHAPE` de
-#     scripts/ci/check-public-workflow.js. Esas formas fijan a propósito el sha exacto del workflow que etiqueta y del que
-#     publica en npm: lo que corre con permiso de escritura no cambia sin que quede dicho dos veces, y la persona que firma
-#     ve las dos. Las pruebas leen el sha del workflow y no hace falta tocarlas.
+#   · la constancia del dueño: los seis workflows piden su firma en cada cambio (scripts/ci/controls-from-base.json).
+#     El control de los flujos exige un sha completo con su tag al lado, y no cuál: no hace falta tocarlo.
 #
 # Dependabot sólo mira `.github/workflows/`. Las plantillas de workflows que el arnés instala en otros repos
 # (pipelines/operations/github/ y scripts/setup/harness/team-stories/github/) llevan los mismos sha y quedan atrás:

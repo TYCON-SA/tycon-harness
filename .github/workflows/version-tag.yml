@@ -6,8 +6,8 @@
 # entró. Por eso es el ÚNICO workflow con permiso de escritura del contenido, y el permiso es sólo del job que etiqueta.
 #
 # Lo que este archivo tiene que cumplir lo verifica scripts/ci/check-public-workflow.js --tagger (lo corre
-# scripts/tests/version-by-merge.test.js), con su forma EXACTA línea por línea: cambiar este archivo es cambiar los dos
-# en el mismo commit.
+# scripts/tests/version-by-merge.test.js). Lleva copiado lo que decide que hay versión, quién la aprueba y qué corre el
+# trabajo que etiqueta: un cambio ahí es cambiar los dos en el mismo commit.
 #   · corre cuando termina windows-nightly sobre main, y numera sólo si corrió ENTERA y en verde: `plan` le pide a la plataforma los
 #     trabajos de esa corrida y los compara con los del windows-nightly.yml de ese commit. Una corrida parcial no numera nada. El
 #     commit es el que probó esa noche (`head_sha`), no la punta, que ya puede ser otra;

@@ -722,43 +722,38 @@ through a synthetic, like the others). What it has to comply with is checked **b
 
 | Rule | What it demands |
 |---|---|
+| `plain-form` | One key or one item per line, lists on one line and `\|` blocks; anything else is red even if it is valid YAML. No `defaults:`, `container:`, `services:`, `BASH_ENV` or `GITHUB_ENV`, and `env:` only inside a step. A `${{ }}` expression closes on its line, and inside a `run:` it does not go in a comment. |
 | `triggers` | It runs on `pull_request`, on `merge_group` (the merge queue, which tests each pull request combined with the ones that got in before) and on `push` to `main`, and on nothing else. |
 | `pull-request-target` | That trigger appears nowhere: it runs the pull request's code with the repo's permissions. |
-| `secrets` | It reads no secret, nor the token by another path (with a dot, by index or dumping the whole context). |
+| `secrets` | It reads no secret, nor the token by another path (with a dot, by index or dumping the whole context), except in the steps that need it and run no code from the pull request. |
 | `uses-by-sha` | Each `uses:` is pinned by the full sha of its commit, with the tag as a comment. |
-| `permissions` | A single `permissions` block, at the very top, with `contents: read`. |
-| `fetch-depth` | The checkout brings the whole history (`fetch-depth: 0`): `--range` needs it. |
-| `node-matrix` | The matrix (`strategy: matrix:`) is Node 24 and it is the one installed; separately, the `installer-floor` job installs Node 22 (the installer's floor), once and only there. |
-| `range` | In a pull request and in the merge queue, `public-ci.sh` runs with `--range origin/<base>...HEAD`. |
-| `clean-machine` | Every call to `public-ci.sh` carries `--clean-machine`. |
-| `aggregate-job` | The `public-ci` job always runs (`if: always()`), depends on all the others and fails if any did not give `success`. |
-| `parts` | The matrix splits the run into `checks` and `suites-1-of-<n>` … `suites-<n>-of-<n>`, all of them, in order and once, and the part reaches the script from the matrix: one missing leaves suites unrun and the verdict green all the same. |
-| `after-queue` | Each job is skipped on the push to `main` the merge queue makes when a pull request gets in (the pusher is `github-merge-queue[bot]`), and only on that one: the queue already tested exactly that commit. Any other push to `main` runs whole, like an administrator's direct merge that skipped the queue (the emergency exit); in a pull request and in the queue nothing changes. The `public-ci` job adds the condition after `always()`. |
-| `shape` | The file's code lines are EXACTLY the ones the control carries inside (`SHAPE`), in that order. |
+| `permissions` | The permissions of a table, at the top and per job. A job that writes does not check out the repo or run commands and uses only GitHub's actions, and the checkout does not leave the credential stored. |
+| `aggregate-job` | The `public-ci` job —the pull request's quality and the verdict— is copied in the control, always runs and waits at least for `checks`, `installer-floor`, `windows-scope` and `windows-pr`. |
+| `base-controls` | The `checks` step that runs the base's controls is copied, and the matrix carries that part. |
+| `fast-path` | The step that decides whether the previous tip's green is inherited is copied, and its output is read only where it belongs. |
 
 🔴 **The `public-ci` job is the check with a stable name** the branch rules demand: renaming it
 leaves the merges waiting for a check that does not arrive. It always runs because a job that depends on another that failed is skipped,
 and a skipped check counts as approved.
 
-🔴 **`shape` is the net, and it is on purpose.** The first twelve rules say why something is wrong; but a rule that looks for
-«the forbidden» by text always lets another way of writing it through —the option inside a shell comment, the
-call with another path, an `|| true` that swallows the red, an `exclude` in the matrix, an `if:` on a step, a job in flow
-style (`{ … }`), the token by index, an `\x65` escape, a loose carriage return that for YAML is a line break—.
-Measured: an adversarial review found thirteen classes like that. Instead of one more rule for each form, the control carries
-inside the exact shape of the `ci.yml` there is: with the empty lines and the comment-only ones removed, the
-file's lines have to be those of `SHAPE`, literal (with their indentation and without a comment at the end) and in that order. Only in the
-two `uses:` lines can the full sha and the tag (`# vX.Y.Z`) be different. A `\r` not followed by `\n`, a tab
-or a control character are red before looking at anything else; Windows line endings are accepted. The red says the
-first line that does not match: its number, what there is and what was expected.
+🔴 **What judges is copied, and it is on purpose.** A rule that looks for «the forbidden» by text lets another way of writing
+it through: the option inside a shell comment, an `|| true` that swallows the red, an `if:` on a step, a job in flow style
+(`{ … }`), an `\x65` escape, a loose carriage return. So the control does two things. It reads a small subset of YAML,
+where those forms are red (`plain-form`). And it carries a line-by-line copy of what judges a pull request; empty and
+comment-only lines do not count, and in a `uses:` the sha and the tag can be different. The red says the first line that
+does not match.
 
-**Changing the `ci.yml` is changing two files in the same commit**: the `ci.yml` and `SHAPE` in
-`scripts/ci/check-public-workflow.js`. It is not fixed by relaxing the rule. The two rules that look for something forbidden
-(`pull-request-target`, `secrets`) also look at the comments. When bumping an action's version there is no need to touch
-`SHAPE`: the sha is read from the tag (`git ls-remote https://github.com/actions/checkout 'refs/tags/v*'`) and the tag stays next to it.
+**Changing what judges is changing two files in the same commit**: the `ci.yml` and the copy in
+`scripts/ci/check-public-workflow.js`. The rest —the parts, the scenarios, another job's limit, one that only warns— is changed
+only in the `ci.yml`. The limit: a text reader does not understand the shell, and whoever hides something on purpose in a
+free `run:` can manage it; the person who signs the workflow's change sees that. The two rules that look for something
+forbidden (`pull-request-target`, `secrets`) also look at the comments. When bumping an action's version there is no need
+to touch the control: the sha is read from the tag (`git ls-remote https://github.com/actions/checkout 'refs/tags/v*'`) and
+the tag stays next to it.
 
 Net: `scripts/tests/public-ci.test.sh` (portable; it also runs inside the copy) —the script over a fake repo
-with a minimal script per step, and the real `ci.yml` plus altered copies: one per rule and one for each of those
-classes—. The suite runs whole with `GIT_DIR` and company pointing to an outside repo, which at the end has to be
+with a minimal script per step, and the real `ci.yml` plus altered copies: at least one per rule and one for each
+forbidden form—. The suite runs whole with `GIT_DIR` and company pointing to an outside repo, which at the end has to be
 identical. Today the public CI itself runs the real script over the whole repo, in each pull request. Until 2026-10-13
 `export-real.test.sh` also ran it, in the copy and in the internal one, and compared the two verdicts.
 

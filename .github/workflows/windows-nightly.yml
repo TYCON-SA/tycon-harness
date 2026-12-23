@@ -17,8 +17,8 @@
 # Sólo lee el repo: no sube nada, no usa secretos y el checkout no deja la credencial guardada. Corre a la hora fija y
 # a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
 #
-# Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--windows-nightly`): cambiar este archivo es cambiar
-# `NIGHTLY_SHAPE` en el mismo commit. Las pruebas: scripts/tests/windows-nightly-workflow.test.js.
+# Lo controla scripts/ci/check-public-workflow.js (`--windows-nightly`): cuándo corre, los permisos y el checkout. Qué partes
+# corren y con qué modo lo miran las pruebas: scripts/tests/windows-nightly-workflow.test.js.
 name: windows-nightly
 # una corrida de suites sueltas lo dice en su nombre: no es una noche, y ninguna versión puede salir de ella
 run-name: ${{ inputs.suites && 'windows-nightly · PARCIAL, no cuenta como noche' || 'windows-nightly' }}

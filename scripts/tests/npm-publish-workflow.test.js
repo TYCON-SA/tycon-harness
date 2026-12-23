@@ -51,10 +51,10 @@ test('T13 NpmPublishWorkflow_TriggerAndPaths', () => {
   assert.match(t, /^ {2}workflow_dispatch:$/m);
   assert.match(t, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m, 'a mano, sólo en main');
   assert.ok(!/pull_request/.test(t), 'nunca en un pedido');
-  assert.ok(broken('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n').includes('publisher-trigger'), 'en un pedido: rojo');
+  assert.ok(broken('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n').includes('triggers'), 'en un pedido: rojo');
   assert.ok(broken('  push:\n', '  pull_request_target:\n  push:\n').includes('pull-request-target'));
-  assert.ok(broken("      - 'scripts/setup/npm/**'\n", "      - '**'\n").includes('publisher-trigger'), 'cualquier cambio: rojo');
-  assert.ok(broken("    if: github.ref == 'refs/heads/main'\n", '').includes('publisher-trigger'), 'sin el if de main: rojo');
+  assert.ok(broken("      - 'scripts/setup/npm/**'\n", "      - '**'\n").includes('triggers'), 'cualquier cambio: rojo');
+  assert.ok(broken("    if: github.ref == 'refs/heads/main'\n", '').includes('publisher-enabled'), 'sin el if de main: rojo');
   // los únicos workflows del repo público son cinco
   assert.deepStrictEqual([...WF.WORKFLOWS].sort(), ['ci.yml', 'code-scanning.yml', 'npm-publish.yml', 'site-image.yml', 'version-tag.yml', 'windows-nightly.yml']);
 });
@@ -63,12 +63,12 @@ test('T14 NpmPublishWorkflow_PermissionsAndPins', () => {
   const t = text();
   assert.match(t, /^permissions:\n {2}contents: read$/m);
   assert.match(t, /^ {4}permissions:\n {6}contents: read\n {6}id-token: write$/m);
-  assert.ok(broken('permissions:\n  contents: read\n', 'permissions: write-all\n').includes('publisher-permissions'), 'write-all: rojo');
-  assert.ok(broken('      id-token: write\n', '      id-token: write\n      packages: write\n').includes('publisher-permissions'), 'un permiso de más: rojo');
-  assert.ok(broken('      id-token: write\n', '').includes('publisher-permissions'), 'sin id-token: rojo');
+  assert.ok(broken('permissions:\n  contents: read\n', 'permissions: write-all\n').includes('permissions'), 'write-all: rojo');
+  assert.ok(broken('      id-token: write\n', '      id-token: write\n      packages: write\n').includes('permissions'), 'un permiso de más: rojo');
+  assert.ok(broken('      id-token: write\n', '').includes('permissions'), 'sin id-token: rojo');
+  assert.ok(broken('          persist-credentials: false\n', '          fetch-depth: 0\n').includes('permissions'), 'la credencial guardada: rojo');
   const checkout = /actions\/checkout@([0-9a-f]{40})/.exec(t)[1];
   assert.ok(broken(`actions/checkout@${checkout}`, 'actions/checkout@v7').includes('uses-by-sha'), 'una acción por tag: rojo');
-  assert.ok(broken(`actions/checkout@${checkout}`, `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'otro sha: rojo');
   assert.ok(broken('        run: |\n          set -euo pipefail\n          npm install', '        env:\n          T: ${{ secrets.NPM }}\n        run: |\n          set -euo pipefail\n          npm install').includes('secrets'), 'un secreto: rojo');
   assert.ok(!/NODE_AUTH_TOKEN|NPM_TOKEN|_authToken/.test(t), 'ningún token de npm');
   // la habilitación es una VARIABLE de repositorio (no un secreto), leída en un job aparte sin la identidad de la corrida;
@@ -93,10 +93,12 @@ test('T15 NpmPublishWorkflow_StagePublish_PinnedNpm_Integrity', () => {
   assert.ok(broken(`npm install -g npm@${pin.slice(1).join('.')}`, 'npm install -g npm@latest').includes('publisher-npm'), 'npm@latest: rojo');
   assert.ok(broken(`npm install -g npm@${pin.slice(1).join('.')}`, 'npm install -g npm@11.5.1').includes('publisher-npm'), 'npm por debajo de 11.15.0: rojo');
   assert.ok(broken('          npm stage publish\n', '          npm publish\n').includes('publisher-stage'), 'npm publish directo: rojo');
-  assert.ok(broken('          npm stage publish\n', '          npm stage publish || true\n').includes('shape'), 'un error al publicar que se traga: rojo');
-  // T-1908: el Node fijo del arnés, no «la última 24.x»; un número escrito es rojo
+  assert.ok(broken('          npm stage publish\n', '          npm  publish\n').includes('publisher-stage'), 'npm publish con dos espacios: rojo');
+  assert.ok(broken('          npm stage publish\n', '          npm --tag x publish\n').includes('publisher-stage'), 'npm publish con una opción en el medio: rojo');
+  assert.ok(broken('          npm stage publish\n', '          npm stage publish || true\n').includes('publisher-stage'), 'un error al publicar que se traga: rojo');
+  assert.ok(broken("        if: steps.preflight.outputs.publish == 'yes'\n", '').includes('publisher-stage'), 'publicar sin mirar lo ya publicado: rojo');
+  // T-1908: el Node fijo del arnés, no «la última 24.x» (scripts/tests/pinned-node-workflows.test.js)
   assert.match(t, /^ {10}node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}$/m);
-  assert.ok(broken('node-version: ${{ steps.node-fijo.outputs.version }}', 'node-version: 24').includes('shape'), 'Node 24 suelto: rojo');
 });
 
 // ── T16: los pasos de shell del workflow, de verdad, con un npm de mentira ────────────────────────────────────────────
