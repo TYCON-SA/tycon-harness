@@ -5962,6 +5962,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/windows-tree-probe.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/harness-state-json.test.js",
       "requiere": []
     },
