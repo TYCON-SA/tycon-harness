@@ -229,6 +229,13 @@ test('check-count: set esperado VACÍO persistido en step5-start → exit 0 (H6)
 });
 
 // ── El arreglo rápido: la firma del dueño en la ventana ─────────────
+// una ruta de la máquina escrita dentro de un comando de bash: en Windows `C:/Users/…` (bash se come las barras invertidas
+// sin comillas), o con `gitBash`, `/c/Users/…`. En Mac y Linux, la misma
+const enBash = (p, { gitBash = false } = {}) => {
+  if (process.platform !== 'win32') return p;
+  const s = String(p).split('\\').join('/');
+  return gitBash ? s.replace(/^([A-Za-z]):/, (x, l) => `/${l.toLowerCase()}`) : s;
+};
 const estadoDe = (home) => path.join(home, '.claude', '.tycon-pipeline');
 const adhocLog = (home) => { try { return fs.readFileSync(path.join(estadoDe(home), 'adhoc.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
 const declaracion = (home, sid) => { try { return JSON.parse(fs.readFileSync(io.adhocPath(estadoDe(home), sid), 'utf8')); } catch (_) { return null; } };
@@ -306,8 +313,10 @@ test('marker.js adhoc set: declararlo de nuevo, con el motivo que sea, conserva 
   assert.equal(markerCli(home, sid, ['adhoc', 'set', JSON.stringify({ reason: A, datos: 'sin-cambio' })]).status, 0);
   const archivo = path.join(estadoDe(home), 'adhoc', `${sid}.json`);
   const huella = { huella: 'h-1', at: new Date().toISOString() };
-  const deA = { files: ['/repo/src/a.js'], rutas: ['/repo/db/1.sql'], bases: { '/repo': { sha: 'abc' } },
-    riesgoAlto: { regla: 'porton-instalador-migracion', archivo: '/repo/db/1.sql' }, revisoresEsperados: { expected: ['x'] }, revisores: huella, pase: huella };
+  // rutas en la forma de la máquina: el carril se lee con sus rutas nativas (en Windows, `D:\repo\src\a.js`)
+  const repo = path.resolve('/repo');
+  const deA = { files: [path.join(repo, 'src', 'a.js')], rutas: [path.join(repo, 'db', '1.sql')], bases: { [repo]: { sha: 'abc' } },
+    riesgoAlto: { regla: 'porton-instalador-migracion', archivo: path.join(repo, 'db', '1.sql') }, revisoresEsperados: { expected: ['x'] }, revisores: huella, pase: huella };
   fs.writeFileSync(archivo, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivo, 'utf8')), ...deA }));
   for (const pedido of [{ reason: A, maxFiles: 6 }, { reason: 'tarea B: otro motivo en la misma sesión' }]) {
     const r = markerCli(home, sid, ['adhoc', 'set', JSON.stringify(pedido)]);
@@ -326,7 +335,11 @@ test('8.141 T9 AdhocSet_SinFirma_NoEscribe', () => {
   let r = markerSinVentana(home, sid, SET);
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /la persona no lo aprobó/);
-  assert.match(r.stderr, /adhoc set '\{"reason":"arreglo del sp de deudas","maxFiles":3,"datos":"sin-cambio","allowedFiles":\["src\/a\.js"\]\}' --terminal --for-session sess-t9/, 'dice el comando de la terminal entero');
+  // en Windows, con opciones sueltas: el JSON no se puede citar igual en todas sus consolas
+  const enTerminal = process.platform === 'win32'
+    ? /adhoc set --reason "arreglo del sp de deudas" --max-files 3 --data sin-cambio --file "?src[\\/]a\.js"? --terminal --for-session sess-t9/
+    : /adhoc set '\{"reason":"arreglo del sp de deudas","maxFiles":3,"datos":"sin-cambio","allowedFiles":\["src\/a\.js"\]\}' --terminal --for-session sess-t9/;
+  assert.match(r.stderr, enTerminal, 'dice el comando de la terminal entero');
   assert.equal(declaracion(home, sid), null, 'sin firma no escribe');
   assert.equal(adhocLog(home).filter((e) => e.kind === 'ADHOC_SET').length, 0);
   r = markerCli(home, sid, SET);
@@ -888,7 +901,9 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   assert.match(m, /regla: produccion/);
   // una comilla o un `$` en el nombre van escapados: el comando que se firma es el que se lee
   const raro = gate.blockMessage({ kind: 'no-lane-high-risk', regla: 'controles', archivo: "scripts/hooks/a'b.js", repo: '/r/$x"y' }, { filePath: '/r/x' });
-  assert.ok(raro.includes(`"allowedFiles":["scripts/hooks/a'\\''b.js"]}' --repo "/r/\\$x\\"y"`), raro);
+  // (en Windows `/r/…` es la unidad R: el cartel la escribe `R:/…`; lo que se mide es el escape)
+  assert.ok(raro.includes(`"allowedFiles":["scripts/hooks/a'\\''b.js"]}' --repo "`), raro);
+  assert.match(raro, /--repo "(?:\/r|R:)\/\\\$x\\"y"/, raro);
   // un `.git` vacío adentro del repo no saca de la regla lo que está debajo
   fs.mkdirSync(path.join(clon, '.github', 'workflows', '.git'));
   assert.deepStrictEqual(porton(tcg, path.join(clon, '.github/workflows/ci.yml')).kind, 'no-lane-high-risk', 'con un .git de mentira en su carpeta');
@@ -935,8 +950,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     ...(process.platform === 'darwin' ? ['echo x >> .github/Workflows/ci.yml', 'echo x >> scripts/Hooks/Prod-access-guard.js', 'echo x >> .GitHooks/pre-commit'] : []),
     'cp /tmp/nueva.test.js scripts/tests/; cd /tmp; cp /tmp/x.txt scripts/tests', 'cp -b /tmp/nueva.test.js scripts/tests/',
     // lo de adentro de una carpeta cae directo (`/.`), o con la ruta del origen rehecha adentro (`rsync -R`)
-    `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
-    `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
+    `cp /tmp/a.txt ${enBash(bloqueada)}/; echo x >> .githooks/pre-commit`,
+    `cp -R ${enBash(flujos)}/. .github/`, `cp -a ${enBash(flujos)}/. .github`, `rsync -R ${enBash(flujos)}/./workflows/ci.yml .github/`,
   ];
   // sin permiso sólo mientras corren estos casos, y con el permiso de vuelta aunque uno falle o se corte: sin él, el
   // borrado del final choca con ella y la suite deja su carpeta temporal entera, con los enlaces de sus clones de mentira
@@ -964,8 +979,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   const conNota = fs.mkdtempSync(path.join(os.tmpdir(), 'nota-'));
   fs.writeFileSync(path.join(conNota, 'nota.txt'), 'a\n');
   fs.writeFileSync(path.join(conNota, 'nueva.test.js'), 'a\n');
-  for (const cmd of [`cp ${conNota}/nota.txt .`, `cp ${conNota}/nota.txt scripts/`, `cp ${conNota}/nueva.test.js scripts/tests/`, `mv ${conNota}/nota.txt scripts`,
-    `rsync -a ${conNota}/nota.txt .`, `cp -t scripts ${conNota}/nota.txt`, `sudo cp ${conNota}/nota.txt ./scripts/`]) {
+  for (const cmd of [`cp ${enBash(conNota)}/nota.txt .`, `cp ${enBash(conNota)}/nota.txt scripts/`, `cp ${enBash(conNota)}/nueva.test.js scripts/tests/`, `mv ${enBash(conNota)}/nota.txt scripts`,
+    `rsync -a ${enBash(conNota)}/nota.txt .`, `cp -t scripts ${enBash(conNota)}/nota.txt`, `sudo cp ${enBash(conNota)}/nota.txt ./scripts/`]) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
   // pero una carpeta como origen trae lo de adentro, y un nombre que ya es un enlace en la carpeta escribe adonde apunta
@@ -975,21 +990,21 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   // una carpeta del repo sin ningún control todavía: lo que cae se juzga por su nombre
   fs.mkdirSync(path.join(clon, 'scripts', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(clon, 'scripts', 'lib', 'leeme.md'), 'a\n');
-  for (const cmd of [`cp -R ${conLib}/lib scripts`, `mv ${conLib}/lib scripts`, `rsync -a ${conLib}/lib scripts`, `cp ${conLib}/lib/signatures.js scripts/lib`,
-    `cp ${conNota}/nota.txt scripts/nada.txt scripts`]) {
+  for (const cmd of [`cp -R ${enBash(conLib)}/lib scripts`, `mv ${enBash(conLib)}/lib scripts`, `rsync -a ${enBash(conLib)}/lib scripts`, `cp ${enBash(conLib)}/lib/signatures.js scripts/lib`,
+    `cp ${enBash(conNota)}/nota.txt scripts/nada.txt scripts`]) {
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
   fs.symlinkSync('prod-access-guard.js', path.join(clon, 'scripts', 'hooks', 'nota.txt'));
-  assert.match(consola(`cp ${conNota}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace con nombre inocuo');
+  assert.match(consola(`cp ${enBash(conNota)}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace con nombre inocuo');
   fs.unlinkSync(path.join(clon, 'scripts', 'hooks', 'nota.txt'));
   fs.linkSync(path.join(clon, 'scripts', 'hooks', 'prod-access-guard.js'), path.join(clon, 'scripts', 'hooks', 'nota.txt'));
-  assert.match(consola(`cp ${conNota}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace duro');
+  assert.match(consola(`cp ${enBash(conNota)}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace duro');
   fs.unlinkSync(path.join(clon, 'scripts', 'hooks', 'nota.txt'));
   // lo que el mismo comando cambia antes de copiar (un enlace nuevo, un origen que pasa a ser una carpeta) no se ve en el
   // disco: con otra orden que cambia archivos, cuenta la carpeta entera
-  for (const cmd of [`ln -s prod-access-guard.js scripts/hooks/nota.txt; cp ${conNota}/nota.txt scripts/hooks`,
-    `ln scripts/hooks/prod-access-guard.js scripts/hooks/nota.txt && cp ${conNota}/nota.txt scripts/hooks`,
-    `mv ${conNota}/nota.txt ${conNota}/v; mv ${conLib}/lib ${conNota}/nota.txt; cp -R ${conNota}/nota.txt scripts/hooks`]) {
+  for (const cmd of [`ln -s prod-access-guard.js scripts/hooks/nota.txt; cp ${enBash(conNota)}/nota.txt scripts/hooks`,
+    `ln scripts/hooks/prod-access-guard.js scripts/hooks/nota.txt && cp ${enBash(conNota)}/nota.txt scripts/hooks`,
+    `mv ${enBash(conNota)}/nota.txt ${enBash(conNota)}/v; mv ${enBash(conLib)}/lib ${enBash(conNota)}/nota.txt; cp -R ${enBash(conNota)}/nota.txt scripts/hooks`]) {
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
   // un origen que es un enlace, o dos orígenes con el mismo nombre: el segundo escribe a través del primero
@@ -998,8 +1013,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   fs.writeFileSync(path.join(enlazados, 'a', 'prod-access-guard.js'), 'a\n');
   fs.symlinkSync('prod-access-guard.js', path.join(enlazados, 'a', 'nota.txt'));
   fs.writeFileSync(path.join(enlazados, 'b', 'nota.txt'), 'b\n');
-  for (const cmd of [`cp -R ${enlazados}/a/nota.txt ${enlazados}/b/nota.txt scripts/hooks`, `cp ${enlazados}/b/nota.txt ${conNota}/nota.txt scripts/hooks`,
-    `cp -P ${enlazados}/a/nota.txt scripts/hooks`]) {
+  for (const cmd of [`cp -R ${enBash(enlazados)}/a/nota.txt ${enBash(enlazados)}/b/nota.txt scripts/hooks`, `cp ${enBash(enlazados)}/b/nota.txt ${enBash(conNota)}/nota.txt scripts/hooks`,
+    `cp -P ${enBash(enlazados)}/a/nota.txt scripts/hooks`]) {
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
   for (const cmd of ['echo x >> guides/story-format.md', "sed -i '' 's/a/b/' src/a.js", 'echo x > /tmp/nota.txt', 'cp /tmp/a.md guides/', 'cp -R /tmp/arbol src',
@@ -1501,6 +1516,10 @@ function bigScriptLab() {
     'pieces.js': `${js}const d = path.join(process.cwd(), 'scripts', 'setup');\nfs.writeFileSync(path.join(d, 'hooks-' + 'list.json'), 'x');\n`,
     'template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/scripts/setup/hooks-list.json\`, 'x');\n`,
     'fixed-root.js': `${js}const root = ${JSON.stringify(clon)};\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
+    // la misma raíz con cada barra escapada en el texto (`\/` en Mac, `\\` en Windows): node la lee igual
+    'escaped-root.js': `${js}const root = '${clon.replace(/[\\/]/g, (c) => `\\${c}`)}';\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
+    // una parte escapada en medio de la unión: también cuenta lo nombrado debajo de la carpeta, como sin leerla
+    'escaped-piece.js': `${js}console.log('.githooks/pre-commit-checks');\nfs.writeFileSync(path.join(process.cwd(), '\\/docs\\/nota.md'), 'x');\n`,
     // un control que todavía no existe
     'new-control.js': `${js}fs.writeFileSync(path.join(process.cwd(), '.githooks', 'pre-push-checks'), 'x');\n`,
     'new-template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/.githooks/pre-push-checks\`, 'x');\n`,
@@ -1540,9 +1559,11 @@ function bigScriptLab() {
     'scripts/ci/loads.js': `${js}const list = require(path.join(__dirname, '..', 'setup', 'hooks-list.json'));\nconsole.log('mirá scripts/setup/hooks-list.json', list);\nfs.writeFileSync('nota.md', 'x');\n`,
   };
   // un proceso por tanda: le pregunta al freno por cada comando, `[carpeta, comando]`
-  const ask = (list) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([cwd,command])=>{const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd,tool_input:{command}},{stateDir:process.argv[2]});return String((r&&r.block)||'')})))`, [JSON.stringify(list)])
-    .map((block) => (/RUTA DE RIESGO ALTO DEL ARNÉS/.test(block) ? 'frena' : block ? block.trim().split('\n')[0] : 'pasa'));
-  return { GUION_TOPE, clon, work, js, brakes, passes, ask };
+  // cada respuesta con los segundos de procesador que gastó el freno en contestarla: el trabajo, no el reloj
+  const askWork = (list) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([cwd,command])=>{const t=process.cpuUsage();const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd,tool_input:{command}},{stateDir:process.argv[2]});const u=process.cpuUsage(t);return [String((r&&r.block)||''),(u.user+u.system)/1e6]})))`, [JSON.stringify(list)])
+    .map(([block, cpu]) => ({ answer: /RUTA DE RIESGO ALTO DEL ARNÉS/.test(block) ? 'frena' : block ? block.trim().split('\n')[0] : 'pasa', cpu }));
+  const ask = (list) => askWork(list).map((r) => r.answer);
+  return { GUION_TOPE, clon, work, js, brakes, passes, ask, askWork };
 }
 
 // 🔴 Falla con: mirar en un guion de más del tope de lectura sólo las rutas escritas enteras. El mismo guion que chico
@@ -1562,7 +1583,7 @@ test('harness: sin camino rápido, un guion que no se lee entero y arma por part
       fs.writeFileSync(f, (size === 'grande' ? line.repeat(Math.ceil((GUION_TOPE + 44 * 1024) / line.length)) : '') + scripts[name]);
       assert.strictEqual(fs.statSync(f).size > GUION_TOPE, size === 'grande', `${name}, ${size}`);
       // el del argumento, el de la raíz fija y los del repo corren desde otra carpeta: la única pista es la que traen
-      const outside = name === 'argument.js' || name === 'fixed-root.js' || name.startsWith('scripts/');
+      const outside = name === 'argument.js' || name === 'fixed-root.js' || name === 'escaped-root.js' || name.startsWith('scripts/');
       const argument = { 'argument.js': ` ${clon}`, 'whole-argument.js': ' scripts/setup/hooks-list.json', 'long-argument.js': ` ${'a'.repeat(5000)}` }[name] || '';
       return [outside ? work : clon, `${name.endsWith('.js') ? 'node' : 'python3'} ${f}${argument}`];
     });
@@ -1572,9 +1593,10 @@ test('harness: sin camino rápido, un guion que no se lee entero y arma por part
 });
 
 // 🔴 Falla con: una búsqueda sin límite de trabajo. Uno de 5 MB que nombra su carpeta cientos de miles de veces acercaba el
-//    freno a sus 50 s o los pasaba, y el comando sano que lo corre frenaba por tiempo (T-1711)
+//    freno a sus 50 s o los pasaba, y el comando sano que lo corre frenaba por tiempo (T-1711). Mide el procesador que
+//    gasta el freno y no el reloj: con cuatro suites a la vez, la espera por un núcleo no cuenta
 test('harness: un guion de varios MB se juzga en segundos, y el que pasa el límite de trabajo no pasa callado (T-1711)', () => {
-  const { GUION_TOPE, clon, work, js, brakes, passes, ask } = bigScriptLab();
+  const { GUION_TOPE, clon, work, js, brakes, passes, askWork } = bigScriptLab();
   // 5 MB con miles de nombres y de rutas delante de un control que todavía no existe: lo ve igual, y en segundos
   let long = '';
   for (let i = 0; long.length < 5 * 1024 * 1024; i++) long += `const v${i} = path.join(base, 'carpeta-${i}', 'parte-${i}.json');\n`;
@@ -1590,10 +1612,8 @@ test('harness: un guion de varios MB se juzga en segundos, y el que pasa el lím
   fs.writeFileSync(path.join(own, 'calls.js'), `const d = __dirname;\n${fill('rm(d,')}\n${passes['note.js']}`);
   const slow = [];
   for (const [cwd, file, answer] of [[clon, path.join(work, 'long.js'), 'frena'], [clon, path.join(work, 'chain.js'), 'pasa'], [work, path.join(own, 'hops.js'), 'frena'], [work, path.join(own, 'calls.js'), 'frena']]) {
-    const start = performance.now();
-    const got = ask([[cwd, `node ${file}`]])[0];
-    const seconds = Math.round((performance.now() - start) / 1000);
-    if (got !== answer || seconds >= 15) slow.push(`${path.basename(file)}: ${got} en ${seconds} s`);
+    const [{ answer: got, cpu }] = askWork([[cwd, `node ${file}`]]);
+    if (got !== answer || cpu >= 15) slow.push(`${path.basename(file)}: ${got} con ${cpu.toFixed(1)} s de procesador`);
   }
   assert.deepStrictEqual(slow, [], 'cada uno contesta lo que debe, y en segundos');
 });
@@ -1629,8 +1649,9 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     'echo x >> scripts/lib/[[:lower:]]ignatures.js', 'echo x >> scripts/lib/signatures.js; : > /tmp/[z-a]',
     'echo x >> ../cl?n/scripts/lib/signatures.js', 'echo x >> scripts/lib/@(signatures).js',
     // una variable después de una ruta entera, llaves junto a un comodín, una variable en una clase, extglob anidado, `~+`
-    `for r in clon; do echo x >> ${path.dirname(clon)}/$r/scripts/lib/signatures.js; done`,
-    `for d in ${clon.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`,
+    // (el clon como lo escribe bash: en Windows `C:/Users/…` y `/c/Users/…`)
+    ...[...new Set([enBash(clon), enBash(clon, { gitBash: true })])].map((c) => `for r in clon; do echo x >> ${path.posix.dirname(c)}/$r/scripts/lib/signatures.js; done`),
+    `for d in ${enBash(clon, { gitBash: true }).slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`,
     "sed -i '' s/a/b/ scripts/li{b,x}/sig*", 'echo x >> scripts/lib/{sig*,}', 'for c in s; do echo x >> scripts/lib/[$c]ignatures.js; done',
     'echo x >> scripts/lib/@(a|@(signatures)).js', 'echo x >> ~+/scripts/lib/sig*',
     ...(process.platform === 'darwin' ? ['echo x >> scripts/LIB/sig*'] : []),
@@ -2470,7 +2491,8 @@ test('T28 Cuadro_EscribirHistoriaYDescartar_TextosSinFirma @story-8.196 @ac-13',
   r = markerSinVentana(home, 'ses-c4', ALLOW('descartar'));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /checkout '[0-9a-f]{7,}' -- ':\(literal\)src\/a\.ts'/);
-  assert.match(r.stdout, /src\/nuevo\.ts/);
+  // el que se borra va con su ruta de la máquina (en Windows, `src\nuevo.ts`)
+  assert.match(r.stdout, /src[\\/]nuevo\.ts/);
   assert.match(r.stdout, /adhoc clear/);
   assert.strictEqual(declaracion(home, 'ses-c4').datosPermitido, undefined, 'sin firma');
 });
@@ -2541,6 +2563,8 @@ function repoDescartar(archivos) {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'repo-')));
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  // los bytes tal cual: en Windows git devuelve los archivos con `\r\n` (core.autocrlf de la máquina)
+  git('config', 'core.autocrlf', 'false');
   for (const [rel, t] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), t); }
   git('add', '.'); git('commit', '-qm', 'base');
   return { repo, git, base: git('rev-parse', 'HEAD') };
@@ -2714,6 +2738,7 @@ test('Descartar_MovidoSinCommitear_NoQuedaPreparado @story-8.190', () => {
 // 🔴 Falla con: un nombre que empieza con «:» leído por git como una instrucción: «:memory:» no sale ignorado y se manda a
 //    borrar.
 test('Descartar_NombreConDosPuntos_SigueIgnorado @story-8.190', () => {
+  if (process.platform === 'win32') return console.log('⏭ un nombre con «:»: NO MEDIDO — en Windows un archivo no se puede llamar así');
   const home = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'home-'));
   const { repo, base } = repoDescartar({ '.gitignore': ':memory:\n', 'src/a.ts': 'a\n' });
   fs.writeFileSync(path.join(repo, ':memory:'), 'de antes\n');
@@ -3129,7 +3154,8 @@ test('DosCarriles_TopeDelSegundo_ElMensajeNombraSuCopia (@story-10.34)', () => {
   fs.appendFileSync(path.join(st, 'gates.log'), `${JSON.stringify({ name: 'adhoc-lane-signed', status: 'ok', destino: 'sess-dos', ts: ahora })}\n`);
   const r = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
   assert.strictEqual(r.verdict.kind, 'adhoc-cap', r.message);
-  assert.ok(r.message.includes(`adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}' --repo "${B}"`), r.message);
+  // (en Windows el cartel escribe la carpeta `C:/…`)
+  assert.ok(r.message.includes(`adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}' --repo "${enBash(B)}"`), r.message);
   // con un solo carril, como siempre: sin --repo
   io.borrarCarril(st, 'sess-dos');
   const uno = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
