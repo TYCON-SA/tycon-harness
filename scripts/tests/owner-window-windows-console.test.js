@@ -364,3 +364,81 @@ test('T10c ConsolaDeMac_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t
     }
   }
 });
+
+// la sesión sin foto de las versiones nuevas: el tramo que vuelve a la carpeta de trabajo entre `-l` y el bloque propio
+const VUELTA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
+const sinLaVuelta = () => R.FORMAS_DE_CONSOLA.filter((x) => x.id !== 'mac-sin-foto-vuelta');
+
+// 🔴 Falla con: la tabla sin la forma que suma ese tramo: toda sesión nueva sin foto se negaba con «la herramienta cambió la
+//    forma de su consola» y no podía pedir ninguna firma.
+test('T11 ReconocerConsola_SinFotoConVuelta_Zsh @ficha-T-2098', (t) => {
+  const casa = casaTemporal(t);
+  const f = forma('mac-sin-foto-vuelta');
+  assert.ok(f, 'la tabla tiene la forma de la 2.1.354 sin foto');
+  assert.strictEqual(f.sistema, 'mac');
+  assert.strictEqual(f.version, '2.1.354');
+  assert.strictEqual(f.lugar, 'tras-el-l');
+  assert.ok(f.ejemplo.startsWith(`/bin/zsh -c -l ${VUELTA}\\builtin setopt NO_EXTENDED_GLOB `), 'el tramo entero, entre -l y el bloque propio');
+  const plan = `node ${MARKER} complete-step approve-plan --approved "dale"`;
+  const linea = lineaDelEjemplo(f, casa, plan);
+  assert.deepStrictEqual(R.reconocerConsola(linea, { casa }), { comando: plan, consola: 'zsh' });
+  assert.strictEqual(ow.desenvolver(linea, casa), plan, 'desenvolver la lee con la tabla');
+  // sin su entrada, la misma línea es una consola de otra forma
+  assert.strictEqual(R.reconocerConsola(linea, { casa, formas: sinLaVuelta() }), null);
+  assert.strictEqual(R.consolaConOtraForma(linea, { casa, formas: sinLaVuelta() }), true);
+  // la vieja sin foto sigue valiendo, y la nueva también con el bloque que protege rm antes del eval
+  assert.deepStrictEqual(R.reconocerConsola(lineaDelEjemplo(forma('mac-sin-foto'), casa, plan), { casa }), { comando: plan, consola: 'zsh' });
+  const rm = lineaDelEjemplo(forma('mac-rm-guard'), casa, plan);
+  const guarda = rm.slice(rm.indexOf('{ { \\builtin test -x'), rm.indexOf("eval '"));
+  assert.ok(guarda.length > 40, 'el ejemplo de rm trae su bloque');
+  const conGuarda = linea.replace("eval '", `${guarda}eval '`);
+  assert.deepStrictEqual(R.reconocerConsola(conGuarda, { casa, guardia: `${escRe(path.join(casa, '.claude'))}/rm-guard/` }), { comando: plan, consola: 'zsh' });
+  // la firma con esa consola pasa: el freno la pide y el guion la reconoce en el árbol
+  const r = ow.decidir({ evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', tool_name: 'Bash', tool_input: { command: plan }, permission_mode: 'default' },
+    arbol: [MAC_TOOL, { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/owner-window.js gate' }],
+    pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    clasificar: () => null, comprobar: () => null, aprobador: () => APPROVERS.maintainers, plataforma: 'darwin' });
+  assert.strictEqual(r.decision, 'ask', r.texto);
+  const arbol = [MAC_TOOL, { pid: 300, ppid: 100, inicio: INICIO, comando: linea }, { pid: 301, ppid: 300, inicio: INICIO, comando: plan }];
+  const v = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale'], pid: 301, arbol, casa, ahora: AHORA + 60000, plataforma: 'darwin' });
+  assert.ok(v.ok, v.motivo);
+});
+
+// 🔴 Falla con: el tramo pegado sólo a la consola zsh: la bash sin foto de la misma versión trae el mismo tramo.
+test('T11b ReconocerConsola_SinFotoConVuelta_Bash @ficha-T-2098', (t) => {
+  const casa = casaTemporal(t);
+  const cmd = 'echo hola';
+  const bash = lineaDelEjemplo(forma('mac-sin-foto-vuelta'), casa, cmd)
+    .replace(/^\/bin\/zsh /, '/bin/bash ')
+    .replace(/\\builtin setopt(?: [A-Z_]+)+ 2>/, '\\builtin shopt -u extglob 2>');
+  assert.ok(bash.startsWith(`/bin/bash -c -l ${VUELTA}\\builtin shopt -u extglob 2>`), bash.slice(0, 60));
+  assert.deepStrictEqual(R.reconocerConsola(bash, { casa }), { comando: cmd, consola: 'bash' });
+  assert.strictEqual(R.reconocerConsola(bash, { casa, formas: sinLaVuelta() }), null);
+  // el bloque propio sigue siendo el de su consola: bash con setopt no es ninguna forma
+  const cruzada = lineaDelEjemplo(forma('mac-sin-foto-vuelta'), casa, cmd).replace(/^\/bin\/zsh /, '/bin/bash ');
+  assert.strictEqual(R.reconocerConsola(cruzada, { casa }), null);
+});
+
+// 🔴 Falla con: un patrón más ancho que el tramo medido (cualquier bloque entre `-l` y el propio, o el tramo con otra
+//    variable): una consola que hace otra cosa antes del comando pasaba como la de la herramienta.
+test('T11c ReconocerConsola_VueltaConUnaLetraCambiada_NoPasa @ficha-T-2098', (t) => {
+  const casa = casaTemporal(t);
+  const cmd = 'echo hola';
+  const linea = lineaDelEjemplo(forma('mac-sin-foto-vuelta'), casa, cmd);
+  const cambios = [
+    (l) => l.replace('"${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ !', '"${__CLAUDE_CC_RETURN_TP-}" ] || \\builtin [ !'),
+    (l) => l.replace('cd -P -- "$__CLAUDE_CC_RETURN_TO"', 'cd -P -- "$__CLAUDE_CC_RETURN_TA"'),
+    (l) => l.replace('exit 126;', 'exit 127;'),
+  ];
+  for (const cambiar of cambios) {
+    const otra = cambiar(linea);
+    assert.notStrictEqual(otra, linea, 'el cambio toca la línea');
+    assert.strictEqual(otra.length, linea.length, 'una sola letra');
+    assert.strictEqual(R.reconocerConsola(otra, { casa }), null, otra.slice(0, 120));
+    assert.strictEqual(R.consolaConOtraForma(otra, { casa }), true, 'y cuenta como una consola de otra forma');
+  }
+  // con foto no va: el tramo sólo vale entre `-l` y el bloque propio
+  const conFoto = lineaDelEjemplo(forma('mac-builtin'), casa, cmd).replace(' && \\builtin setopt', ` && ${VUELTA}\\builtin setopt`);
+  assert.ok(conFoto.includes(VUELTA));
+  assert.strictEqual(R.reconocerConsola(conFoto, { casa }), null);
+});

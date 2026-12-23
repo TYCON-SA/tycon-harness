@@ -12,6 +12,7 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$AQUI/scripts/hooks/pr-auto-complete-guard.js"
+. "$AQUI/scripts/tests/lib/native-path.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME/.claude"   # la constancia del escape se escribe acá, no en el HOME real
 fallos=0; casos=0
@@ -342,8 +343,10 @@ rc=$(corre "bash -c \"gh pr merge 77 --squash\"")
 rc=$(corre "gh pr merge 77 --merge \$OPC")
 [ "$rc" -eq 2 ] && grep -q "lo reemplaza la terminal" "$TMP/err.txt" && ok "GhMerge_QueNoSeLee_Frena: una opción en una variable frena" || no "🔴 GhMerge_QueNoSeLee_Frena: dejó pasar la opción que arma la terminal ($rc)"
 # 🔴 mutación: el lector de comandos de gh que tira un error devuelve null (como si se hubiera leído)
-echo "require('$AQUI/integrations/github/scripts/command-reader.js').comandosGh = () => { throw new Error('lector roto'); };" > "$TMP/gh-roto.js"
-rc=$(NODE_OPTIONS="--require $TMP/gh-roto.js" corre "gh pr merge 77 --merge --auto")
+# Las dos rutas las lee node adentro de un texto (el archivo y NODE_OPTIONS): en la forma de node, `C:/…` en Windows.
+# El módulo se suma a lo que ya traiga NODE_OPTIONS, sin pisarlo.
+echo "require('$(native_path "$AQUI")/integrations/github/scripts/command-reader.js').comandosGh = () => { throw new Error('lector roto'); };" > "$TMP/gh-roto.js"
+rc=$(NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--require $(native_path "$TMP")/gh-roto.js" corre "gh pr merge 77 --merge --auto")
 [ "$rc" -eq 2 ] && grep -q "no pude leer el comando" "$TMP/err.txt" && ok "GhMerge_QueNoSeLee_Frena: con el lector de gh roto, frena" || no "🔴 GhMerge_QueNoSeLee_Frena: con el lector de gh roto dejó pasar ($rc)"
 rc=$(corre "gh pr merge 77 --merge --auto")
 [ "$rc" -eq 0 ] && ok "GhMerge_QueNoSeLee_Frena: …y el mismo comando, con el lector sano, pasa" || no "GhMerge_QueNoSeLee_Frena: el comando sano frenó ($rc)"

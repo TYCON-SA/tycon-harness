@@ -88,6 +88,12 @@ const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex'
 // sin tope de salida: lo que se sirve (un archivo de más de 1 MB, el comprimido de un árbol de cientos de MB) no se corta;
 // con el tope de Node, git termina con ENOBUFS y el pedido contesta 404
 const git = (args, opts = {}, bare = REPO) => spawnSync(GIT, ['-C', bare, ...args], Object.assign({ encoding: 'utf8', maxBuffer: Infinity }, opts));
+// por qué no anduvo un git: el error de lanzarlo, o su código y el último renglón de lo que dijo
+const gitWhy = (r) => {
+  if (r.error) return `no se pudo lanzar ${GIT}: ${r.error.code || ''} ${r.error.message}`.trim();
+  const said = String(r.stderr || '').split('\n').map((l) => l.trim()).filter(Boolean).pop() || 'sin mensaje';
+  return `salió ${r.status === null ? `por la señal ${r.signal}` : r.status}: ${said}`;
+};
 const control = () => { try { return JSON.parse(fs.readFileSync(CONTROL, 'utf8')); } catch (_) { return { auth: 'none' }; } };
 const log = (o) => { if (LOG) { try { fs.appendFileSync(LOG, `${JSON.stringify(o)}\n`); } catch (_) { /* nada */ } } };
 const keyOf = (r) => `${r.org}/${r.name}`;
@@ -312,7 +318,14 @@ function gitHost(req, res) {
   if (!repo || u.searchParams.get('service') !== 'git-upload-pack' || modeFor(c, repo) !== 'none') { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="GitHub"' }); return res.end(); }
   // las refs del bare en pkt-line, como las anuncia GitHub: la primera línea con las capacidades después de un byte nulo
   const list = git(['for-each-ref', '--format=%(objectname) %(refname)'], {}, repo.bare);
-  if (list.status !== 0) { res.writeHead(500); return res.end(); }
+  // el 500 lleva el motivo, y queda en la salida del servidor (server.out del laboratorio, que lo cita al no medir): sin
+  // él, una máquina donde este git falla sólo deja ver «returned error: 500»
+  if (list.status !== 0) {
+    const why = `git for-each-ref en ${repo.bare} ${gitWhy(list)}`;
+    process.stderr.write(`toy-release-server: ${why}\n`);
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end(`${why}\n`);
+  }
   let refsText = list.stdout.split('\n').filter(Boolean).map((l, i) => `${l}${i === 0 ? '\0multi_ack thin-pack side-band agent=toy' : ''}\n`);
   // `ref_moved_to`: main dice OTRO commit (el mismo largo: las líneas siguen valiendo), como en la API
   if (c.ref_moved_to) refsText = refsText.map((l) => l.replace(/^[0-9a-f]{40}(?= refs\/heads\/main[\0\n])/, c.ref_moved_to));

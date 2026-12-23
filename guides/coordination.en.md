@@ -1118,11 +1118,13 @@ lane does not name is still judged by the run. The four pieces read the same rul
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
   quick fix is approved in the target tab's window.
 
-**Going past the limit does not go through you.** Asking for more than 8 files (by default; each organization sets it) is
-the `adhoc-lane:sobre-cupo` signature,
+**Going past the limit almost never goes through you.** Asking for more than 8 files (by default; each organization sets
+it) is the `adhoc-lane:sobre-cupo` signature,
 and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current
-coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» and the
-delegation do not count. Only the implementation files the fix changed count: what came in from `main`, tests, guides
+coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
+count. You sign it by delegation only if the profile names it in `approvals.delegated_signing` and the list is in the
+harness repos that `team-repos.json` names, with nothing high-risk: it is recorded and shows in the report. In a product,
+always the owner. Only the implementation files the fix changed count: what came in from `main`, tests, guides
 and probes do not add up. Past the quota, the fix stops on edit and does not save, and the message recommends a story. Limit:
 it measures the branch being worked on and what is already on disk. Work built on another branch and pushed by its name, or
 created in the same command that pushes, does not add up. That does not let it into `main`, because the pull request still has
@@ -1635,6 +1637,13 @@ instead of the site, `board.js` says so in one line on the error output, after t
 shows it among what could not be read. What is broken (no connection, a lock in front of the site, a machine that cannot
 write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
 site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
+
+**A machine that already read the site's board does not switch to its own on its own.** If the site answers that it has
+no board, no disk or no machine center, it may be an empty or unmounted disk: it answers the same as a site not yet
+migrated. Each change stays in the machine's queue, `board.js` says so, and it goes out when the site has its board
+again. The site says "no board" only when its board folder is clean: if a trace is left (the counter, the history, the
+migration mark or a temporary file), it says it lost the board, and names the temporary files it could not recover on
+its own.
 
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
