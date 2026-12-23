@@ -1138,18 +1138,27 @@ esac
 exec "$REAL_GIT" "\$@"
 SH
   chmod +x "$BASE/t39l/bin/git"
+  node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t39l/bin/git" || mal "T39L no pude armar el git de mentira"   # en Windows, Node lanza sólo un .exe
+  # el pid que anota harness.js es el del sistema; el `kill` del bash de Git conoce sólo los suyos: la señal va con node
+  signal_node() { node -e 'try { process.kill(Number(process.argv[2]), process.argv[1] === "0" ? 0 : process.argv[1]); } catch { process.exit(1); }' "$1" "$2"; }
   : > "$LENTO"
   T0=$(date +%s)
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=1500 harness startup > "$BASE/t39l/s1.out" 2>&1; RC=$?
   DUR=$(( $(date +%s) - T0 ))
   [ "$RC" = 0 ] && [ "$DUR" -lt 15 ] && ok "T39L con la actualización lenta, el hook vuelve a tiempo (${DUR} s) y sale 0" || mal "T39L hook: rc $RC en ${DUR} s: $(cat "$BASE/t39l/s1.out")"
   HIJO="$(sed -n 's/.*sigue aparte del hook (pid \([0-9]*\)).*/\1/p' "$(LOG)" | tail -1)"
-  [ -n "$HIJO" ] && kill -0 "$HIJO" 2>/dev/null && ok "T39L la actualización sigue aparte (pid $HIJO) después de que el hook terminó" || mal "T39L no quedó corriendo aparte: $(tail -3 "$(LOG)")"
+  [ -n "$HIJO" ] && signal_node 0 "$HIJO" && ok "T39L la actualización sigue aparte (pid $HIJO) después de que el hook terminó" || mal "T39L no quedó corriendo aparte: $(tail -3 "$(LOG)")"
   for _ in $(seq 1 40); do [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L la ejecución aparte tiene el candado" || mal "T39L la ejecución aparte no tomó el candado"
+  # el dueño del candado es el que quedó aparte; en Windows, el proceso que ése lanza y que muere con él (detach.js, el relevo)
+  DUENO="$HIJO"
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+    for _ in $(seq 1 20); do [ -s "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid" ] && break; sleep 0.5; done
+    DUENO="$(head -1 "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock/pid" 2>/dev/null)" ;;
+  esac
   # se corta a mitad (lo que hacía el tope del hook): con el candado tomado
   # (sólo los dos procesos de esta prueba, por su PID: nunca por nombre, que se lleva puestos procesos ajenos)
-  [ -n "$HIJO" ] && kill -9 "$HIJO" 2>/dev/null; [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null; sleep 0.5
+  [ -n "$HIJO" ] && signal_node SIGKILL "$HIJO"; [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null; sleep 0.5
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L cortada a mitad, quedó el candado del muerto (el caso de la máquina trabada)" || mal "T39L el corte no dejó el candado: la prueba no reproduce el caso"
   rm -f "$LENTO"
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=60000 harness startup > "$BASE/t39l/s2.out" 2>&1; RC=$?
@@ -1157,7 +1166,7 @@ SH
   for _ in $(seq 1 240); do [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   grep -q "sigue aparte del hook" "$BASE/t39l/s2.out" "$(LOG)" && [ "$(grep -c "sigue aparte del hook" "$(LOG)")" -ge 2 ] && ok "T39L con la versión nueva el hook no esperó los 60 s: se fue al empezar lo largo" || mal "T39L el hook esperó a la actualización: $(tail -4 "$(LOG)")"
   [ "$RC" = 0 ] && [ "$(head_de "$LAB_TREE")" = "$NUEVO" ] && ok "T39L el arranque siguiente actualiza enseguida (no espera los 10 minutos)" || mal "T39L no actualizó: rc $RC, $(head_de "$LAB_TREE") vs $NUEVO: $(tail -4 "$(LOG)")"
-  grep -q "era del pid $HIJO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $HIJO" || mal "T39L el registro no dice qué candado pisó: $(tail -4 "$(LOG)")"
+  [ -n "$DUENO" ] && grep -q "era del pid $DUENO, que ya no existe" "$(LOG)" && ok "T39L el registro dice que pisó el candado del pid $DUENO" || mal "T39L el registro no dice qué candado pisó (se cortó el pid $HIJO, el candado era de «${DUENO}»): $(grep -i candado "$(LOG)" | tail -3 | tr '\n' ' ')"
   [ ! -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L y lo soltó al terminar" || mal "T39L quedó el candado"
   # nunca un login: toda salida a la red del arranque corrió sin poder preguntar nada
   if [ -s "$TESTIGO" ] && ! grep -v -q '^GCM_INTERACTIVE=never GIT_TERMINAL_PROMPT=0$' "$TESTIGO"; then ok "T39L las $(wc -l < "$TESTIGO" | tr -d ' ') salidas a la red corrieron con GCM_INTERACTIVE=never y GIT_TERMINAL_PROMPT=0"

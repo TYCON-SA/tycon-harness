@@ -13,6 +13,8 @@ const { spawnSync, spawn } = require('child_process'); // spawn: dos procesos qu
 const ROOT = path.join(__dirname, '..', '..');
 const SLOTS = path.join(ROOT, 'scripts', 'tools', 'work-slots.js');
 const S = require(SLOTS);
+// the key Claude Code writes for a folder in its configuration: on Windows it is not the native path
+const { claveDeTerminal: keyOf } = require(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js'));
 
 // Pinned dates and no background maintenance: the toy commits are the same on every run.
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
@@ -146,7 +148,7 @@ test('S8 Release_NotASlot_Refuses: una carpeta que no es un puesto no se toca', 
 test('S9 PendingTrust_ListsTheUntrusted_WithTheirCd: lista los puestos que Claude Code no tiene aprobados, cada uno con su cd', () => {
   const t = toy({ cap: 3 });
   S.ensure(t.opts);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ oauthAccount: { secreto: 'no-se-imprime' }, projects: { [slot(t, 2)]: { hasTrustDialogAccepted: true } } }));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ oauthAccount: { secreto: 'no-se-imprime' }, projects: { [keyOf(slot(t, 2))]: { hasTrustDialogAccepted: true } } }));
   const r = S.pendingTrust(t.opts);
   assert.strictEqual(r.ok, true, r.message);
   assert.deepStrictEqual(r.pending, [slot(t, 1), slot(t, 3)]);
@@ -160,7 +162,7 @@ test('S9 PendingTrust_ListsTheUntrusted_WithTheirCd: lista los puestos que Claud
 test('S10 PendingTrust_AllTrusted_OrUnreadable: todos aprobados lo dice; una configuración que no se lee es «no sé», no «todos aprobados»', () => {
   const t = toy({ cap: 1 });
   S.ensure(t.opts);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [slot(t, 1)]: { hasTrustDialogAccepted: true } } }));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [keyOf(slot(t, 1))]: { hasTrustDialogAccepted: true } } }));
   const all = S.pendingTrust(t.opts);
   assert.deepStrictEqual(all.pending, []);
   assert.match(all.message, /aprobados/);
@@ -184,20 +186,20 @@ test('8.187 T12 PendingTrust_PrincipalAprobada_NoAlcanza @story-8.187 @ac-11: co
   // no anota esa aprobación en ~/.claude.json; la regla de 2.1.312 (heredar la de la principal) decía «todos aprobados»
   const t = toy({ cap: 2 });
   S.ensure(t.opts);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [t.repo]: { hasTrustDialogAccepted: true } } }));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [keyOf(t.repo)]: { hasTrustDialogAccepted: true } } }));
   const r = S.pendingTrust(t.opts);
   assert.strictEqual(r.ok, true, r.message);
   assert.deepStrictEqual(r.pending, [slot(t, 1), slot(t, 2)], 'la principal aprobada no prueba nada de sus puestos');
   assert.match(r.message, /no sé/);
   assert.doesNotMatch(r.message, /todos aprobados|están aprobados/);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [t.repo]: { hasTrustDialogAccepted: false } } }));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [keyOf(t.repo)]: { hasTrustDialogAccepted: false } } }));
   assert.deepStrictEqual(S.pendingTrust(t.opts).pending, [slot(t, 1), slot(t, 2)]);
 });
 
 test('F159 T1 PendingTrust_SoloLaEntradaPropiaCuenta: un puesto con su propia aprobación anotada no sale; uno sin ella sale como «no sé», con su cd; sin configuración, ninguno se da por aprobado', () => {
   const t = toy({ cap: 2 });
   S.ensure(t.opts);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [t.repo]: { hasTrustDialogAccepted: true }, [slot(t, 1)]: { hasTrustDialogAccepted: true } } }));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [keyOf(t.repo)]: { hasTrustDialogAccepted: true }, [keyOf(slot(t, 1))]: { hasTrustDialogAccepted: true } } }));
   const r = S.pendingTrust(t.opts);
   assert.deepStrictEqual(r.pending, [slot(t, 2)]);
   assert.match(r.message, /no sé/);
@@ -227,6 +229,48 @@ test('F159 T10 PendingTrust_CuentaDondeYaAbrióUnaSesión: un puesto donde una s
   assert.match(S.pendingTrust(t.opts).message, /aprobados/);
   fs.writeFileSync(S.acceptedFile(t.home), '{roto');
   assert.deepStrictEqual(S.pendingTrust(t.opts).pending, [slot(t, 1), slot(t, 2)]);
+});
+
+test('T-1999 T1 TrustCheck_WindowsKey: en Windows, un puesto anotado por Claude Code con barras normales y la unidad en mayúscula cuenta como aprobado; uno sin aprobar, uno rechazado o uno anotado sólo con la forma de la extensión, no', () => {
+  const t = toy({ cap: 1 });
+  const projects = {
+    'C:/src/proyecto--slot-1': { hasTrustDialogAccepted: true },
+    'C:/src/proyecto--slot-3': { hasTrustDialogAccepted: false },
+    'c:/src/proyecto--slot-4': { hasTrustDialogAccepted: true },
+  };
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects }));
+  const win = S.trustCheck({ home: t.home, env: {}, platform: 'win32' });
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-1'), true, 'aprobado, con la ruta nativa');
+  assert.strictEqual(win.trusted('c:\\src\\proyecto--slot-1'), true, 'la misma carpeta con la unidad en minúscula');
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-2'), false, 'sin entrada');
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-3'), false, 'con la aprobación en falso');
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-4'), false, 'la terminal no lee la forma de la extensión');
+  // fuera de Windows la barra invertida es un carácter más del nombre: no se convierte
+  const mac = S.trustCheck({ home: t.home, env: {}, platform: 'darwin' });
+  assert.strictEqual(mac.trusted('C:\\src\\proyecto--slot-1'), false);
+});
+
+test('T-1999 T2 AcceptedFolders_WindowsForms: en Windows, una carpeta donde ya abrió una sesión se reconoce con cualquiera de las dos formas de su ruta, no se anota dos veces y se saca con cualquiera; otra carpeta no cuenta', () => {
+  const t = toy({ cap: 1 });
+  const file = S.acceptedFile(t.home);
+  const folders = () => JSON.parse(fs.readFileSync(file, 'utf8')).folders;
+  const write = (list) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ folders: list })); };
+  write(['C:\\src\\proyecto--slot-1', 'c:/src/proyecto--slot-2']);
+  const win = S.trustCheck({ home: t.home, env: {}, platform: 'win32' });
+  assert.strictEqual(win.trusted('C:/src/proyecto--slot-1'), true);
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-1'), true);
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-2'), true);
+  assert.strictEqual(win.trusted('C:\\src\\proyecto--slot-3'), false);
+  // la misma carpeta real, anotada antes con la otra forma de barras
+  const real = t.repo;
+  const other = real.includes('\\') ? real.replace(/\\/g, '/') : real.replace(/\//g, '\\');
+  write([other]);
+  S.noteAccepted({ home: t.home, folder: real, platform: 'win32' });
+  assert.deepStrictEqual(folders(), [other], 'ya estaba: no se anota de nuevo');
+  S.noteAccepted({ home: t.home, folder: real, accepted: false, platform: 'win32' });
+  assert.deepStrictEqual(folders(), [], 'se saca aunque esté con la otra forma');
+  S.noteAccepted({ home: t.home, folder: real, platform: 'win32' });
+  assert.deepStrictEqual(folders(), [real], 'se anota la ruta nativa');
 });
 
 test('F159 T11 Take_SoloUnoYaAceptado: con trusted toma el primer puesto libre ya aceptado; no crea puestos, no toma uno sin aceptar y, sin ninguno, dice none', () => {

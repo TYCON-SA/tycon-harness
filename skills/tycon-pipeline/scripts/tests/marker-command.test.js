@@ -210,16 +210,19 @@ test('T2c MarkerCommand_SignGateCli @story-8.278 @story-8.308 @ac-1 @ac-2 @ac-3 
 test('T2i MarkerCommand_WrittenTextTarget_GitBashPathOnWindows @fix-T-1451 — en Windows el destino se mira por su ruta de Windows', () => {
   const fs = require('fs');
   const os = require('os');
-  const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'marker-command-target-')));
+  const { WIN, slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
+  const lab = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'marker-command-target-')));
   try {
     fs.writeFileSync(path.join(lab, 'run.sh'), '');
     fs.linkSync(path.join(lab, 'run.sh'), path.join(lab, 'b.md'));
     fs.writeFileSync(path.join(lab, 'solo.md'), '');
-    // fuera de Windows, como siempre: el otro nombre de un guion no es un archivo común; uno nuevo y uno solo, sí
-    const aqui = { platform: 'linux' };
-    assert.strictEqual(mc.destinoComun(`${lab}/b.md`, aqui), false, 'un segundo nombre de un guion');
-    assert.strictEqual(mc.destinoComun(`${lab}/solo.md`, aqui), true);
-    assert.strictEqual(mc.destinoComun(`${lab}/nuevo.md`, aqui), true);
+    // el otro nombre de un guion no es un archivo común; uno nuevo y uno solo, sí. En Windows, con la ruta como la escribe
+    // el bash de Git (`/c/…`), que es la del comando que se mira
+    const aqui = { platform: WIN ? 'win32' : 'linux' };
+    const enBash = WIN ? slashPath(lab).replace(/^([A-Z]):/, (_, d) => `/${d.toLowerCase()}`) : lab;
+    assert.strictEqual(mc.destinoComun(`${enBash}/b.md`, aqui), false, 'un segundo nombre de un guion');
+    assert.strictEqual(mc.destinoComun(`${enBash}/solo.md`, aqui), true);
+    assert.strictEqual(mc.destinoComun(`${enBash}/nuevo.md`, aqui), true);
     // en Windows: lo que no se puede traducir no se da por archivo nuevo
     const win = { platform: 'win32' };
     assert.strictEqual(mc.destinoComun('/usr/share/a.md', win), false, 'una ruta de la instalación de Git no se adivina');

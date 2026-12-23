@@ -4,6 +4,9 @@
 # verifica allow / block / escalate + los frenos. NO wirea nada vivo. Limpia al final.
 set -u
 cd "$(dirname "$0")/.."
+# Lo que lee node adentro de un texto (un JSON, el código de un `require`) va con native_path: en Windows el bash de Git
+# da `/tmp/…` y `/d/…`, que MSYS traduce sólo cuando la ruta es un argumento suelto, y node los lee como otra carpeta.
+. ../../../scripts/tests/lib/native-path.sh
 # 🔴 HOME falso. Sin él, esta suite correría contra el HOME REAL del dev: al empezar BORRARÍA su
 # `STOP_AUTONOMY` (soltando un freno que una persona puso a propósito) y en el caso H lo CREA
 # — frenando, en esa ventana, cualquier otra corrida autónoma de la máquina que cerrara turno. Un test
@@ -83,7 +86,7 @@ fi
 
 # P) el rótulo de las pruebas no dice cuántas fallan: que BAJE la cantidad en rojo (la escribe el portón en
 # .advisors/tests-result.json del repo) también es avance. Sin la cantidad, vale la regla del rótulo.
-REPO_P="$(mktemp -d)"; mkdir -p "$REPO_P/.advisors"
+REPO_P="$(native_path "$(mktemp -d)")"; mkdir -p "$REPO_P/.advisors"
 tr_p() { printf '{"suite_green":false,"totals":{"total":20,"passed":%s,"failed":%s}}' "$((20-$1))" "$1" > "$REPO_P/.advisors/tests-result.json"; }
 mk_p() { printf '{"storyId":"X","repoPath":"%s","autonomous":true,"iter":1,"lastFailures":["tests → red:exit=1"],%s"checks":{"tests":"red:exit=1"}}' "$REPO_P" "$1" > "$MK"; }
 
@@ -309,8 +312,9 @@ fi
 
 # T17) CierreDeTurno_ConOtraVuelta_DiceQueFaltaRevisar: un .js cambiado después de los revisores, dentro de un repo (código).
 # Fuera de todo repo ya no cuenta (8.270): el archivo va en una carpeta con `.git`.
-mkdir -p "$HOME/con-repo/.git"
-echo "{\"storyId\":\"7.7\",\"autonomous\":false,$TERM_H,\"fileEvents\":[{\"path\":\"$HOME/con-repo/src/a.js\",\"ts\":\"2026-10-15T10:20:00Z\",\"code\":true}]}" > "$MK"
+CON_REPO="$(native_path "$HOME/con-repo")"
+mkdir -p "$CON_REPO/.git"
+echo "{\"storyId\":\"7.7\",\"autonomous\":false,$TERM_H,\"fileEvents\":[{\"path\":\"$CON_REPO/src/a.js\",\"ts\":\"2026-10-15T10:20:00Z\",\"code\":true}]}" > "$MK"
 run_strict; M17=$(mensaje)
 if printf '%s' "$M17" | grep -q 'tiene código cambiado después de los revisores' && ! printf '%s' "$M17" | grep -q 'marker.js clear'; then
   echo "✓ T17 CierreDeTurno_ConOtraVuelta_DiceQueFaltaRevisar"
@@ -320,7 +324,7 @@ fi
 
 # T27) CierreDeTurno_AvisoQueFalla_NoFrena: la biblioteca del aviso lanza; el turno cierra y la falla queda en gates.log.
 PRE="$HOME/rompe-finished-open.js"
-echo "require('$PWD/lib/finished-open.js').stopLines = () => { throw new Error('aviso roto t27'); };" > "$PRE"
+echo "require('$(native_path "$PWD")/lib/finished-open.js').stopLines = () => { throw new Error('aviso roto t27'); };" > "$PRE"
 echo "{\"storyId\":\"7.7\",\"autonomous\":false,$TERM_H}" > "$MK"
 OUT27=$(printf '%s' "$EV" | node --require "$PRE" "$HOOK" 2>/dev/null); R27=$?
 if [ "$R27" -eq 0 ] && ! printf '%s' "$OUT27" | grep -q '"decision"' && grep -q 'aviso roto t27' ~/.claude/.tycon-pipeline/gates.log; then
@@ -366,7 +370,11 @@ fi
 # el cierre no mide ni cuenta: deja cerrar y dice por qué. 🔴 rojo: medir el rojo anotado mientras la corrida nueva sigue.
 LOCK=~/.claude/.tycon-pipeline/run-check-locks/e2e-prueba
 mkdir -p "$LOCK"
-printf '%s\n%s\n%s\n' "$$" "$(hostname)" "tok" > "$LOCK/pid"
+# el proceso vivo es esta prueba, con el número que ve node: en Windows `$$` es el de MSYS, que Windows no conoce, y el
+# suyo está en /proc/<pid>/winpid. Sin poder leerlo queda uno que no es un número, y T30 da rojo
+VIVO=$$
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) VIVO="$(cat "/proc/$$/winpid" 2>/dev/null)"; VIVO="${VIVO:-sin-numero}" ;; esac
+printf '%s\n%s\n%s\n' "$VIVO" "$(hostname)" "tok" > "$LOCK/pid"
 AHORA=$(node -e 'process.stdout.write(new Date().toISOString())')
 HACE2H=$(node -e 'process.stdout.write(new Date(Date.now()-2*3600e3).toISOString())')
 dueno() { echo "{\"check\":\"e2e\",\"session\":\"$1\",\"startedAt\":\"$2\"}" > "$LOCK/owner.json"; }
@@ -388,7 +396,7 @@ for caso in otra muerto vieja; do
   case "$caso" in
     otra) dueno otra "$AHORA" ;;
     muerto) dueno stoptest "$AHORA"; printf '%s\n%s\n%s\n' "999999" "$(hostname)" "tok" > "$LOCK/pid" ;;
-    vieja) dueno stoptest "$HACE2H"; printf '%s\n%s\n%s\n' "$$" "$(hostname)" "tok" > "$LOCK/pid" ;;
+    vieja) dueno stoptest "$HACE2H"; printf '%s\n%s\n%s\n' "$VIVO" "$(hostname)" "tok" > "$LOCK/pid" ;;
   esac
   run_strict
   printf '%s' "$OUT" | grep -q 'AUTONOMÍA DETENIDA' && echo "✓ T30b CandadoQueNoCuenta_MideComoSiempre ($caso)" || { echo "✗ T30b ($caso): «${OUT}»"; fail=1; }
