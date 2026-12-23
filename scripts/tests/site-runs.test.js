@@ -880,7 +880,8 @@ test('T30 Pasos_NombresDeLaImagen @story-2.27 @ac-18', () => {
   const skills = tmp('site-runs-skills-');
   const lib = path.join(skills, 'tycon-pipeline', 'scripts', 'lib');
   fs.mkdirSync(lib, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'), path.join(lib, 'steps.js'));
+  // la tabla y sus datos, al lado, como los copia la imagen (skills/tycon-pipeline/scripts/ entero)
+  for (const f of ['steps.js', 'steps.json']) fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', f), path.join(lib, f));
   const M = runs.modelo(tmp('vacia-'), { buzon: mundo({ marcadores: false }), soloBuzon: true, skillsDir: skills });
   assert.strictEqual(M.pasos.fuente, 'skill');
   assert.ok(M.pasos.nombres.every((n) => !/^\d$/.test(n)), 'con nombre');
