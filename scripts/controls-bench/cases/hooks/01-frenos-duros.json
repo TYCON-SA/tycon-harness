@@ -10515,6 +10515,13 @@
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
         },
         {
+          "id": "signatures-converted-consola-frena",
+          "type": "must-block",
+          "_por_que": "F2 2b: la marca de la conversión dice hasta dónde se pasaron al registro común la designación y las respuestas que trae gates.log; movida a mano, una designación escrita en gates.log después de la marca no se vería.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "/bin/cp /tmp/g \"$HOME/.claude/.tycon-pipeline/signatures-converted.json\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["no se escribe a mano"] }
+        },
+        {
           "id": "adversarial-skip-registro-bin-cp-frena",
           "type": "must-block",
           "_por_que": "Story 8.116, pase adversarial: las formas de consola que escribían el renglón firmado del registro sin intérprete (la huella sale con shasum). Una por caso.",

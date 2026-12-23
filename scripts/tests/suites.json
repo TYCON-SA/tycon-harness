@@ -5507,6 +5507,12 @@
       "requiere": []
     },
     {
+      "__nota": "la designación de la coordinadora y las respuestas a una revisión en el registro común (scripts/lib/signature-log.js appendSuceso, convertirSucesos, bitacoraConSucesos): la copia en gates.log, la conversión de lo que trae una versión de antes sin repetir, el candado con cuatro procesos a la vez, la marca, borrar el común o la marca, y la mezcla por posición. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-events.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la lectura doble del registro de firmas (scripts/lib/signature-log.js conFirmasDelComun): desde el primer renglón v 2 de la carpeta, los frenos leen la firma del común con los mismos campos que el -signed de gates.log; sin v 2, lo mismo que antes. firmar() escribe el común en firme y la consola no copia encima. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/signature-dual-read.test.js",

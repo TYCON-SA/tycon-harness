@@ -3,7 +3,7 @@
   "counters": {
     "code-lines": { "ceiling": 490491, "day4": 455000, "margin": 2000 },
 
-    "code-files": { "ceiling": 1083, "day4": 1005 },
+    "code-files": { "ceiling": 1081, "day4": 1005 },
 
     "copied-lines": { "ceiling": 5533, "day4": 5700 },
 
@@ -29,7 +29,7 @@
 
     "write-guards": { "ceiling": 2, "day4": 1 },
 
-    "write-guard-libraries": { "ceiling": 39, "day4": 30 },
+    "write-guard-libraries": { "ceiling": 37, "day4": 30 },
 
     "write-guard-lines": { "ceiling": 19498, "day4": 17000, "margin": 200 },
 

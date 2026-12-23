@@ -250,8 +250,10 @@ test('DesignacionVigente_RegistroReescrito_SeLeeEntero @T-531', () => {
   fs.writeFileSync(`${log}.tmp`, `${JSON.stringify(designa('s-renombre', T(-7)))}\n`);
   fs.renameSync(`${log}.tmp`, log);
   assert.equal(cw.designacionVigente({ dir }).sesion, 's-renombre');
-  // borrado: nadie coordina
+  // borrar gates.log ya no saca a nadie: la designación vive en el registro común. Borrados los dos, nadie coordina
   fs.rmSync(log);
+  assert.equal(cw.designacionVigente({ dir }).sesion, 's-renombre');
+  require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'common-log.js')).emptyRecords(dir);
   assert.equal(cw.designacionVigente({ dir }), null);
 });
 
