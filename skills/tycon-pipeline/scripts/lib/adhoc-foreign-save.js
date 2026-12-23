@@ -75,9 +75,10 @@ function git(dir, args, { binario = false, sale = [0] } = {}) {
 
 /**
  * La URL de un remoto, igual por ssh o https: sin usuario ni `.git` final, y entera en minúsculas (los servidores de
- * repos no distinguen la ruta; comparar de más sólo niega de más). Una ruta, real.
+ * repos no distinguen la ruta; comparar de más sólo niega de más). Una ruta, real. `plataforma` existe para las pruebas:
+ * en Windows la barra invertida también separa carpetas, y la ruta real la trae así.
  */
-function normalizarUrl(url, base) {
+function normalizarUrl(url, base, { plataforma = process.platform } = {}) {
   const u = String(url || '').trim();
   const m = servidorYRuta(u);
   if (m) {
@@ -85,8 +86,10 @@ function normalizarUrl(url, base) {
     const ruta = m.ruta.replace(/\/+$/, '').replace(/\.git$/i, '').replace(/^\/+/, '').toLowerCase();
     return deAzure(host, ruta) || `${host}/${ruta}`;
   }
-  // una ruta: la del repo y la de su carpeta `.git` son el mismo repo
-  const sinGit = (p) => p.replace(/\/+$/, '').replace(/\/\.git$/i, '').replace(/\.git$/i, '');
+  // una ruta: la del repo y la de su carpeta `.git` son el mismo repo, con la barra que separa carpetas en el sistema
+  const sinGit = plataforma === 'win32'
+    ? (p) => p.replace(/[\\/]+$/, '').replace(/[\\/]\.git$/i, '').replace(/\.git$/i, '')
+    : (p) => p.replace(/\/+$/, '').replace(/\/\.git$/i, '').replace(/\.git$/i, '');
   try { return sinGit(fs.realpathSync(path.resolve(base || process.cwd(), u.replace(/^file:\/\//, '')))); } catch (_) { return sinGit(u); }
 }
 

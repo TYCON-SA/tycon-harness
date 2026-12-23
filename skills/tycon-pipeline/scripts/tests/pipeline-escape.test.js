@@ -375,6 +375,12 @@ test('T16 Avisos_NoRecetanLosEscapes @story-8.96 — los avisos y las instruccio
 
 const { execFileSync } = require('child_process');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
+// Estos casos corren el guion como si lo hubiera lanzado la ventana de Mac o Linux. En Windows la ventana pide que al guion
+// lo lance la consola de la herramienta, y en un Windows de verdad el arnés no deja fingir otro sistema (runtime-waiver.js);
+// tampoco se delega (firman el click o el «aprobado»). En Windows quedan sin medir, con el motivo a la vista: esa ventana la
+// miden windows-control-signature.test.js y runtime-waiver-windows.test.js
+const SIN_VENTANA = process.platform === 'win32'
+  && 'NO MEDIDO en Windows: la ventana de Windows pide que al guion lo lance la consola de la herramienta, y en Windows no se delega; la prueba imita la ventana de Mac y Linux (la de Windows la miden windows-control-signature y runtime-waiver-windows)';
 const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
 const { conVentana, arbolDelFreno, arbolDelGuion } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 // los guiones van dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js); node los corre igual
@@ -449,7 +455,7 @@ function laboratorioOtraSesion(t) {
 const APROBAR = ['complete-step', 'approve-plan', '--for-session', DESTINO, '--approved', 'dale, seguí'];
 const EXIMIR = ['waive-critical', '--rule', 'SEC-C1', '--reason', 'lo cubre otra capa', '--for-session', DESTINO];
 
-test('Guion_ForSession_EscribeElMarcadorDestino (T5) @story-8.142 @ac-2 @ac-3', (t) => {
+test('Guion_ForSession_EscribeElMarcadorDestino (T5) @story-8.142 @ac-2 @ac-3', { skip: SIN_VENTANA }, (t) => {
   const lab = laboratorioOtraSesion(t);
   const deCoord = lab.leer(COORD);
   // el plan de ses-a, aprobado en la ventana de ses-coord
@@ -563,7 +569,7 @@ test('Guion_ForSession_PlanSinCita_DiceQueFaltaYElComando: el plan de otra sesi�
   assert.deepStrictEqual(ow.firmasDelComando(lab.comando(['complete-step', 'approve-plan', '--for-session', DESTINO])), []);
 });
 
-test('Guion_ForSession_EjecucionPerdida_DiceQuienPidio (T5) @story-8.142 @ac-3', (t) => {
+test('Guion_ForSession_EjecucionPerdida_DiceQuienPidio (T5) @story-8.142 @ac-3', { skip: SIN_VENTANA }, (t) => {
   // la apertura de la ejecución de ses-a en el registro, como la deja el arranque del pipeline
   const abrir = (lab) => require(path.join(SCRIPTS, 'lib', 'open-runs.js')).abrir({ sid: DESTINO, story: '9.91', storyPath: lab.stories[DESTINO], repo: lab.repo,
     runDir: JSON.parse(lab.leer(DESTINO)).runDir || path.join(lab.repo, '.advisors', 'pipeline-runs', '9.91-juguete'), home: lab.home });
@@ -592,7 +598,7 @@ test('Guion_ForSession_EjecucionPerdida_DiceQuienPidio (T5) @story-8.142 @ac-3',
   for (const c of cierres) assert.strictEqual(c.por, COORD, c.motivo);
 });
 
-test('Guion_ForSession_SalidaDeOtraSesion_PorDelegacionYSinFirma', (t) => {
+test('Guion_ForSession_SalidaDeOtraSesion_PorDelegacionYSinFirma', { skip: SIN_VENTANA }, (t) => {
   const abrir = (lab) => require(path.join(SCRIPTS, 'lib', 'open-runs.js')).abrir({ sid: DESTINO, story: '9.91', storyPath: lab.stories[DESTINO], repo: lab.repo,
     runDir: JSON.parse(lab.leer(DESTINO)).runDir || path.join(lab.repo, '.advisors', 'pipeline-runs', '9.91-juguete'), home: lab.home });
   const designar = (lab) => {
@@ -644,7 +650,7 @@ test('Guion_ForSession_SalidaDeOtraSesion_PorDelegacionYSinFirma', (t) => {
 
 // 🔴 Falla con: el freno deja pasar una excepción de trámite delegada y su guion la niega («no trae el control previo»):
 // owner-next la daría por delegada y la coordinadora no la podría firmar.
-test('ExcepcionesDeTramite_ForSession_ElGuionFirmaPorDelegacion', (t) => {
+test('ExcepcionesDeTramite_ForSession_ElGuionFirmaPorDelegacion', { skip: SIN_VENTANA }, (t) => {
   const designar = (lab) => {
     const d = { name: 'relay-designation', status: 'ok', ts: new Date(AHORA - 3600000).toISOString(), sesion: COORD, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.appendFileSync(path.join(lab.estadoDir, 'gates.log'), `${[d, DS.confirmationRecord(d, new Date(AHORA - 3500000).toISOString())].map((l) => JSON.stringify(l)).join('\n')}\n`);
@@ -675,7 +681,7 @@ test('ExcepcionesDeTramite_ForSession_ElGuionFirmaPorDelegacion', (t) => {
 
 // 🔴 Falla con: cerrar como deuda, el rojo esperado de la matriz y apagar el modo autónomo, delegados en el perfil, no
 // se pueden correr para otra sesión (los pedía el freno de seguridad en la sesión propia): le llegaban al dueño.
-test('TresFirmasDelFreno_ForSession_LaCoordinadoraLasFirmaPorDelegacion', (t) => {
+test('TresFirmasDelFreno_ForSession_LaCoordinadoraLasFirmaPorDelegacion', { skip: SIN_VENTANA }, (t) => {
   const designar = (lab) => {
     const d = { name: 'relay-designation', status: 'ok', ts: new Date(AHORA - 3600000).toISOString(), sesion: COORD, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.appendFileSync(path.join(lab.estadoDir, 'gates.log'), `${[d, DS.confirmationRecord(d, new Date(AHORA - 3500000).toISOString())].map((l) => JSON.stringify(l)).join('\n')}\n`);
@@ -755,7 +761,7 @@ test('TresFirmasDelFreno_ConElTramiteDelPerfil_NiElRojoDeUnControlNiOtraSesion',
   assert.notStrictEqual(rojo.decision, 'allow', rojo.texto);
 });
 
-test('Guion_ForSession_Delegada_SeisLlaves (T7) @story-8.142 @ac-4', (t) => {
+test('Guion_ForSession_Delegada_SeisLlaves (T7) @story-8.142 @ac-4', { skip: SIN_VENTANA }, (t) => {
   const designar = (lab, { sesion = COORD, confirmada = true } = {}) => {
     const d = { name: 'relay-designation', status: 'ok', ts: new Date(AHORA - 3600000).toISOString(), sesion, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     const lineas = [d, ...(confirmada ? [DS.confirmationRecord(d, new Date(AHORA - 3500000).toISOString())] : [])];
@@ -809,7 +815,7 @@ test('Guion_ForSession_Delegada_SeisLlaves (T7) @story-8.142 @ac-4', (t) => {
   assert.strictEqual(lab.pedir(lab.comando(APROBAR), { delegacion: delegacion() }).decision, 'ask', 'la misma story');
 });
 
-test('Guion_ForSession_OtraCorridaEnElMedio_Sale2 (T16) @story-8.142 @ac-2', (t) => {
+test('Guion_ForSession_OtraCorridaEnElMedio_Sale2 (T16) @story-8.142 @ac-2', { skip: SIN_VENTANA }, (t) => {
   const lab = laboratorioOtraSesion(t);
   assert.strictEqual(lab.pedir(lab.comando(APROBAR)).decision, 'ask');
   const reg = JSON.parse(fs.readFileSync(path.join(ow.carpeta(lab.home), lab.vigentes()[0]), 'utf8'));
@@ -841,7 +847,7 @@ const pedirDe = (lab, guion, args, sid = COORD) => ow.decidir({
   evento: { session_id: sid, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: comandoDe(guion, args) }, cwd: lab.repo },
   escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
 
-test('ForceManual_Canonica_PideFirma (T8) @story-8.142 @ac-5 @ac-8', (t) => {
+test('ForceManual_Canonica_PideFirma (T8) @story-8.142 @ac-5 @ac-8', { skip: SIN_VENTANA }, (t) => {
   const lab = laboratorioOtraSesion(t);
   const deCoord = lab.leer(COORD);
   const paraD = ['set-check', 'dod', 'green', '--force-manual', '--for-session', DESTINO];
@@ -895,7 +901,7 @@ function vueltaSinRevisores(lab, sid) {
   fs.appendFileSync(path.join(dir, `${sid}.jsonl`), `${JSON.stringify({ ts: new Date(AHORA - 120000).toISOString(), event: 'step5-start', expected: ['rev-a'] })}\n`);
 }
 
-test('TrustRan_Canonica_PideFirma (T9) @story-8.142 @ac-6 @ac-8', (t) => {
+test('TrustRan_Canonica_PideFirma (T9) @story-8.142 @ac-6 @ac-8', { skip: SIN_VENTANA }, (t) => {
   const lab = laboratorioOtraSesion(t);
   vueltaSinRevisores(lab, DESTINO);
   const contar = (extra) => ['check-count', '--repo', lab.repo, '--story', lab.stories[DESTINO], '--ran', 'rev-a', ...extra];
@@ -952,7 +958,7 @@ function conCriterio(lab) {
   lab.env.TYCON_WAIVER_LOG = path.join(lab.base, 'home-waivers.jsonl');
 }
 
-test('RuntimeWaiver_ForSession_HistoriaDelDestino (T11) @story-8.142 @ac-7', (t) => {
+test('RuntimeWaiver_ForSession_HistoriaDelDestino (T11) @story-8.142 @ac-7', { skip: SIN_VENTANA }, (t) => {
   const lab = laboratorioOtraSesion(t);
   conCriterio(lab);
   const wd = require(path.join(SCRIPTS, 'lib', 'waiver-display.js'));
