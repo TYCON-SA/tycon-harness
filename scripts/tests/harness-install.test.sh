@@ -1650,7 +1650,7 @@ if suite_part 1 && corre T79; then
   # Un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace:
   # renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
   printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$GH_DIR/pre-push.suyo" \
-    && rm -f "$OURS/pre-push" && ln -s "$GH_DIR/pre-push.suyo" "$OURS/pre-push"
+    && rm -f "$OURS/pre-push" && make_link "$GH_DIR/pre-push.suyo" "$OURS/pre-push"
   gh_run
   { [ "$RC" = 0 ] && [ -L "$OURS/pre-push" ] && grep -q 'git-pre-push-global.sh' "$GH_DIR/pre-push.suyo" \
       && ! grep -q 'versión vieja, laboratorio' "$GH_DIR/pre-push.suyo" && [ -x "$GH_DIR/pre-push.suyo" ]; } \
