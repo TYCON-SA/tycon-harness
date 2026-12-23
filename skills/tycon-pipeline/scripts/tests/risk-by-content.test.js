@@ -733,7 +733,8 @@ test('T23 RiesgoPorContenido_InterruptorApagaLaSombra @story-10.36 T-1817', asyn
     assert.deepStrictEqual(j && [j.veredicto, j.causa], ['alto', null], JSON.stringify(j));
   });
   // la copia del freno de producción acepta la clave: escribirla en el perfil no le rompe la configuración
-  const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js'));
+  // cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+  const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'guard-opt.js')).guardLib('lib/tycon-config.js');
   const conClave = casaConConfig({ perfil: { switches: { risk_shadow: 'off' } } });
   const g = GC.leerParaHook({ env: conClave.env, home: conClave.home });
   assert.equal(g.ok, true, g.aviso);

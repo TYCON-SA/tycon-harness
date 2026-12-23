@@ -73,7 +73,8 @@ function ruleOf(style) {
 }
 
 test('T2 LectorDelFreno_AceptaAuto @story-8.149 @ac-1 — la copia del lector del freno no lee como rota una configuración con auto', () => {
-  const G = require(GUARD_LIB);
+  // la copia del freno, cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+  const G = require('./lib/guard-opt.js').guardLib('lib/tycon-config.js');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'resp-lang-guard-'));
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   const arnes = fs.mkdtempSync(path.join(os.tmpdir(), 'resp-lang-guard-arnes-'));
