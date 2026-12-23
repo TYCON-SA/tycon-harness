@@ -14,7 +14,6 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { pathKey, nativePath } = require('./path-resolver.js');
 
 /** La rama que deja anotada quien arma un clon en un commit suelto (la misma que lee companion-repos.js `ramaDe`). */
@@ -22,8 +21,9 @@ const RAMA_DE_LA_CORRIDA = 'tycon.runBranch';
 
 function gitDeVerdad(dir, args) {
   // el idioma de git fijo: «not a git repository» se reconoce por su texto en inglés
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo(process.env, { GIT_OPTIONAL_LOCKS: '0' });
-  return spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+  const { idiomaFijo, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const r = runGit(dir, args, { env: idiomaFijo(process.env, { GIT_OPTIONAL_LOCKS: '0' }), timeout: 15000, maxBuffer: 1024 * 1024 });
+  return { error: r.error, status: r.status, stdout: r.raw, stderr: r.err };
 }
 
 /** En Windows, `/d/x` (la forma de Git Bash) es `D:\x`: la regla de rutas del arnés (path-shape.js). */

@@ -28,16 +28,15 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { relativeInside } = require('./path-resolver.js');
 
 const BASES_QUE_SIRVEN = new Set(['marcador', 'env']);
 const TOPE = 64 * 1024 * 1024;
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: TOPE, timeout: 120000 });
+  const r = require('./path-resolver.js').runGit(repo, args, { timeout: 120000, maxBuffer: TOPE });
   if (r.error) return { error: r.error.code || r.error.message };
-  return { status: r.status, out: String(r.stdout || '') };
+  return { status: r.status, out: r.raw };
 }
 
 /** Los renglones (del lado nuevo) que cambió la historia en un archivo: `{ rangos }` o `{ error }`. */

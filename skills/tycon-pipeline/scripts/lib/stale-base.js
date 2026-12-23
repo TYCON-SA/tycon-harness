@@ -20,7 +20,6 @@
  * `main`. No se trae nada de la red: las copias de trabajo comparten las referencias del repo, y la del remoto es la de la
  * última vez que alguna sesión la trajo. Lo que no se puede medir se dice («no medido»), nunca se toma por «al día».
  */
-const { spawnSync } = require('child_process');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // commits de la principal (por su primer padre) que una rama puede tener atrás al arrancar sin que se haga nada: más o
@@ -29,9 +28,9 @@ const MAX_ATRAS = 50;
 const RAMAS = ['origin/HEAD', 'origin/main', 'main'];
 
 function git(repo, args, timeout = 60000) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = require('./path-resolver.js').runGit(repo, args, { timeout, maxBuffer: 1024 * 1024 });
   if (r.error) return { error: `git no se pudo ejecutar (${r.error.code || r.error.message})` };
-  return { status: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim().split('\n')[0] };
+  return { status: r.status, out: r.out, err: r.err.split('\n')[0] };
 }
 
 /** La rama principal del remoto: `{ rama, sha }` o `{ motivo }`. */

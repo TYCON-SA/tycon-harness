@@ -29,7 +29,6 @@
  * `-C` o del `cd` que lo precede. Un git cuya carpeta no se sabe con certeza no se juzga, y si git no contesta, la regla
  * no frena: no saber no es una violación.
  */
-const { spawnSync } = require('child_process');
 const path = require('path');
 
 // las opciones de `git commit`, `git push` y `git checkout`/`switch` con el valor en la palabra siguiente
@@ -42,10 +41,7 @@ const CREA = new Set(['-b', '-B', '-c', '-C', '--orphan', '--create', '--force-c
 const RAMA_ACTUAL = /^(?:\$\(|`)\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+(-q\s+)?HEAD)\s*(?:\)|`)$/;
 const DE_CHECKOUT = new Set(['checkout', 'switch']);
 
-function git(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim() };
-}
+const git = (dir, args) => require('./path-resolver.js').runGit(dir, args, { timeout: 10000, maxBuffer: 1024 * 1024 });
 const brake = () => require('./save-brake.js');
 const esCompartida = (rama) => brake().RAMAS_COMPARTIDAS.includes(rama) || /^release\//.test(rama);
 const carpeta = (g) => (!g.cdOpaco && Array.isArray(g.dirs) && g.dirs.length === 1 ? g.dirs[0] : null);

@@ -22,7 +22,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const R = require('./path-resolver.js');
 
@@ -31,10 +30,7 @@ const NOMBRES = ['advisors.yaml', 'advisors.yml'];
 const clave = R.nameKey;
 const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
 
-function git(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), status: r.status };
-}
+const git = (dir, args) => require('./path-resolver.js').runGit(dir, args, { timeout: 5000, maxBuffer: 1024 * 1024 });
 
 /** Por qué `n` no vale como nombre de hermano, o null. */
 function problemaDelNombre(n) {

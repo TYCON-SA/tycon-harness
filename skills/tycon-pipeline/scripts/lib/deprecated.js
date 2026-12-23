@@ -31,7 +31,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const configSource = require('./config-source.js');
 const { gitRecordado } = require('./bash-gate-decision-memo.js');
@@ -50,7 +49,7 @@ const MARCA = /^\s*(?:\/\/+|#+|--|<!--|\/\*+|\*|;+)\s*harness-deprecated:\s*(fro
 
 function git(repo, args) {
   // un diff grande o un repo de miles de archivos pasa el 1 MiB por omisión: sin esto, «no pude mirar»
-  return execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
+  return require('./path-resolver.js').gitOrThrow(repo, args, { timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
 }
 
 function anotar(opts, obj) {
