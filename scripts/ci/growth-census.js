@@ -117,7 +117,6 @@ const giant = (rel) => ({ what: `renglones de ${rel}`, count: (t) => (t.code.has
 
 const COUNTERS = {
   'code-lines': { what: 'líneas de código que no es prueba', count: (t) => linesOf(t, [...t.code.keys()]) },
-  'code-files': { what: 'archivos de código que no es prueba', count: (t) => t.code.size },
   'copied-lines': { what: `renglones copiados tal cual, en bloques de ${BLOCK_LINES}`, count: (t) => copiedLines(t.code) },
   'copied-lines-outside-guard': { what: 'renglones copiados, sin la copia propia del freno de producción',
     count: (t) => copiedLines(new Map([...t.code].filter(([p]) => !p.startsWith(GUARD_COPY)))) },
