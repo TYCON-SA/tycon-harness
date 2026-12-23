@@ -1259,6 +1259,18 @@ function isHarnessRepo(filePath) {
   return gate.isHarnessPath(filePath);
 }
 
+// ¿La ruta es de un repo de producto? Con el mismo criterio: su remoto se lee y no es del arnés. Sin remoto, con uno que
+// no se lee o sin el criterio, no se sabe, y quien pregunta decide como en el arnés (decisión 110 del dueño). Se juzga la
+// ruta real (un enlace escribe donde apunta), y una que no existe tampoco se sabe: puede ser una variable sin resolver, y
+// subir hasta la carpeta que existe la juzgaría por otra.
+function isProductRepo(filePath) {
+  let real;
+  try { real = fs.realpathSync(String(filePath)); } catch (_) { return false; }
+  if (repoDelArnes === undefined) isHarnessRepo(real);   // carga el criterio, una vez por proceso
+  if (!repoDelArnes || typeof repoDelArnes.juzgarRuta !== 'function') return false;
+  try { const j = repoDelArnes.juzgarRuta(real); return j.por === 'remoto' && !j.arnes; } catch (_) { return false; }
+}
+
 // ── repo ─────────────────────────────────────────────────────────────────────────────────────────
 
 // Un descubrimiento que tira deja el resultado de siempre (sin repo, sin stories) y su motivo en `fallo`: acá no se
@@ -1808,7 +1820,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, quienManda, esRepoDelCarril, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
-  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
+  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,

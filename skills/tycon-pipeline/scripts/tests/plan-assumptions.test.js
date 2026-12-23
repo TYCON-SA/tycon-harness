@@ -88,7 +88,9 @@ test('T8 Suposiciones_RangoAfuera_RutaAfuera_Frenan; RuidoConCitaBuena_Pasa — 
 });
 
 // ── El cierre de «Armar el plan», de punta a punta ──
-test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js complete-step plan', () => {
+// `remote`: la dirección del remoto del repo (sin ella, el repo no tiene remoto); el arnés es HARNESS_URL
+const HARNESS_URL = 'https://github.com/example-org/harness-lab';
+function planLab(remote) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-assumptions-cli-'));
   const home = path.join(base, 'home');
   const repo = path.join(base, 'repo');
@@ -104,6 +106,7 @@ test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js co
   git('init', '-q', '-b', 'feat/x');
   git('config', 'user.email', 't@t');
   git('config', 'user.name', 't');
+  if (remote) git('remote', 'add', 'origin', remote);
   const story = path.join(repo, 'specs', 'story-9.8-suposiciones.md');
   fs.writeFileSync(story, ['---', 'story: "9.8"', 'title: "suposiciones"', 'status: ready-for-dev', 'files_to_modify:', '  - src/a.js', '---',
     '# Story 9.8', '', '### Tests', '', '| # | Test |', '|---|---|', '| T1 | a |', ''].join('\n'));
@@ -111,7 +114,7 @@ test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js co
   git('add', '.');
   git('commit', '-qm', 'inicio');
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-sup', TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '' };
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_HARNESS_IDENTITIES: HARNESS_URL };
   const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: repo });
   const s = correr('pipeline.js', ['start', '--story', story, '--repo', repo, '--brief']);
   assert.strictEqual(s.status, 0, s.stderr + s.stdout);
@@ -125,6 +128,11 @@ test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js co
   assert.strictEqual(rd.status, 0, rd.stderr);
   const planFile = path.join(rd.stdout.trim().split('\n').pop().trim(), 'step-02-bmad-plan.md');
   fs.writeFileSync(planFile, PLAN_CODIGO());
+  return { correr, activo, planFile };
+}
+
+test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js complete-step plan', () => {
+  const { correr, activo, planFile } = planLab();
   const sin = correr('marker.js', ['complete-step', 'plan']);
   assert.strictEqual(sin.status, 2, sin.stderr + sin.stdout);
   assert.match(sin.stderr, /complete-step plan BLOQUEADO — falta la sección «## Suposiciones sobre el código».*por ejemplo/);
@@ -133,4 +141,17 @@ test('T5 CompleteStepPlan_SinSuposiciones_Frena_ConEllas_Cierra — marker.js co
   const con = correr('marker.js', ['complete-step', 'plan']);
   assert.strictEqual(con.status, 0, con.stderr + con.stdout);
   assert.ok(JSON.parse(fs.readFileSync(activo, 'utf8')).stepsCompleted.includes('plan'), 'el paso cerró');
+});
+
+// Decisión 110: en una corrida de un repo de producto el cierre del plan no pide la sección; en el arnés, como siempre.
+// 🔴 Falla con: seguir pidiéndola en un producto, o dejar de pedirla en el arnés.
+test('CompleteStepPlan_EnUnProducto_CierraSinSuposiciones_EnElArnesFrena @decision-110', () => {
+  const producto = planLab('https://github.com/example-org/product-lab');
+  const r = producto.correr('marker.js', ['complete-step', 'plan']);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.ok(JSON.parse(fs.readFileSync(producto.activo, 'utf8')).stepsCompleted.includes('plan'), 'el paso cerró');
+  const arnes = planLab(HARNESS_URL);
+  const a = arnes.correr('marker.js', ['complete-step', 'plan']);
+  assert.strictEqual(a.status, 2, a.stderr + a.stdout);
+  assert.match(a.stderr, /falta la sección «## Suposiciones sobre el código»/);
 });

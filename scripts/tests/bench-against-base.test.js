@@ -38,7 +38,8 @@ fs.writeFileSync(EMPTY_CONFIG, '[init]\n\tdefaultBranch = main\n');
 const ENV = (() => {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(GIT_|TYCON_)/.test(k)) env[k] = v;
-  return Object.assign(env, { HOME: EMPTY_HOME, USERPROFILE: EMPTY_HOME, GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1',
+  // la carpeta temporal del guion, adentro de la de esta prueba: sin --out deja ahí la suya, y se borra al final
+  return Object.assign(env, { TMPDIR: SCRATCH, TEMP: SCRATCH, TMP: SCRATCH, HOME: EMPTY_HOME, USERPROFILE: EMPTY_HOME, GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false',
     GIT_AUTHOR_NAME: 'Prueba', GIT_AUTHOR_EMAIL: 'prueba@example.invalid', GIT_COMMITTER_NAME: 'Prueba', GIT_COMMITTER_EMAIL: 'prueba@example.invalid',
     GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' });

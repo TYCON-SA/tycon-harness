@@ -17,13 +17,13 @@
 // compartida cuando se decidió), así que no vuelve a frenar hasta que la compartida cambie otra vez.
 // Es una lectura de texto, no un intérprete: ante la duda, una pieza se toma por usada (avisa de más, nunca de menos).
 //
-// EL LECTOR DE COMANDOS SE ARMA AL INSTALAR. `lib/shell-parse.js` es lo que el freno usa para leer cada comando. No tiene
-// copia en el repo: su entrada lleva `"built": true`, y el instalador copia la compartida (scripts/lib/shell-parse.js)
-// sólo si su blob es el de `reviewed`. El control es estricto: cualquier cambio de la compartida (también de un
-// comentario) da rojo hasta mover `reviewed` con `refresh`, que no escribe ningún archivo. Una pieza armada no admite
-// espera (`keep`): con la compartida distinta de `reviewed` no hay ninguna versión instalable, porque la máquina instala
-// desde una versión bajada, sin la historia de git de donde sacar una vieja. Su texto cuenta como el de una copia para
-// saber qué usa el freno de las otras (el lector carga legacy-names.js).
+// LAS PIEZAS ARMADAS AL INSTALAR. El lector de comandos (`lib/shell-parse.js`), `setup/harness/tycon-home.js`,
+// `lib/skills-dir.js`, `lib/legacy-names.js` y `lib/guard-record.js` no tienen copia en el repo: su entrada lleva `"built": true`, y el
+// instalador copia la compartida sólo si su blob es el de `reviewed`. El control es estricto: cualquier cambio de la
+// compartida (también de un comentario) da rojo hasta mover `reviewed` con `refresh`, que no escribe ningún archivo.
+// Una pieza armada no admite espera (`keep`): con la compartida distinta de `reviewed` no hay ninguna versión
+// instalable, porque la máquina instala desde una versión bajada, sin la historia de git de donde sacar una vieja. Su
+// texto cuenta como el de una copia para saber qué usa el freno de las otras (el lector carga legacy-names.js).
 //
 // Uso:
 //   node scripts/production/guard-libs-check.js [--repo <dir>] [--all] [--json]   mira (0 bien · 1 hay que decidir · 2 no pude)
@@ -32,7 +32,7 @@
 //   node scripts/production/guard-libs-check.js keep <copia> --reason <motivo> --pieces <a,b> [--repo <dir>]
 //       queda la copia; se anota que se miró, por qué y qué piezas de la compartida no se traen (los dos son obligatorios:
 //       una decisión de no traer algo sin su motivo ni su lista no deja rastro de qué quedó afuera)
-//   node scripts/production/guard-libs-check.js refresh lib/shell-parse.js   el lector armado: mueve reviewed, sin copiar
+//   node scripts/production/guard-libs-check.js refresh lib/shell-parse.js   una pieza armada: mueve reviewed, sin copiar
 // <copia> es la ruta dentro de guard-libs/ (lib/repos-root.js) o la de la compartida (scripts/lib/repos-root.js).
 // Lo corren el pre-commit (cuando el commit toca la copia, sus fuentes o lo que el freno ejecuta) y
 // scripts/tests/install-guard.test.sh (T34).
@@ -68,7 +68,7 @@ function useRoot(root) {
   SOURCES = path.join(COPY_DIR, 'sources.json');
 }
 // las piezas que se arman al instalar: sin copia en el repo, la compartida en su versión revisada
-const STRICT = new Set(['lib/shell-parse.js']);
+const STRICT = new Set(['lib/shell-parse.js', 'setup/harness/tycon-home.js', 'lib/skills-dir.js', 'lib/legacy-names.js', 'lib/guard-record.js']);
 const SELF = 'node scripts/production/guard-libs-check.js';
 // lo que corre del freno además de la copia: ahí se busca qué usa de cada biblioteca
 const GUARD_FILES = ['scripts/hooks/prod-access-guard.js', 'scripts/production/production-index.js', 'scripts/production/tycon-prod-sql'];

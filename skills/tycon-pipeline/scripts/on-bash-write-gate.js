@@ -609,7 +609,8 @@ function handleCarrilEHistoria(event, opts = {}) {
         if (!st.isFile() || (st.size > 1024 * 1024 && !/\.md$/i.test(p) && !/\.md$/i.test(real))) return false;
         return estadoDeHistoria(real) !== null;
       };
-      const historias = [...new Set([...abs, ...argumentos.map(resolver)])].filter(esHistoria);
+      // la historia de un repo de producto se escribe por consola (decisión 110): el freno queda para el arnés
+      const historias = [...new Set([...abs, ...argumentos.map(resolver)])].filter(esHistoria).filter((h) => !io.isProductRepo(h));
       if (recortado) historias.push('(un comodín entre los argumentos con más archivos de los que se miran)');
       if (historias.length) {
         const recibe = historias.some((h) => !abs.includes(h)) ? ' — recibe la historia por argumento: para leerla, la herramienta de lectura' : '';
@@ -889,7 +890,9 @@ function handleCarrilEHistoria(event, opts = {}) {
   const enOtras = protegidosEnOtrasCarpetas(cmdDestinos, carpetas, cwd, protegido);
   if (!skillOff) {
     // una historia que existe y no está en borrador no se escribe por consola (con o sin ejecución abierta)
-    const historias = historiasPorConsola(cmd, cwd, targets, baseCwd, sub.destinos, 0, installedRoots, deGit.destinos);
+    // una historia de un repo de producto pasa (decisión 110); lo que no es una ruta que existe no se sabe de qué repo es
+    const historias = historiasPorConsola(cmd, cwd, targets, baseCwd, sub.destinos, 0, installedRoots, deGit.destinos)
+      .filter((h) => !io.isProductRepo(h));
     if (historias.length) {
       return { block: require('./lib/story-gate.js').storyByConsoleMessage(historias, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`) + '\n' };
     }
@@ -1097,13 +1100,16 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (passedCode.length) {
       const lv = require('./lib/ledger-visible.js');
       const marker = io.readMarker(stateDir, sessionId);
+      // en una corrida de un repo de producto el código se edita por consola (decisión 110); un destino sin resolver no
+      // se sabe dónde cae y sigue contando
+      const deProducto = Boolean(marker && marker.repoPath && io.isProductRepo(marker.repoPath));
       const vis = lv.evaluarVisibilidad({
         marker,
         codeTargets: passedCode,
         // un destino con una variable sin resolver PUEDE caer en el repo: cuenta como adentro, aunque la ruta cruda
         // anclada al cwd quede afuera (con la sesión parada en otra carpeta, pasaría callado). Por ruta real también: la
         // sesión puede llegar al repo por un enlace y el marcador guarda la ruta real (o al revés)
-        dentroDelRepo: (f, repo) => isInside(repo, f) || isInside(installedTree.realPath(repo), installedTree.realPath(f)) || sinResolverDe.has(f),
+        dentroDelRepo: (f, repo) => sinResolverDe.has(f) || (!deProducto && (isInside(repo, f) || isInside(installedTree.realPath(repo), installedTree.realPath(f)))),
         off: process.env.TYCON_LEDGER_VISIBLE,
       });
       if (vis.escaped && vis.escaped.length) {
