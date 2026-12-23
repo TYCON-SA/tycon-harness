@@ -2038,3 +2038,78 @@ for (const platform of ['posix', 'windows']) {
     }
   });
 }
+
+// ── El archivo mínimo de un gancho retirado ──────────────────────────────────────────────────────────────────────────
+// Una sesión abierta antes de retirar un gancho lo sigue llamando por su ruta en cada comando: sin archivo muestra
+// «Cannot find module». En la copia instalada el aplicador deja ahí el archivo mínimo; en un repo no escribe nada.
+const RETIRED_LIST = (superseded) => LIST_OF([H('Stop', '', '@tcg:a.js')], { superseded });
+const listFiles = (dir) => {
+  const out = [];
+  (function walk(d) { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); if (fs.lstatSync(p).isDirectory()) walk(p); else out.push(path.relative(dir, p).split(path.sep).join('/')); } })(dir);
+  return out;
+};
+
+// 🔴 Falla con: no escribir el archivo mínimo, pisar uno que ya está, escribir fuera de la carpeta de ganchos del árbol
+//    (una ruta de afuera, una con «..», un .sh, una subcarpeta) o reescribir uno que alguien editó.
+test('RetiredHook_InstalledCopy_StubWhenMissing_KeptWhenPresent_NothingOutside @cartel-gancho-borrado', (t) => {
+  const superseded = ['scripts/hooks/gone.js', 'scripts/hooks/kept.js', 'clocki/scripts/outside.js', 'scripts/hooks/../../escaped.js', 'scripts/hooks/old.sh', 'scripts/hooks/sub/deep.js'];
+  const L = lab(t, { list: RETIRED_LIST(superseded), files: ['@tcg:a.js'] });
+  const tree = path.dirname(path.dirname(L.hooksDir));
+  const keptText = '// el gancho propio que todavía está\n';
+  fs.writeFileSync(path.join(L.hooksDir, 'kept.js'), keptText);
+  fs.writeFileSync(path.join(tree, '.tycon-release.json'), '{}\n');
+  fs.mkdirSync(path.join(L.skills, 'clocki', 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(L.hooksDir, 'sub'), { recursive: true });
+
+  const before = new Set(listFiles(L.base));
+  const r = run(L);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const added = listFiles(L.base).filter((f) => !before.has(f) && !/^report\.(txt|json)$/.test(f) && !/^home\/\.claude\/settings\.json/.test(f));
+  assert.deepStrictEqual(added, ['tcg/scripts/hooks/gone.js'], 'sólo el gancho propio que falta, y nada fuera de la copia');
+  assert.strictEqual(fs.readFileSync(path.join(L.hooksDir, 'gone.js'), 'utf8'), mod.RETIRED_HOOK_TEXT);
+  assert.strictEqual(fs.readFileSync(path.join(L.hooksDir, 'kept.js'), 'utf8'), keptText, 'el que existe no se toca');
+
+  // la segunda vuelta no lo reescribe: el archivo editado a mano queda como está
+  fs.writeFileSync(path.join(L.hooksDir, 'gone.js'), '// editado\n');
+  assert.strictEqual(run(L).status, 0);
+  assert.strictEqual(fs.readFileSync(path.join(L.hooksDir, 'gone.js'), 'utf8'), '// editado\n');
+});
+
+// 🔴 Falla con: escribir el archivo mínimo en un clon de git, en un árbol sin el manifiesto de la versión o con --check.
+test('RetiredHook_RepoOrNoManifestOrCheck_WritesNothing @cartel-gancho-borrado', (t) => {
+  for (const [name, setup, args] of [
+    ['un clon de git', (tree) => { fs.writeFileSync(path.join(tree, '.tycon-release.json'), '{}\n'); fs.mkdirSync(path.join(tree, '.git')); }, []],
+    ['sin manifiesto', () => {}, []],
+    ['con --check', (tree) => fs.writeFileSync(path.join(tree, '.tycon-release.json'), '{}\n'), ['--check']],
+  ]) {
+    const L = lab(t, { list: RETIRED_LIST(['scripts/hooks/gone.js']), files: ['@tcg:a.js'] });
+    setup(path.dirname(path.dirname(L.hooksDir)));
+    const r = run(L, args);
+    assert.strictEqual(r.status, 0, `${name}: ${r.stderr}`);
+    assert.ok(!fs.existsSync(path.join(L.hooksDir, 'gone.js')), `${name}: no se escribe`);
+  }
+});
+
+// 🔴 Falla con: un archivo mínimo que no lee la entrada entera (con una grande, quien escribe se traba o recibe EPIPE),
+//    que imprime algo o que sale distinto de 0, como programa o en su hilo del grupo de los frenos de consola.
+test('RetiredHook_Stub_ReadsBigInput_ExitsZero_PrintsNothing_AsProgramAndInGroupThread @cartel-gancho-borrado', async (t) => {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'retired-stub-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const stub = path.join(base, 'gone.js');
+  fs.writeFileSync(stub, mod.RETIRED_HOOK_TEXT);
+  const bigInput = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'x'.repeat(4 * 1024 * 1024) } });
+  const r = spawnSync(process.execPath, [stub], { input: bigInput, encoding: 'utf8', windowsHide: true });
+  assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'como programa');
+
+  // en su hilo, como lo corre pre-bash-group.js: la entrada la da el envoltorio y la salida va a su archivo
+  const { Worker } = require('worker_threads');
+  const outFile = path.join(base, 'out.jsonl');
+  const worker = new Worker(path.join(ROOT, 'scripts', 'lib', 'pre-bash-member.js'), {
+    workerData: { preBash: { member: stub, input: bigInput, outFile, nested: false } }, argv: [], env: {}, stdout: true, stderr: true,
+  });
+  worker.stdout.resume();
+  worker.stderr.resume();
+  const code = await new Promise((resolve, reject) => { worker.on('error', reject); worker.on('exit', resolve); });
+  assert.strictEqual(code, 0, 'en su hilo');
+  assert.strictEqual(fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '', '', 'en su hilo no anota salida');
+});
