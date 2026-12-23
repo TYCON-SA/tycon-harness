@@ -2,8 +2,8 @@
 /**
  * signature-dual-read.test.js — la lectura doble del registro de firmas (scripts/lib/signature-log.js
  * `conFirmasDelComun`): los frenos que deciden con una firma leían el renglón `<firma>-signed` de gates.log; desde el
- * primer renglón v 2 del registro común de la carpeta (el corte), la firma sale del común, con los mismos campos. Sin
- * ningún v 2, los frenos leen lo mismo que antes. También: `firmar()` escribe el común en firme con el renglón entero, y
+ * primer renglón v 2 del registro común de la carpeta (el corte), una firma vale sólo si está en los dos registros, y sale
+ * del común con los mismos campos. Sin ningún v 2, los frenos leen lo mismo que antes. También: `firmar()` escribe el común en firme con el renglón entero, y
  * la consola no puede copiar encima del común.
  *
  * Todo en proceso, con carpetas de mkdtemp: ninguna prueba toca la casa real.
@@ -122,11 +122,15 @@ test('T6 un renglón del común sin v 2 desde el corte vale con su par de gates.
   assert.deepStrictEqual(log.conFirmasDelComun(dir, [primera]).map((o) => o.name), ['save-signed']);
 });
 
-test('T7 la mezcla es estable: los renglones de gates.log no se reordenan y la firma va antes del de hora mayor', () => {
-  const g = [{ ts: iso(AHORA), name: 'a' }, { ts: iso(AHORA + 2000), name: 'b' }, { ts: 'ilegible', name: 'c' }, { ts: iso(AHORA + 1000), name: 'd' }];
-  const f = [{ ts: iso(AHORA), name: 'x-signed' }, { ts: iso(AHORA + 1500), name: 'y-signed' }, { ts: iso(AHORA + 9000), name: 'z-signed' }];
-  assert.deepStrictEqual(log.intercalar(g, f).map((o) => o.name), ['x-signed', 'a', 'y-signed', 'b', 'c', 'd', 'z-signed']);
-  assert.strictEqual(log.intercalar(g, []), g);
+test('T7 una firma v 2 sin su renglón en gates.log no cuenta: borrar uno de los dos registros basta, como hasta ahora', (t) => {
+  const dir = carpeta(t);
+  const firma = firmado('save', AHORA);
+  const otro = { ts: iso(AHORA + 1000), name: 'otra-cosa', status: 'ok' };
+  escribir(dir, 'signatures.jsonl', [filaV2(firma)]);
+  assert.deepStrictEqual(log.conFirmasDelComun(dir, [otro]).map((o) => o.name), ['otra-cosa']);
+  assert.deepStrictEqual(log.conFirmasDelComun(dir, []), []);
+  // con su renglón, sí
+  assert.deepStrictEqual(log.conFirmasDelComun(dir, [firma, otro]).map((o) => o.name), ['save-signed', 'otra-cosa']);
 });
 
 test('T8 un común ilegible: una carpeta en su lugar tira; en firme, un renglón roto también; sin firme se saltea', (t) => {
@@ -136,35 +140,40 @@ test('T8 un común ilegible: una carpeta en su lugar tira; en firme, un renglón
   const otro = carpeta(t);
   const primera = firmado('save', AHORA);
   escribir(otro, 'signatures.jsonl', [filaV2(primera), '{"roto":']);
-  assert.throws(() => log.conFirmasDelComun(otro, [], { estricto: true }), /no se lee/);
-  assert.deepStrictEqual(log.conFirmasDelComun(otro, []).map((o) => o.name), ['save-signed']);
+  assert.throws(() => log.conFirmasDelComun(otro, [primera], { estricto: true }), /no se lee/);
+  assert.deepStrictEqual(log.conFirmasDelComun(otro, [primera]).map((o) => o.name), ['save-signed']);
 });
 
 test('T9 la presencia del dueño (owner-away.js) sale del común desde el corte', (t) => {
   const dir = carpeta(t);
   const antes = firmado('save', AHORA - 7200000);
   const despues = firmado('save', AHORA, { via: 'click', aprobada_ts: iso(AHORA - 30000) });
-  escribir(dir, 'gates.log', [antes, firmado('save', AHORA + 60000)]);
+  escribir(dir, 'gates.log', [antes, despues, firmado('save', AHORA + 60000)]);
   assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA + 60000);
   escribir(dir, 'signatures.jsonl', [filaV2(despues, 'click')]);
   // el -signed de gates.log de después del corte ya no cuenta; el del común, con la hora de su click
   assert.strictEqual(away.ultimaFirmaDelDueno(dir), AHORA - 30000);
 });
 
-test('T10 las vueltas extra (review-rounds.js) ven la firma del común antes de su renglón', (t) => {
+test('T10 las vueltas extra (review-rounds.js) ven la firma con los dos registros, y sin el común no', (t) => {
   const dir = carpeta(t);
   const firma = firmado('extra-round', AHORA, { story: '7', iter: 4, destino: 'ses-b' });
-  escribir(dir, 'gates.log', [{ ts: iso(AHORA + 10), name: 'extra-round', status: 'ok', story: '7', iter: 4 }]);
-  escribir(dir, 'signatures.jsonl', [filaV2(firma)]);
+  escribir(dir, 'gates.log', [firma, { ts: iso(AHORA + 10), name: 'extra-round', status: 'ok', story: '7', iter: 4 }]);
+  escribir(dir, 'signatures.jsonl', [filaV2(firmado('save', AHORA - 1000)), filaV2(firma)]);
   const r = rounds.extras({ stateDir: dir, story: '7' });
   assert.strictEqual(r.length, 1);
   assert.strictEqual(r[0].destino, 'ses-b');
+  // la misma firma sin su renglón del común, desde el corte, no cuenta: la vuelta queda sin el destino que da la firma
+  escribir(dir, 'signatures.jsonl', [filaV2(firmado('save', AHORA - 1000))]);
+  const sin = rounds.extras({ stateDir: dir, story: '7' });
+  assert.strictEqual(sin.length, 1);
+  assert.strictEqual(sin[0].destino, undefined);
 });
 
-test('T11 el portón del camino corto (story-gate-io.js) acepta la firma del común a su hora y no otra', (t) => {
+test('T11 el portón del camino corto (story-gate-io.js) acepta la firma de los dos registros a su hora y no otra', (t) => {
   const dir = carpeta(t);
   const firma = firmado('adhoc-lane', AHORA, { destino: 'ses-c', sesion: 'coord', via: 'delegacion' });
-  escribir(dir, 'gates.log', [{ ts: iso(AHORA - 1000), name: 'otra', status: 'ok' }]);
+  escribir(dir, 'gates.log', [{ ts: iso(AHORA - 1000), name: 'otra', status: 'ok' }, firma]);
   escribir(dir, 'signatures.jsonl', [filaV2(firma, 'delegation')]);
   assert.ok(gateIo.adhocFirmado(dir, 'ses-c', { firmadaEn: iso(AHORA + 30000) }));
   assert.strictEqual(gateIo.adhocFirmado(dir, 'ses-c', { firmadaEn: iso(AHORA + 300000) }), null);
@@ -214,15 +223,15 @@ test('T15 desde el corte, la firma del común queda en el lugar de su renglón d
   assert.strictEqual(vistos[3], otra);
 });
 
-test('T14 el portón del camino corto mira en el común lo mismo que alcanza la cola de gates.log', (t) => {
+test('T14 el portón del camino corto: la firma del común que la cola de gates.log ya no alcanza no cuenta', (t) => {
   const dir = carpeta(t);
   const firma = firmado('adhoc-lane', AHORA, { destino: 'ses-c' });
   escribir(dir, 'signatures.jsonl', [filaV2(firma)]);
   // una cola de más de 4 MB que empieza después de la firma: hoy esa firma ya no se ve, y con el común tampoco
   const relleno = JSON.stringify({ ts: iso(AHORA + 60000), name: 'relleno', status: 'ok', detalle: 'x'.repeat(200) });
-  fs.writeFileSync(path.join(dir, 'gates.log'), `${Array.from({ length: 20000 }, () => relleno).join('\n')}\n`);
+  fs.writeFileSync(path.join(dir, 'gates.log'), `${JSON.stringify(firma)}\n${Array.from({ length: 20000 }, () => relleno).join('\n')}\n`);
   assert.strictEqual(gateIo.adhocFirmado(dir, 'ses-c', { firmadaEn: iso(AHORA + 30000) }), null);
   // con una cola que la alcanza, sí
-  fs.writeFileSync(path.join(dir, 'gates.log'), `${JSON.stringify({ ts: iso(AHORA - 1000), name: 'otra', status: 'ok' })}\n`);
+  fs.writeFileSync(path.join(dir, 'gates.log'), `${JSON.stringify(firma)}\n`);
   assert.ok(gateIo.adhocFirmado(dir, 'ses-c', { firmadaEn: iso(AHORA + 30000) }));
 });

@@ -177,17 +177,15 @@ function leerComun(estado, { estricto = false } = {}) {
 /**
  * Los renglones de gates.log que leyó un freno (`renglones`, en su orden), con las firmas desde el corte sacadas del
  * común. Sin ningún renglón v 2 en la carpeta, devuelve los mismos renglones.
- * Desde el corte, cada `-signed` de gates.log vale sólo si el común lo registró, y en su mismo lugar del archivo (los
- * frenos deciden por el orden del registro, no por la hora):
+ * Desde el corte, una firma vale sólo si está en los dos registros, y en su lugar de gates.log (los frenos deciden por
+ * el orden del registro, no por la hora). Cada `-signed` de gates.log desde el corte:
  *   · con su renglón v 2 (la misma firma, hora, sesión y destino: lo escribió el mismo `firmar()`), sale del común;
  *   · con un renglón del común sin v 2 que lo empareja (el código de antes), queda el de gates.log;
  *   · sin ninguno de los dos, no cuenta.
- * Las firmas v 2 que no tienen su renglón en gates.log entran por su hora, ordenadas: cada una antes del primer renglón
- * de hora mayor (con la misma hora, la firma primero: se escribe antes que el renglón que la usa). Sólo a ésas se les
- * aplican `incluye(renglon)`, el filtro del freno, y `desde` (ms), la hora desde la que mira el freno que lee la cola de
- * gates.log. `estricto`: ver `leerComun`.
+ * Una firma v 2 sin su renglón en gates.log tampoco cuenta: mientras se escriben los dos, borrar uno solo basta para que
+ * una firma deje de valer, como hasta ahora. `estricto`: ver `leerComun`.
  */
-function conFirmasDelComun(estado, renglones, { incluye = null, desde = null, estricto = false } = {}) {
+function conFirmasDelComun(estado, renglones, { estricto = false } = {}) {
   const { filas } = leerComun(estado, { estricto });
   const primera = filas.find((c) => c && c.v === VERSION && Number.isFinite(hora(c)));
   if (!primera) return renglones;
@@ -204,7 +202,7 @@ function conFirmasDelComun(estado, renglones, { incluye = null, desde = null, es
     const k = clave(r);
     if (!porClave.has(k)) porClave.set(k, []);
     porClave.get(k).push(nuevas.length);
-    nuevas.push({ r, usada: false });
+    nuevas.push(r);
   }
   const viejaUsada = new Set();
   const conParViejo = (o) => {
@@ -218,28 +216,9 @@ function conFirmasDelComun(estado, renglones, { incluye = null, desde = null, es
   for (const o of renglones) {
     if (!esFirmaDeGates(o) || !desdeElCorte(o)) { out.push(o); continue; }
     const lista = porClave.get(clave(o));
-    if (lista && lista.length) { const n = nuevas[lista.shift()]; n.usada = true; out.push(n.r); continue; }
+    if (lista && lista.length) { out.push(nuevas[lista.shift()]); continue; }
     if (conParViejo(o)) out.push(o);
   }
-  const sueltas = nuevas.filter((n) => !n.usada && (desde == null || hora(n.r) >= desde) && (!incluye || incluye(n.r))).map((n) => n.r)
-    .sort((a, b) => (hora(a) || 0) - (hora(b) || 0));
-  return intercalar(out, sueltas);
-}
-
-/**
- * Mezcla estable: los renglones de gates.log quedan en su orden, y cada firma entra antes del primero de hora mayor que la
- * suya (o al final). Un renglón sin hora legible no mueve a ninguna firma.
- */
-function intercalar(renglones, firmas) {
-  if (!firmas.length) return renglones;
-  const out = [];
-  let j = 0;
-  for (const o of renglones) {
-    const t = hora(o);
-    while (j < firmas.length && Number.isFinite(t) && !(hora(firmas[j]) > t)) out.push(firmas[j++]);
-    out.push(o);
-  }
-  while (j < firmas.length) out.push(firmas[j++]);
   return out;
 }
 
@@ -300,4 +279,4 @@ function signedSince(sessionId, estado, cutoffMs) {
   return { viva: r.ts !== null && Date.parse(r.ts) >= cutoffMs };
 }
 
-module.exports = { FILE, VIAS, VERSION, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun, intercalar };
+module.exports = { FILE, VIAS, VERSION, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun };

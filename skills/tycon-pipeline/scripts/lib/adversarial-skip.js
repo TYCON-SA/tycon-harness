@@ -85,7 +85,7 @@ function leerRegistro(casa) {
   // desde el corte, las firmas salen del registro común de la misma carpeta (signature-log.js `conFirmasDelComun`)
   try {
     const conComun = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
-      .conFirmasDelComun(path.dirname(registro(casa)), renglones, { incluye: (o) => JSON.stringify(o).includes(FIRMA) });
+      .conFirmasDelComun(path.dirname(registro(casa)), renglones);
     return { renglones: conComun, rotos };
   } catch (e) { return { renglones: [], error: e.code || e.message }; }
 }

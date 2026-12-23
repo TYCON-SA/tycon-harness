@@ -498,7 +498,6 @@ function readAdhoc(stateDir, numero, { tomar = false, cwd = null, archivo = null
 // escrito por otra vía no la trae. Se lee la cola del registro: una firma de las últimas horas está ahí.
 const FIRMA_ADHOC_MARGEN_MS = 2 * 60 * 1000;
 const GATES_COLA_BYTES = 4 * 1024 * 1024;
-const COMUN_DIAS_MS = 5 * 24 * 60 * 60 * 1000;
 
 function adhocFirmado(stateDir, numero, adhoc) {
   return firmaDelAdhoc(stateDir, numero, adhoc).ok ? adhoc : null;
@@ -513,14 +512,12 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   const hasta = Date.parse(adhoc.firmadaEn || '');
   if (Number.isNaN(hasta)) return { ok: false, motivo: 'no trae la hora de su firma (no la escribió `marker.js adhoc set`)' };
   let txt;
-  let entera = true;
   try {
     const file = path.join(stateDir, 'gates.log');
     const { fd, st } = openRegularFile(file);
     try {
       const size = st.size;
       const n = Math.min(size, GATES_COLA_BYTES);
-      entera = n === size;
       const buf = Buffer.alloc(n);
       fs.readSync(fd, buf, 0, n, size - n);
       txt = buf.toString('utf8');
@@ -532,23 +529,14 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   const sesiones = new Set([sesionDelNumero(numero), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
   const cola = [];
-  const lineas = txt.split('\n');
-  for (const linea of lineas) {
+  for (const linea of txt.split('\n')) {
     if (!linea.includes('adhoc-lane')) continue;
     try { cola.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
   }
-  // desde el corte, las firmas salen del registro común (signature-log.js `conFirmasDelComun`): las que alcanza la cola de
-  // gates.log (desde la hora de su primer renglón entero), y nunca más de 5 días antes de la hora de la firma
-  let principio = NaN;
-  for (const linea of entera ? lineas : lineas.slice(1)) {
-    if (!linea.trim()) continue;
-    try { principio = Date.parse(JSON.parse(linea).ts); } catch { continue; }
-    if (Number.isFinite(principio)) break;
-  }
+  // desde el corte, cada firma de la cola vale si el registro común también la tiene (signature-log.js `conFirmasDelComun`)
   let renglones;
   try {
-    renglones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
-      .conFirmasDelComun(stateDir, cola, { incluye: (o) => String(o.name).includes('adhoc-lane'), desde: Math.max(hasta - COMUN_DIAS_MS, Number.isFinite(principio) ? principio : -Infinity) });
+    renglones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(stateDir, cola);
   } catch (e) { return { ok: false, motivo: `no pude leer el registro común de firmas (${e.code || e.message})` }; }
   for (const o of renglones) {
     // el arreglo del rojo de CI: su firma (pedido para otra sesión) o el renglón de su apertura sin firma (T-949), sólo
