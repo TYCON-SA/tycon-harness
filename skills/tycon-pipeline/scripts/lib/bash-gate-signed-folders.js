@@ -69,15 +69,7 @@ function tipoDe(abs) {
 }
 
 /** La carpeta de arriba más cercana con `.git` (archivo o carpeta), o null: la raíz del repo o de la copia de trabajo. */
-function raizDelRepo(abs) {
-  let d = path.dirname(abs);
-  for (;;) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const arriba = path.dirname(d);
-    if (arriba === d) return null;
-    d = arriba;
-  }
-}
+const raizDelRepo = (abs) => require('./bash-gate-git-batch.js').raizDelRepo(path.dirname(abs));
 
 /**
  * ¿Borrar o mover `abs` saca firmas de un repo? `[tipo]` de lo que alcanza, vacío si nada. Fuera de un repo no cuenta, y

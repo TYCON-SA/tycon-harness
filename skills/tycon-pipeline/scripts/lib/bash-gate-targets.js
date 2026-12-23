@@ -17,11 +17,9 @@ const path = require('path');
 // tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
 // Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
 // las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// Qué palabras son destinos lo dice el lector común (`leerComando` de `scripts/lib/shell-parse.js`), pero su manera de
-// expandir las variables no sirve acá: da rutas falsas (la cabecera de command-vars.js dice por qué). Por eso un destino
-// con variables llega como está escrito y lo expande command-vars.js (`palabrasDelDestino`).
+// define) queda «sin resolver»: se resuelve del lado seguro (si cae en el repo, frena) y el mensaje lo dice.
+// Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
+// (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
 const { rutasDePowerShell } = require('./bash-gate-text-args.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
@@ -502,8 +500,9 @@ function destinosDelLector(raw, keep, out, vacios) {
   // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
   for (const texto of (/[>]!/).test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
     const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
-    destinosDeUnaLectura(leer(), keep, out, vacios);
-    if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out, vacios);
+    const una = (k, fn) => require('./bash-gate-once.js').unaVezPorLectura('destinos-del-lector', `${k}\0${texto}`, fn); // una vez por decisión
+    destinosDeUnaLectura(una(0, () => p.conLectura('operador', leer)), keep, out, vacios);
+    if (!una('c', () => p.lecturasCoinciden(texto))) destinosDeUnaLectura(una(1, () => p.conLectura('comillas', leer)), keep, out, vacios);
   }
 }
 
@@ -628,8 +627,10 @@ function destinosDeEscritura(raw, s, keep, out) {
   //    relativa es desde esa carpeta: cuentan las dos. `git` se busca en cualquier lugar del tramo: detrás de `env`,
   //    `xargs` o `find -exec` también corre.
   const esOutput = (w) => { const nombre = w.split('=')[0]; return nombre.length >= 4 && '--output'.startsWith(nombre); };
+  const todas = new RegExp(Q, 'g');
+  const entera = new RegExp(`^${Q}$`);
   for (const seg of splitSegments(s)) {
-    const words = (seg.match(new RegExp(Q, 'g')) || []).map((w) => { const mm = w.match(new RegExp(`^${Q}$`)); return mm ? tok(mm, 1) : null; }).filter((w) => w != null);
+    const words = (seg.match(todas) || []).map((w) => { const mm = w.match(entera); return mm ? tok(mm, 1) : null; }).filter((w) => w != null);
     const k = words.findIndex((w) => path.basename(w) === 'git');
     if (k < 0) continue;
     let carpeta = null;
@@ -1591,4 +1592,4 @@ function modoDeLectura(cambios = {}) {
   return { leerComentarios, apagoAlgo, soloDecidir };
 }
 
-module.exports = { adentroDeUnaCuenta, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosDelLector, palabrasDelDestino, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
+module.exports = { adentroDeUnaCuenta, cierreDeUnaSustitucion, desdeElPrograma, programaEntre, stripNonCommandText, ANTES_DEL_CD_COMPLEJO, extractWriteTargets, destinosDelLector, palabrasDelDestino, destinosDeEscritura, scriptsInline, opcionesDelInterprete, sinContinuaciones, escritosDelGuion, destinosArmados, aperturasDeHeredoc, aperturasComoAntes, delimitadoresQueAbre, heredocsCerrados, quitarCuerposDeHeredoc, conComentariosApagados, tramos, palabrasProfundas, carpetasDeLosCd, origenesMovidos, salidaAjenaALaRevision, carpetasDeLosCdDeConstancias, heredocs, SIN_BARRAS, sinBarras, mensajeRutaSinResolver, mensajeCarpetaSinSeguir, nameSuggestsStory, anotarBorradosDeLaStory, anotarEscriturasConsola, MARKER_LEE, VARIABLE_DEL_SHELL, CARPETAS_DEL_SISTEMA, programaDelSistema, esteGuion, gitQueLee, gitQueNombra, sedQueLee, CONTROL, ENVOLTORIOS, modoDeLectura };
