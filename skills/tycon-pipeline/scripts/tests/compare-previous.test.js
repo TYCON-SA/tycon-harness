@@ -71,8 +71,8 @@ function laboratorio({ herramienta = 'console.log("hola");\n', cambio = null, si
     delete e.NODE_TEST_CONTEXT;
     return e;
   };
-  const comparar = (argv, extra = {}, { covers = [], sidPropio = sid } = {}) => {
-    const r = spawnSync(process.execPath, [CP, 'humo', '--run-dir', runDir, '--state-dir', state, '--sid', sidPropio,
+  const comparar = (argv, extra = {}, { covers = [], sidPropio = sid, programa = CP } = {}) => {
+    const r = spawnSync(process.execPath, [programa, 'humo', '--run-dir', runDir, '--state-dir', state, '--sid', sidPropio,
       ...(covers.length ? ['--covers', covers.join(',')] : []), '--', ...argv], { cwd: repo, encoding: 'utf8', env: env(extra) });
     const informe = cp().leerInforme(runDir);
     return { r, e: informe[informe.length - 1], informe };
@@ -575,4 +575,42 @@ test('T780b Compare_TemporalDentroDeLaCasaReal_NoCompara @t-780 @t-727 — con T
   assert.strictEqual(e.resultado, 'no-comparado', JSON.stringify(e));
   assert.match(e.motivo, /la carpeta temporal del sistema .* queda dentro de la casa real/);
   assert.deepStrictEqual(fs.readdirSync(inside).filter((n) => /^compare-casa-/.test(n)), [], 'no armó casas ahí');
+});
+
+test('T2125 Compare_HarnessPathWithSpaces_BothSidesRun @ficha-T-2125 — con el arnés en una carpeta con espacios, los dos lados corren y con la red cortada', () => {
+  // 🔴 mutación: la ruta de no-network.js va sin comillas en NODE_OPTIONS (Node la corta en el espacio): ningún Node
+  // arranca, y como fallan los dos lados el informe da «igual». En Windows, también: con la barra invertida en la ruta
+  const arnes = path.join(tmp('cp-arnes-'), 'arnes con espacio');
+  for (const rel of ['skills/tycon-pipeline/scripts', 'scripts/lib']) {
+    fs.cpSync(path.join(SCRIPTS, '..', '..', '..', rel), path.join(arnes, rel), { recursive: true, filter: (f) => path.basename(f) !== 'tests' });
+  }
+  // sale 0 sólo si cargó la pieza que corta la red, sigue lo que NODE_OPTIONS ya traía y la ruta va con «/»
+  const L = laboratorio({ herramienta: 'const cargada = Object.keys(require.cache).some((f) => f.endsWith("no-network.js"));\n'
+    + 'process.exitCode = cargada && /--no-warnings --require "[^"\\\\]*\\/no-network\\.js"$/.test(process.env.NODE_OPTIONS) ? 0 : 3;\n' });
+  const { r, e } = L.comparar(node('tool.js'), { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --no-warnings`.trim() },
+    { programa: path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'compare-previous.js') });
+  assert.ok(e, r.stderr);
+  assert.deepStrictEqual([e.resultado, e.main.exit, e.cambio.exit], ['igual', 0, 0], JSON.stringify(e));
+});
+
+test('T2160 Compare_NodeDoesNotStart_NotCompared @ficha-T-2160 — si el entorno no deja arrancar a Node en un lado, no se compara; un código de error a propósito, sí', () => {
+  // 🔴 mutación: sin el arranque de prueba, los dos lados mueren con el mismo error y el informe da «igual»
+  const arnes = path.join(tmp('cp-arnes-'), 'arnes');
+  for (const rel of ['skills/tycon-pipeline/scripts', 'scripts/lib']) {
+    fs.cpSync(path.join(SCRIPTS, '..', '..', '..', rel), path.join(arnes, rel), { recursive: true, filter: (f) => path.basename(f) !== 'tests' });
+  }
+  const lib = path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  // un freno: sale 2 a propósito en los dos lados
+  const L = laboratorio({ herramienta: 'console.error("freno"); process.exitCode = 2;\n', cambio: 'console.error("freno"); process.exitCode = 2;\n// x\n' });
+  const correrCon = (pieza) => {
+    fs.writeFileSync(path.join(lib, 'compare-shims', 'no-network.js'), pieza);
+    return L.comparar(node('tool.js'), {}, { programa: path.join(lib, 'compare-previous.js') }).e;
+  };
+  for (const [pieza, lado] of [['throw new Error("entorno roto");\n', 'main'], ['if (/compare-casa-cambio-/.test(process.env.HOME)) throw new Error("entorno roto");\n', 'cambio']]) {
+    const e = correrCon(pieza);
+    assert.strictEqual(e.resultado, 'no-comparado', JSON.stringify(e));
+    assert.match(e.motivo, new RegExp(`Node no arranca en el entorno de ${lado}: Error: entorno roto`));
+  }
+  const sano = correrCon('');
+  assert.deepStrictEqual([sano.resultado, sano.main && sano.main.exit, sano.cambio && sano.cambio.exit], ['igual', 2, 2], JSON.stringify(sano));
 });

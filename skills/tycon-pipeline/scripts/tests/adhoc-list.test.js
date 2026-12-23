@@ -1916,3 +1916,25 @@ test('T73 Lista_PrimerTramoEsOtroRepoDeLaMaquina_SeNiegaAntesDeLaFirma (T-1519)'
     if (before === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = before;
   }
 });
+
+// 🔴 Falla con: las pruebas de la vuelta anterior del pase, que el arnés aparta a `step-05b-probes-anteriores/<hora>/` al
+// lanzar la siguiente, contadas fuera de la lista (un `.txt`, un `.ps1.txt`), mientras las de la vigente pasan (T-2136).
+// La carpeta apartada vale lo mismo que la vigente, nada más: el código en `.advisors/` fuera de ellas sigue contando.
+test('P12 Lista_PruebasDeLaVueltaApartada_SonEvidencia_ElCodigoSueltoNo (T-2136)', () => {
+  const L = lista();
+  const dir = repo(tmp('p12-'), 'producto');
+  const sin = '.advisors/pipeline-runs/adversarial-sin-corrida';
+  const enLaLista = [path.join(dir, 'tools/alta.sql')];
+  for (const rel of [`${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/caza-a/COMO-SE-CORRIO.txt`,
+    `${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/caza-a/sonda.ps1.txt`,
+    `${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/verifica-1/sonda.py.txt`,
+    `${sin}/step-05b-probes/caza-b/sonda.ps1.txt`]) {
+    assert.strictEqual(L.esPapeleo(rel), true, rel);
+    assert.strictEqual(L.fueraDeLaLista({ lista: enLaLista, filePath: path.join(dir, rel), repoRoot: dir }), null, rel);
+  }
+  for (const rel of ['.advisors/consulta.js', '.advisors/borrar.sql', `${sin}/step-05b-probes-anteriores/suelto.txt`,
+    `${sin}/otra-carpeta/sonda.ps1`]) {
+    assert.strictEqual(L.esPapeleo(rel), false, `${rel}: no es la carpeta de una vuelta`);
+    assert.ok(L.fueraDeLaLista({ lista: enLaLista, filePath: path.join(dir, rel), repoRoot: dir }), `${rel} sigue fuera de la lista`);
+  }
+});

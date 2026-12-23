@@ -159,12 +159,12 @@ function frenarFiltrada(marker, n) {
 function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
   const desde = Date.parse(startedAt || '');
   if (!Number.isFinite(desde)) return null;
-  const git = (repo, args) => require('child_process').spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const git = (repo, args) => require('./path-resolver.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
   const sinNadaPropio = (repo) => {
     const st = git(repo, ['status', '--porcelain', '--untracked-files=no']);
-    if (st.status !== 0 || st.stdout.trim()) return false;
+    if (!st.ok || st.out) return false;
     const d = git(repo, ['diff', '--name-only', 'origin/main...HEAD']);
-    return d.status === 0 && !d.stdout.trim();
+    return d.ok && !d.out;
   };
   const partes = [];
   for (const h of huellas || []) {
@@ -172,18 +172,18 @@ function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
     if (!h || !h.repo || !h.arbol || !h.cabeza) continue;
     if (tocados && !tocados.has(h.repo) && sinNadaPropio(h.repo)) continue;
     const sin = git(h.repo, ['ls-files', '-z', '--others', '--exclude-standard']);
-    const lt = sin.status === 0 ? git(h.repo, ['ls-tree', '-r', '-z', '--name-only', h.arbol]) : sin;
-    if (sin.status !== 0 || lt.status !== 0) return `no pude mirar los archivos sin seguir de ${h.repo} (${String(lt.stderr || '').trim() || 'git falló'})`;
-    const enLaFoto = new Set(lt.stdout.split('\0').filter(Boolean));
+    const lt = sin.ok ? git(h.repo, ['ls-tree', '-r', '-z', '--name-only', h.arbol]) : sin;
+    if (!lt.ok) return `no pude mirar los archivos sin seguir de ${h.repo} (${lt.err || 'git falló'})`;
+    const enLaFoto = new Set(lt.raw.split('\0').filter(Boolean));
     const previo = (f) => { try { return fs.statSync(path.join(h.repo, f)).mtimeMs < desde; } catch (_) { return false; } };
     // el .gitignore que escribe el propio arranque (sus líneas de .advisors): la misma regla que undeclared-changes.js
     const delArranque = (f) => path.posix.basename(f) === '.gitignore'
       && require('./undeclared-changes.js').gitignoreDelArranque(path.join(h.repo, path.posix.dirname(f)), 'HEAD');
-    const rutas = sin.stdout.split('\0').filter((f) => f && enLaFoto.has(f) && previo(f) && !delArranque(f));
+    const rutas = sin.raw.split('\0').filter((f) => f && enLaFoto.has(f) && previo(f) && !delArranque(f));
     if (!rutas.length) continue;
     // la ruta del exclude de esta copia: en un worktree, `.git` es un archivo y el exclude vive en el repo principal
     const ex = git(h.repo, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude']);
-    const exclude = ex.status === 0 && ex.stdout.trim() ? ex.stdout.trim() : '.git/info/exclude';
+    const exclude = ex.ok && ex.out ? ex.out : '.git/info/exclude';
     partes.push(`${h.repo}: ${rutas.slice(0, 5).join(', ')}${rutas.length > 5 ? ` y ${rutas.length - 5} más` : ''} (para ignorarlos: ${exclude})`);
   }
   if (!partes.length) return null;

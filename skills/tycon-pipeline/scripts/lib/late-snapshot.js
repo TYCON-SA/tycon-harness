@@ -105,16 +105,14 @@ function mtimeMs(p) {
   try { return fs.statSync(p).mtimeMs; } catch { return null; }
 }
 
-/** El working tree según git — la única fuente que no depende de que el hook haya visto el archivo. */
+/** El working tree según git — la única fuente que no depende de que el hook haya visto el archivo. Tira si git no contestó. */
 function archivosDeGit(repoRoot) {
   if (!repoRoot) return [];
-  try {
-    // Fuente ÚNICA: la misma función que usa `computeSmartReloop` (raíz real del repo, recorte a
-    // --repo, realpath en las dos puntas). Copiarla acá sería la divergencia de mañana.
-    const { gitArchivosDelWorkingTree } = require('../pipeline.js');
-    if (typeof gitArchivosDelWorkingTree === 'function') return gitArchivosDelWorkingTree(repoRoot);
-  } catch { /* sin pipeline.js (arnés a medio actualizar) → las otras dos fuentes siguen */ }
-  return [];
+  let leer = null;
+  // Fuente ÚNICA: la misma función que usa `computeSmartReloop` (raíz real del repo, recorte a
+  // --repo, realpath en las dos puntas). Copiarla acá sería la divergencia de mañana.
+  try { leer = require('../pipeline.js').gitArchivosDelWorkingTree; } catch { /* sin pipeline.js (arnés a medio actualizar) → las otras dos fuentes siguen */ }
+  return typeof leer === 'function' ? leer(repoRoot) : [];
 }
 
 /** ¿El path cuenta como «código que ningún revisor vio»? */
@@ -161,11 +159,16 @@ function codigoDespuesDelUltimoRevisor({ ledgerLineas, marker, repoRoot, iter })
     anotar(f, mtimeMs(f), 'mtime');
   }
   // (c) lo que ve git — cubre lo que el hook NUNCA vio.
-  for (const f of archivosDeGit(repoRoot)) anotar(f, mtimeMs(f), 'git');
+  let sinMirar = null;
+  try { for (const f of archivosDeGit(repoRoot)) anotar(f, mtimeMs(f), 'git'); } catch (e) { sinMirar = e.message; }
 
   const posteriores = [...vistos.values()]
     .filter((e) => cuenta(e.path))
     .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  // sin git, «no hay código posterior» no se puede afirmar; lo que vieron las otras dos fuentes sí vale
+  if (sinMirar && !posteriores.length) {
+    return { medible: false, motivo: sinMirar, ultimoRevisor: r.iso, ultimoRevisorMs: corte, posteriores, fotoPrevia };
+  }
 
   return {
     medible: true,

@@ -25,6 +25,7 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const MAP = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const LEGACY_JS = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
+const { isRetired, shimProblem } = require('./lib/kept-shims.js');
 const VERDICT = path.join(RAIZ, 'scripts', 'ci', 'pr-verdict.js');
 const BENCH = path.join(RAIZ, 'scripts', 'controls-bench');
 const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP);
@@ -39,8 +40,9 @@ const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `c1-${p}-`));
 const writeJson = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${JSON.stringify(o, null, 2)}\n`); };
 
 // ── T36 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('T36 BatchC1_RecordsUnchanged — el freno renombrado anota con el mismo id, por el nombre nuevo y por el viejo', { skip: SKIP_PUBLIC }, () => {
-  const entry = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries.find((e) => e.kind === 'file' && e.new === 'scripts/hooks/pr-auto-complete-guard.js');
+test('T36 BatchC1_RecordsUnchanged — el freno renombrado anota con el mismo id; por el nombre viejo, lo mismo mientras tenga reemplazo', { skip: SKIP_PUBLIC }, () => {
+  const all = JSON.parse(fs.readFileSync(MAP, 'utf8')).entries;
+  const entry = all.find((e) => e.kind === 'file' && e.new === 'scripts/hooks/pr-auto-complete-guard.js');
   assert.ok(entry, 'el mapa lleva el renombre del freno de auto-complete');
   const oldId = ['pr', 'sin', 'auto', 'complete'].join('-');   // el id con que se anotaba ANTES del renombre
   const cmd = 'az repos pr create --repository r --source-branch dev --target-branch main --title t';
@@ -58,10 +60,10 @@ test('T36 BatchC1_RecordsUnchanged — el freno renombrado anota con el mismo id
     return out;
   };
   const byNew = lines(entry.new);
-  const byOld = lines(entry.old);
   assert.ok(byNew.length >= 1, 'el freno dejó su constancia');
   assert.ok(byNew.every((o) => o.freno === oldId), `el id del registro no cambia: ${JSON.stringify(byNew)}`);
-  assert.deepStrictEqual(byOld, byNew, 'por la ruta vieja (el reemplazo) anota exactamente lo mismo');
+  assert.strictEqual(shimProblem(RAIZ, entry, all), null);
+  if (!isRetired(entry)) assert.deepStrictEqual(lines(entry.old), byNew, 'por la ruta vieja (el reemplazo) anota exactamente lo mismo');
 });
 
 test('T36 BatchC1_RecordsUnchanged — los registros que suben al buzón conservan su nombre', { skip: SKIP_PUBLIC }, () => {

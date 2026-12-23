@@ -35,6 +35,7 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const LIB = path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js');
 const SPANISH = path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js');
 const lib = () => require(LIB);
+const { KEPT_SHIMS, isRetired, shimProblem } = require('./lib/kept-shims.js');
 // niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura ni la escritura de una carpeta
 const NA = require('./lib/no-access.js');
 
@@ -56,6 +57,8 @@ function write(root, files) {
 function envWith(extra) {
   const e = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_') && k !== 'TF_BUILD') e[k] = v;
+  // la casa de prueba vale en cualquier sistema: en Windows `os.homedir()` lee USERPROFILE, no HOME
+  if (extra && extra.HOME && !extra.USERPROFILE) e.USERPROFILE = extra.HOME;
   return { ...e, ...extra };
 }
 const mapOf = (entries, extra = {}) => ({ __about: 'mapa de laboratorio', retire_after: null, entries, ...extra });
@@ -338,7 +341,9 @@ test('T20 LegacyNames_Shims_PerExtension', () => {
   assert.strictEqual(parsed.lab, 'v', 'las mismas variables');
   const req = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(repo, `${oldBase}.js`))}).answer)`], { encoding: 'utf8', env });
   assert.strictEqual(req.stdout.trim(), '42', 'require del viejo devuelve el módulo nuevo');
-  for (const [rel, runner] of [[`${oldBase}.sh`, 'bash'], [`${oldBase}.command`, 'bash'], [oldBase, null]]) {
+  // el que no tiene extensión corre directo, por su primera línea; Windows no la lee, y ahí lo corre bash
+  const direct = process.platform === 'win32' ? 'bash' : null;
+  for (const [rel, runner] of [[`${oldBase}.sh`, 'bash'], [`${oldBase}.command`, 'bash'], [oldBase, direct]]) {
     const target = rel === oldBase ? 'scripts/lab/new-tool' : rel.replace(`${W.viejo}`, 'new-tool');
     const cmd = (r) => (runner ? spawnSync(runner, [path.join(repo, r), 'a', 'b c'], { encoding: 'utf8', env }) : spawnSync(path.join(repo, r), ['a', 'b c'], { encoding: 'utf8', env }));
     fs.chmodSync(path.join(repo, rel), 0o755);
@@ -497,6 +502,8 @@ test('T26 LegacyNames_MigrateMachine_PermissionsOrderFormsAndBinaryPlist', () =>
   const rw = (t) => win.reduce((acc, r) => acc.replace(r.re, r.to), t);
   assert.strictEqual(rw(`node "C:/Users/x/tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:/Users/x/tcg/scripts/hooks/new-hook.js"');
   assert.strictEqual(rw(`node "C:\\Users\\x\\tcg\\scripts\\hooks\\${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg\\scripts\\hooks\\new-hook.js"');
+  // la raíz con `\` y lo de adentro con `/`: así queda un comando armado como `${raíz}/scripts/…`
+  assert.strictEqual(rw(`node "C:\\Users\\x\\tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg/scripts/hooks/new-hook.js"', 'las dos barras en la misma ruta');
 });
 
 // ── sin respaldo no se reescribe, y se dice; un archivo que no se deja escribir no corta el resto
@@ -786,6 +793,22 @@ test('LegacyNames_KeysStateDashesAndLogFailure', (t) => {
   assert.strictEqual((r.stderr.match(/no pude anotar/g) || []).length, 1, `avisa una sola vez: ${r.stderr}`);
 });
 
+// ── un comando desplegado en Windows: la ruta lleva la letra del disco, con cualquiera de las dos barras ─────────
+test('LegacyNames_ResolveShimsInCommand_WindowsDrivePaths', () => {
+  const { resolveShimsInCommand } = lib();
+  const shims = { 'D:/a/h/old-hook.js': 'D:\\a\\h\\new-hook.js', 'D:\\a\\h\\old-hook.js': 'D:\\a\\h\\new-hook.js' };
+  const win = { platform: 'win32', targetOf: (p) => shims[p] || null };
+  assert.strictEqual(resolveShimsInCommand('node D:/a/h/run.js D:/a/h/old-hook.js', win), 'node D:/a/h/run.js D:/a/h/new-hook.js', 'la ruta entera, con sus barras');
+  assert.strictEqual(resolveShimsInCommand('node "D:\\a\\h\\old-hook.js" --gate', win), 'node "D:\\a\\h\\new-hook.js" --gate');
+  // una casa con espacio va entre comillas; una ruta con sus opciones en las mismas comillas se sigue leyendo sola
+  shims['D:/Ana Paz/old-hook.js'] = 'D:\\Ana Paz\\new-hook.js';
+  assert.strictEqual(resolveShimsInCommand('node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/old-hook.js"', win), 'node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/new-hook.js"', 'hasta la comilla de cierre');
+  assert.strictEqual(resolveShimsInCommand('bash -c "D:/a/h/old-hook.js --gate"', win), 'bash -c "D:/a/h/new-hook.js --gate"');
+  // fuera de Windows, una letra con dos puntos no es un disco: la ruta empieza en la barra
+  const posix = { platform: 'linux', targetOf: (p) => (p === '/h/old-hook.js' ? '/h/new-hook.js' : null) };
+  assert.strictEqual(resolveShimsInCommand('X=a:/h/old-hook.js bash "/h/old-hook.js"', posix), 'X=a:/h/new-hook.js bash "/h/new-hook.js"');
+});
+
 // ── T21 · los controles no le exigen casos ni paridad a un reemplazo ────────────────────────────────────────────
 test('T21 LegacyNames_ShimMarkerExempt', () => {
   const lab = tmp('exempt');
@@ -816,9 +839,10 @@ test('T21 LegacyNames_ShimMarkerExempt', () => {
     // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van
     const esperado = pol.substitute(pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment.hooks, pol.TCG, pol.SKILLS);
     const first = Object.values(esperado)[0][0].hooks[0];
-    const m = /"(\\/[^"]+)"/.exec(first.command) || /(\\/[^\\s"']+)/.exec(first.command);
-    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + m[1] + '\\n');
-    first.command = first.command.replace(m[1], ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
+    // el guion del hook es la última ruta del comando: en Windows va detrás del lanzador, y las rutas llevan su disco
+    const guion = first.command.match(/(?:[A-Za-z]:)?\\/[^\\s"']+\\.(?:sh|js)/g).pop();
+    require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'parity-shim.js'))}, '#!/usr/bin/env node\\n// tycon-legacy-shim: ' + guion + '\\n');
+    first.command = first.command.replace(guion, () => ${JSON.stringify(path.join(lab, 'parity-shim.js'))});
     ctx.hooksDeployed = esperado;
     const s = p.collect(ctx).find((x) => x.name === 'hooks');
     process.stdout.write(JSON.stringify(s));`;
@@ -1080,6 +1104,8 @@ function callersProblems(entries, measured) {
     if (!measured.has(key)) { problems.push(`${e.old}: no está en la medición`); continue; }
     const want = [...new Set([...measured.get(key), ...(ADO_NAMED.test(key) ? ['ado'] : [])])].sort();
     const got = [...new Set(e.callers || [])].sort();
+    // la entrada de un reemplazo retirado queda sólo para traducir: ya no la llama nadie de afuera
+    if (e.kind === 'file' && isRetired(e)) continue;
     if (want.join(',') !== got.join(',')) problems.push(`${e.old}: callers [${got.join(', ')}] y la medición dice [${want.join(', ')}]`);
   }
   return problems;
@@ -1536,19 +1562,13 @@ test('T10 R1_SetupAndHooks_MovedRequiresAndShims', { skip: !TEAM_812 && 'copia p
   for (const e of r1) {
     // una mudanza posterior se encadena desde el destino medido: lo que existe, compila y lanza el reemplazo es el final
     const nuevo = path.join(RAIZ, L.chainEnd(e, all));
-    const viejo = path.join(RAIZ, e.old);
     assert.ok(fs.existsSync(nuevo), `${e.new} existe`);
     assert.ok(/^scripts\/(setup|hooks)\//.test(e.new), `${e.new} cae en scripts/setup/ o scripts/hooks/`);
-    if (L.needsShim(e)) {
-      const texto = fs.readFileSync(viejo, 'utf8');
-      assert.ok(L.isGeneratedShim(e.old, texto), `${e.old} es el reemplazo generado, tal cual`);
-      assert.strictEqual(path.resolve(L.shimTarget(viejo)), path.resolve(nuevo), `${e.old} lanza ${e.new}`);
-    } else assert.ok(!fs.existsSync(viejo), `${e.old} no deja reemplazo (sólo lo nombra su repo)`);
+    assert.strictEqual(shimProblem(RAIZ, e, all), null);
     const chequeo = e.new.endsWith('.js') ? spawnSync(process.execPath, ['--check', nuevo], { encoding: 'utf8' })
       : e.new.endsWith('.sh') ? spawnSync('bash', ['-n', nuevo], { encoding: 'utf8' }) : { status: 0 };
     assert.strictEqual(chequeo.status, 0, `${e.new} compila (${chequeo.stderr || ''})`);
   }
-  assert.strictEqual(r1.filter((e) => L.needsShim(e)).length, 16, '16 de 17 dejan reemplazo (decisión del dueño, AC 8)');
   const cm = spawnSync(process.execPath, [SPANISH, '--check-map'], { encoding: 'utf8', cwd: RAIZ, env: { ...process.env, TF_BUILD: '' } });
   assert.strictEqual(cm.status, 0, `--check-map sobre el mapa real (${cm.stderr})`);
   // quienes los llaman por ruta: la carpeta nueva, y el archivo existe
@@ -1565,6 +1585,16 @@ test('T10 R1_SetupAndHooks_MovedRequiresAndShims', { skip: !TEAM_812 && 'copia p
   assert.ok(cg.includes('"$SCRIPT_DIR/../hooks"') && cg.includes('codegraph-session-hook.sh'), 'install-codegraph.sh registra el hook desde scripts/hooks/');
   const cgp = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'install-codegraph.ps1'), 'utf8');
   assert.ok(cgp.includes("(Split-Path -Parent $ScriptDir) 'hooks'"), 'install-codegraph.ps1 registra el hook desde scripts\\hooks\\');
+});
+
+// Los reemplazos que todavía hacen falta están, y lanzan el nuevo: sin ellos se cae un pipeline o un gancho de un producto.
+test('KeptShims_PresentAndLaunchNew — cada reemplazo que queda está en el mapa y en el disco', { skip: !TEAM_812 && 'copia pública: sin el mapa' }, () => {
+  const all = JSON.parse(fs.readFileSync(MAP_REAL, 'utf8')).entries;
+  for (const n of KEPT_SHIMS) {
+    const found = all.filter((e) => e.kind === 'file' && e.new === n);
+    assert.ok(found.length > 0, `${n}: sin entrada en el mapa`);
+    for (const e of found) assert.strictEqual(shimProblem(RAIZ, e, all), null);
+  }
 });
 
 // T10 (cont.): un instalador de scripts/setup/ que no encuentra scripts/hooks/ lo DICE y sale ≠ 0 — bajo `set -e`, un
@@ -1609,8 +1639,10 @@ test('T14 R1_HarnessEnvPublish_LaunchAgentFromSetup', { skip: !TEAM_812 && 'copi
 test('T21 R2_StepCommands_OldAndNewPath_SameOutput', { skip: !TEAM_812 && 'NO MEDIDO — copia pública sin el mapa' }, () => {
   const L = lib();
   const real = JSON.parse(fs.readFileSync(MAP_REAL, 'utf8')).entries;
-  const entries = ['tycon-worktree.sh', 'tycon-backfill-followups.js'].map((b) => real.find((e) => e.batch === 'R2' && e.new === `scripts/tools/${b}`));
-  assert.ok(entries.every(Boolean), 'el mapa real trae las dos entradas R2 de scripts/tools/');
+  const found = ['tycon-worktree.sh', 'tycon-backfill-followups.js'].map((b) => real.find((e) => e.batch === 'R2' && e.new === `scripts/tools/${b}`));
+  assert.ok(found.every(Boolean), 'el mapa real trae las dos entradas R2 de scripts/tools/');
+  // en el laboratorio las dos llevan reemplazo, también si en el mapa real ya se retiraron: lo que se prueba es el generado
+  const entries = found.map((e) => ({ ...e, callers: ['other-repo', 'docs', 'same-repo'] }));
   assert.ok(entries.every((e) => L.needsShim(e)), 'las dos dejan reemplazo (las corren pasos de skill de otro repo)');
   const [wt, bf] = entries;
   const lab = tmp('r2-tools');
@@ -1752,7 +1784,9 @@ test('T19d R2Adversarial_LeftoversInOldFolder_UntrackedOrIgnored_StillMoved — 
 test('T19e R2AdversarialSilent_GitFailsForReal_StopsInsteadOfFallingBackToDisk — adversarial R2 / silent: sólo «no es un repo» mira el disco', () => {
   const root = tmp('r2-silent');
   const bin = tmp('r2-silent-bin');
-  const fakeGit = (body) => { fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${body}\n`); fs.chmodSync(path.join(bin, 'git'), 0o755); };
+  // en Windows, Node sólo encuentra un `git.exe`: fake-tool.js lo deja al lado del guion
+  const { fakeTool, removeFakeTool } = require('./lib/fake-tool.js');
+  const fakeGit = (body) => fakeTool(bin, 'git', `#!/bin/sh\n${body}\n`);
   const savedPath = process.env.PATH;
   try {
     const L = lib();
@@ -1769,7 +1803,7 @@ test('T19e R2AdversarialSilent_GitFailsForReal_StopsInsteadOfFallingBackToDisk �
     fakeGit('echo "fatal: not a git repository (or any of the parent directories): .git" >&2\nexit 128');
     assert.strictEqual(L.isMoved(folder, root), false, '«not a git repository»: mira el disco');
     // sin git en la máquina: el disco
-    fs.rmSync(path.join(bin, 'git'));
+    removeFakeTool(path.join(bin, 'git'));
     process.env.PATH = bin;
     assert.strictEqual(L.isMoved(folder, root), false, 'sin git: mira el disco');
   } finally {

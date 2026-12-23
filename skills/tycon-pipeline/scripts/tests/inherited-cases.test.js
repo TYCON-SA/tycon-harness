@@ -476,6 +476,27 @@ test('@story-8.329 @ac-7 T20 InheritedCases_ChangeTouchesDependencies_NotMeasure
   assert.match(otra.resultado.blocking[0].detail, /paquete del repo que node_modules enlaza \(packages\/lib\/index\.js\)/);
 });
 
+// 🔴 Falla con: un git cortado se lee como «no hay cambios» o «no toca las dependencias», y se perdona lo que trajo el cambio
+test('InheritedCases_GitDoesNotAnswer_NotForgiven', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
+  const d = repo({ base: { '.gitignore': 'node_modules\n' } });
+  fs.mkdirSync(path.join(d, 'node_modules'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const antes = process.env.PATH;
+  for (const [corta, motivo] of [['ls-files', /no pude mirar si el cambio toca las dependencias/], ['status', /no pude mirar si el árbol tiene cambios/]]) {
+    // los cambios sin commitear se miran sólo con HEAD en la base: el cambio de la historia queda en el disco
+    if (corta === 'status') gitEn(d)('reset', '-q', '--mixed', 'origin/master');
+    const bin = tmp('hc-git-');
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "${corta}" ] && kill -9 $$; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const llamadas = [];
+    let r;
+    process.env.PATH = `${bin}${path.delimiter}${antes}`;
+    try { r = H.apply(d, dosFallas(d), { runner: 'jest', medir: baseFalsa([], llamadas) }); } finally { process.env.PATH = antes; }
+    assert.equal(r.exit, 1, corta);
+    assert.equal(llamadas.length, 0, `${corta}: no se corre la base`);
+    assert.match(r.resultado.blocking[0].detail, motivo);
+  }
+});
+
 test('@story-8.329 @ac-7 T21 InheritedCases_BaseFailsWhatPassesNow_NotForgiven', () => {
   // 🔴 rojo si: la base falla por su entorno (un .env que git no guarda) y eso hace pasar por heredada una del cambio
   const d = repo();

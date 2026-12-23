@@ -717,7 +717,7 @@ function homeAjena() {
  *
  * 🔴 Y desde una HOME que no es la del usuario no toca launchd en absoluto: ver `homeAjena`.
  */
-function instalarTarea({ soloChequear } = {}) {
+function instalarTarea({ soloChequear, platform = process.platform } = {}) {
   const h = homeAjena();
   if (h.ajena) {
     console.log(`examen: la HOME de este proceso (${h.propia}) no es la del usuario (${h.real}): no toco launchd — la tarea programada es del usuario, no de esta HOME`);
@@ -737,6 +737,12 @@ function instalarTarea({ soloChequear } = {}) {
     fs.unlinkSync(destino);
     console.log(`✓ disparador del examen retirado: esta máquina ya no es la designada`);
     return { cambio: true, designada: false };
+  }
+
+  // launchd es de macOS. En Windows se dice y no se escribe nada: un plist ahí no lo lee nadie.
+  if (platform === 'win32') {
+    console.log('⛔ NO instalo el disparador del examen: la tarea programada es sólo de la Mac (launchd). Designá una Mac en exam-config.json, o corré el examen a mano con --force');
+    return { cambio: false, designada: true, rechazado: true };
   }
 
   // 🔴 UN DÍA QUE NO EXISTE NO SE DESCARTA CALLADO. Escribir el disparador con los días que sí se entienden haría que,
@@ -825,7 +831,7 @@ function ayuda() {
     '  --dry-run     dice qué haría y por qué, SIN gastar nada',
     '  --force       ejecución manual: saltea máquina designada y período (respeta el candado)',
     '  --install-task [--check]     instala/retira el disparador del sistema (lo llama el instalador)',
-    '                sale 2 si no instala porque no alcanza a claude/codex',
+    '                sale 2 si no instala porque no alcanza a claude/codex, o porque es Windows (la tarea es de la Mac)',
     '  --help        esto',
     '',
     'Config: la de este árbol si designa una máquina; en una versión bajada, la del clon de mantenimiento',

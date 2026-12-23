@@ -53,10 +53,13 @@ const vigentes = (casa) => { try { return fs.readdirSync(ow.carpeta(casa)).filte
 const consumidos = (casa) => { try { return fs.readdirSync(ow.carpeta(casa)).filter((f) => f.includes('.consumido-')); } catch (_) { return []; } };
 const firmasDelRegistro = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'signatures.jsonl'), 'utf8').split('\n').filter(Boolean); } catch (_) { return []; } };
 
-/** El guion que pide la firma del registro: `exigir` con el árbol de la prueba. */
-function exigirCon(casa, { firma = 'plan-approval', cmd = PLAN, argv = PLAN_ARGV, propia = 'ses-coord', ...o } = {}) {
+/**
+ * El guion que pide la firma del registro: `exigir` con el árbol de la prueba. El árbol y las reglas son de la misma
+ * `plataforma`, en cualquier máquina: las de Mac, o las de Windows (que no delega) en el caso que las mide.
+ */
+function exigirCon(casa, { firma = 'plan-approval', cmd = PLAN, argv = PLAN_ARGV, propia = 'ses-coord', plataforma = 'darwin', ...o } = {}) {
   const renglones = [];
-  const r = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia,
+  const r = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, plataforma), plataforma, casa, ahora: AHORA + 60000, propia,
     anotar: (renglon) => renglones.push(renglon), notificar: () => {}, ...o });
   return { r, renglones };
 }
@@ -85,6 +88,26 @@ test('T2 Exigir_WithoutBefore_PersonVias_Signs @story-8.255 @ac-2', (t) => {
     const { r, renglones } = exigirCon(casa);
     assert.strictEqual(r.codigo, 0, `${via || 'ventana'}: ${r.motivo}`);
     assert.strictEqual(renglones.filter((x) => x.name === 'plan-approval-signed').length, 1, `${via || 'ventana'}: un renglón -signed`);
+  }
+});
+
+// 🔴 Falla con: Windows firmando por delegación, por aviso o por la ventana de permiso, aunque el control previo pase.
+test('T2b Exigir_Windows_OnlyClickOrMessage_Signs (T-2162)', (t) => {
+  for (const via of ['avisado', 'delegacion', undefined]) {
+    const casa = casaNueva(t);
+    registrar(casa, { via });
+    const { r, renglones } = exigirCon(casa, { plataforma: 'win32', antes: () => null });
+    assert.strictEqual(r.codigo, 1, `${via || 'ventana'}: en Windows no firma`);
+    assert.match(r.motivo, /no hay un pedido vigente de la ventana para este comando/, via || 'ventana');
+    assert.strictEqual(vigentes(casa).length, 1, `${via || 'ventana'}: el pedido no se consume`);
+    assert.deepStrictEqual([renglones, firmasDelRegistro(casa)], [[], []], `${via || 'ventana'}: nada firmado`);
+  }
+  for (const via of ['click', 'mensaje']) {
+    const casa = casaNueva(t);
+    registrar(casa, { via });
+    const { r, renglones } = exigirCon(casa, { plataforma: 'win32' });
+    assert.strictEqual(r.codigo, 0, `${via}: ${r.motivo}`);
+    assert.strictEqual(renglones.filter((x) => x.name === 'plan-approval-signed').length, 1, `${via}: un renglón -signed`);
   }
 });
 

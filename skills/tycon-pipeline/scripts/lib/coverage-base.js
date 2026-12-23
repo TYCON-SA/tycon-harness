@@ -33,18 +33,17 @@ const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 const TOPE_MS = 120000;
 let tope = TOPE_MS;
 let cortes = [];
-function conTope(args, opts) {
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: tope, killSignal: 'SIGKILL', ...opts });
-  const sub = args[args[0] === '-C' ? 2 : 0];
-  if (r.error && r.error.code === 'ETIMEDOUT') cortes.push(`git ${sub} no terminó en ${String(Math.round(tope / 100) / 10).replace('.', ',')} s y se cortó`);
+function conTope(cwd, args) {
+  const r = require('./path-resolver.js').runGit(cwd, args, { timeout: tope, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
+  if (r.timedOut) cortes.push(`git ${args[0]} no terminó en ${String(Math.round(tope / 100) / 10).replace('.', ',')} s y se cortó`);
   return r;
 }
 
 function git(cwd, args) {
-  const r = conTope(['-C', cwd, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = conTope(cwd, args);
   if (r.error) return { error: `git no se pudo ejecutar (${r.error.code || r.error.message})` };
-  if (r.status !== 0) return { error: (r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}` };
-  return { out: r.stdout.trim() };
+  if (r.status !== 0) return { error: r.err.split('\n')[0] || `git salió ${r.status}` };
+  return { out: r.out };
 }
 
 function real(p) {
@@ -55,10 +54,10 @@ function verificar(top, ref) {
   const r = git(top, ['rev-parse', '--verify', `${ref}^{commit}`]);
   if (r.error) return { motivo: `«${ref}» no es un commit de este repo (${r.error})` };
   const sha = r.out;
-  const anc = conTope(['-C', top, 'merge-base', '--is-ancestor', sha, 'HEAD'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const anc = conTope(top, ['merge-base', '--is-ancestor', sha, 'HEAD']);
   if (anc.error) return { motivo: `no se pudo verificar si ${sha.slice(0, 12)} es ancestro de HEAD (${anc.error.code || anc.error.message})` };
   if (anc.status === 1) return { motivo: `${sha.slice(0, 12)} no es ancestro de HEAD (otra rama o historia reescrita)` };
-  if (anc.status !== 0) return { motivo: `no se pudo verificar si ${sha.slice(0, 12)} es ancestro de HEAD (${(anc.stderr || '').trim().split('\n')[0] || `git salió ${anc.status}`})` };
+  if (anc.status !== 0) return { motivo: `no se pudo verificar si ${sha.slice(0, 12)} es ancestro de HEAD (${anc.err.split('\n')[0] || `git salió ${anc.status}`})` };
   return { sha };
 }
 
@@ -127,8 +126,8 @@ function resolverSinCortes({ repo, env = process.env, marker = null, markerError
     // Un repo sin commits todavía (el que inicia el arranque) se mide contra el árbol vacío: todo es línea tocada.
     // Casos: skills/tycon-pipeline/scripts/tests/start-no-git.test.js
     const sinCommits = git(top, ['symbolic-ref', '-q', 'HEAD']);
-    const vacio = sinCommits.out ? conTope(['-C', top, 'hash-object', '-t', 'tree', '--stdin'], { input: '', stdio: ['pipe', 'pipe', 'pipe'] }) : null;
-    if (vacio && vacio.status === 0 && vacio.stdout.trim()) return { ref: vacio.stdout.trim(), source: 'arbol-vacio', descartadas };
+    const vacio = sinCommits.out ? conTope(top, ['hash-object', '-t', 'tree', '--stdin']) : null;   // sin entrada: el árbol vacío
+    if (vacio && vacio.status === 0 && vacio.out) return { ref: vacio.out, source: 'arbol-vacio', descartadas };
     descartadas.push({ source: 'HEAD', motivo: `no hay un HEAD utilizable (${h.error})` });
     return { ref: null, source: null, descartadas };
   }

@@ -353,11 +353,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/pr-one-per-repo-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/fake-home.test.sh",
       "requiere": []
     },
@@ -1282,8 +1277,16 @@
       "exclusive": true,
       "gate_only_when_touching": [
         "scripts/controls-bench/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/tests/lib/**"
       ]
+    },
+    {
+      "raiz": "arnes",
+      "__nota": "T-2122: los casos del examen que instalan la tarea programada de la Mac o le preguntan a su shell de inicio, salidos de periodic-exam.test.js. Exclusiva como ella. En Windows no corre (NOT_ON_WINDOWS, scripts/ci/windows-pr.js).",
+      "ruta": "tests/periodic-exam-mac.test.js",
+      "requiere": [],
+      "exclusive": true
     },
     {
       "raiz": "arnes",
@@ -2207,7 +2210,8 @@
       "__nota": "lo que las dos guías dicen de las suites del arnés: cuántas corren a la vez y por qué, cómo se listan las lentas y desde dónde acota un portón corrido a mano.",
       "raiz": "arnes",
       "ruta": "tests/slow-suites-goal.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "cuántas suites corren a la vez: núcleos menos dos o menos la carga, la espera cuando la carga pasa el doble, y la variable y la CI como antes, en el portón y en las portables.",
@@ -3379,7 +3383,8 @@
       "__nota": "story 7.35 (2026-10-19): todo archivo de prueba del arnés está en esta lista, corre por partes, o está en suites-unlisted.json con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/suites-listed.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "T-1484, T-1572: los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha; a 14 días avisa, desde su día y al cerrar su ficha con el escape puesto es rojo. Listas de juguete con la fecha inyectada, las listas de verdad con su forma y el guion entero sobre un repo de git temporal.",
@@ -4078,11 +4083,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/frozen-lists.test.js",
       "requiere": []
     },
     {
@@ -5027,7 +5027,8 @@
       "__nota": "la guía de piezas se lee rápido: cada ficha con sus cuatro partes y bajo el tope, sin casos con fecha, con sus anclas y su detalle.",
       "raiz": "arnes",
       "ruta": "tests/pieces-cards.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "story 2.23: los pedidos abiertos asignados a cada persona, de cada noche, con lista blanca (sin títulos) y «no medido» si la consulta falla. Azure es fake-az.sh.",
@@ -5415,16 +5416,11 @@
       "requiere": []
     },
     {
-      "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
-      "raiz": "arnes",
-      "ruta": "tests/control-profile.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección work_modes de team-repos.json, la validación de cada modo (uno roto cae solo), el predeterminado que nunca falta y la línea de comandos. Todavía no la lee nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-modes.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las diez de fábrica, la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
@@ -5514,6 +5510,12 @@
       "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la lectura doble del registro de firmas (scripts/lib/signature-log.js conFirmasDelComun): desde el primer renglón v 2 de la carpeta, los frenos leen la firma del común con los mismos campos que el -signed de gates.log; sin v 2, lo mismo que antes. firmar() escribe el común en firme y la consola no copia encima. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-dual-read.test.js",
       "requiere": []
     },
     {
@@ -5703,7 +5705,7 @@
       "requiere": []
     },
     {
-      "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el freno de un pedido por repo.",
+      "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el lector del repo de la capa.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
       "requiere": []
@@ -5721,7 +5723,7 @@
       "requiere": []
     },
     {
-      "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de un pedido por repo y los nocturnos que leen las dos plataformas.",
+      "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de auto-completar y los nocturnos que leen las dos plataformas.",
       "raiz": "arnes",
       "ruta": "tests/platform-change-request.test.js",
       "requiere": []
@@ -5760,7 +5762,8 @@
       "__nota": "El candado de las plataformas (scripts/ci/check-core-neutrality.js) y la mudanza de lo que sólo es de Azure DevOps: los dos guiones corren desde su conector y frenan sin el freno de la plataforma; el candado frena un comando o una dirección nueva en el núcleo, un techo que sube y una señal en un archivo exceptuado por horas; la lista con archivo, techo y motivo; y los despliegues y las llaves de integración con la foto de antes.",
       "raiz": "arnes",
       "ruta": "tests/platform-neutrality.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "Parte 1 de 2 de tests/platform-github-only.test.js (2026-11-27, fila A18: entera pasaba su tope cuando corría acompañada; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Una organización sólo con GitHub hace el ciclo de una historia por la capa sin una llamada a az (con el conector de mentira y con el de GitHub contra el gh de mentira), y una con Azure DevOps no nota el cambio: su configuración no se toca, la foto de llamadas a az es la de siempre (una prueba por cada suite de la foto; work-items.test.sh compara la suya cada vez que corre) y la instalación no duplica ganchos.",
@@ -8060,12 +8063,6 @@
       "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
       "raiz": "arnes",
       "ruta": "tests/bmad-notice.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
-      "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
       "requiere": []
     },
     {

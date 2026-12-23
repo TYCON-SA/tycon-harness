@@ -31,7 +31,7 @@ const { spawn, spawnSync, execFileSync } = require('child_process');
 // en Windows Node no lanza un guion sin extensión: cada herramienta falsa lleva su lanzador .exe al lado (T-1076)
 const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 // en Windows el informe escribe las rutas con «\»; las esperadas, capturadas en la Mac, con «/»
-const { slashText } = require('../../../../scripts/tests/lib/path-forms.js');
+const { slashPath, slashText } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const REPORT = path.join(SCRIPTS, 'lib', 'test-gate-report.js');
@@ -333,7 +333,8 @@ test('T70 SmokeRun_WorksWithoutPython3 — smoke-run.sh contra un servidor de ju
   assert.ok(ledger.every((e) => typeof e.cmd === 'string' && e.cmd.includes('/api/acme/')), JSON.stringify(ledger));
   assert.ok(!ledger.some((e) => e.cmd.includes('acmeSecreto123456789')), `la credencial se escribió tal cual: ${JSON.stringify(ledger)}`);
   const espejo = fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.deepStrictEqual(espejo.map((e) => [e.type, e.story, e.exit, e.repoPath]), [['smoke-run', '9.10', 0, repo], ['smoke-run', '9.10', 1, repo]]);
+  const raiz = slashPath(repo);   // bash la escribe `C:/…`, y node `C:\…`
+  assert.deepStrictEqual(espejo.map((e) => [e.type, e.story, e.exit, slashPath(e.repoPath)]), [['smoke-run', '9.10', 0, raiz], ['smoke-run', '9.10', 1, raiz]]);
 });
 
 // ── T73 (a, b) ───────────────────────────────────────────────────────────────────────────────────────────────────

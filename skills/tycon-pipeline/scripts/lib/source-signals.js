@@ -31,12 +31,14 @@
  *                              contestó, o un archivo nuevo que no se pudo leer; con una falla la medición está
  *                              incompleta. Sin base, un archivo seguido que ya no está es un aviso, no una falla.
  *   huella(hallazgos)         lo que cubre el click del dueño: las fuertes, contadas, sin el número de línea.
+ *   leerTexto(bytes)           el texto de un archivo por su marca: UTF-8, UTF-16 en los dos órdenes, o Latin-1; null si
+ *                              trae nulos sin marca (T-2144). Un archivo así, en una terminación que miran las señales,
+ *                              es «no medido», también en el camino corto; una imagen o un binario de otra cosa, no.
  *   descripcion(h)             «una llamada a un proceso, src/a.tsx:42».
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // `autoriz` es el castellano de `authoriz`; `rol` va al comienzo de un tramo de la ruta y sin una `l` después, para no
@@ -128,10 +130,10 @@ function cargar({ repo, packsDir, esDelArnes = (r) => require('./story-gate-io.j
 
 function gitPorDefecto(repo, args) {
   // rutas literales: `pages/[id].tsx` nombra ese archivo, no es un patrón que también traiga a `pages/i.tsx`
-  const r = spawnSync('git', ['-C', repo, '--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: SALIDA_MAX });
+  const r = require('./path-resolver.js').runGit(repo, ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { timeout: 10000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(String(r.stderr || '').split('\n')[0] || `git salió con ${r.status}`);
-  return r.stdout;
+  if (r.status !== 0) throw new Error(r.err.split('\n')[0] || `git salió con ${r.status}`);
+  return r.raw;
 }
 
 const ESCAPES = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', '"': '"', '\\': '\\' };
@@ -252,6 +254,118 @@ function sinDetector(repo, rels, lista) {
   return out;
 }
 
+/**
+ * El texto de un archivo por su marca (T-2144): UTF-16 en los dos órdenes (el editor de SQL Server guarda así), UTF-8
+ * con marca o sin ella, y un juego de caracteres de un byte (Latin-1) si no es UTF-8 válido: ahí las palabras que buscan
+ * las señales se leen igual. null si trae un nulo sin la marca de UTF-16: así no se sabe qué dice. Es el único lector
+ * de texto de las señales; quien necesite leer un archivo como ellas, lo reusa.
+ */
+function leerTexto(bytes) {
+  const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le');
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) {
+    const le = Buffer.from(b.subarray(2));
+    for (let i = 0; i + 1 < le.length; i += 2) { const x = le[i]; le[i] = le[i + 1]; le[i + 1] = x; }
+    return le.toString('utf16le');
+  }
+  const sinMarca = b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? b.subarray(3) : b;
+  if (sinMarca.includes(0)) return null;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(sinMarca); } catch (_) { return sinMarca.toString('latin1'); }
+}
+
+/** ¿Las señales miran este archivo? Una terminación con datos, o una señal fuerte de línea que lo cubre. */
+const miraLasSenales = (rel, deLinea) => !esDePrueba(rel) && (!!terminacionConDatos(rel) || deLinea.some((s) => s.strength === 'strong' && aplica(s, rel)));
+
+/** El hallazgo de un archivo que no se lee como texto: «no medido», como uno sin detector, y decide una persona. */
+function noSeLeeComoTexto(repo, rel) {
+  return { id: SIN_DETECTOR, strength: 'strong', says: `no pude leer ${rel} como texto (ni UTF-8 ni UTF-16 con su marca)`, repo, file: rel,
+    line: null, borrada: !fs.existsSync(path.join(repo, rel)), texto: terminacionConDatos(rel) || path.extname(rel).toLowerCase() };
+}
+
+/**
+ * Los bytes de `rel` en git: en el commit `rev`, o en lo preparado si `rev` es null. Un archivo que no está ahí da
+ * null; si git no contesta, sube el error: la medición queda incompleta, no vacía.
+ */
+function bytesDeGit(repo, rev, rel, git) {
+  const esta = rev ? git(repo, ['ls-tree', '-z', '--name-only', rev, '--', rel]) : git(repo, ['ls-files', '-z', '--cached', '--', rel]);
+  if (!esta.split('\0').includes(rel)) return null;
+  const r = require('./path-resolver.js').runGit(repo, ['show', `${rev || ''}:${rel}`], { binary: true, timeout: 10000, maxBuffer: SALIDA_MAX });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(r.err.split('\n')[0] || `git salió con ${r.status}`);
+  return r.raw;
+}
+
+const TOPE_DEL_DIFF = 4 * 1000 * 1000;
+
+/**
+ * Los renglones agregados y borrados entre `antes` y `ahora`, como los ve un diff: un renglón movido cuenta como
+ * borrado y agregado. Primero saca lo igual del principio y del final, y después busca la subsecuencia común más larga.
+ * null si lo que queda es demasiado grande para comparar (más de TOPE_DEL_DIFF pares de renglones).
+ */
+function diffDeRenglones(antes, ahora) {
+  let i = 0;
+  while (i < antes.length && i < ahora.length && antes[i] === ahora[i]) i++;
+  let fa = antes.length;
+  let fb = ahora.length;
+  while (fa > i && fb > i && antes[fa - 1] === ahora[fb - 1]) { fa--; fb--; }
+  const a = antes.slice(i, fa);
+  const b = ahora.slice(i, fb);
+  if (a.length * b.length > TOPE_DEL_DIFF) return null;
+  const ancho = b.length + 1;
+  const largo = new Uint32Array((a.length + 1) * ancho);
+  for (let x = a.length - 1; x >= 0; x--) {
+    for (let y = b.length - 1; y >= 0; y--) {
+      largo[x * ancho + y] = a[x] === b[y] ? largo[(x + 1) * ancho + y + 1] + 1 : Math.max(largo[(x + 1) * ancho + y], largo[x * ancho + y + 1]);
+    }
+  }
+  const agregadas = [];
+  const borradas = [];
+  let x = 0;
+  let y = 0;
+  while (x < a.length || y < b.length) {
+    // ante un empate, primero lo borrado, como git
+    if (x < a.length && y < b.length && a[x] === b[y]) { x++; y++; } else if (x < a.length && (y >= b.length || largo[(x + 1) * ancho + y] >= largo[x * ancho + y + 1])) {
+      borradas.push({ line: i + x + 1, texto: a[x] }); x++;
+    } else { agregadas.push({ line: i + y + 1, texto: b[y] }); y++; }
+  }
+  return { agregadas, borradas };
+}
+
+/**
+ * Los renglones que agrega o borra un archivo que git ve como binario, si todas sus versiones se leen como texto
+ * (`leerTexto`): la base (`sha`) contra la copia de trabajo y contra lo preparado, con un diff de renglones como el de
+ * un archivo de texto. null si alguna versión no se lee como texto o el archivo es demasiado grande para comparar.
+ */
+function renglonesDeUnBinario(repo, sha, rel, { copia, preparado, git }) {
+  const base = bytesDeGit(repo, sha, rel, git);
+  const viejo = base === null ? '' : leerTexto(base);
+  if (viejo === null) return null;
+  const nuevos = [];
+  if (copia) {
+    let disco = null;
+    try { disco = fs.readFileSync(path.join(repo, rel)); } catch (e) { if (!e || (e.code !== 'ENOENT' && e.code !== 'EISDIR')) throw e; }
+    if (disco) { const t = leerTexto(disco); if (t === null) return null; nuevos.push(t); } else nuevos.push('');
+  }
+  if (preparado) {
+    const indice = bytesDeGit(repo, null, rel, git);
+    const t = indice === null ? '' : leerTexto(indice);
+    if (t === null) return null;
+    nuevos.push(t);
+  }
+  const renglones = (t) => (t === '' ? [] : t.replace(/\n$/, '').split('\n'));
+  const antes = renglones(viejo);
+  const out = [];
+  const vistos = new Set();
+  const sumar = (l) => { const k = `${l.borrada}\0${l.line}\0${l.texto}`; if (!vistos.has(k)) { vistos.add(k); out.push(l); } };
+  for (const t of nuevos) {
+    const d = diffDeRenglones(antes, renglones(t));
+    if (!d) return null;
+    for (const l of d.agregadas) sumar({ file: rel, line: l.line, borrada: false, texto: l.texto });
+    for (const l of d.borradas) sumar({ file: rel, line: l.line, borrada: true, texto: l.texto });
+  }
+  return out;
+}
+
 const corto = (t) => { const x = String(t).trim(); return x.length > TEXTO_MAX ? `${x.slice(0, TEXTO_MAX)}…` : x; };
 
 const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
@@ -320,6 +434,13 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
         if (n) cuenta.set(clave(l), n - 1); else lineas.push(l);
       }
       for (const b of new Set([...deLaCopia.binarios, ...preparado.binarios])) {
+        // un texto que git ve como binario (UTF-16) se lee por su marca y se miden sus renglones, como los de un diff (T-2144)
+        // la ejecución de historia (que trae `binariosCubiertos`) sigue como siempre: el binario cubierto es «no medido»
+        const leidos = out.binariosCubiertos || !miraLasSenales(b, deLinea) ? null : renglonesDeUnBinario(repo, sha, b, { copia: deLaCopia.binarios.includes(b), preparado: preparado.binarios.includes(b), git });
+        if (leidos) { lineas.push(...leidos); continue; }
+        // lo que no se lee como texto, en una terminación que las señales miran: en el camino corto, «no medido», y decide
+        // una persona, como un archivo sin detector (una imagen o un binario de otra cosa no cuenta, como siempre)
+        if (!out.binariosCubiertos && miraLasSenales(b, deLinea)) { hallazgos.push(noSeLeeComoTexto(repo, b)); continue; }
         avisos.push(`${quien}: ${b} es binario; no se buscaron señales en él`);
         // la corrida (que trae `binariosCubiertos`): un binario que una señal fuerte de línea cubre no se midió
         if (out.binariosCubiertos && deLinea.some((s) => s.strength === 'strong' && aplica(s, b))) out.binariosCubiertos.push(b);
@@ -327,7 +448,15 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
     }
     for (const rel of rels.filter((r) => sinSeguirDeGit.has(r) || !sha)) {
       let txt;
-      try { txt = fs.readFileSync(path.join(repo, rel), 'utf8'); } catch (e) {
+      try {
+        const bytes = fs.readFileSync(path.join(repo, rel));
+        txt = leerTexto(bytes);
+        if (txt === null) {
+          // en una terminación que las señales miran, «no medido» (T-2144); lo demás, como siempre
+          if (miraLasSenales(rel, deLinea)) { hallazgos.push(noSeLeeComoTexto(repo, rel)); continue; }
+          txt = bytes.toString('utf8');
+        }
+      } catch (e) {
         // borrado: no hay líneas que buscar, y sin base las que tenía un archivo seguido no se pueden ver. Cualquier otra
         // cosa deja la medición incompleta
         if (e && e.code === 'ENOENT') {
@@ -348,7 +477,9 @@ function buscarEnRepo(repo, rels, { sha, cambios = [], senales, git = gitPorDefe
       if (!isCodeFile(rel)) continue;
       for (const s of deRuta) if (s.re.test(rel)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
     }
-    hallazgos.push(...sinDetector(repo, rels, lista));
+    // un archivo que ya quedó «no medido» por no leerse como texto no se nombra dos veces
+    const yaNoMedido = new Set(hallazgos.filter((h) => h.id === SIN_DETECTOR && h.repo === repo).map((h) => h.file));
+    hallazgos.push(...sinDetector(repo, rels, lista).filter((h) => !yaNoMedido.has(h.file)));
   } catch (e) {
     fallas.push(`${quien}: no pude leer las líneas cambiadas en ${repo} (${primerRenglon(e)}${primerErrorDePaquete(e)})`);
   }
@@ -412,4 +543,4 @@ function huella(hallazgos) {
 
 const descripcion = (h) => `${h.says}, ${h.file}${h.line ? `:${h.line}` : ''}${h.borrada ? ' (borrada)' : ''}`;
 
-module.exports = { DEBILES, DEL_ARNES, LENGUAJES_CON_DATOS, SIN_DETECTOR, MIGRACION, esDePrueba, validarSenales, cargar, buscar, buscarEnCorrida, huella, descripcion, lineasDelDiff };
+module.exports = { DEBILES, DEL_ARNES, LENGUAJES_CON_DATOS, SIN_DETECTOR, MIGRACION, esDePrueba, validarSenales, cargar, buscar, buscarEnCorrida, huella, descripcion, lineasDelDiff, leerTexto };

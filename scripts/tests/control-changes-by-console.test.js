@@ -12,6 +12,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// una ruta dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const GATE = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
@@ -796,58 +798,58 @@ test('Constancias_CdAOtroRepo_NoMiraLaCarpetaDePartida', () => {
   const correr = (command) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd: partida, session_id: 'prueba' }, { stateDir: path.join(casa, 'estado'), installedRoots: [] });
   const fusionar = `git merge --no-edit`;
   const pasan = [
-    `cd ${otro} && ${fusionar} ${sha}`,
-    `cd ${otro} && ${fusionar} ${sha} 2>&1 | grep -E "CONFLICT|Merge made" | head -3 | cut -c1-200`,
-    `cd ${otro} && git status --short && ${fusionar} ${sha}`,
-    `builtin cd -P ${otro} && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && ${fusionar} ${sha} 2>&1 | grep -E "CONFLICT|Merge made" | head -3 | cut -c1-200`,
+    `cd ${shellPath(otro)} && git status --short && ${fusionar} ${sha}`,
+    `builtin cd -P ${shellPath(otro)} && ${fusionar} ${sha}`,
     // A275: lo que va después de un `;` corre aunque el cd falle, pero el merge de antes del `;` no
-    `cd ${otro} && ${fusionar} ${sha}; echo merge=$?; git log --oneline -1`,
-    `cd ${otro} && ${fusionar} ${sha} || echo falló`,
+    `cd ${shellPath(otro)} && ${fusionar} ${sha}; echo merge=$?; git log --oneline -1`,
+    `cd ${shellPath(otro)} && ${fusionar} ${sha} || echo falló`,
   ];
   for (const c of pasan) assert.ok(!(correr(c) || {}).block, `pasa: ${c}\n${(correr(c) || {}).block}`);
   const frenan = [
     // lo que trae la rama se sigue mirando en la carpeta del cd
-    `cd ${otro} && ${fusionar} con-firma`,
+    `cd ${shellPath(otro)} && ${fusionar} con-firma`,
     // si el cd falla, lo que sigue corre en la carpeta de partida
-    `cd ${otro}; ${fusionar} ${sha}`,
-    `cd ${otro} || true && ${fusionar} ${sha}`,
-    `cd ${otro}\n${fusionar} ${sha}`,
-    `cd ${otro} & ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)}; ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} || true && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)}\n${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} & ${fusionar} ${sha}`,
     // A275: el merge va después del `;` o del `||`, o se repite ahí: puede correr en la carpeta de partida
-    `cd ${otro} && true; ${fusionar} ${sha}`,
-    `cd ${otro} && ${fusionar} ${sha}; ${fusionar} ${sha}`,
-    `cd ${otro} && true || ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && true; ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && ${fusionar} ${sha}; ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && true || ${fusionar} ${sha}`,
     // el cd adentro de un paréntesis o de llaves no cambia dónde corre lo de afuera
-    `(cd ${otro} && true) && ${fusionar} ${sha}`,
-    `{ cd ${otro}; } && ${fusionar} ${sha}`,
+    `(cd ${shellPath(otro)} && true) && ${fusionar} ${sha}`,
+    `{ cd ${shellPath(otro)}; } && ${fusionar} ${sha}`,
     // vuelve a la carpeta de partida, o va a otra
-    `cd ${otro} && cd - && ${fusionar} ${sha}`,
-    `cd ${otro} && popd && ${fusionar} ${sha}`,
-    `cd ${otro} && cd ${partida} && ${fusionar} ${sha}`,
-    `cd ${otro} && bash -c 'cd - && ${fusionar} ${sha}'`,
+    `cd ${shellPath(otro)} && cd - && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && popd && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && cd ${shellPath(partida)} && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && bash -c 'cd - && ${fusionar} ${sha}'`,
     // una ruta relativa puede caer en otro lado (CDPATH): se mira como siempre
     `cd ../otro && ${fusionar} ${sha}`,
     // el cd no es lo primero
-    `true && cd ${otro} && ${fusionar} ${sha}`,
+    `true && cd ${shellPath(otro)} && ${fusionar} ${sha}`,
     // git apunta al repo de partida por variable u opción
-    `cd ${otro} && GIT_DIR=${partida}/.git ${fusionar} ${sha}`,
-    `cd ${otro} && export GIT_DIR=${partida}/.git && ${fusionar} ${sha}`,
-    `cd ${otro} && git --git-dir=${partida}/.git merge --no-edit ${sha}`,
-    `cd ${otro} && git --work-tree=${partida} merge --no-edit ${sha}`,
-    `cd ${otro} && git -C ${partida} merge --no-edit ${sha}`,
-    `cd ${otro} && git -c core.worktree=${partida} merge --no-edit ${sha}`,
+    `cd ${shellPath(otro)} && GIT_DIR=${shellPath(partida)}/.git ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && export GIT_DIR=${shellPath(partida)}/.git && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && git --git-dir=${shellPath(partida)}/.git merge --no-edit ${sha}`,
+    `cd ${shellPath(otro)} && git --work-tree=${shellPath(partida)} merge --no-edit ${sha}`,
+    `cd ${shellPath(otro)} && git -C ${shellPath(partida)} merge --no-edit ${sha}`,
+    `cd ${shellPath(otro)} && git -c core.worktree=${shellPath(partida)} merge --no-edit ${sha}`,
     // un programa delante que corre git en la carpeta de partida (el pase del 24/11), también anidado
-    `cd ${otro} && sudo -D ${partida} ${fusionar} ${sha}`,
-    `cd ${otro} && sudo --chdir=${partida} bash -c '${fusionar} ${sha}'`,
+    `cd ${shellPath(otro)} && sudo -D ${shellPath(partida)} ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && sudo --chdir=${shellPath(partida)} bash -c '${fusionar} ${sha}'`,
     // lo que corre en el mismo shell puede volver a la carpeta de partida sin que se vea
-    `cd ${otro} && source ./vuelve.sh && ${fusionar} ${sha}`,
-    `cd ${otro} && . ./vuelve.sh && ${fusionar} ${sha}`,
-    `cd ${otro} && eval "$(cat vuelve.txt)" && ${fusionar} ${sha}`,
-    `cd ${otro} && C=cd && $C ${partida} && ${fusionar} ${sha}`,
-    `cd ${otro} && command cd ${partida} && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && source ./vuelve.sh && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && . ./vuelve.sh && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && eval "$(cat vuelve.txt)" && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && C=cd && $C ${shellPath(partida)} && ${fusionar} ${sha}`,
+    `cd ${shellPath(otro)} && command cd ${shellPath(partida)} && ${fusionar} ${sha}`,
   ];
   // un programa aparte no cambia la carpeta del shell: lo que sigue corre en la del cd
-  for (const c of [`cd ${otro} && bash ./otro.sh && ${fusionar} ${sha}`, `cd ${otro} && node -e 1 && ${fusionar} ${sha}`]) {
+  for (const c of [`cd ${shellPath(otro)} && bash ./otro.sh && ${fusionar} ${sha}`, `cd ${shellPath(otro)} && node -e 1 && ${fusionar} ${sha}`]) {
     assert.ok(!(correr(c) || {}).block, `pasa: ${c}\n${(correr(c) || {}).block}`);
   }
   for (const c of frenan) assert.ok((correr(c) || {}).block, `frena: ${c}`);
@@ -919,14 +921,14 @@ test('Constancias_AvanceRapidoDesdeOtraCarpetaConPuntoYComa_Pasa', () => {
   const gate = require(GATE);
   const correr = (command) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd: partida, session_id: 'prueba' }, { stateDir: path.join(raiz, 'estado'), installedRoots: [] });
   for (const c of [
-    `cd ${esta} && git merge -q --ff-only origin/wt/X; echo merge=$?; git log --oneline -1`,
-    `cd ${esta} && git merge -q --ff-only origin/wt/X`,
+    `cd ${shellPath(esta)} && git merge -q --ff-only origin/wt/X; echo merge=$?; git log --oneline -1`,
+    `cd ${shellPath(esta)} && git merge -q --ff-only origin/wt/X`,
   ]) {
     const r = correr(c) || {};
     assert.ok(!r.block, `pasa: ${c}\n${r.block}`);
   }
   // después del `;` el merge puede correr en la carpeta de partida: se sigue mirando ahí
-  assert.ok((correr(`cd ${esta}; git merge -q --ff-only origin/wt/X`) || {}).block, 'frena: el merge va después del ;');
+  assert.ok((correr(`cd ${shellPath(esta)}; git merge -q --ff-only origin/wt/X`) || {}).block, 'frena: el merge va después del ;');
 });
 
 // 🔴 Falla con: el avance hasta la rama del remoto dejando pasar una constancia que no coincide con su huella, una que no
@@ -1018,20 +1020,21 @@ test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
     for (const d of [lab, repo]) fs.mkdirSync(d);
     fs.mkdirSync(path.join(repo, '.git'));
     const tar = path.join(base, 'src.tar');
-    execFileSync('tar', ['-cf', tar, '-C', empaque, '.'], { windowsHide: true });
+    // con rutas relativas: el tar de Git en Windows lee «C:» como una máquina remota
+    execFileSync('tar', ['-cf', 'src.tar', '-C', 'empaque', '.'], { cwd: base, windowsHide: true });
     const correr = (command, cwd) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'prueba' }, { stateDir: path.join(base, 'estado'), installedRoots: [] });
     const frena = (r) => !!(r && r.block);
     // afuera de todo repo: el laboratorio
-    assert.ok(!frena(correr(`mkdir -p src2 && tar -xf ${tar} -C src2`, lab)), 'en un laboratorio fuera de todo repo, pasa');
-    assert.ok(!frena(correr(`tar -xf ${tar}`, lab)), 'en la carpeta del laboratorio, pasa');
+    assert.ok(!frena(correr(`mkdir -p src2 && tar -xf ${shellPath(tar)} -C src2`, lab)), 'en un laboratorio fuera de todo repo, pasa');
+    assert.ok(!frena(correr(`tar -xf ${shellPath(tar)}`, lab)), 'en la carpeta del laboratorio, pasa');
     // dentro de un repo, sigue frenando: en su raíz, en una subcarpeta y con -C hacia el repo desde afuera
-    assert.ok(frena(correr(`tar -xf ${tar}`, repo)), 'en la raíz de un repo, frena');
+    assert.ok(frena(correr(`tar -xf ${shellPath(tar)}`, repo)), 'en la raíz de un repo, frena');
     fs.mkdirSync(path.join(repo, 'sub'));
-    assert.ok(frena(correr(`tar -xf ${tar} -C sub`, repo)), 'en una subcarpeta de un repo, frena');
-    assert.ok(frena(correr(`tar -xf ${tar} -C ${repo}`, lab)), 'con -C hacia un repo desde afuera, frena');
+    assert.ok(frena(correr(`tar -xf ${shellPath(tar)} -C sub`, repo)), 'en una subcarpeta de un repo, frena');
+    assert.ok(frena(correr(`tar -xf ${shellPath(tar)} -C ${shellPath(repo)}`, lab)), 'con -C hacia un repo desde afuera, frena');
     // el comando real: la sesión parada en un repo, `cd` al laboratorio y el archivo nombrado desde ahí (revisión de Fable)
     fs.copyFileSync(tar, path.join(lab, 'src.tar'));
-    assert.ok(!frena(correr(`cd ${lab} && mkdir -p src2 && tar -xf src.tar -C src2`, repo)), 'cd al laboratorio desde un repo, pasa');
+    assert.ok(!frena(correr(`cd ${shellPath(lab)} && mkdir -p src2 && tar -xf src.tar -C src2`, repo)), 'cd al laboratorio desde un repo, pasa');
     // un respaldo que trae la carpeta del repo: cada archivo cae donde dice su ruta, no en la carpeta de destino
     const padre = path.join(base, 'padre');
     fs.mkdirSync(path.join(padre, 'repoX', '.git'), { recursive: true });
@@ -1039,15 +1042,15 @@ test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
     fs.mkdirSync(path.join(emp2, 'repoX', '.github', 'control-changes'), { recursive: true });
     fs.writeFileSync(path.join(emp2, 'repoX', '.github', 'control-changes', 'abc.json'), '{}');
     const respaldo = path.join(padre, 'respaldo.tar');
-    execFileSync('tar', ['-cf', respaldo, '-C', emp2, '.'], { windowsHide: true });
+    execFileSync('tar', ['-cf', 'padre/respaldo.tar', '-C', 'emp2', '.'], { cwd: base, windowsHide: true });
     assert.ok(frena(correr('tar -xf respaldo.tar', padre)), 'un respaldo con el repo adentro, en la carpeta de arriba, frena');
-    assert.ok(frena(correr(`tar -xf ${respaldo} -C ..`, path.join(padre, 'repoX'))), '-C .. desde adentro del repo, frena');
+    assert.ok(frena(correr(`tar -xf ${shellPath(respaldo)} -C ..`, path.join(padre, 'repoX'))), '-C .. desde adentro del repo, frena');
     // descomprimir afuera y copiar adentro en el mismo comando
-    assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && cp -R ${base}/y/. .`, repo)), 'afuera y después cp adentro, en un comando, frena');
+    assert.ok(frena(correr(`mkdir -p ${shellPath(base)}/y && tar -xf ${shellPath(tar)} -C ${shellPath(base)}/y && cp -R ${shellPath(base)}/y/. .`, repo)), 'afuera y después cp adentro, en un comando, frena');
     // la segunda vuelta de Fable: la copia de después dentro de un if, un for, con sudo o con command
-    for (const despues of [`if [ -d ${base}/y ]; then cp -R ${base}/y/. .; fi`, `for d in ${base}/y; do cp -R $d/. .; done`,
-      `sudo cp -R ${base}/y/. .`, `command cp -R ${base}/y/. .`]) {
-      assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && ${despues}`, repo)), despues);
+    for (const despues of [`if [ -d ${shellPath(base)}/y ]; then cp -R ${shellPath(base)}/y/. .; fi`, `for d in ${shellPath(base)}/y; do cp -R $d/. .; done`,
+      `sudo cp -R ${shellPath(base)}/y/. .`, `command cp -R ${shellPath(base)}/y/. .`]) {
+      assert.ok(frena(correr(`mkdir -p ${shellPath(base)}/y && tar -xf ${shellPath(tar)} -C ${shellPath(base)}/y && ${despues}`, repo)), despues);
     }
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
@@ -1057,7 +1060,7 @@ test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
 // no decía la causa ni la salida. Ahora dice que es el guion de una copia y, con el arnés instalado, con qué ruta va
 function frenoEnOtraCasa(casa, command, repo) {
   const prog = `const g=require(${JSON.stringify(GATE)});const r=g.handle({tool_name:'Bash',tool_input:{command:process.argv[1]},cwd:process.argv[2],session_id:'prueba'},{stateDir:require('path').join(process.argv[3],'estado'),installedRoots:[]});process.stdout.write(JSON.stringify(r||{}))`;
-  const out = execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, TYCON_HOME: '' }, encoding: 'utf8' });
+  const out = execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, USERPROFILE: casa, TYCON_HOME: '' }, encoding: 'utf8' });
   return JSON.parse(out || '{}');
 }
 test('Constancias_FirmaConElGuionDeUnaCopia_DiceLaCausaYElInstalado', () => {
@@ -1091,7 +1094,8 @@ test('Constancias_FirmaConElGuionDeUnaCopia_DiceLaCausaYElInstalado', () => {
     const r2 = frenoEnOtraCasa(con, firma, repo);
     assert.ok(r2.block, 'con el arnés instalado, la de la copia sigue frenando');
     assert.match(r2.block, /es el guion de una copia, no el del arnés instalado: la firma va con bash '/);
-    assert.ok(r2.block.includes(path.join(fs.realpathSync(inst), 'scripts', 'ci', 'run-base-controls.sh')), r2.block);
+    // el freno dice la ruta real del disco: en Windows, con sus mayúsculas (realpathSync.native) y con `/`
+    assert.ok(r2.block.includes(shellPath(path.join(fs.realpathSync.native(inst), 'scripts', 'ci', 'run-base-controls.sh'))), r2.block);
     assert.doesNotMatch(r2.block, /sustitución de proceso/);
     // pending, que no nombra una constancia, pasa como siempre
     const r3 = frenoEnOtraCasa(con, `bash '${guion}' pending --root '${repo}' --base origin/main --range origin/main...HEAD`, repo);
@@ -1116,7 +1120,7 @@ test('Constancias_FirmaConLaEntradaDeNodeDeUnaCopia_DiceLaCausaYElInstalado', ()
     // el freno con las raíces instaladas de la casa (las que lee solo), no con una lista vacía
     const freno = (casa, command) => {
       const prog = `const g=require(${JSON.stringify(GATE)});const r=g.handle({tool_name:'Bash',tool_input:{command:process.argv[1]},cwd:process.argv[2],session_id:'prueba'},{stateDir:require('path').join(process.argv[3],'estado')});process.stdout.write(JSON.stringify(r||{}))`;
-      return JSON.parse(execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, TYCON_HOME: '' }, encoding: 'utf8' }) || '{}');
+      return JSON.parse(execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, USERPROFILE: casa, TYCON_HOME: '' }, encoding: 'utf8' }) || '{}');
     };
     // sin el arnés instalado
     const sin = path.join(base, 'casa-sin');
@@ -1134,12 +1138,13 @@ test('Constancias_FirmaConLaEntradaDeNodeDeUnaCopia_DiceLaCausaYElInstalado', ()
     for (const f of archivos) fs.copyFileSync(path.join(SCRIPTS, 'ci', f), path.join(inst, 'scripts', 'ci', f));
     fs.symlinkSync(inst, path.join(con, '.claude', 'tycon-harness'));
     fs.writeFileSync(path.join(con, '.tycon', 'state', 'harness-state.json'), '{"sources":[{"kind":"release"}]}');
-    const instalada = path.join(fs.realpathSync(inst), 'scripts', 'ci', 'run-base-controls-window.js');
+    // la ruta real del disco: en Windows, con sus mayúsculas (realpathSync.native)
+    const instalada = path.join(fs.realpathSync.native(inst), 'scripts', 'ci', 'run-base-controls-window.js');
     for (const cmd of [`node '${entrada}' ${resto}`, `node scripts/ci/run-base-controls-window.js ${resto}`]) {
       const r2 = freno(con, cmd);
       assert.ok(r2.block, `con el arnés instalado, la de la copia frena: ${cmd}`);
       assert.match(r2.block, /es el guion de una copia, no el del arnés instalado: la firma va con node '/);
-      assert.ok(r2.block.includes(instalada), r2.block);
+      assert.ok(r2.block.includes(shellPath(instalada)), r2.block);
     }
     // escrita con otras mayúsculas o sin `.js` (node y un disco sin mayúsculas la encuentran igual): también frena
     const variantes = [path.join(repo, 'scripts', 'ci', 'RUN-BASE-CONTROLS-WINDOW.js'), path.join(repo, 'scripts', 'ci', 'run-base-controls-window')];
@@ -1147,7 +1152,7 @@ test('Constancias_FirmaConLaEntradaDeNodeDeUnaCopia_DiceLaCausaYElInstalado', ()
     for (const v of distingue ? variantes.slice(1) : variantes) {
       const r5 = freno(con, `node '${v}' ${resto}`);
       assert.ok(r5.block, `la de la copia escrita como ${path.basename(v)} frena`);
-      assert.ok(r5.block.includes(instalada), r5.block);
+      assert.ok(r5.block.includes(shellPath(instalada)), r5.block);
     }
     // la del instalado, por su ruta real o por el enlace de la casa: pasa
     for (const cmd of [`node '${instalada}' ${resto}`, `node ~/.claude/tycon-harness/scripts/ci/run-base-controls-window.js ${resto}`]) {

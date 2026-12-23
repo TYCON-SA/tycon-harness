@@ -35,7 +35,9 @@ command -v node >/dev/null || { echo "❌ smoke-without-harness: sin node no se 
 unset NODE_TEST_CONTEXT TYCON_EVIDENCE_KEY TYCON_SMOKE_REDACT TYCON_RUNTIME_MATRIX_LEGACY NODE_OPTIONS NODE_PATH \
   npm_config_cache NPM_CONFIG_CACHE PLAYWRIGHT_BROWSERS_PATH NUGET_PACKAGES XDG_CACHE_HOME
 
-export HOME="$TMP/casa"; mkdir -p "$HOME/.claude/.tycon-pipeline" "$HOME/.tycon/harness"
+# USERPROFILE con HOME: en Windows, Node saca de ahí la casa, y esta suite borra NODE_OPTIONS (por donde llega la pieza que
+# la haría seguir a HOME). LOCALAPPDATA también: T4 crea ahí la carpeta de los navegadores, y la real es de quien corre
+export HOME="$TMP/casa" USERPROFILE="$TMP/casa" LOCALAPPDATA="$TMP/casa/AppData/Local"; mkdir -p "$HOME/.claude/.tycon-pipeline" "$HOME/.tycon/harness"
 GATES="$HOME/.claude/.tycon-pipeline/gates.log"
 export TMPDIR="$TMP/tmpdir"; mkdir -p "$TMPDIR"
 echo '// ayudante' > "$HOME/.tycon/harness/ayudante.js"
@@ -89,10 +91,13 @@ case "$(uname -s)" in
   *) NAV="$HOME/.cache/ms-playwright" ;;
 esac
 mkdir -p "$NAV"
+# en Windows una misma ruta llega como `C:\…` en una variable y como `C:/…` en un argumento: se comparan resueltas
 humo 3.5 --acs 1 --pass-if 'x' --project-test -- node -e '
-const ok = process.env.HOME !== process.argv[1] && process.env.npm_config_cache === process.argv[2] && process.env.PLAYWRIGHT_BROWSERS_PATH === process.argv[3];
-if (process.env.HOME !== process.argv[1]) console.log("vista", process.env.HOME, process.env.npm_config_cache, process.env.PLAYWRIGHT_BROWSERS_PATH);
-process.exit(process.env.HOME === process.argv[1] ? 0 : (ok ? 0 : 1))' "$HOME" "$NPMC" "$NAV"
+const same = (a, b) => Boolean(a) && require("path").resolve(a) === require("path").resolve(b);
+const first = same(process.env.HOME, process.argv[1]);
+const ok = !first && same(process.env.npm_config_cache, process.argv[2]) && same(process.env.PLAYWRIGHT_BROWSERS_PATH, process.argv[3]);
+if (!first) console.log("vista", process.env.HOME, process.env.npm_config_cache, process.env.PLAYWRIGHT_BROWSERS_PATH);
+process.exit(first || ok ? 0 : 1)' "$HOME" "$NPMC" "$NAV"
 rc=$?
 R="$EV/3.5-smoke-ledger.jsonl"
 if [ "$rc" = 0 ] && [ "$(ultima "$R" 'e.without_harness.exit')" = 0 ]; then
@@ -173,7 +178,8 @@ else no "T11 rc=$rc salida=$(head -c 400 "$TMP/salida")"; fi
 # ── T12 — los paquetes de NuGet llegan ────────────────────────────────────────────────────────────────────────────
 PKGS_DIR="$(node -e 'process.stdout.write(require("path").join(process.argv[1], ".nuget", "packages"))' "$HOME")"
 humo 3.16 --acs 1 --pass-if 'x' --project-test -- node -e '
-process.exit(process.env.HOME === process.argv[1] || Object.values(process.env).includes(process.argv[2]) ? 0 : 1)' "$HOME" "$PKGS_DIR"
+const same = (a, b) => Boolean(a) && require("path").resolve(a) === require("path").resolve(b);
+process.exit(same(process.env.HOME, process.argv[1]) || Object.values(process.env).some((v) => same(v, process.argv[2])) ? 0 : 1)' "$HOME" "$PKGS_DIR"
 rc=$?
 if [ "$rc" = 0 ]; then ok "T12 la carpeta de paquetes de NuGet de la casa real llega a la segunda"; else no "T12 rc=$rc salida=$(head -c 400 "$TMP/salida")"; fi
 

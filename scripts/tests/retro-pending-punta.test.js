@@ -469,6 +469,33 @@ test('la capa con cd al repo hijo sigue anotando ese repo', () => {
   assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
 });
 
+// En Windows el agente escribe `cd /c/repo`, y para node esa carpeta es `C:\c\repo`, que no existe (T-2120). En Mac y
+// Linux la ruta no cambia.
+const comoGitBash = (p) => (process.platform === 'win32' ? p.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).split('\\').join('/') : p);
+for (const [quien, comando, origen] of [['la capa', CAPA_BACKEND, AZ_BACKEND], ['gh', GH, 'https://github.com/acme/backend.git']]) {
+  test(`${quien} con cd a la ruta de Git Bash anota ese repo @T-2120`, () => {
+    const padre = carpetaPadre([['backend', origen]]);
+    const lab = laboratorio();
+    lab.pedido(`cd ${comoGitBash(path.join(padre, 'backend'))} && ${comando}`, padre);
+    const [e] = lab.entradas();
+    assert.ok(e, 'el pedido deja su entrada');
+    assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
+  });
+}
+
+test('la capa con --args en un archivo del tmp de Git Bash anota ese repo @T-2120', () => {
+  const padre = carpetaPadre([['backend', AZ_BACKEND]]);
+  const archivo = path.join(tmp(), 'args.json');
+  fs.writeFileSync(archivo, '{"targetBranch":"main","sourceBranch":"dev"}');
+  // tmp-de-la-maquina: el `/tmp` del bash de Git es la carpeta temporal, y adentro va la propia de la prueba
+  const escrito = process.platform === 'win32' ? `/tmp/${path.relative(fs.realpathSync(os.tmpdir()), archivo).split('\\').join('/')}` : archivo;
+  const lab = laboratorio();
+  lab.pedido(CAPA_BACKEND.replace(/--args '.*'$/, `--args @${escrito}`), padre);
+  const [e] = lab.entradas();
+  assert.ok(e, 'el pedido deja su entrada');
+  assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
+});
+
 test('gh con --repo desde la carpeta padre anota el repo hijo cuyo origin es el --repo', () => {
   const padre = carpetaPadre([['backend', 'https://github.com/acme/backend.git'], ['frontend', 'https://github.com/acme/frontend.git']]);
   const lab = laboratorio();

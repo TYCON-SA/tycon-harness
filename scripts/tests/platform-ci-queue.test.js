@@ -493,11 +493,13 @@ test('Queue_Read_Github_QueuedRuns @story-8.85 @ac-18', async () => {
     { id: 6, status: 'in_progress', created_at: '2026-10-30T09:01:00Z', actor: { login: 'Ana' }, head_branch: 'refs/pull/11/merge', event: 'dynamic' },
     { id: 7, status: 'queued', created_at: '2026-10-30T09:02:00Z', actor: { login: 'Ana' }, head_branch: 'gh-readonly-queue/main/pr-12-x', event: 'merge_group' },
   ] } });
-  const deQue = (await cola(m, { repos: ['acme/arnes'] })).value.sort((a, b) => a.id - b.id).map(({ id, branch, changeRequest, mergeQueue }) => ({ id, branch, changeRequest, mergeQueue }));
+  const deQue = (await cola(m, { repos: ['acme/arnes'] })).value.sort((a, b) => a.id - b.id)
+    .map(({ id, branch, changeRequest, mergeQueue, changeRequestCi }) => ({ id, branch, changeRequest, mergeQueue, changeRequestCi }));
+  // y si es la CI del pedido (T-2112): la del evento de pedido sí; un análisis que GitHub lanza solo, no
   assert.deepStrictEqual(deQue, [
-    { id: 5, branch: 'wt/a', changeRequest: 10, mergeQueue: undefined },
-    { id: 6, branch: undefined, changeRequest: 11, mergeQueue: undefined },
-    { id: 7, branch: 'gh-readonly-queue/main/pr-12-x', changeRequest: undefined, mergeQueue: true },
+    { id: 5, branch: 'wt/a', changeRequest: 10, mergeQueue: undefined, changeRequestCi: true },
+    { id: 6, branch: undefined, changeRequest: 11, mergeQueue: undefined, changeRequestCi: false },
+    { id: 7, branch: 'gh-readonly-queue/main/pr-12-x', changeRequest: undefined, mergeQueue: true, changeRequestCi: false },
   ]);
   // un repo que no se lee hace no_medido la cola entera
   conGh(m, { runs: {}, fail: { 'GET repos/acme/perfil/actions/runs': { status: 500, message: 'Server Error' } } });
