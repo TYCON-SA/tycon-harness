@@ -35,7 +35,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope');
 const { trunkOf } = require('./trunk-branch.js');
 const { slashPath } = require('./path-resolver.js');
@@ -60,11 +59,10 @@ function touches(files, patterns) {
 }
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+  const r = require('./path-resolver.js').runGit(repo, ['-c', 'core.quotePath=false', ...args], { timeout: 30000, maxBuffer: 1024 * 1024 });
   if (r.error) return { error: `git no se pudo ejecutar (${r.error.code || r.error.message})` };
-  if (r.status !== 0) return { error: `git ${args[0]} salió ${r.status}: ${(r.stderr || '').trim().split('\n')[0]}` };
-  return { out: r.stdout };
+  if (r.status !== 0) return { error: `git ${args[0]} salió ${r.status}: ${r.err.split('\n')[0]}` };
+  return { out: r.raw };
 }
 
 /**
@@ -122,13 +120,12 @@ const TRAE_RE = /^(?:checkout|clone|reset|branch|fetch)\b|^(?:rebase|pull)\b.* \
  *   · un clon recién hecho no tiene registro de lo creado antes: nada se ve como propio, como hasta ahora.
  */
 function ownCommitsSince(repo, baseRef) {
-  // con tope propio: el registro de un clon de años puede pasar el megabyte que spawnSync da por defecto
-  const r = spawnSync('git', ['-C', repo, 'reflog', 'show', '--format=%H%x09%gs', 'HEAD', '--'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, maxBuffer: 256 * 1024 * 1024 });
+  // con tope propio: el registro de un clon de años puede pasar el megabyte de las demás consultas
+  const r = require('./path-resolver.js').runGit(repo, ['reflog', 'show', '--format=%H%x09%gs', 'HEAD', '--'], { timeout: 30000, maxBuffer: 256 * 1024 * 1024 });
   if (r.error || r.status !== 0) {
     return { error: `no pude leer qué commits se crearon en la copia (${r.error ? r.error.code || r.error.message : `git reflog salió ${r.status}`})` };
   }
-  const renglones = lines(r.stdout);
+  const renglones = lines(r.raw);
   if (!renglones.length) return { error: 'el registro de la copia (git reflog) está vacío: no sé qué commits se crearon acá' };
   const creados = new Set();
   for (const l of renglones) {

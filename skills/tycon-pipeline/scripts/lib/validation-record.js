@@ -9,7 +9,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const { stateDir } = require('./state-dir.js');
 const { huella, textoDeHuella } = require('./story-review-record.js');
 
@@ -24,10 +23,7 @@ const archivoDeClave = (home, texto) => path.join(stateDir(home), RECORD_DIR, `$
 
 /** El repo de la historia: su remota `origin` normalizada o, sin `origin`, la ruta real de su raíz. null sin git. */
 function repoDe(storyReal) {
-  const git = (args) => {
-    const r = spawnSync('git', ['-C', path.dirname(storyReal), ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    return r.status === 0 ? r.stdout.trim() : '';
-  };
+  const git = (args) => require('./path-resolver.js').gitOut(path.dirname(storyReal), args, { timeout: 5000, maxBuffer: 1024 * 1024 }) || '';
   const raiz = git(['rev-parse', '--show-toplevel']);
   if (!raiz) return null;
   const raizReal = realPath(raiz) || raiz;
