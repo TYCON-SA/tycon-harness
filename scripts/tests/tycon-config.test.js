@@ -2845,6 +2845,11 @@ test('Config_FirmaRetirada_SeSacaYSeAvisa — la lista sigue valiendo sin la fir
   assert.match(c.retiradas.find((r) => r.clave === 'approvals.delegated_signing').motivo, /pending-approval \(.+\): esa firma ya no existe/);
   // el sitio lee el mismo perfil y no lo rechaza
   assert.equal(parse(JSON.stringify(perfilViejo)).ok, true);
+  // la de liberar la sesión frenada, retirada con el freno de escrituras de después
+  assert.ok(cat.isRetired('write-after-release') && !cat.isId('write-after-release'));
+  const conLiberar = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'write-after-release'], owner_only: ['write-after-release'] } }) });
+  assert.deepEqual(conLiberar.errores, []);
+  assert.deepEqual(conLiberar.valores.approvals.delegated_signing, ['plan-approval']);
   // un id que nunca existió sigue siendo un error
   const roto = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'no-existe'] } }) });
   assert.ok(roto.errores.some((e) => e.clave === 'approvals.delegated_signing'));

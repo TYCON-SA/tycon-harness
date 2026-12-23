@@ -31,7 +31,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const DE_PRUEBA = /(^|\/)(test|tests|__tests__|spec|e2e|playwright|cypress)\/|[._](test|spec|cy|e2e)\.[cm]?[jt]sx?$/i;
 const CODIGO = /\.(c|m)?(j|t)sx?$|\.vue$/i;
@@ -88,12 +88,12 @@ function agregados(diff) {
 
 function revisar({ repo, staged, rango }) {
   if (esElArnes(repo)) return { aplica: false, hallazgos: [] };
-  const args = ['-C', repo, 'diff', '--no-color', '--no-ext-diff', '-U0', '--diff-filter=AMR'];
+  const args = ['diff', '--no-color', '--no-ext-diff', '-U0', '--diff-filter=AMR'];
   if (staged) args.push('--cached'); else args.push(rango);
-  const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error(`git diff falló: ${(r.stderr || '').trim().split('\n')[0]}`);
+  const r = runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
+  if (!r.ok) throw new Error(`git diff falló: ${(r.err || `salió ${r.status}`).split('\n')[0]}`);
   const hallazgos = [];
-  for (const a of agregados(r.stdout)) {
+  for (const a of agregados(r.raw)) {
     if (!DE_PRUEBA.test(a.archivo) || !CODIGO.test(a.archivo)) continue;
     const motivo = motivoDe(a.texto);
     if (motivo) hallazgos.push({ ...a, motivo });

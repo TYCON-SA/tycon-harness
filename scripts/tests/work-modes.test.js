@@ -463,6 +463,29 @@ test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
   }
 });
 
+test('WorkModes_PasosDelModo_SalenDeLaTablaDePasos — los mismos pasos, nombres y dependencias que antes de la tabla', () => {
+  // la lista de los modos sale de skills/tycon-pipeline/scripts/lib/steps.js (`mode`, `modePart`, `control`): sumar o
+  // sacar un paso se hace ahí; esta es la lista de antes, escrita a mano, para que mudarla no cambie ningún modo
+  // por el texto: también el orden de las claves, que ve quien la vuelca
+  assert.equal(JSON.stringify(WM.MODE_STEPS), JSON.stringify([
+    { id: 'start', name: 'Arranque', runs: ['start'], core: true },
+    { id: 'validate-story', name: 'Revisar la historia', runs: ['validate-story'], needsStory: true },
+    { id: 'plan', name: 'Armar el plan', runs: ['plan'] },
+    { id: 'plan-review', name: 'Revisar el plan', runs: [], needs: 'plan' },
+    { id: 'approve-plan', name: 'Aprobar el plan', runs: ['approve-plan'], needs: 'plan' },
+    { id: 'implement', name: 'Programar', runs: ['implement'], core: true },
+    { id: 'run-tests', name: 'Correr las pruebas de lo tocado', runs: ['run-tests'], core: true },
+    { id: 'reviewers', name: 'Revisores automáticos', runs: ['reviewers', 'findings'] },
+    { id: 'adversarial-pass', name: 'Revisión a fondo', runs: ['adversarial-pass', 'findings'] },
+    { id: 'live-check', name: 'Probar en vivo', runs: ['live-check'] },
+    { id: 'prepare-commit', name: 'Guardar el cambio', runs: ['prepare-commit'], core: true },
+  ]));
+  assert.ok(Object.isFrozen(WM.MODE_STEPS) && WM.MODE_STEPS.every(Object.isFrozen), 'la lista y cada paso, congelados');
+  // cada paso de la tabla de la ejecución que un modo corre sale de algún paso del modo; Hallazgos, sólo con una revisión
+  const corridos = new Set(WM.MODE_STEPS.flatMap((s) => s.runs));
+  assert.deepEqual(STEPS.map((s) => s.id).filter((id) => !corridos.has(id)), []);
+});
+
 test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
   for (const malo of ['node x.js', '../x', 'pack sin barra', 'p/', '/a', 'P/a', 'p/a/b']) {
     const ps = WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: malo }]), { key: 'improvement' });

@@ -1015,9 +1015,13 @@ function tryDe(text, i) {
   }
   return null;
 }
+/** Un texto escrito tal cual dentro de una expresión regular: todo carácter especial, la barra invertida incluida. */
+function escRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 /** Los renglones de un archivo que cargan `req` con un require literal. */
 function cargasDe(text, req) {
-  const esc = req.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = escRe(req);
   return [...text.matchAll(new RegExp(`require\\(\\s*(['"])${esc}\\1\\s*\\)`, 'g'))].map((m) => m.index);
 }
 
@@ -1108,9 +1112,9 @@ test('T25b ProdGuard_FueraDelFrenoInalcanzable', () => {
     for (const otro of files.filter((x) => x !== rel && /\.js$/.test(x))) {
       const t = fs.readFileSync(path.join(RAIZ, otro), 'utf8');
       if (!t.includes(base)) continue;
-      const alias = [...t.matchAll(new RegExp(`(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=[^\\n]*require\\([^)]*${base.replace(/[.]/g, '\\.')}`, 'g'))].map((x) => x[1]);
-      for (const a of alias) for (const x of t.matchAll(new RegExp(`\\b${a}\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
-      for (const x of t.matchAll(new RegExp(`require\\([^)]*${base.replace(/[.]/g, '\\.')}['"]\\)\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+      const alias = [...t.matchAll(new RegExp(`(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=[^\\n]*require\\([^)]*${escRe(base)}`, 'g'))].map((x) => x[1]);
+      for (const a of alias) for (const x of t.matchAll(new RegExp(`\\b${escRe(a)}\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+      for (const x of t.matchAll(new RegExp(`require\\([^)]*${escRe(base)}['"]\\)\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
     }
     assert.ok(entradas.size > 0, `no encontré qué le piden a ${rel} los archivos de /opt: la prueba no estaría midiendo nada`);
     // «main» casa con require.main: la entrada de consola no la llama nadie de /opt
@@ -1125,7 +1129,7 @@ test('T25b ProdGuard_FueraDelFrenoInalcanzable', () => {
       const cuerpo = piezas.get(n).join('\n');
       for (const o of nombres) {
         if (o === n || visto.has(o)) continue;
-        if (new RegExp(`\\b${o.replace(/\$/g, '\\$')}\\b`).test(cuerpo)) { if (!camino.has(o)) camino.set(o, [...camino.get(n), o]); cola.push(o); }
+        if (new RegExp(`\\b${escRe(o)}\\b`).test(cuerpo)) { if (!camino.has(o)) camino.set(o, [...camino.get(n), o]); cola.push(o); }
       }
     }
     for (const f of fuera) assert.ok(!visto.has(f), `el freno instalado llega a ${rel} ${f}: ${(camino.get(f) || []).join(' → ')}`);

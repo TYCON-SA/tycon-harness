@@ -36,7 +36,7 @@ const HUELLA = 'toy-machine';
 // firma la coordinadora de fábrica y no el trámite (con la lista que lo nombra, uno de rutina sale como trámite)
 const DELEGADAS = Object.freeze(['plan-approval', 'refresh-after-main', 'pending-approval', 'save', 'adhoc-lane:ci-rojo', 'compare-waiver',
   'lost-run:particion', 'save:sensible', 'escape:rojo-esperado-de-la-matriz', 'escape:TYCON_STATUS_GATE', 'escape:cambiar-el-estado', 'escape:set-autonomous',
-  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'write-after-release']);
+  'adhoc-lane:guardado-ajeno', 'critical-waiver']);
 const SOLO_DUENO = Object.freeze(['adversarial-skip', 'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE',
   'escape:DOD_BYPASS', 'escape:TYCON_NO_DEEP_REVIEW', 'escape:no-deep-review', 'escape:dod_runtime_exempt']);
 
@@ -138,7 +138,7 @@ function hoy(p) {
     // la de trámite, como en `decidir`: un escape solo sale sin mirar la huella; una de guion, con ella
     let t;
     try { t = require(path.join(LIB, 'automatic-signing.js')).esDeTramite({ firma: p.firma, home: p.casa }); } catch (_) { t = { ok: false }; }
-    const sinTramite = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous', 'write-after-release']);
+    const sinTramite = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous']);
     let huella = true;
     if (s.kind === 'guion') { try { const fp = require(path.join(LIB, 'machine-id.js')).huella(); huella = Boolean(fp && !fp.error && fp.huella); } catch (_) { huella = false; } }
     if (t.ok && !(otra && sinTramite.has(p.firma)) && !OW.pideCuadroDe([p.firma]) && huella) return 'tramite';

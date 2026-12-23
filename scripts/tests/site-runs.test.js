@@ -880,7 +880,8 @@ test('T30 Pasos_NombresDeLaImagen @story-2.27 @ac-18', () => {
   const skills = tmp('site-runs-skills-');
   const lib = path.join(skills, 'tycon-pipeline', 'scripts', 'lib');
   fs.mkdirSync(lib, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'), path.join(lib, 'steps.js'));
+  // la tabla y sus datos, al lado, como los copia la imagen (skills/tycon-pipeline/scripts/ entero)
+  for (const f of ['steps.js', 'steps.json']) fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', f), path.join(lib, f));
   const M = runs.modelo(tmp('vacia-'), { buzon: mundo({ marcadores: false }), soloBuzon: true, skillsDir: skills });
   assert.strictEqual(M.pasos.fuente, 'skill');
   assert.ok(M.pasos.nombres.every((n) => !/^\d$/.test(n)), 'con nombre');
@@ -2806,4 +2807,71 @@ test('T2173-2 MurioArmando_SirveLaGuardadaYEspera @ficha-T-2173', async () => {
     assert.strictEqual(armados, 1, 'pasados los 30 minutos arma otra vez');
   });
   assert.ok(!fs.existsSync(path.join(datos, 'runs-building')), 'la marca leída se borra');
+});
+
+// ── T-2173: un hilo pesado por vez en el proceso del sitio (el turno de summaries.js) ──────────────────────────────
+const SUM = () => require(path.join(H.SITE, 'summaries.js'));
+
+// rojo si: dos hilos pesados pedidos a la vez (el armado de ejecuciones y la huella del espejo) corren juntos: el paso
+// del medio, en el mismo turno, ve al primero sin terminar o al segundo ya terminado
+test('T2173-3 Turno_DosHilosPesadosALaVez_UnoDetrasDelOtro @ficha-T-2173', async () => {
+  const espejo = mundo({ marcadores: false });
+  let armadoTermino = false;
+  let huellaTermino = false;
+  const armado = TAB().armarEnWorker({ buzon: espejo, textosDir: path.join(tmp('site-runs-turno-t-'), 't') }).then((r) => { armadoTermino = true; return r; });
+  let visto = null;
+  const medio = SUM().enTurno(async () => { visto = { armadoTermino, huellaTermino }; });
+  const huella = SUM().huellaEnWorker({ dir: espejo }).then((h) => { huellaTermino = true; return h; });
+  const [r, , h] = await Promise.all([armado, medio, huella]);
+  assert.ok(r && r.M && r.M.corridas.length > 0, 'el armado terminó con sus ejecuciones');
+  assert.strictEqual(typeof h, 'string', 'la huella terminó');
+  assert.deepStrictEqual(visto, { armadoTermino: true, huellaTermino: false }, 'el del medio corre después del armado y antes de la huella');
+});
+
+// rojo si: un hilo que falla, o que se corta por tiempo, se queda con el turno y el que sigue no corre nunca
+test('T2173-4 Turno_FallaOCorte_SueltaElTurno @ficha-T-2173', async () => {
+  const falla = SUM().enTurno(() => { throw new Error('se cayó'); });
+  const rechaza = SUM().enTurno(() => Promise.reject(new Error('rechazó')));
+  const cortado = SUM().textosEnWorker({ volcado: path.join(tmp('site-runs-corte-'), 'no-hay.json'), tiempoMs: 1 });
+  const sigue = SUM().enTurno(async () => 'corrió');
+  await assert.rejects(falla, /se cayó/);
+  await assert.rejects(rechaza, /rechazó/);
+  await assert.rejects(cortado, (e) => e && e.code === 'TIEMPO_AGOTADO');
+  assert.strictEqual(await sigue, 'corrió', 'el que seguía corre');
+  // y un hilo de verdad después del corte también
+  assert.strictEqual(typeof await SUM().huellaEnWorker({ dir: mundo({ marcadores: false }) }), 'string');
+  // un hilo cortado sigue vivo hasta que terminate() lo baja: el turno se suelta recién cuando salió
+  const { EventEmitter } = require('events');
+  const hilo = Object.assign(new EventEmitter(), { terminate() { setTimeout(() => this.emit('exit', 1), 200); return Promise.resolve(); } });
+  let salio = false;
+  hilo.once('exit', () => { salio = true; });
+  const cortadoVivo = SUM().enTurno(() => SUM().hastaQueSalga((anotar) => { anotar(hilo); return Promise.reject(Object.assign(new Error('corte'), { code: 'TIEMPO_AGOTADO' })); }));
+  let vioSalida = null;
+  const despues = SUM().enTurno(async () => { vioSalida = salio; });
+  await assert.rejects(cortadoVivo, (e) => e.code === 'TIEMPO_AGOTADO');
+  await despues;
+  assert.strictEqual(vioSalida, true, 'el siguiente corre con el hilo cortado ya fuera');
+});
+
+// rojo si: con el turno tomado por otro hilo pesado (una bajada larga), el primer pedido a la pestaña espera la lectura
+// de la vista guardada sin tope y queda colgado; o, suelto el turno, no sirve la vista
+test('T2173-5 Turno_Tomado_LaPestanaContestaCargandoYDespuesLaVista @ficha-T-2173', async () => {
+  const datos = tmp('site-runs-datos-');
+  const { espejo } = await primerArranque(datos);
+  let soltar = () => {};
+  const tapon = SUM().enTurno(() => new Promise((r) => { soltar = r; }));
+  try {
+    await conPestana({ fuentes: fuentesCon({ espejo }), datos, opciones: { noEsperar: true } }, async ({ h, entrar, vista }) => {
+      const lead = await entrar(LEAD);
+      const t0 = Date.now();
+      const p = await h.pedir('/api/corridas', { cookie: lead });
+      assert.ok(Date.now() - t0 < 15000, `contestó sin esperar el turno (${Date.now() - t0} ms)`);
+      assert.strictEqual(p.status, 503, 'dice que está cargando');
+      soltar();
+      await tapon;
+      await vista.listo();
+      const q = await h.pedir('/api/corridas', { cookie: lead });
+      assert.strictEqual(q.status, 200, 'suelto el turno, sirve la vista');
+    });
+  } finally { soltar(); }
 });

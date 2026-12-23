@@ -1694,19 +1694,13 @@ function main() {
   if (usaNoVerify(command, { cwd: event.cwd || process.cwd() })) {
     console.error('⚠ tycon-dod-runtime: --no-verify detected, skipping DoD gate (had_dod_bypass=true, logueado en bypass.log)');
     try {
-      const stateDir = path.join(stateDirOf(os.homedir()));
-      fs.mkdirSync(stateDir, { recursive: true });
-      fs.appendFileSync(
-        path.join(stateDir, 'bypass.log'),
-        JSON.stringify({
-          ts: new Date().toISOString(),
-          type: 'GIT_NO_VERIFY',
-          sessionId: resolveSessionId(event.session_id),
-          cwd: event.cwd || process.cwd(),
-          command: command.slice(0, 300),
-        }) + '\n',
-        'utf8',
-      );
+      require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).appendEscape(path.join(stateDirOf(os.homedir())), {
+        ts: new Date().toISOString(),
+        type: 'GIT_NO_VERIFY',
+        sessionId: resolveSessionId(event.session_id),
+        cwd: event.cwd || process.cwd(),
+        command: command.slice(0, 300),
+      }, { aviso: 'on-pre-commit' });
     } catch { /* logging nunca rompe el commit */ }
     process.exit(0);
   }

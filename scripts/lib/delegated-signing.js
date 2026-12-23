@@ -85,9 +85,13 @@ function readGates(p) {
   }
   return { lines };
 }
-function appendGatesLine(p, obj) {
-  fs.mkdirSync(path.dirname(p.gates), { recursive: true });
-  fs.appendFileSync(p.gates, `${JSON.stringify(obj)}\n`);
+// La confirmación va al registro común, con su copia en gates.log (signature-log.js `appendSuceso`). true, o false con
+// el motivo dicho: una confirmación que no quedó no se da por hecha.
+function anotarConfirmacion(p, obj) {
+  try { require('./signature-log.js').appendSuceso(p.state, 'designation', obj); return true; } catch (e) {
+    console.error(`🔒 confirm-designation: no pude dejar la confirmación en el registro del arnés (${e.code || e.message}): no se confirmó nada. Corré el comando de nuevo.`);
+    return false;
+  }
 }
 
 // La confirmación y su comparación viven con la regla de quién es la coordinadora (critical-waivers.js): una sola fuente,
@@ -126,9 +130,12 @@ function confirmadaEnElRegistro(p) {
   const d = cw.designacionVigente({ dir: p.state });
   if (!d) return { ok: false, reason: 'ninguna sesión de esta máquina está designada para reenviar los ok del dueño' };
   if (d.error) return { ok: false, reason: d.error };
-  const g = readGates(p);
-  if (g.error) return { ok: false, reason: g.error };
-  const ok = g.lines.some((l) => confirmaLaDesignacion(l, d));
+  // la confirmación vive con la designación, en el registro común
+  let lineas;
+  try { lineas = require('./signature-log.js').sucesos(p.state, 'designation').map((s) => nativeRecord(s.renglon)); } catch (e) {
+    return { ok: false, reason: `no pude leer el registro del arnés (${e.code || e.message})` };
+  }
+  const ok = lineas.some((l) => confirmaLaDesignacion(l, d));
   if (!ok) return { ok: false, reason: 'la designación de la sesión no está confirmada por el dueño: la sesión designada corre `node scripts/lib/delegated-signing.js confirm-designation` y el dueño la aprueba con un click en el cuadro de opciones, o la confirma en su terminal' };
   return { ok: true, designacion: d };
 }
@@ -336,15 +343,15 @@ function cli(argv) {
       const r = require('./owner-window.js').exigir({ firma: 'designation-confirm', argv: [__filename, ...argv], resumen: `la sesión ${d.sesion} es la «${d.rol}» de esta máquina`, propia });
       if (r.codigo !== 0) { console.error(`🔒 confirm-designation: ${r.motivo}`); return r.codigo === 2 ? 2 : 1; }
       if (!['ventana', 'click', 'mensaje'].includes(r.via)) { console.error(`🔒 confirm-designation: la firma volvió por ${r.via}, y esto lo confirma una persona: no se confirmó nada.`); return 1; }
-      appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
+      if (!anotarConfirmacion(p, confirmationRecord(d, new Date().toISOString()))) return 2;
       console.error(`✅ designación confirmada (${r.via}).`);
       return 0;
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando, volver al modo autónomo una ejecución detenida, hasta 2 veces por historia, y abrir un camino corto de riesgo bajo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, volver al modo autónomo una ejecución detenida, hasta 2 veces por historia, y abrir un camino corto de riesgo bajo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
-    appendGatesLine(p, confirmationRecord(d, new Date().toISOString()));
+    if (!anotarConfirmacion(p, confirmationRecord(d, new Date().toISOString()))) return 2;
     console.error('✅ designación confirmada.');
     return 0;
   }
