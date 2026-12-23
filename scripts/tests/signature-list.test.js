@@ -1525,9 +1525,9 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/combo/clientes.js')), 5, null)), /lo abre una persona/);
 });
 
-// 🔴 Falla con: owner-next o el freno dando por delegable pasar el tope de un camino corto, con o sin el modo suspendido,
-// cuando `adhoc set` lo abre sólo con el click o la terminal de la persona (T-1287, T-1335)
-test('CaminoCortoSobreCupo_NuncaDelegable_OwnerNextYElFrenoComoAdhocSet — @fix-T-1335', (t) => {
+// 🔴 Falla con: owner-next o el freno dando por delegable pasar el tope de un camino corto en un producto, con o sin el
+// modo suspendido: fuera de los repos del arnés lo abre sólo el click o la terminal de la persona (T-1287, T-1335, T-1946)
+test('CaminoCortoSobreCupo_EnUnProducto_NuncaDelegable_OwnerNextYElFrenoComoAdhocSet — @fix-T-1335', (t) => {
   const toy = casaNueva(t);
   sesion(toy.casa, 'ses-a');
   const repo = path.join(toy.raiz, 'producto');
@@ -1541,19 +1541,32 @@ test('CaminoCortoSobreCupo_NuncaDelegable_OwnerNextYElFrenoComoAdhocSet — @fix
   const L = require('../../skills/tycon-pipeline/scripts/lib/adhoc-list.js');
   const sobreCupo = (archivo) => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file ${archivo} --terminal`;
   const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane:sobre-cupo', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo, soloRiesgoBajo: false });
-  // sea cual sea la lista, pasar el tope lo da la persona: el renglón va a su cuadro, no a la coordinadora
+  // en un producto, sea cual sea la lista, pasar el tope lo da la persona: el renglón va a su cuadro, no a la coordinadora
   for (const archivo of ['src/auth/login.js', 'src/combo/clientes.test.js', 'src/combo/clientes.js']) {
-    assert.match(String(de(sobreCupo(archivo))), /sólo el click de la persona, nunca la delegación/, archivo);
+    assert.match(String(de(sobreCupo(archivo))), /lo aprueba el click de la persona/, archivo);
   }
   // con el modo suspendido cubriendo el riesgo, tampoco: la suspensión no lo delega
   const cubre = L.suspensionCubreLaLista;
   L.suspensionCubreLaLista = () => ({ hasta: '2026-12-22' });
   try {
-    assert.match(String(de(sobreCupo('src/auth/login.js'))), /nunca la delegación/);
+    assert.match(String(de(sobreCupo('src/auth/login.js'))), /lo aprueba el click de la persona/);
   } finally { L.suspensionCubreLaLista = cubre; }
-  assert.ok(SUS.SIGUEN_DEL_DUENO.includes('adhoc-lane:sobre-cupo'), 'con la suspensión puesta sigue del dueño');
+  // la suspensión sola no la da: quién firma pide antes las dos mitades (who-signs.js `sobreCupoDeUnaPersona`)
+  assert.ok(!SUS.SIGUEN_DEL_DUENO.includes('adhoc-lane:sobre-cupo'), 'la decide quién firma, no la lista de la suspensión');
   // el camino corto común sin riesgo sigue con su medida de siempre
   assert.strictEqual(DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino: 'ses-a', palabras: palabras(`node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --data sin-cambio --file src/combo/clientes.test.js --terminal`), cwd: repo, soloRiesgoBajo: false }), null);
+  // con las dos mitades (quién firma las da por buenas: un repo del arnés con el perfil que la nombra), el renglón va a la
+  // coordinadora; con un archivo de riesgo alto en la lista, a la persona aun con la suspensión (T-1946)
+  // (el módulo de quién firma se reemplaza en la caché: su objeto `delegacion` está congelado)
+  const rutaWS = require.resolve('../lib/who-signs.js');
+  const WS = require(rutaWS);
+  const modulo = require.cache[rutaWS];
+  modulo.exports = { ...WS, delegacion: { ...WS.delegacion, sobreCupoDeUnaPersona: () => null } };
+  L.suspensionCubreLaLista = () => ({ hasta: '2026-12-22' });
+  try {
+    assert.strictEqual(de(sobreCupo('src/combo/clientes.js')), null, 'con las dos mitades, la coordinadora');
+    assert.match(String(de(sobreCupo('team-repos.json'))), /riesgo|persona/, 'riesgo alto: la persona, aun suspendido');
+  } finally { modulo.exports = WS; L.suspensionCubreLaLista = cubre; }
 });
 
 test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {

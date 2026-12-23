@@ -549,8 +549,15 @@ echo "T37 VersionInstalada_SinNodeEnElPath_DiceLaCausa_NoHaceFetchSobreUnArbolQu
 armar "$(repo A__A 10)"; publicar "${HOY}" 20 "$(repo A__A 20)"; codigos 0
 instalada "{\"paths\":{\"maintained\":\"${BASE}/clon-publico\",\"maintainers\":\"${CO}\",\"operations\":\"${CO}\"}}"
 SIN_NODE="${BASE}/bin-sin-node"; rm -rf "${SIN_NODE}"; mkdir -p "${SIN_NODE}"
+# En el bash de Git `ln -s` copia el programa, y la copia no encuentra sus bibliotecas: ahí va un guion que llama al real.
+enlazar() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2"; chmod +x "$2" ;;
+    *) ln -s "$1" "$2" ;;
+  esac
+}
 for t in bash sh git python3 date dirname basename cat sed tail head mkdir rm sleep tr wc mktemp grep awk printf env sort cut; do
-  p="$(command -v "$t" 2>/dev/null)"; case "$p" in /*) ln -s "$p" "${SIN_NODE}/$t" ;; esac
+  p="$(command -v "$t" 2>/dev/null)"; case "$p" in /*) enlazar "$p" "${SIN_NODE}/$t" ;; esac
 done
 ( unset TYCON_NOTICE_NOTIFY TYCON_GUIDES_DIR; PATH="$(bash_path "${SIN_NODE}")" TYCON_HOME="${BASE}/home/.tycon" TYCON_NIGHTLY=1 /bin/bash "${IN}/scripts/ci/nightly-dod-notice.sh" > "${OUT}" 2>&1 ); RC=$?
 if [ "${RC}" = 2 ] && grep -q "no encontré node" "${OUT}" && ! grep -q "fetch de main falló" "${OUT}" && ! grep -q "se declara con" "${OUT}" && [ ! -e "${D}/propio" ] && [ "$(llamadas)" = 0 ]; then

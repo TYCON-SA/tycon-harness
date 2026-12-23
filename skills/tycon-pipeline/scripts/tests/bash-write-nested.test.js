@@ -835,6 +835,40 @@ test('T40 CarpetaDelComando_Nombrada_Frena @A50 — la carpeta del comando nombr
   pasa(c, 'ls $PWD/specs');
 });
 
+// T40b CarpetaDelComando_ConUnidad_SeEscribeConBarras @A50
+// 🔴 Falla con: la carpeta de Windows (`C:\w\repo`) escrita tal cual en el comando que se vuelve a leer como bash: sin
+//    comillas, bash toma cada `\` como escape y la ruta queda otra (`C:wrepo`). Se simula la carpeta de Windows, así que
+//    falla también en Mac y Linux.
+test('T40b CarpetaDelComando_ConUnidad_SeEscribeConBarras @A50', () => {
+  const { conCarpetasNombradas, conCarpetasPorTramo } = require(path.join(__dirname, '..', 'lib', 'bash-gate-folders.js'));
+  const formas = [
+    `rm $PWD/${H}`, `rm "$PWD/${H}"`, `rm "$(pwd)/${H}"`, `rm ~+/${H}`, `f=$PWD/${H}; rm "$f"`,
+    `ROOT=$(git rev-parse --show-toplevel); rm "$ROOT/${H}"`, `echo $PWD/${H} | xargs rm`, `xargs rm <<< $PWD/${H}`,
+    "find ~+ -name 'story-*.md' -exec rm {} \\;", "find \"$(pwd -P)\" -name 'story-*.md' -exec rm {} \\;",
+    "find ${PWD:-.} -name 'story-*.md' -exec rm {} \\;", "find $OLDPWD -name 'story-*.md' -exec rm {} \\;",
+    "find \"$PWD\"/docs -name '*.md' -exec rm {} \\;", "find $PWD -name 'story-1.1.md' -delete",
+  ];
+  const deMac = { raiz: '/w/repo', carpetaAnterior: '/w/antes' };
+  const deWindows = { raiz: 'C:\\w\\repo', carpetaAnterior: 'C:\\w\\antes' };
+  const conUnidad = (s) => s.split('/w/').join('C:/w/');
+  for (const cmd of formas) {
+    const esperado = conUnidad(conCarpetasNombradas(cmd, '/w/repo', deMac));
+    const leido = conCarpetasNombradas(cmd, 'C:\\w\\repo', deWindows);
+    assert.strictEqual(leido, esperado, cmd);
+    assert.ok(!leido.includes('C:\\'), `sin la forma con \\: ${leido}`);
+    // tramo por tramo pasa por la misma lectura (sin un cd: el cd resuelve la carpeta con las reglas de cada sistema)
+    assert.strictEqual(conCarpetasPorTramo(cmd, 'C:\\w\\repo', { raiz: 'C:\\w\\repo' }), conUnidad(conCarpetasPorTramo(cmd, '/w/repo', { raiz: '/w/repo' })), cmd);
+  }
+  // con un espacio, un `&`, un `;` o un paréntesis en el nombre, la forma pegada sigue yendo entre comillas
+  for (const nombre of ['mi repo', 'R&D', 'a;b', 'x(1)']) {
+    assert.strictEqual(conCarpetasNombradas("find \"$PWD\"/docs -name '*.md'", `C:\\w\\${nombre}`), `find "C:/w/${nombre}"/docs -name '*.md'`, nombre);
+    assert.strictEqual(conCarpetasNombradas("find \"$PWD\"/docs -name '*.md'", `/w/${nombre}`), `find "/w/${nombre}"/docs -name '*.md'`, nombre);
+  }
+  // la carpeta de Mac o Linux queda como está
+  assert.strictEqual(conCarpetasNombradas(`rm $PWD/${H}`, '/w/repo'), `rm /w/repo/${H}`);
+  assert.strictEqual(conCarpetasNombradas('rm $PWD/a', '/w/mi\\ dir'), 'rm /w/mi\\ dir/a');
+});
+
 // T41 CarpetaDelComando_DespuesDeUnCd @A50
 // 🔴 Falla con: el recorrido que arranca desde la carpeta ya movida al primer `cd` (lo aplicaba dos veces), `cd -` que
 // no vuelve, un `cd` entre paréntesis que mueve el resto, `pushd` o las opciones de `cd` leídas como carpeta, o un

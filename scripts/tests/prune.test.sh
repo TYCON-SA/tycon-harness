@@ -27,7 +27,10 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 echo "== prune.test.sh =="
 [ -f "${PODA}" ] || { mal "no existe ${PODA} (rojo previo: el cruce todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
-BASE="$(mktemp -d)"
+# las rutas van dentro de código de python: en Windows, en la forma que lee un programa nativo
+# shellcheck disable=SC1091
+source "${RAIZ}/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d)")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "${BASE}" "${HOME}"' EXIT
 unset TYCON_FINDINGS_OUTPUT TYCON_MAILBOX_DIR TYCON_TODAY TYCON_SOURCES_JSON TYCON_CATALOG TYCON_REVIEWERS_DIR \
       TYCON_HISTORY_DIR TYCON_CASES_DIR TYCON_EXAM

@@ -22,7 +22,9 @@ const SIEMPRE_CON_PERSONA = new Map([['critical-waiver', 'un crítico lo decide 
   // que la sesión detenida se retome sola sería el mismo bucle que la detuvo
   ['autonomy-resume', 'volver al modo autónomo lo decide una persona o la coordinadora: no sale como trámite'],
   // el freno del guardado ajeno acepta la delegación: como trámite, la sesión frenada se dejaría pasar sola (T-655)
-  ['adhoc-lane:guardado-ajeno', 'un guardado ajeno lo deja pasar una persona o la coordinadora por delegación: no sale como trámite']]);
+  ['adhoc-lane:guardado-ajeno', 'un guardado ajeno lo deja pasar una persona o la coordinadora por delegación: no sale como trámite'],
+  // pasar el tope del camino corto: listado en el perfil, lo firma la coordinadora en los repos del arnés, nunca el arnés solo (T-1946)
+  ['adhoc-lane:sobre-cupo', 'pasar el tope del camino corto lo aprueba una persona o la coordinadora: no sale como trámite']]);
 
 /**
  * ¿`firma` es de trámite? `{ ok, motivo? }`. `perfil()` → `{ delegated_signing, owner_only, levels }`, para las

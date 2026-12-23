@@ -17,10 +17,11 @@
 //                           corrida fallada, `no_encontrado`. De cada flujo cuenta sólo la ejecución más nueva, y
 //                           `runs` dice cuáles clasificó
 // Ni `ci.why` ni `ci.rerun` cuentan una ejecución lanzada a mano (`workflow_dispatch`, como una parcial de Windows sobre la
-// rama): no es la CI del pedido, como en la lectura de sus controles (change-requests.js, `sinLasDeMano`)
+// rama): no es la CI del pedido, como en la lectura de sus controles (change-requests.js, `sinLasDeMano`). La parcial de
+// Windows tampoco cuenta si no vino a mano: se la reconoce por su flujo, con la misma función que esa lectura (T-2101)
 
 const { gh, no, esRepoGithub } = require('./gh-api.js');
-const { MALOS, motivoDelRegistro } = require('./change-requests.js');
+const { MALOS, motivoDelRegistro, esParcialDeWindows } = require('./change-requests.js');
 
 const SHA = /^[0-9a-f]{40}$/i;
 
@@ -34,7 +35,7 @@ function vigentesDe(ctx, repo, sha) {
   const todas = g.value && Array.isArray(g.value.workflow_runs) ? g.value.workflow_runs.filter(Boolean) : null;
   if (!todas) return { problem: no('no_medido', 'GitHub contestó las ejecuciones sin forma') };
   const porFlujo = new Map();
-  for (const r of todas.filter((x) => x.event !== 'workflow_dispatch')) {
+  for (const r of todas.filter((x) => x.event !== 'workflow_dispatch' && !esParcialDeWindows(x.path, x.event))) {
     const k = r.workflow_id != null ? `w${r.workflow_id}` : `r${r.id}`;
     const antes = porFlujo.get(k);
     const masNueva = !antes || String(r.created_at || '') > String(antes.created_at || '') || (String(r.created_at || '') === String(antes.created_at || '') && Number(r.id) > Number(antes.id));
