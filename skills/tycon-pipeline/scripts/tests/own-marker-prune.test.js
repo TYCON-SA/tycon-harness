@@ -54,11 +54,18 @@ function laboratorio() {
   return { base, home, fx, estado, marcador };
 }
 
+// En Windows node toma la casa de USERPROFILE, no de HOME: sin ella el gancho escribiría en la casa real. El
+// NODE_OPTIONS de afuera se conserva y el de la prueba se le suma.
 function lanzarUltimoRevisor(L, extraEnv = {}) {
+  const { NODE_OPTIONS: opciones, ...resto } = extraEnv;
+  const nodeOptions = [process.env.NODE_OPTIONS, opciones].filter(Boolean).join(' ');
   return spawnSync(process.execPath, [HOOK], {
     cwd: L.fx, encoding: 'utf8', timeout: 60000,
     input: JSON.stringify({ session_id: 'foto-9', tool_name: 'Task', tool_input: { subagent_type: 'tycon-plugin-security-basics', model: 'sonnet' } }),
-    env: { PATH: process.env.PATH, HOME: L.home, TMPDIR: L.base, GIT_CONFIG_NOSYSTEM: '1', TYCON_GUIDES_DIR: RAIZ, LANG: 'en_US.UTF-8', ...extraEnv },
+    env: {
+      PATH: process.env.PATH, HOME: L.home, USERPROFILE: L.home, TMPDIR: L.base, GIT_CONFIG_NOSYSTEM: '1', TYCON_GUIDES_DIR: RAIZ, LANG: 'en_US.UTF-8',
+      ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {}), ...resto,
+    },
   });
 }
 
