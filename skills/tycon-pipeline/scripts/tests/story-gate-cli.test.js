@@ -3163,13 +3163,20 @@ test('harness: un destino absoluto con unidad y una variable de un for alcanza l
   // el clon como lo escribe bash: en Windows `C:/Users/…` y `/c/Users/…`; en Mac y Linux, la ruta de siempre
   const conBarras = clon.split('\\').join('/');
   const formas = process.platform === 'win32' ? [conBarras, conBarras.replace(/^([A-Za-z]):/, (x, l) => `/${l.toLowerCase()}`)] : [clon];
+  // cada comando con lo que contestó el freno, y todos los distintos de lo esperado juntos en un solo error
+  const distintos = [];
   for (const c of formas) {
     const arriba = path.posix.dirname(c);
     const frenan = [`for r in clon; do echo x >> ${arriba}/$r/scripts/lib/signatures.js; done`,
       `for r in clon; do echo x >> "${arriba}/$r/scripts/lib/signatures.js"; done`];
     if (c.startsWith('/')) frenan.push(`for d in ${c.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`);
-    for (const cmd of frenan) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+    for (const cmd of frenan) {
+      const r = consola(cmd);
+      if (!/RUTA DE RIESGO ALTO DEL ARNÉS/.test(r.block || '')) distintos.push(`frena: ${cmd} → ${r.pasa ? 'pasa' : String(r.block).trim().split('\n')[0]}`);
+    }
     const comun = `for r in clon; do echo x >> ${arriba}/$r/docs/a.md; done`;
-    assert.deepStrictEqual(consola(comun), { pasa: true }, comun);
+    const r = consola(comun);
+    if (!r.pasa) distintos.push(`pasa: ${comun} → ${String(r.block).trim().split('\n')[0]}`);
   }
+  assert.deepStrictEqual(distintos, [], `process.cwd()=${process.cwd()}`);
 });
