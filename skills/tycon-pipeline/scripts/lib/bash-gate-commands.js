@@ -604,10 +604,7 @@ function destinosDeGuionDeSed(cmd, bases) {
       if (posicional == null) posicional = w;
     }
     if (!deArchivo.length && !enLinea.length && posicional != null) enLinea.push(posicional);
-    for (const g of enLinea) {
-      if (/\$[{\w]/.test(g)) buscarEnElComando = true;
-      for (const m of String(g).matchAll(SED_W_EN_GUION)) out.push(m[1].trim());
-    }
+    for (const g of enLinea) { if (/\$[{\w]/.test(g)) buscarEnElComando = true; for (const m of String(g).matchAll(SED_W_EN_GUION)) out.push(m[1].trim()); }
     for (const g of deArchivo) {
       let leido = false;
       if (g !== '-' && !/^\/dev\/(?:stdin|fd\/0)$/.test(g)) {
@@ -621,7 +618,7 @@ function destinosDeGuionDeSed(cmd, bases) {
       if (!leido) buscarEnElComando = true;
     }
   }
-  // (adentro de `${V:-…}` el archivo termina antes de la llave)
+  // adentro de `${V:-…}` el archivo termina antes de la llave
   if (buscarEnElComando) for (const m of String(cmd).matchAll(SED_W_EN_COMANDO)) out.push(m[1], m[1].replace(/\}+$/, ''));
   return out;
 }

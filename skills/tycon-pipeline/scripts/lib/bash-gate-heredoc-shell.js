@@ -53,94 +53,60 @@ function sinOperadores(linea) {
   return linea.replace(OPERADOR_Y_PALABRA, ' ');
 }
 
-/**
- * Lo que puede correr un shell sin que el freno lo vea como un comando: lo de un heredoc de delimitador que el freno no
- * lee (`cuerposConDelimitadorRaro`) y lo que llega desde una sustitución de proceso (`ordenesDeSustituciones`).
- */
+/** Lo que un shell puede correr sin que el freno lo lea: heredocs raros, `<(…)` a un shell y funciones que corren lo que reciben. */
 function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
-  const otras = [...ordenesDeSustituciones(lineas.join('\n')), ...ordenesDeFunciones(lineas.join('\n'))];
-  if (!lineas.some((l) => l.includes('<<'))) return otras;
-  return [...cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }), ...otras];
+  const s = lineas.join('\n');
+  const otras = [...ordenesDeSustituciones(s), ...ordenesDeFunciones(s)];
+  return lineas.some((l) => l.includes('<<')) ? [...cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }), ...otras] : otras;
 }
 
+// las palabras de un tramo, sin las del shell (las dos bibliotecas se cargan al usarse: se cargan entre sí)
+const palabrasDe = (t) => require('./bash-gate-words.js').palabras(require('./bash-gate-expansions.js').sinPalabrasDelShell(String(t).trim())).filter((w) => w !== '');
 // un cuerpo que corre lo que recibe: con un shell (`bash -c "$1"`), con `eval "$@"` o como el comando mismo (`"$@"`)
 const CORRE_SUS_ARGUMENTOS = /(?:\b(?:sh|bash|zsh|dash|ksh|mksh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s+|\beval\s+|(?:^|[;{&|(]\s*|\b(?:then|do|else)\s+))["']?\$(?:[@*1-9]|\{[@*1-9]\})/;
-
-/**
- * Lo que corre una función que corre lo que recibe (`f() { bash -c "$1"; }; f '…'`, `function f { eval "$@"; }`): los
- * argumentos de cada llamada, juntos, son un comando. Vale también para una función con el nombre de un programa
- * (`echo() { … }`).
- */
-function ordenesDeFunciones(texto) {
-  const s = String(texto);
-  if (!/\(\s*\)|\bfunction\b/.test(s)) return [];
-  const E = require('./bash-gate-expansions.js');
-  const { palabras } = require('./bash-gate-words.js');
-  const nombres = new Set();
-  const DEFINICION = /(?:^|[\s;&|(])(?:function\s+([\w.:-]+)\s*(?:\(\s*\))?|([\w.:-]+)\s*\(\s*\))\s*\{([\s\S]*?)\}(?=\s*(?:[;&|\n]|$))/g;
-  for (const m of s.matchAll(DEFINICION)) if (CORRE_SUS_ARGUMENTOS.test(m[3].trim())) nombres.add(m[1] || m[2]);
-  if (!nombres.size) return [];
-  const out = [];
-  for (const pedazo of pedazos(s)) {
-    const w = palabras(E.sinPalabrasDelShell(pedazo.trim())).filter((x) => x !== '');
-    if (w.length > 1 && nombres.has(w[0])) out.push(w.slice(1).join(' '));
-  }
-  return out;
-}
-
+const DEFINICION = /(?:^|[\s;&|(])(?:function\s+([\w.:-]+)\s*(?:\(\s*\))?|([\w.:-]+)\s*\(\s*\))\s*\{([\s\S]*?)\}(?=\s*(?:[;&|\n]|$))/g;
 // los que corren lo que reciben como guion (`bash <(…)`, `source <(…)`) o por la entrada (`sh < <(…)`)
 const CORREN_UN_GUION = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'source', '.']);
 
+/** Los argumentos de cada llamada a una función que corre lo que recibe (`f() { bash -c "$1"; }; f '…'`), como comando. */
+function ordenesDeFunciones(s) {
+  if (!/\(\s*\)|\bfunction\b/.test(s)) return [];
+  const nombres = new Set([...s.matchAll(DEFINICION)].filter((m) => CORRE_SUS_ARGUMENTOS.test(m[3].trim())).map((m) => m[1] || m[2]));
+  return nombres.size ? pedazos(s).map(palabrasDe).filter((w) => w.length > 1 && nombres.has(w[0])).map((w) => w.slice(1).join(' ')) : [];
+}
 /** Los pedazos de `s` separados por `;`, `&&`, `||`, `|` o un salto, fuera de comillas. */
 function pedazos(s) {
-  const out = [];
-  let actual = '';
+  const out = [''];
   for (let i = 0, q = null; i < s.length; i++) {
-    const c = s[i];
-    if (q) { actual += c; if (c === '\\' && q === '"') actual += s[++i] || ''; else if (c === q) q = null; continue; }
-    if (c === "'" || c === '"') { q = c; actual += c; continue; }
-    if (c === '\\') { actual += c + (s[i + 1] || ''); i++; continue; }
-    if (/[;&|\n]/.test(c)) { out.push(actual); actual = ''; continue; }
-    actual += c;
+    let c = s[i];
+    if (!q && /[;&|\n]/.test(c)) { out.push(''); continue; }
+    if (c === '\\' && q !== "'") c += s[++i] || ''; else if (c === q) q = null; else if (!q && (c === "'" || c === '"')) q = c;
+    out[out.length - 1] += c;
   }
-  out.push(actual);
   return out;
 }
-
-/**
- * Lo que corre un shell desde una sustitución de proceso (`bash <(echo …)`, `source <(printf …)`, `sh < <(echo …)`): lo
- * que escribe cada `echo` o `printf` de adentro es su guion, como en `echo … | sh`. Una sustitución que lee otro
- * programa (`diff <(echo …) x`) no corre nada.
- */
-function ordenesDeSustituciones(texto) {
-  const s = String(texto);
+// lo que escribe cada `echo` o `printf` de una sustitución que lee un shell (`bash <(echo …)`, `sh < <(…)`) es su guion,
+// como en `echo … | sh`; la que lee otro programa (`diff <(echo …) x`) no corre nada
+function ordenesDeSustituciones(s) {
   if (!s.includes('<(')) return [];
   const E = require('./bash-gate-expansions.js');
-  const { palabras } = require('./bash-gate-words.js');
-  const palabrasDe = (t) => palabras(E.sinPalabrasDelShell(String(t).trim())).filter((w) => w !== '');
   const out = [];
-  let inicio = 0;
-  for (let i = 0, q = null; i < s.length; i++) {
+  for (let i = 0, q = null, inicio = 0; i < s.length; i++) {
     const c = s[i];
     if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"') { q = c; continue; }
     if (c === '\\') { i++; continue; }
     if (/[;&|\n]/.test(c)) { inicio = i + 1; continue; }
     if (c !== '<' || s[i + 1] !== '(') continue;
-    // hasta su `)`, con comillas y paréntesis adentro
-    let j = i + 2;
+    let j = i + 2; // hasta su `)`, con comillas y paréntesis adentro
     for (let hondo = 1, qq = null; j < s.length && hondo; j++) {
       const d = s[j];
-      if (qq) { if (d === '\\' && qq === '"') j++; else if (d === qq) qq = null; continue; }
-      if (d === "'" || d === '"') qq = d;
+      if (qq) { if (d === '\\' && qq === '"') j++; else if (d === qq) qq = null; } else if (d === "'" || d === '"') qq = d;
       else if (d === '\\') j++;
-      else if (d === '(') hondo++;
-      else if (d === ')') hondo--;
+      else hondo += d === '(' ? 1 : d === ')' ? -1 : 0;
     }
-    const antes = palabrasDe(s.slice(inicio, i).replace(/<\s*$/, ''));
-    if (CORREN_UN_GUION.has(E.nombreDeComando(antes[0] || ''))) {
-      for (const pedazo of pedazos(s.slice(i + 2, j - 1))) {
-        const w = palabrasDe(pedazo);
+    if (CORREN_UN_GUION.has(E.nombreDeComando(palabrasDe(s.slice(inicio, i).replace(/<\s*$/, ''))[0] || ''))) {
+      for (const w of pedazos(s.slice(i + 2, j - 1)).map(palabrasDe)) {
         const programa = E.nombreDeComando(w[0] || '');
         if (programa === 'echo' || programa === 'print') out.push(w.slice(1).filter((x) => !/^-[neE]+$/.test(x)).join(' '));
         else if (programa === 'printf') out.push(E.formatoDePrintf(w.slice(1)));

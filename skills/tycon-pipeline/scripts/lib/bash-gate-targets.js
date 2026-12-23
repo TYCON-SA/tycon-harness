@@ -500,8 +500,7 @@ function destinosDelLector(raw, keep, out, vacios) {
   // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
   for (const texto of (/[>]!/).test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
     const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
-    // una vez por decisión, cada una con su modo fijo
-    const una = (k, fn) => require('./bash-gate-once.js').unaVezPorLectura('destinos-del-lector', `${k}\0${texto}`, fn);
+    const una = (k, fn) => require('./bash-gate-once.js').unaVezPorLectura('destinos-del-lector', `${k}\0${texto}`, fn); // una vez por decisión
     destinosDeUnaLectura(una(0, () => p.conLectura('operador', leer)), keep, out, vacios);
     if (!una('c', () => p.lecturasCoinciden(texto))) destinosDeUnaLectura(una(1, () => p.conLectura('comillas', leer)), keep, out, vacios);
   }

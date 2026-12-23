@@ -577,8 +577,7 @@ const DESTINO_LITERAL = /^(?:(['"])[^'"$]*\1|`[^`$]*`|\d+|process\.std(?:out|err
 
 // una palabra para `palabras`: una cadena `$'…'`, `'x'`, `"x"` o suelta. El `$` que abre una `$'…'` no es una suelta
 const Q_CON_ANSI_C = String.raw`(?:\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"([^"]*)"|((?:[^\s'"|;&<>$]|\$(?!'))+))`;
-// armadas una vez: armarlas por cada palabra se llevaba casi todo el tiempo con miles de renglones
-const Q_TODAS = new RegExp(Q_CON_ANSI_C, 'g');
+const Q_TODAS = new RegExp(Q_CON_ANSI_C, 'g'); // armadas una vez: por palabra tardaban con miles de renglones
 const Q_ENTERA = new RegExp(`^${Q_CON_ANSI_C}$`);
 
 /**
