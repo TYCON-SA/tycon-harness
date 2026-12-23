@@ -360,7 +360,8 @@ home32() { # <nombre> [seed] → HOME temporal nueva; con `seed`, con un CLAUDE.
 sync32() { # <casa> [VAR=val ...] [-- <args del sync>] → corre el sync de $SYNC32 (por defecto el real); exit code REAL
   local c="$1"; shift
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; [ $# -gt 0 ] && shift
-  env -i HOME="$c" PATH="${PATH32:-$PATH}" TMPDIR="$T" LANG="${LANG:-en_US.UTF-8}" TYCON_PROFILE=0 \
+  # USERPROFILE: en Windows, Node lee de ahí la carpeta de la persona, y no de HOME (como en `afuera`)
+  env -i HOME="$c" USERPROFILE="$c" PATH="${PATH32:-$PATH}" TMPDIR="$T" LANG="${LANG:-en_US.UTF-8}" TYCON_PROFILE=0 \
     ${extra[@]+"${extra[@]}"} bash "${SYNC32:-$SYNC}" "$@"
 }
 has_block() { grep -q "TYCON_BLOCK:$2 START" "$1" 2>/dev/null; }   # <archivo> <bloque>

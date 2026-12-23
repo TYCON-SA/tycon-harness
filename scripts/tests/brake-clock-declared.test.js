@@ -243,11 +243,16 @@ const DECIDEN_AL_VENCER = {
 
 // T8 FrenoConReloj_CortadoPorElGrupo_HaceLoMismoQueAlVencer
 // 🔴 Falla con: un freno que al vencer su reloj sale 2 y que la tabla deja pasar cuando lo corta el grupo; uno nuevo que
-// decide al vencer y no lo dice en la tabla; o un plazo del grupo más corto que el reloj del freno con su prórroga.
+// decide al vencer y no lo dice en la tabla; o un plazo del grupo más corto que el reloj del freno con su prórroga; o un
+// freno de consola de la tabla que quedó afuera del grupo (los de una integración van sueltos).
 test('T8 FrenoConReloj_CortadoPorElGrupo_HaceLoMismoQueAlVencer @fix-T-1696', () => {
   const tabla = require(path.join(ROOT, 'scripts', 'lib', 'pre-bash-group.js')).plazos();
-  const lista = require(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json')).hooks.filter((h) => h.group === 'pre-bash' && h.effect === 'blocks');
-  assert.ok(lista.length >= 10, 'pocos frenos en el grupo');
+  const { hooks } = require(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'));
+  const lista = hooks.filter((h) => h.group === 'pre-bash' && h.effect === 'blocks');
+  const deIntegracion = new Set(hooks.filter((h) => /^integration:/.test(h.when)).map((h) => h.spec));
+  const deConsola = POLICY.frenos.filter((f) => f.spec && f.evento === 'PreToolUse' && new RegExp(`^(?:${f.matcher || '.*'})$`).test('Bash') && !deIntegracion.has(f.spec));
+  assert.ok(deConsola.length > 0, 'la tabla no trae frenos de consola');
+  assert.deepStrictEqual(lista.map((h) => h.spec).sort(), deConsola.map((f) => f.spec).sort(), 'el grupo trae los frenos de consola de la tabla, uno por uno');
   for (const h of lista) {
     const nombre = path.basename(h.spec).replace(/^@tcg:/, '');
     const freno = POLICY.frenos.find((f) => f.spec === h.spec && f.matcher === h.matcher);

@@ -24,196 +24,17 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 
-const TCG = path.resolve(__dirname, '..', '..');
-const EXAMEN = path.join(TCG, 'scripts', 'controls-bench', 'periodic-exam.js');
-const NOTICE = path.join(TCG, 'scripts', 'hooks', 'bench-notice.js');
-const NOMBRADOR = path.join(TCG, 'scripts', 'controls-bench', 'report-name.js');
-
-const E = require(EXAMEN);
-const N = require(NOMBRADOR);
-const RT = require(path.join(TCG, 'scripts', 'lib', 'result-travel.js'));
+// El banco de juguete y las formas de correr el examen. Los casos que instalan la tarea programada de la Mac (launchd) o
+// le preguntan a su shell de inicio están en periodic-exam-mac.test.js; lo que el examen contesta en Windows cuando le
+// piden instalarla lo mide T47b.
+const {
+  TCG, EXAMEN, NOTICE, E, RT, EN_WINDOWS, EXE, SIN_MAPA, viejoD2, DIA, haceDias, TMPS, limpiar, ejecutable, revisarEjecutables, banco, escribir,
+  PATH_DE_LAUNCHD, binDeNode, correrComoLaunchd, instalarEn, arbolInstalado, maquinaConClonDeMantenimiento, ambienteDeLaMaquina,
+  herramientasEn, shellDeInicio, rutaDeLaAnotacion, leerAnotacion,
+} = require('./lib/exam-lab.js');
+const N = require(path.join(TCG, 'scripts', 'controls-bench', 'report-name.js'));
 // niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
 const NA = require('./lib/no-access.js');
-
-// El estado renombrado a inglés: el nombre viejo sale del mapa (no se escribe literal).
-// En la copia pública el mapa no viaja: esos casos se saltean con motivo (sin nombre viejo no hay nada que migrar).
-const MAPA = (() => { try { return JSON.parse(fs.readFileSync(path.join(TCG, 'scripts', 'lib', 'renames.json'), 'utf8')); } catch (_) { return null; } })();
-const SIN_MAPA = !MAPA && 'copia pública: sin el mapa de renombres no hay nombre viejo';
-function viejoD2(nuevo) {
-  const e = MAPA.entries.find((x) => x.batch === 'D2' && x.new.endsWith(`/${nuevo}`));
-  assert.ok(e, `el mapa no tiene la entrada D2 de ${nuevo}`);
-  return path.basename(e.old);
-}
-
-const DIA = 24 * 60 * 60 * 1000;
-const haceDias = (n) => new Date(Date.now() - n * DIA).toISOString();
-
-// El git del dev (core.hooksPath global, firmas, plantillas) no puede decidir el resultado de un
-// caso: cada suite corre con una config global vacía y propia.
-const GITCFG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'examen-git-')), 'gitconfig');
-fs.writeFileSync(GITCFG, '');
-process.env.GIT_CONFIG_GLOBAL = GITCFG;
-process.env.GIT_CONFIG_NOSYSTEM = '1';
-
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// Andamio: un banco de trabajo aislado con HOME propio, repo git propio y runner falso.
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-let TMPS = [];
-
-// La plantilla del banco: el repo con sus reportes y su primer commit, y su remoto con main empujado. Se arma UNA vez por
-// suite (cada armado son ~8 procesos de git, ~160 ms) y cada banco la copia (~30 ms). Lo que se copia es lo mismo que
-// armaba cada banco: los reportes llevan la hora de la plantilla, de minutos antes, que el aviso sigue leyendo como
-// «recién» (los da por viejos a los días).
-const PLANTILLAS = new Map();
-function plantilla(conRemoto) {
-  if (PLANTILLAS.has(conRemoto)) return PLANTILLAS.get(conRemoto);
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-plantilla-'));
-  TMPS.push(raiz);
-  const repo = path.join(raiz, 'repo');
-  const remoto = path.join(raiz, 'remoto.git');
-  fs.mkdirSync(path.join(repo, 'scripts', 'controls-bench', '.bench'), { recursive: true });
-  // 🔴 Los reportes nocturnos (banco y suites) que el aviso lee por default son los del REPO REAL:
-  //    viajan por git y cambian cada noche. Sin aislarlos, un caso mide la máquina y no el aviso:
-  //    T51 se pondría rojo si el motivo de una suite AJENA en rojo trajera «no medido».
-  //    Acá van frescos y limpios, que es cuando el aviso calla sobre ellos.
-  const reporteSuites = path.join(repo, 'scripts', 'controls-bench', 'ultimo-suites.json');
-  const reporteBanco = path.join(repo, 'scripts', 'controls-bench', 'ultimo-banco.json');
-  fs.writeFileSync(reporteSuites, JSON.stringify({ kind: 'bash-tests', ts: new Date().toISOString(), origen: 'banco-falso', corridas: 1, failures: [] }));
-  fs.writeFileSync(reporteBanco, JSON.stringify({ ts: new Date().toISOString(), ran: 1, failed: 0, skipped: 0, nomedido: 0, parityBreaks: 0, baselineRegressions: 0 }));
-
-  // Repo git de verdad: el staging selectivo y el push con reintento no se pueden simular.
-  const git = (...a) => execFileSync('git', a, { cwd: repo, stdio: 'pipe' });
-  execFileSync('git', ['init', '-q', '-b', 'main', repo], { stdio: 'pipe' });
-  git('config', 'user.email', 'b@b');
-  git('config', 'user.name', 'banco');
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'scripts/controls-bench/.bench/\n');
-  fs.writeFileSync(path.join(repo, 'README.md'), 'repo de prueba\n');
-  git('add', '-A');
-  git('commit', '-q', '-m', 'base');
-  if (conRemoto) {
-    execFileSync('git', ['init', '-q', '--bare', remoto], { stdio: 'pipe' });
-    git('remote', 'add', 'origin', remoto);
-    git('push', '-q', '-u', 'origin', 'main');
-  }
-
-  const p = { repo, remoto: conRemoto ? remoto : null };
-  PLANTILLAS.set(conRemoto, p);
-  return p;
-}
-
-/** Copia la plantilla al banco: el repo (y su remoto, con la dirección del remoto apuntando a la copia). */
-function copiarPlantilla(conRemoto, repo, remoto) {
-  const p = plantilla(conRemoto);
-  fs.cpSync(p.repo, repo, { recursive: true });
-  if (!p.remoto) return;
-  fs.cpSync(p.remoto, remoto, { recursive: true });
-  const cfg = path.join(repo, '.git', 'config');
-  const texto = fs.readFileSync(cfg, 'utf8');
-  assert.ok(texto.includes(p.remoto), 'la plantilla nombra su remoto en .git/config');
-  fs.writeFileSync(cfg, texto.split(p.remoto).join(remoto));
-}
-
-// Los ejecutables falsos. En macOS la PRIMERA ejecución de un archivo recién escrito cuesta ~250 ms (el sistema lo
-// revisa; la segunda, 4 ms; una copia vuelve a pagar). Cada contenido se escribe una vez y cada caso recibe un enlace
-// duro con su nombre y en su carpeta: el mismo archivo, ya revisado. Ningún caso reescribe uno de estos ni le cambia los
-// permisos después de armarlo (lo haría para todos los que lo comparten): por eso nace de sólo lectura, y T99, al final
-// de la suite, comprueba que todos siguen como se escribieron. El binario de node NO va por acá (ver binDeNode).
-const EJECUTABLES = new Map();
-let COMPARTIDOS = null;
-function ejecutable(destino, contenido) {
-  if (!COMPARTIDOS) { COMPARTIDOS = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-ejecutables-')); TMPS.push(COMPARTIDOS); }
-  let fuente = EJECUTABLES.get(contenido);
-  if (!fuente) {
-    fuente = path.join(COMPARTIDOS, `e${EJECUTABLES.size}`);
-    fs.writeFileSync(fuente, contenido);
-    // de sólo lectura: un caso que lo reescriba falla en el acto (lo cambiaría para todos); T99 mira el final
-    fs.chmodSync(fuente, 0o555);
-    EJECUTABLES.set(contenido, fuente);
-  }
-  fs.rmSync(destino, { force: true });
-  fs.linkSync(fuente, destino);
-  return destino;
-}
-function banco(opts = {}) {
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-'));
-  TMPS.push(raiz);
-  const casa = path.join(raiz, 'casa');
-  const repo = path.join(raiz, 'repo');
-  const remoto = path.join(raiz, 'remoto.git');
-  fs.mkdirSync(path.join(casa, '.claude', '.tycon-pipeline'), { recursive: true });
-  const reporteSuites = path.join(repo, 'scripts', 'controls-bench', 'ultimo-suites.json');
-  const reporteBanco = path.join(repo, 'scripts', 'controls-bench', 'ultimo-banco.json');
-  const git = (...a) => execFileSync('git', a, { cwd: repo, stdio: 'pipe' });
-  copiarPlantilla(opts.remoto !== false, repo, remoto);
-
-  const cfg = Object.assign({
-    designated_machine: 'Devas-Mac-mini',
-    days_between_runs: 3,
-    scheduled_days: ['tuesday', 'friday'],
-    hour: '02:00',
-  }, opts.config || {});
-  const rutaCfg = path.join(repo, 'exam-config.json');
-  fs.writeFileSync(rutaCfg, JSON.stringify(cfg, null, 2));
-
-  // Runner FALSO. `modo` decide cómo se porta; siempre deja rastro de sus argumentos para que un
-  // caso pueda afirmar QUÉ se le pidió (que corrió completo y con las dos herramientas).
-  const rutaRunner = path.join(raiz, 'runner-falso.js');
-  const bitacora = path.join(raiz, 'argv-del-runner.json');
-  fs.writeFileSync(rutaRunner, [
-    'const fs=require("fs");',
-    `fs.writeFileSync(${JSON.stringify(bitacora)}, JSON.stringify(process.argv.slice(2)));`,
-    'const i=process.argv.indexOf("--json");',
-    `const modo=${JSON.stringify(opts.modoRunner || 'green')};`,
-    'if(modo==="dies"){process.exit(1);}',
-    'if(modo==="lies"){process.exit(0);}',   // sale 0 pero NO escribe el reporte
-    'if(modo==="stderr"){process.stderr.write(process.env.RUNNER_ERR||"");process.exit(1);}',   // se cae con su error
-    // el mismo error en dos escrituras, cortado en el byte RUNNER_CUT (en medio de un carácter de varios bytes)
-    'if(modo==="stderr-split"){const b=Buffer.from(process.env.RUNNER_ERR||"");const k=Number(process.env.RUNNER_CUT);fs.writeSync(2,b.subarray(0,k));const t=Date.now();while(Date.now()-t<200);fs.writeSync(2,b.subarray(k));process.exit(1);}',
-    // El criterio de "qué no se pudo medir" NO se copia acá: se usa el módulo real.
-    `const {rubrosNoMedidos}=require(${JSON.stringify(path.join(TCG, 'scripts', 'controls-bench', 'unmeasured-categories.js'))});`,
-    'const noMedido=(tool,runs)=>{const nm=rubrosNoMedidos({tool,runs});const o={};if(nm.inestables)o.inestables=nm.inestables;if(nm.paridad)o.paridad=nm.paridad;return Object.keys(o).length?{no_medido:o}:{};};',
-    'if(modo==="empty"){if(i>=0)fs.writeFileSync(process.argv[i+1],JSON.stringify({ts:new Date().toISOString(),tool:"claude",runs:1,failed:0,criterio:0,inestables:null,erroresDeCorrida:0,fugas:0,artefactos:0,parityBreaks:null,paridadReal:null,baselineRegressions:0,results:{},...noMedido("claude",1)}));process.exit(0);}',
-    // un rojo de criterio en la primera ejecución; al repetirlo (`--only`), `flaky` acierta y `steady` vuelve a fallar
-    'if(modo==="flaky"||modo==="steady"){',
-    `  fs.appendFileSync(${JSON.stringify(bitacora)}+".llamadas", JSON.stringify(process.argv.slice(2))+"\\n");`,
-    '  const pasa=modo==="flaky"&&process.argv.includes("--only");',
-    '  const v=pasa?{pass:true,clase:"ok"}:{pass:false,clase:"criterio",failures:["no marcó la regla"]};',
-    '  const res={"adv::caso-1":{type:"must-flag",tools:{claude:v}}};',
-    '  if(!process.argv.includes("--only")) res["adv::caso-2"]={type:"must-pass",tools:{claude:{pass:true,clase:"ok"}}};',
-    '  const c={ts:new Date().toISOString(),tool:"claude",runs:1,failed:pasa?0:1,criterio:pasa?0:1,inestables:null,erroresDeCorrida:0,fugas:0,artefactos:0,varianzaDeclarada:0,parityBreaks:null,paridadReal:null,paridadPorInestabilidad:null,baselineRegressions:0,skippedMcp:0,alcance:"vida",results:res,...noMedido("claude",1)};',
-    '  if(i>=0)fs.writeFileSync(process.argv[i+1],JSON.stringify(c));process.exit(pasa?0:1);',
-    '}',
-    'const casos={"a|claude":{},"b|claude":{},"c|claude":{}};',
-    // 🔴 `--tool both` = DOS ranuras por caso (una por herramienta). Con 3 casos hay 6 ranuras:
-    // 3 errores = UNA herramienta entera caída (la otra midió) · 6 = las dos.
-    'const N=3, RANURAS=6;',
-    'const err = modo==="all-error" ? RANURAS : modo==="one-tool-down" ? N : 0;',
-    'const skip = modo==="all-skipped" ? RANURAS : modo==="mcp-partly-missing" ? N : 0;',
-    'if(modo==="slow"){const t=Date.now();while(Date.now()-t<2500);}',
-    `if(modo==="slow"){fs.appendFileSync(${JSON.stringify(bitacora)}+".pids", process.pid+"\\n");}`,
-    'const TOOL = process.env.BENCH_TOOL || "claude";',
-    'const RUNS=(TOOL==="both"?3:1); const nm=rubrosNoMedidos({tool:TOOL,runs:RUNS}); const mi=nm.inestables===null, mp=nm.paridad===null;',
-    'const cuerpo={ts:new Date().toISOString(),tool:TOOL,runs:RUNS,failed:err,criterio:(err||skip?0:1),inestables:(mi?(err||skip?0:1):null),fugas:0,artefactos:0,',
-    '  erroresDeCorrida:err,varianzaDeclarada:0,parityBreaks:(mp?(err||skip?0:1):null),paridadReal:(mp?(err||skip?0:1):null),',
-    '  paridadPorInestabilidad:(mp?0:null),baselineRegressions:0,skippedMcp:skip,alcance:"completo",results:casos,...noMedido(TOOL,RUNS)};',
-    'if(i>=0)fs.writeFileSync(process.argv[i+1],JSON.stringify(cuerpo));',
-    'process.exit(modo==="red"?1:0);',
-  ].join('\n'));
-
-  // Sonda FALSA de sesión: `ok` responde, `expired` sale con error de autenticación.
-  const rutaSonda = path.join(raiz, 'sonda-falsa.sh');
-  ejecutable(rutaSonda, opts.sonda === 'expired'
-    ? '#!/bin/sh\necho "Invalid API key · Please run /login" >&2\nexit 1\n'
-    : '#!/bin/sh\necho ok\nexit 0\n');
-
-  return { raiz, casa, repo, remoto, rutaCfg, rutaRunner, rutaSonda, bitacora, git, reporteSuites, reporteBanco,
-    // el reporte se guarda en la carpeta de estado de la casa y viaja desde ahí: el clon no se toca
-    reporteQueViaja: RT.keptPath('exam', E.RUTA_REPORTE_QUE_VIAJA, casa),
-    intento: path.join(repo, 'scripts', 'controls-bench', '.bench', 'examen-intento.json'),
-    sello: path.join(casa, '.claude', '.tycon-pipeline', 'periodic-exam-last-run'),
-    lock: path.join(repo, 'scripts', 'controls-bench', '.bench', 'examen.lock') };
-}
 
 function correr(b, args = [], extraEnv = {}) {
   return spawnSync(process.execPath, [EXAMEN, ...args], {
@@ -231,7 +52,7 @@ function correr(b, args = [], extraEnv = {}) {
 
 /** Sonda falsa por herramienta: `ok` responde, `no-session` sale con 401 como codex sin credenciales. */
 function sondaPara(b, nombre, modo) {
-  const r = path.join(b.raiz, `sonda-${nombre}.sh`);
+  const r = path.join(b.raiz, `sonda-${nombre}`);
   ejecutable(r, modo === 'no-session'
     ? '#!/bin/sh\necho "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses" >&2\nexit 1\n'
     : '#!/bin/sh\necho ok\nexit 0\n');
@@ -255,9 +76,7 @@ function avisar(b, extraEnv = {}) {
   });
 }
 
-const escribir = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o, null, 2)); };
-
-test.after(() => { for (const d of TMPS) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* */ } } });
+test.after(limpiar);
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 // T23 — un solo umbral, y NO es el que el aviso ya usa para otra cosa
@@ -487,8 +306,9 @@ test('T42 al terminar, cada ejecución borra SU candado y no el de otro', () => 
 test('T43 "no tengo permiso para mirarlo" NO es "está muerto"', () => {
   // Un proceso de otro usuario devuelve permiso denegado al preguntar si vive. Leerlo como muerto
   // roba un candado cuyo dueño sigue corriendo. El pid 1 (launchd/init) es de root: sirve de sonda.
+  // En Windows no hay pid 1: el del sistema es el 4, y tampoco se deja mirar.
   const b = banco();
-  escribir(b.lock, { pid: 1, ts: new Date().toISOString(), maquina: 'root' });
+  escribir(b.lock, { pid: EN_WINDOWS ? 4 : 1, ts: new Date().toISOString(), maquina: 'root' });
   assert.strictEqual(E.estadoDelCandado(b.lock, Date.now()).libre, false,
     'ante "no puedo verlo", el candado se respeta');
 
@@ -848,7 +668,7 @@ test('T40 si el resultado no llegó a viajar, la propia máquina se entera', () 
   const b = banco();
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  ejecutable(hook, '#!/bin/sh\nexit 1\n');
+  ejecutable(hook, '#!/bin/sh\nexit 1\n', { lanzable: false });
 
   const r = correr(b);
   assert.strictEqual(r.status, 5, r.stdout + r.stderr);
@@ -975,7 +795,7 @@ test('T10 push_fallido_conserva_el_resultado: el reporte sobrevive en disco y el
   // El remoto rechaza todo: un hook de pre-receive que siempre falla.
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  ejecutable(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n');
+  ejecutable(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n', { lanzable: false });
 
   const r = correr(b);
   assert.notStrictEqual(r.status, 0, 'el resultado no llegó a nadie: eso necesita un humano');
@@ -1295,86 +1115,12 @@ test('T32 el_aviso_respeta_su_opt_out', () => {
 // invoca la pieza extraída en vez de tener su propia copia
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-function instalarEn(b, maquina, extra = []) {
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  // 🔴 Con las herramientas SIMULADAS al lado de un node falso. --install-task se NIEGA si no alcanza a `claude` y `codex`;
-  // con el node REAL, el test pasaría en una máquina con las dos instaladas y fallaría —ENOENT del plist
-  // en T25b/T33/T34— en cualquiera sin `codex`. Lo que se prueba acá es
-  // el instalador, no la máquina: las herramientas las provee el fixture, como en T48.
-  const nodeFalso = fs.existsSync(path.join(b.raiz, 'bin-falso', 'node'))
-    ? path.join(b.raiz, 'bin-falso', 'node')
-    : binDeNode(b);
-  // La HOME del banco se declara la del usuario: sin eso --install-task no toca launchd desde una
-  // HOME que no es la real, y estos casos existen justo para probar la instalación.
-  const r = correrComoLaunchd(b, nodeFalso, ['--install-task', ...extra], {
-    TYCON_EXAM_MACHINE: maquina,
-    TYCON_EXAM_LAUNCHAGENTS: agentes,
-    TYCON_EXAM_REAL_HOME: b.casa,
-    LAUNCHCTL_BIN: launchctlFalso,
-    LAUNCHCTL_LOG: path.join(b.raiz, 'launchctl.log'),
-  });
-  return { r, plist: path.join(agentes, 'ar.com.tycon.examen-periodico.plist'), agentes };
-}
-
 test('T25b el disparador se instala SÓLO en la máquina designada', () => {
+  // que en la designada sí se instala lo mide T25b de periodic-exam-mac.test.js
   const b = banco();
   const otra = instalarEn(b, 'equipo-deva');
   assert.strictEqual(otra.r.status, 0);
   assert.ok(!fs.existsSync(otra.plist), '🔴 en una notebook del equipo no queda tarea programada');
-
-  const mini = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(mini.r.status, 0);
-  assert.ok(fs.existsSync(mini.plist), 'en el mini sí');
-  const xml = fs.readFileSync(mini.plist, 'utf8');
-  assert.match(xml, /<key>Weekday<\/key><integer>2<\/integer>/, 'martes');
-  assert.match(xml, /<key>Weekday<\/key><integer>5<\/integer>/, 'viernes');
-  assert.match(xml, /periodic-exam\.js/);
-});
-
-test('T33 el_disparador_se_retira_de_la_maquina_que_dejo_de_serlo', () => {
-  const b = banco();
-  const mini = instalarEn(b, 'Devas-Mac-mini');
-  assert.ok(fs.existsSync(mini.plist));
-  // Mañana se designa otra máquina: ésta tiene que dejar de correr sola.
-  const ex = instalarEn(b, 'equipo-deva');
-  assert.ok(!fs.existsSync(ex.plist), 'un disparador huérfano seguiría gastando la cuota del dev');
-  assert.match(fs.readFileSync(path.join(b.raiz, 'launchctl.log'), 'utf8'), /bootout/);
-});
-
-test('T34 instalar_el_disparador_es_idempotente', () => {
-  const b = banco();
-  const a = instalarEn(b, 'Devas-Mac-mini');
-  const antes = fs.statSync(a.plist).mtimeMs;
-  const dos = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(fs.statSync(dos.plist).mtimeMs, antes, 'no toca el archivo si el contenido es el mismo');
-  assert.ok(!/programado/.test(dos.r.stdout), 'y no anuncia un cambio que no hubo');
-});
-
-test('T34b el_log_de_launchd_pasa_al_nombre_nuevo_al_reescribir_el_plist (story 8.9, D2)', { skip: SIN_MAPA }, () => {
-  const b = banco();
-  const st = path.join(b.casa, '.claude', '.tycon-pipeline');
-  const viejo = path.join(st, viejoD2('periodic-exam.log'));
-  const nuevo = path.join(st, 'periodic-exam.log');
-  fs.writeFileSync(viejo, 'ejecución del martes: el motivo de la última falla\n');
-  const mini = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(mini.r.status, 0, `${mini.r.stdout}\n${mini.r.stderr}`);
-  const xml = fs.readFileSync(mini.plist, 'utf8');
-  assert.ok(xml.includes(`<key>StandardOutPath</key><string>${nuevo}</string>`), 'la salida va al log con nombre nuevo');
-  assert.ok(xml.includes(`<key>StandardErrorPath</key><string>${nuevo}</string>`), 'y los errores también');
-  assert.ok(!xml.includes(path.basename(viejo)), 'el plist ya no nombra el log viejo');
-  // 🔴 launchd abre el log por su cuenta: si la copia no pasa antes de cargar la tarea, el log nuevo nace vacío y
-  //    la historia de las corridas anteriores queda en un archivo que nadie mira.
-  assert.strictEqual(fs.readFileSync(nuevo, 'utf8'), 'ejecución del martes: el motivo de la última falla\n',
-    'la historia del log viejo pasa al nuevo');
-  assert.ok(fs.existsSync(viejo), 'el viejo queda intacto hasta el retiro');
-
-  // Sin plist que reescribir no hay nada que preparar: la reinstalación idéntica no toca el log.
-  fs.rmSync(nuevo);
-  const dos = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(dos.r.status, 0);
-  assert.ok(!fs.existsSync(nuevo), 'idempotente: sin cambio en el plist no se copia nada');
 });
 
 test('T15/T19/T20 el instalador usa la pieza extraída, y no se lleva puestas las otras ejecuciones', () => {
@@ -1495,68 +1241,6 @@ test('motivo del pull: un texto largo se recorta Y SE NOTA que fue recortado', (
 // falsa, que es justo la premisa del arreglo: las herramientas están al lado de node.
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 
-/** El PATH exacto con el que launchd lanza sus trabajos programados. */
-const PATH_DE_LAUNCHD = '/usr/bin:/bin:/usr/sbin:/sbin';
-
-/**
- * Una copia del node `origen` en `destino` (un clon en APFS). Un node que carga su librería aparte (el de Homebrew:
- * `@rpath/libnode.*.dylib`, buscada en `../lib` junto al binario) no arranca copiado solo: la copia lleva también esa
- * librería, en el mismo lugar relativo.
- */
-function copiarNode(origen, destino) {
-  fs.copyFileSync(origen, destino, fs.constants.COPYFILE_FICLONE);
-  fs.chmodSync(destino, 0o755);
-  const libReal = path.join(path.dirname(fs.realpathSync(origen)), '..', 'lib');
-  let libs = [];
-  try { libs = fs.readdirSync(libReal).filter((n) => /^libnode\..*dylib$/.test(n)); } catch (_) { /* sin librería aparte */ }
-  if (!libs.length) return;
-  const libCopia = path.join(path.dirname(destino), '..', 'lib');
-  fs.mkdirSync(libCopia, { recursive: true });
-  for (const n of libs) if (!fs.existsSync(path.join(libCopia, n))) fs.copyFileSync(path.join(libReal, n), path.join(libCopia, n), fs.constants.COPYFILE_FICLONE);
-}
-
-/** Un bin/ con node y —según el caso— `claude` y `codex` al lado, como el bin de nvm. */
-function binDeNode(b, { conHerramientas = true, real: rutaReal = process.execPath } = {}) {
-  const bin = path.join(b.raiz, 'bin-falso');
-  fs.mkdirSync(bin, { recursive: true });
-  const nodeFalso = path.join(bin, 'node');
-  // 🔴 UNA COPIA, NUNCA UN ENLACE AL NODE REAL. Con un enlace duro, al llamar esto dos veces sobre el mismo
-  // banco el `copyFileSync` de respaldo copiaría el binario real sobre sí mismo: los bytes quedan iguales, pero macOS
-  // da por inválida su firma y mata con 137 a todo proceso que lance ese node, en toda la máquina, hasta que se
-  // reemplaza el archivo. Es una copia con inodo propio (en APFS, un clon: instantáneo), se reusa si ya está, y
-  // antes de escribir se comprueba que el destino no sea el node que corre: si lo es, la prueba falla en seco.
-  const real = fs.statSync(rutaReal);
-  const esElReal = (p) => { try { const st = fs.statSync(p); return st.ino === real.ino && st.dev === real.dev; } catch (_) { return false; } };
-  if (esElReal(nodeFalso)) throw new Error(`binDeNode: ${nodeFalso} es el node real (${rutaReal}); no se escribe sobre él`);
-  if (!fs.existsSync(nodeFalso)) copiarNode(rutaReal, nodeFalso);
-  if (conHerramientas) {
-    // La forma REAL de cada una: `claude` es un binario nativo — acá un sh
-    // alcanza —; `codex` es un script `#!/usr/bin/env node`, y ésa es la trampa que el caso tiene
-    // que ejercer: bajo el PATH mínimo `env` no encuentra `node` y sale 127 AUNQUE el spawn haya
-    // sido por ruta absoluta. Sin la reparación del PATH, este fixture pone rojo a T46.
-    ejecutable(path.join(bin, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
-    ejecutable(path.join(bin, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
-  }
-  return nodeFalso;
-}
-
-/** Corre el examen COMO LO CORRE LAUNCHD: PATH mínimo y sin la sonda inyectada. */
-function correrComoLaunchd(b, nodeFalso, args = [], extraEnv = {}) {
-  return spawnSync(nodeFalso, [EXAMEN, ...args], {
-    encoding: 'utf8',
-    env: Object.assign({
-      PATH: PATH_DE_LAUNCHD,          // ← el entorno de launchd
-      HOME: b.casa,
-      TYCON_EXAM_CONFIG: b.rutaCfg,
-      TYCON_EXAM_RUNNER: b.rutaRunner,
-      TYCON_EXAM_REPO: b.repo,
-      TYCON_EXAM_MACHINE: 'Devas-Mac-mini',
-      // 🔴 SIN TYCON_EXAM_PROBE*: el caso existe para ejercer la resolución REAL. Inyectar la
-      // sonda saltearía justo la línea que falló.
-    }, extraEnv),
-  });
-}
-
 test('T46 bajo el PATH de launchd la sonda ENCUENTRA las dos herramientas (el rojo del 2026-09-04)', () => {
   const b = banco();
   const nodeFalso = binDeNode(b);
@@ -1584,43 +1268,31 @@ test('T46b sin las herramientas al lado de node, el PATH mínimo SÍ falla — y
   const i = JSON.parse(fs.readFileSync(b.intento, 'utf8'));
   assert.strictEqual(i.estado, 'incompleto');
   // sin SHELL no hay a quién preguntarle el PATH del usuario: el motivo dice que no está en ninguno de los dos lados
-  assert.match(i.motivo, /no está o no se pudo lanzar|no está en la carpeta anotada, y no hay SHELL/);
+  // (en Windows no se le pregunta a ningún shell: la tarea corre con el PATH del usuario)
+  assert.match(i.motivo, EN_WINDOWS ? /no está en la carpeta anotada ni en el PATH del usuario/ : /no está o no se pudo lanzar|no está en la carpeta anotada, y no hay SHELL/);
   assert.ok(!fs.existsSync(b.sello), 'una ejecución que no midió no se come el turno');
 });
 
-test('T47 --install-task se NIEGA (y sale ≠ 0) si no alcanza a las herramientas', () => {
+// 🔴 Falla con: que el examen intente instalar la tarea de launchd en Windows (se corta con un error de process.getuid, y
+// antes deja escrito un plist que nadie lee).
+test('T47b InstallTask_OnWindows_SaysMacOnly_WritesNothing: en Windows contesta en un renglón que la tarea es de la Mac, sale ≠ 0 y no escribe', () => {
   const b = banco();
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
+  const nodeFalso = binDeNode(b);   // con las herramientas a mano: lo único que la frena es la plataforma
   const agentes = path.join(b.raiz, 'LaunchAgents');
-  const r = correrComoLaunchd(b, nodeFalso, ['--install-task'], {
-    TYCON_EXAM_LAUNCHAGENTS: agentes,
-    TYCON_EXAM_REAL_HOME: b.casa,
-    LAUNCHCTL_BIN: '/usr/bin/true',
-  });
-
-  assert.notStrictEqual(r.status, 0, 'negarse a instalar tiene que salir ≠ 0');
-  assert.ok(!fs.existsSync(path.join(agentes, 'ar.com.tycon.examen-periodico.plist')),
-    'no puede quedar escrito un disparador que no puede trabajar');
-  assert.match(`${r.stderr}${r.stdout}`, /NO instalo el disparador/);
-  assert.match(`${r.stderr}${r.stdout}`, /claude/);
-});
-
-test('T48 …y SÍ instala cuando las alcanza: el freno no es "no instalar nunca"', () => {
-  const b = banco();
-  const nodeFalso = binDeNode(b);
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  const r = correrComoLaunchd(b, nodeFalso, ['--install-task'], {
-    TYCON_EXAM_LAUNCHAGENTS: agentes,
-    TYCON_EXAM_REAL_HOME: b.casa,
-    LAUNCHCTL_BIN: '/usr/bin/true',
-  });
-
-  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  const plist = fs.readFileSync(path.join(agentes, 'ar.com.tycon.examen-periodico.plist'), 'utf8');
-  assert.match(plist, /StartCalendarInterval/);
-  // 🔴 El plist NO puede depender de una variable de entorno: la ruta se deduce en cada corrida.
-  assert.ok(!/EnvironmentVariables/.test(plist),
-    'el disparador no lleva PATH: se reescribiría en cada arranque de sesión y volvería a depender del entorno');
+  const env = { TYCON_EXAM_LAUNCHAGENTS: agentes, TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: path.join(b.raiz, 'no-se-llama') };
+  for (const soloChequear of [false, true]) {
+    // en Windows, el comando de verdad; en los demás, la misma función con la plataforma de Windows
+    const r = EN_WINDOWS
+      ? correrComoLaunchd(b, nodeFalso, ['--install-task', ...(soloChequear ? ['--check'] : [])], env)
+      : spawnSync(nodeFalso, ['-e', `process.exitCode = require(${JSON.stringify(EXAMEN)}).instalarTarea({ soloChequear: ${soloChequear}, platform: 'win32' }).rechazado ? 2 : 0`],
+        { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_REPO: b.repo, TYCON_EXAM_MACHINE: 'Devas-Mac-mini', ...env } });
+    assert.strictEqual(r.status, 2, `${r.stdout}\n${r.stderr}`);
+    const lineas = `${r.stdout}${r.stderr}`.split('\n').filter((l) => l.trim());
+    assert.strictEqual(lineas.length, 1, `lo dice en UN renglón:\n${lineas.join('\n')}`);
+    assert.match(lineas[0], /NO instalo el disparador.*sólo de la Mac/);
+    assert.ok(!fs.existsSync(agentes), 'no escribe el disparador ni crea su carpeta');
+    assert.ok(!fs.existsSync(path.join(b.casa, '.claude', '.tycon-pipeline', 'exam-tools.json')), 'ni anota las herramientas');
+  }
 });
 
 test('T49 la resolución cae al nombre pelado cuando la herramienta no está al lado de node', () => {
@@ -1636,7 +1308,7 @@ test('T49 la resolución cae al nombre pelado cuando la herramienta no está al 
     'sin la hermana al lado, se devuelve el nombre y lo resuelve el PATH como siempre');
 
   ejecutable(path.join(dir, 'claude'), '#!/bin/sh\nexit 0\n');
-  assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), path.join(dir, 'claude'));
+  assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), path.join(dir, `claude${EXE}`));
 
   // Un DIRECTORIO llamado `codex` no es una herramienta.
   fs.mkdirSync(path.join(dir, 'codex'));
@@ -1653,7 +1325,7 @@ test('T49 la resolución cae al nombre pelado cuando la herramienta no está al 
 // temporal en la máquina designada re-apuntaría la tarea REAL del examen a la copia temporal.
 // Con una HOME que no es la del usuario, --install-task no toca launchd —ni instala, ni
 // retira, ni chequea—: lo dice en una línea y sale 0. Las pruebas que sí quieren instalar declaran su HOME
-// como la real con TYCON_EXAM_REAL_HOME (el control de abajo).
+// como la real con TYCON_EXAM_REAL_HOME (el control, en periodic-exam-mac.test.js).
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que no es la del usuario, launchd no se toca', () => {
@@ -1668,7 +1340,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
 
   // La máquina DESIGNADA: sin la guarda, esta corrida escribiría el plist y haría bootstrap.
   const env = {
-    PATH: PATH_DE_LAUNCHD, HOME: b.casa,
+    PATH: PATH_DE_LAUNCHD, HOME: b.casa, USERPROFILE: b.casa,
     TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_RUNNER: b.rutaRunner, TYCON_EXAM_REPO: b.repo,
     TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes,
     LAUNCHCTL_BIN: launchctlFalso, LAUNCHCTL_LOG: bitacora,
@@ -1695,42 +1367,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
   assert.strictEqual(r2.status, 0, `${r2.stdout}\n${r2.stderr}`);
   assert.ok(!fs.existsSync(bitacora), 'ni un bootout: el dominio de launchd es el del usuario real');
   assert.ok(fs.existsSync(plist), 'y no borra nada');
-  fs.rmSync(plist);
-
-  // Control: con esa misma HOME declarada como la del usuario, la misma corrida SÍ llega a launchctl — la que calla es la guarda.
-  const r3 = correrCon(['--install-task'], { TYCON_EXAM_REAL_HOME: b.casa });
-  assert.strictEqual(r3.status, 0, `${r3.stdout}\n${r3.stderr}`);
-  assert.ok(fs.existsSync(plist), 'con la HOME real, instala');
-  assert.match(fs.readFileSync(bitacora, 'utf8'), /bootstrap/, 'y registra la tarea');
-});
-
-// ── T32 ─────────────────────────────────────────────────────────────────────
-test('T32 (8.4) ExamenPeriodico_HomeConOtraCaja_EsLaMisma — la misma carpeta escrita con otra caja es la misma HOME', (t) => {
-  const b = banco();
-  const otraCaja = path.join(path.dirname(b.casa), path.basename(b.casa).toUpperCase());
-  if (!fs.existsSync(otraCaja)) {
-    t.skip('ℹ NO MEDIDO: este disco distingue mayúsculas — la misma HOME no se puede escribir con otra caja');
-    return;
-  }
-  const nodeFalso = binDeNode(b);
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  const plist = path.join(agentes, 'ar.com.tycon.examen-periodico.plist');
-  const bitacora = path.join(b.raiz, 'launchctl.log');
-  const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  const r = spawnSync(nodeFalso, [EXAMEN, '--install-task'], {
-    encoding: 'utf8',
-    env: {
-      PATH: PATH_DE_LAUNCHD, HOME: otraCaja, TYCON_EXAM_REAL_HOME: b.casa,
-      TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_RUNNER: b.rutaRunner, TYCON_EXAM_REPO: b.repo,
-      TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes,
-      LAUNCHCTL_BIN: launchctlFalso, LAUNCHCTL_LOG: bitacora,
-    },
-  });
-  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  assert.doesNotMatch(`${r.stdout}${r.stderr}`, /no es la del usuario/, 'la HOME escrita con otra caja no es «ajena»');
-  assert.ok(fs.existsSync(plist), 'instala el disparador');
-  assert.match(fs.readFileSync(bitacora, 'utf8'), /bootstrap/, 'y registra la tarea');
+  // El control (con esa misma HOME declarada como la del usuario, SÍ llega a launchctl) está en periodic-exam-mac.test.js.
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1758,50 +1395,12 @@ test('T72 exam_days_in_english: los siete días se escriben en inglés; sin día
   }
 });
 
-// La negativa sale por la salida normal, no sólo por la de error: el instalador llama
-// al guion con esa salida tapada, y en la máquina designada nadie se enteraría. Además un valor que no es lista no escribe el
-// disparador con los días de siempre antes de caerse. 🔴 Falla si la salida normal viene vacía, o si con "monday" queda plist.
+// 🔴 Falla si --dry-run no marca el día que no existe.
 test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el instalador no tapa), también con un valor que no es lista; --dry-run marca el día raro', () => {
-  for (const scheduled_days of [['tuesday', 'friyay'], 'monday']) {
-    for (const extra of [[], ['--check']]) {
-      const b = banco({ config: { scheduled_days } });
-      const { r, plist } = instalarEn(b, 'Devas-Mac-mini', extra);
-      const caso = `${JSON.stringify(scheduled_days)} ${extra.join(' ')}`;
-      assert.strictEqual(r.status, 2, `${caso}: se niega (${r.stderr})`);
-      assert.ok(!fs.existsSync(plist), `${caso}: no escribe el disparador`);
-      assert.match(r.stdout || '', /NO instalo el disparador del examen/, `${caso}: lo dice por la salida normal — «${r.stdout}»`);
-    }
-  }
+  // la negativa de --install-task la mide T72 de periodic-exam-mac.test.js; acá, lo que dice --dry-run
   const b = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });
   const dry = spawnSync(process.execPath, [EXAMEN, '--dry-run'], { encoding: 'utf8', env: { ...process.env, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg } });
   assert.match(dry.stdout || '', /friyay.*no es un día|no es un día.*friyay/, `--dry-run marca el día que no existe — «${dry.stdout}»`);
-});
-
-test('T72 exam_unknown_day_refused: con un día que no existe --install-task se niega (sale 2), lo nombra y no deja disparador; con --install-task --check, lo mismo', () => {
-  const b = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });
-  const { r, plist } = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(r.status, 2, 'un disparador que correría menos días de los que dice la configuración no se instala');
-  assert.ok(!fs.existsSync(plist), 'no quedó disparador');
-  const salida = `${r.stdout || ''}${r.stderr || ''}`;
-  assert.match(salida, /friyay/, 'dice cuál es el día que no conoce');
-  assert.match(salida, /monday.*sunday|sunday.*saturday/, 'y cuáles valen');
-  // `--check` sólo vale junto a `--install-task` (solo, el guion decide si le toca y corre): con el día desconocido
-  // tampoco lo pasa por alto. Corrido de verdad, en otra HOME de laboratorio: lo nombra, sale 2 y no escribe nada.
-  const b2 = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });
-  const chk = instalarEn(b2, 'Devas-Mac-mini', ['--check']);
-  assert.strictEqual(chk.r.status, 2, `--install-task --check con un día que no existe sale 2 (${chk.r.stderr})`);
-  assert.match(`${chk.r.stdout || ''}${chk.r.stderr || ''}`, /friyay/, 'y nombra el día');
-  assert.ok(!fs.existsSync(chk.plist), '--check no escribe el disparador');
-  const logCheck = path.join(b2.raiz, 'launchctl.log');
-  assert.ok(!fs.existsSync(logCheck) || !fs.readFileSync(logCheck, 'utf8').trim(), '--check no llama a launchctl');
-  // controles: con días que existen se instala; y `--install-task --check` sobre lo instalado sale 0 sin decir nada
-  const b3 = banco();
-  const ok = instalarEn(b3, 'Devas-Mac-mini');
-  assert.strictEqual(ok.r.status, 0, `control: con días que existen se instala (${ok.r.stderr})`);
-  assert.ok(fs.existsSync(ok.plist), 'control: quedó el disparador');
-  const alDia = instalarEn(b3, 'Devas-Mac-mini', ['--check']);
-  assert.strictEqual(alDia.r.status, 0, `control: --install-task --check con el disparador al día sale 0 (${alDia.r.stderr})`);
-  assert.doesNotMatch(`${alDia.r.stdout || ''}`, /falta \(o cambió\)/, 'y no dice que falte');
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1815,47 +1414,6 @@ test('T72 exam_unknown_day_refused: con un día que no existe --install-task se 
 // 🔴 T73, T74 y T75 fallan si se lee el árbol instalado en vez del clon de mantenimiento.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Un árbol instalado de juguete: el código del examen y del aviso, con la configuración pública (nadie designado). */
-function arbolInstalado(raiz) {
-  const arbol = path.join(raiz, 'arbol-instalado');
-  for (const d of [['scripts', 'lib'], ['scripts', 'setup', 'harness']]) {
-    fs.cpSync(path.join(TCG, ...d), path.join(arbol, ...d), { recursive: true });
-  }
-  const origen = path.join(TCG, 'scripts', 'controls-bench');
-  const cb = path.join(arbol, 'scripts', 'controls-bench');
-  fs.mkdirSync(cb, { recursive: true });
-  for (const f of fs.readdirSync(origen)) if (f.endsWith('.js')) fs.copyFileSync(path.join(origen, f), path.join(cb, f));
-  fs.writeFileSync(path.join(cb, 'exam-config.json'), JSON.stringify({ designated_machine: '', days_between_runs: 2, scheduled_days: ['tuesday', 'friday'], hour: '02:00' }));
-  fs.mkdirSync(path.join(arbol, 'scripts', 'hooks'), { recursive: true });
-  fs.copyFileSync(NOTICE, path.join(arbol, 'scripts', 'hooks', 'bench-notice.js'));
-  return arbol;
-}
-
-/**
- * Una máquina con versión bajada que declara su clon de mantenimiento. El clon es el repo del banco (con su remoto), y
- * trae la configuración que designa la máquina. `release: false` = la máquina no usa la versión bajada.
- */
-function maquinaConClonDeMantenimiento({ release = true } = {}) {
-  const b = banco();
-  const cfgDelClon = path.join(b.repo, 'scripts', 'controls-bench', 'exam-config.json');
-  fs.writeFileSync(cfgDelClon, JSON.stringify({ designated_machine: 'Devas-Mac-mini', days_between_runs: 2, scheduled_days: ['tuesday', 'friday'], hour: '02:00' }));
-  b.git('add', '-f', '--', 'scripts/controls-bench/exam-config.json');
-  b.git('commit', '-q', '-m', 'la máquina designada');
-  b.git('push', '-q', 'origin', 'main');
-  const tycon = path.join(b.casa, '.tycon');
-  if (release) escribir(path.join(tycon, 'state', 'harness-state.json'), { schema: 1, sources: [{ kind: 'release', version: '0.0.0' }] });
-  escribir(path.join(tycon, 'config.json'), { paths: { maintainers: b.repo } });
-  b.arbol = arbolInstalado(b.raiz);
-  return b;
-}
-
-/** El ambiente de la máquina, sin ninguna variable que apunte el examen a un lugar: se alcanza sólo por la configuración. */
-function ambienteDeLaMaquina(b, extra = {}) {
-  const env = Object.assign({}, process.env, { HOME: b.casa, USERPROFILE: b.casa, TYCON_HOME: path.join(b.casa, '.tycon'), TYCON_NIGHTLY: '1' }, extra);
-  for (const k of Object.keys(env)) if (/^TYCON_EXAM_(CONFIG|REPO|REPORT)$/.test(k) || env[k] === undefined) delete env[k];
-  return env;
-}
-
 test('T73 exam_reads_maintainers_clone: en la versión bajada, --dry-run lee la máquina designada y el reporte del clon de mantenimiento', () => {
   const b = maquinaConClonDeMantenimiento();
   const r = spawnSync(process.execPath, [path.join(b.arbol, 'scripts', 'controls-bench', 'periodic-exam.js'), '--dry-run'],
@@ -1865,38 +1423,6 @@ test('T73 exam_reads_maintainers_clone: en la versión bajada, --dry-run lee la 
   assert.match(r.stdout, /HOY LE TOCA/, 'y le toca correr');
   assert.ok(r.stdout.includes(`publica desde:     ${b.repo}`), `el reporte viaja desde el clon (story 8.312) — «${r.stdout}»`);
   assert.match(r.stdout, /del clon de mantenimiento/, 'y lo dice');
-});
-
-test('T74 exam_task_installed_from_maintainers_clone: en la versión bajada, --install-task programa el examen desde el árbol instalado', () => {
-  const b = maquinaConClonDeMantenimiento();
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  const nodeFalso = binDeNode(b);
-  const r = spawnSync(nodeFalso, [path.join(b.arbol, 'scripts', 'controls-bench', 'periodic-exam.js'), '--install-task'], {
-    encoding: 'utf8',
-    env: ambienteDeLaMaquina(b, {
-      PATH: PATH_DE_LAUNCHD, TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes,
-      TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: launchctlFalso, LAUNCHCTL_LOG: path.join(b.raiz, 'launchctl.log'),
-    }),
-  });
-  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
-  const plist = path.join(agentes, 'ar.com.tycon.examen-periodico.plist');
-  assert.ok(fs.existsSync(plist), `quedó el disparador — «${r.stdout}»`);
-  assert.ok(fs.readFileSync(plist, 'utf8').includes(path.join(b.arbol, 'scripts', 'controls-bench', 'periodic-exam.js')),
-    'y corre el código del árbol instalado');
-  // control: la misma máquina sin el clon de mantenimiento declarado no programa nada (la copia pública no designa)
-  fs.rmSync(path.join(b.casa, '.tycon', 'config.json'));
-  fs.rmSync(plist);
-  const sin = spawnSync(nodeFalso, [path.join(b.arbol, 'scripts', 'controls-bench', 'periodic-exam.js'), '--install-task'], {
-    encoding: 'utf8',
-    env: ambienteDeLaMaquina(b, {
-      PATH: PATH_DE_LAUNCHD, TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes,
-      TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: launchctlFalso, LAUNCHCTL_LOG: path.join(b.raiz, 'launchctl.log'),
-    }),
-  });
-  assert.strictEqual(sin.status, 0, sin.stderr);
-  assert.ok(!fs.existsSync(plist), 'control: sin clon declarado, la copia pública no programa el examen');
 });
 
 test('T75 notice_reads_exam_from_maintainers_clone: el aviso de arranque lee el resultado del clon y no denuncia un sello legítimo', () => {
@@ -1962,152 +1488,14 @@ test('T77 fake_node_never_touches_the_real_one: armar el node falso dos veces no
   const deMentira = path.join(otra.raiz, 'node-real-de-mentira');
   fs.writeFileSync(deMentira, 'no soy node\n');
   fs.mkdirSync(path.join(otra.raiz, 'bin-falso'), { recursive: true });
-  fs.linkSync(deMentira, path.join(otra.raiz, 'bin-falso', 'node'));
+  fs.linkSync(deMentira, path.join(otra.raiz, 'bin-falso', `node${EXE}`));
   assert.throws(() => binDeNode(otra, { real: deMentira }), /es el node real/, 'con el real en el destino, frena antes de escribir');
   assert.strictEqual(fs.readFileSync(deMentira, 'utf8'), 'no soy node\n', 'y no lo tocó');
-});
-
-// ── T24: el disparador del examen con el Node propio del arnés ──────────────────────────────────────────
-test('T24 Examen_NodeDelArnes_PlistConCurrentYHerramientas @story-8.39 @ac-9', () => {
-  const b = banco();
-  // las herramientas del dev, en OTRA carpeta del PATH de quien instala, con su node al lado (codex es
-  // `#!/usr/bin/env node`): copias, nunca un enlace al node real
-  const delDev = path.join(b.raiz, 'npm-global', 'bin');
-  fs.mkdirSync(delDev, { recursive: true });
-  copiarNode(process.execPath, path.join(delDev, 'node'));
-  ejecutable(path.join(delDev, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
-  ejecutable(path.join(delDev, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
-  // el Node del arnés: una COPIA del node real en versions/<v>/bin/node y el enlace current
-  const nodo = (v) => {
-    const d = path.join(b.casa, '.tycon', 'node', 'versions', v, 'bin');
-    fs.mkdirSync(d, { recursive: true });
-    if (!fs.existsSync(path.join(d, 'node'))) copiarNode(process.execPath, path.join(d, 'node'));
-    const cur = path.join(b.casa, '.tycon', 'node', 'current');
-    try { fs.unlinkSync(cur); } catch (_) { /* no había */ }
-    fs.symlinkSync(path.join('versions', v), cur, 'dir');
-    return path.join(cur, 'bin', 'node');
-  };
-  const current = nodo('v24.21.0');
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  const instalar = (bin, extra = []) => spawnSync(bin, [EXAMEN, '--install-task', ...extra], { encoding: 'utf8', env: {
-    PATH: `${delDev}:${PATH_DE_LAUNCHD}`, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_RUNNER: b.rutaRunner, TYCON_EXAM_REPO: b.repo,
-    TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes, TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: '/usr/bin/true',
-  } });
-  const plistFile = path.join(agentes, 'ar.com.tycon.examen-periodico.plist');
-  const r = instalar(current);
-  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  const plist = fs.readFileSync(plistFile, 'utf8');
-  assert.ok(plist.includes(`<string>${current}</string>`), `el plist nombra current, no la carpeta numerada — ${plist}`);
-  assert.ok(!plist.includes('versions/v24.21.0'), 'nunca la carpeta numerada');
-  const anotado = JSON.parse(fs.readFileSync(path.join(b.casa, '.claude', '.tycon-pipeline', 'exam-tools.json'), 'utf8'));
-  assert.strictEqual(anotado.claude, delDev, 'exam-tools.json anota la carpeta de claude');
-  assert.strictEqual(anotado.codex, delDev, 'y la de codex');
-  // bajo el PATH mínimo de launchd, con el Node del arnés: encuentra las dos por la carpeta anotada y codex corre con su node
-  const probe = spawnSync(current, ['-e', `
-    const R = require(${JSON.stringify(path.join(TCG, 'scripts', 'controls-bench', 'tools-path.js'))});
-    R.asegurarPathDeHerramientas();
-    const c = R.rutaDeHerramienta('codex'), cl = R.rutaDeHerramienta('claude');
-    const run = require('child_process').spawnSync(c, ['--version'], { encoding: 'utf8' });
-    process.stdout.write(JSON.stringify({ c, cl, status: run.status, out: (run.stdout || '').trim() }));`], { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa } });
-  const pj = JSON.parse(probe.stdout || '{}');
-  assert.strictEqual(pj.c, path.join(delDev, 'codex'), `codex por la carpeta anotada — ${probe.stdout}${probe.stderr}`);
-  assert.strictEqual(pj.cl, path.join(delDev, 'claude'));
-  assert.deepStrictEqual([pj.status, pj.out], [0, 'ok'], 'codex corre bajo el PATH de launchd (encuentra el node de su carpeta)');
-  // cambiar current de versión no cambia el plist
-  const antes = fs.readFileSync(plistFile, 'utf8');
-  nodo('v24.22.0');
-  const chk = instalar(current, ['--check']);
-  assert.strictEqual(chk.status, 0);
-  assert.doesNotMatch(chk.stdout, /falta \(o cambió\)/, 'cambiar de versión no pide reinstalar el disparador');
-  assert.strictEqual(fs.readFileSync(plistFile, 'utf8'), antes);
-  // sin current: process.execPath, como hoy
-  fs.unlinkSync(path.join(b.casa, '.tycon', 'node', 'current'));
-  const viejo = path.join(delDev, 'node');
-  const r2 = instalar(viejo);
-  assert.strictEqual(r2.status, 0, `${r2.stdout}\n${r2.stderr}`);
-  const p2 = fs.readFileSync(plistFile, 'utf8');
-  assert.ok([viejo, fs.realpathSync(viejo)].some((x) => p2.includes(`<string>${x}</string>`)), `sin el Node del arnés, el node que corre — ${p2}`);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 // La anotación de las herramientas: se renueva al instalar, se revalida al lanzar, y un PATH pobre no la pisa
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Una carpeta con `claude`, `codex` (`#!/usr/bin/env node`, con su node al lado) y, si se pide, `engram`. */
-function herramientasEn(dir, { engram = false } = {}) {
-  fs.mkdirSync(dir, { recursive: true });
-  if (!fs.existsSync(path.join(dir, 'node'))) copiarNode(process.execPath, path.join(dir, 'node'));
-  ejecutable(path.join(dir, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
-  ejecutable(path.join(dir, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
-  if (engram) { ejecutable(path.join(dir, 'engram'), '#!/bin/sh\necho engram\nexit 0\n'); }
-  return dir;
-}
-
-/**
- * Un shell de inicio falso: cuenta cuántas veces lo consultan, imprime ruido como un rc de verdad y corre el comando
- * que le pasan con el PATH dado. Se lo llama como `$SHELL -lic <comando>`.
- */
-function shellDeInicio(b, pathDelUsuario) {
-  const cuenta = path.join(b.raiz, 'shell-consultas.txt');
-  const shell = path.join(b.raiz, 'shell-falso.sh');
-  ejecutable(shell, `#!/bin/sh\necho x >> ${JSON.stringify(cuenta)}\necho "bienvenido: ruido del rc"\nPATH=${JSON.stringify(pathDelUsuario)}; export PATH\nshift\nexec /bin/sh -c "$1"\n`);
-  return { shell, consultas: () => (fs.existsSync(cuenta) ? fs.readFileSync(cuenta, 'utf8').split('\n').filter(Boolean).length : 0) };
-}
-
-const rutaDeLaAnotacion = (b) => path.join(b.casa, '.claude', '.tycon-pipeline', 'exam-tools.json');
-const leerAnotacion = (b) => JSON.parse(fs.readFileSync(rutaDeLaAnotacion(b), 'utf8'));
-
-function instalarConPath(b, nodeBin, pathDeQuienInstala, extra = {}) {
-  const agentes = path.join(b.raiz, 'LaunchAgents');
-  return spawnSync(nodeBin, [EXAMEN, '--install-task'], { encoding: 'utf8', env: Object.assign({
-    PATH: pathDeQuienInstala, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg, TYCON_EXAM_RUNNER: b.rutaRunner, TYCON_EXAM_REPO: b.repo,
-    TYCON_EXAM_MACHINE: 'Devas-Mac-mini', TYCON_EXAM_LAUNCHAGENTS: agentes, TYCON_EXAM_REAL_HOME: b.casa, LAUNCHCTL_BIN: '/usr/bin/true',
-  }, extra) });
-}
-
-test('T1 StaleAnnotation_AsksLoginShellBeforeLaunch @ac-1: la carpeta anotada ya no tiene claude; el shell de inicio sí', () => {
-  const b = banco();
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
-  const viejas = path.join(b.raiz, 'nvm-viejo', 'bin');
-  fs.mkdirSync(viejas, { recursive: true });
-  const buenas = herramientasEn(path.join(b.raiz, 'nvm-nuevo', 'bin'));
-  escribir(rutaDeLaAnotacion(b), { claude: viejas, codex: viejas, at: haceDias(9) });
-  const sh = shellDeInicio(b, `${buenas}:${PATH_DE_LAUNCHD}`);
-  const r = correrComoLaunchd(b, nodeFalso, ['--force'], { SHELL: sh.shell });
-  assert.ok(fs.existsSync(b.bitacora), `no llegó al runner:\n${r.stdout}\n${r.stderr}`);
-  const a = leerAnotacion(b);
-  assert.strictEqual(a.claude, buenas, 'anota la carpeta que resuelve el PATH del usuario');
-  assert.strictEqual(a.codex, buenas);
-  assert.strictEqual(sh.consultas(), 1, 'el shell de inicio se consulta una sola vez');
-  assert.doesNotMatch(`${r.stdout}${r.stderr}`, /ruido del rc/, 'nada de la salida del shell va a la salida del examen');
-});
-
-test('T2 AnnotationRefreshedWithUnchangedTask @ac-1: con el disparador idéntico, la anotación se renueva igual', () => {
-  const b = banco();
-  const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
-  const r1 = instalarConPath(b, nodeFalso, `${delDev}:${PATH_DE_LAUNCHD}`);
-  assert.strictEqual(r1.status, 0, `${r1.stdout}\n${r1.stderr}`);
-  const plist = path.join(b.raiz, 'LaunchAgents', 'ar.com.tycon.examen-periodico.plist');
-  const antes = fs.readFileSync(plist, 'utf8');
-  escribir(rutaDeLaAnotacion(b), { claude: '/no/existe', codex: '/no/existe', at: haceDias(9) });
-  const r2 = instalarConPath(b, nodeFalso, `${delDev}:${PATH_DE_LAUNCHD}`);
-  assert.strictEqual(r2.status, 0, `${r2.stdout}\n${r2.stderr}`);
-  assert.strictEqual(fs.readFileSync(plist, 'utf8'), antes, 'el disparador no cambió');
-  assert.strictEqual(leerAnotacion(b).claude, delDev, 'y la anotación vieja se renovó');
-  assert.strictEqual(leerAnotacion(b).codex, delDev);
-});
-
-test('T3 PoorPathKeepsGoodAnnotation @ac-1: un PATH sin las herramientas no pisa la anotación buena', () => {
-  const b = banco();
-  const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
-  assert.strictEqual(instalarConPath(b, nodeFalso, `${delDev}:${PATH_DE_LAUNCHD}`).status, 0);
-  const r = instalarConPath(b, nodeFalso, PATH_DE_LAUNCHD);
-  assert.strictEqual(r.status, 0, `con la anotación buena alcanza las herramientas:\n${r.stdout}\n${r.stderr}`);
-  assert.strictEqual(leerAnotacion(b).claude, delDev, 'la anotación buena sigue');
-  assert.strictEqual(leerAnotacion(b).codex, delDev);
-});
 
 test('T3b ToolMissingEverywhere_IncompleteWithMotivo @ac-1: ni la carpeta anotada ni el PATH del usuario traen claude', () => {
   const b = banco();
@@ -2127,25 +1515,32 @@ test('T3b ToolMissingEverywhere_IncompleteWithMotivo @ac-1: ni la carpeta anotad
   assert.strictEqual(fs.readFileSync(rutaDeLaAnotacion(b), 'utf8'), antes, 'la anotación queda como estaba');
 });
 
-test('T4 EngramAnnotatedAndOnPath @ac-2: engram del PATH de quien instala, alcanzable con el PATH de launchd', () => {
+// La parte de T2, T2b, T3 y T4 que no necesita la tarea de la Mac: la anotación y la búsqueda, en cualquier sistema.
+test('T4c AnnotationWithoutTheTask @ac-1 @ac-2: se anota desde el PATH, se renueva, un PATH pobre no la pisa, y engram se alcanza por ella', () => {
+  const R = require(path.join(TCG, 'scripts', 'controls-bench', 'tools-path.js'));
   const b = banco();
-  const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
+  const file = rutaDeLaAnotacion(b);
+  const viejas = herramientasEn(path.join(b.raiz, 'nvm-viejo', 'bin'));
+  const nuevas = herramientasEn(path.join(b.raiz, 'nvm-nuevo', 'bin'));
   const suyo = path.join(b.raiz, 'otra-carpeta', 'bin');
   fs.mkdirSync(suyo, { recursive: true });
   ejecutable(path.join(suyo, 'engram'), '#!/bin/sh\necho engram\nexit 0\n');
+  const anotar = (...dirs) => { R.anotarCarpetas({ env: { PATH: [...dirs, PATH_DE_LAUNCHD].join(path.delimiter) }, file }); return leerAnotacion(b); };
+  assert.strictEqual(anotar(viejas, suyo).claude, viejas);
+  const a = anotar(nuevas, suyo);
+  assert.deepStrictEqual([a.claude, a.codex, a.engram], [nuevas, nuevas, suyo], 'anota la carpeta nueva, aunque la vieja siga en el disco');
+  const pobre = anotar();
+  assert.deepStrictEqual([pobre.claude, pobre.codex, pobre.engram], [nuevas, nuevas, suyo], 'un PATH pobre no la pisa');
   const nodeFalso = binDeNode(b, { conHerramientas: false });
-  const r = instalarConPath(b, nodeFalso, `${delDev}:${suyo}:${PATH_DE_LAUNCHD}`);
-  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  assert.strictEqual(leerAnotacion(b).engram, suyo, 'anota la carpeta de engram');
   const probe = spawnSync(nodeFalso, ['-e', `
     const R = require(${JSON.stringify(path.join(TCG, 'scripts', 'controls-bench', 'tools-path.js'))});
     R.asegurarPathDeHerramientas();
     const run = require('child_process').spawnSync('engram', [], { encoding: 'utf8' });
     process.stdout.write(JSON.stringify({ ruta: R.rutaDeHerramienta('engram'), out: (run.stdout || '').trim() }));`],
-  { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa } });
+  { encoding: 'utf8', env: { PATH: PATH_DE_LAUNCHD, HOME: b.casa, USERPROFILE: b.casa } });
   const pj = JSON.parse(probe.stdout || '{}');
-  assert.strictEqual(pj.ruta, path.join(suyo, 'engram'), `${probe.stdout}${probe.stderr}`);
-  assert.strictEqual(pj.out, 'engram', 'por nombre pelado también lo encuentra: el PATH del proceso lo trae');
+  assert.strictEqual(pj.ruta, path.join(suyo, `engram${EXE}`), `${probe.stdout}${probe.stderr}`);
+  assert.strictEqual(pj.out, 'engram', 'y por nombre pelado también lo encuentra');
 });
 
 test('T4b EngramFolderFromPath_NotFixed @ac-2: la carpeta sale del PATH, también en Windows; ninguna ruta fija', () => {
@@ -2153,7 +1548,7 @@ test('T4b EngramFolderFromPath_NotFixed @ac-2: la carpeta sale del PATH, tambié
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anotacion-'));
   TMPS.push(dir);
   const file = path.join(dir, 'exam-tools.json');
-  const mac = R.anotarCarpetas({ env: { PATH: '/srv/propio/bin:/usr/bin' }, file, ejecutable: (p) => p === '/srv/propio/bin/engram' });
+  const mac = R.anotarCarpetas({ env: { PATH: '/srv/propio/bin:/usr/bin' }, file, platform: 'darwin', ejecutable: (p) => p === '/srv/propio/bin/engram' });
   assert.strictEqual(mac.engram, '/srv/propio/bin');
   const win = R.anotarCarpetas({ env: { PATH: 'C:\\Windows;D:\\herramientas\\engram' }, file, platform: 'win32',
     ejecutable: (p) => p === 'D:\\herramientas\\engram\\engram.exe' || p === 'D:\\herramientas\\engram\\claude.cmd' });
@@ -2269,31 +1664,6 @@ test('T5e ChildCrash_MultibyteSplitAcrossChunks @ac-4: un carácter partido entr
   const i = JSON.parse(fs.readFileSync(b.intento, 'utf8'));
   assert.match(i.motivo, /falló la conexión/, i.motivo);
   assert.ok(!i.motivo.includes('�'), `sin caracteres rotos: ${i.motivo}`);
-});
-
-test('T2b InstallRenewsEvenIfOldFolderStillExists @ac-1: con la carpeta vieja todavía en el disco, --install-task anota la nueva', () => {
-  const b = banco();
-  const viejas = herramientasEn(path.join(b.raiz, 'nvm-viejo', 'bin'), { engram: true });
-  const nuevas = herramientasEn(path.join(b.raiz, 'nvm-nuevo', 'bin'), { engram: true });
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
-  escribir(rutaDeLaAnotacion(b), { claude: viejas, codex: viejas, engram: viejas, at: haceDias(9) });
-  const r = instalarConPath(b, nodeFalso, `${nuevas}:${PATH_DE_LAUNCHD}`);
-  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  const a = leerAnotacion(b);
-  for (const h of ['claude', 'codex', 'engram']) assert.strictEqual(a[h], nuevas, `${h}: anota la del PATH de quien instala, no la vieja que sigue existiendo`);
-});
-
-test('T3c LoginShellFails_MotivoSaysWhy @ac-1: si el shell de inicio no devuelve su PATH, el motivo lo dice', () => {
-  const b = banco();
-  const nodeFalso = binDeNode(b, { conHerramientas: false });
-  const viejas = path.join(b.raiz, 'nvm-viejo', 'bin');
-  fs.mkdirSync(viejas, { recursive: true });
-  escribir(rutaDeLaAnotacion(b), { claude: viejas, codex: viejas, at: haceDias(9) });
-  correrComoLaunchd(b, nodeFalso, ['--force'], { SHELL: '/usr/bin/false' });
-  const i = JSON.parse(fs.readFileSync(b.intento, 'utf8'));
-  assert.strictEqual(i.estado, 'incompleto');
-  assert.match(i.motivo, /claude no está en la carpeta anotada, y el shell de inicio no devolvió su PATH/);
-  assert.doesNotMatch(i.motivo, /ni en el PATH del usuario/, 'no culpa al PATH del usuario sin haberlo mirado');
 });
 
 test('T7 NoticeShowsLastAttemptMotivo @ac-5: el aviso nombra el último intento si es posterior al último completo', () => {
@@ -2460,13 +1830,7 @@ test('Repeticion_AvisoLeeLaRepeticion — sin repetición medida no hay «0 ines
 // 🔴 Falla con: un caso que reescribe un ejecutable falso, o le cambia los permisos, después de armarlo. Con el enlace
 // duro de `ejecutable()` eso cambiaría el de TODOS los casos que lo comparten. Corre al final de la suite.
 test('T99 los ejecutables falsos compartidos siguen como se escribieron: ningún caso los cambió para los demás', () => {
-  assert.ok(EJECUTABLES.size > 0, 'la suite no armó ningún ejecutable compartido');
-  for (const [contenido, fuente] of EJECUTABLES) {
-    assert.strictEqual(fs.readFileSync(fuente, 'utf8'), contenido, `${fuente}: alguien lo reescribió`);
-    // en Windows no hay bit de ejecución: el archivo de sólo lectura se ve como 444
-    const modoEsperado = process.platform === 'win32' ? 0o444 : 0o555;
-    assert.strictEqual(fs.statSync(fuente).mode & 0o777, modoEsperado, `${fuente}: alguien le cambió los permisos`);
-  }
+  revisarEjecutables();
 });
 
 test('T100 @fix-T-908 el examen pone NoDefaultCurrentDirectoryInExePath al arrancar: corre fuera de la sesión y sus hijos la heredan', () => {

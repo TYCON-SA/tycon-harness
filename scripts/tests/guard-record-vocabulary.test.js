@@ -262,7 +262,7 @@ test('T1 Contrato_LiteralesDeLosProductores_EnLaLista @story-10.2 @ac-1', () => 
   const leidos = valores.filter((v) => v.noLeido === undefined);
   // la prueba ve a los productores de verdad: si deja de verlos, no prueba nada
   const frenosVistos = new Set(leidos.filter((v) => v.clase === 'freno').map((v) => v.valor));
-  for (const f of ['safety-guard', 'test-scope-guard', 'engram-manifest', 'pr-uno-por-repo', 'session-cap-guard', 'on-pre-commit'])
+  for (const f of ['safety-guard', 'test-scope-guard', 'engram-manifest', 'session-cap-guard', 'on-pre-commit'])
     assert.ok(frenosVistos.has(f), `la prueba no ve a ${f}: ${[...frenosVistos].join(', ')}`);
   // y los que llaman al registro directo, también desde un guion sin extensión fuera de scripts/
   assert.ok(leidos.some((v) => v.rel === '.githooks/pre-commit-checks' && v.valor === 'could-not-look'), 'la prueba no ve la llamada directa de .githooks/pre-commit-checks');

@@ -146,6 +146,7 @@ const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, pa
 // suites de la puerta que además miden el freno solo (que en Windows registra Codex) siguen corriendo ahí.
 const GATE_ONLY_WHY = 'mide sólo la puerta de producción (tycon-prod-sql) y el gancho que cierra su regla de firewall, que instala sólo el instalador de macOS: en Windows no existen, y producción se toca sólo desde una Mac (guides/production-with-permission.md, «Sólo en una Mac»)';
 const NOT_ON_WINDOWS = Object.freeze({
+  'tests/periodic-exam-mac.test.js': 'prueba la tarea programada de la Mac (launchd) y su shell de inicio, que Windows no tiene; lo que el examen contesta ahí lo mide periodic-exam.test.js (T47b)',
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/prod-firewall.test.sh': GATE_ONLY_WHY,
   'tests/prod-firewall-deleted-server.test.sh': GATE_ONLY_WHY,
