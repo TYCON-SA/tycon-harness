@@ -271,6 +271,18 @@ test('T19 sinElComun: con el registro nuevo ilegible, lo de siempre; sin «cualq
   assert.deepStrictEqual(log.sinElComun(g).map((o) => o.name), ['plan-review-launch']);
 });
 
+test('T20 emparejada, el contenido lo decide gates.log: un común con otra historia o vuelta no lo cambia', (t) => {
+  const dir = carpeta(t);
+  const firma = firmado('extra-round', AHORA, { story: '5', iter: 3 });
+  const otra = filaV2(firma);
+  otra.detail = { ...otra.detail, story: '6', iter: 9 };
+  escribir(dir, 'signatures.jsonl', [otra]);
+  for (const opciones of [{}, { cualquiera: true }]) {
+    const [visto] = log.conFirmasDelComun(dir, [firma], opciones);
+    assert.strictEqual(visto, firma, JSON.stringify(opciones));
+  }
+});
+
 test('T14 el portón del camino corto: la firma del común que la cola de gates.log ya no alcanza no cuenta', (t) => {
   const dir = carpeta(t);
   const firma = firmado('adhoc-lane', AHORA, { destino: 'ses-c' });

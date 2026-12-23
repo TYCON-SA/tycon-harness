@@ -179,7 +179,8 @@ function leerComun(estado, { estricto = false } = {}) {
  * común. Sin ningún renglón v 2 en la carpeta, devuelve los mismos renglones.
  * Desde el corte, una firma vale sólo si está en los dos registros, y en su lugar de gates.log (los frenos deciden por
  * el orden del registro, no por la hora). Cada `-signed` de gates.log desde el corte:
- *   · con su renglón v 2 (la misma firma, hora, sesión y destino: lo escribió el mismo `firmar()`), sale del común;
+ *   · con su renglón v 2 (la misma firma, hora, sesión y destino: lo escribió el mismo `firmar()`), cuenta, y queda el
+ *     renglón de gates.log: el contenido lo decide gates.log, como hasta ahora, y el común sólo confirma que está;
  *   · con un renglón del común sin v 2 que lo empareja (el código de antes), queda el de gates.log;
  *   · sin ninguno de los dos, no cuenta.
  * Una firma v 2 sin su renglón en gates.log tampoco cuenta: mientras se escriben los dos, borrar uno solo basta para que
@@ -222,7 +223,9 @@ function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = f
   for (const o of renglones) {
     if (!esFirmaDeGates(o) || !desdeElCorte(o)) { out.push(o); continue; }
     const lista = porClave.get(clave(o));
-    if (lista && lista.length) { const i = lista.shift(); usadas.add(i); out.push(nuevas[i]); continue; }
+    // emparejada: queda el renglón de gates.log, que es el que decide el contenido (la historia, la vuelta, la huella);
+    // el común sólo confirma que la firma está
+    if (lista && lista.length) { usadas.add(lista.shift()); out.push(o); continue; }
     if (cualquiera || conParViejo(o)) out.push(o);
   }
   if (cualquiera) nuevas.forEach((r, i) => { if (!usadas.has(i)) out.push(r); });
