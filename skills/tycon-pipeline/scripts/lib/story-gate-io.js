@@ -1004,6 +1004,9 @@ function tramosEnElDisco(tramos, carpetas, banderas) {
   // con una variable al principio, cualquiera (la expresión no se ancla)
   const partida = absoluto ? [enCasa ? os.homedir() : unidad || path.parse(process.cwd()).root] : carpetas;
   const bases = conVariableAlPrincipio ? [null] : partida.map((b) => { let x = path.resolve(b); for (let k = 0; k < subir; k++) x = path.dirname(x); return x; });
+  // en Windows, `/` y una variable (`/$d/…`) puede ser cualquier unidad para el bash de Git (`/c/…`): también se busca
+  // como una variable al principio, además de en la unidad de la carpeta actual
+  if (process.platform === 'win32' && absoluto && !enCasa && !unidad && tramos[0].variable && tramos[0].re.startsWith('.*')) bases.push(null);
   // un tramo que es sólo una variable puede valer `.` o varias carpetas: entre barras, opcional
   const unir = (trs) => trs.map((tr, k) => (tr.variable && tr.re === '.*' ? (k ? '(?:/.*)?' : '.*') : `${k ? '/' : ''}${tr.re}`)).join('');
   const anclar = (trs) => bases.map((b) => new RegExp(`^${b === null ? '' : `${escapar(require('./path-resolver.js').slashPath(b).replace(/\/$/, ''))}/`}${unir(trs)}$`, banderas));
