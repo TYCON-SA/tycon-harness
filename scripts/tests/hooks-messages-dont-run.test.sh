@@ -31,16 +31,23 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 
 # ── C-01 · ningún echo con comillas dobles trae un backtick sin escapar, en todo el repo ──────
 # 🔴 Rojo si se desescapa cualquiera de los backticks de engram-pre-commit.sh.
-SALIDA=$(python3 - "$RAIZ" <<'PY'
+#
+# QUÉ NO MIRA. Lo que git no lleva: `.git*`, `node_modules*`, `scratchpad*`, `.bench*` y `artifacts*`, a cualquier altura
+# (`scratchpad/` guarda copias enteras del repo, y sus mensajes no son código del arnés). Tampoco las casas de laboratorio
+# de las otras suites, `.advisors/portables-home-*` y `.advisors/public-ci-home-*`: un guion que una suite deje escrito
+# ahí no se mira. El resto de `.advisors` sí.
+# 🔴 Esas carpetas se PODAN (se sacan de `dn`), no se saltean al leerlas: cada casa trae un enlace al propio clon, que en
+#    Windows es una unión de carpetas. El recorrido la sigue, vuelve a entrar al repo por cada casa y no termina.
+barrer() { # <carpeta> — cuántos mensajes hay, y una línea por cada uno
+  python3 - "$1" <<'PY'
 import re, os, sys
 raiz = sys.argv[1]
+NO_VIAJA = ('.git', 'node_modules', 'scratchpad', '.bench', 'artifacts')
+CASAS = ('portables-home-', 'public-ci-home-')
 hits = []
 for dp, dn, fn in os.walk(raiz):
-    # 🔴 Sólo lo que git LLEVA: `scratchpad/` (ignorado) tiene copias enteras del repo que dejan
-    # los sandboxes de las revisiones adversariales, y la suite las leía como código del arnés —
-    # cuatro falsos positivos el 2026-09-06, con el repo real impecable. Un control que se pone
-    # rojo por basura de otro proceso se termina apagando.
-    if any(x in dp for x in (f'{os.sep}.git', 'node_modules', f'{os.sep}scratchpad', f'{os.sep}.bench', f'{os.sep}artifacts')): continue
+    fuera = NO_VIAJA + (CASAS if os.path.basename(dp) == '.advisors' else ())
+    dn[:] = [d for d in dn if not d.startswith(fuera)]
     for f in fn:
         if not f.endswith(('.sh', '.bash')): continue
         p = os.path.join(dp, f)
@@ -54,7 +61,8 @@ for dp, dn, fn in os.walk(raiz):
 print(len(hits))
 for h in hits: print("   ", h)
 PY
-)
+}
+SALIDA=$(barrer "$RAIZ")
 N=$(echo "$SALIDA" | head -1)
 if [ "$N" = "0" ]; then
   ok "C-01 ningún mensaje del repo ejecuta lo que nombra (0 backticks sin escapar en echo \"…\")"
@@ -62,6 +70,22 @@ else
   mal "C-01 hay $N mensaje(s) que EJECUTAN el comando que nombran en vez de mostrarlo:"
   echo "$SALIDA" | tail -n +2
 fi
+
+# ── C-01b · el barrido saltea las casas de las otras suites, y nada más que eso ───────────────
+# 🔴 Rojo si se vuelve a entrar a las casas (en Windows no termina), o si por podarlas se deja de mirar todo `.advisors`
+#    o una carpeta con ese nombre en otro lado.
+J=$(mktemp -d)
+COMILLA='`'   # aparte: escrito entero, el mensaje de prueba lo cuenta C-01 en este mismo archivo
+for D in .advisors/portables-home-1/h1 .advisors/public-ci-home-1 scratchpad/x .advisors/otra scripts/portables-home-1; do
+  mkdir -p "$J/$D"; printf 'echo "corré %salgo%s"\n' "$COMILLA" "$COMILLA" > "$J/$D/a.sh"
+done
+VISTOS=$(barrer "$J" | tail -n +2 | tr -d ' \r' | tr '\\' '/' | sort | tr '\n' ' ')
+if [ "$VISTOS" = ".advisors/otra/a.sh:1 scripts/portables-home-1/a.sh:1 " ]; then
+  ok "C-01b el barrido no entra a las casas de las otras suites, y mira lo demás de .advisors"
+else
+  mal "C-01b el barrido vio: ${VISTOS:-nada}"
+fi
+rm -rf "$J"
 
 # ── Banco para C-02/C-03: repo de juguete con el manifest roto y un `engram` falso en el PATH ──
 montar() {

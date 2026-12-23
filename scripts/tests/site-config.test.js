@@ -2219,8 +2219,11 @@ async function conAplicar({ autoApply, politica = 'autor', ops = null, masPoliti
       refrescos.push({ dentro });
       if (!f.releerDeVerdad) return;
       const ex = require('util').promisify(require('child_process').execFile);
-      await ex('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'fetch', '-q', '--depth', '1', 'origin', 'main'], { cwd: dir });
-      await ex('git', ['reset', '-q', '--hard', 'FETCH_HEAD'], { cwd: dir });
+      // con el entorno de git del sitio, como el clon: con el de la máquina, el git de Windows baja el archivo con CRLF y
+      // la pestaña, que lo compara con el texto exacto que escribió, nunca lo ve aplicado
+      const env = require('../site/sources.js').entornoDeGit();
+      await ex('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'fetch', '-q', '--depth', '1', 'origin', 'main'], { cwd: dir, env });
+      await ex('git', ['reset', '-q', '--hard', 'FETCH_HEAD'], { cwd: dir, env });
     };
     await conPestana({ fuentes: f, env: { SITE_OPERATIONS_WRITE_TOKEN: ESCRITURA }, opciones: { remotos, urlBase: { azure: ado.base }, log, ...(esperaRefrescoMs === undefined ? {} : { esperaRefrescoMs }) } }, async (ctx) => {
       const lead = await ctx.entrar(LEAD); const tok = await ctx.token(lead);

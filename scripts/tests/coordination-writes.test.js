@@ -75,8 +75,11 @@ const retirar = (toy, sesion = COORD) => fs.appendFileSync(registro(toy), retira
 const opts = (toy) => ({ home: toy.casa, stateDir: toy.estado, installedRoots: [toy.arnes] });
 const editar = (toy, archivo, sid = COORD, tool = 'Edit') => HANDLER.handle(
   { hook_event_name: 'PreToolUse', session_id: sid, tool_name: tool, tool_input: { file_path: archivo }, cwd: toy.raiz }, opts(toy));
-const consola = (toy, cmd, sid = COORD, cwd = toy.raiz) => conEnv(SOLO_ESTE, () => BASH.handle(
-  { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: cmd }, cwd }, opts(toy)));
+// El proceso de la herramienta, de prueba: sin él, cada comando negado sale a buscarlo entre los procesos de la máquina,
+// que en Windows es una consulta de varios segundos. La consulta de verdad la corre T3c.
+const CLICK_DE_PRUEBA = { pid: 4242, inicio: 'jue 21 nov 10:00' };
+const consola = (toy, cmd, sid = COORD, cwd = toy.raiz, herramienta = CLICK_DE_PRUEBA) => conEnv(SOLO_ESTE, () => BASH.handle(
+  { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: cmd }, cwd }, { ...opts(toy), herramienta }));
 const negada = (r) => Boolean(r && r.block && r.block.includes(NIEGA));
 const erroresDeGanchos = (toy) => { try { return fs.readFileSync(path.join(toy.estado, 'hook-errors.log'), 'utf8'); } catch { return ''; } };
 
@@ -123,6 +126,16 @@ test('T3 Coordinadora_Consola_SeNiega @story-8.212 @ac-3', (t) => {
   // lo que un guion de archivo escribe por dentro no se mira (decisión 10)
   fs.writeFileSync(path.join(toy.notas, 'guion.js'), "require('fs').writeFileSync(process.argv[2], 'x');\n");
   assert.ok(!negada(consola(toy, 'node notas/guion.js acme/f')), 'el guion de archivo pasa (decisión 10)');
+});
+
+// 🔴 Falla con: la consulta de los procesos de la máquina (la única de esta suite que no va de prueba) que tira un error
+//    o deja pasar el comando. Encuentre la herramienta o no (en la CI no hay ninguna), sin el click se niega y dice por qué.
+test('T3c Coordinadora_ConsultaDeProcesosDeVerdad_SeNiega @story-8.212 @ac-3 @T-2163', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  const r = consola(toy, 'echo x > acme/a.md', COORD, toy.raiz, null);
+  assert.ok(negada(r), 'se niega');
+  assert.match(r.block, /Ahora: (no encontré el proceso de la herramienta|no pude leer los procesos de la máquina|no hay un click)/);
 });
 
 test('T4 Coordinadora_ArchivoNuevo_SeNiega @story-8.212 @ac-4', (t) => {
@@ -586,7 +599,6 @@ test('T16 Coordinadora_SigueElCdDelComando @T-1048', (t) => {
 });
 
 // El freno de escrituras con el click del dueño: lo que el comando dispara entero, antes de pedir el cuadro o gastar el click
-const CLICK_DE_PRUEBA = { pid: 4242, inicio: 'jue 21 nov 10:00' };
 const sinClick = () => ({ ok: false, motivo: 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar' });
 const conClick = (id) => () => ({ ok: true, aprobacion: { id }, via: 'click' });
 const clickUsado = (toy, id) => fs.existsSync(path.join(toy.estado, 'owner-approvals', 'usadas', id));
