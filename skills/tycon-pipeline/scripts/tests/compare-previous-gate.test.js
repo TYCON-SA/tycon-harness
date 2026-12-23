@@ -625,13 +625,13 @@ test('T2154 SameCommandOtherCovers_BothCount @ficha-T-2154 — cada humo cubre l
   const candidatos = ['a.js', 'b.js'].map((archivo) => ({ archivo, repo: RAIZ, subcomandos: [], sinSubcomando: true }));
   const j = cp().juicio({ candidatos, entradas: [conCovers(['a.js'], 'igual', 1), conCovers(['b.js'], 'igual', 2)] });
   assert.deepStrictEqual([j.faltan, j.cubiertos.map((c) => c.archivo)], [[], ['a.js', 'b.js']]);
-  assert.deepStrictEqual(quedan(conCovers(['a.js', 'b.js'], 'igual', 1), conCovers(['b.js', 'a.js'], 'igual', 2)), [2]);
+  assert.deepStrictEqual(quedan(conCovers(['a.js', 'b.js'], 'igual', 1), conCovers(['b.js', 'a.js', 'b.js'], 'igual', 2)), [2]);
 });
 
-test('T2154 LaterNotCompared_KeepsDifference @ficha-T-2154 — con el mismo `--covers` o con otro, el «distinto» sigue', () => {
-  for (const covers of [['a.js'], ['b.js']]) {
-    const j = cp().juicio({ entradas: [conCovers(['a.js'], 'distinto', 1), conCovers(covers, 'no-comparado', 2)] });
-    assert.deepStrictEqual(j.noDeclaradas.map((e) => e.ts), [1], covers[0]);
+test('T2154 LaterNotCompared_KeepsDifference @ficha-T-2154 — ni un «no comparado» ni el «igual» de otro `--covers` tapan un «distinto»', () => {
+  for (const [covers, resultado] of [[['a.js'], 'no-comparado'], [['b.js'], 'no-comparado'], [['a.js', 'b.js'], 'igual']]) {
+    const j = cp().juicio({ entradas: [conCovers(['a.js'], 'distinto', 1), conCovers(covers, resultado, 2)] });
+    assert.deepStrictEqual(j.noDeclaradas.map((e) => e.ts), [1], `${covers} ${resultado}`);
   }
 });
 

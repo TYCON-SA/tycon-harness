@@ -1221,7 +1221,7 @@ function ultimas(entradas) {
   const m = new Map();
   for (const e of entradas || []) {
     if (!e || !e.cmd) continue;
-    const clave = JSON.stringify([e.cmd, ...[...(e.covers || [])].sort()]);
+    const clave = JSON.stringify([e.cmd, ...[...new Set(e.covers)].sort()]);
     const previa = m.get(clave);
     if (!previa || CUMPLE.has(e.resultado) || !CUMPLE.has(previa.resultado)) m.set(clave, e);
   }
