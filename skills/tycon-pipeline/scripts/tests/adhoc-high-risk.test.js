@@ -2562,6 +2562,35 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     assert.ok(!pideRevisores(alEmpujar), alEmpujar && alEmpujar.texto);
   });
 
+  test('T2136-16 ReglaInversa_FueraDeUnRepo_NoHayQueNombrar_ConGitRoto_NoSabe (T-2136 §1)', (t) => {
+    // una carpeta con un .git vacío, fuera de todo repo (la carpeta temporal de Windows): no sigue ningún .sql
+    const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sin-repo-')));
+    t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(raiz, '.git'));
+    const js = escribir(raiz, 'lib/nueva.js', '1;\n');
+    assert.strictEqual(RP().riesgoDeArchivos([js], { repo: raiz, carril: 'corto' }).value, false);
+    // en un repo donde git no contesta (su base de objetos rota), no saber sigue siendo riesgo alto
+    const d = producto(t);
+    const otro = escribir(d, 'deploy/run.sh', 'echo hola\n');
+    fs.rmSync(path.join(d, '.git', 'HEAD'));
+    fs.writeFileSync(path.join(d, '.git', 'HEAD'), 'ref: refs/heads/no-existe\n');
+    fs.rmSync(path.join(d, '.git', 'index'), { force: true });
+    fs.writeFileSync(path.join(d, '.git', 'index'), 'roto');
+    assert.strictEqual(RP().riesgoDeArchivos([otro], { repo: d, carril: 'corto' }).rule, 'no-pude-saber');
+    // un repo roto le contesta a git «not a git repository», y no por eso deja de ser un repo: una copia de trabajo cuyo
+    // `.git` apunta a una carpeta que no está, y un `.git` con su `HEAD` vacío
+    for (const [cual, armar] of [
+      ['copia de trabajo rota', (r) => fs.writeFileSync(path.join(r, '.git'), `gitdir: ${path.join(r, 'no-esta')}\n`)],
+      ['HEAD vacío', (r) => { fs.mkdirSync(path.join(r, '.git')); fs.writeFileSync(path.join(r, '.git', 'HEAD'), ''); }],
+    ]) {
+      const r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-roto-')));
+      t.after(() => fs.rmSync(r, { recursive: true, force: true }));
+      armar(r);
+      const f = escribir(r, 'deploy/run.sh', 'echo hola\n');
+      assert.strictEqual(RP().riesgoDeArchivos([f], { repo: r, carril: 'corto' }).rule, 'no-pude-saber', cual);
+    }
+  });
+
   test('T2136-15 SinVersionar_LoTocadoOLoQueElComandoSube_CuentaComoHoy (T-2136)', (t) => {
     // lo sin versionar que la sesión tocó cuenta, aunque no esté en la lista
     const d = producto(t, CASO);

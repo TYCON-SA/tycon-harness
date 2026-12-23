@@ -171,6 +171,21 @@ function gitDe(raiz, args, input) {
   const r = spawnSync('git', ['-C', raiz, ...args], { encoding: 'utf8', input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 && !r.error ? r.stdout : null;
 }
+// ¿La carpeta no es un repo? Lo tienen que decir el disco y git. El disco: su `.git` no está, o es una carpeta que se lee
+// y no tiene ni `HEAD` ni `objects`. Un repo roto también le contesta «not a git repository» a git (una copia de trabajo
+// cuyo `.git` apunta a una carpeta que no está, un `.git` sin permiso, un `HEAD` vacío), y ése no es «no es un repo». Git,
+// con el idioma fijo (el texto se lee en inglés) y sin las variables que cambian dónde busca el repo
+function noEsUnRepo(raiz) {
+  let entradas = null;
+  try { entradas = fs.readdirSync(path.join(raiz, '.git')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  if (entradas && (entradas.includes('HEAD') || entradas.includes('objects'))) return false;
+  const CG = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const env = CG.idiomaFijo(CG.objetosDeVerdad(CG.sinGitDelPadre()));
+  delete env.GIT_CEILING_DIRECTORIES;
+  delete env.GIT_DISCOVERY_ACROSS_FILESYSTEM;
+  const r = spawnSync('git', ['-C', raiz, 'rev-parse', '--git-dir'], { encoding: 'utf8', env, timeout: 15000, windowsHide: true });
+  return !r.error && r.status === 128 && /not a git repository/i.test(r.stderr || '');
+}
 // lo mismo, en bytes: el contenido de un archivo en UTF-16 no sobrevive a leerlo como texto
 function bytesDeGit(raiz, args) {
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad();
@@ -305,7 +320,8 @@ function sinComentariosSql(t) {
   return out;
 }
 const escaparRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const conBarras = (s) => String(s).replace(/\\/g, '/');
+// una ruta escrita en un texto, con cualquiera de las dos barras: el texto no se reescribe, se busca con las dos
+const enTexto = (s) => escaparRe(s).split('/').join('[\\\\/]');
 // del portón por otra cosa que ser un .sql (el instalador, los ganchos, drizzle): esas reglas no cambian
 const delPortonPorOtraCosa = (rel) => RE_PORTON.test(String(rel).replace(/\.sql$/i, '.x'));
 
@@ -316,25 +332,26 @@ const decodificar = (buf) => require('./source-signals.js').leerTexto(buf);
 /** Los comodines de .sql de un texto, como la carpeta desde donde cubren ('' = todo el repo). */
 function comodinesDeSql(t) {
   const out = [];
-  const re = /([\w./-]*)\*\*?(?:\/\*\*?)*\/?\*?\.sql/g;
+  const re = /([\w./\\-]*)\*\*?(?:[\\/]\*\*?)*[\\/]?\*?\.sql/g;
   let m;
-  while ((m = re.exec(t))) out.push(m[1].replace(/^\.?\//, '').replace(/\*.*$/, ''));
+  while ((m = re.exec(t))) out.push(slashPath(m[1]).replace(/^\.?\//, '').replace(/\*.*$/, ''));
   return out;
 }
 
 /**
- * ¿El texto (en minúsculas, con barras normales) nombra a `rel`? 'nombrado', 'carpeta', 'comodin' o null. `desde`: el
+ * ¿El texto (en minúsculas, con cualquiera de las dos barras) nombra a `rel`? 'nombrado', 'carpeta', 'comodin' o null. `desde`: el
  * archivo que nombra; su carpeta cuenta como raíz de lo que escribe (un `.csproj` con `Scripts\**\*.sql`, un guion con
  * `sql/*.sql`), además de la raíz del repo.
  */
 function nombraA(t, rel, desde = null) {
-  const r = conBarras(rel).toLowerCase();
+  const r = slashPath(rel).toLowerCase();
   if (new RegExp(`(^|[^\\w.-])${escaparRe(path.posix.basename(r))}($|[^\\w.-])`).test(t)) return 'nombrado';
-  const dir = desde ? path.posix.dirname(conBarras(desde).toLowerCase()) : '.';
-  const rutas = [r, ...(dir !== '.' && r.startsWith(`${dir}/`) ? [r.slice(dir.length + 1)] : [])];
+  const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
+  const enSuCarpeta = dir !== '.' ? relativeInside(dir, r) : null;
+  const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
-      if (new RegExp(`(^|[^\\w.-])${escaparRe(d)}($|[/"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
+      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
     }
   }
   if (r.endsWith('.sql') && comodinesDeSql(t).some((p) => !p || rutas.some((x) => x.startsWith(p)))) return 'comodin';
@@ -349,7 +366,9 @@ function sqlsDelRepo(repo) {
   if (listasDeSql.has(repo)) return listasDeSql.get(repo);
   const out = gitDe(repo, ['-c', 'core.quotepath=false', 'ls-files', '-z']);
   let r;
-  if (out === null) r = { error: 'git no dijo qué archivos sigue el repo' };
+  // una carpeta que no es un repo no sigue ningún .sql: no hay qué empezar a nombrar. Que git falle en un repo, sí es no saber
+  if (out === null && noEsUnRepo(repo)) r = { seguidos: [], sqls: [] };
+  else if (out === null) r = { error: 'git no dijo qué archivos sigue el repo' };
   else {
     const seguidos = out.split('\0').filter(Boolean);
     const sqls = seguidos.filter((f) => /\.sql$/i.test(f));
@@ -388,7 +407,7 @@ function lecturaDeSql(repo) {
       try { t = decodificar(fs.readFileSync(path.join(repo, rel))); } catch (e) { return { error: `no pude leer ${rel} (${e.code || e.message})` }; }
       // un binario (una imagen, una biblioteca) no nombra nada; un guion que no se puede leer puede: sin leerlo no se sabe
       if (t === null) { if (GUION_A_MANO.test(rel)) return { error: `no pude decodificar ${rel}` }; continue; }
-      textos.push({ rel, t: conBarras(t).toLowerCase() });
+      textos.push({ rel, t: t.toLowerCase() });
     }
     const alcanzados = textos.filter((x) => !GUION_A_MANO.test(x.rel));
     const aMano = textos.filter((x) => GUION_A_MANO.test(x.rel));
@@ -398,7 +417,7 @@ function lecturaDeSql(repo) {
         if (alcanzados.some((x) => x.rel !== aMano[i].rel && nombraA(x.t, aMano[i].rel, x.rel))) { alcanzados.push(aMano[i]); aMano.splice(i, 1); cambio = true; }
       }
     }
-    return { sqls, proyectos: archivos.filter((f) => /\.sqlproj$/i.test(f)).map((f) => path.posix.dirname(conBarras(f))), alcanzados };
+    return { sqls, proyectos: archivos.filter((f) => /\.sqlproj$/i.test(f)).map((f) => path.posix.dirname(slashPath(f))), alcanzados };
   };
   const r = leer();
   lecturasDeSql.set(repo, r);
@@ -410,7 +429,7 @@ function lecturaDeSql(repo) {
  * alto: 'migraciones', 'cambia-el-esquema', 'proyecto', 'nombrado', 'carpeta', 'comodin' o 'no-pude-saber: …'.
  */
 function sqlSuelto(repo, rel) {
-  const r = conBarras(rel);
+  const r = slashPath(rel);
   if (CARPETA_DE_MIGRACIONES.test(r) || CARPETA_DE_VERSION.test(r) || NOMBRE_VERSIONADO.test(r)) return { suelto: false, por: 'migraciones' };
   let contenido;
   try { contenido = decodificar(fs.readFileSync(path.join(repo, rel))); } catch (e) {
@@ -421,7 +440,7 @@ function sqlSuelto(repo, rel) {
   if (CAMBIA_EL_ESQUEMA.test(sinComentariosSql(contenido))) return { suelto: false, por: 'cambia-el-esquema' };
   const l = lecturaDeSql(repo);
   if (l.error) return { suelto: false, por: `no-pude-saber: ${l.error}` };
-  if (l.proyectos.some((d) => d === '.' || r.startsWith(`${d}/`))) return { suelto: false, por: 'proyecto' };
+  if (l.proyectos.some((d) => d === '.' || relativeInside(d, r) !== null)) return { suelto: false, por: 'proyecto' };
   for (const x of l.alcanzados) {
     if (x.rel === rel) continue;
     const k = nombraA(x.t, rel, x.rel);
@@ -458,10 +477,10 @@ function empiezaANombrarUnSql(repo, files, base) {
     try { ahora = decodificar(fs.readFileSync(f.abs || path.join(repo, f.rel))); } catch (_) { continue; }
     // un binario no nombra nada; un guion que no se puede leer, puede
     if (ahora === null) { if (GUION_A_MANO.test(f.rel)) return { error: `no pude decodificar ${f.rel}` }; continue; }
-    ahora = conBarras(ahora).toLowerCase();
+    ahora = ahora.toLowerCase();
     // un archivo nuevo, o lo de antes que no se lee: todo lo que nombra es nuevo
     const antes = desde ? bytesDeGit(repo, ['show', `${desde}:${f.rel}`]) : null;
-    const viejo = antes === null ? '' : conBarras(decodificar(antes) || '').toLowerCase();
+    const viejo = antes === null ? '' : (decodificar(antes) || '').toLowerCase();
     for (const s of l.sqls) {
       if (nombraA(ahora, s, f.rel) && !nombraA(viejo, s, f.rel)) return { rel: f.rel, sql: s };
     }
