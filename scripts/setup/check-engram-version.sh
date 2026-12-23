@@ -133,7 +133,9 @@ SENTINEL="$(mktemp -t tycon-engram-upgrade 2>/dev/null || echo "/tmp/tycon-engra
 rm -f "$SENTINEL"
 trap 'rm -f "$SENTINEL"' EXIT
 
-python3 - "$PIN_FILE" "$LOCAL_RAW" "$UPSTREAM_RAW" "$STAMP" "$FORCE" "$SENTINEL" <<'PYEOF'
+# PYTHONIOENCODING: en Windows, Python escribe a un tubo o a un archivo en cp1252, que no tiene «⚠» ni «ℹ». Sin él, el
+# primer aviso tira un error, el `except` de abajo lo calla, y no sale el aviso ni queda el sello.
+PYTHONIOENCODING=utf-8 python3 - "$PIN_FILE" "$LOCAL_RAW" "$UPSTREAM_RAW" "$STAMP" "$FORCE" "$SENTINEL" <<'PYEOF'
 import sys, os, re, time
 
 pin_file, local_raw, upstream_raw, stamp, force, sentinel = sys.argv[1:7]

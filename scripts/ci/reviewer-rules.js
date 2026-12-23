@@ -227,14 +227,17 @@ function registrar(fila) {
   }
 }
 
+/** Lo que contestó git, o null si falló; el motivo de la última falla queda en `git.motivo`. */
 function git(repo, args) {
   const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? r.stdout : null;
+  if (r.status === 0) return r.stdout;
+  git.motivo = (r.error && (r.error.code || r.error.message)) || (r.signal ? `lo cortó ${r.signal}` : `salió con ${r.status}`);
+  return null;
 }
 
 /**
  * @param {object} o
- * @param {string} o.repo
+ * @param {string|null} o.repo       null = git no dijo cuál es la raíz: se avisa y no se mira otra carpeta
  * @param {object} [o.env]           default process.env
  * @param {Function} [o.fetchImpl]   default fetch global (inyectable en los tests)
  * @param {Function} [o.escribir]    default stderr
@@ -245,8 +248,11 @@ async function correr({ repo, env = process.env, fetchImpl = globalThis.fetch, e
   if (readEnv('TYCON_REVIEWER_RULES', { env, where: 'scripts/ci/reviewer-rules.js' }) === '0') return 0;
   // Con renombres (`R`): mover CLAUDE.md ↔ .claude/CLAUDE.md en el mismo commit que agrega una regla
   // dejaría el aviso mudo con `--diff-filter=ACM` (sql-compile usa AMR).
-  const staged = git(repo, ['diff', '--cached', '--name-status', '-M', '--diff-filter=ACMR']);
-  if (staged === null) return 0;
+  const staged = repo === null ? null : git(repo, ['diff', '--cached', '--name-status', '-M', '--diff-filter=ACMR']);
+  if (staged === null) { // git no contestó: no es «el commit no toca ningún CLAUDE.md»
+    escribir(`⚠️  reglas-revisores: no pude mirar qué trae el commit (git: ${git.motivo}) — no se revisó.\n`);
+    return 0;
+  }
   const tocados = [];
   for (const fila of staged.split('\n')) {
     const campos = fila.split('\t');
@@ -335,8 +341,8 @@ function arg(nombre) {
 }
 
 if (require.main === module) {
-  const repo = arg('--repo') || (git(process.cwd(), ['rev-parse', '--show-toplevel']) || process.cwd()).trim();
-  correr({ repo })
+  const repo = arg('--repo') || git(process.cwd(), ['rev-parse', '--show-toplevel']);
+  correr({ repo: repo && repo.trim() })
     .catch((e) => process.stderr.write(`⚠️  reglas-revisores: falló el aviso (${e && e.message ? e.message : e}) — el commit sigue.\n`))
     .finally(() => process.exit(0));
 }

@@ -543,3 +543,140 @@ test('T43 AdoptSession_PlanCambiado_NoQuedaAprobado: la aprobación viaja sólo 
     }
   }
 });
+
+// ── La nota de «en qué estoy» de antes de tomar la historia ─────────────────────────────────────────────────────────
+
+const notaDe = (E, sid) => path.join(E.estado, 'doing', `${sid}.json`);
+/** Una nota con su texto y su hora de fin, anotada `horas` atrás. */
+const anotar = (E, sid, horas, extra = { text: 'releer la historia', endAt: hace(horas - 1) }) => {
+  fs.mkdirSync(path.join(E.estado, 'doing'), { recursive: true });
+  fs.writeFileSync(notaDe(E, sid), JSON.stringify({ at: hace(horas), ...extra }));
+};
+const borradas = (E) => {
+  const f = path.join(E.estado, 'doing.log');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((j) => j.kind === 'DOING_CLEAR') : [];
+};
+const abrir = (E, sid, storyId = '9.9', extra = {}, ...opciones) => E.correr('marker.js',
+  ['set', JSON.stringify({ storyId, storyPath: E.story, repoPath: E.repo }), ...opciones], sid, extra);
+/** Hace tirar una función de `fs` cuando toca un archivo de la carpeta `carpeta` del estado que nombra a la sesión. */
+const fsQueTira = (funcion, carpeta, sid) => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'falla-nota-')), 'falla.js');
+  fs.writeFileSync(f, `const fs = require('fs');
+const real = fs.${funcion};
+fs.${funcion} = (...a) => {
+  if (a.some((x) => String(x).split(/[\\\\/]/).slice(-2)[0] === '${carpeta}' && String(x).includes('${sid}'))) throw Object.assign(new Error('EACCES: sin permiso'), { code: 'EACCES' });
+  return real(...a);
+};
+`);
+  return { NODE_OPTIONS: `--require ${f}` };
+};
+
+// T44 AbrirHistoria_BorraLaNotaDeAntes
+// 🔴 Falla con: abrir la historia sin tocar la nota. `doing` rechaza una nueva y la oficina muestra la hora de ayer.
+test('T44 AbrirHistoria_BorraLaNotaDeAntes @T-2071: sólo la de la sesión que la abre, y queda en doing.log', () => {
+  const E = entorno();
+  anotar(E, 's-abre', 9);
+  anotar(E, 's-otra', 9);
+  const r = abrir(E, 's-abre');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(notaDe(E, 's-abre')), 'la nota de antes se borra');
+  assert.ok(fs.existsSync(notaDe(E, 's-otra')), 'la de otra sesión queda');
+  assert.deepStrictEqual(borradas(E).map((j) => [j.sessionId, j.story, j.reason]), [['s-abre', '9.9', 'story-taken']]);
+  // sin nota no hay nada que borrar ni que decir
+  const sin = abrir(E, 's-sin');
+  assert.strictEqual(sin.status, 0, sin.stderr);
+  assert.doesNotMatch(sin.stderr, /nota/);
+  assert.strictEqual(borradas(E).length, 1);
+  // otra historia en la misma sesión también es abrirla: la espera era de la anterior
+  anotar(E, 's-abre', 0, { waitingFor: 'turno de la suite', waitingSince: hace(0) });
+  assert.strictEqual(abrir(E, 's-abre', '9.8').status, 0);
+  assert.ok(!fs.existsSync(notaDe(E, 's-abre')), 'la espera de la historia anterior se borra');
+});
+
+// T45 HistoriaYaAbierta_NoBorraLaNota
+// 🔴 Falla con: borrar en cada `set`. Retomar o renumerar la corrida perdería la espera que anotó.
+test('T45 HistoriaYaAbierta_NoBorraLaNota @T-2071: la espera anotada con la historia abierta sigue al tocar el marcador', () => {
+  const E = entorno();
+  assert.strictEqual(abrir(E, 's-abre').status, 0);
+  assert.strictEqual(E.correr('marker.js', ['doing', '--waiting-for', 'turno de la suite'], 's-abre').status, 0);
+  const antes = fs.readFileSync(notaDe(E, 's-abre'), 'utf8');
+  assert.strictEqual(abrir(E, 's-abre').status, 0, 'el mismo set otra vez');
+  assert.strictEqual(E.correr('marker.js', ['touch'], 's-abre').status, 0);
+  assert.strictEqual(abrir(E, 's-abre', '9.10', {}, '--renumber').status, 0, 'la misma corrida con otro número');
+  assert.strictEqual(fs.readFileSync(notaDe(E, 's-abre'), 'utf8'), antes);
+  assert.deepStrictEqual(borradas(E), []);
+  // una nota con hora posterior a la apertura no es de antes
+  anotar(E, 's-despues', -1);
+  assert.strictEqual(abrir(E, 's-despues').status, 0);
+  assert.ok(fs.existsSync(notaDe(E, 's-despues')));
+});
+
+// T46 AperturaQueFalla_ConservaLaNota
+// 🔴 Falla con: borrar la nota antes de escribir el marcador, o dejar que la nota frene la apertura.
+test('T46 AperturaQueFalla_ConservaLaNota @T-2071: sin marcador escrito la nota queda; una que no se lee o no se borra no frena', () => {
+  const E = entorno();
+  anotar(E, 's-abre', 9);
+  assert.notStrictEqual(abrir(E, 's-abre', '9.9', fsQueTira('renameSync', 'active', 's-abre')).status, 0, 'el marcador no se pudo escribir');
+  assert.ok(!fs.existsSync(E.activo('s-abre')));
+  assert.ok(fs.existsSync(notaDe(E, 's-abre')), 'sin historia abierta, la nota sigue');
+
+  const seAbreYLoDice = (sid, extra) => {
+    const antes = fs.readFileSync(notaDe(E, sid), 'utf8');
+    const r = abrir(E, sid, '9.9', extra);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(fs.existsSync(E.activo(sid)), `${sid}: la historia se abre igual`);
+    assert.strictEqual(fs.readFileSync(notaDe(E, sid), 'utf8'), antes, `${sid}: la nota queda como estaba`);
+    const lineas = r.stderr.trim().split('\n').filter((l) => /nota anterior/.test(l));
+    assert.strictEqual(lineas.length, 1, r.stderr);
+    assert.match(lineas[0], /doing clear$/, 'todo en una línea, con la salida');
+  };
+  seAbreYLoDice('s-abre', fsQueTira('unlinkSync', 'doing', 's-abre'));
+  // sin saber de cuándo es, no se borra
+  for (const [sid, texto] of [['s-rota', '{rota\n\n'], ['s-nula', 'null'], ['s-sin-hora', '{"text":"releer la historia"}']]) {
+    fs.writeFileSync(notaDe(E, sid), texto);
+    seAbreYLoDice(sid);
+  }
+  assert.deepStrictEqual(borradas(E), []);
+});
+
+// T47 AdoptarYRestaurar_BorranLaNotaDeAntes
+// 🔴 Falla con: borrar la nota sólo en `set`. La sesión que adopta o restaura queda con la hora de su trabajo anterior.
+test('T47 AdoptarYRestaurar_BorranLaNotaDeAntes @T-2071: la de la sesión que toma la historia, y sólo si la toma ahora', () => {
+  const A = entorno();
+  A.arrancar('s-espera', 1);
+  anotar(A, 's-espera', 9);
+  anotar(A, 's-nueva', 9);
+  const a = A.correr('marker.js', ['adopt-session', 's-espera'], 's-nueva');
+  assert.strictEqual(a.status, 0, a.stderr);
+  assert.ok(!fs.existsSync(notaDe(A, 's-nueva')), 'adoptar: la nota de la que adopta se borra');
+  assert.ok(fs.existsSync(notaDe(A, 's-espera')), 'adoptar: la de la otra sesión queda');
+  assert.deepStrictEqual(borradas(A).map((j) => j.sessionId), ['s-nueva']);
+
+  // un restore que se corta con el marcador ya escrito tomó la historia; repetirlo no toca lo anotado después
+  const R = entorno();
+  podada(R);
+  anotar(R, 's-nueva', 9);
+  assert.notStrictEqual(R.correr('marker.js', ['restore', 's-podada'], 's-nueva', conFalla('apertura')).status, 0, 'se corta');
+  assert.ok(!fs.existsSync(notaDe(R, 's-nueva')), 'restaurar: la nota de antes se borra');
+  assert.strictEqual(R.correr('marker.js', ['doing', '--waiting-for', 'turno de la suite'], 's-nueva').status, 0);
+  const r = R.correr('marker.js', ['restore', 's-podada'], 's-nueva', conVentana({}));
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(notaDe(R, 's-nueva')), 'repetido: la espera de después sigue');
+  assert.strictEqual(borradas(R).length, 1);
+
+  // un restore que no llega a escribir el marcador no tomó nada
+  const N = entorno();
+  podada(N);
+  anotar(N, 's-nueva', 9);
+  assert.notStrictEqual(N.correr('marker.js', ['restore', 's-podada'], 's-nueva', conVentana(fsQueTira('renameSync', 'active', 's-nueva'))).status, 0);
+  assert.ok(!fs.existsSync(N.activo('s-nueva')));
+  assert.ok(fs.existsSync(notaDe(N, 's-nueva')), 'sin marcador escrito, la nota sigue');
+
+  // la sesión ya tenía esa misma historia abierta: restaurarla no es tomarla
+  const S = entorno();
+  S.arrancar('s-espera', 1);
+  assert.strictEqual(S.correr('marker.js', ['doing', '--waiting-for', 'turno de la suite'], 's-espera').status, 0);
+  const s = S.correr('marker.js', ['restore', 's-espera'], 's-espera', conVentana({}));
+  assert.strictEqual(s.status, 0, s.stderr);
+  assert.ok(fs.existsSync(notaDe(S, 's-espera')), 'su espera sigue');
+});

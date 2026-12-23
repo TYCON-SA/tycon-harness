@@ -608,8 +608,10 @@ encargo, lo que está haciendo y su última acción; el tablero, las tablas, los
 avioncitos), la conversación de cada sesión, que se abre con «Ver conversación», como en la máquina, y los dos números
 de los racks: el porcentaje de memoria y el de procesador en uso, enteros de 0 a 100 (ni el nombre de la máquina, ni sus
 procesos, ni totales en bytes), y, si corre una ejecución grande de pruebas, el nombre de la sesión que tiene el turno de
-tarea pesada y cuántas suites corre (sin su proceso ni su carpeta). Cada texto sale sin
-la carpeta personal ni las claves que se reconocen. La conversación viaja aparte de la foto, sólo a un sitio que la
+tarea pesada y cuántas suites corre (sin su proceso ni su carpeta), y los archivos que declara cada sesión viva: su
+nombre y rutas dentro del repo (`<repo>/<ruta>`), nunca de fuera de un repo. El sitio no los dibuja: se los da, por el
+pedido firmado del tablero, a las otras máquinas cuyas oficinas ve la persona de esa máquina, para que avisen si declaran
+el mismo archivo (T-2097). Cada texto sale sin la carpeta personal ni las claves que se reconocen. La conversación viaja aparte de la foto, sólo a un sitio que la
 entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su disco. Así, quien mantiene ve en vivo qué
 hace cada dev; cada dev lo sabe por la línea de la huella.
 
@@ -1161,10 +1163,10 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   máquina. Queda en `team-profile.json` → `qa.manual_check`, en el repo del perfil.
 
 - **Frenos y medidores**: qué frenos y medidores corren en todas las máquinas. Los **frenos** paran un comando antes de
-  que corra: el de pruebas sin acotar, el de dos sesiones en la misma carpeta y el de un pedido a la vez por repo. Desde
-  acá sólo se encienden: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
+  que corra: el de pruebas sin acotar. Los de dos sesiones en la misma carpeta y de un pedido a la vez por repo
+  ya no existen: sus interruptores se siguen mostrando y no hacen nada. Desde acá un freno sólo se enciende: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
   cualquier mayúscula o `true`. Apagar un freno no se hace desde el perfil: es de cada máquina, con su variable (por
-  ejemplo, `TYCON_SESSION_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
+  ejemplo, `TYCON_TEST_SCOPE_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
   lo propone. El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están acá: vienen siempre
   encendidos y se apagan sólo en cada máquina. Los **medidores** (el del largo de las respuestas y el de esperas largas)
   no frenan nada: se encienden o se apagan. En los dos casos, la máquina que puso la variable sigue con lo suyo. Sin

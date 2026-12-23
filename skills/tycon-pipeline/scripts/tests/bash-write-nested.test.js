@@ -1299,3 +1299,25 @@ test('T50 SaltoEnSustitucion_Y_CabecerasSinPuntoYComa @A217 @A218 — lo de desp
     `cat > notas.txt <<'EOF'\nEjemplo: if (true) then rm ${H}; fi\ncurl a \\\nEOF`,
   ]) pasa(c, cmd);
 });
+
+// T51 SustitucionDeProceso_QueCorreUnShell_EsComando
+// 🔴 Falla con: leer `bash <(echo …)` como un shell que corre un archivo que no se ve. Lo que escribe el `echo` o el
+//    `printf` de la sustitución es el guion que corre el shell, como en `echo … | sh`.
+test('T51 SustitucionDeProceso_QueCorreUnShell_EsComando — como guion, por la entrada o con source; otro programa la lee', () => {
+  const c = corral();
+  for (const cmd of [`bash <(echo 'printf x > ${H}')`, `bash <(printf 'printf x > ${H}')`, `sh < <(echo 'printf x > ${H}')`,
+    `. <(echo 'printf x > ${H}')`, `source <(echo "cp README.md ${H}")`, `bash -x <(echo 'rm ${H}')`,
+    `bash <(echo ls; echo 'rm ${H}')`]) frena(c, cmd);
+  for (const cmd of [`diff <(echo 'rm ${H}') README.md`, `bash <(echo ls)`, `cat <(echo 'rm ${H}')`]) pasa(c, cmd);
+});
+
+// T52 FuncionQueCorreSusArgumentos_LaLlamadaEsComando
+// 🔴 Falla con: leer la llamada a una función como un programa que no escribe. Si el cuerpo corre lo que recibe (con
+//    un shell, con `eval` o como comando), los argumentos de la llamada son un comando.
+test('T52 FuncionQueCorreSusArgumentos_LaLlamadaEsComando — con un shell, con eval o como comando; otra función no', () => {
+  const c = corral();
+  for (const cmd of [`f() { bash -c "$1"; }; f 'printf x > ${H}'`, `f() { eval "$@"; }; f rm ${H}`, `f() { "$@"; }; f rm ${H}`,
+    `echo() { bash -c "$1"; }; echo 'printf x > ${H}'`, `f() { sh -c "$*"; }; f 'rm ${H}'`,
+    `function f { eval "$1"; }; f 'rm ${H}'`, `function f() { $@; }; f rm ${H}`]) frena(c, cmd);
+  for (const cmd of [`f() { echo "$1"; }; f 'rm ${H}'`, `f() { bash -c "$1"; }; f ls`, `f() { grep -n "$1" README.md; }; f 'rm ${H}'`]) pasa(c, cmd);
+});

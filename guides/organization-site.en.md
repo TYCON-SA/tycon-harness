@@ -607,8 +607,10 @@ assignment, what it is doing and its last action; the board, the tables, the tok
 paper planes), each session's conversation, which opens with «See conversation», as on the machine, and the two numbers
 of the racks: the percentage of memory and of processor in use, whole numbers from 0 to 100 (not the machine's name, nor
 its processes, nor totals in bytes), and, while a large test run is going, the name of the session that holds the
-heavy-test turn and how many suites it runs (not its process nor its folder). Each text leaves
-without the home folder or the keys that are recognized. The conversation travels apart from the snapshot, only to a site
+heavy-test turn and how many suites it runs (not its process nor its folder), and the files each live session declares:
+its name and paths inside the repo (`<repo>/<path>`), never outside a repo. The site does not draw them: through the
+signed board request it hands them to the other machines whose offices that machine's person sees, so they warn when
+they declare the same file (T-2097). Each text leaves without the home folder or the keys that are recognized. The conversation travels apart from the snapshot, only to a site
 that understands it, and the site keeps it only in memory: nothing from the office stays on its disk. So maintainers see
 live what each dev is doing; each dev knows it from the fingerprint line.
 
@@ -1185,10 +1187,10 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   profile repo.
 
 - **Brakes and meters**: which brakes and meters run on every machine. **Brakes** stop a command
-  before it runs: the unscoped-tests brake, the two-sessions-in-one-folder brake and the one-pull-request-per-repo
-  brake. From here they can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
+  before it runs: the unscoped-tests brake. The two-sessions-in-one-folder and the one-pull-request-per-repo brakes
+  no longer exist: their switches are still shown and do nothing. From here a brake can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
   "on" in any case or `true` is accepted. Turning a brake off is not done from the profile: it belongs to each machine,
-  with its variable (for example, `TYCON_SESSION_GUARD=0`), and an "off" written by hand in the profile is ignored, the
+  with its variable (for example, `TYCON_TEST_SCOPE_GUARD=0`), and an "off" written by hand in the profile is ignored, the
   reader names it and the site does not propose it. The dangerous-command brake and the brake on pull requests to main
   that do not complete on their own are not here: they are always on and can only be turned off on each machine.
   **Meters** (response length and long waits) do not stop anything: they can be turned on or off. Either way, a

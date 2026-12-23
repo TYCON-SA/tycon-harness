@@ -1172,7 +1172,7 @@ test('T20 TestChanged_Lane_DespuesDeUnRojo_RepiteSoloLasQueFaltan (T-1446)', () 
   assert.deepStrictEqual(tc.readRunner('✅ a.test.js (1 s)\n❌ b.test.js — rojo\n', ['tests/a.test.js', 'tests/b.test.js']).green, ['tests/a.test.js']);
 });
 
-// ── T-1795: para guardar, lo que cambió desde lo último guardado, no la rama entera ─────────────────────────────────
+// ── T-1795: para guardar, lo que cambió desde la última verde, no la rama entera ─────────────────────────────────
 // Una rama de 15 archivos contra main que ya se empujó, más un arreglo de 2 renglones: el camino corto tomaba «lo tocado»
 // como la rama entera y corría 250 suites (más de una hora) que la CI del pedido repite.
 
@@ -1199,27 +1199,26 @@ const arbol = (t, repo) => {
   assert.match(r.tree, /^[0-9a-f]{40,64}$/);
   return r.tree;
 };
+const BASE = 'origin/main';
+const desdeVerde = (t, repo, green) => tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green, base: BASE });
 
 // 🔴 Falla con: sin `sinceSaved`, lo tocado es la rama entera (15 archivos) y no los 2 renglones de después del empuje.
-test('T21 TestChanged_Lane_DesdeLoUltimoEmpujado_SoloLoNuevo (T-1795)', (t) => {
+test('T21 TestChanged_Lane_DespuesDeLaVerde_SoloLoNuevo (T-1795)', (t) => {
   const { repo } = ramaEmpujada(t);
-  // nada cambió desde el empuje: no hay nada nuevo
-  const quieto = tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null });
-  assert.deepStrictEqual(quieto.files, []);
-  assert.match(quieto.desde, /origin\/trabajo/);
+  // empujada y sin una verde anotada: empujar no es probar (T-2024), se prueba la rama entera
+  assert.strictEqual(desdeVerde(t, repo, null), null);
+  const verde = { tree: arbol(t, repo), branch: 'trabajo', base: BASE, at: 1000 };
+  // nada cambió desde la verde: no hay nada nuevo
+  assert.deepStrictEqual(desdeVerde(t, repo, verde).files, []);
   // un arreglo de 2 renglones en un archivo, sin commitear, y uno nuevo sin seguimiento
   fs.writeFileSync(path.join(repo, 'f3.js'), 'uno arreglado\ndos arreglado\n3\n');
   fs.writeFileSync(path.join(repo, 'nuevo.test.js'), 'nuevo\n');
-  const r = tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null });
-  assert.deepStrictEqual([...r.files].sort(), ['f3.js', 'nuevo.test.js']);
-  // commiteado, igual: lo empujado es la referencia, no el último commit
-  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'el arreglo']);
-  assert.deepStrictEqual([...tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null }).files].sort(), ['f3.js', 'nuevo.test.js']);
+  assert.deepStrictEqual([...desdeVerde(t, repo, verde).files].sort(), ['f3.js', 'nuevo.test.js']);
+  // commiteado y empujado, igual: la referencia es la verde, no el último commit ni lo empujado
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'el arreglo']); git(repo, ['push', '-q', 'origin', 'trabajo']);
+  assert.deepStrictEqual([...desdeVerde(t, repo, verde).files].sort(), ['f3.js', 'nuevo.test.js']);
   // la rama contra main sigue siendo de 16: el carril no cambia su cuenta, sólo lo que se prueba para guardar
-  assert.equal(tc.changedFiles({ repo, base: 'origin/main', env: envGit() }).files.length, 16);
-  // una rama nunca empujada y sin verde anotada: no hay punto de guardado, se prueba la rama entera como hoy
-  git(repo, ['checkout', '-q', '-b', 'sin-empujar']);
-  assert.strictEqual(tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null }), null);
+  assert.equal(tc.changedFiles({ repo, base: BASE, env: envGit() }).files.length, 16);
 });
 
 // 🔴 Falla con: sin la verde anotada, dos vueltas de arreglos antes del primer empuje vuelven a correr la rama entera.
@@ -1227,16 +1226,15 @@ test('T22 TestChanged_Lane_DesdeLaUltimaEjecucionVerde (T-1795)', (t) => {
   const { repo } = ramaEmpujada(t);
   fs.writeFileSync(path.join(repo, 'f1.js'), 'cambiado\n');
   fs.writeFileSync(path.join(repo, 'f2.js'), 'cambiado\n');
-  const verde = { tree: arbol(t, repo), branch: 'trabajo', at: 1000 };
-  // después de la verde, un arreglo en f2: sólo f2 (la verde está más cerca que el empuje, que diría f1 y f2)
+  const verde = { tree: arbol(t, repo), branch: 'trabajo', base: BASE, at: 1000 };
+  // después de la verde, un arreglo en f2: sólo f2
   fs.writeFileSync(path.join(repo, 'f2.js'), 'cambiado otra vez\n');
-  const r = tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: verde });
+  const r = desdeVerde(t, repo, verde);
   assert.deepStrictEqual(r.files, ['f2.js']);
   assert.match(r.desde, /ejecución en verde/);
-  // la verde de otra rama, o un árbol que git no tiene, no sirve: queda el empuje
-  for (const otra of [{ ...verde, branch: 'otra' }, { ...verde, tree: 'f'.repeat(40) }, { at: 5 }]) {
-    const x = tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: otra });
-    assert.deepStrictEqual([...x.files].sort(), ['f1.js', 'f2.js'], JSON.stringify(otra));
+  // la verde de otra rama, la medida contra otra base, o un árbol que git no tiene, no sirve: la rama entera
+  for (const otra of [{ ...verde, branch: 'otra' }, { ...verde, base: 'HEAD~1' }, { ...verde, tree: 'f'.repeat(40) }, { at: 5 }]) {
+    assert.strictEqual(desdeVerde(t, repo, otra), null, JSON.stringify(otra));
   }
   // el árbol del disco no toca el índice de verdad: lo sin seguimiento sigue sin seguimiento
   fs.writeFileSync(path.join(repo, 'suelto.js'), 'x\n');
@@ -1244,25 +1242,26 @@ test('T22 TestChanged_Lane_DesdeLaUltimaEjecucionVerde (T-1795)', (t) => {
   assert.match(git(repo, ['status', '--porcelain']), /\?\? suelto\.js/);
 });
 
-// 🔴 Falla con: traer main después del empuje cuenta como «nuevo» todo lo que trajo main.
-test('T23 TestChanged_Lane_TraerMainDespuesDelEmpuje_NoEsDelCambio (T-1795)', (t) => {
+// 🔴 Falla con: traer main después de la verde cuenta como «nuevo» todo lo que trajo main.
+test('T23 TestChanged_Lane_TraerMainDespuesDeLaVerde_NoEsDelCambio (T-1795)', (t) => {
   const { repo } = ramaEmpujada(t);
+  const verde = { tree: arbol(t, repo), branch: 'trabajo', base: BASE, at: 1000 };
   git(repo, ['checkout', '-q', 'main']);
   for (const f of ['de-main-1.js', 'de-main-2.js']) fs.writeFileSync(path.join(repo, f), 'main\n');
   git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'main avanza']); git(repo, ['push', '-q', 'origin', 'main']);
   git(repo, ['checkout', '-q', 'trabajo']);
   git(repo, ['merge', '-q', '--no-edit', 'origin/main']);
   fs.writeFileSync(path.join(repo, 'f7.js'), 'arreglo\n');
-  // lo de después del empuje trae los de main; la corrida entera se queda con lo que también es de la rama
+  // lo de después de la verde trae los de main; la corrida entera se queda con lo que también es de la rama
   const d = deps({
     changedFiles: () => tc.changedFiles({ repo, base: 'origin/main', env: envGit() }),
-    savedPoint: { since: () => tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null }), markGreen: () => {} },
+    savedPoint: { since: () => desdeVerde(t, repo, verde), markGreen: () => {} },
     laneSuites: (rutas, files) => { d.llamadas.lane = files; return { run: ['tests/a.test.js'] }; },
   });
   const r = tc.runAll({ ...OPTS, lane: true }, d);
   assert.equal(r.code, 0, r.lines.join('\n'));
   assert.deepStrictEqual(d.llamadas.lane, ['f7.js']);
-  assert.match(r.lines.join('\n'), /desde lo último empujado \(origin\/trabajo\): 1 de los 15 archivo\(s\) de la rama/);
+  assert.match(r.lines.join('\n'), /desde la ejecución en verde de las \d\d:\d\d: 1 de los 15 archivo\(s\) de la rama/);
 });
 
 // La prueba del encargo: un arreglo de 2 renglones en una rama de 15 archivos corre sólo las suites de esos 2 renglones;
@@ -1278,25 +1277,25 @@ test('T24 TestChanged_Lane_ArregloChico_SoloSusSuites_ControlIgualQueHoy (T-1795
     laneSuites: (rutas, files) => { pedidas.push(files); return { run: files.map((f) => `tests/${path.posix.basename(f, '.js')}.test.js`) }; },
     ...over,
   });
-  const d = hacer({ files: ['scripts/lib/f3.js'], desde: 'lo último empujado (origin/trabajo)' });
+  const d = hacer({ files: ['scripts/lib/f3.js'], desde: 'la ejecución en verde' });
   const r = tc.runAll({ ...OPTS, lane: true }, d);
   assert.equal(r.code, 0, r.lines.join('\n'));
   assert.deepStrictEqual(pedidas.at(-1), ['scripts/lib/f3.js']);
   assert.deepStrictEqual(d.llamadas.runner, [['tests/f3.test.js']]);
   assert.deepStrictEqual(marcadas, [true], 'la verde queda anotada para la próxima');
   assert.strictEqual(d.llamadas.gates.at(-1).files, 1);
-  // un control tocado después del empuje: el mismo pedido de suites que hoy para ese archivo
+  // un control tocado después de la verde: el mismo pedido de suites que hoy para ese archivo
   const ctrl = 'skills/tycon-pipeline/scripts/lib/save-brake.js';
   const conCtrl = hacer({ files: [ctrl], desde: 'x' }, { changedFiles: () => ({ files: [...rama, ctrl] }) });
   tc.runAll({ ...OPTS, lane: true }, conCtrl);
   assert.deepStrictEqual(pedidas.at(-1), [ctrl]);
-  // nada cambió desde lo guardado: verde sin correr, y no anota otra verde (lo empujado no se probó acá)
+  // nada cambió desde la verde: verde sin correr, y no anota otra
   marcadas.length = 0;
-  const nada = hacer({ files: [], desde: 'lo último empujado (origin/trabajo)' });
+  const nada = hacer({ files: [], desde: 'la ejecución en verde' });
   const rn = tc.runAll({ ...OPTS, lane: true }, nada);
   assert.equal(rn.code, 0, rn.lines.join('\n'));
   assert.deepStrictEqual(nada.llamadas.runner, []);
-  assert.match(rn.lines.at(-1), /nada cambió desde lo último empujado/);
+  assert.match(rn.lines.at(-1), /nada cambió desde la ejecución en verde/);
   assert.deepStrictEqual(marcadas, []);
   // rojo: no se anota verde
   const rojo = hacer({ files: ['scripts/lib/f3.js'], desde: 'x' }, { runPortables: () => ({ code: 1, red: [{ ruta: 'tests/f3.test.js', tail: 'x' }] }) });
@@ -1307,9 +1306,9 @@ test('T24 TestChanged_Lane_ArregloChico_SoloSusSuites_ControlIgualQueHoy (T-1795
     const entera = hacer(since);
     const re = tc.runAll({ ...OPTS, lane: true }, entera);
     assert.strictEqual(pedidas.at(-1).length, 15, JSON.stringify(since));
-    if (since) assert.match(re.lines.join('\n'), /no pude saber qué cambió desde lo último guardado \(git no contestó\): pruebo la rama entera/);
+    if (since) assert.match(re.lines.join('\n'), /no pude saber qué cambió desde la última verde \(git no contestó\): pruebo la rama entera/);
   }
-  // --all: la rama entera, sin mirar lo guardado
+  // --all: la rama entera, sin mirar la verde anotada
   hacer({ files: ['scripts/lib/f3.js'], desde: 'x' });
   tc.runAll({ ...OPTS, lane: true, all: true }, hacer({ files: ['scripts/lib/f3.js'], desde: 'x' }));
   assert.strictEqual(pedidas.at(-1).length, 15);
@@ -1373,12 +1372,13 @@ test('T26 TestChanged_Lane_LaListaDeSuitesNoEligePorNombre (T-1795)', () => {
 // corrida con suites sin medir se anota como verde y no se reintenta; lo nuevo que es sólo una guía o la lista de
 // suites sale «no medido» aunque la rama tenga sus pruebas.
 test('T27 TestChanged_Lane_RojoPendiente_VerdeIncompleta_LoNuevoSinCodigo (T-1795)', (t) => {
-  // en git: lo que dio rojo queda pendiente y se suma a lo nuevo, aunque se empuje después
+  // en git: lo que dio rojo queda pendiente y se suma a lo nuevo, aunque se empuje después; sin una verde, la rama entera
   const { repo } = ramaEmpujada(t);
   const rojo = { branch: 'trabajo', pendientes: ['f5.js'] };
-  assert.deepStrictEqual(tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: rojo }).files, ['f5.js']);
-  assert.match(tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: rojo }).desde, /más lo que dio rojo/);
-  assert.deepStrictEqual(tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: { ...rojo, branch: 'otra' } }).files, []);
+  assert.strictEqual(desdeVerde(t, repo, rojo), null);
+  const conVerde = desdeVerde(t, repo, { ...rojo, tree: arbol(t, repo), base: BASE, at: 1000 });
+  assert.deepStrictEqual(conVerde.files, ['f5.js']);
+  assert.match(conVerde.desde, /más lo que dio rojo/);
 
   const rama = ['scripts/lib/a.js', 'scripts/lib/b.js', 'guides/x.md', 'scripts/tests/suites.json'];
   const marcas = [];
@@ -1404,11 +1404,11 @@ test('T27 TestChanged_Lane_RojoPendiente_VerdeIncompleta_LoNuevoSinCodigo (T-179
   assert.equal(tc.runAll({ ...OPTS, lane: true }, sinBanco).code, 0);
   assert.deepStrictEqual(marcas, [], 'un banco sin medir no anota verde');
   // lo nuevo es sólo una guía y la lista de suites: verde sin correr, sin anotar
-  const soloGuias = hacer({ files: ['guides/x.md', 'scripts/tests/suites.json'], desde: 'lo último empujado (origin/trabajo)' });
+  const soloGuias = hacer({ files: ['guides/x.md', 'scripts/tests/suites.json'], desde: 'la ejecución en verde' });
   const rg = tc.runAll({ ...OPTS, lane: true }, soloGuias);
   assert.equal(rg.code, 0, rg.lines.join('\n'));
   assert.deepStrictEqual(soloGuias.llamadas.runner, []);
-  assert.match(rg.lines.at(-1), /lo que cambió desde lo último empujado .*no es código/);
+  assert.match(rg.lines.at(-1), /lo que cambió desde la ejecución en verde .*no es código/);
   // lo nuevo es código que ninguna suite nombra: la rama entera, como antes, y se dice
   const pedidas = [];
   const sinNombre = hacer({ files: ['scripts/lib/b.js'], desde: 'x' }, { laneSuites: (rutas, files) => { pedidas.push(files); return { run: files.includes('scripts/lib/a.js') ? ['tests/a.test.js'] : [] }; } });
@@ -1419,7 +1419,7 @@ test('T27 TestChanged_Lane_RojoPendiente_VerdeIncompleta_LoNuevoSinCodigo (T-179
   assert.deepStrictEqual(sinNombre.llamadas.runner, [['tests/a.test.js']]);
 });
 
-// Revisión de Fable, vuelta 2. 🔴 Falla con: sin suites desde lo guardado sale verde sin las reglas del repo (que miran
+// Revisión de Fable, vuelta 2. 🔴 Falla con: sin suites desde la última verde sale verde sin las reglas del repo (que miran
 // justo suites.json); y el registro real de verde y rojo no tenía prueba directa.
 test('T28 TestChanged_Lane_SinSuites_LasReglasCorrenIgual_RegistroReal (T-1795)', (t) => {
   for (const since of [{ files: [], desde: 'x' }, { files: ['scripts/tests/suites.json'], desde: 'x' }]) {
@@ -1437,19 +1437,19 @@ test('T28 TestChanged_Lane_SinSuites_LasReglasCorrenIgual_RegistroReal (T-1795)'
   const file = path.join(tmpDir(t, 'tc-registro-'), 'reg.green.json');
   fs.writeFileSync(path.join(repo, 'f1.js'), 'cambiado\n');
   const sp = tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file);
-  sp.markGreen();
+  sp.markGreen({ base: BASE });
   const verde = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.strictEqual(verde.branch, 'trabajo');
+  assert.deepStrictEqual([verde.branch, verde.base], ['trabajo', BASE]);
   assert.strictEqual(verde.tree, arbol(t, repo));
   fs.writeFileSync(path.join(repo, 'f2.js'), 'cambiado\n');
   const otra = tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file);
-  assert.deepStrictEqual(otra.since().files, ['f2.js']);
+  assert.deepStrictEqual(otra.since({ base: BASE }).files, ['f2.js']);
   otra.markRed(['f2.js']);
   otra.markRed(['f9.js', 'f2.js']);
   const conRojo = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepStrictEqual([conRojo.tree, conRojo.pendientes], [verde.tree, ['f2.js', 'f9.js']]);
-  assert.deepStrictEqual([...tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file).since().files].sort(), ['f2.js', 'f9.js']);
-  tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file).markGreen();
+  assert.deepStrictEqual([...tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file).since({ base: BASE }).files].sort(), ['f2.js', 'f9.js']);
+  tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file).markGreen({ base: BASE });
   assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pendientes, undefined);
 });
 
@@ -1465,25 +1465,25 @@ test('T29 TestChanged_Lane_RamasDeError_TopeConservaPendientes_RegistroRoto (T-1
   const sp = () => tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file);
   // lo anotado roto: lo dice, no lo toma por vacío; un rojo encima lo reemplaza
   fs.writeFileSync(file, '{roto');
-  assert.match(sp().since().error, /lo anotado está roto/);
+  assert.match(sp().since({ base: BASE }).error, /lo anotado está roto/);
   sp().markRed(['f4.js']);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { branch: 'trabajo', pendientes: ['f4.js'] });
   // con el tope, la verde conserva lo pendiente; sin tope, lo borra
-  sp().markGreen({ conservarPendientes: true });
+  sp().markGreen({ base: BASE, conservarPendientes: true });
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pendientes, ['f4.js']);
   // sin rama (HEAD suelto): no hay punto de guardado; la verde borra lo anotado y el rojo no anota
   git(repo, ['checkout', '-q', '--detach']);
-  assert.strictEqual(tc.sinceSaved({ repo, env: envGit(), tree: arbol(t, repo), green: null }), null);
+  assert.strictEqual(desdeVerde(t, repo, { tree: arbol(t, repo), branch: 'trabajo', base: BASE }), null);
   sp().markRed(['f6.js']);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pendientes, ['f4.js']);
-  sp().markGreen();
+  sp().markGreen({ base: BASE });
   assert.strictEqual(fs.existsSync(file), false);
 
   // en la corrida: un since que tira, anotar que falla, sin reglas, y el tope que pide conservar lo pendiente
   const rama = ['scripts/lib/a.js'];
   const base = (over) => deps({ changedFiles: () => ({ files: rama }), laneSuites: () => ({ run: ['tests/a.test.js'] }), ...over });
   const tira = base({ savedPoint: { since: () => { throw new Error('se cayó'); }, markGreen: () => {} } });
-  assert.match(tc.runAll({ ...OPTS, lane: true }, tira).lines.join('\n'), /no pude saber qué cambió desde lo último guardado \(se cayó\): pruebo la rama entera/);
+  assert.match(tc.runAll({ ...OPTS, lane: true }, tira).lines.join('\n'), /no pude saber qué cambió desde la última verde \(se cayó\): pruebo la rama entera/);
   const noAnota = base({ savedPoint: { since: () => null, markGreen: () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); } } });
   const rv = tc.runAll({ ...OPTS, lane: true }, noAnota);
   assert.equal(rv.code, 0);
@@ -1496,8 +1496,55 @@ test('T29 TestChanged_Lane_RamasDeError_TopeConservaPendientes_RegistroRoto (T-1
   const muchas = Array.from({ length: tc.LANE_MAX_SUITES + 1 }, (_, i) => `tests/s${i}.test.js`);
   const conTope = base({ laneSuites: () => ({ run: muchas, propias: [] }), savedPoint: { since: () => null, markGreen: (o) => pedidos.push(o) } });
   assert.equal(tc.runAll({ ...OPTS, lane: true }, conTope).code, 0);
-  assert.deepStrictEqual(pedidos, [{ conservarPendientes: true }]);
+  assert.deepStrictEqual(pedidos, [{ base: BASE, conservarPendientes: true }]);
   // una rama nueva (sin punto de guardado) prueba la rama entera sin aviso de error
   const nueva = base({ savedPoint: { since: () => null, markGreen: () => {} } });
-  assert.doesNotMatch(tc.runAll({ ...OPTS, lane: true }, nueva).lines.join('\n'), /desde lo último|no pude saber/);
+  assert.doesNotMatch(tc.runAll({ ...OPTS, lane: true }, nueva).lines.join('\n'), /desde la |no pude saber/);
+});
+
+// 🔴 Falla con: lo empujado tomado por probado (T-2024). Una rama empujada, sin ninguna verde de este camino corto, salía
+// «nada cambió» con 0 y cero pruebas, y el camino corto quedaba en verde. Empujar no es probar.
+test('T30 TestChanged_Lane_RamaEmpujadaSinVerde_NoDiceVerdeSinPruebas (T-2024)', (t) => {
+  const { repo } = ramaEmpujada(t);
+  const file = path.join(tmpDir(t, 'tc-registro-'), 'reg.green.json');
+  const correr = (over = {}, base = 'origin/main') => {
+    const d = deps({
+      changedFiles: () => tc.changedFiles({ repo, base, env: envGit() }),
+      savedPoint: tc.realSavedPoint(repo, envGit(), tmpDir(t, 'tc-raiz-'), file),
+      laneSuites: (rutas, files) => ({ run: files.length ? ['tests/a.test.js'] : [] }),
+      ...over,
+    });
+    return { r: tc.runAll({ ...OPTS, base, lane: true }, d), runner: d.llamadas.runner };
+  };
+  // nunca se probó y ninguna suite nombra lo tocado: «sin pruebas», distinto de 0, y no deja una verde anotada
+  const sinSuites = correr({ laneSuites: () => ({ run: [] }) });
+  assert.strictEqual(sinSuites.r.code, 77, sinSuites.r.lines.join('\n'));
+  assert.match(sinSuites.r.lines.at(-1), /sin pruebas/);
+  assert.strictEqual(fs.existsSync(file), false);
+  // nunca se probó: las pruebas de la rama entera contra main
+  const primera = correr();
+  assert.strictEqual(primera.r.code, 0, primera.r.lines.join('\n'));
+  assert.deepStrictEqual(primera.runner, [['tests/a.test.js']]);
+  assert.strictEqual(primera.r.lines.some((l) => /nada cambió/.test(l)), false);
+  // ya dio verde y no hay nada nuevo: no repite la tanda
+  const segunda = correr();
+  assert.strictEqual(segunda.r.code, 0, segunda.r.lines.join('\n'));
+  assert.deepStrictEqual(segunda.runner, []);
+  assert.match(segunda.r.lines.at(-1), /nada cambió desde la ejecución en verde/);
+  // un arreglo empujado sin probar, después de esa verde: se prueba, aunque lo empujado sea igual al disco
+  fs.writeFileSync(path.join(repo, 'f4.js'), 'arreglo\n');
+  git(repo, ['commit', '-qam', 'sin probar']); git(repo, ['push', '-q', 'origin', 'trabajo']);
+  let pedidos = null;
+  const tercera = correr({ laneSuites: (rutas, files) => { pedidos = files; return { run: ['tests/a.test.js'] }; } });
+  assert.deepStrictEqual([pedidos, tercera.runner], [['f4.js'], [['tests/a.test.js']]]);
+  // una verde medida contra otra base (o sin decir cuál) probó otra cosa: no cubre la rama
+  const anotada = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const otra of [{ ...anotada, base: 'HEAD~1' }, { ...anotada, base: undefined }]) {
+    fs.writeFileSync(file, JSON.stringify(otra));
+    assert.deepStrictEqual(correr().runner, [['tests/a.test.js']], JSON.stringify(otra));
+  }
+  // nada tocado contra la base que se pasó: tampoco es una verde con qué guardar
+  const vacia = correr({}, 'HEAD');
+  assert.strictEqual(vacia.r.code, 77, vacia.r.lines.join('\n'));
+  assert.match(vacia.r.lines.at(-1), /sin pruebas/);
 });

@@ -41,9 +41,9 @@ const DEL_ENTORNO = /^(NODE_ENV|NODE_OPTIONS|TZ|LANG|LC_ALL|CI|DATABASE_URL)$|^(
 const CARPETA_IGNORADA = /\/$/;
 
 function git(repo, args, env) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...(env || {}) }, maxBuffer: 256 * 1024 * 1024 });
-  if (r.error || r.status !== 0) throw new Error(`git ${args[0]}: ${((r.stderr || '') + (r.error ? r.error.message : '')).trim().split('\n')[0]}`);
-  return r.stdout;
+  const r = require('./path-resolver.js').runGit(repo, ['-c', 'core.quotePath=false', ...args], { env: env && { ...process.env, ...env } });
+  if (!r.ok) throw new Error(`git ${args[0]}: ${r.err.split('\n')[0]}`);
+  return r.raw;
 }
 
 /** El árbol de git de lo que hay en el disco bajo `paths` (sin lo ignorado), con `excluir` afuera. */

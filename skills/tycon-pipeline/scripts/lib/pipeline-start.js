@@ -417,6 +417,7 @@ function marcadorEnLaCopia(dir) {
 
 function computeStart(args) {
   const { execFileSync } = require('child_process');
+  const { gitOrThrow, gitOut, idiomaFijo, runGit } = require('../../../../scripts/lib/clean-git-env.js');
   const storyPath = args.story;
   // el único lugar donde vale la carpeta del proceso: el --repo de quien arranca, resuelto al entrar. De acá salen la
   // carpeta, el marcador y la apertura, absolutos, y se leen igual desde cualquier carpeta (lib/run-dir.js)
@@ -491,9 +492,7 @@ function computeStart(args) {
   let ramaSinLeer = null;
   let ramaPropiaSinLeer = false;
   if (others.length) {
-    const gitDe = (dir, ...a) => {
-      try { return execFileSync('git', ['-C', dir, ...a], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
-    };
+    const gitDe = (dir, ...a) => gitOut(dir, a, { maxBuffer: 1024 * 1024 }) || null;
     const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
     const miRaiz = gitDe(repo, 'rev-parse', '--show-toplevel');
     const miRama = gitDe(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -550,10 +549,19 @@ function computeStart(args) {
   }
 
   // PIPE-C1: branch guard.
-  let branch = null;
-  try {
-    branch = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch { /* repo sin git */ }
+  // «Sin git» es sólo cuando git contesta que no hay un repo. Uno que no contestó, o que falló por otra cosa, pausa: tomarlo
+  // por «sin git» correría `git init` sobre un repo que existe, o saltearía el freno de la rama protegida.
+  let sinMirar = null;
+  const mirar = (args, env) => {
+    const r = runGit(repo, args, { env, maxBuffer: 1024 * 1024 });
+    if (r.status === null) sinMirar = `git ${args.join(' ')}: ${r.err || 'no contestó'}`;
+    return r;
+  };
+  const carpetaGit = mirar(['rev-parse', '--git-dir'], idiomaFijo());
+  const hasGit = carpetaGit.ok;
+  if (!hasGit && !sinMirar && !/not a git repository \(or any/i.test(carpetaGit.err)) sinMirar = carpetaGit.err || `git salió ${carpetaGit.status}`;
+  const enRama = mirar(['rev-parse', '--abbrev-ref', 'HEAD']);
+  let branch = enRama.ok ? enRama.out : null;
   // La historia del modo primera vez de tycon-create-story arranca sola: sin git, `git init`; en main/master (o en un repo sin
   // commits), la rama `story/<n>`. Sólo con la marca `origin: first-time` Y la constancia que deja el guion que la
   // escribió (lib/first-time-record.js): la marca sola se escribe a mano, y en un checkout que comparten varias sesiones
@@ -563,21 +571,16 @@ function computeStart(args) {
   const firstTimeMark = fm.origin === 'first-time';
   const firstTimeOk = firstTimeMark && require('./first-time-record.js').isRecorded(os.homedir(), storyPath, storyId);
   if (firstTimeOk) {
-    const gitOut = (...a) => execFileSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const target = `story/${storyId}`;
-    let hasGit = true;
-    try { gitOut('rev-parse', '--git-dir'); } catch { hasGit = false; }
     // Una carpeta adentro de otro repo no es «sin git»: es el repo de otro. Ése no se toca (ni init ni rama).
+    const raiz = hasGit ? mirar(['rev-parse', '--show-toplevel']).out : '';
     let ownRepo = !hasGit;
-    if (hasGit) { try { ownRepo = fs.realpathSync(gitOut('rev-parse', '--show-toplevel')) === fs.realpathSync(repo); } catch { ownRepo = false; } }
-    let current = null;
-    if (hasGit) { try { current = gitOut('symbolic-ref', '--short', 'HEAD'); } catch { /* HEAD suelto: no se toca */ } }
-    let unborn = !hasGit;
-    if (hasGit) { try { gitOut('rev-parse', '--verify', '--quiet', 'HEAD'); } catch { unborn = true; } }
+    if (raiz) { try { ownRepo = fs.realpathSync(raiz) === fs.realpathSync(repo); } catch { ownRepo = false; } }
+    // con HEAD suelto queda vacía: no se toca
+    const current = hasGit ? mirar(['symbolic-ref', '--short', 'HEAD']).out : null;
+    const unborn = !hasGit || !mirar(['rev-parse', '--verify', '--quiet', 'HEAD']).ok;
     if (ownRepo && (!hasGit || ['main', 'master'].includes(current) || (unborn && current && current !== target))) {
-      let exists = false;
-      if (hasGit) { try { gitOut('rev-parse', '--verify', '--quiet', `refs/heads/${target}`); exists = true; } catch { /* no existe */ } }
-      if (exists) {
+      if (hasGit && mirar(['rev-parse', '--verify', '--quiet', `refs/heads/${target}`]).ok) {
         pauses.push({ id: 'PIPE-C1-branch-guard', detail: `Estás en '${current}' y la rama de esta historia, '${target}', ya existe — NO la piso ni cambio a ella solo. Pasá a esa rama (o borrala) y re-corré start.` });
       } else {
         firstTimeGit = { init: !hasGit, unborn, target };
@@ -588,25 +591,25 @@ function computeStart(args) {
   // no hay rama de otra sesión que pisar, que es por lo que la marca hace falta. Sin esto, una historia escrita a mano
   // llegaría al commit sin git, con el chequeo de dependencias salteado sin aviso. No en la carpeta personal, ni en la raíz,
   // ni con la historia afuera: ahí pausa y da el comando a mano.
-  if (!firstTimeGit && !firstTimeOk) {
-    let hasGit = true;
-    try { execFileSync('git', ['-C', repo, 'rev-parse', '--git-dir'], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] }); } catch { hasGit = false; }
-    if (!hasGit) {
-      const target = `story/${storyId}`;
-      const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
-      const repoReal = real(repo);
-      const storyReal = real(storyPath);
-      const aMano = `git -C "${repo}" init && git -C "${repo}" symbolic-ref HEAD refs/heads/${target}`;
-      let porque = null;
-      if (repoReal === real(os.homedir())) porque = 'es tu carpeta personal';
-      else if (repoReal === path.parse(repoReal).root) porque = 'es la raíz del disco';
-      else if (!isInside(storyReal, repoReal)) porque = 'la historia está fuera de esa carpeta';
-      if (porque) {
-        pauses.push({ id: 'PIPE-C1-sin-git', detail: `La carpeta ${repo} no tiene git y no lo inicio solo: ${porque}. Si es la carpeta del proyecto, inicialo a mano y volvé a correr start: ${aMano}` });
-      } else {
-        firstTimeGit = { init: true, unborn: true, target, sinMarca: true };
-      }
+  if (!firstTimeGit && !firstTimeOk && !hasGit && !sinMirar) {
+    const target = `story/${storyId}`;
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    const repoReal = real(repo);
+    const storyReal = real(storyPath);
+    const aMano = `git -C "${repo}" init && git -C "${repo}" symbolic-ref HEAD refs/heads/${target}`;
+    let porque = null;
+    if (repoReal === real(os.homedir())) porque = 'es tu carpeta personal';
+    else if (repoReal === path.parse(repoReal).root) porque = 'es la raíz del disco';
+    else if (!isInside(storyReal, repoReal)) porque = 'la historia está fuera de esa carpeta';
+    if (porque) {
+      pauses.push({ id: 'PIPE-C1-sin-git', detail: `La carpeta ${repo} no tiene git y no lo inicio solo: ${porque}. Si es la carpeta del proyecto, inicialo a mano y volvé a correr start: ${aMano}` });
+    } else {
+      firstTimeGit = { init: true, unborn: true, target, sinMarca: true };
     }
+  }
+  // con esta pausa nada se inicia ni cambia de rama, haya quedado lo que haya quedado en `firstTimeGit`
+  if (sinMirar) {
+    pauses.push({ id: 'PIPE-C1-sin-mirar', detail: `No pude mirar el git de ${repo} (${sinMirar.split('\n')[0]}): no sé si es un repo ni en qué rama está, y no inicio ni cambio nada. Fijate que \`git -C "${repo}" status\` conteste y volvé a correr start.` });
   }
   if (branch && ['main', 'master'].includes(branch) && !firstTimeGit && !pauses.some((p) => p.id === 'PIPE-C1-branch-guard')) {
     const aMano = firstTimeMark && !firstTimeOk
@@ -642,7 +645,7 @@ function computeStart(args) {
   if (firstTimeGit && !pauses.length) {
     const { init, unborn, target, sinMarca } = firstTimeGit;
     try {
-      const run = (...a) => execFileSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      const run = (...a) => gitOrThrow(repo, a, { maxBuffer: 1024 * 1024 });
       if (init) run('init', '-q');
       // Sin commits no hay desde dónde ramificar: se nombra la rama de HEAD, y el primer commit nace en ella.
       if (init || unborn) run('symbolic-ref', 'HEAD', `refs/heads/${target}`);
@@ -798,11 +801,10 @@ function computeStart(args) {
       // Commit de partida: la base de las «líneas tocadas» que mide test-gate.sh.
       // Sin git queda null y test-gate cae a HEAD diciéndolo.
       baseSha: (() => {
-        try { return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() || null; } catch (e) {
-          // No frena el arranque (test-gate cae a HEAD y lo dice), pero no se calla.
-          actions.push(`⚠️ BASE DE COBERTURA: no pude leer el commit de partida (${String((e.stderr || e.message || e)).trim().split('\n')[0]}); test-gate medirá contra HEAD`);
-          return null;
-        }
+        const r = runGit(repo, ['rev-parse', 'HEAD'], { maxBuffer: 1024 * 1024 });
+        // No frena el arranque (test-gate cae a HEAD y lo dice), pero no se calla.
+        if (!r.ok) actions.push(`⚠️ BASE DE COBERTURA: no pude leer el commit de partida (${r.err.split('\n')[0]}); test-gate medirá contra HEAD`);
+        return r.ok && r.out ? r.out : null;
       })(),
       stepsPending: esquema.stepsPending,
       // las vueltas de revisores son de esta ejecución: una ejecución anterior de la misma sesión no las hereda
@@ -1103,13 +1105,12 @@ function computeMissingBeforeStart({ repo, fm, env = process.env, home = os.home
       const clave = (p) => pathKey(p);
       const candidatas = new Set([path.resolve(repo)]);
       try { candidatas.add(fs.realpathSync.native(repo)); } catch { /* sin ruta real: queda la resuelta */ }
-      try {
-        const comun = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-        if (path.basename(comun) === '.git') {
-          candidatas.add(path.dirname(comun));
-          try { candidatas.add(fs.realpathSync.native(path.dirname(comun))); } catch { /* idem */ }
-        }
-      } catch { /* sin git no hay repo principal que buscar */ }
+      // sin git no hay repo principal que buscar
+      const comun = require('../../../../scripts/lib/clean-git-env.js').gitOut(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { maxBuffer: 1024 * 1024 });
+      if (comun && path.basename(comun) === '.git') {
+        candidatas.add(path.dirname(comun));
+        try { candidatas.add(fs.realpathSync.native(path.dirname(comun))); } catch { /* idem */ }
+      }
       const buscadas = new Set([...candidatas].map(clave));
       const proyectos = cfg.projects && typeof cfg.projects === 'object' ? cfg.projects : {};
       const deProyecto = Object.keys(proyectos).filter((k) => buscadas.has(clave(k))).map((k) => proyectos[k] && proyectos[k].mcpServers);

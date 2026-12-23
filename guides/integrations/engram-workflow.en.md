@@ -415,7 +415,19 @@ git merge-tree --write-tree origin/main origin/<rama-del-pedido>   # sale ≠ 0 
 
 The manifest is a list where each branch/session that syncs appends its entry at the end — two
 branches that touched memory will conflict there ALMOST ALWAYS when merging (measured: it happened in both
-merges of 2026-08-22). **The right resolution is NOT merging the JSON by hand**:
+merges of 2026-08-22). **When you bring `main` into your branch, one command resolves it** and keeps the chunks of both
+sides:
+
+```bash
+git merge --abort                                             # sólo si ya tenés el merge chocado a medias
+node <arnés>/scripts/tools/catch-up-main.js --repo <repo>     # 0 hecho o al día · 1 no lo une y deja la rama como estaba
+```
+
+The chunks in `main` keep their order and the branch's go in by date. If both changed `version`, the highest one stays.
+It does not join them if one side cannot be read, if only one of them is missing a chunk that was already there (a short
+index loses memory without an error), if both changed the same chunk in different ways, if a new chunk has no date, or if
+one side deleted the index (the transition above). In those cases it is by hand, and **it is NOT merging the
+JSON line by line**:
 
 ```bash
 # 1. Quedarse con el manifest de la rama que MÁS entradas tenga (casi siempre main)
