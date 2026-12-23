@@ -21,9 +21,10 @@ const path = require('path');
 const SCHEME = 2;
 
 // Los datos de cada paso (número, nombre de máquina y llano, archivo, equivalencia con el marcador viejo, bandera, si
-// espera a una persona, cómo lo prende un modo y su caja en la oficina) viven en scripts/lib/pipeline-steps.json, sin
-// dependencias: lo leen también los modos y la oficina. Qué es cada campo lo dice su `__doc`.
-const DATA = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pipeline-steps.json'));
+// espera a una persona, cómo lo prende un modo y su caja en la oficina) viven al lado, en steps.json, sin dependencias:
+// lo leen también los modos y la oficina. Qué es cada campo lo dice su `__doc`. Va acá y no en la carpeta común de
+// scripts: el pipeline carga solo, también con las skills en un clon aparte.
+const DATA = require('./steps.json');
 const STEPS = DATA.steps;
 // Corre aparte, después del merge (`/tycon-pipeline close`): no está en la numeración.
 const CLOSE_STEP = DATA.close;

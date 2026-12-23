@@ -11,7 +11,7 @@
 const path = require('path');
 
 // los datos de los pasos, los mismos que lee la tabla del pipeline: cada uno dice su caja (`box`)
-const { steps: STEPS, close: CLOSE_STEP } = require(path.join(__dirname, '..', '..', 'lib', 'pipeline-steps.json'));
+const { steps: STEPS, close: CLOSE_STEP } = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'));
 const ALL_STEPS = [...STEPS, CLOSE_STEP];
 
 // Cada caja con los pasos del pipeline que junta, por su nombre de máquina, en el orden de los pasos. Entre todas, cada

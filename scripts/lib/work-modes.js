@@ -38,8 +38,8 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PIPELINE_LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
-// los pasos de la ejecución, de los datos de base (sin dependencias); la tabla del pipeline lee los mismos
-const { steps: STEPS } = require('./pipeline-steps.json');
+// los pasos de la ejecución, de los datos de los pasos (sin dependencias), los mismos que lee la tabla del pipeline
+const { steps: STEPS } = require(path.join(PIPELINE_LIB, 'steps.json'));
 const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
@@ -55,7 +55,7 @@ const ROUNDS_MAX = 6;
 const DEFAULT_ID = 'new-feature';
 
 /**
- * Los pasos de un modo, en el orden de la ejecución, sacados de los datos de los pasos (pipeline-steps.json, `mode` y `modePart`). `runs`: los
+ * Los pasos de un modo, en el orden de la ejecución, sacados de los datos de los pasos (steps.json, `mode` y `modePart`). `runs`: los
  * pasos de `steps.js` que corren si éste está prendido (`plan-review` vive hoy adentro de `approve-plan`, así que no suma
  * uno propio). `core`: no se apaga. `needs`: el paso que tiene que estar prendido. `needsStory`: no se prende sin historia.
  */

@@ -877,14 +877,10 @@ test('T29 SinDisco_LoDelHiloNoMedido @story-2.27 @ac-11 @ac-18', async () => {
 });
 
 test('T30 Pasos_NombresDeLaImagen @story-2.27 @ac-18', () => {
-  // la imagen como la arma su Dockerfile: skills/ y scripts/lib/ lado a lado; la tabla lee sus datos de scripts/lib
-  const imagen = tmp('site-runs-imagen-');
-  const skills = path.join(imagen, 'skills');
+  const skills = tmp('site-runs-skills-');
   const lib = path.join(skills, 'tycon-pipeline', 'scripts', 'lib');
   fs.mkdirSync(lib, { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'), path.join(lib, 'steps.js'));
-  fs.mkdirSync(path.join(imagen, 'scripts', 'lib'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'pipeline-steps.json'), path.join(imagen, 'scripts', 'lib', 'pipeline-steps.json'));
   const M = runs.modelo(tmp('vacia-'), { buzon: mundo({ marcadores: false }), soloBuzon: true, skillsDir: skills });
   assert.strictEqual(M.pasos.fuente, 'skill');
   assert.ok(M.pasos.nombres.every((n) => !/^\d$/.test(n)), 'con nombre');

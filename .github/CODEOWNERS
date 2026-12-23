@@ -251,7 +251,6 @@
 /scripts/lib/people.js @TYCON-SA/harness-owners
 /scripts/lib/pinned-node.js @TYCON-SA/harness-owners
 /scripts/lib/pinned-playwright.js @TYCON-SA/harness-owners
-/scripts/lib/pipeline-steps.json @TYCON-SA/harness-owners
 /scripts/lib/pipelines-block.js @TYCON-SA/harness-owners
 /scripts/lib/platform/contract.js @TYCON-SA/harness-owners
 /scripts/lib/platform/platform.js @TYCON-SA/harness-owners
@@ -785,6 +784,7 @@
 /skills/tycon-pipeline/scripts/lib/status-comment-writer.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/step-runners.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/steps.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/steps.json @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-claim-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-discovery.js @TYCON-SA/harness-owners
