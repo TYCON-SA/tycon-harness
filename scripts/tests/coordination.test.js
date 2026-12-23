@@ -2880,7 +2880,9 @@ test('F159 T1 Open_CopiaSinAprobar_LaDejaYDiceCómoAprobarla: «not trusted» de
 test('F159 T1b Open_CopiaSinAprobar_ConLaPrincipalAprobada_NoOfreceElClick: si la principal ya está aprobada, el click no cambia nada y no se ofrece', () => {
   const t = toy({ profile: { coordination: { max_working: 3 } } });
   const repo = toyRepo(t);
-  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [fs.realpathSync.native(repo)]: { hasTrustDialogAccepted: true } } }));
+  // con la clave que escribe Claude Code (en Windows, con `/` y la unidad en mayúscula), que es la que busca el programa
+  const { claveDeTerminal } = require(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js'));
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [claveDeTerminal(fs.realpathSync.native(repo))]: { hasTrustDialogAccepted: true } } }));
   const r = C.open({ ...t.opts, ...caller(t), repo, name: 'n1', task: 'algo', launcher: countingLauncher(t, 'untrusted') });
   assert.strictEqual(r.ok, false);
   assert.doesNotMatch(r.message, /trust-folder\.js/, r.message);
