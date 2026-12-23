@@ -26,7 +26,6 @@
  *   linea(p) → «0,9 — toca riesgo alto (controles: scripts/x.js)» · «no medido (<motivo>)»
  */
 const path = require('path');
-const { spawnSync } = require('child_process');
 const RP = require('./risk-paths.js');
 const { slashPath } = require('./path-resolver.js');
 
@@ -45,14 +44,14 @@ const CERRADO = new Set(['fixed', 'refuted', 'waived']);
 
 /** Los archivos que cambió la rama contra main, más los sin seguimiento: `{ archivos }` o `{ error }`. */
 function archivosDeGit(repo) {
-  const git = (args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const git = (args) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { maxBuffer: 64 * 1024 * 1024 });
   const mb = git(['merge-base', BASE, 'HEAD']);
-  if (mb.status !== 0 || !mb.stdout.trim()) return { error: `no pude ubicar dónde salió la rama de ${BASE}` };
-  const d = git(['diff', '--name-only', '-z', '--no-renames', mb.stdout.trim()]);
-  if (d.status !== 0) return { error: `no pude leer el cambio contra ${BASE}` };
+  if (!mb.ok || !mb.out) return { error: `no pude ubicar dónde salió la rama de ${BASE}` };
+  const d = git(['diff', '--name-only', '-z', '--no-renames', mb.out]);
+  if (!d.ok) return { error: `no pude leer el cambio contra ${BASE}` };
   const u = git(['ls-files', '-z', '--others', '--exclude-standard']);
-  if (u.status !== 0) return { error: 'no pude listar los archivos sin seguimiento' };
-  return { archivos: [...new Set([...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean))] };
+  if (!u.ok) return { error: 'no pude listar los archivos sin seguimiento' };
+  return { archivos: [...new Set([...d.raw.split('\0'), ...u.raw.split('\0')].filter(Boolean))] };
 }
 
 /** Los críticos abiertos de findings.json (lista o `{ findings }`), o null si no hay de dónde leerlos. */

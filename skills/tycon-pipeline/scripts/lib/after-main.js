@@ -41,7 +41,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { esPapeleoDeLaHuella } = require('./save-ok.js');
 
 const BASE = 'origin/main';
@@ -50,10 +49,7 @@ const CAMBIO_DURANTE = 'la carpeta cambió mientras corría';
 const CAMBIO_DURANTE_ARBOL = 'una carpeta cambió mientras corría';
 const IDENTIDAD = { GIT_AUTHOR_NAME: 'portón', GIT_AUTHOR_EMAIL: 'gate@localhost', GIT_COMMITTER_NAME: 'portón', GIT_COMMITTER_EMAIL: 'gate@localhost' };
 
-function git(repo, args, env) {
-  const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
-  return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String(r.stderr || '').trim() };
-}
+const git = (repo, args, env) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { env: env && { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
 
 // La constancia que deja el propio portón en la carpeta de la evidencia: la escribe después de tomar la foto, y un repo
 // que guarda esa carpeta en git (el privado) la vería cambiar en cada corrida. No es parte de lo que se mide.
@@ -151,7 +147,7 @@ function submoduloSucio(repo) {
 function diferencias(repo, a, b) {
   const r = git(repo, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', a, b]);
   if (!r.ok) throw new Error(`git diff-tree: ${r.err}`);
-  const partes = r.crudo.split('\0').filter(Boolean);
+  const partes = r.raw.split('\0').filter(Boolean);
   const out = [];
   for (let i = 0; i + 1 < partes.length; i += 2) out.push({ rel: partes[i + 1], modo: partes[i].split(' ')[1] });
   return out;

@@ -57,10 +57,11 @@ const READY_VAR = 'TYCON_TEST_ENV_READY';
 const quote = (s) => `'${String(s).split("'").join("'\\''")}'`;
 const readyList = (env) => String(env[READY_VAR] || '').split(':').filter(Boolean);
 
-/** La carpeta raíz del repo de `dir` (la de git), o `dir` si git no contesta. */
+/** La carpeta raíz del repo de `dir` (`{ root }`): la de git, o `dir` si no es un repo. `{ problem }` si git no contestó. */
 function repoRoot(dir) {
-  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', windowsHide: true });
-  return r.status === 0 && r.stdout.trim() ? path.resolve(r.stdout.trim()) : path.resolve(dir);
+  const r = require('../../../../scripts/lib/clean-git-env.js').runGit(dir, ['rev-parse', '--show-toplevel'], { maxBuffer: 1024 * 1024 });
+  if (r.status === null) return { problem: `no pude mirar cuál es la raíz de ${dir} (${r.err || 'git no contestó'})` };
+  return { root: path.resolve(r.out || dir) };
 }
 
 /**
@@ -71,7 +72,8 @@ function siblingDir(dir, name, { story } = {}) {
   if (!SIBLING_NAME.test(name)) return { problem: `{sibling:${name}}: el nombre de un repo, sin barras ni espacios` };
   const hermano = story ? companionNamed(dir, story, name) : null;
   if (hermano) return { dir: hermano };
-  const root = repoRoot(dir);
+  const { root, problem } = repoRoot(dir);
+  if (problem) return { problem: `{sibling:${name}}: ${problem}` };
   const parent = path.dirname(root);
   const base = path.basename(root);
   const cut = base.indexOf('--');

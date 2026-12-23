@@ -106,9 +106,8 @@ function controlesDe(repo, { leerPaquetes = deLosPaquetes } = {}) {
 
 /** ¿El repo tiene en su raíz, sin ignorar, un archivo con ese nombre? Lo responde git: lo seguido y lo nuevo sin ignorar. */
 function tieneArchivo(repo, nombre) {
-  const r = spawnSync('git', ['-C', repo, 'ls-files', '-co', '--exclude-standard', '--', nombre], { encoding: 'utf8', windowsHide: true });
-  if (r.status !== 0) return null;
-  return r.stdout.split('\n').some((l) => l.trim() === nombre);
+  const sale = require('../../../../scripts/lib/clean-git-env.js').gitOut(repo, ['ls-files', '-co', '--exclude-standard', '--', nombre], { maxBuffer: 1024 * 1024 });
+  return sale === null ? null : sale.split('\n').some((l) => l.trim() === nombre);
 }
 
 // lo que dijo el control, en un renglón: sus últimas 8 líneas con texto, hasta 600 letras

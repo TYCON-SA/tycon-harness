@@ -28,10 +28,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 function git(dir, ...args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8' });
+  const r = require('../../../../scripts/lib/clean-git-env.js').runGit(dir, args, { maxBuffer: 1024 * 1024 });
   if (r.error) throw new Error(`git no se pudo ejecutar (${r.error.code || r.error.message})`);   // binario ausente ≠ comando fallido
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')} en ${dir}: ${r.stderr}`);
-  return r.stdout;
+  if (!r.ok) throw new Error(`git ${args.join(' ')} en ${dir}: ${r.err}`);
+  return r.raw;
 }
 
 const STORY_EQ = [

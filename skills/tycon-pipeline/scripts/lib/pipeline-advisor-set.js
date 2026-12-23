@@ -37,13 +37,10 @@ function readJson(p) {
 const _addedLinesCache = new Map();
 function gitAddedLinesByFile(repo) {
   if (_addedLinesCache.has(repo)) return _addedLinesCache.get(repo);
-  const { execFileSync } = require('child_process');
+  const { gitOrThrow } = require('../../../../scripts/lib/clean-git-env.js');
   const result = { byFile: new Map(), untracked: new Set(), gitOk: false };
   try {
-    const diff = execFileSync('git', ['-C', repo, 'diff', '-U0', 'HEAD'], {
-      windowsHide: true,
-      encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    const diff = gitOrThrow(repo, ['diff', '-U0', 'HEAD'], { maxBuffer: 50 * 1024 * 1024 });
     let current = null;
     for (const line of diff.split('\n')) {
       const fm = line.match(/^\+\+\+ b\/(.+)$/);
@@ -52,10 +49,7 @@ function gitAddedLinesByFile(repo) {
         result.byFile.get(current).push(line.slice(1));
       }
     }
-    const untracked = execFileSync('git', ['-C', repo, 'ls-files', '--others', '--exclude-standard'], {
-      windowsHide: true,
-      encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    const untracked = gitOrThrow(repo, ['ls-files', '--others', '--exclude-standard'], { maxBuffer: 10 * 1024 * 1024 });
     for (const f of untracked.split('\n').filter(Boolean)) result.untracked.add(f);
     result.gitOk = true;
   } catch { /* sin git → fallback full content para todo */ }
@@ -246,7 +240,7 @@ function collectPackageDeps(repo, files) {
 function dependenciaCambiada(repo, files) {
   const pkgs = files.filter((f) => /(^|\/)package\.json$/.test(slashPath(String(f))));
   if (!pkgs.length) return false;
-  const { execFileSync } = require('child_process');
+  const { gitOrThrow } = require('../../../../scripts/lib/clean-git-env.js');
   const mapa = depsDelPaquete;
   for (const f of pkgs) {
     // `git show HEAD:<ruta>` busca la ruta como la guarda git, con `/`
@@ -254,10 +248,7 @@ function dependenciaCambiada(repo, files) {
     const abs = path.isAbsolute(f) ? f : path.join(repo, f);
     let antes = null;
     try {
-      antes = JSON.parse(execFileSync('git', ['-C', repo, 'show', `HEAD:${rel}`], {
-        windowsHide: true,
-        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
-      }));
+      antes = JSON.parse(gitOrThrow(repo, ['show', `HEAD:${rel}`], { timeout: 3000, maxBuffer: 1024 * 1024 }));
     } catch (_e) {
       return true;   // package.json nuevo o sin historia: fail-safe hacia CORRER el revisor
     }

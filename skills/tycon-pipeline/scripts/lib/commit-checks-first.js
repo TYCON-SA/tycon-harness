@@ -42,8 +42,7 @@ const ARCHIVO = (stateDir, sid) => path.join(stateDir, 'commit-checks-first', `$
 // cualquier otra cosa no es «sin commits»
 function sinCommits(repo) {
   if (typeof repo !== 'string' || !fs.existsSync(repo)) return false;
-  const r = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', 'HEAD'], { windowsHide: true, encoding: 'utf8' });
-  return !r.error && r.status === 1;
+  return require('../../../../scripts/lib/clean-git-env.js').runGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], { maxBuffer: 1024 * 1024 }).status === 1;
 }
 
 function leer(stateDir, sid) {
@@ -63,10 +62,7 @@ function anotar(stateDir, sid, repo, arbol, ent) {
 // La raíz del arnés desde el que corre este archivo (de la carpeta de las piezas de la skill, cuatro niveles arriba).
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
-const gitEn = (dir, args) => {
-  const r = require('child_process').spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  return !r.error && r.status === 0 ? String(r.stdout || '').trim() : null;
-};
+const gitEn = (dir, args) => require('../../../../scripts/lib/clean-git-env.js').gitOut(dir, args, { timeout: 10000, maxBuffer: 1024 * 1024 });
 
 // La lista de términos con que la máquina mira los nombres: cada lugar donde se busca, con lo que tiene en el disco y en
 // la rama principal remota de su clon (de ahí se lee cuando se puede). No valida la lista: sólo dice si cambió. Null si

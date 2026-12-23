@@ -81,13 +81,13 @@ const REGLAS_QUE_MECH_COMPRUEBA = new Set(['ACCOV-C1', 'ACCOV-C5']);
 // sobre filesTouched — o sea que cubre "un archivo que el hook ya vio y se re-editó por fuera",
 // NO "un archivo que el hook no vio nunca". Ese agujero deja ciego al re-loop (ver
 // lib/ledger-honesty.js). git no tiene ese punto ciego: ve el working tree.
+// Una carpeta que no es un repo da la lista vacía; si git no contestó, tira: no es lo mismo que «no hay cambios».
 function gitArchivosDelWorkingTree(repo) {
-  const { execFileSync } = require('child_process');
+  const { runGit } = require('../../../../scripts/lib/clean-git-env.js');
   const correr = (args) => {
-    try {
-      return execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-        .split(/\r?\n/).filter(Boolean);
-    } catch { return []; }   // sin git / no es repo → fail-open: la ceguera no se puede diagnosticar
+    const r = runGit(repo, args);
+    if (r.status === null) throw new Error(`no pude mirar los cambios de ${repo} (git ${args[0]}: ${r.err || 'git no contestó'})`);
+    return r.ok ? r.raw.split(/\r?\n/).filter(Boolean) : [];
   };
   // 🔴 La base de los paths es la RAÍZ del repo git, NO el `--repo` que nos pasaron.
   // Con `--repo` apuntando a un subdirectorio —un monorepo, o el caso
@@ -204,7 +204,12 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
     onMissing: (nombre, quien) => process.stderr.write(`⚠ el repo hermano «${nombre}» que declara ${companionLib.label(quien)}/.tycon/advisors.yaml no está en disco: sus ediciones no entran al delta\n`),
   });
   const raicesDelDelta = [repo, ...(story ? [path.dirname(path.resolve(String(story)))] : []), ...hermanosDelDelta];
-  const workingTreeDeTodos = () => [repo, ...hermanosDelDelta].flatMap((r) => gitArchivosDelWorkingTree(r));
+  // un repo en el que git no contestó no da un delta chico: va el set completo, con el motivo (abajo, con el registro ciego)
+  let sinMirar = null;
+  const [delPropio, ...deHermanos] = [repo, ...hermanosDelDelta].map((r) => {
+    try { return gitArchivosDelWorkingTree(r); } catch (e) { sinMirar = e.message; return []; }
+  });
+  const workingTreeDeTodos = honesty.sinRuido([...delPropio, ...deHermanos.flat()]);
   const delRepo = (files) => files.filter((f) => raicesDelDelta.some((r) => honesty.esDelRepo(f, r)));
   // sin los probes del pase adversarial ni lo que el pipeline escribe en .advisors/: no es trabajo del repo
   const currentFiles = delRepo(honesty.sinRuido(marker.filesTouched || []));
@@ -294,7 +299,7 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
     // 4ta fuente: el working tree según git, filtrado por mtime posterior a la foto.
     // Las tres de arriba iteran sobre `filesTouched` — si el hook nunca vio el archivo, ninguna lo
     // encuentra. Ésta sí. Los probes del pase adversarial NO cuentan (no son trabajo del repo).
-    for (const f of honesty.sinRuido(workingTreeDeTodos())) {
+    for (const f of workingTreeDeTodos) {
       try {
         const mt = fs.statSync(f).mtimeMs;
         if (mt > cutoff) { deltaByGit.push(f); if (!horaDe.has(f)) horaDe.set(f, mt); }
@@ -317,12 +322,12 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
   const diag = honesty.diagnosticar({
     repoPath: repo,
     registro: [...currentFiles, ...(Array.isArray(marker.fileEvents) ? marker.fileEvents.map((e) => e && e.path) : [])],
-    gitCambiados: gitArchivosDelWorkingTree(repo),
+    gitCambiados: delPropio,
   });
-  if (diag.ciego) {
+  if (diag.ciego || sinMirar) {
     logGate({
       repoPath: repo, name: 'smart-reloop', check: 'ledger-honesty', status: 'blind', iter,
-      gitFiles: diag.gitUtil.length, registroFiles: 0,
+      gitFiles: diag.gitUtil.length, ...(sinMirar ? { motivo: sinMirar } : { registroFiles: 0 }),
       probesDescartados: diag.probesDescartados.length, fueraDelRepo: diag.fueraDelRepo.length,
     });
     const out = {
@@ -330,13 +335,13 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
       iter,
       mode: 'force-full-reloop',
       ledger_blind: true,
-      ledger_blind_reason: diag.razon,
+      ledger_blind_reason: sinMirar || diag.razon,
       git_sees: diag.gitUtil,
       rerun: fullSet.all,
       skipped: [],
       delta_files: [],
       note: 'set COMPLETO por registro ciego, no por elección — ver ledger_blind_reason. ' +
-            'El delta que se habría devuelto NO medía nada: los archivos del repo no estaban en el registro.',
+            `El delta que se habría devuelto NO medía nada: ${sinMirar ? 'git no contestó' : 'los archivos del repo no estaban en el registro'}.`,
     };
     const hintsCiego = reloopHintsFor(fullSet.all, iter, costTier);
     if (hintsCiego) {
@@ -386,7 +391,7 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
     for (const e of Array.isArray(marker.fileEvents) ? marker.fileEvents : []) {
       if (e && e.path && e.ts && delRepo(honesty.sinRuido([e.path])).length) anotarEdicion(e.path, new Date(e.ts).getTime());
     }
-    for (const f of [...currentFiles, ...honesty.sinRuido(workingTreeDeTodos())]) {
+    for (const f of [...currentFiles, ...workingTreeDeTodos]) {
       try { anotarEdicion(f, fs.statSync(f).mtimeMs); } catch { /* borrado → si es nuevo, lo cubre el delta por nombre */ }
     }
   }

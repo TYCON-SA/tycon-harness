@@ -98,10 +98,7 @@ function defaultInvokeCheck({ scriptPath, repo, storyPath, maxMutants, deadlineM
 }
 
 /** El `.git` común de un repo: dos worktrees del mismo repo lo comparten. null si git no contesta. */
-function gitComun(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { windowsHide: true, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
+const gitComun = (dir) => require('../../../../scripts/lib/clean-git-env.js').gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { maxBuffer: 1024 * 1024 });
 
 /**
  * Los repos donde se miden los mutantes: los hermanos que la story toca (lib/companion-repos.js) y el de la story si

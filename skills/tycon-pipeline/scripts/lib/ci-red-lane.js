@@ -30,10 +30,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { isInside } = require('./path-resolver.js');
 
-const git = (repo, args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true });
+const git = (repo, args, timeout) => require('../../../../scripts/lib/clean-git-env.js').runGit(repo, args, { timeout, maxBuffer: 1024 * 1024 });
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas
@@ -216,8 +215,8 @@ function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [],
     return { problema: `«${nombrado.nombre}» no corre en ${p.nombre}: pide ${nombrado.whenFile} en la raíz del repo, y sin correr no frena el arreglo; va por el camino corto de siempre` };
   }
   const punta = git(repo, ['rev-parse', 'HEAD']);
-  if (punta.status !== 0) return { problema: `no pude leer la punta de ${p.nombre} (${String(punta.stderr || '').trim() || 'git no contestó'})` };
-  const sha = punta.stdout.trim();
+  if (!punta.ok) return { problema: `no pude leer la punta de ${p.nombre} (${punta.err || 'git no contestó'})` };
+  const sha = punta.out;
   if (p.commit && sha !== p.commit) return { problema: `la punta de ${p.nombre} (${sha.slice(0, 12)}) no es la que dio rojo (${String(p.commit).slice(0, 12)}): el arreglo se abre sobre el commit de la compilación en rojo` };
   return { ciRojo: { pedido: Number(pedido), control: String(control).trim(), repo, nombre: p.nombre, rama: p.rama || null, etapa: p.etapa || null, puntas: { [repo]: sha }, storyId: r.storyId || null }, archivos: rels };
 }
@@ -244,9 +243,9 @@ function frenoAlGuardar(carril, { correr = (repo, o) => require('./ci-local-chec
  */
 function leerPunta(repo, rama, timeoutMs = 60000) {
   if (!rama) return { problema: 'sin rama' };
-  const r = spawnSync('git', ['-C', repo, 'ls-remote', 'origin', `refs/heads/${rama}`], { encoding: 'utf8', windowsHide: true, timeout: Math.max(1, timeoutMs) });
-  if (r.status !== 0) return { problema: String(r.stderr || (r.error && r.error.message) || 'git no contestó').trim().split('\n')[0] };
-  const sha = (String(r.stdout).match(/^([0-9a-f]{40})\s/m) || [])[1];
+  const r = git(repo, ['ls-remote', 'origin', `refs/heads/${rama}`], timeoutMs);
+  if (!r.ok) return { problema: (r.err || 'git no contestó').split('\n')[0] };
+  const sha = (r.raw.match(/^([0-9a-f]{40})\s/m) || [])[1];
   return sha ? { sha } : { falta: true };
 }
 
@@ -263,8 +262,8 @@ function esperaTrasEmpujar(carril) {
   const c = carril && carril.ciRojo;
   if (!c) return null;
   const punta = git(c.repo, ['rev-parse', 'HEAD']);
-  if (punta.status !== 0) return { problema: `no pude leer la punta de ${c.nombre}` };
-  const local = punta.stdout.trim();
+  if (!punta.ok) return { problema: `no pude leer la punta de ${c.nombre}` };
+  const local = punta.out;
   const empujada = puntaEmpujada(c.repo, c.rama);
   if (!empujada) return { problema: `no pude leer en el servidor la rama del pedido #${c.pedido} (${c.rama || 'sin rama anotada'})` };
   if (empujada !== local) return { problema: `la punta de la copia (${local.slice(0, 12)}) no es la empujada del pedido #${c.pedido} (${empujada.slice(0, 12)}): empujá el arreglo a ${c.rama}, pará la copia ahí y corré ci-wait de nuevo` };
@@ -288,9 +287,8 @@ function lanzarDeFondo({ stateDir, session, lista, modo = '--file' }) {
 function ramasDelCarril(adhoc) {
   const out = [];
   for (const repo of require('./adhoc-base.js').reposDelCarril(adhoc)) {
-    const r = spawnSync('git', ['-C', repo, 'symbolic-ref', '-q', '--short', 'HEAD'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    const rama = r.status === 0 ? String(r.stdout).trim() : '';
-    if (rama) out.push({ repo, nombre: path.basename(repo), rama });
+    const r = git(repo, ['symbolic-ref', '-q', '--short', 'HEAD'], 5000);
+    if (r.ok && r.out) out.push({ repo, nombre: path.basename(repo), rama: r.out });
   }
   return out;
 }

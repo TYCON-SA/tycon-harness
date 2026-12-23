@@ -171,6 +171,12 @@
       ]
     },
     {
+      "why": "la función con que el arnés llama a git: la cargan el marcador y el pipeline, y decide si un control distingue «no hay» de «no pude mirar» (T-1987)",
+      "paths": [
+        "scripts/lib/clean-git-env.js"
+      ]
+    },
+    {
       "why": "lo que el cierre del marcador carga para decir que la sesión termina: corre dentro de él",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/resume-state.js"
