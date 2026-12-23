@@ -43,6 +43,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   · una carpeta bloqueada (`git worktree lock`), una que ya no existe en disco, o la que contiene el cwd de esta sesión;
  *   · una carpeta con una ejecución abierta adentro (su apertura vigente en gates.log, lib/open-runs.js): borrarla deja
  *     la ejecución perdida. Si el registro no se puede leer, no se borra ninguna (@story-8.318);
+ *   · la copia de una ejecución abierta en OTRA carpeta: la que está en su misma rama en un repo hermano, o la que nombra
+ *     su historia (`lectorDeAbiertas`). Limpia y sin commits propios se ve igual que una ya mergeada. Con una ejecución
+ *     abierta que no se puede leer no se borra ninguna, y el motivo dice cuál es y cómo se cierra (@ficha-T-2055);
  *   · al arrancar, además: una carpeta usada en las últimas horas (puede ser de otra sesión viva que acaba de mergear y
  *     sigue ahí) y una recién creada sin trabajo propio (su HEAD es justo la punta de origin/main).
  * Al arrancar no se hace `git fetch`: con los refs de origin viejos se borra de menos, nunca de más.
@@ -206,14 +209,7 @@ function branchNamesStory(branch, story) {
 function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun = false, fetch = false, home = os.homedir(), max = 0, cursor = '' }) {
   const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 0, unreadable: [], cursor: '' };
   // las ejecuciones abiertas (gates.log), leídas una vez y sólo si alguna carpeta llega a borrarse (@story-8.318)
-  let abiertas;
-  // `salvo`: la sesión cuya ejecución terminada se va a cerrar, que no cuenta como la de otra
-  const abiertaEn = (wt, { salvo = null } = {}) => {
-    if (abiertas === undefined) abiertas = ejecucionesAbiertas(home);
-    if (!abiertas.ok) return { why: `no pude ver si tiene una ejecución abierta (${abiertas.error})` };
-    const a = abiertas.lib.abiertasDentro(wt, { eventos: abiertas.eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
-    return a ? { why: `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` } : null;
-  };
+  const abiertas = lectorDeAbiertas(home);
   // los marcadores, las firmas pendientes y las sesiones vivas: también una vez, y sólo si alguna llega a borrarse
   let ctx;
   const contexto = () => { if (ctx === undefined) ctx = leerContexto(home); return ctx; };
@@ -240,7 +236,7 @@ function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun 
     res.checked++;
     const name = path.basename(item.w.path);
     // una carpeta que no se puede juzgar queda, con su motivo, y la pasada sigue con las demás
-    try { juzgarCarpeta(item, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto }); } catch (e) {
+    try { juzgarCarpeta(item, { res, name, cwd, story, idleMs, now, dryRun, home, abiertas, contexto }); } catch (e) {
       res.kept.push({ name, why: `no pude juzgarla (${(e && e.message) || e})` });
     }
   }
@@ -268,7 +264,7 @@ function esPuesto(repo, wtPath) {
  * `sinEspera`: no espera las horas de quietud ni salta la recién creada (quien llama sabe que su trabajo terminó).
  * `salvoSesion`: el id de la sesión que se está cerrando, cuyo archivo de sesión puede tardar en irse.
  */
-function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertaEn, contexto, papelera = 'si-pierde', sinEspera = false, salvoSesion = null }) {
+function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now, dryRun, home, abiertas, contexto, papelera = 'si-pierde', sinEspera = false, salvoSesion = null }) {
   const estricta = Boolean(story) || sinEspera;
   if (cwd && inside(cwd, w.path)) { res.kept.push({ name, why: 'es la carpeta de esta sesión' }); return; }
   if (w.locked) { if (estricta) res.kept.push({ name, why: 'está bloqueada (git worktree lock)' }); return; }
@@ -297,14 +293,15 @@ function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now
   const parada = sesionParadaEn(contexto(), w.path);
   if (parada) { res.kept.push({ name, why: parada }); return; }
   // una ejecución abierta de OTRA sesión adentro: la carpeta queda, y el marcador de la terminada no se cierra
-  const ajena = abiertaEn(w.path, { salvo: marcadorDe(contexto(), w.path) });
-  if (ajena) { res.kept.push({ name, why: ajena.why }); return; }
+  const ajena = abiertas.adentro(w.path, { salvo: marcadorDe(contexto(), w.path) }) 
+    || abiertas.enOtraCopia(repo, w, { cwd, story, idleMs, now, home, abiertas, contexto, papelera, sinEspera, salvoSesion });
+  if (ajena) { res.kept.push({ name, why: ajena }); return; }
   // el marcador de una ejecución terminada se cierra antes de borrar; con cualquier otro, la carpeta queda
   const marca = juzgarMarcadores(contexto(), w.path, { home, dryRun });
   if (marca) { res.kept.push({ name, why: marca }); return; }
   // con la carpeta de una ejecución abierta adentro, borrarla deja la ejecución perdida: se cierra antes
-  const abierta = abiertaEn(w.path);
-  if (abierta) { res.kept.push({ name, why: abierta.why }); return; }
+  const abierta = abiertas.adentro(w.path);
+  if (abierta) { res.kept.push({ name, why: abierta }); return; }
   if (aLaPapelera) {
     // con submódulos, su repo vive en el registro de la carpeta dentro de .git, no en ella: no se mueve a medias
     if (fs.existsSync(path.join(w.path, '.gitmodules'))) { res.kept.push({ name, why: 'tiene submódulos: sus commits viven en el registro de git, no en la carpeta' }); return; }
@@ -599,6 +596,92 @@ function ejecucionesAbiertas(home) {
 }
 
 /**
+ * Las dos preguntas sobre las ejecuciones abiertas, cada una con su motivo para no borrar o null. Lee el registro una vez,
+ * y sólo si alguien pregunta. «Abierta» es la regla del arnés: el último evento de la sesión en gates.log es su apertura.
+ *   · `adentro(wt, { salvo })`: una ejecución abierta con su carpeta en `wt`. `salvo` es la sesión cuya ejecución
+ *     terminada se va a cerrar, que no cuenta como la de otra;
+ *   · `enOtraCopia(repo, w)`: `w` es una copia de trabajo de una ejecución abierta en otra carpeta. No cuenta la
+ *     que se borraría con su carpeta (`seBorraria`): dos copias de una historia terminada se cuidarían entre sí para
+ *     siempre. `opciones` son las de `juzgarCarpeta`.
+ */
+function lectorDeAbiertas(home) {
+  let leidas;
+  let corridas;
+  const leer = () => { if (leidas === undefined) leidas = ejecucionesAbiertas(home); return leidas; };
+  const ciego = () => (leer().ok ? null : `no pude ver si tiene una ejecución abierta (${leer().error})`);
+  return {
+    adentro(wt, { salvo = null } = {}) {
+      if (ciego()) return ciego();
+      const a = leer().lib.abiertasDentro(wt, { eventos: leer().eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
+      return a ? `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` : null;
+    },
+    enOtraCopia(repo, w, opciones) {
+      if (ciego()) return ciego();
+      const { lib, eventos } = leer();
+      if (corridas === undefined) corridas = eventos.filter((e) => e.name === 'run-open' && lib.vigente(e.sesion, { eventos }) === e).map((e) => corridaAbierta(e, lib));
+      // la que está adentro de esta misma carpeta ya la juzgó `adentro`
+      const otras = corridas.filter((c) => !inside(c.runDir, w.path));
+      for (const c of otras) {
+        const mismaRama = c.rama && c.rama === w.branch && (c.repos.some((x) => inside(x, repo) && inside(repo, x)) || c.sinUbicar.has(path.basename(repo).toLowerCase()));
+        if (!mismaRama && ![w.branch, path.basename(w.path)].some((n) => c.nombra(n))) continue;
+        if (!seBorraria(c, opciones)) return `es de una ejecución abierta en ${c.donde}: ${mismaRama ? 'su misma rama' : 'nombra su historia'} ${c.quien}`;
+      }
+      const rota = otras.find((c) => c.error);
+      return rota ? `no pude ver si es de una ejecución abierta ${rota.quien}: ${rota.error}; hasta cerrarla no borro ninguna: marker.js clear-session ${rota.sesion}, con --lost si está perdida` : null;
+    },
+  };
+}
+
+/**
+ * ¿La carpeta de la ejecución `c` también se borraría, con su marcador cerrado? Se juzga en seco como cualquier otra, sin
+ * contar su propia ejecución ni las de otras copias. Un checkout principal, una carpeta que ya no está o una ejecución sin
+ * su marcador, no: esa ejecución sigue abierta.
+ */
+function seBorraria(c, opciones) {
+  if (marcadorDe(opciones.contexto(), c.raiz) !== c.sesion) return false;
+  const repo = mainRepoOf(c.raiz);
+  const w = repo && (listWorktrees(repo) || []).slice(1).find((x) => inside(c.raiz, x.path) && inside(x.path, c.raiz));
+  const target = w && targetRef(repo);
+  if (!target) return false;
+  const res = { removed: [], trashed: [], kept: [], branchKept: [] };
+  const abiertas = { adentro: (wt) => opciones.abiertas.adentro(wt, { salvo: c.sesion }), enOtraCopia: () => null };
+  juzgarCarpeta({ repo, target, w }, { ...opciones, res, name: c.donde, dryRun: true, abiertas });
+  return res.removed.length + res.trashed.length > 0;
+}
+
+/**
+ * Lo que hace falta de una apertura para reconocer sus copias: su rama y sus repos (el suyo, el de la historia y los
+ * hermanos que declaran, companion-repos.js), y `nombra(texto)`, si un nombre dice su historia. Con `error`, no se pudo
+ * saber. `sinUbicar`: los tramos de la ruta de cada hermano declarado que no se encontró (dos repos con ese nombre, o una
+ * copia que no está al lado de su repo): un repo que se llama así puede ser el hermano. Si su carpeta ya no está no es un
+ * error: el registro no guarda la rama, y sólo quedan las que nombran su historia.
+ */
+function corridaAbierta(e, lib) {
+  const c = { sesion: e.sesion, runDir: e.runDir, quien: `(story ${e.story || '?'}, sesión ${e.sesion})`, donde: 'una carpeta que ya no está', raiz: String(e.repo || e.runDir), rama: null, repos: [], sinUbicar: new Set(), nombra: () => false, error: null };
+  try {
+    const libs = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+    const hermanos = require(path.join(libs, 'companion-repos.js'));
+    const story = e.story ? String(e.story) : '';
+    // `ABC-1.4` también se nombra `1.4`: las ramas suelen ir sin el prefijo del producto
+    const numeros = story ? [story, story.replace(/^[a-z]+[._-](?=\d+[._-]\d)/i, '')] : [];
+    c.nombra = (texto) => numeros.some((n) => hermanos.ramaNombraLaStory(texto, n) || branchNamesStory(texto, n));
+    const rutas = [e.repo, e.runDir].filter((p) => typeof p === 'string' && path.isAbsolute(p));
+    if (!rutas.length) throw new Error('su apertura no dice en qué carpeta está');
+    // `throwIfNoEntry` sólo perdona que no exista: una que no se deja mirar tira
+    const dir = rutas.find((p) => fs.statSync(p, { throwIfNoEntry: false }));
+    if (!dir) return c;
+    c.raiz = lib.raizDeGit(dir) || dir;
+    c.donde = path.basename(c.raiz);
+    const t = require(path.join(libs, 'work-id.js')).trabajoDe(dir);
+    if (t.noMedido || t.fuera) throw new Error(t.problema);
+    c.rama = t.rama || null;
+    const onMissing = (m) => String(m).toLowerCase().split(/[\\/]/).forEach((tramo) => c.sinUbicar.add(tramo));
+    if (c.rama) c.repos = hermanos.runRepos(dir, e.storyPath, { asDeclared: true, onMissing }).map(mainRepoOf).filter(Boolean);
+  } catch (err) { c.error = String((err && err.message) || err).split('\n')[0]; }
+  return c;
+}
+
+/**
  * La lectura de las aperturas cuando este archivo viaja suelto, sin open-runs.js (el banco lo copia solo): los renglones
  * `run-open` y `run-close` de gates.log, el último de cada sesión, y la carpeta adentro por prefijo de ruta.
  */
@@ -616,6 +699,7 @@ function lectorSuelto() {
       }
       return { ok: true, eventos };
     },
+    vigente: (sid, { eventos }) => eventos.filter((e) => e.sesion === sid).pop() || null,
     abiertasDentro(carpeta, { eventos = [] } = {}) {
       const ultimo = new Map();
       for (const e of eventos) ultimo.set(e.sesion, e);
@@ -809,16 +893,10 @@ function trashIfEntered(dir, { home = os.homedir(), cwd = process.cwd(), fetch =
   const res = { removed: [], trashed: [], kept: [], branchKept: [], checked: 1, unreadable: [], dest: {} };
   let ctx;
   const contexto = () => { if (ctx === undefined) ctx = leerContexto(home); return ctx; };
-  let abiertas;
-  const abiertaEn = (wt, { salvo = null } = {}) => {
-    if (abiertas === undefined) abiertas = ejecucionesAbiertas(home);
-    if (!abiertas.ok) return { why: `no pude ver si tiene una ejecución abierta (${abiertas.error})` };
-    const a = abiertas.lib.abiertasDentro(wt, { eventos: abiertas.eventos }).abiertas.find((x) => !salvo || x.sesion !== salvo);
-    return a ? { why: `tiene una ejecución abierta (story ${a.story || '?'}, sesión ${a.sesion})` } : null;
-  };
+  const abiertas = lectorDeAbiertas(home);
   const name = path.basename(w.path);
   try {
-    juzgarCarpeta({ repo, target, w }, { res, name, cwd, story: null, idleMs: 0, now, dryRun, home, abiertaEn, contexto, papelera: 'siempre', sinEspera: true, salvoSesion });
+    juzgarCarpeta({ repo, target, w }, { res, name, cwd, story: null, idleMs: 0, now, dryRun, home, abiertas, contexto, papelera: 'siempre', sinEspera: true, salvoSesion });
   } catch (e) { return { trashed: false, why: `no pude juzgarla (${(e && e.message) || e})` }; }
   if (res.trashed.length) return { trashed: true, dest: res.dest[name] || null, ...(res.branchKept.length ? { branchKept: res.branchKept[0] } : {}) };
   return { trashed: false, why: res.kept.length ? res.kept[0].why : 'no la toqué' };

@@ -97,21 +97,18 @@ function loUsaElProducto(raiz, carpeta) {
   return usa;
 }
 
-/** ¿El repo de `raiz` no es ninguno de la corrida? false si no se puede saber. */
+/** ¿El repo de `raiz` no es ninguno de la corrida (companion-repos.js `runRepos`)? false si no se puede saber. */
 function fueraDeLaCorrida(raiz, { storyPath, repoPath }) {
   const propio = comunDe(raiz);
   if (!propio) return false;
-  const deLaCorrida = [repoPath, storyPath ? path.dirname(path.resolve(String(storyPath))) : null]
-    .filter(Boolean).map((d) => raizDelRepo(path.join(path.resolve(String(d)), '_')));
-  if (deLaCorrida.includes(null)) return false;
-  const { parseEvidenceConfig } = require('./evidence-config.js');
-  const repos = new Set(deLaCorrida);
-  for (const r of deLaCorrida) {
-    const cfg = parseEvidenceConfig(r);
-    // un hermano declarado que no está en disco: no se sabe dónde está su código, y un archivo de otro repo puede ser suyo
-    if (cfg.missing.length) return false;
-    for (const h of cfg.roots) repos.add(path.resolve(r, String(h)));
-  }
+  // la carpeta de la corrida tal cual, no su raíz: el delta la pasa igual, y una historia relativa sale de ahí
+  const corrida = path.resolve(String(repoPath));
+  const historia = storyPath ? path.resolve(corrida, String(storyPath)) : null;
+  if (!raizDelRepo(path.join(corrida, '_')) || (historia && !raizDelRepo(historia))) return false;
+  // un hermano declarado que no está en disco: no se sabe dónde está su código, y un archivo de otro repo puede ser suyo
+  let falta = false;
+  const repos = require('./companion-repos.js').runRepos(corrida, historia, { asDeclared: true, onMissing: () => { falta = true; } });
+  if (falta) return false;
   const comunes = new Set();
   for (const r of repos) {
     // un hermano que no está en disco: no se sabe si el archivo es suyo
@@ -121,6 +118,16 @@ function fueraDeLaCorrida(raiz, { storyPath, repoPath }) {
     comunes.add(c);
   }
   return !comunes.has(propio);
+}
+
+/**
+ * ¿`file` está en un repo de la corrida, en cualquiera de sus copias? Es la misma pregunta que se hace `pideOtraVuelta`:
+ * lo que pide otra vuelta por su repo también entra al delta. Fuera de todo repo, no; si no se puede saber, sí.
+ */
+function inRunRepos(file, { storyPath, repoPath }) {
+  const raiz = raizDelRepo(file);
+  if (raiz === null) return false;
+  try { return !fueraDeLaCorrida(raiz, { storyPath, repoPath }); } catch (_) { return true; }
 }
 
 function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
@@ -181,4 +188,4 @@ function cuentaSiempre(file) {
   try { return require('./save-ok.js').esSensible(rel); } catch (_) { return true; }
 }
 
-module.exports = { pideOtraVuelta, raizDelRepo, cuentaSiempre };
+module.exports = { pideOtraVuelta, inRunRepos, raizDelRepo, cuentaSiempre };

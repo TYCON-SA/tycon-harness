@@ -161,6 +161,28 @@ test('Reloop_CodeInAnotherWorktreeOfADeclaredSibling_StillRounds', (t) => {
   assert.equal(pideOtraVuelta(path.join(copia, 'src', 'b.js'), { storyPath: story, repoPath: copia }), true);
 });
 
+// 🔴 Falla con: buscar el repo de la historia con un tope de carpetas. Con la historia muy adentro, su configuración no se
+//    lee, y el código del hermano que ella declara deja de pedir otra vuelta.
+test('Reloop_SiblingDeclaredByADeepStoryRepo_StillRounds', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'reloop-code-honda-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const en = (n) => path.join(base, n);
+  for (const n of ['corrida', 'specs-repo', 'hermano', 'ajeno']) execFileSync('git', ['init', '-q', en(n)]);
+  fs.mkdirSync(path.join(en('specs-repo'), '.tycon'));
+  fs.writeFileSync(path.join(en('specs-repo'), '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - ../hermano\n');
+  const honda = path.join(en('specs-repo'), ...Array.from({ length: 14 }, (_, i) => `d${i}`));
+  fs.mkdirSync(honda, { recursive: true });
+  const donde = { storyPath: path.join(honda, 'story-9-9.md'), repoPath: en('corrida') };
+  for (const n of ['corrida', 'specs-repo', 'hermano']) assert.equal(pideOtraVuelta(path.join(en(n), 'src', 'a.js'), donde), true, n);
+  assert.equal(pideOtraVuelta(path.join(en('ajeno'), 'src', 'a.js'), donde), false, 'un repo que nadie declara no es de la corrida');
+  // con la corrida en una subcarpeta, una historia relativa sale de esa subcarpeta, como en el delta
+  const sub = path.join(en('corrida'), 'sub');
+  fs.mkdirSync(sub);
+  const relativa = { storyPath: path.relative(sub, donde.storyPath), repoPath: sub };
+  for (const n of ['corrida', 'specs-repo', 'hermano']) assert.equal(pideOtraVuelta(path.join(en(n), 'src', 'a.js'), relativa), true, `relativa: ${n}`);
+  assert.equal(pideOtraVuelta(path.join(en('ajeno'), 'src', 'a.js'), relativa), false, 'relativa: ajeno');
+});
+
 // 🔴 Falla con (pase adversarial): un hermano declarado que no está en disco, escrito con un nombre suelto o con «~/»,
 //    resuelto como una carpeta DENTRO del repo de la corrida: no genera duda, y el código del hermano clonado en otro
 //    lado deja de pedir otra vuelta.

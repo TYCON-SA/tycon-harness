@@ -1093,10 +1093,12 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
   pestaña destino.
 
-**Pasar el tope no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es la firma
-`adhoc-lane:sobre-cupo`, y la elige el dueño: con su
+**Pasar el tope, casi siempre, no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es
+la firma `adhoc-lane:sobre-cupo`, y la elige el dueño: con su
 click en el cuadro, en la pestaña que hace el trabajo o en la tuya mientras seas la coordinadora vigente, o en su
-terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No valen un «aprobado» reenviado ni la delegación. Cuentan sólo
+terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No vale un «aprobado» reenviado. La firmás vos por
+delegación sólo si el perfil la nombra en `approvals.delegated_signing` y la lista es de los repos del arnés que nombra
+`team-repos.json`, sin nada de riesgo alto: queda anotado y sale en el parte. En un producto, siempre el dueño. Cuentan sólo
 los archivos de implementación que el arreglo cambió: lo traído de `main`, las pruebas, las guías y las sondas no suman. Al
 pasar el cupo, el arreglo frena al editar y no guarda, y el mensaje recomienda la historia. Límite: mide la rama en la que se
 trabaja y lo que ya está en el disco. Trabajo armado en otra rama y empujado por su nombre, o creado en el mismo comando que
@@ -1617,6 +1619,12 @@ muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado 
 puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
 sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
 
+**Una máquina que ya leía el tablero del sitio no pasa sola al suyo.** Si el sitio contesta que no tiene tablero, que no
+tiene disco o que no tiene centro, puede ser un disco vacío o sin montar: contesta igual que un sitio sin migrar. Cada
+cambio queda en la cola de la máquina, `board.js` lo dice, y sale cuando el sitio vuelve a tener el tablero. El sitio
+dice «sin tablero» sólo con su carpeta del tablero limpia: si queda un rastro (el contador, la historia, la marca de la
+migración o un temporal), dice que lo perdió, y nombra los temporales que no pudo recuperar solo.
+
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
 contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el
@@ -1841,7 +1849,7 @@ la de un producto. Cada una, con su porqué.
 | Una ficha por sesión | aviso | El aviso de cada turno de la coordinadora, una vez por sesión: la que lo último que anotó es que espera su pedido (la CI, la cola, que entre o que lo encolen; no un turno, un pase, los revisores, una firma ni una decisión) «dejó su ficha en un pedido», y la que después anotó otro número T-n, «anotó T-n». La que traspasó su pedido (`pr-keeper.js hand-off`, con el cuidador vivo): «cerrala ya»; si trabaja, cuando quede quieta, y con cambios sin commitear o un «no» de `close`, todavía no. A ésas no les ofrece lo liviano, y el freno de nadie quieto no las cuenta. Lee el registro de `marker.js doing` del último día, la nota de ahora y los traspasos del cuidador; no frena. El traspaso no se anota si nadie miraría el pedido (sin cuidador vivo, otro repo o un borrador). |
 | Las sesiones le escriben a la coordinadora sólo en cuatro casos | nadie | `coordination.js open` lo pone en el encargo de cada sesión que abre; ningún control mira los mensajes. |
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
-| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
+| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint, `todo.md`, las líneas de base ni el censo de crecimiento. También suma lo de afuera (T-2097): las sesiones de la otra máquina, que llegan con la foto de su oficina al sitio y vuelven por el pedido firmado del tablero («Kiko (máquina B)»), y las ramas `wt/*` empujadas que no entraron a main, con un commit de los últimos 7 días («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` lo dice antes de la firma de la lista; con el sitio caído dice «no pude mirar la otra máquina» y sigue. No frena ni ordena: el orden lo decide la coordinadora (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |

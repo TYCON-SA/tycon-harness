@@ -192,11 +192,15 @@ test('T7 RealHomeGuard_ChildWithoutRootsVar_KeepsCarriedRoots @story-8.321 @ac-1
     'console.log(JSON.stringify({ afuera, propia }));',
   ].join('\n');
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('TYCON_') && k !== 'NODE_OPTIONS'));
+  // entre comillas, Node lee la barra invertida de NODE_OPTIONS como escape: la ruta va escapada, o en Windows (`C:\…`) la
+  // hija no encuentra el arranque y no corre
   for (const [nombre, extra] of [['sin las variables', {}], ['con las raíces vacías', { TYCON_REAL_HOME_GUARD_ROOTS: '[]' }]]) {
     fs.rmSync(log, { force: true });
-    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: { ...base, HOME: otra, USERPROFILE: otra, NODE_OPTIONS: `--require "${arranque}"`, ...extra } });
+    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: { ...base, HOME: otra, USERPROFILE: otra, NODE_OPTIONS: `--require ${JSON.stringify(arranque)}`, ...extra } });
     assert.deepEqual(lastJson(r.stdout), { afuera: 'EPERM', propia: 'pasó' }, `${nombre}: ${r.stdout}${r.stderr}`);
-    assert.ok(fs.readFileSync(log, 'utf8').includes(path.join(home, '.claude', 'x.txt')), `${nombre}: anotado en el registro que viaja`);
+    // se lee como JSON: en el texto crudo la barra invertida de una ruta de Windows está duplicada
+    const anotadas = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).flatMap((l) => JSON.parse(l).targets);
+    assert.ok(anotadas.includes(path.join(home, '.claude', 'x.txt')), `${nombre}: anotado en el registro que viaja`);
     assert.ok(!fs.existsSync(path.join(home, '.claude', 'x.txt')), nombre);
   }
 });

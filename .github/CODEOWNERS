@@ -5,6 +5,7 @@
 /**/hooks.json @TYCON-SA/harness-owners
 /**/settings*.json @TYCON-SA/harness-owners
 /**/team-profile.json @TYCON-SA/harness-owners
+/**/team-repos.json @TYCON-SA/harness-owners
 /.githooks/pre-commit-checks @TYCON-SA/harness-owners
 /.github/CODEOWNERS @TYCON-SA/harness-owners
 /.github/control-changes.jsonl @TYCON-SA/harness-owners
@@ -378,7 +379,6 @@
 /scripts/production/guard-libs/lib/guard-record.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/legacy-names.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/repos-root.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/shell-parse.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/skills-dir.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/tycon-config.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/setup/harness/tycon-home.js @TYCON-SA/harness-owners
@@ -865,3 +865,4 @@
 /skills/tycon-pipeline/steps/step-11-prepare-commit.md @TYCON-SA/harness-owners
 /skills/tycon-story-followup-link/scripts/on-story-create.js @TYCON-SA/harness-owners
 /team-profile.json @TYCON-SA/harness-owners
+/team-repos.json @TYCON-SA/harness-owners

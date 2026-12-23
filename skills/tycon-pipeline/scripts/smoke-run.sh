@@ -83,7 +83,8 @@ ENTORNO=""
 EJERCITA=""
 # --compare (historia 8.167): además del humo de siempre, el comando se corre con main y con el cambio, aislados y sin
 # red, y el resultado queda en compare-previous.json de la corrida. --covers <archivo>[:<subcomando>],…: los
-# candidatos que cubre un humo que corre un laboratorio con {raiz}; va sólo con --compare.
+# candidatos que cubre un humo que corre un laboratorio con {raiz}; va sólo con --compare. Repetida, suma: vale lo mismo
+# que la lista con comas.
 # Un humo comparado ya corre en una casa de prueba y con el navegador apagado (TYCON_CHROME=0): la corrida única por
 # lib/isolated-run.js y los dos lados de la comparación por lib/compare-previous.js. Envolverlo en
 # `env HOME=<temporal> TYCON_CHROME=0` no hace falta; si viene envuelto, igual se sabe qué archivo corre y cubre sin --covers.
@@ -136,7 +137,7 @@ while true; do
         echo "smoke-run.sh: --covers necesita los candidatos que cubre (ej: --covers skills/x/marker.js:adhoc)" >&2
         exit 2
       fi
-      COVERS="$2"; COVERS_SET=1; shift 2 ;;
+      COVERS="${COVERS:+$COVERS,}$2"; COVERS_SET=1; shift 2 ;;
     # La expectativa, escrita antes de correr. Texto libre: no la evalúa este envoltorio (para eso
     # están `curl -f` / `jq -e` dentro del comando); la lee el revisor de cierre contra la salida guardada
     # (DODRT-W4). Vacía, sólo blancos, o con `--` como «valor» → exit 2 sin correr nada.

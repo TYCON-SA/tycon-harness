@@ -533,9 +533,14 @@ test('T53 Notify_Night_FallsBackToOldChannel @story-7.40 @ac-20', () => {
     const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'espia-'));
     const auth = (fuente) => { vistos.length = 0; RS.obtain({ nombre: 'r', fuente }, dir); return (vistos.find((v) => v.includes('clone')) || '').match(/AUTHORIZATION: (\\w+)/i); };
     const out = { azure: auth('https://dev.azure.com/acme/Proy/_git/r'), disfrazada: auth('https://otro.example/dev.azure.com/r'), github: auth('https://github.com/acme/r') };
+    require('fs').rmSync(dir, { recursive: true, force: true });
     process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, m]) => [k, m ? m[1].toLowerCase() : null]))));`;
-  const sinGithub = JSON.parse(spawnSync(process.execPath, ['-e', espia], { encoding: 'utf8', env: { PATH: process.env.PATH, CLONE_TOKEN: TOKEN } }).stdout);
-  assert.deepStrictEqual(sinGithub, { azure: 'bearer', disfrazada: null, github: null }, 'la de Azure no sale de Azure');
-  const conGithub = JSON.parse(spawnSync(process.execPath, ['-e', espia], { encoding: 'utf8', env: { PATH: process.env.PATH, CLONE_TOKEN: TOKEN, GITHUB_CLONE_TOKEN: TOKEN } }).stdout);
-  assert.strictEqual(conGithub.github, 'basic', 'a GitHub, su permiso propio');
+  // con una carpeta temporal propia (node la lee de TMPDIR, o de TEMP en Windows): ahí se ve si el espía deja algo
+  const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'notify-espia-'));
+  const conEspia = (extra) => JSON.parse(spawnSync(process.execPath, ['-e', espia], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, TMPDIR: temporal, TEMP: temporal, TMP: temporal, CLONE_TOKEN: TOKEN, ...extra } }).stdout);
+  assert.deepStrictEqual(conEspia({}), { azure: 'bearer', disfrazada: null, github: null }, 'la de Azure no sale de Azure');
+  assert.strictEqual(conEspia({ GITHUB_CLONE_TOKEN: TOKEN }).github, 'basic', 'a GitHub, su permiso propio');
+  assert.deepStrictEqual(fs.readdirSync(temporal), [], 'el espía no deja su carpeta en la temporal');
+  fs.rmSync(temporal, { recursive: true, force: true });
 });

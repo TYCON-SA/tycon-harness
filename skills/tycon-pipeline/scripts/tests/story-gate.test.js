@@ -36,6 +36,7 @@ const mismaRuta = (a, b) => {
 };
 const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
 const { crecimientoEstable } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'growth-ratio.js'));
+const { hasPath, slashPath } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'path-forms.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
@@ -1468,7 +1469,7 @@ test('T37 StoryGate_BuzonYRegistro_NoSeEscriben @story-8.183 @ac-20: Edit, Write
 
 test('T51 StoryGate_EnlaceAlBuzon_Frena @story-8.183 @ac-20: un enlace (blando o duro) al buzón, al registro o a un candado de vigilante no pasa', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  const E = conBarras(stateDir);
   fs.mkdirSync(path.join(E, 'office', 'inbox', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   conEnv(SIN_REGISTRO, () => {
@@ -1545,7 +1546,8 @@ test('PlanReview_FolderProtected_AndResultOnlyFromRunner (T28, el freno) @story-
   const E = stateDir;
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
-  const res = path.join(E, 'plan-review', 's1', 's1.resultado.json');
+  // la ruta como la escribe el comando (en Windows, con `/`: sin comillas, bash toma cada `\` como escape)
+  const res = conBarras(path.join(E, 'plan-review', 's1', 's1.resultado.json'));
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   const lite = path.join(SCRIPTS, 'workflow-lite.js');
   const wf = path.join(SCRIPTS, 'adversarial-verify.workflow.js');
@@ -1617,7 +1619,10 @@ test('CopiaPorOtroProgramaOEnvoltorio_AlEstado_Frena (fila 223, el freno)', () =
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const res = path.join(E, 'plan-review', 's1', 's1.resultado.json');
-  const S = path.join(repo, 'falso.json');
+  // las rutas como las escribe el comando cuando van sin comillas (en Windows, con `/`: bash toma cada `\` como escape);
+  // entre comillas simples la forma nativa ya se lee bien y se sigue probando
+  const resSuelto = conBarras(res);
+  const S = conBarras(path.join(repo, 'falso.json'));
   fs.writeFileSync(S, '{}');
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   conEnv(SIN_REGISTRO, () => {
@@ -1675,12 +1680,12 @@ test('CopiaPorOtroProgramaOEnvoltorio_AlEstado_Frena (fila 223, el freno)', () =
     // de la sexta vuelta: un programa por su ruta adentro de una sustitución que cierra después de un blanco (la ruta
     // del destino sin comillas: citada adentro de la sustitución no se lee en ninguna versión, y es de otra fila)
     for (const [abre, cierra] of [['$(', ')'], ['`', '`']]) {
-      frena(`${abre}/bin/cp ${S} ${res}${cierra}`);
-      frena(`X=1 ${abre}/bin/cp ${S} ${res}${cierra}`);
-      frena(`true && ${abre}/bin/mv ${S} ${res}${cierra}`);
+      frena(`${abre}/bin/cp ${S} ${resSuelto}${cierra}`);
+      frena(`X=1 ${abre}/bin/cp ${S} ${resSuelto}${cierra}`);
+      frena(`true && ${abre}/bin/mv ${S} ${resSuelto}${cierra}`);
     }
-    frena(`$(/usr/bin/truncate -s0 ${res})`);
-    frena(`$(/usr/bin/sed -i.bak s/a/b/ ${res})`);
+    frena(`$(/usr/bin/truncate -s0 ${resSuelto})`);
+    frena(`$(/usr/bin/sed -i.bak s/a/b/ ${resSuelto})`);
     // de la séptima vuelta: el programa por su ruta con una sustitución pegada que cierra después de un blanco
     for (const pegado of ['$(:/ )', '${x/ }', '`a/b `', '$(/ )']) {
       frena(`/bin/cp${pegado} ${S} '${res}'`);
@@ -1810,13 +1815,15 @@ test('EscrituraAlEstado_ConFormasDelShellQueLaExpresionNoLee_Frena (fila 228, el
 test('DestinosAlEstado_DetrasDeEnvoltoriosYSustituciones_SeLeen (fila 228, el freno)', () => {
   const E = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'f228-')));
   const res = path.join(E, 'plan-review', 's1', 's1.resultado.json');
-  const S = path.join(E, '..', 'falso.json');
+  // las rutas como las escribe el comando cuando van sin comillas (en Windows, con `/`); `visto` compara con mismaRuta
+  const resSuelto = conBarras(res);
+  const S = conBarras(path.join(E, '..', 'falso.json'));
   const visto = (cmd) => assert.ok(bash.extractWriteTargets(cmd).some((t) => mismaRuta(t, res)), JSON.stringify(cmd));
   // de acá hasta los envoltorios lo lee el lector compartido; una instalación sin él (un clon de skills suelto) no lo ve
   if (CON_LECTOR) {
     // los comandos de adentro de una sustitución, también entre comillas dobles o pegada a otro programa
     for (const cmd of [`echo $(cp ${S} '${res}')`, `x=$(cp ${S} "${res}")`, `echo "$(cp ${S} '${res}')"`, `echo \`cp ${S} '${res}'\``,
-      `/bin/sed$(/bin/cp ${S} ${res})`, `diff <(cp ${S} '${res}') a`]) visto(cmd);
+      `/bin/sed$(/bin/cp ${S} ${resSuelto})`, `diff <(cp ${S} '${res}') a`]) visto(cmd);
     // una sustitución detrás del destino puede no dar ninguna palabra: el destino puede ser la de antes
     visto(`cp ${S} '${res}' $(true)`);
     // el texto de `env -S`, que env parte en palabras y corre
@@ -1849,7 +1856,10 @@ test('CopiaAlEstado_AdentroDeUnaSustitucion_Frena (fila 247, el freno)', () => {
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const res = path.join(E, 'plan-review', 's1', 's1.resultado.json');
-  const S = path.join(repo, 'falso.json');
+  // las rutas como las escribe el comando cuando van sin comillas (en Windows, con `/`: bash toma cada `\` como escape);
+  // entre comillas simples la forma nativa ya se lee bien y se sigue probando
+  const resSuelto = conBarras(res);
+  const S = conBarras(path.join(repo, 'falso.json'));
   fs.writeFileSync(S, '{}');
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   conEnv(SIN_REGISTRO, () => {
@@ -1869,16 +1879,16 @@ test('CopiaAlEstado_AdentroDeUnaSustitucion_Frena (fila 247, el freno)', () => {
     // de otro, y lo roto adentro de una comilla invertida no tapa la redirección de afuera
     frena(`x=$(cat <<'EOF'\nfoo\nEOF\n)\ncp ${S} '${res}'\ngit commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"`);
     frena(`$(cat <<'EOF'\nm\nEOF\n)cp a git commit -m "it's" > '${res}' | #$(cat <<'EOF'\nm\nEOF\n)`);
-    const roto = `\`"it's"$('it'')'>'$(\` >> ${res}`;
+    const roto = `\`"it's"$('it'')'>'$(\` >> ${resSuelto}`;
     frena(roto);
-    assert.ok(bash.extractWriteTargets(roto).includes(res), roto);
+    assert.ok(bash.extractWriteTargets(roto).some((t) => mismaRuta(t, res)), roto);
     // de la tercera vuelta: adentro de la sustitución, el cuerpo ya sacado cierra su heredoc, y un renglón igual al
     // delimitador más abajo (el de otro heredoc, o uno suelto) no se come la escritura del medio
     // y un heredoc con la palabra escapada (`<<\END`) es un heredoc: su cuerpo no es sintaxis
-    for (const cmd of [`x=$(cat <<'EOF'\nx\nEOF\ncp ${S} ${res}\ngit commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"\n)`,
-      `$(cat <<END\nEND\n>${res}\nEND)`, `x="$(echo a <<\\END\n\`x\n'\nEND\n)" cp ${S} ${res}`]) {
+    for (const cmd of [`x=$(cat <<'EOF'\nx\nEOF\ncp ${S} ${resSuelto}\ngit commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"\n)`,
+      `$(cat <<END\nEND\n>${resSuelto}\nEND)`, `x="$(echo a <<\\END\n\`x\n'\nEND\n)" cp ${S} ${resSuelto}`]) {
       frena(cmd);
-      assert.ok(bash.extractWriteTargets(cmd).includes(res), cmd);
+      assert.ok(bash.extractWriteTargets(cmd).some((t) => mismaRuta(t, res)), cmd);
     }
     // lo de todos los días sigue pasando
     pasa(`echo $(cp ${S} '${repo}/copia.json')`);
@@ -2184,8 +2194,9 @@ test('T10 StoryGate_Mensaje_NombraReposYSalidas @story-8.317 @ac-7', () => {
     for (const motivo of ['Otro no está en repo_group de MiRepo (origin/main)', 'Otro no declara a MiRepo en repo_group de origin/main: el grupo va en los dos sentidos']) {
       const r = gate.computeStoryGate({ ...EN_OTRO, marker: APROBADO, grupo: { ...FUERA, motivo } });
       const m = gate.blockMessage(r, { filePath: EN_OTRO.filePath, marker: APROBADO });
-      assert.match(m, /\/w\/MiRepo/);
-      assert.match(m, /\/w\/Otro/);
+      // la ruta del repo, escrita de cualquiera de sus formas (en Windows, `W:/MiRepo` o `W:\MiRepo`)
+      assert.ok(hasPath(m, '/w/MiRepo'), m);
+      assert.ok(hasPath(m, '/w/Otro'), m);
       assert.ok(m.includes(motivo), m);
       assert.match(m, /repo_group/);
       assert.match(m, /los DOS repos/);
@@ -2727,16 +2738,20 @@ function arnesCdSinSeguir() {
 //    no lo veía): `git status; cd <arnés>; touch a.txt` pasaba, y `touch <arnés>/a.txt` frena.
 test('CdSinSeguir_TouchDespues_Frena @T-1054', () => {
   const { tree, frena } = arnesCdSinSeguir();
-  assert.ok(frena(`touch ${tree}/a.txt`), 'el touch directo frena');
-  assert.ok(frena(`git status; cd ${tree}; touch a.txt`), 'el touch después del cd no seguido frena igual');
-  assert.ok(frena(`git status\ncd ${tree}\ntouch a.txt b.txt`));
+  // la carpeta como la escribe el comando (en Windows, con `/`: sin comillas, bash toma cada `\` como escape)
+  const arbol = conBarras(tree);
+  assert.ok(frena(`touch ${arbol}/a.txt`), 'el touch directo frena');
+  assert.ok(frena(`git status; cd ${arbol}; touch a.txt`), 'el touch después del cd no seguido frena igual');
+  assert.ok(frena(`git status\ncd ${arbol}\ntouch a.txt b.txt`));
 });
 
 // 🔴 Falla con: el espacio escapado con barra invertida (`cd /a\ b`) leído como la carpeta `/a\` y una palabra suelta.
 test('CdSinSeguir_EspacioEscapado_EsLaCarpeta @T-1054', () => {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
-  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd /prot\\ dir; echo > a.txt', repo), [repo, '/prot dir']);
-  assert.deepEqual(require('../lib/bash-gate-commands.js').carpetasDelComando('echo x; cd "/prot dir"; echo > a.txt', repo), [repo, '/prot dir']);
+  // las carpetas en su forma única (en Windows, `C:/…`): se compara la carpeta, no cómo se escribe
+  const carpetas = (cmd) => require('../lib/bash-gate-commands.js').carpetasDelComando(cmd, repo).map((c) => slashPath(c));
+  assert.deepEqual(carpetas('echo x; cd /prot\\ dir; echo > a.txt'), [slashPath(repo), '/prot dir']);
+  assert.deepEqual(carpetas('echo x; cd "/prot dir"; echo > a.txt'), [slashPath(repo), '/prot dir']);
   // en el arnés con un espacio en el nombre
   const { tree, frena } = arnesCdSinSeguir();
   const conEspacio = path.join(tree, 'con espacio');
@@ -2762,12 +2777,14 @@ test('CdSinSeguir_MuchosCd_CreceParejo @T-1054', () => {
 //    afuera el `cd` o el relativo que importa, y la escritura en el arnés pasaba (revisor de seguridad de T-1054).
 test('CdSinSeguir_SinTopeQueDejeAfuera @T-1054', () => {
   const { tree, frena } = arnesCdSinSeguir();
+  // la carpeta como la escribe el comando (en Windows, con `/`: sin comillas, bash toma cada `\` como escape)
+  const arbol = conBarras(tree);
   const cds = Array.from({ length: 205 }, () => 'cd /tmp').join('; ');
-  assert.ok(frena(`git status; ${cds}; cd ${tree}; echo x > a.txt`), 'más de 200 cd antes');
+  assert.ok(frena(`git status; ${cds}; cd ${arbol}; echo x > a.txt`), 'más de 200 cd antes');
   const rel = Array.from({ length: 205 }, (_, i) => `echo x > r${i}.txt`).join('; ');
-  assert.ok(frena(`git status; ${rel}; cd ${tree}; echo x > a.txt`), 'más de 200 relativos antes');
+  assert.ok(frena(`git status; ${rel}; cd ${arbol}; echo x > a.txt`), 'más de 200 relativos antes');
   const mismo = Array.from({ length: 60 }, () => 'echo x > /tmp/a.txt').join('; ');
-  assert.ok(frena(`git status; ${mismo}; cd ${tree}; echo x > a.txt`), 'el mismo nombre más de 50 veces antes');
+  assert.ok(frena(`git status; ${mismo}; cd ${arbol}; echo x > a.txt`), 'el mismo nombre más de 50 veces antes');
 });
 
 // 🔴 Falla con: lo que encontró el segundo pase adversarial de T-1054 y el revisor de seguridad. Un destino escrito con
@@ -2775,7 +2792,11 @@ test('CdSinSeguir_SinTopeQueDejeAfuera @T-1054', () => {
 //    `"cd"` y `'cd'` no contaban como cd; una redirección antes de la carpeta se leía como la carpeta; con más de 64 cd de
 //    relleno, el del arnés quedaba afuera del tope de carpetas por destino; y `echo case` abría un case.
 test('CdSinSeguir_SegundoPase @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  // la carpeta como la escribe el comando (en Windows, con `/`: sin comillas, bash toma cada `\` como escape)
+  const tree = conBarras(nativo);
+  // y la nativa entre comillas, la otra forma en que la escribe una sesión de Windows
+  assert.ok(frena(`git status; cd '${nativo}'; echo x > "a".txt`), 'la carpeta nativa entre comillas');
   for (const d of ['"a".txt', "a''.txt", 'a\\ b.txt', '"a b".txt']) assert.ok(frena(`git status; cd ${tree}; echo x > ${d}`), d);
   for (const n of ['\\cd', '"cd"', "'cd'"]) assert.ok(frena(`git status; ${n} ${tree}; echo x > a.txt`), n);
   for (const r of ['>/dev/null', '2>&1', '> /dev/null']) assert.ok(frena(`git status; cd ${r} ${tree}; echo x > a.txt`), r);
@@ -2792,7 +2813,8 @@ test('CdSinSeguir_SegundoPase @T-1054', () => {
 //    comando entero, y la redirección de un bloque (`{ cd X; …; } > v.txt`, `done > x`, `fi > x`), que se abre antes de
 //    que el bloque corra y en la carpeta de antes, caía en el alcance del cd de adentro.
 test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  const tree = conBarras(nativo);
   for (const cmd of [
     `v=\`cd ${tree} && git rev-parse HEAD\`; echo $v > ver.txt`,
     `echo \`cd ${tree}; pwd\` > ver.txt`,
@@ -2813,7 +2835,8 @@ test('CdSinSeguir_NoFrenaLoQueMainDejaPasar @T-1054', () => {
 //    bajo carga pasaba de los 20 segundos (comparación con los comandos reales de T-1054). Por cada carácter se
 //    recortaba de nuevo todo lo de antes, y los blancos largos (el cuerpo de un heredoc en blanco) lo hacían cuadrático.
 test('CdSinSeguir_ComandoLargo_SinDemora @T-1054', () => {
-  const { tree, frena } = arnesCdSinSeguir();
+  const { tree: nativo, frena } = arnesCdSinSeguir();
+  const tree = conBarras(nativo);
   const cuerpo = Array.from({ length: 150 }, (_, i) => `  const v${i} = 'un renglón de un guion de prueba ${i}';`).join('\n');
   const cmd = `S=/tmp/sondas; cat > $S/a.js <<'EOF2'\n${cuerpo}\nEOF2\ncd $S && node a.js > salida.txt`;
   const t = process.hrtime.bigint();

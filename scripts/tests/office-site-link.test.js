@@ -345,6 +345,7 @@ function richFoto() {
   data.tokens = { Alfa: { contexto: '12k de 200k · 6 %', consumidos: 'Read 1k · Write 2k · Cache Read 3k', agentes: 1 } };
   data.sobres = [{ id: 'm0', de: 'Alfa', a: 'Beta', at: nowMs }];
   data.temasTablero = { 'tarea:t-7': 'Frenos' };
+  data.archivos = [{ sesion: 'Alfa', archivos: ['acme-repo/src/app.js'] }];
   data.agents[0].agentesAhora = 'Con su agente';
   data.kanban.columnas[1].tarjetas.push({ titulo: 'Con pedido', quien: 'Beta', hora: 'hoy', pedido: { numero: 3, sitio: 'azure', ruta: 'acme/proyecto/_git/repo/pullrequest/3' } });
   // el pronóstico de pendientes (historia 8.339), con todos sus campos: los que la página no dibuja no viajan
@@ -393,7 +394,9 @@ test('T1 Foto_LaMismaQueLaOficinaLocal: viaja sólo lo que lee la página; la li
   const sections = [
     // la página guarda `DATA.items` y no lee ninguno de sus campos: los pendientes le llegan por el kanban
     // `temasTablero` lo lee el sitio, no la página: agrupa con él las filas del tablero, que el sitio dibuja aparte
-    ['foto', foto, FIELDS, (k) => k !== 'items' && (readBy('DATA')(k) || k === 'temasTablero')],
+    // `archivos` también lo lee el sitio y no la página: se los da a las otras máquinas para el aviso «Mismo archivo»
+    // (shared-files.js, T-2097), y no se dibuja
+    ['foto', foto, FIELDS, (k) => k !== 'items' && (readBy('DATA')(k) || k === 'temasTablero' || k === 'archivos')],
     ['agents', allOf(foto.agents), FIELDS.agents.of.fields, readBy('a|x')],
     ['fin', foto.agents[0].fin, FIELDS.agents.of.fields.fin.fields, readBy('f')],
     ['pasos', foto.agents[0].pasos[0], FIELDS.agents.of.fields.pasos.of.fields, readBy('p')],

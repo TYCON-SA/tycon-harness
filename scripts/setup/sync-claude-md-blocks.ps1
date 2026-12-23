@@ -393,6 +393,15 @@ try {
     $changed = @()
     $removed = @{}   # bloque → la integración apagada por la que se quita
     $unknown = @()   # avisos: bloques cuya integración no se pudo saber
+    # el árbol trae un bloque de paquete que el CLAUDE.md todavía no tiene y el lector no contestó: sus reglas pueden faltar,
+    # y se dice (una organización que no activa paquetes contesta, y calla; un árbol sin bloques de paquete no tiene nada que
+    # pueda faltar; uno ya escrito lo dice su propia línea, «queda donde está»). El .sh dice la misma línea.
+    # (-cnotcontains: distingue mayúsculas, como el .sh)
+    $packWritten = @([regex]::Matches($content, $SyncPackBlockRe) | ForEach-Object { $_.Groups[1].Value })
+    $packMissing = @($packFiles | ForEach-Object { "packs/$($_.Directory.Parent.Name)/$($_.BaseName)" } | Where-Object { $packWritten -cnotcontains $_ })
+    if (-not ($packs -and $packs.Data) -and $packMissing.Count) {
+        $unknown += "⚠ tycon: bloques de paquete de CLAUDE.md: no pude saber qué paquetes activa la organización ($($packs.Why)): sus reglas pueden faltar"
+    }
     $configReader = Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'tycon-config.js'
 
     $final = @{}   # bloque → su texto entero entre marcadores, como debería quedar (para el reporte del aplicador)
@@ -671,6 +680,8 @@ try {
         Move-Item -Path $tmp -Destination $target -Force
     } catch {
         if (Test-Path $tmp) { Remove-Item -Path $tmp -Force }
+        # como el .sh: si no se pudo escribir, las reglas no se actualizaron, y eso se dice
+        try { Write-Host "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (no pude escribir ${target}: $((($_.Exception.Message) -split "`n")[0])): las reglas no se actualizaron — corré sync-claude-md-blocks.ps1" } catch { }
         exit 0
     }
 
@@ -680,7 +691,10 @@ try {
     }
     if ($backup) { Write-Host "✓ tycon: backup en $backup" }
 } catch {
-    # Fail-open: este script jamás debe romper el arranque de una sesión.
+    # Fail-open: este script jamás debe romper el arranque de una sesión. Pero el corte se dice, como en el .sh: callado,
+    # las reglas quedaban viejas o el plan a medias y nadie lo veía.
+    $why = "$($_.Exception.GetType().Name): $((($_.Exception.Message) -split "`n")[0])"
+    try { Write-Host "⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad ($why): las reglas de $target pueden no estar al día — corré sync-claude-md-blocks.ps1" } catch { }
     exit 0
 }
 
