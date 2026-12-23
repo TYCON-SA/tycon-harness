@@ -58,6 +58,8 @@ const FORMATO_VISTA = 2;
 // la marca de un armado en curso, y cuánto se espera para volver a armar si el proceso murió armando (sin memoria)
 const ARCHIVO_MARCA = 'runs-building';
 const ESPERA_TRAS_CAIDA_MS = 30 * 60000;
+// cuánto espera un pedido a la pestaña la lectura de la vista guardada antes de contestar «cargando»
+const ESPERA_LECTURA_MS = 3000;
 // un cierre ordenado (un despliegue, un reinicio) no es una caída: sale sin dejar la marca de un armado en curso
 const MARCAS = new Set();
 if (isMainThread) process.once('exit', () => { for (const m of MARCAS) { try { fs.rmSync(m, { force: true }); } catch { /* al salir no hay a quién avisar */ } } });
@@ -214,7 +216,7 @@ if (!isMainThread && workerData && workerData.__leerVista) {
  */
 function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, demora = 0, log = () => {}, ahora = Date.now,
   topeCacheBytes = TOPE_CACHE_BYTES, simultaneos = SIMULTANEOS_A_DEMANDA, esperanADemanda = ESPERAN_A_DEMANDA, porPersonaADemanda = POR_PERSONA_A_DEMANDA, textosDeUna = (o) => require('../summaries.js').textosEnWorker({ ...o, skillsDir }),
-  huellaDe = (dir, extra) => require('../summaries.js').huellaEnWorker({ dir, extra }), leerVista = leerVistaEnWorker }) {
+  huellaDe = (dir, extra) => require('../summaries.js').huellaEnWorker({ dir, extra }), leerVista = leerVistaEnWorker, esperaLectura = ESPERA_LECTURA_MS }) {
   // los textos (los parches de cada corrida) van al disco del contenedor, nunca a SITE_DATA_DIR: son una copia que se
   // rearma, y el disco montado es chico. Los de antes (en el disco montado) se borran al arrancar
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'site-corridas-textos-'));
@@ -493,7 +495,9 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
       await (st.escribiendo || Promise.resolve()).catch(() => {});
     },
     /** Espera la lectura de la vista guardada en curso (nunca rechaza): el primer pedido no dice «cargando» en vano. */
-    leida: () => st.leyendo || Promise.resolve(),
+    // con tope: la lectura espera el turno de los hilos pesados (summaries.js), y una bajada o un armado lo tienen minutos;
+    // pasado el tope el pedido contesta «cargando» y se recarga solo, en vez de quedar colgado
+    leida: () => (st.leyendo ? Promise.race([st.leyendo, new Promise((r) => { const t = setTimeout(r, esperaLectura); if (t.unref) t.unref(); })]) : Promise.resolve()),
     armando: () => Boolean(st.armando || st.huellaEnCurso),
     /**
      * ¿Viene un armado? El armado en curso, o la huella del espejo que lo puede disparar. Con el armado de este espejo
