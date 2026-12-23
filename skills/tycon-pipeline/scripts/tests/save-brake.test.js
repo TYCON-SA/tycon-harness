@@ -2857,3 +2857,22 @@ test('@story-10.35 @ficha-T-1871 SaveBrake_DosFrenos_SaleElMasEstrictoYUnEmpateM
   assert.deepStrictEqual(masEstricto({ pregunta: 'p', aviso: 'del carril' }, { pregunta: 'p', aviso: 'de la corrida' }),
     { pregunta: 'p', aviso: 'de la corrida\n\ndel carril' });
 });
+
+// 🔴 Falla con: el empuje frenado de un clon que no es la carpeta de la sesión, que manda a pedir el carril como si lo
+// fuera: abierto desde la carpeta de la sesión no cubre ese clon, y con `cd` delante la firma lo niega (T-2134).
+test('SaveBrake_SinCarril_EmpujeDeOtraCarpeta_DiceQueElCarrilVaConRepo (T-2134)', (t) => {
+  const d = repoConOrigin(t);
+  const sesion = repoConOrigin(t, 'sesion');
+  const h = home(t);
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "consulta";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'consulta');
+  const deOtra = brake().decidir({ command: `git -C ${d} push origin HEAD:${RAMA}`, cwd: sesion, sid: SID, home: h });
+  assert.match((deOtra || {}).texto || '', /NO SALE/, JSON.stringify(deOtra));
+  assert.match(deOtra.texto, /no es la de esta sesión: marker\.js adhoc set '<json>' --repo /);
+  assert.match(deOtra.texto, /sin `cd` delante/);
+  // desde la carpeta del repo, el texto de siempre: no nombra otra carpeta
+  const desdeAhi = brake().decidir({ command: `git push origin HEAD:${RAMA}`, cwd: d, sid: SID, home: h });
+  assert.match((desdeAhi || {}).texto || '', /NO SALE/);
+  assert.doesNotMatch(desdeAhi.texto, /--repo/);
+});

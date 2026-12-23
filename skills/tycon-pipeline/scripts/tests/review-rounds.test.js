@@ -579,6 +579,8 @@ const { shellPath } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 't
 const COORD = 'ses-coord';
 // stable-data: el pedido se registra con esta hora y el guion lo verifica un minuto después
 const AHORA = Date.now();
+/** El guion que corre `cmd`, para `conVentana`: el árbol del freno es de Mac, así que el suyo también, con sus reglas. */
+const guionEnMac = (lab, cmd) => ({ arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } });
 
 /** La vuelta `iter` pedida por la coordinadora para la sesión del laboratorio; `pedir`: que el freno arme el pedido antes. */
 function vueltaParaOtra(lab, iter, extra, { pedir = true, sesion = COORD } = {}) {
@@ -590,7 +592,7 @@ function vueltaParaOtra(lab, iter, extra, { pedir = true, sesion = COORD } = {})
     assert.equal(p.decision, 'ask', p.texto);
   }
   return spawnSync(process.execPath, args, { encoding: 'utf8',
-    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: sesion }, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 } }) });
+    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: sesion }, guionEnMac(lab, cmd)) });
 }
 const vigentes = (lab) => { try { return fs.readdirSync(ow.carpeta(lab.home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
 
@@ -761,7 +763,7 @@ function vueltaDesdeOtraCarpeta(lab, cwd, iter, extra, { pedir = true, delegada 
     assert.deepEqual([p.decision, p.via], delegada ? ['allow', 'delegacion'] : ['ask', undefined], p.texto);
   }
   return spawnSync(process.execPath, args, { encoding: 'utf8', cwd,
-    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: COORD }, delegada ? { delegadaPor: COORD } : { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 } }) });
+    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: COORD }, delegada ? { delegadaPor: COORD } : guionEnMac(lab, cmd)) });
 }
 /** El laboratorio al tope, con la nota de la tercera vuelta y lo que tocó la corrida (uno en el repo, uno fuera). */
 function alTopeConNota({ marcador = {} } = {}) {
