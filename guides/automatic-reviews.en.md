@@ -73,9 +73,9 @@ guarantees:
   It does not count as another round. It does not apply after a rejection: the fix is reviewed in full. A «changes» from
   the model is recorded in gates.log: from then on it is not asked again, not even with a retouched plan, until another full review.
 - **With no verdict or rejected, the plan waits for a person**, as with the coordinator.
-- **It is recorded**: in gates.log (`plan-review` and `plan-approval-signed`), in the marker (`planApproval.revision`)
-  and in the run's `approvals.jsonl`, under «automatic review (<model>)». It travels in the request's commit and the CI
-  gate reads it.
+- **It is recorded**: the review in gates.log (`plan-review`), the approval in the common signature log
+  (`signatures.jsonl`), and both in the marker (`planApproval.revision`) and in the run's `approvals.jsonl`, under
+  «automatic review (<model>)». It travels in the request's commit and the CI gate reads it.
 - **The session cannot write itself the verdict**: the state's `plan-review/` folder is protected against what the
   agent writes, moves or deletes, and the result only counts from the path the preparation named (the runner's
   `--out`). The harness runner passes only as `marker.js plan-review` prints it: with the request the harness
@@ -95,7 +95,7 @@ What it does **not** guarantee: that the plan is what the owner wanted. The revi
 for intentions. That is why it only counts for routine: the owner sees it in the request (the run's approvals) and can
 ask for the click on every plan again (`plan_review.routine_approval: person`). And its limit, that of all delegation:
 every session runs as the same system user, so the harness closes the easy path (the protected folder and the result
-only from the runner), not a coordinated forgery of the record and of gates.log.
+only from the runner), not a coordinated forgery of the record and of the logs.
 
 ## Matrix 2: the code review (the adversarial pass)
 

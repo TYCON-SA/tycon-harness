@@ -461,6 +461,8 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
     }
     const escrito = { ts: nowIso(), sessionId: estado.SID, repoPath, ...(storyPath ? { storyPath } : {}), ...obj };
     if (fileName === 'bypass.log') return anotarEscapeDeMarker(escrito, estricto);
+    // una firma no va en gates.log: owner-window.js `firmar` escribe este renglón en el registro común
+    if (/-signed$/.test(String(obj.name))) return escrito;
     const linea = JSON.stringify(escrito) + '\n';
     if (PREVIO) { LOGS_DEL_CHEQUEO.push([path.join(STATE_DIR, fileName), linea]); return escrito; }
     fs.appendFileSync(path.join(STATE_DIR, fileName), linea, 'utf8');
@@ -997,7 +999,7 @@ const ORDER_REQUIRES_OLD = { 3: ['1', '2'], 4: ['3'], 5: ['4'], 8: ['5'] };
 
 // Una firma del dueño (scripts/lib/owner-window.js): la aprobó en la ventana de permiso de la herramienta (el registro
 // que escribió el freno, consumido acá) o la da en su terminal (`--terminal`). Sin eso sale 1 sin escribir nada (2 sin
-// terminal). Con eso, el renglón `<firma>-signed` queda en gates.log antes de la constancia de siempre.
+// terminal). Con eso, la firma queda en el registro común antes de la constancia de siempre.
 // `opciones`: lo que el guion comprueba con el pedido sin gastar (`antes`) y los campos más del renglón (`extra`).
 function firmaDelDueno(firma, resumen, opciones = {}) {
   const ow = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
@@ -1116,12 +1118,12 @@ function quienDeLaMaqueta(firma, optVal) {
   return quienDeLasOpciones(optVal);
 }
 
-// El renglón `<firma>-signed` en gates.log: estricto. Sin él, el ok de guardar por delegación no ve la exención firmada
-// y la historia saldría limpia; si no se puede escribir, el comando falla a la vista y la firma no cuenta. Devuelve el
-// renglón escrito: owner-window.js `firmar` lo copia entero al registro común de firmas.
+// El renglón de una firma, con la sesión, el repo y la historia: owner-window.js `firmar` lo escribe en
+// el registro común. El de la apertura sin firma de un rojo de CI va a gates.log, estricto: si no se escribe, el comando
+// falla a la vista.
 function anotarFirma(renglon) {
   try { return appendLog('gates.log', renglon, { estricto: true }); } catch (e) {
-    throw new Error(`no pude escribir el renglón de la firma ${renglon && renglon.name} en gates.log (${(e && (e.code || e.message)) || e}): la firma no quedó registrada; repetí el comando`);
+    throw new Error(`no pude escribir el renglón ${renglon && renglon.name} en gates.log (${(e && (e.code || e.message)) || e}): no quedó registrado; repetí el comando`);
   }
 }
 const idsDeEspera = (esperas) => [...new Set(esperas.map((w) => w.id).filter(Boolean))].join(', ') || 'sin id';

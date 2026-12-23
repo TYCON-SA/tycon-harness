@@ -71,7 +71,7 @@ function pedir(home, sid, cwd, pedido, { ventana = false, delegadaPor = null, en
 }
 const estadoDe = (home) => path.join(home, '.claude', '.tycon-pipeline');
 const carrilDe = (home, sid) => { try { return JSON.parse(fs.readFileSync(path.join(estadoDe(home), 'adhoc', `${sid}.json`), 'utf8')); } catch (_) { return null; } };
-const firmasDe = (home) => { try { return fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((g) => /^adhoc-lane/.test(g.name)); } catch (_) { return []; } };
+const firmasDe = (home) => require('../../../../scripts/lib/signature-log.js').firmas(estadoDe(home)).firmas.map((f) => f.renglon).filter((g) => /^adhoc-lane/.test(g.name));
 
 const LISTA_UNO = ['skills/a/combo/b.js', 'skills/a/combo/b.test.js', 'docs/combo.md'];
 
@@ -83,6 +83,7 @@ test('T1 PedidoIgualAlAbierto_NoPideOtraFirma_NiReescribe (T-1799)', () => {
   assert.equal(abierto.status, 0, abierto.stderr);
   const antes = carrilDe(home, 'ses');
   const firmas = firmasDe(home).length;
+  assert.equal(firmas, 1);
   // repetido sin ninguna aprobación (lo que hizo la sesión del #3051 después de la firma de la coordinadora)
   const otraVez = pedir(home, 'ses', repo, { ...pedido, allowedFiles: [...LISTA_UNO].reverse() });
   assert.equal(otraVez.status, 0, otraVez.stderr);
@@ -99,7 +100,7 @@ test('T1 PedidoIgualAlAbierto_NoPideOtraFirma_NiReescribe (T-1799)', () => {
     assert.doesNotMatch(r.stderr, /ya está abierto/, JSON.stringify(distinto));
   }
   // un carril sin su firma vigente no cuenta como abierto
-  fs.writeFileSync(path.join(estadoDe(home), 'gates.log'), '');
+  fs.writeFileSync(path.join(estadoDe(home), 'signatures.jsonl'), '');
   const sinFirma = pedir(home, 'ses', repo, pedido);
   assert.notEqual(sinFirma.status, 0, sinFirma.stderr);
 });

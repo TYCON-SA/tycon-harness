@@ -427,29 +427,17 @@ function anotarPedido({ estado, a, destino, huellaPlan, corrida, tras = null, ah
 }
 
 /**
- * Los renglones de gates.log, ya leídos (los renglones rotos no cuentan). Sin el archivo, ninguno. Si existe y no se
- * puede leer, también ninguno, y el motivo va a `problemas` cuando quien llama lo pide: un registro ilegible no es uno
- * vacío.
+ * Los renglones de gates.log, ya leídos (los rotos no cuentan), con las respuestas y las firmas del registro común en su
+ * lugar entre ellos. Sin los archivos, ninguno. Si uno existe y no se puede leer, el motivo va a `problemas` cuando quien
+ * llama lo pide, y queda lo de gates.log que no es ni respuesta ni firma: un registro ilegible no es uno vacío.
  */
 function renglones(estado, problemas) {
-  // las respuestas salen del registro común, cada una en su lugar entre los renglones de gates.log (signature-log.js
-  // `bitacoraConSucesos`); si no se leen, ninguna: no saber si el dueño contestó no es que contestó
-  let out;
-  try { out = firmasDelComun().bitacoraConSucesos(estado, { tipos: ['answer'] }).renglones.map(nativeRecord); } catch (e) {
-    if (Array.isArray(problemas)) problemas.push(e.archivo === 'gates.log' ? `no pude leer gates.log: ${e.code || e.message}` : `no pude leer las respuestas del registro común: ${e.code || e.message}`);
-    return [];
+  const log = firmasDelComun();
+  try { return log.bitacoraConSucesos(estado, { tipos: ['answer', 'signature'] }).renglones.map(nativeRecord); } catch (e) {
+    if (Array.isArray(problemas)) problemas.push(`no pude leer ${e.archivo === 'gates.log' ? 'gates.log' : 'el registro común de firmas'}: ${e.code || e.message}`);
   }
-  // desde el corte, las firmas salen del registro común, mezcladas en su lugar (signature-log.js `conFirmasDelComun`)
-  try {
-    const todos = firmasDelComun().conFirmasDelComun(estado, out);
-    if (todos === out) return out;
-    const deGates = new Set(out);
-    return todos.map((o) => (deGates.has(o) ? o : nativeRecord(o)));
-  } catch (e) {
-    // con el común ilegible, lo de gates.log sin las firmas (signature-log.js `sinElComun`), y el problema dicho
-    if (Array.isArray(problemas)) problemas.push(`no pude leer el registro común de firmas: ${e.code || e.message}`);
-    return firmasDelComun().sinElComun(out);
-  }
+  const suceso = (o) => log.SUCESOS.answer.es(o) || log.SUCESOS.signature.es(o);
+  try { return log.leerConPosicion(path.join(estado, 'gates.log')).map((x) => x.renglon).filter((o) => !suceso(o)).map(nativeRecord); } catch (_) { return []; }
 }
 const firmasDelComun = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'));
 
