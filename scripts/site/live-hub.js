@@ -30,7 +30,7 @@
  */
 const crypto = require('crypto');
 const { WebSocketServer } = require('../tools/office/vendor/ws');
-const { FIELDS, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
+const { validRepoPath, FIELDS, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
 const access = require('./access.js');
 const session = require('./session.js');
 const TABLES = require('../tools/office/tables.js');
@@ -209,6 +209,7 @@ function valorSegun(spec, value, donde, desconocidos) {
       return out;
     }
     case 'folder': return typeof value === 'string' && value.length <= TEXT_MAX && !/[\\/]/.test(value) ? value : MALA;
+    case 'repoPath': return validRepoPath(value) ? value : MALA;
     case 'number': return Number.isFinite(value) ? value : MALA;
     case 'percent': return Number.isInteger(value) && value >= 0 && value <= 100 ? value : MALA;
     case 'count': return Number.isInteger(value) && value >= 0 ? value : MALA;
@@ -887,6 +888,22 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     alUpgrade, revisar, repartir, conversacion, asignadosDe, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
+    /**
+     * Lo que declaran las sesiones de las otras máquinas conectadas (T-2097), de su última foto: `[{ maquina, sesiones:
+     * [{ sesion, archivos }] }]`, sin la de la clave que pide (`pide.maquina`) y sólo de las oficinas que ve su persona
+     * (`pide.persona`), con la misma regla que la página de oficinas. Son rutas `<repo>/<ruta>` y nombres de sesión, que
+     * ya pasaron por la lista de campos de la foto. Una máquina desconectada no cuenta: no se sabe qué tiene ahora.
+     */
+    archivosDeOtras(pide) {
+      const quien = pide && typeof pide.persona === 'string' && pide.persona ? quienEs({ email: pide.persona }) : { rol: 'none' };
+      const ve = access.oficinasQueVe(quien, reglasAhora(), visibilidadAhora());
+      const out = [];
+      for (const [id, o] of oficinas) {
+        if (id === (pide && pide.maquina) || !ve(id) || !maquinas.has(id) || !o || !o.foto || !Array.isArray(o.foto.archivos) || !o.foto.archivos.length) continue;
+        out.push({ maquina: id, sesiones: o.foto.archivos });
+      }
+      return out.sort((a, b) => (a.maquina < b.maquina ? -1 : a.maquina > b.maquina ? 1 : 0));
+    },
     /**
      * Al apagarse: cada máquina recibe 1012 («el servicio se reinicia») y abre otra conexión, que una plataforma que drena
      * la instancia vieja ya manda a la nueva. Espera esos cierres hasta `cierreMs`; lo que no contestó se corta.

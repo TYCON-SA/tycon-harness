@@ -1076,6 +1076,15 @@ function cmdAdhoc(sub, payloadJson) {
     const conRiesgo = riesgoDeLaLista ? `${LISTA.textoDelRiesgo(riesgoDeLaLista)} · ` : '';
     const renglon = require('./adhoc-screen.js').enUnRenglon;
     console.error(`marker.js adhoc set: la lista (${allowedFiles.length} archivos): ${relLista.map(renglon).join(', ')}`);
+    // quién más declara estos archivos: otra sesión de esta máquina, una de la otra o una rama empujada que no entró a
+    // main (T-2097). Sólo un aviso, antes de la firma: no frena. En un proceso aparte y con tope: el despachador no carga
+    // esa biblioteca, y lo que tarde o falle ahí no cuelga ni toca la firma de la lista
+    try {
+      const sf = path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'shared-files.js');
+      const r = require('child_process').spawnSync(process.execPath, [sf, 'list-notice', STATE_DIR, destino, ...allowedFiles], { encoding: 'utf8', input: '', timeout: 40000, windowsHide: true });
+      if (r.status === 0) for (const l of String(r.stdout || '').split('\n').filter(Boolean)) console.error(`marker.js adhoc set: ⚠️ ${l}`);
+      else console.error(`marker.js adhoc set: no pude mirar quién más declara estos archivos (${r.error ? (r.error.code || r.error.message) : `salió ${r.status}`}): sigo`);
+    } catch (e) { console.error(`marker.js adhoc set: no pude mirar quién más declara estos archivos (${e.message}): sigo`); }
     // en la terminal el dueño ve este resumen: el motivo y el cupo, como en la ventana
     const cupoPedido = payload.maxFiles !== undefined ? `hasta ${payload.maxFiles} archivos de implementación, sin pruebas ni guías` : `el cupo de la organización (${topes.maximo} archivos de implementación, o el que ya tenía)`;
     // el arreglo de un rojo de CI (lib/ci-red-lane.js): se valida más abajo, con la firma que pide el comando
