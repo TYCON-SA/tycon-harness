@@ -125,7 +125,9 @@ function carpetaTemporal(texto, palabra, hondo = 0) {
   if (!m || hondo > 4) return null;
   const v = m[2] || m[3];
   const partes = m[4].split('/').filter(Boolean);
-  if (partes.some((p) => p === '.' || p === '..') || (partes.length && fs.existsSync(require('./path-shape.js').nativePath(`/${partes[0]}`)))) return null;
+  if (partes.some((p) => p === '.' || p === '..')) return null;
+  // sin la pieza de rutas no se sabe qué carpeta es: no cuenta como temporal (bash-gate-words.js anota la falla al cargar)
+  try { if (partes.length && fs.existsSync(require('./path-shape.js').nativePath(`/${partes[0]}`))) return null; } catch (_) { return null; }
   const t = String(texto || '');
   // el nombre como variable que se escribe, no su valor (`for f in "$V"/*` lee `V`)
   const nombre = `(?<![$\\w{/.-])${v}\\b(?!=)`;

@@ -407,6 +407,8 @@ test('Windows_PalabraSinUnidad_SeLeeComoLaLeeBash', () => {
   const nodeRoot = path.join(path.parse(process.cwd()).root, 'a');
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   const { existsSync, statSync } = fs;
+  const Module = require('module');
+  const load = Module._load;
   const cwd = process.cwd();
   const emptyDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-raiz-')));
   const seen = [];
@@ -420,7 +422,14 @@ test('Windows_PalabraSinUnidad_SeLeeComoLaLeeBash', () => {
     assert.strictEqual(io.primeraGraveSinCarril(['/a']), null);
     assert.ok(!seen.includes('/a'), `miró /a en la unidad de node: ${seen.join(', ')}`);
     assert.ok(seen.includes('A:\\'), `no miró A:\\ (${seen.join(', ')})`);
+    // 🔴 Falla con: la pieza de rutas que no carga tira abajo el freno, en vez de dejarlo decidir
+    Module._load = function (p, ...rest) { if (p.endsWith('path-shape.js')) throw new Error('roto: path-shape.js'); return load.call(this, p, ...rest); };
+    seen.length = 0;
+    assert.strictEqual(io.primeraGraveSinCarril(['/a']), null);
+    assert.ok(seen.includes('/a'), `sin la pieza, mira la ruta como viene escrita (${seen.join(', ')})`);
+    assert.strictEqual(carpetaTemporal('V=$(mktemp -d)', '"$V/zz"'), null, 'sin la pieza, no cuenta como temporal');
   } finally {
+    Module._load = load;
     Object.defineProperty(process, 'platform', platform);
     Object.assign(fs, { existsSync, statSync });
     process.chdir(cwd);
