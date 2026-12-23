@@ -78,6 +78,53 @@ test('RefreshAfterMain_TraerMain_EsRefirma (T40)', () => {
   assert.strictEqual(r.refirma_de, anterior.hash);
 });
 
+// 🔴 Falla con: el clasificador carga otro archivo de al lado; en la CI el de la base se copia solo y la refirma no vale
+test('RefreshAfterMain_CopiadoSoloAOtraCarpeta_SigueSiendoRefirma (T-2111)', () => {
+  const { dir, anterior, entrada } = refirmaReal();
+  const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-solo-'));
+  LABS.push(alone);
+  const copy = path.join(alone, 'refresh-after-main-copia.js');
+  fs.copyFileSync(require.resolve('../lib/refresh-after-main.js'), copy);
+  const r = require(copy).classify({ root: dir, base: 'main', tip: 'HEAD', approvals: [anterior], baseHashes: new Set(), entries: [entrada] });
+  assert.strictEqual(r.clase, 'refresh-after-main', r.motivo);
+});
+
+// El clasificador lleva su propia copia de runGit (clean-git-env.js) porque se carga solo: las dos lanzan git igual, así
+// no se separan con el tiempo
+test('RefreshAfterMain_SuGitLanzaIgualQueRunGit (T-2111)', (t) => {
+  const { dir, anterior, entrada } = refirmaReal();
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-gemelos-')));
+  LABS.push(scratch);
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const seen = [];
+  t.mock.method(cp, 'spawnSync', (cmd, args, opts) => {
+    if (cmd === 'git' && args.includes('hash-object')) {
+      const fd = opts.stdio[0];
+      seen.push({
+        fd: typeof fd, rest: opts.stdio.slice(1), timeout: opts.timeout, maxBuffer: opts.maxBuffer, windowsHide: opts.windowsHide,
+        mode: process.platform === 'win32' ? null : fs.fstatSync(fd).mode & 0o777, folders: fs.readdirSync(scratch).filter((n) => n.startsWith('git-input-')).map((n) => n.replace(/[^-]+$/, '')),
+      });
+    }
+    return original(cmd, args, opts);
+  });
+  const keys = ['TMPDIR', 'TEMP', 'TMP'];
+  const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) process.env[k] = scratch;
+  try {
+    assert.strictEqual(clasificar(dir, { entries: [entrada], approvals: [anterior] }).clase, 'refresh-after-main');
+    assert.strictEqual(require('../lib/clean-git-env.js').runGit(dir, ['hash-object', '--stdin'], { input: 'uno\n' }).ok, true);
+  } finally {
+    for (const k of keys) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
+  }
+  assert.strictEqual(seen.length, 2, 'una llamada de cada copia');
+  assert.deepStrictEqual(seen[0], seen[1], 'el clasificador lanza git como runGit');
+  assert.deepStrictEqual(seen[0].folders, ['git-input-'], 'la entrada, en una carpeta propia');
+  // el clasificador deja además la de sus mezclas: también se borra
+  assert.strictEqual(seen[0].fd, 'number', 'la entrada por un archivo, no por un caño');
+  assert.deepStrictEqual(fs.readdirSync(scratch), [], 'y se borra');
+});
+
 // 🔴 Falla con: `git hash-object --stdin` de la fusión sin tope; un git que no termina deja colgado al freno de firmas
 test('RefreshAfterMain_GitQueNoTermina_SeCortaYEsControl (T-2111)', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, (t) => {
   const { dir, anterior, entrada } = refirmaReal();

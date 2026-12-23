@@ -38,11 +38,32 @@ const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !
 
 class NoSe extends Error {}
 
-// con tope y la entrada por un archivo (clean-git-env.js, runGit): un git cortado o que no corre es «no sé»
+// Lo mismo que runGit (clean-git-env.js), escrito acá: en la CI el clasificador de la base se copia solo a una carpeta
+// temporal y se carga sin sus vecinos. La entrada va por un archivo, no por un caño: con más de 64 KB, Node a veces no
+// termina de pasarla y git espera para siempre. Siempre con tope. Un git cortado, o que no corre, es «no sé».
+const GIT_TIMEOUT_MS = 2 * 60 * 1000;
 function git(root, args, input) {
-  const r = require(path.join(__dirname, 'clean-git-env.js')).runGit(root, ['-c', 'core.quotePath=false', ...args], { env: GIT_ENV, input });
-  if (r.error) throw new NoSe(`git ${args[0]}: ${r.error.message}`);
-  return { status: r.status, stdout: r.raw, stderr: r.err };
+  let dir = null;
+  let fd = null;
+  try {
+    if (input !== undefined) {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-input-'));
+      const file = path.join(dir, 'stdin');
+      fs.writeFileSync(file, input, { mode: 0o600 });
+      fd = fs.openSync(file, 'r');
+    }
+    const r = require('child_process').spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
+      windowsHide: true, encoding: 'utf8', stdio: [fd === null ? 'ignore' : fd, 'pipe', 'pipe'], env: GIT_ENV,
+      maxBuffer: 256 * 1024 * 1024, timeout: GIT_TIMEOUT_MS,
+    });
+    if (r.error) throw new NoSe(`git ${args[0]}: ${r.error.message}`);
+    return r;
+  } catch (e) {
+    throw e instanceof NoSe ? e : new NoSe(`git ${args[0]}: ${e.message}`);
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) { /* ya cerrado */ } }
+    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* es temporal */ } }
+  }
 }
 function una(root, args) {
   const r = git(root, args);
