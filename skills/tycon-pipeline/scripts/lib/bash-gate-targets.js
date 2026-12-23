@@ -17,7 +17,7 @@ const { rutasDePowerShell } = require('./bash-gate-text-args.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
-const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
+const { HEREDOC_CON_CUERPO, TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, conLecturas, desdeElProgramaEnLecturas, lecturasConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, rutaDesde, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
  * El tramo desde el programa que corre, con el programa por su nombre (`/bin/cp` y `\cp` son `cp`): sin las variables de
@@ -664,7 +664,7 @@ function scriptsInline(cmd) {
   // cada parte con una sola lectura posible: una barra invertida es siempre escape, una opción empieza con letra
   const conFlag = new RegExp(`${inicio}((?:\\s+-{1,2}[A-Za-z][\\w-]*(?:=[^\\s'"]+)?)*?)\\s+(?:-[a-zA-Z]*[epc]|--eval|--print|-Command)\\s+(['"])((?:\\\\[\\s\\S]|(?!\\2)[^\\\\])*)\\2([^\\n;&|]*)`, 'gi');
   // sin los cuerpos de los heredocs: un `node -e` adentro de un `.md` que se escribe es texto, no un comando
-  const sinCuerpos = raw.replace(/((?<!<)<<(?!<)(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*<<)(?<!\$\(\([^\n]*<<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\2(?=[\s;&|()<>]|$)[^\n]*\n)(?:[\s\S]*?\n)??[ \t]*\3[ \t]*(?=\n|$)/g, '$1');
+  const sinCuerpos = raw.replace(HEREDOC_CON_CUERPO, '$1');
   for (const m of sinCuerpos.matchAll(conFlag)) out.push({ script: m[3], argv: argumentosDe(m[4]) });
   // por la entrada: el heredoc o el here-string que llega a un intérprete como su programa, detrás de un envoltorio,
   // en otra etapa de la tubería o con `/dev/stdin`
@@ -865,12 +865,19 @@ function* aperturasDeHeredoc(linea) {
       const fin = finDeCuenta(linea, i);
       if (fin < 0) return;
       i = fin;
-    } else if (c === '<' && linea[i + 1] === '<' && linea[i - 1] !== '<' && linea[i + 2] !== '<') {
-      DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
-      const m = DELIMITADOR_DE_HEREDOC.exec(linea);
-      if (m) yield { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex };
+    } else {
+      const a = aperturaEn(linea, i);
+      if (a) yield a;
     }
   }
+}
+
+// el heredoc que abre un `<<` (no `<<<`) en `i`, con su delimitador, o null
+function aperturaEn(linea, i) {
+  if (linea[i] !== '<' || linea[i + 1] !== '<' || linea[i - 1] === '<' || linea[i + 2] === '<') return null;
+  DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
+  const m = DELIMITADOR_DE_HEREDOC.exec(linea);
+  return m ? { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex } : null;
 }
 
 /**
@@ -893,11 +900,8 @@ function* aperturasComoAntes(linea) {
       i = fin;
       continue;
     }
-    if (c === '<' && linea[i + 1] === '<' && linea[i - 1] !== '<' && linea[i + 2] !== '<') {
-      DELIMITADOR_DE_HEREDOC.lastIndex = i + 2;
-      const m = DELIMITADOR_DE_HEREDOC.exec(linea);
-      if (m) yield { delimitador: m[2], inicio: i, fin: DELIMITADOR_DE_HEREDOC.lastIndex };
-    }
+    const a = aperturaEn(linea, i);
+    if (a) yield a;
   }
 }
 
@@ -1305,7 +1309,7 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
     });
     for (const destino of destinos) {
       const opaco = /[$`]/.test(destino) || (cambiaDeCarpeta && !path.isAbsolute(destino) && !/^~/.test(destino));
-      const abs = opaco ? null : resolveTarget(destino, cwd, process.platform, { homeVariable: true });
+      const abs = opaco ? null : rutaDesde(destino, cwd);
       if (opaco ? !nombraLaRevision : !enLaRevision(abs)) continue;
       if (opaco || destinos.length !== 1 || !esElCorredor(cmd, abs)) return abs || destino;
     }
@@ -1348,11 +1352,11 @@ function carpetasDeLosCdDeConstancias(tramosDelComando, cmd, partida) {
     }
     const ex = expandirRuta(cmd, destino);
     if (ex.sinResolver.length || /\$|`/.test(String(ex.valor))) { sinResolver = true; continue; }
-    if (path.isAbsolute(String(ex.valor))) absolutos.add(resolveTarget(ex.valor, '/', process.platform, { homeVariable: true }));
+    if (path.isAbsolute(String(ex.valor))) absolutos.add(rutaDesde(ex.valor, '/'));
     else otroCd = true;
     for (const desde of [...carpetas]) {
       if (carpetas.length >= TOPE_DE_CARPETAS_DE_CD) break;
-      const dir = resolveTarget(ex.valor, desde, process.platform, { homeVariable: true });
+      const dir = rutaDesde(ex.valor, desde);
       if (!carpetas.includes(dir)) carpetas.push(dir);
     }
     // con demasiados `cd`, lo que quede afuera del tope no se sabe dónde cae

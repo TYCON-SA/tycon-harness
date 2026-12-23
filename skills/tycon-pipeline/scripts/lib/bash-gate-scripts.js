@@ -16,7 +16,7 @@ const { expandirRuta } = require('./command-vars.js');
 const { PIPELINE_LEE, PIPELINE_LISTA } = require('./marker-command.js');
 const { NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TOPE, GUION_TOPE_DURO, INTERPRETE_DE, PREFIJO, Q, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, RECORRIDO_NIVELES, expandirLlaves, familiaDe, importsLocales, isInsideReal, nativePath, noSeLeeElPrograma, palabraExpandida, palabras, rutaRealDelGuion, sinGrupo, splitSegments, tok, versionadoEnElArbolPropio, igualAMainDelArbolPropio } = require('./bash-gate-words.js');
-const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, rutaDesde, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { PLATAFORMA, comandoQuieto, cuentaComoArgumento, enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
@@ -136,7 +136,7 @@ function carpetasDeSubshells(cmd, cwd) {
     if (!tok || tok.startsWith('-')) continue;
     const ex = expandirRuta(String(cmd).slice(0, m.index + m[0].length), tok);
     if (ex.sinResolver.length) continue;
-    out.push(resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true }));
+    out.push(rutaDesde(ex.valor, cwd));
   }
   return [...new Set(out)];
 }
@@ -226,21 +226,22 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // antes sin argumentos como candidato de un bucle), se anota otra vez con ellos para la prueba de los argumentos
   const anotados = new Map();
   // lo revisado (los bytes de main en otra copia) no se lee entero: el grande, porque no se puede, y la prueba chica,
-  // porque sus casos nombran como datos lo que el freno mira (una constancia escrita en un caso). Un guion chico que no es una prueba se lee igual aunque sea de main: la
-  // firma de una copia (`run-base-controls.sh`) escribe una constancia y la escribe sólo el instalado
+  // porque sus casos nombran como datos lo que el freno mira (una constancia escrita en un caso). Un guion chico que no
+  // es una prueba se lee igual aunque sea de main: la firma de una copia (`run-base-controls.sh`) escribe una constancia
+  // y la escribe sólo el instalado
   const esRevisado = (real, leido) => (leido.grande || ES_PRUEBA.test(real)) && igualAMainDelArbolPropio(real, memo);
+  const anotar = (interprete, real, leido, argv, revisado) => {
+    const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
+    out.push(entrada);
+    anotados.set(real, entrada);
+  };
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
     if (vistos.has(real)) {
       const antes = anotados.get(real);
       if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv, carpeta: carpetaDelGuion });
       // visto antes sólo por el camino del tope (un módulo hondo de un guion que corrió antes): no quedó anotado, y el
       // guion nombrado en el comando se mira siempre, con sus argumentos. Lo que importa ya se recorrió
-      else if (hondo === 0 && !antes && !exento) {
-        const revisado = esRevisado(real, leido);
-        const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
-        out.push(entrada);
-        anotados.set(real, entrada);
-      }
+      else if (hondo === 0 && !antes && !exento) anotar(interprete, real, leido, argv, esRevisado(real, leido));
       return;
     }
     const cuenta = exento ? 'exentos' : 'revisados';
@@ -250,11 +251,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     // no se lee entero, pero sigue la prueba de las constancias y las historias entre sus argumentos, y lo que importa
     // se mira igual
     const revisado = !exento && esRevisado(real, leido);
-    if (!exento) {
-      const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
-      out.push(entrada);
-      anotados.set(real, entrada);
-    }
+    if (!exento) anotar(interprete, real, leido, argv, revisado);
     if (leido.grande && !exento && !revisado) return;
     for (const m of importsLocales(familiaDe(interprete), leido.texto, path.dirname(real))) {
       const r = rutaReal(m, path.dirname(real));
@@ -305,8 +302,8 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         alguno = true;
         continue;
       }
-      const abs = resolveTarget(valor, base, process.platform, { homeVariable: true });
-      const h = escritos.find((x) => resolveTarget(expandirRuta(cmd, x.target).valor, base, process.platform, { homeVariable: true }) === abs);
+      const abs = rutaDesde(valor, base);
+      const h = escritos.find((x) => rutaDesde(expandirRuta(cmd, x.target).valor, base) === abs);
       if (h) {
         agregar(interprete, abs, { texto: h.body.replace(/\u0000/g, ' '), grande: false }, argv);
         if (!posibles.dudoso) return true;
@@ -648,8 +645,8 @@ function loQueDeshaceEnBloque(b, dir) {
  */
 function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via, codex = false }) {
   const borrados = destinosBorrados(cmd).map((d) => {
-    const base = d.base ? resolveTarget(expandirRuta(cmd, d.base).valor, cwd, process.platform, { homeVariable: true }) : cwd;
-    return { ...d, abs: resolveTarget(expandirRuta(cmd, d.raw).valor, base, process.platform, { homeVariable: true }) };
+    const base = d.base ? rutaDesde(expandirRuta(cmd, d.base).valor, cwd) : cwd;
+    return { ...d, abs: rutaDesde(expandirRuta(cmd, d.raw).valor, base) };
   }).filter((d) => !d.quizas || fs.existsSync(d.abs));
   const enBloque = deshacenEnBloque(cmd);
   const todosLosArmados = destinosArmados(cmd);
@@ -662,11 +659,11 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
   // git, del lado seguro
   const sinPreguntar = [];
   for (const b of enBloque) {
-    const dir = b.base ? resolveTarget(expandirRuta(cmd, b.base).valor, cwd, process.platform, { homeVariable: true }) : cwd;
+    const dir = b.base ? rutaDesde(expandirRuta(cmd, b.base).valor, cwd) : cwd;
     const r = loQueDeshaceEnBloque(b, dir);
     if (r.error && b.op === 'find') {
       // sin poder ensayarlo, cuenta cada carpeta donde arranca, como un `rm -r`
-      for (const raw of b.desde) borrados.push({ raw, kind: 'delete', abs: resolveTarget(expandirRuta(cmd, raw).valor, dir, process.platform, { homeVariable: true }) });
+      for (const raw of b.desde) borrados.push({ raw, kind: 'delete', abs: rutaDesde(expandirRuta(cmd, raw).valor, dir) });
       continue;
     }
     if (r.error) { sinPreguntar.push({ dir, op: b.op, error: r.error }); continue; }
@@ -688,15 +685,15 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
     const entre = /^(['"])(.*)\1$/.exec(a.expr);
     if (entre && /\$/.test(entre[2])) {
       const ex = expandirRuta(cmd, entre[2]);
-      if (!ex.sinResolver.length) return esDelRegistro(resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true }));
+      if (!ex.sinResolver.length) return esDelRegistro(rutaDesde(ex.valor, cwd));
     }
-    if (a.literal) return esDelRegistro(resolveTarget(expandirRuta(cmd, a.literal).valor, cwd, process.platform, { homeVariable: true }));
+    if (a.literal) return esDelRegistro(rutaDesde(expandirRuta(cmd, a.literal).valor, cwd));
     if (a.literales) {
       return a.literales.some((l) => {
         const ex = expandirRuta(cmd, l);
         // una variable que nadie define: se juzga por la extensión que se ve (`$SP/x.json` no es código)
         if (ex.sinResolver.length) return !path.extname(l) || esCodigo(l);
-        return esDelRegistro(resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true }));
+        return esDelRegistro(rutaDesde(ex.valor, cwd));
       });
     }
     if (a.ext) return isCodeFile(`x${a.ext}`) || isManifestFile(a.cola);
@@ -1123,11 +1120,11 @@ function borraEjecucionAbierta(event) {
   const resolver = (limpia, base, desde) => {
     const conPwd = String(limpia).replace(/\$\{?PWD\}?|\$\(\s*pwd\s*\)/g, () => desde);
     let dir = desde;
-    if (base) { const b = expandirRuta(cmd, base); if (b.sinResolver.length) return { sinResolver: true }; dir = resolveTarget(b.valor, desde, process.platform, { homeVariable: true }); }
+    if (base) { const b = expandirRuta(cmd, base); if (b.sinResolver.length) return { sinResolver: true }; dir = rutaDesde(b.valor, desde); }
     const ruta = expandirRuta(cmd, conPwd);
-    if (!ruta.sinResolver.length) return { abs: resolveTarget(ruta.valor, dir, process.platform, { homeVariable: true }) };
+    if (!ruta.sinResolver.length) return { abs: rutaDesde(ruta.valor, dir) };
     const f = fija(conPwd);
-    return f ? { abs: resolveTarget(f, dir, process.platform, { homeVariable: true }), aproximada: true } : { sinResolver: true };
+    return f ? { abs: rutaDesde(f, dir), aproximada: true } : { sinResolver: true };
   };
   const esCarpeta = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   const carpetas = new Set();

@@ -12,7 +12,7 @@ const path = require('path');
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
-const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cortarEnNul, LECTURAS, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
+const { partidorComun, PALABRA_CON_ANSI, palabrasConAnsi, cortarEnNul, LECTURAS, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_CON_CUERPO, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, rutaDesde, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
 // los `cd` que corren: fuera de comillas y de comentarios (el de `sed 's/cd a/b/'` es texto y no cambia de carpeta)
@@ -79,7 +79,7 @@ function resolverCd(cmd, baseCwd) {
     if (!m || m[1].startsWith('-') || m[1].includes('$(') || (m[1].startsWith('~') && /\bHOME=/.test(antes))) return null;
     const ex = expandirRuta(raw.slice(0, i) + 'cd ' + m[1], m[1]);
     if (ex.sinResolver.length) return null;
-    const dir = resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true });
+    const dir = rutaDesde(ex.valor, baseCwd);
     try { if (!fs.statSync(dir).isDirectory()) return null; } catch { return null; }
     const previos = relativosDe(raw, raw.slice(0, i));
     if (!previos) return null;
@@ -102,7 +102,7 @@ function resolverCd(cmd, baseCwd) {
     return d ? { dir: resolveTarget(d, baseCwd), forma: 'hoy', s } : { dir: baseCwd, forma: 'hoy', s };
   };
   try {
-    s = raw.replace(/((?<!<)<<(?!<)(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*<<)(?<!\$\(\([^\n]*<<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\2(?=[\s;&|()<>]|$)[^\n]*\n)((?:[\s\S]*?\n)??)([ \t]*\3[ \t]*(?=\n|$))/g, (m, cab, _q, _d, cuerpo, cierre) => cab + cuerpo.replace(/[^\n]/g, ' ') + cierre);
+    s = raw.replace(HEREDOC_CON_CUERPO, (m, cab, _q, _d, cuerpo, cierre) => cab + cuerpo.replace(/[^\n]/g, ' ') + cierre);
     cds = cdsQueCorren(s, /\bcd\b/g);
     if (!cds.length) return { dir: baseCwd, forma: 'sin-cd', s };
     const m = /(^|;|\n|&&)[ \t]*cd[ \t]+([^\s;&|()<>'"`\\]+)[ \t]*&&/.exec(s.slice(Math.max(0, cds[0].index - 3)));
@@ -114,7 +114,7 @@ function resolverCd(cmd, baseCwd) {
     if (dirRaw.startsWith('-') || dirRaw.includes('$(')) return hoy();
     const ex = expandirRuta(antes + 'cd ' + dirRaw, dirRaw);
     if (ex.sinResolver.length) return hoy();
-    const dir = resolveTarget(ex.valor, baseCwd, process.platform, { homeVariable: true });
+    const dir = rutaDesde(ex.valor, baseCwd);
     // el fin de la cadena de `&&` que arranca en el cd: el primer `;`, `||`, `|`, `&` suelto o fin de línea fuera de
     // comillas y de paréntesis (un heredoc se saltea entero: su cuerpo es parte del comando que lo abre)
     const desde = Math.max(0, cds[0].index - 3) + m.index + m[0].length;
@@ -159,6 +159,14 @@ function resolverCd(cmd, baseCwd) {
   }
 }
 
+// cada tramo del comando y de lo que corre adentro, sin su comentario: sus palabras y su programa
+function* tramosConPrograma(cmd) {
+  for (const tramo of [String(cmd || ''), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
+    const words = palabras(sinPalabrasDelShell(blancoPorRedireccion(tramo.replace(/(^|\s)#.*$/, '')))).filter((w) => w !== '').map((w) => w.replace(/\)+$/, '')).filter(Boolean);
+    if (words.length) yield { tramo, words, c: path.basename(words[0].replace(/^\\/, '')).toLowerCase().replace(/\.exe$/, '') };
+  }
+}
+
 /**
  * Lo que el comando borra (`rm`, `del`, `Remove-Item` y sus alias, `git rm`) o deshace (`git checkout [<ref>] [--]
  * <ruta>`, `git restore <ruta>`): `[{ raw, kind: 'delete'|'restore', base?, quizas?, git? }]`. `base` es la carpeta de un
@@ -169,11 +177,7 @@ function resolverCd(cmd, baseCwd) {
  */
 function destinosBorrados(cmd) {
   const out = [];
-  for (const tramo of [String(cmd || ''), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
-    const sinComentario = blancoPorRedireccion(tramo.replace(/(^|\s)#.*$/, ''));
-    const words = palabras(sinPalabrasDelShell(sinComentario)).filter((w) => w !== '').map((w) => w.replace(/\)+$/, '')).filter(Boolean);
-    if (!words.length) continue;
-    const c = path.basename(words[0].replace(/^\\/, '')).toLowerCase().replace(/\.exe$/, '');
+  for (const { tramo, words, c } of tramosConPrograma(cmd)) {
     if (['rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink'].includes(c)) {
       for (let i = 1; i < words.length; i++) {
         const w = words[i];
@@ -232,11 +236,7 @@ function deshacenEnBloque(cmd) {
   const larga = (w, nombre, minimo) => w.length >= minimo && w.startsWith('--') && nombre.startsWith(w.split('=')[0]);
   // una opción corta dentro de un grupo (`-qf`); el valor de `-m`, `-b`, `-C` no cuenta: va en la palabra siguiente
   const corta = (lista, letra) => lista.some((w) => /^-[a-zA-Z]+$/.test(w) && w.slice(1).includes(letra));
-  for (const tramo of [String(cmd || ''), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
-    const sinComentario = blancoPorRedireccion(tramo.replace(/(^|\s)#.*$/, ''));
-    const words = palabras(sinPalabrasDelShell(sinComentario)).filter((w) => w !== '').map((w) => w.replace(/\)+$/, '')).filter(Boolean);
-    if (!words.length) continue;
-    const c = path.basename(words[0].replace(/^\\/, '')).toLowerCase().replace(/\.exe$/, '');
+  for (const { words, c } of tramosConPrograma(cmd)) {
     if (c === 'find') {
       if (!words.includes('-delete')) continue;
       // las opciones de antes de las carpetas (`-L`, `-H`, `-P`, `-E`, `-X`, `-s`, `-x`, `-O3`, `-D <qué>`), las carpetas
@@ -477,8 +477,8 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
     });
   };
   const resolver = (raw, base) => {
-    const desde = base ? resolveTarget(expandirRuta(cmd, base).valor, cwd, process.platform, { homeVariable: true }) : cwd;
-    return resolveTarget(expandirRuta(cmd, raw).valor, desde, process.platform, { homeVariable: true });
+    const desde = base ? rutaDesde(expandirRuta(cmd, base).valor, cwd) : cwd;
+    return rutaDesde(expandirRuta(cmd, raw).valor, desde);
   };
   // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador. `state`
   // (~/.tycon/state) es común: va con su carpeta de arriba, o suelto si el comando nombra esa carpeta
@@ -530,8 +530,11 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
  * otro proceso, en un comando donde nada corre lo que imprime o escribe, no se lee como comandos: un `sed -i` adentro
  * de uno de sus textos es texto (`programasSinProcesos`), y tampoco los `textos` que se pasan (bash-gate-editor-words.js).
  */
+// la opción que edita en el lugar de `sed`, `perl` y `ruby` (`-i`, `-ibak`, `-0pi`, `--in-place`), y la de `awk`
+const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
+const awkEnSitio = (resto) => resto.some((x, n) => x === '-iinplace' || (x === '-i' && resto[n + 1] === 'inplace'));
+
 function editaEnSitio(cmd, { textos = null } = {}) {
-  const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
   const programas = programasSinProcesos(cmd);
   const ver = (texto, nivel) => {
     for (const tramo of tramos(texto)) {
@@ -544,7 +547,7 @@ function editaEnSitio(cmd, { textos = null } = {}) {
         if (['sed', 'gsed', 'perl', 'ruby'].includes(c) && resto.some(opcionI)) return true;
         // el `)` que cierra el `$(…)` donde corre (`f=$(ls | sed -n 3p)`) no es del guion: el texto de adentro se lee igual
         if (['sed', 'gsed'].includes(c) && sedConEfectos(resto.map((w) => (w.split(')').length > w.split('(').length ? w.replace(/\)+$/, '') : w)))) return true;
-        if (['awk', 'gawk'].includes(c) && resto.some((w, j) => w === '-iinplace' || (w === '-i' && resto[j + 1] === 'inplace'))) return true;
+        if (['awk', 'gawk'].includes(c) && awkEnSitio(resto)) return true;
         if (k === 0 && (c === 'ed' || c === 'ex')) return true;
       }
       const citados = textosCitados(tramo, cmd);
@@ -600,7 +603,7 @@ function destinosDeGuionDeSed(cmd, bases) {
       if (g !== '-' && !/^\/dev\/(?:stdin|fd\/0)$/.test(g)) {
         for (const base of bases) {
           let texto;
-          try { texto = fs.readFileSync(resolveTarget(g, base, process.platform, { homeVariable: true }), 'utf8'); } catch { continue; }
+          try { texto = fs.readFileSync(rutaDesde(g, base), 'utf8'); } catch { continue; }
           leido = true;
           for (const m of texto.matchAll(SED_W_EN_GUION)) out.push(m[1].trim());
         }
@@ -648,7 +651,6 @@ function palabrasDelSed(texto) {
 function sedsLiterales(cmd) {
   // un `for` cambia lo que edita sólo por una variable: si ningún editor tiene un `$`, no lo toca
   if (FOR_IN.test(String(cmd || '')) && tramos(cmd).some((t) => /\$/.test(t) && editaEnSitio(t))) return null;
-  const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
   const bsd = process.platform === 'darwin';
   const out = [];
   for (const tramo of tramos(cmd)) {
@@ -665,7 +667,7 @@ function sedsLiterales(cmd) {
       const c = path.basename(w).toLowerCase().replace(/\.exe$/, '');
       const resto = words.slice(j + 1);
       return (['sed', 'gsed', 'perl', 'ruby'].includes(c) && resto.some(opcionI))
-        || (['awk', 'gawk'].includes(c) && resto.some((x, n) => x === '-iinplace' || (x === '-i' && resto[n + 1] === 'inplace')))
+        || (['awk', 'gawk'].includes(c) && awkEnSitio(resto))
         || (j === 0 && (c === 'ed' || c === 'ex'));
     });
     // sin un editor a la vista, el tramo no edita en el lugar por otro lado (`git grep -O"sed -i …"` corre su texto)
@@ -744,15 +746,8 @@ function movidosFueraDeMd(cmd) {
 function sinTextoDeHeredocs(cmd) {
   const s = String(cmd);
   if (!s.includes('<<') || CAT_O_TEE_REDEFINIDO.test(s)) return s;
-  const es = posicionesDeComando(s);
-  const comandoHasta = (fin) => { let t = ''; for (let i = 0; i < fin; i++) if (es[i]) t += s[i]; return t; };
-  const soloTexto = (m) => {
-    const [todo, ini, antes, comilla, marca, despues, cuerpo] = m;
-    const linea = m.index + ini.length;
-    const abre = linea + antes.length;
-    if (!comilla || s.slice(0, linea).endsWith('\\\n')) return false;
-    // con el cuerpo vacío, el shell cerró en la primera línea y lo que sigue, hasta la otra marca, es comando
-    if (cuerpo.split('\n')[0].trim() === marca) return false;
+  return sinCuerpos(s, (m, { es, linea, comandoHasta, programa }) => {
+    const [todo, , antes, , , despues] = m;
     const mensaje = /^(.*)"\$\(cat[ \t]+$/.exec(antes);
     if (mensaje) {
       const comilla0 = linea + mensaje[1].length;
@@ -761,18 +756,33 @@ function sinTextoDeHeredocs(cmd) {
       const w = palabras(sinPalabrasDelShell(tramos(mensaje[1]).pop() || '')).filter((x) => x !== '').join(' ');
       return /^(?:git(?: -[cC] \S+)* commit|gh (?:pr|issue) \S+)(?: |$)/.test(w);
     }
-    if (!es[abre] || antes.includes('#') || /\||>\(/.test(antes) || !DETRAS_DE_LA_MARCA.test(despues.replace(REDIRECCION_A_DESCRIPTOR, ' '))) return false;
-    if (GRUPO_O_CONTROL.test(comandoHasta(abre))) return false;
-    const w = palabras(sinPalabrasDelShell(tramos(antes).pop() || '')).filter((x) => x !== '');
-    return w[0] === 'cat' || w[0] === 'tee';
-  };
+    const w = programa();
+    return !!w && (w[0] === 'cat' || w[0] === 'tee');
+  });
+}
+
+/**
+ * El comando sin el cuerpo de los heredocs que `quita(m, { es, linea, comandoHasta, programa })` acepta, entre los que
+ * tienen la marca entre comillas, sin una barra invertida antes del renglón y con cuerpo (con el cuerpo vacío, el shell
+ * cerró en la primera línea y lo que sigue, hasta la otra marca, es comando). `programa()` da las palabras del programa
+ * que lo lee, o null si hay una tubería, un `#`, un grupo o algo detrás de la marca. Con dos en una línea, para.
+ */
+function sinCuerpos(s, quita) {
+  const es = posicionesDeComando(s);
+  const comandoHasta = (fin) => { let t = ''; for (let i = 0; i < fin; i++) if (es[i]) t += s[i]; return t; };
   let out = '';
   let hasta = 0;
   for (const m of s.matchAll(HEREDOC_ENTERO)) {
-    if (m[2].includes('<<') || m[5].includes('<<')) break;
-    if (!soloTexto(m)) continue;
-    const fin = m.index + m[0].length;
-    out += s.slice(hasta, fin - m[6].length - m[7].length) + m[7];
+    const [todo, ini, antes, comilla, marca, despues, cuerpo, cierre] = m;
+    if (antes.includes('<<') || despues.includes('<<')) break;
+    const linea = m.index + ini.length;
+    const abre = linea + antes.length;
+    if (!comilla || s.slice(0, linea).endsWith('\\\n') || cuerpo.split('\n')[0].trim() === marca) continue;
+    const programa = () => (!es[abre] || antes.includes('#') || /\||>\(/.test(antes) || !DETRAS_DE_LA_MARCA.test(despues.replace(REDIRECCION_A_DESCRIPTOR, ' '))
+      || GRUPO_O_CONTROL.test(comandoHasta(abre)) ? null : palabras(sinPalabrasDelShell(tramos(antes).pop() || '')).filter((x) => x !== ''));
+    if (!quita(m, { es, linea, comandoHasta, programa })) continue;
+    const fin = m.index + todo.length;
+    out += s.slice(hasta, fin - cuerpo.length - cierre.length) + cierre;
     hasta = fin;
   }
   return out + s.slice(hasta);
@@ -787,25 +797,7 @@ function sinTextoDeHeredocs(cmd) {
 function sinCuerposDeTexto(cmd) {
   const s = sinTextoDeHeredocs(cmd);
   if (!s.includes('<<')) return s;
-  const es = posicionesDeComando(s);
-  const comandoHasta = (fin) => { let t = ''; for (let i = 0; i < fin; i++) if (es[i]) t += s[i]; return t; };
-  let out = '';
-  let hasta = 0;
-  for (const m of s.matchAll(HEREDOC_ENTERO)) {
-    const [todo, ini, antes, comilla, marca, despues, cuerpo, cierre] = m;
-    if (antes.includes('<<') || despues.includes('<<')) break;
-    const linea = m.index + ini.length;
-    const abre = linea + antes.length;
-    if (!comilla || s.slice(0, linea).endsWith('\\\n') || cuerpo.split('\n')[0].trim() === marca) continue;
-    if (!es[abre] || antes.includes('#') || /\||>\(/.test(antes) || !DETRAS_DE_LA_MARCA.test(despues.replace(REDIRECCION_A_DESCRIPTOR, ' '))) continue;
-    if (GRUPO_O_CONTROL.test(comandoHasta(abre))) continue;
-    const w = palabras(sinPalabrasDelShell(tramos(antes).pop() || '')).filter((x) => x !== '').join(' ');
-    if (!LEE_EL_CUERPO_COMO_TEXTO.test(w)) continue;
-    const fin = m.index + todo.length;
-    out += s.slice(hasta, fin - cuerpo.length - cierre.length) + cierre;
-    hasta = fin;
-  }
-  return out + s.slice(hasta);
+  return sinCuerpos(s, (m, { programa }) => { const w = programa(); return !!w && LEE_EL_CUERPO_COMO_TEXTO.test(w.join(' ')); });
 }
 
 // la palabra que un `<<<` da a la entrada (`PALABRA_CON_ANSI`, de bash-gate-expansions.js)
@@ -817,18 +809,31 @@ const CADENA_A_LA_ENTRADA = new RegExp(`<<<[ \\t]*(${PALABRA_CON_ANSI.source})`)
  */
 function cuerpoDelShell(tramo, lectura = 'bash') {
   const w = palabrasConAnsi(sinPalabrasDelShell(pelarEnv(tramo).resto), lectura).filter((x) => x !== '');
-  let k0 = w.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
-  while (k0 >= 0 && k0 < w.length - 1 && ['builtin', 'command', 'busybox', 'toybox'].includes(nombreDeComando(w[k0]))) k0++;
+  const k0 = dondeEmpieza(w, ['builtin', 'command', 'busybox', 'toybox'], nombreDeComando);
   if (!SHELLS_CON_DASH_C.has(nombreDeComando(w[k0]))) return null;
   const i = w.findIndex((x, k) => k > k0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x));
   if (i < 0) return null;
   let j = i + 1;
   while (j < w.length && /^-[A-Za-z-]*$/.test(w[j]) && w[j] !== '-') { if (w[j++] === '--') break; }
   if (w[j] === undefined) return null;
-  const resto = w.slice(j + 1);
-  return String(w[j]).replace(/\$\{?([0-9])\}?/g, (m, d) => (resto[Number(d)] !== undefined ? resto[Number(d)] : m))
-    .replace(/"?\$\{?[@*]\}?"?/g, () => resto.slice(1).join(' '));
+  return conArgumentos(w[j], w.slice(j + 1));
 }
+
+// el programa entre las palabras: después de las asignaciones de delante (`A=1 B=2 programa`) y de los que sólo lo corren
+const dondeEmpieza = (w, saltar, nombre = (x) => x) => {
+  let k = w.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
+  while (k >= 0 && k < w.length - 1 && saltar.includes(nombre(w[k]))) k++;
+  return k;
+};
+// el cuerpo de un `-c` con lo que lo sigue: `$0`, `$1`… (y `$@`, `$*`) valen eso adentro (`sh -c 'echo x >> "$1"' _ h.md`)
+const conArgumentos = (cuerpo, resto) => String(cuerpo).replace(/\$\{?([0-9])\}?/g, (m, d) => (resto[Number(d)] !== undefined ? resto[Number(d)] : m))
+  .replace(/"?\$\{?[@*]\}?"?/g, () => resto.slice(1).join(' '));
+// el comando de un `-c` o `--command[=]` (`script`, `su`), después del programa
+const losDeCommand = (w, k0, sumar) => w.forEach((x, k) => {
+  if (k <= k0) return;
+  if (/^-[A-Za-z]*c$|^--command$/.test(x)) sumar(w[k + 1]);
+  else if (x.startsWith('--command=')) sumar(x.slice('--command='.length));
+});
 
 /**
  * El comando y lo que corre adentro de él: `$(…)`, comillas invertidas, `bash -c '…'`, `eval …` y `find … -exec …`.
@@ -902,8 +907,7 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
     // sin el `env` de delante (`env -C d sh -c '…'`): lo que corre `env` es el comando
     const w = palabras(sinPalabrasDelShell(pelarEnv(tramo).resto)).filter((x) => x !== '');
     // las asignaciones de delante (`A=1 B=2 programa`) no son el programa, ni `builtin`/`command` (`builtin eval "$c"`)
-    let k0 = w.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
-    while (k0 >= 0 && k0 < w.length - 1 && ['builtin', 'command'].includes(w[k0])) k0++;
+    const k0 = dondeEmpieza(w, ['builtin', 'command']);
     const c = nombreDeComando(w[k0]);
     // una variable como programa (`$c`, `"$c" arg`): se corre su valor
     if (k0 >= 0 && /^\$\{?[A-Za-z_]\w*\}?$/.test(w[k0])) sumarValores(w[k0]);
@@ -912,13 +916,8 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
     if (c === 'script') {
       // con las palabras enteras: `--command='touch x'` es una sola
       const we = palabrasEnteras(sinPalabrasDelShell(pelarEnv(tramo).resto)).filter((x) => x !== '');
-      let ke = we.findIndex((x) => !/^[A-Za-z_]\w*=/.test(x));
-      while (ke >= 0 && ke < we.length - 1 && ['builtin', 'command'].includes(we[ke])) ke++;
-      we.forEach((x, k) => {
-        if (k <= ke) return;
-        if (/^-[A-Za-z]*c$|^--command$/.test(x)) sumarConCd(we[k + 1]);
-        else if (x.startsWith('--command=')) sumarConCd(x.slice('--command='.length));
-      });
+      const ke = dondeEmpieza(we, ['builtin', 'command']);
+      losDeCommand(we, ke, sumarConCd);
       // macOS: `script [opciones] <registro> <comando…>`; con las dos lecturas de `-t` (con valor en macOS, sin él en Linux)
       for (const conValor of [/^-[A-Za-z]*[cEIOBTmot]$|^--[\w-]+$/, /^-[A-Za-z]*[cEIOBTmo]$|^--[\w-]+$/]) {
         const sueltos = posicionales(we.slice(ke + 1), conValor);
@@ -934,12 +933,8 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
       // el cuerpo lo saca el lector de los guiones internos, que lee las comillas dobles enteras
       if (i > 0 && /\\"/.test(tramo)) for (const g of guionesInternos(tramo)) sumarConCd(g);
       else if (i > 0 && w[j] !== undefined) {
-        // lo que sigue al cuerpo son sus argumentos: `$0`, `$1`… (y `$@`, `$*`) valen eso adentro (`sh -c 'echo x >> "$1"' _ h.md`)
-        const resto = w.slice(j + 1);
         // entre comillas dobles, `\"` y `\\` llegan escapados: adentro valen la comilla y la barra
-        const cuerpo = String(w[j]).replace(/\\(["\\$`])/g, '$1');
-        sumarConCd(cuerpo.replace(/\$\{?([0-9])\}?/g, (m, d) => (resto[Number(d)] !== undefined ? resto[Number(d)] : m))
-          .replace(/"?\$\{?[@*]\}?"?/g, () => resto.slice(1).join(' ')));
+        sumarConCd(conArgumentos(String(w[j]).replace(/\\(["\\$`])/g, '$1'), w.slice(j + 1)));
       }
     }
     // el cuerpo como lo lee cada shell (`$'…'`, comillas pegadas), con `$PWD` y las variables del comando. Lo de
@@ -959,13 +954,7 @@ function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()
       for (const b of cuerpoConValores(w.slice(k0 + 1).join(' '), asignados)) sumarConCd(b);
     }
     // `su -c <comando>` (también `--command[=]`, antes o después del usuario) corre el comando en un shell
-    if (c === 'su') {
-      w.forEach((x, k) => {
-        if (k <= k0) return;
-        if (/^-[A-Za-z]*c$|^--command$/.test(x)) sumarConCd(w[k + 1]);
-        else if (x.startsWith('--command=')) sumarConCd(x.slice('--command='.length));
-      });
-    }
+    if (c === 'su') losDeCommand(w, k0, sumarConCd);
     if (c === 'find') {
       const i = w.findIndex((x) => x === '-exec' || x === '-execdir' || x === '-ok');
       if (i >= 0) {
@@ -1009,7 +998,7 @@ function destinosDeCopia(cmd) {
 function guionesDeShellEscritos(cmd, bases) {
   const escritos = heredocs(cmd).filter((h) => h.target);
   if (!escritos.length) return [];
-  const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
+  const resolver = (raw, base) => rutaDesde(expandirRuta(cmd, raw).valor, base);
   const out = [];
   for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
     const words = require('./bash-gate-shell-test.js').sinElCierre(tramo, palabras(sinPalabrasDelShell(tramo)).filter((w) => w !== ''), cmd);
@@ -1043,7 +1032,7 @@ const SHEBANG_DE_SHELL = /^#!\s*\S*?(?:\/|\benv\s+(?:-\S+\s+)*)(?:sh|bash|zsh|da
 function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, topeDuro = 64 * 1024 * 1024) {
   const out = [];
   const vistos = new Set();
-  const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
+  const resolver = (raw, base) => rutaDesde(expandirRuta(cmd, raw).valor, base);
   // `bash $PWD/g.sh` se lee también como `bash ./g.sh`, y tal cual: en cada carpeta posible (uno de más sólo frena de más)
   const formas = (raw) => {
     const desdeAca = palabraDelShell(raw).replace(/^\$(?:PWD\b|\{PWD\})(?=[\\/]|$)/, '.');
@@ -1226,7 +1215,7 @@ function marcadorPegado(orden, marca) {
 function comandosPorOtroPrograma(cmd, cwd) {
   const s = String(cmd || '');
   if (!/\bfind\b|\bxargs\b|\bparallel\b|<<|<\(|\(\s*\)|\bfunction\b|\|/.test(s)) return [];
-  const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
+  const resolver = (raw, base) => rutaDesde(expandirRuta(cmd, raw).valor, base);
   const bases = [cwd];
   for (const m of s.matchAll(/(?:^|[\s;&|(])cd\s+(['"]?)([^\s'";&|)]+)\1/g)) bases.push(resolver(m[2], cwd));
   const absoluta = (raw) => [...new Set(bases.map((b) => resolver(conCarpetaDelComando(raw, b), b)))];
