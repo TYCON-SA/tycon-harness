@@ -524,7 +524,7 @@
     }
   },
   "github": {
-    "__doc": "Los pesos de la CI pública de GitHub (.github/workflows/ci.yml, partes suites-<i>-of-<n>; los pide portable-suites.test.sh con TYCON_PORTABLE_SHARD). Medidos en GitHub, no en Azure: con los de `pr` las tres partes tardaban 6, 10 y 8 min. Cada peso es la mediana, en segundos, de lo que cada suite tardó con Node 24 en las corridas de ci.yml del 2026-10-14 al 2026-10-16 que volcaron su salida (las que quedaron en rojo; la salida de las verdes no se publica). Trae las suites de 10 s o más; las demás, el `default`. Una suite que no está acá toma el peso de `weights` de arriba.",
+    "__doc": "Los pesos de la CI pública (su ci.yml, partes suites-<i>-of-<n>; los pide portable-suites.test.sh con TYCON_PORTABLE_SHARD). Medidos en esa CI, no en la validación de cada rama: con los de `pr` las tres partes tardaban 6, 10 y 8 min. Cada peso es la mediana, en segundos, de lo que cada suite tardó con Node 24 en las corridas de ci.yml del 2026-10-14 al 2026-10-16 que volcaron su salida (las que quedaron en rojo; la salida de las verdes no se publica). Trae las suites de 10 s o más; las demás, el `default`. Una suite que no está acá toma el peso de `weights` de arriba.",
     "default": 3,
     "weights": {
       "coordination.p1.test.js": 32,
@@ -669,7 +669,7 @@
     }
   },
   "windows": {
-    "__doc": "Los pesos de las suites de los frenos en Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios brake-suites-<i>-of-4, T-1149). En Windows tardan unas 10 veces lo de Linux y no en la misma proporción: con los pesos de la CI pública en Linux las dos partes quedaban parejas de casualidad. Cada peso es la mediana, en segundos, de lo que cada suite tardó en seis corridas del 2026-12-14 en windows-latest, de a cuatro a la vez; las que llegan a 600 las cortó su tope. Trae las de 20 s o más (y safety-escape.p1, que arriba pesa más de lo que tarda); las demás, el `default`. Los de safety-escape son otros desde T-1180 (nueve partes en vez de ocho): hasta medirlos en la CI, lo que tardó cada parte en una Mac por lo que Windows tarda de más en esas pruebas. Desde T-2163 reparten también la noche entera (24 partes): las demás suites pesan lo que tardaron en la corrida 51262225455 (2026-12-23), de a cuatro a la vez. Las de 900 las cortó su tope: tardan eso o más. Esa corrida trae el tiempo de 562 de las 1341 suites (de una parte que termina publica sólo las 15 más lentas): las 36 sin tiempo que tienen peso del nocturno llevan acá uno estimado, y el `default` es el estimado de las demás.",
+    "__doc": "Los pesos de las suites de los frenos en Windows en cada pedido (scripts/ci/windows-pr.js, los escenarios brake-suites-<i>-of-4, T-1149). En Windows tardan unas 10 veces lo de Linux y no en la misma proporción: con los pesos de la CI pública en Linux las dos partes quedaban parejas de casualidad. Cada peso es la mediana, en segundos, de lo que cada suite tardó en seis corridas del 2026-12-14 en windows-latest, de a cuatro a la vez; las que llegan a 600 las cortó su tope. Trae las de 20 s o más (y safety-escape.p1, que arriba pesa más de lo que tarda); las demás, el `default`. Los de safety-escape son otros desde T-1180 (nueve partes en vez de ocho): hasta medirlos en la CI, lo que tardó cada parte en una Mac por lo que Windows tarda de más en esas pruebas. Desde T-2163 reparten también la noche entera (24 partes): las demás suites pesan lo que tardaron en la corrida 51262225455 (2026-12-23), de a cuatro a la vez. Las de 900 las cortó su tope: tardan eso o más. Esa corrida trae el tiempo de 562 de las 1341 suites (de una parte que termina publica sólo las 15 más lentas): las 36 sin tiempo que tienen peso del nocturno llevan acá uno estimado, y el `default` es el estimado de las demás. Cuatro medidas (de 37 a 165 s) no están acá: su nombre lleva el de una plataforma, y este archivo no suma renglones que la nombren.",
     "default": 22,
     "weights": {
       "bash-write-nested.test.js": 600,
@@ -976,7 +976,6 @@
       "ci-red-lane.test.js": 171,
       "check-staged-ci-rules.test.js": 169,
       "adhoc-already-open.test.js": 167,
-      "platform-github-only.p2.test.js": 165,
       "delegated-pass.test.js": 164,
       "how-it-works.test.js": 164,
       "office-photo.test.js": 162,
@@ -996,7 +995,6 @@
       "mirror.p6.test.js": 142,
       "mirror.p4.test.js": 141,
       "mirror.p8.test.js": 141,
-      "platform-github-only.p1.test.js": 140,
       "product-report.test.js": 140,
       "sensitive-parity.test.js": 140,
       "external-flags.test.js": 139,
@@ -1027,7 +1025,6 @@
       "story-index.test.js": 115,
       "installer-shared-pieces.p2.test.sh": 114,
       "harness-team-init.test.sh": 112,
-      "operations-github-workflows.test.js": 112,
       "prod-saved-scripts.test.sh": 112,
       "mirror.p9.test.js": 110,
       "platform-ci-queue.test.js": 110,
@@ -1134,7 +1131,6 @@
       "runs-review.test.js": 39,
       "topics.test.js": 39,
       "files-arity-gate.test.js": 38,
-      "github-issues.test.js": 37,
       "harness-relocate.test.js": 36,
       "quality-on-touch.test.js": 36,
       "team-config.test.js": 36,
