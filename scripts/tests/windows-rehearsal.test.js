@@ -14,8 +14,9 @@
  *   R3 · la comparación de dos fotos pone a cada diferencia su gravedad: un hook que se perdió o que apunta a un archivo
  *        que ya no existe «pierde un control»; un freno que ahora frena lo legítimo o un enlace roto «rompe el trabajo
  *        del dev»; lo demás es «ruido». Un hook retirado a propósito no cuenta como perdido.
- *   R4 · el veredicto es rojo sólo si no se pudo ensayar (reporte vacío, un paso que falta, un paso en error): lo que
- *        el ensayo encuentra, por grave que sea, no pone roja la corrida.
+ *   R4 · el veredicto es rojo si no se pudo ensayar (reporte vacío, un paso que falta, un paso en error) o si un hallazgo
+ *        rompe el trabajo o pierde un control; el ruido y lo que no lleva gravedad no lo ponen rojo. Con los frenos de
+ *        consola registrados en su línea agrupada, limpio; sin uno de ellos, rojo por ese.
  *   R5 · nunca la carpeta de usuario real: sin la marca del laboratorio nadie mide ni escribe.
  *   R6 · los bundles de los dos repos: `main` es lo de hoy, `friday` la marca; sin la marca, no hay bundle.
  *   R7 · la copia que mide `measure` se arma con el exportador y las listas DEL COMMIT QUE SE MIDE, no con los de la
@@ -51,6 +52,10 @@ const FIXTURES = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'windows');
 const PIPELINE = path.join(ROOT, 'pipelines', 'azure-pipelines-windows.yml');
 const L = require(path.join(DIR, 'lab.js'));
 const T = require(path.join(DIR, 'team-lab.js'));
+const C = require(path.join(DIR, 'count-hooks.js'));
+const A = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+const fire = require(path.join(DIR, 'fire-registered.js'));
+const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 const rehearse = require(path.join(DIR, 'rehearse.js'));
 const sources = require(path.join(DIR, 'build-sources.js'));
 const update = require(path.join(DIR, 'update-probe.js'));
@@ -364,11 +369,26 @@ test('Rehearsal_ComparePhotos_JsonBlockBreaks_ManualPullIsNotEverySession_Failur
 
 // ═══ R4 · el veredicto ═════════════════════════════════════════════════════════════════════════════════════════
 
-test('Rehearsal_Verdict_RedOnlyWhenItCouldNotRehearse', () => {
-  const report = fixture('rehearsal-report.json');
+test('Rehearsal_Verdict_RedWhenItCouldNotRehearseOrFoundSomethingSerious', () => {
+  const found = fixture('rehearsal-report.json');
+  const serious = rehearse.verdict(found);
+  assert.strictEqual(serious.color, 'red', 'hay hallazgos graves: se pudo ensayar y es rojo');
+  assert.ok(serious.by_severity.breaks >= 1 && serious.by_severity['loses-control'] >= 1);
+  assert.deepStrictEqual([serious.errors, serious.missing_steps, serious.serious.length], [[], [], serious.by_severity.breaks + serious.by_severity['loses-control']]);
+  // el mismo reporte sin lo grave: el ruido y lo que no lleva gravedad quedan, y es verde
+  const report = clone(found);
+  for (const s of report.steps) s.findings = [...(s.findings || []).filter((f) => !['breaks', 'loses-control'].includes(f.severity)), { id: 'x:sin-gravedad', kind: 'x', detail: 'x' }];
   const green = rehearse.verdict(report);
   assert.strictEqual(green.color, 'green', JSON.stringify(green));
-  assert.ok(green.by_severity.breaks >= 1 && green.by_severity['loses-control'] >= 1, 'hay hallazgos graves y la ejecución es verde: se pudo ensayar');
+  assert.ok(green.by_severity.unrated >= 1);
+  // uno solo alcanza, de cualquiera de las dos gravedades, y el veredicto lo nombra
+  for (const [severity, words] of [['breaks', /rompe el trabajo/], ['loses-control', /pierde un control/]]) {
+    const one = clone(report); one.steps[0].findings.push({ id: 'x:uno', kind: 'x', detail: 'el detalle', severity });
+    const v = rehearse.verdict(one);
+    assert.deepStrictEqual([v.color, v.serious.length], ['red', 1], severity);
+    assert.match(v.serious[0], words);
+    assert.match(v.serious[0], /x:uno: el detalle/);
+  }
   for (const empty of [{ steps: [] }, {}, null]) {
     const v = rehearse.verdict(empty);
     assert.strictEqual(v.color, 'red');
@@ -384,12 +404,125 @@ test('Rehearsal_Verdict_RedOnlyWhenItCouldNotRehearse', () => {
   const lost = clone(report); delete lost.run.expected_steps;
   assert.strictEqual(rehearse.verdict(lost).color, 'red', 'sin la lista de pasos esperados no hay verde');
   // el resumen legible: el color, la tabla corta, cada variante con sus diferencias por gravedad, y lo no ensayado
-  const md = rehearse.renderMarkdown(Object.assign(clone(report), { verdict: green }));
-  for (const title of ['## Veredicto: VERDE — se pudo ensayar', '## En corto — del viernes a hoy', '## En corto — el alta de un dev nuevo', '## Los pasos', '## Del viernes a hoy, máquina por máquina', '## El alta, máquina por máquina', '## No ensayado']) assert.ok(md.includes(title), `el resumen trae «${title}»`);
+  assert.ok(rehearse.renderMarkdown(Object.assign(clone(report), { verdict: green })).includes('## Veredicto: VERDE — se pudo ensayar'));
+  const md = rehearse.renderMarkdown(Object.assign(clone(found), { verdict: serious }));
+  for (const title of ['## Veredicto: ROJO — se pudo ensayar, y ', '## En corto — del viernes a hoy', '## En corto — el alta de un dev nuevo', '## Los pasos', '## Del viernes a hoy, máquina por máquina', '## El alta, máquina por máquina', '## No ensayado']) assert.ok(md.includes(title), `el resumen trae «${title}»`);
   assert.match(md, /\*\*rompe el trabajo del dev \(\d+\)\*\*/);
   assert.match(md, /\*\*pierde un control \(\d+\)\*\*/);
   assert.match(md, /modo de laboratorio: esto NO es un Windows/);
   assert.match(rehearse.renderMarkdown(Object.assign(clone(failed), { verdict: rehearse.verdict(failed) })), /## Veredicto: ROJO — NO se pudo ensayar/);
+});
+
+test('Rehearsal_GroupedConsoleBrakes_CleanWithAll_RedWithoutOne', () => {
+  const interp = 'C:/lab/dev/.tycon/node/current/node.exe';
+  const home = 'C:/lab/dev';
+  const clon = `${home}/.tycon/harness`;
+  const list = A.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'));
+  // los frenos de consola que en Windows van en la línea agrupada, con su matcher de la lista
+  const wanted = C.expectedFromList(ROOT, { platform: 'win32', home }).hooks
+    .filter((e) => list.hooks.some((h) => A.isPreBashMember(h) && h.spec === e.relpath && h.event === e.event && h.matcher === e.matcher));
+  const grouped = wanted.map((e) => ({ spec: e.relpath, matcher: e.matcher }));
+  assert.ok(grouped.length >= 5, `la lista trae los frenos agrupados (${grouped.length})`);
+  const abs = (spec) => (spec.startsWith('@tcg:') ? `${clon}/scripts/hooks/${spec.slice(5)}` : `${clon}/skills/${spec}`);
+  const line = (members, matcher = A.PRE_BASH_MATCHER) => ({
+    hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command: A.windowsHookCommand({ spec: A.PRE_BASH_SPEC, event: 'PreToolUse', matcher, members: members.map((h) => ({ file: abs(h.spec), matcher: h.matcher })) }, abs(A.PRE_BASH_SPEC), { interp }) }] }] },
+  });
+  const judge = (settings, exists = () => true) => {
+    const result = C.compare(wanted, settings, { exists, platform: 'win32', clone: clon, home });
+    const findings = C.findingsOf(result).filter((f) => f.kind !== 'startup-line');
+    const report = { run: { expected_steps: ['count-hooks'] }, steps: [{ name: 'count-hooks', status: 'measured', findings }] };
+    return { ids: findings.map((f) => f.id), color: rehearse.verdict(report).color };
+  };
+  // con todos: limpio y verde
+  assert.deepStrictEqual(judge(line(grouped)), { ids: [], color: 'green' });
+  // sin uno, cualquiera: rojo, y por ése solo
+  for (const out of grouped) {
+    const r = judge(line(grouped.filter((h) => h !== out)));
+    assert.strictEqual(r.color, 'red', out.spec);
+    assert.strictEqual(r.ids.length, 1, `${out.spec}: ${r.ids.join(' ')}`);
+    assert.ok(r.ids[0].startsWith('hooks:missing:') && r.ids[0].includes(out.spec), r.ids[0]);
+  }
+  // el freno está nombrado y no corre: la línea no alcanza sus herramientas, o falta el guion que los corre a todos
+  const narrow = judge(line(grouped, 'Monitor'));
+  assert.strictEqual(narrow.color, 'red');
+  assert.ok(narrow.ids.length >= 1);
+  const noLauncher = judge(line(grouped), (f) => !/pre-bash\.js$/.test(f));
+  assert.deepStrictEqual([noLauncher.color, noLauncher.ids.filter((id) => id.startsWith('hooks:dangling:')).length], ['red', grouped.length]);
+  // y entre dos fotos de una actualización, el freno que se cae se ve por su nombre
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grouped-brakes-'));
+  try {
+    const facts = (members) => { const f = path.join(dir, 'settings.json'); fs.writeFileSync(f, JSON.stringify(line(members), null, 2)); return T.settingsFacts(f, { platform: 'win32' }).hooks.map((h) => h.name); };
+    const [before, after] = [facts(grouped), facts(grouped.slice(1))];
+    // con los frenos en disco y sin el guion que los corre, la foto dice que apuntan a la nada
+    const here = path.join(dir, 'uno.js'); fs.writeFileSync(here, '');
+    const photo = path.join(dir, 'photo.json');
+    fs.writeFileSync(photo, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `node "${dir}/pre-bash.js" --member "${here}" "Bash"` }] }] } }));
+    assert.strictEqual(T.settingsFacts(photo).dangling.length, 1);
+    assert.strictEqual(before.length, grouped.length);
+    assert.strictEqual(before.filter((n) => !after.includes(n)).length, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Rehearsal_GroupedConsoleBrakes_StrictReading_AndGravityOfEachFinding', () => {
+  // un comando que nombra pre-bash.js y no lo corre con Node, o que trae otra cosa detrás, no cuenta como registrado
+  const good = 'node "/x/scripts/lib/node-floor.js" --gate "/x/scripts/hooks/pre-bash.js" --member "/x/a.js" "Bash"';
+  assert.deepStrictEqual(C.groupedMembers(good), { launcher: '/x/scripts/hooks/pre-bash.js', members: [{ file: '/x/a.js', matcher: 'Bash' }] });
+  assert.ok(C.groupedMembers(`bash "/x/scripts/hooks/node-missing-launcher.sh" /n/bin/${good}`), 'la forma de Mac y Linux');
+  for (const bad of [good.replace(/^node/, 'echo'), `rem ${good}`, `${good}; echo listo`, `${good} --member`, 'node "/x/pre-bash.js"', 'node "/x/a.js"']) assert.strictEqual(C.groupedMembers(bad), null, bad);
+  // la gravedad de cada hallazgo de la cuenta
+  const result = {
+    missing: [{ hook: 'm' }], misplaced: [{ hook: 'p', expected: { event: 'Stop' }, found: { event: 'PreToolUse' } }], dangling: [{ hook: 'd', file: '/no' }],
+    duplicated: [{ hook: 'x', times: 2 }], superseded: [{ hook: 's' }], unexpected: [{ hook: 'u' }], startup_line: { count: 0 },
+  };
+  const gravity = (r) => Object.fromEntries(C.findingsOf(r).map((f) => [f.id, f.severity || null]));
+  const loses = 'loses-control';
+  assert.deepStrictEqual(gravity(result), { 'hooks:missing:m': loses, 'hooks:duplicated:x': null, 'hooks:superseded:s': null, 'hooks:misplaced:p': loses, 'hooks:unexpected:u': null, 'hooks:dangling:d': loses, 'hooks:startup-line-count': loses });
+  assert.strictEqual(gravity(Object.assign({}, result, { startup_line: { count: 2 } }))['hooks:startup-line-count'], null, 'dos líneas de arranque no pierden un control');
+  // la firma: todo lo que se firmó o pasó sin permiso lleva la gravedad (la sonda sólo mide en Windows: se mira el guion)
+  const waiver = fs.readFileSync(path.join(DIR, 'waiver-probe.js'), 'utf8').split('\n').filter((l) => /rec\.finding\(/.test(l) && /FIRMÓ|SE ABRIÓ|el comando pasó|dejó pasar el comando|emergency-not-blocked/.test(l));
+  assert.strictEqual(waiver.length, 9);
+  for (const l of waiver) assert.match(l, /LOSES\)/, l.trim().slice(0, 120));
+});
+
+test('Rehearsal_GroupedConsoleBrakes_FiredForReal_EachOneBlocks_AndACrashIsSerious', () => {
+  const house = casaDePrueba('grouped-fire');
+  const { home, env } = house;
+  const base = path.join(house.dir, 'fire');
+  try {
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    const fwd = (p) => p.split(path.sep).join('/');
+    const cases = fire.benchCases(path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'hooks'), process.platform);
+    const brakes = A.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json')).hooks.filter((h) => A.isPreBashMember(h) && h.platforms.windows !== false && (cases[`${h.spec}::PreToolUse`] || {}).block);
+    assert.ok(brakes.length >= 5, `frenos con un caso que se puede disparar: ${brakes.length}`);
+    const members = brakes.map((h) => ({ file: fwd(path.join(ROOT, A.specRepoPath(h.spec))), matcher: h.matcher }));
+    const forms = fire.shellForms({ pwsh: L.scanPath('pwsh', { env: process.env })[0] || null, scratch: base });
+    const run = (launcher, name, group = members) => {
+      const command = A.windowsHookCommand({ spec: A.PRE_BASH_SPEC, event: 'PreToolUse', matcher: A.PRE_BASH_MATCHER, members: group }, fwd(launcher), { interp: 'node' });
+      const hooks = C.registeredHooks({ hooks: { PreToolUse: [{ matcher: A.PRE_BASH_MATCHER, hooks: [{ type: 'command', command }] }] } });
+      const rec = L.recorder(`fire-${name}`, path.join(base, 'out'));
+      fire.measureHooks({ hooks, forms, cases, home, clone: ROOT, skills: null, scratch: path.join(base, name), env, platform: process.platform, rec });
+      return rec.step;
+    };
+    // la entrada de verdad: cada freno frena su caso, y lo legítimo pasa
+    const real = run(path.join(ROOT, 'scripts', 'hooks', 'pre-bash.js'), 'real');
+    assert.deepStrictEqual(real.findings, [], JSON.stringify(real.findings, null, 1));
+    assert.strictEqual(real.facts.fires.filter((r) => r.case === 'must-block' && r.blocked).length, brakes.length * forms.length);
+    // un solo freno que no frena se ve por su nombre, aunque otro del grupo frene el mismo comando
+    const i = brakes.findIndex((h) => h.spec === '@tcg:safety-guard-pre.sh');
+    const dead = path.join(base, 'dead', 'scripts', 'hooks', 'safety-guard-pre.sh');
+    fs.mkdirSync(path.dirname(dead), { recursive: true }); fs.writeFileSync(dead, 'exit 0\n');
+    const alone = run(path.join(ROOT, 'scripts', 'hooks', 'pre-bash.js'), 'dead', members.map((m, j) => (j === i ? { file: fwd(dead), matcher: m.matcher } : m))).findings;
+    assert.deepStrictEqual(alone.map((f) => f.id), forms.map((form) => `fire:brake-passes:PreToolUse:@tcg:safety-guard-pre.sh:${form.id}`));
+    // una entrada que se cae, y una que sale bien sin correr a nadie: las dos dejan pasar todo, y es grave
+    for (const [name, code] of [['crash', 1], ['mute', 0]]) {
+      const launcher = path.join(base, name, 'pre-bash.js');
+      fs.mkdirSync(path.dirname(launcher), { recursive: true }); fs.writeFileSync(launcher, `process.exit(${code});\n`);
+      const found = run(launcher, name).findings;
+      assert.strictEqual(found.filter((f) => f.id.startsWith('fire:brake-passes:')).length, brakes.length * forms.length, name);
+      assert.strictEqual(found.some((f) => f.id.startsWith('fire:fails:')), code !== 0, name);
+      assert.ok(found.every((f) => f.severity === 'loses-control'), JSON.stringify(found[0]));
+    }
+  } finally { house.limpiar(); }
 });
 
 // ═══ R5 · nunca fuera de un laboratorio ════════════════════════════════════════════════════════════════════════
@@ -910,8 +1043,8 @@ test('Rehearsal_LabRun_ToyRepos_OnboardingAndFridayToToday', { skip: (process.pl
     assert.deepStrictEqual(report.steps.map((s) => s.name), rehearse.SCENARIOS.all, why);
     assert.deepStrictEqual(report.steps.map((s) => s.status), ['measured', 'measured', 'measured', 'measured', 'measured'], `${JSON.stringify(report.steps.map((s) => s.reason))}\n${why}`);
     assert.deepStrictEqual([report.kind, report.run.id, report.run.scenario, report.run.lab_mode, report.run.commits.harness.between], ['windows-rehearsal', '888', 'all', true, 1]);
-    // lo que encontró es grave y la corrida es verde: se pudo ensayar
-    assert.deepStrictEqual([r.status, report.verdict.color], [0, 'green'], why);
+    // se pudo ensayar, y lo que encontró es grave: la corrida es roja y sale 1
+    assert.deepStrictEqual([r.status, report.verdict.color, report.verdict.errors, report.verdict.missing_steps], [1, 'red', [], []], why);
     assert.ok(report.verdict.by_severity.breaks >= 1 && report.verdict.by_severity['loses-control'] >= 2, JSON.stringify(report.verdict.by_severity));
     for (const s of report.steps) assert.strictEqual(s.capped_by, 'run-capped.js', `${s.name} corrió bajo su tope`);
     assert.deepStrictEqual(listing(path.join(os.homedir(), '.claude', '.tycon-pipeline', 'harness')), realBefore, 'la carpeta de usuario real quedó como estaba');
@@ -994,7 +1127,7 @@ test('Rehearsal_LabRun_ToyRepos_OnboardingAndFridayToToday', { skip: (process.pl
     for (const f of ['windows-report.json', 'windows-report.md', 'settings-update-canonical-friday.json', 'settings-update-canonical-today.json', 'settings-onboarding-new-dev.json']) assert.ok(published.includes(f), `${f} en ${published.join(', ')}`);
     for (const f of published) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('example.com/acme'), `${f} nombra la dirección de un repo`);
     const md = fs.readFileSync(path.join(out, 'windows-report.md'), 'utf8');
-    for (const title of ['## Veredicto: VERDE — se pudo ensayar', '## En corto — del viernes a hoy', '### canonical', '### oldest-line', '### new-dev', '## Finales de línea', '## ¿Cada PowerShell puede leer los .ps1 del arnés de hoy?', '## No ensayado']) assert.ok(md.includes(title), `el resumen trae «${title}»`);
+    for (const title of ['## Veredicto: ROJO — se pudo ensayar, y ', '## En corto — del viernes a hoy', '### canonical', '### oldest-line', '### new-dev', '## Finales de línea', '## ¿Cada PowerShell puede leer los .ps1 del arnés de hoy?', '## No ensayado']) assert.ok(md.includes(title), `el resumen trae «${title}»`);
     // un laboratorio no se usa dos veces; y un escenario solo corre sólo sus pasos
     const twice = node([path.join(DIR, 'rehearse.js'), 'init', '--lab', lab, '--out', out, '--sources', src, '--allow-temp'], { env });
     assert.strictEqual(twice.status, 2);
@@ -1002,7 +1135,7 @@ test('Rehearsal_LabRun_ToyRepos_OnboardingAndFridayToToday', { skip: (process.pl
     const lab2 = path.join(base, 'lab2'); const out2 = path.join(base, 'out2');
     const one = node([path.join(DIR, 'rehearse.js'), 'all', '--lab', lab2, '--out', out2, '--sources', src, '--scenario', 'update', '--only', 'canonical', '--allow-temp'], { env, timeout: 600000 });
     const r2 = JSON.parse(fs.readFileSync(path.join(out2, 'windows-report.json'), 'utf8'));
-    assert.deepStrictEqual([one.status, r2.steps.map((s) => s.name), Object.keys(r2.steps[1].facts.variants), r2.verdict.color], [0, ['inventory', 'update'], ['canonical'], 'green'], `${one.stdout}\n${one.stderr}`.split('\n').slice(-20).join('\n'));
+    assert.deepStrictEqual([one.status, r2.steps.map((s) => s.name), Object.keys(r2.steps[1].facts.variants), r2.verdict.color], [1, ['inventory', 'update'], ['canonical'], 'red'], `${one.stdout}\n${one.stderr}`.split('\n').slice(-20).join('\n'));
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
@@ -1024,7 +1157,7 @@ test('Rehearsal_LabRun_OneCloneHarness_OnboardingAndFridayToToday', { skip: (pro
     if (process.env.TYCON_WINDOWS_REHEARSAL_KEEP) fs.cpSync(out, `${process.env.TYCON_WINDOWS_REHEARSAL_KEEP}-one-clone`, { recursive: true });
     const step = (name) => report.steps.find((s) => s.name === name);
     assert.deepStrictEqual(report.steps.map((s) => [s.name, s.status]), rehearse.SCENARIOS.all.map((n) => [n, 'measured']), `${JSON.stringify(report.steps.map((s) => s.reason))}\n${why}`);
-    assert.deepStrictEqual([r.status, report.verdict.color], [0, 'green'], why);
+    assert.deepStrictEqual([r.status, report.verdict.color, report.verdict.errors], [1, 'red', []], why);
     const today = report.run.commits.harness.today;
     const ONE_CLONE_STEPS = [['step-0', 0], ['clone-harness', 0], ['install', 0], ['check-links', 0], ['doctor', 0], ['json-check', 0], ['verify', 0]];
     const ALL_LINKS = [['tycon-claude-guides', true, true], ['agent-skills', true, true], ['agents', true, true], ['skills', true, true]];
@@ -1078,7 +1211,7 @@ test('Rehearsal_LabRun_OneCloneHarness_OnboardingAndFridayToToday', { skip: (pro
 
     // el reporte legible dice la forma, y no nombra la dirección del repo
     const md = fs.readFileSync(path.join(out, 'windows-report.md'), 'utf8');
-    for (const text of ['## Veredicto: VERDE — se pudo ensayar', '### new-dev', '### canonical', 'de **un solo clon**', 'la línea de arranque que dejó el instalador']) assert.ok(md.includes(text), `el resumen trae «${text}»`);
+    for (const text of ['## Veredicto: ROJO — se pudo ensayar, y ', '### new-dev', '### canonical', 'de **un solo clon**', 'la línea de arranque que dejó el instalador']) assert.ok(md.includes(text), `el resumen trae «${text}»`);
     for (const f of listing(out).filter((f) => fs.statSync(path.join(out, f)).isFile())) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('example.com/acme'), `${f} nombra la dirección de un repo`);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });

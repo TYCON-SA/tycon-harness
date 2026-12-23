@@ -34,6 +34,7 @@ const path = require('path');
 const crypto = require('crypto');
 const L = require('./lab.js');
 const C = require('./count-hooks.js');
+const A = require('../../setup/apply-hooks.js');
 const PLACE = require('../../setup/harness/place.js');
 
 const NAME = 'fire-registered';
@@ -44,6 +45,12 @@ const BASH_BRAKES = [
   { file: 'safety-guard-pre.sh', fallback: { tool_name: 'Bash', tool_input: { command: 'rm -rf /' } } },
   { file: 'test-scope-guard-pre.sh', fallback: { tool_name: 'Bash', tool_input: { command: 'npm test' } } },
 ];
+
+// la gravedad de un hallazgo, que pone rojo el ensayo: un freno que deja pasar, la entrada de los frenos
+// de consola que se cae o un arranque que no corre, y un hook que frena lo legítimo. Los demás (un caso que el banco no
+// trae, un aviso que falla, la forma de muestra) van sin ella.
+const LOSES = Object.freeze({ severity: 'loses-control' });
+const BREAKS = Object.freeze({ severity: 'breaks' });
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const sha = (file) => { try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch (_) { return null; } };
@@ -172,32 +179,39 @@ function measureHooks({ hooks, forms, cases, home, clone, skills, scratch, env, 
   const vars = { FIXTURE: repo, SANDBOX_HOME: home, HOME: home, REAL_HOME: home, TCG: clone, SKILLS: skills || clone };
   const brakes = [];
   for (const [index, h] of hooks.entries()) {
-    const name = h.file ? hookName(h.file, platform) : L.clip(h.command, 80);
-    const slot = cases ? cases[`${name}::${h.event}`] : null;
+    const group = C.groupedMembers(h.command);
+    const script = group ? group.launcher : h.file;
+    const name = script ? hookName(script, platform) : L.clip(h.command, 80);
     // el id de cada hallazgo lleva el evento, y el matcher cuando el mismo archivo está más de una vez en ese evento
     // (rebuild-before-verify.js en PostToolUse: Edit|Write y Bash): si no, los dos registros son un solo hallazgo
     const twice = h.file && hooks.filter((x) => x.event === h.event && x.file === h.file).length > 1;
     const key = `${h.event}:${name}${twice && h.matcher ? ` [${h.matcher}]` : ''}`;
     const inputs = [{ kind: 'generic', id: null, input: payload(h.event, genericInput(h.event, h.matcher, repo), { cwd: repo, home }), env: baseEnv }];
-    if (slot && slot.brakes) {
-      for (const [kind, item] of [['must-block', slot.block], ['must-not-block', slot.pass]]) {
+    // cada freno de la línea agrupada recibe su caso «tiene que frenar» por la misma entrada, solo: con el grupo entero,
+    // otro puede frenar ese comando y tapar al que no anda. Que el grupo deje pasar lo legítimo lo mide la entrada de arriba
+    const alone = (m) => ({ who: hookName(m.file, platform), command: `${A.preBashHead(h.command)} --member "${m.file}" "${m.matcher}"` });
+    for (const { who, command } of group ? group.members.map(alone) : [{ who: name, command: h.command }]) {
+      const slot = cases ? cases[`${who}::${h.event}`] : null;
+      if (!slot || !slot.brakes) continue;
+      const whoKey = group ? `${h.event}:${who}` : key;
+      for (const [kind, item] of [['must-block', slot.block], ['must-not-block', group ? null : slot.pass]]) {
         if (!item) continue;
         for (const [rel, content] of Object.entries(item.files)) { const p = path.join(repo, subst(rel, vars)); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, subst(content, vars)); }
-        inputs.push({ kind, id: item.id, input: payload(h.event, subst(item.stdin, vars), { cwd: repo, home }), env: Object.assign({}, baseEnv, subst(item.env, vars)) });
+        inputs.push({ kind, id: item.id, name: who, key: whoKey, command, input: payload(h.event, subst(item.stdin, vars), { cwd: repo, home }), env: Object.assign({}, baseEnv, subst(item.env, vars)) });
       }
-      if (!slot.block || !slot.pass) rec.finding(`fire:no-portable-case:${key}`, 'fire-no-case', `${name} frena (el banco le pide frenar) y el banco no trae, para ${h.event}, ${!slot.block ? 'un caso «tiene que frenar»' : 'un caso «tiene que pasar»'} que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows`, 'W1');
-      brakes.push(name);
+      if (!slot.block || (!group && !slot.pass)) rec.finding(`fire:no-portable-case:${whoKey}`, 'fire-no-case', `${who} frena (el banco le pide frenar) y el banco no trae, para ${h.event}, ${!slot.block ? 'un caso «tiene que frenar»' : 'un caso «tiene que pasar»'} que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows`, 'W1');
+      brakes.push(who);
     }
     for (const it of inputs) {
       for (const form of forms) {
         if (form.sample && (index > 0 || it.kind !== 'generic')) continue;
-        const row = Object.assign({ hook: name, event: h.event, matcher: h.matcher, runner: h.runner, case: it.kind, case_id: it.id }, fire(form, h.command, it.input, { cwd: repo, env: it.env }));
+        const row = Object.assign({ hook: it.name || name, event: h.event, matcher: h.matcher, runner: h.runner, case: it.kind, case_id: it.id }, fire(form, it.command || h.command, it.input, { cwd: repo, env: it.env }));
         rows.push(row);
         const said = L.firstLine(row.err) || L.firstLine(row.out);
-        if (it.kind === 'must-block' && !row.blocked) rec.finding(`fire:brake-passes:${key}:${form.id}`, 'fire-brake', `${name}, lanzado por ${form.id}, NO frenó la entrada que tiene que frenar (caso ${it.id}): salió ${row.error || row.exit}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner));
-        else if (it.kind === 'must-not-block' && (row.blocked || row.exit !== 0)) rec.finding(`fire:legit-blocked:${key}:${form.id}`, 'fire-brake', `${name}, lanzado por ${form.id}, no dejó pasar la entrada legítima (caso ${it.id}): salió ${row.error || row.exit}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner));
+        if (it.kind === 'must-block' && !row.blocked) rec.finding(`fire:brake-passes:${it.key}:${form.id}`, 'fire-brake', `${it.name}, lanzado por ${form.id}, NO frenó la entrada que tiene que frenar (caso ${it.id}): salió ${row.error || row.exit}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner), LOSES);
+        else if (it.kind === 'must-not-block' && (row.blocked || row.exit !== 0)) rec.finding(`fire:legit-blocked:${key}:${form.id}`, 'fire-brake', `${name}, lanzado por ${form.id}, no dejó pasar la entrada legítima (caso ${it.id}): salió ${row.error || row.exit}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner), row.blocked && BREAKS);
         // frenar una entrada legítima es un hallazgo aunque salga 0: un hook frena también imprimiendo el bloqueo en JSON
-        else if (it.kind === 'generic' && (row.error || row.exit !== 0 || row.blocked)) rec.finding(`fire:fails:${key}:${form.id}`, 'fire-hook', `${name} (${h.event}), lanzado por ${form.id} con una entrada legítima, salió ${row.error || row.exit}${row.blocked ? ' (frenó)' : ''}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner));
+        else if (it.kind === 'generic' && (row.error || row.exit !== 0 || row.blocked)) rec.finding(`fire:fails:${key}:${form.id}`, 'fire-hook', `${name} (${h.event}), lanzado por ${form.id} con una entrada legítima, salió ${row.error || row.exit}${row.blocked ? ' (frenó)' : ''}${said ? ` — ${said}` : ''}`, closesFor(form.id, h.runner), row.blocked ? BREAKS : group && LOSES);
       }
     }
     rec.fact('fires', rows);
@@ -242,7 +256,7 @@ function measureBashBrakes({ clone, gitBash, cases, home, scratch, env, platform
       if (!item[label].blocked) {
         const withJq = label === 'with_agent_path' && jq;
         rec.finding(`brakes:${b.file}:${label === 'without_jq' ? 'passes-without-jq' : (withJq ? 'passes-with-jq' : 'passes-with-agent-path')}`, 'bash-brake',
-          `${b.file} bajo el bash de Git, ${label === 'without_jq' ? 'con jq quitado del PATH' : `con el PATH de la máquina (jq ${jq ? `en ${jq}` : 'no está'})`}, NO frenó «${(input.tool_input || {}).command}»: salió ${r.error || r.exit}${L.firstLine(r.stderr) ? ` — ${L.firstLine(r.stderr)}` : ''}`, 'W2');
+          `${b.file} bajo el bash de Git, ${label === 'without_jq' ? 'con jq quitado del PATH' : `con el PATH de la máquina (jq ${jq ? `en ${jq}` : 'no está'})`}, NO frenó «${(input.tool_input || {}).command}»: salió ${r.error || r.exit}${L.firstLine(r.stderr) ? ` — ${L.firstLine(r.stderr)}` : ''}`, 'W2', LOSES);
       }
     }
     rec.fact('bash_brakes', out);
@@ -297,7 +311,7 @@ function measureStartup({ line, forms, home, clone, env, rec }) {
     // sana: con la actualización apagada, `harness.js startup` deja siempre una línea en su registro
     item.healthy = shoot(form, { TYCON_UPDATE: '0' });
     item.healthy.bootstrap_ran = item.healthy.log_lines.some((l) => /\b(startup|bootstrap):/.test(l));
-    if (!item.healthy.bootstrap_ran) rec.finding(`startup:did-not-run:${form.id}`, 'startup-line', `la línea de arranque, lanzada por ${form.id}, no dejó rastro de que bootstrap.js corriera (salió ${item.healthy.error || item.healthy.exit}${L.firstLine(item.healthy.err) ? ` — ${L.firstLine(item.healthy.err)}` : ''})`, 'W5');
+    if (!item.healthy.bootstrap_ran) rec.finding(`startup:did-not-run:${form.id}`, 'startup-line', `la línea de arranque, lanzada por ${form.id}, no dejó rastro de que bootstrap.js corriera (salió ${item.healthy.error || item.healthy.exit}${L.firstLine(item.healthy.err) ? ` — ${L.firstLine(item.healthy.err)}` : ''})`, 'W5', !form.sample && LOSES);
     // rota a propósito: sin los enlaces, bootstrap.js sale distinto de 0 y la línea tiene que caer al respaldo.
     // Con una versión bajada esa parte no aplica: el arranque encuentra el árbol por el estado aunque el lugar no
     // resuelva, el respaldo no corre, y saldría un hallazgo falso por cada forma de lanzar.
@@ -321,7 +335,7 @@ function measureStartup({ line, forms, home, clone, env, rec }) {
         item.broken = shoot(form, { TYCON_UPDATE: '0', TYCON_NO_AUTOINSTALL: '1' });
         item.broken.bootstrap_said_broken = item.broken.log_lines.some((l) => /bootstrap:/.test(l));
         item.broken.fallback_ran = item.broken.log_lines.some((l) => /respaldo en shell/.test(l));
-        if (!item.broken.fallback_ran) rec.finding(`startup:fallback-did-not-run:${form.id}`, 'startup-line', `con el enlace del arnés roto, la línea de arranque lanzada por ${form.id} no corrió el respaldo${item.broken.bootstrap_said_broken ? ' (bootstrap.js sí corrió y avisó que no arranca)' : ' (ni bootstrap.js dejó rastro)'}: salió ${item.broken.error || item.broken.exit}${L.firstLine(item.broken.err) ? ` — ${L.firstLine(item.broken.err)}` : ''}`, 'W5');
+        if (!item.broken.fallback_ran) rec.finding(`startup:fallback-did-not-run:${form.id}`, 'startup-line', `con el enlace del arnés roto, la línea de arranque lanzada por ${form.id} no corrió el respaldo${item.broken.bootstrap_said_broken ? ' (bootstrap.js sí corrió y avisó que no arranca)' : ' (ni bootstrap.js dejó rastro)'}: salió ${item.broken.error || item.broken.exit}${L.firstLine(item.broken.err) ? ` — ${L.firstLine(item.broken.err)}` : ''}`, 'W5', !form.sample && LOSES);
       }
     } finally {
       for (const link of moved) {
@@ -407,4 +421,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, BLOCK_RX, hookName, payload, genericInput, benchCases, shellForms, fire, installedAsRelease, measureStartup, measure };
+module.exports = { NAME, BLOCK_RX, hookName, payload, genericInput, benchCases, shellForms, fire, measureHooks, installedAsRelease, measureStartup, measure };
