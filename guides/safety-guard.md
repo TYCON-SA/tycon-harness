@@ -148,7 +148,7 @@ suyas (en Codex, su archivo). `TYCON_NO_DENY_RULES=1` no las suma, y en Codex sa
 
 ## Cuando un freno no alcanza a decidir
 
-La regla: un freno que no alcanzó a decidir no deja pasar. La cumplen los diez frenos de consola: cada uno tiene su
+La regla: un freno que no alcanzó a decidir no deja pasar. La cumplen los nueve frenos de consola: cada uno tiene su
 reloj y, si no alcanza a decidir antes de su tope, se corta solo y frena, en vez de esperar a que Claude Code lo corte a
 los 600 s y el comando corra. Los que corren en cada comando tienen 50 s, para no cortar de más con la máquina cargada.
 El reloj cuesta un hilo por comando: unos 20 ms más en cada freno, medido en una Mac. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
@@ -165,7 +165,6 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, de 1 a 50); si llega a exportar la memoria, suma el triple (200 s en total), porque con la máquina cargada la exportación sola pasa los 50 s | Frena y pide reintentar |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, de 1 a 50) | Frena la sesión: sale 2 y dice que lo que escribió el comando no se miró |
 
 Cada freno tiene una clase propuesta: **exigencia** (protege algo que no se deshace o que no es del agente: producción y
 datos, secretos, la rama compartida y lo público, las firmas del dueño, las historias y las constancias; no se apaga para
@@ -437,61 +436,11 @@ la historia; `git stash pop`; un enlace (`ln -sf`) sobre el marcador; y el nombr
 un comodín (`cd ~/.claude/.tyc* && rm -rf act*`). Eso lo ven el control de cambios sin declarar al cerrar y el diff del
 commit; y si lo que se fue es el marcador, lo ve la segunda capa de abajo, al faltar.
 
-### La mirada de después: lo que el comando escribió
-
-El freno de antes decide leyendo el texto del comando, y un intérprete que el shell resuelve al correr
-(`${N:-node} x.js`, `"${CMD[@]}"`) queda fuera de su vista. La segunda capa (`on-bash-write-after.js`) no lee el
-comando: mira lo que quedó escrito.
-
-- **Cómo viene prendida.** En el modo **que anota**: compara y deja el renglón en `gates.log`, sin deshacer, sin frenar
-  y sin avisarle al agente. Así se mide una semana cuánto deshacería y en qué formas de comando, antes de dejarlo
-  deshacer. El deshacer se prende con `TYCON_WRITE_AFTER_MODE=undo`, y sólo con `undo` (en mayúsculas o minúsculas):
-  `on`, `1` o `true` siguen anotando. Lo de abajo dice qué hace cada modo. Se registra como freno, porque con el deshacer puede frenar:
-  por eso, en una máquina sin el Node del arnés, el piso de Node lo frena como a los otros frenos de antes. Un freno que dejó una prueba anterior con el deshacer sigue en
-  disco y vuelve a frenar al prenderlo.
-- **Qué mira.** Antes de cada comando de la terminal (Bash, PowerShell, Monitor) saca una foto de lo protegido: las
-  historias que no están en borrador, el estado de los borradores, las constancias y los marcadores. Después del
-  comando, también si falla, compara por contenido. Un comando que sólo lee (`cat`, `grep`, `ls`, `git rev-parse`…)
-  no saca foto: no puede haber escrito.
-- **Qué anota.** Lo que cambió y no correspondía queda como `escritura-vista-despues` en `gates.log`: la sesión, el id de la
-  llamada, la ruta y su clase, qué haría el deshacer, los programas del comando y sus primeros 160 caracteres, y la
-  forma del comando (git solo, git con otro programa, un guion del arnés con otro programa u otra cosa). Con git en el
-  comando, también si lo que quedó es igual a lo commiteado. Nunca el contenido del archivo. En el modo que anota, con
-  `status: would-undo`; con el deshacer, `undone`.
-- **Qué deshace, con el deshacer prendido.** Lo que cambió y no correspondía vuelve a lo que tenía la foto, o se borra
-  si no existía, y el aviso le llega al agente.
-- **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando (con lectores en
-  la tubería o dentro de un `for`, sin sustituciones). La ruta del guion puede venir en una variable asignada al
-  principio del comando, una sola vez (`P=<copia>; node $P/pipeline.js`), y su salida puede ir a un archivo de una
-  carpeta temporal (`> /tmp/x.log`), sin enlaces; una ruta relativa después de un `cd` no cuenta. Lo que dejaron
-  ediciones de OTRAS sesiones con su herramienta de edición mientras corría el comando, cuando son todo lo que cambió
-  el archivo y cada una está en la conversación de su sesión, no es del comando: queda `escritura-de-otra-sesion` en
-  `gates.log` (y, con el deshacer, avisado); si el comando también escribió, o la otra sesión escribió por consola,
-  sigue contando. Lo que trajo un comando con git, aunque vaya con
-  tuberías u otros programas, y quedó igual a lo commiteado, al merge en curso o a `origin/main`. Una copia de trabajo
-  que desapareció entera (movida a la Papelera) no se hace nacer de nuevo: queda `copia-ausente` en `gates.log`. Un
-  cambio que pudo hacer otra sesión viva en la misma copia,
-  o una edición de la misma sesión sobre ese archivo a la vez, no se deshace: queda `escritura-dudosa`, anotado (y,
-  con el deshacer, avisado).
-- **Cuando no puede mirar.** Si la foto falta, no se puede leer o no coincide con su huella: en el modo que anota queda
-  `mirada-fallida` en `gates.log` y el comando sigue. Con el deshacer prendido, o si no pudo deshacer, la sesión queda
-  frenada: corre sólo lecturas hasta que la libere otra sesión con
-  `marker.js release-write-after --for-session <S> --reason "<qué miró>"`. La firma es de excepción: la da la
-  persona, o la coordinadora designada si el perfil la delega; nunca la sesión frenada ni la firma de trámite. Una
-  carpeta del estado donde no se puede escribir frena igual, y se arregla la carpeta.
-- **Lo que no ve.** Un proceso que el comando deja vivo (`&`, `nohup`, el comando de Monitor y el de Bash con
-  `run_in_background`, que corren de fondo) y escribe cuando el comando ya terminó; un comando cortado por tiempo que no
-  llega al evento de después; un comando que la persona cancela con Esc (no llega ningún evento); un guion que escribe
-  en otro repo sin nombrarlo con `cd`. En Codex no está registrada (la asimetría está declarada en
-  `adapters/codex/hooks.json`): ahí queda el freno de antes. Para todo eso queda la red del commit.
-- **Cómo se apaga.** Con el mismo interruptor del freno de antes: `TYCON_STORY_GATE=off`. Ese interruptor apaga también
-  el freno de antes y el portón de edición: no hay uno que apague sólo esta pieza.
-
 **Límite conocido: un guion escrito y corrido en el mismo comando.** El freno de antes lee los guiones de shell que
 el comando corre. Para las historias mira también uno escrito con un heredoc en ese mismo comando. Para las constancias
 mira sólo los que ya estaban en disco. Así, `cat > /fuera/g.sh <<'EOF' … EOF` seguido de `bash /fuera/g.sh`, con un
 guion que escribe una constancia, pasa el freno de antes. Dentro del repo no llega a eso: escribir el `.sh` ahí ya frena
-por ser código. Lo ve esta capa: la constancia está en su foto. Queda anotado y no se arregla, porque el freno es contra
+por ser código. Queda anotado y no se arregla, porque el freno es contra
 errores y no contra alguien que lo busca esquivar. Medido en 30 días: 332 comandos escriben y corren un guion así;
 ninguno tocó una constancia. Si aparece un caso real, el arreglo es leer también esos guiones para las constancias, como
 para las historias. Tampoco se leen un guion que escribe un intérprete (`node -e` que arma un `.sh`) ni uno armado por

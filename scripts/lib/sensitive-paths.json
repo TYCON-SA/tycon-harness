@@ -120,13 +120,6 @@
       ]
     },
     {
-      "why": "la mirada de después: la foto de lo protegido, y el freno que deja cuando no pudo mirar",
-      "paths": [
-        "skills/tycon-pipeline/scripts/lib/protected-photo.js",
-        "skills/tycon-pipeline/scripts/on-bash-write-after.js"
-      ]
-    },
-    {
       "why": "lo que decide si la story está limpia: el pase, los hallazgos, las exenciones y el portón de pruebas",
       "paths": [
         "skills/tycon-pipeline/scripts/marker.js",

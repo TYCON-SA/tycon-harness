@@ -86,7 +86,6 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
 | `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
-| `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto) | `write-after-release` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
 | `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
 | `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto, hasta 2 veces por historia o por sesión detenida) | `autonomy-resume` |
@@ -135,9 +134,8 @@ siga leyendo entero; sacarlas del catálogo pide migrar ese perfil.
 
 ### Lo que firma la coordinadora sin que el perfil lo diga
 
-Cuatro firmas dejaron de ser del dueño: **eximir un comando de la comparación con main** (`compare-waiver`), **dar por
-perdida una ejecución** (`lost-run` y su forma `lost-run:particion`), **liberar el freno que sigue a una mirada fallida**
-(`write-after-release`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
+Tres firmas dejaron de ser del dueño: **eximir un comando de la comparación con main** (`compare-waiver`), **dar por
+perdida una ejecución** (`lost-run` y su forma `lost-run:particion`) y **volver al modo autónomo** (`autonomy-resume`). Las firma la coordinadora designada aunque
 el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su
 click o su terminal. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia, y también por sesión
 (aunque la sesión cambie de historia): la tercera espera a una persona, para que el tope de vueltas siga frenando.
@@ -172,7 +170,7 @@ delega nada.
 | Se delega, si el perfil la nombra | Cómo la firma la coordinadora |
 |---|---|
 | `save:sensible`: guardar cuando un commit toca algo de lo sensible | con `save` (`approve-save --for-session`), con la historia limpia y el aviso entregado al dueño |
-| `lost-run`, `write-after-release`, `autonomy-resume`: éstas sin que el perfil las nombre | con el comando de la firma y `--for-session <sesión>`. Sólo `lost-run` se desvía: si la sesión la pide para sí (`restore`), el freno la manda a la coordinadora; las otras dos las pide siempre la coordinadora para otra sesión |
+| `lost-run`, `autonomy-resume`: éstas sin que el perfil las nombre | con el comando de la firma y `--for-session <sesión>`. Sólo `lost-run` se desvía: si la sesión la pide para sí (`restore`), el freno la manda a la coordinadora; `autonomy-resume` la pide siempre la coordinadora para otra sesión |
 | `manual-test`, `critical-waiver`, `escape:force-manual`, `escape:trust-ran` | con el comando de la firma y `--for-session <sesión>`; si la sesión la pide para sí, el freno la desvía a la coordinadora |
 | `escape:ALLOW_DOD_EVIDENCE_WRITE`, `escape:cambiar-el-estado`, `escape:red-control-test-edit` | `marker.js sign-file <firma> <archivo> --for-session <sesión>`: deja la constancia que usa el Edit o Write de esa sesión |
 | `adhoc-lane:guardado-ajeno` | `marker.js adhoc allow-foreign-save --for-session <sesión>` |
@@ -675,7 +673,6 @@ vuelve a pedir la firma del dueño.
 | `critical-waiver` | eximir un hallazgo crítico de los revisores | `marker.js waive-critical` | sí | `marker.js waive-critical --terminal` |
 | `runtime-waiver` | aceptar un criterio imposible de probar en vivo | `marker.js runtime-waiver` | sí | `marker.js runtime-waiver <historia> --terminal` |
 | `compare-waiver` | eximir de la comparación con main a un comando que la historia modifica | `marker.js compare-waiver --story <S> --command <candidato> --reason <R>` | sí | `marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal` |
-| `write-after-release` | liberar el freno que sigue a una mirada fallida de lo que escribió un comando | `marker.js release-write-after --for-session <S> --reason <R>` | sí | `marker.js release-write-after --for-session <S> --reason <R> --terminal` |
 | `manual-test` | marcar un criterio como probado a mano | `marker.js mark-tested --acs` | sí | `marker.js mark-tested --acs --terminal` |
 | `browser-test` | preparar la prueba con navegador, o decirle que no | `e2e-setup.js prepare (o defer --no), sin firma: ya no se pide` | sí | `no hace falta: corre sin firma` |
 | `lost-run` | dar por perdida una ejecución y cerrarla | `marker.js clear-session --lost (o restore)` | sí | `marker.js clear-session --lost --terminal (o restore --terminal)` |
