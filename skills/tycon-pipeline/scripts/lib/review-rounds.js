@@ -211,7 +211,12 @@ function renglonesDe({ stateDir, story, nombres }) {
     let g; try { g = JSON.parse(l); } catch (_) { continue; }
     if (g && nombres.includes(g.name) && String(g.story) === String(story)) out.push(g);
   }
-  return out;
+  if (!nombres.some((n) => /-signed$/.test(n))) return out;
+  // desde el corte, las firmas salen del registro común, mezcladas en su lugar (signature-log.js `conFirmasDelComun`)
+  try {
+    return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+      .conFirmasDelComun(stateDir, out, { incluye: (g) => nombres.includes(g.name) && String(g.story) === String(story) });
+  } catch (_) { return []; }
 }
 
 /**
