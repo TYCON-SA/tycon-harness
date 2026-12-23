@@ -130,6 +130,12 @@ test('T2 TestEnvironment_Placeholders_RepoAndSibling', () => {
   assert.equal(tenv.siblingDir(path.join(base, 'solo'), 'acme-backend').dir, path.join(base, 'acme-backend'));
   assert.match(tenv.expand('{sibling:no-esta}', path.join(base, 'solo')).problem, /no encontré/);
   assert.match(tenv.expand('{sibling:a/b}', path.join(base, 'solo')).problem, /sin barras/);
+  // 🔴 Falla con: tomar la carpeta por la raíz del repo cuando git no contestó (el hermano saldría de otro lado)
+  const antes = process.env.PATH;
+  process.env.PATH = path.join(base, 'sin-git');
+  try {
+    assert.match(tenv.expand('{sibling:acme-backend}', path.join(base, 'solo')).problem, /no pude mirar cuál es la raíz/);
+  } finally { process.env.PATH = antes; }
 });
 
 test('T3 TestGate_Environment_PreparedBeforeSuite_TornDownAfter', () => {

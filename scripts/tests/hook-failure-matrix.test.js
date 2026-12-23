@@ -139,7 +139,6 @@ function correrModo(L, f, modo, entrada, cwd) {
 // la entrada típica de los frenos que leen el comando de una plataforma: vive acá y no en la tabla, que es del núcleo
 const ENTRADAS_DE_PLATAFORMA = {
   'public-push-guard.js': 'gh pr create -R TYCON-SA/tycon-harness --title t --body b',
-  'pr-one-per-repo-guard.js': 'az repos pr create --source-branch feat -r R1 -p P --org https://dev.azure.com/o',
   'pr-auto-complete-guard.js': 'gh pr merge 5 --merge',
 };
 const entradaDe = (f) => (f.entrada_en_la_prueba ? ENTRADAS_DE_PLATAFORMA[f.guion] : f.entrada_tipica);

@@ -44,11 +44,6 @@
    "why": "ídem: el pre-commit global se instala copiado y busca los dos nombres del lugar"
   },
   {
-   "path": "scripts/hooks/session-collision-guard.js",
-   "kind": "functional",
-   "why": "reconocedor: los repos del arnés por su carpeta, con el nombre interno y el público"
-  },
-  {
    "path": "scripts/lib/canonical-path.js",
    "kind": "test",
    "why": "el --selftest arma clones de juguete con el nombre interno para probar que la carpeta no decide"

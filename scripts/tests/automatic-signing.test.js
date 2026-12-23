@@ -179,7 +179,7 @@ test('AutomaticSigning_ElGuionFirmaConLaConstanciaDelArnes', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedir(casa, PLAN, { tramite: DE_TRAMITE }).decision, 'allow');
   let avisos = '';
-  const r = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-a',
+  const r = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), plataforma: 'darwin', casa, ahora: AHORA + 60000, propia: 'ses-a',
     antes: () => null, env: {}, avisarSinAprobacion: (txt) => { avisos += txt; }, notificar: () => {} });
   assert.strictEqual(r.codigo, 0, r.motivo);
   // al guion vuelve como la delegación: sus controles más estrictos de lo que sale sin persona
@@ -201,7 +201,7 @@ test('AutomaticSigning_ElGuionFirmaConLaConstanciaDelArnes', (t) => {
 test('AutomaticSigning_SinElControlPrevioDelGuion_NoSale', (t) => {
   const casa = casaNueva(t);
   pedir(casa, PLAN, { tramite: DE_TRAMITE });
-  const r = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-a', env: {}, notificar: () => {} });
+  const r = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), plataforma: 'darwin', casa, ahora: AHORA + 60000, propia: 'ses-a', env: {}, notificar: () => {} });
   assert.notStrictEqual(r.codigo, 0);
   assert.strictEqual(leer(casa, 'signatures.jsonl').length, 0);
 });

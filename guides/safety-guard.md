@@ -148,7 +148,7 @@ suyas (en Codex, su archivo). `TYCON_NO_DENY_RULES=1` no las suma, y en Codex sa
 
 ## Cuando un freno no alcanza a decidir
 
-La regla: un freno que no alcanzó a decidir no deja pasar. La cumplen los doce frenos de consola: cada uno tiene su
+La regla: un freno que no alcanzó a decidir no deja pasar. La cumplen los diez frenos de consola: cada uno tiene su
 reloj y, si no alcanza a decidir antes de su tope, se corta solo y frena, en vez de esperar a que Claude Code lo corte a
 los 600 s y el comando corra. Los que corren en cada comando tienen 50 s, para no cortar de más con la máquina cargada.
 El reloj cuesta un hilo por comando: unos 20 ms más en cada freno, medido en una Mac. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
@@ -157,7 +157,6 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | Freno | Reloj propio | Si se traba |
 |---|---|---|
 | `on-pre-commit.js` | 50 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar. Sus consultas a la plataforma tienen el 80 % de ese tiempo entre todas: lo que no alcanza a mirar lo nombra y no frena por eso. Con un reloj de pocos segundos no llega a mirar nada: pasa siempre y lo dice |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `public-push-guard.js` | 50 s (`TYCON_PUBLIC_GUARD_TIMEOUT_S`, de 1 a 50) | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
@@ -165,7 +164,6 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `test-scope-guard-pre.sh` | 50 s (`TYCON_TEST_SCOPE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `engram-pre-commit.sh` | 50 s (`TYCON_ENGRAM_HOOK_TIMEOUT_S`, de 1 a 50); si llega a exportar la memoria, suma el triple (200 s en total), porque con la máquina cargada la exportación sola pasa los 50 s | Frena y pide reintentar |
-| `session-collision-guard.js` | 50 s (`TYCON_SESSION_COLLISION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `background-question-guard.js` | 50 s (`TYCON_BACKGROUND_QUESTION_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `on-bash-write-after.js` | 50 s (`TYCON_BASH_WRITE_AFTER_TIMEOUT_S`, de 1 a 50) | Frena la sesión: sale 2 y dice que lo que escribió el comando no se miró |
 
@@ -368,7 +366,6 @@ al comando, o lo corre ella en su terminal. Cada uso queda anotado en la carpeta
 | `pr-auto-complete-guard.js` | El pedido a `main` armado a mano sin las banderas de cierre, o un update que las apaga (retener una entrega) | `TYCON_PR_BY_HAND=1` pegado al comando |
 | `engram-pre-commit.sh` | El commit cuyo índice de memoria pierde entradas | `TYCON_ENGRAM_MANIFEST_OK=1` pegado al `git commit` |
 | `stash-guard.js` | El `git stash` que se llevaría archivos de otra sesión viva | `TYCON_STASH_GUARD_OK=1` pegado al comando |
-| `session-collision-guard.js` | Tocar git con otra sesión viva en la misma copia | `TYCON_SESSION_GUARD_OK=1` pegado al comando |
 | `test-scope-guard-pre.sh` | La suite completa fuera del portón | `TYCON_FULL_SUITE=1` con el comando ([test-execution-discipline.md](test-execution-discipline.md)) |
 
 Los interruptores que apagan un control para toda la sesión (`TYCON_ROSTER_GATE`, `TYCON_ADVISORS_GATE`,

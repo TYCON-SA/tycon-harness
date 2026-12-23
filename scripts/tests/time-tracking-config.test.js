@@ -609,7 +609,8 @@ test('Recordatorio_Arranque_CortoConLasReglasClave @story-7.53', () => {
   assert.match(out, /hora local/i, out);
   assert.match(out, /date "\+%Y-%m-%dT%H:%M:%S"/, out);
   assert.match(out, /igual al inicio/i, out);
-  assert.match(out, /active\/s1\.json/, 'el archivo propio de la sesión');
+  // en Windows el recordatorio nombra el archivo con `\`, como se abre ahí: se compara con las barras de la prueba
+  assert.match(out.replace(/\\/g, '/'), /active\/s1\.json/, 'el archivo propio de la sesión');
   assert.match(out, /skill clocki/i, 'el detalle, en la skill');
 });
 

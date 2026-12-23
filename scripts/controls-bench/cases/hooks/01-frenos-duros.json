@@ -9315,6 +9315,13 @@
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
         },
         {
+          "id": "signatures-jsonl-write-frena",
+          "type": "must-block",
+          "_por_que": "Desde la lectura doble, los frenos que deciden con una firma la leen del registro común (signatures.jsonl): escrito a mano, una firma valdría sin la persona.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/signatures.jsonl", "content": "{}" } },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
           "id": "gates-log-edit-frena",
           "type": "must-block",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Edit", "tool_input": { "file_path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/gates.log", "old_string": "a", "new_string": "b" } },

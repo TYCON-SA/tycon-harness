@@ -656,7 +656,7 @@ test('T23 Gitlab_NoBinaryOrNoNetwork_NotEmpty @ac-15', async () => {
   }
 });
 
-// ── un repo sin declarar, el skill de merge y el freno de un pedido por repo ─────────────────────────────────────────
+// ── un repo sin declarar, el skill de merge y el lector del repo de la capa ─────────────────────────────────────────
 
 test('T24 Gitlab_UndeclaredRepo_DeclaredHosts_Refused @ac-2', async () => {
   // team-repos.json declara un repo con su propio servidor: uno sin declarar no se manda al público
@@ -721,23 +721,11 @@ test('T25 MergeSkill_PlatformHost_StepUsesPlanRepo @ac-16', () => {
   }
 });
 
-test('T26 PrOnePerRepo_NestedRepo_UsesLayerReader @ac-17', () => {
+test('T26 RepoOf_NestedRepo_LayerReader @ac-17', () => {
   assert.deepStrictEqual(P().repoOf('acme/portal'), { org: 'acme', repo: 'portal' }, 'el lector de la capa se exporta');
   // una barra al final no cambia de repo
   assert.deepStrictEqual(P().repoOf(`${PROYECTO}/`), { namespace: 'producto/plataforma', repo: 'servicio' });
   assert.deepStrictEqual(P().repoOf('acme/portal/'), { org: 'acme', repo: 'portal' });
-  const HOOK = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
-  const otro = MR(1);
-  const estado = { mrs: { [PROYECTO]: [otro] }, statuses: { [`${PROYECTO}@${otro.sha}`]: [{ id: 1, name: 'build', status: 'running', created_at: '2030-01-15T12:00:00Z' }] } };
-  const args = JSON.stringify({ sourceBranch: 'nueva', targetBranch: 'main', text: 't', deleteSourceBranch: true });
-  for (const repo of [PROYECTO, JSON.stringify(GL)]) {
-    const m = mundo({ estado });
-    const command = `node platform.js change-request open --repo '${repo}' --auto-complete --args '${args}'`;
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_input: { command } }), env: { ...m.env, TYCON_PR_ONE_PER_REPO: '1' }, encoding: 'utf8' });
-    assert.strictEqual(r.status, 2, `${repo}: ${r.stderr}`);
-    assert.match(r.stderr, /producto\/plataforma\/servicio/, repo);
-    assert.ok(m.llamadas().some((l) => l.host === 'gitlab.example.com' && l.ruta.startsWith(`${RUTA}/`)), `${repo}: ${JSON.stringify(m.llamadas())}`);
-  }
 });
 
 // ── los pendientes del equipo (T-596) ───────────────────────────────────────────────────────────────────────────────

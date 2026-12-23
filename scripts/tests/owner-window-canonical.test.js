@@ -100,8 +100,8 @@ test('T19 Huella_MismoPedidoEscritoDistinto_MismoCodigo @story-8.296 @ac-17 @ac-
   const casa = casaNueva(t);
   const { story } = historiaConTres(t);
   const pares = [
-    [`node ${MARKER} runtime-waiver ${story} --acs 1 --approved-by "el dev"`, `node ${MARKER} runtime-waiver ${story} --approved-by "el dev" --acs 1`],
-    [`node ${MARKER} runtime-waiver ${story} --acs 3,1,3`, `node ${MARKER} runtime-waiver ${story} --acs 1,3`],
+    [`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 --approved-by "el dev"`, `node ${MARKER} runtime-waiver ${shellPath(story)} --approved-by "el dev" --acs 1`],
+    [`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 3,1,3`, `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1,3`],
   ];
   for (const [a, b] of pares) {
     const ca = cuadroDe(casa, 'runtime-waiver', a);
@@ -123,7 +123,7 @@ test('T19 Huella_MismoPedidoEscritoDistinto_MismoCodigo @story-8.296 @ac-17 @ac-
 test('T20 Huella_RutaRelativaYAbsoluta_MismoCodigo @story-8.296 @ac-17', (t) => {
   const casa = casaNueva(t);
   const { repo, story } = historiaConTres(t);
-  const abs = cuadroDe(casa, 'runtime-waiver', `node ${MARKER} runtime-waiver ${story} --acs 1`, repo);
+  const abs = cuadroDe(casa, 'runtime-waiver', `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1`, repo);
   const rel = cuadroDe(casa, 'runtime-waiver', `node ${MARKER} runtime-waiver h/tres.md --acs 1`, repo);
   assert.ok(!abs.error && !rel.error, abs.error || rel.error);
   assert.strictEqual(abs.sello, rel.sello);
@@ -131,7 +131,7 @@ test('T20 Huella_RutaRelativaYAbsoluta_MismoCodigo @story-8.296 @ac-17', (t) => 
   const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
   fs.writeFileSync(path.join(activos, 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.94', storyPath: story, repoPath: repo }));
   const ajena = (cmd) => ow.cuadroPara({ firma: 'runtime-waiver', comando: cmd, palabras: ow.canonica(cmd), destino: 'ses-b', sesion: 'ses-coord', casa, cwd: repo });
-  const fa = ajena(`node ${MARKER} runtime-waiver ${story} --acs 1 --for-session ses-b`);
+  const fa = ajena(`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 --for-session ses-b`);
   const fr = ajena(`node ${MARKER} runtime-waiver h/tres.md --for-session ses-b --acs 1`);
   assert.ok(!fa.error && !fr.error, fa.error || fr.error);
   assert.strictEqual(fa.sello, fr.sello);
@@ -141,9 +141,9 @@ test('T20 Huella_RutaRelativaYAbsoluta_MismoCodigo @story-8.296 @ac-17', (t) => 
   assert.ok(!lejos.error, lejos.error);
   assert.notStrictEqual(lejos.sello, abs.sello, 'dio por igual una ruta que el guion lee desde otra carpeta');
   // `--for-session <id>` sale de la forma canónica, esté donde esté, y nada más sale con él
-  const sinDestino = ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${story} --acs 1 --approved-by x`));
-  assert.deepStrictEqual(ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${story} --for-session ses-b --acs 1 --approved-by x`)), sinDestino);
-  assert.deepStrictEqual(ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${story} --acs 1 --approved-by x --for-session ses-b`)), sinDestino);
+  const sinDestino = ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 --approved-by x`));
+  assert.deepStrictEqual(ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${shellPath(story)} --for-session ses-b --acs 1 --approved-by x`)), sinDestino);
+  assert.deepStrictEqual(ow.formaCanonica(ow.canonica(`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 --approved-by x --for-session ses-b`)), sinDestino);
   // la historia que se normaliza es sólo la de runtime-waiver; sin casa, la relativa se lee desde la carpeta del pedido
   assert.strictEqual(ow.historiaDelPedido(['marker.js', 'mark-tested', 'h/tres.md'], { cwd: repo, casa, destino: 'ses-a' }), null);
   assert.strictEqual(ow.historiaDelPedido(['marker.js', 'runtime-waiver', '--acs', '1'], { cwd: repo, casa, destino: 'ses-a' }), null);
@@ -155,15 +155,15 @@ test('T21 Huella_CambiaLoQueSeFirma_OtroCodigo @story-8.296 @ac-18', (t) => {
   const casa = casaNueva(t);
   const h = historiaConTres(t);
   const otra = historiaConTres(t);
-  const base = `node ${MARKER} runtime-waiver ${h.story} --acs 1,3 --approved-by x`;
+  const base = `node ${MARKER} runtime-waiver ${shellPath(h.story)} --acs 1,3 --approved-by x`;
   const sello = (cmd) => { const c = cuadroDe(casa, 'runtime-waiver', cmd); assert.ok(!c.error, `${cmd}: ${c.error}`); return c.sello; };
   const s0 = sello(base);
   for (const cmd of [
-    `node ${MARKER} runtime-waiver ${h.story} --acs 1,4 --approved-by x`,
-    `node ${MARKER} runtime-waiver ${otra.story} --acs 1,3 --approved-by x`,
-    `node ${MARKER} runtime-waiver ${h.story} --acs 1,3 --approved-by y`,
-    `node ${MARKER} runtime-waiver ${h.story} --acs 1,3 --approved-by x --note something`,
-    `node ${MARKER} runtime-waiver ${h.story} --acs 1,3 --approved-by=x`,
+    `node ${MARKER} runtime-waiver ${shellPath(h.story)} --acs 1,4 --approved-by x`,
+    `node ${MARKER} runtime-waiver ${shellPath(otra.story)} --acs 1,3 --approved-by x`,
+    `node ${MARKER} runtime-waiver ${shellPath(h.story)} --acs 1,3 --approved-by y`,
+    `node ${MARKER} runtime-waiver ${shellPath(h.story)} --acs 1,3 --approved-by x --note something`,
+    `node ${MARKER} runtime-waiver ${shellPath(h.story)} --acs 1,3 --approved-by=x`,
   ]) assert.notStrictEqual(sello(cmd), s0, cmd);
   // el texto de un criterio cambiado en la historia
   h.escribir('el aviso queda en otro servicio');
@@ -172,8 +172,8 @@ test('T21 Huella_CambiaLoQueSeFirma_OtroCodigo @story-8.296 @ac-18', (t) => {
 
 test('T22 Click_ComandoEquivalente_FirmaSinOtroCuadro_YCambioReal_Pregunta @story-8.296 @ac-19', (t) => {
   const { story, escribir } = historiaConTres(t);
-  const A = `node ${MARKER} runtime-waiver ${story} --acs 1,3 --approved-by "el dev"`;
-  const B = `node ${MARKER} runtime-waiver ${story} --approved-by "el dev" --acs 3,1`;
+  const A = `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1,3 --approved-by "el dev"`;
+  const B = `node ${MARKER} runtime-waiver ${shellPath(story)} --approved-by "el dev" --acs 3,1`;
   const casa = casaNueva(t);
   const ca = cuadroDe(casa, 'runtime-waiver', A);
   assert.ok(!ca.error, ca.error);
@@ -197,16 +197,16 @@ test('T22 Click_ComandoEquivalente_FirmaSinOtroCuadro_YCambioReal_Pregunta @stor
 test('T23 Huella_SinFormaCanonica_ComoHoy @story-8.296 @ac-20', (t) => {
   const casa = casaNueva(t);
   const { story } = historiaConTres(t);
-  for (const cmd of [`node ${MARKER} runtime-waiver ${story} --acs 1,a`, `node ${MARKER} runtime-waiver ${story} --acs 1 suelta --approved-by x`,
-    `node ${MARKER} runtime-waiver ${story} --terminal --acs 1`]) {
+  for (const cmd of [`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1,a`, `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 suelta --approved-by x`,
+    `node ${MARKER} runtime-waiver ${shellPath(story)} --terminal --acs 1`]) {
     assert.strictEqual(ow.formaCanonica(ow.canonica(cmd), { historia: story }), null, cmd);
   }
   // sin forma canónica, la huella sale del texto: el orden distinto pregunta de nuevo
   const s = (cmd) => cuadroDe(casa, 'runtime-waiver', cmd).sello;
-  assert.notStrictEqual(s(`node ${MARKER} runtime-waiver ${story} --acs 1,a --approved-by x`), s(`node ${MARKER} runtime-waiver ${story} --approved-by x --acs 1,a`));
+  assert.notStrictEqual(s(`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1,a --approved-by x`), s(`node ${MARKER} runtime-waiver ${shellPath(story)} --approved-by x --acs 1,a`));
   // la historia que no existe, o un --acs sin un criterio de verdad (0, 1.5): sin cuadro, como hoy
-  for (const cmd of [`node ${MARKER} runtime-waiver /no/existe/9.94.md --acs 1`, `node ${MARKER} runtime-waiver ${story} --acs 0`,
-    `node ${MARKER} runtime-waiver ${story} --acs 1.5`]) {
+  for (const cmd of [`node ${MARKER} runtime-waiver /no/existe/9.94.md --acs 1`, `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 0`,
+    `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1.5`]) {
     const c = cuadroDe(casa, 'runtime-waiver', cmd);
     assert.ok(c.error, `${cmd}: ${JSON.stringify(c)}`);
   }
@@ -316,7 +316,7 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   const padre = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ow-canon-repo-')));
   t.after(() => fs.rmSync(padre, { recursive: true, force: true }));
   fs.mkdirSync(path.join(padre, 'repo-x'));
-  const abs = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`, padre);
+  const abs = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo ${shellPath(path.join(padre, 'repo-x'))} --story s.md`, padre);
   const rel = cuadroDe(casa, 'browser-test', `node ${E2E} prepare --repo repo-x --story s.md`, padre);
   assert.ok(!abs.error && !rel.error, abs.error || rel.error);
   assert.strictEqual(rel.sello, abs.sello);
@@ -331,7 +331,7 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   assert.strictEqual(conEjecucion.sello, abs.sello, 'con la ejecución abierta, el mismo cuadro que la absoluta');
   // sin con qué resolverla, una carpeta relativa no tiene forma canónica; la absoluta sí, por su ruta real
   assert.strictEqual(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo repo-x --story s.md`)), null);
-  assert.ok(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`)).includes(path.join(padre, 'repo-x')));
+  assert.ok(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo ${shellPath(path.join(padre, 'repo-x'))} --story s.md`)).includes(path.join(padre, 'repo-x')));
 });
 
 test('T41 TerminalEnLaPestana_SeNiegaAntesDelCuadro (T-1269) — el click no se pierde', (t) => {
@@ -357,7 +357,7 @@ test('T41 TerminalEnLaPestana_SeNiegaAntesDelCuadro (T-1269) — el click no se 
 test('T42 ConstanciaRecortada_SeNiegaAntesDelCuadro (T-1267) — sin --range y --expect no hay click que gastar', (t) => {
   const casa = casaNueva(t);
   const guion = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
-  const pedir = (resto) => pedirSinVentana(casa, `bash ${guion} approve --root /r/pedido --base abc123 ${resto}`);
+  const pedir = (resto) => pedirSinVentana(casa, `bash ${shellPath(guion)} approve --root /r/pedido --base abc123 ${resto}`);
   const sinNada = pedir('--out .github/control-changes/');
   assert.strictEqual(sinNada.decision, 'deny', sinNada.texto);
   assert.ok(!sinNada.cuadro, 'sin cuadro');
