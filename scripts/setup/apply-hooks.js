@@ -1443,6 +1443,44 @@ function pluginDirsPlatform(platform, machine = process.platform) {
 }
 
 /**
+ * El archivo mínimo de un gancho retirado: lee la entrada entera y sale 0 sin decir nada. Una sesión abierta antes de
+ * que el gancho se retirara lo sigue llamando por su ruta en cada comando; sin archivo, muestra «Cannot find module».
+ * El doctor (auditTree de harness/release.js) no lo cuenta «de más» sólo si el contenido es exactamente éste.
+ */
+const RETIRED_HOOK_TEXT = [
+  '#!/usr/bin/env node',
+  "'use strict';",
+  '// Gancho retirado: lo deja el aplicador en la copia instalada para las sesiones abiertas antes de retirarlo.',
+  '// Lee la entrada entera y sale 0 sin decir nada.',
+  "try { require('fs').readFileSync(0); } catch (_) { /* sin entrada */ }",
+  '',
+].join('\n');
+// sólo un gancho propio, de la carpeta de ganchos del árbol, y en JS (el archivo mínimo lo corre node)
+const RETIRED_HOOK_RE = /^scripts\/hooks\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
+
+/**
+ * En la copia instalada (la que trae el manifiesto de la versión y no es un clon de git), deja el archivo mínimo en
+ * la ruta de cada gancho «superseded» propio que ya no está. Un archivo que existe no se toca; en un repo no escribe
+ * nada. `root`: la carpeta del árbol (la de `scripts/hooks`). Devuelve las rutas escritas; nunca tira.
+ */
+function writeRetiredHookStubs(root, superseded) {
+  const written = [];
+  try {
+    if (!root || fs.existsSync(path.join(root, '.git'))) return written;
+    let manifestName = null;
+    try { manifestName = require('./harness/release.js').MANIFEST_NAME; } catch (_) { return written; }
+    if (!manifestName || !fs.existsSync(path.join(root, manifestName))) return written;
+    for (const rel of superseded || []) {
+      if (typeof rel !== 'string' || !RETIRED_HOOK_RE.test(rel)) continue;
+      const abs = path.join(root, ...rel.split('/'));
+      if (fs.existsSync(abs) || !fs.existsSync(path.dirname(abs))) continue;
+      try { fs.writeFileSync(abs, RETIRED_HOOK_TEXT, { flag: 'wx', mode: 0o644 }); written.push(rel); } catch (_) { /* otro lo escribió, o no se puede: sigue el cartel */ }
+    }
+  } catch (_) { /* nunca corta la instalación */ }
+  return written;
+}
+
+/**
  * El aviso de una Windows sin el bash de Git, o null si está o si la máquina no es una Windows. Mira la máquina, no
  * `--platform`. `ctx` es el de git-bash.js (`platform`, `env`, `exists`). Avisa y no corta: si no se puede buscar, calla.
  */
@@ -1517,6 +1555,8 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy
   const relocated = relocateLegacyHooks(settings, { home, windows, env });
   const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env), runSh: throughLink(RUN_SH, home, env), shapes: previousShapes });
+  // los ganchos retirados que una sesión abierta antes todavía llama: su archivo mínimo, sólo en la copia instalada
+  if (!a.check) writeRetiredHookStubs(path.dirname(path.dirname(hooksDir)), list.superseded);
   // la lista del gancho único: la escribe quien lo registra. Se borra sólo si este aplicador sacó el gancho (así una
   // corrida con otro settings.json, una prueba, no le borra la lista a la máquina)
   if (!a.check && startupHere) {
@@ -1683,6 +1723,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, gitBashNotice, main, cli, ApplyError };
+module.exports = { RETIRED_HOOK_TEXT, RETIRED_HOOK_RE, writeRetiredHookStubs, PRE_BASH_SPEC,PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, gitBashNotice, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

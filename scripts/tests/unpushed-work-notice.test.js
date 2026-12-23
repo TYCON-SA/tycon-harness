@@ -331,3 +331,40 @@ test('UnpushedRecord_CommitConArchivoRelativoYMenosC_LoLeeDesdeElRepo @T-1220', 
   runHook([], { input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command: `git -C ${wt} commit -F msg.txt` }, cwd: BASE }) });
   assert.strictEqual(shaAnotado(sid).sha, sha);
 });
+
+// ── La ruta escrita como la escribe el bash de Git (T-2120) ──────────────────────────────────────────────────────────
+//
+// En Windows el agente escribe `/c/repo` y `/tmp/msg.txt`. Para node, `/c/repo` es `C:\c\repo`, que no existe: el commit
+// no se anotaba y, al cerrar el turno, no había aviso. En Mac y Linux la ruta no cambia y los casos miden lo de siempre.
+
+const EN_WINDOWS = process.platform === 'win32';
+const comoGitBash = (p) => (EN_WINDOWS ? p.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).split('\\').join('/') : p);
+function anotado(sid, command, env) {
+  runHook([], { input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command }, cwd: BASE }), env });
+  assert.ok(fs.existsSync(path.join(stateDir(HOME), `unpushed-commits-${sid}.jsonl`)), `el commit no se anotó: ${command}`);
+  return shaAnotado(sid);
+}
+
+test('UnpushedRecord_CdConRutaDeGitBash_AnotaElSha @T-2120', () => {
+  const { wt } = repoConWorktree('rec-bash-cd');
+  const sha = commit(wt, 'cd.txt', 'cd');
+  if (EN_WINDOWS) assert.ok(!fs.existsSync(path.resolve(BASE, comoGitBash(wt))), 'node solo no encuentra esa forma');
+  const c = anotado('rec-bash-cd-session', `cd ${comoGitBash(wt)} && git commit -m cd.txt`);
+  assert.strictEqual(c.sha, sha);
+  assert.strictEqual(realDe(c.repo), realDe(wt));
+});
+
+test('UnpushedRecord_MenosCConRutaDeGitBash_AnotaElSha @T-2120', () => {
+  const { wt, msg, sha } = commitConArchivo('rec-bash-c', 'fix: el repo nombrado como lo escribe Git Bash');
+  fs.copyFileSync(msg, path.join(wt, 'msg.txt'));
+  const c = anotado('rec-bash-c-session', `git -C ${comoGitBash(wt)} commit -F msg.txt`);
+  assert.strictEqual(c.sha, sha);
+});
+
+test('UnpushedRecord_ArchivoEnElTmpDeGitBash_AnotaElSha @T-2120', () => {
+  const { wt, msg, sha } = commitConArchivo('rec-bash-tmp', 'fix: el mensaje vive en la carpeta temporal');
+  // tmp-de-la-maquina: el `/tmp` del bash de Git es la carpeta de TEMP, que acá es la propia de la prueba (BASE)
+  const archivo = EN_WINDOWS ? `/tmp/${path.basename(msg)}` : msg;
+  const c = anotado('rec-bash-tmp-session', `cd ${comoGitBash(wt)} && git commit -F ${archivo}`, { TEMP: BASE, TMP: BASE });
+  assert.strictEqual(c.sha, sha);
+});

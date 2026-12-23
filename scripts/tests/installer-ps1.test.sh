@@ -2103,6 +2103,26 @@ installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T
 if ! grep -q 'pre-push global de git actualizado' "$T/y1c.out" && grep -q 'echo ajeno' "$HGP/git-hooks/pre-push.local" && [ -z "$(ls "$HGP/git-hooks" | grep 'pre-push.bak' || true)" ]; then
   ok "(y) el pre-push global en Windows: instalar otra vez no cambia nada"
 else no "(y) el pre-push global en Windows, segunda instalación: $(ls "$HGP/git-hooks" | tr '\n' ' ')"; fi
+# (1c) T-2023: el gancho se cambia de una sola vez (un temporal en la misma carpeta, renombrado encima), así un git que lo
+# corre mientras tanto no lee uno a medio escribir. La señal: un enlace duro a la versión vieja sigue con el texto viejo
+# (escrito encima del vivo, cambiaría también), y no queda ningún temporal.
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/git-hooks/pre-push" && ln -f "$HGP/git-hooks/pre-push" "$HGP/pre-push.vieja"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1d.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && grep -q 'versión vieja, laboratorio' "$HGP/pre-push.vieja" && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/git-hooks/pre-push" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && grep -q 'pre-push global de git actualizado' "$T/y1d.out" && no_ps_error "$T/y1d.out"; then
+  ok "(y) el pre-push global en Windows se cambia de una sola vez: la versión vieja queda entera y no quedan temporales"
+else no "(y) cambiar el pre-push de una sola vez (rc $RC): vieja $(grep -c 'versión vieja' "$HGP/pre-push.vieja" 2>/dev/null) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1d.out" 240)"; fi
+# (1d) un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace, como
+# en el .sh: renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
+# el enlace con make_link: en Windows, el `ln -s` del bash de Git copia el archivo en lugar de enlazarlo
+. "$(dirname "${BASH_SOURCE[0]}")/lib/make-link.sh"
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/pre-push.suyo" && rm -f "$HGP/git-hooks/pre-push" \
+  && make_link "$HGP/pre-push.suyo" "$HGP/git-hooks/pre-push"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1e.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && [ -L "$HGP/git-hooks/pre-push" ] && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/pre-push.suyo" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && no_ps_error "$T/y1e.out"; then
+  ok "(y) el pre-push global que es un enlace se escribe a través del enlace y el enlace queda"
+else no "(y) el pre-push que es un enlace (rc $RC): enlace $([ -L "$HGP/git-hooks/pre-push" ] && echo sí || echo no) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1e.out" 240)"; fi
 # (2) el esqueleto de settings.json no se puede escribir (~/.claude sin permiso de escritura; el candado vive más adentro
 # y sí se toma). 🔴 Sin esto: Set-Content tira y el candado queda tomado.
 HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; no_new_files "$HSK/.claude"

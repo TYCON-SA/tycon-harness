@@ -14,7 +14,8 @@
  *
  * QUÉ DICE, por nombre: qué hook esperado FALTA; cuál está MÁS DE UNA VEZ; cuál está en OTRO evento o con OTRO matcher;
  * cuál quedó registrado estando reemplazado (corre dos veces: suelto y dentro de su despachador); cuál es del arnés y
- * no está en la lista; y cuál nombra un archivo que NO EXISTE.
+ * no está en la lista; y cuál nombra un archivo que NO EXISTE. Los frenos de consola que corren juntos en una sola línea
+ * (`pre-bash.js --member …`) se cuentan uno por uno, igual que los sueltos.
  *
  * CÓMO FALLA. Si el instalador trae una condición que este lector no sabe evaluar, o le falta una de las piezas que
  * lee, la lista esperada no es de fiar: el paso sale «error» y nombra qué no supo leer. Nunca cuenta contra una lista
@@ -28,6 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lab.js');
 const PLACE = require('../../setup/harness/place.js');
+const A = require('../../setup/apply-hooks.js');
 
 const NAME = 'count-hooks';
 const BOOTSTRAP_MARK = '.tycon-pipeline/harness/bootstrap.js';
@@ -292,7 +294,45 @@ function registeredHooks(settings) {
   return out;
 }
 
-const matcherKey = (m) => String(m || '').split('|').map((t) => t.trim()).filter(Boolean).sort().join('|');
+const matcherTokens = (m) => String(m || '').split('|').map((t) => t.trim()).filter(Boolean);
+const matcherKey = (m) => matcherTokens(m).sort().join('|');
+
+/**
+ * La línea agrupada de los frenos de consola, leída entera: `{ launcher, members: [{ file, matcher }] }`, o null. Se lee con
+ * la misma vara que un hook suelto (`commandFile`): Node, el guion y después sólo sus frenos. Un comando que nombra
+ * `pre-bash.js` de otra forma no corre los frenos, y no cuenta como registrado.
+ */
+function groupedMembers(command) {
+  if (!A.isPreBashCmd(command)) return null;
+  const head = A.preBashHead(command);
+  // en Mac y Linux delante del Node va el guion que avisa si falta
+  const { runner, file } = commandFile(head.replace(/^\s*bash\s+"[^"]*[\\/]node-missing-launcher\.sh"/, ''));
+  if (runner !== 'node' || !/^(?:\s+--member\s+"[^"]+"\s+"[^"]*")+\s*$/.test(command.slice(head.length))) return null;
+  return { launcher: file, members: A.preBashMembersOf(command) };
+}
+
+/**
+ * Lo mismo que `registeredHooks`, con cada freno de la línea agrupada (`pre-bash.js --member "<freno>" "<matcher>" …`)
+ * como un registro propio: su archivo, las herramientas suyas que la línea alcanza, y en `launcher` el guion que lo corre.
+ * Es para CONTAR qué quedó registrado; para lanzar un `command` tal cual está `registeredHooks`.
+ */
+function registeredControls(settings) {
+  return registeredHooks(settings).flatMap((r) => {
+    const group = groupedMembers(r.command);
+    if (!group) return [r];
+    const line = matcherTokens(r.matcher);
+    const everything = !line.length || line.includes('*');
+    return group.members.map((m) => {
+      const own = matcherTokens(m.matcher);
+      const matcher = everything ? m.matcher : (own.length ? own.filter((t) => line.includes(t)).join('|') : r.matcher);
+      return Object.assign({}, r, { file: m.file, matcher, runner: /\.sh$/i.test(m.file) ? 'bash' : 'node', launcher: group.launcher, reached: everything || Boolean(matcher) });
+    }).filter((m) => m.reached);   // un freno que la línea no alcanza con ninguna herramienta no corre nunca
+  });
+}
+
+/** El archivo que le falta a un registro —el suyo o el del guion que lo corre—, o null. */
+const missingFile = (r, exists = fs.existsSync) => [r.file, r.launcher].find((f) => f && !exists(f)) || null;
+
 // la ruta con que termina el archivo de un hook esperado: scripts/hooks/, integrations/ o skills/
 const suffixOf = (relpath) => (relpath.startsWith(TCG) ? `/scripts/hooks/${relpath.slice(TCG.length)}` : (relpath.startsWith('@int:') ? `/integrations/${relpath.slice(5)}` : `/skills/${relpath}`));
 
@@ -302,7 +342,7 @@ const suffixOf = (relpath) => (relpath.startsWith(TCG) ? `/scripts/hooks/${relpa
  */
 function compare(expected, settings, { superseded = [], home = '', clone = '', exists = fs.existsSync, platform = process.platform } = {}) {
   const cmp = (p) => L.comparable(p, platform);
-  const all = registeredHooks(settings);
+  const all = registeredControls(settings);
   const startup = all.filter((r) => r.startup_line);
   const reg = all.filter((r) => !r.startup_line).map((r) => Object.assign({ used: false, path: r.file ? cmp(r.file) : '' }, r));
   const roots = [clone, home ? PLACE.placePath(home) : '', home ? PLACE.legacyPlacePath(home) : '', home ? path.join(home, '.claude', 'agent-skills') : ''].filter(Boolean).map(cmp);
@@ -358,7 +398,7 @@ function compare(expected, settings, { superseded = [], home = '', clone = '', e
     if (superseded.includes(rel)) replaced.push({ hook: regName(r, rel), matcher: r.matcher });
     else unexpected.push({ hook: regName(r, rel), matcher: r.matcher });
   }
-  const dangling = reg.filter((r) => r.file && !exists(r.file)).map((r) => ({ hook: regName(r, owned(r) ? relpathOf(r) : r.file), file: r.file }));
+  const dangling = reg.filter((r) => missingFile(r, exists)).map((r) => ({ hook: regName(r, owned(r) ? relpathOf(r) : r.file), file: missingFile(r, exists) }));
   const unreadable = reg.filter((r) => !r.file).map((r) => ({ event: r.event, command: L.clip(r.command, 200) }));
   const runners = {};
   for (const r of reg.filter(owned)) runners[r.runner] = (runners[r.runner] || 0) + 1;
@@ -375,7 +415,10 @@ function compare(expected, settings, { superseded = [], home = '', clone = '', e
   };
 }
 
-/** Los hallazgos de una comparación: uno por hook, con un id que no cambia de una corrida a otra. */
+/**
+ * Los hallazgos de una comparación: uno por hook, con un id que no cambia de una corrida a otra. Los que dejan un hook sin
+ * correr donde tiene que correr llevan su gravedad (`loses-control`); los demás, ninguna.
+ */
 function findingsOf(result) {
   const out = [];
   for (const m of result.missing) out.push({ id: `hooks:missing:${m.hook}`, kind: 'hook-missing', detail: `el hook esperado ${m.hook}${m.matcher ? ` (matcher ${m.matcher})` : ''} no quedó registrado`, closes: 'W4' });
@@ -385,6 +428,8 @@ function findingsOf(result) {
   for (const u of result.unexpected) out.push({ id: `hooks:unexpected:${u.hook}`, kind: 'hook-unexpected', detail: `${u.hook} es del arnés, quedó registrado y no está en la lista esperada`, closes: 'W4' });
   for (const d of result.dangling) out.push({ id: `hooks:dangling:${d.hook}`, kind: 'hook-dangling', detail: `${d.hook} nombra un archivo que no existe: ${d.file}`, closes: 'W4' });
   if (result.startup_line.count !== 1) out.push({ id: 'hooks:startup-line-count', kind: 'startup-line', detail: `la línea de arranque quedó ${result.startup_line.count} veces en settings.json (se espera una)`, closes: 'W5' });
+  const loses = (f) => ['hook-missing', 'hook-misplaced', 'hook-dangling'].includes(f.kind) || (f.kind === 'startup-line' && !result.startup_line.count);
+  for (const f of out) if (loses(f)) f.severity = 'loses-control';
   return out;
 }
 
@@ -457,7 +502,7 @@ function main(argv) {
   if (exp.problems.length) { rec.finish(L.STATUS.error, `no pude medir: la lista esperada no es de fiar: ${exp.problems.join(' · ')}`); process.stdout.write(`count-hooks: error — ${exp.problems.join(' · ')}\n`); return 0; }
   const result = compare(exp.hooks, settings, { superseded: exp.superseded, home: variant.home, clone: variant.clone });
   rec.fact('result', result);
-  for (const f of findingsOf(result)) rec.finding(f.id, f.kind, f.detail, f.closes);
+  for (const f of findingsOf(result)) rec.finding(f.id, f.kind, f.detail, f.closes, f.severity && { severity: f.severity });
   rec.finish(L.STATUS.measured);
   process.stdout.write(`count-hooks: esperados ${result.expected_total} · en su lugar ${result.in_place} · faltan ${result.missing.length} · repetidos ${result.duplicated.length} · reemplazados ${result.superseded.length} · en otro lugar ${result.misplaced.length} · de más ${result.unexpected.length} · sin archivo ${result.dangling.length}\n`);
   return 0;
@@ -465,4 +510,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, BOOTSTRAP_MARK, bashArray, optinBlocks, pythonSet, integrationOf, parseSpec, evalCondition, expectedHooks, expectedFromList, commandFile, registeredHooks, compare, findingsOf };
+module.exports = { NAME, BOOTSTRAP_MARK, bashArray, optinBlocks, pythonSet, integrationOf, parseSpec, evalCondition, expectedHooks, expectedFromList, commandFile, registeredHooks, groupedMembers, registeredControls, missingFile, compare, findingsOf };

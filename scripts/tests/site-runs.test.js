@@ -2766,3 +2766,44 @@ test('F21-3c Ejecuciones_MismoRemoto_GanaLaRutaDeclarada', () => {
   runs.agruparRepos(corridas, repos);
   assert.strictEqual(corridas[4].grupo, 'Ceibo', 'la que no trae remoto sigue en su producto');
 });
+
+// ── T-2173: la memoria del armado ─────────────────────────────────────────────────────────────────────────────────
+// rojo si: el armado vuelve a tener todos los volcados enteros a la vez. 3.800 ejecuciones (el doble de las del sitio
+// hoy), cada una con 64 KB que el modelo no guarda: juntas pasan los 160 MB del hilo, una por vez entran de sobra
+test('T2173-1 Armado_ElDobleDeHoy_EntraEnElTope @ficha-T-2173', async () => {
+  const espejo = tmp('site-runs-doble-');
+  const relleno = 'x'.repeat(64 * 1024);
+  fs.mkdirSync(path.join(espejo, 'maq-a'));
+  for (let i = 0; i < 3800; i++) {
+    const sid = `77777777-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    fs.writeFileSync(path.join(espejo, 'maq-a', `d${i}.json`), JSON.stringify({ ...volcado(sid, iso('2026-08-01T09:00:00.000Z', i)), relleno }));
+  }
+  const r = await TAB().armarEnWorker({ buzon: espejo, textosDir: path.join(tmp('site-runs-doble-t-'), 't'), memoriaMb: 160 }).then((x) => x, (e) => e);
+  assert.ok(r && r.M, `armó dentro del tope: ${r && r.code}`);
+  assert.strictEqual(r.M.corridas.length, 3800);
+});
+
+// rojo si: un proceso que murió armando (la marca quedó en el disco del sitio) vuelve a armar apenas arranca, o no lo
+// dice en la pestaña; o si un armado que terminó deja la marca
+test('T2173-2 MurioArmando_SirveLaGuardadaYEspera @ficha-T-2173', async () => {
+  const datos = tmp('site-runs-datos-');
+  const { espejo } = await primerArranque(datos);
+  assert.ok(!fs.existsSync(path.join(datos, 'runs-building')), 'el armado que terminó borra su marca');
+  fs.writeFileSync(path.join(datos, 'runs-building'), '2026-12-23T08:30:00.000Z');
+  let armados = 0;
+  let reloj = Date.now();
+  await conPestana({ fuentes: fuentesCon({ espejo }), datos, opciones: { ahora: () => reloj, armar: async () => { armados += 1; throw new Error('vuelve a armar'); } } }, async ({ h, entrar, vista }) => {
+    const lead = await entrar(LEAD);
+    vista.asegurar(); await vista.listo();
+    const p = await h.pedir('/corridas', { cookie: lead });
+    assert.strictEqual(p.status, 200, 'sirve la guardada');
+    assert.match(p.texto, /No se pudo rearmar la vista de ejecuciones/);
+    assert.match(p.texto, /ARMADO_CORTADO/);
+    assert.strictEqual(armados, 0, 'espera antes de volver a armar');
+    // pasada la espera, vuelve a probar
+    reloj += 31 * 60000;
+    vista.asegurar(); await vista.listo();
+    assert.strictEqual(armados, 1, 'pasados los 30 minutos arma otra vez');
+  });
+  assert.ok(!fs.existsSync(path.join(datos, 'runs-building')), 'la marca leída se borra');
+});
