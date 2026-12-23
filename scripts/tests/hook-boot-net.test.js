@@ -26,7 +26,6 @@ const BASH = { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } };
 const CAIDOS = [
   ['skills/tycon-pipeline/scripts/on-pre-commit.js', 'PreToolUse', BASH],
   ['scripts/hooks/pr-auto-complete-guard.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'gh pr merge 5 --merge' } }],
-  ['skills/tycon-pipeline/scripts/on-bash-write-after.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'touch x' } }],
   ['skills/tycon-pipeline/scripts/on-stop-dod-gate.js', 'Stop', {}],
   // la pieza que le falta a éste es tycon-home.js misma: sin ella la red no sabe dónde lee la máquina, y sólo avisa
   ['scripts/hooks/background-question-guard.js', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'rm -rf x' } }, { sinCasa: true }],

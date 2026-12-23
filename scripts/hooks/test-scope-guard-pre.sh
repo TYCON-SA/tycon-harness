@@ -246,9 +246,13 @@ anotar_full_suite() {
   fi
   dir="$(tycon_state_dir)"
   mkdir -p "$dir" 2>/dev/null || true
-  printf '{"ts":"%s","type":"FULL_SUITE_RUN","command":%s}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(echo "$CMD" | head -c 300 | to_json_text)" \
-    >> "$dir/bypass.log" 2>/dev/null || true
+  local renglon lib
+  renglon="$(printf '{"ts":"%s","type":"FULL_SUITE_RUN","command":%s}' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(echo "$CMD" | head -c 300 | to_json_text)")"
+  # sin Node, o si la función no pudo escribir bypass.log, el renglón va a bypass.log como antes
+  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/signature-log.js"
+  if [[ "$HAS_NODE" == "1" && -f "$lib" ]] && printf '%s' "$renglon" | "$HNODE" "$lib" escape --state "$dir"; then return 0; fi
+  printf '%s\n' "$renglon" >> "$dir/bypass.log" 2>/dev/null || true # tolera: como antes, anotar no frena las pruebas
 }
 # El aviso va por stderr con salida 0: lo ve la persona en la terminal.
 aviso_sobra() {
