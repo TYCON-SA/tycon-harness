@@ -108,8 +108,9 @@ test('T5 Inventario_LectorSinAdaptadorNiMotivo_DaRojo @story-10.12 @ac-4', () =>
   const revisar = (inv) => inv.lectores.filter((l) => !(l.adaptador && L.ADAPTADORES[l.nombre])
     && !(typeof l.sin_adaptador === 'string' && l.sin_adaptador.trim().length > 20));
   assert.deepStrictEqual(revisar({ lectores: [{ nombre: 'nuevo', archivo: 'x.js' }] }).map((l) => l.nombre), ['nuevo']);
-  // el inventario real: los catorce, cada uno con su adaptador o su motivo, y cada archivo existe
-  assert.strictEqual(INV.lectores.length, 14);
+  // el inventario real: los trece (el freno de producción ya no lleva copia del lector), cada uno con su adaptador o su
+  // motivo, y cada archivo existe
+  assert.strictEqual(INV.lectores.length, 13);
   assert.deepStrictEqual(revisar(INV).map((l) => l.nombre), []);
   for (const l of INV.lectores) assert.ok(fs.existsSync(path.join(ROOT, l.archivo)), `no existe ${l.archivo}`);
   // y cada adaptador nombra a un lector del inventario

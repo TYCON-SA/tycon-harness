@@ -74,9 +74,6 @@
     "scripts/production/guard-libs/lib/legacy-names.js": {
       "regexp/no-super-linear-backtracking": 1
     },
-    "scripts/production/guard-libs/lib/shell-parse.js": {
-      "regexp/no-super-linear-backtracking": 8
-    },
     "scripts/production/guard-libs/lib/tycon-config.js": {
       "regexp/no-super-linear-backtracking": 2
     },

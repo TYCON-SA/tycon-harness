@@ -586,7 +586,8 @@ function llamadasALaPieza(body) {
     if (ts[i].separador || /\s/.test(ts[i].v) || !LLAMA_A_LA_PIEZA.test(ts[i].v)) continue;
     const args = [];
     for (let j = i + 1; j < ts.length && !ts[j].separador; j++) args.push(ts[j]);
-    if (args[0] && args[0].v === '--file') out.push({ deArchivo: true, imagen: null });
+    // --file juzga su Dockerfile aparte; --sources sólo imprime las fuentes de la pieza, no baja nada
+    if (args[0] && (args[0].v === '--file' || args[0].v === '--sources')) out.push({ deArchivo: true, imagen: null });
     else out.push({ deArchivo: false, imagen: args[0] && !args[0].v.startsWith('-') ? args[0].v : null });
   }
   return out;
@@ -1294,6 +1295,20 @@ test('T29 PullPinnedImage_RespaldoPorHuella @ficha-T-1959', { skip: process.plat
     assert.strictEqual(r.status, 1);
     assert.strictEqual(r.out, '');
     assert.match(r.err, /no tiene la huella/);
+  });
+
+  await t.test('--sources imprime las fuentes en el orden de la bajada, con la misma huella, y no baja nada @ficha-T-2130', () => {
+    let r = correr(['--sources', ecr]);
+    assert.strictEqual(r.status, 0, r.err);
+    assert.deepStrictEqual(r.out.split('\n'), [ecr, `mirror.gcr.io/library/bash:3.2@${h}`, `docker.io/library/bash:3.2@${h}`]);
+    assert.deepStrictEqual(r.pulls, []);
+    const mcr = `mcr.microsoft.com/dotnet/sdk:10.0@${h}`;
+    r = correr(['--sources', mcr]);
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, mcr, 'sin respaldo conocido, sólo su registro');
+    r = correr(['--sources', 'public.ecr.aws/docker/library/bash:3.2']);
+    assert.strictEqual(r.status, 2, 'sin huella es un error de uso');
+    assert.strictEqual(r.out, '');
   });
 
   await t.test('sin huella es un error de uso, y no baja nada', () => {
