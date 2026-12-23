@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 
 const { stateDir, claudeDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const { readJson } = require('../setup/harness/state.js');
 
 const DAY = 24 * 60 * 60 * 1000;
 const TASK_ID = /(?<![\p{L}\p{N}.#-])([A-Z]-\d+|\d+\.\d{1,3})(?![\p{L}\p{N}.-])/gu;
@@ -49,10 +50,6 @@ function readJsonLines(file, { required }) {
     try { rows.push(JSON.parse(line)); } catch { /* un renglón cortado no tira el resto */ }
   }
   return rows;
-}
-
-function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
 function liveNames(home) {

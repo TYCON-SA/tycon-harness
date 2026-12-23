@@ -29,6 +29,7 @@ const SCRIPTS = path.join(__dirname, '..');
 process.env.TYCON_PACKS_DEFAULT = 'all';
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const { casaDePrueba } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+const { slashPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 const BRAKE_JS = path.join(SCRIPTS, 'lib', 'save-brake.js');
 const BRAKE = () => require(BRAKE_JS);
 const SID = 'ses-lectura-git';
@@ -153,20 +154,22 @@ test('T3 CarpetaDeGit_DeUnArbolODesnuda_SeMide @T-1896', (t) => {
   git(arbol, 'commit', '-q', '-am', 'cambiar la consulta en el árbol');
   const admin = path.join(L.repo, '.git', 'worktrees', 'arbol');
   assert.ok(fs.existsSync(path.join(admin, 'gitdir')), 'el laboratorio no armó la carpeta de git del árbol');
-  for (const cmd of [`git --git-dir=${admin} push origin HEAD:wt/arbol`, `git --git-dir ${admin} push origin wt/arbol`,
-    `GIT_DIR=${admin} git push origin HEAD:wt/arbol`, `export GIT_DIR=${admin}; git push origin HEAD:wt/arbol`]) {
+  // en el texto del comando, con barras normales: la `\` de Windows sin comillas, bash se la come
+  const adminCmd = slashPath(admin);
+  for (const cmd of [`git --git-dir=${adminCmd} push origin HEAD:wt/arbol`, `git --git-dir ${adminCmd} push origin wt/arbol`,
+    `GIT_DIR=${adminCmd} git push origin HEAD:wt/arbol`, `export GIT_DIR=${adminCmd}; git push origin HEAD:wt/arbol`]) {
     frena(decide(L, cmd), cmd);
   }
   // un repo desnudo con la rama: es un repo, y no sale sin medir (sin árbol, las reglas de riesgo pueden no poder
   // medirlo: entonces tampoco sale)
   const desnudo = path.join(L.repos, 'copia.git');
   git(L.repos, 'clone', '-q', '--bare', arbol, desnudo);
-  frena(decide(L, `git --git-dir=${desnudo} push origin wt/arbol`), 'repo desnudo', /./);
+  frena(decide(L, `git --git-dir=${slashPath(desnudo)} push origin wt/arbol`), 'repo desnudo', /./);
   // el árbol con un cambio que no es de riesgo alto: se mide y no frena por riesgo
   git(arbol, 'reset', '-q', '--hard', 'HEAD~1');
   escribir(arbol, 'app.js', 'module.exports = 3;\n');
   git(arbol, 'commit', '-q', '-am', 'cambiar la app en el árbol');
-  noFrenaPorRiesgo(decide(L, `git --git-dir=${admin} push origin HEAD:wt/arbol`), 'árbol sin riesgo');
+  noFrenaPorRiesgo(decide(L, `git --git-dir=${adminCmd} push origin HEAD:wt/arbol`), 'árbol sin riesgo');
 });
 
 // T4 Etiquetas_MandanSusCommits @T-1896

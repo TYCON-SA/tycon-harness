@@ -41,6 +41,7 @@ const MARKER = path.join(SCRIPTS, 'marker.js');
 const ronda = require(path.join(SCRIPTS, 'lib', 'advisor-round.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { samePath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // la carpeta del estado en una HOME de laboratorio sin `.tycon/`
@@ -181,7 +182,9 @@ test('T5 TomaDelCaminoCorto_SinOtraFirma (T-880, @story-10.34)', () => {
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880-a.json')), 'la sesión vieja queda sin el camino corto');
   const nuevo = JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880-b.json'), 'utf8'));
   assert.strictEqual(nuevo.adoptedFrom, 's-880-a');
-  assert.deepStrictEqual(nuevo.allowedFiles, C.carril.allowedFiles);
+  // en Windows la toma lleva la ruta del bash de Git (/r/…) a la de Windows (R:\…): es la misma ruta
+  assert.strictEqual(nuevo.allowedFiles.length, C.carril.allowedFiles.length);
+  nuevo.allowedFiles.forEach((p, i) => assert.ok(samePath(p, C.carril.allowedFiles[i]), `${p} ≠ ${C.carril.allowedFiles[i]}`));
   // la firma del dueño era para la sesión vieja y sigue valiendo para la que tomó
   assert.ok(io.adhocFirmado(C.estado, 's-880-b', nuevo), 'la firma del carril tomado vale');
   // la firma no se transfiere a un carril que no dice de quién viene
@@ -272,10 +275,17 @@ test('T7i CoordinadoraVivaDe_RegistroIlegible_NoSeSabe_ConfirmadaYViva_LaDa (T-8
   // la sesión terminó: no hay
   fs.writeFileSync(path.join(casa, '.claude', 'sessions', '1.json'), JSON.stringify({ sessionId: 'coord-880', pid: 2147483646 }));
   assert.deepStrictEqual(ow.coordinadoraVivaDe(casa), { sid: null });
-  // el registro no se lee: no se sabe
-  fs.rmSync(path.join(estado, 'gates.log'));
-  fs.mkdirSync(path.join(estado, 'gates.log'));
-  assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+  // el registro no se lee: no se sabe. En Mac y Linux pasa a ser una carpeta (leerla da EISDIR, también con root). En
+  // Windows una carpeta se abre y se lee vacía (el lector lee lo que dice su tamaño, 0): ahí se niega con los permisos,
+  // y donde no frenan no se mide
+  const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
+  const registro = path.join(estado, 'gates.log');
+  const enWindows = process.platform === 'win32';
+  if (enWindows && !NA.frenan()) { t.diagnostic(`registro ilegible: no medido, ${NA.SIN_FRENO}`); return; }
+  if (enWindows) NA.sinLecturaPorPermiso(registro); else NA.sinLectura(registro);
+  try {
+    assert.ok(ow.coordinadoraVivaDe(casa).error, JSON.stringify(ow.coordinadoraVivaDe(casa)));
+  } finally { NA.devolver(registro); }
 });
 
 // ── T-756: la carpeta del carril ─────────────────────────────────────────────────────────────────────────────────────

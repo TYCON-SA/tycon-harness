@@ -171,7 +171,8 @@ function findTranscript(sessionId, home = os.homedir()) {
   return walk(path.join(home, '.codex', 'sessions'), 3);
 }
 
-const clock = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '--:--' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// sin hora, «--:--»: `new Date(null)` es el 1/1/1970, y mostrarlo daba las 21:00
+const clock = (iso) => { const d = iso ? new Date(iso) : null; return !d || Number.isNaN(d.getTime()) ? '--:--' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 function recent(argv, { env = process.env, home = os.homedir(), out = process.stdout } = {}) {
   const o = parseArgs(argv, ['--limit', '--session', '--transcript'], ['--json']);
@@ -419,6 +420,6 @@ function main(argv) {
   return usage(sub ? `no conozco «${sub}»` : 'falta qué hacer: recent o check');
 }
 
-module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, findTranscript, commandOfWords, quoteWord, withoutSecrets, mirrorMachine, DECIDERS };
+module.exports = { recent, check, ruleReasons, ruleOf, howOf, saidOf, consoleHooks, verdictOf, toyEnv, findTranscript, commandOfWords, quoteWord, withoutSecrets, mirrorMachine, DECIDERS };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

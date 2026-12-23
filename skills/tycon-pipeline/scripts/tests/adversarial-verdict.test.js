@@ -66,7 +66,8 @@ const vuelta = /SEGUNDA VEZ/.test(p) ? 2 : 1;
 fs.appendFileSync(path.join(process.env.STUB_PROMPTS, 'vueltas.txt'), lente.key + ' ' + vuelta + '\\n');
 const deLaLente = c.cfg[lente.key] || { sonda: true };
 const o = vuelta === 2 && deLaLente.otra ? deLaLente.otra : deLaLente;
-const suya = path.join(c.dir, 'step-05b-probes', 'caza-' + lente.key);
+// con barras normales, como la da el pedido: el guion compara el texto de la carpeta, también en Windows
+const suya = c.dir + '/step-05b-probes/caza-' + lente.key;
 fs.mkdirSync(suya, { recursive: true });
 fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), c.constancia);
 if (o.sonda) fs.writeFileSync(path.join(suya, 'probe.js.txt'), 'const assert = require("assert"); assert.equal(1, 1);\\n');
@@ -255,7 +256,8 @@ test('T-873 ElPedidoExigeCorrerAlgoAntesDeConcluir @T-873', () => {
   const r = correrPase(tmp('adv873-c-'), {}, { args: { laboratorio: path.join(SCRIPTS, 'hunter-lab.js') } });
   const pedido = fs.readFileSync(path.join(r.prompts, `hunt-${LENTES[0].key}.txt`), 'utf8');
   assert.match(pedido, /ANTES DE CONCLUIR, CORRÉ ALGO/);
-  assert.match(pedido, /hunter-lab\.js probe <laboratorio> --out/);
+  // en Windows el guion va entre comillas (adversarial-verify.workflow.js)
+  assert.match(pedido, /hunter-lab\.js'? probe <laboratorio> --out/);
 });
 
 // ─────────────────────────────── Anotar el pase ───────────────────────────────

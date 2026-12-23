@@ -10,7 +10,9 @@
 # Lo que prueba la propiedad de verdad es el ensayo de Windows (182, escenario no-clone: T1 y T16).
 #
 # Lo que no se puede perder:
-#   T2  · Swap_LinksOnly_NoVersionDirRenamed — install y dos update: la nueva en versions/<v>, harness y previous
+#   T0  · MakeLink_RealLink_NeverACopy — la pieza con la que estas pruebas arman enlaces (scripts/tests/lib/make-link.sh)
+#         deja un enlace de verdad también en Windows, donde el `ln -s` del bash de Git copia.
+#   T2 · Swap_LinksOnly_NoVersionDirRenamed — install y dos update: la nueva en versions/<v>, harness y previous
 #         enlaces a las dos últimas, sin diario; ninguna carpeta de versions/ se renombra; harness nunca se quita: el
 #         enlace nuevo lo reemplaza con un rename (en posix, atómico). Se mira el mecanismo y no un lector en bucle: en
 #         macOS un lector ve el nombre ausente un instante aun durante un rename atómico (medido: miles de veces en
@@ -58,7 +60,9 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-BASE="$(mktemp -d)"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN="" ;; esac
+# en Windows, `C:/…`: una ruta que node lee también adentro de NODE_OPTIONS, de un JSON o de una lista
+BASE="$(native_path "$(mktemp -d)")"
 # (los nombres del lugar salen de su definición: no se escriben a mano)
 LEGACY_NAME="$(node -p "require(process.argv[1]).LEGACY_PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
 case "$BASE" in *"$LEGACY_NAME"*|*agent-skills*|*/.claude*) echo "❌ harness-release-links: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
@@ -72,8 +76,27 @@ LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; }
 TYCON_DIR() { printf '%s' "$LAB_HOME/.tycon"; }
 PROGRAM() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness"; }
 PLACE_NAME="$(node -p "require(process.argv[1]).PLACE_NAME" "$RAIZ/scripts/setup/harness/tycon-home.js")"
-# a dónde apunta un enlace, sin seguirlo (vacío si no es un enlace)
-destino() { [ -L "$1" ] && readlink "$1"; }
+# a dónde apunta un enlace, sin seguirlo (vacío si no es un enlace); en Windows, en la forma de $BASE (`C:/…`)
+destino() { [ -L "$1" ] && native_path "$(readlink "$1")"; }
+# el árbol que dice el estado, con barras normales
+arbol_del_estado() { estado "d['tree']" | slash_text; }
+# ¿el archivo (o algún archivo de la carpeta) nombra $T/versions, en cualquier forma de ruta? Los registros —*.log— cuentan
+# lo que pasó, no apuntan a nada: no cuentan
+nombra_versiones() {
+  grep -rqF --exclude='*.log' --exclude='*.log.1' -- "$T/versions" "$1" 2>/dev/null \
+    || has_path "$(grep -rhia --exclude='*.log' --exclude='*.log.1' -- versions "$1" 2>/dev/null)" "$T/versions"
+}
+# las dos carpetas reales de antes de la forma con enlaces. En Mac y Linux las deja TYCON_RELEASE_LINKS=0; en Windows la
+# variable no apaga esa forma, y se arman a mano: cada enlace pasa a ser la carpeta a la que apuntaba
+carpetas_reales() {
+  [ -n "$WIN" ] || return 0
+  local n d
+  for n in harness previous; do
+    [ -L "$T/$n" ] || continue
+    d="$(destino "$T/$n")"; rm -f "$T/$n" && mv "$d" "$T/$n" || mal "no pude armar $n como carpeta real"
+  done
+  rm -rf "$T/versions"
+}
 # la versión del árbol al que lleva un nombre (siguiendo el enlace)
 version_en() { j "$1/.tycon-release.json" "d['version']"; }
 instala() {
@@ -86,12 +109,13 @@ HELD_JS="$BASE/held-rename.js"
 cat > "$HELD_JS" <<'JS'
 // held-rename.js (harness-release-links.test.sh): simula en posix una carpeta TOMADA de Windows
 const fs = require('fs'), path = require('path');
-const held = (process.env.TYCON_TEST_HELD || '').split(path.delimiter).filter(Boolean).map((p) => path.resolve(p));
+const held = (process.env.TYCON_TEST_HELD || '').split('|').filter(Boolean).map((p) => path.resolve(p));
 const log = process.env.TYCON_TEST_RENAME_LOG || '';
+const slash = (p) => path.resolve(String(p)).split(path.sep).join('/');   // el registro, con las barras de $BASE
 const orig = fs.renameSync;
 fs.renameSync = function renameSync(from, to) {
   const f = path.resolve(String(from));
-  if (log) { try { fs.appendFileSync(log, `${f}\t${path.resolve(String(to))}\n`); } catch (_) { /* sin registro */ } }
+  if (log) { try { fs.appendFileSync(log, `${slash(from)}\t${slash(to)}\n`); } catch (_) { /* sin registro */ } }
   if (held.some((h) => f === h || f.startsWith(h + path.sep))) {
     const e = new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`);
     e.code = 'EPERM'; e.errno = -1; e.syscall = 'rename';
@@ -102,18 +126,34 @@ fs.renameSync = function renameSync(from, to) {
 for (const name of ['unlinkSync', 'rmdirSync', 'rmSync']) {
   const real = fs[name];
   fs[name] = function removal(p) {
-    if (log) { try { fs.appendFileSync(log, `-\t${path.resolve(String(p))}\n`); } catch (_) { /* sin registro */ } }
+    if (log) { try { fs.appendFileSync(log, `-\t${slash(p)}\n`); } catch (_) { /* sin registro */ } }
     return real.apply(this, arguments);
   };
 }
 JS
-# corre un comando con la envoltura puesta: con_tomado "<carpetas separadas por :>" <comando…>
+# corre un comando con la envoltura puesta: con_tomado "<carpetas separadas por |>" <comando…> (no `:`, que en Windows es
+# parte de la ruta)
 con_tomado() { local h="$1"; shift; NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_HELD="$h" "$@"; }
 # corre un comando anotando cada rename en RENAMES
 RENAMES="$BASE/renames.log"
 con_registro() { : > "$RENAMES"; NODE_OPTIONS="--require $HELD_JS" TYCON_TEST_RENAME_LOG="$RENAMES" "$@"; }
 # ¿algún rename tuvo como ORIGEN una carpeta de versions/? (lo que la forma nueva no hace nunca)
 renombro_versiones() { grep -q "^$(TYCON_DIR)/versions/" "$RENAMES" 2>/dev/null; }
+
+# ───────────────────────────────────────────── T0 ─────────────────────────────────────────────
+# la pieza de scripts/tests/lib/make-link.sh, antes de armar nada con ella: una copia en lugar de un enlace deja verdes
+# las pruebas que miran adentro y rojas las que preguntan si es un enlace
+if corre T0; then
+  echo "T0 · MakeLink_RealLink_NeverACopy — carpeta, archivo, destino relativo, destino que no está, y un nombre ocupado"
+  K="$BASE/lab-links"; mkdir -p "$K/real" "$K/sub"; printf 'uno\n' > "$K/real/f"
+  make_link "$K/real" "$K/dir" && [ "$(destino "$K/dir")" = "$K/real" ] && printf 'dos\n' > "$K/real/f" && [ "$(cat "$K/dir/f")" = dos ] && ok "a una carpeta: es un enlace, y muestra lo que cambia en el destino" || mal "a una carpeta: $(ls -ld "$K/dir" 2>&1)"
+  make_link "$K/real/f" "$K/file" && [ -L "$K/file" ] && printf 'tres\n' > "$K/real/f" && [ "$(cat "$K/file")" = tres ] && ok "a un archivo: es un enlace, y muestra lo que cambia en el destino" || mal "a un archivo: $(ls -ld "$K/file" 2>&1)"
+  make_link ../real "$K/sub/rel" && [ -L "$K/sub/rel" ] && [ "$(cat "$K/sub/rel/f")" = tres ] && ok "un destino relativo se lee desde la carpeta del enlace" || mal "relativo: $(ls -ld "$K/sub/rel" 2>&1)"
+  make_link "$K/no-existe" "$K/broken" && [ -L "$K/broken" ] && [ ! -e "$K/broken" ] && ok "a algo que no está: queda un enlace colgado" || mal "colgado: $(ls -ld "$K/broken" 2>&1)"
+  make_link "$K/real" "$K/file" 2>/dev/null; RC=$?
+  [ "$RC" != 0 ] && [ "$(cat "$K/file")" = tres ] && ok "con el nombre ocupado falla, y no pisa lo que había" || mal "con el nombre ocupado salió $RC: $(ls -ld "$K/file" 2>&1)"
+  rm -f "$K/dir"; [ ! -e "$K/dir" ] && [ -f "$K/real/f" ] && ok "rm -f quita el enlace y deja el destino" || mal "rm -f sobre el enlace: destino $(ls "$K/real" 2>&1)"
+fi
 
 # ───────────────────────────────────────────── T2 ─────────────────────────────────────────────
 if corre T2; then
@@ -134,8 +174,12 @@ if corre T2; then
   [ "$(version_en "$T/harness")" = 2026.10.07.2 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el árbol y el estado dicen 2026.10.07.2" || mal "árbol $(version_en "$T/harness") · estado $(estado "d['version']['number']")"
   [ ! -e "$T/link-swap.json" ] && [ ! -e "$T/swap.json" ] && ok "sin diario al terminar" || mal "quedó un diario: $(ls "$T")"
   renombro_versiones && mal "se renombró una carpeta de versions/: $(grep "^$T/versions/" "$RENAMES")" || ok "ninguna carpeta de versions/ se renombró"
-  # harness nunca queda ausente: no se borra ni se mueve, y el enlace nuevo entra con un rename sobre él
-  awk -F'\t' -v h="$T/harness" '$1 == "-" && $2 == h || $1 == h { f = 1 } END { exit !f }' "$RENAMES" && mal "harness se quitó o se movió durante el cambio (queda un hueco): $(grep -F "$T/harness" "$RENAMES" | tr '\n' ' ')" || ok "harness no se quitó ni se movió en ningún momento"
+  # harness nunca queda ausente: no se borra ni se mueve, y el enlace nuevo entra con un rename sobre él. En Windows un
+  # rename no reemplaza una unión: el arnés la saca con la nueva YA creada al lado, y lo único que puede venir después de
+  # sacarla es el rename que la repone (tycon-home.js#pointLink)
+  if [ -n "$WIN" ]; then
+    awk -F'\t' -v h="$T/harness" '$1 == h { bad = 1 } gap && !($1 == "-" && $2 == h) { if (index($1, h ".tycon-new-") != 1 || $2 != h) bad = 1; else back = 1; gap = 0 } $1 == "-" && $2 == h { gap = 1 } END { exit (bad || gap || !back) }' "$RENAMES" && ok "harness no se movió, y al sacarse lo repuso enseguida el enlace nuevo, ya creado" || mal "harness quedó ausente durante el cambio: $(grep -F "$T/harness" "$RENAMES" | tr '\n' ' ')"
+  else awk -F'\t' -v h="$T/harness" '$1 == "-" && $2 == h || $1 == h { f = 1 } END { exit !f }' "$RENAMES" && mal "harness se quitó o se movió durante el cambio (queda un hueco): $(grep -F "$T/harness" "$RENAMES" | tr '\n' ' ')" || ok "harness no se quitó ni se movió en ningún momento"; fi
   awk -F'\t' -v h="$T/harness" 'index($1, h ".tycon-new-") == 1 && $2 == h { f = 1 } END { exit !f }' "$RENAMES" && ok "el enlace nuevo reemplazó a harness con un rename" || mal "harness no se reemplazó con un rename: $(grep -F "$T/harness" "$RENAMES" | tr '\n' ' ')"
   harness_lab_publish_stable 2026.10.07.3
   out="$(con_registro harness_release update --yes 2>&1)"; rc=$?
@@ -157,7 +201,7 @@ if corre T3; then
   harness_release update --yes >/dev/null 2>&1
   harness_lab_publish_stable 2026.10.07.3
   # tomadas: la activa (.2) y la anterior (.1), como con una sesión y un VS Code abiertos
-  out="$(con_tomado "$T/versions/2026.10.07.2:$T/versions/2026.10.07.1" harness_release update --yes 2>&1)"; rc=$?
+  out="$(con_tomado "$T/versions/2026.10.07.2|$T/versions/2026.10.07.1" harness_release update --yes 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "update sale 0 con la activa tomada: $out" || mal "update salió $rc: $out"
   case "$out" in *espera*) mal "dice que espera: $out" ;; *) ok "no dice que espera" ;; esac
   [ "$(estado "d['version']['number']")" = 2026.10.07.3 ] && [ "$(destino "$T/harness")" = "$T/versions/2026.10.07.3" ] && ok "aplicada: harness → .3 y el estado en .3" || mal "estado $(estado "d['version']['number']") harness → $(destino "$T/harness")"
@@ -187,13 +231,15 @@ if corre T4; then
   harness_release rollback >/dev/null 2>&1
   harness_release startup >/dev/null 2>&1
   [ "$(destino "$T/harness")" = "$T/versions/2026.10.07.2" ] && ok "después del rollback, harness → .2" || mal "harness → $(destino "$T/harness")"
+  # el control de la búsqueda: encuentra la ruta como la escribe node en un JSON (en Windows, con barras dobles)
+  node -e 'const [f, d] = process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({ tree: require("path").join(d, "versions", "1") }))' "$BASE/names-versions.json" "$T"
+  nombra_versiones "$BASE/names-versions.json" && ok "control: la búsqueda encuentra versions/ en un JSON que la nombra" || mal "control: la búsqueda no ve versions/ en $(cat "$BASE/names-versions.json")"
   hits=""
   for f in "$TYCON_SETTINGS_PATH" "$CLAUDE_MD_PATH" "$CODEX_HOME/hooks.json" "$CODEX_HOME/config.toml" "$CODEX_HOME/AGENTS.md" "$(ESTADO)" "$LAB_HOME/.claude/tycon.json" "$T/config.json" "$LAB_HOME"/Library/LaunchAgents/*.plist; do
-    [ -f "$f" ] && grep -q "$T/versions" "$f" && hits="$hits $f"
+    [ -f "$f" ] && nombra_versiones "$f" && hits="$hits $f"
   done
   # la copia fija de arranque (sus archivos de datos y guiones)
-  # (los registros —*.log— cuentan lo que pasó, no apuntan a nada: no cuentan)
-  if grep -rlq --exclude='*.log' --exclude='*.log.1' "$T/versions" "$(PROGRAM)" 2>/dev/null; then hits="$hits $(grep -rl --exclude='*.log' --exclude='*.log.1' "$T/versions" "$(PROGRAM)" | tr '\n' ' ')"; fi
+  if nombra_versiones "$(PROGRAM)"; then hits="$hits $(PROGRAM): $(grep -rnia --exclude='*.log' --exclude='*.log.1' -- 'versions' "$(PROGRAM)" | cut -c1-200 | head -5 | tr '\n' ' ')"; fi
   for l in "$LAB_HOME/.claude/$PLACE_NAME" "$LAB_HOME/.claude/agent-skills"; do
     if [ -L "$l" ]; then case "$(readlink "$l")" in *versions*) hits="$hits (enlace $l → $(readlink "$l"))" ;; esac
     else hits="$hits (falta el enlace $l)"; fi
@@ -201,10 +247,10 @@ if corre T4; then
   # los enlaces de skills y revisores que el aplicador deja en ~/.claude
   for d in "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents" "$LAB_HOME/.claude/commands"; do
     [ -d "$d" ] || continue
-    for l in "$d"/*; do [ -L "$l" ] && case "$(readlink "$l")" in *"$T/versions"*) hits="$hits (enlace $l)" ;; esac; done
+    for l in "$d"/*; do [ -L "$l" ] && case "$(destino "$l")" in *"$T/versions"*) hits="$hits (enlace $l)" ;; esac; done
   done
   [ -z "$hits" ] && ok "nada fuera de ~/.tycon nombra versions/ (enchufes, CLAUDE.md, estado, configuración, copia fija, enlaces)" || mal "lo nombran: $hits"
-  [ "$(estado "d['tree']")" = "$T/harness" ] && ok "el estado dice ~/.tycon/harness como árbol" || mal "el estado dice tree=$(estado "d['tree']")"
+  [ "$(arbol_del_estado)" = "$T/harness" ] && ok "el estado dice ~/.tycon/harness como árbol" || mal "el estado dice tree=$(estado "d['tree']")"
   # UpdateClose_ReglasNuevasYSinCambios @story-8.66.2 @ac-4: el cierre de update dice las reglas de lectura que sumó, y
   # nada si no cambió ninguna
   node -e 'const fs=require("fs"),f=process.argv[1],s=JSON.parse(fs.readFileSync(f,"utf8"));s.permissions.allow=s.permissions.allow.filter((r)=>!r.startsWith("Read("));fs.writeFileSync(f,JSON.stringify(s,null,2))' "$TYCON_SETTINGS_PATH"
@@ -218,7 +264,7 @@ if corre T4; then
   # carpeta numerada (con real() quedarían el estado y el lugar atados a la versión de ese momento)
   harness_release link --local "$LAB_TREE" --allow-temporary >/dev/null 2>&1
   out="$(harness_release link --managed 2>&1)"; rc=$?
-  [ "$rc" = 0 ] && [ "$(estado "d['tree']")" = "$T/harness" ] && [ "$(readlink "$LAB_HOME/.claude/$PLACE_NAME")" = "$T/harness" ] && ok "link --managed vuelve a ~/.tycon/harness (estado y lugar), no a versions/" || mal "link --managed: rc=$rc tree=$(estado "d['tree']") lugar → $(readlink "$LAB_HOME/.claude/$PLACE_NAME") — $out"
+  [ "$rc" = 0 ] && [ "$(arbol_del_estado)" = "$T/harness" ] && [ "$(destino "$LAB_HOME/.claude/$PLACE_NAME")" = "$T/harness" ] && ok "link --managed vuelve a ~/.tycon/harness (estado y lugar), no a versions/" || mal "link --managed: rc=$rc tree=$(estado "d['tree']") lugar → $(readlink "$LAB_HOME/.claude/$PLACE_NAME") — $out"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
@@ -239,7 +285,7 @@ if corre T5; then
   nueve() { [ -d "$V9" ] || { cp -R "$V2" "$V9" && printf '{ "version": "2026.10.07.9", "files": [], "commit": "x", "tree": "y" }\n' > "$V9/.tycon-release.json"; }; }
   # el diario a medias de un cambio .2 → .9 en cada etapa; el disco, como queda si el corte fue justo después
   journal() { printf '{ "schema": 1, "kind": "swap", "stage": "%s", "version": "2026.10.07.9", "incoming": "%s", "dest": "%s", "harness_was": "%s", "previous_was": "%s" }\n' "$1" "$T/incoming/2026.10.07.9" "$V9" "$V2" "$V1" > "$T/link-swap.json"; }
-  apunta() { rm -f "$T/$1"; ln -s "$2" "$T/$1"; }
+  apunta() { rm -f "$T/$1"; make_link "$2" "$T/$1"; }
   sano() { [ "$(destino "$T/harness")" = "$V2" ] && [ "$(destino "$T/previous")" = "$V1" ] && [ ! -e "$T/link-swap.json" ]; }
   for quien in startup bootstrap; do
     for etapa in start moved previous-pointed harness-pointed; do
@@ -256,7 +302,7 @@ if corre T5; then
       sano && ok "$quien · «${etapa}»: harness → .2 y previous → .1, entera, sin diario" || mal "$quien · «${etapa}»: harness → $(destino "$T/harness") previous → $(destino "$T/previous") diario: $( [ -e "$T/link-swap.json" ] && echo sigue || echo no) — $out"
     done
     # el hueco de Windows: harness no está (se borró la unión y no llegó a renombrarse la temporal)
-    nueve; rm -f "$T/harness"; apunta previous "$V2"; ln -s "$V9" "$T/harness.tycon-new-999"; journal harness-pointed
+    nueve; rm -f "$T/harness"; apunta previous "$V2"; make_link "$V9" "$T/harness.tycon-new-999"; journal harness-pointed
     case "$quien" in
       startup) harness_release startup >/dev/null 2>&1 || true; out="" ;;
       bootstrap) node "$(PROGRAM)/bootstrap.js" startup >/dev/null 2>&1 ;;
@@ -312,7 +358,7 @@ if corre T6; then
   # que su bloque del diario (swap.json) no toca link-swap.json; en Windows, el .ps1 viejo lo prueba el ensayo (T16)
   OLD="$(PROGRAM)/bootstrap-fallback.sh"
   if [ -f "$OLD" ]; then
-    rm -f "$T/harness"; ln -s "$V1" "$T/harness"   # el corte: harness quedó en la de antes del rollback a medias
+    rm -f "$T/harness"; make_link "$V1" "$T/harness"   # el corte: harness quedó en la de antes del rollback a medias
     printf '{ "schema": 1, "kind": "back", "stage": "harness-pointed", "harness_was": "%s", "previous_was": "%s" }\n' "$V2" "$V1" > "$T/link-swap.json"
     bash "$OLD" >/dev/null 2>&1
     [ -e "$T/link-swap.json" ] && ok "el respaldo viejo dejó link-swap.json donde estaba" || mal "el respaldo viejo borró link-swap.json"
@@ -338,11 +384,11 @@ if corre T7; then
   harness_lab_publish_stable 2026.10.07.2
   harness_release update --yes >/dev/null 2>&1
   V1="$T/versions/2026.10.07.1"; V2="$T/versions/2026.10.07.2"
-  out="$(con_tomado "$V2:$V1" con_registro harness_release rollback 2>&1)"; rc=$?
+  out="$(con_tomado "$V2|$V1" con_registro harness_release rollback 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "rollback con la activa tomada sale 0: $out" || mal "rollback salió $rc: $out"
   [ "$(destino "$T/harness")" = "$V1" ] && [ "$(destino "$T/previous")" = "$V2" ] && ok "harness → .1 y previous → .2 (intercambiados)" || mal "harness → $(destino "$T/harness") previous → $(destino "$T/previous")"
   [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "el estado en .1" || mal "estado $(estado "d['version']['number']")"
-  out="$(con_tomado "$V2:$V1" harness_release rollback 2>&1)"; rc=$?
+  out="$(con_tomado "$V2|$V1" harness_release rollback 2>&1)"; rc=$?
   [ "$rc" = 0 ] && [ "$(destino "$T/harness")" = "$V2" ] && [ "$(destino "$T/previous")" = "$V1" ] && ok "un segundo rollback lo deshace" || mal "segundo rollback: rc=$rc harness → $(destino "$T/harness"): $out"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
@@ -387,7 +433,7 @@ if corre T10; then
   TYCON_RELEASE_LINKS=0 harness install --version latest --yes >/dev/null 2>&1
   harness_lab_publish_stable 2026.10.07.2
   TYCON_RELEASE_LINKS=0 harness_release update --yes >/dev/null 2>&1
-  T="$(TYCON_DIR)"
+  T="$(TYCON_DIR)"; carpetas_reales
   [ -d "$T/harness" ] && [ ! -L "$T/harness" ] && [ -d "$T/previous" ] && [ ! -L "$T/previous" ] && ok "la máquina de hoy: harness/ y previous/ carpetas reales" || mal "el armado no dio la forma de hoy: $(ls -la "$T" | tr '\n' ' ')"
   harness_lab_publish_stable 2026.10.07.3
   # trabada: harness/ tomada. El arranque sale 0, la versión nueva queda en versions/, la máquina sigue en .2
@@ -443,6 +489,7 @@ PY
   harness_lab_release_fresh_home
   TYCON_RELEASE_LINKS=0 harness install --version 2026.10.07.2 --yes >/dev/null 2>&1
   TYCON_RELEASE_LINKS=0 harness_release update --yes >/dev/null 2>&1
+  carpetas_reales
   [ -d "$T/previous" ] && [ ! -L "$T/previous" ] || mal "la máquina a medias no tiene previous/ carpeta: $(ls -la "$T" | tr '\n' ' ')"
   harness_lab_publish_stable 2026.10.07.4
   python3 - "$(ESTADO)" <<'PY'
@@ -464,6 +511,7 @@ PY
   # la conversión libre en una máquina al día (sin versión nueva): se hace igual en el arranque
   harness_lab_release_fresh_home
   TYCON_RELEASE_LINKS=0 harness install --version latest --yes >/dev/null 2>&1
+  carpetas_reales
   [ -d "$T/harness" ] && [ ! -L "$T/harness" ] || mal "la segunda máquina no nació en la forma de hoy"
   harness_release startup >/dev/null 2>&1
   [ -L "$T/harness" ] && [ "$(version_en "$T/harness")" = 2026.10.07.4 ] && ok "al día, el arranque igual la convierte (harness → versions/2026.10.07.4)" || mal "no convirtió: $(ls -la "$T" | tr '\n' ' ')"
@@ -489,9 +537,9 @@ json.dump(d,open(p,"w"),indent=2)
 PY
   # la misma casa escrita de otra forma (la ruta real, /private/var en vez de /var en Mac; en
   # Windows, otra caja): la activa y la anterior NO se ven libres
-  REAL_T="$(cd "$T" && pwd -P)"
+  if [ -n "$WIN" ]; then REAL_T="$(printf '%s' "$T" | tr '[:upper:]' '[:lower:]')"; else REAL_T="$(cd "$T" && pwd -P)"; fi
   if [ "$REAL_T" != "$T" ]; then
-    TYCON_HOME="$REAL_T" con_tomado "$T/versions/2026.10.07.2:$REAL_T/versions/2026.10.07.2" harness_release startup >/dev/null 2>&1
+    TYCON_HOME="$REAL_T" con_tomado "$T/versions/2026.10.07.2|$REAL_T/versions/2026.10.07.2" harness_release startup >/dev/null 2>&1
     [ -f "$T/versions/2026.10.07.5/.tycon-release.json" ] && [ -f "$T/versions/2026.10.07.4/.tycon-release.json" ] && ok "con la casa escrita por su ruta real, la limpieza no tocó la activa ni la anterior" || mal "la limpieza borró una versión en uso con la casa escrita de otra forma: $(ls "$T/versions")"
   else ok "(la casa no tiene otra escritura en esta máquina: el caso no se puede armar)"; fi
   out="$(con_tomado "$T/versions/2026.10.07.2" harness_release startup 2>&1)"; rc=$?
@@ -505,7 +553,7 @@ PY
   case "$d" in *"pendiente de limpiar"*"2026.10.07.2"*) ok "doctor lista la pendiente" ;; *) mal "doctor no la lista: $d" ;; esac
   case "$d" in *"0 día"*|*"hoy"*) ok "con su edad" ;; *) mal "doctor no dice la edad: $d" ;; esac
   case "$d" in *"no se borra"*"2026.10.07.3"*"settings.json"*) ok "doctor lista también la nombrada, con quién la nombra" ;; *) mal "doctor no lista la nombrada: $d" ;; esac
-  grep -q "$T/versions" "$(ESTADO)" && mal "el estado nombra versions/ (decisión 8): $(grep -o "$T/versions[^\"]*" "$(ESTADO)" | head -2)" || ok "el estado guarda lo pendiente por el número de versión, sin nombrar versions/"
+  nombra_versiones "$(ESTADO)" && mal "el estado nombra versions/ (decisión 8): $(grep -i versions "$(ESTADO)" | head -2)" || ok "el estado guarda lo pendiente por el número de versión, sin nombrar versions/"
   # la pendiente lleva 6 días: todavía sin aviso; con 7, el arranque avisa qué cerrar
   envejece() {
     python3 - "$(ESTADO)" "2026.10.07.2" "$1" <<'PY'
@@ -557,7 +605,7 @@ if corre T13; then
   harness_lab_publish_stable 2026.10.07.2
   harness_release update --yes >/dev/null 2>&1
   FUERA="$BASE/fuera-de-tycon"; mkdir -p "$FUERA"; printf 'no me borres\n' > "$FUERA/marcador.txt"
-  rm -f "$T/previous"; ln -s "$FUERA" "$T/previous"
+  rm -f "$T/previous"; make_link "$FUERA" "$T/previous"
   harness_release config set github.token < /dev/null >/dev/null 2>&1 || true
   printf '{ "github": { "token": "lab" } }\n' > "$T/config.json"
   out="$(harness_release uninstall --yes 2>&1)"; rc=$?
@@ -581,6 +629,7 @@ if corre T14; then
   harness_release update --yes >/dev/null 2>&1
   out="$(harness_release doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "doctor sale 0" || mal "doctor salió $rc: $out"
+  out="$(printf '%s\n' "$out" | slash_text)"
   case "$out" in *"$T/harness → $T/versions/2026.10.07.2"*) ok "dice harness → versions/2026.10.07.2" ;; *) mal "no dice a dónde apunta harness: $out" ;; esac
   case "$out" in *"$T/previous → $T/versions/2026.10.07.1"*) ok "dice previous → versions/2026.10.07.1" ;; *) mal "no dice a dónde apunta previous: $out" ;; esac
   out="$(harness_release doctor --json 2>&1)"
@@ -601,11 +650,16 @@ if corre T15; then
   TYCON_RELEASE_LINKS=0 harness_release rollback >/dev/null 2>&1
   TYCON_RELEASE_LINKS=0 harness_release startup >/dev/null 2>&1
   T="$(TYCON_DIR)"
+  if [ -n "$WIN" ]; then
+    # en Windows la forma con enlaces es la única: la variable, que es sólo de pruebas, no la puede apagar
+    [ "$(destino "$T/harness")" = "$T/versions/2026.10.07.1" ] && [ "$(destino "$T/previous")" = "$T/versions/2026.10.07.2" ] && ok "en Windows, con la variable en 0, harness y previous siguen siendo enlaces a versions/" || mal "en Windows la variable apagó los enlaces: $(ls -la "$T" | tr '\n' ' ')"
+  else
   [ -d "$T/harness" ] && [ ! -L "$T/harness" ] && [ -d "$T/previous" ] && [ ! -L "$T/previous" ] && ok "harness/ y previous/ siguen siendo carpetas" || mal "la forma cambió: $(ls -la "$T" | tr '\n' ' ')"
   [ ! -e "$T/versions" ] && [ ! -e "$T/link-swap.json" ] && ok "ni versions/ ni link-swap.json" || mal "apareció versions/ o link-swap.json: $(ls "$T")"
   out="$(TYCON_RELEASE_LINKS=0 harness_release doctor 2>&1)"
   case "$out" in *"enlaces:"*) mal "doctor habla de enlaces sin la forma: $out" ;; *) ok "doctor no dice nada de enlaces" ;; esac
   case "$(cat "$(ESTADO)")" in *link_pending*|*link_convert*|*link_named*) mal "el estado trae campos de la forma con enlaces" ;; *) ok "el estado no trae campos nuevos" ;; esac
+  fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

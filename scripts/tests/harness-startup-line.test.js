@@ -103,7 +103,7 @@ test('T28 · newLine en Windows: barras normales, comillas como el .ps1 (:421), 
   // es `jsHead` tal cual. Un `.sh` arranca con `headOf` (en Windows, con el Node del arnés, detrás del lanzador). Detrás
   // de la ruta, la entrada única de los frenos de consola lleva sus frenos (historia 10.27); un gancho suelto, nada.
   const applier = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'), 'utf8');
-  assert.ok(applier.includes('const absCmd = windows ? fwd(abs) : abs;') && applier.includes('command = `${headOf(h, runner)} "${absCmd}"')
+  assert.ok(applier.includes('const absCmd = windows ? fwd(abs) : abs;') && applier.includes('command = `${headOf(h, runner, absCmd)} "${absCmd}"')
     && applier.includes('if (windows || !h.launcher'),
     'el aplicador ya no escribe los hooks de Windows con / y comillas como antes: revisar la línea nueva');
 });
@@ -197,6 +197,8 @@ test('T8 · checkNode usa el node del PATH que recibe: con uno de mentira v18 di
   const wrapper = path.join(bin, 'node');
   fs.writeFileSync(wrapper, `#!/usr/bin/env bash\nif [ "\${1:-}" = "--version" ]; then echo v18.0.0; exit 0; fi\nexec "${process.execPath}" -r "${path.join(bin, 'node-version.js')}" "$@"\n`);
   fs.chmodSync(wrapper, 0o755);
+  // en Windows el PATH busca node.exe, y Node no lanza un guion sin extensión: lleva su .exe (lib/fake-tool.js)
+  require('./lib/fake-tool.js').windowsShim(wrapper);
   assert.strictEqual(execFileSync(wrapper, ['--version'], { encoding: 'utf8' }).trim(), 'v18.0.0');
   const old = checkNode({ env: Object.assign({}, process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }) });
   assert.strictEqual(old.ok, false); assert.strictEqual(old.version, '18.0.0');
@@ -450,6 +452,8 @@ test('W-S3 · StartupLine_Windows_RunsTheSameThroughBash: ejecución de verdad, 
     return home;
   };
   const env = { PATH: process.env.PATH, HOME: path.join(BASE, 'pwsh-home'), XDG_CACHE_HOME: path.join(BASE, 'xdg-c'), XDG_DATA_HOME: path.join(BASE, 'xdg-d'), XDG_CONFIG_HOME: path.join(BASE, 'xdg-g'), POWERSHELL_TELEMETRY_OPTOUT: '1' };
+  // en Windows, PowerShell encuentra `node` por PATHEXT: cmd la pone sola si falta, el bash de Git no. Una sesión la trae
+  if (process.env.PATHEXT) env.PATHEXT = process.env.PATHEXT;
   fs.mkdirSync(env.HOME, { recursive: true });
   const ran = (home) => (fs.existsSync(path.join(home, 'ran.txt')) ? fs.readFileSync(path.join(home, 'ran.txt'), 'utf8').trim().split(/\r?\n/) : []);
   const launchers = {
@@ -461,7 +465,7 @@ test('W-S3 · StartupLine_Windows_RunsTheSameThroughBash: ejecución de verdad, 
     let home = lab(`ok-${how.replace(/\W/g, '')}`, 0);
     let r = launch(newLine(home, 'win32').command);
     assert.strictEqual(r.status, 0, `${how}: ${r.stderr}`);
-    assert.deepStrictEqual(ran(home), ['bootstrap'], `${how}: con la copia fija sana corre sólo ella`);
+    assert.deepStrictEqual(ran(home), ['bootstrap'], `${how}: con la copia fija sana corre sólo ella — ${r.stderr}`);
     // la copia fija sale 3: el respaldo corre, y la línea termina bien
     home = lab(`bad-${how.replace(/\W/g, '')}`, 3);
     r = launch(newLine(home, 'win32').command);
@@ -520,7 +524,9 @@ test('W-S5 · Doctor_OldStartupLine_IsSaid: con la línea de arranque en una for
   };
   const doctor = (env) => JSON.parse(spawnSync(process.execPath, [HARNESS, 'doctor', '--json'], { encoding: 'utf8', env, timeout: 60000 }).stdout);
   const canonical = FIXTURE.forms.find((f) => f.id === 'canonical-posix');
-  const said = (list) => list.some((x) => /la línea de arranque de .* está en una forma vieja \(1\): esta máquina no se actualiza sola — harness\.js startup la pasa a la nueva/.test(x));
+  // en Windows el aviso agrega que esa línea ni corre
+  const enWindows = process.platform === 'win32' ? ' (en Windows esa línea no llega a correr)' : '';
+  const said = (list) => list.some((x) => /la línea de arranque de .* está en una forma vieja \(1\): /.test(x) && x.includes(`: esta máquina no se actualiza sola${enWindows} — harness.js startup la pasa a la nueva`));
   // una forma vieja conocida
   let d = doctor(lab('doc-old', canonical.command));
   assert.ok(said(d.fail), JSON.stringify(d));
@@ -616,13 +622,17 @@ test('T6c · StartupLine_TyconHomeElsewhere_IsOwn: con TYCON_HOME en otra carpet
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     fs.mkdirSync(path.join(th, 'state'), { recursive: true });
     const file = path.join(home, '.claude', 'settings.json');
-    fs.writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: FIXTURE.new.posix, async: true }] }] } }));
+    // la línea de siempre de esta plataforma: la ruta entera de una casa de Windows sólo es válida en la línea de Windows
+    const plataforma = process.platform === 'win32' ? 'win32' : 'darwin';
+    const deSiempre = mod().lineFor(path.join(home, '.claude', '.tycon-pipeline'), home, plataforma).command;
+    if (plataforma === 'darwin') assert.strictEqual(deSiempre, FIXTURE.new.posix);
+    fs.writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: deSiempre, async: true }] }] } }));
     const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_HOME: th };
-    const js = `const SL=require(${JSON.stringify(MODULE)});const os=require('os');const f=${JSON.stringify(file)};
-      const a=SL.migrate(f,{home:os.homedir(),platform:'darwin',nodeOk:true,addIfMissing:true});
-      const b=SL.migrate(f,{home:os.homedir(),platform:'darwin',nodeOk:true,addIfMissing:true});
+    const js = `const SL=require(${JSON.stringify(MODULE)});const os=require('os');const f=${JSON.stringify(file)};const platform=${JSON.stringify(plataforma)};
+      const a=SL.migrate(f,{home:os.homedir(),platform,nodeOk:true,addIfMissing:true});
+      const b=SL.migrate(f,{home:os.homedir(),platform,nodeOk:true,addIfMissing:true});
       const s=JSON.parse(require('fs').readFileSync(f,'utf8')).hooks.SessionStart.flatMap((e)=>e.hooks).map((h)=>h.command);
-      console.log(JSON.stringify({a:a.changed,b:b.changed,s,nuevo:SL.isNew(s[0],os.homedir()),fact:require(${JSON.stringify(path.join(RAIZ, 'scripts', 'metrics', 'upload-runs.js'))}).startupLineFact(os.homedir(),'darwin')}));`;
+      console.log(JSON.stringify({a:a.changed,b:b.changed,s,nuevo:SL.isNew(s[0],os.homedir()),fact:require(${JSON.stringify(path.join(RAIZ, 'scripts', 'metrics', 'upload-runs.js'))}).startupLineFact(os.homedir(),platform)}));`;
     const r = spawnSync(process.execPath, ['-e', js], { encoding: 'utf8', env, timeout: 30000 });
     const o = JSON.parse(r.stdout.trim().split('\n').pop());
     assert.strictEqual(o.s.length, 1, `${name}: ${JSON.stringify(o.s)}`);

@@ -316,19 +316,17 @@ function deshacenEnBloque(cmd) {
 }
 
 // `cd <carpeta> && ` al principio exacto del comando, con la carpeta hecha sólo de letras, cifras y `_ . / + , -` (puede
-// empezar con `~/`; nada que bash o zsh expandan, como `~+`, `~-` o `~usuario`), seguido de UN `sed` que nombra sus archivos: ni tubería,
-// ni `$(…)`, ni comillas invertidas, ni otro comando, ni redirección, ni salto de línea, ni llaves, `@` o `~` (nombres
-// que el shell expande, `{a,b}.md`, `~+/a.md`). Un `perl -e` es un programa entero, que puede armar y escribir sus
-// archivos desde adentro (`BEGIN{@ARGV=glob …}`): es esta forma sólo como `CD_PERL`. Cualquier otra forma no es ésta: un
-// editor que toma sus archivos de una tubería (`ls | xargs sed -i`) o de `$(ls)` escribe en la carpeta del `cd`, y esa
-// carpeta es lo único que la nombra.
+// empezar con `~/`; nada que bash o zsh expandan: `~+`, `~-`, `~usuario`), seguido de UN `sed` que nombra sus archivos: ni
+// tubería, `$(…)`, comillas invertidas, otro comando, redirección, salto de línea, llaves, `@` ni `~` (`{a,b}.md`,
+// `~+/a.md`). Un `perl -e` puede armar y escribir sus archivos desde adentro (`BEGIN{@ARGV=glob …}`): es esta forma
+// sólo como `CD_PERL`. Con otra forma, un editor que toma sus archivos de una tubería (`ls | xargs sed -i`) o de `$(ls)`
+// escribe en la carpeta del `cd`, lo único que la nombra.
 const CD_INICIAL = /^cd ((?:~\/)?[\w./+,][\w./+,-]*) && sed [^\n|;&<>`${}@~]*$/;
 
 // La misma forma con UN `perl` en el lugar: opciones escritas tal cual, un solo programa entre comillas simples sin `$`,
-// `@`, llaves ni comillas invertidas, y la carpeta y los archivos hechos sólo de letras, cifras y `_ . / + , -` (la
-// carpeta puede empezar con `~/`): nada que bash o zsh expandan (`~+`, `~usuario`, `^`, `#`, `=`). Nada antes del `cd` ni
-// después de los archivos: dentro del comando no hay dónde cambiar el ambiente de perl ni qué programa se llama así. Las
-// opciones y el programa los mira `cdInicial`.
+// `@`, llaves ni comillas invertidas, y la carpeta y los archivos como en `CD_INICIAL`: nada que bash o zsh expandan
+// (`~+`, `~usuario`, `^`, `#`, `=`). Nada antes del `cd` ni después de los archivos: dentro del comando no hay dónde cambiar
+// el ambiente de perl ni qué programa se llama así. Las opciones y el programa los mira `cdInicial`.
 const CD_PERL = /^cd ((?:~\/)?[\w./+,][\w./+,-]*) && perl((?: -[A-Za-z0-9.]+)*) -([pl0-9]*)e '([^'\n$@{}`]*)'((?: [\w./+,][\w./+,-]*)+)$/;
 
 /**
@@ -337,13 +335,15 @@ const CD_PERL = /^cd ((?:~\/)?[\w./+,][\w./+,-]*) && perl((?: -[A-Za-z0-9.]+)*) 
  * perl, las opciones tienen que editar en el lugar e imprimir (`-i`, sin sufijo o con uno que empieza con punto y no
  * termina en `md`; `-p`; `-0` y `-l` también; nada más: ni `-n`, `-M`, `-I`, `-x`, `-d`), y el programa tiene que ser sólo
  * sustituciones (`programaDePerlSoloSustituye`). Con `CDPATH` puesto, un `cd` relativo puede ir a otra carpeta: no es
- * ninguna de las dos formas.
+ * ninguna de las dos formas. En Windows (`plataforma`), `cd C:/x` se lee como `cd /x`.
  */
-function cdInicial(cmd) {
-  const s = String(cmd || '');
+function cdInicial(cmd, plataforma = process.platform) {
+  let s = String(cmd || '');
+  const unidad = plataforma === 'win32' && /^cd [A-Za-z]:\//.test(s) ? s.slice(3, 5) : '';
+  if (unidad) s = `cd ${s.slice(5)}`;
   const relativoConCdpath = (carpeta) => Boolean(process.env.CDPATH) && !/^(?:\/|~\/)/.test(carpeta);
   const sed = CD_INICIAL.exec(s);
-  if (sed) return relativoConCdpath(sed[1]) ? null : { carpeta: sed[1], archivos: null };
+  if (sed) return relativoConCdpath(sed[1]) ? null : { carpeta: unidad + sed[1], archivos: null };
   const p = CD_PERL.exec(s);
   if (!p || relativoConCdpath(p[1])) return null;
   const opciones = [...p[2].split(' ').filter(Boolean), ...(p[3] ? [`-${p[3]}`] : [])];
@@ -357,7 +357,7 @@ function cdInicial(cmd) {
     if (m[2]) enLugar = true;
   }
   if (!enLugar || !imprime || !programaDePerlSoloSustituye(p[4])) return null;
-  return { carpeta: p[1], archivos: p[5].split(' ').filter(Boolean) };
+  return { carpeta: unidad + p[1], archivos: p[5].split(' ').filter(Boolean) };
 }
 
 /**

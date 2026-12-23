@@ -16,6 +16,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+const { slashPath } = require('./lib/path-forms.js');
 const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const SRA = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js'));
 const { registrosDe } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
@@ -418,7 +419,7 @@ test('T24 WorkModeChoice_TareasIguales_IdsDistintos @story-9.5 @ac-5', () => {
   assert.equal(p.ok, true, p.motivo);
   const ids = p.tareas.map((t) => t.tarea || t.id);
   assert.equal(new Set(ids).size, 2, `ids distintos (${ids.join(', ')})`);
-  for (const id of ids) assert.ok(fs.existsSync(path.join(stateDir(casa), 'work-modes', 'proposals', `${id}.json`)) || fs.readdirSync(path.join(stateDir(casa)), { recursive: true }).some((f) => String(f).endsWith(`proposals/${id}.json`)), `propuesta ${id} en el disco`);
+  for (const id of ids) assert.ok(fs.existsSync(path.join(stateDir(casa), 'work-modes', 'proposals', `${id}.json`)) || fs.readdirSync(path.join(stateDir(casa)), { recursive: true }).some((f) => slashPath(String(f)).endsWith(`proposals/${id}.json`)), `propuesta ${id} en el disco`);
   assert.notEqual(p.cuadros ? JSON.stringify(p.cuadros) : '', '', 'hay cuadro');
 });
 

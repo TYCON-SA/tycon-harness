@@ -925,7 +925,9 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     return /[$`]/.test(r) ? null : [r];
   };
   const out = new Set();
-  if (sinSaber) for (const a of g.argv) for (const r of deArgumento(a) || []) out.add(r);
+  // `sinSaber === 'archivos'`: el destino es un valor tal cual (guionEscribeSoloValores), y una carpeta con algo adentro
+  // no puede serlo (T-1937)
+  if (sinSaber) for (const a of g.argv) for (const r of deArgumento(a) || []) if (sinSaber !== 'archivos' || !require('./bash-gate-script-values.js').carpetaConAlgo(r)) out.add(r);
   if (!texto) return [...out];
   // las carpetas conocidas de las rutas con una parte sin leer
   const bajadas = new Set();

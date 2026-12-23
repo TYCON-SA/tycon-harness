@@ -1118,11 +1118,13 @@ lane does not name is still judged by the run. The four pieces read the same rul
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
   quick fix is approved in the target tab's window.
 
-**Going past the limit does not go through you.** Asking for more than 8 files (by default; each organization sets it) is
-the `adhoc-lane:sobre-cupo` signature,
+**Going past the limit almost never goes through you.** Asking for more than 8 files (by default; each organization sets
+it) is the `adhoc-lane:sobre-cupo` signature,
 and the owner chooses it: with a click in the question box, in the tab doing the work or in yours while you are the current
-coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» and the
-delegation do not count. Only the implementation files the fix changed count: what came in from `main`, tests, guides
+coordinator, or in their terminal. Your tab only shows the box: the click is the owner's. A forwarded «aprobado» does not
+count. You sign it by delegation only if the profile names it in `approvals.delegated_signing` and the list is in the
+harness repos that `team-repos.json` names, with nothing high-risk: it is recorded and shows in the report. In a product,
+always the owner. Only the implementation files the fix changed count: what came in from `main`, tests, guides
 and probes do not add up. Past the quota, the fix stops on edit and does not save, and the message recommends a story. Limit:
 it measures the branch being worked on and what is already on disk. Work built on another branch and pushed by its name, or
 created in the same command that pushes, does not add up. That does not let it into `main`, because the pull request still has
@@ -1636,6 +1638,13 @@ shows it among what could not be read. What is broken (no connection, a lock in 
 write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
 site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
 
+**A machine that already read the site's board does not switch to its own on its own.** If the site answers that it has
+no board, no disk or no machine center, it may be an empty or unmounted disk: it answers the same as a site not yet
+migrated. Each change stays in the machine's queue, `board.js` says so, and it goes out when the site has its board
+again. The site says "no board" only when its board folder is clean: if a trace is left (the counter, the history, the
+migration mark or a temporary file), it says it lost the board, and names the temporary files it could not recover on
+its own.
+
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
 and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
@@ -1704,9 +1713,12 @@ They come from a whole day of coordinating several sessions. Each says what to d
   decide. Why: the owner reads to decide, not to follow the work from the inside.
 - **Sessions do not write to each other.** What one wants to tell another goes to the coordinator with the text ready, and
   she forwards it. Why: otherwise she hands out the same thing twice and loses the thread.
-- **A session does not open a box in its own tab.** What needs a person goes to the coordinator and the session moves on to
-  something else. If it is an owner's signature: tell them, and if they do not answer, go on. Why: a box leaves the session
-  stopped until someone sees it, and that can be hours.
+- **A session does not open a box in its own tab, nor write the owner a question there.** What needs a person goes to the
+  coordinator and the session moves on to something else. If it needs a yes from the owner, it sends her the exact
+  question, with the context, the options and what each one costs, and she brings back the owner's answer word for word;
+  `coordination.js open` puts this in the task of every session it opens. If it is an owner's signature: tell them, and
+  if they do not answer, go on. Why: a box leaves the session stopped until someone sees it, and that can be hours; a
+  question written in the tab does not reach the coordinator's list, and the owner has to go looking for it.
 - **A session stuck waiting for the owner is reported at once.** Which one, what they have to answer and the recommended
   answer. Why: a stopped session nobody knows about wastes everyone's time.
 - **Before saying "your turn", ask the session.** The owner writes in the tabs without going through the coordinator. Why:
@@ -1799,7 +1811,8 @@ product's. Each one, with its why.
   for. Each push launches about 14 CI jobs, and GitHub runs about 20 at a time. If `main` does not move, the waiting
   jobs are counted before blaming a pull request. Why: extra pushes fill everyone's queue, and a pull request that waits
   is not a broken one. The push brake allows up to 3 pull requests with their CI running; an organization with more CI
-  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile).
+  machines raises it with `coordination.max_running_prs` in the team profile (only from the profile). A draft pull
+  request takes a place only while its run is in progress: a queued one does not count.
 - **A turn is never closed with «shall we go on?».** A session that waits gets work. Why: with the owner away, nobody
   answers that question and the session stays stopped.
 - **With the owner away, no box is opened.** The owner is told through the team's notice channel, if the profile asks

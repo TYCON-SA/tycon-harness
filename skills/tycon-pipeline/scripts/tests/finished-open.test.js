@@ -15,6 +15,9 @@ const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const FAKE_GH = path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const F = require('../lib/finished-open.js');
+// la misma ruta escrita de otra forma (en Windows, entre comillas o con otra barra) cuenta como la misma
+const { hasPath } = require('../../../../scripts/tests/lib/path-forms.js');
+const { fakeTool } = require('../../../../scripts/tests/lib/fake-tool.js');
 const L = require('../lib/session-liveness.js');
 const { stateDir, claudeDir } = require('../lib/state-dir.js');
 
@@ -363,7 +366,9 @@ test('T30 Arranque_MuchosCaminosCortosViejos_NoPasaDelTope — los de sesiones q
   assert.ok(ms < F.TOPE_MS, `el aviso tardó ${ms} ms: pasa del tope de ${F.TOPE_MS} ms`);
   const out = m.lines.join('\n');
   const lista = path.join(C.sdir, 'finished-open-viejos.txt');
-  assert.match(out, new RegExp(`${N} caminos cortos de sesiones que ya no están, sin tocar hace más de 7 días \\(no los miro uno por uno\\): xargs -n1 node /x/marker\\.js adhoc clear-orphan --only < ${lista.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  // la lista, después del `<`, escrita de cualquier forma (en Windows la salida la cita)
+  const listLine = out.match(new RegExp(`${N} caminos cortos de sesiones que ya no están, sin tocar hace más de 7 días \\(no los miro uno por uno\\): xargs -n1 node /x/marker\\.js adhoc clear-orphan --only < ([^\\n]*)`));
+  assert.ok(listLine && hasPath(listLine[1], lista), out);
   assert.deepEqual(fs.readFileSync(lista, 'utf8').trim().split('\n'), sids);
   assert.doesNotMatch(out, /no medido/, 'todo se miró o se contó');
   assert.doesNotMatch(fs.readFileSync(lista, 'utf8'), /vvvvvvvv-viva/, 'el de la sesión viva no se cuenta como viejo');
@@ -432,10 +437,10 @@ test('T14 FinishedOpen_CarpetasComoDatos_TextoIgual @story-8.326 @ac-1 @ac-13', 
 // 🔴 Falla con: un tope de tiempo que no se respeta, o el tope de siempre cambiado.
 test('T20 FinishedOpen_UnsavedFoldersAceptaTope @story-8.326 @ac-3', async () => {
   const C = casa();
-  // un programa de mentira primero en PATH, con el nombre del de control de versiones, que duerme antes de contestar
+  // un programa de mentira primero en PATH, con el nombre del de control de versiones, que duerme antes de contestar (en
+  // Windows, además, su `.exe`: el guion solo no lo lanza node, que seguiría hasta el de verdad)
   const bin = path.join(C.home, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, ['g', 'it'].join('')), '#!/bin/sh\nsleep 3\nexit 0\n', { mode: 0o755 });
+  fakeTool(bin, ['g', 'it'].join(''), '#!/bin/sh\nsleep 3\nexit 0\n');
   const repo = path.join(C.home, 'repos', 'lento');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };

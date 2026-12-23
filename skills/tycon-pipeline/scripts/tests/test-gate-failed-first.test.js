@@ -24,6 +24,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// una ruta escrita de otra forma es la misma (en Windows la puerta da su comando con `/`)
+const { hasPath, slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const MARKER_JS = path.join(SCRIPTS, 'marker.js');
@@ -652,7 +654,7 @@ test('T5 FailedFirst_FullRunWithPending_Refuses @story-8.125 @ac-3 — con la li
   assert.equal(r.status, 76, r.out);
   assert.deepEqual(corridas(l), [], 'la negativa lanzó alguna suite');
   for (const ruta of [A, B]) assert.ok(r.out.includes(`--suite ${ruta}`), `no da el comando de ${ruta}:\n${r.out}`);
-  assert.ok(r.out.includes(TEST_GATE), `el comando no nombra la puerta:\n${r.out}`);
+  assert.ok(hasPath(r.out, TEST_GATE), `el comando no nombra la puerta:\n${r.out}`);
   assert.equal(marcador(l).checks.tests, antes, 'la negativa cambió checks.tests');
   assert.ok(!fs.existsSync(artefacto(l)), 'quedó un tests-result.json con la negativa');
 });
@@ -1230,7 +1232,8 @@ test('UltimaRojaRepetida_AcotadaDejaTestsVerde (d) — una ausente en la complet
   const otro = rojoAMano({ ajenas: [{ ruta: B, raiz: 'arnes', repo: '/otro/repo', at: '2026-11-08T17:00:00.000Z' }] });
   sacar(otro, A);
   assert.equal(marcador(otro).checks.tests, 'red:exit=1', 'una roja de otro repo quedó tapada');
-  assert.deepEqual(marcador(otro).testsFailed.map((x) => x.repo), ['/otro/repo']);
+  // la ruta del repo, en su forma única: en Windows el marcador la guarda como `\otro\repo`
+  assert.deepEqual(marcador(otro).testsFailed.map((x) => slashPath(x.repo)), ['/otro/repo']);
   const tarde = rojoAMano({ checksAt: '2026-11-08T18:00:00.000Z' });
   sacar(tarde, A);
   assert.equal(marcador(tarde).checks.tests, 'red:exit=1', 'una corrida de tests posterior a la completa quedó tapada');

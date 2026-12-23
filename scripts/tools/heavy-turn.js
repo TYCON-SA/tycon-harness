@@ -111,6 +111,7 @@ const path = require('path');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
+const { writeAtomic } = require('../setup/harness/state.js');
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid } = require('./work-in-progress.js');
 
@@ -775,9 +776,17 @@ const waitsDir = (home) => path.join(coordDir(home), 'suite-waits');
 const grantFile = (home) => path.join(coordDir(home), 'suite-grant.json');
 const reserveFile = (home) => path.join(coordDir(home), 'suite-reserve.json');
 const safeSid = (sid) => String(sid).replace(/[/\\]/g, '_');
+// El archivo de la espera de `sid` en la fila. Además de `/` y `\`, los caracteres que Windows no deja en un nombre
+// (`:*?"<>|`) van como `_`: con `:`, Windows no escribe el archivo que se pide. La espera anotada antes con el nombre de
+// `safeSid` (`oldWaitFile`) se sigue leyendo y sacando.
+const waitFile = (home, sid) => path.join(waitsDir(home), `${String(sid).replace(/[/\\:*?"<>|]/g, '_')}.json`);
+const oldWaitFile = (home, sid) => path.join(waitsDir(home), `${safeSid(sid)}.json`);
+const waitFileOf = (home, sid) => (fs.existsSync(waitFile(home, sid)) || !fs.existsSync(oldWaitFile(home, sid)) ? waitFile(home, sid) : oldWaitFile(home, sid));
 const sessionAlive = (home, sid) => { const s = sid && sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(String(sid)); return Boolean(s && s.alive); };
 
-// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe.
+// Entero y de una, como el turno: escrito directo, se vería vacío mientras se escribe. No usa writeAtomic: la oficina
+// vigila coordination/ e ignora second-turn-dip.json y los temporales que terminan en `.tmp`; el de writeAtomic no termina
+// así, y cada anotación con poca memoria dispararía una foto (T-1503).
 function writeWhole(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -789,7 +798,7 @@ function writeWhole(file, value) {
  * `keep` (quien sólo lee, como la fila de la coordinadora) no se borra.
  */
 function readWait(home, sid, now = Date.now(), { keep = false } = {}) {
-  const file = path.join(waitsDir(home), `${safeSid(sid)}.json`);
+  const file = waitFileOf(home, sid);
   const w = readTurn(file);
   if (!w) return null;
   if (!Number.isFinite(w.at) || now - w.at >= TURN_MAX_MS) {
@@ -801,12 +810,17 @@ function readWait(home, sid, now = Date.now(), { keep = false } = {}) {
 // Anotar no frena el 77: una espera que no se puede escribir se dice y el portón espera igual.
 function noteWait(home, sid, what, now) {
   if (readWait(home, sid, now)) return;
-  try { writeWhole(path.join(waitsDir(home), `${safeSid(sid)}.json`), { sid, what: oneLine(what) || 'ejecución grande', at: now }); } catch (e) {
+  try { writeWhole(waitFile(home, sid), { sid, what: oneLine(what) || 'ejecución grande', at: now }); } catch (e) {
     process.stderr.write(`heavy-turn: no pude anotar la espera de esta sesión en la fila (${e.code || oneLine(e.message)})\n`);
   }
 }
 function dropWait(home, sid) {
-  try { fs.unlinkSync(path.join(waitsDir(home), `${safeSid(sid)}.json`)); return true; } catch { return false; /* no estaba */ }
+  // con los dos nombres a la vez, se sacan los dos: la fila lee la carpeta entera y mostraría el que queda
+  let saco = false;
+  for (const f of new Set([waitFile(home, sid), oldWaitFile(home, sid)])) {
+    try { fs.unlinkSync(f); saco = true; } catch { /* no estaba */ }
+  }
+  return saco;
 }
 
 // La espera anotada antes de un «arrancá» suyo que venció sin tomarse ya no la pone en la fila (coordination.js
@@ -1699,14 +1713,10 @@ function gateStarted({ home = require('os').homedir(), env = process.env, arnes,
   if (!coordinator({ home, env, arnes })) return { file: null, error: null };
   const file = path.join(gatesDir(home), `${pid}.json`);
   // entera y de una, como el turno: escrita directo, se vería vacía mientras se escribe
-  const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify({ pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'portón acotado', ...(Number.isInteger(suites) ? { suites } : {}), at: now }));
-    fs.renameSync(tmp, file);
+    writeAtomic(file, JSON.stringify({ pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'portón acotado', ...(Number.isInteger(suites) ? { suites } : {}), at: now }));
     return { file, error: null };
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch { /* no quedó */ }
     return { file: null, error: e.code || oneLine(e.message) };
   }
 }

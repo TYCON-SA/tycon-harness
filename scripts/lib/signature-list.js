@@ -27,6 +27,7 @@ const crypto = require('crypto');
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { logPath } = require('./signature-log.js');
+const { openRegularFile } = require(path.join(SKILL_LIB, 'jsonl-lines.js'));
 
 // la escritura dura milisegundos: uno de más de medio minuto es de un proceso que murió
 const CANDADO_VENCE_MS = 30000;
@@ -1150,9 +1151,9 @@ function mensajesDe(ruta) {
   if (!ruta) return null;
   let texto;
   try {
-    const fd = fs.openSync(ruta, 'r');
+    const { fd, st } = openRegularFile(ruta);
     try {
-      const largo = fs.fstatSync(fd).size;
+      const largo = st.size;
       const leer = (desde, n) => { const buf = Buffer.alloc(n); return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, n, desde)); };
       const n = Math.min(LEE_BYTES, largo);
       texto = largo <= LEE_BYTES * 2 ? leer(0, largo) : `${leer(0, n)}\n${leer(largo - n, n)}`;
@@ -1184,4 +1185,6 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona,
+  // sólo para las pruebas: lo que contesta la lectura de la conversación cuando no se lee (registry-folder.test.js)
+  __test: { mensajesDe } };

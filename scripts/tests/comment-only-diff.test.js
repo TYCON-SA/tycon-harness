@@ -130,6 +130,8 @@ test('T10f CommentOnlyDiff_JsxAndFileMode @story-8.43 @ac-10 — el texto de JSX
   assert.strictEqual(j.files[0].result, 'differs', 'el // dentro del texto de JSX no es un comentario');
   fs.chmodSync(path.join(r.dir, 'x.sh'), 0o755);
   r.g('add', 'x.sh');
+  // en Windows git no lee el bit de ejecución del disco (core.fileMode apagado): se lo marca en el índice
+  r.g('update-index', '--cacheinfo', `100755,${r.g('rev-parse', ':x.sh')},x.sh`);
   r.g('commit', '-q', '--no-verify', '-m', 'permisos');
   const modo = JSON.parse(run(r.dir, '--range', `${jsx}...HEAD`, '--json').stdout);
   assert.deepStrictEqual(modo.files.map((f) => [f.file, f.result]), [['x.sh', 'differs']]);

@@ -183,7 +183,8 @@ test('T35 Cierre_LoDeclarado_LocksFileListYRegistro', () => {
   // una línea rota del registro de la consola: el aviso dice que puede estar incompleto
   const estado = path.join(c.home, 'estado');
   fs.mkdirSync(path.join(estado, 'console-writes'), { recursive: true });
-  fs.writeFileSync(path.join(estado, 'console-writes', 's.jsonl'), `{"path":"${path.join(c.repo, 'node_modules')}","kind":"delete"}\n{roto\n`);
+  // la línea buena con JSON.stringify: armada a mano, la `\` de una ruta de Windows sería un escape inválido
+  fs.writeFileSync(path.join(estado, 'console-writes', 's.jsonl'), `${JSON.stringify({ path: path.join(c.repo, 'node_modules'), kind: 'delete' })}\n{roto\n`);
   const cw = uc.consoleWritesOf(estado, 's');
   assert.equal(cw.lineas.length, 1);
   assert.match(cw.problemas.join(' '), /1 línea\(s\) ilegible/);

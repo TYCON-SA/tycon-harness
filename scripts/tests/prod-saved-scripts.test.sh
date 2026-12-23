@@ -26,6 +26,8 @@
 # Correr: bash scripts/tests/prod-saved-scripts.test.sh
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de un archivo
+NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 PUERTA_REPO="$AQUI/scripts/production/tycon-prod-sql"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -62,7 +64,8 @@ if [ -z "$FUERA" ]; then
   echo "⏭ prod-saved: NO MEDIDO — no encontré una carpeta que el freno no tome por temporal (ni la copia del repo ni el HOME)."
   exit 3
 fi
-trap 'chmod -R u+r "$TMP" "$FUERA" 2>/dev/null; rm -rf "$TMP" "$FUERA"' EXIT
+# los dos guiones sin lectura se devuelven antes de borrar: en Windows el chmod no saca lo que negó icacls
+trap 'node "$NO_ACCESS" devolver "$FUERA/juguete/scripts/cerrado.sh" 2>/dev/null; node "$NO_ACCESS" devolver "$TMP/cerrado-temporal.sh" 2>/dev/null; chmod -R u+r "$TMP" "$FUERA" 2>/dev/null; rm -rf "$TMP" "$FUERA"' EXIT
 CASA="$TMP/casa"; REPOS="$TMP/repos"; JUG="$FUERA/juguete"
 mkdir -p "$CASA/.claude/.tycon-pipeline" "$REPOS/backend-acme/.tycon" "$JUG/scripts" "$JUG/sub/dir"
 ( cd "$REPOS/backend-acme" && git init -q . ) >/dev/null 2>&1
@@ -129,7 +132,11 @@ mk sh-call-llave "X := \${call shell,$LEE_CLAVE}\nnada:\n\t@true\n"
 printf 'leer:\n\t@%s\n\ncompilar:\n\techo compilando\n\ndelega: ayuda\n\techo listo\n\nayuda:\n\t-%s\n' "$LEE_CLAVE" "$LEE_CLAVE" > "$JUG/Makefile"
 # lo que no se puede mirar: más grande que el tope (64 KB) y sin permiso de lectura
 { printf '#!/usr/bin/env bash\n%s\n' "$LEE_CLAVE"; head -c 70000 /dev/zero | tr '\0' '#'; printf '\n'; } > "$JUG/scripts/grande.sh"
-cp "$JUG/scripts/leer.sh" "$JUG/scripts/cerrado.sh"; chmod 000 "$JUG/scripts/cerrado.sh"
+# el guion tiene que seguir siendo un archivo (el freno no mira lo que no es un archivo): se niega con los permisos, y
+# donde no frenan los casos del guion sin lectura se saltean
+LECTURA_FRENA=0; node "$NO_ACCESS" frenan && LECTURA_FRENA=1
+cp "$JUG/scripts/leer.sh" "$JUG/scripts/cerrado.sh"
+[ "$LECTURA_FRENA" = 1 ] && node "$NO_ACCESS" sin-lectura-por-permiso "$JUG/scripts/cerrado.sh"
 
 REGISTRO="$CASA/.claude/.tycon-pipeline/production.log"
 corre(){ # $1 = comando, corrido desde el repo de juguete; imprime el exit code
@@ -206,13 +213,17 @@ pasa "T-puerta-11 Freno_AutomatizarLaPantalla @story-8.254 @ac-7 · display noti
 # ── T-puerta-26 · lo que no se puede mirar pasa y queda anotado ─────────────────────────────────
 : > "$REGISTRO"
 pasa "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · guion de más de 64 KB" "bash scripts/grande.sh"
-pasa "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · guion sin permiso de lectura" "bash scripts/cerrado.sh"
+if [ "$LECTURA_FRENA" = 1 ]; then
+  pasa "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · guion sin permiso de lectura" "bash scripts/cerrado.sh"
+else
+  echo "⏭ prod-saved: T-puerta-26 guion sin permiso de lectura se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 pasa "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · npm run sin ese script" "npm run no-existe"
 # una opción larga de make que el freno no sabe leer puede cambiar qué archivo corre: se dice que no se miró
 OPCION_RARA="--make""file=otro.mk"
 pasa "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · make con una opción que no sabe leer" "make $OPCION_RARA compilar"
 n="$(grep -c '"tipo":"no-mirado"' "$REGISTRO" 2>/dev/null)"
-if [ "${n:-0}" = 4 ] && grep -q 'grande.sh' "$REGISTRO" && grep -q 'cerrado.sh' "$REGISTRO" && grep -q 'no-existe' "$REGISTRO" && grep -q 'opción que no sé leer' "$REGISTRO" && ! grep -q '"bloqueo"' "$REGISTRO"; then
+if [ "${n:-0}" = $((3 + LECTURA_FRENA)) ] && grep -q 'grande.sh' "$REGISTRO" && { [ "$LECTURA_FRENA" = 0 ] || grep -q 'cerrado.sh' "$REGISTRO"; } && grep -q 'no-existe' "$REGISTRO" && grep -q 'opción que no sé leer' "$REGISTRO" && ! grep -q '"bloqueo"' "$REGISTRO"; then
   ok "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · los cuatro quedan como «no-mirado», ninguno como bloqueo"
 else no "T-puerta-26 Freno_GuionIlegibleOGrande_NoSeMiraYSeAnota @story-8.254 @ac-21 · el registro: $(tr '\n' ' ' < "$REGISTRO" | head -c 400)"; fi
 
@@ -270,10 +281,15 @@ n="$(grep -c '"tipo":"no-mirado"' "$REGISTRO" 2>/dev/null)"
 if [ "${n:-0}" = 2 ]; then ok "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · las dos quedan como «no-mirado»"
 else no "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · el registro: $(tr '\n' ' ' < "$REGISTRO" | head -c 300)"; fi
 : > "$REGISTRO"
-cp "$JUG/scripts/leer.sh" "$TMP/cerrado-temporal.sh"; chmod 000 "$TMP/cerrado-temporal.sh"
-pasa "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · un guion temporal sin permiso de lectura pasa" "bash $TMP/cerrado-temporal.sh"
-if grep -q 'cerrado-temporal' "$REGISTRO" && grep -q 'sin permiso de lectura' "$REGISTRO"; then ok "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · y queda como «no-mirado»"
-else no "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · sin anotar: $(head -c 200 "$REGISTRO")"; fi
+# en Windows la lista de permisos da EPERM, que el freno anota como «ilegible (EPERM)»
+if [ "$LECTURA_FRENA" = 1 ]; then
+  cp "$JUG/scripts/leer.sh" "$TMP/cerrado-temporal.sh"; node "$NO_ACCESS" sin-lectura-por-permiso "$TMP/cerrado-temporal.sh"
+  pasa "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · un guion temporal sin permiso de lectura pasa" "bash $TMP/cerrado-temporal.sh"
+  if grep -q 'cerrado-temporal' "$REGISTRO" && grep -Eq 'sin permiso de lectura|ilegible \(EPERM\)' "$REGISTRO"; then ok "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · y queda como «no-mirado»"
+  else no "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · sin anotar: $(head -c 200 "$REGISTRO")"; fi
+else
+  echo "⏭ prod-saved: T-puerta-38 guion temporal sin permiso de lectura se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 : > "$REGISTRO"
 muchos=""; for i in $(seq 1 40); do cp "$JUG/scripts/no-declarado.sh" "$JUG/scripts/m$i.sh"; muchos="$muchos bash scripts/m$i.sh;"; done
 pasa "T-puerta-38 Freno_NombrarNoEsCorrer @story-8.254 @ac-21 @ac-33 · un comando con más guiones de los que se leen pasa" "$muchos"

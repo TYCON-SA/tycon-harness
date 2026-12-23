@@ -590,4 +590,7 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { medir, texto, pedidoDelMensaje, ramaDeLaCarpeta, ramaCoincide, parseArgs, claseDeFirma };
+module.exports = { medir, texto, pedidoDelMensaje, ramaDeLaCarpeta, ramaCoincide, parseArgs, claseDeFirma,
+  // lo que comparte el parte del día (daily-control-changes.js). La que corre git no se exporta: el freno de la consola
+  // tiene que poder leer acá todo lo que se le pide a git
+  refDe, nombreDelRepo, leerArchivos, leerAprobaciones, iso, dia };

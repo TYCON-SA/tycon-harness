@@ -18,6 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows una ruta llega con \ (o con \\ dentro de un JSON): se sacan las carpetas en todas sus formas
+const { WIN, slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const FOTO = path.join(__dirname, 'fixtures', 'split-contract', 'marker-before.json');
@@ -266,6 +268,10 @@ const CASOS_PIPELINE = [
 ].map((c) => ({ ...c, id: `pipeline-${c.id}`, guion: 'pipeline.js' }));
 
 const reemplazar =(s, m) => String(s).replace(/\{REPO\}/g, m.repo).replace(/\{STORY\}/g, m.story).replace(/\{HOME\}/g, m.home);
+/** Un argumento del caso con sus rutas. En uno que es un JSON van escapadas: una ruta de Windows trae `\\`. */
+const argumento = (a, m) => (/^\{"/.test(a)
+  ? reemplazar(a, Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, JSON.stringify(v).slice(1, -1)])))
+  : reemplazar(a, m));
 
 function git(dir, env, ...a) {
   return spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { encoding: 'utf8', env });
@@ -305,13 +311,34 @@ function archivos(m) {
         if (!h.isFile()) continue;
         let t;
         try { t = fs.readFileSync(p, 'utf8'); } catch { t = '<ilegible>'; }
-        out[`${etiqueta}/${path.relative(base, p)}`] = t;
+        out[`${etiqueta}/${path.relative(base, p).split(path.sep).join('/')}`] = t;
       }
     }
   };
   recorrer(m.home, 'HOME');
   recorrer(m.repo, 'REPO');
   return out;
+}
+
+/**
+ * Las formas en que una carpeta aparece en un texto. En Windows: tal cual, con `/`, como la escribe el bash de Git
+ * (`/c/…`) y escapada dentro de un JSON (`\\`). Fuera de Windows, sólo tal cual.
+ */
+function rootForms(r) {
+  if (!WIN) return [r];
+  const slash = slashPath(r);
+  return [...new Set([r, slash, slash.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`), JSON.stringify(r).slice(1, -1)])];
+}
+
+/**
+ * En Windows, lo que sigue a una marca (<ARNES>\scripts\…) con `/`. Dentro de un JSON el separador es `\\`: así una
+ * comilla o un salto escapados justo después de la ruta (`\"`, `\n`) no se toman por un separador.
+ */
+function slashTails(t) {
+  if (!WIN) return t;
+  const sep = t.includes('\\\\') ? '\\\\\\\\' : '\\\\';
+  const re = new RegExp(`(<(?:RAIZ|ARNES|GUIONES|CASA)>)((?:(?:${sep}|/)[^\\s"'\`<>|*?;,\\\\/]+)+)`, 'g');
+  return t.replace(re, (_, marca, cola) => marca + cola.replace(/\\\\|\\/g, '/'));
 }
 
 /**
@@ -325,7 +352,9 @@ function normalizar(texto, m) {
   const rutas = [[m.raiz, '<RAIZ>'], [fs.realpathSync(os.tmpdir()), '<RAIZ>'], [os.tmpdir(), '<RAIZ>'], [SCRIPTS, '<GUIONES>'],
     // la raíz del arnés (sus scripts/lib, sus guías): la carpeta de la máquina no es comportamiento, ni se publica
     [path.resolve(SCRIPTS, '..', '..', '..'), '<ARNES>'], [os.homedir(), '<CASA>'], [PAQUETES_VACIOS, '<ARNES>/packs']];
-  for (const [r, marca] of rutas.sort((a, b) => b[0].length - a[0].length)) t = t.split(r).join(marca);
+  const withForms = rutas.flatMap(([r, marca]) => rootForms(r).map((f) => [f, marca]));
+  for (const [r, marca] of withForms.sort((a, b) => b[0].length - a[0].length)) t = t.split(r).join(marca);
+  t = slashTails(t);
   // el usuario de la máquina (quién anotó algo): tampoco es comportamiento
   const usuario = (() => { try { return os.userInfo().username; } catch { return ''; } })();
   if (usuario.length >= 3) t = t.replace(new RegExp(`\\b${usuario.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), '<USUARIO>');
@@ -375,7 +404,7 @@ function correr(caso, scripts = SCRIPTS) {
     if (process.platform !== 'win32') env.PATH = [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter);
     env.TYCON_REPOS_ROOT = m.raiz;
   }
-  const r = spawnSync(process.execPath, [guion, ...caso.argv.map((a) => reemplazar(a, m))],
+  const r = spawnSync(process.execPath, [guion, ...caso.argv.map((a) => argumento(a, m))],
     { cwd: m.repo, env, encoding: 'utf8', timeout: 30000, input: '' });
   const despues = archivos(m);
   const cambiados = {};
@@ -385,7 +414,9 @@ function correr(caso, scripts = SCRIPTS) {
   // el sello de la barrida de las ejecuciones perdidas viejas, que corre desde la poda una vez por día
   // (lib/marker-shared.js `cerrarPerdidasViejas`): no es de ningún subcomando. Lo cubre lost-run-auto-close.test.js
   const delBarrido = (k) => /[\\/]lost-run-auto-close\.stamp$/.test(k);
-  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k) && !delBarrido(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
+  // lo que PowerShell guarda para sí en la carpeta de la persona cuando algo lo llama en Windows
+  const dePowerShell = (k) => k.startsWith('HOME/AppData/Local/Microsoft/Windows/PowerShell/');
+  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k) && !delBarrido(k) && !dePowerShell(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
   for (const k of Object.keys(antes)) if (!(k in despues)) cambiados[normalizar(k, m)] = '<BORRADO>';
   const out = { status: r.status, signal: r.signal || null, stdout: normalizar(r.stdout || '', m), stderr: normalizar(r.stderr || '', m), archivos: cambiados };
   fs.rmSync(m.raiz, { recursive: true, force: true });
@@ -429,10 +460,29 @@ function diferencia(antes, despues) {
   return null;
 }
 
+// Los dos carteles que en Windows dicen otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dicen ahí
+const MARKER_ESTABLE = 'node "<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js"';
+const EN_WINDOWS = {
+  // la consola de Windows no cita un JSON igual que las otras: el comando va con banderas (marker-adhoc.js)
+  'adhoc-set-sin-terminal': [`'{"reason":"arreglo del texto del botón","datos":"sin-cambio","allowedFiles":["src/a.js"]}' --terminal`,
+    '--reason "arreglo del texto del botón" --data sin-cambio --file src/a.js --terminal'],
+  // la forma de la terminal va como un renglón más (owner-window.js `formasDeFirmar`)
+  'story-skill-bypass': ['     · o desde la pestaña de la coordinadora,',
+    `     · o en tu terminal: ${MARKER_ESTABLE} sign-file story-skill-bypass <archivo> --terminal --for-session ${SID}\n     · o desde la pestaña de la coordinadora,`],
+};
+
+/** La foto de un caso como sale en esta plataforma. Si el texto que cambia ya no está en la foto, tira: no lo saltea. */
+function fotoDe(id, foto, platform = process.platform) {
+  const cambio = platform === 'win32' ? EN_WINDOWS[id] : null;
+  if (!cambio) return foto;
+  if (foto.stderr.split(cambio[0]).length !== 2) throw new Error(`la foto de ${id} ya no trae el texto que cambia en Windows: ${cambio[0]}`);
+  return { ...foto, stderr: foto.stderr.replace(cambio[0], () => cambio[1]) };
+}
+
 const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
 const LIB = path.join(SCRIPTS, 'lib');
 // el texto del freno de escrituras: el despachador y sus partes (lib/bash-gate-*.js)
-const textoDelFreno = () => require(path.join(RAIZ_ARNES, 'scripts', 'ci', 'control-size.js')).textoDelFreno(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+const textoDelFreno = () => require(path.join(RAIZ_ARNES, 'scripts', 'tests', 'lib', 'bash-gate-text.js')).bashGateText(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 /** Los módulos de la partición que hay hoy: `lib/marker-*.js` (sin marker-command.js, que ya existía y es otra cosa). */
 const modulosDeLaParticion = (lib = LIB) => {
   try { return fs.readdirSync(lib).filter((f) => /^marker-.+\.js$/.test(f) && f !== 'marker-command.js').sort(); } catch { return []; }
@@ -554,7 +604,7 @@ if (GRABAR) {
     assert.deepStrictEqual(faltan, [], `casos sin foto de antes: ${faltan.join(', ')}`);
     const distintos = [];
     for (const caso of CASOS) {
-      const d = diferencia(foto.casos[caso.id], correr(caso));
+      const d = diferencia(fotoDe(caso.id, foto.casos[caso.id]), correr(caso));
       if (d) distintos.push(`${caso.argv[0] || '(sin comando)'} · caso ${caso.id} · ${d}`);
     }
     assert.deepStrictEqual(distintos, [], `salidas que cambiaron al partir:\n${distintos.join('\n')}`);
@@ -570,6 +620,23 @@ if (GRABAR) {
     assert.deepStrictEqual(sin, [], `subcomandos sin caso: ${sin.join(', ')}`);
   });
 }
+
+test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y los dos carteles de Windows son los del programa', () => {
+  const m = { repo: 'C:\\Users\\x\\repo', story: 'C:\\Users\\x\\repo\\specs\\story.md', home: 'C:\\Users\\x', env: {} };
+  assert.deepStrictEqual(JSON.parse(argumento(CASOS.find((c) => c.id === 'set-ok').argv[1], m)), { storyId: '9.1', storyPath: m.story, repoPath: m.repo });
+  assert.strictEqual(argumento('{REPO}', m), m.repo, 'un argumento suelto va tal cual');
+  const { casos } = JSON.parse(fs.readFileSync(FOTO, 'utf8'));
+  for (const id of Object.keys(EN_WINDOWS)) {
+    assert.strictEqual(fotoDe(id, casos[id], 'darwin'), casos[id], 'fuera de Windows, la foto tal cual');
+    assert.ok(diferencia(casos[id], fotoDe(id, casos[id], 'win32')), `${id}: en Windows cambia`);
+  }
+  // el renglón de más es el que arma el programa para Windows, no uno escrito acá
+  const { formasDeFirmar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
+  const conCasa = (plataforma) => formasDeFirmar('story-skill-bypass', undefined, SID, { plataforma }).renglones.map((r) => r.replace(/node "[^"]+"/, () => MARKER_ESTABLE));
+  const deMas = conCasa('win32').filter((r) => !conCasa('darwin').includes(r));
+  assert.strictEqual(deMas.length, 1);
+  assert.ok(fotoDe('story-skill-bypass', casos['story-skill-bypass'], 'win32').stderr.includes(`     · ${deMas[0]}\n`), deMas[0]);
+});
 
 test('T11 Split_ChangedOutput_Named @story-8.163 @ac-11', () => {
   const base = { status: 0, signal: null, stdout: 'uno\ndos\n', stderr: '', archivos: { 'HOME/a.json': '{"x":1}' } };
@@ -897,7 +964,12 @@ test('T13 Install_CopiesNewModules @story-8.163 @ac-13', () => {
     const m = armar(caso);
     spawnSync(process.execPath, [path.join(scripts, 'marker.js'), 'set', JSON.stringify({ storyId: '9.1', storyPath: m.story, repoPath: m.repo })], { cwd: m.repo, env: m.env, encoding: 'utf8', timeout: 30000 });
     const r = spawnSync(process.execPath, [path.join(scripts, guion), ...args], { cwd: m.repo, env: m.env, encoding: 'utf8', timeout: 60000 });
-    const sacar = (t) => normalizar(String(t || ''), m).split(scripts).join('<GUIONES>').split(path.resolve(scripts, '..', '..', '..')).join('<ARNES>');
+    const harnessRoot = path.resolve(scripts, '..', '..', '..');
+    const sacar = (t) => {
+      let s = normalizar(String(t || ''), m);
+      for (const [r, marca] of [[scripts, '<GUIONES>'], [harnessRoot, '<ARNES>']]) for (const f of rootForms(r)) s = s.split(f).join(marca);
+      return slashTails(s);
+    };
     const out = { status: r.status, stdout: sacar(r.stdout), stderr: sacar(r.stderr) };
     fs.rmSync(m.raiz, { recursive: true, force: true });
     return out;

@@ -54,6 +54,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('../../setup/harness/state.js');
 // `az` es un .cmd en Windows: se lanza por el ayudante común, que lo resuelve (portable-tools.js)
 const { spawnTool } = require('../../../skills/tycon-pipeline/scripts/lib/portable-tools.js');
 
@@ -363,10 +364,7 @@ async function main(argv) {
   }
   if (a.json) {
     try {
-      fs.mkdirSync(path.dirname(path.resolve(a.json)), { recursive: true });
-      const tmp = `${a.json}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, fecha: a.hoy, generado: new Date().toISOString(), ...sitio }, null, 1)}\n`);
-      fs.renameSync(tmp, a.json);
+      writeAtomic(a.json, `${JSON.stringify({ v: 1, fecha: a.hoy, generado: new Date().toISOString(), ...sitio }, null, 1)}\n`);
     } catch (e) {
       console.error(`🔴 prs-abiertos: no se pudo escribir ${a.json}: ${e.message}`);
       codigo = 1;

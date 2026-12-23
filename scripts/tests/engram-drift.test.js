@@ -434,7 +434,8 @@ test('T28 R3_HarnessAuditAutoheal_HooksRequireLib — el aviso diario corre con 
 
   const salida = execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'), '--force'], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
+    // USERPROFILE también: en Windows node saca la carpeta personal de ahí
+    env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
   });
   assert.match(salida, /SIN nombre de proyecto fijado: repo-de-laboratorio/,
     `el hook no llegó a los chequeos de harness-audit (¿lo busca fuera de scripts/lib/?): ${salida}`);
@@ -475,7 +476,8 @@ test('sin raíz de repos: el aviso dice que no sabe dónde están los repos, y n
 
   const salida = execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'), '--force'], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
+    // USERPROFILE también: en Windows node saca la carpeta personal de ahí
+    env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' },
   });
   assert.match(salida, /no sé dónde están tus repos/, `el aviso tiene que decir que falta la raíz: ${salida}`);
   assert.match(salida, /sin raíz/, 'con el motivo que da repos-root.js');
@@ -592,6 +594,17 @@ test('T-707 Aviso_NoHabla_ConFallo_ConIntentoViejo_SinEstado_NiEnLaboratorio', (
   }
 });
 
+test('T-2068 Aviso_EnVSCode_Y_EnLaAppDeEscritorio_HablaUnaVez @T-2068', () => {
+  // 🔴 mutación: sacar 'claude-desktop' (o 'claude-vscode') de NOTICE_ENTRYPOINTS: quien usa la app no se entera
+  for (const entrada of ['claude-vscode', 'claude-desktop']) {
+    const L = labAviso(AUTO_OK);
+    try {
+      assert.equal(lineasDeEngram(L.correr({ CLAUDE_CODE_ENTRYPOINT: entrada })).length, 1, `${entrada}: lo dice`);
+      assert.equal(lineasDeEngram(L.correr({ CLAUDE_CODE_ENTRYPOINT: entrada })).length, 0, `${entrada}: una sola vez`);
+    } finally { L.fin(); }
+  }
+});
+
 test('T-707 Aviso_ConLaRevisionDiariaApagada_IgualDiceLoQueFalta', () => {
   const L = labAviso(AUTO_OK);
   try {
@@ -639,4 +652,227 @@ test('T-707 Aviso_AtadoAlTextoRealDeEngramUpgrade', () => {
     assert.match(ls[0], /instalá jq/);
     assert.match(ls[0], /engram setup claude-code/);
   } finally { L.fin(); }
+});
+
+// ── T-2068: el arranque no espera la revisión diaria ─────────────────────────────────────────────────────────────────
+// Tardaba de 13 a 58 s y la sesión la esperaba. Ahora el arranque dice lo que vio la revisión anterior, con su fecha, y
+// cuando toca la lanza de fondo (scripts/lib/deferred-notice.js, la pieza del aviso de lo terminado sin cerrar).
+// reloj: el gancho mide la edad de la foto contra su propio reloj, así que las fotos de prueba se fechan con el de ahora
+function labFondo({ conRaiz }) {
+  const raiz = tmp();
+  const tcg = path.join(raiz, 'tcg');
+  fs.mkdirSync(path.join(tcg, 'scripts', 'hooks'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, 'hooks', 'engram-drift-notice.js'), path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'));
+  fs.cpSync(path.join(SCRIPTS, 'lib'), path.join(tcg, 'scripts', 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(tcg, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, 'setup', 'harness', 'tycon-home.js'), path.join(tcg, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const home = path.join(raiz, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  if (conRaiz) {
+    // un repo con memoria y sin nombre fijado: un problema de una revisión completa (sin base de engram, no hay más)
+    fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), JSON.stringify({ paths: { repos: '~/SourceCode' } }));
+    fs.mkdirSync(path.join(home, 'SourceCode', 'repo-de-laboratorio', '.engram', 'chunks'), { recursive: true });
+  }
+  const st = require(path.join(SCRIPTS, 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+  fs.mkdirSync(st, { recursive: true });
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8' };
+  const correr = (args = []) => execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'), ...args], { encoding: 'utf8', env });
+  const foto = path.join(st, 'engram-drift-notice.json');
+  const intento = path.join(st, 'engram-drift-notice.attempt');
+  const candado = path.join(st, 'engram-drift-notice.lock');
+  const leer = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  // espera a que la vuelta de fondo deje una foto posterior a `desde` y suelte el candado: así nada queda corriendo
+  const esperarFoto = (desde) => require('./lib/time-budget.js').esperarHastaSync(() => {
+    const f = leer(foto);
+    return f && f.ts >= desde && !fs.existsSync(candado) ? f : null;
+  }, { que: 'la foto de la revisión de fondo', tope: 60000, intervalo: 200 });
+  return { raiz, st, correr, foto, intento, leer, esperarFoto, sello: path.join(st, 'engram-drift-last-run'), fin: () => fs.rmSync(raiz, { recursive: true, force: true }) };
+}
+
+test('T-2068 Arranque_NoEsperaLaRevision_LaFotoSaleUnaVezConSuFecha @T-2068', () => {
+  // 🔴 mutación: correr la revisión en línea en el arranque (lo dice en el primero), o sacar el `!foto.dicha` (lo repite)
+  const L = labFondo({ conRaiz: true });
+  try {
+    const desde = Date.now();
+    const primero = L.correr();
+    assert.doesNotMatch(primero, /SIN nombre de proyecto fijado/, `el primer arranque no espera la revisión: ${primero}`);
+    assert.ok(L.leer(L.intento), 'lanzó la revisión de fondo');
+    const f = L.esperarFoto(desde);
+    assert.ok(f, 'la vuelta de fondo dejó la foto');
+    assert.match(f.salida, /SIN nombre de proyecto fijado: repo-de-laboratorio/);
+    assert.strictEqual(f.sinVerificar, false);
+    assert.ok(fs.existsSync(L.sello), 'verificó todo: sella el día, como antes');
+    const segundo = L.correr();
+    assert.match(segundo, /lo de abajo es lo que vio la revisión del \d\d\/\d\d \d\d:\d\d/, segundo);
+    assert.match(segundo, /SIN nombre de proyecto fijado: repo-de-laboratorio/);
+    const antes = L.leer(L.intento).ts;
+    assert.doesNotMatch(L.correr(), /SIN nombre/, 'los problemas de una revisión completa salen una vez');
+    assert.strictEqual(L.leer(L.intento).ts, antes, 'con el día sellado no lanza otra');
+  } finally { L.fin(); }
+});
+
+test('T-2068 Arranque_SinVerificar_SeDiceSiempre_YReintentaComoMuchoPorHora @T-2068', () => {
+  // 🔴 mutación: marcar dicha también la foto sin verificar y sacar el `foto.sinVerificar ||` del aviso (las dos juntas:
+  //    lo no verificado se diría una vez), o sacar el tope de una hora
+  const L = labFondo({ conRaiz: false });
+  try {
+    const salida = '🧠 memoria de engram — revisión diaria:\n  1. Hay chequeos que NO pudieron correr — no sé dónde están tus repos\n';
+    fs.writeFileSync(L.foto, JSON.stringify({ version: 1, ts: Date.now() - 10 * 60000, salida, sinVerificar: true, dicha: false }));
+    for (let i = 0; i < 2; i++) assert.match(L.correr(), /no sé dónde están tus repos/, 'lo no verificado se dice en cada arranque');
+    assert.strictEqual(L.leer(L.intento), null, 'sin verificar hace 10 minutos: todavía no reintenta');
+    // pasó más de una hora: reintenta de fondo, y la revisión nueva sigue sin poder verificar (sin raíz): no sella
+    fs.writeFileSync(L.foto, JSON.stringify({ version: 1, ts: Date.now() - 2 * 3600000, salida, sinVerificar: true, dicha: false }));
+    const desde = Date.now();
+    L.correr();
+    assert.ok(L.leer(L.intento), 'reintentó');
+    const f = L.esperarFoto(desde);
+    assert.ok(f && f.sinVerificar, 'la revisión nueva tampoco verificó');
+    assert.match(f.salida, /no sé dónde están tus repos/);
+    assert.ok(!fs.existsSync(L.sello), 'sin verificar no sella');
+    const antes = L.leer(L.intento).ts;
+    L.correr();
+    assert.strictEqual(L.leer(L.intento).ts, antes, 'la foto es de recién: no reintenta hasta dentro de una hora');
+  } finally { L.fin(); }
+});
+
+test('T-2068 Fondo_FallaInesperada_SeDice_Y_UnaVueltaQueNoTerminoSeAvisa @T-2068', () => {
+  // 🔴 mutación: callar el error que no es de configuración en revisar() (la foto quedaría vacía y el «no sé» se borraría),
+  //    o sacar el aviso de la vuelta que no entregó
+  const L = labFondo({ conRaiz: true });
+  try {
+    // la revisión revienta: un harness-audit roto en el arnés de laboratorio
+    fs.writeFileSync(path.join(L.raiz, 'tcg', 'scripts', 'lib', 'harness-audit.js'), "throw new Error('roto a propósito');\n");
+    L.correr(['--background']);
+    const f = L.leer(L.foto);
+    assert.ok(f && f.sinVerificar, 'una revisión que falló no cuenta como verificada');
+    assert.match(f.salida, /la revisión diaria falló \(roto a propósito\)/);
+    assert.ok(!fs.existsSync(L.sello), 'no sella');
+    assert.match(L.correr(), /la revisión diaria falló/, 'y el arranque lo dice');
+    // una vuelta lanzada hace 20 minutos, después de la foto de hace media hora, que no dejó la suya: el arranque lo dice
+    fs.writeFileSync(L.foto, JSON.stringify({ ...L.leer(L.foto), ts: Date.now() - 30 * 60000 }));
+    fs.writeFileSync(L.intento, JSON.stringify({ ts: Date.now() - 20 * 60000 }));
+    assert.match(L.correr(), /se lanzó de fondo el \d\d\/\d\d \d\d:\d\d no terminó/);
+  } finally { L.fin(); }
+});
+
+test('T-2068 Force_EnLinea_RenuevaLaFoto_Y_SinLaPiezaCorreEnLinea @T-2068', () => {
+  // 🔴 mutación: que --force no guarde la foto (el «no sé» viejo se repetiría hasta 24 h), o que el gancho suelto lance
+  //    una vuelta de fondo sin la pieza
+  const L = labFondo({ conRaiz: true });
+  try {
+    fs.writeFileSync(L.foto, JSON.stringify({ version: 1, ts: Date.now() - 10 * 60000, salida: '🧠 no sé dónde están tus repos\n', sinVerificar: true, dicha: false }));
+    assert.match(L.correr(['--force']), /SIN nombre de proyecto fijado/, '--force corre en línea');
+    const f = L.leer(L.foto);
+    assert.ok(f && !f.sinVerificar && f.dicha, 'la foto queda al día y ya dicha');
+    assert.doesNotMatch(L.correr(), /no sé dónde están tus repos/, 'el «no sé» viejo no se repite');
+    // sin scripts/lib/deferred-notice.js al lado: en línea, como antes
+    fs.rmSync(path.join(L.raiz, 'tcg', 'scripts', 'lib', 'deferred-notice.js'));
+    fs.rmSync(L.sello);
+    assert.match(L.correr(), /SIN nombre de proyecto fijado/);
+  } finally { L.fin(); }
+});
+
+test('T-2068 SinExportar_LeeSoloLosChunksNuevos_YRehaceLaCarpetaQueCambio @T-2068', { skip: SKIP }, () => {
+  // 🔴 mutación: que engramUnexportedByRepo descomprima todos los chunks en cada vuelta (el chunk ilegible del paso 2
+  //    contaría s1 como varada), que no mire la fecha (el paso 3 daría 1), que anote un chunk ilegible (el paso 1 daría
+  //    0 por siempre), o que una carpeta con un chunk que faltó siga usando lo guardado (el paso 5 daría 0)
+  const zlib = require('zlib');
+  const base = tmp();
+  const home = path.join(base, 'home');
+  const root = path.join(base, 'repos');
+  const chunks = path.join(root, 'r', '.engram', 'chunks');
+  fs.mkdirSync(chunks, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(root, 'r', '.engram', 'config.json'), JSON.stringify({ project_name: 'p' }));
+  const chunk = (nombre, ids) => fs.writeFileSync(path.join(chunks, `${nombre}.jsonl.gz`),
+    zlib.gzipSync(Buffer.from(JSON.stringify({ observations: ids.map((s) => ({ sync_id: s })) }) + '\n')));
+  const db = path.join(base, 'engram.db');
+  execFileSync('sqlite3', [db], { input: [
+    'CREATE TABLE observations (id INTEGER PRIMARY KEY, project TEXT, deleted_at TEXT, sync_id TEXT);',
+    "INSERT INTO observations VALUES (1, 'p', NULL, 's1');",
+    "INSERT INTO observations VALUES (2, 'p', NULL, 's2');",
+  ].join('\n') });
+  const varadas = () => {
+    const out = execFileSync(process.execPath, ['-e',
+      `const r = require(${JSON.stringify(AUDIT)}).engramUnexportedByRepo(${JSON.stringify(root)}, ${JSON.stringify(db)});`
+      + 'process.stdout.write(JSON.stringify(r));'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+    const r = JSON.parse(out);
+    return r.reduce((s, x) => s + x.varadas, 0);
+  };
+  const a = path.join(chunks, 'aaaa.jsonl.gz');
+  try {
+    // las fechas, fijas y en segundos enteros: una fecha con fracción de milisegundo no vuelve igual por utimes
+    const t0 = 1700000000;
+    chunk('aaaa', ['s1', 's3']);
+    fs.utimesSync(a, t0, t0);
+    // 1. un chunk que no se pudo leer no se anota: cuando se puede, cuenta, aunque no haya cambiado. En Windows no se
+    //    mide: chmod no le quita la lectura a un archivo, y no hay otra forma portátil de dejarlo ilegible sin tocarlo
+    if (process.platform !== 'win32') {
+      fs.chmodSync(a, 0o000);
+      try { assert.equal(varadas(), 2, 'ilegible: s1 y s2 sin exportar'); } finally { fs.chmodSync(a, 0o644); }
+    }
+    assert.equal(varadas(), 1, 'falta s2');
+    // 2. el mismo chunk, ilegible, del mismo tamaño y con la misma fecha: no se vuelve a leer
+    fs.writeFileSync(a, Buffer.alloc(fs.statSync(a).size, 120));
+    fs.utimesSync(a, t0, t0);
+    assert.equal(varadas(), 1, 'lo ya leído no se relee');
+    // 3. reescrito con el mismo nombre y el mismo tamaño pero otra fecha: se relee la carpeta
+    const tam = fs.statSync(a).size;
+    chunk('aaaa', ['s1', 's2']);
+    assert.equal(fs.statSync(a).size, tam, 'la prueba necesita el mismo tamaño');
+    fs.utimesSync(a, t0, t0 + 5);
+    assert.equal(varadas(), 0, 'el chunk reescrito se vuelve a leer');
+    // 4. un chunk nuevo se lee
+    chunk('aaaa', ['s1']);
+    fs.utimesSync(a, t0, t0 + 10);
+    chunk('bbbb', ['s2']);
+    assert.equal(varadas(), 0, 'el chunk nuevo cuenta');
+    // 5. falta uno de los ya leídos: la carpeta se lee entera (el ilegible ya no está, s1 queda sin exportar)
+    fs.rmSync(path.join(chunks, 'aaaa.jsonl.gz'));
+    assert.equal(varadas(), 1, 'la carpeta que cambió se rehace');
+    // 6. lo guardado roto: se lee todo, como antes
+    const guardado = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'engram-chunks-read.json');
+    assert.ok(fs.existsSync(guardado), 'lo leído queda guardado en la carpeta del estado');
+    fs.writeFileSync(guardado, '{ roto');
+    assert.equal(varadas(), 1);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('T-2068 SinExportar_LoGuardado_ConservaLaOtraRaiz_YSoltaLaCarpetaQueYaNoEsta @T-2068', { skip: SKIP }, () => {
+  // 🔴 mutación: guardar sólo las carpetas de esta vuelta (con dos raíces, cada una borraría lo de la otra y se leería
+  //    todo siempre), o conservar una carpeta que ya no existe (lo guardado crecería para siempre)
+  const zlib = require('zlib');
+  const base = tmp();
+  const home = path.join(base, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const db = path.join(base, 'engram.db');
+  execFileSync('sqlite3', [db], { input: [
+    'CREATE TABLE observations (id INTEGER PRIMARY KEY, project TEXT, deleted_at TEXT, sync_id TEXT);',
+    "INSERT INTO observations VALUES (1, 'p', NULL, 's1');",
+  ].join('\n') });
+  const raiz = (nombre) => {
+    const root = path.join(base, nombre);
+    const chunks = path.join(root, 'r', '.engram', 'chunks');
+    fs.mkdirSync(chunks, { recursive: true });
+    fs.writeFileSync(path.join(root, 'r', '.engram', 'config.json'), JSON.stringify({ project_name: 'p' }));
+    fs.writeFileSync(path.join(chunks, 'aaaa.jsonl.gz'), zlib.gzipSync(Buffer.from(JSON.stringify({ observations: [{ sync_id: 's1' }] }) + '\n')));
+    return { root, chunks };
+  };
+  const mirar = (root) => execFileSync(process.execPath, ['-e',
+    `require(${JSON.stringify(AUDIT)}).engramUnexportedByRepo(${JSON.stringify(root)}, ${JSON.stringify(db)});`],
+  { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const guardadas = () => {
+    const f = path.join(require('../setup/harness/tycon-home.js').stateDir(home), 'engram-chunks-read.json');
+    return Object.keys(JSON.parse(fs.readFileSync(f, 'utf8')).carpetas).map((d) => path.resolve(d));
+  };
+  try {
+    const A = raiz('raizA');
+    const B = raiz('raizB');
+    mirar(A.root);
+    mirar(B.root);
+    assert.deepEqual(guardadas().sort(), [path.resolve(A.chunks), path.resolve(B.chunks)].sort(), 'cada raíz conserva la otra');
+    fs.rmSync(A.root, { recursive: true, force: true });
+    mirar(B.root);
+    assert.deepEqual(guardadas(), [path.resolve(B.chunks)], 'la carpeta que ya no está se suelta');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });

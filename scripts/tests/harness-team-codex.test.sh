@@ -25,6 +25,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
+source "$RAIZ/scripts/tests/lib/native-path.sh"
 export TYCON_UPDATE_APPLY=auto TYCON_STARTUP_DETACH=0
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
@@ -176,7 +177,8 @@ QUEDAN=""; for r in $REGISTRADOS lab-advisor.config.toml agents/lab-advisor.toml
 [ -z "$QUEDAN" ] && ok "(i) ningún .toml sin editar que escribió el arnés queda en \$CODEX_HOME" || mal "(i) quedan:$QUEDAN"
 cmp -s "$BASE/editado-afuera.toml" "$CODEX_HOME/agents/rev-capa-dos.toml" && ok "(i) el editado a mano de un revisor que la capa ya sacó queda, byte a byte" || mal "(i) uninstall borró o cambió agents/rev-capa-dos.toml, editado a mano"
 cmp -s "$BASE/editado-adentro.toml" "$CODEX_HOME/rev-capa-cinco.config.toml" && ok "(i) …y el de uno que la capa todavía trae, también" || mal "(i) uninstall borró o cambió rev-capa-cinco.config.toml, editado a mano"
-DEJA="${OUT#*deja:}"
+# en Windows «deja» nombra las rutas con «\»: se leen con «/»
+DEJA="$(printf '%s' "${OUT#*deja:}" | slash_text)"
 case "$DEJA" in *agents/rev-capa-dos.toml*) case "$DEJA" in *rev-capa-cinco.config.toml*) ok "(i) …y los dos se dicen en «deja»" ;; *) mal "(i) no dice que deja rev-capa-cinco.config.toml: $OUT" ;; esac ;; *) mal "(i) no dice que deja agents/rev-capa-dos.toml: $OUT" ;; esac
 [ "$(cat "$CODEX_HOME/rev-capa-tres.config.toml" 2>/dev/null)" = "# el perfil propio del dev" ] && ok "(i) …y el del dev sigue" || mal "(i) uninstall se llevó el archivo del dev"
 

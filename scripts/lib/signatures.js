@@ -194,7 +194,10 @@ const NOT_DELEGATED = Object.freeze(['save:sensible']);
 const DELEGABLE_EXCEPTIONS = Object.freeze(['runtime-waiver', 'manual-test', 'escape:ALLOW_DOD_EVIDENCE_WRITE', 'escape:trust-ran',
   'lost-run', 'escape:cerrar-la-ejecucion', 'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz',
   'escape:TYCON_STATUS_GATE', 'escape:cambiar-el-estado', 'escape:set-autonomous',
-  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'write-after-release', 'autonomy-resume']);
+  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'write-after-release', 'autonomy-resume',
+  // pasar el tope del camino corto: la coordinadora lo firma sólo con la otra mitad, la lista en los repos del arnés
+  // (who-signs.js `sobreCupoDeUnaPersona`, T-1946); en un producto sigue siendo de la persona
+  SOBRE_CUPO]);
 // las firmas sólo del dueño que la coordinadora pide para otra sesión sin delegarlas: le llegan al dueño en la pestaña de
 // ella (la ventana o el cuadro), así no tiene que entrar a la sesión que espera. Siguen siendo sólo suyas: el freno no
 // las pasa por la delegación (owner-window.js)
@@ -415,8 +418,9 @@ const SIGNATURES = Object.freeze([
   { id: 'review-skip', approves: 'contestar «skip» a la pregunta del pase del código', command: 'marker.js review-answer --kind code --choice skip', otherSession: 'yes', terminal: 'marker.js review-answer --kind code --choice skip --terminal' },
   { id: 'adhoc-lane', approves: 'abrir el arreglo rápido de una sesión, sin historia', command: "marker.js adhoc set '<json>'", otherSession: 'yes', terminal: 'marker.js adhoc set --reason "<motivo>" [--max-files N] --data sin-cambio --file <ruta> --terminal --for-session <id>' },
   { id: 'adhoc-lane:sobre-cupo', approves: 'abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia', command: "marker.js adhoc set '<json con maxFiles mayor que el tope, por defecto 8>'", otherSession: 'yes', terminal: 'marker.js adhoc set --reason "<motivo>" --max-files <N> --data sin-cambio --file <ruta> --terminal --for-session <id>',
-    // como el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente, o su
-    // terminal; nunca la delegación, un «aprobado» escrito ni la ventana de permiso
+    // como el freno de los datos: el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente, o su
+    // terminal; nunca un «aprobado» escrito ni la ventana de permiso. La coordinadora la firma por delegación sólo si el
+    // perfil la nombra y la lista es de los repos del arnés (who-signs.js `sobreCupoDeUnaPersona`, T-1946)
     clickDelDueno: true, descripciones: Object.freeze(['La sesión sigue con el arreglo. Pasa el tope de archivos del camino corto: lo elegís vos, en lugar de una historia.', 'No se abre el arreglo, y el trabajo va por una historia.']) },
   // el arreglo del rojo de CI de un pedido abierto: la sesión del pedido lo abre sin firma; para otra sesión, el dueño en la
   // ventana, su click o su terminal, o la coordinadora si el perfil lo delega

@@ -113,6 +113,33 @@ test('GitQueNoContesta_NoMedido (@story-10.34 @ac-17 T20): git que no contesta e
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: con la cabeza suelta, la rama anotada que git devuelve con salida 0 y sin texto se tomaba como la rama
+// (un trabajo de rama vacía, con clave) o como «suelta», cuando git no dijo nada: es «no medido» (T-1921)
+test('RamaAnotadaVacia_ConSalidaCero_NoMedido (@story-10.34 @ac-17 T-1921)', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'work-id-av-')));
+  try {
+    const anotadaVacia = (dir, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: `${path.join(base, '.git')}\n`, stderr: '' }
+      : args[0] === 'symbolic-ref' ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: ' \n', stderr: '' });
+    const t = trabajoDe(base, { git: anotadaVacia });
+    assert.strictEqual(t.noMedido, true, JSON.stringify(t));
+    assert.ok(!t.clave && t.rama === undefined, JSON.stringify(t));
+    assert.match(t.problema, /git no contestó al leer la rama/);
+    assert.doesNotMatch(t.problema, /commit suelto/);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: `trabajoDe` sin carpeta le preguntaba a git por la carpeta del proceso (o por «undefined») y devolvía
+// el trabajo de otra copia, o «no medido», en vez de decir que no sabe de qué repo es (T-1921)
+test('TrabajoDe_SinCarpeta_NoPreguntaAGit_YLoDice (@story-10.34 T-1921)', () => {
+  for (const carpeta of [undefined, null, '']) {
+    const llamadas = [];
+    const t = trabajoDe(carpeta, { git: (dir, args) => { llamadas.push([dir, ...args]); return { status: 0, stdout: '/x/.git\n', stderr: '' }; } });
+    assert.deepStrictEqual(llamadas, [], `${JSON.stringify(carpeta)}: no le pregunta a git`);
+    assert.ok(!t.clave && !t.noMedido && !t.fuera, `${JSON.stringify(carpeta)}: ${JSON.stringify(t)}`);
+    assert.match(t.problema, /sin carpeta: no sé de qué repo es/, JSON.stringify(carpeta));
+  }
+});
+
 // 🔴 Falla con: una copia cuya carpeta de git no se llama `.git` (--separate-git-dir, un submódulo) contaba como «fuera
 // de un repo» y abría el carril sin clave; una etiqueta con el nombre de la rama daba la rama «heads/<rama>» (pase adversarial)
 test('CopiaConGitAparte_YEtiquetaConElNombreDeLaRama_MismoTrabajo (@story-10.34 @ac-5)', () => {

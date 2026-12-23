@@ -8,6 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el arnés anota la carpeta del repo con / y node la arma con \
+const { samePath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -125,8 +127,8 @@ test('un pedido abierto desde una copia anota la carpeta principal', () => {
   lab.pedido(GH, copia);
   const [e] = lab.entradas();
   assert.ok(e, 'el pedido deja su entrada');
-  assert.strictEqual(e.repoPath, copia);
-  assert.strictEqual(e.principal, dir);
+  assert.ok(samePath(e.repoPath, copia), `vino ${e.repoPath}, esperaba ${copia}`);
+  assert.ok(samePath(e.principal, dir), `vino ${e.principal}, esperaba ${dir}`);
 });
 
 test('un pedido abierto desde la carpeta principal no repite la carpeta', () => {
@@ -135,7 +137,7 @@ test('un pedido abierto desde la carpeta principal no repite la carpeta', () => 
   lab.pedido(GH, dir);
   const [e] = lab.entradas();
   assert.ok(e, 'el pedido deja su entrada');
-  assert.strictEqual(e.repoPath, dir);
+  assert.ok(samePath(e.repoPath, dir), `vino ${e.repoPath}, esperaba ${dir}`);
   assert.ok(!('principal' in e));
 });
 
@@ -437,7 +439,7 @@ test('la capa desde la carpeta padre anota el repo hijo cuyo origin es el --repo
   const [e, otra] = lab.entradas();
   assert.ok(e, 'el pedido deja su entrada');
   assert.strictEqual(otra, undefined);
-  assert.strictEqual(e.repoPath, path.join(padre, 'backend'));
+  assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
 });
 
 test('la capa desde la carpeta padre sin ningún hijo con ese origin queda sin ubicar', () => {
@@ -464,7 +466,7 @@ test('la capa con cd al repo hijo sigue anotando ese repo', () => {
   lab.pedido(`cd '${path.join(padre, 'backend')}' && ${CAPA_BACKEND}`, padre);
   const [e] = lab.entradas();
   assert.ok(e, 'el pedido deja su entrada');
-  assert.strictEqual(e.repoPath, path.join(padre, 'backend'));
+  assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
 });
 
 test('gh con --repo desde la carpeta padre anota el repo hijo cuyo origin es el --repo', () => {
@@ -473,7 +475,7 @@ test('gh con --repo desde la carpeta padre anota el repo hijo cuyo origin es el 
   lab.pedido('gh pr create --repo acme/backend --base main --head dev --title t --body-file cuerpo.md', padre);
   const [e] = lab.entradas();
   assert.ok(e, 'el pedido deja su entrada');
-  assert.strictEqual(e.repoPath, path.join(padre, 'backend'));
+  assert.ok(samePath(e.repoPath, path.join(padre, 'backend')), `vino ${e.repoPath}, esperaba ${path.join(padre, 'backend')}`);
 });
 
 test('gh sin --repo desde la carpeta padre queda sin ubicar', () => {

@@ -74,11 +74,26 @@ const ENVUELTO = /<(?:cross-session-message|channel|task-notification|teammate-m
 // el freno que no deja preguntar a una sesión abierta por la coordinadora
 const PERMITIDOS = ['wait-notice.js', 'owner-approval-record.js', 'session-state.js', 'background-question-guard.js'];
 // Cómo anota la herramienta un mensaje tipeado, medido en transcripciones reales: en la consola `cli · typed`, en la extensión
-// del editor `claude-vscode · sdk`. Otra sesión llega con `system`, y un programa (`claude -p`) con `sdk-cli`.
+// del editor `claude-vscode · sdk`, en la app de escritorio `claude-desktop · sdk` (2.1.353). Otra sesión llega con
+// `system`, y un programa (`claude -p`) con `sdk-cli`.
 // `queued`: lo que la persona escribe mientras el agente trabaja, también por el control remoto desde el celular; llega
 // encolado y con origen humano (coordination.js `typedBy` ya lo cuenta así). Un mensaje de otra sesión llega con origen
 // `peer` y no pasa el chequeo del origen (@story-8.319)
-const TIPEADO = { cli: ['typed', 'queued'], 'claude-vscode': ['sdk'] };
+const TIPEADO = { cli: ['typed', 'queued'], 'claude-vscode': ['sdk'], 'claude-desktop': ['sdk'] };
+// Las entradas donde el turno tiene que decir que es humano (`turnOrigin: human`): la app de escritorio se midió con una
+// sola forma, la de un mensaje tipeado; sin esa marca, su renglón no cuenta como de la persona
+const TURNO_ESCRITO = ['claude-desktop'];
+
+/**
+ * ¿El turno del renglón `r` es de la persona? No, si la conversación lo anota como no humano (programado, de otra sesión,
+ * de un aviso) o lo trae el despertador o un cron (`wakeupSource`). En `TURNO_ESCRITO`, además, sólo con `turnOrigin`
+ * humano escrito. Es una condición más: el origen, la entrada y el texto se miran aparte.
+ */
+function turnoDeLaPersona(r) {
+  if (!r || typeof r !== 'object' || r.wakeupSource) return false;
+  if (r.turnOrigin === undefined) return !TURNO_ESCRITO.includes(String(r.entrypoint));
+  return r.turnOrigin === 'human';
+}
 const CLAUDE_P = 'sdk-cli';
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n = 200) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -1014,7 +1029,7 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   });
   if (i < 0) return { ok: false, motivo: 'el mensaje no está en la transcripción de la sesión a esa hora' };
   const r = rs[i];
-  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human') return { ok: false, motivo: 'el mensaje no lo escribió una persona (lo mandó otra sesión o un programa)' };
+  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human' || !turnoDeLaPersona(r)) return { ok: false, motivo: 'el mensaje no lo escribió una persona (lo mandó otra sesión o un programa)' };
   if (!(TIPEADO[r.entrypoint] || []).includes(r.promptSource)) {
     // bajo claude -p no hay quien apruebe escribiendo: el motivo dice dónde se aprueba
     const donde = r.entrypoint === CLAUDE_P ? ': bajo claude -p un mensaje escrito no vale como aprobación: aprobá en una sesión con ventana (la terminal o la extensión) o con el cuadro de la coordinadora' : '';
@@ -1066,7 +1081,7 @@ function dichoPorLaPersona(r) {
   if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
   // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
   // aunque traiga el origen humano
-  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return null;
+  if (!turnoDeLaPersona(r)) return null;
   let texto = null;
   if (r.type === 'user') {
     if (!r.origin || r.origin.kind !== 'human' || !TIPEADO[r.entrypoint].includes(r.promptSource)) return null;
@@ -1120,9 +1135,15 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
     for (let i = 0; i + buscada.length <= p.length; i++) if (buscada.every((w, k) => p[i + k] === w)) return true;
     return false;
   };
+  // el encargo de una sesión de fondo queda anotado como un mensaje tipeado, aunque lo haya escrito quien la abrió: no es
+  // una frase de la persona (la misma regla que signature-list.js `esDeLaPersona`)
+  // una sesión de fondo; el encargo es su primer renglón de origen humano, aunque su texto no se pueda leer como de la persona
+  const primero = rs.find((r) => r && r.type === 'user' && r.isMeta !== true && r.isSidechain !== true && r.origin && r.origin.kind === 'human');
+  const deFondo = Boolean(primero) && (primero.sessionKind === 'bg' || primero.sessionKind === 'background');
+  const encargo = deFondo ? textoDe(primero) : null;
   const tipeada = rs.some((r) => {
     const texto = dichoPorLaPersona(r);
-    if (texto === null) return false;
+    if (texto === null || (deFondo && (r === primero || (encargo !== null && texto.trim() === String(encargo).trim())))) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
   });
@@ -2027,6 +2048,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
+module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, turnoDeLaPersona, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

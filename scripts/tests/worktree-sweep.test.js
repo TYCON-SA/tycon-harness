@@ -706,7 +706,8 @@ test('T-1905 UnaCarpeta_SuRegistroViajaConElla_YLasOtrasNoSeOlvidan @ficha-T-190
   fs.renameSync(r.dest, wt);
   fs.renameSync(path.join(wt, '.git-worktree-entry'), path.join(L.repo, '.git', 'worktrees', path.basename(wt)));
   assert.ok(git(L.repo, 'worktree', 'list').includes('producto-wt-vuelve'), 'devuelta, el repo no la reconoce');
-  assert.ok(git(wt, 'rev-parse', '--git-dir').includes(path.join('.git', 'worktrees')), 'devuelta, git no anda en ella');
+  // git escribe las rutas con `/`, también en Windows
+  assert.ok(git(wt, 'rev-parse', '--git-dir').includes('.git/worktrees'), 'devuelta, git no anda en ella');
   fs.renameSync(lejos, ausente);
 });
 

@@ -400,7 +400,9 @@ test('T16b BorrarCarpeta_FormasDelPaseAdversarial @story-8.318 @ac-13 @ac-15 —
   // `rm -rf *` adentro de la carpeta de trabajo no se lleva `.advisors`: el comodín no casa con un nombre con punto
   const adentro = E.consola('s-t16b', 'rm -rf *', wt);
   assert.doesNotMatch(adentro.out, ANTES, adentro.out);
-  const pasan = [`echo "rm -rf ${wt}"`, `rm -f ${wt}`, 'rm -rf nada-*', `git -C ${E.repo} worktree prune`, `find ${E.base} -name '*.tmp' -exec rm -rf {} +`, 'git worktree prune --dry-run', 'git worktree prune -n', `rmdir ${wt}`, `git commit -m "git worktree remove ${wt}"`];
+  // `-C` a una carpeta que no existe y no queda en ningún repo: git no entra y no poda nada (en Windows, la lectura de
+  // bash de una ruta con barras invertidas es así)
+  const pasan = [`echo "rm -rf ${wt}"`, `rm -f ${wt}`, 'rm -rf nada-*', `git -C ${E.repo} worktree prune`, `git -C ${path.join(E.base, 'nada', 'repo')} worktree prune`, `find ${E.base} -name '*.tmp' -exec rm -rf {} +`, 'git worktree prune --dry-run', 'git worktree prune -n', `rmdir ${wt}`, `git commit -m "git worktree remove ${wt}"`];
   for (const c of pasan) {
     const r = E.consola('s-t16b', c, c.startsWith('git worktree') ? E.repo : E.base);
     assert.doesNotMatch(r.out, ANTES, `${c}: ${r.out}`);
@@ -515,6 +517,38 @@ test('T17 WorktreePrune_ConEjecucionAbiertaEnLaLista_Frena @story-8.318 @ac-14 �
   assert.ok(frena(r), r.out);
   assert.match(r.out, ANTES);
   assert.ok(r.out.includes(a.runDir), r.out);
+  // con `-C` a una carpeta que todavía no existe adentro del repo (el comando la puede crear): no se puede leer y frena
+  const nueva = E.consola('s-t17', `git -C ${path.join(E.repo, 'nueva')} worktree prune`, E.base);
+  assert.ok(frena(nueva), nueva.out);
+  // fuera de todo repo, pero otro tramo del mismo comando la enlaza al repo o la crea, o el shell la expande a otra que
+  // existe (`rep?`): puede ser el repo, no se saltea (frena por la ejecución o porque no pudo leer)
+  const enlace = path.join(E.base, 'enlace-nuevo');
+  const comodin = path.join(path.dirname(E.repo), `${path.basename(E.repo).slice(0, -1)}?`);
+  for (const cmd of [`ln -s ${E.repo} ${enlace} && git -C ${enlace} worktree prune`, `mkdir -p ${enlace}; git -C ${enlace} worktree prune`, `git -C ${comodin} worktree prune`]) {
+    const x = E.consola('s-t17', cmd, E.base);
+    assert.ok(frena(x), `${cmd}: ${x.out}`);
+  }
+  // un `..` después de un enlace: git lo sigue desde el destino del enlace (`enlace/..` es la carpeta del repo), aunque
+  // por texto la ruta caiga en una carpeta que no existe
+  const fuera = path.join(E.base, 'fuera');
+  fs.mkdirSync(path.join(E.base, 'hermana'), { recursive: true });
+  fs.mkdirSync(fuera, { recursive: true });
+  let conEnlace = true;
+  try { fs.symlinkSync(path.join(E.base, 'hermana'), path.join(fuera, 'enlace'), 'dir'); } catch { conEnlace = false; }
+  if (conEnlace) {
+    const x = E.consola('s-t17', 'git -C enlace/../repo worktree prune', fuera);
+    assert.ok(frena(x), x.out);
+  }
+  // parado adentro de otro repo, la carpeta que no existe se lee a ella (no la de más arriba, que es ese otro repo): frena
+  const otro = path.join(E.base, 'otro');
+  fs.mkdirSync(otro);
+  git(otro, 'init', '-q');
+  const enOtro = [`mkdir -p nueva-x; git -C nueva-x worktree prune`, `git -C ${comodin} worktree prune`];
+  if (conEnlace) enOtro.push(`git -C ${path.join(fuera, 'enlace')}/../repo worktree prune`);
+  for (const cmd of enOtro) {
+    const x = E.consola('s-t17', cmd, otro);
+    assert.ok(frena(x), `${cmd}: ${x.out}`);
+  }
   // sin ninguna carpeta así (la ejecución ya cerrada), pasa
   E.or.cerrar({ sid: 's-otra', sesion: 's-otra', home: E.home, motivo: 'prueba' });
   const p = E.consola('s-t17', 'git worktree prune', E.repo);

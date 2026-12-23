@@ -18,6 +18,7 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RR = require('../lib/review-runner.js');
+const FAKE_TOOL = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'fake-tool.js'));
 const LITE = path.join(SCRIPTS, 'workflow-lite.js');
 const FIX = path.join(__dirname, 'fixtures', 'review-runner');
 
@@ -50,6 +51,7 @@ function laboratorio(t, { uno, dos, labelUno = 'uno' }) {
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const integracion = {
     name: 'review-runner',
@@ -338,9 +340,11 @@ test('T8 ReviewRunner_BinFueraDelPath_LoBuscaEnSusLugares — en el PATH tal cua
     return f;
   };
   const runner = { bin: 'revisor', bin_paths: { darwin: ['~/.editor/extensions/acme.revisor-*/resources/revisor'], win32: ['~/.editor/extensions/acme.revisor-*/resources/revisor.exe'] } };
-  // en el PATH: se lanza por su nombre, como siempre
+  // en el PATH: se lanza por su nombre, como siempre. El PATH es una carpeta de esta máquina: en Windows lleva la
+  // unidad («C:»), que el separador de macOS partiría en dos, así que ahí se lee con el de Windows
   instalar('bin/revisor');
-  assert.strictEqual(RR.resolveBin(runner, 'revisor', { env: { PATH: enPath }, platform: 'darwin', home: casa }).bin, 'revisor');
+  const deEstaMaquina = process.platform === 'win32' ? 'win32' : 'darwin';
+  assert.strictEqual(RR.resolveBin(runner, 'revisor', { env: { PATH: enPath }, platform: deEstaMaquina, home: casa }).bin, 'revisor');
   // fuera del PATH: el lugar de la integración, y entre dos versiones la más nueva
   instalar('.editor/extensions/acme.revisor-1.0/resources/revisor', Date.parse('2026-11-01'));
   const nueva = instalar('.editor/extensions/acme.revisor-1.1/resources/revisor', Date.parse('2026-11-20'));
@@ -374,6 +378,9 @@ test('T9 ReviewRunner_BinFueraDelPath_CorreDesdeSuLugar_YSiNoEstaDiceLaSalida �
   const lugar = path.join(a.lab, 'ext', `${nombre}-3.2`);
   fs.mkdirSync(lugar, { recursive: true });
   fs.renameSync(path.join(a.lab, 'bin', 'uno'), path.join(lugar, nombre));
+  // en Windows el .exe del falso no se mudó con él: se arma otro en su lugar nuevo y el viejo se borra
+  FAKE_TOOL.removeFakeTool(path.join(a.lab, 'bin', 'uno'));
+  FAKE_TOOL.windowsShim(path.join(lugar, nombre));
   integ.runners.uno.bin = nombre;
   integ.runners.uno.bin_paths = { [process.platform]: [path.join(a.lab, 'ext', `${nombre}-*`, nombre)] };
   fs.writeFileSync(archivo, JSON.stringify(integ));
@@ -580,6 +587,7 @@ test('T16 WorkflowLite_PasaElEsfuerzoDelAgenteAlCorredor (T-769) — el esfuerzo
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const file = path.join(lab, 'integration.json');
   fs.writeFileSync(file, JSON.stringify({ name: 'review-runner', runners: {

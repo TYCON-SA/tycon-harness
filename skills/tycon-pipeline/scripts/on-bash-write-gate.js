@@ -239,6 +239,7 @@ const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, histor
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { carpetaConAlgo, guionEscribeSoloValores } = parte(() => require('./lib/bash-gate-script-values.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { registroProtegidoTocado, zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
@@ -313,7 +314,28 @@ function handle(event, opts = {}) {
   return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
+// Los clicks del dueño que el comando usa, por regla: se gastan al final, cuando todo el freno dejó pasar el comando. Si
+// otra cosa lo frena, el click queda sin usar
+let clicksPorGastar = null;
+
 function decidir(event, opts = {}) {
+  const antes = clicksPorGastar;
+  clicksPorGastar = new Map();
+  try {
+    const r = decidirSinGastar(event, opts);
+    // con una pieza rota el gancho sale sin dejar correr el comando: el click no se gasta
+    if ((r && r.block) || piezaRota) return r;
+    for (const gastar of clicksPorGastar.values()) {
+      const g = gastar();
+      if (g && g.block) return g;
+    }
+    return r;
+  } finally {
+    clicksPorGastar = antes;
+  }
+}
+
+function decidirSinGastar(event, opts = {}) {
   const r = decidirPorLasReglas(event, opts);
   if ((r && r.block) || !deConsola(event) || !event?.tool_input?.command) return r;
   return noSe(event, opts, logHookError) || r;
@@ -379,12 +401,31 @@ function handleUnaLectura(event, opts = {}) {
     try { huella = constanciasSinHuella(event, opts); } catch (e) { logHookError(e); huella = { block: `🔒 CONSTANCIA SIN MIRAR — no pude revisar las constancias antes del commit o del empuje (${e.message}): frena hasta poder mirarlas.\n` }; }
     if (huella) return huella;
   }
-  {
-    let coordinadora = null;
-    paso('mirando lo que se escribe en la carpeta de la coordinadora');
-    try { coordinadora = coordinadoraPorConsola(event, opts); } catch (e) { logHookError(e); coordinadora = null; }
-    if (coordinadora) return coordinadora;
+  let coordinadora = null;
+  paso('mirando lo que se escribe en la carpeta de la coordinadora');
+  try { coordinadora = coordinadoraPorConsola(event, opts); } catch (e) { logHookError(e); coordinadora = null; }
+  // una negativa que el click del dueño no destraba sale ya; la que sí, y el click sin gastar, esperan al resto del
+  // comando: si otra cosa lo frena, sale ésa, sin pedir el cuadro ni gastar el click
+  if (coordinadora && coordinadora.block && !coordinadora.conClick) return coordinadora;
+  const resto = restoDeLaLectura(event, opts);
+  if (resto && resto.block) {
+    return coordinadora && coordinadora.block
+      ? { block: `${resto.block}\n(Además sos la coordinadora: este comando también pide el click de una persona. No le muestres el cuadro mientras lo frene lo de arriba: ese click no lo destrabaría.)\n` }
+      : resto;
   }
+  if (coordinadora && coordinadora.block) return coordinadora;
+  if (coordinadora && coordinadora.pendiente) {
+    if (clicksPorGastar) clicksPorGastar.set('coordinadora', coordinadora.pendiente);
+    else {
+      const g = coordinadora.pendiente();
+      if (g && g.block) return g;
+    }
+  }
+  return resto;
+}
+
+// Lo que el freno mira después de la regla de la coordinadora
+function restoDeLaLectura(event, opts = {}) {
   {
     // una lista de pendientes congelada no se escribe: los pendientes van al tablero (scripts/lib/frozen-lists.js). Si
     // algo falla, deja pasar y lo anota
@@ -537,7 +578,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       const escritos = g.revisado ? { rutas: [], armadosSinSaber: true } : escritosDelGuion(g);
       const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
-      const abs = [...[...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver), ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber)];
+      // cuando el destino es un valor tal cual, una carpeta con algo adentro entre los argumentos no lo es (T-1937)
+      const soloValores = escritos.armadosSinSaber && !g.revisado && guionEscribeSoloValores(g);
+      const comoDestino = (escritos.armadosSinSaber ? g.argv : []).map(resolver).filter((r) => !soloValores || !carpetaConAlgo(r));
+      const abs = [...escritos.rutas.map(resolver), ...comoDestino, ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber && (soloValores ? 'archivos' : true))];
       porNombre.push({ abs });
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {

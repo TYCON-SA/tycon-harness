@@ -14,6 +14,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el cartel la escribe con / y node la arma con \
+const { slashPath, slashText } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
@@ -228,11 +230,11 @@ test('T4 StoryGate_FichasDePrioridad_Frena @story-9.12 @ac-4', () => {
   fs.writeFileSync(pendiente, '{}\n');
   const intento = (herramienta, f) => spawnSync(process.execPath, [path.join(SCRIPTS, 'on-story-gate.js')], { input: JSON.stringify({ session_id: 's-wp', tool_name: herramienta, cwd: home, tool_input: { file_path: f, content: '{"prioridad":true}', old_string: '{}', new_string: '{"prioridad":true}' } }), env, encoding: 'utf8', cwd: home });
   for (const herramienta of ['Edit', 'Write']) {
-    const de95 = out(intento(herramienta, pendiente)).split(pendiente).join('<ruta>');
+    const de95 = slashText(out(intento(herramienta, pendiente))).split(slashPath(pendiente)).join('<ruta>');
     for (const f of [archivo, tarea]) {
       const r = intento(herramienta, f);
       assert.ok(frenado(r), `${herramienta} no frenó\n${out(r)}`);
-      assert.equal(out(r).split(f).join('<ruta>'), de95, `${herramienta}: el cartel de la carpeta de las elecciones`);
+      assert.equal(slashText(out(r)).split(slashPath(f)).join('<ruta>'), de95, `${herramienta}: el cartel de la carpeta de las elecciones`);
     }
   }
   const q = (p) => `'${p.split("'").join("'\\''")}'`;

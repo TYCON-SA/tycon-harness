@@ -21,7 +21,26 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync, execFileSync } = require('child_process');
 
-const ow = require('../lib/owner-window.js');
+const { shellPath } = require('./lib/shell-path.js');
+const owDelArnes = require('../lib/owner-window.js');
+
+// Los árboles de procesos de estas pruebas tienen la forma de Mac: la ventana los juzga con las reglas de Mac en
+// cualquier máquina. Sin la plataforma usa la de la máquina, y en Windows leía estos árboles con las reglas de Windows.
+// La llamada que dice su plataforma (las de Windows, más abajo) o que no trae árbol (lee el de la máquina) va tal cual.
+const conArbolDeMac = (o = {}) => {
+  if (o.pedido && typeof o.pedido === 'object') {
+    const todo = { ...(o.inyectado || {}), ...o.pedido };
+    return 'arbol' in todo && !('plataforma' in todo) ? { ...o, pedido: { ...o.pedido, plataforma: 'darwin' } } : o;
+  }
+  return 'arbol' in o && !('plataforma' in o) ? { ...o, plataforma: 'darwin' } : o;
+};
+const ow = {
+  ...owDelArnes,
+  decidir: (o) => owDelArnes.decidir(conArbolDeMac(o)),
+  decidirConOrden: (orden, o) => owDelArnes.decidirConOrden(orden, conArbolDeMac(o)),
+  verificar: (o) => owDelArnes.verificar(conArbolDeMac(o)),
+  saleElCuadro: (o) => owDelArnes.saleElCuadro(conArbolDeMac(o)),
+};
 
 // La coordinadora confirmada pide approvals.relay_session en el perfil del árbol del arnés, y el clon de
 // trabajo no lo trae: la lista de firmas y el freno, en el proceso de la prueba, lo leen de una carpeta con ese perfil.
@@ -32,10 +51,12 @@ const confirmadaSinClave = OA.coordinadoraConfirmada;
 OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: CON_CLAVE, ...o });
 
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-const PIPELINE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
-const E2E = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'e2e-setup.js');
-const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// los guiones van dentro del texto de comandos de consola: en Windows, con `/` (lib/shell-path.js); con `\` la consola
+// y el freno leen otra ruta, y el comando no pide ninguna firma
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
+const PIPELINE = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js'));
+const E2E = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'e2e-setup.js'));
+const CONTROLES = shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh'));
 const AHORA = Date.parse('2026-10-27T13:00:00Z');
 const INICIO = 'Tue Oct 27 10:00:00 2026';
 
@@ -5795,4 +5816,32 @@ test('OwnerWindow_ClickQueYaVolvio_SePierdeAvisado — @fix-T-1315', (t) => {
   assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-a', AHORA + 4000), null, 'se dice una vez');
   assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-b', AHORA + 4000), null, 'otra sesión no tiene nada');
   assert.strictEqual(ow.anotarClickPerdido(casa, '../x', {}), false, 'una sesión con otra forma no se anota');
+});
+
+test('Exigir_LaPlataformaQueSePasa_JuzgaElArbolConSusReglas (T-1945)', (t) => {
+  // el guion dentro del texto del comando: en Windows, con `/` (lib/shell-path.js)
+  const guion = require('./lib/shell-path.js').shellPath(MARKER);
+  const cmd = `node ${guion} complete-step approve-plan --for-session ses-a --approved "el plan de 5 pasos"`;
+  const argv = [guion, 'complete-step', 'approve-plan', '--for-session', 'ses-a', '--approved', 'el plan de 5 pasos'];
+  // el freno arma el pedido con el árbol de Mac y sus reglas; el guion lo verifica con el árbol de Mac y la plataforma dada
+  const firmar = (o) => {
+    const casa = casaNueva(t);
+    const r = ow.decidir({ evento: evento(cmd), escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION,
+      tramite: SIN_TRAMITE, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES });
+    assert.strictEqual(r.decision, 'ask', r.texto);
+    const e = ow.exigir({ firma: 'plan-approval', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a', ...o });
+    return { e, firmadas: gates(casa).filter((x) => x.name === 'plan-approval-signed') };
+  };
+  // con la plataforma del árbol firma en cualquier máquina
+  const mac = firmar({ plataforma: 'darwin' });
+  assert.strictEqual(mac.e.codigo, 0, mac.e.motivo);
+  assert.strictEqual(mac.e.via, 'ventana');
+  assert.strictEqual(mac.firmadas.length, 1);
+  // el mismo árbol de Mac leído con las reglas de Windows no pasa por la ventana, y no firma nada
+  const win = firmar({ plataforma: 'win32' });
+  assert.notStrictEqual(win.e.codigo, 0, 'un árbol de Mac no tiene la forma de la consola de Windows');
+  assert.strictEqual(win.firmadas.length, 0);
+  // sin la plataforma, la de la máquina: lo que corre fuera de las pruebas no cambia
+  const sin = firmar({});
+  assert.strictEqual(sin.e.codigo === 0, process.platform !== 'win32', sin.e.motivo);
 });

@@ -8,7 +8,8 @@
  * QUÉ FIJA:
  *   · qué cuenta: pedidos abiertos distintos con alguna ejecución en cola o en curso, también las que nombran el pedido y
  *     no la rama; no main, ni la cola de merge, ni un pedido cerrado; el pedido de la rama que se empuja no suma una
- *     ejecución, pero ocupa su lugar para las demás ramas del mismo empuje;
+ *     ejecución, pero ocupa su lugar para las demás ramas del mismo empuje; la de un pedido en borrador cuenta sólo en
+ *     curso (en cola no, y sin estado sí);
  *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado; un empuje con más ramas que el tope dice que
  *     se empuje de a menos;
  *   · el tope sale del perfil del equipo (`coordination.max_running_prs`): con 8, el cuarto sale y el aviso dice 8; sin
@@ -282,6 +283,35 @@ test('decide_UnBorradorSaleYVariasRamasSumanCadaUna', async () => {
   const dos = await Q.decide(base({ ask: enMarcha(2), input: push('wt/yo') + push('wt/otra') }));
   assert.strictEqual(dos.code, 1, 'con 2 en marcha, dos ramas nuevas pasan el tope');
   assert.match(dos.lines[0], /este empuje suma 2/);
+});
+
+// 🔴 Falla con: una ejecución en cola de un pedido en borrador ocupaba un lugar entero, y con 7 más un empuje listo esperaba.
+test('decide_LaEjecucionEnColaDeUnBorradorNoOcupaLugar_LaEnCursoSi @T-2000', async () => {
+  const siete = [0, 1, 2, 3, 4, 5, 6].map((i) => abierto(100 + i, `wt/p${i}`));
+  const corren = siete.map((p) => ({ branch: p.sourceBranch, state: 'running' }));
+  const borrador = { number: 300, sourceBranch: 'wt/borrador', draft: true };
+  const cola = (state) => async () => ({ ok: true, open: [...siete, borrador], runs: [...corren, { branch: 'wt/borrador', ...(state ? { state } : {}) }] });
+  // 8 ejecuciones, una de un borrador en cola, y el empuje de otra rama: sale
+  assert.deepStrictEqual(await Q.decide(base({ ask: cola('queued'), maxOf: () => 8 })), { code: 0, lines: [] });
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ branch: 'wt/borrador', state: 'queued' }], open: [borrador], pushed: [] }), { running: [], mine: [], unknown: 0 });
+  // también la que nombra el pedido y no la rama
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ changeRequest: 300, state: 'queued' }], open: [borrador], pushed: [] }).running, []);
+  // en curso sigue usando máquinas (pudo arrancar antes de pasar a borrador): cuenta, y el empuje espera
+  const enCurso = await Q.decide(base({ ask: cola('running'), maxOf: () => 8 }));
+  assert.strictEqual(enCurso.code, 1);
+  assert.match(enCurso.lines[0], /hay 8 pedidos .*#300 \(wt\/borrador\)\./);
+  // sin estado no se sabe si corre: cuenta, como todo lo que el freno no sabe
+  assert.strictEqual((await Q.decide(base({ ask: cola(null), maxOf: () => 8 }))).code, 1);
+  // el mismo pedido sin borrador, en cola: cuenta
+  const listo = async () => ({ ok: true, open: [...siete, { ...borrador, draft: false }], runs: [...corren, { branch: 'wt/borrador', state: 'queued' }] });
+  assert.strictEqual((await Q.decide(base({ ask: listo, maxOf: () => 8 }))).code, 1);
+  // empujar el borrador junto con otra rama: su ejecución en cola no lo pone en `mine` ni ocupa lugar; la otra entra
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ branch: 'wt/borrador', state: 'queued' }], open: [borrador], pushed: ['wt/borrador', 'wt/nueva'] }), { running: [], mine: [], unknown: 0 });
+  assert.deepStrictEqual(await Q.decide(base({ ask: cola('queued'), maxOf: () => 8, input: push('wt/borrador') + push('wt/nueva') })), { code: 0, lines: [] });
+  // en cola hace más de 2 horas, con otra más nueva en curso: tampoco se nombra colgada (no ocupaba lugar igual)
+  const NOW = Date.parse('2026-12-22T12:00:00Z');
+  const vieja = [{ branch: 'wt/borrador', state: 'queued', since: '2026-12-22T08:00:00Z' }, { branch: 'main', state: 'running', since: '2026-12-22T11:50:00Z' }];
+  assert.deepStrictEqual(Q.countRunning({ runs: vieja, open: [borrador], pushed: [], now: NOW }), { running: [], mine: [], unknown: 0 });
 });
 
 test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () => {

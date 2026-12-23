@@ -108,6 +108,7 @@ function azure() {
   const doble = path.join(dir, 'az');
   fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh'), doble);
   fs.chmodSync(doble, 0o755);
+  require('./lib/fake-tool.js').windowsShim(doble); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const m = mundo('azure-devops', { TYCON_ADO_CMD: doble, FIXAZ: fix, TYCON_ADO_ORG: 'https://dev.azure.com/prueba' });
   m.fix = fix;
   m.llamadas = () => { try { return fs.readFileSync(path.join(fix, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };

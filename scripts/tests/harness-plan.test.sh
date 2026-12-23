@@ -232,7 +232,20 @@ fresh_lab() { # fresh_lab <nombre> → un laboratorio nuevo, sin ~/.claude/.tyco
   harness_lab_create "$T/lab-$1" >/dev/null || { mal "no se pudo armar el laboratorio $1"; return 1; }
   rm -rf "$LAB_HOME/.claude/.tycon-pipeline"
 }
-home_now() { harness_lab_home_hash; }
+# la foto de la casa: su hash, y la lista guardada con ese hash para poder decir después QUÉ cambió
+home_now() {
+  local l h
+  l="$(harness_lab_home_list)"; h="$(printf '%s\n' "$l" | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s\n' "$l" > "$T/casa-$h.lst"; printf '%s\n' "$h"
+}
+# ¿la casa sigue como en $ANTES? Si no, nombra lo que cambió (el nombre, nunca el contenido)
+casa_igual() {
+  local h; h="$(home_now)"
+  [ "$h" = "$ANTES" ] && return 0
+  # como home_changed: las rutas de los renglones que difieren, sin la suma
+  echo "      casa: cambió $(diff "$T/casa-$ANTES.lst" "$T/casa-$h.lst" | grep '^[<>]' | sed -E 's/^[<>] ([0-9a-f]{64}  )?//; s/ -> .*$//' | LC_ALL=C sort -u | head -8 | tr '\n' ' ')"
+  return 1
+}
 # En Windows no existe la terminal de juguete (el Python de Windows no tiene pty.fork ni termios): los casos que contestan
 # en una terminal se saltean ahí con su motivo, nunca en silencio, y no cuentan como falla. El resto corre igual.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
@@ -252,9 +265,9 @@ if corre T14; then
       eof)     harness_lab_pty EOF harness install > "$T/t14-$name.out" 2>&1 || RC=$? ;;
       invalid) harness install --sí > "$T/t14-$name.out" 2>&1 < /dev/null || RC=$? ;;
     esac
-    if [ "$RC" = "$want" ] && [ "$(home_now)" = "$ANTES" ] && [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ]; then
+    if [ "$RC" = "$want" ] && casa_igual && [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ]; then
       ok "T14 ${name}: sale ${RC}, la HOME igual por hash y sin ~/.claude/.tycon-pipeline/"
-    else mal "T14 ${name}: salió ${RC} (esperaba ${want}); HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA ); $(tail -n 2 "$T/t14-$name.out" | tr '\n' ' ')"; fi
+    else mal "T14 ${name}: salió ${RC} (esperaba ${want}); HOME $( casa_igual >/dev/null && echo igual || echo CAMBIADA ); $(tail -n 2 "$T/t14-$name.out" | tr '\n' ' ')"; fi
   done
   if [ "$EN_WINDOWS" = 0 ]; then
     grep -q '¿Instalo? \[s/N\]' "$T/t14-n.out" && grep -q 'no se instaló nada' "$T/t14-n.out" && ok "T14 con «n»: pregunta y dice «no se instaló nada»" || mal "T14 con «n»: $(tr '\n' ' ' < "$T/t14-n.out" | tail -c 300)"
@@ -281,7 +294,7 @@ if corre T19; then
   fresh_lab t19 || true
   ANTES="$(home_now)"
   RC=0; harness install --dry-run --yes > "$T/t19-dy.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 0 ] && [ "$(home_now)" = "$ANTES" ] && grep -q '^escribe:' "$T/t19-dy.out" && ok "T19 --dry-run --yes: gana --dry-run (plan, 0, nada escrito)" || mal "T19 --dry-run --yes: salió ${RC}, HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA )"
+  [ "$RC" = 0 ] && casa_igual && grep -q '^escribe:' "$T/t19-dy.out" && ok "T19 --dry-run --yes: gana --dry-run (plan, 0, nada escrito)" || mal "T19 --dry-run --yes: salió ${RC}, HOME $( casa_igual >/dev/null && echo igual || echo CAMBIADA )"
   RC=0; harness install > "$T/t19-no.out" 2>&1 < /dev/null || RC=$?
   [ "$RC" = 2 ] && grep -q '^escribe:' "$T/t19-no.out" && grep -q 'harness.js install --yes' "$T/t19-no.out" && ok "T19 sin terminal y sin --yes: 2 con el plan y la línea" || mal "T19 sin terminal: salió ${RC}: $(tail -n 2 "$T/t19-no.out" | tr '\n' ' ')"
   RC=0; harness install --yes > "$T/t19-yes.out" 2>&1 < /dev/null || RC=$?
@@ -300,16 +313,16 @@ if corre T20; then
   printf '{ roto\n' > "$LAB_TREE/$EFF"
   for opt in "" "--dry-run"; do
     RC=0; harness install ${opt:+$opt} > "$T/t20-broken.out" 2>&1 < /dev/null || RC=$?
-    [ "$RC" = 2 ] && grep -q 'install-effects.json' "$T/t20-broken.out" && [ "$(home_now)" = "$ANTES" ] && ok "T20 lista rota (install ${opt:-sin opción}): 2 nombrando el archivo, nada escrito" || mal "T20 lista rota (${opt:-sin opción}): salió ${RC}: $(tail -n 2 "$T/t20-broken.out" | tr '\n' ' ')"
+    [ "$RC" = 2 ] && grep -q 'install-effects.json' "$T/t20-broken.out" && casa_igual && ok "T20 lista rota (install ${opt:-sin opción}): 2 nombrando el archivo, nada escrito" || mal "T20 lista rota (${opt:-sin opción}): salió ${RC}: $(tail -n 2 "$T/t20-broken.out" | tr '\n' ' ')"
   done
   rm -f "$LAB_TREE/$EFF"
   RC=0; harness install --yes > "$T/t20-absent.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 2 ] && grep -q 'install-effects.json' "$T/t20-absent.out" && [ "$(home_now)" = "$ANTES" ] && ok "T20 lista ausente: 2 nombrando el archivo, también con --yes" || mal "T20 lista ausente: salió ${RC}: $(tail -n 2 "$T/t20-absent.out" | tr '\n' ' ')"
+  [ "$RC" = 2 ] && grep -q 'install-effects.json' "$T/t20-absent.out" && casa_igual && ok "T20 lista ausente: 2 nombrando el archivo, también con --yes" || mal "T20 lista ausente: salió ${RC}: $(tail -n 2 "$T/t20-absent.out" | tr '\n' ' ')"
   cp "$T/effects.ok.json" "$LAB_TREE/$EFF"
   # un aplicador que no conoce --plan-json (un árbol viejo): el plan lo dice y la conformidad se pide igual
   harness_lab_old_applier
   RC=0; harness install > "$T/t20-old.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 2 ] && grep -q 'este aplicador no sabe mostrar su plan' "$T/t20-old.out" && [ "$(home_now)" = "$ANTES" ] && ok "T20 aplicador viejo: el plan lo dice y sin terminal pide --yes igual (2)" || mal "T20 aplicador viejo: salió ${RC}: $(tail -n 3 "$T/t20-old.out" | tr '\n' ' ')"
+  [ "$RC" = 2 ] && grep -q 'este aplicador no sabe mostrar su plan' "$T/t20-old.out" && casa_igual && ok "T20 aplicador viejo: el plan lo dice y sin terminal pide --yes igual (2)" || mal "T20 aplicador viejo: salió ${RC}: $(tail -n 3 "$T/t20-old.out" | tr '\n' ' ')"
   if con_terminal "T20 aplicador viejo con terminal"; then
     RC=0; harness_lab_pty n harness install > "$T/t20-old-tty.out" 2>&1 || RC=$?
     [ "$RC" = 0 ] && grep -q '¿Instalo?' "$T/t20-old-tty.out" && ok "T20 aplicador viejo con terminal: pregunta (nunca «sin cambios»)" || mal "T20 aplicador viejo con terminal: salió ${RC}: $(tail -n 3 "$T/t20-old-tty.out" | tr '\n' ' ')"
@@ -318,7 +331,7 @@ if corre T20; then
   ANTES="$(home_now)"
   for knob in LAB_APPLIER_CHECK_FAIL LAB_APPLIER_BAD_PLAN LAB_APPLIER_PLAN_LOST; do
     RC=0; env "$knob=1" node "$LAB_TREE/scripts/setup/harness.js" install --yes > "$T/t20-$knob.out" 2>&1 < /dev/null || RC=$?
-    [ "$RC" = 2 ] && grep -q 'no pude armar el plan' "$T/t20-$knob.out" && [ "$(home_now)" = "$ANTES" ] && ok "T20 ${knob}: 2 «no pude armar el plan», nada escrito" || mal "T20 ${knob}: salió ${RC}: $(tail -n 2 "$T/t20-$knob.out" | tr '\n' ' ')"
+    [ "$RC" = 2 ] && grep -q 'no pude armar el plan' "$T/t20-$knob.out" && casa_igual && ok "T20 ${knob}: 2 «no pude armar el plan», nada escrito" || mal "T20 ${knob}: salió ${RC}: $(tail -n 2 "$T/t20-$knob.out" | tr '\n' ' ')"
   done
 fi
 
@@ -364,7 +377,7 @@ json.dump(s, open(p, "w", encoding="utf-8"), indent=2)
 PY
   ANTES="$(home_now)"
   RC=0; harness apply --dry-run > "$T/t22-dry.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 0 ] && grep -q 'settings.json: 1 hook' "$T/t22-dry.out" && [ "$(home_now)" = "$ANTES" ] && ok "T22 apply --dry-run: el hook borrado aparece para agregar, nada escrito" || mal "T22 apply --dry-run: salió ${RC}: $(tr '\n' ' ' < "$T/t22-dry.out" | head -c 300)"
+  [ "$RC" = 0 ] && grep -q 'settings.json: 1 hook' "$T/t22-dry.out" && casa_igual && ok "T22 apply --dry-run: el hook borrado aparece para agregar, nada escrito" || mal "T22 apply --dry-run: salió ${RC}: $(tr '\n' ' ' < "$T/t22-dry.out" | head -c 300)"
   RC=0; harness apply > "$T/t22-apply.out" 2>&1 < /dev/null || RC=$?
   [ "$RC" = 0 ] && grep -q 'lab-hook.js' "$LAB_HOME/.claude/settings.json" && ! grep -q -e '¿' -e '--yes' "$T/t22-apply.out" && ok "T22 apply lo repone sin preguntar" || mal "T22 apply: salió ${RC}: $(tail -n 2 "$T/t22-apply.out" | tr '\n' ' ')"
 fi
@@ -405,9 +418,9 @@ PY
     ANTES="$(home_now)"
     RC=0; harness install --dry-run > "$T/reg4-$caso-dry.out" 2>&1 < /dev/null || RC=$?
     RC2=0; harness install > "$T/reg4-$caso.out" 2>&1 < /dev/null || RC2=$?
-    if [ "$RC" = 0 ] && ! grep -q 'sin cambios' "$T/reg4-$caso-dry.out" && grep -q '^escribe:' "$T/reg4-$caso-dry.out" && [ "$RC2" = 2 ] && [ "$(home_now)" = "$ANTES" ]; then
+    if [ "$RC" = 0 ] && ! grep -q 'sin cambios' "$T/reg4-$caso-dry.out" && grep -q '^escribe:' "$T/reg4-$caso-dry.out" && [ "$RC2" = 2 ] && casa_igual; then
       ok "REG-4 ${caso}: el plan lo muestra, y sin terminal ni --yes install sale 2 sin escribir"
-    else mal "REG-4 ${caso}: dry-run rc ${RC} ($(head -n 2 "$T/reg4-$caso-dry.out" | tr '\n' ' ')) · install rc ${RC2}, HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA )"; fi
+    else mal "REG-4 ${caso}: dry-run rc ${RC} ($(head -n 2 "$T/reg4-$caso-dry.out" | tr '\n' ' ')) · install rc ${RC2}, HOME $( casa_igual >/dev/null && echo igual || echo CAMBIADA )"; fi
   done
   # un tycon.json con un nombre viejo de sección no hace escribir nada en la HOME al armar el plan
   fresh_lab reg7 || true
@@ -416,15 +429,15 @@ PY
   printf '{ "%s": { "engram": false } }\n' "$OLD_SECTION" > "$LAB_HOME/.claude/tycon.json"
   ANTES="$(home_now)"
   RC=0; harness install --dry-run > "$T/reg7.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 0 ] && [ "$(home_now)" = "$ANTES" ] && [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ] \
-    && ok "REG-7 con un nombre viejo en tycon.json, install --dry-run no escribe nada (ni el registro de nombres viejos)" || mal "REG-7 rc ${RC}; HOME $( [ "$(home_now)" = "$ANTES" ] && echo igual || echo CAMBIADA ): $(ls "$LAB_HOME/.claude/.tycon-pipeline" 2>&1 | tr '\n' ' ')"
+  [ "$RC" = 0 ] && casa_igual && [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ] \
+    && ok "REG-7 con un nombre viejo en tycon.json, install --dry-run no escribe nada (ni el registro de nombres viejos)" || mal "REG-7 rc ${RC}; HOME $( casa_igual >/dev/null && echo igual || echo CAMBIADA ): $(ls "$LAB_HOME/.claude/.tycon-pipeline" 2>&1 | tr '\n' ' ')"
   # install --dry-run --channel latest sobre una copia pública con apply: auto no pregunta: muestra el plan
   fresh_lab reg9 || true
   harness_lab_public > /dev/null 2>&1
   printf '{ "update": { "apply": "auto" } }\n' > "$LAB_HOME/.claude/tycon.json"
   ANTES="$(home_now)"
   RC=0; harness install --dry-run --channel latest > "$T/reg9.out" 2>&1 < /dev/null || RC=$?
-  [ "$RC" = 0 ] && grep -q '^escribe:' "$T/reg9.out" && ! grep -q '¿Paso a latest' "$T/reg9.out" && grep -q 'se te pide confirmarlo' "$T/reg9.out" && [ "$(home_now)" = "$ANTES" ] \
+  [ "$RC" = 0 ] && grep -q '^escribe:' "$T/reg9.out" && ! grep -q '¿Paso a latest' "$T/reg9.out" && grep -q 'se te pide confirmarlo' "$T/reg9.out" && casa_igual \
     && ok "REG-9 install --dry-run --channel latest: el plan, el aviso de la confirmación, sin preguntar ni escribir" || mal "REG-9 rc ${RC}: $(tr '\n' ' ' < "$T/reg9.out" | head -c 300)"
   # las piezas compartidas (en Windows las hace este programa, no el aplicador): con un aplicador que no da su plan, el plan
   # del programa trae igual cleanupPeriodDays, la variable de env y los comandos de barra
@@ -515,14 +528,23 @@ fi
 # 🔴 Si el plan del .sh comparara la marca entera, diría «add» para los bloques que la persona ya tiene.
 if corre REG; then
   H4="$T/reg5"; rm -rf "$H4"; mkdir -p "$H4/.claude"
+  # `env -i` deja sólo lo que se le pasa: en Windows, sin SystemRoot y las demás del sistema, ni Python ni node arrancan
+  REG819_SISTEMA=()
+  if [ -n "${WINDIR:-}" ]; then
+    for v in SYSTEMROOT SystemRoot WINDIR COMSPEC PATHEXT TEMP TMP; do
+      [ -n "${!v:-}" ] && REG819_SISTEMA+=("$v=${!v}")
+    done
+    # la casa de node en Windows es USERPROFILE: la de la prueba, como HOME
+    REG819_SISTEMA+=("USERPROFILE=$H4")
+  fi
   # los bloques del núcleo y los de los paquetes que el árbol activa (con la capa del equipo encima, el de cada paquete)
-  REG819_PACKS="$(env -i HOME="$H4" PATH="$PATH" node "$RAIZ/scripts/lib/pack-pieces.js" blocks --json --tree "$RAIZ" 2>/dev/null \
+  REG819_PACKS="$(env -i ${REG819_SISTEMA[@]+"${REG819_SISTEMA[@]}"} HOME="$H4" PATH="$PATH" node "$RAIZ/scripts/lib/pack-pieces.js" blocks --json --tree "$RAIZ" 2>/dev/null \
     | node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{try{for(const b of JSON.parse(s).blocks)console.log(b.name)}catch(_){}})')"
   for n in $(for f in "$RAIZ"/claude-md-blocks/*.md; do basename "$f" .md; done) $REG819_PACKS; do
     printf '<!-- TYCON_BLOCK:%s START — generado por una marca de antes · NO EDITAR A MANO -->\nviejo\n<!-- TYCON_BLOCK:%s END -->\n\n' "$n" "$n" >> "$H4/.claude/CLAUDE.md"
   done
   : > "$H4/plan.tsv"
-  env -i HOME="$H4" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" CLAUDE_MD_PATH="$H4/.claude/CLAUDE.md" CODEX_AGENTS_MD_PATH="$H4/.codex/AGENTS.md" \
+  env -i ${REG819_SISTEMA[@]+"${REG819_SISTEMA[@]}"} HOME="$H4" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" CLAUDE_MD_PATH="$H4/.claude/CLAUDE.md" CODEX_AGENTS_MD_PATH="$H4/.codex/AGENTS.md" \
     TYCON_PLAN_PIECES="$H4/plan.tsv" bash "$RAIZ/scripts/setup/sync-claude-md-blocks.sh" --check > "$H4/out" 2>&1
   ADDS="$(grep -c 'TYCON_BLOCK:.*[[:space:]]add$' "$H4/plan.tsv")"; UPDS="$(grep -c 'TYCON_BLOCK:.*[[:space:]]update$' "$H4/plan.tsv")"
   [ "$ADDS" = 0 ] && [ "$UPDS" -gt 0 ] && ok "REG-819 bloques con la marca vieja: el plan dice update (${UPDS}), ningún add" \

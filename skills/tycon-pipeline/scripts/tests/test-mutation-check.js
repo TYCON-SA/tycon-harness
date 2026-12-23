@@ -23,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const FIXTURES = path.join(__dirname, 'fixtures', 'mutation');
@@ -273,6 +274,11 @@ test('restore FALLIDO end-to-end: exit 2 gritando, motivo con path y backup, y b
   // verde. Acá se inyecta un fs cuyo write de RESTAURACIÓN
   // (el del finally: target + Buffer) escribe bytes DISTINTOS a los originales.
   const repo = mkRepo();
+  // los bytes de la copia, iguales a los del repo: sin esto, un git con core.autocrlf (el de la CI de Windows) arma la
+  // copia con CRLF y el backup (los bytes de la copia) ya no es el original escrito con LF
+  fs.writeFileSync(path.join(repo, '.gitattributes'), '* -text\n');
+  sh('git', ['add', '.gitattributes'], repo);
+  sh('git', ['commit', '-q', '-m', 'sin conversión de fines de línea'], repo);
   const target = path.join(repo, 'calc.js');
   const original = fs.readFileSync(target);
   const gritos = [];
@@ -305,7 +311,10 @@ test('restore FALLIDO end-to-end: exit 2 gritando, motivo con path y backup, y b
   assert.ok(backupM, 'el motivo cita el path del backup');
   const backupPath = backupM[1].trim();
   assert.ok(fs.existsSync(backupPath), `el backup tiene que existir: ${backupPath}`);
-  assert.equal(Buffer.compare(fs.readFileSync(backupPath), original), 0, 'el backup tiene los bytes originales');
+  const respaldo = fs.readFileSync(backupPath);
+  const retornos = (b) => b.toString('latin1').split('\r').length - 1;
+  assert.equal(Buffer.compare(respaldo, original), 0,
+    `el backup tiene los bytes originales (backup: ${respaldo.length} bytes, ${retornos(respaldo)} \\r · original: ${original.length} bytes, ${retornos(original)} \\r)`);
   fs.unlinkSync(backupPath); // limpieza del test (en la vida real queda para el usuario)
 });
 
@@ -1634,6 +1643,17 @@ test('dos repos: un repo sin pruebas propias dice que son de otro repo, no que n
   assert.doesNotMatch(r.salida, /no declara ningún archivo de test/);
 });
 
+// El git de juguete que no termina. Antes de dormirse suelta la salida: en Windows el tope de Node corta su `.exe`, y el
+// bash que lo corre seguiría vivo con la salida abierta, y Node esperaría a que la cierre. Lo que mide no cambia: un git
+// que no contesta.
+const GIT_DORMIDO = '{ exec </dev/null >/dev/null 2>&1; exec sleep 300; }';
+function gitDeJuguete(bin, cuerpo) {
+  const f = path.join(bin, 'git');
+  fs.writeFileSync(f, cuerpo, { mode: 0o755 });
+  // en Windows, con su `.exe` al lado: sin él, Node corre el git de verdad
+  windowsShim(f);
+}
+
 // 🔴 Falla con: un git que no termina (un `git apply` colgado, sin consumir CPU) dejaba «Correr las pruebas» parado sin
 //    límite: la copia de trabajo se armaba con execFileSync sin tope. Ahora cada llamada a git tiene su tope, y al vencer
 //    la copia no se arma y el chequeo sale «no medido» con el motivo.
@@ -1642,7 +1662,7 @@ test('CopiaDeTrabajo_GitColgado_NoMedidoConMotivo — un git que no termina se c
   // un git de juguete: se queda dormido en `apply`; lo demás lo hace el git de verdad
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = apply ] && exec sleep 300; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nfor a in "$@"; do [ "$a" = apply ] && ${GIT_DORMIDO}; done\nexec "${real}" "$@"\n`);
   const guion = `const c = require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).crearCopiaDeTrabajo(${JSON.stringify(repo)}, () => {}, { topeMs: 1500 });
 process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
   const inicio = Date.now();
@@ -1653,11 +1673,88 @@ process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
   assert.match(c.motivo, /git apply no terminó en 1,5 s/);
   assert.ok(Date.now() - inicio < 20000, 'se cortó a su tope');
   // un git que no contesta si el repo tiene commits no se lee como «sin commits» (eso mutaría en el propio repo)
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = rev-parse ] && exec sleep 300; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nfor a in "$@"; do [ "$a" = rev-parse ] && ${GIT_DORMIDO}; done\nexec "${real}" "$@"\n`);
   const s = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).sinCommits(${JSON.stringify(repo)}, 1500)))`],
     { encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
   assert.equal(s.stdout, 'null', `un rev-parse colgado no es «sin commits» (${s.stderr})`);
   assert.equal(checker.sinCommits(repo), false, 'con git sano, el repo tiene commits');
+});
+
+// Lo que pasa en Windows: el tope corta sólo al git lanzado, y un hijo suyo que sigue vivo tiene su salida. Con tubos,
+// en Windows spawnSync esperaría a ese hijo; con la salida a archivos (la rama de Windows de gitSync), vuelve al vencer
+// el tope. El cuelgue sólo se ve en Windows: en macOS y Linux spawnSync vuelve igual. El git de juguete deja su hijo
+// dormido y anota su número para cortarlo al final: en el bash de Git, el de Windows (/proc/<n>/winpid), porque el de
+// MSYS que da `$!` puede ser el de otro proceso de Windows.
+function gitConHijoDormido(cuando) {
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
+  const pids = path.join(bin, 'pids');
+  const anotar = `p=$!; if [ -r /proc/$p/winpid ]; then cat /proc/$p/winpid >> "${pids}"; else echo $p >> "${pids}"; fi`;
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif ${cuando}; then echo a medias; sleep 60 & ${anotar}; wait; fi\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  windowsShim(path.join(bin, 'git'));
+  const limpiar = () => {
+    let ps = [];
+    try { ps = fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number); } catch { /* no durmió */ }
+    for (const p of ps) { try { process.kill(p, 'SIGKILL'); } catch { /* ya terminó */ } }
+    try { fs.rmSync(bin, { recursive: true, force: true }); } catch { /* el hijo la tiene abierta */ }
+  };
+  return { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, limpiar };
+}
+
+test('GitSync_SalidaAArchivos_VuelveAunqueUnHijoTengaLaSalida — en Windows el tope corta sólo al lanzador de git', () => {
+  const { env, limpiar } = gitConHijoDormido('true');
+  try {
+    const guion = `const r = require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).gitSync(['status'], { timeout: 1500, platform: 'win32' });
+process.stdout.write(JSON.stringify({ codigo: r.error && r.error.code, salida: r.stdout }));`;
+    const inicio = Date.now();
+    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 30000, env });
+    assert.notEqual(r.signal, 'SIGTERM', `gitSync quedó colgado más de 30 s (${r.stderr})`);
+    const c = JSON.parse(r.stdout);
+    assert.equal(c.codigo, 'ETIMEDOUT', 'vence el tope');
+    assert.match(c.salida, /a medias/, 'lo que git escribió antes del corte se lee del archivo');
+    assert.ok(Date.now() - inicio < 20000, 'vuelve al tope, no al terminar el hijo');
+  } finally { limpiar(); }
+});
+
+// En macOS y Linux spawnSync vuelve al tope aunque un hijo tenga los tubos: la prueba de arriba sólo mide el cuelgue
+// en la CI de Windows. Ésta mide en cualquier sistema que la rama de Windows no le da tubos a git.
+test('GitSync_Windows_SalidaAArchivosNoATubos — la entrada, la salida y los errores van por archivos', () => {
+  const llamadas = [];
+  const lanzar = (cmd, args, o) => {
+    const entrada = typeof o.stdio[0] === 'number' ? fs.readFileSync(o.stdio[0], 'utf8') : undefined;
+    llamadas.push({ cmd, args, stdio: o.stdio, input: o.input, entrada, timeout: o.timeout });
+    if (typeof o.stdio[1] === 'number') fs.writeSync(o.stdio[1], 'lo leído');
+    if (typeof o.stdio[2] === 'number') fs.writeSync(o.stdio[2], 'un aviso');
+    return { status: 0, signal: null, stdout: null, stderr: null };
+  };
+  const r = checker.gitSync(['status'], { timeout: 1500, platform: 'win32', lanzar });
+  assert.equal(llamadas[0].cmd, 'git');
+  assert.equal(llamadas[0].stdio[0], 'ignore', 'sin input, la entrada no se abre');
+  assert.equal(typeof llamadas[0].stdio[1], 'number', 'la salida a un archivo, no a un tubo');
+  assert.equal(typeof llamadas[0].stdio[2], 'number', 'los errores a un archivo, no a un tubo');
+  assert.equal(llamadas[0].timeout, 1500);
+  assert.deepEqual([r.stdout, r.stderr, r.status], ['lo leído', 'un aviso', 0]);
+  checker.gitSync(['apply', '-'], { timeout: 1500, platform: 'win32', lanzar, input: 'parche' });
+  assert.equal(typeof llamadas[1].stdio[0], 'number', 'con input, la entrada también desde un archivo: un tubo de entrada también colgaba');
+  assert.equal(llamadas[1].entrada, 'parche', 'el archivo de entrada trae el input');
+  assert.equal(llamadas[1].input, undefined, 'sin input por tubo');
+  // fuera de Windows, tubos como siempre
+  checker.gitSync(['status'], { timeout: 1500, platform: 'linux', lanzar: (c, a, o) => { llamadas.push({ stdio: o.stdio }); return { status: 0 }; } });
+  assert.equal(llamadas[2].stdio, undefined);
+});
+
+test('CopiaDeTrabajo_Windows_GitQueEscribeVence_DiceQuePuedeSeguirVivo — la copia no se arma y el motivo avisa', () => {
+  const repo = mkRepo();
+  const { env, limpiar } = gitConHijoDormido('case "$*" in *apply*) true;; *) false;; esac');
+  try {
+    const guion = `const c = require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).crearCopiaDeTrabajo(${JSON.stringify(repo)}, () => {}, { topeMs: 1500, platform: 'win32' });
+process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
+    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 30000, env });
+    assert.notEqual(r.signal, 'SIGTERM', `la copia quedó colgada más de 30 s (${r.stderr})`);
+    const c = JSON.parse(r.stdout);
+    assert.equal(c.dir, null, 'sin copia: el chequeo sale «no medido»');
+    assert.match(c.motivo, /git apply no terminó en 1,5 s y se cortó; en Windows ese git puede seguir vivo y tocar la copia /);
+  } finally { limpiar(); }
 });
 
 // El chequeo entero con un git de juguete que se duerme cuando `cuando` (un pedazo de shell sobre "$*") da verdadero:
@@ -1665,7 +1762,7 @@ process.stdout.write(JSON.stringify({ dir: c.dir, motivo: c.motivo }));`;
 function chequeoConGitColgado(repo, cuando) {
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-mutcheck-git-'));
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif ${cuando}; then exec sleep 300; fi\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  gitDeJuguete(bin, `#!/bin/sh\nif ${cuando}; then ${GIT_DORMIDO}; fi\nexec "${real}" "$@"\n`);
   const guion = `require(${JSON.stringify(path.join(SCRIPTS, 'mutation-check.js'))}).runMutationCheck({ repo: ${JSON.stringify(repo)},
   storyPath: ${JSON.stringify(path.join(repo, 'story-con-tests.md'))}, log: () => {}, topeGitMs: 1500 })
   .then((r) => process.stdout.write(JSON.stringify({ exitCode: r.exitCode, motivo: r.result && r.result.motivo, skipped: r.result && r.result.skipped })));`;

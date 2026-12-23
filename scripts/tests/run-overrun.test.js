@@ -76,7 +76,8 @@ test('T3 Hook_AvisaALaSesionYLoAnota — después de una herramienta, el aviso v
   marcador(sdir, { startedAt: new Date(Date.now() - 300 * MIN).toISOString(), estimate_min: 30 });
   W.appendSpan(sdir, { sid: SID, tool: 'claude', desde: Date.now() - 200 * MIN, hasta: Date.now() - 60 * MIN });
   const correr = () => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: SID, tool_name: 'Bash', cwd: home }),
-    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+    // USERPROFILE también: en Windows node saca la carpeta personal de ahí
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
   const r = correr();
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);

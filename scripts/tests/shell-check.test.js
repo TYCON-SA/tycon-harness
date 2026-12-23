@@ -32,6 +32,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: cada herramienta de juguete lleva su .exe al lado (fuera de Windows no hace nada)
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 // bash 3.2 por su huella (public-ci.sh): su copia de public.ecr.aws
@@ -137,6 +139,7 @@ test('@story-10.13 @ac-2 T3b Shell_RenameCarriesBaseline — un guion que se mue
 test('@story-10.13 @ac-5 T6b Shell_EmptyExitOne_NotMeasured — shellcheck que sale 1 sin decir nada no miró: nunca verde', (t) => {
   const fake = path.join(tmp(t, 'sc-mudo-'), 'shellcheck');
   fs.writeFileSync(fake, `#!/bin/sh\n[ "$1" = --version ] && { echo "version: ${PINNED}"; exit 0; }\nexit 1\n`, { mode: 0o755 });
+  windowsShim(fake);
   const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
   const r = run(['check', '--ci', '--root', d], { cwd: d, bin: fake });
   assert.equal(r.code, 3, r.out);
@@ -190,6 +193,7 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
   const fake = path.join(tmp(t, 'bash5-'), 'bash');
   fs.writeFileSync(fake, '#!/bin/sh\necho "bash 5.2.15(1)-release"\nexit 0\n', { mode: 0o755 });
+  windowsShim(fake);
   const r = run(['parse', '--bash', fake, '--root', d], { cwd: d });
   assert.equal(r.code, 3, r.out);
   assert.match(r.out, /no es bash 3\.2: bash 5\.2/);
@@ -290,8 +294,9 @@ test('@story-10.13 @ac-8 T9 Tolerate_OldLines_Green — los `|| true` de antes n
   assert.equal(run(['check', '--ci', '--root', d, '--base', 'HEAD~1'], { cwd: d, bin }).code, 0);
 });
 
-// En Windows node no corre un git ni un bash falsos de shell: ahí no hay cómo colgarlos desde la prueba.
-const NO_FAKES = process.platform === 'win32' ? 'los programas falsos de shell no corren en Windows' : false;
+// En Windows un git o un bash falsos que se cuelgan corren por su lanzador .exe, y el tope corta el lanzador pero no lo
+// que quedó colgado debajo: ahí la prueba no los puede cortar.
+const NO_FAKES = process.platform === 'win32' ? 'en Windows el tope corta el lanzador del programa falso, no lo que quedó colgado debajo' : false;
 const fakeBin = (t, name, body) => {
   const f = path.join(tmp(t, 'cuelga-'), name);
   fs.writeFileSync(f, `#!/bin/sh\n${body}`, { mode: 0o755 });

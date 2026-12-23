@@ -40,7 +40,9 @@ after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: tr
 
 const FECHA = '2026-01-01T10:00:00';
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA };
-const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args],{ env: GIT_ENV, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+// sin conversión de finales de línea: con `core.autocrlf=true`, lo que trae Git para Windows, una copia baja con `\r\n` y los
+// casos que cambian un renglón de la historia no lo encuentran
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args],{ env: GIT_ENV, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
 
 // Un comando con dos subcomandos: el cambio cae en `build`.
 const CLI = ['#!/usr/bin/env node', "'use strict';", 'const sub = process.argv[2];', 'switch (sub) {', "  case 'build':", "    console.log('armado');", '    break;', '  default:', "    console.log('uso');", '}', ''].join('\n');

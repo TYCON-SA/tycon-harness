@@ -74,13 +74,16 @@ const firstLines = (s, n = 2) => String(s || '').trim().split('\n').filter(Boole
 
 /**
  * El error de lanzar un hook, o null si el hook CORRIÓ. Un hook que sale sin leer su payload (no lo necesita) cierra la
- * entrada antes de que spawnSync termine de escribirla: spawnSync trae EPIPE y, además, el código de salida del hook.
- * Eso no es «no pude lanzarlo»: el hook corrió y su código de salida vale. Pasa de a ratos con un hook de `exit 0`
- * («no pude lanzarlo (spawnSync … EPIPE)»).
+ * entrada antes de que spawnSync termine de escribirla: spawnSync trae EPIPE (EOF en Windows) y, además, el código de
+ * salida del hook. Eso no es «no pude lanzarlo»: el hook corrió y su código de salida vale. Pasa de a ratos con un hook
+ * de `exit 0` («no pude lanzarlo (spawnSync … EPIPE)»). Uno que no arrancó o que cortó una señal no trae código: es un
+ * error. Escrito acá y no con `scripts/lib/script-output.js`: en la copia fija del instalador esa carpeta no está, y la
+ * salud que no carga se da por buena.
  */
-function launchError(r) {
+function launchError(r, platform = process.platform) {
   if (!r.error) return null;
-  return r.error.code === 'EPIPE' && typeof r.status === 'number' ? null : r.error;
+  const closedInput = r.error.code === 'EPIPE' || (platform === 'win32' && r.error.code === 'EOF');
+  return closedInput && typeof r.status === 'number' && !r.signal ? null : r.error;
 }
 
 /**

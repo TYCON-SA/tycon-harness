@@ -278,7 +278,7 @@ function formaQuePidePermiso(cmd, { tmpdir = os.tmpdir(), home = os.homedir() } 
 /** El texto de la negativa: qué lo frenaría y cómo reescribirlo para que pase solo. */
 function textoDeLaNegativa(f) {
   return `Esta sesión corre de fondo y este comando haría que Claude Code pida permiso a una persona: ${f.que}. `
-    + 'Nadie lo contesta en una sesión de fondo, y mientras espera la sesión no lee mensajes. Reescribilo antes de '
+    + 'Nadie lo contesta en una sesión de fondo, y mientras espera la sesión no lee mensajes.\nCómo seguir: reescribilo antes de '
     + 'correrlo: un `rm` por llamada, con la ruta literal y absoluta de lo que borrás (sin `$(...)`, sin variables con '
     + 'comodines y fuera de un `bash -c`), o no borres: lo que dejaste en el TMPDIR del sistema lo limpia la máquina. '
     + 'Las salidas, en el TMPDIR del sistema. El resto del comando, en llamadas aparte.';

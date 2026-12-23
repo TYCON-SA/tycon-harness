@@ -14,6 +14,8 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const LIB = path.join(__dirname, '..', 'lib', 'live-sessions.js');
 const LS = require(LIB);
+// niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
+const NA = require('./lib/no-access.js');
 
 const MIN = 60 * 1000;
 function toy() {
@@ -127,19 +129,21 @@ test('LS3 BothSources_OnceAndSelfExcluded @story-8.292 @ac-1', () => {
   assert.deepStrictEqual(JSON.parse(cli.stdout).sessions.map((s) => s.id), ['ffff6666-otra']);
 });
 
-test('LS4 Unreadable_GoesToProblems @story-8.292 @ac-1 @ac-11', { skip: process.getuid && process.getuid() === 0 ? 'como root se lee todo' : false }, () => {
+// la carpeta de transcripciones tiene que seguir siendo una carpeta: un archivo en su lugar (ENOTDIR) es «no hay»,
+// no «no se pudo leer». Se niega con los permisos, que no frenan como root ni como administrador con respaldo
+test('LS4 Unreadable_GoesToProblems @story-8.292 @ac-1 @ac-11', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   // 🔴 mutación: callar lo que no se pudo leer, o contar el marcador roto como vivo
   const t = toy();
   const checkout = repo(t, 'producto');
   marker(t, 'roto', '{ esto no es json', { name: 'roto.json' });
   const projects = path.join(t.home, '.claude', 'projects');
-  fs.chmodSync(projects, 0o000);
+  NA.sinLecturaPorPermiso(projects);
   try {
     const r = others(t, checkout);
     assert.deepStrictEqual(r.sessions, []);
     assert.ok(r.problems.some((p) => /transcripciones/.test(p)), r.problems.join('\n'));
     assert.ok(r.problems.some((p) => /roto\.json/.test(p)), r.problems.join('\n'));
-  } finally { fs.chmodSync(projects, 0o755); }
+  } finally { NA.devolver(projects, 0o755); }
 });
 
 test('LS6 Transcript_RepoPathWithUnderscoreOrSpace_IsFound @story-8.292 @ac-1', () => {

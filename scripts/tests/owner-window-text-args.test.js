@@ -19,8 +19,11 @@ const path = require('path');
 const ow = require('../lib/owner-window.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const PIPELINE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
-const PENDING = path.join(RAIZ, 'scripts', 'tools', 'pending.js');
+// los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js); con `\` el freno no
+// reconoce la herramienta de fichas y lee su texto como un comando
+const { shellPath } = require('./lib/shell-path.js');
+const PIPELINE = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js'));
+const PENDING = shellPath(path.join(RAIZ, 'scripts', 'tools', 'pending.js'));
 const VUELTA = ['extra-round'];
 
 // T1 TextoDeUnaFicha_QueNombraLaFirma_NoLaPide
@@ -106,7 +109,7 @@ test('T4 GuionDeDiagnosticoEnUnaCarpetaFija_NoPideFirma', () => {
 //    texto a la sesión nueva como un argumento, sin consola; lo que esa sesión corra lo mira su propio freno. Sólo vale
 //    para la herramienta de este mismo arnés: un archivo con ese nombre en otra carpeta puede ser cualquier guion.
 test('T5 EncargoDeLaCoordinacion_QueNombraLaFirma_NoLaPide', () => {
-  const COORD = path.join(RAIZ, 'scripts', 'tools', 'coordination.js');
+  const COORD = shellPath(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
   const encargo = '"Pedí el carril rápido (marker.js adhoc set) con los archivos que toques; nunca marker.js set-autonomous false"';
   for (const c of [
     `node "${COORD}" open --name Rattin-12 --cwd /tmp/r --prompt ${encargo}`,

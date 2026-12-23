@@ -787,7 +787,14 @@ test('Rehearsal_LineEndings_CountsEveryFile_AndSeesTheOnesWithCr', { skip: !has(
     const bash = L.scanPath('bash')[0] || null;
     const eol = T.eolFacts(repo, { env: process.env, bash });
     assert.deepStrictEqual([eol.sh.total, eol.sh.with_cr, eol.sh.first, eol.ps1.total, eol.ps1.with_cr, eol.gitattributes], [2, 1, ['dir/b con espacio.sh'], 2, 1, false], JSON.stringify(eol));
-    if (bash) assert.ok(eol.bash_reads_first.file === 'dir/b con espacio.sh' && eol.bash_reads_first.exit !== 0, `bash no lee un .sh con \\r: ${JSON.stringify(eol.bash_reads_first)}`);
+    // lo que se afirma es que se midió (cuál archivo, con qué salida, qué dijo), no lo que contesta bash: depende de cuál
+    // bash es el primero del PATH. En la máquina Windows medida dio 2 (el informe de fixtures/windows); en el agente de
+    // Windows de GitHub, 0. Fuera de Windows bash no lee un .sh con \r, y ahí sí se afirma
+    if (bash) {
+      const b = eol.bash_reads_first;
+      assert.ok(b && b.file === 'dir/b con espacio.sh' && (Number.isInteger(b.exit) || b.error), `no midió qué hace bash con un .sh con \\r (${bash}): ${JSON.stringify(b)}`);
+      if (process.platform !== 'win32') assert.ok(b.exit !== 0, `bash no lee un .sh con \\r: ${JSON.stringify(b)}`);
+    }
     // el contador del escenario measure, el mismo arreglo
     const probe = require(path.join(DIR, 'install-probe.js'));
     const counted = probe.shellFilesWithCr(repo, process.env);

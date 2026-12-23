@@ -63,7 +63,8 @@ if [ ! -f "$ARNES/.engram-project" ] && [ ! -d "$ARNES/.engram" ]; then
 else
   OUT="$(cd "$ARNES" && engram sync --project tycon 2>&1)"
   echo "$OUT" | grep -iE "error|panic|failed" >/dev/null && bad "sync falló: $(echo "$OUT"|head -2)" || ok "sync escribió sin error"
-  MV="$(python3 -c "import json;print(json.load(open('$ARNES/.engram/manifest.json'))['version'])" 2>/dev/null)"
+  # la ruta va como argumento y no dentro del código: así el bash de Git la pasa a la forma de Windows, que node abre
+  MV="$(node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version; process.stdout.write(v === undefined ? "" : (typeof v === "number" || typeof v === "string") ? String(v) : JSON.stringify(v))' "$ARNES/.engram/manifest.json" 2>/dev/null)"
   # 1: el formato de siempre. 2: el que escribe engram 2.x/3.x cuando el proyecto tiene sesiones propias; la versión
   # anterior no lo escribe, así que el paso 5 tiene que medir que lo lee. Otro número no se conoce: rojo.
   case "$MV" in

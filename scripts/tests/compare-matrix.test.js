@@ -170,7 +170,8 @@ test('T41 CompareMatrix_Detalle_UnaLineaPorHistoria @story-8.193 @ac-25', () => 
     assert.strictEqual(l.status, 'review');
   }
   assert.strictEqual(lineas.find((l) => l.ruta.includes('cambia')).cambio, 'verde-a-rojo');
-  assert.strictEqual(fs.statSync(detalle).mode & 0o077, 0, 'la lista nombra proyectos: sólo la lee quien la escribió');
+  // Windows no tiene los modos de Unix (sus permisos van en la lista del archivo): ahí el modo no se mide
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(detalle).mode & 0o077, 0, 'la lista nombra proyectos: sólo la lee quien la escribió');
   const { total } = JSON.parse(r.stdout);
   assert.strictEqual(lineas.filter((l) => l.cambio === 'verde-a-rojo').length, total.verdeARojo);
 });
@@ -219,5 +220,5 @@ test('T53 CompareMatrix_SinMedir_Sale2 @story-8.193 @ac-25 @ac-29', () => {
   fs.chmodSync(viejo, 0o644);
   const r = comparar([...base, '--repo', `repo-a=${repo}`, '--detail', viejo]);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(fs.statSync(viejo).mode & 0o077, 0);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(viejo).mode & 0o077, 0, 'sólo quien lo escribe (modo de Unix; en Windows no se mide)');
 });

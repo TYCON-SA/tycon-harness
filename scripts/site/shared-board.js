@@ -14,7 +14,8 @@
  *   - un renombre a medias no pierde el tablero: en un disco compartido por red (y en Windows) renombrar el temporal
  *     encima de un archivo abierto falla con EACCES, EPERM o EBUSY, y el destino puede quedar borrado igual. Se reintenta;
  *     si el destino ya no está, el temporal queda, su nombre y su huella van a `estado.json`, y la próxima lectura recupera
- *     ése y ningún otro. La vista de la oficina lee en la misma fila que las escrituras, así ninguna lectura tiene el
+ *     ése; sin esa anotación, sólo el único temporal que no es más viejo que el contador. Sin tablero.json y con un rastro
+ *     de que hubo uno, el sitio contesta «perdido», nunca «sin tablero, listo para migrar». La vista de la oficina lee en la misma fila que las escrituras, así ninguna lectura tiene el
  *     archivo abierto mientras se renombra.
  * Casos: scripts/tests/site-shared-board.test.js
  */
@@ -84,7 +85,8 @@ const lineasComoReglas = (lineas) => (lineas || []).map((l) => String(l).replace
 const ESTADOS = {
   sin_disco: () => falla(409, 'sin_disco', t(POR_DEFECTO, 'tablero.sinDisco')),
   sin_tablero: () => falla(409, 'sin_tablero', t(POR_DEFECTO, 'tablero.sinTablero')),
-  tablero_perdido: () => falla(409, 'tablero_perdido', t(POR_DEFECTO, 'tablero.perdido')),
+  // con temporales en el disco, los nombra: quien repone el tablero compara el más nuevo antes de migrar una copia
+  tablero_perdido: ({ temporales = [] } = {}) => falla(409, 'tablero_perdido', `${t(POR_DEFECTO, 'tablero.perdido')}${temporales.length ? ` · ${temporales.length === 1 ? 'queda 1 temporal' : `quedan ${temporales.length} temporales`} del tablero en el disco, que el sitio no eligió solo (${temporales.slice(0, 5).join(', ')}): no se migra una copia sin compararla con ellos` : ''}`, temporales.length ? { temporales } : {}),
 };
 
 /** El tablero sin lo que es sólo del sitio (`meta.pedidos`): lo que devuelve una lectura y sobre lo que se calcula la base. */
@@ -216,38 +218,77 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   const huellaDe = (texto) => crypto.createHash('sha256').update(texto).digest('hex');
   const esTemporalDelTablero = (n) => typeof n === 'string' && n.startsWith(path.basename(f.tablero)) && TEMPORAL.test(n.slice(path.basename(f.tablero).length));
 
+  /** Los temporales del tablero que hay en la carpeta. */
+  async function temporalesDelTablero() {
+    try { return (await fsp.readdir(dir)).filter(esTemporalDelTablero); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  }
+
   /**
-   * Sin tablero.json, el temporal que `guardar` anotó en `estado.json` al fallar el renombre, si sigue en el disco con
-   * su misma huella: se renombra a tablero.json y queda en la historia. Ningún otro temporal: uno viejo traería un
-   * tablero viejo. Devuelve su nombre, o null.
+   * El temporal que `guardar` anotó en `estado.json` al fallar el renombre, si sigue con su misma huella. Si el disco
+   * tampoco dejó anotarlo (el mismo EACCES puede borrar estado.json), el único temporal que hay, si es un tablero y
+   * su fila más alta no es menor que el contador del sitio: uno viejo, o uno entre varios, traería un tablero viejo.
    */
-  async function recuperarDelTemporal(estado) {
+  async function temporalQueSirve(estado, temporales) {
     const anotado = esObjeto(estado) && esObjeto(estado.temporal) ? estado.temporal : null;
-    if (!anotado || !esTemporalDelTablero(anotado.nombre) || typeof anotado.huella !== 'string') return null;
-    const ruta = path.join(path.dirname(f.tablero), anotado.nombre);
-    const texto = await leerTexto(ruta);
-    if (texto == null || huellaDe(texto) !== anotado.huella) return null;
-    await fsp.rename(ruta, f.tablero);
-    const { temporal: _t, ...resto } = estado;
-    try { await escribirAparte(f.estado, `${JSON.stringify({ ...resto, hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
-    try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), comando: 'recuperado', fila: null, temporal: anotado.nombre })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
-    log(`tablero: recuperé tablero.json del temporal ${anotado.nombre}`);
-    return anotado.nombre;
+    if (anotado && esTemporalDelTablero(anotado.nombre) && typeof anotado.huella === 'string') {
+      const texto = await leerTexto(path.join(dir, anotado.nombre));
+      if (texto != null && huellaDe(texto) === anotado.huella) return anotado.nombre;
+    }
+    if (temporales.length !== 1) return null;
+    let raw;
+    try { raw = JSON.parse(await leerTexto(path.join(dir, temporales[0]))); } catch { return null; }
+    if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) return null;
+    const alta = raw.pendientes.reduce((m, r) => Math.max(m, esObjeto(r) ? Number(String(r.id).slice(2)) || 0 : 0), 0);
+    const nums = (await leerJson(f.numeros)).valor;
+    const contador = Math.max(esObjeto(estado) && Number.isInteger(estado.ultimo) ? estado.ultimo : 0, esObjeto(nums) && Number.isInteger(nums.ultimo) ? nums.ultimo : 0);
+    if (alta < contador) return null;
+    // y no es de antes del último cambio que entró: cada cambio guardado se anota en la historia después de su tablero, y
+    // uno que falla no la toca. Un temporal más viejo que la historia (un borrado que falló) traería un tablero viejo
+    const hora = async (p) => { try { return (await fsp.stat(p)).mtimeMs; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+    const deLaHistoria = await hora(f.historia);
+    const delTemporal = await hora(path.join(dir, temporales[0]));
+    return deLaHistoria == null || (delTemporal != null && delTemporal >= deLaHistoria) ? temporales[0] : null;
+  }
+
+  /** Sin tablero.json, el temporal que sirve se renombra a tablero.json y queda en la historia. Devuelve su nombre, o null. */
+  async function recuperarDelTemporal(estado, temporales) {
+    const nombre = await temporalQueSirve(estado, temporales);
+    if (!nombre) return null;
+    await fsp.rename(path.join(dir, nombre), f.tablero);
+    const { temporal: _t, ...resto } = esObjeto(estado) ? estado : {};
+    try { await escribirAparte(f.estado, `${JSON.stringify({ ...resto, hubo: true, hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), comando: 'recuperado', fila: null, temporal: nombre })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
+    log(`tablero: recuperé tablero.json del temporal ${nombre}`);
+    return nombre;
   }
 
   /** Borra los temporales del tablero que quedaron de antes: con tablero.json escrito, ninguno sirve. */
   async function borrarTemporalesViejos() {
     let nombres;
-    try { nombres = await fsp.readdir(path.dirname(f.tablero)); } catch { return; }
-    for (const n of nombres) if (esTemporalDelTablero(n)) { try { await fsp.unlink(path.join(path.dirname(f.tablero), n)); } catch { /* lo saca la próxima */ } }
+    try { nombres = await temporalesDelTablero(); } catch { return; }
+    for (const n of nombres) { try { await fsp.unlink(path.join(dir, n)); } catch { /* lo saca la próxima */ } }
+  }
+
+  /**
+   * Sin tablero.json: «perdido» si hubo uno, o si queda un rastro (el contador, la historia, la marca de la migración o
+   * un temporal) aunque el disco haya borrado estado.json; «sin tablero, listo para migrar» sólo en una carpeta limpia,
+   * porque migrar desde una máquina con un tablero viejo pisaría el del sitio. Un rastro que no se puede mirar no es
+   * «no hay rastro»: el error sube.
+   */
+  async function sinTableroJson(estado, temporales) {
+    const rastro = (estado && estado.hubo) || temporales.length > 0 || (await existe(f.numeros)) || (await existe(f.historia)) || (await existe(f.migracion));
+    return rastro ? { estado: 'tablero_perdido', temporales } : { estado: 'sin_tablero' };
   }
 
   /** Lo que hay en el disco: el estado del tablero, el tablero, el contador y la hora de su archivo. */
   async function leerTodo() {
     const estado = (await leerJson(f.estado)).valor;
     let tablero = await leerJson(f.tablero);
-    if (tablero.valor == null && (await recuperarDelTemporal(estado))) tablero = await leerJson(f.tablero);
-    if (tablero.valor == null) return { estado: estado && estado.hubo ? 'tablero_perdido' : 'sin_tablero' };
+    if (tablero.valor == null) {
+      const temporales = await temporalesDelTablero();
+      if (await recuperarDelTemporal(estado, temporales)) tablero = await leerJson(f.tablero);
+      else return sinTableroJson(estado, temporales);
+    }
     const raw = tablero.valor;
     if (!esObjeto(raw) || (raw.pendientes != null && !Array.isArray(raw.pendientes))) throw new Error('el tablero no tiene la forma de un tablero');
     const nums = await leerJson(f.numeros);
@@ -576,7 +617,10 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const mayor = filas.reduce((m, r) => Math.max(m, Number(String(r.id).slice(2)) || 0), 0);
     if (nums.ultimo < mayor) return { problema: regla([`el contador (T-${nums.ultimo}) es menor que la fila más alta (T-${mayor})`]) };
     const estado = (await leerJson(f.estado)).valor;
-    const delSitio = esObjeto(estado) && Number.isInteger(estado.ultimo) ? estado.ultimo : 0;
+    // el contador del disco también: sin estado.json (el disco lo borró), es lo que dice hasta dónde llegó el tablero
+    let delDisco = null;
+    try { delDisco = (await leerJson(f.numeros)).valor; } catch { /* roto: lo cubre el estado */ }
+    const delSitio = Math.max(esObjeto(estado) && Number.isInteger(estado.ultimo) ? estado.ultimo : 0, esObjeto(delDisco) && Number.isInteger(delDisco.ultimo) ? delDisco.ultimo : 0);
     if (nums.ultimo < delSitio) return { problema: regla([`el contador que llega (T-${nums.ultimo}) es menor que el último que dio el sitio (T-${delSitio}): los números no bajan`]) };
     return { textos, filas, ultimo: nums.ultimo, estado: esObjeto(estado) ? estado : {} };
   }
@@ -614,6 +658,8 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         return falla(500, 'disco', `no pude pasar ${MIGRACION_ARCHIVOS[k]} (${e.code || e.message}): el sitio sigue sin tablero, se repite la migración`);
       }
     }
+    // un temporal de antes de la migración ya no sirve: si el tablero se perdiera otra vez, no tiene que parecer el bueno
+    await borrarTemporalesViejos();
     const hora = new Date(ahora()).toISOString();
     const ultimo = Math.max(j.ultimo, Number.isInteger(j.estado.ultimo) ? j.estado.ultimo : 0);
     try { await escribirAparte(f.estado, `${JSON.stringify({ ...j.estado, hubo: true, ultimo, hora: ahora(), ...(B.validZone(cuerpo.zona) ? { zona: cuerpo.zona } : {}) })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
@@ -921,7 +967,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         log(`tablero: no pude leer el tablero (${e.code || e.message})`);
         return falla(500, 'disco', `no pude leer el tablero (${e.code || e.message})`);
       }
-      if (todo.estado !== 'cargado') return ESTADOS[todo.estado]();
+      if (todo.estado !== 'cargado') return ESTADOS[todo.estado](todo);
       if (comando === 'read') return leer(todo, cuerpo.zona, quien);
       if (comando === 'photos') {
         await anotarFoto(todo.raw.pendientes, cuerpo.zona);

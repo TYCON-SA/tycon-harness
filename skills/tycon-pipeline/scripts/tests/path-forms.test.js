@@ -91,3 +91,32 @@ test('T16 AtddCommitGate_RutasMezcladas @story-8.115 @ac-14 — atdd-commit-gate
     fs.rmSync(state, { recursive: true, force: true });
   }
 });
+
+// Tres lugares guardaban o comparaban una ruta relativa al repo hecha con `path.relative`, que en Windows da `\`. Cada
+// prueba mide con `path.win32` lo que ese lugar necesita y comprueba que lo calcula con `posixRelative`: si vuelve a
+// `path.relative`, la prueba se pone en rojo también en la Mac.
+const fuente = (rel) => fs.readFileSync(path.join(LIB, rel), 'utf8');
+
+// 🔴 Falla con: la ruta de la historia anotada con `\` en Windows; la constancia de la matriz no coincide con la que
+//    busca el paso a done.
+test('T-1963 RutaDeLaHistoria_ConBarraNormal — la constancia de la matriz se anota y se busca con /', () => {
+  assert.strictEqual(pf.posixRelative('C:\\repo', 'C:\\repo\\specs\\story-9.1-x.md', path.win32), 'specs/story-9.1-x.md');
+  assert.match(fuente('reviewed-diff.js'), /storyRel: posixRelative\(real\(raiz\), real\(storyPath\)\)/, 'dondeViveLaHistoria arma storyRel con posixRelative');
+});
+
+// 🔴 Falla con: un archivo nuevo pasado con su ruta entera que no se encuentra en la lista de git (con `/`) y no le llega
+//    al revisor, ni en la lista de archivos que se le muestra.
+test('T-1963 ArchivoNuevoDelRevisor_ConBarraNormal — se busca en la lista de git y se muestra con /', () => {
+  const nuevos = new Set(['src/nuevo.js']);
+  assert.ok(nuevos.has(pf.posixRelative('C:\\repo', 'C:\\repo\\src\\nuevo.js', path.win32)), 'el nuevo está en la lista de git');
+  const ctx = fuente('pipeline-advisor-context.js');
+  assert.match(ctx, /const rutaDelRepo = \(f\) => \(path\.isAbsolute\(f\) \? posixRelative\(repo, f\) : f\);/, 'la ruta del repo sale de posixRelative');
+  assert.match(ctx, /filter\(\(f\) => git\.untracked\.has\(rutaDelRepo\(f\)\)\)/, 'los nuevos se buscan con esa ruta');
+  assert.match(ctx, /\.\.\.propios\.map\(rutaDelRepo\)/, 'la lista que se muestra usa la misma ruta');
+});
+
+// 🔴 Falla con: `git show HEAD:<ruta>` con `\`, que git no encuentra; el revisor de dependencias corre aunque nada cambie.
+test('T-1963 PaqueteDeUnaSubcarpeta_ConBarraNormal — git show recibe la ruta con /', () => {
+  assert.strictEqual(pf.posixRelative('C:\\repo', 'C:\\repo\\app\\package.json', path.win32), 'app/package.json');
+  assert.match(fuente('pipeline-advisor-set.js'), /const rel = path\.isAbsolute\(f\) \? posixRelative\(repo, f\) : f;\n\s*const abs = [^\n]*\n\s*let antes = null;/, 'dependenciaCambiada arma la ruta de git show con posixRelative');
+});

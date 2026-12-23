@@ -34,6 +34,8 @@ const APPLY = path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js');
 const LIST = path.join(ROOT, 'scripts', 'setup', 'hooks-list.json');
 const EFFECTS = path.join(ROOT, 'scripts', 'setup', 'install-effects.json');
 const mod = require(APPLY);
+// la misma ruta en cualquier forma: en Windows el comando trae `C:\…` o `C:/…`
+const { hasPath } = require('./lib/path-forms.js');
 
 const sha = (p) => (fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : 'ausente');
 function hashTree(dir) {
@@ -498,7 +500,7 @@ test('T18 Instalador_FrenoEnWindows_RegistraLaFormaQueNoDependeDeLaConsola @stor
   // en Mac y Linux, como siempre
   const posix = { hooks: {} };
   mod.applyToSettings(posix, Object.assign(opts(NONE, 'posix'), { decision: mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'posix', has: () => true }) }));
-  assert.strictEqual(pre(posix)[0], `node "${FLOOR}" --gate "${L.abs('@tcg:freno.js')}"`);
+  assert.strictEqual(pre(posix)[0], `node "${conBarras(FLOOR)}" --gate "${conBarras(L.abs('@tcg:freno.js'))}"`);
   // el lanzador, con un freno de juguete que sale 2: la respuesta «deny» y 0, directo y por el piso
   const juguete = path.join(L.base, 'juguete.js');
   fs.writeFileSync(juguete, "process.stderr.write('frené por el motivo del juguete');\nprocess.exit(2);\n");
@@ -665,6 +667,35 @@ test('W4 Remove_HardLinkRecordedByTheHarness_IsRemoved_OwnFileStays', (t) => {
   assert.ok(fs.existsSync(theirs), 'un archivo propio con otro nombre queda');
   assert.ok(!fs.existsSync(cp.hardLinksFile(home)), 'y deja de estar anotado');
   assert.strictEqual(out.removed.length, 1);
+});
+
+// El mismo settings.json nombrado de dos formas por las piezas registradas (en Windows, `C:/…` de una variable y `C:\…`
+// de path.resolve) se edita UNA vez: con una copia en memoria por cada forma, la segunda escritura devuelve lo que la
+// primera había quitado. 🔴 Sin el arreglo, al desinstalar Claude Code queda la línea de arranque en settings.json.
+test('W4 Remove_SameSettingsFileNamedTwoWays_EditedOnce_BothPiecesGo', (t) => {
+  const { removePieces } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'remove-two-forms-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home'); const tree = path.join(base, 'tree');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(tree);
+  const settings = path.join(home, '.claude', 'settings.json');
+  // la otra forma de la misma ruta: el texto cambia, el archivo es el mismo
+  const otherForm = `${path.dirname(settings)}${path.sep}.${path.sep}settings.json`;
+  fs.writeFileSync(settings, JSON.stringify({
+    theme: 'mío',
+    cleanupPeriodDays: 365,
+    hooks: { SessionStart: [{ hooks: [{ type: 'command', ...SL.newLine(home, process.platform) }] }] },
+  }, null, 2) + '\n');
+  const out = removePieces([
+    { kind: 'startup-line', where: settings, id: 'SessionStart:bootstrap.js' },
+    { kind: 'setting', id: 'cleanupPeriodDays', value: 365, where: otherForm },
+  ], { home, tree, env: {} });
+  const left = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.strictEqual(out.removed.length, 2, `las dos piezas se dan por quitadas: ${JSON.stringify(out)}`);
+  assert.ok(!left.hooks, `la línea de arranque no vuelve: ${JSON.stringify(left)}`);
+  assert.ok(!('cleanupPeriodDays' in left), `el ajuste no vuelve: ${JSON.stringify(left)}`);
+  assert.strictEqual(left.theme, 'mío', 'lo de la persona queda');
 });
 
 test('W4 ApplyHooks_Windows_SameHookByRepoPath_NotDuplicatedByOtherRoot', (t) => {
@@ -845,7 +876,9 @@ test('T16 ApplyHooks_NodeDelArnes_FormaDelComando @story-8.39 @ac-5 — T13 de l
     const stop = commandsOf(settingsOf(L), 'Stop');
     const comienzo = EN_WINDOWS ? comienzoEnWindows(bin, c.name === 'casa simple' ? 'own' : 'path') : c.want(bin);
     assert.deepStrictEqual(stop, [`${comienzo}"${conBarras(L.abs('@tcg:s.js'))}"`], `${c.name}: la forma del .js`);
-    assert.deepStrictEqual(commandsOf(settingsOf(L), 'PreToolUse'), [`bash "${conBarras(L.abs('@tcg:b.sh'))}"`], `${c.name}: el .sh no cambia`);
+    // en Windows, con el Node del arnés escrito por su ruta, un `.sh` va por el lanzador; si no, con `bash`, como en Mac
+    const antesDelSh = EN_WINDOWS && c.name === 'casa simple' ? `${comienzo}"${conBarras(RUN_SH)}"` : 'bash';
+    assert.deepStrictEqual(commandsOf(settingsOf(L), 'PreToolUse'), [`${antesDelSh} "${conBarras(L.abs('@tcg:b.sh'))}"`], `${c.name}: la forma del .sh`);
     // el instalador corrido suelto otra vez (sin harness.js ni TYCON_NODE_BIN): la misma forma, nada que cambiar
     const h = sha(L.settingsPath);
     assert.strictEqual(run(L, [], env).status, 0);
@@ -1036,8 +1069,8 @@ test('T2 ApplyHooks_SinNodeDelArnes_LanzadorYLineaRoja @story-8.93 @ac-2', (t) =
     const L = lab(t, { list: LIST_A(), files: FILES_A, settings: {} });
     const r = run(L, ['--platform', platform]);
     assert.strictEqual(r.status, 0, r.stderr);
-    const fl = platform === 'windows' ? FLOOR.replace(/\\/g, '/') : FLOOR;
-    const ab = (spec) => (platform === 'windows' ? L.abs(spec).replace(/\\/g, '/') : L.abs(spec));
+    const fl = conBarras(FLOOR);
+    const ab = (spec) => conBarras(L.abs(spec));
     const s = settingsOf(L);
     // en Windows el freno va además por el lanzador con --gate: niega en JSON con 0
     const via = platform === 'windows' ? ` "${RUN_SH.replace(/\\/g, '/')}" --gate` : '';
@@ -1062,7 +1095,7 @@ test('T3 ApplyHooks_RutaVieja_SeReArraiga @story-8.93 @ac-3', (t) => {
     const r = run(L, ['--platform', platform]);
     assert.strictEqual(r.status, 0, r.stderr);
     const cmds = commandsOf(settingsOf(L), 'PostToolUse');
-    const live = platform === 'windows' ? L.abs('tycon-pipeline/scripts/anota.js').replace(/\\/g, '/') : L.abs('tycon-pipeline/scripts/anota.js');
+    const live = conBarras(L.abs('tycon-pipeline/scripts/anota.js'));
     assert.strictEqual(cmds.length, 1, `${platform}: uno solo, no el muerto al lado del nuevo: ${JSON.stringify(cmds)}`);
     assert.ok(cmds[0].endsWith(`"${live}"`), `${platform}: la ruta estable: ${cmds[0]}`);
     assert.ok(!cmds[0].includes('2026.10.20.36'), `${platform}: la carpeta borrada no queda`);
@@ -1090,7 +1123,7 @@ test('T3 ApplyHooks_TrasladadoDeMatcherChico_RutaYFormaBien @story-8.93 @ac-3', 
     const cmds = commandsOf(settingsOf(L), 'PostToolUse');
     assert.strictEqual(cmds.length, 1, JSON.stringify(cmds));
     assert.ok(!cmds[0].includes('undefined'), cmds[0]);
-    assert.ok(cmds[0].endsWith(`"${L.abs('tycon-pipeline/scripts/anota.js')}"`), cmds[0]);
+    assert.ok(cmds[0].endsWith(`"${conBarras(L.abs('tycon-pipeline/scripts/anota.js'))}"`), cmds[0]);
   }
 });
 
@@ -1155,10 +1188,27 @@ test('T1 Codex_SinNodeDelArnes_PisoConGateYBarrasNormales @story-8.93 @ac-1', ()
   const formas = C.plantillas(frag);
   const otra = `node C:\\Users\\dev\\copia\\harness\\scripts\\lib\\node-floor.js --gate C:\\Users\\dev\\copia\\skills/${gate}`;
   assert.ok(formas.some((re) => re.test(otra)), 'la forma del piso de otro árbol de Windows es del arnés');
-  assert.ok(formas.some((re) => re.test(pre)), 'y la que acaba de escribir también');
-  // con el Node del arnés, ese Node; apagado a propósito, `node`
-  assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: '/h/node', own: true, switch: 'on' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('/h/node /s/'));
-  assert.ok(C.substitute(frag, ROOT, '/s', { interp: { prefix: 'node', own: false, switch: 'off' } }).hooks.PreToolUse[0].hooks[0].command.startsWith('node /s/'));
+  assert.ok(formas.some((re) => re.test(stop)), 'y la que acaba de escribir también');
+  // lo recién escrito, visto por un despliegue desde otro árbol, se reemplaza y no se suma; el gancho del dev queda. En
+  // Windows el freno va por el lanzador, y se reconoce por él
+  for (const platform of ['darwin', 'win32']) {
+    const interp = { prefix: 'node', own: false, switch: 'on' };
+    const written = C.substitute(frag, ROOT, 'C:/Users/dev/skills', { interp, platform });
+    assert.strictEqual(written.hooks.PreToolUse[0].hooks[0].command.includes('run-sh-hook.js'), platform === 'win32', `${platform}, la vara: el lanzador, sólo en Windows`);
+    written.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'node C:/del-dev/propio.js' }] });
+    const next = C.substitute(frag, 'C:/otra/harness', 'C:/otra/skills', { interp, platform });
+    const merged = C.merge(written, next, 'C:/otra/harness', 'C:/otra/skills', formas);
+    assert.deepStrictEqual(commandsOf(merged, 'PreToolUse'), ['node C:/del-dev/propio.js', ...commandsOf(next, 'PreToolUse')], `${platform}: el freno, una sola vez`);
+    assert.deepStrictEqual(commandsOf(merged, 'Stop'), commandsOf(next, 'Stop'), `${platform}: el del cierre, una sola vez`);
+  }
+  // con el Node del arnés, ese Node; apagado a propósito, `node`. En Windows, un freno va además por el lanzador
+  for (const [platform, via] of [['darwin', ''], ['win32', '/t/scripts/lib/run-sh-hook.js --gate ']]) {
+    for (const interp of [{ prefix: '/h/node', own: true, switch: 'on' }, { prefix: 'node', own: false, switch: 'off' }]) {
+      const out = C.substitute(frag, '/t', '/s', { interp, platform });
+      assert.deepStrictEqual(commandsOf(out, 'PreToolUse'), [`${interp.prefix} ${via}/s/${gate}`], `${platform}, ${interp.prefix}: el freno`);
+      assert.deepStrictEqual(commandsOf(out, 'Stop'), [`${interp.prefix} /s/${gate}`], `${platform}, ${interp.prefix}: el del cierre`);
+    }
+  }
 });
 
 test('T2 Doctor_HooksPorElPiso_CuentanComoProblema @story-8.93 @ac-2', (t) => {
@@ -1257,6 +1307,8 @@ function maquinaConVersiones(t) {
   return { home, version, apuntar, aplicar, comandos, settingsPath, skills, listPath };
 }
 
+// La forma de Mac y Linux también se mide en Windows: es la del instalador de consola corrido por Git Bash.
+// 🔴 Falla con: en Windows, un comando con barras invertidas: los ganchos del arnés cuentan como ajenos.
 test('ApplyHooks_InstalarYActualizar_LosGanchosNombranElEnlace', (t) => {
   const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
   for (const platform of ['posix', 'windows']) {
@@ -1265,12 +1317,13 @@ test('ApplyHooks_InstalarYActualizar_LosGanchosNombranElEnlace', (t) => {
     M.apuntar(vieja);
     let r = M.aplicar(vieja, platform);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(M.comandos().length === 3 && M.comandos().every((c) => c.includes('/.tycon/harness/') && !c.includes('versions')), `${platform}, al instalar: ${JSON.stringify(M.comandos())}`);
+    const linkDir = path.join(M.home, '.tycon', 'harness');
+    assert.ok(M.comandos().length === 3 && M.comandos().every((c) => hasPath(c, linkDir) && !c.includes('versions')), `${platform}, al instalar: ${JSON.stringify(M.comandos())}`);
     const nueva = M.version('2026.11.02.29');
     M.apuntar(nueva);
     r = M.aplicar(nueva, platform);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(M.comandos().every((c) => c.includes('/.tycon/harness/')), `${platform}, al actualizar: ${JSON.stringify(M.comandos())}`);
+    assert.ok(M.comandos().every((c) => hasPath(c, linkDir)), `${platform}, al actualizar: ${JSON.stringify(M.comandos())}`);
     assert.deepStrictEqual(oa.escuchasDelCuadro({ casa: M.home, cwd: path.join(M.home, 'proyecto'), administrada: path.join(M.home, 'no-hay') }).ajenos, []);
   }
 });
@@ -1295,7 +1348,7 @@ test('ApplyHooks_RutasDeUnaVersionVieja_SeSanan', (t) => {
     const r = M.aplicar(nueva, platform);
     assert.strictEqual(r.status, 0, r.stderr);
     const c = M.comandos();
-    assert.ok(c.filter((x) => x.includes('/.tycon/harness/')).length === 3, `${platform}: ${JSON.stringify(c)}`);
+    assert.ok(c.filter((x) => hasPath(x, path.join(M.home, '.tycon', 'harness'))).length === 3, `${platform}: ${JSON.stringify(c)}`);
     assert.ok(!c.some((x) => x.includes('versions')), `${platform}, ninguna ruta numerada: ${JSON.stringify(c)}`);
     assert.ok(c.includes('node "/otro/lado/gancho-del-dev.js"'), 'el gancho del dev no se toca');
     assert.deepStrictEqual(oa.escuchasDelCuadro({ casa: M.home, cwd: path.join(M.home, 'proyecto'), administrada: path.join(M.home, 'no-hay') }).ajenos.map((a) => a.comando), ['node "/otro/lado/gancho-del-dev.js"'], 'el único ajeno es el del dev');
@@ -1356,6 +1409,139 @@ test('ApplyHooks_LanzadoDesdeLaCarpetaNumerada_ElPisoNombraElEnlace', (t) => {
   assert.ok(M.comandos().every((c) => !c.includes('versions')), `al actualizar: ${JSON.stringify(M.comandos())}`);
 });
 
+// Una máquina con el lugar (~/.claude/tycon-harness) y sin el enlace de la casa propia (~/.tycon/harness). El aplicador
+// corre desde la carpeta del clon y los ganchos ya nombran el lugar, como los deja `relocate`.
+function placeOnlyMachine(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'apply-hooks-lugar-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const place = path.join(home, '.claude', 'tycon-harness');
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const listPath = path.join(base, 'hooks-list.json');
+  fs.writeFileSync(listPath, JSON.stringify(LIST_OF([
+    H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks', launcher: 'node-missing-launcher.sh' }),
+    H('PreToolUse', 'Bash', '@tcg:freno.sh', { effect: 'blocks' }),
+    H('Stop', '', '@tcg:aviso.js'),
+  ])));
+  const clone = (name) => {
+    const root = path.join(base, name);
+    for (const d of ['setup', 'lib']) fs.cpSync(path.join(ROOT, 'scripts', d), path.join(root, 'scripts', d), { recursive: true });
+    fs.mkdirSync(path.join(root, 'scripts', 'hooks'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'skills'), { recursive: true });
+    for (const f of ['freno.js', 'freno.sh', 'aviso.js', 'node-missing-launcher.sh']) fs.writeFileSync(path.join(root, 'scripts', 'hooks', f), '# de juguete\n');
+    return root;
+  };
+  const point = (root) => {
+    if (fs.lstatSync(place, { throwIfNoEntry: false })) fs.unlinkSync(place);
+    fs.symlinkSync(root, place, 'junction');
+  };
+  const apply = (root, platform) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'setup', 'apply-hooks.js'), '--settings', settingsPath, '--hooks-dir', path.join(root, 'scripts', 'hooks'), '--skills', path.join(root, 'skills'),
+      '--list', listPath, '--effects', EFFECTS, '--platform', platform], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1', TYCON_HARNESS_SHARED_DONE: '1' } });
+    assert.strictEqual(r.status, 0, r.stderr);
+  };
+  const read = () => JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  // cambia una carpeta por otra en todos los comandos, con la barra con que cada plataforma la escribe
+  const edit = (change) => {
+    const s = read();
+    for (const g of Object.values(s.hooks).flat()) for (const h of g.hooks) h.command = change(h.command);
+    fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2));
+  };
+  const slash = (p) => p.replace(/\\/g, '/');
+  const reroot = (from, to) => edit((c) => c.split(from).join(to).split(slash(from)).join(slash(to)));
+  const commands = () => Object.values(read().hooks).flat().flatMap((g) => g.hooks.map((h) => h.command));
+  // qué queda registrado, sin mirar por qué carpeta: evento, filtro y guion, en su orden
+  const registered = () => Object.entries(read().hooks).flatMap(([ev, groups]) => groups.flatMap((g) => g.hooks.map((h) => `${ev}|${g.matcher || ''}|${path.basename(mod.scriptOf(h.command))}`)));
+  return { base, place, clone, point, apply, edit, reroot, commands, registered };
+}
+const quotedOf = (c) => [...c.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+// 🔴 Falla con: el lanzador o el piso de Node por la ruta real del clon mientras el guion va por el lugar.
+for (const platform of ['windows', 'posix']) {
+  test(`PlaceOnly_LanzadorYPiso_SalenPorElLugarDelGuion ${platform} @T-2080`, (t) => {
+    const M = placeOnlyMachine(t);
+    const root = M.clone('clon');
+    M.point(root);
+    M.apply(root, platform);
+    const before = M.registered();
+    assert.strictEqual(before.length, 3, `${platform}, la vara: los tres quedan registrados`);
+    M.reroot(root, M.place);
+    M.apply(root, platform);
+    const cmds = M.commands();
+    assert.ok(cmds.some((c) => c.includes('node-floor.js')), `${platform}, la vara: hay piso de Node`);
+    if (platform === 'windows') assert.ok(cmds.some((c) => c.includes('run-sh-hook.js')), 'la vara: hay lanzador');
+    for (const p of cmds.flatMap(quotedOf)) assert.ok(hasPath(p, M.place), `${platform}: por el lugar, no por el clon: ${p}`);
+    assert.deepStrictEqual(M.registered(), before, `${platform}: los mismos ganchos, en el mismo orden`);
+    M.apply(root, platform);
+    assert.deepStrictEqual(M.commands(), cmds, `${platform}: otra vez, nada cambia`);
+    // una línea a medias: el guion por el lugar y lo que va delante todavía por el clon
+    const ahead = platform === 'windows' ? path.join('scripts', 'lib') : path.join('scripts', 'hooks', 'node-missing-launcher.sh');
+    M.reroot(path.join(M.place, ahead), path.join(root, ahead));
+    assert.notDeepStrictEqual(M.commands(), cmds, `${platform}, la vara: la línea quedó a medias`);
+    M.apply(root, platform);
+    assert.deepStrictEqual(M.commands(), cmds, `${platform}: la línea a medias se pone al día`);
+    // una línea de antes del lanzador, con el guion por el lugar: el lanzador que se le suma va por el lugar
+    if (platform === 'posix') {
+      M.edit((c) => c.replace(/^bash "[^"]*node-missing-launcher\.sh" /, ''));
+      assert.notDeepStrictEqual(M.commands(), cmds, 'la vara: la línea quedó sin lanzador');
+      M.apply(root, platform);
+      assert.deepStrictEqual(M.commands(), cmds, 'el lanzador que se suma va por el lugar');
+    }
+  });
+}
+
+// 🔴 Falla con: una ruta a la carpeta vieja en settings.json; el lanzador no arranca y el freno no frena.
+for (const platform of ['windows', 'posix']) {
+  test(`PlaceOnly_ElClonCambiaDeCarpeta_NingunaRutaALaVieja ${platform} @T-2080`, (t) => {
+    const M = placeOnlyMachine(t);
+    const old = M.clone('clon-viejo');
+    M.point(old);
+    M.apply(old, platform);
+    const before = M.registered();
+    M.reroot(old, M.place);
+    M.apply(old, platform);
+    const now = path.join(M.base, 'clon-nuevo');
+    fs.renameSync(old, now);
+    M.point(now);
+    for (const p of M.commands().flatMap(quotedOf)) assert.ok(fs.existsSync(p), `${platform}, antes de reinstalar todo sigue llevando a un archivo: ${p}`);
+    M.apply(now, platform);
+    const cmds = M.commands();
+    assert.ok(cmds.every((c) => !c.includes('clon-viejo')), `${platform}, después de reinstalar: ${JSON.stringify(cmds)}`);
+    for (const p of cmds.flatMap(quotedOf)) assert.ok(fs.existsSync(p), `${platform}, después de reinstalar: ${p}`);
+    assert.deepStrictEqual(M.registered(), before, `${platform}: los mismos ganchos, en el mismo orden`);
+  });
+}
+
+// Con el Node del arnés un `.sh` también va por el lanzador, y la línea nueva y la ya escrita se arman por caminos
+// distintos. Si por el árbol del guion el lanzador es OTRO archivo, o no está, queda el del aplicador.
+// 🔴 Falla con: un lanzador elegido por parecido de ruta, sin mirar que sea el mismo archivo.
+test('PlaceOnly_ElMismoArchivoOElDelAplicador @T-2080', (t) => {
+  const M = placeOnlyMachine(t);
+  const root = M.clone('clon');
+  M.point(root);
+  const listPath = path.join(M.base, 'dos.json');
+  fs.writeFileSync(listPath, JSON.stringify(LIST_OF([H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }), H('PreToolUse', 'Bash', '@tcg:freno.sh', { effect: 'blocks' })])));
+  const list = mod.loadList(listPath);
+  const d = mod.decide(list, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const slash = (p) => p.replace(/\\/g, '/');
+  const launcherIn = (tree) => path.join(tree, 'scripts', 'lib', 'run-sh-hook.js');
+  const apply = (s, tree) => {
+    mod.applyToSettings(s, { list, decision: d, platform: 'windows', hooksDir: path.join(tree, 'scripts', 'hooks'), skills: path.join(tree, 'skills'), env: {}, check: false, settingsPath: path.join(M.base, 'no-se-escribe.json'), floor: null, runSh: launcherIn(root), interp: { own: true, prefix: 'C:/n/node.exe', switch: 'on' } });
+    return commandsOf(s, 'PreToolUse');
+  };
+  const s = { hooks: {} };
+  const fresh = apply(s, M.place);
+  assert.strictEqual(fresh.length, 2);
+  for (const c of fresh) assert.ok(c.includes(`"${slash(launcherIn(M.place))}" --gate`), `una línea nueva, por el lugar: ${c}`);
+  assert.deepStrictEqual(apply(s, root), fresh, 'la ya escrita por el lugar queda igual al correr por el clon');
+  const other = path.join(M.base, 'otro');
+  fs.cpSync(root, other, { recursive: true });
+  const own = `"${slash(launcherIn(root))}" --gate`;
+  for (const c of apply({ hooks: {} }, other)) assert.ok(c.includes(own), `el lanzador de ese árbol es otro archivo: ${c}`);
+  fs.rmSync(launcherIn(other));
+  for (const c of apply({ hooks: {} }, other)) assert.ok(c.includes(own), `en ese árbol no hay lanzador: ${c}`);
+});
 
 test('T36 ApplyHooks_AsyncRewake_SeEscribeYNoSeRepite @story-8.183 @ac-7: asyncRewake y timeout quedan; dos veces no duplica; los demás no cambian', (t) => {
   const list = LIST_OF([
@@ -1503,7 +1689,7 @@ test('ApplyHooks_GanchosPorLaCarpetaVieja_PasanALaNueva — los del arnés y los
     const r = M.aplicar(v, platform);
     assert.strictEqual(r.status, 0, r.stderr);
     const c = M.comandos();
-    assert.ok(c.some((x) => x.includes('/.tycon/harness/scripts/hooks/wait-notice.js')), `${platform}, el del arnés: ${JSON.stringify(c)}`);
+    assert.ok(c.some((x) => hasPath(x, path.join(M.home, '.tycon', 'harness', 'scripts', 'hooks', 'wait-notice.js'))), `${platform}, el del arnés: ${JSON.stringify(c)}`);
     assert.ok(c.includes(arranque), `${platform}, la línea de arranque no se toca: ${JSON.stringify(c)}`);
     assert.ok(c.includes('bash "$HOME/.tycon/state/mi-gancho.sh" --short >> "$HOME/.tycon/state/mi.log"'), `${platform}, el propio cambia sólo el tramo de la ruta, también lo que el gancho crea: ${JSON.stringify(c)}`);
     assert.ok(c.some((x) => x.includes('/.claude/agent-skills/skills/propio.js')), `${platform}, lo que pasa por un lugar que no se retira no se toca`);
@@ -1759,3 +1945,96 @@ test('T45 Instalador_PoneLaVariableAlCargar @fix-T-908 — harness.js corre desd
   const propia = spawnSync(process.execPath, ['-e', leer], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true });
   assert.strictEqual(propia.stdout, 'x', 'con un valor propio, queda el propio');
 });
+
+// 🔴 Falla con: buscar la ruta vieja, o el intérprete, sólo con barras normales: el gancho se queda en el lugar viejo.
+test('MovedHook_ConBarrasInvertidas_QuedaEnSuRutaNueva @T-2080', () => {
+  const INTS = path.join(ROOT, 'integrations');
+  const list = mod.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), { integrationsDir: INTS });
+  // sin poder leer la configuración, un gancho movido vuelve en su ruta nueva sólo si estaba registrado en la vieja
+  const register = (platform, bin, slash) => {
+    const old = (name) => `${bin} "${['C:', 'Users', 'acme', 'arnes', 'scripts', 'hooks', name].join(slash)}"`;
+    const s = { hooks: {
+      PostToolUse: [{ matcher: '', hooks: [{ type: 'command', command: old('instinct-observe.js'), async: true }] }],
+      SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: old('instincts-notice.js') }] }],
+    } };
+    const decision = mod.decide(list, { env: {}, integ: { state: 'rota', values: {} }, profile: { state: 'rota' }, minimalIds: null, platform });
+    mod.applyToSettings(s, { list, decision, platform, hooksDir: path.join(ROOT, 'scripts', 'hooks'), skills: path.join(ROOT, 'skills'), integrationsDir: INTS, env: {} });
+    return s;
+  };
+  for (const platform of ['posix', 'windows']) {
+    const want = register(platform, 'node', '/');
+    const moved = [...commandsOf(want, 'PostToolUse'), ...commandsOf(want, 'SessionStart')].filter((c) => c.includes('/integrations/instincts/scripts/'));
+    assert.strictEqual(moved.length, 2, `${platform}, la vara: los dos en su ruta nueva: ${moved.join(' | ')}`);
+    for (const bin of ['node', 'C:\\acme\\node.exe', '"C:\\Program Files\\nodejs\\node.exe"']) for (const slash of ['/', '\\']) {
+      assert.deepStrictEqual(register(platform, bin, slash), want, `${platform}, ${bin}, «${slash}»: igual que con barras normales`);
+    }
+  }
+});
+
+/** Corre `fn` como en una máquina Windows: el sistema es ése y el disco acepta las dos barras. */
+function asWindows(fn) {
+  const real = { existsSync: fs.existsSync, statSync: fs.statSync, isAbsolute: path.isAbsolute, platform: Object.getOwnPropertyDescriptor(process, 'platform') };
+  const slash = (p) => (typeof p === 'string' ? p.replace(/\\/g, '/') : p);
+  fs.existsSync = (p) => real.existsSync(slash(p));
+  fs.statSync = (p, ...rest) => real.statSync(slash(p), ...rest);
+  path.isAbsolute = (p) => real.isAbsolute(slash(p));
+  Object.defineProperty(process, 'platform', { ...real.platform, value: 'win32' });
+  try { return fn(); } finally {
+    fs.existsSync = real.existsSync; fs.statSync = real.statSync; path.isAbsolute = real.isAbsolute;
+    Object.defineProperty(process, 'platform', real.platform);
+  }
+}
+
+// 🔴 Falla con: comparar en apply-hooks.js la ruta de un comando sin pasar las barras: la misma configuración daría otro
+//    registro según con qué barra esté escrita.
+for (const platform of ['posix', 'windows']) {
+  test(`EitherSlash_MismaConfiguracion_MismoRegistro ${platform} @T-2080`, (t) => {
+    const off = { when: 'optin:TYCON_TOY', default: 'off' };
+    const raw = LIST_OF([H('Stop', '', '@tcg:a.js'), H('Stop', '', '@tcg:b.sh'), H('Stop', '', '@tcg:off.js', off), H('Stop', '', '@tcg:off.sh', off)],
+      { superseded: ['scripts/hooks/before.js'], legacy_fragments: ['scripts/hooks/retired.sh'] });
+    const L = lab(t, { list: raw, files: ['a.js', 'b.sh', 'off.js', 'off.sh', 'before.js', 'retired.sh'].map((f) => `@tcg:${f}`) });
+    const list = mod.loadList(L.listPath);
+    const slash = (c) => c.replace(/\\/g, '/');
+    const at = (name) => slash(path.join(L.hooksDir, name));
+    const register = (commands) => asWindows(() => {
+      const s = { hooks: { Stop: [{ hooks: commands.map((command) => ({ type: 'command', command })) }] } };
+      const decision = mod.decide(list, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform });
+      mod.applyToSettings(s, { list, decision, platform, hooksDir: L.hooksDir, skills: L.skills, env: {} });
+      return commandsOf(s, 'Stop').map(slash);
+    });
+    const fresh = register([]);
+    assert.strictEqual(fresh.length, 2, `la vara: a.js y b.sh: ${fresh.join(' | ')}`);
+    const cases = {
+      'el retirado': [`bash "${at('retired.sh')}"`],
+      'el reemplazado': [`node "${at('before.js')}"`],
+      'el apagado': [`node "${at('off.js')}"`],
+      'el apagado sin comillas': [`bash ${at('off.sh')}`],
+      'un .js': [`node "${at('a.js')}"`],
+      'un .js con la ruta de Node': [`/acme/node.exe "${at('a.js')}"`],
+      'un .js con la ruta de Node entre comillas': [`"/acme node/node.exe" "${at('a.js')}"`],
+      'un .sh': [`bash "${at('b.sh')}"`],
+    };
+    for (const [name, commands] of Object.entries(cases)) {
+      const back = commands.map((c) => c.replace(/\//g, '\\'));
+      // en la forma de Windows un gancho apagado se reconoce sólo entre comillas, con cualquiera de las dos barras
+      if (platform === 'posix' || name !== 'el apagado sin comillas') assert.deepStrictEqual(register(commands), fresh, `${name}, barras normales`);
+      assert.deepStrictEqual(register(back), register(commands), `${name}, barras invertidas`);
+    }
+    const twice = `node "${at('a.js')}"`;
+    assert.deepStrictEqual(register([twice, twice.replace(/\//g, '\\')]), fresh, 'el mismo gancho escrito con las dos barras queda una vez');
+  });
+
+  test(`EitherSlash_LugarViejo_SeMuda ${platform} @T-2080`, (t) => {
+    const { home } = lab(t, {});
+    const [old, to] = [path.join(home, '.claude', 'old-place'), path.join(home, '.tycon', 'harness')];
+    fs.mkdirSync(path.join(to, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(to, 'scripts', 'own.js'), '//\n');
+    fs.symlinkSync(to, old, 'junction');
+    const toSlash = to.replace(/\\/g, '/');
+    for (const [from, want] of [[old, toSlash], ['$HOME/.claude/old-place', '$HOME/.tycon/harness']]) for (const bar of ['/', '\\']) {
+      const s = { hooks: { Stop: [{ hooks: [{ type: 'command', command: `node "${`${from}/scripts/own.js`.replace(/[\\/]/g, () => bar)}"` }] }] } };
+      const out = asWindows(() => mod.relocateLegacyHooks(s, { home, windows: platform === 'windows', moves: [{ old, to }] }));
+      assert.deepStrictEqual([commandsOf(s, 'Stop')[0], out.moved.length, out.stuck.length], [`node "${want}/scripts/own.js"`, 1, 0], `${from}, «${bar}»`);
+    }
+  });
+}

@@ -49,6 +49,7 @@ const { spawnSync } = require('child_process');
 const CV = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
 const SP = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'shell-parse.js'));
 const { fakeHomeEnv } = require('./lib/fake-home.js');
+const { systemBash } = require(path.join(RAIZ_ARNES, 'scripts', 'tests', 'lib', 'real-shell.js'));
 const NO = 'no sé';
 const FIN = '__fin__';
 const PREVIO = '/previo';
@@ -175,7 +176,7 @@ const DIA = 24 * 3600e3;
 const INICIO = Date.parse('2026-12-21T00:34:47.000Z');
 
 function zshDelPathDePrueba() {
-  const r = spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8' });
+  const r = spawnSync(systemBash(), ['-c', 'command -v zsh'], { encoding: 'utf8' });
   return (r.stdout || '').trim() || null;
 }
 
@@ -190,7 +191,7 @@ function juguete(dir, casos, nombre = 'j') {
 }
 
 function baseDe(dir, Z, zsh) {
-  return { zonas: [Z], home: dir, tapar: maskSecrets, cv: CV._interno, dir: path.join(dir, 'estado'), bash: '/bin/bash', zsh,
+  return { zonas: [Z], home: dir, tapar: maskSecrets, cv: CV._interno, dir: path.join(dir, 'estado'), bash: systemBash(), zsh,
     semilla: 7, ahora: new Date(INICIO + 2 * DIA).toISOString() };
 }
 const filasDe = (r) => fs.readFileSync(r.detalle, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));

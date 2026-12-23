@@ -32,6 +32,14 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+// la misma ruta en cualquier forma: en Windows git la escribe `C:/…` y node `C:\…`
+const { samePath } = require('./lib/path-forms.js');
+// `<carpeta>|<GIT_DIR>`, como lo escribe el gancho: cada parte, la misma ruta que la esperada
+function assertTopAndGitDir(line, top, gitDir) {
+  const parts = line.split('|');
+  assert.strictEqual(parts.length, 2, line);
+  assert.ok(samePath(parts[0], top) && samePath(parts[1], gitDir), `${line} no es ${top}|${gitDir}`);
+}
 
 const tmpDirs = [];
 test.after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -224,7 +232,7 @@ test('HookEnv_HookEntry_GitInitWithFolder_KeepsCommonWithTree — con la entrada
   // el gancho sigue viendo su copia, y el gancho propio recibe el GIT_DIR con que llegó
   const visto = correr([...entrada, 'echo "$(git rev-parse --show-toplevel)|${GIT_DIR-<no>}"', ...hijo,
     'con_variables_de_git sh -c \'echo "propio=${GIT_DIR-<no>}"\''], desdeLaCopia(r)).split('\n');
-  assert.strictEqual(visto[0], `${fs.realpathSync(path.join(path.dirname(r.repo), 'copia'))}|<no>`);
+  assertTopAndGitDir(visto[0], fs.realpathSync(path.join(path.dirname(r.repo), 'copia')), '<no>');
   assert.strictEqual(visto[1], `propio=${r.gancho.GIT_DIR}`);
   sigueConArbol(r, 'con la entrada del gancho');
   // el control: el mismo hijo con el GIT_DIR del gancho heredado deja pelado al común (si no, esta prueba no mide nada)
@@ -238,5 +246,5 @@ test('HookEnv_HookEntry_GitInitWithFolder_KeepsCommonWithTree — con la entrada
   fs.mkdirSync(arbol);
   git(base, 'init', '-q', '--bare', gitDir);
   const conVariables = correr([...entrada, 'echo "$(git rev-parse --show-toplevel)|${GIT_DIR-<no>}"'], { cwd: arbol, env: { GIT_DIR: gitDir, GIT_WORK_TREE: arbol } });
-  assert.strictEqual(conVariables, `${fs.realpathSync(arbol)}|${gitDir}`);
+  assertTopAndGitDir(conVariables, fs.realpathSync(arbol), gitDir);
 });

@@ -73,6 +73,30 @@
 
 # raíz del repo bajo prueba: scripts/tests/lib → ../../..
 HARNESS_LAB_RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# el git de verdad, el del PATH al cargar: los servidores de juguete y el git testigo lo lanzan por su ruta. Después de
+# harness_lab_git_witness, `command -v git` da el testigo de ese laboratorio, que sigue primero en el PATH en los
+# laboratorios siguientes: en Windows node no lo lanza (no es un .exe, sale ENOENT) y el git de juguete contestaba 500
+# Se toma una vez y se hereda: una carga más tarde, o una suite hija, con un testigo ya en el PATH no lo pisa
+: "${HARNESS_LAB_REAL_GIT:=$(command -v git || true)}"
+export HARNESS_LAB_REAL_GIT
+# las rutas en la forma de cada sistema (native_path, bash_path, has_path) y los enlaces como los arma el arnés (make_link)
+source "$HARNESS_LAB_RAIZ/scripts/tests/lib/make-link.sh"
+# ¿es una ruta absoluta? En Windows también la que da native_path (`C:/…`)
+_harness_lab_absolute() {
+  case "$1" in
+    /*) return 0 ;;
+    [A-Za-z]:/*) case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac ;;
+  esac
+  return 1
+}
+# la carpeta del laboratorio, en la forma en que la pasó la suite: con `/tmp/…`, como la da el bash; con `C:/…` (Windows),
+# `C:/…`, que es como escriben las rutas git y el arnés: así $LAB_HOME y las demás se comparan con lo que ellos dicen
+_harness_lab_dir() {
+  case "$1" in
+    /*) ( cd "$1" && pwd ) ;;
+    *) native_path "$(cd "$1" && pwd)" ;;
+  esac
+}
 
 harness_lab_git() { # harness_lab_git <dir> <args…>  — git sin la configuración de la máquina
   # 🔴 Sin carpeta no hay git. `git -C ""` NO cambia de carpeta: opera sobre el repo donde está parado quien llama. Un
@@ -115,6 +139,8 @@ _harness_lab_toy_tree() { # _harness_lab_toy_tree <dir>
   [ -d "$HARNESS_LAB_RAIZ/scripts/setup/harness" ] && cp -R "$HARNESS_LAB_RAIZ/scripts/setup/harness" "$d/scripts/setup/"
   # la lista de efectos REAL: el cierre de `install` cuenta con ella los hooks que pueden frenar
   [ -f "$HARNESS_LAB_RAIZ/scripts/setup/install-effects.json" ] && cp "$HARNESS_LAB_RAIZ/scripts/setup/install-effects.json" "$d/scripts/setup/"
+  # lo que queda afuera en Windows, REAL: ahí doctor lo lee para contar los controles esperados (managed.js)
+  [ -f "$HARNESS_LAB_RAIZ/scripts/setup/windows-support.json" ] && cp "$HARNESS_LAB_RAIZ/scripts/setup/windows-support.json" "$d/scripts/setup/"
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.js "$d/scripts/lib/" 2>/dev/null || true
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.sh "$d/scripts/lib/" 2>/dev/null || true
   cp "$HARNESS_LAB_RAIZ"/scripts/lib/*.json "$d/scripts/lib/" 2>/dev/null || true
@@ -355,6 +381,10 @@ param(
     [Alias('plan-json')][string]$PlanJson,
     [Parameter(ValueFromRemainingArguments = $true)]$Rest
 )
+# su «lista canónica», la misma de LAB_SPEC en el de bash: en Windows doctor la lee de acá (managed.js#ps1Hooks)
+$LabSpec = @(
+    @{ event='SessionStart'; matcher=$null; source='tcg'; relpath='lab-hook.js'; label='hook de juguete del laboratorio' }
+)
 $bash = $env:CLAUDE_CODE_GIT_BASH_PATH
 if (-not $bash) {
     $git = Get-Command git -ErrorAction SilentlyContinue
@@ -396,10 +426,10 @@ _harness_lab_repo() { # _harness_lab_repo <semilla> <remoto> <autor> <clon>
 
 harness_lab_create() { # harness_lab_create <dir>
   local dir="${1:-}"
-  case "$dir" in /*) ;; *) echo "harness-lab: «${dir}» no es una ruta absoluta — pasá una carpeta de mktemp -d" >&2; return 2 ;; esac
+  _harness_lab_absolute "$dir" || { echo "harness-lab: «${dir}» no es una ruta absoluta — pasá una carpeta de mktemp -d" >&2; return 2; }
   node "$HARNESS_LAB_RAIZ/scripts/tests/lib/lab-guard.js" "$dir" harness-lab >&2 || return 2
   mkdir -p "$dir" || return 1
-  export LAB="$(cd "$dir" && pwd)"
+  export LAB="$(_harness_lab_dir "$dir")"
   export LAB_HOME="$LAB/home" LAB_BIN="$LAB/bin" LAB_TMP="$LAB/tmp"
   export LAB_REMOTE_TREE="$LAB/remotes/harness.git" LAB_REMOTE_SKILLS="$LAB/remotes/agent-skills.git"
   export LAB_AUTHOR_TREE="$LAB/author/harness" LAB_AUTHOR_SKILLS="$LAB/author/agent-skills"
@@ -425,8 +455,12 @@ _harness_lab_machine() {
   export PYTHONDONTWRITEBYTECODE=1
   harness_lab_no_auto_maintenance
   # en Windows, Node saca la carpeta de la persona de USERPROFILE y no de HOME: sin esto, `harness.js` corrido desde el
-  # laboratorio en Git Bash trabajaría sobre la máquina DE VERDAD (la ida y la vuelta se miden en Windows)
-  export USERPROFILE="$LAB_HOME"
+  # laboratorio en Git Bash trabajaría sobre la máquina DE VERDAD (la ida y la vuelta se miden en Windows). Va con `\`, como
+  # la pone Windows: con otra forma el arnés no reconoce sus rutas como de la casa y no las nombra con `~`
+  export USERPROFILE="$(cygpath -w "$LAB_HOME" 2>/dev/null || printf '%s' "$LAB_HOME")"
+  # y la carpeta temporal, de TEMP y no de TMPDIR: sin esto la de Node es la que contiene al laboratorio, y el arnés
+  # descarta los repos de prueba por temporales (repos-root.js)
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) export TEMP="$LAB_TMP" TMP="$LAB_TMP" ;; esac
   export TYCON_SETTINGS_PATH="$LAB_HOME/.claude/settings.json" CLAUDE_MD_PATH="$LAB_HOME/.claude/CLAUDE.md"
   export CODEX_HOME="$LAB_HOME/.codex" TYCON_GIT_HOOKS_DIR="$LAB_HOME/.git-hooks" LAUNCHCTL_BIN="$LAB_BIN/launchctl"
   export LAB_APPLIER_CHECK_LOG="$LAB/lab-applier-check.log"   # las corridas con --check, fuera de la HOME
@@ -531,7 +565,12 @@ harness_lab_publish_block() {
 harness_lab_public() { # harness_lab_public [<url declarada>]
   local a="$LAB_AUTHOR_TREE" url="${1:-$LAB_REMOTE_TREE}"
   harness_lab_git "$a" pull -q --ff-only origin main >/dev/null 2>&1 || true
+  # una ruta, en la forma en que git la guarda en el origin de cada clon (en Windows `C:/…`): el arnés compara las dos
+  case "$url" in /*) url="$(native_path "$url")" ;; esac
   mkdir -p "$a/scripts/setup"
+  # una carpeta va en la forma que lee node: en Windows, `/tmp/…` dentro de un JSON es otra carpeta (D:\tmp\…) y la
+  # copia no se reconoce como pública
+  case "$url" in /*) url="$(native_path "$url")" ;; esac
   printf '{ "remotes": ["%s"] }\n' "$url" > "$a/scripts/setup/public-remotes.json"
   harness_lab_git "$a" add -A >/dev/null
   harness_lab_git "$a" commit -q -m "el remoto público, declarado" >/dev/null
@@ -716,14 +755,25 @@ __harness_lab_tree_digest() {
   find . "$@" -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r shasum -a 256
 }
 
-# un hash de todo el HOME de juguete (contenido y rutas; sin los .git, que cambian solos con un fetch)
-harness_lab_home_hash() {
-  ( cd "$LAB_HOME" && __harness_lab_tree_digest -path '*/.git' -prune ) | shasum -a 256 | cut -d' ' -f1
+# la lista de todo el HOME de juguete, un renglón por archivo y por enlace (sin los .git, que cambian solos con un fetch).
+# Tampoco va la caché de arranque de PowerShell: en Windows pwsh la escribe al arrancar en la carpeta del usuario, que acá
+# es la de juguete, y no la escribe el comando que se mide (ps1-readable.test.js descuenta la misma). Sólo esa carpeta:
+# cualquier otro archivo de AppData cuenta.
+harness_lab_home_list() {
+  ( cd "$LAB_HOME" && __harness_lab_tree_digest '(' -path '*/.git' -o -path './AppData/Local/Microsoft/PowerShell' ')' -prune )
 }
+
+# un hash de todo el HOME de juguete (contenido y rutas)
+harness_lab_home_hash() {
+  harness_lab_home_list | shasum -a 256 | cut -d' ' -f1
+}
+
 
 # la huella de un árbol con un solo shasum: tree_file_sums y tree_list
 # shellcheck source=tree-sums.sh
 source "$HARNESS_LAB_RAIZ/scripts/tests/lib/tree-sums.sh"
+# shellcheck source=native-path.sh
+source "$HARNESS_LAB_RAIZ/scripts/tests/lib/native-path.sh"
 
 # ══ La máquina del equipo en la transición ══════════════════════════════════════════
 # Los dos repos internos (el arnés y agent-skills) se unen en uno, y cada máquina del equipo sigue un tiempo
@@ -807,10 +857,10 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
   local dir="${1:-}" kind="${2:-toy}"
   case "$kind" in toy|real) ;; *) echo "harness-lab: harness_lab_team_machine <dir> [toy|real] — «${kind}» no existe" >&2; return 2 ;; esac
   case "${LAB_QUICK_SUITES:-}" in ''|toy) ;; *) echo "harness-lab: LAB_QUICK_SUITES=«${LAB_QUICK_SUITES}» no existe (toy, o sin poner)" >&2; return 2 ;; esac
-  case "$dir" in /*) ;; *) echo "harness-lab: «${dir}» no es una ruta absoluta — pasá una carpeta de mktemp -d" >&2; return 2 ;; esac
+  _harness_lab_absolute "$dir" || { echo "harness-lab: «${dir}» no es una ruta absoluta — pasá una carpeta de mktemp -d" >&2; return 2; }
   node "$HARNESS_LAB_RAIZ/scripts/tests/lib/lab-guard.js" "$dir" harness-lab >&2 || return 2
   mkdir -p "$dir" || return 1
-  export LAB="$(cd "$dir" && pwd)"
+  export LAB="$(_harness_lab_dir "$dir")"
   export LAB_KIND="$kind"
   export LAB_HOME="$LAB/home" LAB_BIN="$LAB/bin" LAB_TMP="$LAB/tmp"
   export LAB_REMOTE_TREE="$LAB/remotes/harness.git" LAB_REMOTE_SKILLS="$LAB/remotes/agent-skills.git"
@@ -890,9 +940,9 @@ harness_lab_team_machine() { # harness_lab_team_machine <dir> [toy|real]
   harness_lab_git "$LAB_SKILLS" stash push -q -m "lab: trabajo a medias" || return 1
 
   # 5 · los enlaces de una máquina del equipo
-  ln -s "$LAB_TREE" "$LAB_HOME/.claude/tycon-claude-guides" || return 1
-  ln -s "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills" || return 1
-  ln -s "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents" || return 1
+  make_link "$LAB_TREE" "$LAB_HOME/.claude/tycon-claude-guides" || return 1
+  make_link "$LAB_SKILLS/skills" "$LAB_HOME/.claude/skills" || return 1
+  make_link "$LAB_SKILLS/agents" "$LAB_HOME/.claude/agents" || return 1
   _harness_lab_machine
 }
 
@@ -906,9 +956,9 @@ harness_lab_single_tree() { # harness_lab_single_tree <dir>
   harness_lab_pull_tree || return 1
   rm -f "$LAB_HOME/.claude/skills" "$LAB_HOME/.claude/agents" || return 1
   rm -rf "$LAB_SKILLS" || return 1
-  ln -s "$LAB_TREE" "$LAB_HOME/.claude/agent-skills" || return 1
-  ln -s "$LAB_TREE/skills" "$LAB_HOME/.claude/skills" || return 1
-  ln -s "$LAB_TREE/agents" "$LAB_HOME/.claude/agents" || return 1
+  make_link "$LAB_TREE" "$LAB_HOME/.claude/agent-skills" || return 1
+  make_link "$LAB_TREE/skills" "$LAB_HOME/.claude/skills" || return 1
+  make_link "$LAB_TREE/agents" "$LAB_HOME/.claude/agents" || return 1
   export LAB_KIND=single
 }
 
@@ -935,7 +985,9 @@ harness_lab_shape() { # harness_lab_shape <dir> <two-clones|repointed|single>
       if [ "$shape" = repointed ]; then
         printf '{ "update": { "skills_source": "unified" } }\n' > "$LAB_HOME/.claude/tycon.json"
         __paso "update re-apuntado" env TYCON_UPDATE_APPLY=auto node "$LAB_TREE/scripts/setup/harness.js" update || return 1
-        [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] || { echo "harness-lab: la máquina no quedó re-apuntada" >&2; return 1; }
+        # el origin es una ruta, y en Windows git la guarda como `C:/…` mientras la del laboratorio es `/tmp/…`: las dos
+        # van en la forma de node antes de compararlas enteras
+        [ "$(native_path "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] || { echo "harness-lab: la máquina no quedó re-apuntada" >&2; return 1; }
       fi ;;
     single)
       __paso "el árbol único" harness_lab_single_tree "$dir" || return 1
@@ -1025,11 +1077,11 @@ harness_lab_seed_codex_links() {
   local d="$CODEX_HOME/skills" s
   mkdir -p "$d/own-lab-skill" "$LAB/elsewhere/other-lab-skill" || return 1
   printf '# skill propia del dev en Codex\n' > "$d/own-lab-skill/SKILL.md"
-  ln -s "$LAB/elsewhere/other-lab-skill" "$d/other-lab-skill" || return 1
+  make_link "$LAB/elsewhere/other-lab-skill" "$d/other-lab-skill" || return 1
   for s in "$LAB_SKILLS"/skills/*/; do
     [ -f "${s}SKILL.md" ] || continue
     s="${s%/}"
-    [ -e "$d/$(basename "$s")" ] || [ -L "$d/$(basename "$s")" ] || ln -s "$s" "$d/$(basename "$s")" || return 1
+    [ -e "$d/$(basename "$s")" ] || [ -L "$d/$(basename "$s")" ] || make_link "$s" "$d/$(basename "$s")" || return 1
   done
 }
 
@@ -1089,8 +1141,10 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   harness_lab_git "$a" push -q origin main >/dev/null 2>&1
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1 || true
   rm -f "$LAB_RELEASE_DIR/ports.env"
+  # lo que el servidor diga desde acá es de este arranque: el motivo de un 500 no puede ser el de uno anterior
+  : > "$LAB_RELEASE_DIR/server.out"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" --repo "$LAB_REMOTE_TREE" --org "$org" --name "$name" \
-    --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
+    --git "${LAB_TOY_GIT:-$HARNESS_LAB_REAL_GIT}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { LAB_NOT_MEASURED="el servidor de versiones de juguete no arrancó"; echo "harness-lab: $LAB_NOT_MEASURED" >&2; return 1; }
@@ -1101,7 +1155,10 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   refs="$(harness_lab_git "$LAB" ls-remote "$LAB_RELEASE_GIT/$org/$name.git" refs/heads/main 2>&1)"
   : > "$LAB_RELEASE_LOG"
   if ! printf '%s\n' "$refs" | grep -q 'refs/heads/main$'; then
-    LAB_NOT_MEASURED="el git de juguete no contesta en esta máquina ($(printf '%s\n' "${refs:-sin respuesta}" | grep -v '^[[:space:]]*$' | tail -1))"
+    # el servidor anota por qué su git falló: va al motivo, así la medición dice la causa y no sólo el 500
+    local servidor
+    servidor="$(grep '^toy-release-server: ' "$LAB_RELEASE_DIR/server.out" 2>/dev/null | tail -1)"
+    LAB_NOT_MEASURED="el git de juguete no contesta en esta máquina ($(printf '%s\n' "${refs:-sin respuesta}" | grep -v '^[[:space:]]*$' | tail -1))${servidor:+ · ${servidor#toy-release-server: }}"
     echo "harness-lab: $LAB_NOT_MEASURED" >&2
     return 1
   fi
@@ -1156,7 +1213,7 @@ harness_lab_team_server() {
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" \
     --repo "$LAB_REMOTE_TREE" --org "$LAB_RELEASE_ORG" --name "$LAB_RELEASE_NAME" \
     --repo "$LAB_REMOTE_TEAM" --org "$LAB_TEAM_ORG" --name "$LAB_TEAM_NAME" \
-    --git "$(command -v git)" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
+    --git "$HARNESS_LAB_REAL_GIT" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { echo "harness-lab: el servidor de versiones de juguete (dos repos) no arrancó" >&2; return 1; }
@@ -1181,7 +1238,7 @@ harness_lab_team_azure_server() { # harness_lab_team_azure_server [<org> <proyec
   [ -n "${LAB_AZURE_PROCESS:-}" ] && kill "$LAB_AZURE_PROCESS" 2>/dev/null
   rm -f "$LAB_AZURE_DIR/ports.env"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-azure-server.js" --repo "$LAB_REMOTE_TEAM" --org "$org" --project "$project" --name "$name" \
-    --git "$(command -v git)" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" >>"$LAB_AZURE_DIR/server.out" 2>&1 &
+    --git "$HARNESS_LAB_REAL_GIT" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" >>"$LAB_AZURE_DIR/server.out" 2>&1 &
   export LAB_AZURE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_AZURE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_AZURE_DIR/ports.env" ] || { echo "harness-lab: el Azure DevOps de juguete no arrancó" >&2; return 1; }
@@ -1304,8 +1361,10 @@ harness_lab_release_log() { cat "$LAB_RELEASE_LOG" 2>/dev/null; }
 harness_lab_git_witness() {
   export LAB_GIT_WITNESS_LOG="$LAB/git-witness.log"
   : > "$LAB_GIT_WITNESS_LOG"
-  local real; real="$(command -v git)"
+  local real="$HARNESS_LAB_REAL_GIT"   # no el testigo de un laboratorio anterior: anotaría en su registro
   printf '#!/bin/sh\n# git TESTIGO (harness-lab.sh, story 8.23 B): anota la invocación y corre el de verdad\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$LAB_GIT_WITNESS_LOG" "$real" > "$LAB_BIN/git"
   chmod +x "$LAB_BIN/git"
-  export PATH="$LAB_BIN:$PATH"
+  # Windows: Node (y el arnés) lanza sólo un .exe; un guion sin extensión «no responde a --version». Fuera de Windows no hace nada.
+  node "$HARNESS_LAB_RAIZ/scripts/tests/lib/fake-tool.js" shim "$LAB_BIN/git" || { echo "harness_lab_git_witness: sin el lanzador de Windows del git testigo" >&2; return 1; }
+  export PATH="$(bash_path "$LAB_BIN"):$PATH"
 }

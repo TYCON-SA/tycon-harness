@@ -156,7 +156,7 @@ function runHook(l, { session = 'sesion-1', env = {}, cwd = l.repo } = {}) {
   const r = spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ session_id: session, cwd, hook_event_name: 'SessionStart' }),
     encoding: 'utf8',
-    env: Object.assign({ PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin-integraciones') }, env),
+    env: Object.assign({ PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin-integraciones') }, env),
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -214,7 +214,7 @@ test('Gancho_TrasCompactarOLimpiar_LoVuelveADecir', () => {
   const corre = (source) => {
     const r = spawnSync(process.execPath, [HOOK], {
       input: JSON.stringify({ session_id: 's-c', cwd: l.repo, hook_event_name: 'SessionStart', source }), encoding: 'utf8',
-      env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') },
+      env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') },
     });
     return r.stdout.includes('REGLA-DE-LA-URL');
   };
@@ -263,7 +263,7 @@ test('Gancho_CarpetaQueNoExisteOEventoIlegible_LoDice', () => {
   assert.strictEqual(noEsta.code, 0);
   assert.ok(/la carpeta de la sesión .* no existe/.test(noEsta.out), noEsta.out);
   const r = spawnSync(process.execPath, [HOOK], { input: '{ roto', encoding: 'utf8', cwd: l.repo,
-    env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') } });
+    env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') } });
   assert.strictEqual(r.status, 0);
   assert.ok(/el evento de arranque no se pudo leer/.test(r.stdout), r.stdout);
 });
@@ -341,7 +341,7 @@ test('T12 · ExtensionNotices_RootOnlyWhenNeeded_NoGit @story-8.266 @ac-7', () =
 function despuesDelComandoDeFondo(l, { session, command, input }) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [HOOK], {
-      env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin-integraciones') },
+      env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin-integraciones') },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -382,7 +382,7 @@ test('Gancho_EventoDeComandoIlegible_NoDiceLosDeArranque @story-8.85', async () 
   assert.match(json.hookSpecificOutput.additionalContext, /el evento de después del comando no se pudo leer/);
   // el arranque de una sesión sin id, después, los dice: nada quedó anotado
   const r2 = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: l.repo, hook_event_name: 'SessionStart' }), encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') } });
+    env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') } });
   assert.ok(r2.stdout.includes('REGLA-DE-LA-URL'), r2.stdout);
 });
 

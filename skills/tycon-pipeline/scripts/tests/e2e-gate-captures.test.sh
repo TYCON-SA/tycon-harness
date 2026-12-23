@@ -23,6 +23,8 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 [ -f "$GATE" ] || { echo "  MAL  — no encontré el gate en $GATE"; exit 1; }
 command -v node >/dev/null || { echo "  ⏭  sin node en esta máquina — se saltea CON CONSTANCIA"; exit 0; }
 command -v git >/dev/null || { echo "  MAL  — sin git no se puede armar el repo de prueba"; exit 1; }
+# En Windows el JSON del npx falso lleva las rutas en la forma de node, y el gate imprime las suyas con «\»
+. "$AQUI/../../../../scripts/tests/lib/native-path.sh"
 
 # montar <T> <con-config|sin-config> <list-ok|list-falla>
 montar() {
@@ -35,6 +37,8 @@ montar() {
   # La firma de un PNG al principio: el portón no copia un archivo que no empiece como lo que su extensión dice.
   printf '\211PNG\r\n\032\npng-a' > "$T/pw-out/a.png"; printf '\211PNG\r\n\032\npng-b' > "$T/pw-out/b.png"; printf 'zip' > "$T/pw-out/trace.zip"
   local salida_list=0; [ "$lista" = "list-falla" ] && salida_list=1
+  # las rutas del reporte las lee node: no `/tmp/…` de bash
+  local out_dir; out_dir="$(native_path "$T/pw-out")"
   # npx falso: anota sus argumentos; con --list sólo dice si "cargó" la config; si no, imprime un reporte con adjuntos.
   cat > "$T/bin/npx" <<NPX
 #!/bin/sh
@@ -42,8 +46,8 @@ echo "\$*" >> "$T/args.log"
 case " \$* " in *" --list "*) [ $salida_list -eq 0 ] || echo "Error: no pude cargar la config" >&2; exit $salida_list ;; esac
 cat <<JSON
 {"suites":[{"title":"facturas.spec.ts","specs":[
-  {"title":"la lista muestra lo que falta pagar","tests":[{"results":[{"status":"passed","attachments":[{"name":"screenshot","contentType":"image/png","path":"$T/pw-out/a.png"}]}]}]},
-  {"title":"el detalle abre","tests":[{"results":[{"status":"passed","attachments":[{"name":"paso del detalle","contentType":"image/png","path":"$T/pw-out/b.png"},{"name":"trace","contentType":"application/zip","path":"$T/pw-out/trace.zip"}]}]}]}
+  {"title":"la lista muestra lo que falta pagar","tests":[{"results":[{"status":"passed","attachments":[{"name":"screenshot","contentType":"image/png","path":"$out_dir/a.png"}]}]}]},
+  {"title":"el detalle abre","tests":[{"results":[{"status":"passed","attachments":[{"name":"paso del detalle","contentType":"image/png","path":"$out_dir/b.png"},{"name":"trace","contentType":"application/zip","path":"$out_dir/trace.zip"}]}]}]}
 ]}]}
 JSON
 exit 0
@@ -62,8 +66,23 @@ correr() {
   echo $?
 }
 evidencia() { cat "$1"/ev/*.md 2>/dev/null; }
-# capturas_listadas <T> — las líneas de la sección `## Capturas` que son rutas
-capturas_listadas() { evidencia "$1" | awk '/^## Capturas/{en=1;next} en&&/^## /{en=0} en&&/^- \//{sub(/^- /,"");print}'; }
+# capturas_listadas <T> — las líneas de la sección `## Capturas` que son rutas absolutas (`/…` o, en Windows, `C:\…`)
+capturas_listadas() { evidencia "$1" | awk '/^## Capturas/{en=1;next} en&&/^## /{en=0} en&&/^- ([A-Za-z]:[\\\/]|\/)/{sub(/^- /,"");print}'; }
+# forma_comun <ruta> — en Windows, la forma de node con `/` y en minúsculas (para comparar `C:\…`, `C:/…` y `/tmp/…`);
+# en Mac y Linux, tal cual
+forma_comun() {
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) native_path "$1" | slash_text | sed -E 's#[\\/]+#/#g' | tr '[:upper:]' '[:lower:]' ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+# captura_en_evidencia <T> <ruta> — la ruta es una imagen de una carpeta de capturas que empieza en <T>/ev, en cualquier forma
+captura_en_evidencia() {
+  local ruta prefijo
+  ruta="$(forma_comun "$2")"; prefijo="$(forma_comun "$1/ev")"
+  case "$ruta" in "$prefijo"/9.9-captures-*/*.png) return 0 ;; esac
+  return 1
+}
 
 # ── C-01 · con filtro: capturas en la evidencia, veredicto igual, config intacta ──────────────────────────────
 T=$(mktemp -d); montar "$T" con-config list-ok
@@ -73,7 +92,7 @@ f=""
 evidencia "$T" | grep '^verdict=PASS$' >/dev/null || f="$f veredicto-no-PASS"
 evidencia "$T" | grep '^## Capturas' >/dev/null || f="$f sin-sección"
 n=0; for p in $(capturas_listadas "$T"); do
-  case "$p" in "$T"/ev/9.9-captures-*/*.png) [ -f "$p" ] && n=$((n+1)) ;; *) f="$f ruta-fuera($p)" ;; esac
+  if captura_en_evidencia "$T" "$p"; then [ -f "$(printf '%s\n' "$p" | slash_text)" ] && n=$((n+1)); else f="$f ruta-fuera($p)"; fi
 done
 [ "$n" -eq 2 ] || f="$f capturas=$n"
 ls "$T"/ev/9.9-captures-*/ 2>/dev/null | grep 'trace' >/dev/null && f="$f copió-el-trace"

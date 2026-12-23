@@ -33,7 +33,13 @@ if [ ! -f "$DIGEST" ]; then
   echo "❌ tokens-digest: falta $DIGEST"; exit 1
 fi
 
-TMP="$(mktemp -d)"
+# shellcheck source=lib/native-path.sh
+source "$RAIZ/scripts/tests/lib/native-path.sh"
+# en la forma que leen el python3 y el node de Windows: `/tmp/…` de bash no la abren
+TMP="$(native_path "$(mktemp -d)")"
+# niega leer o escribir también en Windows, donde chmod no frena
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"
+SALTO='NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual'
 trap 'rm -rf "$TMP"' EXIT
 PROJ="$TMP/projects"; HIST="$TMP/history"
 mkdir -p "$PROJ/carpeta-cualquiera" "$HIST"
@@ -563,15 +569,21 @@ lineas = [{"type": "user", "timestamp": "2026-09-01T10:00:00.000Z",
            "message": {"role": "user", "content": "hola"}}]
 PY2
 volcado "$BARR2/t19.json" "$S" '{}' '[]'
-chmod 500 "$BARR2"            # se puede leer y listar, no escribir
-correr --pending --history-dir "$BARR2" --projects-dir "$PROJ" --json
-chmod 700 "$BARR2"
-nop="$(leer "d.get('no_persistidas')")"
-salv="$(leer "d.get('salvadas')")"
-if [ "$nop" = "1" ] && [ "$salv" = "0" ]; then
-  ok "T19 · la ejecución que no se pudo escribir se cuenta aparte (no_persistidas=1) y NO como salvada"
+# se puede leer y listar, no escribir: con no-access.js, que también lo niega en Windows. Donde los permisos no frenan,
+# la prueba se saltea con ese motivo
+if node "$NO_ACCESS" frenan; then
+  node "$NO_ACCESS" sin-escritura "$BARR2"
+  correr --pending --history-dir "$BARR2" --projects-dir "$PROJ" --json
+  node "$NO_ACCESS" devolver "$BARR2" 700
+  nop="$(leer "d.get('no_persistidas')")"
+  salv="$(leer "d.get('salvadas')")"
+  if [ "$nop" = "1" ] && [ "$salv" = "0" ]; then
+    ok "T19 · la ejecución que no se pudo escribir se cuenta aparte (no_persistidas=1) y NO como salvada"
+  else
+    bad "T19 · no pude ≠ salvada" "esperaba no_persistidas=1 y salvadas=0; salió $nop y $salv (sin contarlo, el barrido la reintenta en cada arranque y nadie se entera) · $OUT"
+  fi
 else
-  bad "T19 · no pude ≠ salvada" "esperaba no_persistidas=1 y salvadas=0; salió $nop y $salv (sin contarlo, el barrido la reintenta en cada arranque y nadie se entera) · $OUT"
+  echo "⏭ T19 · no pude ≠ salvada: $SALTO"
 fi
 
 # ── T20 · un identificador de sesión con forma de ruta no se usa para armar rutas ────────────────
@@ -754,14 +766,18 @@ lineas = [{"type": "user", "timestamp": "2026-09-01T10:00:00.000Z",
            "message": {"role": "user", "content": "hola"}}]
 PY2
 volcado "$RO/t30.json" "$S" '{}' '[]'
-chmod 500 "$RO"
-correr --run "$RO/t30.json" --projects-dir "$PROJ" --json
-RC30=$RC
-chmod 700 "$RO"
-if [ "$RC30" -ne 0 ]; then
-  ok "T30 · --run sin poder escribir el volcado sale con código $RC30, no con 0"
+if node "$NO_ACCESS" frenan; then
+  node "$NO_ACCESS" sin-escritura "$RO"
+  correr --run "$RO/t30.json" --projects-dir "$PROJ" --json
+  RC30=$RC
+  node "$NO_ACCESS" devolver "$RO" 700
+  if [ "$RC30" -ne 0 ]; then
+    ok "T30 · --run sin poder escribir el volcado sale con código $RC30, no con 0"
+  else
+    bad "T30 · exit≠0 al no persistir" "salió 0: el archivador creería que la corrida quedó rescatada · $OUT"
+  fi
 else
-  bad "T30 · exit≠0 al no persistir" "salió 0: el archivador creería que la corrida quedó rescatada · $OUT"
+  echo "⏭ T30 · exit≠0 al no persistir: $SALTO"
 fi
 
 # ── T31 · credenciales en camelCase, en encabezados con guion y en JSON pegado ─────────────

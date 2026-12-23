@@ -51,7 +51,7 @@ function nodeLab(parts, seconds) {
 const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
-test.after(() => fs.appendFileSync(process.env.AFTER_LOG || '/dev/null', 'after\\n'));
+test.after(() => fs.appendFileSync(process.env.AFTER_LOG || require('os').devNull, 'after\\n'));
 for (const name of ['uno', 'dos', 'larga', 'cuatro', 'cinco', 'sin medir', 'siete']) test(name, () => assert.ok(true));
 test.skip('salteada a mano', () => assert.fail('no corre'));
 `);

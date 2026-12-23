@@ -33,7 +33,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 // tipo, título de su sección y cómo se cuenta (uno, varios)
 const TIPOS = [
@@ -48,10 +48,8 @@ const TIPO_DE = { feat: 'nuevo', fix: 'arreglo', docs: 'documentacion' };
 const FECHA = /^\d{4}-\d\d-\d\d$/;
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  if (r.error) return { ok: false, motivo: r.error.message };
-  if (r.status !== 0) return { ok: false, motivo: (r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}` };
-  return { ok: true, out: r.stdout };
+  const r = runGit(repo, args);
+  return r.ok ? { ok: true, out: r.raw } : { ok: false, motivo: r.err.split('\n')[0] || `git salió ${r.status}` };
 }
 
 const fechaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

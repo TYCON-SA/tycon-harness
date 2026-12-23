@@ -53,7 +53,8 @@ function ambiente(c) {
   for (const k of ['NODE_TEST_CONTEXT', 'CLAUDE_CODE_SESSION_ID', 'TYCON_TEST_RUN', 'TYCON_REAL_HOME_GUARD_ROOTS', 'TYCON_REAL_HOME_GUARD_LOG', 'TYCON_REAL_HOME_GUARD_ALLOW']) delete e[k];
   const previas = String(e.NODE_OPTIONS || '').trim();
   return { ...e, HOME: c.casa, USERPROFILE: c.casa, TYCON_HOME: '', TEST_ACCOUNT_HOME: c.casa, CLAUDE_CODE_SESSION_ID: 'ses-8321',
-    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre}"` };
+    // con `/`: dentro de las comillas de NODE_OPTIONS, Node borra la `\` de una ruta de Windows
+    NODE_OPTIONS: `${previas ? `${previas} ` : ''}--require "${c.pre.replace(/\\/g, '/')}"` };
 }
 const FECHA = '2026-11-21T00:00:00Z';
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=prueba', '-c', 'user.email=prueba@acme.test', '-c', 'commit.gpgsign=false',

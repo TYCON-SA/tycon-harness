@@ -377,7 +377,9 @@ const { execFileSync } = require('child_process');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
 const { conVentana, arbolDelFreno, arbolDelGuion } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
-const MARKER = path.join(SCRIPTS, 'marker.js');
+// los guiones van dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js); node los corre igual
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+const MARKER = shellPath(path.join(SCRIPTS, 'marker.js'));
 const COORD = 'ses-coord';
 const DESTINO = 'ses-a';
 // stable-data: el registro del pedido se escribe con esta hora y el guion lo verifica un minuto después
@@ -386,7 +388,7 @@ const HUELLA = 'a1b2c3d4e5f60718';
 // la coordinadora firma por el dueño sólo con approvals.relay_session en el perfil
 const PERFIL = { relay_session: 'coordinadora', delegated_signing: ['plan-approval'], owner_only: [], delegated_machines: [{ id: HUELLA, label: 'Mac de prueba' }] };
 
-const comillas = (a) => (/[\s"]/.test(a) ? `"${a}"` : a);
+const comillas = (a) => { const v = shellPath(a); return /[\s"]/.test(v) ? `"${v}"` : v; };
 
 /** El repo con dos stories, la HOME de juguete y las corridas de ses-a (9.91, en «Aprobar el plan») y de ses-coord (9.92). */
 function laboratorioOtraSesion(t) {
@@ -423,13 +425,13 @@ function laboratorioOtraSesion(t) {
   /** El pedido de la ventana, como lo arma el freno ante el comando de ses-coord; `tramite`: qué firmas da el arnés solo. */
   lab.pedir = (cmd, { delegacion = () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite = null } = {}) => ow.decidir({
     evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: AHORA, delegacion, clasificar: () => null,
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: home, ahora: AHORA, delegacion, clasificar: () => null,
     ...(tramite ? { tramite, huellaDeLaMaquina: () => ({ huella: HUELLA }) } : {}) });
   /** El guion que corre ses-coord con la ventana aprobada (el árbol del comando); `sesionEn`: su variable de sesión al salir. */
   lab.correr = (args) => {
     const cmd = `node ${MARKER} ${args.map(comillas).join(' ')}`;
     const sesionEn = path.join(base, `sesion-${Math.random().toString(36).slice(2)}`);
-    const r = lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: AHORA + 60000 }, sesionEn });
+    const r = lab.marker(COORD, args.map((a) => shellPath(a)), { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: AHORA + 60000 }, sesionEn });
     let sesion = null;
     try { sesion = fs.readFileSync(sesionEn, 'utf8'); } catch (_) { sesion = null; }
     return { ...r, cmd, sesion };
@@ -824,20 +826,20 @@ test('Guion_ForSession_OtraCorridaEnElMedio_Sale2 (T16) @story-8.142 @ac-2', (t)
 
 // ── Las tres firmas que la coordinadora pide para otra sesión ─────────────────────────────────────────────────────────
 
-const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
+const PIPELINE = shellPath(path.join(SCRIPTS, 'pipeline.js'));
 
 /** `guion` (marker.js o pipeline.js) como lo corre ses-coord con la ventana aprobada, sobre el pedido que armó `decidir`. */
 function correrGuion(lab, guion, args, sid = COORD) {
   const cmd = `node ${guion} ${args.map(comillas).join(' ')}`;
   const sesionEn = path.join(lab.base, `sesion-${Math.random().toString(36).slice(2)}`);
-  const r = spawnSync(process.execPath, [guion, ...args], { cwd: lab.repo, encoding: 'utf8',
+  const r = spawnSync(process.execPath, [guion, ...args.map((a) => shellPath(a))], { cwd: lab.repo, encoding: 'utf8',
     env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: sid }, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 }, sesionEn }) });
   return { ...r, cmd };
 }
 const comandoDe = (guion, args) => `node ${guion} ${args.map(comillas).join(' ')}`;
 const pedirDe = (lab, guion, args, sid = COORD) => ow.decidir({
   evento: { session_id: sid, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: comandoDe(guion, args) }, cwd: lab.repo },
-  escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
+  escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
 
 test('ForceManual_Canonica_PideFirma (T8) @story-8.142 @ac-5 @ac-8', (t) => {
   const lab = laboratorioOtraSesion(t);
@@ -1012,7 +1014,8 @@ test('OtraSesion_HistoriaDelDestino_PorSuRepoYSuArchivo (T22) @story-8.142 @ac-6
   conCriterio(lab);
   const wd = require(path.join(SCRIPTS, 'lib', 'waiver-display.js'));
   // la ruta relativa se lee desde el repo de la sesión destino, no desde la carpeta de quien pide
-  const relativa = path.relative(lab.repo, lab.stories[DESTINO]);
+  // con `/`, como la escribe un agente: en Windows, la `\` dentro del comando la come la consola
+  const relativa = path.relative(lab.repo, lab.stories[DESTINO]).split(path.sep).join('/');
   const paraD = ['runtime-waiver', relativa, '--acs', '1', '--for-session', DESTINO];
   const muestra = wd.paraMostrar({ command: lab.comando(paraD), sessionId: COORD, stateDir: lab.estadoDir });
   assert.ok(muestra && /AC 1/.test(muestra.systemMessage), 'se muestra el criterio de ses-a');

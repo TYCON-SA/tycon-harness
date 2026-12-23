@@ -33,16 +33,20 @@
 #
 # Uso: bash scripts/tests/harness-failures.test.sh [--only T2|T3|T4|T5|T9|T10|T11|T12|T13]
 set -uo pipefail
+# va en 5 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-failures.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 5
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 export TYCON_STARTUP_DETACH=0
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0; NO_MEDIDOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-no_medido() { echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")"
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+no_medido() { suite_check; echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
+# en Windows, `C:/…` (native-path.sh): la forma en que el arnés escribe las rutas que la prueba compara (el origin de T9/repoint)
+BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-failures || exit 1
 GRUPOS=""   # los grupos de procesos que lanzó esta prueba: se matan al salir (sólo los propios, por su número)
 trap 'for g in $GRUPOS; do kill -9 -- "-$g" 2>/dev/null; done; chmod -R u+w "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
@@ -99,7 +103,7 @@ corte_apply() {
 }
 
 # ═══ T4 · TwoInstalls_OneApplies_OtherLeaves3 ═══════════════════════════════════════════════════════════════════════
-if corre T4; then
+if suite_part 1 && corre T4; then
   harness_lab_create "$BASE/t4" >/dev/null
   set -m
   ( LAB_APPLIER_SLEEP=6 harness install --yes > "$BASE/t4/a.out" 2>&1; echo $? > "$BASE/t4/a.rc" ) &
@@ -147,17 +151,23 @@ t3_caso() {
 case " \$* " in
   *" reset "*|*" stash "*|*" checkout "*|*" checkout-index "*|*" read-tree "*)
     n=\$(( \$(cat "$CUENTA" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "$CUENTA"
-    if [ "\$n" -ge "$tope" ]; then : > "$SENAL"; sleep 120; fi ;;
+    if [ "\$n" -ge "$tope" ]; then echo \$\$ > "$d/git.pid"; : > "$SENAL"; exec sleep 120; fi ;;
 esac
 exit \$rc
 SH
   chmod +x "$d/bin/git"
+  # En Windows, node no lanza un guion sin extensión (busca git.exe): el testigo lleva su .exe al lado. Ese .exe y el
+  # bash que lo corre no son del grupo que corta `corta`: el testigo anota su número para cortarlo aparte.
+  if ! node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$d/bin/git" > /dev/null 2> "$d/shim.err"; then
+    no_medido "T3/$et" "no pude armar el .exe del git de juguete: $(tail -1 "$d/shim.err")"; unset TYCON_UPDATE_APPLY; return 0
+  fi
   set -m
-  ( PATH="$d/bin:$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
+  ( PATH="$(bash_path "$d/bin"):$PATH" harness rollback > "$d/r1.out" 2>&1 ) &
   local CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
   set +m
   if espera_archivo "$SENAL" 60; then
     corta "$CORTADO"
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) [ -s "$d/git.pid" ] && kill -9 "$(cat "$d/git.pid")" 2>/dev/null ;; esac
     local BR DESTINO
     BR="$(abiertas | awk '$2=="before-rollback" {print $1; exit}')"
     DESTINO="$(abiertas | awk '$2=="before-rollback" {print $3; exit}')"
@@ -190,13 +200,13 @@ SH
   else mal "T3/$et la vuelta atrás no llegó al comando que escribe un árbol en 60 s: $(cat "$d/r1.out")"; corta "$CORTADO"; fi
   unset TYCON_UPDATE_APPLY
 }
-if corre T3; then
+if suite_part 1 && corre T3; then
   t3_caso primero 1 aviso
   t3_caso ultimo last igual
 fi
 
 # ═══ T2 · Update_KilledWhileWriting_StartupNamesOpenCopy ════════════════════════════════════════════════════════════
-if corre T2; then
+if suite_part 1 && corre T2; then
   harness_lab_create "$BASE/t2" >/dev/null
   # el molde de T9 de harness-install.test.sh: un clon «existente» con los archivos de trabajo encima, y el aplicador real
   T2_ORIGIN="$BASE/t2-origin"
@@ -208,7 +218,7 @@ if corre T2; then
   for p in scripts/setup scripts/lib scripts/hooks scripts/install-tycon-hooks.sh scripts/install-tycon-hooks.ps1 scripts/publishing claude-md-blocks; do
     [ -e "$RAIZ/$p" ] && { rm -rf "${DEV:?}/$p"; cp -R "$RAIZ/$p" "$DEV/$p"; }
   done
-  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; ln -s "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"
+  rm -f "$LAB_HOME/.claude/tycon-claude-guides"; make_link "$DEV" "$LAB_HOME/.claude/tycon-claude-guides"
   harness_lab_old_line canonical
   # todo lo que sale a la red o a la máquina, apagado; los bloques del CLAUDE.md, PRENDIDOS (el corte es antes de ellos)
   AISLADO=(env TYCON_NO_CANONICAL_PATH=1 TYCON_NO_AZ_PROJECTS_REFRESH=1
@@ -230,9 +240,10 @@ for ev, groups in (s.get("hooks") or {}).items():
     for g in groups:
         for h in list(g.get("hooks") or []):
             # uno de los ganchos de scripts/hooks/ (los escribe apply-hooks.js, antes de los bloques); no la línea de
-            # arranque, que la escribe otro paso
-            if gone is None and "/scripts/hooks/" in str(h.get("command", "")):
-                g["hooks"].remove(h); gone = os.path.basename(str(h.get("command")).split("/scripts/hooks/", 1)[1].split('"')[0])
+            # arranque, que la escribe otro paso. En Windows la ruta llega con la barra de Windows: se compara con la normal
+            cmd = str(h.get("command", "")).replace("\\", "/")
+            if gone is None and "/scripts/hooks/" in cmd:
+                g["hooks"].remove(h); gone = os.path.basename(cmd.split("/scripts/hooks/", 1)[1].split('"')[0])
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
 print(gone or "")
 PY
@@ -243,6 +254,12 @@ PY
   SIN_GANCHO="$(veces)"
   [ -n "$GANCHO" ] || mal "T2 no encontré un gancho del arnés en settings.json para sacar"
   CLAUDE_ANTES="$(cat "$CLAUDE_MD_PATH" 2>/dev/null)"
+  # En Windows `harness.js apply` corre install-tycon-hooks.ps1, que arma los bloques sin python: el testigo no se
+  # dispara nunca, y entre settings.json y los bloques no hay otro comando del PATH que marque el momento del corte.
+  T2_WINDOWS=""; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) T2_WINDOWS=1 ;; esac
+  if [ -n "$T2_WINDOWS" ]; then
+    no_medido "T2 el corte entre settings.json y los bloques" "en Windows el aplicador (.ps1) arma los bloques sin un comando del PATH donde cortarlo"
+  else
   # el testigo: pasa todo al python3 real; la llamada de los bloques (`python3 - <bloques> <destino> 0 …/tycon-config.js`)
   # deja la señal y espera ANTES de pasarla: settings.json ya está escrito y los bloques todavía no
   mkdir -p "$BASE/t2/bin"; SENAL="$BASE/t2/bloques.llego"
@@ -255,7 +272,7 @@ exec "$REAL_PY" "\$@"
 SH
   chmod +x "$BASE/t2/bin/python3"
   set -m
-  ( PATH="$BASE/t2/bin:$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
+  ( PATH="$(bash_path "$BASE/t2/bin"):$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
   CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
   set +m
   if espera_archivo "$SENAL" 180; then
@@ -272,10 +289,11 @@ SH
     case "$AVISO" in *"a medias:"*"rollback --to $COPIA"*"por piezas"*) ok "T2 el arranque siguiente nombra la copia, da rollback --to $COPIA y dice «por piezas»" ;;
       *) mal "T2 aviso del arranque (rc $RC): «${AVISO}» — $(printf '%s' "$SALIDA" | tail -3)" ;; esac
   else mal "T2 el aplicador no llegó a los bloques en 180 s: $(tail -5 "$BASE/t2/apply.out")"; corta "$CORTADO"; fi
+  fi
 fi
 
 # ═══ T10 · Startup_AfterCut_ClearsNotice_StaysGone ══════════════════════════════════════════════════════════════════
-if corre T10; then
+if suite_part 1 && corre T10; then
   instalado "$BASE/t10"
   corte_apply t10a
   if [ -n "$CORTADA" ]; then
@@ -303,21 +321,23 @@ if corre T10; then
 fi
 
 # ═══ T5 · ExistingSuites_StillGreen ═════════════════════════════════════════════════════════════════════════════════
-if corre T5; then
+if { suite_part 2 || suite_part 3; } && corre T5; then
   sub() { # sub <etiqueta> <comando…>
     local etiqueta="$1"; shift
     if "$@" > "$BASE/t5.out" 2>&1; then ok "T5 $etiqueta en verde"; else mal "T5 $etiqueta en rojo: $(grep -E 'MAL|not ok|✖' "$BASE/t5.out" | head -3)"; fi
   }
-  sub "harness-update T3" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T3
-  sub "harness-update T39L" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T39L
-  sub "harness-rollback T23" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T23
-  sub "harness-rollback T24" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T24
-  sub "harness-install T9" bash "$RAIZ/scripts/tests/harness-install.test.sh" --only T9
-  sub "marker-run-check (el candado de run-check)" node --test "$RAIZ/skills/tycon-pipeline/scripts/tests/marker-run-check.test.js"
+  suite_part 2 && sub "harness-update T3" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T3
+  suite_part 2 && sub "harness-update T39L" bash "$RAIZ/scripts/tests/harness-update.test.sh" --only T39L
+  suite_part 3 && sub "harness-rollback T23" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T23
+  suite_part 3 && sub "harness-rollback T24" bash "$RAIZ/scripts/tests/harness-rollback.test.sh" --only T24
+  suite_part 3 && sub "harness-install T9" bash "$RAIZ/scripts/tests/harness-install.test.sh" --only T9
+  # sus carpetas temporales van adentro de la de esta suite, que se borra al salir (Windows lee TEMP y TMP)
+  mkdir -p "$BASE/m"
+  suite_part 2 && sub "marker-run-check (el candado de run-check)" env TMPDIR="$BASE/m" TEMP="$BASE/m" TMP="$BASE/m" node --test "$RAIZ/skills/tycon-pipeline/scripts/tests/marker-run-check.test.js"
 fi
 
 # ═══ T9 · HarnessFailedPaths_CloseAsFailed_KeepOlderOpen ════════════════════════════════════════════════════════════
-if corre T9; then
+if suite_part 4 && corre T9; then
   # Antes de cada operación, un corte deja una copia abierta (CORTADA). La operación que falla con el proceso vivo deja
   # TODAS sus copias nuevas con «failed», y la cortada sigue abierta: un fallo no repara lo que dejó un corte.
   # t9_antes: los nombres de las copias que ya están (para separar las que toma la operación)
@@ -456,15 +476,20 @@ case " \$* " in *" merge -q --ff-only --no-overwrite-ignore "*) echo "fatal: no 
 exec "$REAL_GIT" "\$@"
 SH
     chmod +x "$BASE/t9r-bin/git"
+    # en Windows node busca git.exe: el testigo lleva su .exe al lado (como el de T3)
+    if ! node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t9r-bin/git" > /dev/null 2> "$BASE/t9r-shim.err"; then
+      no_medido "T9/repoint" "no pude armar el .exe del git de juguete: $(tail -1 "$BASE/t9r-shim.err")"
+    else
     corte_apply t9-repoint
     if [ -n "$CORTADA" ]; then
       t9_antes
-      SALIDA="$(PATH="$BASE/t9r-bin:$PATH" TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
+      SALIDA="$(PATH="$(bash_path "$BASE/t9r-bin"):$PATH" TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
       [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ] && case "$SALIDA" in *"merge --ff-only"*) true ;; *) false ;; esac \
         && ok "T9/repoint el merge --ff-only falló y el clon quedó como estaba (rc $RC)" || mal "T9/repoint el fallo no fue el del merge (rc $RC): $(printf '%s' "$SALIDA" | tail -3)"
       t9_falla repoint 1
       t9_nuevas | awk '{print $2}' | grep -x repoint >/dev/null && ok "T9/repoint la que quedó «failed» es la del repoint" || mal "T9/repoint sin copia del repoint: $(t9_nuevas | tr '\n' ';')"
     else mal "T9/repoint el corte no dejó ninguna copia abierta"; fi
+    fi
     corte_apply t9-repoint-ok
     if [ -n "$CORTADA" ]; then
       t9_antes
@@ -511,7 +536,7 @@ SH
 fi
 
 # ═══ T11 · SuccessfulOps_CloseOlderOnlyWhenRewroteAll ═══════════════════════════════════════════════════════════════
-if corre T11; then
+if suite_part 5 && corre T11; then
   # Antes de cada operación, un corte deja una copia abierta (CORTADA). Sólo la operación que reescribió todo (aplicador
   # completo, sin error y con la salud en verde) la cierra, con el nombre de su copia; las demás la dejan abierta.
   t11_antes() { T11_ANTES=" $(copias | awk '{print $1}' | tr '\n' ' ') "; }
@@ -626,7 +651,7 @@ p = sys.argv[1]; s = json.load(open(p, encoding="utf-8"))
 s.setdefault("hooks", {}).setdefault("SessionStart", []).append({"hooks": [{"type": "command", "command": 'node "%s"' % sys.argv[2]}]})
 open(p, "w", encoding="utf-8").write(json.dumps(s, indent=2) + "\n")
 PY
-    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || ln -s "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
+    [ -e "$LAB_HOME/.claude/$T11_VIEJO" ] || make_link "$LAB_TREE" "$LAB_HOME/.claude/$T11_VIEJO"
     t11_antes
     SALIDA="$(harness relocate 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"total: 1 cambio"*) true ;; *) false ;; esac && ok "T11/relocate sale 0 y mudó lo registrado por el nombre viejo" || mal "T11/relocate rc $RC: $(printf '%s' "$SALIDA" | tail -3)"
@@ -704,7 +729,7 @@ PY
 fi
 
 # ═══ T12 · FixedCopy_RefreshedAfterHealthyUpdate ════════════════════════════════════════════════════════════════════
-if corre T12; then
+if suite_part 4 && corre T12; then
   export TYCON_UPDATE_APPLY=auto
   instalado "$BASE/t12"
   FIJA="$LAB_HOME/.claude/.tycon-pipeline/harness/program/harness"
@@ -742,7 +767,7 @@ if corre T12; then
 fi
 
 # ═══ T13 · ReleaseMachine_Cut_StartupNamesOpenCopy ══════════════════════════════════════════════════════════════════
-if corre T13; then
+if suite_part 4 && corre T13; then
   export TYCON_UPDATE_APPLY=auto
   # la máquina con versión bajada (el molde de harness-release.test.sh): sin arnés, instala una versión del servidor de
   # juguete en la casa propia del arnés, sin git
@@ -780,7 +805,7 @@ if corre T13; then
 fi
 
 # ═══ T14 · TakeSnapshot_EveryErrorReturn_ClosesIt (el caso del pase adversarial) ═══════════════════════════════════
-if corre T14; then
+if suite_part 4 && corre T14; then
   # `install --version` sobre una máquina que ya tiene una versión bajada toma su copia antes del cambio; si después no
   # puede escribir el perfil pedido, sale 2. Esa copia tiene que quedar cerrada como «failed»: abierta, el arranque
   # siguiente avisaría un corte que no hubo
@@ -809,6 +834,8 @@ if corre T14; then
   [ -n "${LAB_RELEASE_PROCESS:-}" ] && kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   unset TYCON_RELEASE_API TYCON_RELEASE_GIT TYCON_RELEASE_RAW TYCON_RELEASE_ARCHIVE   # el servidor ya no está
 fi
+
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then
   if [ "$NO_MEDIDOS" -gt 0 ]; then echo "✅ harness-failures: verde, con $NO_MEDIDOS caso(s) NO MEDIDO(s)"; else echo "✅ harness-failures: todo verde"; fi

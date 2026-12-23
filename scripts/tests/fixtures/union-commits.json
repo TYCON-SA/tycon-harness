@@ -1,5 +1,5 @@
 {
-  "__doc": "Los commits de la unión del arnés con agent-skills (story 8.18, tramo 0, 2026-10-03), anotados en la rama. Los leen scripts/tests/union-check.test.js y scripts/tests/unified-ignore.test.sh para medir sobre la unión de verdad; en un clon que no trae esa historia (la copia pública, un clon recortado) esa parte sale NO MEDIDA. No cambian nunca: una re-mezcla de main en la base es otro commit, y la unión sigue siendo ésta.",
+  "__doc": "Los commits de la unión del arnés con agent-skills (story 8.18, tramo 0, 2026-10-03), anotados en la rama. Los leen scripts/tests/unified-ignore.test.sh, new-names.test.js y spanish-names.test.js para medir sobre la unión de verdad; en un clon que no trae esa historia (la copia pública, un clon recortado) esa parte sale NO MEDIDA. No cambian nunca: una re-mezcla de main en la base es otro commit, y la unión sigue siendo ésta.",
   "union": "8c70e013b3a5c031368758e3cc96eed188a46228",
   "harness_side": "3ddc3620356f5210aabc424e8c42fbc15b656f72",
   "skills_side": "f2fc3bb538c9e557ab50927486d9a53342e3be4a",

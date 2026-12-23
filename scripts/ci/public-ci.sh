@@ -45,26 +45,24 @@
 #                          --root <root> --base <base> --tip <punta>: los casos, la línea de base y el corredor de la base
 #                          sobre los ganchos de la punta; un freno que se afloja pide la firma del dueño. Si la base todavía
 #                          no trae el guion (el pedido que lo introduce), no aplica y lo dice
-#   7c control-size        node scripts/ci/control-size.js (con --range <rango> si lo hay): el tamaño de cada control y lo
-#                          que recorre el freno de guiones. AVISA Y NUNCA FRENA: cada aviso sube como `::warning::` del
-#                          pedido, neutralizado; sin el guion o si falla, lo dice como aviso («no pude medir») y sigue
-#                          verde. Es la excepción declarada a «un paso que no pudo correr es rojo»: es un aviso
 #   7d bench-copied-deps   sólo con --range: node scripts/ci/bench-copied-deps.js --range <rango>: un archivo que los casos
 #                          del banco copian a mano y que el pedido le suma una dependencia que esos casos no copian (el
-#                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA, como control-size
+#                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA: cada aviso sube como
+#                          `::warning::` del pedido, neutralizado; sin el guion o si falla, lo dice como aviso («no pude
+#                          medir») y sigue verde. Es la excepción declarada a «un paso que no pudo correr es rojo»
 #   7e fix-reproduces     sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
 #                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
-#                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA, como
-#                          control-size: lo que no reproduce sube como `::warning::` del pedido
+#                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA:
+#                          lo que no reproduce sube como `::warning::` del pedido
 #   7f modeled-files       sólo con --range: node scripts/ci/modeled-files.js --range <rango>: el pedido toca un archivo
 #                          que describe un modelo formal de docs/signature-model/ (su lista: modeled-files.json, al lado
-#                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA, como control-size
+#                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA
 #   7g escape-expiry       sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
 #                          que apaga un control o una suite excluida no trae fecha y ficha, si ya venció, o si el rango
 #                          cierra su ficha con el escape puesto; a 14 días de vencer, `::warning::` del pedido
 #   7h quality-notice      sólo con --range: node scripts/metrics/quality-on-touch.js notice --range <rango>: el pedido toca
 #                          un archivo de las fichas de la calidad al tocar (T-1438 a T-1441) sin nombrarla, o cierra una
-#                          antes de su meta. AVISA Y NUNCA FRENA, como control-size; lo que no pudo leer dice «no medido»
+#                          antes de su meta. AVISA Y NUNCA FRENA; lo que no pudo leer dice «no medido»
 #   7i brake-windows-case sólo con --range: node scripts/ci/check-brake-windows-case.js --range <rango>: un freno de la
 #                          lista de ganchos que el pedido suma o cambia sin un caso del banco que corra en Windows con una
 #                          ruta del bash de Git (/c/…) es rojo, nombrando el freno (historia 10.25, T-1467)
@@ -198,7 +196,7 @@ PART="${TYCON_PUBLIC_CI_PART:-}"; PORTABLE_SHARD=""; PORTABLE_ONLY=""
 # Las suites de lo que corre con el Node DEL SISTEMA, antes de que el arnés tenga el suyo (el arranque, la actualización,
 # el Node propio, la versión bajada y su número). La parte installer-floor las corre con el Node más viejo que acepta el
 # instalador: el resto de la CI corre sólo con Node 24, que es el que el arnés se instala.
-FLOOR_SUITES="tests/harness-bootstrap.test.sh,tests/harness-update.test.sh,tests/harness-node.test.sh,tests/harness-release.test.sh,tests/harness-release-links.test.sh,tests/version-by-merge.test.js"
+FLOOR_SUITES="tests/harness-bootstrap.test.sh,tests/harness-update.p1.test.sh,tests/harness-update.p2.test.sh,tests/harness-update.p3.test.sh,tests/harness-update.p4.test.sh,tests/harness-update.p5.test.sh,tests/harness-node.test.sh,tests/harness-release.test.sh,tests/harness-release-links.test.sh,tests/version-by-merge.test.js"
 case "${PART}" in
   ""|checks|controls-bench) ;;
   # la CI reconoce que la base conoce esta parte buscando «controls-bench-base)» en este guion (.github/workflows/ci.yml)
@@ -311,8 +309,7 @@ run_step() {
     # y las verdes que dijeron lo que midieron (los renglones «     ℹ …» debajo de su ✅), con su nombre: una medida que se
     # acerca a su tope se ve antes de dar rojo (T-1739). Las demás verdes no suben
     [ "${name}" != portable-suites ] || awk '/^✅ /{ g = $0; next } /^     ℹ /{ if (g != "") { print g; g = "" } print; next } { g = "" }' "${log}" | ci_neutral | sed 's/^/     /'
-    # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
-    [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    # los avisos de estos pasos suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
@@ -398,26 +395,62 @@ agent_skills_suites() {
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const [ROOT, SK, HOMES, BIN, TMP, OUT, POOL_RAW, CAP_RAW, SK_ERROR] = process.argv.slice(2);
+const [ROOT, SK, HOMES, LINKS, TMP, OUT, POOL_RAW, CAP_RAW, SK_ERROR] = process.argv.slice(2);
 const blocked = (m) => { console.log(`no pude correr: ${m}`); process.exit(9); };
+let BIN = LINKS;   // el PATH de cada suite
 
 // El PATH sin las herramientas del vocabulario, como en portable-suites.test.sh: una carpeta con ENLACES a todo lo demás
 // (un binario copiado pierde sus bibliotecas). En cada nombre gana la primera carpeta del PATH, como en el PATH mismo.
 // Una suite que pide sólo agent-skills declara que no necesita ninguna de las cinco: acá se mide.
 // Una entrada RELATIVA del PATH se lleva a absoluta (contra la raíz, que es desde donde corre cada suite): un enlace con
 // destino relativo se resuelve contra la carpeta armada, queda roto y encima tapa al binario bueno de más adelante.
+// En Windows el PATH viene partido con «;» y un programa se llama con su extensión (node.exe, claude.cmd). Ahí no sirve una
+// carpeta de enlaces: un .exe busca sus bibliotecas al lado, y el bash de Git ubica su raíz por la carpeta donde está. Va el
+// PATH de verdad, y cada carpeta que trae alguna de las cinco, con la extensión que sea, se cambia por una copia sin ellas
+// (node.exe y claude.cmd suelen vivir juntos). La que no se deja leer no va: no se sabe qué trae.
 const VOCABULARY_TOOLS = ['az', 'engram', 'codegraph', 'codex', 'claude'];
+const WIN = process.platform === 'win32';
 const linked = new Set();
-for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) {
-  const dir = path.resolve(ROOT, entry);
-  let names = [];
-  try { names = fs.readdirSync(dir); } catch (_) { continue; }
-  for (const name of names) {
-    if (name.startsWith('.') || VOCABULARY_TOOLS.includes(name) || linked.has(name)) continue;
-    try { fs.symlinkSync(path.join(dir, name), path.join(BIN, name)); linked.add(name); } catch (_) { /* un nombre que no se puede enlazar no está: la suite que lo necesite lo dirá */ }
+let left = [];
+if (WIN) {
+  const toolOf = (name) => VOCABULARY_TOOLS.find((t) => name.toLowerCase().replace(/\.[^.]*$/, '') === t);
+  const kept = [];
+  let bashDir = '';
+  for (const entry of (process.env.PATH || '').split(';').filter(Boolean)) {
+    let dir = path.resolve(ROOT, entry);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (_) { continue; }
+    if (names.some(toolOf)) {
+      const clean = path.join(LINKS, String(kept.length));
+      fs.mkdirSync(clean);
+      for (const name of names.filter((n) => !toolOf(n))) {
+        const from = path.join(dir, name); const to = path.join(clean, name);
+        // un enlace duro no pide permisos; entre dos discos no se puede, y ahí se copia
+        try { if (fs.statSync(from).isDirectory()) fs.symlinkSync(from, to, 'junction'); else { try { fs.linkSync(from, to); } catch (_) { fs.copyFileSync(from, to); } } } catch (_) { /* un nombre que no se puede pasar no está: la suite que lo necesite lo dirá */ }
+      }
+      dir = clean; names = fs.readdirSync(clean);
+    }
+    kept.push(dir);
+    for (const name of names) if (/\.exe$/i.test(name)) linked.add(name.toLowerCase().slice(0, -4));
+    if (!bashDir && names.some((n) => n.toLowerCase() === 'bash.exe')) bashDir = dir;
   }
+  BIN = kept.join(';');
+  // se le pregunta al disco por cada forma que Windows ejecuta, sin pasar por el filtro de arriba
+  left = VOCABULARY_TOOLS.filter((t) => kept.some((d) => ['', '.com', '.exe', '.bat', '.cmd', '.ps1'].some((x) => fs.existsSync(path.join(d, t + x)))));
+  // el bash de esas dos carpetas es el lanzador de WSL: abre un Linux con otro PATH, y ahí no se mide nada
+  if (/[\\/](system32|windowsapps)$/i.test(bashDir)) blocked(`el primer bash del PATH es el de WSL (${bashDir}): corré este guion desde el bash de Git`);
+} else {
+  for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) {
+    const dir = path.resolve(ROOT, entry);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (_) { continue; }
+    for (const name of names) {
+      if (name.startsWith('.') || VOCABULARY_TOOLS.includes(name) || linked.has(name)) continue;
+      try { fs.symlinkSync(path.join(dir, name), path.join(LINKS, name)); linked.add(name); } catch (_) { /* un nombre que no se puede enlazar no está: la suite que lo necesite lo dirá */ }
+    }
+  }
+  left = VOCABULARY_TOOLS.filter((t) => fs.existsSync(path.join(LINKS, t)));
 }
-const left = VOCABULARY_TOOLS.filter((t) => fs.existsSync(path.join(BIN, t)));
 if (left.length) blocked(`${left.join(', ')} sigue en el PATH armado — la medición no vale`);
 if (!linked.has('node') || !linked.has('bash')) blocked('no quedó node o bash en el PATH armado');
 const SUITES = path.join(ROOT, 'scripts', 'tests', 'suites.json');
@@ -450,8 +483,9 @@ function emptyHome() {
   // la carpeta de Claude Code de esa HOME y las skills instaladas, donde las dice tycon-home.js
   const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
   fs.mkdirSync(TH.claudeDir(home), { recursive: true });
-  fs.symlinkSync(SK, TH.installedSkillsDir(home));
-  fs.symlinkSync(path.join(SK, 'agents'), path.join(TH.claudeDir(home), 'agents'));
+  // «junction»: en Windows, el enlace de carpeta que no pide un permiso especial; en Mac y Linux el tipo no cuenta
+  fs.symlinkSync(SK, TH.installedSkillsDir(home), 'junction');
+  fs.symlinkSync(path.join(SK, 'agents'), path.join(TH.claudeDir(home), 'agents'), 'junction');
   const tmp = path.join(TMP, `t${n}`);
   fs.mkdirSync(tmp, { recursive: true });
   const env = {
@@ -492,7 +526,22 @@ function launch() {
     // `detached`: la suite es el líder de su grupo de procesos; al agotarse el tope se mata EL GRUPO (matar sólo a la
     // suite deja vivos a sus hijos, que retienen la salida, y el cierre no llega nunca)
     const p = spawn(/\.js$/.test(e.ruta) ? process.execPath : 'bash', [abs], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    const kill = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
+    // En Windows no hay grupos: se mata el árbol entero con taskkill y se cierran sus salidas, como en portable-suites.test.sh.
+    // Lo que una suite deja de fondo (`algo &`) ya no cuelga de ella y taskkill no lo ve: después se mata su grupo del bash de
+    // Git, que se lee antes, con la suite viva (`ps` lo da por el pid de Windows, su cuarta columna). Si la suite ya salió no se
+    // mata nada: su pid puede ser de otro
+    const GROUP = "ps -e | awk -v w=$1 '{ sub(/^[^0-9]*/, _) } $4 == w { print $3 }'";
+    const run = (cmd, args) => String(require('child_process').spawnSync(cmd, args, { env, encoding: 'utf8', windowsHide: true, timeout: 15000 }).stdout || '').trim();
+    const kill = WIN
+      ? () => {
+        if (p.exitCode === null) {
+          const group = run('bash', ['-c', GROUP, 'group', String(p.pid)]);
+          run('taskkill', ['/T', '/F', '/PID', String(p.pid)]);
+          if (/^[1-9]\d*$/.test(group)) run('bash', ['-c', 'kill -9 -- -$1', 'kill', group]);
+        }
+        p.stdout.destroy(); p.stderr.destroy();
+      }
+      : () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     const timer = setTimeout(() => { capped = true; kill(); }, CAP_MS);
     let closed = false;
     const close = (code, failure) => {
@@ -828,26 +877,10 @@ bench_against_base() {
   node "${bab}" --root "${ROOT}" --base "${BASE_ARG}" --tip "${RANGE_TIP}" --out "${OUT}/bench-base" < /dev/null
 }
 
-# ── paso 7c · el tamaño de los controles ──────────────────────────────────────────────────────────────────────────────
-# Casos: scripts/tests/public-ci.test.sh (T2 de control-size) y scripts/tests/control-size.test.js
-# Avisa y nunca frena: un aviso nuevo se mide antes de volverlo freno. Por eso sale 0 aunque no pueda medir, y lo dice.
-control_size() {
-  local rc
-  if [ ! -f "${ROOT}/scripts/ci/control-size.js" ]; then echo "⚠️ control-size: no pude medir: falta scripts/ci/control-size.js"; return 0; fi
-  if ! command -v node >/dev/null 2>&1; then echo "⚠️ control-size: no pude medir: no encuentro node en el PATH"; return 0; fi
-  if [ "${WITH_RANGE}" -eq 1 ]; then
-    node "${ROOT}/scripts/ci/control-size.js" --root "${ROOT}" --range "${RANGE}" < /dev/null; rc=$?
-  else
-    node "${ROOT}/scripts/ci/control-size.js" --root "${ROOT}" < /dev/null; rc=$?
-  fi
-  [ "${rc}" -eq 0 ] || echo "⚠️ control-size: no pude medir: el guion salió ${rc}"
-  return 0
-}
-
 # ── las dependencias de lo que el banco copia a mano (sólo con --range) ──────────────────────────────────────────
 # El banco de la base no corre en un pedido (corre en la cola): si el pedido le suma a un archivo que un caso copia a mano
 # una dependencia que el caso no copia, el pedido da verde y se cae en la cola. scripts/ci/bench-copied-deps.js lo avisa
-# acá, sin sumar trabajos. Casos: scripts/tests/bench-copied-deps.test.js. Avisa y nunca frena, como control-size.
+# acá, sin sumar trabajos. Casos: scripts/tests/bench-copied-deps.test.js. Avisa y nunca frena.
 bench_copied_deps() {
   local rc
   if [ ! -f "${ROOT}/scripts/ci/bench-copied-deps.js" ]; then echo "⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"; return 0; fi
@@ -860,8 +893,8 @@ bench_copied_deps() {
 # ── el arreglo reproduce su defecto (sólo con --range) ──────────────────────────────────────────────────────────────
 # Un arreglo prueba lo suyo si su prueba falla en la base y pasa con el cambio (T-513). Sólo mira los rangos con algún
 # commit cuyo asunto empieza con «fix»; corre únicamente las pruebas que el cambio toca, de a una, en copias temporales.
-# Casos: scripts/tests/fails-on-base.test.js y scripts/tests/public-ci.test.sh (T25). Avisa y nunca frena, como
-# control-size: se mide unas semanas antes de decidir si frena.
+# Casos: scripts/tests/fails-on-base.test.js y scripts/tests/public-ci.test.sh (T25). Avisa y nunca frena:
+# se mide unas semanas antes de decidir si frena.
 fix_reproduces() {
   local rc subjects out="${WORK}/fix-reproduces.txt"
   # primero si aplica: un pedido que no es un arreglo no avisa nada
@@ -882,7 +915,7 @@ fix_reproduces() {
 # ── los archivos que describe un modelo formal (sólo con --range) ─────────────────────────────────────────────────
 # Los modelos TLA+ de docs/signature-model/ no leen el código: si el pedido toca un archivo que uno describe, el modelo
 # puede seguir diciendo «se cumple» sobre algo que cambió. scripts/ci/modeled-files.js lo avisa con la lista que vive al
-# lado de los modelos. Casos: scripts/tests/modeled-files.test.js. Avisa y nunca frena, como control-size.
+# lado de los modelos. Casos: scripts/tests/modeled-files.test.js. Avisa y nunca frena.
 modeled_files() {
   local rc
   if [ ! -f "${ROOT}/scripts/ci/modeled-files.js" ]; then echo "⚠️ modeled-files: no pude medir: falta scripts/ci/modeled-files.js"; return 0; fi
@@ -896,7 +929,7 @@ modeled_files() {
 # Cuatro números del arnés tienen ficha y meta (scripts/metrics/quality-on-touch.json): el pedido que toca uno de sus
 # archivos sin nombrar la ficha, o que la cierra antes de llegar a la meta, recibe un aviso. El guion escribe sus
 # renglones con «⚠️ quality-notice: » y sale 0 siempre; el «::warning::» lo pone run_step. Casos:
-# scripts/tests/quality-on-touch.test.js y T9 de scripts/tests/public-ci.test.sh. Avisa y nunca frena, como control-size.
+# scripts/tests/quality-on-touch.test.js y T9 de scripts/tests/public-ci.test.sh. Avisa y nunca frena.
 quality_notice() {
   local rc
   if [ ! -f "${ROOT}/scripts/metrics/quality-on-touch.js" ]; then echo "⚠️ quality-notice: no medido: falta scripts/metrics/quality-on-touch.js"; return 0; fi
@@ -983,7 +1016,6 @@ wants portable-suites && run_step portable-suites file scripts/tests/portable-su
 wants agent-skills-suites && run_step agent-skills-suites own scripts/tests/suites.json "bash node" agent_skills_suites
 wants controls-bench && run_step controls-bench own scripts/controls-bench/runner.js "node" controls_bench
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base
-wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
 [ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
 [ "${WITH_RANGE}" -eq 0 ] || ! wants modeled-files || run_step modeled-files own "" "" modeled_files

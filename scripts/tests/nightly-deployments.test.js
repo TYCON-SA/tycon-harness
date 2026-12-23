@@ -385,6 +385,7 @@ test('T19 Azure_SinPermisoONoJson_NoEsSinDespliegue', () => {
     'https://host-secreto.example/x', ' o escribir a ', 'quien', '@', 'cliente-secreto.example'].join('');
   fs.writeFileSync(dobleMalo, ['#!/bin/sh', `echo "${msg}" >&2`, 'exit 1', ''].join('\n'));
   fs.chmodSync(dobleMalo, 0o755);
+  require('./lib/fake-tool.js').windowsShim(dobleMalo); // en Windows, con su .exe (lib/fake-tool.js)
   const r = correr(m, [], { TYCON_ADO_CMD: dobleMalo, TF_BUILD: 'True' });
   assert.strictEqual(r.status, 0);
   const e = foto(m).productos.Acme.pipelines[0];
@@ -602,6 +603,7 @@ test('V1 EnVivo_TimelineVacioDeUnaCorridaCancelada_NoEsNoJson', () => {
   const m2 = mundo({ deployments: { Acme: { staging: [az('Acme CI', ['S'])] } } });
   fx(m2, 'definiciones-Proy.json', [{ id: 1, name: 'Acme CI' }]);
   fs.writeFileSync(path.join(m2.d, 'az-vacio'), '#!/bin/sh\nexit 0\n'); fs.chmodSync(path.join(m2.d, 'az-vacio'), 0o755);
+  require('./lib/fake-tool.js').windowsShim(path.join(m2.d, 'az-vacio')); // en Windows, con su .exe
   correr(m2, [], { TYCON_ADO_CMD: path.join(m2.d, 'az-vacio') });
   assert.strictEqual(foto(m2).productos.Acme.pipelines[0].motivo, 'respuesta_no_json');
 });

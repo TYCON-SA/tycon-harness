@@ -158,7 +158,8 @@ test('8.54 T8 Oferta_PrimerCierre · el clear de la primera ejecución cerrada i
   const r = clear(home);
   assert.strictEqual(r.rc, 0, r.err);
   assert.strictEqual(r.markerLeft, false, 'el marcador quedó');
-  const tres = Q.upgradeOffer({ effects: EFFECTS, tree: RAIZ, home });
+  // como la arma el cierre: en Windows, con la ruta del arnés escrita entera (shownHarnessFor)
+  const tres = Q.upgradeOffer({ effects: EFFECTS, tree: RAIZ, home, shownHarness: FS.shownHarnessFor(RAIZ) });
   assert.match(r.out, /primera historia/);
   assert.match(r.out, /instalación completa/);
   for (const l of tres) assert.ok(r.out.includes(l), `falta el renglón «${l}» en:\n${r.out}`);
@@ -184,7 +185,7 @@ test('8.62 Oferta_RecortadaSeVuelveAVer @story-8.62 @ac-10 · si el cierre se le
   assert.match(ultimo, /offer show/, `el último renglón dice cómo verla entera:\n${ultimo}`);
   const s = spawnSync(process.execPath, [LIB, 'offer', 'show'], { encoding: 'utf8', env: ENV(home), timeout: 30000 });
   assert.strictEqual(s.status, 0, s.stderr);
-  for (const l of Q.upgradeOffer({ effects: EFFECTS, tree: RAIZ, home })) assert.ok(s.stdout.includes(l), `falta «${l}» en:\n${s.stdout}`);
+  for (const l of Q.upgradeOffer({ effects: EFFECTS, tree: RAIZ, home, shownHarness: FS.shownHarnessFor(RAIZ) })) assert.ok(s.stdout.includes(l), `falta «${l}» en:\n${s.stdout}`);
   assert.match(s.stdout, /offer accept/);
   assert.strictEqual(record(home).offer.status, 'offered', 'mostrarla otra vez no la contesta');
   // contestada, ya no hay oferta que mostrar

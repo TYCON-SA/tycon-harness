@@ -1,0 +1,220 @@
+{
+  "_doc": "Las 10 formas de cambio que piden la firma del dueño. Reemplaza, cuando la huella de la constancia pase a leerla, a las dos listas de hoy: el inventario de controles (scripts/ci/controls-from-base.json, unos 309 patrones) y las rutas sensibles (scripts/lib/sensitive-paths.json). Hasta entonces nada decide con esta lista: la lee el detector (scripts/lib/signature-forms.js) para decir qué forma toca cada cambio, y lo usan el parte diario y la comparación con lo que hoy se firma. Cada forma tiene «rules»; una regla dice sobre qué archivos mira («paths», con * para un tramo sin / y ** para cualquier cosa, o «control_files»: el conjunto que arma el inventario, «data» sólo lo que no es código; «except» saca de la regla los archivos que otra regla ya juzga; «ci_files» y «except_ci_files» suman o sacan los archivos de la CI de una clase, «workflows» o «publish», que declara cada conector de plataforma en el «ciFiles» de su integration.json: el núcleo no nombra la carpeta de una plataforma) y qué cambio cuenta («change»): «touches» (cualquier cambio), «deletes» (el archivo sale), «edits_or_deletes» (un archivo que ya estaba cambia o sale; uno nuevo no cuenta), «adds_lines» (renglones agregados), «removes_lines» (renglones sacados), «matching_lines» (un renglón agregado o sacado que calza con «match»), «no_bench_case» (un archivo de control que cambia y que ningún caso del banco nombra) y «old_test_verdict» (una prueba que ya estaba, que nombra un archivo de control, pierde o cambia una aserción de veredicto). Lo que ninguna regla nombra no pide firma. «also» son las firmas que no salen de un cambio de archivos (se piden en el momento) y la fila de publicar («publish»), que se detecta igual que una forma.",
+  "forms": [
+    {
+      "id": 1,
+      "name": "allowlist-line",
+      "text": "Suma un renglón a una lista de permitidos o de excepciones, o saca una ruta sensible",
+      "rules": [
+        {
+          "control_files": "data",
+          "change": "adds_lines",
+          "except": [
+            "scripts/ci/controls-from-base.json",
+            "scripts/lib/sensitive-paths.json",
+            "scripts/lib/env-switches.json",
+            "scripts/setup/hooks-list.json",
+            "scripts/setup/hook-failure-policy.json"
+          ],
+          "except_ci_files": "workflows"
+        },
+        {
+          "paths": [
+            "scripts/ci/neutrality-allowlist.json",
+            "scripts/ci/windows-pr-known/**",
+            ".tycon/exemptions/**",
+            ".tycon/runtime-waivers/**",
+            "scripts/publishing/allowlist.json"
+          ],
+          "change": "adds_lines"
+        },
+        {
+          "paths": [
+            "scripts/lib/sensitive-paths.json"
+          ],
+          "change": "removes_lines"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "control-removed",
+      "text": "Borra un control, lo saca de la lista de ganchos o lo pasa de «frena al fallar» a «pasa al fallar»",
+      "rules": [
+        {
+          "control_files": "all",
+          "change": "deletes"
+        },
+        {
+          "paths": [
+            "scripts/setup/hooks-list.json",
+            "scripts/ci/controls-from-base.json"
+          ],
+          "change": "removes_lines"
+        },
+        {
+          "paths": [
+            "scripts/setup/hook-failure-policy.json"
+          ],
+          "change": "removes_lines"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "switch-off-variable",
+      "text": "Crea o cambia una variable que apaga un control",
+      "rules": [
+        {
+          "paths": [
+            "scripts/lib/env-switches.json"
+          ],
+          "change": "adds_lines"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "bench-case",
+      "text": "Edita o borra un caso viejo del banco o su línea de base",
+      "rules": [
+        {
+          "paths": [
+            "scripts/controls-bench/cases/**",
+            "scripts/controls-bench/baseline/**"
+          ],
+          "change": "edits_or_deletes"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "who-approves",
+      "text": "Cambia quién aprueba qué, sube un techo del censo, o nombra o retira a la coordinadora",
+      "rules": [
+        {
+          "paths": [
+            "scripts/lib/who-signs.js",
+            "scripts/lib/signatures.js",
+            "scripts/lib/rule-places.json",
+            "scripts/lib/delegated-signing.js",
+            "scripts/lib/delegation-routing.js",
+            "scripts/lib/automatic-signing.js"
+          ],
+          "change": "touches"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "ci-permissions",
+      "text": "Cambia los permisos de los flujos de CI o la lista de dueños del código",
+      "rules": [
+        {
+          "ci_files": "workflows",
+          "change": "matching_lines",
+          "match": "^\\s*(permissions|contents|actions|checks|deployments|id-token|issues|packages|pages|pull-requests|security-events|statuses|attestations)\\s*:"
+        },
+        {
+          "paths": [
+            ".github/CODEOWNERS",
+            "scripts/ci/branch-rules.json"
+          ],
+          "change": "touches"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "production-and-signature",
+      "text": "Toca el freno de producción o el código que valida el click y comprueba la firma",
+      "rules": [
+        {
+          "paths": [
+            "scripts/production/**",
+            "scripts/lib/owner-approvals.js",
+            "scripts/lib/owner-away.js",
+            "scripts/lib/signature-sources.js",
+            "skills/tycon-pipeline/scripts/lib/approvals.js",
+            "scripts/lib/owner-window.js",
+            "scripts/lib/owner-window-rules.js",
+            "scripts/lib/harness-sign.js"
+          ],
+          "change": "touches"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "control-without-case",
+      "text": "Toca un archivo de control que no tiene un caso del banco que lo nombre",
+      "rules": [
+        {
+          "control_files": "all",
+          "change": "no_bench_case"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "old-test-verdict",
+      "text": "Edita o borra una prueba vieja que mira el veredicto de un control",
+      "rules": [
+        {
+          "control_files": "all",
+          "change": "old_test_verdict"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "what-ai-does-alone",
+      "text": "Cambia lo que la IA puede hacer sola: lo permitido, lo negado, el modo de las sesiones o el aviso de modo peligroso",
+      "rules": [
+        {
+          "paths": [
+            "scripts/setup/harness/read-permissions.js",
+            "scripts/setup/harness/deny-permissions.js",
+            "skills/tycon-pipeline/scripts/lib/controls-off.js",
+            "skills/tycon-pipeline/scripts/on-controls-off.js"
+          ],
+          "change": "touches"
+        },
+        {
+          "paths": [
+            "scripts/tools/coordination.js",
+            "scripts/tools/prepare-machine.js",
+            "scripts/setup/install-effects.json"
+          ],
+          "change": "matching_lines",
+          "match": "permissionMode|bypassPermissions|acceptEdits|dontAsk|defaultMode|skipDangerousModePermissionPrompt|dangerously-skip-permissions|additionalDirectories|\"(allow|deny|ask)\""
+        }
+      ]
+    }
+  ],
+  "also": {
+    "publish": {
+      "text": "Cambia qué se publica o dónde: el paquete, la imagen del sitio, la lista de publicación o la versión",
+      "rules": [
+        {
+          "paths": [
+            "scripts/publishing/**"
+          ],
+          "ci_files": "publish",
+          "change": "touches"
+        }
+      ]
+    },
+    "at_the_moment": [
+      "cada consulta a producción",
+      "borrar datos",
+      "saltear la cola",
+      "un pedido de afuera",
+      "el sobre-cupo",
+      "el modo autónomo",
+      "cerrar con un control en rojo",
+      "la excepción de prueba lenta",
+      "una versión fuera de hora"
+    ]
+  }
+}

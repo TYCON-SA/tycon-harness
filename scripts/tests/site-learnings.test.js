@@ -98,7 +98,9 @@ function armarRepo(nombre, archivos) {
   g(raiz, 'clone', '-q', '--bare', trabajo, bare);
   g(trabajo, 'remote', 'add', 'bare', bare);
   const clon = path.join(raiz, 'clon');
-  g(raiz, 'clone', '-q', bare, clon);
+  // el clon que lee el sitio, con su mismo entorno de git (sources.js): en Windows, sin los finales CRLF del sistema
+  const c = spawnSync('git', ['clone', '-q', bare, clon], { cwd: raiz, encoding: 'utf8', env: require('../site/sources.js').entornoDeGit({ ...process.env, ...ENV_GIT }) });
+  if (c.status !== 0) throw new Error(`git clone: ${c.stderr}`);
   return { raiz, bare, clon, trabajo };
 }
 function escribir(dir, archivos) {

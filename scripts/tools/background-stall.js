@@ -36,6 +36,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { writeAtomic } = require('../setup/harness/state.js');
 
 // Ninguna suite del arnés pasa ni seis minutos sin escribir, sin gastar CPU y sin abrir procesos (la más larga sin
 // salida, el instalador de Windows en la CI, pasa los cinco con CPU todo el tiempo). Quince minutos de las tres cosas
@@ -226,13 +227,9 @@ const defaultRoot = ({ platform = process.platform, tmpdir = require('os').tmpdi
 
 // escrito de una vez (a un temporal y renombrado): otra llamada nunca lee un JSON a medias
 function guardar(archivo, datos, problems) {
-  const tmp = `${archivo}.${process.pid}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(archivo), { recursive: true });
-    fs.writeFileSync(tmp, `${JSON.stringify(datos)}\n`);
-    fs.renameSync(tmp, archivo);
+    writeAtomic(archivo, `${JSON.stringify(datos)}\n`);
   } catch (e) {
-    try { fs.rmSync(tmp, { force: true }); } catch (_) { /* nada que limpiar */ }
     problems.push(`la actividad de las tareas de fondo (${e.message})`);
   }
 }

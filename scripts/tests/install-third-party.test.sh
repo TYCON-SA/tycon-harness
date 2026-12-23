@@ -19,7 +19,9 @@ TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STEP="$TCG/scripts/publishing/install-third-party.js"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/tycon-terceros.XXXXXX")"
 node "$TCG/scripts/tests/lib/lab-guard.js" "$BASE" install-third-party || exit 1
+. "$TCG/scripts/tests/lib/native-path.sh"
 SRV_PID=""; PROXY_PID=""
+EN_WINDOWS=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; esac
 trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; [ -n "$PROXY_PID" ] && kill "$PROXY_PID" 2>/dev/null; rm -rf "$BASE"' EXIT
 FALLAS=0
 ok() { echo "✅ install-third-party: $1"; }
@@ -41,7 +43,7 @@ toy_server() {
 const [file, kind, count] = process.argv.slice(1); const fs = require("fs");
 const s = kind === "403"
   ? require("http").createServer((q, r) => { fs.appendFileSync(count, "1\n"); r.writeHead(403); r.end("prohibido"); })
-  : require("net").createServer(() => {});
+  : require("net").createServer((c) => { c.on("error", () => {}); }); // un corte de golpe reinicia la conexión: sin esto se cae
 s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>"$1.err" </dev/null
 }
 # hash de árbol de git del contenido de una carpeta en disco (sin tocar la carpeta)
@@ -72,13 +74,22 @@ if (plugin) m.third_party.push({ target: "skills/acme-docs", origin, commit, lic
   license_source: "LICENSE.txt de la carpeta", copyright: "(c) AcmeCorp", install: "official-plugin", plugin: "acme-docs@acme-marketplace", used_by: [], why: "propietaria de prueba" });
 require("fs").writeFileSync(file, JSON.stringify(m, null, 2));' "$@"
 }
-# el paso, como lo corre el instalador: HOME de laboratorio, red bloqueada salvo lo que el caso pida
+# el paso, como lo corre el instalador: HOME de laboratorio, red bloqueada salvo lo que el caso pida. La casa va también
+# como USERPROFILE: en Windows node toma de ahí la carpeta personal, y sin ella el estado caería en la casa real.
+# la carpeta temporal del laboratorio es LAB_TMP; va también en TEMP y TMP, que son las que Node lee en Windows
+LAB_TMP="$BASE/tmp"
+lab_env() { # lab_env <home> [VAR=valor...] <programa> [argumentos...]
+  local h="$1" t; shift; t="$(native_path "$LAB_TMP")"
+  env -i HOME="$h" USERPROFILE="$h" PATH="$PATH" TMPDIR="$t" TEMP="$t" TMP="$t" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file \
+    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@"
+}
 step() { # step <home> <repo> <manifest> [VAR=valor...]
   local h="$1" r="$2" m="$3"; shift 3
-  env -i HOME="$h" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$@" node "$STEP" --repo "$r" --manifest "$m"
+  lab_env "$h" "$@" node "$STEP" --repo "$r" --manifest "$m"
 }
 mkdir -p "$BASE/tmp"
+# enlace a una carpeta, creado por node (en Windows, una unión de carpetas): el `ln -s` del bash de Git copia la carpeta
+link_dir() { node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], process.platform === "win32" ? "junction" : "dir")' "$1" "$2"; }
 
 # ── el origen: AcmeCorp publica su skill con dos archivos de desarrollo que agent-skills nunca tuvo ─────────────────
 O="$BASE/origin-work"; g init -q -b main "$O"
@@ -251,8 +262,37 @@ else
   H="$BASE/h17"; mkdir -p "$H"; R="$BASE/r17"; without_history "$R"; M="$BASE/m17.json"; manifest "$M" done "http://127.0.0.1:$PORT/acme/skills.git" "$C1" "$T1"
   export http_proxy="http://127.0.0.1:$PROXY_PORT" https_proxy="http://127.0.0.1:$PROXY_PORT" ALL_PROXY="http://127.0.0.1:$PROXY_PORT"
   export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy" all_proxy="$ALL_PROXY"
+  # En una carpeta temporal propia: el paso que T15 mata de golpe deja la suya en la de todos. La seña comprueba que Node
+  # usa esa carpeta: si usara otra, el conteo de abajo daría 0 sin haber medido.
+  LAB_TMP="$BASE/tmp17"; mkdir -p "$LAB_TMP"
+  lab_env "$H" node -e 'require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "lab-mark-"))'
   out="$(step "$H" "$R" "$M" GIT_ALLOW_PROTOCOL=file:http TYCON_THIRD_PARTY_NETWORK_BUDGET_S=2 2>&1)"; rc=$?
+  LAB_TMP="$BASE/tmp"
   unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
+  quedo="$(ls "$BASE/tmp17" | grep -c '^tycon-third-party-')"
+  # En Windows, el control del corte del árbol: cortar sólo a git deja vivo al que habla con la red, y la carpeta no se deja
+  # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Los procesos se cuentan con el PowerShell
+  # que trae Windows; si no contesta, o si git no queda esperando al servidor mudo, sale 2: no medido.
+  if [ "$EN_WINDOWS" = 1 ]; then
+    causa="$(lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e '
+const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
+const [tmp, port] = process.argv.slice(1); const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
+spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true });
+const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000 });
+if (!r.error || r.error.code !== "ETIMEDOUT") { fs.writeSync(1, "git no quedó esperando al servidor mudo: " + (r.error ? r.error.code : "salió " + r.status + " " + String(r.stderr).slice(0, 300))); process.exit(2); }
+const ps = "Get-CimInstance Win32_Process | Where-Object { $_.Name -like \"git*\" -and $_.CommandLine -like \"*127.0.0.1:" + port + "*\" } | ForEach-Object { $_.Name }";
+const q = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, encoding: "utf8", timeout: 60000 });
+if (q.error || q.status !== 0) { fs.writeSync(1, "PowerShell no contó los procesos: " + (q.error ? q.error.code : "salió " + q.status + " " + String(q.stderr).slice(0, 300))); process.exit(2); }
+const left = String(q.stdout).split(/\s+/).filter(Boolean);
+let rm = "la borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }
+console.log("git " + (r.error ? r.error.code : "salió " + r.status) + ", siguen " + left.length + " proceso(s) [" + left.join(", ") + "], borrar la carpeta " + rm);
+process.exitCode = left.length && fs.existsSync(dir) ? 0 : 1;' "$(native_path "$BASE/tmp")" "$PORT" 2>&1)"
+    case $? in
+      0) ok "T17 control: cortar sólo a git deja la carpeta ($causa)" ;;
+      1) bad "T17 control: cortar sólo a git no deja la carpeta, la causa es otra: $causa" ;;
+      *) bad "T17 control no medido: $causa" ;;
+    esac
+  fi
   kill "$SRV_PID" 2>/dev/null; SRV_PID=""
   pedidos="$(grep -c . "$BASE/proxy.count")"
   # un proxy muerto también deja el conteo en 0: un pedido de la prueba tiene que sumarle uno
@@ -264,12 +304,42 @@ else
      && [ "$rc2" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ]; then
     ok "T17 un origen que no contesta corta en su tope de 2 s nombrando lo pendiente; el siguiente arranque lo completa"
   else bad "T17 (rc=$rc, siguiente rc=$rc2): $out | $out2"; fi
+  if ! ls "$BASE/tmp17" | grep -q '^lab-mark-'; then bad "T17 no medido: Node no usa la carpeta temporal del laboratorio, y el conteo de lo que quedó no diría nada"
+  elif [ "$quedo" = 0 ]; then ok "T17 el corte por tiempo no deja su carpeta temporal"
+  else bad "T17 el corte por tiempo dejó $quedo carpeta(s) temporal(es): $out"; fi
   if [ "$cuenta" != "$((pedidos + 1))" ]; then
     bad "T20 no medido: el proxy de juguete no contó el pedido de la prueba ($pedidos → $cuenta): $(cat "$BASE/proxy.port.err" 2>/dev/null)"
   elif [ "$pedidos" = 0 ]; then ok "T20 con las variables de proxy en el ambiente, el paso no le pidió nada al proxy"
   else bad "T20 el paso le pidió $pedidos cosa(s) al proxy de las variables del ambiente: $out"; fi
 fi
 kill "$PROXY_PID" 2>/dev/null; PROXY_PID=""
+
+# ═══ T21 · la carpeta temporal que no se deja borrar ═════════════════════════════════════════════════════════════════
+# Un git de mentira deja la carpeta de la bajada sin poder borrarse: en Mac y Linux, con una subcarpeta sin permiso; en
+# Windows, donde el permiso no frena a un administrador, con un proceso que trabaja adentro hasta que la prueba lo corta: el
+# git de mentira espera a que haya arrancado, y sin su número el caso no se mide.
+# El paso lo tiene que decir, y soltar igual el cerrojo: antes la falla del borrado cortaba el paso con el cerrojo puesto.
+if [ "$EN_WINDOWS" != 1 ] && ! node "$TCG/scripts/tests/lib/no-access.js" frenan >/dev/null 2>&1; then
+  echo "⏭️  T21 carpeta temporal que no se deja borrar: NO MEDIDO — los permisos no frenan acá (root): se borra igual"
+else
+  H="$BASE/h21"; mkdir -p "$H" "$BASE/bin21"; R="$BASE/r21"; without_history "$R"; M="$BASE/m21.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
+  OCUPA="$BASE/ocupa21"
+  if [ "$EN_WINDOWS" = 1 ]; then
+    OCUPAR="( cd \"\$2\" && exec node -e \"console.log(process.pid); setTimeout(() => {}, 120000)\" ) >\"$OCUPA\" 2>\"$OCUPA.err\" </dev/null &
+for i in \$(seq 1 200); do [ -s \"$OCUPA\" ] && break; sleep 0.1; done"
+  else OCUPAR='mkdir "$2/fija" && : > "$2/fija/x" && chmod 555 "$2/fija"'; fi
+  printf '#!/bin/bash\nif [ "$3" = fetch ]; then\n%s\necho "fatal: de juguete" >&2; exit 128\nfi\nexec "%s" "$@"\n' "$OCUPAR" "$(command -v git)" > "$BASE/bin21/git"
+  chmod +x "$BASE/bin21/git"; node "$TCG/scripts/tests/lib/fake-tool.js" shim "$BASE/bin21/git"
+  out="$(step "$H" "$R" "$M" PATH="$BASE/bin21:$PATH" 2>&1)"; rc=$?
+  cerrojos="$(find "$H" -name 'third-party-*.lock' | wc -l | tr -d ' ')"
+  if [ "$EN_WINDOWS" = 1 ] && [ ! -s "$OCUPA" ]; then bad "T21 no medido: el proceso que ocupa la carpeta no arrancó: $(cat "$OCUPA.err" 2>/dev/null)"
+  elif [ "$rc" -eq 0 ] && [ "$(grep -c 'no pude borrar la carpeta temporal' <<<"$out")" = 1 ] && [ "$cerrojos" = 0 ] && ! grep -q 'falló sin terminar' <<<"$out"; then
+    ok "T21 una carpeta temporal que no se deja borrar se dice en un renglón, y el paso termina y suelta el cerrojo"
+  else bad "T21 (rc=$rc, cerrojos $cerrojos): $out"; fi
+  # el proceso de Windows se corta por su número, el que él mismo anotó
+  if [ "$EN_WINDOWS" != 1 ]; then chmod -R u+w "$BASE/tmp"
+  elif [ -s "$OCUPA" ]; then node -e 'try { process.kill(Number(process.argv[1])); } catch { /* ya terminó */ }' "$(tr -d '\r\n' < "$OCUPA")"; fi
+fi
 
 # ═══ T18 · propietarias: una línea por día, nunca baja nada ══════════════════════════════════════════════════════════
 H="$BASE/h18"; mkdir -p "$H"; R="$BASE/r18"; with_history "$R"; M="$BASE/m18.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1" plugin
@@ -285,17 +355,24 @@ else bad "T18: 1=[$o1] 2=[$o2] 3=[$o3] 4=[$o4]"; fi
 
 # ═══ Regresiones ═══════════════════════════════════════════════════════════════════════════════════════════════════
 # A · una skill rota en el disco no deja sin restituir a las demás, y el aviso la nombra
+# Negar la escritura de la carpeta pasa por no-access.js: `chmod 555` no frena en Windows, y donde negarla tampoco frena
+# (root, o el administrador con el privilegio de respaldo de la máquina de Windows de GitHub) el caso no se mide.
+NA="$TCG/scripts/tests/lib/no-access.js"
+if ! node "$NA" frenan >/dev/null 2>&1; then
+  echo "⏭️  adv-A carpeta sin permiso en una skill: NO MEDIDO — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+else
 H="$BASE/hA"; mkdir -p "$H"; R="$BASE/rA"; with_history "$R"; M="$BASE/mA.json"; EXTRA_TREE="$TX" manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
 step "$H" "$R" "$M" >/dev/null 2>&1
-rm -f "$R/skills/acme-helper/ref/a.md"; chmod 555 "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
+rm -f "$R/skills/acme-helper/ref/a.md"; node "$NA" sin-escritura "$R/skills/acme-helper/ref"; rm -rf "$R/skills/acme-extra"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-chmod 755 "$R/skills/acme-helper/ref"
+node "$NA" devolver "$R/skills/acme-helper/ref" 755
 if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-extra")" = "$TX" ] && grep -q 'skills/acme-helper' <<<"$out" && grep -q 'ref/a.md' <<<"$out"; then
   ok "adv-A una carpeta sin permiso en una skill no frena a la siguiente, y el aviso nombra skill y archivo"
 else bad "adv-A (rc=$rc): $out"; fi
+fi
 # B · el paso no escribe a través de un enlace simbólico del disco (la carpeta de la skill enlazada a otro checkout)
 H="$BASE/hB"; mkdir -p "$H" "$BASE/otro-checkout"; R="$BASE/rB"; with_history "$R"; M="$BASE/mB.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
-ln -s "$BASE/otro-checkout" "$R/skills/acme-helper"
+link_dir "$BASE/otro-checkout" "$R/skills/acme-helper"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$(ls -A "$BASE/otro-checkout")" ] && grep -q 'enlace' <<<"$out"; then
   ok "adv-B con la carpeta de la skill enlazada a otro lado, no escribe nada ahí y lo dice"
@@ -331,7 +408,7 @@ else bad "adv-H (rc=$rc): $out"; fi
 # I · --check con el retiro pendiente dice lo que falta aunque el aviso del día ya haya salido
 H="$BASE/hI"; mkdir -p "$H"; R="$BASE/rI"; without_history "$R"; M="$BASE/mI.json"; manifest "$M" pending "$UNREACHABLE" "$C1" "$T1"
 step "$H" "$R" "$M" >/dev/null 2>&1
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'faltan' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out"; then ok "adv-I --check nombra lo que falta aunque el aviso diario ya haya salido"
 else bad "adv-I (rc=$rc): $out"; fi
 
@@ -339,7 +416,7 @@ else bad "adv-I (rc=$rc): $out"; fi
 H="$BASE/hJ"; mkdir -p "$H"; R="$BASE/rJ"; without_history "$R"; M="$BASE/mJ.json"; manifest "$M" pending "$UNREACHABLE" "$C1" "$T1"
 mkdir -p "$R/skills/acme-helper"; printf 'otra cosa\n' > "$R/skills/acme-helper/SKILL.md"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-out2="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
+out2="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
 if [ "$rc" -eq 0 ] && grep -q 'skills/acme-helper' <<<"$out" && grep -q 'no puedo verificar' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out2"; then
   ok "rev-J un destino con otro contenido y sin su árbol en la historia se nombra (en el arranque y en --check), no se saltea callado"
 else bad "rev-J (rc=$rc): [$out] [$out2]"; fi
@@ -351,7 +428,7 @@ H="$BASE/hK"; mkdir -p "$H"; R="$BASE/rK"; without_history "$R"; M="$BASE/mK.jso
 step "$H" "$R" "$M" >/dev/null 2>&1
 printf 'la pisó otro instalador\n' > "$R/skills/acme-helper/SKILL.md"
 out="$(step "$H" "$R" "$M" 2>&1)"
-out2="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out2="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'modificado localmente' <<<"$out" && grep -q 'modificado localmente' <<<"$out2" && grep -q 'SKILL.md' <<<"$out2"; then
   ok "K --check nombra lo modificado localmente aunque el arranque ya haya dado el aviso del día"
 else bad "K (rc=$rc): [$out] [$out2]"; fi
@@ -426,7 +503,7 @@ if [ "$u0" -gt 0 ] && [ "$(unmerged "$R")" = "$u0" ] && grep -q 'no los trae a t
 else bad "T28 stash ajeno (conflictos ${u0} → $(unmerged "$R")): $out"; fi
 # --check no escribe, y git rm --cached que falla (el índice tomado por otro git) deja todo como estaba
 R="$BASE/r28f"; retired_du "$R"; u0="$(unmerged "$R")"; mkdir -p "$BASE/h28f"
-out="$(env -i HOME="$BASE/h28f" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
+out="$(env -i HOME="$BASE/h28f" USERPROFILE="$BASE/h28f" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"
 touch "$R/.git/index.lock"; out2="$(step "$BASE/h28f" "$R" "$M" 2>&1)"; rm -f "$R/.git/index.lock"
 if [ "$u0" -gt 0 ] && [ "$(unmerged "$R")" = "$u0" ] && grep -q -- '--check no escribe' <<<"$out" && grep -q 'rm --cached falló' <<<"$out2" \
    && [ "$(cat "$R/skills/acme-helper/SKILL.md")" = 'lo cambió un BMAD más nuevo' ]; then
@@ -470,7 +547,7 @@ else bad "T28 destrabe con carpeta con espacio (comando [$cmd] rc=$rcc, conflict
 # ═══ retiro hecho, sin historia ni estado: --check nombra una carpeta a medias, no sólo la que falta entera ═══════
 H="$BASE/hB1"; mkdir -p "$H"; R="$BASE/rB1"; without_history "$R"; M1="$BASE/mB1.json"; manifest "$M1" done "$UNREACHABLE" "$C1" "$T1"
 mkdir -p "$R/skills/acme-helper"; printf 'name: acme-helper\n' > "$R/skills/acme-helper/SKILL.md"
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M1" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M1" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'faltan' <<<"$out" && grep -q 'skills/acme-helper' <<<"$out"; then
   ok "adv-B1 --check con el retiro hecho nombra una skill a medias que no está en la historia local"
 else bad "adv-B1 (rc=$rc): $out"; fi
@@ -499,13 +576,13 @@ if [ "$rc" -eq 0 ] && [ -f "$R/scripts/tool.txt" ] && [ "$(tree_of "$R/skills/ac
    && grep -q 'desde la historia local' <<<"$out" && ! grep -qi 'no pude preguntar' <<<"$out"; then
   ok "T26 un clon nuevo del repo unido, red caída: restituido desde la historia unida, en skills/ de la misma raíz"
 else bad "T26 clon nuevo del repo unido (rc=$rc, árbol $(tree_of "$R/skills/acme-helper" 2>/dev/null)): $out"; fi
-out="$(env -i HOME="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
+out="$(env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" GIT_ALLOW_PROTOCOL=file node "$STEP" --repo "$R" --manifest "$M" --check 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "T26 --check sobre ese clon, ya restituido: no falta nada"
 else bad "T26 --check tras restituir (rc=$rc): $out"; fi
 
 # Contrato C11: la llamada de los instaladores (`--repo "$HOME/.claude/agent-skills"`) sigue valiendo cuando esa ruta es
 # un ENLACE al clon unido…
-H="$BASE/h26b"; mkdir -p "$H/.claude"; R="$BASE/r26b"; unified_clone "$R"; ln -s "$R" "$H/.claude/agent-skills"
+H="$BASE/h26b"; mkdir -p "$H/.claude"; R="$BASE/r26b"; unified_clone "$R"; link_dir "$R" "$H/.claude/agent-skills"
 out="$(step "$H" "$H/.claude/agent-skills" "$M" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ] && ! grep -qiE 'enlace|no pude preguntar|no es un clon' <<<"$out"; then
   ok "T26 C11 --repo <HOME>/.claude/agent-skills como enlace al clon unido: restituye en el clon, sin red"
@@ -519,7 +596,7 @@ if [ "$rc" -eq 0 ] && [ -f "$R/scripts/tool.txt" ] && [ "$(tree_of "$R/skills/ac
   ok "T26 C11 el clon viejo re-apuntado al repo unido: restituye igual, sin red"
 else bad "T26 C11 clon viejo re-apuntado (rc=$rc, árbol $(tree_of "$R/skills/acme-helper" 2>/dev/null)): $out"; fi
 # El mismo clon por sus dos rutas (el enlace y la real) es UN repo para el cerrojo: dos pasos a la vez no escriben los dos
-H="$BASE/h26d"; mkdir -p "$H/.claude"; R="$BASE/r26d"; unified_clone "$R"; ln -s "$R" "$H/.claude/agent-skills"
+H="$BASE/h26d"; mkdir -p "$H/.claude"; R="$BASE/r26d"; unified_clone "$R"; link_dir "$R" "$H/.claude/agent-skills"
 step "$H" "$H/.claude/agent-skills" "$M" TYCON_THIRD_PARTY_TEST_DELAY_MS=300 > "$BASE/t26a.out" 2>&1 &
 PA=$!; sleep 0.3
 step "$H" "$R" "$M" TYCON_THIRD_PARTY_TEST_DELAY_MS=300 > "$BASE/t26b.out" 2>&1; rcb=$?
@@ -534,7 +611,7 @@ without_history "$H/.claude/agent-skills"; mkdir -p "$H/.claude/agent-skills/ski
 printf '#!/bin/sh\nexit 0\n' > "$BASE/fake/launchctl"; chmod +x "$BASE/fake/launchctl"
 instalar() { # stderr descartado, como la línea de arranque
   # TYCON_PARITY_BENCH_DIR: el chequeo de paridad que el instalador lanza de fondo dejaría su reporte en .bench/ del árbol
-  env -i HOME="$H" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
+  env -i HOME="$H" USERPROFILE="$H" PATH="$PATH" TMPDIR="$BASE/tmp" LANG="${LANG:-en_US.UTF-8}" GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 \
     TYCON_PROFILE=0 TYCON_PARITY_BENCH_DIR="$BASE/parity-bench" TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_GUI_ENV=1 \
     TYCON_NO_SQLITE_CHECK=1 TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 \
     TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 \

@@ -32,7 +32,11 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SK="$AQUI/skills/tycon-pipeline/scripts"
 CI="$AQUI/scripts/ci/tycon-ci-gate.js"
-TMP="$(mktemp -d)"; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+# make_link (en Windows, una unión: `ln -s` del bash de Git copiaría el arnés entero), native_path y slash_text
+source "$AQUI/scripts/tests/lib/make-link.sh"
+# en Windows, `C:/…`: la ruta va adentro de marcadores, de gates.log y de avisos en JSON que lee node, y ahí nadie traduce
+# el `/tmp/…` del bash de Git
+TMP="$(native_path "$(mktemp -d)")"; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 ok(){ echo "✅ ejecución: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ ejecución: $1"; fallos=$((fallos+1)); }
@@ -43,7 +47,7 @@ unset NODE_TEST_CONTEXT TYCON_EVIDENCE_KEY CLAUDE_CODE_SESSION_ID TYCON_SESSION_
 
 export HOME="$TMP/casa"; export USERPROFILE="$HOME"; mkdir -p "$HOME/.claude"
 # el lugar de las skills que deja el instalador, apuntando al árbol que se mide: `start` corre su marker.js
-ln -s "$AQUI" "$HOME/.claude/agent-skills"
+make_link "$AQUI" "$HOME/.claude/agent-skills"
 export TYCON_AUTO_SNAPSHOT=0 TYCON_PIPELINE_NO_AUTONOMOUS=1
 ST="$(node -e 'process.stdout.write(require(process.argv[1]).stateDir(process.argv[2]))' "$SK/lib/state-dir.js" "$HOME")"
 mkdir -p "$ST/active"
@@ -89,6 +93,8 @@ arrancar(){
 campo(){ node -e 'const fs=require("fs");try{const m=JSON.parse(fs.readFileSync(process.argv[1]+"/active/"+process.argv[2]+".json","utf8"));console.log(JSON.stringify(m[process.argv[3]]===undefined?null:m[process.argv[3]]))}catch(e){console.log("null")}' "$ST" "$1" "$2"; }
 # marcador <sesión> <json> — un marcador escrito a mano (lo que deja un arranque anterior a este cambio, o `set`).
 marcador(){ printf '%s\n' "$2" > "$ST/active/$1.json"; }
+# carpeta_del_marcador <sesión> — su `runDir`, sin comillas y con barras normales también en Windows («null» si no hay)
+carpeta_del_marcador(){ campo "$1" runDir | slash_text | tr -d '"'; }
 carpetas(){ ls -1 "$1/.advisors/pipeline-runs" 2>/dev/null | grep -c . ; }
 # esencia <sesión> — lo que dice el marcador de su corrida (la historia, su carpeta y sus pasos), sin el formato del archivo
 esencia(){ node -e 'try{const m=JSON.parse(require("fs").readFileSync(process.argv[1]+"/active/"+process.argv[2]+".json","utf8"));console.log(JSON.stringify([m.storyId,m.runDir,m.stepsCompleted]))}catch(e){console.log("falta")}' "$ST" "$1"; }
@@ -109,7 +115,7 @@ VIEJA=1.9-20261001000000
 
 # ── T1 — `start` crea su carpeta y la anota ─────────────────────────────────────────────────────────
 M1="$(mundo m1)"; corrida "$M1" "$VIEJA" 3; h1="$(huella "$M1/.advisors/pipeline-runs/$VIEJA/findings.json")"
-r1="$(arrancar s1 "$M1" "$M1/specs/1-9-x.md")"; rd1="$(campo s1 runDir)"; f1=""
+r1="$(arrancar s1 "$M1" "$M1/specs/1-9-x.md")"; rd1="$(carpeta_del_marcador s1)"; f1=""
 [[ "$r1" == ready=true* ]] || f1="$f1 start($r1)"
 case "$rd1" in *"/.advisors/pipeline-runs/1.9-"*) ;; *) f1="$f1 runDir-en-el-marcador($rd1)";; esac
 [[ "$rd1" != *"$VIEJA"* ]] || f1="$f1 reusó-la-vieja"
@@ -124,9 +130,9 @@ corrida "$M2" "$VIEJA" 1; corrida "$M2" 1.9-20261002000000 4; hb2="$(huella "$B2
 marcador s2 "{\"sessionId\":\"s2\",\"storyId\":\"1.9\",\"storyPath\":\"$S2\",\"repoPath\":\"$M2\",\"runDir\":\"$A2\",\"stepScheme\":2,\"stepsCompleted\":[\"start\"]}"
 f2=""
 o2="$(cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" run-dir --story "$S2" --repo "$M2" 2>/dev/null)"
-[ "$o2" = "$A2" ] || f2="$f2 run-dir($o2)"
+[ "$(native_path "$o2")" = "$A2" ] || f2="$f2 run-dir($o2)"
 o2="$(cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" findings-status --story "$S2" --repo "$M2" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).run_dir)}catch(e){console.log("no-json")}})')"
-[ "$o2" = "$A2" ] || f2="$f2 findings-status($o2)"
+[ "$(native_path "$o2")" = "$A2" ] || f2="$f2 findings-status($o2)"
 printf '[{"rule_id":"N1","severity":"warning","advisor":"rev-a","file":"x.js","disposition":"fixed","reason":"nuevo"},{"rule_id":"N2","severity":"warning","advisor":"rev-a","file":"x.js","disposition":"fixed","reason":"nuevo"}]\n' > "$TMP/h2.json"
 (cd "$M2" && CLAUDE_CODE_SESSION_ID=s2 node "$SK/pipeline.js" write-findings --story "$S2" --repo "$M2" --findings "$TMP/h2.json" >/dev/null 2>&1)
 [ "$(hallazgos "$A2/findings.json")" = 2 ] || f2="$f2 write-findings(la del marcador tiene $(hallazgos "$A2/findings.json"))"
@@ -148,7 +154,7 @@ if [ -z "$f2" ]; then ok "T2 Resolvers_PreferMarkerRunDir"; else no "T2 Resolver
 # ── T3 — la segunda corrida no toca la primera ──────────────────────────────────────────────────────
 M3="$(mundo m3)"; S3="$M3/specs/1-9-x.md"; A3="$M3/.advisors/pipeline-runs/$VIEJA"
 corrida "$M3" "$VIEJA" 3; hf3="$(huella "$A3/findings.json")"; hr3="$(huella "$A3/review-roster.json")"
-r3="$(arrancar s3 "$M3" "$S3")"; rd3="$(campo s3 runDir | tr -d '"')"
+r3="$(arrancar s3 "$M3" "$S3")"; rd3="$(carpeta_del_marcador s3)"
 (cd "$M3" && CLAUDE_CODE_SESSION_ID=s3 node "$SK/pipeline.js" write-findings --story "$S3" --repo "$M3" --findings "$TMP/h2.json" >/dev/null 2>&1)
 cerrarRonda s3 "$M3" rev-a
 f3=""
@@ -273,16 +279,23 @@ story "$M13/specs/fuera.md" "../../fuera"
 r13="$(arrancar s13 "$M13" "$M13/specs/fuera.md")"
 [[ "$r13" == ready=false* ]] || f13="$f13 sin-clave($r13)"
 [ ! -f "$ST/active/s13.json" ] || f13="$f13 sin-clave(escribió el marcador)"
-chmod a-w "$M13/.advisors/pipeline-runs"
-r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
-chmod u+w "$M13/.advisors/pipeline-runs"
-[[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
-[ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+# sin permiso de escritura en la carpeta de corridas: con el ayudante, que en Windows niega con la lista de permisos.
+# Negar escribir en una carpeta depende de los permisos: donde no frenan, esa mitad se saltea con ese motivo.
+NA="$AQUI/scripts/tests/lib/no-access.js"
+if node "$NA" frenan; then
+  node "$NA" sin-escritura "$M13/.advisors/pipeline-runs"
+  r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
+  node "$NA" devolver "$M13/.advisors/pipeline-runs"
+  [[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
+  [ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+else
+  echo "⏭ ejecución: T13 sin permiso de escritura: se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 if [ -z "$f13" ]; then ok "T13 Start_CannotCreateRunDir_Pauses"; else no "T13 Start_CannotCreateRunDir_Pauses —$f13"; fi
 
 # ── T14 — una sola corrida, como hoy ────────────────────────────────────────────────────────────────
 M14="$(mundo m14)"; S14="$M14/specs/1-9-x.md"; mkdir -p "$M14/.advisors/pipeline-runs/1.8-20260901000000"; echo x > "$M14/.advisors/pipeline-runs/1.8-20260901000000/viejo.txt"
-r14="$(arrancar s14 "$M14" "$S14")"; rd14="$(campo s14 runDir | tr -d '"')"; f14=""
+r14="$(arrancar s14 "$M14" "$S14")"; rd14="$(carpeta_del_marcador s14)"; f14=""
 [[ "$(basename "$rd14")" =~ ^1\.9-[0-9]{14}$ ]] || f14="$f14 nombre($(basename "$rd14"))"
 [ -f "$M14/.advisors/pipeline-runs/1.8-20260901000000/viejo.txt" ] || f14="$f14 borró-una-vieja"
 corrida "$M14" "$(basename "$rd14")" 0
@@ -325,9 +338,9 @@ o16="$(node -e '
 [ "$o16" = "sello-ok enlace-ok" ] || f16="$f16 $o16"
 done
 # una carpeta de corridas que está y no se lee no es «ninguna»: no se abre otra a ciegas, y se dice
-chmod 000 "$M16/.advisors/pipeline-runs"
+node "$NA" sin-lectura "$M16/.advisors/pipeline-runs"
 o16="$(CLAUDE_CODE_SESSION_ID=sin-marcador node -e 'console.log(String(require(process.argv[1] + "/pipeline.js").resolveRunDir(process.argv[2], "1.9", true, process.argv[3])))' "$SK" "$M16" "$M16/specs/1-9-x.md" 2>"$TMP/t16.err")"
-chmod 755 "$M16/.advisors/pipeline-runs"
+node "$NA" devolver "$M16/.advisors/pipeline-runs"
 [ "$o16" = null ] || f16="$f16 ilegible-abre($o16)"
 grep "no puedo leer" "$TMP/t16.err" >/dev/null || f16="$f16 ilegible-sin-aviso"
 if [ -z "$f16" ]; then ok "T16 NoMarker_StableChoice"; else no "T16 NoMarker_StableChoice —$f16"; fi

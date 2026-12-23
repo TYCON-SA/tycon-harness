@@ -85,6 +85,7 @@ const { execFileSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 const M = require(path.join(RAIZ, 'scripts', 'metrics', 'sdlc-stage-metrics.js'));
+const { writeAtomic } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'state.js'));
 const FO = require(path.join(RAIZ, 'scripts', 'lib', 'followup-of.js'));
 const { readEnv } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
 const { esEvidenciaDeCierre } = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
@@ -705,15 +706,10 @@ function idDeFuente(repo) {
 }
 
 function escribir(out, nombre, datos) {
-  const destino = path.join(out, `${nombre}.json`);
-  const tmp = path.join(out, `.${nombre}.json.tmp-${process.pid}`);
   try {
-    fs.mkdirSync(out, { recursive: true });
-    fs.writeFileSync(tmp, `${JSON.stringify(datos, null, 2)}\n`);
-    fs.renameSync(tmp, destino);
+    writeAtomic(path.join(out, `${nombre}.json`), `${JSON.stringify(datos, null, 2)}\n`);
     return null;
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch { /* no quedó */ }
     return `no se pudo escribir ${nombre}.json: ${e.code || e.message}`;
   }
 }

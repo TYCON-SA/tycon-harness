@@ -812,6 +812,33 @@ function linkEntry(target, link, platform) {
   let dir = false; try { dir = fs.statSync(target).isDirectory(); } catch (e) { if (e && e.code !== 'ENOENT') throw e; dir = false; }
   if (dir) linkDir(target, link, platform); else fs.symlinkSync(target, link, 'file');
 }
+/**
+ * Un enlace que vuelve con su texto de antes (el deshacer de un enlace reescrito). En Windows una unión guarda siempre una
+ * ruta absoluta: un texto relativo va como enlace simbólico (de carpeta o de archivo, según lo que nombra) y conserva el
+ * texto; si Windows no deja crearlo (sin el modo desarrollador: EPERM), queda la unión, que apunta al mismo lugar aunque
+ * el texto se pierda: entonces devuelve 'union', para que el deshacer lo diga. La unión apunta a donde el texto apunta
+ * desde `finalAt`, el lugar que el enlace tendrá cuando su carpeta vuelva a su sitio (el texto relativo se lee desde
+ * ahí, no desde la carpeta apartada). `symlink` se recibe para medirlo desde cualquier sistema.
+ */
+function relinkBack(text, at, platform, { symlink = fs.symlinkSync, finalAt = at } = {}) {
+  if (platform !== 'win32') { symlink(text, at); return 'texto'; }
+  // carpeta o archivo: se mira primero desde el lugar final del enlace y, si ahí no hay nada, desde donde está ahora. Un
+  // destino que no está en ninguno (ENOENT) es un enlace colgado: se rehace como de carpeta, como lo dejaba la unión; otro
+  // error al mirarlo (permiso, un bucle de enlaces) sube, como en linkEntry
+  const desde = (from) => (path.isAbsolute(text) ? text : path.resolve(path.dirname(from), text));
+  let dir = true;
+  for (const where of [...new Set([desde(finalAt), desde(at)])]) {
+    try { dir = fs.statSync(where).isDirectory(); break; } catch (e) { if (e && e.code !== 'ENOENT') throw e; }
+  }
+  // una carpeta nombrada por su ruta entera: la unión guarda el mismo texto y no pide permiso
+  if (path.isAbsolute(text) && dir) { symlink(text, at, 'junction'); return 'texto'; }
+  try { symlink(text, at, dir ? 'dir' : 'file'); return 'texto'; } catch (e) {
+    // una unión sólo nombra carpetas: un archivo sin permiso para enlazarlo sube el error (el deshacer dice qué quedó)
+    if (!e || e.code !== 'EPERM' || !dir) throw e;
+  }
+  symlink(path.isAbsolute(text) ? text : path.resolve(path.dirname(finalAt), text), at, 'junction');
+  return 'union';
+}
 /** El destino de lo personal de un lado: la carpeta propia a la que apunta el enlace, o la carpeta del lado de Claude Code. */
 const personalDest = (ctx, side, rec) => (rec && rec.own && isRealDir(rec.own) ? rec.own : claudeSide(ctx.home, side));
 
@@ -1102,7 +1129,13 @@ function undo(ctx, j, H, { log, why }) {
         if (!back || !lexists(to) || lexists(back)) continue;
         fs.mkdirSync(path.dirname(back), { recursive: true });
         // un enlace que se reescribió absoluto vuelve con su texto de antes (relativo o adentro de la carpeta vieja), que vuelve a valer cuando la carpeta vuelve a su lugar
-        if (rec.relinked && Object.prototype.hasOwnProperty.call(rec.relinked, name)) { fs.unlinkSync(to); fs.symlinkSync(rec.relinked[name], back, ctx.platform === 'win32' ? 'junction' : undefined); }
+        if (rec.relinked && Object.prototype.hasOwnProperty.call(rec.relinked, name)) {
+          // el lugar del enlace cuando la carpeta apartada vuelva al suyo; primero el enlace nuevo, después se saca el otro:
+          // si rehacerlo falla, el de la casa nueva sigue ahí
+          const finalAt = source === aside && aside && p.skillsLink ? path.join(p.skillsLink, side, name) : back;
+          if (relinkBack(rec.relinked[name], back, ctx.platform, { finalAt }) === 'union') say(`${back}: sin permiso de Windows para un enlace simbólico, volvió como unión a la misma carpeta (su texto «${rec.relinked[name]}» no se conserva)`);
+          fs.unlinkSync(to);
+        }
         else fs.renameSync(to, back);
       }
       // las entradas que puso ESTA mudanza (enlaces; en Windows sin modo desarrollador, enlaces duros: archivos comunes) se
@@ -1336,5 +1369,5 @@ function guardStatus({ root = '', env = process.env } = {}) {
 module.exports = {
   JOURNAL_NAME, STAGES, OWN_ENTRIES, migrate, repair, homeKey, dropOldHooks, guardStatus, planLines, preconditions, readJournal, journalPath, foldSplitConfig,
   // sólo pruebas (scripts/tests/move-home.test.js): las etapas sueltas
-  __test: { places, configPending, stageConfigMoved, reposRootPlan, reposRootLine, stageStateMoved, advance, undo, codexReapprovalNote, classifyPersonal, personalPlanLine, stagePersonal, PERSONAL_SIDES, profileFold, profileFoldLine, PROFILE_SKIP, renamedDirs, busyLine },
+  __test: { relinkBack, places, configPending, stageConfigMoved, reposRootPlan, reposRootLine, stageStateMoved, advance, undo, codexReapprovalNote, classifyPersonal, personalPlanLine, stagePersonal, PERSONAL_SIDES, profileFold, profileFoldLine, PROFILE_SKIP, renamedDirs, busyLine },
 };

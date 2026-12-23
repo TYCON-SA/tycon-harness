@@ -23,6 +23,9 @@
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "${RAIZ}/scripts/tests/lib/native-path.sh"
+# la raíz y el temporal van dentro del código de `node -e` y de python: en Windows, en la forma que ellos leen
+RAIZ="$(native_path "${RAIZ}")"
 MEDIDOR="${RAIZ}/scripts/metrics/reviewers-cost.js"
 DIGEST="${RAIZ}/scripts/metrics/tokens-digest.js"
 TABLERO="${RAIZ}/scripts/nightly/dashboard/dashboard.js"
@@ -36,7 +39,7 @@ if [ ! -f "${MEDIDOR}" ]; then
   echo "❌ costo-revisores: falta ${MEDIDOR}"; exit 1
 fi
 
-TMP="$(mktemp -d)"
+TMP="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "${TMP}"' EXIT
 PROJ="${TMP}/projects"; HIST="${TMP}/history"; RUNS="${TMP}/advisor-runs"
 mkdir -p "${PROJ}/carpeta-cualquiera" "${HIST}" "${RUNS}"

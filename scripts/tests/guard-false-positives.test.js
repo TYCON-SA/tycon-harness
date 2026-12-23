@@ -16,6 +16,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { sh } = require('./lib/shell-path.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
@@ -130,17 +131,18 @@ test('T5 Constancias_CopiaDeUnRepoAUnLaboratorio_PasaYAdentroFrena', () => {
     fs.mkdirSync(path.join(fuente, '.git'), { recursive: true });
     fs.mkdirSync(path.join(fuente, '.github', 'control-changes'), { recursive: true });
     fs.writeFileSync(path.join(fuente, '.github', 'control-changes', 'abc.json'), '{}');
-    assert.strictEqual(frena(l, `cd ${l.lab} && cp -R repo mut`, l.repo), false, 'copia a un laboratorio');
-    assert.strictEqual(frena(l, `rsync -a ${fuente}/ ${l.lab}/otra/`, l.repo), false, 'rsync a un laboratorio');
-    assert.strictEqual(frena(l, `cp -R ${fuente}/. .`, l.repo), true, 'lo de adentro de la copia, a la raíz de un repo');
-    assert.strictEqual(frena(l, `cp -R ${fuente}/.github .`, l.repo), true, 'su carpeta .github, a un repo');
-    assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/sub`, l.repo), true, 'la copia entera, adentro de un repo');
-    assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/$(echo sub)`, l.repo), true, 'a un destino armado');
+    // las rutas, como las escribe un agente en un comando (`sh`): en Windows, con `/`
+    assert.strictEqual(frena(l, sh`cd ${l.lab} && cp -R repo mut`, l.repo), false, 'copia a un laboratorio');
+    assert.strictEqual(frena(l, sh`rsync -a ${fuente}/ ${l.lab}/otra/`, l.repo), false, 'rsync a un laboratorio');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente}/. .`, l.repo), true, 'lo de adentro de la copia, a la raíz de un repo');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente}/.github .`, l.repo), true, 'su carpeta .github, a un repo');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente} ${l.repo}/sub`, l.repo), true, 'la copia entera, adentro de un repo');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente} ${l.repo}/$(echo sub)`, l.repo), true, 'a un destino armado');
     // la revisión de Fable: pasar por /tmp y, en el mismo comando, traer lo copiado a un repo
     const m = path.join(l.lab, 'm');
-    assert.strictEqual(frena(l, `cp -R ${fuente} ${m} && cp -R ${m}/. .`, l.repo), true, 'por /tmp y de vuelta a un repo');
-    assert.strictEqual(frena(l, `cp -R ${fuente} ${m}; rsync -a ${m}/.github ${l.repo}/`, l.repo), true, 'por /tmp y rsync a un repo');
-    assert.strictEqual(frena(l, `cp -R ${fuente} ${m} && ls ${m}`, l.repo), false, 'por /tmp y después sólo lo mira');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente} ${m} && cp -R ${m}/. .`, l.repo), true, 'por /tmp y de vuelta a un repo');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente} ${m}; rsync -a ${m}/.github ${l.repo}/`, l.repo), true, 'por /tmp y rsync a un repo');
+    assert.strictEqual(frena(l, sh`cp -R ${fuente} ${m} && ls ${m}`, l.repo), false, 'por /tmp y después sólo lo mira');
   } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
 });
 

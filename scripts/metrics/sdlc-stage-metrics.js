@@ -966,8 +966,9 @@ function derivarTransiciones(repo, stories, opts = {}) {
   const archivosDuplicados = stories.filter((st) => dup.has(st.id)).length;
 
   const idsActuales = new Set(stories.filter((st) => !dup.has(st.id)).map((st) => st.id));
+  // la llave con `/`, como la escribe `git log --raw` también en Windows (ahí path.relative da `specs\x.md`)
   const rutaAId = new Map(stories.filter((st) => !dup.has(st.id))
-    .map((st) => [path.relative(repo, st.file), st.id]));
+    .map((st) => [path.relative(repo, st.file).split(path.sep).join('/'), st.id]));
 
   // 1 · UNA consulta, sobre TODOS los markdown del repo. El pathspec es `*.md` y no la carpeta
   //     de cada story a propósito: una story que se MUDÓ de carpeta perdería toda su historia

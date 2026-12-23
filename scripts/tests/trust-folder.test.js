@@ -8,6 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la clave de la terminal es la ruta con /: en Windows node la arma con \
+const { slashPath } = require('./lib/path-forms.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const TF = require(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js'));
@@ -62,11 +64,11 @@ test('TrustFolder_Status_CopyUsesTheMainFolder_ParentDoesNotCount', (t) => {
   const copy = path.join(l.base, 'repo--wt-copia');
   git(['worktree', 'add', '-q', '-b', 'wt/copia', copy], l.repo);
   // una carpeta de más arriba aprobada no cuenta: la clave es la carpeta principal del repo
-  writeConfig(l.config, { projects: { [l.base]: { hasTrustDialogAccepted: true } } });
+  writeConfig(l.config, { projects: { [slashPath(l.base)]: { hasTrustDialogAccepted: true } } });
   const s = TF.estado({ casa: l.home, env: {}, carpeta: copy });
   assert.strictEqual(s.principal, l.repo, 'la copia apunta a la carpeta principal');
   assert.strictEqual(s.aprobada, false);
-  writeConfig(l.config, { projects: { [l.repo]: { hasTrustDialogAccepted: true } } });
+  writeConfig(l.config, { projects: { [slashPath(l.repo)]: { hasTrustDialogAccepted: true } } });
   assert.strictEqual(TF.estado({ casa: l.home, env: {}, carpeta: copy }).aprobada, true, 'la principal aprobada vale para la copia');
 });
 
@@ -98,7 +100,7 @@ test('TrustFolder_Approve_WithoutClick_WritesNothingAndShowsTheBox', (t) => {
 
 test('TrustFolder_Approve_WithClick_WritesOneKeyKeepsTheRestBacksUpAndKeepsMode', (t) => {
   const l = lab(t);
-  const original = { numStartups: 7, projects: { '/otra/carpeta': { hasTrustDialogAccepted: true, allowedTools: ['x'] }, [l.repo]: { history: ['h'] } } };
+  const original = { numStartups: 7, projects: { '/otra/carpeta': { hasTrustDialogAccepted: true, allowedTools: ['x'] }, [slashPath(l.repo)]: { history: ['h'] } } };
   // permisos distintos de los de fábrica (0600): así se ve que se conservan
   writeConfig(l.config, original, 0o640);
   if (process.platform !== 'win32') fs.chmodSync(l.config, 0o640);
@@ -108,7 +110,7 @@ test('TrustFolder_Approve_WithClick_WritesOneKeyKeepsTheRestBacksUpAndKeepsMode'
   assert.strictEqual(r.codigo, 0, r.texto);
   assert.strictEqual(calls.consumed, 1, 'el click se usa una vez');
   const after = readConfig(l.config);
-  assert.deepStrictEqual(after, { ...original, projects: { ...original.projects, [l.repo]: { history: ['h'], hasTrustDialogAccepted: true } } }, 'sólo cambia esa clave');
+  assert.deepStrictEqual(after, { ...original, projects: { ...original.projects, [slashPath(l.repo)]: { history: ['h'], hasTrustDialogAccepted: true } } }, 'sólo cambia esa clave');
   const backups = fs.readdirSync(l.home).filter((n) => /^\.claude\.json\.tycon-trust-.*\.bak$/.test(n));
   assert.strictEqual(backups.length, 1);
   assert.strictEqual(fs.readFileSync(path.join(l.home, backups[0]), 'utf8'), before, 'la copia es el archivo de antes');

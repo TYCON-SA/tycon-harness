@@ -102,7 +102,9 @@ function repo(archivos, { tocar = [], remote = null } = {}) {
 /** Un árbol del arnés con la configuración de la organización. */
 function arbol(test_runners) {
   const a = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nf-arbol-')));
-  fs.mkdirSync(path.join(a, 'scripts'));
+  fs.mkdirSync(path.join(a, 'scripts', 'lib'), { recursive: true });
+  // en Windows el portón busca con esta pieza el bash con que lanza la herramienta; sin ella no la lanza
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'git-bash.js'), path.join(a, 'scripts', 'lib', 'git-bash.js'));
   fs.writeFileSync(path.join(a, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
   fs.writeFileSync(path.join(a, 'team-repos.json'), JSON.stringify({ ...REPOS_BASE, stack: { test_runners } }));
   return a;
@@ -114,7 +116,7 @@ function correr(dir, { bin, tree, extra = {} }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'nf-runners', PATH: `${bin}:${process.env.PATH}`, TYCON_GUIDES_DIR: tree, ...extra },
+    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'nf-runners', PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_GUIDES_DIR: tree, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }

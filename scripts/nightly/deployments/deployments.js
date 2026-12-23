@@ -47,6 +47,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('../../setup/harness/state.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 const { readEnv } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
@@ -215,13 +216,9 @@ function main() {
 
   const foto = { v: 1, generado: new Date().toISOString(), proveedor, ventana: VENTANA, productos, avisos, fallas };
   const destino = path.join(a.out, `deployments-${a.today}.json`);
-  const tmp = `${destino}.${process.pid}.tmp`;
   try {
-    fs.mkdirSync(a.out, { recursive: true });
-    fs.writeFileSync(tmp, `${JSON.stringify(foto, null, 2)}\n`);
-    fs.renameSync(tmp, destino);
+    writeAtomic(destino, `${JSON.stringify(foto, null, 2)}\n`);
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch { /* no llegó a existir */ }
     process.stderr.write(`deployments: no pude escribir ${destino}: ${(e && e.code) || e}\n`);
     return 2;
   }

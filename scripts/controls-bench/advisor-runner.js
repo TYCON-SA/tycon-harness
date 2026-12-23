@@ -533,6 +533,9 @@ function benchSettingsPath() {
       effortLevel: 'high',
       permissions: { deny: reglasDeCorral() },
     }, iso.settings, conHooks ? {} : { disableAllHooks: true })));
+    // es de esta corrida: se va con el proceso, y no queda uno por corrida en la carpeta temporal
+    const escrito = _benchSettings;
+    process.on('exit', () => { try { require('fs').rmSync(escrito, { force: true }); } catch (_e) { /* ya no estaba */ } });
   }
   return _benchSettings;
 }

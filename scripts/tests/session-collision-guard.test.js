@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+const NA = require('./lib/no-access.js');
 
 const HOOK = path.join(__dirname, '..', 'hooks', 'session-collision-guard.js');
 
@@ -222,20 +223,22 @@ test('SG-A3 SessionStart_SubagentOrMarker_Detected @story-8.292 @ac-10', () => {
   assert.match(porMarcador.stdout, /3\.3/);
 });
 
-test('SG-A4 SessionStart_Unreadable_SaysSo @story-8.292 @ac-11', { skip: process.getuid && process.getuid() === 0 ? 'como root se lee todo' : false }, () => {
+// las dos carpetas tienen que seguir siendo carpetas: un archivo en su lugar (ENOTDIR) es «no hay», no «no pude mirar».
+// Se niegan con los permisos, que no frenan como root ni como administrador con el privilegio de respaldo
+test('SG-A4 SessionStart_Unreadable_SaysSo @story-8.292 @ac-11', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   // 🔴 mutación: callar cuando no pudo mirar, o frenar la apertura
   const t = toy();
   const checkout = repo(t, 'producto');
   const projects = path.join(t.home, '.claude', 'projects');
   const active = path.join(STATE(t), 'active');
   fs.mkdirSync(active, { recursive: true });
-  fs.chmodSync(projects, 0o000);
-  fs.chmodSync(active, 0o000);
+  NA.sinLecturaPorPermiso(projects);
+  NA.sinLecturaPorPermiso(active);
   try {
     const r = run(t, 'SessionStart', checkout);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /no pude ver si hay otra sesión en este checkout/);
-  } finally { fs.chmodSync(projects, 0o755); fs.chmodSync(active, 0o755); }
+  } finally { NA.devolver(projects); NA.devolver(active); }
 });
 
 test('Choque_TextoDeUnHeredoc_NoEsUnComando: un heredoc que CITA un `git merge` no frena; uno que va a un shell, sí', () => {

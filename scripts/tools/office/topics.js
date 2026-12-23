@@ -26,6 +26,7 @@ if (require.main === module) try { require('../../lib/script-output.js').salidaE
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeAtomic } = require('../../setup/harness/state.js');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const VERSION = 1;
@@ -102,11 +103,8 @@ function readStore(file) {
 
 /** Escribe entero y renombra; si lo que había no se podía leer, antes deja una copia. */
 function writeStore(file, content, nowMs = Date.now()) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file) && readStore(file).problem) fs.copyFileSync(file, `${file}.roto-${nowMs}`);
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ version: VERSION, ...content }, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `${JSON.stringify({ version: VERSION, ...content }, null, 2)}\n`);
 }
 
 const asMap = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});

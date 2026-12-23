@@ -21,6 +21,8 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+// las rutas dentro del texto de un comando: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 const RM = require(path.join(SCRIPTS, 'lib', 'run-mode.js'));
 const S = require(path.join(SCRIPTS, 'lib', 'steps.js'));
 const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
@@ -231,7 +233,7 @@ function tresCapas(E, sid) {
   assert.equal(t.status, 0, t.stderr);
   const commit = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
     cwd: E.dir, encoding: 'utf8', env: { ...E.env(sid), TYCON_ATDD_COMMIT_GATE: 'block', TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off' },
-    input: JSON.stringify({ session_id: sid, cwd: E.dir, tool_name: 'Bash', tool_input: { command: `git commit -F ${msg}` } }),
+    input: JSON.stringify({ session_id: sid, cwd: E.dir, tool_name: 'Bash', tool_input: { command: `git commit -F ${shellPath(msg)}` } }),
   });
   // el portón de pruebas primero corrió (su renglón), haya frenado o no
   const renglon = E.log('gates.log').filter((l) => l.name === 'atdd-commit').pop();
@@ -248,7 +250,7 @@ function commitEn(E, sid, dir, envExtra = {}) {
   const antes = E.log('gates.log').filter((l) => l.name === 'atdd-commit').length;
   const commit = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
     cwd: dir, encoding: 'utf8', env: { ...E.env(sid), TYCON_ATDD_COMMIT_GATE: '', TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off', ...envExtra },
-    input: JSON.stringify({ session_id: sid, cwd: dir, tool_name: 'Bash', tool_input: { command: `git commit -F ${msg}` } }),
+    input: JSON.stringify({ session_id: sid, cwd: dir, tool_name: 'Bash', tool_input: { command: `git commit -F ${shellPath(msg)}` } }),
   });
   const renglones = E.log('gates.log').filter((l) => l.name === 'atdd-commit');
   return { commit, renglon: renglones.length > antes ? renglones.pop() : null };
@@ -499,7 +501,7 @@ test('T1 Casillas_SinRegistro_ComoHoy @story-9.8 @ac-1', () => {
   assert.notEqual(r.status, 0, 'sin la firma de la persona no saltea');
   assert.match(r.stderr, /firma|ventana/i, r.stderr);
   const OW = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
-  const cmd = `node ${path.join(SCRIPTS, 'marker.js')} complete-step run-tests --no-mutation --reason x`;
+  const cmd = `node ${shellPath(path.join(SCRIPTS, 'marker.js'))} complete-step run-tests --no-mutation --reason x`;
   assert.ok(OW.firmasDelComando(cmd, null, { cwd: E.dir, casa: E.casa, sesion: 's-t1' }).includes('escape:no-mutation'), 'pide la firma de hoy');
   // la guía: la del repo
   assert.equal(RM.qaGuideModeFor(m, 'off'), 'off');
@@ -670,7 +672,7 @@ test('T16 Banderas_NoApaganLaCasilla @story-9.8 @ac-14', () => {
   assert.equal(corrio, true, 'con la casilla prendida, --no-mutation no saltea el chequeo');
   // el chequeo previo de la ventana de permiso tampoco pide la firma (H10); sin modo, sí
   const OW = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
-  const cmd = `node ${path.join(SCRIPTS, 'marker.js')} complete-step run-tests --no-mutation --reason x`;
+  const cmd = `node ${shellPath(path.join(SCRIPTS, 'marker.js'))} complete-step run-tests --no-mutation --reason x`;
   assert.ok(!OW.firmasDelComando(cmd, null, { cwd: F.dir, casa: F.casa, sesion: 's-t16b' }).includes('escape:no-mutation'), 'casilla apagada: sin firma');
   const H = entorno();
   assert.equal(H.arrancar('s-t16c').status, 0);

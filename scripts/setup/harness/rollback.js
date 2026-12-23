@@ -281,7 +281,7 @@ function planTrees(state, copy, env, home) {
     if (st.rewrites) {
       const off = sources.offInstalledBranch(st, { env, home, onlyFromInstalled: true, who: 'rollback' });
       if (off) { blockers.push(off); continue; }
-    } else if (cur !== want) { blockers.push(`${st.name} está en la rama ${cur || '(sin rama)'} y no en ${want}: no se toca (git -C ${st.dir} checkout ${want})`); continue; }
+    } else if (cur !== want) { blockers.push(`${st.name} está en la rama ${cur || '(sin rama)'} y no en ${want}: no se toca (${sources.gitAt(st.dir)} checkout ${want})`); continue; }
     const target = sources.commitState(st.dir, to, { env });
     if (target.status === 'absent') { blockers.push(`${st.name}: el commit ${sha7(to)} de la copia no está en el clon`); continue; }
     if (target.status === 'problem') { blockers.push(`${st.name}: no pude mirar si el commit ${sha7(to)} de la copia está en el clon (${target.reason})`); continue; }
