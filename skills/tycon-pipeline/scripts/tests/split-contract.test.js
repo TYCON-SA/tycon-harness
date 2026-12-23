@@ -268,6 +268,10 @@ const CASOS_PIPELINE = [
 ].map((c) => ({ ...c, id: `pipeline-${c.id}`, guion: 'pipeline.js' }));
 
 const reemplazar =(s, m) => String(s).replace(/\{REPO\}/g, m.repo).replace(/\{STORY\}/g, m.story).replace(/\{HOME\}/g, m.home);
+/** Un argumento del caso con sus rutas. En uno que es un JSON van escapadas: una ruta de Windows trae `\\`. */
+const argumento = (a, m) => (/^\{"/.test(a)
+  ? reemplazar(a, Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, JSON.stringify(v).slice(1, -1)])))
+  : reemplazar(a, m));
 
 function git(dir, env, ...a) {
   return spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { encoding: 'utf8', env });
@@ -400,7 +404,7 @@ function correr(caso, scripts = SCRIPTS) {
     if (process.platform !== 'win32') env.PATH = [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter);
     env.TYCON_REPOS_ROOT = m.raiz;
   }
-  const r = spawnSync(process.execPath, [guion, ...caso.argv.map((a) => reemplazar(a, m))],
+  const r = spawnSync(process.execPath, [guion, ...caso.argv.map((a) => argumento(a, m))],
     { cwd: m.repo, env, encoding: 'utf8', timeout: 30000, input: '' });
   const despues = archivos(m);
   const cambiados = {};
@@ -410,7 +414,9 @@ function correr(caso, scripts = SCRIPTS) {
   // el sello de la barrida de las ejecuciones perdidas viejas, que corre desde la poda una vez por día
   // (lib/marker-shared.js `cerrarPerdidasViejas`): no es de ningún subcomando. Lo cubre lost-run-auto-close.test.js
   const delBarrido = (k) => /[\\/]lost-run-auto-close\.stamp$/.test(k);
-  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k) && !delBarrido(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
+  // lo que PowerShell guarda para sí en la carpeta de la persona cuando algo lo llama en Windows
+  const dePowerShell = (k) => k.startsWith('HOME/AppData/Local/Microsoft/Windows/PowerShell/');
+  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k) && !delBarrido(k) && !dePowerShell(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
   for (const k of Object.keys(antes)) if (!(k in despues)) cambiados[normalizar(k, m)] = '<BORRADO>';
   const out = { status: r.status, signal: r.signal || null, stdout: normalizar(r.stdout || '', m), stderr: normalizar(r.stderr || '', m), archivos: cambiados };
   fs.rmSync(m.raiz, { recursive: true, force: true });
@@ -452,6 +458,25 @@ function diferencia(antes, despues) {
     }
   }
   return null;
+}
+
+// Los dos carteles que en Windows dicen otra cosa a propósito: la foto, grabada fuera de Windows, se pasa a lo que dicen ahí
+const MARKER_ESTABLE = 'node "<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js"';
+const EN_WINDOWS = {
+  // la consola de Windows no cita un JSON igual que las otras: el comando va con banderas (marker-adhoc.js)
+  'adhoc-set-sin-terminal': [`'{"reason":"arreglo del texto del botón","datos":"sin-cambio","allowedFiles":["src/a.js"]}' --terminal`,
+    '--reason "arreglo del texto del botón" --data sin-cambio --file src/a.js --terminal'],
+  // la forma de la terminal va como un renglón más (owner-window.js `formasDeFirmar`)
+  'story-skill-bypass': ['     · o desde la pestaña de la coordinadora,',
+    `     · o en tu terminal: ${MARKER_ESTABLE} sign-file story-skill-bypass <archivo> --terminal --for-session ${SID}\n     · o desde la pestaña de la coordinadora,`],
+};
+
+/** La foto de un caso como sale en esta plataforma. Si el texto que cambia ya no está en la foto, tira: no lo saltea. */
+function fotoDe(id, foto, platform = process.platform) {
+  const cambio = platform === 'win32' ? EN_WINDOWS[id] : null;
+  if (!cambio) return foto;
+  if (foto.stderr.split(cambio[0]).length !== 2) throw new Error(`la foto de ${id} ya no trae el texto que cambia en Windows: ${cambio[0]}`);
+  return { ...foto, stderr: foto.stderr.replace(cambio[0], () => cambio[1]) };
 }
 
 const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
@@ -579,7 +604,7 @@ if (GRABAR) {
     assert.deepStrictEqual(faltan, [], `casos sin foto de antes: ${faltan.join(', ')}`);
     const distintos = [];
     for (const caso of CASOS) {
-      const d = diferencia(foto.casos[caso.id], correr(caso));
+      const d = diferencia(fotoDe(caso.id, foto.casos[caso.id]), correr(caso));
       if (d) distintos.push(`${caso.argv[0] || '(sin comando)'} · caso ${caso.id} · ${d}`);
     }
     assert.deepStrictEqual(distintos, [], `salidas que cambiaron al partir:\n${distintos.join('\n')}`);
@@ -595,6 +620,23 @@ if (GRABAR) {
     assert.deepStrictEqual(sin, [], `subcomandos sin caso: ${sin.join(', ')}`);
   });
 }
+
+test('T3c Marker_WindowsShapes: la ruta de Windows entra en un JSON, y los dos carteles de Windows son los del programa', () => {
+  const m = { repo: 'C:\\Users\\x\\repo', story: 'C:\\Users\\x\\repo\\specs\\story.md', home: 'C:\\Users\\x', env: {} };
+  assert.deepStrictEqual(JSON.parse(argumento(CASOS.find((c) => c.id === 'set-ok').argv[1], m)), { storyId: '9.1', storyPath: m.story, repoPath: m.repo });
+  assert.strictEqual(argumento('{REPO}', m), m.repo, 'un argumento suelto va tal cual');
+  const { casos } = JSON.parse(fs.readFileSync(FOTO, 'utf8'));
+  for (const id of Object.keys(EN_WINDOWS)) {
+    assert.strictEqual(fotoDe(id, casos[id], 'darwin'), casos[id], 'fuera de Windows, la foto tal cual');
+    assert.ok(diferencia(casos[id], fotoDe(id, casos[id], 'win32')), `${id}: en Windows cambia`);
+  }
+  // el renglón de más es el que arma el programa para Windows, no uno escrito acá
+  const { formasDeFirmar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
+  const conCasa = (plataforma) => formasDeFirmar('story-skill-bypass', undefined, SID, { plataforma }).renglones.map((r) => r.replace(/node "[^"]+"/, () => MARKER_ESTABLE));
+  const deMas = conCasa('win32').filter((r) => !conCasa('darwin').includes(r));
+  assert.strictEqual(deMas.length, 1);
+  assert.ok(fotoDe('story-skill-bypass', casos['story-skill-bypass'], 'win32').stderr.includes(`     · ${deMas[0]}\n`), deMas[0]);
+});
 
 test('T11 Split_ChangedOutput_Named @story-8.163 @ac-11', () => {
   const base = { status: 0, signal: null, stdout: 'uno\ndos\n', stderr: '', archivos: { 'HOME/a.json': '{"x":1}' } };

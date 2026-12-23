@@ -311,8 +311,9 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   const oculta = correr(c, `sed -i '' 's/a/b/' \\.oculta/st*.md`);
   assert.strictEqual(oculta.salida, 2, oculta.stderr);
   assert.match(oculta.stderr, HISTORIA);
+  // ahí no hay ocultos que nombren una historia (el `..` que también nombra, lo mide T15d)
   const tramo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.*`);
-  assert.strictEqual(tramo.salida, 0, 'ahí no hay ocultos que nombren una historia');
+  assert.doesNotMatch(tramo.stderr, HISTORIA, `ahí no hay ocultos que nombren una historia: ${tramo.stderr}`);
   fs.copyFileSync(path.join(c.dir, 'specs', 'story-1.1.md'), path.join(c.dir, '.oculta', '.story-1.3.md'));
   const archivo = correr(c, `sed -i '' 's/a/b/' .oculta/\\.st*`);
   assert.strictEqual(archivo.salida, 2, archivo.stderr);
@@ -320,6 +321,23 @@ test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   // la clase sigue siendo una clase: la que no tiene el carácter no nombra la historia
   const r = correr(c, `sed -i '' 's/a/b/' specs/story-[2\\]].1.md`);
   assert.doesNotMatch(r.stderr, HISTORIA, 'esa clase no nombra story-1.1.md');
+});
+
+// T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere
+// 🔴 Falla con: leer `nueva/\.*` distinto de `nueva/.*`. El shell no saltea los puntos por la barra del escape: los dos
+//    nombran `..`, suben hasta la raíz y frenan por el estado del pipeline, en todos los sistemas (en Windows la ruta
+//    resuelta ya perdió esa barra). Lo mismo con el punto escapado en otro lugar, entre comillas o adentro de llaves.
+test('T15d Glob_DotAtTheEnd_EscapedReadsAlikeEverywhere', () => {
+  const c = corral();
+  const estado = /ESTADO DEL PIPELINE/;
+  fs.mkdirSync(path.join(c.dir, 'nueva'));
+  fs.mkdirSync(path.join(c.home, '.claude', '.tycon-pipeline'), { recursive: true });
+  for (const cmd of ['cp README nueva/\\.*', 'cp README nueva/\\..*', 'cp README nueva/.\\.*', 'cp README nueva/.*', 'cp README nueva/\\.* nueva/.*', 'cp README nueva/.*/x', 'cp README nueva/\\.* nueva/"."*',
+    "cp README nueva/\\.* nueva/.''*", 'cp README nueva/{\\.*,.*}']) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);
+    assert.match(r.stderr, estado, cmd);
+  }
 });
 
 // T15b Glob_EscapedBracket_BothWindowsReadings
