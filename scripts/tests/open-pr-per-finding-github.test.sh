@@ -69,7 +69,7 @@ montar() { # deja el directorio de trabajo en $T
 }
 # EL MOLDE. El remoto con su cola vacía, la semilla y el arnés son iguales en casi todos los casos: se arman una vez, y cada
 # caso trabaja sobre su copia. En Windows cada proceso y cada archivo nuevo cuestan mucho más, y armarlos en cada caso
-# (33 repos y unos 40 árboles) alargaba la suite. Nada escribe en el molde después de armado.
+# (33 repos y unos 40 árboles) alarga la suite. Nada escribe en el molde después de armado.
 MOLDE=""
 armar_molde() {
   MOLDE="$(mktemp -d)"; TMPS+=("$MOLDE")

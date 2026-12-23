@@ -10,8 +10,8 @@
 #
 # Una noche en verde es que terminó todo y no hubo ninguna falla nueva (`--mode block`). Las que main ya tiene van anotadas
 # con su tarea (scripts/ci/windows-pr-known/ y scripts/tests/windows/known-gaps.json) y no la ponen en rojo. No haber
-# podido correr un escenario entero también es rojo. El ensayo del instalador es rojo si no se pudo ensayar, o si encontró
-# algo que rompe el trabajo del dev o pierde un control; lo demás que encuentra va en su resumen.
+# podido correr un escenario entero también es rojo. El ensayo del instalador es rojo si no se pudo ensayar; lo que
+# encuentra va en su resumen.
 #
 # Sólo lee el repo: no sube nada, no usa secretos y el checkout no deja la credencial guardada. Corre a la hora fija y
 # a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.

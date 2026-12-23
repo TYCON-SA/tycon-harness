@@ -33,7 +33,8 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # 🔴 Rojo si se desescapa cualquiera de los backticks de engram-pre-commit.sh.
 #
 # QUÉ NO MIRA. Lo que git no lleva: `.git*`, `node_modules*`, `scratchpad*`, `.bench*` y `artifacts*`, a cualquier altura
-# (`scratchpad/` guarda copias enteras del repo, y sus mensajes no son código del arnés). Tampoco las casas de laboratorio
+# (`scratchpad/` guarda copias enteras del repo, y sus mensajes no son código del arnés). `.git*` saltea también `.github/`
+# y `.githooks/`, que git sí lleva: un guion de shell que se sume ahí no se mira. Tampoco las casas de laboratorio
 # de las otras suites, `.advisors/portables-home-*` y `.advisors/public-ci-home-*`: un guion que una suite deje escrito
 # ahí no se mira. El resto de `.advisors` sí.
 # 🔴 Esas carpetas se PODAN (se sacan de `dn`), no se saltean al leerlas: cada casa trae un enlace al propio clon, que en

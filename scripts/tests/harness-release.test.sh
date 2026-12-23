@@ -35,9 +35,6 @@
 #
 # Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|TT]
 set -uo pipefail
-# va en 2 partes (scripts/tests/lib/suite-parts.sh): cada una es harness-release.p<k>.test.sh; a mano corre todo
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
-suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # los enlaces que arma la prueba, como los arma el arnés: en Windows el `ln -s` del bash de Git copia la carpeta
@@ -60,8 +57,8 @@ no_medido() {
   exit 77
 }
 FALLOS=0
-ok()  { suite_check; echo "  ok   — $1"; }
-mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { echo "  ok   — $1"; }
+mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # qué hay en un lugar que debería ser un enlace, para que el rojo diga la causa: enlace (a dónde y su ruta real), carpeta o nada
 lugar_del_enlace() { if [ -L "$1" ]; then printf "enlace a %s, real %s" "$(readlink "$1" 2>&1)" "$(cd "$1" 2>&1 && pwd -P)"; elif [ -d "$1" ]; then printf "carpeta, no enlace"; elif [ -e "$1" ]; then printf "archivo"; else printf "no está"; fi; }
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_WINDOWS=1 ;; *) EN_WINDOWS=0 ;; esac
@@ -89,7 +86,6 @@ instala() {
   INSTALL_OUT="$(harness install --version "${1:-latest}" --yes 2>&1)"; INSTALL_RC=$?
 }
 
-if suite_part 1; then
 # ───────────────────────────────────────────── TT ─────────────────────────────────────────────
 # 🔴 T-2143: la restitución de una skill de terceros baja su comprimido a una carpeta temporal; si algo fallaba entre que
 # la creaba y la borraba (acá, la caché de terceros que no es una carpeta), la carpeta quedaba tirada en el temporal del
@@ -705,8 +701,6 @@ if corre T17; then
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 
-fi
-if suite_part 2; then
 # ───────────────────────────────────────────── T18 ────────────────────────────────────────────
 if corre T18; then
   echo "T18 · los avisos sobre una instalación release: ninguno corre git sobre ~/.tycon; leen el clon declarado o callan; ninguno rojo"
@@ -1362,8 +1356,5 @@ PY
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
-
-fi
-suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "harness-release: todo verde"; else echo "❌ harness-release: $FALLOS fallo(s)"; exit 1; fi

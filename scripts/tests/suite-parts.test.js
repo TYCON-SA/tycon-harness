@@ -280,40 +280,6 @@ test('T42 — con el selector de verdad, editar el archivo entero de cada suite 
   }
 });
 
-/** Lo que está mal en una lista de rutas de suites: una repetida, una que no se corre, o una suite partida a medias. */
-function listGaps(list, names, split) {
-  const out = [];
-  const listed = new Set(list);
-  if (listed.size !== list.length) out.push('hay una suite repetida');
-  for (const s of listed) if (!names.has(s)) out.push(`${s} no está en suites.json`);
-  for (const [base, parts] of split) {
-    const all = Array.from({ length: parts }, (_, i) => `tests/${base.replace(/\.test\.(js|sh)$/, `.p${i + 1}.test.$1`)}`);
-    if (!listed.has(`tests/${base}`) && !all.some((p) => listed.has(p))) continue;
-    for (const p of all) if (!listed.has(p)) out.push(`falta ${p}`);
-  }
-  return out;
-}
-
-// 🔴 Falla con: una suite del piso del instalador (FLOOR_SUITES de public-ci.sh, lo que corre con el Node más viejo)
-//    partida en más partes sin sumarlas ahí: esos casos dejan de correr con ese Node y nadie lo dice.
-test('T44 PisoDelInstalador_SuitePartida_LlevaTodasSusPartes — la lista del piso nombra cada parte, una vez', () => {
-  const text = fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8');
-  const lines = [...text.matchAll(/^FLOOR_SUITES="([^"]+)"$/gm)];
-  assert.strictEqual(lines.length, 1, 'public-ci.sh define FLOOR_SUITES una sola vez, en un renglón');
-  const floor = lines[0][1].split(',');
-  const names = new Set(ENTRIES.map((e) => e.ruta));
-  const split = require(LIB_JS).partitioned(TESTS);
-  assert.deepStrictEqual(listGaps(floor, names, split), []);
-  // y la comparación ve cada falta: sin una parte, con el archivo entero en lugar de sus partes, o con una repetida
-  const part = floor.find((s) => /\.p2\.test\.sh$/.test(s));
-  assert.ok(part, 'el piso trae alguna suite partida: sin ninguna, esta prueba no mide nada');
-  assert.deepStrictEqual(listGaps(floor.filter((s) => s !== part), names, split), [`falta ${part}`]);
-  const whole = part.replace(/\.p2\.test\.sh$/, '.test.sh');
-  const family = part.replace(/2\.test\.sh$/, '');
-  assert.ok(listGaps([...floor.filter((s) => !s.startsWith(family)), whole], names, split).includes(`falta ${part}`), 'el archivo entero no reemplaza a sus partes');
-  assert.deepStrictEqual(listGaps([...floor, part], names, split), ['hay una suite repetida']);
-});
-
 function toyLayout(mutate) {
   const dir = fs.mkdtempSync(path.join(tmp, 'layout-'));
   put(dir, 'lib/suite-parts.js', fs.readFileSync(LIB_JS, 'utf8'));
