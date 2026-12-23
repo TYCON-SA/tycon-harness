@@ -469,7 +469,6 @@
     "skills/tycon-pipeline/scripts/tests/autonomy-resume.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-gate-split.test.js",
-    "skills/tycon-pipeline/scripts/tests/bash-write-after.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-big-script.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-folders-and-shell-input.test.js",

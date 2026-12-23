@@ -418,7 +418,6 @@ const NO_PATHS = {
   'agile-pass-turn.js': 'da el turno del pase por el identificador de la sesión',
   'coordination-fill-gate.js': 'cuenta los puestos libres de la máquina, sin mirar la carpeta de la sesión',
   'background-question-guard.js': 'la única regla por ruta sale de la configuración administrada de la máquina, que un caso del banco no puede poner: la mide background-question-guard.test.js',
-  'on-bash-write-after.js': 'compara rutas de la foto que sacó el propio arnés, no las del evento: las mide bash-write-after.test.js',
 };
 
 test('@story-10.25 @ac-27 T26 cada freno de la lista tiene en el banco sus filas de las tres formas, o dice por qué no mira rutas', () => {
