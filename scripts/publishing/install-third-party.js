@@ -66,8 +66,9 @@ const { blobSha, treeSha } = require('../lib/git-tree-hash.js');
 
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────
 // En Windows, el tope de spawnSync corta a git y no a lo que git lanzó: el proceso que habla con la red sigue, con la
-// carpeta temporal abierta, y la carpeta no se puede borrar. Con git muerto ya no hay cómo encontrar a sus hijos. Por eso
-// ahí un git con tope lo lanza este node chico, que al vencer corta el árbol entero con git todavía vivo.
+// carpeta temporal abierta, y la carpeta no se puede borrar (lo mide el control de T17, en su prueba). `taskkill /T` corta
+// a los hijos sólo si la raíz vive. Por eso ahí un git con tope lo lanza este node chico, que al vencer corta el árbol
+// entero con git todavía vivo.
 const CUT_EXIT = 124;
 const CUT_TREE = `
 const { spawn, spawnSync } = require('child_process');
@@ -75,7 +76,7 @@ const [ms, ...args] = process.argv.slice(1);
 const child = spawn('git', args, { stdio: 'inherit', windowsHide: true });
 const timer = setTimeout(() => {
   const taskkill = require('path').join(process.env.SystemRoot || 'C:\\\\Windows', 'System32', 'taskkill.exe');
-  spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+  spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 4000 });
   process.exit(${CUT_EXIT});
 }, Number(ms));
 child.on('error', (e) => { clearTimeout(timer); console.error(e.message); process.exitCode = 127; });
@@ -86,8 +87,9 @@ function git(cwd, args, { input, timeout, binary = false } = {}) {
   const [bin, argv] = cutTree ? [process.execPath, ['-e', CUT_TREE, String(Math.ceil(timeout)), '-C', cwd, ...args]] : ['git', ['-C', cwd, ...args]];
   const r = spawnSync(bin, argv, {
     windowsHide: true,
-    // con el corte del árbol, el tope de acá es sólo por si el node chico no termina
-    input, timeout: cutTree ? timeout + 20000 : timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
+    // con el corte del árbol, el tope de acá llega 5 s después: por si el node chico no termina, o si algo que el corte no
+    // alcanzó sigue con la salida abierta (spawnSync espera a que se cierre)
+    input, timeout: cutTree ? timeout + 5000 : timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
     // mensajes de git en inglés siempre: la clasificación de fallas (no-network / no-origin / missing-commit) los lee
     env: idiomaFijo(sinGitDelPadre({ GIT_TERMINAL_PROMPT: '0' })),
   });
@@ -96,13 +98,20 @@ function git(cwd, args, { input, timeout, binary = false } = {}) {
   return { status: r.status, stdout: r.stdout, stderr: r.error && !timedOut ? `${r.error.message} ${stderr}` : stderr, timedOut };
 }
 /**
- * Borra una carpeta temporal del paso. Reintenta unos 3 s lo que Windows da por ocupado (un proceso recién cortado tarda
- * en soltarla). Si no puede, lo dice en un renglón, y lo que sigue —soltar el cerrojo— se hace igual.
+ * Borra una carpeta temporal del paso. En Windows reintenta unos 3 s: un proceso recién cortado tarda en soltarla. En Mac
+ * y Linux una carpeta en uso se borra igual, y reintentar no cambia nada. Si no puede, lo dice en un renglón, y lo que sigue —soltar el cerrojo— se hace igual.
  */
 function dropTmp(dir) {
+  const until = Date.now() + 3000;
   let why = '';
-  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 60 }); } catch (e) { why = e.code || e.message; }
-  if (why || fs.existsSync(dir)) say(`⚠ ${TAG}: no pude borrar la carpeta temporal ${dir} (${why || 'sigue ahí'}) — no molesta a nada; podés borrarla a mano`);
+  for (;;) {
+    // sin `maxRetries`: ese tope se cuenta por cada carpeta de adentro, y con varias la espera se multiplica
+    try { fs.rmSync(dir, { recursive: true, force: true }); why = ''; } catch (e) { why = e.code || e.message; }
+    if (!fs.existsSync(dir)) return;
+    if (process.platform !== 'win32' || Date.now() >= until) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  }
+  say(`⚠ ${TAG}: no pude borrar la carpeta temporal ${dir} (${why || 'sigue ahí'}) — no molesta a nada; podés borrarla a mano`);
 }
 /** Qué árboles están en el clon (una sola llamada para todos). */
 function presentTrees(repo, trees) {

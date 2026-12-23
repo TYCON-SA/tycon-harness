@@ -270,18 +270,27 @@ else
   LAB_TMP="$BASE/tmp"
   unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
   quedo="$(ls "$BASE/tmp17" | grep -c '^tycon-third-party-')"
-  # En Windows, la razón del corte del árbol, medida: cortar sólo a git deja vivo al que habla con la red, y su carpeta no
-  # se deja borrar. Es un dato, no un veredicto: si un día git los corta solo, este renglón lo muestra.
+  # En Windows, el control del corte del árbol: cortar sólo a git deja vivo al que habla con la red, y la carpeta no se deja
+  # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Los procesos se cuentan con el PowerShell
+  # que trae Windows; si no contesta, sale 2: no medido.
   if [ "$EN_WINDOWS" = 1 ]; then
-    node -e '
+    causa="$(lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e '
 const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
 const [tmp, port] = process.argv.slice(1); const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
 spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true });
 const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000 });
 const ps = "Get-CimInstance Win32_Process | Where-Object { $_.Name -like \"git*\" -and $_.CommandLine -like \"*127.0.0.1:" + port + "*\" } | ForEach-Object { $_.Name }";
-const left = String(spawnSync("pwsh", ["-NoProfile", "-Command", ps], { windowsHide: true, encoding: "utf8" }).stdout || "").split(/\s+/).filter(Boolean);
-let rm = "se borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }
-console.log("ℹ T17 medido en Windows, cortando sólo a git (" + (r.error ? r.error.code : "salió " + r.status) + "): siguen " + left.length + " proceso(s) [" + left.join(", ") + "] y borrar la carpeta " + rm);' "$BASE/tmp" "$PORT"
+const q = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, encoding: "utf8", timeout: 60000 });
+if (q.error || q.status !== 0) { fs.writeSync(1, "PowerShell no contó los procesos: " + (q.error ? q.error.code : "salió " + q.status + " " + String(q.stderr).slice(0, 300))); process.exit(2); }
+const left = String(q.stdout).split(/\s+/).filter(Boolean);
+let rm = "la borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }
+console.log("git " + (r.error ? r.error.code : "salió " + r.status) + ", siguen " + left.length + " proceso(s) [" + left.join(", ") + "], borrar la carpeta " + rm);
+process.exitCode = left.length && fs.existsSync(dir) ? 0 : 1;' "$(native_path "$BASE/tmp")" "$PORT" 2>&1)"
+    case $? in
+      0) ok "T17 control: cortar sólo a git deja la carpeta ($causa)" ;;
+      1) bad "T17 control: cortar sólo a git no deja la carpeta, la causa es otra: $causa" ;;
+      *) bad "T17 control no medido: $causa" ;;
+    esac
   fi
   kill "$SRV_PID" 2>/dev/null; SRV_PID=""
   pedidos="$(grep -c . "$BASE/proxy.count")"
@@ -306,22 +315,29 @@ kill "$PROXY_PID" 2>/dev/null; PROXY_PID=""
 
 # ═══ T21 · la carpeta temporal que no se deja borrar ═════════════════════════════════════════════════════════════════
 # Un git de mentira deja la carpeta de la bajada sin poder borrarse: en Mac y Linux, con una subcarpeta sin permiso; en
-# Windows, donde el permiso no frena a un administrador, con un proceso que trabaja adentro 12 s (más que los reintentos).
+# Windows, donde el permiso no frena a un administrador, con un proceso que trabaja adentro hasta que la prueba lo corta: el
+# git de mentira espera a que haya arrancado, y sin su número el caso no se mide.
 # El paso lo tiene que decir, y soltar igual el cerrojo: antes la falla del borrado cortaba el paso con el cerrojo puesto.
 if [ "$EN_WINDOWS" != 1 ] && ! node "$TCG/scripts/tests/lib/no-access.js" frenan >/dev/null 2>&1; then
   echo "⏭️  T21 carpeta temporal que no se deja borrar: NO MEDIDO — los permisos no frenan acá (root): se borra igual"
 else
   H="$BASE/h21"; mkdir -p "$H" "$BASE/bin21"; R="$BASE/r21"; without_history "$R"; M="$BASE/m21.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
-  if [ "$EN_WINDOWS" = 1 ]; then OCUPAR='( cd "$2" && exec node -e "setTimeout(() => {}, 12000)" ) >/dev/null 2>&1 </dev/null &'
+  OCUPA="$BASE/ocupa21"
+  if [ "$EN_WINDOWS" = 1 ]; then
+    OCUPAR="( cd \"\$2\" && exec node -e \"console.log(process.pid); setTimeout(() => {}, 120000)\" ) >\"$OCUPA\" 2>\"$OCUPA.err\" </dev/null &
+for i in \$(seq 1 200); do [ -s \"$OCUPA\" ] && break; sleep 0.1; done"
   else OCUPAR='mkdir "$2/fija" && : > "$2/fija/x" && chmod 555 "$2/fija"'; fi
-  printf '#!/bin/bash\nif [ "$3" = fetch ]; then\n%s\nsleep 1; echo "fatal: de juguete" >&2; exit 128\nfi\nexec "%s" "$@"\n' "$OCUPAR" "$(command -v git)" > "$BASE/bin21/git"
+  printf '#!/bin/bash\nif [ "$3" = fetch ]; then\n%s\necho "fatal: de juguete" >&2; exit 128\nfi\nexec "%s" "$@"\n' "$OCUPAR" "$(command -v git)" > "$BASE/bin21/git"
   chmod +x "$BASE/bin21/git"; node "$TCG/scripts/tests/lib/fake-tool.js" shim "$BASE/bin21/git"
   out="$(step "$H" "$R" "$M" PATH="$BASE/bin21:$PATH" 2>&1)"; rc=$?
   cerrojos="$(find "$H" -name 'third-party-*.lock' | wc -l | tr -d ' ')"
-  if [ "$rc" -eq 0 ] && [ "$(grep -c 'no pude borrar la carpeta temporal' <<<"$out")" = 1 ] && [ "$cerrojos" = 0 ] && ! grep -q 'falló sin terminar' <<<"$out"; then
+  if [ "$EN_WINDOWS" = 1 ] && [ ! -s "$OCUPA" ]; then bad "T21 no medido: el proceso que ocupa la carpeta no arrancó: $(cat "$OCUPA.err" 2>/dev/null)"
+  elif [ "$rc" -eq 0 ] && [ "$(grep -c 'no pude borrar la carpeta temporal' <<<"$out")" = 1 ] && [ "$cerrojos" = 0 ] && ! grep -q 'falló sin terminar' <<<"$out"; then
     ok "T21 una carpeta temporal que no se deja borrar se dice en un renglón, y el paso termina y suelta el cerrojo"
   else bad "T21 (rc=$rc, cerrojos $cerrojos): $out"; fi
-  if [ "$EN_WINDOWS" = 1 ]; then sleep 9; else chmod -R u+w "$BASE/tmp"; fi
+  # el proceso de Windows se corta por su número, el que él mismo anotó
+  if [ "$EN_WINDOWS" != 1 ]; then chmod -R u+w "$BASE/tmp"
+  elif [ -s "$OCUPA" ]; then node -e 'try { process.kill(Number(process.argv[1])); } catch { /* ya terminó */ }' "$(tr -d '\r\n' < "$OCUPA")"; fi
 fi
 
 # ═══ T18 · propietarias: una línea por día, nunca baja nada ══════════════════════════════════════════════════════════
