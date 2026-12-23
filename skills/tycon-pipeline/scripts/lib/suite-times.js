@@ -56,7 +56,8 @@ function target(env = process.env, { byDefault = env.TYCON_SUITE_RUNNER === 'tes
 
 /** El sha de 12 de HEAD del repo, o null. */
 function headOf(repo) {
-  return require('../../../../scripts/lib/clean-git-env.js').gitOut(repo, ['rev-parse', '--short=12', 'HEAD'], { maxBuffer: 1024 * 1024 }) || null;
+  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--short=12', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? r.stdout.trim() || null : null;
 }
 
 // La máquina de mentira de las pruebas que lanzan un proceso: TYCON_FAKE_MACHINE=<núcleos>/<carga>[/<carga después>].
