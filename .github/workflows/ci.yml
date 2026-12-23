@@ -9,12 +9,12 @@
 #     gh-readonly-queue/main/…, con la misma CI que un pedido y el freno de nombres comparando contra main;
 #   · el push a main que hace la cola al entrar un pedido no corre las pruebas: la cola ya probó exactamente ese
 #     commit. Cada job lleva la misma condición: se saltea sólo cuando el evento es `push` y quien empujó es el bot de
-#     la cola (sólo `coverage-main` corre ahí, y sólo ahí). Cualquier otro push a main corre entero, como el merge directo de un administrador que
+#     la cola (sólo `coverage-xml` y `coverage-main` corren ahí, y sólo ahí). Cualquier otro push a main corre entero, como el merge directo de un administrador que
 #     salteó la cola (la salida de urgencia). En un pedido y en la cola la condición es siempre verdadera: no cambia nada;
-#   · el permiso del token es de sólo lectura; las únicas excepciones son las de la cobertura de código (T-588): el trabajo
-#     `public-ci` lleva `code-quality: write` para subirla después del veredicto, y `coverage-main` lleva además
-#     `actions: read` para bajar la de la cola. Ningún paso lee el token por su cuenta, salvo el paso de `coverage-main`
-#     que busca la corrida de la cola (y ése no corre código del repo);
+#   · el permiso del token es de sólo lectura; la única excepción es la de la cobertura de código de main (T-588): el
+#     trabajo `coverage-main` lleva `code-quality: write` para subirla, y no hace checkout ni corre código del repo.
+#     Ningún trabajo de un pedido escribe nada. Ningún paso lee el token por su cuenta, salvo el paso de `coverage-xml`
+#     que busca la corrida de la cola (y ése no corre código del repo), y los de la herencia y la calidad (abajo);
 #   · cada acción de terceros va fijada por el sha completo de su commit, con el tag al lado como comentario: un tag se
 #     puede mover; un sha, no;
 #   · el checkout trae la historia completa (fetch-depth: 0): el freno de nombres compara contra la rama de destino;
@@ -47,17 +47,20 @@
 #     (los ensayos y, desde T-1053, las suites portables de los frenos), que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main, a la par de `checks` (no la espera), y el veredicto
 #     lo exige en verde.
 #     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
-#   · la calidad del pedido (`quality`, T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón
-#     del pedido, o si no la midió (integrations/github/scripts/pr-quality-gate.js, sacado de la base). El veredicto la
-#     exige en verde en un pedido. Lo exige la regla `quality` del control;
+#   · la calidad del pedido (el paso «Calidad del pedido» de `public-ci`, T-862): rojo si el análisis de CodeQL anotó un
+#     hallazgo de calidad en un renglón del pedido, o si no la midió (integrations/github/scripts/pr-quality-gate.js,
+#     sacado de la base). Va antes del veredicto, que la exige en verde. Lo exige la regla `quality` del control;
 #   · el job `public-ci` es el ÚNICO chequeo que las reglas de la rama exigen. Tiene nombre estable a
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca;
-#   · la cobertura de código (T-588) la arma `coverage-xml`, sin permisos, y la sube `public-ci` sin correr código del
-#     repo. Main la recibe de `coverage-main`, el único trabajo que corre en el push a main que hace la cola;
+#   · la cobertura de código (T-588) se mide en las partes suites y la recibe sólo main: en el push a main que hace la
+#     cola, `coverage-xml` (sólo lectura) arma el XML con lo que midió la cola y `coverage-main` lo sube sin correr
+#     código del repo. No deciden nada: `public-ci` no los espera. En un pedido no se sube (corren sólo las suites de
+#     lo que toca, y una cobertura parcial se leería como una caída);
 #   · el commit que sólo suma la firma del dueño (T-737): en un pedido, cuando lo único nuevo desde la punta anterior es
 #     una constancia del dueño, las partes que no leen las constancias (las suites, el banco, la calidad y
 #     Windows en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
-#     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
+#     la base). La calidad se hereda como el paso «Calidad del pedido» de `public-ci`.
+#     `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
 #     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
 #     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
 #     así se sabe de qué pedido es una ejecución. Windows en cada pedido no espera a `checks`: si en la punta anterior
@@ -83,7 +86,7 @@ on:
 # En la cola cada grupo tiene su propia rama (gh-readonly-queue/main/pr-<n>-<sha>): los grupos no se cortan entre sí.
 # En main no se corta nada: el push que no viene de la cola (el merge directo de un administrador) es la única corrida
 # entera de ese commit, porque el pedido corrió sólo `checks`; el push siguiente la cortaría y el commit quedaría sin ella.
-# El push a main que hace la cola (que corre sólo `coverage-main`) va en un grupo propio, el de su commit: en el de main
+# El push a main que hace la cola (que corre sólo la cobertura de main) va en un grupo propio, el de su commit: en el de main
 # dejaría esperando a un merge directo, y el push siguiente de la cola lo reemplazaría sin correr.
 concurrency:
   group: public-ci-${{ github.event_name == 'push' && github.actor == 'github-merge-queue[bot]' && github.sha || github.ref }}
@@ -263,7 +266,7 @@ jobs:
             tr '\r' ' ' < "${f}" | sed -e ':a' -e 's/::/: :/' -e 'ta' -e ':b' -e 's/##/# #/' -e 'tb'
             echo "::endgroup::"
           done
-      # la cobertura que midió esta parte, para que la junte el trabajo coverage-xml. Sólo con la parte en verde; si la
+      # la cobertura que midió esta parte, para que la junte el trabajo coverage-xml en el push a main de la cola. Sólo con la parte en verde; si la
       # subida falla o se cuelga, la parte sigue verde (`continue-on-error`, que el control acepta sólo en los pasos de la
       # cobertura, y un tope propio: un paso que vence es un paso que falla, y no se lleva el trabajo entero)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -454,75 +457,20 @@ jobs:
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
 
-  # La calidad del pedido (T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón del pedido, o
-  # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este
-  # trabajo, un pedido entraba a main con él. Lee esa ejecución con integrations/github/scripts/pr-quality-gate.js sacado
-  # de la BASE, y la espera si todavía corre. Va después de `checks`, que tarda casi lo mismo que el análisis: así no
-  # ocupa una máquina esperando. En la cola mira el análisis del grupo: la plataforma le cambia la base a un pedido sin
-  # relanzar nada, y su verde puede ser de la medición contra otra rama. En un push a main sale verde sin mirar. Una base
-  # que todavía no trae el guion también sale verde, y lo dice.
-  # Corre donde corre `checks` y también si `checks` sale rojo (`!cancelled()`): el rojo de siempre es la firma que falta,
-  # y así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero.
-  quality:
-    name: Calidad del pedido
-    if: needs.checks.result != 'skipped' && !cancelled()
-    needs: [checks]
+  # La cobertura en Cobertura XML (T-588), sólo en el push a main que hace la cola: baja la que midieron las partes suites
+  # en la corrida de la cola de ESE commit (la cola avanza main hasta el commit que probó) y la pasa con
+  # scripts/ci/lcov-to-xml.js. Esos archivos (coverage-suites-*) existen antes de que main avance: los suben las partes
+  # que `public-ci` espera. Corre con permisos de sólo lectura: el código del repo (el de main) corre acá, y nunca donde
+  # está el permiso de subir (`coverage-main`). El token va sólo al paso que baja los archivos, que no corre código del
+  # repo. No decide nada: `public-ci` no lo espera, y cada paso lleva `continue-on-error` y su tope.
+  # En un pedido no corre: ahí corren sólo las suites de lo que toca, y una cobertura parcial se leería como una caída.
+  coverage-xml:
+    if: github.event_name == 'push' && github.actor == 'github-merge-queue[bot]'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
-    # leer la ejecución de la punta anterior (T-737) y las anotaciones del análisis
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read
-      checks: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      # T-737: el mismo paso que en `checks`. Una constancia no cambia el código: vale la calidad ya medida
-      - name: El verde de la punta anterior, si este commit sólo suma una constancia
-        id: heredar
-        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TYCON_CI_JOB: Calidad del pedido
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
-          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
-          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
-          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
-          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
-          echo "${MOSTRAR//[#:]/ }"
-          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
-      - name: Los hallazgos de calidad que agrega el pedido
-        env:
-          INHERIT: ${{ steps.heredar.outputs.hereda }}
-          GH_TOKEN: ${{ github.token }}
-          BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi
-          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi
-          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }
-          git cat-file -e "${BASE}:integrations/github/scripts/pr-quality-gate.js" || { echo "::notice::la base todavía no trae integrations/github/scripts/pr-quality-gate.js: la calidad de este pedido no se exige"; exit 0; }
-          git show "${BASE}:integrations/github/scripts/pr-quality-gate.js" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1
-          cd "${RUNNER_TEMP}" && node pr-quality-gate.js
-
-  # La cobertura en Cobertura XML (T-588): junta la que midieron las partes suites y la pasa con scripts/ci/lcov-to-xml.js.
-  # Corre con el permiso de sólo lectura: el código del repo (el del pedido, o el del grupo en la cola) corre acá, y
-  # nunca donde está el permiso de subir. Corre sólo con `checks` en verde, a la par del piso del instalador y de
-  # Windows, y `public-ci` lo espera: en la cola el archivo ya existe cuando main avanza, y `coverage-main` lo encuentra.
-  # Cada paso lleva `continue-on-error` y su tope, y los topes suman menos que el del trabajo: un paso que falla o se
-  # cuelga no cambia el veredicto. Lo que falla fuera de un paso (la máquina se pierde, la preparación no baja una
-  # acción) deja el trabajo en rojo, y con él a `public-ci`: falla hacia el rojo, como cualquier otro trabajo.
-  # Sin `if:` propio: espera a `checks` y corre sólo si terminó bien, así que se saltea donde `checks` se saltea (el
-  # push a main de la cola, un pedido en borrador).
-  coverage-xml:
-    needs: [checks]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
     outputs:
       xml: ${{ steps.xml.outputs.xml }}
     steps:
@@ -532,17 +480,31 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # la corrida de la cola puede estar cerrándose cuando arranca ésta, o la consulta fallar una vez: unos intentos antes
+      # de rendirse (el paso corre con `bash -e`: una consulta que falla no lo corta, vale como «todavía no»). Cada intento
+      # arranca con la carpeta vacía: una bajada a medias deja archivos que el siguiente no pisaría
+      - name: Lo que midieron las partes suites en la cola para este commit (coverage-suites-*)
         continue-on-error: true
         timeout-minutes: 4
-        with:
-          pattern: coverage-suites-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/coverage
-      # Sin la cobertura de ninguna parte no hay archivo que subir, y se dice por qué: en un pedido que corre sólo
-      # lo que toca, las partes dejan la marca de «no medida a propósito» (un aviso, y con una sola marca no se sube la de
-      # las otras partes: una cobertura parcial se leería como una caída); sin marca ni medición, algo falló (una
-      # advertencia). `xml` dice a `public-ci` si hay archivo: sin él no lo baja ni lo sube.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for intento in 1 2 3 4 5 6; do
+            rm -rf "${RUNNER_TEMP}/cola"
+            RUN="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --event merge_group --commit "${GITHUB_SHA}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || RUN=""
+            if [ -n "${RUN}" ] && gh run download "${RUN}" --repo "${GITHUB_REPOSITORY}" --pattern 'coverage-suites-*' --dir "${RUNNER_TEMP}/cola"; then
+              mkdir -p "${RUNNER_TEMP}/coverage"
+              find "${RUNNER_TEMP}/cola" -type f -name 'suites-*' -exec cp {} "${RUNNER_TEMP}/coverage/" \;
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::no encontré la cobertura de la cola para ${GITHUB_SHA}: main queda sin la de este commit"
+          exit 1
+      # Sin la cobertura de ninguna parte no hay archivo que subir, y se dice por qué: con la marca de «no medida a
+      # propósito» de alguna parte, un aviso (y con una sola marca no se sube la de las otras partes: una cobertura parcial
+      # se leería como una caída); sin marca ni medición, algo falló (una advertencia). `xml` dice a `coverage-main` si
+      # hay archivo: sin él no lo baja ni lo sube.
       # con el Node de la máquina: el conversor sólo pide el piso del arnés
       - name: La cobertura de las partes suites, en Cobertura XML
         id: xml
@@ -577,40 +539,85 @@ jobs:
   # `checks` tiene que terminar bien.
   # En un pedido en borrador los demás no corren y éste sale ROJO, nunca salteado: un chequeo salteado cuenta como
   # aprobado. Sacar el pedido del borrador corre todo de nuevo.
+  # No espera a los trabajos de la cobertura: no deciden nada, y `coverage-xml` corre código del repo.
   #
-  # Después del veredicto, y sólo con el veredicto en verde, baja la cobertura en Cobertura XML que armó `coverage-xml` y
-  # la sube a la cobertura de código de la plataforma (T-588). No hace checkout ni corre código del repo: es el único
-  # trabajo con `code-quality: write`, y en la cola el token lo trae. Cada paso de la cobertura lleva `continue-on-error`
-  # y su propio tope: si falla o se cuelga, el veredicto que ya salió no cambia (los topes suman menos que el del
-  # trabajo, que cancelado sí sería rojo). En un pedido de una copia ajena (un fork) el token no tiene ese permiso y la
-  # acción de subida lo detecta y no sube; en la cola tampoco sube nada: main la recibe de `coverage-main`.
+  # Antes del veredicto, la calidad del pedido (T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un
+  # renglón del pedido, o si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un
+  # hallazgo: sin este paso, un pedido entraba a main con él. Lo mira integrations/github/scripts/pr-quality-gate.js
+  # sacado de la BASE, que espera al análisis si todavía corre (por eso el tope del trabajo). Va acá, y no en un trabajo
+  # aparte, para no volver al final de la fila de máquinas: cuando los demás terminan, el análisis casi siempre terminó.
+  # En la cola mira el análisis del grupo: la plataforma le cambia la base a un pedido sin relanzar nada, y su verde
+  # puede ser de la medición contra otra rama. En un push a main sale verde sin mirar. Una base que todavía no trae el
+  # guion también sale verde, y lo dice. Corre también si `checks` sale rojo: el rojo de siempre es la firma que falta, y
+  # así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero. El veredicto la exige
+  # en verde (`steps.calidad.conclusion`): salteada es rojo. Este trabajo no tiene ningún permiso de escritura: el checkout
+  # es para sacar los guiones de la base, y no corre código del pedido.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]
+    needs: [checks, installer-floor, windows, windows-pr, windows-bench]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 50
+    # leer la ejecución de la punta anterior (T-737) y las anotaciones del análisis
     permissions:
       contents: read
-      code-quality: write
+      actions: read
+      checks: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # T-737: el mismo paso que en `checks`. Una constancia no cambia el código: vale la calidad ya medida
+      - name: El verde de la punta anterior, si este commit sólo suma una constancia
+        id: heredar
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYCON_CI_JOB: Calidad del pedido
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
+          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
+          echo "${MOSTRAR//[#:]/ }"
+          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
+      - name: Calidad del pedido
+        id: calidad
+        if: needs.checks.result != 'skipped'
+        env:
+          INHERIT: ${{ steps.heredar.outputs.hereda }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi
+          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }
+          git cat-file -e "${BASE}:integrations/github/scripts/pr-quality-gate.js" || { echo "::notice::la base todavía no trae integrations/github/scripts/pr-quality-gate.js: la calidad de este pedido no se exige"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/pr-quality-gate.js" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1
+          cd "${RUNNER_TEMP}" && node pr-quality-gate.js
       - name: Todos los jobs terminaron bien
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
           WINDOWS_PR: ${{ needs.windows-pr.result }}
-          QUALITY: ${{ needs.quality.result }}
+          QUALITY: ${{ steps.calidad.conclusion }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
           echo "resultados: ${RESULTS}"
           [ -n "${RESULTS}" ] || exit 1
+          # la calidad, en cualquier evento: salteada o en otra cosa que verde, es rojo
+          [ "${QUALITY}" = "success" ] || exit 1
           # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
-          # cada resultado tiene que ser verde o salteado, y checks, Windows en cada pedido y la calidad, verdes; sólo esos dos
+          # cada resultado tiene que ser verde o salteado, y checks y Windows en cada pedido, verdes; sólo esos dos
           # pueden saltearse en un pedido que no es borrador (la regla after-queue del control fija la condición de cada job)
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             [ "${CHECKS}" = "success" ] || exit 1
             [ "${WINDOWS_PR}" = "success" ] || exit 1
-            [ "${QUALITY}" = "success" ] || exit 1
             for r in ${RESULTS}; do
               [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
             done
@@ -619,6 +626,22 @@ jobs:
           for r in ${RESULTS}; do
             [ "${r}" = "success" ] || exit 1
           done
+
+  # La cobertura de main (T-588). La plataforma compara la de cada pedido contra la de la rama principal, y la acción la
+  # sube sólo en un push a main. Pero el push a main que hace la cola no corre las pruebas (la cola ya probó ese commit):
+  # sin este trabajo main no tendría cobertura nunca. Corre SÓLO en ese push —la condición es la opuesta a la de los
+  # demás—, espera a `coverage-xml`, que la armó con lo que midió la cola, y la sube. Un merge directo de un administrador
+  # no pasa por acá. Es el único trabajo con un permiso de escritura (`code-quality: write`): no hace checkout ni corre
+  # código del repo. No es un chequeo exigido y no cambia ningún veredicto: cada paso lleva `continue-on-error` y su tope.
+  coverage-main:
+    if: github.event_name == 'push' && github.actor == 'github-merge-queue[bot]'
+    needs: [coverage-xml]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      code-quality: write
+    steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.coverage-xml.outputs.xml == 'si'
         continue-on-error: true
@@ -627,47 +650,6 @@ jobs:
           name: coverage-cobertura
       - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
         if: needs.coverage-xml.outputs.xml == 'si'
-        continue-on-error: true
-        timeout-minutes: 5
-        with:
-          file: coverage.xml
-          language: JavaScript
-          label: code-coverage/node
-          fail-on-error: false
-
-  # La cobertura de main (T-588). La plataforma compara la de cada pedido contra la de la rama principal, y la acción la
-  # sube sólo en un push a main. Pero el push a main que hace la cola no corre nada (la cola ya probó ese commit): sin
-  # este trabajo main no tendría cobertura nunca. Corre SÓLO en ese push —la condición es la opuesta a la de los demás—
-  # y no vuelve a medir: baja la que armó `coverage-xml` en la corrida de la cola de ESE commit (la cola avanza main
-  # hasta el commit que probó) y la sube. Un merge directo de un administrador no pasa por acá: corre entero y la sube
-  # `public-ci`. No hace checkout ni corre código del repo; es el único paso que lee el token, para buscar la corrida
-  # de la cola y bajar su archivo (`actions: read`). No es un chequeo exigido y no cambia ningún veredicto: cada paso
-  # lleva `continue-on-error` y su tope.
-  coverage-main:
-    if: github.event_name == 'push' && github.actor == 'github-merge-queue[bot]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      code-quality: write
-    steps:
-      # la corrida de la cola puede estar cerrándose cuando arranca ésta, o la consulta fallar una vez: unos intentos antes
-      # de rendirse (el paso corre con `bash -e`: una consulta que falla no lo corta, vale como «todavía no»)
-      - name: La cobertura que armó la cola para este commit (coverage-cobertura)
-        continue-on-error: true
-        timeout-minutes: 4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for intento in 1 2 3 4 5 6; do
-            RUN="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --event merge_group --commit "${GITHUB_SHA}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || RUN=""
-            if [ -n "${RUN}" ] && gh run download "${RUN}" --repo "${GITHUB_REPOSITORY}" --name coverage-cobertura --dir .; then exit 0; fi
-            sleep 20
-          done
-          echo "::warning::no encontré la cobertura de la cola para ${GITHUB_SHA}: main queda sin la de este commit"
-          exit 1
-      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
         continue-on-error: true
         timeout-minutes: 5
         with:

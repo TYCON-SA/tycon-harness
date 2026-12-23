@@ -21,6 +21,7 @@ const path = require('path');
 // Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
 // (`palabrasDelDestino`), porque las del lector dan rutas falsas.
 const { expandirRuta } = require('./command-vars.js');
+const { rutasDePowerShell } = require('./bash-gate-text-args.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
 const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, empiezaCuenta, finDeCuenta, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
@@ -599,8 +600,7 @@ function destinosDeEscritura(raw, s, keep, out) {
     const reRubyWrite = /\b(?:File|IO)\.(?:write|binwrite)\(\s*(['"])([^'"]+)\1/g;
     while ((m = reRubyWrite.exec(texto))) out.add(m[2]);
   }
-  const rePs = /\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+(['"]?)([^\s'"]+)\1/gi;
-  while ((m = rePs.exec(raw))) out.add(m[2]);
+  for (const r of rutasDePowerShell(raw)) out.add(r);
   // [IO.File]::WriteAllText / AppendAllText / WriteAllLines('f', …): escriben como Set-Content
   const reDotNet = /\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\(\s*(['"])([^'"]+)\1/gi;
   while ((m = reDotNet.exec(raw))) out.add(m[2]);
@@ -833,7 +833,7 @@ function destinosArmados(cmd, guiones = scriptsInline(cmd)) {
     // perl: open(my $fh, '>', <destino>)
     for (const m of script.matchAll(/\bopen\s*\(?\s*(?:my\s+)?\$\w+\s*,\s*['"]\+?>{1,2}['"]\s*,\s*/g)) add(primerArgumento(script, m.index + m[0].length).arg.replace(/\)\s*;?$/, ''));
     // powershell: Set-Content / Out-File / Add-Content con una variable o una expresión, y [IO.File]::Write*
-    for (const m of script.matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?:\s+-(?:Path|LiteralPath|FilePath))?\s+([$(][^\s'"]*)/gi)) add(m[1]);
+    for (const r of rutasDePowerShell(script, true)) add(r);
     llamadas(/\[(?:system\.)?io\.file\]::(?:writealltext|appendalltext|writealllines|appendalllines|writeallbytes)\s*\(/gi);
   }
   return [...vistos.values()];
