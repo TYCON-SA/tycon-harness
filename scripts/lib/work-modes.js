@@ -38,7 +38,8 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PIPELINE_LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const { STEPS } = require(path.join(PIPELINE_LIB, 'steps.js'));
+// los pasos de la ejecución, de los datos de los pasos (sin dependencias), los mismos que lee la tabla del pipeline
+const { steps: STEPS } = require(path.join(PIPELINE_LIB, 'steps.json'));
 const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
@@ -54,29 +55,20 @@ const ROUNDS_MAX = 6;
 const DEFAULT_ID = 'new-feature';
 
 /**
- * Los pasos de un modo, en el orden de la ejecución. `runs`: los pasos de `steps.js` que corren si éste está prendido
- * (`plan-review` vive hoy adentro de `approve-plan`, así que no suma uno propio). `core`: no se apaga. `needs`: el paso
- * que tiene que estar prendido. `needsStory`: no se prende en un modo sin historia.
+ * Los pasos de un modo, en el orden de la ejecución, sacados de los datos de los pasos (steps.json, `mode` y `modePart`). `runs`: los
+ * pasos de `steps.js` que corren si éste está prendido (`plan-review` vive hoy adentro de `approve-plan`, así que no suma
+ * uno propio). `core`: no se apaga. `needs`: el paso que tiene que estar prendido. `needsStory`: no se prende sin historia.
  */
-const MODE_STEPS = Object.freeze([
-  { id: 'start', name: 'Arranque', runs: ['start'], core: true },
-  { id: 'validate-story', name: 'Revisar la historia', runs: ['validate-story'], needsStory: true },
-  { id: 'plan', name: 'Armar el plan', runs: ['plan'] },
-  { id: 'plan-review', name: 'Revisar el plan', runs: [], needs: 'plan' },
-  { id: 'approve-plan', name: 'Aprobar el plan', runs: ['approve-plan'], needs: 'plan' },
-  { id: 'implement', name: 'Programar', runs: ['implement'], core: true },
-  { id: 'run-tests', name: 'Correr las pruebas de lo tocado', runs: ['run-tests'], core: true },
-  { id: 'reviewers', name: 'Revisores automáticos', runs: ['reviewers', 'findings'] },
-  { id: 'adversarial-pass', name: 'Revisión a fondo', runs: ['adversarial-pass', 'findings'] },
-  { id: 'live-check', name: 'Probar en vivo', runs: ['live-check'] },
-  { id: 'prepare-commit', name: 'Guardar el cambio', runs: ['prepare-commit'], core: true },
-].map(Object.freeze));
+const modeStep = (id, m, runs) => Object.freeze({ id, name: m.name, runs, ...(m.core ? { core: true } : {}), ...(m.needs ? { needs: m.needs } : {}),
+  ...(m.needsStory ? { needsStory: true } : {}) });
+const MODE_STEPS = Object.freeze(STEPS.flatMap((s) => [...(s.modePart ? [modeStep(s.modePart.id, s.modePart, [])] : []),
+  ...(s.mode ? [modeStep(s.id, s.mode, [s.id, ...(s.mode.alsoRuns || [])])] : [])]));
 const STEP_IDS = Object.freeze(MODE_STEPS.map((s) => s.id));
 /**
- * Los pasos de control: los que revisan o prueban lo hecho. No llevan acciones extra antes ni después: una acción ahí
- * podría tocar lo que el control mide.
+ * Los pasos de control (`control` en los datos): los que revisan o prueban lo hecho. No llevan acciones extra antes ni
+ * después: una acción ahí podría tocar lo que el control mide.
  */
-const CONTROL_STEPS = Object.freeze(['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
+const CONTROL_STEPS = Object.freeze(STEPS.flatMap((s) => [s.modePart, s]).filter((s) => s && s.control).map((s) => s.id));
 /** Las acciones extra de un paso: los dos momentos, el tope por momento, las claves de un renglón y la forma del nombre. */
 const ACTION_MOMENTS = Object.freeze(['before', 'after']);
 const ACTIONS_MAX = 5;
