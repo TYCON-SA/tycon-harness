@@ -379,7 +379,8 @@ function cierreSuposicionesDelPlan(c) {
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
   // (plan-assumptions.js). Sin plan escrito no se mira acá: eso lo dice «Aprobar el plan».
-  if (nuevo && ids.includes('plan')) {
+  // en una corrida de un repo de producto no se pide (decisión 110): la revisión del plan mira lo mismo
+  if (nuevo && ids.includes('plan') && !(marker.repoPath && require('./story-gate-io.js').isProductRepo(marker.repoPath))) {
     const plan = planDeLaCorrida(marker);
     let texto = null;
     try { texto = plan.file ? fs.readFileSync(plan.file, 'utf8') : null; } catch (_) { texto = null; }

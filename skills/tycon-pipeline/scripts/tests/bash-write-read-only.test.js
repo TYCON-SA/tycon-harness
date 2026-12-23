@@ -170,3 +170,84 @@ test('T6 BashWrite_TestPlusRedirectOrStory_Blocks — @story-8.278 @ac-8 @ac-9 @
   // un guion en línea con un bucle que escribe lo que recibe: frena (con la corrida abierta lo para primero el registro)
   assert.match(freno(`python3 -c "import sys\nfor p in sys.argv[1:]: open(p, 'w').write('x')" specs/story-9.1.md`), new RegExp(`${HISTORIA}|${INVISIBLE}`));
 });
+
+// ── Decisión 110: en un repo de producto no corren el freno de la historia por consola ni el del código por consola ──
+// El repo se sabe por su remoto: uno de producto pasa, uno del arnés frena como siempre, y lo que no se sabe frena. Cada
+// juicio corre en otro proceso: el criterio del arnés se carga una vez por proceso, con la casa del corral.
+const { execFileSync, spawnSync } = require('child_process');
+const GATE = path.join(__dirname, '..', 'on-bash-write-gate.js');
+const HARNESS_ROOT = path.join(__dirname, '..', '..', '..', '..');
+const HARNESS_URL = 'https://github.com/example-org/harness-lab';
+const PRODUCT_URL = 'https://github.com/example-org/product-lab';
+
+/** Un corral con git de verdad, su remoto y el código ya commiteado. */
+function corralWithRemote(url) {
+  const c = corral();
+  fs.rmSync(path.join(c.repo, '.git'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.js'), 'module.exports = 1;\n');
+  const fecha = '2026-01-01T00:00:00Z';
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'lab', GIT_AUTHOR_EMAIL: 'lab@example.invalid', GIT_COMMITTER_NAME: 'lab', GIT_COMMITTER_EMAIL: 'lab@example.invalid',
+    GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', c.repo, ...a], { stdio: 'ignore', env, windowsHide: true });
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', url);
+  git('add', '.');
+  git('commit', '-q', '-m', 'inicio');
+  return c;
+}
+
+function judgeApart({ estado, repo, instalado, casa }, command, cwd = repo) {
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: HARNESS_ROOT, TYCON_HARNESS_IDENTITIES: HARNESS_URL, TYCON_NO_RUN_CHANGE: '1' };
+  for (const k of ['TYCON_LEDGER_VISIBLE', 'TYCON_STORY_GATE', 'TYCON_STORY_SKILL_GATE']) delete env[k];
+  const event = { tool_name: 'Bash', session_id: SID, cwd, tool_input: { command: comoEnLaConsola(command, TEMPORALES) } };
+  const program = `const r = require(${JSON.stringify(GATE)}).handle(JSON.parse(process.argv[1]), JSON.parse(process.argv[2]));
+process.stdout.write(r && r.block ? r.block.split('\\n').find((l) => l.trim()).trim() : '');`;
+  const r = spawnSync(process.execPath, ['-e', program, JSON.stringify(event), JSON.stringify({ stateDir: estado, installedRoots: [instalado] })],
+    { encoding: 'utf8', env, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(erroresDe(casa), '', `el control falló por dentro con: ${command}`);
+  return r.stdout;
+}
+
+// 🔴 Falla con: seguir frenando la historia de un producto, o dejar de frenar la del arnés.
+test('HistoriaPorConsola_EnUnProducto_Pasa_EnElArnesFrena @decision-110', () => {
+  const producto = corralWithRemote(PRODUCT_URL);
+  const arnes = corralWithRemote(HARNESS_URL);
+  for (const cmd of [`echo x >> ${H}`, `sed -i.bak s/in-progress/done/ ${H}`, `node scripts/escribe.js ${H}`]) {
+    assert.strictEqual(judgeApart(producto, cmd), '', `producto: ${cmd}`);
+    assert.match(judgeApart(arnes, cmd), new RegExp(HISTORIA), `arnés: ${cmd}`);
+  }
+});
+
+// 🔴 Falla con: decidir por la carpeta donde está parada la sesión y no por el repo de la historia que se toca.
+test('HistoriaPorConsola_ParadoEnUnProductoTocandoElArnes_Frena @decision-110', () => {
+  const producto = corralWithRemote(PRODUCT_URL);
+  const arnes = corralWithRemote(HARNESS_URL);
+  const lejana = path.join(arnes.repo, H);
+  assert.match(judgeApart(producto, `echo x >> ${lejana}`), new RegExp(HISTORIA));
+  // un enlace del producto a la historia del arnés escribe en el arnés: frena
+  fs.symlinkSync(lejana, path.join(producto.repo, 'specs', 'story-9.2.md'));
+  assert.match(judgeApart(producto, 'echo x >> specs/story-9.2.md'), new RegExp(HISTORIA));
+  // sin remoto no se sabe de qué repo es: frena como siempre
+  assert.match(judgeApart(corral(), `echo x >> ${H}`), new RegExp(HISTORIA));
+});
+
+// 🔴 Falla con: seguir frenando el código de una corrida de producto, o dejar pasar el del arnés o un destino sin resolver.
+test('CodigoPorConsola_EnUnProducto_Pasa_EnElArnesFrena @decision-110', () => {
+  const producto = corralWithRemote(PRODUCT_URL);
+  const arnes = corralWithRemote(HARNESS_URL);
+  for (const cmd of ['echo x > src/a.js', "sed -i.bak 's/1/2/' src/a.js", 'rm src/a.js', 'git checkout -- src/a.js']) {
+    assert.strictEqual(judgeApart(producto, cmd), '', `producto: ${cmd}`);
+    assert.match(judgeApart(arnes, cmd), new RegExp(INVISIBLE), `arnés: ${cmd}`);
+  }
+  // una variable que nadie define no dice en qué repo cae: frena también en el producto
+  assert.match(judgeApart(producto, 'echo x > "$OUT"'), new RegExp(INVISIBLE));
+});
+
+// 🔴 Falla con: que la excepción del producto alcance también a escribir a mano una firma o una exención.
+test('FirmaOExencionAMano_EnUnProducto_SigueFrenando @decision-110', () => {
+  const producto = corralWithRemote(PRODUCT_URL);
+  for (const cmd of ['echo x >> .tycon/exemptions.jsonl', 'echo x >> .tycon/control-changes.jsonl']) {
+    assert.notStrictEqual(judgeApart(producto, cmd), '', cmd);
+  }
+});
