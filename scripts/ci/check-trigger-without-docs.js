@@ -73,8 +73,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  */
 const fs = require('fs');
 const path = require('path');
-const cp = require('child_process');
 const os = require('os');
+const { runGit, gitOrThrow } = require('../lib/clean-git-env.js');
 const { bloqueRaiz, normalizarGrupo, configPorDefecto, ramaDe } = require('./check-product-parity.js');
 // Las opciones renombradas a inglés: el nombre viejo sigue andando hasta el retiro. El traductor
 // vive al lado y viaja con este archivo en el artefacto arnes-ci.
@@ -163,8 +163,7 @@ function triggerForFiles(repoDir, changed, branch) {
   if (!rama) return noSe(`--branch «${branch}» no tiene forma de nombre de rama`);
   let lista;
   try {
-    lista = cp.execFileSync('git', ['-C', repoDir, 'ls-tree', '-r', '--name-only', `origin/${rama}`],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
+    lista = gitOrThrow(repoDir, ['ls-tree', '-r', '--name-only', `origin/${rama}`]);
   } catch (_) { return noSe(`${repoDir} no tiene origin/${rama} (sin remoto, o sin traer; si publica en otra rama, pasala con --branch <rama>)`); }
   const pipelines = lista.split('\n').filter((f) => /(^|\/)azure-pipelines[^/]*\.ya?ml$/.test(f));
   if (!pipelines.length) return noSe(`${repoDir} no tiene ningún azure-pipelines*.yml en origin/${rama}`);
@@ -173,7 +172,7 @@ function triggerForFiles(repoDir, changed, branch) {
   for (const f of pipelines) {
     let texto;
     try {
-      texto = cp.execFileSync('git', ['-C', repoDir, 'show', `origin/${rama}:${f}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      texto = gitOrThrow(repoDir, ['show', `origin/${rama}:${f}`]);
     } catch (_) { return noSe(`no pude leer ${f} de origin/${rama}`); }
     const trigger = leerTrigger(texto);
     if (trigger.tipo === 'none') { lineas.push(`  · ${f}: trigger: none — no se dispara por empuje`); continue; }
@@ -354,9 +353,9 @@ function ramaPublicada(repoDir, branch) {
   if (branch !== undefined) return ramaDe({ rama: branch });
   // con --quiet, 0 es «está» y 1 es «no está»; cualquier otra salida es un git que falló
   const preguntar = (...args) => {
-    const r = cp.spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
-    if (r.status === 0 || r.status === 1) return r.status === 0 ? r.stdout.trim() : '';
-    throw new Error(`git no contestó cuál es la rama publicada de ${repoDir} (${(r.error && r.error.code) || r.signal || String(r.stderr).trim() || `salió con ${r.status}`})`);
+    const r = runGit(repoDir, args);
+    if (r.status === 0 || r.status === 1) return r.status === 0 ? r.out : '';
+    throw new Error(`git no contestó cuál es la rama publicada de ${repoDir} (${(r.error && r.error.code) || r.err || (r.status === null ? 'a git lo cortaron' : `salió con ${r.status}`)})`);
   };
   const tiene = (ref) => preguntar('rev-parse', '--verify', '--quiet', ref) !== '';
   if (tiene('refs/remotes/origin/main')) return 'main';
@@ -369,8 +368,7 @@ function ramaPublicada(repoDir, branch) {
 /** Lee el archivo publicado (origin/<rama>, `main` sin rama); si no puede, el del disco AVISANDO; si no, null. */
 function leerPublicado(repoDir, archivo, avisos, etiqueta, rama = 'main') {
   try {
-    return cp.execFileSync('git', ['-C', repoDir, 'show', `origin/${rama}:${archivo}`],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
+    return gitOrThrow(repoDir, ['show', `origin/${rama}:${archivo}`]);
   } catch (_) { /* sin remoto, sin ref, o sin el archivo en main */ }
   try {
     const t = fs.readFileSync(path.join(repoDir, archivo), 'utf8');
@@ -483,7 +481,7 @@ function main(argv0) {
   const malos = medidos.filter((r) => r.veredicto !== 'ok');
 
   if (o.json) {
-    console.log(JSON.stringify({ medidos: medidos.length, no_aplican: noAplican, ausentes, rama_fuera_de_forma: ramasMalas, resultados }, null, 2));
+    console.log(JSON.stringify({ medidos: medidos.length, no_aplican: noAplican, ausentes, rama_fuera_de_forma: ramasMalas, avisos, resultados }, null, 2));
   } else {
     for (const l of lineas) console.log(l);
     if (avisos.length) {

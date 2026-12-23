@@ -30,8 +30,8 @@ mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 
 montar() {   # repo de juguete con dos bloques commiteados: a (80 bytes, techo 220) y b (50, default 200)
   local T="$1"
-  mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci"
-  cp "$G" "$T/repo/scripts/ci/"
+  mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci" "$T/repo/scripts/lib"
+  cp "$G" "$T/repo/scripts/ci/"; cp "$RAIZ/scripts/lib/clean-git-env.js" "$T/repo/scripts/lib/"
   cat > "$T/repo/claude-md-blocks/budget.json" <<'JSON'
 { "default": 200, "total": 1000, "blocks": { "a": 220 } }
 JSON
@@ -99,7 +99,7 @@ head -c 300 /dev/zero | tr '\0' 'y' > "$T/repo/claude-md-blocks/b.md"           
 RC=$(correr "$T"); [ "$RC" = 0 ] && ok "C-11 lo que creció en el disco después del add no frena (mide el índice)" || { mal "C-11 exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
 
 # C-12 · sin repo git, --staged → 2 (no medido no es verde)
-T=$(mktemp -d); mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci"; cp "$G" "$T/repo/scripts/ci/"
+T=$(mktemp -d); mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci" "$T/repo/scripts/lib"; cp "$G" "$T/repo/scripts/ci/"; cp "$RAIZ/scripts/lib/clean-git-env.js" "$T/repo/scripts/lib/"
 printf '{ "default": 200 }\n' > "$T/repo/claude-md-blocks/budget.json"; head -c 300 /dev/zero | tr '\0' 'x' > "$T/repo/claude-md-blocks/a.md"
 RC=$(correr "$T"); [ "$RC" = 2 ] && grep -q "no medido no es verde" "$T/out.txt" && ok "C-12 sin git, --staged sale 2 (no 0 con «todo borrado»)" || { mal "C-12 exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
 
@@ -193,8 +193,8 @@ RC=$(correr "$T"); [ "$RC" = 0 ] && ok "C-28c un .md anidado de 2 MB no frena" |
 
 montar_imp() {   # repo con README (índice) + guides/p.md (detalle) + presupuesto con `imported`
   local T="$1" techo="${2:-300}" emax="${3:-200}"
-  mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci" "$T/repo/guides"
-  cp "$G" "$T/repo/scripts/ci/"
+  mkdir -p "$T/repo/claude-md-blocks" "$T/repo/scripts/ci" "$T/repo/scripts/lib" "$T/repo/guides"
+  cp "$G" "$T/repo/scripts/ci/"; cp "$RAIZ/scripts/lib/clean-git-env.js" "$T/repo/scripts/lib/"
   cat > "$T/repo/claude-md-blocks/budget.json" <<JSON
 { "default": 200, "total": 1000, "blocks": { "a": 220 },
   "imported": { "README.md": { "ceiling": $techo, "max_input": $emax, "detail": "guides/p.md" } } }
