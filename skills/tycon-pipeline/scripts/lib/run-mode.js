@@ -60,6 +60,10 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 function appendLine(file, obj) {
   try {
     const dir = require('./state-dir.js').stateDir();
+    if (file === 'bypass.log') {
+      require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).appendEscape(dir, { ts: new Date().toISOString(), ...obj }, { aviso: 'run-mode' });
+      return;
+    }
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, file), `${JSON.stringify({ ts: new Date().toISOString(), ...obj })}\n`);
   } catch (_) { /* un registro que no se escribe no frena la corrida */ }

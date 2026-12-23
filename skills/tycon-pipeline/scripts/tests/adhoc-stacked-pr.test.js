@@ -9,7 +9,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const procesos = require('child_process');
+const { spawnSync } = procesos;
+
+// cuenta los procesos de git que lanza la medida. Va antes de cargar adhoc-base.js, que se guarda `execFileSync` al cargarse
+let lanzados = 0;
+for (const k of ['execFileSync', 'spawnSync']) {
+  const deVerdad = procesos[k];
+  procesos[k] = (programa, ...resto) => { if (programa === 'git') lanzados += 1; return deVerdad(programa, ...resto); };
+}
 
 const SCRIPTS = path.join(__dirname, '..');
 const base = () => require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
@@ -261,4 +269,45 @@ test('@ficha-T-1357 Guardado_AnotaSiTeniaRevisoresYPase', (t) => {
   assert.equal(leer().revisado, true, 'con revisores y pase vigentes');
   base().anotarGuardadoDelCarril({ adhoc: { ...conLasDos, pase: { huella, salteado: true } }, medida, repo: d, dir: estado });
   assert.equal(leer().revisado, false, 'un pase salteado no cuenta');
+});
+
+// ── T-2177: los procesos de git de la medida no dependen de cuántas ramas guarda el repo ─────────────────────────────
+
+/** 200 ramas de `origin` en `sha`, de una sola vez: un proceso por rama haría lenta la prueba. */
+function conMuchasRamas(d, sha) {
+  const input = Array.from({ length: 200 }, (_, i) => `create refs/remotes/origin/vieja-${i} ${sha}\n`).join('');
+  const r = spawnSync('git', ['-C', d, 'update-ref', '--stdin'], { input, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+}
+/** La medida y los procesos de git que lanzó. La primera pregunta de cada carpeta queda recordada: se mide una vez antes. */
+function medidaContada(medir) {
+  medir();
+  lanzados = 0;
+  const medida = medir();
+  assert.ok(lanzados > 0, 'el contador ve los git de la medida');
+  return { medida, procesosDeGit: lanzados };
+}
+
+test('@ficha-T-2177 Apilada_ConMuchasRamasEnElRemoto_LosMismosProcesosDeGit', (t) => {
+  const { d, baseSha, punta, estado } = apilado(t);
+  const medir = () => base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  const pocas = medidaContada(medir);
+  conMuchasRamas(d, baseSha);
+  const muchas = medidaContada(medir);
+  assert.equal(muchas.medida.porRepo[d].base.de, 'apilada', 'la medida pasó por la punta apilada');
+  assert.deepStrictEqual(muchas.medida, pocas.medida);
+  assert.equal(muchas.procesosDeGit, pocas.procesosDeGit, 'la rama principal se lee una vez, no una por rama');
+});
+
+test('@ficha-T-2177 Apilado_ConMuchasRamasEnLaPuntaTraida_LosMismosProcesosDeGit', (t) => {
+  const { d, baseSha, punta } = escenario(t);
+  sh(d, 'merge', '-q', '--no-ff', '-m', 'traigo el otro arreglo', 'origin/otro');
+  const estado = tmp(t, 'estado-');
+  const medir = () => base().medirLoPropio(adhocDe(d, baseSha), { pedidoAbierto: conPedido(punta), estado });
+  const pocas = medidaContada(medir);
+  conMuchasRamas(d, punta);
+  const muchas = medidaContada(medir);
+  assert.deepStrictEqual(muchas.medida.porRepo[d].integradas, [{ sha: punta, pedido: 4242, rama: 'otro' }], 'la medida pasó por la rama traída');
+  assert.deepStrictEqual(muchas.medida, pocas.medida);
+  assert.equal(muchas.procesosDeGit, pocas.procesosDeGit, 'la rama principal se lee una vez, no una por rama');
 });
