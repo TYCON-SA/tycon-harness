@@ -201,7 +201,7 @@ test('T9 Aplicador_NacePrendidoPrimeroEntreLosDelArnesYApagarVuelveIgual', () =>
   const list = JSON.parse(fs.readFileSync(listFile, 'utf8'));
   assert.ok(list.notices.some((n) => n.name === 'branch-guard-notice.js'));
   assert.ok(!list.notices.some((n) => n.name === 'session-state.js'));
-  assert.strictEqual(apply(home, settings, '1'), on, 'prender dos veces deja lo mismo');
+  assert.strictEqual(apply(home, settings, ''), on, 'sin la variable nace prendido, y aplicar dos veces deja lo mismo');
   assert.strictEqual(apply(home, settings, '0'), off1, 'apagar vuelve exactamente a como estaba');
   assert.ok(!fs.existsSync(listFile), 'apagada, la lista se borra');
   // con un gancho de otra herramienta adelante (el de CodeGraph), el único va primero entre los del arnés y no lo mueve
@@ -404,7 +404,7 @@ test('T20 CorredorVivoConLatido_NoSeDaPorCortadoPorLaHora_YLaClaveDelAplicadorSi
   const R = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
   const key = (v) => R.applierKey({ home: b.home, env: { TYCON_STARTUP_DISPATCH: v } }, {}, ROOT, null);
   assert.notStrictEqual(key('1'), key('0'), 'prender o apagar la llave vuelve a correr el aplicador en Windows');
-  assert.strictEqual(key('0'), key(undefined), 'apagada, la clave de hoy no se mueve');
+  assert.strictEqual(key('1'), key(undefined), 'sin la variable, la clave es la de prendida: una máquina que se actualiza vuelve a aplicar');
 });
 
 test('T21 SinCorredorDeFondo_UnAvisoLentoNoSeLlevaLaSalida_YElHijoTrabadoMuere', () => {

@@ -141,6 +141,15 @@ for ev, groups in (s.get("hooks") or {}).items():
                 # la entrada única de los frenos de consola (historia 10.27) no es un hook más: sus frenos van como
                 # argumentos y cuentan cada uno
                 if r == tcg + "pre-bash.js": continue
+                # el arranque único tampoco: cuentan los avisos de su lista, en la carpeta del estado; sin la lista, él
+                if r == tcg + "startup-notices.js":
+                    home = os.path.dirname(os.path.dirname(sys.argv[1]))
+                    lists = [os.path.join(home, d, "startup-notices.claude.json") for d in (".tycon/state", ".claude/.tycon-pipeline")]
+                    found = [f for f in lists if os.path.exists(f)]
+                    if found:
+                        if ev == "SessionStart":
+                            for n in json.load(open(found[0], encoding="utf-8"))["notices"]: print("%s:@tcg:%s" % (ev, n["name"]))
+                        continue
                 if r.startswith(tcg): print("%s:@tcg:%s" % (ev, r[len(tcg):]))
                 elif r.startswith(sk): print("%s:%s" % (ev, r[len(sk):]))
 PY

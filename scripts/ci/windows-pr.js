@@ -81,7 +81,7 @@ const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i)
 // los 900 s de fábrica del corredor, y la parte entera no terminó en su tope (T-1108). Con 600 s una colgada se corta
 // antes y deja lugar a las demás.
 const BRAKE_SUITE_CAP_S = 600;
-const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
+const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage|startup-notices)/;
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const BRAKE_PARTS = 4;
 const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i) => `brake-suites-${i + 1}-of-${BRAKE_PARTS}`));

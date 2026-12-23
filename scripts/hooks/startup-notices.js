@@ -33,11 +33,11 @@
 // siempre: perfil, integraciones, plataforma) y build/deploy-codex-hooks.js (Codex), en `startup-notices.<tool>.json` de
 // la carpeta del estado. Sin esa lista, corre los avisos que van siempre y nombra los que no pudo decidir.
 //
-// Cómo se prende: TYCON_STARTUP_DISPATCH=1 en el entorno de la MÁQUINA, donde la ven todas las sesiones (en Windows, una
-// variable de usuario; en Mac, un agente de inicio en ~/Library/LaunchAgents que corra `launchctl setenv` al entrar,
+// Nace prendido. Para registrar los avisos de a uno, como antes: TYCON_STARTUP_DISPATCH=0 en el entorno de la MÁQUINA,
+// donde la ven todas las sesiones (en Windows, una variable de usuario; en Mac, un agente de inicio en ~/Library/LaunchAgents que corra `launchctl setenv` al entrar,
 // además del perfil del shell (`launchctl setenv` solo se pierde al reiniciar); en Linux, el entorno de la sesión gráfica),
 // y `node harness.js startup --force` para aplicar en el momento. El aplicador corre con el entorno de cada sesión: con la
-// variable puesta sólo en el shell, una sesión abierta desde el editor la ve apagada y da vuelta el registro.
+// variable puesta sólo en el shell, una sesión abierta desde el editor no la ve y da vuelta el registro.
 //
 // Lo que entrega va en un solo texto por momento, y la herramienta corta cada texto de un gancho en 10.000 caracteres:
 // lo juntado no pasa de TEXT_MAX, y un aviso que no entra sale entero con el próximo mensaje (el renglón lo dice).
