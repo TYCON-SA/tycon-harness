@@ -25,8 +25,8 @@
 // Cuándo NO difiere y el aviso corre como siempre, en línea:
 //   · fuera de un gancho de Claude Code (sin CLAUDE_PROJECT_DIR, que la herramienta sólo pone a sus ganchos): las
 //     pruebas, Codex, una corrida a mano;
-//   · con un modo pedido (cualquier argumento), adentro de la vuelta de fondo (TYCON_DEFERRED_RUN=1), en un hilo del
-//     gancho único de arranque (que ya entrega tarde lo que tarda) o en el banco (TYCON_EVAL_SANDBOX=1);
+//   · con un modo pedido (cualquier argumento), adentro de la vuelta de fondo (TYCON_DEFERRED_RUN=1) o en el banco
+//     (TYCON_EVAL_SANDBOX=1);
 //   · con TYCON_DEFERRED_NOTICES=0;
 //   · en la revisión de salud del arnés o con un evento que no es de arranque: ahí corre en línea, en un proceso hijo
 //     con el mismo evento, y sale con su código.
@@ -75,7 +75,6 @@ function shouldDefer({ env = process.env, argv = process.argv } = {}) {
   if (argv.length > 2) return false;
   if (env.TYCON_DEFERRED_RUN === '1' || env.TYCON_DEFERRED_NOTICES === '0' || env.TYCON_EVAL_SANDBOX === '1') return false;
   if (!String(env.CLAUDE_PROJECT_DIR || '').trim()) return false;
-  try { if (!require('worker_threads').isMainThread) return false; } catch (_) { /* sin hilos: proceso propio */ }
   return true;
 }
 

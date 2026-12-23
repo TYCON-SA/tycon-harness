@@ -20,7 +20,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit, idiomaFijo } = require('../lib/clean-git-env.js');
 
 const ARCHIVOS = ['tasks/todo.md', 'guides/guide-update-proposals.md'];
 
@@ -36,18 +36,18 @@ function args(argv) {
 /** `git show <rev>:<archivo>`: el texto, '' si no existe ahí, o null si git falló por otra cosa. */
 function mostrar(repo, rev, f) {
   // el error se lee por su texto: git en inglés, en cualquier máquina
-  const r = spawnSync('git', ['-C', repo, 'show', `${rev}:${f}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024, env: require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).idiomaFijo() });
+  const r = runGit(repo, ['show', `${rev}:${f}`], { env: idiomaFijo() });
+  if (r.ok) return r.raw;
   if (r.error) return null;
-  if (r.status === 0) return r.stdout;
-  return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.stderr || '') ? '' : null;
+  return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.err) ? '' : null;
 }
 
-/** Los otros padres de un merge en curso (`MERGE_HEAD`, uno por renglón); fuera de un merge, o sin poder leerlo, ninguno. */
+/** Los otros padres de un merge en curso (`MERGE_HEAD`, uno por renglón); fuera de un merge, ninguno. Si no se pudo mirar, tira. */
 function mergeParents(repo) {
-  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8', windowsHide: true, env: require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).idiomaFijo() });
-  if (r.error || r.status !== 0) return [];
+  const r = runGit(repo, ['rev-parse', '--absolute-git-dir'], { env: idiomaFijo() });
+  if (!r.ok) throw new Error(r.err.split('\n')[0] || `git salió ${r.status}`);
   let text;
-  try { text = fs.readFileSync(path.join(r.stdout.trim(), 'MERGE_HEAD'), 'utf8'); } catch (_) { return []; }
+  try { text = fs.readFileSync(path.join(r.out, 'MERGE_HEAD'), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   return text.split('\n').map((l) => l.trim()).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
 }
 
@@ -57,7 +57,8 @@ function main(argv = process.argv.slice(2)) {
   const OD = require(path.join(__dirname, '..', 'lib', 'pending', 'outside-door.js'));
   const abiertos = [];
   const sinMarca = [];
-  const parents = mergeParents(a.repo);
+  let parents;
+  try { parents = mergeParents(a.repo); } catch (e) { console.error(`⛔ no pude mirar si hay un merge en curso (${e.message}): no medido.`); return 3; }
   for (const f of ARCHIVOS) {
     const antes = mostrar(a.repo, 'HEAD', f);
     const despues = mostrar(a.repo, '', f);

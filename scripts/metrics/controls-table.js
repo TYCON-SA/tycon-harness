@@ -313,6 +313,9 @@ function tabla({ home = os.homedir(), desde = null, hasta = null, ahora = new Da
   const dir = stateDirOf(home);
   const frenos = leerRegistro(path.join(dir, 'frenos.jsonl'), desde, hasta);
   const firmas = leerRegistro(path.join(dir, 'signatures.jsonl'), desde, hasta);
+  // un renglón con `event` es un suceso del común (un escape), no una firma; un común con sólo escapes es uno que no está
+  firmas.filas = firmas.filas.filter((r) => r.event == null);
+  if (firmas.estado === 'ok' && require('../lib/signature-log.js').soloSucesosEn(path.join(dir, 'signatures.jsonl'))) Object.assign(firmas, { estado: 'ausente', malas: 0, sinFecha: 0 });
   const gates = leerRegistro(path.join(dir, 'gates.log'), desde, hasta);
   const fallas = contarFallas(path.join(dir, 'hook-errors.log'), desde, ahora, hasta);
   const clasif = leerClasificacion(clasificacion);

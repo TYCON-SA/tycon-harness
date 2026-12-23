@@ -192,7 +192,7 @@ compara el perfil con el catálogo de la misma versión, y lo que decide es el f
 de una constancia (`control-change-prints.js`) y lo que decide si hay una terminal de verdad (`runtime-waiver.js`,
 `home-command.js`), y los frenos: todo gancho que `scripts/setup/hooks-list.json` marca como freno (`"effect":
 "blocks"`), como el de producción (`prod-access-guard.js`), el de mano (`safety-guard-pre.sh`), el de las escrituras
-por consola (`on-bash-write-gate.js` y su segunda mirada, `on-bash-write-after.js`), el del commit (`on-pre-commit.js`)
+por consola (`on-bash-write-gate.js`), el del commit (`on-pre-commit.js`)
 o el de las pruebas sin acotar; el despachador de las ediciones (`dispatch.js`) con cada control suyo que frena; el
 reloj que comparten (`gate-clock.js`) y las bibliotecas con que leen el comando. No el código de apoyo que cargan: el
 del commit carga unos 150 archivos. Un cambio a un freno pasa por el dueño. Por qué: un pedido que dejaba de pedir una firma (la variable del pase adversarial)
@@ -598,7 +598,7 @@ Al abrir la sesión, le dice al modelo qué código del repo está deprecado, co
 
 ## skills/tycon-pipeline/scripts/lib/deprecated.js
 
-Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo. Una sola respuesta para todos los que la necesitan: el arranque, el aviso al leer, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
+Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo. Una sola respuesta para todos los que la necesitan: el arranque, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
 
 ## skills/tycon-pipeline/scripts/on-deprecated-edit.js
 

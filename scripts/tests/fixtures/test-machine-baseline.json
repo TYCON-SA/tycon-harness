@@ -525,7 +525,6 @@
     "skills/tycon-pipeline/scripts/tests/advisor-ledger-cli.test.js",
     "skills/tycon-pipeline/scripts/tests/autonomy-resume.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
-    "skills/tycon-pipeline/scripts/tests/bash-write-after.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-long-blanks.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-nested.test.js",

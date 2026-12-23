@@ -12,8 +12,7 @@
 //   · sin la lista de la máquina, corre los que van siempre y lo dice;
 //   · la comprobación de la salud no corre ningún aviso y sale 2 con uno roto;
 //   · el aplicador, con la llave apagada, deja el registro como hoy; prendida, pone el gancho primero, saca los avisos
-//     sueltos y escribe la lista; apagada otra vez, vuelve exactamente a como estaba. Igual el despliegue de Codex;
-//   · lo que una sesión de un solo mensaje no llegó a decir lo dice la siguiente de la misma carpeta, una vez, con su hora.
+//     sueltos y escribe la lista; apagada otra vez, vuelve exactamente a como estaba. Igual el despliegue de Codex.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -488,214 +487,21 @@ test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.p
   assert.strictEqual((log.match(/handler "cae" FAILED OPEN/g) || []).length, 1, 'cada falla anotada una vez');
 });
 
-// ── Lo que una sesión de un solo mensaje no llegó a decir ──────────────────────────────────────────────────────────
-// `quien-escucha` dice qué sesiones reciben lo de la máquina, como startup-audience.js con la coordinadora viva.
-const goneProcess = 2147483646;   // un proceso que no está: el número de uno que ya terminó lo puede tomar otro
-/** El registro de sesiones de Claude Code de la casa: las de `open` están abiertas. En Windows dice quién sigue viva. */
-function registry(b, open = []) {
-  const lib = path.join(b.dir, 'tree', 'scripts', 'lib');
-  fs.mkdirSync(lib, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'live-sessions.js'), path.join(lib, 'live-sessions.js'));
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'place.js'), path.join(b.dir, 'tree', 'scripts', 'setup', 'harness', 'place.js'));
-  const dir = path.join(b.home, '.claude', 'sessions');
-  fs.mkdirSync(dir, { recursive: true });
-  for (const sid of open) fs.writeFileSync(path.join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, cwd: b.dir }));
-}
-/** Una casa con una corrida terminada y sin decir, de la sesión `vieja`. `run` y `files` cambian lo que dejó. */
-function leftover({ notices = { 'aviso.js': '' }, says = { 'aviso.js': 'lo que no llegó' }, run: over = {}, files = {} } = {}) {
-  const b = box(notices);
-  registry(b);
-  const lib = path.join(b.dir, 'tree', 'scripts', 'lib');
-  fs.writeFileSync(path.join(lib, 'startup-audience.js'), `module.exports = { machineAudience: ({ sessionId }) => ({ machine: sessionId !== 'comun' }) };`);
-  const dir = path.join(b.state, 'startup-notices', 'vieja-1-1');
-  fs.mkdirSync(path.join(dir, 'done'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'out'));
-  for (const [n, t] of Object.entries(says)) {
-    fs.writeFileSync(path.join(dir, 'done', `${n}.json`), JSON.stringify({ code: 0, ms: 1 }));
-    fs.writeFileSync(path.join(dir, 'out', `${n}.out`), `${t}\n`);
-  }
-  const body = { notices: Object.keys(says), payload: JSON.stringify({ session_id: 'vieja', cwd: b.dir }), tool: 'claude', started_at: new Date(Date.now() - 3600000).toISOString(), owner: goneProcess, machine: true, ...over };
-  for (const [f, t] of Object.entries({ 'run.json': JSON.stringify(body), 'delivered.json': '[]', 'runner.done': 'x', ...files })) fs.writeFileSync(path.join(dir, f), t);
-  return b;
-}
-const open = (b, sid, extra = {}) => run(b, { session_id: sid, hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir, ...extra });
-
-test('T30 SesionDeUnSoloMensaje_LaSiguienteDiceLoQueNoLlego_UnaVezYConSuHora', async () => {
-  // el aviso se dice una vez por día y lo anota al escribir: la segunda sesión, sola, ya no lo diría
-  const b = box({ 'una-vez.js': `const f = require('path').join(process.env.HOME, 'dicho'); setTimeout(() => { if (!require('fs').existsSync(f)) { require('fs').writeFileSync(f, 'x'); console.log('UNA VEZ POR DÍA'); } }, 800);` });
-  registry(b);
-  fs.writeFileSync(path.join(b.dir, 'tree', 'scripts', 'lib', 'startup-audience.js'), 'module.exports = { machineAudience: () => ({ machine: true }) };');
-  const uno = start(b, { env: { TYCON_NOTICES_WAIT_MS: '50' } });
-  assert.ok(!uno.all.includes('UNA VEZ'), 'la primera no llegó a decirlo');
-  const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(dir, 'runner.done')); i++) await sleep(100);
-  const dos = open(b, 's2');
-  assert.match(dos.all, /De una sesión anterior que no llegó a decirlo \(medido el \d+\/\d+\/\d+, \d\d:\d\d\):\nUNA VEZ POR DÍA/);
-  assert.deepStrictEqual(runsLeft(b), []);
-  assert.ok(!open(b, 's3').all.includes('UNA VEZ'), 'una sola vez');
-  assert.strictEqual(prompt(b).stdout, '', 'la primera, si vuelve, no lo repite');
-});
-
-test('T31 Rescate_SoloLaMismaCarpetaHerramientaYDestinatario', () => {
-  const says = (b, sid, extra) => open(b, sid, extra).all.includes('lo que no llegó');
-  const otra = leftover();
-  assert.ok(!says(otra, 's2', { cwd: tmp('startup-notices-otra-') }), 'otra carpeta no lo recibe');
-  assert.ok(says(otra, 's2'), 'la misma, sí');
-  assert.ok(!says(leftover({ run: { tool: 'codex' } }), 's2'), 'lo de Codex no va a Claude');
-  const deLaCoordinadora = leftover();
-  assert.ok(!says(deLaCoordinadora, 'comun'), 'lo de la coordinadora no va a una sesión común');
-  assert.ok(says(deLaCoordinadora, 's2'));
-  assert.ok(!says(leftover({ run: { machine: null } }), 'comun'), 'sin saber para quién era, tampoco');
-  assert.ok(says(leftover({ run: { machine: false } }), 'comun'), 'lo que era para todos, sí');
-  // la sesión que lo juntó sigue abierta (el padre de esta prueba): lo dice ella con su próximo mensaje
-  const abierta = leftover({ run: { owner: process.ppid } });
-  registry(abierta, ['vieja']);
-  assert.ok(!says(abierta, 's2'), 'su sesión sigue abierta');
-});
-
-test('T31b SesionAbierta_EnWindowsLoDiceElRegistroYSinSaberloNoSeToca', () => {
-  // en Windows el gancho corre detrás de una consola que termina con él: el proceso que lo lanzó no dice nada
-  const { stillOpen } = require(HOOK);
-  const win = (tool, live) => stillOpen({ tool, owner: goneProcess }, 'vieja', { platform: 'win32', live: () => live });
-  assert.strictEqual(win('claude', new Set(['vieja'])), true, 'está en el registro');
-  assert.strictEqual(win('claude', new Set(['otra'])), false, 'ya no está');
-  assert.strictEqual(win('claude', null), true, 'sin registro no se sabe');
-  assert.strictEqual(win('codex', new Set()), true, 'Codex no se anota ahí');
-  const mac = (owner, parent) => stillOpen({ tool: 'claude', owner }, 'vieja', { platform: 'darwin', parent });
-  assert.strictEqual(mac(process.pid, 1), true);
-  assert.strictEqual(mac(process.pid, process.pid), false, 'tras un /clear la sesión es otra en el mismo proceso');
-  assert.strictEqual(mac(goneProcess, 1), false);
-});
-
-test('T32 Rescate_DosSesionesQueAbrenJuntas_LoDiceUnaSola', async () => {
-  const b = leftover();
-  const { spawn } = require('child_process');
-  const one = (sid) => new Promise((resolve) => {
-    const c = spawn(process.execPath, [b.hook], { windowsHide: true, env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }) });
-    let o = '';
-    c.stdout.on('data', (d) => { o += d; });
-    c.on('close', () => resolve(o));
-    c.stdin.end(JSON.stringify({ session_id: sid, hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }));
-  });
-  const all = await Promise.all(['a', 'b', 'c', 'd'].map(one));
-  assert.strictEqual(all.filter((o) => o.includes('lo que no llegó')).length, 1, all.join('|'));
-});
-
-// 🔴 Falla con: la carpeta tomada seguía diciendo que su dueño cerró, y otra sesión se la sacaba a la que la estaba leyendo
-test('T32b Rescate_LoQueTomoUnaSesionAbierta_NoSeLoSacaOtra', () => {
-  const taken = (pid, at = 1, live = []) => {
-    const b = leftover();
-    registry(b, live);
-    const root = path.join(b.state, 'startup-notices');
-    fs.renameSync(path.join(root, 'vieja-1-1'), path.join(root, `s1-${pid}-${at}-0-rescued`));
-    return b;
-  };
-  const b = taken(process.ppid, 1, ['s1']);   // un proceso vivo que no es el que lanza el gancho; en Windows, el registro
-  assert.ok(!open(b, 's2').all.includes('lo que no llegó'), 'la dice la que la tomó');
-  assert.deepStrictEqual(runsLeft(b), [`s1-${process.ppid}-1-0-rescued`]);
-  assert.match(open(taken(goneProcess), 's2').all, /lo que no llegó/, 'la que la tomó cerró sin decirla');
-  assert.ok(!open(taken(process.pid, Date.now()), 's2').all.includes('lo que no llegó'), 'recién tomada, aunque sea del mismo proceso');
-});
-
-test('T33 Rescate_VenceALas24Horas_YLoQueYaDijoEstaSesionNoSeRepite', () => {
-  const hace = (h) => ({ started_at: new Date(Date.now() - h * 3600000).toISOString() });
-  assert.ok(open(leftover({ run: hace(23) }), 's2').all.includes('lo que no llegó'));
-  assert.ok(!open(leftover({ run: hace(25) }), 's2').all.includes('lo que no llegó'), 'de hace más de un día no se dice');
-  const b = leftover({ notices: { 'aviso.js': `console.log('igual');` }, says: { 'aviso.js': 'igual\nsólo de antes' } });
-  const r = open(b, 's2').all;
-  assert.strictEqual(r.match(/igual/g).length, 1, r);
-  assert.match(r, /medido el .*\nsólo de antes/);
-});
-
-test('T34 Rescate_ArchivoRoto_LoDiceEnUnRenglonYElArranqueSigue', () => {
-  for (const files of [{ 'run.json': '{"notices": ["av' }, { 'delivered.json': '["a' }, { 'run.json': 'null' }]) {
-    const b = leftover({ notices: { 'sano.js': `console.log('SANO');` }, files });
-    const r = open(b, 's2');
-    assert.strictEqual(r.status, 0);
-    assert.ok(r.all.includes('SANO'), r.stdout);
-    assert.strictEqual((r.all.match(/avisos de arranque que no se leen \(archivo roto\)/g) || []).length, 1, r.stdout);
-    assert.deepStrictEqual(runsLeft(b), [], 'se dice una vez');
-  }
-  // una sesión que no dice en qué carpeta abrió no da por rota (ni borra) la corrida sana de otra
-  const c = leftover({ notices: { 'sano.js': `console.log('SANO');` } });
-  assert.ok(!open(c, 's2', { cwd: undefined }).all.includes('archivo roto'));
-  assert.match(open(c, 's3').all, /lo que no llegó/);
-  // ni al revés: la corrida que no dice su carpeta queda como está
-  const d = leftover({ run: { payload: JSON.stringify({ session_id: 'vieja' }) } });
-  assert.ok(!open(d, 's2').all.includes('archivo roto'));
-  assert.ok(runsLeft(d).includes('vieja-1-1'), 'no se borra');
-  // con su sesión abierta no se toca ni la que tiene un archivo roto
-  const e = leftover({ run: { owner: process.ppid }, files: { 'delivered.json': '["a' } });
-  registry(e, ['vieja']);
-  assert.ok(!open(e, 's2').all.includes('archivo roto'));
-  assert.ok(runsLeft(e).includes('vieja-1-1'), 'es de una sesión abierta');
-});
-
-test('T34b EntradaConMarcaDeOrdenDeBytes_SeGuardaLimpia', () => {
-  const b = box({ 'aviso.js': `setTimeout(() => console.log('TARDE'), 1500);` });
-  spawnSync(process.execPath, [b.hook], {
-    input: `\uFEFF${JSON.stringify({ session_id: 's1', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir })}`, encoding: 'utf8', windowsHide: true, timeout: 30000,
-    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home'), TYCON_NOTICES_WAIT_MS: '50' }),
-  });
-  const saved = JSON.parse(fs.readFileSync(path.join(b.state, 'startup-notices', runsLeft(b)[0], 'run.json'), 'utf8'));
-  assert.strictEqual(JSON.parse(saved.payload).cwd, b.dir, 'lo guardado se vuelve a leer');
-});
-
-test('T34c Rescate_LoQueElCorredorNoTermino_SeNombraUnaVez', () => {
-  const b = leftover({ run: { notices: ['aviso.js', 'cortado.js'] } });
-  const r = open(b, 's2').all;
-  assert.match(r, /lo que no llegó/);
-  assert.match(r, /de una sesión anterior que no terminaron: cortado; no sé qué iban a decir/);
-  assert.deepStrictEqual(runsLeft(b), []);
-});
-
-test('T35 Rescate_LoQueNoEntra_SaleConElProximoMensajeYConSuHora', () => {
-  const b = leftover({ says: { 'uno.js': 'UNO' + 'x'.repeat(5000), 'dos.js': 'DOS' + 'x'.repeat(5000) }, run: { notices: ['uno.js', 'dos.js', 'cortado.js'] } });
-  const r = open(b, 's2');
-  const p = run(b, { session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'hola' });
-  for (const t of ['UNO', 'DOS']) assert.strictEqual([r, p].filter((o) => o.all.includes(t)).length, 1, `${t}, una vez`);
-  assert.strictEqual([r, p].filter((o) => o.all.includes('cortado')).length, 1, 'lo que no terminó se nombra una vez');
-  assert.match(r.all, /un aviso de arranque más sale con tu próximo mensaje/);
-  for (const o of [r, p]) assert.match(o.all, /medido el/);
-  assert.deepStrictEqual(runsLeft(b), []);
-});
-
-test('T36 ParteDeUnaLinea_SoloLasListasSeAcortan_LoRojoYLasInstruccionesSalenEnteras', () => {
-  const list = (head, tail = '') => `${head}\n${Array.from({ length: 30 }, (_, i) => `   renglón ${i} de la lista larga`).join('\n')}${tail}`;
-  const say = (text) => `if (require.main === module) console.log(${JSON.stringify(text)});`;
-  // la instrucción de verdad del aviso de código deprecado, con un repo que declara ocho rutas
-  const repo = tmp('startup-notices-deprecated-');
-  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
-  fs.mkdirSync(path.join(repo, '.tycon'));
-  fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'), `deprecated:\n  paths:\n${Array.from({ length: 8 }, (_, i) => `    - path: "src/viejo-${i}/**"\n      level: frozen\n      reason: "lo reemplaza el módulo nuevo número ${i}, que ya usan todas las pantallas"\n`).join('')}`);
-  spawnSync('git', ['-C', repo, 'add', '-A'], { windowsHide: true });
-  spawnSync('git', ['-C', repo, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'base'], { windowsHide: true });
-  const rule = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', 'deprecated-session-notice.js')], {
-    input: JSON.stringify({ session_id: 'x', cwd: repo }), encoding: 'utf8', windowsHide: true, cwd: repo, env: Object.assign({}, process.env, { HOME: tmp('startup-notices-home-'), CLAUDE_PROJECT_DIR: '' }) }).stdout.trim();
-  assert.ok(rule.length > 600 && /Regla: no lo tomes de ejemplo/.test(rule), `la instrucción real, larga: ${rule}`);
-  const notices = {
-    'worktree-sweep.js': say(`${list('⚠️ hay cosas para mirar:', '\n   el final de la lista')}\n✅ todo al día\n${list('🔴 roto:', '\n   el final rojo')}\n${list('⚠️ otra sesión:', '\n   Decile a la persona que hay otra sesión')}`),
-    'deprecated-session-notice.js': say(rule),
-    'nuevo.js': say(list('⚠️ un aviso que nadie declaró como lista:', '\n✅ su renglón verde\n   el final del nuevo')),
-    'filtra.js': `// usa startup-audience.js\n${say(list('⚠️ de la máquina:', '\n   el final de la máquina'))}`,
-  };
-  const withLib = () => { const b = box(notices); fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(b.dir, 'tree', 'scripts', 'lib'), { recursive: true }); return b; };
-  const b = withLib();
-  const r = start(b, { env: { CLAUDE_PROJECT_DIR: b.dir, TYCON_EVAL_SANDBOX: '' } }).all;
-  assert.match(r, /⚠️ hay cosas para mirar: renglón 0 de la lista larga \(y 30 renglón\(es\) más\) · entero en (.+)/);
-  assert.ok(!r.includes('el final de la lista'), r);
-  const file = /entero en (.+)/.exec(r)[1];
-  assert.ok(fs.readFileSync(file, 'utf8').includes('el final de la lista'), 'el archivo trae todo');
-  assert.ok(!r.includes('todo al día'), 'lo verde de una lista no se dice');
-  for (const t of ['el final rojo', 'Decile a la persona', 'el final de la máquina', rule, '✅ su renglón verde\n   el final del nuevo']) assert.ok(r.includes(t), `sale entero: ${t}\n${r}`);
-  // en Codex el aviso no se filtra solo: lo acorta el gancho único. Apagado, sale todo como antes
-  const c = withLib();
-  const codex = start(c, { env: { CLAUDE_PROJECT_DIR: '' } }).all;
-  assert.ok(!codex.includes('el final de la máquina'));
-  assert.ok(codex.includes(rule), 'la instrucción, entera también en Codex');
-  const off = withLib();
-  const whole = start(off, { env: { CLAUDE_PROJECT_DIR: '', TYCON_STARTUP_FILTER: '0' } }).all;
-  for (const t of ['el final de la lista', 'todo al día', 'el final de la máquina']) assert.ok(whole.includes(t), t);
+// 🔴 mutación: que deferred-notice.js no difiera en un hilo (el arranque espera la mirada, y el texto cambia)
+test('T30 AvisoQueSeMiraDeFondo_DiceLoMismoQueEnSuPropioProceso', async () => {
+  const lib = JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'deferred-notice.js'));
+  const b = box({ 'de-fondo.js': `if (require.main === module) try { if (require(${lib}).deferred({ name: 'de-fondo', script: __filename, repeat: true })) return; } catch { /* en línea */ }\nconsole.log('LO MEDIDO');` });
+  const env = { CLAUDE_PROJECT_DIR: b.dir, TYCON_EVAL_SANDBOX: '', TYCON_DEFERRED_RUN: '', TYCON_DEFERRED_NOTICES: '' };
+  assert.ok(!start(b, { env }).all.includes('LO MEDIDO'), 'el primer arranque no espera la mirada');
+  const saved = path.join(b.state, 'deferred-notices', 'de-fondo.json');
+  for (let i = 0; i < 200 && !fs.existsSync(saved); i++) await sleep(100);
+  const own = spawnSync(process.execPath, [path.join(path.dirname(b.hook), 'de-fondo.js')], {
+    input: JSON.stringify({ session_id: 's2', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }), encoding: 'utf8', windowsHide: true, timeout: 30000,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }, env),
+  }).stdout.trim();
+  const sinEdad = (t) => t.replace(/se miró hace [^;]+;/, 'se miró hace X;');
+  assert.match(own, /de-fondo: esto se miró hace .*\nLO MEDIDO$/);
+  assert.ok(sinEdad(start(b, { env }).all).includes(sinEdad(own)), 'junto con los demás, el mismo texto');
 });
 
 test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {

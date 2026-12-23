@@ -223,7 +223,7 @@ test('T59b Codex_OptInApagadoSoloConSuVariable @T-1323', () => {
   const siempre = new Set(list.hooks.filter((h) => h.when === 'always').map((h) => h.spec));
   const enFragmento = [...new Map(off.filter((h) => !siempre.has(h.spec)
     && rawCmds.some((c) => c.includes(`/scripts/hooks/${h.spec.replace(/^@tcg:/, '')}`))).map((h) => [h.spec, h])).values()];
-  assert.ok(enFragmento.length >= 5, `los avisos apagados que trae el fragmento: ${enFragmento.map((h) => h.spec).join(', ')}`);
+  assert.ok(enFragmento.length >= 4, `los avisos apagados que trae el fragmento: ${enFragmento.map((h) => h.spec).join(', ')}`);
   // la casa de prueba no hereda las variables de opt-in de quien corre la prueba
   const limpio = (extra = {}) => {
     const e = env(casa(), extra);

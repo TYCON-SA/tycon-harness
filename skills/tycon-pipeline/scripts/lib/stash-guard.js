@@ -170,8 +170,8 @@ function deLaEntrada(raiz, ref) {
 function constancia(stateDir, cmd) {
   process.stderr.write(`${TAG} TYCON_STASH_GUARD_OK=1: dejo pasar el stash con otra sesión viva. Lo decidió la persona; queda dicho.\n`);
   try {
-    fs.mkdirSync(stateDir, { recursive: true });
-    fs.appendFileSync(path.join(stateDir, 'bypass.log'), JSON.stringify({ ts: new Date().toISOString(), type: 'STASH_GUARD_OK', command: String(cmd).slice(0, 500) }) + '\n');
+    require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+      .appendEscape(stateDir, { ts: new Date().toISOString(), type: 'STASH_GUARD_OK', command: String(cmd).slice(0, 500) }, { aviso: 'stash-guard' });
   } catch { /* la constancia en stderr ya salió */ }
 }
 

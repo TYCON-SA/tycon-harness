@@ -75,7 +75,7 @@
  * (`paths.operations`), la de ese clon; si lo declara y no sirve o no la trae, o si la máquina mantiene el arnés
  * (`paths.maintained` o `paths.maintainers`) y no lo declara, NO se mide nada y se dice por qué (sale 2): la copia que
  * trae el arnés es la marca «sin productos», y caer en ella daría 0 sin haber comparado los productos de nadie. En
- * cualquier otro caso (la máquina de un dev, la CI, este archivo copiado solo en el artefacto arnes-ci), la de al lado.
+ * cualquier otro caso (la máquina de un dev, la CI, una copia sin esas bibliotecas), la de al lado.
  * `config-path` imprime la que se usaría, o el motivo por stderr y sale 2 (lo usan las pruebas).
  *
  * Uso:  node check-product-parity.js [--root <dir>] [--config <archivo>] [--out <archivo.json>] [--today <AAAA-MM-DD>]
@@ -90,9 +90,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const cp = require('child_process');
 const os = require('os');
-// El traductor de las opciones viejas vive al lado y viaja con este archivo en el artefacto arnes-ci.
+const { runGit, gitOrThrow } = require('../lib/clean-git-env.js');
+// El traductor de las opciones viejas vive al lado.
 const { aliasLegacyOptions, LegacyOptionsError } = (() => {
   try { return require('./legacy-options.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') process.stderr.write(`⚠️  legacy-options.js no cargó (${e && e.message}): los nombres viejos de este guion no se traducen\n`); return { aliasLegacyOptions: (argv) => argv, LegacyOptionsError: Error }; }
 })();
@@ -119,7 +119,7 @@ function args(argv) {
 function configPorDefecto() {
   const propia = path.join(__dirname, 'product-parity.json');
   const libs = [path.join(__dirname, '..', 'lib', 'night-data.js'), path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')];
-  if (!libs.every((l) => fs.existsSync(l))) return { ruta: propia, de: 'arnes', problema: null };   // viaja solo (arnes-ci)
+  if (!libs.every((l) => fs.existsSync(l))) return { ruta: propia, de: 'arnes', problema: null };   // una copia sin esas bibliotecas
   const sin = (por) => ({ ruta: null, de: 'operaciones', problema: `${por} — ahí vive la lista de productos de la organización` });
   try {
     const [ND, TH] = libs.map((l) => require(l));
@@ -287,7 +287,7 @@ function cloneList(o) {
       // lo clonó antes otro paso (la revisión de dependencias, con la rama de su lista): si no trae la rama de acá, se avisa,
       // porque la comparación va a leer el disco
       const quiere = e.rama || 'main';
-      const tiene = cp.spawnSync('git', ['-C', path.join(raiz, ruta), 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${quiere}`], { stdio: 'ignore' }).status === 0;
+      const tiene = runGit(path.join(raiz, ruta), ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${quiere}`]).ok;
       if (e.rama !== null && !tiene) process.stderr.write(`⚠️ ${ruta}: ya estaba clonado sin origin/${quiere}: la paridad va a leer el disco (¿la lista de dependencias declara otra rama?)\n`);
       continue;
     }
@@ -570,8 +570,7 @@ function main(argv0) {
         continue;
       }
       try {
-        leido = cp.execFileSync('git', ['-C', path.join(raiz, r.ruta), 'show', `origin/${rama}:${g.archivo}`],
-          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
+        leido = gitOrThrow(path.join(raiz, r.ruta), ['show', `origin/${rama}:${g.archivo}`], { maxBuffer: 32 * 1024 * 1024 });
       } catch (_) { leido = null; }
       if (leido === null) {
         avisos.push(`  ⚠️ ${nombre} (${grupo}): no pude leer ${g.archivo} de origin/${rama} — se compara el archivo del disco, que puede estar en otra rama`);

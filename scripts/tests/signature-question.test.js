@@ -97,8 +97,8 @@ test('SignatureQuestion_EveryFirma_VerbOnce_NoAprobas (T32)', (t) => {
 
 // 🔴 Falla con: la historia nombrada sólo por su número, o una línea de historia sin corrida.
 test('SignatureQuestion_StoryWithTitle_NamesTitle (T33)', (t) => {
-  const pendiente = conFirma('write-after-release');
-  const cmd = () => sh`node ${MARKER} release-write-after --for-session ses-a --reason probado`;
+  const pendiente = conFirma('lost-run');
+  const cmd = () => sh`node ${MARKER} clear-session ses-a --lost`;
   const con = corrida(t);
   assert.match(pendiente(con, cmd()).pregunta, new RegExp(`Historia 9\\.99, «${TITULO}», sesión ses-a\\.`));
   const sin = corrida(t, { titulo: null });

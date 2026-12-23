@@ -1116,7 +1116,7 @@ make_readable
 # registra nada, deja los hooks como estaban, sale 1 y nombra cada freno con su carácter (historia 10.25, criterio 21).
 # El espejo —un espacio en la carpeta, que sí se registra— es el caso de (o).
 DOLLAR_DIR="$T/lab\$usr"; mkdir -p "$DOLLAR_DIR"
-SKILL_GATES=(tycon-pipeline/scripts/hook-pre-edit.js tycon-pipeline/scripts/on-bash-write-after.js tycon-pipeline/scripts/on-advisor-cap.js)
+SKILL_GATES=(tycon-pipeline/scripts/hook-pre-edit.js tycon-pipeline/scripts/on-advisor-cap.js)
 CLONE_GATES=(background-question-guard.js agile-pass-turn.js)
 FOREIGN='{"Stop":[{"hooks":[{"type":"command","command":"echo lab-own-stop"}]}]}'
 seed_foreign() { mkdir -p "$1/.claude" && printf '{"hooks":%s}\n' "$FOREIGN" > "$1/.claude/settings.json"; }   # <home>: un settings.json con un hook ajeno y nada más
@@ -1350,8 +1350,8 @@ JS
 HW="$(new_home widen)"; SW="$HW/.claude/settings.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n0.out" 2>&1
 node "$T/widen.js" old "$SW" "$SW"; cp "$SW" "$T/n.old.json"
-# 14: los 9 frenos de la entrada única (historia 10.27), sueltos como antes, y 5 guiones sueltos de siempre
-if [ "$(node "$T/widen.js" state "$SW")" != "14 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «14 2/2»)"; fi
+# 13: los 8 frenos de la entrada única (historia 10.27), sueltos como antes, y 5 guiones sueltos de siempre
+if [ "$(node "$T/widen.js" state "$SW")" != "13 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «13 2/2»)"; fi
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SW" 1 "${SHELL_ROWS[@]}")"
 RB="$(hook_n "$SW" PostToolUse 'Bash|PowerShell' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse 'Edit|Write' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse '*' rebuild-before-verify.js)"
@@ -1361,8 +1361,8 @@ else no "(v) una settings.json de antes (rc $RC):${BAD:- —} · rebuild «${RB}
 N="$(grep -c 'matcher ampliado' "$T/n1.out")"
 NG="$(grep -- '- PreToolUse' "$T/n1.out" | grep -c 'lo corre la entrada única')"
 OLD_SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks)if(/safety-guard-pre\.sh"$/.test(h.command))console.log(h.command)' "$T/n.old.json")"
-if [ "$N" = 5 ] && [ "$NG" = 9 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (5) y cada freno que pasa a la entrada única (9), y el guion conserva su comando"
-else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 5) y $NG freno(s) que pasan a la entrada única (esperaba 9); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
+if [ "$N" = 5 ] && [ "$NG" = 8 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (5) y cada freno que pasa a la entrada única (8), y el guion conserva su comando"
+else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 5) y $NG freno(s) que pasan a la entrada única (esperaba 8); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
 cp "$SW" "$T/n.after.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$SW" "$T/n.after.json"; then ok "(v) una segunda ejecución deja settings.json byte a byte igual"

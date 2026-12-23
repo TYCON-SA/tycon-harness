@@ -32,9 +32,8 @@ const CAT = () => require('./signatures.js');
 
 // las que no salen como trámite cuando se piden para otra sesión: su constancia se escribiría a nombre de quien pide.
 // Cerrar en deuda, el rojo esperado y apagar el modo autónomo de OTRA sesión: el trámite no mira quién lo pide, y
-// cualquier sesión le apagaría el lazo a otra. Liberar a una sesión frenada (write-after-release): el trámite no mira lo
-// que escribió el comando que no se pudo mirar. Las pide la coordinadora por delegación, o las firma el dueño
-const SIN_TRAMITE_PARA_OTRA = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous', 'write-after-release']);
+// cualquier sesión le apagaría el lazo a otra. Las pide la coordinadora por delegación, o las firma el dueño
+const SIN_TRAMITE_PARA_OTRA = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous']);
 
 const QUIENES = Object.freeze(['dueno', 'coordinadora', 'tramite', 'nadie']);
 

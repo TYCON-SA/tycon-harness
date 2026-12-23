@@ -840,11 +840,13 @@ function puntaApilada(repo, M, { adhoc = null, dir = estadoDelArnes(), pedidoAbi
     const propias = new Set();
     try { propias.add(git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim()); } catch (_e) { /* HEAD suelto */ }
     try { propias.add(git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']).trim().replace(/^origin\//, '')); } catch (_e) { /* sin rama seguida */ }
-    // las ramas de `origin` leídas una vez, por el commit al que apuntan
+    // las ramas de `origin` leídas una vez, por el commit al que apuntan. La principal, antes del bucle: adentro, son dos
+    // procesos de git por rama, y un repo con 1.600 ramas no termina a tiempo
+    const principal = ramaPrincipal(repo).rama;
     const porCommit = new Map();
     for (const l of git(repo, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')) {
       const [sha, r] = l.trim().split(' ');
-      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || r === ramaPrincipal(repo).rama || propias.has(r)) continue;
+      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || r === principal || propias.has(r)) continue;
       if (!porCommit.has(sha)) porCommit.set(sha, []);
       porCommit.get(sha).push(r);
     }
@@ -925,8 +927,9 @@ function integracionesConPedido(repo, baseSha, { pedidoAbierto = consultarPedido
   const out = [];
   for (const sha of [...new Set(candidatos)].filter((x) => ES_SHA.test(x))) {
     if (enRamaDeIntegracion(repo, sha)) continue;
+    const principal = ramaPrincipal(repo).rama;
     const ramas = git(repo, ['for-each-ref', '--points-at', sha, '--format=%(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')
-      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && r !== ramaPrincipal(repo).rama && !propias.has(r));
+      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && r !== principal && !propias.has(r));
     if (!ramas.length) continue;
     const r = deLaDecision(null, `pedido\0${repo}\0${sha}`, () => pedidoAbierto({ sha, ramas, cwd: repo }));
     if (r && r.pedido) out.push({ sha, pedido: r.pedido, rama: r.rama });
