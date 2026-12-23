@@ -135,6 +135,7 @@
     "scripts/tests/suites.json",
     "scripts/tests/windows/known-gaps.json",
     "scripts/controls-bench/cases/way-forward-debt.json",
+    "skills/tycon-pipeline/scripts/lib/steps.json",
     "skills/tycon-pipeline/scripts/lib/test-deps.json",
     "version.json"
   ],
