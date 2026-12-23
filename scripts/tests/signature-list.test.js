@@ -1437,15 +1437,17 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   const pedir = ({ archivo, cwd = repo, destino = 'ses-a', quien = destino, extra = '' }) => {
     fs.rmSync(sl.archivo(toy.casa), { force: true });
     const comando = carril(archivo, extra);
-    sl.anotarFirma({ casa: toy.casa, firma: 'adhoc-lane', titulo: 'abrir el arreglo rápido', sesion: quien, destino, comando, palabras: palabras(comando), cwd, ahora: antes(5) });
-    return sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }), delegacion }));
+    const { id } = sl.anotarFirma({ casa: toy.casa, firma: 'adhoc-lane', titulo: 'abrir el arreglo rápido', sesion: quien, destino, comando, palabras: palabras(comando), cwd, ahora: antes(5) });
+    // en Windows no se delega ninguna, así que ahí `siguiente` no distingue el riesgo: se mide además con las reglas de Mac
+    const enMac = sl.viaQueAnda(filaDe(toy, id), { ...opts(toy), sesion: 'ses-coord', nombre: destino, delegacion, coord: 'ses-coord', plataforma: 'darwin' });
+    return { ...sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }), delegacion })), delegadaEnMac: !!(enMac && enMac.delegada) };
   };
-  const noDelegada = (r) => assert.notStrictEqual(r.delegada, true, JSON.stringify(r));
+  const noDelegada = (r) => { assert.notStrictEqual(r.delegada, true, JSON.stringify(r)); assert.strictEqual(r.delegadaEnMac, false, JSON.stringify(r)); };
   // una ruta de riesgo alto: el freno la niega por delegación, y owner-next no la da por delegada
   noDelegada(pedir({ archivo: 'src/auth/login.js' }));
   // sin riesgo alto, sigue delegada como antes (en Windows no se delega ninguna)
   const comun = pedir({ archivo: 'src/combo/clientes.js' });
-  assert.deepStrictEqual([comun.tipo, comun.delegada, comun.destino], [...POR_DELEGACION, 'ses-a'], JSON.stringify(comun));
+  assert.deepStrictEqual([comun.tipo, comun.delegada, comun.destino, comun.delegadaEnMac], [...POR_DELEGACION, 'ses-a', true], JSON.stringify(comun));
   // pedido desde una carpeta que no es la de la transcripción: el freno mide desde la transcripción, y owner-next también
   noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: otra }));
   // pedido por la coordinadora con --for-session, desde una carpeta que no es un repo: igual
@@ -1456,7 +1458,7 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' }));
   noDelegada(pedir({ archivo: 'src/combo/clientes.js', cwd: null, destino: 'ses-b', extra: ' --repo producto' }));
   const conRepo = pedir({ archivo: 'src/combo/clientes.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' });
-  assert.deepStrictEqual([conRepo.tipo, conRepo.delegada, conRepo.destino], [...POR_DELEGACION, 'ses-b'], JSON.stringify(conRepo));
+  assert.deepStrictEqual([conRepo.tipo, conRepo.delegada, conRepo.destino, conRepo.delegadaEnMac], [...POR_DELEGACION, 'ses-b', true], JSON.stringify(conRepo));
   // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
   // (más archivos que el cupo, motivo vago) también
   const DR = require('../lib/delegation-routing.js');
