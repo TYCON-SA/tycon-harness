@@ -376,7 +376,6 @@
 /scripts/nightly/weekly-review/weekly-review.js @TYCON-SA/harness-owners
 /scripts/production/** @TYCON-SA/harness-owners
 /scripts/production/guard-libs-check.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/guard-record.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/repos-root.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/tycon-config.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/sources.json @TYCON-SA/harness-owners

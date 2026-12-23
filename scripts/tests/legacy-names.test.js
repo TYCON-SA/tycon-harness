@@ -966,6 +966,36 @@ test('T24 Export_BrokenMapBlocksCopyNotTheBeforeSnapshot', () => {
 // corre. Que ninguna sea alcanzable desde lo que el freno usa lo mide T25b; sin esa prueba, esta lista sería un agujero.
 // `gitAt` es la medición de usos de los nombres viejos (pide clean-git-env.js, que /opt no tiene).
 const FUERA_DEL_FRENO = Object.freeze({ 'scripts/lib/legacy-names.js': ['gitAt'] });
+// Las cargas que una pieza hace dentro de un try con respaldo: en /opt el archivo no está, la carga falla y la pieza
+// sigue con su respaldo. Su `require` no cuenta para T25; que cada una siga dentro de su try, y que el catch no tire,
+// lo mide T25c. `./signatures.js` es el catálogo de firmas: sin él, guard-record.js anota el nombre del salteo sólo si
+// está en su lista fija, y el freno de producción no le pasa ninguno.
+const OPCIONALES_EN_OPT = Object.freeze({ 'scripts/lib/guard-record.js': ['./signatures.js'] });
+/**
+ * El try que encierra la posición `i` de un texto, por llaves: el `try {` más cercano cuyo bloque sigue abierto en `i`,
+ * cerrado por un `} catch`. Devuelve el cuerpo del catch, o null si `i` no está dentro de un try con catch. Por texto:
+ * una llave dentro de un string la confunde, y ante la duda da null (la prueba da rojo, no verde).
+ */
+function tryDe(text, i) {
+  for (let t = text.lastIndexOf('try {', i); t >= 0; t = text.lastIndexOf('try {', t - 1)) {
+    let depth = 0; let k = text.indexOf('{', t);
+    for (; k < i; k++) { if (text[k] === '{') depth++; else if (text[k] === '}') depth--; if (depth === 0) break; }
+    if (k < i) continue;   // ese try se cerró antes de la carga
+    if (/\bfunction\b|=>/.test(text.slice(t, i))) return null;   // una función en el medio: la carga corre fuera del try
+    for (; k < text.length && depth > 0; k++) { if (text[k] === '{') depth++; else if (text[k] === '}') depth--; }
+    const m = /^\s*catch\s*(\([^)]*\))?\s*\{/.exec(text.slice(k));
+    if (!m) return null;
+    const abre = k + m[0].length - 1; let d = 0; let j = abre;
+    for (; j < text.length; j++) { if (text[j] === '{') d++; else if (text[j] === '}') { d--; if (d === 0) break; } }
+    return { catchBody: text.slice(abre + 1, j) };
+  }
+  return null;
+}
+/** Los renglones de un archivo que cargan `req` con un require literal. */
+function cargasDe(text, req) {
+  const esc = req.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [...text.matchAll(new RegExp(`require\\(\\s*(['"])${esc}\\1\\s*\\)`, 'g'))].map((m) => m.index);
+}
 
 /** Las funciones de primer nivel de un archivo, con su texto sin comentarios de renglón (por texto: ante la duda, suma). */
 function funcionesDe(text) {
@@ -1008,7 +1038,7 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
   const r = /\nNOMBRE_VIEJO_CONSTANCIA=(\S+)/.exec(sh);
   if (r) {
     set.add(`scripts/${r[1]}`);
-    assert.match(sh, /\ninstalar scripts\/production\/guard-libs\/lib\/guard-record\.js\s+"\$DESTINO\/\$NOMBRE_VIEJO_CONSTANCIA"/, 'se instala la biblioteca con el nombre de antes');
+    assert.match(sh, /\ninstalar scripts\/lib\/guard-record\.js\s+"\$DESTINO\/\$NOMBRE_VIEJO_CONSTANCIA"/, 'se instala la biblioteca con el nombre de antes');
   }
   const missing = [];
   for (const rel of files) {
@@ -1016,7 +1046,8 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
     const text = sinLoDeFuera(rel, fs.readFileSync(abs, 'utf8'));
     if (!/\.js$/.test(rel) && !/^#!.*\bnode\b/.test(text)) continue;
     const reqs = [];
-    for (const r of text.matchAll(/require\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/g)) reqs.push(path.join(path.dirname(enOpt(rel)), r[2]));
+    const opcionales = OPCIONALES_EN_OPT[rel] || [];
+    for (const r of text.matchAll(/require\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/g)) if (!opcionales.includes(r[2])) reqs.push(path.join(path.dirname(enOpt(rel)), r[2]));
     for (const r of text.matchAll(/require\(\s*path\.join\(\s*__dirname\s*,([^)]*)\)\s*\)/g)) {
       const parts = [...r[1].matchAll(/(['"])([^'"]+)\1/g)].map((x) => x[2]);
       if (parts.length === r[1].split(',').filter((x) => x.trim()).length) reqs.push(path.join(path.dirname(enOpt(rel)), ...parts));
@@ -1074,6 +1105,28 @@ test('T25b ProdGuard_FueraDelFrenoInalcanzable', () => {
       }
     }
     for (const f of fuera) assert.ok(!visto.has(f), `el freno instalado llega a ${rel} ${f}: ${(camino.get(f) || []).join(' → ')}`);
+  }
+});
+
+// ── T25c · lo que T25 deja afuera por opcional, se carga dentro de un try con respaldo ───────────────────────────────
+// Cada carga de OPCIONALES_EN_OPT está entre un `try {` y su `catch`, sin otra función en el medio, y el catch no tira:
+// en /opt el archivo no está y la pieza tiene que seguir. Sin esta prueba, la lista dejaría pasar una carga suelta.
+test('T25c ProdGuard_OpcionalesDentroDeSuTry', () => {
+  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
+  const files = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh)[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const [rel, opcionales] of Object.entries(OPCIONALES_EN_OPT)) {
+    assert.ok(files.includes(rel), `${rel} está en OPCIONALES_EN_OPT pero no viaja a /opt: sacalo de la lista`);
+    const text = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+    for (const req of opcionales) {
+      assert.ok(!files.some((f) => f.endsWith(req.replace(/^\.\//, '/'))), `${req} ya viaja a /opt: sacalo de OPCIONALES_EN_OPT`);
+      const cargas = cargasDe(text, req);
+      assert.ok(cargas.length > 0, `${rel} ya no carga ${req}: sacalo de OPCIONALES_EN_OPT`);
+      for (const i of cargas) {
+        const t = tryDe(text, i);
+        assert.ok(t, `${rel}: la carga de ${req} no está dentro de un try con su catch`);
+        assert.ok(!/\bthrow\b/.test(t.catchBody), `${rel}: el catch de ${req} tira: en /opt la pieza se cortaría`);
+      }
+    }
   }
 });
 

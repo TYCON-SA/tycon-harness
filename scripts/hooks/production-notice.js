@@ -323,8 +323,8 @@ function actualizacionSinTerminar(bajada) {
 // compartidas cambian todo el tiempo por motivos que no son del freno. Por eso `repo` es la copia del freno
 // (scripts/production/guard-libs/), que cambia sólo cuando alguien lo decide (guard-libs-check.js); `antes` es la
 // compartida de la que se copiaba hasta entonces: un freno instalado así se reconoce como «quedó viejo», no «alterado».
-// Las piezas armadas son la excepción (`built`): el lector de comandos y las tres que dicen dónde está cada cosa
-// (tycon-home, skills-dir, legacy-names). No tienen copia; el instalador copia la compartida sólo si su blob es el revisado
+// Las piezas armadas son la excepción (`built`): el lector de comandos, las tres que dicen dónde está cada cosa
+// (tycon-home, skills-dir, legacy-names) y guard-record. No tienen copia; el instalador copia la compartida sólo si su blob es el revisado
 // para el freno (`reviewed` en guard-libs/sources.json), y el aviso la compara con ese `reviewed`, no con un archivo. Su
 // `antes` es la ruta de la copia que tuvo: la constancia de un freno instalado entonces la nombra.
 const COPIA_PROPIA = 'scripts/production/guard-libs/';
@@ -332,7 +332,7 @@ const FUENTES_DE_LA_COPIA = `${COPIA_PROPIA}sources.json`;
 const BIBLIOTECAS_DEL_FRENO = [
   { opt: 'lib/shell-parse.js', repo: 'scripts/lib/shell-parse.js', antes: `${COPIA_PROPIA}lib/shell-parse.js`, built: true },
   { opt: 'production/production-index.js', repo: 'scripts/production/production-index.js' },
-  { opt: 'lib/guard-record.js', repo: `${COPIA_PROPIA}lib/guard-record.js`, antes: 'scripts/lib/guard-record.js' },
+  { opt: 'lib/guard-record.js', repo: 'scripts/lib/guard-record.js', antes: `${COPIA_PROPIA}lib/guard-record.js`, built: true },
   { opt: 'lib/repos-root.js', repo: `${COPIA_PROPIA}lib/repos-root.js`, antes: 'scripts/lib/repos-root.js' },
   { opt: 'lib/tycon-config.js', repo: `${COPIA_PROPIA}lib/tycon-config.js`, antes: 'scripts/lib/tycon-config.js' },
   { opt: 'lib/legacy-names.js', repo: 'scripts/lib/legacy-names.js', antes: `${COPIA_PROPIA}lib/legacy-names.js`, built: true },

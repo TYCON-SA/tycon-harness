@@ -170,8 +170,8 @@ if [ "$t" -le 5 ]; then ok "S9 · y frena dentro del reloj propio (${t}s)"; else
 OPT="$TMP/opt"; rm -rf "$OPT"; mkdir -p "$OPT/hooks" "$OPT/lib" "$OPT/setup/harness" "$OPT/production"
 cp "$HOOK" "$OPT/hooks/"
 cp "$AQUI"/scripts/production/guard-libs/lib/*.js "$OPT/lib/"
-# las piezas armadas al instalar, desde la compartida: el lector, skills-dir, legacy-names y tycon-home
-cp "$AQUI/scripts/lib/shell-parse.js" "$AQUI/scripts/lib/skills-dir.js" "$AQUI/scripts/lib/legacy-names.js" "$OPT/lib/"
+# las piezas armadas al instalar, desde la compartida: el lector, skills-dir, legacy-names, guard-record y tycon-home
+cp "$AQUI/scripts/lib/shell-parse.js" "$AQUI/scripts/lib/skills-dir.js" "$AQUI/scripts/lib/legacy-names.js" "$AQUI/scripts/lib/guard-record.js" "$OPT/lib/"
 cp "$AQUI/scripts/setup/harness/tycon-home.js" "$OPT/setup/harness/"
 cp "$AQUI/scripts/production/production-index.js" "$OPT/production/"
 mundo; snapshot "tycon-prod-sql () { echo tomada }" "1000000000000"; snapshot "" "$(( $(date +%s) * 1000 ))"

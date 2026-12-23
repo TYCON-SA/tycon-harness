@@ -18,7 +18,7 @@
 // Es una lectura de texto, no un intérprete: ante la duda, una pieza se toma por usada (avisa de más, nunca de menos).
 //
 // LAS PIEZAS ARMADAS AL INSTALAR. El lector de comandos (`lib/shell-parse.js`), `setup/harness/tycon-home.js`,
-// `lib/skills-dir.js` y `lib/legacy-names.js` no tienen copia en el repo: su entrada lleva `"built": true`, y el
+// `lib/skills-dir.js`, `lib/legacy-names.js` y `lib/guard-record.js` no tienen copia en el repo: su entrada lleva `"built": true`, y el
 // instalador copia la compartida sólo si su blob es el de `reviewed`. El control es estricto: cualquier cambio de la
 // compartida (también de un comentario) da rojo hasta mover `reviewed` con `refresh`, que no escribe ningún archivo.
 // Una pieza armada no admite espera (`keep`): con la compartida distinta de `reviewed` no hay ninguna versión
@@ -68,7 +68,7 @@ function useRoot(root) {
   SOURCES = path.join(COPY_DIR, 'sources.json');
 }
 // las piezas que se arman al instalar: sin copia en el repo, la compartida en su versión revisada
-const STRICT = new Set(['lib/shell-parse.js', 'setup/harness/tycon-home.js', 'lib/skills-dir.js', 'lib/legacy-names.js']);
+const STRICT = new Set(['lib/shell-parse.js', 'setup/harness/tycon-home.js', 'lib/skills-dir.js', 'lib/legacy-names.js', 'lib/guard-record.js']);
 const SELF = 'node scripts/production/guard-libs-check.js';
 // lo que corre del freno además de la copia: ahí se busca qué usa de cada biblioteca
 const GUARD_FILES = ['scripts/hooks/prod-access-guard.js', 'scripts/production/production-index.js', 'scripts/production/tycon-prod-sql'];

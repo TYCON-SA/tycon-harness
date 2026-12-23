@@ -1446,10 +1446,10 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
   # lo que instalaron T30o2 y T30p2 se va: los casos de abajo miran que una instalación frenada no deje nada en /opt
   rm -rf "$CANDADO30" "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt"
   # (d) y un archivo que falta
-  mv "$ARNES30/scripts/production/guard-libs/lib/guard-record.js" "$TMP/guard-record.30"
+  mv "$ARNES30/scripts/lib/guard-record.js" "$TMP/guard-record.30"
   if ! instala30 && grep -q 'guard-record.js (falta)' "$TMP/inst-30"; then ok "T30j · un archivo que falta en la versión bajada frena y lo nombra"
   else no "T30j · con guard-record.js faltante: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-200)"; fi
-  mv "$TMP/guard-record.30" "$ARNES30/scripts/production/guard-libs/lib/guard-record.js"
+  mv "$TMP/guard-record.30" "$ARNES30/scripts/lib/guard-record.js"
   # (e) 🔴 el manifiesto y el estado FORJADOS para que cierren con un archivo editado: el
   # blob y el árbol recalculados con git; GitHub dice otro árbol para ese commit → no se instala
   printf '\n// editado a mano, con el manifiesto y el estado acomodados\n' >> "$ARNES30/scripts/production/guard-libs/lib/repos-root.js"
@@ -1974,6 +1974,25 @@ if [ "$rc35" != 0 ] && [ ! -e "$S35/opt/tycon/lib/shell-parse.js" ] && [ ! -e "$
    && grep -q "shell-parse.js" "$TMP/inst-35" && grep -qi "revis" "$TMP/inst-35"; then
   ok "T35c BuiltReader_SharedChangedWithoutReview_InstallRefusesAndSaysWhy · no instala nada y nombra el lector sin revisar"
 else no "T35c · rc=$rc35 · instalado: $(ls "$S35/opt/tycon/lib" 2>/dev/null | tr '\n' ' ') · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# otra pieza armada (no el lector) cambiada sin revisar: tampoco instala nada, y nombra esa pieza y cómo revisarla
+arma35
+printf '\n// un cambio de tycon-home del arnés que nadie revisó para el freno\n' >> "$H35/scripts/setup/harness/tycon-home.js"
+( cd "$H35" && git -c user.email=t@example.com -c user.name=t commit -qam cambio ) >/dev/null 2>&1
+instala35; rc35=$?
+if [ "$rc35" != 0 ] && [ ! -e "$S35/opt/tycon/hooks/prod-access-guard.js" ] && [ ! -e "$S35/opt/tycon/setup/harness/tycon-home.js" ] \
+   && grep -q "scripts/setup/harness/tycon-home.js" "$TMP/inst-35" && grep -q "refresh setup/harness/tycon-home.js" "$TMP/inst-35"; then
+  ok "T35c2 BuiltPiece_SharedChangedWithoutReview_InstallRefusesAndNamesIt · no instala nada y nombra tycon-home sin revisar"
+else no "T35c2 · rc=$rc35 · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
+
+# una pieza armada que sources.json no declara: no sabe qué versión instalar, no instala nada y la nombra
+arma35
+node -e 'const fs=require("fs");const f=process.argv[1];const d=JSON.parse(fs.readFileSync(f,"utf8"));d.files=d.files.filter((x)=>x.copy!=="lib/skills-dir.js");fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n")' "$H35/$GL35/sources.json"
+( cd "$H35" && git -c user.email=t@example.com -c user.name=t commit -qam sin-entrada ) >/dev/null 2>&1
+instala35; rc35=$?
+if [ "$rc35" != 0 ] && [ ! -e "$S35/opt/tycon/hooks/prod-access-guard.js" ] && grep -q "lib/skills-dir.js como armada" "$TMP/inst-35"; then
+  ok "T35c3 BuiltPiece_NotDeclaredInSources_InstallRefusesAndNamesIt · sin su entrada en sources.json, no instala nada y nombra la pieza"
+else no "T35c3 · rc=$rc35 · $(tail -3 "$TMP/inst-35" | tr '\n' ' ' | cut -c1-300)"; fi
 
 # el control de quien mantiene, sin copia: verde; con la compartida cambiada, rojo; `refresh` mueve `reviewed` y no
 # escribe ninguna copia

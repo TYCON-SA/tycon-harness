@@ -59,9 +59,9 @@ function comoInstalado(dir) {
     ['scripts/hooks/prod-access-guard.js', 'hooks/prod-access-guard.js'],
     ['scripts/hooks/prod-firewall-close.js', 'hooks/prod-firewall-close.js'],
     // las piezas armadas al instalar salen de la compartida; las demás, de la copia propia
-    ...['shell-parse', 'skills-dir', 'legacy-names'].map((f) => [`scripts/lib/${f}.js`, `lib/${f}.js`]),
+    ...['shell-parse', 'skills-dir', 'legacy-names', 'guard-record'].map((f) => [`scripts/lib/${f}.js`, `lib/${f}.js`]),
     ['scripts/setup/harness/tycon-home.js', 'setup/harness/tycon-home.js'],
-    ...['repos-root', 'tycon-config', 'guard-record']
+    ...['repos-root', 'tycon-config']
       .map((f) => [`scripts/production/guard-libs/lib/${f}.js`, `lib/${f}.js`]),
     ['scripts/production/production-index.js', 'production/production-index.js'],
   ];
