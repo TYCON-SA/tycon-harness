@@ -3629,11 +3629,13 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
   // con un «aprobado» escrito, que sigue con la revisión de la consola (con un click, el guion no la mira)
   const pedido = '{"reason":"subir el tope ñandú","maxFiles":9}';
   const cmd = `node ${MARKER} adhoc set '${pedido}' --for-session ses-a`;
-  const sin = pedirWin(casaNueva(t), cmd, { evento: DE_LA_PROPIA });
+  const casaSin = casaNueva(t);
+  const sin = pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA });
   assert.strictEqual(sin.decision, 'deny', sin.texto);
   assert.deepStrictEqual(sin.firmas, [SOBRE_CUPO]);
   assert.ok(sin.cuadro && sin.cuadro.clickDelDueno && sin.texto.includes(sin.cuadro.pregunta), 'trae el cuadro entero');
-  assert.match(sin.texto, /--terminal/, 'ofrece la terminal');
+  assert.doesNotMatch(sin.texto, /--terminal/, 'la primera vez, sólo el cuadro');
+  assert.match(pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA }).texto, /--terminal/, 'el mismo cuadro otra vez: ofrece la terminal');
   const casa = casaNueva(t);
   const r = pedirWin(casa, cmd, { evento: DE_LA_PROPIA, aprobaciones: conMensaje() });
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], r.texto);
@@ -3644,12 +3646,15 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
 
 test('Windows_SinAprobacion_NiegaConElCuadroYLaTerminal_NuncaLaVentana', (t) => {
   const casa = casaNueva(t);
-  for (const modo of ['default', 'acceptEdits', 'plan', 'bypassPermissions']) {
+  // el mismo cuadro pedido otra vez en la misma casa: la terminal sale desde el segundo pedido, nunca en el primero
+  for (const [vez, modo] of ['default', 'acceptEdits', 'plan', 'bypassPermissions'].entries()) {
     const r = pedirWin(casa, W_ADHOC, { evento: { permission_mode: modo } });
     assert.strictEqual(r.decision, 'deny', `${modo}: ni ventana ni hecho y avisado`);
     assert.match(r.texto, /en Windows la ventana de permiso no firma/);
     assert.ok(r.cuadro && r.texto.includes(r.cuadro.pregunta), 'da el cuadro');
-    assert.match(r.texto, /adhoc set --reason "<motivo>" \[--max-files N\] --data sin-cambio --file <ruta> --terminal --for-session <id>/, 'y el comando de la terminal');
+    const terminal = /adhoc set --reason "<motivo>" \[--max-files N\] --data sin-cambio --file <ruta> --terminal --for-session <id>/;
+    if (vez === 0) assert.doesNotMatch(r.texto, terminal, 'la primera vez, sólo el cuadro');
+    else assert.match(r.texto, terminal, 'y el comando de la terminal');
   }
   assert.strictEqual(vigentes(casa).length, 0, 'no queda un pedido escrito');
 });

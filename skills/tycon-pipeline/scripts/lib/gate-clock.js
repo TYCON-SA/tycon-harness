@@ -4,15 +4,14 @@
 // los de revisores y pases (on-advisor-cap, agile-pass-turn) y los demás que llaman a `vigilar`. El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
 // análisis se traba, acá nada se traba con él y el comando no corre. No lee el comando con ninguna expresión: una
 // que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer
-// (en Windows, sólo si el análisis lanzó alguno) o al anotar que tardó: en la Mac, para medir la memoria disponible.
+// o al anotar que tardó (en la Mac, para medir la memoria disponible), y en Windows, el freno mismo como hijo (comoHijo).
 const { Worker, isMainThread, workerData } = require('worker_threads');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Lo que lanza el análisis queda anotado en `lanzo`, una memoria que comparte con este hilo: en Windows, al vencer el
-// reloj, el corte de lo lanzado (PowerShell, que tarda segundos en arrancar y mirar los procesos) corre sólo si el análisis
-// lanzó algo. Este módulo se carga en el hilo del análisis antes que el freno (`--require`, en `vigilar`): cuenta también
+// Lo que lanza el análisis queda anotado en `lanzo`, una memoria que comparte con este hilo: al vencer el reloj, el corte
+// de lo lanzado corre sólo si el análisis lanzó algo (en Windows, el padre corta el árbol: comoHijo). Este módulo se carga en el hilo del análisis antes que el freno (`--require`, en `vigilar`): cuenta también
 // lo que el freno tomó de child_process al cargar. Se anota antes de lanzar, así que un programa colgado ya cuenta.
 // Cada función por su nombre: así la sigue el control de las ventanas ocultas (hidden-window), que no lee corchetes. El
 // envoltorio no lanza nada: le pasa a la función de node lo mismo que recibió, y a lo que se espera, el tope de abajo.
@@ -46,10 +45,9 @@ if (!isMainThread && workerData && workerData.lanzo instanceof Int32Array) anota
 // Lo que el análisis lanza y espera (spawnSync, execSync, execFileSync) termina a más tardar TOPE_TRAS_EL_RELOJ_MS
 // después de que vence el reloj: si no, el hilo queda esperando al programa y, en Windows, `process.exit` lo espera a él.
 // El tope vence después del reloj, que ya decidió; cortado por el tope, el hilo se queda quieto hasta que lo paran, y lo
-// que vale es la decisión del reloj. Vence también después del corte de lo lanzado (cortarLoLanzado: en Windows, PowerShell
-// hasta CORTE_WINDOWS_MS; en Mac y Linux, la memoria libre y las pasadas con `ps`), que corta el árbol entero: node corta
-// sólo al programa que lanzó
-const CORTE_WINDOWS_MS = 5000;
+// que vale es la decisión del reloj. Vence también después del corte de lo lanzado (en Mac y Linux, cortarLoLanzado: la
+// memoria libre y las pasadas con `ps`; en Windows, el padre con taskkill), que corta el árbol entero: node corta sólo
+// al programa que lanzó
 const TOPE_TRAS_EL_RELOJ_MS = 6000;
 /**
  * Los argumentos con el tope puesto, y cómo saber si lo que volvió es ese tope vencido. `null` sin hora límite, o si la
@@ -196,15 +194,14 @@ function lanzadosVivos(spawnSync) {
 // colgado de otro y fuera de la foto siguiente); se repite hasta que no quede nada, o hasta CORTE_TOPE_MS. Una sola
 // pasada con un shell y `pgrep` por nivel no alcanzaba con la máquina cargada: dejaba vivos al git trabado o a su hijo
 // (pr-gates-clock T1, en la CI del #2144 y del #2145 y aquí con carga, 2/12). Por grupo de procesos no se puede: el
-// freno comparte el suyo con quien lo lanzó. En Windows, sin nada lanzado (`lanzo` en 0) no hay qué cortar ni hilo que
-// espere a un programa: sale sin lanzar PowerShell. Sin `lanzo` (no se pudo anotar), corta como siempre.
+// freno comparte el suyo con quien lo lanzó. En Windows lo corta el padre (salirConDos le pide el corte).
 function cortarLoLanzado(lanzo = null) {
   const { spawnSync } = require('child_process');
   try {
+    // en Windows el árbol lo corta el padre (comoHijo), que conoce el número de este proceso: acá no hay con qué
+    // encontrar a los hijos sin PowerShell, que en una máquina cargada tarda más que el reloj en arrancar
     if (process.platform === 'win32') {
-      if (lanzo && Atomics.load(lanzo, 0) === 0) return;
-      const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
-      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: CORTE_WINDOWS_MS, windowsHide: true, stdio: 'ignore' });
+      if (!(lanzo && Atomics.load(lanzo, 0) === 0)) anotar('venció el reloj de un freno sin padre que corte lo lanzado: puede seguir vivo', 'SIN CORTE', 'gate-clock');
       return;
     }
     const hasta = Date.now() + CORTE_TOPE_MS;
@@ -224,17 +221,30 @@ function cortarLoLanzado(lanzo = null) {
   } catch { /* sin poder cortarlo, frena igual */ }
 }
 
+// lo que el hijo espera a que el padre lo corte, con todo lo que lanzó, antes de salir solo (comoHijo: el padre corta
+// enseguida; esto sólo acota un padre que ya no está)
+const ESPERA_DEL_CORTE_MS = 10000;
+
 // Sale con `codigo` (2, o 0 si el freno decide dejar pasar al vencer su reloj: `alVencer`).
 // Un hilo trabado en una llamada del sistema no deja terminar a `process.exit`, que lo espera. Reemplazar el proceso
-// termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, uno que espera a un
-// programa lanzado se destraba al cortarlo (arriba), y uno trabado en otra llamada del sistema deja al freno esperando,
-// como antes de tener reloj.
+// termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, y lo lanzado, con el
+// hilo que lo espera, lo corta el padre (comoHijo) con el árbol entero, este proceso incluido. Sin padre, uno trabado en
+// una llamada del sistema deja al freno esperando, como antes de tener reloj.
 function salirConDos(hilos = [], codigo = 2, lanzo = null) {
   // Primero se para el análisis: cortar el programa que lo tenía trabado lo destraba, y sin esto lanza el siguiente justo
   // después de la última pasada del corte, que queda vivo; o el corte lo persigue hasta su tope y demora la salida
   // (bash-gate-clock T1c; pr-gates-clock T1 en la CI del #2150, 2/12). Un hilo trabado en una llamada del sistema para
   // cuando ésta vuelve, sin ejecutar nada más.
   for (const h of hilos) { try { h.terminate(); } catch { /* ya terminó */ } }
+  // con padre y algo lanzado (o sin saberlo), el padre corta el árbol y sale con la decisión: este proceso sólo espera
+  const conPadre = esHijoDelFreno && typeof process.send === 'function' && process.connected;
+  if (conPadre && !(lanzo && Atomics.load(lanzo, 0) === 0)) {
+    try {
+      process.send({ cortame: codigo === 0 ? 0 : 2 });
+      setTimeout(() => process.exit(codigo === 0 ? 0 : 2), ESPERA_DEL_CORTE_MS);
+      return;
+    } catch { /* sin padre que escuche, sale solo */ }
+  }
   cortarLoLanzado(lanzo);
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
     try { process.execve('/bin/sh', ['sh', '-c', `exit ${codigo === 0 ? 0 : 2}`], {}); } catch { /* sigue con la salida común */ }
@@ -269,15 +279,16 @@ function entregarEntrada(puerto, datos, entrada) {
  * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis con `dejarNota` y llegó antes de vencer (una nota del último instante puede no
  * llegar); a los hilos ya se les pidió parar, y un hilo trabado en JavaScript para enseguida.
  * No lee el comando con expresiones que puedan no terminar: corre en este hilo.
- * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), y una caída suya frena (T-1108). De fábrica
- * sólo el de escrituras (el que no pasa `nombre`): su despachador no tiene lugar para decirlo (tope de letras).
+ * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), que corta lo que el freno lanzó si vence su
+ * reloj (T-2140). Una caída suya frena sólo en el de escrituras (el que no pasa `nombre`, T-1108): su despachador no
+ * tiene lugar para decirlo (tope de letras).
  */
 function vigilar({
   archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red', despuesDelComando = false,
-  entrada: entradaLeida = null, alVencer = null, hijo = nombre === 'on-bash-write-gate',
+  entrada: entradaLeida = null, alVencer = null, hijo = true,
 }) {
-  if (hijo) comoHijo({ archivo, nombre, que, segundos });
+  if (hijo && comoHijo({ archivo, nombre, que, segundos, entrada: entradaLeida })) return;
   let cerrado = false;
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
   const hilos = new Set();
@@ -386,26 +397,81 @@ const MARCA_DE_HIJO = '--gate-child';
  * mismo (una violación de acceso, salida 3221225477) termina el proceso entero, con su hilo del análisis y su reloj:
  * ningún `try` lo ve, y la herramienta toma toda salida que no sea 0 ni 2 como una falla que no frena, así que el
  * comando corría (bash-write-nested T49, una vez en la CI de Windows). Con el padre, 0 y 2 son la decisión del freno, y
- * cualquier otra salida o un corte frena el comando y queda en hook-errors.log. Fuera de Windows no hace nada: ahí no
- * se vio, y cada proceso de más se paga en cada comando. Devuelve `false` si el freno sigue en este proceso; si no,
- * termina el proceso con la salida que corresponde. La entrada la lee el hijo, bajo su reloj (el padre no la toca: una
- * entrada que no se cierra lo dejaría esperando sin tope), y el padre le da al hijo el reloj y `margen` segundos más:
- * un hilo trabado en una llamada del sistema no lo corta el reloj en Windows.
+ * cualquier otra salida o un corte frena el comando y queda en hook-errors.log (`frenaSiCae`, de fábrica sólo el de
+ * escrituras: en los demás, otra salida pasa tal cual, como sin padre).
+ * El padre también corta lo que el freno lanzó: al vencer su reloj, el hijo se lo pide (salirConDos) y espera, y el padre
+ * corta el árbol entero del hijo con taskkill y sale con la decisión. Desde el hijo no se puede: Windows no da los hijos
+ * de un proceso sin PowerShell, que con la máquina cargada no arrancaba a tiempo y dejaba vivos al programa y a sus
+ * hijos (T-2140); el padre sabe el número del hijo, y el hijo sigue vivo hasta el corte.
+ * Fuera de Windows no hace nada: ahí no se vio, y cada proceso de más se paga en cada comando. Devuelve `false` si el
+ * freno sigue en este proceso; si no, `true`, y este proceso termina cuando el hijo decide, con la salida que corresponde.
+ * La entrada la lee el hijo, bajo su reloj (el padre no la toca: una entrada que no se cierra lo dejaría esperando sin
+ * tope), salvo la que este proceso ya leyó (`entrada`), que se le pasa; y el padre le da al hijo el reloj y `margen` segundos más: un hilo trabado en una llamada del sistema no lo
+ * corta el reloj en Windows.
  */
-function comoHijo({ archivo, nombre = 'on-bash-write-gate', que = 'el freno de escrituras', plataforma = process.platform, argv = process.argv, segundos = segundosDelFrenoDeEscrituras(), margen = 20 } = {}) {
-  if (plataforma !== 'win32' || argv.includes(MARCA_DE_HIJO)) return false;
+function comoHijo({ archivo, nombre = 'on-bash-write-gate', que = 'el freno de escrituras', plataforma = process.platform, argv = process.argv, segundos = segundosDelFrenoDeEscrituras(), margen = 20, frenaSiCae = nombre === 'on-bash-write-gate', entrada = null } = {}) {
+  if (plataforma !== 'win32' || esHijoDelFreno || argv.includes(MARCA_DE_HIJO)) return false;
+  const { spawn, spawnSync } = require('child_process');
+  let hijo = null;
+  let listo = false;
+  let tope = null;
+  const salir = (codigo) => {
+    if (listo) return;
+    listo = true;
+    clearTimeout(tope);
+    process.exit(codigo);
+  };
   const frenar = (motivo) => {
+    if (listo) return;
     anotar(motivo, 'FRENÓ POR FALLA', nombre);
     try { fs.writeSync(2, `⛔ tycon-pipeline — ${que} ${motivo}: el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`); } catch { /* sin dónde decirlo, frena igual */ }
-    process.exit(2);
+    salir(2);
   };
-  const r = require('child_process').spawnSync(process.execPath, [...process.execArgv, archivo, MARCA_DE_HIJO], {
-    stdio: 'inherit', windowsHide: true, timeout: (segundos + margen) * 1000,
+  const cortarElArbol = () => {
+    if (!hijo || !hijo.pid) return;
+    if (process.platform === 'win32') {
+      const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+      const r = spawnSync(taskkill, ['/T', '/F', '/PID', String(hijo.pid)], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
+      // sale igual con la decisión del hijo; lo que no se cortó queda dicho
+      if (r.error || r.status !== 0) anotar(`taskkill no cortó el árbol del hijo (${r.error ? r.error.code || r.error.message : `salida ${r.status}`}): lo lanzado puede seguir vivo`, 'SIN CORTE', nombre);
+      return;
+    }
+    try { hijo.kill('SIGKILL'); } catch { /* ya no está */ }
+  };
+  try {
+    // la entrada que este proceso ya leyó (`entrada`) se le da al hijo: la estándar no se lee dos veces
+    const pasarla = typeof entrada === 'string';
+    hijo = spawn(process.execPath, [...process.execArgv, '--require', __filename, archivo, MARCA_DE_HIJO], { stdio: [pasarla ? 'pipe' : 'inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true });
+    if (pasarla) { hijo.stdin.on('error', () => { /* el hijo ya no lee: decide igual */ }); hijo.stdin.end(entrada); }
+  } catch (e) {
+    frenar(`no pudo arrancar (${e.code || e.message})`);
+    return true;
+  }
+  tope = setTimeout(() => { cortarElArbol(); frenar(`no contestó en ${segundos + margen} s`); }, (segundos + margen) * 1000);
+  hijo.on('message', (m) => {
+    if (!m || (m.cortame !== 0 && m.cortame !== 2) || listo) return;
+    cortarElArbol();
+    salir(m.cortame);
   });
-  if (r.status === 0 || r.status === 2) process.exit(r.status);
-  if (r.error && r.error.code === 'ETIMEDOUT') return frenar(`no contestó en ${segundos + margen} s`);
-  if (r.error && r.status === null && !r.signal) return frenar(`no pudo arrancar (${r.error.code || r.error.message})`);
-  return frenar(`se cayó (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`);
+  hijo.on('error', (e) => frenar(`no pudo arrancar (${e.code || e.message})`));
+  hijo.on('exit', (status, signal) => {
+    if (listo) return;
+    if (status === 0 || status === 2) { salir(status); return; }
+    if (!frenaSiCae) { salir(status === null ? 1 : status); return; }
+    frenar(`se cayó (${status === null ? `señal ${signal || '?'}` : `salida ${status}`})`);
+  });
+  return true;
 }
+// El hijo carga este módulo antes que el freno (`--require`, en comoHijo): la marca sale de sus argumentos antes de que el
+// freno los lea, y el freno corre en el modo de siempre (uno que lee sus argumentos, como public-push-guard, tomaría la
+// marca por un modo suyo). Si es hijo, lo dice `esHijo`.
+let esHijoDelFreno = false;
+{
+  const i = process.argv.indexOf(MARCA_DE_HIJO);
+  if (i !== -1) { esHijoDelFreno = true; process.argv.splice(i, 1); }
+}
+const esHijo = () => esHijoDelFreno;
+// el hijo no se queda abierto por el canal con su padre: sale cuando termina, como sin padre
+if (esHijoDelFreno && process.channel && typeof process.channel.unref === 'function') process.channel.unref();
 
-module.exports = { comoHijo, MARCA_DE_HIJO, vigilar, conTope, TOPE_TRAS_EL_RELOJ_MS, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };
+module.exports = { comoHijo, MARCA_DE_HIJO, esHijo, vigilar, conTope, TOPE_TRAS_EL_RELOJ_MS, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };

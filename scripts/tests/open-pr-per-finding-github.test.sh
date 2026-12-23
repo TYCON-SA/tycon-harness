@@ -31,7 +31,7 @@ unset AGENT_TEMPDIRECTORY GUARD_EXIT GIT_LS_REMOTE_FAILS
 # Los ganchos globales del dev (core.hooksPath) no corren en los repos de prueba.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_TERMINAL_PROMPT=0
 
-FALLOS=0; CASO=""; T=""; RC=0
+FALLOS=0; CASO=""; RC=0   # `T`, la carpeta del caso, sale sólo de `mktemp` (montar)
 TMPS=()
 limpiar() { local d; for d in ${TMPS[@]+"${TMPS[@]}"}; do rm -rf "$d"; done; }
 trap limpiar EXIT
@@ -40,7 +40,7 @@ caso() { CASO="$1 [$2]"; echo; echo "== $1 $2"; }
 ok()  { echo "  ok   — $CASO: $1"; }
 mal() {
   echo "  MAL  — $CASO: $1"; FALLOS=$((FALLOS+1))
-  if [ -n "$T" ] && [ -s "$T/salida.txt" ]; then tail -n 4 "$T/salida.txt" | cut -c1-220 | sed 's/^/         salida: /'; fi
+  if [ -n "${T:-}" ] && [ -s "$T/salida.txt" ]; then tail -n 4 "$T/salida.txt" | cut -c1-220 | sed 's/^/         salida: /'; fi
 }
 si() { local d="$1"; shift; if "$@" > /dev/null 2>&1; then ok "$d"; else mal "$d"; fi; }
 contiene()    { grep -qE -- "$2" <<< "$1"; }
@@ -64,15 +64,29 @@ montar() { # deja el directorio de trabajo en $T
   # El `git` de mentira: anota cada invocación y, con GIT_LS_REMOTE_FAILS=<rama>, hace fallar el `ls-remote` de esa rama.
   printf '#!/usr/bin/env bash\n[ -n "${GIT_LOG:-}" ] && echo "$*" >> "$GIT_LOG"\nif [ -n "${GIT_LS_REMOTE_FAILS:-}" ]; then case " $* " in *" ls-remote "*"refs/heads/${GIT_LS_REMOTE_FAILS}"*) echo "fatal: no pude hablar con el remoto (de prueba)" >&2; exit 128 ;; esac; fi\nexec %s "$@"\n' "$REALGIT" > "$T/bin/git"
   chmod +x "$T/bin/git"
-  git init -q --bare "$T/remoto.git"
-  git -C "$T/remoto.git" symbolic-ref HEAD refs/heads/main
-  git clone -q "$T/remoto.git" "$T/semilla" 2>/dev/null
-  git -C "$T/semilla" symbolic-ref HEAD refs/heads/main
+  [ -n "$MOLDE" ] || armar_molde
+  cp -Rp "$MOLDE/remoto.git" "$MOLDE/semilla" "$T/"
+}
+# EL MOLDE. El remoto con su cola vacía, la semilla y el arnés son iguales en casi todos los casos: se arman una vez, y cada
+# caso trabaja sobre su copia. En Windows cada proceso y cada archivo nuevo cuestan mucho más, y armarlos en cada caso
+# (33 repos y unos 40 árboles) alarga la suite. Nada escribe en el molde después de armado.
+MOLDE=""
+armar_molde() {
+  MOLDE="$(mktemp -d)"; TMPS+=("$MOLDE")
+  git init -q --bare "$MOLDE/remoto.git"
+  git -C "$MOLDE/remoto.git" symbolic-ref HEAD refs/heads/main
+  # la semilla no tiene `origin`: cada empuje dice a qué remoto va, y el de una copia nunca llega al del molde
+  git init -q "$MOLDE/semilla"
+  git -C "$MOLDE/semilla" symbolic-ref HEAD refs/heads/main
   local e
-  for e in pending promoted archived; do mkdir -p "$T/semilla/inbox/dependencies/$e"; : > "$T/semilla/inbox/dependencies/$e/.gitkeep"; done
-  git -C "$T/semilla" add -A
-  git -C "$T/semilla" -c user.email=b@b -c user.name=b commit -q -m base
-  git -C "$T/semilla" push -q origin main
+  for e in pending promoted archived; do mkdir -p "$MOLDE/semilla/inbox/dependencies/$e"; : > "$MOLDE/semilla/inbox/dependencies/$e/.gitkeep"; done
+  git -C "$MOLDE/semilla" add -A
+  git -C "$MOLDE/semilla" -c user.email=b@b -c user.name=b commit -q -m base
+  git -C "$MOLDE/semilla" push -q "$MOLDE/remoto.git" main
+  # el arnés, con su commit en un solo paquete: copiarlo es copiar pocos archivos
+  REPOS_JSON='' CRLF='' poner_arnes "$MOLDE/job"
+  git -C "$MOLDE/job" add -A -f; git -C "$MOLDE/job" commit -q -m molde
+  git -C "$MOLDE/job" repack -a -d -q
 }
 ficha() { # <pending|promoted|archived> <id> <detectado> [línea extra]...   (PAQUETE cambia el paquete)
   local E="$1" ID="$2" DET="$3"; shift 3
@@ -100,8 +114,8 @@ estado() { # <js que devuelve el estado extra de gh>   — con P, C, R, I y OPER
     fs.writeFileSync(process.argv[1], JSON.stringify({ ...base, ...extra }, null, 2));
   ' "$T/gh.json" <<< "$1"   # el estado por la entrada, como las consultas de abajo
 }
-armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + arnés en un commit local, sólo `main` traído)
-  local J="$T/job"; rm -rf "$J"; mkdir -p "$J/scripts/ci" "$J/scripts/nightly"
+poner_arnes() { # <carpeta> — la parte del árbol que no depende del caso: el arnés, su repos.json y el repo de git con su identidad
+  local J="$1"; mkdir -p "$J/scripts/ci" "$J/scripts/nightly"
   cp "$RAIZ/scripts/ci/open-pr-per-finding.sh" "$RAIZ/scripts/ci/legacy-options.sh" "$RAIZ/scripts/ci/push-nightly-data.js" "$J/scripts/ci/"
   cp -R "$RAIZ/scripts/nightly/dependencies" "$RAIZ/scripts/nightly/findings" "$J/scripts/nightly/"
   cp -R "$RAIZ/scripts/lib" "$J/scripts/lib"
@@ -118,19 +132,27 @@ armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + 
   git -C "$J" init -q; git -C "$J" symbolic-ref HEAD refs/heads/main
   # con CRLF=1, el árbol entero como en un Windows (core.autocrlf=true también al guardar), no sólo las fichas
   [ -z "${CRLF:-}" ] || git -C "$J" config core.autocrlf true
-  # las fichas con LF, como en el nocturno de Linux: sin esto el git de Windows (core.autocrlf=true) las saca con CRLF.
-  # CRLF=1 las saca con CRLF a propósito: la noche corrida por una persona en Windows
-  git -C "$T/remoto.git" -c core.autocrlf="$([ -n "${CRLF:-}" ] && echo true || echo false)" archive main inbox | tar -x -C "$J"
   git -C "$J" config user.name 'github-actions[bot]'
   git -C "$J" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-  git -C "$J" add -A -f; git -C "$J" commit -q -m "arnés y datos de operaciones [local, no se empuja]"
+}
+armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + arnés en un commit local, sólo `main` traído)
+  local J="$T/job" ENMIENDA=""; rm -rf "$J"
+  if [ -n "${REPOS_JSON:-}${CRLF:-}" ]; then
+    poner_arnes "$J"   # el caso cambia el arnés o cómo se guarda: arma el suyo
+  else
+    cp -Rp "$MOLDE/job" "$J"; ENMIENDA=--amend   # el commit del molde se enmienda: queda uno solo, como en la noche
+  fi
+  # las fichas con LF, como en el nocturno de Linux: sin esto el git de Windows (core.autocrlf=true) las saca con CRLF.
+  # CRLF=1 las saca con CRLF a propósito: la noche corrida por una persona en Windows
+  git -C "$T/remoto.git" -c core.autocrlf="$([ -n "${CRLF:-}" ] && echo true || echo false)" archive main inbox | tar -x -C "$T/job"
+  git -C "$J" add -A -f; git -C "$J" commit -q ${ENMIENDA:+"$ENMIENDA"} -m "arnés y datos de operaciones [local, no se empuja]"
   git -C "$J" remote add origin "$T/remoto.git"
   git -C "$J" fetch -q origin main
 }
 publicar() { # lo que se agregó a la semilla va a `main` del bare, y se arma el árbol
   git -C "$T/semilla" add -A
   git -C "$T/semilla" -c user.email=b@b -c user.name=b commit -q -m fixture
-  git -C "$T/semilla" push -q origin main
+  git -C "$T/semilla" push -q "$T/remoto.git" main
   armar_arbol
 }
 armar_todo() { # <js del estado>   — la semilla ya tiene las fichas
@@ -363,7 +385,7 @@ if quiero T6; then
   ficha archived ca04 2026-10-01 "pr: 23" "pr_repo: $OPERATIONS_REPO"
   armar_todo '{ pulls: { [OPERATIONS_REPO]: [P(20, "dependencias/ca01", "open"), P(21, "dependencias/ca02", "open"), P(22, "dependencias/ca03", "open"),
                                   P(23, "dependencias/ca04", "closed", { closed_at: "2026-10-09T00:00:00Z" })] } }'
-  for r in ca01 ca02 ca03; do git -C "$T/semilla" push -q origin "main:refs/heads/dependencias/$r"; done
+  for r in ca01 ca02 ca03; do git -C "$T/semilla" push -q "$T/remoto.git" "main:refs/heads/dependencias/$r"; done
   correr
   si "la noche sale 0" [ "$RC" = 0 ]
   si "archivada con el pull request abierto: lo cierra (PATCH state closed)" [ "$(nllam 'e.method==="PATCH"&&/\/pulls\/20$/.test(e.ruta)&&e.cuerpo.state==="closed"')" = 1 ]
@@ -788,7 +810,7 @@ if quiero T68; then
   montar
   ficha promoted sd01 2026-10-12 "pr: 61" "pr_repo: $OPERATIONS_REPO"
   armar_todo '{ pulls: { [OPERATIONS_REPO]: [P(61, "dependencias/sd01", "open")] } }'
-  git -C "$T/semilla" push -q origin "main:refs/heads/dependencias/sd01"
+  git -C "$T/semilla" push -q "$T/remoto.git" "main:refs/heads/dependencias/sd01"
   printf '{"site":{"url":"https://sitio.acme.example"}}\n' > "$T/job/operations.json"
   correr
   si "con site.url la noche sale 0" [ "$RC" = 0 ]

@@ -636,8 +636,8 @@ sin revisores que lanzar (la vuelta sin código, que se cierra sola) tampoco. M�
 tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
 - **un crítico de seguridad o de datos** (reglas SEC, TENANT, AUTH, NEXTSEC, SIGNALR-C, MIGRATION, DRIZZLE, y las que
   sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y
-  preguntale: una vuelta más (`smart-reloop … --extra-round --approved-by "<el dueño>"`, que el dueño aprueba en la
-  ventana de permiso, o con `--terminal`; la cita ya no la autoriza), o eximirlo (`marker.js waive-critical`). La
+  preguntale: una vuelta más (`smart-reloop … --extra-round --approved-by "<el dueño>"`, que el dueño aprueba con su
+  click en el cuadro, o en la ventana de permiso donde llega; la cita ya no la autoriza), o eximirlo (`marker.js waive-critical`). La
   vuelta extra no es trámite: pasado el tope, la firma el dueño; con el dueño ausente, la coordinadora designada por
   delegación. Eximir el crítico sigue siendo de una persona.
   Sin eso, `complete-step prepare-commit` no cierra.
