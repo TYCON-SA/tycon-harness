@@ -222,7 +222,7 @@ _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts
 
 **Qué es:** El guion que revisa un pedido con los controles de la base, según `scripts/ci/controls-from-base.json`, y el banco con los casos de la base.
 
-**Por qué existe:** Un pedido podía aflojar el control que lo frenaba y saltearlo. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo. Las formas de `scripts/lib/signature-forms.json` dicen qué cambio la pide siempre.
+**Por qué existe:** Un pedido podía aflojar el control que lo frenaba. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo. Qué cambio la pide siempre lo dicen las formas de `signature-forms.json`.
 
 **Quién la usa:** La CI de GitHub (`ci.yml` vía `public-ci.sh --base`) y la validación de pedidos del repo de mantenimiento.
 
