@@ -14,8 +14,8 @@
  *   2 = no pude mirar (el rango no resuelve, git falló, uso)
  * Lo corre scripts/ci/public-ci.sh en el paso `version`; sus pruebas: scripts/tests/npm-package.test.js (T10, T11).
  */
-const { spawnSync } = require('child_process');
 const path = require('path');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const DIR = 'scripts/setup/npm/';
 // la gramática de semver.org: cada identificador de la prerelease no vacío y, si es numérico, sin ceros adelante (`a..b`,
@@ -52,35 +52,33 @@ function compareSemver(a, b) {
   return p.length - q.length;
 }
 
-function git(root, args) { return spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }); }
-
 /** { code, lines } para el rango. */
 function check({ root, base, tip }) {
   for (const x of [base, tip]) {
-    if (git(root, ['rev-parse', '--verify', '--quiet', `${x}^{commit}`]).status !== 0) return { code: 2, lines: [`no pude mirar: ${x} no resuelve a un commit en ${root}`] };
+    if (!runGit(root, ['rev-parse', '--verify', '--quiet', `${x}^{commit}`]).ok) return { code: 2, lines: [`no pude mirar: ${x} no resuelve a un commit en ${root}`] };
   }
-  const diff = git(root, ['diff', '--name-only', `${base}...${tip}`, '--', DIR]);
-  if (diff.status !== 0) return { code: 2, lines: [`no pude mirar: git diff falló (${diff.stderr.trim()})`] };
-  if (!diff.stdout.trim()) return { code: 0, lines: [`el rango no toca ${DIR}: no miro la versión del paquete`] };
-  const failure = (r) => (r.error && r.error.code) || r.signal || String(r.stderr).trim() || `salió con ${r.status}`;
+  const failure = (r) => (r.error && r.error.code) || r.err || (r.status === null ? 'a git lo cortaron' : `salió con ${r.status}`);
+  const diff = runGit(root, ['diff', '--name-only', `${base}...${tip}`, '--', DIR]);
+  if (!diff.ok) return { code: 2, lines: [`no pude mirar: git diff falló (${failure(diff)})`] };
+  if (!diff.out) return { code: 0, lines: [`el rango no toca ${DIR}: no miro la versión del paquete`] };
   const versionAt = (ref) => {
-    const s = git(root, ['show', `${ref}:${DIR}package.json`]);
-    if (s.status !== 0) {
+    const s = runGit(root, ['show', `${ref}:${DIR}package.json`]);
+    if (!s.ok) {
       // `git show` sale igual si el archivo no está que si git falla: que no está lo dice sólo la lista del árbol, vacía
-      const listed = git(root, ['ls-tree', '--full-tree', '--name-only', ref, '--', `${DIR}package.json`]);
-      if (listed.status === 0 && !listed.stdout.trim()) return { missing: true };
+      const listed = runGit(root, ['ls-tree', '--full-tree', '--name-only', ref, '--', `${DIR}package.json`]);
+      if (listed.ok && !listed.out) return { missing: true };
       return { unread: { code: 2, lines: [`no pude mirar: git show no leyó ${DIR}package.json en ${ref} (${failure(s)})`] } };
     }
-    try { return { version: JSON.parse(s.stdout).version }; } catch (e) { return { broken: e.message }; }
+    try { return { version: JSON.parse(s.raw).version }; } catch (e) { return { broken: e.message }; }
   };
   const after = versionAt(tip);
   if (after.unread) return after.unread;
   if (after.missing) return { code: 0, lines: [`el rango saca ${DIR}package.json: no hay versión que exigir`] };
   if (after.broken || !parseSemver(after.version)) return { code: 1, lines: [`la versión de ${DIR}package.json no es semver («${after.version}»${after.broken ? `: ${after.broken}` : ''}): el paquete cambia: subí version en ${DIR}package.json`] };
   // el diff de arriba ya encontró el punto común: si acá no sale, falló git, y comparar contra la punta de la base es otra cuenta
-  const fork = git(root, ['merge-base', base, tip]);
-  if (fork.status !== 0) return { code: 2, lines: [`no pude mirar: git merge-base falló (${failure(fork)})`] };
-  const before = versionAt(fork.stdout.trim());
+  const fork = runGit(root, ['merge-base', base, tip]);
+  if (!fork.ok) return { code: 2, lines: [`no pude mirar: git merge-base falló (${failure(fork)})`] };
+  const before = versionAt(fork.out);
   if (before.unread) return before.unread;
   if (before.missing || before.broken || !parseSemver(before.version)) return { code: 0, lines: [`el paquete es nuevo en este rango (versión ${after.version})`] };
   if (compareSemver(after.version, before.version) > 0) return { code: 0, lines: [`el paquete cambia y su versión sube: ${before.version} → ${after.version}`] };

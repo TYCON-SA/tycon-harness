@@ -40,7 +40,12 @@ function write(repo, rel, text) {
   fs.writeFileSync(path.join(repo, rel), text);
 }
 /** Un repo con su remoto: `main` empujada y una rama `dev` de larga vida que ya empujó una ruta de riesgo alto. */
-function newRepo(dir, remote, ignored) {
+// the brake for what leaves without a lane belongs to the harness repos (T-2136): the lab repos are harness repos by
+// their remote, a made-up identity set in the identities variable, and they push to the local bare repo. With
+// `inHarness: false`, a product
+const HARNESS = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+process.env.TYCON_HARNESS_IDENTITIES = HARNESS;
+function newRepo(dir, remote, ignored, inHarness = true) {
   fs.mkdirSync(dir, { recursive: true });
   spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '--bare', remote], { windowsHide: true });
   git(dir, 'init', '-q', '-b', 'main');
@@ -55,17 +60,21 @@ function newRepo(dir, remote, ignored) {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'lo que dev ya empujó');
   git(dir, 'push', '-q', '-u', 'origin', 'dev');
+  if (inHarness) {
+    git(dir, 'remote', 'set-url', 'origin', HARNESS);
+    git(dir, 'remote', 'set-url', '--push', 'origin', remote);
+  }
 }
-function lab(t) {
+function lab(t, { inHarness = true } = {}) {
   const house = casaDePrueba('otro-repo');
   t.after(house.limpiar);
   const home = fs.realpathSync(house.home);
   fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
   const repos = fs.realpathSync(house.repos);
   const outer = path.join(repos, 'Portal');
-  newRepo(outer, path.join(repos, 'Portal.git'), 'RepoAzureDevOps/');
+  newRepo(outer, path.join(repos, 'Portal.git'), 'RepoAzureDevOps/', inHarness);
   const inner = path.join(outer, ...INNER.split('/'));
-  newRepo(inner, path.join(repos, 'BaseDeDatos.git'));
+  newRepo(inner, path.join(repos, 'BaseDeDatos.git'), undefined, inHarness);
   return { home, outer, inner };
 }
 const decide = (L, command) => BRAKE().decidir({ command, cwd: L.outer, sid: SESSION, home: L.home });
@@ -134,6 +143,11 @@ test('T3 LoSensibleQueSale_FrenaEnElRepoDelCd @T-1466', (t) => {
   passes(decide(L, `cd ${INNER} && git push origin otra`), 'la rama ya empujada');
   const request = decide(L, `cd ${INNER} && gh pr create --fill`);
   assert.ok(request && request.texto && /riesgo alto/i.test(request.texto), JSON.stringify(request));
+  // in a product, the same push leaves as before 14/12: with the usual permission window, no brake (T-2136)
+  const P = lab(t, { inHarness: false });
+  write(P.inner, RISKY, 'module.exports = "nueva";\n');
+  const product = decide(P, `cd ${INNER} && git add -A && git commit -m x && git push origin dev`);
+  assert.ok(product && product.pregunta && !product.texto, JSON.stringify(product));
 });
 
 // T7 AOtraRamaOAUnaDireccion_CuentaTodoLoQueLleva @T-1466
@@ -144,7 +158,7 @@ test('T7 AOtraRamaOAUnaDireccion_CuentaTodoLoQueLleva @T-1466', (t) => {
   const risky = (d, what) => assert.ok(d && d.texto && /riesgo alto/i.test(d.texto) && d.texto.includes('BaseDeDatos') && d.texto.includes('vieja.js'), `${what}: ${JSON.stringify(d)}`);
   passes(decide(L, `cd ${INNER} && git push origin dev`), 'dev ya empujada a dev');
   risky(decide(L, `cd ${INNER} && git push origin dev:main`), 'dev empujada a main');
-  risky(decide(L, `cd ${INNER} && git push ${git(L.inner, 'remote', 'get-url', 'origin')} dev`), 'a una dirección');
+  risky(decide(L, `cd ${INNER} && git push ${git(L.inner, 'remote', 'get-url', '--push', 'origin')} dev`), 'a una dirección');
   // la rama principal que trae lo de otra rama del remoto y se empuja: main lo recibe, aunque el remoto ya lo tenga
   git(L.inner, 'switch', '-q', 'main');
   git(L.inner, 'merge', '-q', '--ff-only', 'origin/dev');

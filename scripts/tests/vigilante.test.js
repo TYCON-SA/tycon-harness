@@ -652,7 +652,7 @@ test('W5: con dos vidas archivadas de la misma huella, el dedup mira la MÁS REC
 // que nadie lo vea: la raíz del repo calculada un nivel corta (los borradores y la foto de la noche
 // irían a parar adentro de `scripts/`), el traductor de opciones viejas buscando la ruta de antes
 // (la opción vieja de la fecha dejaría de andar sin error), y el pipeline nocturno o el banco llamando la ruta vieja,
-// que sólo existe como reemplazo y que la copia pública no lleva. Las rutas viejas salen del mapa,
+// que ya no existe. Las rutas viejas salen del mapa,
 // nunca escritas acá.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -660,16 +660,14 @@ const R4_RAIZ = _path.resolve(__dirname, '..', '..');
 const R4_MAPA = _path.join(R4_RAIZ, 'scripts', 'lib', 'renames.json');
 const R4_CON_MAPA = _fs.existsSync(R4_MAPA);
 const R4_NUEVA = 'scripts/nightly/watcher';
-/** Las dos entradas del mapa (carpeta y archivo). Sin ellas el mapa está roto: falla, no se saltea. */
+/** La entrada de carpeta del mapa. Sin ella el mapa está roto: falla, no se saltea. */
 function r4Entradas() {
   const R4 = JSON.parse(_fs.readFileSync(R4_MAPA, 'utf8')).entries.filter((e) => e && e.batch === 'R4');
   const carpeta = R4.find((e) => e.kind === 'folder' && e.new === R4_NUEVA);
-  const archivo = R4.find((e) => e.kind === 'file' && e.new === `${R4_NUEVA}/vigilante.js`);
   assert.ok(carpeta, `el mapa no tiene la entrada de carpeta de ${R4_NUEVA}`);
-  assert.ok(archivo, `el mapa no tiene la entrada de ${R4_NUEVA}/vigilante.js`);
-  return { carpeta, archivo };
+  return { carpeta };
 }
-/** Una noche en modo que no escribe (`--dry-run --json`), con HOME de mentira: el reemplazo anota su uso ahí. */
+/** Una noche en modo que no escribe (`--dry-run --json`), con HOME de mentira: la opción vieja anota su uso ahí. */
 function r4Noche(guion, extra = []) {
   const dir = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-r4-'));
   const fixture = _path.join(dir, 'fix'); const out = _path.join(dir, 'out'); const home = _path.join(dir, 'home');
@@ -731,20 +729,6 @@ test('T30 R4_Watcher_YmlBenchAndDefaults — la opción vieja de la fecha se tra
     assert.ok(a.status === 0 && a.json, `la nueva contesta (si no, «iguales» sería dos caídas iguales): ${a.stderr.slice(0, 300)}`);
     const b = r4Noche(GUION, [`--${op.old}`, '2026-08-31']);
     assert.deepStrictEqual([b.status, b.json], [a.status, a.json], 'la opción vieja se traduce desde la ruta nueva (aliasArgv)');
-  });
-
-test('T30 R4_Watcher_YmlBenchAndDefaults — la ruta vieja es el reemplazo generado y da la misma salida',
-  { skip: !R4_CON_MAPA && 'NO MEDIDO — copia pública sin el mapa' }, () => {
-    const L = require(_path.join(R4_RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-    const { archivo } = r4Entradas();
-    const viejo = _path.join(R4_RAIZ, archivo.old);
-    assert.ok(_fs.existsSync(viejo) && L.isGeneratedShim(archivo.old, _fs.readFileSync(viejo, 'utf8')), `${archivo.old} es el reemplazo generado, tal cual`);
-    assert.strictEqual(_path.resolve(L.shimTarget(viejo)), GUION, `${archivo.old} lanza el de ${R4_NUEVA}/`);
-    const a = r4Noche(GUION, ['--today', '2026-08-31']);
-    const b = r4Noche(viejo, ['--today', '2026-08-31']);
-    assert.ok(a.status === 0 && a.json, `la nueva contesta (si no, «iguales» sería dos caídas iguales): ${a.stderr.slice(0, 300)}`);
-    assert.deepStrictEqual([b.status, b.json], [a.status, a.json], 'misma salida y código por las dos rutas');
-    assert.strictEqual(b.escribio, false, 'tampoco escribe por la vieja');
   });
 
 test('T30 R4_Watcher_YmlBenchAndDefaults — el pipeline, el banco y el adaptador de Codex nombran la ruta nueva',

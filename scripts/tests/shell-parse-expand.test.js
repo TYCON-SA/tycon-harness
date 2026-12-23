@@ -200,6 +200,27 @@ test('ExpandWord_AnsiCWithoutNul_NotCut', () => {
   assert.ok(lits(`'/tmp/ok${mark}'/../../etc`).includes(`/tmp/ok${mark}/../../etc`));
 });
 
+// los `$'…'` como los dejan /bin/bash 3.2 y `zsh -f` 5.9 (medido con los dos shells): bash entiende `\x{…}` y deja un
+// escape que no conoce con su barra; bash 3.2 no conoce `\u` ni `\U`; zsh lee `\x`, `\u` y `\U` sin cifras como el NUL
+test('DecodeAnsiC_ComoLosShells_BashBash32YZsh', () => {
+  const nul = String.fromCharCode(0);
+  assert.equal(sp.decodeAnsiC('\\x{41}'), 'A', 'bash: \\x{41} es A');
+  assert.equal(sp.decodeAnsiC('\\x{164}'), 'd', 'bash: de \\x{…} queda el último byte');
+  assert.equal(sp.decodeAnsiC('\\u'), '\\u', 'bash: \\u sin cifras queda con su barra');
+  assert.equal(sp.decodeAnsiC('\\cA'), String.fromCharCode(1), 'bash: \\cA es el control A');
+  assert.equal(sp.decodeAnsiC(`\\c${String.fromCodePoint(0x915)}`), nul, 'bash: \\cX toma el primer byte de X');
+  assert.equal(sp.decodeAnsiC32('\\U0001F600'), '\\U0001F600', 'bash 3.2: \\U queda tal cual');
+  assert.equal(sp.decodeAnsiC32('\\u0027'), '\\u0027', 'bash 3.2: \\u queda tal cual');
+  assert.equal(sp.decodeAnsiC('\\u0027'), "'", 'bash: \\u0027 es una comilla');
+  assert.equal(sp.decodeAnsiCZsh('\\x'), nul, 'zsh: \\x sin cifras es el NUL');
+  assert.equal(sp.decodeAnsiCZsh('\\x{41}'), `${nul}{41}`, 'zsh no entiende \\x{…}');
+  assert.equal(sp.decodeAnsiCZsh('\\cA'), 'cA', 'zsh: \\c deja la letra');
+  assert.equal(sp.decodeAnsiCZsh('\\C-@z'), `${nul}z`, 'zsh: \\C-@ es el NUL');
+  assert.deepEqual(tokens("rm $'\\x{41}'"), ['rm', 'A'], 'el lector lee el `$\'…\'` con el decodificador de bash');
+  // printf y echo -e siguen con sus escapes: `\x{…}` no es de ellos
+  assert.equal(sp.leerComando("printf '\\x{41}' > /tmp/a.txt", { cwd: '/tmp', home: '/home/x' }).escrituras[0].texto, '\\x{41}');
+});
+
 // ── T6 · variables, modificadores y arreglos ────────────────────────────────────────────────────
 test('ExpandWord_VariablesModifiersArrays', () => {
   const ctx = commandVariables('X=a');

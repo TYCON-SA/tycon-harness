@@ -3,8 +3,8 @@
 //
 // Por qué existe: al abrir una sesión corren ~40 ganchos a la vez y la sesión espera al más lento. Los avisos de abajo
 // lanzan decenas de git o esperan la red: solos tardan 1-2 s y, con la máquina cargada, de 4 a 9 s cada uno.
-// Los enganchados: el del banco, el del freno de producción, el de dependencias, el de pedidos trabados, el de
-// ejecuciones sin cerrar y el de pendientes fuera de la puerta.
+// Los enganchados: el del banco, el del freno de producción, el de dependencias, el de pedidos trabados y el de
+// ejecuciones sin cerrar.
 //
 // Qué hace, con la misma mecánica que el aviso de retrospectivas y el de lo terminado sin cerrar: el arranque dice lo
 // que dejó la mirada ANTERIOR, con su edad, y lanza la de ahora de fondo, que deja su texto para el arranque siguiente.
@@ -15,7 +15,7 @@
 //   · `repeat: true`, para el que habla en cada arranque (el banco en rojo, las dependencias): todo arranque dice el
 //     último texto, también dos sesiones que abren juntas; la vuelta siguiente lo reemplaza, y si no tiene nada que
 //     decir deja un texto vacío, que calla.
-//   · sin `repeat`, para el que dice cada cosa una vez (las ejecuciones sin cerrar, los pendientes fuera de la puerta):
+//   · sin `repeat`, para el que dice cada cosa una vez (las ejecuciones sin cerrar):
 //     el arranque que lo toma lo saca del disco con un renombre, así sale una sola vez, un arranque más tarde. Sale
 //     aunque sea viejo, con su edad: la vuelta ya anotó que lo dijo y no lo vuelve a decir.
 //     Si nadie lo tomó todavía, la vuelta siguiente suma su texto al guardado, y una vacía no lo borra.

@@ -395,7 +395,7 @@ cambio_tipico; rc="$(correr)"
 # el script copiado solo, sin el descubridor de stories al lado: no puede saber si el repo usa el pipeline
 SIN_PIPELINE=1 repo; cambio_tipico
 SOLO="${TMP}/solo/scripts/ci"; mkdir -p "${SOLO}" "${TMP}/solo/scripts/lib" "${TMP}/solo/scripts/publishing"
-cp "${SCRIPT}" "${SOLO}/" && cp "${AQUI}/scripts/lib/legacy-names.js" "${TMP}/solo/scripts/lib/" 2>/dev/null
+cp "${SCRIPT}" "${SOLO}/" && cp "${AQUI}/scripts/lib/legacy-names.js" "${AQUI}/scripts/lib/clean-git-env.js" "${TMP}/solo/scripts/lib/" 2>/dev/null
 [ -f "${AQUI}/scripts/publishing/denylist.json" ] && cp "${AQUI}/scripts/publishing/denylist.json" "${TMP}/solo/scripts/publishing/"
 env -u TYPESAFE_API_KEY node "${SOLO}/reviewer-rules.js" --staged --repo "${TMP}/r" > "${TMP}/o.txt" 2>&1
 [ "$(grep -c 'movela a «Reglas para revisores»' "${TMP}/o.txt")" = "2" ] && ok "T20 SinDescubridor_AvisaComoHoy @story-8.106 @ac-4 — «no sé» avisa" \

@@ -237,7 +237,6 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/hooks/extension-notices.js](pieces/machine.en.md#scriptshooksextension-noticesjs)
 - [scripts/hooks/missing-path-notice.js](pieces/machine.en.md#scriptshooksmissing-path-noticejs)
 - [scripts/hooks/deprecated-session-notice.js](pieces/machine.en.md#scriptshooksdeprecated-session-noticejs)
-- [scripts/hooks/deprecated-read-notice.js](pieces/machine.en.md#scriptshooksdeprecated-read-noticejs)
 - [skills/tycon-pipeline/scripts/lib/deprecated.js](pieces/machine.en.md#skillstycon-pipelinescriptslibdeprecatedjs)
 - [skills/tycon-pipeline/scripts/on-deprecated-edit.js](pieces/machine.en.md#skillstycon-pipelinescriptson-deprecated-editjs)
 - [scripts/hooks/cover-secrets.js](pieces/machine.en.md#scriptshookscover-secretsjs)

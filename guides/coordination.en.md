@@ -38,6 +38,12 @@ could never be confirmed, so it is not written: the confirmed one is withdrawn f
 alive (her tab was closed), another session withdraws her with `marker.js withdraw-relay --session <her id>`, with the
 owner's click; the command refuses if the session list cannot be read cleanly or if that session is still alive.
 
+The designation, its confirmation and its withdrawal are kept in the common signature record (`signatures.jsonl`, in the
+state folder), with a copy in `gates.log` for an earlier version of the harness. Emptying `gates.log` no longer removes
+the coordinator or the answers to a review: deleting the common record does. To start from scratch, delete all three:
+`gates.log`, `signatures.jsonl` and `signatures-converted.json`. If only the common record is missing and `gates.log` has
+copies of what was there, the harness does not guess: it says the record cannot be read.
+
 On being designated, the session is told to read this guide, and it is told again after compacting or clearing its
 conversation, because that is when it gets lost. **Clearing the conversation takes away the designation**: for the harness
 it is another conversation. The session is told how to get it back, but does not get it back by itself: the owner has to

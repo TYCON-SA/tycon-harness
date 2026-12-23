@@ -1092,6 +1092,67 @@ test('T15 Pipeline_SameExportsAsThePhoto @story-8.163 @ac-15', () => {
   assert.deepStrictEqual(JSON.parse(r.stdout), [], 'ninguna exportación quedó vacía');
 });
 
+// Las bibliotecas que piden la carpeta de la corrida la cargan de lib/run-dir.js, que tiene la función, y no de
+// pipeline.js entero. Muchas de esas cargas van dentro de un try: un nombre mal escrito ahí no tira, el catch se lo
+// traga y la corrida sigue sin carpeta. Por eso cada carga se lee del código y se busca en lo que exporta run-dir.js.
+// El número es cuántas llamadas a resolveRunDir piden a run-dir.js en cada archivo, exacto: con una ruta mal escrita, una falta.
+const LOADS_RUN_DIR = {
+  'scripts/lib/signature-list.js': 1,
+  'skills/tycon-pipeline/scripts/lib/codex-reviewers.js': 1,
+  'skills/tycon-pipeline/scripts/lib/compare-previous.js': 1,
+  'skills/tycon-pipeline/scripts/lib/critical-display.js': 1,
+  'skills/tycon-pipeline/scripts/lib/manual-checks.js': 1,
+  'skills/tycon-pipeline/scripts/lib/marker-lifecycle.js': 1,
+  'skills/tycon-pipeline/scripts/lib/plan-display.js': 1,
+  'skills/tycon-pipeline/scripts/lib/waiver-display.js': 1,
+  'skills/tycon-pipeline/scripts/lib/marker-complete-step.js': 5,
+};
+const RUN_DIR_LITERAL = String.raw`(?:'\./run-dir\.js'|path\.join\(SKILL_LIB, 'run-dir\.js'\))`;
+// los nombres que un archivo le pide a run-dir.js: `require(<run-dir>).nombre` y `const { a, b } = require(<run-dir>)`
+function namesFromRunDir(text) {
+  const names = [];
+  for (const m of text.matchAll(new RegExp(String.raw`require\(${RUN_DIR_LITERAL}\)\s*\.\s*([A-Za-z_$][\w$]*)`, 'g'))) names.push(m[1]);
+  for (const m of text.matchAll(new RegExp(String.raw`const\s*\{([^}]*)\}\s*=\s*require\(${RUN_DIR_LITERAL}\)`, 'g'))) {
+    for (const part of m[1].split(',')) { const n = part.split(':')[0].trim(); if (n) names.push(n); }
+  }
+  return names;
+}
+
+test('T15c Pipeline_LibsLoadRunDirDirectly: cada nombre que piden a run-dir.js existe, aunque esté dentro de un try', () => {
+  const REPO = path.resolve(SCRIPTS, '..', '..', '..');
+  const runDir = require(path.join(LIB, 'run-dir.js'));
+  for (const [rel, expected] of Object.entries(LOADS_RUN_DIR)) {
+    const text = fs.readFileSync(path.join(REPO, rel), 'utf8');
+    const names = namesFromRunDir(text);
+    for (const n of names) assert.strictEqual(typeof runDir[n], 'function', `${rel} pide «${n}» a run-dir.js, que no lo exporta`);
+    const viaRunDir = names.filter((n) => n === 'resolveRunDir').length;
+    assert.strictEqual(viaRunDir, expected, `${rel}: ${expected} llamada(s) a resolveRunDir desde run-dir.js, y hay ${viaRunDir}`);
+    assert.doesNotMatch(text, /pipeline\.js'\)\)?\s*\.\s*resolveRunDir\b|\{[^}]*\bresolveRunDir\b[^}]*\}\s*=\s*require\([^)]*pipeline\.js'\)/,
+      `${rel} vuelve a pedir resolveRunDir a pipeline.js`);
+  }
+  // un nombre mal escrito dentro de un try se ve igual
+  assert.deepStrictEqual(namesFromRunDir("try { rd = require('./run-dir.js').resolveRunDri(a); } catch (e) { rd = null; }"), ['resolveRunDri']);
+  assert.strictEqual(typeof runDir.resolveRunDri, 'undefined');
+});
+
+test('T15d Pipeline_RunDirSameAnswerBothWays: run-dir.js y pipeline.js dan la misma carpeta', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'split-run-dir-'));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'split-run-dir-repo-')));
+  const runFolder = path.join(repo, '.advisors', 'pipeline-runs', 'x-20261223000000');
+  fs.mkdirSync(runFolder, { recursive: true });
+  const marker = { storyId: 'x', repoPath: repo, runDir: runFolder };
+  const code = `const a = require(${JSON.stringify(path.join(LIB, 'run-dir.js'))}); const b = require(${JSON.stringify(path.join(SCRIPTS, 'pipeline.js'))});
+const m = ${JSON.stringify(marker)}; const r = ${JSON.stringify(repo)};
+process.stdout.write(JSON.stringify([[a.resolveRunDir(r, 'x', false, undefined, { marker: m }), b.resolveRunDir(r, 'x', false, undefined, { marker: m })],
+  [a.resolveRunDir(r, 'y', false, undefined, { marker: null }), b.resolveRunDir(r, 'y', false, undefined, { marker: null })],
+  [a.resolveRunDir(r, 'x', false, undefined), b.resolveRunDir(r, 'x', false, undefined)]]));`;
+  const out = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env: entorno(home), timeout: 30000, windowsHide: true });
+  assert.strictEqual(out.status, 0, out.stderr);
+  const pairs = JSON.parse(out.stdout);
+  assert.strictEqual(pairs[0][0], runFolder, 'con el marcador, su carpeta');
+  for (const [direct, viaIndex] of pairs) assert.strictEqual(direct, viaIndex, 'la misma respuesta por los dos caminos');
+});
+
 test('T16 Pipeline_ModulesAreSensitive @story-8.163 @ac-16', () => {
   const { esSensible } = require(path.join(LIB, 'save-ok.js'));
   const foto = JSON.parse(fs.readFileSync(FOTO_PIPELINE, 'utf8'));

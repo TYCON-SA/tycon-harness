@@ -2677,7 +2677,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.95 (T6-T10, T18): los avisos del código deprecado (arranque, lectura, también desde Codex) y la entrada podrida en la foto de la noche. Con HOME de prueba por caso.",
+      "__nota": "story 8.95 (T6-T10, T18): el aviso del código deprecado al arrancar y la entrada podrida en la foto de la noche. Con HOME de prueba por caso.",
       "raiz": "arnes",
       "ruta": "tests/deprecated-notices.test.js",
       "requiere": []
@@ -3863,7 +3863,7 @@
       "requiere": []
     },
     {
-      "__nota": "los pendientes escritos fuera de la puerta (T-596): el detector compara por clave con el commit anterior y el aviso de arranque los dice una vez. Repos y carpetas de estado temporales, con un caso de fines de renglón de Windows.",
+      "__nota": "los pendientes escritos fuera de la puerta (T-596): el detector compara por clave con el commit anterior y el control del commit frena abrir uno. Repos temporales, con un caso de fines de renglón de Windows.",
       "raiz": "arnes",
       "ruta": "tests/pending-outside-door.test.js",
       "requiere": []
@@ -5504,6 +5504,12 @@
       "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa. También los escapes en los dos registros (appendEscape y readEscapes): cada escritor pasa por la función y nadie más escribe bypass.log; ningún lector de firmas cuenta un escape; los informes cuentan cada escape una vez.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la designación de la coordinadora y las respuestas a una revisión en el registro común (scripts/lib/signature-log.js appendSuceso, convertirSucesos, bitacoraConSucesos): la copia en gates.log, la conversión de lo que trae una versión de antes sin repetir, el candado con cuatro procesos a la vez, la marca, borrar el común o la marca, y la mezcla por posición. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-events.test.js",
       "requiere": []
     },
     {

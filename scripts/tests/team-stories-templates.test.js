@@ -110,10 +110,7 @@ test('T44 TeamStoriesTemplates_GithubGate_PublicWorkflowRules — las reglas de 
   assert.match(text, /GATE="\$\{TCG\}\/scripts\/ci\/tycon-ci-gate\.js"/, 'el portón es el del arnés público clonado');
   assert.match(text, /node "\$\{GATE\}" --repo "\$\{GITHUB_WORKSPACE\}" --base "origin\/\$\{BASE\}"/, 'corre el portón contra la rama destino del pedido');
   assert.match(text, /^on:\n {2}pull_request:/m, 'corre en los pedidos');
-  // Actions corre los pasos con `bash -e`: el código de gitleaks se captura sin cortar el paso, así un hallazgo se muestra
-  // antes del rojo
-  assert.match(text, /2>&1\) && RC=0 \|\| RC=\$\?/, 'el código de gitleaks se captura sin que bash -e corte el paso');
-  assert.ok(!/^\s*RC=\$\?\s*$/m.test(text), 'ningún RC=$? suelto después de una sustitución que puede salir distinto de 0');
+  assert.match(text, /SCAN="\$\{RUNNER_TEMP\}\/tcg\/scripts\/ci\/secret-scan\/scan-pr\.sh"/, 'el buscador de secretos es el del arnés público clonado');
   // el espejo: la misma plantilla con un secreto sale rota en la regla `secrets`
   assert.ok(check(`${text}\n# \${{ secrets.X }}\n`).some((b) => b.rule === 'secrets'), 'el control ve un secreto agregado');
 });

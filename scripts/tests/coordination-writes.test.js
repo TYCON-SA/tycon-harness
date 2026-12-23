@@ -71,12 +71,23 @@ const retirada = (sesion) => renglon({ ts: '2026-11-04T21:00:00.000Z', name: 're
 const registro = (toy) => path.join(toy.estado, 'gates.log');
 const designar = (toy, sesion = COORD) => fs.appendFileSync(registro(toy), designacion(sesion));
 const retirar = (toy, sesion = COORD) => fs.appendFileSync(registro(toy), retirada(sesion));
+// La memoria de quién coordina se arma sobre el registro común, donde vive la designación (signature-log.js): las
+// pruebas de la memoria escriben ahí, con cada designación como suceso.
+const comun = (toy) => path.join(toy.estado, 'signatures.jsonl');
+const enComun = (texto) => texto.split('\n').map((l) => {
+  if (!l.includes('relay-designation')) return l;
+  const o = JSON.parse(l);
+  return JSON.stringify({ ts: o.ts, event: 'designation', designation: o });
+}).join('\n');
 
 const opts = (toy) => ({ home: toy.casa, stateDir: toy.estado, installedRoots: [toy.arnes] });
 const editar = (toy, archivo, sid = COORD, tool = 'Edit') => HANDLER.handle(
   { hook_event_name: 'PreToolUse', session_id: sid, tool_name: tool, tool_input: { file_path: archivo }, cwd: toy.raiz }, opts(toy));
-const consola = (toy, cmd, sid = COORD, cwd = toy.raiz) => conEnv(SOLO_ESTE, () => BASH.handle(
-  { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: cmd }, cwd }, opts(toy)));
+// El proceso de la herramienta, de prueba: sin él, cada comando negado sale a buscarlo entre los procesos de la máquina,
+// que en Windows es una consulta de varios segundos. La consulta de verdad la corre T3c.
+const CLICK_DE_PRUEBA = { pid: 4242, inicio: 'jue 21 nov 10:00' };
+const consola = (toy, cmd, sid = COORD, cwd = toy.raiz, herramienta = CLICK_DE_PRUEBA) => conEnv(SOLO_ESTE, () => BASH.handle(
+  { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: cmd }, cwd }, { ...opts(toy), herramienta }));
 const negada = (r) => Boolean(r && r.block && r.block.includes(NIEGA));
 const erroresDeGanchos = (toy) => { try { return fs.readFileSync(path.join(toy.estado, 'hook-errors.log'), 'utf8'); } catch { return ''; } };
 
@@ -123,6 +134,16 @@ test('T3 Coordinadora_Consola_SeNiega @story-8.212 @ac-3', (t) => {
   // lo que un guion de archivo escribe por dentro no se mira (decisión 10)
   fs.writeFileSync(path.join(toy.notas, 'guion.js'), "require('fs').writeFileSync(process.argv[2], 'x');\n");
   assert.ok(!negada(consola(toy, 'node notas/guion.js acme/f')), 'el guion de archivo pasa (decisión 10)');
+});
+
+// 🔴 Falla con: la consulta de los procesos de la máquina (la única de esta suite que no va de prueba) que tira un error
+//    o deja pasar el comando. Encuentre la herramienta o no (en la CI no hay ninguna), sin el click se niega y dice por qué.
+test('T3c Coordinadora_ConsultaDeProcesosDeVerdad_SeNiega @story-8.212 @ac-3 @T-2163', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  const r = consola(toy, 'echo x > acme/a.md', COORD, toy.raiz, null);
+  assert.ok(negada(r), 'se niega');
+  assert.match(r.block, /Ahora: (no encontré el proceso de la herramienta|no pude leer los procesos de la máquina|no hay un click)/);
 });
 
 test('T4 Coordinadora_ArchivoNuevo_SeNiega @story-8.212 @ac-4', (t) => {
@@ -205,7 +226,7 @@ test('T10 Despachador_OrdenDelHandler @story-8.212 @ac-1', () => {
 
 test('T12 Designacion_ConMemoria @story-8.212 @ac-11', (t) => {
   const toy = casaNueva(t);
-  const log = registro(toy);
+  const log = comun(toy);
   // un registro de 14 MB sin designación
   const relleno = renglon({ ts: '2026-11-04T19:00:00.000Z', name: 'story-gate', status: 'pass', sesion: 'ses-x', reason: 'r'.repeat(380) });
   fs.writeFileSync(log, relleno.repeat(Math.ceil((14 * 1024 * 1024) / relleno.length)));
@@ -237,7 +258,7 @@ test('T12 Designacion_ConMemoria @story-8.212 @ac-11', (t) => {
   assert.strictEqual(r4.session, null, 'una retirada agregada deja sin coordinadora');
   igualQueEntero(r4);
 
-  fs.writeFileSync(log, designacion(OTRA));
+  fs.writeFileSync(log, enComun(designacion(OTRA)));
   const enteras = lecturas.enteras;
   assert.strictEqual(quien().session, OTRA, 'achicado: se lee entero');
   assert.ok(lecturas.enteras > enteras);
@@ -333,11 +354,11 @@ test('T8b SinDato_CdSinResolver_Pasa @story-8.212 @ac-8', (t) => {
 
 test('T12b Designacion_RenglonAMedias_YRegistroReescrito @story-8.212 @ac-11', (t) => {
   const toy = casaNueva(t);
-  const log = registro(toy);
+  const log = comun(toy);
   const quien = () => CW.currentCoordinator({ stateDir: toy.estado }).session;
   // la primera lectura, entera, llega con un renglón a medio escribir: al completarse se tiene que ver
-  const otra = designacion(OTRA);
-  fs.writeFileSync(log, designacion(COORD) + otra.slice(0, 40));
+  const otra = enComun(designacion(OTRA));
+  fs.writeFileSync(log, enComun(designacion(COORD)) + otra.slice(0, 40));
   assert.strictEqual(quien(), COORD);
   fs.appendFileSync(log, otra.slice(40));
   assert.strictEqual(quien(), OTRA, 'el renglón completado cuenta');
@@ -346,15 +367,15 @@ test('T12b Designacion_RenglonAMedias_YRegistroReescrito @story-8.212 @ac-11', (
   fs.ftruncateSync(fd, 0);
   fs.closeSync(fd);
   const relleno = renglon({ ts: '2026-11-04T19:00:00.000Z', name: 'story-gate', status: 'pass', sesion: 'ses-x', reason: 'r'.repeat(300) });
-  fs.appendFileSync(log, relleno.repeat(4) + designacion(COORD));
+  fs.appendFileSync(log, relleno.repeat(4) + enComun(designacion(COORD)));
   assert.strictEqual(quien(), COORD, 'reescrito: se lee entero, no desde el desplazamiento viejo');
   // el mismo tamaño con otra hora: otra designación del mismo largo se ve
   const AAAA = 'ses-aaaa';
   const BBBB = 'ses-bbbb';
-  fs.writeFileSync(log, designacion(AAAA));
+  fs.writeFileSync(log, enComun(designacion(AAAA)));
   fs.utimesSync(log, new Date('2026-11-04T10:00:00Z'), new Date('2026-11-04T10:00:00Z'));
   assert.strictEqual(quien(), AAAA);
-  fs.writeFileSync(log, designacion(BBBB));
+  fs.writeFileSync(log, enComun(designacion(BBBB)));
   fs.utimesSync(log, new Date('2026-11-04T11:00:00Z'), new Date('2026-11-04T11:00:00Z'));
   assert.strictEqual(quien(), BBBB, 'mismo tamaño, otra hora: se lee de nuevo');
   // otro archivo en el mismo lugar (otro ino): se lee entero aunque empiece igual
@@ -363,7 +384,7 @@ test('T12b Designacion_RenglonAMedias_YRegistroReescrito @story-8.212 @ac-11', (
   fs.readFileSync = function (p, ...r) { if (String(p) === log) lecturas.enteras++; return leer.call(fs, p, ...r); };
   t.after(() => { fs.readFileSync = leer; });
   const nuevo = `${log}.nuevo`;
-  fs.writeFileSync(nuevo, designacion(BBBB) + designacion(AAAA));
+  fs.writeFileSync(nuevo, enComun(designacion(BBBB) + designacion(AAAA)));
   fs.renameSync(nuevo, log);
   assert.strictEqual(quien(), AAAA);
   assert.strictEqual(lecturas.enteras, 1, 'otro ino: una lectura entera');
@@ -373,10 +394,10 @@ test('T12c Designacion_SinCarpetaDeCoordinacion_GuardaLaMemoria @story-8.212 @ac
   // una máquina sin coordinadora no tiene `<estado>/coordination/`: la memoria se guarda igual y no se anota un error
   const toy = casaNueva(t);
   fs.rmSync(path.join(toy.estado, 'coordination'), { recursive: true, force: true });
-  fs.writeFileSync(registro(toy), renglon({ ts: '2026-11-04T19:00:00.000Z', name: 'story-gate', status: 'pass', sesion: 'ses-x' }));
+  fs.writeFileSync(comun(toy), renglon({ ts: '2026-11-04T19:00:00.000Z', name: 'story-gate', status: 'pass', sesion: 'ses-x' }));
   const lecturas = { enteras: 0 };
   const leer = fs.readFileSync;
-  fs.readFileSync = function (p, ...r) { if (String(p) === registro(toy)) lecturas.enteras++; return leer.call(fs, p, ...r); };
+  fs.readFileSync = function (p, ...r) { if (String(p) === comun(toy)) lecturas.enteras++; return leer.call(fs, p, ...r); };
   t.after(() => { fs.readFileSync = leer; });
   assert.strictEqual(CW.currentCoordinator({ stateDir: toy.estado }).session, null);
   assert.strictEqual(CW.currentCoordinator({ stateDir: toy.estado }).session, null);
@@ -519,8 +540,8 @@ test('T15 Coordinadora_SedConComillaMetida_EditaSuMemoria @T-967', (t) => {
   const meter = `'"'"'`;
   const expr = `'s|^a.*|b: x=${meter}q(\\$id){ y }${meter} -f id="$ID" y z|'`;
   for (const cmd of [
-    `sed -i '' ${expr} ${memo} && tail -1 ${memo}`,
-    `sed -i '' 's|a|x${meter}y|' ${memo}`,
+    sh`sed -i '' ${expr} ${memo} && tail -1 ${memo}`,
+    sh`sed -i '' 's|a|x${meter}y|' ${memo}`,
   ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
   // un archivo del repo sigue frenado, con la misma expresión y nombrado entero (sin la comilla suelta)
   const r = consola(toy, `sed -i '' ${expr} r.md`, COORD, toy.repo);
@@ -572,21 +593,20 @@ test('T16 Coordinadora_SigueElCdDelComando @T-1048', (t) => {
   const toy = casaNueva(t);
   designar(toy);
   for (const cmd of [
-    `cat /etc/hosts; echo; cd ${toy.notas}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`,
-    `echo hola\ncd ${toy.notas}\ngh pr checks 1 > c.txt`,
-    `cd ${toy.repo} && S=${toy.notas}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
+    sh`cat /etc/hosts; echo; cd ${toy.notas}; set -o pipefail; gh pr checks 1 > c.txt 2>&1; echo rc=$?`,
+    sh`echo hola\ncd ${toy.notas}\ngh pr checks 1 > c.txt`,
+    sh`cd ${toy.repo} && S=${toy.notas}; for n in 1 2; do gh pr checks $n > $S/c$n.txt; done`,
   ]) assert.ok(!negada(consola(toy, cmd, COORD, toy.repo)), cmd);
   // las negativas: el cd lleva a un repo (o al arnés instalado), del principio o del medio
   for (const cmd of [
-    `echo hola; cd ${toy.repo}; echo x > a.txt`,
-    `cat /etc/hosts; cd ${toy.puesto}; gh pr checks 1 > c.txt`,
-    `cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
-    `echo hola; cd ${toy.arnes}; echo x > a.txt`,
+    sh`echo hola; cd ${toy.repo}; echo x > a.txt`,
+    sh`cat /etc/hosts; cd ${toy.puesto}; gh pr checks 1 > c.txt`,
+    sh`cd ${toy.notas}; echo x > a.txt; cd ${toy.repo}; echo y > b.txt`,
+    sh`echo hola; cd ${toy.arnes}; echo x > a.txt`,
   ]) assert.ok(negada(consola(toy, cmd, COORD, toy.notas)), cmd);
 });
 
 // El freno de escrituras con el click del dueño: lo que el comando dispara entero, antes de pedir el cuadro o gastar el click
-const CLICK_DE_PRUEBA = { pid: 4242, inicio: 'jue 21 nov 10:00' };
 const sinClick = () => ({ ok: false, motivo: 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar' });
 const conClick = (id) => () => ({ ok: true, aprobacion: { id }, via: 'click' });
 const clickUsado = (toy, id) => fs.existsSync(path.join(toy.estado, 'owner-approvals', 'usadas', id));
@@ -657,7 +677,7 @@ test('T18 CarpetaQueVuelveDeLaPapelera_ConLasConstanciasDeGit_SeFirma @T-1957', 
   const toy = casaFueraDeLaTemporal(t);
   designar(toy);
   const copia = copiaEnLaPapelera(toy);
-  const vuelve = `mv ${copia} ${toy.raiz}/`;
+  const vuelve = sh`mv ${copia} ${toy.raiz}/`;
   // otra sesión: pasa sin nada
   assert.strictEqual(conElClick(toy, vuelve, sinClick, OTRA), null, 'otra sesión, pasa');
   // la coordinadora: es su regla la que pide el click, y con él pasa y lo gasta
@@ -674,7 +694,7 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
   designar(toy);
   const copia = copiaEnLaPapelera(toy);
   // adentro de un repo
-  const adentro = conElClick(toy, `mv ${copia} acme/`, conClick('click-adentro'), OTRA);
+  const adentro = conElClick(toy, sh`mv ${copia} acme/`, conClick('click-adentro'), OTRA);
   assert.ok(adentro && adentro.block && CONSTANCIA_A_MANO.test(adentro.block), adentro && adentro.block);
   // una constancia cambiada u otra nueva
   for (const [archivo, texto] of [['a.json', '{"a":2}\n'], ['b.json', '{}\n']]) {
@@ -682,7 +702,7 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
     const antes = fs.existsSync(ruta) ? fs.readFileSync(ruta, 'utf8') : null;
     fs.writeFileSync(ruta, texto);
     for (const sid of [OTRA, COORD]) {
-      const r = conElClick(toy, `mv ${copia} ${toy.raiz}/`, conClick(`click-${archivo}`), sid);
+      const r = conElClick(toy, sh`mv ${copia} ${toy.raiz}/`, conClick(`click-${archivo}`), sid);
       assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${archivo} ${sid}: ${r && r.block}`);
       assert.ok(!clickUsado(toy, `click-${archivo}`), 'el click no se gastó');
     }
@@ -690,30 +710,30 @@ test('T19 CarpetaQueVuelveDeLaPapelera_ConUnaConstanciaNuevaOAdentroDeUnRepo_Fre
   }
   // a un lugar que ya existe, copiada en vez de movida, o sin su `.git`: como siempre
   fs.mkdirSync(path.join(toy.raiz, 'ocupado', 'acme--wt'), { recursive: true });
-  for (const cmd of [`mv ${copia} ${toy.raiz}/ocupado/`, `cp -R ${copia} ${toy.raiz}/`]) {
+  for (const cmd of [sh`mv ${copia} ${toy.raiz}/ocupado/`, sh`cp -R ${copia} ${toy.raiz}/`]) {
     const r = conElClick(toy, cmd, sinClick, OTRA);
     assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), `${cmd}: ${r && r.block}`);
   }
   const sinGit = path.join(toy.casa, '.Trash', 'sin-git');
   fs.mkdirSync(path.join(sinGit, '.github', 'control-changes'), { recursive: true });
   fs.writeFileSync(path.join(sinGit, '.github', 'control-changes', 'a.json'), '{"a":1}\n');
-  const r = conElClick(toy, `mv ${sinGit} ${toy.raiz}/`, sinClick, OTRA);
+  const r = conElClick(toy, sh`mv ${sinGit} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(r && r.block && FRENA_LA_CONSTANCIA.test(r.block), r && r.block);
   // un enlace en la Papelera que apunta a una copia de afuera no es una carpeta que vuelve
   const afuera = path.join(toy.raiz, 'afuera');
   fs.renameSync(copia, afuera);
   fs.symlinkSync(afuera, copia, 'dir');
-  const enlace = conElClick(toy, `mv ${copia} ${toy.raiz}/nuevo`, sinClick, OTRA);
+  const enlace = conElClick(toy, sh`mv ${copia} ${toy.raiz}/nuevo`, sinClick, OTRA);
   assert.ok(enlace && enlace.block && FRENA_LA_CONSTANCIA.test(enlace.block), enlace && enlace.block);
   fs.unlinkSync(copia);
   fs.renameSync(afuera, copia);
   // un tramo anterior del mismo comando que toca la copia: lo del disco ya no es lo que vuelve
-  const antes = conElClick(toy, `touch ${copia}/x && mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  const antes = conElClick(toy, sh`touch ${copia}/x && mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(antes && antes.block && FRENA_LA_CONSTANCIA.test(antes.block), antes && antes.block);
   // una que git ignora tampoco es una que git conoce
   fs.writeFileSync(path.join(copia, '.gitignore'), 'c.json\n');
   fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'c.json'), '{}\n');
-  const ignorada = conElClick(toy, `mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
+  const ignorada = conElClick(toy, sh`mv ${copia} ${toy.raiz}/`, sinClick, OTRA);
   assert.ok(ignorada && ignorada.block && FRENA_LA_CONSTANCIA.test(ignorada.block), ignorada && ignorada.block);
 });
 

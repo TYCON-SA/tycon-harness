@@ -144,6 +144,19 @@ test('T8 Changed_GitFalla_NoSe: si git no contesta cuál es la rama publicada sa
   assert.match(r.stdout, /origin\/master/);
 });
 
+test('T9 Json_LeidoDelDisco_LoDice: con --json, un pipeline leído del disco viaja en `avisos`; leído de origin/main, no', () => {
+  const dir = repoWith({ 'azure-pipelines.yml': "trigger:\n  paths:\n    include:\n      - 'src/**'\n" });
+  const config = path.join(tmp('tff-cfg-'), 'cfg.json');
+  fs.writeFileSync(config, JSON.stringify({ raiz_por_defecto: path.dirname(dir), grupos: { backend: [{ producto: 'ProdA', ruta: 'r' }] }, rasgos: [], diferencias_declaradas: [] }));
+  const json = () => JSON.parse(run(['--config', config, '--json']).stdout);
+  assert.deepStrictEqual(json().avisos, []);
+  execFileSync('git', ['-C', dir, 'remote', 'remove', 'origin']);
+  const out = json();
+  assert.strictEqual(out.medidos, 1);
+  assert.strictEqual(out.avisos.length, 1);
+  assert.match(out.avisos[0], /ProdA \(backend\): no pude leer azure-pipelines\.yml de origin\/main/);
+});
+
 test('T6 Paso9_CommiteaYDiceSiDispara @story-7.47 @ac-3 @ac-4 @ac-5: el paso 9 commitea el done, lo lleva a main y dice si dispara', () => {
   const t = fs.readFileSync(STEP9, 'utf8');
   for (const words of ['docs(specs): <id> — status done', 'origin/main', '--auto-complete true --squash false', '--repo', '--changed',
