@@ -136,7 +136,7 @@ const TREE_CUT = `
 const { spawn, spawnSync } = require('child_process');
 const [ms, ...args] = process.argv.slice(1);
 const win = process.platform === 'win32';
-const child = spawn('git', args, { stdio: 'inherit', windowsHide: true, detached: !win });
+const child = spawn('git', args, { stdio: 'inherit', windowsHide: true, detached: !win }); // sin-tope: lo corta el reloj de este node chico, de abajo
 const parent = process.ppid;
 let ending = false;
 const groupAlive = () => { try { process.kill(-child.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -174,7 +174,7 @@ child.on('exit', (code) => { if (ending) return; clearTimeout(timer); if (watch)
  */
 function spawnGitCuttingTree(argv, options = {}) {
   const { spawnSync } = require('child_process');
-  if (!options.timeout) return Object.assign(spawnSync('git', argv, { ...options, windowsHide: true }), { timedOut: false });
+  if (!options.timeout) return Object.assign(spawnSync('git', argv, { ...options, windowsHide: true }), { timedOut: false }); // sin-tope: sin tope pedido es el spawnSync de quien llama, que decide el suyo (los git locales del paso de terceros, como antes)
   // el tope de acá llega 5 s después: por si el node chico no termina, o si algo que el corte no alcanzó sigue con la
   // salida abierta (spawnSync espera a que se cierre)
   const r = spawnSync(process.execPath, ['-e', TREE_CUT, String(Math.ceil(options.timeout)), ...argv], { ...options, timeout: options.timeout + 5000, windowsHide: true });
