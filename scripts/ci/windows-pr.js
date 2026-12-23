@@ -1302,7 +1302,22 @@ async function scenarioSuites(report, work, { i, n, only, what = 'las suites de 
     TYCON_PUBLIC_CI_OUT: out,
   });
   const runner = [path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh').replace(/\\/g, '/')];
-  const r = await run(bash, runner, { cwd: ROOT, env, capS: only ? CAP.brakeSuites : CAP.suites });
+  // sólo en la rama de medición: cada renglón que mide la suite sale apenas lo escribe, y va al resumen del trabajo
+  const measured = path.join(path.dirname(ROOT), `measure-${path.basename(ROOT)}.txt`);
+  try { fs.rmSync(measured, { force: true }); } catch (_) { /* no estaba */ }
+  let seen = 0;
+  const relay = () => {
+    let text = '';
+    try { text = fs.readFileSync(measured, 'utf8'); } catch (_) { return; }
+    const fresh = text.slice(seen, text.lastIndexOf('\n') + 1);
+    if (!fresh) return;
+    seen += fresh.length;
+    for (const l of fresh.trimEnd().split('\n')) console.log(`MEDIDO ${l}`);
+    if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${fresh.trimEnd().split('\n').map((l) => `- ${l}`).join('\n')}\n`); } catch (_) { /* ya salió arriba */ } }
+  };
+  const relayTimer = setInterval(relay, 1000);
+  let r;
+  try { r = await run(bash, runner, { cwd: ROOT, env, capS: only ? CAP.brakeSuites : CAP.suites }); } finally { clearInterval(relayTimer); relay(); }
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
   // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra

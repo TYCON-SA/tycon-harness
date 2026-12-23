@@ -15,6 +15,9 @@ const ROOT = process.env.MEASURE_ROOT || path.resolve(__dirname, '..', '..');
 const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
 const WIN = process.platform === 'win32';
 const N = Number(process.env.MEASURE_ROUNDS || 5);
+// cada medición va a este archivo apenas sale: windows-pr.js lo imprime y lo suma al resumen, quede verde o roja la suite
+const OUT = path.join(path.dirname(ROOT), `measure-${path.basename(ROOT)}.txt`);
+const say = (l) => fs.appendFileSync(OUT, `${l}\n`);
 const T0 = Date.now();
 const LAST_ROUND_MS = 11.5 * 60000;   // el corredor corta la suite a los 15 min: después de esto no empieza otra vuelta
 const SETTLE_MS = 5000;
@@ -86,7 +89,9 @@ function fire(command, { env, cwd, payload }) {
     c.stdin.end(JSON.stringify(payload));
   });
 }
-const pwsh = (script) => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 1 << 28 });
+// su temporal, adentro de la carpeta de trabajo: la consulta del antivirus deja ahí un archivo
+let scratch = os.tmpdir();
+const pwsh = (script) => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, TEMP: scratch, TMP: scratch, TMPDIR: scratch }, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 1 << 28 });
 
 /** Los procesos abiertos desde `since`: `[{ at, pid, parent, name }]`, o null si Windows no los dio. */
 let why = '';
@@ -102,7 +107,10 @@ function descendants(log, from, to) {
 }
 
 test('Medicion_AbrirUnaSesion_DeAUnoContraElUnico', async (t) => {
+  const before = new Set(fs.readdirSync(os.tmpdir()));
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'm-'));
+  scratch = path.join(work, 'scratch');
+  fs.mkdirSync(scratch);
   W.logsIn(path.join(work, 'logs'));
   const head = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const server = await startServer(work, W.makeBare(work, { head }));
@@ -144,22 +152,32 @@ test('Medicion_AbrirUnaSesion_DeAUnoContraElUnico', async (t) => {
       const a = pwsh("auditpol /set '/subcategory:Process Creation' /success:enable | Out-Null; $a = $LASTEXITCODE; $s = Get-MpComputerStatus; \"antivirus en tiempo real: $($s.RealTimeProtectionEnabled), auditoría $a\"");
       defender = (a.stdout || a.stderr || 'no lo pude leer').trim().split(/\r?\n/).pop();
     }
+    const dice = (l) => { say(l); t.diagnostic(l); };
+    dice(`${os.cpus().length} núcleos, ${defender}; ganchos ${commands(uno).length} → ${commands(juntos).length}; instalar ${sec(uno.installMs)}/${sec(juntos.installMs)} s`);
+    const measured = async (s, i) => {
+      const r = await one(s, i);
+      // los procesos se cuentan fuera del tiempo medido, y vuelta por vuelta: si una falla, las demás quedan
+      const log = WIN ? processLog(r.from - 100) : null;
+      r.procs = log && log.length ? [descendants(log, r.from, r.from + r.wall).length, descendants(log, r.from, r.from + r.wall + SETTLE_MS).length] : null;
+      const slow = r.rs.slice().sort((x, y) => y.ms - x.ms).slice(0, 3).map((x) => `${x.name} ${sec(x.ms)}`).join(', ');
+      say(`${s.id} ${i}: espera ${sec(r.wall)} s · sólo avisos ${sec(r.notices)} · reaplicar ${sec(r.boot)} · procesos ${r.procs ? `${r.procs[0]} (${r.procs[1]} con los de fondo)` : `no medidos ${why}`} · lentos ${slow}${r.late ? ' · hubo avisos tarde' : ''}${r.bad.length ? ` · fallaron ${r.bad.join(',')}` : ''}`);
+      return r;
+    };
     // la primera de cada casa calienta el disco y no cuenta
-    await one(uno, 'calienta'); await one(juntos, 'calienta');
-    const since = Date.now();
+    await measured(uno, 'calienta'); await measured(juntos, 'calienta');
     for (let i = 0; i < N && Date.now() - T0 < LAST_ROUND_MS; i++) {
-      for (const s of i % 2 ? [juntos, uno] : [uno, juntos]) s.runs.push(await one(s, i));
+      for (const s of i % 2 ? [juntos, uno] : [uno, juntos]) s.runs.push(await measured(s, i + 1));
     }
     assert.ok(uno.runs.length, 'no hubo tiempo para ninguna vuelta');
-    const log = WIN ? processLog(since) : null;
-    const procs = (s) => (log && log.length ? s.runs.map((r) => [descendants(log, r.from, r.from + r.wall).length, descendants(log, r.from, r.from + r.wall + SETTLE_MS).length]) : null);
-    const list = (s, k) => s.runs.map((r) => sec(r[k])).join(' ');
-    const names = (s) => { const r = s.runs.slice().sort((x, y) => x.wall - y.wall)[s.runs.length >> 1]; return r.rs.slice().sort((x, y) => y.ms - x.ms).slice(0, 2).map((x) => `${x.name} ${sec(x.ms)}`).join(', '); };
-    t.diagnostic(`${os.cpus().length} núcleos, ${defender}; ganchos ${uno.runs[0].count} → ${juntos.runs[0].count}; instalar ${sec(uno.installMs)}/${sec(juntos.installMs)} s; fallaron ${[...uno.runs, ...juntos.runs].flatMap((r) => r.bad).join(',') || 'ninguno'}; tarde ${juntos.runs.filter((r) => r.late).length}`);
-    t.diagnostic(`espera s · de a uno ${sec(med(uno.runs.map((r) => r.wall)))} (${list(uno, 'wall')}) · juntos ${sec(med(juntos.runs.map((r) => r.wall)))} (${list(juntos, 'wall')})`);
-    t.diagnostic(`sólo avisos s · de a uno ${sec(med(uno.runs.map((r) => r.notices)))} (${list(uno, 'notices')}) · juntos ${sec(med(juntos.runs.map((r) => r.notices)))} (${list(juntos, 'notices')})`);
-    t.diagnostic(`reaplicar s · de a uno ${sec(med(uno.runs.map((r) => r.boot)))} (${list(uno, 'boot')}) · juntos ${sec(med(juntos.runs.map((r) => r.boot)))} (${list(juntos, 'boot')}) · lentos: ${names(uno)} / ${names(juntos)}`);
-    const a = procs(uno); const b = procs(juntos);
-    t.diagnostic(a ? `procesos en la espera · de a uno ${med(a.map((x) => x[0]))} (${a.map((x) => x[0]).join(' ')}) · juntos ${med(b.map((x) => x[0]))} (${b.map((x) => x[0]).join(' ')}) · con los de fondo ${med(a.map((x) => x[1]))} / ${med(b.map((x) => x[1]))}` : `procesos: Windows no los dio · ${why || 'registro vacío'}`);
-  } finally { server.stop(); await sleep(1000); try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (_) { /* la máquina se borra */ } }
+    const mid = (s, f) => { const v = s.runs.map(f).filter((x) => x !== null && x !== undefined); return v.length ? med(v) : null; };
+    for (const [what, k] of [['espera', 'wall'], ['sólo avisos', 'notices'], ['reaplicar', 'boot']]) dice(`mediana de ${uno.runs.length}, ${what}: de a uno ${sec(mid(uno, (r) => r[k]))} s · juntos ${sec(mid(juntos, (r) => r[k]))} s`);
+    dice(`mediana de ${uno.runs.length}, procesos: de a uno ${mid(uno, (r) => r.procs && r.procs[0])} · juntos ${mid(juntos, (r) => r.procs && r.procs[0])} · con los de fondo ${mid(uno, (r) => r.procs && r.procs[1])} / ${mid(juntos, (r) => r.procs && r.procs[1])}`);
+    assert.ok(!fs.existsSync(`${OUT}.fail`), 'rojo a propósito, para probar que lo medido sale igual');
+  } finally {
+    server.stop();
+    await sleep(1000);
+    try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (_) { /* la máquina se borra */ }
+    // en la CI la temporal es una carpeta propia de esta prueba: lo que haya dejado un programa de Windows se borra
+    if (WIN) for (const f of fs.readdirSync(os.tmpdir())) if (!before.has(f)) { try { fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (_) { /* queda a la vista */ } }
+  }
 });
