@@ -37,6 +37,22 @@ test('slashPath: la ruta nativa escrita con barras comunes, para mirarla con una
   for (const v of ['', null, undefined]) assert.strictEqual(slashPath(v, 'win32'), '', 'sin ruta, un texto vacío');
 });
 
+// 🔴 Falla con: que `driveSlashPath` cambie las barras de cualquier ruta (una de Mac con `\` en el nombre, o la de Git Bash
+// sin unidad `\tmp`, dejarían de ser las que llegaron), o que no cambie todas las de una con unidad.
+test('driveSlashPath: una carpeta con unidad se escribe con «/», y otra queda como está', () => {
+  const { driveSlashPath } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+  const R = require(path.join(__dirname, '..', 'lib', 'path-resolver.js'));
+  for (const f of [driveSlashPath, R.driveSlashPath]) {
+    assert.strictEqual(f('C:\\lab\\mi repo\\x'), 'C:/lab/mi repo/x');
+    assert.strictEqual(f('d:\\'), 'd:/');
+    assert.strictEqual(f('C:/lab/x'), 'C:/lab/x', 'ya con barras comunes');
+    assert.strictEqual(f('/Users/x/a\\b'), '/Users/x/a\\b', 'una de Mac queda como está');
+    assert.strictEqual(f('\\tmp'), '\\tmp', 'la de Git Bash sin unidad queda como está');
+    assert.strictEqual(f('src\\a.js'), 'src\\a.js', 'una relativa queda como está');
+    for (const v of ['', null, undefined]) assert.strictEqual(f(v), v);
+  }
+});
+
 // Mutación: sacar una clave de la lista, o volver nativa una relativa (le cambia las barras y deja de ser la que se guardó).
 test('nativeRecord: las rutas absolutas de un registro guardado, en una copia @story-10.25 @ac-27', () => {
   const R = '/c/lab/repo';
