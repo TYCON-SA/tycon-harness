@@ -927,6 +927,7 @@ _lector_dice() {
   _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  # tolera: si el lector falla, su error no sirve al freno; la respuesta no es la pedida y el freno frena como siempre
   printf '%s' "$3" | "$HNODE" "$_lib" "$1" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
