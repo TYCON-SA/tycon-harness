@@ -501,7 +501,7 @@ function git(cwd, args, timeout = GIT_MS) {
 function headOf(root) {
   try {
     const own = gitdirOf(root) || path.join(root, '.git');
-    let common = own;
+    let common;
     try { common = path.resolve(own, fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim()); } catch (_) { common = own; }
     const head = fs.readFileSync(path.join(own, 'HEAD'), 'utf8').trim();
     if (/^[0-9a-f]{40,64}$/.test(head)) return head;
