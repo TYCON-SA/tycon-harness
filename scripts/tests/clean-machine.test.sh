@@ -406,6 +406,27 @@ pull_step() {
   elif [ "${rc}" -ne 0 ]; then step_red "${name}" "${rc}"; fi
   return "${rc}"
 }
+# index_step <paso> <imagen@huella> <archivo> — el índice crudo de la imagen, en <archivo>, de la primera fuente que lo
+# dé. Las fuentes son las de la bajada (pull-pinned-image.sh --sources: la misma huella en cada registro), y los
+# reintentos, los de pull_step: si los registros cortan, espera y reintenta, y si siguen cortando el rojo dice que es
+# del ambiente. Sale 0 sólo con el índice leído: lo que no se pudo pedir nunca queda en verde.
+# Es del ambiente sólo si TODAS las fuentes cortaron: si una contestó otra cosa (una huella que no existe, por ejemplo), al
+# registro del paso va esa respuesta, y las que cortaron se nombran sin su texto, para que el rojo no culpe al registro.
+INDEX_FROM_SOURCES='out="$1"; cut_re="$2"; shift 2; rm -f "${out}.err" "${out}.cuts" "${out}.others"; otra=0; cortaron=""
+for s in "$@"; do
+  echo "índice: lo pido a ${s%%/*}"
+  if docker buildx imagetools inspect --raw "${s}" > "${out}" 2> "${out}.err"; then echo "índice: lo dio ${s%%/*}"; rm -f "${out}.err" "${out}.cuts" "${out}.others"; exit 0; fi
+  if grep -Eq "${cut_re}" "${out}.err"; then cat "${out}.err" >> "${out}.cuts"; cortaron="${cortaron} ${s%%/*}"; else otra=1; cat "${out}.err" >> "${out}.others"; fi
+done
+if [ "${otra}" = 1 ]; then cat "${out}.others" >&2; [ -z "${cortaron}" ] || echo "índice: también se negaron, por cupo:${cortaron}"; else cat "${out}.cuts" >&2; fi
+rm -f "${out}.err" "${out}.cuts" "${out}.others"; exit 1'
+index_step() {
+  local name="$1" ref="$2" out="$3" srcs
+  # una pieza que no conoce --sources (la de una base vieja) deja la imagen sola, como antes
+  srcs="$(bash "${ROOT}/scripts/ci/pull-pinned-image.sh" --sources "${ref}" 2> /dev/null)" && [ -n "${srcs}" ] || srcs="${ref}"
+  # shellcheck disable=SC2086 # una referencia por renglón, sin espacios
+  pull_step "${name}" 90 bash -c "${INDEX_FROM_SOURCES}" index "${out}" "${REGISTRY_CUT_RE}" ${srcs}
+}
 # build_core <contexto vacío> — la imagen del núcleo. Su base baja antes por la pieza común (T-1959): de public.ecr.aws
 # o, si ése corta, del espejo de Google o de Docker Hub, siempre con la misma huella; el build arma con la copia del
 # Dockerfile que nombra la fuente que la dio, ya en la máquina. Sin la pieza, un corte de public.ecr.aws dejaba en rojo
@@ -453,7 +474,7 @@ run_scenario() {
 
 # ── T24, lo que se ve sin correr nada: las bases van fijadas por el digest de su ÍNDICE multi-arquitectura ────
 t24_static() {
-  local f line n ref refs="" bad="" plats rc
+  local f line n ref refs="" bad="" plats
   for f in Dockerfile Dockerfile.bizuit; do
     if [ ! -f "${LAB}/${f}" ]; then bad="${bad} ${f} (no está)"; continue; fi
     n=0
@@ -471,12 +492,11 @@ t24_static() {
   fi
   for ref in ${refs}; do
     f="${ref%%=*}"; ref="${ref#*=}"; n="index-core"; [ "${f}" = Dockerfile.bizuit ] && n="index-bizuit"
-    step "${n}" 60 -- docker buildx imagetools inspect --raw "${ref}"; rc=$?
-    if [ "${rc}" -ne 0 ]; then step_red "${n}" "${rc}"; continue; fi
+    index_step "${n}" "${ref}" "${T}/${n}.json" || continue
     plats="$(node -e '
       let d; try { d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch (e) { console.log("no-es-json"); process.exit(0); }
       const p = (d.manifests || []).map((m) => m.platform && `${m.platform.os}/${m.platform.architecture}`).filter(Boolean);
-      console.log(["linux/amd64", "linux/arm64"].every((x) => p.includes(x)) ? "ok" : (p.join(",") || "sin-manifests"));' "${STEP_LOG}")"
+      console.log(["linux/amd64", "linux/arm64"].every((x) => p.includes(x)) ? "ok" : (p.join(",") || "sin-manifests"));' "${T}/${n}.json")"
     if [ "${plats}" = ok ]; then ok "T24 la base de ${f} va por el digest de su índice: trae linux/amd64 y linux/arm64"
     else no "T24 el digest de ${f} no es el de un índice con linux/amd64 y linux/arm64 (${plats}): ${ref}"; fi
   done
@@ -964,7 +984,41 @@ FAKE
   if [ "${rc}" -ne 0 ] && [ "${n}" = 2 ] && grep -q '^❌ clean-machine: pull-other — falló (exit 1)' <<< "${out}" && ! grep -q 'ambiente' <<< "${out}"; then ok "T24 (descarga) el espejo: otra falla tiene un solo reintento, sin espera, y su rojo no dice «ambiente»"
   else no "T24 (descarga) el espejo: otra falla salió ${rc} tras ${n} intento(s) (esperados 2) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
 }
-if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; unified_selfcheck; sources_selfcheck; pull_selfcheck; fi
+# index_selfcheck — la consulta del índice, probada sin docker (corre con T34, en toda máquina), con un docker de juguete
+# en el PATH que corta (429) en los registros de FAKE_CUT y falla de otro modo en los de FAKE_FAIL, y PULL_WAITS en cero:
+# si corta la principal, el índice sale del respaldo sin esperar; si cortan todas, el rojo dice «ambiente»; y otra falla
+# en todas tiene un solo reintento y su rojo no dice «ambiente». En ningún caso hay verde sin el índice leído.
+index_selfcheck() {
+  local d="${T}/index" out rc n ref="public.ecr.aws/docker/library/node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  mkdir -p "${d}/bin"
+  cat > "${d}/bin/docker" <<'FAKE'
+#!/bin/sh
+ref=""; for a in "$@"; do ref="${a}"; done
+echo "${ref}" >> "${FAKE_CALLS}"
+for r in ${FAKE_CUT:-}; do case "${ref}" in "${r}"/*) echo "ERROR: unexpected status from GET request to https://${r}/v2/x: 429 Too Many Requests" >&2; exit 1 ;; esac; done
+for r in ${FAKE_FAIL:-}; do case "${ref}" in "${r}"/*) echo "ERROR: ${ref}: not found" >&2; exit 1 ;; esac; done
+echo '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}'
+FAKE
+  chmod +x "${d}/bin/docker"
+  out="$( (export PATH="${d}/bin:${PATH}" FAKE_CALLS="${d}/c1" FAKE_CUT=public.ecr.aws; PULL_WAITS="0 0 0"; index_step idx-ok "${ref}" "${d}/i1.json") 2>&1)"; rc=$?
+  n="$(wc -l < "${d}/c1" | tr -d ' ')"
+  if [ "${rc}" -eq 0 ] && [ "${n}" = 2 ] && grep -q '"arm64"' "${d}/i1.json" 2> /dev/null && grep -q '^mirror.gcr.io/library/node:24@' "${d}/c1"; then ok "T24 (índice) si public.ecr.aws corta, el índice sale del espejo con la misma huella, sin esperar"
+  else no "T24 (índice) public.ecr.aws cortando: salió ${rc} tras ${n} consulta(s) (esperadas 2, la segunda al espejo) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+  out="$( (export PATH="${d}/bin:${PATH}" FAKE_CALLS="${d}/c2" FAKE_CUT="public.ecr.aws mirror.gcr.io docker.io"; PULL_WAITS="0 0 0"; index_step idx-cut "${ref}" "${d}/i2.json") 2>&1)"; rc=$?
+  n="$(wc -l < "${d}/c2" | tr -d ' ')"
+  if [ "${rc}" -ne 0 ] && [ "${n}" = 12 ] && grep -q '^❌ clean-machine: idx-cut — falló por el ambiente, no por el cambio' <<< "${out}" && ! grep -q '^✅' <<< "${out}"; then ok "T24 (índice) si todas las fuentes cortan: un intento por espera en cada una, y el rojo dice que es del ambiente"
+  else no "T24 (índice) todas las fuentes cortando: salió ${rc} tras ${n} consulta(s) (esperadas 12) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+  out="$( (export PATH="${d}/bin:${PATH}" FAKE_CALLS="${d}/c3" FAKE_FAIL="public.ecr.aws mirror.gcr.io docker.io"; PULL_WAITS="0 0 0"; index_step idx-other "${ref}" "${d}/i3.json") 2>&1)"; rc=$?
+  n="$(wc -l < "${d}/c3" | tr -d ' ')"
+  if [ "${rc}" -ne 0 ] && [ "${n}" = 6 ] && grep -q '^❌ clean-machine: idx-other — falló (exit 1)' <<< "${out}" && ! grep -q 'ambiente' <<< "${out}"; then ok "T24 (índice) otra falla en todas las fuentes: un solo reintento, y su rojo no dice «ambiente»"
+  else no "T24 (índice) otra falla en todas las fuentes: salió ${rc} tras ${n} consulta(s) (esperadas 6) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+  # mezclado: dos fuentes dicen que la imagen no está y la última corta. La falla es del cambio, no del registro
+  out="$( (export PATH="${d}/bin:${PATH}" FAKE_CALLS="${d}/c4" FAKE_FAIL="public.ecr.aws mirror.gcr.io" FAKE_CUT=docker.io; PULL_WAITS="0 0 0"; index_step idx-mixed "${ref}" "${d}/i4.json") 2>&1)"; rc=$?
+  n="$(wc -l < "${d}/c4" | tr -d ' ')"
+  if [ "${rc}" -ne 0 ] && [ "${n}" = 6 ] && grep -q '^❌ clean-machine: idx-mixed — falló (exit 1)' <<< "${out}" && grep -q 'not found' <<< "${out}" && ! grep -q 'ambiente' <<< "${out}"; then ok "T24 (índice) si una fuente dice que no está y otra corta, el rojo es del cambio, con el «no está» a la vista"
+  else no "T24 (índice) una fuente sin la imagen y otra cortando: salió ${rc} tras ${n} consulta(s) (esperadas 6) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+}
+if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; unified_selfcheck; sources_selfcheck; pull_selfcheck; index_selfcheck; fi
 
 # ── compuerta 3 · política: ¿le toca medir? ──────────────────────────────────────────────────────────────────
 POLICY_WHY=""

@@ -4,6 +4,10 @@
 #
 #   bash scripts/ci/pull-pinned-image.sh <imagen@sha256:<64 hex>>
 #       Deja la imagen en la máquina e imprime, en un renglón, la referencia con la que quedó.
+#   bash scripts/ci/pull-pinned-image.sh --sources <imagen@sha256:<64 hex>>
+#       No baja nada: imprime, un renglón por fuente y en el orden en que se prueban, las referencias con las que esa
+#       imagen se pide (la misma huella en cada una). La usa quien consulta el registro sin bajar la imagen (el índice
+#       de arquitecturas de clean-machine.test.sh), para no escribir las fuentes en dos lugares.
 #   bash scripts/ci/pull-pinned-image.sh --file <Dockerfile> <copia>
 #       Baja así cada base del Dockerfile (`FROM <registro>/…@sha256:…`) y escribe la copia con la referencia con la
 #       que quedó cada una; el resto del archivo va igual. Si el Dockerfile tiene su `<Dockerfile>.dockerignore`, lo
@@ -52,23 +56,29 @@ bajar() {
   docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${imagen}" | grep -q "@${huella}\$" || { avisar "lo que bajó de ${imagen%%/*} no tiene la huella ${huella}"; return 1; }
 }
 
+# fuentes <imagen> — las referencias con las que se pide, en orden, un renglón cada una: una imagen oficial, en la
+# principal y en cada respaldo; otra, sólo en su registro
+fuentes() {
+  local imagen="$1" fuente
+  case "${imagen}" in
+    "${PRINCIPAL}"/*)
+      # shellcheck disable=SC2086 # RESPALDOS es una lista separada por espacios
+      for fuente in "${PRINCIPAL}" ${RESPALDOS}; do echo "${fuente}/${imagen#"${PRINCIPAL}"/}"; done ;;
+    *) echo "${imagen}" ;;
+  esac
+}
+
 # fijada <imagen> — la baja de la primera fuente que la dé e imprime con cuál quedó; 1 si ninguna
 fijada() {
-  local imagen="$1" huella resto fuente
-  huella="${imagen##*@}"
-  case "${imagen}" in
-    "${PRINCIPAL}"/*) resto="${imagen#"${PRINCIPAL}"/}" ;;
-    *)
-      bajar "${imagen}" "${huella}" >&2 || return 1
-      echo "${imagen}"; return 0 ;;
-  esac
-  # shellcheck disable=SC2086 # RESPALDOS es una lista separada por espacios
-  for fuente in "${PRINCIPAL}" ${RESPALDOS}; do
-    if bajar "${fuente}/${resto}" "${huella}" >&2; then
-      [ "${fuente}" = "${PRINCIPAL}" ] || avisar "${resto%%@*} bajó de ${fuente%%/*}, con la misma huella"
-      echo "${fuente}/${resto}"; return 0
+  local imagen="$1" huella nombre ref
+  huella="${imagen##*@}"; nombre="${imagen##*/}"
+  while IFS= read -r ref; do
+    # docker no lee la lista de fuentes: su entrada es /dev/null
+    if bajar "${ref}" "${huella}" < /dev/null >&2; then
+      [ "${ref}" = "${imagen}" ] || avisar "${nombre%%@*} bajó de ${ref%%/*}, con la misma huella"
+      echo "${ref}"; return 0
     fi
-  done
+  done < <(fuentes "${imagen}")
   return 1
 }
 
@@ -88,11 +98,16 @@ copiar_dockerfile() {
   [ "${falta}" -eq 0 ]
 }
 
-uso() { echo "uso: pull-pinned-image.sh <imagen@sha256:…> · pull-pinned-image.sh --file <Dockerfile> <copia>" >&2; exit 2; }
+uso() { echo "uso: pull-pinned-image.sh <imagen@sha256:…> · pull-pinned-image.sh --sources <imagen@sha256:…> · pull-pinned-image.sh --file <Dockerfile> <copia>" >&2; exit 2; }
 
 if [ "${1:-}" = --file ]; then
   [ $# -eq 3 ] || uso
   copiar_dockerfile "$2" "$3"; exit $?
+fi
+if [ "${1:-}" = --sources ]; then
+  [ $# -eq 2 ] || uso
+  [[ "$2" =~ ${HUELLA_RE} ]] || { echo "pull-pinned-image: $2 no está fijada por huella (@sha256:<64 hex>)" >&2; exit 2; }
+  fuentes "$2"; exit 0
 fi
 [ $# -eq 1 ] || uso
 [[ "$1" =~ ${HUELLA_RE} ]] || { echo "pull-pinned-image: $1 no está fijada por huella (@sha256:<64 hex>)" >&2; exit 2; }
