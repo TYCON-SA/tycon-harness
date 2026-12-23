@@ -654,6 +654,9 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
   const marker = io.readMarker(stateDir, sessionId);
   if (!lv.pipelineAbierto(marker) || !marker.repoPath) return null;
   const repo = marker.repoPath;
+  // en una corrida de un repo de producto, borrar o deshacer su código por consola pasa (decisión 110), y queda anotado
+  // como lo que pasa; un destino armado que no se sabe dónde cae sigue frenando
+  const deProducto = io.isProductRepo(repo);
   // lo que se deshace o borra en bloque, archivo por archivo, como si el comando los nombrara; sin poder preguntarle a
   // git, del lado seguro
   const sinPreguntar = [];
@@ -676,7 +679,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
   const repoReal = real(repo);
   const enElRepo = (abs) => isInside(repo, abs) || isInside(repoReal, real(abs)) || real(abs) === repoReal;
   const esCodigo = (abs) => isCodeFile(abs) || isManifestFile(abs);
-  const esDelRegistro = (abs) => enElRepo(abs) && esCodigo(abs);
+  const esDelRegistro = (abs) => !deProducto && enElRepo(abs) && esCodigo(abs);
   // lo que se sabe sin ejecutar: una variable con su ruta literal, un argumento, o una cola con extensión que no es código
   const armados = todosLosArmados.filter((a) => {
     // `'$SP/x.cs'` en un script entre comillas dobles: el shell expande `$SP` antes de correrlo. Si el comando (o el
@@ -740,6 +743,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
       deLaStory.push(d);
       continue;
     }
+    if (deProducto) { pasan.push(d); continue; }
     if (esCodigo(d.abs)) {
       if (d.kind === 'restore' || lista === null || lista.length) deCodigo.push(d.abs); else pasan.push(d);
       continue;
@@ -750,7 +754,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
     else pasan.push(d);
   }
   for (const s of sinPreguntar) {
-    if (enElRepo(s.dir)) deCodigo.push(`${s.dir} (no pude preguntarle a git qué deshace \`git ${s.op}\`: ${s.error})`);
+    if (!deProducto && enElRepo(s.dir)) deCodigo.push(`${s.dir} (no pude preguntarle a git qué deshace \`git ${s.op}\`: ${s.error})`);
   }
   const frena = [...new Set(deCodigo), ...armados.map((e) => `(destino armado) ${e}`)];
   if (!frena.length) {

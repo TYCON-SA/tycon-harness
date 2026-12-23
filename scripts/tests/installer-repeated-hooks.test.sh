@@ -50,6 +50,7 @@ not_measured() { echo "  ⏭ NO MEDIDO — $1"; NOT_MEASURED=$((NOT_MEASURED+1))
 command -v python3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1 && command -v git >/dev/null 2>&1 \
   || { echo "⏭ installer-repeated-hooks: NO MEDIDO — faltan python3, node o git en esta máquina"; exit 0; }
 BASE="$(mktemp -d)" && BASE="$(cd "$BASE" && pwd -P)" || { echo "❌ installer-repeated-hooks: no pude crear la carpeta temporal"; exit 1; }
+BASE="$(native_path "$BASE")"   # en Windows, `C:/…`: la forma en que git y el aplicador escriben las rutas que se comparan
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" installer-repeated-hooks || exit 1
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
 
@@ -73,7 +74,7 @@ for ev, bucket in (s.get("hooks") or {}).items():
         matcher = "|".join(sorted(t.strip() for t in (entry.get("matcher") or "").split("|") if t.strip()))
         for h in entry.get("hooks", []):
             cmd = h.get("command", ""); total += 1
-            q = re.search(r'"(/[^"]+)"', cmd)
+            q = re.search(r'"((?:[A-Za-z]:)?/[^"]+)"', cmd)
             if q and os.path.exists(q.group(1)):
                 st = os.stat(q.group(1)); seen[(ev, matcher, st.st_dev, st.st_ino)] += 1
             else:
@@ -89,7 +90,8 @@ elif mode == "order": print("\n".join(order))
 elif mode in ("naming", "both"): print(naming)
 else: sys.exit(2)
 PY
-census() { python3 "$BASE/census.py" "$TYCON_SETTINGS_PATH" "$@"; }
+# MSYS2_ARG_CONV_EXCL: el bash de Git tomaría «/safety-guard-pre.sh"» por una ruta y la cambiaría por C:/Program Files/Git/…
+census() { MSYS2_ARG_CONV_EXCL='*' python3 "$BASE/census.py" "$TYCON_SETTINGS_PATH" "$@"; }
 # add_hook.py <settings.json> <evento> <matcher o vacío> <comando>: un hook más, en un bloque propio al final de su evento
 cat > "$BASE/add_hook.py" <<'PY'
 import json, sys
@@ -100,7 +102,7 @@ if matcher: entry["matcher"] = matcher
 s.setdefault("hooks", {}).setdefault(ev, []).append(entry)
 json.dump(s, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False); open(path, "a").write("\n")
 PY
-add_hook() { python3 "$BASE/add_hook.py" "$TYCON_SETTINGS_PATH" "$@"; }
+add_hook() { MSYS2_ARG_CONV_EXCL='*' python3 "$BASE/add_hook.py" "$TYCON_SETTINGS_PATH" "$@"; }
 
 # ═══ CASE · la misma carpeta escrita con otras mayúsculas ════════════════════════════════════════════════════
 if runs CASE; then
@@ -239,8 +241,14 @@ if runs HOOKSPATH; then
 
   # (no pude mirar) una carpeta que ESTÁ y no se deja leer no es «sin hooks»
   if [ "$(id -u)" = 0 ]; then not_measured "HOOKSPATH (no pude mirar): corriendo como root no hay carpeta que no se deje leer"; else
-    chmod 000 "$LAB_SKILLS/.githooks"
-    OUT="$(applier_by "$LAB_TREE" 2>&1)"; RC=$?
+    chmod 000 "$LAB_SKILLS/.githooks"; FIND_PATH="$PATH"
+    # en Windows chmod no saca el permiso de leer: contesta que no se deja un `find` puesto delante, con el que mira el aplicador
+    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+      mkdir -p "$BASE/find-bin"; FIND_PATH="$(bash_path "$BASE/find-bin"):$PATH"
+      printf '#!/bin/sh\ncase "$1" in *.githooks) echo "find: $1: Permission denied" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v find)" > "$BASE/find-bin/find"
+      chmod +x "$BASE/find-bin/find" ;;
+    esac
+    OUT="$(PATH="$FIND_PATH" applier_by "$LAB_TREE" 2>&1)"; RC=$?
     chmod 755 "$LAB_SKILLS/.githooks"
     case "$(said "$OUT")" in *"no pude mirar"*"no lo toco"*) LOOKED=1 ;; *) LOOKED=0 ;; esac
     [ "$RC" = 0 ] && [ "$LOOKED" = 1 ] && [ "$(hooks_path)" = .githooks ] \

@@ -280,7 +280,8 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 
 ## Closing a session
 
-The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`. Before
+The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`, or with
+`--id <background id>` one Claude Code already closed, which has no session file. Before
 closing it checks five things, and if one is missing it does not close and says which:
 
 1. That it is idle: one running a command is not closed either.
@@ -488,6 +489,17 @@ background; unable to read the machine's state or to measure memory, it does not
 included: the long-queue notice keeps proposing them. It has no switch: the way out is the reason, which stays written.
 With ready work, `keep-free` always writes it down: if at that moment the brake would not block (memory, a full review
 load or the sessions just opened), it says so and writes it anyway.
+
+**A session that fell is not left undecided.** With a session the coordination opened and Claude Code closed (low
+memory, hours idle), the same turn-closing brake won't let the turn end until the coordinator decides: she relaunches it
+(`coordination.js relaunch --id <id>`), closes it if it is clean (`coordination.js close --id <id>`, which finds it by its
+background job file even without a session file) or writes down why it waits and until when
+(`coordination.js keep-idle --reason "<why>" --until HH:MM`, at most 4 h; one covers every fallen session at that
+moment). Every one the coordination opened counts, without guessing whether work was left; the owner's do not, and
+without the launched-sessions record none counts. A relaunched one, also under another number, is decided. It does not
+block a turn the person started, even if another session or a background task arrives midway, nor its next close if
+something else blocked it: her answer stays the last thing they see. A wait written with a time is not erased by a later reason without one. owner-wait says it again every 30 minutes, or
+when its wait expires, until it is decided. Three blocks in a row and on the fourth it lets the turn close with a 30-min reason.
 
 **A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in
 its description, in `epics-intro.md` (the same folder as the stories): a line that starts with `Congelada:` followed by
@@ -1279,6 +1291,8 @@ is the only background console with which the owner can still sign with a click.
 - "<session>: la cerró Claude Code a las HH:MM por falta de memoria, quieta N min. Para levantarla: coordination.js relaunch --id <id>":
   Claude Code closes quiet background sessions on its own when the machine runs out of memory, and the harness cannot
   prevent it. The coordinator decides whether to bring it back: that uses memory again and counts for the cap.
+  If the coordination opened it and nobody decides it, the line comes back every 30 minutes with «Sigue sin decidir»:
+  relaunch it, close it (`close --id`) or write down its wait with `keep-idle --until`.
 
 - "un permiso para la persona: «<session>» pide «<tool>» en «<folder>» (<row>). Te da el cuadro owner-next…": a
   background session's permission arrived as a box (the next section). Each row is announced once.
@@ -1890,6 +1904,7 @@ product's. Each one, with its why.
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
 | Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status, `todo.md`, the baselines and the growth census do not count. It also adds what is outside (T-2097): the other machine's sessions, which reach the site with its office snapshot and come back through the signed board request («Kiko (máquina B)»), and the pushed `wt/*` branches not yet in main with a commit in the last 7 days («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` says it before the list is signed; with the site down it says «no pude mirar la otra máquina» and goes on. It neither stops nor orders: the coordinator decides the order (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
+| A session the coordination opened and Claude Code closed gets decided | freno | The same turn-closing hook: with an undecided fallen session it won't let the turn end until she relaunches it, closes it (`close --id`) or writes down its wait with a time (`keep-idle --until`, up to 4 h). Without the launched-sessions record, or in a turn the person started, it does not block; three blocks and on the fourth it lets the turn close with a 30-min reason. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |
 | Check a message for the team | nadie | The message goes out outside the machine. |
