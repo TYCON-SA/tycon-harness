@@ -343,7 +343,7 @@ function comodinesDeSql(t) {
  * archivo que nombra; su carpeta cuenta como raíz de lo que escribe (un `.csproj` con `Scripts\**\*.sql`, un guion con
  * `sql/*.sql`), además de la raíz del repo.
  */
-function nombraA(t, rel, desde = null) {
+function nombraA(t, rel, desde = null, memo = null) {
   const r = slashPath(rel).toLowerCase();
   if (new RegExp(`(^|[^\\w.-])${escaparRe(path.posix.basename(r))}($|[^\\w.-])`).test(t)) return 'nombrado';
   const dir = desde ? path.posix.dirname(slashPath(desde).toLowerCase()) : '.';
@@ -354,11 +354,18 @@ function nombraA(t, rel, desde = null) {
       if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
     }
   }
-  if (r.endsWith('.sql') && comodinesDeSql(t).some((p) => !p || rutas.some((x) => x.startsWith(p)))) return 'comodin';
+  // los comodines de un texto se buscan una vez: el mismo texto se pregunta por cada guion del repo
+  const comodines = r.endsWith('.sql') ? (memo ? (memo.comodines || (memo.comodines = comodinesDeSql(t))) : comodinesDeSql(t)) : [];
+  if (comodines.some((p) => !p || rutas.some((x) => x.startsWith(p)))) return 'comodin';
   return null;
 }
 
 // lo leído de cada repo, una vez por proceso: el freno decide en un proceso corto
+// el plazo de la regla del .sql en un repo, en total (leer y buscar): pasado, no se sabe. El freno tiene su propio reloj, y
+// un repo con miles de guiones no puede comérselo. El reloj, cambiable sólo desde las pruebas
+const PLAZO_DE_SQL_MS = 5000;
+const SIN_PLAZO = `la regla del .sql suelto pasó su plazo de ${PLAZO_DE_SQL_MS / 1000} s leyendo el repo`;
+const paraPruebas = { reloj: () => Date.now() };
 const lecturasDeSql = new Map();
 const listasDeSql = new Map();
 /** Los .sql que el repo sigue, sin leer nada más: `{ seguidos, sqls }` o `{ error }`. */
@@ -384,6 +391,8 @@ function sqlsDelRepo(repo) {
  */
 function lecturaDeSql(repo) {
   if (lecturasDeSql.has(repo)) return lecturasDeSql.get(repo);
+  const inicio = paraPruebas.reloj();
+  const vencido = () => paraPruebas.reloj() - inicio > PLAZO_DE_SQL_MS;
   const leer = () => {
     // lo que construye o despliega se lee también sin seguir (un Makefile nuevo que corre el .sql); los .sql de la regla
     // inversa son los que el repo ya sigue: los nuevos del cambio se miden ellos mismos, como sueltos o no
@@ -396,6 +405,7 @@ function lecturaDeSql(repo) {
     let total = 0;
     const textos = [];
     for (const rel of archivos) {
+      if (vencido()) return { error: SIN_PLAZO };
       if (NO_DESPLIEGA.test(rel)) continue;
       let st;
       try { st = fs.statSync(path.join(repo, rel)); } catch (_) { continue; }
@@ -411,13 +421,15 @@ function lecturaDeSql(repo) {
     }
     const alcanzados = textos.filter((x) => !GUION_A_MANO.test(x.rel));
     const aMano = textos.filter((x) => GUION_A_MANO.test(x.rel));
-    for (let cambio = true; cambio;) {
-      cambio = false;
+    // cada texto alcanzado se mira una vez contra los guiones que faltan: un guion que pasa a alcanzado entra en la cola
+    for (let k = 0; k < alcanzados.length && aMano.length; k++) {
+      if (vencido()) return { error: SIN_PLAZO };
+      const x = alcanzados[k];
       for (let i = aMano.length - 1; i >= 0; i--) {
-        if (alcanzados.some((x) => x.rel !== aMano[i].rel && nombraA(x.t, aMano[i].rel, x.rel))) { alcanzados.push(aMano[i]); aMano.splice(i, 1); cambio = true; }
+        if (x.rel !== aMano[i].rel && nombraA(x.t, aMano[i].rel, x.rel, x)) alcanzados.push(aMano.splice(i, 1)[0]);
       }
     }
-    return { sqls, proyectos: archivos.filter((f) => /\.sqlproj$/i.test(f)).map((f) => path.posix.dirname(slashPath(f))), alcanzados };
+    return { vence: inicio + PLAZO_DE_SQL_MS, sqls, proyectos: archivos.filter((f) => /\.sqlproj$/i.test(f)).map((f) => path.posix.dirname(slashPath(f))), alcanzados };
   };
   const r = leer();
   lecturasDeSql.set(repo, r);
@@ -442,8 +454,9 @@ function sqlSuelto(repo, rel) {
   if (l.error) return { suelto: false, por: `no-pude-saber: ${l.error}` };
   if (l.proyectos.some((d) => d === '.' || relativeInside(d, r) !== null)) return { suelto: false, por: 'proyecto' };
   for (const x of l.alcanzados) {
+    if (paraPruebas.reloj() > l.vence) return { suelto: false, por: `no-pude-saber: ${SIN_PLAZO}` };
     if (x.rel === rel) continue;
-    const k = nombraA(x.t, rel, x.rel);
+    const k = nombraA(x.t, rel, x.rel, x);
     if (k) return { suelto: false, por: `${k} (${x.rel})` };
   }
   return { suelto: true };
@@ -558,6 +571,6 @@ function riesgoDeRuta(abs, { repo, superficie, carril = null } = {}) {
 
 module.exports = {
   riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto, esControlGrave,
-  esControlGraveODeSeguridad, esCopiaOficial, COPIAS_OFICIALES, sqlSuelto, empiezaANombrarUnSql,
+  esControlGraveODeSeguridad, esCopiaOficial, COPIAS_OFICIALES, sqlSuelto, empiezaANombrarUnSql, PLAZO_DE_SQL_MS, paraPruebas,
   VALORES_RIESGO_ALTO_POR, RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD,
 };

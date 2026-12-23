@@ -2318,7 +2318,6 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
 // temporales; la casa de prueba, de mkdtemp. En un bloque: sus nombres son suyos ──
 {
   const SCRIPTS = path.join(__dirname, '..');
-  const RAIZ = path.join(SCRIPTS, '..', '..', '..');
   const RP = () => require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
   const SS = () => require(path.join(SCRIPTS, 'lib', 'source-signals.js'));
   const SB = () => require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
@@ -2384,6 +2383,37 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     const suelto = producto(t);
     for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(suelto, rel, c);
     assert.strictEqual(RP().sqlSuelto(suelto, 'tools/permisos.sql').suelto, true);
+  });
+
+  test('T2136-17 ReglaDelSql_PasaSuPlazo_NoSabe (T-2136 §1)', (t) => {
+    // un repo con muchos guiones no puede comerse el reloj del freno: pasado el plazo, «no pude saber», como un tope
+    const d = producto(t);
+    for (const [rel, c] of Object.entries(HERRAMIENTAS)) escribir(d, rel, c);
+    const reloj = RP().paraPruebas.reloj;
+    t.after(() => { RP().paraPruebas.reloj = reloj; });
+    let ahora = 0;
+    // cada pregunta al reloj avanza más que el plazo entero
+    RP().paraPruebas.reloj = () => { ahora += RP().PLAZO_DE_SQL_MS + 1; return ahora; };
+    const r = RP().sqlSuelto(d, 'tools/permisos.sql');
+    assert.strictEqual(r.suelto, false);
+    assert.match(r.por, /^no-pude-saber: .*plazo/);
+    assert.strictEqual(RP().riesgoDeArchivos([path.join(d, 'tools/permisos.sql')], { repo: d, carril: 'corto' }).value, true);
+  });
+
+  test('T2136-18 GuionesEncadenados_ElUltimoAlcanzadoCuenta (T-2136 §1)', (t) => {
+    // el pipeline corre uno.sh, que corre dos.ps1, que corre el .sql: la búsqueda de una vuelta por texto llega igual
+    const d = producto(t, {
+      'azure-pipelines.yml': 'steps:\n- script: bash deploy/uno.sh\n',
+      'deploy/uno.sh': 'pwsh ../ops/dos.ps1\n',
+      'ops/dos.ps1': 'sqlcmd -i ..\\datos\\cargar.sql\n',
+    });
+    escribir(d, 'datos/cargar.sql', "INSERT INTO dbo.Paises VALUES ('AR');\n");
+    escribir(d, 'datos/otro.sql', "INSERT INTO dbo.Paises VALUES ('UY');\n");
+    assert.strictEqual(RP().sqlSuelto(d, 'datos/cargar.sql').suelto, false);
+    // un guion que nadie alcanza no hace de despliegue
+    const suelto = producto(t, { 'ops/dos.ps1': 'sqlcmd -i ..\\datos\\cargar.sql\n' });
+    escribir(suelto, 'datos/cargar.sql', "INSERT INTO dbo.Paises VALUES ('AR');\n");
+    assert.strictEqual(RP().sqlSuelto(suelto, 'datos/cargar.sql').suelto, true);
   });
 
   test('T2136-3 LasTresMigracionesQueSeColaban_SiguenEnElPorton (T-2136 §1)', (t) => {

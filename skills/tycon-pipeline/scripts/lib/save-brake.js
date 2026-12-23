@@ -2200,7 +2200,7 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
     // sin carril vigente, lo de riesgo alto no sale (T-1102); lo demás, como siempre afuera
     const riesgo = frenoDelRiesgoSinCarril({ command, cwd, home, sid });
     if (riesgo && riesgo.texto) return riesgo;
-    const fuera = decidirFuera({ command, cwd, home });
+    const fuera = decidirFuera({ command, cwd, home, comoAntesEnUnProducto: true });
     return riesgo && riesgo.aviso ? { ...(fuera || {}), aviso: riesgo.aviso } : fuera;
   }
   const donde = cwd || process.cwd();
@@ -2452,7 +2452,7 @@ function mismoLugarEnElDisco(a, b, { insensible = discoSinMayusculas } = {}) {
  * también pasa. Dentro de una ejecución o de un camino rápido decide `decidir` o `decidirCarril`: la rama de trabajo la
  * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
  */
-function decidirFuera({ command, cwd, home }) {
+function decidirFuera({ command, cwd, home, comoAntesEnUnProducto = false }) {
   if (!/push|commit/i.test(String(command || ''))) return null;
   const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
   // `git commit` fuera de una ejecución: la regla `commit-fuera`. Si pregunta o queda en sombra lo decide el freno del
@@ -2464,7 +2464,12 @@ function decidirFuera({ command, cwd, home }) {
   // se sabe a dónde va, y lo que no se lee se pregunta (T-1906). Un programa que sólo nombra `git push` en un texto no
   // cuenta. Cada comando arranca en un shell nuevo: una variable que vale `push` se escribe en el mismo comando, y sin
   // la palabra en el texto (`g(){ git "$@"; }; g commit`) no hay empuje
-  if (!empujes.length && /push/i.test(String(command)) && cs.some((c) => c.opaco && c.puedeEmpujar)) {
+  // sin camino corto y en un producto, como antes del 14/12 (orden del dueño, 23/12): esta pregunta es de los repos del
+  // arnés. El repo, el de la carpeta donde corre lo que no se lee, o el de la sesión si no se sabe
+  const opacos = cs.filter((c) => c.opaco && c.puedeEmpujar);
+  const enUnProducto = comoAntesEnUnProducto && opacos.length > 0
+    && opacos.every((c) => { const r = RAIZ(c.dir || cwd || process.cwd()); return !!r && !esDelArnesParaElFreno(r); });
+  if (!empujes.length && /push/i.test(String(command)) && opacos.length && !enUnProducto) {
     return { pregunta: '¿EMPUJO? este comando puede empujar y no sé leer a dónde (una carpeta o un subcomando escritos con una variable, o un programa que corre git por su cuenta), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.', ...sombra };
   }
   if (!empujes.length) return commit ? sombra : null;
@@ -2494,8 +2499,12 @@ function decidirFuera({ command, cwd, home }) {
 function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
   if (!/push|commit|pr|repos/i.test(String(command || ''))) return null;
   const donde = cwd || process.cwd();
-  const { cs } = leerComando(command, donde, 0, [], home);
+  const { cs, dudas } = leerComando(command, donde, 0, [], home);
   const gits = gitsDelShell(command, donde, home);
+  // sin camino corto, este freno es de los repos del arnés (orden del dueño, 23/12): en un producto, el empuje y el pedido
+  // son los de antes del 14/12 (la ventana de siempre, y salen donde no se piden permisos), sin el aviso del commit. Con un
+  // carril abierto (`repos`) no cambia nada. Lo que no se sabe de qué repo es, o un comando que también toca el arnés, frena
+  if (!repos && soloProductos(cs, gits, dudas, donde)) return null;
   const guardaAntes = loQueGuardaAntes(gits);
   // el atajo de la mezcla con main sólo vale para un comando que no hace otra cosa que empujar (un `am`, un `revert` o un
   // `pull` antes del empuje sumarían commits que el atajo no midió)
@@ -2536,6 +2545,39 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
   return null;
 }
 const RAIZ = (dir) => { const r = dir ? SO().raizDe(dir) : null; return r || null; };
+/**
+ * ¿Todo lo que el comando toca es de un producto? Sólo si se leyó entero (sin dudas ni un `cd` que no se lee), cada
+ * carpeta donde corre es conocida, y cada repo de esas carpetas se sabe que no es del arnés. Una carpeta de git escrita
+ * (`--git-dir`) no se juzga: cuenta como del arnés. Ningún repo a la vista, tampoco: el freno decide como siempre.
+ */
+function soloProductos(cs, gits, dudas, donde) {
+  if ((dudas && dudas.length) || gits.some((g) => g.cdOpaco)) return false;
+  const dirs = [...cs.map((c) => c.dir), ...gits.flatMap((g) => g.dirs || [])];
+  if (!dirs.length) dirs.push(donde);
+  const raices = new Set();
+  for (const d of dirs) {
+    if (!d) return false;
+    const r = RAIZ(d);
+    if (r) { raices.add(r); continue; }
+    if (gitEn(d, ['rev-parse', '--is-inside-git-dir']) === 'true') return false;
+  }
+  return raices.size > 0 && [...raices].every((r) => !esDelArnesParaElFreno(r));
+}
+/**
+ * ¿El repo es del arnés, para el freno de lo que sale? Con la función de siempre (harness-repo.js `juzgarRepo`), y además
+ * contra lo que declara el clon mismo sin la variable de identidades: la variable la puede poner cualquiera, y con ella el
+ * arnés pasaría por producto. Un remoto que no se lee, un tope de saltos o un error: no se sabe, y cuenta como del arnés.
+ */
+function esDelArnesParaElFreno(raiz) {
+  try {
+    const HR = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const j = HR.juzgarRepo(raiz);
+    if (j.arnes || j.por === 'remoto-ilegible' || j.por === 'tope-de-saltos') return true;
+    const propia = HR.resolverRemoto(require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).RAIZ_ARNES).id;
+    const fijas = [propia, ...((HR.declaradas() || {}).ids || [])].filter(Boolean);
+    return fijas.length > 0 && HR.juzgarRepo(raiz, { identidades: fijas }).arnes === true;
+  } catch (_) { return true; }
+}
 /** La primera ruta de riesgo alto de lo que manda un empuje o un pedido: `{ repo, archivo, motivo }`, o null. */
 // los subcomandos que, antes del empuje del mismo comando, traen a la rama lo de otra rama o de otro commit
 const TRAEN_OTRA_RAMA = new Set(['merge', 'cherry-pick', 'switch', 'checkout', 'rebase', 'reset']);
@@ -3828,4 +3870,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
+module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, decidirFuera, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos, masEstricto };
