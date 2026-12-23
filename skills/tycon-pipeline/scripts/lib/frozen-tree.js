@@ -20,7 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const R =require('./path-resolver.js');
+const R = require('./path-resolver.js');
 const { nativeRecord } = require('./path-resolver.js');
 
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
