@@ -441,6 +441,7 @@ function barrerPerdidasViejas() {
 // gates.log: cada run-check/set-check (ts, name, status, cmd, exit, provenance).
 // bypass.log: cada DOD_BYPASS / --no-verify detectado (rastro durable, no sólo stderr).
 // `estricto`: el renglón es la constancia de algo que se acepta (la deuda de evidencia en vivo): si no se escribe, tira.
+// Devuelve el renglón tal como se escribió (o se dejó para escribir en el chequeo previo); null si no se pudo.
 function appendLog(fileName, obj, { estricto = false } = {}) {
   try {
     if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -460,9 +461,11 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
     if (!repoPath) {
       try { repoPath = require('./repo-attrib.js').gitRoot(process.cwd()); } catch (_e) { /* sin git */ }
     }
-    const linea = JSON.stringify({ ts: nowIso(), sessionId: estado.SID, repoPath, ...(storyPath ? { storyPath } : {}), ...obj }) + '\n';
-    if (PREVIO) { LOGS_DEL_CHEQUEO.push([path.join(STATE_DIR, fileName), linea]); return; }
+    const escrito = { ts: nowIso(), sessionId: estado.SID, repoPath, ...(storyPath ? { storyPath } : {}), ...obj };
+    const linea = JSON.stringify(escrito) + '\n';
+    if (PREVIO) { LOGS_DEL_CHEQUEO.push([path.join(STATE_DIR, fileName), linea]); return escrito; }
     fs.appendFileSync(path.join(STATE_DIR, fileName), linea, 'utf8');
+    return escrito;
   } catch (e) {
     // logging nunca rompe el comando, salvo la constancia de lo que se acepta; pero se dice: un renglón perdido sin
     // aviso es un control que no ve lo que pasó
@@ -1104,9 +1107,10 @@ function quienDeLaMaqueta(firma, optVal) {
 }
 
 // El renglón `<firma>-signed` en gates.log: estricto. Sin él, el ok de guardar por delegación no ve la exención firmada
-// y la historia saldría limpia; si no se puede escribir, el comando falla a la vista y la firma no cuenta.
+// y la historia saldría limpia; si no se puede escribir, el comando falla a la vista y la firma no cuenta. Devuelve el
+// renglón escrito: owner-window.js `firmar` lo copia entero al registro común de firmas.
 function anotarFirma(renglon) {
-  try { appendLog('gates.log', renglon, { estricto: true }); } catch (e) {
+  try { return appendLog('gates.log', renglon, { estricto: true }); } catch (e) {
     throw new Error(`no pude escribir el renglón de la firma ${renglon && renglon.name} en gates.log (${(e && (e.code || e.message)) || e}): la firma no quedó registrada; repetí el comando`);
   }
 }

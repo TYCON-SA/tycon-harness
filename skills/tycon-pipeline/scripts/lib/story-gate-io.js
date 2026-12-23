@@ -528,10 +528,17 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   // por la clave del trabajo
   const sesiones = new Set([sesionDelNumero(numero), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
+  const cola = [];
   for (const linea of txt.split('\n')) {
     if (!linea.includes('adhoc-lane')) continue;
-    let o;
-    try { o = JSON.parse(linea); } catch { continue; }
+    try { cola.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
+  }
+  // desde el corte, cada firma de la cola vale si el registro común también la tiene (signature-log.js `conFirmasDelComun`)
+  let renglones;
+  try {
+    renglones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(stateDir, cola);
+  } catch (e) { return { ok: false, motivo: `no pude leer el registro común de firmas (${e.code || e.message})` }; }
+  for (const o of renglones) {
     // el arreglo del rojo de CI: su firma (pedido para otra sesión) o el renglón de su apertura sin firma (T-949), sólo
     // para un carril que es de un rojo de CI
     const delRojo = adhoc.ciRojo && ['adhoc-lane:ci-rojo-signed', 'adhoc-lane:ci-rojo-open'].includes(o.name);
