@@ -46,6 +46,11 @@ test('F1 Cajas_CubrenLosOncePasosYElCierre: cada paso del pipeline está en una 
   assert.deepStrictEqual(FLOW.BOXES.map((b) => b.nombre), ['Validar', 'Planear', 'Programar', 'Revisar', 'Cerrar']);
   const ids = FLOW.BOXES.flatMap((b) => b.pasos);
   assert.deepStrictEqual(ids, [...STEPS.map((s) => s.id), CLOSE_STEP.id], 'los once pasos y el cierre, una vez cada uno y en el orden del pipeline');
+  // la caja de cada paso sale de los datos de los pasos (`box`): las mismas que cuando la vista las escribía a mano
+  assert.deepStrictEqual(Object.fromEntries(FLOW.BOXES.map((b) => [b.id, b.pasos])), {
+    validar: ['start', 'validate-story'], planear: ['plan', 'approve-plan'], programar: ['implement', 'run-tests'],
+    revisar: ['reviewers', 'adversarial-pass', 'findings', 'live-check'], cerrar: ['prepare-commit', 'close-work-item'],
+  });
 });
 
 test('F2 CadaHistoriaEnLaCajaDeSuPaso: la cuenta de cada caja sale del paso en que va su ejecución', () => {
