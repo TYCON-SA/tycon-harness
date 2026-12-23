@@ -461,8 +461,10 @@ function gatesDesde(estado, desdeDe) {
   };
   // la marca vale para el mismo archivo, que siguió creciendo con los mismos bytes hasta donde se leyó; si no (otro
   // archivo, uno vaciado o reescrito), se lee desde el principio y la huella de cada renglón evita repetir. La huella es
-  // de todo lo leído: uno reescrito con el mismo largo y el mismo final no pasa por el mismo
-  const cola = (hasta) => shaDe(leer(0, hasta));
+  // del principio y del final de lo leído, como la memoria de la designación (critical-waivers.js): uno reescrito con el
+  // mismo largo y el mismo final no pasa por el mismo, y una pregunta con el registro crecido sigue leyendo sólo lo nuevo
+  const MUESTRA = 256;
+  const cola = (hasta) => shaDe(Buffer.concat([leer(0, Math.min(MUESTRA, hasta)), leer(Math.max(0, hasta - MUESTRA), hasta)]));
   const desde = desdeDe(st, cola);
   return { st, desde, buf: leer(desde, st.size), cola };
 }
