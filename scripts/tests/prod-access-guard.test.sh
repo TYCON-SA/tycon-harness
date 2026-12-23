@@ -34,10 +34,13 @@ INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
 # make_link (en Windows, el `ln -s` del bash de Git copia) y native_path
 . "$AQUI/scripts/tests/lib/make-link.sh"
-# la carpeta de la prueba y la de trabajo del evento, en la forma que lee node: para node, el `/tmp` de Windows es otra
-TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
-CWD_DEL_EVENTO="$(native_path /tmp)"
 . "$AQUI/scripts/tests/lib/windows-env.sh"   # on_windows
+# la carpeta de la prueba, en la forma que lee node: para node, el `/tmp` de Windows es otra
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
+# la carpeta de trabajo del evento es la temporal. En Windows, la que ve node: el corredor le da a cada suite la suya, y
+# el `/tmp` del bash de Git sigue siendo la del usuario
+CWD_DEL_EVENTO=/tmp
+if on_windows; then CWD_DEL_EVENTO="$(native_path "$(node -p 'require("os").tmpdir()')")"; fi
 # La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
 # /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
 # la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
