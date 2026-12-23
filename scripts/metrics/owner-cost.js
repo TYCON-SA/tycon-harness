@@ -337,6 +337,10 @@ function duenoPorDefecto() {
 function medir({ repos, desde, hasta, home = os.homedir(), ref = null, dueno = duenoPorDefecto() } = {}) {
   const estado = stateDir(home);
   const firmas = leerRenglones(path.join(estado, 'signatures.jsonl'));
+  // un renglón con `event` es un suceso del común (un escape), no una firma; un común con sólo escapes es uno que no está
+  const leidas = firmas.filas.length;
+  firmas.filas = firmas.filas.filter((r) => r.event == null);
+  if (firmas.estado === 'ok' && leidas && !firmas.filas.length && !firmas.malas) firmas.estado = 'ausente';
   const aprob = leerAprobaciones(path.join(estado, 'owner-approvals'));
   const gates = leerRenglones(path.join(estado, 'gates.log'));
   const ventanas = leerVentanas(path.join(estado, 'owner-window'));

@@ -232,9 +232,8 @@ function anotarApagado(advisors) {
   if (!sessionId) return;
   try {
     const dir = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(os.homedir());
-    fs.mkdirSync(dir, { recursive: true });
     const linea = { ts: new Date().toISOString(), sessionId, kind: 'LIVENESS_PRECOMMIT_OFF', advisors, cwd: process.cwd() };
-    fs.appendFileSync(path.join(dir, 'bypass.log'), JSON.stringify(linea) + '\n', 'utf8');
+    require(path.join(__dirname, '..', 'lib', 'signature-log.js')).appendEscape(dir, linea, { aviso: 'advisor-liveness-on-change' });
   } catch (_) { /* la constancia no frena el commit */ }
 }
 
