@@ -127,7 +127,6 @@ const textoDeFicha = (f) => (f && f.op === undefined ? (f.texto !== undefined ? 
 
 const ADAPTADORES = {
   'shell-parse': comun(() => desde('scripts', 'lib', 'shell-parse.js')),
-  'shell-parse-copia-produccion': comun(() => desde('scripts', 'production', 'guard-libs', 'lib', 'shell-parse.js')),
   'command-tokens': (cmd) => {
     const ct = desde('scripts', 'lib', 'command-tokens.js');
     return { segmentos: ct.segmentos(cmd).map((s) => ({ palabras: s.map(textoDeFicha).filter((x) => x !== undefined) })) };
