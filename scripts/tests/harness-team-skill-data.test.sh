@@ -38,6 +38,9 @@ ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
 case "$BASE" in "$RAIZ"*|*agent-skills*|*/.claude*) echo "❌ harness-team-skill-data: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
+BASE="$(native_path "$BASE")"   # en Windows, `C:/…`: la suite deja rutas en el estado, y node no lee la forma del bash de Git
+# las rutas de una salida del arnés, escritas de una sola forma (en Windows las escribe con `\`), para buscarlas adentro
+rutas() { printf '%s\n' "$1" | slash_text; }
 trap 'chmod -R u+w "$BASE" 2>/dev/null; rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }
 jtxt() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
@@ -82,7 +85,7 @@ lab_c() { # lab_c <dir> — la máquina sin arnés, los dos repos y la capa con 
   VERSION_N=1
 }
 nueva_version() { VERSION_N=$((VERSION_N+1)); harness_lab_publish_stable "2026.10.08.$VERSION_N"; }
-actualiza() { nueva_version; UPD_OUT="$(harness_release update --yes 2>&1)"; UPD_RC=$?; ALL_OUT="${ALL_OUT:-}
+actualiza() { nueva_version; UPD_OUT="$(harness_release update --yes 2>&1)"; UPD_RC=$?; UPD_OUT="$(rutas "$UPD_OUT")"; ALL_OUT="${ALL_OUT:-}
 $UPD_OUT"; }
 olvida_mudanza() { estado_edita "d.get('team') and d['team'].pop('data_moved', None)"; rm -rf "$LAB_HOME/.bizuit-sdd"; }
 pone() { mkdir -p "$(dirname "$1")"; conexion "$2" > "$1"; }
@@ -96,12 +99,12 @@ if corre T35; then
   mkdir -p "$PROPIA"; printf '1.0.0\n' > "$PROPIA/VERSION"
   { printf 'token: %s\n' "$SENT"; conexion propia; } > "$PROPIA/$OLD"
   # (a) el plan de install --dry-run lo anticipa y no escribe
-  OUT="$(harness install --version latest --team "$LAB_TEAM" --dry-run 2>&1)"; RC=$?
+  OUT="$(harness install --version latest --team "$LAB_TEAM" --dry-run 2>&1)"; RC=$?; OUT="$(rutas "$OUT")"
   ALL_OUT="$OUT"
   [ "$RC" = 0 ] && case "$OUT" in *"se copiaría $PROPIA/$OLD"*"$(CASA)"*) true ;; *) false ;; esac && ok "(a) el plan de --dry-run dice qué se copiaría" || mal "(a) rc $RC: $OUT"
   [ ! -e "$(CASA)" ] && ok "(a) …y no escribe la casa" || mal "(a) --dry-run escribió la casa"
   # (b) install --team: copiada byte a byte, sólo para el usuario, el original en su lugar, la clave sensible dicha sin el valor
-  OUT="$(harness install --version latest --team "$LAB_TEAM" --yes 2>&1)"; RC=$?
+  OUT="$(harness install --version latest --team "$LAB_TEAM" --yes 2>&1)"; RC=$?; OUT="$(rutas "$OUT")"
   ALL_OUT="$ALL_OUT
 $OUT"
   [ "$RC" = 0 ] && ok "(b) install --team sale 0" || mal "(b) install rc $RC: $OUT"
@@ -112,7 +115,7 @@ $OUT"
   [ -f "$PROPIA/$OLD" ] && ok "(b) el original queda donde estaba" || mal "(b) el original no está"
   case "$OUT" in *"clave sensible"*) ok "(b) la clave sensible se dice" ;; *) mal "(b) no dice la clave sensible: $OUT" ;; esac
   case "$OUT" in *"pasó de $PROPIA/$OLD"*) ok "(b) el resumen lo dice" ;; *) mal "(b) el resumen no lo dice: $OUT" ;; esac
-  [ "$(estado "d['team']['data_moved']['bizuit-sdd']['from']")" = "$PROPIA/$OLD" ] && ok "(b) una vez por skill: queda en state.team.data_moved" || mal "(b) estado: $(estado "d['team'].get('data_moved')")"
+  [ "$(native_path "$(estado "d['team']['data_moved']['bizuit-sdd']['from']")")" = "$PROPIA/$OLD" ] && ok "(b) una vez por skill: queda en state.team.data_moved" || mal "(b) estado: $(estado "d['team'].get('data_moved')")"
   [ -f "$(NEW)/$SKILL/VERSION" ] && [ -f "$(NEW)/$SKILL/templates/shared-styles.css" ] && ok "(b) los dos archivos de datos apilados" || mal "(b) faltan los datos en $(NEW)/$SKILL"
   # (c) el segundo update no copia (aunque la casa se haya borrado) y no dice nada de la conexión
   rm -f "$(CASA)"
@@ -172,7 +175,7 @@ $UPD_OUT"
   ok "(g) y (h) se saltean — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
   fi
   # (i) un enlace en lugar del archivo y uno de 100 KB: no se copian, y se dice
-  olvida_mudanza; mkdir -p "$PROPIA"; conexion enlace > "$BASE/otro.yaml"; ln -s "$BASE/otro.yaml" "$PROPIA/$OLD"
+  olvida_mudanza; mkdir -p "$PROPIA"; conexion enlace > "$BASE/otro.yaml"; make_link "$BASE/otro.yaml" "$PROPIA/$OLD"
   actualiza
   [ ! -e "$(CASA)" ] && case "$UPD_OUT" in *"es un enlace"*) true ;; *) false ;; esac && ok "(i) el enlace no se sigue y se dice" || mal "(i) $UPD_OUT"
   rm -f "$PROPIA/$OLD"; { conexion grande; head -c 102400 /dev/zero | tr '\0' '#'; } > "$PROPIA/$OLD"
@@ -222,7 +225,7 @@ if corre T35m; then
   VIEJA="$LAB_SKILLS/$SKILL/$OLD"
   pone "$VIEJA" clon-viejo-de-skills
   [ -d "$LAB_SKILLS" ] && [ ! -L "$LAB_SKILLS" ] && ok "(m) el clon viejo de skills es una carpeta real (la mudanza la aparta)" || mal "(m) $LAB_SKILLS no es una carpeta real: el caso no mide la apartada"
-  OUT="$(harness migrate --to-home --dry-run 2>&1)"; RC=$?
+  OUT="$(harness migrate --to-home --dry-run 2>&1)"; RC=$?; OUT="$(rutas "$OUT")"
   [ "$RC" = 0 ] && case "$OUT" in *"datos:"*"se copiaría"*"$OLD"*"$(CASA)"*) true ;; *) false ;; esac && ok "(m) el plan de la mudanza lo anticipa" || mal "(m) plan rc $RC: $OUT"
   [ ! -e "$(CASA)" ] && ok "(m) …sin escribir la casa" || mal "(m) --dry-run escribió la casa"
   OUT="$(harness migrate --to-home 2>&1)"; RC=$?
@@ -230,7 +233,7 @@ if corre T35m; then
   grep -q '/clon-viejo-de-skills$' "$(CASA)" 2>/dev/null && ok "(m) la conexión llegó a la casa nueva" || mal "(m) la casa: $(ls -la "$LAB_HOME/.bizuit-sdd" 2>&1 | tr '\n' ' ') · $OUT"
   case "$OUT" in *"su conexión pasó de"*) ok "(m) …y el resumen de la mudanza lo dice" ;; *) mal "(m) el resumen no lo dice: $OUT" ;; esac
   ASIDE="$(estado "d['migrate_home'].get('aside') or ''")"
-  case "$ASIDE" in "$LAB_HOME/.claude/agent-skills.before-migrate-"*) ok "(m) state.migrate_home.aside recuerda la apartada" ;; *) mal "(m) migrate_home: $(estado "d.get('migrate_home')")" ;; esac
+  case "$(native_path "$ASIDE")" in "$LAB_HOME/.claude/agent-skills.before-migrate-"*) ok "(m) state.migrate_home.aside recuerda la apartada" ;; *) mal "(m) migrate_home: $(estado "d.get('migrate_home')")" ;; esac
   [ -n "$(estado "d['team']['data_moved']['bizuit-sdd']['from']")" ] && ok "(m) una vez por skill: queda en state.team.data_moved" || mal "(m) data_moved: $(estado "d['team'].get('data_moved')")"
   # el update siguiente no vuelve a copiar
   rm -f "$(CASA)"; VERSION_N=1
@@ -257,7 +260,7 @@ if corre T36; then
   # lo escrito dentro de la carpeta de la skill en el árbol
   conexion arbol > "$(NEW)/$SKILL/$OLD"; mkdir -p "$(NEW)/$SKILL/processes/x"; printf '# una spec escrita acá por error\n' > "$(NEW)/$SKILL/processes/x/spec.md"
   JSON="$(harness_release doctor --json 2>/dev/null)"
-  WARN="$(printf '%s' "$JSON" | jtxt "'\n'.join(d['warn'])")"
+  WARN="$(printf '%s' "$JSON" | jtxt "'\n'.join(d['warn'])" | slash_text)"
   [ "$(printf '%s' "$JSON" | jtxt "len(d['fail'])")" = 0 ] && ok "(a) doctor sin fail" || mal "(a) doctor fail: $(printf '%s' "$JSON" | jtxt "d['fail']")"
   case "$WARN" in *"$SKILL/$OLD"*"su lugar es $(CASA)"*) ok "(a) la conexión dentro de la skill, con su lugar" ;; *) mal "(a) no avisa la conexión con su lugar: $WARN" ;; esac
   case "$WARN" in *"$SKILL/processes/x/spec.md"*"se pierde con la próxima versión"*) ok "(a) la spec dentro de la skill, con «se pierde»" ;; *) mal "(a) no avisa la spec: $WARN" ;; esac
@@ -280,7 +283,7 @@ if corre T36; then
   [ "$RC" = 0 ] && [ "$(shasum "$(CASA)" 2>/dev/null | cut -c1-40)" = "$CASA_H" ] && [ -n "$CASA_H" ] && ok "(e') rollback deja la casa igual" || mal "(e') rollback rc $RC, casa $(ls -la "$(CASA)" 2>&1): $OUT"
   # (f) uninstall: lo de dentro de la skill se guarda y se nombra; `deja:` nombra la casa
   mkdir -p "$(NEW)/$SKILL/processes/y"; printf '# otra\n' > "$(NEW)/$SKILL/processes/y/spec.md"
-  OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
+  OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?; OUT="$(rutas "$OUT")"
   [ "$RC" = 0 ] && ok "(f) uninstall sale 0" || mal "(f) uninstall rc $RC: $OUT"
   case "$OUT" in *"harness/$SKILL/processes/y/spec.md"*) ok "(f) la spec dentro de la skill se guardó y se nombra" ;; *) mal "(f) no se nombra: $OUT" ;; esac
   ls "$LAB_HOME"/.tycon/team/kept-*/harness/$SKILL/processes/y/spec.md >/dev/null 2>&1 && ok "(f) …en kept-…/harness/" || mal "(f) no está en kept-"

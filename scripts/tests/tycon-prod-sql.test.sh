@@ -1048,7 +1048,7 @@ else no "T-puerta-43 PuertaSesion_SinClick_PideElCuadroDeLaSesion · rc=$rc · c
 # (el cliente falso sale 1, y la puerta devuelve su salida: lo que se mira es que se conectó, no que salga 0)
 mundo ok; modo_aprobacion approved
 rc="$(PUERTA_SESION=$SES puerta "$PROD" 'EXEC dbo.RPT_Ejemplo @ID = 0' --max-rows 7)"
-argv_ok="$(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const e=["--kind","consulta","--host",process.argv[2],"--session",process.argv[3],"--max-rows","7","--","EXEC dbo.RPT_Ejemplo @ID = 0"];process.stdout.write(JSON.stringify(a)===JSON.stringify(e)?"si":JSON.stringify(a))' "$TMP/aprobacion-argv.json" "$PROD" "$SES" 2>/dev/null)"
+argv_ok="$(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const e=["--kind","consulta-con-firewall","--host",process.argv[2],"--session",process.argv[3],"--max-rows","7","--","EXEC dbo.RPT_Ejemplo @ID = 0"];process.stdout.write(JSON.stringify(a)===JSON.stringify(e)?"si":JSON.stringify(a))' "$TMP/aprobacion-argv.json" "$PROD" "$SES" 2>/dev/null)"
 if [ "$rc" = 1 ] && grep -q '^sqlcmd' "$TMP/orden.log" && [ "$(cuadros)" = 0 ] && [ "$argv_ok" = si ] && grep -q '^security' "$TMP/orden.log" && grep -q '"aprobacion":"click-en-la-sesion"' "$REG" \
    && [ "$(grep -n aprobacion "$TMP/orden.log" | head -1 | cut -d: -f1)" -lt "$(grep -n '^security' "$TMP/orden.log" | head -1 | cut -d: -f1)" ]; then
   ok "T-puerta-44 PuertaSesion_ConClick_Corre · corre sin el cuadro del sistema, verifica antes de leer la clave y lo anota"
