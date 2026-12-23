@@ -484,7 +484,7 @@ test('Rehearsal_GroupedConsoleBrakes_StrictReading_AndGravityOfEachFinding', () 
   for (const l of waiver) assert.match(l, /LOSES\)/, l.trim().slice(0, 120));
 });
 
-test('Rehearsal_GroupedConsoleBrakes_FiredForReal_EachOneBlocks_AndACrashIsSerious', () => {
+test('Rehearsal_GroupedConsoleBrakes_FiredForReal_EachOneBlocks_AndACrashIsSerious', (t) => {
   const house = casaDePrueba('grouped-fire');
   const { home, env } = house;
   const base = path.join(house.dir, 'fire');
@@ -495,7 +495,11 @@ test('Rehearsal_GroupedConsoleBrakes_FiredForReal_EachOneBlocks_AndACrashIsSerio
     const brakes = A.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json')).hooks.filter((h) => A.isPreBashMember(h) && h.platforms.windows !== false && (cases[`${h.spec}::PreToolUse`] || {}).block);
     assert.ok(brakes.length >= 5, `frenos con un caso que se puede disparar: ${brakes.length}`);
     const members = brakes.map((h) => ({ file: fwd(path.join(ROOT, A.specRepoPath(h.spec))), matcher: h.matcher }));
-    const forms = fire.shellForms({ pwsh: L.scanPath('pwsh', { env: process.env })[0] || null, scratch: base });
+    // PowerShell sólo en Windows, donde corre el ensayo: ahí la entrada frena con la respuesta «deny» y sale 0. En Mac y
+    // Linux frena con el código 2, que PowerShell no conserva, y ahí los hooks no se lanzan por él
+    const pwsh = process.platform === 'win32' ? L.scanPath('pwsh', { env: process.env })[0] || null : null;
+    const forms = fire.shellForms({ pwsh, scratch: base });
+    t.diagnostic(`lanzadores medidos: ${forms.map((f) => f.id).join(', ')}`);
     const run = (launcher, name, group = members) => {
       const command = A.windowsHookCommand({ spec: A.PRE_BASH_SPEC, event: 'PreToolUse', matcher: A.PRE_BASH_MATCHER, members: group }, fwd(launcher), { interp: 'node' });
       const hooks = C.registeredHooks({ hooks: { PreToolUse: [{ matcher: A.PRE_BASH_MATCHER, hooks: [{ type: 'command', command }] }] } });
