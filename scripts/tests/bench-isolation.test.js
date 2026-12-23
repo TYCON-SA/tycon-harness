@@ -224,7 +224,8 @@ test('ForgetTempProjects_SacaSoloLasTemporalesQueYaNoEstan @T-532', () => {
   assert.deepStrictEqual(Object.keys(doc.projects).sort(), ['/proyectos/repo', viva].sort());
   assert.deepStrictEqual(doc.mcpServers.clockify.env, { CLOCKIFY_API_KEY: 'clave-de-prueba' }, 'lo demás del archivo queda igual');
   assert.deepStrictEqual(doc.otra, { queda: true });
-  assert.strictEqual(fs.statSync(path.join(home, '.claude.json')).mode & 0o777, 0o600, 'el archivo sigue privado');
+  // Windows no tiene los modos de Unix (sus permisos van en la lista del archivo): ahí el modo no se mide
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.join(home, '.claude.json')).mode & 0o777, 0o600, 'el archivo sigue privado');
   assert.deepStrictEqual(fs.readdirSync(home), ['.claude.json'], 'sin temporales sueltos');
   // la segunda vez no hay nada que sacar y no se reescribe
   const antes = fs.statSync(path.join(home, '.claude.json')).mtimeMs;

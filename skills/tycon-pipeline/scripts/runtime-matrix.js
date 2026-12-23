@@ -238,6 +238,13 @@ const { discoverRepoRoot } = require(path.join(__dirname, 'lib', 'evidence-confi
 // las preguntas de ruta y de nombre de repo: la misma ruta, adentro de una raíz, el mismo nombre
 const pathResolver = require(path.join(__dirname, 'lib', 'path-resolver.js'));
 
+// La ruta que se escribe en un aviso: relativa a la raíz del repo si queda adentro, si no la que vino; siempre con «/»,
+// para que el texto sea el mismo en Windows (path.relative da «web\tests\…» ahí) que en Mac y Linux.
+function repoRelativePath(repoRoot, p) {
+  const r = repoRoot ? path.relative(repoRoot, p) : p;
+  return pathResolver.slashPath(r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p);
+}
+
 function parseNotVerifiable(fm) {
   const out = [];
   if (!fm) return out;
@@ -482,8 +489,11 @@ function codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados 
     try { texto = fs.readFileSync(f.abs, 'utf8'); } catch (_) { noPude(); continue; }
     if (!marca.test(texto)) continue;
     const criterios = [...new Set([...texto.matchAll(/@ac-(\d+)\b/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
-    // la raíz desde la que se nombra la prueba: la ruta del aviso del archivo cargado se cuenta desde la misma
-    const raiz = f.abs.endsWith(f.rel) ? f.abs.slice(0, -f.rel.length) : path.dirname(f.abs);
+    // la raíz desde la que se nombra la prueba: la ruta del aviso del archivo cargado se cuenta desde la misma. Las dos
+    // se miran con `/`: en Windows la ruta entera viene con `\` y la de la historia con `/`
+    const abs = pathResolver.slashPath(f.abs);
+    const rel = pathResolver.slashPath(f.rel);
+    const raiz = abs.endsWith(`/${rel}`) ? abs.slice(0, -rel.length) : path.dirname(f.abs);
     // una carga en un comentario no es una carga, y un comentario adentro de la llamada no la esconde: todo se lee sin
     // comentarios. Una llamada cuyo primer argumento no es un texto entero (una variable, una plantilla, una suma de
     // textos) es una carga que no se puede seguir
@@ -505,7 +515,7 @@ function codigoQueCarganLasPruebas(codeFiles, sid, warnings, declaradosCargados 
       // un archivo de la lista lo juzga el recorrido de la lista; lo que la prueba carga de ahí lo ejercita igual que si
       // la tabla lo dijera (columna Archivos), y gana a la tabla
       if (enLaLista.has(destino)) { declaradosCargados.push({ abs: destino, criterios: criterios.length ? criterios : null }); continue; }
-      out.push({ abs: destino, rel: path.relative(raiz, destino), mt: mtimeMs(destino), prueba: f.rel, criterios: criterios.length ? criterios : null });
+      out.push({ abs: destino, rel: pathResolver.slashPath(path.relative(raiz, destino)), mt: mtimeMs(destino), prueba: f.rel, criterios: criterios.length ? criterios : null });
     }
     if (dudosa) noPude();
   }
@@ -2416,7 +2426,7 @@ function compute(opts) {
   const simFrom = Date.parse(opts.simulatedFrom || SIMULATED_SERVER_FROM);
   const simuladoAntesDelCorte = () => { const ar = arranque(); return ar.ms !== null && Number.isFinite(simFrom) && ar.ms < simFrom; };
   const corteSim = Number.isFinite(simFrom) ? new Date(simFrom).toISOString().slice(0, 10) : '?';
-  const relSim = (p) => { const r = repoRoot ? path.relative(repoRoot, p) : p; return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p; };
+  const relSim = (p) => repoRelativePath(repoRoot, p);
   const listaSim = (hs) => hs.slice(0, 3).map((h) => (h.importadoPor
     ? `${relSim(h.importadoPor)} (importa ${relSim(h.archivo)}, que intercepta ${h.via} en la línea ${h.linea})`
     : `${relSim(h.archivo)}:${h.linea} (${h.via})`)).join(', ') + (hs.length > 3 ? ` y ${hs.length - 3} más` : '');
@@ -3215,7 +3225,7 @@ function renderMd(r) {
   }
   const simulados = r.simulados || [];
   if (simulados.length) {
-    const rel = (p) => { const x = r.repoRoot ? path.relative(r.repoRoot, p) : p; return x && !x.startsWith('..') && !path.isAbsolute(x) ? x : p; };
+    const rel = (p) => repoRelativePath(r.repoRoot, p);
     L.push('');
     L.push(`## 🧪 Probados con servidor simulado — no cuentan como prueba en vivo (${new Set(simulados.map((s) => s.ac)).size})`);
     L.push('');
@@ -3523,7 +3533,7 @@ function sinLoQueTrajoMain(repo, changed) {
 // `acEsDeAccion` se exporta para poder testear la heurística de DODRT-C8 como función PURA
 // (mismo criterio que lib/atdd-order.js): sus falsos positivos se miden con texto de ACs
 // reales, no armando un workspace entero.
-module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado, baseComunConElClon };
+module.exports = { isCodeFile, compute, codigoQueCarganLasPruebas, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado, baseComunConElClon };
 
 if (require.main === module) {
   main();

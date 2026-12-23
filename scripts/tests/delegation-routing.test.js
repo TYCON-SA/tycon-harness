@@ -34,9 +34,15 @@ const confirmadaSinClave = OA.coordinadoraConfirmada;
 OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: CON_CLAVE, ...o });
 process.on('exit', () => fs.rmSync(CON_CLAVE, { recursive: true, force: true }));
 
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-const PIPELINE = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
-const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// los guiones como palabras sueltas, en la forma en que el ruteo los resuelve (path.join)
+const MARKER_DEL_ARNES = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+const PIPELINE_DEL_ARNES = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'pipeline.js');
+const CONTROLES_DEL_ARNES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// los mismos guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
+const MARKER = shellPath(MARKER_DEL_ARNES);
+const PIPELINE = shellPath(PIPELINE_DEL_ARNES);
+const CONTROLES = shellPath(CONTROLES_DEL_ARNES);
 const AHORA = Date.parse('2026-10-27T13:00:00Z');
 const MIN = 60000;
 const INICIO = 'Tue Oct 27 10:00:00 2026';
@@ -139,7 +145,8 @@ function conversacion(L, sid, pedidos, { hijo = true, alFinal = [] } = {}) {
 const evento = (sid, command, { id = 'toolu_01', ...extra } = {}) => ({ session_id: sid, tool_use_id: id, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, ...extra });
 /** Los parámetros de `ow.decidir`. */
 const pedido = (L, sid, cmd, { cwd, modo, id, arbol = DE_FONDO, delegacion = delegacionReal(), ahora = AHORA, comprobar = () => null, clasificar = () => null, aprobaciones } = {}) => ({
-  evento: evento(sid, cmd, { cwd, ...(id ? { id } : {}), ...(modo ? { permission_mode: modo } : {}) }), escapes: [], arbol, pid: 201, casa: L.casa, ahora, delegacion,
+  // los árboles tienen la forma de Mac: se juzgan con sus reglas en cualquier máquina
+  evento: evento(sid, cmd, { cwd, ...(id ? { id } : {}), ...(modo ? { permission_mode: modo } : {}) }), escapes: [], arbol, plataforma: 'darwin', pid: 201, casa: L.casa, ahora, delegacion,
   clasificar, comprobar, aprobador: () => ({ label: 'Lo aprobás vos' }), lista: L.lista, ...(aprobaciones ? { aprobaciones } : {}) });
 const renglones = (casa) => { try { return JSON.parse(fs.readFileSync(sl.archivo(casa), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 const desviados = (casa) => renglones(casa).filter((f) => f.delegable);
@@ -602,7 +609,7 @@ test('RutaManual_SinRenglonDesviado_SinRouted (T24) — @story-8.295 @ac-21', (t
 
 test('PalabrasRuteadas_ResuelveCadaRutaComoElGuion (T25) — @story-8.295 @ac-1', (t) => {
   const R = (firma, palabras, cwd = '/w/pedido') => DR.palabrasRuteadas(firma, palabras, 'ses-a', cwd);
-  const [M, P, C] = [MARKER, PIPELINE, CONTROLES];
+  const [M, P, C] = [MARKER_DEL_ARNES, PIPELINE_DEL_ARNES, CONTROLES_DEL_ARNES];
   // la ruta del guion relativa se resuelve contra la carpeta del pedido y tiene que ser el guion de este arnés
   assert.deepStrictEqual(R('extra-round', ['skills/tycon-pipeline/scripts/pipeline.js', 'smart-reloop', '--extra-round', '--repo', '.'], RAIZ),
     [P, 'smart-reloop', '--extra-round', '--repo', RAIZ, '--for-session', 'ses-a']);
@@ -657,13 +664,13 @@ test('CambiarElEstado_DelegadaEnElPerfil_VaALaCoordinadora — sign-file cambiar
   const L = laboratorio(t);
   const perfil = { ...PERFIL, delegated_signing: [...PERFIL.delegated_signing, 'escape:cambiar-el-estado'] };
   const historia = path.join(L.ajeno, 'specs', 'story-9.99.md');
-  const palabras = [MARKER, 'sign-file', 'cambiar-el-estado', historia];
+  const palabras = [MARKER_DEL_ARNES, 'sign-file', 'cambiar-el-estado', historia];
   const d = DR.delegable({ firma: 'escape:cambiar-el-estado', destino: 'ses-a', casa: L.casa, palabras, cwd: L.ajeno, delegacion: delegacionReal({ perfil }), plataforma: 'darwin', ...L.lista });
   assert.strictEqual(d.ok, true, d.motivo);
   assert.strictEqual(d.coordinadora, 'ses-coord');
-  assert.deepStrictEqual(d.palabras, [MARKER, 'sign-file', 'cambiar-el-estado', historia, '--for-session', 'ses-a']);
+  assert.deepStrictEqual(d.palabras, [MARKER_DEL_ARNES, 'sign-file', 'cambiar-el-estado', historia, '--for-session', 'ses-a']);
   // con el archivo relativo no se sabe contra qué carpeta lo resuelve la coordinadora: no se desvía
-  const rel = DR.palabrasRuteadas('escape:cambiar-el-estado', [MARKER, 'sign-file', 'cambiar-el-estado', 'specs/story-9.99.md'], 'ses-a', L.ajeno);
+  const rel = DR.palabrasRuteadas('escape:cambiar-el-estado', [MARKER_DEL_ARNES, 'sign-file', 'cambiar-el-estado', 'specs/story-9.99.md'], 'ses-a', L.ajeno);
   assert.strictEqual(rel, null, 'un archivo relativo no se desvía');
   // sin delegarla en el perfil, sigue siendo del dueño (y no se dice)
   const sin = DR.delegable({ firma: 'escape:cambiar-el-estado', destino: 'ses-a', casa: L.casa, palabras, cwd: L.ajeno, delegacion: delegacionReal(), plataforma: 'darwin', ...L.lista });

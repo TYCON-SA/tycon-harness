@@ -684,3 +684,30 @@ test('Ubicar_RepoEnLaRaizDeLaTemporal_NoEsElRepoDeLoDeAdentro (T-1600)', (t) => 
   assert.deepStrictEqual(out.borrado, { fuera: true }, 'ni lo que sube hasta ella');
   assert.strictEqual(out.deUnRepo, real, 'un repo de verdad en una subcarpeta de la temporal se ubica igual');
 });
+
+// 🔴 Falla con: la huella del carril calculada sobre las rutas tal como están escritas. En Windows el carril guardado por
+// una consola de Git Bash (`/c/a`) y el mismo leído por el freno (`C:\a`) daban dos huellas, y la constancia de las
+// pruebas o de los revisores no valía al guardar (#3139, cinco rojos del banco de Windows). Sólo en Windows: fuera de
+// él la forma de Git Bash no existe y la ruta es una sola.
+test('HuellaDelCarril_RutaEscritaComoGitBash_MismaHuellaQueLaNativa (10.25 D3)', { skip: process.platform !== 'win32' && 'la forma /c/a es sólo de Windows' }, (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  escribir(d, 'src/a.js', '// el arreglo\n');
+  sh(d, 'add', '-A');
+  carril(h, d, { allowedFiles: [path.join(d, 'src', 'a.js')] });
+  const nativo = leerCarril(h);
+  const gitBash = (p) => p.replace(/^([A-Za-z]):[\\/]/, (_, u) => `/${u.toLowerCase()}/`).split('\\').join('/');
+  const barras = (p) => p.split('\\').join('/');
+  // la misma ruta, escrita por una consola de Git Bash (`/c/a`) o con barras comunes (`C:/a`): la raíz en `bases` y la lista
+  const enForma = (f) => ({ ...nativo, allowedFiles: nativo.allowedFiles.map(f),
+    bases: Object.fromEntries(Object.entries(nativo.bases).map(([k, v]) => [f(k), v])) });
+  const a = base().huellaDelCarril(nativo);
+  assert.ok(!a.startsWith('incompleta:'), a);
+  for (const [nombre, f] of Object.entries({ 'Git Bash': gitBash, barras })) {
+    const escrito = enForma(f);
+    assert.notDeepStrictEqual(Object.keys(escrito.bases), Object.keys(nativo.bases), `el laboratorio escribe la forma ${nombre}`);
+    assert.strictEqual(base().huellaDelCarril(escrito), a, `forma ${nombre}`);
+    // la medida que trae quien llama, hecha sobre el carril tal como está escrito: mide los mismos archivos
+    assert.strictEqual(base().huellaDelCarril(escrito, base().medirLoPropio(escrito)), a, `forma ${nombre}, con la medida de afuera`);
+  }
+});

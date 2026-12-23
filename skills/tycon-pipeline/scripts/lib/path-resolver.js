@@ -36,7 +36,7 @@ const INSENSIBLES = new Set(['darwin', 'win32']);
 const modulo = (platform) => (platform === 'win32' ? path.win32 : path.posix);
 
 // En Windows la misma ruta llega escrita `C:\a`, `C:/a` o `/c/a`: se compara en su forma nativa. Las bibliotecas y los
-// frenos le piden a este archivo las funciones de forma (nativePath, nativeEvent, nativeRecord, slashPath), no a
+// frenos le piden a este archivo las funciones de forma (nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath), no a
 // path-shape.js: una instalación a medias, sin esa pieza, sigue cargando y trabaja con las barras dadas vuelta. Un freno
 // que se cae al cargar no frena.
 // Si la pieza está pero no carga (un archivo a medio copiar), se usa el mismo respaldo y se dice.
@@ -49,9 +49,10 @@ try { shape = require('./path-shape.js'); } catch (e) {
     nativeEvent: (event) => event,
     nativeRecord: (record) => record,
     slashPath: (p) => String(p || '').split('\\').join('/'),
+    driveSlashPath: (p) => (typeof p === 'string' && /^[A-Za-z]:\\/.test(p) ? p.split('\\').join('/') : p),
   };
 }
-const { nativePath, nativeEvent, nativeRecord, slashPath } = shape;
+const { nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath } = shape;
 
 /**
  * El entorno de cada git que pregunta por una carpeta: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro
@@ -83,6 +84,18 @@ function pathKey(p, platform = process.platform) {
   s = P.normalize(nativePath(s, platform));
   while (s.length > 1 && s.endsWith(P.sep) && !(platform === 'win32' && /^[A-Za-z]:\\$/.test(s))) s = s.slice(0, -1);
   return INSENSIBLES.has(platform) ? s.toLowerCase() : s;
+}
+
+/**
+ * ¿Una ruta de red (empieza con dos barras) que la forma nativa lee como una unidad de esta máquina? El recurso
+ * administrativo de un equipo (`\\equipo\c$\…`, también tras `\\?\UNC\`, `.` o `..`) puede ser otro equipo: donde una ruta
+ * igual gasta una aprobación, no se compara. `\\?\C:\…` y `\\.\C:\…` son de esta máquina. Se decide sobre la forma
+ * nativa, no sobre el texto: cualquier escritura que termine en una unidad cuenta.
+ */
+function remoteAsLocal(p) {
+  const s = String(p || '');
+  if (!/^[\\/]{2}/.test(s) || /^[\\/]{2}[?.][\\/][A-Za-z]:/.test(s)) return false;
+  return /^[A-Za-z]:/.test(String(nativePath(s, 'win32')));
 }
 
 /** Dos rutas escritas son la misma, como las compara el sistema (`pathKey`). Una vacía no es ninguna. */
@@ -337,8 +350,8 @@ function writtenNamesPath(written, own) {
 }
 
 module.exports = {
-  pathKey, samePath, sameResolvedPath, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
+  pathKey, samePath, sameResolvedPath, remoteAsLocal, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
   gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
   writtenPath, writtenPathKey, writtenNamesPath,
-  nativePath, nativeEvent, nativeRecord, slashPath,
+  nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath,
 };

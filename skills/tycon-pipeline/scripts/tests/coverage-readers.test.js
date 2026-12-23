@@ -5,7 +5,7 @@
  * (el perfil de `go test`), leída a la misma forma que el lcov: ruta real del archivo → línea → veces ejecutada.
  *
  * Lo que sostiene: los tres lectores dan el mismo mapa para los mismos archivos, y un archivo que no se puede ubicar en
- * el disco queda nombrado aparte, nunca contado como cero.
+ * el disco queda nombrado aparte, nunca contado como cero. Cada archivo queda con la ruta con la que el portón lo busca.
  */
 
 const test = require('node:test');
@@ -15,6 +15,10 @@ const os = require('os');
 const path = require('path');
 
 const { readCobertura, readJacoco, readGoCover } = require(path.resolve(__dirname, '..', 'lib', 'coverage-readers.js'));
+const { rutaReal } = require(path.resolve(__dirname, '..', 'lib', 'test-gate-report.js'));
+
+// la ruta con la que el portón busca un archivo tocado: la real, con barras normales (en Windows, la forma nativa)
+const clave = (...partes) => rutaReal(path.join(...partes)).split('\\').join('/');
 
 function proyecto() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'covread-')));
@@ -41,8 +45,8 @@ test('@story-8.48 @ac-13 T15 CoberturaSources_RelativePaths_Resolved', () => {
   const r = readCobertura(xml, { projectDir: d });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(lineas(r.map), {
-    [path.join(d, 'app', 'util.py')]: { 1: 1, 2: 0, 3: 2 },
-    [path.join(d, 'lib', 'db.py')]: { 1: 1, 2: 1 },
+    [clave(d, 'app', 'util.py')]: { 1: 1, 2: 0, 3: 2 },
+    [clave(d, 'lib', 'db.py')]: { 1: 1, 2: 1 },
   });
   assert.deepEqual(r.unresolved, ['fantasma.py']);
 });
@@ -59,7 +63,7 @@ test('@story-8.48 @ac-35 CoverageReaders_JacocoAndGo_SameMapAsCobertura', () => 
   const j = readJacoco(jacoco, { projectDir: d });
   assert.equal(j.ok, true, j.reason);
   const covered = (m) => Object.fromEntries([...m.entries()].map(([k, v]) => [k, Object.fromEntries([...v].map(([n, h]) => [n, h > 0 ? 1 : 0]))]));
-  const esperado = { [path.join(d, 'app', 'util.py')]: { 1: 1, 2: 0, 3: 1 }, [path.join(d, 'lib', 'db.py')]: { 1: 1, 2: 1 } };
+  const esperado = { [clave(d, 'app', 'util.py')]: { 1: 1, 2: 0, 3: 1 }, [clave(d, 'lib', 'db.py')]: { 1: 1, 2: 1 } };
   assert.deepEqual(covered(j.map), esperado);
   assert.deepEqual(j.unresolved, ['nada/Fantasma.java']);
 
@@ -89,7 +93,7 @@ test('@story-8.48 @ac-35 CoverageReaders_JacocoMultiModule_Located', () => {
   fs.writeFileSync(xml, '<report name="agg"><package name="a"><sourcefile name="App.java"><line nr="1" mi="0" ci="1"/></sourcefile></package><package name="b"><sourcefile name="Db.kt"><line nr="1" mi="1" ci="0"/></sourcefile></package></report>');
   const r = readJacoco(xml, { projectDir: d });
   assert.equal(r.ok, true, r.reason);
-  assert.deepEqual([...r.map.keys()].sort(), [path.join(d, 'mod1', 'src', 'main', 'java', 'a', 'App.java'), path.join(d, 'mod2', 'src', 'main', 'kotlin', 'b', 'Db.kt')]);
+  assert.deepEqual([...r.map.keys()].sort(), [clave(d, 'mod1', 'src', 'main', 'java', 'a', 'App.java'), clave(d, 'mod2', 'src', 'main', 'kotlin', 'b', 'Db.kt')]);
 });
 
 test('@story-8.48 @ac-13 CoverageReaders_PathsOutsideProject_NotOpened', () => {
@@ -106,7 +110,7 @@ test('@story-8.48 @ac-13 CoverageReaders_PathsOutsideProject_NotOpened', () => {
   </classes></package></packages></coverage>`);
   const r = readCobertura(xml, { projectDir: d });
   assert.equal(r.ok, true, r.reason);
-  assert.deepEqual([...r.map.keys()], [path.join(d, 'app', 'util.py')]);
+  assert.deepEqual([...r.map.keys()], [clave(d, 'app', 'util.py')]);
   assert.equal(r.unresolved.length, 3);
   // si ningún archivo del reporte está en el proyecto, no es «cobertura cero»: es un reporte que no sirve
   const soloAfuera = path.join(d, 'afuera.xml');
@@ -129,4 +133,30 @@ test('@story-8.48 @ac-13 CoverageReaders_Unreadable_ReasonNotZero', () => {
   const gomal = path.join(d, 'mal.out');
   fs.writeFileSync(gomal, 'no es un perfil\n');
   assert.equal(readGoCover(gomal, { projectDir: d }).ok, false);
+});
+
+test('CoverageReaders_KeysAreTheGateLookupPath_AllThreeReaders', () => {
+  // los tres lectores guardan cada archivo con la ruta que les da el portón (la opción realpath, como en el lector de
+  // lcov), no con su propia forma: con otra, en Windows el portón no encuentra ningún archivo y la cobertura sale 0
+  const d = proyecto();
+  const marca = (p) => path.join(path.sep + 'porton', p);
+  const esperado = [marca(fs.realpathSync(path.join(d, 'app', 'util.py')))];
+  const xml = path.join(d, 'coverage.xml');
+  fs.writeFileSync(xml, `<coverage><sources><source>${d}</source></sources><packages><package><classes>
+    <class filename="app/util.py"><lines><line number="1" hits="1"/></lines></class>
+  </classes></package></packages></coverage>`);
+  const jacoco = path.join(d, 'jacoco.xml');
+  fs.writeFileSync(jacoco, '<report name="r"><package name="app"><sourcefile name="util.py"><line nr="1" mi="0" ci="1"/></sourcefile></package></report>');
+  fs.writeFileSync(path.join(d, 'go.mod'), 'module acme.io/demo\n');
+  const cover = path.join(d, 'cover.out');
+  fs.writeFileSync(cover, 'mode: set\nacme.io/demo/app/util.py:1.1,1.5 1 1\n');
+  for (const [nombre, r] of [['pytest', readCobertura(xml, { projectDir: d, realpath: marca })],
+    ['jacoco', readJacoco(jacoco, { projectDir: d, realpath: marca })], ['go', readGoCover(cover, { projectDir: d, realpath: marca })]]) {
+    assert.equal(r.ok, true, `${nombre}: ${r.reason}`);
+    assert.deepEqual([...r.map.keys()], esperado, nombre);
+  }
+  // sin la opción, la del portón: sin barra invertida, también en Windows
+  const r = readCobertura(xml, { projectDir: d });
+  assert.deepEqual([...r.map.keys()], [clave(d, 'app', 'util.py')]);
+  assert.ok(!r.map.keys().next().value.includes('\\'), 'la ruta no lleva barra invertida');
 });

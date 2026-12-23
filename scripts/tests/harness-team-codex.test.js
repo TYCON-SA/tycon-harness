@@ -699,7 +699,8 @@ test('T46 Codex_BrokenLayerPack_NothingDeployedNorRemoved · AgentsKey · FirstW
   const sinRegistro = path.join(casa('rec'), 'no-esta.json');
   const retired = ['rev-que-se-fue', 'rev-editado', 'rev-version'];
   const r = GEN.removeRetired({ root: sinCapa, codexHome: viejo, manifest: ['rev-version'], recordFile: sinRegistro, retired, kept: ['rev-editado.config.toml'] });
-  assert.deepEqual(r.removed.sort(), ['agents/rev-que-se-fue.toml', 'rev-que-se-fue.config.toml']);
+  // en Windows la ruta relativa llega con `\`
+  assert.deepEqual(r.removed.map((f) => f.split(path.sep).join('/')).sort(), ['agents/rev-que-se-fue.toml', 'rev-que-se-fue.config.toml']);
   assert.ok(fs.existsSync(path.join(viejo, 'mio.config.toml')), 'lo que no escribió el arnés queda');
   assert.ok(fs.existsSync(path.join(viejo, 'rev-ajeno.config.toml')), 'un revisor que no salió de la versión queda aunque tenga la cabecera');
   assert.ok(fs.existsSync(path.join(viejo, 'rev-editado.config.toml')), 'lo que deployTeam dejó como de la persona queda');

@@ -22,6 +22,7 @@ const { spawnSync, execFileSync } = require('child_process');
 
 const HOOK = path.resolve(__dirname, '..', 'on-bash-write-after.js');
 const MARKER = path.resolve(__dirname, '..', 'marker.js');
+const NA = require(path.resolve(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 const historia = (id, status, cuerpo = 'cuerpo') => `---\nstory: "${id}"\ntitle: Historia ${id}\nstatus: ${status}\n---\n\n# ${id}\n\n${cuerpo}\n`;
 
 function lab() {
@@ -247,10 +248,9 @@ test('WriteAfter_LinkOrUnreadable_Restored @story-8.320 @ac-2', () => {
   assert.ok(!fs.existsSync(nueva) && !(() => { try { return fs.lstatSync(nueva); } catch (_) { return null; } })(), 'el enlace nuevo se borra');
   const ilegible = l.f('specs/zz.md');
   fs.writeFileSync(ilegible, 'x');
-  fs.chmodSync(ilegible, 0o000);
+  NA.sinLectura(ilegible);
   const x = guion(l, 'z.js', `require('fs').writeFileSync(${JSON.stringify(f)}, ${JSON.stringify(historia('1.1', 'done'))});`);
-  correr(l, sh`N=node; \${N:-node} ${x}`);
-  fs.chmodSync(ilegible, 0o644);
+  try { correr(l, sh`N=node; \${N:-node} ${x}`); } finally { NA.devolver(ilegible); }
   assert.strictEqual(fs.readFileSync(f, 'utf8'), antes, 'un .md ilegible al lado no apaga la mirada');
 });
 
@@ -613,15 +613,13 @@ test('WriteAfter_PhotoAndRecordDeleted_Stops_DuplicateEventDoesNot @story-8.320 
   assert.strictEqual(require('../lib/protected-photo.js').readBrake(l2.estado, 's1'), null, 'el evento repetido no frena');
 });
 
-// Una carpeta donde no se puede crear nada. En Windows `chmod` no le saca la escritura a una carpeta: se la saca su lista de
-// permisos (a todos, crear archivos y carpetas adentro).
-const TODOS = '*S-1-1-0';
-const icacls = (...a) => execFileSync('icacls', a, { stdio: 'ignore', windowsHide: true });
-const sinEscritura = (d) => (process.platform === 'win32' ? icacls(d, '/deny', `${TODOS}:(WD,AD)`) : fs.chmodSync(d, 0o555));
-const conEscritura = (d) => (process.platform === 'win32' ? icacls(d, '/remove:d', TODOS) : fs.chmodSync(d, 0o755));
+// Una carpeta donde no se puede crear nada, con el ayudante común. Depende de los permisos: donde no frenan (root, o
+// administrador con el privilegio de respaldo) la prueba se saltea con ese motivo.
+const sinEscritura = (d) => NA.sinEscritura(d);
+const conEscritura = (d) => NA.devolver(d);
 
 // 🔴 Falla con: con la carpeta de las fotos sin permiso de escritura, el comando corre sin foto y lo escrito queda.
-test('WriteAfter_PhotosFolderNotWritable_CommandDoesNotRun @story-8.320 @ac-7', () => {
+test('WriteAfter_PhotosFolderNotWritable_CommandDoesNotRun @story-8.320 @ac-7', { skip: !NA.frenan() && NA.SIN_FRENO }, () => {
   const l = lab();
   const fotos = path.join(l.estado, 'write-photos');
   fs.mkdirSync(path.join(fotos, 'in-progress'), { recursive: true });

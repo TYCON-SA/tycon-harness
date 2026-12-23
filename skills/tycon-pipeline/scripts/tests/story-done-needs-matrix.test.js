@@ -47,7 +47,8 @@ function corral(estado = 'review') {
 function marker(c, ...args) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CLAUDE_CODE_SESSION_ID|CODEX_SESSION_ID|NODE_TEST_CONTEXT)/.test(k)) env[k] = v;
-  return spawnSync(process.execPath, [MARKER_JS, ...args], { cwd: c.repo, encoding: 'utf8', env: { ...env, HOME: c.home, TYCON_SESSION_ID: 'done-matriz' } });
+  // USERPROFILE con la casa de la prueba: en Windows node toma la casa de ahí, no de HOME
+  return spawnSync(process.execPath, [MARKER_JS, ...args], { cwd: c.repo, encoding: 'utf8', env: { ...env, HOME: c.home, USERPROFILE: c.home, TYCON_SESSION_ID: 'done-matriz' } });
 }
 
 // el renglón que deja la corrida al pasar la matriz en verde, como lo escribe complete-step
@@ -118,4 +119,15 @@ test('T6 TandaEnDone_NoEsLaHistoriaEnDone_YUnaTandaNoValeParaTodas', () => {
 test('T5 YaEnDone_RepetirNoFrena', () => {
   const c = corral('done');
   assert.strictEqual(marker(c, 'update-story-status', c.story, 'done').status, 0);
+});
+
+// 🔴 Falla con: la ruta de la historia comparada tal cual: un renglón escrito en Windows antes de que se guardara con `/`
+//    (con `\` entre la carpeta y el archivo) no se encontraba, y la historia no pasaba a done con su constancia
+test('T7 ConstanciaViejaConBarrasInvertidas_Vale', () => {
+  const c = corral();
+  vuelta(c, 'in-progress', '2026-11-20T10:00:00.000Z');
+  constancia(c, { ts: '2026-11-20T12:00:00.000Z', storyRel: 'specs\\story-9.1-x.md' });
+  const r = marker(c, 'update-story-status', c.story, 'done');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(estadoDe(c), 'done');
 });

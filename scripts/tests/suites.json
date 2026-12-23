@@ -91,8 +91,21 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): todo menos T25b y T26.",
       "raiz": "arnes",
-      "ruta": "tests/harness-parity.test.sh",
+      "ruta": "tests/harness-parity.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T25b, la raíz de escritura que pasa por un enlace.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-parity.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/harness-parity.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T26, que copia el árbol entero.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-parity.p3.test.sh",
       "requiere": []
     },
     {
@@ -275,10 +288,11 @@
       "requiere": []
     },
     {
-      "__nota": "el tamaño de los controles (scripts/ci/control-size.js): el orden por tamaño, la cuenta de subcomandos y de quién llama, el aviso por tamaño y por recorrido del freno (con el tope leído del freno real), el rango y lo que no se puede leer. Árboles de juguete con su propio git; sin red.",
+      "__nota": "el censo del arnés (scripts/ci/growth-census.js): cuenta líneas, copias, controles, ganchos y bibliotecas en el árbol real y sale en rojo si un contador pasa su techo (scripts/ci/growth-census.json). Lo demás, en árboles de juguete con su propio git; sin red.",
       "raiz": "arnes",
-      "ruta": "tests/control-size.test.js",
-      "requiere": []
+      "ruta": "tests/growth-census.test.js",
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "el aviso del pedido cuando un archivo que los casos del banco copian a mano suma una dependencia que no copian (scripts/ci/bench-copied-deps.js): avisa con el caso y la dependencia, no avisa lo copiado, lo viejo ni lo de un try, y nunca frena. Árboles de juguete con su propio git; sin red.",
@@ -1787,9 +1801,33 @@
       "requiere": []
     },
     {
-      "__nota": "el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "__nota": "Parte 1 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p4.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tycon-pipeline/scripts/tests/test-gate-private-tree.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). el portón mide el repo privado adelgazado sobre el árbol armado (clon del privado, sus cambios del disco y el público de la rama debajo), con las skills del árbol y nunca las instaladas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/test-gate-private-tree.p5.test.js",
       "requiere": []
     },
     {
@@ -2008,8 +2046,15 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 2 de tycon-pipeline/scripts/tests/runtime-matrix.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/test-runtime-matrix.js",
+      "ruta": "tycon-pipeline/scripts/tests/runtime-matrix.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tycon-pipeline/scripts/tests/runtime-matrix.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/runtime-matrix.p2.test.js",
       "requiere": []
     },
     {
@@ -2037,9 +2082,21 @@
       "requiere": []
     },
     {
-      "__nota": "la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "__nota": "Parte 1 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tycon-pipeline/scripts/tests/evidence-vs-commit.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la matriz juzga la evidencia contra el commit: un cambio de rama no la vence si el archivo no cambió. Laboratorios con repos de git de verdad.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-commit.p3.test.js",
       "requiere": []
     },
     {
@@ -2061,9 +2118,27 @@
       "requiere": []
     },
     {
-      "__nota": "la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "__nota": "Parte 1 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/evidence-vs-merge.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). la fusión de la propia historia no vence su evidencia, un cambio de otra historia en una prueba tampoco, y el código que la evidencia no probó sigue sin contar. Lab con repos de git de verdad; corre también la suite de la regla (8.192)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/evidence-vs-merge.p4.test.js",
       "requiere": []
     },
     {
@@ -2369,6 +2444,17 @@
       "requiere": []
     },
     {
+      "__nota": "T-1960 y T-1936: el freno de producción contesta siempre dentro de su reloj (con la carga simulada a 5, 10 y 30 veces); un guion negado con EPERM es «sin permiso de lectura».",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-answers-in-time.test.js",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "scripts/production/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
       "requiere": []
@@ -2419,6 +2505,18 @@
       "__nota": "T-1067: un registro local con «production» en el nombre, armado con un comodín que no puede ser un nombre protegido, no es una escritura sobre producción.",
       "raiz": "arnes",
       "ruta": "tests/prod-guard-production-named-globs.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1888: huecos del freno de producción en el código de un intérprete (lo que imprime o escribe y corre otro shell, execa, argumentos y listas armados) y el cliente en una variable detrás de winpty o gtimeout.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-interpreter-gaps.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el freno de producción no confunde con una consulta la lista de archivos del camino corto del arnés (marker.js adhoc set), y las formas parecidas siguen frenadas; git nombra el archivo de la puerta sin frenar.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-file-list.test.js",
       "requiere": []
     },
     {
@@ -2712,6 +2810,12 @@
       "__nota": "story 7.37: el tope de vueltas de revisores — la misma vuelta pedida dos veces no suma, el tope de fábrica, de la organización y del repo, al tope lo de seguridad o datos lo decide una persona y lo demás queda como deuda, el cierre lo dice.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/review-rounds.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1963: una carpeta en lugar del registro o de la conversación se avisa como que no se pudo leer, también donde la carpeta se abre sin error (Windows, simulado en la Mac)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/registry-folder.test.js",
       "requiere": []
     },
     {
@@ -3316,8 +3420,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/prod-guard-false-stops.test.js",
+      "ruta": "tests/prod-guard-false-stops.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-guard-false-stops.test.js (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.p4.test.js",
       "requiere": []
     },
     {
@@ -3528,9 +3651,27 @@
       "requiere": []
     },
     {
-      "__nota": "el freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "__nota": "Parte 1 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): un tercio de la tabla de casos medidos. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
       "raiz": "arnes",
-      "ruta": "tests/test-scope-guard.test.sh",
+      "ruta": "tests/test-scope-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): otro tercio de la tabla. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): el último tercio de la tabla. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/test-scope-guard.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): lo demás. El freno de pruebas sin alcance frena el comando corrido y no un texto entre comillas que sólo se busca.",
+      "raiz": "arnes",
+      "ruta": "tests/test-scope-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -3854,8 +3995,21 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
       "raiz": "arnes",
-      "ruta": "tests/coordination.test.js",
+      "ruta": "tests/coordination.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/coordination.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/coordination.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js).",
+      "raiz": "arnes",
+      "ruta": "tests/coordination.p3.test.js",
       "requiere": []
     },
     {
@@ -5195,6 +5349,12 @@
       "requiere": []
     },
     {
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/daily-control-changes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/dashboard-owner-cost.test.js",
@@ -5312,6 +5472,12 @@
       "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-forms.test.js",
       "requiere": []
     },
     {
@@ -5543,6 +5709,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2101: la corrida parcial de Windows (windows-nightly.yml, reconocida por la ruta de su flujo) no cuenta entre las comprobaciones del pedido, ni para el cuidador, ni para pr-wait --ci, ni para el aviso de listos; un rojo del pedido sigue contando y lo que no se leyó nunca es verde. GitHub de mentira.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-windows-partial.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El candado de las plataformas (scripts/ci/check-core-neutrality.js) y la mudanza de lo que sólo es de Azure DevOps: los dos guiones corren desde su conector y frenan sin el freno de la plataforma; el candado frena un comando o una dirección nueva en el núcleo, un techo que sube y una señal en un archivo exceptuado por horas; la lista con archivo, techo y motivo; y los despliegues y las llaves de integración con la foto de antes.",
       "raiz": "arnes",
       "ruta": "tests/platform-neutrality.test.js",
@@ -5744,6 +5916,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/harness-state-json.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la primera historia de la máquina y la oferta de la instalación completa al cerrarla: el lector por evidencia (instalación nueva, sin corridas cerradas, sin historial podado; en la duda, no medido), la oferta una sola vez desde el cierre, el «sí», el «no», sin persona, cierres a la vez bajo un candado y el clon de skills aparte.",
       "raiz": "arnes",
       "ruta": "tests/first-story.test.js",
@@ -5766,20 +5943,81 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 1 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): S16 y T79. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 2 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): LAB y T5. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
     },
     {
+      "__nota": "Parte 3 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9 y T36. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
       "raiz": "arnes",
-      "ruta": "tests/harness-update.test.sh",
+      "ruta": "tests/harness-install.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T29. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T37. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p5.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 6 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T12, T11, T30, T39, REG y S16B. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p6.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 7 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): CANARY. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p7.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 8 de 8 de tests/harness-install.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): HP y RELOCATE. Antes iba en dos partes (2026-12-07), que en Windows también se cortaban.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p8.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 1 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T3, T4, T6, T131, GBH, CA, CB, K1, T39L y T10L.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T7 y REG.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T37 y T8.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/harness-update.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T38, S16 y S16B.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-update.p5.test.sh",
       "requiere": []
     },
     {
@@ -6268,12 +6506,6 @@
       "requiere": []
     },
     {
-      "__nota": "las sondas de Cursor (scripts/tools/cursor-probes.js): con un Cursor de mentira, la forma de la evidencia, el cuelgue y el error, y que de ~/.cursor/projects sólo se borre lo de la carpeta temporal. Todo en el temporal: nunca toca el Cursor real.",
-      "raiz": "arnes",
-      "ruta": "tests/cursor-probes.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "el informe del aplicador no le manda a un juez viejo hooks con prefijos que no entiende (TYCON_REPORT_HOOK_PREFIXES); el lector y la salud de la 2026.10.20.52 (de git) aceptan el informe nuevo; el arranque corre la salud si la última no la corrió esta versión.",
       "raiz": "arnes",
       "ruta": "tests/old-judge-report.test.js",
@@ -6444,9 +6676,33 @@
       "requiere": []
     },
     {
-      "__nota": "las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "__nota": "Parte 1 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T4, T3, T2 y T10. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
       "raiz": "arnes",
-      "ruta": "tests/harness-failures.test.sh",
+      "ruta": "tests/harness-failures.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T5 con los casos de harness-update y marker-run-check. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T5 con los de harness-rollback y harness-install. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T9, T12, T13 y T14. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p4.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/harness-failures.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T11. Las copias de respaldo que quedan abiertas tras un corte: un apply con el aplicador real cortado con kill -9 entre settings.json y los bloques del CLAUDE.md, y una vuelta atrás cortada después de mover un árbol; el arranque siguiente nombra la copia abierta y da el comando que vuelve (o que termina la vuelta atrás). Cada operación que falla deja su copia «failed» y la del corte abierta; sólo la que reescribió todo la cierra. Dos install a la vez: uno aplica, el otro sale 3. Los cortes se eligen desde afuera, nunca con ganchos en el aplicador.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-failures.p5.test.sh",
       "requiere": []
     },
     {
@@ -6749,12 +7005,6 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 0 (T2, T3, T5, T6, T9): scripts/tools/union-check.js, la herramienta que mira si el repo unido (el arnés con agent-skills adentro) es lo que dice ser. Dos repos de juguete sin historia común, unidos con los pasos de la unión real: todas las puntas son ancestros y una historia reescrita sale 1 (history); el árbol es la unión exacta y un archivo de más, cambiado o faltante sale 1 con su nombre (tree); las dos partes del pre-commit son los originales byte a byte y el despachador es el texto del exportador; la guía rescatada y su cita (papers); y ningún archivo en dos ramas de carril, salvo los compartidos (lanes). Y sobre la unión de verdad, con los commits de fixtures/union-commits.json: en un clon sin esa historia esa parte sale NO MEDIDA.",
-      "raiz": "arnes",
-      "ruta": "tests/union-check.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.18, tramo 0 (T4): el .gitignore del repo unido sigue versionando el registro de revisores y la evidencia de cierre. En una carpeta vacía con ese .gitignore, git add agrega review-roster.json, findings.json y dod-runtime/; lo efímero de .advisors/, cada destino de skills de terceros del manifiesto, skills-inactivas/, .codegraph/ y __pycache__/ quedan afuera; y con la línea .advisors/ de agent-skills de vuelta (la unión simple) el registro se pierde sin que git add falle. Con la historia de la unión a mano, lo mismo con los dos archivos originales.",
       "raiz": "arnes",
       "ruta": "tests/unified-ignore.test.sh",
@@ -6809,9 +7059,27 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.18, tramo 3 (T32 a T35): la llave update.skills_source. En un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, no se mueve cuando no puede pasar (y nombra la causa), y una punta sin skills/tycon-pipeline nunca se aplica. Tarda unos 143 s.",
+      "__nota": "Parte 1 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T32, T34, CRASH, T33, LINK, ARGS, POP y PARTIAL. La llave update.skills_source: en un laboratorio con dos remotos e historia unida de verdad, el clon viejo de las skills se re-apunta al repo unido (avanza en línea recta; lo sin versionar, lo ignorado y el stash quedan idénticos), se deshace dejando la máquina de juguete byte a byte como al principio, y no se mueve cuando no puede pasar (y nombra la causa).",
       "raiz": "arnes",
-      "ruta": "tests/harness-repoint.test.sh",
+      "ruta": "tests/harness-repoint.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): T35, ADOPT, REAL, NFF y CONTAINS. Una punta sin skills/tycon-pipeline nunca se aplica, y con el aplicador de verdad la mudanza no le hace decir nada nuevo.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): SAME, VIEW, BACK y GUARD. La mudanza no toca el clon del arnés, respeta la vista reducida del dev y la vuelta no le pisa nada.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/harness-repoint.test.sh (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.sh): STATE, REDETECT, IDENTITY y HIDDEN. El estado se contrasta con el clon de verdad, y «no pude mirar» nunca es «no hay».",
+      "raiz": "arnes",
+      "ruta": "tests/harness-repoint.p4.test.sh",
       "requiere": []
     },
     {
@@ -6830,6 +7098,12 @@
       "__nota": "T-1076: scripts/tests/lib/fake-tool.js — la herramienta falsa de una prueba se lanza con Node como la de verdad: por su ruta sin extensión y por su nombre en el PATH, con sus argumentos, su entrada y su código de salida, también con un #! de node; borrada, no queda nada que lanzar. En Windows deja al lado del guion un lanzador .exe que lo corre con el bash de Git; fuera de Windows no cambia nada.",
       "raiz": "arnes",
       "ruta": "tests/fake-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "épica 11 (Windows): el ayudante que les saca la lectura o la escritura a un archivo o una carpeta en las pruebas (scripts/tests/lib/no-access.js) — chmod en Mac y Linux, la lista de permisos (icacls) en Windows, donde chmod no saca la lectura; frena de verdad desde node y desde el bash, y devolverla la devuelve. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/no-access.test.js",
       "requiere": []
     },
     {
@@ -7238,6 +7512,18 @@
       "requiere": []
     },
     {
+      "__nota": "Épica 11 (rojas de Windows, causas 1 y 4): una prueba compara rutas, no textos. tests/lib/path-forms.js lleva cada forma de una ruta de Windows (C:\\, C:/, C:\\\\ de un JSON, /c/ del bash de Git, otra caja) a una sola, y native-path.sh trae sus pares de bash (slash_text, has_path). Las ramas de Windows se miden desde cualquier máquina con la plataforma como argumento, y en bash con uname y cygpath de juguete. Lanza un bash por caso.",
+      "raiz": "arnes",
+      "ruta": "tests/test-path-forms.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-2004 (rojas de Windows): la consola con que una prueba de Node corre un guion y un PATH sin un programa (tests/lib/real-shell.js: /bin/bash en Mac y Linux, el bash de adentro de Git en Windows), y un nombre raro que el disco admite (tests/lib/disk-names.js). Las ramas de Windows se miden desde cualquier máquina. Lanza dos bash y un git de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/real-shell-and-names.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.115 (T12): los tres frenos de shell que leen la entrada (safety-guard-pre.sh, test-scope-guard-pre.sh, engram-pre-commit.sh) con un jq que imita al de Windows (escribe \\r\\n salvo con -b), uno que no conoce -b y el respaldo con node: los comandos de varios renglones frenan como en la Mac, todo \\r en el comando (y en PowerShell los separadores raros) frena por CMD-C1 en los tres, también con el freno de seguridad apagado, y el freno no se relanza a sí mismo. Cada llamada con tope de 60 s.",
       "raiz": "arnes",
       "ruta": "tests/jq-carriage-return.test.js",
@@ -7444,9 +7730,33 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "__nota": "Parte 1 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
       "raiz": "arnes",
-      "ruta": "tests/public-push-guard.test.js",
+      "ruta": "tests/public-push-guard.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p4.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 5 de 5 de tests/public-push-guard.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
+      "raiz": "arnes",
+      "ruta": "tests/public-push-guard.p5.test.js",
       "requiere": []
     },
     {
@@ -7507,9 +7817,27 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "__nota": "T-2043: las rutas de Windows en el lector común de comandos (scripts/lib/shell-parse.js, leerComando con la plataforma `win32` por parámetro) — la carpeta tras un cd sobre una carpeta con unidad, `..` que no saca la unidad, la casa con unidad, la ruta con unidad como absoluta, la forma de Git Bash como en las otras plataformas, y lo escrito con una forma y corrido o leído con otra que se sigue emparejando. Sólo lee texto.",
       "raiz": "arnes",
-      "ruta": "tests/merge-pr.test.js",
+      "ruta": "tests/command-reader-windows-paths.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 1 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "raiz": "arnes",
+      "ruta": "tests/merge-pr.p1.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "raiz": "arnes",
+      "ruta": "tests/merge-pr.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 3 de tests/merge-pr.test.js (en Windows pasaba del tope de 900 s; el archivo entero no se registra, lib/suite-parts.js). story 8.26, tanda E (T18, T44, T61, T62): el merge por pedido del lado de GitHub (scripts/tools/merge-pr.js) y el contrato del skill de merge. De qué servidor es el repo y qué paso sigue; poner la rama al día (el único choque que se resuelve solo es version.json); el número que sigue (nunca baja, y dos pedidos no lo repiten); la espera del control declarado, con un código por desenlace («no pude preguntar» no es verde); el título «asunto (#N)» sin marcas que salteen la CI; y que el paso de Azure del skill conserva sus comandos. Desde la story 7.28 (T1-T16, T21, T22): dónde corren las suites completas — la regla de team-repos.json → merge_suites, la consulta a las políticas de Azure y a las reglas de GitHub («no pude preguntar» nunca es «las corre el servidor»), --keep-mode, el control de wait-checks y az en Windows por el bash de Git. Repos de juguete con git de verdad y un az, un gh y un team-repos.json de mentira: sin red (T22 mira que nadie llamó al az ni al gh de la máquina).",
+      "raiz": "arnes",
+      "ruta": "tests/merge-pr.p3.test.js",
       "requiere": []
     },
     {
@@ -7922,6 +8250,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, Node lee la carpeta personal de USERPROFILE y no de HOME: entornoDeSuite carga scripts/lib/suite-home-follow.js para que una prueba que cambia sólo HOME no lea ni escriba en la de quien corre, y anota cada vez que actúa. Imita a Windows desde cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/suite-home-follow.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",
@@ -7973,12 +8307,6 @@
       "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
       "raiz": "arnes",
       "ruta": "tests/run-report.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
-      "raiz": "arnes",
-      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {

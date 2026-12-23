@@ -106,6 +106,8 @@ const MAX_CASES = 40;
 const MAX_CASE_CONTEXT = 6;
 const MAX_LINE = 300;
 const WRAPPER = path.join(__dirname, 'coverage-wrapper.js');
+// El pedido de la pieza que hace que USERPROFILE siga a HOME, como lo escribe `seguirLaCasa` (scripts/lib/lab-home.js).
+const HOME_FOLLOW = /(?<!\S)--require "[^"]*\/suite-home-follow\.js"(?!\S)/g;
 // Desde cuántas suites por correr se pide el turno de la máquina: dos portones grandes a la vez la saturan, y uno mediano
 // corre cerca de cien. Es el único lugar donde se fija.
 const TURN_FROM_SUITES = 100;
@@ -1015,7 +1017,14 @@ function main(argv, env = process.env) {
   const onSignal = (sig) => {
     if (interrupted) return;
     interrupted = sig;
-    for (const c of live) { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* ya terminó */ } }
+    // En Windows no hay grupos (process.kill(-pid) tira): se corta la suite misma y se sueltan sus salidas, como en el
+    // corte por tope. Un nieto (el bash de Git lanza otro bash) las tendría abiertas y la suite no se daría por cerrada.
+    for (const c of live) {
+      try { process.kill(-c.pid, 'SIGKILL'); } catch {
+        try { c.kill('SIGKILL'); } catch { /* ya terminó */ }
+        for (const s of [c.stdout, c.stderr]) { try { s.destroy(); } catch { /* ya cerrada */ } }
+      }
+    }
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -1183,6 +1192,13 @@ function main(argv, env = process.env) {
     }
     const [ej, args, env1] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p, !!home));
     const childEnv = LAB.entornoDeSuite(env1, tmp);
+    // El envoltorio no carga la pieza que sigue a HOME: el medidor la contaría en toda suite, aunque no corra Node. Se le
+    // pasan aparte las opciones enteras, y él se las pone a la suite.
+    const options = childEnv.NODE_OPTIONS || '';
+    if (covDir && options.search(HOME_FOLLOW) !== -1) {
+      childEnv.NODE_OPTIONS = options.replace(HOME_FOLLOW, '').trim();
+      args.push(options);
+    }
     const t0 = Date.now();
     // detached = grupo de proceso propio: al cortar se mata el grupo entero (la suite y sus hijos).
     const c = spawn(ej, args, { windowsHide: true, cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
@@ -1234,6 +1250,8 @@ function main(argv, env = process.env) {
         : await LAB.esperarALaSuite(tmp, { tope: vencida ? 0 : LAB.topeDeEspera(env) });
       const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, p.entrada.ruta) : null;
       if (dijoEspera) console.log(`[suites.json] ${dijoEspera.trim()}`);
+      // la skill puede correr con un lab-home.js más viejo, que no la trae
+      for (const renglon of LAB.casasSeguidas ? LAB.casasSeguidas(tmp, p.entrada.ruta) : []) console.log(renglon);
       const cortados = espera && espera.cortados.length ? espera.cortados.length : 0;
       if (cortados) leftover.background_cut.push({ suite: p.entrada.ruta, processes: cortados, commands: espera.cortados.slice(0, 3).map((x) => x.cmd) });
       if (home) removeTree(home);   // lo que quede, lo vuelve a intentar removeHomes al final

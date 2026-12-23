@@ -21,6 +21,8 @@ const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const MARKER = path.join(SCRIPTS, 'marker.js');
+// Niega la lectura en todos los sistemas, y la escritura donde los permisos frenan.
+const NA = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'no-access.js'));
 
 const FECHA = '2026-12-06T10:00:00Z';
 const git = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', '-c', 'maintenance.auto=false', ...a],
@@ -120,10 +122,10 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   assert.match(abrir(m, ['scripts/ci/check-y.js']).problema, /la lista toca lo sensible \(scripts\/ci\/check-y\.js\)/);
   assert.match(abrir(m, ['scripts/lib/signatures.js']).problema, /la lista toca lo sensible \(scripts\/lib\/signatures\.js\)/);
   assert.match(abrir(m, ['pipelines/deploy.yml']).problema, /la lista toca la compilación o los controles del repo \(pipelines\/deploy\.yml\)/);
-  // una lectura que falla es riesgo alto: sin medir no abre
-  if (typeof process.getuid === 'function' && process.getuid() === 0) { t.diagnostic('NO MEDIDO: como root el archivo sin permiso se lee igual'); return; }
-  fs.chmodSync(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o000);
-  t.after(() => { try { fs.chmodSync(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o644); } catch (_) { /* ya se borró */ } });
+  // una lectura que falla es riesgo alto: sin medir no abre. El archivo pasa a ser una carpeta (leerlo da EISDIR en
+  // todos los sistemas, también con root)
+  NA.sinLectura(path.join(m.repo, '.tycon', 'advisors.yaml'));
+  t.after(() => { try { NA.devolver(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o644); } catch (_) { /* ya se borró */ } });
   const sinLeer = abrir(m, ['src/a.js']);
   assert.strictEqual(sinLeer.regla, 'no-pude-saber', sinLeer.problema);
   assert.match(sinLeer.problema, /no pude saber si la lista toca riesgo alto/);
@@ -228,14 +230,15 @@ test('CiRedLane_RegistroIlegibleOSinEscribir_NoAbre (T8) @story-9.2 @ac-5 @ac-6'
   assert.ok(!roto.ciRojo);
   assert.match(roto.problema, /no pude leer los arreglos anteriores de este pedido/);
   fs.rmSync(archivo);
-  if (typeof process.getuid === 'function' && process.getuid() === 0) { t.diagnostic('NO MEDIDO: como root la carpeta sin permiso se escribe igual'); return; }
-  fs.chmodSync(path.dirname(archivo), 0o500);
+  // negar escribir en una carpeta depende de los permisos: donde no frenan, esta parte no se mide
+  if (!NA.frenan()) { t.diagnostic(`NO MEDIDO: ${NA.SIN_FRENO}`); return; }
+  NA.sinEscritura(path.dirname(archivo));
   let r;
   try {
     const ok = abrir(m, ['plugin.json']);
     assert.match(lane.anotarApertura({ stateDir: m.state, ciRojo: ok.ciRojo, archivos: ok.archivos }).problema || '', /no pude anotar este arreglo en el pedido/);
     r = pedirPorTerminal(m, ['plugin.json']);
-  } finally { fs.chmodSync(path.dirname(archivo), 0o755); }
+  } finally { NA.devolver(path.dirname(archivo), 0o755); }
   assert.notStrictEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /no pude anotar este arreglo en el pedido/);
   assert.strictEqual(carril(m), null, 'abrió el carril sin anotar el arreglo');

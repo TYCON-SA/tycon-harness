@@ -2041,6 +2041,37 @@ test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 @ac-8 T11)', () => {
   assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma2' } }), true);
 });
 
+// 🔴 Falla con: la carpeta del trabajo de una reserva mostrada sin limpiar (un salto de renglón partía la línea; un
+// carácter de control o un «<» llegaban al aviso de la coordinadora), o un corte que se pasa de 80 o que corta a 80 una
+// ruta que entra entera (T-1921)
+test('Reserva_CarpetaDelTrabajo_LimpiaYCortadaEn80 (@story-10.34 T-1921)', () => {
+  const m = toy();
+  // stable-data: una hora fija; sólo se mira cómo se muestra la carpeta
+  const reserva = { what: 'el pase', session: 'Coordinadora', sid: 's-reserva', at: Date.parse('2030-01-01T12:00:00Z') };
+  const vista = (carpeta) => {
+    const texto = HT.describeReserve(m.home, { ...reserva, trabajo: { clave: 'k', carpeta } });
+    const m1 = /, trabajo en (.*) \(desde las /.exec(texto);
+    assert.ok(m1, texto);
+    return m1[1];
+  };
+  const cc = (n) => String.fromCharCode(n);
+  // los espacios (salto, tabulación) quedan en uno; los de control y los de formato se van, y también «<» y «>»
+  assert.strictEqual(vista(`/a/b${cc(10)}c${cc(9)}d<e>f${cc(7)}g${cc(0x200b)}h`), '/a/b c defgh');
+  assert.strictEqual(vista(`  /con/bordes${cc(13)}${cc(10)}`), '/con/bordes', 'sin espacios en los bordes');
+  // 80 entra entera; 81 sale con «…» y sus últimos 79: 80 en total
+  const ochenta = `/${'a'.repeat(78)}z`;
+  assert.strictEqual(ochenta.length, 80);
+  assert.strictEqual(vista(ochenta), ochenta, '80 entra entera');
+  const ochentaYUno = `/x${'a'.repeat(78)}z`;
+  assert.strictEqual(ochentaYUno.length, 81);
+  assert.strictEqual(vista(ochentaYUno), `…${ochentaYUno.slice(-79)}`, '81: «…» y el final');
+  assert.strictEqual(vista(ochentaYUno).length, 80);
+  // el límite se cuenta después de limpiar: 81 escritos con dos saltos seguidos son 80 limpios y entran enteros
+  const conSalto = `/${'a'.repeat(39)}${cc(10)}${cc(10)}${'b'.repeat(38)}z`;
+  assert.strictEqual(conSalto.length, 81);
+  assert.strictEqual(vista(conSalto), `/${'a'.repeat(39)} ${'b'.repeat(38)}z`);
+});
+
 test('Reserva_SinTrabajo_QuedaPorSesionYLoDice (@story-10.34 @ac-8 T23)', () => {
   const m = toy();
   const r = HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'revisores', cwd: m.root });

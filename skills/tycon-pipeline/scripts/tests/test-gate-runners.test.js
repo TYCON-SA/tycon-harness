@@ -44,7 +44,7 @@ for a in "$@"; do
 done
 if [ -n "$COV" ] && [ "$FAKE_SIN_COV" = "1" ]; then echo "pytest: error: unrecognized arguments: --cov --cov-report=xml:$C" >&2; exit 4; fi
 ${nodeEscribe} "$J"
-if [ -n "$C" ]; then printf '<coverage><sources><source>%s</source></sources><packages><package><classes><class filename="app/util.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/><line number="3" hits="1"/><line number="4" hits="1"/></lines></class></classes></package></packages></coverage>' "$PWD" > "$C"; fi
+if [ -n "$C" ]; then printf '<coverage><sources><source>%s</source></sources><packages><package><classes><class filename="app/util.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/><line number="3" hits="1"/><line number="4" hits="1"/></lines></class></classes></package></packages></coverage>' "$(pwd -W 2>/dev/null || pwd)" > "$C"; fi
 echo x >> "\${FAKE_LANZAMIENTOS:-/dev/null}"
 [ "\${FAKE_FAILURES:-0}" = "0" ]`);
   sh('gotestsum', `
@@ -88,7 +88,8 @@ function correr(dir, { bin, extra = {}, path: PATH } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}:${process.env.PATH}`, ...extra },
+    // USERPROFILE también: en Windows node saca de ahí la carpeta personal, y sin ella la puerta lee la de quien corre
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -106,8 +107,41 @@ test('@story-8.48 @ac-7 T8 TestGate_Pytest_Detected_RunsOnce', () => {
   assert.equal(r.art.suite_green, true);
   assert.equal(fs.readFileSync(lanzamientos, 'utf8').trim().split('\n').length, 1, 'pytest corre una sola vez');
   // la cobertura de pytest (Cobertura) se cruza con las líneas tocadas
-  assert.ok(r.art.coverage.touched_lines.measurable > 0, JSON.stringify(r.art.coverage.touched_lines));
+  // si falla, primero lo que dice por qué no cruzó (el resumen de la CI corta el mensaje a 300 caracteres) y después
+  // la cobertura entera
+  const c = r.art.coverage;
+  const why = { no_cross: c.touched_no_cross_check, no_data: c.touched_files_without_coverage_data, ambiguous: c.touched_files_ambiguous,
+    unreadable: c.touched_files_unreadable, base: c.touched_base, touched: c.touched_lines };
+  assert.ok(c.touched_lines.measurable > 0, `${JSON.stringify(why)} · ${JSON.stringify(c)}`);
   assert.equal(r.art.coverage.touched_lines.covered, r.art.coverage.touched_lines.measurable);
+});
+
+// T-1963: en Windows los lectores de cobertura (Cobertura, JaCoCo, Go) dan la ruta del sistema, «C:\…», y la búsqueda
+// de lo tocado compara con «C:/…»: ningún archivo cruzaba y T8 daba measurable 0. Acá un lector de mentira devuelve la
+// clave en la forma de Windows; el mapa de la puerta tiene que tenerla en la misma forma que la búsqueda (coverageKey)
+test('T8b TestGate_CoverageKeys_SameFormAsTheSearch_WindowsPaths', () => {
+  const REPORT = path.join(SCRIPTS, 'lib', 'test-gate-report.js');
+  const READERS = path.join(SCRIPTS, 'lib', 'coverage-readers.js');
+  const { coberturaGenerica, coverageKey } = require(REPORT);
+  const winKey = path.win32.join('C:\\repo', 'app', 'util.py');
+  const repoRun = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keys-'));
+  const resultsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keys-res-'));
+  fs.writeFileSync(path.join(repoRun, 'cov.out'), 'x');
+  const fakeReader = () => ({ ok: true, map: new Map([[winKey, new Map([[1, 1], [2, 0]])]]), unresolved: [] });
+  const previous = require.cache[READERS];
+  require.cache[READERS] = { id: READERS, filename: READERS, loaded: true, exports: { readCobertura: fakeReader, readJacoco: fakeReader, readGoCover: fakeReader } };
+  try {
+    for (const format of ['cobertura', 'jacoco', 'go-cover']) {
+      const r = coberturaGenerica({ name: format, coverage: { format, path: 'cov.out' } }, { repoRun, resultsDir });
+      assert.equal(r.ok, true, `${format}: ${r.reason}`);
+      const keys = [...r.map.keys()];
+      assert.deepStrictEqual(keys, [coverageKey(winKey)], `${format}: la clave del mapa es la de la búsqueda`);
+      assert.ok(!keys[0].includes('\\'), `${format}: la clave va con «/» (${keys[0]})`);
+      assert.deepStrictEqual([...r.map.get(keys[0])], [[1, 1], [2, 0]], `${format}: las líneas siguen con su clave`);
+    }
+  } finally {
+    if (previous) require.cache[READERS] = previous; else delete require.cache[READERS];
+  }
 });
 
 test('@story-8.48 @ac-35 T8a TestGate_FactoryRunners_GoMavenGradleKarma', () => {
@@ -142,6 +176,9 @@ test('@story-8.48 @ac-9 T11 TestGate_DeclaredRunner_UsedWithPlaceholder', () => 
   const arbol = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-arbol-')));
   fs.mkdirSync(path.join(arbol, 'scripts'));
   fs.writeFileSync(path.join(arbol, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  // el comando declarado corre con el bash de Git que encuentra el arnés: en Windows, el árbol trae su buscador como el de verdad
+  fs.mkdirSync(path.join(arbol, 'scripts', 'lib'));
+  fs.copyFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'git-bash.js'), path.join(arbol, 'scripts', 'lib', 'git-bash.js'));
   fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ version: 1,
     public: { platform: 'github', org: 'acme', repo: 'h' }, profile: { platform: 'github', org: 'acme', repo: 'p' }, operations: { platform: 'github', org: 'acme', repo: 'o' },
     stack: { code_extensions: ['.ex'], test_runners: [{ name: 'elixir', detect: 'mix.exs', command: 'mix test --junit {results}/j.xml', results: { format: 'junit', path: '{results}/j.xml' } }] } }));
@@ -189,10 +226,19 @@ test('@story-8.48 @ac-10 T12 TestGate_NewRunners_ZeroTests_NotGreen', () => {
 test('@story-8.48 @ac-11 T13 TestGate_NewRunners_MissingTool_Exit5', () => {
   // un PATH con node y git pero sin python ni gotestsum
   const vacio = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-vacio-'));
+  // en Windows un enlace no sirve: la ruta que da el bash de Git no es de Windows y el enlace no lleva `.exe`. Ahí el PATH
+  // son las carpetas de esas herramientas (Git, node), que no traen python, gotestsum, mvn ni gradle
+  const carpetas = new Set();
   for (const t of ['node', 'git', 'bash', 'env', 'mktemp', 'dirname', 'basename', 'find', 'head', 'grep', 'ls', 'cat', 'rm', 'mkdir', 'date', 'sed', 'tr', 'sort', 'cp', 'awk', 'wc', 'pwd', 'tee', 'touch']) {
+    if (process.platform === 'win32') {
+      const c = spawnSync('bash', ['-c', `cygpath -w "$(dirname "$(command -v ${t})")"`], { encoding: 'utf8' }).stdout.trim();
+      if (c) carpetas.add(c);
+      continue;
+    }
     const w = spawnSync('bash', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
     if (w) fs.symlinkSync(w, path.join(vacio, t));
   }
+  const sinHerramientas = process.platform === 'win32' ? [...carpetas].join(path.delimiter) : vacio;
   for (const [archivos, tocar, falta] of [
     [{ 'pytest.ini': '[pytest]\n', 'app/util.py': 'a\n' }, ['app/util.py'], 'python'],
     [{ 'go.mod': 'module acme.io/x\n', 'main.go': 'x\n' }, ['main.go'], 'gotestsum'],
@@ -200,7 +246,7 @@ test('@story-8.48 @ac-11 T13 TestGate_NewRunners_MissingTool_Exit5', () => {
     [{ 'build.gradle': '', 'gradlew': '', 'src/main/java/a/App.java': 'x\n' }, ['src/main/java/a/App.java'], './gradlew'],
   ]) {
     const d = repo(archivos, tocar);
-    const r = correr(d, { path: vacio });
+    const r = correr(d, { path: sinHerramientas });
     assert.equal(r.status, 5, r.out);
     assert.equal(r.art.missing_tool, falta);
     assert.equal(r.art.halted, true, 'no corrió nada');
@@ -327,8 +373,9 @@ test('@story-8.48 @ac-12 TestGate_Parts_SealedCopyIsTheTotal', () => {
     'specs/story-9.48.md': '---\nstory: "9.48"\nfiles_to_modify:\n  - backend/app/util.py\n  - frontend/a.ts\n---\n# x\n' }, ['backend/app/util.py', 'frontend/a.ts']);
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, d, path.join(d, 'specs', 'story-9.48.md')], { encoding: 'utf8', cwd: d,
-    env: { ...env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-')), CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}:${process.env.PATH}`, FAKE_FAILURES: '1' } });
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
   assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const sello = path.join(d, '.advisors', 'dod-runtime', '9.48-tests-result.json');
   assert.ok(fs.existsSync(sello), `${r.stdout}\n${r.stderr}`);

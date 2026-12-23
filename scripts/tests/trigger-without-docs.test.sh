@@ -9,7 +9,9 @@
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHK="$AQUI/scripts/ci/check-trigger-without-docs.js"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# la carpeta de los repos de juguete va dentro de los JSON de configuración: en Windows, en la forma que lee node
+. "$AQUI/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 fallos=0
 ok(){ echo "✅ disparador: $1"; }
 no(){ echo "❌ disparador: $1"; fallos=$((fallos+1)); }

@@ -555,16 +555,21 @@ if suite_part 2 && corre T21; then
       mal "T21 el instalador pisó un pre-push que no pudo conservar (o no lo dijo)"; grep -n 'pre-push' "$T/t21-sin-conservar.txt" | head -5
     fi
   fi
-  # el del arnés con el contenido correcto y SIN permiso de ejecución: git no lo corre; el instalador se lo devuelve
-  seed_machine; rm -f "$H/.git-hooks/pre-push" "$H/.git-hooks/pre-push.local"
-  "${RUN_ENV[@]}" TYCON_HARNESS_SNAPSHOT_DIR="$T/copia" bash "$INST" > /dev/null 2>&1
-  chmod a-x "$H/.git-hooks/pre-push"
-  "${RUN_ENV[@]}" TYCON_HARNESS_SNAPSHOT_DIR="$T/copia" bash "$INST" > "$T/t21-sin-permiso.txt" 2>&1
-  if [ -x "$H/.git-hooks/pre-push" ] && grep -q 'le faltaba el permiso de ejecución' "$T/t21-sin-permiso.txt"; then
-    ok "T21 un pre-push del arnés sin permiso de ejecución lo recupera al volver a instalar (por contenido se daba por puesto)"
-  else
-    mal "T21 un pre-push del arnés sin permiso de ejecución quedó así"; grep -n 'pre-push' "$T/t21-sin-permiso.txt" | head -5
-  fi
+  # el del arnés con el contenido correcto y SIN permiso de ejecución: git no lo corre; el instalador se lo devuelve.
+  # En Windows no hay bit de ejecución: el bash de Git da por ejecutable todo archivo con «#!» y chmod a-x no lo cambia
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — T21 pre-push sin permiso de ejecución NO MEDIDO en Windows: Windows no tiene el bit de ejecución de POSIX (chmod a-x no cambia nada)" ;;
+    *)
+      seed_machine; rm -f "$H/.git-hooks/pre-push" "$H/.git-hooks/pre-push.local"
+      "${RUN_ENV[@]}" TYCON_HARNESS_SNAPSHOT_DIR="$T/copia" bash "$INST" > /dev/null 2>&1
+      chmod a-x "$H/.git-hooks/pre-push"
+      "${RUN_ENV[@]}" TYCON_HARNESS_SNAPSHOT_DIR="$T/copia" bash "$INST" > "$T/t21-sin-permiso.txt" 2>&1
+      if [ -x "$H/.git-hooks/pre-push" ] && grep -q 'le faltaba el permiso de ejecución' "$T/t21-sin-permiso.txt"; then
+        ok "T21 un pre-push del arnés sin permiso de ejecución lo recupera al volver a instalar (por contenido se daba por puesto)"
+      else
+        mal "T21 un pre-push del arnés sin permiso de ejecución quedó así"; grep -n 'pre-push' "$T/t21-sin-permiso.txt" | head -5
+      fi ;;
+  esac
   # lanzado por harness.js (TYCON_HARNESS_LOCK_HELD=1) el aplicador no vuelve a llamar a `harness.js install
   # --from-existing`: el estado lo escribe quien lo lanzó; si se escribiera dos veces, quedaría una copia de más
   seed_machine; rm -f "$H/.claude/.tycon-pipeline/harness-state.json"   # sin estado: es el caso en que se anidaba

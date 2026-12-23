@@ -33,8 +33,10 @@ const oaReal = require('../lib/owner-approvals.js');
 const sl = require('../lib/signature-list.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
-const E2E = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'e2e-setup.js');
+// los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
+const E2E = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'e2e-setup.js'));
 const AHORA = Date.parse('2026-10-27T13:00:00Z');
 const INICIO = 'Tue Oct 27 10:00:00 2026';
 
@@ -63,8 +65,9 @@ const aprobaciones = {
   devolver: oaReal.devolver,
   coordinadoraConfirmada: () => null,
 };
-// donde la ventana no llega (una sesión sin permisos): lo que decide es el click
-const pedirSinVentana = (casa, cmd) => ow.decidir({ evento: evento(cmd, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa,
+// donde la ventana no llega (una sesión sin permisos): lo que decide es el click. El árbol tiene la forma de Mac: se
+// juzga con sus reglas en cualquier máquina
+const pedirSinVentana = (casa, cmd) => ow.decidir({ evento: evento(cmd, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa,
   ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones });
 const anotarClick = (casa, pregunta) => oaReal.anotar(casa, { tipo: 'click', sesion: 'ses-a', ts: new Date(AHORA - 60000).toISOString(), tool_use_id: 'toolu_1',
   pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: 100, inicio: INICIO } });
@@ -301,7 +304,7 @@ test('T21 NoRegresion_FormaExactaYUnRepo @story-8.316 @ac-16', (t) => {
   const comando = `node ${MARKER} adhoc set '${pedidoDe(['B/src/A.cs', 'F/src/x.tsx'])}'`;
   assert.deepStrictEqual(ow.firmasDelComando(comando, { delegado: 5, maximo: 8 }, donde), ['adhoc-lane']);
   // con `cd … &&` adelante se sigue negando
-  const d = ow.decidir({ evento: evento(`cd ${c.B} && ${comando}`, { cwd: c.R }), casa, arbol: arbolDelFreno(), pid: 201, ahora: AHORA, delegacion: SIN_DELEGACION, aprobaciones, topes: { delegado: 5, maximo: 8 } });
+  const d = ow.decidir({ evento: evento(`cd ${c.B} && ${comando}`, { cwd: c.R }), casa, arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, ahora: AHORA, delegacion: SIN_DELEGACION, aprobaciones, topes: { delegado: 5, maximo: 8 } });
   assert.strictEqual(d.decision, 'deny', JSON.stringify(d));
   assert.match(d.texto, /forma exacta/);
 });
@@ -378,7 +381,7 @@ test('T43 ExencionConCriteriosSinCorrer_SinCuadroNiRenglon (T-1256) — el guion
   const casa = casaNueva(t);
   const { story } = historiaConTres(t);
   let visto = null;
-  const r = ow.decidir({ evento: evento(`node ${MARKER} runtime-waiver ${story} --acs 1`, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa,
+  const r = ow.decidir({ evento: evento(`node ${MARKER} runtime-waiver ${story} --acs 1`, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa,
     ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, aprobador: DEL_ARNES, aprobaciones,
     comprobar: (o) => { visto = o; return { niega: 'marker.js runtime-waiver RECHAZADO — hay criterios SIN CORRER que no se pueden eximir: AC #8' }; } });
   assert.strictEqual(r.decision, 'deny', r.texto);

@@ -328,7 +328,7 @@ const EN_CARPETA_DE_PROGRAMAS = /(?:^|[\\/=])s?bin(?:[\\/]|$)/i;
 // un destino que puede ser un gancho: una carpeta terminada en `hooks`, o un archivo sin extensión ahí adentro
 // (`scripts/hooks/x.js` es un guion más)
 const ES_UN_GANCHO = /hooks(?:\/[^./]*)?\/?$/i;
-const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(path.posix.normalize(x.replace(/\\/g, '/'))));
+const puedeSerUnGancho = (f) => f.split(/\s+/).some((x) => ES_UN_GANCHO.test(path.posix.normalize(require('./path-resolver.js').slashPath(x))));
 // con un `cd`, lo que se escribe después ya no nombra la carpeta; uno que no se ve entero puede ser cualquiera de las que
 // el comando nombra
 const CARPETA_DE_GANCHOS = /hooks[\\/.]*(?=["'`\s;&|)}]|$)/i;

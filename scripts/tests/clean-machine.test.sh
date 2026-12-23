@@ -45,7 +45,7 @@
 #   corren ADENTRO, en `clean-machine/scenarios/*.sh` (core, folders, no-network, npx, release, missing-tool, union, unified), que
 #   imprimen las líneas con `clean-machine/lib.sh`; esta prueba las pasa a su salida y las cuenta. Los dos `Dockerfile`
 #   son la lista de requisitos de la portada hecha ejecutable. Pasos (cada uno bajo tope, con su nombre en el rojo):
-#   docker-probe, index-core, index-bizuit, export-core, export-union, build-core, build-src-core, build-nopython,
+#   docker-probe, index-core, index-bizuit, export-core, export-union, pin-core, build-core, build-src-core, build-nopython,
 #   build-nonode, build-bizuit, build-src-union, clone-unified, build-src-unified, y una corrida por escenario: run-core,
 #   run-folders, run-no-network, run-npx, run-release-claude, run-release-codex, run-nopython, run-nonode, run-union, run-unified.
 #
@@ -406,6 +406,14 @@ pull_step() {
   elif [ "${rc}" -ne 0 ]; then step_red "${name}" "${rc}"; fi
   return "${rc}"
 }
+# build_core <contexto vacío> — la imagen del núcleo. Su base baja antes por la pieza común (T-1959): de public.ecr.aws
+# o, si ése corta, del espejo de Google o de Docker Hub, siempre con la misma huella; el build arma con la copia del
+# Dockerfile que nombra la fuente que la dio, ya en la máquina. Sin la pieza, un corte de public.ecr.aws dejaba en rojo
+# la prueba entera aunque los reintentos esperaran.
+build_core() {
+  docker_step pin-core 600 bash "${ROOT}/scripts/ci/pull-pinned-image.sh" --file "${LAB}/Dockerfile" "${T}/pinned/Dockerfile" || return 1
+  pull_step build-core 600 docker build -t "${BASE_CORE}" -f "${T}/pinned/Dockerfile" "$1"
+}
 # tally <paso> <exit> <nombre del escenario> — pasa a la salida los veredictos que el escenario imprimió dentro del
 # contenedor, y los cuenta. Un escenario que no llegó a su última línea, salió distinto de 0 o venció su tope es un rojo
 # del paso: las verificaciones que no llegó a imprimir no pueden desaparecer.
@@ -691,7 +699,7 @@ main() {
   # --only unified: sólo la máquina nueva del equipo. La imagen del núcleo y el clon del repo unido; ninguna
   # exportación, ningún otro escenario.
   if [ "${ONLY}" = unified ]; then
-    if ! pull_step build-core 600 docker build -t "${BASE_CORE}" -f "${LAB}/Dockerfile" "${empty}"; then
+    if ! build_core "${empty}"; then
       skip "el escenario unified: no hay imagen del núcleo (ver build-core)"; return 0
     fi
     unified_scenario; return 0
@@ -712,7 +720,7 @@ main() {
   fi
 
   # el núcleo: la base (sólo requisitos) y la capa de la copia, con su dueño
-  if ! pull_step build-core 600 docker build -t "${BASE_CORE}" -f "${LAB}/Dockerfile" "${empty}"; then
+  if ! build_core "${empty}"; then
     skip "los escenarios (core, folders, sin red, sin python3, sin node, union): no hay imagen del núcleo (ver build-core)"; return 0
   fi
   if ! docker_step build-src-core 300 docker build -t "${IMG_CORE}" --build-arg "BASE=${BASE_CORE}" -f "${LAB}/Dockerfile.copy" "${ctx_core}"; then

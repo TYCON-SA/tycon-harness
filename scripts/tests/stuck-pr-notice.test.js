@@ -18,6 +18,9 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js');
 const FAKE_AZ = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
+// en Windows Node no lanza un guion sin extensión: cada doble lleva su .exe (lib/fake-tool.js); reescribir el guion después
+// no lo pide de nuevo, el .exe lee el guion cada vez
+const { windowsShim } = require('./lib/fake-tool.js');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const { labHouse } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 const HARNESS_URL = 'https://dev.azure.com/acme/Harness/_git/harness';
@@ -57,6 +60,7 @@ function mundo(prs, teamRepos) {
   const az = path.join(tmp('spn-az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  windowsShim(az);
   // el repo público vive en GitHub: su gh de mentira no tiene pedidos abiertos
   const ghState = path.join(tmp('spn-gh-'), 'estado.json');
   fs.writeFileSync(ghState, '{}');
@@ -91,7 +95,7 @@ const clave = (n, repo = 'harness-maintainers') => `acme/Harness/${repo}#${n}`;
 const llamadas = (w) => { try { return fs.readFileSync(path.join(w.fix, 'llamadas.log'), 'utf8').split('\n').filter((l) => /pullRequests/.test(l)).length; } catch { return 0; } };
 
 const entorno = (w, extra = {}) => ({
-  PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
+  PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
   TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
   TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...extra,
 });
@@ -496,6 +500,7 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   // la espera tiene un máximo de vueltas para que un az que nadie destraba (la prueba falló antes) no quede vivo
   fs.writeFileSync(conPuerta, `#!/bin/sh\ni=0\nwhile [ ! -e "${puerta}" ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\nexec "${w.az}" "$@"\n`);
   fs.chmodSync(conPuerta, 0o755);
+  windowsShim(conPuerta);
   const extra = { TYCON_ADO_CMD: conPuerta, TYCON_STUCK_PR_REFRESH_MS: '30000' };
   const r = correr(w, extra);
   const fotoConLaPuertaCerrada = fs.existsSync(fotoArchivo(w));
@@ -718,6 +723,7 @@ test('T1b Arranque_LecturaCortadaConFotoVieja_NoDiceFueraDeLaCola @story-8.274 @
   const sinFin = path.join(tmp('spn-sinfin-'), 'gh');
   fs.writeFileSync(sinFin, `#!/bin/sh\necho '${JSON.stringify({ data: { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: true, endCursor: 'x' } } } } })}'\n`);
   fs.chmodSync(sinFin, 0o755);
+  windowsShim(sinFin);
   const ahora = Date.now();
   const vacio = { ok: true, value: [] };
   const dir = fotoDeLaCoordinadora(w, { 'acme/harness': { ok: true, value: [verde(882)] }, 'acme/Harness/harness-team-profile': vacio,
@@ -747,7 +753,7 @@ const mail = (who) => [who, 'acme.com'].join('@');
 
 test('OwnPrs_OneQueryPerPlace — los pedidos de la persona, de todos sus repos; lo que no se pudo saber se dice', () => {
   const dir = tmp('spn-own-');
-  const fake = (nombre, salida) => { const f = path.join(dir, nombre); const datos = path.join(dir, `${nombre}.json`); fs.writeFileSync(datos, JSON.stringify(salida) || ''); fs.writeFileSync(f, salida == null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\nif [ "$1" = "account" ]; then echo ${mail('YO')}; else cat ${JSON.stringify(datos)}; fi\n`); fs.chmodSync(f, 0o755); return f; };
+  const fake = (nombre, salida) => { const f = path.join(dir, nombre); const datos = path.join(dir, `${nombre}.json`); fs.writeFileSync(datos, JSON.stringify(salida) || ''); fs.writeFileSync(f, salida == null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\nif [ "$1" = "account" ]; then echo ${mail('YO')}; else cat ${JSON.stringify(datos)}; fi\n`); fs.chmodSync(f, 0o755); windowsShim(f); return f; };
   const gh = fake('gh', { data: { viewer: { login: 'yo' }, search: { nodes: [{ number: 1, title: 'a', isDraft: false, headRefName: 'fix/a', isInMergeQueue: true, mergeable: 'MERGEABLE', autoMergeRequest: null, author: { login: 'yo' }, repository: { nameWithOwner: 'org/uno' } }, { number: 2, title: 'b', isDraft: true, headRefName: 'fix/b', isInMergeQueue: false, mergeable: 'CONFLICTING', autoMergeRequest: { enabledAt: 'x' }, author: { login: 'yo' }, repository: { nameWithOwner: 'otra/dos' } }] } } });
   const azPr = (id, autor, project, name) => ({ pullRequestId: id, title: `p${id}`, isDraft: false, autoCompleteSetBy: { id: 'x' }, mergeStatus: 'conflicts', sourceRefName: `refs/heads/fix/${id}`, createdBy: { uniqueName: autor }, repository: { name, project: { name: project } } });
   const az = fake('az', { value: [azPr(7, mail('yo'), 'Mora', 'Back'), azPr(8, mail('ana'), 'Mora', 'Back'), azPr(9, mail('yo'), 'Otro Proy', 'Forms')] });
@@ -1092,7 +1098,7 @@ function clon() {
 }
 
 function refrescarYa(w) {
-  const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
+  const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TYCON_REPOS_ROOT: clon().repos };
   const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
   sinFondo(w);
@@ -1360,7 +1366,7 @@ test('Requeue_DropCommitUnknown_NotGuessedByDates — sin saber con qué punta c
 /** Corre la lectura de fondo del aviso, con el mismo ambiente que el arranque. */
 function refrescarAhora(w, extra = {}) {
   const env = {
-    PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
+    PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
     TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...extra,
   };

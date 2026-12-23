@@ -17,6 +17,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// en Windows Node no lanza un guion sin extensión: la herramienta de juguete lleva su .exe al lado (fuera de Windows no hace nada)
+const { windowsShim } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const TEST_GATE = path.join(SCRIPTS, 'test-gate.sh');
@@ -44,6 +46,7 @@ echo "suite ACME_TEST_SQL=\${ACME_TEST_SQL:-}" >> ${JSON.stringify(registro)}
 node -e 'require("fs").writeFileSync(process.argv[1], "<testsuites><testsuite name=\\"s\\"><testcase name=\\"a\\"/><testcase name=\\"b\\"/></testsuite></testsuites>")' "$2"
 `);
   fs.chmodSync(path.join(bin, 'mix'), 0o755);
+  windowsShim(path.join(bin, 'mix'));
   return bin;
 }
 
@@ -52,6 +55,9 @@ function arbol(environments) {
   const a = tmp('te-arbol-');
   fs.mkdirSync(path.join(a, 'scripts'));
   fs.writeFileSync(path.join(a, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  // el comando declarado corre con el bash de Git que encuentra el arnés: en Windows, el árbol trae su buscador como el de verdad
+  fs.mkdirSync(path.join(a, 'scripts', 'lib'));
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'git-bash.js'), path.join(a, 'scripts', 'lib', 'git-bash.js'));
   fs.writeFileSync(path.join(a, 'team-repos.json'), JSON.stringify({ version: 1,
     public: { platform: 'github', org: 'acme', repo: 'h' }, profile: { platform: 'github', org: 'acme', repo: 'p' }, operations: { platform: 'github', org: 'acme', repo: 'o' },
     stack: { test_runners: [RUNNER], test_environments: environments } }));
@@ -79,7 +85,7 @@ function correr(dir, { bin, guides, extra = {} }) {
   for (const k of DEL_ENTORNO) delete env[k];
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir, timeout: 60000,
-    env: { ...env, HOME: tmp('te-home-'), CLAUDE_CODE_SESSION_ID: 'te-entorno', PATH: `${bin}:${process.env.PATH}`, TYCON_GUIDES_DIR: guides, ...extra },
+    env: { ...env, HOME: tmp('te-home-'), CLAUDE_CODE_SESSION_ID: 'te-entorno', PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_GUIDES_DIR: guides, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -258,14 +264,16 @@ test('T12 TestGate_Environment_LockHeld_Exit75_WithoutPreparing', () => {
   const lockDir = tmp('te-lock-');
   const lock = path.join(lockDir, 'tycon-test-env-acme-lock.lock');
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, ts: 0, group: null }));
-  const r = correr(repo('https://github.com/acme/api.git'), { bin, guides, extra: { TMPDIR: lockDir } });
+  // la carpeta temporal del portón: TMPDIR fuera de Windows; en Windows os.tmpdir() lee TEMP y TMP
+  const enLaCarpeta = { TMPDIR: lockDir, TEMP: lockDir, TMP: lockDir };
+  const r = correr(repo('https://github.com/acme/api.git'), { bin, guides, extra: enLaCarpeta });
   assert.equal(r.status, 75, r.out);
   assert.match(r.out, /lo está usando otra corrida/);
   assert.equal(leer(registro), '', 'ni prepara ni desarma el entorno de la otra corrida');
   assert.ok(fs.existsSync(lock), 'el candado ajeno queda');
   // con el dueño muerto, el candado viejo no traba
   fs.writeFileSync(lock, JSON.stringify({ pid: 2147483646, ts: 0, group: null }));
-  const r2 = correr(repo('https://github.com/acme/api.git'), { bin, guides, extra: { TMPDIR: lockDir } });
+  const r2 = correr(repo('https://github.com/acme/api.git'), { bin, guides, extra: enLaCarpeta });
   assert.equal(r2.status, 0, r2.out);
   assert.ok(!fs.existsSync(lock), 'al terminar suelta el candado');
 });
@@ -322,8 +330,10 @@ test('T15 TestGate_Environment_SuiteRepeat_NotReady_KeepsFullRunArtifact', () =>
   fs.writeFileSync(art, '{"de":"la completa"}');
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
+  // el candado en una carpeta propia: TMPDIR fuera de Windows; en Windows os.tmpdir() lee TEMP y TMP
+  const lockDir = tmp('te-lock-');
   const r = spawnSync(process.execPath, [ENV_JS, 'run', d, '--', 'bash', TEST_GATE, d, '--suite', 'x.test.js'], {
-    encoding: 'utf8', cwd: d, env: { ...env, HOME: tmp('te-home-'), PATH: `${bin}:${process.env.PATH}`, TYCON_GUIDES_DIR: guides, TMPDIR: tmp('te-lock-') } });
+    encoding: 'utf8', cwd: d, env: { ...env, HOME: tmp('te-home-'), PATH: `${bin}${path.delimiter}${process.env.PATH}`, TYCON_GUIDES_DIR: guides, TMPDIR: lockDir, TEMP: lockDir, TMP: lockDir } });
   assert.equal(r.status, 8, r.stderr);
   assert.equal(fs.readFileSync(art, 'utf8'), '{"de":"la completa"}', 'la repetición de una suite no pisa la constancia de la completa');
 });

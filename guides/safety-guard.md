@@ -333,7 +333,11 @@ demás firmas es otra cosa: lo anota un gancho al enviar el mensaje, y se compru
 Cada escape queda en `~/.claude/.tycon-pipeline/frenos.jsonl`, con la regla esquivada y el camino (`ventana`,
 `delegacion` con la sesión que firmó, o `persona` para la emergencia), sin el texto del comando. Escribir un apagado en
 el `.zshrc` lo frena `HARNESS-C1`. Sacar un control de la configuración de la herramienta (`disableAllHooks`, un
-interruptor en `env`, un hook del arnés) lo frena `HARNESS-C2`, por la terminal y por las herramientas de edición.
+interruptor en `env`, un hook del arnés) lo frena `HARNESS-C2`, por la terminal y por las herramientas de edición. El
+mismo freno cuida lo que la IA puede hacer sola, que vive en la misma configuración: sumar un permiso permitido o una
+carpeta extra, sacar un negado o un «preguntar», subir el modo de las sesiones (`defaultMode`) o prender el salto del
+aviso del modo sin permisos frena, y lo hace la persona a mano. Achicar (sacar un permitido, sumar un negado, bajar el
+modo) pasa.
 
 **Codex** no tiene ventana de permiso: la emergencia es igual, en la terminal.
 

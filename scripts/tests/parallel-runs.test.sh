@@ -273,11 +273,18 @@ story "$M13/specs/fuera.md" "../../fuera"
 r13="$(arrancar s13 "$M13" "$M13/specs/fuera.md")"
 [[ "$r13" == ready=false* ]] || f13="$f13 sin-clave($r13)"
 [ ! -f "$ST/active/s13.json" ] || f13="$f13 sin-clave(escribió el marcador)"
-chmod a-w "$M13/.advisors/pipeline-runs"
-r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
-chmod u+w "$M13/.advisors/pipeline-runs"
-[[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
-[ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+# sin permiso de escritura en la carpeta de corridas: con el ayudante, que en Windows niega con la lista de permisos.
+# Negar escribir en una carpeta depende de los permisos: donde no frenan, esa mitad se saltea con ese motivo.
+NA="$AQUI/scripts/tests/lib/no-access.js"
+if node "$NA" frenan; then
+  node "$NA" sin-escritura "$M13/.advisors/pipeline-runs"
+  r13="$(arrancar s13b "$M13" "$M13/specs/1-9-x.md")"
+  node "$NA" devolver "$M13/.advisors/pipeline-runs"
+  [[ "$r13" == ready=false* ]] || f13="$f13 sin-permiso($r13)"
+  [ ! -f "$ST/active/s13b.json" ] || f13="$f13 sin-permiso(escribió el marcador)"
+else
+  echo "⏭ ejecución: T13 sin permiso de escritura: se saltea — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+fi
 if [ -z "$f13" ]; then ok "T13 Start_CannotCreateRunDir_Pauses"; else no "T13 Start_CannotCreateRunDir_Pauses —$f13"; fi
 
 # ── T14 — una sola corrida, como hoy ────────────────────────────────────────────────────────────────
@@ -325,9 +332,9 @@ o16="$(node -e '
 [ "$o16" = "sello-ok enlace-ok" ] || f16="$f16 $o16"
 done
 # una carpeta de corridas que está y no se lee no es «ninguna»: no se abre otra a ciegas, y se dice
-chmod 000 "$M16/.advisors/pipeline-runs"
+node "$NA" sin-lectura "$M16/.advisors/pipeline-runs"
 o16="$(CLAUDE_CODE_SESSION_ID=sin-marcador node -e 'console.log(String(require(process.argv[1] + "/pipeline.js").resolveRunDir(process.argv[2], "1.9", true, process.argv[3])))' "$SK" "$M16" "$M16/specs/1-9-x.md" 2>"$TMP/t16.err")"
-chmod 755 "$M16/.advisors/pipeline-runs"
+node "$NA" devolver "$M16/.advisors/pipeline-runs"
 [ "$o16" = null ] || f16="$f16 ilegible-abre($o16)"
 grep "no puedo leer" "$TMP/t16.err" >/dev/null || f16="$f16 ilegible-sin-aviso"
 if [ -z "$f16" ]; then ok "T16 NoMarker_StableChoice"; else no "T16 NoMarker_StableChoice —$f16"; fi

@@ -21,8 +21,12 @@ const path = require('path');
 const ow = require('../lib/owner-window.js');
 const R = require('../lib/owner-window-rules.js');
 
+const { shellPath } = require('./lib/shell-path.js');
+
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// la raíz y los guiones dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const RAIZ_EN_LA_CONSOLA = shellPath(RAIZ);
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-12-19T06:00:00Z');
 const INICIO = 'Sat Dec 19 02:00:00 2026';
 const CMD = `node ${MARKER} complete-step approve-plan --approved "dale, seguí"`;
@@ -163,11 +167,12 @@ test('T11b ReglasDeConsola_DevuelvenUnaDeTres @story-10.35 @ac-11', () => {
 test('T11c FormasDeConsola_ExpresionIgualALaDeAntes @story-10.35 @ac-8', () => {
   // la expresión de antes de la mudanza, tal como estaba en desenvolver y consolaBashDeWindows (owner-window.js)
   const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const viejaMac = (casa, guardia) => '^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
+  // `vuelta`: el tramo opcional entre `-l` y el bloque propio de la sesión sin foto, el único que la tabla suma después
+  const viejaMac = (casa, guardia, vuelta = '') => '^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
     + '/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && '
     + '(?:(?:\\\\builtin )?setopt(?: [A-Z_]+)+ 2>/dev/null \\|\\| true && )?'
     + '(?:(?:\\\\builtin )?shopt -u extglob 2>/dev/null \\|\\| true && )?'
-    + '|-l (?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
+    + '|-l ' + (vuelta ? `(?:${escRe(vuelta)})?` : '') + '(?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
     + "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*"
     + (guardia === null ? '' : '(?:\\{ \\{ \\\\builtin test -x ' + guardia + '(?<guardia>[0-9a-f]{8,64})/rm && PATH="/bin:\\$\\{PATH-\\}" ' + guardia + '\\k<guardia>/rm -f >/dev/null'
     + ' && \\\\builtin test -x /bin/sh && \\\\builtin export PATH=' + guardia + '\\k<guardia>"\\$\\{PATH:\\+:\\$PATH\\}" && \\\\builtin shopt -s checkhash; \\} 2>/dev/null \\|\\| :; \\} && )?')
@@ -183,8 +188,15 @@ test('T11c FormasDeConsola_ExpresionIgualALaDeAntes @story-10.35 @ac-8', () => {
   };
   const casa = '/Users/un usuario.x';
   const guardia = `${escRe(`${casa}/.claude`)}/rm-guard/`;
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia }).source, new RegExp(viejaMac(casa, guardia)).source);
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }).source, new RegExp(viejaMac(casa, null)).source);
+  // sin la entrada del tramo de vuelta, la expresión es letra por letra la de antes
+  const antes = R.FORMAS_DE_CONSOLA.filter((f) => f.id !== 'mac-sin-foto-vuelta');
+  assert.strictEqual(antes.length, R.FORMAS_DE_CONSOLA.length - 1, 'la tabla tiene la entrada del tramo de vuelta');
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia }, antes).source, new RegExp(viejaMac(casa, guardia)).source);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }, antes).source, new RegExp(viejaMac(casa, null)).source);
+  // con la tabla entera, la única diferencia es ese tramo, escrito acá entero: otro tramo, o uno cambiado, da rojo
+  const VUELTA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia }).source, new RegExp(viejaMac(casa, guardia, VUELTA)).source);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }).source, new RegExp(viejaMac(casa, null, VUELTA)).source);
   for (const c of ['C:\\Users\\dev', 'D:\\Usuarios\\otra.persona']) assert.strictEqual(R.expresionDe('windows', { casa: c }).source, new RegExp(viejaWin(c)).source, c);
 });
 
@@ -255,7 +267,7 @@ function preparar(casa, p = {}, pedido) {
  */
 function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
   const casa = casaNueva(t);
-  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
+  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ_EN_LA_CONSOLA).split('<casa>').join(casa);
   const pedido = { ...caso.pedido, cmd: conRaiz(caso.pedido.cmd) };
   const ev = { tool_input: { command: pedido.cmd } };
   for (const [k, v] of Object.entries(pedido.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
@@ -270,7 +282,7 @@ function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
     let x = String(s);
     for (const [de, a] of variables) x = x.split(de).join(a);
     for (const de of [fs.realpathSync(casa), casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
+    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
     return x;
   };
   const respuesta = { decision: r.decision, firmas: r.firmas };
@@ -490,7 +502,7 @@ function casaDeQuien(t, p = {}) {
  * inyectadas por nombre. `rastro` junta lo que se gasta, se devuelve y se avisa.
  */
 function opcionesDeQuien(casa, caso, rastro, reglas) {
-  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
+  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ_EN_LA_CONSOLA).split('<casa>').join(casa);
   const p = caso.pedido;
   const ev = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: conRaiz(p.cmd) }, permission_mode: 'default', cwd: casa };
   for (const [k, v] of Object.entries(p.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
@@ -524,7 +536,7 @@ function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(
     // quién firmó y en qué máquina: los de la máquina que corre la prueba
     x = x.replace(/"signer":"[^"]*"/g, '"signer":"<usuario>"').replace(/"machine":"[^"]*"/g, '"machine":"<maquina>"');
     for (const de of [casa]) x = x.split(de).join('<casa>');
-    for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
+    for (const de of [fs.realpathSync(RAIZ), RAIZ, RAIZ_EN_LA_CONSOLA]) x = x.split(de).join('<raiz>');
     return huellaFija(x);
   };
   const respuesta = {};

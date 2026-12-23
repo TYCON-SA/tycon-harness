@@ -37,6 +37,7 @@ function mundo() {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const repo = tmp('repo-');
   const git = (...a) => spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });
   git('init', '-q');
@@ -236,6 +237,7 @@ function mundoPrivado() {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   const carpeta = (origin) => {
     const repo = tmp('repo-');
     const git = (...a) => spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });

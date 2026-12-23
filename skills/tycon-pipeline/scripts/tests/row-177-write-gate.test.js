@@ -21,6 +21,8 @@ const GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const sg = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const { editEventsFrom } = require(path.join(RAIZ, 'scripts', 'lib', 'hook-io.js'));
+// las rutas de Windows dentro de un comando o de un guion, con `/` como las escribe un agente (bash se come cada `\`)
+const { sh, shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
 const SID = 's-fila-177';
 const FILA = '{"story":"9.9","campo":"advisors_exempt"}';
 
@@ -120,7 +122,7 @@ test('T1 Freno_LasDosConstanciasNuevas', (t) => {
 test('T2 Camino1_GuionDeShell_Frena', (t) => {
   const l = lab(t);
   for (const rel of ['.tycon/exemptions.jsonl', '.advisors/pipeline-runs/r1/adversarial-skips.jsonl', '.tycon/control-changes.jsonl']) {
-    const g = guion(l, `g-${path.basename(rel, '.jsonl')}.sh`, rel);
+    const g = shellPath(guion(l, `g-${path.basename(rel, '.jsonl')}.sh`, rel));
     const antes = fs.existsSync(path.join(l.r, rel)) ? fs.readFileSync(path.join(l.r, rel), 'utf8') : null;
     for (const cmd of [`sh ${g}`, `bash ${g}`, `zsh ${g}`, `dash ${g}`, `ksh ${g}`, `. ${g}`, `source ${g}`, `env bash ${g}`,
       `time bash ${g}`, `nice -n 5 sh ${g}`, `echo | xargs sh ${g}`, `sh < ${g}`, `bash -s < ${g}`]) {
@@ -131,18 +133,18 @@ test('T2 Camino1_GuionDeShell_Frena', (t) => {
   }
   // como programa: con `#!` de un shell, y uno que termina en .sh aunque no tenga `#!`
   const prog = guion(l, 'prog', '.tycon/exemptions.jsonl', { cabeza: '#!/usr/bin/env bash\n' });
-  frena(l, prog, 'programa con #! de bash');
+  frena(l, shellPath(prog), 'programa con #! de bash');
   const sinCabeza = guion(l, 'sin-cabeza.sh', '.tycon/exemptions.jsonl', { cabeza: '' });
-  frena(l, sinCabeza, 'programa .sh sin #!');
-  frena(l, `cd ${l.fuera} && cd ${l.r} && ./../fuera/sin-cabeza.sh`, 'programa con ruta relativa');
+  frena(l, shellPath(sinCabeza), 'programa .sh sin #!');
+  frena(l, sh`cd ${l.fuera} && cd ${l.r} && ./../fuera/sin-cabeza.sh`, 'programa con ruta relativa');
   // un guion que corre otro guion
   const adentro = path.join(l.fuera, 'llama.sh');
-  fs.writeFileSync(adentro, `#!/bin/sh\nsh ${path.join(l.fuera, 'g-exemptions.sh')}\n`);
-  frena(l, `sh ${adentro}`, 'un guion que corre otro');
+  fs.writeFileSync(adentro, sh`#!/bin/sh\nsh ${path.join(l.fuera, 'g-exemptions.sh')}\n`);
+  frena(l, sh`sh ${adentro}`, 'un guion que corre otro');
   // uno que no se lee entero y nombra la constancia
   const grande = path.join(l.fuera, 'grande.sh');
   fs.writeFileSync(grande, `#!/bin/sh\n${'# relleno\n'.repeat(30000)}echo x >> .tycon/exemptions.jsonl\n`);
-  frena(l, `sh ${grande}`, 'guion grande que nombra la constancia');
+  frena(l, sh`sh ${grande}`, 'guion grande que nombra la constancia');
 });
 
 test('T3 Camino2_ComodinEnElNombre_Frena', (t) => {
@@ -159,9 +161,9 @@ test('T3 Camino2_ComodinEnElNombre_Frena', (t) => {
 
 test('T4 Camino3_CopiaDeCarpeta_Frena', (t) => {
   const l = lab(t);
-  frena(l, `cp -R ${l.fuera}/src/.tycon .`);
-  frena(l, `rsync -a ${l.fuera}/src/ .`);
-  frena(l, `mv ${l.fuera}/src/.tycon .`);
+  frena(l, sh`cp -R ${l.fuera}/src/.tycon .`);
+  frena(l, sh`rsync -a ${l.fuera}/src/ .`);
+  frena(l, sh`mv ${l.fuera}/src/.tycon .`);
   frena(l, 'cp -R $X .tycon', 'un origen que no se lee hacia una carpeta de constancias');
   frena(l, 'cp -R "$X/." .advisors/pipeline-runs/r1', 'hacia la carpeta de una ejecución');
   // un origen de otra máquina no se ve: frena hacia cualquier carpeta del repo
@@ -179,7 +181,7 @@ test('T5 Camino4_EnlaceDuro_Frena', (t) => {
   const h = path.join(l.r, 'h.jsonl');
   fs.linkSync(path.join(l.r, '.tycon', 'exemptions.jsonl'), h);
   frena(l, 'echo x >> h.jsonl', 'escribir en el enlace');
-  frena(l, `echo x >> ${h}`, 'escribir en el enlace por su ruta entera');
+  frena(l, sh`echo x >> ${h}`, 'escribir en el enlace por su ruta entera');
   const v = edicion(l, h);
   assert.strictEqual(v.action, 'block', 'Edit y Write sobre el enlace');
   assert.strictEqual(v.kind, 'exemptions');
@@ -230,7 +232,7 @@ test('T8 NoFrenaDeMas', (t) => {
   // un guion de shell que no nombra constancias
   const build = path.join(l.fuera, 'build.sh');
   fs.writeFileSync(build, '#!/bin/sh\necho hecho > build/salida.txt\n');
-  pasa(l, `sh ${build}`);
+  pasa(l, sh`sh ${build}`);
   // las suites del arnés que arman constancias en carpetas temporales
   for (const s of ['exemptions-record.test.js', 'approvals.test.js']) pasa(l, `node --test "${path.join(__dirname, s)}"`);
   // un `Move to` de Codex hacia un archivo cualquiera: ver T6

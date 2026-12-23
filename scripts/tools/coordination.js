@@ -3194,7 +3194,7 @@ function typedMessages(file, from = 0) {
       text = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, start));
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  const { TIPEADO, respuestaEncolada } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
+  const { TIPEADO, respuestaEncolada, turnoDeLaPersona } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
   const out = [];
   for (const l of text.split('\n')) {
     let r;
@@ -3205,7 +3205,7 @@ function typedMessages(file, from = 0) {
     const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '';
     if (!said.trim()) continue;
     // los mismos criterios de quién escribió que mensajeEnLaTranscripcion, sin su sello: una respuesta no lo tiene
-    const typed = r.isMeta !== true && Boolean(r.origin) && r.origin.kind === 'human' && typedBy(TIPEADO, r.entrypoint, r.promptSource);
+    const typed = r.isMeta !== true && Boolean(r.origin) && r.origin.kind === 'human' && turnoDeLaPersona(r) && typedBy(TIPEADO, r.entrypoint, r.promptSource);
     out.push({ sha: sha256(said.trim()), typed, said: said.trim() });
   }
   return out;
@@ -5469,7 +5469,7 @@ function openNow(opts) {
   // la espera de la CI y de la cola no va en la sesión de la ficha (T-980): al abrir su pedido lo traspasa al cuidador y
   // termina, y un rojo o un choque lo arregla una sesión nueva con el contexto chico
   const handoffCmd = `node "${path.join(__dirname, 'pr-keeper.js')}" hand-off --session ${name} --repo <org/repo> --number <n>`;
-  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). El turno se pide anotándose en la fila (node "${path.join(__dirname, 'heavy-turn.js')}" ask --for "<qué corre>") además del mensaje: el mensaje solo no la anota. — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos (${handoffCmd}), avisale el número a la ${rolTurno} y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado. — A la ${rolTurno} le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
+  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). El turno se pide anotándose en la fila (node "${path.join(__dirname, 'heavy-turn.js')}" ask --for "<qué corre>") además del mensaje: el mensaje solo no la anota. — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos (${handoffCmd}), avisale el número a la ${rolTurno} y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado. — A la ${rolTurno} le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado. — Si necesitás un sí del dueño, no se lo escribas en tu pestaña: mandale a la ${rolTurno} la pregunta exacta, con el contexto, las opciones y lo que cuesta cada una. Ella te trae su respuesta textual.` : '';
   const job = slot
     ? `${task}${heavyRule} — Trabajás en el puesto ${slot.path}, en la rama ${slot.branch}. Al terminar, con todo commiteado, soltalo: node "${path.join(__dirname, 'work-slots.js')}" release "${slot.path}"`
     : copy

@@ -14,10 +14,12 @@ const os = require('os');
 const path = require('path');
 
 const ow = require('../lib/owner-window.js');
+const { shellPath } = require('./lib/shell-path.js');
 const A = require('../lib/automatic-signing.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-10-27T13:00:00Z');
 const INICIO = 'Tue Oct 27 10:00:00 2026';
 const PLAN = `node ${MARKER} complete-step approve-plan --approved "dale, seguí"`;
@@ -54,7 +56,8 @@ const DE_TRAMITE = () => ({ ok: true });
 const NO_TRAMITE = () => ({ ok: false, motivo: null });
 const pedir = (casa, cmd, o = {}) => ow.decidir({
   evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'default', ...(o.evento || {}) },
-  escapes: o.escapes || [], arbol: o.arbol || arbolDelFreno(), pid: 201, casa, ahora: AHORA,
+  // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  escapes: o.escapes || [], arbol: o.arbol || arbolDelFreno(), pid: 201, casa, ahora: AHORA, plataforma: 'darwin',
   delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: o.tramite || NO_TRAMITE,
   clasificar: o.clasificar || (() => null), comprobar: o.comprobar || (() => null), aprobador: () => ({ label: 'Arnés' }),
   huellaDeLaMaquina: o.huella || (() => ({ huella: 'f'.repeat(16) })),
@@ -95,7 +98,7 @@ test('AutomaticSigning_RefirmaTrasTraerMain_NoPideNiEscribeNada @T-949', (t) => 
   const SRA = require('../lib/signed-record-approval.js');
   const antes = SRA.MODO;
   t.after(() => { SRA.MODO = antes; });
-  const CONTROLES = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+  const CONTROLES = shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh'));
   const cmd = `bash ${CONTROLES} approve --base origin/main`;
   const refirma = () => ({ clase: 'refresh-after-main', refirma_de: 'abc123' });
   for (const regla of ['aviso', 'freno']) {

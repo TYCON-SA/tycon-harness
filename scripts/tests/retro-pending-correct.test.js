@@ -9,6 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el arnés escribe la carpeta del repo con / y node la arma con \
+const { slashPath, slashText } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -380,8 +382,9 @@ test('con la copia borrada y sin carpeta principal anotada, se corrige desde la 
   lab.sembrar({ repoPath: borrada, sha: corto(viejo) });
   const r = lab.corregir(['--sha', corto(viejo), '--real', real, '--reason', 'm'], dir);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.stdout.includes(`--repo "${dir}" --merge ${corto(real)}`), r.stdout);
-  assert.ok(motivoDelCierre(lab, dir).includes(`--repo "${dir}" --merge ${corto(real)}`));
+  const heartbeatArgs = `--repo "${slashPath(dir)}" --merge ${corto(real)}`;
+  assert.ok(slashText(r.stdout).includes(heartbeatArgs), r.stdout);
+  assert.ok(slashText(motivoDelCierre(lab, dir)).includes(heartbeatArgs));
 });
 
 test('con la copia borrada, desde una carpeta que no tiene el commit no corrige', () => {

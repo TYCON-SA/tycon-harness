@@ -32,6 +32,8 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
+const { slashPath } = require('./lib/path-forms.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const PUBLISHING = path.join(RAIZ, 'scripts', 'publishing');
@@ -392,6 +394,15 @@ function run(script, args, env, cwd, { umask = null } = {}) {
   });
 }
 
+/**
+ * La URL `file://` de una carpeta, como la lee mirror.js: en Windows `C:\x` es `file:///C:/x`. Sin `pathToFileURL`, que
+ * escribe `~` como `%7E`, y una base no lleva `%`.
+ */
+function fileUrl(dir) {
+  const slashed = dir.split(path.sep).join('/');
+  return `file://${slashed.startsWith('/') ? '' : '/'}${slashed}`;
+}
+
 /** El ambiente del guion: sin las variables de git ni credenciales heredadas, con los internos, el público y la API de mentira. */
 function mirrorEnv(fx, { credential, env = {}, guides = true } = {}) {
   const e = {};
@@ -401,7 +412,7 @@ function mirrorEnv(fx, { credential, env = {}, guides = true } = {}) {
   }
   if (guides) e.TYCON_GUIDES_DIR = fx.harness;
   e.TYCON_SKILLS_DIR = fx.skills;
-  e.TYCON_MIRROR_GIT_BASE = `file://${fx.github}`;
+  e.TYCON_MIRROR_GIT_BASE = fileUrl(fx.github);
   e.TYCON_MIRROR_API_URL = fx.api.url;
   if (credential) e.TYCON_MIRROR_TOKEN = credential;
   return { ...e, ...env };
@@ -524,7 +535,7 @@ function fakeGit(fx, { requires = null, watch = null, onPush = null } = {}) {
   ];
   if (requires) {
     // lo que git necesita para mandar la cabecera: una entrada de configuración por el ambiente, para las URL del público
-    const wanted = [['GIT_CONFIG_COUNT', '1'], ['GIT_CONFIG_KEY_0', `http.file://${fx.github}/.extraheader`], ['GIT_CONFIG_VALUE_0', authHeader(requires)]];
+    const wanted = [['GIT_CONFIG_COUNT', '1'], ['GIT_CONFIG_KEY_0', `http.${fileUrl(fx.github)}/.extraheader`], ['GIT_CONFIG_VALUE_0', authHeader(requires)]];
     lines.push('case " $* " in *" ls-remote "*|*" fetch "*|*" push "*)',
       `  if ${wanted.map(([k, v]) => `[ "\${${k}:-}" != "${v}" ]`).join(' || ')}; then`,
       '    echo "fatal: could not read Username for \'https://github.com\': terminal prompts disabled" >&2; exit 128',
@@ -549,6 +560,7 @@ function fakeGit(fx, { requires = null, watch = null, onPush = null } = {}) {
   lines.push(`exec "${real}" "$@"`, '');
   fs.writeFileSync(path.join(bin, 'git'), lines.join('\n'));
   fs.chmodSync(path.join(bin, 'git'), 0o755);
+  windowsShim(path.join(bin, 'git')); // en Windows, Node busca git.exe en el PATH
   return { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` }, log, calls: () => fs.readFileSync(log, 'utf8') };
 }
 
@@ -675,7 +687,7 @@ function labWithFakeExporter(fx, answer, code = 0) {
 /** `verify`, comprobando además que no escribe nada y que ninguna salida trae el nombre ni la URL del repo. */
 async function verifyPlain(fx, args = [], opts = {}) {
   const r = await mirrorReadOnly(fx, ['verify', ...args], opts);
-  for (const text of [fx.publicRepo.repo, `${fx.publicRepo.org}/`, fx.github]) {
+  for (const text of [fx.publicRepo.repo, `${fx.publicRepo.org}/`, fx.github, fx.github.split(path.sep).join('/')]) {   // en Windows, la URL lleva la ruta con `/`
     assert.ok(!r.all.includes(text), `verify nombra al repo como «el de public-repos.json», sin su nombre ni su URL (${text})\n${r.all}`);
   }
   return r;
@@ -1607,7 +1619,8 @@ test('Mirror_Token_OnlyExplicitNeverInArgsNorDisk', async () => {
     fs.mkdirSync(tmp);
     github = fakeGit(fx, { requires: WRITER, watch: { dir: tmp, needles: [WRITER, base64(WRITER)] } });
     fx.api.state.credential = WRITER;
-    const r = await mirror(fx, [command, ...extra], { credential: WRITER, env: { ...github.env, TMPDIR: tmp, GH_TOKEN: AMBIENT, GITHUB_TOKEN: AMBIENT } });
+    // la carpeta temporal del guion: Windows la lee de TEMP y TMP, no de TMPDIR
+    const r = await mirror(fx, [command, ...extra], { credential: WRITER, env: { ...github.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GH_TOKEN: AMBIENT, GITHUB_TOKEN: AMBIENT } });
     assert.strictEqual(r.code, 0, `${name}: ${r.all}`);
     assert.deepStrictEqual(pushes(fx), [], `${name}: verify no empuja`);
     // ninguna salida lo trae, ni entero ni en la cabecera
@@ -1623,16 +1636,17 @@ test('Mirror_Token_OnlyExplicitNeverInArgsNorDisk', async () => {
     }
     for (const c of remote) {
       assert.strictEqual(c.env.GIT_CONFIG_COUNT, '1', `${name}: una entrada de configuración por el ambiente`);
-      assert.strictEqual(c.env.GIT_CONFIG_KEY_0, `http.file://${fx.github}/.extraheader`, `${name}: para las URL del público`);
+      assert.strictEqual(c.env.GIT_CONFIG_KEY_0, `http.${fileUrl(fx.github)}/.extraheader`, `${name}: para las URL del público`);
       assert.strictEqual(c.env.GIT_CONFIG_VALUE_0, header, `${name}: la cabecera, con el formato que pide git`);
       assert.ok(c.args.includes(' -c credential.helper= '), `${name}: sin ayudante de credenciales`);
     }
     assert.ok(calls.filter((c) => !remote.includes(c)).every((c) => !('GIT_CONFIG_VALUE_0' in c.env)), `${name}: lo que no habla con el público no recibe la cabecera`);
     // ni en un archivo: nada de lo que quedó en el disco lo trae, salvo el git de mentira (que lo busca) y lo que anotó
-    const holding = (text) => spawnSync('grep', ['-rlF', '--', text, fx.dir], { encoding: 'utf8' }).stdout.trim().split('\n').sort();
-    const fake = path.join(fx.dir, 'bin', 'git');
+    // (en Windows grep escribe `C:\…/bin/git`: las rutas se comparan en una sola forma)
+    const holding = (text) => spawnSync('grep', ['-rlF', '--', text, fx.dir], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/).map((p) => slashPath(p)).sort();
+    const fake = slashPath(path.join(fx.dir, 'bin', 'git'));
     assert.deepStrictEqual(holding(WRITER), [fake], `${name}: el token no quedó en ningún archivo de la ejecución`);
-    assert.deepStrictEqual(holding(base64(WRITER)), [fake, github.log].sort(), `${name}: la cabecera tampoco`);
+    assert.deepStrictEqual(holding(base64(WRITER)), [fake, slashPath(github.log)].sort(), `${name}: la cabecera tampoco`);
     assert.deepStrictEqual(fs.readdirSync(tmp), [], `${name}: el temporal de la ejecución no queda`);
     // la API lo recibe en su cabecera, y nunca la credencial del ambiente
     assert.ok(fx.api.requests.length > 0 && fx.api.requests.every((q) => q.headers.authorization === `Bearer ${WRITER}`), `${name}: a la API le habla con el token`);
@@ -2103,7 +2117,7 @@ test('Mirror_Bases_PlainHttpOnlyToThisMachine_Exit2BeforeToken', async () => {
       [API, 'http://example.org', /sin cifrar \(http:\/\/\) sólo se habla con la propia máquina/],
       [API, `http://127.0.0.1:${a.port}\\@example.org`, /caracteres/],
       [API, `http://lector:clave@127.0.0.1:${a.port}`, /caracteres|usuario/],
-      [API, `file://${fx.github}`, /va con/],
+      [API, fileUrl(fx.github), /va con/],
     ];
     for (const [variable, value, reason] of refused) {
       for (const command of ['verify']) {

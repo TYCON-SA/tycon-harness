@@ -100,6 +100,7 @@ test('T1 · con un node por debajo del piso (v18) imprime UNA línea y sale 2 an
   const wrapper = path.join(bin, 'node');
   fs.writeFileSync(wrapper, `#!/usr/bin/env bash\nif [ "\${1:-}" = "--version" ]; then echo v18.0.0; exit 0; fi\nexec "${process.execPath}" -r "${path.join(bin, 'node-version.js')}" "$@"\n`);
   fs.chmodSync(wrapper, 0o755);
+  require('./lib/fake-tool.js').windowsShim(wrapper); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   assert.strictEqual(execFileSync(wrapper, ['--version'], { encoding: 'utf8' }).trim(), 'v18.0.0');
   const r = run(['version'], { node: wrapper });
   assert.strictEqual(r.rc, 2, `rc ${r.rc}: ${r.all}`);
@@ -475,6 +476,42 @@ test('T12 · sources.head pregunta a git una vez mientras el clon no cambia, y s
   assert.strictEqual(sources.head(wt, { env }), git(wt, ['rev-parse', 'HEAD']), 'un worktree');
   // un ambiente que redirige git a otro repo no usa la memoria del directorio
   assert.strictEqual(sources.head(L.tree, { env: Object.assign({}, env, { GIT_DIR: git(wt, ['rev-parse', '--absolute-git-dir']) }) }), git(wt, ['rev-parse', 'HEAD']), 'con GIT_DIR');
+});
+
+// El comando de git que el instalador aconseja se pega tal cual en una consola (T-2020).
+// 🔴 Sin esto: con la carpeta como la da Windows, el bash de Git lee `C:\Users\x` como `C:Usersx`; y una carpeta con
+//    espacios parte el comando en cualquier sistema. git sale 128 y la persona queda sin salida.
+test('T2020 · sources.gitAt: en Windows la carpeta va con barras normales, y entre comillas sólo si las necesita', () => {
+  const { gitAt } = mod('sources');
+  assert.strictEqual(gitAt('C:\\Users\\x\\.tycon\\harness', 'win32'), 'git -C C:/Users/x/.tycon/harness');
+  assert.strictEqual(gitAt('C:\\Users\\Ana Paz\\harness', 'win32'), 'git -C "C:/Users/Ana Paz/harness"');
+  // después de un rollback el árbol puede traer un path-resolver.js anterior, sin slashPath: el aviso sale igual
+  const resolver = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
+  const { slashPath } = resolver;
+  delete resolver.slashPath;
+  try { assert.strictEqual(gitAt('C:\\Users\\x\\harness', 'win32'), 'git -C C:/Users/x/harness'); } finally { resolver.slashPath = slashPath; }
+  for (const platform of ['darwin', 'linux']) {
+    assert.strictEqual(gitAt('/Users/x/.tycon/harness', platform), 'git -C /Users/x/.tycon/harness');
+    assert.strictEqual(gitAt('/Users/Ana Paz/harness', platform), 'git -C "/Users/Ana Paz/harness"');
+    assert.strictEqual(gitAt("/Users/x/$(id) d'a", platform), "git -C '/Users/x/$(id) d'\\''a'");
+  }
+});
+
+test('T2020b · el comando del mensaje, pegado en bash, funciona con el clon en una carpeta con espacios', () => {
+  const sources = mod('sources');
+  const L = lab('t2020');
+  for (const folder of ['comun', 'Ana Paz (2)', "d'a $(id)"]) {
+    const dir = path.join(BASE, 't2020-clones', folder, 'harness');
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    git(L.tree, ['clone', '-q', L.tree, dir]);
+    git(dir, ['branch', sources.INSTALLED_BRANCH]);
+    const why = sources.offInstalledBranch({ name: 'harness', dir, rewrites: true }, { env: L.env, home: L.home });
+    const command = (/no se toca \((git -C .*)\)$/.exec(why) || [])[1];
+    assert.ok(command, `el mensaje no trae el comando: ${why}`);
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-s'], { cwd: BASE, input: `${command}\n`, encoding: 'utf8', env: L.env, windowsHide: true });
+    assert.strictEqual(r.status, 0, `${command}\n${r.stderr}`);
+    assert.strictEqual(git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']), sources.INSTALLED_BRANCH, command);
+  }
 });
 
 // ─── T2 · Harness_State_AtomicUnderLock_BrokenIsNotUninstalled ─────────────────────────────────────────────────────
@@ -1328,7 +1365,7 @@ test('T7·módulo · ref reescrita, la primera vez con HEAD movido: un avance si
   git(loose.dir, ['commit', '-q', '--allow-empty', '-m', 'commit propio, sin rama']);
   const kept = headOf(loose);
   off = sources.offInstalledBranch(loose, opts);
-  assert.ok(off && /sin rama/.test(off) && /1 commit/.test(off) && off.includes(`git -C ${loose.dir} checkout -b <nombre>`), `no dice qué hay ni cómo guardarlo: ${off}`);
+  assert.ok(off && /sin rama/.test(off) && /1 commit/.test(off) && off.includes(`${sources.gitAt(loose.dir)} checkout -b <nombre>`), `no dice qué hay ni cómo guardarlo: ${off}`);
   assert.ok(!dead(off) && !CREATE.test(off), `aconseja un comando que deja el commit sin rama: ${off}`);
   git(loose.dir, ['checkout', '-q', '-b', 'saved']);
   runAdvised(sources.offInstalledBranch(loose, opts), CREATE);
@@ -2552,7 +2589,7 @@ test('FUP-8.13-D · OffInstalledBranch_AncestryUnreadable_NothingMoves: si git n
   try {
     assert.strictEqual(sources.commitState(src.dir, v1, { env: L.env }).status, 'absent');
     const off = sources.offInstalledBranch(src, L.opts);
-    assert.ok(off && /no desciende del registrado/.test(off) && off.endsWith(`git -C ${src.dir} checkout -b tycon/installed)`), `el camino de siempre cambió: ${off}`);
+    assert.ok(off && /no desciende del registrado/.test(off) && off.endsWith(`${sources.gitAt(src.dir)} checkout -b tycon/installed)`), `el camino de siempre cambió: ${off}`);
     untouched('el commit registrado ausente');
   } finally { repair(); }
 
@@ -2911,9 +2948,10 @@ function rollbackLab(name) {
   /** Corre la vuelta atrás al commit `to`, con la fuente `source` (la del laboratorio si no se pasa otra). */
   const restore = (to, source = st, runApplier = () => { calls.applier += 1; return { ok: true, report: null }; }) => {
     const s = state.defaults({ tree: st.dir, sources: [Object.assign({}, source)], mode: 'managed' });
+    // `copy` con barra normal en cualquier sistema, como lo escribe snapshot.js: con la de Windows la copia no vale
     const copy = {
       dir: copyDir, name: 'copy-1',
-      manifest: { seq: 1, reason: 'before-update', sources: { harness: to }, files: [{ path: file, existed: true, sha256: sha256(BEFORE), sha256_after: sha256(AFTER), copy: path.join('files', 'settings.json') }] },
+      manifest: { seq: 1, reason: 'before-update', sources: { harness: to }, files: [{ path: file, existed: true, sha256: sha256(BEFORE), sha256_after: sha256(AFTER), copy: 'files/settings.json' }] },
     };
     return rollback.restore({ home: L.home, env: L.env, tree: st.dir }, s, copy, { runApplier });
   };
@@ -2930,7 +2968,7 @@ function rollbackLab(name) {
   const restored = (r) => {
     assert.strictEqual(r.ok, true, JSON.stringify(r.lines));
     assert.deepStrictEqual(r.moved, [{ name: 'harness', from: v2, to: v1 }]);
-    assert.deepStrictEqual([headOf(st.dir), branchOf(st.dir), fs.readFileSync(file, 'utf8'), calls.applier], [v1, 'main', BEFORE, 1]);
+    assert.deepStrictEqual([headOf(st.dir), branchOf(st.dir), fs.readFileSync(file, 'utf8'), calls.applier], [v1, 'main', BEFORE, 1], JSON.stringify(r.lines));
   };
   return { L, st, v1, v2, restore, untouched, restored };
 }
@@ -3044,11 +3082,13 @@ function expectedLab(name, { ps1 = undefined, conditions = undefined, support = 
     for (const id of ids) {
       const i = id.indexOf(':');
       const [event, rel] = [id.slice(0, i), id.slice(i + 1)];
-      const root = platform === 'win32' ? 'C:/lab/.claude' : path.join(home, '.claude');
+      // la forma de Windows es `C:/…`, con barras. Fuera de Windows `C:/lab/…` no es absoluta: la cuenta no la puede
+      // mirar y no la da por faltante. En Windows sí lo es, así que ahí va una carpeta de esta prueba, con su guion
+      const enWindows = process.platform === 'win32';
+      const root = platform === 'win32' ? (enWindows ? path.join(home, '.claude').replace(/\\/g, '/') : 'C:/lab/.claude') : path.join(home, '.claude');
       const file = rel.startsWith('@tcg:') ? `${root}/tycon-claude-guides/scripts/hooks/${rel.slice(5)}` : `${root}/agent-skills/skills/${rel}`;
-      // el guion, en el disco (la cuenta mira que exista); la forma de Windows (`C:/lab/…`) no se puede crear acá, y
-      // fuera de Windows esa ruta no es absoluta: la cuenta no la puede mirar y no la da por faltante
-      if (platform !== 'win32') { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); }
+      // el guion, en el disco (la cuenta mira que exista); `C:/lab/…` no se crea fuera de Windows
+      if (platform !== 'win32' || enWindows) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); }
       const matcher = /^(PreToolUse|PostToolUse)$/.test(event) ? (rel.includes('on-create.js') ? 'Write' : 'Bash') : undefined;
       (hooks[event] = hooks[event] || []).push(Object.assign(matcher ? { matcher } : {}, { hooks: [{ type: 'command', command: `${rel.endsWith('.sh') ? 'bash' : 'node'} "${file}"` }] }));
     }

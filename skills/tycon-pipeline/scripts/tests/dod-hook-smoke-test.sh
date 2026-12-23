@@ -24,6 +24,8 @@
 
 set -u
 HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/on-pre-commit.js"
+# la carpeta va en un JSON que lee node: en Windows, en su forma (C:/…), no la de bash (/tmp/…)
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)/scripts/tests/lib/native-path.sh"
 if [ ! -f "$HOOK" ]; then
   echo "ERROR: hook not found at $HOOK"
   exit 1
@@ -145,7 +147,7 @@ new_case() {
 run_hook() {
   local cwd="$1"
   local event_json
-  event_json='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m test"},"cwd":"'"$cwd"'"}'
+  event_json='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m test"},"cwd":"'"$(native_path "$cwd")"'"}'
   echo "$event_json" | node "$HOOK"
   echo $?
 }

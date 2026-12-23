@@ -462,7 +462,7 @@ async function sitioConInvitar({ archivo = ops(), cfgCambios = {}, conDisco = tr
     const raiz = tmp('site-inv-plat-');
     r = await crearRepoHttp({ raiz, nombre: 'ops.git', archivos: { 'operations.json': archivo }, cabecera: CAB });
     const dir = path.join(raiz, 'clon-del-sitio');
-    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir]);
+    await require('util').promisify(require('child_process').execFile)('git', ['-c', `http.extraheader=Authorization: ${CAB}`, 'clone', '-q', '--depth', '1', '--branch', 'main', r.url, dir], { env: require('../site/sources.js').entornoDeGit() });
     const fuentes = H.fuentesFijas({ config: archivo, personas: { informados: null, repos: null } });
     fuentes.clones = () => ({ operaciones: { dir }, perfil: null });
     fuentes.dirBuzon = tmp('site-inv-buzon-');

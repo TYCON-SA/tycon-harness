@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { gitQuotedName } = require('./lib/disk-names.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOL = path.join(ROOT, 'scripts', 'ci', 'integration-guide-pairs.js');
@@ -90,7 +91,7 @@ test('P3 Borrar_YMover — borrar una dejando la otra frena; borrar o mover las 
 // 🔴 Falla con: un nombre con comillas salía entre comillas en la salida de git y no se reconocía como guía; un par sólo
 // anunciado (`git add -N`) contaba como presente aunque no va al commit; `.MD` en mayúsculas no era una guía
 test('P7 Huecos — nombres raros, un par sólo anunciado y la extensión en mayúsculas', () => {
-  const comillas = repo({}, { 'guides/integrations/b"c.md': '# B\n' });
+  const comillas = repo({}, { [`guides/integrations/${gitQuotedName('b', 'c.md')}`]: '# B\n' });
   try { assert.strictEqual(cli(comillas).status, 1, 'un nombre con comillas también se mira'); } finally { fs.rmSync(comillas, { recursive: true, force: true }); }
   const anunciado = repo({}, { [ES]: '# Acme\n' });
   try {

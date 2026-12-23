@@ -17,13 +17,15 @@ NOC="$AQUI/scripts/nightly/dependencies/nightly-dependencies.js"
 # las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
 . "$AQUI/scripts/tests/lib/native-path.sh"
 TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
+# el programa también va adentro del código de `node -e` (`require('$NOC')`) y en una variable que lee node
+NOC="$(native_path "$NOC")"
 fallos=0; pasaron=0
 ok(){ echo "✅ nocturno-deps: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ nocturno-deps: $1"; fallos=$((fallos+1)); }
 
 # El comando externo, de mentira: elige el fixture por el nombre de la carpeta del repo, así cada
 # repo del mundo de prueba puede devolver algo distinto.
-cat > "$TMP/doble.sh" <<'DOBLE'
+cat > "$TMP/doble" <<'DOBLE'
 #!/usr/bin/env bash
 # 🔴 El nocturno audita un árbol temporal parado en origin/main, así que la carpeta NO se llama
 # como el repo: el fixture se elige por un archivo versionado, que sí viaja al árbol.
@@ -38,7 +40,10 @@ case "${TYCON_DEP_REAL}:$1" in
 esac
 exit 0
 DOBLE
-chmod +x "$TMP/doble.sh"
+chmod +x "$TMP/doble"
+# 🔴 sin extensión y con su .exe (lib/fake-tool.js): node no lanza un `.sh` en Windows (EFTYPE), ni un guion sin
+# extensión que no tenga su .exe al lado (ENOENT). Cada doble de abajo va igual.
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble" || exit 1
 
 LIMPIO='{"vulnerabilities":{},"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'
 UNA='{"vulnerabilities":{"browserslist":{"severity":"high","via":[{"url":"https://x/GHSA-73wf"}]}},"metadata":{"vulnerabilities":{"critical":0,"high":1,"moderate":0,"low":0}}}'
@@ -67,7 +72,7 @@ CFG
 OPS_N1="$TMP/operations-n1.json"
 echo '{ "version": 1, "owners": { "default": "quien@acme.example" }, "findings": { "resolve_after_nights": 1 } }' > "$OPS_N1"
 noche(){ # <config> <fecha> [<operations.json>]
-  FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble.sh" node "$NOC" run --config "$1" \
+  FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble" node "$NOC" run --config "$1" \
     --out "$TMP/out" --pending "$TMP/pend" --today "$2" --operations "${3:-$OPS_N1}" >"$TMP/o.txt" 2>&1; echo $?; }
 anunciados(){ sed -n '/^--- anunciar ---$/,$p' "$TMP/o.txt" | tail -n +2 | grep -c . || true; }
 
@@ -194,7 +199,7 @@ grep -qi "ignorado" "$TMP/rep.txt" && grep -qi "descartado" "$TMP/rep.txt" \
 # árbol de trabajo, o sea la rama en la que quedó el checkout de cada repo (en las máquinas del
 # equipo suele ser `dev`), se reportarían vulnerabilidades que producción no tiene, o peor, se
 # PERDERÍAN las que sí.
-cat > "$TMP/doble2.sh" <<'DOBLE2'
+cat > "$TMP/doble2" <<'DOBLE2'
 #!/usr/bin/env bash
 # elige el fixture por un archivo VERSIONADO del repo, así main y dev pueden diferir
 F="$FIX/$(cat "$PWD/QUE-SOY" 2>/dev/null || echo desconocido).json"
@@ -203,7 +208,8 @@ case "${TYCON_DEP_REAL}:$1" in
 esac
 exit 0
 DOBLE2
-chmod +x "$TMP/doble2.sh"
+chmod +x "$TMP/doble2"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble2" || exit 1
 
 repogit(){ # <ruta> — main con una vulnerabilidad, dev limpio y CHECKEADO
   rm -rf "$1"; mkdir -p "$1"; ( cd "$1"
@@ -213,7 +219,7 @@ repogit(){ # <ruta> — main con una vulnerabilidad, dev limpio y CHECKEADO
     git remote add origin . && git update-ref refs/remotes/origin/main HEAD
     git checkout -q -b dev && echo dev > QUE-SOY && git commit -qam "trabajo en curso" ) >/dev/null 2>&1
 }
-noche2(){ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble2.sh" node "$NOC" run --config "$1" \
+noche2(){ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble2" node "$NOC" run --config "$1" \
     --out "$TMP/out" --pending "$TMP/pend" --today "${2:-2026-09-10}" --operations "$OPS_N1" >"$TMP/o.txt" 2>&1; echo $?; }
 
 rm -rf "$TMP/mundo" "$TMP/fix"; mkdir -p "$TMP/fix"
@@ -922,7 +928,7 @@ rm -rf "$TMP/out" "$TMP/pend"; mundo A; echo "$LIMPIO" > "$TMP/fix/A.json"; conf
 noche "$TMP/c-t22.json" 2026-09-01 >/dev/null
 echo "$UNA" > "$TMP/fix/A.json"; noche "$TMP/c-t22.json" 2026-09-02 >/dev/null
 antes=$(find "$TMP/pend" "$TMP/out" -type f 2>/dev/null | sort | xargs shasum -a 256 2>/dev/null | shasum -a 256)
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble.sh" node "$NOC" run --config "$TMP/c-t22.json" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble" node "$NOC" run --config "$TMP/c-t22.json" \
   --out "$TMP/out" --pending "$TMP/pend" --today 2026-09-03 --dry-run --operations "$OPS_N1" > "$TMP/dry.txt" 2>&1
 rcdry=$?
 despues=$(find "$TMP/pend" "$TMP/out" -type f 2>/dev/null | sort | xargs shasum -a 256 2>/dev/null | shasum -a 256)
@@ -945,7 +951,7 @@ python3 - "$F23" <<'PYX'
 import sys,re
 p=sys.argv[1]; t=open(p,encoding='utf8').read()
 t=re.sub(r'^ids:\n(?:\s+-\s+.*\n)+','',t,flags=re.M)      # la forma de las fichas anteriores a la story
-open(p,'w',encoding='utf8').write(t)
+open(p,'w',encoding='utf8',newline='\n').write(t)
 PYX
 grep -q "^ids:" "$F23" && no "T23: el fixture debía quedar SIN ids:"
 # Sigue vigilada: esta noche el hallazgo persiste → se refresca
@@ -1228,7 +1234,7 @@ F11="$TMP/u11.yaml"; fichafalsa "$F11"
 python3 - "$F11" <<'INNER'
 import sys
 p=sys.argv[1]; s=open(p,encoding='utf8').read()
-open(p,'w',encoding='utf8').write(s.replace('noches: 3\n','noches: 3\nmotivo_rechazo: "de la vida anterior"\n',1))
+open(p,'w',encoding='utf8',newline='\n').write(s.replace('noches: 3\n','noches: 3\nmotivo_rechazo: "de la vida anterior"\n',1))
 INNER
 node "$NOC" note --card "$F11" --rejected 2026-09-06 --reason 'ver R$&D antes de subir' --pr 7 >/dev/null 2>&1
 LEIDO11=$(node -e "const{leerFicha}=require('$NOC');console.log(leerFicha(require('fs').readFileSync('$F11','utf8')).escalares.motivo_rechazo)")
@@ -1259,7 +1265,7 @@ SIGUE_P23=0; { [ -f "$TMP/pend/pending/$ID_P23.yaml" ] && [ ! -f "$TMP/pend/arch
 python3 - "$TMP/pend/pending/$ID_P23.yaml" <<'PYP23'
 import sys
 p = sys.argv[1]; t = open(p, encoding='utf8').read()
-open(p, 'w', encoding='utf8').write(t.replace('ids:\n', 'pedidos:\n  - ProyA: 9\nids:\n', 1))
+open(p, 'w', encoding='utf8', newline='\n').write(t.replace('ids:\n', 'pedidos:\n  - ProyA: 9\nids:\n', 1))
 PYP23
 # 🔴 Con pedido, «nadie la miró» se lee del PEDIDO — la noche trae su volcado, con el pedido
 # abierto y sin cambios de una persona. Sin volcado la ficha ya no se ignora (lo prueba T21 del cruce).
@@ -1309,7 +1315,7 @@ p, k, l = sys.argv[1:]; t = open(p, encoding='utf8').read()
 m = re.search(r'^' + re.escape(k) + r':\n((?:[ \t]+-.*\n)*)', t, re.M)
 if m: t = t[:m.end()] + '  - ' + l + '\n' + t[m.end():]
 else: t = t.replace('ids:\n', k + ':\n  - ' + l + '\nids:\n', 1)
-open(p, 'w', encoding='utf8').write(t)
+open(p, 'w', encoding='utf8', newline='\n').write(t)
 PYAG
 }
 volcado(){ # <fecha> <estado> <categoria> <motivo> [leido=true] — el volcado de esa noche para el pedido 101 de $ID
@@ -1535,7 +1541,7 @@ mkdir -p "$TMP/pend/promoted"; mv "$FX" "$TMP/pend/promoted/$ID.yaml"; FX="$TMP/
 python3 - "$FX" <<'PYF1'
 import sys; p = sys.argv[1]; t = open(p, encoding='utf8').read()
 t = t.replace('veredicto: pendiente', 'veredicto: util').replace('ids:\n', 'resuelto: 2026-09-02\nvisto_cerrado:\n  - Proy A: 2026-08-30\navisado_cerrado_vivo:\n  - Proy A (2026-08-31)\npagado_avisado:\n  - Proy A (2026-09-02)\nids:\n', 1)
-open(p, 'w', encoding='utf8').write(t)
+open(p, 'w', encoding='utf8', newline='\n').write(t)
 PYF1
 noche "$TMP/cx.json" 2026-09-03 >/dev/null
 F1="$TMP/pend/pending/$ID.yaml"
@@ -1741,12 +1747,18 @@ r=$(snap 2026-09-02 "const c=s.carpetas[0];console.log(s.repos.some(r=>r.subruta
   || no "T7 4.8 apagada: auditada|hallazgos|cuenta = $r"
 
 # T2 (más) @story-4.8 @ac-3 — un nombre de carpeta con un salto de línea no llega a la ficha: NO MEDIDO con su motivo
+# En Windows no existe una carpeta así: el sistema de archivos no acepta un salto de línea (ni «:») en un nombre, y el bash
+# de Git lo cambia por otro carácter al crearla. Ahí el caso no se puede armar, y lo dice.
+if [ -n "${WINDIR:-}" ]; then
+  echo "– nocturno-deps: T2 4.8 NO MEDIDO en Windows: su sistema de archivos no deja crear una carpeta con un salto de línea en el nombre"
+else
 rm -rf "$TMP/out" "$TMP/pend"; mundoforms A "$(printf 'F2r\nveredicto: util')"
 echo "$LIMPIO" > "$TMP/fix/A.json"; config "$TMP/c48.json" 2 A
 noche "$TMP/c48.json" 2026-09-01 >/dev/null
 r=$(snap 2026-09-01 "const c=s.carpetas[0];console.log(s.repos.filter(r=>r.medido).length+'|'+s.no_medidos.some(x=>/nombre/.test(x.motivo)&&!/\n/.test(x.ruta))+'|'+c.miradas+'/'+c.total)")
 [ "$r" = "1|true|1/2" ] && ok "T2 4.8 una carpeta con un nombre que podría inyectar claves en la ficha sale NO MEDIDO, sin el salto de línea" \
   || no "T2 4.8 nombre raro: medidos|no-medido|cuenta = $r"
+fi
 
 # T5 (más) @story-4.8 @ac-4 — `exclude` que no es una lista sale 2; una exclusión que no se aplicó se dice «sin efecto»
 rm -rf "$TMP/out" "$TMP/pend"; mundoforms A F5c
@@ -2064,43 +2076,52 @@ node "$NOC" clone-list --config "$TMP/c401c.json" --with-platform > "$TMP/clp.tx
   && ok "A401 \`clone-list --with-branch\` suma la rama declarada (vacía si no hay); una rama fuera de forma no se clona; sin la opción, como antes" \
   || no "A401 clone-list con rama: rc=$RC · $(tr '\n' '|' < "$TMP/clb.txt") · $(head -c 300 "$TMP/clb.err")"
 # (2) el tope de npm de la entrada llega a la auditoría
-cat > "$TMP/doble401.sh" <<'DOBLE401'
+cat > "$TMP/doble401" <<'DOBLE401'
 #!/usr/bin/env bash
 echo "${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes.txt"
 case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
 exit 0
 DOBLE401
-chmod +x "$TMP/doble401.sh"
+chmod +x "$TMP/doble401"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble401" || exit 1
 rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes.txt"; repogit "$TMP/mundo/T"; repogit "$TMP/mundo/U"
 configsub "$TMP/c401d.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}, {"producto":"U","ruta":"U","tipo":"npm","activo":true}'
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401.sh" node "$NOC" run --config "$TMP/c401d.json" --out "$TMP/out" --pending "$TMP/pend" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401" node "$NOC" run --config "$TMP/c401d.json" --out "$TMP/out" --pending "$TMP/pend" \
   --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
 { grep -qx 90000 "$TMP/fix/topes.txt" && grep -qx sin "$TMP/fix/topes.txt"; } \
   && ok "A401 «tope_npm_s» de la entrada llega como su tope de npm, y sólo para ella" \
   || no "A401 tope de npm: $(tr '\n' ' ' < "$TMP/fix/topes.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (2b) A421: un formulario descubierto dentro de esa entrada NO hereda su tope (con el registro caído, N formularios por un
 # tope largo pasarían el techo de la noche)
-cat > "$TMP/doble421.sh" <<'DOBLE421'
+cat > "$TMP/doble421" <<'DOBLE421'
 #!/usr/bin/env bash
 echo "${PWD##*/}:${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes421.txt"
 case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
 exit 0
 DOBLE421
-chmod +x "$TMP/doble421.sh"
+chmod +x "$TMP/doble421"
+node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$TMP/doble421" || exit 1
 rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes421.txt"; repogit "$TMP/mundo/T"
 ( cd "$TMP/mundo/T" && git checkout -q main && mkdir -p form421 && : > form421/package-lock.json && git add -A && git commit -qm "un formulario" \
   && git update-ref refs/remotes/origin/main HEAD ) >/dev/null 2>&1
 configsub "$TMP/c421.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}'
-FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421.sh" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
   --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
 { grep -q ':90000$' "$TMP/fix/topes421.txt" && grep -q '^form421:sin$' "$TMP/fix/topes421.txt" && ! grep -q '^form421:90000$' "$TMP/fix/topes421.txt"; } \
   && ok "A421 un formulario descubierto no hereda el «tope_npm_s» de su entrada" \
   || no "A421 tope heredado: $(tr '\n' ' ' < "$TMP/fix/topes421.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (3) la carpeta de herramientas no se recorre buscando packages.config
 rm -rf "$TMP/r401"; mkdir -p "$TMP/r401/.claude/skills" "$TMP/r401/src"; : > "$TMP/r401/src/a.csproj"
-ln -s "/no/existe/$$" "$TMP/r401/.claude/skills/roto"
-SIN=$(node -e 'const A=require(process.argv[1]); const r=A.packagesConfigDe(process.argv[2]); console.log(JSON.stringify(r.sinMirar))' "$AQUI/scripts/ci/audit-dependencies.js" "$TMP/r401" 2>&1)
-[ "$SIN" = "[]" ] && ok "A401 un enlace roto dentro de .claude/ no deja el repo sin mirar" || no "A401 .claude: $SIN"
+# el enlace roto lo crea node: el `ln -s` del bash de Git copia en vez de enlazar, y sin destino no crea nada (el caso
+# pasaba sin enlace que mirar)
+if node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2])' "/no/existe/$$" "$TMP/r401/.claude/skills/roto" 2>/dev/null; then
+  SIN=$(node -e 'const A=require(process.argv[1]); const r=A.packagesConfigDe(process.argv[2]); console.log(JSON.stringify(r.sinMirar))' "$AQUI/scripts/ci/audit-dependencies.js" "$TMP/r401" 2>&1)
+  [ "$SIN" = "[]" ] && ok "A401 un enlace roto dentro de .claude/ no deja el repo sin mirar" || no "A401 .claude: $SIN"
+elif [ -n "${WINDIR:-}" ]; then
+  echo "– nocturno-deps: A401 NO MEDIDO: Windows no deja crear un enlace simbólico sin permiso de administrador o el modo de desarrollador"
+else
+  no "A401 no pude crear el enlace roto de la prueba"
+fi
 # dos entradas de la misma ruta con ramas distintas: la lista lo avisa (la segunda saldría NO MEDIDO)
 configsub "$TMP/c401e.json" '{"producto":"B","ruta":"B","ado":"ado/B","tipo":"npm","rama":"master"}, {"producto":"B","ruta":"B","subruta":"x","ado":"ado/B","tipo":"npm"}'
 node "$NOC" clone-list --config "$TMP/c401e.json" --with-platform --with-branch > "$TMP/cle.txt" 2> "$TMP/cle.err"

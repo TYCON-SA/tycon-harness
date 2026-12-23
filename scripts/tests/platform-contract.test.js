@@ -521,6 +521,7 @@ function mundoAzure(paginas) {
   const az = path.join(tmp('az-'), 'az');
   fs.copyFileSync(FAKE_AZ, az);
   fs.chmodSync(az, 0o755);
+  require('./lib/fake-tool.js').windowsShim(az); // en Windows Node no lanza un guion sin extensión: el doble lleva su .exe
   Object.assign(m.env, { TYCON_ADO_CMD: az, FIXAZ: fix });
   return { ...m, fix };
 }
@@ -727,6 +728,7 @@ test('T122c PrRead_AzureCommitTimeout_KillsWhatAzLaunched — al vencer el tope 
   // un az que lanza al de mentira sin reemplazarse, como el guion de Homebrew a Python
   const envoltorio = path.join(tmp('envoltorio-'), 'az');
   fs.writeFileSync(envoltorio, `#!/bin/sh\n"${w.env.TYCON_ADO_CMD}" "$@"\n`, { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(envoltorio); // en Windows Node no lanza un guion sin extensión: lleva su .exe
   const capa = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js');
   const codigo = `require(${JSON.stringify(capa)}).run('change-request.read', { number: 24, deadlineMs: performance.timeOrigin + performance.now() + 2500 }, ` +
     `{ env: process.env, repo: ${JSON.stringify(AZ)} }).then((r) => process.stdout.write(JSON.stringify(r.value ? r.value.commitMessages : r)));`;

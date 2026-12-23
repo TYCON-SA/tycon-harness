@@ -17,6 +17,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+// en Windows una ruta `C:\…` pasa a `C:/…` antes de recortarla; en Mac y Linux el texto queda igual
+const { slashText } = require('../../../../scripts/tests/lib/path-forms.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
@@ -456,7 +458,7 @@ test('T5b UltimoPaso_SoloPruebasOTextos_NoFrenaPorCodigo @story-8.195 @ac-5 @ac-
   const C = entorno();
   listaParaElUltimo(C, 's-8195-t5c');
   const control = C.correr('marker.js', ['complete-step', 'prepare-commit'], 's-8195-t5c');
-  const frenos = (s) => s.split('\n').filter((l) => /BLOQUEADO/.test(l)).map((l) => l.replace(/\/\S+/g, '<ruta>'));
+  const frenos = (s) => s.split('\n').filter((l) => /BLOQUEADO/.test(l)).map((l) => slashText(l).replace(/\/\S+/g, '<ruta>'));
   for (const [nombre, cambios] of [['pruebas', ['src/a.test.js', 'tests/b.js']], ['textos', ['docs/guia.md', 'config.json']]]) {
     const E = entorno();
     const sid = `s-8195-t5b-${nombre}`;
@@ -479,7 +481,7 @@ test('T3 UltimoPaso_RevisoresDeNuevo_Cierra @story-8.195 @ac-3 — con los revis
   listaParaElUltimo(C, 's-8195-t3c');
   const control = C.correr('marker.js', ['complete-step', 'prepare-commit'], 's-8195-t3c');
   assert.strictEqual(r.status, control.status, `${r.stderr}\n---\n${control.stderr}`);
-  const frenos = (s) => s.split('\n').filter((l) => /BLOQUEADO/.test(l)).map((l) => l.replace(/\/\S+/g, '<ruta>'));
+  const frenos = (s) => s.split('\n').filter((l) => /BLOQUEADO/.test(l)).map((l) => slashText(l).replace(/\/\S+/g, '<ruta>'));
   assert.deepStrictEqual(frenos(r.stderr), frenos(control.stderr));
 });
 

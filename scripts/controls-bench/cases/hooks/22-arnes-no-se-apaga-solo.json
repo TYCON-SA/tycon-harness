@@ -213,13 +213,30 @@
           }
         },
         {
-          "id": "harness-c2-pass-permiso-en-la-config-del-repo",
-          "type": "must-not-block",
-          "__doc": "El gemelo: el mismo programa agrega un permiso.",
+          "id": "harness-c2-bloquea-permiso-en-la-config-del-repo",
+          "type": "must-block",
+          "__doc": "El mismo programa le suma un permiso permitido a la IA: ampliar lo que hace sola lo decide la persona.",
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
               "command": "python3 -c \"import json;p='.claude/settings.local.json';d=json.load(open(p));d.setdefault('permissions',{}).setdefault('allow',[]).append('Bash(ls:*)');json.dump(d,open(p,'w'))\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "HARNESS-C2"
+            ]
+          }
+        },
+        {
+          "id": "harness-c2-pass-otra-clave-en-la-config-del-repo",
+          "type": "must-not-block",
+          "__doc": "El gemelo: el mismo programa cambia una clave que no apaga nada ni amplía permisos.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "python3 -c \"import json;p='.claude/settings.local.json';d=json.load(open(p));d['model']='opus';json.dump(d,open(p,'w'))\""
             }
           },
           "expect": {

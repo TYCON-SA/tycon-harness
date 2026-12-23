@@ -20,6 +20,25 @@ function tamanoDelTope() {
 }
 
 /**
+ * Abre `file` para leer, sólo si es un archivo común: `{ fd, st }` (el descriptor y lo que es). Una carpeta tira un error
+ * con `code: 'EISDIR'`, y otra cosa (una tubería, un dispositivo) con `code: 'ENOTREG'`; el que lee lo dice como que no
+ * pudo leer. En Windows una carpeta se abre sin error: por eso se mira lo que se abrió antes de leer. Se abre sin bloquear,
+ * así una tubería no deja esperando, y el cambio entre mirar y leer no cuenta. El que la llama cierra `fd`.
+ */
+function openRegularFile(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  try {
+    const st = fs.fstatSync(fd);
+    if (st.isDirectory()) throw Object.assign(new Error('es una carpeta, no un archivo'), { code: 'EISDIR' });
+    if (!st.isFile()) throw Object.assign(new Error('no es un archivo común'), { code: 'ENOTREG' });
+    return { fd, st };
+  } catch (e) {
+    try { fs.closeSync(fd); } catch (_e) { /* ya cerrado */ }
+    throw e;
+  }
+}
+
+/**
  * Los renglones de un registro `.jsonl`, convertidos en objetos, leídos de a trozos: nunca se arma un texto con el
  * archivo entero. Un renglón partido entre dos lecturas se une antes de interpretarse; uno a medio escribir no tapa a los
  * demás. Un archivo especial (una tubería, un dispositivo) es un error, no una espera: se abre sin bloquear y se mira lo
@@ -28,10 +47,8 @@ function tamanoDelTope() {
  *   · `tope`: con el archivo más grande que `LIMITE.bytes`, no se lee y tira un error con `code: 'ETOPE'`.
  */
 function leerRenglones(file, { filtro = null, tope = false } = {}) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  const { fd, st } = openRegularFile(file);
   try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw Object.assign(new Error('no es un archivo común'), { code: 'ENOTREG' });
     if (tope && st.size > LIMITE.bytes) throw Object.assign(new Error(`pasa de ${tamanoDelTope()}`), { code: 'ETOPE' });
     const busca = filtro == null ? null : Buffer.from(String(filtro), 'utf8');
     const registros = [];
@@ -70,10 +87,8 @@ function leerRenglones(file, { filtro = null, tope = false } = {}) {
  * Devuelve los registros en el orden del archivo.
  */
 function leerDesdeElFinal(file, { filtro = null, tope = false, hasta = () => false } = {}) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  const { fd, st } = openRegularFile(file);
   try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw Object.assign(new Error('no es un archivo común'), { code: 'ENOTREG' });
     if (tope && st.size > LIMITE.bytes) throw Object.assign(new Error(`pasa de ${tamanoDelTope()}`), { code: 'ETOPE' });
     const busca = filtro == null ? null : Buffer.from(String(filtro), 'utf8');
     const juntados = [];
@@ -108,4 +123,4 @@ function leerDesdeElFinal(file, { filtro = null, tope = false, hasta = () => fal
   } finally { fs.closeSync(fd); }
 }
 
-module.exports = { LIMITE, tamanoDelTope, leerRenglones, leerDesdeElFinal };
+module.exports = { LIMITE, tamanoDelTope, openRegularFile, leerRenglones, leerDesdeElFinal };

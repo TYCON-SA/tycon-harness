@@ -48,7 +48,7 @@ function listasCongeladasPorConsola(event, opts = {}) {
     // PowerShell toma la barra invertida como separador en cualquier sistema (pwsh en Mac y Linux también): fuera de
     // Windows, `.\lista.md` se mira además con la barra común
     if (event?.tool_name === 'PowerShell' && process.platform !== 'win32') {
-      for (const f of [...out]) if (f.includes('\\')) out.push(path.resolve(f.replace(/\\/g, '/')));
+      for (const f of [...out]) if (f.includes('\\')) out.push(path.resolve(require('./path-resolver.js').slashPath(f)));
     }
     return [...new Set(out)];
   };

@@ -8,6 +8,7 @@
  *   T2 frenoDelTrabajo: los trabajos de pruebas van a la corrida local; el banco y los controles, a «Preparar»
  *   T3 armarInforme: el rojo con su freno salteado va a la tabla 1; los minutos por sesión, a la tabla 2
  *   T4 cubreElRiesgo: los controles y el instalador, sí; producción (también el freno de producción entre ellos), no
+ *   T5 nombreDelRepo: el origin del repo en los tres sistemas; nunca el de la configuración global ni el del ambiente
  *
  * stable-data: crea un repo y una casa en carpetas temporales; nunca toca la casa real ni la plataforma.
  * Correr: node --test scripts/tests/suspension-skips.test.js
@@ -20,6 +21,10 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const S = require(path.join(__dirname, '..', 'lib', 'suspension.js'));
+const { fakeHomeEnv } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+
+// un gancho de git deja GIT_DIR puesta: sin esto, los `git init` y `git remote` de abajo irían al repo de verdad
+for (const k of Object.keys(process.env)) if (/^GIT_/i.test(k)) delete process.env[k];
 
 const tmp = (t, p) => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -86,4 +91,54 @@ test('T4 Suspension_CubreElRiesgo_ControlesEInstaladorSinProduccion', () => {
   assert.strictEqual(S.cubreElRiesgo('controles', [{ rel: 'scripts/hooks/prod-firewall-close.js' }]), false);
   // sus pruebas, no: son pruebas
   assert.strictEqual(S.cubreElRiesgo('controles', ['scripts/tests/prod-guard-origin.test.js']), true);
+});
+
+// 🔴 Falla con: una configuración global vacía que el git del sistema no abre (en Windows, la de os.devNull: el repo queda
+// sin nombre y la suspensión no rige), o con un repo que toma el origin de la configuración global o de las variables del ambiente.
+test('T5 Suspension_NombreDelRepo_SoloElOriginDelRepo', (t) => {
+  const home = tmp(t, 'susp-casa-');
+  const ajena = '[remote "origin"]\n\turl = https://example.invalid/org/tycon-harness.git\n';
+  const xdg = path.join(home, 'xdg');
+  fs.mkdirSync(path.join(xdg, 'git'), { recursive: true });
+  fs.writeFileSync(path.join(xdg, 'git', 'config'), ajena);
+  fs.writeFileSync(path.join(home, '.gitconfig'), ajena);
+  const deSistema = path.join(home, 'gitconfig-del-sistema');
+  fs.writeFileSync(deSistema, ajena);
+  const repoCon = (origin) => {
+    const repo = tmp(t, 'susp-repo-');
+    execFileSync('git', ['init', '-q', repo], { windowsHide: true });
+    if (origin) execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://example.invalid/org/${origin}.git`], { windowsHide: true });
+    return repo;
+  };
+  const sinOrigin = repoCon(null);
+  const arnes = repoCon('tycon-harness');
+  const producto = repoCon('acme-product');
+
+  const antes = { ...process.env };
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k]; Object.assign(process.env, antes); });
+  Object.assign(process.env, fakeHomeEnv(home), { XDG_CONFIG_HOME: xdg });
+  const susp = { activa: true, hasta: '2026-12-22', repos: ['tycon-harness'] };
+  const revisar = (caso) => {
+    // sin esto, los casos de abajo pasarían aunque git nunca leyera la configuración ajena
+    const loQueLeeGit = execFileSync('git', ['-C', sinOrigin, 'config', 'remote.origin.url'], { encoding: 'utf8', windowsHide: true }).trim();
+    assert.strictEqual(loQueLeeGit, 'https://example.invalid/org/tycon-harness.git', `${caso}: el git suelto lee la ajena`);
+    assert.strictEqual(S.nombreDelRepo(arnes), 'tycon-harness', caso);
+    assert.strictEqual(S.nombreDelRepo(producto), 'acme-product', caso);
+    assert.strictEqual(S.nombreDelRepo(sinOrigin), null, caso);
+    assert.strictEqual(S.rigeEn(susp, arnes), true, caso);
+    assert.strictEqual(S.rigeEn(susp, producto), false, caso);
+    assert.strictEqual(S.rigeEn(susp, sinOrigin), false, caso);
+  };
+  revisar('la global de la casa');
+  fs.rmSync(path.join(home, '.gitconfig'));
+  revisar('la global de XDG');
+  fs.rmSync(path.join(xdg, 'git', 'config'));
+  process.env.GIT_CONFIG_GLOBAL = deSistema;
+  revisar('la global puesta por el ambiente');
+  delete process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_SYSTEM = deSistema;
+  revisar('la del sistema puesta por el ambiente');
+  delete process.env.GIT_CONFIG_SYSTEM;
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.url', GIT_CONFIG_VALUE_0: 'https://example.invalid/org/tycon-harness.git' });
+  revisar('el origin puesto por el ambiente');
 });

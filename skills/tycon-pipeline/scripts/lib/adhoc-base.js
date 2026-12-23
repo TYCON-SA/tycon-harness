@@ -346,10 +346,8 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
 }
 /** ¿`f` está adentro de la carpeta `raiz`? Por la ruta escrita y por la real: la carpeta puede no estar en disco. */
 function adentro(raiz, f) {
-  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
-    const rel = path.relative(r, x);
-    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-  });
+  // adentro sin ser la carpeta misma: `relativeInside` da '' para la misma y null para una de afuera
+  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => Boolean(R.relativeInside(r, x)));
 }
 
 // Las rutas que lista git, separadas por NUL (`-z`): sin comillas ni escapes en los nombres con acentos o espacios.
@@ -957,8 +955,10 @@ function sinLoIntegrado(repo, baseSha, cambios, integraciones) {
  * `repos`: los repos a medir además de los del carril. `fallas`: lo que no se pudo medir; con una, nadie da verde.
  */
 function medirLoPropio(adhoc, opciones = {}) {
-  // un error fuera de lo que mide cada repo tampoco da verde: la medida entera queda como falla
-  try { return medirCadaRepo(adhoc, opciones); } catch (e) {
+  // un error fuera de lo que mide cada repo tampoco da verde: la medida entera queda como falla. El carril va en forma
+  // nativa, como en `huellaDelCarril`: en Windows un repo escrito `/c/a` no se encontraba, se daba por «ya no es un repo»
+  // sin falla, y la medida salía vacía
+  try { return medirCadaRepo(nativeRecord(adhoc), opciones); } catch (e) {
     const f = `camino corto: no pude medir lo propio del carril (${primeraLinea(e)})`;
     return { porRepo: {}, avisos: [f], fallas: [f], sinMedir: [] };
   }
@@ -1203,6 +1203,9 @@ function cuentaDelCarril(adhoc, { repos = [], sinSeguir = false, medida, tempora
  * de ese repo del carril (las pruebas de un repo, `adhoc test --repo`).
  */
 function huellaDelCarril(adhoc, medida, { repo = null } = {}) {
+  // el carril con sus rutas en forma nativa, como lo lee el freno: en Windows la misma ruta escrita `/c/a`, `C:/a` o
+  // `C:\a` da la misma huella, y git y el disco reciben una ruta que entienden
+  adhoc = nativeRecord(adhoc);
   const { isCodeFile } = require('./story-gate.js');
   const riskPaths = require('./risk-paths.js');
   const m = medida || module.exports.medirLoPropio(adhoc);

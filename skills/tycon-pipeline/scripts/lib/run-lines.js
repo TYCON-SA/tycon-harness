@@ -22,6 +22,7 @@ const RR = require('./review-rounds.js');
 const APPROVALS = require('./approvals.js');
 const { stateDir: stateDirDe } = require('./state-dir.js');
 const { slashPath } = require('./path-resolver.js');
+const { openRegularFile } = require('./jsonl-lines.js');
 
 const STEP_TIMES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'metrics', 'step-times.js');
 const SECRET_SHAPES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'provider-secret-shapes.js');
@@ -81,9 +82,10 @@ function gatesSince({ stateDir, since, until = null, maxBytes = MAX_GATES_BYTES 
   const desde = aMs(since);
   const hasta = aMs(until);
   let fd;
-  try { fd = fs.openSync(archivo, 'r'); } catch (e) { return { lineas: [], completo: e.code === 'ENOENT' }; }
+  let st;
+  try { ({ fd, st } = openRegularFile(archivo)); } catch (e) { return { lineas: [], completo: e.code === 'ENOENT' }; }
   try {
-    let pos = fs.fstatSync(fd).size;
+    let pos = st.size;
     let resto = Buffer.alloc(0);
     let leidos = 0;
     let vioAnteriores = false;

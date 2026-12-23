@@ -34,6 +34,7 @@ const { partidorComun } = require('./bash-gate-expansions.js');
 const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
+const { vuelveDeLaPapelera } = require('./bash-gate-constancy-names.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
@@ -190,6 +191,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const sg = require('./story-gate.js');
   // `)` suelto: la palabra quedó cortada adentro de un `$( … )` (las palabras del comando no lo leen entero)
   const NO_SE_LEE = /[*?[`)]|\$/;
+  // las barras dadas vuelta, sin normalizar: es una palabra del shell, no una ruta, y `$(cat d)/../x` tiene que seguir
+  // mostrando su `$` y su `..`
   const norm = (p) => String(p || '').replace(/\\/g, '/');
   const globARegex = (g) => {
     let out = '';
@@ -620,6 +623,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         // escribe una constancia. Un `..` que sale de ellas se resuelve antes (bash-gate-folders.js)
         if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
+        // una copia de trabajo que vuelve entera desde la Papelera con las constancias que git ya conoce no escribe ninguna
+        if (c === 'mv' && !adentro && vuelveDeLaPapelera(abs(o), lugar, dentroDeUnRepo, hallados, todos.slice(0, iTramo))) continue;
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }
           continue;
@@ -653,7 +658,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
             // una ruta que nombra la carpeta de las constancias, sí
             const esCarpeta = (w) => { try { return fs.statSync(abs(w)).isDirectory(); } catch (_) { return false; } };
             const cubre = (w) => /[*?[]/.test(w) || w.startsWith(':') || (top
-              ? ['.github', '.tycon'].some((d) => { const rel = path.relative(abs(w), path.join(top, d)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); })
+              ? ['.github', '.tycon'].some((d) => require('./path-resolver.js').isInside(path.join(top, d), abs(w)))
               : w === '.' || esCarpeta(w) || /(?:^|[\\/])(?:\.github|\.tycon|control-changes)(?:[\\/]|$)/i.test(w));
             const dudosas = rutas.filter(cubre);
             if (dudosas.length) out.push(`${tramo.trim()} (no pude ver qué constancias trae ${desdeRef})`);
@@ -797,7 +802,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       if (h.length) return h;
     }
   }
-  if (!enSitio && !destinosB.length && !deGit.length && !ESCRIBE.test(String(cmd || ''))) return [];
+  if (!enSitio && !destinosB.length && !deGit.length && (!ESCRIBE.test(String(cmd || '')) || (!targets.length && !ESCRIBE.test(TA.sinMayoresDeEcho(cmd || ''))))) return [];
   // con todos los editores en el lugar escritos como `sed` que nombra sus archivos, lo que escriben es lo que nombran:
   // la carpeta de un `cd` es desde dónde se leen, y una historia que tocan se ensaya para ver si le cambia el estado
   const seds = enSitio ? sedsLiterales(cmd) : null;
@@ -868,7 +873,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? nombradas : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? ((!seds && TA.palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados: anidadosHasta(cmd).leidos.length })) || nombradas) : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)
@@ -1067,8 +1072,8 @@ function coordinadoraPorConsola(event, opts = {}) {
   };
   return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'coordination-writes.js')).judge({
     sessionId: event.session_id, files: archivos, home: opts.home, stateDir: opts.stateDir, installedRoots: opts.installedRoots,
-    // con el click del dueño a este comando exacto, pasa una vez
-    comando: original, cwd: baseCwd, casa: opts.casa, buscar: opts.buscarAprobacion, herramienta: opts.herramienta,
+    // con el click del dueño a este comando exacto, pasa una vez: el freno lo gasta cuando el comando entero pasa
+    comando: original, cwd: baseCwd, casa: opts.casa, buscar: opts.buscarAprobacion, herramienta: opts.herramienta, diferir: true,
   });
 }
 
@@ -1206,4 +1211,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell: EW.forDelShell };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, vuelveDeLaPapelera, forDelShell: EW.forDelShell };

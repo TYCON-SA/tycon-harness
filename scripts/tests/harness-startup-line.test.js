@@ -197,6 +197,8 @@ test('T8 · checkNode usa el node del PATH que recibe: con uno de mentira v18 di
   const wrapper = path.join(bin, 'node');
   fs.writeFileSync(wrapper, `#!/usr/bin/env bash\nif [ "\${1:-}" = "--version" ]; then echo v18.0.0; exit 0; fi\nexec "${process.execPath}" -r "${path.join(bin, 'node-version.js')}" "$@"\n`);
   fs.chmodSync(wrapper, 0o755);
+  // en Windows el PATH busca node.exe, y Node no lanza un guion sin extensión: lleva su .exe (lib/fake-tool.js)
+  require('./lib/fake-tool.js').windowsShim(wrapper);
   assert.strictEqual(execFileSync(wrapper, ['--version'], { encoding: 'utf8' }).trim(), 'v18.0.0');
   const old = checkNode({ env: Object.assign({}, process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }) });
   assert.strictEqual(old.ok, false); assert.strictEqual(old.version, '18.0.0');

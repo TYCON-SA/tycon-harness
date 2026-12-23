@@ -19,6 +19,7 @@ const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const sl = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
 const { APPROVERS } = require(path.join(RAIZ, 'scripts', 'lib', 'approver.js'));
+const { slashPath } = require(path.join(SCRIPTS, 'lib', 'path-resolver.js'));
 
 const CRITERIO = 'el aviso queda en el servicio externo';
 const RAZON = 'el servicio externo no tiene ambiente de prueba';
@@ -88,7 +89,9 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
   assert.match(reason, /lista de firmas de la persona/);
   const cmd = (/`([^`]*runtime-waiver[^`]*)`/.exec(reason) || [])[1];
   assert.ok(cmd, `la pista trae el comando: ${reason}`);
-  assert.ok(cmd.includes(E.story), 'con la historia de la corrida');
+  // la pista escribe la ruta con `/` (en Windows, el bash de Git se come las `\` sin comillas)
+  const historia = slashPath(E.story);
+  assert.ok(cmd.includes(historia), `con la historia de la corrida: ${cmd}`);
   // el agente lo corre como dice la pista, en una pestaña donde la ventana de permiso no llega a nadie
   const ahora = Date.now();
   const evento = { session_id: 's-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'bypassPermissions', cwd: E.repo };
@@ -97,7 +100,8 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
     { pid: 100, ppid: 1, inicio, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
     { pid: 200, ppid: 100, inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
     { pid: 201, ppid: 200, inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
-  const d = ow.decidir({ evento, escapes: [], arbol, pid: 201, casa: E.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+  // el árbol es de Mac: en Windows también se juzga con sus reglas
+  const d = ow.decidir({ evento, escapes: [], arbol, plataforma: 'darwin', pid: 201, casa: E.home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
     tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null, aprobador: () => APPROVERS.maintainers });
   assert.deepStrictEqual(d.firmas, ['runtime-waiver'], JSON.stringify(d));
   // el renglón queda en la lista del dueño, con la historia y el criterio, y su pasada lo arma como cuadro
@@ -105,7 +109,7 @@ test('CierreAutonomo_MatrizRoja_PistaPorElCuadro (T12) @story-8.274 @ac-15 @ac-1
   const filas = JSON.parse(fs.readFileSync(sl.archivo(E.home), 'utf8'));
   const fila = filas.find((f) => f.firma === 'runtime-waiver');
   assert.ok(fila, `hay renglón: ${JSON.stringify(filas)}`);
-  assert.ok(String(fila.comando).includes(E.story));
+  assert.ok(String(fila.comando).includes(historia));
   const sig = sl.siguiente({ casa: E.home, env: {}, ahora, arbol: [], sesion: 's-a' });
   assert.strictEqual(sig.tipo, 'firma', JSON.stringify(sig));
   assert.match(JSON.stringify(sig), new RegExp(CRITERIO));

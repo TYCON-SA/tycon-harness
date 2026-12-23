@@ -22,6 +22,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la misma ruta en cualquier forma: en Windows el archivo de lugares la escribe con / y node la arma con \
+const { slashPath, slashText, hasPath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOME_JS = path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js');
@@ -636,7 +638,7 @@ it('T824b Places_WrittenByInstaller_SamePathsWithAndWithout @story-8.24 @ac-3', 
       skills_dir: TH.installedSkillsDir(home), place: TH.placePath(home), legacy_place: TH.legacyPlacePath(home), config_file: TH.configFile(home),
     });
     const sh = fs.readFileSync(path.join(dir, 'places.sh'), 'utf8');
-    assert.ok(sh.includes(`TYCON_P_PLACE='${TH.placePath(home)}'`), sh);
+    assert.ok(slashText(sh).includes(`TYCON_P_PLACE='${slashPath(TH.placePath(home))}'`), sh);
     // la copia fija: el mismo lugar con el archivo y sin él (el árbol no está: sale 1 nombrando el lugar que buscó)
     const env = { ...process.env, HOME: home, USERPROFILE: home };
     for (const k of Object.keys(env)) if (/^TYCON_/.test(k)) delete env[k];
@@ -645,7 +647,7 @@ it('T824b Places_WrittenByInstaller_SamePathsWithAndWithout @story-8.24 @ac-3', 
     fs.renameSync(path.join(dir, 'places.json'), path.join(dir, 'places.json.aparte'));
     const sin = run();
     assert.strictEqual(con.status, 1, con.stderr);
-    assert.ok(con.stderr.includes(TH.placePath(home)), `con places.json nombra el lugar: ${con.stderr}`);
+    assert.ok(hasPath(con.stderr, TH.placePath(home)), `con places.json nombra el lugar: ${con.stderr}`);
     assert.deepStrictEqual([sin.status, sin.stderr], [con.status, con.stderr], 'sin places.json, las mismas rutas');
     // primero manda tycon-home.js de la copia del programa: un places.json con otro lugar no le gana
     fs.writeFileSync(path.join(dir, 'places.json'), JSON.stringify({ state_dir: path.dirname(dir), place: path.join(home, 'otro-lugar') }));

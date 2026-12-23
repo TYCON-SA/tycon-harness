@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SWEEP = path.join(ROOT, 'scripts', 'metrics', 'retro-sweep.js');
@@ -456,6 +457,8 @@ test('Sweep_LaCredencialDelClonNoVaEnLosArgumentosDeGit', () => {
   const log = path.join(tmp(), 'git.log');
   // un git de juguete: anota sus argumentos y las variables GIT_CONFIG_*, y falla (no hay red en la prueba)
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n{ printf 'ARGS:'; printf ' %s' "$@"; printf '\\n'; env | grep '^GIT_CONFIG_' ; } >> '${log}'\nexit 1\n`, { mode: 0o755 });
+  // en Windows Node no lanza un guion sin extensión: su .exe al lado (fuera de Windows no hace nada)
+  windowsShim(path.join(bin, 'git'));
   const PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   const deAzure = ['secreto', 'de', 'azure'].join('-');
   const deGithub = ['secreto', 'de', 'github'].join('-');

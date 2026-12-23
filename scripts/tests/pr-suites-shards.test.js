@@ -85,11 +85,46 @@ const SOLAS = /^ {2}- job: Solas\s*$/m.test(text);
 // el trabajo que corre la lista «bench» del reparto (las que corren solas y lo común que le toque)
 const SUITES_BENCH_JOB = SOLAS ? 'Solas' : 'Bench';
 
+// La corrida que no entra ni en los trabajos largos puede tener su propio trabajo, SuitesFila: hasta cuatro partes, de a
+// una (`maxParallel: 1`), para que cada una entre en sus 100 min sin tomar más de un lugar. Es opcional: este archivo
+// entra antes que el pipeline. Las demás arrancan todas a la vez.
+const FILA = /^ {2}- job: SuitesFila\s*$/m.test(text);
+const ROW_OUTPUT = "dependencies.Validar.outputs['suites.fila']";
+
+/** Los pasos de un trabajo de suites desde `strategy:`, sin comentarios, sin su tope y sin `maxParallel`. */
+const stepsOf = (job) => job.slice(job.indexOf('\n    strategy:\n')).split('\n')
+  .filter((l) => l.trim() && !/^\s*#/.test(l) && !/^ {4}timeoutInMinutes:/.test(l) && !/^ {6}maxParallel:/.test(l)).join('\n');
+
+/** Lo que está mal en cómo arrancan los trabajos de suites de un YAML: una lista de motivos, vacía si está bien. */
+function startProblems(yaml) {
+  const all = jobs(yaml.split('\n'));
+  const bad = [];
+  const need = (ok, why) => { if (!ok) bad.push(why); };
+  const row = all.SuitesFila;
+  // sin los renglones comentados: un comentario puede nombrar la clave, y una orden comentada no publica nada
+  const live = (job) => job.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const others = Object.keys(all).filter((n) => n !== 'Validar' && n !== 'Verdict');
+  for (const name of others) need(/\n {4}dependsOn: Validar\n/.test(all[name]), `${name} espera sólo a Validar`);
+  for (const name of others.filter((n) => n !== 'SuitesFila')) need(!/maxParallel/.test(live(all[name])), `${name} arranca todas sus partes a la vez`);
+  const cond = (extra) => `\n    condition: and(succeeded(), ${HAS_CODE}, ${extra})\n`;
+  // Suites, SuitesLargo o SuitesFila, uno solo: sin las salidas, Suites
+  need(all.Suites.includes(cond(`ne(${LONG_OUTPUT}, 'si')`)), 'Suites corre si el plan entra en 40 min');
+  need(all.SuitesLargo.includes(cond(`eq(${LONG_OUTPUT}, 'si')${row ? `, ne(${ROW_OUTPUT}, 'si')` : ''}`)), 'SuitesLargo, sólo si no entra');
+  if (row) {
+    need(row.includes(cond(`eq(${LONG_OUTPUT}, 'si'), eq(${ROW_OUTPUT}, 'si')`)), 'SuitesFila, sólo si tampoco entra en los largos');
+    need(/\n {4}strategy:\n {6}matrix: .+\n {6}maxParallel: 1\n/.test(row), 'SuitesFila corre de a una parte');
+    need(/\n {4}timeoutInMinutes: 100\n/.test(row), 'SuitesFila tiene el tope de los largos');
+    need(stepsOf(row) === stepsOf(all.SuitesLargo), 'SuitesFila corre los mismos pasos que SuitesLargo');
+    need(live(all.Validar).includes('\n          echo "##vso[task.setvariable variable=fila;isOutput=true]$ROW"\n'), 'Validar publica suites.fila');
+  }
+  return bad;
+}
+
 /** El texto de cada job del YAML, por nombre, en orden. */
-function jobs() {
+function jobs(from = lines) {
   const found = {};
   let current = null;
-  for (const line of lines) {
+  for (const line of from) {
     const m = line.match(/^ {2}- job: (\w+)\s*$/);
     if (m) { current = m[1]; found[current] = []; }
     if (current) found[current].push(line);
@@ -549,39 +584,103 @@ test('T48 PrShards_JobCountUnknownWithExclusiveSuites_CountsOnlyTheOnesTheSuites
   assert.strictEqual(blindOne.matrix, null, 'sin matriz publicada: los trabajos de suites no arrancan');
 });
 
+test('PrShards_Row_OnlyTheRunThatDoesNotFitGoesOneAtATime — la corrida que no entra va en fila; las demás arrancan a la vez', () => {
+  const LONG_COND = `eq(${LONG_OUTPUT}, 'si'))\n`;
+  const change = (src, from, to) => { assert.ok(src.includes(from), `el caso no encontró «${from.trim()}»`); return src.replace(from, () => to); };
+  // el pipeline de hoy, con SuitesFila sumado en memoria si todavía no lo trae
+  let good = text;
+  if (!FILA) {
+    const long = jobs().SuitesLargo;
+    const notRow = change(long, LONG_COND, `eq(${LONG_OUTPUT}, 'si'), ne(${ROW_OUTPUT}, 'si'))\n`);
+    let row = change(long, '- job: SuitesLargo', '- job: SuitesFila');
+    row = change(row, LONG_COND, `eq(${LONG_OUTPUT}, 'si'), eq(${ROW_OUTPUT}, 'si'))\n`);
+    row = row.replace(/(\n {4}strategy:\n {6}matrix: .+\n)/, '$1      maxParallel: 1\n');
+    good = change(text, long, `${notRow}\n${row}`);
+    good = change(good, 'echo "##vso[task.setvariable variable=largo;isOutput=true]$LONG"', 'echo "##vso[task.setvariable variable=fila;isOutput=true]$ROW"\n          echo "##vso[task.setvariable variable=largo;isOutput=true]$LONG"');
+  }
+  assert.deepStrictEqual(startProblems(good), [], 'la fila, sólo para la que no entra, vale');
+  const all = jobs(good.split('\n'));
+  const inJob = (name, from, to) => change(good, all[name], change(all[name], from, to));
+  const MATRIX = `matrix: $[ ${MATRIX_OUTPUT} ]\n`;
+  const wrong = [
+    ['Suites en fila', inJob('Suites', MATRIX, `${MATRIX}      maxParallel: 1\n`), /^Suites arranca todas sus partes a la vez$/],
+    ['SuitesLargo en fila', inJob('SuitesLargo', MATRIX, `${MATRIX}      maxParallel: 1\n`), /^SuitesLargo arranca todas/],
+    ['Suites en fila, con la clave entre comillas', inJob('Suites', MATRIX, `${MATRIX}      "maxParallel": 1\n`), /^Suites arranca todas/],
+    ['Suites detrás del banco', inJob('Suites', 'dependsOn: Validar\n', 'dependsOn: [Validar, Bench]\n'), /^Suites espera sólo a Validar$/],
+    ['la fila sin su límite', inJob('SuitesFila', '      maxParallel: 1\n', ''), /^SuitesFila corre de a una parte$/],
+    ['la fila de a dos', inJob('SuitesFila', 'maxParallel: 1', 'maxParallel: 2'), /^SuitesFila corre de a una parte$/],
+    ['la fila para toda corrida larga', inJob('SuitesFila', `, eq(${ROW_OUTPUT}, 'si')`, ''), /^SuitesFila, sólo si tampoco entra/],
+    ['la fila y los largos a la vez', inJob('SuitesLargo', `, ne(${ROW_OUTPUT}, 'si')`, ''), /^SuitesLargo, sólo si no entra$/],
+    ['la fila con otros pasos', inJob('SuitesFila', 'fetchDepth: 0', 'fetchDepth: 1'), /^SuitesFila corre los mismos pasos/],
+    ['sin publicar la salida', change(good, 'variable=fila;isOutput=true]', 'variable=otra;isOutput=true]'), /^Validar publica suites\.fila$/],
+    ['con la salida comentada', change(good, 'echo "##vso[task.setvariable variable=fila;', '# echo "##vso[task.setvariable variable=fila;'), /^Validar publica suites\.fila$/],
+  ];
+  for (const [what, yaml, why] of wrong) {
+    const bad = startProblems(yaml);
+    assert.strictEqual(bad.length, 1, `${what}: un solo motivo (${bad.join(' · ')})`);
+    assert.match(bad[0], why, what);
+  }
+});
+
+test('PrShards_Row_ChosenByWhatFitsInTheLongJobs — a la fila va sólo el plan que no entra en 100 min por trabajo', { skip: NO_BASH }, () => {
+  const planOf = (deadline) => {
+    const dir = toy(SIX);
+    const set = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'utf8'));
+    set.pr.job_deadline = deadline;
+    const weights = path.join(dir, 'weights-fila.json');
+    fs.writeFileSync(weights, JSON.stringify(set));
+    const r = runPlan(dir, maxShards(), ['scripts/lab.js'], {}, { weights });
+    assert.strictEqual(r.code, 0, r.out);
+    const out = (name) => (r.out.match(new RegExp(`^##vso\\[task\\.setvariable variable=${name};isOutput=true\\](.*)$`, 'm')) || [])[1];
+    return { ...r, long: out('largo'), row: out('fila') };
+  };
+  // `job_deadline` es lo que entra en 40 min: con lo que pesa el trabajo más cargado se arma cuántos minutos hacen falta
+  const perJob = Number((planOf(1).out.match(/suites: ~(\d+) s /) || [])[1]);
+  assert.ok(perJob > 0, 'el plan dice cuánto pesa el trabajo más cargado');
+  const needing = (minutes) => planOf((40 * perJob) / minutes);
+  const short = needing(20);
+  assert.strictEqual(short.long, 'no', short.out);
+  assert.notStrictEqual(short.row, 'si', short.out);
+  const long = needing(70);
+  assert.strictEqual(long.long, 'si', long.out);
+  assert.notStrictEqual(long.row, 'si', `70 min entran en los largos: no va en fila\n${long.out}`);
+  assert.ok(long.of <= maxShards(), 'los largos no pasan del máximo');
+  const huge = needing(190);
+  assert.strictEqual(huge.long, 'si', huge.out);
+  if (!FILA) { assert.strictEqual(huge.row, undefined, 'sin SuitesFila, la salida no existe'); return; }
+  assert.strictEqual(huge.row, 'si', `190 min no entran en 100: va en fila\n${huge.out}`);
+  assert.ok(huge.of > maxShards() && huge.of <= 4, `en más partes, hasta las cuatro que nombra el veredicto (${huge.of})`);
+});
+
 test('PrShards_Jobs_ValidateThenBenchAndSuitesThenAVerdictThatAlwaysRuns', () => {
   const all = jobs();
-  const NAMES = SOLAS ? ['Validar', 'Bench', 'Solas', 'Suites', 'SuitesLargo', 'Verdict'] : ['Validar', 'Bench', 'Suites', 'SuitesLargo', 'Verdict'];
+  const OTHERS = ['Bench', ...(SOLAS ? ['Solas'] : []), 'Suites', 'SuitesLargo', ...(FILA ? ['SuitesFila'] : [])];
+  const NAMES = ['Validar', ...OTHERS, 'Verdict'];
   assert.deepStrictEqual(Object.keys(all), NAMES, 'los jobs, en orden');
   const { Validar: validate, Bench: bench, Suites: suites, SuitesLargo: longSuites, Verdict: verdict } = all;
   const suitesBench = all[SUITES_BENCH_JOB];
-  const OTHERS = SOLAS ? ['Bench', 'Solas', 'Suites', 'SuitesLargo'] : ['Bench', 'Suites', 'SuitesLargo'];
 
   // La decisión «¿trae código?» sale del paso del cambio hacia los otros jobs.
   assert.match(validate, /\n {8}displayName: 'Qué trae este cambio'\n {8}name: change\n/, 'el paso del cambio tiene nombre: los otros jobs lo leen por él');
   assert.ok(stepBody('Qué trae este cambio').includes('echo "##vso[task.setvariable variable=hayCodigo;isOutput=true]$HAY_CODIGO"'),
     'y publica hayCodigo como salida del job');
-  for (const name of OTHERS) {
-    assert.match(all[name], /\n {4}dependsOn: Validar\n/, `${name} espera a Validar`);
-  }
+  assert.deepStrictEqual(startProblems(text), [], 'cómo arrancan los trabajos de suites');
   assert.ok(bench.includes(`\n    condition: and(succeeded(), ${HAS_CODE})\n`), 'Bench corre sólo si el cambio trae código');
   if (SOLAS) assert.ok(suitesBench.includes(`\n    condition: and(succeeded(), ${HAS_CODE})\n`), 'Solas corre sólo si el cambio trae código');
-  // Suites o SuitesLargo, nunca los dos: lo decide `suites.largo`; sin esa salida, Suites
-  assert.ok(suites.includes(`\n    condition: and(succeeded(), ${HAS_CODE}, ne(${LONG_OUTPUT}, 'si'))\n`), 'Suites corre si el plan entra en 40 min');
-  assert.ok(longSuites.includes(`\n    condition: and(succeeded(), ${HAS_CODE}, eq(${LONG_OUTPUT}, 'si'))\n`), 'SuitesLargo, sólo si no entra');
   assert.ok(verdict.includes(`\n    dependsOn: [Validar, ${OTHERS.join(', ')}]\n`), 'el veredicto espera a todos');
   if (verdictTemplate) {
     // De respaldo: corre aunque el banco o un trabajo de suites hayan fallado o los haya cortado el tope, salvo que el
     // cambio no traiga código o que algún trabajo ya lo haya dado. Con más trabajos de los que nombra, corre siempre.
     const dado = (job, leg) => `ne(dependencies.${job}.outputs['${leg ? `${leg}.` : ''}veredicto.dado'], 'si')`;
-    const patas = [dado(SUITES_BENCH_JOB), ...[1, 2, 3, 4].map((i) => dado('Suites', `shard_${i}`)), ...[1, 2, 3, 4].map((i) => dado('SuitesLargo', `shard_${i}`))];
+    const patas = [dado(SUITES_BENCH_JOB), ...[1, 2, 3, 4].map((i) => dado('Suites', `shard_${i}`)), ...[1, 2, 3, 4].map((i) => dado('SuitesLargo', `shard_${i}`)),
+      ...(FILA ? [1, 2, 3, 4].map((i) => dado('SuitesFila', `shard_${i}`)) : [])];
     const ok = (job) => `in(dependencies.${job}.result, 'Succeeded', 'Skipped')`;
     assert.ok(verdict.includes(`\n    \${{ if le(parameters.suiteShards, 4) }}:\n      condition: and(always(), ${HAS_CODE}, or(not(and(${OTHERS.map(ok).join(', ')})), and(${patas.join(', ')})))\n`),
       'el respaldo corre si algún trabajo no terminó bien, o si ninguno dio el veredicto: el banco y cada pata de las dos matrices');
     assert.ok(verdict.includes(`\n    \${{ else }}:\n      condition: and(always(), ${HAS_CODE})\n`), 'con más de 4 trabajos de suites, siempre');
     assert.ok(4 >= maxShards(), 'el máximo por defecto entra en lo que nombra la condición');
-    // los tres trabajos que publican, con el veredicto prendido en su plantilla
-    for (const [name, body] of [[SUITES_BENCH_JOB, suitesBench], ['Suites', suites], ['SuitesLargo', longSuites]]) {
+    // los trabajos que publican, con el veredicto prendido en su plantilla
+    for (const [name, body] of [[SUITES_BENCH_JOB, suitesBench], ['Suites', suites], ['SuitesLargo', longSuites], ...(FILA ? [['SuitesFila', all.SuitesFila]] : [])]) {
       assert.match(body, /- template: \/pipelines\/templates\/run-suites\.yml\n(?: {8}.*\n)*? {10}veredicto: true\n/, `${name} da el veredicto si publica último`);
       for (const v of ['SUITES_MATRIX', 'BANCO']) assert.ok(body.includes(`\n      ${v}: $[ dependencies.Validar.outputs[`), `${name} trae ${v}, que leen los pasos del veredicto`);
     }
@@ -594,7 +693,6 @@ test('PrShards_Jobs_ValidateThenBenchAndSuitesThenAVerdictThatAlwaysRuns', () =>
   // Los topes: 40 por trabajo de suites (de dónde sale el número, en T33), 10 el veredicto.
   assert.match(suites, /\n {4}timeoutInMinutes: 40\n/, 'cada trabajo de suites tiene 40 minutos de tope');
   assert.match(longSuites, /\n {4}timeoutInMinutes: 100\n/, 'el largo, 100: el tope que decidió el dueño (2026-10-30)');
-  const stepsOf = (job) => job.slice(job.indexOf('\n    strategy:\n')).split('\n').filter((l) => l.trim() && !/^\s*#/.test(l) && !/^ {4}timeoutInMinutes:/.test(l)).join('\n');
   assert.strictEqual(stepsOf(longSuites), stepsOf(suites), 'el largo corre los mismos pasos, con la misma matriz');
   assert.ok(suites.endsWith(`${TEMPLATE_USE}`) || suites.includes(`${TEMPLATE_USE}\n`)
     || suites.includes(`${TEMPLATE_USE}        parameters:\n          veredicto: true\n`), 'los pasos del trabajo de suites son los de la plantilla');
@@ -980,7 +1078,7 @@ test('T17 PrShards_ValidarFetchesTimesAndPublishesCaps — Validar baja los tiem
   assert.match(validar, new RegExp(`displayName: '${fetchName}'\\n(?: {8}.*\\n)*? {8}env:\\n {10}SYSTEM_ACCESSTOKEN: \\$\\(System\\.AccessToken\\)\\n`), 'con el token de la corrida');
   // con Solas, el banco solo tiene 30 min (20 de su tope más la preparación) y no corre suites
   if (SOLAS) assert.match(all.Bench, /\n {4}timeoutInMinutes: 30\n/, 'Bench: 20 min del banco más la preparación');
-  for (const [name, minutes] of [[SUITES_BENCH_JOB, 40], ['Suites', 40], ['SuitesLargo', 100]]) {
+  for (const [name, minutes] of [[SUITES_BENCH_JOB, 40], ['Suites', 40], ['SuitesLargo', 100], ...(FILA ? [['SuitesFila', 100]] : [])]) {
     const job = all[name];
     assert.match(job, new RegExp(`\\n {4}timeoutInMinutes: ${minutes}\\n`), `${name}: su tope no cambia`);
     assert.match(job, new RegExp(`\\n {6}SUITES_JOB_MINUTES: ${minutes}\\n`), `${name}: el plazo que ve la plantilla es su tope`);
@@ -1542,6 +1640,10 @@ test('T48 PrShards_BenchThatHangs_IsCutByItsOwnCapAndTheJobGoesOn — un banco c
   // si un día alguna no viajara, acá no hay nada que fijar para ella)
   for (const name of ['clean-machine.test.sh', 'instinct-executor.test.sh']) {
     if (alone.includes(name)) assert.strictEqual(capOf.get(name), 60, `${name} tiene su tope propio de 60 s`);
+  }
+  // el laboratorio de Windows, por partes: medido en Azure, la más lenta llegó a 582 s; el tope propio no baja de ahí
+  for (const name of alone.filter((n) => /^windows-guided-lab\.p\d+\.test\.js$/.test(n))) {
+    assert.ok(capOf.get(name) >= 700, `${name}: su tope (${capOf.get(name)} s) deja margen sobre los 582 s medidos`);
   }
   const step = stepBody(BENCH_STEP);
   assert.match(step, /node scripts\/ci\/run-capped\.js --seconds "\$CAP" --mark "\$MARK" -- node scripts\/controls-bench\/runner\.js /, 'el runner corre con tope');

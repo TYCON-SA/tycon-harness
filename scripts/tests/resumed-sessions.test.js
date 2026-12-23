@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 
 const R = require(path.join(__dirname, '..', 'lib', 'resumed-sessions.js'));
+const NA = require('./lib/no-access.js');
 
 const estado = () => fs.mkdtempSync(path.join(os.tmpdir(), 'resumed-'));
 
@@ -98,13 +99,19 @@ test('Retomadas_ColaCortadaEnElBorde_NoPierdeUnRenglonEntero (@story-10.34)', ()
 
 // 🔴 Falla con: un registro que está y no se puede leer se tomaba como «no hubo retomadas», sin rastro: la reserva
 // quedaba a nombre de la sesión parada y la retomada sin su camino corto
-test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
+// El registro está y no se deja leer. En Mac y Linux pasa a ser una carpeta con su nombre (leerla da EISDIR), también
+// como root. En Windows una carpeta se abre y se lee vacía: ahí se niega con los permisos, que no frenan como
+// administrador con el privilegio de respaldo.
+const REGISTRO_POR_PERMISO = process.platform === 'win32';
+test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', { skip: REGISTRO_POR_PERMISO && !NA.frenan() && NA.SIN_FRENO }, () => {
   const dir = estado();
   try {
     assert.deepStrictEqual([...R.leer(dir)], [], 'sin archivo, ninguna');
     assert.strictEqual(R.leer(dir).problema, undefined, 'sin archivo no hay problema');
-    // el registro es una carpeta: está, y no se lee
-    fs.mkdirSync(path.join(dir, 'coordination', 'resumed.jsonl'), { recursive: true });
+    const registro = path.join(dir, 'coordination', 'resumed.jsonl');
+    fs.mkdirSync(path.dirname(registro), { recursive: true });
+    fs.writeFileSync(registro, `${JSON.stringify({ de: 'S1', a: 'S2' })}\n`);
+    if (REGISTRO_POR_PERMISO) NA.sinLecturaPorPermiso(registro); else NA.sinLectura(registro);
     const filas = R.leer(dir);
     assert.strictEqual(filas.length, 0);
     assert.match(String(filas.problema), /no pude leer el registro de retomadas/);
@@ -118,7 +125,10 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
     assert.match(JSON.parse(fs.readFileSync(path.join(dir, 'adhoc', 'S2.json.toma-negada'), 'utf8')).motivo, /no pude leer el registro de retomadas/);
     const negadas = fs.readFileSync(path.join(dir, 'adhoc.log'), 'utf8').split('\n').filter((l) => l.includes('ADHOC_TAKE_REFUSED'));
     assert.strictEqual(negadas.length, 1, 'una vez, no en cada lectura');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    NA.devolver(path.join(dir, 'coordination', 'resumed.jsonl'));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 @ac-10', (t) => {

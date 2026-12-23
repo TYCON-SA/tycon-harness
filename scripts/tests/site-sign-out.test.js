@@ -187,8 +187,11 @@ test('T9 Cerradas_DosCierresALaVez_NingunoSePierde @story-2.48 @ac-1', async () 
     const c = session.crearCerradas({ dataDir: dir, ahora: () => t, log: () => {} });
     for (const p of ['a-', 'b-']) for (let i = 0; i < 150; i++) assert.strictEqual(c.cerrada({ tok: `${p}${i}`, exp }), true, `${p}${i} cerrada`);
     assert.strictEqual(fs.readdirSync(path.join(dir, session.CARPETA_CERRADAS)).length, 300, 'ni un archivo de más ni de menos');
-    const modo = fs.statSync(path.join(dir, session.CARPETA_CERRADAS, crypto.createHash('sha256').update('a-0').digest('hex'))).mode & 0o777;
-    assert.strictEqual(modo, 0o600);
+    // el modo 600 es de Mac y Linux: Windows no tiene bits de modo posix (un archivo escribible se ve como 666)
+    if (process.platform !== 'win32') {
+      const modo = fs.statSync(path.join(dir, session.CARPETA_CERRADAS, crypto.createHash('sha256').update('a-0').digest('hex'))).mode & 0o777;
+      assert.strictEqual(modo, 0o600);
+    }
   } finally { limpiar(dir); }
 });
 

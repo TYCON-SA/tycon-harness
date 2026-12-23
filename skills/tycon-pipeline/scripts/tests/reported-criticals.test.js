@@ -1091,13 +1091,15 @@ test('Hook_TranscripcionIlegibleOFueraDelSetORegistroRoto_NoPide @story-8.296 @a
   const l3 = lab();
   const v3 = revisorEnVuelo(l3);
   v3.decir('Limpio, 0 hallazgos');
-  fs.chmodSync(l3.registro, 0o000);
+  // el registro pasa a ser una carpeta: leerlo da EISDIR en todos los sistemas, también con root
+  const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
+  NA.sinLectura(l3.registro);
   try {
     const r3 = v3.fin();
     assert.equal(r3.status, 0, out(r3));
     assert.equal(r3.decision, null, r3.stdout);
     assert.match(r3.stderr, /no pude leer el registro de críticos/);
-  } finally { fs.chmodSync(l3.registro, 0o644); }
+  } finally { NA.devolver(l3.registro, 0o644); }
 });
 
 test('Hook_CriticoEntreCorchetesAntes_SigueContandoTrasLimpio @story-8.296 @ac-6 @ac-15', () => {

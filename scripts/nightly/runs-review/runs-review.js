@@ -52,6 +52,7 @@ const OPS = require('../../lib/operations-config.js');
 const CYCLE = require('../findings/cycle.js');
 const SOURCES = require('../findings/sources.js');
 const NOMBRES = require('../findings/cause-names.js');
+const { writeAtomic } = require('../../setup/harness/state.js');
 
 const CARPETAS = ['pending', 'promoted', 'archived'];
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -118,20 +119,13 @@ function dudasDelBuzon(mailbox, today, days) {
   }
 }
 
-/** Escribe entero o no escribe: a un temporal al lado y después el renombre (si el renombre falla, el temporal se borra). */
-function escribirEntero(p, contenido) {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, contenido, 'utf8');
-  try { fs.renameSync(tmp, p); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
-}
 /** La ficha por ejecución de antes: un campo por renglón, cada valor en JSON. Se sigue escribiendo al migrarla. */
 function escribirFicha(p, f) {
   const orden = ['id', 'fecha', 'maquina', 'story', 'base', 'archivada', 'cierre', 'reglas', 'sin_hilo', 'escapes_registro', 'enlace', 'enlace_sin_sitio', 'veredicto', 'vista_por_ultima_vez', 'reaparecido', 'resuelta_sola'];
   const y = ['# Ficha de la revisión nocturna de las ejecuciones. La decide quien mantiene el arnés:',
     '# promoted/ si terminó en trabajo, archived/ si no. Sin texto de la conversación, a propósito.',
     ...orden.filter((k) => f[k] !== undefined).map((k) => `${k}: ${JSON.stringify(f[k])}`), ''];
-  escribirEntero(p, y.join('\n'));
+  writeAtomic(p, y.join('\n'));
 }
 /**
  * Una ficha leída campo por campo (la vieja o la común); `reglas` siempre es una lista. Si la ficha trae `reglas:` y no
@@ -288,7 +282,7 @@ function migrar({ ops: opsDir, today, simular = false }) {
       if (!libre(raiz, `${f.id}.yaml`)) { out.ilegibles += 1; for (const v of viejas) v.esperar = v.esperar || v.datos.reglas.some((x) => causaDe(x) === k); continue; }
       ruta = path.join(raiz, 'pending', `${f.id}.yaml`);
     }
-    escribirEntero(ruta, CYCLE.serializar(f));
+    writeAtomic(ruta, CYCLE.serializar(f));
   }
   for (const v of viejas) {
     if (v.esperar) continue;
@@ -437,7 +431,7 @@ async function run(opts) {
   const vistas = leerVistas(path.join(raiz, 'causas-vistas.json'));
   if (vistas.ilegible) estado.ilegibles += 1;
   const cerrar = (codigo) => {
-    escribirEntero(path.join(raiz, 'last-run.json'), `${JSON.stringify(estado, null, 2)}\n`);
+    writeAtomic(path.join(raiz, 'last-run.json'), `${JSON.stringify(estado, null, 2)}\n`);
     return { codigo, estado };
   };
   // cortada antes de revisar: una pasada entera de hoy queda como está (lo que dijo sigue valiendo para la mañana)
@@ -455,7 +449,7 @@ async function run(opts) {
     const pares = { ...(vistas.pares || {}) };
     for (const [k, f] of enFichasViejas) if (!(k in pares)) pares[k] = f;
     for (const k of causas.keys()) if (!(k in pares)) pares[k] = today;
-    escribirEntero(path.join(raiz, 'causas-vistas.json'), `${JSON.stringify({ esquema: 1, pares }, null, 2)}\n`);
+    writeAtomic(path.join(raiz, 'causas-vistas.json'), `${JSON.stringify({ esquema: 1, pares }, null, 2)}\n`);
   };
   // la ficha de cada causa vista: una aparición más donde esté, o una nueva en pending/. Una de archived/ resuelta o
   // ignorada se reabre en pending/ (primero se escribe la nueva, después se borra la archivada); una migrada no se toca.
@@ -475,7 +469,7 @@ async function run(opts) {
         if (totalDe(g) > totalDe(prev.ficha)) conCasoNuevo.add(clave);
         // se reabrió esta noche: una ignorada que ya había vuelto antes guarda `reaparecio` y igual se reabre
         if (g.estado === 'reaparecio' && g.reaparecio_el === today) {
-          escribirEntero(path.join(raiz, 'pending', path.basename(prev.ruta)), CYCLE.serializar(g));
+          writeAtomic(path.join(raiz, 'pending', path.basename(prev.ruta)), CYCLE.serializar(g));
           fs.unlinkSync(prev.ruta);
         }
         escritas.add(clave);
@@ -484,14 +478,14 @@ async function run(opts) {
       if (prev) {
         const g = CYCLE.registrarAparicion(prev.ficha, today, c.casos, c.errores);
         if (totalDe(g) > totalDe(prev.ficha)) conCasoNuevo.add(clave);
-        escribirEntero(prev.ruta, CYCLE.serializar(g));
+        writeAtomic(prev.ruta, CYCLE.serializar(g));
         escritas.add(clave);
         continue;
       }
       const f = CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: clave, nombre: NOMBRES.nombreDe('ejecuciones', c), hoy: today, casos: c.casos, errores: c.errores });
       // una ficha de esa causa que está y no se pudo leer (ya contada en ilegibles) no se pisa con una nueva
       if (!libre(raiz, `${f.id}.yaml`)) { escritas.add(clave); continue; }
-      escribirEntero(path.join(raiz, 'pending', `${f.id}.yaml`), CYCLE.serializar(f));
+      writeAtomic(path.join(raiz, 'pending', `${f.id}.yaml`), CYCLE.serializar(f));
       escritas.add(clave);
       estado.nuevas += 1;
     }
@@ -505,9 +499,9 @@ async function run(opts) {
       if (p.carpeta === 'archived' || vistasHoy.has(p.ficha.causa)) continue;
       const g = CYCLE.noche({ ficha: p.ficha, presente: false, medida: true, n: n.n, hoy: today });
       if (g.estado === 'resuelta') {
-        escribirEntero(path.join(raiz, 'archived', path.basename(p.ruta)), CYCLE.serializar(g));
+        writeAtomic(path.join(raiz, 'archived', path.basename(p.ruta)), CYCLE.serializar(g));
         fs.unlinkSync(p.ruta);
-      } else if (g.noche_contada !== p.ficha.noche_contada) escribirEntero(p.ruta, CYCLE.serializar(g));
+      } else if (g.noche_contada !== p.ficha.noche_contada) writeAtomic(p.ruta, CYCLE.serializar(g));
     }
   };
 

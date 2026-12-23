@@ -115,15 +115,15 @@ function igualAlMainDeSuCopia(real) {
     }
     // sólo una copia del arnés: en otro repo, poner al día el arnés no cambia nada
     if (!fs.existsSync(path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))) return false;
-    const rel = path.relative(copia, real).split(path.sep).join('/');
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /[\n\r]/.test(rel)) return false;
+    // con «/», como la lee git; null si está afuera, '' si es la copia misma
+    const rel = require('./path-resolver.js').relativeInside(copia, real);
+    if (!rel || /[\n\r]/.test(rel)) return false;
     // la copia la configura quien corre el comando: sin traer objetos que falten ni ningún transporte (un remoto
     // «promisor» correría el programa que nombre su configuración)
-    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
-    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-    const r = require('child_process').spawnSync('git', ['-C', copia, '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'rev-parse', '--verify', '-q', `refs/remotes/origin/main:${rel}`], { windowsHide: true, encoding: 'utf8', timeout: 3000, env });
-    if (r.status !== 0) return false;
-    const oid = r.stdout.trim();
+    const { gitEnCopiaAjena } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+    const r = gitEnCopiaAjena(copia, ['rev-parse', '--verify', '-q', `refs/remotes/origin/main:${rel}`], { timeout: 3000 });
+    if (!r.ok) return false;
+    const oid = r.out;
     const algoritmo = oid.length === 64 ? 'sha256' : oid.length === 40 ? 'sha1' : null;
     if (!algoritmo) return false;
     const bytes = fs.readFileSync(real);
@@ -567,9 +567,10 @@ function programaFind() {
   for (const raiz of [process.env.ProgramFiles, path.join(require('os').homedir(), 'AppData', 'Local', 'Programs')]) {
     if (raiz) deGit.push(path.join(raiz, 'Git', 'usr', 'bin'));
   }
-  const sistema = path.resolve(process.env.SystemRoot || 'C:\\Windows').toLowerCase() + path.sep;
+  const sistema = path.resolve(process.env.SystemRoot || 'C:\\Windows');
+  const { isInside } = require('./path-resolver.js');
   const delPath = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean).map((d) => path.resolve(d))
-    .filter((d) => !(d.toLowerCase() + path.sep).startsWith(sistema));
+    .filter((d) => !isInside(d, sistema));
   for (const d of [...deGit, ...delPath]) {
     const f = path.join(d, 'find.exe');
     if (fs.existsSync(f)) return f;
@@ -607,7 +608,7 @@ function loQueDeshaceEnBloque(b, dir) {
       const realDe = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
       // la misma ruta aunque git y el disco la escriban distinto: en Windows, git da `C:/…` y la carpeta temporal se
       // nombra `TEMP` o `Temp` según quién la arma (el disco no distingue mayúsculas)
-      const clave = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : p);
+      const clave = (p) => require('./path-resolver.js').pathKey(path.resolve(p));
       // con la función de los destinos: en Windows `find /c/repo/src …` imprime `/c/repo/src/a.ts`, que es `C:\\repo\\…`
       const archivos = salida.split('\0').filter(Boolean).map((f) => ({ abs: realDe(resolveTarget(f, dir)), kind: 'delete' }));
       // qué sigue git, de una vez: la carpeta puede no ser un repo (y entonces nada es código seguido de la corrida)
@@ -735,10 +736,10 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
     try { texto = marker.storyPath ? fs.readFileSync(marker.storyPath, 'utf8') : ''; } catch (e) { logHookError(e); return declarados; }
     const ts = require('./test-scope.js');
     const finales = [...ts.parseDeclaredFiles(texto), ...ts.parseFilesToDelete(texto)]
-      .map((f) => String(f).replace(/\\/g, '/').replace(/^\.\//, '')).filter((f) => f.includes('/') && !f.split('/').includes('..'));
+      .map((f) => require('./path-resolver.js').writtenPath(f)).filter((f) => f.includes('/') && !f.split('/').includes('..'));
     for (const d of adentro) {
       const abs = real(d.abs);
-      const posix = abs.split(path.sep).join('/');
+      const posix = require('./path-resolver.js').slashPath(abs);
       const rel = path.relative(repoReal, abs).split(path.sep).join('/');
       // desde una raíz más arriba (`acme-web/src/a.ts`) o desde una carpeta del repo (`app/src/a.ts` con el repo en `app`)
       if (finales.some((f) => posix.endsWith(`/${f}`) || f === rel || (rel.includes('/') && f.endsWith(`/${rel}`)))) declarados.add(abs);
@@ -1100,18 +1101,11 @@ const cartelBorraAbierta = (...x) => require('./open-runs.js').cartelBorraAbiert
 /**
  * Las constancias firmadas (las de control: `.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`;
  * las de las exenciones: `.tycon/exemptions/`, `.tycon/runtime-waivers/` y sus `.jsonl`, T-572) sin commitear en el repo
- * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo, o donde git no
- * contesta, no tiene: el freno de siempre decide.
+ * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo no tiene. Se comparan
+ * con el último commit de esa copia, sin pedirle a git que la lea (`sinCommitear`).
  */
-function constanciasSinCommitear(dir) {
-  if (!fs.existsSync(path.join(dir, '.git'))) return [];
-  const { spawnSync } = require('child_process');
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', 'status', '--porcelain', '--untracked-files=all', '--', '.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
-    '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
-  if (r.error || r.status !== 0) return [];
-  return String(r.stdout).split('\n').filter(Boolean).map((l) => l.slice(3).trim());
-}
+const constanciasSinCommitear = (dir) => require('./bash-gate-constancy-names.js').sinCommitear(dir, ['.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
+  '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl']);
 
 // El comando borra o mueve una carpeta que contiene la carpeta de una ejecución abierta (D4 de la 8.318: abierta según
 // gates.log). Sólo mira cuando el comando borra o mueve, y lee el registro sólo si hay una carpeta que exista en el disco
@@ -1143,10 +1137,10 @@ function borraEjecucionAbierta(event) {
     const pre = String(raw).slice(0, i);
     return /[\\/]$/.test(pre) ? pre : path.dirname(pre);
   };
-  const resolver = (raw, base, desde) => {
-    // comillas y escapes pegados a la palabra (`wt-"a"`, `wt\-a`) son la misma ruta; en Windows la barra invertida separa
-    const limpia = String(raw).replace(/["']/g, '').replace(process.platform === 'win32' ? /^$/ : /\\(.)/g, '$1');
-    const conPwd = limpia.replace(/\$\{?PWD\}?|\$\(\s*pwd\s*\)/g, () => desde);
+  // cada lectura de la ruta escrita, sin comillas ni escapes: en Windows, la de PowerShell y la del bash de Git
+  const { lecturasDeLaRuta } = require('./path-shape.js');
+  const resolver = (limpia, base, desde) => {
+    const conPwd = String(limpia).replace(/\$\{?PWD\}?|\$\(\s*pwd\s*\)/g, () => desde);
     let dir = desde;
     if (base) { const b = expandirRuta(cmd, base); if (b.sinResolver.length) return { sinResolver: true }; dir = resolveTarget(b.valor, desde, process.platform, { homeVariable: true }); }
     const ruta = expandirRuta(cmd, conPwd);
@@ -1162,8 +1156,8 @@ function borraEjecucionAbierta(event) {
   let sueltas = 0;
   for (const desde of cwds) {
     for (const d of rutas) {
-      for (const raw of expandirLlaves(conRangos(d.raw))) {
-        const r = resolver(raw, d.base, desde);
+      for (const raw of expandirLlaves(conRangos(d.raw))) for (const lectura of lecturasDeLaRuta(raw)) {
+        const r = resolver(lectura, d.base, desde);
         if (!r.abs) { sueltas += 1; continue; }
         // un comodín no se expande: se compara con cada ejecución
         if (/[*?[]/.test(r.abs)) comodines.push(r.abs);
@@ -1181,8 +1175,8 @@ function borraEjecucionAbierta(event) {
   };
   const motivos = [];
   if (prune.length) {
-    for (const desde of cwds) for (const b of prune) {
-      const dir = b ? resolver(b, null, desde).abs : desde;
+    for (const desde of cwds) for (const b of prune) for (const lb of b ? lecturasDeLaRuta(b) : [null]) {
+      const dir = lb ? resolver(lb, null, desde).abs : desde;
       if (!dir) { motivos.push('no pude resolver la carpeta del `git worktree prune`'); continue; }
       const r = lasQuePoda(dir);
       if (!r.ok) motivos.push(r.motivo);

@@ -22,6 +22,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// la ruta de un comando de una instalación posix va con /: en Windows path.join la arma con \
+const { slashPath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TC = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
@@ -214,7 +216,7 @@ const decideFor = (list, timeTracking) => AH.decide(list, { env: {}, integ: { st
 const CLOCKIFY_CLAUDE = ['@int:clockify/scripts/on-prompt.js', '@int:clockify/scripts/touch-activity.js'];
 const SOLIDTIME_CLAUDE = ['@int:solidtime/scripts/on-activity.js', '@int:solidtime/scripts/on-prompt.js'];
 // la carpeta de skills de una instalación de hoy, donde vivía clocki (una carpeta temporal, no la de nadie)
-const OLD_SKILLS = path.join(os.tmpdir(), 'acme-casa', '.claude', 'agent-skills', 'skills');
+const OLD_SKILLS = slashPath(path.join(os.tmpdir(), 'acme-casa', '.claude', 'agent-skills', 'skills'));
 
 test('Installer_RegistersOnlyChosenHooks @story-7.40 @ac-3 @ac-16', () => {
   const list = AH.loadList(LIST, { integrationsDir: INTS });
@@ -423,7 +425,7 @@ test('Installer_ConfigUnreadable_KeepsClockifyHooks @story-7.40 @ac-5', () => {
   const alive = path.join(tmp('ttc-old-'), 'skills');
   for (const s of ['on-prompt.js', 'touch-activity.js']) { fs.mkdirSync(path.join(alive, 'clocki', 'scripts'), { recursive: true }); fs.writeFileSync(path.join(alive, 'clocki', 'scripts', s), '// viejo\n'); }
   const settingsFrom = (dir) => {
-    const old = (s) => ({ type: 'command', command: `node "${dir}/clocki/scripts/${s}"` });
+    const old = (s) => ({ type: 'command', command: `node "${slashPath(dir)}/clocki/scripts/${s}"` });
     return { hooks: { UserPromptSubmit: [{ matcher: '', hooks: [old('on-prompt.js')] }], PostToolUse: [{ matcher: '', hooks: [old('touch-activity.js')] }] } };
   };
   // sin saber qué herramienta eligió (configuración ilegible): los hooks de horas quedan como están, también los viejos

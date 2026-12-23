@@ -13,6 +13,8 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'tools', 'prepare-machine.js');
 const PM = require(SCRIPT);
+// la clave de una carpeta como la anota Claude Code en Windows: `C:/…`, con la unidad en mayúscula
+const { slashPath } = require('./lib/path-forms.js');
 
 // A toy machine: HOME, the harness with its team profile, a fake system root and a git repo.
 function toy({ profile = {}, settings = { skipDangerousModePermissionPrompt: true }, claudeJson = {}, prod = null } = {}) {
@@ -343,7 +345,7 @@ test('T-1164 Preparar_Windows_ElFrenoQueNoSeInstalaEsNota: sin pendiente ni coma
   for (const prod of [{ avisos }, { avisos, viejo: true }]) {
     const t = toy({ profile: { guard: { update: 'auto' } }, prod });
     const a = repo(t, 'a');
-    fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify(trusted(a)));
+    fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify(trusted(slashPath(a, 'win32'))));
     const r = PM.check({ ...t.opts, platform: 'win32', repos: [a] });
     const out = text(r);
     assert.strictEqual(r.code, 0, out);

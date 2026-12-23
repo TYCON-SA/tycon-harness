@@ -472,6 +472,7 @@ test('T144 HourForStep_NotFrozenOnGitTimeout @story-2.81 @ac-57: una hora calcul
   const fakeBin = path.join(m.root, 'bin');
   fs.mkdirSync(fakeBin);
   fs.writeFileSync(path.join(fakeBin, 'git'), `#!/bin/sh\nsleep 3\nexit 1\n`, { mode: 0o755 });
+  require('./lib/fake-tool.js').windowsShim(path.join(fakeBin, 'git')); // en Windows, el PATH busca git.exe
   const before = process.env.PATH;
   process.env.PATH = `${fakeBin}${path.delimiter}${before}`;
   try {

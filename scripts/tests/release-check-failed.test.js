@@ -73,6 +73,8 @@ function laboratorio(t) {
   HTTP.getSync = (url) => {
     if (/info\/refs/.test(url)) return { ok: true, status: 200, headers: {}, body: infoRefs(), url };
     if (url.includes(`/${PUNTA}/version.json`)) return { ok: true, status: 200, headers: {}, body: Buffer.from(JSON.stringify({ version: '2026.11.20.1', numbering: 'merge-tag' })), url };
+    // la etiqueta de la versión que falló no está en main: no hay ninguna numerada que seguir y se espera a la punta
+    if (/\/compare\//.test(url)) return { ok: true, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{"status":"diverged"}'), url };
     return { ok: true, status: 404, headers: {}, body: Buffer.alloc(0), url };
   };
   const env = { HOME: home, TYCON_HOME: path.join(home, '.tycon'), PATH: process.env.PATH,
@@ -102,8 +104,89 @@ test('T4 UpdateCheck_PuntaSinNumero_ConFalla_NoDiceAlDiaNiBorraLaFalla — el ca
   assert.ok(R.readUpdateFailure(L.home), 'la falla anotada sigue');
 });
 
+// 🔴 Falla con: una máquina sin clon que espera a la punta en vez de bajar la última numerada, o que vuelve atrás cuando
+// lo instalado es una punta sin número que ya la contiene
+test('Check_UntaggedTip_OffersTheLastNumbered_NotBackwards', (t) => {
+  const L = laboratorio(t);
+  const before = HTTP.getSync;
+  let installedHasIt = false;
+  HTTP.getSync = (url, ...rest) => {
+    if (!/\/compare\//.test(url)) return before(url, ...rest);
+    const status = url.includes(`...${PUNTA}`) || installedHasIt ? 'ahead' : 'behind';
+    return { ok: true, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ status })), url };
+  };
+  const state = { ...L.state, failed: undefined };
+  const fresh = RL.check(L.ctx, state, { channel: 'stable' });
+  assert.deepStrictEqual([fresh.status, fresh.target && fresh.target.commit, fresh.target && fresh.target.version], ['new', FALLIDA, '2026.11.24.42'], fresh.lines.join(' | '));
+  // instalada esa versión: al día, y con una semana de merges sin número lo dice
+  const same = { ...state, sources: [{ ...state.sources[0], commit: FALLIDA, version: '2026.11.24.42', etags: {} }] };
+  assert.strictEqual(RL.check(L.ctx, same, { channel: 'stable' }).status, 'up_to_date');
+  assert.strictEqual(same.sources[0].etags.unnumbered.version, '2026.11.24.42');
+  same.sources[0].etags.unnumbered.since = '2026-01-01T00:00:00.000Z';
+  const stuck = RL.check(L.ctx, same, { channel: 'stable' });
+  assert.deepStrictEqual([stuck.status, stuck.code], ['blocked', 2]);
+  assert.match(stuck.lines[0], /lleva \d+ días con merges sin número/);
+  const floor = { ...state, sources: [{ ...state.sources[0], commit: '4'.repeat(40), version: '2026.11.20.1' }] };
+  installedHasIt = true;
+  const ahead = RL.check(L.ctx, floor, { channel: 'stable' });
+  assert.strictEqual(ahead.status, 'up_to_date', ahead.lines.join(' | '));
+  assert.match(ahead.lines[0], /ya contiene la versión 2026\.11\.24\.42/);
+});
+
 // 🔴 Falla con: decidir antes del refresco de la capa: con otra punta del equipo la falla ya se borró y la versión se
 // vuelve a mirar, pero la salida diría «falló» y no borraría el aviso.
+test('Check_NoSePudoComprobar_EsNoSe_EnLosDosCanales — ni «al día», ni se borra lo que se venía esperando', (t) => {
+  // 🔴 Falla con: un 500 o el tope de la API al comprobar la última numerada que termina en «al día»: perdía la hora de
+  // espera y la cuenta de los días sin número. Con `latest` lo tapaba la rama mirror/sync
+  const L = laboratorio(t);
+  const SYNC = '5'.repeat(40);
+  const reset = Date.parse('2099-01-01T00:00:00Z') / 1000;
+  const before = HTTP.getSync;
+  let compare = {};
+  HTTP.getSync = (url, ...rest) => {
+    if (/\/compare\//.test(url)) return { ok: true, headers: {}, body: Buffer.from('{}'), url, ...compare };
+    const r = before(url, ...rest);
+    if (/info\/refs/.test(url)) return { ...r, body: Buffer.concat([r.body.subarray(0, r.body.length - 4), Buffer.from(`${pkt(`${SYNC} refs/heads/mirror/sync\n`)}0000`)]) };
+    if (url.includes(`/${SYNC}/version.json`)) return { ok: true, status: 200, headers: {}, body: Buffer.from('{"version":"2026.11.20.1"}'), url };
+    return r;
+  };
+  const wait = { pending: { sha: PUNTA, since: '2026-01-01T00:00:00.000Z' }, unnumbered: { version: '2026.11.24.42', since: '2026-01-02T00:00:00.000Z' } };
+  const state = () => ({ ...L.state, failed: undefined, team: null, sources: [{ ...L.state.sources[0], etags: structuredClone(wait) }] });
+  for (const channel of ['stable', 'latest']) {
+    compare = { status: 500 };
+    let s = state();
+    const down = RL.check(L.ctx, s, { channel });
+    assert.deepStrictEqual([down.status, down.code], ['unknown', 2], `${channel}: ${down.lines.join(' | ')}`);
+    assert.match(down.lines[0], /no pude comprobar que la versión 2026\.11\.24\.42 esté en main/, channel);
+    assert.deepStrictEqual([s.sources[0].etags.pending, s.sources[0].etags.unnumbered], [wait.pending, wait.unnumbered], `${channel}: las cuentas siguen`);
+    compare = { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) } };
+    s = state();
+    const u = RL.update(L.ctx, s, L.H, { mode: 'check', policy: { channel } });
+    assert.strictEqual(u.status, 'limited', `${channel}: ${u.lines.join(' | ')}`);
+    assert.strictEqual(Date.parse(s.api_limited_until), reset * 1000, `${channel}: la hora de la espera queda anotada`);
+    // un 404 contesta: no es «sin red», y no se vuelve a mirar cada pocos minutos
+    compare = { status: 404 };
+    assert.strictEqual(RL.check(L.ctx, state(), { channel }).status, 'blocked', channel);
+  }
+  // con la punta de mirror/sync instalada, main puede tener algo más nuevo: tampoco es «al día»
+  compare = { status: 500 };
+  const onSync = state();
+  Object.assign(onSync.sources[0], { ref: 'mirror/sync', commit: SYNC });
+  assert.strictEqual(RL.check(L.ctx, onSync, { channel: 'latest' }).status, 'unknown');
+  // por la API (con permiso) el dato también llega con la rama mirror/sync
+  const content = (version) => ({ content: Buffer.from(JSON.stringify({ version, numbering: 'merge-tag' })).toString('base64') });
+  const answer = (json) => ({ ok: true, status: 200, headers: {}, json });
+  const api = { public: null, bases: null, token: 'x', deadline: Infinity, get(route) {
+    if (/\/git\/ref\/heads\/main$/.test(route)) return answer({ object: { sha: PUNTA } });
+    if (/\/git\/ref\/heads\/mirror/.test(route)) return answer({ object: { sha: SYNC } });
+    if (/\/contents\/version\.json/.test(route)) return answer(content('2026.11.20.1'));
+    return { ok: true, status: 500, headers: {}, json: null };
+  } };
+  const viaApi = RL.resolveChannel(api, 'o/n', 'latest', { installed: '2026.11.23.76' });
+  assert.strictEqual(viaApi.commit, SYNC, viaApi.reason);
+  assert.strictEqual(viaApi.unchecked.status, 'unknown');
+});
+
 test('T5 UpdateConOtraPuntaDelEquipo_LaFallaSeBorra_NoSeDice — se decide con lo que dejó el refresco', (t) => {
   const L = laboratorio(t);
   TEAM.openSource = () => ({ ok: true, resolve: () => ({ ok: true, unchanged: true, commit: 'c'.repeat(40) }) });
@@ -122,9 +205,18 @@ test('T6 DoctorFetch_ConFalla_NoDiceAlDia — la línea de la red dice la falla 
   assert.doesNotMatch(red.text, /al día/);
   assert.match(red.text, /la última actualización falló: la versión 2026\.11\.24\.42/);
   assert.strictEqual(red.level, 'warn');
-  // sin falla anotada, sigue diciendo «al día» como antes
-  const sin = RL.doctorItems(L.ctx, { ...L.state, failed: undefined }, { fetch: true, channel: 'stable' });
-  const redSin = sin.find((i) => /^red: /.test(i.text));
-  assert.match(redSin.text, /al día/);
-  assert.strictEqual(redSin.level, 'ok');
+  // sin falla anotada: «al día» sólo si se pudo comprobar que lo publicado no es para esta máquina
+  const before = HTTP.getSync;
+  const network = (compare) => {
+    HTTP.getSync = (url, ...rest) => (/\/compare\//.test(url) ? { ok: true, headers: { 'content-type': 'application/json' }, url, ...compare } : before(url, ...rest));
+    return RL.doctorItems(L.ctx, { ...L.state, failed: undefined }, { fetch: true, channel: 'stable' }).find((i) => /^red: /.test(i.text));
+  };
+  const outside = network({ status: 200, body: Buffer.from('{"status":"diverged"}') });
+  assert.match(outside.text, /al día/);
+  assert.strictEqual(outside.level, 'ok');
+  // 🔴 Falla con: dar por «al día» una comparación que GitHub no contestó
+  const unknown = network({ status: 404, body: Buffer.from('{}') });
+  assert.match(unknown.text, /no pude comprobar que la versión 2026\.11\.24\.42 esté en main/);
+  assert.doesNotMatch(unknown.text, /al día/);
+  assert.strictEqual(unknown.level, 'warn');
 });

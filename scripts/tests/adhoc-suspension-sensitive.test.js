@@ -23,6 +23,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// el texto del freno nombra cada archivo con su ruta entera: en Windows, con `\`; se compara en la forma con `/`
+const { slashText } = require('./lib/path-forms.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
@@ -228,8 +230,8 @@ test('T10 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles', () => 
     suspender();
     assert.strictEqual(guardar(lista), null);
     const prod = guardar([...lista, DE_PRODUCCION]);
-    assert.ok(prod && /algo sensible del arnés/.test(prod.texto) && prod.texto.includes(DE_PRODUCCION), JSON.stringify(prod));
-    assert.ok(!prod.texto.includes('scripts/lib/pending/pending.js'), 'nombra sólo lo que sigue con una persona');
+    assert.ok(prod && /algo sensible del arnés/.test(prod.texto) && slashText(prod.texto).includes(DE_PRODUCCION), JSON.stringify(prod));
+    assert.ok(!slashText(prod.texto).includes('scripts/lib/pending/pending.js'), 'nombra sólo lo que sigue con una persona');
     levantar();
     const sin = guardar(lista);
     assert.ok(sin && /algo sensible del arnés/.test(sin.texto), JSON.stringify(sin));

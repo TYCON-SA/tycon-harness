@@ -44,10 +44,13 @@ function laboratorio(t) {
     g('commit', '-q', '-m', `v${i}`);
   }
   g('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  // `sh` del PATH: en Windows no hay /bin/sh para Node, y el de Git sí está en el PATH
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const shims = carpeta(t, 'aviso-historia-git-');
   const anotadas = path.join(shims, 'llamadas.log');
   fs.writeFileSync(path.join(shims, 'git'), `#!/bin/sh\necho x >> '${anotadas}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  // en Windows Node no lanza un guion sin extensión: el git de mentira lleva su .exe
+  require('./lib/fake-tool.js').windowsShim(path.join(shims, 'git'));
   return { repo, shims, anotadas, casa: carpeta(t, 'aviso-historia-casa-') };
 }
 

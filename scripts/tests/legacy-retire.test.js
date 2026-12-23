@@ -106,7 +106,7 @@ test('T3 RetireA_CiArtifactReadsBothWithoutLib — el uso del nombre de antes se
   const home = lab('home-uso'); fs.mkdirSync(path.join(home, '.tycon', 'state'), { recursive: true });
   const repo = lab('uso'); write(repo, old, '{}'); fs.mkdirSync(path.join(repo, 'form-a'));
   const probe = `require(${JSON.stringify(HELPER)}).resolveDebtFile(process.argv[1], '../${FORMS}', 'scripts/ci/audit-dependencies.js')`;
-  const r = spawnSync(process.execPath, ['-e', probe, path.join(repo, 'form-a')], { encoding: 'utf8', env: cleanEnv({ HOME: home, TYCON_GUIDES_DIR: RAIZ }) });
+  const r = spawnSync(process.execPath, ['-e', probe, path.join(repo, 'form-a')], { encoding: 'utf8', env: cleanEnv({ HOME: home, USERPROFILE: home, TYCON_GUIDES_DIR: RAIZ }) });
   assert.strictEqual(r.status, 0, r.stderr);
   const reg = path.join(home, '.tycon', 'state', 'legacy-names.jsonl');
   const lines = fs.existsSync(reg) ? fs.readFileSync(reg, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
@@ -144,7 +144,8 @@ test('T2 RetireA_DebtFilesReadBothNames — la deuda de los formularios por --de
     const form = path.join(repo, 'form-a'); fs.mkdirSync(form);
     const d = leerDeclaracion(form, `../${FORMS}`, '2026-10-29');
     assert.strictEqual(d.existe, true, `con el ${nombre}: existe`);
-    assert.strictEqual(d.archivo, `../${rel}`, `con el ${nombre}: dice qué archivo leyó`);
+    // en Windows la ruta relativa llega con `\`
+    assert.strictEqual(d.archivo.split(path.sep).join('/'), `../${rel}`, `con el ${nombre}: dice qué archivo leyó`);
     assert.ok(d.paquetes.lodash, `con el ${nombre}: ampara lo declarado`);
   }
   const repo = lab('forms-dos'); write(repo, FORMS, body); write(repo, old, '{"revision":"2099-01-01","paquetes":[]}');

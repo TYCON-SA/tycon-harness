@@ -2847,3 +2847,24 @@ test('Config_FirmaRetirada_SeSacaYSeAvisa — la lista sigue valiendo sin la fir
   const roto = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'no-existe'] } }) });
   assert.ok(roto.errores.some((e) => e.clave === 'approvals.delegated_signing'));
 });
+
+
+// T-1946 TyconConfig_SobreCupo_SeDelegaPorSuNombre
+// 🔴 Falla con: pasar el tope del camino corto nombrado en approvals.delegated_signing y sacado por el lector como
+// «no se delega» (la primera mitad de la decisión 35 no llegaría nunca a quién firma), o delegado por un grupo de antes.
+test('T-1946 TyconConfig_SobreCupo_SeDelegaPorSuNombre', () => {
+  const con = (approvals) => cargar({ home: casa(), arnes: arnesCon({ approvals: { relay_session: 'coordinadora', ...approvals } }) });
+  const c = con({ delegated_signing: ['adhoc-lane', 'adhoc-lane:sobre-cupo'] });
+  assert.deepEqual([c.errores, c.ignoradas], [[], []], 'se delega por su nombre');
+  assert.deepEqual(c.valores.approvals.delegated_signing, ['adhoc-lane', 'adhoc-lane:sobre-cupo']);
+  // con el nivel subido por el perfil, sale como cualquier excepción
+  const s = con({ delegated_signing: ['adhoc-lane', 'adhoc-lane:sobre-cupo'], levels: { 'adhoc-lane:sobre-cupo': 3 } });
+  assert.deepEqual(s.valores.approvals.delegated_signing, ['adhoc-lane']);
+  // team-repos.json, que dice cuáles son los repos del arnés, es de riesgo alto: la coordinadora no se amplía la lista sola
+  const RP = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'risk-paths.js'));
+  for (const f of ['team-repos.json', 'perfil/team-repos.json', '/home/u/test/tycon-harness/team-repos.json']) {
+    assert.strictEqual(RP.riesgoDeArchivos([f], { carril: 'corto' }).value, true, `${f}: de riesgo alto también en el camino corto`);
+    // y la suspensión no lo cubre: con ella, la coordinadora la ampliaría con un camino corto común
+    assert.strictEqual(require('../lib/suspension.js').cubreElRiesgo('controles', [f]), false, `${f}: la suspensión no lo cubre`);
+  }
+});

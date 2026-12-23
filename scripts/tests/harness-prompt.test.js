@@ -273,3 +273,19 @@ test('T46 · ReadSecret_NoEcho_BracketedPasteStripped_BackspaceCtrlC', async (t)
     assert.deepStrictEqual(P.readAnswer({ readSync: late }), { text: 'tok-sin-salto', eof: false });
   });
 });
+
+// 🔴 Falla con (T-1969): la carpeta del arnés se mostraba con `~` sólo si empezaba con la carpeta personal y la barra del
+// sistema, como texto: en Windows llegan con `/` o con `\` según quién las arma, y el plan mostraba la ruta entera. Ahora
+// la pregunta «¿está adentro?» es la regla común de rutas. Una ruta con letra de unidad se lee igual en cualquier sistema.
+test('homeRelative con las dos barras @T-1969 — el plan nombra la carpeta del arnés con «~» aunque mezcle «/» y «\\»', () => {
+  const eff = require(path.join(RAIZ, 'scripts', 'setup', 'install-effects.json')).effects;
+  const plan = (tree, home) => Q.shortPlan({ effects: eff, profile: 'minimal', version: '1', tree, home, tools: ['claude'], integrations: [], packs: 'none' })[0];
+  assert.match(plan('C:/Users/x/.tycon/harness', 'C:\\Users\\x'), / en ~\/\.tycon\/harness,/);
+  assert.match(plan('C:\\Users\\x\\.tycon\\harness', 'C:/Users/x'), / en ~\/\.tycon\/harness,/);
+  assert.match(plan('C:\\Users\\x', 'C:\\Users\\x'), / en ~,/);
+  // afuera de la carpeta personal, la ruta como llegó; un nombre que sólo empieza igual no está adentro
+  assert.match(plan('D:\\otro\\harness', 'C:\\Users\\x'), / en D:\\otro\\harness,/);
+  assert.match(plan('/h2/harness', '/h'), / en \/h2\/harness,/);
+  // en Mac y Linux, como siempre
+  assert.match(plan('/h/.tycon/harness', '/h'), / en ~\/\.tycon\/harness,/);
+});

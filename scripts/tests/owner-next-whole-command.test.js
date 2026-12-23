@@ -33,14 +33,17 @@ const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const { SIGNATURES } = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+const { shellPath } = require('./lib/shell-path.js');
+const { samePath, hasPath } = require('./lib/path-forms.js');
 
 function escenario() {
   const casa = tmp('owner-next-whole-home-');
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
   // la copia del pedido (otra que la de la sesión) y la carpeta de trabajo de la sesión
-  const copia = tmp('owner-next-whole-copia-');
+  // va dentro del texto del comando (el guion y --repo): en Windows, con `/` (lib/shell-path.js)
+  const copia = shellPath(tmp('owner-next-whole-copia-'));
   const deLaSesion = tmp('owner-next-whole-sesion-');
-  const marker = path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+  const marker = shellPath(path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
   // un motivo largo: el comando pasa de 300 letras, y `--repo` queda al final
   const pedido = JSON.stringify({ reason: 'el texto del botón de guardar del alta de clientes dice lo que guarda, sin abreviaturas que la persona tenga que adivinar antes de tocarlo', maxFiles: 2, datos: 'sin-cambio', allowedFiles: ['docs/botones.md', 'docs/alta.md'] });
   const comando = `node ${marker} adhoc set '${pedido}' --repo ${copia}`;
@@ -52,19 +55,20 @@ const ultimaLinea = (t) => String(t).trim().split('\n').pop().trim();
 
 test('T1 Delegada_ElComandoVaEnteroConRepoYForSession (T-879)', () => {
   const E = escenario();
-  const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
+  const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   assert.ok(v && v.delegada, `la fila tenía que ir por delegación: ${JSON.stringify(v)}`);
   const listo = ultimaLinea(v.texto);
   assert.ok(!listo.includes('…'), `el comando no se corta: ${listo}`);
   const w = ow.canonica(listo);
   assert.ok(w, `el comando listo se lee: ${listo}`);
-  assert.strictEqual(w[w.indexOf('--repo') + 1], E.copia, 'conserva el --repo del pedido');
+  // el guion resuelve --repo con la forma de la máquina: se compara la ruta, no el texto (lib/path-forms.js)
+  assert.ok(samePath(w[w.indexOf('--repo') + 1], E.copia), `conserva el --repo del pedido: ${listo}`);
   assert.strictEqual(w[w.indexOf('--for-session') + 1], 'ses-loustau', 'lleva --for-session de la sesión que lo pidió');
 });
 
 test('T2 Delegada_MismaFormaCanonicaQueElPedido_MismoCuadro (T-879)', () => {
   const E = escenario();
-  const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
+  const v = sl.viaQueAnda(E.fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   const listo = ultimaLinea(v.texto);
   // el cuadro que arma el freno para el comando de la coordinadora y para la repetición de la sesión: el mismo sello
   const cuadro = (comando, cwd) => {
@@ -82,8 +86,8 @@ test('T3 Terminal_ConservaElRepoDelPedido (T-879)', () => {
   const s = SIGNATURES.find((x) => x.id === 'adhoc-lane');
   const t = sl.enLaTerminalDeLaFila(E.fila, s);
   assert.match(t, /--repo/);
-  assert.ok(t.includes(E.copia), `la terminal usa la copia del pedido: ${t}`);
-  assert.ok(!t.includes(E.deLaSesion), `no la carpeta de la sesión: ${t}`);
+  assert.ok(hasPath(t, E.copia), `la terminal usa la copia del pedido: ${t}`);
+  assert.ok(!hasPath(t, E.deLaSesion), `no la carpeta de la sesión: ${t}`);
 });
 
 test('T4 Delegada_RepoConLaCasa_SeResuelveContraLaCasa (T-879)', () => {
@@ -91,7 +95,7 @@ test('T4 Delegada_RepoConLaCasa_SeResuelveContraLaCasa (T-879)', () => {
   // la copia existe en la casa: una carpeta que no existe no la abre el guion, y el cuadro tampoco la ofrece (10.34)
   fs.mkdirSync(path.join(E.casa, 'copia-de-trabajo'), { recursive: true });
   const fila = { ...E.fila, comando: E.comando.replace(`--repo ${E.copia}`, '--repo ~/copia-de-trabajo') };
-  const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
+  const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   const w = ow.canonica(ultimaLinea(v.texto));
   assert.strictEqual(w[w.indexOf('--repo') + 1], path.join(E.casa, 'copia-de-trabajo'));
 });
@@ -101,7 +105,7 @@ test('T5 Delegada_SinFormaDeGuion_NoDaComandoListo (T-879)', () => {
   // una firma ajena al camino corto que se delega por el perfil: las del camino corto (desde T-1287 también la de pasar
   // su tope) miden antes si lo abre una persona, y sin forma de guion no se miden y lo abre una persona
   const fila = { ...E.fila, firma: 'extra-round', comando: `cd ${E.copia} && ${E.comando}` };
-  const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
+  const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }), plataforma: 'darwin' });
   assert.ok(v && v.delegada, JSON.stringify(v));
   assert.ok(!v.texto.includes('último renglón'), v.texto);
   assert.match(v.texto, /en su forma exacta/);

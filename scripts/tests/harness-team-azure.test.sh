@@ -119,8 +119,13 @@ if corre TZ8; then
   FOUND="$(grep -rl -- pat-que-no-vale-8 "$LAB_HOME" 2>/dev/null | grep -v '/config.json$' || true)"
   [ -z "$FOUND" ] && ok "el valor del PAT no está en nada escrito salvo su archivo" || mal "el PAT aparece en: $FOUND"
   grep -q -- pat-que-no-vale-8 "$LAB_AZURE_LOG" && mal "el PAT en claro en el registro del servidor" || ok "…ni en el registro del servidor"
-  # el modo se lee con node: en Linux `stat -f` es otra cosa (el sistema de archivos) y sale 0 con «File: …»
+  # el modo se lee con node: en Linux `stat -f` es otra cosa (el sistema de archivos) y sale 0 con «File: …».
+  # Windows no tiene el modo 0600 (sus permisos van en la lista del archivo): ahí no se mide
+  if [ "$OSTYPE" = msys ] || [ "$OSTYPE" = cygwin ]; then
+    echo "  ⏭   — config.json 0600: NO MEDIDO en Windows, que no tiene modos de Unix"
+  else
   [ "$(node -e 'process.stdout.write((require("fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$LAB_HOME/.tycon/config.json" 2>/dev/null)" = 600 ] && ok "config.json queda 0600" ||mal "config.json: $(stat -f '%Lp' "$LAB_HOME/.tycon/config.json" 2>/dev/null)"
+  fi
   # (c) vale pero sin permiso de lectura: 403
   sin_acceso "sin permiso de lectura" '{ "pat": "pat-lab", "blind": true }' pat-lab
   case "$SIN_ACCESO_OUT" in *"permiso de lectura (Code: Read)"*) ok "403: dice que falta el permiso de lectura" ;; *) mal "403: $SIN_ACCESO_OUT" ;; esac

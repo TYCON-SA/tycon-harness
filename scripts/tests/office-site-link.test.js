@@ -75,6 +75,8 @@ const inTree = (...p) => path.join(tree(), ...p);
 const OFFICE_RUN = () => inTree('scripts', 'tools', 'office.js');
 const HOOK = () => inTree('scripts', 'hooks', 'office-link-start.js');
 const MARKER = () => inTree('skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// el guion dentro del texto de un comando: en Windows, con `/` (lib/shell-path.js)
+const { shellPath } = require('./lib/shell-path.js');
 const UPLOAD = () => inTree('scripts', 'metrics', 'upload-runs.js');
 function applySite(m) {
   const profile = inTree('team-profile.json');
@@ -1210,8 +1212,8 @@ test('T40 Eventos_LlegaEnDosSegundos_SinProcesoNoFrena: el aviso llega; sin proc
     { pid: 200, ppid: 100, inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   const askedAt = Date.now();
   const asked = ow.decidir({
-    evento: { session_id: 's1', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: `node ${MARKER()} mark-tested --acs 3` } },
-    arbol, pid: 201, casa: m.home, ahora: askedAt, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Tu firma' }),
+    evento: { session_id: 's1', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: `node ${shellPath(MARKER())} mark-tested --acs 3` } },
+    arbol, plataforma: 'darwin', pid: 201, casa: m.home, ahora: askedAt, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Tu firma' }),
   });
   assert.strictEqual(asked.decision, 'ask', JSON.stringify(asked));
   // más que lo que tarda el aviso en llegar y recalcular: el primer recálculo no ve el estado
@@ -1250,8 +1252,8 @@ test('T40 Eventos_LlegaEnDosSegundos_SinProcesoNoFrena: el aviso llega; sin proc
   const ask = (id) => {
     const t0 = Date.now();
     const r = ow.decidir({
-      evento: { session_id: 's1', tool_use_id: id, hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: `node ${MARKER()} mark-tested --acs 3` } },
-      arbol, pid: 201, casa: m.home, ahora: Date.now(), delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Tu firma' }),
+      evento: { session_id: 's1', tool_use_id: id, hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: `node ${shellPath(MARKER())} mark-tested --acs 3` } },
+      arbol, plataforma: 'darwin', pid: 201, casa: m.home, ahora: Date.now(), delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Tu firma' }),
     });
     return { r, ms: Date.now() - t0 };
   };

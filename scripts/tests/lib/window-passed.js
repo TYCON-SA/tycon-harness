@@ -18,9 +18,12 @@
  *   conVentana(env)   → una copia de `env` con NODE_OPTIONS que carga este archivo
  *   conVentana(env, { delegadaPor: '<sesión>' }) → la firma queda como la deja la delegación del perfil: `via: delegacion`,
  *                       firmada por esa sesión (la coordinadora)
- *   conVentana(env, { arbol: { arbol, pid, ahora } }) → la firma NO se da por pasada: va por la verificación de verdad
- *                       (el registro que dejó el freno de la prueba) con el árbol de procesos y la hora que dice la
- *                       prueba, y la casa de juguete
+ *   conVentana(env, { arbol: { arbol, pid, ahora, plataforma } }) → la firma NO se da por pasada: va por la
+ *                       verificación de verdad (el registro que dejó el freno de la prueba) con el árbol de procesos y
+ *                       la hora que dice la prueba, y la casa de juguete. Con `plataforma`, el guion juzga el árbol con
+ *                       las reglas de esa plataforma (la prueba que arma un árbol de Mac lo dice también en Windows);
+ *                       sin ella, con las de la máquina. Sólo este ayudante la pasa: fuera de las pruebas, ningún
+ *                       guion le da otra a `exigir` (window-passed-guard.test.js)
  *   conVentana(env, { sesionEn: '<archivo>' }) → al salir, el guion deja en ese archivo su variable de sesión
  *   conVentana(env, { via: 'click' }) → la firma queda con esa vía (`click`: el click en el cuadro; `mensaje`: un
  *                       «aprobado» escrito) en vez de `ventana`. Con `automatica`, la firma de trámite: el guion la
@@ -120,7 +123,9 @@ function darPorPasada(ow) {
   // con el árbol de la prueba, nada pasa solo: la verificación de verdad, con ese árbol y la casa de juguete
   if (process.env.WINDOW_PASSED_TREE) {
     const deLaPrueba = JSON.parse(process.env.WINDOW_PASSED_TREE);
-    const conArbol = (o = {}) => exigir({ ...o, arbol: deLaPrueba.arbol, pid: deLaPrueba.pid, ahora: deLaPrueba.ahora, casa: os.homedir() });
+    // la plataforma, sólo si la prueba la dijo: sin ella, `exigir` usa la de la máquina
+    const plataforma = deLaPrueba.plataforma ? { plataforma: deLaPrueba.plataforma } : {};
+    const conArbol = (o = {}) => exigir({ ...o, arbol: deLaPrueba.arbol, pid: deLaPrueba.pid, ahora: deLaPrueba.ahora, casa: os.homedir(), ...plataforma });
     conArbol.porPasada = true;
     ow.exigir = conArbol;
     return;

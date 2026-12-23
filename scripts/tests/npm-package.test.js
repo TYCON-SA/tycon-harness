@@ -60,7 +60,7 @@ async function toyRun(box, args, extraEnv = {}, { npx = true } = {}) {
       "fs.appendFileSync(process.env.FAKE_LOG,JSON.stringify({argv:a,input:i,exec:process.execPath,file:__filename,commit:process.env.TYCON_NPX_COMMIT||null,repo:process.env.TYCON_NPX_REPO||null})+'\\n');",
       "process.exitCode=Number(process.env.FAKE_EXIT||0);", ''].join('\n'));
     if (npx) fs.writeFileSync(path.join(setup, 'harness', 'npx.js'), "'use strict';\n// el subcomando npx de juguete\n");
-    execFileSync('tar', ['-czf', tgz, '-C', path.join(box, npx ? 'src-n' : 'src-v'), 'example-harness-main']);
+    execFileSync(require(INDEX).tarCmd(), ['-czf', tgz, '-C', path.join(box, npx ? 'src-n' : 'src-v'), 'example-harness-main']);
   }
   const seen = [];
   const srv = http.createServer((q, r) => {

@@ -15,6 +15,7 @@ const { execFileSync } = require('child_process');
 const SCRIPTS = path.resolve(__dirname, '..');
 const GATE = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const { sinGitDelPadre } = require(path.join(SCRIPTS, 'lib', 'clean-git-env.js'));
+const { sh } = require('./lib/shell-path.js');
 
 const env = sinGitDelPadre({ GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' });
 
@@ -28,6 +29,8 @@ function laboratorio({ masEnMain = 0 } = {}) {
   const w = path.join(casa, 'w');
   git(w, 'config', 'user.email', 'prueba@ejemplo.test');
   git(w, 'config', 'user.name', 'prueba');
+  // los nombres largos de `masEnMain` pasan las 260 letras de una ruta de Windows: sin esto, ahí git no los agrega
+  git(w, 'config', 'core.longpaths', 'true');
   git(w, 'checkout', '-q', '-b', 'main');
   fs.mkdirSync(path.join(w, '.github', 'control-changes'), { recursive: true });
   fs.mkdirSync(path.join(w, 'src'));
@@ -97,17 +100,17 @@ test('Constancias_TraerMainARamaPropia_NoFrena', () => {
   const grande = laboratorio({ masEnMain: 6000 });
   for (const { casa, w } of [chico, grande]) {
     const adentro = correrEn(w, path.join(casa, 'estado'));
-    for (const c of ['git merge --no-commit origin/main', 'git merge origin/main', `cd ${w} && git merge --no-commit origin/main`,
+    for (const c of ['git merge --no-commit origin/main', 'git merge origin/main', sh`cd ${w} && git merge --no-commit origin/main`,
       'git merge --no-commit origin/main 2>&1 | tail -3; git diff --name-only --diff-filter=U']) {
       assert.ok(!adentro(c).block, `pasa en ${path.basename(casa)}: ${c}\n${adentro(c).block}`);
     }
     // la sesión parada fuera de todo repo (la carpeta de arriba)
     const afuera = correrEn(casa, path.join(casa, 'estado'));
-    for (const c of [`cd ${w}; git merge --no-commit origin/main`, `cd ${w} && git merge --no-commit origin/main`]) {
+    for (const c of [sh`cd ${w}; git merge --no-commit origin/main`, sh`cd ${w} && git merge --no-commit origin/main`]) {
       assert.ok(!afuera(c).block, `pasa desde afuera: ${c}\n${afuera(c).block}`);
     }
     // con GIT_DIR, git corre aunque la carpeta no sea un repo: se sigue mirando
-    assert.ok(afuera(`GIT_DIR=${w}/.git git merge --no-commit con-firma`).block, 'frena con GIT_DIR');
+    assert.ok(afuera(sh`GIT_DIR=${w}/.git git merge --no-commit con-firma`).block, 'frena con GIT_DIR');
   }
   // una rama que trae una constancia que main no tiene se sigue mirando, aunque el diff sea grande
   const { casa, w } = grande;
@@ -120,5 +123,5 @@ test('Constancias_TraerMainARamaPropia_NoFrena', () => {
   const adentro = correrEn(w, path.join(casa, 'estado'));
   assert.match(String(adentro('git merge --no-commit con-firma').block || ''), /nueva\.json/);
   const afuera = correrEn(casa, path.join(casa, 'estado'));
-  assert.ok(afuera(`GIT_DIR=${w}/.git git merge --no-commit con-firma`).block, 'frena con GIT_DIR desde afuera');
+  assert.ok(afuera(sh`GIT_DIR=${w}/.git git merge --no-commit con-firma`).block, 'frena con GIT_DIR desde afuera');
 });

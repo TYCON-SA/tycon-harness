@@ -32,6 +32,8 @@ const NOMBRADOR = path.join(TCG, 'scripts', 'controls-bench', 'report-name.js');
 const E = require(EXAMEN);
 const N = require(NOMBRADOR);
 const RT = require(path.join(TCG, 'scripts', 'lib', 'result-travel.js'));
+// niega y devuelve permisos en cualquier sistema: en Windows `chmod` no saca la lectura de una carpeta
+const NA = require('./lib/no-access.js');
 
 // El estado renombrado a inglés: el nombre viejo sale del mapa (no se escribe literal).
 // En la copia pública el mapa no viaja: esos casos se saltean con motivo (sin nombre viejo no hay nada que migrar).
@@ -1246,12 +1248,12 @@ test('T29 la_denuncia_sobrevive_a_que_otra_parte_se_rompa', () => {
   // silencio: exactamente el modo de fallo que la pieza existe para cerrar.
   const b = banco();
   const bench = path.join(b.repo, 'scripts', 'controls-bench', '.bench');
-  fs.chmodSync(bench, 0o000);                       // leer la carpeta del banco ahora tira
+  NA.sinLectura(bench);                             // leer la carpeta del banco ahora tira
   try {
     const a = avisar(b);
     assert.strictEqual(a.status, 0, 'sigue sin romper el arranque');
     assert.match(a.stdout, /NO ESTÁ CORRIENDO/, 'y la denuncia SALE igual');
-  } finally { fs.chmodSync(bench, 0o755); }
+  } finally { NA.devolver(bench, 0o755); }
 });
 
 test('T30 reporte_sin_ningun_caso_medido_no_es_completo', () => {
@@ -2461,7 +2463,9 @@ test('T99 los ejecutables falsos compartidos siguen como se escribieron: ningún
   assert.ok(EJECUTABLES.size > 0, 'la suite no armó ningún ejecutable compartido');
   for (const [contenido, fuente] of EJECUTABLES) {
     assert.strictEqual(fs.readFileSync(fuente, 'utf8'), contenido, `${fuente}: alguien lo reescribió`);
-    assert.strictEqual(fs.statSync(fuente).mode & 0o777, 0o555, `${fuente}: alguien le cambió los permisos`);
+    // en Windows no hay bit de ejecución: el archivo de sólo lectura se ve como 444
+    const modoEsperado = process.platform === 'win32' ? 0o444 : 0o555;
+    assert.strictEqual(fs.statSync(fuente).mode & 0o777, modoEsperado, `${fuente}: alguien le cambió los permisos`);
   }
 });
 

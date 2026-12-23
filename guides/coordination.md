@@ -1093,10 +1093,12 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
   pestaña destino.
 
-**Pasar el tope no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es la firma
-`adhoc-lane:sobre-cupo`, y la elige el dueño: con su
+**Pasar el tope, casi siempre, no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es
+la firma `adhoc-lane:sobre-cupo`, y la elige el dueño: con su
 click en el cuadro, en la pestaña que hace el trabajo o en la tuya mientras seas la coordinadora vigente, o en su
-terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No valen un «aprobado» reenviado ni la delegación. Cuentan sólo
+terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No vale un «aprobado» reenviado. La firmás vos por
+delegación sólo si el perfil la nombra en `approvals.delegated_signing` y la lista es de los repos del arnés que nombra
+`team-repos.json`, sin nada de riesgo alto: queda anotado y sale en el parte. En un producto, siempre el dueño. Cuentan sólo
 los archivos de implementación que el arreglo cambió: lo traído de `main`, las pruebas, las guías y las sondas no suman. Al
 pasar el cupo, el arreglo frena al editar y no guarda, y el mensaje recomienda la historia. Límite: mide la rama en la que se
 trabaja y lo que ya está en el disco. Trabajo armado en otra rama y empujado por su nombre, o creado en el mismo comando que
@@ -1617,6 +1619,12 @@ muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado 
 puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
 sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
 
+**Una máquina que ya leía el tablero del sitio no pasa sola al suyo.** Si el sitio contesta que no tiene tablero, que no
+tiene disco o que no tiene centro, puede ser un disco vacío o sin montar: contesta igual que un sitio sin migrar. Cada
+cambio queda en la cola de la máquina, `board.js` lo dice, y sale cuando el sitio vuelve a tener el tablero. El sitio
+dice «sin tablero» sólo con su carpeta del tablero limpia: si queda un rastro (el contador, la historia, la marca de la
+migración o un temporal), dice que lo perdió, y nombra los temporales que no pudo recuperar solo.
+
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
 contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el
@@ -1682,9 +1690,12 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   dueño lee para decidir, no para seguir el trabajo por dentro.
 - **Las sesiones no se escriben entre sí.** Lo que una le quiere decir a otra se lo manda a la coordinadora con el texto
   listo, y ella lo reenvía. Por qué: si no, reparte dos veces lo mismo y pierde el hilo.
-- **Una sesión no abre un cuadro en su propia pestaña.** Lo que necesita a una persona se lo pasa a la coordinadora y sigue
-  con otra cosa. Si es una firma del dueño: se le avisa, y si no contesta, se sigue. Por qué: un cuadro deja la sesión
-  parada hasta que alguien lo vea, y eso pueden ser horas.
+- **Una sesión no abre un cuadro en su propia pestaña, ni le escribe ahí la pregunta al dueño.** Lo que necesita a una
+  persona se lo pasa a la coordinadora y sigue con otra cosa. Si necesita un sí del dueño, le manda la pregunta exacta,
+  con el contexto, las opciones y lo que cuesta cada una, y ella le trae su respuesta textual; `coordination.js open` lo
+  pone en el encargo de cada sesión que abre. Si es una firma del dueño: se le avisa, y si no contesta, se sigue. Por
+  qué: un cuadro deja la sesión parada hasta que alguien lo vea, y eso pueden ser horas; una pregunta escrita en la
+  pestaña no queda en la lista de la coordinadora, y el dueño tiene que ir a buscarla.
 - **Una sesión trabada esperando al dueño se le avisa ya.** Cuál es, qué tiene que contestar y la respuesta recomendada.
   Por qué: una sesión parada sin que nadie lo sepa pierde el tiempo de todos.
 - **Antes de decir «te toca», se le pregunta a la sesión.** El dueño escribe en las pestañas sin pasar por la coordinadora.
@@ -1772,7 +1783,8 @@ la de un producto. Cada una, con su porqué.
   Cada empuje lanza unos 14 trabajos de CI, y GitHub corre unos 20 a la vez. Si `main` no se mueve, se cuentan los
   trabajos en espera antes de culpar a un pedido. Por qué: los empujes de más llenan la cola de todos, y un pedido que
   espera no es un pedido roto. El freno de empujes deja hasta 3 pedidos con la CI en marcha; una organización con más
-  máquinas de CI lo sube con `coordination.max_running_prs` en el perfil del equipo (sólo desde el perfil).
+  máquinas de CI lo sube con `coordination.max_running_prs` en el perfil del equipo (sólo desde el perfil). Un pedido en
+  borrador ocupa lugar sólo mientras su ejecución está en curso: en cola no cuenta.
 - **Nunca se cierra un turno con «¿seguimos?».** Una sesión que espera recibe trabajo. Por qué: con el dueño ausente,
   esa pregunta no la contesta nadie y la sesión queda parada.
 - **Con el dueño ausente no se abre un cuadro.** Se le avisa por el canal de avisos del equipo, si el perfil lo pide

@@ -18,12 +18,21 @@ const path = require('path');
  * `~+`, `$(realpath .)` y `$OLDPWD` (con `carpetaAnterior`). La raíz del repo (`$(git rev-parse --show-toplevel)`), con
  * `raiz`. Lo que no se nombra queda igual. Sirve para leer el comando una vez más: un `rm $PWD/specs/h.md` borra la
  * historia igual que `rm specs/h.md`.
+ *
+ * Una carpeta de Windows con unidad (`C:\…`) se escribe con `/` (`C:/…`, `driveSlashPath` de la regla común de rutas):
+ * el comando se vuelve a leer como bash, y sin comillas bash toma cada `\` como escape y la ruta queda otra. Una carpeta
+ * de Mac o Linux empieza con `/` y queda como está.
  */
-function conCarpetasNombradas(cmd, carpeta, { raiz = null, carpetaAnterior = null } = {}) {
+function conCarpetasNombradas(cmd, carpetaNativa, { raiz: raizNativa = null, carpetaAnterior: anteriorNativa = null } = {}) {
+  const { driveSlashPath } = require('./path-resolver.js');
+  const carpeta = driveSlashPath(carpetaNativa);
+  const raiz = driveSlashPath(raizNativa);
+  const carpetaAnterior = driveSlashPath(anteriorNativa);
   let s = String(cmd)
     // la forma sola entre comillas dobles y pegada a lo que sigue (`"$PWD"/docs`): sin las comillas, para que la palabra no
-    // se parta en dos (la carpeta sola quedaría como la raíz de un `find`)
-    .replace(/"(\$\{?PWD\}?|\$\(\s*(?:command\s+|builtin\s+)?(?:\/bin\/)?pwd(?:\s+-[LP])?\s*\))"(?=[^\s;&|)])/g, () => (/[\s'"$`\\]/.test(carpeta) ? `"${carpeta}"` : carpeta))
+    // se parta en dos (la carpeta sola quedaría como la raíz de un `find`). Entre comillas salvo que la carpeta tenga sólo
+    // caracteres que el shell no lee aparte: un `&`, un `;` o un paréntesis también partirían la palabra
+    .replace(/"(\$\{?PWD\}?|\$\(\s*(?:command\s+|builtin\s+)?(?:\/bin\/)?pwd(?:\s+-[LP])?\s*\))"(?=[^\s;&|)])/g, () => (/^[\w@%+=:,./~-]+$/.test(carpeta) ? carpeta : `"${carpeta}"`))
     .replace(/\$\{PWD(?:(?::?[-=])[^}]*|%%?[^}]*)?\}|\$PWD(?!\w)/g, () => carpeta)
     .replace(/\$\(\s*(?:command\s+|builtin\s+)?(?:\/bin\/)?pwd(?:\s+-[LP])?\s*\)|`\s*(?:\/bin\/)?pwd(?:\s+-[LP])?\s*`/g, () => carpeta)
     .replace(/\$\(\s*realpath\s+\.\s*\)/g, () => carpeta)
@@ -292,7 +301,7 @@ function destinoEnLaPapeleraConSubcomando(palabra) {
   if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
   const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
   // en Windows la casa es `C:\Users\x`, y en un comando se escribe con `/`
-  const casa = os.homedir().replace(/^[A-Za-z]:\\.*/, (c) => c.split('\\').join('/')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const casa = require('./path-resolver.js').slashPath(os.homedir()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
   if (!m) return null;
   // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
@@ -425,7 +434,8 @@ const TYCON_HOME = (() => {
 function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []) {
   const casa = process.env.HOME || os.homedir();
   const r = path.resolve(String(ruta));
-  const bajo = (p) => r === p || r.startsWith(p + path.sep);
+  const R = require('./path-resolver.js');
+  const bajo = (p) => R.isInside(r, p);
   if ([path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some(bajo)) return true;
   if (armado) return false;
   const tmp = os.tmpdir();
@@ -433,8 +443,11 @@ function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []
   try { real = require('fs').realpathSync(tmp); } catch (_) { /* sin ella, la de la variable */ }
   // la carpeta de un trabajo de Claude Code: `jobs/<id>/tmp` dentro de la carpeta de Claude Code de la casa
   const jobs = TYCON_HOME ? path.join(TYCON_HOME.claudeDir(casa), 'jobs') : null;
-  const deUnTrabajo = !!jobs && r.startsWith(jobs + path.sep) && /^[^\\/]+[\\/]tmp(?:[\\/]|$)/.test(r.slice(jobs.length + 1));
-  const temporal = ['/tmp', '/private/tmp', tmp, real].some(bajo) || deUnTrabajo;
+  const desdeJobs = jobs ? R.relativeInside(jobs, r) : null;
+  const deUnTrabajo = !!desdeJobs && /^[^/]+\/tmp(?:\/|$)/.test(desdeJobs);
+  // `/tmp` es una carpeta sólo fuera de Windows: ahí la regla común la leería como `\tmp` de la unidad actual
+  const fijas = process.platform === 'win32' ? [] : ['/tmp', '/private/tmp'];
+  const temporal = [...fijas, tmp, real].some(bajo) || deUnTrabajo;
   const sigue = despues.some((t) => /^\s*(?:(?:sudo|command|env|then|do)\s+)*(?:cp|mv|rsync|ditto|install|scp|tar|zip|ln)\b/.test(String(t))
     && String(t).includes(path.basename(r)));
   return temporal && !sigue && !dentroDeUnRepo(r);

@@ -44,6 +44,8 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SK="$AQUI/skills/tycon-pipeline/scripts"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# has_path: la ruta escrita de cualquier forma (en Windows el reporte la trae como `C:\…`)
+. "$AQUI/scripts/tests/lib/native-path.sh"
 fallos=0; pasaron=0
 ok(){ echo "✅ evidencia: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ evidencia: $1"; fallos=$((fallos+1)); }
@@ -52,6 +54,8 @@ command -v node >/dev/null || { echo "❌ evidencia: sin node no se puede medir 
 unset NODE_TEST_CONTEXT TYCON_EVIDENCE_KEY
 
 export HOME="$TMP/casa"; mkdir -p "$HOME/.claude/.tycon-pipeline"
+# en Windows node saca la carpeta personal de USERPROFILE: sin ella, la matriz y el humo leerían la casa real
+USERPROFILE="$(native_path "$HOME")"; export USERPROFILE
 GATES="$HOME/.claude/.tycon-pipeline/gates.log"
 # `curl` falso: el humo tiene que parecer un humo de verdad para la matriz (que mira el comando), sin red.
 mkdir -p "$TMP/bin"; printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/curl"; chmod +x "$TMP/bin/curl"
@@ -193,7 +197,7 @@ v6="$(veredicto_ac1 < "$TMP/m6.json")"
 if [ "$v6" != "RUNTIME" ] && [ "$v6" != "?" ]; then ok "T6 el humo viejo bajo 1.1 no cuenta (AC1: $v6)"
 else no "T6 el humo viejo bajo el número ambiguo no puede contar: AC1 dio «${v6}»"; fi
 huer="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const o=r.orphans||{};console.log(((o.unowned||[]).map(f=>require("path").basename(f))).join(","))' "$TMP/m6.json" 2>/dev/null)"
-if echo "$huer" | grep '1.1-smoke-ledger.jsonl' >/dev/null && grep -q "$E6/1.1-smoke-ledger.jsonl" "$TMP/m6.md" && grep -qi 'huérfana' "$TMP/m6.md"; then
+if echo "$huer" | grep '1.1-smoke-ledger.jsonl' >/dev/null && has_path "$(cat "$TMP/m6.md")" "$E6/1.1-smoke-ledger.jsonl" && grep -qi 'huérfana' "$TMP/m6.md"; then
   ok "T7 la evidencia vieja se reporta como huérfana, con su ruta"
 else no "T7 la huérfana tiene que aparecer en el reporte con su ruta: json «${huer}»"; fi
 amano="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const o=r.orphans||{};console.log(((o.handRenamed||[]).map(f=>require("path").basename(f))).join(","))' "$TMP/m6.json" 2>/dev/null)"
@@ -206,7 +210,7 @@ L9="$TMP/l9"; rm -rf "$L9"; mkdir -p "$L9"; git -C "$L9" init -q
 story "$L9/.specs/a/stories/1-1-x.md" 1.1
 story "$L9/.specs/b/stories/1-1-y.md" 1.1
 out9="$(cd "$L9" && node "$AQUI/scripts/lib/lint-story-frontmatter.js" 2>&1)"; rc9=$?
-if [ $rc9 -eq 0 ] && echo "$out9" | grep 'repetid' >/dev/null && echo "$out9" | grep '.specs/a/stories/1-1-x.md' >/dev/null && echo "$out9" | grep '.specs/b/stories/1-1-y.md' >/dev/null; then
+if [ $rc9 -eq 0 ] && echo "$out9" | grep 'repetid' >/dev/null && echo "$out9" | grep -E '\.specs[/\\]a[/\\]stories[/\\]1-1-x\.md' >/dev/null && echo "$out9" | grep -E '\.specs[/\\]b[/\\]stories[/\\]1-1-y\.md' >/dev/null; then
   ok "T9 número repetido: el lint lo avisa con las dos rutas y sale 0"
 else no "T9 el lint tiene que avisar el 1.1 repetido con sus rutas y salir 0 (salió $rc9): $(echo "$out9" | tail -3 | tr '\n' ' ')"; fi
 L10="$TMP/l10"; rm -rf "$L10"; mkdir -p "$L10"; git -C "$L10" init -q

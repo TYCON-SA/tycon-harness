@@ -80,3 +80,38 @@ test('T6 WindowsShim_OnWindows_LeavesTheExeNextToTheScript @fix-T-1076', { skip:
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), 'otro');
 });
+
+test('T7 WindowsShim_ProcessEnds_LeavesNothingInTheTempFolder @fix-T-1935', { skip: !IS_WIN && 'el lanzador .exe sólo se arma en Windows (en Mac y Linux el guion se lanza solo por su #!)' }, () => {
+  // un proceso aparte con su propia carpeta temporal, como la que el corredor le da a cada suite
+  const tmp = fs.mkdtempSync(path.join(work, 't7-tmp-'));
+  const tool = path.join(work, 't7', 'gh');
+  fs.mkdirSync(path.dirname(tool), { recursive: true });
+  fs.writeFileSync(tool, ECHO_TOOL, { mode: 0o755 });
+  const r = run(process.execPath, [path.join(__dirname, 'lib', 'fake-tool.js'), 'shim', tool], { env: { ...process.env, TMP: tmp, TEMP: tmp, TMPDIR: tmp } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(`${tool}.exe`), 'el .exe queda al lado del guion');
+  assert.deepStrictEqual(fs.readdirSync(tmp), [], 'la carpeta del lanzador se borra cuando el proceso termina');
+  const sale = run(tool, ['uno']);
+  assert.strictEqual(sale.status, 7, sale.stderr);
+  assert.match(sale.stdout, /arg=\[uno\]/);
+});
+
+test('T8 ReleaseShim_ProcessAlive_EmptiesTheTempFolderAndToolsStillRun @fix-T-2011', () => {
+  const tmp = fs.mkdtempSync(path.join(work, 't8-tmp-'));
+  const dir = path.join(work, 't8');
+  const script = `const fs = require('fs');
+const { fakeTool, releaseShim } = require(${JSON.stringify(path.join(__dirname, 'lib', 'fake-tool.js'))});
+const [dir, tmp] = process.argv.slice(1);
+releaseShim();
+fakeTool(dir, 'gh', '#!/bin/sh\\nexit 7\\n');
+releaseShim();
+const alive = fs.readdirSync(tmp);
+fakeTool(dir, 'az', '#!/bin/sh\\nexit 8\\n');
+console.log(JSON.stringify(alive));`;
+  const r = run(process.execPath, ['-e', script, dir, tmp], { env: { ...process.env, TMP: tmp, TEMP: tmp, TMPDIR: tmp } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [], 'con el proceso vivo quedó la carpeta del lanzador');
+  assert.deepStrictEqual(fs.readdirSync(tmp), [], 'al terminar quedó la carpeta del segundo lanzador');
+  assert.strictEqual(run(path.join(dir, 'gh'), []).status, 7);
+  assert.strictEqual(run(path.join(dir, 'az'), []).status, 8);
+});

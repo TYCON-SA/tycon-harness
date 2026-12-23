@@ -13,6 +13,9 @@
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# RAIZ y los temporales entran en el código de `node -e` y de python: en Windows van en la forma que lee node.
+. "${RAIZ}/scripts/tests/lib/native-path.sh"
+RAIZ="$(native_path "${RAIZ}")"
 TABLERO="${RAIZ}/scripts/nightly/dashboard/dashboard.js"
 # 🔴 La suite nunca lee la carpeta bajada del buzón de ESTA máquina: apunta a la nada.
 export TYCON_MAILBOX_DIR="/nonexistent/tablero-corridas-test/corridas-buzon"
@@ -181,7 +184,7 @@ S3="33333333-3333-4333-8333-333333333333"
 
 # ── T1 · registro ausente → gris con motivo, exit 0, ningún cero dibujado ──────────────────────
 # 🔴 Falla con: tratar la fuente como obligatoria (exit 2) o dibujar «0 corridas» en la ficha.
-T=$(mktemp -d); generar "${T}/no-existe" "${T}/o.html" "${T}/log"
+T=$(native_path "$(mktemp -d)"); generar "${T}/no-existe" "${T}/o.html" "${T}/log"
 [ "${RC}" -eq 0 ] && ok "T1 registro ausente → exit 0 (fue ${RC})" || mal "T1 esperaba exit 0, fue ${RC}"
 [ -f "${T}/o.html" ] && ok "T1 la página se escribió igual" || mal "T1 no escribió la página"
 grep -q 'no está el registro de ejecuciones' "${T}/o.html" && ok "T1 la página dice el motivo" || mal "T1 falta el motivo del gris"
@@ -206,7 +209,7 @@ PY2
 
 # ── T3 · una corrida por sesión: dos archivos del mismo sessionId → una fila, la más nueva ──────
 # 🔴 Falla con: contar archivos (el registro real trae corridas dobles).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"archivedAt":"2026-08-15T09:00:00.000Z","marker":{"storyId":"VIEJA"}}' vieja.json
 volcado "${T}/r" "${S1}" "" '{"archivedAt":"2026-08-15T10:00:00.000Z","marker":{"storyId":"NUEVA"}}' nueva.json
 J="$(modelo_json "${T}/r")"
@@ -223,7 +226,7 @@ rm -rf "${T}"
 # ── T3c · dos corridas de la MISMA sesión (arranques distintos) → dos filas, cada una con su consumo ──
 # Cada corrida trae sólo el consumo de su tramo de la sesión: juntarlas en una perdería el de la otra.
 # 🔴 Falla con: deduplicar por la sesión sola (queda una fila), o darles el mismo id (el enlace abre la otra).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T08:00:00Z" '{"marker":{"storyId":"PRIMERA"},"consumo":{"tokens":{"in":111},"tramo":{"desde":"2026-08-15T07:50:00.000Z","hasta":null}}}' primera.json
 volcado "${T}/r" "${S1}" "2026-08-15T14:00:00Z" '{"marker":{"storyId":"SEGUNDA"},"consumo":{"tokens":{"in":222},"tramo":{"desde":"2026-08-15T13:50:00.000Z","hasta":null}}}' segunda.json
 volcado "${T}/r" "${S2}" "2026-08-15T16:00:00Z" '{"marker":{"storyId":"SOLA"}}' sola.json
@@ -244,7 +247,7 @@ rm -rf "${T}"
 # ── T3d · dos corridas VIEJAS de la misma sesión (sin tramo) → el consumo de la sesión una sola vez ──
 # Medidas antes del recorte, cada una trae el consumo de la sesión entera, y sin la conversación no se recalculan.
 # 🔴 Falla con: publicar el consumo de las dos (se suma dos veces la sesión).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T08:00:00Z" '{"archivedAt":"2026-08-15T10:00:00.000Z","marker":{"storyId":"VIEJA-A"},"consumo":{"tokens":{"in":900}}}' vieja-a.json
 volcado "${T}/r" "${S1}" "2026-08-15T14:00:00Z" '{"archivedAt":"2026-08-15T16:00:00.000Z","marker":{"storyId":"VIEJA-B"},"consumo":{"tokens":{"in":900}}}' vieja-b.json
 J="$(modelo_json "${T}/r")"
@@ -259,7 +262,7 @@ rm -rf "${T}"
 
 # ── T3b · un JSON roto y uno sin sessionId se CUENTAN y se dicen ───────────────────────────────
 # 🔴 Falla con: `continue` mudo → el universo achica sin que nadie lo vea.
-T=$(mktemp -d); mkdir -p "${T}/r"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/r"
 volcado "${T}/r" "${S1}"
 echo '{ esto no es json' > "${T}/r/roto.json"
 volcado "${T}/r" "${S2}" "" '{"marker":{"sessionId":null}}' sin-sesion.json
@@ -270,7 +273,7 @@ rm -rf "${T}"
 
 # ── T4 · ANTI-FUGA: ningún campo prohibido del volcado llega al HTML ───────────────────────────
 # 🔴 Falla con: pasar el volcado entero al cliente (JSON.stringify del dump) → todo se filtra.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"; generar "${T}/r" "${T}/o.html" "${T}/log"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; generar "${T}/r" "${T}/o.html" "${T}/log"
 for marca in FUGA_STORYPATH FUGA_FILE_TOUCHED FUGA_SNAPSHOT FUGA_FILEEVENT FUGA_PROMPT_DEL_DEV wf_FUGA_RUNID FUGA_EVIDENCE FUGA_CMD "${S1}" "/Users/" "/private/tmp"; do
   n="$(grep -c -F -- "${marca}" "${T}/o.html")"
   [ "${n}" -eq 0 ] && ok "T4 no se filtra ${marca}" || mal "T4 SE FILTRA ${marca} (${n} veces)"
@@ -279,7 +282,7 @@ rm -rf "${T}"
 
 # ── T4b · el mensaje rescatado pasa OTRA VEZ por el saneado al dibujarse ───────────────────────
 # 🔴 Falla con: confiar en que el rescate ya saneó → un volcado viejo publica la ruta del cliente.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:23:47.000Z","check":"tests","status":"red:exit=1","cmd":"x","exit":1,"mensaje":"error en /Users/dev/SourceCode/Cliente Grande SA/a.ts sesión 99999999-9999-4999-8999-999999999999"}]}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 grep -q 'Cliente Grande' "${T}/o.html" && mal "T4b el nombre del cliente llegó a la página" || ok "T4b la ruta del cliente no llega"
@@ -297,7 +300,7 @@ R216="$(HOME=/Users/otro node -e "const p=require('${CORR216}').producto;console
 
 # ── T4c · el producto es el nombre corto, nunca la ruta ────────────────────────────────────────
 # 🔴 Falla con: publicar repoPath (T4 lo caza; éste fija la FORMA correcta).
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/tycon-claude-guides"}}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -308,7 +311,7 @@ rm -rf "${T}"
 
 # ── T5 · sin `costo` no es «0 agentes» ─────────────────────────────────────────────────────────
 # 🔴 Falla con: rellenar con 0 → la mediana baja en silencio.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"costo":null}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 F="$(cliente "${T}/o.html" container fichas)"
@@ -322,7 +325,7 @@ rm -rf "${T}"
 
 # ── T6 · sin `gates` no es verde ───────────────────────────────────────────────────────────────
 # 🔴 Falla con: `gates || []` → cero errores, chip verde.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"gates":null}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 J="$(modelo_json "${T}/r")"
@@ -336,7 +339,7 @@ rm -rf "${T}"
 
 # ── T7 · consumo borrado no es «0 tokens» ──────────────────────────────────────────────────────
 # 🔴 Falla con: contar tokens: 0 → la mediana se desploma.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"consumo":{"estado":"borrada","motivo":"MOTIVO_DEL_VOLCADO la conversación ya no está","tokens":null,"por_modelo":null,"por_paso":null,"fuera_de_ventana":null,"respuestas":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 F="$(cliente "${T}/o.html" container fichas)"
@@ -351,7 +354,7 @@ rm -rf "${T}"
 # ── T7b · el MOTIVO que viene del volcado también se sanea ─────────────────────────────────────
 # 🔴 Falla con: el motivo de «borrada» del rescate dice «se buscó
 #    <sessionId>.jsonl en las 1970 carpetas» → 144 identificadores de sesión en la página.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"consumo":{"estado":"borrada","motivo":"se buscó 77777777-7777-4777-8777-777777777777.jsonl bajo /Users/dev/.claude/projects","tokens":null,"por_modelo":null,"por_paso":null,"fuera_de_ventana":null,"respuestas":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 grep -q '77777777-7777' "${T}/o.html" && mal "T7b el identificador de sesión del motivo llegó a la página" || ok "T7b el motivo del volcado sale sin identificador de sesión"
@@ -361,7 +364,7 @@ rm -rf "${T}"
 # ── T8 · medianas con n y universo; semanas vacías del medio en 0 ──────────────────────────────
 # 🔴 Falla con: omitir la semana sin corridas (el eje miente) o sacar el denominador.
 #    Duraciones DISTINTAS (1 h, 2 h, 4 h): un fixture empatado esconde el criterio.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:00:00Z" '{"marker":{"lastTouch":"2026-08-10T06:00:00.000Z"}}'
 volcado "${T}/r" "${S2}" "2026-08-11T05:00:00Z" '{"marker":{"lastTouch":"2026-08-11T07:00:00.000Z"}}'
 volcado "${T}/r" "${S3}" "2026-08-25T05:00:00Z" '{"marker":{"lastTouch":"2026-08-25T09:00:00.000Z"}}'
@@ -374,7 +377,7 @@ rm -rf "${T}"
 
 # ── T9 · el filtro recalcula: con un rango imposible no quedan números ─────────────────────────
 # 🔴 Falla con: dibujar la capa ejecutiva en el servidor → el filtro no la toca.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"; generar "${T}/r" "${T}/o.html" "${T}/log"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; generar "${T}/r" "${T}/o.html" "${T}/log"
 F="$(cliente "${T}/o.html" impossible-filter)"
 grep -q '0 ejecuciones' <<< "${F}" && ok "T9 con el filtro imposible dice «0 ejecuciones» (story 2.79, AC 60)" || mal "T9 el filtro imposible no dice «0 ejecuciones»"
 grep -q 'n=1 de 1' <<< "${F}" && mal "T9 la capa ejecutiva siguió mostrando números viejos" || ok "T9 no quedan números viejos"
@@ -385,7 +388,7 @@ rm -rf "${T}"
 
 # ── T10 · «sin estado» nunca cuenta como «pasó» ────────────────────────────────────────────────
 # 🔴 Falla con: `status && status !== 'green'` → la sin estado entra como pasó.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","check":"a","cmd":"x"},{"ts":"2026-08-15T06:11:00.000Z","check":"b","status":"red:exit=1","cmd":"x","exit":1},{"ts":"2026-08-15T06:12:00.000Z","check":"c","status":"blocked","cmd":"x"},{"ts":"2026-08-15T06:13:00.000Z","check":"d","status":"green","cmd":"x"}]}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -396,7 +399,7 @@ rm -rf "${T}"
 
 # ── T11 · rebotes idénticos y consecutivos se agrupan ×N; iguales SEPARADOS no ─────────────────
 # 🔴 Falla con: no agrupar (cinco filas tapan la corrida) / agrupar sin exigir adyacencia (borra una vuelta).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:35:02.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"},{"ts":"2026-08-15T06:35:16.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"},{"ts":"2026-08-15T06:35:20.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"},{"ts":"2026-08-15T06:35:30.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"},{"ts":"2026-08-15T06:35:34.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"}]}'
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"gates":[{"ts":"2026-08-16T06:35:02.000Z","check":"shared-surface","status":"blocked","cmd":"x"},{"ts":"2026-08-16T06:40:02.000Z","check":"shared-surface","status":"green","cmd":"x"},{"ts":"2026-08-16T06:45:02.000Z","check":"shared-surface","status":"blocked","cmd":"x"}]}'
 J="$(modelo_json "${T}/r")"
@@ -417,7 +420,7 @@ rm -rf "${T}"
 
 # ── T12 · un rojo sin mensaje lo dice; con mensaje, lo muestra ─────────────────────────────────
 # 🔴 Falla con: dejar la celda vacía → «encontró un error · salida 2» sin decir cuál.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","check":"build","status":"red:exit=2","cmd":"x","exit":2},{"ts":"2026-08-15T06:20:00.000Z","check":"tests","status":"red:exit=1","cmd":"x","exit":1,"mensaje":"MENSAJE_RESCATADO expected 2 got 3"}]}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 D="$(cliente "${T}/o.html" detail 0)"
@@ -434,7 +437,7 @@ rm -rf "${T}"
 # ── T13 · T5 Dashboard_StepNamesFromTable — los nombres de paso salen de lib/steps.js ─────
 # 🔴 Falla con: leer el título `# Step N — …` de cada archivo de paso (los nombres llanos salen de otra tabla) / tipear los nombres acá (se separan de la tabla). Un archivo de paso con otro título no cambia nada:
 # TYCON_SKILLS_DIR apunta a propósito a un skill con un título viejo, para probar que ya no se lee de ahí.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 mkdir -p "${T}/skills/tycon-pipeline/steps"
 printf '# Step 4 — TITULO_VIEJO\n' > "${T}/skills/tycon-pipeline/steps/step-05-implement.md"
 J="$(TYCON_SKILLS_DIR="${T}/skills" modelo_json "${T}/r")"
@@ -452,7 +455,7 @@ rm -rf "${T}"
 
 # ── T13b · las notas (fuera de ventana, evaluaciones previas) van FUERA del SVG ────────────────
 # 🔴 Falla con: escribirlas dentro del SVG → se montan sobre el eje.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"consumo":{"fuera_de_ventana":349000},"gates":[{"ts":"2026-08-15T05:40:00.000Z","check":"build","status":"green","cmd":"x"},{"ts":"2026-08-15T06:10:00.000Z","check":"build","status":"green","cmd":"x"}]}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 cliente "${T}/o.html" detail 0 > "${T}/det.html"
@@ -471,7 +474,7 @@ grep -q "require('./common')" "${RAIZ}/scripts/nightly/dashboard/dashboard.js" &
 
 # ── T16 · contrato de salida ──────────────────────────────────────────────────────────────────
 # 🔴 Falla con: salir 0 sin escribir → «midió» sin página.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 node "${TABLERO}" --view runs --runs-dir "${T}/r" --output "${T}/no-existe/sub/o.html" >/dev/null 2>&1; RC=$?
 [ "${RC}" -eq 3 ] && ok "T16 carpeta de salida imposible → exit 3 (fue ${RC})" || mal "T16 esperaba exit 3, fue ${RC}"
 mkdir -p "${T}/dash"
@@ -504,7 +507,7 @@ R="$(node -e "const c=require('${CORR}').clasificar;console.log([c('presente'),c
 
 # ── T21 · el gráfico de TOKENS por paso declara los tramos fusionados (como el de tiempo) ──────
 # 🔴 Falla con: pasar 0 como «fusionados» → el 95 % del consumo de una corrida desaparece sin nota.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepTimings":{"5":{"completedAt":"2026-08-15T07:28:47.000Z"},"6":{"completedAt":"2026-08-15T07:20:47.000Z"}}},"consumo":{"por_paso":{"0":10000,"1":10000,"4":10000,"5+6":600000,"8":10000}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 K="$(cliente "${T}/o.html" container ppk)"
@@ -513,7 +516,7 @@ rm -rf "${T}"
 
 # ── T22 · «quedó en <paso>» con huecos en stepsCompleted ─────────────────────────────────────
 # 🔴 Falla con: length-1 → [0,1,4,5,6,7] dice «quedó en Revisores». Las filas: el 6 y el 7 viejos son Hallazgos (fila 8).
-T=$(mktemp -d); volcado "${T}/r" "${S1}" "" '{"marker":{"stepsCompleted":[0,1,4,5,6,7]}}'
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}" "" '{"marker":{"stepsCompleted":[0,1,4,5,6,7]}}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
 import json,sys; c=json.loads(sys.argv[1])['corridas'][0]; assert c['ultimo_paso']==8 and not c['llego_al_final'], c['ultimo_paso']" "${J}" && ok "T22 ultimo_paso = la fila de Hallazgos con huecos" || mal "T22 ultimo_paso mal calculado"
@@ -525,7 +528,7 @@ rm -rf "${T}"
 #    el plan», y la trama dice «sin marca» por pasos que nunca corrieron (caso real de la pestaña Ejecuciones).
 for CASO in '4|Implementar + pruebas' 'implement|Implementar'; do
   PASO="${CASO%%|*}"; NOMBRE="${CASO#*|}"
-  T=$(mktemp -d)
+  T=$(native_path "$(mktemp -d)")
   volcado "${T}/r" "${S1}" "" '{"marker":{"startedAt":"2026-10-22T14:10:37.000Z","stepsCompleted":[0,1,2,3],"stepTimings":{"0":{"startedAt":"2026-10-22T14:10:37.000Z","completedAt":"2026-10-22T14:11:16.000Z"},"1":{"completedAt":"2026-10-22T14:13:46.000Z"},"2":{"startedAt":"2026-10-22T14:14:03.000Z","completedAt":"2026-10-22T14:49:12.000Z"},"3":{"completedAt":"2026-10-22T14:50:03.000Z"},"4":null,"5":null,"6":null,"7":null,"8":null,"'"${PASO}"'":{"startedAt":"2026-10-22T14:50:03.600Z","completedAt":null},"0b":{"startedAt":"2026-10-22T14:10:45.000Z"}}}}'
   generar "${T}/r" "${T}/o.html" "${T}/log"
   grep -q "quedó en ${NOMBRE}<" "${T}/o.html" && ok "T22b (${PASO}) la fila dice «quedó en ${NOMBRE}»" || mal "T22b (${PASO}) la fila no dice «quedó en ${NOMBRE}»: $(grep -o 'quedó en [^<]*' "${T}/o.html" | head -1)"
@@ -539,7 +542,7 @@ done
 # 🔴 Falla con: contar como «no se llegaron a correr» las filas anteriores a donde quedó (corrieron sin marca); tomar
 #    un arranque viejo sin cierre, o una fecha inválida, como el paso en curso; no ver la otra vuelta de revisores.
 caso_22c() {  # $1 nombre · $2 parche del marcador · $3 «quedó en» esperado · $4 trama esperada (sin el title=)
-  local T; T=$(mktemp -d)
+  local T; T=$(native_path "$(mktemp -d)")
   volcado "${T}/r" "${S1}" "" "$2"
   generar "${T}/r" "${T}/o.html" "${T}/log"
   grep -q "quedó en $3<" "${T}/o.html" && grep -q "title=\"$4\"" "${T}/o.html" && ok "T22c $1" || mal "T22c $1: $(grep -o 'quedó en [^<]*' "${T}/o.html" | head -1) · $(grep -o 'class="falta"[^>]*title="[^"]*"' "${T}/o.html" | head -1)"
@@ -555,14 +558,14 @@ caso_22c 'una fecha de arranque inválida no cuenta como arrancado' \
 caso_22c 'otra vuelta de revisores, arrancada después de cerrar Hallazgos' \
   '{"marker":{"startedAt":"2026-10-22T14:10:37.000Z","stepsCompleted":[0,1,2,3,4,5,6],"stepTimings":{"5":{"startedAt":"2026-10-22T16:00:00.000Z","completedAt":"2026-10-22T15:00:00.000Z"},"6":{"completedAt":"2026-10-22T15:30:00.000Z"},"7":null,"8":null}}}' 'Revisores' 'Revisores quedó sin terminar; 1 paso no se llegó a correr'
 # la ejecución que llegó al final, con una fila sin marca: corrió, así que sigue diciendo «sin marca»
-T=$(mktemp -d); volcado "${T}/r" "${S1}" "" '{"marker":{"stepTimings":{"2":null}}}'
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}" "" '{"marker":{"stepTimings":{"2":null}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 grep -q 'class="falta" style="width:6px" title="1 paso sin marca"' "${T}/o.html" && ok "T22c la ejecución que llegó al final sigue diciendo «sin marca»" || mal "T22c la que llegó al final: $(grep -o 'class="falta"[^>]*title="[^"]*"' "${T}/o.html" | head -1)"
 rm -rf "${T}"
 
 # ── T23 · sin hora de inicio, las evaluaciones NO desaparecen ─────────────────────────────────
 # 🔴 Falla con: off() → null → todas van a «anteriores al inicio» y el detalle dice «ningún control encontró un error».
-T=$(mktemp -d); volcado "${T}/r" "${S1}" "" '{"marker":{"startedAt":null}}'
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}" "" '{"marker":{"startedAt":null}}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
 import json,sys; c=json.loads(sys.argv[1])['corridas'][0]
@@ -574,7 +577,7 @@ rm -rf "${T}"
 
 # ── T24 · tabla de controles y lista de eventos cuentan sobre el MISMO universo ────────────────
 # 🔴 Falla con: que la tabla cuente TODOS los gates (incluidos los anteriores al inicio) y la lista sólo los de la corrida.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T05:00:00.000Z","check":"build","status":"red:exit=2","cmd":"x","exit":2},{"ts":"2026-08-15T06:10:00.000Z","check":"build","status":"green","cmd":"x"}]}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -586,14 +589,14 @@ rm -rf "${T}"
 
 # ── T25 · --view desconocida → exit 1, no la otra página en silencio ─────────────────────────
 # 🔴 Falla con: que un `--view runz` genere la de seis preguntas.
-T=$(mktemp -d); node "${TABLERO}" --view runz --output "${T}/o.html" >/dev/null 2>&1; RC=$?
+T=$(native_path "$(mktemp -d)"); node "${TABLERO}" --view runz --output "${T}/o.html" >/dev/null 2>&1; RC=$?
 [ "${RC}" -eq 1 ] && [ ! -f "${T}/o.html" ] && ok "T25 --view desconocida → exit 1 sin página" || mal "T25 --view desconocida: rc=${RC}"
 rm -rf "${T}"
 
 # ── T26 · nombresDePasos dice por qué no pudo cargar la tabla ─────────────────────────────────
 # 🔴 Falla con: leer una tabla rota como «sin tabla». Los
 # nombres salen de lib/steps.js; el motivo trae el código del error.
-T=$(mktemp -d); printf 'module.exports = {' > "${T}/rota.js"
+T=$(native_path "$(mktemp -d)"); printf 'module.exports = {' > "${T}/rota.js"
 R="$(node -e "console.log(require('${CORR}').nombresDePasos('${T}/rota.js').motivo)")"
 grep -q 'no se pudo cargar (SyntaxError\|no se pudo cargar (.*Unexpected' <<< "${R}" && ok "T26 tabla rota → «no se pudo cargar» con su error" || mal "T26 tabla rota se reportó como: ${R}"
 R="$(node -e "console.log(require('${CORR}').nombresDePasos('${T}/nada.js').motivo)")"
@@ -621,7 +624,7 @@ python3 -c "import json;u=json.load(open('${RAIZ}/scripts/nightly/dashboard/sour
 
 # ── T9c · el filtro «sólo con consumo medido» filtra de verdad ────────────────────────────────
 # 🔴 Falla con: que ningún caso tilde ese casillero.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"consumo":{"estado":"borrada","motivo":"x","tokens":null,"por_modelo":null,"por_paso":null,"fuera_de_ventana":null,"respuestas":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 F="$(cliente "${T}/o.html" usage-filter)"
@@ -632,7 +635,7 @@ rm -rf "${T}"
 # ── T28 · sin el saneador, el mensaje del registro se RETIENE y se dice; los tramos no se cortan ──
 # 🔴 Falla con: que la rama `retenido` no tenga caso. Se copia scripts/ a un temporal
 #    y se borra tokens-digest.js — sin interruptores de entorno.
-T=$(mktemp -d); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; mkdir -p "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; mkdir -p "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
 volcado "${T}/r" "${S1}"
 J="$(node "${T}/c/copia/nightly/dashboard/runs.js" --runs-dir "${T}/r" --json --dry-run 2>/dev/null | python3 -c "
 import json,sys; raw=sys.stdin.read(); m=json.loads(raw[raw.find('{'):]); c=m['corridas'][0]
@@ -646,7 +649,7 @@ rm -rf "${T}"
 
 # ── T29 · el juicio de color sale del umbral, con datos ──────────────────────────────────────
 # 🔴 Falla con: que T27 mire sólo que la config exista.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"; volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"stepsCompleted":[0,1,2,3,4]}}'
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"stepsCompleted":[0,1,2,3,4]}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"; F="$(cliente "${T}/o.html" container fichas)"
 grep -q 'tile bad' <<< "${F}" && grep -q '>50%<' <<< "${F}" && ok "T29 1 de 2 al final (50 %) → rojo por umbral bad_max 0.5" || mal "T29 el 50 % no sale rojo"
 volcado "${T}/r" "${S3}" "2026-08-17T05:53:47Z"; volcado "${T}/r" "44444444-4444-4444-8444-444444444444" "2026-08-18T05:53:47Z"; volcado "${T}/r" "55555555-5555-4555-8555-555555555555" "2026-08-19T05:53:47Z"
@@ -656,7 +659,7 @@ rm -rf "${T}"
 
 # ── T30 · un sources.json ROTO no es «sin umbral»: se dice ──────────────────────────────────
 # 🔴 Falla con: catch → {} y las fichas pierden el color en silencio.
-T=$(mktemp -d); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
 echo '{ roto' > "${T}/c/copia/nightly/dashboard/sources.json"; volcado "${T}/r" "${S1}"
 node "${T}/c/copia/nightly/dashboard/runs.js" --runs-dir "${T}/r" --output "${T}/o.html" > "${T}/log" 2>&1
 grep -q 'umbrales NO LEÍDOS' "${T}/log" && grep -q 'no se pudo leer' "${T}/o.html" && ok "T30 sources.json roto → motivo en el resumen y en la página" || mal "T30 sources.json roto pasa en silencio"
@@ -664,7 +667,7 @@ rm -rf "${T}"
 
 # ── T31 · un umbral PRESENTE pero mal formado no juzga: neutro con motivo, en las dos páginas ────
 # 🔴 Falla con: comparar contra undefined da siempre «atención».
-T=$(mktemp -d); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
 python3 - "${T}/c/copia/nightly/dashboard/sources.json" <<'PY2'
 import json,sys; p=sys.argv[1]; c=json.load(open(p)); c['thresholds']['corridas_al_final']={"ok_min":0.8}; json.dump(c,open(p,'w'))
 PY2
@@ -679,7 +682,7 @@ grep -q 'mal formado' <<< "${R}" && ok "T31 (common.js) la ficha lleva el motivo
 R="$(node -e "const v=require('${RAIZ}/scripts/nightly/dashboard/common.js').umbralValido;console.log([v({direction:'mayor_es_mejor',ok_min:0.8,bad_max:0.5}),v({direction:'mayor_es_mejor',ok_min:0.8}),v({direction:'menor_es_mejor',ok_max:0.2,bad_min:0.4}),v({direction:'menor_es_mejor',ok_max:0.2}),v({direction:'mayor_es_mejor',ok_min:'',bad_max:true}),v({ok_min:1,bad_max:0})].join('|'))")"
 [ "${R}" = "true|false|true|false|false|false" ] && ok "T31 (common.js) umbralValido: mayor/menor válidos, sin número, mal tipeado ('' / true) y sin sentido" || mal "T31 (common.js) umbralValido dio: ${R}"
 # la copia del cliente: mismo veredicto con el umbral mal TIPEADO (isFinite global lo deja pasar)
-T=$(mktemp -d); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/c/copia"; cp -R "${RAIZ}/scripts/nightly" "${T}/c/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${T}/c/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${T}/c/copia/lib"
 python3 - "${T}/c/copia/nightly/dashboard/sources.json" <<'PY2'
 import json,sys; p=sys.argv[1]; c=json.load(open(p)); c['thresholds']['corridas_al_final']={"direction":"mayor_es_mejor","ok_min":"","bad_max":True}; json.dump(c,open(p,'w'))
 PY2
@@ -700,7 +703,7 @@ rm -rf "${T}"
 # que no tiene forma de nombre de máquina, y el registro local de ESTA máquina (TYCON_MACHINE=maq-a).
 # Los ids de estos casos chocan con los de los casos anteriores de esta suite: van con el prefijo «2.16-».
 S4="44444444-4444-4444-8444-444444444444"; S5="55555555-5555-4555-8555-555555555555"; S6="66666666-6666-4666-8666-666666666666"
-T=$(mktemp -d); C="${T}/buzon"; R="${T}/local"
+T=$(native_path "$(mktemp -d)"); C="${T}/buzon"; R="${T}/local"
 # red de seguridad: con el código roto, estos casos escribirían la vista en artifacts/; se borra al final del
 # bloque y T15 lo sigue denunciando igual (la huella AUSENTE se tomó al principio de la suite).
 volcado "${C}/maq-a" "${S1}" "2026-08-20T10:00:00Z" '{"archivedAt":"2026-08-20T12:00:00.000Z","marker":{"storyId":"A1"}}'
@@ -764,7 +767,7 @@ SELLO="$(grep -o '<b>Alcance:</b>[^<]*' "${T}/o.html")"
 grep -q 'maq-a 3' <<< "${SELLO}" && grep -q 'maq-b 1' <<< "${SELLO}" && grep -q 'sin declarar 2' <<< "${SELLO}" && ok "2.16-T14 con varias máquinas el sello las nombra con su conteo («${SELLO#*</b>}»)" || mal "2.16-T14 el sello dice: «${SELLO}»"
 grep -q 'esta máquina' <<< "${SELLO}" && mal "2.16-T14 el sello sigue diciendo «esta máquina» con datos mezclados" || ok "2.16-T14 ya no dice «esta máquina»"
 # una sola máquina (la carpeta bajada sólo con la propia) → lo de siempre
-T1C=$(mktemp -d); volcado "${T1C}/buzon/maq-a" "${S2}"; volcado "${T1C}/local" "${S6}"
+T1C=$(native_path "$(mktemp -d)"); volcado "${T1C}/buzon/maq-a" "${S2}"; volcado "${T1C}/local" "${S6}"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${T1C}/local" --mailbox "${T1C}/buzon" --output "${T1C}/o.html" >/dev/null 2>&1
 grep -q '<b>Alcance:</b> esta máquina' "${T1C}/o.html" && ok "2.16-T14 con una sola máquina el sello sigue diciendo «esta máquina»" || mal "2.16-T14 con una sola máquina: «$(grep -o '<b>Alcance:</b>[^<]*' "${T1C}/o.html")»"
 generar "${T1C}/local" "${T1C}/solo.html" "${T1C}/log"
@@ -773,7 +776,7 @@ grep -q 'maq-a' "${T1C}/solo.html" && mal "2.16-T14 sin carpeta bajada el nombre
 rm -rf "${T1C}"
 
 # ── T12b · sin el módulo de la subida (arnés partido): las locales salen «sin declarar» con motivo ──
-TS=$(mktemp -d); mkdir -p "${TS}/copia"; cp -R "${RAIZ}/scripts/nightly" "${TS}/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${TS}/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${TS}/copia/lib"; rm -f "${TS}/copia/metrics/upload-runs.js"
+TS=$(native_path "$(mktemp -d)"); mkdir -p "${TS}/copia"; cp -R "${RAIZ}/scripts/nightly" "${TS}/copia/nightly"; cp -R "${RAIZ}/scripts/metrics" "${TS}/copia/metrics"; cp -R "${RAIZ}/scripts/lib" "${TS}/copia/lib"; rm -f "${TS}/copia/metrics/upload-runs.js"
 volcado "${TS}/buzon/maq-b" "${S3}"; volcado "${TS}/local" "${S6}" "" '{"marker":{"storyId":"L6"}}'
 J16="$(node "${TS}/copia/nightly/dashboard/runs.js" --runs-dir "${TS}/local" --mailbox "${TS}/buzon" --json --dry-run 2>/dev/null | python3 -c "
 import json,sys; r=sys.stdin.read(); m=json.loads(r[r.find('{'):]); c=[x for x in m['corridas'] if x['story']=='L6'][0]
@@ -782,14 +785,14 @@ print('ok' if c['maquina'] is None and 'upload-runs.js' in (c['maquina_motivo'] 
 rm -rf "${TS}"
 # Una carpeta de máquina ilegible dentro de una carpeta legible también se dice en la PÁGINA
 # 🔴 Falla con: que sólo lo diga la consola y la página diga «1 de 1 archivos» y «esta máquina».
-TA=$(mktemp -d); volcado "${TA}/buzon/maq-a" "${S2}"; volcado "${TA}/buzon/maq-b" "${S3}"; volcado "${TA}/local" "${S6}"; chmod 000 "${TA}/buzon/maq-b"
+TA=$(native_path "$(mktemp -d)"); volcado "${TA}/buzon/maq-a" "${S2}"; volcado "${TA}/buzon/maq-b" "${S3}"; volcado "${TA}/local" "${S6}"; chmod 000 "${TA}/buzon/maq-b"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TA}/local" --mailbox "${TA}/buzon" --output "${TA}/o.html" >/dev/null 2>&1
 chmod 755 "${TA}/buzon/maq-b"
 grep -q 'carpeta.*no se pudo leer\|no se pudieron leer.*carpeta' "${TA}/o.html" && ok "2.16-A1 la carpeta de máquina ilegible se avisa en la página" || mal "2.16-A1 la página calla la carpeta ilegible"
 grep -q '<b>Alcance:</b> esta máquina' "${TA}/o.html" && mal "2.16-A1 con una carpeta sin leer, el sello igual dice «esta máquina»" || ok "2.16-A1 el sello no dice «esta máquina» si faltó leer una carpeta"
 rm -rf "${TA}"
 # La atribución no depende del orden del disco: la misma sesión en dos carpetas → la primera en orden alfabético
-TA=$(mktemp -d); volcado "${TA}/buzon/zzz" "${S1}"; volcado "${TA}/buzon/aaa" "${S1}"; mkdir -p "${TA}/local"
+TA=$(native_path "$(mktemp -d)"); volcado "${TA}/buzon/zzz" "${S1}"; volcado "${TA}/buzon/aaa" "${S1}"; mkdir -p "${TA}/local"
 M8="$(TYCON_MACHINE=otra node "${TABLERO}" --view runs --runs-dir "${TA}/local" --mailbox "${TA}/buzon" --json --dry-run 2>/dev/null | python3 -c "import json,sys; r=sys.stdin.read(); print(json.loads(r[r.find('{'):])['corridas'][0]['maquina'])")"
 [ "${M8}" = "aaa" ] && ok "2.16-A8 dos carpetas con la misma sesión → gana la primera en orden (aaa), no el orden del disco" || mal "2.16-A8 atribuyó a «${M8}»"
 rm -rf "${TA}"
@@ -799,7 +802,7 @@ TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${R}" --mailbox "$
 
 # T12d · la carpeta por defecto que EXISTE pero no se puede mirar se dice; sólo «no existe» es «no participa»
 # 🔴 Falla con: que el catch de statSync trate EACCES igual que ENOENT → la página sale de una sola máquina, sin banda.
-TD=$(mktemp -d); mkdir -p "${TD}/casa/.claude/.tycon-pipeline"; cp -R "${R}" "${TD}/casa/.claude/.tycon-pipeline/timing-history"; mkdir -p "${TD}/cerrada/corridas-buzon"; chmod 000 "${TD}/cerrada"
+TD=$(native_path "$(mktemp -d)"); mkdir -p "${TD}/casa/.claude/.tycon-pipeline"; cp -R "${R}" "${TD}/casa/.claude/.tycon-pipeline/timing-history"; mkdir -p "${TD}/cerrada/corridas-buzon"; chmod 000 "${TD}/cerrada"
 HOME="${TD}/casa" TYCON_MAILBOX_DIR="${TD}/cerrada/corridas-buzon" TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --output "${TD}/o.html" > "${TD}/log" 2>&1; RC=$?
 chmod 755 "${TD}/cerrada"
 [ "${RC}" -eq 0 ] && grep -q 'No se leyó la carpeta bajada del depósito' "${TD}/o.html" && grep -q 'buzón NO LEÍDO' "${TD}/log" && ok "2.16-T12d carpeta por defecto sin permiso para mirarla → banda gris y aviso, no «una sola máquina»" || mal "2.16-T12d rc=${RC}: la página no lo dice: $(tail -2 "${TD}/log")"
@@ -807,7 +810,7 @@ rm -rf "${TD}"
 
 # T12e (adversarial) · un symlink dentro de la carpeta bajada se sigue; uno roto se cuenta, nunca desaparece en silencio
 # 🔴 Falla con: el Dirent de un symlink no es ni archivo ni carpeta → la entrada se tira sin constancia y el sello dice «esta máquina».
-TE=$(mktemp -d); volcado "${TE}/buzon/maq-a" "${S2}"; volcado "${TE}/otra/maq-b" "${S3}" "2026-08-22T10:00:00Z" '{"marker":{"storyId":"ENLACE"}}'; mkdir -p "${TE}/local"
+TE=$(native_path "$(mktemp -d)"); volcado "${TE}/buzon/maq-a" "${S2}"; volcado "${TE}/otra/maq-b" "${S3}" "2026-08-22T10:00:00Z" '{"marker":{"storyId":"ENLACE"}}'; mkdir -p "${TE}/local"
 ln -s "${TE}/otra/maq-b" "${TE}/buzon/maq-b"; ln -s "${TE}/no-existe" "${TE}/buzon/maq-z"
 JE="$(TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TE}/local" --mailbox "${TE}/buzon" --json --dry-run 2>/dev/null | python3 -c "
 import json,sys; r=sys.stdin.read(); m=json.loads(r[r.find('{'):]); c={x['story']: x.get('maquina') for x in m['corridas']}
@@ -822,13 +825,13 @@ rm -rf "${TE}"
 
 # T12f · una máquina que sólo BAJA (sin registro propio) no recibe la banda «las fichas salen con trama»
 # 🔴 Falla con: que, con corridas del buzón, la banda diga que las fichas salen sin medir mientras muestran números.
-TF=$(mktemp -d); volcado "${TF}/buzon/maq-a" "${S2}"; volcado "${TF}/buzon/maq-b" "${S3}"
+TF=$(native_path "$(mktemp -d)"); volcado "${TF}/buzon/maq-a" "${S2}"; volcado "${TF}/buzon/maq-b" "${S3}"
 TYCON_MACHINE=maq-z node "${TABLERO}" --view runs --runs-dir "${TF}/no-hay-registro" --mailbox "${TF}/buzon" --output "${TF}/o.html" > "${TF}/log" 2>&1; RC=$?
 [ "${RC}" -eq 0 ] && ! grep -q 'Las fichas salen rayadas' "${TF}/o.html" && grep -q 'sólo con lo bajado del depósito' "${TF}/o.html" && ok "2.16-T12f sin registro propio y con buzón → la banda dice que la página sale sólo con lo bajado, no «con trama»" || mal "2.16-T12f rc=${RC}: $(grep -o '<div class="banda gris">[^/]*' "${TF}/o.html" | head -2)"
 rm -rf "${TF}"
 # T12g · un symlink de salida con «..» que atraviesa una carpeta enlazada tampoco esquiva la negativa
 # 🔴 Falla con: que path.resolve pliegue «lnk/..» como texto (afuera del repo) mientras el kernel sigue el enlace (adentro).
-TG=$(mktemp -d); volcado "${TG}/buzon/maq-a" "${S2}"; mkdir -p "${TG}/local" "${TG}/out"
+TG=$(native_path "$(mktemp -d)"); volcado "${TG}/buzon/maq-a" "${S2}"; mkdir -p "${TG}/local" "${TG}/out"
 ln -s "${RAIZ}/scripts" "${TG}/lnk"; ln -s "../lnk/../x-2-16-symlink.html" "${TG}/out/f.html"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TG}/local" --mailbox "${TG}/buzon" --output "${TG}/out/f.html" > "${TG}/log" 2>&1; RC=$?
 if [ -e "${RAIZ}/x-2-16-symlink.html" ]; then mal "2.16-T12g la página se ESCRIBIÓ en la raíz del repo del equipo (borrada)"; rm -f "${RAIZ}/x-2-16-symlink.html"; fi
@@ -837,7 +840,7 @@ rm -rf "${TG}"
 
 # T12h · lo que no se puede resolver se NIEGA: ciclo de enlaces y componente sin permiso
 # 🔴 Falla con: tratar un lstat con EACCES como «no existe» y agregar la ruta literal → puede quedar «afuera» del repo.
-TH=$(mktemp -d); volcado "${TH}/buzon/maq-a" "${S2}"; mkdir -p "${TH}/local"
+TH=$(native_path "$(mktemp -d)"); volcado "${TH}/buzon/maq-a" "${S2}"; mkdir -p "${TH}/local"
 ln -s "${TH}/b" "${TH}/a"; ln -s "${TH}/a" "${TH}/b"
 TYCON_MACHINE=maq-a node "${TABLERO}" --view runs --runs-dir "${TH}/local" --mailbox "${TH}/buzon" --output "${TH}/a/o.html" > "${TH}/log" 2>&1; RC=$?
 [ "${RC}" -eq 2 ] && ok "2.16-T12h ciclo de enlaces en la salida → exit 2 (se niega, no se adivina)" || mal "2.16-T12h ciclo de enlaces salió ${RC}"
@@ -892,7 +895,7 @@ print(json.dumps({'marker':{'stepTimings':{k:{'startedAt':iso(v)} for k,v in st.
 # ── T7 · la corrida medida: trabajo y espera en dos columnas, el hueco como tramo propio ──
 # 🔴 Falla con: la vista de hoy reparte «del fin del anterior al fin» → el paso 4 se come los 6 min
 #    del hueco, y no hay columnas de trabajo/espera.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" "${ARRANQUES}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z"
 J="$(modelo_json "${T}/r")"
@@ -919,7 +922,7 @@ rm -rf "${T}"
 
 # ── T8 · la corrida vieja se rotula estimada; las notas viejas desaparecen ─────────
 # 🔴 Falla con: dibujar la vieja como medida → el rótulo desaparece; dejar el aviso «se arregla en otra story».
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepTimings":{"2":{"completedAt":"2026-08-15T06:03:57.000Z"}}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 D="$(cliente "${T}/o.html" detail 0)"
@@ -941,7 +944,7 @@ rm -rf "${T}"
 # ── T9 · si la cuenta de tiempos se rompe, la vista lo DICE (no se calla ni inventa) ──────
 # 🔴 Falla con: `catch { cuentaTiempos = null }` sin motivo → los tramos se cortan a la vieja y nadie
 #    sabe que la cuenta nueva no corrió.
-T=$(mktemp -d); mkdir -p "${T}/c/copia"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/c/copia"
 cp -R "${RAIZ}/scripts" "${T}/c/copia/scripts"
 echo 'throw new Error("roto a propósito");' > "${T}/c/copia/scripts/metrics/step-times.js"
 volcado "${T}/r" "${S1}" "" "${ARRANQUES}"
@@ -954,7 +957,7 @@ rm -rf "${T}"
 #    no las vueltas: no coincide con los revisores medidos (3 donde hubo 2 vueltas).
 #    La vista y el latido tienen que dar el mismo número: la última vuelta de `revisores.por_vuelta` (o de las
 #    fotos si falta), leída con LA MISMA función (`vueltaDeVolcado` de heartbeat-rounds.js, la que carga el latido), no con una copia.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"costo":{"iteraciones":3},"revisores":{"estado":"medido","por_vuelta":{"0":1,"1":6,"2":5}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 J="$(modelo_json "${T}/r")"
@@ -970,7 +973,7 @@ F="$(cliente "${T}/o.html" container fichas)"
 grep -q 'Vueltas de revisión por ejecución' <<< "${F}" && grep -q 'misma cuenta que la retrospectiva de la historia' <<< "${F}" && ok "7.1-T1 la ficha nombra la fuente (la misma cuenta que la retrospectiva)" || mal "7.1-T1 la ficha no nombra la fuente"
 rm -rf "${T}"
 # sin `revisores` ni fotos: vueltas null con motivo, aunque el conteo viejo tenga un número
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"costo":{"iteraciones":3},"marker":{"iterations":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 J="$(modelo_json "${T}/r")"
@@ -984,7 +987,7 @@ rm -rf "${T}"
 # 🔴 Falla con: la vista no publica el resumen del validador ni tiene la ficha. Mutaciones que lo ponen
 #    en rojo: copiar `revisores.validador` entero (se filtran una fase desconocida y un campo extra),
 #    publicar el `detalle` (informe y prompt), o contar las vueltas de revisores sin relanzar sobre las que sí se relanzó.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 FASE_CERO='{"lanzamientos":0,"limpio":0,"hallazgos":0,"inconsistente":0,"sin_veredicto":0,"no_medido":0}'
 volcado "${T}/r" "${S1}" "" "{\"revisores\":{\"estado\":\"medido\",\"lanzamientos\":5,\"por_vuelta\":{\"0\":1,\"1\":1,\"2\":3},\"duracion_ms\":{\"mediana\":90000,\"n\":5},\"devuelto_bytes\":{\"mediana\":1000,\"n\":5},\"tokens_medidos\":{\"total\":600000,\"n\":5},\"estimado\":{\"estado\":\"vacio\"},
   \"detalle\":[{\"tipo\":\"tycon-story-validator\",\"veredicto\":\"hallazgos\",\"veredicto_reglas\":[\"VAL-W15\"],\"informe\":\"FUGA_INFORME_VALIDADOR\",\"prompt\":\"FUGA_PROMPT_VALIDADOR\"}],
@@ -1026,7 +1029,7 @@ rm -rf "${T}"
 # 🔴 Falla con: que la ficha sume limpio, hallazgos, inconsistente y sin veredicto, pero no los lanzamientos
 #    que NO VOLVIERON (`no_medido`): desaparecen de todo número ejecutivo mientras la tarjeta de la corrida sí
 #    los dice. Mutación: volver a sumar sin `no_medido` (en la ficha con veredictos y en la gris).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" "{\"revisores\":{\"estado\":\"medido\",\"lanzamientos\":5,\"duracion_ms\":{\"mediana\":1,\"n\":3},\"devuelto_bytes\":{\"mediana\":1,\"n\":3},\"tokens_medidos\":{\"total\":1,\"n\":3},\"estimado\":{\"estado\":\"vacio\"},
   \"validador\":{\"estado\":\"medido\",\"lanzamientos\":5,\"por_fase\":{\"antes-de-implementar\":${FASE_CERO},\"vuelta-1\":{\"lanzamientos\":5,\"limpio\":2,\"hallazgos\":1,\"inconsistente\":0,\"sin_veredicto\":0,\"no_medido\":2},\"re-loop\":${FASE_CERO},\"sin-vuelta\":${FASE_CERO},\"otra-story\":${FASE_CERO}}}}}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -1034,7 +1037,7 @@ F="$(cliente "${T}/o.html" container fichas)"
 grep -q '1 de 3 con hallazgos' <<< "${F}" && ok "7.3-T6b el denominador sigue siendo los que dejaron veredicto" || mal "7.3-T6b la ficha no trae «1 de 3 con hallazgos»"
 grep -q '2</b> lanzamientos sin resultado' <<< "${F}" && ok "7.3-T6b los lanzamientos que no volvieron se cuentan aparte" || mal "7.3-T6b los lanzamientos sin resultado desaparecen de la ficha: $(echo "${F}" | grep -o 'vuelta 1 1 de 3[^<]\{0,200\}' | head -c 300)"
 rm -rf "${T}"
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" "{\"revisores\":{\"estado\":\"medido\",\"lanzamientos\":2,\"duracion_ms\":{\"mediana\":1,\"n\":1},\"devuelto_bytes\":{\"mediana\":1,\"n\":1},\"tokens_medidos\":{\"total\":1,\"n\":1},\"estimado\":{\"estado\":\"vacio\"},
   \"validador\":{\"estado\":\"medido\",\"lanzamientos\":2,\"por_fase\":{\"antes-de-implementar\":${FASE_CERO},\"vuelta-1\":{\"lanzamientos\":2,\"limpio\":0,\"hallazgos\":0,\"inconsistente\":0,\"sin_veredicto\":0,\"no_medido\":2},\"re-loop\":${FASE_CERO},\"sin-vuelta\":${FASE_CERO},\"otra-story\":${FASE_CERO}}}}}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -1048,7 +1051,7 @@ rm -rf "${T}"
 
 # ── T7 · Corridas_Validador_SinVeredictos_Gris ─────────────────────────────────────────
 # 🔴 Falla con: sin la ficha. Mutación: dibujar «0 de 0» (o 0 %) donde no hay ningún veredicto.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" "{\"revisores\":{\"estado\":\"medido\",\"lanzamientos\":3,\"duracion_ms\":{\"mediana\":1,\"n\":1},\"devuelto_bytes\":{\"mediana\":1,\"n\":1},\"tokens_medidos\":{\"total\":1,\"n\":1},\"estimado\":{\"estado\":\"vacio\"},
   \"validador\":{\"estado\":\"medido\",\"lanzamientos\":3,\"por_fase\":{\"antes-de-implementar\":${FASE_CERO},\"vuelta-1\":{\"lanzamientos\":3,\"limpio\":0,\"hallazgos\":0,\"inconsistente\":0,\"sin_veredicto\":3,\"no_medido\":0},\"re-loop\":${FASE_CERO},\"sin-vuelta\":${FASE_CERO},\"otra-story\":${FASE_CERO}}}}}"
@@ -1097,7 +1100,7 @@ fi
 if [ -z "${CHROME_BIN}" ]; then
   echo "  NO MEDIDO — ANCHO-T1 ${CHROME_MOTIVO}: el ancho de la tabla no se verificó"
 else
-  T=$(mktemp -d); CB="${T}/buzon"; RB="${T}/local"
+  T=$(native_path "$(mktemp -d)"); CB="${T}/buzon"; RB="${T}/local"
   # el peor caso: la máquina de nombre más largo y tres controles con etiqueta larga y contador
   GATES='[{"ts":"2026-09-10T10:20:00.000Z","check":"atdd-preedit","status":"red:exit=1"},{"ts":"2026-09-10T10:21:00.000Z","check":"atdd-commit","status":"red:exit=1"},{"ts":"2026-09-10T10:22:00.000Z","check":"story-skill-gate","status":"blocked"}]'
   volcado "${CB}/macbook-pro-de-devb" "${S1}" "2026-09-10T10:00:00Z" "{\"marker\":{\"storyId\":\"5.17\",\"repoPath\":\"/Users/dev/SourceCode/FRESNO/CodigoFRESNOBZExtForms--wt-story-5-17-tanda-b\",\"stepsCompleted\":[0,1,2,3,4,5,6,7]},\"gates\":${GATES}}"
@@ -1126,7 +1129,7 @@ fi
 #    Mutaciones que lo ponen rojo: no relativizar la ruta (sale /Users/dev/…), no pasar el cambio por el
 #    saneado (sale la clave), meter el texto en el modelo en vez de comprimido aparte, o decir «no tocó
 #    nada» a una corrida sin hilo.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" '{"marker":{"repoPath":"/Users/dev/SourceCode/Totora/FrontEnd"}}' con-hilo.json
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"repoPath":"/Users/dev/SourceCode/Totora/Backend"}}' sin-hilo.json
 # la AS-1: ni una edición con herramientas, todo desde la consola, y un commit de 8 archivos → no es «0»
@@ -1203,7 +1206,7 @@ rm -rf "${T}"
 # ── ESPERA-T1 · la espera por una persona sale del hilo, no sólo de los pasos 3 y 7 ──
 # 🔴 Falla con: una corrida que le pregunta al dev en el paso 5 a las 03:32 y recibe la respuesta a las 11:44; la
 #    página debe decir «10,4 h, trabajo 9,8 h, espera 5 min». Mutación: no restar la espera del trabajo → rojo.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 PASOS='{"marker":{"stepTimings":{"0":{"startedAt":"2026-08-15T05:53:47.000Z","completedAt":"2026-08-15T05:54:47.000Z"},"1":{"startedAt":"2026-08-15T05:54:47.000Z","completedAt":"2026-08-15T06:03:47.000Z"},"2":{"startedAt":"2026-08-15T06:03:47.000Z","completedAt":"2026-08-15T06:05:47.000Z"},"3":{"startedAt":"2026-08-15T06:05:47.000Z","completedAt":"2026-08-15T06:07:47.000Z"},"4":{"startedAt":"2026-08-15T06:07:47.000Z","completedAt":"2026-08-15T06:33:47.000Z"},"5":{"startedAt":"2026-08-15T06:33:47.000Z","completedAt":"2026-08-15T07:28:47.000Z"},"6":{"startedAt":"2026-08-15T07:28:47.000Z","completedAt":"2026-08-15T07:33:47.000Z"},"7":{"startedAt":"2026-08-15T07:33:47.000Z","completedAt":"2026-08-15T07:35:47.000Z"},"8":{"startedAt":"2026-08-15T07:35:47.000Z","completedAt":"2026-08-15T07:51:47.000Z"}}}}'
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "${PASOS}" espera.json
 python3 - "${T}/r/espera.hilo.jsonl.gz" <<'PYE'
@@ -1248,7 +1251,7 @@ rm -rf "${T}"
 
 # ── ESPERA-T2 · sin ninguna espera medida, el piso de la ficha gris se lee, sin las marcas a la vista ──
 # 🔴 Falla con: la ficha no medida que escapa el piso y muestra «<b>Aparte</b>» como texto.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '' piso.json
 python3 - "${T}/r/piso.hilo.jsonl.gz" <<'PYP'
 import gzip, json, sys
@@ -1265,7 +1268,7 @@ rm -rf "${T}"
 
 # ── COMBO-T1 · el combo de producto va en orden alfabético, sin distinguir mayúsculas; lo «sin producto», al final ──
 # 🔴 Falla con: ordenar por cantidad de corridas → para encontrar un repo hay que leer la lista entera.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/tycon-claude-guides"}}' a.json
 volcado "${T}/r" "${S2}" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/tycon-claude-guides"}}' b.json
 volcado "${T}/r" "${S3}" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/Ceibo/CeiboBackend"}}' c.json
@@ -1292,7 +1295,7 @@ const cs=rutas.map(r=>({producto:p(r)}));u(cs);console.log(cs.map(c=>c.producto)
 # ── REPOS-T1 · un repo con sus worktrees es UN renglón; el repo real del volcado manda sobre la carpeta ──
 # 🔴 Falla con: `arnes-wt-127` y `arnes--wt-x` salen como repos aparte, `c825a2c-impl` como un repo propio, o el
 #    `repo.path` del volcado ignorado (un worktree con nombre libre, `otra-carpeta`, no cae en su repo).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "11111111-1111-4111-8111-111111111111" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/arnes"}}' a.json
 volcado "${T}/r" "22222222-2222-4222-8222-222222222222" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/arnes-wt-127"}}' b.json
 volcado "${T}/r" "33333333-3333-4333-8333-333333333333" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/arnes--wt-x"}}' c.json
@@ -1319,7 +1322,7 @@ r.agruparRepos(cs,repos);r.agruparRepos(cs,repos);console.log(cs.map(c=>c.grupo)
 # ── REPOS-T3 · el laboratorio va aparte, y lo decide la RUTA aunque el clon traiga un remoto real ──
 # 🔴 Falla con: `acme-tienda` o un clon de /tmp mezclados con los productos, o el clon descartable de una sesión sacado del
 #    laboratorio porque su `.git` apunta al repo de un producto.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "11111111-1111-4111-8111-111111111111" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/acme-tienda"}}' a.json
 volcado "${T}/r" "22222222-2222-4222-8222-222222222222" "" '{"marker":{"repoPath":"/private/var/folders/x1/T/ensayo-1/arnes"}}' b.json
 volcado "${T}/r" "33333333-3333-4333-8333-333333333333" "" '{"marker":{"repoPath":"/private/tmp/claude-501/-Users-dev-SourceCode-arnes/00000000-0000-4000-8000-000000000003/scratchpad/clon"},"repo":{"path":"/private/tmp/claude-501/-Users-dev-SourceCode-arnes/00000000-0000-4000-8000-000000000003/scratchpad/clon","remote":"Cliente%20A/ClienteABackend"}}' c.json
@@ -1342,7 +1345,7 @@ rm -rf "${T}"
 # ── LOCAL-T1 · sin buzón, la vista va a ~/.claude y nunca al repo del equipo ──────────────
 # 🔴 Falla con: SALIDA_DEFAULT en artifacts/ → cada máquina commitea su foto parcial (18 o 232 corridas
 #    según quién la armó). Mutación: volver SALIDA_DEFAULT a artifacts/ o la negativa sólo en modo multi → rojo.
-T=$(mktemp -d); volcado "${T}/r" "${S1}"; mkdir -p "${T}/casa"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; mkdir -p "${T}/casa"
 env -u TYCON_MAILBOX_DIR HOME="${T}/casa" node "${TABLERO}" --view runs --runs-dir "${T}/r" > "${T}/log" 2>&1; RC=$?
 [ "${RC}" -eq 0 ] && [ -f "${T}/casa/.claude/.tycon-pipeline/runs-dashboard.html" ] && [ ! -e "${ENTREGABLE_CORRIDAS}" ] && ok "LOCAL-T1 sin --output la página va a ~/.claude/.tycon-pipeline/runs-dashboard.html" || { mal "LOCAL-T1 rc=${RC}: $(tail -2 "${T}/log")"; [ "${HUELLA_CORRIDAS_ANTES}" = "AUSENTE" ] && rm -f "${ENTREGABLE_CORRIDAS}"; }
 env -u TYCON_MAILBOX_DIR HOME="${T}/casa" node "${TABLERO}" --view runs --local-only --runs-dir "${T}/r" --output "${RAIZ}/artifacts/runs-dashboard.html" > "${T}/log" 2>&1; RC=$?
@@ -1353,7 +1356,7 @@ rm -rf "${T}"
 #    tiene la de antes pasa por la migración de estado (prepareStateWrite) y la vieja queda intacta hasta el retiro ──
 # 🔴 Falla con: SALIDA_DEFAULT con el nombre viejo, o escribir sin prepareStateWrite → la HOME no anota la migración.
 #    El nombre viejo sale del mapa en tiempo de ejecución (nunca literal: lo cuenta spanish-names.js --stale-mentions).
-T=$(mktemp -d); volcado "${T}/r" "${S1}"; mkdir -p "${T}/casa/.claude/.tycon-pipeline"
+T=$(native_path "$(mktemp -d)"); volcado "${T}/r" "${S1}"; mkdir -p "${T}/casa/.claude/.tycon-pipeline"
 VIEJA=""
 [ -f "${RAIZ}/scripts/lib/renames.json" ] && VIEJA="$(node -e "const m=require('${RAIZ}/scripts/lib/renames.json');const e=m.entries.find(x=>x.kind==='state-file'&&x.batch==='D2'&&x.new.endsWith('/runs-dashboard.html'));process.stdout.write(e?require('path').basename(e.old):'')")"
 # en la copia pública el mapa no viaja: sin nombre viejo no hay migración que mirar
@@ -1373,7 +1376,7 @@ rm -rf "${T}"
 # 🔴 Falla con: la línea `adversarial-pass` trae `veredicto`, no `status` → «sin estado», y un pase con
 # 13 confirmados se dibuja igual que uno sin constancia. La línea trae además pruebas/diferidos.
 # El `motivo` del diferido es prosa del dev: NO se publica (se siembra un nombre de cliente y se exige ausente).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","name":"adversarial-pass","storyId":"A","tipo":"5b","confirmados":3,"pruebas":1,"diferidos":2,"motivo":"código viejo de Cliente Grande SA","veredicto":"no-listo"},{"ts":"2026-08-15T06:20:00.000Z","name":"adversarial-pass","storyId":"A","tipo":"revision","confirmados":0,"pruebas":0,"diferidos":0,"motivo":null,"veredicto":"listo"}]}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -1392,7 +1395,7 @@ rm -rf "${T}"
 # 🔴 Falla con: sin `propias`, la línea sale «1 con prueba en la suite · 1 diferido» y la prueba escrita a
 #    mano no se cuenta. Mutación T36: volver al texto sin `propias` aunque venga `propias` → rojo. T37: exigir `propias`
 #    para dibujar la nota → la línea vieja pierde su texto → rojo. T38: publicar `en` → el nombre sembrado aparece.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","name":"adversarial-pass","storyId":"A","tipo":"5b","confirmados":3,"pruebas":1,"propias":1,"en":["tests/ClienteSembradoSA/x.test.js"],"diferidos":1,"motivo":"otra story","veredicto":"no-listo"},{"ts":"2026-08-15T06:12:00.000Z","name":"adversarial-pass","storyId":"A","tipo":"5b","confirmados":3,"pruebas":1,"diferidos":2,"motivo":"código viejo","veredicto":"no-listo"}]}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -1413,7 +1416,7 @@ rm -rf "${T}"
 # ── T39 · el salteo y el freno del paso 8 se ven con nombre y nota ─────────────
 # 🔴 Falla con: sin entrada en CONTROLES salen con su nombre técnico y sin nota. Mutación: sacar las dos entradas
 #    de CONTROLES → rojo; armar la nota con el `motivo` del portón (prosa) → «forzado» deja de ser la nota → rojo.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","name":"adversarial-skip","status":"ok","storyId":"A","motivo":"forzado OFF en /Users/dev/FUGA_MOTIVO_SKIP","forzado":true,"abandonado":false},{"ts":"2026-08-15T06:20:00.000Z","name":"adversarial-result-gate","status":"blocked","motivo":"sin-resultado","story":"A","step":8,"runId":"wf_FUGA_RUNID_GATE"}]}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -1456,7 +1459,7 @@ console.log(faltan.length?"FALTAN "+[...new Set(faltan)].join(","):"OK");
 # ── 2.19 · el cambio de cada corrida según git, arriba; la conversación, abajo ──────────
 # Un volcado con hilo Y con su .cambio.json.gz sintético (la forma de scripts/metrics/run-change.js), y
 # otro con hilo y SIN cambio. El parche del fixture trae una clave a propósito: la vista lo vuelve a sanear.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" '{}' con-git.json
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{}' sin-git.json
 python3 - "${T}/r" <<'PYG'
@@ -1569,7 +1572,7 @@ grep -q '<span class="cz-t">26 min</span>' <<< "${DG}" && grep -q '<span class="
 # ── T28 · sin el saneado en esta máquina, el motivo del volcado NO se publica (+ SEC) ─────
 # 🔴 Falla con: la única rama que publica texto de afuera sin sanear
 #    cuando `tokens-digest.js` no está. Mutación: volver a publicar el motivo crudo → la ruta sembrada aparece.
-T4=$(mktemp -d); mkdir -p "${T4}/copia/scripts"
+T4=$(native_path "$(mktemp -d)"); mkdir -p "${T4}/copia/scripts"
 cp -R "${RAIZ}/scripts/nightly" "${RAIZ}/scripts/metrics" "${RAIZ}/scripts/lib" "${T4}/copia/scripts/"
 rm -f "${T4}/copia/scripts/metrics/tokens-digest.js"      # la máquina sin el saneado
 volcado "${T4}/r" "${S1}" "2026-08-20T05:53:47Z" '{"cambio":{"estado":"no_medido","repos":0,"archivos":0,"motivo":"no encontré run-change.js en /Users/fulano/SourceCode/ClienteSecreto/scripts"}}' sinsaneo.json
@@ -1587,7 +1590,7 @@ rm -rf "${T4}"
 # 🔴 Falla con: con git «medido» y 0 archivos por un repo no medido, la vista dice «esta corrida no dejó
 #    cambios», la columna imprime 0 y TODO lo hecho por consola se oculta como «nombre que git no confirma».
 #    Mutaciones: volver a publicar el 0, o volver a armar `ids` con la lista vacía → rojo.
-T3=$(mktemp -d)
+T3=$(native_path "$(mktemp -d)")
 volcado "${T3}/r" "${S1}" "2026-08-19T05:53:47Z" '{}' nomedido.json
 python3 - "${T3}/r" <<'PYN'
 import gzip, json, os, sys
@@ -1621,7 +1624,7 @@ rm -rf "${T3}"
 # 🔴 Falla con: la vista que sólo mira si el archivo del cambio existe,
 #    así que una corrida cuyo archivador falló se ve IGUAL que una sin archivado del cambio. Mutación: volver a
 #    ignorar `cambio` del volcado → rojo.
-T2=$(mktemp -d)
+T2=$(native_path "$(mktemp -d)")
 volcado "${T2}/r" "${S3}" "2026-08-18T05:53:47Z" '{"cambio":{"estado":"no_medido","repos":0,"archivos":0,"motivo":"no encontré run-change.js en <ruta> — el arnés de esta máquina puede estar atrasado"}}' fallo.json
 generar "${T2}/r" "${T2}/o.html" "${T2}/log"
 D2="$(cliente "${T2}/o.html" all)"
@@ -1654,7 +1657,7 @@ print(abs(i[0] - j[0]) if i and j else 'AUSENTE')" "$1" "$2"; }
 # ── 7.12-T1 · Corridas_MuestraLaMediana (AC 1) @story-7.12 @ac-1 ──
 # 🔴 Falla con: no dibujar la ficha, o dibujarla lejos de la de tokens. Pasos DISTINTOS (100/300/500/700):
 #    un fixture empatado esconde el criterio. Mutación: mover la ficha al principio de la grilla → rojo.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 volcado "${T}/r" "${S2}" "2026-08-20T05:00:00Z" '{"consumo":{"respuestas":300}}'
 volcado "${T}/r" "${S3}" "2026-09-05T05:00:00Z" '{"consumo":{"respuestas":500}}'
@@ -1682,7 +1685,7 @@ rm -rf "${T}"
 # 🔴 Falla con: tratar `respuestas` ausente como 0 → la mediana se desploma; o sacar a las no medidas del
 #    denominador en silencio. Dos formas de «no medido»: la conversación borrada, y un consumo medido que no
 #    trae cuántas respuestas dio (volcado de una versión vieja del rescate).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 volcado "${T}/r" "${S2}" "2026-08-20T05:00:00Z" '{"consumo":{"respuestas":300}}'
 volcado "${T}/r" "${S3}" "2026-09-05T05:00:00Z" '{"consumo":{"respuestas":500}}'
@@ -1701,7 +1704,7 @@ rm -rf "${T}"
 
 # ── 7.12-T5 · BuzonVacioNoEsCero, en la vista (AC 5) @story-7.12 @ac-5 ──
 # 🔴 Falla con: `mediana([])` o `|| 0` → «0 pasos» con una sola corrida borrada en el filtro.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-09-16T05:00:00Z" '{"consumo":{"estado":"borrada","motivo":"la conversación ya no está","tokens":null,"por_modelo":null,"por_paso":null,"fuera_de_ventana":null,"respuestas":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 P="$(cliente "${T}/o.html" container fichas | python3 -c "
@@ -1717,7 +1720,7 @@ rm -rf "${T}"
 # ── T4b · un mes SIN corridas medidas en el medio no es un cero: es un hueco dicho ──
 # 🔴 Falla con: rellenar el mes vacío con 0, como hace (bien) el gráfico de corridas por semana — ahí
 #    cero corridas es un dato; acá «mediana 0» sería un número que nadie midió.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-06-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 volcado "${T}/r" "${S2}" "2026-08-20T05:00:00Z" '{"consumo":{"respuestas":300}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -1728,7 +1731,7 @@ rm -rf "${T}"
 
 # ── T4c · una corrida medida SIN fecha de arranque no entra en la serie, y se dice cuántas ──
 # 🔴 Falla con: `if (c.inicio)` a secas → la ficha dice n=3 y los puntos del gráfico suman 2, sin explicación.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 volcado "${T}/r" "${S2}" "2026-08-20T05:00:00Z" '{"consumo":{"respuestas":300}}'
 volcado "${T}/r" "${S3}" "2026-09-05T05:00:00Z" '{"consumo":{"respuestas":500},"marker":{"startedAt":null}}'
@@ -1752,7 +1755,7 @@ rm -rf "${T}"
 
 # ── T4e · sin línea base, la página lo DICE con su motivo (ficha y serie) ──
 # 🔴 Falla con: un cliente que omite la frase y la línea punteada → «no la pude cargar» se ve igual que «no hay».
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 node -e "
 const c = require('${RAIZ}/scripts/nightly/dashboard/runs.js');
@@ -1771,7 +1774,7 @@ rm -rf "${T}"
 # y «gana la nueva» difieran); S2 sólo en la vieja; S3 en una vieja compartida; S4 en una que siguió recibiendo.
 # 🔴 Falla con: la sesión atribuida a la vieja por orden de nombre («macbook-pro» < «macbook-pro-1a2b3c4d»), su copia
 #    vieja ganando por fecha, y la compartida sin marca.
-T=$(mktemp -d); mkdir -p "${T}/local"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/local"
 volcado "${T}/buzon/macbook-pro" "${S1}" "2026-09-01T10:00:00Z" '{"archivedAt":"2026-09-03T12:00:00.000Z","marker":{"storyId":"COPIA-VIEJA"}}' s1.json
 volcado "${T}/buzon/macbook-pro-1a2b3c4d" "${S1}" "2026-09-01T10:00:00Z" '{"archivedAt":"2026-09-02T12:00:00.000Z","marker":{"storyId":"COPIA-NUEVA"}}' s1.json
 volcado "${T}/buzon/macbook-pro" "${S2}" "2026-08-20T10:00:00Z" '{"marker":{"storyId":"SOLO-VIEJA"}}'
@@ -1834,7 +1837,7 @@ rm -rf "${T}"
 # nueva, aunque las dos copias tengan la misma fecha de archivo.
 # 🔴 Falla con: la preferencia por la nueva vale sólo con una vieja `unida`; con el empate de
 #    fechas gana la vieja por orden de nombre, y las carpetas nuevas quedan sin su historia.
-T=$(mktemp -d); mkdir -p "${T}/local"
+T=$(native_path "$(mktemp -d)"); mkdir -p "${T}/local"
 volcado "${T}/buzon/mac-mini" "sid-c1" "2026-08-21T10:00:00Z" '{"archivedAt":"2026-08-21T12:00:00.000Z","marker":{"storyId":"C1-VIEJA"}}' c1.json
 volcado "${T}/buzon/mac-mini-aaaaaaaa" "sid-c1" "2026-08-21T10:00:00Z" '{"archivedAt":"2026-08-21T12:00:00.000Z","marker":{"storyId":"C1-NUEVA"}}' c1.json
 volcado "${T}/buzon/imac" "sid-c2" "2026-08-22T10:00:00Z" '{"archivedAt":"2026-08-22T12:00:00.000Z","marker":{"storyId":"C2-VIEJA"}}' c2.json
@@ -1860,7 +1863,7 @@ rm -rf "${T}"
 # El cliente de la vista lee sus datos de una FUENTE: embebida en la página local, por la red en el sitio. La página
 # local sigue trayendo el modelo y los textos adentro y no pide nada por la red: abrir el detalle y su cambio no llama a
 # `fetch`. 🔴 Falla con: un cliente que sólo sabe pedir por la red (la página local quedaría vacía sin el sitio).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" '{}' uno.json
 generar "${T}/r" "${T}/o.html" "${T}/log"
 R="$(node -e '
@@ -1881,7 +1884,7 @@ rm -rf "${T}"
 # ═══════════════════════ filtros por fecha y máquina en la dirección; «no anotó sus pasos» ═══════════════════════
 # Dos corridas de dos productos (15/08 y 20/08). El cliente real corre con CL_NOW (el «ahora»), CL_SEARCH (la dirección) y TZ.
 S7="77777777-7777-4777-8777-777777777777"; S8="88888888-8888-4888-8888-888888888888"
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T10:00:00Z" '{"marker":{"storyId":"F1"}}'
 volcado "${T}/r" "${S2}" "2026-08-20T10:00:00Z" '{"marker":{"storyId":"F2","repoPath":"/Users/dev/SourceCode/Otro/FrontEnd"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -1940,7 +1943,7 @@ rm -rf "${T}"
 
 # ── T5 · FechaLocalDelNavegador: una corrida de las 23:30 locales entra en su día local ──
 # 🔴 sale rojo si compara el ISO en UTC: 23:30 en Buenos Aires (02:30Z del día siguiente) cae en «mañana».
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-16T02:30:00Z" '{"marker":{"storyId":"L1"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 E="$(CL_NOW="2026-08-16T01:00:00Z" CL_SEARCH="?desde=2026-08-15&hasta=2026-08-15" TZ=America/Argentina/Buenos_Aires cliente "${T}/o.html" state)"
@@ -1951,7 +1954,7 @@ rm -rf "${T}"
 
 # ── T6 · SinPasosAnotadosLoDice: sólo el paso 0 pero trabajó → «no anotó sus pasos» ──
 # 🔴 sale rojo si falta el campo: la fila dice «quedó en el 0» y parece una corrida abandonada.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepsCompleted":[0]}}'
 J="$(modelo_json "${T}/r")"
 python3 -c "
@@ -1968,7 +1971,7 @@ rm -rf "${T}"
 
 # T6 · sólo consumo: sin archivos, pero con consumo fuera del paso 0 → también trabajó
 # 🔴 sale rojo si cuenta sólo archivos: una corrida que leyó y razonó sin escribir diría «quedó en el 0».
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepsCompleted":[0],"filesTouched":[],"fileEvents":[]},"consumo":{"por_paso":{"0":1000,"1":null,"4":null,"5":null,"8":null},"fuera_de_ventana":5000}}'
 python3 -c "
 import json,sys; c=json.loads(sys.argv[1])['corridas'][0]; assert c['sin_pasos_anotados'] is True, c.get('sin_pasos_anotados')" "$(modelo_json "${T}/r")" && ok "2.45-T6 sólo con consumo fuera del paso 0 también se marca" || mal "2.45-T6 el consumo solo no la marcó"
@@ -1976,7 +1979,7 @@ rm -rf "${T}"
 
 # ── T7 · PasoCeroSinTrabajoSigueIgual: el paso 0 sin archivos ni consumo, o sin ningún paso, sigue «quedó en el 0» / «—» ──
 # 🔴 sale rojo si marca toda corrida con [0]: una abandonada de verdad diría «no anotó» y se escondería.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepsCompleted":[0],"filesTouched":[],"fileEvents":[]},"consumo":{"por_paso":{"0":1000,"1":null,"4":null,"5":null,"8":null},"fuera_de_ventana":0}}'
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"stepsCompleted":[]}}'
 J="$(modelo_json "${T}/r")"
@@ -1993,7 +1996,7 @@ rm -rf "${T}"
 
 # ── T8 · PermalinksViejosSiguen: solo, abrir y maquina andan como antes ──
 # 🔴 sale rojo si la lectura de la dirección pisa ENLACE (solo/abrir) o el valor de ?maquina=.
-T=$(mktemp -d); C="${T}/buzon"; R="${T}/local"
+T=$(native_path "$(mktemp -d)"); C="${T}/buzon"; R="${T}/local"
 volcado "${C}/maq-a" "${S1}" "2026-08-20T10:00:00Z" '{"marker":{"storyId":"A1"}}'
 volcado "${C}/maq-b" "${S3}" "2026-08-22T10:00:00Z" '{"marker":{"storyId":"B3"}}'
 mkdir -p "${R}"
@@ -2015,7 +2018,7 @@ rm -rf "${T}"
 # lleva el 4 en una sola fila «Implementar + pruebas» y la nueva, Implementar y Correr las pruebas partidos; la página dice
 # desde qué día están partidos.
 # 🔴 sale rojo si la vista reparte el 4 viejo, pierde los pasos por nombre o no dice el esquema.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" '{"consumo":{"por_paso":{"4":100,"6":30,"7":20}}}'
 volcado "${T}/r" "${S2}" "2026-08-20T05:53:47Z"
 python3 - "${T}/r" "${S2}" <<'PYN'
@@ -2056,13 +2059,13 @@ generar "${T}/r" "${T}/o.html" "${T}/log"
 grep -q 'Desde el 2026-08-20, el arnés anota «Implementar» y «Correr las pruebas» como dos pasos' "${T}/o.html" && ok "7.23-T15 la página dice desde qué día están partidos" || mal "7.23-T15 la página no dice desde cuándo están partidos"
 rm -rf "${T}"
 # una ejecución nueva que sólo anotó el Arranque y trabajó se marca «no anotó sus pasos», como una vieja con el 0
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepScheme":2,"stepsCompleted":["start"],"stepsPending":["validate-story"],"filesTouched":["a.js"],"fileEvents":[]}}'
 python3 -c "
 import json,sys; c=json.loads(sys.argv[1])['corridas'][0]; assert c['sin_pasos_anotados'] is True, c.get('sin_pasos_anotados')" "$(modelo_json "${T}/r")" && ok "7.23-T15 una ejecución nueva con sólo el Arranque y trabajo se marca" || mal "7.23-T15 la ejecución nueva con sólo el Arranque no se marcó"
 rm -rf "${T}"
 # una clave de paso que ninguna fila conoce no se publica cruda: sale «paso desconocido»
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"marker":{"stepTimings":{"CLAVE_SEMBRADA<b>":{"startedAt":"2026-08-15T05:54:00.000Z","completedAt":"2026-08-15T05:59:00.000Z"}}},"consumo":{"por_paso":{"CLAVE_SEMBRADA<b>":10}}}'
 J="$(modelo_json "${T}/r")"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2086,7 +2089,7 @@ RP_LIMPIO='"revision_previa":{"resultado":"limpio","modelo":"MODELO_SEMBRADO","h
 # ── RP1 · con datos: cuántas historias se revisaron, cuántas se corrigieron y cuánto costó ──
 # 🔴 Falla con: sin la ficha; contar la corrida vieja (sin el campo) como «sin revisión» (diría «de 4»); sumar el
 #    costo de las dos corridas de la misma historia (diría 18 k); publicar el modelo o las reglas de los hallazgos.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"2.1\"},${RP_CORR}}" a.json
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" "{\"marker\":{\"storyId\":\"2.1\"},${RP_CORR}}" b.json
 volcado "${T}/r" "${S3}" "2026-08-17T05:53:47Z" "{\"marker\":{\"storyId\":\"3.1\"},${RP_LIMPIO}}" c.json
@@ -2114,7 +2117,7 @@ rm -rf "${T}"
 
 # ── RP2 · sin datos: sólo corridas viejas → gris con su motivo, nunca un cero ──
 # 🔴 Falla con: tratar «sin el campo» como «sin revisión» (diría «0 de 2 historias revisadas»).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}"; volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"storyId":"3.1"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 TILE="$(cliente "${T}/o.html" container fichas | ficha_rp)"
@@ -2125,7 +2128,7 @@ rm -rf "${T}"
 
 # ── RP3 · revisada sin tokens ni duración medidos → «no medido», nunca 0; pendiente y saltada no son «revisada» ──
 # 🔴 Falla con: sumar los null como 0 («0 tokens»); contar la pendiente como revisada o como sin revisión.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"revision_previa":{"resultado":"limpio","modelo":"m","hallazgos":{"total":0,"por_regla":{},"por_destino":{}},"medido":false}}'
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"storyId":"3.1"},"revision_previa":{"resultado":"pendiente","modelo":"m","hallazgos":{"total":0,"por_regla":{},"por_destino":{}},"medido":false}}'
 volcado "${T}/r" "${S3}" "2026-08-17T05:53:47Z" '{"marker":{"storyId":"4.1"},"revision_previa":{"resultado":"saltado","modelo":"m","hallazgos":{"total":0,"por_regla":{},"por_destino":{}},"medido":false}}'
@@ -2139,7 +2142,7 @@ rm -rf "${T}"
 
 # ── RP4 · la misma historia en dos productos son dos historias ──
 # 🔴 Falla con: agrupar sólo por el número de la historia (diría «1 de 1» y sumaría un solo costo).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"2.1\",\"repoPath\":\"/Users/dev/SourceCode/Totora/FrontEnd\"},${RP_CORR}}" a.json
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" "{\"marker\":{\"storyId\":\"2.1\",\"repoPath\":\"/Users/dev/SourceCode/HostApi\"},${RP_LIMPIO}}" b.json
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2150,7 +2153,7 @@ rm -rf "${T}"
 
 # ── ConErrorSinSemaforo · «encontró un error» es el control funcionando: la ficha informa, no se pinta ──
 # 🔴 Falla con: juzgarla con el umbral de «menor es mejor» (el 100 % salía ROJO al lado de «es el control haciendo su trabajo»).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[{"ts":"2026-08-15T06:10:00.000Z","check":"tests","status":"red:exit=1","cmd":"x","exit":1}]}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 TILE="$(cliente "${T}/o.html" container fichas | python3 -c "import re,sys; h=sys.stdin.read(); m=[t for t in re.findall(r'<div class=\"tile[^\"]*\">.*?</div></div>', h, re.S) if 'Ejecuciones donde un control' in t]; print(m[0] if m else 'SIN-FICHA')")"
@@ -2160,7 +2163,7 @@ rm -rf "${T}"
 # ── FechaLocal · la columna de la fecha dice el mismo día que el filtro «hoy» ──
 # 🔴 Falla con: la tabla en UTC y el filtro en la hora del navegador (una corrida de las 22 h de Argentina figuraba con el
 # día siguiente y no aparecía en «hoy»).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-20T01:30:00Z" '{"marker":{"storyId":"F1"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 R="$(CL_NOW="2026-08-19T23:00:00Z" TZ="America/Argentina/Buenos_Aires" LANG=es_AR.UTF-8 cliente "${T}/o.html" table-dates)"
@@ -2171,7 +2174,7 @@ rm -rf "${T}"
 
 # ── 2.79-T9 · 2.79-Corridas_SemanaDelGrafico_UsaElDiaLocalComoElFiltro @story-2.79 @ac-8 ──
 # 🔴 Falla con: la barra con la semana UTC del servidor (la del domingo 22 h de Argentina cae en la semana siguiente).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-10-26T01:00:00Z" '{"marker":{"storyId":"D1"}}'   # domingo 25/10 22 h en Buenos Aires
 volcado "${T}/r" "${S2}" "2026-10-27T15:00:00Z" '{"marker":{"storyId":"M1"}}'   # martes 27/10
 volcado "${T}/r" "${S3}" "2026-10-20T15:00:00Z" '{"marker":{"storyId":"M0"}}'   # martes de la semana anterior
@@ -2186,7 +2189,7 @@ rm -rf "${T}"
 
 # ── 2.79-T10 · 2.79-Corridas_FichaConError_NoLlamaOtrasALasQueSeSuperponen @story-2.79 @ac-9 ──
 # 🔴 Falla con: «En otras M el control frenó» (las frenadas también pueden tener error: no son «otras»).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 ROJO='{"ts":"2026-08-15T06:10:00.000Z","check":"tests","status":"red:exit=1","cmd":"x","exit":1}'
 FRENO='{"ts":"2026-08-15T06:12:00.000Z","check":"atdd-preedit","status":"blocked","cmd":"x"}'
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"E1\"},\"gates\":[${ROJO}]}"
@@ -2201,7 +2204,7 @@ rm -rf "${T}"
 
 # ── CONTROLES-T2 · los controles nuevos con nombre en castellano; la apertura y el cierre no son controles ──
 # 🔴 Falla con: «save-brake», «unreviewed-code» en la columna y el detalle, o «run-close sin estado» contado como control.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 G='[{"ts":"2026-08-15T06:00:00.000Z","name":"run-open","sesion":"s"},{"ts":"2026-08-15T06:10:00.000Z","name":"save-brake","status":"ok"},{"ts":"2026-08-15T06:20:00.000Z","name":"unreviewed-code","status":"blocked"},{"ts":"2026-08-15T06:30:00.000Z","name":"run-close","sesion":"s"}]'
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"C2\"},\"gates\":${G}}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2225,7 +2228,7 @@ for (const I of ['es', 'en']) {
 }
 console.log(out.join(' '));" "${RAIZ}/scripts/nightly/dashboard/runs.js" 2>&1)"
 [ "${R11}" = "es:igual en:igual" ] && ok "2.79-T11 el pie da la misma definición de espera que la ficha, en los dos idiomas" || mal "2.79-T11 dio: ${R11}"
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" "${ARRANQUES}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
 DEF="$(node -e "console.log(require(process.argv[1]).textosDelCliente('es').esperaDefinicion)" "${RAIZ}/scripts/nightly/dashboard/runs.js")"
@@ -2235,7 +2238,7 @@ rm -rf "${T}"
 
 # ── 2.79-T12 · 2.79-Corridas_DetalleSinEvaluaciones_DiceSinDatosNoCero @story-2.79 @ac-11 ──
 # 🔴 Falla con: «ningún control encontró un error» para una ejecución sin una sola evaluación, y contarla «con controles».
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"gates":[]}'
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"storyId":"3.1"}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2248,7 +2251,7 @@ rm -rf "${T}"
 
 # ── 2.79-T13 · 2.79-Corridas_SinCostoReciente_NoDiceAnteriorAlConteo @story-2.79 @ac-11 ──
 # 🔴 Falla con: «es anterior al conteo mecánico» para una ejecución posterior a otra que sí lo trae.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-10T05:53:47Z" '{"marker":{"storyId":"V1"},"costo":null}'
 volcado "${T}/r" "${S2}" "2026-08-15T05:53:47Z" '{"marker":{"storyId":"C1"}}'
 volcado "${T}/r" "${S3}" "2026-08-20T05:53:47Z" '{"marker":{"storyId":"N1"},"costo":null}'
@@ -2261,7 +2264,7 @@ rm -rf "${T}"
 
 # ── 2.79-T18 · 2.79-Corridas_ConteosDelDesplegable_SiguenElFiltroDeFechas @story-2.79 @ac-15 ──
 # 🔴 Falla con: los conteos del desplegable armados una vez, con todas las ejecuciones.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-10-05T15:00:00Z" '{"marker":{"storyId":"A","repoPath":"/Users/dev/SourceCode/Totora/FrontEnd"}}'
 volcado "${T}/r" "${S2}" "2026-09-05T15:00:00Z" '{"marker":{"storyId":"B","repoPath":"/Users/dev/SourceCode/Totora/FrontEnd"}}'
 volcado "${T}/r" "${S3}" "2026-09-06T15:00:00Z" '{"marker":{"storyId":"C","repoPath":"/Users/dev/SourceCode/Totora/FrontEnd"}}'
@@ -2275,7 +2278,7 @@ rm -rf "${T}"
 # ── 2.79-T24 · 2.79-Corridas_DesplegableSinRepetidosNiWorktrees @story-2.79 @ac-21 ──
 # 🔴 Falla con: «(sin producto)» y el repo del arnés dos veces (en «otros repos» y en «laboratorio»), y la carpeta
 # `worktrees/<nombre>` como si fuera un repo.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" '{"marker":{"storyId":"A","repoPath":"/Users/dev/SourceCode/tycon-claude-guides"}}'
 volcado "${T}/r" "${S2}" "2026-08-15T05:53:47Z" '{"marker":{"storyId":"B","repoPath":"/private/tmp/lab-x/tycon-claude-guides"}}'
 volcado "${T}/r" "${S3}" "2026-08-15T05:53:47Z" '{"marker":{"storyId":"C","repoPath":"."}}'
@@ -2294,7 +2297,7 @@ rm -rf "${T}"
 
 # ── 2.79-T36 · 2.79-Corridas_TokensSinMedir_MuestraElMotivo @story-2.79 @ac-32 ──
 # 🔴 Falla con: el motivo sólo en el «title» (hay que pasar el mouse) y nombrando `cleanupPeriodDays`.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"consumo":{"estado":"borrada","motivo":"la conversación de esta ejecución ya no está (Claude Code las borra según cleanupPeriodDays); se buscó x.jsonl en las 3 carpetas de conversaciones","tokens":null}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 CELDA="$(python3 -c "import re,sys; h=open(sys.argv[1]).read(); m=re.search(r'<td class=\"tk\">(.*?)</td>', h, re.S); print(m.group(1) if m else 'SIN-CELDA')" "${T}/o.html")"
@@ -2307,7 +2310,7 @@ rm -rf "${T}"
 # ── 2.79-T48 · 2.79-Corridas_DatosCrudosEnLlano @story-2.79 @ac-39 ──
 # 🔴 Falla con: el chip del detalle armado con `'DoD ' + c.dod` («DoD PASS», «DoD FAIL»). La otra mitad (estilo,
 # opción con valor técnico y campo sin nombre, en Configuración) está en site-config.test.js con el mismo nombre.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}"
 volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '{"marker":{"dodRuntime":{"verdict":"FAIL","evidencePath":"x.md"}}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2322,7 +2325,7 @@ rm -rf "${T}"
 if [ -z "${CHROME_BIN}" ]; then
   echo "  NO MEDIDO — 2.79-T55 ${CHROME_MOTIVO}: la tabla en sus anchos no se verificó"
 else
-  T=$(mktemp -d)
+  T=$(native_path "$(mktemp -d)")
   volcado "${T}/r" "${S1}" "2026-09-10T10:00:00Z" '{"gates":[{"ts":"2026-09-10T10:20:00.000Z","check":"atdd-preedit","status":"red:exit=1"}]}'
   volcado "${T}/r" "${S2}" "2026-09-11T10:00:00Z"
   generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2404,7 +2407,7 @@ PY
 
 # ── 2.79-T57 · 2.79-Corridas_EtiquetaLargaConTitle @story-2.79 @ac-46 ──
 # 🔴 Falla con: la etiqueta del control entera, anclada a la derecha: un nombre largo se corta por la izquierda.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 LARGO='un-control-de-nombre-larguisimo-que-no-entra-en-la-columna-de-las-etiquetas-del-detalle'
 volcado "${T}/r" "${S1}" "2026-09-10T10:00:00Z" "{\"gates\":[{\"ts\":\"2026-09-10T10:20:00.000Z\",\"check\":\"${LARGO}\",\"status\":\"red:exit=1\"}]}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2424,7 +2427,7 @@ rm -rf "${T}"
 # ── 2.79-T58 · 2.79-Corridas_GraficoPasos_AvisaMesesSinMedir @story-2.79 @ac-47 ──
 # 🔴 Falla con: el gráfico mes a mes con textos de 9,5 px, el rótulo de la línea base dentro del área de los valores, o
 #    sin el aviso de los meses que no se midieron.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/hueco" "${S1}" "2026-06-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
 volcado "${T}/hueco" "${S2}" "2026-08-10T05:00:00Z" '{"consumo":{"respuestas":104}}'
 volcado "${T}/todos" "${S1}" "2026-06-10T05:00:00Z" '{"consumo":{"respuestas":100}}'
@@ -2464,7 +2467,7 @@ rm -rf "${T}"
 # ── 2.79-T68 · 2.79-Corridas_TituloCortoFiltroVacioYDireccion @story-2.79 @ac-57 @ac-59 @ac-60 @ac-61 ──
 # 🔴 Falla con: el título de 285 caracteres entero en la tabla, el filtro vacío en NO MEDIDO o sin sugerir qué cambiar,
 #    las casillas «sin consumo» y «llegaron» fuera de la dirección, o «1 ejecuciones» / «de otras 0» con una sola.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 LARGO="$(python3 -c "print('-'.join('palabra%03d' % i for i in range(26)))")"
 volcado "${T}/r" "${S1}" "2026-10-20T15:00:00Z" "{\"marker\":{\"storyId\":\"9.9\",\"storyPath\":\"/x/specs/story-9.9-${LARGO}.md\"}}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
@@ -2478,7 +2481,7 @@ visible = html.unescape(m.group(2))
 assert visible.endswith('…') and len(visible) <= 241, 'lo visible se corta en 240 con «…»: %d %r' % (len(visible), visible[-20:])
 PY
 # pase adversarial: un emoji justo en el corte no se parte a la mitad (queda entero o afuera, nunca «�»)
-T2=$(mktemp -d)
+T2=$(native_path "$(mktemp -d)")
 EMOJI="$(python3 -c "print('a' * 239 + '\U0001F600' + 'b' * 40)")"
 volcado "${T2}/r" "${S1}" "2026-10-20T15:00:00Z" "{\"marker\":{\"storyId\":\"9.8\",\"storyPath\":\"/x/specs/story-9.8-${EMOJI}.md\"}}"
 generar "${T2}/r" "${T2}/o.html" "${T2}/log"
@@ -2530,7 +2533,7 @@ rm -rf "${T}"
 # 🔴 Falla con: sin `firmasDe` en el modelo o sin `tarjetaFirmas` en el detalle → no está la tarjeta; con los ids sin
 #    acortar antes de sanear → «pedida por la sesión <sesión>»; con la frase del catálogo sin `que_en` → la página en
 #    inglés dice «qué se firmó» en castellano; con la razón bajo la clave `motivo` → la página en inglés la traduce.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 COORD="dddddddd-0000-4000-8000-0000000000d1"
 volcado "${T}/r" "${S1}" "" '{"firmas":{"estado":"leido","ilegibles":0,"recortadas":0,"lineas":[
  {"cuando":"2026-08-15T06:30:00.000Z","firma":"extra-round","nivel":1,"via":"delegation","delegada":true,"quien":"coordinadora (sesión dddddddd)","pedida_por":"dddddddd","razon":"vuelta extra 4 de revisores"},
@@ -2564,7 +2567,7 @@ rm -rf "${T}"
 # ── 2.78-T9 · sin datos, la tarjeta lo dice: nunca vacía ───────────────────────────────────────
 # 🔴 Falla con: una tarjeta vacía para cualquiera de las siete formas, o la misma frase para «no se sabe» y «no hubo»
 #    (también «leído» con una lista que no es lista: no es «ninguna firma»).
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "2026-08-15T05:00:00Z" '{}'
 volcado "${T}/r" "${S2}" "2026-08-16T05:00:00Z" '{"aprobaciones":3,"sinCerrar":true}'
 volcado "${T}/r" "${S3}" "2026-08-17T05:00:00Z" '{"firmas":{"estado":"ausente"}}'
@@ -2588,7 +2591,7 @@ rm -rf "${T}"
 # ── 2.78-T10 · se resanea, se escapa, la línea mala se cuenta y la lista no lleva firmas ─────────
 # 🔴 Falla con: dibujar la razón sin `limpio` o sin `esc`; dibujar una línea sin `cuando`; sumar `firmas` a `paraLista`;
 #    dejar pasar un id de sesión entero dentro del id de la firma.
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 volcado "${T}/r" "${S1}" "" '{"firmas":{"estado":"leido","ilegibles":0,"recortadas":0,"lineas":[
  {"cuando":"2026-08-15T06:00:00.000Z","firma":"plan-approval","nivel":1,"via":"click","delegada":false,"quien":"persona","pedida_por":null,"razon":"<script>alert(1)</script> en /Users/dev/SourceCode/Cliente Grande SA/x.md"},
  {"cuando":"2026-08-15T06:10:00.000Z","firma":"x-dddddddd-0000-4000-8000-0000000000d1","nivel":1,"via":"click","delegada":false,"quien":"persona","pedida_por":null,"razon":"id en la firma"},
@@ -2641,7 +2644,7 @@ grep -qF '.ok9{color:var(--good-ink,var(--good))}.parcial{color:var(--warn-ink,v
   && ok "A147 los rótulos de las semanas no van en letra de 9,5" || mal "A147 los rótulos de las semanas siguen en 9,5"
 
 # ── A157 · el filtro de Ejecuciones bajo el grupo de un producto ─────────────────────────────────
-T=$(mktemp -d)
+T=$(native_path "$(mktemp -d)")
 # El filtro: bajo el grupo de un producto, el repo cuya carpeta repite el nombre del producto escrito de otra manera
 # («Producto-X/FrontEnd» bajo «Producto X») va con su nombre solo: el mismo producto no se escribe de dos formas.
 # 🔴 Falla con la etiqueta de antes: «Producto-X · FrontEnd» dentro de «Producto X».

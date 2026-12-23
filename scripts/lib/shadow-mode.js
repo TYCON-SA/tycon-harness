@@ -206,6 +206,11 @@ function report({ home = os.homedir(), tree = null, now = Date.now(), which = nu
   });
 }
 
+/** ¿La máquina tiene historial de frenos? Mira el tamaño del registro, sin leerlo (pesa megas). Nunca tira. */
+function hasHistory(home = os.homedir()) {
+  try { return fs.statSync(path.join(stateDir(home), 'frenos.jsonl')).size > 0; } catch (_) { return false; }
+}
+
 /** Las fichas en palabras, una por renglón. */
 function reportText(fichas) {
   if (!fichas.length) return 'ninguna regla en sombra en el perfil del equipo';
@@ -236,7 +241,7 @@ function forget({ guard, rule, home = os.homedir() } = {}) {
   return all.length - keep.length;
 }
 
-module.exports = { decide, blocks, recordShadow, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, DECIDED, IN_CODE, SAMPLES_MAX };
+module.exports = { decide, blocks, recordShadow, report, reportText, hasHistory, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, DECIDED, IN_CODE, SAMPLES_MAX };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);

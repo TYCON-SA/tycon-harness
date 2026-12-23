@@ -34,6 +34,8 @@ const APPLY = path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js');
 const LIST = path.join(ROOT, 'scripts', 'setup', 'hooks-list.json');
 const EFFECTS = path.join(ROOT, 'scripts', 'setup', 'install-effects.json');
 const mod = require(APPLY);
+// la misma ruta en cualquier forma: en Windows el comando trae `C:\…` o `C:/…`
+const { hasPath } = require('./lib/path-forms.js');
 
 const sha = (p) => (fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : 'ausente');
 function hashTree(dir) {
@@ -667,6 +669,35 @@ test('W4 Remove_HardLinkRecordedByTheHarness_IsRemoved_OwnFileStays', (t) => {
   assert.strictEqual(out.removed.length, 1);
 });
 
+// El mismo settings.json nombrado de dos formas por las piezas registradas (en Windows, `C:/…` de una variable y `C:\…`
+// de path.resolve) se edita UNA vez: con una copia en memoria por cada forma, la segunda escritura devuelve lo que la
+// primera había quitado. 🔴 Sin el arreglo, al desinstalar Claude Code queda la línea de arranque en settings.json.
+test('W4 Remove_SameSettingsFileNamedTwoWays_EditedOnce_BothPiecesGo', (t) => {
+  const { removePieces } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'remove.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'remove-two-forms-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home'); const tree = path.join(base, 'tree');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(tree);
+  const settings = path.join(home, '.claude', 'settings.json');
+  // la otra forma de la misma ruta: el texto cambia, el archivo es el mismo
+  const otherForm = `${path.dirname(settings)}${path.sep}.${path.sep}settings.json`;
+  fs.writeFileSync(settings, JSON.stringify({
+    theme: 'mío',
+    cleanupPeriodDays: 365,
+    hooks: { SessionStart: [{ hooks: [{ type: 'command', ...SL.newLine(home, process.platform) }] }] },
+  }, null, 2) + '\n');
+  const out = removePieces([
+    { kind: 'startup-line', where: settings, id: 'SessionStart:bootstrap.js' },
+    { kind: 'setting', id: 'cleanupPeriodDays', value: 365, where: otherForm },
+  ], { home, tree, env: {} });
+  const left = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.strictEqual(out.removed.length, 2, `las dos piezas se dan por quitadas: ${JSON.stringify(out)}`);
+  assert.ok(!left.hooks, `la línea de arranque no vuelve: ${JSON.stringify(left)}`);
+  assert.ok(!('cleanupPeriodDays' in left), `el ajuste no vuelve: ${JSON.stringify(left)}`);
+  assert.strictEqual(left.theme, 'mío', 'lo de la persona queda');
+});
+
 test('W4 ApplyHooks_Windows_SameHookByRepoPath_NotDuplicatedByOtherRoot', (t) => {
   const list = LIST_OF([H('Stop', '', '@tcg:s.js'), H('Stop', '', 'tycon-pipeline/scripts/k.js')]);
   const L = lab(t, { list, files: ['@tcg:s.js', 'tycon-pipeline/scripts/k.js'] });
@@ -1265,12 +1296,13 @@ test('ApplyHooks_InstalarYActualizar_LosGanchosNombranElEnlace', (t) => {
     M.apuntar(vieja);
     let r = M.aplicar(vieja, platform);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(M.comandos().length === 3 && M.comandos().every((c) => c.includes('/.tycon/harness/') && !c.includes('versions')), `${platform}, al instalar: ${JSON.stringify(M.comandos())}`);
+    const linkDir = path.join(M.home, '.tycon', 'harness');
+    assert.ok(M.comandos().length === 3 && M.comandos().every((c) => hasPath(c, linkDir) && !c.includes('versions')), `${platform}, al instalar: ${JSON.stringify(M.comandos())}`);
     const nueva = M.version('2026.11.02.29');
     M.apuntar(nueva);
     r = M.aplicar(nueva, platform);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(M.comandos().every((c) => c.includes('/.tycon/harness/')), `${platform}, al actualizar: ${JSON.stringify(M.comandos())}`);
+    assert.ok(M.comandos().every((c) => hasPath(c, linkDir)), `${platform}, al actualizar: ${JSON.stringify(M.comandos())}`);
     assert.deepStrictEqual(oa.escuchasDelCuadro({ casa: M.home, cwd: path.join(M.home, 'proyecto'), administrada: path.join(M.home, 'no-hay') }).ajenos, []);
   }
 });
@@ -1295,7 +1327,7 @@ test('ApplyHooks_RutasDeUnaVersionVieja_SeSanan', (t) => {
     const r = M.aplicar(nueva, platform);
     assert.strictEqual(r.status, 0, r.stderr);
     const c = M.comandos();
-    assert.ok(c.filter((x) => x.includes('/.tycon/harness/')).length === 3, `${platform}: ${JSON.stringify(c)}`);
+    assert.ok(c.filter((x) => hasPath(x, path.join(M.home, '.tycon', 'harness'))).length === 3, `${platform}: ${JSON.stringify(c)}`);
     assert.ok(!c.some((x) => x.includes('versions')), `${platform}, ninguna ruta numerada: ${JSON.stringify(c)}`);
     assert.ok(c.includes('node "/otro/lado/gancho-del-dev.js"'), 'el gancho del dev no se toca');
     assert.deepStrictEqual(oa.escuchasDelCuadro({ casa: M.home, cwd: path.join(M.home, 'proyecto'), administrada: path.join(M.home, 'no-hay') }).ajenos.map((a) => a.comando), ['node "/otro/lado/gancho-del-dev.js"'], 'el único ajeno es el del dev');
@@ -1503,7 +1535,7 @@ test('ApplyHooks_GanchosPorLaCarpetaVieja_PasanALaNueva — los del arnés y los
     const r = M.aplicar(v, platform);
     assert.strictEqual(r.status, 0, r.stderr);
     const c = M.comandos();
-    assert.ok(c.some((x) => x.includes('/.tycon/harness/scripts/hooks/wait-notice.js')), `${platform}, el del arnés: ${JSON.stringify(c)}`);
+    assert.ok(c.some((x) => hasPath(x, path.join(M.home, '.tycon', 'harness', 'scripts', 'hooks', 'wait-notice.js'))), `${platform}, el del arnés: ${JSON.stringify(c)}`);
     assert.ok(c.includes(arranque), `${platform}, la línea de arranque no se toca: ${JSON.stringify(c)}`);
     assert.ok(c.includes('bash "$HOME/.tycon/state/mi-gancho.sh" --short >> "$HOME/.tycon/state/mi.log"'), `${platform}, el propio cambia sólo el tramo de la ruta, también lo que el gancho crea: ${JSON.stringify(c)}`);
     assert.ok(c.some((x) => x.includes('/.claude/agent-skills/skills/propio.js')), `${platform}, lo que pasa por un lugar que no se retira no se toca`);

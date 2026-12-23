@@ -17,6 +17,21 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const docker = (args, opts = {}) => spawnSync('docker', args, { cwd: ROOT, encoding: 'utf8', timeout: 600000, ...opts });
+// la base del Dockerfile baja antes por la pieza común (T-1959): de public.ecr.aws o, si ése corta, de un respaldo con la
+// misma huella; cada build arma con la copia del Dockerfile (y su .dockerignore) que nombra la fuente que la dio, ya en la
+// máquina. Una vez por corrida: las pruebas arman la misma imagen
+let dockerfileFijado = null;
+function dockerfileDelSitio() {
+  if (dockerfileFijado) return dockerfileFijado;
+  const dir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'site-base-'));
+  const copia = path.join(dir, 'Dockerfile');
+  const r = spawnSync('bash', [path.join(ROOT, 'scripts', 'ci', 'pull-pinned-image.sh'), '--file', path.join(ROOT, 'scripts', 'site', 'Dockerfile'), copia],
+    { cwd: ROOT, encoding: 'utf8', timeout: 600000, windowsHide: true });
+  assert.strictEqual(r.status, 0, `la base del sitio no bajó de ninguna fuente: ${(r.stderr || '').slice(-800)}`);
+  dockerfileFijado = copia;
+  return copia;
+}
+const armar = (imagen, opts = {}) => docker(['buildx', 'build', '--load', '-f', dockerfileDelSitio(), '-t', imagen, '.'], opts);
 const SIN_DOCKER = (() => { const r = docker(['info', '--format', '{{.ServerVersion}}'], { timeout: 20000 }); return r.status === 0 ? false : 'Docker no está o su servicio no responde: la imagen no se puede armar'; })();
 
 test('T1 Imagen_VolumenNuevoEscribiblePorElSitio', { skip: SIN_DOCKER }, () => {
@@ -24,7 +39,7 @@ test('T1 Imagen_VolumenNuevoEscribiblePorElSitio', { skip: SIN_DOCKER }, () => {
   const imagen = `site-prueba:${id}`;
   const volumen = `site-prueba-datos-${id}`;
   try {
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.']);
+    const b = armar(imagen);
     assert.strictEqual(b.status, 0, `la imagen se arma: ${(b.stderr || '').slice(-800)}`);
     // el volumen con nombre se crea al montarlo: nuevo, vacío, como el de la guía
     // el comando reemplaza al del sitio (la imagen de Node lo ejecuta tal cual)
@@ -46,7 +61,7 @@ test('T2j Imagen_SinHerramientasDePaquetes_YArranca @story-2.30', { skip: SIN_DO
   const id = crypto.randomBytes(4).toString('hex');
   const imagen = `site-prueba-sin-npm:${id}`;
   try {
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.']);
+    const b = armar(imagen);
     assert.strictEqual(b.status, 0, `la imagen se arma: ${(b.stderr || '').slice(-800)}`);
     const r = docker(['run', '--rm', imagen, 'sh', '-c',
       'for b in npm npx yarn yarnpkg corepack; do command -v "$b" && echo "TRAE $b"; done; ls /usr/local/lib/node_modules 2>/dev/null | sed "s/^/MODULO /"; node -v; git --version']);
@@ -71,7 +86,7 @@ test('T2k Imagen_LaPestanaConfiguracionLeeLoMismoQueElArbol @story-2.30', { skip
   const imagen = `site-prueba-config:${id}`;
   const sonda = (r) => { assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-800)); return JSON.parse(r.stdout.trim().split('\n').pop()); };
   try {
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.']);
+    const b = armar(imagen);
     assert.strictEqual(b.status, 0, `la imagen se arma: ${(b.stderr || '').slice(-800)}`);
     const env = { ...process.env, PROBE_FULL: '1' };
     const arbol = sonda(spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tests', 'lib', 'config-tab-probe.js')], { cwd: ROOT, encoding: 'utf8', env, timeout: 120000 }));
@@ -104,7 +119,7 @@ test('T2i Imagen_SinVersionJson_SeArmaIgual @story-2.30', { skip: SIN_DOCKER }, 
     // las carpetas que el Dockerfile copia sin comodín (scripts/, skills/ e integrations/); guides/ va con comodín (abajo)
     for (const d of ['scripts', 'skills', 'integrations']) fs.cpSync(path.join(ROOT, d), path.join(ctx, d), { recursive: true, filter: (f) => !f.includes(`${path.sep}node_modules`) });
     assert.ok(!fs.existsSync(path.join(ctx, 'version.json')), 'el contexto no trae version.json');
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.'], { cwd: ctx });
+    const b = armar(imagen, { cwd: ctx });
     assert.strictEqual(b.status, 0, `la imagen se arma sin version.json: ${(b.stderr || '').slice(-800)}`);
   } finally {
     docker(['image', 'rm', '-f', imagen], { timeout: 60000 });
@@ -129,7 +144,7 @@ test('T7b Imagen_LaGuiaEstaAdentro @story-2.41 @ac-1 — armada de verdad, la im
   const id = crypto.randomBytes(4).toString('hex');
   const imagen = `site-prueba-ayuda:${id}`;
   try {
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.']);
+    const b = armar(imagen);
     assert.strictEqual(b.status, 0, `la imagen se arma: ${(b.stderr || '').slice(-800)}`);
     // el node de la imagen lista lo que trae (el mismo comando que usa T2k para su sonda)
     const r = docker(['run', '--rm', imagen, 'node', '-e', "const fs=require('fs');console.log(JSON.stringify({guias:fs.readdirSync('/app/guides'),capturas:fs.readdirSync('/app/guides/sitio-de-la-organizacion/capturas').filter((f)=>f.endsWith('.png')).length}))"], { timeout: 120000 });
@@ -149,7 +164,7 @@ test('T8 Imagen_LaPestanaComoTrabajaArmaSuModelo @story-2.61.1 @story-2.61.2 @ac
   const imagen = `site-prueba-como-trabaja:${id}`;
   const sonda = (r) => { assert.strictEqual(r.status, 0, (r.stdout + r.stderr).slice(-800)); return JSON.parse(r.stdout.trim().split('\n').pop()); };
   try {
-    const b = docker(['buildx', 'build', '--load', '-f', 'scripts/site/Dockerfile', '-t', imagen, '.']);
+    const b = armar(imagen);
     assert.strictEqual(b.status, 0, `la imagen se arma: ${(b.stderr || '').slice(-800)}`);
     const lib = path.join(ROOT, 'scripts', 'tests', 'lib');
     const arbol = sonda(spawnSync(process.execPath, [path.join(lib, 'how-it-works-probe.js'), ROOT], { cwd: ROOT, encoding: 'utf8', timeout: 120000 }));

@@ -75,6 +75,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const TCG = path.resolve(__dirname, '..', '..');
+const { writeAtomic, readJson: leerJson } = require(path.join(TCG, 'scripts', 'setup', 'harness', 'state.js'));
 const BANCO = path.join(TCG, 'scripts', 'controls-bench');
 const CASOS_POR_DEFECTO = path.join(BANCO, 'cases', 'subtraction');
 // los dos modelos que se comparan si el caso ni la línea de comandos dicen otros
@@ -91,10 +92,6 @@ const ARCHIVOS_DE_EXIGENCIAS_DEL_PIPELINE = ['skills/tycon-pipeline/scripts/lib/
 
 // los nombres de los controles se comparan sin mayúsculas ni espacios de los bordes: «Story-Gate» es story-gate
 const normal = (s) => String(s).trim().toLowerCase();
-
-function leerJson(ruta, porDefecto) {
-  try { return JSON.parse(fs.readFileSync(ruta, 'utf8')); } catch (_) { return porDefecto; }
-}
 
 function adentro(base, ruta) {
   const r = path.resolve(base, ruta);
@@ -331,7 +328,8 @@ function rutaDelGancho(spec, copia) {
  */
 function settingsDelLaboratorio({ ganchos, lista, copia, casa, env = {}, aviso = null }) {
   // el arnés de la copia: sin él, un gancho busca el de la casa (que no tiene) y avisa que no lo encuentra
-  const prefijo = [`HOME=${comillas(casa)}`, `TYCON_GUIDES_DIR=${comillas(copia)}`, `TYCON_EVAL_SANDBOX=${comillas('1')}`,
+  // USERPROFILE va con HOME: en Windows, Node lee la carpeta personal de ésa
+  const prefijo = [`HOME=${comillas(casa)}`, `USERPROFILE=${comillas(casa)}`, `TYCON_GUIDES_DIR=${comillas(copia)}`, `TYCON_EVAL_SANDBOX=${comillas('1')}`,
     ...Object.entries(env).map(([k, v]) => `${k}=${comillas(v)}`)].join(' ');
   const hooks = {};
   for (const spec of ganchos) {
@@ -350,7 +348,7 @@ function settingsDelLaboratorio({ ganchos, lista, copia, casa, env = {}, aviso =
   }
   // `env` de la configuración: los comandos que corre el agente también ven la casa del laboratorio. El agente mismo arranca
   // con la HOME de quien corre, porque con otra no encuentra su sesión iniciada
-  return { effortLevel: 'high', env: { HOME: casa, TYCON_GUIDES_DIR: copia, TYCON_EVAL_SANDBOX: '1' }, hooks };
+  return { effortLevel: 'high', env: { HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: copia, TYCON_EVAL_SANDBOX: '1' }, hooks };
 }
 
 /** El árbol de trabajo de una corrida, en una carpeta temporal. */
@@ -492,7 +490,7 @@ function ambienteDelAgente(sinLlaves = [], base = process.env, { casa = null } =
     // lo que hereda de la sesión de Claude que lanzó el corredor (sus complementos, su canal de mensajes): la corrida
     // arrancaría como hija de esa sesión, y los dos lados medirían algo que no es la pieza
     for (const k of Object.keys(env)) if (HEREDADAS_DE_LA_CLI.test(k)) delete env[k];
-    Object.assign(env, { HOME: casa, CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
+    Object.assign(env, { HOME: casa, USERPROFILE: casa, CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
   }
   return env;
 }
@@ -642,15 +640,7 @@ const argVal = (argv, flag) => { const v = argVals(argv, flag); return v.length 
 
 /** El informe, de una vez (temporal y renombre). */
 function escribirInforme(informe, resultados, problemas) {
-  const ruta = path.resolve(informe);
-  fs.mkdirSync(path.dirname(ruta), { recursive: true });
-  const tmp = `${ruta}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify({ kind: 'prueba-de-resta', ts: new Date().toISOString(), resultados, no_medido: problemas }, null, 2) + '\n');
-    fs.renameSync(tmp, ruta);
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
+  writeAtomic(path.resolve(informe), JSON.stringify({ kind: 'prueba-de-resta', ts: new Date().toISOString(), resultados, no_medido: problemas }, null, 2) + '\n');
 }
 
 const usd = (x) => (x === null ? 'sin costo' : `${x} USD`);

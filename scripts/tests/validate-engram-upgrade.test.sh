@@ -35,6 +35,11 @@ exit 0
 EOF
 chmod +x "$T/bin/engram"
 ln -s "$(command -v node)" "$T/bin/node"
+# git, por su ruta: el PATH de los casos es «$T/bin:/usr/bin:/bin», y en el bash de Git para Windows git vive en otra
+# carpeta (/mingw64/bin). Un envoltorio y no un enlace: ahí `ln -s` copia el ejecutable, y git.exe lejos de su carpeta no
+# encuentra sus partes
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$T/bin/git"
+chmod +x "$T/bin/git"
 mkdir -p "$T/repo-bueno" "$T/carpeta-suelta"
 git -C "$T/repo-bueno" init -q
 

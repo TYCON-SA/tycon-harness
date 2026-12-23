@@ -223,6 +223,11 @@ function writeAtomic(file, text) {
   throw lastError;
 }
 
+/** El JSON de `file`, o `fallback` si no está o no se puede leer: no distingue los dos casos y no dice nada. */
+function readJson(file, fallback = null) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return fallback; }
+}
+
 // La guarda del candado la instala `lock.js` al cargarse (este archivo no lo carga: `lock.js` carga éste, y la copia
 // fija del programa lleva cada módulo después de los que pide). Quien tomó el candado ya cargó `lock.js`.
 let writeGuard = null;
@@ -263,6 +268,6 @@ function fail(status, extra = {}) {
 
 module.exports = {
   SCHEMA, FILE_NAME, SOURCE_VALUES, KINDS, TREE_SOURCE, LAYER_SOURCE,
-  paths, defaults, firstInstall, read, write, writeAtomic, fail, kindOf, layerSources, releaseSource, isRelease,
+  paths, defaults, firstInstall, read, write, writeAtomic, readJson, fail, kindOf, layerSources, releaseSource, isRelease,
   setWriteGuard,
 };

@@ -146,6 +146,7 @@ const READERS = {
   'scripts/tools/site-guide-captures.js': 'scripts/tests/lib/ (dispara)',
   'scripts/tools/unenforced-rules.js': 'los nombres de los archivos de scripts/tests/ y los identificadores de regla que citan, para el censo de reglas escritas; no decide qué corre',
   'scripts/tools/test-changed.js': 'scripts/tests/suites.json y scripts/tests/portable-suites.test.sh, para elegir y correr las suites de lo tocado (dispara)',
+  'scripts/tools/fails-on-base.js': 'scripts/tests/suites.json del cambio, para saber qué pruebas corre la CI y cuáles van solas; no decide qué corre el banco (dispara)',
   'scripts/tools/grace-deadlines.js':'scripts/tests/suites.json y las suites que alcanzan a un plazo de gracia, para correrlas con el reloj adelantado; no decide qué corre',
   'skills/tycon-pipeline/scripts/lib/adhoc-list.js': 'scripts/tests/suites.json (dispara)',
   'skills/tycon-pipeline/scripts/lib/edit-check.js': 'los nombres de los archivos de scripts/tests/ y skills/*/scripts/tests/ que citan al archivo editado, para la línea de pruebas del aviso; no decide qué corre',

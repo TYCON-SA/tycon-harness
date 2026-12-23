@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 const { emptyGitConfig } = require('./lib/empty-git-config.js');
 const { spawnSync } = require('child_process');
-const { idiomaFijo, IDIOMA_DE_GIT, sinGitDelPadre } = require('../lib/clean-git-env.js');
+const { idiomaFijo, IDIOMA_DE_GIT, sinGitDelPadre, runGit, gitOut, gitOrThrow } = require('../lib/clean-git-env.js');
 const INV = require('./git-language-inventory.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -455,4 +455,111 @@ test('T11 FrenoDeEmpujes_SinLaBiblioteca_Frena', (t) => {
   assert.strictEqual(json && json.verdict, 'blind', r.stdout);
   // por la biblioteca, no por otro «no pude…» del freno
   assert.match(String(json.reason), /no pude cargar scripts\/lib\/clean-git-env\.js/);
+});
+
+// ── La única forma de llamar a git: runGit, gitOut y gitOrThrow ──────────────────────────────────────────────────────
+
+/** Un repo con un commit que lleva `a.txt`. */
+function repoChico(t) {
+  const d = tmp(t, 'run-git-');
+  git(d, ['init', '-q', '-b', 'main', '.']);
+  fs.writeFileSync(path.join(d, 'a.txt'), 'uno\n');
+  git(d, ['add', '-A']);
+  git(d, ['commit', '-q', '-m', 'uno']);
+  return d;
+}
+
+test('T12 RunGit_SalioBien_DaLaSalidaRecortadaYLaCruda', (t) => {
+  const d = repoChico(t);
+  const env = entornoLimpio();
+  fs.appendFileSync(path.join(d, 'a.txt'), 'dos\n');
+  const r = runGit(d, ['status', '--porcelain'], { env });
+  assert.deepStrictEqual(r, { ok: true, status: 0, out: 'M a.txt', raw: ' M a.txt\n', err: '', error: null, timedOut: false });
+  assert.strictEqual(gitOut(d, ['status', '--porcelain'], { env }), 'M a.txt');
+  assert.strictEqual(gitOrThrow(d, ['status', '--porcelain'], { env }), ' M a.txt\n');
+});
+
+test('T13 RunGit_GitFalla_NoTiraYDaElMotivo', (t) => {
+  const d = repoChico(t);
+  const env = idiomaFijo(entornoLimpio());
+  const pregunta = ['rev-parse', '--verify', 'no-existe'];
+  const r = runGit(d, pregunta, { env });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.status, 128);
+  assert.match(r.err, /^fatal: Needed a single revision$/);
+  assert.strictEqual(r.error, null);
+  assert.strictEqual(gitOut(d, pregunta, { env }), null);
+  assert.throws(() => gitOrThrow(d, pregunta, { env }), (e) => e.status === 128 && /Needed a single revision/.test(e.stderr));
+  // un código que contesta algo (1: hay diferencias) llega tal cual
+  fs.appendFileSync(path.join(d, 'a.txt'), 'dos\n');
+  assert.strictEqual(runGit(d, ['diff', '--quiet'], { env }).status, 1);
+});
+
+test('T14 RunGit_SinGitEnElPath_NoTiraYDiceEnoent', (t) => {
+  const env = entornoLimpio();
+  for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH') delete env[k];
+  env.PATH = tmp(t, 'run-git-sin-git-');
+  const r = runGit(REPO, ['--version'], { env });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.status, null);
+  assert.strictEqual(r.error.code, 'ENOENT');
+  assert.match(r.err, /ENOENT/);
+  assert.strictEqual(r.timedOut, false);
+  assert.strictEqual(gitOut(REPO, ['--version'], { env }), null);
+  assert.throws(() => gitOrThrow(REPO, ['--version'], { env }), { code: 'ENOENT' });
+});
+
+test('T15 RunGit_SeAgotaElTope_LoDice', (t) => {
+  // git sin terminar: un alias que duerme más que el tope
+  const r = runGit(tmp(t, 'run-git-tope-'), ['-c', 'alias.dormir=!exec sleep 5', 'dormir'], { env: entornoLimpio(), timeout: 300 });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.timedOut, true);
+  assert.strictEqual(r.error.code, 'ETIMEDOUT');
+});
+
+test('T16 RunGit_EntradaYBinario', (t) => {
+  const d = repoChico(t);
+  const opts = { env: entornoLimpio(), input: 'HEAD:a.txt\n', binary: true };
+  const r = runGit(d, ['cat-file', '--batch'], opts);
+  assert.ok(Buffer.isBuffer(r.raw));
+  assert.match(r.raw.toString('utf8'), / blob 4\nuno\n\n$/);
+  assert.strictEqual(r.out, '');
+  assert.ok(gitOrThrow(d, ['cat-file', '--batch'], opts).equals(r.raw));
+  // la falla también da un Buffer: quien lo recorre no tiene que preguntar el tipo
+  assert.ok(Buffer.isBuffer(runGit(d, ['cat-file', 'blob', 'no-existe'], opts).raw));
+});
+
+test('T17 RunGit_LasOpcionesConQueLanzaGit', (t) => {
+  const cp = require('child_process');
+  const vistos = [];
+  for (const n of ['spawnSync', 'execFileSync']) t.mock.method(cp, n, (...a) => { vistos.push([n, ...a]); return { status: 0, stdout: '', stderr: '' }; });
+  runGit('/un/repo', ['log']);
+  runGit('', ['--version'], { timeout: 1500.7, input: 'x', env: { A: '1' } });
+  runGit('/un/repo', ['log'], { timeout: 0 });
+  gitOrThrow('/un/repo', ['log'], { timeout: 10, killSignal: 'SIGKILL' });
+  gitOrThrow('/un/repo', ['push'], { timeout: 600000 });
+  for (const timeout of [undefined, null, NaN, Infinity]) gitOrThrow('/un/repo', ['log'], { timeout });
+  for (const f of [runGit, gitOut, gitOrThrow]) {
+    assert.throws(() => f(null, ['log'], { cwd: '/un/repo' }), /no conoce: cwd/, 'callada, git correría en otra carpeta');
+  }
+  assert.strictEqual(vistos.length, 9, 'con una opción que no conoce, git no llega a correr');
+  const [a, b, c, d, largo, ...sinNumero] = vistos;
+  assert.strictEqual(a[3].killSignal, undefined);
+  assert.strictEqual(d[3].killSignal, 'SIGKILL');
+  assert.deepStrictEqual(a.slice(0, 3), ['spawnSync', 'git', ['-C', '/un/repo', 'log']]);
+  assert.strictEqual(a[3].windowsHide, true, 'en Windows, sin ventana');
+  assert.strictEqual(a[3].env, undefined, 'sin `env` hereda el entorno, como spawnSync');
+  assert.strictEqual(a[3].timeout, 120000, 'sin `timeout`, el tope de la función');
+  assert.strictEqual(largo[3].timeout, 600000, 'quien llama puede pedir uno más largo');
+  assert.deepStrictEqual(sinNumero.map((x) => x[3].timeout), [120000, 120000, 120000, 120000], 'lo que no es un número finito no lo apaga');
+  assert.deepStrictEqual(a[3].stdio, ['ignore', 'pipe', 'pipe']);
+  assert.strictEqual(a[3].maxBuffer, 256 * 1024 * 1024);
+  assert.deepStrictEqual(b[2], ['--version'], 'sin carpeta, la del proceso');
+  assert.strictEqual(b[3].timeout, 1501, 'Node rechaza un tope con decimales');
+  assert.deepStrictEqual(b[3].env, { A: '1' });
+  assert.deepStrictEqual(b[3].stdio, ['pipe', 'pipe', 'pipe']);
+  assert.strictEqual(c[3].timeout, 1, 'un plazo agotado no es «sin tope»');
+  assert.strictEqual(d[0], 'execFileSync');
+  assert.strictEqual(d[3].windowsHide, true);
+  assert.strictEqual(d[3].timeout, 10);
 });

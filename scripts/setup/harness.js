@@ -2058,7 +2058,7 @@ function describeAvailable(ctx, state, fresh, channel) {
   if (others.length) label = `${label} · ${others.join(' · ')}`;
   const changes = fresh.map(({ src, c }) => {
     const web = src.rewrites ? SRC.webBase(src.url) : null;
-    if (!web) return `git -C ${src.dir} log ${sha7(c.from)}..${sha7(c.to)}`;
+    if (!web) return `${SRC.gitAt(src.dir)} log ${sha7(c.from)}..${sha7(c.to)}`;
     let base = channel === 'latest' && c.mainTip && c.mainTip !== c.to ? c.mainTip : null;
     // lo instalado contra lo nuevo; si lo instalado no es ancestro (venía de la rama reescrita), desde donde se separan
     if (!base) base = SRC.git(src.dir, ['merge-base', c.from, c.to], { env }).out || c.from;
@@ -3107,7 +3107,7 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   for (const src of order) {
     if (src.rewrites) { const why = SRC.offInstalledBranch(src, { env, home: ctx.home }); if (why) off.push(`harness.js update: ${why}`); continue; }
     const b = SRC.branch(src.dir, { env });
-    if (b !== SRC.MAIN_REF) off.push(`harness.js update: ${src.name} está en la rama ${b || '(sin rama)'} y no en ${SRC.MAIN_REF}: no se toca (volver: git -C ${src.dir} checkout ${SRC.MAIN_REF}; branch-guard-notice lo sigue avisando)`);
+    if (b !== SRC.MAIN_REF) off.push(`harness.js update: ${src.name} está en la rama ${b || '(sin rama)'} y no en ${SRC.MAIN_REF}: no se toca (volver: ${SRC.gitAt(src.dir)} checkout ${SRC.MAIN_REF}; branch-guard-notice lo sigue avisando)`);
   }
   if (off.length) return { status: 'blocked', code: 2, lines: off };
   // con capa, su manifiesto tiene que poder leerse ANTES de mirar nada: sin él no se sabe qué pisó la capa a propósito,
@@ -3964,7 +3964,7 @@ function movedHeadAdvice(ctx, src) {
   const own = SRC.ownCommits(src.dir, ctx.env);
   if (own === 0) return `es un commit publicado: ${rereg}`;
   const count = own === null ? 'no pude ver si tiene commits' : `tiene ${own} commit(s)`;
-  return `${count} que lo último traído de origin no tiene: si son tuyos, update no los registra como versión y la próxima actualización los saca de ${SRC.INSTALLED_BRANCH} (quedan en ${SRC.previousRef(src.name)}) — guardalos antes en una rama tuya (git -C ${src.dir} branch <nombre>)`;
+  return `${count} que lo último traído de origin no tiene: si son tuyos, update no los registra como versión y la próxima actualización los saca de ${SRC.INSTALLED_BRANCH} (quedan en ${SRC.previousRef(src.name)}) — guardalos antes en una rama tuya (${SRC.gitAt(src.dir)} branch <nombre>)`;
 }
 
 // ── dónde vive el arnés ───────────────────────────────────────────────────────────────
@@ -5083,7 +5083,7 @@ function doctorPublishGuardItems(ctx, tree, prof, add, extra) {
       // «no pude medir» es un aviso sólo donde la lista sale de un clon que la máquina declaró: ahí se esperaba poder
       const level = t.level === 'warn' || (t.level === 'unknown' && (listSource === 'maintainers' || listSource === 'maintained')) ? 'warn' : 'ok';
       // qué hacer lo dice el freno (`advice`): traerlo, mirarlo primero o —si está adelante de su remoto— subir lo propio
-      say(level, `${t.text}${t.level === 'warn' ? ` — ${t.advice || `traé ese clon (git -C "${f.clone}" pull)`}` : ''}${t.level !== 'unknown' && !fetch ? ' · doctor --fetch le pregunta además a su remoto' : ''}`);
+      say(level, `${t.text}${t.level === 'warn' ? ` — ${t.advice || `traé ese clon (${mod('sources').gitAt(f.clone)} pull)`}` : ''}${t.level !== 'unknown' && !fetch ? ' · doctor --fetch le pregunta además a su remoto' : ''}`);
     }
   } catch (e) { say('warn', `no pude medir si la lista está al día (${kind(e)})`); }
 

@@ -1163,3 +1163,109 @@ test('T1633b SharedBoard_Sync_SinDeclararDeVariasMaquinas_FilaDeTrabajo @T-1633:
   const f = fila(dir, 'T-1');
   assert.deepStrictEqual([f.estado, f.nota, f.ultimoHecho.clave, f.ultimoHecho.maquina], ['riesgo', 'entró #9 sin declararla: cerrala o seguila', 'sin-declarar:repo-a#7,repo-a#9', 'maquina-a']);
 });
+
+// ── El renombre que falla en tablero.json y en estado.json no hace decir «sin tablero, migralo» (T-2087) ──────────
+
+/** Un fsp cuyo rename sobre cualquiera de `nombres` borra el destino y falla con EACCES, como el disco compartido. */
+function renombreQueBorraYFalla(nombres) {
+  return {
+    ...fs.promises,
+    rename: async (a, b) => {
+      if (nombres.includes(path.basename(b))) {
+        try { fs.unlinkSync(b); } catch { /* ya no estaba */ }
+        throw Object.assign(new Error('archivo abierto por otro'), { code: 'EACCES' });
+      }
+      return fs.promises.rename(a, b);
+    },
+  };
+}
+
+test('T2087a SharedBoard_RenombreFallaEnTableroYEstado_LaLecturaTraeElTablero @T-2087', async () => {
+  // 🔴 rojo si: con tablero.json y estado.json borrados por el renombre que falla (el temporal quedó sin anotar), la
+  // lectura siguiente contesta «sin tablero» o «perdido» en vez de traer el tablero del temporal
+  const casos = [
+    [{ comando: 'set', id: 'T-1', campos: { nota: 'el cambio' } }, (filas) => filas.find((x) => x.id === 'T-1').nota === 'el cambio'],
+    [{ comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Nueva' } }, (filas) => filas.some((x) => x.id === 'T-2')],
+  ];
+  for (const [cambio, trae] of casos) {
+    const dir = tmp('tb-');
+    sembrar(dir, [F1]);
+    const r = await pide(tablero(dir, { fsp: renombreQueBorraYFalla(['tablero.json', 'estado.json']) }), cambio);
+    assert.strictEqual(r.cuerpo.codigo, 'disco', cambio.comando);
+    for (const n of ['tablero.json', 'estado.json']) assert.ok(!fs.existsSync(path.join(dir, 'board', n)), `${cambio.comando}: el disco borró ${n}`);
+    assert.strictEqual(temporales(dir).length, 1, cambio.comando);
+    const tb = tablero(dir);
+    const leido = await pide(tb, { comando: 'read' });
+    assert.strictEqual(leido.status, 200, `${cambio.comando}: ${JSON.stringify(leido.cuerpo)}`);
+    assert.ok(trae(leido.cuerpo.filas), `${cambio.comando}: trae el cambio`);
+    assert.deepStrictEqual(temporales(dir), [], cambio.comando);
+    assert.ok(historia(dir).some((h) => h.comando === 'recuperado'), `${cambio.comando}: queda en la historia`);
+    if (cambio.comando === 'add') assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Otra' } })).cuerpo.id, 'T-3', 'el número no se repite');
+  }
+  // la vista de la oficina también lo trae
+  const otro = tmp('tb-');
+  sembrar(otro, [F1]);
+  await pide(tablero(otro, { fsp: renombreQueBorraYFalla(['tablero.json', 'estado.json']) }), { comando: 'set', id: 'T-1', campos: { nota: 'otro' } });
+  assert.strictEqual((await tablero(otro).vista()).estado, 'cargado');
+  // un temporal sin anotar más viejo que el contador, o dos, no se toman: el sitio dice que lo perdió
+  const viejo = tmp('tb-');
+  sembrar(viejo, [F1], { ultimo: 5 });
+  fs.unlinkSync(path.join(viejo, 'board', 'tablero.json'));
+  fs.unlinkSync(path.join(viejo, 'board', 'estado.json'));
+  fs.writeFileSync(path.join(viejo, 'board', 'tablero.json.1.0badc0de.tmp'), JSON.stringify({ pendientes: [F1] }));
+  assert.strictEqual((await pide(tablero(viejo), { comando: 'read' })).cuerpo.codigo, 'tablero_perdido', 'más viejo que el contador');
+  // uno de antes de un cambio que sí entró (un borrado de temporales que falló) tampoco: la historia es más nueva
+  const huerfano = tmp('tb-');
+  sembrar(huerfano, [F1]);
+  const tbH = tablero(huerfano);
+  const tmpH = path.join(huerfano, 'board', 'tablero.json.1.0badc0de.tmp');
+  fs.writeFileSync(tmpH, JSON.stringify({ pendientes: [F1] }));
+  fs.utimesSync(tmpH, new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
+  await tbH.atender({ zona: ZONA, pedido: id(), comando: 'set', id: 'T-1', campos: { nota: 'entró' } }, QUIEN_A);
+  fs.writeFileSync(tmpH, JSON.stringify({ pendientes: [F1] }));
+  fs.utimesSync(tmpH, new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
+  fs.unlinkSync(path.join(huerfano, 'board', 'tablero.json'));
+  fs.unlinkSync(path.join(huerfano, 'board', 'estado.json'));
+  assert.strictEqual((await pide(tablero(huerfano), { comando: 'read' })).cuerpo.codigo, 'tablero_perdido', 'más viejo que el último cambio');
+  fs.writeFileSync(path.join(viejo, 'board', 'tablero.json.1.0badc0df.tmp'), JSON.stringify({ pendientes: [F1, { ...F2, id: 'T-5' }] }));
+  const dos = await pide(tablero(viejo), { comando: 'read' });
+  assert.strictEqual(dos.cuerpo.codigo, 'tablero_perdido', 'con dos no elige');
+  assert.match(dos.cuerpo.motivo, /2 temporales/);
+  assert.strictEqual(temporales(viejo).length, 2, 'no borra ninguno');
+});
+
+test('T2087b SharedBoard_ConRastros_NuncaOfreceMigrar @T-2087', async () => {
+  // 🔴 rojo si: sin tablero.json ni estado.json, pero con un rastro de que hubo tablero, el sitio contesta «sin tablero,
+  // listo para migrar»: seguir ese consejo desde una máquina con un tablero viejo pisa el del sitio
+  const rastros = {
+    'tablero-numeros.json': JSON.stringify({ ultimo: 5, dados: {} }),
+    'historia.jsonl': '{"comando":"add"}\n',
+    'migracion.json': '{}',
+    'tablero.json.1.0badc0de.tmp': '{ roto',
+  };
+  for (const [nombre, contenido] of Object.entries(rastros)) {
+    const dir = tmp('tb-');
+    fs.mkdirSync(path.join(dir, 'board'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'board', nombre), contenido);
+    const tb = tablero(dir);
+    const r = await pide(tb, { comando: 'read' });
+    assert.strictEqual(r.cuerpo.codigo, 'tablero_perdido', nombre);
+    assert.doesNotMatch(r.cuerpo.motivo, /listo para migrar/, nombre);
+    assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'x' } })).cuerpo.codigo, 'tablero_perdido', nombre);
+    assert.strictEqual((await tb.vista()).estado, 'tablero_perdido', nombre);
+    assert.ok(!fs.existsSync(path.join(dir, 'board', 'tablero.json')), `${nombre}: no arrancó uno vacío`);
+  }
+  // y la migración de un tablero con el contador menor que el que quedó en el disco no entra
+  const dir = tmp('tb-');
+  fs.mkdirSync(path.join(dir, 'board'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'board', 'tablero-numeros.json'), JSON.stringify({ ultimo: 5, dados: {} }));
+  const tb = tablero(dir);
+  const t = `${JSON.stringify({ pendientes: [F1] }, null, 2)}\n`;
+  const n = `${JSON.stringify({ ultimo: 1, dados: {} })}\n`;
+  const indice = { tablero: { sha256: sha(t), bytes: Buffer.byteLength(t) }, numeros: { sha256: sha(n), bytes: Buffer.byteLength(n) } };
+  assert.strictEqual((await pide(tb, { comando: 'migrar-parte', id: 'm1', n: 1, total: 2, archivo: 'tablero', trozo: t, huella: sha(t), indice })).status, 200);
+  assert.strictEqual((await pide(tb, { comando: 'migrar-parte', id: 'm1', n: 2, total: 2, archivo: 'numeros', trozo: n, huella: sha(n) })).status, 200);
+  const armado = await pide(tb, { comando: 'migrar-armar', id: 'm1' });
+  assert.strictEqual(armado.cuerpo.codigo, 'regla', JSON.stringify(armado.cuerpo));
+  assert.match(armado.cuerpo.reglas.join(' '), /T-1\).*menor.*T-5/);
+});

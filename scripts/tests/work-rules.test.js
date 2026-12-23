@@ -110,7 +110,7 @@ test('T8 RiskPaths_MismoVeredicto — archivosDeControles con una constancia de 
   const roto = repo({ 'scripts/ci/controls-from-base.json': JSON.stringify({ nada: true }) });
   const r = RP.riesgoDeArchivos(['lib/x.js'], { repo: roto, superficie: sinSuperficie });
   assert.equal(r.rule, 'no-pude-saber');
-  assert.match(r.reason, /^no pude saber: no pude leer la constancia de controles de work-rules-[^ ]+ \(scripts\/ci\/controls-from-base\.json no tiene «controls»\)$/);
+  assert.match(r.reason, /^no pude saber: no pude leer la constancia de controles de work-rules-[^ ]+ \(scripts[\\/]ci[\\/]controls-from-base\.json no tiene «controls»\)$/);
 });
 
 test('T8 RiskPaths_MismoVeredicto — computeDelicate: concurrencia, su tope y lo ilegible @story-9.9 @ac-8', () => {

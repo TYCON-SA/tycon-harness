@@ -57,7 +57,7 @@ const ES_DE_UNA_CARPETA = new RegExp(`(?:^|/)\\.tycon/(${ALTERNATIVAS})(?:\\.jso
 // una ruta sin resolver que nombra la carpeta, con o sin el `.tycon/` delante
 const NOMBRA_SIN_RESOLVER = new RegExp(`(?:^|[\\\\/'"])(?:\\.tycon[\\\\/]+)?(${ALTERNATIVAS})(?:\\.jsonl)?(?:[\\\\/'"]|$)`, 'i');
 
-const norm = (p) => String(p || '').replace(/\\/g, '/');
+const norm = (p) => require('./path-resolver.js').slashPath(p);
 // ¿está en el disco? PowerShell toma la barra invertida como separador en cualquier sistema (pwsh en Mac y Linux
 // también): fuera de Windows, `.tycon\exemptions` se mira además con la barra común
 const existe = (p) => fs.existsSync(p) || (process.platform !== 'win32' && String(p).includes('\\') && fs.existsSync(norm(p)));
@@ -925,7 +925,9 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     return /[$`]/.test(r) ? null : [r];
   };
   const out = new Set();
-  if (sinSaber) for (const a of g.argv) for (const r of deArgumento(a) || []) out.add(r);
+  // `sinSaber === 'archivos'`: el destino es un valor tal cual (guionEscribeSoloValores), y una carpeta con algo adentro
+  // no puede serlo (T-1937)
+  if (sinSaber) for (const a of g.argv) for (const r of deArgumento(a) || []) if (sinSaber !== 'archivos' || !require('./bash-gate-script-values.js').carpetaConAlgo(r)) out.add(r);
   if (!texto) return [...out];
   // las carpetas conocidas de las rutas con una parte sin leer
   const bajadas = new Set();

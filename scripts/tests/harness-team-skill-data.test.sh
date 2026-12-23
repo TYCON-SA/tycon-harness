@@ -24,6 +24,7 @@
 # Uso: bash scripts/tests/harness-team-skill-data.test.sh [--only T35|T35m|T36]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+NO_ACCESS="$RAIZ/scripts/tests/lib/no-access.js"
 # la casa REAL del dev, por hash, ANTES de armar nada (el laboratorio cambia HOME)
 REAL_CASA="$HOME/.bizuit-sdd"
 casa_hash() { if [ -e "$1" ]; then find "$1" -type f -print0 2>/dev/null | xargs -0 -r shasum 2>/dev/null | sort | shasum | cut -c1-40; else printf 'ausente'; fi; }
@@ -150,20 +151,26 @@ $OUT"
   [ "$(cat "$(CASA)")" = 'environments: {}' ] && ok "(f) la casa nueva no se pisa" || mal "(f) se pisó la casa"
   case "$UPD_OUT" in *"gana la casa nueva"*) ok "(f) …y se dice" ;; *) mal "(f) no se dice: $UPD_OUT" ;; esac
   # (g) la casa que no se puede escribir: la actualización sigue, nada queda escrito, se dice, y se reintenta la próxima
-  olvida_mudanza; BLOQ="$BASE/bloqueada"; mkdir -p "$BLOQ"; chmod 500 "$BLOQ"; pone "$(NEW)/$SKILL/$OLD" previous
+  # la escritura se niega con el ayudante común: en Windows `chmod` no le saca la escritura a una carpeta. Negar
+  # escribir en una carpeta depende de los permisos: donde no frenan, (g) y (h) se saltean con ese motivo.
+  if node "$NO_ACCESS" frenan; then
+  olvida_mudanza; BLOQ="$BASE/bloqueada"; mkdir -p "$BLOQ"; node "$NO_ACCESS" sin-escritura "$BLOQ"; pone "$(NEW)/$SKILL/$OLD" previous
   nueva_version; UPD_OUT="$(BIZUIT_SDD_HOME="$BLOQ/casa" harness_release update --yes 2>&1)"; UPD_RC=$?
   ALL_OUT="$ALL_OUT
 $UPD_OUT"
-  chmod 700 "$BLOQ"
+  node "$NO_ACCESS" devolver "$BLOQ" 700
   [ "$UPD_RC" = 0 ] && [ ! -e "$BLOQ/casa" ] && ok "(g) sin poder escribir: la actualización sigue y no queda nada en la casa" || mal "(g) rc $UPD_RC: $UPD_OUT"
   case "$UPD_OUT" in *"no pude copiar"*) ok "(g) …y se dice" ;; *) mal "(g) no se dice: $UPD_OUT" ;; esac
   [ -z "$(estado "(d['team'].get('data_moved') or {}).get('bizuit-sdd') or ''")" ] && ok "(g) …y no se registra (la próxima se reintenta)" || mal "(g) se registró igual"
   # (h) un cambio de versión que no se hizo (previous/ no se puede apartar): no queda nada en la casa
   olvida_mudanza; pone "$(NEW)/$SKILL/$OLD" previous
-  chmod 555 "$LAB_HOME/.tycon"
+  node "$NO_ACCESS" sin-escritura "$LAB_HOME/.tycon"
   actualiza
-  chmod 755 "$LAB_HOME/.tycon"
+  node "$NO_ACCESS" devolver "$LAB_HOME/.tycon" 755
   [ "$UPD_RC" != 0 ] && [ ! -e "$(CASA)" ] && ok "(h) el cambio que no se hizo no deja nada en la casa (rc $UPD_RC)" || mal "(h) rc $UPD_RC, casa $(ls "$(CASA)" 2>&1): $UPD_OUT"
+  else
+  ok "(g) y (h) se saltean — los permisos no frenan acá (root, o administrador con el privilegio de respaldo): node lee y escribe igual"
+  fi
   # (i) un enlace en lugar del archivo y uno de 100 KB: no se copian, y se dice
   olvida_mudanza; mkdir -p "$PROPIA"; conexion enlace > "$BASE/otro.yaml"; ln -s "$BASE/otro.yaml" "$PROPIA/$OLD"
   actualiza

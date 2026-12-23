@@ -25,6 +25,8 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RES="$RAIZ/scripts/nightly/dependencies/daily-summary.js"
+# native_path: la ruta que q() le pasa a node sin la conversión del bash de Git
+. "$RAIZ/scripts/tests/lib/native-path.sh"
 # El YAML del pipeline puede llamar con el nombre nuevo o con el viejo (el alias lo sigue aceptando hasta el
 # retiro). El chequeo acepta los dos; el viejo sale del mapa de renombres, nunca escrito en la prueba.
 nombres(){ # <kind> <nuevo> → «nuevo|viejo» de daily-summary.js (sólo «nuevo» sin mapa)
@@ -55,12 +57,14 @@ salt(){ echo "∅  resumen-diario: $1 (SALTEADO, no verde)"; }
 
 # ── Utilidades ─────────────────────────────────────────────────────────────────────────────────
 # q <archivo-json> <expresión JS sobre j>  → imprime el resultado (objetos como JSON)
+# En Windows el bash de Git toma por ruta la expresión que empieza con «/» o trae «:» (un /regex/) y la reescribe:
+# MSYS_NO_PATHCONV=1 sólo en este node, y el archivo va ya en la forma de node.
 q() {
-  node -e '
+  MSYS_NO_PATHCONV=1 node -e '
 const fs = require("fs");
 let j; try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { console.log("<<ILEGIBLE>>"); process.exit(0); }
 const v = new Function("j", "return (" + process.argv[2] + ")")(j);
-console.log(v !== null && typeof v === "object" ? JSON.stringify(v) : String(v));' "$1" "$2"
+console.log(v !== null && typeof v === "object" ? JSON.stringify(v) : String(v));' "$(native_path "$1")" "$2"
 }
 fecha() { node -e 'console.log(new Date(Date.parse(process.argv[1] + "T12:00:00Z") + Number(process.argv[2]) * 864e5).toISOString().slice(0, 10))' "$1" "$2"; }
 

@@ -69,8 +69,10 @@ function coberturaGenerica(def, { repoRun, resultsDir }) {
     const r = leer(f);
     if (!r.ok) return { ok: false, reason: r.reason };
     for (const [ruta, lineas] of r.map) {
-      if (!map.has(ruta)) map.set(ruta, new Map());
-      for (const [n, h] of lineas) map.get(ruta).set(n, (map.get(ruta).get(n) || 0) + (Number(h) || 0));
+      // la misma forma que la búsqueda de lo tocado (coverageKey): los lectores dan la ruta del sistema, «C:\…» en Windows
+      const clave = coverageKey(ruta);
+      if (!map.has(clave)) map.set(clave, new Map());
+      for (const [n, h] of lineas) map.get(clave).set(n, (map.get(clave).get(n) || 0) + (Number(h) || 0));
     }
     for (const u of r.unresolved || []) if (!unresolved.includes(u)) unresolved.push(u);
   }
@@ -253,6 +255,15 @@ function rutaReal(p) {
       abs = arriba;
     }
   }
+}
+
+/**
+ * La forma en que se comparan las rutas de la cobertura con las líneas tocadas: real y con «/». Las claves del reporte y
+ * la búsqueda pasan por esta misma función; en Windows los lectores dan «C:\…» y la búsqueda «C:/…», y sin pasar las dos
+ * por acá ningún archivo tocado cruzaba.
+ */
+function coverageKey(p) {
+  try { return rutaReal(p).split('\\').join('/'); } catch (_) { return String(p).split('\\').join('/'); }
 }
 
 /**
@@ -1162,7 +1173,7 @@ function informe(argv) {
   let touchedMotivo = null;
 
   const git = (top, args) => correrGit(['-C', top, '-c', 'core.quotePath=false', ...args], 30000);
-  const real = (p) => { try { return rutaReal(p).split('\\').join('/'); } catch (_) { return String(p).split('\\').join('/'); } };
+  const real = coverageKey;
   const resolverClave = (k, bases) => {
     if (path.isAbsolute(k)) return real(k);
     for (const b of bases) { const cand = path.join(b, k); if (existe(cand)) return real(cand); }
@@ -1456,7 +1467,7 @@ function calzaPorTerminacion(a, b) {
   return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
 }
 
-module.exports = { informe, calzaPorTerminacion, nombresDeFallas, leerXml, descendientes, redondear1, rutaReal, buscarArchivos, contarTrx, clasificarSalteadas, OBS_HASTA, isCodeFile, resolverUmbral };
+module.exports = { informe, coberturaGenerica, coverageKey, calzaPorTerminacion, nombresDeFallas, leerXml, descendientes, redondear1, rutaReal, buscarArchivos, contarTrx, clasificarSalteadas, OBS_HASTA, isCodeFile, resolverUmbral };
 
 if (require.main === module) {
   try {

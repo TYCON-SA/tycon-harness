@@ -283,9 +283,10 @@ function toyPortables(extra = 0) {
   const root = tmp('suite-workers-port-');
   fs.mkdirSync(path.join(root, 'scripts', 'tests'), { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
-  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  // las dos piezas que el corredor carga del árbol: la que le da a cada suite su carpeta temporal y, en Windows, la que
+  // encuentra el bash de Git. Sin ellas no corre ninguna suite
   fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
+  for (const n of ['lab-home.js', 'git-bash.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', n), path.join(root, 'scripts', 'lib', n));
   fs.symlinkSync(path.join(ROOT, 'skills'), path.join(root, 'skills'));
   const bash = Array.from({ length: 2 + extra }, (_, i) => `p${i + 2}.test.sh`);
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [

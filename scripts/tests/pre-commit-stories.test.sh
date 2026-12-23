@@ -17,6 +17,8 @@
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# las carpetas que van en un JSON que lee node: en Windows, en su forma (C:/…), no la de bash (/tmp/…)
+. "$RAIZ/scripts/tests/lib/native-path.sh"
 # `.githooks/pre-commit` sólo llama a `.githooks/pre-commit-checks`, que trae los controles: cuál copiar lo elige
 # scripts/tests/lib/pre-commit-hook.js, como en githook-livefire.test.sh.
 # Si el ayudante falla, lo que diga se ve (no se tapa su salida de error) y queda el nombre de siempre.
@@ -252,7 +254,7 @@ RC=$( ( cd "$T/repo" && TYCON_REVIEW_A_DONE=block bash .githooks/pre-commit ) > 
 SKILL_HOOK="$(node "$RAIZ/scripts/lib/skills-dir.js" --skills)/tycon-pipeline/scripts/on-pre-commit.js"
 if [ -f "$SKILL_HOOK" ]; then
   H2=$(mktemp -d)
-  RCS=$( printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"pcs","cwd":"%s","tool_input":{"command":"git commit -m x"}}' "$T/repo" \
+  RCS=$( printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"pcs","cwd":"%s","tool_input":{"command":"git commit -m x"}}' "$(native_path "$T/repo")" \
         | HOME="$H2" node "$SKILL_HOOK" > "$T/skill.txt" 2>&1; echo $? )
   if [ "$RCS" = "0" ] && grep -q "AVISO" "$T/skill.txt"; then
     ok "C-10 paridad: el hook del skill también avisa y deja pasar la misma transición (exit 0)"

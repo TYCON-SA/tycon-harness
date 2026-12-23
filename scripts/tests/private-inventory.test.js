@@ -218,6 +218,42 @@ test('T2 @fila-268 PrivateInventory_CutFromOutside_BlocksTheCommit — cortada p
   }
 });
 
+// En Windows un bash de Git que cortó una señal no trae `signal`: sale con el número corrido 8 bits. Se simula ahí el
+// lanzamiento de check-inventory; los git corren de verdad.
+// 🔴 rojo: leer ese código como una salida propia: la comparación dice «no pude mirar» y el commit pasa.
+test('T2b T-1958 PrivateInventory_SignalOfGitBashOnWindows_IsCut — la señal corrida 8 bits es un corte, y otro código no', () => {
+  const cp = require('child_process');
+  const real = cp.spawnSync;
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  const ruta = require.resolve(path.join(RAIZ, 'scripts', 'lib', 'private-inventory.js'));
+  const deSiempre = require.cache[ruta];
+  const pub = publicoQueCuelga('exit 0');
+  const priv = privado(HOOK_CON);
+  let status = null;
+  cp.spawnSync = (cmd, args, opts) => (cmd === 'bash' ? { status, signal: null, stdout: '', stderr: '' } : real(cmd, args, opts));
+  try {
+    delete require.cache[ruta];
+    const inventario = require(ruta);
+    const estado = (codigo, en) => {
+      status = codigo;
+      Object.defineProperty(process, 'platform', { ...plataforma, value: en });
+      try { return inventario.comparar({ repo: pub, privado: priv, env: ENV }); } finally { Object.defineProperty(process, 'platform', plataforma); }
+    };
+    for (const n of [1, 9, 15, 64]) {
+      const r = estado(n * 256, 'win32');
+      assert.strictEqual(r.estado, 'cortado', `${n * 256}: ${JSON.stringify(r)}`);
+      assert.match(r.motivo, new RegExp(`por una señal \\(señal ${n}\\)`));
+    }
+    // un código propio, uno de Windows (0xC0000005) y uno corrido que no es de ninguna señal no son un corte
+    for (const codigo of [2, 255, 257, 65 * 256, 3221225477]) assert.strictEqual(estado(codigo, 'win32').estado, 'no-pude', String(codigo));
+    assert.strictEqual(estado(0, 'win32').estado, 'cuadra');
+    assert.strictEqual(estado(2304, 'linux').estado, 'no-pude', 'fuera de Windows la señal llega en `signal`');
+  } finally {
+    cp.spawnSync = real;
+    require.cache[ruta] = deSiempre;
+  }
+});
+
 // Fila 269 (25/11): check-inventory preguntaba a git por cada archivo (más de mil procesos por corrida, 20 s en reposo y
 // minutos con la máquina cargada). Con la versión fija lee el árbol de una vez: con 1 control o con 60, las mismas llamadas.
 test('T3 @fila-269 CheckInventory_ReadsTheTreeOnce — las llamadas a git no crecen con la cantidad de controles', () => {

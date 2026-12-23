@@ -42,7 +42,8 @@ const SCRIPTS = path.join(__dirname, '..');
 // Sin arnés instalado (la HOME vacía del agente nocturno) packs.default no se puede leer y el freno de paquetes frena lo
 // que esta suite lanza. La suite fija el valor del perfil del equipo, en este proceso y en todo lo que lanza.
 process.env.TYCON_PACKS_DEFAULT = 'all';
-const MARKER = path.join(SCRIPTS, 'marker.js');
+// el guion va dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js); node lo corre igual
+const MARKER = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'shell-path.js')).shellPath(path.join(SCRIPTS, 'marker.js'));
 const HOOK = path.join(SCRIPTS, 'on-stop-dod-gate.js');
 const ON_PROMPT = path.join(SCRIPTS, 'on-prompt.js');
 const RUN_CLOSE = path.join(SCRIPTS, 'lib', 'run-close.js');
@@ -174,7 +175,7 @@ const FONDO = [{ pid: 1, ppid: 0, inicio: 'Mon Oct 26 08:00:00 2026', comando: '
 /** El freno de seguridad ante el comando, en una sesión de fondo, con el chequeo previo del guion de verdad. */
 function frenoDeFondo(c, cmd) {
   return ow.decidir({ evento: { session_id: S, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'default' },
-    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null,
+    escapes: [], arbol: FONDO, plataforma: 'darwin', pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: (o) => oa.buscar({ ...o, validar: () => ({ ok: true }) }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
 }
@@ -786,7 +787,7 @@ test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo @T-949', (t) =>
   // el freno, desde la pestaña de la coordinadora: no la niega por ser de otra sesión
   const cmd = `${CMD} --for-session ${S}`;
   const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'esta máquina no está en approvals.delegated_machines' }), clasificar: () => null,
+    escapes: [], arbol: FONDO, plataforma: 'darwin', pid: 201, casa: c.casa, delegacion: () => ({ ok: false, motivo: 'esta máquina no está en approvals.delegated_machines' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
   assert.strictEqual(f.decision, 'deny', f.texto);
@@ -800,7 +801,7 @@ test('T18 Coordinadora_ParaLaDetenida_ConElClickVuelveAlAutonomo @T-949', (t) =>
   // con el click del dueño en el cuadro de la coordinadora: el freno deja el registro para S, y el guion lo verifica con
   // el árbol de procesos de verdad
   const conElClick = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_03', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: true, aprobacion: { id: 'a1', sesion: COORD, tipo: 'click' }, via: 'click' }), consumir: () => ({ ok: true }), devolver: () => {}, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
   assert.deepStrictEqual([conElClick.decision, conElClick.via], ['allow', 'click'], conElClick.texto);
@@ -819,7 +820,7 @@ test('T18b Coordinadora_ParaLaDetenida_PorDelegacion @T-949', (t) => {
   escribirMarcador(c, DETENIDA);
   const cmd = `${CMD} --for-session ${S}`;
   const f = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_04', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: c.repo, permission_mode: 'bypassPermissions' },
-    escapes: [], arbol: FONDO, pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
+    escapes: [], arbol: FONDO, plataforma: 'darwin', pid: 201, casa: c.casa, delegacion: () => ({ ok: true, maquina: 'm' }), clasificar: () => null,
     aprobador: () => APPROVERS.maintainers, aprobaciones: { buscar: () => ({ ok: false, motivo: 'sin click' }), consumir: oa.consumir, devolver: oa.devolver, coordinadoraConfirmada: () => COORD },
     lista: { arnes: ARNES, env: {} } });
   assert.deepStrictEqual([f.decision, f.via], ['allow', 'delegacion'], f.texto);

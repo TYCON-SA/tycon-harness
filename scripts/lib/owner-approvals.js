@@ -74,15 +74,32 @@ const ENVUELTO = /<(?:cross-session-message|channel|task-notification|teammate-m
 // el freno que no deja preguntar a una sesión abierta por la coordinadora
 const PERMITIDOS = ['wait-notice.js', 'owner-approval-record.js', 'session-state.js', 'background-question-guard.js'];
 // Cómo anota la herramienta un mensaje tipeado, medido en transcripciones reales: en la consola `cli · typed`, en la extensión
-// del editor `claude-vscode · sdk`. Otra sesión llega con `system`, y un programa (`claude -p`) con `sdk-cli`.
+// del editor `claude-vscode · sdk`, en la app de escritorio `claude-desktop · sdk` (2.1.353). Otra sesión llega con
+// `system`, y un programa (`claude -p`) con `sdk-cli`.
 // `queued`: lo que la persona escribe mientras el agente trabaja, también por el control remoto desde el celular; llega
 // encolado y con origen humano (coordination.js `typedBy` ya lo cuenta así). Un mensaje de otra sesión llega con origen
 // `peer` y no pasa el chequeo del origen (@story-8.319)
-const TIPEADO = { cli: ['typed', 'queued'], 'claude-vscode': ['sdk'] };
+const TIPEADO = { cli: ['typed', 'queued'], 'claude-vscode': ['sdk'], 'claude-desktop': ['sdk'] };
+// Las entradas donde el turno tiene que decir que es humano (`turnOrigin: human`): la app de escritorio se midió con una
+// sola forma, la de un mensaje tipeado; sin esa marca, su renglón no cuenta como de la persona
+const TURNO_ESCRITO = ['claude-desktop'];
+
+/**
+ * ¿El turno del renglón `r` es de la persona? No, si la conversación lo anota como no humano (programado, de otra sesión,
+ * de un aviso) o lo trae el despertador o un cron (`wakeupSource`). En `TURNO_ESCRITO`, además, sólo con `turnOrigin`
+ * humano escrito. Es una condición más: el origen, la entrada y el texto se miran aparte.
+ */
+function turnoDeLaPersona(r) {
+  if (!r || typeof r !== 'object' || r.wakeupSource) return false;
+  if (r.turnOrigin === undefined) return !TURNO_ESCRITO.includes(String(r.entrypoint));
+  return r.turnOrigin === 'human';
+}
 const CLAUDE_P = 'sdk-cli';
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n = 200) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 const ow = () => require('./owner-window.js');
+// la regla común de rutas del pipeline (nativePath, samePath, slashPath): se pide al usarla
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
 
 function carpeta(casa) { return path.join(stateDir(casa), 'owner-approvals'); }
 
@@ -714,22 +731,26 @@ const programaDe = (p) => String((p && p.ejecutable) || '').split(/[\\/]/).pop()
 const esNode = (p) => programaDe(p) === 'node.exe';
 
 /**
- * Una ruta de Windows para comparar: barras derechas y minúsculas. null si no es absoluta (con su unidad, o de red:
- * `//servidor/…`): una relativa no dice qué archivo es. La unidad de Git Bash (`/c/x` como `c:/x`) sólo con `msys`: la
- * entiende Bash, no `cmd` ni un programa de Windows, para quienes `/c/x` es otra carpeta.
+ * Una ruta de Windows para comparar: la clave de la regla común (`pathKey`: forma nativa, con «\\» y minúsculas). null si
+ * no es absoluta, con su unidad o de red (una relativa no dice qué archivo es). La unidad de Git Bash (`/c/x` como
+ * `c:\x`) sólo con `msys`: la entiende Bash, no `cmd` ni un programa de Windows, para quienes `/c/x` es otra carpeta.
  */
 function rutaComparable(r, { msys = false } = {}) {
-  let t = String(r || '').replace(/\\/g, '/');
-  if (msys) t = t.replace(/^\/([A-Za-z])\//, '$1:/');
-  t = t.toLowerCase();
-  return /^(?:[a-z]:\/|\/\/[^/]+\/)/.test(t) ? t : null;
+  const crudo = String(r || '');
+  // `/c/x` (o `\c\x`) es la unidad sólo para Bash: sin `msys` no es una ruta absoluta de Windows, es `\c\x` de la
+  // unidad actual
+  if (!msys && /^[\\/](?![\\/])/.test(crudo)) return null;
+  // el recurso administrativo de un equipo (`\\equipo\c$\…`, en cualquier escritura) no se compara: la forma nativa lo
+  // leería como la unidad de esta máquina, y puede ser otro equipo. Una carpeta de red común (`\\servidor\casas\…`) sí
+  if (rutas().remoteAsLocal(crudo)) return null;
+  const t = rutas().pathKey(crudo, 'win32');
+  return /^(?:[a-z]:\\|\\\\[^\\]+\\)/.test(t) ? t : null;
 }
 
 /** ¿Las dos rutas son el mismo archivo? Por el texto y, si no coincide, por el real (una puede pasar por un enlace). */
 function mismaRuta(a, b) {
-  const x = rutaComparable(a);
-  if (x === null) return false;
-  if (x === rutaComparable(b)) return true;
+  if (rutaComparable(a) === null) return false;
+  if (rutaComparable(b) !== null && rutas().samePath(a, b, 'win32')) return true;
   const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r))); } catch (_) { return null; } };
   const ra = real(a);
   return ra !== null && ra === real(b);
@@ -743,8 +764,8 @@ function mismaRuta(a, b) {
 function mismoArbol(pisoEscrito, guionEscrito, msys = false) {
   const piso = rutaComparable(pisoEscrito, { msys });
   const guion = rutaComparable(guionEscrito, { msys });
-  if (!piso || !guion || !/\/scripts\/lib\/node-floor\.js$/.test(piso) || !/\/scripts\/hooks\/[^/]+$/.test(guion)) return false;
-  const raiz = (r) => r.replace(/\/scripts\/(?:lib|hooks)\/[^/]+$/, '');
+  if (!piso || !guion || !/\\scripts\\lib\\node-floor\.js$/.test(piso) || !/\\scripts\\hooks\\[^\\]+$/.test(guion)) return false;
+  const raiz = (r) => r.replace(/\\scripts\\(?:lib|hooks)\\[^\\]+$/, '');
   if (raiz(piso) === raiz(guion)) return true;
   const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r).replace(/[\\/]scripts[\\/](?:lib|hooks)[\\/][^\\/]+$/, ''))); } catch (_) { return null; } };
   const a = real(pisoEscrito);
@@ -1008,7 +1029,7 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   });
   if (i < 0) return { ok: false, motivo: 'el mensaje no está en la transcripción de la sesión a esa hora' };
   const r = rs[i];
-  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human') return { ok: false, motivo: 'el mensaje no lo escribió una persona (lo mandó otra sesión o un programa)' };
+  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human' || !turnoDeLaPersona(r)) return { ok: false, motivo: 'el mensaje no lo escribió una persona (lo mandó otra sesión o un programa)' };
   if (!(TIPEADO[r.entrypoint] || []).includes(r.promptSource)) {
     // bajo claude -p no hay quien apruebe escribiendo: el motivo dice dónde se aprueba
     const donde = r.entrypoint === CLAUDE_P ? ': bajo claude -p un mensaje escrito no vale como aprobación: aprobá en una sesión con ventana (la terminal o la extensión) o con el cuadro de la coordinadora' : '';
@@ -1060,7 +1081,7 @@ function dichoPorLaPersona(r) {
   if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
   // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
   // aunque traiga el origen humano
-  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return null;
+  if (!turnoDeLaPersona(r)) return null;
   let texto = null;
   if (r.type === 'user') {
     if (!r.origin || r.origin.kind !== 'human' || !TIPEADO[r.entrypoint].includes(r.promptSource)) return null;
@@ -1114,9 +1135,15 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
     for (let i = 0; i + buscada.length <= p.length; i++) if (buscada.every((w, k) => p[i + k] === w)) return true;
     return false;
   };
+  // el encargo de una sesión de fondo queda anotado como un mensaje tipeado, aunque lo haya escrito quien la abrió: no es
+  // una frase de la persona (la misma regla que signature-list.js `esDeLaPersona`)
+  // una sesión de fondo; el encargo es su primer renglón de origen humano, aunque su texto no se pueda leer como de la persona
+  const primero = rs.find((r) => r && r.type === 'user' && r.isMeta !== true && r.isSidechain !== true && r.origin && r.origin.kind === 'human');
+  const deFondo = Boolean(primero) && (primero.sessionKind === 'bg' || primero.sessionKind === 'background');
+  const encargo = deFondo ? textoDe(primero) : null;
   const tipeada = rs.some((r) => {
     const texto = dichoPorLaPersona(r);
-    if (texto === null) return false;
+    if (texto === null || (deFondo && (r === primero || (encargo !== null && texto.trim() === String(encargo).trim())))) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
   });
@@ -1388,7 +1415,7 @@ function esPermitido(comando, raiz = ROOT) {
   return PERMITIDOS.some((n) => {
     const ruta = path.join(raiz, 'scripts', 'hooks', n);
     // en Windows la configuración escribe la ruta con barras normales
-    return c.includes(ruta) || c.includes(ruta.replace(/\\/g, '/')) || c === `@tcg:${n}` || new RegExp(`(^|[\\s"'])[^\\s"']*/\\.tycon/harness/scripts/hooks/${n.replace('.', '\\.')}(["']?)$`).test(c);
+    return c.includes(ruta) || c.includes(rutas().slashPath(ruta)) || c === `@tcg:${n}` || new RegExp(`(^|[\\s"'])[^\\s"']*/\\.tycon/harness/scripts/hooks/${n.replace('.', '\\.')}(["']?)$`).test(c);
   });
 }
 
@@ -1407,17 +1434,18 @@ function ganchoDelArnesSinArchivo(comando, casa) {
   if (process.platform !== 'win32' && c.includes('\\')) return false;
   const m = /^(?:"([^"]+)"|(\S+))\s+(?:"([^"]+)"|(\S+))$/.exec(c);
   if (!m) return false;
-  const igual = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const R = rutas();
+  const igual = (a, b) => R.samePath(a, b);
   // el intérprete: `node` del PATH, el Node del arnés de `casa` o el que corre esto; un `node` en otra carpeta puede ser
   // cualquier programa, y ése sí contestaría el cuadro
-  const bin = (m[1] || m[2]).replace(/\\/g, '/');
-  const nodoDelArnes = path.join(casa || os.homedir(), '.tycon', 'node').replace(/\\/g, '/');
-  const esNode = /^node(?:\.exe)?$/i.test(bin) || igual(bin, process.execPath.replace(/\\/g, '/'))
-    || (/\/node(?:\.exe)?$/i.test(bin) && !bin.split('/').includes('..') && igual(bin.slice(0, nodoDelArnes.length + 1), `${nodoDelArnes}/`));
+  const bin = R.slashPath(m[1] || m[2]);
+  const nodoDelArnes = R.slashPath(path.join(casa || os.homedir(), '.tycon', 'node'));
+  const esNode = /^node(?:\.exe)?$/i.test(bin) || igual(bin, R.slashPath(process.execPath))
+    || (/\/node(?:\.exe)?$/i.test(bin) && !bin.split('/').includes('..') && !!R.relativeInside(nodoDelArnes, bin));
   if (!esNode) return false;
-  const ruta = (m[3] || m[4]).replace(/\\/g, '/');
+  const ruta = R.slashPath(m[3] || m[4]);
   if (!path.isAbsolute(ruta) && !/^[A-Za-z]:\//.test(ruta)) return false;
-  const carpetas = [path.join(casa || os.homedir(), '.tycon', 'harness', 'scripts', 'hooks'), path.join(ROOT, 'scripts', 'hooks')].map((d) => d.replace(/\\/g, '/'));
+  const carpetas = [path.join(casa || os.homedir(), '.tycon', 'harness', 'scripts', 'hooks'), path.join(ROOT, 'scripts', 'hooks')].map((d) => R.slashPath(d));
   const dir = ruta.slice(0, ruta.lastIndexOf('/'));
   if (!/^[A-Za-z0-9._-]+\.js$/.test(ruta.slice(ruta.lastIndexOf('/') + 1)) || !carpetas.some((d) => igual(d, dir))) return false;
   try { fs.statSync(ruta); return false; } catch (e) { return e.code === 'ENOENT'; }
@@ -2020,6 +2048,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
+module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, turnoDeLaPersona, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

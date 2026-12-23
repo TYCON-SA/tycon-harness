@@ -495,14 +495,17 @@ test('T64 Propone_FichaQueNoSeEscribe_NoFrena @story-4.11 @ac-16', { skip: proce
   const dep = fichaDep(base, 'dep1', { detectado: '2026-09-01', veredicto: 'pendiente', paquete: 'x', severidad: 'low' });
   const comun = fichaComun(base, 'RR-ESCAPE:atddBypass', { primera_vez: '2026-09-10' });
   const carpeta = path.dirname(dep);
+  // la carpeta de sólo lectura frena la ficha en Mac y Linux; Windows no respeta ese permiso en una carpeta, pero sí no
+  // deja reemplazar un archivo de sólo lectura: la ficha va también en 444
   fs.chmodSync(carpeta, 0o555);
+  fs.chmodSync(dep, 0o444);
   let enVuelo = null;
   const m = modelo((p) => {
     enVuelo = JSON.parse(fs.readFileSync(path.join(base, 'inbox', 'model-proposals.json'), 'utf8'));
     return { ok: true, texto: JSON.stringify({ accion: 'aceptar', razon: 'esperable' }) };
   });
   let r;
-  try { r = await correr(base, { llamar: m.llamar }); } finally { fs.chmodSync(carpeta, 0o755); }
+  try { r = await correr(base, { llamar: m.llamar }); } finally { fs.chmodSync(carpeta, 0o755); fs.chmodSync(dep, 0o644); }
   assert.deepStrictEqual(enVuelo, { date: HOY, ran: false }, 'al empezar dice que todavía no terminó');
   assert.strictEqual(m.pedidos.length, 2);
   assert.strictEqual(leerComun(comun).propuesta.accion, 'aceptar', 'la que viene después se escribe igual');

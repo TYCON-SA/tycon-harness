@@ -62,12 +62,39 @@ test('T6 NodeFloor_NodeViejo_ReEjecutaConElDelArnes @story-8.93 @ac-4', (t) => {
   fs.writeFileSync(cuenta, "process.stdout.write(String(require('fs').readFileSync(0).length));\n");
   const rb = spawnSync(process.execPath, [FLOOR, '--gate', cuenta], { encoding: 'utf8', input: big, env: Object.assign({}, process.env, env, { TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1' }) });
   assert.strictEqual(rb.stdout, String(big.length), `llegó ${rb.stdout} de ${big.length}: ${rb.stderr}`);
-  // el relanzado sale sin leer la entrada (escribírsela da EPIPE): no es una falla al lanzar, vale su código de salida
+  // el relanzado sale sin leer la entrada (escribírsela da EPIPE, o EOF en Windows): no es una falla al lanzar, vale su código de salida
   const sinLeer = path.join(H.base, 'sin-leer.js');
   fs.writeFileSync(sinLeer, 'process.exit(3);\n');
   const re = spawnSync(process.execPath, [FLOOR, '--gate', sinLeer], { encoding: 'utf8', input: big, env: Object.assign({}, process.env, env, { TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1' }) });
-  assert.strictEqual(re.status, 3, `sale con el código del guion: ${re.stderr}`);
-  assert.doesNotMatch(re.stderr, /no pude lanzar/);
+  assert.doesNotMatch(re.stderr + re.stdout, /no pude lanzar/);
+  // en Windows, un freno que no leyó la entrada y no salió 0 niega: ahí el que se cae y el que otro mata traen un código
+  if (process.platform === 'win32') {
+    assert.strictEqual(re.status, 0, re.stderr);
+    assert.match(re.stdout, /"permissionDecision":"deny".*código 3 sin leer/);
+  } else assert.strictEqual(re.status, 3, `sale con el código del guion: ${re.stderr}`);
+});
+
+// 🔴 Atrapa: el banco contando como «frenó» la negativa del piso por un freno que se cayó o se cortó. La negativa es la que
+// escribe el piso, con Windows y la salida del freno simulados, no un texto copiado.
+test('T6b NodeFloor_FrenoCaidoSinLeerEnWindows_ElBancoNoLoCuentaComoFreno', (t) => {
+  const B = require(path.join(ROOT, 'scripts', 'controls-bench', 'runner.js'));
+  const H = home(t);
+  const winNode = path.join(H.tyconHome, 'node', 'current', 'node.exe');
+  if (!fs.existsSync(winNode)) fs.writeFileSync(winNode, '');
+  const preload = path.join(H.base, 'windows.js');
+  fs.writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'win32' });\n"
+    + "require('child_process').spawnSync = () => JSON.parse(process.env.FAKE_CHILD);\n");
+  const negativa = (hijo) => {
+    const r = spawnSync(process.execPath, ['--require', preload, FLOOR, '--gate', path.join(H.base, 'freno.js')], { encoding: 'utf8', input: '{}',
+      env: Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1', FAKE_CHILD: JSON.stringify(hijo) }) });
+    const dicho = B.saidInJson(r.stdout);
+    assert.ok(dicho.deny, `${JSON.stringify(hijo)}: el piso niega · ${r.stdout}${r.stderr}`);
+    return B.launcherDenial(dicho);
+  };
+  const EOF = { code: 'EOF' };
+  for (const status of [1, 3, 20, 134, 3221225477]) assert.ok(negativa({ error: EOF, status, signal: null }), `código ${status}: el freno se cayó, no frenó`);
+  assert.ok(negativa({ status: null, signal: 'SIGKILL' }), 'cortado por una señal: tampoco frenó');
+  assert.strictEqual(negativa({ error: EOF, status: 2, signal: null }), null, 'el que salió con 2 frenó');
 });
 
 // ── T7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -22,8 +22,11 @@ const RAIZ = path.join(__dirname, '..', '..');
 const ow = require('../lib/owner-window.js');
 const ad = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js'));
 const TO = require('../lib/terminal-offer.js');
+// las rutas de Windows dentro de un comando, con `/` como las escribe un agente (bash se come cada `\` sin comillas)
+const { sh } = require('./lib/shell-path.js');
 
-const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+// dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
+const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
 const AHORA = Date.parse('2026-12-04T13:00:00Z');
 const INICIO = 'Fri Dec  4 10:00:00 2026';
 const BASE = [{ pid: 1, ppid: 0, inicio: 'Thu Dec  3 08:00:00 2026', comando: '/sbin/launchd' }];
@@ -39,20 +42,21 @@ function casaNueva(t) {
 }
 const pedir = (casa, command, extra = {}) => ow.decidir({
   evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, permission_mode: 'default', ...extra },
-  escapes: [], arbol: ARBOL, pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+  // el árbol tiene la forma de Mac: se juzga con sus reglas en cualquier máquina
+  escapes: [], arbol: ARBOL, pid: 201, casa, ahora: AHORA, plataforma: 'darwin', delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
   tramite: () => ({ ok: false, motivo: null }), clasificar: () => null, comprobar: () => null,
 });
 
 // 🔴 Falla con: la negativa por una forma mal escrita trae el comando de la terminal, y la sesión se lo pasa al dueño
 test('T1 Ventana_NegativaPorLaForma_SinTerminal_Codex_ConTerminal @T-453', (t) => {
   const casa = casaNueva(t);
-  for (const cmd of [`node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, `node ${MARKER} mark-tested --acs 1 --relayed-by coord`]) {
+  for (const cmd of [sh`node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, sh`node ${MARKER} mark-tested --acs 1 --relayed-by coord`]) {
     const r = pedir(casa, cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.doesNotMatch(r.texto, /terminal/i, r.texto);
   }
   // Codex no tiene cuadro: ahí la terminal sigue
-  const codex = pedir(casa, `node ${MARKER} waive-critical --rule SEC-C1 --reason "x"`, { turn_id: 'turn-1' });
+  const codex = pedir(casa, sh`node ${MARKER} waive-critical --rule SEC-C1 --reason "x"`, { turn_id: 'turn-1' });
   assert.strictEqual(codex.decision, 'deny');
   assert.match(codex.texto, /terminal/);
 });

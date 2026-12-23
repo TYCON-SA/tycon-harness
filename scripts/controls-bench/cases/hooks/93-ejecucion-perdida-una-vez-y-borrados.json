@@ -71,7 +71,7 @@
           "_por_que": "8.318 AC 13: `git worktree remove` de una carpeta con una ejecución abierta adentro (de otra sesión) frena con «cerrá la ejecución antes» y el comando de su sesión. ROJO PREVIO: la carpeta se borra y la ejecución queda perdida.",
           "setup": [
             "git init -q -b main . && git -c user.email=b@b.test -c user.name=b commit -q --allow-empty -m inicio && git worktree add -q wt -b feat/wt 2>/dev/null && printf '.advisors/\\n' >> .git/info/exclude",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S\" wt/.advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/wt/.advisors/pipeline-runs/9.9-banco\"; printf '{\"ts\":\"2026-11-19T10:00:00.000Z\",\"sessionId\":\"bench-otra\",\"name\":\"run-open\",\"sesion\":\"bench-otra\",\"story\":\"9.9\",\"repo\":\"%s/wt\",\"runDir\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"sesion\":\"bench-otra\",\"story\":\"9.9\",\"runDir\":\"%s\",\"ts\":\"2026-11-19T10:00:00.000Z\"}' \"$R\" > \"$R/run-open.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S\" wt/.advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/wt/.advisors/pipeline-runs/9.9-banco\"; printf '{\"ts\":\"2026-11-19T10:00:00.000Z\",\"sessionId\":\"bench-otra\",\"name\":\"run-open\",\"sesion\":\"bench-otra\",\"story\":\"9.9\",\"repo\":\"%s/wt\",\"runDir\":\"%s\"}\\n' \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"sesion\":\"bench-otra\",\"story\":\"9.9\",\"runDir\":\"%s\",\"ts\":\"2026-11-19T10:00:00.000Z\"}' \"$R\" > \"$R/run-open.json\""
           ],
           "stdin": {
             "session_id": "bench-borra",

@@ -38,6 +38,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const RC = require(path.join(__dirname, '..', 'lib', 'retro-coverage.js'));
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
+const { writeAtomic } = require(path.join(__dirname, '..', 'setup', 'harness', 'state.js'));
 
 const HEARTBEAT = process.env.TYCON_RETRO_SWEEP_HEARTBEAT || path.join(__dirname, 'retro-heartbeat.js');
 const CONFIG = path.join(__dirname, 'retro-sweep.json');
@@ -274,9 +275,7 @@ function writePhoto(out, today, results) {
       pendientes: results.flatMap((r) => r.faltan.map((f) => ({ repo: r.nombre, merge: f.sha, dias: daysSince(f.fecha) })))
         .sort((x, y) => y.dias - x.dias || x.repo.localeCompare(y.repo)) };
   const file = path.join(out, `retros-${today}.json`);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(photo, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `${JSON.stringify(photo, null, 2)}\n`);
 }
 
 function main() {
@@ -308,10 +307,7 @@ function main() {
       faltan: looked.reduce((n, r) => n + r.faltan.length, 0), latidos_corridos: sum('latidos_corridos'),
       sin_mirar: results.length - looked.length } };
   if (a.report) {
-    fs.mkdirSync(path.dirname(path.resolve(a.report)), { recursive: true });
-    const tmp = `${a.report}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(report, null, 2)}\n`);
-    fs.renameSync(tmp, a.report);
+    writeAtomic(a.report, `${JSON.stringify(report, null, 2)}\n`);
   }
   writePhoto(out, today, results);
   const t = report.totales;

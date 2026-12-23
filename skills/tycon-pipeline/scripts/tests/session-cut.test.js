@@ -138,7 +138,8 @@ test('T4 Next_Apagado_IgualQueHoy @story-7.57 @ac-4', (t) => {
     const m = marcador(c, paso);
     if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(c, m, 'tycon-plugin-security-basics'); }
     const { j } = next(c);
-    return JSON.parse(JSON.stringify(j).split(c.home).join('<casa>'));
+    // la casa como queda escrita adentro del JSON: en Windows cada `\` va doble, y la casa cruda no se encontraba
+    return JSON.parse(JSON.stringify(j).split(JSON.stringify(c.home).slice(1, -1)).join('<casa>'));
   };
   for (const paso of ['approve-plan', 'findings']) {
     const apagada = foto('off', paso);

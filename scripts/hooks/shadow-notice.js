@@ -13,6 +13,10 @@
  *   · por vencer: lo mismo, con los días que faltan.
  * Hasta `MAX_LINEAS` y «(+N más)». Sin reglas por vencer calla, y no abre el registro de frenos, que pesa megas.
  *
+ * En una máquina sin historial (sin registro de frenos, o vacío) también calla: no tiene ninguna medición que mostrar, y
+ * «habría frenado 0 veces» se leería como medido. Decide quien tiene los números; una instalación nueva no los tiene, y
+ * su arranque tiene que ser callado (clean-machine). Se mira el tamaño del registro, no su texto.
+ *
  * Fail-open total: un error sale 0 y mudo. Un aviso nunca frena el arranque.
  * Apagado: TYCON_SHADOW_NOTICE=0 · Para las pruebas: TYCON_SHADOW_NOTICE_TREE (el árbol con el perfil del equipo) y
  * TYCON_SHADOW_NOTICE_NOW (el reloj).
@@ -39,6 +43,7 @@ function lines({ home = os.homedir(), tree = null, now = Date.now() } = {}) {
   const SM = require(path.join(ROOT, 'scripts', 'lib', 'shadow-mode.js'));
   const fichas = SM.report({ home, tree, now, which: (e, hoy) => diasHasta(e.until, hoy) <= DIAS_ANTES })
     .filter((f) => !f.ignored);
+  if (!fichas.length || !SM.hasHistory(home)) return [];
   const out = fichas.map((f) => {
     const ficha = `habría frenado ${veces(f.times)} en ${sesiones(f.sessions)} desde el ${f.from}`;
     if (f.expired) {

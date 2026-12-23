@@ -28,6 +28,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { arrancarEmisor } = require('./lib/fake-oidc.js');
 const H = require('./lib/site-harness.js');
+// path.relative da «\» en Windows: la ruta relativa se compara con «/»
+const { slashPath } = require('./lib/path-forms.js');
 
 const ROOT = path.resolve(H.SITE, '..', '..');
 // La carpeta de las máquinas y los espejos de esta suite. La bajada del sitio escribe su índice al lado del espejo, y una
@@ -1042,7 +1044,7 @@ test('T42 Imagen_TraeLoQueCargaElCentro — @story-8.171 @ac-15e', () => {
   assert.match(ignore, /^!scripts\/tools\/office\/$/m);
   // lo que carga el centro está en lo que copia la imagen
   const hub = fs.readFileSync(path.join(H.SITE, 'live-hub.js'), 'utf8');
-  const cargados = [...hub.matchAll(/require\('(\.[^']+)'\)/g)].map((m) => path.relative(ROOT, path.resolve(H.SITE, m[1])));
+  const cargados = [...hub.matchAll(/require\('(\.[^']+)'\)/g)].map((m) => slashPath(path.relative(ROOT, path.resolve(H.SITE, m[1]))));
   assert.ok(cargados.some((c) => c.startsWith('scripts/tools/office/vendor/ws')), 'carga ws');
   assert.ok(cargados.some((c) => c === 'scripts/tools/office/fields.js'), 'carga la lista');
   for (const c of cargados) assert.ok(c.startsWith('scripts/site') || c.startsWith('scripts/tools/office') || c.startsWith('scripts/lib'), `${c} entra en la imagen`);
