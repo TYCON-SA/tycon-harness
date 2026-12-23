@@ -777,6 +777,8 @@ function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
  * busca cuál fue.
  */
 function primeraGraveSinCarril(rutasEscritas, { llegan = null } = {}) {
+  // en Windows, `/a` es `A:\` como lo lee bash, no `\a` en la unidad de la carpeta de node
+  if (process.platform === 'win32') [rutasEscritas, llegan] = [rutasEscritas.map(rutaDeWindows), llegan && new Map([...llegan].map(([k, v]) => [rutaDeWindows(k), v]))];
   // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
   // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
   // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
