@@ -633,9 +633,10 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
   const confirmada = OA.coordinadoraConfirmada;
   let vueltas = -1;
   const heap = [];
-  // cada vuelta pregunta una vez quién es la coordinadora: ahí se mide, y tras las vueltas pedidas deja de serlo
+  // cada vuelta pregunta una vez quién es la coordinadora: ahí se mide, y tras las vueltas pedidas deja de serlo. Antes de
+  // medir se junta la basura: sin eso se mide cuándo la junta node (en Windows, más tarde), no lo que queda retenido
   OA.coordinadoraConfirmada = (casa, o = {}) => {
-    if (vueltas >= 0) heap.push(process.memoryUsage().heapUsed);
+    if (vueltas >= 0) { if (global.gc) global.gc(); heap.push(process.memoryUsage().heapUsed); }
     vueltas += 1;
     return vueltas > vueltasPedidas ? null : confirmada(casa, { arnes, ...o });
   };
@@ -654,7 +655,7 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   // vueltas mucho más lentas sin cambiar lo que se mide
   const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
   delete env.NODE_V8_COVERAGE;
-  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 2000)`, ROOT, casa], {
+  const r = spawnSync(process.execPath, ['--expose-gc', '-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 2000)`, ROOT, casa], {
     encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
