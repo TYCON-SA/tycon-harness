@@ -14,8 +14,7 @@ const { spawnSync } = require('child_process');
 const { logHookError } = require('./bash-gate-net.js');
 const { expandirLlaves } = require('./bash-gate-words.js');
 const { VARIABLE_DEL_SHELL, heredocs, programaDelSistema, sedQueLee, tramos } = require('./bash-gate-targets.js');
-const { ansiC, ansiC32, ansiCZsh, cortarEnNul, nombreDeComando, palabraDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
-const { valorEnLecturas } = require('./bash-gate-dollar-quotes.js');
+const { ansiC, ansiC32, ansiCZsh, cortarEnNul, nombreDeComando, palabraDelShell, sinRedireccionesDeSalida, valorEnLecturas } = require('./bash-gate-expansions.js');
 
 // una variable dentro de una ruta: `$f`, `${f}`
 const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
