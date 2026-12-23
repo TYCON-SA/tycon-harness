@@ -44,6 +44,23 @@
 set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/base-controls-lab.sh"
 
+# En Windows la terminal no se lee: `approve --terminal` abre una ventana nueva para la firma. EN_VENTANA dice si esta
+# corrida va por ahí, con la misma biblioteca que usa el juez
+EN_VENTANA="$(node -e 'console.log(require(process.argv[1]).esWindows() ? "si" : "no")' "${ROOT}/skills/tycon-pipeline/scripts/lib/runtime-waiver.js")"
+# firma_en_ventana <caso> <repo> <salida> <argumentos de approve…>: sin nadie que firme, la ventana vence (con el tope
+# bajado a 1 s) y no se firma nada: sale con error, lo dice y no deja ninguna constancia
+firma_en_ventana() {
+  local caso="$1" r="$2" out="$3" antes despues
+  shift 3
+  antes="$(cat "${r}/.tycon/control-changes.jsonl" 2>/dev/null; ls -A "${r}/.tycon/control-changes" "${r}/.github/control-changes" 2>/dev/null)"
+  TYCON_WAIVER_TIMEOUT_S=1 bash "${SCRIPT}" approve --root "${r}" "$@" --terminal < /dev/null > "${out}" 2>&1; RC=$?
+  despues="$(cat "${r}/.tycon/control-changes.jsonl" 2>/dev/null; ls -A "${r}/.tycon/control-changes" "${r}/.github/control-changes" 2>/dev/null)"
+  [ "${RC}" -ne 0 ] && ok "${caso} approve --terminal en Windows, sin nadie que firme: sale con error" || no "${caso} approve --terminal en Windows salió con 0 sin que nadie firmara"
+  has "${caso} …abre la ventana de la firma" "${out}" "Abro una ventana nueva para la firma"
+  has "${caso} …y dice que no se firmó nada" "${out}" "no se firmó nada"
+  [ "${antes}" = "${despues}" ] && ok "${caso} …sin dejar ninguna constancia" || no "${caso} la ventana sin firmar dejó una constancia"
+}
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T1 · el inventario real cuadra; en un juguete, un archivo de datos sin clasificar es rojo
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -134,9 +151,13 @@ printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 run "${R}" "${T}/t8a.out"
 is "T8 aflojar sin la constancia del dueño: rojo" "1" "${RC}"
 has "T8 el rojo dice que es un aflojamiento y cómo firmarlo" "${T}/t8a.out" "afloja un control sin la constancia del dueño"
+if [ "${EN_VENTANA}" = si ]; then
+  firma_en_ventana T8 "${R}" "${T}/t8-approve.out" --file scripts/ci/toy-rules.json --rev HEAD
+else
 bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev HEAD --terminal < /dev/null > "${T}/t8-approve.out" 2>&1; RC=$?
 is "T8 approve --terminal sin terminal se niega (exit 2)" "2" "${RC}"
 has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pide una terminal"
+fi
 [ ! -e "${R}/.tycon/control-changes.jsonl" ] && ok "T8 approve sin terminal no escribe nada" || no "T8 approve sin terminal escribió la constancia"
 # `pending` dice qué cambia y el comando de la firma, nunca la constancia lista para pegar
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
@@ -886,9 +907,14 @@ BASE_CONTROLS_STDIN_INTERACTIVE=1 bash "${SCRIPT}" approve --root "${T}/t18-vaci
 is "T18 approve sobre algo que no es un repo: no pude (exit 2)" "2" "${RC}"
 has "T18 …y lo dice" "${T}/t18e.out" "no pude leer la punta"
 # --file con --rev fuera de HEAD firma esa versión: el chequeo de la punta no aplica (llega a pedir la firma)
+if [ "${EN_VENTANA}" = si ]; then
+  firma_en_ventana T18 "${R}" "${T}/t18f.out" --file scripts/ci/toy-rules.json --rev main
+  lacks "T18 approve --file --rev no choca con el chequeo de la punta" "${T}/t18f.out" "no coinciden con la punta"
+else
 bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev main --terminal < /dev/null > "${T}/t18f.out" 2>&1
 lacks "T18 approve --file --rev no choca con el chequeo de la punta" "${T}/t18f.out" "no coinciden con la punta"
 has "T18 …y pide la terminal como siempre" "${T}/t18f.out" "pide una terminal"
+fi
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
