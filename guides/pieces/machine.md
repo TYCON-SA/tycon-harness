@@ -236,25 +236,13 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-session-noticejs)
 
-## scripts/hooks/deprecated-read-notice.js
-
-**Qué es:** Cuando el agente lee un archivo deprecado, le agrega el motivo y que no lo use de ejemplo.
-
-**Por qué existe:** La lista del arranque se pierde entre muchas cosas; el aviso llega justo cuando el archivo entra en la conversación. Una vez por archivo y sesión.
-
-**Quién la usa:** El hook que corre tras cada lectura (Read) y cada comando de terminal; en Codex, sólo la terminal. Nace apagado: se prende con `TYCON_DEPRECATED_READ_NOTICE=1`.
-
-**Dónde se prueba:** `scripts/tests/deprecated-notices.test.js` y el caso 64 del banco
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-read-noticejs)
-
 ## skills/tycon-pipeline/scripts/lib/deprecated.js
 
 **Qué es:** Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo.
 
-**Por qué existe:** Una sola respuesta para todos los que la necesitan: el arranque, el aviso al leer, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
+**Por qué existe:** Una sola respuesta para todos los que la necesitan: el arranque, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
 
-**Quién la usa:** Los avisos del código deprecado, `pipeline.js` y `on-deprecated-edit.js`.
+**Quién la usa:** El aviso del código deprecado al arrancar, `pipeline.js` y `on-deprecated-edit.js`.
 
 **Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/deprecated.test.js`
 

@@ -1801,7 +1801,7 @@ test('A155 ComoTrabaja_SinJerga', () => {
   for (const k of ['piezaOrg.pedidoDeTrabajoActivo', 'piezaOrg.pedidoDeTrabajoCierra', 'control.ado-story-create', 'segun.pedidoAdo', 'segun.pedidoAdo.pieza']) {
     assert.doesNotMatch(es(k), /\bADO\b/, `${k}: ${es(k)}`);
   }
-  for (const k of ['control.@tcg:deprecated-session-notice.js', 'control.@tcg:deprecated-read-notice.js', 'control.on-deprecated-edit']) assert.doesNotMatch(es(k), /deprecad/, k);
+  for (const k of ['control.@tcg:deprecated-session-notice.js', 'control.on-deprecated-edit']) assert.doesNotMatch(es(k), /deprecad/, k);
   assert.doesNotMatch(es('control.@tcg:worktree-sweep.js'), /mergear/);
   assert.doesNotMatch(es('control.@tcg:stuck-pr-notice.js'), /en choque/);
   // el estilo de nombres con las palabras del selector de Configuración, no el valor guardado
