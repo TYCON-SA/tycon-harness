@@ -38,13 +38,12 @@ function desdeElPrograma(seg) {
  * (`/bin/cp` y `\cp` son `cp`), sin las variables de delante, las redirecciones ni los envoltorios con sus opciones. null
  * si no queda programa.
  */
-function programaEntre(piezas, info = null) {
+function programaEntre(piezas) {
   // las opciones del envoltorio que se está leyendo (null fuera de uno), las palabras que siguen y no son el programa (el
   // valor de una opción), y si al terminar sus opciones le sigue una palabra suya
   let opciones = null;
   let saltar = 0;
   let propia = false;
-  let envoltorio = null;
   let k = -1;
   for (const pieza of piezas) {
     k++;
@@ -56,9 +55,6 @@ function programaEntre(piezas, info = null) {
     const crudo = pieza.slice(0, antesDeUnaRedireccion(pieza));
     const w = palabraConAnsi(crudo);
     if (opciones !== null && w.startsWith('-')) {
-      // el texto de `env -S`, que quien llama lee como otro comando: en qué pieza está y lo que va pegado
-      const s = envoltorio === 'env' && /^(?:-[i0v]*S|--s[\w-]*=?)([\s\S]*)$/.exec(w);
-      if (s && info) info.envS = { k, pegado: s[1] };
       // también con las opciones juntas (`-iu root`), si la primera que lleva valor es la última; antes, el resto de la
       // palabra es su valor (`-uroot`, `-uP`) y el programa es la palabra que sigue
       const juntas = /^-[A-Za-z]{2,}$/.test(w) && opciones && [...w.slice(1)].findIndex((l) => opciones.test(`-${l}`)) === w.length - 2;
@@ -74,7 +70,7 @@ function programaEntre(piezas, info = null) {
     const todos = [...nombres, ...nombres.map(sinSustitucionesCerradas)];
     const n = todos.find((x) => ESCRIBE_LO_QUE_NOMBRA.test(x)) || todos.find((x) => x === 'busybox' || ENVOLTORIOS.has(x) || MODIFICADORES_DE_ZSH.has(x)) || nombres[0];
     if (n === 'busybox' || MODIFICADORES_DE_ZSH.has(n)) continue;
-    if (ENVOLTORIOS.has(n)) { opciones = opcionesDelEnvoltorio(n) || false; propia = CON_PALABRA_PROPIA.has(n); envoltorio = n; continue; }
+    if (ENVOLTORIOS.has(n)) { opciones = opcionesDelEnvoltorio(n) || false; propia = CON_PALABRA_PROPIA.has(n); continue; }
     return { k, n };
   }
   return null;
