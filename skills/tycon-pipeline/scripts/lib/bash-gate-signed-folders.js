@@ -908,7 +908,8 @@ function bloquesDe(texto) {
  * una carpeta conocida y sigue con un pedazo que no se lee cuenta lo que hay debajo y el guion nombra (T-1714). Cada
  * nombre vale lo que se le asigna en el bloque desde donde se escribe (T-1760).
  */
-function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
+function rutasArmadasDelGuion(g, aqui, cmd, sinSaber, escapes = /\\[\\/]/.test(String(g.texto || ''))) {
+  if (escapes === true) return [...new Set([...rutasArmadasDelGuion(g, aqui, cmd, sinSaber, false), ...rutasArmadasDelGuion(g, aqui, cmd, sinSaber, 'leídas')])];
   const W = require('./bash-gate-words.js');
   const T = require('./bash-gate-targets.js');
   const texto = String(g.texto || '');
@@ -991,8 +992,8 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     if (nivel > 10) { cortado = true; return null; }
     while (e[0] === '(' && e.endsWith(')') && W.primerArgumento(e, 1).fin === e.length - 1) e = e.slice(1, -1).trim();
     const ver = (x) => valores(x, nivel + 1, viendo, donde);
-    // un texto fijo; con las barras escapadas (`'C:\\Users\\x'`; en Python `\/` no es un escape), sólo una ruta absoluta
-    const lit = (python ? /^(['"])((?:\\\\|(?!\1)[^\\\n])*)\1$/ : /^(['"])((?:\\[\\/]|(?!\1)[^\\\n])*)\1$/).exec(e);
+    // un texto fijo; con barras escapadas (`'C:\\Users\\x'`; en Python `\/` no lo es) se lee sin y con ellas (arriba)
+    const lit = (escapes === false ? /^(['"])((?:(?!\1)[^\\\n])*)\1$/ : python ? /^(['"])((?:\\\\|(?!\1)[^\\\n])*)\1$/ : /^(['"])((?:\\[\\/]|(?!\1)[^\\\n])*)\1$/).exec(e);
     const suValor = lit && lit[2].replace(/\\([\\/])/g, '$1');
     if (lit && (suValor === lit[2] || path.isAbsolute(suValor))) return [suValor];
     if (CARPETA_DE_TRABAJO.test(e)) return [aqui];

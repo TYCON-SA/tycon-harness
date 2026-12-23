@@ -1518,6 +1518,8 @@ function bigScriptLab() {
     'fixed-root.js': `${js}const root = ${JSON.stringify(clon)};\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
     // la misma raíz con cada barra escapada en el texto (`\/` en Mac, `\\` en Windows): node la lee igual
     'escaped-root.js': `${js}const root = '${clon.replace(/[\\/]/g, (c) => `\\${c}`)}';\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
+    // una parte escapada en medio de la unión: también cuenta lo nombrado debajo de la carpeta, como sin leerla
+    'escaped-piece.js': `${js}console.log('.githooks/pre-commit-checks');\nfs.writeFileSync(path.join(process.cwd(), '\\/docs\\/nota.md'), 'x');\n`,
     // un control que todavía no existe
     'new-control.js': `${js}fs.writeFileSync(path.join(process.cwd(), '.githooks', 'pre-push-checks'), 'x');\n`,
     'new-template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/.githooks/pre-push-checks\`, 'x');\n`,
