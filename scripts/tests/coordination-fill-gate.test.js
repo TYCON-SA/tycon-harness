@@ -1178,8 +1178,7 @@ test('T-2191 Caida_TurnoDeLaPersona_NoFrena: un turno que empezó la persona no 
   assert.ok(blocked(fallenRun(t, { transcript: write([seguí, cierre([]), peer]) })), 'un cierre limpio sí');
 });
 
-// 🔴 Falla con: el freno frena un cierre del turno de la persona por una quieta y el cierre siguiente, sin rastro en la
-// conversación, frena por la caída
+// 🔴 Falla con: el freno frena un cierre del turno de la persona por una quieta y el cierre siguiente frena por la caída
 test('T-2191 Caida_TurnoDeLaPersonaFrenadoPorUnaQuieta_SigueSiendoSuyo: frenado una vez por una quieta, el cierre siguiente del mismo turno no frena por la caída', () => {
   const t = toy({ nowMs: Date.now() });
   fallen(t, 'aaaa1111', 'Uma');
@@ -1188,12 +1187,12 @@ test('T-2191 Caida_TurnoDeLaPersonaFrenadoPorUnaQuieta_SigueSiendoSuyo: frenado 
   const seguí = { type: 'user', message: { role: 'user', content: 'seguí' } };
   const primero = idleRun(t, { transcript: write([seguí]) });
   assert.ok(blocked(primero), 'Beto quieta frena');
-  assert.doesNotMatch(JSON.parse(primero.stdout).reason, /Uma/);
+  const motivo = JSON.parse(primero.stdout).reason;
+  assert.doesNotMatch(motivo, /Uma/);
   const aBeto = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu9', name: 'SendMessage', input: { to: 'Beto', message: 'tomá esto' } }] } };
-  // el cierre que frenó este freno queda limpio en la conversación: lo que dice que el turno es de la persona es su nota
-  const r = idleRun(t, { transcript: write([seguí, { type: 'system', subtype: 'stop_hook_summary', hookErrors: [] }, aBeto]) });
-  assert.ok(!blocked(r), r.stdout);
-  assert.ok(!fs.existsSync(path.join(t.state, 'coordination', `stop-chain-${COORD}.json`)), 'al dejar cerrar, la nota se borra');
+  // así queda en la conversación el cierre que frenó este freno: su motivo en hookErrors, y el aviso de vuelta
+  const frenado = [{ type: 'user', isMeta: true, message: { role: 'user', content: `Stop hook feedback:\n${motivo}` } }, { type: 'system', subtype: 'stop_hook_summary', hookErrors: [motivo] }];
+  assert.ok(!blocked(idleRun(t, { transcript: write([seguí, ...frenado, aBeto]) })));
 });
 
 // 🔴 Falla con: un keep-idle sin hora, o el motivo del cuarto cierre, reescriben el motivo y borran la espera de la caída

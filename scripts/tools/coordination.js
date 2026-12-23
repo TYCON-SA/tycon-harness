@@ -4186,8 +4186,9 @@ function messagedThisTurn(transcriptPath) {
   try { lines = fs.readFileSync(String(transcriptPath), 'utf8').split('\n'); } catch (e) { return { to: new Set(), problem: `la conversación de la coordinadora (${e.code || e.message})` }; }
   const to = new Set();
   // de la persona si algo de este turno lo escribió ella, aunque después llegue otra sesión o una tarea de fondo. El
-  // turno anterior termina en el resumen de un cierre que nadie frenó (un gancho que frena por la salida de error lo
-  // deja en `hookErrors`; el que frena por stdout no deja rastro, y por eso el freno del cierre anota lo suyo)
+  // turno anterior termina en el resumen de un cierre que nadie frenó: uno frenado, por stdout o por la salida de error,
+  // deja su motivo en `hookErrors` (medido en la conversación de una coordinadora, 22 de 22). Un turno cortado con Esc no
+  // deja resumen: el siguiente cuenta como de la persona, el lado que no frena
   let fromPerson = false;
   let ended = false;
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -4277,7 +4278,7 @@ function idleCheck(opts = {}) {
   try { const BQ = require('../hooks/background-question-guard.js'); const vivas = BQ.sesionesVivas(home, []); for (const d of m.to) for (const x of BQ.destinosDe(d, vivas)) to.add(String(x)); } catch { /* sólo el nombre y el id */ }
   out.idle = out.idle.filter((x) => !to.has(x.session) && !to.has(String(x.sid)));
   // en un turno de la persona, la caída no frena: su respuesta es lo último que ve
-  if (m.fromPerson || opts.personTurn) out.fallen = [];
+  if (m.fromPerson) out.fallen = [];
   if (!out.idle.length && !out.fallen.length) return { ...out, why: 'avisadas' };
   if (!opts.ignoreReason) {
     let rec = null;
