@@ -129,7 +129,8 @@ function useRealObjects(env = process.env) {
 // tope, ante Ctrl-C o el pedido de terminar, y si muere quien lo lanzó. En Windows con `taskkill /T` mientras git vive (con
 // la raíz muerta ya no encuentra a los hijos). En Mac y Linux git corre en su propio grupo de procesos y se corta ese
 // grupo, sólo ése: primero el pedido de terminar (git borra sus temporales) y, al segundo, a la fuerza. Si git corriera
-// directo en un grupo propio, un Ctrl-C ya no le llegaría y seguiría bajando solo.
+// directo en un grupo propio, un Ctrl-C ya no le llegaría y seguiría bajando solo. En su grupo, git no tiene terminal:
+// nada le puede preguntar (ni ssh una clave de máquina o una contraseña), como ya pedían quienes lo llaman.
 const TREE_CUT_EXIT = 124;
 const TREE_CUT = `
 const { spawn, spawnSync } = require('child_process');
