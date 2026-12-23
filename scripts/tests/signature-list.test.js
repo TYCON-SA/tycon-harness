@@ -28,7 +28,11 @@ fs.writeFileSync(path.join(COPIA, 'team-profile.json'), JSON.stringify({ approva
 const confirmadaSinClave = oa.coordinadoraConfirmada;
 oa.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: COPIA, ...o });
 // va dentro del texto de los comandos: en Windows, con `/` (lib/shell-path.js)
-const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
+const { sh, shellPath } = require('./lib/shell-path.js');
+const MARKER = shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
+// lo que owner-next le da a la coordinadora por una firma que el perfil le delega (`tipo` y `delegada`): la firma ella. En
+// Windows el freno no delega, así que ahí le toca el cuadro para la persona
+const POR_DELEGACION = process.platform === 'win32' ? ['firma', undefined] : ['via', true];
 const AHORA = Date.parse('2026-11-02T15:00:00.000Z');
 const antes = (min) => AHORA - min * 60000;
 
@@ -259,7 +263,7 @@ test('OwnerNext_SinDistincion_YTerminal (T12) — @story-8.153 @ac-12', (t) => {
   // la confirmación de la designación no se corre desde otra pestaña y no se delega: a la coordinadora no le da cuadro,
   // le da la pestaña de su sesión y la terminal (@story-8.319 AC 4). Los salteos con constancia sí llevan su cuadro
   // (T-475: owner-window.test.js)
-  const cmd = `node ${path.join(__dirname, '..', 'lib', 'delegated-signing.js')} confirm-designation`;
+  const cmd = sh`node ${path.join(__dirname, '..', 'lib', 'delegated-signing.js')} confirm-designation`;
   firma(toy, { firmaId: 'designation-confirm', comando: cmd, titulo: 'confirmar la designación' });
   const r = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }) }));
   assert.strictEqual(r.tipo, 'via', JSON.stringify(r));
@@ -828,10 +832,11 @@ test('OwnerNext_SoloClickDeOtraSesion_SinCuadroYConLaViaQueAnda — @story-8.207
   // la de otra sesión que no es de sólo click sí le llega
   assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
   assert.strictEqual(r.destino, 'ses-a');
-  // y si el perfil se la delega a la coordinadora, tampoco lleva cuadro: la firma ella con --for-session
+  // y si el perfil se la delega a la coordinadora, tampoco lleva cuadro: la firma ella con --for-session (en Windows, sí)
   const suya = sl.siguiente(opts(toy, { sesion: 'ses-coord', after: sinCuadro.id, validar: () => ({ ok: false }), delegacion: (o) => ({ ok: o.sesion === 'ses-coord' && o.destino === 'ses-a', maquina: 'm' }) }));
-  assert.deepStrictEqual([suya.tipo, suya.delegada, suya.destino], ['via', true, 'ses-a'], JSON.stringify(suya));
-  assert.match(suya.texto, /te la delega el perfil.*--for-session ses-a/);
+  assert.deepStrictEqual([suya.tipo, suya.delegada, suya.destino], [...POR_DELEGACION, 'ses-a'], JSON.stringify(suya));
+  if (process.platform === 'win32') assert.strictEqual(suya.pregunta, r.pregunta, 'el mismo cuadro que sin delegación');
+  else assert.match(suya.texto, /te la delega el perfil.*--for-session ses-a/);
   const despues = sl.siguiente(opts(toy, { sesion: 'ses-coord', after: r.id, validar: () => ({ ok: false }) }));
   assert.strictEqual(despues.tipo, 'nada', JSON.stringify(despues));
   // el renglón sigue abierto para la sesión destino, que lo ve en su propia pestaña
@@ -1438,9 +1443,9 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   const noDelegada = (r) => assert.notStrictEqual(r.delegada, true, JSON.stringify(r));
   // una ruta de riesgo alto: el freno la niega por delegación, y owner-next no la da por delegada
   noDelegada(pedir({ archivo: 'src/auth/login.js' }));
-  // sin riesgo alto, sigue delegada como antes
+  // sin riesgo alto, sigue delegada como antes (en Windows no se delega ninguna)
   const comun = pedir({ archivo: 'src/combo/clientes.js' });
-  assert.deepStrictEqual([comun.tipo, comun.delegada, comun.destino], ['via', true, 'ses-a'], JSON.stringify(comun));
+  assert.deepStrictEqual([comun.tipo, comun.delegada, comun.destino], [...POR_DELEGACION, 'ses-a'], JSON.stringify(comun));
   // pedido desde una carpeta que no es la de la transcripción: el freno mide desde la transcripción, y owner-next también
   noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: otra }));
   // pedido por la coordinadora con --for-session, desde una carpeta que no es un repo: igual
@@ -1451,7 +1456,7 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   noDelegada(pedir({ archivo: 'src/auth/login.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' }));
   noDelegada(pedir({ archivo: 'src/combo/clientes.js', cwd: null, destino: 'ses-b', extra: ' --repo producto' }));
   const conRepo = pedir({ archivo: 'src/combo/clientes.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' });
-  assert.strictEqual(conRepo.delegada, true, JSON.stringify(conRepo));
+  assert.deepStrictEqual([conRepo.tipo, conRepo.delegada, conRepo.destino], [...POR_DELEGACION, 'ses-b'], JSON.stringify(conRepo));
   // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
   // (más archivos que el cupo, motivo vago) también
   const DR = require('../lib/delegation-routing.js');
