@@ -341,6 +341,65 @@ for i in \$(seq 1 200); do [ -s \"$OCUPA\" ] && break; sleep 0.1; done"
   elif [ -s "$OCUPA" ]; then node -e 'try { process.kill(Number(process.argv[1])); } catch { /* ya terminó */ }' "$(tr -d '\r\n' < "$OCUPA")"; fi
 fi
 
+# ═══ T22 · al vencer el tope se corta también lo que git lanzó, y recién después se borra la carpeta ═════════════════
+# En un `fetch` o un `clone`, git lanza a quien habla con la red y a quien escribe lo que llega, con la carpeta como su
+# carpeta de trabajo. Cortado sólo git, esos siguen vivos y, en Mac y Linux, vuelven a escribir en la carpeta después de
+# borrada: la carpeta reaparece. El git de mentira lo hace sin azar: su `fetch` o su `clone` deja un hijo que escribe en la
+# carpeta 2 s después, y se queda esperando. Se mide en las dos bajadas con tope: la de este paso (su carpeta temporal) y
+# el clon de lectura del instalador (sources.js, que borra el clon a medias si no llegó). El control lanza al mismo git de
+# mentira cortando sólo a git: si la carpeta no reaparece, el de mentira no reproduce la falla y el caso no mide nada.
+# Otro proceso llamado git, ajeno a la bajada, tiene que seguir vivo: el corte es por el grupo lanzado, nunca por nombre.
+# En Windows lo mide el control de T17 (ahí la carpeta abierta no se deja borrar).
+if [ "$EN_WINDOWS" = 1 ]; then
+  echo "⏭️  T22 hijo de git que sigue escribiendo: NO MEDIDO en Windows — ahí lo mide el control de T17"
+else
+  H="$BASE/h22"; mkdir -p "$H" "$BASE/bin22" "$BASE/tmp22" "$BASE/otro22"; R="$BASE/r22"; without_history "$R"; M="$BASE/m22.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
+  cat > "$BASE/bin22/git" <<'SH'
+#!/bin/bash
+cmd=""; dir=""; prev=""; last=""
+for a in "$@"; do [ "$prev" = -C ] && dir="$a"; case "$a" in fetch|clone) [ -z "$cmd" ] && cmd="$a" ;; esac; prev="$a"; last="$a"; done
+if [ -n "$cmd" ]; then
+  [ "$cmd" = clone ] && dir="$last"
+  ( sleep 2; mkdir -p "$dir/objects/pack"; echo x > "$dir/objects/pack/tmp_pack_hijo" ) </dev/null >/dev/null 2>&1 &
+  exec sleep 30
+fi
+exec @GIT@ "$@"
+SH
+  sed -i.bak "s|@GIT@|$(command -v git)|" "$BASE/bin22/git"; chmod +x "$BASE/bin22/git"
+  # el ajeno: un programa que se llama git y espera, lanzado fuera de la bajada
+  cp "$(command -v sleep)" "$BASE/otro22/git"; "$BASE/otro22/git" 120 & OTRO=$!
+  control="$(PATH="$BASE/bin22:$PATH" node -e '
+const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
+const dir = fs.mkdtempSync(path.join(process.argv[1], "solo-git-"));
+const r = spawnSync("git", ["-C", dir, "fetch", "-q", "x"], { timeout: 1000 });
+fs.rmSync(dir, { recursive: true, force: true });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+console.log((r.error ? r.error.code : "salió " + r.status) + (fs.existsSync(dir) ? " reaparece" : " no reaparece"));' "$BASE/otro22" 2>&1)"
+  LAB_TMP="$BASE/tmp22"
+  out="$(step "$H" "$R" "$M" PATH="$BASE/bin22:$PATH" TYCON_THIRD_PARTY_NETWORK_BUDGET_S=1 2>&1)"; rc=$?
+  LAB_TMP="$BASE/tmp"
+  clon="$(lab_env "$H" PATH="$BASE/bin22:$PATH" node -e '
+const fs = require("fs"); const path = require("path");
+const SRC = require(process.argv[1]); const dest = path.join(process.argv[2], "lectura.git");
+const r = SRC.git(process.argv[2], ["clone", "-q", "--bare", "x", dest], { timeout: 1000 });
+fs.rmSync(dest, { recursive: true, force: true });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+console.log((r.timedOut ? "cortado" : "no cortado") + (fs.existsSync(dest) ? " reaparece" : " no reaparece"));' "$TCG/scripts/setup/harness/sources.js" "$BASE/otro22" 2>&1)"
+  sleep 3
+  quedo="$(ls "$BASE/tmp22" | grep -c '^tycon-third-party-')"
+  if kill -0 "$OTRO" 2>/dev/null; then otro=vivo; kill "$OTRO" 2>/dev/null; else otro=muerto; fi
+  if [ "$control" != "ETIMEDOUT reaparece" ]; then bad "T22 control: cortar sólo al git de mentira no hace reaparecer la carpeta ($control): el caso no mide nada"
+  else
+    if [ "$rc" -eq 0 ] && [ "$quedo" = 0 ] && grep -qi 'tiempo' <<<"$out"; then
+      ok "T22 al vencer el tope, el paso corta también al hijo de git y su carpeta temporal no reaparece (control: cortar sólo a git la deja)"
+    else bad "T22 el paso (rc=$rc, quedó $quedo carpeta(s)): $out"; fi
+    if [ "$clon" = "cortado no reaparece" ]; then ok "T22 el clon de lectura del instalador, cortado por su tope, no deja hijos que lo vuelvan a escribir"
+    else bad "T22 el clon de lectura: $clon"; fi
+  fi
+  if [ "$otro" = vivo ]; then ok "T22 otro programa llamado git, ajeno a la bajada, sigue vivo: el corte es por el grupo que se lanzó"
+  else bad "T22 el corte mató a otro programa llamado git, ajeno a la bajada"; fi
+fi
+
 # ═══ T18 · propietarias: una línea por día, nunca baja nada ══════════════════════════════════════════════════════════
 H="$BASE/h18"; mkdir -p "$H"; R="$BASE/r18"; with_history "$R"; M="$BASE/m18.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1" plugin
 o1="$(step "$H" "$R" "$M" 2>&1)"; o2="$(step "$H" "$R" "$M" 2>&1)"
