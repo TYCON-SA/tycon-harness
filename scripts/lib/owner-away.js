@@ -119,19 +119,36 @@ function horaDeLaFirma(j) {
 }
 
 /**
- * La firma del dueño más vieja posterior a `desde` (ms): `{ firma }` (null si no hay) o `{ problema }` si el registro
- * existe y no se puede leer, que no es lo mismo que «no firmó».
+ * Los renglones `-signed` de gates.log, en su orden, con las firmas del registro común desde el corte. Tira si un
+ * registro existe y no se lee (con su `code`; ENOENT si no hay gates.log).
  */
-function firmaDelDuenoDesde(estado, desde) {
-  let lineas = [];
-  try { lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n'); } catch (e) {
-    return e.code === 'ENOENT' ? { firma: null } : { problema: `no pude leer gates.log: ${e.code || e.message}` };
-  }
+function firmasDeGates(estado) {
+  const lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n');
+  const out = [];
   for (const l of lineas) {
     if (!l || l.indexOf('-signed') < 0) continue;
     let j;
     try { j = JSON.parse(l); } catch (_) { continue; }
-    if (!j || typeof j.name !== 'string' || !/-signed$/.test(j.name) || j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
+    if (j && typeof j.name === 'string' && /-signed$/.test(j.name)) out.push(j);
+  }
+  // desde el corte, también las del registro común (signature-log.js `conFirmasDelComun`): una firma perdida haría ver al
+  // dueño ausente, que le da más a la coordinadora; por eso cuenta la de cualquiera de los dos registros
+  // con el común ilegible, lo de gates.log
+  const log = require('./signature-log.js');
+  try { return log.conFirmasDelComun(estado, out, { cualquiera: true }); } catch (_) { return log.sinElComun(out, { cualquiera: true }); }
+}
+
+/**
+ * La firma del dueño más vieja posterior a `desde` (ms): `{ firma }` (null si no hay) o `{ problema }` si el registro
+ * existe y no se puede leer, que no es lo mismo que «no firmó».
+ */
+function firmaDelDuenoDesde(estado, desde) {
+  let firmas = [];
+  try { firmas = firmasDeGates(estado); } catch (e) {
+    return e.code === 'ENOENT' ? { firma: null } : { problema: `no pude leer ${e.archivo || 'gates.log'}: ${e.code || e.message}` };
+  }
+  for (const j of firmas) {
+    if (j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
     const ts = horaDeLaFirma(j);
     if (Number.isFinite(ts) && ts > desde) return { firma: j };
   }
@@ -290,14 +307,11 @@ function tipeoConfirmado(estado, ahora) {
 
 // la hora (ms) de la firma más nueva del dueño en persona, o null: un click en un cuadro también dice que está
 function ultimaFirmaDelDueno(estado) {
-  let lineas = [];
-  try { lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n'); } catch (_) { return null; }
+  let firmas = [];
+  try { firmas = firmasDeGates(estado); } catch (_) { return null; }
   let ultima = null;
-  for (const l of lineas) {
-    if (!l || l.indexOf('-signed') < 0) continue;
-    let j;
-    try { j = JSON.parse(l); } catch (_) { continue; }
-    if (!j || typeof j.name !== 'string' || !/-signed$/.test(j.name) || j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
+  for (const j of firmas) {
+    if (j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
     const ts = horaDeLaFirma(j);
     if (Number.isFinite(ts) && (ultima === null || ts > ultima)) ultima = ts;
   }
