@@ -358,7 +358,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     for (const m of limpio.matchAll(/(?<![<\d&])(?:\d?>>?|&>>?|\d?<>)\|?\s*((?:\$\([^()]*\)|`[^`]*`|'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s<>;&|'"\\])+)/g)) {
       if (!fuera(m.index)) continue;
       const destino = sinCierreDeGrupo(palabraDelShell(m[1]));
-      if (es(destino) || (/\$\(|`/.test(destino) && /control-changes|gates\.log|exemptions\.jsonl/i.test(destino))) out.push(destino);
+      if (es(destino) || (/\$\(|`/.test(destino) && /control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(destino))) out.push(destino);
     }
     // cada argumento es la palabra entera del shell, con sus comillas resueltas (`cp x .tycon/'control-changes.jsonl'`),
     // y sin el `)` que cierra un paréntesis (`(cd d && touch f)`)
@@ -474,7 +474,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     if (c === 'truncate' || c === 'gtruncate') { out.push(...posicionales(args, /^-[sr]$|^--(?:size|reference)$/).filter(es)); continue; }
     // lo que sale de una sustitución de proceso corre en el shell (`source <(echo …)`, `bash <(…)`): no se puede ver
     // antes; si el comando nombra una constancia, no pasa
-    if (['source', '.', ...SHELLS_QUE_LEEN_COMANDOS].includes(c) && /<\(/.test(tramo) && /control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) {
+    if (['source', '.', ...SHELLS_QUE_LEEN_COMANDOS].includes(c) && /<\(/.test(tramo) && /control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(String(cmd))) {
       out.push(`${tramo.trim()} (corre en el shell lo que sale de una sustitución de proceso)`);
       continue;
     }

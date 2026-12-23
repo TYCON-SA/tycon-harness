@@ -377,7 +377,7 @@ function registroProtegidoTocado({ cmd, cwd, stateDir, installedRoots, laneOff, 
   if (constancias.length) {
     // el registro del arnés y la carpeta de una ejecución son estado del pipeline; lo demás, su constancia
     const kind = constancias.map((c) => sg.signedRecordKind(String(c).replace(/ \(.*\)$/, ''))).find(Boolean)
-      || (constancias.some((c) => /(^|[\\/])gates\.log$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
+      || (constancias.some((c) => /(^|[\\/])(?:gates\.log|signatures\.jsonl)$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
     return sg.blockMessage({ kind }, { filePath: constancias[0], via });
   }
   const C = require('./bash-gate-commands.js');

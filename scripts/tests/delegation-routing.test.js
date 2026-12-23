@@ -36,7 +36,7 @@ const SIN_DELEGAR = process.platform === 'win32'
 // runtime-waiver-windows.test.js
 const SIN_VENTANA = process.platform === 'win32'
   && 'NO MEDIDO en Windows: la ventana de Windows pide que al guion lo lance la consola de la herramienta, y la prueba no la puede imitar (la miden windows-control-signature y runtime-waiver-windows)';
-const { logPath } = require('../lib/signature-log.js');
+const { logPath, firmas } = require('../lib/signature-log.js');
 
 // la coordinadora confirmada pide approvals.relay_session en el perfil del árbol del arnés: se lee de una carpeta con
 // ese perfil, como en owner-window.test.js
@@ -162,8 +162,10 @@ const pedido = (L, sid, cmd, { cwd, modo, id, arbol = DE_FONDO, delegacion = del
   clasificar, comprobar, aprobador: () => ({ label: 'Lo aprobás vos' }), lista: L.lista, ...(aprobaciones ? { aprobaciones } : {}) });
 const renglones = (casa) => { try { return JSON.parse(fs.readFileSync(sl.archivo(casa), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 const desviados = (casa) => renglones(casa).filter((f) => f.delegable);
-const gates = (L) => fs.readFileSync(path.join(L.estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-const firmasComunes = (L) => { try { return fs.readFileSync(logPath(L.casa), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+// los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+const gates = (L) => [...fs.readFileSync(path.join(L.estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((g) => !/-signed$/.test(g.name)), ...firmas(L.estado).firmas.map((f) => f.renglon)];
+// las firmas del registro común: un renglón con `event` (la designación, una respuesta) no es una firma
+const firmasComunes = (L) => { try { return fs.readFileSync(logPath(L.casa), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.event == null); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 // el plan de una historia de rutina: una firma de rutina que el perfil delega y que se desvía a la coordinadora
 const PLAN = (extra = '') => `node ${MARKER} complete-step approve-plan --approved revisado${extra}`;
 const EXTRA = (extra = '') => `node ${PIPELINE} smart-reloop --iter 3 --extra-round${extra}`;

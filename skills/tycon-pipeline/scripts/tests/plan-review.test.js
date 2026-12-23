@@ -146,7 +146,10 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
     const d = { name: 'relay-designation', status: 'ok', ts: '2026-10-27T08:00:00.000Z', sesion: designada, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, '2026-10-27T08:01:00.000Z'))}\n`);
   }
-  lab.gates = () => { try { return fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  // los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+  const pasos = () => { try { return fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  const firmadas = () => require('../../../../scripts/lib/signature-log.js').firmas(estado).firmas.map((f) => f.renglon);
+  lab.gates = () => [...pasos().filter((g) => !/-signed$/.test(g.name)), ...firmadas()];
   lab.aprobaciones = () => { try { return fs.readFileSync(path.join(lab.runDir(DESTINO), 'approvals.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
   lab.firmas = () => { try { return fs.readFileSync(path.join(estado, 'signatures.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
   lab.revisiones = () => { try { return fs.readdirSync(path.join(estado, 'plan-review'), { recursive: true }).map(String); } catch (_) { return []; } };
@@ -1178,7 +1181,7 @@ test('SinPersona_EnLaCI_NoEspera (T13) @story-1.29 @ac-13', (t) => {
     assert.strictEqual(term.codigo, 2);
     assert.doesNotMatch(term.motivo, /esta firma la da una persona/);
   }
-  assert.ok(!fs.existsSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log')) || !/-signed/.test(fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8')), 'nada firmado');
+  assert.deepStrictEqual(require('../../../../scripts/lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas, [], 'nada firmado');
   // el guion de verdad, en la CI: sale 2 al instante
   const lab = laboratorio(t);
   const t0 = Date.now();

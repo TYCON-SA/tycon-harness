@@ -412,7 +412,7 @@ function sinRedireccionesEnteras(palabras) {
 
 // La carpeta de las constancias, el registro del arnés y las exenciones, como partes de una ruta (no dentro de otro nombre)
 // (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo <repo>/control-changes)/n.json`)
-const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
+const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|signatures\.jsonl|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
 
 /**
  * ¿Una copia que trae constancias, puesta en `ruta` (absoluta), queda donde ningún repo las lee? En la Papelera de la casa

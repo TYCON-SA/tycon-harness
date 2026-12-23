@@ -77,23 +77,11 @@ function comandos(story) {
   return [base, `${base} --terminal`];
 }
 
+/** Las firmas del registro común de la casa. Un renglón roto no cuenta como firma. */
 function leerRegistro(casa) {
-  let raw;
-  try { raw = fs.readFileSync(registro(casa), 'utf8'); } catch (e) {
-    if (e && e.code === 'ENOENT') return { renglones: [] };
-    return { renglones: [], error: e.code || e.message };
-  }
-  // un renglón roto no cuenta como firma
-  const renglones = [];
-  for (const l of raw.split('\n')) {
-    if (!l.includes(FIRMA)) continue;
-    try { renglones.push(JSON.parse(l)); } catch (_) { /* no cuenta */ }
-  }
-  // desde el corte, las firmas salen del registro común de la misma carpeta (signature-log.js `conFirmasDelComun`)
   try {
-    const conComun = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
-      .conFirmasDelComun(path.dirname(registro(casa)), renglones);
-    return { renglones: conComun };
+    const { firmas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(path.dirname(registro(casa)));
+    return { renglones: firmas.map((f) => f.renglon) };
   } catch (e) { return { renglones: [], error: e.code || e.message }; }
 }
 

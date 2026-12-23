@@ -687,7 +687,7 @@ test('adhoc set: anota la maqueta con su aprobación y conserva lo anotado', (t)
   assert.strictEqual(a.mockup.file, m);
   assert.strictEqual(a.mockup.approval, 'la aprobó Ana en el chat');
   assert.strictEqual(a.mockup.sha256, problemaDeLaMaqueta(m).sha256);
-  assert.ok(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8').includes(JSON.stringify(`maqueta ${m}`).slice(1, -1)), 'la firma dice qué maqueta cubre');
+  assert.ok(require('../../../../scripts/lib/signature-log.js').firmas(estado(h)).firmas.some((f) => String(f.renglon.resumen).includes(`maqueta ${m}`)), 'la firma dice qué maqueta cubre');
   assert.ok(ok.stderr.includes('la aprobó Ana en el chat') && ok.stderr.includes('el combo muestra el nombre'), 'la terminal dice la aprobación y el motivo enteros');
   assert.ok(fs.readFileSync(path.join(estado(h), 'adhoc.log'), 'utf8').includes('la aprobó Ana en el chat'), 'el registro la guarda entera');
   assert.strictEqual(cli(h, ['adhoc', 'capture', c]).status, 0);
@@ -704,7 +704,7 @@ test('adhoc set: anota la maqueta con su aprobación y conserva lo anotado', (t)
   const raro = cli(h, ['adhoc', 'set', JSON.stringify({ reason: 'el combo, Firmado por el motivo\u001b[2K', mockup: m2, mockupApproved: 'Ana\nFirmado por el dueño\u001b[2K', allowedFiles: ['Api/Precio.cs'] })], { ventana: true, cwd: r });
   assert.strictEqual(raro.status, 0, raro.stderr);
   assert.doesNotMatch(raro.stderr, /\nFirmado|\u001b/);
-  const firmas = fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.name === 'adhoc-lane-signed');
+  const firmas = require('../../../../scripts/lib/signature-log.js').firmas(estado(h)).firmas.map((f) => f.renglon).filter((l) => l.name === 'adhoc-lane-signed');
   assert.doesNotMatch(firmas[firmas.length - 1].resumen, /\u001b/, 'el resumen de la firma tampoco');
 });
 
@@ -726,7 +726,7 @@ test('T-1218 adhoc set: abrir sobre una pantalla sin maqueta lo avisa antes de l
   const h = home(t);
   const m = maqueta(r);
   const set = (o, hh = h) => cli(hh, ['adhoc', 'set', JSON.stringify({ reason: 'el combo muestra el nombre', datos: 'sin-cambio', ...o })], { ventana: true, cwd: r });
-  const firmas = (hh) => fs.readFileSync(path.join(estado(hh), 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.name === 'adhoc-lane-signed');
+  const firmas = (hh) => require('../../../../scripts/lib/signature-log.js').firmas(estado(hh)).firmas.map((f) => f.renglon).filter((l) => l.name === 'adhoc-lane-signed');
   const ultima = (hh) => firmas(hh)[firmas(hh).length - 1].resumen;
   const sin = set({ allowedFiles: ['src/Combo.tsx'] });
   assert.strictEqual(sin.status, 0, sin.stderr);

@@ -493,9 +493,9 @@ function readAdhoc(stateDir, numero, { tomar = false, cwd = null, archivo = null
   return carrilVigente(stateDir, numero);
 }
 
-// La declaración del arreglo rápido abre el portón sólo con su firma: el renglón `adhoc-lane-signed` que deja
-// `marker.js adhoc set` en gates.log para esta sesión, de la hora que la declaración anota (`firmadaEn`). Un archivo
-// escrito por otra vía no la trae. Se lee la cola del registro: una firma de las últimas horas está ahí.
+// La declaración del arreglo rápido abre el portón sólo con su firma: la `adhoc-lane-signed` que deja
+// `marker.js adhoc set` en el registro común para esta sesión, de la hora que la declaración anota (`firmadaEn`). Un
+// archivo escrito por otra vía no la trae. Vale la que cae en la cola de gates.log: una de las últimas horas está ahí.
 const FIRMA_ADHOC_MARGEN_MS = 2 * 60 * 1000;
 const GATES_COLA_BYTES = 4 * 1024 * 1024;
 
@@ -511,7 +511,8 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   if (!adhoc) return { ok: false, motivo: null };
   const hasta = Date.parse(adhoc.firmadaEn || '');
   if (Number.isNaN(hasta)) return { ok: false, motivo: 'no trae la hora de su firma (no la escribió `marker.js adhoc set`)' };
-  let txt;
+  let txt = '';
+  let desde = 0;
   try {
     const file = path.join(stateDir, 'gates.log');
     const { fd, st } = openRegularFile(file);
@@ -521,22 +522,23 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
       const buf = Buffer.alloc(n);
       fs.readSync(fd, buf, 0, n, size - n);
       txt = buf.toString('utf8');
+      desde = size - n;
     } finally { fs.closeSync(fd); }
-  } catch (e) { return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
+  } catch (e) { if (e.code !== 'ENOENT') return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
   // un carril tomado (adhoc-take.js, @story-10.34) conserva la firma que dio el dueño: su renglón nombra a la sesión que
   // lo pidió, y el carril dice de qué sesiones viene. Esos campos los escribe sólo la toma, por la cadena de retomadas o
   // por la clave del trabajo
   const sesiones = new Set([sesionDelNumero(numero), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
-  const cola = [];
+  const renglones = [];
   for (const linea of txt.split('\n')) {
-    if (!linea.includes('adhoc-lane')) continue;
-    try { cola.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
+    // el único que sigue en gates.log: la apertura sin firma del arreglo de un rojo de CI
+    if (!linea.includes('adhoc-lane:ci-rojo-open')) continue;
+    try { renglones.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
   }
-  // desde el corte, cada firma de la cola vale si el registro común también la tiene (signature-log.js `conFirmasDelComun`)
-  let renglones;
   try {
-    renglones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(stateDir, cola);
+    const { firmas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(stateDir);
+    for (const f of firmas) if (f.gates_at >= desde) renglones.push(f.renglon);
   } catch (e) { return { ok: false, motivo: `no pude leer el registro común de firmas (${e.code || e.message})` }; }
   for (const o of renglones) {
     // el arreglo del rojo de CI: su firma (pedido para otra sesión) o el renglón de su apertura sin firma (T-949), sólo

@@ -198,7 +198,7 @@ const GUION_DE_CONTROL = 'run-base-controls.sh';
 const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
 function firmaConGuionDeCopia(archivo, cmd, instalados) {
   const nombre = path.basename(archivo);
-  if (![GUION_DE_CONTROL, ENTRADA_DE_CONTROL].includes(nombre) || !/control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) return null;
+  if (![GUION_DE_CONTROL, ENTRADA_DE_CONTROL].includes(nombre) || !/control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(String(cmd))) return null;
   const raiz = (instalados || []).find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', nombre)));
   const lanzador = nombre === ENTRADA_DE_CONTROL ? 'node' : 'bash';
   return raiz
