@@ -58,7 +58,14 @@ function corredor(repo) {
 }
 
 const frena = (r) => !!(r && r.block);
-const motivo = (r) => (r && r.block ? String(r.block).split('\n').slice(1, 3).join(' / ') : '');
+const motivo = (r) => (r && r.block ? String(r.block).split('\n').join(' / ') : '');
+
+// la suite corre con su propia casa: el freno lee las ejecuciones abiertas de la casa, y las de la máquina de quien
+// corre la prueba cambian lo que decide (T-2166)
+const { ponerCarpetaPersonal } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const testHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-casa-')));
+const restoreHome = ponerCarpetaPersonal(testHome);
+test.after(() => { restoreHome(); fs.rmSync(testHome, { recursive: true, force: true }); });
 
 // 🔴 Falla con (T-1021, caso 2): `git archive origin/main <rutas sin .github> | tar -x -C $T` frenaba con «no se puede
 // ver si trae una constancia»: el freno no listaba lo que llega por la entrada. Lo que trae `git archive` se lista con
@@ -385,4 +392,38 @@ test('Constancias_CopiaDeCarpetaSinOrigen_Frena', () => {
     ];
     for (const c of pasan) assert.ok(!frena(correr(c)), `pasa: ${c} — ${motivo(correr(c))}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1955): en Windows, una palabra `/a` de un guion (la expresión `/a medias/` de una suite) se leía como
+// la carpeta `\a` de la unidad de node, que en la CI es la de arriba del repo (`D:\a`): el freno la recorría entera y
+// frenaba por lo que había adentro, y daba por existente la primera parte de `"$V/a"`. Bash la lee como la unidad `A:`.
+// Se mide en las tres plataformas haciéndose pasar por Windows: qué ruta se mira en el disco.
+test('Windows_PalabraSinUnidad_SeLeeComoLaLeeBash', () => {
+  const lib = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  const io = require(path.join(lib, 'story-gate-io.js'));
+  const { carpetaTemporal } = require(path.join(lib, 'bash-gate-archives.js'));
+  require(path.join(lib, 'path-shape.js'));
+  require(path.join(lib, 'path-resolver.js'));
+  const nodeRoot = path.join(path.parse(process.cwd()).root, 'a');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const { existsSync, statSync } = fs;
+  const cwd = process.cwd();
+  const emptyDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-raiz-')));
+  const seen = [];
+  try {
+    process.chdir(emptyDir);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    // la carpeta `\a` de la unidad de node existe, como en la CI
+    fs.existsSync = (p) => p === nodeRoot || existsSync(p);
+    fs.statSync = (p, ...rest) => { seen.push(String(p)); return statSync(p, ...rest); };
+    assert.ok(carpetaTemporal('V=$(mktemp -d)', '"$V/a"'), '"$V/a" con V temporal es del laboratorio');
+    assert.strictEqual(io.primeraGraveSinCarril(['/a']), null);
+    assert.ok(!seen.includes('/a'), `miró /a en la unidad de node: ${seen.join(', ')}`);
+    assert.ok(seen.includes('A:\\'), `no miró A:\\ (${seen.join(', ')})`);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    Object.assign(fs, { existsSync, statSync });
+    process.chdir(cwd);
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
 });

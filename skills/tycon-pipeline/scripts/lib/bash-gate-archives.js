@@ -117,7 +117,7 @@ function carpetaDeMktemp(cmd, palabra) {
  * absoluta), `$(cd "$V" && pwd)` (la misma carpeta, sin enlaces) o `"$W/sub"` con `W` temporal, y nada más la cambia
  * (`read`, `for`, `select`, `unset`, `declare`, `local` sin valor, `+=`, `${V:=…}`, `printf -v`). Una suite que arma su laboratorio
  * así no copia a un repo (T-1141). Cada subcarpeta tiene a lo sumo tres partes, sin `.` ni `..`, y la primera no existe en
- * la raíz del disco: con `V` vacío (falló `mktemp`) la ruta no llega a un repo. `conSub` dice si hay una: un `cd "$V"`
+ * la raíz del disco como la lee bash (`/a` es `A:\` en Windows): con `V` vacío (falló `mktemp`) la ruta no llega a un repo. `conSub` dice si hay una: un `cd "$V"`
  * con `V` vacío no falla y se queda donde está.
  */
 function carpetaTemporal(texto, palabra, hondo = 0) {
@@ -125,7 +125,7 @@ function carpetaTemporal(texto, palabra, hondo = 0) {
   if (!m || hondo > 4) return null;
   const v = m[2] || m[3];
   const partes = m[4].split('/').filter(Boolean);
-  if (partes.some((p) => p === '.' || p === '..') || (partes.length && fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0])))) return null;
+  if (partes.some((p) => p === '.' || p === '..') || (partes.length && fs.existsSync(require('./path-shape.js').nativePath(`/${partes[0]}`)))) return null;
   const t = String(texto || '');
   // el nombre como variable que se escribe, no su valor (`for f in "$V"/*` lee `V`)
   const nombre = `(?<![$\\w{/.-])${v}\\b(?!=)`;
