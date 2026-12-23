@@ -48,7 +48,7 @@ const citar = (s) => s.replace(/^/gm, '| ');
 // sacan), así el veredicto de un caso pendiente no depende de dónde corre la prueba
 function correr(root, extra = {}) {
   const env = { ...process.env };
-  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_WEIGHT_SET', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
   Object.assign(env, { HOME: path.join(root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' }, extra);
   fs.mkdirSync(env.HOME);
   return spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh')], { env, encoding: 'utf8', timeout: 120000 });
@@ -355,6 +355,56 @@ test('T12 SuiteRoja_SuSalidaEnteraParaQuienJuzga @story-10.33 @ac-8 — los diec
     assert.strictEqual(x.ruta, 'tests/muchas.sh');
     assert.strictEqual(x.salida.split('\n').filter((l) => /^❌ caso/.test(l)).length, 16);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: imprimir sólo los primeros diez (en el registro no se sabe cuáles son los otros), o cortar la lista sin
+//    decir de cuáles va el motivo.
+test('T12b @ficha-T-2163 SuiteRoja_NombraTodosSusCasos — doce casos rojos, los doce; el motivo, de los primeros diez', () => {
+  const cuerpo = ["const { test } = require('node:test');", "for (let i = 1; i <= 12; i++) test(`caso ${i}`, () => { throw new Error(`motivo ${i}`); });", ''].join('\n');
+  const root = juguete({ 'doce.test.js': cuerpo });
+  try {
+    const r = correr(root);
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    const desde = r.stdout.indexOf('     lo que falló (12; el motivo, de los primeros 10):\n');
+    assert.ok(desde !== -1, aviso);
+    const bloque = r.stdout.slice(desde, r.stdout.indexOf('     el final de su salida:', desde));
+    const casos = [...bloque.matchAll(/^ {7}✖ caso (\d+)\b/gm)].map((m) => Number(m[1]));
+    assert.deepStrictEqual(casos, Array.from({ length: 12 }, (_, i) => i + 1), aviso);
+    assert.deepStrictEqual([/motivo 10\b/.test(bloque), /motivo 11\b/.test(bloque)], [true, false], aviso);
+    // windows-pr.js corta el bloque en la primera línea vacía
+    assert.ok(!/^\s*$/m.test(bloque.trimEnd()), aviso);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// ── Con qué juego de pesos se reparte una parte (T-2163) ──
+// 🔴 mutación: repartir siempre con `github` (la noche de Windows queda despareja y sus partes se cortan), o seguir con
+//    `github` cuando el juego pedido no está.
+test('T12c @ficha-T-2163 ParteConSuJuegoDePesos_ReparteConEse — sin pedirlo, github; uno que no existe, rojo', () => {
+  const corre = (extra) => {
+    const root = juguete(Object.fromEntries(['a', 'b', 'c'].map((n) => [`${n}.sh`, 'exit 0\n'])));
+    fs.mkdirSync(path.join(root, 'scripts', 'ci'));
+    fs.copyFileSync(path.join(ROOT, 'scripts', 'ci', 'suites-shard.js'), path.join(root, 'scripts', 'ci', 'suites-shard.js'));
+    fs.writeFileSync(path.join(root, 'scripts', 'ci', 'suites-weights.json'), JSON.stringify({
+      default: 1, weights: {}, github: { default: 1, weights: { 'a.sh': 50 } }, windows: { default: 1, weights: { 'c.sh': 50 } },
+    }));
+    try {
+      const r = correr(root, { TYCON_PORTABLE_SHARD: '1/2', ...extra });
+      return { status: r.status, solas: [...r.stdout.matchAll(/^✅ ([abc])\.sh /gm)].map((m) => m[1]), stdout: r.stdout };
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  };
+  // la que pesa 50 queda sola en la primera parte
+  const deSiempre = corre({});
+  assert.deepStrictEqual([deSiempre.status, deSiempre.solas], [0, ['a']], citar(deSiempre.stdout));
+  const deWindows = corre({ TYCON_PORTABLE_WEIGHT_SET: 'windows' });
+  assert.deepStrictEqual([deWindows.status, deWindows.solas], [0, ['c']], citar(deWindows.stdout));
+  assert.ok(/juego windows\)/.test(deWindows.stdout), citar(deWindows.stdout));
+  // y la otra parte corre las que faltan: entre las dos, todas y una sola vez
+  const laOtra = corre({ TYCON_PORTABLE_WEIGHT_SET: 'windows', TYCON_PORTABLE_SHARD: '2/2' });
+  assert.deepStrictEqual([laOtra.status, laOtra.solas.sort()], [0, ['a', 'b']], citar(laOtra.stdout));
+  const noEsta = corre({ TYCON_PORTABLE_WEIGHT_SET: 'otro' });
+  assert.deepStrictEqual([noEsta.status, noEsta.solas], [1, []], citar(noEsta.stdout));
+  assert.ok(/❌ suites-portables: no pude repartir .*«otro»/.test(noEsta.stdout), citar(noEsta.stdout));
 });
 
 // ── Una roja con más de un motivo los dice todos (T-1744) ──
