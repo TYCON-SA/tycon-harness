@@ -569,12 +569,15 @@ test('PrivateTree_Interrupted_TempRemoved @story-7.36 @ac-8', async () => {
   fs.appendFileSync(path.join(lab.pub, 'skills/demo/lib.js'), '// tocado\n');
   // En Windows, `kill` de Node termina el proceso de golpe (no es una señal) y la trampa de bash no corre: el corte de
   // una persona (Ctrl+C en la consola) sí es una señal de bash. Ahí el portón corre detrás de un bash que dice su
-  // número de proceso, y la señal se la manda el `kill` de bash. Las rutas van por el entorno, no dentro de la orden.
+  // número de proceso, y la señal se la manda el `kill` de bash. La orden de bash es texto fijo: las rutas van por el
+  // entorno, y cada plataforma tiene su propia lista de argumentos (una lista compartida mezclaría una ruta con la orden).
   const WIN = process.platform === 'win32';
-  const argv = WIN ? ['-c', 'bash "$GATE_SCRIPT" "$GATE_PRIVATE" "$GATE_STORY" & echo "portón $!"; wait $!'] : [TEST_GATE, lab.priv, lab.story];
   const rutas = WIN ? { GATE_SCRIPT: TEST_GATE, GATE_PRIVATE: lab.priv, GATE_STORY: lab.story } : {};
-  const hijo = spawn('bash', argv, { cwd: lab.priv,
-    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp'), ...rutas }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const opciones = { cwd: lab.priv, env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp'), ...rutas }),
+    stdio: ['ignore', 'pipe', 'pipe'] };
+  const hijo = WIN
+    ? spawn('bash', ['-c', 'bash "$GATE_SCRIPT" "$GATE_PRIVATE" "$GATE_STORY" & echo "portón $!"; wait $!'], opciones)
+    : spawn('bash', [TEST_GATE, lab.priv, lab.story], opciones);
   let salida = '';
   hijo.stdout.on('data', (d) => { salida += d; });
   hijo.stderr.on('data', (d) => { salida += d; });
@@ -590,7 +593,8 @@ test('PrivateTree_Interrupted_TempRemoved @story-7.36 @ac-8', async () => {
   if (WIN) {
     const pid = (/portón (\d+)/.exec(salida) || [])[1];
     assert.ok(pid, `el bash de afuera no dijo el número del portón\n${salida}`);
-    const k = spawnSync('bash', ['-c', `kill -TERM ${pid}`], { encoding: 'utf8', windowsHide: true });
+    const k = spawnSync('bash', ['-c', 'kill -TERM "$GATE_PID"'], { encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, GATE_PID: pid } });
     assert.strictEqual(k.status, 0, `no pude mandarle la señal al portón: ${k.stderr}`);
   } else hijo.kill('SIGTERM');
   await cerrado;
