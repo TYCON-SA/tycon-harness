@@ -159,6 +159,7 @@ sg_identity() {
   local s _sg_arg="" _sg_args=()
   s="$(ps -p "$1" -o lstart=,command= 2>/dev/null)"
   if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then
+    # tolera: el proceso puede terminar entre mirar el archivo y leerlo; sin leerlo, la identidad queda vacía, como cuando ps no lo encuentra
     while IFS= read -r -d '' _sg_arg || [[ -n "$_sg_arg" ]]; do _sg_args+=("$_sg_arg"); _sg_arg=""; done 2>/dev/null < "/proc/$1/cmdline"
     s="${_sg_args[*]-}"
   fi
