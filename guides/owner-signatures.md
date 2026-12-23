@@ -759,9 +759,9 @@ entonces en la terminal. El click y el «aprobado» tampoco valen ahí. Hay un c
 teclas puede contestar su propia ventana. El servidor de `tmux` no tiene padre, y desde los procesos de la máquina no se
 distingue un `tmux` de la persona de uno del agente.
 
-Las constancias de las firmas viven en la carpeta de estado del arnés: el registro `gates.log` y los archivos que deja
-cada firma (el del arreglo rápido, `adhoc/<sesión>.json`, entre ellos). El portón de edición abre el arreglo rápido sólo
-si el archivo trae la hora de su firma y el registro tiene el renglón `adhoc-lane-signed` de esa sesión y esa hora. Eso
+Las constancias de las firmas viven en la carpeta de estado del arnés: el registro común `signatures.jsonl` y los archivos
+que deja cada firma (el del arreglo rápido, `adhoc/<sesión>.json`, entre ellos). El portón de edición abre el arreglo
+rápido sólo si el archivo trae la hora de su firma y el registro tiene la firma `adhoc-lane` de esa sesión y esa hora. Eso
 frena los errores y los atajos: un archivo copiado, escrito suelto o dejado por una versión vieja del arnés no abre. No
 frena a un agente que esquive el freno de la carpeta de estado: el agente corre con el mismo usuario que la persona, y
 quien escribe el archivo por una vía que el freno no ve escribe también el renglón. La barrera contra eso es el freno de
@@ -772,12 +772,14 @@ sesión: tiene que estar el mensaje tipeado por la persona, o el cuadro contesta
 que corre el gancho a mano no anota nada. Lo que no cubre: un agente que rompa un freno a propósito para escribir a mano
 el registro y la transcripción, porque corre con el mismo usuario que la persona.
 
-Además, cada firma que da un guion deja un renglón en un registro común, `signatures.jsonl`, en la misma carpeta que
-`gates.log`. Lo escribe `scripts/lib/signature-log.js`. El renglón dice quién firmó y por qué vía (la ventana, el click,
-el mensaje, la terminal, la delegación o «hecho y avisado»); si fue delegada, quién la pidió y sobre qué sesión; también el id y el nivel de la firma en el
-catálogo, la huella de la máquina, la hora y el motivo. Los registros de cada guion siguen como están. Si el registro
-común no se puede escribir, la firma igual vale y el guion lo avisa. Los escapes del freno de seguridad no pasan por
-ahí: su constancia se escribe al pedir la ventana, antes de que la persona conteste.
+Cada firma que da un guion deja un renglón en ese registro, que es el único lugar de donde la leen los frenos:
+`gates.log` lleva los pasos, no quién aprobó. Lo escribe `scripts/lib/signature-log.js`. El renglón dice quién firmó y
+por qué vía (la ventana, el click, el mensaje, la terminal, la delegación o «hecho y avisado»); si fue delegada, quién
+la pidió y sobre qué sesión; también el id y el nivel de la firma en el catálogo, la huella de la máquina, la hora, el
+motivo y lo que el guion le suma (la historia, la vuelta, las huellas). Si el registro no se puede escribir, la firma no
+cuenta y el comando falla a la vista. Las firmas que una versión anterior dejó en `gates.log` pasan solas a este
+registro, una vez, la primera vez que un freno las lee, y valen lo mismo que valían. Los escapes del freno de seguridad
+no pasan por ahí: su constancia se escribe al pedir la ventana, antes de que la persona conteste.
 
 ## El cuadro del dueño en cada constancia
 

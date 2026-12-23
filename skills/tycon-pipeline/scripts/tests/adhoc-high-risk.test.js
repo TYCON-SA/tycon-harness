@@ -277,7 +277,7 @@ test('T2 Delegado_ListaConMigracion_SeNiega_EnElArnes — @story-8.174 @ac-2', (
   const h = tmp('home-');
   const r = abrir(h, 'per', prod, ['db/migrations/001.sql']);
   assert.equal(r.status, 0, r.stderr);
-  const firma = fs.readFileSync(path.join(h, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+  const firma = require('../../../../scripts/lib/signature-log.js').firmas(path.join(h, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon)
     .find((g) => g.name === 'adhoc-lane-signed');
   assert.ok(firma && /riesgo alto \(regla: porton-instalador-migracion/.test(firma.resumen), JSON.stringify(firma));
 });
@@ -329,7 +329,7 @@ test('T5 Persona_AbreRiesgoAlto_AvisaLaRegla — @story-8.174 @ac-2 @ac-4', () =
   const h = tmp('home-');
   const r = abrir(h, 'per', arnes, ['skills/a/auth/b.js']);
   assert.equal(r.status, 0, r.stderr);
-  const firma = fs.readFileSync(path.join(h, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+  const firma = require('../../../../scripts/lib/signature-log.js').firmas(path.join(h, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon)
     .find((g) => g.name === 'adhoc-lane-signed');
   assert.ok(firma && /riesgo alto \(regla: rutas-sensibles/.test(firma.resumen), JSON.stringify(firma));
   // por «hecho y avisado» (una pestaña sin permisos) y por la delegación, el freno lo niega antes del cuadro

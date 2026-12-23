@@ -19,7 +19,7 @@
 
     "signature-types": { "ceiling": 53, "day4": 42 },
 
-    "signed-line-readers": { "ceiling": 12 },
+    "signed-line-readers": { "ceiling": 9 },
 
     "hook-files": { "ceiling": 80, "day4": 62 },
 

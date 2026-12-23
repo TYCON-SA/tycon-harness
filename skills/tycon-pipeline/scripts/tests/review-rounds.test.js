@@ -84,7 +84,10 @@ function laboratorio({ findings = null, fotos = [], servidas = [], advisorsYaml 
 }
 const delDev = (texto, ts = T(1)) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: texto } });
 const hallazgo = (rule, severity, disposition, extra = {}) => ({ rule_id: rule, severity, advisor: 'tycon-plugin-security-basics', file: 'src/a.js', disposition, reason: 'x', ...extra });
-const gates = (lab) => { try { return fs.readFileSync(path.join(lab.state, 'gates.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+// los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+const pasos = (lab) => { try { return fs.readFileSync(path.join(lab.state, 'gates.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+const firmasDelComun = (lab) => require('../../../../scripts/lib/signature-log.js').firmas(lab.state).firmas.map((f) => f.renglon);
+const gates = (lab) => [...pasos(lab).filter((g) => !/-signed$/.test(g.name)), ...firmasDelComun(lab)];
 
 test('Rounds_SameRoundTwice_DoesNotCount @story-7.37 @ac-1', () => {
   // la vuelta 1 se lanzó; se pide dos veces la 2 sin lanzar revisores en el medio: es la misma vuelta

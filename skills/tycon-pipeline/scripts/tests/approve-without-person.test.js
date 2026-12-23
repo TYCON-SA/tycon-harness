@@ -71,6 +71,8 @@ function ambiente(home, sid, extra = {}) {
 }
 const estadoDe = (home) => path.join(home, '.claude', '.tycon-pipeline');
 const lineas = (archivo) => { try { return fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+/** Las firmas `<nombre>` del registro común. */
+const firmasDe = (estado, nombre) => require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js')).firmas(estado).firmas.map((f) => f.renglon).filter((g) => g.name === nombre);
 
 /** El registro de la ventana como lo deja el freno: `via` ausente es la ventana. */
 function registrar(home, { firma, cmd, sesion, destino, via, extra = {} }) {
@@ -193,7 +195,7 @@ test('T7 ApproveMockup_DelegatedRoutineReviewed_SignsByReview @story-8.255 @ac-6
   registrar(L.home, { firma: 'plan-approval', cmd: L.comando(ARGS), sesion: COORD, destino: DEST, via: 'delegacion', extra: { maquina: 'm' } });
   const r = L.correr(COORD, ARGS);
   assert.strictEqual(r.status, 0, salida(r));
-  const firmada = lineas(path.join(L.estado, 'gates.log')).filter((g) => g.name === 'plan-approval-signed');
+  const firmada = firmasDe(L.estado, 'plan-approval-signed');
   assert.strictEqual(firmada.length, 1);
   assert.strictEqual(firmada[0].via, 'revision');
   assert.ok(fs.existsSync(L.aprobacion()), 'escribe la aprobación');
@@ -333,7 +335,7 @@ test('T13 DelegatedLevelOne_DelicateStory_Denied @story-8.255 @ac-12', (t) => {
     const bp = tienda(t, { sensible });
     const p = bp.correr(['prepare', '--approved-by', 'Dev'], 's-bt', DELEGADA);
     assert.doesNotMatch(p.stderr, DELICADA, salida(p));
-    assert.ok(!lineas(path.join(bp.estado, 'gates.log')).some((g) => g.name === 'browser-test-signed'), salida(p));
+    assert.deepStrictEqual(firmasDe(bp.estado, 'browser-test-signed'), [], salida(p));
     const b = tienda(t, { sensible });
     b.oferta('s-bt');
     const d = b.correr(['defer', '--approved-by', 'Dev', '--no', 'no, por ahora no'], 's-bt', DELEGADA);

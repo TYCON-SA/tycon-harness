@@ -23,6 +23,7 @@
  *   T28 un enlace simbólico nuevo a una carpeta no tira el diff del guardado (T-1805)
  *   T29 el guardado da el mismo diff, en el orden de git, antes y después del commit (T-1805)
  *   T30 el guardado no pierde un archivo nuevo si el commit termina entre sus lecturas, ni lo repite (T-1805)
+ *   T31 las rutas salen de los encabezados del mismo diff, con nombres raros, como las da git (T-2211)
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -864,7 +865,7 @@ test('T27 RiesgoPorContenido_GuardadoSinPerderElJuicio @story-10.36 T-1805', asy
     git(f, 'add', '.');
     git(f, 'commit', '-q', '-m', 'gana');
     const reg = await esperarRenglones(estado, 1);
-    assert.deepStrictEqual(reg.map((x) => [x.origen, x.rutas.join(',')]), [['guardado', 'src/otro.js']]);
+    assert.deepStrictEqual(reg.map((x) => [x.origen, x.rutas.join(',')]), [['guardado', 'src/otro.js']], JSON.stringify(reg));
   }, juezEnArchivo(casa, { demora: 500 }));
 });
 
@@ -906,8 +907,9 @@ test('T30 RiesgoPorContenido_GuardadoConElCommitEntreLasLecturas @story-10.36 T-
   const real = String(process.env.PATH || '').split(path.delimiter).filter(Boolean)
     .flatMap((d) => ['git', 'git.exe'].map((n) => path.join(d, n))).find((f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } });
   assert.ok(real, 'hay un git en el PATH');
-  // después de qué lectura termina el commit: lo cambiado (`diff` sin --name-only ni --no-index) o los nuevos (`ls-files`)
-  for (const despuesDe of ['diff', 'ls-files']) {
+  // después de qué lectura termina el commit: lo cambiado (`diff` sin --name-only ni --no-index), los nuevos (`ls-files`)
+  // o la primera lectura de lo cambiado, sea cual sea (con las rutas leídas aparte, quedaban sin el archivo nuevo)
+  for (const despuesDe of ['diff', 'ls-files', 'primer-diff']) {
     const d = repo(`t30-${despuesDe}-`);
     escribir(d, 'src/nuevo.js', 'const nuevo = 1;\n');
     const desde = git(d, 'rev-parse', 'HEAD').trim();
@@ -919,7 +921,9 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const args = process.argv.slice(2);
 const r = spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' });
-const lectura = ${JSON.stringify(despuesDe)} === 'diff' ? args.includes('diff') && !args.includes('--name-only') && !args.includes('--no-index') : args.includes('ls-files');
+const cual = ${JSON.stringify(despuesDe)};
+const lectura = cual === 'diff' ? args.includes('diff') && !args.includes('--name-only') && !args.includes('--no-index')
+  : cual === 'primer-diff' ? args.includes('diff') && !args.includes('--no-index') : args.includes('ls-files');
 if (lectura && !fs.existsSync(${JSON.stringify(hecho)})) {
   fs.writeFileSync(${JSON.stringify(hecho)}, '');
   const repo = args[args.indexOf('-C') + 1];
@@ -934,4 +938,27 @@ process.exit(r.status === null ? 1 : r.status);
     assert.deepStrictEqual(g.rutas, ['src/nuevo.js'], `${despuesDe}: ${JSON.stringify(g)}`);
     assert.strictEqual((String(g.diff).match(/^diff --git /gm) || []).length, 1, `${despuesDe}: el archivo nuevo entra una sola vez`);
   }
+});
+
+test('T31 RiesgoPorContenido_RutasDelMismoDiff @story-10.36 T-2211', () => {
+  // 🔴 mutación: con las rutas leídas de los encabezados mal (sin sacar las comillas, o partiendo en el primer « b/»), no
+  // coinciden con las de git. En Windows, sólo los nombres que su disco acepta
+  const raros = ['con espacio.txt', 'acentuación ñ.txt', 'x b/x', 'a/b/c.js'];
+  const enWindows = process.platform === 'win32';
+  if (!enWindows) raros.push('comilla"doble.txt', 'tab\tadentro.txt', 'barra\\invertida.txt', 'salto\nde línea.txt', 'cara\u{1F600}"y comilla.txt');
+  const d = repo('t31-');
+  // un archivo que pasa a ser enlace: dos bloques con la misma ruta, y la ruta va una vez
+  if (!enWindows) { escribir(d, 'pasa-a-enlace', 'x\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'tipo'); }
+  for (const n of raros) escribir(d, n, 'contenido\n');
+  escribir(d, 'README.md', 'base\neditado\n');
+  if (!enWindows) { fs.rmSync(path.join(d, 'pasa-a-enlace')); fs.symlinkSync('README.md', path.join(d, 'pasa-a-enlace')); }
+  git(d, 'add', '-A');
+  // con la configuración de la máquina que cambia prefijos y submódulos, el diff se lee igual
+  git(d, 'config', 'diff.srcPrefix', 'x/');
+  git(d, 'config', 'diff.dstPrefix', 'y/');
+  git(d, 'config', 'diff.submodule', 'log');
+  const g = RBC.diffDeGit({ repo: d, origen: 'carril', rutas: [] });
+  const deGit = git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--no-renames', '--name-only', '-z').split('\0').filter(Boolean);
+  assert.deepStrictEqual(g.rutas, deGit, JSON.stringify(g));
+  assert.strictEqual(g.rutas.length, raros.length + (enWindows ? 1 : 2));
 });
