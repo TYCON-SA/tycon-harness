@@ -502,6 +502,8 @@ test('T26 LegacyNames_MigrateMachine_PermissionsOrderFormsAndBinaryPlist', () =>
   const rw = (t) => win.reduce((acc, r) => acc.replace(r.re, r.to), t);
   assert.strictEqual(rw(`node "C:/Users/x/tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:/Users/x/tcg/scripts/hooks/new-hook.js"');
   assert.strictEqual(rw(`node "C:\\Users\\x\\tcg\\scripts\\hooks\\${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg\\scripts\\hooks\\new-hook.js"');
+  // la raíz con `\` y lo de adentro con `/`: así queda un comando armado como `${raíz}/scripts/…`
+  assert.strictEqual(rw(`node "C:\\Users\\x\\tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg/scripts/hooks/new-hook.js"', 'las dos barras en la misma ruta');
 });
 
 // ── sin respaldo no se reescribe, y se dice; un archivo que no se deja escribir no corta el resto
@@ -789,6 +791,22 @@ test('LegacyNames_KeysStateDashesAndLogFailure', (t) => {
     { encoding: 'utf8', env: envWith({ HOME: notDir, TYCON_LEGACY_NAMES_MAP: map, [OLD_ENV]: '1' }) });
   assert.strictEqual(r.stdout, '11');
   assert.strictEqual((r.stderr.match(/no pude anotar/g) || []).length, 1, `avisa una sola vez: ${r.stderr}`);
+});
+
+// ── un comando desplegado en Windows: la ruta lleva la letra del disco, con cualquiera de las dos barras ─────────
+test('LegacyNames_ResolveShimsInCommand_WindowsDrivePaths', () => {
+  const { resolveShimsInCommand } = lib();
+  const shims = { 'D:/a/h/old-hook.js': 'D:\\a\\h\\new-hook.js', 'D:\\a\\h\\old-hook.js': 'D:\\a\\h\\new-hook.js' };
+  const win = { platform: 'win32', targetOf: (p) => shims[p] || null };
+  assert.strictEqual(resolveShimsInCommand('node D:/a/h/run.js D:/a/h/old-hook.js', win), 'node D:/a/h/run.js D:/a/h/new-hook.js', 'la ruta entera, con sus barras');
+  assert.strictEqual(resolveShimsInCommand('node "D:\\a\\h\\old-hook.js" --gate', win), 'node "D:\\a\\h\\new-hook.js" --gate');
+  // una casa con espacio va entre comillas; una ruta con sus opciones en las mismas comillas se sigue leyendo sola
+  shims['D:/Ana Paz/old-hook.js'] = 'D:\\Ana Paz\\new-hook.js';
+  assert.strictEqual(resolveShimsInCommand('node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/old-hook.js"', win), 'node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/new-hook.js"', 'hasta la comilla de cierre');
+  assert.strictEqual(resolveShimsInCommand('bash -c "D:/a/h/old-hook.js --gate"', win), 'bash -c "D:/a/h/new-hook.js --gate"');
+  // fuera de Windows, una letra con dos puntos no es un disco: la ruta empieza en la barra
+  const posix = { platform: 'linux', targetOf: (p) => (p === '/h/old-hook.js' ? '/h/new-hook.js' : null) };
+  assert.strictEqual(resolveShimsInCommand('X=a:/h/old-hook.js bash "/h/old-hook.js"', posix), 'X=a:/h/new-hook.js bash "/h/new-hook.js"');
 });
 
 // ── T21 · los controles no le exigen casos ni paridad a un reemplazo ────────────────────────────────────────────
