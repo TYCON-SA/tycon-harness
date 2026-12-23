@@ -1013,8 +1013,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   fs.writeFileSync(path.join(enlazados, 'a', 'prod-access-guard.js'), 'a\n');
   fs.symlinkSync('prod-access-guard.js', path.join(enlazados, 'a', 'nota.txt'));
   fs.writeFileSync(path.join(enlazados, 'b', 'nota.txt'), 'b\n');
-  for (const cmd of [`cp -R ${enlazados}/a/nota.txt ${enlazados}/b/nota.txt scripts/hooks`, `cp ${enlazados}/b/nota.txt ${enBash(conNota)}/nota.txt scripts/hooks`,
-    `cp -P ${enlazados}/a/nota.txt scripts/hooks`]) {
+  for (const cmd of [`cp -R ${enBash(enlazados)}/a/nota.txt ${enBash(enlazados)}/b/nota.txt scripts/hooks`, `cp ${enBash(enlazados)}/b/nota.txt ${enBash(conNota)}/nota.txt scripts/hooks`,
+    `cp -P ${enBash(enlazados)}/a/nota.txt scripts/hooks`]) {
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
   for (const cmd of ['echo x >> guides/story-format.md', "sed -i '' 's/a/b/' src/a.js", 'echo x > /tmp/nota.txt', 'cp /tmp/a.md guides/', 'cp -R /tmp/arbol src',
