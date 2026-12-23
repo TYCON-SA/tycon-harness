@@ -5507,7 +5507,7 @@
       "requiere": []
     },
     {
-      "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
+      "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa. También los escapes en los dos registros (appendEscape y readEscapes): cada escritor pasa por la función y nadie más escribe bypass.log; ningún lector de firmas cuenta un escape; los informes cuentan cada escape una vez.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
       "requiere": []

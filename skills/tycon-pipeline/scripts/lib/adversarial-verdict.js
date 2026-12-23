@@ -11,7 +11,6 @@
 if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -570,7 +569,7 @@ function baseEnElRepo(s, desde) {
   const repoAbs = path.resolve(desde || '/', s.repo);
   const env = { ...process.env };
   for (const k of GIT_QUE_DESVIA) delete env[k];
-  const correr = (...a) => spawnSync('git', ['-C', repoAbs, ...a], { stdio: 'ignore', timeout: 10000, windowsHide: true, env });
+  const correr = (...a) => require('./path-resolver.js').runGit(repoAbs, a, { env, timeout: 10000 });
   const repo = correr('rev-parse', '--git-dir');
   if (repo.error || repo.status !== 0) return null;
   const r = correr('cat-file', '-e', `${s.base}^{commit}`);

@@ -41,15 +41,13 @@ const CHECK_TIMEOUT_MS = 20000;
 const MAX_LINES = 12;
 
 function git(cwd, args, env) {
-  return spawnSync('git', args, { cwd, env: env || process.env, encoding: 'utf8', windowsHide: true, timeout: CHECK_TIMEOUT_MS });
+  return require('./lib/path-resolver.js').runGit(cwd, args, { env, timeout: CHECK_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
 }
 
 /** La raíz del árbol del arnés que contiene `file`, o null (no es un repo, o no es el arnés). */
 function harnessTopOf(file) {
   const r = git(path.dirname(file), ['rev-parse', '--show-toplevel']);
-  if (r.error || r.status !== 0) return null;
-  const top = String(r.stdout).trim();
-  return top && fs.existsSync(path.join(top, TREE_MARK)) ? top : null;
+  return r.ok && r.out && fs.existsSync(path.join(r.out, TREE_MARK)) ? r.out : null;
 }
 
 /** Las líneas que un control dijo, sin la línea final de cuentas ni renglones vacíos, con tope. */

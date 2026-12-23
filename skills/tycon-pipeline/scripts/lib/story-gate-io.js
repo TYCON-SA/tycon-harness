@@ -1315,6 +1315,11 @@ function gateEnabledForRepo(repoRoot, key = 'story_gate') {
 
 function appendLog(stateDir, fileName, sessionId, obj) {
   try {
+    if (fileName === 'bypass.log') {
+      require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+        .appendEscape(stateDir, { ts: new Date().toISOString(), sessionId, ...obj }, { aviso: 'story-gate' });
+      return;
+    }
     fs.mkdirSync(stateDir, { recursive: true });
     fs.appendFileSync(
       path.join(stateDir, fileName),

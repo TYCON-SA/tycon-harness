@@ -204,6 +204,49 @@ test('T2c MarkerCommand_SignGateCli @story-8.278 @story-8.308 @ac-1 @ac-2 @ac-3 
   assert.strictEqual(correr(`cat "${FIRMA}.js`), 'firma=?');
 });
 
+// T2j MarkerCommand_AwkAndForThatOnlyShow
+// 🔴 Falla con: tomar como que corre la biblioteca un awk que sólo muestra, o un `for` con su lista escrita, junto a una
+// búsqueda que la nombra; o dejar pasar el awk o el bucle que sí pueden correr algo.
+test('T2j MarkerCommand_AwkAndForThatOnlyShow — un awk que sólo muestra y un for con su lista a la vista no la corren', () => {
+  for (const cmd of [
+    `cat a | awk '{print $1}'; grep -E '^(${FIRMA}|save)' x.tsv`,
+    `for n in 1 2; do gh pr checks $n | awk -F'\\t' -v n=$n '{c[$2]++} END{print n}'; done; grep ${FIRMA} x`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'lee', cmd);
+  for (const cmd of [
+    `for f in a.js \${L}; do grep -n x "$f"; done; grep ${FIRMA} x`, `for f in ${FIRMA}.js; do node $f; done`,
+    `for n in 1 2; do echo $n; done | sh; grep ${FIRMA} x`, `for n in 1 2; do echo $n; done > y.sh; grep ${FIRMA} x`,
+    `while read f; do cat $f; done < l; grep ${FIRMA} x`, `for n in 1; do eval "$n"; done; grep ${FIRMA} x`,
+    `for n in $(ls); do node $n; done; grep ${FIRMA} x`, `for n in 1 2; do node ${FIRMA}.js; done`,
+    `cat a | awk 'BEGIN{system("node ${FIRMA}.js")}'; grep ${FIRMA} x`, `cat a | awk '{print | "sh"}'; grep ${FIRMA} x`,
+    `cat a | awk -f x.awk; grep ${FIRMA} x`, `cat a | awk '{print > "x"}'; grep ${FIRMA} x`,
+    `cat a | awk 'BEGIN{"id" | getline}'; grep ${FIRMA} x`, `cat a | gawk -e '{print}'; grep ${FIRMA} x`,
+    `cat ${FIRMA}.js | awk '{print}' | sh`, `cat a | awk 'BEGIN{system\\\n("node ${FIRMA}.js")}'; grep ${FIRMA} x`,
+    `for PATH in d; do cat ${FIRMA}.js; done`, `for path in d; do cat ${FIRMA}.js; done`, `test -v 'a[$(node ${FIRMA}.js)]'`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
+});
+
+// T2k MarkerCommand_FsReadsCli
+// 🔴 Falla con: que el freno de borrados frene un comando que sólo lee o guarda en git porque su texto nombra un borrado,
+// o que deje pasar uno que sí puede borrar.
+test('T2k MarkerCommand_FsReadsCli — el freno de borrados pregunta si el comando sólo lee o guarda en git', () => {
+  const LIB = path.join(__dirname, '..', 'lib', 'marker-command.js');
+  const correr = (input) => spawnSync(process.execPath, [LIB, '--fs-reads'], { input, encoding: 'utf8' }).stdout.trim();
+  for (const cmd of [
+    "git add a.js && git commit -q -F - <<'EOF'\nfix: x\n\nlo lee del corredor, desde el repo (`../../trabajo`)\nEOF\ngit status -sb | head -5",
+    "cd /tmp; uptime; grep -n \"'rm -rf\\|Remove-Item\\|sudo\" a.js | cut -c1-260; sed -n 1,70p b.js",
+    "git commit -m 'rm -rf /'",
+  ]) assert.strictEqual(correr(cmd), 'no-borra=1', cmd);
+  for (const cmd of [
+    "echo 'Remove-Item /' | pwsh", 'grep x; rm -rf /', 'alias grep=rm; grep -rf /', 'sort --compress-program=rm /',
+    "awk 'BEGIN{system(\"rm -rf /\")}'", 'awk -f x.awk /', 'git rm -rf /', 'git restore --source=HEAD~9 -- /', 'X=1 grep rm -rf /',
+    'grep $(rm -rf /) x', 'grep x `rm -rf /`', 'grep x <(rm -rf /)', 'cat <<E | sh\nrm -rf /\nE', "awk '{print > \"/x\"}' rm -rf /",
+    "awk 'BEGIN{\"rm -rf /\" | getline}'", "gawk -e '{print}' rm -rf /", "git -c core.pager=x commit -m 'rm -rf /'",
+    'git commit -F - <<EOF\n$(rm -rf /)\nEOF', "git commit -F msg.txt <<'EOF' | sh\nrm -rf /\nEOF", 'for d in /; do rm -rf $d; done',
+    'cat x | xargs rm -rf /', 'eval "rm -rf /"', "test -v 'path[$(rm -rf /)]'", "[ 'a[$(rm -rf /)]' -eq 1 ]",
+    "awk 'BEGIN{system\\\n(\"rm -rf /\")}'", 'grep -rn x . && $(echo rm) -rf /', 'f() { rm -rf /; }; f', 'cat "a',
+  ]) assert.strictEqual(correr(cmd), 'no-borra=0', cmd);
+});
+
 // T3 MarkerCommand_NamedAsArgument_NoCall — @story-8.278 @ac-4 @ac-6
 // 🔴 Falla con: contar como llamada un `marker.js` que no está en la posición del programa.
 // 🔴 Falla con: mirar en Windows la ruta del bash de Git tal cual (Node no la encuentra, y un enlace pasa por archivo nuevo).

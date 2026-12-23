@@ -2695,3 +2695,29 @@ test('PublicPushGuard_WithoutPathRule_DecidesAsWithIt @story-10.25 — sin la re
     assert.doesNotMatch(sin.err, /no trae un comando que yo sepa leer|MODULE_NOT_FOUND|falló por dentro/, `${cmd}: leyó el comando`);
   }
 });
+
+test('T94 IdOpacoDeUnPedido_NoEsTexto_ElNombreAdentroDeUnTextoSigueFrenando', (t) => {
+  // El identificador opaco de GitHub de un pedido (`PR_kw…`, en un campo `…Id`) o el sha de un campo `…Oid` son letras al
+  // azar: pueden formar una sigla corta de la lista sin nombrar a nadie, y encolar un pedido por GraphQL frenaba. No se
+  // revisan como texto en `gh api`. Lo que tiene un blanco, es corto, no tiene esa forma, está en otro campo o en otro
+  // comando, sí.
+  const fx = lab(t);
+  writeList(fx.list, 'XQZ');
+  const hook = (command) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
+    cwd: fx.work, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: fx.work }), encoding: 'utf8',
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyGitConfig(),
+      TYCON_PUBLISH_DENYLIST: fx.list },
+  });
+  const encolar = (id, resto = '') => `gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: "${id}"${resto}}) { mergeQueueEntry { state } } }'`;
+  for (const cmd of [encolar('PR_kwDOAbcdXQZeTs8AAAAB'), encolar('PR_kwDOAbcdXQZeTs8AAAAB', ', expectedHeadOid: "3b4a941690d1b9060830e919e903dbc4fa884914"')]) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 0, `el id opaco no es texto y tenía que pasar:\n${cmd}\n${r.stderr}`);
+  }
+  for (const cmd of [encolar('PR_kwDOAbcd XQZ eTs8AAAAB'), encolar('aXQZb'), encolar('AbcdXQZeLargoLegibleSinPrefijo'),
+    encolar('PR_kwDOAbcdeTs8AAAAB', ', clientMutationId: "lo de aXQZb"'), encolar('AB_XQZproyecto-secreto'),
+    "gh api graphql -f query='mutation { addComment(input: {subjectId: \"PR_kwDOAbcdeTs8AAAAB\", body: \"PR_kwDOAbcdXQZeTs8AAAAB\"}) { clientMutationId } }'"]) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 2, `el nombre está en un texto y tenía que frenar:\n${cmd}\n${r.stderr}`);
+    assert.match(r.stderr, /FRENADO/, r.stderr);
+  }
+});

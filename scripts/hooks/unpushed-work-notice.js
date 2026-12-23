@@ -114,24 +114,18 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'har
 const { execFileSync } = require('child_process');
 // La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
 // vienen, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla,
-// sigue saliendo.
+// sigue saliendo. Se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de
+// arranque, en vez de dejar el evento vacío en el try de quien la usa.
 const formasDeRuta = (() => {
-  let m;
-  return () => {
-    if (m === undefined) {
-      try { m = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
-        if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
-        m = null;
-      }
-    }
-    return m;
-  };
+  try { return require('../../skills/tycon-pipeline/scripts/lib/path-shape.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-shape.js')) throw e;
+    return null;
+  }
 })();
-const nativeEvent = (evento) => (formasDeRuta() ? formasDeRuta().nativeEvent(evento) : evento);
-const nativeRecord = (registro) => (formasDeRuta() ? formasDeRuta().nativeRecord(registro) : registro);
-// se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de arranque, en vez de
-// dejar el evento vacío en el try de quien la usa
-formasDeRuta();
+const nativeEvent = (evento) => (formasDeRuta ? formasDeRuta.nativeEvent(evento) : evento);
+const nativeRecord = (registro) => (formasDeRuta ? formasDeRuta.nativeRecord(registro) : registro);
+// una ruta escrita adentro del comando: en Windows llega como la escribe el bash de Git (`/c/repo`, `/tmp/msg.txt`)
+const rutaEscrita = (p) => (formasDeRuta ? formasDeRuta.montajeDeGitBash(p) || formasDeRuta.nativePath(p) : p);
 // Criterio ÚNICO de "repo del arnés", compartido con retro-pending.js y el portón de carril.
 // Copiado al sandbox del banco junto con el hook (setups).
 const { esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
@@ -412,7 +406,7 @@ function gitInvocations(cmd, baseCwd) {
       let next;
       if (!arg || arg === '~') next = os.homedir();
       else if (arg === '-') next = prev;
-      else next = path.resolve(cur, arg.replace(/^~(?=\/|$)/, os.homedir()));
+      else next = path.resolve(cur, rutaEscrita(arg.replace(/^~(?=\/|$)/, os.homedir())));
       if (toks[0] === 'pushd') stack.push(cur);
       prev = cur; cur = next; continue;
     }
@@ -427,7 +421,8 @@ function gitInvocations(cmd, baseCwd) {
       if (t.startsWith('-')) { i += 1; continue; }
       sub = t; break;
     }
-    if (sub) out.push({ sub, repoArg, seg, cwd: cur });
+    // la carpeta donde corre ese git: con `-C <repo>`, <repo> (también para un `-F` relativo)
+    if (sub) out.push({ sub, seg, cwd: repoArg ? path.resolve(cur, rutaEscrita(repoArg)) : cur });
   }
   return out;
 }
@@ -448,7 +443,7 @@ function subjectFromFileArg(seg, segCwd) {
   const f = m[1].replace(/^['"]|['"]$/g, '');
   if (!f || f === '-') return null;
   try {
-    const texto = fs.readFileSync(path.isAbsolute(f) ? f : path.resolve(segCwd || process.cwd(), f), 'utf8');
+    const texto = fs.readFileSync(path.resolve(segCwd || process.cwd(), rutaEscrita(f)), 'utf8');
     const renglones = texto.split(/\r?\n/).filter((l) => !/^#/.test(l));
     while (renglones.length && !renglones[0].trim()) renglones.shift();
     const fin = renglones.findIndex((l) => !l.trim());
@@ -518,8 +513,7 @@ function record(event) {
   const sid = sessionIdOf(event);
   for (const inv of gitInvocations(cmd, cwd)) {
     if (inv.sub !== 'commit' && inv.sub !== 'push' && !REWRITE_SUBS.has(inv.sub)) continue;
-    const target = inv.repoArg || inv.cwd;
-    const root = gitSafe(path.isAbsolute(target) ? target : path.resolve(inv.cwd, target), ['rev-parse', '--show-toplevel']);
+    const root = gitSafe(inv.cwd, ['rev-parse', '--show-toplevel']);
     // Mismo gating que el notice: solo repos bajo el arnés (un Stop-block en un repo personal
     // que el arnés no mira en ningún otro lado sería ruido sin control que lo respalde).
     if (!root || underHarness(root) || !underArnes(root)) continue;
@@ -531,8 +525,7 @@ function record(event) {
         // commiteó" y el agente lo revirtiera. `sha: null` = el comando dijo commit pero
         // no creó ninguno (distinto de una entrada legacy sin la clave, que se trata como propia).
         const ts = new Date().toISOString();
-        // con `git -C <repo>`, git lee el `-F` relativo desde <repo>
-        const sha = freshCommitSha(root, cmd, inv.seg, inv.repoArg ? path.resolve(inv.cwd, inv.repoArg) : inv.cwd);
+        const sha = freshCommitSha(root, cmd, inv.seg, inv.cwd);
         const { carril, story } = carrilDeSesion(sid);
         fs.appendFileSync(ledgerFile(sid), JSON.stringify({ ts, repo: root, kind: 'commit', sha, carril, story, common: carpetaComun(root) }) + '\n');
         // La constancia durable, sin ruta ni sha: sube al buzón. Sólo si el commit existe.

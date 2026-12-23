@@ -139,14 +139,17 @@ cp "$JUG/scripts/leer.sh" "$JUG/scripts/cerrado.sh"
 [ "$LECTURA_FRENA" = 1 ] && node "$NO_ACCESS" sin-lectura-por-permiso "$JUG/scripts/cerrado.sh"
 
 REGISTRO="$CASA/.claude/.tycon-pipeline/production.log"
+# El comando va por la entrada estándar: en Windows, el bash de Git reescribe como ruta de Windows el valor de una variable
+# de entorno que empieza con «/» antes de lanzar node, y el freno recibiría otro comando.
 corre(){ # $1 = comando, corrido desde el repo de juguete; imprime el exit code
-  local payload; payload="$(CMD="$1" CWD="$JUG" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:process.env.CMD}}))')"
+  local payload; payload="$(printf '%s' "$1" | CWD="$JUG" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:s}})))')"
   printf '%s' "$payload" | ( cd "$JUG" && env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$HOOK" ) >"$TMP/out" 2>"$TMP/err"
   echo $?
 }
 frena(){ # $1 = etiqueta, $2 = comando, $3 = lo que tiene que nombrar el motivo
   local rc; rc="$(corre "$2")"
-  if [ "$rc" = 2 ] && grep -qF -- "$3" "$TMP/err"; then ok "$1"
+  # el motivo nombra la ruta con las barras del sistema: en Windows, `D:\…\scripts\leer.sh`
+  if [ "$rc" = 2 ] && tr '\\' '/' < "$TMP/err" | grep -F -- "$3" >/dev/null; then ok "$1"
   else no "$1 (rc=$rc, esperaba 2 nombrando «$3») — $(head -c 200 "$TMP/err" | tr '\n' ' ')"; fi
 }
 pasa(){
@@ -237,9 +240,20 @@ for c in "bash -c 'bash $Q.sh'" "sh -c \"node $Q.js\"" "eval 'bash $Q.sh'" "eval
          "cat $Q.sh | bash" "cat $Q.sh | sh -s" "bash <(cat $Q.sh)" "eval \"\$(cat $Q.sh)\"" \
          "npm run xruta" "npm run xarriba" "npm run xcd" "npm run xcds" "npm run xsolo" "npm run xenv" \
          "bash scripts/nul.sh" "bash scripts/pegado.sh" "bash scripts/host.sh" \
-         "bash \"\$PWD/$Q.sh\"" "bash \"\$(pwd)/$Q.sh\"" "bun $Q.js" "eval ./$Q.sh" "bash --rcfile ./lib/index.js $Q.sh" "cd scripts; cd -; bash $Q.sh"; do
+         "bash \"\$PWD/$Q.sh\"" "bash \"\$(pwd)/$Q.sh\"" "bun $Q.js" "eval ./$Q.sh" "bash --rcfile ./lib/index.js $Q.sh" "cd scripts; cd -; bash $Q.sh" \
+         "nohup.exe bash $Q.sh" "NOHUP bash $Q.sh" "env.exe node $Q.js"; do
   frena "T-puerta-35 Freno_GuionPorOtroCamino @story-8.254 @ac-31 · $c" "$c" "y este comando lo corre"
 done
+# lo que encuentra la lectura del programa como lo busca Windows se lee después de la de siempre: 24 guiones así no le
+# quitan lugar al que la lectura de siempre encuentra al final
+cupo=""; for i in $(seq 1 24); do cp "$JUG/scripts/asigna.sh" "$JUG/scripts/cupo$i.sh"; cupo="$cupo NOHUP bash scripts/cupo$i.sh;"; done
+frena "T-puerta-35 Freno_GuionPorOtroCamino @story-8.254 @ac-31 · 24 guiones con NOHUP antes del que lee la clave" "$cupo bash $Q.sh" "scripts/leer.sh"
+# en Windows, el programa también con su ruta de barras invertidas, entre comillas como la escribe Windows
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  for c in "\"C:\\Program Files\\Git\\usr\\bin\\nohup.exe\" bash $Q.sh" "\"C:\\Program Files\\Git\\bin\\bash.exe\" $Q.sh"; do
+    frena "T-puerta-35 Freno_GuionPorOtroCamino @story-8.254 @ac-31 · $c" "$c" "y este comando lo corre"
+  done ;;
+esac
 frena "T-puerta-35 Freno_GuionPorOtroCamino @story-8.254 @ac-31 · heredoc que alimenta un shell" "bash <<'FIN'
 bash $Q.sh
 FIN" "scripts/leer.sh"
@@ -360,19 +374,19 @@ pasa "T-puerta-39 Freno_PantallaSinPalabrasExactas @story-8.254 @ac-33 · leer p
 
 # ── T-puerta-33 · un renglón hecho para trabar la lectura no cuelga al freno ─────────────────────
 { head -1 "$JUG/scripts/consulta.sh"; node -e 'process.stdout.write("!|".repeat(2000) + "\n")'; tail -n +2 "$JUG/scripts/consulta.sh"; } > "$JUG/scripts/hostil.sh"
-payload="$(CMD="bash scripts/hostil.sh" CWD="$JUG" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:process.env.CMD}}))')"
+payload="$(printf '%s' "bash scripts/hostil.sh" | CWD="$JUG" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:s}})))')"
 printf '%s' "$payload" | ( cd "$JUG" && env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 /usr/bin/perl -e 'alarm 8; exec @ARGV' node "$HOOK" ) >"$TMP/out" 2>"$TMP/err"; rc=$?
 if [ "$rc" = 2 ] && grep -qF "llama a la puerta" "$TMP/err"; then ok "T-puerta-33 Freno_RenglonQueTrabaLaLectura · lee el guion a tiempo y lo frena"
 else no "T-puerta-33 Freno_RenglonQueTrabaLaLectura · rc=$rc (142 = se colgó) · $(head -c 160 "$TMP/err" | tr '\n' ' ')"; fi
 
 for i in 1 2 3 4; do { head -1 "$JUG/scripts/consulta.sh"; node -e 'process.stdout.write("a=( ".repeat(15000) + "\n")'; [ "$i" != 4 ] || tail -n +2 "$JUG/scripts/consulta.sh"; } > "$JUG/scripts/arreglo$i.sh"; done
-payload="$(CMD="bash scripts/arreglo1.sh; bash scripts/arreglo2.sh; bash scripts/arreglo3.sh; bash scripts/arreglo4.sh" CWD="$JUG" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:process.env.CMD}}))')"
+payload="$(printf '%s' "bash scripts/arreglo1.sh; bash scripts/arreglo2.sh; bash scripts/arreglo3.sh; bash scripts/arreglo4.sh" | CWD="$JUG" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:s}})))')"
 printf '%s' "$payload" | ( cd "$JUG" && env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 /usr/bin/perl -e 'alarm 8; exec @ARGV' node "$HOOK" ) >"$TMP/out" 2>"$TMP/err"; rc=$?
 if [ "$rc" = 2 ] && grep -qF "llama a la puerta" "$TMP/err"; then ok "T-puerta-33 Freno_ArreglosSinCerrar · varios guiones con «x=(» sin cierre se leen a tiempo"
 else no "T-puerta-33 Freno_ArreglosSinCerrar · rc=$rc (142 = se colgó) · $(head -c 160 "$TMP/err" | tr '\n' ' ')"; fi
 
 a_tiempo(){ # $1 = etiqueta, $2 = comando: se frena por la puerta antes del tope (142 = se colgó)
-  local payload rc; payload="$(CMD="$2" CWD="$JUG" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:process.env.CMD}}))')"
+  local payload rc; payload="$(printf '%s' "$2" | CWD="$JUG" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.CWD,tool_input:{command:s}})))')"
   printf '%s' "$payload" | ( cd "$JUG" && env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 /usr/bin/perl -e 'alarm 4; exec @ARGV' node "$HOOK" ) >"$TMP/out" 2>"$TMP/err"; rc=$?
   if [ "$rc" = 2 ] && grep -qF "llama a la puerta" "$TMP/err"; then ok "$1"; else no "$1 · rc=$rc · $(head -c 160 "$TMP/err" | tr '\n' ' ')"; fi
 }
