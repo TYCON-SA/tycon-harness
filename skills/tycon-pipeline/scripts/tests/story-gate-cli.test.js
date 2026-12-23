@@ -306,8 +306,10 @@ test('marker.js adhoc set: declararlo de nuevo, con el motivo que sea, conserva 
   assert.equal(markerCli(home, sid, ['adhoc', 'set', JSON.stringify({ reason: A, datos: 'sin-cambio' })]).status, 0);
   const archivo = path.join(estadoDe(home), 'adhoc', `${sid}.json`);
   const huella = { huella: 'h-1', at: new Date().toISOString() };
-  const deA = { files: ['/repo/src/a.js'], rutas: ['/repo/db/1.sql'], bases: { '/repo': { sha: 'abc' } },
-    riesgoAlto: { regla: 'porton-instalador-migracion', archivo: '/repo/db/1.sql' }, revisoresEsperados: { expected: ['x'] }, revisores: huella, pase: huella };
+  // rutas en la forma de la máquina: el carril se lee con sus rutas nativas (en Windows, `D:\repo\src\a.js`)
+  const repo = path.resolve('/repo');
+  const deA = { files: [path.join(repo, 'src', 'a.js')], rutas: [path.join(repo, 'db', '1.sql')], bases: { [repo]: { sha: 'abc' } },
+    riesgoAlto: { regla: 'porton-instalador-migracion', archivo: path.join(repo, 'db', '1.sql') }, revisoresEsperados: { expected: ['x'] }, revisores: huella, pase: huella };
   fs.writeFileSync(archivo, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivo, 'utf8')), ...deA }));
   for (const pedido of [{ reason: A, maxFiles: 6 }, { reason: 'tarea B: otro motivo en la misma sesión' }]) {
     const r = markerCli(home, sid, ['adhoc', 'set', JSON.stringify(pedido)]);
@@ -326,7 +328,11 @@ test('8.141 T9 AdhocSet_SinFirma_NoEscribe', () => {
   let r = markerSinVentana(home, sid, SET);
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /la persona no lo aprobó/);
-  assert.match(r.stderr, /adhoc set '\{"reason":"arreglo del sp de deudas","maxFiles":3,"datos":"sin-cambio","allowedFiles":\["src\/a\.js"\]\}' --terminal --for-session sess-t9/, 'dice el comando de la terminal entero');
+  // en Windows, con opciones sueltas: el JSON no se puede citar igual en todas sus consolas
+  const enTerminal = process.platform === 'win32'
+    ? /adhoc set --reason "arreglo del sp de deudas" --max-files 3 --data sin-cambio --file "?src[\\/]a\.js"? --terminal --for-session sess-t9/
+    : /adhoc set '\{"reason":"arreglo del sp de deudas","maxFiles":3,"datos":"sin-cambio","allowedFiles":\["src\/a\.js"\]\}' --terminal --for-session sess-t9/;
+  assert.match(r.stderr, enTerminal, 'dice el comando de la terminal entero');
   assert.equal(declaracion(home, sid), null, 'sin firma no escribe');
   assert.equal(adhocLog(home).filter((e) => e.kind === 'ADHOC_SET').length, 0);
   r = markerCli(home, sid, SET);
@@ -888,7 +894,9 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   assert.match(m, /regla: produccion/);
   // una comilla o un `$` en el nombre van escapados: el comando que se firma es el que se lee
   const raro = gate.blockMessage({ kind: 'no-lane-high-risk', regla: 'controles', archivo: "scripts/hooks/a'b.js", repo: '/r/$x"y' }, { filePath: '/r/x' });
-  assert.ok(raro.includes(`"allowedFiles":["scripts/hooks/a'\\''b.js"]}' --repo "/r/\\$x\\"y"`), raro);
+  // (en Windows `/r/…` es la unidad R: el cartel la escribe `R:/…`; lo que se mide es el escape)
+  assert.ok(raro.includes(`"allowedFiles":["scripts/hooks/a'\\''b.js"]}' --repo "`), raro);
+  assert.match(raro, /--repo "(?:\/r|R:)\/\\\$x\\"y"/, raro);
   // un `.git` vacío adentro del repo no saca de la regla lo que está debajo
   fs.mkdirSync(path.join(clon, '.github', 'workflows', '.git'));
   assert.deepStrictEqual(porton(tcg, path.join(clon, '.github/workflows/ci.yml')).kind, 'no-lane-high-risk', 'con un .git de mentira en su carpeta');
@@ -1501,6 +1509,8 @@ function bigScriptLab() {
     'pieces.js': `${js}const d = path.join(process.cwd(), 'scripts', 'setup');\nfs.writeFileSync(path.join(d, 'hooks-' + 'list.json'), 'x');\n`,
     'template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/scripts/setup/hooks-list.json\`, 'x');\n`,
     'fixed-root.js': `${js}const root = ${JSON.stringify(clon)};\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
+    // la misma raíz con cada barra escapada en el texto (`\/` en Mac, `\\` en Windows): node la lee igual
+    'escaped-root.js': `${js}const root = '${clon.replace(/[\\/]/g, (c) => `\\${c}`)}';\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
     // un control que todavía no existe
     'new-control.js': `${js}fs.writeFileSync(path.join(process.cwd(), '.githooks', 'pre-push-checks'), 'x');\n`,
     'new-template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/.githooks/pre-push-checks\`, 'x');\n`,
@@ -1562,7 +1572,7 @@ test('harness: sin camino rápido, un guion que no se lee entero y arma por part
       fs.writeFileSync(f, (size === 'grande' ? line.repeat(Math.ceil((GUION_TOPE + 44 * 1024) / line.length)) : '') + scripts[name]);
       assert.strictEqual(fs.statSync(f).size > GUION_TOPE, size === 'grande', `${name}, ${size}`);
       // el del argumento, el de la raíz fija y los del repo corren desde otra carpeta: la única pista es la que traen
-      const outside = name === 'argument.js' || name === 'fixed-root.js' || name.startsWith('scripts/');
+      const outside = name === 'argument.js' || name === 'fixed-root.js' || name === 'escaped-root.js' || name.startsWith('scripts/');
       const argument = { 'argument.js': ` ${clon}`, 'whole-argument.js': ' scripts/setup/hooks-list.json', 'long-argument.js': ` ${'a'.repeat(5000)}` }[name] || '';
       return [outside ? work : clon, `${name.endsWith('.js') ? 'node' : 'python3'} ${f}${argument}`];
     });
@@ -1611,6 +1621,7 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
     fs.writeFileSync(path.join(clon, rel), 'a\n');
   }
+  const clonBash = process.platform === 'win32' ? clon.replace(/^([A-Za-z]):/, (s, l) => `/${l.toLowerCase()}`).split('\\').join('/') : clon;
   const consola = (command, declarado) => enHijo(tcg, `const fs=require('fs'),path=require('path');if(process.env.UNSIGNED_LANE){const f=require(${JSON.stringify(IO)}).adhocPath(process.argv[3],'s-p');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify({reason:'sin firma'}));}const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-p',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command], declarado ? { UNSIGNED_LANE: '1' } : {});
   for (const cmd of [
     // un comodín en el nombre del archivo (clase 1)
@@ -1629,8 +1640,9 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     'echo x >> scripts/lib/[[:lower:]]ignatures.js', 'echo x >> scripts/lib/signatures.js; : > /tmp/[z-a]',
     'echo x >> ../cl?n/scripts/lib/signatures.js', 'echo x >> scripts/lib/@(signatures).js',
     // una variable después de una ruta entera, llaves junto a un comodín, una variable en una clase, extglob anidado, `~+`
-    `for r in clon; do echo x >> ${path.dirname(clon)}/$r/scripts/lib/signatures.js; done`,
-    `for d in ${clon.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`,
+    // (el clon como lo escribe bash: en Windows `/c/Users/…`; sin comillas, bash se come las barras invertidas)
+    `for r in clon; do echo x >> ${path.posix.dirname(clonBash)}/$r/scripts/lib/signatures.js; done`,
+    `for d in ${clonBash.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`,
     "sed -i '' s/a/b/ scripts/li{b,x}/sig*", 'echo x >> scripts/lib/{sig*,}', 'for c in s; do echo x >> scripts/lib/[$c]ignatures.js; done',
     'echo x >> scripts/lib/@(a|@(signatures)).js', 'echo x >> ~+/scripts/lib/sig*',
     ...(process.platform === 'darwin' ? ['echo x >> scripts/LIB/sig*'] : []),
@@ -2470,7 +2482,8 @@ test('T28 Cuadro_EscribirHistoriaYDescartar_TextosSinFirma @story-8.196 @ac-13',
   r = markerSinVentana(home, 'ses-c4', ALLOW('descartar'));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /checkout '[0-9a-f]{7,}' -- ':\(literal\)src\/a\.ts'/);
-  assert.match(r.stdout, /src\/nuevo\.ts/);
+  // el que se borra va con su ruta de la máquina (en Windows, `src\nuevo.ts`)
+  assert.match(r.stdout, /src[\\/]nuevo\.ts/);
   assert.match(r.stdout, /adhoc clear/);
   assert.strictEqual(declaracion(home, 'ses-c4').datosPermitido, undefined, 'sin firma');
 });
@@ -2541,6 +2554,8 @@ function repoDescartar(archivos) {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'repo-')));
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  // los bytes tal cual: en Windows git devuelve los archivos con `\r\n` (core.autocrlf de la máquina)
+  git('config', 'core.autocrlf', 'false');
   for (const [rel, t] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), t); }
   git('add', '.'); git('commit', '-qm', 'base');
   return { repo, git, base: git('rev-parse', 'HEAD') };
