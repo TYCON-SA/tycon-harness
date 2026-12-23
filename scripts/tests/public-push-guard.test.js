@@ -782,7 +782,11 @@ test('T56_ConfigSet_AFileAReaderRejects_IsNotLeftWritten', (t) => {
   fs.writeFileSync(dies, "process.kill(process.pid, 'SIGKILL');\n");
   r = GA.setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'un lector que se muere', file: dies }] });
   assert.strictEqual(r.ok, true);
-  assert.match(r.warning || '', /no pude comprobarlo con un lector que se muere \(no se lo pudo correr\)/);
+  // en Windows un proceso matado no sale por señal sino con 1, que se lee como «rechaza»: igual se escribe y se avisa,
+  // con el aviso del que ya rechazaba
+  assert.match(r.warning || '', process.platform === 'win32'
+    ? /un lector que se muere ya rechazaba la configuración de esta máquina antes de este cambio: no lo comprobé con él/
+    : /no pude comprobarlo con un lector que se muere \(no se lo pudo correr\)/);
   GA.setKeyChecked('paths.maintainers', null, { env });
   // (4) uno al que no se le pudo preguntar por el archivo de HOY y acepta el nuevo: también se dice
   const slowToday = reader('lector-lento-con-el-de-hoy', `if (raw && !(j.paths && j.paths.maintainers !== undefined)) { ${loop} }`);
@@ -2222,7 +2226,8 @@ test(`${T79} — medir no ejecuta nada de lo que el clon de la lista configure, 
   const log = path.join(fx.root, 'git-testigo.log');
   fs.mkdirSync(bin);
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: cleanEnv() }).stdout.trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log.split(path.sep).join('/')}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  // con su lanzador en Windows (fakeTool): ahí un guion sin `.exe` no se lanza, y node correría el git de verdad
+  require('./lib/fake-tool.js').fakeTool(bin, 'git', `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log.split(path.sep).join('/')}'\nexec '${realGit}' "$@"\n`);
   const env = { PATH: `${bin}${path.delimiter}${cleanEnv().PATH}` };
   // leer la lista de la rama remota tampoco corre nada del clon, y la medida sigue saliendo
   const push = guard(fx, branchLine(fx, 'limpia'), { list: null, env });

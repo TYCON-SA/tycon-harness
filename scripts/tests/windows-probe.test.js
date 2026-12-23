@@ -841,8 +841,11 @@ test('Probe_Session_OffSaysNotMeasured_SecretNeverInReport', () => {
       if (args.includes('-p')) {   // la «sesión»: dispara el marcador como lo haría el asistente
         const settings = JSON.parse(fs.readFileSync(path.join(opts.env.HOME, '.claude', 'settings.json'), 'utf8'));
         const [, marker, , log] = /^node "([^"]+)" (\S+) "([^"]+)"$/.exec(settings.hooks.PreToolUse[0].hooks[0].command);
+        // el padre del marcador es este proceso: en Windows se le da su línea, la que PowerShell no alcanza a dar en la CI
+        // (en Mac y Linux la pregunta él, con `ps`, y es la misma)
+        const padre = process.platform === 'win32' ? [`"${process.execPath}"`, ...process.argv.slice(1)].join(' ') : null;
         for (const [label, tool] of [['any', 'Bash'], ['matcher-Bash', 'Bash'], ['any', 'PowerShell'], ['matcher-PowerShell', 'PowerShell']]) {
-          spawnSync(process.execPath, [marker, label, log], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command: `echo ${SECRET}` }, cwd: opts.cwd, transcript_path: path.join(opts.cwd, 't.jsonl') }) });
+          spawnSync(process.execPath, [marker, label, log, ...(padre ? [padre] : [])], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command: `echo ${SECRET}` }, cwd: opts.cwd, transcript_path: path.join(opts.cwd, 't.jsonl') }) });
         }
       }
       return { exit: 0, error: null, timed_out: false, stdout: `ok ${SECRET}`, stderr: `warn ${SECRET}`, ms: 5 };

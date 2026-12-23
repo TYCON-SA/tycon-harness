@@ -17,6 +17,7 @@
  * con la versión en que se midió y un ejemplo real sin el comando de la persona. `reconocerConsola` arma con ella la
  * expresión de cada sistema: una forma que no está en la tabla no se reconoce, y la firma no pasa (NFR4).
  */
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
@@ -784,9 +785,10 @@ function negativaSinVentana(e) {
   const anotado = a.anotarNegativa({ casa, sesion, destino, guion: e.guion, pendientes, comando: e.comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora: e.ahora, deFondo, lista: e.lista, enSuPestana: e.enSuPestana });
   // recién anotada, el motivo se lee con la firma en la lista: una sola vía también en la primera negativa (T-864)
   let motivoDeLaAprobacion = ap.motivo;
+  let clickSinLeer = Boolean(ap.noLeida);
   if (anotado && !e.aprobadaAntes) {
     const b = a.aprobacionExplicita({ pendientes, sesion, destino, casa, ahora: e.ahora, cwd: evento.cwd, aprobaciones: e.aprobaciones, herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol, enLaLista: true });
-    if (b && !b.ok && b.motivo) motivoDeLaAprobacion = b.motivo;
+    if (b && !b.ok && b.motivo) { motivoDeLaAprobacion = b.motivo; clickSinLeer = clickSinLeer || Boolean(b.noLeida); }
   }
   // la sesión que abrió la coordinadora le manda el cuadro a ella; lo que no se pudo leer lo anota la función, y sin
   // poder cargarla, el texto de siempre
@@ -800,9 +802,61 @@ function negativaSinVentana(e) {
   const sinLista = coordinadora && !anotado ? a.porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
   const noSeDesvio = e.sinDesvio ? `No se desvió a la coordinadora: ${una(e.sinDesvio, 200)}` : null;
   const r = a.negarSinVentana(`${porQue}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${motivoDeLaAprobacion}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, e.paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
-  // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
-  // (la lista que no terminó en su plazo no habla de ningún click: se repite el comando)
-  return respondo(enWindows && !/terminal/.test(r.texto) && !a.listaSinTerminar(cuadro && cuadro.error) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${a.terminalDe(pendientes, e.paraTerminal) || 'el mismo comando con --terminal'}.` } : r);
+  // en Windows la terminal sigue a mano sólo si el click no se pudo comprobar: uno de esta firma que no se pudo leer, o el
+  // mismo cuadro pedido otra vez (un click que el gancho no anotó, o que no valió, se ve como ninguno; con el cuadro en la
+  // lista de la coordinadora, el comando repetido después de su aviso). La primera vez, sólo el cuadro. La lista que no
+  // terminó en su plazo no habla de ningún click: se repite el comando
+  const otraVez = enWindows && r.cuadro && r.cuadro.sello ? cuadroYaDado(casa, { firma: pendientes[0], sesion, sello: r.cuadro.sello, ahora: e.ahora }) : false;
+  const conTerminal = enWindows && (clickSinLeer || otraVez) && !/terminal/.test(r.texto) && !a.listaSinTerminar(cuadro && cuadro.error);
+  // en Windows la negativa es la forma de entregar el cuadro: con el cuadro en esta pestaña se dice que no es un error, y
+  // que repetir el comando sin la aprobación no firma. Sólo la primera vez: con la terminal, el click pudo haberse dado. No
+  // va donde el cuadro lo muestra la coordinadora, ni donde no hay cuadro
+  const aviso = enWindows && !conTerminal && r.cuadro && /mostrale AskUserQuestion/.test(r.texto) ? `${NO_ES_UN_ERROR} Por qué: ` : '';
+  const texto = `${aviso}${r.texto}${conTerminal ? ` Si el click no se puede comprobar en esta máquina, va en la terminal: ${a.terminalDe(pendientes, e.paraTerminal) || 'el mismo comando con --terminal'}.` : ''}`;
+  return respondo(texto === r.texto ? r : { ...r, texto });
+}
+
+// lo primero que dice la negativa de Windows que trae el cuadro para esta pestaña
+const NO_ES_UN_ERROR = 'No es un error: así llega el cuadro de esta firma. Sin la aprobación de la persona, repetir el comando se niega igual.';
+// cuánto vale la marca de un cuadro ya dado: pasado ese tiempo, el mismo cuadro cuenta como pedido por primera vez
+const CUADRO_DADO_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * ¿Este mismo cuadro (su sello: la firma, la sesión y el código) ya se le dio a la sesión en las últimas horas? Cada sello
+ * guarda su hora en la marca de su firma y sesión, así que pedir otro en el medio no lo borra. La primera vez lo anota y
+ * dice que no. Una marca que no se puede leer ni escribir dice que sí: la terminal sale, como antes.
+ */
+function cuadroYaDado(casa, { firma, sesion, sello, ahora }) {
+  // una sesión con otra forma no arma la ruta de la marca, y sin la hora no se sabe la edad: la terminal sale, como antes
+  if (!/^[\w-]+$/.test(String(sesion || '')) || !Number.isFinite(ahora)) return true;
+  try {
+    const marca = path.join(OW().carpeta(casa), 'cuadros-dados', `${String(firma).replace(/[^\w-]/g, '_')}--${sesion}.json`);
+    const vigente = (ts) => { const edad = ahora - Date.parse(ts); return edad >= 0 && edad < CUADRO_DADO_MS; };
+    // con un temporal y un renombre, una escritura cortada no deja una marca a medias
+    const anotar = (sellos) => {
+      fs.mkdirSync(path.dirname(marca), { recursive: true });
+      const temporal = `${marca}.${process.pid}.tmp`;
+      fs.writeFileSync(temporal, `${JSON.stringify({ ...sellos, [sello]: new Date(ahora).toISOString() })}\n`);
+      fs.renameSync(temporal, marca);
+    };
+    let texto;
+    try { texto = fs.readFileSync(marca, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return true; }
+    if (texto === undefined) { anotar({}); return false; }
+    let antes = null;
+    try { antes = JSON.parse(texto); } catch (_) { /* dañada: se trata abajo */ }
+    // una marca dañada, o una hora de este cuadro que no se lee o está en el futuro, no dice que sea la primera vez: se
+    // anota limpia y la terminal sale
+    if (!antes || typeof antes !== 'object' || Array.isArray(antes)) { anotar({}); return true; }
+    const edad = ahora - Date.parse(antes[sello]);
+    // los sellos vencidos o ilegibles se van: la marca no crece
+    const quedan = Object.fromEntries(Object.entries(antes).filter(([clave, ts]) => clave !== sello && vigente(ts)));
+    if (Object.prototype.hasOwnProperty.call(antes, sello) && !(edad >= CUADRO_DADO_MS)) {
+      if (!vigente(antes[sello])) anotar(quedan);
+      return true;
+    }
+    anotar(quedan);
+    return false;
+  } catch (_) { return true; }
 }
 
 /**
@@ -982,6 +1036,6 @@ const REGLAS = Object.freeze({
 
 module.exports = {
   SIGO, NO_HACE_FALTA, sigo, niego, respondo, REGLAS, REGLAS_DE_QUIEN_FIRMA, SIN_GIT_BASH,
-  FORMAS_DE_CONSOLA, expresionDe, reconocerConsola, consolaConOtraForma, guardiaDe,
+  FORMAS_DE_CONSOLA, expresionDe, reconocerConsola, consolaConOtraForma, guardiaDe, cuadroYaDado,
   ...REGLAS,
 };
