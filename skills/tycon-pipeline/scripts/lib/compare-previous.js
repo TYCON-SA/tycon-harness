@@ -15,7 +15,8 @@
  *     puerto cerrado, NODE_OPTIONS con compare-shims/no-network.js, y el encierro del sistema cuando está (en macOS
  *     `sandbox-exec`, que corta la red y la escritura fuera de las corridas; en Linux `unshare -rn`, sólo la red).
  *   - Lo que se niega a comparar, sin correrlo: un comando que nombra la raíz del repo real o la casa real por ruta
- *     absoluta, o que empieza con `sudo`. `{raiz}` en el comando se reemplaza por la raíz de cada clon.
+ *     absoluta, o que empieza con `sudo`. `{raiz}` en el comando se reemplaza por la raíz de cada clon. Tampoco compara si
+ *     `node -e 0` no arranca en el entorno de un lado.
  *
  * Lo que sigue sin aislar, dicho: las corridas ejecutan código fuera de los ganchos de seguridad; sin encierro, un
  * programa que abre la red sin Node, sin el proxy y sin los reemplazos llega a la red, y uno que escribe por ruta
@@ -633,18 +634,25 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
       casas.push(casa);
       const marcas = path.join(c.base, `marcas-${lado}.txt`);
       fs.rmSync(marcas, { force: true });
-      const restante = tp.totalMs - gastado - (Date.now() - t0);
-      if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
       // la carpeta temporal de la corrida vive en su casa: el encierro deja escribir sólo en los clones y las casas
       const temporal = path.join(casa, 'tmp');
       fs.mkdirSync(temporal, { recursive: true });
-      const perfil = perfilSandbox([c.base, casa]);
       const dirTrabajo = path.join(raizClon, cwdRel);
-      const corrida = await correr({
-        argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)),
+      const lugar = {
         cwd: fs.existsSync(dirTrabajo) ? dirTrabajo : raizClon,
         env: { ...entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
-        enc, perfil, tiempoMs: Math.min(tp.corridaMs, restante), salidaF: path.join(casa, 'salida.txt'), entradaF,
+        enc, perfil: perfilSandbox([c.base, casa]), salidaF: path.join(casa, 'salida.txt'),
+      };
+      // si Node no arranca en este entorno, los dos lados morirían con el mismo error y darían «igual» sin haber corrido.
+      // El código de error del comando no sirve para saberlo: un freno sale con error a propósito
+      const arranque = await correr({ ...lugar, argv: [process.execPath, '-e', '0'], tiempoMs: Math.min(tp.corridaMs, quedaMs) });
+      if (arranque.exit !== 0 && !arranque.tope) {
+        return noComparado(`Node no arranca en el entorno de ${lado}: ${unaLinea((/^\w*Error\b.*$/m.exec(arranque.salida) || [arranque.salida])[0])}`);
+      }
+      const restante = tp.totalMs - gastado - (Date.now() - t0);
+      if (restante <= 0) return noComparado(`tope: la corrida pasó TYCON_COMPARE_TOTAL_MS=${tp.totalMs} antes de la corrida de ${lado}`);
+      const corrida = await correr({
+        ...lugar, argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)), tiempoMs: Math.min(tp.corridaMs, restante), entradaF,
       });
       let marcasTxt = '';
       try { marcasTxt = fs.readFileSync(marcas, 'utf8').trim(); } catch (_) { marcasTxt = ''; }
