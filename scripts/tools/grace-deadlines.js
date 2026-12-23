@@ -125,7 +125,8 @@ function correrSuite(root, suite, reloj) {
     const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-home-'));
     const env = {
       ...process.env, HOME: casa, USERPROFILE: casa,
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${reloj.require}`.trim(),
+      // entre comillas y con la barra invertida escapada: sin eso Node corta la ruta en un espacio y la suite no arranca
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(reloj.require)}`.trim(),
       PATH: `${reloj.bin}${path.delimiter}${process.env.PATH || ''}`,
     };
     delete env.TYCON_HOME;
