@@ -173,6 +173,13 @@ const FUENTES = {
     archivo: 'bypass.log',
     dims: { tipo: { etiqueta: (d) => d.type || d.kind, sinValor: 'sin-tipo' } },
     tipos: { conteo: () => ({ num: 1, den: null }) },
+    // en esta máquina, los escapes de los dos registros; del buzón llegan ya juntos en el bypass.log subido
+    local: (archivo) => {
+      const st = fs.statSync(archivo, { throwIfNoEntry: false });
+      if (st && st.size > MAX_REGISTRO_BYTES) return null;
+      const e = require('../../lib/signature-log.js').readEscapes(path.dirname(archivo));
+      return e.estado === 'ok' ? { texto: e.body.toString('utf8') } : null;
+    },
   },
   // la constancia de los frenos PREVIOS a la herramienta. Unidad distinta a `gates`
   // (que son evaluaciones de una corrida del pipeline): acá cada línea es una decisión sobre UN

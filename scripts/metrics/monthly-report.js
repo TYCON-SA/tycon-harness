@@ -495,7 +495,7 @@ function informe({ home = os.homedir(), mes, ahora = new Date().toISOString(), m
   const { desde, hasta } = periodo;
   const dir = ct.stateDirOf(home);
   const t = ct.tabla({ home, desde, hasta, ahora, modelOf, ...(clasificacion ? { clasificacion } : {}) });
-  const bypass = ct.leerRegistro(path.join(dir, 'bypass.log'), desde, hasta);
+  const bypass = require('../lib/signature-log.js').readEscapes(dir, { desde, hasta });
   const latidos = leerLatidos(path.join(dir, 'dashboard'), desde, hasta);
   const n = numeros({ t, bypass, latidos });
   n.termometro = termometro({ home, repos, desde, hasta });

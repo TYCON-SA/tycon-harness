@@ -39,12 +39,7 @@ function anotar(regla, veredicto, filePath) {
 
 function appendBypassLog(obj) {
   try {
-    fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.appendFileSync(
-      path.join(STATE_DIR, 'bypass.log'),
-      JSON.stringify({ ts: new Date().toISOString(), ...obj }) + '\n',
-      'utf8',
-    );
+    require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).appendEscape(STATE_DIR, { ts: new Date().toISOString(), ...obj }, { aviso: 'on-dod-evidence-guard' });
   } catch { /* logging nunca rompe */ }
 }
 
