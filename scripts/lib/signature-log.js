@@ -407,6 +407,7 @@ module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, logPath, appendSignature, 
 
 // El gancho de shell: `printf '<renglón>' | node signature-log.js escape --state <carpeta>`; sale 1 si bypass.log falló.
 if (require.main === module) {
+  try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
   const args = process.argv.slice(2);
   const i = args.indexOf('--state');
   if (args[0] !== 'escape' || i < 0 || !args[i + 1]) { process.stderr.write('uso: node signature-log.js escape --state <carpeta> < renglón\n'); process.exit(2); }
