@@ -107,6 +107,39 @@ function companionRoots(repo, storyPath, opts) {
   return out;
 }
 
+/**
+ * Los repos de una corrida, cada uno una vez (por ruta real): el de la corrida, el de la historia y los hermanos que
+ * declaran los dos. Es la única lista: la usan el delta de la vuelta (pipeline-rounds.js) y la regla de qué edición pide
+ * otra (reloop-code.js). Con dos listas, el código de un repo que está en una sola queda sin revisar.
+ * Con `repo` en una subcarpeta, los hermanos que declara la raíz de su repo también cuentan. El repo de la historia no se
+ * suma si es el de la corrida: en su otra copia (la historia en el clon compartido y la corrida en un worktree) trabajan
+ * otras sesiones, y sus cambios sin guardar no son de esta corrida.
+ * `opts.asDeclared`: los hermanos como están declarados, sin elegir su copia por la rama ni llamar a git (la regla corre
+ * en cada edición y compara por la carpeta de git común, igual para todas las copias). `opts.onMissing`, como en
+ * `companionRoots`; un error al leer la configuración también sube a quien llama.
+ */
+function runRepos(repo, historia, opts = {}) {
+  if (!repo) return [];
+  // una historia relativa es del repo de la corrida: buscada desde la carpeta del proceso, sumaría el repo donde corre
+  const storyPath = historia ? path.resolve(repo, historia) : null;
+  const out = [real(repo)];
+  const sumar = (r) => { if (!out.some((x) => mismo(x, r))) out.push(real(r)); };
+  // la raíz se busca por la ruta como está escrita, sin tope de carpetas, igual que la de cada archivo (raizDelRepo)
+  const raizDe = (p) => R.nearestGitFolder(p, { real: false });
+  const raiz = raizDe(repo);
+  const deLaStory = storyPath ? raizDe(storyPath) : null;
+  const otroRepo = deLaStory && !(raiz && (mismo(raiz, deLaStory) || (!opts.asDeclared && R.sameRepo(raiz, deLaStory))));
+  if (otroRepo) sumar(deLaStory);
+  const deLaCorrida = raiz && !mismo(raiz, repo) ? [repo, raiz] : [repo];
+  if (!opts.asDeclared) { for (const d of deLaCorrida) companionRoots(d, storyPath, opts).forEach(sumar); return out; }
+  for (const f of otroRepo ? [...deLaCorrida, deLaStory] : deLaCorrida) {
+    const cfg = parseEvidenceConfig(f);
+    if (typeof opts.onMissing === 'function') for (const m of cfg.missing) opts.onMissing(m, f);
+    cfg.roots.forEach(sumar);
+  }
+  return out;
+}
+
 // el nombre de una carpeta como lo compara el disco (en Windows y en Mac sin mayúsculas): `front/x` nombra al hermano `Front`
 const sinMayusculas = (s) => R.pathKey(String(s));
 
@@ -906,7 +939,7 @@ function anclasDeLaEvidencia(repo, historia, { codeRepo = null } = {}) {
 
 module.exports = {
   anclasDeLaEvidencia, nombreDelRepo, PREFIJO_DE_HUELLA,
-  companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, enLaEjecucion, copiaDeLaHistoria, checkoutPrincipal, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
+  companionRoots, runRepos, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, enLaEjecucion, copiaDeLaHistoria, checkoutPrincipal, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
   companionTargets, declaredHere, declaredIn, declaredFor, real,
 };
 
