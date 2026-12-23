@@ -699,3 +699,87 @@ test('T24 ZeroTests_FraseEnUnTituloYRecorteConColores @story-9.3 @ac-8 @ac-9', (
   assert.strictEqual(recortada.length, 4000);
   assert.strictEqual(cuantasPruebas(recortada, 'go test ./...'), null);
 });
+
+// ── el texto que no es UTF-8 (T-2144) ───────────────────────────────────────────────────────────────────────────────
+// El editor de SQL Server guarda en UTF-16: git lo ve como binario y, leído como UTF-8, trae un nulo entre letra y letra.
+const utf16 = (texto) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(texto, 'utf16le')]);
+const utf16be = (texto) => { const b = Buffer.from(texto, 'utf16le'); for (let i = 0; i + 1 < b.length; i += 2) { const x = b[i]; b[i] = b[i + 1]; b[i + 1] = x; } return Buffer.concat([Buffer.from([0xfe, 0xff]), b]); };
+const idsFuertes = (r) => [...new Set(r.hallazgos.filter((h) => h.strength === 'strong').map((h) => h.id))].sort();
+
+test('T26 SenalesDeDatos_TextoEnUtf16_SeMideComoElUtf8 (T-2144)', (t) => {
+  deFabrica(t);
+  const senales = (x) => SS().cargar({ repo: x }).senales;
+  const BORRA = 'DELETE FROM Clientes;\nDROP TABLE Pedidos;\n';
+  for (const [como, bytes] of [['utf-8', Buffer.from(BORRA)], ['utf-16', utf16(BORRA)], ['utf-16 al revés', utf16be(BORRA)]]) {
+    for (const preparar of [true, false]) {
+      const d = repo(t, {}, 'herramientas');
+      escribir(d, 'tools/limpiar.sql', bytes);
+      if (preparar) sh(d, 'add', '-A');
+      const r = buscar(carril([d]), senales);
+      assert.deepStrictEqual(r.fallas, [], `${como}, preparado ${preparar}`);
+      assert.deepStrictEqual(idsFuertes(r), ['migracion-destructiva'], `${como}, preparado ${preparar}: ${JSON.stringify(r.hallazgos)}`);
+      assert.deepStrictEqual(r.hallazgos.filter((h) => h.id === 'migracion-destructiva').map((h) => h.line), [1, 2], como);
+    }
+  }
+  // un archivo seguido en main que pasa a UTF-16 se mide por sus renglones: lo que ya estaba no dispara
+  const d = repo(t, { 'tools/limpiar.sql': 'DELETE FROM Clientes WHERE id = 1;\n' }, 'cambia');
+  escribir(d, 'tools/limpiar.sql', utf16('DELETE FROM Clientes WHERE id = 1;\nDROP TABLE Pedidos;\n'));
+  const r = buscar(carril([d]), senales);
+  assert.deepStrictEqual(r.hallazgos.filter((h) => h.strength === 'strong').map((h) => [h.id, h.texto]), [['migracion-destructiva', 'DROP TABLE Pedidos;']]);
+  // un renglón que ya estaba y se mueve cuenta como en el diff de un archivo de texto: borrado y agregado
+  for (const [como, cod] of [['utf-8', (x) => Buffer.from(x)], ['utf-16', utf16]]) {
+    const m = repo(t, {}, `mueve-${como}`);
+    escribir(m, 'tools/orden.sql', cod('DELETE FROM Clientes;\nSELECT 1;\n'));
+    sh(m, 'add', '-A');
+    sh(m, 'commit', '-qm', 'base');
+    sh(m, 'push', '-q', 'origin', 'HEAD:main');
+    sh(m, 'fetch', '-q', 'origin');
+    escribir(m, 'tools/orden.sql', cod('SELECT 1;\nDELETE FROM Clientes;\n'));
+    const rm = buscar(carril([m]), senales);
+    assert.deepStrictEqual(rm.hallazgos.filter((h) => h.id === 'migracion-destructiva').map((h) => [h.line, h.borrada]).sort(), [[1, true], [2, false]], `${como}: ${JSON.stringify(rm)}`);
+  }
+  // un juego de caracteres viejo (Latin-1, sin nulos) se lee como hoy: la señal lo ve
+  const l = repo(t, {}, 'latin');
+  escribir(l, 'internal/api/clientes.go', Buffer.concat([Buffer.from('// a\xf1o\n', 'latin1'), Buffer.from('uid := ctx.Value(userKey)\n')]));
+  assert.deepStrictEqual(idsFuertes(buscar(carril([l]), senales)), ['usuario-del-contexto']);
+});
+
+test('T27 SenalesDeDatos_NoSePuedeLeerComoTexto_NoMedido_ElBinarioDeOtraCosaNo (T-2144)', (t) => {
+  deFabrica(t);
+  const senales = (x) => SS().cargar({ repo: x }).senales;
+  // nulos sin la marca de UTF-16, en una terminación que las señales miran: no medido, también en el camino corto
+  for (const preparar of [true, false]) {
+    const d = repo(t, {}, 'nulos');
+    escribir(d, 'tools/limpiar.sql', Buffer.from('DROP TABLE Pedidos;\n', 'utf16le'));
+    if (preparar) sh(d, 'add', '-A');
+    const r = buscar(carril([d]), senales);
+    const nm = r.hallazgos.filter((h) => h.id === SS().SIN_DETECTOR);
+    assert.deepStrictEqual(nm.map((h) => [h.file, h.strength]), [['tools/limpiar.sql', 'strong']], `preparado ${preparar}: ${JSON.stringify(r)}`);
+    assert.match(nm[0].says, /no pude leer tools\/limpiar\.sql como texto/);
+    const f = frenar(carril([d]), home(t), [d]);
+    assert.ok(f && /No guardo: no tengo cómo medir/.test(f.texto) && /adhoc allow-data-change/.test(f.texto), JSON.stringify(f));
+  }
+  // una imagen o un binario de otra cosa no frena, como hoy
+  const b = repo(t, {}, 'imagen');
+  escribir(b, 'img/logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d, 0, 1, 2, 3]));
+  escribir(b, 'lib/nativo.dll', Buffer.from([0x4d, 0x5a, 0, 0, 0x90, 0]));
+  sh(b, 'add', '-A');
+  const rb = buscar(carril([b]), senales);
+  assert.deepStrictEqual(rb.hallazgos.filter((h) => h.strength === 'strong'), [], JSON.stringify(rb.hallazgos));
+  assert.ok(!(frenar(carril([b]), home(t), [b]) || {}).texto);
+});
+
+test('T28 GuardadoEntero_CaminoCorto_TextoEnUtf16_FrenaComoElUtf8 (T-2144)', (t) => {
+  deFabrica(t);
+  for (const [como, bytes] of [['utf-8', Buffer.from('uid := ctx.Value(userKey)\n')], ['utf-16', utf16('uid := ctx.Value(userKey)\n')]]) {
+    const h = home(t);
+    const sid = `s-${como}`;
+    const d = repo(t, {}, `guardado-${como}`);
+    const f = escribir(d, 'internal/api/clientes.go', bytes);
+    sh(d, 'add', '-A');
+    conCarril(h, sid, { allowedFiles: [f], files: [f], bases: { [d]: { sha: sh(d, 'rev-parse', 'origin/main'), traida: true } }, cwd: d });
+    assert.strictEqual(marker(h, sid, ['adhoc', 'test', ...imprime('# tests 3\n# pass 3\n')], d).status, 0, como);
+    const g = guardar(d, sid, h);
+    assert.ok(g && /No guardo: esto cambia de dónde sale un dato o quién lo ve/.test(g.texto), `${como}: ${JSON.stringify(g)}`);
+  }
+});
