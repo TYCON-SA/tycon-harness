@@ -19,8 +19,6 @@ const PLATFORM_JS = path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')
 const FAKE_AZ = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-az.sh');
 const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const FIX = path.join(ROOT, 'scripts', 'tests', 'fixtures', 'platform-change-request');
-// una ruta en el texto de un comando de bash va con barras normales: bash se come las barras invertidas de `C:\…`
-const { slashPath } = require('./lib/path-forms.js');
 
 // El mensaje con que Azure DevOps mergea un pedido, armado por partes: el control de historia interna lee este archivo
 // y un número de pedido escrito entero cuenta como una referencia al repo del equipo.
