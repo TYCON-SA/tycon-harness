@@ -212,7 +212,7 @@ if command -v pwsh >/dev/null 2>&1; then
   alarma_con_respaldo "$T/h10b"
   PS="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h10b" USERPROFILE="$(native_path "$T/h10b")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
 fi
-if printf '%s\n' "$SH" | grep "$ARBOL/scripts/setup/engram-upgrade.js\" --restore \"/resp/A9\"" >/dev/null && ! printf '%s\n' "$SH" | grep "ruta/vieja" >/dev/null \
+if printf '%s\n' "$SH" | grep "$(native_path "$ARBOL")/scripts/setup/engram-upgrade.js\" --restore \"/resp/A9\"" >/dev/null && ! printf '%s\n' "$SH" | grep "ruta/vieja" >/dev/null \
    && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep 'engram-upgrade.js" --restore "/resp/A9"' >/dev/null && ! printf '%s\n' "$PS" | grep "ruta/vieja" >/dev/null; }; }; then
   ok "T10 la alarma muestra el comando para volver con la ruta del chequeo y la carpeta del respaldo (no la ruta vieja)"
 else
@@ -432,6 +432,21 @@ if command -v pwsh >/dev/null 2>&1; then
   fi
 else
   echo "– check-engram-version-command: T19 sin pwsh en esta máquina: NO MEDIDO"
+fi
+
+# ── T20: el chequeo de bash no depende de la codificación de Python ──
+# En Windows, Python escribe a un tubo o a un archivo en cp1252, que no tiene «⚠» ni «ℹ»: el primer aviso tira un error, el
+# guion calla ante cualquier error, y no sale el aviso ni queda el sello. Acá se le pone esa codificación a Python, que es
+# lo mismo en cualquier sistema: 🔴 sin el UTF-8 en su llamada, este caso falla también en Mac.
+mkdir -p "$T/b20"
+printf '#!/bin/sh\necho "engram 1.20.0"\necho "Update available: 1.20.0 -> 10.0.0" >&2\n' > "$T/b20/engram"; chmod +x "$T/b20/engram"
+correr "$T/h20" PATH="$T/b20:$T/bin:/usr/bin:/bin" PYTHONUTF8=0 PYTHONIOENCODING=cp1252
+SELLO="$(find "$T/h20" -name .tycon-engram-upstream-notice -type f)"
+if printf '%s\n' "$SAL" | grep "⚠ tycon: engram 1.20.0 — el arnés fija la 9.9.9" >/dev/null \
+   && printf '%s\n' "$SAL" | grep "ℹ tycon: salió engram 10.0.0" >/dev/null && [ -n "$SELLO" ]; then
+  ok "T20 con Python en la codificación de Windows, el chequeo de bash da los dos avisos enteros y deja el sello"
+else
+  no "T20 esperaba los avisos «⚠» e «ℹ» enteros y el sello — sello: ${SELLO:-no quedó} — salida: $SAL"
 fi
 
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"

@@ -1684,20 +1684,22 @@ Invoke-Expression $m.Value
 "profile=$([Environment]::GetFolderPath('UserProfile'))"
 PS
   h="$(new_home w4-fn-home)"; u="$(new_home w4-fn-up)"
-  lab_env "$h" "USERPROFILE=$u" -- pwsh -NoProfile -NonInteractive -File "$W/home-fn.ps1" -Src "$PS1_INSTALLER" > "$W/x2a.out" 2>&1
+  lab_env "$h" "USERPROFILE=$u" -- pwsh -NoProfile -NonInteractive -File "$W/home-fn.ps1" -Src "$PS1_INSTALLER" 2>&1 | slash_text > "$W/x2a.out"
   local node_home; node_home="$(lab_env "$h" "USERPROFILE=$u" -- node -p 'require("os").homedir()')"
-  lab_env "$h" -- env -u USERPROFILE pwsh -NoProfile -NonInteractive -File "$W/home-fn.ps1" -Src "$PS1_INSTALLER" > "$W/x2b.out" 2>&1
+  lab_env "$h" -- env -u USERPROFILE pwsh -NoProfile -NonInteractive -File "$W/home-fn.ps1" -Src "$PS1_INSTALLER" 2>&1 | slash_text > "$W/x2b.out"
   local prof; prof="$(sed -n 's/^profile=//p' "$W/x2b.out")"
   if grep -qx "win=$u" "$W/x2a.out" && grep -qx "unix=$h" "$W/x2a.out" && grep -qx "here=$node_home" "$W/x2a.out" \
      && [ -n "$prof" ] && grep -qx "win=$prof" "$W/x2b.out"; then
     ok "(x) AC 33 · Get-TyconHome = os.homedir(): Windows → USERPROFILE (sin ella, la carpeta del perfil); Linux/Mac → HOME; en esta máquina, lo mismo que Node ($node_home)"
   else no "(x) AC 33 · Get-TyconHome no da lo de os.homedir() (Node: $node_home): $(tr '\n' ' ' < "$W/x2a.out") · sin USERPROFILE: $(tr '\n' ' ' < "$W/x2b.out")"; fi
-  # (x3) con HOME distinta de USERPROFILE, la instalación entera queda en UNA carpeta: la de os.homedir()
+  # (x3) con HOME distinta de USERPROFILE, la instalación entera queda en UNA carpeta: la de os.homedir(), que en Windows
+  # es USERPROFILE y en Mac y Linux es HOME
   h="$(new_home w4-one-home)"; u="$(new_home w4-other-up)"
   installer "$h" "USERPROFILE=$u" TYCON_NO_CLAUDEMD_SYNC=0 -- > "$W/x3.out" 2>&1; rc=$?
   # una máquina nueva recibe el lugar del arnés (no el nombre viejo); el nombre, de place.js
   local place; place="$(node -p "require(process.argv[1]).PLACE_NAME" "$ROOT/scripts/setup/harness/place.js")"
-  if [ "$rc" -eq 0 ] && [ -f "$h/.claude/settings.json" ] && [ -f "$h/.claude/CLAUDE.md" ] && [ -L "$h/.claude/$place" ] && [ -z "$(home_listing "$u")" ]; then
+  local into="$h" other="$u"; on_windows && { into="$u"; other="$h"; }
+  if [ "$rc" -eq 0 ] && [ -f "$into/.claude/settings.json" ] && [ -f "$into/.claude/CLAUDE.md" ] && [ -L "$into/.claude/$place" ] && [ -z "$(home_listing "$other")" ]; then
     ok "(x) AC 33 · HOME distinta de USERPROFILE: settings.json, CLAUDE.md y los enlaces, todos en la carpeta de os.homedir(); la otra, vacía"
   else no "(x) AC 33 · HOME distinta de USERPROFILE (rc $rc): en HOME $(cd "$h" && find . -maxdepth 2 -mindepth 2 | LC_ALL=C sort | head -6 | tr '\n' ' ') · en USERPROFILE $(cd "$u" && find . -mindepth 1 -maxdepth 2 | head -4 | tr '\n' ' ') · $(brief "$W/x3.out" 200)"; fi
 }
@@ -1924,9 +1926,18 @@ PS
       "$gl/bin-full/pwsh" -NoProfile -NonInteractive -File "$gl/session.ps1" "$gh" ) < /dev/null > "$gl/session.out" 2>&1; rc=$?
   if [ "$rc" -eq 0 ] && [ "$(tail -1 "$calls" 2>/dev/null)" = "${INSTALL_CALL},\"--yes\"]" ]; then ok "get-harness.ps1 · llamado desde una sesión de PowerShell (que se come el --): --yes llega igual a install --version latest --repo"
   else no "get-harness.ps1 · desde una sesión de PowerShell (rc $rc; llamada: $(tail -1 "$calls" 2>/dev/null)): $(brief "$gl/session.out")"; fi
+  # gh_tar <carpeta>: que el guion tome el tar de esa carpeta. En Mac y Linux ya lo toma del PATH. En Windows usa siempre el
+  # de System32, por su ruta entera, y un PATH armado a mano no se lo cambia: ahí `gh` pasa a ser una copia del guion con
+  # esa sola ruta cambiada. `gh="$gl/get-harness.ps1"` lo deshace.
+  gh_tar() {
+    on_windows || return 0
+    gh="$gl/get-harness-$(basename "$1").ps1"
+    sed -e "s#^\\\$TarCmd = .*#\$TarCmd = '$(native_path "$1")/tar.exe'#" "$gl/get-harness.ps1" > "$gh"
+    grep -qxF "\$TarCmd = '$(native_path "$1")/tar.exe'" "$gh" || no "get-harness.ps1 · no pude cambiarle la ruta del tar (¿cambió la forma de su línea \$TarCmd?)"
+  }
   # sin tar: una línea que lo nombra, nada bajado, nada escrito
   h="$(new_home gh-notar)"; n_calls="$(wc -l < "$calls" 2>/dev/null | tr -d ' ')"; : > "$gl/requests.log"
-  ps_gh "$h" "$gl/bin-notar" -- -- --yes > "$gl/notar.out" 2>&1; rc=$?
+  gh_tar "$gl/bin-notar"; ps_gh "$h" "$gl/bin-notar" -- -- --yes > "$gl/notar.out" 2>&1; rc=$?; gh="$gl/get-harness.ps1"
   if [ "$rc" -eq 1 ] && [ "$(grep -c 'falta tar' "$gl/notar.out")" = 1 ] && ! grep -q 'falta node\|falta git' "$gl/notar.out" && [ -z "$(home_listing "$h")" ] && [ "$(wc -l < "$calls" 2>/dev/null | tr -d ' ')" = "$n_calls" ] && [ ! -s "$gl/requests.log" ]; then
     ok "get-harness.ps1 · con un PATH sin tar: sale 1 con UNA línea que lo nombra (y su sugerencia), sin bajar nada ni escribir en la HOME; git no está entre los requisitos"
   else no "get-harness.ps1 · sin tar (rc $rc): $(brief "$gl/notar.out")"; fi
@@ -2006,13 +2017,15 @@ PS
   else no "get-harness.ps1 · API con otro esquema (rc $rc): $(brief "$gl/badapi.out")"; fi
   # el PRIMER listado del tar (-tvzf, el que ve los enlaces) falla y el segundo (-tzf) anda: el guion tiene que frenar igual —cada
   # listado guarda su código; el segundo no tapa al primero—. Un tar de mentira que sólo falla en -tvzf
-  mkdir -p "$gl/bin-tarshim"; cp -RP "$gl/bin-full/." "$gl/bin-tarshim/"
-  real="$(command -v tar)"; rm -f "$gl/bin-tarshim/tar"   # era un enlace al tar real: escribir a través de él es escribir en /usr/bin
+  # la carpeta se arma de cero, sin el tar: copiar bin-full traería el enlace al tar real (escribir a través de él es escribir
+  # en /usr/bin), y en Windows el `cp` del bash de Git confunde cada `node` con el `node.exe` de al lado
+  mkdir -p "$gl/bin-tarshim"; link_tools "$gl/bin-tarshim" pwsh bash node python3 gzip
+  real="$(command -v tar)"; on_windows && real="$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe"   # el tar de Git lee `C:` como otra máquina
   # el tar de mentira imprime UNA línea antes de fallar: así lo que frena es el código (-tvzf salió 1), no un listado vacío
-  printf '#!/bin/bash\ncase " $* " in *" -tvzf "*) echo "-rw-r--r-- 0 0 0 0 Jan 1 00:00 x/roto"; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" > "$gl/bin-tarshim/tar"; chmod +x "$gl/bin-tarshim/tar"
+  printf '#!/bin/bash\ncase " $* " in *" -tvzf "*) echo "-rw-r--r-- 0 0 0 0 Jan 1 00:00 x/roto"; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" > "$gl/bin-tarshim/tar"; chmod +x "$gl/bin-tarshim/tar"; exes "$gl/bin-tarshim/tar"
   printf '{ "auth": "none" }\n' > "$gl/control.json"
   h="$(new_home gh-tarshim)"; n_calls="$(wc -l < "$calls" | tr -d ' ')"; : > "$gl/requests.log"
-  ps_gh "$h" "$gl/bin-tarshim" -- -- --yes > "$gl/tarshim.out" 2>&1; rc=$?
+  gh_tar "$gl/bin-tarshim"; ps_gh "$h" "$gl/bin-tarshim" -- -- --yes > "$gl/tarshim.out" 2>&1; rc=$?; gh="$gl/get-harness.ps1"
   if [ "$rc" -eq 1 ] && grep -q 'no se pudo leer' "$gl/tarshim.out" && grep -q '/tarball/' "$gl/requests.log" && [ "$(wc -l < "$calls" | tr -d ' ')" = "$n_calls" ] && [ "$(tmp_left)" = 0 ]; then
     ok "get-harness.ps1 · si falla el primer listado del tar (-tvzf) aunque el segundo ande: sale 1 diciéndolo, no abre el comprimido ni llama a install"
   else no "get-harness.ps1 · primer listado del tar roto (rc $rc; llamadas nuevas $(( $(wc -l < "$calls" | tr -d ' ') - n_calls ))): $(brief "$gl/tarshim.out")"; fi
@@ -2026,9 +2039,9 @@ PS
     ok "get-harness.ps1 · con -- --tool codex y sin python3 ni bash: no son requisitos (los pide el aplicador de Claude Code), baja e instala"
   else no "get-harness.ps1 · con -- --tool codex sin python3 (rc $rc; llamada: $(tail -1 "$calls" 2>/dev/null)): $(brief "$gl/codex.out")"; fi
   # T54: `--tool` como lo lee install (mayúsculas, comas, repetida). La red a un puerto
-  # cerrado: sólo importa si pide python3 y bash o no
+  # cerrado: sólo importa si pide python3 y bash o no. En Windows el guion no los pide nunca: ahí todos los casos van con «no»
   for c in 'no:--tool Codex' 'no:--tool=codex' 'si:--tool claude,codex' 'si:--tool codex --tool claude'; do
-    want="${c%%:*}"; read -r -a t54args <<< "${c#*:}"; h="$(new_home "gh-t54-${want}")"
+    want="${c%%:*}"; on_windows && want=no; read -r -a t54args <<< "${c#*:}"; h="$(new_home "gh-t54-${want}")"
     ps_gh "$h" "$gl/bin-codex" TYCON_RELEASE_API=http://127.0.0.1:9 TYCON_RELEASE_GIT=http://127.0.0.1:9 -- -- "${t54args[@]}" > "$gl/t54.out" 2>&1
     if { [ "$want" = si ] && grep -q 'falta python3' "$gl/t54.out"; } || { [ "$want" = no ] && ! grep -q 'falta python3\|falta bash' "$gl/t54.out"; }; then ok "get-harness.ps1 · T54 --tool como install (${c#*:}): python3 $([ "$want" = si ] && echo 'se pide' || echo 'no se pide')"
     else no "get-harness.ps1 · T54 --tool ${c#*:} (esperaba python3 $want): $(brief "$gl/t54.out")"; fi
