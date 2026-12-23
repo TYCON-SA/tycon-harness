@@ -46,7 +46,7 @@ const { isInside } = require('./path-resolver.js');
 const WMC = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
 const WM = () => require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 
-const CORE = Object.freeze(['start', 'implement', 'run-tests', 'prepare-commit']);
+const CORE = Object.freeze(S.STEPS.filter((s) => s.mode && s.mode.core).map((s) => s.id));
 const IDS = S.STEPS.map((s) => s.id);
 const isFlag = (id) => Boolean(S.byId(id) && S.byId(id).flag);
 const STAMP_DIR = path.join('.tycon', 'work-mode-choices', 'historias');
