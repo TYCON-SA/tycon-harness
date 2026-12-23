@@ -24,7 +24,9 @@ const { execFileSync } = require('child_process');
 const SCRIPTS = path.resolve(__dirname, '..');
 const GATE = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const { sinGitDelPadre } = require(path.join(SCRIPTS, 'lib', 'clean-git-env.js'));
-const PENDING = path.join(SCRIPTS, 'tools', 'pending.js');
+// la ruta de Windows dentro del comando va con `/`, como la escribe un agente: bash se come cada `\` sin comillas
+const { sh, shellPath } = require('./lib/shell-path.js');
+const PENDING = shellPath(path.join(SCRIPTS, 'tools', 'pending.js'));
 
 /** Un repo con una rama `otra` que trae código, guías y una constancia. */
 function repoDePrueba() {
@@ -70,7 +72,7 @@ test('Constancias_GitArchiveATar_SeListaAntes', () => {
       'git archive otra skills guides | tar -x -C sub',
       'git archive otra -- skills | tar -xf - -C sub',
       'git archive --format=tar --prefix=copia/ otra skills | tar -x -C sub',
-      `git -C ${repo} archive otra guides | tar -x -C sub`,
+      sh`git -C ${repo} archive otra guides | tar -x -C sub`,
       'git archive otra .github/workflows | tar -x -C sub',
     ];
     for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
@@ -174,7 +176,7 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
     const detalle = '"(2) git archive origin/main skills | tar -x -C $T: no lista y frena con «no se puede ver si trae una constancia» (.github/control-changes)"';
     const pasan = [
       `node ${PENDING} create --title "lecturas falsas" --detail ${detalle}`,
-      `cd ${repo} && node ${PENDING} create --title x --detail ${detalle} && echo listo`,
+      sh`cd ${repo} && node ${PENDING} create --title x --detail ${detalle} && echo listo`,
     ];
     for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
     const otra = path.join(repo, 'otra-copia');
@@ -183,7 +185,7 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
     const frenan = [
       `node ${PENDING} create --detail "$(tar -xf falta.tar -C sub)"`,
       `node ${PENDING} create --detail "\`tar -xf falta.tar -C sub\`"`,
-      `node ${path.join(otra, 'scripts', 'tools', 'pending.js')} create --detail "tar -xf falta.tar -C sub"`,
+      sh`node ${path.join(otra, 'scripts', 'tools', 'pending.js')} create --detail "tar -xf falta.tar -C sub"`,
       `node --require ./x.js ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
       `NODE_OPTIONS=--require=./x.js node ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
       `node ${PENDING} create --detail "tar -xf falta.tar -C sub" | sh`,
@@ -208,14 +210,16 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
 // opción que corre un programa siguen frenando.
 test('Constancias_TarALaSalida_NoEscribeEnElRepo', () => {
   const repo = repoDePrueba();
-  const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lab-tar-salida-')));
+  const carpeta = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lab-tar-salida-')));
+  const lab = shellPath(carpeta);
   try {
     for (const f of ['scripts/hooks/guard.js', 'scripts/tests/control-changes-x.test.js']) {
       fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
       fs.writeFileSync(path.join(repo, f), 'x');
     }
-    execFileSync('tar', ['-cf', path.join(lab, 'copia.tar'), '-C', repo, 'scripts', '.github'], { stdio: 'ignore', windowsHide: true });
-    const T = path.join(lab, 'copia.tar');
+    // el archivo va por su nombre, desde su carpeta: el tar de Git lee `C:` en el valor de `-f` como otro equipo
+    execFileSync('tar', ['-cf', 'copia.tar', '-C', shellPath(repo), 'scripts', '.github'], { cwd: carpeta, stdio: 'ignore', windowsHide: true });
+    const T = `${lab}/copia.tar`;
     const correr = corredor(repo);
     const pasan = [
       `tar -xOf ${T} scripts/hooks/guard.js > ${lab}/guard.js`,
