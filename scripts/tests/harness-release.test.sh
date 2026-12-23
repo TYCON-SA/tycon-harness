@@ -33,7 +33,7 @@
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|TT]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -85,6 +85,49 @@ instala() {
   harness_lab_release_fresh_home
   INSTALL_OUT="$(harness install --version "${1:-latest}" --yes 2>&1)"; INSTALL_RC=$?
 }
+
+# ───────────────────────────────────────────── TT ─────────────────────────────────────────────
+# 🔴 T-2143: la restitución de una skill de terceros baja su comprimido a una carpeta temporal; si algo fallaba entre que
+# la creaba y la borraba (acá, la caché de terceros que no es una carpeta), la carpeta quedaba tirada en el temporal del
+# sistema, una por cada skill y cada arranque. Sin laboratorio ni red: el cliente devuelve el comprimido. Va antes de
+# los casos con laboratorio: si el laboratorio no se arma, no_medido sale 77 y este igual quedó medido.
+if corre TT; then
+  echo "TT · RestoreThirdParty_MiddleStepFails_NoTempLeft — la carpeta temporal de terceros se borra también cuando algo falla"
+  out="$(node - "$RAIZ" <<'JS' 2>&1
+const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+const ROOT = process.argv[2];
+const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-terceros-'));
+const TMP = path.join(base, 'tmp'); fs.mkdirSync(TMP);
+const H = path.join(base, 'home'); fs.mkdirSync(path.join(H, '.tycon'), { recursive: true });
+const src = path.join(base, 'src'); fs.mkdirSync(path.join(src, 'repo-abc', 'x'), { recursive: true });
+fs.writeFileSync(path.join(src, 'repo-abc', 'x', 'a.txt'), 'hola\n');
+const tgz = path.join(base, 't.tgz');
+// el tar que usa el paquete: en Windows el de System32 (el de Git toma «C:» por otra máquina)
+execFileSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'npx.js')).tarCmd(), ['-czf', tgz, '-C', src, 'repo-abc']);
+const GH = require(path.join(ROOT, 'scripts', 'lib', 'git-tree-hash.js'));
+const tree = GH.treeSha([{ mode: '100644', path: 'a.txt', sha: GH.blobSha(Buffer.from('hola\n')) }]);
+const inc = path.join(base, 'incoming'); fs.mkdirSync(path.join(inc, 'scripts', 'publishing'), { recursive: true });
+fs.writeFileSync(path.join(inc, 'scripts', 'publishing', 'third-party-skills.json'), JSON.stringify({ third_party: [
+  { install: 'download', target: 'skills/x', path: 'x', origin: 'https://github.com/org/name', commit: 'a'.repeat(40), tree }] }));
+const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+const c = { public: null, get: () => ({ ok: true, status: 200, body: fs.readFileSync(tgz) }) };
+process.env.TMPDIR = TMP; process.env.TEMP = TMP; process.env.TMP = TMP;
+const ctx = { home: H, env: {} };
+const left = () => fs.readdirSync(TMP).filter((n) => n.startsWith('tycon-third-party-'));
+let r = REL.restoreThirdParty(ctx, c, inc, {});
+const sano = r.notes.length === 0 && left().length === 0 && fs.existsSync(path.join(inc, 'skills', 'x', 'a.txt'));
+console.log(`SANO ${sano ? 1 : 0} ${JSON.stringify(r.notes)} restos=${left().join(',')}`);
+fs.rmSync(path.join(H, '.tycon', 'third-party'), { recursive: true, force: true });
+fs.writeFileSync(path.join(H, '.tycon', 'third-party'), 'no soy una carpeta');
+r = REL.restoreThirdParty(ctx, c, inc, {});
+const dicho = r.notes.some((n) => n.includes('skills/x') && n.includes('queda para el aplicador'));
+console.log(`FALLA ${dicho ? 1 : 0} restos=${left().length} ${left().join(',')}`);
+fs.rmSync(base, { recursive: true, force: true });
+JS
+)"
+  case "$out" in *"SANO 1 "*) ok "sin falla: la skill se copia y el temporal queda vacío" ;; *) mal "sin falla: $out" ;; esac
+  case "$out" in *"FALLA 1 restos=0"*) ok "con la caché rota: lo dice («queda para el aplicador») y no deja la carpeta temporal" ;; *) mal "con la caché rota: $out" ;; esac
+fi
 
 # ───────────────────────────────────────────── T9 ─────────────────────────────────────────────
 if corre T9; then
