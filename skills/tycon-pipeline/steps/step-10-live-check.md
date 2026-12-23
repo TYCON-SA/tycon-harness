@@ -642,8 +642,8 @@ los criterios con la unión de lo que escribe la máquina —el registro de `smo
 firmas del dev—. Escribir a mano un archivo de evidencia de run queda SOLO para el caso raro (ej: evidencia vacua de
 E2E diferidos a un pipeline pending) y lo decide la persona con la firma por archivo, en la ventana de permiso:
 `marker.js sign-file ALLOW_DOD_EVIDENCE_WRITE <ruta absoluta del archivo>` (vale para ese archivo y una sola
-escritura, y queda en `bypass.log`). Nada de `touch` ni de «autorizo» en el chat: el guardián no los lee. Con una
-consola de fondo viva la ventana no se abre: cerrá antes los procesos de fondo propios.
+escritura, y queda en `bypass.log`). Nada de `touch` ni de «autorizo» en el chat: el guardián no los lee. Donde la
+ventana no llega, la firma es el click de la persona en el cuadro. Una consola de fondo viva no la frena.
 
 **⏱ Freshness**: evidencia Playwright verde con mtime ANTERIOR al último cambio de
 código de la corrida = **STALE** → el hook `on-frontmatter-write.js` la rechaza.
@@ -792,11 +792,10 @@ del tiempo de verificación de una historia.
        `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --acs <n,m> --approved-by "<el dev>"`, sin
        `--quote`: la herramienta le abre al dev la ventana de permiso con el comando, y lo aprueba ahí. Lo que escriba
        en el chat ahí no firma, y el ok reenviado por otra sesión (`--relayed-by`) no se acepta: lo firma la persona que
-       vio el criterio. Con una consola de fondo viva (un `Bash` en segundo plano que sigue corriendo) la ventana no
-       se abre y el freno pide cerrarla o firmar desde la terminal: cerrá antes los procesos de fondo propios.
-    2. **Un click o un «aprobado»**, donde la ventana no llega (una pestaña sin permisos, una sesión de fondo). El mismo
-       comando se niega y dice cómo pedirlo. Mostrale el criterio y, en el cuadro de opciones o en el texto, «firma
-       runtime-waiver». Con el click o el «aprobado» de la persona, repetí el comando. Cada aprobación sirve para un
+       vio el criterio. Una consola de fondo viva no frena la firma.
+    2. **Un click o un «aprobado»**, donde la ventana no llega (una pestaña sin permisos, una sesión de fondo, Windows).
+       El mismo comando se niega y dice cómo pedirlo. Mostrale el criterio y, en el cuadro de opciones o en el texto,
+       «firma runtime-waiver». Con el click o el «aprobado» de la persona, repetí el comando. Cada aprobación sirve para un
        solo pedido.
     3. **Desde su terminal**, si el dev prefiere: `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --terminal`
        (pide confirmación criterio por criterio; en Windows abre una ventana para firmar).
