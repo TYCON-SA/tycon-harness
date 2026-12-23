@@ -78,8 +78,8 @@ const timer = setTimeout(() => {
   spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
   process.exit(${CUT_EXIT});
 }, Number(ms));
-child.on('error', (e) => { clearTimeout(timer); console.error(e.message); process.exit(127); });
-child.on('exit', (code) => { clearTimeout(timer); process.exit(code === null ? 1 : code); });
+child.on('error', (e) => { clearTimeout(timer); console.error(e.message); process.exitCode = 127; });
+child.on('exit', (code) => { clearTimeout(timer); process.exitCode = code === null ? 1 : code; });
 `;
 function git(cwd, args, { input, timeout, binary = false } = {}) {
   const cutTree = Boolean(timeout) && process.platform === 'win32';
