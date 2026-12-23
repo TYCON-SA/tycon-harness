@@ -6,7 +6,7 @@
  * pedido. Si el repo declara su código deprecado (clave `deprecated` de `.tycon/advisors.yaml`, commiteada), el
  * arranque le da al modelo la lista con su nivel y su motivo, y la regla. Tope de 20 entradas; si hay más, dice
  * cuántas faltan y dónde verlas. Las marcas en la cabecera de los archivos no entran (encontrarlas exigiría recorrer
- * el repo entero): avisan al leer (`deprecated-read-notice.js`).
+ * el repo entero): las mira el freno de edición (`on-deprecated-edit.js`).
  *
  * Además, una vez por día y repo, las entradas podridas: la ruta ya no alcanza ningún archivo, o pasó su `review_by`.
  * La fecha del último aviso vive en `<estado>/deprecated-notices/<repo>.json`.
