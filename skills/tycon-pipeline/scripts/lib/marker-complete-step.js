@@ -498,8 +498,8 @@ function cierreAprobarElPlan(c) {
     if (!approved && !enTerminal && !autoRevision) {
       console.error(`marker.js complete-step ${n} BLOQUEADO — falta la aprobación del plan.`);
       if (sinRevision) console.error(`  No se aprueba sin click: ${sinRevision}`);
-      console.error(`  marker.js complete-step ${n} --approved "<cita textual de la aprobación del user>"`);
-      console.error(`  No se aprueba el plan sin decir QUIÉN aprobó. Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
+      console.error(`  marker.js complete-step ${n} --approved "<qué se aprueba, en una línea>"`);
+      console.error(`  Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
       process.exit(1);
     }
     // ── En una story con pantalla, la maqueta y su aprobación (también con LOW) ──

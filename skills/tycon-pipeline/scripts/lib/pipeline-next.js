@@ -27,7 +27,7 @@ function notaCierre3(marker) {
   const maqueta = storyNeedsMockup(abs)
     ? ` + --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>" (story con pantalla: la maqueta la ve una persona, también con LOW — steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta)`
     : '';
-  return `marker.js complete-step approve-plan --approved "<cita textual de la aprobación del user>"${maqueta}. Un plan de rutina lo aprueba el «aprobado» de su revisión automática (con o sin coordinadora); uno delicado, o con plan_review.routine_approval: person, una persona (steps/${STEPS_TABLE.byId('approve-plan').file}). Hasta entonces el portón de carril DENIEGA cualquier Edit/Write de código`;
+  return `marker.js complete-step approve-plan --approved "<qué se aprueba, en una línea>"${maqueta}. Un plan de rutina lo aprueba el «aprobado» de su revisión automática (con o sin coordinadora); uno delicado, o con plan_review.routine_approval: person, una persona (steps/${STEPS_TABLE.byId('approve-plan').file}). Hasta entonces el portón de carril DENIEGA cualquier Edit/Write de código`;
 }
 const NOTA_CIERRE_5B = 'si el pase corrió, marker.js mark-adversarial-result <N confirmados> --type 5b --result <RUN_DIR>/step-05b-adversarial.json --run <runId> --model <modelo> '
   + '--tests <k> [--own <p> --in "<rutas>"] [--deferred <d> --reason "…"]; si no corre, marker.js mark-adversarial-skipped '
@@ -124,7 +124,7 @@ function accionDelPase(marker, story, { sidNow, nextStep } = {}) {
     if (gate.decision === 'ask' || gate.decision === 'wait') {
       return { pending_action: { kind: 'preguntar-revision-del-codigo',
         message: gate.decision === 'ask'
-          ? 'el portón pide preguntarle a la persona si revisar el código: anotá la pregunta (marker.js review-ask --kind code) y esperá la respuesta (marker.js review-answer); con «review» se lanza el pase, con «skip» se anota el salteo'
+          ? 'el portón pide preguntarle a la persona si revisar el código, sin preguntar aparte: marker.js review-ask --kind code y, solo, marker.js review-answer --kind code --choice skip. Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (--choice review)'
           : 'el portón pide esperar a la persona para decidir la revisión del código: no se lanza ni se saltea hasta su respuesta (marker.js review-answer)' } };
     }
     return {};

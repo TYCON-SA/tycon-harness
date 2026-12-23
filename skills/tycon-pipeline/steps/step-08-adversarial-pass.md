@@ -114,8 +114,8 @@ chico o grande. Las cuatro celdas, con sus valores de fábrica:
 también cuenta como grande uno chico pero denso, o uno que `risk-class` da NORMAL por otro criterio que el tamaño (una
 migración, el alcance firmado, un camino sensible, un freno). El portón usa el riesgo de la historia entera, no el que
 `risk-class` da para la parte anotada con `set-batch`: con una parte, cambia sólo quién aprueba el plan. Con `ask`, el portón da `run: false` con `decision: 'ask'`
-y la pregunta, y sale 0: antes de preguntar, `marker.js review-ask --kind code`; con la respuesta,
-`marker.js review-answer --kind code --choice review|skip|wait`. Con `wait`, `decision: 'wait'`. Una celda `skip` no
+y sale 0. No se pregunta aparte: `marker.js review-ask --kind code` y, solo, `review-answer --kind code --choice skip`.
+Su cuadro es la pregunta: «Sí» saltea el pase; «No» lo corre (`--choice review`). Con `wait`, `decision: 'wait'`. Una celda `skip` no
 pide la firma del dueño: es la configuración, no un pedido. El dueño cuenta como ausente con la marca de ausente
 (`marker.js owner-away set --phrase "<lo que dijo>"`) o con la pregunta sin respuesta pasados los minutos de
 `plan_review.owner_away_minutes`; la coordinadora contesta por él según su celda, y el pase lo lanza la propia sesión
