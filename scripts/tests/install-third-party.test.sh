@@ -43,7 +43,7 @@ toy_server() {
 const [file, kind, count] = process.argv.slice(1); const fs = require("fs");
 const s = kind === "403"
   ? require("http").createServer((q, r) => { fs.appendFileSync(count, "1\n"); r.writeHead(403); r.end("prohibido"); })
-  : require("net").createServer(() => {});
+  : require("net").createServer((c) => { c.on("error", () => {}); }); // un corte de golpe reinicia la conexión: sin esto se cae
 s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>"$1.err" </dev/null
 }
 # hash de árbol de git del contenido de una carpeta en disco (sin tocar la carpeta)
@@ -272,13 +272,14 @@ else
   quedo="$(ls "$BASE/tmp17" | grep -c '^tycon-third-party-')"
   # En Windows, el control del corte del árbol: cortar sólo a git deja vivo al que habla con la red, y la carpeta no se deja
   # borrar. Si un día no la deja, git ya los corta solo y el corte del árbol sobra. Los procesos se cuentan con el PowerShell
-  # que trae Windows; si no contesta, sale 2: no medido.
+  # que trae Windows; si no contesta, o si git no queda esperando al servidor mudo, sale 2: no medido.
   if [ "$EN_WINDOWS" = 1 ]; then
     causa="$(lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e '
 const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
 const [tmp, port] = process.argv.slice(1); const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
 spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true });
 const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port + "/x.git"], { windowsHide: true, timeout: 2000 });
+if (!r.error || r.error.code !== "ETIMEDOUT") { fs.writeSync(1, "git no quedó esperando al servidor mudo: " + (r.error ? r.error.code : "salió " + r.status + " " + String(r.stderr).slice(0, 300))); process.exit(2); }
 const ps = "Get-CimInstance Win32_Process | Where-Object { $_.Name -like \"git*\" -and $_.CommandLine -like \"*127.0.0.1:" + port + "*\" } | ForEach-Object { $_.Name }";
 const q = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, encoding: "utf8", timeout: 60000 });
 if (q.error || q.status !== 0) { fs.writeSync(1, "PowerShell no contó los procesos: " + (q.error ? q.error.code : "salió " + q.status + " " + String(q.stderr).slice(0, 300))); process.exit(2); }
