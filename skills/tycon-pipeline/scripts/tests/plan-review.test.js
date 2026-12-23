@@ -13,6 +13,8 @@
  * stable-data: las horas de los marcadores y las constancias son las de la corrida de la prueba; ninguna se compara con
  * un reloj fijo.
  */
+// leer un registro de firmas también lo convierte: la red frena y anota lo que llegue a la casa real
+const GUARD = require('../../../../scripts/tests/lib/real-home-guard.js');
 // sin el perfil del equipo: la prueba fija su ambiente (scripts/tests/lib/without-team-profile.js)
 require('../../../../scripts/tests/lib/without-team-profile.js');
 const test = require('node:test');
@@ -545,7 +547,7 @@ test('ModoPlan_Veredictos (T4) @story-1.29 @ac-3', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-plan-'));
   try {
     const out = path.join(dir, 'resultado.json');
-    const wl = spawnSync(process.execPath, [path.join(COPIA, 'workflow-lite.js'), GUION, '--args', JSON.stringify(argsDelPlan({ pedido: undefined })), '--out', out], { encoding: 'utf8' });
+    const wl = spawnSync(process.execPath, [path.join(COPIA, 'workflow-lite.js'), GUION, '--args', JSON.stringify(argsDelPlan({ pedido: undefined })), '--out', out], { encoding: 'utf8', env: { ...process.env, HOME: dir, USERPROFILE: dir } });
     assert.strictEqual(wl.status, 3, `${wl.stdout}${wl.stderr}`);
     assert.deepStrictEqual([JSON.parse(fs.readFileSync(out, 'utf8')).modo, JSON.parse(fs.readFileSync(out, 'utf8')).veredicto], ['plan', 'sin-veredicto']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -2301,9 +2303,11 @@ test('PlanCambiado_ElJuezVaPorElCorredorDeLaOrganizacion_ElDePruebaNoEsUnModelo 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const stub = path.join(dir, 'stub.js');
   fs.writeFileSync(stub, 'process.stdout.write(JSON.stringify({ veredicto: "solo-responde", motivo: "x" }));\n');
-  const prev = process.env.TYCON_WFLITE_AGENT_CMD;
-  process.env.TYCON_WFLITE_AGENT_CMD = `${process.execPath} ${stub}`;
-  t.after(() => { if (prev === undefined) delete process.env.TYCON_WFLITE_AGENT_CMD; else process.env.TYCON_WFLITE_AGENT_CMD = prev; });
+  // con la casa de juguete: el corredor busca el camino corto de la sesión en la casa de quien lo llama
+  const puestas = { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}`, HOME: dir, USERPROFILE: dir };
+  const previas = Object.keys(puestas).map((k) => [k, process.env[k]]);
+  Object.assign(process.env, puestas);
+  t.after(() => { for (const [k, v] of previas) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   const j = PR().juezPorElCorredor({ carpeta: dir, destino: DESTINO, repo: dir, modelo: 'opus', planRevisado: PLAN, planNuevo: `${PLAN}${PASO_DE_LA_NOTA}\n`,
     sumadas: [PASO_DE_LA_NOTA], quitadas: [], hallazgos: [], notas: [{ resumen: 'falta una prueba del borde' }] });
   assert.ok(j && j.sinModelo, JSON.stringify(j));
@@ -2341,4 +2345,8 @@ test('PlanCambiado_UnaVezQueElJuezDijoQueCambia_NoSeLePreguntaDeNuevo @T-821', (
   assert.strictEqual(pedidos.length, 1);
   assert.strictEqual(renglonesDe(lab, 'plan-change-judge').length, 1);
   assert.strictEqual(renglonesDe(lab, 'plan-change-judge')[0].veredicto, 'cambia-el-plan');
+});
+
+test('PlanReview_NoTocaLaCasaReal', () => {
+  assert.strictEqual(GUARD.attempts().length, 0, `esta suite intentó tocar la casa real (frenado):\n${GUARD.describe()}`);
 });

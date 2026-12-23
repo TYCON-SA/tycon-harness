@@ -217,10 +217,15 @@ function conPar(nativas, viejas) {
  * del dueño, las exenciones que le sacan el ok de guardar a la coordinadora). Ahí perder una firma afloja: cuentan también
  * las que quedaron en uno solo de los dos registros de antes, y un común que perdió renglones tira.
  * `estricto`: un renglón de firma que no se lee, o un archivo de más de 128 MB, también tiran.
+ * `soloLeer`: lo que quede en gates.log se junta en memoria y no se escribe nada. Es de quien lee la casa de la cuenta
+ * aunque `HOME` diga otra (los salteos): una prueba que pregunta no le escribe a esa casa.
  */
-function firmas(estado, { estricto = false, cualquiera = false } = {}) {
-  convertirSucesos(estado);
+function firmas(estado, { estricto = false, cualquiera = false, soloLeer = false } = {}) {
+  // lo pendiente va antes que el común: si otro lo convierte en el medio, una firma sale repetida y no falta
+  const pendientes = soloLeer ? convertirAdentro(estado, { soloLeer }).nuevos.map((l) => JSON.parse(l)) : [];
+  if (!soloLeer) convertirSucesos(estado);
   const { filas, rotos } = leerComun(estado, { estricto });
+  filas.push(...pendientes);
   if (cualquiera) {
     const m = leerMarca(estado);
     if (m && m.comun > largoDe(path.join(estado, FILE))) throw Object.assign(new Error('el registro común de firmas perdió renglones'), { code: 'EINTEGRIDAD', archivo: FILE });
@@ -504,10 +509,13 @@ function conCandado(estado, fn) {
   try { return fn(); } finally { try { fs.rmSync(lock, { force: true }); } catch (_) { /* lo saca el próximo, por viejo */ } }
 }
 
-/** La conversión, con el candado tomado. `{ convertidos }`; tira si no puede leer gates.log o el común, o escribirlos. */
-function convertirAdentro(estado) {
+/**
+ * La conversión, con el candado tomado. `{ convertidos }`; tira si no puede leer gates.log o el común, o escribirlos.
+ * `soloLeer`: no escribe, no pide el candado y devuelve en `nuevos` los renglones que escribiría.
+ */
+function convertirAdentro(estado, { soloLeer = false } = {}) {
   const g = gatesDesde(estado, desdeLaMarca(estado));
-  if (!g) return { convertidos: 0, hasta: 0 };
+  if (!g) return { convertidos: 0, hasta: 0, nuevos: [] };
   const { st, desde, buf, cola } = g;
   // la marca llega hasta el último fin de renglón; un renglón entero sin su fin todavía se convierte igual (como se leía
   // antes) y se vuelve a mirar al completarse, con la misma huella
@@ -547,6 +555,7 @@ function convertirAdentro(estado) {
     comun().shas.add(sha);
     nuevos.push(JSON.stringify({ ts: o && typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o || {}, ...(roto ? { unreadable: true } : {}), gates_at: pos, migrated: true, gates_sha: sha, ...(o && SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
   }
+  if (soloLeer) return { convertidos: 0, hasta, nuevos };
   if (nuevos.length) fs.appendFileSync(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
   moverMarca(estado, st, hasta, cola);
   return { convertidos: nuevos.length, hasta };

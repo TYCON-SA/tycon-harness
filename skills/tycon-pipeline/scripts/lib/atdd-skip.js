@@ -80,7 +80,7 @@ function comandos(story) {
 /** Las firmas del registro común de la casa. Un renglón roto no cuenta como firma. */
 function leerRegistro(casa) {
   try {
-    const { firmas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(path.dirname(registro(casa)));
+    const { firmas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(path.dirname(registro(casa)), { soloLeer: true });
     return { renglones: firmas.map((f) => f.renglon) };
   } catch (e) { return { renglones: [], error: e.code || e.message }; }
 }

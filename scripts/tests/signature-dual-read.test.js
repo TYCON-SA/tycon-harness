@@ -316,6 +316,27 @@ test('T16 la conversión pasa cada firma una sola vez, sin tomar el candado cuan
   assert.strictEqual(fs.existsSync(candado), false);
 });
 
+// 🔴 Falla con: `soloLeer` convierte, o contesta otra cosa que la lectura que convierte.
+test('T22 los lectores del salteo sólo leen: ven lo que falta convertir y no escriben en la casa de la cuenta', (t) => {
+  const casa = carpeta(t);
+  const dir = require(path.join(LIB, 'state-dir.js')).stateDir(casa);
+  fs.mkdirSync(dir, { recursive: true });
+  const salteo = firmado('adversarial-skip', AHORA - 60000, { huella: 'h1' });
+  escribir(dir, 'gates.log', [salteo, firmado('save', AHORA - 50000)]);
+  const antes = fs.readdirSync(dir);
+  const leidas = log.firmas(dir, { soloLeer: true });
+  assert.deepStrictEqual(leidas.firmas.map((f) => f.renglon.name), ['adversarial-skip-signed', 'save-signed']);
+  for (const f of ['adversarial-skip', 'atdd-skip']) {
+    // con una constancia en la carpeta llega a mirar el registro; sin ninguna contesta antes
+    fs.writeFileSync(path.join(casa, `${f}s.jsonl`), '{}\n');
+    assert.match(require(path.join(LIB, `${f}.js`)).vigente({ story: '1.1', carpeta: casa, ejecucion: iso(AHORA), casa }).motivo, /^la constancia no vale/);
+  }
+  assert.deepStrictEqual(fs.readdirSync(dir), antes, 'ni el común, ni la marca, ni el candado');
+  // convertido, contesta lo mismo y una sola vez, con las dos lecturas
+  assert.deepStrictEqual(log.firmas(dir), leidas);
+  assert.deepStrictEqual(log.firmas(dir, { soloLeer: true }), leidas);
+});
+
 test('T17 con el común ilegible, las vueltas extra usan las firmas que gates.log tiene de antes', (t) => {
   const dir = carpeta(t);
   escribir(dir, 'gates.log', [firmado('extra-round', AHORA, { story: '8', iter: 2, destino: 'ses-b' }), { ts: iso(AHORA + 10), name: 'extra-round', status: 'ok', story: '8', iter: 2 }]);
