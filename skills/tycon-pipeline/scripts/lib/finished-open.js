@@ -88,10 +88,7 @@ function runState(marker) {
   };
 }
 
-function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout: TOPE_MS, windowsHide: true });
-  return { status: r.status, out: String(r.stdout || '').trim(), err: r.error ? r.error.message : String(r.stderr || '').trim() };
-}
+const git = (repo, args) => require('./path-resolver.js').runGit(repo, args, { timeout: TOPE_MS, maxBuffer: 1024 * 1024 });
 
 /** El pedido abierto de una rama, por la capa de plataforma: { prs: [números] } o { error }. */
 function pedirPedidos(repo, rama, { env = process.env, topeMs = TOPE_MS } = {}) {

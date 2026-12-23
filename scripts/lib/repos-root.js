@@ -71,7 +71,7 @@ function esRepoGit(p) { try { return fs.existsSync(path.join(p, '.git')); } catc
  */
 function rutasDe(platform) {
   const win = platform === 'win32';
-  const P = win ? path.win32 : path;
+  const P = win ? path.win32 : path.posix;   // las de la plataforma pedida, no las de la máquina
   const llave = (p) => (win ? String(p).toLowerCase() : String(p));
   const canon = (p) => {
     if (!p) return p;
@@ -384,8 +384,9 @@ function selftest() {
   const P = path.join(casa, 'Proyectos'), SC = path.join(casa, 'Repos');
 
   const casos = [];
-  const r1 = resolveReposRoot('/x/y', o);
-  casos.push(['la variable explícita gana siempre', r1.fuente === 'env' && r1.root === path.resolve('/x/y')]);
+  const explicita = path.resolve('/x/y');   // en Windows, con su unidad
+  const r1 = resolveReposRoot(explicita, o);
+  casos.push(['la variable explícita gana siempre', r1.fuente === 'env' && r1.root === explicita]);
   const r1t = resolveReposRoot('~/Proyectos', o);
   casos.push(['la `~` en la variable se expande al home, igual que en el lector de configuración (pase adversarial, vuelta 1)', r1t.fuente === 'env' && r1t.root === P]);
   const r1r = resolveReposRoot('Proyectos', o);

@@ -944,12 +944,12 @@ function cmdValidationRecord(cmd, args) {
 // queda donde estaba, y se dice: la historia se mueve sin ella.
 
 const realDe = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const gitEn = (cwd, argv) => require('child_process').spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+const gitEn = (cwd, argv) => require('./path-resolver.js').runGit(cwd, argv, { timeout: 15000, maxBuffer: 1024 * 1024 });
 
 /** La raíz real del repo de una carpeta; null fuera de git. */
 function raizDelRepo(dir) {
   const r = gitEn(dir, ['rev-parse', '--show-toplevel']);
-  return r.status === 0 && r.stdout.trim() ? (realDe(r.stdout.trim()) || r.stdout.trim()) : null;
+  return r.status === 0 && r.out ? (realDe(r.out) || r.out) : null;
 }
 
 /** El número de la historia, del `story:` de su encabezado; null si el archivo no es una historia. */
@@ -1059,7 +1059,7 @@ function moverHistoria({ home, de, a }) {
   try {
     if (seguida) {
       const r = gitEn(raiz, ['mv', '--', deReal, aReal]);
-      if (r.status !== 0) throw new Error(`git mv falló: ${(r.stderr || '').trim()}`);
+      if (r.status !== 0) throw new Error(`git mv falló: ${r.err}`);
     } else {
       fs.renameSync(deReal, aReal);
     }
