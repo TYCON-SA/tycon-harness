@@ -211,6 +211,23 @@ test('SedSinEnLugar_EscribeConW_Frena — w, W, s///w y e, con y sin cd, con -n,
   }
 });
 
+// SedConGuionEnUnaVariable_SeBuscaEnElComando: el guion de la línea que trae una variable (`"$V"`, `"${V:-…}"`) no se
+// sabe hasta que corre; lo que puede escribir se busca en el texto del comando, como con un guion de archivo que no se
+// lee. Sin nada que escriba en el texto, sigue pasando.
+test('SedConGuionEnUnaVariable_SeBuscaEnElComando — con valor por omisión, asignado antes o en otra palabra', () => {
+  const c = carpeta();
+  for (const cmd of [
+    `: "\${V:=1w s9001.md}"; sed -n "$V" medir.sh`,
+    `sed -n "\${V:-1w s9001.md}" medir.sh`,
+    `sed -n -e "\${V=w s9001.md}" medir.sh`,
+    `echo "\${V:=1w s9001.md}" >/dev/null; sed -n "$V" medir.sh`,
+    `X='1w s9001.md'; sed -n "$X" medir.sh`,
+  ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `frena: ${cmd}`);
+  for (const cmd of [`sed -n "$V" medir.sh`, `sed -n '$p' medir.sh`, `sed -n "\${V:-1,5p}" medir.sh`, `sed -n '$=' s9001.md`]) {
+    assert.ok(!frenaComoHistoria(juzgar(c, cmd)), `no frena: ${cmd}`);
+  }
+});
+
 test('Programa_QuePuedeCorrerElTexto_Frena — el pase adversarial: otro intérprete, módulos armados, salida a un shell', () => {
   const c = carpeta();
   const sed = 'sed -i \\"\\" s/ready-for-dev/done/ s9001.md';

@@ -54,12 +54,109 @@ function sinOperadores(linea) {
 }
 
 /**
+ * Lo que puede correr un shell sin que el freno lo vea como un comando: lo de un heredoc de delimitador que el freno no
+ * lee (`cuerposConDelimitadorRaro`) y lo que llega desde una sustitución de proceso (`ordenesDeSustituciones`).
+ */
+function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
+  const otras = [...ordenesDeSustituciones(lineas.join('\n')), ...ordenesDeFunciones(lineas.join('\n'))];
+  if (!lineas.some((l) => l.includes('<<'))) return otras;
+  return [...cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }), ...otras];
+}
+
+// un cuerpo que corre lo que recibe: con un shell (`bash -c "$1"`), con `eval "$@"` o como el comando mismo (`"$@"`)
+const CORRE_SUS_ARGUMENTOS = /(?:\b(?:sh|bash|zsh|dash|ksh|mksh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s+|\beval\s+|(?:^|[;{&|(]\s*|\b(?:then|do|else)\s+))["']?\$(?:[@*1-9]|\{[@*1-9]\})/;
+
+/**
+ * Lo que corre una función que corre lo que recibe (`f() { bash -c "$1"; }; f '…'`, `function f { eval "$@"; }`): los
+ * argumentos de cada llamada, juntos, son un comando. Vale también para una función con el nombre de un programa
+ * (`echo() { … }`).
+ */
+function ordenesDeFunciones(texto) {
+  const s = String(texto);
+  if (!/\(\s*\)|\bfunction\b/.test(s)) return [];
+  const E = require('./bash-gate-expansions.js');
+  const { palabras } = require('./bash-gate-words.js');
+  const nombres = new Set();
+  const DEFINICION = /(?:^|[\s;&|(])(?:function\s+([\w.:-]+)\s*(?:\(\s*\))?|([\w.:-]+)\s*\(\s*\))\s*\{([\s\S]*?)\}(?=\s*(?:[;&|\n]|$))/g;
+  for (const m of s.matchAll(DEFINICION)) if (CORRE_SUS_ARGUMENTOS.test(m[3].trim())) nombres.add(m[1] || m[2]);
+  if (!nombres.size) return [];
+  const out = [];
+  for (const pedazo of pedazos(s)) {
+    const w = palabras(E.sinPalabrasDelShell(pedazo.trim())).filter((x) => x !== '');
+    if (w.length > 1 && nombres.has(w[0])) out.push(w.slice(1).join(' '));
+  }
+  return out;
+}
+
+// los que corren lo que reciben como guion (`bash <(…)`, `source <(…)`) o por la entrada (`sh < <(…)`)
+const CORREN_UN_GUION = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'source', '.']);
+
+/** Los pedazos de `s` separados por `;`, `&&`, `||`, `|` o un salto, fuera de comillas. */
+function pedazos(s) {
+  const out = [];
+  let actual = '';
+  for (let i = 0, q = null; i < s.length; i++) {
+    const c = s[i];
+    if (q) { actual += c; if (c === '\\' && q === '"') actual += s[++i] || ''; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') { q = c; actual += c; continue; }
+    if (c === '\\') { actual += c + (s[i + 1] || ''); i++; continue; }
+    if (/[;&|\n]/.test(c)) { out.push(actual); actual = ''; continue; }
+    actual += c;
+  }
+  out.push(actual);
+  return out;
+}
+
+/**
+ * Lo que corre un shell desde una sustitución de proceso (`bash <(echo …)`, `source <(printf …)`, `sh < <(echo …)`): lo
+ * que escribe cada `echo` o `printf` de adentro es su guion, como en `echo … | sh`. Una sustitución que lee otro
+ * programa (`diff <(echo …) x`) no corre nada.
+ */
+function ordenesDeSustituciones(texto) {
+  const s = String(texto);
+  if (!s.includes('<(')) return [];
+  const E = require('./bash-gate-expansions.js');
+  const { palabras } = require('./bash-gate-words.js');
+  const palabrasDe = (t) => palabras(E.sinPalabrasDelShell(String(t).trim())).filter((w) => w !== '');
+  const out = [];
+  let inicio = 0;
+  for (let i = 0, q = null; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '\\') { i++; continue; }
+    if (/[;&|\n]/.test(c)) { inicio = i + 1; continue; }
+    if (c !== '<' || s[i + 1] !== '(') continue;
+    // hasta su `)`, con comillas y paréntesis adentro
+    let j = i + 2;
+    for (let hondo = 1, qq = null; j < s.length && hondo; j++) {
+      const d = s[j];
+      if (qq) { if (d === '\\' && qq === '"') j++; else if (d === qq) qq = null; continue; }
+      if (d === "'" || d === '"') qq = d;
+      else if (d === '\\') j++;
+      else if (d === '(') hondo++;
+      else if (d === ')') hondo--;
+    }
+    const antes = palabrasDe(s.slice(inicio, i).replace(/<\s*$/, ''));
+    if (CORREN_UN_GUION.has(E.nombreDeComando(antes[0] || ''))) {
+      for (const pedazo of pedazos(s.slice(i + 2, j - 1))) {
+        const w = palabrasDe(pedazo);
+        const programa = E.nombreDeComando(w[0] || '');
+        if (programa === 'echo' || programa === 'print') out.push(w.slice(1).filter((x) => !/^-[neE]+$/.test(x)).join(' '));
+        else if (programa === 'printf') out.push(E.formatoDePrintf(w.slice(1)));
+      }
+    }
+    i = j - 1;
+  }
+  return out;
+}
+
+/**
  * Lo que puede correr un shell en un comando con heredocs de delimitador que el freno no lee: si algún renglón fuera
  * de un cuerpo leído le da su entrada a un shell (tal cual, cortado en el primer `#` que puede abrir un comentario, o
  * sin comillas), todo lo que sigue al primer renglón raro, sin sus `<<` raros, como un comando. Vacío si no hay ninguno.
  */
-function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
-  if (!lineas.some((l) => l.includes('<<'))) return [];
+function cuerposConDelimitadorRaro(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasDelRenglon, shellLeeEntrada }) {
   // (el cuerpo de un heredoc que va a un shell es comando: un heredoc raro adentro cuenta)
   const enCuerpo = new Set();
   for (const { abre, desde, cierre, indice } of heredocsCerrados(lineas)) {

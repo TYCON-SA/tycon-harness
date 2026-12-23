@@ -14,10 +14,7 @@ const path = require('path');
 // tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
 // Las variables las expande `lib/command-vars.js`: con el valor que tenían EN ESE PUNTO del comando, y si el comando no
 // las asignó, con el ambiente. Lo que no se puede saber sin ejecutar (`$(…)`, `${VAR:-x}`, una variable que nadie
-// define) queda «sin resolver»: se resuelve como siempre (del lado seguro: si cae en el repo, frena) y queda marcado,
-// para que el mensaje diga que no se pudo resolver en vez de presentarlo como código del repo sin más.
-// (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
-// da rutas falsas — la cabecera de command-vars.js dice por qué.)
+// define) queda «sin resolver»: se resuelve del lado seguro (si cae en el repo, frena) y el mensaje lo dice.
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
@@ -572,8 +569,8 @@ function editaEnSitio(cmd, { textos = null } = {}) {
  * Lo que escriben los guiones de un `sed`: los de la línea (`-e`, `--expression`, `--expression=…` o el primer
  * argumento) y los de archivo (`-f x.sed`, `--file=x.sed`), leídos desde cada carpeta donde puede correr el comando. Un
  * guion de archivo que no se puede leer (llega por la entrada con `-f -` o `/dev/stdin`, o lo escribe el mismo comando)
- * se busca en el texto del comando, donde va su heredoc o lo que lo escribe. Leer de más no frena nada: sólo cuenta lo
- * que resulta ser una historia.
+ * se busca en el texto del comando, donde va su heredoc o lo que lo escribe; también uno de la línea con una variable
+ * (`"$V"`, `"${V:-…}"`). Leer de más no frena nada: sólo cuenta lo que resulta ser una historia.
  */
 function destinosDeGuionDeSed(cmd, bases) {
   const out = [];
@@ -607,7 +604,10 @@ function destinosDeGuionDeSed(cmd, bases) {
       if (posicional == null) posicional = w;
     }
     if (!deArchivo.length && !enLinea.length && posicional != null) enLinea.push(posicional);
-    for (const g of enLinea) for (const m of String(g).matchAll(SED_W_EN_GUION)) out.push(m[1].trim());
+    for (const g of enLinea) {
+      if (/\$[{\w]/.test(g)) buscarEnElComando = true;
+      for (const m of String(g).matchAll(SED_W_EN_GUION)) out.push(m[1].trim());
+    }
     for (const g of deArchivo) {
       let leido = false;
       if (g !== '-' && !/^\/dev\/(?:stdin|fd\/0)$/.test(g)) {
@@ -621,7 +621,8 @@ function destinosDeGuionDeSed(cmd, bases) {
       if (!leido) buscarEnElComando = true;
     }
   }
-  if (buscarEnElComando) for (const m of String(cmd).matchAll(SED_W_EN_COMANDO)) out.push(m[1]);
+  // (adentro de `${V:-…}` el archivo termina antes de la llave)
+  if (buscarEnElComando) for (const m of String(cmd).matchAll(SED_W_EN_COMANDO)) out.push(m[1], m[1].replace(/\}+$/, ''));
   return out;
 }
 
@@ -1241,7 +1242,7 @@ function marcadorPegado(orden, marca) {
 }
 function comandosPorOtroPrograma(cmd, cwd) {
   const s = String(cmd || '');
-  if (!/\bfind\b|\bxargs\b|\bparallel\b|<<|\|/.test(s)) return [];
+  if (!/\bfind\b|\bxargs\b|\bparallel\b|<<|<\(|\(\s*\)|\bfunction\b|\|/.test(s)) return [];
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
   const bases = [cwd];
   for (const m of s.matchAll(/(?:^|[\s;&|(])cd\s+(['"]?)([^\s'";&|)]+)\1/g)) bases.push(resolver(m[2], cwd));

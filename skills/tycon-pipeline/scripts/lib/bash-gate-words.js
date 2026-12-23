@@ -577,14 +577,17 @@ const DESTINO_LITERAL = /^(?:(['"])[^'"$]*\1|`[^`$]*`|\d+|process\.std(?:out|err
 
 // una palabra para `palabras`: una cadena `$'…'`, `'x'`, `"x"` o suelta. El `$` que abre una `$'…'` no es una suelta
 const Q_CON_ANSI_C = String.raw`(?:\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"([^"]*)"|((?:[^\s'"|;&<>$]|\$(?!'))+))`;
+// armadas una vez: armarlas por cada palabra se llevaba casi todo el tiempo con miles de renglones
+const Q_TODAS = new RegExp(Q_CON_ANSI_C, 'g');
+const Q_ENTERA = new RegExp(`^${Q_CON_ANSI_C}$`);
 
 /**
  * Las palabras de un tramo de comando, con sus comillas resueltas (`'a b'` es una palabra). Una cadena `$'…'` queda como
  * la deja bash: sus escapes decodificados (`$'sp\x65cs'` es `specs`) y cortada en el primer NUL.
  */
 function palabras(tramo) {
-  return (String(tramo).match(new RegExp(Q_CON_ANSI_C, 'g')) || []).map((w) => {
-    const mm = w.match(new RegExp(`^${Q_CON_ANSI_C}$`));
+  return (String(tramo).match(Q_TODAS) || []).map((w) => {
+    const mm = w.match(Q_ENTERA);
     if (!mm) return null;
     if (mm[1] === undefined) return tok(mm, 2);
     const cadena = cadenaAnsiC(mm[1]);
@@ -1474,9 +1477,10 @@ function sinComillasDeLosBordes(w) {
 
 // el archivo de un `w` o `W` de un guion de `sed`, también con una dirección delante (`1w`, `/a/w`) o como indicador de
 // una sustitución (`s/a/b/w`): hasta el fin del renglón en un guion, y hasta un espacio o una comilla en el texto de un
-// comando, donde el guion puede venir citado o escapado (`printf 'w h.md\n' > x.sed`, `printf 'w\th.md'`)
+// comando, donde el guion puede venir citado o escapado (`printf 'w h.md\n' > x.sed`, `printf 'w\th.md'`) o ser el
+// valor por omisión de una variable (`${V=w h.md}`)
 const SED_W_EN_GUION = /(?:^|[;{}\s\d$/!])[wW][ \t]+([^\n]+)/g;
-const SED_W_EN_COMANDO = /(?:^|[;{}\s\d$/!'"]|\\[nt])[wW](?:[ \t]|\\t)+([^\s'"\\;&|<>`]+)/g;
+const SED_W_EN_COMANDO = /(?:^|[;{}\s\d$/!'"=]|\\[nt])[wW](?:[ \t]|\\t)+([^\s'"\\;&|<>`]+)/g;
 
 // Un programa de `node -e` que no puede correr otro proceso: cada `require` es de un módulo propio de node que no corre
 // nada, y no hay otra forma de llegar a uno (`import`, `process.binding`, `module`, `Function`, `eval`, `constructor`, un escape `\u`…).
