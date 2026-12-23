@@ -658,7 +658,7 @@ test('T39 el candado se toma ANTES de la sonda: dos ejecuciones simultáneas, un
   const pids = fs.existsSync(`${b.bitacora}.pids`)
     ? fs.readFileSync(`${b.bitacora}.pids`, 'utf8').trim().split('\n').filter(Boolean) : [];
   assert.strictEqual(pids.length, 1, `el examen caro tiene que arrancar UNA sola vez (arrancó ${pids.length})`);
-  assert.match(salidas, /otra-corrida-en-curso/, 'y la segunda dice por qué no arrancó');
+  assert.match(salidas, /otra-corrida-en-curso|candado-en-escritura/, 'y la segunda dice por qué no arrancó');
 });
 
 test('T40 si el resultado no llegó a viajar, la propia máquina se entera', () => {

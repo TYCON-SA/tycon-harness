@@ -61,8 +61,11 @@ if (require.main === module) {
  * NADIE QUIETO. Si la primera condición no frena, mira la segunda (`idleCheck` de coordination.js): una sesión quieta o
  * esperando algo de afuera hace 10 minutos o más, trabajo liviano en la fila (el tablero y la lista de
  * `coordination.light_list`) y ningún mensaje de la coordinadora a esa sesión en este turno (lo lee de su conversación).
- * La salida es darle trabajo o anotar por qué no (`coordination.js keep-idle --reason`, vale 30 min). Con su propio
- * contador y el mismo tope de bloqueos seguidos; sin poder leer la conversación, no frena y lo dice.
+ * La salida es darle trabajo o anotar por qué no (`coordination.js keep-idle --reason`, vale 30 min). También frena con una
+ * sesión que abrió la coordinación, cerró Claude Code y nadie decidió: relanzarla, cerrarla (`close --id`) o anotar por qué
+ * espera y hasta qué hora (`keep-idle --until`, hasta 4 h). Esa no frena un turno que empezó la persona: su respuesta es
+ * lo último que ve. Con su propio contador y el mismo tope de bloqueos seguidos, que al cuarto cierre deja el motivo
+ * vigente; sin poder leer la conversación, no frena y lo dice.
  *
  * QUÉ NO HACE. No abre ni reabre sesiones. No tiene interruptor: la salida es el motivo, que queda escrito. Un error propio,
  * un evento ilegible, un estado que no se puede leer o un contador que no se puede anotar nunca cortan el cierre: sale 0 con
@@ -122,24 +125,11 @@ function run({ event, home = os.homedir(), env = process.env, arnes, now = Date.
       if (r.why === 'no-coordinadora') return out;
       return idleGate({ event, home, env, arnes, now, sid, out, say });
     }
-    let blocks = 0;
-    try { blocks = Number(fs.readFileSync(file, 'utf8')) || 0; } catch { blocks = 0; }
-    if (blocks >= MAX_BLOCKS) {
+    return capped({ file, reason: r.reason, out, say, prefix: '', atCap: () => {
       const rec = FS.record({ kind: 'closed-without-reason', at: now, sid, session: r.session, reason: 'cerró sin abrir ni motivo', working: r.working, cap: r.cap, memoryPct: r.memoryPct, work: r.keys });
-      try { FS.write(stateDir(home), rec); } catch (e) {
-        say(`no pude anotar el cierre sin motivo (${firstLine(e)}): dejo cerrar igual`);
-        clean();
-        return out;
-      }
+      try { FS.write(stateDir(home), rec); } catch (e) { say(`no pude anotar el cierre sin motivo (${firstLine(e)}): dejo cerrar igual`); return; }
       say(`${MAX_BLOCKS} bloqueos seguidos: dejo cerrar y anoto «cerró sin abrir ni motivo» hasta las ${hhmm(rec.expiresAt)}; /wip y la oficina lo muestran`);
-      clean();
-      return out;
-    }
-    // el contador sube antes de escribir la decisión; sin contador no hay tope, y el tope es lo que evita el bucle: un
-    // bloqueo que no se puede anotar no frena
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, String(blocks + 1)); } catch (e) { say(`no pude anotar el bloqueo (${firstLine(e)}): no freno`); return out; }
-    out.stdout = `${JSON.stringify({ decision: 'block', reason: `${r.reason}\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.` })}\n`;
-    return out;
+    } });
   } catch (e) {
     return { code: 0, stdout: '', stderr: `${out.stderr}${TAG}: ${firstLine(e)}: no freno\n` };
   }
@@ -147,30 +137,44 @@ function run({ event, home = os.homedir(), env = process.env, arnes, now = Date.
 
 const idleCountFile = (home, sid) => path.join(C.coordinationDir(home), `idle-gate-${safeSid(sid)}.count`);
 /**
+ * El tope de bloqueos seguidos, el mismo para las dos condiciones: frena con `reason` y sube el contador, o al llegar al
+ * tope corre `atCap`, borra el contador y deja cerrar. El contador sube antes de escribir la decisión: sin contador no hay
+ * tope, y el tope es lo que evita el bucle, así que un bloqueo que no se puede anotar no frena.
+ */
+function capped({ file, reason, out, say, prefix, atCap }) {
+  let blocks = 0;
+  try { blocks = Number(fs.readFileSync(file, 'utf8')) || 0; } catch { blocks = 0; }
+  if (blocks >= MAX_BLOCKS) {
+    atCap();
+    try { fs.unlinkSync(file); } catch { /* no existía */ }
+    return out;
+  }
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, String(blocks + 1)); } catch (e) { say(`${prefix}no pude anotar el bloqueo (${firstLine(e)}): no freno`); return out; }
+  out.stdout = `${JSON.stringify({ decision: 'block', reason: `${reason}\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.` })}\n`;
+  return out;
+}
+
+/**
  * La segunda condición del cierre: nadie quieto. Con una sesión quieta o esperando algo de afuera hace 10 min o más,
- * trabajo liviano en la fila y ningún mensaje de la coordinadora a esa sesión en este turno, frena hasta que le dé
- * trabajo o anote por qué no (`coordination.js keep-idle`). Con su propio tope de bloqueos seguidos: nunca la traba.
+ * trabajo liviano en la fila y ningún mensaje de la coordinadora a esa sesión en este turno, o con una que abrió y cerró
+ * Claude Code sin que nadie decida qué hacer con ella (T-2191), frena hasta que la atienda o anote por qué no
+ * (`coordination.js keep-idle`). Con su propio tope de bloqueos seguidos: nunca la traba. Al llegar al tope deja un motivo
+ * vigente por 30 min, así el turno siguiente no frena tres veces más; owner-wait vuelve a decir las caídas al vencer.
  */
 function idleGate({ event, home, env, arnes, now, sid, out, say }) {
   const r = C.idleCheck({ home, env, arnes, now, sessionId: sid, transcriptPath: event.transcript_path || null });
   const file = idleCountFile(home, sid);
-  const clean = () => { try { fs.unlinkSync(file); } catch { /* no existía */ } };
   if (!r.block) {
     if (r.problems.length) say(`nadie quieto: no freno (${r.why}); no pude leer: ${cut(r.problems)}`);
-    clean();
+    try { fs.unlinkSync(file); } catch { /* no existía */ }
     return out;
   }
-  let blocks = 0;
-  try { blocks = Number(fs.readFileSync(file, 'utf8')) || 0; } catch { blocks = 0; }
-  if (blocks >= MAX_BLOCKS) {
-    say(`nadie quieto: ${MAX_BLOCKS} bloqueos seguidos, dejo cerrar; quedaron quietas ${r.idle.map((x) => x.session).join(', ')}`);
-    try { fs.appendFileSync(path.join(C.coordinationDir(home), 'idle-reason.jsonl'), `${JSON.stringify({ at: now, sid, reason: 'cerró sin darles trabajo ni motivo', sids: r.idle.map((x) => String(x.sid)) })}\n`); } catch { /* se dijo arriba */ }
-    clean();
-    return out;
-  }
-  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, String(blocks + 1)); } catch (e) { say(`nadie quieto: no pude anotar el bloqueo (${firstLine(e)}): no freno`); return out; }
-  out.stdout = `${JSON.stringify({ decision: 'block', reason: `${r.reason}\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.` })}\n`;
-  return out;
+  if (r.problems.length) say(`nadie quieto: frené, y no pude leer: ${cut(r.problems)}`);
+  const todas = [...r.idle, ...(r.fallen || [])];
+  return capped({ file, reason: r.reason, out, say, prefix: 'nadie quieto: ', atCap: () => {
+    say(`nadie quieto: ${MAX_BLOCKS} bloqueos seguidos, dejo cerrar; quedaron quietas ${todas.map((x) => x.session).join(', ')}`);
+    try { C.noteIdleReason(home, { at: now, expiresAt: now + C.IDLE_REASON_TTL_MS, sid, reason: 'cerró sin darles trabajo ni motivo', sids: todas.map((x) => String(x.sid)) }); } catch (e) { say(`nadie quieto: no pude anotar el motivo del cuarto cierre (${firstLine(e)}): el turno siguiente puede frenar otra vez`); }
+  } });
 }
 function main() {
   // se lee la entrada antes de decidir nada: salir sin drenarla rompe la tubería de quien escribe

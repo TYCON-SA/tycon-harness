@@ -74,7 +74,11 @@ function correr(hook, { tool = 'Bash', command, bin, env = {}, cwd }) {
   const r = spawnSync('bash', [path.join(HOOKS, hook)], {
     input: JSON.stringify({ session_id: 's-crlf', tool_use_id: 'u-crlf', tool_name: tool, tool_input: { command }, cwd: cwd || home }),
     env: e, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL',
+    detached: process.platform !== 'win32',   // en su propio grupo, para cortar después lo que dejó de fondo
   });
+  // el reloj de cada freno (un bash y su `sleep 50`) sigue vivo cuando el freno ya contestó
+  // (sin pid no arrancó, y un 0 cortaría el grupo de esta prueba)
+  if (process.platform !== 'win32' && r.pid > 0) try { process.kill(-r.pid, 'SIGKILL'); } catch (_) { /* no quedó nada */ }
   assert.ok(!r.error, `${hook} no terminó en 60 s (${r.error && r.error.code}): ${JSON.stringify(command)}`);
   return { status: r.status, stderr: r.stderr || '', home, jqArgs: fs.existsSync(MARCA) ? fs.readFileSync(MARCA, 'utf8') : '' };
 }

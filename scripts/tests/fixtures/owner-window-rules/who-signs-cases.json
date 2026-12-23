@@ -761,11 +761,13 @@
           "firmas": [
             "plan-approval"
           ],
-          "texto": "en Windows la ventana de permiso no firma; no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». (firma plan-approval · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma plan-approval · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale Si el click no se puede comprobar en esta máquina, va en la terminal: marker.js complete-step approve-plan --terminal, con --for-session ses-a."
+          "texto": "No es un error: así llega el cuadro de esta firma. Sin la aprobación de la persona, repetir el comando se niega igual. Por qué: en Windows la ventana de permiso no firma; no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». (firma plan-approval · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma plan-approval · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale"
         },
         "rastro": {
           "aprobaciones": [],
-          "archivos": {}
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/cuadros-dados/plan-approval--ses-a.json": "{\"firma plan-approval · sesión ses-a · código <codigo>\":\"2026-12-19T06:00:00.000Z\"}\n"
+          }
         }
       }
     },

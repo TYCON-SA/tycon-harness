@@ -22,6 +22,7 @@
  *   T27 el guardado no pierde el juicio por un repo anidado ni por el commit que le gana al juez (T-1805)
  *   T28 un enlace simbólico nuevo a una carpeta no tira el diff del guardado (T-1805)
  *   T29 el guardado da el mismo diff, en el orden de git, antes y después del commit (T-1805)
+ *   T30 el guardado no pierde un archivo nuevo si el commit termina entre sus lecturas, ni lo repite (T-1805)
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -733,7 +734,8 @@ test('T23 RiesgoPorContenido_InterruptorApagaLaSombra @story-10.36 T-1817', asyn
     assert.deepStrictEqual(j && [j.veredicto, j.causa], ['alto', null], JSON.stringify(j));
   });
   // la copia del freno de producción acepta la clave: escribirla en el perfil no le rompe la configuración
-  const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js'));
+  // cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+  const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'guard-opt.js')).guardLib('lib/tycon-config.js');
   const conClave = casaConConfig({ perfil: { switches: { risk_shadow: 'off' } } });
   const g = GC.leerParaHook({ env: conClave.env, home: conClave.home });
   assert.equal(g.ok, true, g.aviso);
@@ -894,4 +896,42 @@ test('T29 RiesgoPorContenido_GuardadoMismoOrdenAntesYDespues @story-10.36 T-1805
   assert.deepStrictEqual(antes.rutas, ['AB-otro.txt', 'README.md'], JSON.stringify(antes));
   assert.deepStrictEqual(despues.rutas, antes.rutas);
   assert.equal(RBC.huellaDe(despues.diff), RBC.huellaDe(antes.diff));
+});
+
+// 🔴 Falla con: el guardado que lee lo cambiado y después los archivos nuevos. Si el commit que pidió el juicio termina
+//    entre las dos lecturas, el archivo nuevo no está en ninguna: el juicio no ve nada y calla (T27 en la CI de Windows,
+//    donde git tarda más y el commit cae en el medio). Un git de prueba hace el commit justo después de una de las lecturas.
+test('T30 RiesgoPorContenido_GuardadoConElCommitEntreLasLecturas @story-10.36 T-1805', async () => {
+  const { fakeTool } = require('../../../../scripts/tests/lib/fake-tool.js');
+  const real = String(process.env.PATH || '').split(path.delimiter).filter(Boolean)
+    .flatMap((d) => ['git', 'git.exe'].map((n) => path.join(d, n))).find((f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } });
+  assert.ok(real, 'hay un git en el PATH');
+  // después de qué lectura termina el commit: lo cambiado (`diff` sin --name-only ni --no-index) o los nuevos (`ls-files`)
+  for (const despuesDe of ['diff', 'ls-files']) {
+    const d = repo(`t30-${despuesDe}-`);
+    escribir(d, 'src/nuevo.js', 'const nuevo = 1;\n');
+    const desde = git(d, 'rev-parse', 'HEAD').trim();
+    const bin = tmp(`t30-bin-${despuesDe}-`);
+    const hecho = path.join(bin, 'commit-hecho');
+    fakeTool(bin, 'git', `#!/usr/bin/env node
+'use strict';
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const args = process.argv.slice(2);
+const r = spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' });
+const lectura = ${JSON.stringify(despuesDe)} === 'diff' ? args.includes('diff') && !args.includes('--name-only') && !args.includes('--no-index') : args.includes('ls-files');
+if (lectura && !fs.existsSync(${JSON.stringify(hecho)})) {
+  fs.writeFileSync(${JSON.stringify(hecho)}, '');
+  const repo = args[args.indexOf('-C') + 1];
+  spawnSync(${JSON.stringify(real)}, ['-C', repo, 'add', '.'], { stdio: 'ignore' });
+  spawnSync(${JSON.stringify(real)}, ['-C', repo, 'commit', '-q', '-m', 'gana'], { stdio: 'ignore' });
+}
+process.exit(r.status === null ? 1 : r.status);
+`);
+    const g = await conEntorno({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [], desde }));
+    assert.ok(fs.existsSync(hecho), `${despuesDe}: el commit terminó entre las lecturas`);
+    assert.strictEqual(git(d, 'status', '--porcelain'), '', `${despuesDe}: el archivo nuevo quedó en el commit`);
+    assert.deepStrictEqual(g.rutas, ['src/nuevo.js'], `${despuesDe}: ${JSON.stringify(g)}`);
+    assert.strictEqual((String(g.diff).match(/^diff --git /gm) || []).length, 1, `${despuesDe}: el archivo nuevo entra una sola vez`);
+  }
 });
