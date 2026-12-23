@@ -133,7 +133,9 @@ function firmasDeGates(estado) {
   }
   // desde el corte, también las del registro común (signature-log.js `conFirmasDelComun`): una firma perdida haría ver al
   // dueño ausente, que le da más a la coordinadora; por eso cuenta la de cualquiera de los dos registros
-  return require('./signature-log.js').conFirmasDelComun(estado, out, { cualquiera: true });
+  // con el común ilegible, lo de gates.log
+  const log = require('./signature-log.js');
+  try { return log.conFirmasDelComun(estado, out, { cualquiera: true }); } catch (_) { return log.sinElComun(out, { cualquiera: true }); }
 }
 
 /**

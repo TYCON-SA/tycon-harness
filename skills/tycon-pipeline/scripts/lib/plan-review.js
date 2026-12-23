@@ -445,8 +445,9 @@ function renglones(estado, problemas) {
     const deGates = new Set(out);
     return todos.map((o) => (deGates.has(o) ? o : nativeRecord(o)));
   } catch (e) {
+    // con el común ilegible, lo de gates.log sin las firmas (signature-log.js `sinElComun`), y el problema dicho
     if (Array.isArray(problemas)) problemas.push(`no pude leer el registro común de firmas: ${e.code || e.message}`);
-    return [];
+    return firmasDelComun().sinElComun(out);
   }
 }
 const firmasDelComun = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'));

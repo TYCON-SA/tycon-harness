@@ -244,6 +244,33 @@ test('T15 desde el corte, la firma del común queda en el lugar de su renglón d
   assert.strictEqual(vistos[3], otra);
 });
 
+test('T17 con el registro nuevo ilegible, las vueltas extra leen lo de siempre: la vuelta firmada sigue contando', (t) => {
+  const dir = carpeta(t);
+  const firma = firmado('extra-round', AHORA, { story: '8', iter: 2, destino: 'ses-b' });
+  escribir(dir, 'gates.log', [firma, { ts: iso(AHORA + 10), name: 'extra-round', status: 'ok', story: '8', iter: 2 }]);
+  const antes = rounds.extras({ stateDir: dir, story: '8' });
+  fs.mkdirSync(path.join(dir, 'signatures.jsonl'));
+  assert.deepStrictEqual(rounds.extras({ stateDir: dir, story: '8' }), antes);
+  assert.strictEqual(antes.length, 1);
+});
+
+test('T18 con el registro nuevo ilegible, la presencia del dueño lee lo de siempre', (t) => {
+  const dir = carpeta(t);
+  escribir(dir, 'gates.log', [firmado('save', AHORA - 60000), firmado('save', AHORA)]);
+  const antes = away.ultimaFirmaDelDueno(dir);
+  fs.mkdirSync(path.join(dir, 'signatures.jsonl'));
+  assert.strictEqual(away.ultimaFirmaDelDueno(dir), antes);
+  assert.strictEqual(antes, AHORA);
+});
+
+test('T19 sinElComun: con el registro nuevo ilegible, lo de siempre; sin «cualquiera», sin las firmas', () => {
+  const lanzada = { ts: iso(AHORA), name: 'plan-review-launch', status: 'ok', story: '9' };
+  const firma = firmado('extra-round', AHORA + 1000, { story: '9', iter: 4 });
+  const g = [lanzada, firma];
+  assert.strictEqual(log.sinElComun(g, { cualquiera: true }), g);
+  assert.deepStrictEqual(log.sinElComun(g).map((o) => o.name), ['plan-review-launch']);
+});
+
 test('T14 el portón del camino corto: la firma del común que la cola de gates.log ya no alcanza no cuenta', (t) => {
   const dir = carpeta(t);
   const firma = firmado('adhoc-lane', AHORA, { destino: 'ses-c' });

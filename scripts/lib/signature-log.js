@@ -230,6 +230,15 @@ function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = f
 }
 
 /**
+ * Lo que lee un freno cuando el registro común no se lee: lo de gates.log. Con `cualquiera` (los frenos a los que una
+ * firma les quita permiso), los mismos renglones, como antes del corte. Sin él, sin las firmas: un freno al que una firma
+ * le da permiso no se lo da sin el común, y sigue contando todo lo demás (las vueltas lanzadas, los pedidos).
+ */
+function sinElComun(renglones, { cualquiera = false } = {}) {
+  return cualquiera ? renglones : renglones.filter((o) => !esFirmaDeGates(o));
+}
+
+/**
  * El control remoto de un renglón del registro: `true` o `false` si lo trae, y null si falta (un renglón escrito antes
  * de que existiera el campo) o trae otra cosa. Un renglón viejo no dice que el control remoto estaba apagado.
  */
@@ -286,4 +295,4 @@ function signedSince(sessionId, estado, cutoffMs) {
   return { viva: r.ts !== null && Date.parse(r.ts) >= cutoffMs };
 }
 
-module.exports = { FILE, VIAS, VERSION, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun };
+module.exports = { FILE, VIAS, VERSION, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun, sinElComun };
