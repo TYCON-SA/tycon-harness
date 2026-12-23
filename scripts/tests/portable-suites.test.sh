@@ -66,7 +66,8 @@
 #
 # UNA PARTE de las portables (TYCON_PORTABLE_SHARD=<i>/<n>): la CI pública de GitHub reparte este paso en
 # <n> trabajos que corren a la vez (scripts/ci/public-ci.sh, TYCON_PUBLIC_CI_PART=suites-<i>-of-<n>). El reparto es el
-# de la validación de Azure: scripts/ci/suites-shard.js, por peso, con el juego `pr` de scripts/ci/suites-weights.json;
+# de la validación de Azure: scripts/ci/suites-shard.js, por peso, con el juego `github` de scripts/ci/suites-weights.json
+# o el que diga TYCON_PORTABLE_WEIGHT_SET (la noche de Windows pide `windows`; uno que el archivo no trae es ROJO);
 # las <n> partes juntas son todas las portables y ninguna queda en dos. Dentro de la parte arrancan primero las más
 # pesadas (con 4 a la vez, una larga que arranca última estira la parte entera). Un valor que no sea <i>/<n> con i
 # entre 1 y n, o un reparto que no se puede hacer (falta suites-shard.js, los pesos no se dejan leer), es ROJO: correr
@@ -283,10 +284,13 @@ if (SHARD) {
   const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(SHARD);
   if (!m || Number(m[1]) > Number(m[2])) { console.log(`❌ suites-portables: TYCON_PORTABLE_SHARD=${SHARD} no es una parte: <i>/<n>, con i entre 1 y n`); process.exit(1); }
   const [i, n] = [Number(m[1]), Number(m[2])];
+  const WEIGHT_SET = process.env.TYCON_PORTABLE_WEIGHT_SET || '';
   let shard; let weights;
   try {
     shard = require(path.join(RAIZ, 'scripts', 'ci', 'suites-shard.js'));
+    // el juego de siempre va escrito en este renglón: test-changed.js lo lee de acá
     weights = shard.readWeights(path.join(RAIZ, 'scripts', 'ci', 'suites-weights.json'), 'github');
+    if (WEIGHT_SET) weights = shard.readWeights(path.join(RAIZ, 'scripts', 'ci', 'suites-weights.json'), WEIGHT_SET);
   } catch (e) {
     console.log(`❌ suites-portables: no pude repartir las portables para la parte ${i} de ${n}: ${String((e && e.message) || e).split('\n')[0]}`); process.exit(1);
   }
@@ -294,7 +298,7 @@ if (SHARD) {
   // assign() devuelve, por parte, los mismos objetos que recibe: cada uno lleva su entrada de suites.json
   const parts = shard.assign(portables.map((e) => ({ name: path.posix.basename(e.ruta), entry: e })), weights, n);
   const mine = parts[i - 1].suites.map((s) => s.entry);
-  console.log(`suites-portables: parte ${i} de ${n} (repartidas por peso con scripts/ci/suites-shard.js, juego github): ${mine.length} de ${portables.length} portables · ~${Math.round(parts[i - 1].load)} s de peso`);
+  console.log(`suites-portables: parte ${i} de ${n} (repartidas por peso con scripts/ci/suites-shard.js, juego ${WEIGHT_SET || 'github'}): ${mine.length} de ${portables.length} portables · ~${Math.round(parts[i - 1].load)} s de peso`);
   if (!mine.length) {
     // en un pedido, public-ci eligió por lo que toca (TYCON_PORTABLE_EMPTY_OK=1, ver la cabecera): a esta parte no le
     // queda ninguna de este pedido, y la cola de merge corre todas. Fuera de eso, cero no es verde
@@ -676,8 +680,8 @@ let timerEspera = null;
 // Las que no corrieron por no tener su carpeta temporal: a diferencia de las demás no medidas, dejan la corrida en rojo.
 const sinCarpeta = [];
 // TYCON_PORTABLE_REDS_FILE: a ese archivo va, por cada suite roja, un renglón JSON con su ruta y su salida ENTERA, con lo
-// que la hizo roja escrito como un caso. Lo lee test-changed.js: el bloque de la pantalla trae sólo los primeros diez
-// casos, y con esa lista el juez de los rojos heredados no vería el caso nuevo que viene después.
+// que la hizo roja escrito como un caso. Lo lee test-changed.js: el bloque de la pantalla trae cada caso recortado, y el
+// motivo sólo de los primeros diez.
 const ROJAS_A = process.env.TYCON_PORTABLE_REDS_FILE || '';
 function anotarRoja(e, salida) {
   if (!ROJAS_A) return;
@@ -873,8 +877,9 @@ function siguiente() {
         anotarRoja(e, entera());
         const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
         const conMotivo = (l) => [`       ${corte(l, 300)}`, ...(motivos.get(l) || []).map((m) => `         ${corte(m, 300)}`)].join('\n');
+        // los casos, todos: con su motivo los diez primeros, y del once en adelante sólo su nombre
         const bloqueFallas = fallas.length
-          ? `     lo que falló (${fallas.length > 10 ? `los primeros 10 de ${fallas.length}` : fallas.length}):\n${fallas.slice(0, 10).map(conMotivo).join('\n')}\n     el final de su salida:\n`
+          ? `     lo que falló (${fallas.length}${fallas.length > 10 ? '; el motivo, de los primeros 10' : ''}):\n${fallas.map((l, at) => (at < 10 ? conMotivo(l) : `       ${corte(l, 300)}`)).join('\n')}\n     el final de su salida:\n`
           : '';
         // pegados a su renglón: windows-pr.js corta el bloque en la primera línea vacía de la salida
         const deCasas = casas.splice(0).map((renglon) => `${renglon}\n`).join('');

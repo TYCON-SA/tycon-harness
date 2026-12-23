@@ -22,7 +22,6 @@
  * troncal es otra. Tampoco se usan `HEAD` ni un nombre con el remoto o la referencia adelante (`origin/staging`,
  * `refs/heads/staging`): va el nombre solo.
  */
-const { spawnSync } = require('child_process');
 const { textoParaFreno, NOMBRES } = require('./config-source.js');
 
 const KEY = 'trunk_branch';
@@ -59,9 +58,7 @@ function declaredIn(txt) {
   return { present: false, value: null };
 }
 
-function git(repo, args) {
-  return spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
-}
+const git = (repo, args) => require('./path-resolver.js').runGit(repo, args, { timeout: 5000, maxBuffer: 1024 * 1024 });
 
 /**
  * El yaml del repo tal como está en el commit `base`: `{ texto }` (vacío si ese commit no tiene el archivo) o
@@ -70,12 +67,12 @@ function git(repo, args) {
 function textoEn(repo, base) {
   const ls = git(repo, ['ls-tree', '--full-tree', '--name-only', `${base}^{commit}`, '--', ...NOMBRES.map((n) => `.tycon/${n}`)]);
   if (ls.error || ls.status !== 0) return { error: `no pude leer .tycon/advisors.yaml del commit de arranque ${String(base).slice(0, 12)}` };
-  const hay = new Set(String(ls.stdout).split(/\r?\n/).filter(Boolean));
+  const hay = new Set(ls.raw.split(/\r?\n/).filter(Boolean));
   const nombre = NOMBRES.map((n) => `.tycon/${n}`).find((n) => hay.has(n));
   if (!nombre) return { texto: '' };
   const r = git(repo, ['show', `${base}^{commit}:${nombre}`]);
   if (r.error || r.status !== 0) return { error: `no pude leer ${nombre} del commit de arranque ${String(base).slice(0, 12)}` };
-  return { texto: r.stdout };
+  return { texto: r.raw };
 }
 
 /**

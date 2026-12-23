@@ -21,6 +21,7 @@
 #   la puerta no corre de fondo: pedida con `run_in_background` o por el Monitor se frena, con el tope de primer plano;
 #         en primer plano sin el tope de 5 minutos (`timeout: 300000`) también, porque al vencer el tope la consola la pasa
 #         a segundo plano
+#   T-puerta-39 — un subagente no usa la puerta, con ninguna forma
 #
 # 🔴 HOME falso siempre: el hook lee ~/.claude (snapshots, índice, registros).
 # Correr: bash scripts/tests/prod-access-guard.test.sh
@@ -68,8 +69,10 @@ snapshot(){ # $1 = funciones, $2 = alias, $3 = epoch-ms del nombre (default: aho
 # corre el hook con un comando; imprime el exit code. $2… = variables extra "K=V"
 # El evento lleva el tope de 5 minutos que pide la puerta en primer plano: sin él, la forma canónica se frena por el
 # tope, y cada caso de la puerta dejaría de medir lo suyo. El caso sin tope está abajo, en «la puerta no corre de fondo».
+# El comando va por la entrada estándar: en Windows, el bash de Git reescribe como ruta de Windows el valor de una variable
+# de entorno que empieza con «/» antes de lanzar node, y el freno recibiría otro comando.
 corre(){ local cmd="$1"; shift
-  local payload; payload="$(CMD="$cmd" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.WITHOUT_CWD?undefined:(process.env.CWD||"/tmp"),tool_input:{command:process.env.CMD,timeout:300000}}))' 2>/dev/null)"
+  local payload; payload="$(printf '%s' "$cmd" | node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.WITHOUT_CWD?undefined:(process.env.CWD||"/tmp"),tool_input:{command:s,timeout:300000}})))' 2>/dev/null)"  # tolera: node calla; un evento vacío sale distinto y lo marca el caso
   # TYCON_PROD_SESSION_SINCE: el arranque de la sesión, en ms. En producción sale de la ascendencia de
   # procesos hasta el `claude` que invocó el hook; acá no hay ninguno, así que se inyecta. La costura
   # sólo puede cerrar el freno (0 = TODOS los snapshots son candidatos, el lado seguro), nunca abrirlo.
@@ -617,7 +620,7 @@ if [ -x /bin/zsh ]; then
   #    (la mitad que pasa).
   NODE_ABS="$(command -v node)"
   sin_ps(){ mkdir -p "$TMP/sin-ps"
-    CMD="$PUERTA $PROD 'select 1'" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD,timeout:300000}}))' \
+    printf '%s' "$PUERTA $PROD 'select 1'" | node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:s,timeout:300000}})))' \
       | env -u TYCON_PROD_SESSION_SINCE HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" ZDOTDIR="$CASA" SHELL=/bin/zsh PATH="$TMP/sin-ps" "$NODE_ABS" "$HOOK" >"$TMP/out" 2>"$TMP/err"; }
   mundo; sin_ps; rc=$?
   if [ "$rc" = 0 ]; then ok "T30k · sin marca de la sesión ni ps, con todo limpio, la puerta pasa"
@@ -2123,7 +2126,7 @@ for raro in '\r' '\013' '\014' '\357\273\277' '\342\200\250'; do
   else no "6.6 T7 Guard_Inline_DeceivingChars_Block · $raro al final del comando (rc=$rc) — err: $(head -c 200 "$TMP/err")"; fi
 done
 # un sustituto suelto: UTF-16 roto en el JSON, que no llega como carácter de reemplazo
-payload="$(CMD="$PUERTA $PROD 'select 1 @@ x'" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD}}).replace("@@","\\ud800"))')"
+payload="$(printf '%s' "$PUERTA $PROD 'select 1 @@ x'" | node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:s}}).replace("@@","\\ud800")))')"
 printf '%s' "$payload" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$HOOK" >"$TMP/out" 2>"$TMP/err"; rc=$?
 if [ "$rc" = 2 ] && grep -q "UTF-8" "$TMP/err"; then ok "6.6 T7 Guard_Inline_DeceivingChars_Block · sustituto suelto"
 else no "6.6 T7 Guard_Inline_DeceivingChars_Block · sustituto suelto (rc=$rc) — err: $(head -c 200 "$TMP/err")"; fi
@@ -2140,7 +2143,7 @@ pasa "6.6 T8 Guard_OtherForms_Unchanged · --open-firewall" "$PUERTA --open-fire
 pasa "6.6 T8 Guard_OtherForms_Unchanged · --close-firewall" "$PUERTA --close-firewall $PROD"
 pasa "6.6 T8 Guard_OtherForms_Unchanged · --locks" "$PUERTA --locks"
 pasa "6.6 T8 Guard_OtherForms_Unchanged · --delete-group" "$PUERTA --delete-group acme-prueba-rg"
-codex(){ local cmd="$1" payload; payload="$(CMD="$cmd" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",turn_id:"t1",cwd:"/tmp",tool_input:{command:process.env.CMD}}))')"
+codex(){ local cmd="$1" payload; payload="$(printf '%s' "$cmd" | node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",turn_id:"t1",cwd:"/tmp",tool_input:{command:s}})))')"
   printf '%s' "$payload" | env HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$HOOK" >"$TMP/out" 2>"$TMP/err"; echo $?; }
 for cmd in "$PUERTA $PROD 'select 1'" "$PUERTA $PROD --file $TMP/q/consulta.sql --sha256 $H66" "$PUERTA $PROD --file $TMP/q/consulta.sql" "$PUERTA --file $TMP/q/consulta.sql $PROD"; do
   rc="$(codex "$cmd")"
@@ -2300,14 +2303,15 @@ snapshot "" ""
 # $4 = timeout en ms: si no se pasa, el de 5 minutos que pide la puerta, para que cada caso mida lo suyo; vacío: sin tope
 corre_fondo(){
   local payload
-  payload="$(TOOL="$1" BACKGROUND="$2" CMD="$3" TIMEOUT_MS="${4-300000}" node -e '
-    const e = { tool_name: process.env.TOOL, hook_event_name: "PreToolUse", cwd: "/tmp", tool_input: { command: process.env.CMD } };
+  # el comando va por la entrada estándar, como en corre()
+  payload="$(printf '%s' "$3" | TOOL="$1" BACKGROUND="$2" TIMEOUT_MS="${4-300000}" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>{
+    const e = { tool_name: process.env.TOOL, hook_event_name: "PreToolUse", cwd: "/tmp", tool_input: { command: s } };
     if (process.env.BACKGROUND) e.tool_input.run_in_background = process.env.BACKGROUND === "true";
     if (process.env.TIMEOUT_MS) e.tool_input.timeout = Number(process.env.TIMEOUT_MS);
-    process.stdout.write(JSON.stringify(e));' 2>/dev/null)"
+    process.stdout.write(JSON.stringify(e));})' 2>/dev/null)"
   # la configuración de tope de la consola que trae el entorno de la prueba no cuenta; la del caso va en CONSOLE_ENV
   printf '%s' "$payload" | env -u BASH_DEFAULT_TIMEOUT_MS -u BASH_MAX_TIMEOUT_MS -u CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS \
-    HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 ${CONSOLE_ENV[@]+"${CONSOLE_ENV[@]}"} node "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    HOME="$CASA" USERPROFILE="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 ${CONSOLE_ENV[@]+"${CONSOLE_ENV[@]}"} node "$HOOK" >"$TMP/out" 2>"$TMP/err"
   echo $?
 }
 CONSOLE_ENV=()
@@ -2389,6 +2393,24 @@ for caso in "BASH_MAX_TIMEOUT_MS=200000|300000|2" "CLAUDE_CODE_AUTO_BACKGROUND_T
     ok "ProdGuard_ConsoleSettings_Count · $variable con pedido «${pedido_ms:-sin tope}»: sale $esperado"
   else no "ProdGuard_ConsoleSettings_Count · $variable con pedido «${pedido_ms:-sin tope}»: rc=$rc, esperaba $esperado — err: $(head -c 200 "$TMP/err")"; fi
 done
+
+# T-puerta-39 · el freno no deja a un subagente llamar a la puerta, con ninguna forma; a la sesión principal no la frena
+# por eso. Está también en tycon-prod-sql.test.sh, que no corre en Windows; acá corre, porque ahí el freno lo registra Codex.
+mundo
+freno_puerta(){ # $1 = comando · $2 = agent_id del evento (vacío: la sesión principal)
+  printf '%s' "$1" | AGENT_ID="$2" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>{const e={tool_name:"Bash",hook_event_name:"PreToolUse",session_id:"s1",tool_input:{command:s}};if(process.env.AGENT_ID)e.agent_id=process.env.AGENT_ID;process.stdout.write(JSON.stringify(e));})' \
+    | env HOME="$CASA" USERPROFILE="$CASA" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$HOOK" >/dev/null 2>"$TMP/err"; echo $?; }
+for cmd in "$PUERTA $PROD 'select 1'" "$PUERTA --verify" "$PUERTA --open-firewall $PROD"; do
+  rc="$(freno_puerta "$cmd" a535a3bec91651866)"
+  if [ "$rc" = 2 ] && grep -q "un subagente no puede usar la puerta de producción" "$TMP/err" && grep -q "que la sesión principal las corra" "$TMP/err"; then
+    ok "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · «${cmd#"$PUERTA" }» desde un subagente: frena y dice qué hacer"
+  else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · «${cmd#"$PUERTA" }»: rc=$rc · $(head -c 200 "$TMP/err")"; fi
+done
+freno_puerta "$PUERTA $PROD 'select 1'" '' >/dev/null
+if ! grep -q "subagente" "$TMP/err"; then ok "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · la sesión principal no se frena por ser subagente"
+else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · la principal recibió el mensaje de subagente: $(head -c 200 "$TMP/err")"; fi
+if grep -rqs '"puerta-subagente"' "$CASA"; then ok "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · el bloqueo queda anotado con su regla"
+else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · no encontré la regla puerta-subagente en el registro de decisiones"; fi
 
 echo "— prod-guard: $pasaron ok, $fallos fallos —"
 [ "$fallos" -eq 0 ]
