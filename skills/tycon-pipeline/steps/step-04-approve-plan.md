@@ -360,8 +360,8 @@ automático igual. Ante la duda, automática: **quien es persona se nombra con s
 de rol de agente, como «coordinadora» o «claude», queda automático; un correo `noreply` también).
 
 El límite, dicho para que nadie le pida más: el registro distingue tipos, **no prueba identidad**. Un agente que escribe
-el correo de una persona en `--approved-by` queda anotado como manual. Lo único firmado de verdad por una persona es lo
-que pasa por la terminal (la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
+el correo de una persona en `--approved-by` queda anotado como manual. Lo firmado de verdad por una persona es lo que
+pasa por su click en el cuadro o por su terminal (como la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
 persona firma por su cuenta (con «firmo» en su terminal, `--terminal`, con su click en el cuadro o con su «aprobado»
 escrito) quedan manuales, a nombre del usuario de la máquina; un nombre escrito en el comando no cuenta. Por las demás
 vías (la ventana de permiso), sin `--approved-by` ni `--delegated-by`, la línea queda automática «sin nombrar». La maqueta la

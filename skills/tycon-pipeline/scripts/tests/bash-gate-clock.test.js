@@ -610,18 +610,24 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     // el freno de juguete: sale como dice su entrada, o se cae; y dice si recibió la marca de hijo
     fs.writeFileSync(hijo, [
       "const { salida } = JSON.parse(require('fs').readFileSync(0, 'utf8'));",
-      "if (!process.argv.includes('--gate-child')) { process.stderr.write('sin la marca'); process.exit(7); }",
+      // el reloj ya le sacó la marca de los argumentos (el freno no la ve) y sabe que es el hijo
+      `if (!require(${JSON.stringify(RELOJ)}).esHijo() || process.argv.includes('--gate-child')) { process.stderr.write('sin la marca'); process.exit(7); }`,
       "process.stdout.write('hijo:' + salida);",
       "if (salida === 'abort') process.abort();",
       "if (salida === 'colgado') setInterval(() => {}, 1000);",
+      // el freno al que se le venció el reloj con algo lanzado: le pide al padre que corte su árbol y espera
+      "else if (salida === 'cortame' || salida === 'cortame0') { process.send({ cortame: salida === 'cortame' ? 2 : 0 }); setInterval(() => {}, 1000); }",
       "else process.exit(salida);",
     ].join('\n'));
     const padre = path.join(d, 'padre.js');
     fs.writeFileSync(padre, [
-      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: Number(process.argv[3]) });`,
-      "process.stdout.write('siguió en este proceso:' + r);",
+      // con `pasar`, el padre lee la entrada antes (como el freno de publicación) y se la da al hijo
+      "const entrada = process.argv[5] === 'pasar' ? require('fs').readFileSync(0, 'utf8') : null;",
+      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: Number(process.argv[3]), frenaSiCae: process.argv[4] !== 'no', entrada });`,
+      // en Windows sigue el hijo y este proceso sale cuando él decide; si no, el freno sigue acá
+      "if (!r) process.stdout.write('siguió en este proceso:' + r);",
     ].join('\n'));
-    const correr = (salida, plataforma = 'win32', margen = 1) => spawnSync(process.execPath, [padre, plataforma, String(margen)], {
+    const correr = (salida, plataforma = 'win32', margen = 1, frenaSiCae = 'si', entrada = 'hereda') => spawnSync(process.execPath, [padre, plataforma, String(margen), frenaSiCae, entrada], {
       input: JSON.stringify({ salida }), encoding: 'utf8', env: { ...process.env, HOME: d, USERPROFILE: d }, timeout: 30000, windowsHide: true,
     });
     let r = correr(0);
@@ -643,6 +649,22 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     // queda en el registro de fallas, como las otras caídas del freno
     const registro = fs.readFileSync(path.join(d, '.claude', '.tycon-pipeline', 'hook-errors.log'), 'utf8');
     assert.match(registro, /on-bash-write-gate FRENÓ POR FALLA: se cayó \(salida 5\)/);
+    // 🔴 Falla con (T-2140): el hijo que pide el corte al vencer su reloj y el padre que no lo corta (sale recién con el
+    // margen) o que no sale con la decisión del hijo
+    // stable-data: lo que se mide es cuánto tardó el padre en salir; no es una fecha
+    const t0 = Date.now();
+    r = correr('cortame', 'win32', 20);
+    assert.strictEqual(r.status, 2, `sale con la decisión del hijo: ${r.stderr}`);
+    assert.ok(Date.now() - t0 < 15000, `corta enseguida, sin esperar el margen (${Date.now() - t0} ms)`);
+    // el freno que al vencer decide dejar pasar (alVencer): el padre corta igual y sale con 0
+    r = correr('cortame0', 'win32', 20);
+    assert.strictEqual(r.status, 0, `deja pasar como decidió el hijo: ${r.stderr}`);
+    // un freno al que una caída no lo frena (los que no son el de escrituras): otra salida pasa tal cual, como sin padre
+    r = correr(5, 'win32', 1, 'no');
+    assert.strictEqual(r.status, 5, r.stderr);
+    // la entrada que el padre ya leyó le llega entera al hijo (la estándar no se lee dos veces)
+    r = correr(2, 'win32', 1, 'si', 'pasar');
+    assert.deepStrictEqual([r.status, r.stdout], [2, 'hijo:2'], r.stderr);
     // fuera de Windows no hay padre: el freno sigue en su proceso, sin leer la entrada
     r = correr(0, 'darwin');
     assert.deepStrictEqual([r.status, r.stdout], [0, 'siguió en este proceso:false']);

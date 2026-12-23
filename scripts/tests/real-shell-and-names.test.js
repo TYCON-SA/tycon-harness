@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const RS = require('./lib/real-shell.js');
-const { wildcardName, gitQuotedName } = require('./lib/disk-names.js');
+const { wildcardName, gitQuotedName, controlName } = require('./lib/disk-names.js');
 
 const WINDOWS_FORBIDDEN = /["*:<>?|]/;
 
@@ -96,6 +96,17 @@ test('DiskNames_Windows_AdmitsThem_AndKeepsTheProperty', () => {
   assert.deepStrictEqual([wildcardName('v', '1', '.js', '?', 'darwin'), wildcardName('a', 'b', '.js', '*', 'linux'), gitQuotedName('b', 'c.md', 'linux')],
     ['v?.js', 'a*.js', 'b"c.md'], 'en Mac y Linux, los de siempre');
   assert.throws(() => wildcardName('a', 'b', '.js', '+'), /el comodín es/);
+});
+
+test('DiskNames_ControlCharacters_WindowsLeavesThemOut_ElsewhereKeepsThem', (t) => {
+  const raro = `otra${String.fromCharCode(10)}Firmado${String.fromCharCode(27)}[2K.html`;
+  assert.strictEqual(controlName(raro, 'win32'), 'otraFirmado[2K.html');
+  assert.doesNotMatch(controlName(raro, 'win32'), WINDOWS_FORBIDDEN);
+  assert.strictEqual(controlName(raro, 'linux'), raro, 'en Mac y Linux, el de siempre');
+  // el de esta máquina se puede crear en su disco
+  const dir = tmp(t);
+  fs.writeFileSync(path.join(dir, controlName(raro)), 'x\n');
+  assert.ok(fs.existsSync(path.join(dir, controlName(raro))));
 });
 
 test('DiskNames_Git_ReadsTheWildcardAsAWildcard_AndQuotesTheOther_InEverySystem', (t) => {

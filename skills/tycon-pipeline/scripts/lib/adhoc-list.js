@@ -648,8 +648,12 @@ function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   if (deLista) return { riesgo: deLista, lista: todo, deLaRama };
   if (!m || (m.fallas && m.fallas.length)) return { riesgo: { regla: 'no-pude-saber', archivo: archivos[0] }, lista: todo, deLaRama };
   const { riesgoDeArchivos } = require('./risk-paths.js');
+  // del riesgo, lo sin versionar que no está en la lista no cuenta: al abrir no hay comando que lo suba (adhoc-base.js
+  // `rutasDe` «riesgo»)
+  const delRiesgo = m.porRepo ? base.rutasDe(m, { allowedFiles: archivos, files: [] }, { como: 'riesgo' }) : {};
   for (const repo of Object.keys(rutas)) {
-    const propios = deLaRama.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f));
+    const cuenta = new Set(delRiesgo[repo] || []);
+    const propios = deLaRama.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f)).filter((rel) => cuenta.has(rel.replace(/\\/g, '/')));
     if (!propios.length) continue;
     let r;
     try { r = riesgoDeArchivos(propios, { repo, carril: 'corto' }); } catch (_) { return { riesgo: { regla: 'no-pude-saber', archivo: path.join(repo, propios[0]) }, lista: todo, deLaRama }; }
