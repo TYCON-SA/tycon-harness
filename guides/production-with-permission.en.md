@@ -57,10 +57,12 @@ You do not need the Azure portal, or someone dictating the commands to you. Each
 approved by **the person** who must be able to authorize that change on that database: with their click in the session
 (also from the phone), or in the system box if they run the gate from their terminal.
 
-1. **Test the connection**: `/opt/tycon/bin/tycon-prod-sql <host> 'select 1'`.
-2. **If the firewall rejects it** (error 40615, «is not allowed to access the server»), the gate says so and gives the
-   command: `/opt/tycon/bin/tycon-prod-sql --open-firewall <host>`. **The session runs it** and the person approves it
-   with their click in the session. It opens the rule for this machine in that session's name, and the rule closes by
+1. **Test the connection**: `/opt/tycon/bin/tycon-prod-sql <host> 'select 1'`. On an Azure SQL, the same click on the
+   statement covers the firewall: if it does not let this machine in, the gate opens its rule in the session's name and
+   then runs the statement, once. The question says so in full, with how long the rule lasts.
+2. **If the firewall still rejects it** (error 40615, «is not allowed to access the server»; for example, the rule has
+   not reached the server yet), the gate says so and gives the command: `/opt/tycon/bin/tycon-prod-sql --open-firewall
+   <host>`. **The session runs it** and the person approves it with their click in the session. It opens the rule for this machine in that session's name, and the rule closes by
    itself when the session ends, or after 8 h. If Claude Code's automatic mode does not let it run, the session tells
    the person in one line, with the command for their terminal: the same one with `--session <id>`.
 3. **Check the state** through the gate, not through `az`: the size and the cap with
@@ -430,6 +432,13 @@ the Azure command that would create the rule, even if you authorize it in the ch
 /opt/tycon/bin/tycon-prod-sql --close-firewall <host>    # cuadro; la cierra
 ```
 
+- **With a query, the same click** (since 2026-12-22): a statement to a production Azure SQL is approved with a question
+  that also covers opening the firewall. With that click, the gate looks at the Keychain without reading the password,
+  tries to get in without the password and, if the firewall rejects it with a public IP, opens the session's rule. Only
+  then does it read the password and run the statement, once. If opening the rule fails, it reads no password and runs
+  nothing. If the try gives no clear answer (network, timeout, a private IP), it opens nothing and the statement reports
+  its error. A server that is not on Azure makes no try, and its question does not name the firewall.
+
 - **A single rule per machine and per server**, with the fixed name `tycon-gate-<id>` (a hash of the
   computer's identifier: it does not say whose machine it is), for a single IP. If your IP changed, the
   same rule is updated; there are never two. The gate does not accept ranges, `0.0.0.0`, «allow Azure
@@ -768,6 +777,11 @@ brake that bothers people for no reason is the one someone ends up turning off.
   once) or `keep` (the copy stays; it is recorded that someone looked). What differs only in what the brake does not
   use is reported and does not stop. A brake installed before its own copy asks for a reinstall one more time only, and
   that notice explains it.
+- **The command reader is built at install time** (since 2026-12-22): it has no copy. `guard-libs/sources.json` keeps
+  the reviewed version (`reviewed`) and marks it `built`. The installer copies `scripts/lib/shell-parse.js` only if it
+  is that version; if not, it installs nothing, says so, and the previous brake keeps stopping. Any change to the reader
+  turns the check red until whoever maintains it reviews it and runs `refresh`, which moves `reviewed` without copying
+  anything. There is no wait: without a reviewed version there would be nothing to install.
 - Safety net: `scripts/tests/prod-access-guard.test.sh`, `tycon-prod-sql.test.sh`, `install-guard.test.sh`
   and the bench cases `40-prod-access-guard.json` / `41-production-notice.json`.
 - Help log: `~/.claude/.tycon-pipeline/production.log` (never the statement, only its fingerprint).

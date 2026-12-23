@@ -152,6 +152,35 @@ T=$(mktemp -d); montar "$T"; mkdir -p "$T/repo/claude-md-blocks/names"
 head -c 900 /dev/zero | tr '\0' 'w' > "$T/repo/claude-md-blocks/names/b.md"; ( cd "$T/repo" && git add -A )
 RC=$(correr "$T"); [ "$RC" = 0 ] && ! grep -q "b (variante Codex" "$T/out.txt" && ! grep -q "lado Codex" "$T/out.txt" && ok "C-20 names/b.md sin .codex no es variante (ni se mide ni reemplaza a b)" || { mal "C-20 exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
 
+# C-28 · 🔴 git falla a mitad de la medición → 2 (no medido no es verde): sin el diff no se ve lo que el commit agrega, y un
+# bloque que está en el índice y no se deja leer no es un bloque que no está. El doble de git falla sólo en la orden que
+# lleva la palabra $GIT_FALLA_EN (sale 128 o, con GIT_FALLA=signal, lo corta una señal) y pasa lo demás al de verdad.
+GB=$(mktemp -d)
+printf '#!/bin/sh\ncase " $* " in *" "$GIT_FALLA_EN" "*) if [ "$GIT_FALLA" = signal ]; then kill -9 $$; fi; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$GB/git"
+chmod +x "$GB/git"; node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$GB/git" || exit 1
+for caso in "diff exit" "diff signal" ":claude-md-blocks/b.md exit" ":claude-md-blocks/b.md signal" "*b.md exit"; do   # «*b.md»: falla también la consulta de si está en el índice
+  T=$(mktemp -d); montar "$T"
+  case "$caso" in
+    diff*) echo 'caso disparador: x' > "$T/repo/claude-md-blocks/b.md" ;;
+    *) head -c 250 /dev/zero | tr '\0' 'y' > "$T/repo/claude-md-blocks/b.md" ;;   # se pasa del techo
+  esac
+  ( cd "$T/repo" && git add -A )
+  RC=$(export PATH="$GB:$PATH" GIT_FALLA_EN="${caso% *}" GIT_FALLA="${caso#* }"; correr "$T")
+  [ "$RC" = 2 ] && grep -q "no medido no es verde" "$T/out.txt" && ok "C-28 git falla en «${caso}»: sale 2 y lo dice" || { mal "C-28 «${caso}» exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
+done
+rm -rf "$GB"
+
+# C-28b · un repo sin commits, y una variante de estilo sin su bloque: git contesta que no está, y se mide como siempre
+T=$(mktemp -d); montar "$T"; rm -rf "$T/repo/.git"
+mkdir -p "$T/repo/claude-md-blocks/suelta"; echo z > "$T/repo/claude-md-blocks/suelta/corto.es.md"
+git init -q -b main "$T/repo"; ( cd "$T/repo" && git add -A )
+RC=$(correr "$T"); [ "$RC" = 0 ] && grep -q "✅ b:" "$T/out.txt" && ! grep -q "suelta" "$T/out.txt" && ok "C-28b sin commits, y con una variante sin su bloque: mide y pasa" || { mal "C-28b exit $RC"; cat "$T/out.txt"; }; rm -rf "$T"
+
+# C-28c · un .md anidado de 2 MB, que no se mide: el tamaño de lo que contesta git no es una falla de git
+T=$(mktemp -d); montar "$T"; mkdir -p "$T/repo/claude-md-blocks/suelta"
+head -c 2097152 /dev/zero | tr '\0' 'v' > "$T/repo/claude-md-blocks/suelta/notas.md"; ( cd "$T/repo" && git add -A )
+RC=$(correr "$T"); [ "$RC" = 0 ] && ok "C-28c un .md anidado de 2 MB no frena" || { mal "C-28c exit $RC"; head -c 600 "$T/out.txt"; }; rm -rf "$T"
+
 # ── Los archivos IMPORTADOS enteros en cada sesión ────────────────────
 # El presupuesto mide los BLOQUES; el README —que el `~/.claude/CLAUDE.md`
 # de cada dev importa ENTERO en cada sesión y en cada subagente— también pesa y hay que medirlo.
@@ -584,6 +613,101 @@ if command -v pwsh >/dev/null 2>&1; then
       || mal "T69 Windows ${nom}: $(head -c 300 "$P/sync-ps1.out")"
   done
 else echo "  ⏭   — T69 Windows: NO MEDIDO (sin pwsh en esta máquina; lo mide la 182)"; fi
+rm -rf "$P"
+
+# ── T70 · con la consola en cp1252 (la de Windows) el sync no corta, y si corta lo dice ────────────────────────────────
+# En Windows, Python escribe a una tubería o un archivo en cp1252, que no tiene «⚠» ni «✓»: el primer aviso tiraba un
+# error, el fail-open lo callaba y el plan quedaba vacío (visto en harness-plan REG-819). PYTHONIOENCODING=cp1252 hace lo
+# mismo en cualquier máquina.
+# 🔴 sin la salida en UTF-8, el plan sale vacío y la salida también; sin el aviso del corte, un CLAUDE.md ilegible pasa
+# callado.
+echo "T70 · Sync_ConsoleCp1252_NoCorta_YElCorteSeDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+H="$P/h-cp1252"; mkdir -p "$H"
+for f in "$RAIZ"/claude-md-blocks/*.md; do
+  n="$(basename "$f" .md)"
+  printf '<!-- TYCON_BLOCK:%s START — generado por una marca de antes · NO EDITAR A MANO -->\nviejo\n<!-- TYCON_BLOCK:%s END -->\n\n' "$n" "$n" >> "$H/CLAUDE.md"
+done
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+UPDS="$(grep -c 'TYCON_BLOCK:.*[[:space:]]update$' "$P/plan.tsv")"
+[ "$UPDS" -gt 0 ] && grep -q "⚠ tycon: bloque CLAUDE.md '.*' desactualizado" "$P/sync.out" \
+  && ok "T70 cp1252: el plan trae ${UPDS} update y la salida dice «⚠ … desactualizado» en UTF-8" \
+  || mal "T70 cp1252: ${UPDS} update en el plan; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+H="$P/h-ilegible"; mkdir -p "$H"
+printf 'mis reglas \xff\xfe que no son UTF-8\n' > "$H/CLAUDE.md"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252
+RC=$?
+[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (UnicodeDecodeError' "$P/sync.out" \
+  && grep -q 'mis reglas' "$H/CLAUDE.md" \
+  && ok "T70 un CLAUDE.md que no se lee: sale 0, lo dice con el motivo y no lo toca" \
+  || mal "T70 CLAUDE.md ilegible: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+# con --check y plan, el corte deja el plan incompleto: lo dice con la frase que harness.js lee («no pude anotar … en el
+# plan»), para que no lo muestre como si estuviera entero
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+  && ok "T70 con --check y plan, el corte dice que el plan quedó incompleto" \
+  || mal "T70 corte con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+rm -rf "$P"
+
+# ── T71 · sin python3 en el PATH el sync no corre, sale 0 y lo dice ───────────────────────────────────────────────────
+# 🔴 sin el aviso, una máquina sin Python 3 se quedaba con las reglas viejas y nadie lo sabía (salía 0 callado).
+# «Sin python3» de verdad: las carpetas del PATH que lo traen se reemplazan por una propia con sus otros archivos (en la
+# Mac python3 está en /usr/bin, junto a lo que el guion necesita), sin python3 ni python.
+echo "T71 · Sync_SinPython3_SaleCeroYLoDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+SINPY="$P/bin-sin-python"; mkdir -p "$SINPY"; RESTO=""
+IFS=: read -ra DIRS_PATH <<< "$PATH"
+for d in "${DIRS_PATH[@]}"; do
+  [ -d "$d" ] || continue
+  if [ -e "$d/python3" ] || [ -e "$d/python3.exe" ]; then
+    for f in "$d"/*; do
+      b="${f##*/}"; [ -f "$f" ] || continue
+      case "$b" in python3*|python|python.exe) continue ;; esac
+      [ -e "$SINPY/$b" ] || ln -s "$f" "$SINPY/$b" 2>/dev/null
+    done
+  else RESTO="$RESTO:$d"; fi
+done
+PATH_SIN_PY="$SINPY$RESTO"
+# en un bash nuevo, como corre el guion: este ya tiene python3 en su tabla de rutas y `command -v` lo seguiría viendo
+if env PATH="$PATH_SIN_PY" bash -c 'command -v python3' >/dev/null 2>&1; then
+  mal "T71 no pude armar un PATH sin python3 (sigue en $(env PATH="$PATH_SIN_PY" bash -c 'command -v python3'))"
+else
+  H="$P/h-sin-python"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
+  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY"
+  RC=$?
+  [ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md no corrió: falta python3 en el PATH' "$P/sync.out" \
+    && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
+    && ok "T71 sin python3: sale 0, lo dice y no toca el CLAUDE.md" \
+    || mal "T71 sin python3: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+  : > "$P/plan.tsv"
+  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+  node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+    && ok "T71 con --check y plan, dice que el plan quedó incompleto" \
+    || mal "T71 sin python3 con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+fi
+rm -rf "$P"
+
+# ── T72 · un python3 que está pero no arranca: el sync sale 0 y lo dice ───────────────────────────────────────────────
+# 🔴 un python3 roto (en Windows, el atajo de la Tienda: está en el PATH y sólo dice «Python was not found» por stderr)
+# moría antes del try: el guion salía 0 sin una palabra por stdout, que es lo que el instalador lee.
+echo "T72 · Sync_Python3Roto_SaleCeroYLoDice"
+P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+mkdir -p "$P/bin-py-roto"
+printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$P/bin-py-roto/python3"; chmod +x "$P/bin-py-roto/python3"
+H="$P/h-py-roto"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
+sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH"
+RC=$?
+[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (python3 salió 49)' "$P/sync.out" \
+  && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
+  && ok "T72 python3 roto: sale 0, lo dice con su código y no toca el CLAUDE.md" \
+  || mal "T72 python3 roto: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+: > "$P/plan.tsv"
+sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
+  && ok "T72 con --check y plan, dice que el plan quedó incompleto" \
+  || mal "T72 python3 roto con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
 rm -rf "$P"
 
 echo

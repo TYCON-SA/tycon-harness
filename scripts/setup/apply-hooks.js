@@ -652,11 +652,11 @@ function oldFileState(cmd, rel) {
   if (!hit) return 'unknown';
   return fs.existsSync(hit) ? 'there' : 'gone';
 }
-/** posix: ¿el comando nombra ese archivo? Tal cual, o por otra ruta absoluta (entre comillas) al mismo archivo. */
+/** posix: ¿el comando nombra ese archivo? Tal cual, con cualquiera de las dos barras, o por otra ruta absoluta (entre comillas) al mismo archivo. */
 function namesFile(cmd, abs) {
   // la entrada del grupo de frenos de consola nombra a sus frenos en los argumentos: la identifica sólo su guion
   const c = preBashHead(cmd);
-  if (c.includes(abs)) return true;
+  if (fwd(c).includes(fwd(abs))) return true;
   const want = fileId(abs);
   return quotedPaths(c).some((q) => path.isAbsolute(q) && q !== abs && fileId(q) === want);
 }
@@ -725,7 +725,9 @@ const escapeRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * nombra un lugar viejo después (una forma que no se reconoce) se avisa. Devuelve `{ moved: [{ event, from, to }],
  * stuck: [{ event, path, why }] }`.
  */
-function relocateLegacyHooks(settings, { home, windows, env = {}, moves = legacyMoves(home, env) }) {
+function relocateLegacyHooks(settings, { home, windows: windowsForm, env = {}, moves = legacyMoves(home, env) }) {
+  // en una máquina Windows las rutas vienen con cualquiera de las dos barras, también con la forma de consola
+  const windows = windowsForm || process.platform === 'win32';
   const out = { moved: [], stuck: [] };
   const hooks = settings && settings.hooks;
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks) || !moves.length) return out;
@@ -796,13 +798,19 @@ function runnerFor(spec) {
 }
 // Un hook `.js` en cualquiera de sus dos formas: `node "<guion>"` o la ruta del Node del arnés,
 // sin comillas (`…/node/current/bin/node "<guion>"`, `C:/…/node.exe "<guion>"`) o con comillas (`"…/node" "<guion>"`).
-const JS_RUNNER = /(?:^|[\s/"])node(?:\.exe)?"?\s+"/i;
+const JS_RUNNER = /(?:^|[\s/\\"])node(?:\.exe)?"?\s+"/i;
 /** El intérprete escrito al principio de un comando: lo que va antes de ` "<guion>"` (con sus comillas si las trae). */
 function leadingInterpreter(cmd) {
   const m = /^\s*("[^"]+"|[^\s"]+)\s+"/.exec(String(cmd || ''));
   return m ? m[1] : null;
 }
 const fwd = (p) => String(p).replace(/\\/g, '/');
+/**
+ * Una ruta como se escribe en un comando: en Windows, con barras normales. También con `--platform posix`, que ahí es el
+ * instalador de consola corrido por Git Bash: con barras invertidas, owner-approvals.js toma por ajenos los ganchos del
+ * arnés. En Mac y Linux, tal cual: la barra invertida puede ser parte de un nombre.
+ */
+const inCommand = (p, windows = false) => (windows || process.platform === 'win32' ? fwd(p) : p);
 const nameOf = (spec) => spec.replace(/^@tcg:/, '');
 
 /** Tres resultados, nunca dos: tiene \r\n · no tiene · no se pudo leer (con el motivo). */
@@ -893,6 +901,10 @@ const ENV_CANONICAL = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1' };
  * Cómo empieza el comando de un hook (el intérprete y lo que va delante del guion), según la plataforma, el Node del
  * arnés (`o.interp`), el piso de Node (`o.floor`) y el lanzador de Windows (`o.runSh`). Lo usan el aplicador y el banco
  * de controles, que lanza un freno con el mismo comando que queda registrado.
+ *
+ * El piso y el lanzador salen por el mismo árbol que el guion (`script`, como queda escrito en el comando) si por ahí
+ * son el mismo archivo. Un guion que nombra el lugar del arnés con un lanzador que nombra la carpeta del clon deja al
+ * freno sin arrancar cuando el clon cambia de carpeta, y un freno que no arranca no frena.
  */
 function hookHeads(o) {
   const windows = o.platform === 'windows';
@@ -907,7 +919,16 @@ function hookHeads(o) {
   const switchedOff = Boolean(o.interp && o.interp.switch === 'off');
   const useFloor = !ownNode && !switchedOff && Boolean(floorAbs) && fs.existsSync(floorAbs);
   const isGate = (h) => h.event === 'PreToolUse' && h.effect === 'blocks';
-  const jsHead = (h) => (useFloor ? `node "${windows ? fwd(floorAbs) : floorAbs}"${isGate(h) ? ' --gate' : ''}` : jsPrefix);
+  // `file` (una pieza de scripts/<carpeta>/) por el árbol de `script`; si ahí no está, es otro archivo o no se puede
+  // saber, `file` tal cual
+  const beside = (file, h, script) => {
+    const rel = specRepoPath(h.spec);
+    if (!script || !fwd(script).toLowerCase().endsWith(`/${rel.toLowerCase()}`)) return file;
+    const here = path.join(script.slice(0, -rel.length), ...file.split(/[\\/]/).slice(-3));
+    return !unsafeChar(here) && fs.existsSync(here) && fileId(here) === fileId(file) ? here : file;
+  };
+  const written = (file, h, script) => { const p = beside(file, h, script); return inCommand(p, windows); };
+  const jsHead = (h, script) => (useFloor ? `node "${written(floorAbs, h, script)}"${isGate(h) ? ' --gate' : ''}` : jsPrefix);
   // un freno con lanzador (`launcher` en la lista) va detrás de él: `bash "<lanzador>" <intérprete> "<guion>"`. En
   // Windows no: la herramienta lanza ahí los ganchos con el bash de Git y el lanzador no está medido (límite declarado)
   const launcherOf = (h) => {
@@ -921,9 +942,9 @@ function hookHeads(o) {
   // como la respuesta «deny» con 0. PowerShell cambia el 2 de un programa por 1, que el asistente toma como aviso, y el
   // freno dejaba pasar el comando. La entrada única de los frenos de consola (`members`) ya contesta así sola
   const jsGateWin = (h) => windows && isGate(h) && runnerFor(h.spec) === 'node' && !h.members;
-  const headFor = (h) => {
-    if (jsGateWin(h)) return `${jsHead(h)} "${fwd(runShAbs)}" --gate`;
-    return launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}` : jsHead(h);
+  const headFor = (h, script) => {
+    if (jsGateWin(h)) return `${jsHead(h, script)} "${written(runShAbs, h, script)}" --gate`;
+    return launcherOf(h) ? `bash "${written(launcherOf(h), h, script)}" ${jsHead(h, script)}` : jsHead(h, script);
   };
   // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
   // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
@@ -933,9 +954,9 @@ function hookHeads(o) {
   // `node`, y en una con Git Bash y sin `node` en el PATH el freno no correría y el comando pasaría sin revisar. Sin ese
   // Node, o sin el lanzador en el árbol, va `bash "<guion>"`
   const shViaNode = windows && ownNode && Boolean(runShAbs) && fs.existsSync(runShAbs);
-  const shHead = (h) => (shViaNode ? `${jsHead(h)} "${fwd(runShAbs)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
-  const headOf = (h, runner) => (runner === 'node' ? headFor(h) : runner === 'bash' ? shHead(h) : runner);
-  return { jsHead, launcherOf, headFor, runShAbs, runShOk, shViaNode, shHead, headOf, jsGateWin };
+  const shHead = (h, script) => (shViaNode ? `${jsHead(h, script)} "${written(runShAbs, h, script)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
+  const headOf = (h, runner, script) => (runner === 'node' ? headFor(h, script) : runner === 'bash' ? shHead(h, script) : runner);
+  return { written, jsHead, launcherOf, headFor, runShAbs, runShOk, shViaNode, shHead, headOf, jsGateWin };
 }
 
 /**
@@ -945,7 +966,7 @@ function hookHeads(o) {
 function windowsHookCommand(h, script, o = {}) {
   const heads = hookHeads(Object.assign({}, o, { platform: 'windows' }));
   const members = (h.members || []).map((m) => ` --member "${fwd(m.file)}" "${m.matcher}"`).join('');
-  return `${heads.headOf(h, runnerFor(h.spec))} "${fwd(script)}"${members}`;
+  return `${heads.headOf(h, runnerFor(h.spec), script)} "${fwd(script)}"${members}`;
 }
 
 function applyToSettings(settings, o) {
@@ -954,9 +975,9 @@ function applyToSettings(settings, o) {
   // tres clases de spec: `@tcg:` (scripts/hooks del árbol), `@int:` (integrations/ del árbol) y el resto (skills/)
   const intDir = o.integrationsDir || path.join(path.dirname(path.dirname(o.hooksDir)), 'integrations');
   const resolve = (spec) => {
-    if (spec.startsWith('@tcg:')) return path.join(o.hooksDir, spec.slice(5));
+    if (spec.startsWith('@tcg:')) return inCommand(path.join(o.hooksDir, spec.slice(5)));
     const i = intSpec(spec);
-    return i ? path.join(intDir, i.name, i.rel) : path.join(o.skills, spec);
+    return inCommand(i ? path.join(intDir, i.name, i.rel) : path.join(o.skills, spec));
   };
   const repoPathOf = (spec) => {
     if (spec.startsWith('@tcg:')) return `scripts/hooks/${spec.slice(5)}`;
@@ -996,7 +1017,7 @@ function applyToSettings(settings, o) {
   const r = { added: [], existed: [], removed: [], missing: [], notInstalled: [], deferred: [], normalized: [], reformed: [], retimed: [], present: [], topAdded: [], envAdded: [] };
   // lo que se guarda en la lista del gancho único al prender: las formas de antes, con las de ahora encima
   r.shapes = keptShapes;
-  const { jsHead, launcherOf, headFor, runShAbs, shViaNode, shHead, headOf, jsGateWin, runShOk } = hookHeads(o);
+  const { written, jsHead, launcherOf, headFor, runShAbs, shViaNode, shHead, headOf, jsGateWin, runShOk } = hookHeads(o);
   // En Windows, un freno JS que no puede ir por el lanzador (falta en el árbol, o su ruta o la del freno traen un
   // carácter que un shell leería mal) no se registra en otra forma: esa avisaría y no frenaría por PowerShell. No se
   // escribe nada, como con una lista rota, y se nombra cada uno
@@ -1039,7 +1060,7 @@ function applyToSettings(settings, o) {
         const cmd = preBashHead(cmdOf(hk));
         const cmdFwd = fwd(cmd);
         let why = null; let what = null;
-        const sup = o.list.superseded.find((s) => (windows ? invokesRepoPath(cmd, s) : cmd.includes(s) && JS_RUNNER.test(cmd)));
+        const sup = o.list.superseded.find((s) => (windows ? invokesRepoPath(cmd, s) : cmdFwd.includes(s) && JS_RUNNER.test(cmdFwd)));
         // la ruta vieja de un hook de integración que queda como está (no se sabe qué herramienta eligió) no se saca:
         // sacarla dejaría a la herramienta sin su hook hasta que la configuración se lea
         // …salvo que su archivo ya no exista: un hook que apunta a un archivo movido sólo da error; sale, y si se sabe su
@@ -1065,7 +1086,7 @@ function applyToSettings(settings, o) {
           if (g) { what = g; why = PRE_BASH_WHY; }
         }
         if (!what) {
-          const lf = o.list.legacy.find((f) => cmd.includes(f) || (windows && cmdFwd.includes(f)));
+          const lf = o.list.legacy.find((f) => cmd.includes(f) || cmdFwd.includes(f));
           if (lf) { what = lf; why = 'legacy path migrado a @tcg (repo guides)'; }
         }
         if (what) r.removed.push({ event: ev, relpath: what, why }); else kept.push(hk);
@@ -1127,7 +1148,8 @@ function applyToSettings(settings, o) {
     // un `.sh` en Windows pasa a la forma con el lanzador (o se queda en ella), con el guion como estaba escrito si existe
     if (runner === 'bash' && shViaNode) {
       const sc = scriptOf(cmd);
-      const next = keepSameFilePaths(`${shHead(h)} "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`, cmd);
+      const script = sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd;
+      const next = keepSameFilePaths(`${shHead(h, script)} "${script}"`, cmd);
       return next === String(cmd).trim() ? null : next;
     }
     // sin el Node del arnés, un `.sh` de Windows escrito con el lanzador vuelve a `bash "<guion>"` (ver shHead)
@@ -1141,14 +1163,14 @@ function applyToSettings(settings, o) {
     const launched = /^\s*bash\s+"[^"]*node-missing-launcher\.sh"\s+/.exec(String(cmd || ''));
     const now = leadingInterpreter(launched ? String(cmd).slice(launched[0].length) : cmd);
     // sólo un intérprete que es un Node (`node`, o una ruta que termina en node/node.exe): otro comando no se toca
-    if (!now || !/(?:^|[/"])node(?:\.exe)?"?$/i.test(now)) return null;
+    if (!now || !/(?:^|[/\\"])node(?:\.exe)?"?$/i.test(now)) return null;
     // el guion queda como estaba escrito si existe; la ruta de una versión, borrada o no, vuelve a la estable
     const old = scriptOf(cmd);
-    const script = old && fs.existsSync(old) && !deadSame(cmd, h) ? old : absCmd;
-    // el lanzador queda como estaba escrito si existe (como el guion): correr el aplicador por el enlace o por el clon no
-    // cambia la línea
+    const script = old && fs.existsSync(old) && !deadSame(cmd, h) ? inCommand(old) : absCmd;
+    // el lanzador escrito queda si existe, y sale por el árbol del guion si ahí es el mismo archivo: correr el aplicador
+    // por el enlace o por el clon no cambia la línea
     const keptL = launched && /"([^"]+)"/.exec(launched[0])[1];
-    const head = launcherOf(h) && keptL && fs.existsSync(keptL) ? `bash "${keptL}" ${jsHead(h)}` : headFor(h);
+    const head = launcherOf(h) && keptL && fs.existsSync(keptL) ? `bash "${written(keptL, h, script)}" ${jsHead(h, script)}` : headFor(h, script);
     const next = keepSameFilePaths(`${head} "${script}"`, cmd);
     return next === String(cmd).trim() ? null : next;
   };
@@ -1242,7 +1264,7 @@ function applyToSettings(settings, o) {
     // un .sh que se queda sin juzgar, tampoco) (fuera de la enumeración: el informe en JSON que lee el .ps1 queda igual)
     if (Array.isArray(h.members)) Object.defineProperty(r, 'preBashWritten', { value: groupMembers.filter((m) => !m.held).map((m) => m.spec), enumerable: false, configurable: true });
     const memberArgs = groupMembers.map((m) => ` --member "${m.file}" "${m.matcher}"`).join('');
-    const command = `${headOf(h, runner)} "${absCmd}"${memberArgs}`;
+    const command = `${headOf(h, runner, absCmd)} "${absCmd}"${memberArgs}`;
     // la entrada del grupo no pasa por `reform` (que la rearmaría sin sus argumentos): se compara entera. La cabeza (el
     // intérprete y el guion) queda como estaba escrita si `reform` no la cambiaría, y los frenos van si son otros; un freno
     // que ya estaba queda con su ruta como estaba escrita (correr el aplicador por el enlace o por el clon no cambia la línea)
@@ -1294,7 +1316,7 @@ function applyToSettings(settings, o) {
       // el mismo hook en la otra forma del intérprete: se reescribe ESE comando, en su lugar (misma posición, matcher y
       // `async`), y se informa como cambio de forma
       const next = h.members ? regroup(cmdOf(found)) : reform(cmdOf(found), runner, h, absCmd);
-      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: headOf(h, runner) }); found.command = next; }
+      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: headOf(h, runner, scriptOf(next)) }); found.command = next; }
       // el mismo hook escrito otra vez en el grupo (la ruta de una versión borrada al lado de la viva, lo que dejaba el
       // aplicador anterior): queda uno solo, el ya reescrito, sin importar en qué orden estaban
       const emptied = [];
@@ -1302,7 +1324,7 @@ function applyToSettings(settings, o) {
         if (!entry || normMatcher(entry.matcher) !== target || !Array.isArray(entry.hooks)) continue;
         const kept = scriptOf(found.command);
         const keep = entry.hooks.filter((hk) => hk === found || !sameHook(cmdOf(hk), h, abs, runner)
-          || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && scriptOf(cmdOf(hk)) !== kept));
+          || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && fwd(scriptOf(cmdOf(hk))) !== fwd(kept)));
         if (keep.length !== entry.hooks.length) {
           // en otro grupo con el mismo filtro (un «*» al lado de uno sin filtro, lo que dejaba el aplicador de antes), o
           // con la ruta de una versión borrada en el mismo grupo
@@ -1336,7 +1358,7 @@ function applyToSettings(settings, o) {
     if (carried) {
       hookObj = carried.hook; label = `${h.label} — matcher ${normMatcher(carried.matcher) ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
       const next = h.members ? regroup(cmdOf(hookObj)) : reform(cmdOf(hookObj), runner, h, absCmd);
-      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: headOf(h, runner) }); hookObj.command = next; }
+      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: headOf(h, runner, scriptOf(next)) }); hookObj.command = next; }
     }
     else hookObj = { type: 'command', command };
     withRewake(hookObj, h);
