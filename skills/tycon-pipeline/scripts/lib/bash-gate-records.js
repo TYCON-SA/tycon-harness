@@ -128,11 +128,11 @@ const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rv
  * Casos: scripts/controls-bench/cases/hooks/01-frenos-duros.json
  */
 function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
-  // las constancias firmadas: las de cambio de control, la del salteo del pase adversarial y el registro del arnés
-  // (`gates.log`), que lleva el renglón de la firma del salteo
+  // las constancias firmadas: las de cambio de control, la del salteo del pase adversarial y los registros del arnés
+  // (`gates.log`, que lleva el renglón de la firma del salteo, y `signatures.jsonl`, de donde la leen los frenos)
   const { signedRecordKind } = require('./story-gate.js');
   const installedTree = require('./installed-tree.js');
-  const registros = stateDir ? [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean).map((d) => path.join(d, 'gates.log')))] : [];
+  const registros = stateDir ? [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean).flatMap((d) => [path.join(d, 'gates.log'), path.join(d, 'signatures.jsonl')]))] : [];
   // la ruta real de cada ruta, una vez por llamada y por decisión del freno (lib/bash-gate-decision-memo.js; esta función
   // se llama a sí misma por cada `git` de un guion): un guion de pruebas que el comando corre trae miles de redirecciones
   // a las mismas pocas rutas, y cada una se seguía parte por parte en el disco (45 mil preguntas por 223 rutas, `/dev/null`

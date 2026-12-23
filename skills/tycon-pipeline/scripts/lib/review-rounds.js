@@ -211,7 +211,15 @@ function renglonesDe({ stateDir, story, nombres }) {
     let g; try { g = JSON.parse(l); } catch (_) { continue; }
     if (g && nombres.includes(g.name) && String(g.story) === String(story)) out.push(g);
   }
-  return out;
+  if (!nombres.some((n) => /-signed$/.test(n))) return out;
+  // desde el corte, también las del registro común, en su lugar (signature-log.js `conFirmasDelComun`). La firma de una
+  // vuelta extra dice de qué sesión es: perderla le quitaría la vuelta a esa sesión, y la próxima le saldría sin firma.
+  // Por eso cuenta la de cualquiera de los dos registros
+  // Con el registro común ilegible, lo de gates.log
+  try {
+    return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+      .conFirmasDelComun(stateDir, out, { cualquiera: true }).filter((g) => nombres.includes(g.name) && String(g.story) === String(story));
+  } catch (_) { return out; }
 }
 
 /**
