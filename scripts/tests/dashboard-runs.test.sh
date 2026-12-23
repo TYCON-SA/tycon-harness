@@ -35,7 +35,7 @@ sin_permiso() {
       cat > "${carpeta}.sin-permiso.js" <<'JS'
 const fs = require('fs'), path = require('path');
 const cerrada = path.resolve(__filename.slice(0, -'.sin-permiso.js'.length)) + path.sep;
-for (const f of ['statSync', 'lstatSync']) {
+for (const f of ['statSync', 'lstatSync', 'readdirSync']) {
   const real = fs[f];
   fs[f] = (p, ...a) => { if (path.resolve(String(p)).startsWith(cerrada)) throw Object.assign(new Error(`EACCES: permission denied, ${f} '${p}'`), { code: 'EACCES' }); return real(p, ...a); };
 }

@@ -499,8 +499,9 @@ test('T42 al terminar, cada ejecución borra SU candado y no el de otro', () => 
 test('T43 "no tengo permiso para mirarlo" NO es "está muerto"', () => {
   // Un proceso de otro usuario devuelve permiso denegado al preguntar si vive. Leerlo como muerto
   // roba un candado cuyo dueño sigue corriendo. El pid 1 (launchd/init) es de root: sirve de sonda.
+  // En Windows no hay pid 1: el del sistema es el 4, y tampoco se deja mirar.
   const b = banco();
-  escribir(b.lock, { pid: 1, ts: new Date().toISOString(), maquina: 'root' });
+  escribir(b.lock, { pid: EN_WINDOWS ? 4 : 1, ts: new Date().toISOString(), maquina: 'root' });
   assert.strictEqual(E.estadoDelCandado(b.lock, Date.now()).libre, false,
     'ante "no puedo verlo", el candado se respeta');
 
@@ -1330,20 +1331,21 @@ function instalarEn(b, maquina, extra = []) {
   return { r, plist: path.join(agentes, 'ar.com.tycon.examen-periodico.plist'), agentes };
 }
 
-test('T25b el disparador se instala SÓLO en la máquina designada', () => {
+test('T25b el disparador se instala SÓLO en la máquina designada', async (t) => {
   const b = banco();
   const otra = instalarEn(b, 'equipo-deva');
   assert.strictEqual(otra.r.status, 0);
   assert.ok(!fs.existsSync(otra.plist), '🔴 en una notebook del equipo no queda tarea programada');
-  if (EN_WINDOWS) return;   // la mitad que sigue instala la tarea de la Mac
 
-  const mini = instalarEn(b, 'Devas-Mac-mini');
-  assert.strictEqual(mini.r.status, 0);
-  assert.ok(fs.existsSync(mini.plist), 'en el mini sí');
-  const xml = fs.readFileSync(mini.plist, 'utf8');
-  assert.match(xml, /<key>Weekday<\/key><integer>2<\/integer>/, 'martes');
-  assert.match(xml, /<key>Weekday<\/key><integer>5<\/integer>/, 'viernes');
-  assert.match(xml, /periodic-exam\.js/);
+  await t.test('en la designada sí, con sus días', { skip: SOLO_MAC }, () => {
+    const mini = instalarEn(b, 'Devas-Mac-mini');
+    assert.strictEqual(mini.r.status, 0);
+    assert.ok(fs.existsSync(mini.plist), 'en el mini sí');
+    const xml = fs.readFileSync(mini.plist, 'utf8');
+    assert.match(xml, /<key>Weekday<\/key><integer>2<\/integer>/, 'martes');
+    assert.match(xml, /<key>Weekday<\/key><integer>5<\/integer>/, 'viernes');
+    assert.match(xml, /periodic-exam\.js/);
+  });
 });
 
 test('T33 el_disparador_se_retira_de_la_maquina_que_dejo_de_serlo', { skip: SOLO_MAC }, () => {
@@ -1695,7 +1697,7 @@ test('T49 la resolución cae al nombre pelado cuando la herramienta no está al 
 // como la real con TYCON_EXAM_REAL_HOME (el control de abajo).
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que no es la del usuario, launchd no se toca', () => {
+test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que no es la del usuario, launchd no se toca', async (t) => {
   const b = banco();
   const nodeFalso = binDeNode(b);
   const agentes = path.join(b.raiz, 'LaunchAgents');
@@ -1736,12 +1738,13 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
   assert.ok(fs.existsSync(plist), 'y no borra nada');
   fs.rmSync(plist);
 
-  if (EN_WINDOWS) return;   // el control que sigue instala la tarea de la Mac
   // Control: con esa misma HOME declarada como la del usuario, la misma corrida SÍ llega a launchctl — la que calla es la guarda.
-  const r3 = correrCon(['--install-task'], { TYCON_EXAM_REAL_HOME: b.casa });
-  assert.strictEqual(r3.status, 0, `${r3.stdout}\n${r3.stderr}`);
-  assert.ok(fs.existsSync(plist), 'con la HOME real, instala');
-  assert.match(fs.readFileSync(bitacora, 'utf8'), /bootstrap/, 'y registra la tarea');
+  await t.test('control: con la HOME del usuario, instala y registra la tarea', { skip: SOLO_MAC }, () => {
+    const r3 = correrCon(['--install-task'], { TYCON_EXAM_REAL_HOME: b.casa });
+    assert.strictEqual(r3.status, 0, `${r3.stdout}\n${r3.stderr}`);
+    assert.ok(fs.existsSync(plist), 'con la HOME real, instala');
+    assert.match(fs.readFileSync(bitacora, 'utf8'), /bootstrap/, 'y registra la tarea');
+  });
 });
 
 // ── T32 ─────────────────────────────────────────────────────────────────────
@@ -1801,18 +1804,19 @@ test('T72 exam_days_in_english: los siete días se escriben en inglés; sin día
 // La negativa sale por la salida normal, no sólo por la de error: el instalador llama
 // al guion con esa salida tapada, y en la máquina designada nadie se enteraría. Además un valor que no es lista no escribe el
 // disparador con los días de siempre antes de caerse. 🔴 Falla si la salida normal viene vacía, o si con "monday" queda plist.
-test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el instalador no tapa), también con un valor que no es lista; --dry-run marca el día raro', () => {
-  // la negativa por el día es de la tarea de la Mac; en Windows queda la otra mitad, la de --dry-run
-  for (const scheduled_days of EN_WINDOWS ? [] : [['tuesday', 'friyay'], 'monday']) {
-    for (const extra of [[], ['--check']]) {
-      const b = banco({ config: { scheduled_days } });
-      const { r, plist } = instalarEn(b, 'Devas-Mac-mini', extra);
-      const caso = `${JSON.stringify(scheduled_days)} ${extra.join(' ')}`;
-      assert.strictEqual(r.status, 2, `${caso}: se niega (${r.stderr})`);
-      assert.ok(!fs.existsSync(plist), `${caso}: no escribe el disparador`);
-      assert.match(r.stdout || '', /NO instalo el disparador del examen/, `${caso}: lo dice por la salida normal — «${r.stdout}»`);
+test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el instalador no tapa), también con un valor que no es lista; --dry-run marca el día raro', async (t) => {
+  await t.test('la negativa por el día, al instalar la tarea', { skip: SOLO_MAC }, () => {
+    for (const scheduled_days of [['tuesday', 'friyay'], 'monday']) {
+      for (const extra of [[], ['--check']]) {
+        const b = banco({ config: { scheduled_days } });
+        const { r, plist } = instalarEn(b, 'Devas-Mac-mini', extra);
+        const caso = `${JSON.stringify(scheduled_days)} ${extra.join(' ')}`;
+        assert.strictEqual(r.status, 2, `${caso}: se niega (${r.stderr})`);
+        assert.ok(!fs.existsSync(plist), `${caso}: no escribe el disparador`);
+        assert.match(r.stdout || '', /NO instalo el disparador del examen/, `${caso}: lo dice por la salida normal — «${r.stdout}»`);
+      }
     }
-  }
+  });
   const b = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });
   const dry = spawnSync(process.execPath, [EXAMEN, '--dry-run'], { encoding: 'utf8', env: { ...process.env, HOME: b.casa, TYCON_EXAM_CONFIG: b.rutaCfg } });
   assert.match(dry.stdout || '', /friyay.*no es un día|no es un día.*friyay/, `--dry-run marca el día que no existe — «${dry.stdout}»`);
@@ -2222,7 +2226,7 @@ test('T4b EngramFolderFromPath_NotFixed @ac-2: la carpeta sale del PATH, tambié
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anotacion-'));
   TMPS.push(dir);
   const file = path.join(dir, 'exam-tools.json');
-  const mac = R.anotarCarpetas({ env: { PATH: '/srv/propio/bin:/usr/bin' }, file, ejecutable: (p) => p === '/srv/propio/bin/engram' });
+  const mac = R.anotarCarpetas({ env: { PATH: '/srv/propio/bin:/usr/bin' }, file, platform: 'darwin', ejecutable: (p) => p === '/srv/propio/bin/engram' });
   assert.strictEqual(mac.engram, '/srv/propio/bin');
   const win = R.anotarCarpetas({ env: { PATH: 'C:\\Windows;D:\\herramientas\\engram' }, file, platform: 'win32',
     ejecutable: (p) => p === 'D:\\herramientas\\engram\\engram.exe' || p === 'D:\\herramientas\\engram\\claude.cmd' });

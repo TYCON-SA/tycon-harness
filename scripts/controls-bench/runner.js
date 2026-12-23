@@ -244,7 +244,7 @@ function lanzable(bin, env) {
  * intérprete que no está da `ENOENT`, como antes.
  */
 function lanzarGancho(bin, args, opciones, ctx) {
-  // `ctx.platform` puede simular otro sistema para lo que el caso juzga; cómo se lanza un proceso lo decide el de verdad
+  // en Windows, el real o el simulado por el caso (`ctx.platform`), se lanza directo: lo de abajo necesita un sh
   if (platformOf(ctx) === 'win32' || process.platform === 'win32') return spawnSync(bin, args, opciones);
   const sinLanzar = (code, detalle) => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error(`spawnSync ${bin} ${detalle || code}`), { code, path: bin }) });
   if (!lanzable(bin, opciones.env)) return sinLanzar('ENOENT');

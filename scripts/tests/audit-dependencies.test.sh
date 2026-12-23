@@ -152,12 +152,12 @@ rc=$(corre --type nuget --block)
 { [ "$rc" -eq 2 ] && grep -q "NO MEDIDO" "$TMP/out.txt" && grep -q "packages.config: 2 proyecto" "$TMP/out.txt" && grep -q "Api/packages.config" "$TMP/out.txt"; } \
   && ok "con packages.config sale 2 y lo nombra, aunque la lista de dotnet venga vacía" || no "packages.config salió $rc: $(cat "$TMP/out.txt")"
 # un nombre de carpeta con un carácter de control no llega al informe tal cual
-rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/$(printf 'Ra\033[31mro')"; : > "$TMP/repo/x.sln"
-echo '<packages />' > "$TMP/repo/$(printf 'Ra\033[31mro')/packages.config"
+# (Windows no admite el de escape, 033, en un nombre: ahí va el de borrado, 177, que también es de control)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CTRL="$(printf '\177')" ;; *) CTRL="$(printf '\033')" ;; esac
+rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/Ra${CTRL}[31mro"; : > "$TMP/repo/x.sln"
+echo '<packages />' > "$TMP/repo/Ra${CTRL}[31mro/packages.config"
 rc=$(corre --type nuget)
-# Windows no admite ese carácter en un nombre: el bash de Git guarda otro en su lugar, que no es de control
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) RARO='Ra.*\[31mro/packages.config' ;; *) RARO='Ra?\[31mro/packages.config' ;; esac
-{ [ "$rc" -eq 2 ] && grep -q "$RARO" "$TMP/out.txt" && ! grep -q "$(printf '\033')" "$TMP/out.txt"; } \
+{ [ "$rc" -eq 2 ] && grep -q 'Ra?\[31mro/packages.config' "$TMP/out.txt" && ! grep -q "$CTRL" "$TMP/out.txt"; } \
   && ok "una ruta con un carácter de control sale saneada en el motivo" || no "ruta con control salió $rc: $(cat -v "$TMP/out.txt")"
 # lo que está en lo restaurado o lo compilado no es un proyecto del repo
 rm -rf "$TMP/repo"; mkdir -p "$TMP/repo/packages/Algo.1.0" "$TMP/repo/Api/bin" "$TMP/repo/Api/obj" "$TMP/repo/node_modules/x"; : > "$TMP/repo/x.sln"
