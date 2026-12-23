@@ -26,7 +26,7 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 const { core } = require('./check-core-neutrality.js');
 
 const RULES = 'scripts/ci/core-pack-names.json';
@@ -39,7 +39,7 @@ const MAX_BUFFER = 512 * 1024 * 1024;
 class LookError extends Error {}
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'color.ui=never', ...args], { encoding: 'utf8', maxBuffer: MAX_BUFFER, windowsHide: true });
+  const r = runGit(repo, ['-c', 'color.ui=never', ...args], { maxBuffer: MAX_BUFFER });
   if (r.error) throw new LookError(`git no corrió (${r.error.code || r.error.message})`);
   return r;
 }
@@ -52,7 +52,7 @@ function inIndex(repo, rel) {
 function indexed(repo, rel) {
   const r = git(repo, ['show', `:${rel}`]);
   if (r.status !== 0) throw new LookError(`${rel} está en el índice y no se puede leer (git show salió con ${r.status})`);
-  return r.stdout;
+  return r.raw;
 }
 
 /** Las reglas, del índice. Mal escritas o ausentes: no se puede mirar. */
@@ -72,7 +72,7 @@ function rulesOf(repo) {
 function ownPacks(repo) {
   const r = git(repo, ['ls-files', '-z', '--', 'packs/*/pack.json']);
   if (r.status !== 0) throw new LookError(`git ls-files salió con ${r.status}`);
-  return new Set(r.stdout.split('\0').filter(Boolean).map((rel) => rel.split('/')[1]));
+  return new Set(r.raw.split('\0').filter(Boolean).map((rel) => rel.split('/')[1]));
 }
 
 /** ¿Esta línea nombra un paquete de afuera o un producto? */
@@ -93,10 +93,10 @@ function measure(repo, rules) {
   // archivos; el conteo de verdad lo hace la expresión de acá
   const pattern = ['packs/', ...rules.products].join('|');
   const g = git(repo, ['grep', '--cached', '-l', '-I', '-i', '-E', '-z', '-e', pattern]);
-  if (g.status !== 0 && g.status !== 1) throw new LookError(`git grep salió con ${g.status}: ${(g.stderr || '').trim().slice(0, 200)}`);
+  if (g.status !== 0 && g.status !== 1) throw new LookError(`git grep salió con ${g.status}: ${g.err.slice(0, 200)}`);
   const matches = lineMatcher(rules.products, own);
   const out = {};
-  for (const rel of g.stdout.split('\0').filter(Boolean)) {
+  for (const rel of g.raw.split('\0').filter(Boolean)) {
     if (!core(rel) || rel.startsWith('packs/') || rel === RULES || rel === SELF || PUBLISHING_TABLES.has(rel)) continue;
     const n = indexed(repo, rel).split('\n').filter(matches).length;
     if (n) out[rel] = n;

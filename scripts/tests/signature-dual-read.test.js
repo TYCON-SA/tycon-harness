@@ -278,6 +278,17 @@ test('T15 entre los pasos de gates.log, cada firma queda en su lugar aunque la h
   assert.strictEqual(orden()[0], 'extra-round-signed');
 });
 
+// 🔴 Falla con: una firma convertida que se ubica por el byte que tenía, en un gates.log que ya es otro.
+test('T21 una firma convertida cuyo renglón ya no está en gates.log va antes de todos los pasos nuevos', (t) => {
+  const dir = carpeta(t);
+  const paso = (ms) => ({ ts: iso(ms), name: 'plan-review-launch', status: 'ok', story: '9' });
+  const orden = () => log.bitacoraConSucesos(dir, { tipos: ['signature'] }).renglones.map((o) => o.name);
+  escribir(dir, 'gates.log', [...Array.from({ length: 5 }, () => paso(AHORA - 60000)), firmado('extra-round', AHORA, { story: '9', iter: 3 })]);
+  assert.strictEqual(orden()[5], 'extra-round-signed');
+  escribir(dir, 'gates.log', Array.from({ length: 9 }, () => paso(AHORA + 1000)));
+  assert.deepStrictEqual(orden().slice(0, 2), ['extra-round-signed', 'plan-review-launch']);
+});
+
 test('T16 la conversión pasa cada firma una sola vez, sin tomar el candado cuando no hay ninguna nueva', (t) => {
   const dir = carpeta(t);
   const a = firmado('save', AHORA - 2000);

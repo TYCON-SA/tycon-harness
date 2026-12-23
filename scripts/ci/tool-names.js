@@ -26,20 +26,19 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const RULES = 'scripts/ci/tool-names.json';
 // una ruta a una integración (con `/` o con `\`, también la doble de un texto JSON), su spec de hook, o el ancla de su guía
 // en un índice (`#guidesintegrations<archivo>md`). Empieza en un borde de palabra: `myintegrations/…` no es una ruta.
 const ROUTE = /(?<![A-Za-z0-9_.-])(?:guides[\\/]+)?integrations(?:[\\/]+[A-Za-z0-9._-]+)+|@int:[A-Za-z0-9._/-]+|#guidesintegrations[A-Za-z0-9-]+/g;
-const MAX_BUFFER = 256 * 1024 * 1024;
 const TERM_RE = /^[a-z0-9][a-z0-9._-]*$/;
 
 class LookError extends Error {}
 
 // el color de git apagado: con `color.grep=always` en la configuración de una máquina, la salida trae escapes y no se lee
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'color.ui=never', '-c', 'color.grep=never', ...args], { encoding: 'utf8', maxBuffer: MAX_BUFFER });
+  const r = runGit(repo, ['-c', 'color.ui=never', '-c', 'color.grep=never', ...args]);
   if (r.error) throw new LookError(`git no corrió (${r.error.code || r.error.message})`);
   return r;
 }
@@ -49,7 +48,7 @@ function indexed(repo, rel) {
   if (there.status !== 0) return null;
   const r = git(repo, ['show', `:${rel}`]);
   if (r.status !== 0) throw new LookError(`${rel} está en el índice y no se puede leer (git show salió con ${r.status})`);
-  return r.stdout;
+  return r.raw;
 }
 
 /** ¿El archivo está en una zona donde nombrar la herramienta es su lugar? */
@@ -63,9 +62,9 @@ function allowed(rel) {
 /** Los nombres de las herramientas de horas del árbol, de sus manifiestos en el índice (el nombre y el de cada skill). */
 function termsOf(repo) {
   const ls = git(repo, ['ls-files', '-z', '--', 'integrations/*/integration.json']);
-  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${(ls.stderr || '').trim().slice(0, 200)}`);
+  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${ls.err.slice(0, 200)}`);
   const out = new Set();
-  for (const rel of ls.stdout.split('\0').filter(Boolean)) {
+  for (const rel of ls.raw.split('\0').filter(Boolean)) {
     let m;
     try { m = JSON.parse(indexed(repo, rel) || ''); } catch (e) { throw new LookError(`${rel} no se puede leer (${e.message}): no sé qué nombres buscar`); }
     if (!m || m.kind !== 'timeTracking') continue;
@@ -136,8 +135,8 @@ function check({ repo, skipThin = false }) {
   // un árbol sin ninguna integración (un repo de juguete con el pre-commit del arnés) no tiene nada que contar; con
   // integraciones, el mínimo vale
   const ls = git(repo, ['ls-files', '-z', '--', 'integrations/*/integration.json']);
-  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${(ls.stderr || '').trim().slice(0, 200)}`);
-  if (!ls.stdout.split('\0').some(Boolean)) return { ok: true, problems, perFile: {}, mentions: [], terms, notes: ['el árbol no trae integraciones: nada que contar'] };
+  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${ls.err.slice(0, 200)}`);
+  if (!ls.raw.split('\0').some(Boolean)) return { ok: true, problems, perFile: {}, mentions: [], terms, notes: ['el árbol no trae integraciones: nada que contar'] };
   if (terms.length < termsAtLeast) throw new LookError(`encontré ${terms.length} nombre(s) de herramientas de horas en los manifiestos y las reglas esperan al menos ${termsAtLeast} (terms_at_least de ${RULES}): ¿se borró o cambió de tipo una integración de horas?`);
   if (!terms.length) return { ok: true, problems, perFile: {}, mentions: [], terms, notes: ['no hay integraciones de horas: nada que contar'] };
   const re = termsRegex(terms);
@@ -145,11 +144,11 @@ function check({ repo, skipThin = false }) {
   // el patrón con -e y los caminos después de `--`: nada de lo que viene de un manifiesto se lee como una opción de git
   const g = git(repo, ['grep', '--cached', '--no-color', '-z', '-n', '-a', '-i', '-E', '-e', terms.map(escape).join('|'), '--']);
   // git grep sale 1 cuando no encuentra nada: eso es «cero», no un error
-  if (g.status !== 0 && g.status !== 1) throw new LookError(`git grep salió con ${g.status}: ${(g.stderr || '').trim().slice(0, 200)}`);
+  if (g.status !== 0 && g.status !== 1) throw new LookError(`git grep salió con ${g.status}: ${g.err.slice(0, 200)}`);
   // sin prototipo: un archivo que se llama `__proto__` o `constructor` es un archivo más
   const raw = Object.create(null);   // archivo → menciones (sin las rutas), con o sin zona
   const lines = [];
-  for (const rec of g.stdout.split('\n')) {
+  for (const rec of g.raw.split('\n')) {
     if (!rec) continue;
     const a = rec.indexOf('\0');
     const b = rec.indexOf('\0', a + 1);

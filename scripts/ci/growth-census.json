@@ -5,13 +5,13 @@
 
     "code-files": { "ceiling": 1083, "day4": 1005 },
 
-    "copied-lines": { "ceiling": 5554, "day4": 5700 },
+    "copied-lines": { "ceiling": 5533, "day4": 5700 },
 
-    "copied-lines-outside-guard": { "ceiling": 1238 },
+    "copied-lines-outside-guard": { "ceiling": 1228 },
 
-    "repeated-functions": { "ceiling": 90 },
+    "repeated-functions": { "ceiling": 89 },
 
-    "direct-git-files": { "ceiling": 241, "day4": 80 },
+    "direct-git-files": { "ceiling": 203, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 

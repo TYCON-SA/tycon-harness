@@ -97,6 +97,7 @@ function escribirFirma({ signature, via, signer, orderedBy, target, reason, sour
     };
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.appendFileSync(p, `${JSON.stringify(renglon)}\n`);
+    if (linea) anotarLargo(path.dirname(p));
     return { ok: true, path: p };
   } catch (e) {
     return { ok: false, error: e.code || e.message };
@@ -399,54 +400,85 @@ function soloSucesosEn(archivo) {
 // ── La designación, las respuestas y las firmas de antes: sucesos del común ─────────────────────────────────────────
 //
 // Quién es la coordinadora (`relay-designation`, su confirmación y su retiro) y la respuesta a una pregunta de revisión
-// (`review-answer`) se escriben en el común como `{ ts, event, <event>: <el renglón>, gates_at }`, y se leen sólo de ahí.
-// En gates.log queda una copia, marcada `en_comun`, para las versiones de antes, que la leen ahí: así volver atrás no
-// hace valer a una coordinadora retirada ni deja que un «skip» viejo tape un «review» nuevo. Nadie nuevo lee la copia.
-// Una firma no deja copia: se escribe en el común con su propia forma, y el suceso `signature` es sólo el de las viejas.
-// `gates_at`: el largo de gates.log al escribir el renglón; con él, quien mezcla los sucesos con los renglones de
-// gates.log los pone en su lugar (las horas de los dos archivos no se comparan).
+// (`review-answer`) se escriben en el común como `{ ts, event, <event>: <el renglón>, gates_at, copia }`, y se leen
+// sólo de ahí. En gates.log queda una copia del renglón con `en_comun: <copia>`, para las versiones de antes, que la
+// leen ahí: así volver atrás no hace valer a una coordinadora retirada ni deja que un «skip» viejo tape un «review»
+// nuevo. Nadie nuevo lee la copia. Una firma no deja copia: se escribe en el común con su propia forma, y el suceso
+// `signature` es sólo el de las viejas, que estaban en gates.log. `gates_at`: el largo de gates.log al escribir el
+// renglón; con él, quien mezcla los sucesos con los renglones de gates.log los pone en su lugar (las horas de los dos
+// archivos no se comparan).
 //
-// La conversión: los renglones de esas clases que están en gates.log sin la marca `en_comun` (los de antes, y los que
-// escribió una versión vieja después de volver atrás) pasan al común, cada uno una sola vez, con su posición exacta en
-// gates.log y `migrated: true`. La hace el primer lector o escritor que la necesita, con un candado; sólo agrega. Lo
-// convertido no se vuelve a convertir: cada renglón lleva la huella del texto que lo trajo. Si no se puede convertir,
-// `sucesos` tira, y cada lector da su veredicto de registro ilegible: no saber qué pasó no es «no pasó nada».
+// La conversión: los renglones de esos nombres que están en gates.log sin `en_comun` (los de antes, y los que escribió
+// una versión vieja después de volver atrás) pasan al común, cada uno una sola vez, con su posición en gates.log y
+// `migrated: true`. La hace el primer lector o escritor que la necesita, con un candado; sólo agrega. Hasta dónde se
+// convirtió lo dice una marca propia (`signatures-converted.json`); cada renglón convertido lleva la huella del texto
+// que lo trajo, así que perder la marca no repite nada. Una copia de gates.log sin su renglón en el común dice que el
+// común perdió renglones: entonces no se convierte, `sucesos` tira y cada lector da su veredicto de registro ilegible
+// (no saber qué pasó no es «no pasó nada»). Vaciar gates.log no borra a la coordinadora, las respuestas ni las firmas.
 
 const EN_COMUN = 'en_comun';
+// Las clases de sucesos que se convierten: `re` busca el nombre en el texto del renglón (barato, antes de leerlo) y `es`
+// decide con el renglón leído. Una clase nueva se suma acá; `extra(o)`, si lo trae, da campos más para el convertido.
 const SUCESOS = Object.freeze({
-  designation: { re: /"relay-designation(-confirmed)?"/, es: (o) => !!o && (o.name === 'relay-designation' || o.name === 'relay-designation-confirmed') },
-  answer: { re: /"review-answer"/, es: (o) => !!o && o.name === 'review-answer' },
-  signature: { re: /-signed"/, es: esFirmaDeGates },
+  designation: Object.freeze({ re: /"relay-designation(?:-confirmed)?"/, es: (o) => !!o && typeof o === 'object' && (o.name === 'relay-designation' || o.name === 'relay-designation-confirmed') }),
+  answer: Object.freeze({ re: /"review-answer"/, es: (o) => !!o && typeof o === 'object' && o.name === 'review-answer' }),
+  // sin las comillas del final: un renglón de firma cortado también se mira (pasa como ilegible)
+  signature: Object.freeze({ re: /-signed/, es: esFirmaDeGates }),
 });
-// 2: con las firmas; una marca de otra versión se relee desde el principio, y la huella evita repetir
-const VERSION_MARCA = 2;
+const haySuceso = (texto) => Object.values(SUCESOS).some((c) => c.re.test(texto));
 const MARCA = 'signatures-converted.json';
+// una marca de otra versión no vale: se relee gates.log desde el principio, y la huella de cada renglón evita repetir.
+// 2: con las firmas
+const VERSION_MARCA = 2;
 const CANDADO = 'signatures-converted.lock';
 const CANDADO_VIEJO_MS = 60 * 1000;
+// sin nada que convertir, la marca se mueve recién cuando lo releído pasa de esto: un lector no escribe en cada lectura
+const RELEER_MAX = 1024 * 1024;
 const tipoDe = (o) => Object.keys(SUCESOS).find((t) => SUCESOS[t].es(o)) || null;
 const shaDe = (s) => require('crypto').createHash('sha256').update(s).digest('hex').slice(0, 24);
-const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 function largoDe(archivo) {
   try { return fs.statSync(archivo).size; } catch (e) { if (e && e.code === 'ENOENT') return 0; throw e; }
 }
 
-/** Los bytes de `archivo` entre `desde` y `hasta`. */
-function bytesDesde(archivo, desde, hasta) {
-  const fd = fs.openSync(archivo, 'r');
-  try {
-    const buf = Buffer.alloc(Math.max(0, hasta - desde));
-    let leido = 0;
-    while (leido < buf.length) {
-      const n = fs.readSync(fd, buf, leido, buf.length - leido, desde + leido);
-      if (n <= 0) break;
-      leido += n;
-    }
-    return buf.subarray(0, leido);
-  } finally { fs.closeSync(fd); }
+/** gates.log de `estado` desde el byte `desde` hasta el final: `{ st, buf }`, o null si no existe. */
+function gatesDesde(estado, desdeDe) {
+  const gates = path.join(estado, 'gates.log');
+  // quien lo dice nombra el archivo que no se leyó: gates.log, no el común
+  const deGates = (e) => Object.assign(e, { archivo: 'gates.log' });
+  let st;
+  try { st = fs.statSync(gates); } catch (e) { if (e && e.code === 'ENOENT') return null; throw deGates(e); }
+  if (!st.isFile()) throw deGates(Object.assign(new Error('gates.log no es un archivo'), { code: 'EISDIR' }));
+  const leer = (desde, hasta) => {
+    let fd;
+    try { fd = fs.openSync(gates, 'r'); } catch (e) { throw deGates(e); }
+    try {
+      const buf = Buffer.alloc(Math.max(0, hasta - desde));
+      for (let k = 0, n = 1; k < buf.length && n > 0; k += n) n = fs.readSync(fd, buf, k, buf.length - k, desde + k);
+      return buf;
+    } finally { fs.closeSync(fd); }
+  };
+  // la marca vale para el mismo archivo, que siguió creciendo con los mismos bytes hasta donde se leyó; si no (otro
+  // archivo, uno vaciado o reescrito), se lee desde el principio y la huella de cada renglón evita repetir. La huella es
+  // del principio y del final de lo leído, como la memoria de la designación (critical-waivers.js): uno reescrito con el
+  // mismo largo y el mismo final no pasa por el mismo, y una pregunta con el registro crecido sigue leyendo sólo lo nuevo
+  const MUESTRA = 256;
+  const cola = (hasta) => shaDe(Buffer.concat([leer(0, Math.min(MUESTRA, hasta)), leer(Math.max(0, hasta - MUESTRA), hasta)]));
+  const desde = desdeDe(st, cola);
+  return { st, desde, buf: leer(desde, st.size), cola };
 }
-/** La huella de los 64 bytes antes de `hasta`: dice si el archivo sigue empezando igual hasta ahí. */
-const colaHasta = (archivo, hasta) => shaDe(bytesDesde(archivo, Math.max(0, hasta - 64), hasta).toString('base64'));
+
+function leerMarca(estado) {
+  // una marca que no se lee se trata como ausente: se convierte desde el principio, y la huella evita repetir
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(estado, MARCA), 'utf8'));
+    return m && m.v === VERSION_MARCA && Number.isInteger(m.offset) && m.offset >= 0 ? m : null;
+  } catch (_) { return null; }
+}
+const desdeLaMarca = (estado) => (st, cola) => {
+  const m = leerMarca(estado);
+  return m && m.ino === st.ino && m.offset <= st.size && m.cola === cola(m.offset) ? m.offset : 0;
+};
 
 function conCandado(estado, fn) {
   const lock = path.join(estado, CANDADO);
@@ -454,134 +486,143 @@ function conCandado(estado, fn) {
   for (let i = 0; ; i++) {
     try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
       if (!e || e.code !== 'EEXIST') throw e;
-      // un candado que quedó de un proceso que murió no frena para siempre
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > CANDADO_VIEJO_MS) { fs.rmSync(lock, { force: true }); continue; } } catch (_) { /* lo sacó otro */ }
-      if (i >= 40) throw Object.assign(new Error('otro proceso está convirtiendo los renglones viejos del registro'), { code: 'EBUSY' });
-      dormir(50);
+      // un candado que quedó de un proceso que murió no frena para siempre. Se aparta con un nombre propio (renombrar lo
+      // logra uno solo) y se mira de nuevo: si el apartado era uno recién tomado por otro, vuelve a su lugar
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > CANDADO_VIEJO_MS) {
+          const aparte = `${lock}.${process.pid}.viejo`;
+          fs.renameSync(lock, aparte);
+          if (Date.now() - fs.statSync(aparte).mtimeMs <= CANDADO_VIEJO_MS) { try { fs.linkSync(aparte, lock); } catch (_) { /* ya hay otro */ } }
+          fs.rmSync(aparte, { force: true });
+          continue;
+        }
+      } catch (_) { /* lo apartó otro */ }
+      if (i >= 200) throw Object.assign(new Error('otro proceso está convirtiendo los renglones viejos del registro'), { code: 'EBUSY' });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
   try { return fn(); } finally { try { fs.rmSync(lock, { force: true }); } catch (_) { /* lo saca el próximo, por viejo */ } }
 }
 
-function leerMarca(estado) {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(estado, MARCA), 'utf8'));
-    return m && m.v === VERSION_MARCA && Number.isInteger(m.offset) && m.offset >= 0 ? m : null;
-  } catch (e) {
-    if (e && e.code === 'ENOENT') return null;
-    // una marca que no se lee no se reemplaza a ciegas: se convierte desde el principio, y la huella evita repetir
-    return null;
-  }
-}
-
-/**
- * Lo que falta pasar al común de gates.log (`st`, su estado al empezar): `{ nuevos, hasta }`, los renglones ya armados y
- * hasta qué byte se leyó. No escribe nada. Tira si no puede leer, o si el común no tiene el renglón de una copia.
- */
-function porConvertir(estado, gates, st) {
-  const m = leerMarca(estado);
-  // la marca vale para el mismo archivo, que siguió creciendo con los mismos bytes hasta donde se leyó; si no (otro
-  // archivo, uno vaciado o reescrito), se lee desde el principio y la huella de cada renglón evita repetir
-  const desde = m && m.ino === st.ino && m.offset <= st.size && m.cola === colaHasta(gates, m.offset) ? m.offset : 0;
-  const buf = bytesDesde(gates, desde, st.size);
-  const vistos = [];
-  let hasta = desde;
-  while (hasta - desde < buf.length) {
-    const corte = buf.indexOf(0x0a, hasta - desde);
-    const fin = corte < 0 ? buf.length : corte;
-    const texto = buf.subarray(hasta - desde, fin).toString('utf8');
+/** La conversión, con el candado tomado. `{ convertidos }`; tira si no puede leer gates.log o el común, o escribirlos. */
+function convertirAdentro(estado) {
+  const g = gatesDesde(estado, desdeLaMarca(estado));
+  if (!g) return { convertidos: 0, hasta: 0 };
+  const { st, desde, buf, cola } = g;
+  // la marca llega hasta el último fin de renglón; un renglón entero sin su fin todavía se convierte igual (como se leía
+  // antes) y se vuelve a mirar al completarse, con la misma huella
+  const hasta = desde + buf.lastIndexOf(0x0a) + 1;
+  let delComun = null;
+  const comun = () => {
+    if (delComun) return delComun;
+    delComun = { shas: new Set(), copias: new Set() };
+    for (const c of leerComun(estado).filas) {
+      if (!c || !SUCESOS[c.event]) continue;
+      if (typeof c.gates_sha === 'string') delComun.shas.add(c.gates_sha);
+      if (typeof c.copia === 'string') delComun.copias.add(c.copia);
+    }
+    return delComun;
+  };
+  const nuevos = [];
+  let pos = desde;
+  const partes = buf.toString('utf8').split('\n');
+  for (let i = 0; i < partes.length; i++) {
+    const texto = partes[i];
+    pos += Buffer.byteLength(texto) + (i < partes.length - 1 ? 1 : 0);
+    if (!haySuceso(texto)) continue;
     let o = null;
     try { o = JSON.parse(texto); } catch (_) { /* roto, o el último a medio escribir */ }
-    // el último, sin su salto de línea: si se lee está entero; si no, se mira en la próxima
-    if (corte < 0 && !o) break;
-    hasta = desde + (corte < 0 ? fin : fin + 1);
-    const tipo = tipoDe(o);
-    // un renglón de firma que no se lee pasa como ilegible: podría ser una exención
-    if (tipo || (!o && texto.includes('-signed'))) vistos.push({ texto, o, tipo: tipo || 'signature', pos: hasta });
+    // un renglón de firma que no se lee pasa como ilegible: podría ser una exención. El último, sin su fin, se mira después
+    const roto = !o && i < partes.length - 1 && SUCESOS.signature.re.test(texto);
+    const tipo = roto ? 'signature' : tipoDe(o);
+    if (!tipo) continue;
+    if (o && o[EN_COMUN] != null) {
+      if (!comun().copias.has(String(o[EN_COMUN]))) throw Object.assign(new Error('el registro común no tiene renglones que gates.log dice que se escribieron'), { code: 'EINTEGRIDAD', archivo: FILE });
+      continue;
+    }
+    // la huella es el texto, sin la posición: un gates.log recortado o reescrito corre los renglones y no los repite.
+    // Dos renglones iguales (la misma hora al milésimo) son el mismo suceso
+    const sha = shaDe(texto);
+    if (comun().shas.has(sha)) continue;
+    comun().shas.add(sha);
+    nuevos.push(JSON.stringify({ ts: o && typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o || {}, ...(roto ? { unreadable: true } : {}), gates_at: pos, migrated: true, gates_sha: sha, ...(o && SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
   }
-  if (!vistos.length) return { nuevos: [], hasta };
-  const ya = new Set();
-  // las posiciones de lo que escribió esta versión: cada copia de gates.log tiene su renglón en el común
-  const escritos = [];
-  for (const c of leerComun(estado).filas) {
-    if (!c || !SUCESOS[c.event]) continue;
-    if (c.migrated === true && typeof c.gates_sha === 'string') ya.add(c.gates_sha);
-    else if (Number.isInteger(c.gates_at)) escritos.push(c.gates_at);
-  }
-  // una copia sin su renglón en el común: el común se borró o se recortó. Convertir así traería renglones viejos sin
-  // los nuevos que los siguen; no se sabe qué pasó, y eso no es «no pasó nada»
-  const copias = vistos.filter((x) => x.o && x.o[EN_COMUN]).length;
-  if (copias > escritos.filter((x) => x >= desde && x < hasta).length) throw Object.assign(new Error('el registro común no tiene renglones que gates.log dice que se escribieron'), { code: 'EINTEGRIDAD', archivo: FILE });
-  const nuevos = [];
-  for (const { texto, o, tipo, pos } of vistos) {
-    // la huella lleva la posición: dos renglones iguales en gates.log son dos sucesos
-    const sha = shaDe(`${pos}\n${texto}`);
-    if ((o && o[EN_COMUN]) || ya.has(sha)) continue;
-    nuevos.push(JSON.stringify({ ts: o && typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o || {}, ...(o ? {} : { unreadable: true }), gates_at: pos, migrated: true, gates_sha: sha }));
-  }
-  return { nuevos, hasta };
+  if (nuevos.length) fs.appendFileSync(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
+  moverMarca(estado, st, hasta, cola);
+  return { convertidos: nuevos.length, hasta };
 }
 
-function escribirMarca(estado, gates, st, hasta) {
+function moverMarca(estado, st, hasta, cola) {
+  escribirMarca(estado, { ino: st.ino, offset: hasta, cola: cola(hasta) });
+}
+/** `comun`: lo más largo que se vio el común. Sólo crece: uno más corto perdió renglones (`firmas`). */
+function escribirMarca(estado, donde) {
   const antes = leerMarca(estado);
-  const tmp = path.join(estado, `${MARCA}.${process.pid}.tmp`);
-  // `comun`: lo más largo que se vio el común. Sólo crece: uno más corto perdió renglones (`firmas`)
   const comun = Math.max(antes && antes.comun > 0 ? antes.comun : 0, largoDe(path.join(estado, FILE)));
-  fs.writeFileSync(tmp, JSON.stringify({ v: VERSION_MARCA, ino: st.ino, offset: hasta, cola: colaHasta(gates, hasta), comun }));
+  const tmp = path.join(estado, `${MARCA}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify({ v: VERSION_MARCA, ...donde, comun }));
   fs.renameSync(tmp, path.join(estado, MARCA));
 }
-
-/**
- * Pasa al común los renglones de las clases de `SUCESOS` que están en gates.log sin la marca `en_comun`.
- * `{ convertidos }`; tira si no puede leer gates.log o escribir el común. Sólo agrega. El candado se toma sólo si hay algo
- * que convertir: gates.log crece con cada paso, y los frenos leen por acá en cada edición.
- */
-function convertirSucesos(estado) {
-  const gates = path.join(estado, 'gates.log');
-  let st;
-  try { st = fs.statSync(gates); } catch (e) { if (e && e.code === 'ENOENT') return { convertidos: 0 }; throw e; }
-  if (!st.isFile()) throw Object.assign(new Error('gates.log no es un archivo'), { code: 'EISDIR', archivo: 'gates.log' });
-  const antes = leerMarca(estado);
-  if (antes && antes.ino === st.ino && antes.offset === st.size && antes.cola === colaHasta(gates, st.size)) return { convertidos: 0 };
-  const falta = porConvertir(estado, gates, st);
-  // sin candado: si otro proceso adelantó la marca en el medio, ésta queda más atrás y sólo se relee un tramo
-  if (!falta.nuevos.length) { escribirMarca(estado, gates, st, falta.hasta); return { convertidos: 0 }; }
-  return conCandado(estado, () => {
-    const { nuevos, hasta } = porConvertir(estado, gates, st);
-    if (nuevos.length) fs.appendFileSync(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
-    escribirMarca(estado, gates, st, hasta);
-    return { convertidos: nuevos.length };
-  });
+/** Después de escribir una firma: la marca anota el largo nuevo del común, sin moverse de donde estaba en gates.log. */
+function anotarLargo(estado) {
+  const { ino = null, offset = 0, cola = '' } = leerMarca(estado) || {};
+  try { escribirMarca(estado, { ino, offset, cola }); } catch (_) { /* la firma ya quedó; sin el largo, no se ve si después se pierde */ }
 }
 
 /**
- * Anota un suceso (`tipo`: designation o answer) en la carpeta de estado `estado`: primero la conversión pendiente, para
- * que el orden del común sea el de lo que pasó; después el común, en firme (si no queda, tira y no se escribe la copia);
- * al final la copia en gates.log, también en firme. `defer`: la lista del chequeo previo de marker.js (ver
+ * Pasa al común los renglones de las clases de `SUCESOS` que están en gates.log de `estado` sin `en_comun`.
+ * `{ convertidos }`; tira si no puede leer gates.log o el común, escribirlos, o si el común perdió renglones. Sólo agrega.
+ */
+function convertirSucesos(estado) {
+  const g = gatesDesde(estado, desdeLaMarca(estado));
+  if (!g || g.desde === g.st.size) return { convertidos: 0 };
+  const fin = g.buf.lastIndexOf(0x0a) + 1;
+  // el candado se toma sólo si hay algo que convertir o mirar. Sin sucesos en lo releído, la marca se mueve sin candado
+  // al pasar de RELEER_MAX: lo que se salta no tenía nada, y una marca pisada por otra más corta sólo hace releer
+  if (!haySuceso(g.buf.toString('utf8'))) {
+    if (fin >= RELEER_MAX) moverMarca(estado, g.st, g.desde + fin, g.cola);
+    return { convertidos: 0 };
+  }
+  return conCandado(estado, () => convertirAdentro(estado));
+}
+
+/**
+ * Anota un suceso (`tipo`: designation o answer) en la carpeta de estado `estado`, con el candado de la conversión:
+ * primero lo pendiente de convertir, para que el orden del común sea el de lo que pasó; después el común, en firme (si
+ * no queda, tira y no se escribe la copia); al final la copia en gates.log, también en firme. Repetir el comando escribe
+ * los dos otra vez, y un suceso repetido no cambia lo que se lee. `defer`: la lista del chequeo previo de marker.js (ver
  * `appendEscape`); con ella no escribe nada y el renglón del común va sin `gates_at`.
  */
 function appendSuceso(estado, tipo, linea, { defer = null } = {}) {
   if (!SUCESOS[tipo] || !SUCESOS[tipo].es(linea)) throw Object.assign(new Error(`el renglón no es un suceso ${tipo}`), { code: 'EINVAL' });
   const gates = path.join(estado, 'gates.log');
-  const copia = `${JSON.stringify({ ...linea, [EN_COMUN]: true })}\n`;
-  const ts = typeof linea.ts === 'string' ? linea.ts : new Date().toISOString();
-  if (Array.isArray(defer)) {
-    defer.push([path.join(estado, FILE), `${JSON.stringify({ ts, event: tipo, [tipo]: linea })}\n`], [gates, copia]);
-    return { ok: true, errors: [] };
-  }
-  fs.mkdirSync(estado, { recursive: true });
-  convertirSucesos(estado);
-  fs.appendFileSync(path.join(estado, FILE), `${JSON.stringify({ ts, event: tipo, [tipo]: linea, gates_at: largoDe(gates) })}\n`);
-  // la copia también en firme: sin ella, una versión de antes que vuelve no ve un retiro o un «review» nuevo. El común ya
-  // lo tiene; repetir el comando escribe los dos otra vez, y un suceso repetido no cambia lo que se lee
-  fs.appendFileSync(gates, copia);
-  return { ok: true, errors: [] };
+  const comun = path.join(estado, FILE);
+  const copia = require('crypto').randomBytes(8).toString('hex');
+  const renglon = (extra) => `${JSON.stringify({ ts: typeof linea.ts === 'string' ? linea.ts : new Date().toISOString(), event: tipo, [tipo]: linea, ...extra, copia })}\n`;
+  const enGates = `${JSON.stringify({ ...linea, [EN_COMUN]: copia })}\n`;
+  if (Array.isArray(defer)) { defer.push([comun, renglon({})], [gates, enGates]); return { ok: true, copia }; }
+  return conCandado(estado, () => {
+    const { hasta } = convertirAdentro(estado);
+    const antes = largoDe(gates);
+    fs.appendFileSync(comun, renglon({ gates_at: antes }));
+    fs.appendFileSync(gates, enGates);
+    // con todo lo de antes convertido, la marca pasa la copia recién escrita: borrar sólo el común deja sin el suceso, y
+    // no se lee como un común que perdió renglones. Si otro escribió en el medio, la marca queda y se relee. Los dos
+    // renglones ya quedaron: si la marca no se puede mover, el suceso vale igual y la próxima lectura relee
+    if (hasta === antes) {
+      try {
+        const g = gatesDesde(estado, (st) => st.size);
+        if (g && g.st.size === antes + Buffer.byteLength(enGates)) moverMarca(estado, g.st, g.st.size, g.cola);
+      } catch (_) { /* la marca es un atajo: sin moverla, se relee y la huella evita repetir */ }
+    }
+    return { ok: true, copia };
+  });
 }
 
 /**
- * Los sucesos `tipo` del común, en su orden, después de convertir lo pendiente: `[{ renglon, gates_at }]`, con el renglón
- * tal como se escribió en gates.log. Con `signature`, las firmas (`firmas`, que toma las mismas `opciones`). Tira si no se
- * puede convertir o leer el común.
+ * Los sucesos `tipo` del común de `estado`, en su orden, después de convertir lo pendiente: `[{ renglon, gates_at }]`,
+ * con el renglón tal como se escribió en gates.log. Con `signature`, las firmas (`firmas`, que toma las mismas
+ * `opciones`). Tira si no se puede convertir o leer el común.
  */
 function sucesos(estado, tipo, opciones = {}) {
   if (tipo === 'signature') return firmas(estado, opciones).firmas;
@@ -589,44 +630,82 @@ function sucesos(estado, tipo, opciones = {}) {
   const out = [];
   for (const c of leerComun(estado).filas) {
     if (!c || c.event !== tipo || !c[tipo] || typeof c[tipo] !== 'object') continue;
-    out.push({ renglon: c[tipo], gates_at: Number.isInteger(c.gates_at) ? c.gates_at : null });
+    out.push({ renglon: c[tipo], gates_at: Number.isInteger(c.gates_at) ? c.gates_at : null, copia: typeof c.copia === 'string' ? c.copia : null });
   }
   return out;
 }
 
 /**
- * Los renglones de gates.log de la carpeta `estado` con los sucesos del común en su lugar: los renglones de esas clases
- * que trae gates.log (las copias y los ya convertidos) se sacan, y cada suceso entra antes del primer renglón que termina
- * después de su `gates_at`. Uno con `gates_at` mayor que el largo de ahora es de antes de que gates.log se vaciara, y va
- * antes de todo; uno sin `gates_at` va por su hora, al final de los de su hora. `{ renglones }`; tira como `sucesos`.
- * `tipos`: los sucesos a poner (por defecto, todos). `cualquiera`: ver `firmas`. `filtro(texto)`: qué renglones de
+ * Los renglones de un archivo JSONL con el byte donde termina cada uno (`fin`); sin el archivo, ninguno; uno roto no
+ * cuenta. `filtro(texto)`: cuáles se leen, por su texto crudo.
+ */
+function leerConPosicion(archivo, filtro = null) {
+  let buf;
+  try { buf = fs.readFileSync(archivo); } catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
+  const out = [];
+  let pos = 0;
+  for (const texto of buf.toString('utf8').split('\n')) {
+    pos += Buffer.byteLength(texto) + 1;
+    if (!texto.trim() || (filtro && !filtro(texto))) continue;
+    try { out.push({ renglon: JSON.parse(texto), fin: Math.min(pos, buf.length) }); } catch (_) { /* un renglón roto no cuenta */ }
+  }
+  return out;
+}
+
+/**
+ * Los renglones de gates.log de `estado` con los sucesos del común en su lugar: los renglones de esas clases que trae
+ * gates.log (las copias y los ya convertidos) se sacan, y cada suceso va donde está hoy su renglón: la copia, por su id,
+ * o el original si se convirtió. Uno que gates.log ya no tiene (vaciado, recortado) es de antes de todo. Una firma nueva
+ * no deja renglón: va por su `gates_at`, después del renglón que terminaba ahí. Los sucesos se leen antes que gates.log:
+ * así ninguno escrito en el medio cae más allá de su final. Uno sin lugar ni `gates_at` va por su hora, al final de los de
+ * su hora. `{ renglones }`; tira como `sucesos`, y lo que no se lee de gates.log lleva `archivo: 'gates.log'`.
+ * `tipos`: los sucesos a poner (por defecto, todos). `cualquiera`: ver `firmas`. `filtro(texto)`: qué otros renglones de
  * gates.log se leen, por su texto crudo.
  */
 function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS), cualquiera = false, filtro = null } = {}) {
   const lista = [];
-  for (const t of tipos) for (const s of sucesos(estado, t, { cualquiera })) lista.push(s);
-  const gates = path.join(estado, 'gates.log');
-  const deGates = leerConPosicion(gates, filtro);
-  const largo = largoDe(gates);
-  const lugar = (s) => (s.gates_at > largo ? -1 : s.gates_at);
-  const conPos = lista.filter((s) => s.gates_at !== null).sort((a, b) => lugar(a) - lugar(b));
-  const sinPos = lista.filter((s) => s.gates_at === null);
+  for (const t of tipos) lista.push(...sucesos(estado, t, { cualquiera }));
+  const archivo = path.join(estado, 'gates.log');
+  let deGates;
+  let largo;
+  try {
+    deGates = leerConPosicion(archivo, filtro && ((texto) => filtro(texto) || tipos.some((t) => SUCESOS[t].re.test(texto))));
+    largo = largoDe(archivo);
+  } catch (e) { throw Object.assign(e, { archivo: 'gates.log' }); }
   const quitar = (o) => tipos.some((t) => SUCESOS[t].es(o));
-  // una firma escrita con su hora más de un minuto antes que el paso que tiene delante es de un gates.log que se vació y
-  // volvió a crecer: va antes de todo, para que no conteste un paso que vino después
+  const dondeCopia = new Map();
+  const dondeTexto = new Map();
+  for (const { renglon, fin } of deGates) {
+    if (!quitar(renglon)) continue;
+    if (renglon[EN_COMUN] != null) dondeCopia.set(String(renglon[EN_COMUN]), fin);
+    else { const k = JSON.stringify(renglon); if (!dondeTexto.has(k)) dondeTexto.set(k, fin); }
+  }
+  const lugarDe = (s) => {
+    // medio byte más: después del renglón que terminaba en `gates_at`, y antes del que sigue
+    if (s.native) return s.gates_at === null || s.gates_at > largo ? -1 : s.gates_at + 0.5;
+    if (s.copia && dondeCopia.has(s.copia)) return dondeCopia.get(s.copia);
+    const k = JSON.stringify(s.renglon);
+    return dondeTexto.has(k) ? dondeTexto.get(k) : -1;
+  };
+  const lugar = new Map(lista.map((s) => [s, lugarDe(s)]));
+  // estable: dos con la misma posición quedan en el orden del común
+  const conPos = lista.filter((s) => s.gates_at !== null || lugar.get(s) >= 0).sort((a, b) => lugar.get(a) - lugar.get(b));
+  // una firma nueva con su hora más de un minuto antes que el paso que tiene delante es de un gates.log que se vació y
+  // volvió a crecer: también va antes de todo, para que no conteste un paso que vino después
   const deAntes = [];
   const out = [];
   let previo = null;
   const poner = (s) => (s.native && previo && Date.parse(s.renglon.ts) < Date.parse(previo.ts) - 60 * 1000 ? deAntes : out).push(s.renglon);
   let k = 0;
+  while (k < conPos.length && lugar.get(conPos[k]) < 0) deAntes.push(conPos[k++].renglon);
   for (const { renglon, fin } of deGates) {
-    while (k < conPos.length && lugar(conPos[k]) < fin) poner(conPos[k++]);
+    while (k < conPos.length && lugar.get(conPos[k]) <= fin) poner(conPos[k++]);
     previo = renglon;
     if (!quitar(renglon)) out.push(renglon);
   }
   while (k < conPos.length) poner(conPos[k++]);
   out.unshift(...deAntes);
-  for (const s of sinPos) {
+  for (const s of lista.filter((x) => x.gates_at === null && lugar.get(x) < 0)) {
     const t = Date.parse(s.renglon.ts);
     let i = out.length;
     while (i > 0 && Date.parse(out[i - 1].ts) > t) i--;
@@ -635,24 +714,7 @@ function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS), cualquiera =
   return { renglones: out };
 }
 
-/** Los renglones de un archivo JSONL con el byte donde termina cada uno; sin el archivo, ninguno; uno roto no cuenta. */
-function leerConPosicion(archivo, filtro = null) {
-  let buf;
-  try { buf = fs.readFileSync(archivo); } catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
-  const out = [];
-  let pos = 0;
-  while (pos < buf.length) {
-    let fin = buf.indexOf(0x0a, pos);
-    if (fin < 0) fin = buf.length;
-    const texto = buf.subarray(pos, fin).toString('utf8');
-    pos = fin + 1;
-    if (!texto.trim() || (filtro && !filtro(texto))) continue;
-    try { out.push({ renglon: JSON.parse(texto), fin: pos }); } catch (_) { /* un renglón roto no cuenta */ }
-  }
-  return out;
-}
-
-module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, MARCA, VERSION_MARCA, SUCESOS, EN_COMUN, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, firmas, appendEscape, readEscapes, soloSucesos, soloSucesosEn, appendSuceso, convertirSucesos, sucesos, bitacoraConSucesos, leerConPosicion };
+module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, MARCA, SUCESOS, EN_COMUN, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, firmas, appendEscape, readEscapes, soloSucesos, soloSucesosEn, appendSuceso, convertirSucesos, sucesos, bitacoraConSucesos, leerConPosicion };
 
 // El gancho de shell: `printf '<renglón>' | node signature-log.js escape --state <carpeta>`; sale 1 si bypass.log falló.
 if (require.main === module) {

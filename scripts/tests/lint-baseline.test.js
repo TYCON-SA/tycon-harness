@@ -29,6 +29,8 @@
  *   T26 Lint_NodeTooOld_NotMeasured — un Node que ESLint no acepta es «no medido»
  *   T27 Lint_File_OneFileAgainstBaseline — `--file`: un archivo del árbol contra la línea de base, con la marca
  *   T28 Lint_File_NoTools_Exit4NoInstall — `--file` sin herramientas sale 4 y no instala
+ *   T29 Lint_GuardLibs_InstalledNeighbors_OnlyThoseTwo — las dos vecinas instaladas de las copias del freno de producción
+ *       se buscan en las compartidas, sólo desde su carpeta; otra carga sin archivo, o la misma desde otra carpeta, marca
  *   (T17 vive en public-ci.test.sh)
  *
  * 🔴 Falla con: un hallazgo nuevo que pasa, uno viejo que frena, una línea de base que sube sin decirlo, una instalación
@@ -531,4 +533,32 @@ test('@story-10.5 @ac-10 T28 Lint_File_NoTools_Exit4NoInstall — sin herramient
   // --file no va con --staged ni con otro comando
   assert.equal(run(['check', '--staged', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d }).code, 2);
   assert.equal(run(['update', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d }).code, 2);
+});
+
+test('@ficha-T-2105 T29 Lint_GuardLibs_InstalledNeighbors_OnlyThoseTwo — las dos vecinas instaladas de las copias del freno no marcan; lo demás sí', (t) => {
+  const tools = needsEslint(t); if (!tools) return;
+  const shared = "'use strict';\nmodule.exports = {};\n";
+  const d = toyRepo(t, { files: { 'scripts/lib/skills-dir.js': shared, 'scripts/lib/legacy-names.js': shared } });
+  const copies = 'scripts/production/guard-libs/lib';
+  // en la carpeta de las copias las vecinas no están: sólo las compartidas de scripts/lib
+  put(d, `${copies}/repos-root.js`, "'use strict';\nconst a = require('./skills-dir.js');\nconst b = require('./no-existe.js');\nmodule.exports = { a, b };\n");
+  put(d, `${copies}/tycon-config.js`, "'use strict';\nmodule.exports = require('./legacy-names.js');\n");
+  // las mismas cargas desde otra carpeta
+  put(d, 'scripts/production/otra/copia.js', "'use strict';\nconst a = require('./skills-dir.js');\nmodule.exports = { a, b: require('./legacy-names.js') };\n");
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'copias');
+  assert.equal(fs.existsSync(path.join(d, copies, 'skills-dir.js')) || fs.existsSync(path.join(d, copies, 'legacy-names.js')), false);
+  // el camino de la CI: las reglas de la base, leídas desde una carpeta temporal
+  const home = tmp(t, 'lint-casa-');
+  const lintCi = () => run(['check', '--root', d, '--base', 'HEAD~1', '--config-from', 'HEAD~1', '--ci'], { cwd: d, home, tools });
+  const missing = (out) => out.split(/\r?\n/).filter((l) => /n\/no-missing-require/.test(l) && /:\d+:\d+/.test(l)).map((l) => l.trim().split(/\s+/)[0].replace(/:\d+$/, '')).sort();
+  const r = lintCi();
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(missing(r.out), [`${copies}/repos-root.js:3`, 'scripts/production/otra/copia.js:2', 'scripts/production/otra/copia.js:3'], r.out);
+  assert.doesNotMatch(r.out, /el cambio toca las reglas/, 'las reglas de la base son las mismas');
+  // sin la compartida, la carga de la copia vuelve a marcar
+  fs.rmSync(path.join(d, 'scripts/lib/legacy-names.js'));
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'sin la compartida');
+  const sin = lintCi();
+  assert.equal(sin.code, 1, sin.out);
+  assert.ok(missing(sin.out).includes(`${copies}/tycon-config.js:2`), sin.out);
 });

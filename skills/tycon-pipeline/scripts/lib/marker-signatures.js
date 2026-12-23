@@ -8,7 +8,7 @@
  * locales van relativos a esta carpeta.
  */
 const {
-  MARKER_JS, PEDIDA, PREVIO, PROPIA, SCRIPTS_DIR, STATE_DIR, anotarAprobacion,
+  LOGS_DEL_CHEQUEO, MARKER_JS, PEDIDA, PREVIO, PROPIA, SCRIPTS_DIR, STATE_DIR, anotarAprobacion,
   anotarFirma, appendLog, at, carpetaDeLaCorrida, comprobarLoRevisado,
   delegatedSigning, esFecha, estado, fechaLocal, firmaDelDueno, fs,
   hermanosDeLaCorrida, nn, nowIso, os, ownerWindow, path, porDe, readMarker,
@@ -780,7 +780,7 @@ function cmdDesignateRelay(argv) {
     console.error(`🚫 marker.js designate-relay: no se designó nada — ${tapa}.`);
     process.exit(1);
   }
-  appendLog('gates.log', { name: cw.DESIGNACION, status: 'ok', ts: nowIso(), sesion: e.sesion, rol: e.rol, quien: e.quien, cita: e.cita, cita_cuando: e.cita_cuando });
+  anotarDesignacion({ name: cw.DESIGNACION, status: 'ok', ts: nowIso(), sesion: e.sesion, rol: e.rol, quien: e.quien, cita: e.cita, cita_cuando: e.cita_cuando });
   // lo escrito se comprueba con la última designación: la vigente puede seguir siendo la confirmada
   const quedo = cw.ultimaDesignacion();
   if (!quedo || quedo.error || quedo.sesion !== e.sesion) {
@@ -796,6 +796,18 @@ function cmdDesignateRelay(argv) {
   else console.error(`✅ Esta sesión (${e.sesion}) es la «${e.rol}» de esta máquina, designada por ${e.quien}: ordena esta máquina, y las firmas siguen yendo a la ventana de la persona (${porQueNoFirma(r.aviso)}).`);
   console.error(`   Antes de seguir, leé tus reglas completas: ${path.join(SCRIPTS_DIR, '..', '..', '..', 'guides', 'coordination.md')}`);
   process.exit(0);
+}
+
+// La designación, su confirmación y su retiro van al registro común, con su copia en gates.log (scripts/lib/
+// signature-log.js `appendSuceso`). Si no quedan, el comando sale 2 sin seguir: una designación que no se escribió no vale.
+function anotarDesignacion(obj) {
+  try {
+    require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+      .appendSuceso(STATE_DIR, 'designation', { ts: nowIso(), sessionId: estado.SID, ...obj }, { defer: PREVIO ? LOGS_DEL_CHEQUEO : null });
+  } catch (e) {
+    console.error(`🚫 marker.js: no pude dejar ${obj.status === 'ok' ? 'la designación' : 'el retiro'} en el registro del arnés (${e.code || e.message}). Corré el comando de nuevo.`);
+    process.exit(2);
+  }
 }
 
 // Sin el rol en el perfil una designación nueva no se puede confirmar: con otra confirmada en pie, quedaría pendiente
@@ -840,7 +852,7 @@ function designarPorClick(cw) {
   if (previo && previo.enPie) { console.error(`🚫 marker.js designate-relay: no se nombró a la coordinadora — ${previo.motivo}.`); process.exit(previo.codigo); }
   if (previo) { noSeNombro(previo.motivo); process.exit(previo.codigo); }
   const r = firmaDeLaDesignacion('designation-set', `la sesión ${sesion} pasa a ser la «${coord.rol}» de esta máquina`, antes, noSeNombro);
-  appendLog('gates.log', { name: cw.DESIGNACION, status: 'ok', ts: nowIso(), sesion, rol: coord.rol, quien: 'la persona', via: r.via });
+  anotarDesignacion({ name: cw.DESIGNACION, status: 'ok', ts: nowIso(), sesion, rol: coord.rol, quien: 'la persona', via: r.via });
   const quedo = cw.ultimaDesignacion();
   if (!quedo || quedo.error || quedo.sesion !== sesion) {
     console.error(`🚫 marker.js designate-relay: no pude dejar la designación en el registro del arnés${quedo && quedo.error ? ` (${quedo.error})` : ''}.`);
@@ -849,7 +861,7 @@ function designarPorClick(cw) {
   const con = r.via === 'click' ? 'su click' : 'su terminal';
   if (coord.firma) {
     // el mismo click la confirma: el renglón se ata a esta designación por su hora, sin frase
-    appendLog('gates.log', delegatedSigning().confirmationRecord(quedo, nowIso(), { via: r.via }));
+    anotarDesignacion(delegatedSigning().confirmationRecord(quedo, nowIso(), { via: r.via }));
     console.error(`✅ Esta sesión (${sesion}) es la «${coord.rol}» de esta máquina, nombrada por la persona con ${con}.`);
   } else {
     // sin el rol en el perfil no hay confirmación: la sesión no firma por nadie
@@ -918,7 +930,7 @@ function cmdWithdrawRelay(argv = []) {
   const r = firmaDeLaDesignacion('designation-withdraw', resumenDeLaFirma, antes, noSeRetiro);
   const despues = antes();
   if (despues) { noSeRetiro(despues.motivo); process.exit(despues.codigo); }
-  appendLog('gates.log', { name: cw.DESIGNACION, status: cw.RETIRADA, ts: nowIso(), sesion: objetivo, rol: d.rol, quien: 'la persona', via: r.via, ...(otra ? { pedida_por: sesion } : {}) });
+  anotarDesignacion({ name: cw.DESIGNACION, status: cw.RETIRADA, ts: nowIso(), sesion: objetivo, rol: d.rol, quien: 'la persona', via: r.via, ...(otra ? { pedida_por: sesion } : {}) });
   const quedo = cw.designacionVigente();
   if (quedo && !quedo.error && quedo.sesion === objetivo) {
     console.error('🚫 marker.js withdraw-relay: no pude dejar la retirada en el registro del arnés.');

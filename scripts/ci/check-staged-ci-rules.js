@@ -45,7 +45,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 // Sin sus módulos no hay reglas que aplicar: «no pude mirar» (2), no un hallazgo (1) ni un error de programa a secas.
-let grepQ, stable, house, machine, catalogCount, privateInventory;
+let grepQ, stable, house, machine, catalogCount, privateInventory, gitOrThrow;
 try {
   grepQ = require('../lib/grep-q-pipefail.js');
   stable = require('../lib/stable-test-data.js');
@@ -53,6 +53,7 @@ try {
   machine = require('../lib/test-machine-rules.js');
   catalogCount = require('../lib/rules-catalog-count.js');
   privateInventory = require('../lib/private-inventory.js');
+  ({ gitOrThrow } = require('../lib/clean-git-env.js'));
 } catch (e) {
   console.error(`⛔ reglas de la CI antes del commit: no pude mirar (falta un módulo: ${e.message.split('\n')[0]}). Si el checkout está incompleto: git checkout scripts/lib/`);
   process.exit(2);
@@ -88,14 +89,13 @@ const GIT_CAP_MS = (() => {
   return Number.isInteger(v) && v > 0 ? v : 60000;
 })();
 function git(root, args, input) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: GIT_CAP_MS });
-  if (r.error && r.error.code === 'ETIMEDOUT') throw new Error(`git ${args[0]} pasó su tope de ${GIT_CAP_MS / 1000} s`);
-  if (r.signal) throw new Error(`git ${args[0]} cortado por una señal (${r.signal})`);
-  if (r.error || r.status !== 0) {
-    const why = r.error ? r.error.message : String(r.stderr || '').trim();
-    throw new Error(`git ${args.join(' ')} falló: ${why}`);
+  try {
+    return gitOrThrow(root, ['-c', 'core.quotePath=false', ...args], { input, binary: true, timeout: GIT_CAP_MS });
+  } catch (e) {
+    if (e.code === 'ETIMEDOUT') throw new Error(`git ${args[0]} pasó su tope de ${GIT_CAP_MS / 1000} s`);
+    if (e.signal) throw new Error(`git ${args[0]} cortado por una señal (${e.signal})`);
+    throw new Error(`git ${args.join(' ')} falló: ${String(e.stderr || '').trim() || e.message}`);
   }
-  return r.stdout;
 }
 
 /** El contenido en el índice de cada ruta, con una sola llamada a git: Map(ruta → texto | null si no está). */

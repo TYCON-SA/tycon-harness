@@ -29,10 +29,9 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const RULES = 'scripts/ci/vocabulary.json';
-const MAX_BUFFER = 256 * 1024 * 1024;
 const L = '\\p{L}\\p{N}';
 const WILDCARD = /[*?[\]{}]/;
 
@@ -40,7 +39,7 @@ class LookError extends Error {}
 
 // el color de git apagado: con `color.ui=always` en la configuración de una máquina, la salida trae escapes
 function git(repo, args, input) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'color.ui=never', ...args], { maxBuffer: MAX_BUFFER, input });
+  const r = runGit(repo, ['-c', 'color.ui=never', ...args], { binary: true, input });
   if (r.error) throw new LookError(`git no corrió (${r.error.code || r.error.message})`);
   return r;
 }
@@ -49,7 +48,7 @@ function indexed(repo, rel) {
   if (git(repo, ['ls-files', '--error-unmatch', '--', rel]).status !== 0) return null;
   const r = git(repo, ['show', `:${rel}`]);
   if (r.status !== 0) throw new LookError(`${rel} está en el índice y no se puede leer (git show salió con ${r.status})`);
-  return r.stdout.toString('utf8');
+  return r.raw.toString('utf8');
 }
 /** Muchos archivos del índice de una vez (`git cat-file --batch`): rel → texto. */
 function readMany(repo, rels) {
@@ -57,7 +56,7 @@ function readMany(repo, rels) {
   if (!rels.length) return out;
   const r = git(repo, ['cat-file', '--batch'], rels.map((rel) => `:${rel}`).join('\n') + '\n');
   if (r.status !== 0) throw new LookError(`git cat-file salió con ${r.status}`);
-  const buf = r.stdout;
+  const buf = r.raw;
   let at = 0;
   for (const rel of rels) {
     const nl = buf.indexOf(0x0a, at);
@@ -217,11 +216,11 @@ function check({ repo, skipThin = false }) {
   // el salteo lo pide quien llama y además el árbol tiene que serlo: el archivo solo no apaga el control en el público
   // con --repo en una subcarpeta, el repo entero: las rutas de las reglas son desde la raíz
   const top = git(repo, ['rev-parse', '--show-toplevel']);
-  if (top.status === 0 && top.stdout.toString('utf8').trim()) repo = top.stdout.toString('utf8').trim();
+  if (top.status === 0 && top.raw.toString('utf8').trim()) repo = top.raw.toString('utf8').trim();
   if (skipThin && thinLayout(repo)) return { ok: true, skipped: true, problems: [], perFile: {}, mentions: [], notes: ['no aplica: las guías las mide el público'] };
   const ls = git(repo, ['ls-files', '-z']);
   if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}`);
-  const files = new Set(ls.stdout.toString('utf8').split('\0').filter(Boolean));
+  const files = new Set(ls.raw.toString('utf8').split('\0').filter(Boolean));
   const rels = [...files].filter((rel) => measured(rel, files)).sort();
   // un árbol sin guías y sin reglas (un repo de juguete con el pre-commit del arnés) no tiene nada que medir; con una
   // guía, las reglas hacen falta

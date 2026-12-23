@@ -29,7 +29,7 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const RULES = 'scripts/ci/neutrality-allowlist.json';
 const MAX_BUFFER = 512 * 1024 * 1024;
@@ -40,7 +40,7 @@ class LookError extends Error {}
 
 // el color de git apagado: con `color.ui=always` en la configuración de una máquina, la salida trae escapes y no se lee
 function git(repo, args, input) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'color.ui=never', ...args], { encoding: input === undefined ? 'utf8' : 'buffer', maxBuffer: MAX_BUFFER, input });
+  const r = runGit(repo, ['-c', 'color.ui=never', ...args], { binary: input !== undefined, maxBuffer: MAX_BUFFER, input });
   if (r.error) throw new LookError(`git no corrió (${r.error.code || r.error.message})`);
   return r;
 }
@@ -49,7 +49,7 @@ function indexed(repo, rel) {
   if (git(repo, ['ls-files', '--error-unmatch', '--', rel]).status !== 0) return null;
   const r = git(repo, ['show', `:${rel}`]);
   if (r.status !== 0) throw new LookError(`${rel} está en el índice y no se puede leer (git show salió con ${r.status})`);
-  return r.stdout;
+  return r.raw;
 }
 
 /** ¿Es núcleo? Fuera quedan los conectores, sus guías, las pruebas y sus fotos, los datos del banco y las firmas. */
@@ -71,8 +71,8 @@ function thinLayout(repo) {
  */
 function manifestsOf(repo) {
   const ls = git(repo, ['ls-files', '-z', '--', 'integrations/*/integration.json']);
-  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${(ls.stderr || '').trim().slice(0, 200)}`);
-  return ls.stdout.split('\0').filter((rel) => rel && rel.split('/').length === 3);
+  if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}: ${ls.err.slice(0, 200)}`);
+  return ls.raw.split('\0').filter((rel) => rel && rel.split('/').length === 3);
 }
 
 /** Los patrones que declaran los conectores de plataforma y de buzón del índice; cada uno con el conector que lo trae. */
@@ -115,7 +115,7 @@ function contents(repo, files) {
   if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}`);
   const wanted = new Set(files);
   const blobs = [];
-  for (const rec of ls.stdout.split('\0').filter(Boolean)) {
+  for (const rec of ls.raw.split('\0').filter(Boolean)) {
     const tab = rec.indexOf('\t');
     const [mode, sha] = rec.slice(0, tab).split(' ');
     const file = rec.slice(tab + 1);
@@ -127,11 +127,11 @@ function contents(repo, files) {
   const out = new Map();
   let at = 0;
   for (const b of blobs) {
-    const nl = r.stdout.indexOf(0x0a, at);
-    const head = r.stdout.slice(at, nl).toString('utf8').split(' ');
+    const nl = r.raw.indexOf(0x0a, at);
+    const head = r.raw.slice(at, nl).toString('utf8').split(' ');
     if (head[1] !== 'blob') throw new LookError(`${b.file}: git cat-file no lo devolvió como archivo (${head.join(' ')})`);
     const size = Number(head[2]);
-    out.set(b.file, r.stdout.slice(nl + 1, nl + 1 + size).toString('utf8'));
+    out.set(b.file, r.raw.slice(nl + 1, nl + 1 + size).toString('utf8'));
     at = nl + 1 + size + 1;
   }
   return out;
@@ -144,8 +144,8 @@ function contents(repo, files) {
 function check({ repo: dir, skipThin = false }) {
   // desde una subcarpeta, git lista las rutas relativas a ella: se mide siempre el repo entero
   const top = git(dir, ['rev-parse', '--show-toplevel']);
-  if (top.status !== 0) throw new LookError(`${dir} no es un repo git (${(top.stderr || '').trim().slice(0, 200)})`);
-  const repo = top.stdout.trim();
+  if (top.status !== 0) throw new LookError(`${dir} no es un repo git (${top.err.slice(0, 200)})`);
+  const repo = top.out;
   if (skipThin && thinLayout(repo)) return { ok: true, skipped: true, problems: [], perFile: {}, mentions: [], notes: ['el repo de mantenimiento adelgazado no se publica: lo mira el control del repo público'] };
   // un árbol sin la lista y sin ningún manifiesto de conector no es el arnés (un repo de juguete con su pre-commit): no
   // tiene nada que contar. Con cualquiera de los dos, la lista y el piso de señales valen
@@ -155,7 +155,7 @@ function check({ repo: dir, skipThin = false }) {
   if (signals.length < signalsAtLeast) throw new LookError(`los conectores declaran ${signals.length} patrón(es) en «hardSignals» y la lista espera al menos ${signalsAtLeast} (signals_at_least de ${RULES}): ¿se borró un conector o perdió sus señales?`);
   const ls = git(repo, ['ls-files', '-z']);
   if (ls.status !== 0) throw new LookError(`git ls-files salió con ${ls.status}`);
-  const all = ls.stdout.split('\0').filter((f) => f && core(f));
+  const all = ls.raw.split('\0').filter((f) => f && core(f));
   const files = travelling(repo, all);
   // en el árbol armado de los nocturnos, lo que tiene su versión privada no viaja: su entrada la mide el repo público
   const kept = new Set(files);
