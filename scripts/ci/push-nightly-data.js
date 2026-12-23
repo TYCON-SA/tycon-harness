@@ -26,6 +26,7 @@
 //      (`--require`, `--require-daily`); la verificación del paso (`--verify`, sobre lo que se va a publicar, extraído a
 //      `PUSH_DIR`); y, antes de todo, la guarda del árbol (ver abajo).
 //   4. Empuja el commit nuevo por su sha. Rechazado: vuelve al 2. Tres rechazos: sale 1 diciendo que NO viajó.
+//      Un empuje que no terminó en 3 minutos puede haber llegado: también vuelve al 2, y si sale 1 dice que no sabe si viajó.
 //
 // QUÉ HACE `sync`: trae de la rama esas rutas al disco (lo que la rama borró, se borra), sin mover HEAD, y deja esa
 // punta como base de los guardados que sigan. Es lo que hace el tablero antes de generar: datos al día, el código no.
@@ -55,12 +56,13 @@
 // calcula un solo guion, siempre éste: el que la plantilla guardó para la corrida (`<Agent.TempDirectory>/arnes-guion/`),
 // si lo guardó; si no, el del checkout. `sync` no la mira: no empuja nada.
 //
-// Salida: 0 viajó, o no había nada nuevo · 1 NO viajó (dice por qué) · 2 uso.
+// Salida: 0 viajó, o no había nada nuevo · 1 NO viajó, o no sé si viajó (dice por qué) · 2 uso.
 // Casos: scripts/tests/push-nightly-data.test.js (T73).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const BASE_REF = 'refs/nightly-data/base';
 const STATE_FILE = 'nightly-data.json';
@@ -70,6 +72,9 @@ const TREE_CHECK = 'scripts/ci/harness-tree.js';
 /** Dónde deja la plantilla que trae el arnés el guion de la corrida, bajo la carpeta temporal del agente. */
 const RUN_TREE_CHECK = 'arnes-guion/harness-tree.js';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// Lo que habla con el remoto: un empuje lento no está colgado, y tres intentos cortados entran en los 15 minutos de un trabajo.
+const REMOTE_MINUTES = 3;
+const REMOTE_MS = REMOTE_MINUTES * 60 * 1000;
 
 class Red extends Error {}
 class Usage extends Error {}
@@ -81,18 +86,13 @@ const quiet = (text) => String(text).trim().replace(/\r/g, ' ').replace(/##(?=vs
 /** Un aviso que la corrida muestra en naranja. */
 const warn = (say, text) => say(`##vso[task.logissue type=warning]${quiet(text).replace(/\s*\n\s*/g, ' ')}`);
 
-function git(repo, args, { env, input } = {}) {
+function git(repo, args, { env, input, timeout } = {}) {
   // core.quotePath=false: los nombres con acento llegan como son, no escapados en octal y entre comillas (así una ruta
   // que se compara con un nombre —el archivo de ayer— se encuentra, y la que se muestra se puede leer)
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args], { env, input, maxBuffer: 1 << 30 });
-  return {
-    ok: r.status === 0,
-    status: r.status,
-    out: r.stdout ? r.stdout.toString('utf8').trim() : '',
-    // lo que git (o el remoto) dijo al fallar se usa sólo para mostrarlo: se sanea acá, en el origen, para que ningún
-    // camino lo imprima crudo (los «intento N: …» también pasan por `quiet`)
-    err: quiet(r.stderr ? r.stderr.toString('utf8') : String(r.error || '')),
-  };
+  const r = runGit(repo, ['-c', 'core.quotePath=false', ...args], { env, input, timeout, maxBuffer: 1 << 30 });
+  // lo que git (o el remoto) dijo al fallar se usa sólo para mostrarlo: se sanea acá, en el origen, para que ningún
+  // camino lo imprima crudo (los «intento N: …» también pasan por `quiet`)
+  return { ...r, err: quiet(r.err) };
 }
 function gitOrRed(repo, args, what, opts) {
   const r = git(repo, args, opts);
@@ -128,7 +128,7 @@ const WILD = /[*?[]/;
 const pathspec = (s) => (WILD.test(s) ? `:(glob)${s}` : s);
 const exclude = (specs) => specs.map((s) => (WILD.test(s) ? `:(exclude,glob)${s}` : `:(exclude)${s}`));
 /** Nombres de archivo que entrega git separados por NUL (`-z`): enteros, con espacios o acentos. */
-const names = (buffer) => buffer.toString('utf8').split('\0').filter(Boolean);
+const names = (raw) => raw.split('\0').filter(Boolean);
 /** ¿Es basura de la máquina, por su nombre? (`.DS_Store`, o una extensión de NEVER) */
 const isNever = (rel) => {
   const name = rel.split('/').pop();
@@ -142,9 +142,9 @@ function changedOutside(repo, from, to, specs, env) {
 
 /** Los archivos de un `git diff --name-only`, con sus nombres enteros (`-z`). */
 function diffNames(repo, args, what, env) {
-  const r = spawnSync('git', ['-C', repo, 'diff', '--name-only', '--no-renames', '-z', ...args], { env, maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Red(`${what}: ${quiet(r.stderr ? r.stderr.toString('utf8') : '').split('\n')[0] || 'git falló sin decir por qué'}`);
-  return names(r.stdout);
+  const r = git(repo, ['diff', '--name-only', '--no-renames', '-z', ...args], { env });
+  if (!r.ok) throw new Red(`${what}: ${r.err.split('\n')[0] || 'git falló sin decir por qué'}`);
+  return names(r.raw);
 }
 
 /** La identidad de los commits: la del entorno, la del repo, o la del pipeline. */
@@ -203,7 +203,7 @@ function writeState(repo, head, base, synced, env) {
 
 /** Trae la punta de la rama. Devuelve su commit, o null con el motivo impreso. */
 function fetchTip(repo, remote, branch, env, say) {
-  const f = git(repo, ['fetch', '--quiet', remote, branch], { env });
+  const f = git(repo, ['fetch', '--quiet', remote, branch], { env, timeout: REMOTE_MS });
   if (!f.ok) { say(`no pude traer ${remote}/${branch}: ${f.err.split('\n')[0]}`); return null; }
   const tip = git(repo, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}'], { env });
   if (!tip.ok) { say(`traje ${remote}/${branch} pero no pude leer su punta`); return null; }
@@ -244,9 +244,9 @@ function stepCommit(repo, base, specs, message, env, tmp, say) {
     //   · la basura de la máquina, NUNCA: ni nueva, ni cambiada, ni borrada si alguien la versionó alguna vez;
     //   · un enlace simbólico o un submódulo: apunta a cualquier lado, y el `sync` siguiente lo escribiría en el
     //     disco de cada agente. No viaja, y se avisa.
-    const raw = spawnSync('git', ['-C', repo, 'diff', '--cached', '--raw', '--no-renames', '--abbrev=40', '-z', base], { env: idx, maxBuffer: 1 << 30 });
-    if (raw.status !== 0) throw new Red('no pude listar lo que el paso cambió');
-    const fields = names(raw.stdout);
+    const changed = git(repo, ['diff', '--cached', '--raw', '--no-renames', '--abbrev=40', '-z', base], { env: idx });
+    if (!changed.ok) throw new Red('no pude listar lo que el paso cambió');
+    const fields = names(changed.raw);
     const undo = [];
     const links = [];
     for (let i = 0; i + 1 < fields.length; i += 2) {
@@ -272,10 +272,10 @@ function stepCommit(repo, base, specs, message, env, tmp, say) {
 function exportTo(repo, commit, specs, dir, env, tmp) {
   const idx = { ...env, GIT_INDEX_FILE: path.join(tmp, 'export-index') };
   gitOrRed(repo, ['read-tree', commit], 'no pude leer lo que se iba a publicar', { env: idx });
-  const listed = spawnSync('git', ['-C', repo, 'ls-files', '-s', '-z', '--', ...specs.map(pathspec)], { env: idx, maxBuffer: 1 << 30 });
-  if (listed.status !== 0) throw new Red('no pude listar lo que se iba a publicar');
+  const listed = git(repo, ['ls-files', '-s', '-z', '--', ...specs.map(pathspec)], { env: idx });
+  if (!listed.ok) throw new Red('no pude listar lo que se iba a publicar');
   // sólo archivos: un enlace simbólico que traiga la rama no se extrae (la verificación lo seguiría hacia afuera)
-  const files = listed.stdout.toString('utf8').split('\0').filter(Boolean)
+  const files = names(listed.raw)
     .map((entry) => ({ mode: entry.slice(0, 6), file: entry.slice(entry.indexOf('\t') + 1) }))
     .filter((e) => e.mode !== '120000' && e.mode !== '160000').map((e) => e.file);
   if (!files.length) return;
@@ -321,6 +321,7 @@ function save(o, say) {
   checkTree(repo, env, say);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'push-nightly-data-'));
+  let cut = false;   // algún empuje no terminó: puede haber llegado igual
   try {
     // Lo que el paso exige que esté en la rama: sus rutas fijas y su archivo del día. `what` dice contra qué se mira.
     const assertRequired = (commit, written, what) => {
@@ -404,17 +405,26 @@ function save(o, say) {
       assertRequired(next, stepWrote, 'lo que se iba a empujar');
       assertVerified(next, 'la verificación de antes de empujar falló sobre lo que se iba a publicar: no se publica');
 
-      const p = git(repo, ['push', '--quiet', remote, `${next}:refs/heads/${branch}`], { env });
+      const p = git(repo, ['push', '--quiet', remote, `${next}:refs/heads/${branch}`], { env, timeout: REMOTE_MS });
       if (p.ok) {
         noteSaved(step);
         say(`Guardado en ${branch}: ${next.slice(0, 12)} (${stepFiles.length} archivo(s) del paso, sobre ${tip.slice(0, 12)}).`);
         return 0;
+      }
+      if (p.timedOut) {
+        cut = true;
+        last = `el empuje a ${branch} no terminó en ${REMOTE_MINUTES} minutos; puede haber llegado igual`;
+        say(`intento ${i}: ${last}`);
+        continue;
       }
       // todo lo que dijo el remoto, en una línea: la última sola («failed to push some refs») no dice por qué
       last = p.err.split('\n').map((l) => l.trim()).filter(Boolean).join(' · ').slice(0, 400) || 'el remoto rechazó el empuje sin decir por qué';
       say(`intento ${i}: el empuje a ${branch} fue rechazado — ${last}`);
     }
     throw new Red(`no se pudo empujar a ${branch} tras ${attempts} intentos (${last})`);
+  } catch (e) {
+    if (e instanceof Red) e.mayHaveTraveled = cut;
+    throw e;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -489,8 +499,10 @@ function main(argv, { env = process.env, log = (m) => console.log(m) } = {}) {
     if (!(e instanceof Red)) throw e;
     // en una sola línea y sin que nada de adentro pueda leerse como una orden de Azure
     const why = quiet(e.message).replace(/\s*\n\s*/g, ' ');
-    // cada orden dice lo suyo: `save` no empujó; `sync` no dejó los datos de la rama en el disco
-    console.log(`##vso[task.logissue type=error]${why} — ${argv[0] === 'sync' ? 'los datos NO se trajeron' : 'el resultado NO viajó'}`);
+    // cada orden dice lo suyo: `save` no empujó (o no sabe si llegó); `sync` no dejó los datos de la rama en el disco
+    const outcome = argv[0] === 'sync' ? 'los datos NO se trajeron'
+      : e.mayHaveTraveled ? 'no sé si el resultado viajó: correr el trabajo de nuevo lo resuelve' : 'el resultado NO viajó';
+    console.log(`##vso[task.logissue type=error]${why} — ${outcome}`);
     return 1;
   }
 }
