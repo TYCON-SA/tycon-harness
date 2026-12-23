@@ -22,6 +22,8 @@ const crypto = require('crypto');
 const { spawnSync, execFileSync } = require('child_process');
 
 const { shellPath } = require('./lib/shell-path.js');
+// la consola de verdad: en Windows, el bash de Git y no el de System32 (lib/real-shell.js)
+const { systemBash } = require('./lib/real-shell.js');
 const owDelArnes = require('../lib/owner-window.js');
 
 // Los árboles de procesos de estas pruebas tienen la forma de Mac: la ventana los juzga con las reglas de Mac en
@@ -124,7 +126,7 @@ const SIN_TRAMITE = () => ({ ok: false, motivo: null });
 // sin `aprobador`, el texto de un repo del arnés: el de verdad mira el remoto de la carpeta del evento
 const { APPROVERS } = require(path.join(__dirname, '..', 'lib', 'approver.js'));
 const DEL_ARNES = () => APPROVERS.maintainers;
-const pedir = (casa, cmd, o = {}) => ow.decidir({ evento: evento(cmd, o.evento), escapes: o.escapes || [], arbol: o.arbol || arbolDelFreno(), pid: 201, casa, ahora: o.ahora || AHORA, delegacion: o.delegacion || SIN_DELEGACION, tramite: o.tramite || SIN_TRAMITE, clasificar: o.clasificar || (() => null), comprobar: o.comprobar || (() => null), aprobador: o.aprobador || DEL_ARNES, aprobaciones: o.aprobaciones, topes: o.topes, antesDelCorte: o.antesDelCorte });
+const pedir = (casa, cmd, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(cmd, o.evento), escapes: o.escapes || [], arbol: o.arbol || arbolDelFreno(), pid: 201, casa, ahora: o.ahora || AHORA, delegacion: o.delegacion || SIN_DELEGACION, tramite: o.tramite || SIN_TRAMITE, clasificar: o.clasificar || (() => null), comprobar: o.comprobar || (() => null), aprobador: o.aprobador || DEL_ARNES, aprobaciones: o.aprobaciones, topes: o.topes, antesDelCorte: o.antesDelCorte });
 // el control previo con que el guion de verdad pide una firma que puede salir sin persona (sin él, la delegación y
 // «hecho y avisado» no firman); acá deja pasar: lo que comprueba lo prueba cada guion
 const CONTROL_DEL_GUION = () => null;
@@ -140,7 +142,7 @@ const GUIONES = [
   ['plan-approval', `node ${MARKER} approve-mockup --approved "va la maqueta"`, [MARKER, 'approve-mockup', '--approved', 'va la maqueta']],
   ['critical-waiver', `node ${MARKER} waive-critical --rule SEC-C1 --reason "lo cubre otra capa"`, [MARKER, 'waive-critical', '--rule', 'SEC-C1', '--reason', 'lo cubre otra capa']],
   ['manual-test', `node ${MARKER} mark-tested --acs 3`, [MARKER, 'mark-tested', '--acs', '3']],
-  ['runtime-waiver', `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1`, [MARKER, 'runtime-waiver', HISTORIA.story, '--acs', '1']],
+  ['runtime-waiver', `node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1`, [MARKER, 'runtime-waiver', shellPath(HISTORIA.story), '--acs', '1']],
   ['lost-run', `node ${MARKER} clear-session ses-a --lost`, [MARKER, 'clear-session', 'ses-a', '--lost']],
   ['lost-run', `node ${MARKER} restore ses-b`, [MARKER, 'restore', 'ses-b']],
   ['extra-round', `node ${PIPELINE} smart-reloop --iter 3 --extra-round`, [PIPELINE, 'smart-reloop', '--iter', '3', '--extra-round']],
@@ -189,7 +191,7 @@ test('OwnerWindow_GuionAprobado_FirmaConVentana (T8)', (t) => {
   for (const [firma, cmd, argv] of GUIONES) {
     const casa = casaNueva(t);
     assert.strictEqual(pedir(casa, cmd).decision, 'ask');
-    const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000 });
+    const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000 });
     assert.ok(v.ok, `${cmd}: ${v.motivo}`);
     assert.strictEqual(v.registro.destino, 'ses-a');
     assert.strictEqual(vigentes(casa).length, 0, `${cmd}: el registro quedó consumido`);
@@ -217,12 +219,12 @@ test('OwnerWindow_ConsolaConOtraForma_LoDiceYQuedaAnotado @aviso-consola', (t) =
   const leer = () => { try { return fs.readFileSync(log, 'utf8'); } catch (_) { return ''; } };
   const CAMBIO = /cambió la forma de su consola/;
   // un padre que no es una consola de la herramienta: el motivo de siempre, sin anotar nada
-  let v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: 'bash /tmp/mio.sh' }), casa, ahora: AHORA });
+  let v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: 'bash /tmp/mio.sh' }), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.doesNotMatch(v.motivo, CAMBIO);
   assert.doesNotMatch(leer(), CAMBIO);
   // la consola de la herramienta con otra forma: el click no vale, se dice por qué y queda anotado sin la línea de comando
-  v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA });
+  v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(v.motivo, /terminal/, 'no le da la terminal a la sesión (T-453)');
@@ -245,7 +247,7 @@ test('OwnerWindow_FirmaEscondida_NoFirma (T9)', (t) => {
   const casa = casaNueva(t);
   const terminal = /--terminal/;
   // sin registro: la forma canónica corrida por la herramienta, pero el freno no la vio
-  let v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA });
+  let v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /esta firma no pasó por la ventana/);
   assert.doesNotMatch(v.motivo, terminal);
@@ -258,17 +260,17 @@ test('OwnerWindow_FirmaEscondida_NoFirma (T9)', (t) => {
     'bash /tmp/mio.sh',
   ];
   for (const p of padres) {
-    v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: p }), casa, ahora: AHORA });
+    v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: p }), casa, ahora: AHORA });
     assert.strictEqual(v.ok, false, p);
     assert.match(v.motivo, /esta firma no pasó por la ventana/, p);
   }
   // la consola de la herramienta corre otra cosa (`node -e`, una variable con el nombre) que lanza el guion
   for (const otro of [`node -e "x"`, `G=${MARKER}; node $G complete-step approve-plan --approved "dale, seguí"`]) {
-    v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, otro), casa, ahora: AHORA });
+    v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, otro), casa, ahora: AHORA });
     assert.strictEqual(v.ok, false, otro);
   }
   // un proceso de fondo de la herramienta (una consola que no es la padre del guion) no ayuda
-  v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: 'bash /tmp/fondo.sh', extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, 'sleep 99') }] }), casa, ahora: AHORA });
+  v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: 'bash /tmp/fondo.sh', extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, 'sleep 99') }] }), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
   assert.strictEqual(gates(casa).length, 0, 'nada escrito');
@@ -285,23 +287,23 @@ test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
   // consumido
   let casa = casaNueva(t);
   pedir(casa, cmd);
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok);
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok, false, 'consumido');
+  assert.ok(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok, false, 'consumido');
   // no vence: el pedido vale horas después, una sola vez
   casa = casaNueva(t);
   pedir(casa, cmd);
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA + 5 * 3600000 }).ok, 'no vence');
+  assert.ok(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbol(casa), casa, ahora: AHORA + 5 * 3600000 }).ok, 'no vence');
   // de otra sesión: la consola es de otra herramienta (otro pid, u otro arranque con el mismo pid)
   casa = casaNueva(t);
   pedir(casa, cmd);
   const otraTool = { ...herramienta(), pid: 150 };
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa, { padre: 150, extra: [otraTool] }), casa, ahora: AHORA }).ok, false, 'otra herramienta');
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbol(casa, { tool: { ...herramienta(), inicio: 'Tue Oct 27 11:00:00 2026' } }), casa, ahora: AHORA }).ok, false, 'otro arranque');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbol(casa, { padre: 150, extra: [otraTool] }), casa, ahora: AHORA }).ok, false, 'otra herramienta');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbol(casa, { tool: { ...herramienta(), inicio: 'Tue Oct 27 11:00:00 2026' } }), casa, ahora: AHORA }).ok, false, 'otro arranque');
   // otro sha256: la consola corre otro comando
   const otro = `node ${MARKER} complete-step approve-plan --approved "otra cita"`;
-  assert.strictEqual(ow.verificar({ firma, argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'otra cita'], pid: 301, arbol: arbolDelGuion(casa, otro), casa, ahora: AHORA }).ok, false, 'otro sha');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'otra cita'], pid: 301, arbol: arbolDelGuion(casa, otro), casa, ahora: AHORA }).ok, false, 'otro sha');
   // los argumentos del guion no son los del comando
-  assert.strictEqual(ow.verificar({ firma, argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'x'], pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok, false, 'otros argumentos');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'x'], pid: 301, arbol: arbol(casa), casa, ahora: AHORA }).ok, false, 'otros argumentos');
   assert.strictEqual(vigentes(casa).length, 1, 'el registro sigue ahí');
   // forjado: escrito por fuera del freno, con un comando que no tiene la forma canónica
   casa = casaNueva(t);
@@ -311,7 +313,7 @@ test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
     firma, sesion: 'ses-a', destino: 'ses-a', tool_use_id: 'x', sha256: crypto.createHash('sha256').update(forjado).digest('hex'),
     comando: forjado, herramienta: { pid: 100, inicio: INICIO }, ts: new Date(AHORA).toISOString(),
   }));
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, forjado), casa, ahora: AHORA }).ok, false, 'forjado sin la forma canónica');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, forjado), casa, ahora: AHORA }).ok, false, 'forjado sin la forma canónica');
   // forjado con la forma canónica, corrido por un proceso de fondo (`bash -c` hijo de otra consola de la herramienta)
   fs.writeFileSync(path.join(ow.carpeta(casa), 'plan-approval--ses-a--ses-a.json'), JSON.stringify({
     firma, sesion: 'ses-a', destino: 'ses-a', tool_use_id: 'x', sha256: crypto.createHash('sha256').update(cmd).digest('hex'),
@@ -321,7 +323,7 @@ test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
     { pid: 290, ppid: 100, inicio: INICIO, comando: envolver(casa, 'bash /tmp/lanza.sh &') },
     { pid: 300, ppid: 290, inicio: INICIO, comando: `bash -c ${cmd}` },
     { pid: 301, ppid: 300, inicio: INICIO, comando: cmd }];
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: fondo, casa, ahora: AHORA }).ok, false, 'forjado corrido de fondo');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: fondo, casa, ahora: AHORA }).ok, false, 'forjado corrido de fondo');
   assert.strictEqual(gates(casa).length, 0, 'nada escrito');
 });
 
@@ -330,11 +332,11 @@ test('OwnerWindow_SiTardio_IgualFirma (T42) @story-8.139 @ac-41', (t) => {
   let casa = casaNueva(t);
   pedir(casa, cmd);
   // un «Sí» que llega tarde firma igual: lo aprobado no vence, y vale una sola vez
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 51 * 60000 }).ok);
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 52 * 60000 }).ok, false, 'una sola vez');
+  assert.ok(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 51 * 60000 }).ok);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 52 * 60000 }).ok, false, 'una sola vez');
   // sin ningún pedido de ese comando, el motivo de siempre
   casa = casaNueva(t);
-  assert.match(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA }).motivo, /no hay un pedido vigente/);
+  assert.match(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA }).motivo, /no hay un pedido vigente/);
 });
 
 test('OwnerWindow_DespuesDeUnNo_OtroComandoVenceElPedido (T43) @story-8.139 @ac-42', (t) => {
@@ -348,7 +350,7 @@ test('OwnerWindow_DespuesDeUnNo_OtroComandoVenceElPedido (T43) @story-8.139 @ac-
   assert.strictEqual(pedir(casa, disfraz).decision, 'none');
   // ese comando, como cualquiera que no sea la firma, vence los pedidos de su sesión antes de correr
   assert.strictEqual(ow.vencerPedidos(casa, 'ses-a', AHORA + 1000), 1);
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /no hay un pedido vigente/);
   assert.strictEqual(gates(casa).length, 0, 'nada firmado');
@@ -367,8 +369,8 @@ test('OwnerWindow_PedidoNuevo_ReemplazaAlAnterior (T11)', (t) => {
   assert.strictEqual(vigentes(casa).length, 1, 'un solo registro vigente');
   assert.ok(registros(casa).some((f) => /vencido/.test(f)), 'el viejo quedó vencido');
   // dos ventanas abiertas: el primer «Sí» firma, el segundo no
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 }).ok);
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 3000 }).ok, false);
+  assert.ok(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 }).ok);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 3000 }).ok, false);
 });
 
 test('OwnerWindow_DespuesDeUnNo_OtraVentana (T12)', (t) => {
@@ -379,8 +381,8 @@ test('OwnerWindow_DespuesDeUnNo_OtraVentana (T12)', (t) => {
   const r = pedir(casa, cmd, { ahora: AHORA + 5 * 60000 });
   assert.strictEqual(r.decision, 'ask');
   // el nuevo vale aunque pase el tiempo, una sola vez
-  assert.ok(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 36 * 60000 }).ok, 'el nuevo vale');
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 37 * 60000 }).ok, false, 'ya se usó');
+  assert.ok(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 36 * 60000 }).ok, 'el nuevo vale');
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 37 * 60000 }).ok, false, 'ya se usó');
 });
 
 test('OwnerWindow_Codex_Niega (T13)', (t) => {
@@ -476,7 +478,7 @@ function historiaConCriterio(t) {
 test('OwnerWindow_RuntimeWaiver_PasaPorLaVentana (T16)', (t) => {
   const { repo, story } = historiaConCriterio(t);
   // la ventana muestra cada criterio con su texto, por qué no se prueba en vivo y qué lo cubre: no sólo el número
-  for (const cmd of [`node ${MARKER} runtime-waiver ${story} --acs 1`, `node ${MARKER} runtime-waiver ${story}`]) {
+  for (const cmd of [`node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1`, `node ${MARKER} runtime-waiver ${shellPath(story)}`]) {
     const r = pedir(casaNueva(t), cmd);
     assert.strictEqual(r.decision, 'ask', r.texto);
     assert.deepStrictEqual(r.firmas, ['runtime-waiver']);
@@ -490,7 +492,7 @@ test('OwnerWindow_RuntimeWaiver_PasaPorLaVentana (T16)', (t) => {
   assert.strictEqual(rel.decision, 'ask', rel.texto);
   assert.match(rel.texto, /AC 1: .*el criterio: Given un pedido/);
   // sin criterios que mostrar, el dueño firmaría a ciegas: se niega con la terminal
-  for (const cmd of [`node ${MARKER} runtime-waiver /r/specs/story-9.99.md`, `node ${MARKER} runtime-waiver ${story} --acs 2`]) {
+  for (const cmd of [`node ${MARKER} runtime-waiver /r/specs/story-9.99.md`, `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 2`]) {
     const r = pedir(casaNueva(t), cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /criterio/);
@@ -543,19 +545,19 @@ test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
   const terminal = /--terminal/;
   // árbol ilegible (también Windows, que no lo lee)
   let casa = casaNueva(t);
-  let r = ow.decidir({ evento: evento(cmd), arbol: null, pid: 201, casa, ahora: AHORA });
+  let r = ow.decidir({ plataforma: 'darwin', evento: evento(cmd), arbol: null, pid: 201, casa, ahora: AHORA });
   assert.strictEqual(r.decision, 'deny');
   // sin el árbol el click no se puede comprobar: la terminal sigue siendo la vía
   assert.match(r.texto, terminal);
   assert.strictEqual(ow.leerArbol({ plataforma: 'win32' }), null);
   // sin la herramienta entre los padres
-  r = ow.decidir({ evento: evento(cmd), arbol: [...BASE, { pid: 201, ppid: 1, inicio: INICIO, comando: 'node x' }], pid: 201, casa, ahora: AHORA });
+  r = ow.decidir({ plataforma: 'darwin', evento: evento(cmd), arbol: [...BASE, { pid: 201, ppid: 1, inicio: INICIO, comando: 'node x' }], pid: 201, casa, ahora: AHORA });
   assert.strictEqual(r.decision, 'deny');
   // una envoltura que no coincide con la medida (del lado del guion)
   pedir(casa, cmd);
   const rara = envolver(casa, cmd).replace('pwd -P >|', 'pwd >');
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: rara }), casa, ahora: AHORA }).ok, false);
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: null, casa, ahora: AHORA }).ok, false);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: rara }), casa, ahora: AHORA }).ok, false);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: null, casa, ahora: AHORA }).ok, false);
   // el registro no se puede escribir
   casa = casaNueva(t);
   fs.mkdirSync(path.dirname(ow.carpeta(casa)), { recursive: true });
@@ -564,7 +566,7 @@ test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
   assert.strictEqual(r.decision, 'deny');
   assert.doesNotMatch(r.texto, terminal);
   // la casa de la cuenta no se resuelve
-  r = ow.decidir({ evento: evento(cmd), arbol: arbolDelFreno(), pid: 201, ahora: AHORA, userInfo: () => { throw new Error('sin cuenta'); } });
+  r = ow.decidir({ plataforma: 'darwin', evento: evento(cmd), arbol: arbolDelFreno(), pid: 201, ahora: AHORA, userInfo: () => { throw new Error('sin cuenta'); } });
   assert.strictEqual(r.decision, 'deny');
   // la delegación no se pudo consultar (el perfil roto)
   casa = casaNueva(t);
@@ -576,7 +578,7 @@ test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
     assert.strictEqual(r.decision, 'deny', e);
   }
   // sin sesión legible en el evento
-  r = ow.decidir({ evento: { ...evento(cmd), session_id: '../x' }, arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA });
+  r = ow.decidir({ plataforma: 'darwin', evento: { ...evento(cmd), session_id: '../x' }, arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA });
   assert.strictEqual(r.decision, 'deny');
   // el lector del comando se cae: un comando que nombra un guion de firma se niega; uno que no lo nombra sigue de largo
   const lector = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'marker-command.js'));
@@ -606,7 +608,7 @@ test('OwnerWindow_CasaFalsa_NoVale (T20)', (t) => {
   t.after(() => { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   process.env.HOME = falsa; process.env.USERPROFILE = falsa; process.env.TYCON_HOME = path.join(falsa, '.tycon');
   const userInfo = () => ({ homedir: real });
-  const r = ow.decidir({ evento: evento(cmd), arbol: arbolDelFreno(), pid: 201, ahora: AHORA, userInfo, comprobar: () => null });
+  const r = ow.decidir({ plataforma: 'darwin', evento: evento(cmd), arbol: arbolDelFreno(), pid: 201, ahora: AHORA, userInfo, comprobar: () => null });
   assert.strictEqual(r.decision, 'ask');
   assert.strictEqual(vigentes(real).length, 1, 'escribió en la casa de la cuenta');
   assert.strictEqual(vigentes(falsa).length, 0, 'nada en la casa falsa');
@@ -614,7 +616,7 @@ test('OwnerWindow_CasaFalsa_NoVale (T20)', (t) => {
   fs.mkdirSync(ow.carpeta(falsa), { recursive: true });
   fs.copyFileSync(path.join(ow.carpeta(real), vigentes(real)[0]), path.join(ow.carpeta(falsa), 'plan-approval--ses-a--ses-a.json'));
   fs.rmSync(ow.carpeta(real), { recursive: true });
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(real, cmd), ahora: AHORA, userInfo }).ok, false);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(real, cmd), ahora: AHORA, userInfo }).ok, false);
 });
 
 test('OwnerWindow_FirmaDelFreno_VentanaSinRegistro (T34)', (t) => {
@@ -682,7 +684,7 @@ test('OwnerWindow_Coordinadora_VentanaEnSuPestana (T22)', (t) => {
   assert.match(r.texto, /sesión ses-a/);
   assert.match(r.texto, /9\.99/);
   // el guion lo corre la coordinadora: su sesión propia es la de ella
-  const e = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord' });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord' });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'ventana');
   const g = gates(casa).filter((x) => x.name === 'plan-approval-signed');
@@ -714,7 +716,7 @@ test('OwnerWindow_Delegado_SinVentana (T23)', (t) => {
     assert.strictEqual(reg.via, 'delegacion');
     assert.strictEqual(reg.maquina, HUELLA);
     assert.strictEqual(reg.sesion, 'ses-coord');
-    const e = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
+    const e = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
     assert.strictEqual(e.codigo, 0, e.motivo);
     assert.strictEqual(e.via, 'delegacion', 'el guion firma con via: delegacion');
     assert.strictEqual(gates(casa).filter((x) => x.name === `${firma}-signed`)[0].via, 'delegacion');
@@ -723,7 +725,7 @@ test('OwnerWindow_Delegado_SinVentana (T23)', (t) => {
 
 // --- el guion que corre la coordinadora firma para la sesión destino -----------------------------------------------
 
-const exigirDe = (casa, argv, cmd, propia) => ow.exigir({ firma: 'plan-approval', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia });
+const exigirDe = (casa, argv, cmd, propia) => ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia });
 
 test('Exigir_OtraSesion_ConRegistro_Firma (T1) @story-8.142 @ac-1', (t) => {
   const casa = casaNueva(t);
@@ -953,7 +955,7 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
 test('OwnerWindow_RefirmaPedidaComoCambioDeControl_FirmaLoQueElDuenoAprobo (T-674)', (t) => {
   const cmd = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
   const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--file', 'a.yml', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
-  const guion = (casa, firma, extra = {}) => ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION, ...extra });
+  const guion = (casa, firma, extra = {}) => ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION, ...extra });
   // la clase no contestó: la ventana del dueño, con control-change
   let casa = casaConDesignada(t);
   const r = pedir(casa, cmd, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => null });
@@ -1052,7 +1054,7 @@ test('OwnerWindow_FormaQueElGuionNiega_NoPideVentana (pase adversarial)', (t) =>
   const casa = casaNueva(t);
   for (const cmd of [`node ${PIPELINE} smart-reloop --iter 3 --extra-round --approved-by x --quote "dale"`,
     `node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, `node ${MARKER} mark-tested --acs 1 --relayed-by coord`,
-    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`]) {
+    `node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1 --quote "dale"`]) {
     const r = pedir(casa, cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /ya no firma/);
@@ -1071,9 +1073,9 @@ test('OwnerWindow_PedidosRepetidos_GanaElUltimo (pase adversarial)', (t) => {
   const cmd = `node ${MARKER} mark-tested --acs 3 --for-session ses-m`;
   const argv = [MARKER, 'mark-tested', '--acs', '3', '--for-session', 'ses-m'];
   for (const [sesion, ahora] of [['ses-zzz', AHORA], ['ses-aaa', AHORA + 1000]]) {
-    ow.decidir({ evento: evento(cmd, { session_id: sesion }), arbol: arbolDelFreno(), pid: 201, casa, ahora, comprobar: () => null });
+    ow.decidir({ plataforma: 'darwin', evento: evento(cmd, { session_id: sesion }), arbol: arbolDelFreno(), pid: 201, casa, ahora, comprobar: () => null });
   }
-  const v = ow.verificar({ firma: 'manual-test', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000, destino: 'ses-m' });
+  const v = ow.verificar({ plataforma: 'darwin', firma: 'manual-test', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000, destino: 'ses-m' });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(v.registro.sesion, 'ses-aaa', 'el pedido más nuevo');
   assert.strictEqual(vigentes(casa).length, 0, 'el viejo queda vencido');
@@ -1120,7 +1122,7 @@ test('OwnerWindow_GuionRelanzadoPorElPisoDeNode_Firma (pase adversarial)', (t) =
   assert.ok(v.ok, v.motivo);
   // otro guion debajo no vale: el relanzado corre lo mismo
   const otro = arbolDelGuion(casa, cmd, { extra: [{ pid: 302, ppid: 301, inicio: INICIO, comando: `node ${MARKER} get` }] });
-  assert.strictEqual(ow.verificar({ firma, argv, pid: 302, arbol: otro, casa, ahora: AHORA + 1000 }).ok, false);
+  assert.strictEqual(ow.verificar({ plataforma: 'darwin', firma, argv, pid: 302, arbol: otro, casa, ahora: AHORA + 1000 }).ok, false);
 });
 
 test('OwnerWindow_CadaEscapeDelCatalogo_SeAnotaConSuNombre (pase adversarial)', (t) => {
@@ -1267,7 +1269,7 @@ test('OwnerWindow_SinFoto_ElGuionFirmaSiElPadreEsLaHerramienta', (t) => {
   const [firma, cmd, argv] = GUIONES[0];
   let casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverSinFoto(cmd) }), casa, ahora: AHORA + 60000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverSinFoto(cmd) }), casa, ahora: AHORA + 60000 });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(vigentes(casa).length, 0, 'el registro quedó consumido');
   // la misma línea, lanzada a mano por la consola de un agente o por un proceso cualquiera
@@ -1278,7 +1280,7 @@ test('OwnerWindow_SinFoto_ElGuionFirmaSiElPadreEsLaHerramienta', (t) => {
   for (const [que, padre] of Object.entries(padres)) {
     casa = casaNueva(t);
     pedir(casa, cmd);
-    const r = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverSinFoto(cmd), padre: 250, extra: [padre] }), casa, ahora: AHORA + 60000 });
+    const r = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverSinFoto(cmd), padre: 250, extra: [padre] }), casa, ahora: AHORA + 60000 });
     assert.strictEqual(r.ok, false, que);
     assert.match(r.motivo, /la consola no es de la herramienta/, que);
     assert.strictEqual(vigentes(casa).length, 1, `${que}: nada lo consumió`);
@@ -1339,14 +1341,14 @@ test('OwnerWindow_ConBuiltin_ElClickDelDuenoFirmaElGuion', (t) => {
   const [firma, cmd, argv] = GUIONES[4];
   let casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConBuiltin(casa, cmd) }), casa, ahora: AHORA + 60000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConBuiltin(casa, cmd) }), casa, ahora: AHORA + 60000 });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(vigentes(casa).length, 0, 'el registro quedó consumido');
   // la misma consola lanzada por la consola de un agente no firma: el guion sigue exigiendo la herramienta arriba
   casa = casaNueva(t);
   pedir(casa, cmd);
   const agente = { pid: 250, ppid: 100, inicio: INICIO, comando: envolverConBuiltin(casa, 'zsh -c x') };
-  const r = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConBuiltin(casa, cmd), padre: 250, extra: [agente] }), casa, ahora: AHORA + 60000 });
+  const r = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConBuiltin(casa, cmd), padre: 250, extra: [agente] }), casa, ahora: AHORA + 60000 });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /la consola no es de la herramienta/);
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
@@ -1365,7 +1367,8 @@ test('OwnerWindow_ConBuiltin_LaConsolaDeFondoNoFrena', (t) => {
  * `eval`, un bloque que protege `rm` con la carpeta `~/.claude/rm-guard/<hash>` de la cuenta (T-1568).
  */
 const HASH_RM = '6e9de61c98d4beed9ed040b26edbfc14';
-const bloqueRm = (casa, [a, b, c] = [HASH_RM, HASH_RM, HASH_RM]) => `{ { \\builtin test -x ${casa}/.claude/rm-guard/${a}/rm && PATH="/bin:\${PATH-}" ${casa}/.claude/rm-guard/${b}/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=${casa}/.claude/rm-guard/${c}"\${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && `;
+// la carpeta de la herramienta como la arma el freno (path.join): en Windows, con las barras de la casa
+const bloqueRm = (casa,[a, b, c] = [HASH_RM, HASH_RM, HASH_RM]) => `{ { \\builtin test -x ${path.join(casa, '.claude')}/rm-guard/${a}/rm && PATH="/bin:\${PATH-}" ${path.join(casa, '.claude')}/rm-guard/${b}/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=${path.join(casa, '.claude')}/rm-guard/${c}"\${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && `;
 const envolverConRm = (casa, cmd, o, bloque = bloqueRm(casa)) => envolverConBuiltin(casa, cmd, o).replace(' && eval ', ` && ${bloque}eval `);
 
 test('OwnerWindow_ConElBloqueDeRm_SeDesenvuelveTalCual', (t) => {
@@ -1389,7 +1392,7 @@ test('OwnerWindow_ConElBloqueDeRm_LaFirmaPasa', (t) => {
   const [firma, cmd, argv] = GUIONES[4];
   const casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConRm(casa, cmd) }), casa, ahora: AHORA + 60000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConRm(casa, cmd) }), casa, ahora: AHORA + 60000 });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(vigentes(casa).length, 0, 'el registro quedó consumido');
 });
@@ -1452,7 +1455,7 @@ function frenosDeArchivo(t) {
   ];
 }
 
-const SIGN_FILE = (firma, archivo) => `node ${MARKER} sign-file ${firma} ${archivo}`;
+const SIGN_FILE = (firma, archivo) => `node ${MARKER} sign-file ${firma} ${shellPath(archivo)}`;
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** El «Sí» de la ventana para `marker.js sign-file`: el pedido del freno, el guion que lo verifica y su constancia. */
@@ -1460,8 +1463,8 @@ function firmarEnLaVentana(casa, firma, archivo, ahora = AHORA) {
   const cmd = SIGN_FILE(firma, archivo);
   const r = pedir(casa, cmd, { ahora });
   assert.strictEqual(r.decision, 'ask', `${cmd}: ${r.texto}`);
-  assert.ok(r.texto.includes(archivo), `${cmd}: la ventana nombra el archivo`);
-  const e = ow.exigir({ firma: `escape:${firma}`, argv: [MARKER, 'sign-file', firma, archivo], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora, propia: 'ses-a' });
+  assert.ok(r.texto.includes(shellPath(archivo)), `${cmd}: la ventana nombra el archivo`);
+  const e = ow.exigir({ plataforma: 'darwin', firma: `escape:${firma}`, argv: [MARKER, 'sign-file', firma, shellPath(archivo)], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora, propia: 'ses-a' });
   assert.strictEqual(e.codigo, 0, e.motivo);
   ow.firmarArchivo({ firma, via: e.via, sesion: 'ses-a', archivo, casa, ahora });
 }
@@ -1538,7 +1541,7 @@ test('Constancias_DicenViaQuienYDestino_SinCita (T46) @story-8.139 @ac-30', (t) 
   for (const [firma, cmd, argv] of GUIONES) {
     const casa = casaNueva(t);
     pedir(casa, cmd);
-    const e = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a' });
+    const e = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a' });
     assert.strictEqual(e.codigo, 0, `${cmd}: ${e.motivo}`);
     const g = gates(casa).find((x) => x.name === `${firma}-signed`);
     mira(g, `${cmd} (ventana)`);
@@ -1547,7 +1550,7 @@ test('Constancias_DicenViaQuienYDestino_SinCita (T46) @story-8.139 @ac-30', (t) 
   // por la delegación
   const casa = casaConDesignada(t);
   pedir(casa, PLAN, { evento: DE_LA_COORD, delegacion: delegacionReal() });
-  assert.strictEqual(ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION }).codigo, 0);
+  assert.strictEqual(ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION }).codigo, 0);
   const d = gates(casa).find((x) => x.name === 'plan-approval-signed');
   mira(d, 'delegación');
   assert.strictEqual(d.via, 'delegacion');
@@ -1587,7 +1590,8 @@ test('Constancias_DicenViaQuienYDestino_SinCita (T46) @story-8.139 @ac-30', (t) 
   const [f] = fs.readdirSync(dir);
   const c = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
   mira(c, 'archivo');
-  assert.strictEqual(c.archivo, '/r/specs/story-9.99.md');
+  // la ruta resuelta, como la guarda la constancia (en Windows, con la unidad)
+  assert.strictEqual(c.archivo, path.resolve('/r/specs/story-9.99.md'));
 });
 
 // --- lo que encontró el pase adversarial ---------------------------------------------------------------------------
@@ -1744,7 +1748,7 @@ test('ComoSeFirma_RutaConCaracteresDeLaConsola_VaEntreComillas (pase adversarial
     const linea = ow.comoSeFirma('dod_runtime_exempt', ruta);
     assert.ok(linea.startsWith(N), linea);
     const arg = linea.slice(N.length);
-    const eco = spawnSync('bash', ['-c', `printf %s ${arg}`], { encoding: 'utf8' });
+    const eco = spawnSync(systemBash(), ['-c', `printf %s ${arg}`], { encoding: 'utf8' });
     assert.strictEqual(eco.stdout, ruta, `${ruta}: copiado tal cual, la consola lee la misma ruta (${linea})`);
   }
 });
@@ -1902,8 +1906,8 @@ function tresParaOtra(casa) {
   fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.91', storyPath: story, repoPath: repo }));
   return [
     ['escape:force-manual', `node ${MARKER} set-check dod green --force-manual --for-session ses-a`],
-    ['escape:trust-ran', `node ${PIPELINE} check-count --repo ${repo} --story ${story} --trust-ran --ran a --for-session ses-a`],
-    ['runtime-waiver', `node ${MARKER} runtime-waiver ${story} --acs 1 --for-session ses-a`],
+    ['escape:trust-ran', `node ${PIPELINE} check-count --repo ${shellPath(repo)} --story ${shellPath(story)} --trust-ran --ran a --for-session ses-a`],
+    ['runtime-waiver', `node ${MARKER} runtime-waiver ${shellPath(story)} --acs 1 --for-session ses-a`],
   ];
 }
 
@@ -1942,7 +1946,7 @@ test('TresFirmas_SinPerfil_PidenVentana (T13) @story-8.142 @ac-9', (t) => {
   const casa = casaNueva(t);
   tresParaOtra(casa);
   fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
-  const r = pedir(casa, `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --for-session ses-a`, { evento: DE_LA_COORD });
+  const r = pedir(casa, `node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1 --for-session ses-a`, { evento: DE_LA_COORD });
   assert.strictEqual(r.decision, 'deny');
   assert.match(r.texto, /no es la historia de la ejecución de la sesión ses-a/);
 });
@@ -2016,12 +2020,12 @@ test('T14 Decidir_NoPermissionMode_FollowsDecision3 @story-8.255 @ac-14', (t) =>
   const sinModo = (cmd) => { const e = evento(cmd, DE_LA_COORD); delete e.permission_mode; return e; };
   const plan = `node ${MARKER} complete-step approve-plan --approved "dale" --for-session ses-a`;
   let casa = casaNueva(t);
-  const r = ow.decidir({ evento: sinModo(plan), escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION,
+  const r = ow.decidir({ plataforma: 'darwin', evento: sinModo(plan), escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION,
     clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: aprobacionesDePrueba() });
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'avisado');
   casa = casaNueva(t);
-  const w = ow.decidir({ evento: sinModo(`node ${MARKER} waive-critical --rule SEC-C1 --reason "lo cubre otra capa"`), escapes: [], arbol: arbolDelFreno(), pid: 201,
+  const w = ow.decidir({ plataforma: 'darwin', evento: sinModo(`node ${MARKER} waive-critical --rule SEC-C1 --reason "lo cubre otra capa"`), escapes: [], arbol: arbolDelFreno(), pid: 201,
     casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: aprobacionesDePrueba() });
   assert.strictEqual(w.decision, 'deny', w.texto);
   assert.match(w.texto, /click/);
@@ -2055,7 +2059,7 @@ test('Freno_PestanaSinPermisos_RutinaHechaYAvisada', (t) => {
     // el guion firma con la vía nueva, y lo que comprueba antes lo comprueba como la delegación
     let viaDeAntes = null;
     const avisos = [];
-    const e = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord',
+    const e = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord',
       antes: (via) => { viaDeAntes = via; return null; }, notificar: (texto) => avisos.push(texto) });
     assert.strictEqual(e.codigo, 0, `${firma}: ${e.motivo}`);
     assert.strictEqual(e.via, 'avisado', firma);
@@ -2069,7 +2073,7 @@ test('Freno_PestanaSinPermisos_RutinaHechaYAvisada', (t) => {
     // un control de la delegación que niega vuelve como negado, sin gastar el pedido
     const casa2 = casaNueva(t);
     pedir(casa2, cmd, { evento: { ...DE_LA_COORD, permission_mode: 'bypassPermissions' } });
-    const n = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa2, cmd), casa: casa2, ahora: AHORA + 60000, propia: 'ses-coord',
+    const n = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa2, cmd), casa: casa2, ahora: AHORA + 60000, propia: 'ses-coord',
       antes: () => ({ codigo: 2, motivo: 'toca algo sensible' }), notificar: () => {} });
     assert.strictEqual(n.codigo, 2, firma);
     assert.strictEqual(vigentes(casa2).length, 1, `${firma}: el pedido sigue sin gastar`);
@@ -2095,7 +2099,7 @@ test('ApproveSave_SeisLlaves (T13) @story-8.143 @ac-8', (t) => {
   const r = pedir(casa, SAVE, { evento: DE_LA_COORD, delegacion: delegacionReal({ perfil: conSave }) });
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'delegacion');
-  const e = ow.exigir({ firma: 'save', argv: SAVE_ARGV, pid: 301, arbol: arbolDelGuion(casa, SAVE), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'save', argv: SAVE_ARGV, pid: 301, arbol: arbolDelGuion(casa, SAVE), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'delegacion');
   // sin cada llave, por vez: la ventana (o la negación), nunca la delegación
@@ -2149,11 +2153,11 @@ test('8.141 T8 OwnerWindow_AdhocSet_PideLaVentana', (t) => {
   assert.deepStrictEqual(opaca.firmas, ['adhoc-lane:sobre-cupo']);
   assert.strictEqual(opaca.decision, 'deny');
   // con el «Sí», el guion firma; sin pedido de la ventana, no
-  const v = ow.exigir({ firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}'], pid: 301, arbol: arbolDelGuion(casa, ADHOC), casa, ahora: AHORA + 60000, propia: 'ses-a' });
+  const v = ow.exigir({ plataforma: 'darwin', firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}'], pid: 301, arbol: arbolDelGuion(casa, ADHOC), casa, ahora: AHORA + 60000, propia: 'ses-a' });
   assert.strictEqual(v.codigo, 0, v.motivo);
   assert.strictEqual(v.via, 'ventana');
   const sin = casaNueva(t);
-  assert.strictEqual(ow.exigir({ firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"]}'], pid: 301, arbol: arbolDelGuion(sin, ADHOC), casa: sin, ahora: AHORA + 60000, propia: 'ses-a' }).codigo, 1);
+  assert.strictEqual(ow.exigir({ plataforma: 'darwin', firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"]}'], pid: 301, arbol: arbolDelGuion(sin, ADHOC), casa: sin, ahora: AHORA + 60000, propia: 'ses-a' }).codigo, 1);
 });
 
 // El chequeo previo de `adhoc set`: el motivo de más de 200 caracteres y un tope menor que los archivos ya tocados se
@@ -2210,7 +2214,7 @@ test('8.141 T10 AdhocSet_ElChatNoAutoriza (la ventana de otro motivo)', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedir(casa, ADHOC).decision, 'ask');
   const copiado = `node ${MARKER} adhoc set '{"reason":"arreglo rápido: el botón de guardar"}'`;
-  const e = ow.exigir({ firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo rápido: el botón de guardar"}'], pid: 301, arbol: arbolDelGuion(casa, copiado), casa, ahora: AHORA + 60000, propia: 'ses-a' });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'adhoc-lane', argv: [MARKER, 'adhoc', 'set', '{"reason":"arreglo rápido: el botón de guardar"}'], pid: 301, arbol: arbolDelGuion(casa, copiado), casa, ahora: AHORA + 60000, propia: 'ses-a' });
   assert.strictEqual(e.codigo, 1, 'el «Sí» era para otro motivo');
   assert.strictEqual(gates(casa).filter((x) => x.name === 'adhoc-lane-signed').length, 0);
 });
@@ -2236,7 +2240,7 @@ test('8.141 T11 AdhocSet_ForSession_Delegada_SinVentana', (t) => {
   assert.strictEqual(reg.firma, 'adhoc-lane');
   assert.strictEqual(reg.sesion, 'ses-coord');
   assert.strictEqual(reg.destino, 'ses-a');
-  const e = ow.exigir({ firma: 'adhoc-lane', argv: ADHOC_PARA_A_ARGV, pid: 301, arbol: arbolDelGuion(casa, ADHOC_PARA_A), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'adhoc-lane', argv: ADHOC_PARA_A_ARGV, pid: 301, arbol: arbolDelGuion(casa, ADHOC_PARA_A), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: CONTROL_DEL_GUION });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'delegacion');
   assert.strictEqual(e.sesion, 'ses-coord');
@@ -2285,7 +2289,7 @@ function salidaDeOtraSesion(t, cmd, argv) {
   const reg = registroVigente(casa);
   assert.strictEqual(reg.sesion, 'ses-coord', cmd);
   assert.strictEqual(reg.destino, 'ses-a', cmd);
-  const e = ow.exigir({ firma: 'lost-run', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord' });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'lost-run', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord' });
   assert.strictEqual(e.codigo, 0, `${cmd}: ${e.motivo}`);
   assert.strictEqual(e.destino, 'ses-a', cmd);
   const g = gates(casa).filter((x) => x.name === 'lost-run-signed');
@@ -2320,7 +2324,7 @@ test('OwnerWindow_RestoreDeOtraSesion_FirmaParaQuienLoTrae', (t) => {
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.match(r.texto, /sesión ses-a\./);
   assert.strictEqual(registroVigente(casa).destino, 'ses-a');
-  const e = ow.exigir({ firma: 'lost-run', argv: [MARKER, 'restore', 'ses-b'], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a' });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'lost-run', argv: [MARKER, 'restore', 'ses-b'], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-a' });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.destino, 'ses-a');
 });
@@ -2619,19 +2623,21 @@ test('Precheck_LosGuionesDeVerdad_NieganLoQueAntesNegabanDespuesDeLaFirma', (t) 
     assert.match(c.niega, re, cmd);
     assert.deepStrictEqual(fotoDe(estado, rd), antes, `${cmd}: la negativa no escribió nada`);
   };
-  // el guion de los controles es de la consola: corre con bash, y lo que niega es suyo
-  niega(`bash ${CONTROLES} approve --root ${rd} --entries '[{"path":"a.txt","blob":"0000000"}]'`, /no coinciden con la punta/);
+  // el guion de los controles es de la consola: corre con bash, y lo que niega es suyo. En Windows esa firma entra por su
+  // entrada de node (windows-signature-routes.test.js, T3), que corre el mismo guion
+  const CONTROL = process.platform === 'win32' ? `node ${shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js'))}` : `bash ${CONTROLES}`;
+  niega(`${CONTROL} approve --root ${shellPath(rd)} --entries '[{"path":"a.txt","blob":"0000000"}]'`, /no coinciden con la punta/);
   // la constancia que ya está en la carpeta: igual o distinta, firmar de nuevo no escribe nada
   const carpeta = path.join(rd, '.github', 'control-changes');
   fs.mkdirSync(carpeta, { recursive: true });
   const hash = crypto.createHash('sha256').update(`a.txt\t${blob}\n`).digest('hex');
   fs.writeFileSync(path.join(carpeta, `${hash}.json`), '{"no":"es esta firma"}\n');
-  niega(`bash ${CONTROLES} approve --root ${rd} --out .github/control-changes/ --entries '[{"path":"a.txt","blob":"${blob}"}]'`, /ya existe/);
+  niega(`${CONTROL} approve --root ${shellPath(rd)} --out .github/control-changes/ --entries '[{"path":"a.txt","blob":"${blob}"}]'`, /ya existe/);
   fs.rmSync(path.join(rd, '.github'), { recursive: true, force: true });
   // contar sin la constancia de que corrieron los revisores, sin la lista que se confía: no cuenta nada
-  niega(`node ${PIPELINE} check-count --repo ${rd} --story ${path.join(rd, 'specs', 'story-9.97.md')} --trust-ran`, /--ran/);
+  niega(`node ${PIPELINE} check-count --repo ${shellPath(rd)} --story ${shellPath(path.join(rd, 'specs', 'story-9.97.md'))} --trust-ran`, /--ran/);
   // preparar la prueba con navegador con una dirección que no sirve
-  niega(`node ${E2E} prepare --repo ${rd} --story specs/story-9.97.md --url ftp://x`, /no es una dirección http/);
+  niega(`node ${E2E} prepare --repo ${shellPath(rd)} --story specs/story-9.97.md --url ftp://x`, /no es una dirección http/);
   // eximir un crítico en una corrida sin carpeta: el chequeo llega a la firma sin crearla
   fs.writeFileSync(path.join(estado, 'active', 'ses-w.json'), JSON.stringify({ sessionId: 'ses-w', storyId: '9.97', storyPath: path.join(rd, 'specs', 'story-9.97.md'),
     repoPath: rd, startedAt: new Date(AHORA).toISOString() }));
@@ -2652,7 +2658,7 @@ const aprobacionesDePrueba = ({ coordinadora = null } = {}) => ({
   devolver: oaReal.devolver,
   coordinadoraConfirmada: () => coordinadora,
 });
-const pedirSinVentana = (casa, cmd, o = {}) => ow.decidir({ evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions', ...(o.evento || {}) }),
+const pedirSinVentana = (casa, cmd, o = {}) => ow.decidir({ plataforma: o.plataforma || 'darwin', evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions', ...(o.evento || {}) }),
   escapes: o.escapes || [], arbol: o.arbol || arbolDelFreno(), pid: 201, casa, ahora: o.ahora || AHORA, delegacion: o.delegacion || SIN_DELEGACION,
   clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(o), topes: o.topes, lanzarAviso: o.lanzarAviso,
   ...(o.env ? { env: o.env } : {}) });
@@ -2692,7 +2698,7 @@ test('ControlChange_EntriesQueNoSonLaPunta_SinCuadro (T-976)', (t) => {
   fs.writeFileSync(path.join(rd, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=2\n');
   git('commit', '-qam', 'cambio');
   const punta = git('rev-parse', 'HEAD:scripts/ci/ctl.sh').stdout.trim();
-  const pide = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${rd} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
+  const pide = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${shellPath(rd)} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
   for (const blob of [vieja, 'borrado']) {
     const r = pide(blob);
     assert.strictEqual(r.decision, 'deny', r.texto);
@@ -2705,7 +2711,7 @@ test('ControlChange_EntriesQueNoSonLaPunta_SinCuadro (T-976)', (t) => {
     assert.match(r.texto, /bench-against-base\.js/, r.texto);
   }
   // una ruta con «./» adelante el guion no la busca (no está en la punta): con el blob de verdad se niega, con «borrado» no
-  const conPunto = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${rd} --entries '${JSON.stringify([{ path: './scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
+  const conPunto = (blob) => pedirSinVentana(casa, `bash ${CONTROLES} approve --root ${shellPath(rd)} --entries '${JSON.stringify([{ path: './scripts/ci/ctl.sh', blob }])}'`, { evento: { session_id: 'ses-a' } });
   assert.match(conPunto(punta).texto, /no coinciden con la punta/);
   assert.ok(conPunto('borrado').cuadro, conPunto('borrado').texto);
   // con las huellas de la punta, el cuadro sale como siempre
@@ -2816,7 +2822,7 @@ test('Aprobacion_NoContoYFirmoLaDelegacion_ElComandoLoDice', (t) => {
   const noVale = { ...aprobacionesDePrueba(), buscar: () => ({ ok: false, motivo: 'la aprobación no vale: la pregunta no es la del guion' }) };
   assert.strictEqual(pedir(casa, PLAN, { evento: DE_LA_COORD, delegacion: delegacionReal(), aprobaciones: noVale }).via, 'delegacion');
   const dichos = [];
-  const e = ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, avisarSinAprobacion: (x) => dichos.push(x) });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, avisarSinAprobacion: (x) => dichos.push(x) });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.match(dichos.join(''), /no contó la aprobación de la persona, y esto se firmó por delegacion: la aprobación no vale: la pregunta no es la del guion/);
   // sin aprobación ninguna es lo normal de la delegación: no hay nada que avisar
@@ -2824,7 +2830,7 @@ test('Aprobacion_NoContoYFirmoLaDelegacion_ElComandoLoDice', (t) => {
   const nada = { ...aprobacionesDePrueba(), buscar: () => ({ ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo' }) };
   pedir(casa2, PLAN, { evento: DE_LA_COORD, delegacion: delegacionReal(), aprobaciones: nada });
   const otros = [];
-  ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa2, PLAN), casa: casa2, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, avisarSinAprobacion: (x) => otros.push(x) });
+  ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa2, PLAN), casa: casa2, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, avisarSinAprobacion: (x) => otros.push(x) });
   assert.deepStrictEqual(otros, []);
 });
 
@@ -2841,7 +2847,7 @@ test('Aprobacion_SaltearElPaseYaNoEsDeLaTerminal', (t) => {
 
 test('Aprobacion_ConfirmarLaCoordinadora_ConUnClickEnSuPestana', (t) => {
   const casa = casaNueva(t);
-  const CMD = `node ${path.join(__dirname, '..', 'lib', 'delegated-signing.js')} confirm-designation`;
+  const CMD = `node ${shellPath(path.join(__dirname, '..', 'lib', 'delegated-signing.js'))} confirm-designation`;
   assert.deepStrictEqual([...ow.firmasDelComando(CMD)], ['designation-confirm']);
   assert.deepStrictEqual([...ow.firmasDelComando(`node /x/delegated-signing.js otra-cosa`)], []);
   const sin = pedirSinVentana(casa, CMD);
@@ -3227,7 +3233,7 @@ test('HechoYAvisado_MandaPorLosCanalesDeLaSesion', (t) => {
   t.after(() => Object.assign(notify, orig));
   const pedido = pedirSinVentana(casa, LA_RUTINA_DEL_PLAN());
   assert.strictEqual(pedido.via, 'avisado', pedido.texto);
-  const r = ow.exigir({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale', '--for-session', 'ses-a'], pid: 301, arbol: arbolDelGuion(casa, LA_RUTINA_DEL_PLAN()), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null });
+  const r = ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale', '--for-session', 'ses-a'], pid: 301, arbol: arbolDelGuion(casa, LA_RUTINA_DEL_PLAN()), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null });
   assert.strictEqual(r.codigo, 0, r.motivo);
   assert.strictEqual(llamadas.length, 1, 'el aviso salió');
   assert.deepStrictEqual(llamadas[0].canales, ['telegram'], 'la lista de canales, no el objeto entero');
@@ -3267,7 +3273,7 @@ test('Aprobacion_MensajeAnotado_FirmaUnaVezYElGuionLaUsa', (t) => {
   // el guion firma con la vía de la aprobación, con los controles de la ventana
   let viaDeAntes = null;
   const firmas = [];
-  const e = ow.exigir({ firma: 'lost-run', argv: PERDIDA_ARGV, pid: 301, arbol: arbolDelGuion(casa, PERDIDA), casa, ahora: AHORA + 60000, propia: 'ses-coord',
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'lost-run', argv: PERDIDA_ARGV, pid: 301, arbol: arbolDelGuion(casa, PERDIDA), casa, ahora: AHORA + 60000, propia: 'ses-coord',
     antes: (via) => { viaDeAntes = via; return null; }, notificar: () => {} });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'mensaje');
@@ -3293,7 +3299,7 @@ test('Aprobacion_ElRenglonDeLaFirmaLlevaLaHoraDelClick_YUnUsoTardioNoBorraLaMarc
   const r = pedirSinVentana(casa, PERDIDA);
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'click');
-  const e = ow.exigir({ firma: 'lost-run', argv: PERDIDA_ARGV, pid: 301, arbol: arbolDelGuion(casa, PERDIDA), casa, ahora: AHORA + 60000, propia: 'ses-coord',
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'lost-run', argv: PERDIDA_ARGV, pid: 301, arbol: arbolDelGuion(casa, PERDIDA), casa, ahora: AHORA + 60000, propia: 'ses-coord',
     antes: () => null, notificar: () => {} });
   assert.strictEqual(e.codigo, 0, e.motivo);
   const firmado = gates(casa).find((g) => g.name === 'lost-run-signed');
@@ -3348,7 +3354,7 @@ test('Aprobacion_SesionDeFondo_SinAprobacionSeNiega_ConAprobacionFirma', (t) => 
   const guion = [...fondo.slice(0, 4),
     { pid: 300, ppid: 100, inicio: INICIO, comando: envolver(casa, SAVE) },
     { pid: 301, ppid: 300, inicio: INICIO, comando: SAVE }];
-  const e = ow.exigir({ firma: 'save', argv: SAVE_ARGV, pid: 301, arbol: guion, casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, notificar: () => {} });
+  const e = ow.exigir({ plataforma: 'darwin', firma: 'save', argv: SAVE_ARGV, pid: 301, arbol: guion, casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, notificar: () => {} });
   assert.strictEqual(e.codigo, 0, e.motivo);
   assert.strictEqual(e.via, 'mensaje');
   // otra herramienta de verdad por arriba sigue negando
@@ -3441,7 +3447,7 @@ test('Aprobacion_GanaALaDelegacion_LaFirmaEsDeLaPersonaYSeUsaUnaVez', (t) => {
     assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], `${firma}: ${r.texto}`);
     // el guion ya no pasa por los controles de la delegación: los de una persona en la ventana
     const vistas = [];
-    const e = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', notificar: () => {},
+    const e = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', notificar: () => {},
       antes: (via) => { vistas.push(via); return via === 'delegacion' ? { codigo: 2, motivo: 'esto es delicado' } : null; } });
     assert.strictEqual(e.codigo, 0, `${firma}: ${e.motivo}`);
     assert.strictEqual(e.via, 'mensaje', firma);
@@ -3450,7 +3456,7 @@ test('Aprobacion_GanaALaDelegacion_LaFirmaEsDeLaPersonaYSeUsaUnaVez', (t) => {
     // la aprobación se gastó: el siguiente pedido vuelve a la delegación, y lo delicado se frena
     const otra = pide();
     assert.strictEqual(otra.via, 'delegacion', firma);
-    const frena = ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => ({ codigo: 2, motivo: 'esto es delicado' }) });
+    const frena = ow.exigir({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => ({ codigo: 2, motivo: 'esto es delicado' }) });
     assert.strictEqual(frena.codigo, 2, firma);
     assert.match(frena.motivo, /^esto es delicado\. Si lo que frena es que no firma una persona: /, firma);
     assert.match(frena.motivo, new RegExp(`firma ${firma} · sesión ses-a · código [0-9a-f]{8}`), firma);
@@ -3932,7 +3938,7 @@ test('OwnerWindow_DespuesDeUnNo_ElComandoDeUnAgenteDeFondoTambienVenceElPedido',
   const casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
   assert.strictEqual(ow.vencerPorComando(hookEvent({ fromSubagent: true }), { casa, ahora: AHORA + 1000 }), 1);
-  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 2000 });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /no hay un pedido vigente/);
   assert.strictEqual(gates(casa).length, 0, 'nada firmado');
@@ -4112,7 +4118,7 @@ function casaDeLista(t, { llave = 'on', coord = 'viva', confirmada = true } = {}
   return casa;
 }
 const SIN_PERFIL = (casa) => { const a = path.join(casa, 'arnes-vacio'); fs.mkdirSync(a, { recursive: true }); return { arnes: a, env: {} }; };
-const pedirConLista = (casa, cmd, o = {}) => ow.decidir({ evento: evento(cmd, o.evento), escapes: o.escapes || [], arbol: o.arbol || ARBOL_DE_FONDO, pid: 201, casa, ahora: o.ahora || AHORA,
+const pedirConLista = (casa, cmd, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(cmd, o.evento), escapes: o.escapes || [], arbol: o.arbol || ARBOL_DE_FONDO, pid: 201, casa, ahora: o.ahora || AHORA,
   delegacion: o.delegacion || SIN_DELEGACION, tramite: o.tramite || SIN_TRAMITE, clasificar: () => null, comprobar: o.comprobar || (() => null), aprobador: DEL_ARNES, aprobaciones: o.aprobaciones, lista: SIN_PERFIL(casa) });
 const renglones = (casa) => { try { return JSON.parse(fs.readFileSync(sl.archivo(casa), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 
@@ -4285,7 +4291,7 @@ test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, `cd /r && ${MANUAL_T}`));
   casa = casaDeLista(t);
-  nada(casa, pedirConLista(casa, `node ${path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js')} confirm-designation`));
+  nada(casa, pedirConLista(casa, `node ${shellPath(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'))} confirm-designation`));
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, 'DOD_BYPASS=1 git commit -m x', { escapes: ['escape:DOD_BYPASS'] }));
   casa = casaDeLista(t);
@@ -4308,7 +4314,7 @@ const FRENO = (pid, padre = 100) => [pr(pid, padre, '/bin/bash /h/scripts/hooks/
 
 test('Freno_SesionDeFondoRetomada_LaVueltaExtraVaALaListaYValeConElClick', (t) => {
   const extra = `node ${PIPELINE} smart-reloop --iter 3 --extra-round`;
-  const pide = (casa, arbol, pid = 201, o = {}) => ow.decidir({ evento: evento(extra), arbol, pid, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
+  const pide = (casa, arbol, pid = 201, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(extra), arbol, pid, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
   // sin click: no va a la terminal por «otra herramienta»; queda en la lista del dueño
   let casa = casaDeLista(t);
   const sin = pide(casa, [...RETOMADA, ...FRENO(200)]);
@@ -4340,7 +4346,7 @@ test('Freno_SesionDeFondoRetomada_LaVueltaExtraVaALaListaYValeConElClick', (t) =
 
 // la vuelta extra pide sus requisitos (el aviso del tope, la nota de repensar) antes de anotar el renglón: si la sesión
 // los agrega después del click, el cuadro cambia y la firma vence
-const PIDE_EXTRA = (casa, comprobar, o = {}) => ow.decidir({ evento: evento(`node ${PIPELINE} smart-reloop --iter 5 --extra-round`), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
+const PIDE_EXTRA = (casa, comprobar, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(`node ${PIPELINE} smart-reloop --iter 5 --extra-round`), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
 
 test('T12 OwnerWindow_ExtraRoundMissingRequirement_NoRow @story-8.272 @ac-14', (t) => {
   const casa = casaDeLista(t);
@@ -4380,14 +4386,14 @@ test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSi
   // y una firma que no está en la lista no consulta al guion antes del cuadro, aunque el guion la negaría
   casa = casaDeLista(t);
   let consultado = false;
-  const otra = ow.decidir({ evento: evento(`node ${MARKER} approve-save`), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => { consultado = true; return { niega: 'x' }; }, aprobador: DEL_ARNES, aprobaciones: aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
+  const otra = ow.decidir({ plataforma: 'darwin', evento: evento(`node ${MARKER} approve-save`), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => { consultado = true; return { niega: 'x' }; }, aprobador: DEL_ARNES, aprobaciones: aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
   assert.strictEqual(otra.decision, 'deny');
   assert.strictEqual(consultado, false, otra.texto);
 });
 
 // el camino corto también se comprueba antes del cuadro: un pedido que el guion niega (sin «datos», un motivo en dos
 // renglones, una lista inválida, un cupo menor que lo tocado) no le gasta un click al dueño
-const PIDE_ADHOC = (casa, comprobar, o = {}) => ow.decidir({ evento: evento(ADHOC), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
+const PIDE_ADHOC = (casa, comprobar, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(ADHOC), arbol: [...RETOMADA, ...FRENO(200)], pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones || aprobacionesDePrueba(), lista: SIN_PERFIL(casa) });
 
 test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18', (t) => {
   const casa = casaDeLista(t);
@@ -4500,7 +4506,7 @@ const pasada = (casa, sesion, o = {}) => sl.siguiente({ casa, ...SIN_PERFIL(casa
 test('OwnerNext_DaElCuadro_LaSesionRepite (T11) — @story-8.153 @ac-11', (t) => {
   // la pregunta de owner-next es la de `decidir` en la sesión destino, letra por letra, con la coordinadora en otra carpeta
   const carpeta = path.dirname(HISTORIA.story);
-  for (const [cmd, firma] of [[MANUAL_T, 'manual-test'], [`node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1`, 'runtime-waiver'], [SIGN_FILE('dod_runtime_exempt', 'specs/x.md'), 'escape:dod_runtime_exempt']]) {
+  for (const [cmd, firma] of [[MANUAL_T, 'manual-test'], [`node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1`, 'runtime-waiver'], [SIGN_FILE('dod_runtime_exempt', 'specs/x.md'), 'escape:dod_runtime_exempt']]) {
     const casa = casaDeLista(t);
     const neg = pedirConLista(casa, cmd, { evento: { cwd: carpeta } });
     assert.strictEqual(neg.decision, 'deny', neg.texto);
@@ -4575,7 +4581,7 @@ test('OwnerWindow_ElClickQueNoFirmo_VuelveUnaVezParaElMismoPedido', (t) => {
   assert.strictEqual(ow.vencerPorComando(hookEvent({ fromSubagent: false }), { casa, ahora: AHORA + 1000 }), 1);
   assert.ok(!fs.existsSync(used), 'el click vuelve a valer');
   // el click es de aquel pedido: otra firma de la misma sesión no pasa con él
-  const other = pedirConLista(casa, `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1`, { evento: { cwd: path.dirname(HISTORIA.story) }, arbol: CON_COORD, aprobaciones: approvals, ahora: AHORA + 1500 });
+  const other = pedirConLista(casa, `node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1`, { evento: { cwd: path.dirname(HISTORIA.story) }, arbol: CON_COORD, aprobaciones: approvals, ahora: AHORA + 1500 });
   assert.strictEqual(other.decision, 'deny', other.texto);
   assert.match(other.texto, /el click reciente es de otra firma/);
   assert.ok(!fs.existsSync(used), 'y el pedido de otra firma no lo gasta');
@@ -4618,7 +4624,7 @@ test('OwnerWindow_ElAprobadoEscritoQueNoFirmo_VuelveUnaVezParaElMismoPedido', (t
   assert.strictEqual(ow.vencerPorComando(hookEvent({ fromSubagent: false }), { casa, ahora: AHORA + 1000 }), 1);
   assert.ok(!fs.existsSync(used), 'el «aprobado» vuelve a valer');
   // es de aquel pedido: otra firma de la misma sesión no pasa con él
-  const other = pedirConLista(casa, `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1`, { evento: { cwd: path.dirname(HISTORIA.story) }, aprobaciones: approvals, ahora: AHORA + 1500 });
+  const other = pedirConLista(casa, `node ${MARKER} runtime-waiver ${shellPath(HISTORIA.story)} --acs 1`, { evento: { cwd: path.dirname(HISTORIA.story) }, aprobaciones: approvals, ahora: AHORA + 1500 });
   assert.strictEqual(other.decision, 'deny', other.texto);
   assert.match(other.texto, /la aprobación no vale/);
   assert.ok(!fs.existsSync(used), 'y el pedido de otra firma no lo gasta');
@@ -4934,7 +4940,7 @@ test('OwnerWindow_RuntimeWaiver_LaMatrizSeCalculaUnaVezPorConsulta', (t) => {
   t.after(() => { rmx.compute = original; });
   for (const [extra, acs] of [[{}, ''], [{ permission_mode: 'bypassPermissions' }, ''], [{}, ' --acs 1'], [{ permission_mode: 'bypassPermissions' }, ' --acs 1']]) {
     veces = 0;
-    const r = pedir(casaNueva(t), `node ${MARKER} runtime-waiver ${story}${acs}`, { evento: extra });
+    const r = pedir(casaNueva(t), `node ${MARKER} runtime-waiver ${shellPath(story)}${acs}`, { evento: extra });
     assert.match(r.texto, /AC 1: .*el criterio: Given un pedido/, `${JSON.stringify(extra)}${acs}`);
     assert.strictEqual(veces, 1, `${JSON.stringify(extra)}${acs}: la matriz se calculó ${veces} veces`);
   }
@@ -4942,7 +4948,7 @@ test('OwnerWindow_RuntimeWaiver_LaMatrizSeCalculaUnaVezPorConsulta', (t) => {
   // y el cuadro muestra lo que se va a firmar ahora, no lo de la consulta anterior
   const otra = historiaConCriterio(t);
   const casa = casaNueva(t);
-  const cmd = `node ${MARKER} runtime-waiver ${otra.story}`;
+  const cmd = `node ${MARKER} runtime-waiver ${shellPath(otra.story)}`;
   assert.match(pedir(casa, cmd).texto, /el aviso queda en el servicio externo\./);
   fs.writeFileSync(otra.story, fs.readFileSync(otra.story, 'utf8').replace('el aviso queda en el servicio externo', 'el pago queda en el banco'));
   veces = 0;
@@ -5133,7 +5139,7 @@ function conProceso(casa, sesion, { pid = 100, bridge = true } = {}) {
   fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: sesion, startedAt: AHORA - 3600000, ...(bridge ? { bridgeSessionId: 'session_x' } : {}) }));
 }
 const clickCon = (casa, control_remoto) => anotarAprobacion(casa, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1', ...(control_remoto === undefined ? {} : { control_remoto }) });
-const firmarPlan = (casa, avisos, o = {}) => ow.exigir({ firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, notificar: (x) => avisos.push(x), ...o });
+const firmarPlan = (casa, avisos, o = {}) => ow.exigir({ plataforma: 'darwin', firma: 'plan-approval', argv: PLAN_ARGV, pid: 301, arbol: arbolDelGuion(casa, PLAN), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null, notificar: (x) => avisos.push(x), ...o });
 
 test('T5 PlanDelicado_ClickConControlRemoto_FirmaPorClickConRemoteControlTrue @story-8.304 @ac-6 @ac-7', (t) => {
   const casa = casaNueva(t);
@@ -5203,7 +5209,7 @@ test('T14 FirmasDelFreno_ClickConControlRemoto_AvisanSinRenglon @story-8.304 @ac
     const { command } = SIGNATURES.find((s) => s.id === firma);
     return command.endsWith('<comando>') ? command.replace('<comando>', 'true') : `node ${MARKER} ${firma.slice('escape:'.length)}`;
   };
-  const pedirCon = (casa, firma, via, control_remoto, lanzados) => ow.decidir({ evento: evento(comandoDe(firma), { ...DE_LA_COORD, permission_mode: 'bypassPermissions' }), escapes: [firma], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
+  const pedirCon = (casa, firma, via, control_remoto, lanzados) => ow.decidir({ plataforma: 'darwin', evento: evento(comandoDe(firma), { ...DE_LA_COORD, permission_mode: 'bypassPermissions' }), escapes: [firma], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
     delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, lanzarAviso: (d) => lanzados.push(d),
     // el reloj de la prueba es de octubre: las firmas con fecha de corte (env-switches.json) se miran como ya vigentes
     antesDelCorte: () => false,
@@ -5297,7 +5303,7 @@ test('T10 FirmaConControlRemoto_MandaAvisoYSinRemotoNo @story-8.304 @ac-13', (t)
 
 test('T12 MergeBypass_ClickConControlRemoto_AnotaYAvisaDesdeElFreno @story-8.304 @ac-8 @ac-13', (t) => {
   const cmd = 'gh pr merge 5 --admin';
-  const pedirMerge = (casa, lanzados, control_remoto) => ow.decidir({ evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions' }), escapes: ['escape:merge-bypass'], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
+  const pedirMerge = (casa, lanzados, control_remoto) => ow.decidir({ plataforma: 'darwin', evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions' }), escapes: ['escape:merge-bypass'], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
     delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, lanzarAviso: (d) => lanzados.push(d),
     aprobaciones: { buscar: () => ({ ok: true, via: 'click', aprobacion: { id: 'a-1', sesion: 'ses-coord', control_remoto } }), consumir: () => ({ ok: true }), devolver: () => {}, coordinadoraConfirmada: () => null } });
   const casa = casaNueva(t);
@@ -5630,7 +5636,7 @@ test('A315 SignFile_PedidoDeOtraSesion_SinForSession_NiegaConElComandoCorrecto',
   const casa = casaDeLista(t);
   const fila = sl.anotarFirma({ casa, firma: 'escape:ALLOW_DOD_EVIDENCE_WRITE', titulo: 'escribir a mano la evidencia', sesion: 'ses-a', destino: 'ses-a',
     comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
-  const pedirComo = (sid, c) => ow.decidir({ evento: evento(c, { session_id: sid, cwd: '/r' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
+  const pedirComo = (sid, c) => ow.decidir({ plataforma: 'darwin', evento: evento(c, { session_id: sid, cwd: '/r' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
     delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, lista: SIN_PERFIL(casa) });
   const coord = pedirComo('ses-coord', cmd);
   assert.strictEqual(coord.decision, 'deny', JSON.stringify(coord));
@@ -5720,7 +5726,7 @@ test('OwnerWindow_RootWithTilde_DeniedBeforeTheBoxWithTheAbsolutePath', (t) => {
 
 test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
   const home = casaNueva(t);
-  const cmd = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root ~\\repo --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
+  const cmd = `node ${shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js'))} approve --root ~\\repo --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
   const r = pedirWin(home, cmd, { aprobaciones: conClick() });
   assert.strictEqual(r.decision, 'deny', r.texto);
   // sin comillas, la consola (bash) se come la barra de «~\\repo»: el freno lee lo mismo que va a correr
@@ -5731,7 +5737,7 @@ test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
 
 // ── la refirma tras traer main y el cambio de control, con el mismo comando ─────────────────────────────────────────────────────────────────
 const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
-const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
+const T700_WIN = `node ${shellPath(path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js'))} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
 const noClassT700 = () => null;
 const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });
 // el sí de la persona al cuadro con ese sello, y a ningún otro
@@ -5739,7 +5745,7 @@ const yesToSeal = (seal, { via = 'click', spent = [] } = {}) => ({
   buscar: (o) => (o.cuadro && o.cuadro.sello === seal ? { ok: true, aprobacion: W_APROBADA, via } : { ok: false, motivo: 'la aprobación es de otro cuadro' }),
   consumir: (c, a) => { spent.push(a.id); return { ok: true }; }, devolver: () => {}, coordinadoraConfirmada: () => null });
 const noYes = yesToSeal(null);
-const askT700 = (home, cmd, o = {}) => ow.decidir({ evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions', cwd: process.cwd() }),
+const askT700 = (home, cmd, o = {}) => ow.decidir({ plataforma: 'darwin', evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions', cwd: process.cwd() }),
   escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: o.ahora || AHORA, delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE,
   clasificar: o.clasificar, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones });
 // el sello del cuadro que el freno le muestra a la persona para ese comando y esa clase
