@@ -59,8 +59,8 @@ process.stdin.on('data', (c) => { raw += c; }).on('end', () => {
   try { d = JSON.parse(raw); } catch (e) { d = { unreadable: raw.length }; }
   const input = d.tool_input && typeof d.tool_input === 'object' ? d.tool_input : {};
   // una prueba le da la línea del padre como cuarto argumento: en la CI de Windows, preguntarla por PowerShell tarda más
-  // que su tope. La sesión real no lo pasa, y pregunta
-  let parent = process.argv[4] || null;
+  // que su tope. La sesión real (run.js en la máquina Windows) no lo pasa, y pregunta. Con el mismo tope de 400
+  let parent = process.argv[4] ? process.argv[4].slice(0, 400) : null;
   if (!parent) try {
     const r = process.platform === 'win32'
       ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_Process -Filter "ProcessId=' + process.ppid + '").CommandLine'], { encoding: 'utf8', timeout: 20000 })

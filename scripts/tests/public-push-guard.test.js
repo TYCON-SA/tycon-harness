@@ -782,9 +782,10 @@ test('T56_ConfigSet_AFileAReaderRejects_IsNotLeftWritten', (t) => {
   fs.writeFileSync(dies, "process.kill(process.pid, 'SIGKILL');\n");
   r = GA.setKeyChecked('paths.maintainers', fx.work, { env, readers: [{ label: 'un lector que se muere', file: dies }] });
   assert.strictEqual(r.ok, true);
-  // en Windows un proceso matado no sale por señal sino con 1, que se lee como «rechaza»: igual se escribe y se avisa
+  // en Windows un proceso matado no sale por señal sino con 1, que se lee como «rechaza»: igual se escribe y se avisa,
+  // con el aviso del que ya rechazaba
   assert.match(r.warning || '', process.platform === 'win32'
-    ? /no pude comprobarlo con un lector que se muere \(no se lo pudo correr\)|un lector que se muere ya rechazaba la configuración de esta máquina antes de este cambio: no lo comprobé con él/
+    ? /un lector que se muere ya rechazaba la configuración de esta máquina antes de este cambio: no lo comprobé con él/
     : /no pude comprobarlo con un lector que se muere \(no se lo pudo correr\)/);
   GA.setKeyChecked('paths.maintainers', null, { env });
   // (4) uno al que no se le pudo preguntar por el archivo de HOY y acepta el nuevo: también se dice
