@@ -13,15 +13,17 @@
  *   T8  Tolerate_NewOrTrue_Red — un `|| true` nuevo en un guion de control frena sin `# tolera:`; con la marca, no
  *   T9  Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian
  *   T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, termina en menos de 3 s
- *   T5  Shell_Bash32Parse_NotOtherBash — `bash -n` con un bash 3.2 de verdad: otro intérprete no mide nunca en verde
+ *   T5  Shell_Bash32Parse_NotOtherBash — un intérprete que no es bash 3.2 no mide nunca en verde
+ *   T5c Shell_Bash32Parse_Real — `bash -n` con un bash 3.2 de verdad: verde si todos se leen, rojo con el archivo si uno no
  *   T5b Shell_Bash32_MismaHuellaDeOtraFuente — la imagen bajada de un respaldo se usa sólo con la misma huella (T-1782)
  *   (T17 vive en public-ci.test.sh)
  *
  * 🔴 Falla con: un aviso nuevo que pasa, uno viejo que frena, una forma de bash 4 que pasa, un `|| true` nuevo sin
  *    motivo que pasa, o un «no pude mirar» que sale verde.
- * Las pruebas que necesitan shellcheck usan el de la máquina con la versión de build/shellcheck/version, y T5 el bash
+ * Las pruebas que necesitan shellcheck usan el de la máquina con la versión de build/shellcheck/version, y T5c el bash
  * 3.2 de /bin/bash (macOS) o la imagen de bash 3.2 que baja el workflow. Sin ellos quedan pendientes («no medido»,
- * t.todo) y la suite lo dice al final; la CI los instala también en las partes de suites, así que ahí se miden.
+ * t.todo) y la suite lo dice al final; la CI los instala también en las partes de suites, así que ahí se miden. En Windows
+ * la noche baja shellcheck, y T5c se saltea: ahí no hay un bash 3.2.
  * stable-data: repos de juguete con su propio git en el temporal; sin red.
  * tmp-de-la-maquina: los `/tmp/…` son texto de guiones de juguete que el control lee; ninguno se corre ni escribe ahí.
  * reloj: lo que se prueba es de reloj: que el tope corte un programa colgado (con margen: 85 s), y los 3 s del criterio de T16.
@@ -198,7 +200,13 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   const r = run(['parse', '--bash', fake, '--root', d], { cwd: d });
   assert.equal(r.code, 3, r.out);
   assert.match(r.out, /no es bash 3\.2: bash 5\.2/);
-  // con un bash 3.2 de verdad (el de macOS): verde si todos se leen, rojo con el archivo si uno no
+});
+
+// El bash 3.2 es el de la Mac, y la imagen que lo trae es de Linux: el Docker de la máquina de Windows de la CI no la corre.
+const NO_BASH32 = process.platform === 'win32' ? 'en Windows no hay bash 3.2: es el de la Mac, y la imagen que lo trae es de Linux' : false;
+
+test('@story-10.13 @ac-4 T5c Shell_Bash32Parse_Real — con un bash 3.2 de verdad: verde si todos se leen, rojo con el archivo si uno no', { skip: NO_BASH32 }, (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
   // en Linux (la CI) /bin/bash no es 3.2: ahí lee la imagen de bash 3.2 que baja el workflow, la misma que usa el paso
   // shell de public-ci.sh (de ahí se toma, para que sea una sola)
   const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
@@ -232,6 +240,11 @@ test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u
   assert.ok(tags.length > 0, 'ci.yml no instala shellcheck desde su publicación con su versión');
   assert.match(ci, /echo "[0-9a-f]{64}  \$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -/, 'ci.yml no comprueba la suma fija del binario de shellcheck');
   assert.deepEqual([...new Set(tags)], [PINNED], `ci.yml instala shellcheck ${tags.join(', ')} y build/shellcheck/version dice ${PINNED}`);
+  // la noche de Windows, en sus dos trabajos con suites: la misma versión, y la suma comprobada antes de abrir el archivo
+  const night = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'windows-nightly.yml'), 'utf8');
+  const zips = [...night.matchAll(/koalaman\/shellcheck\/releases\/download\/v([0-9][^/\s]*)\/shellcheck-v\1\.zip/g)].map((m) => m[1]);
+  assert.deepEqual(zips, [PINNED, PINNED], `windows-nightly.yml instala shellcheck ${zips.join(', ') || 'de ninguna forma'} y build/shellcheck/version dice ${PINNED}`);
+  assert.equal((night.match(/echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.zip" \| sha256sum -c -\n\s+unzip /g) || []).length, 2, 'windows-nightly.yml no comprueba la suma de shellcheck antes de abrirlo');
   const d = toyRepo(t);
   stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
   const none = path.join(d, 'no-esta', 'shellcheck');

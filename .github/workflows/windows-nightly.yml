@@ -72,6 +72,25 @@ jobs:
           done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
+      # shellcheck con la versión de build/shellcheck/version, fijado por su suma, que se comprueba antes de abrirlo: lo usa la
+      # prueba de shell-check. Si no baja, la parte sigue y lo dice: los casos que lo usan quedan «no medido», que en la CI es
+      # rojo, nunca verde. Una suma que no coincide frena el paso
+      - name: Shellcheck, con versión y suma fijas
+        if: startsWith(matrix.scenario, 'suites-')
+        shell: bash
+        run: |
+          bajar_shellcheck() {
+            for intento in 1 2 3; do
+              curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.zip" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip" && break
+              if [ "${intento}" = 3 ]; then echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos. La parte corre igual; los casos de shell-check que lo usan no se miden y salen en rojo"; return 1; fi
+              sleep $((intento * 20))
+            done
+          }
+          if bajar_shellcheck; then
+            echo "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507  ${RUNNER_TEMP}/shellcheck.zip" | sha256sum -c -
+            unzip -q "${RUNNER_TEMP}/shellcheck.zip" shellcheck.exe -d "${RUNNER_TEMP}/shellcheck"
+            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"
+          fi
       # las suites del lint necesitan ESLint: sin él salen «no medido», que cuenta como roja
       - name: Un escenario de Windows
         env:
@@ -181,6 +200,22 @@ jobs:
           done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
+      # el mismo paso que en `scenarios`: una parcial mide shell-check igual que la noche
+      - name: Shellcheck, con versión y suma fijas
+        shell: bash
+        run: |
+          bajar_shellcheck() {
+            for intento in 1 2 3; do
+              curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.zip" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip" && break
+              if [ "${intento}" = 3 ]; then echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos. La parte corre igual; los casos de shell-check que lo usan no se miden y salen en rojo"; return 1; fi
+              sleep $((intento * 20))
+            done
+          }
+          if bajar_shellcheck; then
+            echo "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507  ${RUNNER_TEMP}/shellcheck.zip" | sha256sum -c -
+            unzip -q "${RUNNER_TEMP}/shellcheck.zip" shellcheck.exe -d "${RUNNER_TEMP}/shellcheck"
+            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"
+          fi
       - name: Las suites nombradas
         env:
           SCENARIO: ${{ matrix.scenario }}
