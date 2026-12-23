@@ -3,26 +3,28 @@
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 /**
- * scripts/tools/catch-up-main.js — pone al día con main una rama que choca sólo en los índices de historias y en las
- * firmas.
+ * scripts/tools/catch-up-main.js — pone al día con main una rama que choca sólo en los índices de historias, en las
+ * firmas y en el índice de la memoria del equipo.
  *
  * POR QUÉ EXISTE. Dos historias en paralelo suman cada una su renglón en `specs/epics.md` y `specs/sprint-status.yaml`,
- * y su firma en `.tycon/runtime-waivers.jsonl`. La que entra segunda choca en esos tres archivos aunque los dos lados
- * sólo sumaron renglones, y el servidor de pedidos no aplica la unión de `.gitattributes`. Este guion hace a mano esa
- * unión y nada más.
+ * y su firma en `.tycon/runtime-waivers.jsonl`. Y cada rama que suma memoria agrega su pedazo al final de
+ * `.engram/manifest.json`. La que entra segunda choca en esos cuatro archivos aunque los dos lados sólo sumaron, y el
+ * servidor de pedidos no aplica la unión de `.gitattributes`. Este guion hace a mano esa unión y nada más.
  *
  * QUÉ HACE. `node scripts/tools/catch-up-main.js --repo <dir> [--push]`
  *   1. Trae `origin/main` y lo mezcla en la rama actual sin commitear.
- *   2. Si choca sólo en esos tres archivos, junta los dos lados de cada uno con `git merge-file --union` sobre sus tres
- *      versiones (base, rama, main). En los índices, cada historia queda con lo que le hizo cada lado: la que cambió
+ *   2. Si choca sólo en esos cuatro archivos, junta los dos lados de cada uno desde sus tres versiones (base, rama,
+ *      main). En los índices, cada historia queda con lo que le hizo cada lado: la que cambió
  *      un solo lado queda con ese cambio, una vez; si los dos cambiaron su renglón, cada uno a su manera, queda el de
  *      la rama. En las firmas, cada línea una vez, en orden de hora, y ninguna firma
  *      que era válida en un lado queda descartada por la cadena. Si los índices de main son generados (traen la
  *      cabecera de `scripts/tools/story-index.js`), no se unen: se regeneran desde el frontmatter ya mezclado.
+ *      En el índice de la memoria quedan los pedazos de los dos lados, una vez cada uno (`unirMemoria`).
  *   3. Commitea el merge con un commit normal, con todos los controles, y con `--push` lo empuja sin forzar.
  *
  * CÓDIGOS DE SALIDA. 0 hecho, o la rama ya estaba al día · 1 un choque que no resuelve (otro archivo, un lado borró uno
- * de los tres, una firma que se perdería): deshace el merge · 2 hay cambios sin commitear o un merge en curso: no
+ * de los cuatro, una firma que se perdería, un índice de la memoria que no se lee, al que le falta un pedazo o con
+ * uno cambiado distinto en los dos lados): deshace el merge · 2 hay cambios sin commitear o un merge en curso: no
  * empieza · 3 el remoto rechazó el empuje · 4 un control rechazó el commit: deshace el merge · 5 git falló sin dejar
  * choques (sin red, sin `origin/main`, historias sin relación): deshace lo que haya empezado.
  *
@@ -36,15 +38,17 @@ const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const { idiomaFijo, sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const waivers = () => require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'runtime-waiver.js'));
+const memoriaDelEquipo = () => require(path.join(RAIZ, 'scripts', 'lib', 'manifest-engram.js'));
 
 const EPICS = 'specs/epics.md';
 const SPRINT = 'specs/sprint-status.yaml';
 const FIRMAS = '.tycon/runtime-waivers.jsonl';
-const LOS_TRES = [EPICS, SPRINT, FIRMAS];
+const MEMORIA = '.engram/manifest.json';
+const LOS_QUE_UNE = [EPICS, SPRINT, FIRMAS, MEMORIA];
 
 const AYUDA = `Uso: node scripts/tools/catch-up-main.js --repo <dir> [--push]
 
-Trae origin/main a la rama actual. Si el merge choca sólo en ${LOS_TRES.join(', ')},
+Trae origin/main a la rama actual. Si el merge choca sólo en ${LOS_QUE_UNE.join(', ')},
 junta los dos lados y commitea el merge con los controles de siempre. Con --push empuja la rama sin forzar.
 
 Salidas: 0 hecho o al día · 1 choque que no resuelve · 2 cambios sin commitear · 3 empuje rechazado ·
@@ -159,6 +163,55 @@ function unirFirmas(unido, rama, main, tmp) {
   return texto;
 }
 
+/**
+ * El índice de la memoria del equipo con los pedazos de los dos lados: los de main en el orden en que ya están
+ * publicados, y los que sumó la rama en su lugar por fecha. El orden importa porque engram aplica los pedazos en ese
+ * orden y gana el último. Un pedazo o un campo que cambió un solo lado queda con ese cambio; si los dos cambiaron la
+ * versión del archivo, queda la más alta, que es la que sabe leer lo que escribió cada uno. Frena si un lado no se puede
+ * leer, si los dos cambiaron lo mismo de forma distinta, o si a un solo lado le falta un pedazo que ya estaba: engram
+ * sólo agrega, y un índice corto pierde memoria sin dar error.
+ */
+function unirMemoria(base, rama, main) {
+  const memoria = memoriaDelEquipo();
+  const frenar = (motivo) => { throw new Salida(1, `${MEMORIA}: ${motivo}`); };
+  const leer = (texto, lado) => {
+    const { error, manifest } = memoria.parsearIndice(texto);
+    if (error) frenar(`no pude leer la versión de ${lado}: ${error.motivo}`);
+    const { chunks, ...campos } = manifest;
+    const pedazos = new Map();
+    for (const c of chunks) {
+      if (pedazos.has(c.id) && !igual(pedazos.get(c.id), c)) frenar(`la versión de ${lado} trae el pedazo ${c.id} dos veces, con datos distintos`);
+      pedazos.set(c.id, c);
+    }
+    return { campos: new Map(Object.entries(campos)), pedazos };
+  };
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const b = base ? leer(base, 'la base') : { campos: new Map(), pedazos: new Map() };
+  const r = leer(rama, 'la rama');
+  const m = leer(main, 'main');
+  // lo que queda de una clave: el valor del lado que la cambió, o `siChocan` si la cambiaron los dos distinto
+  const queda = (parte, k, siChocan) => {
+    const [vb, vr, vm] = [b, r, m].map((lado) => lado[parte].get(k));
+    if (igual(vr, vm) || igual(vm, vb)) return vr;
+    return igual(vr, vb) ? vm : siChocan(vr, vm);
+  };
+  const unido = {};
+  for (const k of new Set([...m.campos.keys(), ...r.campos.keys()])) {
+    const v = queda('campos', k, (vr, vm) => (k === 'version' && Number.isInteger(vr) && Number.isInteger(vm)
+      ? Math.max(vr, vm) : frenar(`los dos lados cambiaron \`${k}\`, cada uno a su manera`)));
+    if (v !== undefined) unido[k] = v;
+  }
+  for (const id of b.pedazos.keys()) {
+    if (r.pedazos.has(id) !== m.pedazos.has(id)) frenar(`a la versión de ${r.pedazos.has(id) ? 'main' : 'la rama'} le falta el pedazo ${id}, que ya estaba`);
+  }
+  unido.chunks = [...m.pedazos.keys()].map((id) => queda('pedazos', id, () => frenar(`los dos lados cambiaron el pedazo ${id}, cada uno a su manera`)));
+  const nuevos = [...r.pedazos.values()].filter((c) => !m.pedazos.has(c.id));
+  const sinFecha = nuevos.find((c) => Number.isNaN(Date.parse(c.created_at)));
+  if (sinFecha) frenar(`el pedazo ${sinFecha.id} no trae una fecha (created_at) para darle su lugar`);
+  for (const c of nuevos) memoria.insertarPorFecha(unido.chunks, c);
+  return memoria.serializar(unido);
+}
+
 function resolver(git, repo, archivo, tmp) {
   const etapas = new Map();
   for (const reg of git(['ls-files', '-u', '-z', '--', archivo]).out.split('\0').filter(Boolean)) {
@@ -175,13 +228,16 @@ function resolver(git, repo, archivo, tmp) {
   const base = leer('1');
   const rama = leer('2');
   const main = leer('3');
+  const guardar = (unido) => {
+    fs.writeFileSync(path.join(repo, archivo), unido);
+    const a = git(['add', '--', archivo]);
+    if (a.code !== 0) throw new Salida(5, `git add ${archivo} falló: ${a.err.trim()}`);
+  };
+  if (archivo === MEMORIA) return guardar(unirMemoria(base, rama, main));
   const f = (n, c) => { const p = path.join(tmp, n); fs.writeFileSync(p, c); return p; };
   const m = git(['merge-file', '--union', '-p', f('rama', rama), f('base', base), f('main', main)]);
   if (m.code < 0 || m.code > 127) throw new Salida(5, `git merge-file falló con ${archivo}: ${m.err.trim()}`);
-  const unido = archivo === FIRMAS ? unirFirmas(m.out, rama, main, tmp) : unRenglonPorHistoria(m.out, base, rama, main);
-  fs.writeFileSync(path.join(repo, archivo), unido);
-  const a = git(['add', '--', archivo]);
-  if (a.code !== 0) throw new Salida(5, `git add ${archivo} falló: ${a.err.trim()}`);
+  guardar(archivo === FIRMAS ? unirFirmas(m.out, rama, main, tmp) : unRenglonPorHistoria(m.out, base, rama, main));
 }
 
 // la marca que escribe scripts/tools/story-index.js en los dos índices: el índice de ese repo se genera desde el frontmatter
@@ -257,7 +313,7 @@ function ponerAlDia({ repo, push }, log) {
     if (chocan.length === 0) {
       throw new Salida(5, `git merge no terminó y no dejó choques:\n${(merge.err || merge.out).trim()}\n${deshacer()}`);
     }
-    const otros = chocan.filter((f) => !LOS_TRES.includes(f));
+    const otros = chocan.filter((f) => !LOS_QUE_UNE.includes(f));
     if (otros.length) {
       throw new Salida(1, `el merge choca en archivos que no resuelvo: ${otros.join(', ')}. ${deshacer()}`);
     }
@@ -320,6 +376,6 @@ function main(argv = process.argv.slice(2)) {
   }
 }
 
-module.exports = { claveDe, unRenglonPorHistoria, ponerAlDia, esGenerado };
+module.exports = { claveDe, unRenglonPorHistoria, unirMemoria, ponerAlDia, esGenerado };
 
 if (require.main === module) process.exitCode = main();
