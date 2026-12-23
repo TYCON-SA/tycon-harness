@@ -6,7 +6,7 @@
  * Quien lo usa llama a `limpiar()` al terminar (`test.after`) y a `revisarEjecutables()` en su último caso.
  */
 // stable-data: los reportes de juguete llevan la hora de ahora porque el aviso da por viejo uno de hace días; ningún caso
-// compara un sha ni una hora.
+// compara un sha ni una hora contra un valor fijo.
 // reloj: el runner falso se queda ocupado a propósito (modos `slow` y `stderr-split`); acá nada afirma una duración.
 // casa-de-prueba: cada banco trae su HOME, y qué hace el examen según la HOME que recibe es lo que los casos prueban.
 const assert = require('node:assert');

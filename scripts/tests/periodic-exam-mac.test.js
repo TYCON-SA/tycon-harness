@@ -155,7 +155,9 @@ test('T32 (8.4) ExamenPeriodico_HomeConOtraCaja_EsLaMisma — la misma carpeta e
 
 // ── Los días y el clon de mantenimiento ─────────────────────────────────────────────────────────────────────
 
-// La negativa sale por la salida normal: el instalador llama al guion con la de error tapada.
+// La negativa sale por la salida normal, no sólo por la de error: el instalador llama
+// al guion con esa salida tapada, y en la máquina designada nadie se enteraría. Además un valor que no es lista no escribe el
+// disparador con los días de siempre antes de caerse. 🔴 Falla si la salida normal viene vacía, o si con "monday" queda plist.
 test('T72 exam_refusal_visible al instalar: con un día que no existe, o un valor que no es lista, se niega por la salida normal y no deja disparador', () => {
   for (const scheduled_days of [['tuesday', 'friyay'], 'monday']) {
     for (const extra of [[], ['--check']]) {

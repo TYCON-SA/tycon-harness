@@ -1395,9 +1395,7 @@ test('T72 exam_days_in_english: los siete días se escriben en inglés; sin día
   }
 });
 
-// La negativa sale por la salida normal, no sólo por la de error: el instalador llama
-// al guion con esa salida tapada, y en la máquina designada nadie se enteraría. Además un valor que no es lista no escribe el
-// disparador con los días de siempre antes de caerse. 🔴 Falla si la salida normal viene vacía, o si con "monday" queda plist.
+// 🔴 Falla si --dry-run no marca el día que no existe.
 test('T72 exam_refusal_visible: la negativa sale por la salida normal (la que el instalador no tapa), también con un valor que no es lista; --dry-run marca el día raro', () => {
   // la negativa de --install-task la mide T72 de periodic-exam-mac.test.js; acá, lo que dice --dry-run
   const b = banco({ config: { scheduled_days: ['tuesday', 'friyay'] } });

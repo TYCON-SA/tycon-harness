@@ -1282,7 +1282,8 @@
       "exclusive": true,
       "gate_only_when_touching": [
         "scripts/controls-bench/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/tests/lib/exam-lab.js"
       ]
     },
     {
