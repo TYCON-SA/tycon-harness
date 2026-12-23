@@ -27,11 +27,12 @@ const MAP =path.join(RAIZ, 'scripts', 'lib', 'renames.json');
 const TEAM = fs.existsSync(path.join(RAIZ, 'perfil-equipo.json')) && fs.existsSync(MAP);
 const SKIP_PUBLIC = !TEAM && 'copia pública: sin el mapa';
 const SHIM_MARK = 'tycon-legacy-shim:';
+const { shimProblem } = require('./lib/kept-shims.js');
 const REPORT = path.join(RAIZ, 'scripts', 'ci', 'suites-report.js');
 
-// Lo que se espera mudar: 30 archivos, 1 con reemplazo.
+// Lo que se espera mudar: 30 archivos, a lo sumo 1 con reemplazo (el que una guía corre a mano, hasta su retiro).
 const EXPECTED_FILES = 30;
-const EXPECTED_SHIMS = 1;
+const MAX_SHIMS = 1;
 // Los ejecutables internos que quedan en castellano a propósito: ninguno.
 const STILL_SPANISH = [];
 // Un nombre en castellano para los árboles de juguete, que el detector reconoce con o sin el diccionario del sistema.
@@ -54,7 +55,6 @@ const entries = () => (TEAM ? JSON.parse(fs.readFileSync(MAP, 'utf8')).entries :
 const c3Files = () => entries().filter((e) => e.kind === 'file' && e.batch === 'C3'
   && !/(^|\/)tests\//.test(e.old));
 const c3Tests = () => entries().filter((e) => e.kind === 'file' && e.batch === 'C3' && /(^|\/)tests\//.test(e.old));
-const firstLines = (abs) => fs.readFileSync(abs, 'utf8').split('\n').slice(0, 3).join('\n');
 
 function cleanEnv(extra) {
   const e = {};
@@ -63,19 +63,15 @@ function cleanEnv(extra) {
 }
 
 test('T41 · BatchC3_InternalsRenamedNoShim — los 30 mudados; sin reemplazo salvo el que una guía corre a mano', { skip: SKIP_PUBLIC || (!SKILLS && 'sin agent-skills') }, () => {
+  const all = entries();
   const files = c3Files();
   assert.strictEqual(files.length, EXPECTED_FILES, `archivos con batch C3 en el mapa: ${files.map((e) => e.old).join(', ')}`);
   const withShim = files.filter((e) => e.callers.some((c) => !['same-repo', 'ado'].includes(c)));
-  assert.strictEqual(withShim.length, EXPECTED_SHIMS, `con reemplazo: ${withShim.map((e) => e.old).join(', ')}`);
+  assert.ok(withShim.length <= MAX_SHIMS, `con reemplazo: ${withShim.map((e) => e.old).join(', ')}`);
   for (const e of files) {
     const root = rootOf(e);
     assert.ok(fs.existsSync(path.join(root, e.new)), `${e.new} no existe`);
-    const old = path.join(root, e.old);
-    if (withShim.includes(e)) {
-      assert.ok(fs.existsSync(old) && firstLines(old).includes(`${SHIM_MARK} ${e.new}`), `${e.old}: no es el reemplazo de ${e.new}`);
-    } else {
-      assert.ok(!fs.existsSync(old), `${e.old} sigue en el disco (no lleva reemplazo: nadie lo llama de afuera)`);
-    }
+    assert.strictEqual(shimProblem(root, e, all), null);
   }
   for (const e of c3Tests()) {
     assert.ok(fs.existsSync(path.join(rootOf(e), e.new)), `${e.new} no existe`);

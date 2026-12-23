@@ -412,11 +412,13 @@ test('el freno del commit lee lo stageado en una sola pasada y da lo mismo que g
   try {
     const git = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
     git('init', '-q', '-b', 'main');
+    // Windows no admite un salto de renglón en un nombre de archivo: ahí ese archivo no puede existir, y el resto corre igual
+    const conSalto = process.platform === 'win32' ? [] : ['sub/.advisors/dod-runtime/salto\nen el nombre.md'];
     const archivos = {
       '.advisors/dod-runtime/9.9-smoke-ledger.jsonl': '{"cmd":"echo hola"}\n{"cmd":"ñandú ✓"}\n',
       '.advisors/dod-runtime/con espacio.md': 'sin salto final',
       '.advisors/dod-runtime/vacio.txt': '',
-      'sub/.advisors/dod-runtime/salto\nen el nombre.md': 'el nombre con salto va por git show\n',
+      ...Object.fromEntries(conSalto.map((f) => [f, 'el nombre con salto va por git show\n'])),
     };
     for (const [r, c] of Object.entries(archivos)) {
       fs.mkdirSync(path.join(d, path.dirname(r)), { recursive: true });
@@ -429,6 +431,6 @@ test('el freno del commit lee lo stageado en una sola pasada y da lo mismo que g
     const porUno = [];
     const leidos = contenidosDelIndice(nombres, d, (f) => { porUno.push(f); return git('show', `:${f}`); });
     for (const f of nombres) assert.equal(leidos.get(f), archivos[f], JSON.stringify(f));
-    assert.deepEqual(porUno, ['sub/.advisors/dod-runtime/salto\nen el nombre.md']);
+    assert.deepEqual(porUno, conSalto, 'por git show va sólo el nombre con un salto');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });

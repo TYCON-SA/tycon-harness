@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// el guion de los controles recibe la raíz como la da git (`C:/…` en Windows): se compara la ruta, no su forma
+const { slashText, slashPath } = require('./lib/path-forms.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const PIEZAS = ['scripts/hooks/public-push-guard.js', 'scripts/hooks/pre-push-repo-rules.js', 'scripts/hooks/pre-push-signature-notice.js',
@@ -84,7 +86,7 @@ test('T1 PrePushNotice_ControlChangeWithoutSignature_PrintsSignCommandAndPushes 
   assert.ok(r.err.includes(FIRMA), 'imprime el comando de la firma');
   // contra la main del remoto, el rango hasta el HEAD
   const main = g(L.repo, ['rev-parse', 'main']);
-  assert.strictEqual(fs.readFileSync(path.join(L.repo, '.pending-args'), 'utf8').trim(), `pending --root ${L.repo} --base ${main} --range ${main}...HEAD`);
+  assert.strictEqual(slashText(fs.readFileSync(path.join(L.repo, '.pending-args'), 'utf8').trim()), `pending --root ${slashPath(L.repo)} --base ${main} --range ${main}...HEAD`);
 });
 
 test('T2 PrePushNotice_NothingToSignAndMainUpToDate_SaysNothing @art-verif-06 — sin nada que firmar y con main al día, no dice nada', (t) => {
