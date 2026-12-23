@@ -146,6 +146,39 @@ test('T12 · SessionApproval_Code_DiffersByForm_AndConsultaKeepsItsCode', () => 
   assert.strictEqual(sa.decidir({ ...BASE, forma: 'otra', casa: casa(), pid: 30, ahora: AHORA, arbol: ARBOL, oa: d.oa, ow }).estado, 'error');
 });
 
+// Un click por consulta (2.6): en un Azure SQL, la misma pregunta cubre la sentencia y abrir el firewall de la máquina
+// si hace falta. La pregunta lo dice, con cuánto dura la regla, y su código no es el de una consulta sin firewall: un
+// click dado a la pregunta sin esa línea no abre nada.
+const FORMA_AZURE = 'consulta-con-firewall';
+const AZURE = { ...BASE, host: 'acme-sql.database.windows.net' };
+
+test('S1 · AzureQuery_QuestionNamesFirewallAndExpiry', () => {
+  assert.ok(Object.prototype.hasOwnProperty.call(sa.FORMAS, FORMA_AZURE), `la puerta tiene la forma «${FORMA_AZURE}»`);
+  const c = sa.cuadroDe({ ...AZURE, forma: FORMA_AZURE });
+  assert.ok(c.pregunta.includes(AZURE.host), 'el servidor');
+  assert.ok(c.pregunta.includes(AZURE.sentencia), 'la sentencia entera');
+  assert.match(c.pregunta, /firewall/, 'dice que puede abrir el firewall');
+  assert.match(c.pregunta, /8 h/, 'dice cuánto dura la regla como mucho');
+  assert.match(c.pregunta, /termine la sesión/, 'dice que se cierra con la sesión');
+  assert.doesNotMatch(sa.cuadroDe(AZURE).pregunta, /firewall/, 'la consulta de siempre no nombra el firewall');
+});
+
+test('S2 · AzureQuery_CodeDiffersFromPlainQuery', () => {
+  assert.ok(Object.prototype.hasOwnProperty.call(sa.FORMAS, FORMA_AZURE), `la puerta tiene la forma «${FORMA_AZURE}»`);
+  assert.notStrictEqual(sa.codigoDe({ ...AZURE, forma: FORMA_AZURE }), sa.codigoDe(AZURE), 'un click a la consulta sin firewall no sirve');
+  assert.notStrictEqual(sa.codigoDe({ ...AZURE, forma: FORMA_AZURE }), sa.codigoDe({ ...AZURE, forma: 'open-firewall' }), 'ni uno a abrir el firewall solo');
+  const d = oaCon(() => ({ ok: false, motivo: 'no hay un click' }));
+  const r = sa.decidir({ ...AZURE, forma: FORMA_AZURE, casa: casa(), pid: 30, ahora: AHORA, arbol: ARBOL, oa: d.oa, ow });
+  assert.strictEqual(r.estado, 'pedir');
+  assert.match(d.llamadas[0].cuadro.pregunta, /firewall/, 'busca el click de la pregunta que nombra el firewall');
+  assert.strictEqual(sa.leerArgs(['--kind', FORMA_AZURE, '--host', AZURE.host, '--session', SES, '--', 'select 1']).forma, FORMA_AZURE, 'la puerta se la puede pedir');
+});
+
+test('S3 · PlainQuery_KeepsItsCode', () => {
+  const antes = require('crypto').createHash('sha256').update([AZURE.host, AZURE.sentencia, '50', SES].join('\0')).digest('hex').slice(0, 12);
+  assert.strictEqual(sa.codigoDe(AZURE), antes, 'la consulta sin firewall conserva su código');
+});
+
 test('T10 · SessionApproval_Args_StatementAfterSeparatorOnly', () => {
   assert.deepStrictEqual(sa.leerArgs(['--host', 'h', '--session', SES, '--max-rows', '7', '--', 'select 1']),
     { maxFilas: 7, host: 'h', sesion: SES, sentencia: 'select 1' });

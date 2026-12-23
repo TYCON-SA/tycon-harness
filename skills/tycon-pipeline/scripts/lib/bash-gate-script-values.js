@@ -916,9 +916,14 @@ function guionEscribeSoloValores(g) {
     const riesgosa = (a) => /^-[^-]*[oO]./.test(a) || (a.includes('=') && opcionRiesgosa(a.split('=')[0]));
     if ((g.argv || []).map(String).some((a) => a.startsWith('-') && (!conocidas.has(a) || riesgosa(a)))) return false;
     // ni escondida adentro de otro argumento (`x--output=…`, que el guion puede recortar antes de pasársela a git)
-    // (desde cada guion: en `mi-repo--output=…` la opción empieza en el segundo)
+    // (desde cada guion: en `mi-repo--output=…` la opción empieza en el segundo). `-O` no cuenta acá: con los subcomandos
+    // que leen (`GIT_QUE_LEE`, sin `grep`) sólo dice en qué orden van los archivos de la salida, y una ruta como
+    // `/tmp/x-Oab/repo` la trae
     const escondida = (a) => {
-      for (let i = 1; i < a.length; i++) if (a[i] === '-' && opcionRiesgosa(a.slice(i).split(/[^\w-]/)[0])) return true;
+      for (let i = 1; i < a.length; i++) {
+        const nombre = a.slice(i).split(/[^\w-]/)[0];
+        if (a[i] === '-' && !/^-O/.test(nombre) && opcionRiesgosa(nombre)) return true;
+      }
       return false;
     };
     if ((g.argv || []).map(String).some(escondida)) return false;
@@ -930,4 +935,4 @@ function guionEscribeSoloValores(g) {
   return sinSaber.length > 0 && [...new Set(sinSaber.map((a) => a.expr))].every((e) => destinoDeUnValor(e, texto));
 }
 
-module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, codigoJs, codigoPy };
+module.exports = { carpetaConAlgo, destinoDeUnValor, guionEscribeSoloValores, llamadasConocidas, codigoJs, codigoPy, GIT_QUE_LEE };
