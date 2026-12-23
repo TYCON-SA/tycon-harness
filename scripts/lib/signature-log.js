@@ -460,8 +460,9 @@ function gatesDesde(estado, desdeDe) {
     } finally { fs.closeSync(fd); }
   };
   // la marca vale para el mismo archivo, que siguió creciendo con los mismos bytes hasta donde se leyó; si no (otro
-  // archivo, uno vaciado o reescrito), se lee desde el principio y la huella de cada renglón evita repetir
-  const cola = (hasta) => shaDe(leer(Math.max(0, hasta - 64), hasta).toString('base64'));
+  // archivo, uno vaciado o reescrito), se lee desde el principio y la huella de cada renglón evita repetir. La huella es
+  // de todo lo leído: uno reescrito con el mismo largo y el mismo final no pasa por el mismo
+  const cola = (hasta) => shaDe(leer(0, hasta));
   const desde = desdeDe(st, cola);
   return { st, desde, buf: leer(desde, st.size), cola };
 }

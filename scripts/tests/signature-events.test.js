@@ -146,6 +146,21 @@ test('Conversion_TrimmedGates_DoesNotReviveWithdrawn — recortar gates.log no r
   assert.equal(log.sucesos(dir, 'designation').length, 3, 'ni un renglón repetido');
 });
 
+// 🔴 Falla con: un gates.log reescrito con otra coordinadora, del mismo largo y con el mismo final, no se relee.
+test('Conversion_RewrittenSameSizeSameEnd_ReadsNewDesignation — reescrito con el mismo largo y el mismo final, se ve la nueva', (t) => {
+  const dir = newDir(t);
+  const escribir = (sid) => {
+    const d = designation(sid, 1);
+    fs.writeFileSync(gatesOf(dir), `${JSON.stringify(d)}\n${JSON.stringify(cw.confirmationRecord(d, at(2)))}\n${JSON.stringify({ ts: at(3), name: 'story-gate', status: 'ok', reason: 'x'.repeat(100) })}\n`);
+  };
+  escribir('s-aaa');
+  assert.equal(current(dir).sesion, 's-aaa');
+  const largo = fs.statSync(gatesOf(dir)).size;
+  escribir('s-bbb');
+  assert.equal(fs.statSync(gatesOf(dir)).size, largo, 'mismo largo');
+  assert.equal(current(dir).sesion, 's-bbb');
+});
+
 // 🔴 Falla con: con gates.log vaciado y crecido otra vez más allá de la posición vieja, un suceso de antes cae en el medio.
 test('Mix_EmptiedThenGrown_OlderEventsStayFirst — vaciado y crecido de nuevo, lo de antes sigue antes de todo', (t) => {
   const dir = newDir(t);
