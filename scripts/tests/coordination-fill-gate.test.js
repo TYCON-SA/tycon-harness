@@ -187,6 +187,9 @@ test('T4 FillGate_OtraSesion_NoHaceNada @story-8.307 @ac-4: otra sesión, ningun
   busy(t, 's-a', 'Uno');
   snapshot(t, [proyecto([story('8.232')])]);
   const before = () => JSON.stringify(fs.readdirSync(t.state).sort()) + JSON.stringify((fs.existsSync(path.join(t.state, 'coordination')) ? fs.readdirSync(path.join(t.state, 'coordination')) : []).sort());
+  // la designación sembrada en gates.log se pasa al registro común en la primera lectura de cualquiera; lo que se mira
+  // es que el gancho no escriba nada suyo
+  require(path.join(ROOT, 'scripts', 'lib', 'signature-log.js')).convertirSucesos(t.state);
   const snap = before();
   const other = runHook(t, stopEvent(t, 's-a'));
   assert.strictEqual(other.code, 0, other.err);

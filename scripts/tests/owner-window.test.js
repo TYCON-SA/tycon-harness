@@ -5131,7 +5131,8 @@ test('OwnerWindow_Box_ShowsMeasuredWithinCut @story-8.260 @ac-25', () => {
 // avisa si lo tenía o si no se pudo saber. Nada de lo que se acepta cambia: lo atado a la terminal sigue ahí y la delegación
 // no firma lo delicado.
 
-const firmasDe = (casa) => { try { return fs.readFileSync(require('../lib/signature-log.js').logPath(casa), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// las firmas del registro común, sin los sucesos (la designación y las respuestas también viven ahí)
+const firmasDe = (casa) => { try { return fs.readFileSync(require('../lib/signature-log.js').logPath(casa), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((r) => r.event == null); } catch (_) { return []; } };
 /** El registro de sesión del proceso, donde Claude Code anota `bridgeSessionId` con el control remoto encendido. */
 function conProceso(casa, sesion, { pid = 100, bridge = true } = {}) {
   const dir = path.join(casa, '.claude', 'sessions');
