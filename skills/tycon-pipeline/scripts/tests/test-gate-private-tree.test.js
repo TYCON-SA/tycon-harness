@@ -24,6 +24,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn, execFileSync } = require('child_process');
+const { fakeTool } = require('../../../../scripts/tests/lib/fake-tool.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const TEST_GATE = path.join(SCRIPTS, 'test-gate.sh');
@@ -63,6 +64,15 @@ function repoGit(dir, archivos) {
   return dir;
 }
 const tmp = (pre) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre)));
+/**
+ * Los procesos vivos de la máquina, un renglón por proceso con su número y su línea de comando. En Windows, el `ps` del
+ * bash de Git no muestra la línea de comando de los programas de Windows (node, git): se le pregunta al sistema.
+ */
+function lineasDeProcesos() {
+  if (process.platform !== 'win32') return execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n');
+  const consulta = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', consulta], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/);
+}
 // El tope de cada proceso que lanza la suite: sólo evita colgarse para siempre. Con 2 min, una carga de 20-30 en la
 // máquina lo pasaba sin que nada estuviera roto (T-1207); la suite entera tiene su propio tope en el corredor.
 const TOPE_PROCESO_MS = 600000;
@@ -315,7 +325,9 @@ test('TestGate_StoryNotFound_Stops', () => {
   const salida = `${r.stdout}\n${r.stderr}`;
   assert.strictEqual(r.status, 2, salida);
   assert.match(salida, /no encontré la story «specs\/s\.md»/, salida);
-  assert.ok(salida.includes(fs.realpathSync(lab.raiz)) || salida.includes(lab.raiz), `dice desde qué carpeta\n${salida}`);
+  // el portón es de bash y nombra la carpeta como la escribe su consola: en el bash de Git, `/tmp/…` o `/c/…`
+  const deLaConsola = spawnSync('bash', ['-c', 'cd -- "$1" && pwd', '_', lab.raiz], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  assert.ok([fs.realpathSync(lab.raiz), lab.raiz, deLaConsola].some((d) => d && salida.includes(d)), `dice desde qué carpeta\n${salida}`);
   assert.match(salida, /ruta absoluta/, salida);
   assert.ok(!/árbol armado/.test(salida) && !/ok {7}/.test(salida), `no corrió nada\n${salida}`);
 });
@@ -404,7 +416,8 @@ test('PrivateTree_BrokenBranch_Red_EvenIfInstalledGreen @story-7.36 @ac-9', () =
   git(lab.pub, 'commit', '-q', '-am', 'la rama rompe la skill');
   const r = portón(lab);
   assert.notStrictEqual(r.code, 0, `la skill de la rama está rota: rojo aunque la instalada esté sana\n${r.salida}`);
-  assert.match(r.salida, /ROJO\(\d+\) .*skills\/demo\/tests\/demo\.test\.js/, `la roja es la suite de la skill, leída del árbol\n${r.salida}`);
+  // la ruta de la suite, con la barra de cada sistema (en Windows, `\`)
+  assert.match(r.salida, /ROJO\(\d+\) .*skills[\\/]demo[\\/]tests[\\/]demo\.test\.js/, `la roja es la suite de la skill, leída del árbol\n${r.salida}`);
 });
 
 test('PrivateTree_UncommittedChanges_Measured @story-7.36 @ac-10', () => {
@@ -552,7 +565,12 @@ test('PrivateTree_Interrupted_TempRemoved @story-7.36 @ac-8', async () => {
   escribir(lab.pub, 'skills/demo/tests/demo.test.js', "setTimeout(() => process.exit(0), 20000); console.log('arrancó');\n");
   git(lab.pub, 'commit', '-q', '-am', 'suite lenta');
   fs.appendFileSync(path.join(lab.pub, 'skills/demo/lib.js'), '// tocado\n');
-  const hijo = spawn('bash', [TEST_GATE, lab.priv, lab.story], { cwd: lab.priv,
+  // En Windows, `kill` de Node termina el proceso de golpe (no es una señal) y la trampa de bash no corre: el corte de
+  // una persona (Ctrl+C en la consola) sí es una señal de bash. Ahí el portón corre detrás de un bash que dice su
+  // número de proceso, y la señal se la manda el `kill` de bash.
+  const WIN = process.platform === 'win32';
+  const argv = WIN ? ['-c', 'bash "$@" & echo "portón $!"; wait $!', '_', TEST_GATE, lab.priv, lab.story] : [TEST_GATE, lab.priv, lab.story];
+  const hijo = spawn('bash', argv, { cwd: lab.priv,
     env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp') }), stdio: ['ignore', 'pipe', 'pipe'] });
   let salida = '';
   hijo.stdout.on('data', (d) => { salida += d; });
@@ -565,15 +583,20 @@ test('PrivateTree_Interrupted_TempRemoved @story-7.36 @ac-8', async () => {
       else if (++vueltas > 600) { clearInterval(iv); reject(new Error(`no llegó a armar el árbol\n${salida}`)); }
     }, 100);
   });
-  hijo.kill('SIGTERM');
-  await new Promise((resolve) => hijo.on('close', resolve));
+  const cerrado = new Promise((resolve) => hijo.on('close', resolve));
+  if (WIN) {
+    const pid = (/portón (\d+)/.exec(salida) || [])[1];
+    assert.ok(pid, `el bash de afuera no dijo el número del portón\n${salida}`);
+    const k = spawnSync('bash', ['-c', `kill -TERM ${pid}`], { encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(k.status, 0, `no pude mandarle la señal al portón: ${k.stderr}`);
+  } else hijo.kill('SIGTERM');
+  await cerrado;
   assert.deepStrictEqual(temporalesVivas(lab), [], `la temporal se borró al cortar\n${salida}`);
   assert.strictEqual(git(lab.priv, 'worktree', 'list').split('\n').length, 1);
   // 🔴 pase adversarial: el corte mataba sólo el subshell; run-check, el corredor y la suite seguían vivos sobre el
   //    árbol ya borrado. Nada de este laboratorio puede quedar corriendo.
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  const vivos = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
-    .filter((l) => l.includes(lab.raiz) || l.includes(path.join(lab.raiz, 'tmp')));
+  const vivos = lineasDeProcesos().filter((l) => l.includes(lab.raiz) || l.includes(lab.raiz.split(path.sep).join('/')));
   assert.deepStrictEqual(vivos, [], `quedaron procesos del laboratorio vivos tras el corte:\n${vivos.join('\n')}`);
 });
 
@@ -876,9 +899,11 @@ test('T14 PrivateTree_GreenAndRedSaved_ComparedPerRepo @story-8.263 @ac-8 @ac-9 
   fs.appendFileSync(path.join(lab.pub, 'scripts/lib/otra.js'), '// otro\n');
   const bin = tmp('pt-bin-');
   const real = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim();
-  escribir(bin, 'git', `#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == diff-tree ]] && { echo "fatal: de mentira" >&2; exit 128; }; done\nexec "${real}" "$@"\n`);
-  fs.chmodSync(path.join(bin, 'git'), 0o755);
-  r = portón(lab, { ...env, PATH: `${bin}:${process.env.PATH}` });
+  // el falso común: en Windows, Node no lanza un guion sin extensión, y lleva su `.exe` al lado
+  fakeTool(bin, 'git', `#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == diff-tree ]] && { echo "fatal: de mentira" >&2; exit 128; }; done\nexec "${real}" "$@"\n`);
+  // la variable del PATH con su nombre de este sistema (en Windows puede ser `Path`) y su separador
+  const clavePath = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  r = portón(lab, { ...env, [clavePath]: [bin, process.env[clavePath]].join(path.delimiter) });
   assert.match(r.salida, /corre la completa como siempre: no pude comparar/, r.salida);
   // la completa roja del árbol se guarda, y repetir sola su roja cierra como la 8.208 (el caso P9)
   const roja = laboratorio({ modificar: ['Pub/scripts/lib/pub-lib.js'] });
