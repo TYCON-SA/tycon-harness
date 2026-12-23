@@ -291,11 +291,12 @@ test('GuardadoMixto_CarrilYRepoDeNinguno_DecideElMasEstricto @story-10.34', (t) 
   assert.equal(io.carrilesQueLleva(state, 's1034mx').carriles.length, 2);
   git(repoA, 'add', 'docs/a.md');
   const decidir = (command) => saveBrake.decidir({ command, cwd: repoA, sid: 's1034mx', home });
-  const soloA = decidir(['git', '-C', repoA, 'commit', '-m', 'a'].join(' '));
+  const [rutaA, rutaX] = [shellPath(repoA), shellPath(repoX)];
+  const soloA = decidir(['git', '-C', rutaA, 'commit', '-m', 'a'].join(' '));
   assert.ok(!soloA || !soloA.texto, `el commit de A solo guarda: ${JSON.stringify(soloA)}`);
-  const soloX = decidir(['git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  const soloX = decidir(['git', '-C', rutaX, 'commit', '-m', 'x'].join(' '));
   assert.ok(soloX && soloX.texto && soloX.texto.includes(enX), `el commit de X solo lo frena B: ${JSON.stringify(soloX)}`);
-  const mixto = decidir(['git', '-C', repoA, 'commit', '-m', 'a', '&&', 'git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  const mixto = decidir(['git', '-C', rutaA, 'commit', '-m', 'a', '&&', 'git', '-C', rutaX, 'commit', '-m', 'x'].join(' '));
   assert.ok(mixto && mixto.texto && mixto.texto.includes(enX), `pegado al commit de A, frena igual: ${JSON.stringify(mixto)}`);
 });
 

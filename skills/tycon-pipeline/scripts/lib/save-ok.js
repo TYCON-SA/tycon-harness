@@ -138,10 +138,11 @@ function esPapeleoDeLaHuella(rel, modo) {
 const EXIMEN = ['critical-waiver', 'runtime-waiver', 'escape:force-manual'];
 
 function git(repo, args, env, input) {
-  const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', input, env: entornoDeGit().idiomaFijo(process.env, env), maxBuffer: 64 * 1024 * 1024 });
+  // con tope y la entrada por un archivo (runGit): cortado, `status` es null y no está bien
+  const r = entornoDeGit().runGit(repo, args, { env: entornoDeGit().idiomaFijo(process.env, env), input, maxBuffer: 64 * 1024 * 1024 });
   // `crudo` sin recortar: en `status --porcelain` el primer espacio es parte de la columna del estado
   // `status`: con `--verify --quiet`, 1 es «no existe» y cualquier otro fallo es «no pude preguntar»
-  return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), crudo: String(r.stdout || ''), err: String(r.stderr || '').trim() };
+  return { ok: r.status === 0, status: r.status, out: r.out, crudo: String(r.raw || ''), err: r.err };
 }
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 

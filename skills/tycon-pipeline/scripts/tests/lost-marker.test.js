@@ -32,6 +32,9 @@ const MARKER = path.join(SCRIPTS, 'marker.js');
 const GUARD = path.join(RAIZ, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { inHarnessCopy } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js'));
+const { shellPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'shell-path.js'));
+// el guion dentro del texto de un comando: en Windows va con `/`, como lo escribe un agente (bash se come cada `\`)
+const conElGuion = (command, guion) => command.split(MARKER).join(shellPath(guion));
 const TUID = 'toolu_8121';
 const FRASE = 'autorizo cerrar la ejecución';
 const PERDIDA = /EJECUCIÓN PERDIDA/;
@@ -133,7 +136,7 @@ function entorno() {
   // reconoce un guion del arnés según el estado de git del clon
   const consola = (sid, command, tool_name = 'Bash', extra) => {
     const r = spawnSync(process.execPath, [inHarnessCopy(path.join(SCRIPTS, 'on-bash-write-gate.js'))], {
-      input: JSON.stringify({ ...(sid ? { session_id: sid } : {}), tool_use_id: TUID, cwd: repo, tool_name, tool_input: { command: inHarnessCopy(command) } }),
+      input: JSON.stringify({ ...(sid ? { session_id: sid } : {}), tool_use_id: TUID, cwd: repo, tool_name, tool_input: { command: inHarnessCopy(conElGuion(command, inHarnessCopy(MARKER))) } }),
       env: env(null, extra), encoding: 'utf8',
     });
     return { status: r.status, out: (r.stderr || '') + (r.stdout || '') };
@@ -142,7 +145,7 @@ function entorno() {
   const commit = (sid) => gancho('on-pre-commit.js', sid, { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
   const freno = (sid, command) => {
     const r = spawnSync('bash', [GUARD], {
-      input: JSON.stringify({ session_id: sid, tool_use_id: TUID, tool_name: 'Bash', tool_input: { command }, cwd: repo }), env: env(null), encoding: 'utf8',
+      input: JSON.stringify({ session_id: sid, tool_use_id: TUID, tool_name: 'Bash', tool_input: { command: conElGuion(command, MARKER) }, cwd: repo }), env: env(null), encoding: 'utf8',
     });
     return { status: r.status, out: r.stderr || '' };
   };

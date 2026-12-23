@@ -206,10 +206,6 @@ const CHAINS = {
     // Antes del portón de carril, así ve su mensaje. Ver scripts/lib/coordination-writes.js; la consola la mira
     // on-bash-write-gate.js.
     { name: 'on-coordination-write', path: path.join(PIPELINE_SCRIPTS, 'on-coordination-write.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
-    // Una lista de pendientes congelada (renglón 1 con `tycon:congelada`) no se escribe: los pendientes van al tablero.
-    // Abierto: es una regla de orden; si no corre, deja pasar. Ver scripts/lib/frozen-lists.js; la consola la mira
-    // on-bash-write-gate.js.
-    { name: 'on-frozen-list-write', path: path.join(PIPELINE_SCRIPTS, 'on-frozen-list-write.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
     // Portón de CARRIL: deniega código sin pipeline/ad-hoc, código antes del plan aprobado,
     // y escrituras directas al estado del pipeline. Va PRIMERO: es el más amplio. Ver lib/story-gate.js.
     // `steps` (los pasos del pipeline donde actúa, o 'all') y `effect` (blocks · warns · records) no los usa el
@@ -234,9 +230,6 @@ const CHAINS = {
     // Los documentos de planificación: frena un PRD aprobado sin la validación de otro agente y avisa lo demás
     // (reglas 12.1 y 12.4 de workflow-orchestration.md). Abierto: un error del control no frena un documento.
     { name: 'on-planning-artifact', path: path.join(PIPELINE_SCRIPTS, 'on-planning-artifact.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
-    // El plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras: la
-    // migración no avanza sin él. Cerrado: si no corre, no se escribe el plan.
-    { name: 'on-bmad-migration-plan', path: path.join(PIPELINE_SCRIPTS, 'on-bmad-migration-plan.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
     // Código deprecado del repo (lib/deprecated.js): con `deprecated.edit: block`, editarlo sin una historia que lo pida
     // frena acá; con `warn`, el aviso sale después de editar (en post-edit), que es el que le llega al modelo.
     { name: 'on-deprecated-edit', path: path.join(PIPELINE_SCRIPTS, 'on-deprecated-edit.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
