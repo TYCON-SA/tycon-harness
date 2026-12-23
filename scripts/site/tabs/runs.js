@@ -141,17 +141,18 @@ async function armarEnElHilo({ buzon, skillsDir = null, sinHilos = false, umbral
  */
 function armarEnWorker(opts) {
   // con el turno de los hilos pesados del sitio (summaries.js): nunca a la vez que la bajada, las fichas o un texto
-  return require('../summaries.js').enTurno(() => new Promise((resolve, reject) => {
+  const S = require('../summaries.js');
+  return S.enTurno(() => S.hastaQueSalga((anotar) => new Promise((resolve, reject) => {
     let listo = false;
     // el hilo no hereda el freno del modo demo: lo pone él mismo con la carpeta del proceso (demo-guard.js)
-    const w = new Worker(__filename, { workerData: { __armarCorridas: true, __frenoDemo: frenoDemo(), ...opts }, resourceLimits: { maxOldGenerationSizeMb: opts.memoriaMb || 512 } });
+    const w = anotar(new Worker(__filename, { workerData: { __armarCorridas: true, __frenoDemo: frenoDemo(), ...opts }, resourceLimits: { maxOldGenerationSizeMb: opts.memoriaMb || 512 } }));
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
     const corte = setTimeout(() => { fin(reject, Object.assign(new Error(FRASE_FALLA), { code: 'TIEMPO_AGOTADO' })); w.terminate(); }, opts.tiempoMs || 600000);
     if (corte.unref) corte.unref();
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error(FRASE_FALLA), { code: m.error })) : fin(resolve, m)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error(FRASE_FALLA), { code: `SALIDA_${codigo}` })));
-  }));
+  })));
 }
 
 /** El freno del modo demo de este proceso (`{ dir }`), o null: se lo pasa a cada hilo aparte. */
@@ -162,16 +163,17 @@ const frenoDemo = () => { const f = require('../demo-guard.js').frenoActual(); r
  * cual, o un error con su código (`ENOENT` si no hay). La forma la valida `vistaUsable`.
  */
 function leerVistaEnWorker(archivo, { tiempoMs = 60000 } = {}) {
-  return require('../summaries.js').enTurno(() => new Promise((resolve, reject) => {
+  const S = require('../summaries.js');
+  return S.enTurno(() => S.hastaQueSalga((anotar) => new Promise((resolve, reject) => {
     let listo = false;
-    const w = new Worker(__filename, { workerData: { __leerVista: true, __frenoDemo: frenoDemo(), archivo } });
+    const w = anotar(new Worker(__filename, { workerData: { __leerVista: true, __frenoDemo: frenoDemo(), archivo } }));
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
     const corte = setTimeout(() => { fin(reject, Object.assign(new Error('lectura'), { code: 'TIEMPO_AGOTADO' })); w.terminate(); }, tiempoMs);
     if (corte.unref) corte.unref();
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error('lectura'), { code: m.error })) : fin(resolve, m && m.vista)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error('lectura'), { code: `SALIDA_${codigo}` })));
-  }));
+  })));
 }
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;

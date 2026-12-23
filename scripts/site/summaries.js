@@ -66,6 +66,20 @@ function huellaEnWorker({ dir, extra = [], memoriaMb = 256, tiempoMs = 300000 })
 //    texto a demanda con la bajada) sumaban más que el contenedor. El que llega espera; uno que falla o se corta lo suelta
 let turno = Promise.resolve();
 const enTurno = (fn) => { const p = turno.then(() => fn()); turno = p.then(() => {}, () => {}); return p; };
+// 🔴 El turno se suelta cuando el hilo ya salió, no cuando contestó: uno cortado por tiempo sigue vivo hasta que lo baja
+//    terminate(), y su memoria se sumaba a la del siguiente. `arrancar` recibe `anotar` y le pasa el hilo que crea; la
+//    salida tiene tope, por si no llega
+const TOPE_SALIDA_MS = 5000;
+function hastaQueSalga(arrancar) {
+  let hilo = null;
+  let salida = Promise.resolve();
+  const anotar = (w) => { hilo = w; salida = new Promise((r) => { w.once('exit', r); }); return w; };
+  const soltar = () => {
+    if (hilo) hilo.terminate().catch(() => {});
+    return Promise.race([salida, new Promise((r) => { const t = setTimeout(r, TOPE_SALIDA_MS); if (t.unref) t.unref(); })]);
+  };
+  return arrancar(anotar).then((x) => soltar().then(() => x), (e) => soltar().then(() => { throw e; }));
+}
 // adónde va el renglón de memoria al terminar cada hilo (el registro del sitio lo pone al arrancar)
 const registro = { log: null };
 /** La memoria del sitio: la del proceso y, donde se puede leer, la del contenedor en programa y caché de archivos. */
@@ -83,11 +97,11 @@ function memoria() {
 
 function enWorker(datos, { memoriaMb, tiempoMs, frase, log = () => {} }) {
   const paso = Object.keys(datos).find((k) => k.startsWith('__')) || '__hilo';
-  return enTurno(() => new Promise((resolve, reject) => {
+  return enTurno(() => hastaQueSalga((anotar) => new Promise((resolve, reject) => {
     let listo = false;
     // el hilo no hereda el freno del modo demo: lo pone él mismo con la carpeta del proceso (demo-guard.js)
     const freno = require('./demo-guard.js').frenoActual();
-    const w = new Worker(__filename, { workerData: freno ? { ...datos, __frenoDemo: { dir: freno.dir } } : datos, resourceLimits: { maxOldGenerationSizeMb: memoriaMb } });
+    const w = anotar(new Worker(__filename, { workerData: freno ? { ...datos, __frenoDemo: { dir: freno.dir } } : datos, resourceLimits: { maxOldGenerationSizeMb: memoriaMb } }));
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
     const corte = setTimeout(() => { fin(reject, Object.assign(new Error(frase), { code: 'TIEMPO_AGOTADO' })); w.terminate(); }, tiempoMs);
     if (corte.unref) corte.unref();
@@ -98,7 +112,7 @@ function enWorker(datos, { memoriaMb, tiempoMs, frase, log = () => {} }) {
     });
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error(`el hilo salió (${codigo})`), { code: `SALIDA_${codigo}` })));
-  }).finally(() => { try { if (registro.log) registro.log(`memoria tras ${paso.slice(2)}: ${memoria()}`); } catch { /* el registro no corta el trabajo */ } }));
+  })).finally(() => { try { if (registro.log) registro.log(`memoria tras ${paso.slice(2)}: ${memoria()}`); } catch { /* el registro no corta el trabajo */ } }));
 }
 
 const mensajeDe = (e) => (e && (e.code ? `${e.code}: ${e.message}` : e.message)) || String(e);
@@ -125,4 +139,4 @@ if (!isMainThread && workerData && workerData.__fichas) {
 if (!isMainThread && workerData && workerData.__resumir) trabajo(() => resumirAca(workerData));
 if (!isMainThread && workerData && workerData.__textos) trabajo(() => require(RUNS).textosDeUnaCorrida(workerData.volcado, { skillsDir: workerData.skillsDir }));
 
-module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, leerHuellasEnWorker, huellaEnWorker, enTurno, memoria, registro };
+module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, leerHuellasEnWorker, huellaEnWorker, enTurno, hastaQueSalga, memoria, registro };

@@ -2839,6 +2839,17 @@ test('T2173-4 Turno_FallaOCorte_SueltaElTurno @ficha-T-2173', async () => {
   assert.strictEqual(await sigue, 'corrió', 'el que seguía corre');
   // y un hilo de verdad después del corte también
   assert.strictEqual(typeof await SUM().huellaEnWorker({ dir: mundo({ marcadores: false }) }), 'string');
+  // un hilo cortado sigue vivo hasta que terminate() lo baja: el turno se suelta recién cuando salió
+  const { EventEmitter } = require('events');
+  const hilo = Object.assign(new EventEmitter(), { terminate() { setTimeout(() => this.emit('exit', 1), 200); return Promise.resolve(); } });
+  let salio = false;
+  hilo.once('exit', () => { salio = true; });
+  const cortadoVivo = SUM().enTurno(() => SUM().hastaQueSalga((anotar) => { anotar(hilo); return Promise.reject(Object.assign(new Error('corte'), { code: 'TIEMPO_AGOTADO' })); }));
+  let vioSalida = null;
+  const despues = SUM().enTurno(async () => { vioSalida = salio; });
+  await assert.rejects(cortadoVivo, (e) => e.code === 'TIEMPO_AGOTADO');
+  await despues;
+  assert.strictEqual(vioSalida, true, 'el siguiente corre con el hilo cortado ya fuera');
 });
 
 // rojo si: con el turno tomado por otro hilo pesado (una bajada larga), el primer pedido a la pestaña espera la lectura
