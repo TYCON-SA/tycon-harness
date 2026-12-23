@@ -244,7 +244,7 @@ test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u
   const night = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'windows-nightly.yml'), 'utf8');
   const zips = [...night.matchAll(/koalaman\/shellcheck\/releases\/download\/v([0-9][^/\s]*)\/shellcheck-v\1\.zip/g)].map((m) => m[1]);
   assert.deepEqual(zips, [PINNED, PINNED], `windows-nightly.yml instala shellcheck ${zips.join(', ') || 'de ninguna forma'} y build/shellcheck/version dice ${PINNED}`);
-  assert.equal((night.match(/echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.zip" \| sha256sum -c -\n\s+unzip /g) || []).length, 2, 'windows-nightly.yml no comprueba la suma de shellcheck antes de abrirlo');
+  assert.equal((night.match(/echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.zip" \| sha256sum -c -\n\s+mkdir [^\n]+\n\s+"\$\{SYSTEMROOT\}\/System32\/tar\.exe" -xf /g) || []).length, 2, 'windows-nightly.yml no comprueba la suma de shellcheck antes de abrirlo');
   const d = toyRepo(t);
   stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
   const none = path.join(d, 'no-esta', 'shellcheck');

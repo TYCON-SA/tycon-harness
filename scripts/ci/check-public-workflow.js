@@ -959,7 +959,8 @@ const NIGHTLY_SHELLCHECK = (cond = []) => [
   '          }',
   '          if bajar_shellcheck; then',
   '            echo "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507  ${RUNNER_TEMP}/shellcheck.zip" | sha256sum -c -',
-  '            unzip -q "${RUNNER_TEMP}/shellcheck.zip" shellcheck.exe -d "${RUNNER_TEMP}/shellcheck"',
+  '            mkdir -p "${RUNNER_TEMP}/shellcheck"',
+  '            "${SYSTEMROOT}/System32/tar.exe" -xf "${RUNNER_TEMP}/shellcheck.zip" -C "${RUNNER_TEMP}/shellcheck" shellcheck.exe',
   '            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
   '          fi',
 ];
