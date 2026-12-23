@@ -75,7 +75,6 @@ const LEVELS_EN = Object.freeze({
   'browser-test:prepare': 'prepare the browser test (no longer asked: the story decides, and e2e-setup.js runs without a signature)',
   'adhoc-lane': 'open a quick fix without a story, within the quota (a low-risk one, only tests, documentation or harness scripts with no data change, is signed by the designated coordinator by default; the profile makes it the owner\'s only with approvals.owner_only)',
   'compare-waiver': 'exempt a command the story modifies from the comparison with main (the designated coordinator signs it by default; the profile makes it the owner\'s only with approvals.owner_only)',
-  'write-after-release': 'release the brake that follows a failed look at what a command wrote (never the stopped session: the person, or the designated coordinator by default)',
   'refresh-after-main': 're-sign the controls after pulling main, with no change of your own (no longer asked: the script checks it is what the owner signed plus what main brought, says it is not needed, and the review accepts it with that record)',
   'save:sensible': 'save when a commit touches something sensitive',
   'adhoc-lane:sobre-cupo': 'open a quick fix that goes past the file limit of the short path, though a story is recommended (only implementation files count, not tests or guides)',
@@ -131,7 +130,6 @@ const LEVELS = Object.freeze([
   ['lost-run:particion', 1, AMBOS, 'cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto)'],
   ['extra-round', 2, AMBOS, 'una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente'],
   ['save:sensible', 2, AMBOS, 'guardar cuando un commit toca algo de lo sensible'],
-  ['write-after-release', 2, AMBOS, 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto)'],
   ['adhoc-lane:datos', 2, AMBOS, 'dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño)'],
   ['adhoc-lane:guardado-ajeno', 2, AMBOS, 'dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega)'],
   ['autonomy-resume', 2, AMBOS, 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (el click o la terminal de la persona, o la coordinadora designada por defecto, hasta 2 veces por historia o por sesión detenida)'],
@@ -194,7 +192,7 @@ const NOT_DELEGATED = Object.freeze(['save:sensible']);
 const DELEGABLE_EXCEPTIONS = Object.freeze(['runtime-waiver', 'manual-test', 'escape:ALLOW_DOD_EVIDENCE_WRITE', 'escape:trust-ran',
   'lost-run', 'escape:cerrar-la-ejecucion', 'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz',
   'escape:TYCON_STATUS_GATE', 'escape:cambiar-el-estado', 'escape:set-autonomous',
-  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'write-after-release', 'autonomy-resume',
+  'adhoc-lane:guardado-ajeno', 'critical-waiver', 'escape:force-manual', 'escape:red-control-test-edit', 'autonomy-resume',
   // pasar el tope del camino corto: la coordinadora lo firma sólo con la otra mitad, la lista en los repos del arnés
   // (who-signs.js `sobreCupoDeUnaPersona`, T-1946); en un producto sigue siendo de la persona
   SOBRE_CUPO]);
@@ -209,7 +207,7 @@ const otraSinDelegar = (id) => (PARA_OTRA_SESION_SIN_DELEGAR.includes(id) ? 'yes
 // No son de trámite: el arnés no las da solo (automatic-signing.js lee sólo la lista del perfil)
 // El camino corto (`adhoc-lane`) está entre ellas sólo con riesgo bajo: lo clasifica la máquina con los archivos de la lista
 // (la clasificación del camino corto), y el de riesgo alto o código de producto lo abre una persona (T-1026)
-const DELEGADAS_POR_DEFECTO = Object.freeze(['compare-waiver', 'lost-run', LOST_RUN_PARTICION, 'write-after-release', 'autonomy-resume', ADHOC]);
+const DELEGADAS_POR_DEFECTO = Object.freeze(['compare-waiver', 'lost-run', LOST_RUN_PARTICION, 'autonomy-resume', ADHOC]);
 // las dos formas de nivel 2 de una firma de rutina, que el perfil nombra con su propio nombre (no son firmas de
 // SIGNATURES: se piden con la firma de la derecha, y su guion mira si el perfil nombra la forma): el guardado que toca
 // algo sensible, que la coordinadora firma si el perfil lo delega, y el plan de una historia delicada, que el perfil
@@ -302,7 +300,6 @@ const SI_SALE_MAL = Object.freeze({
   'critical-waiver': 'un hallazgo crítico entra sin arreglar',
   'compare-waiver': 'el cambio de ese comando entra sin compararse con la versión de main, y una diferencia que nadie declaró puede llegar a main',
   'runtime-waiver': 'un criterio queda sin probar en vivo, y un error puede llegar a producción',
-  'write-after-release': 'la sesión vuelve a correr comandos sin que nadie haya visto lo que escribió el comando que no se pudo mirar',
   'manual-test': 'un criterio queda como probado sin una prueba automática que lo repita',
   'browser-test': 'se prepara la prueba con navegador, o queda sin ella y un error de pantalla puede pasar',
   'lost-run': 'la ejecución se cierra y lo que le faltaba queda sin hacer',
@@ -335,7 +332,6 @@ const APPROVES_EN = {
   'control-change': "approve a change to the repo's controls",
   'critical-waiver': "waive a reviewers' critical finding",
   'compare-waiver': 'exempt a command the story modifies from the comparison with main',
-  'write-after-release': 'release the brake that follows a failed look at what a command wrote',
   'runtime-waiver': 'accept a criterion that cannot be tested live',
   'manual-test': 'mark a criterion as tested by hand',
   'browser-test': 'set up the browser test, or say no to it',
@@ -404,7 +400,6 @@ const SIGNATURES = Object.freeze([
   { id: 'critical-waiver', approves: 'eximir un hallazgo crítico de los revisores', command: 'marker.js waive-critical', otherSession: 'yes', terminal: 'marker.js waive-critical --terminal' },
   { id: 'runtime-waiver', approves: 'aceptar un criterio imposible de probar en vivo', command: 'marker.js runtime-waiver', otherSession: 'yes', terminal: 'marker.js runtime-waiver <historia> --terminal' },
   { id: 'compare-waiver', approves: 'eximir de la comparación con main a un comando que la historia modifica', command: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R>', otherSession: 'yes', terminal: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal' },
-  { id: 'write-after-release', approves: 'liberar el freno que sigue a una mirada fallida de lo que escribió un comando', command: 'marker.js release-write-after --for-session <S> --reason <R>', otherSession: 'yes', terminal: 'marker.js release-write-after --for-session <S> --reason <R> --terminal' },
   { id: 'manual-test', approves: 'marcar un criterio como probado a mano', command: 'marker.js mark-tested --acs', otherSession: 'yes', terminal: 'marker.js mark-tested --acs --terminal' },
   { id: 'browser-test', approves: 'preparar la prueba con navegador, o decirle que no', command: 'e2e-setup.js prepare (o defer --no), sin firma: ya no se pide', otherSession: 'yes', terminal: 'no hace falta: corre sin firma', noLongerAsked: true },
   { id: 'lost-run', approves: 'dar por perdida una ejecución y cerrarla', command: 'marker.js clear-session --lost (o restore)', otherSession: 'yes', terminal: 'marker.js clear-session --lost --terminal (o restore --terminal)' },
@@ -549,6 +544,7 @@ function isId(v) { return SIGNATURES.some((s) => s.id === v); }
 // saca y avisa que no hacen nada; una lista nueva no las acepta
 const RETIRED = Object.freeze({
   'pending-approval': 'aprobar un pendiente nuevo de la lista: la lista de pendientes ya no recibe pendientes nuevos',
+  'write-after-release': 'liberar el freno que seguía a una mirada fallida de lo que escribió un comando: ese freno ya no existe',
 });
 function isRetired(v) { return Object.prototype.hasOwnProperty.call(RETIRED, v); }
 function isForm(v) { return Object.prototype.hasOwnProperty.call(DELEGABLE_FORMS, v); }

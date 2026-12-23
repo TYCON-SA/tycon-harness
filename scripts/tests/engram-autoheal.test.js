@@ -213,8 +213,7 @@ test('el CLI corre y no rompe; como require no ejecuta nada', () => {
 // cargar: rompe cuando se llega a esa función, y la auditoría lo traga como una categoría en rojo que se lee como «el
 // arnés anda mal» y no como «la auditoría no encuentra sus piezas». Por eso el caso no se conforma con que compile: cada
 // ruta relativa escrita existe, la auditoría con `--json` corre y mira las guías y las herramientas del clon (no de
-// scripts/), y `--parity` encuentra su vecino. En la ruta de siempre de cada uno queda el reemplazo generado; esa ruta
-// sale del mapa, y la copia pública, que no lo lleva, lo dice.
+// scripts/), y `--parity` encuentra su vecino.
 
 /** Las rutas relativas escritas en `file`: `require('./x')`, `require('../x')` y `path.join|resolve(__dirname, 'a', …)`. */
 function relativePaths(file) {
@@ -229,11 +228,7 @@ function relativePaths(file) {
   return out;
 }
 const existe = (abs) => { try { require.resolve(abs); return true; } catch { return fs.existsSync(abs); } };
-// Sólo la copia pública —que no lleva el mapa— se saltea. Con el mapa presente, ilegible o sin la entrada es un rojo
-// (leer «sin entrada» como «copia pública» dejaría pasar en verde un reemplazo que falta).
-const MAP_PATH = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
-const HAS_MAP = fs.existsSync(MAP_PATH);
-/** HOME de mentira: la auditoría lee ~/.claude y el reemplazo anota su uso ahí; una prueba no toca el de la máquina. */
+/** HOME de mentira: la auditoría lee ~/.claude; una prueba no toca el de la máquina. */
 function homeDeMentira() {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'r3-home-'));
   fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
@@ -280,24 +275,3 @@ test('T23 R3_Lib_MovedRequires — harness-audit --json corre desde scripts/lib/
     assert.ok(!/Cannot find module/.test(par.stderr), `--parity encuentra harness-parity.js (${par.stderr.slice(0, 400)})`);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
-
-test('T23 R3_Lib_MovedRequires — en la ruta de siempre de los dos queda el reemplazo generado que lanza el de lib/',
-  { skip: !HAS_MAP && 'NO MEDIDO — copia pública sin el mapa' }, () => {
-    const L = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-    const R3_MAP = JSON.parse(fs.readFileSync(MAP_PATH, 'utf8')).entries.filter((e) => e && e.batch === 'R3');
-    for (const nuevo of [AUTOHEAL, AUDIT]) {
-      const e = R3_MAP.find((x) => path.join(RAIZ, x.new) === nuevo);
-      assert.ok(e, `el mapa no tiene la entrada de scripts/lib/${path.basename(nuevo)}`);
-      const viejo = path.join(RAIZ, e.old);
-      assert.ok(fs.existsSync(viejo) && L.isGeneratedShim(e.old, fs.readFileSync(viejo, 'utf8')), `${e.old} es el reemplazo generado, tal cual`);
-      assert.strictEqual(path.resolve(L.shimTarget(viejo)), nuevo, `${e.old} lanza el de scripts/lib/`);
-    }
-    // por la ruta de siempre, el autoarreglo dice lo mismo que por la nueva (lo llaman los hooks de otras máquinas)
-    const home = homeDeMentira();
-    try {
-      const viejo = path.join(RAIZ, R3_MAP.find((x) => path.join(RAIZ, x.new) === AUTOHEAL).old);
-      const a = require('child_process').spawnSync(process.execPath, [AUTOHEAL, '--json'], { encoding: 'utf8', env: envCon(home) });
-      const b = require('child_process').spawnSync(process.execPath, [viejo, '--json'], { encoding: 'utf8', env: envCon(home) });
-      assert.deepStrictEqual([b.status, b.stdout], [a.status, a.stdout], 'misma salida y código por las dos rutas');
-    } finally { fs.rmSync(home, { recursive: true, force: true }); }
-  });

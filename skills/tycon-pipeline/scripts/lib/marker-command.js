@@ -309,7 +309,7 @@ const BIBLIOTECA_DE_FIRMA = ['harness', 'sign'].join('-');
 // Los programas que, con la biblioteca entre sus argumentos, sólo la leen o la muestran: ninguno corre otro programa ni
 // escribe un archivo con lo que lee (por eso no están `cp`, `tee`, `uniq`, `xxd`, `sort`, `awk`, `printf` ni `less`)
 const NO_LA_CORREN = new Set(['grep', 'egrep', 'fgrep', 'rg', 'cat', 'head', 'tail', 'wc', 'ls', 'echo', 'cd', 'pwd', 'true',
-  'diff', 'cmp', 'stat', 'file', 'nl', 'cut', 'tr', 'od', 'shasum', 'sha256sum', 'md5', 'md5sum', 'test', '[']);
+  'diff', 'cmp', 'stat', 'file', 'nl', 'cut', 'tr', 'od', 'shasum', 'sha256sum', 'md5', 'md5sum', 'test', '[', 'uptime']);
 // `git` con estos subcomandos lee, o guarda en el repo lo que ya está escrito (`add`, `commit`, `restore`, `rm`). Sin `mv`
 // (una copia con otro nombre) y sin `-c` delante (una opción de configuración puede correr un programa)
 const GIT_NO_LA_CORRE = new Set(['log', 'show', 'diff', 'status', 'grep', 'blame', 'ls-files', 'add', 'commit', 'restore', 'rm']);
@@ -335,6 +335,17 @@ const esElPipelineInstalado = (ruta) => esElGuionInstalado(ruta, 'pipeline.js');
 
 // `sed -n '<desde>,<hasta>p'`: muestra renglones. Cualquier otro guion de sed puede escribir (`w`) o correr (`e`)
 const SED_QUE_MUESTRA = /^\d+(,\d+)?p$/;
+// Un awk con su programa escrito tal cual, sin nada que lance un proceso ni abra un archivo, lee y muestra. Sólo con
+// `-F` y `-v` delante: `-f`, `-E`, `-i`, `-l` y las largas traen o cargan código que no está a la vista. `system` se mira
+// como palabra suelta: awk junta los renglones partidos con una barra (`system\⏎(`)
+const AWK_QUE_LANZA = /\bsystem\b|\||\bgetline\b|[<>]|@/;
+function awkQueSoloMuestra(p) {
+  let k = 1;
+  while (k < p.length && /^-[Fv]/.test(p[k].texto)) k += /^-[Fv]$/.test(p[k].texto) ? 2 : 1;
+  const programa = p[k];
+  if (!programa || !programa.literal || programa.texto.startsWith('-') || AWK_QUE_LANZA.test(programa.texto)) return false;
+  return p.slice(k + 1).every((x) => !x.texto.startsWith('-'));
+}
 
 /**
  * ¿Un tramo de un comando que nombra la biblioteca la deja sin correr? Sólo con un
@@ -350,8 +361,11 @@ function tramoQueNoLaCorre(tr) {
   if (w.some((x) => /[<>]/.test(x))) return false;
   if (w.some((x) => x.startsWith('-') && !FILTRO_DE_ARCHIVOS.test(x) && (x.includes(BIBLIOTECA_DE_FIRMA) || x === '--output' || x.startsWith('--output=')))) return false;
   // `rg --pre` y `--hostname-bin` corren un programa
+  // en zsh, `test -v` y las comparaciones de números evalúan lo que reciben: `a[$(…)]` corre
+  if ((w[0] === 'test' || w[0] === '[') && w.some((x) => /^-(v|eq|ne|lt|le|gt|ge)$/.test(x))) return false;
   if (NO_LA_CORREN.has(w[0])) return !(w[0] === 'rg' && w.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/.test(x)));
   if (w[0] === 'sed') return w[1] === '-n' && SED_QUE_MUESTRA.test(w[2] || '') && w.slice(3).every((x) => !x.startsWith('-'));
+  if (w[0] === 'awk') return awkQueSoloMuestra(p);
   if (w[0] === 'git') {
     let k = 1;
     while (w[k] === '--no-pager' || (w[k] === '-C' && k + 1 < w.length)) k += w[k] === '-C' ? 2 : 1;
@@ -363,6 +377,8 @@ function tramoQueNoLaCorre(tr) {
   if (w[0] === 'node' && w[1] === '--check') return w.slice(2).every((x) => !x.startsWith('-'));
   return tramoDeUnGuionQueLaNombra(w);
 }
+// Para un borrado vale lo mismo, menos `git rm` y `git restore`, que borran o pisan lo que hay
+const tramoQueNoBorra = (tr) => tramoQueNoLaCorre(tr) && !(tr.palabras[0]?.texto === 'git' && tr.palabras.some((x) => x.texto === 'rm' || x.texto === 'restore'));
 
 /** Los guiones instalados del arnés que reciben la biblioteca como dato: la anotan o la listan, no la corren. */
 function tramoDeUnGuionQueLaNombra(w) {
@@ -383,15 +399,15 @@ const HEREDOC_QUE_NO_SE_LEE = /<<-?[ \t]*[^\s'"<>;&|()]*[\\$]|\$\{[^}]*<</;
  * sustitución la nombra. `todoLee`: cada tramo, también los de adentro de cada `$(…)`, `<(…)` y comillas invertidas, es
  * de los que no la corren.
  */
-function lectura(texto, profundidad) {
+function lectura(texto, profundidad, noLaCorre = tramoQueNoLaCorre) {
   if (profundidad > 4 || texto.includes('\r') || /\|\s*$/.test(texto) || HEREDOC_QUE_NO_SE_LEE.test(texto)) return { ilegible: true };
   let t;
   try { t = tramos(texto, 'bash'); } catch { return { ilegible: true }; }
   if (t.abierta) return { ilegible: true };
   let nombra = t.tramos.some((tr) => tr.palabras.some((p) => nombraLaFirma(p.texto)) || tr.heredocs.some(nombraLaFirma));
-  let todoLee = t.tramos.every(tramoQueNoLaCorre);
+  let todoLee = t.tramos.every(noLaCorre);
   for (const sub of t.subs) {
-    const adentro = lectura(sub, profundidad + 1);
+    const adentro = lectura(sub, profundidad + 1, noLaCorre);
     if (adentro.ilegible) return adentro;
     nombra = nombra || adentro.nombra || nombraLaFirma(sub);
     todoLee = todoLee && adentro.todoLee;
@@ -585,8 +601,9 @@ function soloLaNombra(texto) {
   if (/(^|[\s=])=\(/.test(texto)) return false;
   // un paréntesis pegado al nombre es un calificador de zsh, que puede correr código (`…js(e:'…':)`)
   if (CALIFICADOR_DE_ZSH.test(texto)) return false;
-  // un grupo, un subshell o un bucle: el caño, las variables y la entrada los cruzan, y este camino no los sigue
-  if (/(^|[;&|\n]|\b(then|do|else)\b)\s*[({]/.test(texto) || /(^|[\s;&|(])(if|then|elif|else|fi|case|esac|while|until|for|select|coproc|do|done)(?=[\s;&|)]|$)/.test(texto)) return false;
+  // un grupo, un subshell o un bucle que no es un `for` con su lista a la vista: el caño, las variables y la entrada los
+  // cruzan, y este camino no los sigue
+  if (/(^|[;&|\n]|\b(then|do|else)\b)\s*[({]/.test(texto) || /(^|[\s;&|(])(if|then|elif|else|fi|case|esac|while|until|select|coproc)(?=[\s;&|)]|$)/.test(texto)) return false;
   // un caño y una sustitución en el mismo comando: lo de adentro de `$(…)` hereda la entrada del caño
   if (/\|/.test(texto) && /\$\(|`/.test(texto)) return false;
   // una definición de función o un alias, en cualquier lugar (también entre comillas o escapados)
@@ -615,6 +632,8 @@ function tramosQueSoloLaNombran(texto, profundidad, marcas, cuenta) {
 /** ¿Sale la biblioteca, o algo que no se lee tal cual, de este tramo o de los que le mandan por caño? */
 function llevaLaFirma(tr, n) {
   if (!tr || n > 50) return Boolean(tr);
+  // lo que sale de un bucle (`done | …`) es lo de todos sus tramos
+  if (tr.palabras[0] && tr.palabras[0].texto === 'done') return true;
   // un heredoc con `$` puede llevarla en una variable que el shell expande
   if (tr.palabras.some((x) => nombraLaFirma(x.texto) || !x.literal) || tr.heredocs.some((h) => nombraLaFirma(h) || /\$/.test(h))) return true;
   return Boolean(tr.desde) && llevaLaFirma(tr.desde, n + 1);
@@ -631,8 +650,9 @@ function tramoQueSoloLaNombra(tr, marcas, id, ctx = { caño: false, profundidad:
   const nombra = nombraTalCual || p.some((x) => !x.literal) || ctx.caño || tr.heredocs.some((h) => /[$`]/.test(h));
   // una redirección (que no tira la salida) escribe una copia o le da la biblioteca a un programa por la entrada
   if (w.some((x) => /[<>]/.test(x))) return false;
-  // `for x in …`: la lista va a una variable, que se mira donde se usa
-  if (p[0].literal && w[0] === 'for') return w[2] === 'in';
+  // `for x in …`: la lista va a una variable, que se mira donde se usa. Sólo escrita tal cual y sin nombrarla, y con una
+  // variable corta en minúsculas: `PATH` o el `path` de zsh cambian dónde busca el shell el programa que sigue
+  if (p[0].literal && w[0] === 'for') return /^[a-z_][a-z0-9_]{0,2}$/.test(w[1] || '') && w[2] === 'in' && !ctx.caño && p.every((x) => x.literal) && !w.some(nombraLaFirma);
   let k = 0;
   while (k < p.length && ASIGNACION.test(w[k])) k += 1;
   if (k > 0) {
@@ -1154,6 +1174,14 @@ if (require.main === module && process.argv[2] === '--sign-gate') {
   let respuesta = '?';
   try { respuesta = { lee: '0', corre: '1', ilegible: '?' }[leerFirma(require('fs').readFileSync(0, 'utf8'))]; } catch { /* queda «no se sabe» */ }
   process.stdout.write(`firma=${respuesta}\n`);
+}
+
+// También pregunta si el comando entero sólo lee o guarda en git (`no-borra=1`): su texto puede nombrar un borrado sin
+// hacerlo, como el patrón de un grep o el mensaje de un commit. Lo dudoso es `0`
+if (require.main === module && process.argv[2] === '--fs-reads') {
+  let l = { ilegible: true };
+  try { l = lectura(String(require('fs').readFileSync(0, 'utf8')).replace(REDIRECCION_INOCUA, '$1'), 0, tramoQueNoBorra); } catch { /* queda «no se sabe» */ }
+  process.stdout.write(`no-borra=${!l.ilegible && l.todoLee ? 1 : 0}\n`);
 }
 
 // El mismo freno pregunta qué queda del comando sin los textos que sólo se escriben: `sin-textos=1` y el resto, o

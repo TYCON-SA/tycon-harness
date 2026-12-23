@@ -29,16 +29,14 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 const RT = require(path.join(__dirname, '..', 'lib', 'result-travel.js'));
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const TIP_REF = `refs/night-results/tip`;
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  return { ok: r.status === 0, status: r.status, raw: String(r.stdout || ''), out: String(r.stdout || '').trim(), err: String(r.stderr || (r.error && r.error.message) || '').trim() };
+  return runGit(repo, ['-c', 'core.quotePath=false', ...args], { timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 }
 // lo que dijo git, para mostrarlo sin que la plataforma de la corrida lo lea como una orden suya
 const quiet = (t) => RT.clean(t).replace(/##(?=vso|\[)/gi, '## ');

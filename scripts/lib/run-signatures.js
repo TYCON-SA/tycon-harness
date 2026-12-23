@@ -19,7 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { logPath, VIAS } = require('./signature-log.js');
+const { logPath, VIAS, soloSucesos } = require('./signature-log.js');
 
 const TOPE_LINEAS = 200;
 const TOPE_BYTES = 64 * 1024;
@@ -83,6 +83,8 @@ function leerCasas(casas) {
       if (e.code === 'ENOENT') return;
       throw Object.assign(new Error(`no pude leer el registro común de firmas (${e.code || 'error'})`), { esLectura: true });
     }
+    // un común con sólo escapes es, para las firmas, uno que no está (signature-log.js `soloSucesos`)
+    if (soloSucesos(texto)) return;
     leidas += 1;
     const deEsta = [];
     for (const l of texto.split('\n')) {
@@ -136,7 +138,8 @@ function deCorrida({ sesiones, desde, hasta, casas, sanear } = {}) {
     let ilegibles = leido.ilegibles;
     const todas = [];
     for (const { o, otra } of leido.renglones) {
-      if (!ses.includes(o.target)) continue;
+      // un renglón con `event` es un suceso del común (un escape), no una firma
+      if (o.event != null || !ses.includes(o.target)) continue;
       const t = Date.parse(o.ts || '');
       if (!Number.isFinite(t)) { ilegibles += 1; continue; }
       if (t < d || t > h) continue;

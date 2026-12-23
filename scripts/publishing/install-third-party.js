@@ -45,9 +45,8 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const { loadManifest, DEFAULT_MANIFEST } = require('./third-party-coverage.js');
-const { sinGitDelPadre, idiomaFijo } = require('../lib/clean-git-env.js');
+const { sinGitDelPadre, idiomaFijo, spawnGitCuttingTree } = require('../lib/clean-git-env.js');
 
 const TAG = 'skills de terceros';
 const TMP_MARK = '.tycon-tmp';
@@ -65,35 +64,17 @@ const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 const { blobSha, treeSha } = require('../lib/git-tree-hash.js');
 
 // ── git ────────────────────────────────────────────────────────────────────────────────────────────────────────
-// En Windows, el tope de spawnSync corta a git y no a lo que git lanzó: el proceso que habla con la red sigue, con la
-// carpeta temporal abierta, y la carpeta no se puede borrar (lo mide el control de T17, en su prueba). `taskkill /T` corta
-// a los hijos sólo si la raíz vive. Por eso ahí un git con tope lo lanza este node chico, que al vencer corta el árbol
-// entero con git todavía vivo.
-const CUT_EXIT = 124;
-const CUT_TREE = `
-const { spawn, spawnSync } = require('child_process');
-const [ms, ...args] = process.argv.slice(1);
-const child = spawn('git', args, { stdio: 'inherit', windowsHide: true });
-const timer = setTimeout(() => {
-  const taskkill = require('path').join(process.env.SystemRoot || 'C:\\\\Windows', 'System32', 'taskkill.exe');
-  spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true, timeout: 4000 });
-  process.exit(${CUT_EXIT});
-}, Number(ms));
-child.on('error', (e) => { clearTimeout(timer); console.error(e.message); process.exitCode = 127; });
-child.on('exit', (code) => { clearTimeout(timer); process.exitCode = code === null ? 1 : code; });
-`;
+// El `fetch` del origen va con tope: al vencer, spawnGitCuttingTree corta también a lo que git lanzó, que si no sigue
+// escribiendo en la carpeta temporal después de borrada (Mac y Linux) o la tiene abierta (Windows; lo mide el control de
+// T17, en su prueba).
 function git(cwd, args, { input, timeout, binary = false } = {}) {
-  const cutTree = Boolean(timeout) && process.platform === 'win32';
-  const [bin, argv] = cutTree ? [process.execPath, ['-e', CUT_TREE, String(Math.ceil(timeout)), '-C', cwd, ...args]] : ['git', ['-C', cwd, ...args]];
-  const r = spawnSync(bin, argv, {
+  const r = spawnGitCuttingTree(['-C', cwd, ...args], {
     windowsHide: true,
-    // con el corte del árbol, el tope de acá llega 5 s después: por si el node chico no termina, o si algo que el corte no
-    // alcanzó sigue con la salida abierta (spawnSync espera a que se cierre)
-    input, timeout: cutTree ? timeout + 5000 : timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
+    input, timeout, encoding: binary ? undefined : 'utf8', maxBuffer: 1024 * 1024 * 1024,
     // mensajes de git en inglés siempre: la clasificación de fallas (no-network / no-origin / missing-commit) los lee
     env: idiomaFijo(sinGitDelPadre({ GIT_TERMINAL_PROMPT: '0' })),
   });
-  const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT') || (cutTree && r.status === CUT_EXIT);
+  const { timedOut } = r;
   const stderr = Buffer.isBuffer(r.stderr) ? r.stderr.toString('utf8') : (r.stderr || '');
   return { status: r.status, stdout: r.stdout, stderr: r.error && !timedOut ? `${r.error.message} ${stderr}` : stderr, timedOut };
 }
