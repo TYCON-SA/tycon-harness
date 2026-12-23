@@ -137,7 +137,7 @@ function jobInfo({ home, claudeDir, short } = {}) {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(claudeDir || claudeDirOf(home), 'jobs', String(short), 'state.json'), 'utf8'));
     const createdAt = typeof j.createdAt === 'string' ? Date.parse(j.createdAt) : NaN;
-    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: typeof j.cwd === 'string' && j.cwd ? j.cwd : null, sessionId: typeof j.sessionId === 'string' && j.sessionId ? j.sessionId : null, createdAt: Number.isFinite(createdAt) ? createdAt : null };
+    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: typeof j.cwd === 'string' && j.cwd ? j.cwd : null, sessionId: typeof j.sessionId === 'string' && j.sessionId.startsWith(String(short)) && /^[\w-]+$/.test(j.sessionId) ? j.sessionId : null, createdAt: Number.isFinite(createdAt) ? createdAt : null };
   } catch { return null; }
 }
 

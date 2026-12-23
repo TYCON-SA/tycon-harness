@@ -2508,6 +2508,7 @@ function retiredToSay(home, retired, a, now) {
   const sp = retiredSplit(home, retired);
   const undecided = new Set(retiredUndecided(home, retired, [], sp).map((x) => String(x.short)));
   let rec = null;
+  // un motivo ilegible no cubre a nadie: la caída se vuelve a decir, y el freno del cierre dice que no lo pudo leer
   try { rec = readJson(idleReasonFile(home), null); } catch { rec = null; }
   const until = (x) => retiredCover(rec, x.short);
   const out = [];
@@ -4319,6 +4320,7 @@ function retiredCover(rec, short) {
 function noteIdleReason(home, rec) {
   if (!rec.retiredUntil) {
     let prev = null;
+    // un motivo anterior ilegible no deja espera que heredar: la caída vuelve a los 30 min, el lado seguro
     try { prev = readJson(idleReasonFile(home), null); } catch { prev = null; }
     if (prev && Number(prev.retiredUntil) > rec.at) Object.assign(rec, { retiredUntil: Number(prev.retiredUntil), retiredSids: prev.retiredSids || prev.sids || [] });
   }
@@ -6192,6 +6194,7 @@ function fallenSession(opts, w) {
   const con = [...sessions.entries()].filter(([, x]) => x.jobId === id);
   if (con.length > 1) return { error: `Hay más de una sesión con el id de fondo ${id}: ${nada}` };
   const j = con.length ? null : require(path.join(__dirname, '..', 'lib', 'claude-retired.js')).jobInfo({ home, short: id });
+  if (!con.length && !j && fs.existsSync(path.join(claudeDir(home), 'jobs', id, 'state.json'))) return { error: `No pude leer la ficha de fondo de ${id} (está rota): ${nada}` };
   if (!con.length && !j) return { error: `No encuentro la sesión de fondo ${id}: no tiene ficha (si ya la cerraron, no queda nada que cerrar): ${nada}` };
   const [sid, s] = con.length ? con[0] : [j.sessionId || id, { name: j.name || id, cwd: j.cwd, kind: 'bg', alive: false, jobId: id, status: null, ...(Number.isFinite(j.createdAt) ? { startedAt: j.createdAt } : {}) }];
   if (sid === caller) return { error: `Una sesión no ${w.reflexivo} a sí misma: ${nada}` };

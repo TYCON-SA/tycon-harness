@@ -389,6 +389,13 @@ test('T-2191 Close_PorId_LoQueNoCorresponde: un id sin forma, uno sin ficha o un
   fallenJob(t, 'cccc3333', 'Caida', t.repo);
   assert.match(C.close({ ...t.closeOpts, id: 'x;rm', launcher: closer(t) }).message, /close --id va con el id de fondo, de 8 caracteres/);
   assert.match(C.close({ ...t.closeOpts, id: 'dddd4444', launcher: closer(t) }).message, /No encuentro la sesión de fondo dddd4444: no tiene ficha/);
+  // una ficha rota no es una que no está, y un número de sesión que no es de esa ficha no se usa
+  const rota = path.join(t.home, '.claude', 'jobs', 'eeee5555');
+  fs.mkdirSync(rota, { recursive: true });
+  fs.writeFileSync(path.join(rota, 'state.json'), '{roto');
+  assert.match(C.close({ ...t.closeOpts, id: 'eeee5555', launcher: closer(t) }).message, /No pude leer la ficha de fondo de eeee5555 \(está rota\)/);
+  fs.writeFileSync(path.join(rota, 'state.json'), JSON.stringify({ name: 'X', cwd: t.repo, sessionId: '../../afuera' }));
+  assert.strictEqual(require('../lib/claude-retired.js').jobInfo({ home: t.home, short: 'eeee5555' }).sessionId, null);
   assert.match(C.close({ ...t.closeOpts, env: { ...t.closeOpts.env, CLAUDE_CODE_SESSION_ID: 'otra-sesion' }, id: 'cccc3333', launcher: closer(t) }).message, /la coordinadora designada o una persona en su terminal/);
   assert.deepStrictEqual(closed(t), []);
 });

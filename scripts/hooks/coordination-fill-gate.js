@@ -144,6 +144,7 @@ const idleCountFile = (home, sid) => path.join(C.coordinationDir(home), `idle-ga
 const chainFile = (home, sid) => path.join(C.coordinationDir(home), `stop-chain-${safeSid(sid)}.json`);
 function personTurn(event, home, sid, now) {
   let chain = null;
+  // sin nota, o con una rota, el turno se lee de la conversación
   try { chain = JSON.parse(fs.readFileSync(chainFile(home, sid), 'utf8')); } catch { chain = null; }
   if (chain && chain.person === true && now - Number(chain.at) < 30 * 60000) return true;
   return event.transcript_path ? C.messagedThisTurn(event.transcript_path).fromPerson === true : false;
@@ -188,6 +189,7 @@ function idleGate({ event, home, env, arnes, now, sid, out, say, person }) {
     try { fs.unlinkSync(file); } catch { /* no existía */ }
     return out;
   }
+  if (r.problems.length) say(`nadie quieto: frené, y no pude leer: ${cut(r.problems)}`);
   const todas = [...r.idle, ...(r.fallen || [])];
   return capped({ file, reason: r.reason, out, say, prefix: 'nadie quieto: ', atCap: () => {
     say(`nadie quieto: ${MAX_BLOCKS} bloqueos seguidos, dejo cerrar; quedaron quietas ${todas.map((x) => x.session).join(', ')}`);
