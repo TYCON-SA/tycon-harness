@@ -205,15 +205,11 @@ test('T8 Controles_EnSuPaso @story-2.61 @ac-6 — cada control en sus pasos; los
   const html = TAB().renderPage(m, { idioma: 'es', publicRepo: PUBLICO, version: 'v' });
   const paso4 = html.slice(html.indexOf('id="paso-implement"'), html.indexOf('id="paso-run-tests"'));
   assert.ok(paso4.includes(`ct-chip frena">${TX().t('es', 'comoTrabaja.frena')}<`) && paso4.includes('on-atdd-preedit'), 'el paso Implementar muestra un control que frena');
-  // el guion tiene dos controles: el freno (PreToolUse), opcional y apagado de fábrica, y el aviso de llegada
-  // (SessionStart), que va siempre
+  // el aviso de llegada (SessionStart) va siempre: ni opcional ni freno
   const piezas = html.split('data-origin="harness"').map((x) => x.split('</li>')[0]).filter((x) => x.includes('session-collision-guard.js'));
   const opcional = TX().t('es', 'comoTrabaja.opcional', { variable: 'TYCON_SESSION_GUARD' });
-  const guardia = piezas.find((x) => x.includes(TX().t('es', 'comoTrabaja.evento.PreToolUse')));
-  assert.ok(guardia && guardia.includes(opcional), 'el freno: opcional, apagado de fábrica');
-  // el opcional que avisa no dice que frena (hasta la 8.292 el aviso era opcional; hoy lo es sólo el freno, que sí frena)
-  const aviso = piezas.find((x) => x.includes(TX().t('es', 'comoTrabaja.evento.SessionStart')));
-  assert.ok(aviso && !aviso.includes(opcional) && !aviso.includes('ct-chip frena'), 'el aviso de llegada no es opcional ni frena');
+  assert.strictEqual(piezas.length, 1, 'el guion tiene un solo control');
+  assert.ok(piezas[0].includes(TX().t('es', 'comoTrabaja.evento.SessionStart')) && !piezas[0].includes(opcional) && !piezas[0].includes('ct-chip frena'), 'el aviso de llegada no es opcional ni frena');
 });
 
 // ════════════════════════════════════════ la pantalla ════════════════════════════════════════
@@ -1507,7 +1503,6 @@ test('HowItWorks_ControlTextPerMoment_MatchesItsTag @story-8.127 @ac-4 — el te
   const casos = [
     ['@tcg:retro-pending.js', 'scripts/hooks/retro-pending.js', 'close-work-item', 'Stop'],
     ['@tcg:unpushed-work-notice.js', 'scripts/hooks/unpushed-work-notice.js', 'prepare-commit', 'Stop'],
-    ['@tcg:session-collision-guard.js', 'scripts/hooks/session-collision-guard.js', 'todo', 'PreToolUse'],
   ];
   for (const [spec, script, dondeFrena, momentoQueFrena] of casos) {
     for (const idioma of ['es', 'en']) for (const ev of ['SessionStart', momentoQueFrena]) assert.ok(TX().t(idioma, `control.${spec}@${ev}`), `${spec}@${ev}: ${idioma}`);
