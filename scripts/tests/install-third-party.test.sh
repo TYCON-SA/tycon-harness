@@ -282,6 +282,7 @@ else
     lab_env "$H" GIT_ALLOW_PROTOCOL=file:http node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.env))' "$(native_path "$BASE/env17.json")"
     causa="$(node -e '
 const { spawnSync } = require("child_process"); const fs = require("fs"); const path = require("path");
+process.on("uncaughtException", (e) => { fs.writeSync(1, "el control no pudo correr: " + e.message); process.exit(2); });
 const [tmp, port, envFile, lib] = process.argv.slice(1); const env = JSON.parse(fs.readFileSync(envFile, "utf8"));
 const dir = fs.mkdtempSync(path.join(tmp, "solo-git-"));
 spawnSync("git", ["-C", dir, "init", "-q", "--bare"], { windowsHide: true, env });
@@ -289,7 +290,7 @@ const r = spawnSync("git", ["-C", dir, "fetch", "-q", "http://127.0.0.1:" + port
 if (!r.error || r.error.code !== "ETIMEDOUT") { fs.writeSync(1, "git no quedó esperando al servidor mudo: " + (r.error ? r.error.code : "salió " + r.status + " " + String(r.stderr).slice(0, 300))); process.exit(2); }
 const t0 = Date.now(); const arbol = require(lib).leerArbolWindows({ timeout: 60000 }); const espero = ((Date.now() - t0) / 1000).toFixed(1);
 if (!arbol) { fs.writeSync(1, "PowerShell no contó los procesos: la lectura esperó " + espero + " s, con tope de 60"); process.exit(2); }
-const primero = (c) => { const m = /^\s*(?:"([^"]*)"|(\S+))/.exec(String(c)); return m ? m[1] || m[2] : ""; };
+const primero = (c) => { const m = /^\s*(?:"([^"]*)"|([^"]*?\.exe)(?=\s|$)|(\S+))/i.exec(String(c)); return m ? m[1] || m[2] || m[3] : ""; };
 const nombre = (p) => path.win32.basename(p.ejecutable || primero(p.comando));
 const left = arbol.filter((p) => /^git/i.test(nombre(p)) && String(p.comando).includes("127.0.0.1:" + port)).map(nombre);
 let rm = "la borró"; try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { rm = "dio " + e.code; }

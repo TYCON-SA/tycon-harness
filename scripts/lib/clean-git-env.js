@@ -160,7 +160,8 @@ function end(code) {
     if (!killed && Date.now() - t0 > 1000) { killed = true; signalGroup('SIGKILL'); }
   }, 20);
 }
-const timer = setTimeout(() => end(${TREE_CUT_EXIT}), Number(ms));
+// un tope más grande que el que acepta setTimeout vencería al instante: se lo deja en el más grande
+const timer = setTimeout(() => end(${TREE_CUT_EXIT}), Math.min(Number(ms), 2147483647));
 const watch = win ? null : setInterval(() => { if (process.ppid !== parent) end(1); }, 500);
 if (!win) for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => end(130));
 child.on('error', (e) => { clearTimeout(timer); if (watch) clearInterval(watch); console.error(e.message); process.exitCode = 127; });
