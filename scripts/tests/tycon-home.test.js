@@ -676,15 +676,15 @@ it('T37 Retirement_CeilingZero_DatesSet_StoryWritten', () => {
   const all = [...L.entries, ...(L.until_d || [])];
   assert.ok(L.entries.some((e) => e.path === 'scripts/setup/harness/tycon-home.js'), 'legacy-home-names.json: falta tycon-home.js, la definición de las rutas');
   // la lista trae sólo las definiciones, que no le pueden
-  // preguntar a nadie: las tres de la ruta (en JS, en shell y la del instalador de npx) y dos copias de una definición
-  // (la del freno de producción y la del lado de las skills). Cualquier otra ruta se la pide a tycon-home.js.
+  // preguntar a nadie: las tres de la ruta (en JS, en shell y la del instalador de npx) y la copia del lado de las
+  // skills. El freno de producción ya no lleva copia: instala la compartida, en su versión revisada (built en
+  // scripts/production/guard-libs/sources.json). Cualquier otra ruta se la pide a tycon-home.js.
   assert.deepStrictEqual(L.entries.map((e) => e.path).sort(), [
     'scripts/lib/state-dir.sh',
-    'scripts/production/guard-libs/setup/harness/tycon-home.js',
     'scripts/setup/harness/tycon-home.js',
     'scripts/setup/npm/home-paths.json',
     'skills/tycon-pipeline/scripts/lib/state-dir.js',
-  ], 'legacy-home-names.json: las entries son las cinco definiciones del AC 3 de la 8.24');
+  ], 'legacy-home-names.json: las entries son las definiciones del AC 3 de la 8.24, sin la copia del freno de producción');
   for (const e of L.entries) assert.ok(String(e.why || '').trim().length > 10, `legacy-home-names.json: ${e.path} sin su motivo`);
   assert.deepStrictEqual(L.until_d || [], [], 'legacy-home-names.json: until_d vacío (cada ruta le pregunta a tycon-home.js o lee el archivo del instalador)');
   const stories = new Set();
