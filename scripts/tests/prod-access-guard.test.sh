@@ -32,9 +32,11 @@ HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
-# la carpeta de la prueba, en la forma que lee node: en Windows `mktemp` da `/tmp/…`, y para node ésa es otra carpeta
-. "$AQUI/scripts/tests/lib/native-path.sh"
+# make_link (en Windows, el `ln -s` del bash de Git copia) y native_path
+. "$AQUI/scripts/tests/lib/make-link.sh"
+# la carpeta de la prueba y la de trabajo del evento, en la forma que lee node: para node, el `/tmp` de Windows es otra
 TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
+CWD_DEL_EVENTO="$(native_path /tmp)"
 # La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
 # /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
 # la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
@@ -74,7 +76,7 @@ snapshot(){ # $1 = funciones, $2 = alias, $3 = epoch-ms del nombre (default: aho
 # El comando va por la entrada estándar: en Windows, el bash de Git reescribe como ruta de Windows el valor de una variable
 # de entorno que empieza con «/» antes de lanzar node, y el freno recibiría otro comando.
 corre(){ local cmd="$1"; shift
-  local payload; payload="$(printf '%s' "$cmd" | node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.WITHOUT_CWD?undefined:(process.env.CWD||"/tmp"),tool_input:{command:s,timeout:300000}})))' 2>/dev/null)"  # tolera: node calla; un evento vacío sale distinto y lo marca el caso
+  local payload; payload="$(printf '%s' "$cmd" | CWD="${CWD:-$CWD_DEL_EVENTO}" node -e 'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d;}).on("end",()=>process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:process.env.WITHOUT_CWD?undefined:process.env.CWD,tool_input:{command:s,timeout:300000}})))' 2>/dev/null)"  # tolera: node calla; un evento vacío sale distinto y lo marca el caso
   # TYCON_PROD_SESSION_SINCE: el arranque de la sesión, en ms. En producción sale de la ascendencia de
   # procesos hasta el `claude` que invocó el hook; acá no hay ninguno, así que se inyecta. La costura
   # sólo puede cerrar el freno (0 = TODOS los snapshots son candidatos, el lado seguro), nunca abrirlo.
@@ -1418,7 +1420,7 @@ $CUERPO_SQL
 EOF2"
 # T18 · cada rama de rechazo de la lista cerrada, con un cuerpo que nombra producción
 # stable-data: no crea commits ni repos; `.git/hooks` es sólo una carpeta oculta de prueba que el freno no lee
-mkdir -p "$TMP/t18/.git/hooks" "$TMP/t18/b"; : > "$TMP/t18/viejo.sh"; ln -sf "$TMP/t18/.git/hooks/pre-commit" "$TMP/t18/enlace"
+mkdir -p "$TMP/t18/.git/hooks" "$TMP/t18/b"; : > "$TMP/t18/viejo.sh"; make_link "$TMP/t18/.git/hooks/pre-commit" "$TMP/t18/enlace"
 t18(){ frena "6.1.1 T18 RamasDeRechazo_Frenan ($1)" "$2
 $CUERPO_SQL
 EOF"; }
@@ -1437,14 +1439,14 @@ t18 'sudo'                 "sudo cat > $TMP/t18/ok <<'EOF'"
 t18 'Makefile nuevo'       "cat > $TMP/t18/Makefile <<'EOF'"
 t18 'guion .sh nuevo'      "cat > $TMP/t18/nuevo.sh <<'EOF'"
 t18 '~otro usuario'        "cat > ~root/x <<'EOF'"
-mkdir -p "$TMP/t18/bucle"; ln -sf "$TMP/t18/bucle/a" "$TMP/t18/bucle/b"; ln -sf "$TMP/t18/bucle/b" "$TMP/t18/bucle/a"
+mkdir -p "$TMP/t18/bucle"; make_link "$TMP/t18/bucle/a" "$TMP/t18/bucle/b"; make_link "$TMP/t18/bucle/b" "$TMP/t18/bucle/a"
 t18 'enlace en bucle'      "cat > $TMP/t18/bucle/a/x <<'EOF'"
-mkdir -p "$TMP/t18/real/sub"; ln -sf "$TMP/t18/.git/hooks" "$TMP/t18/real/enlace-a-hooks"
+mkdir -p "$TMP/t18/real/sub"; make_link "$TMP/t18/.git/hooks" "$TMP/t18/real/enlace-a-hooks"
 t18 'carpeta nueva bajo un enlace' "mkdir -p $TMP/t18/real/enlace-a-hooks/nueva; cat > $TMP/t18/real/enlace-a-hooks/nueva/x <<'EOF'"
 t18 'MAKEFILE en mayúsculas' "cat > $TMP/t18/MAKEFILE <<'EOF'"
 t18 '~/library en minúsculas' "mkdir -p ~/library/LaunchAgents; cat > ~/library/LaunchAgents/x.plist <<'EOF'"
 t18 'chmod al lado'        "chmod +x $TMP/t18/sin-ext; cat > $TMP/t18/sin-ext <<'EOF'"
-ln -sf "$TMP/t18/no-existe/hooks" "$TMP/t18/roto"
+make_link "$TMP/t18/no-existe/hooks" "$TMP/t18/roto"
 t18 'carpeta enlace roto'  "cat > $TMP/t18/roto/x <<'EOF'"
 frena "6.1.1 T18 RamasDeRechazo_Frenan (cuerpo sin comillas con \$(…): el shell lo ejecuta)" "cat > $TMP/t18/ok <<EOF
 \$(security find-generic-password -s tycon-prod-acme -w)
@@ -2037,7 +2039,7 @@ if [ "$rc" = 2 ] && [ -n "$LISTO" ]; then
 else no "6.6 T2 Guard_File_GivesInlineCommand · no trajo el comando (rc=$rc) — err: $(head -c 300 "$TMP/err")"; fi
 
 # T4 · el archivo que no pasa las reglas no trae comando: el motivo, y nunca el contenido del protegido
-mkdir -p "$TMP/q/carpeta"; ln -sf "$TMP/q/consulta.sql" "$TMP/q/enlace.sql"
+mkdir -p "$TMP/q/carpeta"; make_link "$TMP/q/consulta.sql" "$TMP/q/enlace.sql"
 head -c 66560 /dev/zero | tr '\0' 'a' > "$TMP/q/grande.sql"
 printf 'select \377\376 1\n' > "$TMP/q/binario.sql"
 printf 'select 1 \033[2J\n' > "$TMP/q/ansi.sql"
