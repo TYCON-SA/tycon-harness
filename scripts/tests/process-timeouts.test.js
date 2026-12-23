@@ -72,7 +72,6 @@ const PENDIENTES = {
   'scripts/hooks/engram-drift-notice.js': 1,
   'scripts/hooks/guard-auto-update.js': 1,
   'scripts/hooks/harness-startup.js': 1,
-  'scripts/hooks/pr-one-per-repo-guard.js': 1,
   'scripts/hooks/pre-bash.js': 1,
   'scripts/hooks/pre-push-ci-queue.js': 2,
   'scripts/hooks/pre-push-repo-rules.js': 1,
