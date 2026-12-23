@@ -466,16 +466,18 @@ PKG_CALLS="$LAB/package-manager-calls.log"
 mkdir -p "$LAB/path-notar"
 for t in python3 bash uname env ls; do real="$(command -v "$t")" && ln -sf "$real" "$LAB/path-notar/$t"; done
 for t in brew apt apt-get sudo winget; do printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 0\n' "$t" "$PKG_CALLS" > "$LAB/path-notar/$t"; chmod +x "$LAB/path-notar/$t"; done
-# En Windows el instalador pide antes pwsh, que mira sólo si está en el PATH (un archivo con su nombre alcanza), y usa el
-# tar del sistema por su ruta fija (<SYSTEMROOT>\System32\tar.exe), no el del PATH: el sistema apunta a una carpeta sin él
-SIN_TAR=()
-if [ "$EN_WINDOWS" = 1 ]; then : > "$LAB/path-notar/pwsh.exe"; mkdir -p "$LAB/sistema-sin-tar/System32"; SIN_TAR=(SYSTEMROOT="$(native_path "$LAB/sistema-sin-tar")"); fi
+# En Windows el instalador usa el tar del sistema por su ruta fija (<SystemRoot>\System32\tar.exe), no el del PATH, y
+# Node no arranca con otra SystemRoot: una máquina sin tar no se puede armar
+if [ "$EN_WINDOWS" = 1 ]; then
+  echo "⏭ npx-installer: T8 sin tar NO MEDIDO en Windows: el tar es el del sistema, por su ruta fija, y Node no arranca sin la carpeta del sistema"
+else
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"; H0="$(harness_lab_home_hash)"
-env -u TYCON_GITHUB_TOKEN ${SIN_TAR[@]+"${SIN_TAR[@]}"} PATH="$LAB/path-notar" "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --yes < /dev/null > "$BASE/t8.out" 2>&1; RC=$?
+env -u TYCON_GITHUB_TOKEN PATH="$LAB/path-notar" "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --yes < /dev/null > "$BASE/t8.out" 2>&1; RC=$?
 case "$(uname -s)" in Darwin) WANT='brew install' ;; *) WANT='tar' ;; esac
 if [ "$RC" -eq 1 ] && grep -q "falta tar.*$WANT" "$BASE/t8.out" && grep -q 'no lo corro' "$BASE/t8.out" && [ ! -e "$PKG_CALLS" ] && [ "$(api_lines)" = 0 ] && [ "$(harness_lab_home_hash)" = "$H0" ]; then
   ok "T8 sin tar: sale 1 nombrándolo con su comando sugerido, sin correrlo, sin bajar nada y con la HOME igual"
 else no "T8 sin tar (rc $RC, gestores: $(cat "$PKG_CALLS" 2>/dev/null | tr '\n' ' ')): $(brief "$BASE/t8.out" 400)"; fi
+fi
 
 # ══ T7b · lo que el instalador lanza y lo que lee de la máquina: nada se calla ════════════════════════════════════════
 # un estado del arnés que está pero no se lee: no es «sin arnés» — avisa y sale 1, sin instalar encima
