@@ -1775,8 +1775,11 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     const list = resolveList(anyTop, env, { optional: !certain });
     const scan = historyScanner(anyTop ? { top: anyTop, remote: null } : null);
     const R = makeReview(list, scan);
+    // en una llamada directa a la API, el identificador opaco de un campo `…Id` (`PR_kw…`) o el sha de uno `…Oid` no es
+    // texto: sus letras al azar pueden formar una sigla de la lista. Con blancos, corto, sin esa forma o en otro comando, se revisa
+    const ID_OPACO = /(\b\w*I[dD]"?\s*:\s*")[A-Z]{1,4}_k[\w-]{10,}(?=")|(\b\w*Oid"?\s*:\s*")[0-9a-f]{40}(?=")/g;
     for (const { c, dir, top } of mine) {
-      for (const t of c.textos) R.message(t.texto, (linea) => `el texto de ${t.de === 'argumento' ? 'un argumento' : t.de} de \`${c.resumen}\` (línea ${linea})`, ROUTES.pullRequest);
+      for (const t of c.textos) R.message(c.grupo === 'api' ? t.texto.replace(ID_OPACO, (m, a, b) => a || b) : t.texto, (linea) => `el texto de ${t.de === 'argumento' ? 'un argumento' : t.de} de \`${c.resumen}\` (línea ${linea})`, ROUTES.pullRequest);
       for (const a of c.archivos) reviewLocalFile(R, list, a, c, dir, top);
     }
     if (R.findings.length) {
