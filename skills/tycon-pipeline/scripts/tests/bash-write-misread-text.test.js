@@ -16,7 +16,9 @@
  *      de un `-match` de PowerShell; también un `grep` corrido por `xargs` o por `find -exec`, y el `-Pattern` de
  *      `Select-String`), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia;
  *   6. «baja cambios» con un `` `git pull` `` escrito en el programa de Python o de Node de un heredoc con la marca entre
- *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas.
+ *      comillas (la suite del instalador con `--only LAB`), y los cuerpos que sí corren sus comillas invertidas;
+ *   7. los destinos de Set-Content, Out-File y Add-Content: una expresión entre paréntesis es una sola palabra (el
+ *      `$HOME` de `(Join-Path $HOME "x")` no es la casa entera), y la ruta grave adentro de `$( … )` sigue frenando.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -540,4 +542,161 @@ test('T18 ComillasInvertidas_QueCorrenDeVerdad_SiguenFrenando', () => {
     "python3 -c 'import sys; print(sys.stdin.read())' <<'EOF' | sh\necho ~git pull~\nEOF",
   ].map((t) => t.replace(/~/g, tilde));
   for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
+});
+
+// T19 SedSinGuionEscrito_LaHistoriaDeOtroComando_NoEsSuya
+// 🔴 Falla con: atribuirle a un `sed` sin `-i`, cuyo guion llega en una variable, las historias que nombra otro comando
+//    del mismo renglón (un `grep` que sólo las lee).
+test('T19 SedSinGuionEscrito_LaHistoriaDeOtroComando_NoEsSuya', () => {
+  const e = escena();
+  for (const c of ['sed -n "$A,$Bp" a.txt; grep -n x specs/story-9.1-x.md', 'sed -n "${A},${B}p" a.txt | head -5; cat specs/story-9.1-x.md']) {
+    assert.ok(!juzgar(e, c, e.producto).includes(HISTORIA), `sólo lee: ${c}`);
+  }
+});
+
+// T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando
+// 🔴 Falla con: dejar pasar la historia que el `sed` recibe como argumento, un `sed -i` o un `perl -pi` en el renglón, o
+//    los archivos que le llegan a un editor en el lugar por `xargs` o por `find -exec`.
+test('T20 SedQueEscribeOLaTieneDeArgumento_SigueFrenando', () => {
+  const e = escena();
+  const frenan = [
+    'sed -n "$A,$Bp" specs/story-9.1-x.md',
+    `sed ${EN_LUGAR} "$A" a.txt; grep -n x specs/story-9.1-x.md`,
+    'sed -n "$A" a.txt; perl -pi -e s/a/b/ specs/story-9.1-x.md',
+    'ls specs/story-9.1-x.md | xargs perl -pi -e "$A"',
+    'find specs -name "*.md" -exec sed -n "$A" {} \\; -exec perl -pi -e s/a/b/ {} \\;',
+    // el guion o los archivos llegan por otro lado: una variable con `w`, un bucle, los argumentos, una función
+    'G="w specs/story-9.1-x.md"; sed -n "$A,${B}p;$G" a.txt',
+    'A="1w specs/story-9.1-x.md"; sed -n "$A,$Bp" a.txt',
+    'for f in specs/*.md; do sed $I "$A,$Bp" "$f"; done',
+    'for f in specs/story-9.1-x.md; do sed -I "" "$A,$Bp" "$f"; done',
+    'set -- specs/story-9.1-x.md; sed -I "" "$A,$Bp" "$1"',
+    'read f <<< specs/story-9.1-x.md; sed -I "" "$A,$Bp" "$f"',
+    'ls specs/story-9.1-x.md | while read f; do sed $I "$A,$Bp" "$f"; done',
+    'p(){ sed "$@"; }; p -I "" "$A,$Bp" specs/story-9.1-x.md',
+    // la variable del guion se nombra en otro lado del renglón, o el renglón tiene un programa que no sólo lee
+    'Bp+="1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'Bp[0]="1w specs/story-9.1-x.md"; sed -n "$A,$Bp" a.txt',
+    'printf "-v" Bp "1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'print -v Bp "1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'export B""p="1w specs/story-9.1-x.md"; sed -n "$Bp" a.txt',
+    'sed -n "$A,$Bp" a.txt; sort -o specs/story-9.1-x.md a.txt',
+    'sed -n "$A,$Bp" a.txt; touch specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt > specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; uniq a.txt specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt | uniq - specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; cat a.txt <(rm specs/story-9.1-x.md)',
+    'sed -n "$A,$Bp" a.txt; ./cat specs/story-9.1-x.md',
+    'sed -n "$A,$Bp" a.txt; rg --pre rm x specs/story-9.1-x.md',
+    "sed -n \"$A,$Bp\" a.txt; ls *(e:'rm specs/story-9.1-x.md':)",
+  ];
+  for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
+
+// T21 EchoConFlechaEnUnFor_EsTexto
+// 🔴 Falla con: leer el `>` de un texto entre comillas de `echo` o `printf` como una redirección, y con eso tomar por
+//    escritas todas las historias que el comando nombra antes del `for`.
+test('T21 EchoConFlechaEnUnFor_EsTexto', () => {
+  const e = escena();
+  const leen = [
+    'E=specs; sed -n 1,75p $E/story-9.1*.md; for p in A; do d=$(find . -maxdepth 3 -type d -name "$p" | head -1); echo "$p => $d"; done',
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => $d"; done',
+    "cat specs/story-9.1-x.md; for p in A; do printf '%s -> %s\\n' \"$p\" x; done",
+  ];
+  for (const c of leen) assert.ok(!juzgar(e, c, e.producto).includes(HISTORIA), `sólo lee: ${c}`);
+});
+
+// T22 RedireccionDeVerdadEnElFor_SigueFrenando
+// 🔴 Falla con: tapar un `>` que redirige de verdad (fuera de las comillas, o adentro de un `$(…)` del texto).
+test('T22 RedireccionDeVerdadEnElFor_SigueFrenando', () => {
+  const e = escena();
+  const frenan = [
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => x" > specs/story-9.1-x.md; done',
+    'cat specs/story-9.1-x.md; for p in A; do echo "$p => x" >> "specs/story-9.1-x.md"; done',
+    'for p in specs/*.md; do echo "x => y" > "$p"; done',
+    'echo "a => $(echo x > specs/story-9.1-x.md)"',
+    // un «echo » adentro de un texto de otro programa no es un echo: la redirección de después es de verdad
+    'grep -n "^ echo " a.txt > specs/story-9.1-x.md; printf "listo\\n"',
+    'git log --grep="fix echo " > specs/story-9.1-x.md "--format=%s"',
+    // un «echo» que es parte de un texto $'…' con su comilla escapada
+    `: $'a\\'b;echo ' > specs/story-9.1-x.md ' '`,
+    // la salida del echo la corre otro: eval, un shell por tubo
+    'eval $(echo "echo x > specs/story-9.1-x.md")',
+    'echo "echo x > specs/story-9.1-x.md" | sh',
+  ];
+  for (const c of frenan) assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+});
+
+// T23 OpcionDePowerShell_NoEsUnArchivo
+// 🔴 Falla con: tomar `-Append` (u otra opción) que sigue a Out-File, Set-Content o Add-Content como el archivo que
+//    escribe, también dentro de un texto; o perder el archivo de verdad que viene después de las opciones.
+test('T23 OpcionDePowerShell_NoEsUnArchivo', () => {
+  const { extractWriteTargets } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const destinos = (c) => extractWriteTargets(c, { keep: () => true });
+  for (const c of ['echo "Out-File -Append"', 'node x.js --detail "el guion usa Out-File -Append en la VM"',
+    "ssh vm 'Get-Date | Out-File -Append -NoNewline'"]) {
+    assert.ok(!destinos(c).some((d) => d.startsWith('-')), `una opción no es un archivo: ${c} → ${destinos(c)}`);
+  }
+  assert.ok(destinos('Get-Date | Out-File -Append notas.md').includes('notas.md'), 'el archivo después de la opción');
+  assert.ok(destinos('Set-Content -Force -Path notas.md -Value x').includes('notas.md'), 'con -Path después de otra opción');
+  assert.ok(destinos("Add-Content 'notas.md' x").includes('notas.md'), 'sin opciones, como siempre');
+  // una opción con valor: la ruta va después del valor
+  assert.ok(destinos('Set-Content -Encoding utf8 notas.md').includes('notas.md'), 'después de -Encoding utf8');
+  assert.ok(destinos('Set-Content -Value x -Path notas.md').includes('notas.md'), 'después de -Value x');
+  // con el freno entero, la historia sigue frenando
+  const e = escena();
+  for (const c of ['Set-Content -Encoding utf8 specs/story-9.1-x.md', 'Set-Content -Value x -Path specs/story-9.1-x.md']) {
+    assert.ok(juzgar(e, c, e.producto).includes(HISTORIA), `sigue frenando: ${c}`);
+  }
+});
+
+// T24 ExpresionDePowerShell_EsUnaSolaPalabra
+// 🔴 Falla con: tomar cada palabra de adentro de un `( … )` o un `$( … )` de Set-Content, Out-File o Add-Content como un
+//    destino aparte: el `$HOME` de `(Join-Path $HOME "corrio.txt")` cuenta como la casa entera, que tiene el arnés y el
+//    estado adentro, y frena un archivo suelto (el guion del instalador que arma su programa con `printf`). También con
+//    dejar de frenar la ruta grave escrita adentro de `$( … )` o suelta después de una opción con valor.
+test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
+  const e = escena();
+  const prueba = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('texto-mal-leido-ps');
+  raices.push(prueba.dir);
+  const casa = prueba.home;
+  const estado = path.join(casa, '.claude', '.tycon-pipeline');
+  const instalado = path.join(casa, '.claude', 'agent-skills');
+  for (const d of [estado, instalado]) fs.mkdirSync(d, { recursive: true });
+  const enCasa = (command) => {
+    const r = conEnv({ ...prueba.env, ...ENV }, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: e.producto, tool_input: { command } },
+      { stateDir: estado, installedRoots: [instalado] }));
+    return r && r.block ? r.block : '';
+  };
+  const linea = 'Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value "x"';
+  const { rutasDePowerShell } = require(path.join(__dirname, '..', 'lib', 'bash-gate-text-args.js'));
+  for (const soloVariables of [true, false]) {
+    const r = rutasDePowerShell(`${linea}; Set-Content -Path $("$HOME/x") -Value ($a + $b)`, soloVariables);
+    assert.ok(!r.includes('$HOME') && !r.includes('$a') && !r.includes('$b'), `lo de adentro del paréntesis no es una ruta: ${r}`);
+    assert.ok(r.includes('(Join-Path') && r.includes('$('), `la expresión cuenta por su comienzo: ${r}`);
+  }
+  // otro cmdlet adentro del paréntesis o después de un texto con comillas se lee desde él: su ruta cuenta
+  const grave = '$HOME/.claude/settings.json';
+  for (const [t, solo] of [[`Set-Content -Path a.txt -Value (Add-Content -Path ${grave} -Value x -PassThru)`, false],
+    [`if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path ${grave} -Value x }`, false],
+    [`if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path ${grave} -Value x }`, true]]) {
+    assert.ok(rutasDePowerShell(t, solo).includes(grave), `la ruta del otro cmdlet: ${t} → ${rutasDePowerShell(t, solo)}`);
+  }
+  fs.writeFileSync(path.join(e.producto, 'arma.sh'),
+    `printf '${linea}\\nif ($args.Count) { Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value ("con: " + ($args -join " ")) }\\nexit 0\\n' > "$1/x.ps1"\n`);
+  assert.strictEqual(enCasa('bash arma.sh /tmp/salida'), '', 'un archivo suelto en la casa');
+  // los de abajo frenan por lo que nombran: con un archivo suelto adentro, `$( … )` no habla del estado
+  const ESTADO = 'ESTADO DEL PIPELINE';
+  assert.ok(!enCasa(`pwsh -NoProfile -Command 'Set-Content -Path $("notas.txt") -Value x'`).includes(ESTADO), 'un archivo suelto adentro de $( … )');
+  assert.ok(!enCasa(`pwsh -NoProfile -Command 'Set-Content -Path:notas.txt -Value x'`).includes(ESTADO), 'un archivo suelto con -Path:');
+  for (const c of ['Set-Content -Path $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/settings.json") -InputObject x',
+    'Add-Content -LiteralPath $("$HOME/.claude/settings.json") -Value x', 'Out-File -FilePath $("$HOME/.claude/.tycon-pipeline/x.json") -InputObject x',
+    'Set-Content -Encoding utf8 $HOME/.claude/.tycon-pipeline/x.json x',
+    'if (Test-Path x) { Write-Host "ya hice Set-Content" } else { Set-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x }',
+    'Set-Content -Path:$HOME/.claude/.tycon-pipeline/x.json -Value x', 'Out-File -FilePath:$HOME/.claude/.tycon-pipeline/x.json -InputObject x']) {
+    const r = enCasa(`pwsh -NoProfile -Command '${c}'`);
+    assert.ok(r.includes(ESTADO), `sigue frenando por lo que nombra: ${c}: ${r.split('\n')[0]}`);
+  }
+  const anidado = 'Set-Content -Path a.txt -Value (Add-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x -PassThru)';
+  assert.ok(enCasa(anidado).includes(ESTADO), `sigue frenando por lo que nombra: ${anidado}`);
 });
