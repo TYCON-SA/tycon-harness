@@ -2407,6 +2407,45 @@ test('T95 AlAbrir_DiceJuntoLoQueVaAPedir_ConLaReglaYSinPrometerUnClick (T-2136)'
     assert.strictEqual(RP().sqlSuelto(suelto, 'tools/permisos.sql').suelto, true);
   });
 
+  test('T2218-1 CarpetaComoClaveDeJson_NoCuenta_ComoPalabraOValor_SigueEnElPorton (T-2218)', (t) => {
+    const LIMPIAR = 'DELETE FROM dbo.Tmp WHERE Fecha < @hasta;\n';
+    // el pipeline de la base nombra «src»: acá no nombra ninguna carpeta, para que cada caso pruebe su archivo
+    const sinCarpetas = { 'azure-pipelines.yml': 'steps:\n- script: dotnet build\n' };
+    const caso = (archivos, sql) => {
+      const d = producto(t, { ...sinCarpetas, ...archivos });
+      escribir(d, sql, LIMPIAR);
+      return { d, r: RP().sqlSuelto(d, sql) };
+    };
+    // una clave no es una ruta: el package.json de casi todo repo trae «"scripts":»
+    const claves = [
+      [{ 'package.json': '{ "scripts": { "build": "tsc" } }\n' }, 'scripts/limpiar.sql'],
+      [{ 'appsettings.json': '{ "tools" : { "x": 1 } }\n' }, 'tools/limpiar.sql'],
+      [{ 'config.js': "module.exports = { 'sql': 1 };\n" }, 'sql/limpiar.sql'],
+    ];
+    for (const [archivos, sql] of claves) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: true }, Object.keys(archivos)[0]);
+    const { d } = caso(claves[0][0], claves[0][1]);
+    assert.notStrictEqual(RP().riesgoDeArchivos([path.join(d, claves[0][1])], { repo: d, carril: 'corto' }).rule, 'porton-instalador-migracion');
+    // la carpeta como palabra suelta o como valor, con barra o sin ella, despliega: sigue en el portón, por ese archivo
+    const pipeline = (s) => ({ 'azure-pipelines.yml': s });
+    const altos = [
+      [{ Dockerfile: 'FROM x\nCOPY scripts /app/scripts\n' }, 'scripts/limpiar.sql', 'Dockerfile'],
+      [{ Dockerfile: 'FROM x\nCOPY scripts/ /app/scripts/\n' }, 'scripts/limpiar.sql', 'Dockerfile'],
+      [pipeline("steps:\n- task: CopyFiles@2\n  inputs:\n    SourceFolder: '$(Build.SourcesDirectory)/sql'\n    TargetFolder: $(Build.ArtifactStagingDirectory)\n"), 'sql/limpiar.sql', 'azure-pipelines.yml'],
+      [pipeline('steps:\n- publish: scripts\n  artifact: db\n'), 'scripts/limpiar.sql', 'azure-pipelines.yml'],
+      [{ 'package.json': '{ "files": ["scripts"] }\n' }, 'scripts/limpiar.sql', 'package.json'],
+      [{ ...pipeline('steps:\n- script: bash deploy.sh\n'), 'deploy.sh': 'cp -r scripts "$DEST"\n' }, 'scripts/limpiar.sql', 'deploy.sh'],
+      // en src/Web: «App» lo nombra el código de la base y respondería antes que el proyecto
+      [{ 'src/Web/Web.csproj': '<Project><ItemGroup><Content Include="Scripts\\**" CopyToOutputDirectory="Always" /></ItemGroup></Project>\n' }, 'src/Web/Scripts/limpiar.sql', 'src/Web/Web.csproj'],
+      [{ 'src/Web/Web.csproj': '<Project><ItemGroup><Content Include="Scripts" /></ItemGroup></Project>\n' }, 'src/Web/Scripts/limpiar.sql', 'src/Web/Web.csproj'],
+      [{ ...pipeline('steps:\n- pwsh: deploy/run.ps1\n'), 'deploy/run.ps1': 'Get-ChildItem ../sql | ForEach-Object { sqlcmd -i $_.FullName }\n' }, 'sql/limpiar.sql', 'deploy/run.ps1'],
+      [{ Makefile: 'deploy:\n\tcp -r tools build/\n' }, 'tools/limpiar.sql', 'Makefile'],
+      [{ 'angular.json': '{ "assets": ["sql"] }\n' }, 'sql/limpiar.sql', 'angular.json'],
+      // una variable con el nombre de la carpeta no despliega, pero no se distingue de una palabra suelta: en duda, alto
+      [{ 'src/Repo.cs': 'var sql = "SELECT 1";\n' }, 'sql/limpiar.sql', 'src/Repo.cs'],
+    ];
+    for (const [archivos, sql, quien] of altos) assert.deepStrictEqual(caso(archivos, sql).r, { suelto: false, por: `carpeta (${quien})` }, quien);
+  });
+
   test('T2136-17 ReglaDelSql_PasaSuPlazo_NoSabe (T-2136 §1)', (t) => {
     // un repo con muchos guiones no puede comerse el reloj del freno: pasado el plazo, «no pude saber», como un tope
     const d = producto(t);

@@ -351,7 +351,9 @@ function nombraA(t, rel, desde = null, memo = null) {
   const rutas = [r, ...(enSuCarpeta ? [enSuCarpeta] : [])];
   for (const x of rutas) {
     for (let d = path.posix.dirname(x); d && d !== '.'; d = path.posix.dirname(d)) {
-      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
+      // la carpeta como clave de un JSON o de un objeto (`"scripts":` de un package.json) es un nombre, no una ruta: no
+      // cuenta. Como palabra suelta o como valor (un COPY de un Dockerfile, una lista de archivos), sí
+      if (new RegExp(`(^|[^\\w.-])${enTexto(d)}(?!["']\\s*:)($|[/\\\\"'\\s\`;,)\\]])`).test(t)) return 'carpeta';
     }
   }
   // los comodines de un texto se buscan una vez: el mismo texto se pregunta por cada guion del repo
