@@ -349,7 +349,7 @@ function cli(argv) {
     }
     if (!rw.hasTty()) { console.error('🔒 confirm-designation --terminal pide la terminal del dueño (/dev/tty).'); return 2; }
     console.error(`La sesión designada es la «${d.rol}» (${d.sesion}), desde ${d.ts}, ${d.cita ? `con la frase: «${d.cita}»` : 'por click'}.`);
-    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, liberar el freno que sigue a una mirada fallida de lo que escribió un comando, volver al modo autónomo una ejecución detenida, hasta 2 veces por historia, y abrir un camino corto de riesgo bajo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
+    console.error('Con esto, esa sesión firma sin ventana, en las otras sesiones, las firmas que el perfil del equipo delega (approvals.delegated_signing) y las que firma de fábrica (eximir de la comparación con main a un comando que la historia modifica, cerrar o rearmar una ejecución perdida, volver al modo autónomo una ejecución detenida, hasta 2 veces por historia, y abrir un camino corto de riesgo bajo), sólo en las máquinas que nombra; las demás, y las de approvals.owner_only, las firmás vos.');
     if (!rw.confirmarFrase()) { console.error('No coincide: no se confirmó nada.'); return 1; }
     if (!anotarConfirmacion(p, confirmationRecord(d, new Date().toISOString()))) return 2;
     console.error('✅ designación confirmada.');

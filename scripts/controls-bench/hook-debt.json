@@ -3,8 +3,8 @@
   "debt": [
     {
       "script": "on-bash-write-after.js",
-      "date": "2026-11-21",
-      "reason": "Está registrada sólo en Claude Code, en el modo que anota (compara y deja el renglón en gates.log, sin deshacer ni frenar); en Codex no se registra, y la asimetría está declarada en adapters/codex/hooks.json. Sus casos corren en bash-write-after.test.js con el gancho real. Sale de acá con los casos del banco, que piden armar en la casa de laboratorio la foto y el estado de la sesión."
+      "date": "2026-12-23",
+      "reason": "Ya no es un freno: el arnés no lo registra y queda por una versión como un archivo que lee el evento y sale con 0, para los registros viejos de una máquina que se actualiza. No decide nada, así que no hay casos que escribirle; lo prueba pre-bash-group.test.js. Sale de acá cuando se borra el archivo."
     },
     {
       "script": "office-message-rule.js",

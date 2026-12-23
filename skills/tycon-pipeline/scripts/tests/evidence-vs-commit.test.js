@@ -25,6 +25,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const rm = require(path.join(SCRIPTS, 'runtime-matrix.js'));
 const ledgerLine = require(path.join(__dirname, 'lib', 'smoke-ledger-line.js'));
 const evidencia = () => require(path.join(SCRIPTS, 'lib', 'evidence-vs-commit.js'));
+const NA = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'no-access.js'));
 
 const temporales = [];
 after(() => { for (const d of temporales) fs.rmSync(d, { recursive: true, force: true }); });
@@ -754,8 +755,9 @@ test('T18 EvidenceVsCommit_SameStoryTestWithoutTags_VoidsAll @story-8.263 @ac-15
   // la prueba que no se deja leer
   l = labDeLaHistoria();
   escribir(l.repo, PRUEBA_9_9, conMarcas(2));
-  fs.chmodSync(l.prueba, 0o000);
-  try { venceTodo(l.juzgar(l.prueba), 'ilegible'); } finally { fs.chmodSync(l.prueba, 0o644); }
+  // (chmod 000 no deja nada ilegible en Windows: no-access.js la niega igual en los tres sistemas)
+  NA.sinLectura(l.prueba);
+  try { venceTodo(l.juzgar(l.prueba), 'ilegible'); } finally { NA.devolver(l.prueba); }
   // un archivo de código, aunque lo cambie la misma historia
   l = labDeLaHistoria();
   escribir(l.repo, 'src/feature.js', '// v2\n');

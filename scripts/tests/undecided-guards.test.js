@@ -35,16 +35,16 @@ const faltantes = (lista, guia) => {
 test('T9 UndecidedGuards_GuideCoversEveryBlockingHook @story-8.308 @ac-9 — la tabla cubre cada freno de consola, y uno nuevo da rojo', () => {
   const lista = JSON.parse(leer('scripts/setup/hooks-list.json'));
   const guia = leer('guides/safety-guard.md');
-  assert.strictEqual(frenosDeConsola(lista).length, 10, 'la lista de frenos de consola cambió: revisar la guía');
+  assert.strictEqual(frenosDeConsola(lista).length, 9, 'la lista de frenos de consola cambió: revisar la guía');
   assert.deepStrictEqual(faltantes(lista, guia), []);
   const conGancho = { hooks: [...lista.hooks, { event: 'PreToolUse', matcher: 'Bash|PowerShell', spec: '@tcg:freno-de-juguete.js', effect: 'blocks' }] };
   assert.deepStrictEqual(faltantes(conGancho, guia), ['freno-de-juguete.js']);
 });
 
-test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 @fix-T-672 — los diez frenos de consola tienen reloj propio y frenan al vencer', () => {
+test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 @fix-T-672 — los nueve frenos de consola tienen reloj propio y frenan al vencer', () => {
   const filas = filasDeLaGuia(leer('guides/safety-guard.md'));
   const conReloj = filas.filter((f) => /^\d+ s\b/.test(f.reloj)).map((f) => f.guion).sort();
-  assert.deepStrictEqual(conReloj, ['background-question-guard.js', 'engram-pre-commit.sh', 'on-bash-write-after.js', 'on-bash-write-gate.js', 'on-pre-commit.js',
+  assert.deepStrictEqual(conReloj, ['background-question-guard.js', 'engram-pre-commit.sh', 'on-bash-write-gate.js', 'on-pre-commit.js',
     'pr-auto-complete-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh', 'session-cap-guard.js',
     'test-scope-guard-pre.sh']);
   for (const f of filas) {
@@ -76,7 +76,6 @@ const CLOCK_S = '2';
 const BRAKES = [
   { name: 'session-cap-guard', file: 'scripts/hooks/session-cap-guard.js', clock: 'TYCON_SESSION_CAP_TIMEOUT_S', command: 'claude --bg "hacé algo"' },
   { name: 'background-question-guard', file: 'scripts/hooks/background-question-guard.js', clock: 'TYCON_BACKGROUND_QUESTION_TIMEOUT_S', command: 'ls' },
-  { name: 'on-bash-write-after', file: 'skills/tycon-pipeline/scripts/on-bash-write-after.js', clock: 'TYCON_BASH_WRITE_AFTER_TIMEOUT_S', command: 'echo x > archivo.txt', event: 'PostToolUse' },
   { name: 'test-scope-guard', file: 'scripts/hooks/test-scope-guard-pre.sh', clock: 'TYCON_TEST_SCOPE_TIMEOUT_S', command: 'npm test', shell: true },
   { name: 'engram-pre-commit', file: 'scripts/hooks/engram-pre-commit.sh', clock: 'TYCON_ENGRAM_HOOK_TIMEOUT_S', command: 'git commit -m "algo"', shell: true },
 ];
@@ -130,17 +129,6 @@ for (const b of BRAKES) {
     assert.match(l.log(), new RegExp(`${b.name}[^\\n]*FRENÓ POR FALLA`), `${b.name}: queda anotado\n${l.log()}`);
   });
 }
-
-// 🔴 Falla con (revisión de Fable de T-672): on-bash-write-after corre DESPUÉS del comando; si su reloj vence, el aviso
-// decía «el comando no corrió. Reintentalo», y el agente podía repetir un empuje o un commit que ya habían corrido.
-test('DespuesDelComando_AlVencer_DiceQueYaCorrio @fix-T-672', (t) => {
-  const l = clockLab(t);
-  const r = l.run(BRAKES.find((b) => b.name === 'on-bash-write-after'));
-  assert.strictEqual(r.code, 2, r.err);
-  assert.doesNotMatch(r.err, /no corrió|[Rr]eintentalo/, `no invita a repetir el comando\n${r.err}`);
-  assert.match(r.err, /ya corrió/, `dice que el comando ya corrió\n${r.err}`);
-  assert.match(r.err, /no lo repitas/i, r.err);
-});
 
 // 🔴 Falla con (revisión de Fable de T-672): el gancho de engram corre en cada comando y armaba su reloj antes de saber si
 // era un commit: cada comando dejaba un proceso dormido hasta el tope. Ahora lo arma sólo para un commit.

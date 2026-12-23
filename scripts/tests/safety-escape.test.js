@@ -1943,7 +1943,6 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
     ['save', ['node', M, 'approve-save', '--for-session', 'ses-b']],
     ['review-skip', ['node', M, 'review-answer', '--kind', 'code', '--choice', 'skip']],
     ['compare-waiver', ['node', M, 'compare-waiver', '--story', '/r/specs/story-9.99.md', '--command', 'cli.js', '--reason', 'usa la red']],
-    ['write-after-release', ['node', M, 'release-write-after', '--for-session', 'ses-b', '--reason', 'miré la historia']],
     ['escape:force-manual', ['node', M, 'set-check', 'tests', 'green', '--force-manual']],
     ['escape:trust-ran', ['node', P, 'check-count', '--repo', '/r', '--story', 's.md', '--trust-ran']],
     ['escape:no-mutation', ['node', M, 'complete-step', 'run-tests', '--no-mutation', '--reason', 'refactor sin código nuevo']],

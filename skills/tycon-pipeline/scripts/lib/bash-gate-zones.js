@@ -68,18 +68,6 @@ function corridasDeRevisoresTocadas(cmd, cwd, stateDir) {
 }
 
 /**
- * Lo que el comando borra o mueve de las fotos de lo protegido (`write-photos/`, de cualquier estado): sin la foto, lo
- * que escribió el comando no se compara con nada. Lo que se escribe ahí lo frena el freno del estado. Sin interruptor.
- */
-function fotosTocadas(cmd, cwd, stateDir) {
-  const { isWritePhotosRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'write-photos', nombres: ['write-photos'], pieza: isWritePhotosRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])write-photos(?![\w.-])/i.test(t) });
-}
-
-/**
  * Lo que el comando borra o mueve de la revisión automática del plan (`plan-review/`, de cualquier estado): el pedido, el
  * resultado del corredor y la constancia con el veredicto. Moverlo o borrarlo deja otra constancia en su lugar. Lo que
  * se escribe ahí lo frena el freno del estado; pasan sólo `marker.js plan-review` y el corredor del pase del arnés
@@ -401,7 +389,6 @@ function registroProtegidoTocado({ cmd, cwd, stateDir, installedRoots, laneOff, 
     ['office-mailbox', () => buzonTocado(cmd, cwd, stateDir), (a) => /(^|[^\w.-])office[\\/](?:inbox|tomados|usados|messages\.jsonl)/i.test(a) || /[\\/]office[\\/]?$/.test(a)],
     ['reported-criticals', () => criticosTocados(cmd, cwd, stateDir)],
     ['advisor-runs', () => corridasDeRevisoresTocadas(cmd, cwd, stateDir)],
-    ['write-photos', () => fotosTocadas(cmd, cwd, stateDir)],
     // también con un `--out` que no es el del corredor del pase
     ['plan-review', () => { const ajena = require('./bash-gate-targets.js').salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots); return ajena ? [ajena] : revisionDelPlanTocada(cmd, cwd, stateDir); }],
   ];
@@ -414,4 +401,4 @@ function registroProtegidoTocado({ cmd, cwd, stateDir, installedRoots, laneOff, 
   return null;
 }
 
-module.exports = { registroProtegidoTocado, zonaProtegida, tramosConEscapes, conEscapes, expandirComodin, suitesDelComodin, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada };
+module.exports = { registroProtegidoTocado, zonaProtegida, tramosConEscapes, conEscapes, expandirComodin, suitesDelComodin, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, revisionDelPlanTocada };
