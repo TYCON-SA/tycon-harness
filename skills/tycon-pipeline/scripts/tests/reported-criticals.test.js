@@ -33,6 +33,10 @@ const HOOK = path.join(SCRIPTS, 'on-advisor-done.js');
 const BASH_GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
 const { stateDir: stateDirOf } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+const LIB_DE_PRUEBAS = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib');
+const { fakeTool } = require(path.join(LIB_DE_PRUEBAS, 'fake-tool.js'));
+// la ruta de Windows dentro del comando va con `/`, como la escribe un agente: bash se come cada `\` sin comillas
+const { sh } = require(path.join(LIB_DE_PRUEBAS, 'shell-path.js'));
 // el módulo de la historia: si no está, cada prueba falla con su nombre (no el archivo entero)
 const rcPath = path.join(SCRIPTS, 'lib', 'reported-criticals.js');
 const rcLib = () => require(rcPath);
@@ -120,7 +124,7 @@ test('Findings_CriticoReportado_Registrado_Codex — reviewers-run anota los cr�
   const rc = rcLib();
   const l = lab();
   const bin = tmp('rc-bin-');
-  fs.writeFileSync(path.join(bin, 'codex'), FAKE_CODEX, { mode: 0o755 });
+  fakeTool(bin, 'codex', FAKE_CODEX);
   const codexHome = path.join(l.home, '.codex');
   fs.mkdirSync(codexHome, { recursive: true });
   fs.writeFileSync(path.join(codexHome, `${SEC}.config.toml`), 'model = "x"\n');
@@ -509,7 +513,7 @@ test('Findings_RegistryProtected — el freno de escritura no deja tocar el regi
   const l = lab();
   l.anotar(LANZADO(at(-100)));
   const reg = l.registro;
-  const comandos = [`rm ${reg}`, `echo '{}' > ${reg}`, `sed -i '' 's/SEC/X/' ${reg}`, `mv ${reg} ${path.join(l.base, 'x.jsonl')}`];
+  const comandos = [sh`rm ${reg}`, sh`echo '{}' > ${reg}`, sh`sed -i '' 's/SEC/X/' ${reg}`, sh`mv ${reg} ${path.join(l.base, 'x.jsonl')}`];
   for (const cmd of comandos) {
     const r = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: cmd } }), env: l.env, encoding: 'utf8', cwd: l.repo });
     const dijo = out(r);
@@ -1215,7 +1219,7 @@ test('AdvisorRuns_RegistryProtected — el freno de escritura no deja tocar el r
   const runs = path.join(l.state, 'advisor-runs', `${SID}.jsonl`);
   fs.mkdirSync(path.dirname(runs), { recursive: true });
   fs.writeFileSync(runs, '{"agent":"tycon-plugin-security-basics"}\n');
-  const comandos = [`rm ${runs}`, `rm -rf ${path.dirname(runs)}`, `echo '{}' > ${runs}`, `sed -i '' 's/security/x/' ${runs}`, `mv ${runs} ${path.join(l.base, 'x.jsonl')}`];
+  const comandos = [sh`rm ${runs}`, sh`rm -rf ${path.dirname(runs)}`, sh`echo '{}' > ${runs}`, sh`sed -i '' 's/security/x/' ${runs}`, sh`mv ${runs} ${path.join(l.base, 'x.jsonl')}`];
   for (const cmd of comandos) {
     const r = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: cmd } }), env: l.env, encoding: 'utf8', cwd: l.repo });
     const dijo = out(r);
@@ -1227,24 +1231,24 @@ test('AdvisorRuns_RegistryProtected — el freno de escritura no deja tocar el r
   const sg = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
   assert.equal(sg.signedRecordKind(runs), 'advisor-runs');
   // leerlo sigue permitido
-  const r = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: `cat ${runs}` } }), env: l.env, encoding: 'utf8', cwd: l.repo });
+  const r = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: sh`cat ${runs}` } }), env: l.env, encoding: 'utf8', cwd: l.repo });
   assert.ok(r.status === 0 && !/"deny"|"block"/.test(out(r)), `leer se frenó: ${out(r)}`);
   // el subcomando `pipeline.js advisor-runs` no es una ruta: con un cd y un borrado de otra cosa, pasa
-  const sub = `cd ${l.repo} && node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js advisor-runs --session x && rm -rf ${path.join(l.base, 'otra')}`;
+  const sub = sh`cd ${l.repo} && node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js advisor-runs --session x && rm -rf ${path.join(l.base, 'otra')}`;
   const r2 = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: sub } }), env: l.env, encoding: 'utf8', cwd: l.repo });
   assert.doesNotMatch(out(r2), /registro de corridas de los revisores/, `el subcomando se frenó: ${out(r2)}`);
   // con opciones de node antes del guion, o con la ruta entre comillas por un espacio, sigue siendo el subcomando
-  for (const leer of ['node --no-warnings ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js', `node "${path.join(l.base, 'Nombre Apellido', 'pipeline.js')}"`]) {
-    const c2 = `cd ${l.repo} && ${leer} advisor-runs --session x && rm -rf ${path.join(l.base, 'otra')}`;
+  for (const leer of ['node --no-warnings ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js', sh`node "${path.join(l.base, 'Nombre Apellido', 'pipeline.js')}"`]) {
+    const c2 = sh`cd ${l.repo} && ${leer} advisor-runs --session x && rm -rf ${path.join(l.base, 'otra')}`;
     const r5 = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: c2 } }), env: l.env, encoding: 'utf8', cwd: l.repo });
     assert.doesNotMatch(out(r5), /registro de corridas de los revisores/, `el subcomando se frenó: ${c2}`);
   }
   // pero la carpeta por su nombre, después de entrar al estado, sí
-  const rel = `cd ${l.state} && rm -rf advisor-runs`;
+  const rel = sh`cd ${l.state} && rm -rf advisor-runs`;
   const r3 = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: rel } }), env: l.env, encoding: 'utf8', cwd: l.repo });
   assert.ok(r3.status === 2 || /"deny"|"block"/.test(out(r3)), `no frenó: ${rel}`);
   // un `pipeline.js` que no corre node no es el subcomando: `rm pipeline.js advisor-runs` borra la carpeta
-  for (const cmd of [`cd ${l.state} && rm -rf pipeline.js advisor-runs`, `cd ${l.state} && mv ./pipeline.js advisor-runs /tmp/x`]) {
+  for (const cmd of [sh`cd ${l.state} && rm -rf pipeline.js advisor-runs`, sh`cd ${l.state} && mv ./pipeline.js advisor-runs /tmp/x`]) {
     const r4 = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', cwd: l.repo, tool_input: { command: cmd } }), env: l.env, encoding: 'utf8', cwd: l.repo });
     assert.ok(r4.status === 2 || /"deny"|"block"/.test(out(r4)), `no frenó: ${cmd}`);
   }

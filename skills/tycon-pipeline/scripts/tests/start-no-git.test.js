@@ -138,6 +138,24 @@ test('8.76-SinGit_CarpetaPersonalORaizOHistoriaAfuera_PausaSinInit @story-8.76 @
   assert.ok(!tieneGit(d) && !tieneGit(otra));
 });
 
+// 🔴 Falla con: un git que no contesta se toma por «sin git» (corre `git init` y cambia la rama de un repo que existe) o
+//    por «sin rama» (saltea el freno de la rama protegida)
+test('GitNoContesta_PausaSinIniciar — con un git que se corta, pausa y no toca el repo', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  for (const corta of ['--git-dir', '--abbrev-ref']) {
+    const bin = tmp('git-cortado');
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "${corta}" ] && kill -9 $$; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const home = laboratorio();
+    const d = repoConCommit(home, 'main');
+    const story = historia(d);
+    const r = correr(home, ['start', '--story', story, '--repo', d], d, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    assert.strictEqual(r.ready, false, corta);
+    const p = r.pauses.find((x) => x.id === 'PIPE-C1-sin-mirar');
+    assert.ok(p && p.detail.includes(corta), `${corta}: ${JSON.stringify(r.pauses)}`);
+    assert.strictEqual(ramaActual(home, d), 'main', `${corta}: la rama no cambia`);
+  }
+});
+
 test('8.76-SinGit_ConPausa_NoInicia @story-8.76 @ac-3 — con otra pausa del arranque no se inicia nada', () => {
   const home = laboratorio();
   const d = tmp('sin-git-pausa');

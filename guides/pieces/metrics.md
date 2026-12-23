@@ -28,7 +28,7 @@ _(scripts/nightly/watcher/vigilante.js + inbox/watcher/)_
 
 **Quién la usa:** El disparador del sistema que genera desde `exam-config.json` y el aviso de arranque; `--dry-run` diagnostica sin gastar.
 
-**Dónde se prueba:** `periodic-exam.test.js`
+**Dónde se prueba:** `periodic-exam.test.js` y, la tarea programada de la Mac, `periodic-exam-mac.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscontrols-benchperiodic-examjs)
 

@@ -156,7 +156,17 @@ test('T5 Freno_TodoGitConObjetosDeVerdad @T-1775', () => {
   const llamadas = [...s.matchAll(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"][^;]*?\{ windowsHide[^}]*\}/g)].map((m) => m[0]);
   const todas = (s.match(/(?:spawnSync|execFileSync|spawn|execFile)\(\s*['"]git['"]/g) || []).length;
   assert.strictEqual(llamadas.length, todas, 'una llamada a git del freno sin opciones que empiecen con windowsHide: la prueba no la ve');
-  assert.ok(llamadas.length >= 10, `esperaba las llamadas a git del freno, encontré ${llamadas.length}`);
+  // 9 y no 10: la rama principal del remoto la lee save-ok.js `ramaPrincipal`, la lectura común, y el freno la reusa
+  // (T-2136). Esa llamada salió del archivo y se cuida abajo
+  assert.ok(llamadas.length >= 9, `esperaba las llamadas a git del freno, encontré ${llamadas.length}`);
   const sin = llamadas.filter((l) => !/env: ambienteGit\(\)/.test(l));
   assert.deepStrictEqual(sin, [], 'llamadas a git del freno de guardar sin el ambiente de los objetos de verdad');
+  // la lectura común de la rama que el freno reusa: cada git suyo lleva los objetos de verdad
+  const ok = fs.readFileSync(path.join(SCRIPTS, 'lib', 'save-ok.js'), 'utf8');
+  const lectura = ok.slice(ok.indexOf('function ramaPrincipal(repo) {'), ok.indexOf('\n}\n', ok.indexOf('function ramaPrincipal(repo) {')));
+  assert.ok(lectura.length > 0 && /objetosDeVerdad\(\)/.test(lectura), 'la lectura común de la rama arma los objetos de verdad');
+  const deLaLectura = lectura.match(/\bgit\(repo, \[[^\]]*\][^)]*\)/g) || [];
+  assert.ok(deLaLectura.length >= 3, `esperaba las llamadas a git de la lectura común, encontré ${deLaLectura.length}`);
+  assert.deepStrictEqual(deLaLectura.filter((l) => !/\], verdad\)$/.test(l)), [], 'una llamada de la lectura común sin los objetos de verdad');
+  assert.match(fs.readFileSync(BRAKE_JS, 'utf8'), /require\('\.\/adhoc-base\.js'\)\.ramaPrincipal\(dir\)\.remota/, 'el freno lee la rama con la lectura común');
 });
