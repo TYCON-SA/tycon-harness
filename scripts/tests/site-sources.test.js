@@ -849,10 +849,12 @@ test('UltimaFoto_PatronConCaracteresDeExpresion_SeLeeTalCual', () => {
  * lectura del espejo y las fichas son de mentira y cuentan sus llamadas. La bajada guarda las opciones que recibió; una
  * pasada `'falla'` se cae a mitad, sin contar lo que escribió.
  */
-function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1', esperaArmadoMs }) {
-  const cuenta = { bajadas: [], resumir: 0, leerEspejo: 0, fichas: 0 };
+function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1', esperaArmadoMs, conTurno = false }) {
+  const cuenta = { bajadas: [], resumir: 0, leerEspejo: 0, fichas: 0, alBajar: null };
   let i = 0;
-  const nube = { PROVEEDORES_DE_BUZON: ['azure-blob'], bajarBuzon: async (o) => { cuenta.bajadas.push(o); const p = pasadas[Math.min(i, pasadas.length - 1)]; i += 1; if (p === 'falla') throw new Error('el hilo se quedó sin memoria'); return { codigo: 0, res: { estado: 'bajado', completo: true, sin_tiempo: 0, ...p } }; } };
+  // con `conTurno`, la bajada toma el turno de los hilos pesados como la de verdad (summaries.js → bajarEnWorker)
+  const turno = conTurno ? require(path.join(H.SITE, 'summaries.js')).enTurno : (fn) => fn();
+  const nube = { PROVEEDORES_DE_BUZON: ['azure-blob'], bajarBuzon: (o) => turno(async () => { cuenta.bajadas.push(o); if (cuenta.alBajar) cuenta.alBajar(); const p = pasadas[Math.min(i, pasadas.length - 1)]; i += 1; if (p === 'falla') throw new Error('el hilo se quedó sin memoria'); return { codigo: 0, res: { estado: 'bajado', completo: true, sin_tiempo: 0, ...p } }; }) };
   const v = validarConfiguracion(H.envBase({ SITE_MAILBOX_SAS: H.sas() }));
   const f = crearFuentes({
     cfg: { ...v.cfg, operationsRepo: path.join(raiz, 'ops.git'), dataDir }, dataDir, log: () => {}, nubes: [nube], ahora, version,
@@ -1235,7 +1237,44 @@ test('Corridas_PasadaSalteadaPorElArmado_ConservaCuandoSeLeyo — la lectura ant
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
-// ── A299: la huella de una oficina nueva no espera a que el sitio se ponga al día con el buzón ───────────────────────
+// T-2173: la bajada y el armado de Ejecuciones toman el mismo turno de hilos pesados (summaries.js). La bajada espera al
+// armado sin tenerlo, y el armado que llega con la bajada en curso espera detrás de ella.
+// 🔴 Falla con: la bajada que toma el turno antes de esperar al armado (se traban hasta el tope de la espera y no baja),
+//    o la bajada en curso que espera a un armado pedido detrás de ella.
+test('Turno_BajadaYArmado_NoSeTraban @ficha-T-2173', async () => {
+  const raiz = tmp('site-turno-repo-');
+  const dataDir = tmp('site-turno-');
+  const { enTurno } = require(path.join(H.SITE, 'summaries.js'));
+  try {
+    repoConHilos(raiz);
+    const { f, cuenta } = fuentesConMemoria({ raiz, dataDir, pasadas: [{ bajados: 1 }], ahora: () => T0, esperaArmadoMs: 20000, conTurno: true });
+    let arma = false;
+    f.alArmar(() => arma);
+    // 1) el armado tiene el turno: la bajada lo espera y baja cuando termina, mucho antes del tope de la espera
+    const orden = [];
+    let soltar;
+    arma = true;
+    const armado = enTurno(() => new Promise((r) => { soltar = r; })).then(() => { orden.push('armado'); arma = false; });
+    const t0 = Date.now();
+    const pasada = f.refrescar().then(() => orden.push('bajada'));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.strictEqual(cuenta.bajadas.length, 0, 'con el armado en curso, la bajada espera');
+    soltar();
+    await Promise.all([armado, pasada]);
+    assert.deepStrictEqual(orden, ['armado', 'bajada']);
+    assert.strictEqual(cuenta.bajadas.length, 1, 'terminado el armado, baja');
+    assert.ok(Date.now() - t0 < 15000, `no esperó el tope (${Date.now() - t0} ms)`);
+    // 2) la bajada tiene el turno y llega un armado: la bajada termina y el armado corre después
+    const orden2 = [];
+    cuenta.alBajar = () => { orden2.push('bajada'); arma = true; enTurno(async () => { orden2.push('armado'); arma = false; }); };
+    await f.refrescar();
+    await enTurno(async () => {});
+    assert.deepStrictEqual(orden2, ['bajada', 'armado']);
+    assert.strictEqual(cuenta.bajadas.length, 2, 'la segunda pasada bajó');
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// ── A299:la huella de una oficina nueva no espera a que el sitio se ponga al día con el buzón ───────────────────────
 // Una máquina que pide el alta sube su huella al buzón, y el botón Aprobar aparece cuando el sitio la lee. La lectura de
 // cada minuto (T9 a T14) no corre mientras hay una bajada entera en curso, porque las dos escriben el mismo espejo. Con el
 // sitio poniéndose al día (después de un reinicio, o con mucho por bajar), hay una bajada en curso casi siempre: la huella
