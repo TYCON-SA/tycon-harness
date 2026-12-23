@@ -37,11 +37,13 @@
  * 🔴 NO EJECUTA NINGÚN COMANDO DEL CORPUS. Sólo pregunta a los frenos qué harían.
  *
  * Uso:
- *   node scripts/tools/command-replay.js --old <freno> --new <freno> [--corpus <archivo>] [--show N|all] [--limit N]
+ *   node scripts/tools/command-replay.js --old <freno> --new <freno> [--corpus <archivo>]... [--show N|all] [--limit N]
  *                                        [--jobs N] [--timeout S] [--json]
- *     --corpus  el corpus (por omisión, el que deja command-corpus.js en la carpeta del estado)
+ *     --corpus  el corpus (por omisión, el que deja command-corpus.js en la carpeta del estado). Repetido, repite cada
+ *               conjunto en la misma ejecución, con un solo turno, y da un informe por conjunto (con --json, `{ sets }`):
+ *               los conjuntos repetidos de a uno volvían a la fila del turno entre uno y otro
  *     --show    cuántos comandos mostrar por grupo (20 por omisión; all, todos)
- *     --limit   repetir sólo los primeros N comandos del corpus (para una prueba rápida)
+ *     --limit   repetir sólo los primeros N comandos del corpus (para una prueba rápida; con varios, de cada uno)
  *     --jobs    cuántos frenos a la vez: el tope es la mitad de los núcleos (mínimo 1), como el de las pruebas, y esta
  *               opción sólo lo baja (un número más alto queda en el tope, y se dice)
  *     --timeout cuántos segundos espera la respuesta de un freno a un comando (20 por omisión); vencido, «sin decidir»
@@ -52,7 +54,7 @@
  * coordinadora pide el turno de tarea pesada (scripts/tools/heavy-turn.js) antes de arrancar y lo suelta al terminar,
  * también si falla; sin turno no repite nada, dice quién lo tiene y sale 77. Sin coordinadora corre como siempre. Mientras
  * corre dice cuánto lleva (hecho / total) por la salida de errores, cada décima parte del corpus.
- * Salida: 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir o sin medir · 2 no pude (uso, corpus vacío, freno) ·
+ * Salida (con varios conjuntos, la peor): 0 deciden igual en todo · 1 hay diferencias o comandos sin decidir o sin medir · 2 no pude (uso, corpus vacío, freno) ·
  * 77 no hubo turno de tarea pesada.
  * Red: scripts/tests/command-replay.test.js.
  */
@@ -83,7 +85,7 @@ const SAID_MAX = 300;
 
 function usage(msg) {
   if (msg) process.stderr.write(`command-replay.js: ${msg}\n`);
-  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion|deciders:raíz|group:raíz> --new <…> [--corpus <archivo>] [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
+  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion|deciders:raíz|group:raíz> --new <…> [--corpus <archivo>]... [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
   return 2;
 }
 
@@ -94,7 +96,9 @@ function parseArgs(argv) {
     const a = argv[i];
     if (withValue.includes(a)) {
       if (i + 1 >= argv.length) return { error: `${a} necesita un valor` };
-      o[a.slice(2)] = argv[++i];
+      // --corpus se repite: cada uno es un conjunto más de la misma ejecución
+      if (a === '--corpus') (o.corpora = o.corpora || []).push(argv[++i]);
+      else o[a.slice(2)] = argv[++i];
     } else if (a === '--json') o.json = true;
     else if (a === '--help' || a === '-h') o.help = true;
     else return { error: `no entiendo «${a}»` };
@@ -550,18 +554,24 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   }
   const timeoutMs = o.timeout === undefined ? DECIDE_TIMEOUT_MS : Number(o.timeout) * 1000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return usage('--timeout va con un número de segundos mayor que 0');
-  const corpus = path.resolve(o.corpus || CORPUS.defaultOut(home));
-  let entries;
-  try { entries = CORPUS.readCorpus(corpus); } catch (e) {
-    // sin corpus no se comparó nada: se dice «no medido», que no es lo mismo que «deciden igual»
-    process.stderr.write(`command-replay.js: no medido: no pude leer el corpus ${corpus} (${e.code || e.message}). Sacalo con command-corpus.js.\n`);
-    return 2;
+  // todos los conjuntos se leen antes de pedir el turno: uno que falta o está vacío no deja repetir los otros a medias
+  const sets = [];
+  for (const one of o.corpora || [CORPUS.defaultOut(home)]) {
+    const corpus = path.resolve(one);
+    let entries;
+    try { entries = CORPUS.readCorpus(corpus); } catch (e) {
+      // sin corpus no se comparó nada: se dice «no medido», que no es lo mismo que «deciden igual»
+      process.stderr.write(`command-replay.js: no medido: no pude leer el corpus ${corpus} (${e.code || e.message}). Sacalo con command-corpus.js.\n`);
+      return 2;
+    }
+    if (limit !== Infinity) entries = entries.slice(0, limit);
+    if (!entries.length) {
+      process.stderr.write(`command-replay.js: no medido: el corpus ${corpus} está vacío: no hay nada que comparar. Sacalo de nuevo con command-corpus.js (¿el período era el correcto?).\n`);
+      return 2;
+    }
+    sets.push({ corpus, entries });
   }
-  if (limit !== Infinity) entries = entries.slice(0, limit);
-  if (!entries.length) {
-    process.stderr.write(`command-replay.js: no medido: el corpus ${corpus} está vacío: no hay nada que comparar. Sacalo de nuevo con command-corpus.js (¿el período era el correcto?).\n`);
-    return 2;
-  }
+  const total = sets.reduce((s, x) => s + x.entries.length, 0);
   const deciders = [];
   try {
     for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, home, timeoutMs }));
@@ -570,24 +580,31 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
     process.stderr.write(`command-replay.js: ${e.message}\n`);
     return 2;
   }
-  const held = takeTurn({ home, env, what: `command-replay: ${entries.length} comando(s)`, err, turn });
+  const held = takeTurn({ home, env, what: `command-replay: ${sets.length > 1 ? `${sets.length} conjuntos, ` : ''}${total} comando(s)`, err, turn });
   if (!held.ok) {
     for (const d of deciders) d.close();
-    err.write(`${held.message}\ncommand-replay.js: no repetí nada. Corré de nuevo cuando tengas el turno de tarea pesada (pedíselo a la coordinadora).\n`);
+    const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || '<tu sesión>';
+    err.write(`${held.message}\ncommand-replay.js: no repetí nada. Corré de nuevo cuando tengas el turno de tarea pesada (pedíselo a la coordinadora). Varios conjuntos van en una sola ejecución, con --corpus repetido; para varias ejecuciones seguidas, pedile el turno de sesión: heavy-turn.js grant --to ${sid} --session-wide --hours 1.\n`);
     return BUSY_EXIT;
   }
-  let groups;
+  const done = [];
   try {
-    groups = await replay(entries, deciders[0], deciders[1], { jobs, onDone: progressLine(err) });
+    for (const set of sets) {
+      if (sets.length > 1) err.write(`command-replay.js: conjunto ${done.length + 1} de ${sets.length}: ${set.corpus}\n`);
+      done.push({ ...set, groups: await replay(set.entries, deciders[0], deciders[1], { jobs, onDone: progressLine(err) }) });
+    }
   } finally {
     for (const d of deciders) d.close();
     held.release();
   }
   let known = [];
   try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
-  const r = report(groups, { corpus, oldName: deciders[0].name, newName: deciders[1].name, total: entries.length, requests: entries.reduce((s, e) => s + e.count, 0), show, known });
-  out.write(o.json ? `${JSON.stringify({ ...r, show: undefined }, null, 2)}\n` : text(r));
-  return r.stricter.length || r.looser.length || r.failed.length || r.unstable.length || r.unmeasured.length ? 1 : 0;
+  const reports = done.map((x) => report(x.groups, { corpus: x.corpus, oldName: deciders[0].name, newName: deciders[1].name, total: x.entries.length, requests: x.entries.reduce((s, e) => s + e.count, 0), show, known }));
+  const json = (r) => ({ ...r, show: undefined });
+  if (o.json) out.write(`${JSON.stringify(reports.length > 1 ? { sets: reports.map(json) } : json(reports[0]), null, 2)}\n`);
+  else out.write(reports.length > 1 ? reports.map((r, i) => `=== Conjunto ${i + 1} de ${reports.length}: ${r.corpus}\n${text(r)}`).join('\n') : text(reports[0]));
+  // con varios conjuntos sale la peor: una diferencia en cualquiera no da verde
+  return reports.some((r) => r.stricter.length || r.looser.length || r.failed.length || r.unstable.length || r.unmeasured.length) ? 1 : 0;
 }
 
 module.exports = { maskSecrets, normalize, loadDecider, replay, jobsCap, main, BUSY_EXIT };
