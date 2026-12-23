@@ -33,7 +33,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('../lib/clean-git-env.js');
 
 // Señales de «historia» en lo que el commit agrega. Sin `\b`: en JS `\b` corta ANTES de una vocal
 // acentuada («preguntó», «pidió»), así que cuatro de los cinco verbos nunca matcheaban.
@@ -140,7 +140,7 @@ function entradasCompletasDe(texto) {
 }
 
 function git(repo, args) {
-  return execFileSync('git', ['-C', repo, '-c', 'color.ui=never', '-c', 'color.diff=never', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  return gitOrThrow(repo, ['-c', 'color.ui=never', '-c', 'color.diff=never', ...args]);
 }
 
 function validarPresupuesto(pres) {
