@@ -360,6 +360,21 @@ longer turn anything off, nothing asks for them anymore, and their row in [the o
 gives the emergency as the way out. They stay there because without them a team profile that names them in
 `approvals.owner_only` would read as broken; removing them requires migrating that profile.
 
+### Three brakes that run only in the harness
+
+By the owner's decision (number 110), three brakes do not run when what is touched belongs to a product repo. They guard
+things of the harness, and in the products they stopped work without preventing any harm. In the harness repos they
+stay the same:
+
+- writing a story through the shell («HISTORIA ESCRITA POR CONSOLA», "story written through the shell");
+- changing, deleting or undoing code through the shell with a run open («EDICIÓN INVISIBLE», "invisible edit");
+- closing the plan step, which asks for «## Suposiciones sobre el código» ("assumptions about the code").
+
+The repo of the file being touched decides, not the session's folder, and its remote tells, with the same
+criterion the rest of the harness uses. A repo without a remote, a remote that cannot be read or a path that does not
+resolve stop as in the harness. Writing a signature or an exemption by hand still stops in every repo, and the records that git brings from another
+branch, when bringing in main or switching branches, are still checked in the products too.
+
 ### The story's status and the marker
 
 When the brake denies closing a run in red, an agent may look for another path: writing the story's status by hand and
