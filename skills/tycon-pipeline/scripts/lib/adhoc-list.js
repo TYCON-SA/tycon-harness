@@ -482,11 +482,14 @@ function contar(lista, { esCod = esCodigo } = {}) {
   return { codigo: lista.filter((f) => esCod(f)).length, total: lista.length };
 }
 
-/** Por qué una lista no entra en el cupo `cupo` (código hasta el cupo; el resto hasta el doble), o null. */
+/**
+ * Por qué una lista no entra en el cupo `cupo`, o null. Cuentan sólo los archivos de implementación: las pruebas, los
+ * datos y las guías no, igual que al firmar (signatures.js `firmaDelPedidoAdhoc`) y al guardar (story-gate.js). Una sola
+ * cuenta en los tres: lo que se firmó no se niega al usarlo (T-1946).
+ */
 function problemaDeTopes(lista, cupo, opciones) {
-  const { codigo, total } = contar(lista, opciones);
+  const { codigo } = contar(lista, opciones);
   if (codigo > cupo) return `la lista nombra ${codigo} archivos de código y el cupo es ${cupo}: pedí un cupo mayor o achicá la lista`;
-  if (total > cupo * 2) return `la lista tiene ${total} entradas y el tope es el doble del cupo (${cupo * 2})`;
   return null;
 }
 
@@ -562,7 +565,7 @@ const NEGATIVAS_DELEGADAS = Object.freeze({
   'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
   'otro-carril': { conLaSuspension: 'coordinadora', porque: 'ya hay otro camino corto delegado en el mismo repo' },
   'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
-  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (T-1335)' },
+  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
   'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
   'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
 });

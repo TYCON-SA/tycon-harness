@@ -21,7 +21,7 @@ The connector lives in `integrations/github/`. It talks to GitHub through the ma
 | the estimate | the numeric field of a GitHub project, or a comment «Estimación: 16 h (historia, versión 2)» (Estimate: 16 h (story, version 2)) |
 | the change request | a pull request |
 | that it merges on its own | auto-merge, or the merge queue if the branch has one |
-| the CI | the checks on the tip: the check-runs and the commit statuses, the newest of each. A run started by hand (`workflow_dispatch`) does not count |
+| the CI | the checks on the tip: the check-runs and the commit statuses, the newest of each. A run started by hand (`workflow_dispatch`) does not count, and a run of `windows-nightly.yml` (the partial Windows run, recognised by its workflow) never counts, not even in the CI state of the pull request list |
 | the queue | the Actions runs waiting or in progress in the team's repos |
 
 What an issue does not have (the priority, a custom field, the parent Epic) is not dropped silently: the step gets it

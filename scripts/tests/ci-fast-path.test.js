@@ -157,6 +157,32 @@ test('T3b la calidad del pedido (T-862) hereda si estaba verde, también con che
   assert.match((await decidir(r, { jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
 });
 
+test('T3c la calidad como paso de public-ci (T-2091): hereda si el paso salió verde, también con checks rojo; rojo o salteado, nadie hereda @ficha-T-2091', async () => {
+  // 🔴 mutación: mirar sólo los trabajos (partesDe sin los pasos): «no tiene un único trabajo Calidad del pedido» y el
+  // commit de la constancia vuelve a esperar el análisis entero; o heredar con el paso salteado
+  const r = repo(soloConstancia);
+  const job = 'Calidad del pedido';
+  const con = (conclusion, status = 'completed') => (js) => js
+    .filter((j) => j.name !== 'public-ci')
+    .map((j) => (/checks$/.test(j.name) ? Object.assign(j, { conclusion: 'failure' }) : j))
+    .concat([{ id: 2, name: 'public-ci', status: 'completed', conclusion: 'failure', steps: [
+      { name: 'El verde de la punta anterior, si este commit sólo suma una constancia', status: 'completed', conclusion: 'skipped' },
+      { name: job, status, conclusion },
+      { name: 'Todos los jobs terminaron bien', status: 'completed', conclusion: 'skipped' },
+    ] }]);
+  assert.ok((await decidir(r, { job, jobs: con('success') })).hereda, 'el paso verde se hereda');
+  assert.ok((await decidir(r, { jobs: con('success') })).hereda, 'las suites heredan con el paso verde');
+  assert.match((await decidir(r, { job, jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/);
+  assert.match((await decidir(r, { jobs: con('failure') })).porque, /no salió verde: Calidad del pedido/, 'con la calidad roja, las suites tampoco');
+  assert.match((await decidir(r, { job, jobs: con('skipped') })).porque, /no salió verde: Calidad del pedido/, 'salteada no se hereda');
+  assert.match((await decidir(r, { job, jobs: con(null, 'in_progress') })).porque, /no salió verde: Calidad del pedido/);
+  // un paso con otro nombre no es una parte: public-ci sigue corriendo siempre
+  assert.match((await decidir(r, { job: 'public-ci', jobs: con('success') })).porque, /corre siempre/);
+  // dos partes con el mismo nombre (el trabajo y el paso) no son «una sola»: corre entera
+  const doble = (js) => con('success')(js).concat([{ id: 3, name: job, status: 'completed', conclusion: 'success' }]);
+  assert.match((await decidir(r, { job, jobs: doble })).porque, /no tiene un único trabajo/);
+});
+
 test('T4 vale la última ejecución de la punta anterior (un borrador que pasó a listo deja dos)', async () => {
   const r = repo(soloConstancia);
   const runs = (run0) => [Object.assign({}, run0, { id: 1, run_number: 1, conclusion: 'cancelled' }), Object.assign({}, run0, { id: 2, run_number: 2 })];

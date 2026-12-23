@@ -4,6 +4,19 @@
  * (tests/lib/window-passed.js) no lo nombra ningún guion fuera de una carpeta de pruebas, y con la HOME de la cuenta no
  * firma nada: fuera de una prueba, cada firma la da el dueño en la ventana.
  */
+// Barre todo el código del repo: el camino corto la elige al tocar cualquiera (una prueba de abajo mira que alcance).
+// lane-covers: *.js lane-covers: */*.js lane-covers: */*/*.js lane-covers: */*/*/*.js lane-covers: */*/*/*/*.js
+// lane-covers: */*/*/*/*/*.js lane-covers: */*/*/*/*/*/*.js lane-covers: */*/*/*/*/*/*/*.js
+// lane-covers: *.cjs lane-covers: */*.cjs lane-covers: */*/*.cjs lane-covers: */*/*/*.cjs lane-covers: */*/*/*/*.cjs
+// lane-covers: */*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*.cjs lane-covers: */*/*/*/*/*/*/*.cjs
+// lane-covers: *.mjs lane-covers: */*.mjs lane-covers: */*/*.mjs lane-covers: */*/*/*.mjs lane-covers: */*/*/*/*.mjs
+// lane-covers: */*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*.mjs lane-covers: */*/*/*/*/*/*/*.mjs
+// lane-covers: *.sh lane-covers: */*.sh lane-covers: */*/*.sh lane-covers: */*/*/*.sh lane-covers: */*/*/*/*.sh
+// lane-covers: */*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*.sh lane-covers: */*/*/*/*/*/*/*.sh
+// lane-covers: *.ps1 lane-covers: */*.ps1 lane-covers: */*/*.ps1 lane-covers: */*/*/*.ps1 lane-covers: */*/*/*/*.ps1
+// lane-covers: */*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*.ps1 lane-covers: */*/*/*/*/*/*/*.ps1
+// lane-covers: *.py lane-covers: */*.py lane-covers: */*/*.py lane-covers: */*/*/*.py lane-covers: */*/*/*/*.py
+// lane-covers: */*/*/*/*/*.py lane-covers: */*/*/*/*/*/*.py lane-covers: */*/*/*/*/*/*/*.py
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -220,9 +233,6 @@ const OTRAS_REFERENCIAS = {
   'scripts/lib/delegated-signing.js': [
     "const r = require('./owner-window.js').exigir({ firma: 'designation-confirm', argv: [__filename, ...argv], resumen: `la sesión ${d.sesion} es la «${d.rol}» de e",
   ],
-  'scripts/lib/owner-window.js': [
-    'module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuad',
-  ],
   'skills/tycon-pipeline/scripts/lib/adversarial-skip.js': [
     'function firmarSalteo({ story: dada, motivo, argv = [], sesion = null, casa, userInfo, ahora = Date.now(), maquina, exigir, aprobar } = {}) {',
   ],
@@ -279,6 +289,16 @@ test('WindowPassed_FueraDeLasPruebas_LaPlataformaEsLaDeLaMaquina — ningún gui
   }
   assert.ok(literales >= 20, `muy pocas llamadas a la vista (${literales}): el barrido no las encuentra`);
   assert.deepStrictEqual(conPlataforma, [], `estas llamadas le pasan una plataforma a exigir:\n${conPlataforma.join('\n')}`);
+  // el export de owner-window.js cambia con cada función nueva del archivo: de él alcanza con que `exigir` salga con su
+  // nombre, sin alias ni otro valor
+  const OW = 'scripts/lib/owner-window.js';
+  const exportDeOW = fs.readFileSync(path.join(RAIZ, OW), 'utf8').split('\n').find((l) => l.startsWith('module.exports = {'));
+  assert.ok(exportDeOW, `${OW}: no encontré su module.exports`);
+  assert.match(exportDeOW, /[{,]\s*exigir\s*[,}]/, `${OW}: exigir tiene que salir en el export con su nombre, sin alias`);
+  if (otras[OW]) {
+    otras[OW] = otras[OW].filter((t) => !t.startsWith('module.exports = {'));
+    if (!otras[OW].length) delete otras[OW];
+  }
   for (const l of Object.values(otras)) l.sort();
   assert.deepStrictEqual(otras, OTRAS_REFERENCIAS, 'cambió lo que llega a exigir sin estar a la vista; miralo y, si no trae otra plataforma, '
     + `anotalo en OTRAS_REFERENCIAS:\n${JSON.stringify(otras, null, 2)}`);
@@ -361,4 +381,11 @@ test('WindowPassed_ConArbol_PasaLaPlataformaDeLaPrueba — el guion juzga el ár
   // sin la plataforma, la de la máquina: lo que corre fuera de las pruebas no cambia
   const sin = firmar(null);
   assert.strictEqual(sin.codigo === 0, process.platform !== 'win32', sin.motivo);
+});
+
+test('WindowPassed_LaneCoversAlcanza — los renglones «lane-covers:» de esta suite cubren cada guion que barre', () => {
+  const { laneCovers } = require(path.join(RAIZ, 'scripts', 'tools', 'test-changed.js'));
+  const cubre = laneCovers(fs.readFileSync(__filename, 'utf8'));
+  const sinCubrir = archivosDelRepo().filter(seBarre).filter((f) => !cubre.some((re) => re.test(f)));
+  assert.deepStrictEqual(sinCubrir, [], `sumá un renglón «lane-covers:» para: ${sinCubrir.join(', ')}`);
 });
