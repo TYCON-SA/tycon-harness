@@ -1426,10 +1426,20 @@ test('HT-T580a LastReserve_VigenteVencidaPorTiempoOPorSesion_YLeeArchivosDeWindo
   fs.mkdirSync(path.dirname(waitFile(m, 's-ana')), { recursive: true });
   fs.writeFileSync(waitFile(m, 's-ana'), `\uFEFF{"sid":"s-ana","what":"pase adversarial","at":${Date.now()}}\r\n`);
   assert.strictEqual(HT.readWait(m.home, 's-ana').what, 'pase adversarial');
-  // una sesión con barras de Windows en el id no sale de la carpeta de la fila
+  // una sesión con barras de Windows en el id no sale de la carpeta de la fila, y el «:», que Windows no deja en un
+  // nombre, va como «_»
   HT.noteWait(m.home, 'C:\\Users\\dev\\ses', 'portón', Date.now());
-  assert.ok(fs.existsSync(path.join(path.dirname(waitFile(m, 'x')), 'C:_Users_dev_ses.json')));
+  assert.ok(fs.existsSync(path.join(path.dirname(waitFile(m, 'x')), 'C__Users_dev_ses.json')));
   assert.strictEqual(HT.readWait(m.home, 'C:\\Users\\dev\\ses').sid, 'C:\\Users\\dev\\ses');
+  // donde el «:» sí entra en un nombre (Mac y Linux), la espera anotada antes con el nombre viejo se sigue leyendo y sacando
+  if (process.platform !== 'win32') {
+    fs.writeFileSync(path.join(path.dirname(waitFile(m, 'x')), 'C:_Users_dev_vieja.json'), JSON.stringify({ sid: 'C:\\Users\\dev\\vieja', what: 'portón', at: Date.now() }));
+    assert.strictEqual(HT.readWait(m.home, 'C:\\Users\\dev\\vieja').what, 'portón', 'la espera con el nombre viejo se lee');
+    HT.noteWait(m.home, 'C:\\Users\\dev\\vieja', 'otra cosa', Date.now());
+    assert.ok(!fs.existsSync(path.join(path.dirname(waitFile(m, 'x')), 'C__Users_dev_vieja.json')), 'no se anota dos veces');
+    assert.strictEqual(HT.dropWait(m.home, 'C:\\Users\\dev\\vieja'), true, 'la espera con el nombre viejo se saca');
+    assert.strictEqual(HT.readWait(m.home, 'C:\\Users\\dev\\vieja'), null);
+  }
 });
 
 // 🔴 mutación: darle el «arrancá» a quien espera un pase (vence a los 10 minutos con el pase corriendo), dejar a la sesión
