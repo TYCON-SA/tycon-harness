@@ -416,5 +416,23 @@ else
   no "T18 — sh: $SHH — ps1: $PSH"
 fi
 
+# ── T19: el par de Windows fija él mismo su salida en UTF-8 ──
+# En Windows sin consola (lanzado por un gancho o por otro programa), PowerShell escribe en la página de códigos de la
+# máquina y los avisos salen con las tildes y los símbolos rotos. Acá se lo lanza con la consola puesta en Latin1, que es
+# lo mismo en cualquier sistema: 🔴 sin su renglón de UTF-8, este caso falla también en Mac.
+if command -v pwsh >/dev/null 2>&1; then
+  mkdir -p "$T/h19"; alarma "$T/h19"
+  printf '%s\n' 'param([string]$Chequeo)' '[Console]::OutputEncoding = [System.Text.Encoding]::Latin1' '& $Chequeo' > "$T/latin1.ps1"
+  SAL="$(env -i ${WIN_ENV[@]+"${WIN_ENV[@]}"} HOME="$T/h19" USERPROFILE="$(native_path "$T/h19")" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$(native_path "$T/latin1.ps1")" -Chequeo "$(native_path "$ARBOL/scripts/setup/check-engram-version.ps1")" 2>&1)"
+  if printf '%s\n' "$SAL" | grep "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria" >/dev/null \
+     && printf '%s\n' "$SAL" | grep "⚠ tycon: engram 1.20.0 — el arnés fija la 9.9.9" >/dev/null; then
+    ok "T19 en Windows, los avisos salen con sus tildes y símbolos aunque la consola no esté en UTF-8"
+  else
+    no "T19 esperaba las tildes y los símbolos enteros — salida: $SAL"
+  fi
+else
+  echo "– check-engram-version-command: T19 sin pwsh en esta máquina: NO MEDIDO"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

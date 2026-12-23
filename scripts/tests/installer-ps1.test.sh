@@ -75,9 +75,9 @@ LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 T_PATH="$T"; T="$(native_path "$T")"
 mkdir -p "$T/tmp" "$T/xdg" "$T/bin"
 windows_env "$T/tmp"
-FAILURES=0; TOTAL=0
+FAILURES=0; TOTAL=0; REDS=""
 ok() { suite_check; TOTAL=$((TOTAL+1)); echo "✅ installer-ps1: $1"; }
-no() { suite_check; TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); echo "❌ installer-ps1: $1"; }
+no() { suite_check; TOTAL=$((TOTAL+1)); FAILURES=$((FAILURES+1)); REDS="$REDS ▪ $(printf "%s" "$1" | tr "\n" " " | cut -c1-300)"; echo "❌ installer-ps1: $1"; }
 brief() { tail -2 "$1" 2>/dev/null | sed $'s/\x1b\\[[0-9;]*m//g' | tr '\n' ' ' | cut -c1-"${2:-300}"; }   # <archivo> [largo]: el final de una salida, en un renglón y sin colores
 
 # ── el clon de laboratorio: el repo único (scripts/ + skills/ y agents/ de juguete en la raíz) ─────────────────
@@ -109,11 +109,11 @@ NODE_CALLS="$T/node-calls.log"; : > "$NODE_CALLS"
 # la llamada suelta que reemplaza («(tanda) scripts/…/<guion>.js <argumentos>»): lo que se mira acá es a quién se le
 # pregunta y con qué, no cuántos procesos lo hacen. El que lee el plan no hereda NODE_OPTIONS (no lo cuenta el T4).
 # en Windows, los argumentos con `\` se anotan con `/`, la forma en que los busca cada caso
-CALL_LINE='$*'; on_windows && CALL_LINE='${*//\\//}'
+CALL_LINE='$*'; SLASHES=cat; on_windows && { CALL_LINE='${*//\\//}'; SLASHES="tr '\\\\' /"; }
 cat > "$T/bin/node" <<EOF
 #!/bin/sh
 printf "%s\\n" "$CALL_LINE" >> "$NODE_CALLS"
-case "\$1 \$2" in *applier-batch.js\ --plan) env -u NODE_OPTIONS "$REAL_NODE" -e 'const at = { "skills-dir": "lib", "tycon-config": "lib", "legacy-names": "lib", "canonical-path": "lib", "apply-hooks": "setup", "install-third-party": "publishing", "loose-logs": "lib" }; for (const s of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).steps) console.log("(tanda) scripts/" + at[s.script] + "/" + s.script + ".js " + s.args.join(" "))' "\$3" >> "$NODE_CALLS" 2>/dev/null ;; esac
+case "\$1 \$2" in *applier-batch.js\ --plan) env -u NODE_OPTIONS "$REAL_NODE" -e 'const at = { "skills-dir": "lib", "tycon-config": "lib", "legacy-names": "lib", "canonical-path": "lib", "apply-hooks": "setup", "install-third-party": "publishing", "loose-logs": "lib" }; for (const s of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).steps) console.log("(tanda) scripts/" + at[s.script] + "/" + s.script + ".js " + s.args.join(" "))' "\$3" 2>/dev/null | $SLASHES >> "$NODE_CALLS" ;; esac
 exec "$REAL_NODE" "\$@"
 EOF
 chmod +x "$T/bin/node"
@@ -1263,7 +1263,8 @@ HLK="$(new_home locked)"
 lab_env "$HLK" -- node -e 'const r=require(process.argv[1]).acquire(require("os").homedir());process.exit(r.ok?0:1)' "$CLONE/scripts/setup/harness/lock.js" > "$T/lk0.out" 2>&1
 # el que lo tomó ya terminó: a nombre de un proceso VIVO (esta prueba), que es «otra sesión»; el de un
 # proceso muerto se pisa en el acto
-printf '%s\n' "$$" > "$HLK/.claude/.tycon-pipeline/harness/harness.lock/pid"
+LOCK_PID="$(live_pid)"; [ -n "$LOCK_PID" ] || no "(u) no pude leer el número de proceso de esta prueba"
+printf '%s\n' "$LOCK_PID" > "$HLK/.claude/.tycon-pipeline/harness/harness.lock/pid"
 LK_BEFORE="$(home_listing "$HLK")"
 installer "$HLK" "${TEAM[@]}" > "$T/lk1.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && grep -q 'otra sesión está instalando' "$T/lk1.out" && [ ! -e "$HLK/.claude/settings.json" ] && [ "$(home_listing "$HLK")" = "$LK_BEFORE" ]; then
@@ -1462,9 +1463,7 @@ report_blocks() { # <reporte de -ReportJson> → los bloques que anota, como `na
 # ── (v) T26 · Applier_Ps1_PlanJson_ByExecution ───────────────────────────────────────
 # `-Check -PlanJson <archivo>` escribe `[{kind, where, id, action}]` y nada más: en una HOME vacía todo es `add`; después de
 # instalar, los hooks son `keep`; la HOME queda igual por hash; `-PlanJson` sin `-Check` sale 2. Lo lee harness.js install.
-hhash() { ( cd "$1" && find . -print | LC_ALL=C sort | while IFS= read -r f; do
-    if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"; elif [ -f "$f" ]; then printf '%s ' "$f"; shasum -a 256 < "$f"; else printf '%s/\n' "$f"; fi
-  done ) | shasum -a 256 | cut -d' ' -f1; }
+hhash() { home_listing "$1" | shasum -a 256 | cut -d' ' -f1; }
 plan_check() { # <plan.json> <acción esperada para los hooks> → «ok» o el motivo
   python3 - "$1" "$2" <<'PY'
 import json, sys
@@ -2331,8 +2330,10 @@ CLONE_MISS="$T/clone-missing"; CLONE_MISS_NB="$T/clone-missing-nobatch"   # sin 
 cp -R "$CLONE" "$CLONE_NB" && rm -f "$CLONE_NB/scripts/setup/applier-batch.js" \
   && cp -R "$CLONE" "$CLONE_BAD" && printf 'process.exit(1);\n' > "$CLONE_BAD/scripts/setup/applier-batch.js" \
   || no "(ab) no pude armar los clones de comparación"
+# en Windows la salida trae las rutas con `\` y un JSON con `\\`: antes de reemplazar, toda tira de barras invertidas es una `/`
+AB_SLASHES="s#^##"; on_windows && AB_SLASHES='s#\\\\*#/#g'
 ab_norm() { # <archivo> <home>: la salida o el archivo, con la HOME y los tres clones escritos igual, y sin sellos de hora
-  sed -e "s#$2#<HOME>#g" -e "s#$CLONE_NB#<CLONE>#g" -e "s#$CLONE_BAD#<CLONE>#g" -e "s#$CLONE_CUT#<CLONE>#g" \
+  sed -e "$AB_SLASHES" -e "s#$2#<HOME>#g" -e "s#$CLONE_NB#<CLONE>#g" -e "s#$CLONE_BAD#<CLONE>#g" -e "s#$CLONE_CUT#<CLONE>#g" \
     -e "s#$CLONE_MISS_NB#<CLONE>#g" -e "s#$CLONE_MISS#<CLONE>#g" -e "s#$CLONE#<CLONE>#g" \
     -e 's#\(\.bak[.-][A-Za-z-]*\)[0-9][0-9TZ:.-]*#\1<SELLO>#g' "$1" 2>/dev/null
 }
@@ -2544,7 +2545,8 @@ fi
 fi   # ── fin de la parte 2 ──
 suite_parts_end
 
-echo
+# con rojas no va el renglón vacío: el corredor corta ahí lo que muestra de la suite, y sólo trae las primeras diez
+[ "$FAILURES" -gt 0 ] && echo "ℹ installer-ps1: las $FAILURES rojas:$REDS" || echo
 [ -z "${ELAPSED_INSTALL:-}" ] || echo "ℹ installer-ps1: una instalación entera del .ps1 con pwsh tardó ${ELAPSED_INSTALL} s"   # (la mide (b), en la parte 1)
 if [ "$FAILURES" -gt 0 ]; then echo "❌ installer-ps1: $FAILURES de $TOTAL en rojo"; exit 1; fi
 echo "✅ installer-ps1: todo verde ($TOTAL chequeos)"; exit 0
