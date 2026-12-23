@@ -586,7 +586,7 @@ CTX=$(con_observador "$A" '[17702, 25526, 500000].map((n) => o.contextoOllama("x
 # ── T18 R2_Instincts_ScriptsFindRepoRootAndLib ────────────────────────────────
 # Los tres guiones viven en scripts/instincts/ y los datos en inbox/instincts/: desde ahí tienen que encontrar
 # la raíz del arnés (dos niveles arriba), sus carpetas de datos y la biblioteca (scripts/lib/). El hook que los
-# lanza, el medidor del perfil y los reemplazos de la ruta vieja también. Todo en un árbol de prueba: nada
+# lanza y el medidor del perfil también. Todo en un árbol de prueba: nada
 # escribe en el arnés. Con un ambiente vacío (env -i): un chat o un perfil de la máquina no cambian el caso.
 R2=$(arbol r2)
 limpio() { con_limite env -i HOME="$R2/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBS_DIR="$LAB/sin-observaciones" "$@"; }
@@ -631,8 +631,6 @@ viejo_de() { # $1 = ruta nueva → la vieja según el mapa (vacío si no hay map
   ' "$TCG/scripts/lib/legacy-names.js" "$1" 2>/dev/null
 }
 V_OBS=$(viejo_de scripts/instincts/instinct-observer.js)
-V_PROMOTE=$(viejo_de scripts/instincts/instinct-promote.js)
-V_DRAFT=$(viejo_de scripts/instincts/instinct-draft.js)
 
 # El medidor del perfil del equipo lee el chat del observador en la base: la ruta nueva si la base ya la tiene
 # (aunque esté el reemplazo en la vieja), la vieja si la base es de antes de la mudanza.
@@ -655,31 +653,6 @@ else
   [ "$CHAT" = "scripts/instincts/instinct-observer.js $V_OBS" ] \
     && ok "T18 profile-equivalence lee el chat del observador en scripts/instincts/ (y en la ruta vieja si la base es anterior)" \
     || bad "T18 profile-equivalence" "dio: $(echo "$CHAT" | head -c 200)"
-fi
-
-# Los reemplazos de la ruta vieja (los genera legacy-names.js --write-shims desde el mapa): /tycon-instincts
-# todavía puede llamar a instinct-promote por su ruta vieja y da lo mismo que la ruta nueva.
-if [ -z "$CON_MAPA" ]; then
-  echo "⏭️  T18 reemplazos: NO MEDIDO — copia pública sin el mapa"
-elif [ -z "$V_OBS" ] || [ -z "$V_PROMOTE" ] || [ -z "$V_DRAFT" ]; then
-  bad "T18 reemplazos" "el mapa no tiene las tres entradas de scripts/instincts/ (observer=$V_OBS promote=$V_PROMOTE draft=$V_DRAFT)"
-else
-  for v in "$V_PROMOTE" "$V_OBS" "$V_DRAFT"; do
-    [ -f "$TCG/$v" ] && mkdir -p "$(dirname "$R2/$v")" && cp "$TCG/$v" "$R2/$v"
-  done
-  if [ ! -f "$R2/$V_PROMOTE" ] || [ ! -f "$R2/$V_OBS" ] || [ ! -f "$R2/$V_DRAFT" ]; then
-    bad "T18 reemplazos" "falta el reemplazo de alguna ruta vieja ($V_PROMOTE, $V_OBS, $V_DRAFT): correr legacy-names.js --write-shims"
-  else
-    instinto "$R2/inbox/instincts/pending/20261002-r2-c3c3c3c3c3.yaml" "MARCA-R2-VIEJA" "Totora" "hash: c3c3c3c3c3"
-    NUEVA=$(cd "$R2" && limpio node scripts/instincts/instinct-promote.js list 2>&1); RN=$?
-    VIEJA=$(cd "$R2" && limpio node "$V_PROMOTE" list 2>&1); RV=$?
-    DVIEJO=$(limpio node -e 'process.stdout.write(require(process.argv[1]).ownerDePrefijo("NOEXISTE"))' "$R2/$V_DRAFT" 2>&1)
-    if [ "$RN" = 0 ] && [ "$RN" = "$RV" ] && [ "$NUEVA" = "$VIEJA" ] && echo "$VIEJA" | grep -F "MARCA-R2-VIEJA" >/dev/null && [ "$DVIEJO" = "UNKNOWN-ADVISOR" ]; then
-      ok "T18 los reemplazos de la ruta vieja (instinct-promote list, instinct-draft) dan lo mismo que la nueva"
-    else
-      bad "T18 reemplazos" "rc nueva=$RN vieja=$RV draft=$(echo "$DVIEJO" | head -c 80) · $(echo "$VIEJA" | head -3 | tr '\n' ' ' | head -c 200)"
-    fi
-  fi
 fi
 
 # ── T18b R2_Instincts_LegacyDiscardedFolderMigrates ─────────────

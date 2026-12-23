@@ -25,7 +25,7 @@ echo "== upload-runs.test.sh =="
 [ -f "${SUBIR}" ] || { mal "no existe ${SUBIR} (rojo previo: el script todavía no está)"; echo; echo "${FALLOS} fallo(s)"; exit 1; }
 
 # las rutas de la prueba van dentro de JSON, archivos y código de node: en Windows, en la forma que lee node
-. "$RAIZ/scripts/tests/lib/native-path.sh"
+. "$RAIZ/scripts/tests/lib/make-link.sh"
 BASE="$(native_path "$(mktemp -d)")"
 PIDS=""
 # 🔴 AISLAMIENTO: HOME falso para todo lo que corra acá. Sin él, un guion que lee el
@@ -489,9 +489,10 @@ TYCON_LOGS_SOURCE="${T}/reg" TYCON_LOGS_DIR="${T}/archivo/sub" TYCON_TODAY=2026-
 # T2d · la carpeta del pipeline que existe pero no se puede mirar NO es «no participa».
 # 🔴 Atrapa: el catch del stat que devuelve «sin carpeta» ante cualquier error → la máquina deja de subir
 #    registros para siempre, en silencio.
-T="${BASE}/t2d-25"; buzon "${T}/b"; config "${T}/cfg.json"; echo x > "${T}/archivo"; corrida "${T}/h" "9.2-2026-09-09T0900"
-TYCON_LOGS_SOURCE="${T}/archivo/sub" TYCON_LOGS_DIR="${T}/estado/registros-buzon" TYCON_TODAY=2026-09-15 subir "${T}" "${T}/h" "maq-a"
-[ "${RC}" -eq 1 ] && grep -q 'registros' "${T}/err.txt" && ok "2.5-T2d la carpeta del pipeline no se puede mirar (ENOTDIR) → sale 1 y lo dice (las ejecuciones igual suben)" || mal "2.5-T2d rc=${RC} $(head -c 200 "${T}/err.txt")"
+# Un enlace a sí mismo da ELOOP en los tres sistemas; «archivo/sub» en Windows da ENOENT, que sí es «no participa».
+T="${BASE}/t2d-25"; buzon "${T}/b"; config "${T}/cfg.json"; echo x > "${T}/archivo"; make_link "${T}/vuelta" "${T}/vuelta"; corrida "${T}/h" "9.2-2026-09-09T0900"
+TYCON_LOGS_SOURCE="${T}/vuelta" TYCON_LOGS_DIR="${T}/estado/registros-buzon" TYCON_TODAY=2026-09-15 subir "${T}" "${T}/h" "maq-a"
+[ "${RC}" -eq 1 ] && grep -q 'registros' "${T}/err.txt" && ok "2.5-T2d la carpeta del pipeline no se puede mirar (ELOOP) → sale 1 y lo dice (las ejecuciones igual suben)" || mal "2.5-T2d rc=${RC} $(head -c 200 "${T}/err.txt")"
 TYCON_LOGS_SOURCE="${T}/archivo" TYCON_LOGS_DIR="${T}/estado2/registros-buzon" TYCON_TODAY=2026-09-15 subir "${T}" "${T}/h" "maq-a"
 [ "${RC}" -eq 1 ] && grep -q 'registros' "${T}/err.txt" && ok "2.5-T2d la «carpeta» del pipeline es un archivo → sale 1 y lo dice" || mal "2.5-T2d archivo: rc=${RC} $(head -c 200 "${T}/err.txt")"
 # T2e · una cobertura de la preparación que no se puede leer no cuenta como «ya preparado hoy»: se rehace.
@@ -861,8 +862,8 @@ fi
 # skills salen de un clon aparte y de qué commit. Es la evidencia para retirar el nombre viejo. Sólo
 # números, hashes y nombres de archivo: nunca una ruta con la carpeta de la persona. Un dato ilegible: `no_medido`.
 # 🔴 Atrapa: sin esto el retiro se decidiría sin saber cuántas máquinas siguen registradas por el nombre viejo.
-PN="$(node -p "require('${RAIZ}/scripts/setup/harness/place.js').PLACE_NAME")"
-LN="$(node -p "require('${RAIZ}/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
+PN="$(node -p 'require(process.argv[1]).PLACE_NAME' "${RAIZ}/scripts/setup/harness/place.js")"
+LN="$(node -p 'require(process.argv[1]).LEGACY_PLACE_NAME' "${RAIZ}/scripts/setup/harness/place.js")"
 casa29() {  # <casa> <clon> — una máquina con el mecanismo: el lugar → el clon, el viejo → el lugar, un hook por el viejo
   local casa="$1" clon="$2"
   mkdir -p "${clon}/scripts/setup/harness" "${casa}/.claude/.tycon-pipeline/harness"
@@ -1023,7 +1024,9 @@ T="${BASE}/t839-32"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg
 NV32="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "${RAIZ}/scripts/production/node-official.json")"
 mkdir -p "${T}/casa/.tycon/node/versions/${NV32}/bin"
 printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "${NV32}" "$(command -v node)" > "${T}/casa/.tycon/node/versions/${NV32}/bin/node"
-chmod +x "${T}/casa/.tycon/node/versions/${NV32}/bin/node"; ln -s "versions/${NV32}" "${T}/casa/.tycon/node/current"
+chmod +x "${T}/casa/.tycon/node/versions/${NV32}/bin/node"; make_link "versions/${NV32}" "${T}/casa/.tycon/node/current"
+# en Windows el Node del arnés es `node.exe`, en la raíz de su versión
+case "$(uname -s)" in MINGW*|MSYS*) cp "${T}/casa/.tycon/node/versions/${NV32}/bin/node" "${T}/casa/.tycon/node/versions/${NV32}/node"; node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "${T}/casa/.tycon/node/versions/${NV32}/node" || mal "8.39-T32 sin el Node de juguete" ;; esac
 HOME="${T}/casa" USERPROFILE="${T}/casa" TYCON_HARNESS_NODE=1 subir_reg "${T}" "${T}/h" "${T}/reg" 2026-10-05 "maq-a" --dry-run
 python3 - "${T}/estado/registros-buzon/place.json" "${T}" <<'PY' && ok "8.39-T32 con el Node del arnés: install.harness_node {own: true, major: 24} y ninguna ruta" || mal "8.39-T32 propio: $(cat "${T}/estado/registros-buzon/place.json" 2>&1 | head -c 500)"
 import json, sys

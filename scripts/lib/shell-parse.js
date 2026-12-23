@@ -861,8 +861,35 @@ function variablesDelComando(texto) {
 
 // ── 3. palabras crudas y el comando simple (story 8.14) ───────────────────────────────────────
 
-/** `$'…'` decodificado: `\xHH`, `\NNN`, `\uHHHH`, `\UHHHHHHHH`, `\cX`, `\n`, `\t`, `\\`, `\'`… */
-function decodeAnsiC(s) {
+// el escape de un `$'…'` de bash (`decodeAnsiC`): el de bash 3.2 lee `\c\\` con una sola barra
+const ESCAPE_DE_BASH = /\\(?:x\{([0-9A-Fa-f]*)\}?|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(\\\\|.)|([\s\S]))/g;
+const ESCAPE_DE_BASH32 = /\\(?:x\{([0-9A-Fa-f]*)\}?|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|([\s\S]))/g;
+const SIMPLES_DE_ANSI = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+
+/**
+ * El texto de un `$'…'` como lo deja bash (medido con /bin/bash 3.2): `\n`, `\t`, `\xHH`, `\x{HH}`, `\uHHHH`, `\NNN`
+ * (octal), `\cX`, `\'` y `\\`. `\cX` toma el primer byte de X (`\cक` es el NUL, por el 0xE0 de su primer byte), y un
+ * escape que no conoce queda con su barra (`\p` es `\p`). bash 4.4 y siguientes leen `\c\\` con las dos barras (su
+ * código fuente), y bash 3.2 con una. `sinU`: como bash 3.2, que tampoco conoce `\u` ni `\U` (`decodeAnsiC32`).
+ */
+function decodeAnsiC(s, sinU = false) {
+  return String(s).replace(sinU ? ESCAPE_DE_BASH32 : ESCAPE_DE_BASH,
+    (m, llaves, x, u, U, oct, ctl, otro) => {
+      if ((u || U) && sinU) return m;
+      // (`\x{…}` se queda con su último byte, las dos últimas cifras: `\x{164}` es `d`)
+      if (llaves !== undefined) return String.fromCharCode(parseInt(llaves.slice(-2), 16) || 0);
+      if (x || u || U) { const n = parseInt(x || u || U, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; }
+      if (oct) return String.fromCharCode(parseInt(oct, 8) & 0xff);
+      if (ctl) return String.fromCharCode(Buffer.from(ctl)[0] & 0x1f);
+      return Object.prototype.hasOwnProperty.call(SIMPLES_DE_ANSI, otro) ? SIMPLES_DE_ANSI[otro] : `\\${otro}`;
+    });
+}
+
+/** `decodeAnsiC` como bash 3.2 (el /bin/bash de la Mac): `\u` y `\U` quedan tal cual (`$'\u0027'` es `\u0027`). */
+const decodeAnsiC32 = (s) => decodeAnsiC(s, true);
+
+/** Los escapes de `echo -e` y de `printf` (no los de `$'…'`): `\xHH`, `\NNN`, `\uHHHH`, `\cX`, `\n`, `\t`… */
+function decodePrintfEscapes(s) {
   const SIMPLES = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
   let out = '';
   for (let i = 0; i < s.length; i++) {
@@ -897,27 +924,46 @@ function cutAtNul(s) {
 }
 
 /**
- * `$'…'` como lo lee zsh: lo mismo que bash en los escapes comunes, pero un escape que no conoce deja la LETRA (`\p` → `p`,
- * y `\c` → `c`), y entiende `\C-x` y `\M-x`. Medido contra `zsh -f` 5.9 (8.14 #34: la unión con bash quedaba incompleta).
+ * El texto de un `$'…'` como lo deja zsh (medido con `zsh -f` 5.9): los escapes comunes como bash, pero uno que no conoce
+ * deja la letra (`\p` es `p`, y `\c@` es `c@`). `\x`, `\u` y `\U` sin dígitos son el NUL. `\C` y `\M`, con guion o sin
+ * él, quedan pendientes y se aplican al próximo carácter que sale, de una letra o de otro escape (`\C@` y `\C-\0` son
+ * el NUL); lo que sale de un `\u` o un `\U` no los consume, y al final del texto se descartan.
  */
 function decodeAnsiCZsh(s) {
-  const SIMPLES = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+  const simples = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+  const t = String(s);
   let out = '';
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] !== '\\' || i + 1 >= s.length) { out += s[i]; continue; }
-    const c = s[++i];
-    if (c in SIMPLES) { out += SIMPLES[c]; continue; }
-    let m;
-    if (c === 'x' && (m = /^[0-9a-fA-F]{1,2}/.exec(s.slice(i + 1)))) { out += String.fromCharCode(parseInt(m[0], 16)); i += m[0].length; continue; }
-    if ((c === 'u' || c === 'U') && (m = (c === 'u' ? /^[0-9a-fA-F]{1,4}/ : /^[0-9a-fA-F]{1,8}/).exec(s.slice(i + 1)))) {
-      const cp = parseInt(m[0], 16); out += cp <= 0x10ffff ? String.fromCodePoint(cp) : ''; i += m[0].length; continue;
+  let ctrl = false;
+  let meta = false;
+  const poner = (ch, letra = false) => {
+    if (!ctrl && !meta) { out += ch; return; }
+    // (van al primer byte: el de una letra de varios bytes en UTF-8, `\C-Ā` son 0x84 0x80; el control conserva el bit
+    // alto, `\C-\x80` es 0x80 y no el NUL)
+    const b = letra && ch.codePointAt(0) > 0x7f ? [...Buffer.from(ch, 'utf8')] : [ch.charCodeAt(0)];
+    let n = b[0];
+    if (ctrl) n = n === 0x3f ? 0x7f : (n & 0x80) | (n & 0x1f);
+    if (meta) n = (n | 0x80) & 0xff;
+    out += String.fromCharCode(n, ...b.slice(1));
+    ctrl = meta = false;
+  };
+  for (let i = 0; i < t.length;) {
+    if (t[i] !== '\\' || i + 1 >= t.length) { const ch = String.fromCodePoint(t.codePointAt(i)); poner(ch, true); i += ch.length; continue; }
+    const c = t[i + 1];
+    let k = i + 2;
+    if (c === 'C' || c === 'M') { if (t[k] === '-') k++; if (c === 'C') ctrl = true; else meta = true; i = k; continue; }
+    const hex = { x: /^[0-9a-fA-F]{0,2}/, u: /^[0-9a-fA-F]{0,4}/, U: /^[0-9a-fA-F]{0,8}/ }[c];
+    if (hex) {
+      const m = hex.exec(t.slice(k))[0];
+      const cp = m ? parseInt(m, 16) : 0;
+      const ch = cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      if (c === 'x') poner(ch); else out += ch;
+      i = k + m.length;
+      continue;
     }
-    if (/[0-7]/.test(c)) { m = /^[0-7]{1,3}/.exec(s.slice(i)); out += String.fromCharCode(parseInt(m[0], 8) & 0xff); i += m[0].length - 1; continue; }
-    if ((c === 'C' || c === 'M') && s[i + 1] === '-' && i + 2 < s.length) {
-      const x = s[i + 2].charCodeAt(0); i += 2;
-      out += String.fromCharCode(c === 'C' ? (x === 0x3f ? 0x7f : x & 0x1f) : (x | 0x80) & 0xff); continue;
-    }
-    out += c;                                                                  // desconocido (también `\c`): la letra
+    if (/[0-7]/.test(c)) { const m = /^[0-7]{1,3}/.exec(t.slice(i + 1))[0]; poner(String.fromCharCode(parseInt(m, 8) & 0xff)); i = i + 1 + m.length; continue; }
+    if (Object.prototype.hasOwnProperty.call(simples, c)) poner(simples[c]);
+    else { const ch = String.fromCodePoint(t.codePointAt(i + 1)); poner(ch, true); k = i + 1 + ch.length; }
+    i = k;
   }
   return out;
 }
@@ -4959,7 +5005,7 @@ function loQueImprime(prog, w) {
     let escapes = false;
     while (i < args.length && /^-[neE]+$/.test(args[i])) { if (args[i].includes('e')) escapes = true; i++; }
     const texto = args.slice(i).join(' ');
-    return escapes ? decodeAnsiC(texto) : texto;
+    return escapes ? decodePrintfEscapes(texto) : texto;
   }
   let i = 0;
   if (args[0] === '-v') return '';                                   // `printf -v var …` guarda en una variable
@@ -4968,11 +5014,11 @@ function loQueImprime(prog, w) {
   if (formato === undefined) return '';
   const resto = args.slice(i + 1);
   let k = 0;
-  const unaVez = () => decodeAnsiC(formato)
+  const unaVez = () => decodePrintfEscapes(formato)
     .replace(/%%|%[-+ #0]*\d*(?:\.\d+)?[a-zA-Z]/g, (m) => {
       if (m === '%%') return '%';
       const arg = k < resto.length ? resto[k++] : '';
-      return m.endsWith('b') ? decodeAnsiC(arg) : arg;                // `%b` interpreta los escapes de su argumento
+      return m.endsWith('b') ? decodePrintfEscapes(arg) : arg;               // `%b` interpreta los escapes de su argumento
     });
   let texto = unaVez();
   // printf repite el formato mientras queden argumentos
@@ -5858,7 +5904,7 @@ module.exports = {
   // las dos lecturas de los heredocs (S247e): el freno de producción juzga las dos cuando difieren
   heredocsPorOperador, heredocsLeidos, conLectura, lecturasCoinciden,
   // story 8.14
-  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh, cutAtNul,
+  lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiC32, decodeAnsiCZsh, cutAtNul,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
   patternIsLiteral, patternToLiteral, patternToRegExp, globClassEnd,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)

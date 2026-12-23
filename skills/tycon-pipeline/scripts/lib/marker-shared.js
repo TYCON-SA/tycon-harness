@@ -86,8 +86,6 @@ const PARA_OTRA_SESION = {
   'restore': { firma: 'lost-run', nombra: 3 },
   // el arreglo rápido de otra pestaña: se escribe en adhoc/<destino>.json, no en un marcador
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
-  // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
-  'release-write-after': { firma: 'write-after-release' },
   // seguir en autónomo: la coordinadora lo pide para la sesión detenida; lo decide el click del dueño en su cuadro o,
   // de fábrica, la coordinadora misma (T-949)
   'resume-autonomy': { firma: 'autonomy-resume', marcador: true },
@@ -462,6 +460,9 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
       try { repoPath = require('./repo-attrib.js').gitRoot(process.cwd()); } catch (_e) { /* sin git */ }
     }
     const escrito = { ts: nowIso(), sessionId: estado.SID, repoPath, ...(storyPath ? { storyPath } : {}), ...obj };
+    if (fileName === 'bypass.log') return anotarEscapeDeMarker(escrito, estricto);
+    // una firma no va en gates.log: owner-window.js `firmar` escribe este renglón en el registro común
+    if (/-signed$/.test(String(obj.name))) return escrito;
     const linea = JSON.stringify(escrito) + '\n';
     if (PREVIO) { LOGS_DEL_CHEQUEO.push([path.join(STATE_DIR, fileName), linea]); return escrito; }
     fs.appendFileSync(path.join(STATE_DIR, fileName), linea, 'utf8');
@@ -472,6 +473,17 @@ function appendLog(fileName, obj, { estricto = false } = {}) {
     if (estricto) throw e;
     try { process.stderr.write(`⚠ marker.js: no pude escribir el renglón en ${fileName} (${(e && (e.code || e.message)) || e}): queda sin registrar.\n`); } catch (_e) { /* sin salida */ }
   }
+}
+
+function anotarEscapeDeMarker(escrito, estricto) {
+  const r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+    .appendEscape(STATE_DIR, escrito, PREVIO ? { defer: LOGS_DEL_CHEQUEO } : {});
+  for (const f of r.errors) {
+    try { process.stderr.write(`⚠ marker.js: no pude escribir el renglón en ${f.file} (${f.code}): queda sin registrar.\n`); } catch (_e) { /* sin salida */ }
+  }
+  const sinElViejo = r.errors.some((f) => f.file === 'bypass.log');
+  if (sinElViejo && estricto) throw Object.assign(new Error(`no pude escribir el renglón en bypass.log (${r.errors[0].code})`), { code: r.errors[0].code });
+  return sinElViejo ? undefined : escrito;
 }
 
 // Las rutas de la corrida, absolutas contra su repo y nunca contra la carpeta del proceso (lib/run-dir.js): las usan la
@@ -987,7 +999,7 @@ const ORDER_REQUIRES_OLD = { 3: ['1', '2'], 4: ['3'], 5: ['4'], 8: ['5'] };
 
 // Una firma del dueño (scripts/lib/owner-window.js): la aprobó en la ventana de permiso de la herramienta (el registro
 // que escribió el freno, consumido acá) o la da en su terminal (`--terminal`). Sin eso sale 1 sin escribir nada (2 sin
-// terminal). Con eso, el renglón `<firma>-signed` queda en gates.log antes de la constancia de siempre.
+// terminal). Con eso, la firma queda en el registro común antes de la constancia de siempre.
 // `opciones`: lo que el guion comprueba con el pedido sin gastar (`antes`) y los campos más del renglón (`extra`).
 function firmaDelDueno(firma, resumen, opciones = {}) {
   const ow = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
@@ -1106,12 +1118,12 @@ function quienDeLaMaqueta(firma, optVal) {
   return quienDeLasOpciones(optVal);
 }
 
-// El renglón `<firma>-signed` en gates.log: estricto. Sin él, el ok de guardar por delegación no ve la exención firmada
-// y la historia saldría limpia; si no se puede escribir, el comando falla a la vista y la firma no cuenta. Devuelve el
-// renglón escrito: owner-window.js `firmar` lo copia entero al registro común de firmas.
+// El renglón de una firma, con la sesión, el repo y la historia: owner-window.js `firmar` lo escribe en
+// el registro común. El de la apertura sin firma de un rojo de CI va a gates.log, estricto: si no se escribe, el comando
+// falla a la vista.
 function anotarFirma(renglon) {
   try { return appendLog('gates.log', renglon, { estricto: true }); } catch (e) {
-    throw new Error(`no pude escribir el renglón de la firma ${renglon && renglon.name} en gates.log (${(e && (e.code || e.message)) || e}): la firma no quedó registrada; repetí el comando`);
+    throw new Error(`no pude escribir el renglón ${renglon && renglon.name} en gates.log (${(e && (e.code || e.message)) || e}): no quedó registrado; repetí el comando`);
   }
 }
 const idsDeEspera = (esperas) => [...new Set(esperas.map((w) => w.id).filter(Boolean))].join(', ') || 'sin id';

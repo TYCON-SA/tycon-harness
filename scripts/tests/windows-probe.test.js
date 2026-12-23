@@ -371,14 +371,14 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   // la lista esperada sale de la lista única del clon (scripts/setup/hooks-list.json), decidida con la
   // función del aplicador para Windows: con todo prendido, y la de una instalación pública
   const win = (integrations, env, exists) => count.expectedFromList(ROOT, { integrations, env, home: HOME, exists, platform: 'win32' });
-  const team = win(allOn, { TYCON_SESSION_GUARD: '1' }, () => true);
+  const team = win(allOn, {}, () => true);
   assert.deepStrictEqual(team.problems, []);
   const pub = win(allOff, {}, () => false);
   assert.deepStrictEqual(pub.problems, []);
   assert.ok(pub.hooks.length < team.hooks.length && pub.hooks.length > 20, `pública ${pub.hooks.length}, con todo prendido ${team.hooks.length}`);
   for (const h of pub.hooks) assert.ok(team.hooks.some((x) => x.event === h.event && x.relpath === h.relpath), `${h.relpath}: lo de la pública está en la de todo prendido`);
   assert.ok(pub.skipped.some((s) => /integración/.test(s.why)), 'los hooks de una integración apagada se dicen');
-  assert.ok(team.skipped.some((s) => s.relpath === '@tcg:pr-one-per-repo-guard.js' && /fuera en Windows/.test(s.why)), 'lo que Windows excluye no se espera, y se dice');
+  assert.ok(team.skipped.some((s) => s.relpath === '@tcg:telegram-zombie-sweep.sh' && /fuera en Windows/.test(s.why)), 'lo que Windows excluye no se espera, y se dice');
   assert.strictEqual(win(allOff, { TYCON_SAFETY_GUARD: '0' }, () => false).hooks.length, pub.hooks.length - 1, 'un opt-in apagado por su variable sale de la lista');
   // sin la lista (un clon que no la trae) no hay lista que dar: se lee el instalador
   assert.strictEqual(count.expectedFromList(path.join(ROOT, 'scripts', 'tests')), null);
@@ -387,17 +387,17 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
 
   // el settings.json que deja HOY el instalador de Windows, contra la lista de todo prendido
   const today = count.compare(team.hooks, fixture('settings-ps1-today.json'), { superseded: team.superseded, home: HOME, clone: CLONE, exists: () => true, platform: 'win32' });
-  // Los 17 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
+  // Los 15 que faltan en la línea de base, por nombre. La lista del instalador de bash está viva y esta fixture es una foto:
   // si un hook de éstos se retira del instalador, deja de esperarse (y de faltar); si se suma uno nuevo, falta también.
   const MISSING_AT_BASELINE = [
-    'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js', 'PreToolUse:@tcg:push-phantom-ref-notice.js', 'PreToolUse:@tcg:pr-one-per-repo-guard.js',
+    'PostToolUse:tycon-pipeline/scripts/on-skill-invoke.js', 'PreToolUse:@tcg:push-phantom-ref-notice.js',
     'PreToolUse:@tcg:pr-auto-complete-guard.js', 'PreToolUse:tycon-pipeline/scripts/on-bash-write-gate.js', 'Stop:@tcg:large-read-meter.js',
     'SessionStart:@tcg:dependencies-notice.js', 'SessionStart:@tcg:lane-llm-notice.js',
     'PostToolUse:@tcg:missing-path-notice.js', 'UserPromptSubmit:@tcg:rebuild-before-verify.js', 'PostToolUse:@tcg:artifact-archive.js',
     'PreToolUse:@tcg:safety-guard-pre.sh', 'PreToolUse:@tcg:test-scope-guard-pre.sh', 'PreToolUse:@tcg:engram-pre-commit.sh',
-    'SessionStart:@tcg:telegram-zombie-sweep.sh', 'PreToolUse:@tcg:session-collision-guard.js', 'SessionStart:@tcg:session-collision-guard.js',
+    'SessionStart:@tcg:telegram-zombie-sweep.sh', 'SessionStart:@tcg:session-collision-guard.js',
   ];
-  assert.strictEqual(MISSING_AT_BASELINE.length, 17);
+  assert.strictEqual(MISSING_AT_BASELINE.length, 15);
   const missing = today.missing.map((m) => m.hook);
   const expectedNames = team.hooks.map((h) => `${h.event}:${h.relpath}`);
   for (const name of MISSING_AT_BASELINE) assert.ok(missing.includes(name) || !expectedNames.includes(name), `falta, por nombre: ${name}`);
@@ -834,8 +834,11 @@ test('Probe_Session_OffSaysNotMeasured_SecretNeverInReport', () => {
       if (args.includes('-p')) {   // la «sesión»: dispara el marcador como lo haría el asistente
         const settings = JSON.parse(fs.readFileSync(path.join(opts.env.HOME, '.claude', 'settings.json'), 'utf8'));
         const [, marker, , log] = /^node "([^"]+)" (\S+) "([^"]+)"$/.exec(settings.hooks.PreToolUse[0].hooks[0].command);
+        // el padre del marcador es este proceso: en Windows se le da su línea, la que PowerShell no alcanza a dar en la CI
+        // (en Mac y Linux la pregunta él, con `ps`, y es la misma)
+        const padre = process.platform === 'win32' ? [`"${process.execPath}"`, ...process.argv.slice(1)].join(' ') : null;
         for (const [label, tool] of [['any', 'Bash'], ['matcher-Bash', 'Bash'], ['any', 'PowerShell'], ['matcher-PowerShell', 'PowerShell']]) {
-          spawnSync(process.execPath, [marker, label, log], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command: `echo ${SECRET}` }, cwd: opts.cwd, transcript_path: path.join(opts.cwd, 't.jsonl') }) });
+          spawnSync(process.execPath, [marker, label, log, ...(padre ? [padre] : [])], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command: `echo ${SECRET}` }, cwd: opts.cwd, transcript_path: path.join(opts.cwd, 't.jsonl') }) });
         }
       }
       return { exit: 0, error: null, timed_out: false, stdout: `ok ${SECRET}`, stderr: `warn ${SECRET}`, ms: 5 };

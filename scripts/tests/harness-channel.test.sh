@@ -552,14 +552,15 @@ if corre T48; then
   harness install --yes >/dev/null 2>&1 || mal "T48 install previo falló"
   printf '%s\n' '{' '  "ado": { "org": "https://dev.azure.com/acme" },' '  "integrations": { "engram": true, "clockify": false },' \
     '  "update": { "apply": "auto" },' '  "packs": { "default": "all" },' '  "install": { "profile": "full" }' '}' > "$LAB_HOME/.claude/tycon.json"
-  # lo que dejaría un escritor propio de `channel`, calculado aparte
+  # lo que dejaría un escritor propio de `channel`, calculado aparte. Con `newline="\n"`: en Windows, python escribe
+  # cada «\n» como «\r\n» y el archivo esperado saldría distinto renglón por renglón
   python3 - "$LAB_HOME/.claude/tycon.json" "$BASE/t48/esperado.json" <<'PY2'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 u = d.get("update") if isinstance(d.get("update"), dict) else {}
 u["channel"] = "latest"
 d["update"] = u
-open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
 PY2
   SALIDA="$(harness channel latest 2>&1)"; RC=$?
   if [ "$RC" = 0 ] && cmp -s "$LAB_HOME/.claude/tycon.json" "$BASE/t48/esperado.json"; then ok "T48 channel latest sobre un tycon.json con otras secciones: el mismo archivo que dejaba el escritor de antes, byte a byte"

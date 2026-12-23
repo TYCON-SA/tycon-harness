@@ -769,9 +769,8 @@ MISSING_CONTROLS=(
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
 )
 DUPLICATES=("PostToolUse|Write|tycon-ado-story-wi/scripts/on-story-create.js" "PostToolUse|Write|tycon-story-followup-link/scripts/on-story-create.js")
-EXCLUDED_ON_WINDOWS=("PreToolUse|Bash|PowerShell|pr-one-per-repo-guard.js" "SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
-# sólo el freno: el aviso de llegada (SessionStart del mismo guion) va siempre
-OFF_BY_DEFAULT=("PreToolUse|Bash|PowerShell|session-collision-guard.js")
+EXCLUDED_ON_WINDOWS=("SessionStart|startup|resume|clear|telegram-zombie-sweep.sh" "PostToolUse|Bash|PowerShell|missing-path-notice.js")
+OFF_BY_DEFAULT=("PostToolUse|Bash|PowerShell|failed-query-notice.js")
 # lanzado por un harness.js actual: el candado tomado Y el aviso de que la salud que lo va a juzgar
 # sabe revisar un .sh con el bash de Git (sin el aviso, el .ps1 deja los .sh para la corrida siguiente: sección u), y los
 # eventos de hook que esa salud entiende (sin ellos, los de eventos nuevos no van al informe: sección u)
@@ -1000,12 +999,12 @@ else no "(p) T92 con la configuración rota en una máquina nueva (rc $RC): engr
 rm -f "$HT/.claude/tycon.json"
 back_to_factory "la configuración rota, ya arreglada"
 # el opt-in que nace apagado: sólo con su variable en 1, y se saca al volver a lo de fábrica
-HG="$(new_home session-guard)"; SG="$HG/.claude/settings.json"
-installer "$HG" "${HELD[@]}" TYCON_SESSION_GUARD=1 > "$T/g1.out" 2>&1; RC=$?
+HG="$(new_home off-by-default)"; SG="$HG/.claude/settings.json"
+installer "$HG" "${HELD[@]}" TYCON_FAILED_QUERY_NOTICE=1 > "$T/g1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SG" 1 "${OFF_BY_DEFAULT[@]}")"
 installer "$HG" "${HELD[@]}" > "$T/g2.out" 2>&1; RC2=$?
 BAD2="$(wrong_counts "$SG" 0 "${OFF_BY_DEFAULT[@]}")"
-if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_SESSION_GUARD=1 se registra el freno, y sin la variable se saca (el aviso queda)"
+if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ -z "$BAD" ] && [ -z "$BAD2" ]; then ok "(p) T92 el opt-in que nace apagado: con TYCON_FAILED_QUERY_NOTICE=1 se registra, y sin la variable se saca"
 else no "(p) T92 el opt-in que nace apagado (rc $RC y $RC2): con la variable:${BAD:- bien}; sin la variable:${BAD2:- bien}"; fi
 
 # ── (q) T93 · Ps1_CrlfScriptNotRegistered_MissingScriptNamed ────────────────────────────────────────────────────
@@ -1105,7 +1104,7 @@ make_readable
 # registra nada, deja los hooks como estaban, sale 1 y nombra cada freno con su carácter (historia 10.25, criterio 21).
 # El espejo —un espacio en la carpeta, que sí se registra— es el caso de (o).
 DOLLAR_DIR="$T/lab\$usr"; mkdir -p "$DOLLAR_DIR"
-SKILL_GATES=(tycon-pipeline/scripts/hook-pre-edit.js tycon-pipeline/scripts/on-bash-write-after.js tycon-pipeline/scripts/on-advisor-cap.js)
+SKILL_GATES=(tycon-pipeline/scripts/hook-pre-edit.js tycon-pipeline/scripts/on-advisor-cap.js)
 CLONE_GATES=(background-question-guard.js agile-pass-turn.js)
 FOREIGN='{"Stop":[{"hooks":[{"type":"command","command":"echo lab-own-stop"}]}]}'
 seed_foreign() { mkdir -p "$1/.claude" && printf '{"hooks":%s}\n' "$FOREIGN" > "$1/.claude/settings.json"; }   # <home>: un settings.json con un hook ajeno y nada más
@@ -1339,8 +1338,8 @@ JS
 HW="$(new_home widen)"; SW="$HW/.claude/settings.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n0.out" 2>&1
 node "$T/widen.js" old "$SW" "$SW"; cp "$SW" "$T/n.old.json"
-# 14: los 9 frenos de la entrada única (historia 10.27), sueltos como antes, y 5 guiones sueltos de siempre
-if [ "$(node "$T/widen.js" state "$SW")" != "14 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «14 2/2»)"; fi
+# 13: los 8 frenos de la entrada única (historia 10.27), sueltos como antes, y 5 guiones sueltos de siempre
+if [ "$(node "$T/widen.js" state "$SW")" != "13 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «13 2/2»)"; fi
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SW" 1 "${SHELL_ROWS[@]}")"
 RB="$(hook_n "$SW" PostToolUse 'Bash|PowerShell' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse 'Edit|Write' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse '*' rebuild-before-verify.js)"
@@ -1350,8 +1349,8 @@ else no "(v) una settings.json de antes (rc $RC):${BAD:- —} · rebuild «${RB}
 N="$(grep -c 'matcher ampliado' "$T/n1.out")"
 NG="$(grep -- '- PreToolUse' "$T/n1.out" | grep -c 'lo corre la entrada única')"
 OLD_SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks)if(/safety-guard-pre\.sh"$/.test(h.command))console.log(h.command)' "$T/n.old.json")"
-if [ "$N" = 5 ] && [ "$NG" = 9 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (5) y cada freno que pasa a la entrada única (9), y el guion conserva su comando"
-else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 5) y $NG freno(s) que pasan a la entrada única (esperaba 9); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
+if [ "$N" = 5 ] && [ "$NG" = 8 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (5) y cada freno que pasa a la entrada única (8), y el guion conserva su comando"
+else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 5) y $NG freno(s) que pasan a la entrada única (esperaba 8); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
 cp "$SW" "$T/n.after.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$SW" "$T/n.after.json"; then ok "(v) una segunda ejecución deja settings.json byte a byte igual"
@@ -1573,7 +1572,7 @@ hl = json.load(open(sys.argv[2], encoding="utf-8"))["hooks"]
 rows = set("%s:%s" % (h["event"], h["spec"]) for h in hl if (h.get("platforms") or {}).get("windows") is not False)
 for e in eff:
     # los opt-in de minimal que nacen prendidos cuentan (el freno de comandos, 2026-10-05); el de sesiones nace apagado
-    if e["kind"] == "hook" and "minimal" in e["profiles"] and not e["when"].startswith("integration:") and e["when"] != "optin:TYCON_SESSION_GUARD" and e["id"] in rows:
+    if e["kind"] == "hook" and "minimal" in e["profiles"] and not e["when"].startswith("integration:") and e["id"] in rows:
         print(e["id"])
 PY
 LC_ALL=C sort -u -o "$T/w-minimal.txt" "$T/w-minimal.txt"
@@ -2104,6 +2103,26 @@ installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T
 if ! grep -q 'pre-push global de git actualizado' "$T/y1c.out" && grep -q 'echo ajeno' "$HGP/git-hooks/pre-push.local" && [ -z "$(ls "$HGP/git-hooks" | grep 'pre-push.bak' || true)" ]; then
   ok "(y) el pre-push global en Windows: instalar otra vez no cambia nada"
 else no "(y) el pre-push global en Windows, segunda instalación: $(ls "$HGP/git-hooks" | tr '\n' ' ')"; fi
+# (1c) T-2023: el gancho se cambia de una sola vez (un temporal en la misma carpeta, renombrado encima), así un git que lo
+# corre mientras tanto no lee uno a medio escribir. La señal: un enlace duro a la versión vieja sigue con el texto viejo
+# (escrito encima del vivo, cambiaría también), y no queda ningún temporal.
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/git-hooks/pre-push" && ln -f "$HGP/git-hooks/pre-push" "$HGP/pre-push.vieja"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1d.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && grep -q 'versión vieja, laboratorio' "$HGP/pre-push.vieja" && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/git-hooks/pre-push" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && grep -q 'pre-push global de git actualizado' "$T/y1d.out" && no_ps_error "$T/y1d.out"; then
+  ok "(y) el pre-push global en Windows se cambia de una sola vez: la versión vieja queda entera y no quedan temporales"
+else no "(y) cambiar el pre-push de una sola vez (rc $RC): vieja $(grep -c 'versión vieja' "$HGP/pre-push.vieja" 2>/dev/null) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1d.out" 240)"; fi
+# (1d) un gancho que es un enlace (a los archivos de configuración de la persona) se escribe a través del enlace, como
+# en el .sh: renombrar encima lo cambiaría por un archivo común. 🔴 Sin esto: el enlace desaparece.
+# el enlace con make_link: en Windows, el `ln -s` del bash de Git copia el archivo en lugar de enlazarlo
+. "$(dirname "${BASH_SOURCE[0]}")/lib/make-link.sh"
+printf '#!/bin/sh\n# git-pre-push-global.sh (versión vieja, laboratorio)\n' > "$HGP/pre-push.suyo" && rm -f "$HGP/git-hooks/pre-push" \
+  && make_link "$HGP/pre-push.suyo" "$HGP/git-hooks/pre-push"
+installer "$HGP" TYCON_NO_GIT_HOOKS=0 "TYCON_GIT_HOOKS_DIR=$HGP/git-hooks" > "$T/y1e.out" 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && [ -L "$HGP/git-hooks/pre-push" ] && cmp -s <(tr -d '\r' < "$PUSH_SRC") "$HGP/pre-push.suyo" \
+   && [ "$(ls -A "$HGP/git-hooks" | grep -c '\.tmp\.' || true)" = 0 ] && no_ps_error "$T/y1e.out"; then
+  ok "(y) el pre-push global que es un enlace se escribe a través del enlace y el enlace queda"
+else no "(y) el pre-push que es un enlace (rc $RC): enlace $([ -L "$HGP/git-hooks/pre-push" ] && echo sí || echo no) · $(ls -A "$HGP/git-hooks" | tr '\n' ' ') · $(brief "$T/y1e.out" 240)"; fi
 # (2) el esqueleto de settings.json no se puede escribir (~/.claude sin permiso de escritura; el candado vive más adentro
 # y sí se toma). 🔴 Sin esto: Set-Content tira y el candado queda tomado.
 HSK="$(new_home skeleton-fail)"; mkdir -p "$HSK/.claude/.tycon-pipeline/harness"; no_new_files "$HSK/.claude"

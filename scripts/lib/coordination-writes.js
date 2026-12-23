@@ -15,7 +15,7 @@
 // ganchos. Se apaga con TYCON_COORDINATION_WRITE_GUARD=0.
 //
 // El registro pesa megas y el freno corre en cada edición y cada comando de todas las sesiones: quién coordina se lee
-// con memoria (`<estado>/coordination/designation-memo.json`). Si el registro no cambió, alcanza la memoria; si sólo
+// con memoria (`<estado>/coordination/designation-memo.json`), sobre el registro común. Si el registro no cambió, alcanza la memoria; si sólo
 // creció (y antes de lo agregado sigue diciendo lo mismo), se lee lo agregado; si se achicó, se reescribió o es otro
 // archivo, se lee entero. La memoria llega hasta el último renglón completo: uno a medio escribir se lee al completarse.
 const fs = require('fs');
@@ -63,11 +63,13 @@ function anotar(stateDir, texto) {
 }
 
 // La memoria guarda el estado de la regla de critical-waivers.js (`estado`, con su versión), no sólo la sesión: con la
-// regla de la confirmación, lo agregado no se puede plegar sobre una sesión suelta. Una memoria de la forma vieja no se usa.
+// regla de la confirmación, lo agregado no se puede plegar sobre una sesión suelta. Una memoria de la forma vieja no se usa,
+// ni una armada sobre gates.log: la designación se lee del registro común (`archivo`).
+const REGISTRO = 'signatures.jsonl';
 function leerMemo(file) {
   try {
     const m = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (m && Number.isInteger(m.size) && typeof m.mtimeMs === 'number' && waivers().esEstado(m.estado)) return m;
+    if (m && m.archivo === REGISTRO && Number.isInteger(m.size) && typeof m.mtimeMs === 'number' && waivers().esEstado(m.estado)) return m;
   } catch { /* sin memoria */ }
   return null;
 }
@@ -133,7 +135,7 @@ function ultimoFinDeRenglon(log, size) {
 
 /** Los renglones nuevos del registro sobre el estado guardado, con la misma regla de `designacionVigente`. */
 function plegar(estado, texto) {
-  return waivers().plegarRenglones(JSON.parse(JSON.stringify(estado)), texto);
+  return waivers().plegarComun(JSON.parse(JSON.stringify(estado)), texto);
 }
 const sesionDe = (estado) => { const v = waivers().vigenteDe(estado); return v ? v.sesion : null; };
 
@@ -161,7 +163,11 @@ function leerAgregado(log, desde, size) {
  */
 function currentCoordinator({ home, stateDir, sessionId } = {}) {
   const dir = stateDir || stateDirOf(home);
-  const log = path.join(dir, 'gates.log');
+  // la designación vive en el registro común: primero pasa ahí lo que gates.log trae sin pasar (signature-log.js)
+  try { require('./signature-log.js').convertirSucesos(dir); } catch (e) {
+    return { error: `no pude leer el registro del arnés (${e.code || e.message})` };
+  }
+  const log = path.join(dir, REGISTRO);
   const memoFile = path.join(dir, 'coordination', MEMO);
   let st;
   try { st = fs.statSync(log); } catch (e) {
@@ -182,7 +188,7 @@ function currentCoordinator({ home, stateDir, sessionId } = {}) {
       const estado = plegar(memo.estado, texto);
       const session = sesionDe(estado);
       // el renglón a medio escribir queda para la próxima: la memoria guarda hasta el último fin de renglón
-      guardarMemo(memoFile, { size: hasta, mtimeMs: hasta === st.size ? st.mtimeMs : -1, ino: st.ino, tail: colaDe(log, hasta), session, estado }, dir, sessionId);
+      guardarMemo(memoFile, { archivo: REGISTRO, size: hasta, mtimeMs: hasta === st.size ? st.mtimeMs : -1, ino: st.ino, tail: colaDe(log, hasta), session, estado }, dir, sessionId);
       return { session };
     } catch (e) { return { error: `no pude leer lo agregado al registro del arnés (${e.code || e.message})` }; }
   }
@@ -193,10 +199,10 @@ function currentCoordinator({ home, stateDir, sessionId } = {}) {
     hasta = ultimoFinDeRenglon(log, st.size);
     texto = fs.readFileSync(log).subarray(0, hasta).toString('utf8');
   } catch (e) { return { error: `no pude leer el registro del arnés (${e.code || e.message})` }; }
-  const estado = waivers().plegarRenglones(waivers().estadoInicial(), texto);
+  const estado = waivers().plegarComun(waivers().estadoInicial(), texto);
   const session = sesionDe(estado);
   try {
-    guardarMemo(memoFile, { size: hasta, mtimeMs: hasta === st.size ? st.mtimeMs : -1, ino: st.ino, tail: colaDe(log, hasta), session, estado }, dir, sessionId);
+    guardarMemo(memoFile, { archivo: REGISTRO, size: hasta, mtimeMs: hasta === st.size ? st.mtimeMs : -1, ino: st.ino, tail: colaDe(log, hasta), session, estado }, dir, sessionId);
   } catch { /* sin memoria: la próxima lee entero */ }
   return { session };
 }

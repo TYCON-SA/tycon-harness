@@ -880,7 +880,8 @@ test('T30 Pasos_NombresDeLaImagen @story-2.27 @ac-18', () => {
   const skills = tmp('site-runs-skills-');
   const lib = path.join(skills, 'tycon-pipeline', 'scripts', 'lib');
   fs.mkdirSync(lib, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'), path.join(lib, 'steps.js'));
+  // la tabla y sus datos, al lado, como los copia la imagen (skills/tycon-pipeline/scripts/ entero)
+  for (const f of ['steps.js', 'steps.json']) fs.copyFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', f), path.join(lib, f));
   const M = runs.modelo(tmp('vacia-'), { buzon: mundo({ marcadores: false }), soloBuzon: true, skillsDir: skills });
   assert.strictEqual(M.pasos.fuente, 'skill');
   assert.ok(M.pasos.nombres.every((n) => !/^\d$/.test(n)), 'con nombre');
@@ -2765,4 +2766,129 @@ test('F21-3c Ejecuciones_MismoRemoto_GanaLaRutaDeclarada', () => {
   ]);
   runs.agruparRepos(corridas, repos);
   assert.strictEqual(corridas[4].grupo, 'Ceibo', 'la que no trae remoto sigue en su producto');
+});
+
+// ── T-2173: la memoria del armado ─────────────────────────────────────────────────────────────────────────────────
+// rojo si: el armado vuelve a tener todos los volcados enteros a la vez. 3.800 ejecuciones (el doble de las del sitio
+// hoy), cada una con 64 KB que el modelo no guarda: juntas pasan los 160 MB del hilo, una por vez entran de sobra
+test('T2173-1 Armado_ElDobleDeHoy_EntraEnElTope @ficha-T-2173', async () => {
+  const espejo = tmp('site-runs-doble-');
+  const relleno = 'x'.repeat(64 * 1024);
+  fs.mkdirSync(path.join(espejo, 'maq-a'));
+  for (let i = 0; i < 3800; i++) {
+    const sid = `77777777-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    fs.writeFileSync(path.join(espejo, 'maq-a', `d${i}.json`), JSON.stringify({ ...volcado(sid, iso('2026-08-01T09:00:00.000Z', i)), relleno }));
+  }
+  const r = await TAB().armarEnWorker({ buzon: espejo, textosDir: path.join(tmp('site-runs-doble-t-'), 't'), memoriaMb: 160 }).then((x) => x, (e) => e);
+  assert.ok(r && r.M, `armó dentro del tope: ${r && r.code}`);
+  assert.strictEqual(r.M.corridas.length, 3800);
+});
+
+// rojo si: un proceso que murió armando (la marca quedó en el disco del sitio) vuelve a armar apenas arranca, o no lo
+// dice en la pestaña; o si un armado que terminó deja la marca
+test('T2173-2 MurioArmando_SirveLaGuardadaYEspera @ficha-T-2173', async () => {
+  const datos = tmp('site-runs-datos-');
+  const { espejo } = await primerArranque(datos);
+  assert.ok(!fs.existsSync(path.join(datos, 'runs-building')), 'el armado que terminó borra su marca');
+  fs.writeFileSync(path.join(datos, 'runs-building'), '2026-12-23T08:30:00.000Z');
+  let armados = 0;
+  let reloj = Date.now();
+  await conPestana({ fuentes: fuentesCon({ espejo }), datos, opciones: { ahora: () => reloj, armar: async () => { armados += 1; throw new Error('vuelve a armar'); } } }, async ({ h, entrar, vista }) => {
+    const lead = await entrar(LEAD);
+    vista.asegurar(); await vista.listo();
+    const p = await h.pedir('/corridas', { cookie: lead });
+    assert.strictEqual(p.status, 200, 'sirve la guardada');
+    assert.match(p.texto, /No se pudo rearmar la vista de ejecuciones/);
+    assert.match(p.texto, /ARMADO_CORTADO/);
+    assert.strictEqual(armados, 0, 'espera antes de volver a armar');
+    // pasada la espera, vuelve a probar
+    reloj += 31 * 60000;
+    vista.asegurar(); await vista.listo();
+    assert.strictEqual(armados, 1, 'pasados los 30 minutos arma otra vez');
+  });
+  assert.ok(!fs.existsSync(path.join(datos, 'runs-building')), 'la marca leída se borra');
+});
+
+// ── T-2173: un hilo pesado por vez en el proceso del sitio (el turno de summaries.js) ──────────────────────────────
+const SUM = () => require(path.join(H.SITE, 'summaries.js'));
+
+// rojo si: dos hilos pesados pedidos a la vez (el armado de ejecuciones y la huella del espejo) corren juntos: el paso
+// del medio, en el mismo turno, ve al primero sin terminar o al segundo ya terminado
+test('T2173-3 Turno_DosHilosPesadosALaVez_UnoDetrasDelOtro @ficha-T-2173', async () => {
+  const espejo = mundo({ marcadores: false });
+  let armadoTermino = false;
+  let huellaTermino = false;
+  const armado = TAB().armarEnWorker({ buzon: espejo, textosDir: path.join(tmp('site-runs-turno-t-'), 't') }).then((r) => { armadoTermino = true; return r; });
+  let visto = null;
+  const medio = SUM().enTurno(async () => { visto = { armadoTermino, huellaTermino }; });
+  const huella = SUM().huellaEnWorker({ dir: espejo }).then((h) => { huellaTermino = true; return h; });
+  const [r, , h] = await Promise.all([armado, medio, huella]);
+  assert.ok(r && r.M && r.M.corridas.length > 0, 'el armado terminó con sus ejecuciones');
+  assert.strictEqual(typeof h, 'string', 'la huella terminó');
+  assert.deepStrictEqual(visto, { armadoTermino: true, huellaTermino: false }, 'el del medio corre después del armado y antes de la huella');
+});
+
+// rojo si: un hilo que falla, o que se corta por tiempo, se queda con el turno y el que sigue no corre nunca
+test('T2173-4 Turno_FallaOCorte_SueltaElTurno @ficha-T-2173', async () => {
+  const falla = SUM().enTurno(() => { throw new Error('se cayó'); });
+  const rechaza = SUM().enTurno(() => Promise.reject(new Error('rechazó')));
+  const cortado = SUM().textosEnWorker({ volcado: path.join(tmp('site-runs-corte-'), 'no-hay.json'), tiempoMs: 1 });
+  const sigue = SUM().enTurno(async () => 'corrió');
+  await assert.rejects(falla, /se cayó/);
+  await assert.rejects(rechaza, /rechazó/);
+  await assert.rejects(cortado, (e) => e && e.code === 'TIEMPO_AGOTADO');
+  assert.strictEqual(await sigue, 'corrió', 'el que seguía corre');
+  // y un hilo de verdad después del corte también
+  assert.strictEqual(typeof await SUM().huellaEnWorker({ dir: mundo({ marcadores: false }) }), 'string');
+  // un hilo cortado sigue vivo hasta que terminate() lo baja: el turno se suelta recién cuando salió
+  const { EventEmitter } = require('events');
+  const hilo = Object.assign(new EventEmitter(), { terminate() { setTimeout(() => this.emit('exit', 1), 200); return Promise.resolve(); } });
+  let salio = false;
+  hilo.once('exit', () => { salio = true; });
+  const cortadoVivo = SUM().enTurno(() => SUM().hastaQueSalga((anotar) => { anotar(hilo); return Promise.reject(Object.assign(new Error('corte'), { code: 'TIEMPO_AGOTADO' })); }));
+  let vioSalida = null;
+  const despues = SUM().enTurno(async () => { vioSalida = salio; });
+  await assert.rejects(cortadoVivo, (e) => e.code === 'TIEMPO_AGOTADO');
+  await despues;
+  assert.strictEqual(vioSalida, true, 'el siguiente corre con el hilo cortado ya fuera');
+});
+
+// rojo si: con el turno tomado por otro hilo pesado (una bajada larga), el primer pedido a la pestaña espera la lectura
+// de la vista guardada sin tope y queda colgado; o, suelto el turno, no sirve la vista
+test('T2173-5 Turno_Tomado_LaPestanaContestaCargandoYDespuesLaVista @ficha-T-2173', async () => {
+  const datos = tmp('site-runs-datos-');
+  const { espejo } = await primerArranque(datos);
+  let soltar = () => {};
+  const tapon = SUM().enTurno(() => new Promise((r) => { soltar = r; }));
+  try {
+    await conPestana({ fuentes: fuentesCon({ espejo }), datos, opciones: { noEsperar: true } }, async ({ h, entrar, vista }) => {
+      const lead = await entrar(LEAD);
+      const t0 = Date.now();
+      const p = await h.pedir('/api/corridas', { cookie: lead });
+      assert.ok(Date.now() - t0 < 15000, `contestó sin esperar el turno (${Date.now() - t0} ms)`);
+      assert.strictEqual(p.status, 503, 'dice que está cargando');
+      soltar();
+      await tapon;
+      await vista.listo();
+      const q = await h.pedir('/api/corridas', { cookie: lead });
+      assert.strictEqual(q.status, 200, 'suelto el turno, sirve la vista');
+    });
+  } finally { soltar(); }
+});
+
+test('Filas_SalenDeLaTablaDePasos_MismosNumerosPublicados — las filas del tablero salen de steps.json con los números de antes', () => {
+  // los números que publica el tablero: un paso sumado al final no los mueve; uno en el medio cambia el sentido de la
+  // página, y esta prueba lo frena
+  const published = { start: 0, 'validate-story': 1, plan: 2, 'approve-plan': 3, implement: 4, 'run-tests': 5, reviewers: 7,
+    'adversarial-pass': 7, findings: 8, 'live-check': 8, 'prepare-commit': 9,
+    0: 0, '0b': 0, '0c': 0, 1: 1, 2: 2, 3: 3, 4: 6, 5: 7, '5b': 7, '7b': 7, 6: 8, 7: 8, '7c': 8, 8: 9 };
+  const run = (marker) => runs.modeloDeCorrida({ marker: { startedAt: '2026-12-01T10:00:00Z', ...marker }, gates: [] });
+  for (const [id, row] of Object.entries(published)) assert.strictEqual(run({ stepsCompleted: [id] }).ultimo_paso, row, id);
+  // sin marcas: el esquema nuevo no pide la fila del 4 viejo; el viejo no pide las dos que lo partieron
+  assert.deepStrictEqual(run({ stepScheme: 2 }).sin_marca, [0, 1, 2, 3, 4, 5, 7, 8, 9]);
+  assert.deepStrictEqual(run({ stepTimings: { 0: { completedAt: '2026-12-01T10:01:00Z' } } }).sin_marca, [1, 2, 3, 6, 7, 8, 9]);
+  // los pasos con bandera y los sub-pasos viejos no son fila propia: no quedan «en curso»
+  const running = (k) => run({ stepScheme: 2, stepTimings: { [k]: { startedAt: '2026-12-01T10:05:00Z' } } }).paso_en_curso;
+  for (const k of ['adversarial-pass', 'live-check', '0b', '0c', '5b', '7b', '7c']) assert.strictEqual(running(k), null, k);
+  assert.strictEqual(running('reviewers'), 7);
 });

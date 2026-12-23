@@ -58,11 +58,11 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/hooks/session-collision-guard.js
 
-**What it is:** It warns when a session opens where another one already lives in the same checkout; with `TYCON_SESSION_GUARD=1`, it stops both from touching git.
+**What it is:** It warns when a session opens where another one already lives in the same checkout.
 
 **Why it exists:** With two chats in the same clone, a commit from one can take changes from the other or land on the branch the other one just switched to, without a single git error.
 
-**Who uses it:** A hook when the session opens (warning) and before a git command that writes (block); it looks at the disk with `scripts/lib/live-sessions.js`.
+**Who uses it:** A hook when the session opens; it looks at the disk with `scripts/lib/live-sessions.js`.
 
 **Where it is tested:** `controls-bench/cases/hooks/38-session-collision-guard.json`
 
@@ -162,7 +162,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/lib/deferred-notice.js
 
-**What it is:** The slow startup notices (the bench, the production guard, dependencies, stuck pull requests, unclosed runs and pending items outside the door) are looked at in the background: startup says what the previous look left, with its age, and launches the current one. What is said once is still said once.
+**What it is:** The slow startup notices (the bench, the production guard, dependencies, stuck pull requests and unclosed runs) are looked at in the background: startup says what the previous look left, with its age, and launches the current one. What is said once is still said once.
 
 **Why it exists:** The session waits for the slowest hook. With the machine loaded, those notices took 4 to 9 s each (T-997).
 
@@ -226,25 +226,13 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-session-noticejs)
 
-## scripts/hooks/deprecated-read-notice.js
-
-**What it is:** When the agent reads a deprecated file, it adds the reason and that it should not be used as an example.
-
-**Why it exists:** The startup list gets lost among many things; the notice arrives right when the file enters the conversation. Once per file and session.
-
-**Who uses it:** The hook that runs after each read (Read) and each terminal command; in Codex, only the terminal. It starts turned off: `TYCON_DEPRECATED_READ_NOTICE=1` turns it on.
-
-**Where it is tested:** `scripts/tests/deprecated-notices.test.js` and case 64 of the bench
-
-**Detail:** [see](../maintaining/pieces-in-detail.md#scriptshooksdeprecated-read-noticejs)
-
 ## skills/tycon-pipeline/scripts/lib/deprecated.js
 
 **What it is:** It answers «is this path deprecated?»: the repo's committed list and the `harness-deprecated:` mark in a file's header.
 
-**Why it exists:** A single answer for everyone who needs it: the startup, the notice on read, the reviewers, the validator (VAL-C9), mech-check (DEPR-W1), the edit guard and the night. What it cannot look at it does not classify.
+**Why it exists:** A single answer for everyone who needs it: the startup, the reviewers, the validator (VAL-C9), mech-check (DEPR-W1), the edit guard and the night. What it cannot look at it does not classify.
 
-**Who uses it:** The deprecated code notices, `pipeline.js` and `on-deprecated-edit.js`.
+**Who uses it:** The deprecated code notice at startup, `pipeline.js` and `on-deprecated-edit.js`.
 
 **Where it is tested:** `skills/tycon-pipeline/scripts/tests/deprecated.test.js`
 

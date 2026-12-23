@@ -285,8 +285,6 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
     const re = eval(rx[1]);   // eslint-disable-line no-eval — la expresión del propio archivo
     assert.ok(re.test(`/a/${PLACE.PLACE_NAME}/specs/s.md`) && re.test(`/a/${PLACE.LEGACY_PLACE_NAME}/specs/s.md`) && !re.test(`/a/${PLACE.PLACE_NAME}-report-x/s.md`), `${f}: la expresión`);
   }
-  const scg = read('scripts/hooks/session-collision-guard.js');
-  assert.ok(scg.includes(`(${PLACE.LEGACY_PLACE_NAME}|${PLACE.PLACE_NAME}|agent-skills)$`), 'session-collision-guard: los dos nombres, como segmento');
   assert.ok(read('skills/tycon-pipeline/scripts/package-equivalence.js').includes(`'${PLACE.LEGACY_PLACE_NAME}', '${PLACE.PLACE_NAME}'`), 'package-equivalence: los dos nombres');
   // cada reconocedor declarado nombra los dos (por import o escritos)
   for (const e of shipped(LIST.recognizers, 'T13')) {

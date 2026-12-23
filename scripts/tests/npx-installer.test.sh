@@ -132,7 +132,7 @@ else no "T1 process.execPath (rc $RC, node de mentira: $(grep 'scripts/setup/har
 # ══ T6 / T41 · la máquina ya instalada: mira la punta y dice «al día», sin bajar nada ════════════
 : > "$LAB_RELEASE_LOG"
 run_npx > "$BASE/t6.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && grep -q 'al día' "$BASE/t6.out" && ! grep -q '2026.10.08.1' "$BASE/t6.out" && grep -qF "$(TYCON_DIR)/harness" "$BASE/t6.out" && [ "$(requests 'info/refs')" = 1 ] && [ "$(requests '/tar.gz/')" = 1 ] && [ "$(api_lines)" = 0 ]; then
+if [ "$RC" -eq 0 ] && grep -q 'al día' "$BASE/t6.out" && ! grep -q '2026.10.08.1' "$BASE/t6.out" && has_path "$(cat "$BASE/t6.out")" "$(TYCON_DIR)/harness" && [ "$(requests 'info/refs')" = 1 ] && [ "$(requests '/tar.gz/')" = 1 ] && [ "$(api_lines)" = 0 ]; then
   ok "T6/T41/8.46 T16 con el arnés ya instalado y la misma punta: dice «al día» con el lugar y sin número de versión; el paquete mira la punta y baja el árbol (info/refs y codeload, una vez) y nadie instala nada"
 else no "T6 máquina instalada al día (rc $RC, info/refs $(requests 'info/refs'), tar.gz $(requests '/tar.gz/')): $(brief "$BASE/t6.out")"; fi
 STATE_F="$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"
@@ -314,9 +314,11 @@ else no "8.46 T14 la línea con una URL con credencial (rc $RC): $(brief "$BASE/
 run_ix "--team=https://persona:CLAVE${A}CON-ARROBA${A}dev.azure.com/acme/proy/_git/perfil" > "$BASE/t14eq.out" 2>&1; RC=$?
 run_ix --team "HTTPS://persona:CLAVE-MAYUS${A}github.com/acme/perfil" --packs "it's" > "$BASE/t14may.out" 2>&1; RC2=$?
 run_ix --repo "https://persona:CLAVE-REPO${A}github.com/acme/arnes" > "$BASE/t14repo.out" 2>&1; RC3=$?
+# la comilla simple, como la lee la consola de cada sistema: PowerShell la dobla, bash la cierra y la escapa
+COMILLA="'it'\\''s'"; [ "$EN_WINDOWS" = 1 ] && COMILLA="'it''s'"
 if ! grep -q 'CLAVE' "$BASE/t14eq.out" && [ "$RC" -eq 2 ] && grep -qF 'https://dev.azure.com/acme/proy/_git/perfil' "$BASE/t14eq.out" \
    && ! grep -q 'CLAVE-REPO' "$BASE/t14repo.out" && [ "$RC3" -eq 2 ] && grep -qF 'https://github.com/acme/arnes' "$BASE/t14repo.out" \
-   && ! grep -q 'CLAVE-MAYUS' "$BASE/t14may.out" && [ "$RC2" -eq 2 ] && grep -qF "'it'\\''s'" "$BASE/t14may.out"; then ok "8.46 T14 tampoco con --team=URL, una clave con @ o el esquema en mayúsculas; una comilla simple queda bien entrecomillada"
+   && ! grep -q 'CLAVE-MAYUS' "$BASE/t14may.out" && [ "$RC2" -eq 2 ] && grep -qF -- "$COMILLA" "$BASE/t14may.out"; then ok "8.46 T14 tampoco con --team=URL, una clave con @ o el esquema en mayúsculas; una comilla simple queda bien entrecomillada"
 else no "8.46 T14 credencial en --team=URL, --repo o mayúsculas (rc $RC/$RC2/$RC3): $(brief "$BASE/t14eq.out" 200) | $(brief "$BASE/t14may.out" 200)"; fi
 # (T12) sin Claude Code ni Codex: 1 con las órdenes, sin bajar nada; con --tool no se mira
 harness_lab_tools none; harness_lab_tools_fresh_home; fresh846; : > "$LAB_RELEASE_LOG"
@@ -466,12 +468,18 @@ PKG_CALLS="$LAB/package-manager-calls.log"
 mkdir -p "$LAB/path-notar"
 for t in python3 bash uname env ls; do real="$(command -v "$t")" && ln -sf "$real" "$LAB/path-notar/$t"; done
 for t in brew apt apt-get sudo winget; do printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 0\n' "$t" "$PKG_CALLS" > "$LAB/path-notar/$t"; chmod +x "$LAB/path-notar/$t"; done
+# En Windows el instalador usa el tar del sistema por su ruta fija (<SystemRoot>\System32\tar.exe), no el del PATH, y
+# Node no arranca con otra SystemRoot: una máquina sin tar no se puede armar
+if [ "$EN_WINDOWS" = 1 ]; then
+  echo "⏭ npx-installer: T8 sin tar NO MEDIDO en Windows: el tar es el del sistema, por su ruta fija, y Node no arranca sin la carpeta del sistema"
+else
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"; H0="$(harness_lab_home_hash)"
 env -u TYCON_GITHUB_TOKEN PATH="$LAB/path-notar" "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --yes < /dev/null > "$BASE/t8.out" 2>&1; RC=$?
 case "$(uname -s)" in Darwin) WANT='brew install' ;; *) WANT='tar' ;; esac
 if [ "$RC" -eq 1 ] && grep -q "falta tar.*$WANT" "$BASE/t8.out" && grep -q 'no lo corro' "$BASE/t8.out" && [ ! -e "$PKG_CALLS" ] && [ "$(api_lines)" = 0 ] && [ "$(harness_lab_home_hash)" = "$H0" ]; then
   ok "T8 sin tar: sale 1 nombrándolo con su comando sugerido, sin correrlo, sin bajar nada y con la HOME igual"
 else no "T8 sin tar (rc $RC, gestores: $(cat "$PKG_CALLS" 2>/dev/null | tr '\n' ' ')): $(brief "$BASE/t8.out" 400)"; fi
+fi
 
 # ══ T7b · lo que el instalador lanza y lo que lee de la máquina: nada se calla ════════════════════════════════════════
 # un estado del arnés que está pero no se lee: no es «sin arnés» — avisa y sale 1, sin instalar encima
@@ -482,13 +490,18 @@ if [ "$RC" -eq 1 ] && grep -q 'harness-state.json' "$BASE/t7state.out" && grep -
   ok "T7 un estado del arnés que no se lee: sale 1 nombrándolo, sin red y sin instalar encima"
 else no "T7 estado ilegible (rc $RC, pedidos $(log_lines)): $(brief "$BASE/t7state.out" 300)"; fi
 rm -f "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"
-# un hijo cortado por una señal (un tar que se mata) se dice como tal, no como «comprimido cortado»; la temporal se borra
+# un hijo cortado por una señal (un tar que se mata) se dice como tal, no como «comprimido cortado»; la temporal se borra.
+# En Windows no hay señales (un proceso que se mata sale con un código) y el instalador usa el tar del sistema, no el del
+# PATH: ahí el caso se saltea con su motivo
+if [ "$EN_WINDOWS" = 1 ]; then echo "⏭ npx-installer: T7 un tar cortado por una señal NO MEDIDO en Windows: Windows no tiene señales y el instalador usa el tar del sistema por su ruta"
+else
 mkdir -p "$LAB/killed-tar-bin"; printf '#!/bin/sh\nkill -9 $$\n' > "$LAB/killed-tar-bin/tar"; chmod +x "$LAB/killed-tar-bin/tar"
 harness_lab_release_fresh_home; H0="$(harness_lab_home_hash)"
 env -u TYCON_GITHUB_TOKEN PATH="$LAB/killed-tar-bin:$PATH" "$REAL_NODE" "$PKG/index.js" --repo "$REPO" --profile minimal --yes < /dev/null > "$BASE/t7signal.out" 2>&1; RC=$?
 if [ "$RC" -eq 1 ] && grep -q 'SIGKILL' "$BASE/t7signal.out" && grep -q 'tar' "$BASE/t7signal.out" && [ "$(tmp_left)" = 0 ] && [ "$(harness_lab_home_hash)" = "$H0" ]; then
   ok "T7 un tar cortado por una señal: sale 1 nombrando la señal, sin temporal y con la HOME igual"
 else no "T7 hijo cortado por señal (rc $RC, temporales $(tmp_left)): $(brief "$BASE/t7signal.out" 300)"; fi
+fi
 
 # ══ T35 · el proxy y la CA ═════════════════════════════════════════════════════════════════════════════════════════
 harness_lab_release_fresh_home; : > "$LAB_RELEASE_LOG"

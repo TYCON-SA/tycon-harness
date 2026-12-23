@@ -47,7 +47,7 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
 2. **Se pregunta o no.** En una delicada se revisa siempre (`plan_review.delicate: always`). En una de rutina, de
    fábrica se le pregunta al dueño: justo antes de mostrarle el cuadro, `marker.js review-ask --kind plan`; con la
    respuesta, `marker.js review-answer --kind plan --choice review|skip|wait` (la coordinadora, con `--for-session
-   <sesión>`). Con el dueño ausente (la marca de ausente, o la pregunta sin respuesta pasados los minutos de
+   <sesión>`); la respuesta queda en el registro común de las firmas, con su copia en `gates.log`. Con el dueño ausente (la marca de ausente, o la pregunta sin respuesta pasados los minutos de
    `plan_review.owner_away_minutes`), según `plan_review.routine_owner_away`: revisar sin preguntar, esperar o seguir sin
    revisión. Con «seguir sin revisión», el plan lo firma el dueño.
 3. **Quién lanza la revisión.** Se lanza con «Armar el plan» cerrado y sin una pregunta abierta a la persona sobre esta
@@ -360,8 +360,8 @@ automático igual. Ante la duda, automática: **quien es persona se nombra con s
 de rol de agente, como «coordinadora» o «claude», queda automático; un correo `noreply` también).
 
 El límite, dicho para que nadie le pida más: el registro distingue tipos, **no prueba identidad**. Un agente que escribe
-el correo de una persona en `--approved-by` queda anotado como manual. Lo único firmado de verdad por una persona es lo
-que pasa por la terminal (la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
+el correo de una persona en `--approved-by` queda anotado como manual. Lo firmado de verdad por una persona es lo que
+pasa por su click en el cuadro o por su terminal (como la firma de los AC imposibles de verificar, `runtime-waiver`). El plan y la maqueta que la
 persona firma por su cuenta (con «firmo» en su terminal, `--terminal`, con su click en el cuadro o con su «aprobado»
 escrito) quedan manuales, a nombre del usuario de la máquina; un nombre escrito en el comando no cuenta. Por las demás
 vías (la ventana de permiso), sin `--approved-by` ni `--delegated-by`, la línea queda automática «sin nombrar». La maqueta la

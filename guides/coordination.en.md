@@ -38,6 +38,12 @@ could never be confirmed, so it is not written: the confirmed one is withdrawn f
 alive (her tab was closed), another session withdraws her with `marker.js withdraw-relay --session <her id>`, with the
 owner's click; the command refuses if the session list cannot be read cleanly or if that session is still alive.
 
+The designation, its confirmation and its withdrawal are kept in the common signature record (`signatures.jsonl`, in the
+state folder), with a copy in `gates.log` for an earlier version of the harness. Emptying `gates.log` no longer removes
+the coordinator or the answers to a review: deleting the common record does. To start from scratch, delete all three:
+`gates.log`, `signatures.jsonl` and `signatures-converted.json`. If only the common record is missing and `gates.log` has
+copies of what was there, the harness does not guess: it says the record cannot be read.
+
 On being designated, the session is told to read this guide, and it is told again after compacting or clearing its
 conversation, because that is when it gets lost. **Clearing the conversation takes away the designation**: for the harness
 it is another conversation. The session is told how to get it back, but does not get it back by itself: the owner has to
@@ -274,7 +280,8 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 
 ## Closing a session
 
-The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`. Before
+The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`, or with
+`--id <background id>` one Claude Code already closed, which has no session file. Before
 closing it checks five things, and if one is missing it does not close and says which:
 
 1. That it is idle: one running a command is not closed either.
@@ -483,6 +490,17 @@ included: the long-queue notice keeps proposing them. It has no switch: the way 
 With ready work, `keep-free` always writes it down: if at that moment the brake would not block (memory, a full review
 load or the sessions just opened), it says so and writes it anyway.
 
+**A session that fell is not left undecided.** With a session the coordination opened and Claude Code closed (low
+memory, hours idle), the same turn-closing brake won't let the turn end until the coordinator decides: she relaunches it
+(`coordination.js relaunch --id <id>`), closes it if it is clean (`coordination.js close --id <id>`, which finds it by its
+background job file even without a session file) or writes down why it waits and until when
+(`coordination.js keep-idle --reason "<why>" --until HH:MM`, at most 4 h; one covers every fallen session at that
+moment). Every one the coordination opened counts, without guessing whether work was left; the owner's do not, and
+without the launched-sessions record none counts. A relaunched one, also under another number, is decided. It does not
+block a turn the person started, even if another session or a background task arrives midway, nor its next close if
+something else blocked it: her answer stays the last thing they see. A wait written with a time is not erased by a later reason without one. owner-wait says it again every 30 minutes, or
+when its wait expires, until it is decided. Three blocks in a row and on the fourth it lets the turn close with a 30-min reason.
+
 **A frozen epic does not offer its stories.** Freezing an epic is decided by whoever sets priorities and is written in
 its description, in `epics-intro.md` (the same folder as the stories): a line that starts with `Congelada:` followed by
 the reason, for example `Congelada: se retoma después del cierre de año, hasta 2027-01-05`. Without «hasta» it lasts
@@ -605,8 +623,10 @@ The harness controls this, not anyone's memory:
   the second exited 77 because the other place was taken. The reservation did not help: it is not set while a large run
   is going (T-1123). Now the session keeps its place while the first runs, with
   `heavy-turn.js next --for "<what runs next>"`. When the first ends, the place stays its own for ten minutes and the
-  second uses it with no «arrancá» and no memory check. It is for a single next step: for a third, ask the coordinator
-  for a turn. It is not kept for a pass, and the kept place counts as a large run of the session: its pass waits, and
+  second uses it with no «arrancá» and no memory check. It is for a single next step: for three or more, the
+  coordinator gives the session turn with its hours (below), and several `command-replay.js` sets go in a single run,
+  with `--corpus` repeated (T-2148: three sessions went back to the queue between one set and the next on the night of
+  22/12). It is not kept for a pass, and the kept place counts as a large run of the session: its pass waits, and
   with its pass in flight the second does not start. Unused for ten minutes it frees itself, and the next take says so.
   The session frees it earlier with `heavy-turn.js release --held`. A coordinator who tries to reserve the
   next step for a session that is running gets this same path in the message.
@@ -700,8 +720,6 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
   without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
   queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without
   getting in, it stops holding the others back, and says so.
-- **One pull request per repo** (with the guard on). If a build stops a session with priority, the session writes down
-  its wait; until it opens its own, no other session opens a pull request in that repo. The wait expires after an hour.
 
 What is already running is never cut: an open session, a suite with the turn, a pass in flight, a pull request in the
 queue, a build. Two with priority: the one with the older choice goes first.
@@ -709,10 +727,9 @@ queue, a build. Two with priority: the one with the older choice goes first.
 **What it does not protect:**
 
 - A pull request that a person queues by hand gets in when that person queues it.
-- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue and
-  in the one-pull-request-per-repo guard.
-- The main queue only looks at the repos the harness declares: in a product repo, priority applies in the
-  one-pull-request-per-repo guard, not in the queue.
+- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue.
+- The main queue only looks at the repos the harness declares: in a product repo, priority does not change
+  the order of the pull requests.
 - A session reopened on the branch of a change with priority keeps it for up to 12 hours from the choice.
 
 ## The automatic reviews: what the coordinator does
@@ -1268,6 +1285,8 @@ is the only background console with which the owner can still sign with a click.
 - "<session>: la cerró Claude Code a las HH:MM por falta de memoria, quieta N min. Para levantarla: coordination.js relaunch --id <id>":
   Claude Code closes quiet background sessions on its own when the machine runs out of memory, and the harness cannot
   prevent it. The coordinator decides whether to bring it back: that uses memory again and counts for the cap.
+  If the coordination opened it and nobody decides it, the line comes back every 30 minutes with «Sigue sin decidir»:
+  relaunch it, close it (`close --id`) or write down its wait with `keep-idle --until`.
 
 - "un permiso para la persona: «<session>» pide «<tool>» en «<folder>» (<row>). Te da el cuadro owner-next…": a
   background session's permission arrived as a box (the next section). Each row is announced once.
@@ -1442,11 +1461,9 @@ the coordinator loads them with `add`. Only the coordinator saves the whole boar
 An assignment carries the number of its row (T-41), and the session puts it in what it is doing
 (`marker.js doing "T-41 · …"`).
 
-**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
-comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
-or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
-whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
-turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+**Old lists are not written any more.** A pending list that is no longer used can carry the mark `tycon:congelada` on its
+line 1 (in a comment: `<!-- tycon:congelada -->`): it tells whoever opens it that pending items go to the board. It is a
+note, not a brake.
 
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
@@ -1881,6 +1898,7 @@ product's. Each one, with its why.
 | A session that waits for a signature gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for something outside, with up to three light rows from the board; not the one that left its task in a pull request, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
 | Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status, `todo.md`, the baselines and the growth census do not count. It also adds what is outside (T-2097): the other machine's sessions, which reach the site with its office snapshot and come back through the signed board request («Kiko (máquina B)»), and the pushed `wt/*` branches not yet in main with a commit in the last 7 days («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` says it before the list is signed; with the site down it says «no pude mirar la otra máquina» and goes on. It neither stops nor orders: the coordinator decides the order (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
+| A session the coordination opened and Claude Code closed gets decided | freno | The same turn-closing hook: with an undecided fallen session it won't let the turn end until she relaunches it, closes it (`close --id`) or writes down its wait with a time (`keep-idle --until`, up to 4 h). Without the launched-sessions record, or in a turn the person started, it does not block; three blocks and on the fourth it lets the turn close with a 30-min reason. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |
 | Check a message for the team | nadie | The message goes out outside the machine. |

@@ -502,6 +502,8 @@ test('T26 LegacyNames_MigrateMachine_PermissionsOrderFormsAndBinaryPlist', () =>
   const rw = (t) => win.reduce((acc, r) => acc.replace(r.re, r.to), t);
   assert.strictEqual(rw(`node "C:/Users/x/tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:/Users/x/tcg/scripts/hooks/new-hook.js"');
   assert.strictEqual(rw(`node "C:\\Users\\x\\tcg\\scripts\\hooks\\${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg\\scripts\\hooks\\new-hook.js"');
+  // la raíz con `\` y lo de adentro con `/`: así queda un comando armado como `${raíz}/scripts/…`
+  assert.strictEqual(rw(`node "C:\\Users\\x\\tcg/scripts/hooks/${W.viejo}.js"`), 'node "C:\\Users\\x\\tcg/scripts/hooks/new-hook.js"', 'las dos barras en la misma ruta');
 });
 
 // ── sin respaldo no se reescribe, y se dice; un archivo que no se deja escribir no corta el resto
@@ -791,6 +793,22 @@ test('LegacyNames_KeysStateDashesAndLogFailure', (t) => {
   assert.strictEqual((r.stderr.match(/no pude anotar/g) || []).length, 1, `avisa una sola vez: ${r.stderr}`);
 });
 
+// ── un comando desplegado en Windows: la ruta lleva la letra del disco, con cualquiera de las dos barras ─────────
+test('LegacyNames_ResolveShimsInCommand_WindowsDrivePaths', () => {
+  const { resolveShimsInCommand } = lib();
+  const shims = { 'D:/a/h/old-hook.js': 'D:\\a\\h\\new-hook.js', 'D:\\a\\h\\old-hook.js': 'D:\\a\\h\\new-hook.js' };
+  const win = { platform: 'win32', targetOf: (p) => shims[p] || null };
+  assert.strictEqual(resolveShimsInCommand('node D:/a/h/run.js D:/a/h/old-hook.js', win), 'node D:/a/h/run.js D:/a/h/new-hook.js', 'la ruta entera, con sus barras');
+  assert.strictEqual(resolveShimsInCommand('node "D:\\a\\h\\old-hook.js" --gate', win), 'node "D:\\a\\h\\new-hook.js" --gate');
+  // una casa con espacio va entre comillas; una ruta con sus opciones en las mismas comillas se sigue leyendo sola
+  shims['D:/Ana Paz/old-hook.js'] = 'D:\\Ana Paz\\new-hook.js';
+  assert.strictEqual(resolveShimsInCommand('node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/old-hook.js"', win), 'node "D:/Ana Paz/run.js" --gate "D:/Ana Paz/new-hook.js"', 'hasta la comilla de cierre');
+  assert.strictEqual(resolveShimsInCommand('bash -c "D:/a/h/old-hook.js --gate"', win), 'bash -c "D:/a/h/new-hook.js --gate"');
+  // fuera de Windows, una letra con dos puntos no es un disco: la ruta empieza en la barra
+  const posix = { platform: 'linux', targetOf: (p) => (p === '/h/old-hook.js' ? '/h/new-hook.js' : null) };
+  assert.strictEqual(resolveShimsInCommand('X=a:/h/old-hook.js bash "/h/old-hook.js"', posix), 'X=a:/h/new-hook.js bash "/h/new-hook.js"');
+});
+
 // ── T21 · los controles no le exigen casos ni paridad a un reemplazo ────────────────────────────────────────────
 test('T21 LegacyNames_ShimMarkerExempt', () => {
   const lab = tmp('exempt');
@@ -968,6 +986,72 @@ test('T24 Export_BrokenMapBlocksCopyNotTheBeforeSnapshot', () => {
 });
 
 // ── T25 · todo require de lo que se copia a /opt está en lo que se copia ────────────────────────────────────────
+// Las funciones de una pieza que el freno instalado no llama nunca: su `require` no cuenta para T25, porque en /opt no
+// corre. Que ninguna sea alcanzable desde lo que el freno usa lo mide T25b; sin esa prueba, esta lista sería un agujero.
+// `gitAt` es la medición de usos de los nombres viejos (pide clean-git-env.js, que /opt no tiene).
+const FUERA_DEL_FRENO = Object.freeze({ 'scripts/lib/legacy-names.js': ['gitAt'] });
+// Las cargas que una pieza hace dentro de un try con respaldo: en /opt el archivo no está, la carga falla y la pieza
+// sigue con su respaldo. Su `require` no cuenta para T25; que cada una siga dentro de su try, y que el catch no tire,
+// lo mide T25c. `./signatures.js` es el catálogo de firmas: sin él, guard-record.js anota el nombre del salteo sólo si
+// está en su lista fija, y el freno de producción no le pasa ninguno.
+const OPCIONALES_EN_OPT = Object.freeze({ 'scripts/lib/guard-record.js': ['./signatures.js'] });
+/**
+ * El try que encierra la posición `i` de un texto, por llaves: el `try {` más cercano cuyo bloque sigue abierto en `i`,
+ * cerrado por un `} catch`. Devuelve el cuerpo del catch, o null si `i` no está dentro de un try con catch. Por texto:
+ * una llave dentro de un string la confunde, y ante la duda da null (la prueba da rojo, no verde).
+ */
+function tryDe(text, i) {
+  for (let t = text.lastIndexOf('try {', i); t >= 0; t = text.lastIndexOf('try {', t - 1)) {
+    let depth = 0; let k = text.indexOf('{', t);
+    for (; k < i; k++) { if (text[k] === '{') depth++; else if (text[k] === '}') depth--; if (depth === 0) break; }
+    if (k < i) continue;   // ese try se cerró antes de la carga
+    if (/\bfunction\b|=>/.test(text.slice(t, i))) return null;   // una función en el medio: la carga corre fuera del try
+    for (; k < text.length && depth > 0; k++) { if (text[k] === '{') depth++; else if (text[k] === '}') depth--; }
+    const m = /^\s*catch\s*(\([^)]*\))?\s*\{/.exec(text.slice(k));
+    if (!m) return null;
+    const abre = k + m[0].length - 1; let d = 0; let j = abre;
+    for (; j < text.length; j++) { if (text[j] === '{') d++; else if (text[j] === '}') { d--; if (d === 0) break; } }
+    return { catchBody: text.slice(abre + 1, j) };
+  }
+  return null;
+}
+/** Un texto escrito tal cual dentro de una expresión regular: todo carácter especial, la barra invertida incluida. */
+function escRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+/** Los renglones de un archivo que cargan `req` con un require literal. */
+function cargasDe(text, req) {
+  const esc = escRe(req);
+  return [...text.matchAll(new RegExp(`require\\(\\s*(['"])${esc}\\1\\s*\\)`, 'g'))].map((m) => m.index);
+}
+
+/** Las funciones de primer nivel de un archivo, con su texto sin comentarios de renglón (por texto: ante la duda, suma). */
+function funcionesDe(text) {
+  const out = new Map();
+  let cur = null;
+  for (const l of text.split('\n')) {
+    const m = /^(?:async\s+)?function\s+([A-Za-z0-9_$]+)|^(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=/.exec(l);
+    if (m) { cur = m[1] || m[2]; out.set(cur, []); }
+    if (cur) out.get(cur).push(l.replace(/\/\/.*$/, ''));
+  }
+  return out;
+}
+
+/** El texto del archivo sin el cuerpo de las funciones que el freno no llama. */
+function sinLoDeFuera(rel, text) {
+  const fuera = FUERA_DEL_FRENO[rel];
+  if (!fuera) return text;
+  const lines = text.split('\n');
+  const keep = [];
+  let dentro = false;
+  for (const l of lines) {
+    const m = /^(?:async\s+)?function\s+([A-Za-z0-9_$]+)|^(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=/.exec(l);
+    if (m) dentro = fuera.includes(m[1] || m[2]);
+    if (!dentro) keep.push(l);
+  }
+  return keep.join('\n');
+}
+
 test('T25 ProdGuard_ArchivosRequireClosure', () => {
   const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
   const m = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh);
@@ -982,15 +1066,16 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
   const r = /\nNOMBRE_VIEJO_CONSTANCIA=(\S+)/.exec(sh);
   if (r) {
     set.add(`scripts/${r[1]}`);
-    assert.match(sh, /\ninstalar scripts\/production\/guard-libs\/lib\/guard-record\.js\s+"\$DESTINO\/\$NOMBRE_VIEJO_CONSTANCIA"/, 'se instala la biblioteca con el nombre de antes');
+    assert.match(sh, /\ninstalar scripts\/lib\/guard-record\.js\s+"\$DESTINO\/\$NOMBRE_VIEJO_CONSTANCIA"/, 'se instala la biblioteca con el nombre de antes');
   }
   const missing = [];
   for (const rel of files) {
     const abs = path.join(RAIZ, rel);
-    const text = fs.readFileSync(abs, 'utf8');
+    const text = sinLoDeFuera(rel, fs.readFileSync(abs, 'utf8'));
     if (!/\.js$/.test(rel) && !/^#!.*\bnode\b/.test(text)) continue;
     const reqs = [];
-    for (const r of text.matchAll(/require\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/g)) reqs.push(path.join(path.dirname(enOpt(rel)), r[2]));
+    const opcionales = OPCIONALES_EN_OPT[rel] || [];
+    for (const r of text.matchAll(/require\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/g)) if (!opcionales.includes(r[2])) reqs.push(path.join(path.dirname(enOpt(rel)), r[2]));
     for (const r of text.matchAll(/require\(\s*path\.join\(\s*__dirname\s*,([^)]*)\)\s*\)/g)) {
       const parts = [...r[1].matchAll(/(['"])([^'"]+)\1/g)].map((x) => x[2]);
       if (parts.length === r[1].split(',').filter((x) => x.trim()).length) reqs.push(path.join(path.dirname(enOpt(rel)), ...parts));
@@ -1008,6 +1093,69 @@ test('T25 ProdGuard_ArchivosRequireClosure', () => {
   // plantillas y los datos del instalador se usan de otra forma)
   const sinPaso = files.filter((rel) => /\.js$/.test(rel)).filter((rel) => !new RegExp(`\\ninstalar ${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s`).test(sh));
   assert.deepStrictEqual(sinPaso, [], `archivos de ARCHIVOS sin su línea «instalar»: ${sinPaso.join(' · ')}`);
+});
+
+// ── T25b · lo que T25 deja afuera, el freno instalado no lo llama ─────────────────────────────────────────────────
+// Desde cada función de la pieza que nombran los otros archivos de /opt (`legacy.loadMap`, `require('./legacy-names.js')
+// .aliasArgv`…), se sigue por texto lo que cada una nombra adentro del archivo. Ninguna de FUERA_DEL_FRENO puede
+// aparecer: si aparece, el freno instalado podría pedir un módulo que /opt no tiene y quedarse sin contestar.
+test('T25b ProdGuard_FueraDelFrenoInalcanzable', () => {
+  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
+  const files = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh)[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const [rel, fuera] of Object.entries(FUERA_DEL_FRENO)) {
+    assert.ok(files.includes(rel), `${rel} está en FUERA_DEL_FRENO pero no viaja a /opt: sacalo de la lista`);
+    const base = path.basename(rel);
+    const piezas = funcionesDe(fs.readFileSync(path.join(RAIZ, rel), 'utf8'));
+    for (const f of fuera) assert.ok(piezas.has(f), `${rel} ya no tiene ${f}: sacalo de FUERA_DEL_FRENO`);
+    // lo que los otros archivos de /opt le piden
+    const entradas = new Set();
+    for (const otro of files.filter((x) => x !== rel && /\.js$/.test(x))) {
+      const t = fs.readFileSync(path.join(RAIZ, otro), 'utf8');
+      if (!t.includes(base)) continue;
+      const alias = [...t.matchAll(new RegExp(`(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=[^\\n]*require\\([^)]*${escRe(base)}`, 'g'))].map((x) => x[1]);
+      for (const a of alias) for (const x of t.matchAll(new RegExp(`\\b${escRe(a)}\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+      for (const x of t.matchAll(new RegExp(`require\\([^)]*${escRe(base)}['"]\\)\\.([A-Za-z0-9_$]+)`, 'g'))) entradas.add(x[1]);
+    }
+    assert.ok(entradas.size > 0, `no encontré qué le piden a ${rel} los archivos de /opt: la prueba no estaría midiendo nada`);
+    // «main» casa con require.main: la entrada de consola no la llama nadie de /opt
+    const nombres = [...piezas.keys()].filter((x) => x !== 'main');
+    const visto = new Set();
+    const camino = new Map([...entradas].map((e) => [e, [e]]));
+    const cola = [...entradas];
+    while (cola.length) {
+      const n = cola.shift();
+      if (visto.has(n) || !piezas.has(n)) continue;
+      visto.add(n);
+      const cuerpo = piezas.get(n).join('\n');
+      for (const o of nombres) {
+        if (o === n || visto.has(o)) continue;
+        if (new RegExp(`\\b${escRe(o)}\\b`).test(cuerpo)) { if (!camino.has(o)) camino.set(o, [...camino.get(n), o]); cola.push(o); }
+      }
+    }
+    for (const f of fuera) assert.ok(!visto.has(f), `el freno instalado llega a ${rel} ${f}: ${(camino.get(f) || []).join(' → ')}`);
+  }
+});
+
+// ── T25c · lo que T25 deja afuera por opcional, se carga dentro de un try con respaldo ───────────────────────────────
+// Cada carga de OPCIONALES_EN_OPT está entre un `try {` y su `catch`, sin otra función en el medio, y el catch no tira:
+// en /opt el archivo no está y la pieza tiene que seguir. Sin esta prueba, la lista dejaría pasar una carga suelta.
+test('T25c ProdGuard_OpcionalesDentroDeSuTry', () => {
+  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'install-guard.sh'), 'utf8');
+  const files = /\nARCHIVOS=\(\n([\s\S]*?)\n\)/.exec(sh)[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const [rel, opcionales] of Object.entries(OPCIONALES_EN_OPT)) {
+    assert.ok(files.includes(rel), `${rel} está en OPCIONALES_EN_OPT pero no viaja a /opt: sacalo de la lista`);
+    const text = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+    for (const req of opcionales) {
+      assert.ok(!files.some((f) => f.endsWith(req.replace(/^\.\//, '/'))), `${req} ya viaja a /opt: sacalo de OPCIONALES_EN_OPT`);
+      const cargas = cargasDe(text, req);
+      assert.ok(cargas.length > 0, `${rel} ya no carga ${req}: sacalo de OPCIONALES_EN_OPT`);
+      for (const i of cargas) {
+        const t = tryDe(text, i);
+        assert.ok(t, `${rel}: la carga de ${req} no está dentro de un try con su catch`);
+        assert.ok(!/\bthrow\b/.test(t.catchBody), `${rel}: el catch de ${req} tira: en /opt la pieza se cortaría`);
+      }
+    }
+  }
 });
 
 // ── laboratorio del mapa ─────────────────────────────────────────────────────────────────────────────────────────

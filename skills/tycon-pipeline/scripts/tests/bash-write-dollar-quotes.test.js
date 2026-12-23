@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -141,4 +141,40 @@ test('T8 NulConColaEntreComillas_YCarpetaDeCd', () => {
   assert.strictEqual(c.freno(String.raw`cd $'sp\x65cs'; rm story-1.1.md`), HISTORIA, 'la carpeta del cd decodificada');
   assert.strictEqual(c.freno(String.raw`cd $'specs\0zz'; rm story-1.1.md`), HISTORIA, 'la carpeta del cd cortada en el NUL');
   assert.strictEqual(c.freno(String.raw`cd $'not\x61s'; rm a.txt`), '', 'otra carpeta pasa');
+});
+
+// El freno con el lector común de otra versión, en un proceso aparte (el lector se cambia antes de cargar el freno): sin
+// lector o sin sus decodificadores de `$'…'`, el freno no carga y frena todo, también lo que no los necesita
+test('T9 LectorComunDeOtraVersion_NoCarga', () => {
+  const lab = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('reader-version');
+  raices.push(lab.dir);
+  const home = fs.realpathSync(lab.home);
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline'), { recursive: true });
+  const preload = path.join(lab.dir, 'other-reader.js');
+  fs.writeFileSync(preload, [
+    "'use strict';",
+    "const Module = require('module');",
+    "const load = Module._load;",
+    "const tail = ['', 'scripts', 'lib', 'shell-parse.js'].join(require('path').sep);",
+    'Module._load = function (request, parent, ...rest) {',
+    "  let file = ''; try { file = Module._resolveFilename(request, parent); } catch { file = ''; }",
+    '  if (!file.endsWith(tail)) return load.call(this, request, parent, ...rest);',
+    "  if (process.env.OTHER_READER === 'missing') throw new Error('reader not loaded');",
+    '  const m = load.call(this, request, parent, ...rest);',
+    "  if (process.env.OTHER_READER === 'decoders') { delete m.decodeAnsiC32; delete m.decodeAnsiCZsh; }",
+    '  return m;',
+    '};',
+  ].join('\n'));
+  const verdict = (command, other) => {
+    const r = spawnSync(process.execPath, ['-r', preload, path.join(SCRIPTS, 'on-bash-write-gate.js')], {
+      input: JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: home, tool_input: { command } }),
+      encoding: 'utf8', cwd: home, env: { ...lab.env, OTHER_READER: other }, windowsHide: true,
+    });
+    return r.status === 2 ? (String(r.stderr).split('\n').find((l) => l.includes('⛔')) || 'frena') : '';
+  };
+  for (const command of [String.raw`echo $'a\x41'`, 'bash g.sh', 'echo hola']) {
+    assert.match(verdict(command, 'decoders'), /NO PUDO CARGARSE ENTERO/, `sin sus decodificadores no carga: ${command}`);
+  }
+  assert.strictEqual(verdict(String.raw`echo $'hola'`, ''), '', 'con el lector al día pasa');
+  assert.match(verdict('echo hola', 'missing'), /NO PUDO CARGARSE ENTERO/, 'sin lector no carga');
 });

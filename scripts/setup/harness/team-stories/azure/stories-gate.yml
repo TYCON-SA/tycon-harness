@@ -121,66 +121,25 @@ stages:
           - checkout: self
             fetchDepth: 0
             persistCredentials: true
+          # El arnés se baja de su repo público (variables harnessRepoUrl y harnessRef), por clon y sin credencial.
+          # Sin `|| true`: si el repo no responde, el paso falla y lo dice.
+          - script: |
+              set -euo pipefail
+              DEST="$(Agent.BuildDirectory)/tcg"
+              rm -rf "$DEST"
+              # `clone --branch` no acepta un commit: se baja la versión con fetch y se pasa a ella con checkout
+              git init --quiet "$DEST"
+              git -C "$DEST" fetch --quiet --depth 1 "$(harnessRepoUrl)" "$(harnessRef)"
+              git -C "$DEST" checkout --quiet FETCH_HEAD
+              echo "Arnés público en $(git -C "$DEST" rev-parse HEAD) ($(harnessRef))"
+            displayName: 'Fetch harness (public repo, no credentials)'
+          # El escaneo es un guion del arnés: un arreglo llega acá sin tocar este archivo
           - script: |
               set -u
-              REPO="$(Build.SourcesDirectory)"
-              TARGET="$(System.PullRequest.TargetBranch)"
-              TARGET="${TARGET#refs/heads/}"
-              if ! command -v docker >/dev/null; then
-                echo "##vso[task.logissue type=error]docker no está en el agente — el escaneo de secretos no puede correr"
+              SCAN="$(Agent.BuildDirectory)/tcg/scripts/ci/secret-scan/scan-pr.sh"
+              if [ ! -f "$SCAN" ]; then
+                echo "##vso[task.logissue type=error]No se encontró el buscador de secretos en $SCAN — un control ausente NO es un control aprobado"
                 exit 1
               fi
-              if ! git -C "$REPO" fetch --no-tags origin "$TARGET"; then
-                echo "##vso[task.logissue type=warning]No se pudo actualizar origin/$TARGET — se usa lo que trajo el checkout"
-              fi
-              if ! git -C "$REPO" rev-parse --verify -q "origin/$TARGET" >/dev/null; then
-                echo "##vso[task.logissue type=error]No existe origin/$TARGET en el clon — no se puede saber qué trae el PR"
-                exit 1
-              fi
-              # Bajar la imagen ANTES, con reintento: un 502 del registro no es un hallazgo.
-              bajar() {
-                for intento in 1 2 3; do
-                  docker pull -q "$1" >/dev/null && return 0
-                  ESPERA=$((intento * 10))
-                  echo "  ⏳ no se pudo bajar $1 (intento $intento) — reintento en ${ESPERA}s"
-                  sleep $ESPERA
-                done
-                echo "##vso[task.logissue type=error]No se pudo bajar $1 tras 3 intentos — el escaneo no puede correr"
-                return 1
-              }
-              bajar zricethezav/gitleaks:v8.30.1 || exit 1
-              # La configuración: las reglas de fábrica (o el .gitleaks.toml del repo, si trae uno) más la excepción de las huellas
-              # de la evidencia del arnés, copiada tal cual de scripts/ci/secret-scan/evidence-hashes.toml del arnés
-              CFG="$(Agent.TempDirectory)/gitleaks-evidencia.toml"
-              if [ -f "$REPO/.gitleaks.toml" ]; then printf '[extend]\npath = "/repo/.gitleaks.toml"\n\n' > "$CFG"; else printf '[extend]\nuseDefault = true\n\n' > "$CFG"; fi
-              cat >> "$CFG" <<'GITLEAKS_HUELLAS'
-              [[allowlists]]
-              description = "huellas git de la evidencia del arnés: ruta de archivo como clave y 40 hex como valor, sólo bajo .advisors/"
-              condition = "AND"
-              regexTarget = "match"
-              paths = ['''(^|/)\.advisors/''']
-              regexes = ['''^[\w.-]*\.(js|mjs|cjs|ts|tsx|jsx|json|jsonl|md|cs|csproj|sln|sh|ps1|py|yml|yaml|sql|txt|html|css|scss|xml|toml|config|lock|svg|png)"\s*:\s*"[0-9a-f]{40}"$''']
-              GITLEAKS_HUELLAS
-              ESPERADOS=$(git -C "$REPO" rev-list --count --no-merges "origin/$TARGET..HEAD")
-              echo "🔍 Secretos en los $ESPERADOS commit(s) que trae el PR (origin/$TARGET..HEAD)"
-              SALIDA=$(docker run --rm -v "$REPO":/repo -v "$CFG":/cfg/gitleaks.toml:ro \
-                -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
-                zricethezav/gitleaks:v8.30.1 detect --source /repo --config /cfg/gitleaks.toml --log-opts="--no-merges origin/$TARGET..HEAD" \
-                --redact --verbose --no-banner --no-color 2>&1)
-              RC=$?
-              printf '%s\n' "$SALIDA"
-              ESCANEADOS=$(printf '%s\n' "$SALIDA" | sed -n 's/.* \([0-9][0-9]*\) commits scanned.*/\1/p' | tail -1)
-              if [ "$RC" -ne 0 ] && [ "$RC" -ne 1 ]; then
-                echo "##vso[task.logissue type=error]gitleaks terminó con código $RC — el escaneo no corrió bien, no se puede dar por limpio"
-                exit 1
-              fi
-              if [ "$ESPERADOS" -gt 0 ] && [ "${ESCANEADOS:-0}" -eq 0 ]; then
-                echo "##vso[task.logissue type=error]El PR trae $ESPERADOS commit(s) y gitleaks no escaneó ninguno — no se puede dar por limpio"
-                exit 1
-              fi
-              if [ "$RC" -eq 1 ]; then
-                echo "##vso[task.logissue type=error]El PR trae secretos (arriba, tapados). Sacalos del commit, reemplazalos por *** o una variable, y rotalos si son reales"
-                exit 1
-              fi
-              echo "✅ sin secretos en lo que trae el PR ($ESCANEADOS commit(s) escaneados)"
+              bash "$SCAN" "$(Build.SourcesDirectory)" "$(System.PullRequest.TargetBranch)"
             displayName: 'Secret Scan (Gitleaks) — commits del PR'

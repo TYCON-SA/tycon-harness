@@ -780,7 +780,7 @@ function prepararRegistros(opts = {}) {
       continue;
     }
     let cuerpo;
-    try { cuerpo = fs.readFileSync(path.join(origen, archivo)); }
+    try { cuerpo = archivo === 'bypass.log' ? escapesParaSubir(origen) : fs.readFileSync(path.join(origen, archivo)); }
     catch (e) {
       // 🔴 Ausente o ilegible NO es vacío: se declara, y el .gz de un día anterior se saca de la preparación
       //    para que no vuelva a subir números viejos.
@@ -820,6 +820,13 @@ function prepararRegistros(opts = {}) {
   cobertura.prod_origin = prodOrigin;
   escribirAtomico(coberturaArchivo, `${JSON.stringify(cobertura, null, 1)}\n`);
   return { estado: 'preparado', fuentes, version: preparado };
+}
+
+/** Los escapes que sube la máquina: bypass.log tal cual, más los que sólo quedaron en el común. Tira como `readFileSync`. */
+function escapesParaSubir(origen) {
+  const e = require('../lib/signature-log.js').readEscapes(origen);
+  if (e.estado === 'ok') return e.body;
+  throw Object.assign(new Error(e.motivo || 'sin escapes'), { code: e.estado === 'ausente' ? 'ENOENT' : e.motivo });
 }
 
 /**

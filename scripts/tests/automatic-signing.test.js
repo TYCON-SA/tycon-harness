@@ -83,15 +83,6 @@ test('AutomaticSigning_Tramite_SinVentanaNiCuadro', (t) => {
   assert.match(sinHuella.texto, /no pude leer la huella de esta máquina/);
 });
 
-// 🔴 Falla con: liberar a otra sesión frenada (write-after-release) sale por trámite, sin que nadie mire lo que escribió
-//    el comando: se le adelanta a la coordinadora designada, y el guion después la rechaza.
-test('AutomaticSigning_ReleaseWriteAfterForOtherSession_NotByTramite @story-8.320 @ac-7', (t) => {
-  const casa = casaNueva(t);
-  const r = pedir(casa, `node ${MARKER} release-write-after --for-session ses-b --reason "miré la historia"`, { tramite: DE_TRAMITE });
-  assert.notStrictEqual(r.via, 'automatica', r.texto);
-  assert.ok(!vigentes(casa).some((f) => JSON.parse(fs.readFileSync(path.join(ow.carpeta(casa), f), 'utf8')).via === 'automatica'), 'sin registro de trámite');
-});
-
 // 🔴 Falla con: la refirma tras traer main que todavía pide firma (por trámite, por la ventana o por el cuadro), o que
 //    deja una constancia. Ya no se firma (T-949): la revisión acepta la constancia del dueño más lo que trajo main.
 test('AutomaticSigning_RefirmaTrasTraerMain_NoPideNiEscribeNada @T-949', (t) => {
@@ -186,10 +177,10 @@ test('AutomaticSigning_ElGuionFirmaConLaConstanciaDelArnes', (t) => {
   assert.strictEqual(r.via, 'delegacion');
   assert.strictEqual(r.automatica, true);
   assert.match(avisos, /firma de trámite, la dio el arnés/);
-  const g = leer(casa, 'gates.log').filter((x) => x.name === 'plan-approval-signed');
-  assert.strictEqual(g.length, 1);
-  assert.strictEqual(g[0].via, 'automatica');
-  const c = leer(casa, 'signatures.jsonl').filter((x) => x.signature === 'plan-approval');
+  // lo que leen los frenos: la firma del registro común
+  const g = require('../lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon);
+  assert.deepStrictEqual(g.map((x) => [x.name, x.via]), [['plan-approval-signed', 'automatica']]);
+  const c =leer(casa, 'signatures.jsonl').filter((x) => x.signature === 'plan-approval');
   assert.strictEqual(c.length, 1);
   assert.strictEqual(c[0].via, 'automatic');
   assert.strictEqual(c[0].signer, A.FIRMANTE);

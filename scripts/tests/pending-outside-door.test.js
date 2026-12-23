@@ -1,14 +1,14 @@
 'use strict';
 /*
  * pending-outside-door.test.js — los pendientes escritos fuera de la puerta (T-596): el detector
- * (scripts/lib/pending/outside-door.js) y el aviso de arranque (scripts/hooks/pending-outside-notice.js).
- * Cada caso arma su repo y su carpeta de estado temporales, con fechas de commit fijas.
+ * (scripts/lib/pending/outside-door.js) y el control del commit (scripts/ci/check-frozen-pending.js).
+ * Cada caso arma su repo temporal, con fechas de commit fijas.
  *
- * stable-data: las fechas de los commits y el reloj del aviso son fijos.
+ * stable-data: las fechas de los commits son fijas.
  *
  * T1 FueraDeLaPuerta_DeudaNueva_SeVe                 T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta
  * T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo  T4 FueraDeLaPuerta_FinesDeRenglonDeWindows
- * T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza     T6 FueraDeLaPuerta_SinGit_NoMedido
+ * T6 FueraDeLaPuerta_SinGit_NoMedido
  * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero
  * T9 FueraDeLaPuerta_PreCommit_MergeEnCurso          T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones
  */
@@ -21,8 +21,6 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const OD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'outside-door.js'));
-const AVISO = path.join(ROOT, 'scripts', 'hooks', 'pending-outside-notice.js');
-const N = require(AVISO);
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -111,40 +109,11 @@ test('T4 FueraDeLaPuerta_FinesDeRenglonDeWindows @T-596: un todo.md con \\r\\n (
   assert.deepStrictEqual(d.hits.map((h) => [h.sha, h.key]).sort(), [[r.shas[2], 'DEF-3.1-win'], [r.shas[2], 'texto:sin clave en Windows']].sort());
 });
 
-test('T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza @T-596: el aviso nombra cada pendiente una vez, con el comando de la puerta; lo de antes de la mudanza o de hace más de 7 días calla', () => {
-  const r = repo([
-    { date: '2026-12-05T10:00:00Z', files: { [TODO]: `${base}- [ ] [DEF-0.9-antes] antes de la mudanza\n` } },
-    { date: '2026-12-08T10:00:00Z', files: { [TODO]: `${base}- [ ] [DEF-0.9-antes] antes de la mudanza\n- [ ] [DEF-2.2-a-mano] escrita a mano\n` } },
-  ]);
-  const estado = tmp('estado-');
-  const ahora = Date.parse('2026-12-09T12:00:00Z');
-  const l = N.lines({ cwd: r.dir, now: ahora, stateDir: estado });
-  assert.strictEqual(l.length, 2, l.join('\n'));
-  assert.match(l[0], /pendiente fuera de la puerta en .*: una deuda «DEF-2\.2-a-mano» se escribió en tasks\/todo\.md \(commit [0-9a-f]{8}, 2026-12-08\)/);
-  assert.match(l[1], /scripts[\\/]tools[\\/]pending\.js" create --kind/);
-  assert.ok(!l.join('\n').includes('DEF-0.9-antes'), 'lo de antes de la mudanza se escribió donde correspondía');
-  assert.deepStrictEqual(N.lines({ cwd: r.dir, now: ahora, stateDir: estado }), [], 'lo ya avisado no se repite');
-  assert.deepStrictEqual(N.lines({ cwd: r.dir, now: Date.parse('2026-12-20T12:00:00Z'), stateDir: tmp('estado-') }), [], 'de hace más de 7 días, calla');
-  // el gancho entero: sale 0 y dice lo mismo; apagado, calla
-  const casa = tmp('casa-');
-  const correr = (extra) => spawnSync(process.execPath, [AVISO], { cwd: r.dir, env: env({ HOME: casa, USERPROFILE: casa, TYCON_PENDING_OUTSIDE_NOW: '2026-12-09T12:00:00Z', ...extra }), encoding: 'utf8' });
-  const apagado = correr({ TYCON_PENDING_OUTSIDE_NOTICE: '0' });
-  assert.strictEqual(apagado.status, 0);
-  assert.strictEqual(apagado.stdout, '');
-  const g = correr({});
-  assert.strictEqual(g.status, 0, g.stderr);
-  assert.match(g.stdout, /DEF-2\.2-a-mano/);
-  assert.strictEqual(correr({}).stdout, '', 'la segunda sesión ya no lo repite');
-});
-
-test('T6 FueraDeLaPuerta_SinGit_NoMedido @T-596: una carpeta que no es un repo es «no medido» en el detector, y el aviso calla sin fallar', () => {
+test('T6 FueraDeLaPuerta_SinGit_NoMedido @T-596: una carpeta que no es un repo es «no medido» en el detector', () => {
   const d = tmp('sin-git-');
   const r = OD.detect(d, { since: '2026-12-07' });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /no pude leer la historia/);
-  assert.deepStrictEqual(N.lines({ cwd: d, now: Date.parse('2026-12-09T12:00:00Z') }), []);
-  assert.strictEqual(N.desde(Date.parse('2026-12-09T12:00:00Z')), N.DESDE, 'antes de los 7 días, desde la mudanza');
-  assert.strictEqual(N.desde(Date.parse('2027-01-20T12:00:00Z')), '2027-01-13');
 });
 
 test('T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado @T-596: check-frozen-pending.js mira el índice contra el último commit: abrir una deuda sale 1 y dice cuál; cerrar una o pasar el archivo a \\r\\n sale 0', () => {
@@ -214,7 +183,20 @@ test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo
   assert.doesNotMatch(added.stderr, /DEF-2\.2-de-main/);
 });
 
-// ── plazos en Windows (8/12): git que no contesta al arrancar ─────────────────────────────────────────────────────────
+test('FueraDeLaPuerta_PreCommit_MergeSinMirar_NoMedido: si git no dice dónde está su carpeta no se sabe si hay un merge en curso: sale 3, no lo mide como un commit común', (t) => {
+  // 🔴 mutación: leer esa falla como «ningún otro padre»
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const r = repo([{ date: '2026-12-01T10:00:00Z', files: { [TODO]: `# TODO\n${OD.MARCA}\n` } }]);
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = tmp('git-sin-carpeta-');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = --absolute-git-dir ] && { echo "fatal: simulado" >&2; exit 128; }; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const look = (extra) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'check-frozen-pending.js'), '--repo', r.dir], { env: env(extra), encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(look().status, 0);
+  const blind = look({ PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  assert.strictEqual(blind.status, 3, blind.stderr);
+  assert.match(blind.stderr, /⛔ no pude mirar si hay un merge en curso \(fatal: simulado\): no medido\./);
+});
+
 // 🔴 mutación: leer la casilla abierta con un solo espacio (el control de las aprobaciones, retirado en T-639, la leía
 // con varios espacios o un tabulador: ese renglón entraría sin freno), o dejar que un commit saque la marca de congelado
 // (el siguiente abriría lo que quisiera).
@@ -261,22 +243,4 @@ test('T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones @T-639: todo
   // borrar el archivo entero no abre nada
   git(r.dir, ['rm', '--quiet', '-f', TODO]);
   assert.strictEqual(mirar().status, 0, 'borrar el archivo congelado no abre un pendiente');
-});
-
-test('Notice_GitSinRespuesta_LoDiceEnVezDeCallar — @fix-plazos', (t) => {
-  // 🔴 mutación: leer el plazo vencido como «no es un repo» (el aviso callaba)
-  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pending-git-lento-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-  const bin = path.join(base, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\n/bin/sleep 2\necho /no/importa\n', { mode: 0o755 });
-  const N = require(path.join(__dirname, '..', 'hooks', 'pending-outside-notice.js'));
-  const antes = { PATH: process.env.PATH, plazos: { ...N.PLAZOS_GIT } };
-  process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
-  t.after(() => { process.env.PATH = antes.PATH; Object.assign(N.PLAZOS_GIT, antes.plazos); });
-  Object.assign(N.PLAZOS_GIT, { corto: 300, largo: 600 });
-  const lineas = N.lines({ cwd: base });
-  assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
-  assert.match(lineas[0], /no pude saber si .* es un repo \(git no contestó en 0\.3 s ni en un segundo intento de 0\.6 s/);
 });

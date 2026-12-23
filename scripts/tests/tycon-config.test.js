@@ -38,6 +38,8 @@ const LIB = path.join(SCRIPTS, 'lib', 'tycon-config.js');
 const HOOK = path.join(SCRIPTS, 'hooks', 'engram-pre-commit.sh');
 
 function tmp(p) { return fs.mkdtempSync(path.join(os.tmpdir(), p)); }
+// la copia del freno de producción, cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+const { guardLib } = require('./lib/guard-opt.js');
 function casa() { const h = tmp('tcfg-home-'); fs.mkdirSync(path.join(h, '.claude'), { recursive: true }); return h; }
 /** Un «arnés» de mentira: sólo la carpeta donde vive `perfil-equipo.json` (objeto → JSON; string → tal cual). */
 function arnesCon(perfil) {
@@ -2601,7 +2603,7 @@ test('Llave_SignatureList_ValidaOnYOff (T16) — @story-8.153 @ac-16', () => {
   fs.writeFileSync(path.join(arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { signature_list: 'on' } }));
   assert.strictEqual(cargar({ home: casa(), arnes, env: {} }).valores.approvals.signature_list, 'on');
   // la copia del freno de producción la acepta: si no, leería como roto un perfil que la trae
-  assert.deepEqual(require(path.join(SCRIPTS, 'production', 'guard-libs', 'lib', 'tycon-config.js')).cargar({ home: casa(), arnes, env: {} }).errores, []);
+  assert.deepEqual(guardLib('lib/tycon-config.js').cargar({ home: casa(), arnes, env: {} }).errores, []);
 });
 
 // ── Los topes del camino corto (short_path) se configuran en el perfil del equipo (@story-8.182) ─────────────────────
@@ -2709,7 +2711,7 @@ test('T6 Config_MaquinaYVariable_NoCuentan @story-8.182 @ac-6 — la clave en la
 
 test('T25 CopiaDelFreno_AceptaLasClaves @story-8.182 @ac-11 — un perfil con short_path, leído con la copia del freno, no se invalida', () => {
   const arnes = arnesCon({ short_path: { coordinator_max_files: 4, max_files: 10 } });
-  const copia = require(path.join(SCRIPTS, 'production', 'guard-libs', 'lib', 'tycon-config.js'));
+  const copia = guardLib('lib/tycon-config.js');
   assert.deepEqual(copia.cargar({ home: casa(), arnes, env: {} }).errores, []);
   // y la máquina con la clave tampoco la rompe para el freno (allí no se usa, pero no se lee como rota)
   const home = casa();
@@ -2718,8 +2720,8 @@ test('T25 CopiaDelFreno_AceptaLasClaves @story-8.182 @ac-11 — un perfil con sh
 });
 
 test('RetireD_GuardConfigCopyOnlyNewKeys @story-8.15 @ac-14 — la copia del freno lee paths e ignora rutas diciéndolo; la del arnés lee los dos', () => {
-  const copia = require(path.join(SCRIPTS, 'production', 'guard-libs', 'lib', 'tycon-config.js'));
-  const reposCopia = require(path.join(SCRIPTS, 'production', 'guard-libs', 'lib', 'repos-root.js'));
+  const copia = guardLib('lib/tycon-config.js');
+  const reposCopia = guardLib('lib/repos-root.js');
   const viejo = 'ru' + 'tas';   // el nombre de antes de la sección, armado (como en las pruebas de nombres)
   const raiz = tmp('tcfg-repos-');
   // sólo con el nombre de antes: la copia lo ignora y lo dice; el arnés lo sigue leyendo
@@ -2843,6 +2845,11 @@ test('Config_FirmaRetirada_SeSacaYSeAvisa — la lista sigue valiendo sin la fir
   assert.match(c.retiradas.find((r) => r.clave === 'approvals.delegated_signing').motivo, /pending-approval \(.+\): esa firma ya no existe/);
   // el sitio lee el mismo perfil y no lo rechaza
   assert.equal(parse(JSON.stringify(perfilViejo)).ok, true);
+  // la de liberar la sesión frenada, retirada con el freno de escrituras de después
+  assert.ok(cat.isRetired('write-after-release') && !cat.isId('write-after-release'));
+  const conLiberar = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'write-after-release'], owner_only: ['write-after-release'] } }) });
+  assert.deepEqual(conLiberar.errores, []);
+  assert.deepEqual(conLiberar.valores.approvals.delegated_signing, ['plan-approval']);
   // un id que nunca existió sigue siendo un error
   const roto = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'no-existe'] } }) });
   assert.ok(roto.errores.some((e) => e.clave === 'approvals.delegated_signing'));

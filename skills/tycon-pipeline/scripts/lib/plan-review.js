@@ -19,7 +19,8 @@
  * la story y si es delicada. Todas las sesiones corren con el mismo usuario del sistema: esto cierra el camino fácil, no
  * una falsificación coordinada de los dos archivos (el límite de toda la delegación).
  *
- * La pregunta de si revisar y su respuesta quedan en gates.log (`review-ask`, `review-answer`): los minutos sin respuesta
+ * La pregunta de si revisar queda en gates.log (`review-ask`) y su respuesta en el registro común (`review-answer`, con su
+ * copia en gates.log para las versiones de antes; scripts/lib/signature-log.js `appendSuceso`): los minutos sin respuesta
  * se cuentan desde la pregunta, y «seguir sin revisión» sobre un plan hace que la delegación no lo firme.
  */
 const fs = require('fs');
@@ -426,29 +427,17 @@ function anotarPedido({ estado, a, destino, huellaPlan, corrida, tras = null, ah
 }
 
 /**
- * Los renglones de gates.log, ya leídos (los renglones rotos no cuentan). Sin el archivo, ninguno. Si existe y no se
- * puede leer, también ninguno, y el motivo va a `problemas` cuando quien llama lo pide: un registro ilegible no es uno
- * vacío.
+ * Los renglones de gates.log, ya leídos (los rotos no cuentan), con las respuestas y las firmas del registro común en su
+ * lugar entre ellos. Sin los archivos, ninguno. Si uno existe y no se puede leer, el motivo va a `problemas` cuando quien
+ * llama lo pide, y queda lo de gates.log que no es ni respuesta ni firma: un registro ilegible no es uno vacío.
  */
 function renglones(estado, problemas) {
-  let lineas = [];
-  try { lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n'); } catch (e) {
-    if (e.code !== 'ENOENT' && Array.isArray(problemas)) problemas.push(`no pude leer gates.log: ${e.code || e.message}`);
-    return [];
+  const log = firmasDelComun();
+  try { return log.bitacoraConSucesos(estado, { tipos: ['answer', 'signature'] }).renglones.map(nativeRecord); } catch (e) {
+    if (Array.isArray(problemas)) problemas.push(`no pude leer ${e.archivo === 'gates.log' ? 'gates.log' : 'el registro común de firmas'}: ${e.code || e.message}`);
   }
-  const out = [];
-  for (const l of lineas) { if (!l.trim()) continue; try { out.push(nativeRecord(JSON.parse(l))); } catch (_) { /* un renglón roto no cuenta */ } }
-  // desde el corte, las firmas salen del registro común, mezcladas en su lugar (signature-log.js `conFirmasDelComun`)
-  try {
-    const todos = firmasDelComun().conFirmasDelComun(estado, out);
-    if (todos === out) return out;
-    const deGates = new Set(out);
-    return todos.map((o) => (deGates.has(o) ? o : nativeRecord(o)));
-  } catch (e) {
-    // con el común ilegible, lo de gates.log sin las firmas (signature-log.js `sinElComun`), y el problema dicho
-    if (Array.isArray(problemas)) problemas.push(`no pude leer el registro común de firmas: ${e.code || e.message}`);
-    return firmasDelComun().sinElComun(out);
-  }
+  const suceso = (o) => log.SUCESOS.answer.es(o) || log.SUCESOS.signature.es(o);
+  try { return log.leerConPosicion(path.join(estado, 'gates.log')).map((x) => x.renglon).filter((o) => !suceso(o)).map(nativeRecord); } catch (_) { return []; }
 }
 const firmasDelComun = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'));
 
@@ -1211,7 +1200,9 @@ function anotarPregunta({ estado, sesion, kind, huella, ahora = Date.now() }) {
 function anotarRespuesta({ estado, sesion, kind, choice, quien, huella, motivo = null, via = null, por = null, ahora = Date.now() }) {
   if (!KINDS.includes(kind)) return no(`--kind es ${KINDS.join(' o ')}`);
   if (!CHOICES.includes(choice)) return no(`--choice es ${CHOICES.join(', ')}`);
-  anotarRenglon(estado, { name: 'review-answer', status: 'ok', sesion, kind, choice, quien, huella: huella || null, motivo, ...(via ? { via } : {}), ...(por ? { por } : {}) }, ahora);
+  const linea = { ts: new Date(ahora).toISOString(), name: 'review-answer', status: 'ok', sesion, kind, choice, quien, huella: huella || null, motivo, ...(via ? { via } : {}), ...(por ? { por } : {}) };
+  // en el registro común, con su copia en gates.log; si no quedó, el comando falla y se repite
+  try { firmasDelComun().appendSuceso(estado, 'answer', linea); } catch (e) { return no(`no pude anotar la respuesta en el registro del arnés (${e.code || e.message}): volvé a correr el comando`); }
   return { codigo: 0 };
 }
 

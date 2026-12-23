@@ -20,7 +20,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 // Un identificador de JavaScript, también con letras fuera del ASCII (`naïveSort`, `avisoDeLoQueContó`).
 const ID = '[\\p{L}_$][\\p{L}\\p{N}_$]*';
@@ -39,9 +38,7 @@ const CASE = /^\s*case\s+(['"`])([^'"`]+)\1\s*:/;
 const IF_LABEL = /^\s*(?:\}\s*)?(?:else\s+)?if\s*\(/;
 const EQ_LIT = new RegExp(`${ID}(?:\\.${ID}|\\[\\d+\\])*\\s*===?\\s*(['"\`])([^'"\`]+)\\1`, 'gu');
 
-function git(repo, args) {
-  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, windowsHide: true });
-}
+const git = (repo, args) => require('./path-resolver.js').gitOrThrow(repo, args, { maxBuffer: 64 * 1024 * 1024 });
 
 /**
  * Las llaves de código de cada renglón, en orden (`'{'`/`'}'`), sin las de strings, comentarios, expresiones regulares

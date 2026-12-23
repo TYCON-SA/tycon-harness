@@ -225,7 +225,7 @@ function rolDeCoordinar(o = {}) {
 // ── Cuál sesión reenvía, en cada máquina ──
 // El perfil dice SI la organización usa una sesión que reenvía el ok de un dev (`approvals.relay_session`: el nombre del
 // rol, por ejemplo «coordinadora»). CUÁL es se designa en la máquina: la sesión corre `marker.js designate-relay` con
-// una frase que la nombra («Esta sesión es la coordinadora») y el renglón queda en el gates.log. Ese renglón no designa
+// una frase que la nombra («Esta sesión es la coordinadora») y el renglón queda en el registro común (con una copia en gates.log para las versiones de antes). No designa
 // nada solo: lo confirma el dueño, con un click en esa pestaña o en su terminal (scripts/lib/delegated-signing.js `confirm-designation`). La sesión se
 // reconoce por su número, que no cambia al reiniciar el proceso (sí con /clear o con un chat nuevo); el nombre visible
 // no cuenta, porque lo pone el sistema y otra sesión puede llevar el mismo.
@@ -386,6 +386,16 @@ function plegarRenglones(e, texto) {
   }
   return e;
 }
+/** Lo mismo sobre el texto del registro común: cada suceso `designation` trae su renglón adentro. */
+function plegarComun(e, texto) {
+  for (const l of String(texto).split('\n')) {
+    if (!l.includes(DESIGNACION)) continue;
+    let c;
+    try { c = JSON.parse(l); } catch (_e) { continue; }
+    if (c && c.event === 'designation') avanzar(e, c.designation);
+  }
+  return e;
+}
 /**
  * La vigente del estado: `{ sesion, rol, quien, cita, via, ts }` con `pendiente` (otra designación, sin confirmar,
  * posterior a la confirmada) si la hay, o null.
@@ -434,15 +444,25 @@ function plegarDelArchivo(fd, estado, desde, hasta) {
     const junto = resto.length ? Buffer.concat([resto, trozo]) : trozo;
     const fin = junto.lastIndexOf(0x0a);
     if (fin < 0) { resto = junto; continue; }
-    plegarRenglones(estado, junto.subarray(0, fin + 1).toString('utf8'));
+    plegarComun(estado, junto.subarray(0, fin + 1).toString('utf8'));
     resto = Buffer.from(junto.subarray(fin + 1));
   }
   return { fin: pos - resto.length, resto };
 }
 
-/** El estado de la regla sobre el gates.log de esta máquina, o `{ error }`. `dir`: la carpeta del estado ya resuelta. */
+/**
+ * El estado de la regla sobre el registro común de esta máquina (scripts/lib/signature-log.js `sucesos`), después de
+ * convertir lo que gates.log trae sin pasar al común; o `{ error }`. `dir`: la carpeta del estado ya resuelta. Sin
+ * scripts/lib (un clon de sólo skills) da `{ error }`: la delegación no firma.
+ */
 function estadoDelRegistro({ home, dir } = {}) {
-  const log = path.join(dir || require('./state-dir.js').stateDir(home), 'gates.log');
+  const estadoDir = dir || require('./state-dir.js').stateDir(home);
+  let sl;
+  try {
+    sl = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'));
+    sl.convertirSucesos(estadoDir);
+  } catch (e) { return { error: `no pude leer el registro del arnés (${e.code || e.message})` }; }
+  const log = path.join(estadoDir, sl.FILE);
   let fd;
   let st;
   try { ({ fd, st } = openRegularFile(log)); } catch (e) {
@@ -463,7 +483,7 @@ function estadoDelRegistro({ home, dir } = {}) {
     LEIDO.delete(log);
     LEIDO.set(log, { ino: st.ino, hasta, estado, cabeza: cabezaDe(fd, hasta), cola: colaDe(fd, hasta) });
     while (LEIDO.size > LEIDO_MAX) LEIDO.delete(LEIDO.keys().next().value);
-    return plegarRenglones(clonar(estado), resto.toString('utf8'));
+    return plegarComun(clonar(estado), resto.toString('utf8'));
   } catch (e) {
     LEIDO.delete(log);
     return { error: `no pude leer el registro del arnés (${e.code || e.message})` };
@@ -504,4 +524,4 @@ function noEsPersona(quien) {
 }
 
 module.exports = { DESIGNACION, RETIRADA, CONFIRMADA, RE_NIEGA, juezDesignacion, designar, designacionVigente, ultimaDesignacion, designacionConfirmada,
-  estadoInicial, esEstado, plegarRenglones, vigenteDe, confirmationRecord, confirmaLaDesignacion, huella, fueraDelRegistro, constanciaInvalida, renglonesDeFaltantes, agrupar, POR_EL_PERFIL, sh, reglaDe, revisar, noEsPersona, sesionQueReenvia, rolDeCoordinar, ROL_DE_FABRICA, FILE, clave, esCriticoEximido, anotar, leer, faltantes, verificarExenciones, caminos };
+  estadoInicial, esEstado, plegarRenglones, plegarComun, vigenteDe, confirmationRecord, confirmaLaDesignacion, huella, fueraDelRegistro, constanciaInvalida, renglonesDeFaltantes, agrupar, POR_EL_PERFIL, sh, reglaDe, revisar, noEsPersona, sesionQueReenvia, rolDeCoordinar, ROL_DE_FABRICA, FILE, clave, esCriticoEximido, anotar, leer, faltantes, verificarExenciones, caminos };

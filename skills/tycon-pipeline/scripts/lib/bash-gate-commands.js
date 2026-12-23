@@ -414,7 +414,8 @@ function borradosProfundos(cmd) {
  */
 function marcadoresTocados(cmd, cwd, stateDir) {
   const installedTree = require('./installed-tree.js');
-  const registros = [stateDir, installedTree.realPath(stateDir)].filter(Boolean).map((b) => path.join(b, 'gates.log'));
+  const registros = [stateDir, installedTree.realPath(stateDir)].filter(Boolean)
+    .flatMap((b) => ['gates.log', 'signatures.jsonl'].map((f) => path.join(b, f))); // sin el de las firmas no se sabe quién aprobó
   // el registro de aperturas (`gates.log`) y la copia de una apertura (`.advisors/pipeline-runs/<carpeta>/run-open.json`):
   // las otras dos piezas de una ejecución abierta (lib/open-runs.js)
   const pieza = (r) => registros.includes(r) || (path.basename(r) === 'run-open.json' && path.basename(path.dirname(path.dirname(r))) === 'pipeline-runs');

@@ -661,7 +661,7 @@ function cmdCheckCount(cmd, args) {
   if (args.trustRan) {
     const ow = ownerWindow();
     const stateDir = stateDirOf(os.homedir());
-    const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), ...g })}\n`); };
+    const anotar = (g) => ({ ts: new Date().toISOString(), ...g });
     // lo que haría inútil la firma, antes de pedirla: sin lista no hay qué confiar, y con los revisores en el registro se
     // cuentan esos. El registro de otra sesión se lee recién con la firma, así que para ella sólo se mira la lista
     const antes = () => {
@@ -944,12 +944,12 @@ function cmdValidationRecord(cmd, args) {
 // queda donde estaba, y se dice: la historia se mueve sin ella.
 
 const realDe = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const gitEn = (cwd, argv) => require('child_process').spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+const gitEn = (cwd, argv) => require('./path-resolver.js').runGit(cwd, argv, { timeout: 15000, maxBuffer: 1024 * 1024 });
 
 /** La raíz real del repo de una carpeta; null fuera de git. */
 function raizDelRepo(dir) {
   const r = gitEn(dir, ['rev-parse', '--show-toplevel']);
-  return r.status === 0 && r.stdout.trim() ? (realDe(r.stdout.trim()) || r.stdout.trim()) : null;
+  return r.status === 0 && r.out ? (realDe(r.out) || r.out) : null;
 }
 
 /** El número de la historia, del `story:` de su encabezado; null si el archivo no es una historia. */
@@ -1059,7 +1059,7 @@ function moverHistoria({ home, de, a }) {
   try {
     if (seguida) {
       const r = gitEn(raiz, ['mv', '--', deReal, aReal]);
-      if (r.status !== 0) throw new Error(`git mv falló: ${(r.stderr || '').trim()}`);
+      if (r.status !== 0) throw new Error(`git mv falló: ${r.err}`);
     } else {
       fs.renameSync(deReal, aReal);
     }

@@ -24,7 +24,9 @@ const { execFileSync } = require('child_process');
 const SCRIPTS = path.resolve(__dirname, '..');
 const GATE = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const { sinGitDelPadre } = require(path.join(SCRIPTS, 'lib', 'clean-git-env.js'));
-const PENDING = path.join(SCRIPTS, 'tools', 'pending.js');
+// la ruta de Windows dentro del comando va con `/`, como la escribe un agente: bash se come cada `\` sin comillas
+const { sh, shellPath } = require('./lib/shell-path.js');
+const PENDING = shellPath(path.join(SCRIPTS, 'tools', 'pending.js'));
 
 /** Un repo con una rama `otra` que trae código, guías y una constancia. */
 function repoDePrueba() {
@@ -56,7 +58,14 @@ function corredor(repo) {
 }
 
 const frena = (r) => !!(r && r.block);
-const motivo = (r) => (r && r.block ? String(r.block).split('\n').slice(1, 3).join(' / ') : '');
+const motivo = (r) => (r && r.block ? String(r.block).split('\n').join(' / ') : '');
+
+// la suite corre con su propia casa: el freno lee las ejecuciones abiertas de la casa, y las de la máquina de quien
+// corre la prueba cambian lo que decide (T-2166)
+const { ponerCarpetaPersonal } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const testHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-casa-')));
+const restoreHome = ponerCarpetaPersonal(testHome);
+test.after(() => { restoreHome(); fs.rmSync(testHome, { recursive: true, force: true }); });
 
 // 🔴 Falla con (T-1021, caso 2): `git archive origin/main <rutas sin .github> | tar -x -C $T` frenaba con «no se puede
 // ver si trae una constancia»: el freno no listaba lo que llega por la entrada. Lo que trae `git archive` se lista con
@@ -70,7 +79,7 @@ test('Constancias_GitArchiveATar_SeListaAntes', () => {
       'git archive otra skills guides | tar -x -C sub',
       'git archive otra -- skills | tar -xf - -C sub',
       'git archive --format=tar --prefix=copia/ otra skills | tar -x -C sub',
-      `git -C ${repo} archive otra guides | tar -x -C sub`,
+      sh`git -C ${repo} archive otra guides | tar -x -C sub`,
       'git archive otra .github/workflows | tar -x -C sub',
     ];
     for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
@@ -174,7 +183,7 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
     const detalle = '"(2) git archive origin/main skills | tar -x -C $T: no lista y frena con «no se puede ver si trae una constancia» (.github/control-changes)"';
     const pasan = [
       `node ${PENDING} create --title "lecturas falsas" --detail ${detalle}`,
-      `cd ${repo} && node ${PENDING} create --title x --detail ${detalle} && echo listo`,
+      sh`cd ${repo} && node ${PENDING} create --title x --detail ${detalle} && echo listo`,
     ];
     for (const c of pasan) { const r = correr(c); assert.ok(!frena(r), `pasa: ${c}: ${motivo(r)}`); }
     const otra = path.join(repo, 'otra-copia');
@@ -183,7 +192,7 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
     const frenan = [
       `node ${PENDING} create --detail "$(tar -xf falta.tar -C sub)"`,
       `node ${PENDING} create --detail "\`tar -xf falta.tar -C sub\`"`,
-      `node ${path.join(otra, 'scripts', 'tools', 'pending.js')} create --detail "tar -xf falta.tar -C sub"`,
+      sh`node ${path.join(otra, 'scripts', 'tools', 'pending.js')} create --detail "tar -xf falta.tar -C sub"`,
       `node --require ./x.js ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
       `NODE_OPTIONS=--require=./x.js node ${PENDING} create --detail "tar -xf falta.tar -C sub"`,
       `node ${PENDING} create --detail "tar -xf falta.tar -C sub" | sh`,
@@ -208,14 +217,16 @@ test('Constancias_DetalleDeUnPendiente_NoCorre', () => {
 // opción que corre un programa siguen frenando.
 test('Constancias_TarALaSalida_NoEscribeEnElRepo', () => {
   const repo = repoDePrueba();
-  const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lab-tar-salida-')));
+  const carpeta = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lab-tar-salida-')));
+  const lab = shellPath(carpeta);
   try {
     for (const f of ['scripts/hooks/guard.js', 'scripts/tests/control-changes-x.test.js']) {
       fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
       fs.writeFileSync(path.join(repo, f), 'x');
     }
-    execFileSync('tar', ['-cf', path.join(lab, 'copia.tar'), '-C', repo, 'scripts', '.github'], { stdio: 'ignore', windowsHide: true });
-    const T = path.join(lab, 'copia.tar');
+    // el archivo va por su nombre, desde su carpeta: el tar de Git lee `C:` en el valor de `-f` como otro equipo
+    execFileSync('tar', ['-cf', 'copia.tar', '-C', shellPath(repo), 'scripts', '.github'], { cwd: carpeta, stdio: 'ignore', windowsHide: true });
+    const T = `${lab}/copia.tar`;
     const correr = corredor(repo);
     const pasan = [
       `tar -xOf ${T} scripts/hooks/guard.js > ${lab}/guard.js`,
@@ -381,4 +392,47 @@ test('Constancias_CopiaDeCarpetaSinOrigen_Frena', () => {
     ];
     for (const c of pasan) assert.ok(!frena(correr(c)), `pasa: ${c} — ${motivo(correr(c))}`);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-1955): en Windows, una palabra `/a` de un guion (la expresión `/a medias/` de una suite) se leía como
+// la carpeta `\a` de la unidad de node, que en la CI es la de arriba del repo (`D:\a`): el freno la recorría entera y
+// frenaba por lo que había adentro, y daba por existente la primera parte de `"$V/a"`. Bash la lee como la unidad `A:`.
+// Se mide en las tres plataformas haciéndose pasar por Windows: qué ruta se mira en el disco.
+test('Windows_PalabraSinUnidad_SeLeeComoLaLeeBash', () => {
+  const lib = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  const io = require(path.join(lib, 'story-gate-io.js'));
+  const { carpetaTemporal } = require(path.join(lib, 'bash-gate-archives.js'));
+  require(path.join(lib, 'path-shape.js'));
+  require(path.join(lib, 'path-resolver.js'));
+  const nodeRoot = path.join(path.parse(process.cwd()).root, 'a');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const { existsSync, statSync } = fs;
+  const Module = require('module');
+  const load = Module._load;
+  const cwd = process.cwd();
+  const emptyDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lecturas-falsas-raiz-')));
+  const seen = [];
+  try {
+    process.chdir(emptyDir);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    // la carpeta `\a` de la unidad de node existe, como en la CI
+    fs.existsSync = (p) => p === nodeRoot || existsSync(p);
+    fs.statSync = (p, ...rest) => { seen.push(String(p)); return statSync(p, ...rest); };
+    assert.ok(carpetaTemporal('V=$(mktemp -d)', '"$V/a"'), '"$V/a" con V temporal es del laboratorio');
+    assert.strictEqual(io.primeraGraveSinCarril(['/a']), null);
+    assert.ok(!seen.includes('/a'), `miró /a en la unidad de node: ${seen.join(', ')}`);
+    assert.ok(seen.includes('A:\\'), `no miró A:\\ (${seen.join(', ')})`);
+    // 🔴 Falla con: la pieza de rutas que no carga tira abajo el freno, en vez de dejarlo decidir
+    Module._load = function (p, ...rest) { if (p.endsWith('path-shape.js')) throw new Error('roto: path-shape.js'); return load.call(this, p, ...rest); };
+    seen.length = 0;
+    assert.strictEqual(io.primeraGraveSinCarril(['/a']), null);
+    assert.ok(seen.includes('/a'), `sin la pieza, mira la ruta como viene escrita (${seen.join(', ')})`);
+    assert.strictEqual(carpetaTemporal('V=$(mktemp -d)', '"$V/zz"'), null, 'sin la pieza, no cuenta como temporal');
+  } finally {
+    Module._load = load;
+    Object.defineProperty(process, 'platform', platform);
+    Object.assign(fs, { existsSync, statSync });
+    process.chdir(cwd);
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
 });

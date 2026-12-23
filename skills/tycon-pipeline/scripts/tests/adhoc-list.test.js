@@ -191,15 +191,13 @@ test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el contr
   assert.notEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /pasar el tope lo aprueba el click de la persona/);
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
-  const gates = path.join(estado(h), 'gates.log');
-  const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
-  assert.doesNotMatch(firmado, /adhoc-lane:sobre-cupo-signed/, 'la delegación no firma lo que el guion niega después');
+  const firmado = (casa) => require('../../../../scripts/lib/signature-log.js').firmas(estado(casa)).firmas.map((f) => f.renglon.name);
+  assert.deepStrictEqual(firmado(h), [], 'la delegación no firma lo que el guion niega después');
   // con «hecho y avisado» (pestaña sin permisos), tampoco
   const h2 = tmp('home-');
   const av = marker(h2, 's28e', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, via: 'avisado' });
   assert.notEqual(av.status, 0, av.stderr);
-  const g2 = path.join(estado(h2), 'gates.log');
-  assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
+  assert.deepStrictEqual(firmado(h2), []);
 });
 
 // la copia del arnés con las dos mitades de T-1946: el perfil nombra pasar el tope, y team-repos.json, los repos del arnés
@@ -1914,5 +1912,27 @@ test('T73 Lista_PrimerTramoEsOtroRepoDeLaMaquina_SeNiegaAntesDeLaFirma (T-1519)'
     assert.equal(made.status, 0, made.stderr);
   } finally {
     if (before === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = before;
+  }
+});
+
+// 🔴 Falla con: las pruebas de la vuelta anterior del pase, que el arnés aparta a `step-05b-probes-anteriores/<hora>/` al
+// lanzar la siguiente, contadas fuera de la lista (un `.txt`, un `.ps1.txt`), mientras las de la vigente pasan (T-2136).
+// La carpeta apartada vale lo mismo que la vigente, nada más: el código en `.advisors/` fuera de ellas sigue contando.
+test('P12 Lista_PruebasDeLaVueltaApartada_SonEvidencia_ElCodigoSueltoNo (T-2136)', () => {
+  const L = lista();
+  const dir = repo(tmp('p12-'), 'producto');
+  const sin = '.advisors/pipeline-runs/adversarial-sin-corrida';
+  const enLaLista = [path.join(dir, 'tools/alta.sql')];
+  for (const rel of [`${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/caza-a/COMO-SE-CORRIO.txt`,
+    `${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/caza-a/sonda.ps1.txt`,
+    `${sin}/step-05b-probes-anteriores/2026-12-22T21-25-00/verifica-1/sonda.py.txt`,
+    `${sin}/step-05b-probes/caza-b/sonda.ps1.txt`]) {
+    assert.strictEqual(L.esPapeleo(rel), true, rel);
+    assert.strictEqual(L.fueraDeLaLista({ lista: enLaLista, filePath: path.join(dir, rel), repoRoot: dir }), null, rel);
+  }
+  for (const rel of ['.advisors/consulta.js', '.advisors/borrar.sql', `${sin}/step-05b-probes-anteriores/suelto.txt`,
+    `${sin}/otra-carpeta/sonda.ps1`]) {
+    assert.strictEqual(L.esPapeleo(rel), false, `${rel}: no es la carpeta de una vuelta`);
+    assert.ok(L.fueraDeLaLista({ lista: enLaLista, filePath: path.join(dir, rel), repoRoot: dir }), `${rel} sigue fuera de la lista`);
   }
 });

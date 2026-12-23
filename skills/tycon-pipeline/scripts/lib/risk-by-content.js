@@ -212,22 +212,24 @@ const LECTURA_DEL_DIFF = 16 * 1024 * 1024;
 // `diff.orderFile` en /dev/null: un archivo de orden de la máquina cambiaría el orden de los archivos del diff, y con él
 // la huella (vacío no vale: git lo lee como un archivo sin nombre y sale con error; Git for Windows lee /dev/null como nul)
 const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false',
-  '-c', 'diff.orderFile=/dev/null', '--literal-pathspecs'];
+  '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.orderFile=/dev/null', '--literal-pathspecs'];
+// `--submodule=short`: un submódulo es un bloque `diff --git` como los demás, aunque la máquina pida su historia
 const DIFF_FIJO = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative',
-  '--diff-algorithm=myers', '--unified=3'];
+  '--diff-algorithm=myers', '--unified=3', '--submodule=short'];
 
 // `vale`: las salidas de git que no son una falla (`diff --no-index` sale 1 cuando hay diferencias)
 function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
   // sin candados opcionales: `git diff HEAD` refresca el índice y tomaría .git/index.lock, y el juicio del guardado
   // corre al lado del commit que lo pidió
   // con los objetos de verdad: sin reemplazos ni injertos, que mostrarían otro contenido que el que sale (T-1889)
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
+  const { objetosDeVerdad, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const env = objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
+  const r = runGit(repo, [...GIT_FIJO, ...args], { env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF });
   if (r.error && r.error.code === 'ENOBUFS') return { grande: true };
-  if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? `git tardó más de ${Math.round(tope / 1000)} s` : r.error.message };
-  if (!vale.includes(r.status)) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
-  return { out: r.stdout };
+  if (r.error) return { falla: r.timedOut ? `git tardó más de ${Math.round(tope / 1000)} s` : r.err };
+  if (!vale.includes(r.status)) return { falla: r.err.split('\n').pop() || `git salió ${r.status}` };
+  return { out: r.raw };
 }
 
 /** La base de la historia: donde la punta se separó de main (la remota primero). null si no hay. */
@@ -254,6 +256,49 @@ function enlaceNuevo(repo, f) {
   return { out: `diff --git a/${f} b/${f}\nnew file mode 120000\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1 @@\n+${destino}\n\\ No newline at end of file\n` };
 }
 
+// los escapes de una ruta entre comillas de git (los de C; con core.quotepath=false, sólo los caracteres de control,
+// las comillas y la barra invertida van escapados)
+const ESCAPES_DE_GIT = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+
+/** Una ruta entre comillas de git desde `i` (la comilla de apertura): `{ ruta, fin }` (fin: después de la de cierre), o null. */
+function rutaEntreComillas(s, i) {
+  const bytes = [];
+  for (let k = i + 1; k < s.length; k++) {
+    // por carácter, no por unidad de UTF-16: uno fuera del plano básico son dos unidades
+    const c = String.fromCodePoint(s.codePointAt(k));
+    if (c === '"') return { ruta: Buffer.from(bytes).toString('utf8'), fin: k + 1 };
+    if (c !== '\\') { bytes.push(...Buffer.from(c, 'utf8')); k += c.length - 1; continue; }
+    const e = s[++k];
+    if (/[0-7]/.test(e || '')) { bytes.push(parseInt(s.slice(k, k + 3), 8)); k += 2; } else if (e in ESCAPES_DE_GIT) bytes.push(ESCAPES_DE_GIT[e]); else return null;
+  }
+  return null;
+}
+
+/**
+ * Las rutas de un diff de git, en su orden, de los encabezados `diff --git a/<ruta> b/<ruta>`: con --no-renames los dos
+ * lados nombran la misma ruta, sin comillas o entre comillas los dos. null si un encabezado no se lee así.
+ */
+function rutasDe(diff) {
+  const rutas = [];
+  for (const linea of String(diff || '').split('\n')) {
+    if (!linea.startsWith('diff --git ')) continue;
+    const resto = linea.slice('diff --git '.length);
+    let ruta = null;
+    if (resto.startsWith('"')) {
+      const a = rutaEntreComillas(resto, 0);
+      const b = a && resto[a.fin] === ' ' && resto[a.fin + 1] === '"' ? rutaEntreComillas(resto, a.fin + 1) : null;
+      if (b && b.fin === resto.length && a.ruta.startsWith('a/') && b.ruta === `b/${a.ruta.slice(2)}`) ruta = a.ruta.slice(2);
+    } else if (resto.length % 2 === 1) {
+      const mitad = (resto.length - 1) / 2;
+      const a = resto.slice(0, mitad);
+      if (a.startsWith('a/') && resto[mitad] === ' ' && resto.slice(mitad + 1) === `b/${a.slice(2)}`) ruta = a.slice(2);
+    }
+    if (ruta === null) return null;
+    rutas.push(ruta);
+  }
+  return rutas;
+}
+
 /**
  * Lo que da git para el cambio: `{ diff, rutas }`, o `{ motivo, causa }` si no se pudo leer (`causa`: `grande` si no
  * entra en lo que se lee, `falla` si no). `historia`: la base contra la punta. `carril`: lo preparado (`--cached`) de
@@ -278,20 +323,31 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
     return { motivo: `origen desconocido: ${origen}`, causa: 'falla' };
   }
   const delCarril = origen !== 'historia' && rutas.length ? ['--', ...rutas] : [];
-  // los nombres separados por NUL: sin comillas ni recortes, y con --no-renames entran el origen y el destino de un renombre
-  const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', '-z', ...rango, ...delCarril]);
   const lista = (o) => String(o || '').split('\0').filter(Boolean);
+  // En el guardado, los archivos nuevos se leen ANTES que lo cambiado: el commit que lo pidió puede terminar en el medio.
+  // Leídos después, uno que el commit agregó entre las dos lecturas no estaba en lo cambiado (todavía no lo seguía git) ni
+  // en los nuevos (ya lo sigue): el juicio no veía nada y callaba. Leídos antes, está en los nuevos y, si el commit ganó,
+  // también en lo cambiado: entra una sola vez
+  const nuevos = origen === 'guardado' ? gitDe(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(delCarril.length ? delCarril : ['--'])]) : null;
+  // las rutas salen del mismo diff: leídas aparte, un commit que termina entre las dos lecturas deja el diff con el
+  // archivo y las rutas sin él, y el juicio se anota sin archivos (en Windows cada llamada a git tarda y pasa seguido)
   const diff = gitDe(repo, ['diff', ...opciones, ...rango, ...delCarril]);
-  if (diff.grande) return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: lista(nombres.out) };
-  if (nombres.out === undefined || diff.out === undefined) return { motivo: `git no dio el diff (${nombres.falla || diff.falla || 'sin salida'})`, causa: 'falla' };
-  if (origen !== 'guardado') return { diff: diff.out, rutas: lista(nombres.out) };
-  const nuevos = gitDe(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(delCarril.length ? delCarril : ['--'])]);
+  if (diff.grande) {
+    // lo que no entra se dice con sus rutas: los nombres separados por NUL, sin comillas ni recortes
+    const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', '-z', ...rango, ...delCarril]);
+    return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: lista(nombres.out) };
+  }
+  if (diff.out === undefined) return { motivo: `git no dio el diff (${diff.falla || 'sin salida'})`, causa: 'falla' };
+  const rutasDelDiff = rutasDe(diff.out);
+  if (!rutasDelDiff) return { motivo: 'git dio un diff con un encabezado que no se lee', causa: 'falla' };
+  if (origen !== 'guardado') return { diff: diff.out, rutas: sinRepetir(rutasDelDiff) };
   if (nuevos.out === undefined) return { motivo: `git no dio los archivos nuevos (${nuevos.falla || 'la salida no entra'})`, causa: nuevos.grande ? 'grande' : 'falla' };
   let texto = diff.out;
-  const rutasDelDiff = lista(nombres.out);
   const nuevosLeidos = [];
+  // lo cambiado ya lo trae (el commit ganó entre las lecturas): no se repite
+  const enLoCambiado = (f) => rutasDelDiff.includes(f) || `\n${diff.out}`.includes(`\ndiff --git a/${f} b/${f}\n`);
   // git nombra un repo anidado como su carpeta, con la barra al final: no es un archivo de este repo
-  const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/'));
+  const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/') && !enLoCambiado(f));
   for (const f of archivosNuevos) {
     const d = enlaceNuevo(repo, f) || gitDe(repo, ['diff', ...opciones, '--no-index', '--', '/dev/null', f], { vale: [0, 1] });
     if (d.grande || Buffer.byteLength(texto, 'utf8') + Buffer.byteLength(d.out || '', 'utf8') > LECTURA_DEL_DIFF) {
@@ -315,12 +371,15 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
 function enElOrdenDeGit(editado, rutas, nuevos) {
   const bloques = String(editado || '').split(/^(?=diff --git )/m).filter(Boolean);
   if (bloques.length !== rutas.length) {
-    return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: [...rutas, ...nuevos.map((n) => n.ruta)] };
+    return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: sinRepetir([...rutas, ...nuevos.map((n) => n.ruta)]) };
   }
   const todos = [...rutas.map((r, i) => ({ ruta: r, diff: bloques[i] })), ...nuevos];
   todos.sort((a, b) => Buffer.compare(Buffer.from(a.ruta, 'utf8'), Buffer.from(b.ruta, 'utf8')));
-  return { diff: todos.map((x) => x.diff).join(''), rutas: todos.map((x) => x.ruta) };
+  return { diff: todos.map((x) => x.diff).join(''), rutas: sinRepetir(todos.map((x) => x.ruta)) };
 }
+
+// un archivo que cambia de tipo (de archivo a enlace) son dos bloques con la misma ruta: la ruta va una vez
+const sinRepetir = (rutas) => [...new Set(rutas)];
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
 

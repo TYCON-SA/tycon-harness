@@ -234,6 +234,23 @@ test('T15 AuditTree_ModGeneratedFiles_NotExtra: lo que Claude Code escribe al ca
   assert.deepStrictEqual(a.extra, ['mods/harness-mods/notes.txt']);
 });
 
+// 🔴 Falla con: saltear la ruta del gancho retirado a secas (un archivo con otro contenido corre como gancho y el doctor
+//    dejaría de verlo), o no reconocer el archivo mínimo que deja el aplicador.
+test('T16 AuditTree_RetiredHookStub_NotExtraOnlyWithItsExactText @cartel-gancho-borrado', () => {
+  const REL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const APPLY = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-retired-'));
+  const put = (rel, text) => { const abs = path.join(tree, ...rel.split('/')); fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); };
+  fs.writeFileSync(path.join(tree, REL.MANIFEST_NAME), JSON.stringify({ schema: 1, version: '2026.12.23.1', tree: 'x', files: [] }));
+  put('scripts/hooks/gone.js', APPLY.RETIRED_HOOK_TEXT);
+  put('scripts/hooks/other.js', `${APPLY.RETIRED_HOOK_TEXT}process.exitCode = 2;\n`);
+  put('scripts/lib/gone.js', APPLY.RETIRED_HOOK_TEXT);
+  const a = REL.auditTree({ env: process.env, home: tree }, tree);
+  assert.ok(a.ok, a.reason);
+  assert.deepStrictEqual(a.extra.sort(), ['scripts/hooks/other.js', 'scripts/lib/gone.js']);
+  fs.rmSync(tree, { recursive: true, force: true });
+});
+
 test('T4 WindowsGuide_StuckUpdateSection @story-8.79 @ac-4: la guía de Windows tiene la salida', () => {
   const g = fs.readFileSync(path.join(ROOT, 'getting-started', 'windows.md'), 'utf8');
   assert.match(g, /## Si el arnés no se actualiza/);

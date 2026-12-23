@@ -256,15 +256,9 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     };
     const gitDiff = (cwd, rutas) => {
       const base = baseDe(cwd);
-      const r = require('child_process').spawnSync('git', ['-C', cwd, 'diff', base.ref, '--', ...rutas], {
-        windowsHide: true,
-        encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (r.error || r.status !== 0) {
-        const motivo = String((r.stderr || '').split('\n').find((l) => l.trim()) || (r.error && r.error.message) || `salió ${r.status}`).trim();
-        return { text: '', error: motivo, base: base.nombre };
-      }
-      return { text: r.stdout || '', error: null, base: base.nombre };
+      const r = require('./path-resolver.js').runGit(cwd, ['diff', base.ref, '--', ...rutas], { maxBuffer: 50 * 1024 * 1024 });
+      if (!r.ok) return { text: '', error: r.err.split('\n')[0].trim() || `salió ${r.status}`, base: base.nombre };
+      return { text: r.raw, error: null, base: base.nombre };
     };
     // Con `--files` vacío el alcance es el working tree entero del repo (como siempre). Con `--files` sólo del
     // hermano, el repo no aporta diff: un `git diff <base> --` sin rutas traería todo el working tree, que nadie pidió.
@@ -659,7 +653,8 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   // lleva el mismo número de vuelta. Pedida para otra sesión, la de la variable ya es la de esa corrida (paraOtraSesion)
   const sid = sesion || sessionIdFileKey();
   const corrida = rr.deLaCorrida(marcador, sid);
-  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g, destino: g.destino || sid })}\n`); };
+  const deLaVuelta = (g) => ({ ts: new Date().toISOString(), story: storyId, iter, ...g, destino: g.destino || sid });
+  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify(deLaVuelta(g))}\n`); };
   // pedida para otra sesión sin firma que dar: se dice por qué no la necesita y quién la pide
   const laPideLaCorrida = 'La pide la sesión de la corrida, con el set sin --extra-round ni --for-session';
   // la vuelta extra para otra sesión es de la historia de su corrida, no de la que diga --story
@@ -788,7 +783,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     }
     const ow = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
     const r = ow.exigir({ firma: 'extra-round', argv: process.argv.slice(1), resumen: `vuelta extra ${iter} de revisores de la story ${storyId}`,
-      propia: PROPIA, anotar: (g) => anotar(g), antes });
+      propia: PROPIA, anotar: deLaVuelta, antes });
     if (r.codigo !== 0) return `🛑 No se autorizó la vuelta extra ${iter}: ${r.motivo}.\n`;
     const f = ow.fijarDestino({ r, propia: PROPIA, necesitaMarcador: !!estadoPipeline.paraOtra, leerMarcador: (sid) => ow.marcadorEn(path.join(stateDir, 'active', `${sid}.json`)) });
     if (f.codigo !== 0) { process.stderr.write(`🛑 No se sirvió la vuelta extra ${iter}: ${f.motivo}. No escribí nada.\n`); process.exit(f.codigo); }
@@ -909,16 +904,14 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
 // puede afirmar que la carpeta está vacía. Tampoco frena parada en la propia rama principal. Los commits desde el
 // `baseSha` del marcador también cuentan como trabajo.
 function emptyWorkGate(args) {
-  const { spawnSync } = require('child_process');
   const repo = path.resolve(args.repo || '.');
-  const git = (a) => spawnSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  const top = git(['rev-parse', '--show-toplevel']);
-  if (top.error || top.status !== 0) return null;
+  const git = (a) => require('./path-resolver.js').runGit(repo, a, { timeout: 10000, maxBuffer: 1024 * 1024 });
+  if (!git(['rev-parse', '--show-toplevel']).ok) return null;
   const status = git(['status', '--porcelain', '--untracked-files=normal']);
-  if (status.error || status.status !== 0 || String(status.stdout).trim()) return null;
+  if (!status.ok || status.out) return null;
   const ahead = (ref) => {
     const r = git(['rev-list', '--count', `${ref}..HEAD`]);
-    return r.error || r.status !== 0 ? null : Number(String(r.stdout).trim());
+    return r.ok ? Number(r.out) : null;
   };
   let marcador = null;
   try { marcador = readSessionMarkerStrict().marcador; } catch (_e) { marcador = null; }
@@ -927,11 +920,11 @@ function emptyWorkGate(args) {
     if (n === null || n > 0) return null;
   }
   const principal = ['origin/main', 'main', 'origin/master', 'master']
-    .find((ref) => { const r = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return !r.error && r.status === 0; });
+    .find((ref) => git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).ok);
   if (!principal) return null;
   // Parado en la propia rama principal no hay contra qué comparar: el trabajo pudo commitearse ahí antes de la corrida.
   const rama = git(['symbolic-ref', '--short', '-q', 'HEAD']);
-  if (!rama.error && rama.status === 0 && String(rama.stdout).trim() === principal.replace(/^origin\//, '')) return null;
+  if (rama.ok && rama.out === principal.replace(/^origin\//, '')) return null;
   const n = ahead(principal);
   if (n === null || n > 0) return null;
   return `🛑 La carpeta de la story no tiene ningún cambio contra ${principal}: ni commits propios ni cambios sin commitear (${repo}).\n` +

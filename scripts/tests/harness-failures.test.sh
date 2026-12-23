@@ -79,8 +79,17 @@ campo() { j "$(COPIAS)/$1/manifest.json" "d.get('$2')"; }
 abierta() { [ "$(campo "$1" open)" = True ]; }
 # espera_archivo <archivo> <segundos>: 0 si apareció a tiempo
 espera_archivo() { local n=0 tope=$(( $2 * 5 )); while [ ! -e "$1" ] && [ "$n" -lt "$tope" ]; do sleep 0.2; n=$((n + 1)); done; [ -e "$1" ]; }
-# corta <pgid>: kill -9 al grupo entero, y espera a que no quede ninguno
-corta() { kill -9 -- "-$1" 2>/dev/null; local n=0; while kill -0 -- "-$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done; }
+# corta <pgid>: kill -9 al grupo entero, y espera a que no quede ninguno. En Windows el node que lanzó la subshell no es
+# del grupo de bash y puede seguir vivo: se corta con lo que lanzó, por el número que dejó en el candado, y primero (con
+# la raíz muerta, taskkill ya no encuentra a sus hijos)
+corta() {
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+    local duenio; duenio="$(head -1 "$(LOCK)/pid" 2>/dev/null | tr -d '\r')"
+    [ -n "$duenio" ] && MSYS2_ARG_CONV_EXCL='*' taskkill /T /F /PID "$duenio" >/dev/null 2>&1 ;;
+  esac
+  kill -9 -- "-$1" 2>/dev/null
+  local n=0; while kill -0 -- "-$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+}
 # un laboratorio con el arnés instalado y sano (el aplicador de juguete)
 instalado() { harness_lab_create "$1" >/dev/null; harness install --yes >/dev/null 2>&1; }
 # corte_apply <etiqueta>: un `harness.js apply` cortado con `kill -9` mientras su aplicador de juguete duerme adentro del

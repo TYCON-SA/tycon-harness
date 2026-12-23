@@ -493,9 +493,9 @@ function readAdhoc(stateDir, numero, { tomar = false, cwd = null, archivo = null
   return carrilVigente(stateDir, numero);
 }
 
-// La declaración del arreglo rápido abre el portón sólo con su firma: el renglón `adhoc-lane-signed` que deja
-// `marker.js adhoc set` en gates.log para esta sesión, de la hora que la declaración anota (`firmadaEn`). Un archivo
-// escrito por otra vía no la trae. Se lee la cola del registro: una firma de las últimas horas está ahí.
+// La declaración del arreglo rápido abre el portón sólo con su firma: la `adhoc-lane-signed` que deja
+// `marker.js adhoc set` en el registro común para esta sesión, de la hora que la declaración anota (`firmadaEn`). Un
+// archivo escrito por otra vía no la trae. Vale la que cae en la cola de gates.log: una de las últimas horas está ahí.
 const FIRMA_ADHOC_MARGEN_MS = 2 * 60 * 1000;
 const GATES_COLA_BYTES = 4 * 1024 * 1024;
 
@@ -511,7 +511,8 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   if (!adhoc) return { ok: false, motivo: null };
   const hasta = Date.parse(adhoc.firmadaEn || '');
   if (Number.isNaN(hasta)) return { ok: false, motivo: 'no trae la hora de su firma (no la escribió `marker.js adhoc set`)' };
-  let txt;
+  let txt = '';
+  let desde = 0;
   try {
     const file = path.join(stateDir, 'gates.log');
     const { fd, st } = openRegularFile(file);
@@ -521,22 +522,23 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
       const buf = Buffer.alloc(n);
       fs.readSync(fd, buf, 0, n, size - n);
       txt = buf.toString('utf8');
+      desde = size - n;
     } finally { fs.closeSync(fd); }
-  } catch (e) { return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
+  } catch (e) { if (e.code !== 'ENOENT') return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
   // un carril tomado (adhoc-take.js, @story-10.34) conserva la firma que dio el dueño: su renglón nombra a la sesión que
   // lo pidió, y el carril dice de qué sesiones viene. Esos campos los escribe sólo la toma, por la cadena de retomadas o
   // por la clave del trabajo
   const sesiones = new Set([sesionDelNumero(numero), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
-  const cola = [];
+  const renglones = [];
   for (const linea of txt.split('\n')) {
-    if (!linea.includes('adhoc-lane')) continue;
-    try { cola.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
+    // el único que sigue en gates.log: la apertura sin firma del arreglo de un rojo de CI
+    if (!linea.includes('adhoc-lane:ci-rojo-open')) continue;
+    try { renglones.push(JSON.parse(linea)); } catch { /* uno a medio escribir no cuenta */ }
   }
-  // desde el corte, cada firma de la cola vale si el registro común también la tiene (signature-log.js `conFirmasDelComun`)
-  let renglones;
   try {
-    renglones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).conFirmasDelComun(stateDir, cola);
+    const { firmas } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js')).firmas(stateDir);
+    for (const f of firmas) if (f.gates_at >= desde) renglones.push(f.renglon);
   } catch (e) { return { ok: false, motivo: `no pude leer el registro común de firmas (${e.code || e.message})` }; }
   for (const o of renglones) {
     // el arreglo del rojo de CI: su firma (pedido para otra sesión) o el renglón de su apertura sin firma (T-949), sólo
@@ -777,6 +779,13 @@ function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
  * busca cuál fue.
  */
 function primeraGraveSinCarril(rutasEscritas, { llegan = null } = {}) {
+  // en Windows, `/a` es `A:\` como lo lee bash, no `\a` en la unidad de la carpeta de node. Sin la pieza de rutas, se
+  // miran como vienen escritas
+  if (process.platform === 'win32') {
+    try {
+      [rutasEscritas, llegan] = [rutasEscritas.map(rutaDeWindows), llegan && new Map([...llegan].map(([k, v]) => [rutaDeWindows(k), v]))];
+    } catch (e) { process.stderr.write(`tycon: no pude leer las rutas como las lee bash (${(e && e.message) || e}) — el portón las mira como vienen escritas\n`); }
+  }
   // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
   // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
   // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
@@ -908,8 +917,8 @@ function raizConGit(d) {
   return null;
 }
 
+const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function rutasDelPatron(s, carpetas) {
-  const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // en macOS y Windows el disco no distingue mayúsculas: `scripts/LIB/sig*` cae en `scripts/lib`
   const banderas = process.platform === 'darwin' || process.platform === 'win32' ? 'i' : '';
   let hayPatron = false;
@@ -973,11 +982,23 @@ function rutasDelPatron(s, carpetas) {
     poner(escapar(c), c);
   }
   if (!hayPatron) return null;
+  // en Windows `/c/…` es la unidad C como la escribe el bash de Git: se busca en ella y también donde dice el texto
+  const deBash = process.platform === 'win32' && tramos.length > 2 && tramos[0].lit === '' && !tramos[0].comodin
+    && !tramos[1].comodin && /^[A-Za-z]$/.test(tramos[1].lit);
+  const enLaUnidad = deBash ? [{ ...tramos[1], re: escapar(`${tramos[1].lit}:`), lit: `${tramos[1].lit}:` }, ...tramos.slice(2)] : null;
+  return [...new Set([...tramosEnElDisco(tramos, carpetas, banderas), ...(enLaUnidad ? tramosEnElDisco(enLaUnidad, carpetas, banderas) : [])])];
+}
+
+/** Lo que existe en el disco donde caen los `tramos` de un patrón ya leído (`rutasDelPatron`), desde `carpetas`. */
+function tramosEnElDisco(tramos, carpetas, banderas) {
   // la ruta normalizada, como la ve el disco: sin `.`, sin tramos vacíos (`//`, la barra del final) y con `..` aplicado
   // (después de una variable o un comodín, `..` deja la carpeta sin saber: cualquiera)
   if (tramos[0].lit === '~+' && !tramos[0].comodin) tramos[0] = { re: '', lit: '.', variable: false, comodin: false };
   const enCasa = tramos[0].lit === '~' && !tramos[0].comodin;
-  const absoluto = enCasa || (tramos.length > 1 && tramos[0].lit === '' && !tramos[0].comodin);
+  // en Windows una ruta con unidad (`C:/…`) arranca en la raíz de esa unidad, como la lee el bash de Git
+  const unidad = process.platform === 'win32' && tramos.length > 1 && !tramos[0].comodin && /^[A-Za-z]:$/.test(tramos[0].lit)
+    ? `${tramos[0].lit.toUpperCase()}\\` : null;
+  const absoluto = enCasa || !!unidad || (tramos.length > 1 && tramos[0].lit === '' && !tramos[0].comodin);
   const resto = absoluto ? tramos.slice(1) : tramos;
   const norm = [];
   let subir = 0;
@@ -997,8 +1018,11 @@ function rutasDelPatron(s, carpetas) {
   const conVariableAlPrincipio = !absoluto && tramos[0].variable && tramos[0].re.startsWith('.*');
   // las carpetas de partida: la raíz del disco, la casa o cada carpeta donde cae (con `..` del principio, la de arriba);
   // con una variable al principio, cualquiera (la expresión no se ancla)
-  const partida = absoluto ? [enCasa ? os.homedir() : path.parse(process.cwd()).root] : carpetas;
+  const partida = absoluto ? [enCasa ? os.homedir() : unidad || path.parse(process.cwd()).root] : carpetas;
   const bases = conVariableAlPrincipio ? [null] : partida.map((b) => { let x = path.resolve(b); for (let k = 0; k < subir; k++) x = path.dirname(x); return x; });
+  // en Windows, `/` y una variable (`/$d/…`) puede ser cualquier unidad para el bash de Git (`/c/…`): también se busca
+  // como una variable al principio, además de en la unidad de la carpeta actual
+  if (process.platform === 'win32' && absoluto && !enCasa && !unidad && tramos[0].variable && tramos[0].re.startsWith('.*')) bases.push(null);
   // un tramo que es sólo una variable puede valer `.` o varias carpetas: entre barras, opcional
   const unir = (trs) => trs.map((tr, k) => (tr.variable && tr.re === '.*' ? (k ? '(?:/.*)?' : '.*') : `${k ? '/' : ''}${tr.re}`)).join('');
   const anclar = (trs) => bases.map((b) => new RegExp(`^${b === null ? '' : `${escapar(require('./path-resolver.js').slashPath(b).replace(/\/$/, ''))}/`}${unir(trs)}$`, banderas));
@@ -1040,7 +1064,7 @@ function rutasDelPatron(s, carpetas) {
     for (const { rel, carpeta } of [{ rel: '', carpeta: true }, ...entradas]) {
       const abs = rel ? path.join(raiz, rel) : raiz;
       if (rel && calza(todo, abs)) out.add(abs);
-      if (carpeta && conNuevo && calza(deCarpetas, abs)) out.add(path.join(abs, t().lit));
+      if (carpeta && conNuevo && calza(deCarpetas, abs)) out.add(path.join(abs, tramos[tramos.length - 1].lit));
     }
   }
   return [...out];
@@ -1237,6 +1261,18 @@ function isHarnessRepo(filePath) {
   return gate.isHarnessPath(filePath);
 }
 
+// ¿La ruta es de un repo de producto? Con el mismo criterio: su remoto se lee y no es del arnés. Sin remoto, con uno que
+// no se lee o sin el criterio, no se sabe, y quien pregunta decide como en el arnés (decisión 110 del dueño). Se juzga la
+// ruta real (un enlace escribe donde apunta), y una que no existe tampoco se sabe: puede ser una variable sin resolver, y
+// subir hasta la carpeta que existe la juzgaría por otra.
+function isProductRepo(filePath) {
+  let real;
+  try { real = fs.realpathSync(String(filePath)); } catch (_) { return false; }
+  if (repoDelArnes === undefined) isHarnessRepo(real);   // carga el criterio, una vez por proceso
+  if (!repoDelArnes || typeof repoDelArnes.juzgarRuta !== 'function') return false;
+  try { const j = repoDelArnes.juzgarRuta(real); return j.por === 'remoto' && !j.arnes; } catch (_) { return false; }
+}
+
 // ── repo ─────────────────────────────────────────────────────────────────────────────────────────
 
 // Un descubrimiento que tira deja el resultado de siempre (sin repo, sin stories) y su motivo en `fallo`: acá no se
@@ -1298,6 +1334,11 @@ function gateEnabledForRepo(repoRoot, key = 'story_gate') {
 
 function appendLog(stateDir, fileName, sessionId, obj) {
   try {
+    if (fileName === 'bypass.log') {
+      require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-log.js'))
+        .appendEscape(stateDir, { ts: new Date().toISOString(), sessionId, ...obj }, { aviso: 'story-gate' });
+      return;
+    }
     fs.mkdirSync(stateDir, { recursive: true });
     fs.appendFileSync(
       path.join(stateDir, fileName),
@@ -1781,7 +1822,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, quienManda, esRepoDelCarril, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
-  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
+  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,

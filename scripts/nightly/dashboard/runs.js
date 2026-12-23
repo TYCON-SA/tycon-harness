@@ -330,22 +330,21 @@ function clasificar(status) {
   return 'otro';
 }
 
-/**
- * Las filas de la vista: los pasos que tienen marca en `stepTimings`, en el orden del pipeline. Conviven dos esquemas:
- * las ejecuciones nuevas anotan sus pasos por nombre de máquina y las de antes por número (0 a 8). Cada paso
- * de cualquiera de los dos cae en una fila; el 4 viejo era implementar y correr las pruebas juntos y tiene su fila
- * propia, «Implementar + pruebas», sin repartir. El pase adversarial y la prueba en vivo (y los sub-pasos viejos) no
- * tienen fila: van en la del paso al que acompañan.
- */
-const FILAS = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', '4', 'reviewers', 'findings', 'prepare-commit'];
-const FILA_DE_PASO = {
-  start: 0, 'validate-story': 1, plan: 2, 'approve-plan': 3, implement: 4, 'run-tests': 5, reviewers: 7,
-  'adversarial-pass': 7, findings: 8, 'live-check': 8, 'prepare-commit': 9,
-  0: 0, '0b': 0, '0c': 0, 1: 1, 2: 2, 3: 3, 4: 6, 5: 7, '5b': 7, '7b': 7, 6: 8, 7: 8, '7c': 8, 8: 9,
-};
-const FILA_FINAL = 9;
-// los pasos que se cierran con una bandera (y los sub-pasos viejos) acompañan a otra fila: no cuentan como fila propia
-const SIN_FILA = new Set(['adversarial-pass', 'live-check', '0b', '0c', '5b', '7b', '7c']);
+// Las filas de la vista salen de los datos de los pasos (steps.json; sin ellos, en una copia suelta, las ejecuciones salen
+// sin pasos y la página dice que la tabla no cargó), para las ejecuciones que anotan sus pasos por nombre y las de antes, por
+// número. Cada paso sin bandera tiene su fila, y el número viejo que juntaba dos (el 4) la suya. Uno con bandera va en la
+// del anterior y un número viejo en la de su paso; los de bandera y los sub-pasos viejos (0b, 7c) no son fila (`SIN_FILA`).
+const PASOS = (() => { try { return require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json')).steps; } catch (_) { return []; } })();
+const FILAS = [];
+const FILA_DE_PASO = {};
+for (const s of PASOS) {
+  FILA_DE_PASO[s.id] = s.flag ? FILAS.length - 1 : FILAS.push(s.id) - 1;
+  for (const v of s.old) {
+    const juntos = PASOS.filter((x) => !x.flag && x.old.includes(v));
+    FILA_DE_PASO[v] = juntos.length > 1 && juntos[juntos.length - 1] === s ? FILAS.push(v) - 1 : FILA_DE_PASO[s.id];
+  }
+}
+const SIN_FILA = new Set(PASOS.flatMap((s) => (s.flag ? [s.id, ...s.old] : s.old.filter((v) => /[a-z]$/.test(v)))));
 /** El paso de una edición o un commit (`5`, `reviewers`, `5+6`, `después`) como fila de la vista, en texto. */
 const filaDeTexto = (p) => (p === null || p === undefined || p === 'después' ? p : clavePublica(filasDelTramo(p).pasos));
 /** Las filas de un tramo (`5+6`, `reviewers+findings`), sin repetir, y su nombre. */
@@ -970,7 +969,8 @@ function modeloDeCorrida(d, nombresPasos) {
   const esquema = esquemaDe(m);
   const marcados = new Set(tramos.filter((t) => !t.subpaso).flatMap((t) => t.pasos));
   // las filas que la ejecución tiene que marcar: la de «Implementar + pruebas» en las viejas; las dos partidas en las nuevas
-  const sinMarca = FILAS.map((_, i) => i).filter((i) => (esquema === 2 ? i !== 6 : i !== 4 && i !== 5)).filter((i) => !marcados.has(i));
+  const dePaso = (i) => PASOS.find((s) => s.id === FILAS[i]);
+  const sinMarca = FILAS.map((_, i) => i).filter((i) => (esquema === 2 ? dePaso(i) : !(dePaso(i) && dePaso(i).old.some((v) => FILAS.includes(v))))).filter((i) => !marcados.has(i));
 
   // Evaluaciones de los controles: veredicto, duración, código de salida y —si el volcado lo trae—
   // el mensaje rescatado, SANEADO de nuevo. Jamás el comando.
@@ -1130,7 +1130,7 @@ function modeloDeCorrida(d, nombresPasos) {
     ultimo_paso: (() => { const fs_ = completados.map(filaDePaso).filter((x) => x !== null); return fs_.length ? Math.max(...fs_) : null; })(),
     paso_en_curso: filaEnCurso(m.stepTimings, completados),
     // llegó al final = terminó completa: una en deuda, abortada o abandonada no cuenta aunque haya pasado el último paso
-    llego_al_final: completados.some((p) => filaDePaso(p) === FILA_FINAL) && cierre.estado === 'completa',
+    llego_al_final: completados.some((p) => filaDePaso(p) === FILAS.length - 1) && cierre.estado === 'completa',
     dod: m.dodRuntime && m.dodRuntime.verdict ? String(m.dodRuntime.verdict) : null,
     controles,
     eventos,
@@ -1495,6 +1495,9 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     try { d = JSON.parse(fs.readFileSync(cp.ruta, 'utf8')); } catch (e) { out.ilegibles += 1; continue; }
     const sid = d && d.marker && d.marker.sessionId;
     if (!sid || typeof sid !== 'string') { out.ilegibles += 1; continue; }
+    // 🔴 sólo lo que junta las copias: tener todos los volcados enteros a la vez era casi todo el pico del armado del
+    //    sitio. El de `rutas[0]` (siempre el de `d`) se relee al armar su corrida
+    d = { archivedAt: d.archivedAt, sinCerrar: d.sinCerrar, origen: d.origen && { runDir: d.origen.runDir }, marker: { sessionId: sid, startedAt: d.marker.startedAt, runDir: d.marker.runDir }, consumo: d.consumo && { estado: d.consumo.estado, tramo: d.consumo.tramo } };
     const clave = runKey(sid, d.marker);
     const prev = porSesion.get(clave);
     if (!prev) { porSesion.set(clave, { sid, d, maquina: cp.maquina, origen: cp.origen || null, motivo: cp.motivo, rutas: [cp.ruta], deVieja: Boolean(cp.deVieja), nota: cp.nota || null }); continue; }
@@ -1536,9 +1539,12 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     const quitar = rescate
       ? rescate.wholeSessionDuplicates(xs.map((x) => x.d))
       : new Map(xs.map((x, i) => [i, x.d.consumo && x.d.consumo.estado === 'medido' && !x.d.consumo.tramo ? motivoSinRescate : null]).filter(([, m]) => m));
-    for (const [i, m] of quitar) xs[i].d = { ...xs[i].d, consumo: { estado: 'no_medido', motivo: m } };
+    for (const [i, m] of quitar) xs[i].quitado = m;
   }
-  for (const [clave, { sid, d, maquina, origen, motivo, rutas, nota }] of porSesion) {
+  for (const [clave, { sid, maquina, origen, motivo, rutas, nota, quitado }] of porSesion) {
+    let d;
+    try { d = JSON.parse(fs.readFileSync(rutas[0], 'utf8')); } catch (e) { out.ilegibles += 1; continue; }
+    if (quitado) d = { ...d, consumo: { estado: 'no_medido', motivo: quitado } };
     const c = modeloDeCorrida(d, nombresPasos);
     // cómo terminó: del lado del servidor (lo que se sirve sigue siendo la lista cerrada de campos)
     const cierre = cierreDeCorrida(d);

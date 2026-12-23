@@ -493,6 +493,19 @@ test('Exenciones_SesionAdoptada_SeVen (T18) @story-8.143 @ac-4', () => {
   assert.deepStrictEqual(vistas, ['escape:force-manual-signed', 'runtime-waiver-signed', 'sin destino'], 'la de la sesión vieja, la de la story y la sin destino; la de otra story, no');
 });
 
+// 🔴 Falla con: un registro desmedido que se da por leído; una exención de más atrás dejaría dar el ok por delegación.
+test('Exenciones_RegistroDeMasDe128MB_NoSeDaPorLeido', (t) => {
+  for (const enorme of ['gates.log', 'signatures.jsonl']) {
+    const { casa, estado } = casaConDesignada(t);
+    // un archivo disperso: pesa 129 MB y no ocupa disco
+    fs.closeSync(fs.openSync(path.join(estado, enorme), 'a'));
+    fs.truncateSync(path.join(estado, enorme), 129 * 1024 * 1024);
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'marker-signatures.js'))}).firmasDeLaCorrida({ sessionId: 'ses-a' })`],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: casa, USERPROFILE: casa } });
+    assert.match(r.stderr, new RegExp(`${enorme.replace('.', '\\.')} pasa de 128 MB`), enorme);
+  }
+});
+
 test('UltimoCambio_RenombreYSacarDelIndice_NoSeFechanPorElDisco (T19) @story-8.143 @ac-4', (t) => {
   for (const [nombre, mover] of [
     ['git mv', (d) => sh(d, 'mv', 'a.js', 'c.js')],

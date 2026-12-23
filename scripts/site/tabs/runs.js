@@ -55,6 +55,14 @@ const FRASE_SIN_BUZON = 'sin depósito configurado: no medido';
 const ARCHIVO_VISTA = 'runs-view.json';
 // 2: el modelo de cada ejecución trae sus firmas; una vista guardada de antes no las trae y no se sirve
 const FORMATO_VISTA = 2;
+// la marca de un armado en curso, y cuánto se espera para volver a armar si el proceso murió armando (sin memoria)
+const ARCHIVO_MARCA = 'runs-building';
+const ESPERA_TRAS_CAIDA_MS = 30 * 60000;
+// cuánto espera un pedido a la pestaña la lectura de la vista guardada antes de contestar «cargando»
+const ESPERA_LECTURA_MS = 3000;
+// un cierre ordenado (un despliegue, un reinicio) no es una caída: sale sin dejar la marca de un armado en curso
+const MARCAS = new Set();
+if (isMainThread) process.once('exit', () => { for (const m of MARCAS) { try { fs.rmSync(m, { force: true }); } catch { /* al salir no hay a quién avisar */ } } });
 const NO_EXISTE = { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '' };
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 // el código de un error, con forma de código: nunca su mensaje (trae rutas del disco)
@@ -132,17 +140,19 @@ async function armarEnElHilo({ buzon, skillsDir = null, sinHilos = false, umbral
  * (sin llegar al techo de memoria) se corta a los `tiempoMs` (10 minutos): sin eso, la pestaña no volvería a armar nunca.
  */
 function armarEnWorker(opts) {
-  return new Promise((resolve, reject) => {
+  // con el turno de los hilos pesados del sitio (summaries.js): nunca a la vez que la bajada, las fichas o un texto
+  const S = require('../summaries.js');
+  return S.enTurno(() => S.hastaQueSalga((anotar) => new Promise((resolve, reject) => {
     let listo = false;
     // el hilo no hereda el freno del modo demo: lo pone él mismo con la carpeta del proceso (demo-guard.js)
-    const w = new Worker(__filename, { workerData: { __armarCorridas: true, __frenoDemo: frenoDemo(), ...opts }, resourceLimits: { maxOldGenerationSizeMb: opts.memoriaMb || 768 } });
+    const w = anotar(new Worker(__filename, { workerData: { __armarCorridas: true, __frenoDemo: frenoDemo(), ...opts }, resourceLimits: { maxOldGenerationSizeMb: opts.memoriaMb || 512 } }));
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
     const corte = setTimeout(() => { fin(reject, Object.assign(new Error(FRASE_FALLA), { code: 'TIEMPO_AGOTADO' })); w.terminate(); }, opts.tiempoMs || 600000);
     if (corte.unref) corte.unref();
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error(FRASE_FALLA), { code: m.error })) : fin(resolve, m)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error(FRASE_FALLA), { code: `SALIDA_${codigo}` })));
-  });
+  })));
 }
 
 /** El freno del modo demo de este proceso (`{ dir }`), o null: se lo pasa a cada hilo aparte. */
@@ -153,16 +163,17 @@ const frenoDemo = () => { const f = require('../demo-guard.js').frenoActual(); r
  * cual, o un error con su código (`ENOENT` si no hay). La forma la valida `vistaUsable`.
  */
 function leerVistaEnWorker(archivo, { tiempoMs = 60000 } = {}) {
-  return new Promise((resolve, reject) => {
+  const S = require('../summaries.js');
+  return S.enTurno(() => S.hastaQueSalga((anotar) => new Promise((resolve, reject) => {
     let listo = false;
-    const w = new Worker(__filename, { workerData: { __leerVista: true, __frenoDemo: frenoDemo(), archivo } });
+    const w = anotar(new Worker(__filename, { workerData: { __leerVista: true, __frenoDemo: frenoDemo(), archivo } }));
     const fin = (fn, x) => { if (listo) return; listo = true; clearTimeout(corte); fn(x); };
     const corte = setTimeout(() => { fin(reject, Object.assign(new Error('lectura'), { code: 'TIEMPO_AGOTADO' })); w.terminate(); }, tiempoMs);
     if (corte.unref) corte.unref();
     w.once('message', (m) => (m && m.error ? fin(reject, Object.assign(new Error('lectura'), { code: m.error })) : fin(resolve, m && m.vista)));
     w.once('error', (e) => fin(reject, e));
     w.once('exit', (codigo) => fin(reject, Object.assign(new Error('lectura'), { code: `SALIDA_${codigo}` })));
-  });
+  })));
 }
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
@@ -207,7 +218,7 @@ if (!isMainThread && workerData && workerData.__leerVista) {
  */
 function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, demora = 0, log = () => {}, ahora = Date.now,
   topeCacheBytes = TOPE_CACHE_BYTES, simultaneos = SIMULTANEOS_A_DEMANDA, esperanADemanda = ESPERAN_A_DEMANDA, porPersonaADemanda = POR_PERSONA_A_DEMANDA, textosDeUna = (o) => require('../summaries.js').textosEnWorker({ ...o, skillsDir }),
-  huellaDe = (dir, extra) => require('../summaries.js').huellaEnWorker({ dir, extra }), leerVista = leerVistaEnWorker }) {
+  huellaDe = (dir, extra) => require('../summaries.js').huellaEnWorker({ dir, extra }), leerVista = leerVistaEnWorker, esperaLectura = ESPERA_LECTURA_MS }) {
   // los textos (los parches de cada corrida) van al disco del contenedor, nunca a SITE_DATA_DIR: son una copia que se
   // rearma, y el disco montado es chico. Los de antes (en el disco montado) se borran al arrancar
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'site-corridas-textos-'));
@@ -242,6 +253,10 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
   };
   // la vista guardada vive en el disco del sitio: sin él, no se guarda ni se lee
   const archivoVista = cfg.dataDir ? path.join(cfg.dataDir, ARCHIVO_VISTA) : null;
+  // 🔴 la marca quedó: el proceso murió armando. Se sirve la guardada con la banda del armado fallado y no se arma hasta
+  //    pasada la espera (sin esto, arrancar → armar → morir se repetía sin fin)
+  const marca = cfg.dataDir ? path.join(cfg.dataDir, ARCHIVO_MARCA) : null;
+  try { const desde = fs.readFileSync(marca, 'utf8'); st.error = { codigo: 'ARMADO_CORTADO', desde: FECHA_ISO.test(desde) ? desde : new Date(ahora()).toISOString() }; st.esperaHasta = ahora() + ESPERA_TRAS_CAIDA_MS; fs.rmSync(marca, { force: true }); log('ejecuciones: el proceso murió armando: se sirve la guardada y se vuelve a armar en 30 minutos'); } catch { /* sin marca, o sin disco del sitio */ }
 
   const conBuzon = () => { const c = fuentes.config(); return Boolean(c && isObject(c.site) && isObject(c.site.mailbox)); };
   const umbralesDeLaOrganizacion = () => {
@@ -409,7 +424,7 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
 
   function armarSiCambio(huella, { sinHilos, umbralesArchivo }) {
     // la huella tardó: si mientras tanto la bajada quedó a medias, no se arma (la misma regla de asegurar)
-    if (st.armando || !bajada().armable || aMedias() || bajada().bajando) return;
+    if (st.armando || !bajada().armable || aMedias() || bajada().bajando || st.esperaHasta > ahora()) return;
     // el espejo volvió a ser el del modelo que se sirve: lo que falló después ya no vale para la banda
     if (huella === st.huella) {
       st.error = null; st.huellaFallida = null;
@@ -428,6 +443,7 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
     const pendientes = bajada().completo ? 0 : bajada().pendientes || 0;
     const generacion = bajada().generacion;
     const borrar = (dir, para) => fs.rm(dir, { recursive: true, force: true }, (e) => { if (e) log(`ejecuciones: no se pudieron borrar los textos ${para} (${codigoDe(e)}): quedan en el disco del sitio`); });
+    if (marca) try { fs.writeFileSync(marca, new Date(ahora()).toISOString()); MARCAS.add(marca); } catch (e) { log(`ejecuciones: no se pudo dejar la marca del armado (${codigoDe(e)})`); }
     st.armando = (async () => {
       if (demora) await new Promise((r) => setTimeout(r, demora));
       return armar({ buzon: fuentes.dirBuzon, skillsDir, sinHilos, umbralesArchivo, textosDir, guardarEn, informados });
@@ -452,7 +468,7 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
       st.pico_mb = Number.isFinite(r.pico_mb) ? r.pico_mb : null;
       // lo de abajo ya no puede marcar el armado como fallado: el modelo nuevo está puesto
       try {
-        log(`ejecuciones: vista armada (${r.M.corridas.length} ejecuciones, ${Math.round((ahora() - t0) / 1000)} s, pico ${st.pico_mb === null ? '¿?' : st.pico_mb} MB)`);
+        log(`ejecuciones: vista armada (${r.M.corridas.length} ejecuciones, ${Math.round((ahora() - t0) / 1000)} s, pico ${st.pico_mb === null ? '¿?' : st.pico_mb} MB; memoria con el modelo nuevo puesto: ${require('../summaries.js').memoria()})`);
         if (viejo && viejo !== textosDir) borrar(viejo, 'del armado anterior');
       } catch { /* el registro no tumba el armado */ }
     }, (e) => {
@@ -463,7 +479,7 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
       // la guardada no se toca: el temporal de este armado, si llegó a escribirse, se borra
       if (guardarEn) fs.rm(guardarEn, { force: true }, (e2) => { if (e2) log(`ejecuciones: no se pudo borrar el temporal de la vista guardada (${codigoDe(e2)})`); });
       log(`ejecuciones: ${FRASE_FALLA} (${st.error.codigo}${st.error.codigo === 'EDEMO_FRENO' ? ': lo frenó el freno del sitio demo, un hilo quiso salir o escribir afuera' : ''})`);
-    }).finally(() => { st.armando = null; });
+    }).finally(() => { st.armando = null; try { if (marca) { MARCAS.delete(marca); fs.rmSync(marca, { force: true }); } } catch (e) { log(`ejecuciones: no se pudo borrar la marca del armado (${codigoDe(e)})`); } });
   }
 
   if (typeof fuentes.alRefrescar === 'function') fuentes.alRefrescar(asegurar);
@@ -481,7 +497,9 @@ function crearVista({ cfg, fuentes, armar = armarEnWorker, skillsDir = null, dem
       await (st.escribiendo || Promise.resolve()).catch(() => {});
     },
     /** Espera la lectura de la vista guardada en curso (nunca rechaza): el primer pedido no dice «cargando» en vano. */
-    leida: () => st.leyendo || Promise.resolve(),
+    // con tope: la lectura espera el turno de los hilos pesados (summaries.js), y una bajada o un armado lo tienen minutos;
+    // pasado el tope el pedido contesta «cargando» y se recarga solo, en vez de quedar colgado
+    leida: () => (st.leyendo ? Promise.race([st.leyendo, new Promise((r) => { const t = setTimeout(r, esperaLectura); if (t.unref) t.unref(); })]) : Promise.resolve()),
     armando: () => Boolean(st.armando || st.huellaEnCurso),
     /**
      * ¿Viene un armado? El armado en curso, o la huella del espejo que lo puede disparar. Con el armado de este espejo

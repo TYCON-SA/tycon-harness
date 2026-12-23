@@ -38,8 +38,55 @@ function carpetaDelComando({ soloCarpeta = false } = {}) {
   return abs;
 }
 
+// La pregunta de abrir lleva lo que el control de datos ya midió sólo si entra entera: el registro de la firma guarda el
+// resumen hasta 200 letras, y con eso el cuadro no la corta. Si no entra, el click de los datos queda para guardar
+const TOPE_DE_LA_PREGUNTA = 200;
+
+/** Los hallazgos medidos al abrir, en castellano y sin rutas: «da permisos en la base (7 renglones)». */
+function textoDeLosDatos(medido) {
+  const cuenta = new Map();
+  for (const h of medido.hallazgos) cuenta.set(h.says, (cuenta.get(h.says) || 0) + 1);
+  return [...cuenta].map(([dice, n]) => `${dice} (${n} ${n === 1 ? 'renglón' : 'renglones'})`).join('; ');
+}
+
 /**
- * Los carriles de la sesión que sobran: uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
+ * Lo que el control de datos encuentra al abrir (T-2136 §2 A), contra las bases que el carril va a anotar: las que ya
+ * tiene el carril de esta copia y, para cada repo nuevo de la lista, la que se trae ahora. `{ bases, medido }`: `medido`
+ * es lo de `datosAlAbrir` del freno de guardar. Sin nada que la lista ya haya cambiado, su `huella` es null.
+ */
+function medirDatosAlAbrir({ allowedFiles, previo }) {
+  const adhocBase = require('./adhoc-base.js');
+  let a = { allowedFiles, files: [], bases: { ...((previo && previo.bases) || {}) } };
+  const repos = [...new Set(allowedFiles.map(adhocBase.raizDe).filter(Boolean))];
+  // los avisos de la base (sin red, «sin traer») los dice quien abre: la base que trae esta medida ya no los repite
+  const avisos = [];
+  for (const repo of repos) { const b = adhocBase.conBase(a, repo); a = b.adhoc; if (b.aviso) avisos.push(b.aviso); }
+  return { bases: a.bases, avisos, medido: adhocBase.datosAlAbrir(a, repos) };
+}
+
+/**
+ * Lo que el camino corto que se abre va a pedir antes de guardar, además de las pruebas, en un solo texto (T-2136): las
+ * firmas y de quién, si pide revisores y pase, y por qué regla y qué archivo. El control de datos se mide con el cambio
+ * escrito: el texto dice qué archivos mira y que puede pedir otro click, sin prometer que no lo pida.
+ */
+function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
+  const LISTA = require('./adhoc-list.js');
+  // quién abrió: sin persona, el texto no dice que firmó una («avisado»: riesgo bajo, abierto con aviso)
+  const abrir = obj.via === 'delegacion' ? 'la de abrirlo, ya dada por la coordinadora, por delegación'
+    : obj.via === 'avisado' ? 'ninguna para abrirlo: se abrió sin firma, con aviso a la persona, por ser de riesgo bajo'
+      : `la de abrirlo, ya dada por una persona${obj.via ? ` (${obj.via})` : ''}`;
+  const deCodigo = relLista.filter((f) => require('./story-gate.js').isCodeFile(f));
+  const nombrados = `${deCodigo.slice(0, 4).join(', ')}${deCodigo.length > 4 ? ` y ${deCodigo.length - 4} más` : ''}`;
+  const renglones = ['Lo que este camino corto va a pedir antes de guardar:',
+    `· firmas: ${abrir}.${deCodigo.length ? ` Además, estos archivos los mira el control de datos (${nombrados}), y puede pedir un segundo click tuyo (adhoc allow-data-change) si no los puede medir o si cambian de dónde sale un dato o quién lo ve.` : ''}`,
+    riesgo
+      ? `· revisores y pase: por ${LISTA.textoDelRiesgo(riesgo, { cwd })}, pide los revisores (pipeline.js advisors --adhoc) y el pase si su portón lo decide con lo escrito: pipeline.js deep-review-gate --adhoc lo dice, correlo al terminar de escribir.`
+      : '· revisores y pase: no los pide, la lista no tiene nada de riesgo alto. Si al guardar la rama lleva algo de riesgo alto, el freno lo dice.'];
+  return renglones.join('\n');
+}
+
+/**
+ * Los carriles de la sesión que sobran:uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
  * versión anterior que abrió otro en el primer lugar). Gana el primero; éstos los nombra `adhoc get` y los borra el
  * próximo `adhoc set` o `adhoc clear` en esa copia. Un carril vigente no sobra junto a un primero vencido: con el mismo
  * criterio que el freno de copias compartidas de `adhoc set` (que compara sólo con los vigentes), es otro carril de la
@@ -1255,9 +1302,17 @@ function cmdAdhoc(sub, payloadJson) {
         r = { codigo: 0, via: 'propia', sesion: estado.SID };
       } else console.error(`marker.js adhoc set: el arreglo del rojo propio no se abre sin firma: ${vio.motivo}.`);
     }
+    // lo que la lista ya cambió se mide antes de la firma (T-2136 §2 A), con el mismo control de datos y las bases que se
+    // van a anotar. Va en la pregunta sólo si entra entera; el sí cubre esa huella sólo si lo da una persona (abajo)
+    const alAbrir = ciRojo || r ? null : medirDatosAlAbrir({ allowedFiles, previo: io.carrilVigente(STATE_DIR, CARRIL) });
+    const resumenSinDatos = `${conRiesgo}arreglo rápido de la sesión ${destino}${enRepos}${conMaqueta}: «${reason}» · ${enLaLista} · ${cupoPedido}`;
+    const conDatos = alAbrir && alAbrir.medido.huella ? `${resumenSinDatos} · y los datos que ya midió el control: ${textoDeLosDatos(alAbrir.medido)}` : null;
+    const datosEnLaPregunta = !!conDatos && enUnRenglon(conDatos).length <= TOPE_DE_LA_PREGUNTA;
+    if (conDatos && !datosEnLaPregunta) console.error(`marker.js adhoc set: el control de datos ya encontró ${alAbrir.medido.hallazgos.length} hallazgo(s), y no entran enteros en la pregunta de abrir: el click de los datos queda para guardar, como siempre.`);
+    if (alAbrir && alAbrir.medido.problema) console.error(`marker.js adhoc set: no pude medir los datos al abrir (${alAbrir.medido.problema}): el click de los datos, si hace falta, queda para guardar.`);
     if (!r) {
       r = ow.exigir({ firma: firmaDelPedido, argv: process.argv.slice(1), resumen: enUnRenglon(delRojo ? `${conRiesgo}${delRojo}: «${reason}» · ${enLaLista} · hasta ${firmas.TOPE_CI_ROJO} archivos, pruebas incluidas`
-        : `${conRiesgo}arreglo rápido de la sesión ${destino}${enRepos}${conMaqueta}: «${reason}» · ${enLaLista} · ${cupoPedido}`),
+        : datosEnLaPregunta ? conDatos : resumenSinDatos),
         propia: PROPIA, anotar: anotarFirma, antes });
     }
     if (r.codigo !== 0) {
@@ -1301,6 +1356,19 @@ function cmdAdhoc(sub, payloadJson) {
     }
     const via = r.via;
     const by = r.sesion || estado.SID;
+    // el sí de abrir cubre los datos medidos sólo si la persona los vio: en su terminal la pregunta va entera (el cuadro
+    // de la coordinadora y la ventana muestran el motivo y la lista, no los datos). Y sólo si después del sí miden igual:
+    // un archivo que cambió entre la pregunta y el sí trae otra cosa
+    const datosVistos = (() => {
+      if (!datosEnLaPregunta || via !== 'terminal') return null;
+      const otra = medirDatosAlAbrir({ allowedFiles, previo: io.carrilVigente(STATE_DIR, CARRIL) });
+      if (!otra || otra.medido.huella !== alAbrir.medido.huella) {
+        console.error('marker.js adhoc set: los datos cambiaron entre la pregunta y el sí: el click de los datos queda para guardar.');
+        return null;
+      }
+      return { huella: alAbrir.medido.huella, hallazgos: alAbrir.medido.hallazgos.slice(0, 5), alAbrir: true, via, at: nowIso() };
+    })();
+    if (datosEnLaPregunta && via !== 'terminal') console.error('marker.js adhoc set: el sí llegó por un cuadro que no muestra los datos medidos: el click de los datos queda para guardar.');
     // el carril de esta copia, releído después de la firma con el número elegido: nunca el de otra copia
     const existing = io.carrilVigente(STATE_DIR, CARRIL);
     // el carril anterior de la sesión en otra copia (ninguno de sus repos está en la lista nueva): lo que mide una copia
@@ -1347,6 +1415,10 @@ function cmdAdhoc(sub, payloadJson) {
       ...(payload.datos ? { datos: payload.datos } : existing && existing.datos ? { datos: existing.datos } : {}),
       ...(delMismoRepo && delMismoRepo.frenoDatos ? { frenoDatos: delMismoRepo.frenoDatos } : {}),
       ...(delMismoRepo && delMismoRepo.datosPermitido ? { datosPermitido: delMismoRepo.datosPermitido } : {}),
+      // el sí de una persona (click o terminal) a una pregunta que mostró los datos medidos cubre esa huella, no los
+      // archivos: si al guardar los hallazgos son otros, el freno pide su click (T-2136 §2 A). Abierto por delegación o
+      // con aviso, el click de los datos sigue aparte
+      ...(datosVistos ? { datosPermitido: datosVistos } : {}),
       ...(existing && existing.untilAt ? { untilAt: existing.untilAt } : {}),
       // el arreglo de un rojo de CI: el pedido, el control que falló y la punta desde la que se mide
       ...(ciRojo ? { ciRojo } : {}),
@@ -1360,6 +1432,9 @@ function cmdAdhoc(sub, payloadJson) {
     // aviso. Un repo que ya tiene la suya la conserva. La base se anota con la raíz de git, la misma con que la busca la
     // medida al guardar (la de la lista lleva la letra de unidad en mayúscula y git puede devolverla en minúscula)
     const adhocBase = require('./adhoc-base.js');
+    // las bases con que se midieron los datos al abrir: el freno de guardar mide contra las mismas
+    if (alAbrir && alAbrir.bases) obj.bases = { ...alAbrir.bases, ...(obj.bases || {}) };
+    for (const m of (alAbrir && alAbrir.avisos) || []) console.error(`⚠ ${m}`);
     for (const repo of [...new Set(allowedFiles.map(adhocBase.raizDe).filter(Boolean))]) {
       const b = adhocBase.conBase(obj, repo);
       if (b.adhoc.bases) obj.bases = b.adhoc.bases;
@@ -1410,6 +1485,8 @@ function cmdAdhoc(sub, payloadJson) {
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
     console.error(`Si este camino corto cambia código, guardar pide una corrida en verde: ${require('./open-runs.js').markerEstable(os.homedir())} adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.`);
+    // y lo demás que va a pedir antes de guardar, todo junto al abrir y no de a uno al guardar (T-2136)
+    if (!ciRojo) console.error(textoDeLoQuePide({ obj, riesgo: riesgoDeLaLista, relLista, cwd: carpetaDeLaLista }));
     // en el repo del arnés el comando es uno, las pruebas de lo tocado (save-brake.js `textoFaltanLasPruebas`). Se mira si
     // el comando está en la carpeta, no el criterio del arnés: leerlo avisa cuando el arnés no está instalado
     if (fs.existsSync(path.join(carpetaDeLaLista, 'scripts', 'tools', 'test-changed.js'))) console.error('En el repo del arnés, el comando es node scripts/tools/test-changed.js --lane: las pruebas de lo tocado; el resto de las pruebas lo corre la CI del pedido.');
@@ -1452,5 +1529,5 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
 }
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir, textoDeLoQuePide,
 };

@@ -16,7 +16,7 @@
  */
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const CARPETA = 'guides/integrations/';
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -24,9 +24,9 @@ const MAX_BUFFER = 64 * 1024 * 1024;
 class NoPudeMirar extends Error {}
 
 function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: MAX_BUFFER });
-  if (r.error || r.status !== 0) throw new NoPudeMirar(`git ${args.join(' ')}: ${(r.error && r.error.message) || (r.stderr || '').trim() || `salió ${r.status}`}`);
-  return r.stdout;
+  const r = runGit(repo, ['-c', 'core.quotePath=false', ...args], { maxBuffer: MAX_BUFFER });
+  if (!r.ok) throw new NoPudeMirar(`git ${args.join(' ')}: ${r.err || `salió ${r.status}`}`);
+  return r.raw;
 }
 
 // la extensión sin distinguir mayúsculas: `acme.MD` también es una guía

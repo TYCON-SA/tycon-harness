@@ -646,6 +646,40 @@ test('T18 Vigilante_SoloLoLanzaProbar_YNoDejaHuerfanos — a mano sale 2; matado
   }
 });
 
+// T29 Vigilante_LaSenalAlLanzar_SeLlevaLasPruebas
+// 🔴 Falla con: el vigilante que lanza el comando antes de poner los manejadores de señal: una señal que llega en el medio
+// lo mata sólo a él. La señal se manda desde adentro, apenas las pruebas anotan su número, sin depender de la máquina.
+test('T29 Vigilante_LaSenalAlLanzar_SeLlevaLasPruebas — con SIGTERM apenas lanza el comando, las pruebas mueren', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const pid = path.join(r.casa, 'pid');
+  const precarga = path.join(tmp('hunter-lab-precarga-'), 'senal.js');
+  fs.writeFileSync(precarga, `const cp = require('child_process');
+const { spawn } = cp;
+const escrito = () => { try { return Number(require('fs').readFileSync(${JSON.stringify(pid)}, 'utf8')) > 0; } catch (_) { return false; } };
+cp.spawn = (...a) => {
+  const hijo = spawn(...a);
+  for (let i = 0; i < 1500 && !escrito(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  process.kill(process.pid, 'SIGTERM');
+  return hijo;
+};
+`);
+  const antes = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(precarga)}`;
+  let hijo = null;
+  try {
+    // sin la salida heredada: unas pruebas huérfanas la tendrían abierta y `probar` esperaría hasta su tope
+    const t = lab.probar(r.lab, { out: cazaDir(), timeoutS: 60, comando: ['bash', '-c', 'exec >/dev/null 2>&1; echo $$ > "$HOME/pid"; exec sleep 47'] }, ctx);
+    hijo = pidAnotado(pid);
+    assert.ok(hijo, 'las pruebas no arrancaron');
+    assert.equal(t.codigo, 143, 'el vigilante murió sin atender la señal');
+    assert.equal(vivo(hijo), false, 'las pruebas quedaron vivas después de matar al vigilante');
+  } finally {
+    if (antes === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = antes;
+    matarSiVive(hijo);
+  }
+});
+
 // T19 Git_NoHeredaElRepoDeAfuera
 // 🔴 Falla con: un GIT_DIR heredado (lo pone un gancho de git) que hace que el laboratorio guarde en otro repo.
 test('T19 Git_NoHeredaElRepoDeAfuera — con GIT_DIR de otro repo, el commit queda en el laboratorio', () => {

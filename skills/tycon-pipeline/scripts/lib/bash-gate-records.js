@@ -132,7 +132,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // (`gates.log`, que lleva el renglón de la firma del salteo, y `signatures.jsonl`, de donde la leen los frenos)
   const { signedRecordKind } = require('./story-gate.js');
   const installedTree = require('./installed-tree.js');
-  const registros = stateDir ? [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean).flatMap((d) => [path.join(d, 'gates.log'), path.join(d, 'signatures.jsonl')]))] : [];
+  const registros = stateDir ? [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean).flatMap((d) => [path.join(d, 'gates.log'), path.join(d, 'signatures.jsonl'), path.join(d, 'signatures-converted.json')]))] : [];
   // la ruta real de cada ruta, una vez por llamada y por decisión del freno (lib/bash-gate-decision-memo.js; esta función
   // se llama a sí misma por cada `git` de un guion): un guion de pruebas que el comando corre trae miles de redirecciones
   // a las mismas pocas rutas, y cada una se seguía parte por parte en el disco (45 mil preguntas por 223 rutas, `/dev/null`
@@ -358,7 +358,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     for (const m of limpio.matchAll(/(?<![<\d&])(?:\d?>>?|&>>?|\d?<>)\|?\s*((?:\$\([^()]*\)|`[^`]*`|'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s<>;&|'"\\])+)/g)) {
       if (!fuera(m.index)) continue;
       const destino = sinCierreDeGrupo(palabraDelShell(m[1]));
-      if (es(destino) || (/\$\(|`/.test(destino) && /control-changes|gates\.log|exemptions\.jsonl/i.test(destino))) out.push(destino);
+      if (es(destino) || (/\$\(|`/.test(destino) && /control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(destino))) out.push(destino);
     }
     // cada argumento es la palabra entera del shell, con sus comillas resueltas (`cp x .tycon/'control-changes.jsonl'`),
     // y sin el `)` que cierra un paréntesis (`(cd d && touch f)`)
@@ -474,7 +474,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     if (c === 'truncate' || c === 'gtruncate') { out.push(...posicionales(args, /^-[sr]$|^--(?:size|reference)$/).filter(es)); continue; }
     // lo que sale de una sustitución de proceso corre en el shell (`source <(echo …)`, `bash <(…)`): no se puede ver
     // antes; si el comando nombra una constancia, no pasa
-    if (['source', '.', ...SHELLS_QUE_LEEN_COMANDOS].includes(c) && /<\(/.test(tramo) && /control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) {
+    if (['source', '.', ...SHELLS_QUE_LEEN_COMANDOS].includes(c) && /<\(/.test(tramo) && /control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(String(cmd))) {
       out.push(`${tramo.trim()} (corre en el shell lo que sale de una sustitución de proceso)`);
       continue;
     }
@@ -994,16 +994,16 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   const halladas = [...vistos].filter((abs) => {
     const estado = estadoDeHistoria(abs);
     if (estado === null) return false;
-    // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit. Los `status:` de
-    // arriba tienen que quedar iguales y, además, la herramienta de edición tiene que dejar pasar el mismo cambio (una
-    // tanda del bloque `pipelines` a `done`, el número de la historia, un estado repetido)
+    // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit, salvo en una
+    // historia cerrada (`done`): pasa sólo si cada `sed` la deja igual. Los `status:` de arriba quedan iguales y la herramienta de
+    // edición deja pasar el mismo cambio (una tanda de `pipelines` a `done`, el id de la historia, un estado repetido)
     if (sedsDe.has(abs) && !noSoloSed.has(abs) && !sedsDe.get(abs).some((x) => x.variable)) {
       let antes = null;
       try { antes = fs.readFileSync(abs, 'utf8'); } catch (e) { logHookError(e); }
       const despues = antes == null ? null : ensayarSeds(abs, [...new Set(sedsDe.get(abs))]);
       const ea = estadosDelEncabezado(antes || '');
       if (despues != null && ea.length && JSON.stringify(ea) === JSON.stringify(estadosDelEncabezado(despues))
-        && !require('./story-transition.js').transicionAMano(abs, antes, despues)) return false;
+        && (estado !== 'done' || sedsDe.get(abs).every((s) => ensayarSeds(abs, [s]) === antes)) && !require('./story-transition.js').transicionAMano(abs, antes, despues)) return false;
     }
     if (estado !== 'draft') return true;
     // el estado del encabezado de cada cuerpo (todos sus `status:` en borrador), no un `status: draft` cualquiera más

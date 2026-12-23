@@ -431,14 +431,18 @@ function laboratorioOtraSesion(t) {
   lab.correr = (args) => {
     const cmd = `node ${MARKER} ${args.map(comillas).join(' ')}`;
     const sesionEn = path.join(base, `sesion-${Math.random().toString(36).slice(2)}`);
-    const r = lab.marker(COORD, args.map((a) => shellPath(a)), { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: AHORA + 60000 }, sesionEn });
+    // el pedido y el árbol son de Mac: el guion los juzga con sus reglas también en Windows, donde la ventana no tiene esas vías
+    const r = lab.marker(COORD, args.map((a) => shellPath(a)), { arbol: { arbol: arbolDelGuion(home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' }, sesionEn });
     let sesion = null;
     try { sesion = fs.readFileSync(sesionEn, 'utf8'); } catch (_) { sesion = null; }
     return { ...r, cmd, sesion };
   };
   lab.comando = (args) => `node ${MARKER} ${args.map(comillas).join(' ')}`;
   lab.vigentes = () => { try { return fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
-  lab.gates = () => { try { return fs.readFileSync(path.join(estadoDir, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  // los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+  const pasos = () => { try { return fs.readFileSync(path.join(estadoDir, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  const firmadas = () => require('../../../../scripts/lib/signature-log.js').firmas(estadoDir).firmas.map((f) => f.renglon);
+  lab.gates = () => [...pasos().filter((g) => !/-signed$/.test(g.name)), ...firmadas()];
   lab.aprobaciones = (sid) => {
     const runDir = require(path.join(SCRIPTS, 'pipeline.js')).resolveRunDir(repo, sid === DESTINO ? '9.91' : '9.92', false, stories[sid]);
     try { return fs.readFileSync(path.join(runDir, 'approvals.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; }
@@ -833,7 +837,8 @@ function correrGuion(lab, guion, args, sid = COORD) {
   const cmd = `node ${guion} ${args.map(comillas).join(' ')}`;
   const sesionEn = path.join(lab.base, `sesion-${Math.random().toString(36).slice(2)}`);
   const r = spawnSync(process.execPath, [guion, ...args.map((a) => shellPath(a))], { cwd: lab.repo, encoding: 'utf8',
-    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: sid }, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 }, sesionEn }) });
+    // el pedido y el árbol son de Mac, como en `lab.correr`
+    env: conVentana({ ...lab.env, CLAUDE_CODE_SESSION_ID: sid }, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' }, sesionEn }) });
   return { ...r, cmd };
 }
 const comandoDe = (guion, args) => `node ${guion} ${args.map(comillas).join(' ')}`;

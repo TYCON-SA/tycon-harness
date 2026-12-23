@@ -35,7 +35,7 @@ const path = require('path');
 // laboratorios copian carpetas sueltas de scripts/ sin scripts/setup/; ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 const { readEnv, prepareStateWrite, LegacyNamesError } = require('../lib/legacy-names.js');
 
 const ARCHIVOS = ['CLAUDE.md', '.claude/CLAUDE.md'];
@@ -229,9 +229,9 @@ function registrar(fila) {
 
 /** Lo que contestó git, o null si falló; el motivo de la última falla queda en `git.motivo`. */
 function git(repo, args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (r.status === 0) return r.stdout;
-  git.motivo = (r.error && (r.error.code || r.error.message)) || (r.signal ? `lo cortó ${r.signal}` : `salió con ${r.status}`);
+  const r = runGit(repo, args);
+  if (r.ok) return r.raw;
+  git.motivo = (r.error && r.error.code) || (r.status === null ? r.err || 'a git lo cortaron' : `salió con ${r.status}`);
   return null;
 }
 

@@ -13,6 +13,8 @@
  * stable-data: las horas de los marcadores y las constancias son las de la corrida de la prueba; ninguna se compara con
  * un reloj fijo.
  */
+// leer un registro de firmas también lo convierte: la red frena y anota lo que llegue a la casa real
+const GUARD = require('../../../../scripts/tests/lib/real-home-guard.js');
 // sin el perfil del equipo: la prueba fija su ambiente (scripts/tests/lib/without-team-profile.js)
 require('../../../../scripts/tests/lib/without-team-profile.js');
 const test = require('node:test');
@@ -146,7 +148,10 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
     const d = { name: 'relay-designation', status: 'ok', ts: '2026-10-27T08:00:00.000Z', sesion: designada, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, '2026-10-27T08:01:00.000Z'))}\n`);
   }
-  lab.gates = () => { try { return fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  // los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+  const pasos = () => { try { return fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  const firmadas = () => require('../../../../scripts/lib/signature-log.js').firmas(estado).firmas.map((f) => f.renglon);
+  lab.gates = () => [...pasos().filter((g) => !/-signed$/.test(g.name)), ...firmadas()];
   lab.aprobaciones = () => { try { return fs.readFileSync(path.join(lab.runDir(DESTINO), 'approvals.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
   lab.firmas = () => { try { return fs.readFileSync(path.join(estado, 'signatures.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
   lab.revisiones = () => { try { return fs.readdirSync(path.join(estado, 'plan-review'), { recursive: true }).map(String); } catch (_) { return []; } };
@@ -164,15 +169,18 @@ function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}
     if (PR().cuartaVuelta({ estado, destino: DESTINO, marker: JSON.parse(lab.leer(DESTINO)) }).falta) PR().anotarRespuesta({ estado, sesion: DESTINO, kind: 'plan', choice: 'review', quien: 'la persona de la prueba', via: 'click', ahora: Date.now() + 1 });
   };
   lab.constancia = (lanza = COORD) => path.join(estado, 'plan-review', lanza, `${DESTINO}.json`);
-  /** El pedido de la ventana, como lo arma el freno ante el comando de ses-coord (con la delegación concedida o no). */
+  /**
+   * El pedido de la ventana, como lo arma el freno ante el comando de ses-coord (con la delegación concedida o no). El
+   * árbol del freno es de Mac, y la plataforma lo dice: en Windows se juzga con las reglas de Mac, como en la Mac.
+   */
   lab.pedir = (cmd, { delegada = false } = {}) => ow.decidir({
     evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: AHORA,
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: home, ahora: AHORA,
     delegacion: delegada ? () => ({ ok: true, maquina: HUELLA }) : () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
   // la ruta de marker.js entre comillas, como en un comando de verdad: sin ellas, en Windows bash se come cada «\»
   lab.comando = (args) => `node '${MARKER}' ${args.map(comillas).join(' ')}`;
   /** El guion que corre ses-coord después del freno: la verificación de verdad, con el árbol de la prueba. */
-  lab.correr = (args) => lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, lab.comando(args)), pid: 301, ahora: AHORA + 60000 } });
+  lab.correr = (args) => lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(home, lab.comando(args), 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } });
   lab.vigentes = () => { try { return fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
   return lab;
 }
@@ -539,7 +547,7 @@ test('ModoPlan_Veredictos (T4) @story-1.29 @ac-3', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-plan-'));
   try {
     const out = path.join(dir, 'resultado.json');
-    const wl = spawnSync(process.execPath, [path.join(COPIA, 'workflow-lite.js'), GUION, '--args', JSON.stringify(argsDelPlan({ pedido: undefined })), '--out', out], { encoding: 'utf8' });
+    const wl = spawnSync(process.execPath, [path.join(COPIA, 'workflow-lite.js'), GUION, '--args', JSON.stringify(argsDelPlan({ pedido: undefined })), '--out', out], { encoding: 'utf8', env: { ...process.env, HOME: dir, USERPROFILE: dir } });
     assert.strictEqual(wl.status, 3, `${wl.stdout}${wl.stderr}`);
     assert.deepStrictEqual([JSON.parse(fs.readFileSync(out, 'utf8')).modo, JSON.parse(fs.readFileSync(out, 'utf8')).veredicto], ['plan', 'sin-veredicto']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -1006,7 +1014,7 @@ test('Aprobado_ParaOtraSesion_NoFirmaElPlanDeLaPestana', (t) => {
   aprobadoDelDueno(lab, `Firma plan-approval, sesión ses-otra. ¿Lo aprobás?\n\n${plan}`);
   const cmd = lab.comando(['complete-step', 'approve-plan', '--approved', 'el plan']);
   const p = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'bypassPermissions', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'la sesión que implementa no se firma sola sin ventana' }), clasificar: () => null, comprobar: () => null });
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa: lab.home, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'la sesión que implementa no se firma sola sin ventana' }), clasificar: () => null, comprobar: () => null });
   assert.notStrictEqual(p.via, 'mensaje', p.texto);
 });
 
@@ -1075,7 +1083,7 @@ test('Carril_ConAprobadoDelDueno_SeDeclara', (t) => {
   aprobadoDelDueno(lab, preguntaDe(lab, cmd, 'adhoc-lane'));
   const p = lab.pedir(cmd, { delegada: true });
   assert.deepStrictEqual([p.decision, p.via], ['allow', 'mensaje'], p.texto);
-  const r = lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(lab.home, cmd), pid: 301, ahora: AHORA + 60000 } });
+  const r = lab.marker(COORD, args, { arbol: { arbol: arbolDelGuion(lab.home, cmd, 'darwin'), pid: 301, ahora: AHORA + 60000, plataforma: 'darwin' } });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(lab.estado, 'adhoc', `${DESTINO}.json`), 'utf8')).via, 'mensaje');
 });
@@ -1133,10 +1141,10 @@ test('NoRegresion_PersonaYOtrasFirmas (T19) @story-1.29 @ac-19 @ac-20', (t) => {
   const casa = lab.home;
   const cmd = `node '${MARKER}' compare-waiver --story 9.9 --command test-x --reason probado --for-session ${DESTINO}`;
   const pedido = ow.decidir({ evento: { session_id: COORD, tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true, maquina: HUELLA }), clasificar: () => null });
+    escapes: [], arbol: arbolDelFreno(), plataforma: 'darwin', pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: true, maquina: HUELLA }), clasificar: () => null });
   assert.strictEqual(pedido.decision, 'allow');
   // el guion pasa su control previo; acá deja pasar
-  const e = ow.exigir({ firma: 'compare-waiver', argv: [MARKER, 'compare-waiver', '--story', '9.9', '--command', 'test-x', '--reason', 'probado', '--for-session', DESTINO], pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: COORD, antes: () => null });
+  const e = ow.exigir({ firma: 'compare-waiver', argv: [MARKER, 'compare-waiver', '--story', '9.9', '--command', 'test-x', '--reason', 'probado', '--for-session', DESTINO], pid: 301, arbol: arbolDelGuion(casa, cmd, 'darwin'), plataforma: 'darwin', casa, ahora: AHORA + 60000, propia: COORD, antes: () => null });
   assert.deepStrictEqual([e.codigo, e.via], [0, 'delegacion']);
 });
 
@@ -1175,7 +1183,7 @@ test('SinPersona_EnLaCI_NoEspera (T13) @story-1.29 @ac-13', (t) => {
     assert.strictEqual(term.codigo, 2);
     assert.doesNotMatch(term.motivo, /esta firma la da una persona/);
   }
-  assert.ok(!fs.existsSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log')) || !/-signed/.test(fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8')), 'nada firmado');
+  assert.deepStrictEqual(require('../../../../scripts/lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas, [], 'nada firmado');
   // el guion de verdad, en la CI: sale 2 al instante
   const lab = laboratorio(t);
   const t0 = Date.now();
@@ -2062,8 +2070,9 @@ test('GatesLog_Ilegible_AvisaYNoEsVacio (T8) @story-8.281 @ac-13 @ac-14 @ac-15 @
     assert.ok(org.reviewConfigProblems.some((p) => GATES_ILEGIBLE.test(p.message)), `${como}: ${JSON.stringify(org.reviewConfigProblems)}`);
     volver();
   }
-  // sin el archivo: vacío y sin aviso, como hoy
+  // sin los registros: vacío y sin aviso, como hoy. Borrar gates.log solo ya no saca la respuesta, que vive en el común
   fs.rmSync(path.join(lab.estado, 'gates.log'));
+  for (const f of ['signatures.jsonl', 'signatures-converted.json']) fs.rmSync(path.join(lab.estado, f), { force: true });
   const vacio = [];
   assert.deepStrictEqual(consultas(vacio), { abiertas: [], respuesta: null, seguir: false });
   assert.deepStrictEqual(vacio, []);
@@ -2294,9 +2303,11 @@ test('PlanCambiado_ElJuezVaPorElCorredorDeLaOrganizacion_ElDePruebaNoEsUnModelo 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const stub = path.join(dir, 'stub.js');
   fs.writeFileSync(stub, 'process.stdout.write(JSON.stringify({ veredicto: "solo-responde", motivo: "x" }));\n');
-  const prev = process.env.TYCON_WFLITE_AGENT_CMD;
-  process.env.TYCON_WFLITE_AGENT_CMD = `${process.execPath} ${stub}`;
-  t.after(() => { if (prev === undefined) delete process.env.TYCON_WFLITE_AGENT_CMD; else process.env.TYCON_WFLITE_AGENT_CMD = prev; });
+  // con la casa de juguete: el corredor busca el camino corto de la sesión en la casa de quien lo llama
+  const puestas = { TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}`, HOME: dir, USERPROFILE: dir };
+  const previas = Object.keys(puestas).map((k) => [k, process.env[k]]);
+  Object.assign(process.env, puestas);
+  t.after(() => { for (const [k, v] of previas) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   const j = PR().juezPorElCorredor({ carpeta: dir, destino: DESTINO, repo: dir, modelo: 'opus', planRevisado: PLAN, planNuevo: `${PLAN}${PASO_DE_LA_NOTA}\n`,
     sumadas: [PASO_DE_LA_NOTA], quitadas: [], hallazgos: [], notas: [{ resumen: 'falta una prueba del borde' }] });
   assert.ok(j && j.sinModelo, JSON.stringify(j));
@@ -2334,4 +2345,8 @@ test('PlanCambiado_UnaVezQueElJuezDijoQueCambia_NoSeLePreguntaDeNuevo @T-821', (
   assert.strictEqual(pedidos.length, 1);
   assert.strictEqual(renglonesDe(lab, 'plan-change-judge').length, 1);
   assert.strictEqual(renglonesDe(lab, 'plan-change-judge')[0].veredicto, 'cambia-el-plan');
+});
+
+test('PlanReview_NoTocaLaCasaReal', () => {
+  assert.strictEqual(GUARD.attempts().length, 0, `esta suite intentó tocar la casa real (frenado):\n${GUARD.describe()}`);
 });

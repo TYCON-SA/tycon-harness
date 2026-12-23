@@ -265,16 +265,12 @@ function leerArreglos(repos, desde, hasta) {
 }
 
 /**
- * La clase de cada paso del pipeline, por su nombre de máquina (skills/tycon-pipeline/scripts/lib/steps.js). Hoy el
- * consumo no trae el pase adversarial, la prueba en vivo ni el cierre (no dejan la hora en que se cerraron); si un
- * día la traen, ya tienen su clase.
+ * La clase de cada paso del pipeline, por su nombre de máquina: el `kind` de los datos de los pasos. Hoy el consumo no
+ * trae el pase adversarial, la prueba en vivo ni el cierre (no dejan la hora en que se cerraron); si un día la traen,
+ * ya tienen su clase.
  */
-const CLASE_DEL_PASO = Object.freeze({
-  plan: 'crear', implement: 'crear',
-  'validate-story': 'verificar', 'approve-plan': 'verificar', 'run-tests': 'verificar', reviewers: 'verificar',
-  'adversarial-pass': 'verificar', findings: 'verificar', 'live-check': 'verificar',
-  start: 'tramite', 'prepare-commit': 'tramite', 'close-work-item': 'tramite',
-});
+const { steps: PASOS, close: CIERRE } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.json'));
+const CLASE_DEL_PASO = Object.freeze(Object.fromEntries([...PASOS, CIERRE].map((s) => [s.id, s.kind])));
 let pasosViejos;
 /** Los pasos nuevos que equivalen a un número de un marcador viejo; sin la biblioteca de los pasos, ninguno. */
 function nuevosDeViejo(id) {
@@ -495,7 +491,7 @@ function informe({ home = os.homedir(), mes, ahora = new Date().toISOString(), m
   const { desde, hasta } = periodo;
   const dir = ct.stateDirOf(home);
   const t = ct.tabla({ home, desde, hasta, ahora, modelOf, ...(clasificacion ? { clasificacion } : {}) });
-  const bypass = ct.leerRegistro(path.join(dir, 'bypass.log'), desde, hasta);
+  const bypass = require('../lib/signature-log.js').readEscapes(dir, { desde, hasta });
   const latidos = leerLatidos(path.join(dir, 'dashboard'), desde, hasta);
   const n = numeros({ t, bypass, latidos });
   n.termometro = termometro({ home, repos, desde, hasta });

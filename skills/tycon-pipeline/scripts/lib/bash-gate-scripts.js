@@ -16,12 +16,11 @@ const { expandirRuta } = require('./command-vars.js');
 const { PIPELINE_LEE, PIPELINE_LISTA } = require('./marker-command.js');
 const { NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TOPE, GUION_TOPE_DURO, INTERPRETE_DE, PREFIJO, Q, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, RECORRIDO_NIVELES, expandirLlaves, familiaDe, importsLocales, isInsideReal, nativePath, noSeLeeElPrograma, palabraExpandida, palabras, rutaRealDelGuion, sinGrupo, splitSegments, tok, versionadoEnElArbolPropio, igualAMainDelArbolPropio } = require('./bash-gate-words.js');
-const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, rutaDesde, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta, programaEscrito, resolveTarget, rutaDesde, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { PLATAFORMA, comandoQuieto, cuentaComoArgumento, enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const { carpetasPosibles, escritoTrasUnCd } = require('./bash-gate-cd-parts.js');
-const { cambiaElShell, cartelDeCambiaElShell, envSinCarpeta, cartelDeEnvSinCarpeta } = require('./bash-gate-env-functions.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -655,6 +654,9 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
   const marker = io.readMarker(stateDir, sessionId);
   if (!lv.pipelineAbierto(marker) || !marker.repoPath) return null;
   const repo = marker.repoPath;
+  // en una corrida de un repo de producto, borrar o deshacer su código por consola pasa (decisión 110), y queda anotado
+  // como lo que pasa; un destino armado que no se sabe dónde cae sigue frenando
+  const deProducto = io.isProductRepo(repo);
   // lo que se deshace o borra en bloque, archivo por archivo, como si el comando los nombrara; sin poder preguntarle a
   // git, del lado seguro
   const sinPreguntar = [];
@@ -677,7 +679,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
   const repoReal = real(repo);
   const enElRepo = (abs) => isInside(repo, abs) || isInside(repoReal, real(abs)) || real(abs) === repoReal;
   const esCodigo = (abs) => isCodeFile(abs) || isManifestFile(abs);
-  const esDelRegistro = (abs) => enElRepo(abs) && esCodigo(abs);
+  const esDelRegistro = (abs) => !deProducto && enElRepo(abs) && esCodigo(abs);
   // lo que se sabe sin ejecutar: una variable con su ruta literal, un argumento, o una cola con extensión que no es código
   const armados = todosLosArmados.filter((a) => {
     // `'$SP/x.cs'` en un script entre comillas dobles: el shell expande `$SP` antes de correrlo. Si el comando (o el
@@ -741,6 +743,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
       deLaStory.push(d);
       continue;
     }
+    if (deProducto) { pasan.push(d); continue; }
     if (esCodigo(d.abs)) {
       if (d.kind === 'restore' || lista === null || lista.length) deCodigo.push(d.abs); else pasan.push(d);
       continue;
@@ -751,7 +754,7 @@ function frenoBorrarYArmados({ cmd, cwd, stateDir, sessionId, io, isInside, via,
     else pasan.push(d);
   }
   for (const s of sinPreguntar) {
-    if (enElRepo(s.dir)) deCodigo.push(`${s.dir} (no pude preguntarle a git qué deshace \`git ${s.op}\`: ${s.error})`);
+    if (!deProducto && enElRepo(s.dir)) deCodigo.push(`${s.dir} (no pude preguntarle a git qué deshace \`git ${s.op}\`: ${s.error})`);
   }
   const frena = [...new Set(deCodigo), ...armados.map((e) => `(destino armado) ${e}`)];
   if (!frena.length) {
@@ -911,7 +914,7 @@ function soloLee(cmd, shell, cwd) {
   });
 }
 
-// una función o un guion de arranque que el comando le pasa al shell por el entorno (lib/bash-gate-env-functions.js):
+// una función o un guion de arranque que el comando le pasa al shell por el entorno (la regla de bash-gate-expansions.js):
 // frena lo que no sólo lee; también un guion corrido desde un `env -C` cuya carpeta no se lee
 function funcionExportada(cmd, event) {
   const cartel = cambiaElShell(cmd) ? cartelDeCambiaElShell : envSinCarpeta(cmd) ? cartelDeEnvSinCarpeta : null;

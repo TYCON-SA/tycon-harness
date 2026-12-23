@@ -1111,11 +1111,11 @@ test('GuidedUpdate_PwshMissing_ReportsNotUpdatedAndSilence', () => {
   assert.deepStrictEqual(silent.something_tells, { hook: null, doctor: null });
   // no se actualizó, pero doctor marca el requisito que falta: uno solo
   const flagged = GU.judgePwshMissing({ updated: false, sessions: [session('', '')], doctor: { readable: true, fail: ['falta PowerShell 7 (pwsh) en el PATH'], warn: [], ok: [] } });
-  assert.deepStrictEqual(bySeverity(flagged.findings), { 'update:pwsh-missing:not-updated': 'loses-control' });
+  assert.deepStrictEqual(bySeverity(flagged.findings), { 'update:pwsh-missing:not-updated': 'noise' }, 'avisado es ruido');
   assert.match(flagged.something_tells.doctor, /pwsh/);
   // o lo dice algún hook de la sesión (uno que no es la línea de arranque: su salida sí llega a la persona)
   const said = GU.judgePwshMissing({ updated: false, sessions: [session('', '', 127, '🔔 TYCON — el arnés no se está actualizando: falta pwsh en el PATH')], doctor: healthy });
-  assert.deepStrictEqual(bySeverity(said.findings), { 'update:pwsh-missing:not-updated': 'loses-control' });
+  assert.deepStrictEqual(bySeverity(said.findings), { 'update:pwsh-missing:not-updated': 'noise' });
   assert.match(said.something_tells.hook, /pwsh/);
   // 🔴 el error del SHELL al no encontrar pwsh NO es un aviso: lo imprime la línea de arranque (que es trabajo de fondo,
   // la persona no lo ve) y nombra a `pwsh` en toda máquina. Si contara, esta variante nunca diría «nadie avisa»
@@ -1676,13 +1676,17 @@ function guidedReport() {
   return report;
 }
 
-test('Report_GuidedRun_RendersItsSectionsAndIsGreen', () => {
+test('Report_GuidedRun_RendersItsSections_RedOnlyForItsSeriousFinding', () => {
   const report = guidedReport();
-  // el veredicto: verde cuando los pasos midieron; ya no termina «con avisos» por estos dos ensayos
-  assert.deepStrictEqual([report.verdict.color, report.verdict.nothing_measured, report.verdict.not_measured], ['green', false, []]);
+  // el veredicto: los pasos midieron, y el hallazgo que rompe el trabajo lo pone rojo; sin él, verde y nunca «con avisos»
+  assert.deepStrictEqual([report.verdict.color, report.verdict.serious.length, report.verdict.errors, report.verdict.not_measured], ['red', 1, [], []]);
+  const clean = guidedReport();
+  for (const s of clean.steps) s.findings = [];
+  const cleanVerdict = rehearse.verdict(clean);
+  assert.deepStrictEqual([cleanVerdict.color, cleanVerdict.nothing_measured], ['green', false]);
   let md;
   assert.doesNotThrow(() => { md = rehearse.renderMarkdown(report); });
-  assert.match(md, /## Veredicto: VERDE/);
+  assert.match(md, /## Veredicto: ROJO — se pudo ensayar, y 1 hallazgo/);
   assert.doesNotMatch(md, /CON AVISOS/);
   // por variante: la tabla de comandos de la página (paso, quién, código de salida, esperado contra medido)
   assert.match(md, /## El alta, siguiendo la página pública/);

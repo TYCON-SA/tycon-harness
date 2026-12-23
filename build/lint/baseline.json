@@ -71,9 +71,6 @@
     "scripts/production/guard-libs-check.js": {
       "regexp/no-super-linear-backtracking": 5
     },
-    "scripts/production/guard-libs/lib/legacy-names.js": {
-      "regexp/no-super-linear-backtracking": 1
-    },
     "scripts/production/guard-libs/lib/tycon-config.js": {
       "regexp/no-super-linear-backtracking": 2
     },
@@ -135,9 +132,6 @@
       "no-unused-vars": 1
     },
     "skills/tycon-pipeline/scripts/lib/pipeline-reviewers.js": {
-      "no-unused-vars": 1
-    },
-    "skills/tycon-pipeline/scripts/lib/protected-photo.js": {
       "no-unused-vars": 1
     },
     "skills/tycon-pipeline/scripts/lib/reported-criticals.js": {

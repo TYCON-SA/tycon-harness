@@ -65,14 +65,6 @@
       "delegated-unconfirmed": "tramite",
       "owner-away": "tramite"
     },
-    "write-after-release": {
-      "normal": "dueno",
-      "suspended-by-profile": "coordinadora",
-      "suspended-by-key": "coordinadora",
-      "delegated-confirmed": "coordinadora",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "coordinadora"
-    },
     "manual-test": {
       "normal": "dueno",
       "suspended-by-profile": "coordinadora",

@@ -14,6 +14,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { gitOrThrow, sinGitDelPadre } = require('../lib/clean-git-env.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'scripts', 'setup', 'harness', 'team-stories');
@@ -27,7 +28,12 @@ const PRODUCT = new RegExp(`\\b${'biz' + 'uit'}\\b|\\bplugins?\\b|formularios?|\
 test('T44 TeamStoriesTemplates_AllPresent — las comunes y el portón de cada plataforma', () => {
   const missing = ALL.filter((f) => !fs.existsSync(path.join(DIR, f)));
   assert.deepStrictEqual(missing, [], `faltan: ${missing.join(', ')}`);
-  assert.ok(fs.statSync(path.join(DIR, 'githooks-pre-commit')).mode & 0o111, 'githooks-pre-commit es ejecutable');
+  // en Windows el disco no tiene permiso de ejecución: ahí se mira el modo que guarda git (100755), el que recibe un clon
+  const hook = path.join(DIR, 'githooks-pre-commit');
+  const mode = process.platform === 'win32'
+    ? parseInt(gitOrThrow(ROOT, ['ls-files', '-s', '--', path.relative(ROOT, hook).split(path.sep).join('/')], { env: sinGitDelPadre() }).split(' ')[0], 8)
+    : fs.statSync(hook).mode;
+  assert.ok(mode & 0o111, 'githooks-pre-commit es ejecutable');
 });
 
 test('T44 TeamStoriesTemplates_Generic_NoProductNames — ninguna nombra un producto', () => {
@@ -104,10 +110,7 @@ test('T44 TeamStoriesTemplates_GithubGate_PublicWorkflowRules — las reglas de 
   assert.match(text, /GATE="\$\{TCG\}\/scripts\/ci\/tycon-ci-gate\.js"/, 'el portón es el del arnés público clonado');
   assert.match(text, /node "\$\{GATE\}" --repo "\$\{GITHUB_WORKSPACE\}" --base "origin\/\$\{BASE\}"/, 'corre el portón contra la rama destino del pedido');
   assert.match(text, /^on:\n {2}pull_request:/m, 'corre en los pedidos');
-  // Actions corre los pasos con `bash -e`: el código de gitleaks se captura sin cortar el paso, así un hallazgo se muestra
-  // antes del rojo
-  assert.match(text, /2>&1\) && RC=0 \|\| RC=\$\?/, 'el código de gitleaks se captura sin que bash -e corte el paso');
-  assert.ok(!/^\s*RC=\$\?\s*$/m.test(text), 'ningún RC=$? suelto después de una sustitución que puede salir distinto de 0');
+  assert.match(text, /SCAN="\$\{RUNNER_TEMP\}\/tcg\/scripts\/ci\/secret-scan\/scan-pr\.sh"/, 'el buscador de secretos es el del arnés público clonado');
   // el espejo: la misma plantilla con un secreto sale rota en la regla `secrets`
   assert.ok(check(`${text}\n# \${{ secrets.X }}\n`).some((b) => b.rule === 'secrets'), 'el control ve un secreto agregado');
 });
