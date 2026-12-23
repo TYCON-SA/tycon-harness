@@ -1561,7 +1561,7 @@ test('PlanReview_FolderProtected_AndResultOnlyFromRunner (T28, el freno) @story-
     }
     // los dos del arnés pasan: el corredor del pase con su --out y marker.js plan-review
     assert.equal(bash.handle(ev(`node '${lite}' '${wf}' --args-file '${path.join(E, 'plan-review', 's1', 's1.args.json')}' --out '${res}'`), { stateDir, installedRoots: [arnes] }), null);
-    assert.equal(bash.handle(ev(`node ${path.join(SCRIPTS, 'marker.js')} plan-review --result ${res} --model opus`), { stateDir, installedRoots: [arnes] }), null);
+    assert.equal(bash.handle(ev(`node ${conBarras(path.join(SCRIPTS, 'marker.js'))} plan-review --result ${res} --model opus`), { stateDir, installedRoots: [arnes] }), null);
   });
 });
 

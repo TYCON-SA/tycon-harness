@@ -233,14 +233,18 @@ frena_en() { # $1 comando · $2 carpeta (cwd del evento) · $3 HOME
 anotados() { grep -c '"type":"FULL_SUITE_RUN"' "$1/.claude/.tycon-pipeline/bypass.log" 2>/dev/null || true; }
 
 # ProyectoConSuPackageJson_EsAlcance @story-1.32 @ac-5 — en la carpeta de un proyecto con su `package.json`, que no es la
-# raíz del repo, la suite de ese proyecto pasa (por el `cwd` del evento o por un `cd` literal), con la constancia `paso`
+# raíz del repo, la suite de ese proyecto pasa (por el `cwd` del evento o por un `cd` literal), con la constancia `paso`.
+# El `cd` absoluto va como lo escribe la consola de Windows: con la letra del disco en la forma de Git Bash (`/c/…`, la de
+# `pwd`), que no depende de adónde monta Git Bash su `/tmp`. En Mac y Linux, la ruta tal cual.
+RU="$R"; RN="$(native_path "$R")"
+case "$RN" in [A-Za-z]:/*) RU="/$(printf '%s' "${RN%%:*}" | tr 'A-Z' 'a-z')${RN#?:}" ;; esac
 n=0
 for caso in \
   "npx vitest run|$R/forms/Alta" \
   "cd forms/Alta && npm test|$R" \
   "cd forms/Alta && npx jest|$R" \
   "cd Alta && vitest run|$R/forms" \
-  "cd $R/forms/Alta && npm test|$T" \
+  "cd $RU/forms/Alta && npm test|$T" \
   "npx vitest run|$R/packages/bom"; do
   n=$((n + 1)); cmd="${caso%|*}"; dir="${caso##*|}"; casa="$T/casa-t6-$n"
   dio="$(frena_en "$cmd" "$dir" "$casa")"
