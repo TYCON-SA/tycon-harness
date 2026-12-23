@@ -326,7 +326,9 @@ test('TestGate_StoryNotFound_Stops', () => {
   assert.strictEqual(r.status, 2, salida);
   assert.match(salida, /no encontré la story «specs\/s\.md»/, salida);
   // el portón es de bash y nombra la carpeta como la escribe su consola: en el bash de Git, `/tmp/…` o `/c/…`
-  const deLaConsola = spawnSync('bash', ['-c', 'cd -- "$1" && pwd', '_', lab.raiz], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  // la carpeta va por el entorno, no dentro de la orden: bash la lee como un dato
+  const deLaConsola = spawnSync('bash', ['-c', 'cd -- "$LAB_ROOT" && pwd'],
+    { encoding: 'utf8', windowsHide: true, env: { ...process.env, LAB_ROOT: lab.raiz } }).stdout.trim();
   assert.ok([fs.realpathSync(lab.raiz), lab.raiz, deLaConsola].some((d) => d && salida.includes(d)), `dice desde qué carpeta\n${salida}`);
   assert.match(salida, /ruta absoluta/, salida);
   assert.ok(!/árbol armado/.test(salida) && !/ok {7}/.test(salida), `no corrió nada\n${salida}`);
@@ -567,11 +569,12 @@ test('PrivateTree_Interrupted_TempRemoved @story-7.36 @ac-8', async () => {
   fs.appendFileSync(path.join(lab.pub, 'skills/demo/lib.js'), '// tocado\n');
   // En Windows, `kill` de Node termina el proceso de golpe (no es una señal) y la trampa de bash no corre: el corte de
   // una persona (Ctrl+C en la consola) sí es una señal de bash. Ahí el portón corre detrás de un bash que dice su
-  // número de proceso, y la señal se la manda el `kill` de bash.
+  // número de proceso, y la señal se la manda el `kill` de bash. Las rutas van por el entorno, no dentro de la orden.
   const WIN = process.platform === 'win32';
-  const argv = WIN ? ['-c', 'bash "$@" & echo "portón $!"; wait $!', '_', TEST_GATE, lab.priv, lab.story] : [TEST_GATE, lab.priv, lab.story];
+  const argv = WIN ? ['-c', 'bash "$GATE_SCRIPT" "$GATE_PRIVATE" "$GATE_STORY" & echo "portón $!"; wait $!'] : [TEST_GATE, lab.priv, lab.story];
+  const rutas = WIN ? { GATE_SCRIPT: TEST_GATE, GATE_PRIVATE: lab.priv, GATE_STORY: lab.story } : {};
   const hijo = spawn('bash', argv, { cwd: lab.priv,
-    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp') }), stdio: ['ignore', 'pipe', 'pipe'] });
+    env: entorno(lab.home, { TYCON_PRIVATE_TREE_TMP: path.join(lab.raiz, 'tmp'), ...rutas }), stdio: ['ignore', 'pipe', 'pipe'] });
   let salida = '';
   hijo.stdout.on('data', (d) => { salida += d; });
   hijo.stderr.on('data', (d) => { salida += d; });
