@@ -88,7 +88,8 @@ function correr(dir, { bin, extra = {}, path: PATH } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, dir], {
     encoding: 'utf8', cwd: dir,
-    env: { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
+    // USERPROFILE también: en Windows node saca de ahí la carpeta personal, y sin ella la puerta lee la de quien corre
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-runners', PATH: PATH || `${bin}${path.delimiter}${process.env.PATH}`, ...extra },
   });
   let art = null;
   try { art = JSON.parse(fs.readFileSync(path.join(dir, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -106,8 +107,41 @@ test('@story-8.48 @ac-7 T8 TestGate_Pytest_Detected_RunsOnce', () => {
   assert.equal(r.art.suite_green, true);
   assert.equal(fs.readFileSync(lanzamientos, 'utf8').trim().split('\n').length, 1, 'pytest corre una sola vez');
   // la cobertura de pytest (Cobertura) se cruza con las líneas tocadas
-  assert.ok(r.art.coverage.touched_lines.measurable > 0, JSON.stringify(r.art.coverage.touched_lines));
+  // si falla, primero lo que dice por qué no cruzó (el resumen de la CI corta el mensaje a 300 caracteres) y después
+  // la cobertura entera
+  const c = r.art.coverage;
+  const why = { no_cross: c.touched_no_cross_check, no_data: c.touched_files_without_coverage_data, ambiguous: c.touched_files_ambiguous,
+    unreadable: c.touched_files_unreadable, base: c.touched_base, touched: c.touched_lines };
+  assert.ok(c.touched_lines.measurable > 0, `${JSON.stringify(why)} · ${JSON.stringify(c)}`);
   assert.equal(r.art.coverage.touched_lines.covered, r.art.coverage.touched_lines.measurable);
+});
+
+// T-1963: en Windows los lectores de cobertura (Cobertura, JaCoCo, Go) dan la ruta del sistema, «C:\…», y la búsqueda
+// de lo tocado compara con «C:/…»: ningún archivo cruzaba y T8 daba measurable 0. Acá un lector de mentira devuelve la
+// clave en la forma de Windows; el mapa de la puerta tiene que tenerla en la misma forma que la búsqueda (coverageKey)
+test('T8b TestGate_CoverageKeys_SameFormAsTheSearch_WindowsPaths', () => {
+  const REPORT = path.join(SCRIPTS, 'lib', 'test-gate-report.js');
+  const READERS = path.join(SCRIPTS, 'lib', 'coverage-readers.js');
+  const { coberturaGenerica, coverageKey } = require(REPORT);
+  const winKey = path.win32.join('C:\\repo', 'app', 'util.py');
+  const repoRun = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keys-'));
+  const resultsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keys-res-'));
+  fs.writeFileSync(path.join(repoRun, 'cov.out'), 'x');
+  const fakeReader = () => ({ ok: true, map: new Map([[winKey, new Map([[1, 1], [2, 0]])]]), unresolved: [] });
+  const previous = require.cache[READERS];
+  require.cache[READERS] = { id: READERS, filename: READERS, loaded: true, exports: { readCobertura: fakeReader, readJacoco: fakeReader, readGoCover: fakeReader } };
+  try {
+    for (const format of ['cobertura', 'jacoco', 'go-cover']) {
+      const r = coberturaGenerica({ name: format, coverage: { format, path: 'cov.out' } }, { repoRun, resultsDir });
+      assert.equal(r.ok, true, `${format}: ${r.reason}`);
+      const keys = [...r.map.keys()];
+      assert.deepStrictEqual(keys, [coverageKey(winKey)], `${format}: la clave del mapa es la de la búsqueda`);
+      assert.ok(!keys[0].includes('\\'), `${format}: la clave va con «/» (${keys[0]})`);
+      assert.deepStrictEqual([...r.map.get(keys[0])], [[1, 1], [2, 0]], `${format}: las líneas siguen con su clave`);
+    }
+  } finally {
+    if (previous) require.cache[READERS] = previous; else delete require.cache[READERS];
+  }
 });
 
 test('@story-8.48 @ac-35 T8a TestGate_FactoryRunners_GoMavenGradleKarma', () => {
@@ -339,8 +373,9 @@ test('@story-8.48 @ac-12 TestGate_Parts_SealedCopyIsTheTotal', () => {
     'specs/story-9.48.md': '---\nstory: "9.48"\nfiles_to_modify:\n  - backend/app/util.py\n  - frontend/a.ts\n---\n# x\n' }, ['backend/app/util.py', 'frontend/a.ts']);
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
   const r = spawnSync('bash', [TEST_GATE, d, path.join(d, 'specs', 'story-9.48.md')], { encoding: 'utf8', cwd: d,
-    env: { ...env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-')), CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
+    env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tg-sello', PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_FAILURES: '1' } });
   assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const sello = path.join(d, '.advisors', 'dod-runtime', '9.48-tests-result.json');
   assert.ok(fs.existsSync(sello), `${r.stdout}\n${r.stderr}`);

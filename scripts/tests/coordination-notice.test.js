@@ -1727,6 +1727,24 @@ test('T7b Coordinacion_SinDatoDeLasSesiones_LoDice @story-8.180 @ac-7: sin poder
   assert.match(turno(t), /Alma: te contestaron «buena»/);
 });
 
+test('T-2065 RespuestaEnOtraPestana_AppDeEscritorio_ConElTurnoDeLaPersona @t-2065: escrita en la app de escritorio cuenta; sin el turno de la persona, no', () => {
+  const t = conCoordinadora();
+  session(t, 'ses-a', 'Alma', INTERACTIVA);
+  const app = { origin: { kind: 'human' }, promptSource: 'sdk', entrypoint: 'claude-desktop' };
+  assert.strictEqual(contesta(t, 'ses-a', 'desde la app', charla(t, 'ses-a', [])), 'anotado');
+  charla(t, 'ses-a', ['desde la app'], { ...app, turnOrigin: 'human' });
+  assert.match(turno(t), /Alma: te contestaron «desde la app»/);
+  const otros = [['sin la marca del turno', app], ['turno programado', { ...app, turnOrigin: 'scheduled' }],
+    ['despertador', { ...app, turnOrigin: 'human', wakeupSource: 'schedule_wakeup' }]];
+  for (const [nombre, como] of otros) {
+    assert.strictEqual(contesta(t, 'ses-a', `no va: ${nombre}`, charla(t, 'ses-a', [])), 'anotado', nombre);
+    charla(t, 'ses-a', [`no va: ${nombre}`], como);
+    const n = turno(t);
+    assert.doesNotMatch(n, /te contestaron/, nombre);
+    assert.match(n, /no da como tipeadas por una persona/, nombre);
+  }
+});
+
 test('T7c Coordinacion_ErrorAlEntregar_NoPierdeElLote @story-8.180 @ac-7: un error a mitad de la entrega devuelve lo tomado y lo dice; el turno siguiente lo entrega', () => {
   const t = conCoordinadora();
   assert.strictEqual(contesta(t, 'ses-a', 'que no se pierda', charla(t, 'ses-a', ['que no se pierda'])), 'anotado');

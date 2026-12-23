@@ -771,7 +771,8 @@ test('Probe_NamesInEnglish_RefusesRealUserFolder', async (t) => {
       // la carpeta de usuario de cada variante: dentro del laboratorio, con su marca, y nunca la real
       const lab = path.join(base, 'lab');
       fs.mkdirSync(lab); fs.writeFileSync(path.join(lab, L.LAB_MARK), '{}\n');
-      assert.strictEqual(L.labHomeProblem(path.join(lab, 'users', 'lab-user'), { labRoot: lab }), null);
+      // la carpeta de esta prueba es temporal, y en Windows un laboratorio de verdad no puede vivir ahí
+      assert.strictEqual(L.labHomeProblem(path.join(lab, 'users', 'lab-user'), { labRoot: lab, allowTemp: true }), null);
       assert.match(L.labHomeProblem(real, { labRoot: lab }), /carpeta de usuario real/);
       assert.match(L.labHomeProblem(path.join(base, 'elsewhere'), { labRoot: lab }), /no está dentro del laboratorio/);
       assert.match(L.labHomeProblem(path.join(base, 'x', 'home'), { labRoot: path.join(base, 'x') }), /no tiene la marca/);

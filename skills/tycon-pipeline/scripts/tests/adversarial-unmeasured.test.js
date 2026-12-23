@@ -109,12 +109,17 @@ const resp = { lens: lente.key, base: o.base === undefined ? cfg.base : o.base, 
 if (resp.base === null) delete resp.base;
 if (o.base_existe !== undefined) resp.base_existe = o.base_existe;
 if (o.git_rechazado !== undefined) resp.git_rechazado = o.git_rechazado;
-// con barras normales, como la da el pedido: el guion compara el texto de la carpeta, también en Windows
-const suya = cfg.runDir + '/step-05b-probes/caza-' + lente.key;
+// en la forma de la máquina (en Windows, con barra invertida): el guion tiene que reconocer la carpeta igual
+const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
+const deOtraLente = cfg.lentes.find((l) => l.key !== lente.key).key;
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
+else if (o.probe === 'otra-lente') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + deOtraLente);
+else if (o.probe === 'otra-corrida') resp.probe_dir = path.join(cfg.runDir + '-otra', 'step-05b-probes', 'caza-' + lente.key);
 else if (o.probe !== 'ausente') {
   fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\\n✔ recorre las ramas anidadas (2 ms)\\n✔ ningún caso queda afuera (1 ms)\\n'); fs.writeFileSync(path.join(suya, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\\n'); resp.probe_dir = suya;
+  // su propia carpeta nombrada con barras invertidas, como la puede escribir un cazador en Windows
+  if (o.probe === 'barras') resp.probe_dir = suya.split('/').join(String.fromCharCode(92));
 }
 console.log(JSON.stringify(resp));
 `);
@@ -802,7 +807,8 @@ test('T2 8.215-Pedido_NombraBaseYCarpeta @story-8.215 @ac-2', () => {
     assert.ok(!p.includes(`${BASE}...HEAD`), `${l.key}: nunca ...HEAD, que deja afuera lo sin commitear`);
     assert.match(p, /status --porcelain/, l.key);
     assert.match(p, /\bmain\b/, l.key);
-    assert.ok(p.includes(carpetaDeLaLente(dir, l.key)), `${l.key}: nombra su carpeta`);
+    // con barras normales, como la escribe el guion en el pedido (en Windows, `path.join` la daría con `\`)
+    assert.ok(p.includes(`${dir}/step-05b-probes/caza-${l.key}`), `${l.key}: nombra su carpeta`);
     assert.match(p, /\.txt/, l.key);
     assert.match(p, /<REDACTED>|credenciales/i, l.key);
   }
@@ -833,9 +839,10 @@ test('T3 8.215-OtraBase_SinMedir @story-8.215 @ac-3', () => {
 });
 
 test('T4 8.215-LimpiaSinPrueba_SinMedir @story-8.215 @ac-4', () => {
-  const [a, b, c] = LENTES.map((l) => l.key);
+  const [a, b, c, d, e, f] = LENTES.map((l) => l.key);
   const dir = tmp('adv8215-t4-');
-  const { env } = doble(dir, { hunt: { default: [], [a]: { probe: 'vacia' }, [b]: { probe: 'ajena' }, [c]: { probe: 'ausente' } } });
+  const { env } = doble(dir, { hunt: { default: [], [a]: { probe: 'vacia' }, [b]: { probe: 'ajena' }, [c]: { probe: 'ausente' }, [d]: { probe: 'otra-lente' },
+    [e]: { probe: 'otra-corrida' }, [f]: { probe: 'barras' } } });
   const r = correrPase(dir, env);
   const ls = lentesPorNombre(r);
   assert.equal(ls[a].estado, 'sin-medir');
@@ -844,6 +851,15 @@ test('T4 8.215-LimpiaSinPrueba_SinMedir @story-8.215 @ac-4', () => {
   assert.match(ls[b].motivo, /no guardó la prueba/);
   assert.equal(ls[c].estado, 'sin-medir');
   assert.match(ls[c].motivo, /no contestó/);
+  // la carpeta de otra lente real, o la suya bajo otra corrida, tampoco vale: se compara la carpeta entera
+  assert.equal(ls[d].estado, 'sin-medir');
+  assert.match(ls[d].motivo, /no guardó la prueba/);
+  assert.equal(ls[e].estado, 'sin-medir');
+  assert.match(ls[e].motivo, /no guardó la prueba/);
+  // su propia carpeta con barras invertidas: el guion la reconoce. En Windows vale de punta a punta; en Mac y Linux la
+  // `\` no separa carpetas y la rechaza después la mirada en disco, pero ya no por «no guardó la prueba que corrió»
+  if (process.platform === 'win32') assert.equal(ls[f].estado, 'medida', JSON.stringify(ls[f]));
+  else assert.doesNotMatch(String(ls[f].motivo), /no guardó la prueba que corrió/, JSON.stringify(ls[f]));
   assert.equal(r.result.medido, false);
 });
 

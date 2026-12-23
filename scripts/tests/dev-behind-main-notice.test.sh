@@ -14,7 +14,10 @@
 set -u
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$TCG/scripts/hooks/dev-behind-main-notice.js"
-BASE="$(mktemp -d /tmp/tycon-dev-behind.XXXXXX)"
+# la carpeta del repo va dentro del JSON del evento: en Windows, en la forma que lee node
+# shellcheck disable=SC1091
+source "$TCG/scripts/tests/lib/native-path.sh"
+BASE="$(native_path "$(mktemp -d /tmp/tycon-dev-behind.XXXXXX)")"
 node "$TCG/scripts/tests/lib/lab-guard.js" "$BASE" dev-behind-main-notice || exit 1
 trap 'rm -rf "$BASE"' EXIT
 FALLAS=0
@@ -53,6 +56,8 @@ run() { # run <cwd> [VAR=valor …] → $OUT, $ERR, $RC
   ERR="$(cat "$BASE/err")"
 }
 mkdir -p "$BASE/home"
+# fake_git <carpeta>: deja listo el git de mentira de esa carpeta (en Windows, Node lanza sólo un .exe)
+fake_git() { chmod +x "$1/git"; node "$TCG/scripts/tests/lib/fake-tool.js" shim "$1/git" || { echo "❌ dev-behind-main-notice: no pude armar el git de mentira en $1"; exit 1; }; }
 
 # ═══ T1 · al día, datos frescos → calla ══════════════════════════════════════════════════════════════════════════
 C="$(repo t1)"; run "$C"
@@ -122,9 +127,9 @@ grep -q "le falta 1 commit de main" <<<"$OUT" && grep -q "datos del último fetc
 
 # ═══ T13 · sin red: un git que anota sus argumentos ══════════════════════════════════════════════════════════════
 mkdir -p "$BASE/bin13"; REAL_GIT="$(command -v git)"
-printf '#!/bin/sh\necho "$*" >> "%s/git13.log"\nexec "%s" "$@"\n' "$BASE" "$REAL_GIT" > "$BASE/bin13/git"; chmod +x "$BASE/bin13/git"
+printf '#!/bin/sh\necho "$*" >> "%s/git13.log"\nexec "%s" "$@"\n' "$BASE" "$REAL_GIT" > "$BASE/bin13/git"; fake_git "$BASE/bin13"
 C="$(repo t13)"; commit "$C" "feat: algo" 2; publish "$C" main; rm -rf "$BASE/t13/origin.git"
-F0="$(ls -l "$C/.git/FETCH_HEAD")"; run "$C" PATH="$BASE/bin13:$PATH"
+F0="$(ls -l "$C/.git/FETCH_HEAD")"; run "$C" PATH="$(bash_path "$BASE/bin13"):$PATH"
 if grep -q "le falta 1 commit" <<<"$OUT" && [ -s "$BASE/git13.log" ] && ! grep -qE '(^| )(fetch|pull|ls-remote)( |$)' "$BASE/git13.log" \
   && [ "$F0" = "$(ls -l "$C/.git/FETCH_HEAD")" ]; then ok "T13 SinRed_NoSaleAfuera"; else bad "T13 SinRed_NoSaleAfuera ($OUT)"; fi
 
@@ -154,19 +159,19 @@ OUT="$(printf '{"source":"startup","cwd":"%s"}' "$C" | env HOME="$BASE/home28" G
   && ok "T28 SinOrgOConfigRota_NoHablaDeDev" || bad "T28 SinOrgOConfigRota_NoHablaDeDev (sin org: $a | rota rc=$RC out=$OUT err=$ERR)"
 
 # ═══ T16 · git falla después de saber que aplica → «no pude mirar» ═══════════════════════════════════════════════
-mkdir -p "$BASE/bin16"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*) echo boom >&2; exit 3;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin16/git"; chmod +x "$BASE/bin16/git"
-C="$(repo t16)"; run "$C" PATH="$BASE/bin16:$PATH"
+mkdir -p "$BASE/bin16"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*) echo boom >&2; exit 3;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin16/git"; fake_git "$BASE/bin16"
+C="$(repo t16)"; run "$C" PATH="$(bash_path "$BASE/bin16"):$PATH"
 [ "$RC" = 0 ] && grep -q "dev: no pude mirar si está al día (" <<<"$OUT" && ok "T16 GitFallaDespuesDeAplicar_NoPudeMirar" || bad "T16 GitFallaDespuesDeAplicar_NoPudeMirar (rc=$RC $OUT)"
 
 # ═══ T17 · git lento → tope y «no pude mirar» ════════════════════════════════════════════════════════════════════
 # el git colgado duerme 30 s y el aviso lo corta a los 3: si lo esperara, la corrida pasaría de 30 s. El margen (15 s)
 # sobra para el arranque de node y los git reales con la máquina cargada, y queda lejos de los 30 s del colgado
-mkdir -p "$BASE/bin17"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*) sleep 30;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin17/git"; chmod +x "$BASE/bin17/git"
-t0="$(node -e 'console.log(Date.now())')"; run "$C" PATH="$BASE/bin17:$PATH"; t1="$(node -e 'console.log(Date.now())')"
+mkdir -p "$BASE/bin17"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*) sleep 30;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin17/git"; fake_git "$BASE/bin17"
+t0="$(node -e 'console.log(Date.now())')"; run "$C" PATH="$(bash_path "$BASE/bin17"):$PATH"; t1="$(node -e 'console.log(Date.now())')"
 o17="$OUT"; r17="$RC"
 # el tope también vale al mirar si existe origin/dev: un git que se cuelga ahí no se lee como «no hay dev»
-mkdir -p "$BASE/bin17b"; printf '#!/bin/sh\ncase "$*" in *origin/dev*) sleep 30;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin17b/git"; chmod +x "$BASE/bin17b/git"
-run "$C" PATH="$BASE/bin17b:$PATH"
+mkdir -p "$BASE/bin17b"; printf '#!/bin/sh\ncase "$*" in *origin/dev*) sleep 30;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin17b/git"; fake_git "$BASE/bin17b"
+run "$C" PATH="$(bash_path "$BASE/bin17b"):$PATH"
 [ "$r17" = 0 ] && grep -q "dev: no pude mirar si está al día (git tardó más de 3 s)" <<<"$o17" && [ $((t1 - t0)) -lt 15000 ] \
   && [ "$RC" = 0 ] && grep -q "dev: no pude mirar si está al día (git tardó" <<<"$OUT" \
   && ok "T17 GitLento_TopeYNoPudeMirar" || bad "T17 GitLento_TopeYNoPudeMirar (rc=$r17, $((t1 - t0)) ms, $o17 | origin/dev: rc=$RC $OUT)"
@@ -214,8 +219,8 @@ grep -q "/tycon-merge-to-main" <<<"$OUT" && grep -q "Poner .dev. al día" <<<"$O
 # ═══ T20 · estado ilegible vuelve a ofrecer; apagado calla sin leer git ══════════════════════════════════════════
 H20="$BASE/home20"; run "$C" HOME="$H20" >/dev/null; for f in $(find "$H20" -name 'dev-behind-notice.json'); do echo 'basura{' > "$f"; done
 run "$C" HOME="$H20"; a="$RC|$OUT"
-mkdir -p "$BASE/bin20"; printf '#!/bin/sh\necho "$*" >> "%s/git20.log"\nexec "%s" "$@"\n' "$BASE" "$REAL_GIT" > "$BASE/bin20/git"; chmod +x "$BASE/bin20/git"
-run "$C" TYCON_DEV_BEHIND_NOTICE=0 PATH="$BASE/bin20:$PATH"
+mkdir -p "$BASE/bin20"; printf '#!/bin/sh\necho "$*" >> "%s/git20.log"\nexec "%s" "$@"\n' "$BASE" "$REAL_GIT" > "$BASE/bin20/git"; fake_git "$BASE/bin20"
+run "$C" TYCON_DEV_BEHIND_NOTICE=0 PATH="$(bash_path "$BASE/bin20"):$PATH"
 [ -n "$(find "$H20" -name 'dev-behind-notice.json')" ] && grep -q "Para el agente" <<<"$a" && [ "$RC" = 0 ] && [ -z "$OUT" ] && [ ! -s "$BASE/git20.log" ] \
   && ok "T20 EstadoIlegibleYApagado" || bad "T20 EstadoIlegibleYApagado ($a | apagado rc=$RC out=$OUT)"
 
@@ -252,8 +257,8 @@ if [ -f "$TCG/artifacts/mapa-arnes.html" ]; then grep -q "dev-behind-main-notice
 
 # ═══ T33 · git lento en cada llamada, bajo su tope → la corrida entera corta a los 5 s y dice «no medido» ══════════
 C="$(repo t33)"
-mkdir -p "$BASE/bin33"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*|*"rev-parse refs/remotes"*|*--git-path*|*--git-common-dir*) sleep 2;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin33/git"; chmod +x "$BASE/bin33/git"
-t0="$(node -e 'console.log(Date.now())')"; run "$C" PATH="$BASE/bin33:$PATH"; t1="$(node -e 'console.log(Date.now())')"
+mkdir -p "$BASE/bin33"; printf '#!/bin/sh\ncase "$*" in *cherry-pick*|*"rev-parse refs/remotes"*|*--git-path*|*--git-common-dir*) sleep 2;; esac\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin33/git"; fake_git "$BASE/bin33"
+t0="$(node -e 'console.log(Date.now())')"; run "$C" PATH="$(bash_path "$BASE/bin33"):$PATH"; t1="$(node -e 'console.log(Date.now())')"
 [ "$RC" = 0 ] && [ $((t1 - t0)) -lt 8000 ] && grep -q "dev: no pude mirar si está al día (mirar tardó más de 5 s, el tope del aviso) — no medido" <<<"$OUT" \
   && ok "T33 GitLentoEnCadaLlamada_TopeTotalYNoMedido" || bad "T33 GitLentoEnCadaLlamada_TopeTotalYNoMedido (rc=$RC, $((t1 - t0)) ms, $OUT)"
 

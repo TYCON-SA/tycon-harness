@@ -53,7 +53,8 @@ const DEL_ENTORNO = ['TYCON_NO_DEEP_REVIEW', 'DOD_BYPASS', 'TYCON_5B_EARLY', 'TY
 function entorno(home, sid, extra) {
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
-  return { ...env, HOME: home, CLAUDE_CODE_SESSION_ID: sid, ...(extra || {}) };
+  // la casa de juguete en las dos variables: en Windows Node la saca de USERPROFILE (lib/fake-home.js)
+  return { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, ...(extra || {}) };
 }
 
 // La prueba guardada de una lente limpia, al lado del resultado.

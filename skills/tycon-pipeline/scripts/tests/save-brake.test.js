@@ -76,10 +76,11 @@ function repoConOrigin(t, nombre = 'repo') {
   fs.cpSync(path.join(molde, 'repo'), d, { recursive: true });
   const config = path.join(d, '.git', 'config');
   const texto = fs.readFileSync(config, 'utf8');
-  const url = `url = ${path.join(molde, 'origen.git')}\n`;
+  // git escribe cada `\` de una ruta de Windows doble en su configuración
+  const url = (dir) => `url = ${path.join(dir, 'origen.git').replace(/\\/g, '\\\\')}\n`;
   // como un git que falla al armar el laboratorio: no es una aserción del caso
-  if (!texto.includes(url)) throw new Error(`el molde no trae su origin: ${texto}`);
-  fs.writeFileSync(config, texto.replace(url, `url = ${path.join(base, 'origen.git')}\n`));
+  if (!texto.includes(url(molde))) throw new Error(`el molde no trae su origin: ${texto}`);
+  fs.writeFileSync(config, texto.replace(url(molde), () => url(base)));
   // la copia cambia los datos de los archivos en disco (el inodo, la hora): el índice se pone al día como al armarlo
   sh(d, 'update-index', '-q', '--refresh');
   return d;

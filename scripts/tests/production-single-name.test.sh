@@ -23,6 +23,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+. "$HERE/scripts/tests/lib/native-path.sh"
 export TYCON_NO_NIGHTLY_EXAM=1
 fails=0; passed=0
 ok(){ echo "✅ production-single-name: $1"; passed=$((passed+1)); }
@@ -231,7 +232,8 @@ fi
 [ -f "$GUARD" ] || { no "no existe $GUARD"; echo "— production-single-name: $passed ok, $fails fallos —"; exit 1; }
 
 payload(){ CMD="$1" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD}}))'; }
-run_guard(){ payload "$1" | env HOME="$HOMEDIR" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$GUARD" >"$TMP/out" 2>"$TMP/err"; echo $?; }
+# en Windows node toma la casa de USERPROFILE, no de HOME: sin ella el freno anotaría su registro en la casa real
+run_guard(){ payload "$1" | env HOME="$HOMEDIR" USERPROFILE="$(native_path "$HOMEDIR")" TYCON_REPOS_ROOT="$REPOS" TYCON_PROD_SESSION_SINCE=0 node "$GUARD" >"$TMP/out" 2>"$TMP/err"; echo $?; }
 
 # ═════ RetireD_SingleNameWriteAndProtect (freno) ══════════════════════════════════════════════════════════════
 world; regenerate

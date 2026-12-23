@@ -70,10 +70,13 @@ afuera() { # <casa> [VAR=val ...] -- <cmd...>   (exit code REAL, sin pipes sobre
   # TYCON_PARITY_BENCH_DIR: el chequeo de paridad que lanza de fondo dejaría su reporte en .bench/ del clon
   local c="$1"; shift
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; shift
-  env -i HOME="$c" PATH="$FAKEBIN:$PATH" TMPDIR="$T" LLAMADAS="$LLAMADAS" LANG="${LANG:-en_US.UTF-8}" \
+  # USERPROFILE: en Windows, Node lee de ahí la carpeta de la persona, y no de HOME
+  env -i HOME="$c" USERPROFILE="$c" PATH="$FAKEBIN:$PATH" TMPDIR="$T" LLAMADAS="$LLAMADAS" LANG="${LANG:-en_US.UTF-8}" \
     TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_MAILBOX_JSON="$T/no-hay-llave.json" "${LOCAL_OFF[@]}" ${extra[@]+"${extra[@]}"} "$@"
 }
-registrado() { grep -q "$2" "$1/.claude/settings.json" 2>/dev/null; }
+# las rutas de settings.json, con `/`: en Windows el instalador de consola las escribe con `\\`, y un nombre con carpeta
+# no aparecería nunca (tampoco el de un gancho que no tenía que estar)
+registrado() { sed 's#\\\\#/#g' "$1/.claude/settings.json" 2>/dev/null | grep "$2" >/dev/null; }
 esperar_llamada() { # <patrón> <segundos>: espera a que aparezca en el registro (las tandas son de fondo)
   local i=0; while [ "$i" -lt "$2" ]; do grep -q "$1" "$LLAMADAS" 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1
 }
@@ -82,6 +85,7 @@ esperar_llamada() { # <patrón> <segundos>: espera a que aparezca en el registro
 # —a mano— corre todos los bloques; como parte (`integrations-off.p<k>.test.sh`), sólo los suyos. Lo de afuera de
 # los bloques corre siempre: un bloque no puede depender de lo que dejó otro (scripts/tests/lib/suite-parts.sh).
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/native-path.sh"
 suite_parts 2
 if suite_part 1; then   # ── parte 1 de 2 ──
 
@@ -280,7 +284,11 @@ if suite_part 2; then   # ── parte 2 de 2 ──
 # una instalación fresca con las mismas llaves.
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
 # settings.json de una casa con su ruta reemplazada por «CASA»: dos casas distintas se comparan por contenido.
-normal() { sed "s#$1#CASA#g" "$1/.claude/settings.json"; }
+# En Windows el archivo la trae como `C:/…` o, con las barras de un JSON, `C:\\…`: se reemplazan las tres formas.
+normal() {
+  local n b; n="$(native_path "$1")"; b="$(printf '%s' "$n" | sed 's#/#\\\\\\\\#g')"
+  sed -e "s#$1#CASA#g" -e "s#$n#CASA#g" -e "s#$b#CASA#g" "$1/.claude/settings.json"
+}
 LLAVES_ON=(TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1)
 C5="$(casa fresca)"; afuera "$C5" "${LLAVES_ON[@]}" -- bash "$INST" > /dev/null 2>&1
 C6="$(casa vaiven)"

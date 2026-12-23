@@ -675,7 +675,11 @@ test('T25 ZeroTests_SeCuentaAntesDeRecortar @story-9.3 @ac-8', (t) => {
   const salida = `${archivos}\n1..150\n# tests 150\n# suites 0\n# pass 150\n# fail 0\n`;
   assert.ok(salida.length > 4000, 'la salida pasa lo que se guarda');
   assert.ok(cuantasPruebas(salida.slice(-4000), 'node --test') > 0, 'sobre lo recortado se ve más de cero');
-  const r = marker(h, 's-largo', ['adhoc', 'test', ...imprime(salida)], dir);
+  // la salida es larga para el renglón del comando (en Windows la consola lo corta): el comando va en un archivo
+  const guion = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cds-imprime-')), 'imprime.js');
+  t.after(() => fs.rmSync(path.dirname(guion), { recursive: true, force: true }));
+  fs.writeFileSync(guion, `process.stdout.write(${JSON.stringify(salida)}); process.exit(0);\n`);
+  const r = marker(h, 's-largo', ['adhoc', 'test', '--', process.execPath, guion], dir);
   assert.strictEqual(r.status, 1, r.stderr);
   assert.match(r.stderr, /sin pruebas: el comando no corrió ninguna/);
   assert.ok((guardar(dir, 's-largo', h) || {}).texto, 'y el freno de guardar no guarda');

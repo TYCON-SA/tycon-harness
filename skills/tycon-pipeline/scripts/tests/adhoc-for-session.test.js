@@ -176,7 +176,7 @@ test('T6 AdhocSet_TerminalForSession_AnchorsInSessionFolder @story-10.34 @ac-1',
   const gana = terminal(E.ajena, ['--file', 'solo-aca/c.js', '--for-session', 'ses-d', '--repo', otro]);
   assert.strictEqual(gana.status, 0, gana.stderr + gana.stdout);
   assert.doesNotMatch(gana.stderr, /es una carpeta|no caen dentro/, 'resuelta contra la carpeta de la sesión, no contra --repo');
-  assert.match(gana.stderr, /la lista \(1 archivos\): solo-aca\/c\.js/);
+  assert.match(gana.stderr, /la lista \(1 archivos\): solo-aca[\\/]c\.js/);
   // con --repo, la carpeta dicha manda, como hoy
   const conRepo = terminal(E.ajena, ['--file', 'a/b.js', '--for-session', 'ses-inventada', '--repo', E.destino]);
   assert.strictEqual(conRepo.status, 0, conRepo.stderr + conRepo.stdout);

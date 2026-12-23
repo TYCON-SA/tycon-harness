@@ -99,7 +99,24 @@ function lab(t) {
     }
     return { NODE_OPTIONS: `--require ${pre}`, HOOK_MATRIX_MISSING_MODULE: patron };
   };
-  return { dir, casa, estado, env, pathSin, solo, repo, correr, sinModulo };
+  // un archivo que no se puede escribir, sin depender de permisos (en Windows, o con root, una carpeta sin permiso de
+  // escritura se escribe igual): un módulo que se carga antes y niega con EACCES la escritura de las rutas que cuadran
+  const sinEscritura = (patron) => {
+    const pre = path.join(dir, 'sin-escritura.js');
+    if (!fs.existsSync(pre)) {
+      fs.writeFileSync(pre, [
+        "const fs = require('fs'); const re = new RegExp(process.env.HOOK_MATRIX_UNWRITABLE);",
+        "const niega = (p) => Object.assign(new Error(`EACCES: permission denied, open '${p}' (la matriz de fallas lo niega)`), { code: 'EACCES', syscall: 'open', path: String(p) });",
+        "const escribe = (flag) => /[wa+]/.test(String(flag || 'r'));",
+        "for (const n of ['writeFileSync', 'appendFileSync', 'openSync']) {",
+        '  const orig = fs[n];',
+        "  fs[n] = function (p, ...r) { if (typeof p === 'string' && re.test(p) && (n !== 'openSync' || escribe(r[0]))) throw niega(p); return orig.call(this, p, ...r); };",
+        '}',
+      ].join('\n'));
+    }
+    return { NODE_OPTIONS: `--require ${pre}`, HOOK_MATRIX_UNWRITABLE: patron };
+  };
+  return { dir, casa, estado, env, pathSin, solo, repo, correr, sinModulo, sinEscritura };
 }
 
 /** Lo que hizo el freno, en una palabra: «frena» (2, deny o retiene), «pasa» (0) o el código. */

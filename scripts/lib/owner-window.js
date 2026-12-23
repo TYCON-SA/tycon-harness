@@ -2655,9 +2655,9 @@ function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, ca
     return r;
   };
   const laDelega = (r) => Boolean(r.delegacion && r.delegacion.ok);
-  // la del guion, al final: el camino corto se mide con su pedido entero sólo si las demás salen delegadas
+  // la del guion, al final: el camino corto (y pasar su tope) se mide con su pedido entero sólo si las demás salen delegadas
   const demas = pendientes.slice(1).map((id) => preguntar(id));
-  const primera = preguntar(pendientes[0], firmaGuion === 'adhoc-lane' && demas.every(laDelega) ? { palabras, cwd, topes } : null);
+  const primera = preguntar(pendientes[0], (firmaGuion === 'adhoc-lane' || firmaGuion === SOBRE_CUPO) && demas.every(laDelega) ? { palabras, cwd, topes } : null);
   const rs = [primera, ...demas];
   if (rs.every((r) => r.quien === 'coordinadora')) return sale(primera.delegacion, null);
   // el perfil las delega todas y una no salió igual (el tope, el camino corto que abre una persona): va su motivo
@@ -3486,7 +3486,8 @@ function porTerminal({ firma, sesion = null, destino = null, resumen = '', casa,
  * la que se pidió (la refirma tras traer main que el dueño aprobó como cambio de control).
  * `antes(via, registro)`: lo que el guion comprueba antes de la firma, con la vía ya sabida y el pedido sin gastar
  * (`{ codigo, motivo }` para no firmar; null para seguir). `extra`: campos más para el renglón `-signed` (o una función
- * que los da, llamada al firmar con `{ via, sesion, destino }`).
+ * que los da, llamada al firmar con `{ via, sesion, destino }`). `plataforma`: la de la máquina; con otra, la ventana juzga
+ * el árbol de procesos con las reglas de esa plataforma (`verificar`), como en las pruebas que arman un árbol de Mac.
  */
 /**
  * El aviso de lo hecho sin firma en una pestaña sin permisos, por los canales de la sesión (`notify.js`). Si no sale, se
@@ -3518,7 +3519,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
   } catch (_) { return null; }
 }
 
-function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null } = {}) {
+function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, plataforma = process.platform } = {}) {
   const pedidaComo = firma;
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
@@ -3592,7 +3593,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
       herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
     return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
   }
-  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
+  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, plataforma });
   // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de
   // control, y el pedido quedó con esa firma. El guion clasifica otra vez al firmar: si ahora ve la refirma, buscaría
   // un pedido que no existe y el Sí del dueño se perdería. Ahí usa el pedido de cambio de control y firma eso, que es
@@ -3602,7 +3603,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   if (!v.ok && firma === REFIRMA) {
     const deUnaPersona = (via, registro) => (registro && SIN_PERSONA.has(registro.via)
       ? { codigo: 1, motivo: 'el pedido de cambio de control no lo aprobó una persona' } : (antes ? antes(via, registro) : null));
-    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal });
+    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal, plataforma });
     if (c.ok) { v = c; firmada = CONTROL; }
     // el pedido de cambio de control está, y lo que el guion comprueba antes lo negó (la constancia ya está en la
     // carpeta, no lo aprobó una persona): ése es el motivo, no «no hay un pedido»
@@ -3710,7 +3711,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };

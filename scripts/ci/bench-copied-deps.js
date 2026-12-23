@@ -20,7 +20,7 @@
  *
  * USO:  node scripts/ci/bench-copied-deps.js [--root <dir>] --range <base>...<punta>
  * SALIDA: un renglón `⚠️ bench-copied-deps: <caso>: …` por aviso y un resumen; public-ci.sh sube cada `⚠️` como aviso del
- * pedido, como los de control-size. Sale 0 siempre;
+ * pedido. Sale 0 siempre;
  * lo que no puede medir lo dice («no pude medir»), nunca calla.
  */
 const path = require('path');

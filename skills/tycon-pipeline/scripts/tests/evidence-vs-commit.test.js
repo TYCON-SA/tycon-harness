@@ -537,9 +537,14 @@ test('T17 Matriz_CodeMtime_SigueSiendoLaFechaDelDisco @story-8.186 @ac-16', () =
 });
 
 test('T18 Matriz_SuiteVieja_SinCambios_Verde @story-8.186 @ac-15', (t) => {
-  const vieja = path.join(__dirname, 'test-runtime-matrix.js');
-  const r = spawnSync(process.execPath, [vieja], { encoding: 'utf8', env: entornoGit() });
+  const vieja = path.join(__dirname, 'runtime-matrix.test.js');
+  // sin la marca de node --test: con ella, la suite de adentro le hablaría al corredor de afuera en vez de correr sola
+  const env = entornoGit();
+  delete env.NODE_TEST_CONTEXT;
+  delete env.FORCE_COLOR;   // con colores, el renglón del conteo no empieza con su marca
+  const r = spawnSync(process.execPath, [vieja], { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`.slice(-2000));
+  assert.match(r.stdout, /^(?:#|ℹ) pass [1-9]/m, 'la suite vieja no corrió ningún caso');
   // la suite vieja puede cambiar en una historia futura: el «sin cambios» se mide contra el commit que se le pasa
   if (!process.env.T18_BASE) { t.diagnostic('sin T18_BASE: se midió sólo que está en verde'); return; }
   const diff = spawnSync('git', ['diff', '--quiet', process.env.T18_BASE, '--', path.basename(vieja)], { cwd: __dirname, env: entornoGit() });

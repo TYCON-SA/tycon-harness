@@ -530,7 +530,61 @@ test('OwnerApprovals_TypedEntries_StillValid (T16) @story-8.237 @ac-15', (t) => 
   }
   const fuente = fs.readFileSync(path.join(__dirname, '..', 'lib', 'owner-approvals.js'), 'utf8');
   // `queued` (lo escrito mientras el agente trabaja, también por el control remoto) se sumó en la 8.319: ver su T19
-  assert.match(fuente, /^const TIPEADO = \{ cli: \['typed', 'queued'\], 'claude-vscode': \['sdk'\] \};$/m);
+  assert.match(fuente, /^const TIPEADO = \{ cli: \['typed', 'queued'\], 'claude-vscode': \['sdk'\], 'claude-desktop': \['sdk'\] \};$/m);
+});
+
+// La app de escritorio anota `claude-desktop · sdk · human`, con el turno humano escrito (medido en 2.1.353).
+const desdeLaAppDeEscritorio = (texto, ts) => ({ ...tipeado(texto, ts), promptSource: 'sdk', entrypoint: 'claude-desktop', turnOrigin: 'human' });
+
+test('Transcripcion_MensajeEscritoEnLaAppDeEscritorio_Vale @t-2065', (t) => {
+  const casa = casaNueva(t);
+  transcripcion(casa, 'ses-a', [agente(PIDE), desdeLaAppDeEscritorio('Aprobado')]);
+  assert.deepStrictEqual(oa.validarEnClaude(mensaje(), CTX(casa)), { ok: true });
+});
+
+test('Transcripcion_DeLaAppDeEscritorio_SoloConElTurnoDeLaPersona @t-2065', (t) => {
+  const { turnOrigin, ...sinTurno } = desdeLaAppDeEscritorio('Aprobado');
+  assert.strictEqual(turnOrigin, 'human');
+  const casos = {
+    'sin la marca del turno': sinTurno,
+    'turno programado': { ...sinTurno, turnOrigin: 'scheduled' },
+    despertador: { ...desdeLaAppDeEscritorio('Aprobado'), wakeupSource: 'schedule_wakeup' },
+    'otra sesión': { ...deOtraSesion('Aprobado'), entrypoint: 'claude-desktop', promptSource: 'system', turnOrigin: 'peer' },
+    'aviso de tarea': { ...desdeLaAppDeEscritorio('Aprobado'), origin: { kind: 'task-notification' }, promptSource: 'system', turnOrigin: 'task_notification' },
+  };
+  for (const [nombre, r] of Object.entries(casos)) {
+    const casa = casaNueva(t);
+    transcripcion(casa, 'ses-a', [agente(PIDE), r]);
+    assert.match(oa.validarEnClaude(mensaje(), CTX(casa)).motivo, /no lo escribió una persona/, nombre);
+  }
+  const casa = casaNueva(t);
+  transcripcion(casa, 'ses-a', [agente(PIDE), { ...desdeLaAppDeEscritorio('Aprobado'), promptSource: 'system' }]);
+  assert.match(oa.validarEnClaude(mensaje(), CTX(casa)).motivo, /no lo tipeó una persona/);
+});
+
+test('Transcripcion_TurnoProgramado_NoEsDeLaPersona @t-2065', (t) => {
+  for (const r of [tipeado('Aprobado'), desdeElEditor('Aprobado')]) {
+    for (const turno of [{ turnOrigin: 'scheduled' }, { wakeupSource: 'loop_wakeup' }]) {
+      const casa = casaNueva(t);
+      transcripcion(casa, 'ses-a', [agente(PIDE), { ...r, ...turno }]);
+      assert.match(oa.validarEnClaude(mensaje(), CTX(casa)).motivo, /no lo escribió una persona/, `${r.entrypoint} ${JSON.stringify(turno)}`);
+    }
+    const casa = casaNueva(t);
+    transcripcion(casa, 'ses-a', [agente(PIDE), { ...r, turnOrigin: 'human' }]);
+    assert.deepStrictEqual(oa.validarEnClaude(mensaje(), CTX(casa)), { ok: true }, `${r.entrypoint} con el turno humano`);
+  }
+});
+
+test('DichoPorLaPersona_AppDeEscritorio_SoloConElTurnoDeLaPersona @t-2065', () => {
+  assert.strictEqual(oa.dichoPorLaPersona(desdeLaAppDeEscritorio('me voy')), 'me voy');
+  const { turnOrigin, ...sinTurno } = desdeLaAppDeEscritorio('me voy');
+  assert.strictEqual(turnOrigin, 'human');
+  assert.strictEqual(oa.dichoPorLaPersona(sinTurno), null, 'sin la marca del turno');
+  assert.strictEqual(oa.dichoPorLaPersona({ ...sinTurno, turnOrigin: 'scheduled' }), null, 'turno programado');
+  assert.strictEqual(oa.dichoPorLaPersona({ ...desdeLaAppDeEscritorio('me voy'), promptSource: 'system' }), null, 'no tipeado');
+  // en la consola y en el editor, un renglón sin la marca del turno sigue contando
+  assert.strictEqual(oa.dichoPorLaPersona(tipeado('me voy')), 'me voy');
+  assert.strictEqual(oa.dichoPorLaPersona(desdeElEditor('me voy')), 'me voy');
 });
 
 // La pregunta entera, no sólo el sello: con el sello pegado a otra pregunta, la persona aprobaría una cosa y firmaría otra.

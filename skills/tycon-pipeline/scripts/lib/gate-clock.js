@@ -4,11 +4,36 @@
 // los de revisores y pases (on-advisor-cap, agile-pass-turn) y los demás que llaman a `vigilar`. El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
 // análisis se traba, acá nada se traba con él y el comando no corre. No lee el comando con ninguna expresión: una
 // que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer
-// o al anotar que tardó: en la Mac, para medir la memoria disponible.
-const { Worker } = require('worker_threads');
+// (en Windows, sólo si el análisis lanzó alguno) o al anotar que tardó: en la Mac, para medir la memoria disponible.
+const { Worker, isMainThread, workerData } = require('worker_threads');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
+// Lo que lanza el análisis queda anotado en `lanzo`, una memoria que comparte con este hilo: en Windows, al vencer el
+// reloj, el corte de lo lanzado (PowerShell, que tarda segundos en arrancar y mirar los procesos) corre sólo si el análisis
+// lanzó algo. Este módulo se carga en el hilo del análisis antes que el freno (`--require`, en `vigilar`): cuenta también
+// lo que el freno tomó de child_process al cargar. Se anota antes de lanzar, así que un programa colgado ya cuenta.
+// Cada función por su nombre: así la sigue el control de las ventanas ocultas (hidden-window), que no lee corchetes. El
+// envoltorio no lanza nada: le pasa a la función de node lo mismo que recibió.
+function anotarLanzamientos(marca) {
+  const cp = require('child_process');
+  if (cp.spawn.name === 'anotaElLanzamiento') return;
+  const anotando = (original) => {
+    const envuelta = function anotaElLanzamiento(...a) { Atomics.store(marca, 0, 1); return original.apply(this, a); };
+    // `util.promisify(execFile)` usa la versión que trae la función (un símbolo): también se anota
+    for (const s of Object.getOwnPropertySymbols(original)) envuelta[s] = typeof original[s] === 'function' ? anotando(original[s]) : original[s];
+    return envuelta;
+  };
+  cp.spawn = anotando(cp.spawn);
+  cp.spawnSync = anotando(cp.spawnSync);
+  cp.exec = anotando(cp.exec);
+  cp.execSync = anotando(cp.execSync);
+  cp.execFile = anotando(cp.execFile);
+  cp.execFileSync = anotando(cp.execFileSync);
+  cp.fork = anotando(cp.fork);
+}
+if (!isMainThread && workerData && workerData.lanzo instanceof Int32Array) anotarLanzamientos(workerData.lanzo);
 
 const SEGUNDOS_POR_DEFECTO = 20;
 // El freno de escrituras mira el carril y las historias en cada comando: con la máquina cargada o lenta (poca memoria
@@ -131,11 +156,13 @@ function lanzadosVivos(spawnSync) {
 // colgado de otro y fuera de la foto siguiente); se repite hasta que no quede nada, o hasta CORTE_TOPE_MS. Una sola
 // pasada con un shell y `pgrep` por nivel no alcanzaba con la máquina cargada: dejaba vivos al git trabado o a su hijo
 // (pr-gates-clock T1, en la CI del #2144 y del #2145 y aquí con carga, 2/12). Por grupo de procesos no se puede: el
-// freno comparte el suyo con quien lo lanzó.
-function cortarLoLanzado() {
+// freno comparte el suyo con quien lo lanzó. En Windows, sin nada lanzado (`lanzo` en 0) no hay qué cortar ni hilo que
+// espere a un programa: sale sin lanzar PowerShell. Sin `lanzo` (no se pudo anotar), corta como siempre.
+function cortarLoLanzado(lanzo = null) {
   const { spawnSync } = require('child_process');
   try {
     if (process.platform === 'win32') {
+      if (lanzo && Atomics.load(lanzo, 0) === 0) return;
       const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
       spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 5000, windowsHide: true, stdio: 'ignore' });
       return;
@@ -162,13 +189,13 @@ function cortarLoLanzado() {
 // termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, uno que espera a un
 // programa lanzado se destraba al cortarlo (arriba), y uno trabado en otra llamada del sistema deja al freno esperando,
 // como antes de tener reloj.
-function salirConDos(hilos = [], codigo = 2) {
+function salirConDos(hilos = [], codigo = 2, lanzo = null) {
   // Primero se para el análisis: cortar el programa que lo tenía trabado lo destraba, y sin esto lanza el siguiente justo
   // después de la última pasada del corte, que queda vivo; o el corte lo persigue hasta su tope y demora la salida
   // (bash-gate-clock T1c; pr-gates-clock T1 en la CI del #2150, 2/12). Un hilo trabado en una llamada del sistema para
   // cuando ésta vuelve, sin ejecutar nada más.
   for (const h of hilos) { try { h.terminate(); } catch { /* ya terminó */ } }
-  cortarLoLanzado();
+  cortarLoLanzado(lanzo);
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
     try { process.execve('/bin/sh', ['sh', '-c', `exit ${codigo === 0 ? 0 : 2}`], {}); } catch { /* sigue con la salida común */ }
   }
@@ -214,6 +241,8 @@ function vigilar({
   let cerrado = false;
   // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
   const hilos = new Set();
+  // 1 si algún hilo lanzó un programa (o si un hilo arrancó sin poder anotarlo): lo mira el corte al vencer
+  const lanzo = new Int32Array(new SharedArrayBuffer(4));
   let entrada = typeof entradaLeida === 'string' ? entradaLeida : null;
   const notas = [];
   // los pasos que anota el análisis, con cuánto duró cada uno: lo cortado dice en cuál estaba, y lo lento, en cuál se
@@ -241,7 +270,7 @@ function vigilar({
     if (propio) {
       try { fs.writeSync(2, `${propio.texto}\n`); } catch { /* sin dónde decirlo, decide igual */ }
       anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, propio.codigo === 0 ? 'FAILED OPEN' : 'FRENÓ POR FALLA', nombre);
-      salirConDos(hilos, propio.codigo);
+      salirConDos(hilos, propio.codigo, lanzo);
       return;
     }
     try {
@@ -252,7 +281,7 @@ function vigilar({
         : `⛔ tycon-pipeline — ${que} no alcanzó a decidir (${motivo}): el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`);
     } catch { /* sin dónde decirlo, frena igual */ }
     anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, 'FRENÓ POR FALLA', nombre);
-    salirConDos(hilos);
+    salirConDos(hilos, 2, lanzo);
   };
   const reloj = setTimeout(() => noDecidio(`no contestó en ${segundos} s`, { porReloj: true }), segundos * 1000);
   const lanzar = (destino, modo, alCaer, extra = {}) => {
@@ -260,9 +289,15 @@ function vigilar({
     const caer = (e) => { if (!visto) { visto = true; alCaer(e); } };
     const recibido = new Int32Array(new SharedArrayBuffer(4));
     let hilo;
+    const datos = { modo, recibido, lanzo, ...(entrada === null ? {} : { entrada }), ...extra };
     try {
-      hilo = new Worker(destino, { workerData: { modo, recibido, ...(entrada === null ? {} : { entrada }), ...extra } });
-    } catch (e) { caer(e); return; }
+      hilo = new Worker(destino, { workerData: datos, execArgv: [...process.execArgv, '--require', __filename] });
+    } catch {
+      // sin este módulo adelante (un arranque que el hilo no acepta) no se sabe qué lanza: el hilo como antes, y el corte
+      // de siempre
+      Atomics.store(lanzo, 0, 1);
+      try { hilo = new Worker(destino, { workerData: datos }); } catch (e) { caer(e); return; }
+    }
     hilos.add(hilo);
     hilo.on('message', (m) => {
       if (m && typeof m.paso === 'string') { cerrarPaso(); paso = m.paso; return; }

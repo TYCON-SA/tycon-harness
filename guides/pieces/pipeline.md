@@ -112,7 +112,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** El comando `marker.js runtime-waiver`, la matriz, el paso 8 y el freno del commit.
 
-**Dónde se prueba:** `unit.test.js`, `test-runtime-matrix.js`, `dod-hook-smoke-test.sh`
+**Dónde se prueba:** `unit.test.js`, `runtime-matrix.test.js`, `dod-hook-smoke-test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
 

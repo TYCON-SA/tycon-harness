@@ -302,9 +302,11 @@ El hook reconoce Codex por el `turn_id` del payload (mismo criterio que `on-skil
 se consulta producción desde Codex». Caso del banco: `codex-frena-tambien-la-puerta`
 (`40-prod-access-guard.json`), y la divergencia está declarada en `adapters/codex/hooks.json`.
 
-**Un freno que falla, en Codex, deja pasar.** Codex llama al freno directo (`node …/prod-access-guard.js`), sin el
-lanzador ni su reloj de 7 s, y no tiene `onFailure`. Si el freno se cae o se cuelga, el comando corre; en Claude Code el
-mismo fallo frena. Dicho en `guides/production-with-permission.md`, «Los límites, dichos antes».
+**Un freno que falla, en Codex, frena sólo con el freno instalado.** Con el freno instalado, Codex lo corre por el mismo
+lanzador que Claude Code (`/opt/tycon/node-shim.sh`, lo escribe `build/deploy-codex-hooks.js`): si el freno no contesta
+a los 7 s, frena. Sin el freno instalado, Codex lo llama directo (`node …/prod-access-guard.js`), sin ese reloj y sin
+`onFailure`: si el freno se cae o se cuelga, el comando corre; en Claude Code el mismo fallo frena. Dicho en
+`guides/production-with-permission.md`, «Los límites, dichos antes».
 
 **El firewall de la puerta** (`--open-firewall` / `--close-firewall`): en Codex tampoco se abre una regla.
 Además del cuadro, le falta un evento de fin de sesión (sus hooks son PreToolUse, PostToolUse,

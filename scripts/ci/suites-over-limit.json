@@ -4,11 +4,39 @@
   "limit_seconds": 45,
   "weight_set": "pr",
   "suites": {
-    "harness-update.test.sh": {
+    "harness-update.p1.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+        "why": "Parte 1 de 5 de harness-update.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-update.p2.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 2 de 5 de harness-update.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-update.p3.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 3 de 5 de harness-update.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-update.p4.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 4 de 5 de harness-update.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-update.p5.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 5 de 5 de harness-update.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (1279 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
       }
     },
     "harness-doctor.test.sh": {
@@ -22,21 +50,70 @@
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Parte 1 de 2 de harness-install.test.sh. La suite se partió el 2026-12-07 (entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433)); cada mitad sigue pasando de 45 s. Es la excepción que el dueño firmó para la suite entera, pasada a sus dos partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+        "why": "Parte 1 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
       }
     },
     "harness-install.p2.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Parte 2 de 2 de harness-install.test.sh. La suite se partió el 2026-12-07 (entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433)); cada mitad sigue pasando de 45 s. Es la excepción que el dueño firmó para la suite entera, pasada a sus dos partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+        "why": "Parte 2 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
       }
     },
-    "harness-repoint.test.sh": {
+    "harness-install.p3.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (329 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+        "why": "Parte 3 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-install.p4.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 4 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-install.p6.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 6 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-install.p8.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 8 de 8 de harness-install.test.sh (en Windows sus dos partes pasaban del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (360 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-repoint.p1.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 1 de 4 de harness-repoint.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (329 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-repoint.p2.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 2 de 4 de harness-repoint.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (329 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-repoint.p3.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 3 de 4 de harness-repoint.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (329 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
+      }
+    },
+    "harness-repoint.p4.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 4 de 4 de harness-repoint.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (329 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
       }
     },
     "harness-plan.test.sh": {
@@ -81,11 +158,32 @@
         "why": "Suite del laboratorio del instalador. Por decisión del dueño corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado); con cualquier otro cambio la corre el nocturno. Cuando corre pasa de 45 s (78 s medidos en el agente): son decenas de casos que instalan, actualizan y revisan sobre el laboratorio, de 2 a 12 s cada uno. Armar el laboratorio no es lo caro (0,85 s por vez, medido el 2026-10-07): prepararlo una sola vez no la baja. Bajaría con menos procesos por comando del instalador, que es código del producto y otra story."
       }
     },
-    "harness-failures.test.sh": {
+    "harness-failures.p2.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Suite del laboratorio del instalador (los cortes con kill -9 a la mitad de una actualización o de una vuelta atrás, y las copias de respaldo que quedan abiertas). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: 264 s medidos en la Mac, porque entró a main sin peso medido en el agente (la medición final lo corrige). Son 126 verificaciones que instalan, cortan y vuelven a arrancar sobre el laboratorio, una de ellas con el aplicador real, y la no-regresión de cinco casos de otras suites del laboratorio; armar el laboratorio no es lo caro."
+        "why": "Parte 2 de 5 de harness-failures.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador (los cortes con kill -9 a la mitad de una actualización o de una vuelta atrás, y las copias de respaldo que quedan abiertas). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: 264 s medidos en la Mac, porque entró a main sin peso medido en el agente (la medición final lo corrige). Son 126 verificaciones que instalan, cortan y vuelven a arrancar sobre el laboratorio, una de ellas con el aplicador real, y la no-regresión de cinco casos de otras suites del laboratorio; armar el laboratorio no es lo caro."
+      }
+    },
+    "harness-failures.p3.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 3 de 5 de harness-failures.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador (los cortes con kill -9 a la mitad de una actualización o de una vuelta atrás, y las copias de respaldo que quedan abiertas). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: 264 s medidos en la Mac, porque entró a main sin peso medido en el agente (la medición final lo corrige). Son 126 verificaciones que instalan, cortan y vuelven a arrancar sobre el laboratorio, una de ellas con el aplicador real, y la no-regresión de cinco casos de otras suites del laboratorio; armar el laboratorio no es lo caro."
+      }
+    },
+    "harness-failures.p4.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 4 de 5 de harness-failures.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador (los cortes con kill -9 a la mitad de una actualización o de una vuelta atrás, y las copias de respaldo que quedan abiertas). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: 264 s medidos en la Mac, porque entró a main sin peso medido en el agente (la medición final lo corrige). Son 126 verificaciones que instalan, cortan y vuelven a arrancar sobre el laboratorio, una de ellas con el aplicador real, y la no-regresión de cinco casos de otras suites del laboratorio; armar el laboratorio no es lo caro."
+      }
+    },
+    "harness-failures.p5.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 5 de 5 de harness-failures.test.sh (en Windows pasaba del tope de 900 s). Es la excepción que el dueño firmó para la suite entera, pasada a sus partes sin cambiar la decisión. Suite del laboratorio del instalador (los cortes con kill -9 a la mitad de una actualización o de una vuelta atrás, y las copias de respaldo que quedan abiertas). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: 264 s medidos en la Mac, porque entró a main sin peso medido en el agente (la medición final lo corrige). Son 126 verificaciones que instalan, cortan y vuelven a arrancar sobre el laboratorio, una de ellas con el aplicador real, y la no-regresión de cinco casos de otras suites del laboratorio; armar el laboratorio no es lo caro."
       }
     },
     "harness-rollback.test.sh": {

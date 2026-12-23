@@ -29,6 +29,7 @@ const { execFileSync } = require('child_process');
 const gate = require('./story-gate.js');
 const installedTree = require('./installed-tree.js');   // el árbol instalado del arnés
 const { isInside } = require('./atdd-preedit.js');
+const { openRegularFile } = require('./jsonl-lines.js');
 
 const DEFAULT_STATE_DIR = path.join(stateDirOf(os.homedir()));
 
@@ -513,9 +514,9 @@ function firmaDelAdhoc(stateDir, numero, adhoc) {
   let txt;
   try {
     const file = path.join(stateDir, 'gates.log');
-    const fd = fs.openSync(file, 'r');
+    const { fd, st } = openRegularFile(file);
     try {
-      const size = fs.fstatSync(fd).size;
+      const size = st.size;
       const n = Math.min(size, GATES_COLA_BYTES);
       const buf = Buffer.alloc(n);
       fs.readSync(fd, buf, 0, n, size - n);
@@ -1778,4 +1779,6 @@ module.exports = {
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,
   carrilDeLaSesion, carrilDeLaCopia, numeroLibre, copiasDelCarril, copiaPrincipal, carrilContiene, losQueContienen, huellaDeCopia, SEPARADOR_DE_COPIA,
+  // sólo para las pruebas: lo que contesta la firma del camino corto cuando el registro no se lee (registry-folder.test.js)
+  __test: { firmaDelAdhoc },
 };

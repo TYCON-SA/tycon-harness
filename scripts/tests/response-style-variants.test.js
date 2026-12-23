@@ -64,6 +64,22 @@ test('PS1_SyncMeasured @story-2.31 @ac-19 — el sincronizador de Windows corre 
   assert.ok(HAS_PWSH, 'la CI tiene que traer pwsh: sin él, T3, T4, T7, T8 y T9 no prueban el .ps1');
 });
 
+// T-1963: en Windows, con la salida a un caño, pwsh escribe con la página de códigos OEM y A7 leía «?» y «�» en vez del
+// aviso. En Mac y Linux pwsh ya escribe UTF-8, así que el arreglo sólo se ve en Windows: acá se exige que el .ps1 fije
+// UTF-8 antes de escribir el primer aviso o de leer lo que contesta node.
+test('PS1_Utf8BeforeFirstOutput — el sincronizador de Windows fija UTF-8 antes de escribir o de leer a node', () => {
+  const lines = fs.readFileSync(SYNC_PS1, 'utf8').split(/\r?\n/);
+  const code = (re) => lines.findIndex((l) => !/^\s*#/.test(l) && re.test(l));
+  const utf8 = code(/\[Console\]::OutputEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
+  const inputUtf8 = code(/\$OutputEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
+  const firstOutput = code(/Write-(Host|Output|Warning)\b/);
+  const firstNode = code(/&\s*node\b/);
+  assert.ok(utf8 >= 0 && inputUtf8 >= 0, 'el .ps1 fija [Console]::OutputEncoding y $OutputEncoding en UTF-8 sin BOM');
+  for (const [name, at] of [['el primer aviso', firstOutput], ['la primera llamada a node', firstNode]]) {
+    assert.ok(at < 0 || (utf8 < at && inputUtf8 < at), `UTF-8 se fija antes de ${name} (renglón ${utf8 + 1} contra ${at + 1})`);
+  }
+});
+
 const TYCON = { integrations: { clockify: true, engram: true, mailbox: true, codex: 'detect', nightly: true }, install: { profile: 'full' } };
 
 test('T3 Sync_NoResponse_WritesNeutralShortBlock @story-2.31 @ac-3 @story-8.149 @ac-2 —sin `response`, el bloque neutro en castellano con la regla de idioma, sin el estilo de TYCON', () => {

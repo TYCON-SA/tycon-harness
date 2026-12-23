@@ -32,6 +32,8 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { windowsShim } = require('./lib/fake-tool.js');
+const { slashPath } = require('./lib/path-forms.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const PUBLISHING = path.join(RAIZ, 'scripts', 'publishing');
@@ -558,6 +560,7 @@ function fakeGit(fx, { requires = null, watch = null, onPush = null } = {}) {
   lines.push(`exec "${real}" "$@"`, '');
   fs.writeFileSync(path.join(bin, 'git'), lines.join('\n'));
   fs.chmodSync(path.join(bin, 'git'), 0o755);
+  windowsShim(path.join(bin, 'git')); // en Windows, Node busca git.exe en el PATH
   return { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` }, log, calls: () => fs.readFileSync(log, 'utf8') };
 }
 
@@ -1616,7 +1619,8 @@ test('Mirror_Token_OnlyExplicitNeverInArgsNorDisk', async () => {
     fs.mkdirSync(tmp);
     github = fakeGit(fx, { requires: WRITER, watch: { dir: tmp, needles: [WRITER, base64(WRITER)] } });
     fx.api.state.credential = WRITER;
-    const r = await mirror(fx, [command, ...extra], { credential: WRITER, env: { ...github.env, TMPDIR: tmp, GH_TOKEN: AMBIENT, GITHUB_TOKEN: AMBIENT } });
+    // la carpeta temporal del guion: Windows la lee de TEMP y TMP, no de TMPDIR
+    const r = await mirror(fx, [command, ...extra], { credential: WRITER, env: { ...github.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GH_TOKEN: AMBIENT, GITHUB_TOKEN: AMBIENT } });
     assert.strictEqual(r.code, 0, `${name}: ${r.all}`);
     assert.deepStrictEqual(pushes(fx), [], `${name}: verify no empuja`);
     // ninguna salida lo trae, ni entero ni en la cabecera
@@ -1638,10 +1642,11 @@ test('Mirror_Token_OnlyExplicitNeverInArgsNorDisk', async () => {
     }
     assert.ok(calls.filter((c) => !remote.includes(c)).every((c) => !('GIT_CONFIG_VALUE_0' in c.env)), `${name}: lo que no habla con el público no recibe la cabecera`);
     // ni en un archivo: nada de lo que quedó en el disco lo trae, salvo el git de mentira (que lo busca) y lo que anotó
-    const holding = (text) => spawnSync('grep', ['-rlF', '--', text, fx.dir], { encoding: 'utf8' }).stdout.trim().split('\n').sort();
-    const fake = path.join(fx.dir, 'bin', 'git');
+    // (en Windows grep escribe `C:\…/bin/git`: las rutas se comparan en una sola forma)
+    const holding = (text) => spawnSync('grep', ['-rlF', '--', text, fx.dir], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/).map((p) => slashPath(p)).sort();
+    const fake = slashPath(path.join(fx.dir, 'bin', 'git'));
     assert.deepStrictEqual(holding(WRITER), [fake], `${name}: el token no quedó en ningún archivo de la ejecución`);
-    assert.deepStrictEqual(holding(base64(WRITER)), [fake, github.log].sort(), `${name}: la cabecera tampoco`);
+    assert.deepStrictEqual(holding(base64(WRITER)), [fake, slashPath(github.log)].sort(), `${name}: la cabecera tampoco`);
     assert.deepStrictEqual(fs.readdirSync(tmp), [], `${name}: el temporal de la ejecución no queda`);
     // la API lo recibe en su cabecera, y nunca la credencial del ambiente
     assert.ok(fx.api.requests.length > 0 && fx.api.requests.every((q) => q.headers.authorization === `Bearer ${WRITER}`), `${name}: a la API le habla con el token`);

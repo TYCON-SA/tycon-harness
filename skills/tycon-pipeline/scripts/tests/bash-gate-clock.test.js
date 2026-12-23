@@ -43,6 +43,16 @@ if (modo === 'slow-hung') for (;;);
 if (modo === 'loop') for (;;);
 if (modo === 'regex') /(a+)+$/.test('a'.repeat(60) + 'b');
 if (modo === 'hung') spawnSync('sleep', ['30']);
+// lo que el hilo anota de sus lanzamientos (T11): antes y después de lanzar, o sin lanzar nada
+const anotado = () => String(Atomics.load(workerData.lanzo, 0));
+if (modo === 'launch-seen') { const antes = anotado(); spawnSync(process.execPath, ['-e', '']); process.stdout.write(antes + anotado()); process.exit(0); }
+if (modo === 'launch-seen-promise') {
+  require('util').promisify(require('child_process').execFile)(process.execPath, ['-e', '']).then(() => { process.stdout.write(anotado()); process.exit(0); });
+  return;
+}
+if (modo === 'no-launch') { process.stdout.write(anotado()); process.exit(0); }
+// un programa de node colgado (en los tres sistemas), que deja su número en TOY_CHILD_LOG
+if (modo === 'hung-node') spawnSync(process.execPath, ['-e', 'require("fs").appendFileSync(process.env.TOY_CHILD_LOG, process.pid + "\\\\n"); setTimeout(() => {}, 30000)']);
 // uno colgado tras otro: cada vez que le cortan uno, lanza el siguiente (como un freno que le pregunta varias cosas a git)
 if (modo === 'hung-chain') for (let i = 0; i < 200; i++) spawnSync('/bin/sh', ['-c', 'echo $$ >> "$TOY_PIDS"; exec sleep 30']);
 if (modo === 'exit-1' || modo === 'net-loop' || modo === 'net-crashes' || modo === 'net-missing') process.exit(1);
@@ -127,6 +137,7 @@ test('T1 BashGateClock_HungAnalysis_BlocksAndDies @story-8.308 @ac-1 — un aná
     fs.rmSync(c.log, { force: true });
     const r = c.correr(modo);
     noDecidio(r, modo);
+    t.diagnostic(`${modo}: salió en ${Math.round(r.ms)} ms con un reloj de 2 s`);
     assert.ok(r.ms < 4000, `${modo}: tardó ${r.ms} ms`);
     assert.throws(() => process.kill(r.pid, 0), /ESRCH/, `${modo}: el proceso sigue vivo`);
     assert.match(c.registro(), /on-bash-write-gate FRENÓ POR FALLA/, modo);
@@ -162,6 +173,43 @@ test('T1b BashGateClock_StuckInSystemCall_StillBlocks @story-8.308 @ac-1 — un 
   assert.deepStrictEqual(quedan, [], `quedó vivo lo que lanzó el análisis (lanzó ${lanzados.length})`);
 });
 
+// En Windows el corte de lo lanzado arranca PowerShell, que tarda segundos: al vencer el reloj, corre sólo si el análisis
+// lanzó algo. Para eso el hilo anota cada lanzamiento antes de hacerlo.
+// 🔴 Falla con: un hilo que no anota (el módulo no se carga adelante, o la función que el freno tomó al cargar, o la de
+//    `util.promisify`, quedan sin envolver), o uno que anota sin haber lanzado nada.
+test('T11 BashGateClock_LaunchesAreNoted @story-8.308 @ac-1 — el análisis anota lo que lanza, también con util.promisify', (t) => {
+  const c = corral(t);
+  for (const [modo, esperado] of [['launch-seen', '01'], ['launch-seen-promise', '1'], ['no-launch', '0']]) {
+    const r = c.correr(modo);
+    assert.deepStrictEqual([r.status, r.stdout], [0, esperado], `${modo}: ${r.stderr}`);
+  }
+  // con opciones de node en el arranque, el hilo las recibe igual y anota igual
+  const r = c.correr('launch-seen', 'ls', {}, ['--no-warnings']);
+  assert.deepStrictEqual([r.status, r.stdout], [0, '01'], r.stderr);
+});
+
+// Lo que el análisis lanzó y quedó colgado se corta al vencer el reloj en los tres sistemas: en Windows es lo único que
+// deja terminar a `process.exit`, que espera al hilo trabado en ese programa (T1b mide lo de Unix, que en Windows no corre).
+// 🔴 Falla con: un corte que se saltea aunque el análisis haya lanzado algo (el freno espera los 30 s del programa, o lo
+//    deja vivo).
+test('T11b BashGateClock_HungLaunch_IsCut @story-8.308 @ac-1 — un programa colgado que lanzó el análisis se corta al vencer', (t) => {
+  const c = corral(t);
+  const lanzados = path.join(c.dir, 'lanzados');
+  const r = c.correr('hung-node', 'ls', { TOY_CHILD_LOG: lanzados });
+  noDecidio(r, 'programa colgado');
+  t.diagnostic(`salió en ${Math.round(r.ms)} ms con un reloj de 2 s`);
+  assert.ok(r.ms < 12000, `tardó ${r.ms} ms: esperó al programa colgado`);
+  const pids = fs.existsSync(lanzados) ? fs.readFileSync(lanzados, 'utf8').split('\n').filter(Boolean).map(Number) : [];
+  assert.ok(pids.length > 0, 'el análisis lanzó el programa (sin esto, una lista vacía daría verde)');
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
+  // stable-data: es un plazo de espera, no una fecha
+  const hasta = Date.now() + 2000;
+  let quedan = pids.filter(vivo);
+  while (quedan.length && Date.now() < hasta) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); quedan = quedan.filter(vivo); }
+  for (const pid of quedan) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+  assert.deepStrictEqual(quedan, [], 'quedó vivo el programa que lanzó el análisis');
+});
+
 test('T2 BashGateClock_Verdict_PassesThrough @story-8.308 @ac-2 — el veredicto del análisis pasa tal cual', (t) => {
   const c = corral(t);
   let r = c.correr('healthy', 'ls');
@@ -188,6 +236,7 @@ test('T3 BashGateClock_AnalysisCrash_UsesTheNet @story-8.308 @ac-3 — un análi
   noDecidio(r, 'análisis y red sin lanzar');
   r = c.correr('net-loop', 'escribe');
   noDecidio(r, 'red trabada');
+  t.diagnostic(`red trabada: salió en ${Math.round(r.ms)} ms con un reloj de 2 s`);
   assert.ok(r.ms < 4000, `la red trabada tardó ${r.ms} ms`);
   noDecidio(c.correr('net-crashes', 'ls'), 'red caída');
   noDecidio(c.correr('net-missing', 'ls', { TOY_NET_FILE: path.join(c.dir, 'missing.js') }), 'red sin lanzar');

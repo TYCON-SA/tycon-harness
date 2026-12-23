@@ -37,6 +37,22 @@ test('slashPath: la ruta nativa escrita con barras comunes, para mirarla con una
   for (const v of ['', null, undefined]) assert.strictEqual(slashPath(v, 'win32'), '', 'sin ruta, un texto vacío');
 });
 
+// 🔴 Falla con: que `driveSlashPath` cambie las barras de cualquier ruta (una de Mac con `\` en el nombre, o la de Git Bash
+// sin unidad `\tmp`, dejarían de ser las que llegaron), o que no cambie todas las de una con unidad.
+test('driveSlashPath: una carpeta con unidad se escribe con «/», y otra queda como está', () => {
+  const { driveSlashPath } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+  const R = require(path.join(__dirname, '..', 'lib', 'path-resolver.js'));
+  for (const f of [driveSlashPath, R.driveSlashPath]) {
+    assert.strictEqual(f('C:\\lab\\mi repo\\x'), 'C:/lab/mi repo/x');
+    assert.strictEqual(f('d:\\'), 'd:/');
+    assert.strictEqual(f('C:/lab/x'), 'C:/lab/x', 'ya con barras comunes');
+    assert.strictEqual(f('/Users/x/a\\b'), '/Users/x/a\\b', 'una de Mac queda como está');
+    assert.strictEqual(f('\\tmp'), '\\tmp', 'la de Git Bash sin unidad queda como está');
+    assert.strictEqual(f('src\\a.js'), 'src\\a.js', 'una relativa queda como está');
+    for (const v of ['', null, undefined]) assert.strictEqual(f(v), v);
+  }
+});
+
 // Mutación: sacar una clave de la lista, o volver nativa una relativa (le cambia las barras y deja de ser la que se guardó).
 test('nativeRecord: las rutas absolutas de un registro guardado, en una copia @story-10.25 @ac-27', () => {
   const R = '/c/lab/repo';
@@ -275,4 +291,20 @@ test('formasDelGuion: los montajes de Git Bash, en el orden de la consola del co
     if (antes === undefined) delete process.env.CLAUDE_CODE_GIT_BASH_PATH; else process.env.CLAUDE_CODE_GIT_BASH_PATH = antes;
     fs.rmSync(git, { recursive: true, force: true });
   }
+});
+
+// Mutación: en Windows devolver sólo la lectura de PowerShell (la barra separa), o fuera de Windows dejar el escape.
+test('lecturasDeLaRuta: comillas afuera; en Windows la barra invertida separa y también escapa, fuera de Windows escapa', () => {
+  const { lecturasDeLaRuta } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+  assert.deepStrictEqual(lecturasDeLaRuta('wt-"a"', 'darwin'), ['wt-a'], 'comillas pegadas a la palabra');
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'darwin'), ['repo-wt-a'], 'fuera de Windows, el escape de bash');
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'linux'), ['repo-wt-a']);
+  // en Windows, primero la lectura de siempre (la barra separa) y después la del bash de Git (escapa)
+  assert.deepStrictEqual(lecturasDeLaRuta('repo-wt\\-a', 'win32'), ['repo-wt\\-a', 'repo-wt-a']);
+  assert.deepStrictEqual(lecturasDeLaRuta('C:/repo/wt-a', 'win32'), ['C:/repo/wt-a'], 'sin barra invertida, una sola');
+  assert.deepStrictEqual(lecturasDeLaRuta("'C:/repo/wt a'", 'win32'), ['C:/repo/wt a']);
+  // `\$` y `` \` `` en la lectura de bash quedan escritos: un nombre, no una variable que haga mirar la carpeta entera
+  assert.deepStrictEqual(lecturasDeLaRuta('build\\$name', 'win32'), ['build\\$name']);
+  assert.deepStrictEqual(lecturasDeLaRuta('a\\-b\\$x', 'win32'), ['a\\-b\\$x', 'a-b\\$x']);
+  assert.deepStrictEqual(lecturasDeLaRuta('build\\$name', 'darwin'), ['build$name'], 'fuera de Windows, como siempre');
 });

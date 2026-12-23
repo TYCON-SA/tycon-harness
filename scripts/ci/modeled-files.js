@@ -7,7 +7,7 @@
  * archivo cambia, el modelo sigue diciendo «se cumple» sobre algo que puede haber dejado de ser así. La lista de esos
  * archivos vive al lado de los modelos, en docs/signature-model/modeled-files.json (`models`: modelo → archivos), y este
  * guion la cruza con lo que trae el cambio. Por cada archivo tocado que tiene modelo sale una línea
- * «⚠️ modeled-files: <archivo> tiene modelo (<modelos>): ¿sigue valiendo?». Avisa y nunca frena, como control-size: la
+ * «⚠️ modeled-files: <archivo> tiene modelo (<modelos>): ¿sigue valiendo?». Avisa y nunca frena: la
  * CI pública lo corre con el rango del pedido y sube cada aviso como `::warning::` (scripts/ci/public-ci.sh).
  *
  * Sin la lista no hay nada que cruzar: sale 2 y lo dice, para que la CI lo muestre como «no pude medir». Una lista que

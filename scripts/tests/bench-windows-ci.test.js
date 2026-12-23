@@ -2,7 +2,9 @@
 'use strict';
 // bench-windows-ci.test.js — el banco de controles en la CI de Windows: partido en partes, cada freno
 // lanzado por PowerShell y por el bash de Git, y los huecos de Windows con su motivo y lo que los cierra. Corre en
-// cualquier sistema: Windows se inyecta (`ctx.platform`) sin tocar `process.platform`.
+// cualquier sistema: Windows se inyecta (`ctx.platform`) sin tocar `process.platform`. Al revés no se puede: en una Windows
+// de verdad el banco no lanza un gancho como en Linux (busca `/` en la ruta del programa, no la encuentra en la de
+// `node.exe` y da ENOENT). Lo que no prueba una plataforma corre con la de la máquina (`PLATAFORMA`).
 // stable-data: no lee el reloj ni la red.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -14,6 +16,8 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const RUNNER = path.join(ROOT, 'scripts', 'controls-bench', 'runner.js');
 const B = require(RUNNER);
+const EN_WINDOWS = process.platform === 'win32';
+const PLATAFORMA = EN_WINDOWS ? 'win32' : 'linux';
 
 const temporal = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-win-ci-'));
@@ -32,8 +36,11 @@ function gancho(dir, nombre, { pasaSi = 'NO_EXISTE_NUNCA' } = {}) {
   return script;
 }
 
-/** Corre el banco de juguete (`main`) con argumentos, plataforma y huecos inyectados. */
-function banco(t, { hooks, args = [], platform = 'linux', gaps = null, ctx = {}, env: extra = {} }) {
+/**
+ * Corre el banco de juguete (`main`) con argumentos, plataforma y huecos inyectados. En Windows, sin huecos salvo los que
+ * trae la prueba: los de verdad vencen, y el resultado dependería del día.
+ */
+function banco(t, { hooks, args = [], platform = PLATAFORMA, gaps = EN_WINDOWS ? [] : null, ctx = {}, env: extra = {} }) {
   const dir = temporal(t);
   fs.mkdirSync(path.join(dir, 'casos'));
   fs.writeFileSync(path.join(dir, 'casos', '01-juguete.json'), JSON.stringify({ hooks: hooks(dir) }));
@@ -136,7 +143,11 @@ test('T6 Banco_SembradoFrenaEnLinuxNoEnWindows_Rojo @story-10.25 @ac-9', (t) => 
   const caso = { id: 'frena-en-linux', type: 'must-block', stdin: { tool_name: 'Bash', tool_input: { command: 'x' } } };
   const env = { ...process.env };
   delete env.USERPROFILE;
-  assert.strictEqual(B.runCase('claude', hook, caso, { platform: 'linux', env }).pass, true, 'en Linux frena');
+  // el control: el caso sale verde cuando el gancho frena, así el rojo de abajo es por haber dejado pasar. Fuera de Windows
+  // es el mismo gancho, sin USERPROFILE. En una Windows de verdad esa variable está siempre (la pone el banco, y Node la
+  // agrega aunque el entorno no la traiga): ahí el control es un gancho igual que espera una variable que nadie pone
+  const control = EN_WINDOWS ? { ...hook, script: gancho(dir, 'sin-su-variable.js') } : hook;
+  assert.strictEqual(B.runCase('claude', control, caso, { platform: PLATAFORMA, env }).pass, true, 'sin su variable, frena');
   const win = B.runCase('claude', hook, caso, { platform: 'win32', env: { ...env, TYCON_GIT_BASH: '/bin/sh' }, exists: () => true });
   assert.strictEqual(win.pass, false, 'en Windows deja pasar: rojo');
   assert.match(win.failures.join(' '), /NO bloqueó/);
