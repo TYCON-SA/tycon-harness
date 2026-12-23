@@ -30,9 +30,9 @@ FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 BASE="$(mktemp -d)"
-# el nombre viejo del lugar sale de place.js, como en el resto del arnés (no se escribe a mano)
-VIEJO="$(node -p "require('${RAIZ}/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
-case "$BASE" in *"${VIEJO}"*|*agent-skills*|*/.claude*) echo "❌ harness-layer: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
+# la guarda común (el nombre viejo del lugar sale de place.js). Escrita a mano, con la ruta de bash dentro del texto de
+# `node -p`, en Windows node no cargaba place.js, el nombre salía vacío y la guarda frenaba cualquier carpeta
+node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-layer || exit 1
 trap 'rm -rf "$BASE"' EXIT
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
@@ -45,6 +45,8 @@ REAL_GIT="$(command -v git)"
 mkdir -p "$BASE/bin"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "${TYCON_TEST_GIT_LOG:-/dev/null}"\nexec "%s" "$@"\n' "$REAL_GIT" > "$BASE/bin/git"
 chmod 755 "$BASE/bin/git"
+# en Windows, node (layer.js lanza `git` por el PATH) no lanza un guion sin extensión: su .exe al lado (fake-tool.js)
+node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/bin/git" || { echo "❌ harness-layer: no pude armar el git envoltorio para node"; exit 1; }
 
 g() { local d="$1"; shift; "$REAL_GIT" -c core.autocrlf=false -c commit.gpgsign=false -c init.defaultBranch=main -c core.hooksPath=/dev/null -C "$d" "$@"; }
 put() { mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "$3" > "$1/$2"; }
@@ -98,7 +100,10 @@ put "$INTERNO" scripts/publishing/allowlist.json '{ "packages": { "core": {
     { "glob": "scripts/herramienta-privada.sh", "reason": "una herramienta privada suelta en scripts/" } ] },
   "agent-skills": { "in": ["**"], "out": [] } } } }'
 cp "$RAIZ/scripts/tests/fixtures/layer-lab-table.json" "$INTERNO/scripts/publishing/replacements.json"
-g "$INTERNO" add -A; g "$INTERNO" commit -q -m 'interno v1'
+g "$INTERNO" add -A
+# en Windows git no ve el chmod (core.filemode=false) y guardaría 100644: el bit de ejecución se fija en git, de donde lo lee la capa
+printf '100755 %s 0\tscripts/herramienta-privada.sh\n' "$(g "$INTERNO" rev-parse :scripts/herramienta-privada.sh)" | g "$INTERNO" update-index --index-info
+g "$INTERNO" commit -q -m 'interno v1'
 C1="$(g "$INTERNO" rev-parse HEAD)"
 PRIVADOS="tasks/,.dashboard/,guides/guide-update-proposals.md,guides/despues-igual.md,guides/despues-distinto.md,scripts/herramienta-privada.sh"
 node "$TOY" --internal "$INTERNO" --out "$BASE/publico" --leave-out "$PRIVADOS" --transform scripts/tests/suites.json:suites-json >/dev/null \
@@ -106,6 +111,9 @@ node "$TOY" --internal "$INTERNO" --out "$BASE/publico" --leave-out "$PRIVADOS" 
 
 ARBOL="$BASE/arbol"; MANIFIESTO="$BASE/estado/layer.json"
 g "$BASE" clone -q "$BASE/publico" "$ARBOL"
+# layer.js devuelve un pisado al público con `git checkout`, con la configuración de git de la máquina: en Windows,
+# core.autocrlf=true lo escribiría con «\r\n» y el árbol quedaría « M». El árbol de juguete fija el fin de renglón
+g "$ARBOL" config core.autocrlf false
 printf '# lo mío\nmis-notas/\n' > "$ARBOL/.git/info/exclude"
 node "$LAYER" compute --internal "$INTERNO" --public "$ARBOL" --out "$BASE/capa-1.json" >/dev/null 2>&1 || mal "T5 compute v1 no salió 0"
 
@@ -141,8 +149,16 @@ done
 printf '%s\n' "$EXCL" | grep -xF /tasks/tarea.md >/dev/null && mal "T5 un archivo de una carpeta privada entera no va suelto" || ok "T5 dentro de una carpeta privada no hay líneas sueltas"
 ST="$(g "$ARBOL" status --porcelain)"
 [ "$ST" = " M scripts/tests/suites.json" ] && ok "T5 git status muestra sólo el pisado" || mal "T5 git status: «${ST}»"
-[ "$(perm "$ARBOL/scripts/herramienta-privada.sh")" = 755 ] && [ "$(j "$MANIFIESTO" "[f['mode'] for f in d['files'] if f['path']=='scripts/herramienta-privada.sh'][0]")" = 100755 ] \
-  && ok "T5 el ejecutable queda 755 (y 100755 en el manifiesto)" || mal "T5 modo: $(perm "$ARBOL/scripts/herramienta-privada.sh")"
+MODO_MANIFIESTO="$(j "$MANIFIESTO" "[f['mode'] for f in d['files'] if f['path']=='scripts/herramienta-privada.sh'][0]")"
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # Windows no guarda el permiso de ejecución en el disco (stat da 666): se mide lo que viaja, el modo del manifiesto
+    [ "$MODO_MANIFIESTO" = 100755 ] && ok "T5 el ejecutable queda 100755 en el manifiesto" || mal "T5 modo en el manifiesto: ${MODO_MANIFIESTO}"
+    echo "  ⏭    — T5 el 755 en el disco NO MEDIDO en Windows: su sistema de archivos no tiene el permiso de ejecución de POSIX" ;;
+  *)
+    [ "$(perm "$ARBOL/scripts/herramienta-privada.sh")" = 755 ] && [ "$MODO_MANIFIESTO" = 100755 ] \
+      && ok "T5 el ejecutable queda 755 (y 100755 en el manifiesto)" || mal "T5 modo: $(perm "$ARBOL/scripts/herramienta-privada.sh")" ;;
+esac
 [ -z "$(find "$ARBOL" -path "$ARBOL/.git" -prune -o -type l -print)" ] && ok "T5 ningún enlace simbólico en el árbol" || mal "T5 hay enlaces en el árbol"
 NCAT="$(grep -c 'cat-file' "$BASE/git-1.log")"
 [ "$NCAT" = 1 ] && ok "T5 un solo proceso cat-file para toda la capa" || mal "T5 procesos cat-file: $NCAT"
@@ -321,7 +337,7 @@ d = json.load(open(sys.argv[1], encoding='utf-8'))
 d['entries'] = [e for e in d['entries'] if e['path'] in (sys.argv[2], 'tasks/normal.md')]
 open(sys.argv[3], 'w', encoding='utf-8').write(json.dumps(d))
 PY
-  rm -rf "$BASE/arbol-enl"; g "$BASE" clone -q "$BASE/publico-enlaces" "$BASE/arbol-enl"
+  rm -rf "$BASE/arbol-enl"; g "$BASE" clone -q "$BASE/publico-enlaces" "$BASE/arbol-enl"; g "$BASE/arbol-enl" config core.autocrlf false
   ANTES="$(tree_hash "$BASE/arbol-enl")"
   SALIDA="$(node "$LAYER" apply --tree "$BASE/arbol-enl" --from "$ENL" --list "$BASE/capa-$QUE.json" --manifest "$BASE/estado-enl/layer.json" 2>&1)"; RC=$?
   [ "$RC" = 2 ] && case "$SALIDA" in *"$RUTA"*) ok "T5 un $QUE en la capa: exit 2 nombrando la ruta" ;; *) mal "T5 $QUE: no nombra la ruta: $SALIDA" ;; esac || mal "T5 $QUE: rc $RC: $SALIDA"
