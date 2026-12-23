@@ -1495,6 +1495,9 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     try { d = JSON.parse(fs.readFileSync(cp.ruta, 'utf8')); } catch (e) { out.ilegibles += 1; continue; }
     const sid = d && d.marker && d.marker.sessionId;
     if (!sid || typeof sid !== 'string') { out.ilegibles += 1; continue; }
+    // 🔴 sólo lo que junta las copias: tener todos los volcados enteros a la vez era casi todo el pico del armado del
+    //    sitio. El de `rutas[0]` (siempre el de `d`) se relee al armar su corrida
+    d = { archivedAt: d.archivedAt, sinCerrar: d.sinCerrar, origen: d.origen && { runDir: d.origen.runDir }, marker: { sessionId: sid, startedAt: d.marker.startedAt, runDir: d.marker.runDir }, consumo: d.consumo && { estado: d.consumo.estado, tramo: d.consumo.tramo } };
     const clave = runKey(sid, d.marker);
     const prev = porSesion.get(clave);
     if (!prev) { porSesion.set(clave, { sid, d, maquina: cp.maquina, origen: cp.origen || null, motivo: cp.motivo, rutas: [cp.ruta], deVieja: Boolean(cp.deVieja), nota: cp.nota || null }); continue; }
@@ -1536,9 +1539,12 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     const quitar = rescate
       ? rescate.wholeSessionDuplicates(xs.map((x) => x.d))
       : new Map(xs.map((x, i) => [i, x.d.consumo && x.d.consumo.estado === 'medido' && !x.d.consumo.tramo ? motivoSinRescate : null]).filter(([, m]) => m));
-    for (const [i, m] of quitar) xs[i].d = { ...xs[i].d, consumo: { estado: 'no_medido', motivo: m } };
+    for (const [i, m] of quitar) xs[i].quitado = m;
   }
-  for (const [clave, { sid, d, maquina, origen, motivo, rutas, nota }] of porSesion) {
+  for (const [clave, { sid, maquina, origen, motivo, rutas, nota, quitado }] of porSesion) {
+    let d;
+    try { d = JSON.parse(fs.readFileSync(rutas[0], 'utf8')); } catch (e) { out.ilegibles += 1; continue; }
+    if (quitado) d = { ...d, consumo: { estado: 'no_medido', motivo: quitado } };
     const c = modeloDeCorrida(d, nombresPasos);
     // cómo terminó: del lado del servidor (lo que se sirve sigue siendo la lista cerrada de campos)
     const cierre = cierreDeCorrida(d);
