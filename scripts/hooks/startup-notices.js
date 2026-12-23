@@ -452,6 +452,7 @@ function sweepOld(env) {
 // sin otro mensaje, la próxima lo entrega: toma la carpeta de la corrida cambiándole el nombre (la toma una sola, aunque
 // abran dos juntas) y desde ahí es suya, así lo que no entra ahora sale con su próximo mensaje como cualquier otro.
 const RESCUED = '-rescued';
+const TAKEN = /^(.+)-(\d+)-\d+-\d+-rescued$/;   // quién la tomó: su sesión y su proceso, en el nombre, que cambia de una vez
 const RESCUE_MS = 24 * 3600 * 1000;
 const RESCUE_MAX = 5;   // corridas por arranque: con muchas juntas, el resto queda para el siguiente
 
@@ -486,6 +487,8 @@ function rescue(payload, tool, env, machine, acc, extra) {
     const dir = path.join(root, d);
     const has = (f) => fs.existsSync(path.join(dir, f));
     if (took >= RESCUE_MAX || d.startsWith(mine) || !has('run.json')) continue;   // sin run.json: el resto de una entregada
+    const by = TAKEN.exec(d);
+    if (by && stillOpen({ tool, owner: Number(by[2]) }, by[1])) continue;   // la está diciendo la sesión que la tomó
     let before = [];
     let run = null;
     let broken = false;
@@ -498,7 +501,7 @@ function rescue(payload, tool, env, machine, acc, extra) {
       if (stillOpen(run, from.session_id) || !has('runner.done') && age < TOPE_MS + 10000) continue;
       if (has('delivered.json')) before = JSON.parse(fs.readFileSync(path.join(dir, 'delivered.json'), 'utf8')).slice();
     } catch (e) { if (e.code) continue; broken = true; }   // con código, no se pudo abrir: otra vez será
-    const to = path.join(root, `${mine}${process.pid}-${Date.now()}-${took}${RESCUED}`);
+    const to = path.join(root, `${mine}${process.ppid}-${Date.now()}-${took}${RESCUED}`);
     try { fs.renameSync(dir, to); } catch (_) { continue; }   // la tomó otra sesión
     took += 1;
     if (broken) { extra.push('⚠️ una sesión anterior dejó avisos de arranque que no se leen (archivo roto): los borré; no sé qué iban a decir.'); removeRun(to); continue; }

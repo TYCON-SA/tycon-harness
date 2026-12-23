@@ -581,6 +581,20 @@ test('T32 Rescate_DosSesionesQueAbrenJuntas_LoDiceUnaSola', async () => {
   assert.strictEqual(all.filter((o) => o.includes('lo que no llegó')).length, 1, all.join('|'));
 });
 
+// 🔴 Falla con: la carpeta tomada seguía diciendo que su dueño cerró, y otra sesión se la sacaba a la que la estaba leyendo
+test('T32b Rescate_LoQueTomoUnaSesionAbierta_NoSeLoSacaOtra', () => {
+  const taken = (pid) => {
+    const b = leftover();
+    const root = path.join(b.state, 'startup-notices');
+    fs.renameSync(path.join(root, 'vieja-1-1'), path.join(root, `s1-${pid}-1-0-rescued`));
+    return b;
+  };
+  const b = taken(process.ppid);   // un proceso vivo que no es el que lanza el gancho
+  assert.ok(!open(b, 's2').all.includes('lo que no llegó'), 'la dice la que la tomó');
+  assert.deepStrictEqual(runsLeft(b), [`s1-${process.ppid}-1-0-rescued`]);
+  assert.match(open(taken(goneProcess), 's2').all, /lo que no llegó/, 'la que la tomó cerró sin decirla');
+});
+
 test('T33 Rescate_VenceALas24Horas_YLoQueYaDijoEstaSesionNoSeRepite', () => {
   const hace = (h) => ({ started_at: new Date(Date.now() - h * 3600000).toISOString() });
   assert.ok(open(leftover({ run: hace(23) }), 's2').all.includes('lo que no llegó'));
