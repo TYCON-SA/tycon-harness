@@ -50,8 +50,9 @@
 //     que no está (la versión vieja no lo conoce). Antes de bajar: TYCON_STARTUP_DISPATCH=0 y volver a aplicar los ganchos.
 //     La vuelta atrás automática del actualizador no tiene este problema: restaura el registro de antes.
 //   · lo que no terminó en PLAZO_MS sale con el próximo mensaje: en una sesión de un solo pedido (`claude -p`, una corrida
-//     lanzada por otra) no hay próximo mensaje, y ese texto no llega (el renglón ⏳ lo nombra igual). Los frenos no pasan
-//     por acá.
+//     lanzada por otra) no hay próximo mensaje. Lo dice la próxima sesión que abra en la misma carpeta, con la hora en que
+//     se midió (`rescue`); si en 24 horas no abre ninguna, se pierde. Los frenos no pasan por acá.
+//     En Windows con Codex tampoco se rescata: no hay con qué saber si la otra sesión sigue abierta (`stillOpen`).
 //   · al vencer el tope muere el hijo síncrono de un aviso; lo que ese hijo lanzó (una consola con su programa adentro)
 //     sigue hasta su propio plazo, como antes con el plazo de cada aviso.
 //
@@ -333,12 +334,33 @@ function parseOut(text) {
   return out;
 }
 
+// Los avisos que sólo dan una lista de lo hecho: cortada en una línea no pierden nada. Los demás salen enteros, porque un
+// aviso puede ser una instrucción para el agente (una regla del repo, cómo seguir) y cortada no se cumple
+const LISTS = new Set(['worktree-sweep.js', 'temp-sweep.js']);
+
+/**
+ * Lo que un aviso le dice al agente. Se acorta (`brief`, de startup-audience.js) sólo si está en `LISTS` o si ya filtra lo
+ * suyo con esa biblioteca y en esta sesión no lo hizo (en Codex). Lo acortado queda entero en un archivo al lado de las
+ * corridas, que se borra a los dos días como ellas. Si algo falla, sale entero.
+ */
+function briefOf(text, name, dir) {
+  try {
+    const SA = require(path.join(HOOKS_DIR, '..', 'lib', 'startup-audience.js'));
+    const filters = readText(path.join(HOOKS_DIR, name)).includes('startup-audience.js');
+    if (filters ? SA.realSession() : !LISTS.has(name)) return text;
+    const file = path.join(path.dirname(dir), `whole-${path.basename(dir)}-${name.replace(/\.js$/, '')}.txt`);
+    const short = SA.brief(text, file);
+    if (short.includes(file)) writeAtomic(file, `${text}\n`);
+    return short;
+  } catch (_) { return text; }
+}
+
 /** Lo que dejó un aviso terminado: `{ context, system, stderr, failure }`, sin anotar nada todavía. */
 function readNotice(name, dir) {
   const meta = readJson(path.join(dir, 'done', `${name}.json`)) || { code: null, error: 'no dejó su resultado' };
   const label = name.replace(/\.js$/, '');
   const o = parseOut(readText(path.join(dir, 'out', `${name}.out`)));
-  const r = { context: o.context, system: o.system, stderr: [], failure: null };
+  const r = { context: o.context.map((t) => briefOf(t, name, dir)).filter(Boolean), system: o.system, stderr: [], failure: null };
   const err = readText(path.join(dir, 'out', `${name}.err`)).trim();
   if (err) r.stderr.push(`[${label}] ${err}`);
   if (meta.timedOut || meta.notStarted) {
@@ -368,8 +390,14 @@ const textLength = (parts) => parts.reduce((n, t) => n + t.length + 2, 0);
  */
 function collect(names, dir, env, event, acc = { context: [], system: [], stderr: [] }, reserve = 0, { log = true } = {}) {
   const taken = [];
+  // lo de una sesión anterior: sin los renglones que ésta ya dijo, y con la hora en que se midió
+  const label = dir.endsWith(RESCUED) ? `🕘 De una sesión anterior que no llegó a decirlo (medido el ${new Date((readJson(path.join(dir, 'run.json')) || {}).started_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' })}):` : '';
   for (const name of names) {
     const r = readNotice(name, dir);
+    if (label) {
+      const said = new Set(acc.context.concat(acc.system).flatMap((t) => t.split('\n').map((l) => l.trim())));
+      for (const k of ['context', 'system']) r[k] = r[k].map((t) => t.split('\n').filter((l) => !said.has(l.trim())).join('\n').trim()).filter(Boolean).map((t) => `${label}\n${t}`);
+    }
     const silent = !r.context.length && !r.system.length;
     const fits = silent || textLength(acc.context.concat(r.context)) + reserve <= TEXT_MAX && textLength(acc.system.concat(r.system)) <= TEXT_MAX;
     // uno que no entra queda para el próximo mensaje; los que siguen, si entran (los callados siempre), salen ahora
@@ -418,6 +446,77 @@ function sweepOld(env) {
   }
 }
 
+// ── Lo que una sesión anterior no llegó a decir ────────────────────────────────────────────────────────────────────
+//
+// Un aviso que se dice una vez por día se anota como dicho al escribir, antes de que alguien lo lea. Si su sesión terminó
+// sin otro mensaje, la próxima lo entrega: toma la carpeta de la corrida cambiándole el nombre (la toma una sola, aunque
+// abran dos juntas) y desde ahí es suya, así lo que no entra ahora sale con su próximo mensaje como cualquier otro.
+const RESCUED = '-rescued';
+const RESCUE_MS = 24 * 3600 * 1000;
+const RESCUE_MAX = 5;   // corridas por arranque: con muchas juntas, el resto queda para el siguiente
+
+/** Las sesiones de Claude Code que tienen proceso, por su registro; null si no se puede saber. */
+function liveSessions() {
+  try { return require(path.join(HOOKS_DIR, '..', 'lib', 'live-sessions.js')).procesos(require('os').homedir()).conProceso; } catch (_) { return null; }
+}
+
+/**
+ * ¿Sigue abierta la sesión que juntó esta corrida? Lo dice ella con su próximo mensaje. En Mac y Linux, por el proceso que
+ * lanzó su gancho: la herramienta (tras un /clear la sesión es otra, en el mismo proceso). En Windows el gancho corre detrás
+ * de una consola que termina con él, así que lo dice el registro de sesiones; sin saberlo cuenta como abierta.
+ */
+function stillOpen(run, sessionId, { platform = process.platform, parent = process.ppid, live = liveSessions } = {}) {
+  if (platform !== 'win32') return run.owner !== parent && pidAlive(run.owner);
+  const ids = run.tool === 'claude' ? live() : null;
+  return !ids || ids.has(sessionId);
+}
+
+/**
+ * Toma las corridas que le tocan a esta sesión y suma lo suyo a `acc`; devuelve cuántos avisos no entraron. Le tocan las de
+ * la misma carpeta y la misma herramienta. `machine`: si esta sesión recibe lo de la máquina (la coordinadora, o cualquiera
+ * si no hay); lo que se juntó para quien lo recibe no va a otra.
+ */
+function rescue(payload, tool, env, machine, acc, extra) {
+  if (typeof payload.cwd !== 'string') return 0;   // sin saber la carpeta de esta sesión, nada le corresponde
+  const root = runsRoot(env);
+  const mine = `${safeSession(payload.session_id)}-`;
+  let left = 0;
+  let took = 0;
+  for (const d of fs.readdirSync(root)) {
+    const dir = path.join(root, d);
+    const has = (f) => fs.existsSync(path.join(dir, f));
+    if (took >= RESCUE_MAX || d.startsWith(mine) || !has('run.json')) continue;   // sin run.json: el resto de una entregada
+    let before = [];
+    let run = null;
+    let broken = false;
+    try {
+      run = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8'));
+      const from = JSON.parse(run.payload);
+      const age = Math.abs(Date.now() - Date.parse(run.started_at));
+      if (run.tool !== tool || !(age < RESCUE_MS) || run.machine !== false && !machine) continue;
+      if (typeof from.cwd !== 'string' || path.relative(from.cwd, payload.cwd)) continue;   // de otra carpeta, o no dice de cuál
+      if (stillOpen(run, from.session_id) || !has('runner.done') && age < TOPE_MS + 10000) continue;
+      if (has('delivered.json')) before = JSON.parse(fs.readFileSync(path.join(dir, 'delivered.json'), 'utf8')).slice();
+    } catch (e) { if (e.code) continue; broken = true; }   // con código, no se pudo abrir: otra vez será
+    const to = path.join(root, `${mine}${process.pid}-${Date.now()}-${took}${RESCUED}`);
+    try { fs.renameSync(dir, to); } catch (_) { continue; }   // la tomó otra sesión
+    took += 1;
+    if (broken) { extra.push('⚠️ una sesión anterior dejó avisos de arranque que no se leen (archivo roto): los borré; no sé qué iban a decir.'); removeRun(to); continue; }
+    const fresh = doneNames(to).filter((n) => validName(n) && !before.includes(n));
+    // lo que su corredor no llegó a terminar no se sabe qué iba a decir: se nombra, no se borra callado
+    const lost = run.notices.filter((n) => validName(n) && !before.includes(n) && !fresh.includes(n));
+    if (lost.length) {
+      const labels = lost.map((n) => n.replace(/\.js$/, ''));
+      extra.push(`⚠️ avisos de arranque de una sesión anterior que no terminaron: ${labels.join(', ')}; no sé qué iban a decir.`);
+      for (const l of labels) logFailure(l, 'no terminó en su sesión, y la siguiente no lo pudo decir', env);
+    }
+    const { taken } = collect(fresh, to, env, 'SessionStart', acc, textLength(extra) + textLength([LEFT_MSG(99)]));
+    left += fresh.length - taken.length;
+    if (taken.length === fresh.length) removeRun(to); else writeAtomic(path.join(to, 'delivered.json'), JSON.stringify(before.concat(taken, lost)));
+  }
+  return left;
+}
+
 // ── Los momentos ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 async function onStart(raw, payload, tool, env, { plazoMs = PLAZO_MS } = {}) {
@@ -429,7 +528,9 @@ async function onStart(raw, payload, tool, env, { plazoMs = PLAZO_MS } = {}) {
   sweepOld(env);
   const dir = path.join(runsRoot(env), `${safeSession(payload.session_id)}-${process.pid}-${Date.now()}`);
   fs.mkdirSync(path.join(dir, 'done'), { recursive: true });
-  writeAtomic(path.join(dir, 'run.json'), JSON.stringify({ notices: run.map((n) => n.name), payload: raw, tool, started_at: new Date().toISOString() }));
+  let machine = null;   // no se sabe: nadie más lo entrega
+  try { machine = require(path.join(HOOKS_DIR, '..', 'lib', 'startup-audience.js')).machineAudience({ sessionId: payload.session_id }).machine; } catch (_) { /* queda sin saber */ }
+  writeAtomic(path.join(dir, 'run.json'), JSON.stringify({ notices: run.map((n) => n.name), payload: raw, tool, started_at: new Date().toISOString(), owner: process.ppid, machine }));
   // el corredor va de fondo y sin las tuberías del gancho: si las heredara, la herramienta esperaría a que termine
   let inline = false;
   let child = null;
@@ -471,9 +572,11 @@ async function onStart(raw, payload, tool, env, { plazoMs = PLAZO_MS } = {}) {
   const { acc, taken } = collect(names, dir, env, event, undefined, textLength(extra) + textLength([LEFT_MSG(99)]));
   let noted = true;
   try { writeAtomic(path.join(dir, 'delivered.json'), JSON.stringify(taken)); } catch (e) { noted = false; logFailure('startup-notices', `no pude anotar lo entregado al arrancar (${e.message}): puede repetirse con el próximo mensaje`, env); }
-  if (taken.length < names.length) extra.push(LEFT_MSG(names.length - taken.length));
+  let left = names.length - taken.length;
   if (!pending.length && taken.length === names.length) removeRun(dir);
   else if (!noted && !pending.length) removeRun(dir);   // sin la anotación, mejor no repetir: lo que no entró se dijo
+  try { left += rescue(payload, tool, env, machine, acc, extra); } catch (e) { extra.push(`⚠️ no pude leer los avisos de arranque que dejó una sesión anterior (${e.message}).`); }
+  if (left) extra.push(LEFT_MSG(left));
   emit(event, acc, extra);
 }
 
@@ -637,9 +740,10 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   // `--check` no lee la entrada: corrido a mano desde una consola, la lectura esperaría a la persona (visita del 9/12)
   if (argv.includes('--check')) return doCheck();
   let raw = '';
-  try { raw = fs.readFileSync(0, 'utf8'); } catch (_) { raw = ''; }
+  // sin la marca de orden de bytes: la entrada se guarda y se vuelve a leer, y con ella no es un JSON
+  try { raw = fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''); } catch (_) { raw = ''; }
   let payload = {};
-  try { payload = JSON.parse(raw.replace(/^﻿/, '') || '{}') || {}; } catch (_) { payload = {}; }
+  try { payload = JSON.parse(raw || '{}') || {}; } catch (_) { payload = {}; }
   if (payload.session_id === HEALTH_SESSION) return doCheck();
   // sin el nombre del evento (una herramienta que no lo manda): el mensaje de la persona trae `prompt`, el arranque
   // `source`. Una entrada que no dice ninguno (vacía, ilegible) no se adivina: correr todo otra vez en un mensaje sería peor
@@ -663,4 +767,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { dispatchable, writeList, removeList, loadNotices, listPath, runsRoot, parseOut, runNotices, check, matches, main, PLAZO_MS, TOPE_MS, HILOS };
+module.exports = { dispatchable, writeList, removeList, loadNotices, listPath, runsRoot, parseOut, runNotices, check, matches, stillOpen, main, PLAZO_MS, TOPE_MS, HILOS };

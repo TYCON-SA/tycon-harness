@@ -89,6 +89,22 @@ function filter(text, { classify = () => 'all', ctx = {} } = {}) {
   return envuelto ? `<system-reminder>\n${salida}\n</system-reminder>\n` : `${salida}\n`;
 }
 
+// lo que no se acorta: lo rojo, y lo que le pide algo al agente (cortado, la instrucción se perdería)
+const ENTERO = /🔴|🛑|❌|⛔|🚨|<system-reminder>|para el agente|\b(?:decile|avisale|ofrecele|preguntale|contale)\b/i;
+
+/**
+ * El parte de un aviso en el gancho único de arranque: sin lo verde, y cada bloque largo en una línea que nombra `file`, donde
+ * quien llama deja el texto entero (volver a correr el aviso no sirve de detalle: el que habla una vez por día ya calló).
+ * Sin nada que sacar ni acortar devuelve el mismo texto.
+ */
+function brief(text, file, env = process.env) {
+  if (env.TYCON_STARTUP_FILTER === '0' || /<system-reminder>/.test(text)) return text;
+  const todos = blocks(text);
+  const largo = (b) => { const t = b.lines.join('\n'); return t.length > LARGO_MAX && !ENTERO.test(t); };
+  if (!todos.some((b) => esVerde(b.head) || largo(b))) return text;
+  return todos.filter((b) => !esVerde(b.head)).map((b) => (largo(b) ? `${acortar(b)} · entero en ${file}` : b.lines.join('\n'))).join('\n');
+}
+
 /**
  * La sesión que lanzó el gancho: la del evento, la que Claude Code pone en el entorno de sus ganchos
  * (CLAUDE_CODE_SESSION_ID: también llega a un hilo del gancho único de arranque, cuyo padre no es la herramienta) o,
@@ -209,4 +225,4 @@ function install({ name, script, detail, classify, wholeMachine = false, env = p
   return true;
 }
 
-module.exports = { realSession, blocks, filter, sessionOf, machineAudience, productSession, oncePerDay, install, writeAll, LARGO_MAX };
+module.exports = { realSession, blocks, filter, brief, sessionOf, machineAudience, productSession, oncePerDay, install, writeAll, LARGO_MAX };
