@@ -32,7 +32,9 @@ HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
 NO_ACCESS="$AQUI/scripts/tests/lib/no-access.js"
 INDICE="$AQUI/scripts/production/production-index.js"
 GUIA="$AQUI/guides/production-with-permission.md"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# la carpeta de la prueba, en la forma que lee node: en Windows `mktemp` da `/tmp/…`, y para node ésa es otra carpeta
+. "$AQUI/scripts/tests/lib/native-path.sh"
+TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 # La raíz que mira el freno para la puerta y sus huellas (TYCON_PROD_ROOT): una carpeta vacía de la prueba, nunca la
 # /opt/tycon de verdad. La copia del clon honra la costura aunque la máquina tenga el freno instalado (T-1129), así que
 # la suite corre entera también ahí; en la CI, sin el freno instalado, da lo mismo que sin la variable. Todo lanzamiento
