@@ -3592,7 +3592,8 @@ block('El portón cuenta para un criterio sólo por su @ac', () => {
     for (const [forma, fila] of Object.entries({
       'la marca [smoke]': MARCA,
       'el nivel smoke': '| E1 | `Humo_Flujo` | 1,3 | smoke | contra el servidor local | y |',
-      'smoke-run.sh en la fila': '| E1 | `Humo_Flujo` | 1,3 | e2e | con `smoke-run.sh` | y |',
+      'el nivel smoke y un guion .spec.sh': '| E1 | `Humo_Flujo` | 1,3 | smoke | `tests/smoke/flujo.spec.sh <url>` | y |',
+      'smoke-run.sh en la fila':'| E1 | `Humo_Flujo` | 1,3 | e2e | con `smoke-run.sh` | y |',
       'un humo que abre un navegador': '| E1 | `Humo_Flujo` | 1,3 | e2e | con `smoke-run.sh`, navegador real (Playwright) | y |',
     })) {
       const m = conFila(fila, humo([3]));
@@ -3605,6 +3606,8 @@ block('El portón cuenta para un criterio sólo por su @ac', () => {
       'nombra su spec y lleva la marca': '| E1 | `story-9-9.spec.ts::flujo` | 1,3 | e2e | `[smoke]` | y |',
       'el nivel es Playwright': '| E1 | `Flujo` | 1,3 | e2e (Playwright) | `[smoke]` | y |',
       'el nivel mezcla e2e y smoke': '| E1 | `Flujo` | 1,3 | e2e smoke | x | y |',
+      'el nivel smoke y su spec.ts': '| E1 | `story-9-9.spec.ts::flujo` | 1,3 | smoke | x | y |',
+      'el nivel e2e y un guion .spec.sh': '| E1 | `Humo_Flujo` | 1,3 | e2e | `tests/smoke/flujo.spec.sh <url>` | y |',
     })) {
       const m = conFila(fila, humo([3]));
       check(`Matriz_FilaDeNavegadorConHumo_SigueSinCorrer — ${forma}`, sinCorrer(m) === '["E1"]', JSON.stringify(m.perAc[3]));

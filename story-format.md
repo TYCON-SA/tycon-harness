@@ -524,7 +524,10 @@ de la corrida, no que el número sea una medición honesta. `duration_ms` sí lo
   pide estilo; `pascal` pide `PascalCase_Descriptivo` (ej: `PostPedidos_NoApiKey_Returns401`); `snake` pide
   `snake_case` (ej: `test_post_pedidos_sin_clave_da_401`)
 - **Columna `AC` (OBLIGATORIA)**: lista de números de AC que cubre el test (ej: `1` o `1,3`). Todo AC debe aparecer en al menos una fila (regla GOLD #2, verificada mecánicamente por ACCOV-C5)
-- **Columna `Nivel` (OBLIGATORIA)**: `unit` | `integration` | `e2e`
+- **Columna `Nivel` (OBLIGATORIA)**: `unit` | `integration` | `e2e` | `smoke`. Una prueba en vivo que corre un guion
+  propio con `smoke-run.sh` lleva `smoke`; `e2e` queda para la de navegador que corre el portón. Con `e2e`, la guía de
+  quien prueba puede decir que ese guion no corrió, aunque su humo esté en verde.
+  Ejemplo: `| T9 | \`Pedidos_FlujoEnVivo\` | 4 | smoke | \`tests/smoke/pedidos.spec.sh <url>\` | 200 y el pedido creado |`
 - **Columna `Archivos` (OPCIONAL)**: los archivos declarados (`files_to_modify` / `files_to_create`, escritos igual) que
   ejercita la prueba, separados por comas. Sirve para que un cambio chico no obligue a repetir todos los humos: cuando
   cambia un archivo de código, la matriz vence sólo la evidencia de los criterios cuyas pruebas lo ejercitan, y la de
