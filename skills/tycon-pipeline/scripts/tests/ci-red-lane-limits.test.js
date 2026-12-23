@@ -480,8 +480,10 @@ test('CiRedLane_CiDelCaminoCortoDelArnes_SoloAlCuidador (T18) — T-2200', async
   const verde = async () => ({ ok: true, value: { state: 'succeeded', stages: [] } });
   const ramas = [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }];
   const comun = { stateDir: m.state, listar, leer: verde, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1 };
-  const antes = process.env.HOME;
+  // la casa de la prueba en las dos variables: en Windows os.homedir() lee USERPROFILE
+  const antes = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.HOME = m.home;
+  process.env.USERPROFILE = m.home;
   try {
     await espera.esperarRamas({ ...comun, lista: { session: 's1', ramas }, cuidador: () => true });
     assert.deepStrictEqual(enviados, [], 'con el cuidador no sale ningún aviso');
@@ -490,7 +492,9 @@ test('CiRedLane_CiDelCaminoCortoDelArnes_SoloAlCuidador (T18) — T-2200', async
     assert.match(enviados[0], /Camino corto \(rama story\/9\.2\)/);
     // la coordinadora viva la lee de verdad: en una casa sin coordinadora, avisa
     assert.strictEqual(espera.soloAlCuidador(P, { porQueNo: () => null }), false, 'sin coordinadora en la casa');
-  } finally { process.env.HOME = antes; }
+  } finally {
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
   const renglones = fs.readFileSync(path.join(m.state, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.name === 'pr-build');
   assert.deepStrictEqual(renglones.map((x) => [x.session, x.aviso]), [['s1', 'cuidador'], ['s2', undefined]]);
   assert.deepStrictEqual(Object.keys(renglones[1]), ['ts', 'session', 'name', 'story', 'origen', 'estado', 'pedidos'], 'el renglón de siempre');
