@@ -57,6 +57,8 @@ function write(root, files) {
 function envWith(extra) {
   const e = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_') && k !== 'TF_BUILD') e[k] = v;
+  // la casa de prueba vale en cualquier sistema: en Windows `os.homedir()` lee USERPROFILE, no HOME
+  if (extra && extra.HOME && !extra.USERPROFILE) e.USERPROFILE = extra.HOME;
   return { ...e, ...extra };
 }
 const mapOf = (entries, extra = {}) => ({ __about: 'mapa de laboratorio', retire_after: null, entries, ...extra });
@@ -339,7 +341,9 @@ test('T20 LegacyNames_Shims_PerExtension', () => {
   assert.strictEqual(parsed.lab, 'v', 'las mismas variables');
   const req = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(repo, `${oldBase}.js`))}).answer)`], { encoding: 'utf8', env });
   assert.strictEqual(req.stdout.trim(), '42', 'require del viejo devuelve el módulo nuevo');
-  for (const [rel, runner] of [[`${oldBase}.sh`, 'bash'], [`${oldBase}.command`, 'bash'], [oldBase, null]]) {
+  // el que no tiene extensión corre directo, por su primera línea; Windows no la lee, y ahí lo corre bash
+  const direct = process.platform === 'win32' ? 'bash' : null;
+  for (const [rel, runner] of [[`${oldBase}.sh`, 'bash'], [`${oldBase}.command`, 'bash'], [oldBase, direct]]) {
     const target = rel === oldBase ? 'scripts/lab/new-tool' : rel.replace(`${W.viejo}`, 'new-tool');
     const cmd = (r) => (runner ? spawnSync(runner, [path.join(repo, r), 'a', 'b c'], { encoding: 'utf8', env }) : spawnSync(path.join(repo, r), ['a', 'b c'], { encoding: 'utf8', env }));
     fs.chmodSync(path.join(repo, rel), 0o755);
