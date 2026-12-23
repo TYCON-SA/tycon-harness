@@ -340,8 +340,16 @@ const BIBLIOTECAS_DEL_FRENO = [
   // dónde vive cada cosa en la máquina: tycon-config.js y skills-dir.js la cargan si está
   { opt: 'setup/harness/tycon-home.js', repo: 'scripts/setup/harness/tycon-home.js', antes: `${COPIA_PROPIA}setup/harness/tycon-home.js`, built: true },
 ];
-/** El `reviewed` de una pieza armada (por su ruta en /opt) en un texto de guard-libs/sources.json; null si no se lee o no lo trae. */
-function revisadoDelLector(texto, copia = 'lib/shell-parse.js') {
+/** Las bibliotecas del freno instaladas bajo `opt`, como las juzga el aviso: cada una con su ruta en /opt, que dice qué
+ *  `reviewed` le toca a una pieza armada. */
+function bibliotecasEn(opt) {
+  return BIBLIOTECAS_DEL_FRENO.map((b) => ({ instalado: path.join(opt, b.opt), opt: b.opt, repo: b.repo, antes: b.antes, built: b.built, nombre: `la biblioteca ${path.basename(b.opt)}` }));
+}
+/** El `reviewed` de una pieza armada (por su ruta en /opt) en un texto de guard-libs/sources.json; null si no se lee o no
+ *  lo trae. Sin la ruta de la pieza también es null: el aviso dice que no la pudo comparar, en vez de juzgarla contra
+ *  el `reviewed` de otra. */
+function revisadoDelLector(texto, copia) {
+  if (typeof copia !== 'string' || !copia) return null;
   try {
     const f = (JSON.parse(texto).files || []).find((x) => x && x.copy === copia);
     return f && f.built === true && typeof f.reviewed === 'string' ? f.reviewed : null;
@@ -458,7 +466,7 @@ function juzgar({ soloLeer = false, reporte = REPORTE, reindex = false } = {}) {
   // las bibliotecas del freno: se comparan contra lo publicado como las piezas. Una que falta se dice
   // sólo si nada más pide reinstalar: en una copia de antes del renombre faltan por estar con su nombre viejo, y eso ya
   // lo dice «quedó viejo».
-  const bibliotecas = BIBLIOTECAS_DEL_FRENO.map((b) => ({ instalado: path.join(OPT, b.opt), repo: b.repo, antes: b.antes, built: b.built, nombre: `la biblioteca ${path.basename(b.opt)}` }));
+  const bibliotecas = bibliotecasEn(OPT);
   const bibliotecasFaltan = bibliotecas.filter((b) => !existe(b.instalado));
   const aMediasPorBibliotecas = () => avisos.push(`🔴 el freno está instalado A MEDIAS: falta ${bibliotecasFaltan.map((f) => f.nombre).join(', ')}. Reinstalalo: open ${INSTALADOR}`);
   let administradaVieja = false;   // la administrada es de antes del renombre: «quedó viejo» ya lo dice todo
@@ -670,7 +678,7 @@ function pieDeRaiz(indice, prod, cwd, reporte) {
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
-  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+  module.exports = { abrirInstalador, juzgar, pieDeRaiz, TEXTO_WINDOWS, TEXTO_WINDOWS_DONDE, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, bibliotecasEn, COPIA_PROPIA, revisadoDelLector, estadoDelLectorArmado, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión
