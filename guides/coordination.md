@@ -1093,10 +1093,12 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
   pestaña destino.
 
-**Pasar el tope no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es la firma
-`adhoc-lane:sobre-cupo`, y la elige el dueño: con su
+**Pasar el tope, casi siempre, no pasa por vos.** Pedir más de 8 archivos (por defecto; lo configura cada organización) es
+la firma `adhoc-lane:sobre-cupo`, y la elige el dueño: con su
 click en el cuadro, en la pestaña que hace el trabajo o en la tuya mientras seas la coordinadora vigente, o en su
-terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No valen un «aprobado» reenviado ni la delegación. Cuentan sólo
+terminal. Tu pestaña sólo muestra el cuadro: el click es del dueño. No vale un «aprobado» reenviado. La firmás vos por
+delegación sólo si el perfil la nombra en `approvals.delegated_signing` y la lista es de los repos del arnés que nombra
+`team-repos.json`, sin nada de riesgo alto: queda anotado y sale en el parte. En un producto, siempre el dueño. Cuentan sólo
 los archivos de implementación que el arreglo cambió: lo traído de `main`, las pruebas, las guías y las sondas no suman. Al
 pasar el cupo, el arreglo frena al editar y no guarda, y el mensaje recomienda la historia. Límite: mide la rama en la que se
 trabaja y lo que ya está en el disco. Trabajo armado en otra rama y empujado por su nombre, o creado en el mismo comando que
@@ -1616,6 +1618,12 @@ sitio, `board.js` lo dice en un renglón de la salida de error, después de lo q
 muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado delante del sitio, una máquina que no
 puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
 sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
+
+**Una máquina que ya leía el tablero del sitio no pasa sola al suyo.** Si el sitio contesta que no tiene tablero, que no
+tiene disco o que no tiene centro, puede ser un disco vacío o sin montar: contesta igual que un sitio sin migrar. Cada
+cambio queda en la cola de la máquina, `board.js` lo dice, y sale cuando el sitio vuelve a tener el tablero. El sitio
+dice «sin tablero» sólo con su carpeta del tablero limpia: si queda un rastro (el contador, la historia, la marca de la
+migración o un temporal), dice que lo perdió, y nombra los temporales que no pudo recuperar solo.
 
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el

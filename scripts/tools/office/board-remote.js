@@ -539,7 +539,7 @@ async function escribirUno(ctx, base) {
     delete resto.enCola;
     delete resto.sinCola;
     const r = await encolar(sdir, resto, { now });
-    return { code: 0, lines: [`${SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`] };
+    return { code: 0, lines: [`${decision.aviso || SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`] };
   }
   const pedido = crypto.randomUUID();
   const res = await pedir(sdir, site, { comando: base.comando, pedido, at: now, ...base.campos, ...(base.antes ? { antes: base.antes } : {}) }, { zona });
@@ -803,8 +803,17 @@ async function decidir(sdir, site, { zona, now, pausa }) {
   // normales (un sitio viejo, sin centro, sin migrar, sin disco): se dice una vez por día y por motivo
   switch (l.clase) {
     case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
-    // a otro dominio puede ser un candado (el de un túnel): eso no es un estado normal, se dice siempre
-    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(l.clase !== 'viejo'); return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
+    // a otro dominio puede ser un candado (el de un túnel): eso no es un estado normal, se dice siempre. Una máquina que
+    // leía el tablero del sitio no pasa sola al local: un disco vacío o sin montar contesta igual que un sitio sin migrar,
+    // y el cambio quedaría donde nadie lo ve. Va a la cola, y sale cuando el sitio vuelva a tener el tablero
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': {
+      if (compartida) {
+        const motivo = `el sitio contesta «${l.clase}» y esta máquina leía el tablero de ahí: no paso sola al tablero local`;
+        return { modo: 'compartido', enLinea: false, puede: true, motivo, aviso: `${motivo}; el cambio quedó en la cola y sale cuando el sitio vuelva a tener el tablero` };
+      }
+      marcarLocal(l.clase !== 'viejo');
+      return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
+    }
     case 'lost': return { modo: 'lost', motivo: l.motivo };
     case 'invalida': return { modo: 'error', motivo: l.motivo };
     case 'no-puede': if (!compartida) revisadoSinRed(); return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };

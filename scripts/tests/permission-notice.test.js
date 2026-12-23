@@ -818,10 +818,15 @@ test('T25 NoRegresion_LasCincoSuites @story-8.202 @ac-21', () => {
   // Las cinco suites corren por su cuenta, en cada corrida que corre el registro diario (la CI de cada pedido, la
   // validación y el nocturno): acá se mira que sigan ahí. Correrlas adentro de esta suite duplicaba 2 minutos y, en la
   // validación, la cortaba por su tope cuando corría acompañada.
-  const diarias = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8')).diarias.map((s) => s.ruta);
+  // Una suite partida (lib/suite-parts.js) no se registra entera: se registran todas sus partes.
+  const testsDir = path.join(ROOT, 'scripts', 'tests');
+  const diarias = JSON.parse(fs.readFileSync(path.join(testsDir, 'suites.json'), 'utf8')).diarias.map((s) => s.ruta);
+  const partidas = require(path.join(testsDir, 'lib', 'suite-parts.js')).partitioned(testsDir);
   for (const suite of ['session-state', 'wait-notice', 'coordination', 'coordination-notice', 'owner-approvals']) {
-    assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'tests', `${suite}.test.js`)), `${suite}.test.js existe`);
-    assert.ok(diarias.includes(`tests/${suite}.test.js`), `${suite}.test.js está en el registro diario de suites`);
+    assert.ok(fs.existsSync(path.join(testsDir, `${suite}.test.js`)), `${suite}.test.js existe`);
+    const partes = partidas.get(`${suite}.test.js`);
+    const rutas = partes ? Array.from({ length: partes }, (_, i) => `tests/${suite}.p${i + 1}.test.js`) : [`tests/${suite}.test.js`];
+    for (const ruta of rutas) assert.ok(diarias.includes(ruta), `${ruta} está en el registro diario de suites`);
   }
 });
 
