@@ -1232,8 +1232,11 @@ function juzgarLente(key, r) {
       return { motivo: `su cazador ${veces} que la base ${BASE} no existe en el repo: no hubo contra qué comparar`, sinBase: { repo: REPO, base: BASE } }
     }
   }
-  // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó
-  const guardo = String(h.probe_dir).replace(/\/+$/, '') === carpetaDeCaza(key)
+  // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó. Las dos carpetas
+  // enteras se comparan pasadas a `/`: en Windows el cazador puede nombrar la suya con `\`. El pasaje va acá porque la
+  // caja no tiene `require` para usar `slashPath` de lib/path-resolver.js
+  const conBarras = (p) => String(p).split('\\').join('/').replace(/\/+$/, '')
+  const guardo = conBarras(h.probe_dir) === conBarras(carpetaDeCaza(key))
   // «no medí, por esto» es un resultado válido: acá queda sin medir con su motivo, nunca limpia. Si en su carpeta hay algo
   // corrido en este pase lo mira en disco quien anota el resultado, y entonces cuenta medida con ese motivo a la vista
   // (`dijo`; lib/adversarial-verdict.js lenteSegunLoCorrido): la caja no lee archivos

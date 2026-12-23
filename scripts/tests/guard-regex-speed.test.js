@@ -3,7 +3,7 @@
 // tiempo deja pasar en Codex, que no tiene `onFailure`. Cada pieza se compara con la expresión regular que reemplaza
 // (VIEJA_*) en miles de textos al azar, y tiene que decir lo mismo; y se mide con una entrada de 64 KB armada para que
 // esa expresión se cuelgue, y tiene que tardar poco.
-// Las copias de shell-parse.js (scripts/lib y la del freno en scripts/production/guard-libs/lib) se prueban las dos.
+// El freno instalado lleva el mismo shell-parse.js de scripts/lib: se arma al instalar, sin copia en el repo.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
@@ -11,7 +11,6 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const COPIAS = {
   compartida: require(path.join(ROOT, 'scripts', 'lib', 'shell-parse.js')),
-  freno: require(path.join(ROOT, 'scripts', 'production', 'guard-libs', 'lib', 'shell-parse.js')),
 };
 // lo que tarda una sola vuelta con la entrada armada; la de antes tardaba entre 2 y 6 s con 64 KB
 const TOPE_MS = 300;

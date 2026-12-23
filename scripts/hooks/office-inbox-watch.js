@@ -12,9 +12,8 @@
  * Al limpiar la conversación (`/clear`) la sesión cambia de id: el vigilante nuevo despide a los de ids viejos del mismo
  * proceso de la herramienta.
  *
- * Sólo se arma si lo lanzó la herramienta, en una entrada de `WAKE_ENTRYPOINTS` (una sesión de terminal o de fondo, o la
- * extensión de VS Code): lanzado por
- * otro proceso (un laboratorio, el chequeo de salud, el banco), o bajo `claude -p` o el SDK, que esperan a que el gancho
+ * Sólo se arma si lo lanzó la herramienta, en una entrada de `WAKE_ENTRYPOINTS` (una sesión de terminal o de fondo, la
+ * extensión de VS Code o la app de escritorio): lanzado por otro proceso (un laboratorio, el chequeo de salud, el banco), o bajo `claude -p` o el SDK, que esperan a que el gancho
  * termine para salir, sale enseguida con 0.
  *
  * Un mensaje que pasó su plazo no se entrega: sale del buzón anotado como no entregado, aunque la oficina esté cerrada.
@@ -47,9 +46,13 @@ const isToolName = (comm) => /(^|\/)claude(\.exe)?(\s|$)/.test(String(comm || ''
 // Las entradas de la herramienta donde un gancho de fondo despierta a la sesión. Cada una entra con su medición:
 // - `cli`: una sesión de terminal y una de fondo.
 // - `claude-vscode`: la extensión de VS Code; su proceso vive entre turnos y el gancho la despierta.
+// - `claude-desktop`: la app de escritorio. No espera al gancho de fondo, y con un mensaje ya escrito en la sesión el gancho
+//   la despierta. Recién pasada a la app y sin ningún mensaje escrito, el aviso queda en cola hasta el primero.
 // Afuera `sdk-cli` y `sdk-ts` (`claude -p` y el SDK), que esperan al gancho de fondo para salir y se quedarían colgados.
+// La leen, por `wakes()`, todos los ganchos de fondo que despiertan a la sesión (el reintento del proveedor, el vigilante de
+// tareas de la coordinadora y la regla de los mensajes de la oficina): una entrada nueva vale para todos.
 // No es la lista de las entradas donde alguien lee los avisos del arranque (claude-versions.js): cada una cambia con su medición.
-const WAKE_ENTRYPOINTS = ['cli', 'claude-vscode'];
+const WAKE_ENTRYPOINTS = ['cli', 'claude-vscode', 'claude-desktop'];
 
 function wakes(entry = require(path.join(__dirname, '..', 'lib', 'claude-versions.js')).entrypointOf()) {
   return WAKE_ENTRYPOINTS.includes(entry);

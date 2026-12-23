@@ -16,7 +16,8 @@
  * Correr: node --test scripts/tests/merge-pr.test.js
  */
 
-const test = require('node:test');
+// partida sin mover sus pruebas: cada parte es merge-pr.p<k>.test.js (cuáles, suite-parts.json de esta carpeta)
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -31,7 +32,13 @@ const M = require(TOOL);
 
 // ── repos de juguete ─────────────────────────────────────────────────────────────────────────────────────────────────
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-pr-test-'));
-test.after(() => { fs.rmSync(SCRATCH, { recursive: true, force: true }); });
+// Al cerrar, en cada parte del archivo (cada una es su proceso, con su SCRATCH): ninguna prueba lanzó el az ni el gh
+// «de la máquina». T22 lo mira también, pero sólo ve las pruebas de su parte.
+test.after(() => {
+  const llamadas = fs.existsSync(REAL_CALLS) ? fs.readFileSync(REAL_CALLS, 'utf8') : '';
+  fs.rmSync(SCRATCH, { recursive: true, force: true });
+  assert.strictEqual(llamadas, '', `una prueba lanzó el az o el gh de la máquina: ${llamadas}`);
+});
 
 // un git sin la configuración de la máquina (sus hooks globales, su firma) ni la del proceso que corre la prueba
 const EMPTY_CONFIG = path.join(SCRATCH, 'gitconfig-vacio');
@@ -2002,7 +2009,8 @@ test('T13 Repos_SinPipelineQuePasa @story-2.59 @ac-13 — lo que la pantalla dic
   assert.strictEqual(TR.suitesWithoutPipeline('inventada'), null, 'una regla que el lector no conoce no se adivina');
 });
 
-// ── T22 va ÚLTIMA: mira que en todo el archivo nadie le preguntó al az ni al gh de la máquina ───────────────────────
+// ── T22 va ÚLTIMA: mira que nadie le preguntó al az ni al gh de la máquina (en el archivo partido, en su parte; el ─────
+// ── cierre del archivo, arriba, lo mira en cada parte) ──────────────────────────────────────────────────────────────
 test('T22 Plan_NoRegression_NothingDeclared_PublicClone_NoRealCalls @story-7.28 @ac-15', () => {
   const az = fakeAz(AZ_OK());
   const gh = fakeGhApi({ rules: RULESET(['ci-completo']), branch: CLASSIC(['ci-completo']) });

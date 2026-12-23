@@ -17,6 +17,7 @@ const FAKE_GH = path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-gh.js');
 const F = require('../lib/finished-open.js');
 // la misma ruta escrita de otra forma (en Windows, entre comillas o con otra barra) cuenta como la misma
 const { hasPath } = require('../../../../scripts/tests/lib/path-forms.js');
+const { fakeTool } = require('../../../../scripts/tests/lib/fake-tool.js');
 const L = require('../lib/session-liveness.js');
 const { stateDir, claudeDir } = require('../lib/state-dir.js');
 
@@ -436,10 +437,10 @@ test('T14 FinishedOpen_CarpetasComoDatos_TextoIgual @story-8.326 @ac-1 @ac-13', 
 // 🔴 Falla con: un tope de tiempo que no se respeta, o el tope de siempre cambiado.
 test('T20 FinishedOpen_UnsavedFoldersAceptaTope @story-8.326 @ac-3', async () => {
   const C = casa();
-  // un programa de mentira primero en PATH, con el nombre del de control de versiones, que duerme antes de contestar
+  // un programa de mentira primero en PATH, con el nombre del de control de versiones, que duerme antes de contestar (en
+  // Windows, además, su `.exe`: el guion solo no lo lanza node, que seguiría hasta el de verdad)
   const bin = path.join(C.home, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, ['g', 'it'].join('')), '#!/bin/sh\nsleep 3\nexit 0\n', { mode: 0o755 });
+  fakeTool(bin, ['g', 'it'].join(''), '#!/bin/sh\nsleep 3\nexit 0\n');
   const repo = path.join(C.home, 'repos', 'lento');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };

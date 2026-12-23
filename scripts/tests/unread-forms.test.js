@@ -486,11 +486,16 @@ test('LeerComando_SegundaLecturaQueFalla_FormasEnNull @story-10.32 @ac-23', () =
   assert.doesNotMatch(freno('false && J=/tmp; bash $J/contra.sh; ls /tmp', { lectorComun }), /no sé adónde escribe/);
 });
 
-test('LeerComando_CopiaDelFrenoDeProduccion_DaLoMismo @story-10.32 @ac-23', () => {
-  const copia = require(path.join(ROOT, 'scripts', 'production', 'guard-libs', 'lib', 'shell-parse.js'));
-  for (const cmd of ['false && J=/tmp; bash $J/contra.sh; ls .tycon', 'cat x | { J=/tmp; }; $J/x.sh', 'false && J=/tmp; node $J/x.js', 'cd x && R=/a; cp f $R/y']) {
-    assert.deepStrictEqual(copia.leerComando(cmd, { cwd: '/w', home: '/h' }), sp.leerComando(cmd, { cwd: '/w', home: '/h' }), cmd);
-  }
+// el freno de producción no tiene copia del lector: el instalador arma el compartido en su versión revisada, así que lee
+// igual por construcción. Lo que se mide es que siga declarado así y que la versión revisada sea la de hoy.
+test('LeerComando_LectorDelFrenoDeProduccion_EsElCompartido @story-10.32 @ac-23', () => {
+  const crypto = require('crypto');
+  const gl = path.join(ROOT, 'scripts', 'production', 'guard-libs');
+  assert.ok(!fs.existsSync(path.join(gl, 'lib', 'shell-parse.js')), 'el freno no lleva copia del lector');
+  const f = JSON.parse(fs.readFileSync(path.join(gl, 'sources.json'), 'utf8')).files.find((x) => x.copy === 'lib/shell-parse.js');
+  assert.strictEqual(f && f.built, true, 'el lector se arma al instalar');
+  const d = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'shell-parse.js'));
+  assert.strictEqual(f.reviewed, crypto.createHash('sha1').update(`blob ${d.length}\0`).update(d).digest('hex'), 'la versión revisada es la del lector de hoy');
 });
 
 // las zonas que no se pueden armar no dejan de mirarse: quedan la carpeta del estado de antes y la de la casa
