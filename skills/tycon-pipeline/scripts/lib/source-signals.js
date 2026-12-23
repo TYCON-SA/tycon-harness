@@ -39,7 +39,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // `autoriz` es el castellano de `authoriz`; `rol` va al comienzo de un tramo de la ruta y sin una `l` después, para no
@@ -131,10 +130,10 @@ function cargar({ repo, packsDir, esDelArnes = (r) => require('./story-gate-io.j
 
 function gitPorDefecto(repo, args) {
   // rutas literales: `pages/[id].tsx` nombra ese archivo, no es un patrón que también traiga a `pages/i.tsx`
-  const r = spawnSync('git', ['-C', repo, '--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: SALIDA_MAX });
+  const r = require('./path-resolver.js').runGit(repo, ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { timeout: 10000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(String(r.stderr || '').split('\n')[0] || `git salió con ${r.status}`);
-  return r.stdout;
+  if (r.status !== 0) throw new Error(r.err.split('\n')[0] || `git salió con ${r.status}`);
+  return r.raw;
 }
 
 const ESCAPES = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', '"': '"', '\\': '\\' };
@@ -290,10 +289,10 @@ function noSeLeeComoTexto(repo, rel) {
 function bytesDeGit(repo, rev, rel, git) {
   const esta = rev ? git(repo, ['ls-tree', '-z', '--name-only', rev, '--', rel]) : git(repo, ['ls-files', '-z', '--cached', '--', rel]);
   if (!esta.split('\0').includes(rel)) return null;
-  const r = spawnSync('git', ['-C', repo, 'show', `${rev || ''}:${rel}`], { windowsHide: true, timeout: 10000, maxBuffer: SALIDA_MAX });
+  const r = require('./path-resolver.js').runGit(repo, ['show', `${rev || ''}:${rel}`], { binary: true, timeout: 10000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(String(r.stderr || '').split('\n')[0] || `git salió con ${r.status}`);
-  return r.stdout;
+  if (r.status !== 0) throw new Error(r.err.split('\n')[0] || `git salió con ${r.status}`);
+  return r.raw;
 }
 
 const TOPE_DEL_DIFF = 4 * 1000 * 1000;

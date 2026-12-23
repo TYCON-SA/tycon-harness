@@ -550,12 +550,21 @@ function shimTarget(shimAbs) {
     if (path.dirname(dir) === dir) return null;
   }
 }
-/** Un comando con cada ruta absoluta a un reemplazo cambiada por su destino (para comparar lo desplegado con lo esperado). */
-function resolveShimsInCommand(cmd) {
-  return String(cmd).replace(/(["']?)(\/[^"'\s]+)\1/g, (m, q, p) => {
-    const t = fs.existsSync(p) ? shimTarget(p) : null;
-    return t ? `${q}${t}${q}` : m;
-  });
+/**
+ * Un comando con cada ruta absoluta a un reemplazo cambiada por su destino (para comparar lo desplegado con lo esperado).
+ * En Windows la ruta lleva la letra del disco y cualquiera de las dos barras; el destino sale con las barras que tenía.
+ * Ahí también, una ruta con espacios entre comillas (`C:/Users/Nombre Apellido/…`) se lee primero, hasta la comilla de cierre.
+ * `platform` y `targetOf` se pasan en las pruebas.
+ */
+function resolveShimsInCommand(cmd, { platform = process.platform, targetOf = (p) => (fs.existsSync(p) ? shimTarget(p) : null) } = {}) {
+  const win = platform === 'win32';
+  const swap = (m, q, p) => {
+    const t = targetOf(p);
+    if (!t) return m;
+    return `${q}${win && !p.includes('\\') ? t.replace(/\\/g, '/') : t}${q}`;
+  };
+  if (!win) return String(cmd).replace(/(["']?)(\/[^"'\s]+)\1/g, swap);
+  return String(cmd).replace(/(["'])((?:[A-Za-z]:)?[\\/][^"']*\s[^"']*)\1/g, swap).replace(/(["']?)((?:[A-Za-z]:)?[\\/][^"'\s]+)\1/g, swap);
 }
 /** ¿Hay forma de reemplazo para esta extensión? (.yml, .json y demás no: se nombran con `callers: ado` o se mueven con
  *  sus referencias en el mismo commit). */
@@ -781,11 +790,13 @@ function machineRewrites(map, { guides, skills, home, exists = fs.existsSync }) 
     if (!root || !exists(path.join(root, e.new)) || oldStillReal(path.join(root, e.old), e.kind, root)) continue;
     const after = e.kind === 'folder' ? '(?![\\w.@+~-])' : '(?![\\w.@+~/\\\\-])';
     for (const form of repoForms(root, e.repo === 'agent-skills' ? 'agent-skills' : 'arnes', home)) {
-      // una raíz de Windows escrita con `\` lleva la ruta relativa con `\`; su variante con `/` ya está entre las formas
-      const sep = form.includes('\\') ? '\\' : '/';
-      const oldP = sep === '\\' ? e.old.split('/').join('\\') : e.old;
-      const newP = sep === '\\' ? e.new.split('/').join('\\') : e.new;
-      out.push({ re: new RegExp(`(?<![\\w.~-])${escapeRe(`${form}${sep}${oldP}`)}${after}`, 'g'), to: `${form}${sep}${newP}` });
+      // una raíz de Windows escrita con `\` lleva la ruta relativa con `\`, o con `/` si el comando se armó como
+      // `${raíz}/scripts/…`; la raíz con `/` ya está entre las formas
+      for (const sep of form.includes('\\') ? ['\\', '/'] : ['/']) {
+        const oldP = e.old.split('/').join(sep);
+        const newP = e.new.split('/').join(sep);
+        out.push({ re: new RegExp(`(?<![\\w.~-])${escapeRe(`${form}${sep}${oldP}`)}${after}`, 'g'), to: `${form}${sep}${newP}` });
+      }
     }
   }
   return out;

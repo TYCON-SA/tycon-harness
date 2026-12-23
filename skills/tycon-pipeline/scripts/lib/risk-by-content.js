@@ -221,13 +221,14 @@ function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
   // sin candados opcionales: `git diff HEAD` refresca el índice y tomaría .git/index.lock, y el juicio del guardado
   // corre al lado del commit que lo pidió
   // con los objetos de verdad: sin reemplazos ni injertos, que mostrarían otro contenido que el que sale (T-1889)
-  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
+  const { objetosDeVerdad, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+  const env = objetosDeVerdad(null, { GIT_OPTIONAL_LOCKS: '0' });
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
+  const r = runGit(repo, [...GIT_FIJO, ...args], { env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF });
   if (r.error && r.error.code === 'ENOBUFS') return { grande: true };
-  if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? `git tardó más de ${Math.round(tope / 1000)} s` : r.error.message };
-  if (!vale.includes(r.status)) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
-  return { out: r.stdout };
+  if (r.error) return { falla: r.timedOut ? `git tardó más de ${Math.round(tope / 1000)} s` : r.err };
+  if (!vale.includes(r.status)) return { falla: r.err.split('\n').pop() || `git salió ${r.status}` };
+  return { out: r.raw };
 }
 
 /** La base de la historia: donde la punta se separó de main (la remota primero). null si no hay. */

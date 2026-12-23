@@ -14,12 +14,11 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const SHA = /^[0-9a-f]{7,40}$/i;
 // sin las variables GIT_* del comando: una configuración o un directorio de git traídos por el entorno no cambian qué es main
 const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k)));
-const git = (repo, args, timeout = 20000) => spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...args], { encoding: 'utf8', windowsHide: true, timeout, env: ENV });
+const git = (repo, args, timeout = 20000) => require('./path-resolver.js').runGit(repo, ['-c', 'maintenance.auto=false', ...args], { env: ENV, timeout, maxBuffer: 1024 * 1024 });
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
 /** La raíz de git de un archivo (el más cercano con `.git`), o null. */
@@ -64,8 +63,8 @@ function comprobar({ marker, sha, fetch = false } = {}) {
     let main = 'origin/main';
     if (fetch) {
       const ls = git(repo, ['ls-remote', 'origin', 'refs/heads/main'], 60000);
-      const punta = ls.status === 0 ? (String(ls.stdout).match(/^([0-9a-f]{40})\s/m) || [])[1] : null;
-      if (!punta) { vistos.push(`${path.basename(repo)}: no pude leer main del servidor (${String(ls.stderr || '').trim().split('\n')[0] || 'sin respuesta'})`); continue; }
+      const punta = ls.status === 0 ? (ls.raw.match(/^([0-9a-f]{40})\s/m) || [])[1] : null;
+      if (!punta) { vistos.push(`${path.basename(repo)}: no pude leer main del servidor (${(!ls.error && ls.err.split('\n')[0]) || 'sin respuesta'})`); continue; }
       if (git(repo, ['fetch', '--quiet', '--no-tags', 'origin', punta], 60000).status !== 0 && git(repo, ['cat-file', '-e', `${punta}^{commit}`]).status !== 0) {
         vistos.push(`${path.basename(repo)}: no pude traer main del servidor`);
         continue;
@@ -82,12 +81,12 @@ function comprobar({ marker, sha, fetch = false } = {}) {
     if (d.status !== 0) { vistos.push(`${path.basename(repo)}: no pude leer qué cambió el commit`); continue; }
     // posterior al arranque: un commit viejo de main que toca el mismo archivo no es el arreglo de esta ejecución
     const desde = Date.parse((marker && marker.startedAt) || '');
-    const cuando = Number(String(git(repo, ['show', '-s', '--format=%ct', sha]).stdout).trim()) * 1000;
+    const cuando = Number(git(repo, ['show', '-s', '--format=%ct', sha]).out) * 1000;
     if (!Number.isFinite(desde) || !Number.isFinite(cuando) || cuando < desde) {
       vistos.push(`${path.basename(repo)}: el commit es anterior al arranque de la ejecución${Number.isFinite(desde) ? '' : ' (no sé cuándo arrancó)'}`);
       continue;
     }
-    const toca = d.stdout.split('\n').map((x) => x.trim()).filter((x) => x && archivos.has(x));
+    const toca = d.raw.split('\n').map((x) => x.trim()).filter((x) => x && archivos.has(x));
     if (!toca.length) { vistos.push(`${path.basename(repo)}: el commit no toca ninguno de los archivos que editó la ejecución`); continue; }
     // todos, no alguno: un archivo en común con otra historia (una lista de suites) no dice que el arreglo entró
     const sinTocar = [...archivos].filter((x) => !toca.includes(x));
