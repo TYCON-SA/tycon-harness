@@ -1638,7 +1638,6 @@ const quietMachine = () => ({ platform: 'darwin', run: () => MEMORY_38_FREE, rea
 
 test('T340 Office_Foto_TraeElTurnoPesado @story-8.234 @ac-16 — la foto dice quién corre una ejecución grande y cuántas suites, sin inventar lo que no se sabe', async () => {
   const { collect } = require(OFFICE);
-  const { spawnSync } = require('child_process');
   const iso = new Date(NOW).toISOString();
   // dos ejecuciones grandes, de la más vieja a la más nueva; la segunda sin nombre ni cuenta de suites
   const home = emptyHome();
