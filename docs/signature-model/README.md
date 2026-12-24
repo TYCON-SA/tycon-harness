@@ -7,25 +7,27 @@ modelo al día con main y suma el carril y el turno pesado. El quinto modelo (T-
 las sesiones de fondo y sus copias de trabajo. El sexto y el séptimo (T-1398, 16/12) modelan el relevo de la
 coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador. El octavo (T-1430, 17/12)
 modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-1431, 17/12), la actualización del arnés
-con sesiones vivas.
+con sesiones vivas. El 24/12 los cuatro de las firmas (1, 2, 3 y 6) se pusieron al día con main: lo que el código ya no
+hace salió de los modelos.
 
 ## Lo que salió, en corto
 
 - **Ningún camino aplica algo sin click.** Se cumple en los cuatro modelos.
-- **Con la sesión viva, todo click perdido termina avisado**, en el camino viejo y en el nuevo. Los arreglos de main
-  avisan el click perdido en vez de impedirlo, y alcanza.
-- **Si la sesión se cierra a mitad de camino, quedan dos clicks sin aviso**, uno en cada camino (T-1344, T-1345). En el
-  camino nuevo, un «Sí» puede aplicarse dos veces si el gancho murió después del efecto, pero eso está avisado (T-1346).
-- **El carril encuentra T-1335 en tres pasos**, con el modo suspendido que rige hoy. Lo arregla que owner-next mande
-  al dueño todo lo que pasa el tope. Mover sólo el orden del control no alcanza.
+- **Todo click perdido termina avisado en el camino viejo**, también si la sesión se cierra o se relanza: owner-next dice
+  los clicks gastados de una sesión cerrada (T-1344), y la retomada hereda una vez el click sin usar.
+- **En el camino nuevo, si el guion muere y la sesión se cierra, un «Sí» queda sin aviso** (T-1345). Un «Sí» puede
+  aplicarse dos veces sólo si el guion muere después del efecto y antes de salir; está avisado (T-1346).
+- **En el carril, ningún renglón desaparece** y pasar el tope por delegación pide las dos mitades. Lo que falla: una
+  firma que el guion le niega a la coordinadora, o un carril delegado que el freno de escribir no deja usar, vuelve a
+  ella en cada vuelta y no le llega al dueño.
 - **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
   fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349). Con el «arrancá» en orden,
   el pase siempre llega. Con el arreglo de T-1348 (#2931), el hueco del relevo ya no deja pasar nada.
 - **Relanzar una sesión parada no mira el tope ni el nombre** (T-1379, T-1378). Con el barrido borrando la copia de una
   parada (T-1380), dos sesiones vivas terminan con el mismo nombre en la misma carpeta. `open` solo cumple todo.
 - **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
-  dio la fila. Lo que se pierde es lo que la vieja sabía: el aviso del cuidador sobre un pedido traspasado en rojo
-  (T-1402) y la tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entran con el #2949.
+  dio la fila. Lo que la vieja sabía se perdía: el aviso del cuidador sobre un pedido traspasado en rojo (T-1402) y la
+  tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entraron con el #2949.
 - **En el tablero de pendientes, el número T-n no se repite**, y un alta cortada no deja dos fichas. Lo que falla es que
   la escritura arma lo que vio con una segunda lectura: dos tomas a la vez quedan con dos dueños, una toma vieja reabre
   una ficha cerrada, y una nota cae sobre una cerrada o pisa otra (T-1536). Sin red, un cierre dice «cerrado» y puede chocar
@@ -34,7 +36,7 @@ con sesiones vivas.
   anotarlo (T-1534). Una sesión que arranca en ese instante repara el cambio sin candado y lo pisa (T-1535). La copia fija
   queda con la lista vieja (T-1530), y una pregunta cambiada no se avisa (T-1531). Un click viejo nunca firma.
 
-## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
+## 1. El camino viejo (`SignatureToday.tla`)
 
 1. El freno niega el comando y arma el cuadro con su sello.
 2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**.
@@ -42,89 +44,95 @@ con sesiones vivas.
    Después gasta un click libre de la huella vigente y escribe el **pedido**.
 4. El guion de la firma consume el pedido y escribe la constancia.
 
-La constante `Notices` separa el 15/12 (`FALSE`) de main (`TRUE`). Con `TRUE`, el modelo hace lo de #2916:
+Los avisos del click perdido son los de main:
 
 - **H1 y H2 (T-1315, T-1316):** el click que se gasta por segunda vez queda anotado en `perdidos/<sesión>.jsonl`. El
   freno lo dice en su próxima respuesta deny o ask a esa sesión. Un pedido pisado por un agente de fondo devuelve su
   click.
 - **H3 (T-1317):** cuando la sesión repite con un click de una pregunta que cambió, el freno contesta «lo que se mostró
   cambió», y la sesión se lo dice a la persona.
-- **H4 (T-1318):** owner-next, al borrar el renglón de una sesión cerrada, dice sus clicks **sin usar**.
+- **H4, H5 y H6 (T-1318, T-1344):** owner-next, al borrar el renglón de una sesión cerrada, dice sus clicks sin usar y
+  también los gastados: el pedido que ningún guion consumió y lo anotado en `perdidos/`. Una sesión de fondo parada,
+  que se puede relanzar, no cuenta como cerrada.
+- **La retomada (10.34 B3):** `relaunch` abre la sesión con otro id. El click sin usar de la vieja le pasa una vez, si
+  la conversación copiada lo trae. Lo gastado de la vieja lo dice owner-next, ya con la vieja cerrada.
 
-| Propiedad | 15/12 | main |
-|---|---|---|
-| `NoApplyWithoutClick`: nada entra sin click | se cumple | se cumple |
-| `NoDoubleApply`: una firma no se aplica dos veces | se cumple | se cumple |
-| `LostClickRecorded`: un click gastado sin efecto queda anotado | — | se cumple |
-| `LostClickTold`, con la sesión viva: todo click perdido termina dicho a la persona | **no** (H3: cuadro → click → cambia lo pedido) | se cumple |
-| `LostClickTold`, la sesión se puede cerrar | **no** | **no** (H6) |
-| `ClosedSpentClickKnown`: el click gastado de una sesión cerrada queda dicho | **no** | **no** (H5) |
+| Propiedad | main |
+|---|---|
+| `NoApplyWithoutClick`: nada entra sin click | se cumple |
+| `NoDoubleApply`: una firma no se aplica dos veces, tampoco con el click heredado | se cumple |
+| `LostClickRecorded`: un click gastado sin efecto queda anotado | se cumple |
+| `LostClickTold`, con la sesión viva: todo click perdido termina dicho a la persona | se cumple |
+| `LostClickTold`, la sesión se puede cerrar | se cumple |
+| `LostClickTold`, la sesión parada se relanza | se cumple |
+| `ClosedSpentClickKnown`: el click gastado de una sesión cerrada termina dicho | se cumple |
 
-**Lo nuevo (T-1344):**
+Una sesión parada que nadie relanza guarda sus clicks: owner-next no los dice mientras se pueda retomar. Es lo que pide
+el diseño, y el modelo no obliga a relanzarla.
 
-- **H5.** Pasos: cuadro → click → la sesión repite → se cierra. El freno ya gastó el click y escribió el pedido, pero
-  el guion no llegó a consumirlo. Pasa también si otro freno niega el comando y después la sesión se cierra. owner-next
-  busca sólo los clicks sin usar, y éste está gastado.
-- **H6.** El click perdido queda anotado, pero el aviso sale sólo en la próxima respuesta del freno a esa sesión. Si la
-  sesión se cierra antes, no sale nunca.
-
-## 2. El camino nuevo, con la parte D de main (`DecisionPath.tla`)
+## 2. El camino nuevo (`DecisionPath.tla`)
 
 `owner-decisions.js`: la sesión **pide** la decisión y el cuadro lleva su código. Al click, el gancho la marca
-**tomada** y corre el guion. El guion pasa el pase, hace su efecto, y el gancho la marca **aplicada**. Con «No»,
-**negada**. Nadie repite el comando.
+**tomada** y corre el guion. El guion pasa el pase, hace su efecto y, al salir con 0, la marca **aplicada** él mismo,
+aunque el gancho haya muerto (T-1346). Si el guion sale con error y el gancho vive, el gancho la marca **fallida** y
+avisa. Con «No», **negada**, sólo desde pendiente. Nadie repite el comando. El click en la pestaña de la coordinadora
+vale igual para una sesión de fondo.
 
-`PartD = TRUE` es main. D2, D3 y D4 quedaron como las pidió el modelo. D1 cambió en dos cosas, y el modelo las sigue:
+La toma sin gancho ni guion vivos **vence cuando alguien la mira**: el pedido, `status` o el click siguiente. No vence
+sola. Si el guion ya había pasado el pase, la decisión queda **fallida** con «no sé si se aplicó», y se puede pedir de
+nuevo (D4).
 
-- La toma sin gancho vivo **vence cuando alguien la mira**: el pedido, `status` o el click siguiente. No vence sola.
-- Si el guion ya había pasado el pase, la decisión queda **fallida** con «no sé si se aplicó», y no vuelve a pendiente.
+| Propiedad | main |
+|---|---|
+| `NoApplyWithoutClick` | se cumple |
+| `NoSilentLostClick`: un «Sí» nunca queda colgado en silencio | se cumple, contando la toma sin gancho como «por vencer» |
+| `NoFalseNotice`: ningún aviso dice «no se aplicó» sobre algo aplicado | se cumple |
+| `ClickEndsResolved`, con la sesión viva: todo «Sí» termina aplicado o avisado | se cumple |
+| `ClickEndsResolved`, la sesión se puede cerrar | **no** (N5) |
+| `NoDoubleApply` | **no** (N6, avisado) |
 
-| Propiedad | antes de D | main |
-|---|---|---|
-| `NoApplyWithoutClick` | se cumple | se cumple |
-| `NoSilentLostClick`: un «Sí» nunca queda colgado en silencio | **no** (N1, N2) | se cumple, contando la toma sin gancho como «por vencer»: si nadie la mira, no (N5) |
-| `NoFalseNotice`: ningún aviso dice «no se aplicó» sobre algo aplicado | **no** (N3) | se cumple |
-| `ClickEndsResolved`, con la sesión viva: todo «Sí» termina aplicado o avisado | **no** (N1) | se cumple |
-| `ClickEndsResolved`, la sesión se puede cerrar | **no** | **no** (N5) |
-| `NoDoubleApply` | se cumple | **no** (N6, avisado) |
-
-**Lo nuevo:**
-
-- **N5 (T-1345).** El gancho muere y la sesión que pidió se cierra. Nadie mira la toma, y queda tomada para siempre: la
-  persona no recibe aviso de que su «Sí» no aplicó nada. Pasos: pedir → «Sí» → muere el gancho → se cierra la sesión.
-  El click siguiente al mismo cuadro también vencería la toma, pero el cuadro ya está contestado: el modelo no cuenta
-  con él.
-- **N6 (T-1346).** El guion hizo su efecto y el gancho muere antes de marcar «aplicada». La decisión queda fallida con
-  «no sé si se aplicó». Si se pide de nuevo (D4), un segundo «Sí» aplica otra vez. El aviso ya dice «mirá su efecto
-  antes de pedirla de nuevo»: falta decidir si alcanza.
+- **N5 (T-1345).** El guion muere y la sesión que pidió se cierra. Nadie mira la toma, y queda tomada para siempre: la
+  persona no recibe aviso de que su «Sí» no aplicó nada. Pasos: pedir → «Sí» → muere el guion → se cierra la sesión.
+- **N6 (T-1346).** Con la marca del guion, ya no alcanza con que muera el gancho: el guion tiene que morir después del
+  efecto y antes de salir (lo corta el plazo del gancho, la máquina se duerme). La decisión queda fallida con «no sé si
+  se aplicó». Si se pide de nuevo (D4), un segundo «Sí» aplica otra vez. El aviso dice «mirá su efecto antes de
+  pedirla de nuevo».
 
 ## 3. El carril (`SignatureLane.tla`)
 
 1. La sesión pide el carril (`marker.js adhoc set`). El freno lo niega y anota el renglón.
 2. owner-next lo da a la coordinadora como **delegable** («firmala vos»), o como **cuadro** al dueño.
 3. La coordinadora corre el comando con `--for-session`, o el dueño hace click.
-4. `exigir()` firma y **cierra el renglón**. Después, el guion declara el carril, salvo que su último control lo
-   niegue: «pasar el tope lo aprueba sólo el click de la persona, nunca la delegación».
+4. El guion corre su control previo con el pedido sin gastar. Si lo niega, el renglón queda. Si no, `exigir()` firma,
+   **cierra el renglón** y el guion declara el carril.
+5. La sesión escribe la lista, y el freno de escribir (`story-gate.js`) mira el carril otra vez.
 
-`adhoc-lane:sobre-cupo` es una firma de sólo click del dueño, y la delegación no la acepta. Con el **modo suspendido**
-(`Suspended`, el que rige hoy), el freno consulta la delegación también para ésas, y la acepta: así pasó T-1335. Sin el
-modo suspendido no pasa. Hay dos arreglos posibles, que se prenden por separado: `FixRouting` (owner-next manda al dueño lo que el guion no acepta por delegación) y `FixOrder`
-(el control del guion corre antes de cerrar el renglón).
+Pasar el tope por delegación pide dos mitades (T-1946): el perfil nombra `adhoc-lane:sobre-cupo` y la lista cae en los
+repos del arnés. owner-next, el freno y el guion lo miden con la misma pregunta, antes que el modo suspendido. En los
+repos del arnés, la delegación abre también el riesgo alto (decisión 98). El freno de escribir, en cambio, deja que un
+carril delegado escriba una ruta de riesgo alto sólo si el modo suspendido rige en ese repo y cubre esa regla.
 
-| Propiedad | hoy | con `FixRouting` | sólo `FixOrder` |
-|---|---|---|---|
-| `NoRowVanishes`: ningún renglón desaparece sin decisión | **no** (T-1335) | se cumple | se cumple |
-| `OwnerNextAgrees`: lo que owner-next da como delegable, el guion lo acepta | **no** | se cumple | — |
-| `OverCapOnlyByClick`: pasar el tope entra sólo por click | se cumple | se cumple | — |
-| `RowReachesOwner`: toda firma que el freno pide al dueño le llega como cuadro | — | se cumple | **no** |
+Hay dos arreglos posibles, que se prenden por separado. `FixAsk`: owner-next pregunta lo mismo que el freno de escribir
+antes de decir «firmala vos». `FixAfter`: lo que el guion le negó a la coordinadora pasa al dueño en la vuelta
+siguiente.
 
-- **T-1335**, pasos: pedido sobre el tope → owner-next lo da como delegable → la coordinadora lo corre. `exigir()`
-  cierra el renglón y el guion no declara nada. owner-next mide el sobre cupo «sin el tope» (T-1287), y no mira que el
-  guion nunca acepta la delegación en esa firma.
-- **Sólo `FixOrder`**: el renglón queda, pero owner-next lo vuelve a dar como delegable. La coordinadora gira y la firma
-  nunca le llega al dueño.
-- **Que `exigir()` cierre el renglón antes del control del guion** vale para cualquier guion que niegue algo después:
-  T-1343.
+| Propiedad | hoy | con los dos arreglos |
+|---|---|---|
+| `NoRowVanishes`: ningún renglón desaparece sin decisión | se cumple | — |
+| `OverCapNeedsHalves`: pasar el tope por delegación, sólo con las dos mitades | se cumple | — |
+| `OwnerNextAgrees`: lo que owner-next da como delegable, el guion lo acepta en pasar el tope | se cumple | — |
+| `RowReachesOwner`: toda firma pedida termina escrita, contestada o en el cuadro del dueño | **no** | se cumple |
+
+- **El guion niega lo que owner-next delegó.** Pasos: la sesión pide el carril → owner-next lo da a la coordinadora →
+  ella corre el comando → el freno lo deja → el control previo del guion lo niega (el aviso a la persona no salió, la
+  ampliación saca entradas, otro carril delegado en el repo) → el renglón queda → owner-next lo vuelve a dar como
+  delegable. Nunca sale como cuadro.
+- **El freno de escribir no deja usar el carril.** Pasos: la lista nombra una ruta de riesgo alto que la suspensión no
+  cubre en ese repo → owner-next lo da a la coordinadora → ella lo firma y se declara → la sesión escribe y el freno la
+  frena → la sesión pide el carril otra vez → owner-next se lo vuelve a dar a ella.
+- Cada arreglo solo no alcanza; con las constantes de `-arreglo` y uno solo en `TRUE`, TLC encuentra la vuelta. `FixAsk`
+  solo, porque el aviso que no sale se sabe recién al correr. `FixAfter` solo, porque el guion aceptó el carril que
+  después no se puede usar.
 
 ## 4. El turno pesado y su reserva (`HeavyTurn.tla`)
 
@@ -199,29 +207,22 @@ Lo que el modelo cumple hoy: `open` nunca repite un nombre vivo, nunca pasa el t
 
 ## 6. El relevo de la coordinadora (`CoordinatorRelay.tla`)
 
-La designación se lee de `gates.log`: la última, la confirmada y las que siguen en pie. Vigente es la confirmada o, sin
-ella, la última. Nadie anota que una sesión se cerró: cada lector mira si su proceso vive. `designate-relay` por click,
-con el rol en el perfil, anota la designación y su confirmación juntas, y reemplaza a la confirmada sin retirarla. Una
-vigente cerrada se retira con `withdraw-relay --session`, que pide el click del dueño.
+La designación se lee del registro común de las firmas: la última, la confirmada y las que siguen en pie. Vigente es la
+confirmada o, sin ella, la última. Nadie anota que una sesión se cerró: cada lector mira si su proceso vive.
+`designate-relay` por click, con el rol en el perfil, anota la designación y su confirmación juntas, y reemplaza a la
+confirmada sin retirarla. Una vigente cerrada se retira con `withdraw-relay --session`, que pide el click del dueño.
 
 Las firmas delegables llevan el id de la coordinadora confirmada y viva al anotarse. owner-next se las da sólo a ella.
 Si ya no es ella, o venció el plazo, pasan al dueño. La firma la decide el freno de la sesión que corre el comando: tiene
-que ser la vigente confirmada. La tarea con prioridad lleva el id de la sesión en cuya pestaña contestó el dueño. La abre
-o la descarta sólo la designada viva con ese id.
+que ser la vigente confirmada. La tarea con prioridad es de la designada de ahora (T-1403, #2949): no tiene un paso
+propio en el relevo, y salió del modelo.
 
-`TaskFollows` es el arreglo posible de R1: al designar una nueva, las tareas en espera pasan a ella.
+| Propiedad | main |
+|---|---|
+| `OneSigner`: nunca firman dos sesiones por delegación | se cumple |
+| `SameCoordinator`: la que firma es la misma que da turnos y abre tareas | se cumple |
+| `SignedByCurrent`: una firma delegada la hace la coordinadora a la que se le dio la fila | se cumple |
 
-| Propiedad | hoy | con `TaskFollows` |
-|---|---|---|
-| `OneSigner`: nunca firman dos sesiones por delegación | se cumple | — |
-| `SameCoordinator`: la que firma es la misma que da turnos y abre tareas | se cumple | — |
-| `SignedByCurrent`: una firma delegada la hace la coordinadora a la que se le dio la fila | se cumple | — |
-| `PriorityFollowsRelay`: la tarea que eligió el dueño la puede abrir la coordinadora de ahora | **no** (R1) | se cumple |
-
-- **R1 (T-1403).** Pasos: el dueño elige una tarea con prioridad en la pestaña de A → designa a B por click. La tarea
-  sigue atada a A. Para B es «de otra coordinadora»: no frena `open`, y B sólo la puede descartar. Vence a las 12 horas.
-  La guía lo dice, así que es una decisión para revisar: la elección del dueño se pierde en cada relevo.
-  El arreglo entra con el #2949, tal como lo modela `TaskFollows`.
 - **Las firmas a nombre de la vieja no pasan.** Una fila dada a A pasa al dueño si A se cierra o es reemplazada. El
   freno de A ya no la acepta como delegada.
 
