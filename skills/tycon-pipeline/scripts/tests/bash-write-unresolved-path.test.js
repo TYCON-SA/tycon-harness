@@ -491,10 +491,10 @@ test('T33 BucleConLoQueCuidaOtroControl_FrenaComoElSuelto — aunque la lista de
   execFileSync('git', ['-C', repo, 'add', '-A']);
   execFileSync('git', ['-C', repo, '-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', 'base']);
   require(path.join(SCRIPTS, 'lib', 'config-source.js')).limpiarCache();
-  for (const ruta of [`${repo}/src/legacy/x.js`, 'src/legacy/x.js', `${repo}/.tycon/control-changes.jsonl`]) {
+  for (const ruta of [sh`${repo}/src/legacy/x.js`, 'src/legacy/x.js', sh`${repo}/.tycon/control-changes.jsonl`]) {
     const suelto = freno(`echo x > ${ruta}`);
     assert.notEqual(suelto, '', ruta);
-    for (const valores of [ruta, `${scratch}/a ${ruta}`, `${ruta} ${scratch}/a`]) {
+    for (const valores of [ruta, sh`${scratch}/a ${ruta}`, sh`${ruta} ${scratch}/a`]) {
       const enBucle = freno(`for f in ${valores}; do echo x > $f; done`);
       assert.equal(enBucle.split('\n')[0], suelto.split('\n')[0], valores);
     }
