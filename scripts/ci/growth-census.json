@@ -9,7 +9,7 @@
 
     "repeated-functions": { "ceiling": 39 },
 
-    "direct-git-files": { "ceiling": 134, "day4": 80 },
+    "direct-git-files": { "ceiling": 114, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 

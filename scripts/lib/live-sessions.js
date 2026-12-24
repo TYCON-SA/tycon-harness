@@ -44,7 +44,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 const H = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 const PLACE = require(path.join(__dirname, '..', 'setup', 'harness', 'place.js'));
 // La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella las rutas se comparan
@@ -87,7 +87,8 @@ const PLAZOS_GIT = { corto: 5000, largo: 7000, reintentos: 7000, gastado: 0 };
 function git(dir, args) {
   // si vence el plazo (en Windows, al arrancar, decenas de ganchos a la vez con el antivirus revisando cada git.exe), un
   // segundo intento más largo antes de leer la falla como «no es un repo», que deja sin mirar a las otras sesiones
-  const correr = (ms) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: ms });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const correr = (ms) => spawnGit(String(dir), args, { timeout: ms, maxBuffer: 1024 * 1024 });
   let r = correr(PLAZOS_GIT.corto);
   const queda = PLAZOS_GIT.reintentos - PLAZOS_GIT.gastado;
   if (r.error && r.error.code === 'ETIMEDOUT' && queda > 0) {
