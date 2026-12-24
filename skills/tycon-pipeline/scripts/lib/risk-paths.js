@@ -26,8 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
-const { relativeInside, slashPath } = require('./path-resolver.js');
+const { relativeInside, slashPath, spawnGit } = require('./path-resolver.js');
 
 // las expresiones y los lectores de lo que es riesgo alto viven en topics.js (una sola copia, @story-9.9): el tema de cada
 // regla los usa igual que acá. El portón incluye una migración.
@@ -168,7 +167,7 @@ const TOPE_DE_COMMITS = 200;
 // que salen (T-1889)
 function gitDe(raiz, args, input) {
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad();
-  const r = spawnSync('git', ['-C', raiz, ...args], { encoding: 'utf8', input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const r = spawnGit(raiz, args, { input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024 });
   return r.status === 0 && !r.error ? r.stdout : null;
 }
 // ¿La carpeta no es un repo? Lo tienen que decir el disco y git. El disco: su `.git` no está, o es una carpeta que se lee
@@ -183,13 +182,13 @@ function noEsUnRepo(raiz) {
   const env = CG.idiomaFijo(CG.objetosDeVerdad(CG.sinGitDelPadre()));
   delete env.GIT_CEILING_DIRECTORIES;
   delete env.GIT_DISCOVERY_ACROSS_FILESYSTEM;
-  const r = spawnSync('git', ['-C', raiz, 'rev-parse', '--git-dir'], { encoding: 'utf8', env, timeout: 15000, windowsHide: true });
+  const r = spawnGit(raiz, ['rev-parse', '--git-dir'], { env, timeout: 15000 });
   return !r.error && r.status === 128 && /not a git repository/i.test(r.stderr || '');
 }
 // lo mismo, en bytes: el contenido de un archivo en UTF-16 no sobrevive a leerlo como texto
 function bytesDeGit(raiz, args) {
   const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad();
-  const r = spawnSync('git', ['-C', raiz, ...args], { env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const r = spawnGit(raiz, args, { binary: true, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024 });
   return r.status === 0 && !r.error ? r.stdout : null;
 }
 

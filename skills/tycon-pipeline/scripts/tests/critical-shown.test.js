@@ -328,3 +328,38 @@ test('CriticalShown_AvisoCorto: tres renglones por crítico, sin perder lo que l
   assert.match(ile, /Aviso del arnés: no pude leer findings\.json/);
   assert.ok(ile.split('\n').length <= 4, ile);
 });
+
+// El freno de `git stash` y los avisos que muestran un pedido leen las palabras de un comando con la misma función
+// (stash-guard.js). Lo que difiere es a propósito: el aviso separa los comandos entre sí (NUL) y deja como está la barra
+// con salto de línea dentro de comillas dobles; el freno lee una sola sentencia y une esos dos renglones.
+test('CommandWords_GuardAndNotice_ReadTheSameExceptBetweenCommands', () => {
+  // 🔴 mutación: que el freno corte en `;`, `|` o `&`, o que el aviso una el renglón de adentro de las comillas dobles
+  const guard = require(path.join(SCRIPTS, 'lib', 'stash-guard.js')).palabras;
+  const notice = require(path.join(SCRIPTS, 'lib', 'critical-display.js')).palabras;
+  const NUL = '\u0000';
+  const CASES = [
+    // [comando, lo que lee el freno, lo que lee el aviso (sin él: lo mismo)]
+    ['git stash push -m "a b" -- x', ['git', 'stash', 'push', '-m', 'a b', '--', 'x']],
+    ['--message="a b" -m\'c d\'', ['--message=a b', '-mc d']],
+    ['a "" \'\' b', ['a', '', '', 'b']],
+    ['"C:\\Users\\a" \'C:\\b\' C:\\c', ['C:\\Users\\a', 'C:\\b', 'C:c']],
+    ['"a\\"b \\$x \\`y \\\\"', ['a"b $x `y \\']],
+    ['a\\ b a\\\nb', ['a b', 'ab']],
+    ['a "sin cerrar', ['a', 'sin cerrar']],
+    ['a\\', ['a\\']],
+    ['"a ; b | c & d"', ['a ; b | c & d']],
+    ['', []],
+    // las dos diferencias
+    ['a;b | c && d', ['a;b', '|', 'c', '&&', 'd'], ['a', NUL, 'b', NUL, 'c', NUL, NUL, 'd']],
+    ['a\nb', ['a', 'b'], ['a', NUL, 'b']],
+    ['a\\;b', ['a;b']],
+    ['"a\\\nb"', ['ab'], ['a\\\nb']],
+  ];
+  for (const [cmd, forGuard, forNotice = forGuard] of CASES) {
+    assert.deepEqual(guard(cmd), forGuard, `freno: ${JSON.stringify(cmd)}`);
+    assert.deepEqual(notice(cmd), forNotice, `aviso: ${JSON.stringify(cmd)}`);
+  }
+  // el aviso recibe el comando del evento, que puede no venir
+  assert.deepEqual(notice(undefined), []);
+  assert.deepEqual(notice(null), []);
+});

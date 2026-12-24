@@ -565,21 +565,37 @@ function posicionesAfuera(s) {
 }
 
 /**
- * El comando con los `<` y `>` de adentro de las comillas de un `echo` o un `printf` en blanco: son texto que se imprime
- * (`echo "$p => $d"`). Sólo el que corre como comando (al principio de un tramo, afuera de comillas y de paréntesis) y
- * cuya salida no va a otro programa (`|`); los de afuera de las comillas quedan como están.
+ * El comando con cada texto entre comillas de un `echo` o un `printf` como lo deja `cambia`. Sólo el que corre como
+ * comando (al principio de un tramo, afuera de comillas y de paréntesis) y cuya salida no va a otro programa (`|`); los de
+ * afuera de las comillas quedan como están.
  */
-function sinMayoresDeEcho(cmd) {
+function conTextosDeEcho(cmd, cambia) {
   const s = String(cmd);
   const fuera = posicionesAfuera(s);
-  // con un heredoc, comillas invertidas, un comentario, un `$(` entre comillas, un `eval`, un `alias` o una función, el
-  // texto puede correr como comando: queda como está
+  // con un heredoc, comillas invertidas, un comentario (también pegado a un separador), un `$(` entre comillas, un `eval`,
+  // un `alias` o una función, el texto puede correr como comando: queda como está
   const dudoso = (m) => (m[0].startsWith('$') ? !fuera[m.index] : fuera[m.index + m[1].length]);
-  if (/<<|`|\b(?:eval|alias|function)\b|\(\s*\)/.test(s) || [...s.matchAll(/(^|\s)#|\$\(/g)].some(dudoso)) return s;
+  if (/<<|`|\b(?:eval|alias|function)\b|\(\s*\)/.test(s) || [...s.matchAll(/(^|[\s;&|<>()])#|\$\(/g)].some(dudoso)) return s;
   const adentro = (pos) => { let d = 0; for (let i = 0; i < pos; i++) if (fuera[i]) d += s[i] === '(' ? 1 : s[i] === ')' ? -1 : 0; return d > 0; };
   return s.replace(ARGS_DE_ECHO, (m, antes, resto, en) => (fuera[en + antes.length] && !adentro(en + antes.length)
     && !/^[ \t]*\|(?!\|)/.test(s.slice(en + m.length))
-    ? antes + resto.replace(/'[^']*'|"[^"]*"/g, (q) => q.replace(/[<>]/g, ' ')) : m));
+    ? antes + resto.replace(/'[^']*'|"[^"]*"/g, cambia) : m));
+}
+
+/** El comando con los `<` y `>` de esos textos en blanco: se imprimen (`echo "$p => $d"`). */
+const sinMayoresDeEcho = (cmd) => conTextosDeEcho(cmd, (q) => q.replace(/[<>]/g, ' '));
+
+/**
+ * Un comando de bash sin las órdenes de PowerShell que esos textos nombran (`printf 'usa Set-Content adentro'`): se
+ * imprimen. Queda como está si algo puede correr el texto: con una tubería o un `$` en cualquier parte, o, fuera de esos
+ * textos, con un PowerShell, un `.ps1`, o un `>` y otra orden (`echo … > r.sh; sh r.sh`). Sólo para lo que lee bash:
+ * PowerShell cierra las comillas en otros lugares.
+ */
+function sinOrdenesDeEcho(cmd) {
+  const s = String(cmd);
+  const resto = conTextosDeEcho(s, () => ' ').trim().replace(/\\\n|['"\\]/g, '');
+  if (/\$|(?<!\|)\|(?!\|)/.test(s) || /powershell|pwsh|\.psm?1/i.test(resto) || (resto.includes('>') && /[;&|\n(]/.test(resto))) return s;
+  return conTextosDeEcho(s, (q) => q.replace(/\b(?:Set-Content|Out-File|Add-Content)\b/gi, '_'));
 }
 
 /**
@@ -678,6 +694,6 @@ function palabrasDeSedsSinI(cmd, { tramos, palabras, editaEnSitio, anidados }) {
 
 module.exports = {
   anotarFallas, analizar, textosConSuComando, textosQueNoCorren, carpetasDelEditor, editorQueCorre, forDelShell,
-  paraVerSiCorreTexto, sinMayoresDeEcho, palabrasDeSedsSinI, rutasDePowerShell,
+  paraVerSiCorreTexto, sinMayoresDeEcho, sinOrdenesDeEcho, palabrasDeSedsSinI, rutasDePowerShell,
   guionDeSedSinEfectos, programaDePerlSoloSustituye,
 };

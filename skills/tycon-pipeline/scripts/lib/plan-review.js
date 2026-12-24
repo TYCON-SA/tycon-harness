@@ -26,7 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { nativeRecord } = require('./path-resolver.js');
+const { nativeRecord, spawnGit } = require('./path-resolver.js');
 
 const CARPETA = 'plan-review';
 const PLAN_FILE = 'step-02-bmad-plan.md';
@@ -1177,7 +1177,7 @@ function huellaDe({ estado, sesion, kind }) {
   }
   // el error se reconoce por el texto: git va con el idioma fijo
   const env = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-  const git = (base) => require('child_process').spawnSync('git', ['-C', marker.repoPath || process.cwd(), 'diff', base], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env });
+  const git = (base) => spawnGit(marker.repoPath, ['diff', base], { timeout: 'none', maxBuffer: 64 * 1024 * 1024, env });
   let r = git('HEAD');
   // un repo sin commits no tiene HEAD: el diff se mide contra el árbol vacío, para que la pregunta se pueda contestar
   if (r.status !== 0 && /unknown revision|ambiguous argument 'HEAD'/.test(r.stderr || '')) r = git('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
@@ -1228,7 +1228,7 @@ function skipPorElPerfil({ estado, sesion, huella, ahora = Date.now() }) {
   // que falta commitear y los archivos nuevos sin seguir. Uno que falta achicaría el diff y daría «chica» a una grande
   const repo = marker.repoPath || process.cwd();
   const env = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-  const git = (args) => require('child_process').spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', env });
+  const git = (args) => spawnGit(repo, args, { timeout: 'none', maxBuffer: 1024 * 1024, env });
   const archivos = new Set();
   for (const args of [['diff', '--name-only', marker.baseSha || 'HEAD'], ['ls-files', '--others', '--exclude-standard']]) {
     const d = git(args);
