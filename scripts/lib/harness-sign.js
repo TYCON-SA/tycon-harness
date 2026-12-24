@@ -45,7 +45,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnGit } = require('./clean-git-env.js');
+const { spawnSync } = require('child_process');
 
 const cat = require('./signatures.js');
 const { casaDeLaCuenta } = require('./real-home.js');
@@ -99,8 +99,7 @@ function nivelEfectivo(id, levels) {
 
 /** La carpeta del repo de un commit: la raíz de git de `cwd`, o `cwd` si no es un repo. */
 function repoDe(cwd) {
-  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
-  const r = spawnGit(String(cwd), ['rev-parse', '--show-toplevel'], { timeout: 'none' });
+  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8' });
   return real(r.status === 0 && r.stdout.trim() ? r.stdout.trim() : cwd);
 }
 

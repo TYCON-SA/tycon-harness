@@ -15,7 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnGit } = require('./clean-git-env.js');
+const { spawnSync } = require('child_process');
 
 const ARNES = path.join(__dirname, '..', '..');
 
@@ -78,8 +78,7 @@ function identityOfUrl(url) {
 
 /** La identidad del `origin` del repo de la carpeta, o null si no tiene o no se lee. */
 function folderRepo(dir) {
-  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
-  const r = spawnGit(String(dir), ['remote', 'get-url', 'origin'], { timeout: 3000 });
+  const r = spawnSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
   return r.status === 0 ? identityOfUrl(r.stdout.trim()) : null;
 }
 
