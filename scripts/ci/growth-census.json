@@ -75,9 +75,9 @@
     { "name": "decision", "what": "los frenos y las firmas: con los hechos y las reglas, pasa, avisa, pregunta o frena", "paths": [
       "scripts/lib/approver.js", "scripts/lib/automatic-signing.js", "scripts/lib/bmad-guard.js",
       "scripts/lib/ci-bypass.js", "scripts/lib/delegated-signing.js", "scripts/lib/harness-sign.js",
-      "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-forms.js",
-      "scripts/lib/signature-list.js", "scripts/lib/signature-sources.js", "scripts/lib/suspension.js",
-      "scripts/lib/who-signs.js", "scripts/lib/work-mode-gate.js", "skills/tycon-pipeline/scripts/lib/adhoc-*.js",
+      "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-list.js",
+      "scripts/lib/signature-sources.js", "scripts/lib/suspension.js", "scripts/lib/who-signs.js",
+      "scripts/lib/work-mode-gate.js", "skills/tycon-pipeline/scripts/lib/adhoc-*.js",
       "skills/tycon-pipeline/scripts/lib/autonomy-decision.js", "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
       "skills/tycon-pipeline/scripts/lib/critical-waivers.js", "skills/tycon-pipeline/scripts/lib/runtime-waiver.js",
       "skills/tycon-pipeline/scripts/lib/save-brake.js", "skills/tycon-pipeline/scripts/lib/save-ok.js",
