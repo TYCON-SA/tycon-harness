@@ -12,7 +12,7 @@
 #     llave del buzón viene con el clon interno; afuera no está). `env -i`: ninguna TYCON_* de quien corre se cuela.
 #   · PATH con `az`, `engram`, `curl`, `codex`, `claude` y `codegraph` DE MENTIRA delante del PATH real: anotan cada
 #     llamada en $LLAMADAS. Cero líneas = nadie llamó a nada. Se antepone una carpeta, no se copian binarios (dylibs).
-#   · El instalador corre SIN --check (con --check el refresco de az y la tanda de fondo ni se intentan) y con los
+#   · El instalador corre SIN --check (con --check los chequeos de engram y la tanda de fondo ni se intentan) y con los
 #     TYCON_NO_* de lo LOCAL (sync de bloques, git hooks, gui, sqlite, examen, rescate…); NUNCA los interruptores de
 #     las integraciones (TYCON_NO_AZ_PROJECTS_REFRESH, TYCON_NO_UPLOAD_RUNS, …): eso es lo que se mide.
 #   · Control positivo (la contraprueba del propio test): con las llaves prendidas por variable, los siete hooks SÍ se
@@ -20,7 +20,7 @@
 # 🔴 Nada acá toca el HOME real ni escribe en agent-skills (se lee) — y se MIDE: al final, la raíz de agent-skills
 #    tiene que estar igual que al empezar (salvo las carpetas que otra prueba que corre a la vez arma ahí a propósito,
 #    las de scripts/tests/lib/repo-test-area.js). Sin la distinción,
-#    el instalador registraría clocki, engram y los avisos de nocturnos siempre, y refrescaría `az` con sólo tenerlo.
+#    el instalador registraría clocki, engram y los avisos de nocturnos siempre, y llamaría a engram con sólo tenerlo.
 # T32 SyncBloques_IntegracionRequerida, al final: un bloque del CLAUDE.md que requiere una integración se
 #    escribe sólo con ella prendida, y se quita al apagarla.
 # Correr: bash scripts/tests/integrations-off.test.sh   (~30 s)
@@ -120,7 +120,7 @@ for h in tycon-pipeline/scripts/hook-post-edit.js bench-notice.js tycon-pipeline
 done
 sleep 3   # las tandas de fondo del instalador (si alguna se lanzó) ya escribieron
 if [ -s "$LLAMADAS" ]; then no "T9 con todo apagado alguien llamó a un servicio: $(sort -u "$LLAMADAS" | head -5 | tr '\n' ' ')"
-else ok "T9 cero llamadas a az/engram/curl/codex/claude/codegraph (incluido el refresco de proyectos del instalador)"; fi
+else ok "T9 cero llamadas a az/engram/curl/codex/claude/codegraph"; fi
 if grep -qE 'integraciones.*apagadas:.*ado.*engram.*codegraph.*mailbox.*codex.*nightly.*telegram' "$C1/instalador.out" \
    && grep -qE 'prendidas: *\(ninguna\)' "$C1/instalador.out"; then ok "T9 el instalador dice en una línea qué integraciones quedaron apagadas"
 else no "T9 el instalador no resume las integraciones: $(grep -i 'integraciones' "$C1/instalador.out" | head -2 | tr '\n' ' ')"; fi
@@ -151,7 +151,7 @@ SAL="$(printf '%s' "$EVENTO" | afuera "$C1b" TYCON_GUIDES_DIR="$RAIZ" TYCON_CLOC
 if echo "$SAL" | grep -iE 'clocki|timer' >/dev/null; then ok "T9 control: con TYCON_CLOCKIFY=1 el despachador sí corre clocki-enforce (avisa que no hay timer)"
 else no "T9 control: con Clockify prendida el despachador no avisó nada de clocki (¿el test mide algo?): $(echo "$SAL" | head -2 | tr '\n' ' ')"; fi
 
-# ── control positivo: con las llaves por variable, los siete se registran y az SÍ es llamado ──────
+# ── control positivo: con las llaves por variable, los siete se registran y engram SÍ es llamado ──────
 C2="$(casa prendida)"
 rm -f "$LLAMADAS"
 afuera "$C2" TYCON_ADO_ORG=https://dev.azure.com/equipo TYCON_CLOCKIFY=1 TYCON_ENGRAM=1 TYCON_NIGHTLY=1 -- bash "$INST" > "$C2/instalador.out" 2>&1; RC=$?
@@ -160,8 +160,8 @@ for h in integrations/clockify/scripts/on-prompt.js integrations/clockify/script
          dashboard-notice.js dependencies-notice.js retro-staleness-notice.js; do
   registrado "$C2" "$h" && ok "T9 control: prendida, $h registrado" || no "T9 control: prendida y $h NO se registró"
 done
-if esperar_llamada '^az ' 8; then ok "T9 control: con Azure DevOps prendida el instalador refresca la lista de proyectos (az fue llamado)"
-else no "T9 control: con Azure DevOps prendida az nunca fue llamado (el registro está vacío: ¿el test mide el refresco?)"; fi
+if esperar_llamada '^engram ' 8; then ok "T9 control: con engram prendida el instalador mira su versión (engram fue llamado)"
+else no "T9 control: con engram prendida engram nunca fue llamado (el registro está vacío: ¿el test mide algo?)"; fi
 # y apagar después REMUEVE lo registrado (la misma HOME, ahora sin llaves)
 afuera "$C2" -- bash "$INST" > "$C2/instalador-2.out" 2>&1
 if registrado "$C2" integrations/clockify/scripts/on-prompt.js || registrado "$C2" dashboard-notice.js || registrado "$C2" engram-drift-notice.js; then
