@@ -459,24 +459,30 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   assert.strictEqual(SM.decide({ guard: 'on-pre-commit', rule: 'commit-fuera', entries: [e], now: Date.parse('2026-12-10') }).shadow, true);
 });
 
-// Un precargado con otro reglamento: `cambio` es el cuerpo de una función que recibe la función de verdad (`SM`) y los
-// hechos (`f`); sin `cambio`, la biblioteca no carga.
-function conReglamento(t, cambio) {
+// El precargado que le cambia el reglamento al gancho: un texto fijo, que lee sus datos de reglamento.json, al lado.
+//   shadowMode, historyRules: las rutas de las dos bibliotecas · cells: las celdas que cambian, en la fila de `fact` o, sin
+//   `fact`, en todas · noTable: la tabla no está · noModule: la función no carga · readerDown: el lector del amend se cae
+const PRECARGADO = `const d = require('./reglamento.json');
+if (d.noModule) {
+  const M = require('module'); const cargar = M._load;
+  M._load = function (r, ...x) { if (/shadow-mode\\.js$/.test(r)) throw new Error('no carga'); return cargar.call(this, r, ...x); };
+} else {
+  const SM = require(d.shadowMode);
+  const conCeldas = () => SM.rulesTable().map((r) => (!d.fact || r.fact === d.fact ? { ...r, ...d.cells } : r));
+  const answer = (f) => SM.answer(f, d.noTable ? { file: '/no-existe.json' } : { table: conCeldas() });
+  require.cache[require.resolve(d.shadowMode)].exports = { ...SM, answer };
+}
+if (d.readerDown) require(d.historyRules).amendEmpujado = () => { throw new Error('se cayó'); };
+`;
+function conReglamento(t, datos) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-reglamento-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const pre = path.join(dir, 'reglamento.js');
-  const sm = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js');
-  fs.writeFileSync(pre, cambio
-    ? `const p = require.resolve(${JSON.stringify(sm)}); const SM = require(p);
-require.cache[p].exports = { ...SM, answer: (f) => { ${cambio} } };
-`
-    : `const M = require('module'); const cargar = M._load;
-M._load = function (r, ...x) { if (/shadow-mode\\.js$/.test(r)) throw new Error('no carga'); return cargar.call(this, r, ...x); };
-`);
+  fs.writeFileSync(pre, PRECARGADO);
+  fs.writeFileSync(path.join(dir, 'reglamento.json'), JSON.stringify({ ...datos,
+    shadowMode: path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js'), historyRules: path.join(SCRIPTS, 'lib', 'git-history-rules.js') }));
   return pre;
 }
-// una celda cambiada en la fila de un hecho
-const celda = (t, fact, cambios) => conReglamento(t, `const table = SM.rulesTable().map((r) => (r.fact === ${JSON.stringify(fact)} ? { ...r, ...${JSON.stringify(cambios)} } : r)); return SM.answer(f, { table });`);
 // las cuatro reglas: el hecho, el comando que la dispara, la rama y el modo de la pestaña
 const CUATRO = [
   ['amend-pushed', 'git commit --amend --no-edit', RAMA, 'bypassPermissions'],
@@ -513,13 +519,13 @@ test('T7 Reglas_LaTablaManda @T-1987 — cambiar la celda o el texto de cada reg
   const L = lab(t);
   for (const caso of CUATRO) {
     const [fact] = caso;
-    const pasa = disparar(L, caso, celda(t, fact, { answer: 'pass' }));
+    const pasa = disparar(L, caso, conReglamento(t, { fact, cells: { answer: 'pass' } }));
     assert.strictEqual(pasa.status, 0, `${fact} en «pass» pasa: ${pasa.stderr}`);
     assert.doesNotMatch(pasa.stdout, VENTANA, fact);
-    const avisa = disparar(L, caso, celda(t, fact, { answer: 'warn', why: 'otro motivo' }));
+    const avisa = disparar(L, caso, conReglamento(t, { fact, cells: { answer: 'warn', why: 'otro motivo' } }));
     assert.strictEqual(avisa.status, 0, `${fact} en «warn» avisa: ${avisa.stderr}`);
     assert.match(avisa.stderr, /⚠️ {2}otro motivo/, fact);
-    const frena = disparar(L, caso, celda(t, fact, { answer: 'stop', why: 'otro motivo', next: 'otra salida' }));
+    const frena = disparar(L, caso, conReglamento(t, { fact, cells: { answer: 'stop', why: 'otro motivo', next: 'otra salida' } }));
     assert.strictEqual(frena.status, 2, `${fact} en «stop» frena`);
     assert.match(frena.stderr, /^🔒 otro motivo\n(Cómo seguir: )?otra salida\n$/, fact);
   }
@@ -530,7 +536,7 @@ test('T7 Reglas_LaTablaManda @T-1987 — cambiar la celda o el texto de cada reg
 test('T8 Reglas_SinReglamentoSiguenFrenando @T-1987 — sin la tabla o sin la función, las cuatro frenan o preguntan; con el lector caído pasan y lo dicen', (t) => {
   const L = lab(t);
   let anotados = 0;
-  for (const [que, pre] of [['sin la tabla', conReglamento(t, "return SM.answer(f, { file: '/no-existe.json' });")], ['sin la función', conReglamento(t)]]) {
+  for (const [que, pre] of [['sin la tabla', conReglamento(t, { noTable: true })], ['sin la función', conReglamento(t, { noModule: true })]]) {
     for (const caso of CUATRO) {
       const r = disparar(L, caso, pre);
       const texto = `«${caso[0]}» sin respuesta: no pude `;
@@ -546,11 +552,7 @@ test('T8 Reglas_SinReglamentoSiguenFrenando @T-1987 — sin la tabla o sin la fu
     }
   }
   // el lector caído: la celda `failed` deja pasar, y el gancho lo dice; en «stop», frena
-  const caido = (extra) => {
-    const pre = conReglamento(t, `const table = SM.rulesTable().map((r) => ({ ...r, ...${JSON.stringify(extra)} })); return SM.answer(f, { table });`);
-    fs.appendFileSync(pre, `const h = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'git-history-rules.js'))}); h.amendEmpujado = () => { throw new Error('se cayó'); };\n`);
-    return disparar(L, CUATRO[0], pre);
-  };
+  const caido = (cells) => disparar(L, CUATRO[0], conReglamento(t, { cells, readerDown: true }));
   const pasa = caido({});
   assert.strictEqual(pasa.status, 0, pasa.stderr);
   assert.match(pasa.stderr, /⚠️ {2}la regla del amend sobre lo empujado no pudo mirar \(se cayó\): no frenó\./);
