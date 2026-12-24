@@ -50,16 +50,22 @@ function sinComentarios(texto) {
 
 /**
  * ¿El texto carga el archivo `base` (sin carpeta), fuera de un comentario? Cuenta la ruta del archivo (con `.js`, o detrás
- * de una `/`) dentro de una carga: después de `require(` o `import` y antes de cerrar la sentencia, aunque esté partida en
- * renglones o escrita con template; o guardada antes en una variable que después se carga con `require(<variable>)`. No
- * cuenta la misma palabra suelta (una clave como `'suspension'`) ni el nombre del guion escrito como texto de un comando.
+ * de una `/`, o como último tramo de un `path.join` o `path.resolve`, que Node resuelve igual sin `.js`) dentro de una
+ * carga: después de `require(` o `import` y antes de cerrar la sentencia, aunque esté partida en renglones o escrita con
+ * template; o guardada antes en una variable que después se carga con `require(<variable>)`. La sentencia también se
+ * cierra en un renglón que empieza otra declaración (`const`, `function`, `module.exports`…), para el código sin punto y
+ * coma; sin punto y coma, un renglón siguiente que es una llamada suelta (`console.log('…/who-signs.js')`) todavía cuenta,
+ * y el arnés se escribe con punto y coma. Tampoco cuenta la ruta pasada como argumento a un `node -e` que la carga con
+ * `require(process.argv[1])` (la ruta queda fuera del texto que se carga). No cuenta la misma palabra suelta (una clave como `'suspension'`) ni el nombre
+ * del guion escrito como texto de un comando.
  */
 function carga(texto, base) {
   const nombre = base.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const t = sinComentarios(texto);
-  const ruta = `(?:/${nombre}(?:\\.js)?|['"\`]${nombre}\\.js)['"\`]`;
-  if (new RegExp(`(?:\\brequire\\s*\\(|\\bimport\\b)[^;]{0,300}?${ruta}`).test(t)) return true;
-  const guardadas = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=[^;]{0,300}?${ruta}`, 'g');
+  const ruta = `(?:(?:/${nombre}(?:\\.js)?|['"\`]${nombre}\\.js)['"\`]|\\bpath\\.(?:join|resolve)\\((?:[^()]|\\([^()]*\\))*,\\s*['"\`]${nombre}['"\`]\\s*,?\\s*\\))`;
+  const enLaSentencia = '(?:(?!\\n\\s*(?:(?:const|let|var|function|class|import|export|if|for|while|return)\\b|module\\.))[^;]){0,300}?';
+  if (new RegExp(`(?:\\brequire\\s*\\(|\\bimport\\b)${enLaSentencia}${ruta}`).test(t)) return true;
+  const guardadas = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=${enLaSentencia}${ruta}`, 'g');
   for (const m of t.matchAll(guardadas)) {
     if (new RegExp(`\\brequire\\s*\\(\\s*${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\)`).test(t)) return true;
   }
@@ -193,6 +199,12 @@ test('T22 LectoresSueltos_FueraDelLugarUnico_Rojo @story-10.35 @ac-21', () => {
     'con la ruta en una variable': "const RUTA = path.join(__dirname, '..', 'lib', 'suspension.js');\nconst S = require(RUTA);",
     'con un comentario delante': "/* x */ const S = require('../lib/suspension.js');",
     'en un bloque de node partido': "node -e \"\n  require(\n    process.env.X + '/lib/suspension.js')\"",
+    'armada sin la extensión': "const S = require(path.join(__dirname, '..', 'lib', 'suspension'));",
+    'resuelta sin la extensión': "const S = require(path.resolve(ROOT, 'scripts', 'lib', 'suspension'));",
+    'en una variable sin la extensión': "const RUTA = path.join(LIB, 'suspension');\nconst S = require(RUTA);",
+    'armada con una llamada adentro': "const S = require(path.join(os.homedir(), 'lib', 'suspension'));",
+    'armada con la coma final': "const S = require(path.join(\n  LIB,\n  'suspension',\n));",
+    'con import de varios renglones': "import {\n  quien,\n  module as m\n} from './suspension.js';",
   };
   for (const [forma, texto] of Object.entries(cargas)) assert.strictEqual(carga(texto, 'suspension.js'), true, `carga ${forma}`);
   // y lo que no es cargarla no cuenta: la misma palabra como clave, un comentario al final, el nombre como texto de un
@@ -202,6 +214,8 @@ test('T22 LectoresSueltos_FueraDelLugarUnico_Rojo @story-10.35 @ac-21', () => {
     'un comentario al final': "const W = require('./who-signs.js'); // antes: require('./suspension.js')",
     'el nombre de un guion': "const GUIONES = new Set(['marker.js', 'suspension.js']);",
     'una ruta que no se carga': "const ds = path.join(X, 'suspension.js');\nconsole.log(ds);",
+    'el nombre en el renglón siguiente, sin punto y coma': "const fs = require('fs')\nconst msg = 'mirá scripts/lib/suspension.js'\nconsole.log(msg)\n",
+    'una ruta sin la extensión que no se carga': "const ds = path.join(X, 'suspension');\nconsole.log(ds);",
   };
   for (const [forma, texto] of Object.entries(noCargas)) assert.strictEqual(carga(texto, 'suspension.js'), false, `no carga: ${forma}`);
 });
