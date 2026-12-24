@@ -231,7 +231,7 @@ function fromDisk(sdir, sid, { home = os.homedir(), now = Date.now() } = {}) {
     }
   }
   if (a && typeof a.reason === 'string' && a.reason.trim()) {
-    const { plain } = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
+    const { plain } = require(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
     const until = Date.parse(a.until);
     return { step: null, sentence: plain(a.reason) || NO_PIPELINE, endAt: Number.isFinite(until) ? new Date(until).toISOString() : null, endWithoutHour: Number.isFinite(until) ? null : 'sin hora estimada' };
   }
