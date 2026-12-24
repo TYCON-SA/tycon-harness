@@ -650,6 +650,12 @@ test('T18b @ficha-T-1739 partialSuites lee lo que midió cada verde, y la verde 
   assert.deepStrictEqual(W.suitesOutcome(`${out}\nsuites-portables: 3 corridas · 2 verdes · 1 rojas`).green, ['mide.test.js', 'muda.test.js']);
 });
 
+// la anotación de ejemplo de T19 y T19b: la arman ellas, para que arreglar una suite de verdad no las rompa
+const KNOWN_EXAMPLE = [
+  { scenario: 'suites', step: 'suite:bash-write-nested.test.js', task: 'T-1108', why: 'ejemplo de la prueba', match: '^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)' },
+  { scenario: 'suites', step: 'suite:bash-gate-clock.test.js', task: 'T-1108', why: 'ejemplo de la prueba', match: '^\\S+ \\(exit \\d+\\)' },
+];
+
 test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
   assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
   for (const sc of W.BRAKE_SCENARIOS) assert.strictEqual(W.modeFor(sc, 'block'), 'warn', sc);
@@ -661,7 +667,7 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
   W.step(r, 'suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49');
   W.step(r, 'suite:bash-write-otra.test.js', 'finding', 'x.test.js (exit 1)');
   W.step(r, 'portable-suites', 'ok', '60 corridas');
-  const v = W.verdict(r, { known: list.known, isWin: true });
+  const v = W.verdict(r, { known: KNOWN_EXAMPLE, isWin: true });
   assert.strictEqual(v.code, 0);
   assert.strictEqual(v.knownFindings.length, 1);
   assert.strictEqual(v.knownFindings[0].task, 'T-1108');
@@ -670,6 +676,16 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
   for (const k of list.known) {
     assert.strictEqual(k.scenario, 'suites');
     assert.ok(W.BRAKE_SUITES.test(k.step.replace(/^suite:/, '')), k.step);
+  }
+  // y la de ejemplo es una anotación que el lector de verdad acepta
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-known-'));
+  try {
+    for (const k of KNOWN_EXAMPLE) fs.writeFileSync(path.join(dir, W.knownFileName(k)), JSON.stringify(k));
+    const example = W.readKnown(dir);
+    assert.ok(example.known, example.problem);
+    assert.strictEqual(example.known.length, KNOWN_EXAMPLE.length);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -688,7 +704,7 @@ test('T19b @fix-T-1544 en las suites de los frenos una roja sin anotar frena; la
     W.step(r, 'portable-suites', 'ok', '18 corridas');
     return r;
   };
-  const verdictOf = (r) => W.verdict(r, { known: list.known, isWin: true });
+  const verdictOf = (r) => W.verdict(r, { known: KNOWN_EXAMPLE, isWin: true });
   // la anotada sola: avisa, como siempre
   const known = verdictOf(build(KNOWN_RED));
   assert.deepStrictEqual([known.code, known.knownFindings.length, known.findings.length], [0, 1, 0]);
