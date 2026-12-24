@@ -84,8 +84,6 @@
         "scripts/tests/fixtures/toy-azure-server.js",
         "scripts/tests/fixtures/team-layer-paths.json",
         "scripts/tests/fixtures/relocate-machine/**",
-        "scripts/tests/fixtures/layer-lab-allowlist.json",
-        "scripts/tests/fixtures/layer-lab-table.json",
         "scripts/tests/fixtures/release-api-baseline-token.txt",
         "scripts/tests/fixtures/team-init-example/**",
         "scripts/tests/fixtures/platform-golden/**",
