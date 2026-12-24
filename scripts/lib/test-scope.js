@@ -27,9 +27,9 @@
  * proyectos) es un alcance: su suite entera es la de ese proyecto. La carpeta sale del `cwd` y de un `cd <ruta literal>`.
  *
  * CLI: el comando por la entrada estándar; `--tool <herramienta>` con la que lo corre el asistente (`Bash` o
- * `PowerShell`: en PowerShell también se leen sus bloques entre paréntesis); `--cwd <carpeta>` donde corre. Imprime dos
- * renglones: el veredicto (`frena`, `escape`, `sobra-pasa`, `sobra-nada`, `pasa` o `nada`) y el comando que lo decidió,
- * o el motivo cuando no se pudo leer.
+ * `PowerShell`: en PowerShell también se leen sus bloques entre paréntesis); `--cwd <carpeta>` donde corre. Imprime el
+ * veredicto (`frena`, `escape`, `sobra-pasa`, `sobra-nada`, `pasa` o `nada`), ya contestado por el reglamento; en otro
+ * renglón el comando que lo decidió, o el motivo cuando no se pudo leer; y después el texto del cartel.
  */
 const path = require('path');
 const sp = require('./shell-parse.js');
@@ -1058,6 +1058,16 @@ if (require.main === module) {
   try { r = analizar(cmd, { powershell: process.argv.includes('--tool') && herramienta === 'PowerShell', cwd }); } catch (e) {
     r = { veredicto: 'frena', comando: cmd.slice(0, 200), motivo: `el lector falló (${(e && e.message) || e})` };
   }
+  // `analizar` cuenta qué vio; qué se hace lo contesta el reglamento (command-rules.json, por `answer`): con «pasa» corre,
+  // y con otra respuesta, o sin respuesta, frena
+  const seen = { frena: { fact: 'full-suite' }, escape: { fact: 'full-suite-prefixed' } }[r.veredicto];
+  let a = {};
+  if (seen) {
+    try { a = require('./shadow-mode.js').answer({ ...seen, read: r.motivo ? 'failed' : 'ok', form: herramienta === 'PowerShell' ? 'powershell' : 'bash' }) || a; } catch { /* frena, con el cartel corto */ }
+    if (a.answer !== 'pass') r.veredicto = 'frena';
+    else if (r.veredicto === 'frena') r.veredicto = 'pasa';
+  }
   const una = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  process.stdout.write(`${r.veredicto}\n${r.motivo ? una(r.comando) + ' — no pude leerlo: ' + r.motivo : una(r.comando)}\n`);
+  // el veredicto, el comando que lo decidió, y el texto del cartel: el motivo y cómo seguir, separados por un \x1e
+  process.stdout.write(`${r.veredicto}\n${r.motivo ? una(r.comando) + ' — no pude leerlo: ' + una(r.motivo) : una(r.comando)}\n${a.why || ''}\x1e${a.next || ''}\n`);
 }
