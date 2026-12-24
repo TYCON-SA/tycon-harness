@@ -92,6 +92,10 @@ function norm(s, home) {
   return String(s == null ? '' : s).split(home).join('<HOME>').split(enJson).join('<HOME>').replace(/(\.bak[.-][A-Za-z-]*)\d[\dT:.Z-]*/g, '$1<SELLO>');
 }
 
+/** La lista del arranque único dice cuándo se escribió, y cada llamada tiene su hora: se tapa sólo ese valor. */
+const withoutListTime = (name, text) => (/^startup-notices\.[a-z]+\.json$/.test(name)
+  ? text.replace(/("written_at": ")\d{4}-\d\d-\d\dT[\d:.]+Z(")/, '$1<HORA>$2') : text);
+
 /** Lo que quedó en la HOME: cada archivo con su contenido normalizado (los respaldos, por su nombre). */
 function snapshot(home) {
   const out = {};
@@ -101,7 +105,7 @@ function snapshot(home) {
       const rel = norm(path.relative(home, p), home);
       if (e.isSymbolicLink()) out[rel] = `(enlace) → ${norm(fs.readlinkSync(p), home)}`;   // los enlaces del lugar: a dónde apuntan
       else if (e.isDirectory()) walk(p);
-      else out[rel] = /\.bak/.test(e.name) ? '(respaldo)' : norm(fs.readFileSync(p, 'utf8'), home);
+      else out[rel] = /\.bak/.test(e.name) ? '(respaldo)' : withoutListTime(e.name, norm(fs.readFileSync(p, 'utf8'), home));
     }
   };
   walk(home);

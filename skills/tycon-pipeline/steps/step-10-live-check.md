@@ -784,9 +784,9 @@ del tiempo de verificación de una historia.
   - **AC `SIN CORRER` (NOT-RUN)** → 🔴 **no se pregunta nada y no se waivea: lo corre el
     agente.** El waiver los rechaza y el portón bloquea. Automatizarlos es el trabajo.
   - **AC imposible de verificar en runtime** → se declara en el frontmatter de la story con
-    `runtime_not_verifiable:` (`reason:` + `covered_by:`), se le presenta al dev **uno por
-    uno en el chat** con el resumen llano ("probado corriendo: N de T; solo tests de
-    código: M; sin evidencia: K"), y decide una persona. **El agente nunca firma por su
+    `runtime_not_verifiable:` (`reason:` + `covered_by:`), se le muestra al dev cada criterio en el
+    chat con el resumen llano ("probado corriendo: N de T; solo tests de código: M; sin evidencia: K")
+    y, sin preguntarle antes, se corre la firma: «Sí» lo exime, «No» lo deja abierto. **El agente nunca firma por su
     cuenta.** Tres caminos:
     1. **La ventana de permiso** (el principal). Corré
        `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --acs <n,m> --approved-by "<el dev>"`, sin
@@ -794,9 +794,8 @@ del tiempo de verificación de una historia.
        en el chat ahí no firma, y el ok reenviado por otra sesión (`--relayed-by`) no se acepta: lo firma la persona que
        vio el criterio. Una consola de fondo viva no frena la firma.
     2. **Un click o un «aprobado»**, donde la ventana no llega (una pestaña sin permisos, una sesión de fondo, Windows).
-       El mismo comando se niega y dice cómo pedirlo. Mostrale el criterio y, en el cuadro de opciones o en el texto,
-       «firma runtime-waiver». Con el click o el «aprobado» de la persona, repetí el comando. Cada aprobación sirve para un
-       solo pedido.
+       El mismo comando se niega y te da el cuadro: mostráselo sin cambiarle nada y, con el click o el «aprobado» de
+       la persona, repetí el comando. Cada aprobación sirve para un solo pedido.
     3. **Desde su terminal**, si el dev prefiere: `node <skill>/scripts/marker.js runtime-waiver <abs spec.md> --terminal`
        (pide confirmación criterio por criterio; en Windows abre una ventana para firmar).
 

@@ -44,7 +44,7 @@ const BOOLEANS = Object.freeze({
 const DEFAULTS = Object.freeze({
   plan_review: Object.freeze({
     delicate: 'always', routine: 'ask', routine_owner_away: 'review', routine_approval: 'review', coordinator_approves: true,
-    rejected_reaches_owner: false, owner_away_minutes: 20, coordinator_wait_minutes: 10, lenses: Object.freeze(['suposicion-falsa']),
+    rejected_reaches_owner: false, owner_away_minutes: 20, coordinator_wait_minutes: 10, lenses: Object.freeze(['suposicion-falsa', 'demasiado-complicado']),
   }),
   deep_review: Object.freeze({
     delicate: 'always', small_max_files: 6, small_routine_day: 'ask', small_routine_owner_away: 'run', large_routine: 'run',
@@ -67,7 +67,7 @@ function huntersWindow(raw) {
 }
 
 // Las lentes del modo plan, en el orden en que corren (el guion del pase tiene la misma lista).
-const PLAN_LENSES = Object.freeze(['ac-sin-cubrir', 'suposicion-falsa', 'riesgo-sin-defensa', 'prueba-que-falta']);
+const PLAN_LENSES = Object.freeze(['ac-sin-cubrir', 'suposicion-falsa', 'riesgo-sin-defensa', 'prueba-que-falta', 'demasiado-complicado']);
 
 // La escala de gravedad del verificador, de la que más pesa a la que menos, va adentro del bloque copiado.
 // ===== NUCLEO-BLOCKS: INICIO =====

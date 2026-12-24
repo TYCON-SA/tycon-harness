@@ -648,6 +648,15 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   reserva ni «arrancá» vigente), `owner-wait` se lo da a la primera de la fila: la reserva si espera un pase, el «arrancá»
   si espera un portón. La coordinadora le avisa que arranque. `coordination.js status` muestra la reserva, el «arrancá»
   vigente y la fila.
+- **El «arrancá» promete lo que el turno da, y el segundo lugar también se da solo.** El 23/12 `grant` dijo varias veces
+  «es suyo por 10 min» y después `take` dio 77, y la coordinadora repartió el turno a mano más de quince veces (T-2192).
+  Ahora `grant` y `take` hacen la misma pregunta (`heavy-turn.js fits`): van dos como mucho, la segunda con la memoria
+  libre en el piso o arriba, y un «arrancá» sin tomar ocupa un lugar. El que no entra se niega con el motivo y la hora.
+  Con sólo ejecuciones grandes corriendo, `owner-wait` le da el segundo lugar a la primera de la fila que espera un
+  portón, con la primera corriendo hace cinco minutos y la carga en dos por núcleo o menos; en Windows, que no mide la
+  memoria, no lo da solo. El turno de sesión ya no ocupa lugar entre tandas: ese día, con dos dados, nadie corría con la
+  máquina libre. Cada tanda toma un lugar libre al correr. Y un portón chico saca a su sesión de la fila: una que ya había
+  corrido sus pruebas así recibió tres veces el «arrancá» sin usarlo.
 - **El pase sin el pipeline también pide turno.** Una sesión sin una ejecución del pipeline (la que abrió la coordinadora para
   un arreglo, o una suelta) lanza su pase con la herramienta Agent o Workflow, sin marcador que lo cuente. El 23/11 a las
   05:45, con varios de esos a la vez, la máquina se quedó sin procesos. El gancho `agile-pass-turn.js` mira cada
@@ -1104,7 +1113,10 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   del equipo; pedir más se niega, y el freno da el cuadro para el dueño); el arreglo nunca toca lo sensible (la lista de
   `scripts/lib/signatures.js`: firmas, frenos, avisos, permisos, el perfil), que va con la firma del dueño; y antes de
   abrirlo le llega al dueño una línea por los canales de los avisos, con la sesión, el motivo y el cupo: sin
-  entrega, no hay arreglo. La designada no se lo declara a sí misma.
+  entrega, no hay arreglo. En los repos del arnés que nombra `team-repos.json` esa línea no sale (decisión 99): queda un
+  renglón en `adhoc.log` y la cuenta el parte del día (`scripts/metrics/daily-control-changes.js`), con cuántos y
+  cuáles; sin el renglón escrito, no hay arreglo. Ampliar la lista sin otra firma, lo mismo. Una lista con un archivo de
+  un producto, o que no se sabe de qué repo es, avisa como siempre. La designada no se lo declara a sí misma.
 - **Desde otra máquina.** La coordinadora de otra máquina se lo pide, por mensaje, a la designada de la máquina destino,
   que lo declara como arriba. El mensaje es un pedido, no una autorización: lo que autoriza es el perfil del equipo y la
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
@@ -1147,7 +1159,9 @@ ci-wait` espera la compilación y, con verde, cierra el arreglo.
 la rama de cada repo del carril: si la rama está empujada y tiene un pedido abierto, lo espera como el cierre de una
 historia, y si sale en rojo avisa «Camino corto (rama …)» con el comando del arreglo (`--ci-red <pedido>`). Sin empujar,
 sin pedido o sin respuesta de la plataforma en 10 segundos, no espera nada y lo deja en `gates.log`. El cierre no espera
-ni falla por esto.
+ni falla por esto. En los repos del arnés, con una coordinadora viva, el resultado (y el de la espera del arreglo de un
+rojo) no sale por los canales: queda en `gates.log` con `aviso: 'cuidador'`, y la coordinadora lo recibe del cuidador
+de pedidos. Sin coordinadora viva, o con un repo de un producto entre los del camino corto, avisa como siempre.
 
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico

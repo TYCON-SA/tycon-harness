@@ -370,7 +370,8 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   const HOME = 'C:/lab/profile'; const CLONE = 'C:/lab/work/harness-clone';
   // la lista esperada sale de la lista única del clon (scripts/setup/hooks-list.json), decidida con la
   // función del aplicador para Windows: con todo prendido, y la de una instalación pública
-  const win = (integrations, env, exists) => count.expectedFromList(ROOT, { integrations, env, home: HOME, exists, platform: 'win32' });
+  // con los avisos de arranque registrados de a uno, como los trae la foto de más abajo; el arranque único va aparte
+  const win = (integrations, env, exists) => count.expectedFromList(ROOT, { integrations, env: Object.assign({ TYCON_STARTUP_DISPATCH: '0' }, env), home: HOME, exists, platform: 'win32' });
   const team = win(allOn, {}, () => true);
   assert.deepStrictEqual(team.problems, []);
   const pub = win(allOff, {}, () => false);
@@ -380,6 +381,12 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   assert.ok(pub.skipped.some((s) => /integración/.test(s.why)), 'los hooks de una integración apagada se dicen');
   assert.ok(team.skipped.some((s) => s.relpath === '@tcg:telegram-zombie-sweep.sh' && /fuera en Windows/.test(s.why)), 'lo que Windows excluye no se espera, y se dice');
   assert.strictEqual(win(allOff, { TYCON_SAFETY_GUARD: '0' }, () => false).hooks.length, pub.hooks.length - 1, 'un opt-in apagado por su variable sale de la lista');
+  // con el arranque único se espera ese gancho en sus dos eventos y ningún aviso suyo suelto; el resto no cambia
+  const single = win(allOn, { TYCON_STARTUP_DISPATCH: '1' }, () => true);
+  assert.deepStrictEqual(single.hooks.filter((h) => h.relpath === '@tcg:startup-notices.js').map((h) => h.event).sort(), ['SessionStart', 'UserPromptSubmit']);
+  const inside = single.skipped.filter((s) => /arranque único/.test(s.why)).map((s) => s.relpath);
+  assert.ok(inside.includes('@tcg:dependencies-notice.js') && !single.hooks.some((h) => h.event === 'SessionStart' && inside.includes(h.relpath)), `corridos por el arranque único: ${inside.length}`);
+  assert.strictEqual(single.hooks.length, team.hooks.length - inside.length + 2);
   // sin la lista (un clon que no la trae) no hay lista que dar: se lee el instalador
   assert.strictEqual(count.expectedFromList(path.join(ROOT, 'scripts', 'tests')), null);
   const edit = team.hooks.find((h) => h.relpath === 'tycon-pipeline/scripts/hook-pre-edit.js');

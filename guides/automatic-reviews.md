@@ -38,8 +38,10 @@ Se lanza con «Armar el plan» cerrado y sin una pregunta abierta a la persona s
 ausente): antes, `plan-review` se niega sin lanzar nada y dice por qué. La cuarta vuelta de la misma historia, por
 cualquier motivo, la decide una persona: su «review» a la pregunta, o la vuelta extra firmada; su ausencia no alcanza. La lanza la coordinadora (`marker.js plan-review --for-session <sesión>`); sin coordinadora, la propia sesión
 (`marker.js plan-review`). La de la propia sesión aprueba un plan de rutina igual que la de la coordinadora; sólo
-informa en una historia delicada o con `plan_review.routine_approval: person`. De fábrica corre una lente, «suposición
-falsa»: lo que el plan cree del código y no es cierto. Los resultados:
+informa en una historia delicada o con `plan_review.routine_approval: person`. De fábrica corre dos lentes: «suposición
+falsa», lo que el plan cree del código y no es cierto, y «demasiado complicado», un plan más grande que el problema que
+resuelve. Si lo es, el hallazgo dice cuál es la versión simple; una mejora del código no es demasiado por ser grande.
+Los resultados:
 
 | Resultado | Qué pasa |
 |---|---|
@@ -69,9 +71,9 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
   renglones. No cuenta como otra vuelta. Después de un rechazo no aplica: la corrección vuelve a revisarse entera. Un «cambia»
   del modelo queda anotado en gates.log: desde ahí no se le vuelve a preguntar, ni con el plan retocado, hasta otra revisión entera.
 - **Sin veredicto o rechazado, el plan espera a una persona**, como con la coordinadora.
-- **Queda anotada**: en gates.log (`plan-review` y `plan-approval-signed`), en el marcador (`planApproval.revision`) y en
-  `approvals.jsonl` de la ejecución, a nombre de «revisión automática (<modelo>)». Viaja en el commit del pedido y la
-  lee el portón de CI.
+- **Queda anotada**: la revisión en gates.log (`plan-review`), la aprobación en el registro común de firmas
+  (`signatures.jsonl`), y las dos en el marcador (`planApproval.revision`) y en `approvals.jsonl` de la ejecución, a nombre
+  de «revisión automática (<modelo>)». Viaja en el commit del pedido y la lee el portón de CI.
 - **La sesión no puede escribirse el veredicto**: la carpeta `plan-review/` del estado está protegida contra lo que el
   agente escribe, mueve o borra, y el resultado vale sólo desde la ruta que nombró la preparación (el `--out` del
   corredor). El corredor del arnés pasa sólo como lo imprime `marker.js plan-review`: con el pedido que preparó el
@@ -91,7 +93,7 @@ Lo que **no** garantiza: que el plan sea lo que el dueño quería. La revisión 
 intenciones. Por eso vale sólo para rutina: el dueño lo ve en el pedido (las aprobaciones de la ejecución) y puede
 volver a pedir el click para todos los planes (`plan_review.routine_approval: person`). Y su límite, el de toda la
 delegación: todas las sesiones corren con el mismo usuario del sistema, así que el arnés cierra el camino fácil (la
-carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de gates.log.
+carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de los registros.
 
 ## Matriz 2: la revisión del código (el pase adversarial)
 
@@ -192,7 +194,7 @@ como crítico y lo decide una persona al cerrar.
 | O15 | El tope de vueltas, el mismo para el plan y el código | `review.max_rounds` | entero de 1 a 6 | `3` | menos para cortar antes; más si tus historias son largas |
 | O16 | Cuántos verificadores | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` para medir uno por hallazgo |
 | O17 | Desde qué gravedad un hallazgo confirmado frena | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` o `all` para frenar también por lo demás |
-| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
+| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` · `demasiado-complicado` | `["suposicion-falsa","demasiado-complicado"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
 
 ## Si la coordinadora no atiende
 

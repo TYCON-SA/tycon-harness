@@ -8,7 +8,7 @@
  *
  * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona (el gancho de cada mensaje lo anota, y cuenta
  * cuando la conversación confirma que lo tipeó: `resolverTipeo`), un mensaje de la
- * oficina verificado, una firma suya posterior a la marca (los renglones `<firma>-signed` de gates.log por ventana,
+ * oficina verificado, una firma suya posterior a la marca (las del registro común de firmas, por ventana,
  * terminal, click o mensaje; una firma por delegación no cuenta) o el vencimiento a las 24 horas. La hora de una firma
  * por click o mensaje es la de la aprobación (`aprobada_ts`), no la del renglón: la sesión puede usar tarde un click que
  * el dueño dio antes de irse, y ese uso no dice que esté. Cada puesta y cada
@@ -109,7 +109,7 @@ function clear(o = {}) {
 }
 
 /**
- * La hora (ms) en que el dueño dio la firma de un renglón `-signed`: la de su click o su mensaje (`aprobada_ts`) si el
+ * La hora (ms) en que el dueño dio una firma: la de su click o su mensaje (`aprobada_ts`) si el
  * renglón la trae y es legible y no posterior al renglón; si no, la del renglón (la ventana y la terminal firman al usarse).
  */
 function horaDeLaFirma(j) {
@@ -119,24 +119,11 @@ function horaDeLaFirma(j) {
 }
 
 /**
- * Los renglones `-signed` de gates.log, en su orden, con las firmas del registro común desde el corte. Tira si un
- * registro existe y no se lee (con su `code`; ENOENT si no hay gates.log).
+ * Las firmas del registro común (signature-log.js `firmas`), con `cualquiera`: una firma perdida haría ver al dueño
+ * ausente, que le da más a la coordinadora. Tira (con su `code`) si no se pueden leer.
  */
-function firmasDeGates(estado) {
-  const lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n');
-  const out = [];
-  for (const l of lineas) {
-    if (!l || l.indexOf('-signed') < 0) continue;
-    let j;
-    try { j = JSON.parse(l); } catch (_) { continue; }
-    if (j && typeof j.name === 'string' && /-signed$/.test(j.name)) out.push(j);
-  }
-  // desde el corte, también las del registro común (signature-log.js `conFirmasDelComun`): una firma perdida haría ver al
-  // dueño ausente, que le da más a la coordinadora; por eso cuenta la de cualquiera de los dos registros
-  // con el común ilegible, lo de gates.log
-  const log = require('./signature-log.js');
-  try { return log.conFirmasDelComun(estado, out, { cualquiera: true }); } catch (_) { return log.sinElComun(out, { cualquiera: true }); }
-}
+const firmasDelRegistro = (estado) => require('./signature-log.js').firmas(estado, { cualquiera: true }).firmas.map((f) => f.renglon);
+const noSeLee = (e) => `no pude leer ${e.archivo || 'gates.log'}: ${e.code || e.message}`;
 
 /**
  * La firma del dueño más vieja posterior a `desde` (ms): `{ firma }` (null si no hay) o `{ problema }` si el registro
@@ -144,9 +131,7 @@ function firmasDeGates(estado) {
  */
 function firmaDelDuenoDesde(estado, desde) {
   let firmas = [];
-  try { firmas = firmasDeGates(estado); } catch (e) {
-    return e.code === 'ENOENT' ? { firma: null } : { problema: `no pude leer ${e.archivo || 'gates.log'}: ${e.code || e.message}` };
-  }
+  try { firmas = firmasDelRegistro(estado); } catch (e) { return { problema: noSeLee(e) }; }
   for (const j of firmas) {
     if (j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
     const ts = horaDeLaFirma(j);
@@ -305,10 +290,11 @@ function tipeoConfirmado(estado, ahora) {
   return resolverTipeo({ estado, ahora }).confirmado || null;
 }
 
-// la hora (ms) de la firma más nueva del dueño en persona, o null: un click en un cuadro también dice que está
-function ultimaFirmaDelDueno(estado) {
+// la hora (ms) de la firma más nueva del dueño en persona, o null: un click en un cuadro también dice que está. Con el
+// registro ilegible, la de ahora: no saber si firmó cuenta como presente. `alFallar` recibe el motivo
+function ultimaFirmaDelDueno(estado, { ahora = Date.now(), alFallar } = {}) {
   let firmas = [];
-  try { firmas = firmasDeGates(estado); } catch (_) { return null; }
+  try { firmas = firmasDelRegistro(estado); } catch (e) { if (alFallar) alFallar(noSeLee(e)); return ahora; }
   let ultima = null;
   for (const j of firmas) {
     if (j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
@@ -347,7 +333,12 @@ function status(o = {}) {
       : 'no hay registro de un mensaje tipeado por la persona en esta máquina: cuenta como presente' });
   }
   // una firma suya más nueva que el último mensaje también es presencia: contestó un cuadro sin tipear
-  const f = ultimaFirmaDelDueno(estado);
+  let sinRegistro = null;
+  const f = ultimaFirmaDelDueno(estado, { ahora, alFallar: (motivo) => { sinRegistro = motivo; } });
+  if (sinRegistro) {
+    problemas.push(sinRegistro);
+    return out({ away: false, reason: 'no pude leer si la persona firmó: cuenta como presente' });
+  }
   const firmo = f !== null && (t.at === null || f > t.at);
   const ultima = firmo ? f : t.at;
   // hay mensajes anotados y ninguno confirmado como de la persona (sólo turnos programados, por ejemplo): no hay presencia

@@ -14,7 +14,8 @@
  * 1701 corridas de pruebas, en 95 sesiones. Después de cortar, la sesión dio las pruebas por verdes en 158, y en 12 de
  * ésas lo que vio mostraba fallas. Después, en sombra, habría frenado 851 veces en 64 sesiones: frenar corta demasiadas
  * corridas que estaban bien, y el rojo tapado ya lo ataja el cierre de pruebas. Por eso SÓLO AVISA, nunca frena, y no
- * está en el modo sombra (scripts/lib/shadow-mode.js la deja fuera aunque un perfil viejo la nombre).
+ * está en el modo sombra (scripts/lib/shadow-mode.js la deja fuera aunque un perfil viejo la nombre). El texto sale del
+ * reglamento (command-rules.json): su fila puede callarla con «pasa», no volverla un freno.
  *
  * El aviso sale una vez por sesión (sin sesión, una vez por día): repetido en cada comando sería ruido. Cada corte se
  * anota igual, como `aviso`, en el registro de frenos.
@@ -193,13 +194,10 @@ function decidir(evento, { env = process.env, home = os.homedir() } = {}) {
     try { const v = require('./test-scope.js').analizar(cmd, { cwd, powershell: tool === 'PowerShell' }); if (v && v.veredicto === 'frena') return { frena: false }; } catch (_) { /* sin el lector, se sigue */ }
   }
   if (!cut) return { frena: false };
+  const a = require('./shadow-mode.js').answer({ fact: 'output-cut', read: 'ok', form: tool === 'PowerShell' ? 'powershell' : 'bash', detail: cut.corte });
+  if (a.answer === 'pass') return { frena: false };
   if (!primeraVez(sesion, home, e.agent_id || null)) return { frena: false, corte: true, avisa: false, regla: RULE_CUT };
-  return {
-    frena: false, corte: true, avisa: true, regla: RULE_CUT,
-    motivo: `ℹ️ TYCON test-scope-guard [${RULE_CUT}]: las pruebas pasan por «${cut.corte}». El tubo devuelve el código de salida de «${cut.corte}» y tapa el rojo, y no se ve nada hasta el final. `
-      + 'Mejor: mandá la salida a un archivo y leé el archivo: <comando> > /tmp/run.log 2>&1; echo "salida=$?"; y después tail o grep sobre /tmp/run.log (guides/test-execution-discipline.md). '
-      + 'Esto no frena, y no se repite en esta sesión.',
-  };
+  return { frena: false, corte: true, avisa: true, regla: RULE_CUT, motivo: `ℹ️ TYCON test-scope-guard [${RULE_CUT}]: ${a.why}${a.next && ` Mejor: ${a.next}`}` };
 }
 
 // ── ¿la sesión dio algo por verde después de la salida cortada? ─────────────────────────────────────────────────

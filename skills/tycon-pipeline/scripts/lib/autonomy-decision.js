@@ -223,8 +223,8 @@ const TOPE_RETOMAS_DELEGADAS = 2;
 function claveDelRepo(repo) {
   if (!repo) return null;
   try {
-    const r = require('child_process').spawnSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
-    if (r.status === 0 && r.stdout.trim()) return fs.realpathSync(r.stdout.trim());
+    const comun = require('./path-resolver.js').gitOut(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 10000 });
+    if (comun) return fs.realpathSync(comun);
   } catch (_) { /* sigue con la ruta */ }
   try { return fs.realpathSync(repo); } catch (_) { return path.resolve(repo); }
 }
@@ -237,15 +237,14 @@ function claveDelRepo(repo) {
 function origenDelRepo(repo) {
   if (!repo) return null;
   try {
-    const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true });
-    const r = git('remote');
-    if (r.status !== 0) return null;
-    const nombres = r.stdout.split('\n').map((x) => x.trim()).filter(Boolean);
+    const git = (...a) => require('./path-resolver.js').gitOut(repo, a, { timeout: 10000 });
+    const remotos = git('remote');
+    if (remotos === null) return null;
+    const nombres = remotos.split('\n').map((x) => x.trim()).filter(Boolean);
     const nombre = nombres.includes('origin') ? 'origin' : nombres.length === 1 ? nombres[0] : null;
     if (!nombre) return null;
-    const u = git('remote', 'get-url', nombre);
-    if (u.status !== 0 || !u.stdout.trim()) return null;
-    return require('./adhoc-foreign-save.js').normalizarUrl(u.stdout.trim(), repo) || null;
+    const url = git('remote', 'get-url', nombre);
+    return url ? require('./adhoc-foreign-save.js').normalizarUrl(url, repo) || null : null;
   } catch (_) { return null; }
 }
 
@@ -260,12 +259,12 @@ function origenesDelRepo(repo) {
   if (!repo) return [];
   try {
     // el error se lee por su texto: git con el idioma fijo (clean-git-env.js)
-    const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo();
-    const git = (...a) => require('child_process').spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8', timeout: 10000, windowsHide: true, env });
+    const { idiomaFijo, runGit } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+    const git = (...a) => runGit(repo, a, { timeout: 10000, env: idiomaFijo() });
     const r = git('remote');
     // una carpeta que no es un repo no tiene remotos: se reconoce por su carpeta, como antes. Con un `.git` adentro (roto,
     // sin HEAD, o un archivo que apunta a otro lado) o una configuración que no se lee, no se sabe de qué repo es
-    if (r.status !== 0) return /not a git repository \(or any/i.test(String(r.stderr || '')) && !fs.existsSync(path.join(repo, '.git')) ? [] : null;
+    if (r.status !== 0) return /not a git repository \(or any/i.test(r.err) && !fs.existsSync(path.join(repo, '.git')) ? [] : null;
     const fa = require('./adhoc-foreign-save.js');
     const out = new Set();
     // una carpeta, con la del repo principal (en un worktree, un clon hecho del principal tiene ésa de remoto)
@@ -277,11 +276,11 @@ function origenesDelRepo(repo) {
       }
     };
     conSuPrincipal(repo);
-    for (const n of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
+    for (const n of r.out.split('\n').map((x) => x.trim()).filter(Boolean)) {
       for (const extra of [[], ['--push']]) {
         const u = git('remote', 'get-url', '--all', ...extra, n);
         if (u.status !== 0) return null;
-        for (const url of u.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
+        for (const url of u.out.split('\n').map((x) => x.trim()).filter(Boolean)) {
           const norm = fa.normalizarUrl(url, repo);
           if (norm) out.add(norm);
           // un remoto que es una carpeta de esta máquina (un clon hecho de un worktree): también su principal

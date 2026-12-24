@@ -529,7 +529,73 @@ const { copiaConPerfil } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts
 const markerDe = (arbol, home, sid, args) => spawnSync('node', [arbol.marker, ...conLista(args)], {
   encoding: 'utf8', cwd: home, env: conVentana({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid }),
 });
+// lo que dice cada firma del registro común
+const resumenesFirmados = (home) => require('../../../../scripts/lib/signature-log.js').firmas(estadoDe(home)).firmas.map((f) => String(f.renglon.resumen));
 const gatesDe = (home) => { try { return fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+
+// T-2200: en los repos del arnés que nombra team-repos.json (el del árbol que corre), abrir por delegación y ampliar sin
+// firma no le mandan aviso al dueño: queda el renglón ADHOC_NOTICE_LOGGED en adhoc.log. En un producto, como siempre: sin
+// canal en la casa de prueba, frena. Sin poder escribir el renglón, frena igual que sin aviso.
+// 🔴 Falla con: el aviso que sigue saliendo (o frenando) en un repo del arnés, un producto que abre sin aviso, o un
+//    renglón que no se escribió y el carril que abre igual.
+test('AdhocSet_ReposDelArnes_SinAvisoConElRenglon — T-2200', (t) => {
+  const arbol = copiaConPerfil(t, null);
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arbol.raiz, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const coord = 'sess-coord';
+  const destino = 'sess-dest';
+  const casaCon = (nombre) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const repo = path.join(home, nombre);
+    spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+    spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo })}\n`);
+    return { home, repo };
+  };
+  const pedido = (archivos) => JSON.stringify({ reason: 'arreglo del sp de deudas', maxFiles: 5, datos: 'sin-cambio', allowedFiles: archivos });
+  const porDelegacion = ({ home }, archivos) => spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido(archivos), '--for-session', destino], { encoding: 'utf8', cwd: home, windowsHide: true,
+    env: conVentana({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: coord }, { delegadaPor: coord }) });
+  const avisos = (home) => adhocLog(home).filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED');
+  // un repo del arnés: abre por delegación sin aviso, con su renglón
+  const arnes = casaCon('tycon-harness');
+  const abre = porDelegacion(arnes, ['src/a.test.js']);
+  assert.equal(abre.status, 0, `${abre.stdout}${abre.stderr}`);
+  assert.doesNotMatch(abre.stderr, /sin aviso a la persona/);
+  assert.equal(declaracion(arnes.home, destino).via, 'delegacion');
+  assert.deepStrictEqual(avisos(arnes.home).map((e) => [e.que, e.destino, e.reason]), [['abrio', destino, 'arreglo del sp de deudas']]);
+  assert.match(avisos(arnes.home)[0].texto, /^Arreglo rápido: la coordinadora abrió el de la sesión sess-dest/);
+  // la misma sesión amplía su lista sin otra firma: tampoco hay aviso, queda el renglón
+  const env = { ...process.env, HOME: arnes.home, USERPROFILE: arnes.home, CLAUDE_CODE_SESSION_ID: destino };
+  delete env.NODE_OPTIONS;
+  const amplia = spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido(['src/a.test.js', 'src/b.test.js'])], { encoding: 'utf8', cwd: arnes.repo, windowsHide: true, env });
+  assert.equal(amplia.status, 0, `${amplia.stdout}${amplia.stderr}`);
+  assert.doesNotMatch(amplia.stderr, /el aviso a la persona no salió/);
+  assert.deepStrictEqual(avisos(arnes.home).map((e) => e.que), ['abrio', 'sumo']);
+  // un producto: el aviso de siempre, que sin canal frena; ningún renglón en su lugar
+  const producto = casaCon('juguete-producto');
+  const niega = porDelegacion(producto, ['src/a.test.js']);
+  assert.equal(niega.status, 1, `${niega.stdout}${niega.stderr}`);
+  assert.match(niega.stderr, /sin aviso a la persona, la coordinadora no abre el arreglo rápido/);
+  assert.equal(declaracion(producto.home, destino), null);
+  assert.deepStrictEqual(avisos(producto.home), []);
+  // en el arnés, la pestaña sin permisos («hecho y avisado») avisa como siempre: sin canal, frena y no deja el renglón
+  const avisada = casaCon('tycon-harness');
+  const sinPermisos = spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido(['src/a.test.js'])], { encoding: 'utf8', cwd: avisada.repo, windowsHide: true,
+    env: conVentana({ ...process.env, HOME: avisada.home, USERPROFILE: avisada.home, CLAUDE_CODE_SESSION_ID: destino }, { via: 'avisado' }) });
+  assert.equal(sinPermisos.status, 1, `${sinPermisos.stdout}${sinPermisos.stderr}`);
+  assert.match(sinPermisos.stderr, /sin aviso a la persona/);
+  assert.deepStrictEqual(avisos(avisada.home), []);
+  // en el arnés, sin poder escribir el renglón: frena como sin aviso
+  const sinRegistro = casaCon('tycon-harness');
+  fs.mkdirSync(path.join(estadoDe(sinRegistro.home), 'adhoc.log'), { recursive: true });
+  const frena = porDelegacion(sinRegistro, ['src/a.test.js']);
+  assert.equal(frena.status, 1, `${frena.stdout}${frena.stderr}`);
+  assert.match(frena.stderr, /sin aviso a la persona, la coordinadora no abre el arreglo rápido \(no pude escribir en adhoc\.log/);
+  assert.equal(declaracion(sinRegistro.home, destino), null);
+});
 
 // 🔴 Falla con: un carril sin número que guarda el 8 de fábrica en vez del tope de la organización.
 test('T17 AdhocSet_SinNumero_GuardaElTopeDeLaOrganizacion @story-8.182 @ac-15', (t) => {
@@ -556,7 +622,7 @@ test('T18 AdhocSet_CarrilAbierto_ConservaSuNumero @story-8.182 @ac-16', (t) => {
   const r = markerDe(arbol, home, 'sess-a', ['adhoc', 'set', '{"reason":"arreglo del sp de deudas, sigue"}']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).maxFiles, 8);
-  assert.ok(!gatesDe(home).some((g) => g.name === 'adhoc-lane:sobre-cupo-signed'), 'sin la firma de sobre cupo');
+  assert.ok(!require('../../../../scripts/lib/signature-log.js').firmas(estadoDe(home)).firmas.some((f) => f.renglon.name === 'adhoc-lane:sobre-cupo-signed'), 'sin la firma de sobre cupo');
   // y el portón de edición lo mide con su 8, no con el 5 del perfil
   const repo = '/w/MiRepo';
   const files = Array.from({ length: 6 }, (_, i) => `${repo}/src/f${i}.cs`);
@@ -2339,8 +2405,7 @@ test('T1 AdhocSet_DatosSinCambio_EnElCuadroYAnotado @story-8.196 @ac-1 @ac-5', (
   const set = adhocLog(home).filter((e) => e.kind === 'ADHOC_SET');
   assert.equal(set.length, 1);
   assert.equal(set[0].datos, 'sin-cambio', 'el campo va dentro del evento ADHOC_SET');
-  const firmado = fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8');
-  assert.ok(firmado.includes(SIN_CAMBIO), 'el resumen que firma la persona lo dice');
+  assert.ok(resumenesFirmados(home).some((x) => x.includes(SIN_CAMBIO)), 'el resumen que firma la persona lo dice');
   // el cuadro de la firma (el que muestra la persona) también, y otro `datos` da otro cuadro
   const fuentes = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'signature-sources.js'));
   const partes = (p) => fuentes.partesDe({ firma: 'adhoc-lane', palabras: ['marker.js', 'adhoc', 'set', p] });
@@ -2395,7 +2460,7 @@ test('T5 CarrilViejoSinDatos_SigueAndando @story-8.196 @ac-4', () => {
   r = markerCli(home, 'ses-d6', ['adhoc', 'set', JSON.stringify({ reason: 'el botón del comprobante, y su texto' })]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(declaracion(home, 'ses-d6').datos, 'sin-cambio');
-  assert.ok(fs.readFileSync(path.join(estadoDe(home), 'gates.log'), 'utf8').split('\n').filter((l) => l.includes('el botón del comprobante, y su texto')).some((l) => l.includes(SIN_CAMBIO)), 'el cuadro lo sigue diciendo');
+  assert.ok(resumenesFirmados(home).some((x) => x.includes('el botón del comprobante, y su texto') && x.includes(SIN_CAMBIO)), 'el cuadro lo sigue diciendo');
 });
 
 test('T22 AdhocSet_CambianSobreCarrilAbierto_NoCambiaYMandaACerrar @story-8.196 @ac-4', () => {

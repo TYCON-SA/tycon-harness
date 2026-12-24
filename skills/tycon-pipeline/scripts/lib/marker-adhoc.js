@@ -1144,6 +1144,17 @@ function cmdAdhoc(sub, payloadJson) {
       if (!allowedFiles.every((f) => LISTA.raizDe(f))) return 'no sé de qué repo es cada archivo de la lista: pasar el tope lo aprueba el click de la persona';
       return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.sobreCupoDeUnaPersona({ repos: LISTA.reposDeLaLista(allowedFiles) });
     };
+    // en los repos del arnés que nombra team-repos.json, abrir por delegación o ampliar sin firma no le manda aviso al
+    // dueño (T-2200, decisión 99): queda en adhoc.log y lo cuenta el parte del día. Un archivo sin repo, un producto en la
+    // lista o lo que no se pudo leer: el aviso de siempre. Sin el renglón escrito, como sin aviso
+    const soloAlRegistro = () => {
+      try {
+        return allowedFiles.length > 0 && allowedFiles.every((f) => LISTA.raizDe(f))
+          && require('../../../../scripts/lib/who-signs.js').delegacion.porQueNoSonDelArnes(LISTA.reposDeLaLista(allowedFiles)) === null;
+      } catch (_) { return false; }
+    };
+    const anotarSinAviso = (que, texto) => (appendLog('adhoc.log', { kind: 'ADHOC_NOTICE_LOGGED', que, destino, reason, texto })
+      ? { ok: true } : { ok: false, motivo: 'no pude escribir en adhoc.log el renglón que en los repos del arnés reemplaza el aviso' });
     // por delegación, el dueño se entera antes de la constancia, por los canales del perfil: sin entrega, no hay arreglo
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
@@ -1196,12 +1207,13 @@ function cmdAdhoc(sub, payloadJson) {
       }
       const so = require('./save-ok.js');
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
-      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
+      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
       // el de una pestaña sin permisos lo abrió la propia sesión, sin firma: «hecho y avisado»
       const quien = registro && registro.via === 'avisado' ? `la sesión ${registro.sesion} abrió sin firma (pestaña sin permisos)` : 'la coordinadora abrió';
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
-      const a = so.avisar({ texto: `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, sin tocar lo sensible.${delRojo}`,
-        canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
+      const texto = `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, sin tocar lo sensible.${delRojo}`;
+      const a = !(registro && registro.via === 'avisado') && viaPedida === 'delegacion' && soloAlRegistro() ? anotarSinAviso('abrio', texto)
+        : so.avisar({ texto, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
       const sinAviso = LISTA.negativaDelegada('sin-aviso', a.ok ? null : `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})`);
       return sinAviso ? { codigo: 1, motivo: sinAviso } : null;
     };
@@ -1228,7 +1240,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);
     const firmas = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
     // la misma regla que mira el freno: pasar el tope es otra firma
-    const firmaDelPedido = firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista });
+    const firmaDelPedido = firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel });
     // el arreglo de un rojo de CI: sólo sobre el pedido en rojo de esta sesión, dentro de su repo y su tope, sin lo sensible
     if (payload.ciRojo !== undefined) {
       // sobre un arreglo común abierto heredaría su lista y su tope: se cierra uno y se abre el otro
@@ -1280,8 +1292,9 @@ function cmdAdhoc(sub, payloadJson) {
     if (ampliacion.ok) {
       const agregadosRel = ampliacion.agregados.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos));
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
-      const a = require('./save-ok.js').avisar({ texto: enUnRenglon(`Arreglo rápido: la sesión ${destino} sumó a su lista firmada, sin otra firma: ${agregadosRel.join(', ')} («${reason}»).`),
-        canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
+      const texto = enUnRenglon(`Arreglo rápido: la sesión ${destino} sumó a su lista firmada, sin otra firma: ${agregadosRel.join(', ')} («${reason}»).`);
+      const a = soloAlRegistro() ? anotarSinAviso('sumo', texto)
+        : require('./save-ok.js').avisar({ texto, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
       if (a.ok) r = { codigo: 0, via: actual.via, sinFirma: true, agregados: agregadosRel };
       else console.error(`marker.js adhoc set: la ampliación cumple para ir sin firma, pero el aviso a la persona no salió (${a.motivo}): sigue la firma de siempre.`);
     }

@@ -635,11 +635,11 @@ iteración que llegó a lanzar revisores: pedir dos veces el set de la misma vue
 sin revisores que lanzar (la vuelta sin código, que se cierra sola) tampoco. Más allá del
 tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
 - **un crítico de seguridad o de datos** (reglas SEC, TENANT, AUTH, NEXTSEC, SIGNALR-C, MIGRATION, DRIZZLE, y las que
-  sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y
-  preguntale: una vuelta más (`smart-reloop … --extra-round --approved-by "<el dueño>"`, que el dueño aprueba con su
-  click en el cuadro, o en la ventana de permiso donde llega; la cita ya no la autoriza), o eximirlo (`marker.js waive-critical`). La
-  vuelta extra no es trámite: pasado el tope, la firma el dueño; con el dueño ausente, la coordinadora designada por
-  delegación. Eximir el crítico sigue siendo de una persona.
+  sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y,
+  sin preguntarle antes, corré solo lo que recomendás: una vuelta más (`smart-reloop … --extra-round --approved-by
+  "<el dueño>"`) o eximirlo (`marker.js waive-critical`). Su cuadro o su ventana es la pregunta: «Sí» lo hace; con
+  «No», preguntale por el otro. La vuelta extra la firma el dueño; ausente, la coordinadora designada, por delegación.
+  Eximir el crítico sigue siendo de una persona.
   Sin eso, `complete-step prepare-commit` no cierra.
 - **lo demás** queda como deuda visible y el recorrido sigue sin otra vuelta: en `findings.json` con
   `"disposition": "deferred"` y `"deuda": "tope"` (`write-findings`), después `write-followups`. Si después de la

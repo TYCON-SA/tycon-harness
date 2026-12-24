@@ -11,8 +11,8 @@
  * remoto encendido (true o false), o null si no contestó una persona o no se pudo saber.
  *
  * Lo escribe `firmar()` de owner-window.js, por donde pasan las firmas de los guiones, y lo puede llamar cualquier
- * camino nuevo de firma. Los registros de cada guion y el renglón `-signed` de `gates.log` se siguen escribiendo; los
- * frenos que deciden con una firma la leen con `conFirmasDelComun` (la lectura doble, más abajo).
+ * camino nuevo de firma. Es el único registro de una firma: `gates.log` lleva los pasos, no quién aprobó. Los frenos que
+ * deciden con una firma la leen con `firmas` o, en su lugar entre los pasos, con `bitacoraConSucesos` (más abajo).
  *
  * Sin `strict` no lanza: si no puede escribir, devuelve `{ ok: false, error }`. `firmar()` lo llama en firme.
  * Los escapes del freno de seguridad no pasan por acá: su constancia se escribe al pedir la ventana, antes de la firma.
@@ -66,9 +66,9 @@ function maquina(huella) {
  * Agrega el renglón de una firma. `{ ok: true, path }` o `{ ok: false, error }`; con `strict`, en vez de devolver el
  * error lo tira: la firma no cuenta si no quedó en el registro.
  * `remoteControl`: si la sesión donde contestó la persona tenía el control remoto encendido; sin el dato, null.
- * `gatesLine`: el renglón `<firma>-signed` tal como quedó en gates.log. Con él, el renglón lleva su hora y, en `detail`, lo
- * que el guion le sumó (la story, la vuelta, las huellas, la ruta de la historia…), y `v: 2`: es el que leen los frenos
- * (`conFirmasDelComun`).
+ * `gatesLine`: el renglón `<firma>-signed`, con la forma en que lo leen los frenos. Con él, el renglón lleva su hora y, en
+ * `detail`, lo que el guion le sumó (la story, la vuelta, las huellas, la ruta de la historia…), `v: 2` y `gates_at`, el
+ * largo de gates.log en ese momento: dice entre qué pasos cayó la firma. Es el que leen los frenos (`firmas`).
  * `home`, `now` y `huella` se pasan en las pruebas.
  */
 function appendSignature({ signature, via, signer = null, orderedBy = null, target = null, reason = '', source = null, key = null, routed = false, remoteControl = null, gatesLine = null, strict = false, home, now = Date.now(), huella } = {}) {
@@ -84,6 +84,7 @@ function escribirFirma({ signature, via, signer, orderedBy, target, reason, sour
     if (!n) return { ok: false, error: `«${signature}» no es un id del catálogo de firmas` };
     const linea = gatesLine && typeof gatesLine === 'object' ? gatesLine : null;
     const horaDeLaLinea = linea && typeof linea.ts === 'string' ? Date.parse(linea.ts) : NaN;
+    const p = logPath(home);
     const renglon = {
       ts: new Date(Number.isFinite(horaDeLaLinea) ? horaDeLaLinea : now).toISOString(), signature, level: n.level, covers: n.covers, via, delegated: DELEGADAS.includes(via),
       signer, ordered_by: orderedBy, target, machine: maquina(huella), reason: una(reason, MOTIVO_MAX), source,
@@ -92,25 +93,24 @@ function escribirFirma({ signature, via, signer, orderedBy, target, reason, sour
       ...(key ? { key: String(key) } : {}),
       // la firma cerró un renglón que el freno desvió a la coordinadora (delegation-routing.js)
       ...(routed === true ? { routed: true } : {}),
-      ...(linea ? versionDos(linea) : {}),
+      ...(linea ? { ...versionDos(linea), gates_at: largoDe(path.join(path.dirname(p), 'gates.log')) } : {}),
     };
-    const p = logPath(home);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.appendFileSync(p, `${JSON.stringify(renglon)}\n`);
+    if (linea) anotarLargo(path.dirname(p));
     return { ok: true, path: p };
   } catch (e) {
     return { ok: false, error: e.code || e.message };
   }
 }
 
-// ── La lectura doble: el renglón -signed de gates.log y el registro común ────────────────────────────────────────────
+// ── La lectura de las firmas ─────────────────────────────────────────────────────────────────────────────────────────
 //
-// Los frenos que deciden con una firma leían el renglón `<firma>-signed` de gates.log. Desde la versión 2, `firmar()`
-// escribe en el común el renglón entero (`v: 2`). En cada carpeta de estado, el corte es la hora del primer renglón v 2:
-// antes del corte, las firmas salen de gates.log, como siempre; desde el corte, del común. Un renglón del común sin v 2
-// desde el corte (lo escribió un código de antes) vale con su par de gates.log. Sin ningún v 2 en la carpeta, lo que se lee
-// es gates.log, igual que antes. Lo que el común escribe solo, sin renglón -signed (el salteo del merge, la emergencia),
-// tampoco cuenta ahora: no es una firma que lean los frenos.
+// Una firma que leen los frenos es un renglón del común con `v: 2` y `gates_at`. Las de antes están escritas de otras dos
+// formas, y se leen también:
+//   · el renglón `<firma>-signed` de gates.log, que la conversión (más abajo) pasa al común como suceso `signature`;
+//   · un renglón `v: 2` sin `gates_at`, que se escribía a la par de su `-signed`: es la misma firma que ese suceso.
+// Lo que el común escribe solo, sin `v: 2` (el salteo del merge, la emergencia), no es una firma que lean los frenos.
 
 const VERSION = 2;
 // lo que el renglón -signed dice con sus propios campos; lo demás lo sumó el guion y va en `detail`
@@ -178,70 +178,69 @@ function leerComun(estado, { estricto = false } = {}) {
 }
 
 /**
- * Los renglones de gates.log que leyó un freno (`renglones`, en su orden), con las firmas desde el corte sacadas del
- * común. Sin ningún renglón v 2 en la carpeta, devuelve los mismos renglones.
- * Desde el corte, una firma vale sólo si está en los dos registros, y en su lugar de gates.log (los frenos deciden por
- * el orden del registro, no por la hora). Cada `-signed` de gates.log desde el corte:
- *   · con su renglón v 2 (la misma firma, hora, sesión y destino: lo escribió el mismo `firmar()`), cuenta, y queda el
- *     renglón de gates.log: el contenido lo decide gates.log, como hasta ahora, y el común sólo confirma que está;
- *   · con un renglón del común sin v 2 que lo empareja (el código de antes), queda el de gates.log;
- *   · sin ninguno de los dos, no cuenta.
- * Una firma v 2 sin su renglón en gates.log tampoco cuenta: mientras se escriben los dos, borrar uno solo basta para que
- * una firma deje de valer, como hasta ahora. Es la lectura de los frenos a los que una firma les da permiso.
- * `cualquiera`: la de los frenos a los que una firma les quita permiso (la presencia del dueño, las exenciones que le
- * sacan el ok de guardar a la coordinadora). Ahí perder una firma afloja, así que cuenta la de cualquiera de los dos
- * registros: cada `-signed` de gates.log queda (el emparejado, sacado del común), y al final, en el orden del común, las
- * firmas v 2 sin su renglón. Esos frenos leen todas las firmas y filtran después: el orden no les importa.
- * `estricto`: ver `leerComun`.
+ * De cada renglón `-signed` convertido (`viejas`), si el común lo respalda. Antes del primer renglón `v: 2` del común, o
+ * sin ninguno, la firma estaba sólo en gates.log, y vale. Desde ahí se escribían los dos: vale con su par, que es su
+ * renglón `v: 2` (la misma firma, hora, sesión y destino) o uno sin `v` de la misma vía a menos de dos minutos (el código
+ * de antes). `{ pares, sueltas }`: un sí o no por renglón, y los `v: 2` sin `gates_at` que no tienen su `-signed`.
  */
-function conFirmasDelComun(estado, renglones, { estricto = false, cualquiera = false } = {}) {
-  const { filas } = leerComun(estado, { estricto });
-  const primera = filas.find((c) => c && !esSuceso(c) && c.v === VERSION && Number.isFinite(hora(c)));
-  if (!primera) return renglones;
+function conPar(nativas, viejas) {
+  const aLaPar = nativas.filter((c) => c.v === VERSION && !Number.isInteger(c.gates_at));
+  const primera = nativas.find((c) => c.v === VERSION && Number.isFinite(hora(c)));
+  if (!primera) return { pares: viejas.map(() => true), sueltas: aLaPar };
   const corte = hora(primera);
-  const desdeElCorte = (o) => !(hora(o) < corte);
   const clave = (o) => JSON.stringify([o.name, hora(o), o.sesion == null ? null : o.sesion, o.destino == null ? null : o.destino]);
-  const nuevas = [];
   const porClave = new Map();
-  const viejas = [];
-  for (const c of filas) {
-    if (!c || esSuceso(c) || typeof c.signature !== 'string' || !desdeElCorte(c)) continue;
-    if (c.v !== VERSION) { viejas.push(c); continue; }
-    const r = comoRenglonDeGates(c);
-    const k = clave(r);
+  for (const c of aLaPar) {
+    const k = clave(comoRenglonDeGates(c));
     if (!porClave.has(k)) porClave.set(k, []);
-    porClave.get(k).push(nuevas.length);
-    nuevas.push(r);
+    porClave.get(k).push(c);
   }
-  const viejaUsada = new Set();
-  const conParViejo = (o) => {
-    const i = viejas.findIndex((c, k) => !viejaUsada.has(k) && `${c.signature}-signed` === o.name && (VIA_DEL_RENGLON[c.via] || c.via) === o.via
-      && (c.ordered_by || null) === (o.sesion || null) && (c.target == null || (o.destino || null) === c.target) && Math.abs(hora(c) - hora(o)) <= PAR_MS);
-    if (i < 0) return false;
-    viejaUsada.add(i);
-    return true;
-  };
-  const out = [];
+  const sinVersion = nativas.filter((c) => c.v !== VERSION && !(hora(c) < corte));
   const usadas = new Set();
-  for (const o of renglones) {
-    if (!esFirmaDeGates(o) || !desdeElCorte(o)) { out.push(o); continue; }
+  const pares = viejas.map((o) => {
     const lista = porClave.get(clave(o));
-    // emparejada: queda el renglón de gates.log, que es el que decide el contenido (la historia, la vuelta, la huella);
-    // el común sólo confirma que la firma está
-    if (lista && lista.length) { usadas.add(lista.shift()); out.push(o); continue; }
-    if (cualquiera || conParViejo(o)) out.push(o);
-  }
-  if (cualquiera) nuevas.forEach((r, i) => { if (!usadas.has(i)) out.push(r); });
-  return out;
+    if (lista && lista.length) { usadas.add(lista.shift()); return true; }
+    if (hora(o) < corte) return true;
+    const par = sinVersion.find((c) => !usadas.has(c) && `${c.signature}-signed` === o.name && (VIA_DEL_RENGLON[c.via] || c.via) === o.via
+      && (c.ordered_by || null) === (o.sesion || null) && (c.target == null || (o.destino || null) === c.target) && Math.abs(hora(c) - hora(o)) <= PAR_MS);
+    if (par) usadas.add(par);
+    return Boolean(par);
+  });
+  return { pares, sueltas: aLaPar.filter((c) => !usadas.has(c)) };
 }
 
 /**
- * Lo que lee un freno cuando el registro común no se lee: lo de gates.log. Con `cualquiera` (los frenos a los que una
- * firma les quita permiso), los mismos renglones, como antes del corte. Sin él, sin las firmas: un freno al que una firma
- * le da permiso no se lo da sin el común, y sigue contando todo lo demás (las vueltas lanzadas, los pedidos).
+ * Las firmas de la carpeta `estado`: `{ firmas: [{ renglon, gates_at }], rotos }`, con el renglón `<firma>-signed` que
+ * leen los frenos. Antes convierte lo que quede en gates.log. Tira (con su `code`) si no puede convertir o leer: no saber
+ * qué firmas hay no es «no hay».
+ * Sin `cualquiera`, las que dan permiso. `cualquiera`: la de los frenos a los que una firma les quita permiso (la presencia
+ * del dueño, las exenciones que le sacan el ok de guardar a la coordinadora). Ahí perder una firma afloja: cuentan también
+ * las que quedaron en uno solo de los dos registros de antes, y un común que perdió renglones tira.
+ * `estricto`: un renglón de firma que no se lee, o un archivo de más de 128 MB, también tiran.
+ * `soloLeer`: lo que quede en gates.log se junta en memoria y no se escribe nada. Es de quien lee la casa de la cuenta
+ * aunque `HOME` diga otra (los salteos): una prueba que pregunta no le escribe a esa casa.
  */
-function sinElComun(renglones, { cualquiera = false } = {}) {
-  return cualquiera ? renglones : renglones.filter((o) => !esFirmaDeGates(o));
+function firmas(estado, { estricto = false, cualquiera = false, soloLeer = false } = {}) {
+  // lo pendiente va antes que el común: si otro lo convierte en el medio, una firma sale repetida y no falta
+  const pendientes = soloLeer ? convertirAdentro(estado, { soloLeer }).nuevos.map((l) => JSON.parse(l)) : [];
+  if (!soloLeer) convertirSucesos(estado);
+  const { filas, rotos } = leerComun(estado, { estricto });
+  filas.push(...pendientes);
+  if (cualquiera) {
+    const m = leerMarca(estado);
+    if (m && m.comun > largoDe(path.join(estado, FILE))) throw Object.assign(new Error('el registro común de firmas perdió renglones'), { code: 'EINTEGRIDAD', archivo: FILE });
+  }
+  const todas = filas.filter((c) => c && c.event === 'signature' && c.signature && typeof c.signature === 'object');
+  const viejas = todas.filter((c) => !c.unreadable);
+  if (estricto && viejas.length < todas.length) throw Object.assign(new Error('gates.log tiene un renglón de firma que no se lee'), { code: 'EILEGIBLE' });
+  const nativas = filas.filter((c) => c && !esSuceso(c) && typeof c.signature === 'string');
+  const { pares, sueltas } = conPar(nativas, viejas.map((c) => c.signature));
+  const out = viejas.filter((c, i) => cualquiera || pares[i]).map((c) => ({ renglon: c.signature, gates_at: c.gates_at }));
+  for (const c of nativas) {
+    const conLugar = c.v === VERSION && Number.isInteger(c.gates_at);
+    if (conLugar || (cualquiera && sueltas.includes(c))) out.push({ renglon: comoRenglonDeGates(c), gates_at: conLugar ? c.gates_at : null, native: true });
+  }
+  return { firmas: out, rotos: rotos + todas.length - viejas.length };
 }
 
 /**
@@ -403,22 +402,24 @@ function soloSucesosEn(archivo) {
   try { return soloSucesos(fs.readFileSync(archivo, 'utf8')); } catch (_) { return false; }
 }
 
-// ── La designación y las respuestas: sucesos del común, con su copia en gates.log ──────────────────────────────────
+// ── La designación, las respuestas y las firmas de antes: sucesos del común ─────────────────────────────────────────
 //
 // Quién es la coordinadora (`relay-designation`, su confirmación y su retiro) y la respuesta a una pregunta de revisión
-// (`review-answer`) se escriben en el común como `{ ts, event, <event>: <el renglón>, gates_at, copia }`, y se leen sólo
-// de ahí. En gates.log queda una copia del renglón con `en_comun: <copia>`, para las versiones de antes, que la leen ahí:
-// así volver atrás no hace valer a una coordinadora retirada ni deja que un «skip» viejo tape un «review» nuevo. Nadie
-// nuevo lee la copia. `gates_at`: el largo de gates.log al escribir el renglón; con él, quien mezcla los sucesos con los
-// renglones de gates.log los pone en su lugar (las horas de los dos archivos no se comparan).
+// (`review-answer`) se escriben en el común como `{ ts, event, <event>: <el renglón>, gates_at, copia }`, y se leen
+// sólo de ahí. En gates.log queda una copia del renglón con `en_comun: <copia>`, para las versiones de antes, que la
+// leen ahí: así volver atrás no hace valer a una coordinadora retirada ni deja que un «skip» viejo tape un «review»
+// nuevo. Nadie nuevo lee la copia. Una firma no deja copia: se escribe en el común con su propia forma, y el suceso
+// `signature` es sólo el de las viejas, que estaban en gates.log. `gates_at`: el largo de gates.log al escribir el
+// renglón; con él, quien mezcla los sucesos con los renglones de gates.log los pone en su lugar (las horas de los dos
+// archivos no se comparan).
 //
 // La conversión: los renglones de esos nombres que están en gates.log sin `en_comun` (los de antes, y los que escribió
 // una versión vieja después de volver atrás) pasan al común, cada uno una sola vez, con su posición en gates.log y
 // `migrated: true`. La hace el primer lector o escritor que la necesita, con un candado; sólo agrega. Hasta dónde se
-// convirtió lo dice una marca propia (`signatures-converted.json`); cada renglón convertido lleva la huella del texto y
-// la posición que lo trajo, así que perder la marca no repite nada. Una copia de gates.log sin su renglón en el común
-// dice que el común perdió renglones: entonces no se convierte, `sucesos` tira y cada lector da su veredicto de registro
-// ilegible (no saber qué pasó no es «no pasó nada»). Vaciar gates.log no borra a la coordinadora ni las respuestas.
+// convirtió lo dice una marca propia (`signatures-converted.json`); cada renglón convertido lleva la huella del texto
+// que lo trajo, así que perder la marca no repite nada. Una copia de gates.log sin su renglón en el común dice que el
+// común perdió renglones: entonces no se convierte, `sucesos` tira y cada lector da su veredicto de registro ilegible
+// (no saber qué pasó no es «no pasó nada»). Vaciar gates.log no borra a la coordinadora, las respuestas ni las firmas.
 
 const EN_COMUN = 'en_comun';
 // Las clases de sucesos que se convierten: `re` busca el nombre en el texto del renglón (barato, antes de leerlo) y `es`
@@ -426,11 +427,14 @@ const EN_COMUN = 'en_comun';
 const SUCESOS = Object.freeze({
   designation: Object.freeze({ re: /"relay-designation(?:-confirmed)?"/, es: (o) => !!o && typeof o === 'object' && (o.name === 'relay-designation' || o.name === 'relay-designation-confirmed') }),
   answer: Object.freeze({ re: /"review-answer"/, es: (o) => !!o && typeof o === 'object' && o.name === 'review-answer' }),
+  // sin las comillas del final: un renglón de firma cortado también se mira (pasa como ilegible)
+  signature: Object.freeze({ re: /-signed/, es: esFirmaDeGates }),
 });
 const haySuceso = (texto) => Object.values(SUCESOS).some((c) => c.re.test(texto));
 const MARCA = 'signatures-converted.json';
-// una marca de otra versión no vale: se relee gates.log desde el principio, y la huella de cada renglón evita repetir
-const VERSION_MARCA = 1;
+// una marca de otra versión no vale: se relee gates.log desde el principio, y la huella de cada renglón evita repetir.
+// 2: con las firmas
+const VERSION_MARCA = 2;
 const CANDADO = 'signatures-converted.lock';
 const CANDADO_VIEJO_MS = 60 * 1000;
 // sin nada que convertir, la marca se mueve recién cuando lo releído pasa de esto: un lector no escribe en cada lectura
@@ -505,10 +509,13 @@ function conCandado(estado, fn) {
   try { return fn(); } finally { try { fs.rmSync(lock, { force: true }); } catch (_) { /* lo saca el próximo, por viejo */ } }
 }
 
-/** La conversión, con el candado tomado. `{ convertidos }`; tira si no puede leer gates.log o el común, o escribirlos. */
-function convertirAdentro(estado) {
+/**
+ * La conversión, con el candado tomado. `{ convertidos }`; tira si no puede leer gates.log o el común, o escribirlos.
+ * `soloLeer`: no escribe, no pide el candado y devuelve en `nuevos` los renglones que escribiría.
+ */
+function convertirAdentro(estado, { soloLeer = false } = {}) {
   const g = gatesDesde(estado, desdeLaMarca(estado));
-  if (!g) return { convertidos: 0, hasta: 0 };
+  if (!g) return { convertidos: 0, hasta: 0, nuevos: [] };
   const { st, desde, buf, cola } = g;
   // la marca llega hasta el último fin de renglón; un renglón entero sin su fin todavía se convierte igual (como se leía
   // antes) y se vuelve a mirar al completarse, con la misma huella
@@ -531,11 +538,13 @@ function convertirAdentro(estado) {
     const texto = partes[i];
     pos += Buffer.byteLength(texto) + (i < partes.length - 1 ? 1 : 0);
     if (!haySuceso(texto)) continue;
-    let o;
-    try { o = JSON.parse(texto); } catch (_) { continue; }
-    const tipo = tipoDe(o);
+    let o = null;
+    try { o = JSON.parse(texto); } catch (_) { /* roto, o el último a medio escribir */ }
+    // un renglón de firma que no se lee pasa como ilegible: podría ser una exención. El último, sin su fin, se mira después
+    const roto = !o && i < partes.length - 1 && SUCESOS.signature.re.test(texto);
+    const tipo = roto ? 'signature' : tipoDe(o);
     if (!tipo) continue;
-    if (o[EN_COMUN] != null) {
+    if (o && o[EN_COMUN] != null) {
       if (!comun().copias.has(String(o[EN_COMUN]))) throw Object.assign(new Error('el registro común no tiene renglones que gates.log dice que se escribieron'), { code: 'EINTEGRIDAD', archivo: FILE });
       continue;
     }
@@ -544,21 +553,33 @@ function convertirAdentro(estado) {
     const sha = shaDe(texto);
     if (comun().shas.has(sha)) continue;
     comun().shas.add(sha);
-    nuevos.push(JSON.stringify({ ts: typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o, gates_at: pos, migrated: true, gates_sha: sha, ...(SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
+    nuevos.push(JSON.stringify({ ts: o && typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o || {}, ...(roto ? { unreadable: true } : {}), gates_at: pos, migrated: true, gates_sha: sha, ...(o && SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
   }
+  if (soloLeer) return { convertidos: 0, hasta, nuevos };
   if (nuevos.length) fs.appendFileSync(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
   moverMarca(estado, st, hasta, cola);
   return { convertidos: nuevos.length, hasta };
 }
 
 function moverMarca(estado, st, hasta, cola) {
+  escribirMarca(estado, { ino: st.ino, offset: hasta, cola: cola(hasta) });
+}
+/** `comun`: lo más largo que se vio el común. Sólo crece: uno más corto perdió renglones (`firmas`). */
+function escribirMarca(estado, donde) {
+  const antes = leerMarca(estado);
+  const comun = Math.max(antes && antes.comun > 0 ? antes.comun : 0, largoDe(path.join(estado, FILE)));
   const tmp = path.join(estado, `${MARCA}.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify({ v: VERSION_MARCA, ino: st.ino, offset: hasta, cola: cola(hasta) }));
+  fs.writeFileSync(tmp, JSON.stringify({ v: VERSION_MARCA, ...donde, comun }));
   fs.renameSync(tmp, path.join(estado, MARCA));
+}
+/** Después de escribir una firma: la marca anota el largo nuevo del común, sin moverse de donde estaba en gates.log. */
+function anotarLargo(estado) {
+  const { ino = null, offset = 0, cola = '' } = leerMarca(estado) || {};
+  try { escribirMarca(estado, { ino, offset, cola }); } catch (_) { /* la firma ya quedó; sin el largo, no se ve si después se pierde */ }
 }
 
 /**
- * Pasa al común los renglones de la designación y de las respuestas que están en gates.log de `estado` sin `en_comun`.
+ * Pasa al común los renglones de las clases de `SUCESOS` que están en gates.log de `estado` sin `en_comun`.
  * `{ convertidos }`; tira si no puede leer gates.log o el común, escribirlos, o si el común perdió renglones. Sólo agrega.
  */
 function convertirSucesos(estado) {
@@ -609,9 +630,11 @@ function appendSuceso(estado, tipo, linea, { defer = null } = {}) {
 
 /**
  * Los sucesos `tipo` del común de `estado`, en su orden, después de convertir lo pendiente: `[{ renglon, gates_at }]`,
- * con el renglón tal como se escribió en gates.log. Tira si no se puede convertir o leer el común.
+ * con el renglón tal como se escribió en gates.log. Con `signature`, las firmas (`firmas`, que toma las mismas
+ * `opciones`). Tira si no se puede convertir o leer el común.
  */
-function sucesos(estado, tipo) {
+function sucesos(estado, tipo, opciones = {}) {
+  if (tipo === 'signature') return firmas(estado, opciones).firmas;
   convertirSucesos(estado);
   const out = [];
   for (const c of leerComun(estado).filas) {
@@ -621,36 +644,43 @@ function sucesos(estado, tipo) {
   return out;
 }
 
-/** Los renglones de un archivo JSONL con el byte donde termina cada uno (`fin`); sin el archivo, ninguno; uno roto no cuenta. */
-function leerConPosicion(archivo) {
+/**
+ * Los renglones de un archivo JSONL con el byte donde termina cada uno (`fin`); sin el archivo, ninguno; uno roto no
+ * cuenta. `filtro(texto)`: cuáles se leen, por su texto crudo.
+ */
+function leerConPosicion(archivo, filtro = null) {
   let buf;
   try { buf = fs.readFileSync(archivo); } catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
   const out = [];
   let pos = 0;
   for (const texto of buf.toString('utf8').split('\n')) {
     pos += Buffer.byteLength(texto) + 1;
-    if (!texto.trim()) continue;
+    if (!texto.trim() || (filtro && !filtro(texto))) continue;
     try { out.push({ renglon: JSON.parse(texto), fin: Math.min(pos, buf.length) }); } catch (_) { /* un renglón roto no cuenta */ }
   }
   return out;
 }
 
 /**
- * Los renglones de gates.log de `estado` con los sucesos del común en su lugar: los renglones de esos nombres que trae
- * gates.log (las copias y los ya convertidos) se sacan, y cada suceso entra antes del primer renglón que termina después
- * de su `gates_at`. Los sucesos se leen antes que gates.log: así ninguno escrito en el medio cae más allá de su final.
- * Uno con `gates_at` mayor que el largo de gates.log es de antes de que se vaciara: va antes de todo. Uno sin `gates_at`
- * va por su hora, al final de los de su hora. `{ renglones }`; tira como `sucesos`, y lo que no se lee de gates.log
- * lleva `archivo: 'gates.log'`. `tipos`: los sucesos a poner (por defecto, todos).
+ * Los renglones de gates.log de `estado` con los sucesos del común en su lugar: los renglones de esas clases que trae
+ * gates.log (las copias y los ya convertidos) se sacan, y cada suceso va donde está hoy su renglón: la copia, por su id,
+ * o el original si se convirtió. Uno que gates.log ya no tiene (vaciado, recortado) es de antes de todo. Una firma nueva
+ * no deja renglón: va por su `gates_at`, después del renglón que terminaba ahí. Los sucesos se leen antes que gates.log:
+ * así ninguno escrito en el medio cae más allá de su final. Uno sin lugar ni `gates_at` va por su hora, al final de los de
+ * su hora. `{ renglones }`; tira como `sucesos`, y lo que no se lee de gates.log lleva `archivo: 'gates.log'`.
+ * `tipos`: los sucesos a poner (por defecto, todos). `cualquiera`: ver `firmas`. `filtro(texto)`: qué otros renglones de
+ * gates.log se leen, por su texto crudo.
  */
-function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS) } = {}) {
+function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS), cualquiera = false, filtro = null } = {}) {
   const lista = [];
-  for (const t of tipos) lista.push(...sucesos(estado, t));
+  for (const t of tipos) lista.push(...sucesos(estado, t, { cualquiera }));
   const archivo = path.join(estado, 'gates.log');
   let deGates;
-  try { deGates = leerConPosicion(archivo); } catch (e) { throw Object.assign(e, { archivo: 'gates.log' }); }
-  // cada suceso va donde está hoy su renglón en gates.log: la copia (por su id) o, si se convirtió de una versión
-  // anterior, el renglón original. Uno que gates.log ya no tiene (vaciado, recortado) es de antes de todo
+  let largo;
+  try {
+    deGates = leerConPosicion(archivo, filtro && ((texto) => filtro(texto) || tipos.some((t) => SUCESOS[t].re.test(texto))));
+    largo = largoDe(archivo);
+  } catch (e) { throw Object.assign(e, { archivo: 'gates.log' }); }
   const quitar = (o) => tipos.some((t) => SUCESOS[t].es(o));
   const dondeCopia = new Map();
   const dondeTexto = new Map();
@@ -659,17 +689,31 @@ function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS) } = {}) {
     if (renglon[EN_COMUN] != null) dondeCopia.set(String(renglon[EN_COMUN]), fin);
     else { const k = JSON.stringify(renglon); if (!dondeTexto.has(k)) dondeTexto.set(k, fin); }
   }
-  const lugar = new Map(lista.map((s) => [s, s.copia && dondeCopia.has(s.copia) ? dondeCopia.get(s.copia) : (dondeTexto.has(JSON.stringify(s.renglon)) ? dondeTexto.get(JSON.stringify(s.renglon)) : -1)]));
+  const lugarDe = (s) => {
+    // medio byte más: después del renglón que terminaba en `gates_at`, y antes del que sigue
+    if (s.native) return s.gates_at === null || s.gates_at > largo ? -1 : s.gates_at + 0.5;
+    if (s.copia && dondeCopia.has(s.copia)) return dondeCopia.get(s.copia);
+    const k = JSON.stringify(s.renglon);
+    return dondeTexto.has(k) ? dondeTexto.get(k) : -1;
+  };
+  const lugar = new Map(lista.map((s) => [s, lugarDe(s)]));
   // estable: dos con la misma posición quedan en el orden del común
   const conPos = lista.filter((s) => s.gates_at !== null || lugar.get(s) >= 0).sort((a, b) => lugar.get(a) - lugar.get(b));
+  // una firma nueva con su hora más de un minuto antes que el paso que tiene delante es de un gates.log que se vació y
+  // volvió a crecer: también va antes de todo, para que no conteste un paso que vino después
+  const deAntes = [];
   const out = [];
+  let previo = null;
+  const poner = (s) => (s.native && previo && Date.parse(s.renglon.ts) < Date.parse(previo.ts) - 60 * 1000 ? deAntes : out).push(s.renglon);
   let k = 0;
-  while (k < conPos.length && lugar.get(conPos[k]) < 0) out.push(conPos[k++].renglon);
+  while (k < conPos.length && lugar.get(conPos[k]) < 0) deAntes.push(conPos[k++].renglon);
   for (const { renglon, fin } of deGates) {
-    while (k < conPos.length && lugar.get(conPos[k]) <= fin) out.push(conPos[k++].renglon);
+    while (k < conPos.length && lugar.get(conPos[k]) <= fin) poner(conPos[k++]);
+    previo = renglon;
     if (!quitar(renglon)) out.push(renglon);
   }
-  while (k < conPos.length) out.push(conPos[k++].renglon);
+  while (k < conPos.length) poner(conPos[k++]);
+  out.unshift(...deAntes);
   for (const s of lista.filter((x) => x.gates_at === null && lugar.get(x) < 0)) {
     const t = Date.parse(s.renglon.ts);
     let i = out.length;
@@ -679,7 +723,7 @@ function bitacoraConSucesos(estado, { tipos = Object.keys(SUCESOS) } = {}) {
   return { renglones: out };
 }
 
-module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, MARCA, EN_COMUN, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, conFirmasDelComun, sinElComun, appendEscape, readEscapes, soloSucesos, soloSucesosEn, appendSuceso, convertirSucesos, sucesos, bitacoraConSucesos, leerConPosicion };
+module.exports = { FILE, VIAS, VERSION, ESCAPES_FILE, MARCA, SUCESOS, EN_COMUN, logPath, appendSignature, remoteControlDe, signaturePathsFor, lastSignatureFor, signedSince, comoRenglonDeGates, firmas, appendEscape, readEscapes, soloSucesos, soloSucesosEn, appendSuceso, convertirSucesos, sucesos, bitacoraConSucesos, leerConPosicion };
 
 // El gancho de shell: `printf '<renglón>' | node signature-log.js escape --state <carpeta>`; sale 1 si bypass.log falló.
 if (require.main === module) {

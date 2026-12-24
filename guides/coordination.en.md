@@ -654,6 +654,16 @@ The harness controls this, not anyone's memory:
   large run, gate, pass in flight, reservation or «go» in force), `owner-wait` gives it to the first one in the queue:
   the reservation if it waits for a pass, the «go» if it waits for a gate. The coordinator tells it to start.
   `coordination.js status` shows the reservation, the «go» in force and the queue.
+- **The «go» promises what the turn gives, and the second place is given by itself too.** On 23/12 `grant` said «it is
+  hers for 10 min» several times and then `take` gave 77, and the coordinator handed out the turn by hand more than
+  fifteen times (T-2192). Now `grant` and `take` ask the same question (`heavy-turn.js fits`): two at most, the second
+  with free memory at or above the floor, and a «go» not yet taken holds a place. One that does not fit is refused with
+  the reason and the time. With only large runs going, `owner-wait` gives the second place to the first in the queue
+  that waits for a gate, once the first run has gone for five minutes and the load is two per core or less; on Windows,
+  which does not measure memory, it does not give it by itself. The session turn no longer holds a place between batches:
+  that day, with two given, nobody ran on a free machine. Each batch takes a free place when it runs. And a small gate
+  takes its session out of the queue: one that had already run its tests that way got the «go» three times without
+  using it.
 - **The pass without the pipeline also asks for the turn.** A session without a pipeline run (one the coordinator
   opened for a fix, or a loose one) launches its pass with the Agent or Workflow tool, with no marker to count it. On
   23/11 at 05:45, with several of those at once, the machine ran out of processes. The `agile-pass-turn.js` hook looks
@@ -1128,8 +1138,11 @@ lane does not name is still judged by the run. The four pieces read the same rul
   (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner); the fix never touches anything sensitive
   (the list in `scripts/lib/signatures.js`: signatures, guards, notices, permissions, the profile), which goes with the
   owner's signature; and before it opens, one line reaches the owner through the notice channels, with the
-  session, the reason and the quota: with no delivery, there is no fix. The designated session does not declare it
-  for itself.
+  session, the reason and the quota: with no delivery, there is no fix. In the harness repos named in
+  `team-repos.json` that line is not sent (decision 99): a line is left in `adhoc.log` and the daily report
+  (`scripts/metrics/daily-control-changes.js`) counts them and says which; if the line cannot be written, there is no fix.
+  Widening the list without another signature works the same. A list with a file in a product, or whose repo cannot be
+  told, notifies as always. The designated session does not declare it for itself.
 - **From another machine.** The coordinator on another machine asks the designated session of the target machine for it,
   by message, and that session declares it as above. The message is a request, not an authorization: what authorizes
   it is the team profile and the designation the owner confirmed. With no designated session on the target machine, the
@@ -1173,7 +1186,10 @@ is green, closes the fix.
 the branch of each repo in the lane: if the branch is pushed and has an open pull request, it waits for it like the close
 of a story, and if it goes red it says "Camino corto (rama …)" with the fix command (`--ci-red <request>`). Not pushed,
 no pull request, or no answer from the platform in 10 seconds: it waits for nothing and leaves it in `gates.log`. The
-close neither waits nor fails because of this.
+close neither waits nor fails because of this. In the harness repos, with a live coordinator, the result (and that of
+the wait for a red fix) is not sent through the channels: it stays in `gates.log` with `aviso: 'cuidador'`, and the
+coordinator gets it from the pull request keeper. With no live coordinator, or with a product repo among those of the
+short path, it notifies as always.
 
 **A change to the data is not a short path.** On opening, the session answers whether the change alters where a piece of
 data comes from or who can see it (`"datos": "sin-cambio"` or `"cambian"`); with «cambian» it does not open, and an open
