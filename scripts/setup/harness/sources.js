@@ -84,9 +84,13 @@ function slashed(p, platform) {
  * o simples si trae algo que adentro de las dobles se interpreta.
  */
 function gitAt(dir, platform = process.platform) {
-  const d = platform === 'win32' ? slashed(dir, platform) : String(dir);
-  if (/^[\p{L}\p{M}\p{N}_@%+=:./~-]+$/u.test(d)) return `git -C ${d}`;
-  return `git -C ${/["$`\\!]/.test(d) ? `'${d.replace(/'/g, "'\\''")}'` : `"${d}"`}`;
+  return `git -C ${pasteArg(platform === 'win32' ? slashed(dir, platform) : String(dir))}`;
+}
+/** Un argumento de un comando para pegar, con comillas sólo si las necesita (las mismas reglas que `gitAt`). */
+function pasteArg(text) {
+  const d = String(text);
+  if (/^[\p{L}\p{M}\p{N}_@%+=:./~-]+$/u.test(d)) return d;
+  return /["$`\\!]/.test(d) ? `'${d.replace(/'/g, "'\\''")}'` : `"${d}"`;
 }
 
 // ── git ──────────────────────────────────────────────────────────────────────────────────────────
@@ -735,7 +739,7 @@ function plan(src, { env = process.env, home = os.homedir(), also = [] } = {}) {
     const colliding = collidingUntracked(src.dir, src.ref, env);
     const blocking = colliding.filter((f) => !REGENERABLE.some((re) => re.test(f)));
     if (blocking.length) {
-      return Object.assign(base, { ok: false, reason: `${src.name}: lo publicado agrega archivos que acá existen sin trackear: ${blocking.join(', ')} — movelos o borralos (${g} stash push -u -- ${blocking.join(' ')})` });
+      return Object.assign(base, { ok: false, reason: `${src.name}: lo publicado agrega archivos que acá existen sin trackear: ${blocking.join(', ')} — movelos o borralos (${g} stash push -u -- ${blocking.map(pasteArg).join(' ')})` });
     }
     return Object.assign(base, { ok: true, reason: null, setAside: colliding });
   }
@@ -1032,7 +1036,7 @@ function normalizeEol(dir, { env = process.env, platform = process.platform, mod
  * antes del `reset --hard` se aparta en un stash propio y después se reaplica, con su índice (`popStash`); si la
  * reaplicación choca, queda en el stash y se dice (el reset a secas lo
  * borraría sin copia). Lo SIN SEGUIR no se aparta: quien llama mira antes que nada suyo esté en el camino (`reset --hard`
- * pisa sin avisar un archivo sin seguir en una ruta que vuelve — `repoint.js` lo frena en la vuelta de la llave).
+ * pisa sin avisar un archivo sin seguir en una ruta que vuelve).
  * @returns {{ ok, reason, kept }}  kept = lo local quedó en `git stash list` (no se pudo reaplicar sobre previous)
  */
 function revert(src, previous, { env = process.env } = {}) {
@@ -1059,11 +1063,83 @@ function revert(src, previous, { env = process.env } = {}) {
   return { ok: true, kept: true, reason: `${src.name}: lo que tenías sin commitear no se pudo reaplicar sobre ${String(previous).slice(0, 7)}: quedó en ${gitAt(src.dir)} stash list` };
 }
 
+// ── ¿trae las skills? (la guarda: nadie queda sin skills) ───────────────────────────────────────────────────────────
+// Una versión cuyo árbol no trae `skills/tycon-pipeline` no se aplica a la fuente de la que esta máquina saca las
+// skills. Las preguntas contestan en TRES estados, con los mismos nombres que sus mellizas de los respaldos de arranque
+// (`skills_at` de `bootstrap-fallback.sh` y `.ps1`): `yes` (las trae) · `no` (git contestó que no) · `unknown` (no se pudo
+// mirar; `reason` dice por qué). «No pude mirar» nunca es «no»: quien pregunta no avanza y lo dice. Si «no pude leer el
+// árbol de lo instalado» se leyera como «de acá no salen las skills», la guarda se saltearía y una punta sin skills
+// seguiría su camino. `hasSkills` y `providesSkills` son la misma respuesta en `true` / `false` / `null`.
+// Las usa sólo harness.js: el programa de una versión anterior, que en una actualización corre con este archivo ya
+// cargado, no las pide.
+
+const SKILLS_MARK = 'skills/tycon-pipeline';
+const sha7 = (s) => (s ? String(s).slice(0, 7) : '—');
+
+/** ¿El árbol de ese commit trae `skills/tycon-pipeline`? @returns {{ status: 'yes'|'no'|'unknown', reason: string|null }} */
+function skillsAt(dir, rev, { env } = {}) {
+  const r = git(dir, ['ls-tree', '-d', '--name-only', `${rev}^{tree}`, '--', SKILLS_MARK], { env, timeout: 10000 });
+  if (!r.ok) return { status: 'unknown', reason: r.timedOut ? 'git no contestó a tiempo' : (firstLine(r.err) || `git salió ${r.status}`) };
+  return { status: r.out.split('\n').map((l) => l.trim()).includes(SKILLS_MARK) ? 'yes' : 'no', reason: null };
+}
+/** Lo mismo, en `true` / `false` / `null` = no se pudo mirar (no es «no»). */
+function hasSkills(dir, rev, opts) {
+  const at = skillsAt(dir, rev, opts);
+  return at.status === 'unknown' ? null : at.status === 'yes';
+}
+
+/**
+ * ¿De esa fuente salen las skills de esta máquina? La de agent-skills, siempre (la copia vieja de las skills). La del
+ * arnés, sólo cuando no hay una copia aparte —la máquina de un solo árbol— y lo instalado trae las skills. En la
+ * máquina de dos copias el arnés NO lo es: tiene que poder seguir a `main` aunque `main` vuelva a un árbol anterior a
+ * la unión, y las skills siguen en la otra copia.
+ * @returns {{ status: 'yes'|'no'|'unknown', reason: string|null }}  `unknown`: no se pudo leer el árbol de lo instalado
+ */
+function skillsFrom(state, src, { env } = {}) {
+  if (!src) return { status: 'no', reason: null };
+  if (src.name === 'agent_skills') return { status: 'yes', reason: null };
+  if (((state && state.sources) || []).some((s) => s && s.name === 'agent_skills')) return { status: 'no', reason: null };
+  const at = skillsAt(src.dir, 'HEAD', { env });
+  return at.status === 'unknown' ? { status: 'unknown', reason: `no pude leer el árbol de lo instalado (HEAD) en ${src.dir} (${at.reason})` } : at;
+}
+/** Lo mismo, en `true` / `false` / `null` = no se pudo mirar (no es «no salen»: quien pregunta no avanza). */
+function providesSkills(state, src, opts) {
+  const from = skillsFrom(state, src, opts);
+  return from.status === 'unknown' ? null : from.status === 'yes';
+}
+
+/**
+ * Lo que `doctor` dice de una fuente de la que salen las skills cuando lo último traído no las trae: el texto, o
+ * `null`. Sólo lecturas del clon.
+ */
+function withoutSkillsNote(state, src, { env } = {}) {
+  // «no pude leer» se DICE: callarlo sería darlo por «de acá no salen las skills»
+  const from = skillsFrom(state, src, { env });
+  if (from.status === 'unknown') return `fuente ${src.name}: no pude mirar si de acá salen las skills de esta máquina — ${from.reason}: update no avanza esta fuente hasta poder leerlo`;
+  if (from.status !== 'yes') return null;
+  const tip = refState(src.dir, `refs/remotes/origin/${src.ref || MAIN_REF}`, { env });
+  const here = head(src.dir, { env });
+  // lo que no se pudo leer se dice; una punta que todavía no se trajo, no
+  if (tip.status === 'problem') return `fuente ${src.name}: no pude leer lo publicado (origin/${src.ref || MAIN_REF}): ${tip.reason}: no sé si trae las skills`;
+  if (!here) return `fuente ${src.name}: no pude leer lo instalado (HEAD de ${src.dir}): no sé si lo publicado trae las skills`;
+  if (tip.status !== 'ok' || tip.sha === here) return null;
+  const now = skillsAt(src.dir, 'HEAD', { env });
+  const there = skillsAt(src.dir, tip.sha, { env });
+  if (now.status === 'unknown' || there.status === 'unknown') {
+    const what = now.status === 'unknown' ? `lo instalado (HEAD, ${sha7(here)})` : `lo publicado (origin/${src.ref || MAIN_REF}, ${sha7(tip.sha)})`;
+    return `fuente ${src.name}: no pude mirar si ${what} trae las skills (${(now.status === 'unknown' ? now : there).reason}): update no la aplica hasta poder leerlo`;
+  }
+  if (now.status !== 'yes' || there.status !== 'no') return null;
+  if (ancestor(src.dir, tip.sha, here, env) === true) return null;   // lo traído ya está contenido: no hay nada que aplicar
+  return `fuente ${src.name}: lo publicado (origin/${src.ref || MAIN_REF}, ${sha7(tip.sha)}) no trae las skills (${SKILLS_MARK}): no se aplica; esta máquina sigue en ${sha7(here)}, con sus skills`;
+}
+
 module.exports = {
   STASH_MSG, REGENERABLE, INSTALLED_BRANCH, MAIN_REF, SYNC_REF, DEFAULT_BUDGET_S, PUBLIC_REMOTES_FILE, previousRef,
   git, head, origin, branch, isRepo, isBare, remoteTip, detect, thirdPartyDirs, excludedFor, isClean,
   fetch, check, plan, advance, revert, budgetOf, secondsText, originMismatch, isNetworkError,
   remoteIdentity, webBase, publicRemotes, isPublicRemote, channelRef, versionAt, assess, offInstalledBranch, untrackedInTheWay,
   collidingPaths, ownCommits, defaultBranch, refState, commitState, ancestor, ancestorState,
-  crlfOnDisk, normalizeEol, gitEnv, gitAt,
+  crlfOnDisk, normalizeEol, gitEnv, gitAt, pasteArg,
+  SKILLS_MARK, skillsAt, hasSkills, skillsFrom, providesSkills, withoutSkillsNote,
 };

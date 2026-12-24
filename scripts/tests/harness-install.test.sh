@@ -28,7 +28,7 @@
 #
 #   T29 · la máquina del equipo en la TRANSICIÓN: el clon del arnés empieza a traer skills/, agents/ y
 #         packs/ y el aplicador real, en cada arranque y con --check, dice lo mismo que antes, no mueve nada y no registra
-#         piezas nuevas; `doctor` lo dice una vez; una carpeta real que no es un clon de agent-skills sigue avisando.
+#         piezas nuevas; `doctor` lo dice una vez, en amarillo; una carpeta real que no es un clon de agent-skills sigue avisando.
 #   T30 · settings.json y ~/.codex/hooks.json quedan iguales, por nombre y por valor, antes y después;
 #         los hooks de la ruta fija ~/.claude/agent-skills y los enlaces de ~/.codex/skills, intactos.
 #         Las dos usan `harness_lab_team_machine … real` (el árbol de trabajo de verdad, historia de juguete unida).
@@ -38,7 +38,7 @@
 #         de ese clon da rojo y la línea dice de qué raíz salió. Y el espejo: lo que ESCRIBE (los hooks de settings.json)
 #         sigue nombrando lo instalado, también con `TYCON_SKILLS_DIR` puesta. Sin skills en ningún lado, sale 1.
 #   LAB · el propio laboratorio de la máquina del equipo, en sus dos variantes: historia unida de verdad, la
-#         forma de la máquina, el corte y el retorno. Lo usan T29, T30 y las pruebas de la llave.
+#         forma de la máquina, el corte y el retorno. Lo usan T29, T30 y la guarda de harness-update.test.sh (T35).
 #   T37 · la máquina NUEVA: una HOME vacía, UN clon del repo unido y `harness.js install` → una
 #         fuente, los cuatro enlaces, las skills de terceros restituidas desde la historia local (sin red), `doctor` sin
 #         rojos y ningún hook registrado dos veces, se llame al aplicador por la carpeta del clon o por el enlace
@@ -546,7 +546,7 @@ fi
 # Lo que las pruebas del carril dan por cierto de `harness_lab_team_machine` (scripts/tests/lib/harness-lab.sh), en sus dos
 # variantes: historia UNIDA de verdad (el repo unido contiene los commits del viejo: el clon viejo avanza en línea recta),
 # la forma de la máquina (clon real con cosas sin versionar, ignoradas y un stash; los enlaces a su interior), y el corte
-# y el retorno. Un laboratorio que no fuera así daría verde en T29 y en la llave sin haber probado nada.
+# y el retorno. Un laboratorio que no fuera así daría verde en T29 y en la guarda sin haber probado nada.
 if suite_part 2 && corre LAB; then
   top_names() { harness_lab_git "$LAB_REMOTE_TREE" ls-tree --name-only "$1" | tr '\n' ' '; }
   # harness_lab_links con cada destino en la forma de LAB_TREE (en Windows, `readlink` lo da en la del bash)
@@ -683,10 +683,13 @@ PY
   # por él, lo retiró `install`)
   case "$PIECES" in *" new=[] gone=[] links=$PLACE_NAME") ok "T29 no registra piezas nuevas: las mismas que antes del corte, y el único enlace es el lugar (${PIECES%% *} piezas)" ;; *) mal "T29 las piezas cambiaron: $PIECES" ;; esac
   DOCTOR="$(harness_lab_isolated harness doctor 2>&1)"
-  [ "$(printf '%s\n' "$DOCTOR" | grep -c 'dos clones: en transición')" = 1 ] && printf '%s\n' "$DOCTOR" | grep 'dos clones: en transición' | grep '^  ✓ ' >/dev/null \
-    && ok "T29 doctor lo dice UNA vez, como dato" || mal "T29 doctor: $(printf '%s\n' "$DOCTOR" | grep -c 'dos clones') mención(es) — $(printf '%s\n' "$DOCTOR" | grep 'dos clones' | head -2)"
-  [ "$(printf '%s\n' "$DOCTOR_BEFORE" | grep -c 'dos clones')" = 0 ] && ok "T29 (espejo) antes del corte doctor no lo dice" || mal "T29 doctor lo decía antes del corte"
-  [ "$(printf '%s\n' "$DOCTOR" | doctor_alarms)" = "$(printf '%s\n' "$DOCTOR_BEFORE" | doctor_alarms)" ] && ok "T29 …y la transición no suma ni un rojo ni un aviso a doctor" \
+  # las dos copias, en amarillo: UN aviso con el camino (migrate --to-home), ningún rojo (con un rojo la comprobación de salud
+  # volvería atrás cada versión en esta máquina)
+  [ "$(printf '%s\n' "$DOCTOR" | grep -c 'dos copias de las skills')" = 1 ] && printf '%s\n' "$DOCTOR" | grep 'dos copias de las skills' | grep '^  ! ' | grep 'migrate --to-home' >/dev/null \
+    && ok "T29 doctor lo dice UNA vez, como aviso, con el camino (migrate --to-home)" || mal "T29 doctor: $(printf '%s\n' "$DOCTOR" | grep -c 'dos copias') mención(es) — $(printf '%s\n' "$DOCTOR" | grep 'dos copias' | head -2)"
+  [ "$(printf '%s\n' "$DOCTOR_BEFORE" | grep -c 'dos copias')" = 0 ] && ok "T29 (espejo) antes del corte doctor no lo dice" || mal "T29 doctor lo decía antes del corte"
+  [ "$(printf '%s\n' "$DOCTOR" | doctor_alarms | grep -v 'dos copias de las skills')" = "$(printf '%s\n' "$DOCTOR_BEFORE" | doctor_alarms)" ] && [ "$(printf '%s\n' "$DOCTOR" | grep -c '^  ✗ ')" = "$(printf '%s\n' "$DOCTOR_BEFORE" | grep -c '^  ✗ ')" ] \
+    && ok "T29 …y fuera de ese aviso la transición no suma ni un rojo ni otro aviso a doctor" \
     || mal "T29 doctor suma alarmas: $(diff <(printf '%s\n' "$DOCTOR_BEFORE" | doctor_alarms) <(printf '%s\n' "$DOCTOR" | doctor_alarms) | head -6)"
 
   # (error) callar vale sólo para el estado conocido: el mismo clon viejo SIN su .git es una carpeta real cualquiera
@@ -1002,7 +1005,7 @@ PY
   # «todo en orden» (sin avisos: la copia pública) o «N aviso(s), nada en rojo» (el repo interno): lo que importa es 0 y ningún ✗
   [ "$RC" = 0 ] && [ "$(printf '%s\n' "$DOCTOR" | grep -c '^  ✗ ')" = 0 ] && printf '%s\n' "$DOCTOR" | grep -E '^(todo en orden|[0-9]+ aviso\(s\), nada en rojo)$' >/dev/null \
     && ok "T37 doctor: sale 0, nada en rojo" || mal "T37 doctor (rc $RC): $(printf '%s\n' "$DOCTOR" | grep -e '^  ✗ ' -e 'rojo' | head -4 | tr '\n' ' ') · última línea: $(printf '%s\n' "$DOCTOR" | tail -1)"
-  [ "$(printf '%s\n' "$DOCTOR" | grep -c 'dos clones')" = 0 ] && ok "T37 (espejo de T29) con un solo clon doctor no habla de «dos clones»" || mal "T37 doctor habla de dos clones en una máquina de uno: $(printf '%s\n' "$DOCTOR" | grep 'dos clones')"
+  [ "$(printf '%s\n' "$DOCTOR" | grep -c 'dos copias')" = 0 ] && ok "T37 (espejo de T29) con un solo clon doctor no habla de «dos copias»" || mal "T37 doctor habla de dos clones en una máquina de uno: $(printf '%s\n' "$DOCTOR" | grep 'dos clones')"
   if [ "$TP_ON" = 1 ]; then
     [ "$(tp_on_disk)" = "$TP_TOTAL" ] && ! grep -q 'no pude preguntar' "$HOME/.claude/.tycon-pipeline/harness/startup.log" 2>/dev/null \
       && ok "T37 las $TP_TOTAL skills de terceros del manifiesto quedaron en su lugar, restituidas desde la historia local (git sin red)" \
