@@ -577,7 +577,14 @@ test('T17 FillGate_Registrado @story-8.307 @ac-17: el gancho está en cada lista
   const benchRun = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'controls-bench', 'runner.js'), '--tool', 'claude', '--only', 'coordination-fill-gate.js', '--json', report], { encoding: 'utf8', env: process.env });
   assert.strictEqual(benchRun.status, 0, `${benchRun.stdout}\n${benchRun.stderr}`);
   const measured = JSON.parse(fs.readFileSync(report, 'utf8'));
-  assert.strictEqual(measured.ran, 2, benchRun.stdout);
+  // the gate's cases live in more than one bench file and some run on one system only: count the ones that apply here
+  const casesDir = path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'hooks');
+  const expected = fs.readdirSync(casesDir).filter((f) => f.endsWith('.json'))
+    .flatMap((f) => JSON.parse(fs.readFileSync(path.join(casesDir, f), 'utf8')).hooks || [])
+    .filter((h) => String(h.script || '').endsWith('/coordination-fill-gate.js'))
+    .flatMap((h) => (h.cases || []).filter((c) => { const so = c.so || h.so; const tools = c.tools || h.tools || ['claude', 'codex']; return (!so || so.includes(process.platform)) && tools.includes('claude'); }));
+  assert.ok(expected.length >= 2, 'casos del banco para el gancho');
+  assert.strictEqual(measured.ran, expected.length, benchRun.stdout);
   assert.strictEqual(Object.keys(measured.failed || {}).length, 0, benchRun.stdout);
 });
 

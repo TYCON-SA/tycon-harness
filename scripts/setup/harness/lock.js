@@ -103,8 +103,25 @@ function orphanReason({
   return now - m > hardStaleMs ? 'hard-cap' : null;
 }
 
+// En Windows, la carpeta que otro proceso acaba de borrar queda «borrándose» un momento, y crearla en ese momento da
+// EPERM aunque el permiso esté: se reintenta sólo ese error, hasta WIN_EPERM_RETRY_MS. Si el permiso falta de verdad,
+// sigue dando EPERM y sale ese error, sin esperar más
+const WIN_EPERM_RETRY_MS = 1000;
+const forTests = {
+  platform: () => process.platform,
+  mkdir: (p) => fs.mkdirSync(p),
+  nap: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+  now: () => Date.now(),
+};
 function mkdirExclusive(p) {
-  try { fs.mkdirSync(p); return true; } catch (e) { if (e && e.code === 'EEXIST') return false; throw e; }
+  const deadline = forTests.now() + WIN_EPERM_RETRY_MS;
+  for (;;) {
+    try { forTests.mkdir(p); return true; } catch (e) {
+      if (e && e.code === 'EEXIST') return false;
+      if (!(e && e.code === 'EPERM' && forTests.platform() === 'win32' && forTests.now() < deadline)) throw e;
+      forTests.nap(20);
+    }
+  }
 }
 function writeExtra(lockDir, extra) {
   // por un temporal y un rename: quien lo lee mientras se reescribe ve el viejo o el nuevo, nunca uno a medias
@@ -263,4 +280,5 @@ if (typeof STATE.setWriteGuard === 'function') STATE.setWriteGuard(assertStillMi
 module.exports = {
   STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS, TAKEOVER_STALE_MS, UNREADABLE_MS, HELD_VAR,
   LOCK_LOST, acquire, release, withLock, stillMine, assertStillMine, orphanReason, readOwner, ownerIsDead, writeExtra,
+  WIN_EPERM_RETRY_MS, forTests,
 };

@@ -6833,6 +6833,12 @@
       "requiere": []
     },
     {
+      "__nota": "qué texto de un comando corre y cuál no, en el archivo aparte del lector común (scripts/lib/shell-parse-texts.js) que lee lo que devuelve leerComando: el guion de un editor en el lugar sin efectos es texto, y uno que otro comando puede correr, o que el común deja sin dueño, no se exime. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-parse-texts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
       "raiz": "arnes",
       "ruta": "tests/bash-version-language.test.js",

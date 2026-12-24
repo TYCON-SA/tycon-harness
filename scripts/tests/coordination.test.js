@@ -4130,6 +4130,13 @@ test('T44 AdversarialTurn_TwoHeavyRuns_PassWaits @story-8.291 @ac-8: con dos eje
   assert.deepStrictEqual(r.heavy_runs.map((h) => h.session), ['Uma', 'Bea']);
   assert.match(r.turn, /Uma, 204 suites de repo/);
   assert.match(r.turn, /Bea, 129 suites de repo/);
+  assert.match(r.turn, /^Corren 2 ejecuciones grandes/);
+  // con tres corriendo (el tope en 3, decisión 134), la línea dice tres, no «dos»
+  slot(t, 2, { sid: 's-ana', session: 'Ana', what: '50 suites de repo' });
+  const tres = C.adversarialTurn({ ...t.opts, sessionId: 's-b' });
+  assert.match(tres.turn, /^Corren 3 ejecuciones grandes/);
+  assert.match(tres.turn, /Ana, 50 suites de repo/);
+  fs.rmSync(HTURN.slotFiles(t.home)[2]);
   // sólo la segunda (la primera terminó): también espera, y el formato de heavy_run es el de siempre
   fs.rmSync(HTURN.slotFiles(t.home)[0]);
   const s = C.adversarialTurn({ ...t.opts, sessionId: 's-b' });

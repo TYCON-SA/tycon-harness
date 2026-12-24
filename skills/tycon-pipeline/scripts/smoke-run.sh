@@ -182,7 +182,14 @@ case " $* " in
     RAIZ_REAL="$(node "$COMPARE_JS" raiz --covers "$COVERS" -- "$@" 2>/dev/null || true)"
     [ -n "$RAIZ_REAL" ] || RAIZ_REAL="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
     RUN_CMD=()
-    for a in "$@"; do RUN_CMD+=("${a//\{raiz\}/$RAIZ_REAL}"); done ;;
+    # sin `${a//…/$RAIZ_REAL}`: bash 5.2 (el de Git en Windows) le saca las `\` al reemplazo, y `C:\Users\…` queda `C:Users…`.
+    # Se corta y se pega: la raíz va tal cual
+    MARCA='{raiz}'
+    for a in "$@"; do
+      armado=''
+      while [[ "$a" == *"$MARCA"* ]]; do armado+="${a%%"$MARCA"*}$RAIZ_REAL"; a="${a#*"$MARCA"}"; done
+      RUN_CMD+=("$armado$a")
+    done ;;
 esac
 # Obligatorio para todo humo con criterios. Un humo que dice cubrir un AC
 # sin decir qué esperaba es el que convierte «verificado corriendo» en «terminó con 0».

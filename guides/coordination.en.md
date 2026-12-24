@@ -541,6 +541,12 @@ The harness controls this, not anyone's memory:
   extra pass's; until then it was 50, from what was measured on 15/11 on 16 GB (two gates running 4 at a time add up to
   ~2.4 GB at peak, and sessions were closed at 28 % free). The runner uses the `heavy-turn.js` of the repo it tests: a
   copy from before this change still asks for a single turn.
+- **How many at once (decision 134).** Two is the factory cap: `coordination.max_heavy_runs` (1 to 8) changes it, with
+  the usual order (the `TYCON_COORDINATION_MAX_HEAVY_RUNS` variable, the machine, the profile). From the second on, each
+  one starts with free memory at the floor, and a reservation counts as one place. Lowering the cap does not stop what
+  already runs: the next ones wait until they are below it. It applies only to harness tests on a machine with a
+  coordinator; it does not reach products. Until the production guard is reinstalled, put the key only in the team
+  profile: in a machine's configuration, a production guard installed earlier does not know it.
 - **The second place beside a reservation (T-1015).** One session's reservation takes one place, not the whole machine:
   with free memory at the same floor (`coordination.second_heavy_min_free_pct`, 40 % unless changed), the coordinator
   gives the other one. For a gate, with the "go" (`heavy-turn.js grant --to <session>`): the session takes the second

@@ -1153,7 +1153,7 @@ function cmdAdhoc(sub, payloadJson) {
           && require('../../../../scripts/lib/who-signs.js').delegacion.porQueNoSonDelArnes(LISTA.reposDeLaLista(allowedFiles)) === null;
       } catch (_) { return false; }
     };
-    const anotarSinAviso = (que, texto) => (appendLog('adhoc.log', { kind: 'ADHOC_NOTICE_LOGGED', que, destino, reason, texto })
+    const anotarSinAviso = (que, texto, riesgo = null) => (appendLog('adhoc.log', { kind: 'ADHOC_NOTICE_LOGGED', que, destino, reason, texto, ...(riesgo ? { riesgo } : {}) })
       ? { ok: true } : { ok: false, motivo: 'no pude escribir en adhoc.log el renglón que en los repos del arnés reemplaza el aviso' });
     // por delegación, el dueño se entera antes de la constancia, por los canales del perfil: sin entrega, no hay arreglo
     const antes = (viaPedida, registro) => {
@@ -1174,16 +1174,21 @@ function cmdAdhoc(sub, payloadJson) {
       // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
       // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
       // pasar el tope no: su riesgo alto lo abre siempre una persona
+      // en los repos del arnés que nombra team-repos.json, por delegación el riesgo alto y lo de fábrica los abre la
+      // coordinadora (decisión 98, T-2195): la misma medida que el freno (adhoc-list.js `listaDelArnes`); en duda, false
+      // sólo la delegación de verdad: el guion recibe como «delegacion» toda vía sin persona («hecho y avisado», el trámite),
+      // y ésas no se levantan (el freno tampoco: `rutinaSinPermisos` mide sin la delegación)
+      const delArnes = viaPedida === 'delegacion' && Boolean(registro) && registro.via === 'delegacion' && LISTA.listaDelArnes(conLaRama.lista, { riesgo: riesgoDeLaLista });
       const suspendido = viaPedida === 'delegacion' && !pasaElTope() && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
       const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
-      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido });
+      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido, delArnes });
       if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
       const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegadaDeFabrica('adhoc-lane');
-      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida });
+      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida, delArnes });
       if (negativa) return { codigo: 1, motivo: negativa };
       const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
       if (sinPersona) return { codigo: 1, motivo: sinPersona };
@@ -1211,10 +1216,15 @@ function cmdAdhoc(sub, payloadJson) {
       // el de una pestaña sin permisos lo abrió la propia sesión, sin firma: «hecho y avisado»
       const quien = registro && registro.via === 'avisado' ? `la sesión ${registro.sesion} abrió sin firma (pestaña sin permisos)` : 'la coordinadora abrió';
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
-      const texto = `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, sin tocar lo sensible.${delRojo}`;
-      const a = !(registro && registro.via === 'avisado') && viaPedida === 'delegacion' && soloAlRegistro() ? anotarSinAviso('abrio', texto)
+      // de riesgo alto en el arnés (decisión 98; en un producto, con el modo suspendido, el texto de siempre): el texto y el renglón nombran la regla y el archivo, y la
+      // coordinadora los lee en la terminal para nombrárselos al dueño
+      const deRiesgoAlto = delArnes && riesgoDeLaLista && riesgoDeLaLista.regla !== 'no-pude-saber'
+        ? { regla: riesgoDeLaLista.regla, archivo: riesgoDeLaLista.archivo ? LISTA.relDeLaLista(riesgoDeLaLista.archivo, carpetaDeLaLista) : null } : null;
+      const texto = `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, ${deRiesgoAlto ? `con ${LISTA.textoDelRiesgo(riesgoDeLaLista, { cwd: carpetaDeLaLista })}` : 'sin tocar lo sensible'}.${delRojo}`;
+      const a = !(registro && registro.via === 'avisado') && viaPedida === 'delegacion' && soloAlRegistro() ? anotarSinAviso('abrio', texto, deRiesgoAlto)
         : so.avisar({ texto, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
       const sinAviso = LISTA.negativaDelegada('sin-aviso', a.ok ? null : `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})`);
+      if (!sinAviso && deRiesgoAlto) console.error(`marker.js adhoc set: la coordinadora lo abre por delegación con ${LISTA.textoDelRiesgo(riesgoDeLaLista, { cwd: carpetaDeLaLista })}: quedó en adhoc.log con la regla y el archivo; nombráselos a la persona en el chat`);
       return sinAviso ? { codigo: 1, motivo: sinAviso } : null;
     };
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero

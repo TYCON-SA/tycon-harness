@@ -597,6 +597,118 @@ test('AdhocSet_ReposDelArnes_SinAvisoConElRenglon — T-2200', (t) => {
   assert.equal(declaracion(sinRegistro.home, destino), null);
 });
 
+// T-2195, decisión 98 y 99: en los repos del arnés que nombra team-repos.json, la coordinadora abre por delegación también
+// el camino corto de riesgo alto (producción, quién firma, lo sensible). No sale aviso por los canales: queda el renglón
+// ADHOC_NOTICE_LOGGED con la regla y el archivo, para el parte diario. Sin poder escribirlo, no se abre. En un producto,
+// como hoy: el riesgo alto lo abre una persona.
+// 🔴 Falla con: el riesgo alto del arnés negado a la coordinadora, el renglón sin la regla o sin el archivo, un aviso
+//    que dice «sin tocar lo sensible» cuando lo toca, un producto que lo abre por delegación, o un renglón que no se
+//    escribió y el carril que abre igual.
+test('AdhocSet_ReposDelArnes_RiesgoAlto_LoAbreLaCoordinadoraConElRenglon — T-2195', (t) => {
+  const arbol = copiaConPerfil(t, null);
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arbol.raiz, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const coord = 'sess-coord';
+  const destino = 'sess-dest';
+  const casaCon = (nombre) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const repo = path.join(home, nombre);
+    spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+    spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo })}\n`);
+    return { home, repo };
+  };
+  const PROD = 'scripts/production/install-guard.sh';
+  const pedido = (archivos) => JSON.stringify({ reason: 'arreglo del instalador del freno', maxFiles: 5, datos: 'sin-cambio', allowedFiles: archivos });
+  const porDelegacion = ({ home }, archivos) => spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido(archivos), '--for-session', destino], { encoding: 'utf8', cwd: home, windowsHide: true,
+    env: conVentana({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: coord }, { delegadaPor: coord }) });
+  const avisos = (home) => adhocLog(home).filter((e) => e.kind === 'ADHOC_NOTICE_LOGGED');
+  // un repo del arnés: abre por delegación, sin aviso por los canales, con el renglón que nombra la regla y el archivo
+  const arnes = casaCon('tycon-harness');
+  const abre = porDelegacion(arnes, ['src/a.js', PROD]);
+  assert.equal(abre.status, 0, `${abre.stdout}${abre.stderr}`);
+  assert.doesNotMatch(abre.stderr, /riesgo alto (no lo abre la coordinadora|lo abre una persona)|sin aviso a la persona/);
+  // a la coordinadora, que se lo nombra al dueño en el chat (decisión 98): la regla y el archivo, en el mensaje de la apertura
+  assert.match(abre.stderr, /riesgo alto \(regla: produccion, [^)]*install-guard\.sh\)[^\n]*nombr[aá]selos a la persona/);
+  assert.equal(declaracion(arnes.home, destino).via, 'delegacion');
+  const [renglon, ...otros] = avisos(arnes.home);
+  assert.deepStrictEqual(otros, []);
+  assert.deepStrictEqual([renglon.que, renglon.destino], ['abrio', destino]);
+  assert.deepStrictEqual(renglon.riesgo && [renglon.riesgo.regla, renglon.riesgo.archivo], ['produccion', PROD]);
+  assert.match(renglon.texto, /riesgo alto/);
+  assert.match(renglon.texto, /install-guard\.sh/);
+  assert.doesNotMatch(renglon.texto, /sin tocar lo sensible/);
+  // el de riesgo bajo sigue diciendo que no toca lo sensible, y su renglón no trae riesgo
+  const bajo = casaCon('tycon-harness');
+  assert.equal(porDelegacion(bajo, ['src/a.test.js']).status, 0);
+  assert.equal(avisos(bajo.home)[0].riesgo, undefined);
+  assert.match(avisos(bajo.home)[0].texto, /sin tocar lo sensible/);
+  // un producto: el riesgo alto lo abre una persona, como hoy, y no deja renglón
+  const producto = casaCon('juguete-producto');
+  const niega = porDelegacion(producto, ['src/a.js', PROD]);
+  assert.equal(niega.status, 1, `${niega.stdout}${niega.stderr}`);
+  assert.match(niega.stderr, /riesgo alto/);
+  assert.equal(declaracion(producto.home, destino), null);
+  assert.deepStrictEqual(avisos(producto.home), []);
+  // en el arnés, sin poder escribir el renglón: no se abre
+  const sinRegistro = casaCon('tycon-harness');
+  fs.mkdirSync(path.join(estadoDe(sinRegistro.home), 'adhoc.log'), { recursive: true });
+  const frena = porDelegacion(sinRegistro, ['src/a.js', PROD]);
+  assert.equal(frena.status, 1, `${frena.stdout}${frena.stderr}`);
+  assert.equal(declaracion(sinRegistro.home, destino), null);
+  // 🔴 la vía sin permisos: el freno le pasa al guion «delegacion» para toda vía sin persona (al gastar el pedido y en el
+  // chequeo previo, owner-window.js `exigir`). Sólo la delegación de verdad abre el riesgo alto del arnés; «hecho y
+  // avisado» y el trámite lo niegan, como en main (la celda que encontró la revisión del 24/12)
+  const chequeo = (via) => {
+    const casa = casaCon('tycon-harness');
+    return spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido(['src/a.js', PROD]), '--for-session', destino], { encoding: 'utf8', cwd: casa.home, windowsHide: true,
+      env: { ...process.env, HOME: casa.home, USERPROFILE: casa.home, CLAUDE_CODE_SESSION_ID: coord, TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: via } });
+  };
+  const delegada = chequeo('delegacion');
+  assert.equal(delegada.status, 0, `${delegada.stdout}${delegada.stderr}`);
+  assert.match(delegada.stdout, /tycon-sign-precheck: ok/);
+  for (const via of ['avisado', 'automatica']) {
+    const r = chequeo(via);
+    assert.equal(r.status, 1, `${via}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /riesgo alto/, via);
+    assert.doesNotMatch(r.stdout, /tycon-sign-precheck: ok/, via);
+  }
+});
+
+// T-2195, decisión 98, pasar el tope: con sus dos mitades (el perfil la delega y la lista es del arnés), el riesgo alto
+// del arnés tampoco lo niega el guion, como el freno (la tabla de who-signs-table.test.js, «sc arnes»); en un producto,
+// la niega como hoy.
+// 🔴 Falla con: el guion que niega el riesgo alto al pasar el tope en el arnés (el freno lo ofrece y el guion lo niega), o
+//    que lo deja pasar en un producto.
+test('AdhocSet_ReposDelArnes_PasarElTope_RiesgoAlto — T-2195', (t) => {
+  const arbol = copiaConPerfil(t, { approvals: { relay_session: 'coordinadora', delegated_signing: ['adhoc-lane', 'adhoc-lane:sobre-cupo'] } });
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arbol.raiz, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const destino = 'sess-dest';
+  const chequeo = (nombre) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const repo = path.join(home, nombre);
+    spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+    spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo })}\n`);
+    const pedido = JSON.stringify({ reason: 'arreglo del instalador del freno', maxFiles: 10, datos: 'sin-cambio', allowedFiles: ['src/a.js', 'scripts/production/install-guard.sh'] });
+    return spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido, '--for-session', destino], { encoding: 'utf8', cwd: home, windowsHide: true,
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'sess-coord', TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: 'delegacion' } });
+  };
+  const arnes = chequeo('tycon-harness');
+  assert.equal(arnes.status, 0, `${arnes.stdout}${arnes.stderr}`);
+  assert.match(arnes.stdout, /tycon-sign-precheck: ok/);
+  const producto = chequeo('juguete-producto');
+  assert.equal(producto.status, 1, `${producto.stdout}${producto.stderr}`);
+  assert.doesNotMatch(producto.stdout, /tycon-sign-precheck: ok/);
+});
+
 // 🔴 Falla con: un carril sin número que guarda el 8 de fábrica en vez del tope de la organización.
 test('T17 AdhocSet_SinNumero_GuardaElTopeDeLaOrganizacion @story-8.182 @ac-15', (t) => {
   const arbol = copiaConPerfil(t, { short_path: { max_files: 10 } });
