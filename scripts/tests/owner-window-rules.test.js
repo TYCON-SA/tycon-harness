@@ -380,7 +380,8 @@ test('T12 ReglasDeForma_ConNombre @story-10.35 @ac-12 @ac-15', async (t) => {
 test('T14 ReglasDeSesion_ConNombre @story-10.35 @ac-14 @ac-15', async (t) => {
   for (const caso of casosDe('D')) await t.test(`${caso.id} ${caso.regla}`, omitir(caso), (tt) => soloSuRegla(tt, caso));
   // la sesión de la terminal: hasta el nombre en vez del id, la del evento; después, la sesión destino. Sólo se ve con un
-  // escape que va siempre a la terminal junto al guion, que con todas las reglas reales se niega antes por ir juntos
+  // escape que va siempre a la terminal junto al guion (hoy sólo la emergencia), que con todas las reglas reales se niega
+  // antes por ir juntos
   const MARKER_RAIZ = '<raiz>/skills/tycon-pipeline/scripts/marker.js';
   const PLAN_PARA = (s) => `node ${MARKER_RAIZ} complete-step approve-plan --approved "dale" --for-session ${s}`;
   const conTerminal = [
@@ -392,7 +393,7 @@ test('T14 ReglasDeSesion_ConNombre @story-10.35 @ac-14 @ac-15', async (t) => {
   ];
   for (const [regla, cmd, terminal, prep] of conTerminal) {
     await t.test(`la terminal de ${regla}`, (tt) => {
-      const caso = { id: regla, regla, preparar: prep || {}, pedido: { cmd, escapes: ['escape:TYCON_SAFETY_OFF'] } };
+      const caso = { id: regla, regla, preparar: prep || {}, pedido: { cmd, escapes: ['emergency'] } };
       const llamadas = [];
       const { respuesta } = correrCaso(tt, caso, { ...enSigo(regla), firmaYEscapeJuntos: () => R.SIGO, escapeEscondido: () => R.SIGO }, llamadas);
       assert.strictEqual(llamadas[llamadas.length - 1], regla, llamadas.join(' → '));
@@ -732,7 +733,7 @@ test('T17 Decidir_DosObjetos @story-10.35 @ac-17', async (t) => {
   }
   // el período de aviso se llama a sí mismo: con los dos objetos termina y dice lo mismo que la forma suelta
   await t.test('el período de aviso', (tt) => {
-    const caso = { id: 'aviso', pedido: { cmd: 'TYCON_STORY_REVIEW=0 TYCON_NO_DEEP_REVIEW=1 ls', escapes: ['escape:TYCON_STORY_REVIEW', 'escape:TYCON_NO_DEEP_REVIEW'] } };
+    const caso = { id: 'aviso', pedido: { cmd: 'TYCON_STORY_REVIEW=0 TYCON_TEST_GATE=1 ls', escapes: ['escape:TYCON_STORY_REVIEW', 'escape:TYCON_TEST_GATE'] } };
     const antesDelCorte = (v) => v === 'TYCON_STORY_REVIEW';
     const suelta = correrCasoDeQuien(tt, caso, { extra: { antesDelCorte }, llamar: (o) => ow.decidir(o) });
     const dos = correrCasoDeQuien(tt, caso, { extra: { antesDelCorte }, llamar: (o) => ow.decidir(enDos(o)) });

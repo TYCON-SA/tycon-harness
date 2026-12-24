@@ -17,7 +17,7 @@
 
     "signature-files": { "ceiling": 177 },
 
-    "signature-types": { "ceiling": 53, "day4": 42 },
+    "signature-types": { "ceiling": 50, "day4": 42 },
 
     "signed-line-readers": { "ceiling": 9 },
 
