@@ -3,13 +3,13 @@
   "counters": {
     "code-lines": { "ceiling": 483300, "day4": 455000, "margin": 2000 },
 
-    "copied-lines": { "ceiling": 2914, "day4": 5700 },
+    "copied-lines": { "ceiling": 2880, "day4": 5700 },
 
-    "copied-lines-outside-guard": { "ceiling": 1138 },
+    "copied-lines-outside-guard": { "ceiling": 1104 },
 
-    "repeated-functions": { "ceiling": 36 },
+    "repeated-functions": { "ceiling": 35 },
 
-    "direct-git-files": { "ceiling": 85, "day4": 80 },
+    "direct-git-files": { "ceiling": 45, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 
