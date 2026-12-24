@@ -423,8 +423,10 @@ test('T9 ComandoLargo_CreceConElLargo — 30 KB armados para la lectura nueva se
       return ms;
     };
     for (const caso of casos) {
-      // el piso de 50 ms en el cuarto: en Windows el procesador avanza de a ~15 ms (scripts/tests/lib/growth-ratio.js)
-      const r = crecimientoEstable({ medir, arranque: caso(0), chico: caso(LARGO / 4), grande: caso(LARGO), tope: CRECE_COMO_MUCHO, piso: 50 });
+      // el piso de 50 ms en el cuarto: en Windows el procesador avanza de a ~15 ms (scripts/tests/lib/growth-ratio.js).
+      // Una vuelta de entrada: son dieciséis casos con dos frenos, y en Windows cada proceso tarda en arrancar; si la
+      // cuenta pasa el tope, se suman vueltas (hasta seis) antes de darla por mala
+      const r = crecimientoEstable({ medir, arranque: caso(0), chico: caso(LARGO / 4), grande: caso(LARGO), tope: CRECE_COMO_MUCHO, piso: 50, vueltas: 1, deMas: 6 });
       t.diagnostic(`con ${cual}, ${caso(LARGO).slice(0, 40)}…: ${Math.round(r.grande)} ms de procesador sin arrancar (un cuarto: ${Math.round(r.chico)}; arrancar: ${Math.round(r.arranque)}; ${r.vueltas} vueltas), ${r.veces.toFixed(1)} veces el de un cuarto`);
       assert.ok(r.veces < CRECE_COMO_MUCHO,
         `con ${cual}, con el largo por cuatro tardó ${r.veces.toFixed(1)} veces más (${Math.round(r.chico)} → ${Math.round(r.grande)} ms de procesador) en ${caso(LARGO).slice(0, 60)}…: crece con el cuadrado del largo`);
