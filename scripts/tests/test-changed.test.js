@@ -1351,6 +1351,37 @@ test('T25 TestChanged_Lane_ConTope_LasTocadasSiempre_ElRestoParaLaCI (T-1795)', 
   assert.strictEqual(all.llamadas.runner[0].length, muchas.length);
 });
 
+// 🔴 Falla con: un programa cambiado sin tocar su prueba deja su prueba afuera del tope si es de las largas (la de
+// private-inventory.js quedó para la CI y dio rojo ahí).
+test('T32 TestChanged_Lane_ConTope_PrimeroLasQueLlevanElNombreDeLoCambiado', () => {
+  const muchas = Array.from({ length: tc.LANE_MAX_SUITES + 20 }, (_, i) => `tests/s${String(i).padStart(2, '0')}.test.js`)
+    .concat(['tests/inventario.test.js', 'tests/grande.p1.test.sh', 'tests/grande.p2.test.sh', 'tests/grande-x.test.js']);
+  const propias = ['tests/s49.test.js'];
+  const largas = ['tests/inventario.test.js', 'tests/grande.p1.test.sh', 'tests/grande.p2.test.sh', 'tests/grande-x.test.js'];
+  const weights = { default: 3, weights: Object.fromEntries(muchas.map((s, i) => [path.posix.basename(s), largas.includes(s) || propias.includes(s) ? 999 : i + 1])) };
+  const files = ['scripts/lib/inventario.js', 'scripts/tools/grande.sh', 'guides/grande-x.md'];
+  const cap = tc.laneCap({ run: muchas, propias, weights, max: tc.LANE_MAX_SUITES, files });
+  assert.strictEqual(cap.run.length, tc.LANE_MAX_SUITES, 'el tope no cambia');
+  for (const s of ['tests/s49.test.js', 'tests/inventario.test.js', 'tests/grande.p1.test.sh', 'tests/grande.p2.test.sh']) {
+    assert.ok(cap.run.includes(s), `${s} corre en local`);
+  }
+  assert.ok(!cap.run.includes('tests/grande-x.test.js'), 'un .md no es un programa, y grande-x no es grande');
+  assert.ok(cap.run.includes('tests/s00.test.js') && !cap.run.includes('tests/s30.test.js'), 'después, las más cortas');
+  assert.deepStrictEqual(cap.run, muchas.filter((s) => cap.run.includes(s)), 'en el orden de la lista');
+  assert.deepStrictEqual(tc.laneCap({ run: muchas, propias, weights, max: tc.LANE_MAX_SUITES, files }), cap, 'la misma lista dos veces');
+  // si las del nombre no entran todas, las más cortas de ellas, y ninguna sin nombre aunque sea más corta
+  const muchosNombres = Array.from({ length: 35 }, (_, i) => `tests/p${i}.test.js`);
+  const sinNombre = Array.from({ length: 10 }, (_, i) => `tests/q${i}.test.js`);
+  const pesos = { default: 3, weights: Object.fromEntries(muchosNombres.map((s, i) => [path.posix.basename(s), 100 - i]).concat(sinNombre.map((s) => [path.posix.basename(s), 1]))) };
+  const chico = tc.laneCap({ run: muchosNombres.concat(sinNombre), propias: [], weights: pesos, max: tc.LANE_MAX_SUITES, files: muchosNombres.map((s, i) => `scripts/lib/p${i}.js`) });
+  assert.deepStrictEqual(chico.left, muchosNombres.slice(0, 5).concat(sinNombre));
+  // en la corrida: lo tocado de la rama le dice al tope qué programas cambiaron
+  const d = deps({ changedFiles: () => ({ files: ['scripts/lib/inventario.js'] }), weights: () => weights, laneSuites: () => ({ run: muchas, propias }) });
+  tc.runAll({ ...OPTS, lane: true }, d);
+  assert.ok(d.llamadas.runner[0].includes('tests/inventario.test.js'), d.llamadas.runner[0].join(' '));
+  assert.strictEqual(d.llamadas.runner[0].length, tc.LANE_MAX_SUITES);
+});
+
 // 🔴 Falla con: sumar un renglón a suites.json elegía 110 suites que lo nombran.
 test('T26 TestChanged_Lane_LaListaDeSuitesNoEligePorNombre (T-1795)', () => {
   const suites = { diarias: [

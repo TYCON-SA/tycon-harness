@@ -8,49 +8,43 @@
 (*   El sitio es el unico tablero. Atiende un cambio por vez (enFila) y da *)
 (*   el numero T-n con su contador, que nunca baja (board-core numberRows, *)
 (*   y rowProblems rechaza un numero repetido). Un cambio de una fila      *)
-(*   lleva "antes", lo que vio la maquina: si la fila ya no esta asi, el   *)
-(*   sitio contesta choque y no escribe (shared-board deUnaFila,           *)
-(*   choqueDeAntes). Un cambio lleva su id de pedido: uno repetido         *)
-(*   devuelve la respuesta guardada y no se aplica dos veces (atender).    *)
-(*   El sitio no mira si la fila esta cerrada: set escribe tambien sobre   *)
-(*   una fila hecha (board-core changes.set).                              *)
+(*   lleva "visto", lo que leyo el comando antes de decidir: su estado y   *)
+(*   los campos que va a escribir (site-connector vistoDe). Si la fila ya  *)
+(*   no esta asi, el sitio contesta choque y no escribe. Un cambio lleva   *)
+(*   su id de pedido: uno repetido devuelve la respuesta guardada y no se  *)
+(*   aplica dos veces (atender). Un alta de una clave que ya tiene una     *)
+(*   ficha abierta devuelve esa (shared-board, clavePendiente).            *)
 (*                                                                         *)
-(*   Cada maquina tiene una copia de lo ultimo que leyo y una cola para    *)
-(*   lo que no pudo mandar (board-remote escribirUno, encolar). La cola    *)
-(*   sale en orden, antes de cualquier comando con red (decidir, drain) y  *)
-(*   con el reloj de la oficina (server.js, vaciarCola). Un renglon en     *)
-(*   choque queda en la cola y arrastra a los de su misma fila.            *)
+(*   Tomar, soltar, anotar y cerrar van sin cola (sinCola): sin red no     *)
+(*   escriben y lo dicen. Despues de escribir, o de fallar, vuelven a leer *)
+(*   el sitio y contestan con esa relectura: el sitio pudo aplicar y       *)
+(*   cortarse la respuesta. Solo crear va a la cola de la maquina          *)
+(*   (board-remote encolar), que sale en orden antes de cualquier comando  *)
+(*   con red (drain) y con el reloj de la oficina.                         *)
 (*                                                                         *)
-(*   pending.js lee primero el sitio (site-connector abiertos con fresco:  *)
-(*   board.js check) y decide con esa lectura. Despues escribe por un      *)
-(*   proceso hijo (board.js set, close o add) que vuelve a leer el sitio   *)
-(*   y arma "antes" con esa segunda lectura (board-remote compartido,      *)
-(*   filaDeLaCopia), no con la primera. tomar, soltar y anotar van sin     *)
-(*   cola (--no-queue); crear y cerrar, con cola.                          *)
+(* Al dia con main del 24/12: los arreglos A, B y C del modelo del 17/12   *)
+(* son el codigo (a7a59fa76) y salieron como constantes.                   *)
 (*                                                                         *)
 (* El modelo tiene una sola ficha (T-1) para tomar, soltar, anotar y       *)
 (* cerrar, y una clave K que las dos maquinas pueden dar de alta. Cada     *)
-(* maquina corre un comando por vez: es una sesion. La lectura del hijo y  *)
-(* su escritura son un solo paso: entre las dos, el choque ya protege.     *)
+(* maquina corre un comando por vez: es una sesion. La escritura del hijo  *)
+(* y su relectura son un solo paso.                                        *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Machines,         \* las maquinas, cada una con una sesion que corre pending.js
           MaxOps,           \* cuantos comandos corre cada maquina
-          MaxDowns,         \* cuantas veces se corta la red, entre las dos maquinas
-          FixAntes,         \* arreglo A: tomar, soltar y anotar mandan como "antes" lo que leyeron ellos (y el estado)
-          FixCloseNoQueue,  \* arreglo B: cerrar va sin cola, como tomar y anotar: sin red dice que no cerro
-          FixKey            \* arreglo C: el sitio da de alta una clave abierta una sola vez y devuelve la que ya esta
+          MaxDowns          \* cuantas veces se corta la red, entre las dos maquinas
 
 VARIABLES site,        \* site[i]: la fila T-i del sitio: [k clave, e estado, q quien, n notas, by el alta que la creo]
           ultimo,      \* el ultimo T-n que dio el sitio
-          applied,     \* los ids de pedido que el sitio ya aplico (meta.pedidos)
+          applied,     \* los ids de pedido de las altas que el sitio ya aplico (meta.pedidos)
           net,         \* net[m]: "up" | "down"
           downs,       \* cuantas veces se corto la red
           copy,        \* copy[m]: la copia del sitio en la maquina (tablero-sitio.json): T-1 y si K esta abierta
-          queue,       \* queue[m]: la cola (tablero-cola.jsonl): [cmd, ped, antesE, st "pend" | "choque"]
+          queue,       \* queue[m]: las altas en la cola (tablero-cola.jsonl), cada una con su id de pedido
           pc,          \* en que paso del comando esta cada maquina
-          seenE, seenQ, seenN,  \* lo que leyo el comando en su primera lectura
+          seenE, seenQ, seenN,  \* lo que leyo el comando antes de decidir (visto)
           wrote,       \* el hijo escribio (escrita)
           ops,         \* comandos terminados
           triedNote,   \* cada maquina anota una vez (su nota es su nombre)
@@ -81,16 +75,14 @@ OpenK(s) == {i \in Ids : s[i].k = "K" /\ Open(s[i])}
 Snap(s) == [r1 |-> s[1], k |-> OpenK(s) # {}]
 \* lo que lee una lectura fresca: el sitio con red; sin red, la copia (abiertos sigue con sharedMode)
 Fresh(m) == IF net[m] = "up" THEN Snap(site) ELSE copy[m]
-NoPend(m) == \A i \in 1..Len(queue[m]) : queue[m][i].st # "pend"
 \* con red, decidir manda la cola antes de leer (drain): un comando con red no lee con la cola sin mandar
-CanRead(m) == net[m] = "up" => NoPend(m)
-DropAt(sq, i) == SubSeq(sq, 1, i - 1) \o SubSeq(sq, i + 1, Len(sq))
+CanRead(m) == net[m] = "up" => queue[m] = <<>>
 
-\* el alta en el sitio (shared-board comandos.add -> board-core changes.add y numberRows): T-(ultimo+1).
-\* Con FixKey, si la clave ya esta abierta, devuelve esa y no suma otra
-AddSite(s, u, p) == IF FixKey /\ OpenK(s) # {} THEN s
+\* el alta en el sitio (shared-board comandos.add -> board-core changes.add y numberRows): T-(ultimo+1). Si la clave
+\* ya esta abierta, devuelve esa y no suma otra
+AddSite(s, u, p) == IF OpenK(s) # {} THEN s
                     ELSE [s EXCEPT ![u + 1] = [k |-> "K", e |-> "libre", q |-> Nadie, n |-> {}, by |-> p]]
-AddUlt(s, u) == IF FixKey /\ OpenK(s) # {} THEN u ELSE u + 1
+AddUlt(s, u) == IF OpenK(s) # {} THEN u ELSE u + 1
 
 TypeOK ==
   /\ ultimo \in 1..4
@@ -147,19 +139,16 @@ TakeStart(m) ==
             /\ UNCHANGED <<ops, seenN, wrote, owns>>
   /\ UNCHANGED <<site, ultimo, applied, net, downs, queue, triedNote, triedCreate, toldClosed, warnedClose, toldNote, noteClosed>>
 
-\* el hijo de B.set con --no-queue (board-remote compartido + escribirUno): sin red no escribe. Con red vuelve a leer
-\* el sitio y arma "antes" con esa lectura (hoy) o con la del comando (FixAntes). El sitio aplica si la fila sigue asi
+\* el hijo de B.set sin cola (board-remote compartido + escribirUno): sin red no escribe. Con red manda lo que vio el
+\* comando (visto: estado y quien); el sitio aplica si la fila sigue asi
 WriteQE(m, from, to, newE, newQ) ==
   /\ pc[m] = from
   /\ IF net[m] = "down"
        THEN /\ wrote' = [wrote EXCEPT ![m] = FALSE] /\ UNCHANGED <<site, copy>>
-       ELSE /\ NoPend(m)
-            /\ LET r == site[1]
-                   aE == IF FixAntes THEN seenE[m] ELSE r.e
-                   aQ == IF FixAntes THEN seenQ[m] ELSE r.q
-                   ok == r.e # "ausente" /\ r.e = aE /\ r.q = aQ
-                   s2 == IF ok THEN [site EXCEPT ![1].e = newE, ![1].q = newQ] ELSE site
-               IN /\ site' = s2 /\ copy' = [copy EXCEPT ![m] = Snap(s2)] /\ wrote' = [wrote EXCEPT ![m] = ok]
+       ELSE LET r == site[1]
+                ok == r.e # "ausente" /\ r.e = seenE[m] /\ r.q = seenQ[m]
+                s2 == IF ok THEN [site EXCEPT ![1].e = newE, ![1].q = newQ] ELSE site
+            IN /\ site' = s2 /\ copy' = [copy EXCEPT ![m] = Snap(s2)] /\ wrote' = [wrote EXCEPT ![m] = ok]
   /\ pc' = [pc EXCEPT ![m] = to]
   /\ UNCHANGED <<ultimo, applied, net, downs, queue, seenE, seenQ, seenN, ops, triedNote, triedCreate,
                  owns, toldClosed, warnedClose, toldNote, noteClosed>>
@@ -214,23 +203,21 @@ NoteStart(m) ==
          ELSE End(m)
   /\ UNCHANGED <<site, ultimo, applied, net, downs, queue, triedCreate, owns, toldClosed, warnedClose, toldNote, noteClosed>>
 
-\* el hijo de B.set nota=... con --no-queue. Sin red, o con choque: "el tablero no la anoto" y la guarda en el
-\* historial (avisado). Hoy "antes" es la nota que relee el hijo; el sitio no mira si la ficha ya esta cerrada
+\* el hijo de B.set nota=... sin cola, con la nota y el estado que se leyeron. Sin red, o con choque: "el tablero no la
+\* anoto" y la guarda en el historial (avisado)
 NoteWrite(m) ==
   /\ pc[m] = "note2"
   /\ IF net[m] = "down"
        THEN /\ End(m) /\ UNCHANGED <<site, copy, noteClosed>>
-       ELSE /\ NoPend(m)
-            /\ LET r == site[1]
-                   aN == IF FixAntes THEN seenN[m] ELSE r.n
-                   ok == r.e # "ausente" /\ r.n = aN /\ (FixAntes => r.e = seenE[m])
-                   s2 == IF ok THEN [site EXCEPT ![1].n = seenN[m] \cup {m}] ELSE site
-               IN /\ site' = s2 /\ copy' = [copy EXCEPT ![m] = Snap(s2)]
-                  /\ IF ok
-                       THEN /\ noteClosed' = [noteClosed EXCEPT ![m] = (r.e = "hecho")]
-                            /\ pc' = [pc EXCEPT ![m] = "note3"]
-                            /\ UNCHANGED <<ops, seenE, seenQ, seenN, wrote>>
-                       ELSE /\ End(m) /\ UNCHANGED noteClosed
+       ELSE LET r == site[1]
+                ok == r.e # "ausente" /\ r.n = seenN[m] /\ r.e = seenE[m]
+                s2 == IF ok THEN [site EXCEPT ![1].n = seenN[m] \cup {m}] ELSE site
+            IN /\ site' = s2 /\ copy' = [copy EXCEPT ![m] = Snap(s2)]
+               /\ IF ok
+                    THEN /\ noteClosed' = [noteClosed EXCEPT ![m] = (r.e = "hecho")]
+                         /\ pc' = [pc EXCEPT ![m] = "note3"]
+                         /\ UNCHANGED <<ops, seenE, seenQ, seenN, wrote>>
+                    ELSE /\ End(m) /\ UNCHANGED noteClosed
   /\ UNCHANGED <<ultimo, applied, net, downs, queue, triedNote, triedCreate, owns, toldClosed, warnedClose, toldNote>>
 
 \* anotar vuelve a leer la fila (filaDe: abierta o cerrada): si la nota es la que dejo, "nota sumada"
@@ -247,40 +234,31 @@ CloseStart(m) ==
   /\ pc[m] = "idle" /\ ops[m] < MaxOps /\ CanRead(m)
   /\ ReadInto(m)
   /\ IF Open(Fresh(m).r1)
-       THEN /\ pc' = [pc EXCEPT ![m] = "close2"] /\ UNCHANGED <<ops, seenE, seenQ, seenN, wrote>>
+       THEN /\ pc' = [pc EXCEPT ![m] = "close2"] /\ seenE' = [seenE EXCEPT ![m] = Fresh(m).r1.e]
+            /\ UNCHANGED <<ops, seenQ, seenN, wrote>>
        ELSE End(m)
   /\ UNCHANGED <<site, ultimo, applied, net, downs, queue, triedNote, triedCreate, owns, toldClosed, warnedClose, toldNote, noteClosed>>
 
-\* el hijo de B.close con red: relee, "antes" = el estado que relee, el sitio cierra. Si la respuesta se corta
-\* (cut), el sitio ya cerro y la maquina lo encola con el mismo id de pedido (escribirUno). cerrar dice "cerrado"
-\* con el codigo 0 del hijo, este en el sitio o en la cola
+\* el hijo de B.close sin cola, con el estado que se leyo: el sitio cierra si la fila sigue asi. Haya escrito o no,
+\* cerrar vuelve a leer: "cerrado" si la ficha esta cerrada en el sitio (tambien si la cerro otra sesion, o si la
+\* respuesta se corto); si no, que no la cerro
 CloseSend(m) ==
-  /\ pc[m] = "close2" /\ net[m] = "up" /\ NoPend(m)
-  /\ \E cut \in BOOLEAN :
-       LET r == site[1]
-           s2 == IF r.e = "hecho" THEN site ELSE [site EXCEPT ![1].e = "hecho"]
-       IN /\ site' = s2 /\ applied' = applied \cup {Ped(m)}
-          /\ IF ~cut
-               THEN /\ copy' = [copy EXCEPT ![m] = Snap(s2)] /\ toldClosed' = [toldClosed EXCEPT ![m] = TRUE]
-                    /\ UNCHANGED <<queue, warnedClose>>
-             ELSE IF FixCloseNoQueue
-               THEN /\ copy' = [copy EXCEPT ![m] = Snap(site)] /\ warnedClose' = [warnedClose EXCEPT ![m] = TRUE]
-                    /\ UNCHANGED <<queue, toldClosed>>
-             ELSE /\ copy' = [copy EXCEPT ![m] = Snap(site)]
-                  /\ queue' = [queue EXCEPT ![m] = Append(@, [cmd |-> "close", ped |-> Ped(m), antesE |-> r.e, st |-> "pend"])]
-                  /\ toldClosed' = [toldClosed EXCEPT ![m] = TRUE] /\ UNCHANGED warnedClose
+  /\ pc[m] = "close2" /\ net[m] = "up"
+  /\ LET r == site[1]
+         s2 == IF r.e = seenE[m] THEN [site EXCEPT ![1].e = "hecho"] ELSE site
+     IN /\ site' = s2 /\ copy' = [copy EXCEPT ![m] = Snap(s2)]
+        /\ IF s2[1].e = "hecho"
+             THEN toldClosed' = [toldClosed EXCEPT ![m] = TRUE] /\ UNCHANGED warnedClose
+             ELSE warnedClose' = [warnedClose EXCEPT ![m] = TRUE] /\ UNCHANGED toldClosed
   /\ End(m)
-  /\ UNCHANGED <<ultimo, net, downs, triedNote, triedCreate, owns, toldNote, noteClosed>>
+  /\ UNCHANGED <<ultimo, applied, net, downs, queue, triedNote, triedCreate, owns, toldNote, noteClosed>>
 
-\* el hijo de B.close sin red: "antes" = el estado de la copia, va a la cola, y cerrar dice "cerrado"
+\* sin red: no se cierra, y lo dice
 CloseOffline(m) ==
   /\ pc[m] = "close2" /\ net[m] = "down"
-  /\ IF FixCloseNoQueue
-       THEN /\ warnedClose' = [warnedClose EXCEPT ![m] = TRUE] /\ UNCHANGED <<queue, toldClosed>>
-       ELSE /\ queue' = [queue EXCEPT ![m] = Append(@, [cmd |-> "close", ped |-> Ped(m), antesE |-> copy[m].r1.e, st |-> "pend"])]
-            /\ toldClosed' = [toldClosed EXCEPT ![m] = TRUE] /\ UNCHANGED warnedClose
+  /\ warnedClose' = [warnedClose EXCEPT ![m] = TRUE]
   /\ End(m)
-  /\ UNCHANGED <<site, ultimo, applied, net, downs, copy, triedNote, triedCreate, owns, toldNote, noteClosed>>
+  /\ UNCHANGED <<site, ultimo, applied, net, downs, copy, queue, triedNote, triedCreate, owns, toldClosed, toldNote, noteClosed>>
 
 -----------------------------------------------------------------------------
 \* site-connector crear, primera lectura (abiertos fresco, todas): con la clave abierta devuelve esa
@@ -295,46 +273,36 @@ CreateStart(m) ==
 \* el hijo de B.add con red: el sitio da el T-n. Con la respuesta cortada va a la cola con el mismo id de pedido,
 \* y crear contesta el pendiente-n provisorio (o el T-n, si la cola ya salio)
 CreateSend(m) ==
-  /\ pc[m] = "create2" /\ net[m] = "up" /\ NoPend(m) /\ ultimo < 4
+  /\ pc[m] = "create2" /\ net[m] = "up" /\ queue[m] = <<>> /\ ultimo < 4
   /\ \E cut \in BOOLEAN :
        /\ site' = AddSite(site, ultimo, Ped(m)) /\ ultimo' = AddUlt(site, ultimo) /\ applied' = applied \cup {Ped(m)}
        /\ IF ~cut
             THEN /\ copy' = [copy EXCEPT ![m] = Snap(AddSite(site, ultimo, Ped(m)))] /\ UNCHANGED queue
             ELSE /\ copy' = [copy EXCEPT ![m] = Snap(site)]
-                 /\ queue' = [queue EXCEPT ![m] = Append(@, [cmd |-> "add", ped |-> Ped(m), antesE |-> "-", st |-> "pend"])]
+                 /\ queue' = [queue EXCEPT ![m] = Append(@, Ped(m))]
   /\ End(m)
   /\ UNCHANGED <<net, downs, triedNote, triedCreate, owns, toldClosed, warnedClose, toldNote, noteClosed>>
 
 \* el hijo de B.add sin red: a la cola como pendiente-n
 CreateOffline(m) ==
   /\ pc[m] = "create2" /\ net[m] = "down"
-  /\ queue' = [queue EXCEPT ![m] = Append(@, [cmd |-> "add", ped |-> Ped(m), antesE |-> "-", st |-> "pend"])]
+  /\ queue' = [queue EXCEPT ![m] = Append(@, Ped(m))]
   /\ End(m)
   /\ UNCHANGED <<site, ultimo, applied, net, downs, copy, triedNote, triedCreate, owns, toldClosed, warnedClose, toldNote, noteClosed>>
 
 -----------------------------------------------------------------------------
-\* board-remote drain: el primer renglon pendiente de la cola sale. Un pedido ya aplicado devuelve su respuesta y sale.
-\* Un close con "antes" que ya no es el estado de la fila queda en choque, en la cola, y arrastra a los de su fila.
-\* Lo corre el reloj de la oficina o cualquier comando con red: el renglon del choque no llega a la sesion que cerro
+\* board-remote drain: la primera alta de la cola sale. Un pedido ya aplicado devuelve su respuesta y sale. Lo corre
+\* el reloj de la oficina o cualquier comando con red
 Drain(m) ==
-  /\ net[m] = "up"
-  /\ \E i \in 1..Len(queue[m]) :
-       /\ queue[m][i].st = "pend"
-       /\ \A j \in 1..(i - 1) : queue[m][j].st # "pend"
-       /\ LET x == queue[m][i]
-              r == site[1]
-              dragged == x.cmd = "close" /\ \E j \in 1..(i - 1) : queue[m][j].cmd = "close" /\ queue[m][j].st = "choque"
-              choca == x.cmd = "close" /\ ~dragged /\ x.ped \notin applied /\ r.e # x.antesE
-              stays == dragged \/ choca
-              s2 == IF stays \/ x.ped \in applied THEN site
-                    ELSE IF x.cmd = "add" THEN AddSite(site, ultimo, x.ped)
-                    ELSE IF r.e = "hecho" THEN site ELSE [site EXCEPT ![1].e = "hecho"]
-          IN /\ x.cmd = "add" => ultimo < 4
-             /\ site' = s2
-             /\ ultimo' = IF ~stays /\ x.cmd = "add" /\ x.ped \notin applied THEN AddUlt(site, ultimo) ELSE ultimo
-             /\ applied' = IF stays THEN applied ELSE applied \cup {x.ped}
-             /\ queue' = IF stays THEN [queue EXCEPT ![m][i].st = "choque"] ELSE [queue EXCEPT ![m] = DropAt(queue[m], i)]
-             /\ copy' = [copy EXCEPT ![m] = Snap(s2)]
+  /\ net[m] = "up" /\ queue[m] # <<>>
+  /\ LET p == Head(queue[m])
+         s2 == IF p \in applied THEN site ELSE AddSite(site, ultimo, p)
+     IN /\ p \notin applied => ultimo < 4
+        /\ site' = s2
+        /\ ultimo' = IF p \in applied THEN ultimo ELSE AddUlt(site, ultimo)
+        /\ applied' = applied \cup {p}
+        /\ queue' = [queue EXCEPT ![m] = Tail(@)]
+        /\ copy' = [copy EXCEPT ![m] = Snap(s2)]
   /\ UNCHANGED <<net, downs, pc, seenE, seenQ, seenN, wrote, ops, triedNote, triedCreate,
                  owns, toldClosed, warnedClose, toldNote, noteClosed>>
 
