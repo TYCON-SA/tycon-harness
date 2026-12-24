@@ -249,8 +249,9 @@ if [ -f "$SHIM" ]; then
   COLG_CASA="$TMP/casa-colgado"
   # HOME de la prueba: colgado() corre dentro de `$( … )`, así que la HOME falsa queda en esa
   # subshell y el resto de la suite sigue como estaba. Si no se puede armar, 97: ni 0 ni 2, los dos casos lo ven.
-  colgado(){ fake_home_create "$COLG_CASA" 2>"$TMP/colg-err" || { echo 97; return; }
-             printf '%s' "$1" | env TYCON_PROD_ROOT="$COLG" TYCON_PROD_SHIM_TIMEOUT=2 bash "$SHIM" >"$TMP/colg-out" 2>"$TMP/colg-err"; echo $?; }
+  # COLG_RAIZ y COLG_CASA_PROPIA eligen otra raíz colgada y otra casa (T33y); sin ellas, las de arriba
+  colgado(){ fake_home_create "${COLG_CASA_PROPIA:-$COLG_CASA}" 2>"$TMP/colg-err" || { echo 97; return; }
+             printf '%s' "$1" | env TYCON_PROD_ROOT="${COLG_RAIZ:-$COLG}" TYCON_PROD_SHIM_TIMEOUT=2 bash "$SHIM" >"$TMP/colg-out" 2>"$TMP/colg-err"; echo $?; }
 
   rc="$(colgado '{"tool_name":"Bash","tool_input":{"command":"sqlcmd -S acme-sql.database.windows.net -Q \"select 1\""}}')"
   if [ "$rc" = 2 ] && grep -q "sin tiempo" "$TMP/colg-err"; then ok "T33g · un freno colgado NO deja pasar un comando que nombra una base"
@@ -292,10 +293,19 @@ if [ -f "$SHIM" ]; then
   else no "T33u · con la entrada abierta salió $rc en ${ms:-?} ms (esperaba 2 por tiempo en < 4000 ms, sin «Killed») — err: $(head -c 160 "$TMP/medido-err")"; fi
 
   # T33y · el corte por tiempo deja anotado en qué paso estaba y cómo estaba la máquina: el próximo caso trae su causa.
-  # Con el freno colgado, el paso es el freno (node arrancó y no contestó).
-  rc="$(colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
-  n="$(FAKE_HOME="$COLG_CASA" fake_home_count hook-errors.log 'el último paso: el freno (node arrancó y no contestó); la máquina: ' 2>/dev/null)"
-  if [ "$rc" = 2 ] && [ "${n:-0}" -gt 0 ]; then ok "T33y · el corte con el freno colgado anota «el último paso: el freno» y cómo estaba la máquina"
+  # Con el freno colgado, el paso es el freno (node arrancó y no contestó). Su raíz trae los datos anotados del
+  # intérprete: con el huellas.json viejo de arriba, una máquina lenta sigue calculando la huella cuando vence el reloj, y
+  # el paso anotado es ése, no el freno.
+  RY="$TMP/sys-colgado-datos"; rm -rf "$RY"; mkdir -p "$RY/opt/tycon/bin" "$RY/opt/tycon/hooks"
+  cp "$COLG/opt/tycon/bin/node" "$RY/opt/tycon/bin/node"; cp "$COLG/opt/tycon/hooks/prod-access-guard.js" "$RY/opt/tycon/hooks/"
+  printf '{\n  "/opt/tycon/bin/node": "%s",\n  "__stat": {\n    "/opt/tycon/bin/node": %s\n  }\n}\n' \
+    "$(shasum -a 256 "$RY/opt/tycon/bin/node" | cut -d' ' -f1)" "$(datos_json "$RY/opt/tycon/bin/node")" > "$RY/opt/tycon/huellas.json"
+  # casa propia: la de arriba ya trae los renglones de T33g y T33h, y el conteo tiene que ser sólo de esta corrida
+  CASA_Y="$TMP/casa-33y"
+  rc="$(COLG_RAIZ="$RY" COLG_CASA_PROPIA="$CASA_Y" colgado '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+  n="$(FAKE_HOME="$CASA_Y" fake_home_count hook-errors.log 'el último paso: el freno (node arrancó y no contestó); la máquina: ' 2>/dev/null)"
+  if ! [ -x "$RY/opt/tycon/bin/node" ] || ! grep -q '"inode": [0-9]' "$RY/opt/tycon/huellas.json"; then no "T33y · la raíz de prueba quedó incompleta (sin el intérprete o sin sus datos anotados)"
+  elif [ "$rc" = 2 ] && [ "${n:-0}" -gt 0 ]; then ok "T33y · el corte con el freno colgado anota «el último paso: el freno» y cómo estaba la máquina"
   else no "T33y · el corte salió $rc y el registro no dice el paso del freno ni la máquina ($n)"; fi
   # T33w · con la entrada que no se cierra, el paso es leer la entrada
   # la casa se arma en una subshell: fake_home_create cambia HOME, y el resto de la suite sigue con la suya
