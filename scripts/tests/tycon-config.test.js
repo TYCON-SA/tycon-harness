@@ -2788,6 +2788,38 @@ test('T-8.291a Config_SecondHeavyFloor_OrderAndRange @story-8.291 @ac-10 — var
   }
 });
 
+// ── El tope de ejecuciones grandes a la vez (decisión 134): coordination.max_heavy_runs ─────────────────────────────
+
+// 🔴 Falla con: la clave sin el orden variable › máquina › perfil, otro número de fábrica que 2, un valor fuera de 1 a 8
+//    que el lector acepta, o la copia del freno de producción que se rompe con la clave en la máquina.
+test('Config_MaxHeavyRuns_OrdenRangoYCopiaDelFreno — decisión 134: variable, máquina, perfil, 2 de fábrica; 0 y 9 son errores', () => {
+  const home = casa();
+  maquina(home, { coordination: { max_heavy_runs: 3 } });
+  const perfil = arnesCon({ coordination: { max_heavy_runs: 4 } });
+  const v = cargar({ home, arnes: perfil, env: { TYCON_COORDINATION_MAX_HEAVY_RUNS: '5' } });
+  assert.deepEqual(v.errores, []);
+  assert.deepEqual(lib().coordinacion(v).max_heavy_runs, { value: 5, origin: 'env' });
+  assert.deepEqual(lib().coordinacion(cargar({ home, arnes: perfil })).max_heavy_runs, { value: 3, origin: 'maquina' });
+  assert.deepEqual(lib().coordinacion(cargar({ home: casa(), arnes: perfil })).max_heavy_runs, { value: 4, origin: 'perfil' });
+  assert.deepEqual(lib().coordinacion(cargar({ home: casa(), arnes: arnesCon({}) })).max_heavy_runs, { value: 2, origin: 'sin-valor' });
+  for (const malo of [0, 9, 'dos']) {
+    const roto = cargar({ home: casa(), arnes: arnesCon({ coordination: { max_heavy_runs: malo } }) });
+    assert.ok(roto.errores.some((e) => e.clave === 'coordination.max_heavy_runs'), `${malo}: ${JSON.stringify(roto.errores.map((e) => e.clave))}`);
+  }
+  // la copia del freno de producción: con la clave en la máquina contesta lo mismo que sin ella (sin errores que lo
+  // romperían). Hasta reinstalar ese freno, la guía la pide sólo en el perfil
+  // cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+  const copia = require('./lib/guard-opt.js').guardLib('lib/tycon-config.js');
+  const sinClave = casa();
+  const conClave = casa();
+  maquina(conClave, { coordination: { max_heavy_runs: 3 } });
+  const base = arnesCon({});
+  const a = copia.cargar({ home: sinClave, arnes: base, env: {} });
+  const b = copia.cargar({ home: conClave, arnes: base, env: {} });
+  assert.deepEqual(b.errores, a.errores);
+  assert.deepEqual(b.errores, []);
+});
+
 // ── Cuánto espera a la coordinadora una firma desviada (approvals.delegation_wait_minutes, @story-8.295) ─────────────
 // Entero de 1 a 60, 10 por defecto, sólo del perfil: si la máquina pudiera decirlo, el agente se estiraría el plazo.
 

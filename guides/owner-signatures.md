@@ -147,7 +147,15 @@ sólo si es de riesgo bajo: pruebas, documentación o guiones del arnés, sin pr
 listas de excepciones y sin seguridad. Lo decide la máquina mirando los archivos de la lista (`clasificarCarril`), no lo
 declara el agente, y la clasificación (`bajo`, `comun` o `alto`, con su motivo) queda escrita en el carril y en
 `adhoc.log`, para auditarla. Lo de riesgo alto, o el código de un producto, lo abre una persona; un perfil que nombra
-`adhoc-lane` en `approvals.delegated_signing` le deja a la coordinadora también el código sin riesgo alto, como antes. Una
+`adhoc-lane` en `approvals.delegated_signing` le deja a la coordinadora también el código sin riesgo alto, como antes.
+**En los repos del arnés** que nombra `team-repos.json` (la lista entera, cada repo reconocido por su `origin`), la
+coordinadora lo abre por delegación aunque sea de riesgo alto: producción, quién firma, el perfil, los frenos o el
+instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
+`adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
+Sin el renglón escrito, no se abre. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
+producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
+programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
 organización lo vuelve sólo del dueño con `adhoc-lane` en `approvals.owner_only`. Un agente sigue sin poder abrirse solo
 un carril: lo pide la coordinadora para otra sesión.
 
@@ -957,9 +965,9 @@ su click en el cuadro, en la pestaña que hace el trabajo o en la de la coordina
 anotado. Un «aprobado» escrito no la da, ni la ventana de permiso. La coordinadora la firma por delegación sólo con dos
 condiciones a la vez: el perfil la nombra por su nombre en `approvals.delegated_signing` (un grupo no la trae), y cada
 repo de la lista es uno de los del arnés que nombra `team-repos.json` (el público, el del perfil, el de operaciones y el de
-quienes lo mantienen), reconocido por su `origin`. Con una sola, la firma el dueño. Aun con las dos, una lista con algo de
-riesgo alto (producción, las firmas, el perfil, la lista de repos del arnés) la abre el dueño, también con la suspensión;
-y nunca sale como trámite. En un producto no cambia nada. Queda anotado quién eligió, y sale en el parte. Cuentan sólo
+quienes lo mantienen), reconocido por su `origin`. Con una sola, la firma el dueño. Con las dos, también una lista con
+algo de riesgo alto (producción, las firmas, el perfil, la lista de repos del arnés) la abre la coordinadora, como el
+camino corto de abajo; nunca sale como trámite. En un producto no cambia nada. Queda anotado quién eligió, y sale en el parte. Cuentan sólo
 los archivos de implementación, sin pruebas ni guías: la misma cuenta al firmar y al usar la lista. Su renglón en el registro
 es `adhoc-lane:sobre-cupo-signed`, y abre el portón igual que `adhoc-lane-signed`.
 
