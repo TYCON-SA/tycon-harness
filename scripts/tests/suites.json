@@ -5386,7 +5386,7 @@
       "requiere": []
     },
     {
-      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/daily-control-changes.test.js",
       "requiere": []
@@ -5516,12 +5516,6 @@
       "__nota": "la lectura doble del registro de firmas (scripts/lib/signature-log.js conFirmasDelComun): desde el primer renglón v 2 de la carpeta, los frenos leen la firma del común con los mismos campos que el -signed de gates.log; sin v 2, lo mismo que antes. firmar() escribe el común en firme y la consola no copia encima. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/signature-dual-read.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
-      "raiz": "arnes",
-      "ruta": "tests/signature-forms.test.js",
       "requiere": []
     },
     {
@@ -6836,6 +6830,12 @@
       "__nota": "lo que el lector de comandos no entiende y nombra algo protegido pide permiso: la lista cerrada de formas que el lector común no lee (FORMAS_SIN_LEER de scripts/lib/shell-parse.js), y el «no sé» del freno de escrituras cuando un comando usa una y nombra una zona protegida. Sin la regla, cada forma nueva de bash pedía su arreglo y el arreglo dejaba ver la siguiente",
       "raiz": "arnes",
       "ruta": "tests/unread-forms.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "qué texto de un comando corre y cuál no, en el archivo aparte del lector común (scripts/lib/shell-parse-texts.js) que lee lo que devuelve leerComando: el guion de un editor en el lugar sin efectos es texto, y uno que otro comando puede correr, o que el común deja sin dueño, no se exime. Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-parse-texts.test.js",
       "requiere": []
     },
     {

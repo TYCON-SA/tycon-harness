@@ -135,10 +135,18 @@ test('T1 BashGateClock_HungAnalysis_BlocksAndDies @story-8.308 @ac-1 — un aná
   const { contar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'hooks', 'hook-failures-notice.js'));
   for (const modo of ['loop', 'regex']) {
     fs.rmSync(c.log, { force: true });
+    // lo que tarda el mismo juguete, con su reloj y su hilo, en arrancar y salir sin trabarse, medido justo antes: con la
+    // máquina cargada (o en Windows, que no da la carga) sólo arrancar node se lleva varios segundos, y un tope fijo de
+    // 4 s daba rojo con el reloj sano. Lo que se prueba es lo que pasa del arranque: los 2 s del reloj y el corte
+    // con un reloj largo, que no la corta aunque arrancar lleve más de 2 s: se mide el arranque, no el reloj
+    const sano = c.correr('sin-trabarse', 'ls', { TOY_SECONDS: '30' });
+    // sale enseguida y bien: si esperara al reloj, el arranque lo incluiría y un reloj que espera de más pasaría
+    assert.deepStrictEqual([sano.status, sano.signal], [0, null], `sin trabarse: ${sano.stderr}`);
+    const arranque = sano.ms;
     const r = c.correr(modo);
     noDecidio(r, modo);
-    t.diagnostic(`${modo}: salió en ${Math.round(r.ms)} ms con un reloj de 2 s`);
-    assert.ok(r.ms < 4000, `${modo}: tardó ${r.ms} ms`);
+    t.diagnostic(`${modo}: salió en ${Math.round(r.ms)} ms con un reloj de 2 s (arrancar y salir: ${Math.round(arranque)} ms)`);
+    assert.ok(r.ms < arranque + 3500, `${modo}: tardó ${Math.round(r.ms)} ms; arrancar y salir sin trabarse, ${Math.round(arranque)} ms`);
     assert.throws(() => process.kill(r.pid, 0), /ESRCH/, `${modo}: el proceso sigue vivo`);
     assert.match(c.registro(), /on-bash-write-gate FRENÓ POR FALLA/, modo);
     const sello = Date.parse(/^\[([^\]]+)\]/.exec(c.registro())[1]);

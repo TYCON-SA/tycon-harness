@@ -992,7 +992,12 @@ test('T-1916 Reglas_ColgadaConUnNietoVivo_SeCortaYQuedaNoMedida', { timeout: 120
   const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   // en Windows no se ve el ambiente de los procesos: el nieto no se reconoce como de la regla (como T-1893)
   if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
-  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+  // on Windows a killed process lets go of its folder a moment later: wait for it (up to 10 s) before the cleanup erases it
+  else {
+    try { process.kill(nieto); } catch (_) { /* ya no está */ }
+    for (const deadline = Date.now() + 10000; vivo(nieto) && Date.now() < deadline;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.strictEqual(vivo(nieto), false, 'el nieto sigue vivo 10 s después de matarlo');
+  }
 });
 
 // 🔴 Falla con: una regla que terminó en rojo, con un nieto que le retenía la salida hasta el tope, contada como cortada
@@ -1019,7 +1024,12 @@ test('T-1916 Reglas_TerminaEnRojoConUnNietoVivo_EsRojaNoCortada', { timeout: 120
   const nieto = Number(fs.readFileSync(pidDelNieto, 'utf8'));
   const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   if (process.platform !== 'win32') assert.strictEqual(vivo(nieto), false, 'lo que lanzó la regla también se cortó');
-  else try { process.kill(nieto); } catch (_) { /* ya no está */ }
+  // on Windows a killed process lets go of its folder a moment later: wait for it (up to 10 s) before the cleanup erases it
+  else {
+    try { process.kill(nieto); } catch (_) { /* ya no está */ }
+    for (const deadline = Date.now() + 10000; vivo(nieto) && Date.now() < deadline;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.strictEqual(vivo(nieto), false, 'el nieto sigue vivo 10 s después de matarlo');
+  }
 });
 
 // 🔴 Falla con: una regla que sale sola con 77 tomada por cortada («no medido»): ese código es el de la cortada, y

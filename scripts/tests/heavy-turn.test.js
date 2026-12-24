@@ -1834,7 +1834,9 @@ test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un por
   fs.mkdirSync(doing, { recursive: true });
   const hace15 = new Date(now - 15 * 60000).toISOString();
   fs.writeFileSync(path.join(doing, 's-bea.json'), JSON.stringify({ at: hace15, waitingFor: 'turno de portón', waitingSince: hace15, waitingKind: 'turno' }));
-  const bea = grantAs(m, COORD, 's-bea', { priorityHead: null });
+  // with Ana's turn not yet taken, Bea's goes to the second place, which needs measured free memory: fixed here, as in the
+  // other tests (Windows does not measure it, and without the measure there is no second place)
+  const bea = grantAs(m, COORD, 's-bea', { priorityHead: null, readMemory: memory(62) });
   assert.strictEqual(bea.ok, true, bea.message);
 });
 

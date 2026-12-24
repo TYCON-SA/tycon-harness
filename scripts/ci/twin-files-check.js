@@ -31,7 +31,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Casos: scripts/tests/twin-files-check.test.js
  */
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const NOT_MEASURED = 3;
 const MARK = /^Twin-not-needed:[ \t]*\S/m;
@@ -44,12 +44,12 @@ class NotMeasured extends Error {}
 
 let gitCapMs = 60000;
 function git(root, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: gitCapMs });
-  if (r.error && r.error.code === 'ETIMEDOUT') throw new NotMeasured(`git ${args[0]} pasó su tope de ${gitCapMs / 1000} s`);
+  const r = runGit(root, ['-c', 'core.quotepath=false', ...args], { timeout: gitCapMs });
+  if (r.timedOut) throw new NotMeasured(`git ${args[0]} pasó su tope de ${gitCapMs / 1000} s`);
   if (r.error) throw new NotMeasured(`no pude correr git ${args[0]}: ${r.error.message}`);
   if (r.status !== 0 && allowFail && r.status !== null) return null;
-  if (r.status !== 0) throw new NotMeasured(`git ${args[0]} falló: ${String(r.stderr).trim().split('\n')[0]}`);
-  return r.stdout;
+  if (r.status !== 0) throw new NotMeasured(`git ${args[0]} falló: ${r.err.split('\n')[0]}`);
+  return r.raw;
 }
 
 // Los pares del repo público: un guion de bash y su par de PowerShell que hacen lo mismo en Mac/Linux y en Windows. Viven
