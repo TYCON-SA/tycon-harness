@@ -111,6 +111,60 @@ test('HT2 SuiteTurn_DeadHolder_Frees — un turno cuyo proceso ya no vive se lib
   assert.deepStrictEqual([r.ok, r.taken], [true, true]);
 });
 
+// Crear el candado mientras otro termina de borrarlo: en Windows da EPERM un momento, no EEXIST. `fail(n)`
+// hace fallar los próximos `n` intentos y `tries` los cuenta; el resto de las carpetas se crea como siempre. La espera
+// corre con un reloj simulado: la prueba no tarda ni depende de la carga.
+function lockBeingDeleted(t) {
+  const LOCK = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'lock.js'));
+  const real = { mkdir: fs.mkdirSync, wait: { ...LOCK.forTests } };
+  const lock = { tries: 0, times: 0, fail(n) { lock.tries = 0; lock.times = n; } };
+  let clock = 0;
+  Object.assign(LOCK.forTests, { platform: () => 'win32', now: () => clock, nap: (ms) => { clock += ms; } });
+  fs.mkdirSync = (p, ...rest) => {
+    if (!String(p).endsWith('.evict')) return real.mkdir(p, ...rest);
+    lock.tries += 1;
+    if (lock.tries <= lock.times) throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${p}'`), { code: 'EPERM' });
+    return real.mkdir(p, ...rest);
+  };
+  t.after(() => { fs.mkdirSync = real.mkdir; Object.assign(LOCK.forTests, real.wait); });
+  return lock;
+}
+
+// 🔴 Falla con: un candado que sólo espera «ya existe» (la toma se cae con EPERM), o uno que se calla el permiso que falta.
+test('HT2a Lock_BeingDeletedByAnother_WaitsInsteadOfCrashing — dos que piden el turno a la vez: el candado que se está borrando se espera', (t) => {
+  const expired = (m) => {
+    fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
+    fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: deadPid(), session: 'Vieja', what: 'x', at: Date.now() }));
+  };
+  const take = (m) => HT.take({ home: m.home, arnes: m.arnes, env: ONE_TURN, pid: process.pid, what: 'x' });
+  const reserved = (m) => {
+    fs.mkdirSync(path.dirname(coordFile(m, 'x')), { recursive: true });
+    fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: COORD, to: 's-ana', what: 'pase', at: Date.now() }));
+  };
+  const launch = (m) => HT.markReserveLaunched({ home: m.home, sid: 's-ana' });
+  const lock = lockBeingDeleted(t);
+
+  const m = toy();
+  expired(m);
+  lock.fail(3);
+  assert.strictEqual(take(m).taken, true, 'saca el turno vencido y lo toma');
+  assert.ok(lock.tries > 3, `reintentó: ${lock.tries}`);
+
+  const r = toy();
+  reserved(r);
+  lock.fail(3);
+  assert.strictEqual(launch(r), true, 'reescribe la reserva bajo el candado');
+  assert.ok(lock.tries > 3, `reintentó: ${lock.tries}`);
+
+  const denied = toy();
+  expired(denied);
+  reserved(denied);
+  lock.fail(Infinity);
+  assert.throws(() => launch(denied), { code: 'EPERM' }, 'sin el permiso de verdad, sale el error al reescribir');
+  fs.unlinkSync(coordFile(denied, 'suite-reserve.json'));
+  assert.throws(() => take(denied), { code: 'EPERM' }, 'y al sacar el turno vencido');
+});
+
 test('HT3 SuiteTurn_NoCoordinator_NothingChanges — sin coordinadora designada, o apagado, no se toma ni se frena', (t) => {
   const m = toy({ designated: false });
   const other = otherProcess(t);
