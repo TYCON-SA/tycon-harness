@@ -673,7 +673,7 @@ test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
   for (const soloVariables of [true, false]) {
     const r = rutasDePowerShell(`${linea}; Set-Content -Path $("$HOME/x") -Value ($a + $b)`, soloVariables);
     assert.ok(!r.includes('$HOME') && !r.includes('$a') && !r.includes('$b'), `lo de adentro del paréntesis no es una ruta: ${r}`);
-    assert.ok(r.includes('(Join-Path') && r.includes('$('), `la expresión cuenta por su comienzo: ${r}`);
+    assert.ok(r.includes('$HOME/corrio.txt') && r.includes('$('), `la expresión cuenta por su comienzo, y Join-Path por la ruta que arma: ${r}`);
   }
   // otro cmdlet adentro del paréntesis o después de un texto con comillas se lee desde él: su ruta cuenta
   const grave = '$HOME/.claude/settings.json';
@@ -699,4 +699,42 @@ test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
   }
   const anidado = 'Set-Content -Path a.txt -Value (Add-Content -Path $HOME/.claude/.tycon-pipeline/x.json -Value x -PassThru)';
   assert.ok(enCasa(anidado).includes(ESTADO), `sigue frenando por lo que nombra: ${anidado}`);
+});
+
+// T25 JoinPath_DecideComoLaRutaQueArma @ficha-T-2114
+// 🔴 Falla con: tomar `(Join-Path $HOME "<resto>")` como una palabra sin ruta: Set-Content, Out-File o Add-Content
+//    sobre el estado o una constancia, armada con Join-Path, decide distinto que la misma ruta escrita entera.
+test('T25 JoinPath_DecideComoLaRutaQueArma @ficha-T-2114', () => {
+  const e = escena();
+  const prueba = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('texto-mal-leido-join');
+  raices.push(prueba.dir);
+  const casa = prueba.home;
+  const estado = path.join(casa, '.claude', '.tycon-pipeline');
+  const instalado = path.join(casa, '.claude', 'agent-skills');
+  for (const d of [estado, instalado, path.join(e.producto, '.github', 'control-changes')]) fs.mkdirSync(d, { recursive: true });
+  const decide = (tool, command) => {
+    const r = conEnv({ ...prueba.env, ...ENV }, () => bash.handle({ tool_name: tool, session_id: SID, cwd: e.producto, tool_input: { command } },
+      { stateDir: estado, installedRoots: [instalado] }));
+    return r && r.block ? 'frena' : 'pasa';
+  };
+  // `${HOME}` de PowerShell, armado en dos partes: escrito entero, la regla de la casa de prueba lo lee como un HOME a mano
+  const llaves = '${' + 'HOME}';
+  const pares = [
+    ['(Join-Path $HOME ".claude/.tycon-pipeline/x.json")', '$HOME/.claude/.tycon-pipeline/x.json'],
+    ['(Join-Path -Path $env:USERPROFILE -ChildPath ".claude/.tycon-pipeline/x.json")', '$HOME/.claude/.tycon-pipeline/x.json'],
+    ['(Join-Path (Get-Location) ".github/control-changes/a.json")', '.github/control-changes/a.json'],
+    ['(Join-Path $HOME "notas.txt")', '$HOME/notas.txt'],
+    ['(Join-Path ~ ".claude/.tycon-pipeline/x.json")', '$HOME/.claude/.tycon-pipeline/x.json'],
+    [`(Join-Path ${llaves} ".claude/.tycon-pipeline/x.json")`, '$HOME/.claude/.tycon-pipeline/x.json'],
+    ['(Join-Path $PWD ".github/control-changes/a.json")', '.github/control-changes/a.json'],
+    ['(Join-Path . ".github/control-changes/a.json")', '.github/control-changes/a.json'],
+  ];
+  for (const [armada, entera] of pares) {
+    for (const c of ['Set-Content -Path {D} -Value x', 'Out-File -FilePath {D} -InputObject x', 'Add-Content {D} x']) {
+      const esperado = decide('PowerShell', c.replace('{D}', entera));
+      assert.strictEqual(decide('PowerShell', c.replace('{D}', armada)), esperado, `${c.replace('{D}', armada)} decide como ${entera}`);
+    }
+  }
+  assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME ".claude/.tycon-pipeline/x.json") -Value x'), 'frena', 'el estado frena');
+  assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME "notas.txt") -Value x'), 'pasa', 'un archivo suelto en la casa pasa');
 });
