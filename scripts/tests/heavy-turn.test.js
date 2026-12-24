@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
@@ -102,7 +103,7 @@ test('HT1 SuiteTurn_SecondFullSuite_StopsAndSaysWho — con el turno de otra ses
 
 test('HT2 SuiteTurn_DeadHolder_Frees — un turno cuyo proceso ya no vive se libera solo', () => {
   const m = toy();
-  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const dead = String(deadPid());
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
   fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: Number(dead), session: 'Vieja', what: 'x', at: Date.now() }));
   assert.strictEqual(HT.holder({ home: m.home }), null);
@@ -284,7 +285,7 @@ test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin
     const c = spawn(process.execPath, ['-e', `const H=require(${JSON.stringify(mod)});setTimeout(()=>{const r=H.take({what:'x'});process.stdout.write(r.ok&&r.taken?'1':'0');setInterval(()=>{},1000);},Math.max(0,${at}-Date.now()));`], { env, stdio: ['ignore', 'pipe', 'inherit'] });
     return { c, said: new Promise((resolve) => c.stdout.once('data', (d) => resolve(String(d)))) };
   };
-  const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+  const dead = deadPid();
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
   for (const withDead of [false, true]) {
     for (let round = 0; round < 6; round += 1) {
@@ -319,7 +320,7 @@ test('HT5b Turno_PortonGrande_Sale75 — por el portón de verdad: con el turno 
 
 test('HT5c SuiteTurn_ClosedCoordinator_StillTakes_AndCliErrors (T-1348) — con la coordinadora cerrada el turno se sigue pidiendo; la línea de comandos dice lo que está mal', (t) => {
   const m = toy();
-  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', `${COORD}.json`), JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, sessionId: COORD, name: 'Coordinadora', nameSource: 'user', status: 'idle', statusUpdatedAt: Date.now(), cwd: m.root }));
+  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', `${COORD}.json`), JSON.stringify({ pid: deadPid(), sessionId: COORD, name: 'Coordinadora', nameSource: 'user', status: 'idle', statusUpdatedAt: Date.now(), cwd: m.root }));
   const other = otherProcess(t);
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
   fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: other, session: 'Uma', what: 'x', at: Date.now() }));
@@ -459,7 +460,7 @@ test('HT13 HeavyTurn_StaleOrDeadPass_DoesNotBlock @story-8.228 @ac-6 @T-1351 —
   assert.strictEqual(r.taken, true);
   assert.match(r.note, /hace más de una hora \(de tres, con su sesión viva\).*no frena/);
   HT.release({ home: m.home, pid: process.pid });
-  addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
+  addSession(m, 's-ana', 'Ana', deadPid());
   passMarker(m, 's-ana', '7.7', 5);
   const dead = takeAs(m, 's-uma');
   assert.strictEqual(dead.taken, true);
@@ -853,7 +854,7 @@ test('HT36 Release_OnlyOwnSlot_StaleFreed_NotCut @story-8.291 @ac-9 @ac-13 — s
   assert.deepStrictEqual(inForce(m), [b]);
   assert.strictEqual(HT.release({ home: m.home, pid: process.pid }), false, 'no suelta lo que no es suyo');
   // un lugar de un proceso muerto y otro de hace más de tres horas se liberan solos al pedir el turno
-  const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+  const dead = deadPid();
   const v = toy();
   slotOf(v, 0, dead);
   slotOf(v, 1, otherProcess(t), { at: Date.now() - 3 * 3600000 - 1000 });
@@ -999,7 +1000,7 @@ test('HT44 RunningSids_SoloLosVivos_YLaEsperaDeTurno: los vivos cuentan, los mue
   const state = stateDir(toy().home);
   const gates = path.join(state, 'coordination', 'gates');
   fs.mkdirSync(gates, { recursive: true });
-  const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+  const dead = deadPid();
   const now = Date.now();
   fs.writeFileSync(path.join(gates, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sid: 's-viva', at: now }));
   fs.writeFileSync(path.join(gates, `${dead}.json`), JSON.stringify({ pid: dead, sid: 's-muerta', at: now }));
@@ -1016,7 +1017,6 @@ test('HT44 RunningSids_SoloLosVivos_YLaEsperaDeTurno: los vivos cuentan, los mue
 
 const coordFile = (m, name) => path.join(stateDir(m.home), 'coordination', name);
 const waitFile = (m, sid) => path.join(stateDir(m.home), 'coordination', 'suite-waits', `${sid}.json`);
-const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
 const asSid = (m, sid, extra = {}) => HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: sid, ...ONE_TURN }, pid: process.pid, what: '120 suites de repo', ...extra });
 const grantAs = (m, by, to, extra = {}) => HT.grant({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: by }, to, ...extra });
 // La sesión sale de la fila, como si la coordinadora le hubiera dado el «arrancá»: lo usan las pruebas que reintentan
@@ -1902,7 +1902,7 @@ test('Turno_PaseAgilLargo_LaReservaSigueConSuSesionViva @T-1351', () => {
   fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: COORD, to: 's-ana', what: 'pase adversarial (Workflow)', at: Date.now() - 181 * 60000, launchedAt: Date.now() - 180 * 60000 }));
   assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
   // con su sesión cerrada, como siempre: a los 10 min
-  addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
+  addSession(m, 's-ana', 'Ana', deadPid());
   reserva({ launchedAt: at + 60000 });
   assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
 });
@@ -1919,7 +1919,7 @@ test('Turno_PaseExtraLargo_LanzadoSigueConSuSesionViva @T-1351', () => {
   assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), [], 'sin lanzar, vence a los 90 min como siempre');
   assert.strictEqual(HT.markExtraLaunched({ home: m.home, sid: 's-ana' }), true);
   assert.deepStrictEqual(HT.extrasInForce({ home: m.home }).map((e) => e.to), ['s-ana'], 'lanzado y con su sesión viva, a los 100 min sigue');
-  addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
+  addSession(m, 's-ana', 'Ana', deadPid());
   assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), [], 'con su sesión cerrada, no');
 });
 

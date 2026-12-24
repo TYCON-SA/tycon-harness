@@ -12,6 +12,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office.js');
@@ -185,8 +186,7 @@ test('T2 Server_SecondOpen_ReusesTheLiveOne: la segunda apertura usa el que estÃ
 test('T3 Server_StaleLock_IsReplaced: un candado de un proceso muerto, o que no contesta, se reemplaza', async () => {
   const m = toy();
   fs.mkdirSync(path.dirname(lockOf(m)), { recursive: true, mode: 0o700 });
-  const dead = spawnSync('node', ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
-  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: Number(dead.stdout), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
+  fs.writeFileSync(lockOf(m), JSON.stringify({ pid: deadPid(), port: 9, token: 'viejo', startedAt: new Date().toISOString() }));
   assert.strictEqual(openSync(m).status, 0);
   const fresh = readLock(m);
   assert.notStrictEqual(fresh.token, 'viejo');

@@ -82,7 +82,10 @@ function pedirA(base, ruta, { method = 'GET', headers = {}, cookie, body } = {})
     const u = new URL(ruta, base);
     const h = { ...headers };
     if (cookie) h.cookie = cookie;
-    const req = http.request(u, { method, headers: h }, (res) => {
+    // Cada pedido con su conexión. El sitio corre en este mismo proceso: si la prueba lo frena más de 5 s con un comando
+    // sincrónico (git, en las que mueven main), el servidor cierra la conexión guardada justo cuando el pedido siguiente
+    // la usa, y el pedido sale con ECONNRESET.
+    const req = http.request(u, { method, headers: h, agent: false }, (res) => {
       let texto = '';
       res.setEncoding('utf8');
       res.on('data', (c) => { texto += c; });
