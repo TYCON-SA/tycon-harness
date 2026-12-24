@@ -36,8 +36,9 @@ const write = (repo, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), text);
 };
-const ceilingsFile = (over = {}) => `{\n  "counters": {\n${Object.keys(census.COUNTERS)
-  .map((id) => `    "${id}": { "ceiling": ${over[id] ?? 99999} }`).join(',\n\n')}\n  }\n}\n`;
+/** Los techos de juguete: 99999 salvo `over`, y una sola capa que toma todo salvo otras `layers` (null: sin capas). */
+const ceilingsFile = (over = {}, layers = [{ name: 'todo', paths: ['**'] }]) => `{\n  "counters": {\n${Object.keys(census.COUNTERS)
+  .map((id) => `    "${id}": { "ceiling": ${over[id] ?? 99999} }`).join(',\n\n')}\n  }${layers ? `,\n  "layers": ${JSON.stringify(layers)}` : ''}\n}\n`;
 
 /** Un árbol mínimo que el censo puede contar entero, con los `files` de más. */
 function lab(t, files = {}, ceilings = {}) {
@@ -121,7 +122,7 @@ test('Contar_CadaCosaEnSuLugar — pruebas, vendor y lo que no está en git no c
     'scripts/hooks/lib/no-es-gancho.js': 'x();\n',
     'scripts/tests/a.test.js': "spawnSync('git');\n",
     'scripts/lib/vendor/b.js': "spawnSync('git');\n",
-    'scripts/lib/shell-parse.js': '// tycon-pipeline\n',
+    'scripts/lib/shell-parse.js': '// lector\n',
     'scripts/production/guard-libs/shell-parse.js': 'x();\n',
     'skills/tycon-pipeline/scripts/on-bash-write-gate.js': "require('../../../scripts/lib/shell-parse.js');\n",
     'skills/tycon-pipeline/scripts/on-bash-write-after.js': 'x();\n',
@@ -133,9 +134,36 @@ test('Contar_CadaCosaEnSuLugar — pruebas, vendor y lo que no está en git no c
   const expected = {
     'code-lines': 13, 'direct-git-files': 1, 'legacy-shims': 1, controls: 1, 'signature-files': 1, 'signature-types': 2,
     'signed-line-readers': 1, 'hook-files': 1, 'startup-hooks': 2, 'write-guards': 2, 'write-guard-libraries': 1, 'write-guard-lines': 3,
-    'command-reader-copies': 2, 'crossing-files': 2, 'giant-command-reader': 1, 'giant-coordination': 0,
+    'command-reader-copies': 2, 'giant-command-reader': 1, 'giant-coordination': 0,
   };
   assert.deepStrictEqual(Object.fromEntries(Object.keys(expected).map((id) => [id, n[id]])), expected);
+});
+
+test('Capas_SoloLaDireccion — cuenta cada par que carga para arriba una vez; para abajo, en la misma capa y en un comentario no; --pairs los nombra', (t) => {
+  const layers = [{ name: 'base', paths: ['scripts/lib/base*.js'] }, { name: 'medio', paths: ['scripts/lib/**'] }, { name: 'arriba', paths: ['**'] }];
+  const files = {
+    [census.CEILINGS]: ceilingsFile({}, layers),
+    // el mismo nombre en dos funciones: cada carga usa el que se armó antes que ella
+    'scripts/lib/base.js': "function a() { const LIB = path.join(__dirname, '..', 'hooks'); return require(path.join(LIB, 'gancho.js')); }\n"
+      + "function b() { const LIB = path.resolve(__dirname); return [require(path.join(LIB, 'medio.js')), require('./medio')]; }\n"
+      + "// require('./otro.js')\n",
+    // un nombre que se vuelve a armar con algo que no se lee deja de valer
+    'scripts/lib/base-dos.js': "require('./base.js');\nfunction c() { const LIB = path.join(__dirname); }\n"
+      + "function d() { const LIB = path.join(raiz, 'medio.js'); return require(LIB); }\n",
+    'scripts/lib/medio.js': "require('./base.js'); require('./otro.js');\n",
+    'scripts/lib/otro.js': '',
+    'scripts/hooks/gancho.js': "require('../lib/medio.js'); require(process.env.X); require(path.join(raiz, 'a.js')); require('fs');\n"
+      + "require(path.join(path.dirname(x), 'a.js'));\nrequire(path.join(__dirname,\n'b.js'));\n",
+  };
+  const repo = lab(t, files);
+  const n = census.count(repo);
+  assert.deepStrictEqual([n['upward-dependencies'], n['unread-loads']], [2, 5]);
+  assert.strictEqual(run(repo, '--pairs').stdout, 'scripts/lib/base.js → scripts/hooks/gancho.js\nscripts/lib/base.js → scripts/lib/medio.js\n');
+  const over = census.compare({ 'upward-dependencies': 3 }, { 'upward-dependencies': { ceiling: 2 } }).over[0];
+  assert.match(over, /sobran 1; para ver cuál: node scripts\/ci\/growth-census\.js --pairs, acá y en main/);
+  const none = run(lab(t, { [census.CEILINGS]: ceilingsFile({}, null) }));
+  assert.strictEqual(none.status, 2, none.stdout);
+  assert.match(none.stderr, /no pude contar «upward-dependencies»/);
 });
 
 test('Comando_Salidas — 0 dentro, 1 pasado con el nombre del contador, 2 si no pudo contar', (t) => {
