@@ -260,8 +260,6 @@
     "export.p2.test.js": 21,
     "export.p3.test.js": 21,
     "export.p4.test.js": 21,
-    "profile-equivalence.test.sh": 28,
-    "export-compare.test.js": 14,
     "night-notices.p1.test.js": 35,
     "night-notices.p3.test.js": 35,
     "maintainers-sync.p2.test.js": 25,
@@ -423,7 +421,6 @@
       "spanish-names.p1.test.js": 19,
       "spanish-names.p2.test.js": 29,
       "daily-summary.test.sh": 45,
-      "profile-equivalence.test.sh": 43,
       "install-guard.test.sh": 38,
       "dashboard-runs.test.sh": 35,
       "harness-questions.test.sh": 33,
@@ -442,7 +439,6 @@
       "unit-steps-and-closure.test.js": 23,
       "harness-eol.test.sh": 22,
       "nightly-publishes-report.test.sh": 22,
-      "export-compare.test.js": 21,
       "ps1-readable.test.js": 21,
       "dashboard.test.sh": 20,
       "public-ci.test.sh": 160,
@@ -1049,7 +1045,6 @@
       "work-item-status.test.sh": 92,
       "pr-one-per-repo-guard.test.sh": 90,
       "test-mutation-runners.js": 89,
-      "export-compare.test.js": 88,
       "mirror.p11.test.js": 88,
       "pr-suites-shards.test.js": 88,
       "pr-verdict.test.sh": 88,
@@ -1143,7 +1138,6 @@
       "ps1-readable.test.js": 22,
       "harness-team.test.js": 20,
       "export.p4.test.js": 14,
-      "profile-equivalence.test.sh": 5,
       "work-items.test.sh": 1
     }
   }

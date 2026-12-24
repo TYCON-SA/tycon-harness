@@ -538,8 +538,8 @@ test('T26 PreBash_Readers_SeeTheEntry @story-10.27 @ac-15 @ac-16', (t) => {
   const fwd = (p) => p.replace(/\\/g, '/');
   // el reporte de Windows nombra a la entrada por su guion, no por su último freno
   assert.strictEqual(require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js')).hookName(G), 'pre-bash.js');
-  // la comparación de perfiles, lo mismo
-  const pe = require(path.join(ROOT, 'scripts', 'publishing', 'profile-equivalence.js')).hooksDeSettings(s);
+  // la comparación de dos settings.json, lo mismo
+  const pe = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'settings-hooks-diff.js')).harnessHooks(s);
   const nombres = Object.values(pe.hooks).filter((h) => h.event === 'PreToolUse' && h.command === G).map((h) => h.name);
   assert.deepStrictEqual(nombres, ['hooks/pre-bash.js']);
   // el doctor cuenta la entrada entre los ganchos del arnés

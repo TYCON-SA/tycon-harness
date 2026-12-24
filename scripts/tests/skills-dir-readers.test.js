@@ -25,8 +25,8 @@
  *                                    «no encontré agent-skills» pasaría).
  *   · los lectores de las suites largas (githook-livefire, export-real, mirror-pipeline): por la forma de la llamada,
  *     porque correrlas con la biblioteca rota no cabe en una prueba.
- * Los demás lectores se miden donde ya vive cada uno: `public-ci.test.sh`, `profile-equivalence.test.sh`
- * y `eol.test.js`.
+ * Los demás lectores se miden donde ya vive cada uno: `public-ci.test.sh` y
+ * `eol.test.js`.
  *
  * Cada caso arma un clon de juguete con una copia del guion, de `scripts/lib/skills-dir.js` y de lo que importa, y
  * una HOME de juguete: nada toca la máquina ni la red (`GIT_ALLOW_PROTOCOL=file`). Cada «esto NO pasa» lleva su
