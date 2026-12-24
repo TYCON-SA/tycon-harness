@@ -1286,7 +1286,7 @@ function modeMismatchLines(opts, sid, problems) {
 
 /**
  * Las sesiones de fondo que arrancaron con la lista de agentes a medias (T-1510, scripts/lib/agents-loaded.js): un renglón
- * por sesión, una vez por lo que le falta, con el comando que lo arregla. Cuenta como faltante sólo el agente instalado
+ * por sesión, una vez por lo que le falta, con qué hacer: esperar, porque relanzarla la vuelve a cero (T-2169). Cuenta como faltante sólo el agente instalado
  * que otra sesión viva sí cargó: uno que no cargó ninguna (su archivo no sirve) no es una falla de esa sesión. La lectura
  * de cada conversación sigue desde donde quedó la anterior, anotada en `agents-loaded/<sesión>.json` de la carpeta de estado.
  */
@@ -1330,8 +1330,7 @@ function shortAgentLines(opts, sid, problems) {
     const name = label(m.s.name || m.sid.slice(0, 8));
     const shown = m.missing.slice(0, 3).join(', ');
     const more = m.missing.length > 3 ? ` y ${m.missing.length - 3} más` : '';
-    const id = m.s.jobId || m.sid.slice(0, 8);
-    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). No puede lanzar esos revisores, y no se completa sola: antes de su tanda de revisores o de su pase, parala y relanzala (coordination.js stop --name ${name} y después coordination.js relaunch --id ${id}).`;
+    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances. Que espere a tenerla entera para lanzar su tanda de revisores o su pase.`;
   });
 }
 
@@ -1474,8 +1473,8 @@ function status(opts = {}) {
     if (s.busy) {
       working.push({ session: nameOf(sid), sid, why: story || 'trabajando sin pipeline', since: s.statusAt });
       // dice que trabaja, pero no da un paso suyo hace una hora y no corre ningún agente: trabada sin que nadie se entere. Una
-      // retomada cuenta desde que arrancó (startedAt): su último paso puede ser de antes de retomarla. Con
-      // «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
+      // retomada cuenta desde que arrancó (startedAt) y la despertada por un mensaje desde que pasó a ocupada (statusAt): su
+      // último paso puede ser de antes. Con «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
       // pesada según el registro de turnos, ni la que tiene un comando de fondo que se mueve (T-1331): uno abierto con salida
       // o consolas activas hace menos de 15 min. Un archivo abierto huérfano no la calla
       let b = null;
@@ -1486,7 +1485,7 @@ function status(opts = {}) {
             ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}) });
         } catch (e) { problems.push(`los comandos de fondo de ${nameOf(sid)} (${e.message})`); }
       }
-      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: s.startedAt, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
+      if (s.status !== 'shell' && !corre) try { b = require('../lib/agent-silence.js').busySilence({ projectsDir: path.join(claudeDir(home), 'projects'), cwd: s.cwd, sid, now, startedAt: Math.max(Number(s.startedAt) || 0, Number(s.statusAt) || 0) || null, silentMs: BUSY_SILENT_MS, agentMs: AGENT_SILENT_MS, readSteps: !opts.noTranscripts || opts.ownSteps === true }); } catch { b = null; }
       if (b && Number.isFinite(b.minutos)) busySilent.push({ session: nameOf(sid), sid, ...b });
     }
     else if (justOpened.has(s.name)) working.push({ session: nameOf(sid), sid, why: 'recién abierta, todavía arrancando', since: (opened.find((o) => o.name === s.name) || {}).at || null });

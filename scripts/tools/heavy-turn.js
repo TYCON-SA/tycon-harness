@@ -457,7 +457,7 @@ function passReserveBlocks({ home, env, now, reserve: r, passInFlight }) {
   return null;
 }
 
-function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMemory = freeMemory, running = null, passInFlight }) {
+function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMemory = freeMemory, running = null, passInFlight, to = null }) {
   const floor = secondTurnFloor({ home, env, arnes });
   if (floor.problem) process.stderr.write(`heavy-turn: ${floor.problem}: uso el piso de fábrica, ${floor.value} %\n`);
   const base = { open: false, why: null, mem: null, floor };
@@ -465,10 +465,13 @@ function besideReserve({ home, env, arnes, now = Date.now(), reserve: r, readMem
   if (passWhy) return { ...base, why: passWhy };
   const owner = reserveOwner(r);
   const foreign = (running || holders({ home, now })).filter((t) => !(t.sid && t.sid === owner));
+  // un portón anotado de otra sesión también ocupa el lugar; el de la dueña es de la reserva, y el de quien recibe el
+  // lugar (`to`), de lo que va a correr (T-1773)
+  const gates = gatesRead({ home, now }).filter((g) => !(g.sid && (g.sid === owner || g.sid === to)));
   // la reserva ocupa un lugar del tope
   const limit = limitOf({ home, env, arnes });
   if (limit === 1) return { ...base, why: 'va una ejecución grande por vez en esta máquina, y la reserva ya ocupa el lugar' };
-  if (foreign.length + 1 >= limit) return { ...base, why: `ya hay ${limit === 2 ? 'dos' : limit} trabajos pesados: la reserva y ${foreign.map(describe).join(' y ')}` };
+  if (foreign.length + gates.length + 1 >= limit) return { ...base, why: `ya hay ${limit === 2 ? 'dos' : limit} trabajos pesados: la reserva y ${[...foreign.map(describe), ...gates.map(describeGate)].join(' y ')}` };
   let mem;
   try { mem = readMemory() || { pct: null, why: 'sin motivo' }; } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
   if (mem.pct == null) return { ...base, mem, why: `no pude medir la memoria libre (${oneLine(mem.why) || 'sin motivo'}), y sin medirla no se da el segundo lugar` };
@@ -757,7 +760,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     }
     // al lado de la reserva, la reserva ocupa un lugar: se mira de nuevo, con lo que corre ahora, si queda el otro
     if (besideRsv) {
-      const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running });
+      const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running, to: sid });
       // la memoria debajo del piso (o sin medir) no la dejó: el «arrancá» queda marcado, como en el segundo lugar de abajo
       if (!b.open && mineGrant && lined && b.mem && (b.mem.pct == null || b.mem.pct < b.floor.value)) markGrantMemoryBlocked(home, sid, now);
       if (!b.open && b.mem && b.mem.pct != null) noteMemoryDip(home, now, b.mem.pct, b.floor.value);
@@ -1305,8 +1308,8 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   const rv = view.reserve;
   let beside = null;
   if (view.reserveIs === 'other') {
-    const b = besideReserve({ home, env, arnes, now, reserve: rv, readMemory, passInFlight: null });
-    if (!b.open) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y no hay segundo lugar: ${b.why}. ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte.` };
+    const b = besideReserve({ home, env, arnes, now, reserve: rv, readMemory, passInFlight: null, to: r.sid });
+    if (!b.open) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y no hay segundo lugar: ${b.why}. ${sessionName(home, r.sid)} no lo puede tomar: se lo das cuando la reserva se suelte o termine lo que corre al lado.` };
     const dipR = replace ? null : recentMemoryDip(home, now);
     if (dipR) return { ok: false, code: 2, message: `No doy el «arrancá»: ya hay ${describeReserve(home, rv)}, y ${dipText(dipR)}: un «arrancá» dado ahora puede volver a salir 77. El segundo lugar se da cuando lleve ${MEMORY_SETTLE_MS / 60000} min sin bajar del piso (a las ${hhmm(dipR.until)}) o cuando la reserva se suelte; para darlo igual, repetí con --replace.` };
     // un pase no tiene proceso que tome el turno: al lado de la reserva va con el pase extra, que lo cuenta mientras corre

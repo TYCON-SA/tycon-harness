@@ -1143,3 +1143,26 @@ test('T47 Formas_CompuestoConRedireccionYLanzadores_LectorComun @U1c', () => {
     ['ls | while read d; do echo "$d"; done 2>/dev/null; rm -f "${TMPDIR:-/tmp}/x"', null],
   ]) assert.strictEqual(forma(c), f, c);
 });
+
+// 🔴 Falla con (T-2170): que el cuadro de una decisión del dueño (owner-decisions.js `cuadroDe`, con su sello
+//    `(decisión <código> · sesión <id>)` al final) se niegue por «no trae el código», como pasaba con todos los tipos. Y
+//    con que un sello mal formado, en el medio de la pregunta, o la opción de aprobar con algo agregado pasen.
+test('CuadroDeDecision_TalCual_Pasa @T-2170', (t) => {
+  const toy = casaNueva(t);
+  const sid = 'ses-persona';
+  const OD = require('../lib/owner-decisions.js');
+  const sellada = `¿Aplicás la emergencia de esta máquina? (decisión 0a1b2c3d4e5f · sesión ${sid})`;
+  assert.deepStrictEqual(OD.selloDeLaPregunta(sellada), { codigo: '0a1b2c3d4e5f', sesion: sid });
+  assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', OD.cuadroDe(sellada))), null, 'el cuadro de la decisión, tal cual');
+  assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', OD.cuadroDe(sellada, ['el detalle']))), null, 'con el detalle al lado');
+  // con la opción de aprobar con algo agregado, se niega como el de una firma
+  const conAgregado = OD.cuadroDe(sellada);
+  conAgregado.questions[0].options[0].label = `${oa.APRUEBA} (Recommended)`;
+  assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conAgregado)).decision, 'deny');
+  // un sello en el medio, sin tildes o con el código corto no es el de una decisión
+  for (const pregunta of [
+    `¿Aplicás? (decisión 0a1b2c3d4e5f · sesión ${sid}) y algo más`,
+    `¿Aplicás? (decision 0a1b2c3d4e5f · sesion ${sid})`,
+    `¿Aplicás? (decisión 0a1b2c · sesión ${sid})`,
+  ]) assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', OD.cuadroDe(pregunta))).decision, 'deny', pregunta);
+});
