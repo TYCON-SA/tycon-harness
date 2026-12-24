@@ -31,9 +31,9 @@ test('T1 Lista_LaFechaYLosGuiones @A492 — el retiro es el 15/1/2027 y la lista
   assert.ok(retire.ON_RETIRE.length >= 5, 'lo que el día del retiro hay que tocar además está escrito');
 });
 
-test('T2 AntesDelRetiro_TodosAvisan @A492 — antes del día, cada guion tiene su aviso y no falta nada', () => {
+test('T2 AntesDelRetiro_TodosAvisan @A492 — antes del día, cada guion tiene su aviso (menos el de las notas de versión) y no falta nada', () => {
   assert.deepStrictEqual(retire.problems({ root: ROOT, today: '2026-12-04' }), []);
-  for (const n of retire.SCRIPTS) assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', n), 'utf8').includes(retire.blockFor(n)), `${n} trae el aviso tal cual`);
+  for (const n of retire.SCRIPTS.filter((s) => s !== retire.SILENT)) assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', n), 'utf8').includes(retire.blockFor(n)), `${n} trae el aviso tal cual`);
   // un guion sin su aviso se nombra
   const dir = lab();
   copyScripts(dir, retire.SCRIPTS);
@@ -99,6 +99,19 @@ test('T6 Insert_PoneArreglaYNoRepite @A492 — sin aviso lo pone, con uno viejo 
   for (const n of retire.SCRIPTS) assert.strictEqual(fs.readFileSync(path.join(ci, n), 'utf8'), original[n], `${n} queda igual que el del repo`);
   assert.deepStrictEqual(retire.insert(dir), [], 'la segunda vez no toca nada');
   assert.deepStrictEqual(retire.problems({ root: dir, today: '2026-12-04' }), []);
+});
+
+test('T8 NotaDeVersion_SinElAvisoInterno — en Azure, la nota armada juntando las dos salidas no trae el aviso del retiro', () => {
+  const dir = lab();
+  try {
+    copyScripts(dir, ['release-notes.sh', 'legacy-options.sh']);
+    // así la arma el pipeline de un backend: las dos salidas juntas, sin los renglones que empiezan con [release-notes]
+    const r = spawnSync('bash', ['-c', "bash scripts/ci/release-notes.sh --local Demo 2>&1 | grep -v '^\\[release-notes\\]'"], {
+      encoding: 'utf8', env: { ...process.env, HOME: dir, TF_BUILD: 'True' }, cwd: dir, timeout: 30000, windowsHide: true,
+    });
+    assert.match(r.stdout, /^Últimos cambios/, `el primer renglón es el de la nota: ${r.stdout}${r.stderr}`);
+    assert.doesNotMatch(r.stdout, /##vso|sale del arnés público/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // Las suites de los 15 guiones prueban la plantilla del perfil, no la copia del núcleo: viven en el repo privado que corre
