@@ -304,9 +304,10 @@ function casaDelArnes() {
   const os = require('os');
   const fs = require('fs');
   const lib = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js');
-  let casa;
-  try { casa = fs.existsSync(lib) ? require(lib).ownRootOf(os.homedir()) : path.join(os.homedir(), '.tycon'); } catch { return null; }
-  return fs.existsSync(path.join(path.dirname(casa), '.git')) ? null : casa;
+  try {
+    const casa = fs.existsSync(lib) ? require(lib).ownRootOf(os.homedir()) : path.join(os.homedir(), '.tycon');
+    return fs.existsSync(path.join(path.dirname(casa), '.git')) ? null : casa;
+  } catch { return null; }
 }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl', 'extra-actions.json'];
