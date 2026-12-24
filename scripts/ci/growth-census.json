@@ -15,7 +15,7 @@
 
     "controls": { "ceiling": 32, "day4": 26 },
 
-    "signature-files": { "ceiling": 181 },
+    "signature-files": { "ceiling": 179 },
 
     "signature-types": { "ceiling": 53, "day4": 42 },
 
@@ -29,11 +29,11 @@
 
     "write-guard-libraries": { "ceiling": 37, "day4": 30 },
 
-    "write-guard-lines": { "ceiling": 19498, "day4": 17000, "margin": 200 },
+    "write-guard-lines": { "ceiling": 19471, "day4": 17000, "margin": 200 },
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "crossing-files": { "ceiling": 350 },
+    "crossing-files": { "ceiling": 348 },
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 

@@ -372,7 +372,7 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 ## scripts/metrics/daily-control-changes.js
 
-**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron, qué renglón se sumó a qué lista y qué formas de las que firma el dueño toca cada entrada, y cuántos caminos cortos de los repos del arnés se abrieron o ampliaron sin aviso al dueño en esta máquina, y cuáles. Los lunes suma los clicks de la semana.
+**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron y qué renglón se sumó a qué lista, y cuántos caminos cortos de los repos del arnés se abrieron o ampliaron sin aviso al dueño en esta máquina, y cuáles. Los lunes suma los clicks de la semana.
 
 **Por qué existe:** Para pedir menos firmas hace falta ver al día siguiente qué control entró sin una. Sólo lee, y lo que no pudo medir sale «no medido».
 
