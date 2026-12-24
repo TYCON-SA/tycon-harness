@@ -1055,8 +1055,8 @@ PY
   #     el enlace; después por el clon; después `harness.js install`
   new_machine "$LAB/m2" || mal "T37 no pude armar la máquina nueva (m2)"
   mkdir -p "$HOME/.claude" "$LAB/elsewhere"
-  printf 'process.exit(0);\n' > "$LAB/elsewhere/response-style-meter.js"   # OTRO archivo con el nombre de un hook del arnés
-  printf '{\n  "hooks": {\n    "Stop": [\n      { "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] }\n    ]\n  }\n}\n' "$LAB/elsewhere/response-style-meter.js" > "$TYCON_SETTINGS_PATH"
+  printf 'process.exit(0);\n' > "$LAB/elsewhere/coordination-fill-gate.js"   # OTRO archivo con el nombre de un hook del arnés
+  printf '{\n  "hooks": {\n    "Stop": [\n      { "hooks": [ { "type": "command", "command": "node \\"%s\\"" } ] }\n    ]\n  }\n}\n' "$LAB/elsewhere/coordination-fill-gate.js" > "$TYCON_SETTINGS_PATH"
   make_link "$LAB_TREE" "$HOME/.claude/$PLACE_NAME"   # una máquina nueva, pasos a mano: el enlace es el lugar (tanda C)
   SALIDA="$(by_link 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T37 el aplicador solo, por el enlace, sobre una HOME sin instalar: sale 0" || mal "T37 el aplicador solo por el enlace salió $RC: $(printf '%s' "$SALIDA" | tail -3)"
@@ -1074,9 +1074,9 @@ PY
   DOCTOR="$(on_machine node "$LAB_TREE/scripts/setup/harness.js" doctor 2>&1)"; RC_D=$?
   [ "$RC" = 0 ] && [ "$N_REP" = 0 ] && [ "$RC_D" = 0 ] && [ "$(printf '%s\n' "$DOCTOR" | grep -c '^  ✗ ')" = 0 ] \
     && ok "T37 …y harness.js install encima tampoco repite nada; doctor sin rojos" || mal "T37 install sobre lo hecho a mano (rc $RC): ${N_REP:-?} repetido(s); doctor rc $RC_D: $(printf '%s\n' "$DOCTOR" | grep '^  ✗ ' | head -3 | tr '\n' ' ')"
-  [ "$(n_hooks_with "$LAB/elsewhere/response-style-meter.js")" = 1 ] && [ "$(n_hooks_with "scripts/hooks/response-style-meter.js")" = 1 ] \
+  [ "$(n_hooks_with "$LAB/elsewhere/coordination-fill-gate.js")" = 1 ] && [ "$(n_hooks_with "scripts/hooks/coordination-fill-gate.js")" = 1 ] \
     && ok "T37 (espejo) OTRO archivo con el nombre de un hook del arnés no se confunde con el suyo: queda, y el del arnés se registra una vez" \
-    || mal "T37 (espejo) el hook ajeno está $(n_hooks_with "$LAB/elsewhere/response-style-meter.js") veces y el del arnés $(n_hooks_with "scripts/hooks/response-style-meter.js")"
+    || mal "T37 (espejo) el hook ajeno está $(n_hooks_with "$LAB/elsewhere/coordination-fill-gate.js") veces y el del arnés $(n_hooks_with "scripts/hooks/coordination-fill-gate.js")"
 
   # (e) (error) un clon SIN skills/ y sin ~/.claude/agent-skills: 1, una línea que lo nombra, nada escrito
   new_machine "$LAB/m3" || mal "T37 no pude armar la máquina nueva (m3)"

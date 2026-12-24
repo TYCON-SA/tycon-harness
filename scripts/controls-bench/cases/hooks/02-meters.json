@@ -1,8 +1,8 @@
 {
   "hooks": [
     {
-      "hook": "blocking-meter.js",
-      "script": "${TCG}/scripts/hooks/blocking-meter.js",
+      "hook": "turn-meter.js (la espera, al cerrar)",
+      "script": "${TCG}/scripts/hooks/turn-meter.js",
       "event": "Stop",
       "matcher": "*",
       "cases": [
@@ -48,19 +48,19 @@
       ]
     },
     {
-      "hook": "blocking-notice.js",
-      "script": "${TCG}/scripts/hooks/blocking-notice.js",
+      "hook": "turn-meter.js (la espera, al turno siguiente)",
+      "script": "${TCG}/scripts/hooks/turn-meter.js",
       "event": "UserPromptSubmit",
       "matcher": "*",
       "cases": [
         {
-          "id": "emite-y-consume-pending",
+          "id": "cobra-la-espera-y-la-borra",
           "type": "must-emit",
           "files": {
             "transcript.jsonl": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"corré los tests\"},\"timestamp\":\"2026-08-21T10:00:00.000Z\"}\n{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"a1\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]},\"timestamp\":\"2026-08-21T10:00:01.000Z\"}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a1\",\"content\":\"ok\"}]},\"timestamp\":\"2026-08-21T10:03:20.000Z\"}\n"
           },
           "setup": [
-            "node -e \"const {execSync}=require('child_process');const input=JSON.stringify({session_id:'bench-s1',transcript_path:process.env.FIXTURE+'/transcript.jsonl',hook_event_name:'Stop',stop_hook_active:false,cwd:process.env.FIXTURE});execSync('node '+process.env.TCG+'/scripts/hooks/blocking-meter.js',{input,stdio:['pipe','ignore','inherit']})\""
+            "node -e \"const {execSync}=require('child_process');const input=JSON.stringify({session_id:'bench-s1',transcript_path:process.env.FIXTURE+'/transcript.jsonl',hook_event_name:'Stop',stop_hook_active:false,cwd:process.env.FIXTURE});execSync('node '+process.env.TCG+'/scripts/hooks/turn-meter.js',{input,stdio:['pipe','ignore','inherit']})\""
           ],
           "stdin": { "session_id": "bench-s1", "prompt": "cómo vas?" },
           "expect": {
@@ -69,7 +69,7 @@
           }
         },
         {
-          "id": "quiet-sin-pending",
+          "id": "quiet-sin-espera-pendiente",
           "type": "must-stay-quiet",
           "stdin": { "session_id": "bench-s9", "prompt": "cómo vas?" },
           "expect": {}
@@ -77,8 +77,8 @@
       ]
     },
     {
-      "hook": "response-style-meter.js",
-      "script": "${TCG}/scripts/hooks/response-style-meter.js",
+      "hook": "turn-meter.js (el largo, al cerrar)",
+      "script": "${TCG}/scripts/hooks/turn-meter.js",
       "event": "Stop",
       "matcher": "*",
       "cases": [
@@ -142,16 +142,16 @@
       ]
     },
     {
-      "hook": "response-style-notice.js",
-      "script": "${TCG}/scripts/hooks/response-style-notice.js",
+      "hook": "turn-meter.js (el largo, al turno siguiente)",
+      "script": "${TCG}/scripts/hooks/turn-meter.js",
       "event": "UserPromptSubmit",
       "matcher": "*",
       "cases": [
         {
-          "id": "emite-y-consume-pending",
+          "id": "cobra-el-largo-y-lo-borra",
           "type": "must-emit",
           "setup": [
-            "node -e \"const {execSync}=require('child_process');const input=JSON.stringify({session_id:'bench-s1',hook_event_name:'Stop',stop_hook_active:false,cwd:process.env.FIXTURE,last_assistant_message:'x '.repeat(400)});execSync('node '+process.env.TCG+'/scripts/hooks/response-style-meter.js',{input,env:Object.assign({},process.env,{TYCON_RESPONSE_MAX_PROSE_CHARS:'200'}),stdio:['pipe','ignore','inherit']})\""
+            "node -e \"const {execSync}=require('child_process');const input=JSON.stringify({session_id:'bench-s1',hook_event_name:'Stop',stop_hook_active:false,cwd:process.env.FIXTURE,last_assistant_message:'x '.repeat(400)});execSync('node '+process.env.TCG+'/scripts/hooks/turn-meter.js',{input,env:Object.assign({},process.env,{TYCON_RESPONSE_MAX_PROSE_CHARS:'200'}),stdio:['pipe','ignore','inherit']})\""
           ],
           "stdin": { "session_id": "bench-s1", "prompt": "seguí" },
           "expect": {
@@ -160,7 +160,7 @@
           }
         },
         {
-          "id": "quiet-sin-pending",
+          "id": "quiet-sin-largo-pendiente",
           "type": "must-stay-quiet",
           "stdin": { "session_id": "bench-s9", "prompt": "seguí" },
           "expect": {}

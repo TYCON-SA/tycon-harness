@@ -28,7 +28,6 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'wait-notice.js');
-const BLOCKING_METER = path.join(ROOT, 'scripts', 'hooks', 'blocking-meter.js');
 const CODEX_HOOKS = path.join(ROOT, 'adapters', 'codex', 'hooks.json');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const BOT = '123456789:FAKE-token-for-tests-only-aaaaaaaaaaaaaa';
@@ -455,12 +454,9 @@ test('T15 Steps_FromTheTable — el nombre de la tabla; un id desconocido, tal c
 });
 
 // ── T16 ─────────────────────────────────────────────────────────────────────────────────────────────────
-test('T16 WaitTools_SameAsBlockingMeter — la misma lista que ESPERAN_AL_DEV', () => {
-  const { WAIT_TOOLS } = require(HOOK);
-  const m = /const ESPERAN_AL_DEV = new Set\(\[([^\]]*)\]\)/.exec(fs.readFileSync(BLOCKING_METER, 'utf8'));
-  assert.ok(m, 'no encontré ESPERAN_AL_DEV en blocking-meter.js');
-  const delMedidor = m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, '')).filter(Boolean).sort();
-  assert.deepStrictEqual([...WAIT_TOOLS].sort(), delMedidor);
+test('T16 WaitTools_SameAsTurnMeter — la misma lista que WAITS_ON_PERSON', () => {
+  const { WAITS_ON_PERSON } = require(path.join(ROOT, 'scripts', 'hooks', 'turn-meter.js'));
+  assert.deepStrictEqual([...require(HOOK).WAIT_TOOLS].sort(), [...WAITS_ON_PERSON].sort());
 });
 
 // ── T17 ─────────────────────────────────────────────────────────────────────────────────────────────────

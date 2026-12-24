@@ -23,7 +23,7 @@ const BLOCKS = path.join(ROOT, 'claude-md-blocks');
 const SYNC_SH = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.sh');
 const SYNC_PS1 = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.ps1');
 const AGENTS = path.join(ROOT, 'scripts', 'setup', 'agents-md-blocks.js');
-const METER = path.join(ROOT, 'scripts', 'hooks', 'response-style-meter.js');
+const METER = path.join(ROOT, 'scripts', 'hooks', 'turn-meter.js');
 const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-claude-md-blocks.js');
 const BEFORE = path.join(__dirname, 'fixtures', 'response-style-before-2.31.md');
 const STYLES = ['executive', 'detailed', 'neutral'];
@@ -138,7 +138,7 @@ test('T5 Meter_UsesMaxCharsFromProfile @story-2.31 @ac-4 —el tope del medidor 
   const prose = Array.from({ length: 15 }, (_, i) => `Oración ${i} con algunas palabras para sumar prosa medible en el turno.`).join(' ');
   assert.ok(prose.length > 800 && prose.length < 1300, `prosa de prueba: ${prose.length}`);
   const pending = (l) => path.join(l.home, '.claude', 'response-style', 'pending', 's1.json');
-  const meter = (l) => spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify({ session_id: 's1', last_assistant_message: prose }), encoding: 'utf8' });
+  const meter = (l) => spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's1', last_assistant_message: prose }), encoding: 'utf8' });
 
   const conTope = lab({ profile: { response: { style: 'executive', max_chars: 800 } } });
   assert.strictEqual(meter(conTope).status, 0);
@@ -342,7 +342,7 @@ test('A3 Check_HistorySignalsInVariants_TitlesOnlyInShippedBlocks @story-2.31 @a
 test('A5 Meter_BrokenConfig_WarnsAndUses1300 @story-2.31 @ac-4 @ac-6 (vuelta 2) — con la configuración rota, el medidor avisa y mide con el tope de siempre', () => {
   const prose = Array.from({ length: 15 }, (_, i) => `Oración ${i} con algunas palabras para sumar prosa medible en el turno.`).join(' ');
   const l = lab({ profile: { response: { style: 'fancy', max_chars: 800 } } });
-  const m = spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify({ session_id: 's1', last_assistant_message: prose }), encoding: 'utf8' });
+  const m = spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's1', last_assistant_message: prose }), encoding: 'utf8' });
   assert.strictEqual(m.status, 0);
   assert.match(m.stderr, /configuración del arnés está rota.*1300/);
   assert.ok(!fs.existsSync(path.join(l.home, '.claude', 'response-style', 'pending', 's1.json')), `${prose.length} caracteres no pasan de 1300: el 800 roto no se usó`);
@@ -407,8 +407,8 @@ test('A8 Check_VariantsWeightBothSides_LooseFolderIgnored @story-2.31 @ac-20 (vu
 });
 
 test('A4 Meter_OptOut_DoesNotReadConfig_NoticeFollowsTheStyle @story-2.31 @ac-4 (pase adversarial) — apagado no lee nada; el aviso no da por hecho el estilo de TYCON', () => {
-  const rota = lab({ profile: { response: { style: 'fancy' } }, env: { TYCON_RESPONSE_METER: '0' } });
-  const m = spawnSync(process.execPath, [METER], { env: rota.env, input: JSON.stringify({ session_id: 's1', last_assistant_message: 'hola' }), encoding: 'utf8' });
+  const rota = lab({ profile: { response: { style: 'fancy' } }, env: { TYCON_RESPONSE_METER: '0', TYCON_BLOCKING_METER: '0' } });
+  const m = spawnSync(process.execPath, [METER], { env: rota.env, input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's1', last_assistant_message: 'hola' }), encoding: 'utf8' });
   assert.strictEqual(m.status, 0);
   assert.strictEqual(m.stderr, '', 'el medidor apagado no lee la configuración ni avisa');
   // el aviso del turno siguiente nombra el tope medido y no dice «castellano llano» ni «~10 líneas» (eso es del estilo de TYCON)
@@ -416,7 +416,7 @@ test('A4 Meter_OptOut_DoesNotReadConfig_NoticeFollowsTheStyle @story-2.31 @ac-4 
   const dir = path.join(l.home, '.claude', 'response-style', 'pending');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 's1.json'), JSON.stringify({ reasons: ['3000 caracteres'], maxProseChars: 2000, maxHeaders: 1, maxSentenceWords: 35 }));
-  const n = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', 'response-style-notice.js')], { env: l.env, input: JSON.stringify({ session_id: 's1' }), encoding: 'utf8' });
+  const n = spawnSync(process.execPath, [METER], { env: l.env, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1' }), encoding: 'utf8' });
   assert.strictEqual(n.status, 0);
   assert.match(n.stdout, /2000 caracteres de prosa/);
   assert.doesNotMatch(n.stdout, /castellano llano|~10 líneas/);

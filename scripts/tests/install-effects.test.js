@@ -148,6 +148,11 @@ const EXCLUDED = [
 // cómo dice `stores` que un registro va en la carpeta de los registros sueltos (scripts/lib/loose-logs.js: la del estado
 // del arnés en la casa propia, la de Claude Code en una máquina de siempre)
 const LOOSE_PHRASE = 'la carpeta de los registros sueltos';
+/** Los registros sueltos que nombra un `stores`: «a/ en …», o «a/, b/ y c/ en …» si el script guarda en varios. */
+function looseStores(stores) {
+  const m = new RegExp(`^([^\\s/]+/?(?:(?:, | y )[^\\s/]+/?)*) en ${LOOSE_PHRASE}$`).exec(stores || '');
+  return m ? m[1].split(/, | y /).map((n) => n.replace(/\/$/, '')) : [];
+}
 const NOT_A_STORE = ['.tycon-pipeline', 'settings.json', 'settings.local.json', 'tycon-claude-guides', 'agent-skills', 'CLAUDE.md', 'projects',
   'skills', 'agents', 'tycon.json', 'plugins', 'channels', 'commands'];
 /** El archivo del script de un hook, por su id: `@tcg:x` vive en scripts/hooks/, lo demás en skills/. */
@@ -255,11 +260,10 @@ function crossProblems(root, effects) {
     const named = namedStores(hookScript(root, e.id));
     if (named === null) continue;   // el script no está en este árbol (un hook de una integración que no viaja): no se mide
     for (const n of named) {
-      const says = typeof e.stores === 'string' && new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/? en ${LOOSE_PHRASE}$`).test(e.stores);
+      const says = looseStores(e.stores).includes(n);
       if (!says) out.push(`${e.id}: su script guarda ${n} en la carpeta de los registros sueltos y «stores» dice ${JSON.stringify(e.stores)} (se espera «${n}${n.includes('.') && !n.startsWith('.') ? '' : '/'} en ${LOOSE_PHRASE}»)`);
     }
-    const own = typeof e.stores === 'string' ? (e.stores.match(new RegExp(`^([^\\s/]+)/? en ${LOOSE_PHRASE}$`)) || [])[1] : null;
-    if (own && !kept.has(own)) out.push(`${e.id}: guarda ${own} en la carpeta de los registros sueltos y uninstall no lo nombra en «deja» (HOOK_STORES de scripts/setup/harness/uninstall.js)`);
+    for (const own of looseStores(e.stores).filter((n) => !kept.has(n))) out.push(`${e.id}: guarda ${own} en la carpeta de los registros sueltos y uninstall no lo nombra en «deja» (HOOK_STORES de scripts/setup/harness/uninstall.js)`);
   }
   return out;
 }
@@ -366,8 +370,8 @@ test('Effects_Check_CatchesMissingStaleAndUndeclaredLaunch', () => {
   assert.ok(sameLog.some((m) => m.includes('task:thread-rescue') && m.includes('ya es del lanzamiento')), `un segundo lanzamiento sobre un registro declarado tenía que dar rojo: ${sameLog.join(' · ') || '(ninguno)'}`);
 
   // `stores`: un hook que guarda en la carpeta de los registros sueltos y no lo dice, y uno que guarda donde uninstall no mira
-  const noStore = crossProblems(ROOT, withChange('Stop:@tcg:blocking-meter.js', { stores: null }));
-  assert.ok(noStore.some((m) => m.includes('Stop:@tcg:blocking-meter.js') && m.includes('blocking-meter')), `un hook que guarda y no lo declara tenía que dar rojo: ${noStore.join(' · ') || '(ninguno)'}`);
+  const noStore = crossProblems(ROOT, withChange('Stop:@tcg:turn-meter.js', { stores: null }));
+  assert.ok(noStore.some((m) => m.includes('Stop:@tcg:turn-meter.js') && m.includes('guarda blocking-meter')), `un hook que guarda y no lo declara tenía que dar rojo: ${noStore.join(' · ') || '(ninguno)'}`);
   const strayStore = crossProblems(ROOT, withChange('SessionStart:@tcg:bench-notice.js', { stores: `somewhere-new/ en ${LOOSE_PHRASE}` }));
   assert.ok(strayStore.some((m) => m.includes('somewhere-new') && m.includes('uninstall')), `una carpeta que uninstall no nombra tenía que dar rojo: ${strayStore.join(' · ') || '(ninguno)'}`);
   // `windows` de una tarea del instalador

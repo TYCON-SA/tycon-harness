@@ -2,7 +2,7 @@
 /**
  * message-language.js — en qué idioma está escrito un mensaje: castellano, inglés, o «no sé».
  *
- * Lo usa el medidor de estilo (scripts/hooks/response-style-meter.js) para avisar cuando el mensaje final del turno sale
+ * Lo usa el medidor de estilo (scripts/hooks/turn-meter.js) para avisar cuando el mensaje final del turno sale
  * en otro idioma que el configurado (`response.language`), o que el de la persona con `auto`.
  *
  * Cómo decide: saca lo que no es prosa del mensaje (bloques de código, código en línea, tablas, enlaces, rutas, nombres

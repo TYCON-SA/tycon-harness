@@ -603,16 +603,16 @@ cp "$BASE/t26-settings.json" "$TYCON_SETTINGS_PATH"
 
 # ── T38 HealthAndDoctor_Minimal_GreenWithEventsWithoutHooks (la parte de doctor) ────────
 # En una instalación minimal, lo que el perfil no trae no es un «control esperado que falta»; doctor dice el perfil con su
-# origen y sigue sin escribir nada. El aplicador de juguete pasa a conocer un control que es sólo de full (el medidor de
-# estilo, según la lista de efectos) y no lo registra: en full se avisa que falta; en minimal, no.
+# origen y sigue sin escribir nada. El aplicador de juguete pasa a conocer un control que es sólo de full (el medidor
+# del turno, según la lista de efectos) y no lo registra: en full se avisa que falta; en minimal, no.
 # 🔴 Rojo sin el perfil en doctor: minimal avisa el control de full como faltante y no dice el perfil.
 echo "T38 · doctor en minimal"
 harness_lab_create "$BASE/t38" >/dev/null
 harness install --yes >/dev/null 2>&1 || mal "T38 install previo falló"
-printf 'process.exit(0);\n' > "$LAB_TREE/scripts/hooks/response-style-meter.js"
-printf '\nLAB_SPEC_FULL_ONLY="Stop||@tcg:response-style-meter.js|control de full que el aplicador de juguete no registra"\n' >> "$LAB_TREE/scripts/install-tycon-hooks.sh"
-ps1_knows Stop "" response-style-meter.js
-falta_full() { printf '%s' "$1" | jtxt "any('response-style-meter.js' in w for w in d['warn'])"; }
+printf 'process.exit(0);\n' > "$LAB_TREE/scripts/hooks/turn-meter.js"
+printf '\nLAB_SPEC_FULL_ONLY="Stop||@tcg:turn-meter.js|control de full que el aplicador de juguete no registra"\n' >> "$LAB_TREE/scripts/install-tycon-hooks.sh"
+ps1_knows Stop "" turn-meter.js
+falta_full() { printf '%s' "$1" | jtxt "any('turn-meter.js' in w for w in d['warn'])"; }
 JSON="$(harness doctor --json 2>/dev/null)"
 [ "$(falta_full "$JSON")" = True ] && ok "T38 espejo: en full, el control de full sin registrar se avisa" || mal "T38 espejo full: warn=$(printf '%s' "$JSON" | jtxt "d['warn']")"
 printf '{ "install": { "profile": "minimal" } }\n' > "$LAB_HOME/.claude/tycon.json"

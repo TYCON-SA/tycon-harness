@@ -4306,6 +4306,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/turn-meter.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/adversarial-duplication.test.js",
       "requiere": []
     },
