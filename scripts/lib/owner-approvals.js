@@ -1938,19 +1938,8 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
       falla(a, t.motivo, t.noLeida);
       continue;
     }
-    let proceso = null;
-    if (a.sesion !== sesion) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
-      proceso = procesoQueLaAnoto({ a, arbol: leido, casa });
-      if (!proceso.ok) { falla(a, proceso.motivo, proceso.noLeida); continue; }
-    } else if (herramienta) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
-      const p = (leido || []).find((x) => x.pid === herramienta.pid);
-      // sin la línea del proceso no se miran los ganchos que suman sus banderas: la aprobación no se puede confirmar
-      if (!p) { falla(a, leido ? 'no encontré el proceso de la herramienta entre los procesos de la máquina' : 'no pude leer los procesos de la máquina', !leido); continue; }
-      proceso = { linea: p.comando };
-    }
-    const v = check(a, { casa, cwd, cuadro, destino, linea: proceso && proceso.linea, cwdAprobacion: proceso && proceso.cwd });
+    const v = confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, check,
+      arbol: () => (leido === undefined ? (leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true })) : leido) });
     if (v && v.ok) return { ok: true, aprobacion: a, via: a.tipo, plataforma: plataformaDe(a) };
     falla(a, v && v.motivo, Boolean(v && v.noLeida));
   }
@@ -1963,6 +1952,29 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
     || (clicks ? deOtras : ajeno);
   // el motivo propio de esta firma (un click suyo que no valió) va primero: el de la lista no lo tapa
   return { ok: false, motivo: `la aprobación no vale: ${(descartados && !propio ? VA_POR_LA_COORDINADORA : motivo) || 'no se pudo confirmar'}`, ...(noLeida ? { noLeida: true } : {}) };
+}
+
+/**
+ * Un click o un «aprobado» de Claude Code, confirmado como el de una firma: el proceso que lo anotó (el de otra sesión,
+ * por su archivo de sesión; el de esta sesión, entre los procesos vivos) y lo que dice la conversación (`validarEnClaude`:
+ * que lo contestó la persona, que ningún gancho ajeno escucha el cuadro y que la pregunta es la mostrada). Lo usan el
+ * freno (`buscarEnLaSesion`) y el pase de una decisión (owner-decisions.js `paseDelGuion`). `sesion`: la que pide;
+ * `herramienta`: su proceso; `arbol`: una función que da los procesos de la máquina, leídos una sola vez. Devuelve lo que
+ * dice `check`, o `{ ok: false, motivo, noLeida? }`.
+ */
+function confirmarClick(a, { casa, sesion, cwd, cuadro, destino, herramienta, arbol, check = (x, ctx) => validarEnClaude(x, ctx) } = {}) {
+  let proceso = null;
+  if (a.sesion !== sesion) {
+    proceso = procesoQueLaAnoto({ a, arbol: arbol(), casa });
+    if (!proceso.ok) return proceso;
+  } else if (herramienta) {
+    const leido = arbol();
+    const p = (leido || []).find((x) => x.pid === herramienta.pid);
+    // sin la línea del proceso no se miran los ganchos que suman sus banderas: la aprobación no se puede confirmar
+    if (!p) return leido ? { ok: false, motivo: 'no encontré el proceso de la herramienta entre los procesos de la máquina' } : { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
+    proceso = { linea: p.comando };
+  }
+  return check(a, { casa, cwd, cuadro, destino, linea: proceso && proceso.linea, cwdAprobacion: proceso && proceso.cwd });
 }
 
 /**
@@ -2050,4 +2062,4 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 
 module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, turnoDeLaPersona, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
-  escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };
+  escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, confirmarClick, plataformaDe, constanciaDeLaTerminal };
