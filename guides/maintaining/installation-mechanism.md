@@ -34,8 +34,7 @@ sigue).
   `sources` (en los repos internos son dos: `harness` y `agent_skills`, cada una con `url`, `ref`, `rewrites`, `commit`,
   `previous`), `channel`, `version`, `managed` (las piezas registradas), `hold` (la retención que deja un
   `rollback`), `notice` (el aviso pendiente que imprime el hook síncrono), `last_fetch`, `last_apply`,
-  `last_health`, `failed`, `bootstrap` (sha256 de la copia fija), `repoint` (la mudanza del clon de skills: ver «La llave
-  de las skills»), `first_install` (`{ at, version, fresh }`: se escribe sólo al crear el estado de cero, con `fresh`
+  `last_health`, `failed`, `bootstrap` (sha256 de la copia fija), `first_install` (`{ at, version, fresh }`: se escribe sólo al crear el estado de cero, con `fresh`
   falso si la carpeta ya tenía rastros del pipeline; lo lee `first-story.js` para saber si una historia es la primera de
   la máquina). Un estado ilegible **no** es «no instalado»: los comandos
   salen 2 nombrando el problema; `startup` avisa y no toca nada.
@@ -174,72 +173,36 @@ red». Se niega si el `origin` de una fuente no es el que `install` fijó (`sour
 - **El re-registro** de un avance simple vale hasta la punta y hasta un commit publicado que no es la punta; queda en el
   registro (`startup.log`), no en la salida.
 
-## La llave de las skills: dos clones, re-apuntar y volver
+## Una máquina con dos copias
 
 Los dos repos internos —el arnés y agent-skills— se unieron en uno, con las dos historias enteras: desde ese corte el clon
-del arnés trae `skills/`, `agents/` y `packs/` en su raíz. Las máquinas no se mudan ese día. Quedan tres formas de
-máquina, y todos los comandos del mecanismo (`version`, `doctor`, la salud, `rollback`, `uninstall`) andan en las tres:
+del arnés trae `skills/`, `agents/` y `packs/` en su raíz. En octubre cada máquina del equipo pasó a una sola copia.
+Quedan dos formas de máquina, y todos los comandos del mecanismo (`version`, `doctor`, la salud, `rollback`, `uninstall`)
+andan en las dos:
 
 | Forma | Qué hay en la máquina | Fuentes en el estado |
 |---|---|---|
-| Dos clones (la transición) | el clon del arnés, que ya trae las skills, y `~/.claude/agent-skills`, el clon viejo, del que la máquina las sigue leyendo | `harness` y `agent_skills`, cada una con su repo |
-| Dos clones, el viejo re-apuntado | lo mismo, pero el clon viejo sigue al repo unificado y está en el mismo commit que el arnés | `harness` y `agent_skills`, las dos con el repo unificado |
-| Un solo árbol (la máquina nueva) | un clon; `~/.claude/agent-skills`, `skills` y `agents` son enlaces a él | `harness` |
+| Un solo árbol | un clon; `~/.claude/agent-skills`, `skills` y `agents` son enlaces a él | `harness` |
+| Dos copias | el clon del arnés, que ya trae las skills, y `~/.claude/agent-skills`, el clon viejo, del que la máquina las sigue leyendo | `harness` y `agent_skills`, cada una con su repo |
 
-**En la transición no se nota nada.** El instalador no imprime ni mueve nada por ese estado (lo decide
-`separateSkillsClone()` de `scripts/lib/canonical-path.js`, igual para el `.sh` y para el `.ps1`), `settings.json` queda
-como estaba, y `doctor` lo dice una vez, como dato: «dos clones: en transición». Una carpeta real en
-`~/.claude/agent-skills` que no es un clon de agent-skills sigue avisando, como siempre.
+**Qué ve una máquina que todavía tiene dos copias.** El instalador no imprime ni mueve nada por ese estado (lo decide
+`separateSkillsClone()` de `scripts/lib/canonical-path.js`, igual para el `.sh` y para el `.ps1`) y `settings.json`
+queda como estaba. `doctor` lo dice en amarillo, nunca en rojo, con el camino: `harness.js migrate --to-home` la deja con
+una sola copia (en modo desarrollador, antes `harness.js link --managed`). No es rojo porque la comprobación de salud
+corre `doctor` y vuelve atrás la versión con cualquier rojo: esa máquina no llegaría nunca a una versión nueva.
 
-**La llave** es `update.skills_source` (`scripts/lib/tycon-config.js`; variable `TYCON_UPDATE_SKILLS_SOURCE` ›
-`~/.tycon/config.json` › perfil del equipo › por defecto). Vale `separate` (por defecto: cada clon sigue a su repo) o
-`unified`. Otro valor es un error de la política: `update` no mueve nada y lo dice. La variable vale sólo para ese
-comando —una ida hecha con ella se deshace en la sesión siguiente—: para dejar una máquina re-apuntada, la llave va en
-la configuración de la máquina o en el perfil. Y la línea de la máquina le gana al perfil: una máquina con `separate` en la suya no
-re-apunta aunque el perfil diga `unified`.
-
-**La ida** (`scripts/setup/harness/repoint.js`) corre sola con la llave en `unified`, la máquina en `managed` y la
-política en `auto`, desde `startup` o `update`, antes de mirar si hay versión nueva. Como la historia está unida, el clon
-viejo avanza **en línea recta** al repo unificado y nada se mueve en el disco:
-
-- Primero sólo mira, y si algo no cierra **no toca nada** y nombra la causa con su comando: el clon del arnés ya trae las
-  skills, los dos clones están en `main` y sin commits propios, y el repo unificado contesta (la única salida a la red).
-- Los commits salen del **clon del arnés de la misma máquina**, por su carpeta: es el mismo repo y ya está bajado.
-- Toma la copia de seguridad, anota la mudanza «en curso» en el estado y recién ahí mueve: la vista reducida, el avance
-  (`merge --ff-only`) y el `origin`. Si un paso falla deshace lo hecho; si la sesión muere en el medio, el arranque
-  siguiente la encuentra «en curso» y la deshace antes de decidir nada.
-- Queda el clon viejo en el mismo commit que el arnés, mostrando sólo `agents/`, `skills/`, `packs/` y los archivos de la
-  raíz (así nadie corre el instalador desde ahí), con lo sin versionar, lo ignorado y los stash donde estaban. De dónde
-  venía —repo, commit y configuración de git— queda en el estado (`repoint.applied.from`) y en `.git/tycon-repoint.json`
-  del propio clon: el estado se pierde al desinstalar y el clon no.
-- Con la política en `ask` no se muda sola: deja el aviso y se aplica con `update --yes`. En modo desarrollador o con
-  `TYCON_UPDATE=0`, tampoco (salvo que el perfil del equipo fije `auto`: ahí ni `ask` ni `TYCON_UPDATE=0` se usan).
-
-**Cuando no puede pasar**, no se actualiza **ninguna** fuente, `doctor` queda en rojo («la llave pide el repo unificado y
-este clon sigue en el viejo») y el aviso sale en cada sesión, con la causa y su comando. Esa máquina queda congelada
-—arnés y skills— hasta que la persona la arregle. Las causas permanentes no se reintentan solas mientras no cambie lo
-que se miró (`harness.js update` a mano reintenta siempre): el clon viejo en otra rama o con commits propios; un archivo
-de la persona —sin versionar, ignorado o modificado sin commitear— en el camino de lo que llega (frena, no se aparta
-solo); una historia sin unir. Las pasajeras se reintentan en cada arranque: sin red, o un archivo del clon tomado por
-otro programa (lo corriente en Windows).
+**Lo que no le llega sola.** Ya nada pasa una máquina de dos copias a una por su cuenta: el programa que lo hacía se
+sacó. Si el repo viejo de agent-skills ya no contesta, esa máquina tampoco se actualizaba antes, y sigue igual: el arreglo
+es `migrate --to-home` a mano. Una máquina que ya había pasado su clon viejo al repo unificado y quedó con esa forma sigue
+actualizándose por sus dos fuentes. Si el estado todavía anota la fuente `agent_skills` y esa carpeta ya es el clon del
+arnés, `doctor` lo avisa y `harness.js install` vuelve a detectar las fuentes.
 
 **La guarda: nadie queda sin skills.** Una versión cuyo árbol no trae `skills/tycon-pipeline` no se aplica a la fuente
-de la que esa máquina saca las skills —el clon re-apuntado, o el único árbol—: se avisa y la máquina sigue con lo que
-tiene. Vale en los dos actualizadores: `harness.js update` y el respaldo en shell del arranque. En la máquina de dos clones sin re-apuntar el arnés sí sigue a `main` aunque `main` vuelva
-a un árbol de antes de la unión: ahí las skills salen del otro clon.
-
-### Cómo se vuelve
-
-Poner `update.skills_source` en `separate` (en el perfil, por pull request; o en `~/.tycon/config.json` de una máquina).
-En su próxima sesión cada máquina vuelve sola: el clon viejo a su repo y a su commit de antes, mostrando todo; ida y
-vuelta dejan la máquina byte a byte como estaba. Si el repo viejo no contesta, no toca nada y lo dice: por eso
-agent-skills no se deshabilita mientras quede una máquina re-apuntada. A mano:
-`node ~/.claude/tycon-harness/scripts/setup/harness.js update`. Y `main` puede volver a un árbol sin skills sin
-dejar a nadie sin ellas: las máquinas re-apuntadas y las de un solo árbol no aplican esa versión, y lo avisan.
-
-`rollback` **no** deshace la mudanza (vuelve las dos fuentes a su commit anterior; el clon sigue re-apuntado), y
-`uninstall` tampoco: se deshace con la llave. Si el estado se pierde (desinstalar y volver a instalar), el arranque
-reconoce el clon re-apuntado por su constancia.
+de la que esa máquina saca las skills —el único árbol—: se avisa y la máquina sigue con lo que tiene. «No pude leer si de
+esa fuente salen las skills» no es «no salen»: no se mueve nada y se dice. Vale en los dos actualizadores:
+`harness.js update` (con las preguntas de `scripts/setup/harness/sources.js`) y el respaldo en shell del arranque. En la
+máquina de dos copias el arnés sí sigue a `main` aunque `main` vuelva a un árbol de antes de la unión: ahí las skills
+salen del otro clon.
 
 ### De dónde saca las skills el instalador
 

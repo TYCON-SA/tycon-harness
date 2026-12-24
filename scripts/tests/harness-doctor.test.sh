@@ -14,9 +14,9 @@
 #   · Lo que dice de un HEAD que no es el commit registrado es CIERTO, también en una copia pública: si promete que
 #     `update` lo re-registra, `update` lo re-registra; con commits propios no lo promete, y el comando que aconseja se
 #     puede correr.
-#   · T38 · En las tres formas de máquina que deja la unión de los dos repos —dos clones sin re-apuntar, dos
-#     clones con el viejo re-apuntado al repo unificado, un solo árbol— doctor es verde, de sólo lectura y dice cuál es;
-#     la llave prendida con la mudanza sin hacer es un aviso; y lo publicado sin skills, otro, con lo que hay.
+#   · T38 · En las dos formas de máquina que deja la unión de los dos repos —dos copias y un solo árbol— doctor no
+#     tiene rojo y es de sólo lectura; las dos copias son un aviso con el camino (`migrate --to-home`); el estado que
+#     todavía anota como otra fuente lo que ya es el clon del arnés, otro (`install`); y lo publicado sin skills, otro.
 #   · REPEATED · Los hooks del arnés que una máquina ya tiene registrados más de una vez: doctor lo dice UNA
 #     vez, como dato, con la cuenta y cómo sacarlos a mano; no toca settings.json ni pone el diagnóstico en rojo.
 #   · REPEATED-CASE · …también cuando la segunda ruta es la misma carpeta escrita con otras mayúsculas, en
@@ -359,38 +359,56 @@ printf '{ roto' > "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"
 SALIDA="$(harness doctor 2>&1)"; RC=$?
 [ "$RC" != 0 ] && case "$SALIDA" in *ilegible*|*roto*|*"no se puede leer"*) ok "T13 estado ilegible: rojo con el motivo" ;; *) mal "T13 estado ilegible sin motivo: $SALIDA" ;; esac || mal "T13 estado ilegible: rc 0"
 
-# ═══ T38 · doctor en las tres formas de máquina que deja la unión de los dos repos ═══════════════
-# Dos clones sin re-apuntar, dos clones con el viejo re-apuntado al repo unificado, y un solo árbol: en las tres doctor es
-# verde, de sólo lectura, y dice qué forma es; muestra la fuente `agent_skills` mientras hay dos clones. Con la llave
-# prendida y la mudanza todavía sin hacer, un aviso (no rojo); y lo publicado sin skills, un aviso con lo que hay.
-for shape in two-clones repointed single; do
+# ═══ T38 · doctor en las dos formas de máquina que deja la unión de los dos repos ═══════════════
+# Dos copias y un solo árbol: en las dos doctor no tiene rojo y no escribe nada. Con dos copias, UN aviso con el camino
+# (la comprobación de salud corre doctor y vuelve atrás con cualquier rojo: un rojo dejaría a esa máquina sin poder
+# actualizarse) y la fuente `agent_skills`; con un solo árbol, nada de dos copias.
+for shape in two-clones single; do
   harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
   ANTES="$(harness_lab_home_hash)"
   JSON="$(TYCON_UPDATE_APPLY=auto harness doctor --json 2>/dev/null)"; RC=$?
   [ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "len(d['fail'])")" = 0 ] && [ "$(harness_lab_home_hash)" = "$ANTES" ] \
-    && ok "T38 ($shape) doctor: verde y sin escribir nada" || mal "T38 ($shape) doctor: rc $RC, fail $(printf '%s' "$JSON" | jtxt "d['fail']")"
-  TRANSICION="$(printf '%s' "$JSON" | jtxt "sum('dos clones: en transición' in o for o in d['ok'])")"
-  REAPUNTADOS="$(printf '%s' "$JSON" | jtxt "sum('dos clones, re-apuntados' in o for o in d['ok'])")"
+    && ok "T38 ($shape) doctor: sin rojo y sin escribir nada" || mal "T38 ($shape) doctor: rc $RC, fail $(printf '%s' "$JSON" | jtxt "d['fail']")"
+  DOS="$(printf '%s' "$JSON" | jtxt "sum('dos copias de las skills' in w and 'migrate --to-home' in w for w in d['warn'])")"
   FUENTE="$(printf '%s' "$JSON" | jtxt "' | '.join(o for o in d['ok'] if o.startswith('fuente agent_skills: origin'))")"
   case "$shape" in
-    two-clones) [ "$TRANSICION" = 1 ] && [ "$REAPUNTADOS" = 0 ] && case "$FUENTE" in *"$LAB_REMOTE_SKILLS"*) true ;; *) false ;; esac \
-      && ok "T38 (two-clones) dice «dos clones: en transición» y muestra la fuente agent_skills con su repo viejo" || mal "T38 (two-clones): transición $TRANSICION, re-apuntados $REAPUNTADOS, fuente «${FUENTE}»" ;;
-    repointed) [ "$TRANSICION" = 0 ] && [ "$REAPUNTADOS" = 1 ] && case "$FUENTE" in *"$LAB_REMOTE_UNIFIED"*) true ;; *) false ;; esac \
-      && ok "T38 (repointed) dice «dos clones, re-apuntados» y muestra la fuente agent_skills con el repo unificado" || mal "T38 (repointed): transición $TRANSICION, re-apuntados $REAPUNTADOS, fuente «${FUENTE}»" ;;
-    single) [ "$TRANSICION" = 0 ] && [ "$REAPUNTADOS" = 0 ] && [ -z "$FUENTE" ] && [ "$(printf '%s' "$JSON" | jtxt "sum(o.startswith('fuente harness: origin') for o in d['ok'])")" = 1 ] \
-      && ok "T38 (single) una sola fuente, y nada que decir de dos clones" || mal "T38 (single): transición $TRANSICION, re-apuntados $REAPUNTADOS, fuente «${FUENTE}»" ;;
+    two-clones) [ "$DOS" = 1 ] && case "$FUENTE" in *"$LAB_REMOTE_SKILLS"*) true ;; *) false ;; esac \
+      && ok "T38 (two-clones) un aviso «dos copias de las skills» con migrate --to-home, y la fuente agent_skills con su repo viejo" || mal "T38 (two-clones): aviso $DOS, fuente «${FUENTE}»: $(printf '%s' "$JSON" | jtxt "d['warn']")" ;;
+    single) [ "$DOS" = 0 ] && [ -z "$FUENTE" ] && [ "$(printf '%s' "$JSON" | jtxt "sum(o.startswith('fuente harness: origin') for o in d['ok'])")" = 1 ] \
+      && ok "T38 (single) una sola fuente, y nada que decir de dos copias" || mal "T38 (single): aviso $DOS, fuente «${FUENTE}»" ;;
   esac
-  if [ "$shape" = two-clones ]; then
-    # la llave prendida, la mudanza todavía sin hacer (ningún arranque corrió): se dice, y no es rojo
-    JSON="$(TYCON_UPDATE_SKILLS_SOURCE=unified harness doctor --json 2>/dev/null)"; RC=$?
-    [ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "sum('todavía no se re-apuntó' in w for w in d['warn'])")" = 1 ] && [ "$(printf '%s' "$JSON" | jtxt "sum('nada se mueve hasta que la llave' in o for o in d['ok'])")" = 0 ] \
-      && ok "T38 con la llave prendida y la mudanza sin hacer: un aviso (lo hace el próximo arranque), no rojo" || mal "T38 llave prendida sin mudanza: rc $RC: $JSON"
-  fi
-  if [ "$shape" = repointed ]; then
+  if [ "$shape" = single ]; then
+    # el estado todavía anota `agent_skills` y esa carpeta ES el clon del arnés: un aviso con `install`, no rojo
+    ESTADO_F="$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"; cp "$ESTADO_F" "$BASE/t38-estado.json"
+    python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); h=d['sources'][0]; d['sources'].append(dict(h, name='agent_skills', dir=sys.argv[2])); json.dump(d,open(p,'w',encoding='utf-8'),indent=2)" "$ESTADO_F" "$LAB_HOME/.claude/agent-skills"
+    JSON="$(harness doctor --json 2>/dev/null)"; RC=$?
+    [ "$RC" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "len(d['fail'])")" = 0 ] && [ "$(printf '%s' "$JSON" | jtxt "sum('ya no es una copia aparte' in w and 'harness.js install' in w for w in d['warn'])")" = 1 ] \
+      && ok "T38 (single) el estado anota como otra fuente lo que ya es el clon del arnés: un aviso con install, no rojo" || mal "T38 (single) misma copia: rc $RC: $(printf '%s' "$JSON" | jtxt "d['warn'] + d['fail']")"
+    cp "$BASE/t38-estado.json" "$ESTADO_F"
+    # un módulo que el árbol sacó (repoint.js, T-1988): copyBootstrap lo borra de la copia fija y el registro lo
+    # sigue anotando. No falta —install no lo repone—: doctor no lo da, y la próxima fusión lo saca. Espejo: un módulo que
+    # la copia trae y falta, sí se da
+    FIJA="$LAB_HOME/.claude/.tycon-pipeline/harness"
+    python3 -c "import json,sys,os; p,f=sys.argv[1:3]; d=json.load(open(p,encoding='utf-8')); m=d.setdefault('managed',[]); ids={x.get('id') for x in m}
+for n in ('retirado.js','channel.js'):
+  i='program/harness/'+n
+  if i not in ids: m.append({'kind':'file','where':os.path.join(f,'program','harness',n),'id':i,'version':None})
+json.dump(d,open(p,'w',encoding='utf-8'),indent=2)" "$ESTADO_F" "$FIJA"
+    mv "$FIJA/program/harness/channel.js" "$BASE/t38-channel.js"
+    JSON="$(harness doctor --json 2>/dev/null)"
+    [ "$(printf '%s' "$JSON" | jtxt "sum('pieza registrada que falta' in w and 'retirado.js' in w for w in d['warn'])")" = 0 ] \
+      && ok "T38 (single) un módulo que el árbol ya no trae no es «pieza registrada que falta»" || mal "T38 (single) módulo retirado: $(printf '%s' "$JSON" | jtxt "d['warn']")"
+    [ "$(printf '%s' "$JSON" | jtxt "sum('pieza registrada que falta' in w and 'channel.js' in w and 'install' in w for w in d['warn'])")" = 1 ] \
+      && ok "T38 (single) espejo: uno que la copia trae y falta se da, con install" || mal "T38 (single) espejo del módulo que falta: $(printf '%s' "$JSON" | jtxt "d['warn']")"
+    mv "$BASE/t38-channel.js" "$FIJA/program/harness/channel.js"
+    # la fusión del registro la hace una actualización (install sobre una máquina sana sale «sin cambios» sin tocarlo)
+    harness_lab_publish tree "T38 una versión más" && TYCON_UPDATE_APPLY=auto harness update >/dev/null 2>&1 || mal "T38 (single) la actualización para fundir el registro falló"
+    [ "$(python3 -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(sum(x.get('id')=='program/harness/retirado.js' for x in d.get('managed',[])))" "$ESTADO_F")" = 0 ] \
+      && ok "T38 (single) la fusión del registro saca el módulo retirado" || mal "T38 (single) el registro sigue con el módulo retirado"
     # lo último traído no trae las skills → doctor lo muestra con lo que hay en el clon, sin salir a la red
-    harness_lab_publish_without_skills && harness_lab_git "$LAB_SKILLS" fetch -q origin || mal "T38 no pude traer la punta sin skills"
+    harness_lab_publish_without_skills && harness_lab_git "$LAB_TREE" fetch -q origin || mal "T38 no pude traer la punta sin skills"
     SALIDA="$(harness doctor 2>&1)"; RC=$?
-    [ "$RC" = 0 ] && case "$SALIDA" in *"fuente agent_skills: lo publicado"*"no trae las skills"*"no se aplica"*) true ;; *) false ;; esac \
+    [ "$RC" = 0 ] && case "$SALIDA" in *"fuente harness: lo publicado"*"no trae las skills"*"no se aplica"*) true ;; *) false ;; esac \
       && ok "T38 (AC 34) lo publicado sin skills: doctor lo muestra como aviso (la máquina sigue sana, con sus skills)" || mal "T38 (AC 34) doctor (rc $RC): $SALIDA"
   fi
 done

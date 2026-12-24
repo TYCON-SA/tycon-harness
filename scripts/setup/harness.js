@@ -57,15 +57,11 @@
 // cada 6 horas; `update --yes` pide una terminal. En una copia pública, `latest` + `auto` pide confirmación y `doctor` lo
 // recuerda. `install --source <url>` re-fija la fuente cuyo `origin` es esa URL.
 //
-// Las skills pueden venir del repo del arnés o de un clon aparte de agent-skills. Con la llave
-// `update.skills_source` en `unified`, `startup` y `update` re-apuntan el clon aparte al repo del arnés ANTES de mirar
-// si hay versión nueva, y lo deshacen si la llave vuelve a `separate` (harness/repoint.js: ahí está el cómo y el porqué).
-// Si ese clon no puede pasar, no se mueve NINGUNA fuente. Y una fuente de la que salen las skills nunca avanza a una punta
-// que no las trae (`doUpdate`).
-// Además: `install` sobre el mismo árbol vuelve a detectar las fuentes
-// (`redetectSources`: la máquina de dos clones que pasó a un solo árbol); `update` pedido a mano destraba el freno «no
-// avanza en línea recta» cuando el repo unificado ya lo arregló (`unblockStraightLine`); y «no pude leer si de esa fuente
-// salen las skills» no es «no salen»: no se mueve nada y se dice.
+// Las skills pueden venir del repo del arnés o de un clon aparte de agent-skills (la máquina de dos copias: `doctor`
+// lo avisa, y `migrate --to-home` la deja con una). Una fuente de la que salen las skills nunca avanza a una punta que no
+// las trae (`doUpdate`, con la guarda de sources.js), y «no pude leer si de esa fuente salen las skills» no es «no
+// salen»: no se mueve nada y se dice. Además: `install` sobre el mismo árbol vuelve a detectar las fuentes
+// (`redetectSources`: la máquina de dos clones que pasó a un solo árbol).
 
 // ── el piso de Node, ANTES de cargar nada: un node viejo imprime una línea y sale 2 ────────────────────────────
 const NODE_FLOOR = 20;
@@ -151,7 +147,7 @@ function usage() {
     L.push(`  ${[name, ...pos, ...opts].join(' ')}`);
     L.push(`      ${c.help}`);
   }
-  L.push('', 'variables: TYCON_UPDATE_CHANNEL · TYCON_UPDATE_APPLY · TYCON_UPDATE=0 · TYCON_UPDATE_NETWORK_BUDGET_S (15) · TYCON_UPDATE_SKILLS_SOURCE (separate | unified) · TYCON_INSTALL_PROFILE (minimal | full)');
+  L.push('', 'variables: TYCON_UPDATE_CHANNEL · TYCON_UPDATE_APPLY · TYCON_UPDATE=0 · TYCON_UPDATE_NETWORK_BUDGET_S (15) · TYCON_INSTALL_PROFILE (minimal | full)');
   return L.join('\n');
 }
 
@@ -321,19 +317,47 @@ function linkResolvesTo(ctx, tree) {
 }
 
 /**
- * La máquina del equipo en la transición: el árbol ya trae skills/ y agents/ y la máquina sigue
+ * La máquina de dos copias de las skills: el árbol ya trae skills/ y agents/ y la máquina sigue
  * leyéndolas de OTRO clon, el viejo de agent-skills. Devuelve ese clon, o null. Lo contesta la biblioteca del árbol
  * (`canonical-path.js --separate-skills-clone`): una sola definición del estado, la misma que hace callar al aplicador.
  * Una biblioteca vieja no conoce la opción y contesta con su aviso de siempre: sólo vale una ruta que
  * existe. Sin poder preguntar, null: es un dato de `doctor`, no decide nada.
  */
+/** `{ dir }` con la copia vieja, `{}` sin ella, o `{ reason }` si no se pudo mirar: «no pude» no es «no hay». */
 function separateSkills(ctx, tree) {
   const lib = path.join(tree, 'scripts', 'lib', 'canonical-path.js');
-  if (!fs.existsSync(lib)) return null;
+  if (!fs.existsSync(lib)) return {};
   const r = spawnSync(process.execPath, [lib, '--separate-skills-clone', '--clone', tree, '--home', ctx.home], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 30000 });
+  if (r.error || r.status !== 0) return { reason: r.error ? (r.error.code || r.error.message) : `canonical-path.js salió ${r.status}${r.signal ? ` (${r.signal})` : ''}` };
   const out = String(r.stdout || '').trim();
-  if (r.status !== 0 || !out || out.includes('\n') || !path.isAbsolute(out)) return null;
-  try { return fs.statSync(out).isDirectory() ? out : null; } catch (_) { return null; }
+  if (!out) return {};
+  if (out.includes('\n') || !path.isAbsolute(out)) return { reason: `canonical-path.js contestó algo que no es una ruta: ${out.split('\n')[0].slice(0, 120)}` };
+  try { return fs.statSync(out).isDirectory() ? { dir: out } : {}; } catch (e) { return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? {} : { reason: `${out}: ${e.code || e.message}` }; }
+}
+
+/**
+ * Lo que `doctor` dice de una máquina con dos copias de las skills: `[{ level, text }]`, siempre en `warn` (la comprobación
+ * de salud corre este diagnóstico y vuelve atrás la versión con cualquier `fail`). Dos casos:
+ *   · la copia vieja de agent-skills sigue en uso: ya nada la pasa sola a una sola copia, y el camino es la mudanza;
+ *   · el estado anota la fuente `agent_skills` y en el disco esa carpeta ES el clon del arnés: `install` las vuelve a
+ *     detectar. Si una de las dos rutas no se deja leer (no un ENOENT), se dice: no es «son distintas».
+ */
+function twoCopiesItems(ctx, tree, state) {
+  const items = [];
+  const separate = separateSkills(ctx, tree);
+  if (separate.reason) items.push({ level: 'warn', text: `no pude mirar si esta máquina tiene una copia vieja de las skills aparte del árbol ${tree}: ${separate.reason}` });
+  else if (separate.dir) {
+    const first = state.mode === 'developer' ? 'harness.js link --managed y después ' : '';
+    items.push({ level: 'warn', text: `dos copias de las skills: esta máquina las lee de ${separate.dir} (la copia vieja de agent-skills), aparte del árbol ${tree}. Ya no se pasan solas a una sola copia: ${first}harness.js migrate --to-home deja una, con lo personal adentro` });
+  }
+  const skills = ((state && state.sources) || []).find((s) => s && s.name === 'agent_skills');
+  if (!skills || !skills.dir) return items;
+  const harnessDir = (((state && state.sources) || []).find((s) => s && s.name === 'harness') || {}).dir || state.tree || tree;
+  const realOf = (p) => { try { return { path: fs.realpathSync(p) }; } catch (e) { return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? { path: null } : { reason: (e && (e.code || e.message)) || String(e) }; } };
+  const a = realOf(skills.dir), b = realOf(harnessDir);
+  if (a.reason || b.reason) items.push({ level: 'warn', text: `no pude mirar si ${skills.dir} es el clon del arnés (${harnessDir}): ${a.reason || b.reason}` });
+  else if (a.path && b.path && PLACE.samePath(a.path, b.path, ctx.platform)) items.push({ level: 'warn', text: `${skills.dir} ya no es una copia aparte (es el clon del arnés, ${harnessDir}) y el estado todavía la anota como otra fuente: harness.js install las vuelve a detectar` });
+  return items;
 }
 
 /** Lo que el aplicador tiene que saber del juez que va a leer su informe: los prefijos y los eventos de hook que entiende. */
@@ -1520,6 +1544,15 @@ function isOwnPiece(ctx, p) {
   }
   return ownCandidates(ctx, null).some((o) => o.kind === p.kind && o.where === p.where && o.id === p.id);
 }
+/** ¿Es un archivo de la copia fija que la copia de ahora ya no trae y que no está? Un módulo que el árbol sacó lo borra
+ *  copyBootstrap: no es una pieza que falta, y `install` no lo repone. Sin la lista de la copia en el estado, no. */
+function retiredFixedCopyPiece(ctx, state, p) {
+  const reg = state && state.bootstrap && state.bootstrap.sha256;
+  if (!reg || typeof reg !== 'object' || !Object.keys(reg).length) return false;
+  if (p.kind !== 'file' || !isOwnPiece(ctx, p) || Object.prototype.hasOwnProperty.call(reg, p.id)) return false;
+  // sólo un «no está» de verdad: si no se deja mirar, no se da por retirado
+  try { fs.lstatSync(p.where); return false; } catch (e) { return !!e && (e.code === 'ENOENT' || e.code === 'ENOTDIR'); }
+}
 function ownPieces(ctx, state) {
   const M = mod('managed'), SL = mod('startup-line');
   return ownCandidates(ctx, state).filter((p) => M.present(p, { home: ctx.home, env: ctx.env, isStartupLine: (c) => SL.isNew(c, ctx.home) }) === true);
@@ -1538,8 +1571,10 @@ function recordPieces(ctx, state, report, shared = []) {
   const reported = shared && shared.length ? mod('shared').union(report, shared) : (report || []);
   const pieces = [...reported, ...ownPieces(ctx, state)];
   // sin reporte no se sabe qué sacó el aplicador: no se cae nada. Las piezas propias de harness.js tampoco se caen al
-  // faltar: el aplicador no las saca ni las repone, y doctor tiene que seguir viéndolas
-  state.managed = M.merge(state.managed, pieces, { version, present: report ? (p) => (isOwnPiece(ctx, p) ? true : M.present(p, opts)) : null });
+  // faltar: el aplicador no las saca ni las repone, y doctor tiene que seguir viéndolas. Las de la copia fija que el
+  // árbol ya no trae, sí: ésas no faltan, se retiraron
+  const prev = (Array.isArray(state.managed) ? state.managed : []).filter((p) => !retiredFixedCopyPiece(ctx, state, p));
+  state.managed = M.merge(prev, pieces, { version, present: report ? (p) => (isOwnPiece(ctx, p) ? true : M.present(p, opts)) : null });
   return state.managed;
 }
 
@@ -1895,83 +1930,6 @@ function policyOf(ctx, tree) {
 }
 function versionNumber(ctx, state) { return mod('report').derive(state, { env: ctx.env }).number; }
 
-// ── la llave de la transición a un solo repo ─────────────────────────────────────────────────────────────
-
-/** `repoint.js`, o `null` si esta versión no lo trae (un árbol viejo, corrido en una vuelta atrás). */
-function repointModule(log) {
-  try { return mod('repoint'); } catch (e) {
-    if (log) log(`repoint: sin repoint.js en esta versión (${(e && e.code) || (e && e.message)}): la llave update.skills_source no se mira`);
-    return null;
-  }
-}
-/**
- * Re-apunta el clon viejo de agent-skills al repo unificado, o lo deshace, según la llave. Corre antes de
- * mirar si hay versión nueva. `apply: false` = la política es `ask` y nadie dijo `--yes`: avisa y no muda nada.
- * `proceed: false` = ese clon no pudo pasar y en esta corrida no se mueve NINGUNA fuente.
- * @returns {{ status: string, proceed: boolean, lines: string[], notice: string|null }}
- */
-function runRepoint(ctx, state, policy, { log = null, manual = false, apply = true, dryRun = false } = {}) {
-  const none = { status: 'none', proceed: true, lines: [], notice: null };
-  const RP = repointModule(log);
-  if (!RP || typeof RP.run !== 'function') return none;
-  try {
-    return RP.run(ctx, state, {
-      want: policy.skillsSource || 'separate', manual, apply, dryRun, log,
-      // la copia ANTES de mover, nueva y con los commits de cada fuente; sin copia no se muda. Un intento que se corta a
-      // mitad de camino y se reintenta en cada arranque no puede ir comiéndose las copias (quedan 5): si la más nueva ya
-      // es la de esta misma mudanza y nada cambió desde entonces, sirve ésa
-      backup: (reason, to) => {
-        let again = false;
-        try { const last = mod('snapshot').list(ctx.home)[0]; again = Boolean(last && last.manifest && last.manifest.reason === reason && last.manifest.to === to); } catch (_) { again = false; }
-        return takeSnapshot(ctx, state.tree, { reason, from: state.version && state.version.number, to, log, force: !again, state });
-      },
-      // repoint no corre el aplicador: cierra sólo la suya, y con `outcome: 'failed'` si la mudanza falló
-      finish: (snap, o = {}) => finishSnapshot(ctx, snap, log, { outcome: o.outcome || null }),
-      write: () => mod('state').write(ctx.home, state),
-    }) || none;
-  } catch (e) {
-    if (e && e.code === mod('lock').LOCK_LOST) throw e;   // el candado perdido no es una falla de la mudanza: se va hasta main
-    // nunca una pila, y nunca un arranque caído por la llave: se dice, y no se mueve ninguna fuente en esta corrida
-    const text = `una mudanza del clon de skills no se pudo mirar (falla interna: ${e && e.message ? e.message : e}): no se mueve ninguna fuente; harness.js doctor lo detalla`;
-    if (log) log(`repoint: ${text}${e && e.stack ? ` ${e.stack}` : ''}`);
-    return { status: 'blocked', proceed: false, lines: [text], notice: text };
-  }
-}
-
-/**
- * El freno «no avanza en línea recta» de la llave, pedido a mano. El caso: si el
- * repo viejo de agent-skills recibe un commit después de la unión y el clon de skills lo baja; el destino de la mudanza
- * sale del clon LOCAL del arnés, y con el clon de skills frenado no se actualiza ninguna fuente. Aunque el repo
- * unificado mergee ese commit, el clon del arnés no lo baja nunca: la máquina no se destraba ni con el comando que el
- * propio aviso nombra. El arranque automático sigue sin mover nada;
- * `harness.js update` corrido por una persona trae primero la fuente del arnés y reintenta la mudanza en el mismo comando.
- * Con una condición, para no romper la regla de no mover sin pedido: el arnés avanza SÓLO si lo publicado ya contiene el commit del
- * clon de skills (se trae, que no mueve nada, y se mira). Si todavía no lo contiene, la mudanza no pasaría igual: no se
- * mueve ninguna fuente, como siempre. «Lo contiene» contesta en tres estados: si no se pudo traer o comparar, no se
- * mueve nada y se DICE que no se pudo, con la causa, y no como «todavía no lo contiene».
- * @returns el resultado de `doUpdate` sobre la fuente del arnés; `{ status: 'unknown', lines }` si no se pudo mirar; o
- *   `null` si no había con qué destrabar (o todavía no lo contiene: el aviso de la llave ya lo dice)
- */
-function unblockStraightLine(ctx, state, policy, { log = null, yes = false } = {}) {
-  const SRC = mod('sources');
-  const env = ctx.env;
-  const hs = harnessSource(state);
-  const skills = (state.sources || []).find((s) => s && s.name === 'agent_skills');
-  if (!hs || !skills || hs === skills) return null;
-  const said = (l) => { if (log) log(`update: ${l}`); };
-  const unknown = (l) => { said(l); return { status: 'unknown', lines: [l] }; };
-  const brought = SRC.fetch(hs, { env });
-  const mine = SRC.head(skills.dir, { env });
-  if (!brought.ok || !brought.to || !mine) return unknown(`no pude mirar si lo publicado del arnés ya contiene el commit del clon de skills (${brought.ok && brought.to ? `no pude leer HEAD de ${skills.dir}` : brought.reason || 'no pude traer lo publicado'}): no se mueve ninguna fuente`);
-  const has = SRC.commitState(hs.dir, mine, { env });
-  const contains = has.status === 'ok' ? SRC.ancestorState(hs.dir, mine, brought.to, env)
-    : (has.status === 'absent' ? { status: 'no', reason: null } : { status: 'unknown', reason: has.reason });
-  if (contains.status === 'unknown') return unknown(`no pude comparar lo publicado del repo unificado (${sha7(brought.to)}) con el commit del clon de skills (${sha7(mine)}): ${contains.reason}; no se mueve ninguna fuente (se reintenta con este mismo comando)`);
-  if (contains.status === 'no') { said(`lo publicado del repo unificado (${sha7(brought.to)}) todavía no contiene el commit del clon de skills (${sha7(mine)}): no se mueve ninguna fuente`); return null; }
-  said(`lo publicado del repo unificado (${sha7(brought.to)}) ya contiene el commit del clon de skills (${sha7(mine)}): traigo primero el arnés y reintento la mudanza`);
-  return doUpdate(ctx, state, { mode: 'apply', log, yes, policy, only: hs.name });
-}
-
 // ── los canales, el repo público y la confirmación de `latest` + `auto` ─────────────────────────────────────
 
 /** La fuente del arnés (el clon al que apunta el enlace): la que se llama así, o la primera de la lista. */
@@ -2016,8 +1974,11 @@ function applyPolicy(ctx, state, policy) {
 // Los avisos que CADA arranque re-evalúa sí o sí, del estado o de lo que corre (el aplicador, la política, la retención,
 // el intento fallido, el respaldo en shell). Los demás salen de MIRAR la red (versión nueva, fuente bloqueada o divergida,
 // origin cambiado) y se conservan mientras no se vuelva a mirar — salvo que cambie el canal, o que otra mirada diga otra cosa.
-// (los de la llave de las fuentes también: `repoint.run` los vuelve a decir en cada arranque mientras valgan)
+// Las frases de la mudanza del clon de skills (de «skills re-apuntadas» a «una mudanza del clon de skills») quedan en la
+// lista aunque esa mudanza ya no exista: una máquina que trae guardado uno de esos avisos lo pierde en el primer arranque.
 const REEVALUATED_NOTICE = /^(el aplicador falló|lo instalado no es igual a lo declarado|no pude comparar lo instalado con lo declarado|la instalación quedó a medias|la actualización .* no quedó sana|la actualización quedó a medias|la versión .* no quedó sana|retención:|la comprobación de salud no pasó|la política de actualización está mal escrita|respaldo en shell|skills re-apuntadas|skills de vuelta en el repo viejo|la llave pide el repo unificado|la llave volvió a «separate»|la llave update\.skills_source|una mudanza del clon de skills|el perfil de instalación no se pudo leer|el arnés corre con el Node del PATH)/;
+/** Los avisos de la mudanza del clon de skills, que guardaba una versión anterior: `update` a mano los saca. */
+const OLD_TRANSITION_NOTICE = /^(skills re-apuntadas|skills de vuelta en el repo viejo|la llave pide el repo unificado|la llave volvió a «separate»|la llave update\.skills_source|una mudanza del clon de skills)/;
 
 /** El aviso de una versión nueva que no se aplica sola: qué versión, cómo aplicarla y dónde ver los cambios. Lo
  *  deja `startup` y también un `update` sin `--yes` en `ask` (el hook síncrono lo imprime en la sesión siguiente). */
@@ -3087,10 +3048,9 @@ function layerHooks(ctx, state, log = null) {
  */
 // `persist: false` = quien llama no va a grabar el estado (update --check): los mensajes no prometen lo que no queda.
 // `policy`: la política vigente; su canal decide la ref de cada fuente que se reescribe. Sin ella, el del estado.
-// `only`: el nombre de UNA fuente — se mira y se mueve sólo ésa (la usa `unblockStraightLine`; las demás ni se tocan).
 // `startedAt`: desde cuándo corre el tope de red. `update` pasa el arranque del proceso; `startup`, que tiene su
 // propio tope de 35 s, no pasa nada y el tope corre desde acá.
-function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null, only = null, startedAt = null } = {}) {
+function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, persist = true, yes = false, policy = null, startedAt = null } = {}) {
   const SRC = mod('sources'), R = mod('report'), S = mod('state');
   const env = ctx.env;
   const channel = (policy && policy.channel) || state.channel || 'stable';
@@ -3098,8 +3058,8 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   const leftS = () => Math.max(0.5, (deadline - Date.now()) / 1000);
   // Las fuentes `layer` (la capa) no son árboles: se miran y se mueven aparte, abajo. Sin ninguna (una
   // máquina de afuera, o la de hoy en `source: internal`) esto es el update de una sola fuente
-  const layers = state.source === 'public' && !only ? S.layerSources(state) : [];
-  const order = state.sources.filter((s) => S.kindOf(s) !== 'layer').filter((s) => !only || (s && s.name === only)).sort((a, b) => (a.name === 'agent_skills' ? -1 : b.name === 'agent_skills' ? 1 : 0));
+  const layers = state.source === 'public' ? S.layerSources(state) : [];
+  const order = state.sources.filter((s) => S.kindOf(s) !== 'layer').sort((a, b) => (a.name === 'agent_skills' ? -1 : b.name === 'agent_skills' ? 1 : 0));
   // una fuente que no está parada donde se la actualiza (un clon en una rama de trabajo) no se toca y se avisa;
   // antes de salir a la red, para que el motivo sea ése y no un efecto del fetch. Ref fija: su ref (`main`); ref que se
   // reescribe: `tycon/installed`, o la primera vez, el commit registrado o un avance simple de la rama por defecto
@@ -3180,19 +3140,18 @@ function doUpdate(ctx, state, { mode = 'apply', log = null, snapshot = null, per
   const fresh = checks.filter((x) => x.c.status === 'new');
   // Una fuente de la que salen las skills NUNCA avanza a una punta que no las trae (`main` devuelto a
   // un árbol de antes de la unión): esa versión no se aplica ni se ofrece, y ninguna fuente se mueve. «No pude mirar» no
-  // es «las trae». En la máquina de dos clones sin re-apuntar el arnés no es una de esas fuentes: sigue a `main`
-  const guard = repointModule(log);
-  for (const x of guard ? fresh : []) {
+  // es «las trae». En la máquina de dos copias el arnés no es una de esas fuentes: sigue a `main`
+  for (const x of fresh) {
     // en tres estados: «no pude leer si de esta fuente salen las skills» no es «no salen» (si lo fuera, la guarda se saltearía y
     // la punta sin skills seguiría su camino): no se mueve nada y se dice con su causa
-    const provides = guard.skillsFrom(state, x.src, { env });
+    const provides = SRC.skillsFrom(state, x.src, { env });
     if (provides.status === 'unknown') return { status: 'unknown', code: 2, lines: [`harness.js update: no pude mirar si de ${x.src.name} salen las skills de esta máquina — ${provides.reason}: no se mueve ninguna fuente`] };
     if (provides.status !== 'yes') continue;
-    const brings = guard.hasSkills(x.src.dir, x.c.to, { env });
+    const brings = SRC.hasSkills(x.src.dir, x.c.to, { env });
     if (brings === true) continue;
     const tip = `origin/${x.c.ref || x.src.ref} de ${x.src.name} (${sha7(x.c.to)})`;
     if (brings === null) return { status: 'unknown', code: 2, lines: [`harness.js update: no pude mirar si ${tip} trae las skills: no se mueve ninguna fuente`] };
-    return { status: 'blocked', code: 2, lines: [`harness.js update: la versión nueva no trae las skills: no se aplica — ${tip} no trae ${guard.SKILLS_MARK}; ninguna fuente se mueve y esta máquina sigue en ${sha7(x.c.from)}, con sus skills`] };
+    return { status: 'blocked', code: 2, lines: [`harness.js update: la versión nueva no trae las skills: no se aplica — ${tip} no trae ${SRC.SKILLS_MARK}; ninguna fuente se mueve y esta máquina sigue en ${sha7(x.c.from)}, con sus skills`] };
   }
   // lo traído es MÁS VIEJO que lo instalado (por número): no se baja, y se dice
   const older = checks.filter((x) => x.c.status === 'older').map((x) => noDowngradeText(x, channel));
@@ -3544,21 +3503,10 @@ function cmdStartup(ctx) {
       if (engramClaudeLaunch(ctx, tree)) log('startup: engram sin conectar a Claude Code, o sin la pausa de su recordatorio: lancé el arreglo de fondo');
     }
 
-    // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
-    // de mirar si hay versión nueva. Con la política en `ask` no se muda sola: queda el aviso. Si ese clon no pudo pasar,
-    // en este arranque no se mueve NINGUNA fuente
-    let repointHeld = false;
-    if (state.mode !== 'developer' && policy.enabled && !policy.errors.length) {
-      const rp = runRepoint(ctx, state, policy, { log, apply: policy.apply === 'auto' });
-      if (rp.lines.length) line = line || rp.lines[0];
-      if (rp.notice) notice = notice || rp.notice;
-      repointHeld = !rp.proceed;
-    }
-
-    // 1c. la mudanza a ~/.tycon por la llave del perfil: `install.home: tycon` muda esta
+    // 1b. la mudanza a ~/.tycon por la llave del perfil: `install.home: tycon` muda esta
     // máquina sola, una vez, acá adentro (aparte del hook y con el candado). Una precondición que falla se avisa y se vuelve
     // a intentar en cada sesión; un fallo DURANTE deshace, queda `failed` y no se reintenta solo (migrate --to-home a mano)
-    if (state.mode !== 'developer' && policy.enabled && !policy.errors.length && !repointHeld && !(state.migrate_home && state.migrate_home.status === 'failed')) {
+    if (state.mode !== 'developer' && policy.enabled && !policy.errors.length && !(state.migrate_home && state.migrate_home.status === 'failed')) {
       const MH = mod('move-home');
       const want = MH.homeKey(ctx, tree, { log: (l) => log(`startup: ${l}`) });
       if (want === 'tycon') {
@@ -3586,7 +3534,6 @@ function cmdStartup(ctx) {
     if (state.mode === 'developer') log(`startup: modo desarrollador (${tree}): no se actualiza`);
     else if (!policy.enabled) log(`startup: ${mod('channel').offText(policy)}: sin actualización`);
     else if (policy.errors.length) { /* ya anotado */ }
-    else if (repointHeld) log('startup: el clon de skills no pudo pasar (la llave update.skills_source): no se actualiza ninguna fuente en este arranque');
     else {
       const window = FETCH_WINDOW_MS[policy.apply] || FETCH_WINDOW_MS.auto;
       const sinceLook = Date.now() - (Date.parse(state.last_fetch || '') || 0);
@@ -3792,31 +3739,10 @@ function cmdUpdate(ctx) {
     // `--yes` levanta la retención de un rollback y aplica, también sobre puntas que ya fallaron
     const lifted = [];
     if (ctx.opts.yes && mode === 'apply' && state.hold) { lifted.push(`retención levantada (había deshecho ${state.hold.commit})`); state.hold = null; }
-    // La llave, antes de mirar si hay versión nueva. A mano se reintenta siempre; si el clon de skills no
-    // pudo pasar no se mueve ninguna fuente, y el aviso queda para el hook síncrono
-    let rp = runRepoint(ctx, state, policy, { log, manual: true, apply: mode === 'apply', dryRun: mode === 'dry-run' });
-    // «no avanza en línea recta», pedido a mano: si lo publicado ya lo arregla, primero el arnés y la mudanza otra vez
-    let harnessFirst = null;
-    if (!rp.proceed && rp.cause === 'not-fast-forward' && mode === 'apply') {
-      harnessFirst = unblockStraightLine(ctx, state, policy, { log, yes: Boolean(ctx.opts.yes) });
-      if (harnessFirst && harnessFirst.status === 'applied') {
-        rp = runRepoint(ctx, state, policy, { log, manual: true, apply: true });
-        rp.lines = [...harnessFirst.lines, ...rp.lines];
-      } else if (harnessFirst && harnessFirst.status !== 'up_to_date') rp.lines = [...rp.lines, ...harnessFirst.lines];
-    }
-    const RPm = repointModule(null);
-    if (mode !== 'dry-run' && state.notice && RPm && RPm.NOTICE.test(state.notice)) R.clearNotice(state);
-    // el aviso de lo que no pasó queda para el hook síncrono; también el de «sin constancia», que no frena y sigue valiendo
-    if (mode !== 'dry-run' && rp.notice && (!rp.proceed || rp.status === 'waiting' || rp.status === 'blocked')) R.setNotice(state, rp.notice);
-    if (!rp.proceed) {
-      S.write(ctx.home, state);
-      return { code: 2, lines: rp.lines.map((l) => (/^harness\.js update: /.test(l) ? l : `harness.js update: ${l}`)) };
-    }
+    // un aviso guardado por la mudanza del clon de skills de una versión anterior ya no dice nada: se saca
+    if (mode !== 'dry-run' && state.notice && OLD_TRANSITION_NOTICE.test(state.notice)) R.clearNotice(state);
     // el tope corre desde que arrancó el comando; si se le preguntó a la persona, desde que contestó
     const u = doUpdate(ctx, state, { mode, log, yes: Boolean(ctx.opts.yes), policy, startedAt: asked === null ? commandClockStart(ctx.env) : null });
-    // el arnés ya avanzó en este mismo comando: «arnés al día» después de «arnés X → Y» no dice nada
-    if (harnessFirst && harnessFirst.status === 'applied' && u.status === 'up_to_date') u.lines = u.lines.filter((l) => l !== 'arnés al día');
-    if (rp.lines.length) u.lines = [...rp.lines, ...u.lines];
     if (u.status === 'applied') {
       R.clearNotice(state);
       // dónde quedó la copia de antes y cómo volver. Sólo `update` lo dice: `startup` sigue en una línea
@@ -4447,20 +4373,11 @@ function cmdDoctor(ctx) {
   // la mudanza a ~/.tycon: una que falló y se deshizo no se reintenta sola; una cortada, la repara el arranque
   if (state.migrate_home && state.migrate_home.status === 'failed') add('warn', `la mudanza a ~/.tycon falló (${state.migrate_home.reason || '—'}, ${state.migrate_home.at || '—'}) y se deshizo: no se reintenta sola — a mano: harness.js migrate --to-home`);
   { const MH = mod('move-home'); const j = MH.readJournal(ctx); if (j) add('fail', `hay una mudanza a ~/.tycon a medias (${MH.journalPath(ctx)}, etapa «${j.stage}»): el próximo arranque la completa o la deshace`); }
-  // la política se lee antes que las fuentes: su canal decide la ref de lo que se reescribe, y su llave
-  // `update.skills_source`, lo que se dice de los dos clones
+  // la política se lee antes que las fuentes: su canal decide la ref de lo que se reescribe
   const policy = policyOf(ctx, tree);
-  // la transición al repo unificado: el aplicador calla en cada arranque, así que el dato se dice acá, una vez. Con la
-  // llave en `unified` lo que se dice es otra cosa: re-apuntado, pendiente, o —en rojo— por qué no pudo pasar
-  const separate = separateSkills(ctx, tree);
-  const skillsKey = policy.errors.length ? null : policy.skillsSource;
-  const RP = repointModule(null);
-  if (separate && !(state.repoint && state.repoint.applied) && skillsKey !== 'unified') add('ok', `dos clones: en transición — el árbol ya trae skills/ y agents/, y esta máquina sigue leyéndolas de ${separate} (su clon de agent-skills); nada se mueve hasta que la llave update.skills_source pase a «unified»`);
-  // quién hace una mudanza pendiente: el próximo arranque, salvo que la política diga otra cosa
-  const repointWhen = state.mode === 'developer' ? 'en modo desarrollador el mecanismo no lo mueve (harness.js link --managed)'
-    : !policy.enabled ? `con ${mod('channel').offText(policy)} la actualización está apagada: no lo mueve nadie`
-      : policy.apply !== 'auto' ? `la política es «ask»: aplicalo con ${applyHint}` : null;
-  for (const it of RP ? RP.doctorItems(state, skillsKey, { health: env.TYCON_HARNESS_HEALTH === '1', when: repointWhen, env }) : []) add(it.level, it.text);
+  // las dos copias de las skills, en amarillo y nunca en rojo: la comprobación de salud corre este mismo diagnóstico y
+  // vuelve atrás la versión con cualquier rojo, y una máquina de dos copias no llegaría nunca a la versión nueva
+  for (const it of twoCopiesItems(ctx, tree, state)) add(it.level, it.text);
   // el aplicador
   if (fs.existsSync(applierPath(ctx, tree))) add('ok', `aplicador ${applierPath(ctx, tree)}`); else add('fail', `falta el aplicador en ${tree}`);
   startupLineItem();
@@ -4494,8 +4411,8 @@ function cmdDoctor(ctx) {
       else add('ok', `fuente ${src.name}: al día con origin/${c.ref}`);
       if (c.note) add('ok', `fuente ${src.name}: ${c.note}`);
     }
-    // la guarda del repo unificado: lo último traído no trae las skills y por eso no se aplica — con lo que hay en el clon
-    const withoutSkills = RP ? RP.withoutSkillsNote(state, src, { env }) : null;
+    // la guarda: lo último traído no trae las skills y por eso no se aplica — con lo que hay en el clon
+    const withoutSkills = SRC.withoutSkillsNote(state, src, { env });
     if (withoutSkills) add('warn', withoutSkills);
   }
   // la capa privada: público + capa = interno, sólo leyendo. Va en sus propias líneas y en la clave
@@ -4510,7 +4427,8 @@ function cmdDoctor(ctx) {
   const managed = Array.isArray(state.managed) ? state.managed : [];
   const pieceOpts = { home: ctx.home, env, isStartupLine: (c) => SL.isNew(c, ctx.home) };
   // el nombre viejo del lugar que se retiró no es una pieza que falta: la próxima aplicación lo saca del registro
-  const gone = M.missing(managed, pieceOpts).filter((p) => !(p.kind === 'link' && p.id === PLACE.LEGACY_PLACE_NAME));
+  // ni un módulo de la copia fija que el árbol ya no trae: copyBootstrap lo borró y la próxima fusión lo saca del registro
+  const gone = M.missing(managed, pieceOpts).filter((p) => !(p.kind === 'link' && p.id === PLACE.LEGACY_PLACE_NAME) && !retiredFixedCopyPiece(ctx, state, p));
   const skillsDir = path.join(mod('tycon-home').installedSkillsDir(ctx.home), 'skills');
   const roots = [...new Set([tree, real(tree), linkPath(ctx.home), PLACE.legacyPlacePath(ctx.home), skillsDir, real(skillsDir)].filter(Boolean))];
   const loose = M.unregistered(managed, Object.assign({ roots, tree }, pieceOpts));
@@ -5877,4 +5795,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, doctorPrKeeperItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, bootstrapStatus, splitFixedCopyDir, healSplitFixedCopy, splitNotice, startupLineMissingCopy };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, doctorPrKeeperItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, bootstrapStatus, splitFixedCopyDir, healSplitFixedCopy, splitNotice, startupLineMissingCopy, twoCopiesItems, retiredFixedCopyPiece, OLD_TRANSITION_NOTICE };

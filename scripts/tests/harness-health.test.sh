@@ -31,12 +31,12 @@
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude ni el checkout real. 🔴 Sin pipes sobre el comando medido.
 #
-#   T38 · la salud en las tres formas de máquina que deja la unión de los dos repos: un hook de
-#         skills llega, se registra con la ruta fija ~/.claude/agent-skills y la salud pasa; en la máquina re-apuntada un
-#         hook roto hace volver las DOS fuentes al mismo commit; y una mudanza que no pudo pasar no tira abajo la salud.
+#   T38 · la salud en las dos formas de máquina que deja la unión de los dos repos: un hook de
+#         skills llega, se registra con la ruta fija ~/.claude/agent-skills y la salud pasa; y en la de dos copias, el
+#         aviso de doctor no tira abajo la salud (con un rojo, esa máquina volvería atrás cada versión).
 #
 # Uso: bash scripts/tests/harness-health.test.sh [--only T25|T25-DENY|T25-SYNTAX|T25-HARNESS|T25-SUITE|T25-SANA|T25-INTERRUPTED|UNIT|T38|T38-PROFILE|T99|EPIPE]
-#   (T38 es la salud en las tres formas de máquina; T38-PROFILE, la salud en minimal, con eventos sin hooks)
+#   (T38 es la salud en las dos formas de máquina; T38-PROFILE, la salud en minimal, con eventos sin hooks)
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -54,8 +54,7 @@ corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || [ "${1%%-*}" = "$ONLY" ]; }
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
-# en Windows, `C:/…`: la forma en que git guarda y contesta el origin que el laboratorio compara (T38 repointed), como
-# en harness-repoint.test.sh
+# en Windows, `C:/…`: la forma en que git guarda y contesta las rutas que el laboratorio compara
 BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-health.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-health || exit 1
 trap 'chmod -R u+rwx "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
@@ -447,10 +446,10 @@ for l in open(sys.argv[1]):
   [ "$(u "any('no-existe.js' in f for f in d['failures'])")" = True ] && ok "UNIT un hook registrado sin su archivo es falla" || mal "UNIT sin la falla de no-existe.js: $(u "d['failures']")"
 fi
 
-# ═══ T38 · la comprobación de salud en las tres formas de máquina ═══════════════════════════
-# Un hook nuevo de skills llega por donde corresponde a cada forma (el repo viejo, o el unificado), queda registrado con la
-# ruta fija ~/.claude/agent-skills/skills/…, y la salud entera pasa. Y el espejo: un hook de skills ROTO en la máquina
-# re-apuntada hace volver las DOS fuentes a la versión anterior — el mismo commit en los dos clones, o ninguno se movió.
+# ═══ T38 · la comprobación de salud en las dos formas de máquina ═══════════════════════════
+# Un hook nuevo de skills llega por donde corresponde a cada forma (el repo viejo, o el del arnés), queda registrado con la
+# ruta fija ~/.claude/agent-skills/skills/…, y la salud entera pasa. En la de dos copias doctor la avisa en amarillo, y
+# ese aviso no tira abajo la salud.
 # skills_hook <ruta en skills/> <contenido>  — publica un hook de skills por el repo del que esta forma lee las skills
 skills_hook() {
   local rel="$1" content="$2" a="$LAB_AUTHOR_TREE"
@@ -460,7 +459,7 @@ skills_hook() {
   harness_lab_git "$a" add -A >/dev/null && harness_lab_git "$a" commit -q -m "hook nuevo de skills $rel" >/dev/null && harness_lab_git "$a" push -q origin main >/dev/null 2>&1
 }
 if corre T38; then
-  for shape in two-clones repointed single; do
+  for shape in two-clones single; do
     harness_lab_shape "$BASE/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     skills_hook tycon-pipeline/lab-t38.js "process.exit(0);"
     SALIDA="$(harness update 2>&1)"; RC=$?
@@ -474,26 +473,11 @@ if corre T38; then
     [ "$RC" = 0 ] && [ "$(estado "d['last_health'] is not None")" = True ] && [ "$(estado "d.get('failed')")" = None ] && [ "$(estado "d.get('notice')")" = None ] \
       && ok "T38 ($shape) startup --force: la comprobación de salud entera pasa (sus hooks, reconocidos por la ruta fija)" || mal "T38 ($shape) startup --force (rc $RC): failed=$(estado "d.get('failed')") aviso=$(estado "d.get('notice')"): $SALIDA"
     [ "$(harness doctor --json 2>/dev/null | python3 -c "import json,sys; print(len(json.load(sys.stdin)['fail']))")" = 0 ] && ok "T38 ($shape) doctor sin rojo" || mal "T38 ($shape) doctor en rojo: $(harness doctor 2>&1 | head -5)"
-    if [ "$shape" = repointed ]; then
-      # espejo: una versión cuyo hook de skills no compila → la salud falla y vuelven LAS DOS, al mismo commit
-      A_T="$(head_de "$LAB_TREE")"; A_S="$(head_de "$LAB_SKILLS")"
-      [ "$A_T" = "$A_S" ] || mal "T38 (repointed) precondición: los dos clones no están en el mismo commit"
-      skills_hook tycon-pipeline/lab-t38-broken.js "function ( { roto"
-      SALIDA="$(harness update 2>&1)"; RC=$?
-      [ "$RC" = 1 ] && [ "$(head_de "$LAB_TREE")" = "$A_T" ] && [ "$(head_de "$LAB_SKILLS")" = "$A_T" ] && [ "$(estado "d['failed']['reason']")" = health ] \
-        && ok "T38 (repointed) espejo: con un hook de skills roto la salud falla y las DOS fuentes vuelven al mismo commit de antes" || mal "T38 (repointed) espejo (rc $RC): arnés $(head_de "$LAB_TREE") skills $(head_de "$LAB_SKILLS") antes $A_T: $SALIDA"
-      # la URL se compara como ruta, en la forma de node las dos: git la guarda `C:/…` en Windows y bash la tiene `/tmp/…`
-      [ ! -e "$LAB_SKILLS/scripts" ] && [ "$(native_path "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] && [ -d "$LAB_SKILLS/skills/tycon-pipeline" ] \
-        && ok "T38 (repointed) …y el clon de skills sigue re-apuntado, mostrando sólo lo suyo, con sus skills" || mal "T38 (repointed) el clon de skills cambió de forma después de la vuelta atrás"
+    if [ "$shape" = two-clones ]; then
+      [ "$(harness doctor --json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(sum('dos copias de las skills' in w for w in d['warn']))")" = 1 ] \
+        && ok "T38 (two-clones) doctor avisa las dos copias en amarillo, y la salud pasó igual" || mal "T38 (two-clones) doctor no avisa las dos copias"
     fi
   done
-  # un intento de mudanza que no pudo pasar no tira abajo la salud: bajo la salud, doctor lo dice como aviso
-  harness_lab_shape "$BASE/t38-blocked" two-clones || mal "T38 no pude armar la máquina bloqueada"
-  harness_lab_git "$LAB_SKILLS" checkout -q -b lab/work
-  TYCON_UPDATE_SKILLS_SOURCE=unified harness update >/dev/null 2>&1
-  [ "$(estado "d['repoint']['blocked']['cause']")" = branch ] || mal "T38 precondición: la mudanza no quedó anotada como bloqueada: $(estado "d.get('repoint')")"
-  SALIDA="$(TYCON_UPDATE_SKILLS_SOURCE=unified harness startup --force 2>&1)"; RC=$?
-  case "$(estado "d.get('notice')")" in *"comprobación de salud no pasó"*) mal "T38 una mudanza bloqueada tiró abajo la salud: $(estado "d.get('notice')")" ;; *"la llave pide el repo unificado"*) ok "T38 una mudanza que no pudo pasar no tira abajo la comprobación de salud (queda su propio aviso)" ;; *) mal "T38 aviso inesperado: $(estado "d.get('notice')")" ;; esac
 fi
 
 # ═══ T99 ·Health_ShHookSyntax_GitBashNotBareBash_CrlfIsRed ═════════════════════════════

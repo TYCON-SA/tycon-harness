@@ -1,5 +1,5 @@
 {
-  "__doc": "Los techos del censo del arnés: scripts/ci/growth-census.js cuenta y scripts/tests/growth-census.test.js frena. «ceiling»: lo más que puede dar ese contador; sólo baja, en el mismo pedido que saca algo (node scripts/ci/growth-census.js --lower). Subirlo es aflojar un control y pide la firma del dueño. «margin»: el lugar que queda por encima de lo contado, para que un arreglo o un paso que suma antes de borrar no dé rojo (sin él, 0); lo decide el dueño. «day4»: la meta del día 4 de la épica 11, sólo informa. Un renglón por contador, con uno en blanco en el medio: así dos pedidos que bajan contadores distintos no chocan en git.",
+  "__doc": "Los techos del censo del arnés: scripts/ci/growth-census.js cuenta y scripts/tests/growth-census.test.js frena. «ceiling»: lo más que puede dar ese contador; sólo baja, en el mismo pedido que saca algo (node scripts/ci/growth-census.js --lower). Subirlo es aflojar un control y pide la firma del dueño. «margin»: el lugar que queda por encima de lo contado, para que un arreglo o un paso que suma antes de borrar no dé rojo (sin él, 0); lo decide el dueño. «day4»: la meta del día 4 de la épica 11, sólo informa. Un renglón por contador, con uno en blanco en el medio: así dos pedidos que bajan contadores distintos no chocan en git. «layers»: las capas del arnés, de abajo para arriba, para «upward-dependencies»; un archivo cae en la primera que tiene un patrón que lo nombra («**» cruza carpetas, «*» no) y la última toma todo lo demás. Mover un archivo de capa cambia el número: es cambiar el control y pide la firma del dueño.",
   "counters": {
     "code-lines": { "ceiling": 488820, "day4": 455000, "margin": 2000 },
 
@@ -33,7 +33,9 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "crossing-files": { "ceiling": 348 },
+    "upward-dependencies": { "ceiling": 247 },
+
+    "unread-loads": { "ceiling": 374 },
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 
@@ -42,5 +44,52 @@
     "giant-command-reader": { "ceiling": 6003, "margin": 200 },
 
     "giant-org-config": { "ceiling": 5328, "margin": 200 }
-  }
+  },
+  "layers": [
+    { "name": "base", "what": "rutas, git, estado, configuración y plataformas", "paths": [
+      "scripts/lib/canonical-path.js", "scripts/lib/clean-git-env.js", "scripts/lib/env-switches.js",
+      "scripts/lib/git-bash.js", "scripts/lib/git-tree-hash.js", "scripts/lib/glob-to-regex.js",
+      "scripts/lib/harness-repo.js", "scripts/lib/hook-io.js", "scripts/lib/http-get.js",
+      "scripts/lib/integrations.js", "scripts/lib/legacy-names.js", "scripts/lib/loose-logs.js",
+      "scripts/lib/machine-id.js", "scripts/lib/node-floor.js", "scripts/lib/operations-config.js",
+      "scripts/lib/org-config.js", "scripts/lib/platform/**", "scripts/lib/real-home.js",
+      "scripts/lib/repos-root.js", "scripts/lib/sandbox-home.js", "scripts/lib/script-output.js",
+      "scripts/lib/skills-dir.js", "scripts/lib/team-repos.js", "scripts/lib/tycon-config.js",
+      "scripts/setup/harness/tycon-home.js", "skills/tycon-pipeline/scripts/lib/git-stamp.js",
+      "skills/tycon-pipeline/scripts/lib/harness-path.js", "skills/tycon-pipeline/scripts/lib/home-command.js",
+      "skills/tycon-pipeline/scripts/lib/jsonl-lines.js", "skills/tycon-pipeline/scripts/lib/legacy-names.js",
+      "skills/tycon-pipeline/scripts/lib/match-glob.js", "skills/tycon-pipeline/scripts/lib/node-floor.js",
+      "skills/tycon-pipeline/scripts/lib/path-forms.js", "skills/tycon-pipeline/scripts/lib/path-resolver.js",
+      "skills/tycon-pipeline/scripts/lib/path-shape.js", "skills/tycon-pipeline/scripts/lib/portable-tools.js",
+      "skills/tycon-pipeline/scripts/lib/script-output.js", "skills/tycon-pipeline/scripts/lib/session-id.js",
+      "skills/tycon-pipeline/scripts/lib/state-dir.js", "skills/tycon-pipeline/scripts/lib/tmp-path.js",
+      "skills/tycon-pipeline/scripts/lib/trunk-branch.js"
+    ] },
+    { "name": "hechos", "what": "el lector de comandos y el registro de las firmas", "paths": [
+      "scripts/lib/command-readers.js", "scripts/lib/command-tokens.js", "scripts/lib/guard-record.js",
+      "scripts/lib/shell-parse.js", "scripts/lib/shell-parse-texts.js", "scripts/lib/signature-log.js",
+      "scripts/lib/signatures.js",
+      "scripts/lib/signed-record-approval.js", "skills/tycon-pipeline/scripts/lib/command-vars.js",
+      "skills/tycon-pipeline/scripts/lib/command-vars-dual.js",
+      "skills/tycon-pipeline/scripts/lib/signed-record-folder.js"
+    ] },
+    { "name": "decision", "what": "los frenos y las firmas: con los hechos y las reglas, pasa, avisa, pregunta o frena", "paths": [
+      "scripts/lib/approver.js", "scripts/lib/automatic-signing.js", "scripts/lib/bmad-guard.js",
+      "scripts/lib/ci-bypass.js", "scripts/lib/delegated-signing.js", "scripts/lib/harness-sign.js",
+      "scripts/lib/owner-*.js", "scripts/lib/shadow-mode.js", "scripts/lib/signature-list.js",
+      "scripts/lib/signature-sources.js", "scripts/lib/suspension.js", "scripts/lib/who-signs.js",
+      "scripts/lib/work-mode-gate.js", "skills/tycon-pipeline/scripts/lib/adhoc-*.js",
+      "skills/tycon-pipeline/scripts/lib/autonomy-decision.js", "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
+      "skills/tycon-pipeline/scripts/lib/critical-waivers.js", "skills/tycon-pipeline/scripts/lib/runtime-waiver.js",
+      "skills/tycon-pipeline/scripts/lib/save-brake.js", "skills/tycon-pipeline/scripts/lib/save-ok.js",
+      "skills/tycon-pipeline/scripts/lib/story-gate.js", "skills/tycon-pipeline/scripts/lib/story-gate-io.js"
+    ] },
+    { "name": "instalador", "what": "instalar, poner al día y sacar el arnés", "paths": ["scripts/setup/**"] },
+    { "name": "pipeline", "what": "las bibliotecas: pasos, revisores, cierre de la historia, conectores", "paths": [
+      "scripts/lib/**", "skills/*/scripts/lib/**", "integrations/*/scripts/**"
+    ] },
+    { "name": "entradas", "what": "lo que se lanza: ganchos, comandos, CI, sitio, noche, métricas, banco y publicación", "paths": [
+      "**"
+    ] }
+  ]
 }
