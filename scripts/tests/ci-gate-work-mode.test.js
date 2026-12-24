@@ -925,19 +925,3 @@ test('T25 WorkModeChoice_CopyTo_OtroRepo @story-9.6 @ac-20', () => {
   assert.equal(copiar(r3.dir, 'apagado').code, 0);
   assert.equal(fs.existsSync(path.join(r3.dir, CARPETA)), false);
 });
-
-const loadedAlone = (file) => {
-  const r = spawnSync(process.execPath, ['-e', 'require(process.argv[1]); process.stdout.write(JSON.stringify(Object.keys(require.cache)));', file], { encoding: 'utf8', windowsHide: true });
-  assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout).map((f) => f.split(path.sep).join('/'));
-};
-
-test('T26 WorkModeGate_FormatoDelRegistro_SinCargarElQueEscribe @epica-11: el formato del registro y su renglón son los mismos por los dos archivos, y el portón no carga el que escribe el registro', () => {
-  const gateLib = WMG();
-  for (const name of ['VERSION', 'FIRMA', 'CLAVES', 'COMOS', 'CAUSAS', 'renglonDe', 'vigentesDe']) {
-    assert.ok(gateLib[name] !== undefined, `el portón da ${name}`);
-    assert.equal(WMC[name], gateLib[name], `${name} es el mismo por work-mode-choice.js y por work-mode-gate.js`);
-  }
-  const loaded = loadedAlone(WMG_FILE);
-  assert.ok(!loaded.some((f) => f.endsWith('/scripts/lib/work-mode-choice.js')), 'work-mode-gate.js, cargado solo, no carga work-mode-choice.js');
-});

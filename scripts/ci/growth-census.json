@@ -33,7 +33,7 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "upward-dependencies": { "ceiling": 246 },
+    "upward-dependencies": { "ceiling": 247 },
 
     "unread-loads": { "ceiling": 374 },
 

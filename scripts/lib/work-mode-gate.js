@@ -45,31 +45,7 @@ const ES_REGISTRO = /^\.tycon\/work-mode-choices\/[^/]+\.json$/i;
 const SIN_CUERPO = 'el texto del pedido no llegó al portón: la línea no se comparó';
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-
-// El formato del registro del modo y su renglón en el pedido: lo escribe work-mode-choice.js y lo lee este portón. Vive
-// acá para que el portón, que corre en la CI, no cargue el archivo que escribe el registro.
-const VERSION = 1;
-const FIRMA = 'work-mode';
-const CLAVES = Object.freeze(['version', 'cambio', 'tanda', 'modo', 'nombre', 'como', 'eligio', 'propuso', 'nota', 'sin_persona_por', 'copia', 'huella_modo', 'sesion', 'en', 'cuadro']);
-const COMOS = Object.freeze(['click', 'terminal', 'propuesta', 'sin-persona']);
-const CAUSAS = Object.freeze(['owner-away', 'proceso']);
-const dos = (n) => String(n).padStart(2, '0');
-// en UTC: la máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas
-const fecha = (iso) => { const d = new Date(iso); return `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())} ${dos(d.getUTCHours())}:${dos(d.getUTCMinutes())} UTC`; };
-function quien(r) {
-  if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
-  if (r.como === 'sin-persona') return `predeterminado, sin persona presente (${r.sin_persona_por})`;
-  return `eligió ${r.eligio || 'la persona'} (${r.como === 'terminal' ? 'terminal' : 'click'})`;
-}
-/** El renglón de un registro: el mismo texto en el pedido (work-mode-choice.js `prLine`) y en este portón. */
-const renglonDe = (r) => `Modo de trabajo${r.tanda == null ? '' : `, tanda ${r.tanda}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`;
-/** El vigente de cada tanda (el de `en` más reciente), ordenado por tanda. */
-function vigentesDe(aceptados) {
-  const porTanda = new Map();
-  for (const r of [...aceptados].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))) porTanda.set(r.tanda, r);
-  return [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b))).map((t) => porTanda.get(t));
-}
-
+const wmc = () => require('./work-mode-choice.js');
 const sra = () => require('./signed-record-approval.js');
 const wm = () => require('./work-modes.js');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -183,15 +159,16 @@ const sinFuente = (copia) => { const resto = { ...(copia || {}) }; delete resto.
  * `aprobacionesDeLaBase`: las del historial de la base; `delPedido`: por aprobación, las huellas de los registros del pedido.
  */
 function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido = new Map() } = {}) {
+  const W = wmc();
   const reg = objeto(texto);
   const no = (motivo) => ({ ok: false, motivo });
   if (!reg) return no('no es un objeto JSON');
   const sinPersona = reg.como === 'sin-persona';
-  const esperadas = sinPersona ? CLAVES.filter((k) => k !== 'cuadro') : CLAVES;
+  const esperadas = sinPersona ? W.CLAVES.filter((k) => k !== 'cuadro') : W.CLAVES;
   const de = Object.keys(reg).filter((k) => !esperadas.includes(k));
   const faltan = esperadas.filter((k) => !(k in reg));
   if (de.length || faltan.length) return no(`las claves no son las del registro (${[...de.map((k) => `de más: ${k}`), ...faltan.map((k) => `falta: ${k}`)].join(', ')})`);
-  if (reg.version !== VERSION || !COMOS.includes(reg.como)) return no('la versión o el «como» no son los de un registro');
+  if (reg.version !== W.VERSION || !W.COMOS.includes(reg.como)) return no('la versión o el «como» no son los de un registro');
   // la fecha decide cuál es el vigente de cada tanda: una que no se lee lo dejaría al azar
   if (typeof reg.en !== 'string' || !Number.isFinite(Date.parse(reg.en))) return no('la fecha del registro (`en`) no se lee');
   if (!reg.copia || typeof reg.copia !== 'object' || Array.isArray(reg.copia)) return no('no trae la copia del modo');
@@ -202,7 +179,7 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   if (sinPersona) {
     if (reg.copia.default !== true) return no('sin persona con un modo que no era el predeterminado');
     if (reg.eligio !== null) return no('sin persona con alguien que eligió');
-    if (!CAUSAS.includes(reg.sin_persona_por)) return no('sin persona sin una causa conocida');
+    if (!W.CAUSAS.includes(reg.sin_persona_por)) return no('sin persona sin una causa conocida');
     return { ok: true, registro: reg };
   }
   const c = reg.cuadro;
@@ -211,7 +188,7 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   if (incompletos.length) return no(`el cuadro está incompleto (falta ${incompletos.join(', ')})`);
   if (!esHex64(c.aprobacion) || !esHex64(c.huella)) return no('el cuadro no tiene la forma de un registro');
   if (!Number.isFinite(Date.parse(c.aprobada_en))) return no('la fecha de la aprobación del cuadro no se lee');
-  if (c.firma !== FIRMA) return no(`el cuadro no es de «${FIRMA}»`);
+  if (c.firma !== W.FIRMA) return no(`el cuadro no es de «${W.FIRMA}»`);
   if (!sra().VIAS.includes(c.via)) return no(`«${String(c.via).slice(0, 40)}» no es una vía de una persona`);
   if (c.huella !== sra().huella(reg)) return no('la huella del cuadro no es la de este archivo');
   if (aprobacionesDeLaBase.has(c.aprobacion)) return no('esa aprobación ya se usó en el historial de la base');
@@ -220,7 +197,7 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
 }
 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
-const vigentes = (aceptados) => vigentesDe(aceptados);
+const vigentes = (aceptados) => wmc().vigentesDe(aceptados);
 
 /** Lo que el modo no tuvo: sus pasos apagados y las casillas que «Funcionalidad nueva» prende y él apaga. */
 function noTuvo(reg) {
@@ -296,7 +273,7 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
   if (sinHistorial && aceptados.some((r) => r.cuadro)) decir('modo-registro-rechazado', CARPETA, `no se pudo ver si la aprobación de un registro ya se usó: ${sinHistorial}`);
   const vig = vigentes(aceptados);
   if (!vig.length && !p.error) decir('modo-sin-registro', '(modo de trabajo)', `el pedido no trae ningún registro del modo de trabajo aceptado: nadie eligió con qué modo se hizo. ${ARREGLO}`);
-  const renglones = vig.map((r) => renglonDe(r));
+  const renglones = vig.map((r) => wmc().renglonDe(r));
   let linea = 'no-comparada';
   if (prBody) {
     let cuerpo = null;
@@ -336,7 +313,6 @@ function resumen(modo, hallazgos = []) {
 }
 
 module.exports = {
-  VERSION, FIRMA, CLAVES, COMOS, CAUSAS, renglonDe, vigentesDe,
   MODE_GATE_FROM, FASES, VERIFICACION, CARPETA, ES_REGISTRO, SIN_CUERPO, PERDONES,
   faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, revisarModo, resumen, seguro,
 };
