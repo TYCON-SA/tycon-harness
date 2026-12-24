@@ -112,7 +112,8 @@ test('T2 VariableQueNoSeResuelve_FrenaDiciendoQueNoPudo — $(…), bucles, afue
     sh`D=${scratch}; for x in a; do D=src; done; cat > $D/b.js`,
     sh`D=${scratch}; time for x in a; do D=src; done; cat > $D/b.js`,
     sh`D=${scratch}; for ((i=0;i<1;i++)); do D=src; done; cat > $D/b.js`,
-    sh`D=${scratch}; for f in ../producto/src/b.js; do echo 1 > ${scratch}/$f; done`,
+    // (una lista escrita entera se lee: T27)
+    sh`D=${scratch}; for f in $(echo ../producto/src/b.js); do echo 1 > ${scratch}/$f; done`,
     // una reasignación más adelante en el mismo cuerpo vale desde la segunda vuelta
     sh`D=${scratch}; for i in 1 2; do cp src/a.js $D/b.js; D=src; done`,
     sh`D=${scratch}; while true; do cp src/a.js $D/b.js; D=src; done`,
@@ -349,6 +350,205 @@ test('T11b MktempInWindows_AbsoluteTmpdir — un TMPDIR con unidad es absoluto s
 
 // T12 EscapesEnElValor_ComoLosQuitaBash
 // 🔴 Falla con (A214): el valor guardaba los escapes (`ca\rpeta`), y bash escribe en `carpeta`.
+test('T27 BucleConListaEscrita_DecideComoSinBucle — cada vuelta se juzga como el mismo comando con su valor', () => {
+  const { repo, scratch, state, freno } = corral();
+  const casos = [
+    // [cuerpo, valores, pasa]
+    [sh`echo x > ${scratch}/$f.log`, ['a', 'b'], true],
+    [sh`echo x > "${scratch}/$f.log"`, ['a', 'b'], true],
+    [sh`cp src/a.js ${scratch}/${'${f}'}.js`, ['a', 'b'], true],
+    ['echo x > src/$f', ['a.js'], true],
+    ['echo x > src/$f', ['b.js'], false],
+    // un solo valor fuera de la lista frena, esté primero o último
+    ['echo x > src/$f', ['a.js', 'b.js'], false],
+    ['echo x > src/$f', ['b.js', 'a.js'], false],
+    ['echo x > $f', [`${scratch}/a`, 'src/b.js'], false],
+    ['echo x | tee $f', [`${scratch}/a`, 'src/b.js'], false],
+    ['sed -i "" s/a/b/ $f', ['src/a.js', 'src/b.js'], false],
+    [sh`echo x > ${scratch}/$f`, ['a', `..${'/..'.repeat(20)}${repo}/src/b.js`], false],
+    ['echo x > $f', ['README.md', 'docs/x.md'], false],
+    ['echo x > $f', [`${scratch}/a`, path.join(state, 'gates.log')], false],
+    ['echo x > specs/stories/$f', ['story-9-9.md'], false],
+    ['echo x > .git/$f', ['config'], false],
+  ];
+  for (const [cuerpo, valores, pasa] of casos) {
+    const bucle = `for f in ${valores.join(' ')}; do ${cuerpo}; done`;
+    assert.equal(freno(bucle) === '', pasa, `${bucle}\n${freno(bucle)}`);
+    // lo mismo que escrito a mano, y que con la variable puesta antes: si una vuelta frena, frena el bucle
+    const aMano = valores.every((v) => freno(cuerpo.replace(/\$\{f\}|\$f/g, () => v)) === '');
+    const conVariable = valores.every((v) => freno(`f=${v}; ${cuerpo}`) === '');
+    assert.equal(aMano, pasa, `a mano: ${bucle}`);
+    assert.equal(conVariable, pasa, `con la variable puesta: ${bucle}`);
+  }
+  // con dos bucles, una ruta por combinación; dos listas para el mismo destino se juzgan las dos
+  assert.equal(freno(sh`for d in x y; do for f in a b; do echo x > ${scratch}/$d-$f; done; done`), '');
+  assert.match(freno(sh`for d in ${scratch} src; do for f in a.js b.js; do echo x > $d/$f; done; done`), FUERA);
+  assert.match(freno(sh`for f in ${scratch}/a; do echo x > $f; done; for f in src/b.js; do echo x > $f; done`), FUERA);
+  assert.equal(freno(sh`for f in a b${'\n'}do${'\n'}echo x > ${scratch}/$f${'\n'}done`), '');
+});
+
+test('T28 BucleQueNoSeLeeEntero_SigueSinResolver — decide como sin la lista', () => {
+  const { scratch, freno } = corral();
+  const casos = [
+    // un valor que no se sabe en la lista
+    sh`for f in ${scratch}/a $X; do echo x > $f; done`,
+    sh`for f in ${scratch}/a "b"; do echo x > $f; done`,
+    sh`for f in ${scratch}/*; do echo x > $f; done`,
+    sh`for f in ${scratch}/{a,b}; do echo x > $f; done`,
+    sh`for f in ${scratch}/a -b; do echo x > $f; done`,
+    sh`for f in $(ls ${scratch}); do echo x > ${scratch}/$f; done`,
+    'for f; do echo x > $f; done',
+    // después del bucle, y el mismo destino adentro y afuera
+    sh`for f in ${scratch}/a; do :; done; echo x > $f`,
+    sh`for f in ${scratch}/a; do echo x > $f; done; echo x > $f`,
+    // la variable cambia adentro del cuerpo, antes o después
+    sh`for f in ${scratch}/a; do f=src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do echo x > $f; f=src/b.js; done`,
+    sh`for f in ${scratch}/a; do echo src/b.js | read f; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do print -v f src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do print -vf src/b.js; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do wait -p f; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do exec {f}> ${scratch}/x; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do for g f in x src/b.js; do echo x > $f; done; done`,
+    // un guion cargado con `.` puede cambiarla
+    sh`for f in ${scratch}/a; do . ./x.sh; echo x > $f; done`,
+    sh`for f in ${scratch}/a; do . <(cat ./x.sh); echo x > $f; done`,
+    sh`for f in ${scratch}/a; do '.' ./x.sh && echo x > $f; done`,
+    // las que mantiene el shell
+    sh`for PWD in ${scratch}; do cd src; echo x > $PWD/b.js; done`,
+    sh`for _ in ${scratch}/a; do : src/b.js; echo x > $_; done`,
+    sh`for argv in ${scratch}/a; do set -- src/b.js; echo x > $argv; done`,
+    sh`for f in ${scratch}/a; do zstat -Hf src; echo x > $f; done`,
+    // el valor no llega entero a la ruta
+    sh`for f in ${scratch}/a; do echo x > $f[1,3]; done`,
+    sh`for f in ${scratch}/a; do echo x > $f:h; done`,
+    sh`IFS=/; for f in ${scratch}/a; do echo x | tee $f; done`,
+    // texto que parece un bucle
+    'f=src/b.js; echo ${X:-;for f in /tmp/a; do :} > $f; echo ${X:-; done}',
+    // más rutas que el tope
+    sh`for f in ${Array.from({ length: 17 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; done`,
+    sh`for f in ${Array.from({ length: 9 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; echo x > ${scratch}/$f.txt; done`,
+  ];
+  for (const c of casos) assert.match(freno(c), SIN_RESOLVER, c);
+  // el `.` de un `find` es una carpeta, no un guion
+  assert.equal(freno(sh`for f in a b; do find . -name $f > ${scratch}/$f; done`), '');
+  assert.equal(freno(sh`for f in ${Array.from({ length: 16 }, (_, i) => `v${i}`).join(' ')}; do echo x > ${scratch}/$f; done`), '');
+});
+
+test('T29 SinListaDeArchivos_DecideComoSiempre — sin carril o con un carril sin lista, un bucle no frena de más', () => {
+  const comandos = (scratch) => [
+    'for f in a.js b.js; do echo x > src/$f; done',
+    'for f in a.js b.js; do sed -i "" s/a/b/ src/$f; done',
+    sh`for f in ${scratch}/a src/b.js; do echo x > $f; done`,
+    'for f in story-9-9.md; do echo x > specs/stories/$f; done',
+  ];
+  for (const carril of ['sin lista', 'sin carril']) {
+    const { scratch, state, freno } = corral();
+    const archivo = path.join(state, 'adhoc', `${SID}.json`);
+    if (carril === 'sin carril') fs.rmSync(archivo);
+    else {
+      const { allowedFiles, ...resto } = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+      assert.ok(allowedFiles.length);
+      fs.writeFileSync(archivo, JSON.stringify(resto));
+    }
+    for (const c of comandos(scratch)) assert.equal(freno(c), '', `${carril}: ${c}`);
+  }
+});
+
+test('T30 MoldeDeMktempConVariables_SeSabeDondeQueda — la carpeta temporal pasa; una adentro del repo, no', () => {
+  const { repo, scratch, state, freno } = corral();
+  const pasan = [
+    sh`B=${scratch}; T=$(mktemp -d "$B/x.XXXX"); echo x > $T/f.js`,
+    sh`B=${scratch}; T=$(mktemp -d $B/x.XXXX); echo x > "$T/f.js"`,
+    sh`B=${scratch}; T=$(mktemp -d "${'${B}'}/x.XXXX"); for f in a.js b.js; do echo x > $T/$f; done`,
+  ];
+  for (const c of pasan) assert.equal(freno(c), '', c);
+  // un archivo de una carpeta temporal no gasta el cupo del carril, tampoco en un bucle
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${SID}.json`), 'utf8')).files, []);
+  const frenan = [
+    'B=src; T=$(mktemp -d "$B/x.XXXX"); echo x > $T/f.js',
+    sh`for b in ${scratch} src; do T=$(mktemp -d $b/x.XXXX); echo x > $T/f.js; done`,
+    sh`B=${scratch}; T=$(mktemp -d "$B/x.XXXX"); echo x > $T${'/..'.repeat(20)}${repo}/src/b.js`,
+    'T=$(mktemp -d "$NADIE_DEFINIDA/x.XXXX"); echo x > $T/f.js',
+    sh`B="${scratch} src"; T=$(mktemp -d $B/x.XXXX); echo x > $T/f.js`,
+  ];
+  for (const c of frenan) assert.notEqual(freno(c), '', c);
+});
+
+test('T31 BucleTrasUnCdQueNoSeSigue_SoloLoRelativoFrena', () => {
+  const { scratch, freno } = corral();
+  assert.equal(freno(sh`pushd src; for f in a b; do echo x > ${scratch}/$f; done`), '');
+  assert.notEqual(freno('pushd src; for f in a.js; do echo x > $f; done'), '');
+  assert.notEqual(freno(sh`pushd src; for f in ${scratch}/a b.js; do echo x > $f; done`), '');
+});
+
+test('T33 BucleConLoQueCuidaOtroControl_FrenaComoElSuelto — aunque la lista del carril lo nombre', () => {
+  const { repo, scratch, state, freno } = corral(['src/legacy/x.js', '.tycon/control-changes.jsonl']);
+  fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'),
+    'deprecated:\n  edit: block\n  paths:\n    - path: "src/legacy/**"\n      level: frozen\n      reason: "reemplazado"\n');
+  fs.mkdirSync(path.join(repo, 'src', 'legacy'));
+  fs.writeFileSync(path.join(repo, 'src', 'legacy', 'x.js'), 'x\n');
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, '-c', 'user.email=b@b', '-c', 'user.name=b', 'commit', '-q', '-m', 'base']);
+  require(path.join(SCRIPTS, 'lib', 'config-source.js')).limpiarCache();
+  for (const ruta of [`${repo}/src/legacy/x.js`, 'src/legacy/x.js', `${repo}/.tycon/control-changes.jsonl`]) {
+    const suelto = freno(`echo x > ${ruta}`);
+    assert.notEqual(suelto, '', ruta);
+    for (const valores of [ruta, `${scratch}/a ${ruta}`, `${ruta} ${scratch}/a`]) {
+      const enBucle = freno(`for f in ${valores}; do echo x > $f; done`);
+      assert.equal(enBucle.split('\n')[0], suelto.split('\n')[0], valores);
+    }
+  }
+  // lo que pasa, pasa una vez: el archivo de la lista suma uno al cupo, como suelto
+  assert.equal(freno('for f in a.js; do echo x > src/$f; done'), '');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${SID}.json`), 'utf8')).files, [path.join(repo, 'src', 'a.js')]);
+});
+
+test('T34 CarrilesMezclados_DecidenComoSiempre — con uno sin lista, la lista del bucle no se lee', () => {
+  const comando = 'for f in a b; do echo x > $f.txt; done';
+  assert.deepEqual(expandirRuta(comando, '$f.txt', { porVuelta: true }).alternativas, ['b.txt']);
+  // un bucle sin su `done` no da valores
+  assert.deepEqual(expandirRuta('for f in a b; do echo x > $f.txt', '$f.txt', { porVuelta: true }).sinResolver, ['f']);
+  // una carpeta temporal que pudo no crearse no cuenta como temporal
+  const r = expandirRuta('B=/tmp; true && T=$(mktemp -d "$B/x.XXXX") && :; echo x > ${T}/a.js', '${T}/a.js', { alternativas: true, porVuelta: true });
+  assert.deepEqual([r.alternativas, r.temporal], [['/a.js'], undefined]);
+});
+
+test('T35 SesionCoordinadora_DecideComoSiempre — el click del dueño es a su comando entero', () => {
+  const { scratch, state, freno } = corral();
+  const comando = sh`for f in ${scratch}/a; do echo x > $f; done`;
+  assert.equal(freno(comando), '');
+  const designar = (sesion) => fs.appendFileSync(path.join(state, 'signatures.jsonl'),
+    `${JSON.stringify({ event: 'designation', designation: { name: 'relay-designation', status: 'ok', sesion, rol: 'coordinadora', cita: 'vos coordinás', ts: new Date().toISOString() } })}\n`);
+  designar('otra-sesion');
+  assert.equal(freno(comando), '', 'con otra coordinadora, igual');
+  designar(SID);
+  assert.match(freno(comando), SIN_RESOLVER);
+});
+
+test('T32 RutasDeUnBucle_LasMismasQueEscribeElShell — bash y zsh', () => {
+  const comandos = [
+    ['for f in a b; do echo x > $f.log; done', '$f.log'],
+    ['for f in a b; do for g in 1 2; do echo x > "$f-$g"; done; done', '$f-$g'],
+    ['time for f in a b\ndo echo x > $f\ndone', '$f'],
+    ['D=sub; mkdir $D; for f in a b a; do echo x > $D/${f}.txt; done', '$D/${f}.txt'],
+    ['for f in a b; do echo x > $f; done; for f in c; do echo x > $f; done', '$f'],
+  ];
+  for (const shell of ['bash', 'zsh']) {
+    if (spawnSync(shell, ['-c', 'true']).status !== 0) continue;
+    for (const [comando, destino] of comandos) {
+      const dir = tmp('ruta-var-shell-');
+      const r = spawnSync(shell, ['-c', comando], { cwd: dir, encoding: 'utf8' });
+      assert.equal(r.status, 0, `${shell}: ${comando}\n${r.stderr}`);
+      const escritas = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dir, f)).isFile());
+      const e = expandirRuta(comando, destino, { alternativas: true, porVuelta: true });
+      assert.deepEqual([e.valor, ...(e.alternativas || [])].map((x) => path.normalize(x)).sort(), escritas.sort(), `${shell}: ${comando}`);
+      // sin la opción, la respuesta es la de siempre: no se sabe
+      assert.notDeepEqual(expandirRuta(comando, destino, { alternativas: true }).sinResolver, [], comando);
+    }
+  }
+});
+
 test('T12 EscapesEnElValor_ComoLosQuitaBash — fuera de comillas se quitan, entre comillas dobles casi nunca', () => {
   const v = (cmd, raw = '$F/x.txt') => expandirRuta(cmd, raw, { env: {} });
   assert.deepEqual(v('F=/tmp/ca\\rpeta; echo x > $F/x.txt'), { valor: '/tmp/carpeta/x.txt', sinResolver: [] });

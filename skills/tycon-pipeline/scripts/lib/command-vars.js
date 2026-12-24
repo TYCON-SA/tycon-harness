@@ -31,7 +31,9 @@
  *     prefijo de otro comando) deja la variable en «no sé»;
  *   · la variable de un `for` (`for f in …; do …; done`) queda en «no sé» desde el `for`, esté donde esté la palabra
  *     (`time for …` también), y lo que se asigna adentro del cuerpo puede no haber pasado; las demás variables del comando
- *     se siguen leyendo. Un `for ((…))` o un `for` sin un nombre de variable después no se lee;
+ *     se siguen leyendo. Con la opción `porVuelta`, si la lista está escrita con palabras literales, adentro del cuerpo la
+ *     variable vale cada una: una ruta por vuelta, y quien llama las juzga todas. Un `for ((…))` o un `for` sin un nombre de
+ *     variable después no se lee;
  *   · un `do`, `then`, `elif` o `else` sin su `for`/`while`/`if` contado (`time for …`) abre un bloque igual;
  *   · adentro del cuerpo de un bucle (`do … done`), una variable que se asigna más adelante en ese cuerpo es «no sé»:
  *     desde la segunda vuelta vale lo nuevo (`D=docs; for i in 1 2; do cp a $D/x; D=../src; done`);
@@ -1247,7 +1249,7 @@ function asignaciones(cmd) {
 
 function asignacionesPropias(cmd) {
   const o = asignacionesLeidas(cmd).out;
-  const copia = o.map((a) => ({ ...a }));
+  const copia = o.map(({ valores, hasta, ...a }) => a);
   copia.bucles = o.bucles;
   if (o.noSe) copia.noSe = true;
   return copia;
@@ -1294,6 +1296,31 @@ function finDePalabra(s, k) {
     if (/[\s;&|()<>]/.test(ch)) break;
   }
   return hondo ? SIN_CIERRE : k;
+}
+
+// La lista de un `for` escrita con palabras literales, desde detrás del nombre hasta su `do`: sin comillas, variables,
+// comodines, llaves, `~` ni `=`, que el shell cambia antes de asignarlas, y sin un guion adelante, que las haría opciones
+const LISTA_LITERAL = /^[ \t]+in((?:[ \t]+[A-Za-z0-9_./@%+,:][A-Za-z0-9_./@%+,:-]*)+)[ \t]*[;\n][ \t\n]*do(?=\s)/;
+const LARGO_DE_LISTA = 2000;
+// el `.` que carga otro guion, detrás de cualquier separador o palabra (`do . ./x.sh`), también entre comillas; el de
+// `find .` es una carpeta
+const PUNTO_EN_CUALQUIER_LADO = /(?<!\bfind[ \t]{0,8})(?:^|[\s;&|(){}])['"\\]?\.['"]?[ \t]+[^\s;&|()>]/;
+// las que el shell cambia solo y no están en las otras listas
+const CAMBIAN_SOLAS = new Set(['LINES', 'COLUMNS', 'COPROC', 'dirstack']);
+/**
+ * ¿Los valores de la lista de un `for NOMBRE` se pueden usar en este comando? Devuelve la pregunta, por nombre. No, si algo
+ * más puede darle otro valor a la variable o partirla: la mantiene el shell (`PWD`, `_`), su nombre suelto en otro lugar
+ * (`print -v f`, `wait -p f`, otra variable del mismo `for`), pegado a una opción que nombra variables (`-vf`), un guion
+ * cargado con `.`, o un `IFS`. Tampoco con un `${` que no sea `${NOMBRE}`: el texto de adentro puede parecer un bucle que
+ * el shell no corre. Una pasada para todos los nombres.
+ */
+function listasConfiables(s) {
+  if (/\$\{(?![A-Za-z_][A-Za-z0-9_]*\})/.test(s) || PUNTO_EN_CUALQUIER_LADO.test(s) || palabrasDelTexto(s).has('IFS')) return () => false;
+  const sueltos = new Set(Array.from(s.matchAll(/(?<![A-Za-z0-9_$./-]|\$\{|\bfor[ \t]{1,20})[A-Za-z_][A-Za-z0-9_]*/g), (m) => m[0]));
+  for (const m of s.matchAll(/(?<![A-Za-z0-9_])-[A-Za-z][A-Za-z0-9_]*/g)) {
+    for (let k = 1; k < Math.min(m[0].length, 12); k++) if ('vpusAcaH'.includes(m[0][k])) sueltos.add(m[0].slice(k + 1));
+  }
+  return (nombre) => ![sueltos, DEL_SHELL, LOS_PONE_EL_SHELL, ESPECIALES_DE_ZSH, CAMBIAN_SOLAS].some((x) => x.has(nombre));
 }
 
 function asignacionesDelTexto(cmd) {
@@ -1462,11 +1489,21 @@ function asignacionesDelTexto(cmd) {
   cortarCadena(n);
   // la variable de cada `for NOMBRE`, esté o no al principio de una sentencia (`time for D in …` también asigna): desde
   // ahí vale lo que dejó la última vuelta, que este lector no sabe. Contar de más sólo deja más cosas en «no sé»
+  let confiable = null;   // la pregunta de `listasConfiables`, armada con la primera lista literal
   for (const m of fueraDeComillas(s).matchAll(/(^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)/g)) {
-    out.push({ nombre: m[2], valor: '', pos: m.index + m[1].length, cierta: false });
+    const desde = m.index + m[0].length;
+    let lista = todasInciertas ? null : LISTA_LITERAL.exec(s.slice(desde, desde + LARGO_DE_LISTA));
+    if (lista && !confiable) confiable = listasConfiables(s);
+    if (lista && !confiable(m[2])) lista = null;
+    out.push({ nombre: m[2], valor: '', pos: m.index + m[1].length, cierta: false, ...(lista ? { valores: [...new Set(lista[1].trim().split(/[ \t]+/))] } : {}) });
   }
   // en orden de posición: quien busca el valor toma la última asignación antes del destino
   out.sort((a, b) => a.pos - b.pos);
+  // los valores de la lista valen sólo adentro del cuerpo: sin un bucle que empiece justo en ese `for` y cierre, no valen
+  const cierres = new Map(bucles);
+  for (const a of out.filter((x) => x.valores)) {
+    if (cierres.has(a.pos)) a.hasta = cierres.get(a.pos); else delete a.valores;
+  }
   // un `do` sin su `done` (el comando se cortó, o el lector no lo vio): el cuerpo llega hasta el final
   for (const ini of abiertos) bucles.push([ini, n]);
   out.bucles = bucles;
@@ -1537,6 +1574,10 @@ const absolutaConBarras = (v) => {
   return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? slashPath(v) : null;
 };
 
+// un `$(mktemp … "$BASE/x.XXXX")` cuyo molde trae variables, con o sin comillas: [1] la comilla de afuera, [2] las
+// opciones, [3] o [4] el molde
+const MKTEMP_CON_VARIABLES = /^("?)\$\([ \t]*mktemp((?:[ \t]+-[dqu]+)*)[ \t]+(?:"([^"`\\()]*\$[^"`\\()]*)"|([^\s"'`\\()|;&<>]*\$[^\s"'`\\()|;&<>]*))[ \t]*\)\1$/;
+
 /**
  * La carpeta que crea un `$(mktemp …)` asignado a una variable, con sus `X` sin reemplazar (`/tmp/probe.XXXXXX`), o
  * null si no se sabe. Lo que importa es DÓNDE queda: la cantidad de carpetas es la misma que la del molde, así que un
@@ -1547,7 +1588,15 @@ const absolutaConBarras = (v) => {
  */
 function carpetaDeMktemp(crudo, pos, ctx, env) {
   // entre comillas dobles el shell corre el `$(…)` igual; entre simples es texto (no llega acá: no coincide la forma)
-  const t = String(crudo).trim();
+  let t = String(crudo).trim();
+  // con `porVuelta`, el molde con variables se expande como en ese punto; tiene que quedar una palabra literal
+  const conVariables = ctx.porVuelta ? MKTEMP_CON_VARIABLES.exec(t) : null;
+  if (conVariables) {
+    const molde = expandirEn(conVariables[3] || conVariables[4], pos, ctx, env, ctx.home, 1).valor;
+    if (molde === null || !/^[A-Za-z0-9_./+@%:,-]+$/.test(molde)) return null;
+    ctx.usos.molde = true;
+    t = `$(mktemp${conVariables[2]} ${molde})`;
+  }
   const m = /^\$\(\s*mktemp((?:\s+[A-Za-z0-9_./+@%:,-]+)*)\s*\)$/.exec(/^"[^"]*"$/.test(t) ? t.slice(1, -1) : t);
   if (!m) return null;
   // un `PATH` asignado antes en el comando puede hacer de `mktemp` otro programa: no se sabe qué devuelve
@@ -1615,6 +1664,11 @@ function expandirEn(t, pos, ctx, env, home, prof = 0, alternativas = false) {
     const enBucle = (ctx.bucles || []).filter(([ini, fin]) => pos > ini && pos < fin);
     if (enBucle.some(([ini, fin]) => suyas.some((x) => x.pos > pos && x.pos < fin && x.pos > ini))) return NO_SE;
     a = ctx.ultimaAntes(suyas, pos);
+    if (a && ctx.porVuelta && a.valores && pos < a.hasta) {
+      if (ctx.porVuelta.has(a)) return ctx.porVuelta.get(a);
+      ctx.faltan.add(a);
+      return NO_SE;
+    }
     if (a) {
       // una asignación que puede no haber corrido: «no sé». Salvo la de una cadena `&&` en el nivel de arriba: en su
       // cadena vale, y después también, como condicional (si no corrió, la variable queda vacía). Si antes tenía otro
@@ -1651,11 +1705,12 @@ function expandirEn(t, pos, ctx, env, home, prof = 0, alternativas = false) {
     return Object.prototype.hasOwnProperty.call(env, nombre) ? env[nombre] : NO_SE;
   };
   const vistos = new Map();
-  const valor = String(t).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, llave, operador, suelta) => {
+  const valor = String(t).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, llave, operador, suelta, donde) => {
     const nombre = llave || suelta;
     // ${VAR:-x}, ${VAR%…}: no se interpreta, y se informa con su texto (`${RANDOM:+..}` puede traer barras)
     if (llave && operador) { sinResolver.push(m); return m; }
-    const v = valorDe(nombre);
+    // `$f[1,8]` y `$f:h` cortan el valor en zsh: con `porVuelta`, «no sé»
+    const v = ctx.porVuelta && suelta && /[[:]/.test(texto[donde + m.length] || '') ? NO_SE : valorDe(nombre);
     if (v === NO_SE) { sinResolver.push(nombre); return m; }
     vistos.set(nombre, v);
     return v;
@@ -1681,6 +1736,8 @@ function expandirEn(t, pos, ctx, env, home, prof = 0, alternativas = false) {
  *   después de la cadena, y la ruta con esa variable vacía vuelve en `alternativas`: quien llama juzga las dos)
  *   · parcial (con algo sin resolver, `parcial` es la ruta con lo que sí se sabe expandido, y `parcialVacia` la misma con
  *   la variable de una asignación condicional vacía; sólo si en todos los lugares del destino da lo mismo)
+ *   · porVuelta (lee la lista literal de un `for`: una ruta por vuelta, la primera en `valor` y las demás en
+ *   `alternativas`; y el molde de `mktemp` con variables. Vuelve con `vuelta: true`. Sólo para quien juzga todas las rutas)
  * @returns {{ valor: string, sinResolver: string[], temporal?: true }} `valor` es la ruta expandida, o `raw` tal cual si
  *   algo no se supo. `temporal` dice que pasa por una carpeta de `mktemp`: su nombre lleva las `X` del molde, no es el
  *   nombre real.
@@ -1821,6 +1878,44 @@ function contextoDe(cmd, posibles) {
   };
 }
 
+// más rutas que éstas para un destino, «no sé»: el freno juzga cada una, y con miles pasaría su plazo (el tope de un comando
+// entero lo pone `destinosResueltos`)
+const MAX_RUTAS_POR_VUELTA = 16;
+/**
+ * Las rutas de `raw` en las posiciones pedidas, una por cada vuelta de los `for` que la arman (con dos bucles, una por
+ * combinación), o null si no usa ninguno (ni un molde de `mktemp` con variables), si alguna no se sabe o si son demasiadas:
+ * entonces vale la lectura de siempre.
+ */
+function rutasPorVuelta(cmd, raw, posiciones, env, home) {
+  const rutas = [];
+  const usos = { bucle: false, molde: false };
+  for (const p of posiciones) {
+    // se arma con lo que se sabe; cada variable de bucle que falta multiplica las vueltas por sus valores
+    let vueltas = [new Map()];
+    for (;;) {
+      const faltan = new Set();
+      const hechas = vueltas.map((vuelta) => {
+        const ctx = { ...contextoDe(cmd, false), porVuelta: vuelta, faltan, usos, home };
+        return expandirEn(raw, p, ctx, env, home, 0, true);
+      });
+      if (!faltan.size) {
+        if (hechas.some((r) => r.valor === null)) return null;
+        rutas.push(...hechas);
+        break;
+      }
+      usos.bucle = true;
+      const [a] = faltan;
+      if (vueltas.length * a.valores.length > MAX_RUTAS_POR_VUELTA) return null;
+      vueltas = vueltas.flatMap((v) => a.valores.map((valor) => new Map([...v, [a, valor]])));
+    }
+    if (rutas.length > MAX_RUTAS_POR_VUELTA) return null;
+  }
+  if (!usos.bucle && !usos.molde) return null;
+  const [valor, ...alternativas] = new Set(rutas.flatMap((r) => (r.alternativa === undefined ? [r.valor] : [r.valor, r.alternativa])));
+  const temporal = rutas.every((r) => r.temporal && r.alternativa === undefined);
+  return { valor, sinResolver: [], vuelta: true, ...(temporal ? { temporal } : {}), ...(alternativas.length ? { alternativas } : {}) };
+}
+
 function expandirRutaSinRed(cmd, lectura, raw, opts) {
   const env = opts.env || process.env;
   const home = opts.home || os.homedir();
@@ -1831,6 +1926,10 @@ function expandirRutaSinRed(cmd, lectura, raw, opts) {
   // blanco, leído una vez por comando); si no aparece, el final.
   const encontradas = posicionesEn(lectura, raw);
   const posiciones = encontradas.length ? encontradas : [lectura.h.texto.length];
+  if (opts.porVuelta) {
+    const rutas = rutasPorVuelta(cmd, raw, posiciones, env, home);
+    if (rutas) return rutas;
+  }
   const resultados = posiciones.map((p) => expandirEn(raw, p, ctx, env, home, 0, opts.alternativas === true));
   const nombres = [...String(raw).matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((x) => x[1]);
   const fallidos = resultados.filter((r) => r.valor === null);
