@@ -11,8 +11,8 @@
  * El día del retiro no alcanza con sacar los guiones: lo que todavía los lee desde el núcleo está en `ON_RETIRE`.
  *
  * Hasta la fecha de retiro la copia del núcleo sigue entera: un pipeline que todavía baja sólo el arnés público no se
- * rompe. En cada corrida de Azure sin la marca, cada guion avisa que se va. Desde esa fecha, la prueba
- * (scripts/tests/product-scripts-retire.test.js) frena mientras quede uno en scripts/ci.
+ * rompe. En cada corrida de Azure sin la marca, cada guion avisa que se va, menos el de las notas de versión (`SILENT`).
+ * Desde esa fecha, la prueba (scripts/tests/product-scripts-retire.test.js) frena mientras quede uno en scripts/ci.
  *
  *   node scripts/ci/product-scripts-retire.js [--today AAAA-MM-DD]   lo que falta; sale 1 si falta algo
  *   node scripts/ci/product-scripts-retire.js --insert               pone el aviso en los guiones que no lo tienen
@@ -22,13 +22,16 @@ const path = require('path');
 
 // desde este día ningún guion de la lista puede seguir en scripts/ci (A492, decisión del dueño del 3/12/2026)
 const PRODUCT_SCRIPTS_RETIRE_FROM = '2027-01-15';
-// No están: release-notes.sh, que lo usan también los pipelines y las skills del arnés, y check-plugin-manifests.js, que
-// un paquete corre además como control en la máquina de cada dev (`checks` de su pack.json), desde el arnés instalado
+// No está check-plugin-manifests.js, que un paquete corre además como control en la máquina de cada dev (`checks` de su
+// pack.json), desde el arnés instalado
 const SCRIPTS = Object.freeze([
   'affected-forms.js', 'backend-to-version.sh', 'deploy-plugin.sh', 'deploy-record.sh',
   'forms-to-version.sh', 'inject-release-notes.sh', 'label-prs.sh', 'publish-bump.sh', 'recompute-zip-notes.sh',
   'release-notes.sh', 'rollback-guard.sh', 'run-base.sh', 'smoke-forms.sh', 'smoke-plugin.sh', 'typecheck-forms.js',
 ]);
+// se retira con los otros pero no avisa: los pipelines de backend juntan sus dos salidas para armar la nota de versión, y
+// el aviso quedaría publicado en ella. En esa corrida avisa el guion que despliega
+const SILENT = 'release-notes.sh';
 const MARK = '.from-team-profile';
 // lo que el día del retiro hay que mover o ajustar además de sacar los guiones (revisión de Fable, 4/12/2026)
 // (las suites de los 15 guiones ya no están acá: viven en el repo privado que corre la validación de la organización y
@@ -98,7 +101,7 @@ function problems({ root, today }) {
     const file = path.join(root, 'scripts', 'ci', name);
     if (!fs.existsSync(file)) continue;
     if (today >= PRODUCT_SCRIPTS_RETIRE_FROM) out.push(`scripts/ci/${name} sigue en el núcleo y se retiraba el ${PRODUCT_SCRIPTS_RETIRE_FROM}`);
-    else if (!fs.readFileSync(file, 'utf8').includes(blockFor(name))) out.push(`scripts/ci/${name} no avisa que sale del núcleo: corré node scripts/ci/product-scripts-retire.js --insert`);
+    else if (name !== SILENT && !fs.readFileSync(file, 'utf8').includes(blockFor(name))) out.push(`scripts/ci/${name} no avisa que sale del núcleo: corré node scripts/ci/product-scripts-retire.js --insert`);
   }
   return out;
 }
@@ -108,7 +111,7 @@ function insert(root) {
   const touched = [];
   for (const name of SCRIPTS) {
     const file = path.join(root, 'scripts', 'ci', name);
-    if (!fs.existsSync(file)) continue;
+    if (name === SILENT || !fs.existsSync(file)) continue;
     const text = fs.readFileSync(file, 'utf8');
     if (text.includes(blockFor(name))) continue;
     const old = new RegExp(`^[^\\n]*${OPEN}[\\s\\S]*?${CLOSE}\\n`, 'm');
@@ -127,7 +130,7 @@ function insert(root) {
   return touched;
 }
 
-module.exports = { PRODUCT_SCRIPTS_RETIRE_FROM, SCRIPTS, MARK, ON_RETIRE, blockFor, problems, insert, localDay };
+module.exports = { PRODUCT_SCRIPTS_RETIRE_FROM, SCRIPTS, SILENT, MARK, ON_RETIRE, blockFor, problems, insert, localDay };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
