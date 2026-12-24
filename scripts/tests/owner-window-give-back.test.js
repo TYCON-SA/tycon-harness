@@ -314,3 +314,44 @@ test('OwnerWindowGiveBack_OverwrittenByBackgroundAgent_ReturnsTheClickOnce — e
   assert.deepStrictEqual(returnMarks(sin.casa), []);
   assert.strictEqual(sin.usada(), true);
 });
+
+// T-2189: la firma delegada (o la de trámite) que otro comando del mismo paso venció antes de que su guion la usara. El
+// vencimiento sigue igual (es lo que impide usar un pedido que otro gancho negó); lo que cambia es que el guion lo
+// reconoce y dice cómo seguir, en vez de «no hay un pedido vigente».
+test('OwnerWindow_VencidoPorOtroComando_LoReconoce — T-2189: recién vencido por otro comando de la sesión, sí; viejo, de otra firma o de otro comando, no', () => {
+  // 🔴 rojo si: el guion no reconoce el pedido que otro comando acaba de vencer, o reconoce uno viejo, de otra firma, de
+  // otro comando o de otra sesión (y le diría que repita algo que no se pidió)
+  const t = armar();
+  rewriteRequest(t, { via: 'delegacion', sha256: 'f'.repeat(64) });
+  const reg = JSON.parse(fs.readFileSync(path.join(ow.carpeta(t.casa), t.pedidos().find((f) => f.endsWith('.json'))), 'utf8'));
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: t.casa, ahora: SOON }), 1, 'otro comando de la sesión lo vence, como siempre');
+  const pregunta = (o = {}) => ow.vencidoPorOtroComando({ dir: ow.carpeta(t.casa), firma: reg.firma, comando: reg.comando, huella: reg.sha256, sesion: SESION, destino: SESION, ahora: SOON + 2000, ...o });
+  assert.strictEqual(pregunta(), true);
+  assert.strictEqual(pregunta({ ahora: SOON + 61000 }), false, 'pasado un minuto, es un pedido viejo');
+  assert.strictEqual(pregunta({ firma: 'escape:otro' }), false, 'otra firma');
+  assert.strictEqual(pregunta({ comando: 'otro comando' }), false, 'otro comando');
+  assert.strictEqual(pregunta({ huella: 'e'.repeat(64) }), false, 'otra huella');
+  assert.strictEqual(pregunta({ sesion: 'ses-b' }), false, 'otra sesión');
+  assert.strictEqual(pregunta({ dir: path.join(t.casa, 'no-existe') }), false, 'sin carpeta, nada');
+  // al gastar el pedido nuevo, el anterior del mismo comando queda vencido con la misma hora: eso no es otro comando
+  const vencido = fs.readdirSync(ow.carpeta(t.casa)).find((f) => /\.json\.vencido-\d+$/.test(f));
+  const hora = /\.vencido-(\d+)$/.exec(vencido)[1];
+  fs.writeFileSync(path.join(ow.carpeta(t.casa), vencido.replace(/\.vencido-\d+$/, `.consumido-${hora}`).replace('--', '--gastado-')), '{}');
+  assert.strictEqual(pregunta(), false, 'vencido al gastar otro pedido de la misma firma');
+});
+
+// 🔴 mutación: sacar el reconocimiento de `verificar` o de `consumirPedido`: la prueba de arriba sigue verde y el guion
+// vuelve a decir «no hay un pedido vigente» o «ya se usó» del pedido que otro comando venció.
+test('OwnerWindow_VencidoPorOtroComando_LoDicenLaFirmaYElConsumo — T-2189', () => {
+  const codigo = fs.readFileSync(path.join(__dirname, '..', 'lib', 'owner-window.js'), 'utf8');
+  const cuerpo = (inicio) => {
+    const i = codigo.indexOf(inicio);
+    assert.ok(i >= 0, inicio);
+    return codigo.slice(i, codigo.indexOf('\n}\n', i));
+  };
+  const verificar = cuerpo('function verificar(');
+  const reconoce = verificar.indexOf('if (vencidoPorOtroComando({');
+  assert.ok(reconoce >= 0 && reconoce < verificar.indexOf('no hay un pedido vigente de la ventana para este comando'), 'verificar lo reconoce antes de «no hay un pedido vigente»');
+  assert.match(verificar, /if \(vencidoPorOtroComando\(\{[^}]*\}\)\) return no\(VENCIDO_POR_OTRO_COMANDO\);/);
+  assert.match(cuerpo('function consumirPedido('), /vencidoPorOtroComando\(\{[^}]*\}\) \? VENCIDO_POR_OTRO_COMANDO : 'el pedido de la ventana ya se usó'/);
+});

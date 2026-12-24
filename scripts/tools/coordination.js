@@ -799,8 +799,19 @@ function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unr
   }
   const floor = HT.secondTurnFloor({ home, env, arnes });
   if (floor.problem) problems.push(`el piso del segundo turno (${floor.problem}): vale ${floor.value} %`);
-  const out = { minFreePct: floor.value, origin: floor.origin, freePct: null, open: false, closedBy: null };
-  if (running !== 1) return out;
+  // cuántas van a la vez (heavy-turn.js heavyRunLimit, decisión 134): con una o más corriendo y menos que el tope, hay
+  // lugar para otra si la memoria alcanza; de fábrica, dos
+  let limit = 2;
+  try {
+    const lim = HT.heavyRunLimit({ home, env, arnes });
+    limit = lim.value;
+    // como el piso: una clave rota se dice, no se aplica callada la de fábrica
+    if (lim.problem) problems.push(`el tope de ejecuciones grandes (${lim.problem}): vale ${lim.value}`);
+  } catch (e) { problems.push(`el tope de ejecuciones grandes (${oneLine(e.message)}): vale 2`); }
+  const out = { minFreePct: floor.value, origin: floor.origin, freePct: null, open: false, closedBy: null, limit };
+  if (!(running >= 1)) return out;
+  // con el tope ya lleno (con tope 1, la que corre), se dice el tope, no «no pude medir»
+  if (running >= limit) return { ...out, closedBy: 'tope' };
   if (passInFlight) return { ...out, closedBy: 'pase' };
   if (unreadable) return { ...out, closedBy: 'ilegible' };
   let mem;
@@ -823,6 +834,7 @@ function closedText(st) {
   if (st && st.freePct != null) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %`;
   if (st && st.closedBy === 'pase') return 'hay un pase adversarial en vuelo';
   if (st && st.closedBy === 'ilegible') return 'el otro lugar del turno no se puede leer';
+  if (st && st.closedBy === 'tope') return st.limit === 1 ? 'en esta máquina va una ejecución grande por vez' : `en esta máquina van ${st.limit} ejecuciones grandes a la vez como mucho`;
   return 'no pude medir la memoria libre';
 }
 
@@ -3792,7 +3804,8 @@ function capNotice(opts = {}) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`
       : `Coordinación: no corre ninguna suite completa y hay ${queue.length} esperando turno: ${arranca(queue[0])}.`);
-  } else if (queue.length && runs.length > 1) {
+  } else if (queue.length && runs.length > 1 && !(s.secondTurn && s.secondTurn.open)) {
+    // con el tope en más de dos (decisión 134) y lugar, sigue abajo: se ofrece otra como la segunda
     lines.push(`Coordinación: corren ${runs.map(runText).join(' y ')}; cuando termine una, sigue ${queue[0].session}.`);
   } else if (queue.length) {
     const st = s.secondTurn;
@@ -3807,7 +3820,7 @@ function capNotice(opts = {}) {
     }
     const a = st && st.open && !paseWhy ? arranca(queue[0]) : null;
     lines.push(st && st.open && !paseWhy && !(foreignRsv && besideWhy)
-      ? `Coordinación: corre ${runText(runs[0])}; ${foreignRsv ? a : `hay lugar para una segunda (${closedText(st)}): ${a}`}.`
+      ? `Coordinación: ${runs.length > 1 ? `corren ${runs.map(runText).join(' y ')}` : `corre ${runText(runs[0])}`}; ${foreignRsv ? a : `hay lugar para ${runs.length > 1 ? 'otra' : 'una segunda'} (${closedText(st)}): ${a}`}.`
       : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${paseWhy || (foreignRsv && besideWhy ? besideWhy : closedText(st))}): ${foreignRsv && a ? a : `cuando termine, sigue ${queue[0].session}`}.`);
   }
   unaVez(lines.slice(antesDeLaFila));

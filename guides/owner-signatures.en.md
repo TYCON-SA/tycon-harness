@@ -46,6 +46,14 @@ harness sessions and product sessions, on any machine, with no list of machines.
   no security. The machine decides it from the files in the list, not the agent, and the classification stays written
   in the lane and in `adhoc.log`. A high-risk lane, or product code, is opened by a person. An organization makes it the
   owner's only with `adhoc-lane` in `approvals.owner_only`.
+- **In the harness repos** named in `team-repos.json` (the whole list, each repo recognized by its `origin`), the
+  coordinator also opens a high-risk short path by delegation: production, who signs, the profile, the guards or the
+  installer (the owner's decision 98), and also one past the file cap when the profile names `adhoc-lane:sobre-cupo`. No
+  notice goes out through the channels: the `ADHOC_NOTICE_LOGGED` line in `adhoc.log` names the rule and the file, the
+  daily report counts it, and the coordinator names it to the owner in the chat. Without that line it does not open. The
+  list, the tests, the reviewers and the pass stay the same, and the owner still signs the entry to main. When in doubt
+  (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
+  person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
   nothing about security or data is open. From the second on, the owner signs it.
 
