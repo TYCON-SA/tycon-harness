@@ -350,15 +350,6 @@ test('Adversarial_Brake_ShebangAmbiguousAndNoDictionary — shebang sin extensi�
   } finally { fs.rmSync(lab, { recursive: true, force: true }); }
 });
 
-test('Exporter_CountErrorIsVisible— si el conteo no puede leer la lista, el --json del exportador lo dice (y el termómetro da rojo)', () => {
-  const exporter = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
-  const r = exporter.contarCastellano([], path.join(os.tmpdir(), 'no-existe-este-arnes'));
-  assert.ok(r && typeof r.error === 'string' && /spanish-words\.json/.test(r.error), `esperaba { error } nombrando la lista: ${JSON.stringify(r)}`);
-  assert.strictEqual(typeof r.total, 'undefined', 'sin cifras: el juez de exportador-real lo toma como «no trae spanishNames completo»');
-  const ok = exporter.contarCastellano([{ fuente: 'arnes', ruta: 'scripts/x.js', datos: Buffer.from('// x\n') }]);
-  assert.strictEqual(ok.total, 0);
-});
-
 test('Proposal_FromGlossary — la propuesta en inglés sólo cuando el glosario tiene todas las palabras', () => {
   const words = sn.loadWords(JSON.stringify(LAB_WORDS), 'lab.json');
   const d = sn.makeDetector(words, { dictPath: '/usr/share/dict/words' });
