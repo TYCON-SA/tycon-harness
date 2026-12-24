@@ -1094,6 +1094,27 @@ test('SpanishNames_ThinRepoNotApplicable_TeamTreeCouldNotLook', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// ── la marca del adelgazado que llega con el mismo cambio no cuenta ──────────────────────────────────────────────
+// Se lee del commit de antes: agregarla junto a un ejecutable con nombre en castellano da lo mismo que no agregarla,
+// al commitear y por rango. Nunca «no aplica».
+test('SpanishNames_ThinMarkArrivingWithTheChange_SameAsWithout', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-mark-'));
+  try {
+    write(dir, { 'scripts/lib/spanish-words.json': LAB_WORDS, 'skills/lab-x/SKILL.md': '# Lab\n' });
+    git(dir, ['init', '-q', '-b', 'main']); git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'base']);
+    const env = { TYCON_GUIDES_DIR: dir, TYCON_SKILLS_DIR: dir };
+    write(dir, { [`skills/lab-x/${W.cargar}-${W.datos}.sh`]: '#!/usr/bin/env bash\necho ok\n' }); git(dir, ['add', '-A']);
+    const sin = run(['--repo', dir, '--source', 'agent-skills'], env, dir);
+    write(dir, { '.tycon/internal-forms.json': { layout: 'thin', own: {} } }); git(dir, ['add', '-A']);
+    const con = run(['--repo', dir, '--source', 'agent-skills'], env, dir);
+    assert.equal(con.status, sin.status, `con la marca: ${con.stderr}${con.stdout}\nsin: ${sin.stderr}${sin.stdout}`);
+    assert.doesNotMatch(con.stderr + con.stdout, /no aplica/);
+    git(dir, ['commit', '-q', '-m', 'la marca y un nombre juntos']);
+    const j = run(['--repo', dir, '--range', 'HEAD~1...HEAD', '--json'], env, dir);
+    assert.doesNotMatch(j.stdout, /"outcome":\s*"not-applicable"/, j.stderr + j.stdout);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ── --stale-mentions y los valores que no son de una opción ────
 // Un valor viejo se busca como `--<opción> <viejo>`. Algunos son de una clave de configuración o de una
 // variable (`"codex": "<viejo>"`, `TYCON_ROSTER_NAMES=<viejo>`, `"scheduled_days": [...]`): esa forma no puede aparecer

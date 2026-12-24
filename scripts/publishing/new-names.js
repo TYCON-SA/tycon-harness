@@ -222,9 +222,16 @@ function unifiedCheckout(repo) {
   return require('../lib/canonical-path.js').isSingleRepo(repo)
     && fs.existsSync(path.join(repo, CONFIG.list)) && hasProfile(repo);
 }
-/** ¿El repo de mantenimiento adelgazado? Lo dice su lista de lo que repite del público. */
-function thinLayout(repo) {
-  try { return JSON.parse(fs.readFileSync(path.join(repo, '.tycon', 'internal-forms.json'), 'utf8')).layout === 'thin'; } catch { return false; }
+/**
+ * ¿El repo de mantenimiento adelgazado? Lo dice su lista de lo que repite del público, leída del commit `commit` (el de
+ * antes de lo que se mira), no del disco: una marca que llega con el mismo cambio no apaga el freno.
+ */
+function thinLayout(repo, commit = 'HEAD') {
+  if (!commit) return false;
+  try {
+    const r = exporter.git(repo, ['show', `${commit}:.tycon/internal-forms.json`]);
+    return r.status === 0 && JSON.parse(r.stdout).layout === 'thin';
+  } catch { return false; }
 }
 
 /** Un lector de objetos por sha, con memoria, por repo. */
@@ -610,7 +617,7 @@ function run(args) {
   }
   // 2 · el repo de mantenimiento adelgazado (y el árbol que se arma con el público encima) no publica nada por copia
   const harnessDisk = source === 'arnes' || unifiedCheckout(repo) ? repo : otherRepo(source).dir;
-  if (thinLayout(repo) || thinLayout(harnessDisk)) return { outcome: 'not-applicable' };
+  if (thinLayout(repo, parents[0].sha) || (harnessDisk !== repo && thinLayout(harnessDisk))) return { outcome: 'not-applicable' };
   // 3 · sin la lista de denegación ni el perfil del equipo no hay lista por diseño (un laboratorio, el público por rango)
   const lists = [CONFIG.denied, ...legacyOf(CONFIG.denied)];
   const inTree = configPathIn(new Map(afterTree().map((e) => [e.ruta, e])), CONFIG.denied);

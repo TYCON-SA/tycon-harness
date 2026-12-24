@@ -128,11 +128,26 @@ test('NewNames_ThinRepo_NotApplicable_StagedAndRange', () => {
   r = brake(l, { args: ['--range', 'HEAD~1...HEAD', '--source', 'agent-skills'] });
   assert.strictEqual(r.code, 0, r.out);
   // una lista del adelgazado que no dice «thin» no es el adelgazado: el árbol del equipo sigue siendo «no pude mirar»
-  write(l.arnes, { '.tycon/internal-forms.json': { layout: 'full' } });
+  stage(l.arnes, { '.tycon/internal-forms.json': { layout: 'full' } }); commit(l.arnes, 'ya no es el adelgazado');
   stage(l.arnes, { 'guides/otra.md': withNameText });
   r = brake(l);
   assert.strictEqual(r.code, 2, r.out);
   assert.match(r.out, /no pude mirar[^\n]*perfil-equipo\.json/);
+});
+
+// ── la marca del adelgazado que llega con el mismo cambio no cuenta ──────────────────────────────────────────────
+// Se lee del commit de antes: un árbol del equipo no pasa a «no aplica» con sólo agregar la marca junto al nombre, ni
+// al commitear (lo stageado) ni por rango.
+test('NewNames_ThinMarkArrivingWithTheChange_DoesNotSilence', () => {
+  const l = lab();
+  stage(l.arnes, { '.tycon/internal-forms.json': { layout: 'thin', own: {} }, 'guides/x.md': withNameText });
+  let r = brake(l);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /no pude mirar[^\n]*perfil-equipo\.json/);
+  commit(l.arnes, 'la marca y un nombre juntos');
+  r = brake(l, { args: ['--range', 'HEAD~1...HEAD', '--json'] });
+  assert.doesNotMatch(r.stdout, /"outcome":\s*"not-applicable"/, r.out);
+  assert.notStrictEqual(r.code, 0, r.out);
 });
 
 // ── el árbol del equipo (el perfil o la lista, sin ser el público ni el adelgazado): no sé qué se publica ──────────

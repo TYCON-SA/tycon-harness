@@ -652,7 +652,7 @@ function run(args) {
     afterTree = () => nn.indexTree(repo);
   }
   // el repo de mantenimiento adelgazado (y el árbol que se arma con el público encima) no publica nada por copia
-  if (nn.thinLayout(repo)) return { outcome: 'not-applicable' };
+  if (nn.thinLayout(repo, parents[0].sha)) return { outcome: 'not-applicable' };
   let afterMemo = null;
   const afterOnce = () => (afterMemo || (afterMemo = afterTree()));
 

@@ -1106,8 +1106,10 @@ if suite_part 4 && corre T8; then
   [ "$RC" = 1 ] && ok "T8 install --harness-clone sobre la copia pública: 1" || mal "T8 install --harness-clone: rc $RC: $SALIDA"
   case "$SALIDA" in *"la capa privada no se pudo preparar"*"no pude saber qué publica el commit interno"*"ya no clasifica"*) ok "T8 …y dice que no puede saber qué publica el interno" ;;
     *) mal "T8 install --harness-clone no dice por qué no apila: $SALIDA" ;; esac
-  [ "$(estado "any(s.get('kind') == 'layer' for s in d.get('sources') or [])" 2>/dev/null)" != True ] && [ ! -e "$LAB_TREE/tasks/plan.md" ] \
-    && ok "T8 …sin la fuente de la capa en el estado ni lo privado en el árbol" || mal "T8 quedó la capa: $(estado "d.get('sources')" 2>&1)"
+  # el estado, si quedó, se lee y no trae la fuente de la capa; el árbol está y no trae lo privado
+  { [ ! -e "$(ESTADO)" ] || [ "$(estado "any(s.get('kind') == 'layer' for s in d.get('sources') or [])")" = False ]; } \
+    && [ -f "$LAB_TREE/guides/public.md" ] && [ ! -e "$LAB_TREE/tasks/plan.md" ] \
+    && ok "T8 …sin la fuente de la capa en el estado ni lo privado en el árbol" || mal "T8 quedó la capa, o el estado no se lee: $(estado "d.get('sources')" 2>&1)"
   [ "$UNTOUCHED" = 1 ] && ok "T8 install no escribió en los dos bare (el interno y el público) ni en el clon de la persona" || mal "T8 algún comando escribió en un repo ajeno"
 fi
 
