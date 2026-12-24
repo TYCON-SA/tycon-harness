@@ -199,15 +199,14 @@ function archivosDelRepo(dir = RAIZ, rel = '') {
   return out;
 }
 
-// prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer, en
-// una carpeta con el prefijo común de las pruebas (scripts/tests/lib/repo-test-area.js).
+// prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer (las
+// carpetas de las pruebas en la copia: scripts/tests/lib/repo-test-area.js).
 // 🔴 Falla con: un recorrido que entra a esa carpeta (da rojo cuando las dos suites corren a la vez).
 test('T-1198 ArchivosDelRepo_SalteaElJugueteDeProdSaved', () => {
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'signatures-guide-'));
-  const juguete = `${AREAS.PREFIX}prod-saved-AbC123`;
   try {
-    fs.mkdirSync(path.join(dir, juguete, 'juguete', 'scripts'), { recursive: true });
-    fs.writeFileSync(path.join(dir, juguete, 'juguete', 'scripts', 'cerrado.sh'), '');
+    fs.mkdirSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts', 'cerrado.sh'), '');
     fs.writeFileSync(path.join(dir, 'queda.sh'), '');
     assert.deepStrictEqual(archivosDelRepo(dir), ['queda.sh']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
