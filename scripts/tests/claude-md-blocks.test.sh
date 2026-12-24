@@ -380,9 +380,14 @@ fi
 #    adentro y se escribe también en minimal.
 echo "T34 · Blocks_RequiresProfile_OffRemoves_UnknownStays_FullByteIdentical"
 P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
+copy_sync() { # copy_sync <dir> → el sync, el programa que escribe y el lector del perfil (sin él, todo cuenta como «full»)
+  mkdir -p "$1/scripts/setup/harness"
+  cp "$RAIZ/scripts/setup/sync-claude-md-blocks.sh" "$RAIZ/scripts/setup/agents-md-blocks.js" "$1/scripts/setup/"
+  cp "$RAIZ/scripts/setup/harness/profile.js" "$RAIZ/scripts/setup/harness/plan.js" "$1/scripts/setup/harness/"
+}
 arbol_sync() { # arbol_sync <dir> → el sync y el lector de configuración de este repo, con bloques de juguete
-  mkdir -p "$1/scripts/setup" "$1/scripts/lib" "$1/claude-md-blocks"
-  cp "$RAIZ/scripts/setup/sync-claude-md-blocks.sh" "$1/scripts/setup/"
+  mkdir -p "$1/scripts/lib" "$1/claude-md-blocks"
+  copy_sync "$1"
   cp "$RAIZ"/scripts/lib/*.js "$RAIZ"/scripts/lib/*.json "$1/scripts/lib/" 2>/dev/null
   printf '<!-- requires-profile: full -->\n# Bloque de full\nsólo con full\n' > "$1/claude-md-blocks/de-full.md"
   printf '<!-- requires-profile: full -->\n<!-- requires-integration: ado -->\n# Dos marcadores\nfull y ado\n' > "$1/claude-md-blocks/dos-a.md"
@@ -472,7 +477,7 @@ for root in (d, os.path.join(d, "names")):
             t = "\n".join(l for l in t.split("\n") if not re.match(r"^<!--\s*time-tool-rows\s*-->\s*$", l))
             open(p, "w", encoding="utf-8").write(t)
 PYX
-  NEW="$P/nuevo"; mkdir -p "$NEW/scripts/setup" "$NEW/scripts/lib"; cp "$RAIZ/scripts/setup/sync-claude-md-blocks.sh" "$NEW/scripts/setup/"
+  NEW="$P/nuevo"; mkdir -p "$NEW/scripts/lib"; copy_sync "$NEW"
   cp "$RAIZ"/scripts/lib/*.js "$RAIZ"/scripts/lib/*.json "$NEW/scripts/lib/" 2>/dev/null; cp -R "$RAIZ/claude-md-blocks" "$NEW/"
   for modo in sin-valor full; do
     HO="$P/real-viejo-$modo"; HN="$P/real-nuevo-$modo"; mkdir -p "$HO" "$HN"
@@ -512,12 +517,11 @@ rm -rf "$P"
 # ── T69 · la tabla de nombres de tools trae las filas de la herramienta de horas elegida, de su integración ──────────────
 # La plantilla del núcleo lleva el lugar (`<!-- time-tool-rows -->`) y cada integración de horas sus filas
 # (`integrations/<x>/tool-names.md`, y `tool-names.codex.md` del lado Codex). El sync escribe las de la elegida; con
-# ninguna, ninguna; con la llave vieja, las de la que nombra. Lo mismo el sync de Windows.
+# ninguna, ninguna; con la llave vieja, las de la que nombra.
 # 🔴 sin la composición, el bloque trae el marcador crudo o las filas de todas las herramientas.
 echo "T69 · ToolNamesBlock_FromChosenTool"
 P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
-A="$P/arbol"; mkdir -p "$A/scripts/setup" "$A/scripts/lib" "$A/claude-md-blocks/names"
-cp "$RAIZ/scripts/setup/sync-claude-md-blocks.sh" "$RAIZ/scripts/setup/sync-claude-md-blocks.ps1" "$RAIZ/scripts/setup/agents-md-blocks.js" "$A/scripts/setup/"
+A="$P/arbol"; mkdir -p "$A/scripts/lib" "$A/claude-md-blocks/names"; copy_sync "$A"
 cp "$RAIZ"/scripts/lib/*.js "$RAIZ"/scripts/lib/*.json "$A/scripts/lib/" 2>/dev/null
 cp -R "$RAIZ/integrations" "$A/integrations"
 cp "$RAIZ/claude-md-blocks/tool-names.md" "$A/claude-md-blocks/"
@@ -554,15 +558,13 @@ H="$P/h-typo"; mkdir -p "$H"; sync_lab "$A" "$H" TYCON_INSTALL_PROFILE=full TYCO
 grep -q 'elegida («nada») no es una integración de horas' "$P/sync.out" && ok "T69 una herramienta elegida que no existe: lo dice" || mal "T69 herramienta inexistente: $(head -3 "$P/sync.out" | tr '\n' ' ')"
 mkdir -p "$A/integrations/rota" && printf '{rota' > "$A/integrations/rota/integration.json"
 H="$P/h-rota"; mkdir -p "$H"; sync_lab "$A" "$H" TYCON_INSTALL_PROFILE=full TYCON_TIME_TRACKING="$ONE" TYCON_CODEX=1
-{ grep -q 'no pude leer integrations/rota/integration.json' "$P/sync.out" && tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md; } \
+{ grep -q 'la integración rota tiene el manifiesto roto' "$P/sync.out" && tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md; } \
   && ok "T69 un manifiesto que no se lee: lo dice y las filas de la elegida van igual" || mal "T69 manifiesto roto: $(head -3 "$P/sync.out" | tr '\n' ' ')"
 rm -rf "$A/integrations/rota" "$A/integrations/otra"
-# un manifiesto anidado de más (el lector de JSON se queda sin pila): es uno que no se lee, y el sync sigue.
-# Un millón de niveles y no cien mil: desde Python 3.14 el tope de anidamiento sale de la pila real, y en
-# Linux cien mil entran y el archivo se lee.
+# un manifiesto anidado de más (un millón de niveles) es uno que no se lee, y el sync sigue.
 mkdir -p "$A/integrations/honda" && python3 -c "print('['*1000000 + ']'*1000000)" > "$A/integrations/honda/integration.json"
 H="$P/h-honda"; mkdir -p "$H"; sync_lab "$A" "$H" TYCON_INSTALL_PROFILE=full TYCON_TIME_TRACKING="$ONE"
-{ grep -q 'no pude leer integrations/honda/integration.json' "$P/sync.out" && tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md; } \
+{ grep -q 'la integración honda tiene el manifiesto roto' "$P/sync.out" && tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md; } \
   && ok "T69 un manifiesto anidado de más: lo dice y el sync escribe igual las filas de la elegida" || mal "T69 manifiesto anidado: $(head -3 "$P/sync.out" | tr '\n' ' ')"
 rm -rf "$A/integrations/honda"
 # un archivo de filas con líneas que no son filas de tabla (sin «|» final, una nota, un marcador): no se copian, y se dice
@@ -600,114 +602,62 @@ H="$P/h-sabe"; mkdir -p "$H/.claude"; sync_lab "$A" "$H" TYCON_INSTALL_PROFILE=f
 printf '{ "integrations": { "clokify": true } }' > "$H/.claude/tycon.json"
 sync_lab "$A" "$H" TYCON_INSTALL_PROFILE=full
 tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md && ok "T69 sin saber la herramienta (configuración rota): sus filas quedan como estaban" || mal "T69 sin saber: las filas se fueron; $(head -3 "$P/sync.out" | tr '\n' ' ')"
-# el sync de Windows, con la misma regla
-if command -v pwsh >/dev/null 2>&1; then
-  for caso in "elegida|$ONE|si" "ninguna|none|no"; do
-    IFS='|' read -r nom val quiere <<< "$caso"
-    H="$P/w-$nom"; mkdir -p "$H"
-    env -u TYCON_INSTALL_PROFILE HOME="$H" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_INSTALL_PROFILE=full TYCON_TIME_TRACKING="$val" CLAUDE_MD_PATH="$H/CLAUDE.md" \
-      pwsh -NoProfile -File "$A/scripts/setup/sync-claude-md-blocks.ps1" > "$P/sync-ps1.out" 2>&1
-    if [ "$quiere" = si ]; then tiene_filas "$H/CLAUDE.md" "$ONE" tool-names.md; else sin_filas "$H/CLAUDE.md" "$ONE" tool-names.md && [ -f "$H/CLAUDE.md" ]; fi \
-      && ! grep -q 'time-tool-rows\|<!-- integration:' "$H/CLAUDE.md" \
-      && ok "T69 Windows ${nom}: las filas de ${ONE} $([ "$quiere" = si ] && echo están || echo no están), sin marcadores" \
-      || mal "T69 Windows ${nom}: $(head -c 300 "$P/sync-ps1.out")"
-  done
-else echo "  ⏭   — T69 Windows: NO MEDIDO (sin pwsh en esta máquina; lo mide la 182)"; fi
 rm -rf "$P"
 
-# ── T70 · con la consola en cp1252 (la de Windows) el sync no corta, y si corta lo dice ────────────────────────────────
-# En Windows, Python escribe a una tubería o un archivo en cp1252, que no tiene «⚠» ni «✓»: el primer aviso tiraba un
-# error, el fail-open lo callaba y el plan quedaba vacío (visto en harness-plan REG-819). PYTHONIOENCODING=cp1252 hace lo
-# mismo en cualquier máquina.
-# 🔴 sin la salida en UTF-8, el plan sale vacío y la salida también; sin el aviso del corte, un CLAUDE.md ilegible pasa
-# callado.
-echo "T70 · Sync_ConsoleCp1252_NoCorta_YElCorteSeDice"
+# ── T70 · un CLAUDE.md que no está en UTF-8 no se toca, y se dice ──────────────────────────────────────────────────────
+# 🔴 reescribirlo cambiaría los acentos de la persona por «�»; callado, nadie sabría que las reglas quedaron viejas.
+echo "T70 · Sync_ClaudeMdNoUtf8_NoLoTocaYLoDice"
 P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
-H="$P/h-cp1252"; mkdir -p "$H"
-for f in "$RAIZ"/claude-md-blocks/*.md; do
-  n="$(basename "$f" .md)"
-  printf '<!-- TYCON_BLOCK:%s START — generado por una marca de antes · NO EDITAR A MANO -->\nviejo\n<!-- TYCON_BLOCK:%s END -->\n\n' "$n" "$n" >> "$H/CLAUDE.md"
-done
-: > "$P/plan.tsv"
-sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
-UPDS="$(grep -c 'TYCON_BLOCK:.*[[:space:]]update$' "$P/plan.tsv")"
-[ "$UPDS" -gt 0 ] && grep -q "⚠ tycon: bloque CLAUDE.md '.*' desactualizado" "$P/sync.out" \
-  && ok "T70 cp1252: el plan trae ${UPDS} update y la salida dice «⚠ … desactualizado» en UTF-8" \
-  || mal "T70 cp1252: ${UPDS} update en el plan; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+plan_incompleto() { node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$1"; }
 H="$P/h-ilegible"; mkdir -p "$H"
-printf 'mis reglas \xff\xfe que no son UTF-8\n' > "$H/CLAUDE.md"
-sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252
+printf 'mis reglas \xff\xfe que no son UTF-8\n' > "$H/CLAUDE.md"; cp "$H/CLAUDE.md" "$P/antes"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full
 RC=$?
-[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (UnicodeDecodeError' "$P/sync.out" \
-  && grep -q 'mis reglas' "$H/CLAUDE.md" \
-  && ok "T70 un CLAUDE.md que no se lee: sale 0, lo dice con el motivo y no lo toca" \
-  || mal "T70 CLAUDE.md ilegible: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
-# con --check y plan, el corte deja el plan incompleto: lo dice con la frase que harness.js lee («no pude anotar … en el
-# plan»), para que no lo muestre como si estuviera entero
+[ "$RC" = 0 ] && grep -q '⚠ tycon: CLAUDE.md: .* no está en UTF-8: no lo toco' "$P/sync.out" && cmp -s "$P/antes" "$H/CLAUDE.md" \
+  && ok "T70 un CLAUDE.md que no es UTF-8: sale 0, lo dice y queda byte a byte" \
+  || mal "T70 CLAUDE.md no UTF-8: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+# con --check y plan también lo dice, y el plan está entero: a ese archivo no le va a tocar nada (con la frase «no pude
+# anotar … en el plan», harness.js frenaría la instalación)
 : > "$P/plan.tsv"
-sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full PYTHONIOENCODING=cp1252 TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
-node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
-  && ok "T70 con --check y plan, el corte dice que el plan quedó incompleto" \
-  || mal "T70 corte con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
-rm -rf "$P"
+sync_lab "$RAIZ" "$H" TYCON_INSTALL_PROFILE=full TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+grep -q 'no está en UTF-8: no lo toco' "$P/sync.out" && ! plan_incompleto "$P/sync.out" && ok "T70 con --check y plan, lo dice y el plan no queda incompleto" \
+  || mal "T70 no UTF-8 con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
 
-# ── T71 · sin python3 en el PATH el sync no corre, sale 0 y lo dice ───────────────────────────────────────────────────
-# 🔴 sin el aviso, una máquina sin Python 3 se quedaba con las reglas viejas y nadie lo sabía (salía 0 callado).
-# «Sin python3» de verdad: las carpetas del PATH que lo traen se reemplazan por una propia con sus otros archivos (en la
-# Mac python3 está en /usr/bin, junto a lo que el guion necesita), sin python3 ni python.
-echo "T71 · Sync_SinPython3_SaleCeroYLoDice"
-P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
-SINPY="$P/bin-sin-python"; mkdir -p "$SINPY"; RESTO=""
+# ── T71 · sin node en el PATH, o con uno que no arranca, el sync sale 0 y lo dice ─────────────────────────────────────
+# 🔴 sin el aviso, la máquina se quedaría con las reglas viejas y nadie lo sabría.
+# «Sin node» de verdad: las carpetas del PATH que lo traen se reemplazan por una propia con sus otros archivos.
+echo "T71 · Sync_SinNode_ONodeRoto_SaleCeroYLoDice"
+SINNODE="$P/bin-sin-node"; mkdir -p "$SINNODE" "$P/bin-node-roto"; RESTO=""
+printf '#!/bin/sh\nexit 49\n' > "$P/bin-node-roto/node"; chmod +x "$P/bin-node-roto/node"
 IFS=: read -ra DIRS_PATH <<< "$PATH"
 for d in "${DIRS_PATH[@]}"; do
   [ -d "$d" ] || continue
-  if [ -e "$d/python3" ] || [ -e "$d/python3.exe" ]; then
+  if [ -e "$d/node" ] || [ -e "$d/node.exe" ]; then
     for f in "$d"/*; do
       b="${f##*/}"; [ -f "$f" ] || continue
-      case "$b" in python3*|python|python.exe) continue ;; esac
-      [ -e "$SINPY/$b" ] || ln -s "$f" "$SINPY/$b" 2>/dev/null
+      case "$b" in node|node.exe) continue ;; esac
+      [ -e "$SINNODE/$b" ] || ln -s "$f" "$SINNODE/$b" 2>/dev/null
     done
   else RESTO="$RESTO:$d"; fi
 done
-PATH_SIN_PY="$SINPY$RESTO"
-# en un bash nuevo, como corre el guion: este ya tiene python3 en su tabla de rutas y `command -v` lo seguiría viendo
-if env PATH="$PATH_SIN_PY" bash -c 'command -v python3' >/dev/null 2>&1; then
-  mal "T71 no pude armar un PATH sin python3 (sigue en $(env PATH="$PATH_SIN_PY" bash -c 'command -v python3'))"
+# en un bash nuevo, como corre el guion: este ya tiene node en su tabla de rutas y `command -v` lo seguiría viendo
+if env PATH="$SINNODE$RESTO" bash -c 'command -v node' >/dev/null 2>&1; then
+  mal "T71 no pude armar un PATH sin node"
 else
-  H="$P/h-sin-python"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
-  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY"
-  RC=$?
-  [ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md no corrió: falta python3 en el PATH' "$P/sync.out" \
-    && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
-    && ok "T71 sin python3: sale 0, lo dice y no toca el CLAUDE.md" \
-    || mal "T71 sin python3: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
-  : > "$P/plan.tsv"
-  sync_lab "$RAIZ" "$H" PATH="$PATH_SIN_PY" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
-  node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
-    && ok "T71 con --check y plan, dice que el plan quedó incompleto" \
-    || mal "T71 sin python3 con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+  for caso in "sin node|$SINNODE$RESTO|127" "node roto|$P/bin-node-roto:$PATH|49"; do
+    IFS='|' read -r nom ruta sale <<< "$caso"
+    H="$P/h-$sale"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
+    sync_lab "$RAIZ" "$H" PATH="$ruta"
+    RC=$?
+    [ "$RC" = 0 ] && grep -q "⚠ tycon: los bloques de CLAUDE.md no se pusieron al día (node salió $sale)" "$P/sync.out" && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
+      && ok "T71 ${nom}: sale 0, lo dice y no toca el CLAUDE.md" \
+      || mal "T71 ${nom}: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+    : > "$P/plan.tsv"
+    sync_lab "$RAIZ" "$H" PATH="$ruta" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
+    plan_incompleto "$P/sync.out" && ok "T71 ${nom}, con --check y plan, dice que el plan quedó incompleto" \
+      || mal "T71 ${nom} con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
+  done
 fi
-rm -rf "$P"
-
-# ── T72 · un python3 que está pero no arranca: el sync sale 0 y lo dice ───────────────────────────────────────────────
-# 🔴 un python3 roto (en Windows, el atajo de la Tienda: está en el PATH y sólo dice «Python was not found» por stderr)
-# moría antes del try: el guion salía 0 sin una palabra por stdout, que es lo que el instalador lee.
-echo "T72 · Sync_Python3Roto_SaleCeroYLoDice"
-P="$(mktemp -d)"; P="$(cd "$P" && pwd)"
-mkdir -p "$P/bin-py-roto"
-printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$P/bin-py-roto/python3"; chmod +x "$P/bin-py-roto/python3"
-H="$P/h-py-roto"; mkdir -p "$H"; printf 'mis reglas\n' > "$H/CLAUDE.md"
-sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH"
-RC=$?
-[ "$RC" = 0 ] && grep -q '⚠ tycon: el sincronizador de bloques de CLAUDE.md cortó a mitad (python3 salió 49)' "$P/sync.out" \
-  && [ "$(cat "$H/CLAUDE.md")" = "mis reglas" ] \
-  && ok "T72 python3 roto: sale 0, lo dice con su código y no toca el CLAUDE.md" \
-  || mal "T72 python3 roto: salió ${RC}; salida: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
-: > "$P/plan.tsv"
-sync_lab "$RAIZ" "$H" PATH="$P/bin-py-roto:$PATH" TYCON_PLAN_PIECES="$P/plan.tsv" -- --check
-node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8");process.exit(t.split("\n").some((l)=>/no pude anotar .*en el plan/.test(l))?0:1)' "$P/sync.out" \
-  && ok "T72 con --check y plan, dice que el plan quedó incompleto" \
-  || mal "T72 python3 roto con plan: $(head -c 300 "$P/sync.out" | tr '\n' ' ')"
 rm -rf "$P"
 
 echo

@@ -256,7 +256,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/prod-access-guard.js](pieces/machine.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
 - [claude-md-blocks/budget.json](pieces/machine.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
 - [mods/harness-mods/](pieces/machine.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
-- [claude-md-blocks/](pieces/machine.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+- [claude-md-blocks/](pieces/machine.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/agents-md-blocks.js + `scripts/setup/sync-claude-md-blocks.sh`)_
 - [scripts/setup/harness/tools.js](pieces/machine.md#scriptssetupharnesstoolsjs) _(scripts/setup/harness/tools.js + `scripts/setup/harness/tool-change.js` + `scripts/setup/agents-md-blocks.js` + `scripts/hooks/harness-startup.js`)_
 - [scripts/setup/harness/harness-node.js — el Node propio del arnés](pieces/machine.md#scriptssetupharnessharness-nodejs--el-node-propio-del-arnés) _(scripts/setup/harness/harness-node.js + `scripts/lib/harness-node.sh` + `scripts/production/node-official.json`)_
 - [scripts/setup/harness/release.js — el cambio de versión con enlaces (Windows)](pieces/machine.md#scriptssetupharnessreleasejs--el-cambio-de-versión-con-enlaces-windows) _(scripts/setup/harness/release.js + `tycon-home.js` + `bootstrap.js` + `bootstrap-fallback.ps1`)_

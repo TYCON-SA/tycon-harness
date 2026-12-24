@@ -7,9 +7,9 @@
 
     "copied-lines-outside-guard": { "ceiling": 1218 },
 
-    "repeated-functions": { "ceiling": 41 },
+    "repeated-functions": { "ceiling": 39 },
 
-    "direct-git-files": { "ceiling": 138, "day4": 80 },
+    "direct-git-files": { "ceiling": 134, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 
