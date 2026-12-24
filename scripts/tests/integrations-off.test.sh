@@ -14,9 +14,9 @@
 #     llamada en $LLAMADAS. Cero líneas = nadie llamó a nada. Se antepone una carpeta, no se copian binarios (dylibs).
 #   · El instalador corre SIN --check (con --check los chequeos de engram y la tanda de fondo ni se intentan) y con los
 #     TYCON_NO_* de lo LOCAL (sync de bloques, git hooks, gui, sqlite, examen, rescate…); NUNCA los interruptores de
-#     las integraciones (TYCON_NO_AZ_PROJECTS_REFRESH, TYCON_NO_UPLOAD_RUNS, …): eso es lo que se mide.
+#     las integraciones (TYCON_NO_UPLOAD_RUNS, …): eso es lo que se mide.
 #   · Control positivo (la contraprueba del propio test): con las llaves prendidas por variable, los siete hooks SÍ se
-#     registran y `az` SÍ es llamado. Si el instalador dejara de registrar todo, este bloque lo delata.
+#     registran y `engram` SÍ es llamado. Si el instalador dejara de registrar todo, este bloque lo delata.
 # 🔴 Nada acá toca el HOME real ni escribe en agent-skills (se lee) — y se MIDE: al final, la raíz de agent-skills
 #    tiene que estar igual que al empezar (salvo las carpetas que otra prueba que corre a la vez arma ahí a propósito,
 #    las de scripts/tests/lib/repo-test-area.js). Sin la distinción,
