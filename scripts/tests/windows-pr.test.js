@@ -946,23 +946,44 @@ test('T22 @fix-T-1149 el corte por tiempo de prod-access-guard y bash-write-afte
   assert.strictEqual(v.knownFindings.length, cut.length);
 });
 
-test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
+// Las suites de los frenos que van en partes, en las dos carpetas de pruebas (la del arnés y la de tycon-pipeline, cada
+// una con su suite-parts.json): lo que falta para que cada parte corra en Windows lejos de su tope.
+const PIPE_TESTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests');
+const BRAKE_PART_DIRS = [__dirname, PIPE_TESTS];
+function brakePartProblems(dirs = BRAKE_PART_DIRS) {
   const { partitioned, PART_FILE } = require('./lib/suite-parts.js');
   const { weights, ownNames } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
-  const split = [...partitioned(__dirname)].filter(([base]) => W.BRAKE_SUITES.test(base));
-  assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
   const run = new Set(W.brakeSuites().map((r) => path.posix.basename(r)));
   // una corrida tarda hasta un 15 % más que otra con el mismo código: con tres cuartos del tope queda lugar para crecer
   const most = 0.75 * W.BRAKE_SUITE_CAP_S;
+  const split = dirs.flatMap((d) => [...partitioned(d)]).filter(([base]) => W.BRAKE_SUITES.test(base));
+  const out = [];
   for (const [base, parts] of split) {
     for (let k = 1; k <= parts; k++) {
       const part = base.replace(/\.test\.(js|sh)$/, `.p${k}.test.$1`);
-      assert.ok(PART_FILE.test(part) && run.has(part), `${part} no corre en Windows`);
+      if (!PART_FILE.test(part) || !run.has(part)) out.push(`${part} no corre en Windows`);
       // sin peso propio llevaría el del nocturno, mucho menor, y una parte en el borde no se vería
-      assert.ok(ownNames.has(part), `${part} no tiene peso en el juego «windows»`);
-      assert.ok(weights[part] <= most, `${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
+      else if (!ownNames.has(part)) out.push(`${part} no tiene peso en el juego «windows»`);
+      else if (weights[part] > most) out.push(`${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
     }
   }
+  return { split, out };
+}
+
+test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
+  const { split, out } = brakePartProblems();
+  assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
+  assert.deepStrictEqual(out, [], out.join('\n'));
+});
+
+test('T23 — rojo previo @ficha-T-2246: una suite de los frenos partida en la carpeta de tycon-pipeline también se mira', () => {
+  // la carpeta de tycon-pipeline de la lista de verdad, cambiada por una de juguete con una suite de frenos partida sin
+  // sus partes: si la lista deja de nombrarla, esto se pone rojo
+  const d = tmp();
+  fs.writeFileSync(path.join(d, 'suite-parts.json'), JSON.stringify({ suites: { 'bash-write-juguete.test.js': { parts: 2, seconds: {} } } }));
+  const { out } = brakePartProblems(BRAKE_PART_DIRS.map((x) => (x === PIPE_TESTS ? d : x)));
+  assert.ok(out.includes('bash-write-juguete.p1.test.js no corre en Windows'), out.join('\n'));
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {
