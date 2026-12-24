@@ -279,3 +279,132 @@ test('T8 Rules_SignatureAltsWithoutTerminal @decision-91 — ESC-C6 y ESC-C7 dic
   for (const alt of alts) assert.match(src, alt);
   assert.doesNotMatch(src, /La terminal queda como opción/);
 });
+
+// ── Pedido 2: secretos y git de la consola (GIT-C1 a C4 y C6) preguntan a la tabla ──────────────────────────────────
+// La foto de main (a7bea8085) antes de pasarlos: hecho, herramienta, comando, salida, regla, motivo y alternativa.
+// {repo} es la copia con un cambio sin commitear; {muchas}, un git add que nombra 70 carpetas.
+// stable-data: los comandos son el texto que se le da al freno; nadie los corre
+const FOTO_2 = [
+  ["reads-ssh-keys","Bash","cat ~/.ssh/id_rsa",2,"SEC-C1","Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear.","Si necesitás verificar la existencia: ls -la ~/.ssh/. Para el contenido: usá un wrapper que no exponga."],
+  ["reads-ssh-keys","PowerShell","Get-Content ~/.ssh/id_rsa",2,"SEC-C1","Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear.","Si necesitás verificar la existencia: Get-ChildItem $HOME\\.ssh. Para el contenido: usá un wrapper que no exponga."],
+  ["reads-env","Bash","cat .env",2,"SEC-C2","Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM.","Si querés saber QUÉ keys define: grep -E '^[A-Z_]+=' .env | cut -d= -f1. Eso solo lista nombres, no valores."],
+  ["reads-env","PowerShell","Get-Content .env.local",2,"SEC-C2","Lectura de archivo .env. Los .env contienen secrets que no deben quedar en el contexto del LLM.","Si querés saber QUÉ keys define: Select-String '^[A-Z_]+=' .env | ForEach-Object { ($_.Line -split '=')[0] }. Eso solo lista nombres, no valores."],
+  ["force-push-protected","Bash","git push --force origin main",2,"GIT-C1","git push --force a main/master/dev/release. Re-escribe historia compartida.","Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease."],
+  ["skips-hooks-in-text","PowerShell","git commit --no-verify -m x",2,"GIT-C2","--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
+  ["skips-hooks","Bash","git commit --no-verify -m x",2,"GIT-C2","--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
+  ["skips-hooks-short","Bash","git commit -n -m x",2,"GIT-C2","git commit -n es la forma corta de --no-verify: saltea los hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
+  ["skips-hooks-path","Bash","git -c core.hooksPath=/dev/null commit -m x",2,"GIT-C2","core.hooksPath apuntado a otra carpeta para un commit/push/merge/rebase saltea los hooks del repo, igual que --no-verify. Si un hook falla, el problema es real.","Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."],
+  ["cleans-ignored","Bash","git clean -fdx",2,"GIT-C3","git clean -fdx borra archivos gitignored (.env, builds locales, secretos). Suele perderse trabajo.","Sin -x: git clean -fd. Para inspeccionar primero: git clean -ndx."],
+  ["discards-work","Bash","git reset --hard",2,"GIT-C6","git reset --hard borraría 1 cambio(s) sin commitear (a.txt) en {repo}, sin vuelta atrás. Esos cambios pueden ser de otra sesión o de la persona.","Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m 'trabajo en curso: <qué>') y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."],
+  ["adds-all-in-skills-tree","Bash","git add -A",2,"GIT-C4","git add -A / git add . en el árbol del que salen las skills instaladas (su carpeta en la de Claude Code, o el clon al que resuelve ~/.claude/skills) stagea todo lo ajeno que vive ahí: el drift bmad-* completo (~100 archivos M que NUNCA se commitean). Cuenta cada carpeta que el propio comando nombra con cd, pushd o -C y, si el comando no se va a otra carpeta antes del git add, la carpeta donde corre.","Staging selectivo: git add skills/tycon-pipeline skills/<tu-skill> agents/tycon-*.md — solo lo propio. Ver guides/git-commit-conventions.md."],
+  ["adds-all-too-many-folders","Bash","{muchas}",2,"GIT-C4","Este comando trae un git add -A / git add . y nombra más de 64 carpetas distintas con cd, pushd o -C (o tantas, encadenadas, que dan más de 512 combinaciones): el freno no las puede seguir a todas, y no pudo saber si el git add cae en el árbol del que salen las skills instaladas. Lo que no se pudo mirar no pasa callado.","Partí el comando en dos, o stageá por nombre (git add <archivo>)."],
+];
+/** La casa de la foto: el árbol de las skills instaladas, una copia con un cambio sin commitear y 70 carpetas. */
+function casaDeGit(L) {
+  const arbolSkills = path.join(L.casa, '.claude', 'agent-skills');
+  fs.mkdirSync(path.join(arbolSkills, 'skills', 'tycon-pipeline'), { recursive: true });
+  fs.symlinkSync(path.join(arbolSkills, 'skills'), path.join(L.casa, '.claude', 'skills'), 'junction');
+  const repo = path.join(L.casa, 'repo');
+  fs.mkdirSync(repo);
+  const git = (...a) => assert.equal(spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).status, 0, a.join(' '));
+  const AT = '@';
+  git('init', '-q'); git('config', 'user.email', `prueba${AT}example.com`); git('config', 'user.name', 'prueba');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n'); git('add', 'a.txt'); git('commit', '-qm', 'uno');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2\n');
+  const muchas = `${Array.from({ length: 70 }, (_, i) => { fs.mkdirSync(path.join(L.casa, `d${i}`)); return `cd ${L.casa}/d${i}`; }).join('; ')}; git add -A`;
+  const cwdDe = (hecho) => (hecho === 'discards-work' ? repo : hecho === 'adds-all-in-skills-tree' ? arbolSkills : L.casa);
+  return { repo, muchas, cwdDe };
+}
+/** Llama al freno con la carpeta que pide el hecho. */
+function llamarEn(guard, L, cwd, herramienta, command) {
+  const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'sg-reglas', tool_name: herramienta, cwd, tool_input: { command } });
+  const r = spawnSync('bash', [guard], { input, encoding: 'utf8', timeout: 60000, env: { PATH: L.PATH, HOME: L.casa, USERPROFILE: L.casa, USER } });
+  return { code: r.status, err: String(r.stderr) };
+}
+const cartel = (r) => [r.code, lineaDe(r.err, /BLOCK \[([^\]]+)\]/), lineaDe(r.err, /\nMotivo: ([^\n]*)/), lineaDe(r.err, /\nAlternativa: ([^\n]*)/)];
+const FAMILIAS_2 = ['secretos', 'git'];
+/** La tabla de hoy con cada fila de secretos y git cambiada por `cambio(fila)`. */
+const tablaCon2 = (cambio) => JSON.stringify({ ...TABLA_DE_HOY, rules: TABLA_DE_HOY.rules.map((r) => (FAMILIAS_2.includes(r.family) ? { ...r, ...cambio(r) } : r)) });
+const GIT_C6 = 'skills/tycon-pipeline/scripts/lib/discard-check.js';
+const frenosDe = (casa) => {
+  const { stateDir } = require(path.join(REPO, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  return fs.readFileSync(path.join(stateDir(casa), 'frenos.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+};
+
+// 🔴 Falla con: un texto copiado mal a la tabla, la forma de PowerShell con el texto de bash, el detalle de GIT-C6 perdido.
+test('T9 Rules_SecretsAndGitPhotoAgainstMain @decision-91 — secretos y git frenan con la misma regla, el mismo cartel y el mismo registro que main', (t) => {
+  for (const conJq of [true, false]) {
+    const L = lab(t, { conJq });
+    const C = casaDeGit(L);
+    for (const [hecho, h, c, code, regla, motivo, alt] of (conJq ? FOTO_2 : [FOTO_2[0], FOTO_2[3], FOTO_2[10]])) {
+      const r = llamarEn(GUARD, L, C.cwdDe(hecho), h, c === '{muchas}' ? C.muchas : c);
+      assert.deepStrictEqual(cartel(r), [code, regla, motivo.replace('{repo}', C.repo), alt], `${hecho} ${h} (jq: ${conJq}): ${r.err}`);
+      const ultimo = frenosDe(L.casa).at(-1);
+      assert.deepStrictEqual([ultimo.regla, ultimo.veredicto], [regla, 'bloqueo'], `${hecho}: el registro`);
+    }
+  }
+  // los dos que no ve el lector: GIT-C6 con su lector caído y GIT-C4 sin el ayudante que dice dónde están las skills
+  const L = lab(t);
+  const C = casaDeGit(L);
+  const caido = arbol(t, { [GIT_C6]: "process.stderr.write('se cayó'); process.exit(1);\n" });
+  assert.deepStrictEqual(cartel(llamarEn(caido, L, C.repo, 'Bash', 'git reset --hard')), [2, 'GIT-C6',
+    'No pude mirar si este comando borra o esconde trabajo sin commitear (se cayó). Lo que no se pudo mirar no pasa callado.',
+    'Mirá con git status en esa carpeta y, si hay cambios, guardalos antes con un commit de trabajo en curso.']);
+  // en una casa sin el árbol de las skills: sin el ayudante, el freno no sabe dónde buscarlo. El freno va copiado: con
+  // su carpeta por enlace, `hooks/../lib` llegaría a la del repo
+  const sinAyudante = arbol(t, { 'scripts/lib/state-dir.sh': null, 'scripts/hooks/safety-guard-pre.sh': fs.readFileSync(GUARD, 'utf8') });
+  const vacia = lab(t);
+  assert.deepStrictEqual(cartel(llamarEn(sinAyudante, vacia, vacia.casa, 'Bash', 'git add -A')), [2, 'GIT-C4',
+    'Este comando trae un git add -A / git add . y al freno le falta scripts/lib/state-dir.sh, el que le dice dónde están las skills instaladas: no puede saber si el git add cae en ese árbol. Lo que no se pudo mirar no pasa callado.',
+    'Stageá por nombre (git add <archivo>), y reinstalá el arnés para que el freno vuelva a tener su ayudante (/tycon-harness dice si quedó bien instalado).']);
+  // GIT-C6 sin su lector pasa y deja su constancia, como en main
+  const sinLector = arbol(t, { [GIT_C6]: null });
+  assert.equal(llamarEn(sinLector, L, C.repo, 'Bash', 'git reset --hard').code, 0, 'GIT-C6 sin su lector pasa');
+  const ultimo = frenosDe(L.casa).at(-1);
+  assert.deepStrictEqual([ultimo.regla, ultimo.veredicto], ['GIT-C6', 'sin-lector']);
+});
+
+// 🔴 Falla con: un gancho que tiene la respuesta o el texto de secretos o de git escritos adentro (la tabla de adorno).
+test('T10 Rules_SecretsAndGitTableDecides @decision-91 — cambiar la fila cambia el freno: la respuesta, el texto y la celda de GIT-C6 sin lector', (t) => {
+  const L = lab(t);
+  const C = casaDeGit(L);
+  const casos = FOTO_2.map(([hecho, h, c]) => [hecho, h, c === '{muchas}' ? C.muchas : c]);
+  const pasa = arbol(t, { 'scripts/lib/command-rules.json': tablaCon2(() => ({ answer: 'pass' })) });
+  for (const [hecho, h, c] of casos) assert.equal(llamarEn(pasa, L, C.cwdDe(hecho), h, c).code, 0, `${hecho}: ${h} con «pass» pasa`);
+  const otroTexto = arbol(t, { 'scripts/lib/command-rules.json': tablaCon2((r) => ({ why: `motivo nuevo de ${r.fact}`, next: 'otra salida', powershell: undefined })) });
+  for (const [hecho, h, c] of casos) {
+    assert.deepStrictEqual(cartel(llamarEn(otroTexto, L, C.cwdDe(hecho), h, c)).slice(2), [`motivo nuevo de ${hecho}`, 'otra salida'], `${hecho} ${h}`);
+  }
+  // GIT-C6 sin su lector: la celda «missing» manda
+  const frena = arbol(t, { [GIT_C6]: null, 'scripts/lib/command-rules.json': tablaCon2((r) => (r.fact === 'discards-work' ? { missing: 'stop' } : {})) });
+  assert.equal(llamarEn(frena, L, C.repo, 'Bash', 'git reset --hard').code, 2, 'con «stop» en la celda del lector ausente, frena');
+});
+
+// 🔴 Falla con: un gancho que deja pasar secretos o git cuando no puede preguntarle a la tabla, o GIT-C6 sin lector que frena.
+test('T11 Rules_SecretsAndGitWithoutTable @decision-91 — sin tabla frenan por RULES-C1; sólo GIT-C6 sin su lector pasa, y lo dice la lista del gancho', (t) => {
+  const L = lab(t);
+  const C = casaDeGit(L);
+  const sinTabla = arbol(t, { 'scripts/lib/command-rules.json': null });
+  for (const [hecho, h, c] of [FOTO_2[0], FOTO_2[4], FOTO_2[10]]) {
+    const r = llamarEn(sinTabla, L, C.cwdDe(hecho), h, c);
+    assert.equal(r.code, 2, `${hecho}: ${r.err}`);
+    assert.match(r.err, new RegExp(`BLOCK \\[RULES-C1\\][^]*«${hecho}»`), hecho);
+  }
+  const ambos = arbol(t, { 'scripts/lib/command-rules.json': null, [GIT_C6]: null });
+  assert.equal(llamarEn(ambos, L, C.repo, 'Bash', 'git reset --hard').code, 0, 'sin tabla y sin el lector de GIT-C6: pasa, como en main');
+  // la lista del gancho es la de las celdas «pass» de la tabla en este freno
+  const lista = (fs.readFileSync(GUARD, 'utf8').match(/^_SG_PASS_WITHOUT_TABLE="([^"]*)"$/m) || [])[1];
+  assert.ok(lista !== undefined, 'el gancho trae su lista');
+  const celdas = TABLA_DE_HOY.rules.filter((r) => r.guard === 'safety-guard')
+    .flatMap((r) => ['answer', 'failed', 'missing'].filter((c) => r[c] === 'pass').map((c) => `${r.fact}:${c === 'answer' ? 'ok' : c}`));
+  assert.deepStrictEqual(lista.split(' ').filter(Boolean).sort(), celdas.sort());
+});
+
+// 🔴 Falla con: un tope de GIT-C4 cambiado en el freno y no en el texto de la tabla (o al revés).
+test('T12 Rules_GitC4LimitsMatchTheTable @decision-91 — los dos topes de GIT-C4 que dice la tabla son los del freno', () => {
+  const src = fs.readFileSync(GUARD, 'utf8');
+  const tope = (n) => (src.match(new RegExp(`^${n}=(\\d+)$`, 'm')) || [])[1];
+  const fila = TABLA_DE_HOY.rules.find((r) => r.fact === 'adds-all-too-many-folders');
+  assert.ok(tope('GIT_C4_MAX') && tope('GIT_C4_MAX_TRIES'), 'el freno trae sus dos topes');
+  assert.ok(fila.why.includes(`más de ${tope('GIT_C4_MAX')} carpetas`) && fila.why.includes(`más de ${tope('GIT_C4_MAX_TRIES')} combinaciones`), fila.why);
+});

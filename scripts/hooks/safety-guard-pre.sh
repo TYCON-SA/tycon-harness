@@ -139,8 +139,10 @@ sg_paso() {
 # Al salir por cualquier lado: el rastro (si se pidió) y lo lento. No puede fallar ni cambiar la salida.
 sg_fin() {
   trap - ERR
-  # la decisión ya está tomada: si el reloj vence mientras se anota, no la cambia ni se anota dos veces
-  if [[ -z "$SG_CORTADO" ]]; then trap '' TERM; fi
+  # la decisión ya está tomada: si el reloj vence mientras se anota, no la cambia ni se anota dos veces. Se corta el
+  # vigía, que si no duerme hasta el tope.
+  # tolera: un vigía que ya salió (o que no arrancó) no tiene qué cortar
+  if [[ -z "$SG_CORTADO" ]]; then trap '' TERM; kill "${SG_WATCHER:-x}" 2>/dev/null || true; fi
   sg_trace_fin "${1:-0}" || true
   local mitad=$(( SG_CLOCK_S / 2 ))
   if (( mitad < 2 )); then mitad=2; fi
@@ -189,17 +191,20 @@ sg_clock_fired() {
 }
 trap 'sg_clock_fired' TERM
 _sg_pid=$$
-( (
+# SG_WATCHER es el número del vigía: el freno lo corta al contestar (sg_fin), y el vigía corta su `sleep`
+SG_WATCHER="$( (
+  trap 'kill "$_sg_s" 2>/dev/null; exit 0' TERM
   _sg_id="$(sg_identity "$_sg_pid")"
   [[ "$_sg_id" == *safety-guard-pre.sh* ]] || exit 0
-  sleep "$SG_CLOCK_S" || exit 0
+  sleep "$SG_CLOCK_S" & _sg_s=$!
+  wait "$_sg_s" || exit 0
   # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
   _sg_now="$(sg_identity "$_sg_pid")"
   [[ -n "$_sg_now" && "$_sg_now" == "$_sg_id" && "$_sg_now" == *safety-guard-pre.sh* ]] || exit 0
   kill -TERM "$_sg_pid" 2>/dev/null
   _sg_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do _sg_tree "$c"; kill -KILL "$c" 2>/dev/null; done; }
   _sg_tree "$_sg_pid"
-) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+) </dev/null >/dev/null 2>&1 & echo "$!" )"
 
 # Fail-open: cualquier error inesperado → exit 0 (no bloquear). Si una firma ya pidió la ventana de permiso, la salida
 # 0 la emite igual: sin ella el comando correría sin que la persona lo apruebe.
@@ -714,6 +719,7 @@ block() {
 # este freno no sabe mostrar) frena por `block` con la regla RULES-C1 y un cartel corto. El detalle va por la entrada,
 # nunca como argumento. Se lee en el shell principal (un `exit` de `block` dentro de una tubería no saldría del freno), y
 # cada `read` va en una lista con `||`: la trampa de errores dejaría pasar.
+_SG_PASS_WITHOUT_TABLE="discards-work:missing"
 ask_rules() {
   local _raiz="" _lib _r="" _regla="" _motivo="" _alt=""
   # tolera: sin la raíz no hay tabla, y el freno frena abajo con el cartel corto
@@ -727,6 +733,9 @@ ask_rules() {
     pass) return 0 ;;
     stop) if [[ -n "$_regla" && -n "$_motivo" ]]; then block "$_regla" "$_motivo" "$_alt"; fi ;;
   esac
+  # la única celda que pasa aunque no haya tabla: GIT-C6 sin su lector pasa y lo anota, también sin node (una prueba
+  # compara esta lista con las celdas `pass` de la tabla)
+  [[ " $_SG_PASS_WITHOUT_TABLE " == *" $1:${2:-ok} "* ]] && return 0
   block "RULES-C1" "El reglamento de los frenos no dio una respuesta clara para «$1»${_motivo:+ (${_motivo})}. Lo que no se pudo mirar no pasa callado." \
     "Reinstalá el arnés (/tycon-harness dice si quedó bien instalado)."
 }
@@ -2051,30 +2060,15 @@ _GIT_OPTS="(-[-A-Za-z]+(=|[[:space:]]+)${_GIT_WORD}[[:space:]]+|-[-A-Za-z]+[[:sp
 # abajo en `_git_c1_c3_como_hoy`, se juzga además cuando el lector duda (una comilla sin cerrar, una variable que no se
 # sabe), cuando el ayudante no pudo (sin node, otra salida que 0), y siempre en PowerShell, que el lector común no lee.
 # Casos: scripts/tests/git-safety-check.test.js y los `gitopts-…`/`gitn-…` del banco.
-_GIT_C2_ALT="Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."
+# Lo que contesta cada una, y su texto, lo dice la tabla (scripts/lib/command-rules.json): acá va qué hecho es cada una.
 _git_c1_c3_frena() {
   case "$1" in
-    GIT-C1) block "GIT-C1" \
-      "git push --force a main/master/dev/release. Re-escribe historia compartida." \
-      "Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease." ;;
-    GIT-C2:no-verify) block "GIT-C2" \
-      "--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
-      "$_GIT_C2_ALT" ;;
-    GIT-C2:no-verify-texto) block "GIT-C2" \
-      "--no-verify saltea hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
-      "Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés.
-   ¿Sólo la MENCIONABAS en el texto del commit? Este freno mira el comando entero y no distingue
-   usar la bandera de escribir sobre ella. Escribí el mensaje en un archivo y pasalo con -F: el
-   texto deja de estar en el comando y el freno deja de verlo." ;;
-    GIT-C2:n) block "GIT-C2" \
-      "git commit -n es la forma corta de --no-verify: saltea los hooks (pre-commit, formatters, security checks). Si un hook falla, el problema es real." \
-      "$_GIT_C2_ALT" ;;
-    GIT-C2:hookspath) block "GIT-C2" \
-      "core.hooksPath apuntado a otra carpeta para un commit/push/merge/rebase saltea los hooks del repo, igual que --no-verify. Si un hook falla, el problema es real." \
-      "$_GIT_C2_ALT" ;;
-    GIT-C3) block "GIT-C3" \
-      "git clean -fdx borra archivos gitignored (.env, builds locales, secretos). Suele perderse trabajo." \
-      "Sin -x: git clean -fd. Para inspeccionar primero: git clean -ndx." ;;
+    GIT-C1) ask_rules force-push-protected ;;
+    GIT-C2:no-verify) ask_rules skips-hooks ;;
+    GIT-C2:no-verify-texto) ask_rules skips-hooks-in-text ;;
+    GIT-C2:n) ask_rules skips-hooks-short ;;
+    GIT-C2:hookspath) ask_rules skips-hooks-path ;;
+    GIT-C3) ask_rules cleans-ignored ;;
   esac
 }
 
@@ -2221,17 +2215,13 @@ if [[ "$CMD" == *git* ]] && { [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD
       while IFS= read -r _c6_l; do
         [[ "$_c6_l" == frena=* ]] && _c6_motivos+="${_c6_motivos:+; }${_c6_l#frena=}"
       done < <(printf '%s\n' "$_c6_out")
-      if [[ -n "$_c6_motivos" ]]; then
-        block "GIT-C6" \
-          "${_c6_motivos}. Esos cambios pueden ser de otra sesión o de la persona." \
-          "Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m 'trabajo en curso: <qué>') y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."
-      fi
+      if [[ -n "$_c6_motivos" ]]; then ask_rules discards-work ok bash "$_c6_motivos"; fi
     else
-      block "GIT-C6" \
-        "No pude mirar si este comando borra o esconde trabajo sin commitear (${_c6_out%%$'\n'*}). Lo que no se pudo mirar no pasa callado." \
-        "Mirá con git status en esa carpeta y, si hay cambios, guardalos antes con un commit de trabajo en curso."
+      ask_rules discards-work-unread ok bash "${_c6_out%%$'\n'*}"
     fi
   else
+    # sin la pieza (o sin node) la tabla dice pasar: ask_rules lo sabe también sin node (_SG_PASS_WITHOUT_TABLE, arriba)
+    ask_rules discards-work missing
     constancia GIT-C6 sin-lector
   fi
 fi
@@ -2666,9 +2656,7 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
   # nombres se prueba por identidad (`-ef`), no por texto: el enlace pudo quedar escrito `…/SKILLS`.
   # Sin el ayudante no hay ni el texto ni la carpeta con qué comparar: frena de más, nunca de menos (como ESC-C2).
   if [[ -z "$GIT_C4_CLAUDE" ]]; then
-    block "GIT-C4" \
-      "Este comando trae un git add -A / git add . y al freno le falta scripts/lib/state-dir.sh, el que le dice dónde están las skills instaladas: no puede saber si el git add cae en ese árbol. Lo que no se pudo mirar no pasa callado." \
-      "Stageá por nombre (git add <archivo>), y reinstalá el arnés para que el freno vuelva a tener su ayudante (/tycon-harness dice si quedó bien instalado)."
+    ask_rules adds-all-without-helper
   elif [[ -d "$GIT_C4_ENTRY" ]] && SKILLS_PROBE="$(cd "$GIT_C4_ENTRY" 2>/dev/null && pwd -P)"; then
     if [[ "$SKILLS_PROBE" == */*/* && "${SKILLS_PROBE%/*/*}/skills/tycon-pipeline" -ef "$SKILLS_PROBE" ]]; then SKILLS_TREE="${SKILLS_PROBE%/*/*}"; fi
   elif [[ -L "$GIT_C4_SKILLS" ]] && SKILLS_PROBE="$(cd "$GIT_C4_SKILLS" 2>/dev/null && pwd -P)"; then
@@ -2809,12 +2797,9 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
     if [[ "$GIT_C4_CWD_COUNTS" == "1" ]] && git_c4_in_tree "$CWD"; then SKILLS_TREE_HIT=1; fi
   fi
 
-  if [[ "$SKILLS_TREE_HIT" == "1" ]]; then
-    block "GIT-C4"     "git add -A / git add . en el árbol del que salen las skills instaladas (su carpeta en la de Claude Code, o el clon al que resuelve ~/.claude/skills) stagea todo lo ajeno que vive ahí: el drift bmad-* completo (~100 archivos M que NUNCA se commitean). Cuenta cada carpeta que el propio comando nombra con cd, pushd o -C y, si el comando no se va a otra carpeta antes del git add, la carpeta donde corre."     "Staging selectivo: git add skills/tycon-pipeline skills/<tu-skill> agents/tycon-*.md — solo lo propio. Ver guides/git-commit-conventions.md."
-  fi
-  if [[ "$GIT_C4_OVERFLOW" == "1" ]]; then
-    block "GIT-C4"     "Este comando trae un git add -A / git add . y nombra más de ${GIT_C4_MAX} carpetas distintas con cd, pushd o -C (o tantas, encadenadas, que dan más de ${GIT_C4_MAX_TRIES} combinaciones): el freno no las puede seguir a todas, y no pudo saber si el git add cae en el árbol del que salen las skills instaladas. Lo que no se pudo mirar no pasa callado."     "Partí el comando en dos, o stageá por nombre (git add <archivo>)."
-  fi
+  if [[ "$SKILLS_TREE_HIT" == "1" ]]; then ask_rules adds-all-in-skills-tree; fi
+  # el texto de la tabla dice los dos topes de arriba con sus números (una prueba los compara)
+  if [[ "$GIT_C4_OVERFLOW" == "1" ]]; then ask_rules adds-all-too-many-folders; fi
   # No frenó, y no pudo mirar el árbol: se dice al terminar el guion (ver el punto 2 de arriba).
   # Con una firma esperando la ventana de permiso, o aprobada con su aviso, no hay nada que avisar: esa salida ya escribe
   # su JSON, que un segundo documento rompería, y la persona ya mira el comando en ella.

@@ -152,3 +152,16 @@ test('T7 SafetyGuardClock_LongPowerShellAdd_DoesNotCrawl @T-1011 — un git add 
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.ms < 10000, `tardó ${r.ms} ms con un comando de ${command.length} caracteres`);
 });
+
+test('T8 SafetyGuardClock_AnswerCutsTheWait @decision-91 — al contestar, el freno corta el sleep de su reloj: no queda vivo hasta el tope', { skip: SKIP }, async () => {
+  // 🔴 rojo si: el vigía sigue durmiendo después de que el freno contestó (con muchas sesiones se juntan decenas).
+  const vivos = () => (spawnSync('pgrep', ['-f', '^sleep 47$'], { encoding: 'utf8' }).stdout.match(/\d+/g) || []).length;
+  const antes = vivos();
+  for (const command of ['ls', 'rm -rf /']) {
+    const r = correr(command, { env: { TYCON_SAFETY_TIMEOUT_S: '47' } });
+    assert.strictEqual(r.status, command === 'ls' ? 0 : 2, r.stderr);
+  }
+  let quedan = vivos();
+  for (let i = 0; i < 40 && quedan > antes; i++) { await new Promise((ok) => setTimeout(ok, 50)); quedan = vivos(); }
+  assert.ok(quedan <= antes, `quedaron ${quedan - antes} sleep del reloj vivos después de contestar`);
+});
