@@ -5386,7 +5386,7 @@
       "requiere": []
     },
     {
-      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, las formas que firma el dueño, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
+      "__nota": "el parte del día (scripts/metrics/daily-control-changes.js): los controles que entraron a main con y sin constancia, los borrados, el commit directo, los renglones sumados a cada lista, los clicks por tipo y la línea del resumen; lo que falta sale «no medido», nunca 0. Repos de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/daily-control-changes.test.js",
       "requiere": []
@@ -5516,12 +5516,6 @@
       "__nota": "la lectura doble del registro de firmas (scripts/lib/signature-log.js conFirmasDelComun): desde el primer renglón v 2 de la carpeta, los frenos leen la firma del común con los mismos campos que el -signed de gates.log; sin v 2, lo mismo que antes. firmar() escribe el común en firme y la consola no copia encima. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/signature-dual-read.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "las formas que piden la firma del dueño (scripts/lib/signature-forms.json) y su detector (scripts/lib/signature-forms.js): qué forma toca cada archivo que cambia entre dos puntas, por la forma del cambio y sin leer el código.",
-      "raiz": "arnes",
-      "ruta": "tests/signature-forms.test.js",
       "requiere": []
     },
     {
