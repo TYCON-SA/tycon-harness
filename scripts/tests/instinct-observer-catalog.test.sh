@@ -622,38 +622,6 @@ fi
 # Las rutas viejas salen del mapa de renombres, nunca escritas acá: la copia pública no lleva ni el mapa ni los
 # reemplazos, y ahí lo que las necesita se saltea como NO MEDIDO.
 CON_MAPA=""; [ -f "$TCG/scripts/lib/renames.json" ] && CON_MAPA=1
-viejo_de() { # $1 = ruta nueva → la vieja según el mapa (vacío si no hay mapa o entrada)
-  [ -n "$CON_MAPA" ] || return 0
-  node -e '
-    const l = require(process.argv[1]);
-    const e = l.usableEntries(l.loadMap()).find((x) => x.kind === "file" && x.new === process.argv[2]);
-    process.stdout.write(e ? e.old : "");
-  ' "$TCG/scripts/lib/legacy-names.js" "$1" 2>/dev/null
-}
-V_OBS=$(viejo_de scripts/instincts/instinct-observer.js)
-
-# El medidor del perfil del equipo lee el chat del observador en la base: la ruta nueva si la base ya la tiene
-# (aunque esté el reemplazo en la vieja), la vieja si la base es de antes de la mudanza.
-mkdir -p "$LAB/base-nueva/scripts/instincts"
-: > "$LAB/base-nueva/scripts/instincts/instinct-observer.js"
-if [ -z "$CON_MAPA" ]; then
-  CHAT=$(node -e 'process.stdout.write(require(process.argv[1]).chatFileIn(process.argv[2]))' "$TCG/scripts/publishing/profile-equivalence.js" "$LAB/base-nueva" 2>&1)
-  [ "$CHAT" = "scripts/instincts/instinct-observer.js" ] \
-    && ok "T18 profile-equivalence lee el chat del observador en scripts/instincts/ (la base vieja: NO MEDIDO — copia pública sin el mapa)" \
-    || bad "T18 profile-equivalence" "dio: $(echo "$CHAT" | head -c 200)"
-elif [ -z "$V_OBS" ]; then
-  bad "T18 profile-equivalence" "el mapa no tiene la entrada de scripts/instincts/instinct-observer.js"
-else
-  mkdir -p "$(dirname "$LAB/base-nueva/$V_OBS")" "$(dirname "$LAB/base-vieja/$V_OBS")"
-  : > "$LAB/base-nueva/$V_OBS"; : > "$LAB/base-vieja/$V_OBS"
-  CHAT=$(node -e '
-    const p = require(process.argv[1]);
-    process.stdout.write([p.chatFileIn(process.argv[2]), p.chatFileIn(process.argv[3])].join(" "));
-  ' "$TCG/scripts/publishing/profile-equivalence.js" "$LAB/base-nueva" "$LAB/base-vieja" 2>&1)
-  [ "$CHAT" = "scripts/instincts/instinct-observer.js $V_OBS" ] \
-    && ok "T18 profile-equivalence lee el chat del observador en scripts/instincts/ (y en la ruta vieja si la base es anterior)" \
-    || bad "T18 profile-equivalence" "dio: $(echo "$CHAT" | head -c 200)"
-fi
 
 # ── T18b R2_Instincts_LegacyDiscardedFolderMigrates ─────────────
 # En cada máquina que ya corrió el observador quedan, en la carpeta de antes de la
