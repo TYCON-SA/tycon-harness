@@ -67,7 +67,8 @@
     ] },
     { "name": "hechos", "what": "el lector de comandos y el registro de las firmas", "paths": [
       "scripts/lib/command-readers.js", "scripts/lib/command-tokens.js", "scripts/lib/guard-record.js",
-      "scripts/lib/shell-parse.js", "scripts/lib/signature-log.js", "scripts/lib/signatures.js",
+      "scripts/lib/shell-parse.js", "scripts/lib/shell-parse-texts.js", "scripts/lib/signature-log.js",
+      "scripts/lib/signatures.js",
       "scripts/lib/signed-record-approval.js", "skills/tycon-pipeline/scripts/lib/command-vars.js",
       "skills/tycon-pipeline/scripts/lib/command-vars-dual.js",
       "skills/tycon-pipeline/scripts/lib/signed-record-folder.js"
