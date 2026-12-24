@@ -203,3 +203,26 @@ test('PipelinesSalvo_PublishableTree_SeesOperationsModelsAsPublished', () => {
   assert.match(text, /pipelines\/operations\/enlace\.yml/, 'el enlace del modelo de operaciones, que se publica');
   assert.doesNotMatch(text, /pipelines\/equipo\/enlace\.yml/, 'el del pipeline del equipo no: sigue afuera');
 });
+
+// La tabla «Exclusiones fijas» de la guía de la publicación (y su traducción) dice lo mismo que ALWAYS_EXCLUDED: cada
+// exclusión de cada repo, y ninguna de más. En la celda, sólo lo que va entre backticks es un glob; `x/` es `x/**`.
+// 🔴 mutación: sacar una entrada de ALWAYS_EXCLUDED, o una de la tabla, y la prueba nombra cuál falta.
+test('FixedExclusions_GuideTable_MatchesAlwaysExcluded', () => {
+  const control = require(path.join(ROOT, 'scripts', 'ci', 'check-publishable-tree.js'));
+  const expected = new Set(control.ALWAYS_EXCLUDED.map((x) => `${x.source} ${x.glob}`));
+  const guides = [['mirror-publishing.md', '| Repo | Nunca sale | Por qué |'], ['mirror-publishing.en.md', '| Repo | Never goes out | Why |']];
+  for (const [guide, header] of guides) {
+    const lines = fs.readFileSync(path.join(ROOT, 'guides', 'maintaining', guide), 'utf8').split('\n');
+    const start = lines.indexOf(header);
+    assert.ok(start >= 0, `${guide}: no encuentro la tabla de las exclusiones fijas`);
+    const found = new Set();
+    for (const line of lines.slice(start + 2)) {
+      if (!line.startsWith('|')) break;
+      const [, repo, cell] = line.split('|').map((c) => c.trim());
+      if (repo !== 'arnes' && repo !== 'agent-skills') continue;
+      for (const m of cell.matchAll(/`([^`]+)`/g)) found.add(`${repo} ${m[1].endsWith('/') ? `${m[1]}**` : m[1]}`);
+    }
+    assert.deepStrictEqual([...expected].filter((e) => !found.has(e)), [], `${guide}: exclusiones del control que la tabla no nombra`);
+    assert.deepStrictEqual([...found].filter((e) => !expected.has(e)), [], `${guide}: la tabla nombra exclusiones que el control no tiene`);
+  }
+});

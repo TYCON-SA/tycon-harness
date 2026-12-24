@@ -224,21 +224,23 @@ function unifiedCheckout(repo) {
 }
 /**
  * ¿El repo de mantenimiento adelgazado? Lo dice su lista de lo que repite del público, leída del commit `commit` (el de
- * antes de lo que se mira), no del disco: una marca que llega con el mismo cambio no apaga el freno.
+ * antes de lo que se mira), no del disco: una marca que llega con el mismo cambio no apaga el freno. Sin commit o sin
+ * el archivo, no lo es; el archivo que está y no se lee es «no pude mirar», nunca un «no lo es» callado.
  */
+function thinLayout(repo, commit = 'HEAD') {
+  if (!commit) return false;
+  const r = exporter.git(repo, ['show', `${commit}:.tycon/internal-forms.json`]);
+  if (r.status !== 0) return false;
+  try { return JSON.parse(r.stdout).layout === 'thin'; } catch {
+    throw new CouldNotLook(`.tycon/internal-forms.json del commit ${String(commit).slice(0, 7)} no es JSON válido: no sé si es el repo adelgazado`);
+  }
+}
 /**
  * La misma marca, leída del disco: sólo dice DÓNDE buscar (el árbol armado trae las dos fuentes en su raíz, aunque no
  * esté commiteado). Nunca decide si un freno mira o no: eso lo hace `thinLayout`.
  */
 function thinMarkOnDisk(repo) {
   try { return JSON.parse(fs.readFileSync(path.join(repo, '.tycon', 'internal-forms.json'), 'utf8')).layout === 'thin'; } catch { return false; }
-}
-function thinLayout(repo, commit = 'HEAD') {
-  if (!commit) return false;
-  try {
-    const r = exporter.git(repo, ['show', `${commit}:.tycon/internal-forms.json`]);
-    return r.status === 0 && JSON.parse(r.stdout).layout === 'thin';
-  } catch { return false; }
 }
 
 /** Un lector de objetos por sha, con memoria, por repo. */

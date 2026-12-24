@@ -147,7 +147,14 @@ test('NewNames_ThinMarkArrivingWithTheChange_DoesNotSilence', () => {
   commit(l.arnes, 'la marca y un nombre juntos');
   r = brake(l, { args: ['--range', 'HEAD~1...HEAD', '--json'] });
   assert.doesNotMatch(r.stdout, /"outcome":\s*"not-applicable"/, r.out);
-  assert.notStrictEqual(r.code, 0, r.out);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /perfil-equipo\.json/);
+  // una marca que está en el commit de antes y no se lee: «no pude mirar» con el archivo, nunca un verde
+  write(l.arnes, { '.tycon/internal-forms.json': '{ roto' }); git(l.arnes, ['add', '-A']); commit(l.arnes, 'la marca rota');
+  stage(l.arnes, { 'guides/y.md': withNameText });
+  r = brake(l);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /internal-forms\.json[^\n]*no es JSON válido/);
 });
 
 // ── el árbol del equipo (el perfil o la lista, sin ser el público ni el adelgazado): no sé qué se publica ──────────
