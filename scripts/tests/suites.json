@@ -8087,6 +8087,12 @@
       "requiere": []
     },
     {
+      "__nota": "la función común que lee las opciones (scripts/lib/cli-options.js): lo que contesta cada programa que la usa a una opción desconocida, sin valor, vacía, repetida o con dos errores, letra por letra.",
+      "raiz": "arnes",
+      "ruta": "tests/cli-options.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "ninguna llamada a git del arnés lleva la credencial en sus argumentos: va en el entorno de ese git (GIT_CONFIG_*).",
       "raiz": "arnes",
       "ruta": "tests/git-credential-args.test.js",
