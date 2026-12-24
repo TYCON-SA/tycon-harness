@@ -585,19 +585,34 @@ function sinMayoresDeEcho(cmd) {
 /**
  * Las palabras de Set-Content, Out-File y Add-Content que no son opciones, hasta el fin de la instrucción: la ruta puede
  * ir después de una opción con valor (`-Encoding utf8 notas.md`), y el valor cuenta también. Con `soloVariables`, sólo
- * las que empiezan con `$` o `(`. Una expresión entre paréntesis (`(Join-Path $HOME "x")`) es una sola palabra.
+ * las que empiezan con `$` o `(`. Una expresión entre paréntesis (`(Join-Path $HOME "x")`) es una sola palabra. Un
+ * `Join-Path` con la casa o la carpeta actual y un texto escrito (`(Join-Path $HOME "notas/x")`) es la ruta que arma:
+ * `$HOME/notas/x`.
  */
 function rutasDePowerShell(texto, soloVariables) {
   const out = [];
   for (const p of String(texto).matchAll(/\b(?:Set-Content|Out-File|Add-Content)\b(?=([^\n;|&]*))/gi)) {
     for (const palabra of palabrasDePowerShell(p[1])) {
       // `-Path:<ruta>`: el valor pegado a la opción con dos puntos cuenta como una palabra más
-      const w = /^-\w+:(?!$)/.test(palabra) ? palabra.slice(palabra.indexOf(':') + 1) : palabra;
+      const w = rutaDeJoinPath(/^-\w+:(?!$)/.test(palabra) ? palabra.slice(palabra.indexOf(':') + 1) : palabra);
       const m = soloVariables ? /^[$(][^\s'"]*/.exec(w) : /^(['"]?)([^\s'"-][^\s'"]*)\1(?=\s|$)/.exec(w) || /^(['"]?)([^\s'"-][^\s'"]*)/.exec(w);
       if (m) out.push(soloVariables ? m[0] : m[2]);
     }
   }
   return out;
+}
+
+// `(Join-Path <base> "<resto>")` o `$(…)`, también con `-Path`/`-ChildPath`: la casa (`$HOME`, `$env:HOME`,
+// `$env:USERPROFILE`, `~`) o la carpeta actual (`(Get-Location)`, `$PWD`, `.`) y un texto escrito
+const JOIN_PATH = /^\$?\(\s*Join-Path\s+(?:-Path\s+)?(\$HOME|\$\{HOME\}|\$env:(?:HOME|USERPROFILE)|~|\(Get-Location\)|\$PWD|\.)\s+(?:-ChildPath\s+)?(['"]?)([^'"\s$()`]+)\2\s*\)$/i;
+// Las barras, con la regla de rutas del pipeline; sin esa pieza, el Join-Path queda como la expresión entera, como antes.
+function rutaDeJoinPath(w) {
+  const m = JOIN_PATH.exec(w);
+  if (!m) return w;
+  let forma;
+  try { forma = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')); } catch { return w; }
+  const resto = forma.slashPath(m[3].replace(/^[\\/]+/, ''));
+  return /^(?:\(Get-Location\)|\$PWD|\.)$/i.test(m[1]) ? resto : `$HOME/${resto}`;
 }
 
 /** Las palabras de un renglón de PowerShell, con cada `( … )` y cada texto entre comillas adentro de la suya. */
