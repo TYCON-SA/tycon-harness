@@ -103,7 +103,7 @@ function conTrampa(fn) {
 // T1 QuienFirma_ContestaConReglaYMotivo
 // 🔴 Falla con: un lugar único que contesta sin decir qué regla decidió, o que da «nadie» sin el contexto de la ventana.
 test('T1 QuienFirma_ContestaConReglaYMotivo @story-10.35 @ac-1', () => {
-  for (const id of ['plan-approval', 'escape:TYCON_SAFETY_OFF', 'lost-run', 'control-change']) {
+  for (const id of ['plan-approval', 'escape:TYCON_NEW_NAMES', 'lost-run', 'control-change']) {
     const r = QF(M.pedido(ESC, 'delegated-confirmed', id));
     assert.ok(WS.QUIENES.includes(r.quien), `${id}: ${JSON.stringify(r)}`);
     assert.ok(typeof r.regla === 'string' && r.regla && WS.REGLAS.includes(r.regla), `${id}: regla ${r.regla}`);

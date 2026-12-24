@@ -281,6 +281,7 @@
 /scripts/lib/sandbox-home.js @TYCON-SA/harness-owners
 /scripts/lib/script-output.js @TYCON-SA/harness-owners
 /scripts/lib/sensitive-paths.json @TYCON-SA/harness-owners
+/scripts/lib/session-cap-verdict.js @TYCON-SA/harness-owners
 /scripts/lib/session-model.js @TYCON-SA/harness-owners
 /scripts/lib/session-name.js @TYCON-SA/harness-owners
 /scripts/lib/session-peek.js @TYCON-SA/harness-owners

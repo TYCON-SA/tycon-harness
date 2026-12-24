@@ -17,16 +17,18 @@
  * variable de afuera) y el texto trae `claude` como palabra de comando, cuenta como que abre.
  *
  * QUÉ HACE. Sólo si el comando abre, cuenta con `capCheck` de scripts/tools/coordination.js, la misma cuenta que `open`.
- * En el tope niega y da el comando de `open`, que espera turno. Si no puede contar, niega igual y nombra lo que no pudo
- * leer: no se abre a ciegas. Debajo del tope deja pasar y anota la sesión en `opened.json` con `noteOpened` (la misma de
- * `open`), para que cuente desde ya; si no la puede anotar, niega. Si el freno mismo falla al decidir, decide una
+ * En el tope niega y da el comando de `open`, que espera turno. Lo que no se pudo leer decide como en `open`
+ * (`unreadVerdict`): sin el tope, sin la carpeta de las sesiones, sin el registro de aperturas o sin poder contar nada,
+ * niega; si no leyó otra cosa,
+ * deja pasar cuando lo contado da lugar y le avisa al agente qué no leyó. Debajo del tope deja pasar y anota la sesión en `opened.json` con `noteOpened`
+ * (la misma de `open`), para que cuente desde ya; si no la puede anotar, niega. Si el freno mismo falla al decidir, decide una
  * expresión sobre el texto crudo: con `claude` como palabra de comando niega, sin ella deja.
  *
  * QUÉ NO HACE. No mira la terminal de la persona: ahí abre lo que quiera. No tiene interruptor: el tope se cambia con
  * `coordination.max_working`, y subirlo lo decide una persona. No sugiere subirlo.
  *
  * Cada negativa deja una línea en `frenos.jsonl` (scripts/lib/guard-record.js), sin el texto del comando.
- * Salida: exit 2 niega (el comando no corre) · exit 0 deja pasar.
+ * Salida: exit 2 niega (el comando no corre) · exit 0 deja pasar; con aviso, un JSON con `additionalContext`.
  */
 
 // El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
@@ -423,9 +425,13 @@ function decidir(evento, opts = {}) {
     const espera = opts.lockWaitMs == null ? LOCK_WAIT_MS : Number(opts.lockWaitMs);
     const d = C.withOpenLock(base.home, espera, () => {
       let c;
-      try { c = C.capCheck(base); } catch (e) { c = { problems: [`el estado de la máquina (${String((e && e.message) || e).split('\n')[0]})`] }; }
-      if (c.problems && c.problems.length) {
-        return niega('no-pude-contar', `No abro otra sesión de fondo: no pude contar las sesiones de la máquina (no pude leer ${c.problems.join(' · ')}). Sin contarlas no se abre a ciegas, igual que con coordination.js open. ${salida}, o arreglá lo que no se pudo leer.`);
+      // sin ninguna cuenta no se sabe nada: niega. Con cuenta, lo que no leyó decide como en `open`
+      try { c = C.capCheck(base); } catch (e) {
+        return niega('no-pude-contar', `No abro otra sesión de fondo: no pude contar las sesiones de la máquina (no pude leer el estado de la máquina: ${String((e && e.message) || e).split('\n')[0]}). Sin contarlas no se abre a ciegas, igual que con coordination.js open. ${salida}, o arreglá lo que no se pudo leer.`);
+      }
+      const sinLeer = C.unreadVerdict(c);
+      if (sinLeer.niega) {
+        return niega('no-pude-contar', `No abro otra sesión de fondo: ${sinLeer.niega}, y sin eso no sé si hay lugar, igual que con coordination.js open. ${salida}, o arreglá lo que no se pudo leer.`);
       }
       if (c.atCap) {
         const nombres = c.working.map((w) => w.session).join(', ');
@@ -439,7 +445,7 @@ function decidir(evento, opts = {}) {
       try { C.noteOpened({ home: base.home, now, name: nombreSesion, cwd: cwd || '', bg: lectura.porque === 'lleva --bg' && nombreSesion === lectura.nombre }); } catch (e) {
         return niega('no-pude-contar', `No abro otra sesión de fondo: no la pude anotar en ${path.join(C.coordinationDir(base.home), 'opened.json')} (${(e && (e.code || e.message)) || e}), y sin anotarla no contaría para el tope. ${salida}, o arreglá ese archivo.`);
       }
-      return { deny: false, noted: nombreSesion };
+      return { deny: false, noted: nombreSesion, ...(sinLeer.aviso ? { aviso: sinLeer.aviso } : {}) };
     });
     if (d && Object.prototype.hasOwnProperty.call(d, 'deny')) return d;
     // Vencido también entre dos frenos: si el que tiene el candado tarda en contar lo que espera revisión (hasta 5 s), el
@@ -474,7 +480,11 @@ function main() {
   }
   if (evento.hook_event_name && evento.hook_event_name !== 'PreToolUse') return 0;
   const d = decidir(evento);
-  if (!d.deny) return 0;
+  if (!d.deny) {
+    // lo que no se leyó y no frenó se le dice al agente, sin negar
+    if (d.aviso) process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${TAG} ${d.aviso}` } })}\n`);
+    return 0;
+  }
   anotarNegativa(d.motivo, (evento.tool_input || {}).command, evento.session_id);
   process.stderr.write(`🔴 ${TAG} ${d.message}\n`);
   return 2;

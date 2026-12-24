@@ -2,13 +2,16 @@
 // retired-escape-docs.test.js — ninguna guía ofrece un escape que ya no apaga nada.
 //
 // Lo que no se puede perder:
-//   · la lista de escapes retirados sale del catálogo de firmas (el campo `retired` de scripts/lib/signatures.js), nunca
-//     de una lista escrita acá: un escape que se retire después entra solo;
+//   · la lista de escapes retirados sale de las firmas retiradas del catálogo (RETIRED de scripts/lib/signatures.js, los
+//     que empiezan con «escape:»), nunca de una lista escrita acá: un escape que se retire después entra solo;
+//   · un escape retirado ya no es firma del catálogo: no se pide, no está en las tablas de la guía ni en lo que sólo se
+//     firma en la terminal;
 //   · cada párrafo, viñeta o fila de tabla de los .md publicados que nombra un escape retirado dice que ya no apaga nada,
 //     o figura en EXCEPCIONES con su archivo, un fragmento de su texto y el motivo; una excepción cuyo texto ya no
 //     aparece hace fallar la prueba;
 //   · las guías que ofrecían esos escapes como salida dicen la de hoy: la emergencia que la persona firma en su terminal;
-//   · un perfil del equipo que nombra un escape retirado se sigue leyendo: la marca no cambia los ids;
+//   · un perfil del equipo que nombra un escape retirado se sigue leyendo: el lector lo saca de la lista, avisa y deja las
+//     demás firmas como estaban;
 //   · sin escapes retirados en el catálogo, o sin guías que recorrer, la prueba sale roja: no da verde sin medir.
 //
 // Cubre sólo los escapes retirados del catálogo: una afirmación nueva sobre otra cosa sigue sin control.
@@ -39,13 +42,14 @@ const EXCEPCIONES = [
     motivo: 'la misma frase que en castellano: dice qué no se aprueba con un click; lo demás lo dice la sección de la emergencia' },
   { archivo: 'guides/safety-guard.en.md', fragmento: 'rewrote the command with `TYCON_SAFETY_OFF=1` on its own and committed',
     motivo: 'el mismo caso que en castellano, contado en pasado' },
-  { archivo: 'guides/owner-signatures.md', fragmento: '| `escape-phrases` | `escape:TYCON_SAFETY_OFF`, `escape:TYCON_PROD_LINT`',
-    motivo: 'la tabla generada de los grupos lista ids: el grupo los sigue trayendo para que un perfil viejo se lea igual' },
+  { archivo: 'skills/tycon-pipeline/SKILL.md', fragmento: '`STOP_AUTONOMY` · `TYCON_NO_DEEP_REVIEW` ·',
+    motivo: 'la lista de variables del pipeline: TYCON_NO_DEEP_REVIEW sigue siendo un pedido de saltear el pase, que sin la firma adversarial-skip corre igual; lo retirado es su firma' },
 ];
 
-/** Los escapes retirados del catálogo: id, nombre de la variable y la salida que queda. Lanza si no hay ninguno. */
+/** Los escapes retirados del catálogo: id, nombre de la variable y qué hacía. Lanza si no hay ninguno. */
 function retirados(cat) {
-  const r = (cat.SIGNATURES || []).filter((s) => s.retired).map((s) => ({ id: s.id, nombre: s.id.replace(/^escape:/, ''), salida: s.retired }));
+  const r = Object.entries(cat.RETIRED || {}).filter(([id]) => id.startsWith('escape:'))
+    .map(([id, hacia]) => ({ id, nombre: id.replace(/^escape:/, ''), hacia }));
   if (!r.length) throw new Error('la prueba no mide nada: el catálogo de firmas no trae ningún escape retirado');
   return r;
 }
@@ -185,38 +189,28 @@ test('Ollama_LosTresEscapes (T8) @story-8.261 @ac-8', () => {
   }
 });
 
-test('Firmas_LosRetiradosEnLaTabla (T9) @story-8.261 @ac-9 @ac-16', () => {
+test('Firmas_LosRetiradosFueraDelCatalogo (T9) @story-8.261 @ac-9 @ac-16', () => {
   const cat = require(CATALOGO);
   const r = retirados(cat);
-  assert.deepStrictEqual(r.map((x) => x.id).sort(), ['escape:TYCON_PROD_LINT', 'escape:TYCON_SAFETY_OFF']);
-  // la marca no cambia lo que leen los demás: el id, el comando y la lista de lo que sólo se firma en la terminal
-  assert.strictEqual(cat.SIGNATURES.find((s) => s.id === 'escape:TYCON_SAFETY_OFF').command, 'TYCON_SAFETY_OFF=1 <comando>');
-  assert.strictEqual(cat.SIGNATURES.find((s) => s.id === 'escape:TYCON_PROD_LINT').command, 'TYCON_PROD_LINT=0 <comando>');
-  assert.deepStrictEqual([...cat.ONLY_IN_TERMINAL], ['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'emergency']);
+  assert.deepStrictEqual(r.map((x) => x.id).sort(), ['escape:TYCON_NO_DEEP_REVIEW', 'escape:TYCON_PROD_LINT', 'escape:TYCON_SAFETY_OFF']);
+  // un escape retirado ya no es firma: nada lo pide, no está en la tabla de niveles ni en lo que sólo se firma en la terminal
+  assert.deepStrictEqual([...cat.ONLY_IN_TERMINAL], ['emergency']);
   const guia = leer('guides/owner-signatures.md');
   const filas = guia.split('\n');
   for (const x of r) {
-    assert.ok(x.salida.startsWith(EMERGENCIA), `${x.id}: la salida no es la emergencia (${x.salida})`);
-    const s = cat.SIGNATURES.find((f) => f.id === x.id);
-    const l = cat.LEVELS.find((f) => f.id === x.id);
-    for (const [campo, v] of [['approves', s.approves], ['ifWrong', s.ifWrong], ['LEVELS.approves', l.approves]]) assert.match(v, /retirada/, `${x.id}: ${campo} no dice que está retirada`);
-    for (const [campo, v] of [['approvesEn', s.approvesEn], ['LEVELS.approvesEn', l.approvesEn]]) assert.match(v, /retired/, `${x.id}: ${campo} no dice que está retirada`);
-    assert.doesNotMatch(s.ifWrong, /corre sin freno|corre sin que nadie mire/, `${x.id}: la consecuencia todavía dice que corre sin control`);
-    // la tabla de las firmas: la fila del id que no es la de la tabla de niveles (ésa sigue con «3 · irreversible»)
-    const firma = filas.find((f) => f.startsWith(`| \`${x.id}\` | `) && !f.startsWith(`| \`${x.id}\` | 3 ·`));
-    assert.ok(firma, `${x.id}: falta su fila en la tabla de las firmas`);
-    assert.ok(firma.includes('retirada: ya no apaga nada; la salida es la emergencia'), `${x.id}: la fila no dice que está retirada: ${firma}`);
-    assert.ok(firma.includes(`\`${x.salida}\``), `${x.id}: la fila no trae el comando de la emergencia: ${firma}`);
-    const nivel = filas.find((f) => f.startsWith(`| \`${x.id}\` | 3`));
-    assert.ok(nivel && /retirada/.test(nivel) && /ya nada la pide/.test(nivel), `${x.id}: la fila de niveles no dice que está retirada: ${nivel}`);
+    assert.strictEqual(cat.isId(x.id), false, `${x.id}: sigue siendo un id del catálogo`);
+    assert.ok(!cat.LEVELS.some((l) => l.id === x.id), `${x.id}: sigue en la tabla de niveles`);
+    assert.ok(!cat.SIGNATURES.some((s) => s.covers.includes(x.id)), `${x.id}: una firma todavía lo cubre`);
+    assert.ok(x.hacia && x.hacia.length > 20, `${x.id}: la lista de retiradas no dice qué hacía`);
+    assert.ok(!filas.some((f) => f.startsWith(`| \`${x.id}\` | `)), `${x.id}: todavía tiene una fila en las tablas de la guía`);
   }
   const porQue = tramo(guia, /^`emergency` todavía no tiene una firma de hoy/, /^$/);
   assert.match(porQue, /retiradas/);
   assert.match(porQue, /approvals\.owner_only/);
-  const pendiente = tramo(leer('guides/safety-guard.md'), /^`escape:TYCON_SAFETY_OFF` y `escape:TYCON_PROD_LINT` siguen en el catálogo de firmas/, /^$/);
+  const pendiente = tramo(leer('guides/safety-guard.md'), /^`escape:TYCON_SAFETY_OFF` y `escape:TYCON_PROD_LINT` ya no son firmas del catálogo/, /^$/);
   assert.match(pendiente, /retiradas/);
   assert.match(pendiente, /approvals\.owner_only/);
-  assert.doesNotMatch(pendiente, /tanda aparte/, 'safety-guard.md todavía promete retirarlas en otra tanda');
+  assert.match(pendiente, /emergencia/);
 });
 
 test('Docs_NingunParrafoOfreceUnEscapeRetirado (T10) @story-8.261 @ac-10', () => {
@@ -237,7 +231,8 @@ test('Docs_NingunParrafoOfreceUnEscapeRetirado (T10) @story-8.261 @ac-10', () =>
 
 test('RetiredDocs_SinRetiradosNoMide (T12) @story-8.261 @ac-12', () => {
   const cat = require(CATALOGO);
-  const sinRetirados = { SIGNATURES: cat.SIGNATURES.map((s) => ({ ...s, retired: undefined })) };
+  const sinRetirados = { RETIRED: Object.fromEntries(Object.entries(cat.RETIRED).filter(([id]) => !id.startsWith('escape:'))) };
+  assert.ok(Object.keys(sinRetirados.RETIRED).length, 'quedan retiradas que no son escapes: la prueba mira que no las cuente');
   assert.throws(() => retirados(sinRetirados), /la prueba no mide nada/);
   assert.throws(() => retirados({}), /la prueba no mide nada/);
   const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'retired-docs-vacia-'));
@@ -249,11 +244,11 @@ test('RetiredDocs_SinRetiradosNoMide (T12) @story-8.261 @ac-12', () => {
   }
 });
 
-test('Perfil_ConEscapesRetirados_IdsSiguenValidos (T13) @story-8.261 @ac-13', () => {
+test('Perfil_ConEscapesRetirados_SeLeeSinEllos (T13) @story-8.261 @ac-13', () => {
   const cat = require(CATALOGO);
-  for (const id of ['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT']) {
-    assert.strictEqual(cat.isId(id), true, `${id}: isId`);
-    assert.deepStrictEqual(cat.expand(id), [id], `${id}: expand`);
+  for (const x of retirados(cat)) {
+    assert.strictEqual(cat.isId(x.id), false, `${x.id}: isId`);
+    assert.strictEqual(cat.isRetired(x.id), true, `${x.id}: isRetired`);
   }
   const config = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js'));
   const tmp = [];
@@ -266,15 +261,20 @@ test('Perfil_ConEscapesRetirados_IdsSiguenValidos (T13) @story-8.261 @ac-13', ()
     return config.cargar({ env: {}, home, arnes });
   };
   try {
-    let c = cargar({ approvals: { owner_only: ['escape:TYCON_SAFETY_OFF'] } });
-    assert.deepStrictEqual(c.errores, [], 'owner_only con un escape retirado se lee sin errores');
-    assert.deepStrictEqual(c.valores.approvals.owner_only, ['escape:TYCON_SAFETY_OFF'], 'owner_only se lee entero');
-    c = cargar({ approvals: { delegated_signing: ['escape:TYCON_PROD_LINT'] } });
-    assert.deepStrictEqual(c.errores, [], 'el id retirado no es desconocido');
-    const aviso = c.ignoradas.find((x) => x.clave === 'approvals.delegated_signing');
-    assert.ok(aviso, 'delegated_signing con un escape de nivel 3 se descarta con su aviso');
-    assert.match(aviso.motivo, /escape:TYCON_PROD_LINT \(nivel 3\).*no se delega/);
-    assert.doesNotMatch(aviso.motivo, /desconocid/);
+    // la lista de sólo del dueño de un perfil escrito antes, con los tres retirados entre las demás firmas
+    const viejos = ['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NO_DEEP_REVIEW'];
+    const quedan = ['adversarial-skip', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE', 'escape:DOD_BYPASS', 'escape:no-deep-review', 'escape:dod_runtime_exempt'];
+    let c = cargar({ approvals: { owner_only: [quedan[0], viejos[0], viejos[1], ...quedan.slice(1, 4), viejos[2], ...quedan.slice(4)] } });
+    assert.deepStrictEqual(c.errores, [], 'owner_only con escapes retirados se lee sin errores');
+    assert.deepStrictEqual(c.valores.approvals.owner_only, quedan, 'owner_only queda con las demás firmas, en su orden');
+    const aviso = (c.retiradas || []).find((x) => x.clave === 'approvals.owner_only');
+    assert.ok(aviso, 'el lector avisa que la lista nombra firmas retiradas');
+    for (const id of viejos) assert.ok(aviso.motivo.includes(id), `el aviso nombra ${id}`);
+    assert.match(aviso.motivo, /se puede sacar de la lista/);
+    // sólo retirados: la lista queda escrita vacía, no se apaga la clave
+    c = cargar({ approvals: { owner_only: ['escape:TYCON_SAFETY_OFF'] } });
+    assert.deepStrictEqual(c.errores, []);
+    assert.deepStrictEqual(c.valores.approvals.owner_only, []);
   } finally {
     for (const d of tmp) fs.rmSync(d, { recursive: true, force: true });
   }
@@ -282,12 +282,10 @@ test('Perfil_ConEscapesRetirados_IdsSiguenValidos (T13) @story-8.261 @ac-13', ()
 
 test('RetiredEscapes_ManualLinesSayRetired (T16) @story-8.261 @ac-17', () => {
   const guia = leer('guides/owner-signatures.md');
-  // la lista escrita a mano de lo que no acepta el click: los dos retirados siguen ahí (ONLY_IN_TERMINAL), marcados
+  // la lista escrita a mano de lo que no acepta el click es la de ONLY_IN_TERMINAL: ningún retirado queda ahí
   const lista = tramo(guia, /^Lo que no acepta el click ni el «aprobado»/, /^La contraseña que pide reinstalar/);
-  for (const id of ['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT']) {
-    const item = lista.split(' - ').find((x) => x.includes(`\`${id}\``));
-    assert.ok(item && /retirada/.test(item), `la lista de lo que se firma en la terminal no dice que ${id} está retirada`);
-  }
+  for (const x of retirados(require(CATALOGO))) assert.ok(!lista.includes(`\`${x.id}\``), `la lista de lo que se firma en la terminal todavía nombra ${x.id}`);
+  for (const id of require(CATALOGO).ONLY_IN_TERMINAL) assert.ok(lista.includes(`(\`${id}\`)`), `la lista de lo que se firma en la terminal no nombra ${id}`);
   const p = plano(guia);
   assert.match(p, /Todo se aprueba sin terminal salvo dos cosas\*\*: la salida de emergencia y el `sudo` del freno de producción/);
   assert.ok(!p.includes('salvo cuatro cosas'), 'el párrafo todavía dice «salvo cuatro cosas»');

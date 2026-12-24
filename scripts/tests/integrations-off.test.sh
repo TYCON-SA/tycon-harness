@@ -72,7 +72,7 @@ afuera() { # <casa> [VAR=val ...] -- <cmd...>   (exit code REAL, sin pipes sobre
   local extra=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do extra+=("$1"); shift; done; shift
   # USERPROFILE: en Windows, Node lee de ahí la carpeta de la persona, y no de HOME
   env -i HOME="$c" USERPROFILE="$c" PATH="$FAKEBIN:$PATH" TMPDIR="$T" LLAMADAS="$LLAMADAS" LANG="${LANG:-en_US.UTF-8}" \
-    TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="$T/parity-bench" TYCON_MAILBOX_JSON="$T/no-hay-llave.json" "${LOCAL_OFF[@]}" ${extra[@]+"${extra[@]}"} "$@"
+    TYCON_PROFILE=0 TYCON_THIRD_PARTY=0 TYCON_PARITY_BENCH_DIR="${TYCON_PARITY_BENCH_DIR:-$T/parity-bench}" TYCON_MAILBOX_JSON="$T/no-hay-llave.json" "${LOCAL_OFF[@]}" ${extra[@]+"${extra[@]}"} "$@"
 }
 # las rutas de settings.json, con `/`: en Windows el instalador de consola las escribe con `\\`, y un nombre con carpeta
 # no aparecería nunca (tampoco el de un gancho que no tenía que estar)
