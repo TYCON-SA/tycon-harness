@@ -27,12 +27,11 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const vm = require('vm');
 const { spawnSync } = require('child_process');
 // el detector, los frenos de nombres y la configuración (lista blanca, tabla, lista de denegación) viven al lado de este guion
 const detector = require('./detector.js');
-// las funciones puras de la copia pública: bloques internos, enlaces, rutas del README, atribuciones, el
-// renombre de una skill y la poda del manifiesto de terceros. Acá se cablean; la lógica vive allá, con su prueba. Se
+// las funciones puras de la copia pública: bloques internos, el renombre de una skill y la poda del manifiesto de
+// terceros. Acá se cablean; la lógica vive allá, con su prueba. Se
 // carga recién cuando se usa: quien sólo pide la clasificación o un lector (el freno de nombres en un laboratorio con
 // algunos guiones copiados) no lo necesita.
 let publicCopyModule = null;
@@ -95,13 +94,9 @@ const PUBLIC_NAME_EXCEPTIONS = 'scripts/publishing/public-name-exceptions.json';
 const PUBLIC_NAME_OK = /^[A-Za-z0-9._-]+$/;
 const PUBLIC_MARKER = /\{\{public-[^}]*\}\}/g;
 // La versión numerada de la copia. Es un archivo GENERADO —no sale de ninguna fuente— y la lista
-// blanca lo declara en `generated`. Sus bytes los arma una sola función (`versionFileBytes`): la usan la opción
-// --stamp-version, para una copia suelta, y la sincronización (mirror.js), que lo agrega cuando ya leyó el público.
+// blanca lo declara en `generated`.
 const VERSION_FILE = 'version.json';
 const VERSION_SHAPE = /^\d{4}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])\.[1-9]\d*$/;
-// las fuentes de `source`, en el orden en que se escriben; una que no esté acá va después, por código
-const VERSION_SOURCES = Object.freeze(['harness', 'agent_skills']);
-const VERSION_SOURCE_NAME = /^[a-z][a-z0-9_]*$/;
 // los generados que este exportador sabe armar: uno declarado en la lista que no esté acá no lo genera nadie
 const GENERATED_FILES = Object.freeze([VERSION_FILE]);
 const MANIFIESTO_TERCEROS = 'scripts/publishing/third-party-skills.json';
@@ -302,7 +297,6 @@ function real(p) {
     throw new NoPudo(`no pude resolver la ruta ${p} (${(e && e.code) || e})`);
   }
 }
-const dentroDe = (hijo, padre) => hijo === padre || hijo.startsWith(`${padre}${path.sep}`);
 const esMarca = (s) => MARCAS.includes(String(s == null ? '' : s).trim().toLowerCase());
 const corto = (sha) => String(sha).slice(0, 12);
 
@@ -322,62 +316,6 @@ function applyPublicTexts(clave, contenido, entradas) {
     out = out.split(e.text).join(e.public);
   }
   return out;
-}
-
-/**
- * Los bytes de `version.json`: `{ version, source }`, con `source` un mapa de fuente → commit. Las
- * fuentes son `harness` y `agent_skills`; la función escribe las que le den y no las cuenta. No lleva la fecha de la
- * corrida ni el canal: la misma entrada da los mismos bytes en cualquier máquina y cualquier día. Las claves van en
- * orden fijo —las de VERSION_SOURCES primero, el resto por código—, con dos espacios de sangría y un salto de línea al
- * final. Lo que no tiene forma tira (NoPudo): no hay archivo a medias.
- *
- * Con `transformed` —las rutas PUBLICADAS cuyo blob difiere del interno, cada una con el nombre de
- * su ajuste (`transformedList`)— la escribe después de `source`, ordenada por ruta, cada entrada sólo con `path` y
- * `transform`. Sin `transformed` no la escribe.
- */
-function versionFileBytes({ version, source, transformed } = {}) {
-  if (typeof version !== 'string' || !VERSION_SHAPE.test(version)) {
-    throw new NoPudo(`${VERSION_FILE}: la versión ${JSON.stringify(version === undefined ? null : version)} no tiene la forma YYYY.MM.DD.N (N desde 1, sin ceros adelante)`);
-  }
-  if (!source || typeof source !== 'object' || Array.isArray(source)) throw new NoPudo(`${VERSION_FILE}: "source" es un mapa de fuente a commit`);
-  const nombres = Object.keys(source);
-  if (!nombres.length) throw new NoPudo(`${VERSION_FILE}: "source" no trae ninguna fuente`);
-  for (const n of nombres) {
-    if (!VERSION_SOURCE_NAME.test(n)) throw new NoPudo(`${VERSION_FILE}: «${n}» no es el nombre de una fuente (minúsculas, números y _)`);
-    if (typeof source[n] !== 'string' || !/^[0-9a-f]{40,64}$/.test(source[n])) throw new NoPudo(`${VERSION_FILE}: el commit de «${n}» no es un sha completo`);
-  }
-  const enOrden = [...VERSION_SOURCES.filter((n) => nombres.includes(n)), ...nombres.filter((n) => !VERSION_SOURCES.includes(n)).sort(porCodigo)];
-  const datos = { version, source: Object.fromEntries(enOrden.map((n) => [n, source[n]])) };
-  if (transformed !== undefined) datos.transformed = transformedEntries(transformed);
-  return Buffer.from(`${JSON.stringify(datos, null, 2)}\n`, 'utf8');
-}
-
-/** La lista `transformed`, validada y en orden por ruta. Lo que no tiene forma tira: no hay archivo a medias. */
-function transformedEntries(transformed) {
-  if (!Array.isArray(transformed)) throw new NoPudo(`${VERSION_FILE}: "transformed" es una lista de { path, transform }`);
-  const vistas = new Set();
-  for (const t of transformed) {
-    if (!t || typeof t !== 'object' || Array.isArray(t) || Object.keys(t).some((k) => k !== 'path' && k !== 'transform')) {
-      throw new NoPudo(`${VERSION_FILE}: cada entrada de "transformed" trae sólo "path" y "transform"`);
-    }
-    if (typeof t.path !== 'string' || !t.path || t.path.startsWith('/') || t.path === VERSION_FILE) {
-      throw new NoPudo(`${VERSION_FILE}: "transformed" trae una entrada sin una ruta publicada (relativa, y que no sea ${VERSION_FILE})`);
-    }
-    if (typeof t.transform !== 'string' || !t.transform.trim()) throw new NoPudo(`${VERSION_FILE}: la ruta ${JSON.stringify(t.path)} de "transformed" no trae el nombre de su transformación`);
-    if (vistas.has(t.path)) throw new NoPudo(`${VERSION_FILE}: la ruta ${JSON.stringify(t.path)} está dos veces en "transformed"`);
-    vistas.add(t.path);
-  }
-  return transformed.map((t) => ({ path: t.path, transform: t.transform })).sort((a, b) => porCodigo(a.path, b.path));
-}
-
-/**
- * Ruta → blob de los árboles internos (sólo archivos), en el orden dado: una ruta que traen dos (el `.gitignore` con dos
- * repos físicos) es la del primero. Con el repo unido, los dos árboles son las dos mitades de uno, y no se pisan.
- */
-function internalBlobs(arboles) {
-  const mapa = new Map();
-  for (const arbol of arboles) for (const e of arbol) if (e.tipo === 'blob' && !mapa.has(e.ruta)) mapa.set(e.ruta, e.obj);
-  return mapa;
 }
 
 function leerJson(ruta, que) {
@@ -482,16 +420,6 @@ function intersectan(a, b) {
     return r;
   };
   return ir(0, 0);
-}
-
-/** Una entrada de «in» que nombra una exclusión fija (la misma ruta o una carpeta de adentro) es un error. */
-function nombraFija(entra, fija) {
-  const g = normalizar(entra);
-  const f = normalizar(fija);
-  if (g === f) return true;
-  if (!/[*?]/.test(g)) return coincide(f, g);
-  if (!f.endsWith('/**') || /[*?]/.test(f.slice(0, -3))) return false;
-  return g.slice(0, g.search(/[*?]/)).startsWith(f.slice(0, -2));
 }
 
 // ── Configuraciones ──────────────────────────────────────────────────────────────────────────────────────────
@@ -1125,80 +1053,8 @@ function nombresPegados(textos, terminos, permitidos = [], rutasDe = null) {
   return hallazgos;
 }
 
-// El primer renglón de un archivo sin extensión dice si es un guion de shell (`#!/bin/bash`, `#!/usr/bin/env bash`, `sh`).
-function shebangDeShell(abs) {
-  let primera = '';
-  try { primera = fs.readFileSync(abs, 'utf8').split('\n', 1)[0]; } catch (e) { throw new NoPudo(`no pude leer ${abs} (${e.code || e.message}) para ver si es un guion`); }
-  return /^#!\s*\S*(?:\/|\s)(?:bash|sh)(?:\s|$)/.test(primera);
-}
-
-// ¿Este .js o .cjs compila como CommonJS? Se mira en este mismo proceso, con la envoltura con que node carga un módulo
-// CommonJS (por eso vale un `return` suelto y no cuenta el `#!`). Sólo contesta «sí»: ante cualquier otra cosa —no
-// compila, no se deja leer, es de un paquete declarado módulo— decide `node --check`, como siempre, y el detalle de la
-// falla es el suyo. Un proceso de node por cada uno de los ~400 .js de la copia sería una parte grande del tiempo de cada
-// exportación del núcleo (export.test.js T44 compara el informe con el de un proceso por archivo).
-const PARAMETROS_COMMONJS = ['exports', 'require', 'module', '__filename', '__dirname'];
-function compilaComoCommonJs(abs, dirCopia, tipoDe) {
-  if (!/\.c?js$/.test(abs)) return false;
-  if (!abs.endsWith('.cjs') && paqueteModulo(path.dirname(abs), dirCopia, tipoDe)) return false;
-  try {
-    let fuente = fs.readFileSync(abs, 'utf8');
-    const conMarca = fuente.charCodeAt(0) === 0xfeff;
-    if (conMarca) fuente = fuente.slice(1);
-    // node acepta el `#!` sólo en el primer carácter: detrás de una marca de orden de bytes (un editor de Windows la
-    // agrega) el archivo no carga. Acá no se decide: va a `node --check`.
-    if (conMarca && fuente.startsWith('#!')) return false;
-    vm.compileFunction(fuente.replace(/^#!.*/, ''), PARAMETROS_COMMONJS, { filename: abs });
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-// El `package.json` más cercano, sin salir de la copia, ¿declara `"type": "module"`? Uno que no se deja leer cuenta
-// como que sí: decide `node --check`.
-function paqueteModulo(dir, dirCopia, tipoDe) {
-  if (tipoDe.has(dir)) return tipoDe.get(dir);
-  let es = false;
-  const pkg = path.join(dir, 'package.json');
-  if (fs.existsSync(pkg)) {
-    try { es = JSON.parse(fs.readFileSync(pkg, 'utf8')).type === 'module'; } catch (_) { es = true; }
-  } else if (dir !== dirCopia && dentroDe(dir, dirCopia)) es = paqueteModulo(path.dirname(dir), dirCopia, tipoDe);
-  tipoDe.set(dir, es);
-  return es;
-}
-
-/** `opciones` es de las pruebas: `inProcess: false` vuelve al proceso por archivo, y `spawned` junta lo que se lanzó. */
-function compilan(dirCopia, rutas, aux, opciones = {}) {
-  const env = { ...process.env };
-  delete env.NODE_OPTIONS;
-  const fallas = [];
-  const tipoDe = new Map();
-  for (const r of rutas) {
-    const abs = path.join(dirCopia, r);
-    let cmd;
-    if (opciones.inProcess !== false && compilaComoCommonJs(abs, dirCopia, tipoDe)) continue;
-    if (/\.[cm]?js$/.test(r)) cmd = [process.execPath, ['--check', abs], 'node --check'];
-    else if (r.endsWith('.sh')) cmd = ['bash', ['-O', 'extglob', '-n', abs], 'bash -n'];   // extglob: un script que lo prende es legítimo
-    else if (r.endsWith('.py')) cmd = ['python3', ['-m', 'py_compile', abs], 'python3 -m py_compile'];
-    // un guion de shell sin extensión (los .githooks, tycon-prod-sql) también, por su shebang —
-    // la transformación public-texts puede sacar un bloque de un pre-commit y tiene que seguir compilando
-    else if (!path.basename(r).includes('.') && shebangDeShell(abs)) cmd = ['bash', ['-O', 'extglob', '-n', abs], 'bash -n'];
-    else continue;
-    if (opciones.spawned) opciones.spawned.push(abs);
-    const res = spawnSync(cmd[0], cmd[1], { windowsHide: true, encoding: 'utf8', env: { ...env, PYTHONPYCACHEPREFIX: path.join(aux, 'pycache') } });
-    if (res.error) throw new NoPudo(`no pude correr ${cmd[2]} sobre ${r} (${res.error.code || res.error.message}): sin eso no puedo decir que la copia compila`);
-    if (res.status !== 0) {
-      const lineas = `${res.stderr || ''}${res.stdout || ''}`.split('\n').map((l) => l.trim()).filter(Boolean);
-      // La carpeta temporal lleva el PID: el detalle va con la ruta de la copia, o dos corridas iguales darían distinto.
-      const detalle = (lineas.find((l) => /Error/.test(l)) || lineas[0] || `salió ${res.status}`).split(`${dirCopia}${path.sep}`).join('').split(dirCopia).join('<copia>');
-      fallas.push({ archivo: r, herramienta: cmd[2], detalle });
-    }
-  }
-  return fallas;
-}
-
-// Un comando que manda correr un script del arnés o de agent-skills, dicho como lo dicen las guías y las skills. El arnés
-// se nombra por cualquiera de los dos nombres de su lugar (el lugar y el viejo, de setup/harness/place.js).
+// Las formas con que las guías y las skills nombran un script del arnés o de agent-skills instalado. El arnés se nombra
+// por cualquiera de los dos nombres de su lugar (el lugar y el viejo, de setup/harness/place.js).
 // Se arma la primera vez que se usa: quien carga este archivo sólo para un lector (el freno de nombres en un laboratorio
 // con algunos guiones copiados) no necesita place.js.
 let commandPrefixesCache = null;
@@ -1220,46 +1076,6 @@ function PREFIJOS_COMANDO() {
   ];
   return commandPrefixesCache;
 }
-// Con opciones entre el ejecutable y la ruta (`node --test x.js`, `bash -x x.sh`): sin esto se escaparían.
-const COMANDO = /\b(?:node|bash)\s+(?:-{1,2}[A-Za-z][\w-]*(?:=\S+)?\s+)*(["']?)([^\s"'`;|&()]+\.(?:js|sh))\1/g;
-
-function candidatosDeComando(dicha, md) {
-  // Los marcadores que las skills y los comandos usan con un solo sentido: `<skill>` es la skill del .md, `<arnés>` el
-  // arnés, y `<repo>` en un comando del arnés es el arnés. Cualquier otro marcador no se puede resolver.
-  const skillDelMd = /^agent-skills\/skills\/([^/]+)\//.exec(md);
-  // las carpetas bajo la de la persona, como las dice tycon-home.js
-  const TH = require('../setup/harness/tycon-home.js');
-  const bajoCasa = (p) => `~/${path.relative(os.homedir(), p).split(path.sep).join('/')}/`;
-  const placeRoot = bajoCasa(TH.placePath(os.homedir()));   // `<arnés>/` y `<repo>/` van al lugar (8.19)
-  let ruta = dicha.replace(/^<(?:arnés|arnes)>\//, placeRoot);
-  if (skillDelMd) ruta = ruta.replace(/^<skill>\//, `${bajoCasa(TH.installedSkillsDir(os.homedir()))}skills/${skillDelMd[1]}/`);
-  if (md.startsWith('arnes/')) ruta = ruta.replace(/^<repo>\//, placeRoot);
-  for (const [re, pre] of PREFIJOS_COMANDO()) if (re.test(ruta)) return [path.posix.normalize(pre + ruta.replace(re, ''))];
-  // Una variable, un marcador (`<skill>`, `...`) o una ruta de la máquina: no se puede resolver, no se juzga.
-  if (/[$~<>{}*]|\.\.\.|…/.test(ruta) || ruta.startsWith('/')) return null;
-  // Relativa: al .md, a la raíz de cualquiera de las dos fuentes (las skills citan scripts del arnés así) y, en una
-  // skill, a su carpeta y a su scripts/ (sus pasos dicen `node lib/x.js` desde ahí).
-  const c = [path.posix.join(path.posix.dirname(md), ruta), ...FUENTES.map((f) => `${f}/${ruta}`)];
-  if (skillDelMd) c.push(`agent-skills/skills/${skillDelMd[1]}/${ruta}`, `agent-skills/skills/${skillDelMd[1]}/scripts/${ruta}`);
-  return c.map((x) => path.posix.normalize(x));
-}
-
-function comandosColgados(textos, existe) {
-  const hallazgos = [];
-  for (const [md, texto] of textos) {
-    if (!md.endsWith('.md') || !(md.startsWith('arnes/commands/') || md.startsWith('agent-skills/skills/'))) continue;
-    texto.split(/\r?\n/).forEach((linea, i) => {
-      COMANDO.lastIndex = 0;
-      let m;
-      while ((m = COMANDO.exec(linea)) !== null) {
-        const cands = candidatosDeComando(m[2], md);
-        if (cands && !cands.some((c) => existe.has(c))) hallazgos.push({ archivo: md, linea: i + 1, ruta: m[2] });
-      }
-    });
-  }
-  return hallazgos;
-}
-
 // ── La corrida ─────────────────────────────────────────────────────────────────────────────────────────────────
 const TEMPORALES = [];   // lo que creó ESTA corrida: lo único que se borra al salir
 function limpiar() {
@@ -1385,25 +1201,8 @@ function prepararFuentes(ctx, args, cfg) {
   }
 }
 
-// Los nombres a tachar son los términos `cliente` de la lista de denegación, una sola lista. Un cliente sin par lo
-// mira `termsWithoutPair` sobre esa lista, y un producto dado de alta sin término, `unseenProducts`.
-
 // ── La lista al día ─────────────────────────────────────────────────────────────────────────────────
 // (PARIDAD, arriba con las exclusiones fijas)
-
-/** Los productos del registro de paridad que la lista de denegación no ve: cada alta trae su término. Un sha de
- *  antes de la mudanza lo tiene en su ruta vieja (del mapa). */
-function unseenProducts(ctx) {
-  const e = [PARIDAD, ...rutasViejasDe(PARIDAD)].map((r) => ctx.arboles.arnes.find((x) => x.ruta === r && x.tipo === 'blob')).find(Boolean);
-  if (!e) return [];
-  let registro;
-  try {
-    registro = JSON.parse(leerObjetos(ctx.repos.arnes, [e.obj]).get(e.obj).toString('utf8'));
-  } catch (err) {
-    throw new NoPudo(`${PARIDAD} no es JSON válido (${err.message}): sin él no sé qué productos tiene que ver la lista`);
-  }
-  return unseenValues([...productsOf(registro)], detector.cargarConfig(ctx.denegados.ruta));
-}
 
 /** Los valores `producto` de los grupos del registro de paridad (lo usa también el freno de nombres nuevos). */
 function productsOf(registro) {
@@ -1427,13 +1226,6 @@ function unseenValues(valores, cfg) {
 function termHasPair(term, pares) {
   if (!term || typeof term.patron !== 'string') return false;
   return reemplazar(term.patron, pares || [], false).texto !== term.patron;
-}
-
-/** Los términos de la lista sin par (`pares` compilados): `[{ indice, categoria }]` — nunca el valor (la salida estándar no
- *  es privada). */
-function termsWithoutPair(terminos, pares) {
-  return (terminos || []).map((t, indice) => ({ t, indice })).filter(({ t }) => !termHasPair(t, pares))
-    .map(({ t, indice }) => ({ indice, categoria: (t && t.categoria) || '(sin categoría)' }));
 }
 
 /**
@@ -1591,52 +1383,6 @@ function splitHooks(copia, ajustes) {
     copia.delete(part);
     ajustes.push({ transformacion: 'split-hooks', archivo: own, detalle: `es ${HOOK_PARTS[f]} del repo unido: la parte del pre-commit de esta fuente (el despachador no sale en la copia de dos repos)` });
   }
-}
-
-// ── el .gitignore del repo único ignora las carpetas de las que no sale nada ────────────────────────────────────────
-// POR QUÉ: quien mantiene el arnés escribe en un clon del repo que nace de esta copia, y sus herramientas dejan ahí la
-// memoria, las historias, los planes y la evidencia de las corridas. El .gitignore sale del repo fuente menos las
-// líneas «!…» (arriba, en la transformación), así que ignoraría sólo lo que el fuente ya ignora, y un `git add` común
-// subiría las carpetas de primer nivel sin nada público que el fuente no ignora.
-// QUÉ CARPETAS: las de primer nivel del commit fuente (las dos fuentes lógicas) que no tienen NINGÚN archivo en la forma
-// final. Sale de lo que la lista blanca deja salir, nunca de una lista escrita acá: una carpeta privada nueva entra
-// sola, y una que empieza a publicar algo deja de entrar. Se mira la forma FINAL, con los papeles ya en su destino:
-// una carpeta que la copia sólo recibe por un sintético no se ignora. Las mezcladas (sale una parte) tampoco: ahí un
-// archivo nuevo puede ser público.
-// SÓLO con --single-repo: es la forma que se publica. Sin .gitignore en la copia (un paquete solo) no se inventa uno.
-const PRIVATE_FOLDERS_NOTE = Object.freeze([
-  '# Carpetas de trabajo de quien mantiene el arnés (su memoria, sus historias, sus planes y lo que generan sus',
-  '# máquinas): no son de este repo. Si aparecen en tu copia de trabajo, no se commitean.',
-]);
-/** La línea del .gitignore que ignora esa carpeta de la raíz: anclada, y con lo que git leería como patrón, escapado. */
-const rootFolderLine = (folder) => `/${folder.replace(/[\\*?[\]]/g, '\\$&').replace(/ $/, '\\ ')}/`;
-
-function ignorePrivateFolders(ctx, forma, ajustes) {
-  const current = forma.get('.gitignore');
-  if (!current) return;
-  const topOf = (ruta) => (ruta.includes('/') ? ruta.slice(0, ruta.indexOf('/')) : null);
-  const shipped = new Set([...forma.keys()].map(topOf).filter(Boolean));
-  const folders = [...new Set(FUENTES.flatMap((f) => ctx.arboles[f].map((e) => topOf(e.ruta))).filter((d) => d && !shipped.has(d)))].sort(porCodigo);
-  if (!folders.length) return;
-  const unwritable = folders.filter((d) => /[\r\n]/.test(d));
-  if (unwritable.length) throw new NoPudo(`.gitignore: la carpeta ${JSON.stringify(unwritable[0])} no sale en la copia y su nombre trae un salto de línea: no se puede escribir en un .gitignore`);
-  // En Mac y en Windows git aplica el .gitignore sin distinguir mayúsculas: la línea de una carpeta privada que sólo
-  // difiere en la caja de una que SALE ignoraría la pública entera. No hay línea que ignore una sin la otra: se frena
-  // (`caseCollisions` no lo ve: mira sólo las rutas que salen).
-  const byFold = new Map([...shipped].map((d) => [d.toLowerCase(), d]));
-  const clash = folders.find((d) => byFold.has(d.toLowerCase()));
-  if (clash) throw new NoPudo(`.gitignore: la carpeta ${clash}/ no sale en la copia y sólo difiere en mayúsculas de ${byFold.get(clash.toLowerCase())}/, que sale: en un disco que no distingue la caja, ignorar una ignora la otra`);
-  // El bloque va ENTERO y al final, diga lo que diga el .gitignore: en un .gitignore gana la última línea que coincide,
-  // así que sólo al final le gana a un «!…» de más arriba (las «!…» se quitan solas sólo bajo una exclusión fija). Una
-  // carpeta que el repo ya ignoraba —con otra línea o con la misma— se escribe igual: saltearla la dejaría a merced de
-  // una negación posterior, y haría que la copia de dos repos físicos y la del repo unido llevaran bloques distintos.
-  // Y va pegado a los BYTES que había, sin pasarlos por texto: lo que no es UTF-8 queda como estaba.
-  const body = current.datos;
-  const glue = body.length === 0 || body[body.length - 1] === 0x0a ? [] : [Buffer.from('\n')];
-  const block = Buffer.from(`${[...PRIVATE_FOLDERS_NOTE, ...folders.map(rootFolderLine)].join('\n')}\n`, 'utf8');
-  forma.set('.gitignore', { ...current, datos: Buffer.concat([body, ...glue, block]) });
-  ajustes.push({ transformacion: 'gitignore-publico', archivo: `${current.fuente || 'arnes'}/.gitignore`,
-    detalle: `ignora ${folders.length} carpeta(s) de primer nivel de las que no sale nada: ${folders.join(' ')}` });
 }
 
 /**
@@ -2102,9 +1848,8 @@ function transformar(ctx, copia, quitarRevisores, ajustes, P = ctx.paquete) {
   if (!ctx.classifying) applyInternalBlocks(copia, ajustes);
 }
 
-/** Las formas con que las skills y las guías nombran un archivo del arnés instalado: los mismos reconocedores que usa el
- *  control de comandos colgados (`PREFIJOS_COMANDO`: el lugar por sus dos nombres, la variable del arnés y la carpeta de
- *  las skills), con lo que queda como ruta desde la raíz del repo. Pares `[expresión, prefijo que queda]`. */
+/** Las formas con que las skills y las guías nombran un archivo del arnés instalado: los reconocedores
+ *  de `PREFIJOS_COMANDO` (el lugar por sus dos nombres, la variable del arnés y la carpeta de las skills), con lo que queda como ruta desde la raíz del repo. Pares `[expresión, prefijo que queda]`. */
 function installPrefixes() {
   // Como PLACE_ROOT: el exportador sacado de OTRO commit (la sincronización, que lo corre desde una carpeta suelta) puede no
   // tener al lado el módulo del lugar. Sin él no hay prefijos que reconocer —esas rutas quedan sin marca—;
@@ -2115,43 +1860,6 @@ function installPrefixes() {
     if (e && e.code === 'MODULE_NOT_FOUND') return [];
     throw e;
   }
-}
-
-/**
- * pathsNotInCopy: su propia cuenta de las rutas que tendrían que llevar la marca y no la llevan —no
- * llama a `markPathsNotInCopy`: decide por su cuenta qué es una ruta del equipo—. Lee el código en línea con el mismo
- * lector que la marca (`proseCodeSpans`, CommonMark): si leyeran distinto, el control frenaría algo que la marca no puede
- * arreglar. `textos`: pares `[ruta desde la raíz de su repo, texto]`. Devuelve
- * `{ archivo, linea, ruta }`.
- */
-function pathsNotInCopy(textos, { inRepo, inCopy, conventions = [], installPrefixes = [] }) {
-  const MARCA = publicCopy.NOT_IN_COPY_MARK;
-  const convencion = (p) => conventions.some((c) => (c.endsWith('/') ? p === c.slice(0, -1) || p.startsWith(c) : p === c));
-  const hallazgos = [];
-  for (const [archivo, texto] of textos) {
-    if (!/\.md$/i.test(archivo) || publicCopy.ROOT_DOCS.has(archivo) || typeof texto !== 'string') continue;
-    const carpeta = path.posix.dirname(archivo);
-    for (const s of publicCopy.proseCodeSpans(texto)) {
-      let dicha = s.content.trim().split(/\s+/)[0] || '';
-      // un prefijo de instalación: un texto con que empieza, o un par [expresión, prefijo que queda]
-      const instalado = installPrefixes.find((x) => (typeof x === 'string' ? dicha.startsWith(x) : x[0].test(dicha)));
-      const desdeLaRaiz = instalado !== undefined;
-      if (desdeLaRaiz) dicha = typeof instalado === 'string' ? dicha.slice(instalado.length) : instalado[1] + dicha.replace(instalado[0], '');
-      if (!dicha || /[<{*?`]/.test(dicha) || /^[a-z][a-z0-9+.-]*:\/\//i.test(dicha)) continue;
-      const ruta = dicha.split('#')[0].replace(/:\d+(-\d+)?$/, '').replace(/^\.\//, '').replace(/\/+$/, '');
-      if (!ruta || ruta.startsWith('/') || ruta.startsWith('~') || ruta.split('/').includes('..')) continue;
-      if (dicha.includes('#') && ruta === 'guides/maintaining/incident-log.md') continue;
-      const vecina = !desdeLaRaiz && carpeta !== '.' ? path.posix.normalize(`${carpeta}/${ruta}`) : null;
-      if (inCopy(ruta) || (vecina && inCopy(vecina))) continue;
-      // primero la vecina del archivo (gana sobre una convención suelta del mismo nombre); después, desde la raíz
-      let delEquipo = null;
-      if (vecina && inRepo(vecina) && !convencion(vecina)) delEquipo = vecina;
-      else if (inRepo(ruta) && !convencion(ruta)) delEquipo = ruta;
-      if (!delEquipo || texto.startsWith(MARCA, s.end)) continue;
-      hallazgos.push({ archivo, linea: s.line, ruta: delEquipo });
-    }
-  }
-  return hallazgos;
 }
 
 /** La ruta de origen de un archivo de la copia (`<fuente>/<ruta en su repo>`), aunque haya salido con otro nombre. */
@@ -2406,19 +2114,6 @@ function whatShips(ctx) {
   return { packages, ofFile, preload };
 }
 
-/**
- * Los nombres en castellano de la copia: el freno los cuenta con su propio extractor. Se carga acá adentro
- * porque spanish-names.js usa este archivo. Si no se puede contar, el --json lo dice y el termómetro da rojo: la copia
- * igual sale (contar no es armarla).
- */
-function contarCastellano(entradas, raiz = RAIZ_PROPIA) {
-  try {
-    return require('./spanish-names.js').countCopy(entradas, raiz);
-  } catch (e) {
-    return { error: String((e && e.message) || e) };
-  }
-}
-
 function main() {
   let args = {};
   const alSalir = () => limpiar();
@@ -2461,7 +2156,7 @@ function main() {
 }
 
 module.exports = {
-  EXCLUIDOS_SIEMPRE, TRANSFORMACIONES, intersectan, nombraFija, analizarJson, dejarHijos, quitarSecciones,
+  EXCLUIDOS_SIEMPRE, TRANSFORMACIONES, intersectan, analizarJson, dejarHijos, quitarSecciones,
   // «¿esta exclusión fija cubre la ruta?» con su `salvo`. Todo el que decide qué se publica la usa (el freno de
   // nombres, el comparador de copias, el control de lo publicable): con `coincide(x.glob)` a secas, las rutas del
   // `salvo` se leerían como privadas y el freno de nombres no las miraría.
@@ -2470,11 +2165,9 @@ module.exports = {
   // la clasificación y lo que la rodea, para el freno de nombres nuevos (new-names.js) y sus pruebas
   FUENTES, PAQUETES_PRIVADOS, CODEX_TOML, NoPudo, git, salidaGit, leerObjetos, partirEnTandas, listarArbol, coincide,
   validarLista, validarTabla, cargarDenegados, prepararFuentes, primerNivel, filterPackage, transformar, whatShips,
-  publicPackages, nombresPegados, reemplazar, parPuedeEstar, compilan, unseenProducts, productsOf, unseenValues, termHasPair, termsWithoutPair,
+  publicPackages, nombresPegados, reemplazar, parPuedeEstar, productsOf, unseenValues, termHasPair,
   // los nombres viejos del mapa de renombres (su prueba fuerza el mapa roto)
   nombresViejos, mencionesViejas,
-  // el termómetro de nombres en castellano (su prueba fuerza el camino de error)
-  contarCastellano,
   // las formas con que una guía nombra un archivo del arnés instalado (internal-history.js las
   // reconoce igual que la marca de las rutas que no viajan)
   installPrefixes,
@@ -2487,20 +2180,14 @@ module.exports = {
   // la identidad fija del commit de la copia — la sincronización (mirror.js) firma sus commits con la misma
   COMMIT_IDENTITY: AUTOR,
   // la pregunta «¿este commit es del repo unido?» (una fuente física, o dos)
-  isUnifiedCommit, PRIVATE_FOLDERS_NOTE, ignorePrivateFolders,
+  isUnifiedCommit,
   // el nombre de cada parte del pre-commit del repo unido, para
   // que la foto de export-compare.js no anote como excluida una parte que split-hooks publica
   HOOK_PARTS,
   // la partición del pre-commit, para que su prueba fuerce los dos caminos de error
   splitHooks,
-  // la versión numerada — el nombre del archivo, la forma del número y la función que arma sus bytes
-  VERSION_FILE, VERSION_SHAPE, versionFileBytes,
-  // ruta → blob de los árboles internos, con la regla de la lista de transformados (la usa verify)
-  internalBlobs,
-  // un comando del arnés por cualquiera de los dos nombres de su lugar
-  candidatosDeComando, comandosColgados,
-  // el control de las rutas que no viajan, para probarlo directo
-  pathsNotInCopy,
+  // la versión numerada — el nombre del archivo y la forma del número
+  VERSION_FILE, VERSION_SHAPE,
 };
 
 // El arranque va DESPUÉS de los exports: el termómetro de la copia (`spanish-names.js`) se carga a mitad de `main()`
