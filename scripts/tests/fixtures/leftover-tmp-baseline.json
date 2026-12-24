@@ -2,7 +2,6 @@
   "__nota": "Las suites que hoy dejan algo en su carpeta temporal propia, con cuántas entradas dejan en el primer nivel: una carpeta cuenta una vez, tenga lo que tenga adentro (la ruta es la de suites.json). Los corredores de pruebas (run-suites-json.js, portable-suites.test.sh y quick-suite-run.js) dan roja a la que deja más que su número, y piden que salga de la lista la que ya no deja nada: la lista sólo baja. Se llena con lo que miden la puerta completa de esta máquina y la CI del pedido.",
   "suites": {
     "tests/adhoc-suspension-sensitive.test.js": 100,
-    "tests/adversarial-duplication.test.js": 195,
     "tests/advisor-liveness-on-change.test.js": 56,
     "tests/agents-md-blocks.test.js": 178,
     "tests/agents-per-run.test.js": 422,
@@ -143,7 +142,6 @@
     "tests/prod-saved-scripts.test.sh": 3,
     "tests/product-report.test.js": 1038,
     "tests/product-scripts-retire.test.js": 52,
-    "tests/profile-equivalence.test.sh": 2,
     "tests/pruned-run-restore.test.js": 1874,
     "tests/publishing-detector.test.js": 145,
     "tests/quick-suite-machine-independent.test.js": 8,
@@ -228,7 +226,6 @@
     "tests/who-signs-table.test.js": 172,
     "tests/why-blocked-notice.test.js": 24,
     "tests/window-passed-guard.test.js": 14,
-    "tests/windows-console-probe.test.js": 20,
     "tests/windows-probe.test.js": 29,
     "tests/windows-signature-routes.test.js": 3,
     "tests/windows-stuck-update.test.js": 89,

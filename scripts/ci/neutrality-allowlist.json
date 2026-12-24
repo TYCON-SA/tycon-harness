@@ -81,7 +81,6 @@
     {"path":"scripts/publishing/detector.js","ceiling":1,"reason":"publicación del propio arnés en GitHub: es dónde vive el arnés, no la plataforma de la organización"},
     {"path":"scripts/publishing/github-app-token.js","ceiling":2,"reason":"publicación del propio arnés en GitHub: es dónde vive el arnés, no la plataforma de la organización"},
     {"path":"scripts/publishing/mirror.js","ceiling":2,"reason":"publicación del propio arnés en GitHub: es dónde vive el arnés, no la plataforma de la organización"},
-    {"path":"scripts/publishing/profile-equivalence.js","ceiling":2,"reason":"publicación del propio arnés en GitHub: es dónde vive el arnés, no la plataforma de la organización"},
     {"path":"scripts/setup/get-harness.ps1","ceiling":1,"reason":"instalación y alta de una máquina o del equipo: nombra la organización de Azure DevOps de la configuración de hoy (ado.org) o el CLI que revisa"},
     {"path":"scripts/setup/get-harness.sh","ceiling":1,"reason":"instalación y alta de una máquina o del equipo: nombra la organización de Azure DevOps de la configuración de hoy (ado.org) o el CLI que revisa"},
     {"path":"scripts/setup/harness/npx.js","ceiling":4,"reason":"instalación y alta de una máquina o del equipo: nombra la organización de Azure DevOps de la configuración de hoy (ado.org) o el CLI que revisa"},
