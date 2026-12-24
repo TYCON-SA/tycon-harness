@@ -175,10 +175,10 @@ test('T5 MismoTopeQueOpen @story-8.178 @ac-5: el freno niega exactamente donde o
   }
 });
 
-test('T6 NoPudeContar_Niega @story-8.178 @ac-7: con un estado ilegible, lo que abre se niega y se nombra el archivo', () => {
+test('T6 NoPudeContar_Niega @story-8.178 @ac-7: sin el tope ni el registro de aperturas, lo que abre se niega y se nombra el archivo', () => {
   const cases = [
     ['opened.json', (t) => { fs.mkdirSync(C.coordinationDir(t.home), { recursive: true }); fs.writeFileSync(openedFile(t), '{roto'); }],
-    ['ilegible.json', (t) => fs.writeFileSync(path.join(stateDir(t.home), 'active', 'ilegible.json'), '{roto')],
+    ['tycon.json', (t) => fs.writeFileSync(path.join(claudeDir(t.home), 'tycon.json'), '{roto')],
   ];
   for (const [file, breakIt] of cases) {
     const t = toy({ cap: 5, busy: 1 });
@@ -187,6 +187,60 @@ test('T6 NoPudeContar_Niega @story-8.178 @ac-7: con un estado ilegible, lo que a
     assert.strictEqual(r.code, 2, `${file}: ${r.err}`);
     assert.ok(r.err.includes(file), `${file}: ${r.err}`);
     assert.match(r.err, /terminal/);
+    assert.deepStrictEqual(frenos(t).map((l) => l.motivo), ['no-pude-contar'], file);
+  }
+});
+
+// 🔴 Falla con: un archivo ilegible que no es el tope frena abrir una sesión aunque haya lugar (decisión 44).
+test('T6b IlegibleConLugar_DejaConAviso: con el tope leído, lo ilegible no frena; abre, anota y avisa', () => {
+  const t = toy({ cap: 5, busy: 1 });
+  fs.writeFileSync(path.join(stateDir(t.home), 'active', 'ilegible.json'), '{roto');
+  const event = { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'caller-sid', cwd: t.root, tool_input: { command: 'claude --bg -n x -- y' } };
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify(event), encoding: 'utf8', env: { PATH: process.env.PATH, HOME: t.home, USERPROFILE: t.home, ...t.env } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.strictEqual(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.strictEqual(out.hookSpecificOutput.permissionDecision, undefined, 'avisa sin decidir el permiso');
+  assert.match(out.hookSpecificOutput.additionalContext, /ilegible\.json/);
+  assert.match(out.hookSpecificOutput.additionalContext, /1 de 5 trabajando/);
+  assert.match(out.hookSpecificOutput.additionalContext, /puede quedar corta/);
+  assert.deepStrictEqual(opened(t).map((o) => o.name), ['x']);
+  assert.deepStrictEqual(frenos(t), []);
+  // en el tope, lo ilegible no cambia nada: niega por el tope
+  const u = toy({ cap: 5, busy: 5 });
+  fs.writeFileSync(path.join(stateDir(u.home), 'active', 'ilegible.json'), '{roto');
+  const enTope = run(u, 'claude --bg -n x -- y');
+  assert.strictEqual(enTope.code, 2, enTope.err);
+  assert.deepStrictEqual(frenos(u).map((l) => l.motivo), ['en-el-tope']);
+});
+
+// 🔴 Falla con: open y el freno deciden distinto con un estado ilegible.
+test('T6c IlegibleMismoVeredictoQueOpen: open y el freno abren o niegan juntos, y open dice el mismo aviso', () => {
+  const casos = [
+    ['marcador', 1, (t) => fs.writeFileSync(path.join(stateDir(t.home), 'active', 'ilegible.json'), '{roto'), false],
+    ['marcador en el tope', 5, (t) => fs.writeFileSync(path.join(stateDir(t.home), 'active', 'ilegible.json'), '{roto'), true],
+    ['configuración', 1, (t) => fs.writeFileSync(path.join(claudeDir(t.home), 'tycon.json'), '{roto'), true],
+    // roto, las recién abiertas no cuentan y anotar otra lo pisaría
+    ['registro de aperturas', 1, (t) => { fs.mkdirSync(C.coordinationDir(t.home), { recursive: true }); fs.writeFileSync(openedFile(t), '{roto'); }, true],
+  ];
+  // sin la carpeta de las sesiones no se contó ninguna
+  if (!POSIX_PERMS.skip) casos.push(['carpeta de las sesiones', 5, (t) => fs.chmodSync(path.join(claudeDir(t.home), 'sessions'), 0o000), true]);
+  const reabrir = (t) => { try { fs.chmodSync(path.join(claudeDir(t.home), 'sessions'), 0o755); } catch { /* sin carpeta no hay nada que reabrir */ } };
+  for (const [nombre, busy, romper, niega] of casos) {
+    const a = toy({ cap: 5, busy });
+    romper(a);
+    const d = G.decidir({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: a.root, tool_input: { command: 'claude --bg -n nueva -- hola' } }, { home: a.home, env: a.env, now: NOW });
+    const b = toy({ cap: 5, busy });
+    romper(b);
+    let o;
+    try { o = C.open({ home: b.home, env: { ...b.env, ...caller(b) }, now: NOW, cwd: b.root, name: 'nueva', task: 'hola', launcher: toyLauncher(b) }); } finally { reabrir(a); reabrir(b); }
+    assert.strictEqual(d.deny === true, niega, `${nombre}: freno ${JSON.stringify(d)}`);
+    if (niega) assert.strictEqual(d.motivo, busy === 5 && nombre === 'marcador en el tope' ? 'en-el-tope' : 'no-pude-contar', nombre);
+    assert.strictEqual(o.ok === false, niega, `${nombre}: open ${o.message}`);
+    if (!niega) {
+      assert.match(d.aviso, /puede quedar corta/, nombre);
+      assert.match(o.message, /puede quedar corta/, nombre);
+    }
   }
 });
 
