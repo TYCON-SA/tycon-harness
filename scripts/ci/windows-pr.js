@@ -218,7 +218,9 @@ const IS_WIN = process.platform === 'win32';
 // cada parte de los frenos: las más lentas llegan a su tope de 600 s, y con dos colgadas más tiene que terminar igual
 // (T-1108, T-1149)
 // cada parte de las suites de la noche: carga unos 1475 s y la máquina más lenta tarda 1,36 veces lo previsto (T-2163)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 40 * 60, brakeSuites: 40 * 60, bench: 40 * 60, brakesByShell: 20 * 60 });
+// `startupLock`: lo que se espera a que el arranque de la sesión suelte el candado del arnés; lo que hace aparte del
+// gancho es el trabajo de una actualización, y lleva el mismo tope que `update`
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, startupLock: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 40 * 60, brakeSuites: 40 * 60, bench: 40 * 60, brakesByShell: 20 * 60 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -534,6 +536,60 @@ function gitBash() {
 }
 function hasPwsh() { return run('pwsh', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], { capS: 60 }).code === 0; }
 
+/**
+ * El candado del arnés de esa casa tomado por un proceso vivo: `{ dir, pid }` (`pid` null si no se lee) o null. Mira la
+ * carpeta del estado en uso, la de la casa propia y la vieja. Un dueño muerto no cuenta: el próximo que llega lo pisa en
+ * el acto. Uno ilegible sí cuenta: lo están escribiendo, o quedó a medias y tampoco deja actualizar.
+ */
+function heldHarnessLock(home) {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const dirs = [...new Set([...TH.stateDirs(home), TH.legacyStateDir(home)])].map((d) => path.join(d, 'harness', 'harness.lock'));
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    let pid = null;
+    try { pid = parseInt(fs.readFileSync(path.join(dir, 'pid'), 'utf8').split('\n')[0], 10); } catch (_) { pid = null; }
+    // 0 o un negativo no es un proceso (process.kill los toma como el grupo): ilegible
+    if (!Number.isFinite(pid) || pid <= 0) return { dir, pid: null };
+    try { process.kill(pid, 0); return { dir, pid }; } catch (e) { if (!e || e.code !== 'ESRCH') return { dir, pid }; }
+  }
+  return null;
+}
+/**
+ * El arranque de la sesión deja la actualización APARTE cuando pasa su espera de 20 s: sigue sola con el candado, y un
+ * `update` en ese momento sale 3 «otra sesión está actualizando». Antes de actualizar se espera a que lo suelte, hasta
+ * `capS`. → `{ waitedMs, held }`: `held` es el candado que sigue tomado al vencer el tope (una falla: mientras el arranque
+ * no lo suelta, la máquina no se puede actualizar), o null.
+ */
+function waitHarnessLock(home, { capS = CAP.startupLock, pollMs = 500 } = {}) {
+  const t0 = Date.now();
+  for (;;) {
+    const held = heldHarnessLock(home);
+    if (!held) return { waitedMs: Date.now() - t0, held: null };
+    if (Date.now() - t0 >= capS * 1000) return { waitedMs: Date.now() - t0, held };
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMs);
+  }
+}
+// las últimas líneas del registro del arranque de esa casa (lo que hizo aparte del gancho), o '' si no está
+function startupLogTail(home, n = 8) {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  for (const d of [...new Set([...TH.stateDirs(home), TH.legacyStateDir(home)])]) {
+    try { return tail(fs.readFileSync(path.join(d, 'harness', 'startup.log'), 'utf8'), n); } catch (_) { /* el siguiente */ }
+  }
+  return '';
+}
+/**
+ * El paso `update` cuando el arranque no soltó el candado a tiempo: `{ status: 'finding', detail }`, o null si lo soltó.
+ * El reporte es público: la carpeta va relativa a la casa, y cada línea del registro con la casa como `~` y tapada
+ * como cualquier muestra.
+ */
+function lockUpdateStep(lockWait, home, log = startupLogTail(home)) {
+  if (!lockWait || !lockWait.held) return null;
+  const rel = (p) => String(p).split(home).join('~').replace(/\\/g, '/');
+  const lines = String(log || '').split('\n').filter(Boolean).map((l) => safeSample(rel(l), 300));
+  const who = lockWait.held.pid === null ? 'ilegible' : lockWait.held.pid;
+  return { status: 'finding', detail: `el arranque de la versión vieja dejó el candado del arnés tomado ${Math.round(lockWait.waitedMs / 1000)} s y no lo soltó (${rel(lockWait.held.dir)}, pid ${who}): mientras no lo suelta, la máquina no se puede actualizar${lines.length ? `\n${lines.join('\n')}` : ''}` };
+}
+
 // ── los pasos ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /** La instalación de cero con el guion de entrada de la consola pedida. */
@@ -764,6 +820,7 @@ async function scenarioInstall(report, work, shell) {
 async function scenarioUpdate(report, work) {
   const { head, old } = commits();
   const home = makeHome(work, 'update');
+  let lockWait = null;
   // la carpeta vieja del estado, a propósito: el caso de T-710 (la ruta, la de tycon-home.js)
   fs.mkdirSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(home), { recursive: true });
   const policy = { TYCON_UPDATE_CHANNEL: 'stable', TYCON_UPDATE_APPLY: 'auto' };
@@ -785,14 +842,22 @@ async function scenarioUpdate(report, work) {
     const tree = path.join(home, '.tycon', 'harness');
     fs.writeFileSync(path.join(tree, 'bmad-pilot.json'), `${JSON.stringify({ version: bmadVersion(tree), machines: 'all' })}\n`);
     await stepHooks(report, { home, label: 'published', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, published.env) });
+    // un arranque lento (más de sus 20 s) deja la actualización aparte con el candado: se espera a que lo suelte con el
+    // servidor todavía arriba, como en una máquina de verdad, y recién después se actualiza
+    lockWait = waitHarnessLock(home);
   } finally { published.stop(); }
   // la versión nueva: otro repo y otro servidor, con main en este árbol y el número siguiente
   const next = await startServer(work, makeBare(work, { head, tag: NEW_TAG, old, name: 'remote-next.git' }), 'server-next');
   try {
-    const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: homeEnv(home, Object.assign({}, next.env, policy)), capS: CAP.update });
-    fs.writeFileSync(path.join(work, 'update.log'), r.out);
-    const u = updateOutcome({ r, now: installedRelease(home), head, old });
-    step(report, 'update', u.status, u.detail, r.ms);
+    const stuck = lockUpdateStep(lockWait, home);
+    if (stuck) step(report, 'update', stuck.status, stuck.detail, lockWait.waitedMs);
+    else {
+      const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: homeEnv(home, Object.assign({}, next.env, policy)), capS: CAP.update });
+      fs.writeFileSync(path.join(work, 'update.log'), r.out);
+      const u = updateOutcome({ r, now: installedRelease(home), head, old });
+      const waited = lockWait && lockWait.waitedMs >= 1000 ? ` (antes esperé ${Math.round(lockWait.waitedMs / 1000)} s a que el arranque de la sesión soltara el candado)` : '';
+      step(report, 'update', u.status, `${u.detail}${waited}`, r.ms);
+    }
     stepDoctor(report, { home, label: 'updated' });
     await stepHooks(report, { home, label: 'updated', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, next.env) });
   } finally { next.stop(); }
@@ -1606,4 +1671,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, main };
+module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, heldHarnessLock, waitHarnessLock, lockUpdateStep, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, main };

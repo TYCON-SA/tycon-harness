@@ -21,14 +21,12 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const BLOCKS = path.join(ROOT, 'claude-md-blocks');
 const SYNC_SH = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.sh');
-const SYNC_PS1 = path.join(ROOT, 'scripts', 'setup', 'sync-claude-md-blocks.ps1');
 const AGENTS = path.join(ROOT, 'scripts', 'setup', 'agents-md-blocks.js');
 const METER = path.join(ROOT, 'scripts', 'hooks', 'response-style-meter.js');
 const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-claude-md-blocks.js');
 const BEFORE = path.join(__dirname, 'fixtures', 'response-style-before-2.31.md');
 const STYLES = ['executive', 'detailed', 'neutral'];
 const LANGS = ['es', 'en'];
-const HAS_PWSH = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['pwsh'], { encoding: 'utf8' }).status === 0;
 
 /** El control y la función única de git que carga, copiados a un repo de juguete. */
 const copyCheck = (repo) => { for (const f of [CHECK, path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')]) fs.cpSync(f, path.join(repo, path.relative(ROOT, f))); };
@@ -56,31 +54,10 @@ function lab({ profile = {}, env = {} } = {}) {
   return { home, env: e, claude: e.CLAUDE_MD_PATH, codex: e.CODEX_AGENTS_MD_PATH, profileFile };
 }
 const syncSh = (l) => spawnSync('bash', [SYNC_SH], { env: l.env, encoding: 'utf8' });
-const syncPs1 = (l) => spawnSync('pwsh', ['-NoProfile', '-File', SYNC_PS1], { env: l.env, encoding: 'utf8' });
+// como lo llama el instalador de Windows
+const syncClaude = (l) => spawnSync(process.execPath, [AGENTS, '--claude'], { env: l.env, encoding: 'utf8' });
 const syncCodex = (l) => spawnSync(process.execPath, [AGENTS], { env: l.env, encoding: 'utf8' });
-const SYNCS = [['bash', syncSh], ...(HAS_PWSH ? [['pwsh', syncPs1]] : [])];
-
-// Sin pwsh el sincronizador de Windows no se mide: se dice como NO MEDIDO (no es un verde), y en la CI es rojo —sus
-// máquinas traen pwsh, y una que no lo trae dejaría pasar el .ps1 sin probarlo—.
-test('PS1_SyncMeasured @story-2.31 @ac-19 — el sincronizador de Windows corre en estas pruebas', { skip: !HAS_PWSH && !process.env.CI ? 'NO MEDIDO: esta máquina no tiene pwsh; el .ps1 no se probó acá (no es un verde)' : false }, () => {
-  assert.ok(HAS_PWSH, 'la CI tiene que traer pwsh: sin él, T3, T4, T7, T8 y T9 no prueban el .ps1');
-});
-
-// T-1963: en Windows, con la salida a un caño, pwsh escribe con la página de códigos OEM y A7 leía «?» y «�» en vez del
-// aviso. En Mac y Linux pwsh ya escribe UTF-8, así que el arreglo sólo se ve en Windows: acá se exige que el .ps1 fije
-// UTF-8 antes de escribir el primer aviso o de leer lo que contesta node.
-test('PS1_Utf8BeforeFirstOutput — el sincronizador de Windows fija UTF-8 antes de escribir o de leer a node', () => {
-  const lines = fs.readFileSync(SYNC_PS1, 'utf8').split(/\r?\n/);
-  const code = (re) => lines.findIndex((l) => !/^\s*#/.test(l) && re.test(l));
-  const utf8 = code(/\[Console\]::OutputEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
-  const inputUtf8 = code(/\$OutputEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
-  const firstOutput = code(/Write-(Host|Output|Warning)\b/);
-  const firstNode = code(/&\s*node\b/);
-  assert.ok(utf8 >= 0 && inputUtf8 >= 0, 'el .ps1 fija [Console]::OutputEncoding y $OutputEncoding en UTF-8 sin BOM');
-  for (const [name, at] of [['el primer aviso', firstOutput], ['la primera llamada a node', firstNode]]) {
-    assert.ok(at < 0 || (utf8 < at && inputUtf8 < at), `UTF-8 se fija antes de ${name} (renglón ${utf8 + 1} contra ${at + 1})`);
-  }
-});
+const SYNCS = [['bash', syncSh], ['node', syncClaude]];
 
 const TYCON = { integrations: { clockify: true, engram: true, mailbox: true, codex: 'detect', nightly: true }, install: { profile: 'full' } };
 
@@ -264,14 +241,14 @@ test('T14 Budget_EveryStyleVariantFitsCeiling @story-2.31 @ac-20 @story-8.149 @a
   assert.match(stub, /^<!-- requires-profile: full -->\n<!-- variants: response -->\n/, 'response-style.md declara sus variantes');
 });
 
-// ── las tres implementaciones dan lo mismo en los bordes ───────────────────────────────────────
-/** Un árbol de juguete: los tres sincronizadores y el lector de este repo, con los bloques que se pidan. */
+// ── las tres formas de llamarlo dan lo mismo en los bordes ───────────────────────────────────────
+/** Un árbol de juguete: el escritor, el guion que lo llama y el lector de este repo, con los bloques que se pidan. */
 function arbol(bloques) {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'resp-arbol-'));
   fs.mkdirSync(path.join(t, 'scripts', 'setup'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(t, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['sync-claude-md-blocks.sh', 'sync-claude-md-blocks.ps1', 'agents-md-blocks.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', f), path.join(t, 'scripts', 'setup', f));
-  // el lector del perfil de instalación que usa el escritor de Codex (sin él, todo cuenta como «completo»)
+  for (const f of ['sync-claude-md-blocks.sh', 'agents-md-blocks.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', f), path.join(t, 'scripts', 'setup', f));
+  // el lector del perfil de instalación (sin él, todo cuenta como «completo»)
   fs.mkdirSync(path.join(t, 'scripts', 'setup', 'harness'), { recursive: true });
   for (const f of ['profile.js', 'plan.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', f), path.join(t, 'scripts', 'setup', 'harness', f));
   for (const [rel, txt] of Object.entries(bloques)) { const f = path.join(t, 'claude-md-blocks', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, txt); }
@@ -279,7 +256,7 @@ function arbol(bloques) {
 }
 const enArbol = (t) => [
   ['bash', (l) => spawnSync('bash', [path.join(t, 'scripts', 'setup', 'sync-claude-md-blocks.sh')], { env: l.env, encoding: 'utf8' }), (l) => l.claude],
-  ...(HAS_PWSH ? [['pwsh', (l) => spawnSync('pwsh', ['-NoProfile', '-File', path.join(t, 'scripts', 'setup', 'sync-claude-md-blocks.ps1')], { env: l.env, encoding: 'utf8' }), (l) => l.claude]] : []),
+  ['node', (l) => spawnSync(process.execPath, [path.join(t, 'scripts', 'setup', 'agents-md-blocks.js'), '--claude'], { env: l.env, encoding: 'utf8' }), (l) => l.claude],
   ['codex', (l) => spawnSync(process.execPath, [path.join(t, 'scripts', 'setup', 'agents-md-blocks.js')], { env: l.env, encoding: 'utf8' }), (l) => l.codex],
 ];
 const nombresEnOrden = (texto) => [...texto.matchAll(/<!-- TYCON_BLOCK:([^\s]+) START/g)].map((m) => m[1]);

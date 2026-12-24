@@ -35,9 +35,10 @@
  *   - Exit code 0 si OK, 1 si algún archivo no se pudo escribir.
  *
  * Idempotente: corre N veces sin duplicar entries.
- * Sin dependencias de npm a propósito (sin lib YAML — parser minimalista local). La ÚNICA
- * dependencia externa es `lib/story-discovery.js` del skill `tycon-pipeline`, resuelto por ruta
- * fija con fail-open: es el descubridor único del arnés, y tenerlo duplicado dejaría un buscador roto.
+ * Sin dependencias de npm a propósito (sin lib YAML). La lectura de los enlaces, del frontmatter y la búsqueda de
+ * las historias son las de `lib/followup-of.js`, las mismas del gancho que avisa al crear una historia. La única
+ * dependencia de afuera del arnés es `lib/story-discovery.js` del skill `tycon-pipeline`, resuelto por ruta fija con
+ * fail-open: es el descubridor único del arnés, y tenerlo duplicado dejaría un buscador roto.
  */
 
 'use strict';
@@ -48,6 +49,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const FO = require('../lib/followup-of.js');
 
 // ============================================================
 // Args
@@ -86,7 +88,7 @@ if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
 const VALID_TYPES = new Set(['fix', 'scope-change', 'recalibration', 'gap-fill', 'extension']);
 
 // ============================================================
-// Frontmatter parsing (minimalista, sin libs)
+// Frontmatter (la lectura de lib/followup-of.js)
 // ============================================================
 
 function readStory(filePath) {
@@ -96,19 +98,12 @@ function readStory(filePath) {
   } catch {
     return null;
   }
-  const trimmed = content.replace(/^﻿/, '');
-  if (!trimmed.startsWith('---')) return null;
-  const end = trimmed.indexOf('\n---', 3);
-  if (end < 0) return null;
-  const fm = trimmed.slice(3, end);
-  const body = trimmed.slice(end + 4);
-  return { content, fm, body, raw: trimmed };
+  const partes = FO.partesDeHistoria(content);
+  if (!partes) return null;
+  return { content, fm: partes.fm, body: partes.cuerpo, raw: partes.texto };
 }
 
-function scalar(fm, key) {
-  const m = fm.match(new RegExp(`^${key}:\\s*"?([^"\\n]+?)"?\\s*$`, 'm'));
-  return m ? m[1].trim() : null;
-}
+const scalar = FO.escalarDe;
 
 /**
  * Parsea `depends_on: ["X.Y", "Z.W"]` (inline list) o `depends_on: []`.
@@ -123,55 +118,6 @@ function parseDependsOn(fm) {
     .split(',')
     .map((s) => s.trim().replace(/^"|"$/g, '').replace(/^'|'$/g, ''))
     .filter((s) => s.length > 0);
-}
-
-function parseListField(fm, fieldName) {
-  // Soporta:
-  //   <field>:
-  //     - id: "X.Y"
-  //       type: "fix"
-  //       summary: "..."
-  //       date: "YYYY-MM-DD"     (solo en followed_up_by:)
-  const startRegex = new RegExp(`^${fieldName}:\\s*$`, 'm');
-  const startMatch = fm.match(startRegex);
-  if (!startMatch) return [];
-  const startIdx = startMatch.index + startMatch[0].length;
-  const rest = fm.slice(startIdx);
-  const lines = rest.split('\n').slice(1);
-  const blockLines = [];
-  for (const line of lines) {
-    if (/^[^\s-].*:/.test(line)) break;
-    if (/^---\s*$/.test(line)) break;
-    blockLines.push(line);
-  }
-  const items = [];
-  let current = null;
-  for (const line of blockLines) {
-    const itemStart = line.match(/^\s*-\s*id:\s*"?([^"\n]+?)"?\s*$/);
-    if (itemStart) {
-      if (current) items.push(current);
-      current = { id: itemStart[1].trim() };
-      continue;
-    }
-    if (!current) continue;
-    const typeM = line.match(/^\s*type:\s*"?([^"\n]+?)"?\s*$/);
-    if (typeM) {
-      current.type = typeM[1].trim();
-      continue;
-    }
-    const sumM = line.match(/^\s*summary:\s*"?([^"\n]+?)"?\s*$/);
-    if (sumM) {
-      current.summary = sumM[1].trim();
-      continue;
-    }
-    const dateM = line.match(/^\s*date:\s*"?([^"\n]+?)"?\s*$/);
-    if (dateM) {
-      current.date = dateM[1].trim();
-      continue;
-    }
-  }
-  if (current) items.push(current);
-  return items;
 }
 
 // ============================================================
@@ -197,34 +143,30 @@ try {
   console.error('    Instalá el skill tycon-pipeline (onboarding) o exportá TYCON_SKILLS_DIR.');
 }
 
-/** Los `.md` que son stories bajo `root`. Fallback plano si el descubridor no está disponible. */
-function storyFilesUnder(root) {
-  if (discovery) {
-    // `--dir` puede apuntar a un subárbol; el `.tycon/advisors.yaml` que manda es el DEL REPO.
-    const configRoot = discovery.findRepoRoot(root) || root;
-    const found = discovery.discoverStories(root, { configRoot, budgetMs: 15000, cache: false });
-    for (const w of found.warnings) console.error(`⚠️  ${w}`);
-    return found.stories.map((s) => s.path);
-  }
-  try {
-    return fs.readdirSync(root).filter((f) => f.endsWith('.md')).map((f) => path.join(root, f));
-  } catch {
-    return [];
-  }
+/**
+ * Los `.md` que son stories bajo `root`, y `esId`: si un id tiene forma de número de historia (lo que no, queda
+ * callado). Fallback plano si el descubridor no está disponible.
+ */
+function storiesUnder(root) {
+  // `--dir` puede apuntar a un subárbol; el `.tycon/advisors.yaml` que manda es el DEL REPO.
+  const found = FO.historiasBajo(root, discovery, discovery ? (discovery.findRepoRoot(root) || root) : null, 15000);
+  for (const w of found.avisos) console.error(`⚠️  ${w}`);
+  return found;
 }
 
 function scanStories(dir) {
   const stories = [];
   const byId = new Map();
-  for (const abs of storyFilesUnder(dir)) {
+  const found = storiesUnder(dir);
+  for (const abs of found.historias.map((h) => h.path)) {
     const f = path.basename(abs);
     const parsed = readStory(abs);
     if (!parsed) continue;
     const storyId = scalar(parsed.fm, 'story');
     const statusVal = scalar(parsed.fm, 'status');
     if (!storyId || !statusVal) continue;
-    const followupOf = parseListField(parsed.fm, 'followup_of');
-    const followedUpBy = parseListField(parsed.fm, 'followed_up_by');
+    const followupOf = FO.listaDeEnlaces(parsed.fm, 'followup_of').filter((e) => found.esId(e.id));
+    const followedUpBy = FO.listaDeEnlaces(parsed.fm, 'followed_up_by').filter((e) => found.esId(e.id));
     const dependsOn = parseDependsOn(parsed.fm);
     const approach = scalar(parsed.fm, 'approach') || '';
     const s = {

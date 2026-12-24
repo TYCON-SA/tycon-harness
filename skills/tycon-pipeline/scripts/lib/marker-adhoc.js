@@ -13,7 +13,7 @@ const {
   avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
-const { relativeInside } = require('./path-resolver.js');
+const { relativeInside, spawnGit } = require('./path-resolver.js');
 
 // ── el número del carril de cada comando (@story-10.34 B4) ───────────────────────────────────────────────────────────
 //
@@ -300,10 +300,8 @@ function cmdAdhocAllowDataChange(io) {
         if (rel) lineas.push(`  ⚠ no pude saber si ${path.join(repo, rel)} está en la base: miralo a mano antes de restaurarlo o borrarlo.`);
       }
     }
-    const spawn = require('child_process').spawnSync;
     // con tope propio: la lista del árbol entero (`ls-tree -r`) pasa 1 MiB en un repo grande, y sin él Node la corta
-    const gitEn = (args) => spawn('git', args, { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: 64 * 1024 * 1024 });
-    const gitDe = (repo, args) => gitEn(['-C', repo, ...args]);
+    const gitDe = (repo, args) => spawnGit(repo, args, { timeout: 10000, maxBuffer: 64 * 1024 * 1024 });
     const okDe = (r) => !r.error && r.status === 0;
     // las reglas de ignorar de la base, no las de hoy: el carril pudo cambiar un .gitignore. Sus .gitignore se copian a
     // una carpeta aparte, que hace de árbol del repo; las exclusiones del repo y de la máquina valen igual. Lo que git
@@ -331,7 +329,7 @@ function cmdAdhocAllowDataChange(io) {
       const reglas = reglasDeLaBase.get(repo);
       if (!reglas) return null;
       // «./» delante: un nombre que empieza con «:» no se lee como instrucción de git
-      const ig = gitEn(['--git-dir', reglas.gitDir, '--work-tree', reglas.dir, '-C', reglas.dir, 'check-ignore', '-q', '--', `./${rel}`]);
+      const ig = gitDe(reglas.dir, ['--git-dir', reglas.gitDir, '--work-tree', reglas.dir, 'check-ignore', '-q', '--', `./${rel}`]);
       return ig.error || (ig.status !== 0 && ig.status !== 1) ? null : ig.status === 0;
     };
     // la ruta es un nombre, no un patrón: «src/[id].ts» no nombra src/i.ts
@@ -1396,6 +1394,7 @@ function cmdAdhoc(sub, payloadJson) {
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
+    const identidadDeAntes = delMismoRepo ? require('./adhoc-base.js').idDelCarril(delMismoRepo) : null;
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
     const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
@@ -1410,6 +1409,9 @@ function cmdAdhoc(sub, payloadJson) {
       allowedFiles,
       files: delMismoRepo ? (delMismoRepo.files || []) : (deVuelta.files || []),
       declaredAt: existing ? existing.declaredAt : nowIso(),
+      // ampliar o achicar la lista en la misma copia es el mismo trabajo: conserva quién es el carril, y lo que ya guardó
+      // sigue contando para sus revisores, su pase y su cupo (adhoc-base.js `idDelCarril`). Otra copia u otro carril, no
+      ...(identidadDeAntes ? { identidad: identidadDeAntes } : {}),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
       // base del carril la leen (T-756). Quién lo pidió queda en adhoc.log

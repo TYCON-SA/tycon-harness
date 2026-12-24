@@ -885,7 +885,7 @@ function firmaLoGuardado(texto, ajenas, raiz, rel) {
   // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
   if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
   const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['cat-file', '--batch-check'], { input: pedido, timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   const renglones = String(r.stdout).split('\n');
   return ajenas.every((x, i) => {
@@ -915,7 +915,7 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
   if (rel !== SUITES) return false;
   let ahora;
   try { ahora = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
-  const r = require('child_process').spawnSync('git', ['-C', raiz, 'show', `HEAD:${SUITES}`], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const r = R.spawnGit(raiz, ['show', `HEAD:${SUITES}`], { timeout: 10000, maxBuffer: 1024 * 1024 });
   if (r.error || r.status !== 0) return false;
   let antes;
   try { antes = JSON.parse(r.stdout); } catch (_) { return false; }
@@ -1090,7 +1090,7 @@ function esHistoriaDeOtroRepo(lista, abs, raiz) {
   // no pasa al guardar por historia
   const rel = R.relativeInside(raiz, abs);
   if (!rel || /[\r\n\0]/.test(rel)) return false;
-  const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  const enLaPunta = R.spawnGit(raiz, ['--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { timeout: 5000 });
   if (enLaPunta.error || enLaPunta.status !== 0) return false;
   // otra copia de un repo de la lista sigue siendo ese repo
   const RG = require('./repo-group.js');

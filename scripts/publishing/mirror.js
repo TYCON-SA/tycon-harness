@@ -322,9 +322,10 @@ function unreadable(ctx, stderr) {
 /**
  * Un pedido a la API sobre el repo público: `rest` es lo que sigue a la ruta del repo. Devuelve el código y el cuerpo
  * leído como JSON (o null). Un error de red es «no pude» (2): lo ataja quien pueda seguir sin esa respuesta. No sigue
- * redirecciones —el token no viaja a otro servidor— y habla http:// o https:// según la base.
+ * redirecciones —el token no viaja a otro servidor— y habla http:// o https:// según la base. Con `root`, `rest` va
+ * directo después de la base, sin la ruta del repo: así se llega a `/graphql`.
  */
-function apiCall(ctx, method, rest, body) {
+function apiCall(ctx, method, rest, body, { root = false } = {}) {
   const base = ctx.api;
   const client = base.protocol === 'https:' ? require('https') : require('http');
   const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
@@ -336,7 +337,7 @@ function apiCall(ctx, method, rest, body) {
       protocol: base.protocol,
       hostname: base.hostname.replace(/^\[|\]$/g, ''),
       port: base.port || undefined,
-      path: `${base.pathname.replace(/\/+$/, '')}/repos/${ctx.target.org}/${ctx.target.repo}${rest}`,
+      path: `${base.pathname.replace(/\/+$/, '')}${root ? '' : `/repos/${ctx.target.org}/${ctx.target.repo}`}${rest}`,
       method,
       agent: false,
       timeout: API_TIMEOUT_MS,
@@ -376,8 +377,58 @@ function apiCall(ctx, method, rest, body) {
 /** Una lectura que tiene que dar 200 con un cuerpo que se entienda: cualquier otra cosa es «no pude leer». */
 async function apiRead(ctx, rest, what) {
   const r = await apiCall(ctx, 'GET', rest);
-  if (r.status !== 200 || r.json === null) throw couldNot(`la API contestó ${r.status} al leer ${what}`);
+  if (r.status !== 200 || r.json === null) throw couldNot(`la API contestó ${r.status} al leer ${what}${expired(ctx, r.status)}`);
   return r.json;
+}
+
+/** Un 401 con token es la API que ya no lo acepta: el de la App vence a la hora de pedido. Se dice, así no se adivina. */
+const expired = (ctx, status) => (status === 401 && ctx.token ? ' (la API ya no acepta el token: el de la App vence a la hora de pedido)' : '');
+
+// Las revisiones de los pedidos no tienen una lista de todo el repo: por la API de siempre se piden pedido por pedido,
+// una llamada cada uno, y con miles de pedidos eso solo pasa la hora que dura el token. Con token se piden por GraphQL
+// de a REVIEW_BATCH pedidos por llamada. Lo que esa lectura no trae entero —un pedido con más revisiones que las que
+// vinieron, o uno que no apareció— no se da por leído: vuelve a la lectura pedido por pedido.
+const REVIEW_BATCH = 50;
+const REVIEWS_PER_PULL = 100;
+const REVIEWS_QUERY = `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: ${REVIEW_BATCH}, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number reviews(first: ${REVIEWS_PER_PULL}) { totalCount nodes { fullDatabaseId body } } }
+    }
+  }
+}`;
+
+/**
+ * Las revisiones de todos los pedidos, de a REVIEW_BATCH por llamada: número de pedido → sus revisiones (`{ id, body }`).
+ * Sólo trae los pedidos cuyas revisiones vinieron TODAS. Una respuesta que no se entiende, o con errores, es «no pude»:
+ * GraphQL contesta 200 aunque haya fallado, y una lista a medias no es «no tiene».
+ */
+async function reviewsInBatches(ctx) {
+  const out = new Map();
+  const what = 'las revisiones de los pedidos (de a lotes)';
+  let after = null;
+  for (let page = 1; ; page += 1) {
+    if (page > MAX_PAGES) throw couldNot(`la API dio más de ${MAX_PAGES} páginas al leer ${what}: no las doy por leídas`);
+    const r = await apiCall(ctx, 'POST', '/graphql', { query: REVIEWS_QUERY, variables: { owner: ctx.target.org, name: ctx.target.repo, after } }, { root: true });
+    if (r.status !== 200 || r.json === null) throw couldNot(`la API contestó ${r.status} al leer ${what} (página ${page})${expired(ctx, r.status)}`);
+    if (r.json.errors !== undefined) throw couldNot(`la API contestó con errores al leer ${what} (página ${page}): no las doy por leídas`);
+    const pulls = r.json.data && r.json.data.repository && r.json.data.repository.pullRequests;
+    const info = pulls && pulls.pageInfo;
+    if (!pulls || !Array.isArray(pulls.nodes) || !info || typeof info.hasNextPage !== 'boolean') throw couldNot(`la API no contestó la lista de pedidos al leer ${what} (página ${page})`);
+    for (const pr of each(pulls.nodes, what)) {
+      const reviews = pr.reviews;
+      if (!Number.isSafeInteger(pr.number) || pr.number <= 0 || !reviews || typeof reviews !== 'object' || !Array.isArray(reviews.nodes) || !Number.isSafeInteger(reviews.totalCount)) {
+        throw couldNot(`la API contestó un pedido que no se puede leer en ${what}: no las doy por leídas`);
+      }
+      if (reviews.nodes.length !== reviews.totalCount) continue;   // no vinieron todas: va pedido por pedido
+      // el id de una revisión, como texto: el número de 32 bits (`databaseId`) está retirado y ya no alcanza
+      out.set(pr.number, each(reviews.nodes, what).map((x) => ({ id: /^[0-9]{1,15}$/.test(String(x.fullDatabaseId)) ? Number(x.fullDatabaseId) : null, body: x.body })));
+    }
+    if (!info.hasNextPage) return out;
+    if (typeof info.endCursor !== 'string' || !info.endCursor) throw couldNot(`la API dijo que hay otra página de ${what} sin decir dónde sigue`);
+    after = info.endCursor;
+  }
 }
 
 // Una lista de la API, ENTERA. GitHub la da de a páginas: quedarse con la primera es dar
@@ -983,8 +1034,11 @@ async function verify(ctx) {
     // las revisiones no tienen una lista de todo el repo: se piden pedido por pedido. Sin la lista de pedidos no se
     // sabe cuáles hay, y eso no es «ninguna»
     if (pullNumbers === null) throw couldNot('no pude leer la lista de pedidos, así que no sé de cuáles leer las revisiones');
+    // con token, de a lotes (GraphQL no se lee sin uno); lo que el lote no trajo entero, pedido por pedido
+    const batched = ctx.token ? await reviewsInBatches(ctx) : new Map();
     for (const number of pullNumbers) {
-      const reviews = each(await apiList(ctx, `/pulls/${number}/reviews`, `las revisiones del pedido nº ${number}`), `las revisiones del pedido nº ${number}`);
+      const reviews = batched.get(number)
+        || each(await apiList(ctx, `/pulls/${number}/reviews`, `las revisiones del pedido nº ${number}`), `las revisiones del pedido nº ${number}`);
       count += reviews.length;
       for (const r of reviews) for (const h of review(r.body, ROUTES.pullRequest)) found('m', h.categoria, `la revisión con id ${idOf(r)} del pedido nº ${number} (línea ${h.linea})`, 'conversation');
     }

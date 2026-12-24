@@ -1,5 +1,5 @@
 'use strict';
-// stable-data: el reloj sólo mide cuánto tarda el empuje (el tope de 60 s); los commits fijan sus fechas y apagan el mantenimiento.
+// stable-data: el reloj sólo mide cuánto tarda el empuje (el tope de 90 s); los commits fijan sus fechas y apagan el mantenimiento.
 /**
  * pre-push-repo-rules.test.js — las reglas que vigilan todo el repo del arnés corren antes de empujar.
  *
@@ -268,15 +268,18 @@ ${salida === 'cuelga' ? 'setInterval(() => {}, 1000);' : `console.error('salida 
 const conComando = (salida) => ({ suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tools/test-changed.js': comandoDeJuguete(salida) } });
 
 test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T16 de la 10.3: después de las cuatro, el comando con --pre-push y su tope', (t) => {
-  const lab = laboratorio(t, conComando(0));
+  // una regla que tarda 5 s: si los dos topes fueran uno, con la máquina holgada al comando le llegarían 85 s o menos
+  const conLenta = conComando(0);
+  conLenta.suites[SUITES[0]] = `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);\n${VERDE}`;
+  const lab = laboratorio(t, conLenta);
   const r = correr(lab);
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(r.err.includes(TODAS_VERDES), r.err);
   const { argv, cwd } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'test-changed-args.json'), 'utf8'));
   assert.ok(argv.includes('--pre-push'), argv.join(' '));
   const presupuesto = Number(argv[argv.indexOf('--budget') + 1]);
-  // un tope propio de 90 s, aparte del minuto de las reglas
-  assert.ok(presupuesto > 60 && presupuesto <= 90, `presupuesto ${presupuesto}`);
+  // un tope propio de 90 s, aparte del de las reglas: arranca entero cuando ellas terminan
+  assert.ok(presupuesto >= 87 && presupuesto <= 90, `presupuesto ${presupuesto}`);
   // la copia ya se borró: se compara el nombre de su carpeta (cwd sale con el enlace del TMPDIR resuelto y --repo no)
   const repoDir = argv[argv.indexOf('--repo') + 1];
   assert.match(path.basename(repoDir), /^tycon-reglas-/, repoDir);
@@ -585,21 +588,21 @@ test('T27 PrePushRules_CodeOwnersStale_Stops — un CODEOWNERS que no cuadra con
   assert.ok(alDia.err.includes('1 de 1 en verde'), alDia.err);
 });
 
-// 🔴 Falla con: un tope fijo de 60 s, que con la máquina cargada (carga 54) frenaba empujes sanos (T-1328); o un tope
-//    que crece sin techo y deja colgado el empuje.
+// 🔴 Falla con: un tope base de 60 s, que frena reglas sanas con la carga en un proceso por núcleo; un tope fijo, que
+//    las frena con la máquina cargada (carga 54); o uno que crece sin techo y deja colgado el empuje.
 test('T26 PrePushRules_CapGrowsWithLoad — el tope crece con la carga por núcleo, hasta 4 veces, y la variable lo fija (T-1328)', () => {
   const { capFor, topeDicho, BASE_CAP_MS, MAX_LOAD_FACTOR } = require(GUION);
-  assert.strictEqual(BASE_CAP_MS, 60000);
+  assert.strictEqual(BASE_CAP_MS, 90000);
   const holgada = capFor({ env: {}, carga: 3, nucleos: 10 });
-  assert.strictEqual(holgada.ms, 60000, 'con la máquina holgada, 60 s');
-  assert.strictEqual(topeDicho(holgada), '60 s', 'sin crecer, no nombra la carga');
-  assert.strictEqual(capFor({ env: {}, carga: 10, nucleos: 10 }).ms, 60000, 'una carga igual a los núcleos no lo cambia');
+  assert.strictEqual(holgada.ms, 90000, 'con la máquina holgada, 90 s');
+  assert.strictEqual(topeDicho(holgada), '90 s', 'sin crecer, no nombra la carga');
+  assert.strictEqual(capFor({ env: {}, carga: 10, nucleos: 10 }).ms, 90000, 'una carga igual a los núcleos no lo cambia');
   const cargada = capFor({ env: {}, carga: 25, nucleos: 10 });
-  assert.strictEqual(cargada.ms, 150000, 'carga 2,5 por núcleo: 2,5 veces');
-  assert.strictEqual(topeDicho(cargada), '150 s (carga 25 con 10 núcleos)');
+  assert.strictEqual(cargada.ms, 225000, 'carga 2,5 por núcleo: 2,5 veces');
+  assert.strictEqual(topeDicho(cargada), '225 s (carga 25 con 10 núcleos)');
   assert.strictEqual(capFor({ env: {}, carga: 54, nucleos: 10 }).ms, BASE_CAP_MS * MAX_LOAD_FACTOR, 'con techo: algo colgado no espera para siempre');
-  assert.strictEqual(capFor({ env: {}, carga: NaN, nucleos: 10 }).ms, 60000, 'sin carga medida, el tope de siempre');
-  assert.strictEqual(capFor({ env: {}, carga: 30, nucleos: 0 }).ms, 60000, 'sin núcleos medidos, el tope de siempre');
+  assert.strictEqual(capFor({ env: {}, carga: NaN, nucleos: 10 }).ms, 90000, 'sin carga medida, el tope de siempre');
+  assert.strictEqual(capFor({ env: {}, carga: 30, nucleos: 0 }).ms, 90000, 'sin núcleos medidos, el tope de siempre');
   assert.strictEqual(capFor({ env: { TYCON_PRE_PUSH_RULES_CAP_MS: '1500' }, carga: 54, nucleos: 10 }).ms, 1500, 'la variable de las pruebas lo fija tal cual');
 });
 

@@ -193,8 +193,8 @@ function gitCall(dir, args, { env, timeout = GIT_TIMEOUT_MS, killSignal, input, 
   const extra = Object.keys(unknown);
   if (extra.length) throw new TypeError(`git: opción que esta función no conoce: ${extra.join(', ')}`);
   // lo que queda de un plazo puede traer decimales, que Node rechaza, o llegar a 0, que para Node es «sin tope»; lo que no
-  // es un número finito vale como no haberlo dado
-  const limit = Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : GIT_TIMEOUT_MS;
+  // es un número finito vale como no haberlo dado. Sin tope, sólo escrito: 'none'
+  const limit = timeout === 'none' ? undefined : Number.isFinite(timeout) ? Math.max(1, Math.round(timeout)) : GIT_TIMEOUT_MS;
   return [[...(dir ? ['-C', dir] : []), ...args], limit, {
     // sin `encoding`, Node devuelve un Buffer
     encoding: binary ? undefined : 'utf8',
@@ -251,7 +251,8 @@ function spawnGit(dir, args, opts) {
  * Opciones, todas a la vista en quien llama:
  *   · `env`       sin él, git hereda el entorno del proceso, como en `spawnSync`. En un laboratorio va `sinGitDelPadre()`;
  *                 si se lee el texto del error, `idiomaFijo()`. Las dos se componen;
- *   · `timeout`   en milisegundos; sin él, dos minutos. Siempre hay uno: lo que puede tardar más (un empuje, un clon) pide el suyo;
+ *   · `timeout`   en milisegundos; sin él, dos minutos. Lo que puede tardar más (un empuje, un clon) pide el suyo; `'none'`
+ *                 espera sin fin, como `spawnSync` sin tope: para quien ya esperaba así;
  *   · `killSignal` la señal con que se lo corta al agotarse; sin ella, la de Node (SIGTERM);
  *   · `input`     lo que va por stdin; sin él, stdin cerrado;
  *   · `binary`    `raw` es un Buffer y `out` queda vacío: para `-z` con nombres que no son UTF-8, o `cat-file --batch`;

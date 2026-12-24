@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('./path-resolver.js');
 
 const NOMBRE = 'control-change-written';
 // una constancia por archivo (`<hash>.json`): en el público y en el repo de mantenimiento; y los registros de una línea por
@@ -51,7 +51,7 @@ function conocidas(stateDir) {
 function git(dir, args) {
   const env = { ...process.env };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  return spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env, maxBuffer: 64 * 1024 * 1024 });
+  return spawnGit(dir, ['-c', 'core.quotepath=false', ...args], { timeout: 15000, env, maxBuffer: 64 * 1024 * 1024 });
 }
 const fallo = (r) => (r.error && (r.error.code || r.error.message)) || String(r.stderr || '').trim().split('\n')[0] || `git salió ${r.status}`;
 

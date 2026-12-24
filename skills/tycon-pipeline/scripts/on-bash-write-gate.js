@@ -234,7 +234,7 @@ if (typeof (require('./lib/bash-gate-expansions.js').partidorComun() || {}).leer
 }
 const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escritosDelGuion, extractWriteTargets, heredocs, mensajeCarpetaSinSeguir, mensajeRutaSinResolver, modoDeLectura, nameSuggestsStory, quitarCuerposDeHeredoc, sinBarras, stripNonCommandText } = parte(() => require('./lib/bash-gate-targets.js'));
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, marcadoresTocados, relativosDe, resolverCd } = parte(() => require('./lib/bash-gate-commands.js'));
-const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
+const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, esLaCoordinadora, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
@@ -543,7 +543,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     const SH = require('./lib/bash-gate-shell-test.js');
     guionesDeShell = SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots);
     const deShell = SH.renglonesQueLanzan(guionesDeShell);
-    for (const g of [cmd, ...deShell].flatMap((t) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots))) {
+    for (const g of [cmd, ...deShell].flatMap((t, n) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots, undefined, n === 0))) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
       // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
       const aqui = g.carpeta || cwd;
@@ -920,8 +920,14 @@ function handleCarrilEHistoria(event, opts = {}) {
   if (!targets.length && !enOtras.length && !armadosAbs.length && !armadosSinLeer.length && !deGit.destinos.length && !deGit.ilegibles.length) return null;
 
   const sessionId = resolveSessionId(event?.session_id);
-  // Con las variables del comando y del ambiente expandidas; lo no resuelto queda anotado para el mensaje
-  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1 });
+  let carriles = [];
+  if (!laneOff) try { carriles = carrilesDeLaSesion(io, stateDir, sessionId).map((c) => c.carril); } catch (e) { logHookError(e); }
+  const conLista = carriles.some((a) => Array.isArray(a.allowedFiles));
+  // Con las variables del comando y del ambiente expandidas; lo no resuelto queda anotado para el mensaje. Con todos los
+  // carriles con lista, un destino sin resolver frena: ahí se lee también la lista escrita de un `for`, y cada vuelta es un
+  // destino más (la coordinadora, no: el click del dueño es a su comando entero)
+  const porVuelta = conLista && carriles.every((a) => Array.isArray(a.allowedFiles)) && !esLaCoordinadora(sessionId, stateDir, opts.home);
+  const resueltos = destinosResueltos(cmdDestinos, cwd, process.platform, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1, porVuelta });
   const absTargets = [...new Set([...resueltos.map((d) => d.abs), ...enOtras, ...armadosAbs, ...deGit.destinos])];
   // un comodín en el destino (`>> /p/est?do/x`, `{a,b}`, `**` y `(a|b)` de zsh): el shell lo expande y puede nombrar un
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
@@ -975,8 +981,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       const seguido = forma.forma === 'minima' || forma.forma === 'medio' || (forma.forma === 'hoy' && leadingCd(cmdDestinos) && !/(^|[^\w./-])(?:pushd|popd)(?=[\s;&|)]|$)/.test(sinCuerpos));
       if (!seguido) {
         for (const d of resueltos) {
-          const v = String(expandirRuta(cmdDestinos, d.raw).valor);
-          if (!path.isAbsolute(v) && !/^~/.test(v) && !/^[A-Za-z]:[\\/]/.test(v)) relativosConCdSinSeguir.set(d.abs, d);
+          const { valor, alternativas = [] } = expandirRuta(cmdDestinos, d.raw, { porVuelta });
+          if ([valor, ...alternativas].map(String).some((v) => !path.isAbsolute(v) && !/^~/.test(v) && !/^[A-Za-z]:[\\/]/.test(v))) relativosConCdSinSeguir.set(d.abs, d);
         }
       }
     }
@@ -994,16 +1000,10 @@ function handleCarrilEHistoria(event, opts = {}) {
     // un carril delegado no escribe una ruta de riesgo alto aunque no sea código (`.tycon/production.json`): sus
     // destinos ya leídos van todos al portón, que decide
     // (y un carril con lista no deja escribir lo que no nombra, sea código o no: también van todos)
-    let delegado = false;
-    let conLista = false;
     // sin carril, todo destino va al portón: en el repo del arnés frena una ruta de riesgo alto, sea código o no (T-1205)
     // con dos caminos cortos en la sesión y sin archivo todavía, alcanza con que uno sea delegado o tenga lista (B4): el
     // portón elige después, por archivo, contra cuál se juzga cada destino
-    try {
-      const carriles = carrilesDeLaSesion(io, stateDir, sessionId).map((c) => c.carril);
-      delegado = carriles.some((a) => a.via === 'delegacion' || Array.isArray(a.allowedFiles));
-      conLista = carriles.some((a) => Array.isArray(a.allowedFiles));
-    } catch (e) { logHookError(e); }
+    const delegado = conLista || carriles.some((a) => a.via === 'delegacion');
     // un destino armado que no se lee puede ser cualquier archivo: se le pregunta al portón como si fuera código de la
     // carpeta donde corre, y frena lo que no tiene carril y la ejecución a la que le falta una pieza (no dependen del
     // archivo). Con un carril o una ejecución sana pasa: no se sabe qué archivo es, y no se gasta el cupo con uno inventado
@@ -1092,6 +1092,16 @@ function handleCarrilEHistoria(event, opts = {}) {
       }
       if (quizasCodigo) passedCode.push(abs);
     }
+    // los controles que leen el comando por su cuenta no ven los valores de un `for`: cada ruta pasa por todos, como el
+    // comando suelto que la escribe
+    const antes = modoDeLectura().soloDecidir;
+    modoDeLectura({ soloDecidir: true });
+    try {
+      for (const abs of new Set(resueltos.filter((d) => d.vuelta && !d.temporal).map((d) => d.abs))) {
+        const suelto = handleUnaLectura({ ...event, tool_input: { ...event.tool_input, command: `echo > '${abs.replace(/'/g, "'\\''")}'` } }, opts);
+        if (suelto && suelto.block) return suelto;
+      }
+    } finally { modoDeLectura({ soloDecidir: antes }); }
     // ── TERCERA RESPONSABILIDAD: que el REGISTRO no se quede ciego ────────────────
     // El carril ya dijo que esta sesión PUEDE editar. Falta la otra mitad: si la edición va por
     // Bash con el pipeline abierto, el hook PostToolUse Edit|Write no la ve y `smart-reloop` se

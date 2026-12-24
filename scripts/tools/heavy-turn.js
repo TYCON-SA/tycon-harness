@@ -114,6 +114,7 @@ const path = require('path');
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { writeAtomic } = require('../setup/harness/state.js');
+const { mkdirExclusive } = require('../setup/harness/lock.js');
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid } = require('./work-in-progress.js');
 
@@ -359,8 +360,7 @@ function publish(file, turn) {
 // Un candado de una toma que murió a mitad de camino vence solo.
 function evict(file, now) {
   const lock = `${file}.evict`;
-  try { fs.mkdirSync(lock); } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
+  if (!mkdirExclusive(lock)) {
     try { if (Date.now() - fs.statSync(lock).mtimeMs > EVICT_LOCK_MS) fs.rmdirSync(lock); } catch { /* otro lo sacó */ }
     return;
   }
@@ -378,8 +378,7 @@ function evict(file, now) {
 function underLock(file, fn) {
   const lock = `${file}.evict`;
   for (let i = 0; i < 40; i += 1) {
-    try { fs.mkdirSync(lock); } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+    if (!mkdirExclusive(lock)) {
       try { if (Date.now() - fs.statSync(lock).mtimeMs > EVICT_LOCK_MS) fs.rmdirSync(lock); } catch { /* otro lo sacó */ }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
       continue;

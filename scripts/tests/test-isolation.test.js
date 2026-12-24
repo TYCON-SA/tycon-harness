@@ -170,6 +170,30 @@ test('T3 Portables_CadaSuiteSuTEMPyTMP @story-10.33 @ac-1 @ac-10 — la carpeta 
   assert.doesNotMatch(casaVacia, /TYCON_PARITY_BENCH_DIR:\s*path\.join\(tmp\b/, 'el reporte de paridad cae adentro de la carpeta de la suite');
 });
 
+// El instalador lanza de fondo el chequeo de paridad (`nohup … &`). Si su reporte va a la carpeta de la suite y el chequeo
+// termina después que ella, vuelve a crear la carpeta que la suite acaba de borrar, y la suite sale roja por un resto. El
+// corredor le da a cada suite una carpeta de afuera para ese reporte: la suite la usa, y la propia queda para cuando se
+// corre a mano.
+// 🔴 mutación: en installer-shell-matcher.test.sh, volver a `TYCON_PARITY_BENCH_DIR="$T/bench"`.
+test('Suites_ElReporteDeParidad_VaALaCarpetaDelCorredor — ninguna suite que instala lo manda a la suya', () => {
+  // las que corren el chequeo ellas mismas y lo esperan, y las que prueban o son el corredor
+  const SIN_FONDO = ['engram-autoheal.test.js', 'harness-parity.test.sh', 'harness-team-codex.test.sh', 'legacy-names-install.test.sh',
+    'portable-suites.test.sh', 'run-suites-json.test.js', path.basename(__filename)];
+  const usaLaDelCorredor = /TYCON_PARITY_BENCH_DIR(="\$\{TYCON_PARITY_BENCH_DIR:-|['"]?: process\.env\.TYCON_PARITY_BENCH_DIR \|\| )/;
+  const deLasSkills = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests');
+  const carpetas = [__dirname, path.join(__dirname, 'lib'), deLasSkills, path.join(deLasSkills, 'lib')].filter((d) => fs.existsSync(d));
+  const miradas = [], mal = [];
+  for (const d of carpetas) for (const f of fs.readdirSync(d).filter((n) => /\.(sh|js)$/.test(n) && !SIN_FONDO.includes(n))) {
+    fs.readFileSync(path.join(d, f), 'utf8').split('\n').forEach((l, i) => {
+      if (/^\s*(#|\/\/|\*)/.test(l) || !/TYCON_PARITY_BENCH_DIR['"]?\s*[=:]/.test(l)) return;
+      miradas.push(f);
+      if (!usaLaDelCorredor.test(l)) mal.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.ok(miradas.includes('installer-shell-matcher.test.sh') && miradas.includes('harness-snapshot.test.js'), `no encontré las suites que instalan: ${miradas.join(', ')}`);
+  assert.deepStrictEqual(mal, [], 'pisa la carpeta que le da el corredor: usá "${TYCON_PARITY_BENCH_DIR:-<la propia>}", o process.env.TYCON_PARITY_BENCH_DIR || <la propia>');
+});
+
 // 🔴 mutación: dejar que el error de mkdtemp suba, o devolver la carpeta de la máquina → la suite corre con la de todos.
 test('CarpetaDeSuite_SinCarpeta_DiceElMotivo @story-10.33 @ac-10', () => {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));

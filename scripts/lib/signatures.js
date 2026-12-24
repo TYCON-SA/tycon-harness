@@ -35,9 +35,6 @@
  *   profiles      a quién se le pide: 'dev' (el dev de producto) y 'mant' (quien mantiene el arnés).
  *   noLongerAsked true en una firma que ya no se pide: su guion corre sin firma. Sigue en el catálogo con su id para
  *                 que un perfil que la nombra se lea igual.
- *   retired       sólo en un escape que ya no apaga nada (RETIRADAS): el comando de la salida que queda en su lugar, la
- *                 emergencia. Sigue en el catálogo con su id y su comando para que un perfil que lo nombra se lea
- *                 igual; la guía lo muestra como retirado.
  *
  * LEVELS es la tabla de niveles del esquema de firmas, un nivel por id: 1 rutina, 2 excepción (da por bueno
  * algo sin verificarlo y deja deuda), 3 irreversible o afloja un freno. La coordinadora firma por delegación la rutina
@@ -106,8 +103,6 @@ const LEVELS_EN = Object.freeze({
   'designation-set': "name a session as this machine's coordinator, with a click in its tab",
   'designation-withdraw': "withdraw this machine's coordinator, with a click in its tab",
   'control-change': 'any change to a control',
-  'escape:TYCON_SAFETY_OFF': 'turn off the safety guard for one command (retired: it no longer turns anything off)',
-  'escape:TYCON_PROD_LINT': 'turn off the production query control (retired: it no longer turns anything off)',
   'escape:TYCON_NEW_NAMES': 'turn off the names check on what is published',
   emergency: 'the emergency exit: let one command that a brake stops go through, with a reason and for that command only',
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies: one command, never delegated",
@@ -157,8 +152,6 @@ const LEVELS = Object.freeze([
   ['designation-set', 2, AMBOS, 'nombrar a una sesión coordinadora de esta máquina, con un click en su pestaña'],
   ['designation-withdraw', 2, AMBOS, 'retirar a la coordinadora de esta máquina, con un click en su pestaña'],
   ['control-change', 3, MANT, 'cualquier cambio de control'],
-  ['escape:TYCON_SAFETY_OFF', 3, AMBOS, 'apagar el freno de seguridad para un comando (retirada: ya no apaga nada)'],
-  ['escape:TYCON_PROD_LINT', 3, AMBOS, 'apagar el control de consultas a producción (retirada: ya no apaga nada)'],
   ['escape:TYCON_NEW_NAMES', 3, MANT, 'apagar el control de nombres en lo que se publica'],
   ['emergency', 3, AMBOS, 'la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo'],
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
@@ -177,7 +170,6 @@ const COVERS = Object.freeze({
   'browser-test': ['browser-test:prepare', 'browser-test:no'],
   'escape:dod_runtime_exempt': ['runtime-waiver'],
   'escape:ALLOW_DOD_EVIDENCE_WRITE': ['manual-test'],
-  'escape:TYCON_NO_DEEP_REVIEW': ['adversarial-skip'],
   'escape:no-deep-review': ['adversarial-skip'],
   'escape:cerrar-la-ejecucion': ['lost-run'],
   'escape:cerrar-como-deuda': ['lost-run'],
@@ -220,21 +212,10 @@ const DELEGABLE_FORMS = Object.freeze({ [PLAN_DELICADO]: 'plan-approval', [SAVE_
 const levelOf = (id) => LEVELS.find((l) => l.id === id);
 const coversOf = (id) => COVERS[id] || [id];
 
-// los escapes que ya no apagan nada: el freno anota la variable y la deja sin efecto. Siguen en el catálogo, con su id y
-// su comando, para que un perfil del equipo que los nombra en `approvals.owner_only` se siga leyendo entero; cada uno
-// dice la salida que queda en su lugar, la emergencia que la persona firma en su terminal
-const RETIRADAS = Object.freeze({
-  'escape:TYCON_SAFETY_OFF': 'harness.js sign emergency --reason "<por qué>" --request <número>',
-  'escape:TYCON_PROD_LINT': 'harness.js sign emergency --reason "<por qué>" --commit',
-});
-
 const POR_VARIABLE = [
-  ['TYCON_SAFETY_OFF', '1', 'apagar el freno de seguridad para un comando (retirada: ya no apaga nada)'],
-  ['TYCON_PROD_LINT', '0', 'apagar el control de consultas a producción para un comando (retirada: ya no apaga nada)'],
   ['TYCON_NEW_NAMES', '0', 'apagar el control de nombres nuevos en lo que se publica'],
   ['TYCON_TEST_GATE', '1', 'saltear el portón de pruebas del commit'],
   ['DOD_BYPASS', '1', 'saltear los controles del commit (queda anotado)'],
-  ['TYCON_NO_DEEP_REVIEW', '1', 'pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip)'],
   ['TYCON_STATUS_GATE', 'off', 'cambiar a mano el estado de una story'],
   ['TYCON_PRIVATE_PR_PUBLISH', '1', 'publicar un pull request del repo que entra sólo con el sí del dueño'],
   ['TYCON_MUTATION_CHECK', 'off', 'saltear el chequeo de mutantes de las pruebas'],
@@ -265,12 +246,9 @@ const CON_NOMBRE = [
 // qué pasa si sale mal: lo dice el cuadro de opciones que arma el guion de la firma (owner-window.js `cuadroPara`). Cada
 // firma trae el suyo, escapes incluidos: un mismo texto para todas no le dice a la persona qué arriesga con ésta
 const SI_SALE_MAL = Object.freeze({
-  'escape:TYCON_SAFETY_OFF': 'nada: está retirada y ya no apaga el freno de seguridad; la salida es la emergencia, que la persona firma en su terminal',
-  'escape:TYCON_PROD_LINT': 'nada: está retirada y ya no apaga la revisión de producción; la salida es la emergencia del commit, que la persona firma en su terminal',
   'escape:TYCON_NEW_NAMES': 'un nombre viejo o interno sale en lo que se publica',
   'escape:TYCON_TEST_GATE': 'el commit entra sin correr las pruebas, y una prueba rota llega al pedido',
   'escape:DOD_BYPASS': 'el commit entra sin ningún control de cierre, y un criterio sin probar puede llegar a main; queda anotado',
-  'escape:TYCON_NO_DEEP_REVIEW': 'nada: la variable sólo pide saltear el pase, y el pase corre igual; saltearlo lo firma adversarial-skip',
   'escape:no-deep-review': 'el archivo trae una variable que cambia la decisión del pase, y un cambio que lo necesitaba puede quedar sin él',
   'escape:TYCON_STATUS_GATE': 'la historia cambia de estado sin los controles del orquestador, y puede quedar como hecha sin estarlo',
   'escape:cambiar-el-estado': 'el estado de la historia se escribe a mano, y puede quedar como hecha sin estarlo',
@@ -347,12 +325,9 @@ const APPROVES_EN = {
   'adhoc-lane:guardado-ajeno': 'let a save that is not part of a quick fix waiting for its reviewers go through once',
   'autonomy-resume': 'put a run the closing control stopped back into autonomous mode, with the rounds reset',
   save: 'open the pull request: the pull requests and the push to a shared branch; the commit of the run, only if the profile asks the coordinator to sign it',
-  'escape:TYCON_SAFETY_OFF': 'turn off the safety guard for one command (retired: it no longer turns anything off)',
-  'escape:TYCON_PROD_LINT': 'turn off the production query control for one command (retired: it no longer turns anything off)',
   'escape:TYCON_NEW_NAMES': 'turn off the new names control on what is published',
   'escape:TYCON_TEST_GATE': "skip the commit's test gate",
   'escape:DOD_BYPASS': "skip the commit's controls (it is logged)",
-  'escape:TYCON_NO_DEEP_REVIEW': 'ask to skip the adversarial pass (this signature does not skip it: adversarial-skip does)',
   'escape:TYCON_STATUS_GATE': "change a story's status by hand",
   'escape:TYCON_MUTATION_CHECK': 'skip the mutation check of the tests',
   'escape:TYCON_STORY_REVIEW': "skip the story's review before planning",
@@ -468,7 +443,6 @@ const SIGNATURES = Object.freeze([
   const covers = coversOf(s.id).map(levelOf);
   return Object.freeze({
     ...s, approvesEn: APPROVES_EN[s.id] || null, kind: kindDe(s.id), ifWrong: SI_SALE_MAL[s.id],
-    ...(RETIRADAS[s.id] ? { retired: RETIRADAS[s.id] } : {}),
     covers: Object.freeze(covers.map((l) => l.id)),
     level: Math.max(...covers.map((l) => l.level)),
     profiles: Object.freeze(AMBOS.filter((p) => covers.some((l) => l.profiles.includes(p)))),
@@ -544,6 +518,11 @@ function isId(v) { return SIGNATURES.some((s) => s.id === v); }
 const RETIRED = Object.freeze({
   'pending-approval': 'aprobar un pendiente nuevo de la lista: la lista de pendientes ya no recibe pendientes nuevos',
   'write-after-release': 'liberar el freno que seguía a una mirada fallida de lo que escribió un comando: ese freno ya no existe',
+  // los escapes que ya no apagaban nada: el freno anota la variable y la deja sin efecto, y la salida es la emergencia que
+  // la persona firma en su terminal
+  'escape:TYCON_SAFETY_OFF': 'apagar el freno de seguridad para un comando: la variable ya no apaga nada; la salida es la emergencia',
+  'escape:TYCON_PROD_LINT': 'apagar la revisión de producción del commit: la variable ya no apaga nada; la salida es la emergencia del commit',
+  'escape:TYCON_NO_DEEP_REVIEW': 'pedir que se saltee el pase adversarial: la variable no lo saltea; saltearlo lo firma adversarial-skip',
 });
 function isRetired(v) { return Object.prototype.hasOwnProperty.call(RETIRED, v); }
 function isForm(v) { return Object.prototype.hasOwnProperty.call(DELEGABLE_FORMS, v); }
@@ -601,6 +580,6 @@ function delegable(id, raised) {
 }
 
 // Lo que no tiene vuelta atrás: sólo se firma en la terminal de la persona, nunca con un click ni con un «aprobado»
-const ONLY_IN_TERMINAL = Object.freeze(['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'emergency']);
+const ONLY_IN_TERMINAL = Object.freeze(['emergency']);
 
 module.exports = { DELEGADAS_POR_DEFECTO, RETIRED, isRetired, TOPE, SOBRE_CUPO, CI_ROJO, TOPE_CI_ROJO, LOST_RUN_PARTICION, firmaDelPedidoAdhoc, SIGNATURES, LEVELS, GROUPS, FIRMAS_DE_ARCHIVO, SENSITIVE, REQUIERE_SENSIBLE, NOT_DELEGATED, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, DELEGABLE_FORMS, PLAN_DELICADO, SAVE_SENSIBLE, ONLY_IN_TERMINAL, ids, groupNames, formNames, isId, isForm, expand, effectiveLevel, delegatedLevel, delegable };

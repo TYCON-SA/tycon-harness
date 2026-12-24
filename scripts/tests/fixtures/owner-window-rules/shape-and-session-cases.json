@@ -121,7 +121,7 @@
       "pedido": {
         "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
         "escapes": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ]
       },
       "marca": "una firma y un escape en el mismo comando",
@@ -129,9 +129,9 @@
         "decision": "deny",
         "firmas": [
           "plan-approval",
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ],
-        "texto": "una firma y un escape en el mismo comando: van por separado. Esta firma se da en tu terminal: marker.js complete-step approve-plan --terminal · TYCON_SAFETY_OFF=1 <comando>, con --for-session ses-a."
+        "texto": "una firma y un escape en el mismo comando: van por separado. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
       }
     },
     {
@@ -260,18 +260,18 @@
       "regla": "escapeEscondido",
       "tanda": "C",
       "pedido": {
-        "cmd": "env TYCON_SAFETY_OFF=1 ls",
+        "cmd": "env TYCON_TEST_GATE=1 ls",
         "escapes": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ]
       },
-      "marca": "el escape TYCON_SAFETY_OFF viene escondido",
+      "marca": "el escape TYCON_TEST_GATE viene escondido",
       "esperado": {
         "decision": "deny",
         "firmas": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ],
-        "texto": "el escape TYCON_SAFETY_OFF viene escondido (un nombre armado, env, export o una envoltura). Esta firma se da en tu terminal: TYCON_SAFETY_OFF=1 <comando>."
+        "texto": "el escape TYCON_TEST_GATE viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
       }
     },
     {
@@ -374,9 +374,9 @@
       "regla": "soloPorTerminalEnWindows",
       "tanda": "C",
       "pedido": {
-        "cmd": "TYCON_SAFETY_OFF=1 ls",
+        "cmd": "TYCON_TEST_GATE=1 ls",
         "escapes": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ],
         "plataforma": "win32"
       },
@@ -384,9 +384,9 @@
       "esperado": {
         "decision": "deny",
         "firmas": [
-          "escape:TYCON_SAFETY_OFF"
+          "escape:TYCON_TEST_GATE"
         ],
-        "texto": "en Windows un escape no se aprueba en la pestaña. Esta firma se da en tu terminal: TYCON_SAFETY_OFF=1 <comando>."
+        "texto": "en Windows un escape no se aprueba en la pestaña. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
       }
     },
     {
