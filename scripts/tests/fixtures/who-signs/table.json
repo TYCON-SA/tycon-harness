@@ -212,22 +212,6 @@
       "delegated-unconfirmed": "dueno",
       "owner-away": "dueno"
     },
-    "escape:TYCON_SAFETY_OFF": {
-      "normal": "dueno",
-      "suspended-by-profile": "dueno",
-      "suspended-by-key": "dueno",
-      "delegated-confirmed": "dueno",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "dueno"
-    },
-    "escape:TYCON_PROD_LINT": {
-      "normal": "dueno",
-      "suspended-by-profile": "dueno",
-      "suspended-by-key": "dueno",
-      "delegated-confirmed": "dueno",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "dueno"
-    },
     "escape:TYCON_NEW_NAMES": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
@@ -245,14 +229,6 @@
       "owner-away": "dueno"
     },
     "escape:DOD_BYPASS": {
-      "normal": "dueno",
-      "suspended-by-profile": "dueno",
-      "suspended-by-key": "dueno",
-      "delegated-confirmed": "dueno",
-      "delegated-unconfirmed": "dueno",
-      "owner-away": "dueno"
-    },
-    "escape:TYCON_NO_DEEP_REVIEW": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
       "suspended-by-key": "dueno",

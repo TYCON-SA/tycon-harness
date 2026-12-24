@@ -17,7 +17,7 @@
 
     "signature-files": { "ceiling": 177 },
 
-    "signature-types": { "ceiling": 53, "day4": 42 },
+    "signature-types": { "ceiling": 50, "day4": 42 },
 
     "signed-line-readers": { "ceiling": 9 },
 
@@ -39,7 +39,7 @@
 
     "giant-production-guard": { "ceiling": 10691, "margin": 200 },
 
-    "giant-coordination": { "ceiling": 7275, "margin": 200 },
+    "giant-coordination": { "ceiling": 7274, "margin": 200 },
 
     "giant-command-reader": { "ceiling": 6003, "margin": 200 },
 

@@ -333,11 +333,17 @@ function buildMessage(entries, { botToken } = {}) {
 
 // ── el estado en disco ───────────────────────────────────────────────────────────────────────────────────────────
 function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
+/**
+ * Guarda un estado con la escritura común del arnés, que reintenta si otro proceso tiene el archivo abierto (en Windows,
+ * con sólo leerlo). Si igual no puede, tira, y además deja la falla en `hook-errors.log`, que el arranque muestra: este
+ * gancho sale 0 pase lo que pase, y sin esa línea nadie se entera.
+ */
 function writeJsonAtomic(p, obj) {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(obj));
-  fs.renameSync(tmp, p);
+  try { require('../setup/harness/state.js').writeAtomic(p, JSON.stringify(obj)); } catch (e) {
+    const why = (e && e.code) || oneLine(String((e && e.message) || e));
+    try { fs.appendFileSync(path.join(stateDirOf(home()), 'hook-errors.log'), `[${new Date().toISOString()}] wait-notice FAILED OPEN: no pude guardar ${path.basename(p)} (${why})\n`); } catch { /* sin registro */ }
+    throw e;
+  }
 }
 const waitPath = (sid) => path.join(dirs().waits, `${safeSid(sid)}.json`);
 const readWait = (sid) => readJson(waitPath(sid));

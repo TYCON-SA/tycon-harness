@@ -433,7 +433,6 @@
     "scripts/tests/prod-saved-scripts.test.sh",
     "scripts/tests/production-connection-nested-braces.test.js",
     "scripts/tests/production-connection-quotes.test.js",
-    "scripts/tests/production-host-substitution.test.js",
     "scripts/tests/production-notice-timeout.test.js",
     "scripts/tests/provider-retry.test.js",
     "scripts/tests/public-ci.test.sh",
