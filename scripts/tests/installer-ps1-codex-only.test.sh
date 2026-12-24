@@ -7,7 +7,7 @@
 # (Codex usa esas piezas igual) y nada se escribe en la carpeta de Claude Code.
 #
 # Cómo mide: un clon de laboratorio (copia de `scripts/` sin sus pruebas, unido: `skills/tycon-pipeline` y `agents/` de
-# juguete) con las piezas de afuera de mentira (anotan que corrieron, sin red ni servicios): el refresco de Azure, los
+# juguete) con las piezas de afuera de mentira (anotan que corrieron, sin red ni servicios): los
 # chequeos de engram y de sqlite3 y la subida al buzón. Una HOME de laboratorio que vive en la casa propia, con un repo de
 # proyecto (CLAUDE.md y origen en una organización de juguete) y un `az` de mentira. `env -i`: nada de quien corre se cuela;
 # los `XDG_*` de pwsh fuera de la HOME. Mide además, con los guiones reales, que los sellos de engram y de sqlite3 de

@@ -517,7 +517,7 @@ fi
 # se configura. `|| _RC=$?` y nunca `; _RC=$?`: este archivo corre con set -e.
 # ============================================================
 INTEG_ESTADO="sin-lector"   # ok · rota · sin-lector
-TYCON_INTEG_ADO=0; TYCON_INTEG_ENGRAM=0; TYCON_INTEG_CODEGRAPH=0; TYCON_TIME_TOOL=""
+TYCON_INTEG_ENGRAM=0; TYCON_INTEG_CODEGRAPH=0; TYCON_TIME_TOOL=""
 TYCON_INTEG_MAILBOX=0; TYCON_INTEG_CODEX=0; TYCON_INTEG_NIGHTLY=0; TYCON_INTEG_TELEGRAM=0
 if [[ -f "$SCRIPT_DIR/lib/tycon-config.js" ]] && command -v node >/dev/null 2>&1; then
   _INTEG_ERR="$(mktemp)"; _RC_INTEG=0
@@ -1915,7 +1915,7 @@ if [[ "$INTEG_ESTADO" == "ok" ]]; then
   # la herramienta de horas no es una de estas: se elige aparte (`integrations.timeTracking`) y va en su propia línea
   for _i in ado engram codegraph mailbox codex nightly telegram; do
     _var="TYCON_INTEG_$(printf '%s' "$_i" | tr '[:lower:]' '[:upper:]')"
-    case "${!_var}" in
+    case "${!_var:-0}" in
       0) _APAG="$_APAG $_i" ;;
       detect) _PREND="$_PREND $_i(detect)" ;;
       *) _PREND="$_PREND $_i" ;;

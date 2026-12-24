@@ -615,7 +615,6 @@
   {"nombre":"TYCON_HARNESS_DIR","por":"la pone el arnés para un proceso hijo (el comando de un control local del repo); no es una configuración de la persona"},
   {"nombre":"TYCON_HOME_LIB","por":"el nombre de una constante del código, no una variable"},
   {"nombre":"TYCON_HOY","por":"nombre viejo de TYCON_TODAY: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
-  {"nombre":"TYCON_INTEG_ADO","por":"una variable local del instalador, no del entorno"},
   {"nombre":"TYCON_INTEG_CODEGRAPH","por":"una variable local del instalador, no del entorno"},
   {"nombre":"TYCON_INTEG_NIGHTLY","por":"una variable local del instalador, no del entorno"},
   {"nombre":"TYCON_INTEG_TELEGRAM","por":"una variable local del instalador, no del entorno"},
