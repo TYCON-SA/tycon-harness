@@ -173,10 +173,15 @@ function lectorSabe(lector, seccion) {
 }
 
 // ── la plataforma del remoto ─────────────────────────────────────────────────────────────────────────────────────
-/** La plataforma y la dirección del repo, leídas de la dirección del remoto: la lectura de repo-proposal.js, que la tiene.
- *  Se carga al usarla, como los textos del sitio, que también la cargan. */
+/** La plataforma y la dirección del repo, leídas de la dirección del remoto. */
 function remoteOf(url) {
-  return require('./repo-proposal.js').remoteOf(url);
+  const u = String(url || '').trim();
+  let m = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(u);
+  if (m) return { platform: 'github', org: m[1], repo: m[2], web: `https://github.com/${m[1]}/${m[2]}` };
+  m = /dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/]+?)\/?$/.exec(u.replace(/\/\/[^@/]+@/, '//'))
+    || /([^./@]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_git\/([^/]+?)\/?$/.exec(u.replace(/\/\/[^@/]+@/, '//'));
+  if (m) return { platform: 'azure', org: m[1], project: decodeURIComponent(m[2]), repo: decodeURIComponent(m[3]), web: `https://dev.azure.com/${m[1]}/${m[2]}/_git/${m[3]}` };
+  return { platform: null, web: null };
 }
 
 // ── la capa del equipo ───────────────────────────────────────────────────────────────────────────────────────────
