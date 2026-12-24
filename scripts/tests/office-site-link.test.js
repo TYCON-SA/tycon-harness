@@ -1888,7 +1888,21 @@ setTimeout(() => {
 // El perfil del árbol es de todas las pruebas: un proceso aparte que sigue vivo leería la dirección del sitio de la prueba
 // siguiente y le pediría el alta con la clave de otra máquina. Por eso cada prueba espera a que salgan los suyos.
 const REFRESH_EXIT_MS = 24000;
-const refreshesExited = () => until(() => [...refreshes].every((fake) => fake.parents().every((pid) => !alive(pid))), REFRESH_EXIT_MS);
+// Windows reuses process ids: a parent seen gone stays gone, or a later process with its id would count as it
+const goneParents = new Set();
+const parentGone = (pid) => { if (goneParents.has(pid)) return true; if (alive(pid)) return false; goneParents.add(pid); return true; };
+const refreshesExited = () => until(() => [...refreshes].every((fake) => fake.parents().every(parentGone)), REFRESH_EXIT_MS);
+// which parents are still alive, and what program has that id now: tells a real leftover from a reused id
+function stillAlive() {
+  const pids = [...new Set([...refreshes].flatMap((fake) => fake.parents()))].filter((pid) => !parentGone(pid));
+  const what = (pid) => {
+    const r = process.platform === 'win32'
+      ? spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+      : spawnSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 });
+    return String(r.stdout || '').trim().split('\n')[0] || '?';
+  };
+  return `siguen ${pids.length} de ${goneParents.size + pids.length}: ${pids.map((pid) => `${pid} (${what(pid)})`).join(', ')}`;
+}
 const stampOf = (m) => path.join(m.sdir, 'office', 'team-refresh.json');
 const ageStamp = (m, minutes) => fs.writeFileSync(stampOf(m), JSON.stringify({ at: new Date(Date.now() - minutes * 60000).toISOString() }));
 function countersOf(lock) {
@@ -1954,7 +1968,7 @@ test('T44 CadaTreintaMinutos_SinEsperar: un pedido lanza la puesta al día apart
   assert.ok(await until(() => off.runs().length === 1, 8000));
   await sleep(800);
   assert.strictEqual(logOf(m).split('\n').length, lines, 'sin capa, nada que anotar cada 30 min');
-  assert.ok(await refreshesExited(), 'los procesos aparte terminaron');
+  assert.ok(await refreshesExited(), `los procesos aparte terminaron: ${stillAlive()}`);
 });
 
 // Cada paso del enlace sin abrir sesión espera esto: el gancho lanza aparte un proceso que pide el alta, arma la clave,
@@ -2008,7 +2022,7 @@ test('T45 Enlace_LlegaSiteUrl_PideElAltaYLanza: la capa nueva trae site.url y la
   await sleep(800);
   assert.strictEqual(siteLink().readKey(n.sdir), null, 'sin dirección no arma clave');
   assert.strictEqual(readLock(n), null, 'ni lanza el proceso');
-  assert.ok(await refreshesExited(), 'los procesos aparte terminaron');
+  assert.ok(await refreshesExited(), `los procesos aparte terminaron: ${stillAlive()}`);
   await site.stop();
 });
 
@@ -2228,6 +2242,14 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   site.puede = ['charla'];
   const n = toy();
   const { link, clock } = linkOf(n, site, 'aprobada');
+  // each one-minute jump also fires the heartbeat, and the next one cuts a link whose pong has not landed yet (on Windows
+  // it lands later): wait for the ping at the site and for its pong, as the heartbeat tests of this file do
+  const unMinuto = async () => {
+    const antes = site.pings.length;
+    clock.advance(CHARLA_EVERY_MS + 1);
+    assert.ok(await until(() => site.pings.length === antes + 1), `el latido del minuto (cierres: ${site.closes.length})`);
+    await sleep(50);
+  };
   link.update(FOTO());
   link.charla('Alfa', conv(2, `con un token ${fake}`));
   link.charla('Beta', conv(1));
@@ -2246,11 +2268,11 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   link.charla('Alfa', conv(4));
   await sleep(150);
   assert.strictEqual(site.charlas.length, 2, 'dentro del minuto no sale otra de la misma sesión');
-  clock.advance(CHARLA_EVERY_MS + 1);
+  await unMinuto();
   assert.ok(await until(() => site.charlas.length === 3), 'pasado el minuto, sale la última');
   assert.strictEqual(site.charlas[2].datos.conCoordinadora.length, 4);
   // cada texto hasta 8000; el mensaje hasta 64 KB, sacando los más viejos y con la marca
-  clock.advance(CHARLA_EVERY_MS + 1);
+  await unMinuto();
   const t0 = Date.now();
   link.charla('Beta', conv(30, 'palabra '.repeat(1200)));
   assert.ok(Date.now() - t0 < 3000, `armar una conversación grande no traba el proceso (${Date.now() - t0} ms)`);
@@ -2262,7 +2284,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   assert.strictEqual(big.datos.conCoordinadora[big.datos.conCoordinadora.length - 1].at, 1029, 'quedan los más nuevos');
   assert.ok(big.datos.conCoordinadora[0].at > 1000, 'y salieron los más viejos');
   // la de la coordinadora, con sus dos listas
-  clock.advance(CHARLA_EVERY_MS + 1);
+  await unMinuto();
   link.charla('Coordinadora', { conVos: [{ quien: 'vos', texto: 'hola', at: 1 }], conSesiones: [{ sesion: 'Alfa', at: 2, mensajes: [{ de: 'Alfa', texto: 'listo', at: 2 }] }] });
   assert.ok(await until(() => site.charlas.length === 5));
   assert.deepStrictEqual(site.charlas[4].datos.conSesiones[0].mensajes[0], { de: 'Alfa', texto: 'listo', at: 2 });
@@ -2285,7 +2307,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   const edge = textOf(`${filler.slice(0, CHARLA_TEXT_MAX * 2 - 10)} ${fake}`, home);
   assert.ok(!edge.includes(fake.slice(0, 8)), 'la punta de la clave del borde no viaja');
   // el nombre de la sesión sale como en la foto: el sitio busca la conversación por ese valor
-  clock.advance(CHARLA_EVERY_MS + 1);
+  await unMinuto();
   const named = `Sesión en ${n.home}/proyecto ${fake}`;
   link.charla(named, conv(1));
   assert.ok(await until(() => site.charlas.length === 6));
@@ -2294,7 +2316,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   assert.ok(!site.charlas[5].sesion.includes(fake) && !site.charlas[5].sesion.includes(n.home));
   // el sitio descarta la conversación de una sesión que su foto no nombra: cuando llega la foto que la nombra por primera
   // vez, sale de nuevo, sin esperar el minuto ni que crezca
-  clock.advance(CHARLA_EVERY_MS + 1);
+  await unMinuto();
   link.charla('Gama', conv(1, 'antes que su foto'));
   assert.ok(await until(() => site.charlas.length === 7), 'salió antes de que la foto la nombre');
   link.update({ ...FOTO(), agents: [...FOTO().agents, { nombre: 'Gama', estado: 'trabajando' }] });
