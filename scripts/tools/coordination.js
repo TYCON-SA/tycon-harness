@@ -1474,9 +1474,8 @@ function status(opts = {}) {
     if (s.busy) {
       working.push({ session: nameOf(sid), sid, why: story || 'trabajando sin pipeline', since: s.statusAt });
       // dice que trabaja, pero no da un paso suyo hace una hora y no corre ningún agente: trabada sin que nadie se entere. Una
-      // retomada cuenta desde que arrancó (startedAt): su último paso puede ser de antes de retomarla. Y la que se acaba de
-      // despertar con un mensaje, desde que pasó a ocupada (statusAt): su último paso es de cuando se quedó esperando. Con
-      // «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
+      // retomada cuenta desde que arrancó (startedAt) y la despertada por un mensaje desde que pasó a ocupada (statusAt): su
+      // último paso puede ser de antes. Con «shell» terminó su turno y tiene un comando de fondo corriendo: no está trabada. Tampoco la que corre una prueba
       // pesada según el registro de turnos, ni la que tiene un comando de fondo que se mueve (T-1331): uno abierto con salida
       // o consolas activas hace menos de 15 min. Un archivo abierto huérfano no la calla
       let b = null;
