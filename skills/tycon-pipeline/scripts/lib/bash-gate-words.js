@@ -25,7 +25,20 @@ const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gat
 const { expandirRuta, cadenaAnsiC, ASIGNACION_DE_ENV } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
-const { guionDeSedSinEfectos } = require('./bash-gate-sed-script.js');
+// lo que el lector común aprende de los textos, en su archivo aparte: al lado del común o en el arnés instalado, como el
+// común (partidorComun). Lo carga esta parte para todo el freno, con todas las funciones que el freno usa: sin el
+// archivo, o con uno al que le falta alguna (a mitad de una actualización), el freno no carga y frena ese comando
+const TEXTOS = (() => {
+  const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
+  const t = fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');
+  const usadas = ['anotarFallas', 'guionDeSedSinEfectos', 'programaDePerlSoloSustituye', 'paraVerSiCorreTexto', 'sinMayoresDeEcho',
+    'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
+  const faltan = t ? usadas.filter((n) => typeof t[n] !== 'function') : usadas;
+  if (faltan.length) throw new Error(`scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos, no está entero: falta ${faltan.join(', ')}`);
+  t.anotarFallas(logHookError);
+  return t;
+})();
+const { guionDeSedSinEfectos, programaDePerlSoloSustituye } = TEXTOS;
 // un nombre que se busca en el texto de un guion, tal cual: ningún carácter suyo cuenta como parte de la expresión
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1219,37 +1232,6 @@ function textosCitados(tramo, entero) {
 }
 
 /**
- * ¿El programa de un `perl -pi -e` es sólo sustituciones? Uno o más `s<d>…<d>…<d><indicadores>` separados por `;`, con
- * un delimitador que no abre ni cierra (`/ # | ! , : ~`) y los indicadores `g i m s x`, sin `$`, `@`, llaves, comillas
- * invertidas ni salto de renglón, y sin una barra seguida de una cifra en el reemplazo (perl lee `\1` como `$1`, y
- * `\1[…]` calcula su índice): perl no tiene ahí nada que leer como una variable ni que correr como código. Lo que no se
- * sabe leer cuenta como que no.
- */
-function programaDePerlSoloSustituye(programa) {
-  const s = String(programa);
-  if (/[$@{}`\n\r]/.test(s)) return false;
-  // hasta el delimitador sin escapar; -1 si no cierra
-  const hasta = (d, j) => { for (; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === d) return j; } return -1; };
-  let i = 0;
-  let sustituciones = 0;
-  while (i < s.length) {
-    while (/[\s;]/.test(s[i] || '')) i++;
-    if (i >= s.length) break;
-    if (s[i] !== 's' || !/[/#|!,:~]/.test(s[i + 1] || '')) return false;
-    const d = s[i + 1];
-    const medio = hasta(d, i + 2);
-    if (medio < 0) return false;
-    const fin = hasta(d, medio + 1);
-    if (fin < 0 || /\\\d/.test(s.slice(medio + 1, fin))) return false;
-    i = fin + 1;
-    while (/[gimsx]/.test(s[i] || '')) i++;
-    if (i < s.length && !/[\s;]/.test(s[i])) return false;
-    sustituciones++;
-  }
-  return sustituciones > 0;
-}
-
-/**
  * Los pedazos de un tramo donde puede empezar un comando: corta en `&`, `(`, `)` y en `{` o `}` sueltos, fuera de las
  * comillas. Un `$(…)` y unas comillas invertidas quedan enteros en su pedazo: son parte de una palabra.
  */
@@ -1536,4 +1518,4 @@ const REDIRECCION_DE_ENTRADA_O_PROCESO = /(?<![^\s])\{[A-Za-z_]\w*\}(?=[<>])|[<>
 // y la que corre un guion (`-f`, `-File`)
 const ARCHIVO_DE_POWERSHELL = /^(?:--?|\/)(?:f|fi|fil|file)$/i;
 
-module.exports = { noEsHistoriaPorSuLugar, variantesConSeparador, TOPE_DE_CABECERAS, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, sinCuentasSueltas, conSeparadorTrasElFor, RAIZ_DEL_ARNES, dentroDelArnes, archivoQueNoCompila, esPiezaDelArnes, archivoQueNoEsElInstalado, nativePath, Q, tok, SEPARADOR_DE_SEGMENTOS, splitSegments, sinPalabrasDeBloque, PALABRA_DE_REDIRECCION, DESCRIPTOR, REDIRECCION_DE_SALIDA_CON_PALABRA, REDIRECCION_DE_ENTRADA_CON_PALABRA, sinCerrar, palabrasDelComando, ultimosArgumentos, REDIRECCION_DELANTE, sinRedireccionesDelante, CON_PALABRA_PROPIA, EMPIEZA_REDIRECCION, antesDeUnaRedireccion, finDeSustitucion, nombresDelPrograma, ESCRIBE_LO_QUE_NOMBRA, MODIFICADORES_DE_ZSH, sinSustitucionesCerradas, COPIA, leadingCd, SUBCOMANDO_EN_DESTINO, DESTINO_CON_SUBCOMANDO, posicionesDeComando, subcomandosComoComodin, RSYNC_ESCRIBE, archivosDeRsync, cierreDeParentesis, sufijoVacioDe, destinosDelSedEnSitio, INTERPRETES, DESTINO_LITERAL, palabras, argumentosDe, ENTRADAS_LEIDAS, programasPorEntrada, leerProgramasPorEntrada, CORRE_ARCHIVO, GUION_TOPE, GUION_TOPE_DURO, RECORRIDO_NIVELES, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, ESCANEO_REINTENTO_MS, CORCHETE_TOPE, CLASES_POSIX, MENCIONA_HISTORIA, repoConHistorias, EXTENSION_DE, familiaDe, INTERPRETE_DE, palabraExpandida, SOLO_VARIABLE, ANTES_DEL_PROGRAMA, noSeLeeElPrograma, sinGrupo, rutaRealDelGuion, importsLocales, versionadoEnElArbolPropio, versionadoSinMemo, igualAMainDelArbolPropio, isInsideReal, primerArgumento, MODO_SOLO_LEE, ARGUMENTO_CON_NOMBRE, ARGUMENTOS_DE_LECTURA, argumentosDeLlamada, archivoQueAbre, OPEN_LLAMADA, sinEscapesDeComillas, literalesDe, vecesAsignado, leerArmado, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, finDeCuenta, empiezaCuenta, sinBlancosAlBorde, cierresDe, ABRE_O_CIERRA, SIGUE_UN_COMANDO, VALOR_DE_ASIGNACION, PREFIJO, PS_CON_VALOR, REDIRECCION_DE_SALIDA, blancoPorRedireccion, LECTORES_DE_FIND, BORRA_O_MUEVE, expandirLlaves, OPCIONES_DE_TEXTO, CON_MENSAJE, OPCIONES_QUE_EJECUTAN, BUSCADOR_EJECUTA, BUSCADORES, A_UN_SHELL, TOPE_DE_TUBERIAS, vaAUnShell, textosCitados, programaDePerlSoloSustituye, piezasDeTramo, cierreDoble, carpetaDeCd, recorrerCarpetaDeCd, SHELL_CON_C, guionesInternos, TOPE_ANIDADOS, corredoresDeLaOrganizacion, sinComillasDeLosBordes, SED_W_EN_GUION, SED_W_EN_COMANDO, MODULOS_QUE_NO_CORREN, REQUIRE_QUE_NO_CORRE, PROGRAMA_LLEGA_A_PROCESOS, COMANDOS_QUE_NO_CORREN, programasSinProcesos, guionDeSedSinEfectos };
+module.exports = { noEsHistoriaPorSuLugar, variantesConSeparador, TOPE_DE_CABECERAS, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, sinCuentasSueltas, conSeparadorTrasElFor, RAIZ_DEL_ARNES, dentroDelArnes, archivoQueNoCompila, esPiezaDelArnes, archivoQueNoEsElInstalado, nativePath, Q, tok, SEPARADOR_DE_SEGMENTOS, splitSegments, sinPalabrasDeBloque, PALABRA_DE_REDIRECCION, DESCRIPTOR, REDIRECCION_DE_SALIDA_CON_PALABRA, REDIRECCION_DE_ENTRADA_CON_PALABRA, sinCerrar, palabrasDelComando, ultimosArgumentos, REDIRECCION_DELANTE, sinRedireccionesDelante, CON_PALABRA_PROPIA, EMPIEZA_REDIRECCION, antesDeUnaRedireccion, finDeSustitucion, nombresDelPrograma, ESCRIBE_LO_QUE_NOMBRA, MODIFICADORES_DE_ZSH, sinSustitucionesCerradas, COPIA, leadingCd, SUBCOMANDO_EN_DESTINO, DESTINO_CON_SUBCOMANDO, posicionesDeComando, subcomandosComoComodin, RSYNC_ESCRIBE, archivosDeRsync, cierreDeParentesis, sufijoVacioDe, destinosDelSedEnSitio, INTERPRETES, DESTINO_LITERAL, palabras, argumentosDe, ENTRADAS_LEIDAS, programasPorEntrada, leerProgramasPorEntrada, CORRE_ARCHIVO, GUION_TOPE, GUION_TOPE_DURO, RECORRIDO_NIVELES, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, ESCANEO_REINTENTO_MS, CORCHETE_TOPE, CLASES_POSIX, MENCIONA_HISTORIA, repoConHistorias, EXTENSION_DE, familiaDe, INTERPRETE_DE, palabraExpandida, SOLO_VARIABLE, ANTES_DEL_PROGRAMA, noSeLeeElPrograma, sinGrupo, rutaRealDelGuion, importsLocales, versionadoEnElArbolPropio, versionadoSinMemo, igualAMainDelArbolPropio, isInsideReal, primerArgumento, MODO_SOLO_LEE, ARGUMENTO_CON_NOMBRE, ARGUMENTOS_DE_LECTURA, argumentosDeLlamada, archivoQueAbre, OPEN_LLAMADA, sinEscapesDeComillas, literalesDe, vecesAsignado, leerArmado, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, finDeCuenta, empiezaCuenta, sinBlancosAlBorde, cierresDe, ABRE_O_CIERRA, SIGUE_UN_COMANDO, VALOR_DE_ASIGNACION, PREFIJO, PS_CON_VALOR, REDIRECCION_DE_SALIDA, blancoPorRedireccion, LECTORES_DE_FIND, BORRA_O_MUEVE, expandirLlaves, OPCIONES_DE_TEXTO, CON_MENSAJE, OPCIONES_QUE_EJECUTAN, BUSCADOR_EJECUTA, BUSCADORES, A_UN_SHELL, TOPE_DE_TUBERIAS, vaAUnShell, textosCitados, programaDePerlSoloSustituye, piezasDeTramo, cierreDoble, carpetaDeCd, recorrerCarpetaDeCd, SHELL_CON_C, guionesInternos, TOPE_ANIDADOS, corredoresDeLaOrganizacion, sinComillasDeLosBordes, SED_W_EN_GUION, SED_W_EN_COMANDO, MODULOS_QUE_NO_CORREN, REQUIRE_QUE_NO_CORRE, PROGRAMA_LLEGA_A_PROCESOS, COMANDOS_QUE_NO_CORREN, programasSinProcesos, guionDeSedSinEfectos, TEXTOS };

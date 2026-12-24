@@ -293,6 +293,7 @@
 /scripts/lib/session-transcript.js @TYCON-SA/harness-owners
 /scripts/lib/shadow-mode.js @TYCON-SA/harness-owners
 /scripts/lib/shared-files.js @TYCON-SA/harness-owners
+/scripts/lib/shell-parse-texts.js @TYCON-SA/harness-owners
 /scripts/lib/shell-parse.js @TYCON-SA/harness-owners
 /scripts/lib/sibling-copy.js @TYCON-SA/harness-owners
 /scripts/lib/signature-list.js @TYCON-SA/harness-owners
@@ -567,7 +568,6 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-constancy-names.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-memo.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-record.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-editor-words.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-expansions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-folders.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-archive.js @TYCON-SA/harness-owners
@@ -586,12 +586,10 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-script-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-scripts.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-sed-script.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-shell-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-signed-folders.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-stdin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-targets.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-text-args.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-unread-forms.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-unresolved.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-words.js @TYCON-SA/harness-owners
