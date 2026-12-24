@@ -1378,6 +1378,11 @@ ejecución del pipeline abierta va sin texto, `marker.js doing --waiting-for "<q
 dice qué espera. Cualquier otra nota ahí `marker.js` la niega: el paso ya dice qué hace y a qué hora termina, y una nota
 encima mostraría la historia en pausa. Dejar la historia por otro trabajo es otra sesión.
 
+Si lo que espera es que entre un pedido o que termine su CI, deja de fondo `coordination.js pr-wait --repo <org/repo>
+--number <n>` (con `--ci` para la CI) y termina el turno: cuando el vigilante termina, la sesión se despierta sola. Con una
+espera que nombra «#n», `marker.js doing` imprime ese comando. Eso despierta a una sesión viva: a la que la coordinadora
+suspendió o Claude Code cerró, el vigilante muere con ella y la retoma la coordinadora.
+
 **La detención del modo autónomo llega como un renglón.** Cuando el control de cierre detiene una sesión autónoma (el tope
 de vueltas o una vuelta sin progreso), anota la hora en su marcador y deja en la lista del dueño un pedido con la firma
 `autonomy-resume`: «¿esta sesión vuelve al modo autónomo?», con el motivo, la hora y los fallos tal como quedaron. La
