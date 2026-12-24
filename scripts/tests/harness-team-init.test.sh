@@ -471,10 +471,12 @@ if "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:8000},r=>{r.re
         process.exit(1);
       })();
     ' "$RAW/$f" "$BASE/pub-$f" 2>"$BASE/pub-$f.why"
-    case $? in
+    RC=$?
+    case $RC in
       0) cmp -s "$BASE/pub-$f" "$FIX/$f" || DIFF="$DIFF $f" ;;
       4) DIFF="$DIFF $f (ya no está publicado)" ;;
-      *) UNMEASURED="$UNMEASURED $f: $(cat "$BASE/pub-$f.why" 2>/dev/null);" ;;
+      # sin motivo escrito (node murió por una señal, o sin memoria): el código con que salió
+      *) WHY="$(cat "$BASE/pub-$f.why" 2>/dev/null)"; UNMEASURED="$UNMEASURED $f: ${WHY:-node salió $RC};" ;;
     esac
   done
   if [ -n "$DIFF" ]; then no "T31 el ejemplo publicado cambió:$DIFF — copiá los nuevos a scripts/tests/fixtures/team-init-example/ y revisá si team-init los entiende${UNMEASURED:+ (y no pude bajar:$UNMEASURED)}"

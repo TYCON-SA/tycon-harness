@@ -548,7 +548,8 @@ function heldHarnessLock(home) {
     if (!fs.existsSync(dir)) continue;
     let pid = null;
     try { pid = parseInt(fs.readFileSync(path.join(dir, 'pid'), 'utf8').split('\n')[0], 10); } catch (_) { pid = null; }
-    if (!Number.isFinite(pid)) return { dir, pid: null };
+    // 0 o un negativo no es un proceso (process.kill los toma como el grupo): ilegible
+    if (!Number.isFinite(pid) || pid <= 0) return { dir, pid: null };
     try { process.kill(pid, 0); return { dir, pid }; } catch (e) { if (!e || e.code !== 'ESRCH') return { dir, pid }; }
   }
   return null;
@@ -575,6 +576,18 @@ function startupLogTail(home, n = 8) {
     try { return tail(fs.readFileSync(path.join(d, 'harness', 'startup.log'), 'utf8'), n); } catch (_) { /* el siguiente */ }
   }
   return '';
+}
+/**
+ * El paso `update` cuando el arranque no soltó el candado a tiempo: `{ status: 'finding', detail }`, o null si lo soltó.
+ * El reporte es público: la carpeta va relativa a la casa, y cada línea del registro con la casa como `~` y tapada
+ * como cualquier muestra.
+ */
+function lockUpdateStep(lockWait, home, log = startupLogTail(home)) {
+  if (!lockWait || !lockWait.held) return null;
+  const rel = (p) => String(p).split(home).join('~').replace(/\\/g, '/');
+  const lines = String(log || '').split('\n').filter(Boolean).map((l) => safeSample(rel(l), 300));
+  const who = lockWait.held.pid === null ? 'ilegible' : lockWait.held.pid;
+  return { status: 'finding', detail: `el arranque de la versión vieja dejó el candado del arnés tomado ${Math.round(lockWait.waitedMs / 1000)} s y no lo soltó (${rel(lockWait.held.dir)}, pid ${who}): mientras no lo suelta, la máquina no se puede actualizar${lines.length ? `\n${lines.join('\n')}` : ''}` };
 }
 
 // ── los pasos ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -836,10 +849,9 @@ async function scenarioUpdate(report, work) {
   // la versión nueva: otro repo y otro servidor, con main en este árbol y el número siguiente
   const next = await startServer(work, makeBare(work, { head, tag: NEW_TAG, old, name: 'remote-next.git' }), 'server-next');
   try {
-    if (lockWait && lockWait.held) {
-      const log = startupLogTail(home);
-      step(report, 'update', 'finding', `el arranque de la versión vieja dejó el candado del arnés tomado ${Math.round(lockWait.waitedMs / 1000)} s y no lo soltó (${lockWait.held.dir}, pid ${lockWait.held.pid === null ? 'ilegible' : lockWait.held.pid}): mientras no lo suelta, la máquina no se puede actualizar${log ? `\n${log}` : ''}`, lockWait.waitedMs);
-    } else {
+    const stuck = lockUpdateStep(lockWait, home);
+    if (stuck) step(report, 'update', stuck.status, stuck.detail, lockWait.waitedMs);
+    else {
       const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: homeEnv(home, Object.assign({}, next.env, policy)), capS: CAP.update });
       fs.writeFileSync(path.join(work, 'update.log'), r.out);
       const u = updateOutcome({ r, now: installedRelease(home), head, old });
@@ -1659,4 +1671,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, heldHarnessLock, waitHarnessLock, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, main };
+module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, heldHarnessLock, waitHarnessLock, lockUpdateStep, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, main };
