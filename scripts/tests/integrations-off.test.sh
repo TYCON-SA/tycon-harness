@@ -483,23 +483,19 @@ if has_block "$R2/.claude/CLAUDE.md" "$B_ADO" && ! grep -q '^VIEJO$' "$R2/.claud
    && [ "$(echo "$SAL" | grep "$B_ADO" | grep -c 'integración «ado»')" = 1 ]; then ok "T32 configuración rota y bloque presente: queda, se actualiza, y una línea lo dice (no se lee como «apagada»)"
 else no "T32 configuración rota y bloque presente: se quitó, no se actualizó o no se dijo: $(echo "$SAL" | head -3 | tr '\n' ' ' | cut -c1-240)"; fi
 
-# ── sin node el lector no contesta: lo mismo ──
-if env -i PATH=/usr/bin:/bin /bin/sh -c 'command -v node' > /dev/null 2>&1 || ! env -i PATH=/usr/bin:/bin python3 -c 'pass' > /dev/null 2>&1; then
-  suite_check; echo "  ℹ NO MEDIDO — T32 sin node: /usr/bin:/bin trae node o no trae python3 en esta máquina"
+# ── sin node no se escribe nada, y se dice ──
+if env -i PATH=/usr/bin:/bin /bin/sh -c 'command -v node' > /dev/null 2>&1; then
+  suite_check; echo "  ℹ NO MEDIDO — T32 sin node: /usr/bin:/bin trae node en esta máquina"
 else
-  S1="$(home32 no-node-absent)"; S2="$(home32 no-node-present seed)"; seed_stale "$S2/.claude/CLAUDE.md" "$B_ADO"
-  SAL="$(PATH32=/usr/bin:/bin sync32 "$S1" "$ADO_ON" 2>&1)"
-  # (sin node tampoco se sabe el perfil, así que el bloque de estilo tampoco se agrega)
-  if ! has_block "$S1/.claude/CLAUDE.md" "$B_ADO" && ! has_block "$S1/.claude/CLAUDE.md" response-style && echo "$SAL" | grep "$B_ADO" | grep 'node' >/dev/null; then ok "T32 sin node y bloque ausente: no se agrega (tampoco los del perfil), y la línea nombra node"
-  else no "T32 sin node y bloque ausente: $(echo "$SAL" | head -2 | tr '\n' ' ' | cut -c1-240)"; fi
-  SAL="$(PATH32=/usr/bin:/bin sync32 "$S2" 2>&1)"
-  if has_block "$S2/.claude/CLAUDE.md" "$B_ADO" && ! grep -q '^VIEJO$' "$S2/.claude/CLAUDE.md" && echo "$SAL" | grep "$B_ADO" | grep 'node' >/dev/null; then ok "T32 sin node y bloque presente: queda, se actualiza, y la línea nombra node"
-  else no "T32 sin node y bloque presente: $(echo "$SAL" | head -3 | tr '\n' ' ' | cut -c1-240)"; fi
+  S2="$(home32 no-node-present seed)"; seed_stale "$S2/.claude/CLAUDE.md" "$B_ADO"; cp "$S2/.claude/CLAUDE.md" "$T/t32-no-node.md"
+  SAL="$(PATH32=/usr/bin:/bin sync32 "$S2" "$ADO_ON" 2>/dev/null)"; RC=$?
+  if [ "$RC" -eq 0 ] && cmp -s "$S2/.claude/CLAUDE.md" "$T/t32-no-node.md" && echo "$SAL" | grep 'no se pusieron al día (node salió 127)' >/dev/null; then ok "T32 sin node: el CLAUDE.md queda byte a byte como estaba, sale 0 y una línea lo dice"
+  else no "T32 sin node (rc $RC): $(echo "$SAL" | head -2 | tr '\n' ' ' | cut -c1-240)"; fi
 fi
 
 # ── integración desconocida (árbol de laboratorio: el sync, el lector y dos bloques de juguete) ──
-LAB="$T/t32-lab"; mkdir -p "$LAB/scripts/setup" "$LAB/claude-md-blocks"
-cp -R "$RAIZ/scripts/lib" "$LAB/scripts/lib"; cp "$SYNC" "$LAB/scripts/setup/"
+LAB="$T/t32-lab"; mkdir -p "$LAB/scripts" "$LAB/claude-md-blocks"
+cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/setup" "$LAB/scripts/"
 printf '<!-- requires-integration: zeta -->\n# regla de zeta\ntexto de zeta\n' > "$LAB/claude-md-blocks/zeta.md"
 printf '# regla común\ntexto común\n' > "$LAB/claude-md-blocks/common.md"
 D1="$(home32 unknown-absent)"; D2="$(home32 unknown-present seed)"; seed_stale "$D2/.claude/CLAUDE.md" zeta
@@ -515,8 +511,8 @@ else no "T32 integración desconocida y bloque presente: $(echo "$SAL" | head -3
 # Con otra forma (mayúsculas, guion, dos nombres) o fuera de la primera línea, el bloque pasaría por un bloque común: se
 # escribiría con la integración apagada y el comentario se copiaría al CLAUDE.md, sin una palabra. Es «no se sabe»: no se
 # agrega, queda si estaba, el comentario nunca se copia y una línea lo dice. Un BOM delante no cambia nada.
-LAB2="$T/t32-lab2"; mkdir -p "$LAB2/scripts/setup" "$LAB2/claude-md-blocks"
-cp -R "$RAIZ/scripts/lib" "$LAB2/scripts/lib"; cp "$SYNC" "$LAB2/scripts/setup/"
+LAB2="$T/t32-lab2"; mkdir -p "$LAB2/scripts" "$LAB2/claude-md-blocks"
+cp -R "$RAIZ/scripts/lib" "$RAIZ/scripts/setup" "$LAB2/scripts/"
 printf '<!-- requires-integration: ADO -->\n# regla\ntexto de upper\n' > "$LAB2/claude-md-blocks/upper.md"
 printf '<!-- requires-integration: ado-org -->\n# regla\ntexto de dashed\n' > "$LAB2/claude-md-blocks/dashed.md"
 printf '<!-- requires-integration: ado, clockify -->\n# regla\ntexto de multi\n' > "$LAB2/claude-md-blocks/multi.md"

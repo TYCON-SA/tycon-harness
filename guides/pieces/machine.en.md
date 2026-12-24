@@ -340,13 +340,13 @@ _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
 
 ## claude-md-blocks/
 
-_(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+_(claude-md-blocks/ + scripts/setup/agents-md-blocks.js + `scripts/setup/sync-claude-md-blocks.sh`)_
 
 **What it is:** They are the team-wide blocks of `~/.claude/CLAUDE.md`, versioned here and synced to each machine between `TYCON_BLOCK:<name>` markers.
 
 **Why it exists:** `~/.claude/CLAUDE.md` is not versioned and the guides are read on demand, so a rule that must always be loaded cannot live in `guides/`. The sync only replaces what is between its markers.
 
-**Who uses it:** `install-tycon-hooks.sh`, at each session startup, through `scripts/setup/sync-claude-md-blocks.sh`. It is turned off with `TYCON_NO_CLAUDEMD_SYNC=1`.
+**Who uses it:** The installer, at each session startup: `scripts/setup/agents-md-blocks.js` writes them, the same program on Mac, Linux and Windows (on Mac and Linux, through `sync-claude-md-blocks.sh`). It is turned off with `TYCON_NO_CLAUDEMD_SYNC=1`.
 
 **Where it is tested:** no suite of its own
 
