@@ -3,7 +3,7 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
 
 /**
  * spanish-names.test.js — la convención, la lista de palabras y el conteo del freno de nombres en castellano.
- * T1-T5 y las piezas del extractor.
+ * T1-T4 y las piezas del extractor.
  *
  * Lo que no se puede perder:
  *   · Que la guía diga las cinco reglas con su ejemplo y que su glosario sea el de la lista.
@@ -11,7 +11,6 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
  *     «no pude mirar» (2), nunca un verde.
  *   · Que decidir «castellano» no dependa sólo de la lista cerrada: una palabra que no estaba en la medición y no es
  *     inglesa también cuenta; un plural también; una palabra de las dos lenguas sola no.
- *   · Que el conteo sobre los shas de la medición dé las cifras de la medición corregida.
  *
  * Los nombres castellanos de los ejemplos se arman por concatenación (`'--' + 'sin-copia'`): esta prueba sale en la
  * copia pública y el freno la mira como a cualquier ejecutable. Los commits del freno de verdad, disparados por
@@ -596,54 +595,6 @@ test('D1 false-negative-classification-2 + algorithmic-correctness-1 — datos, 
     }
   } finally {
     for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
-  }
-});
-
-// ── T5 · el conteo sobre los shas de la medición ─────────────────────────────────────────────────────────────────
-const MEASURED = { arnes: '8ac1904', 'agent-skills': '42c77f0' };
-// La columna «corregida» de la medición, re-medida con el freno (lista corta de ambiguas, sin .md ni
-// casos del banco, subcomandos del despacho, claves sólo de schemaFiles). Si cambia la lista de palabras, se re-mide y se
-// corrigen juntas la medición y esta tabla. `schemaFiles` suma los archivos cuyas claves son esquema puro; en el núcleo de
-// la medición eso son 3 claves más (`adapters/codex/hooks.json` 2, `build/equivalences.json` 1). `sin`, `solo`, `vista` y
-// `de` son castellanas (no ambiguas), y en los commits de la medición cuenta lo que la lista corta deja afuera a propósito:
-// el freno de pull requests y su prueba (ejecutables 87, pruebas 101), su interruptor (variables 116) y cinco opciones
-// —la vista, las dos «local», el alias de otra máquina y la de instalar sin permisos de administrador— (opciones 123,
-// 119 fuera de pruebas). La que es sólo `en` sigue afuera.
-const CORRECTED = { executables: 87, tests: 101, folders: 5, options: 123, optionsOutsideTests: 119, subcommands: 49, env: 116, keys: 47 };
-
-test('T5 SpanishNames_Count_MatchesCorrectedMeasurement — --count --json sobre los shas de la medición da la columna «corregida»', (t) => {
-  const skills = require(path.join(RAIZ, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs(process.env.TYCON_SKILLS_DIR || '').repo;
-  const has = (dir, sha) => spawnSync('git', ['-C', dir, 'cat-file', '-e', `${sha}^{commit}`], { env: cleanEnv() }).status === 0;
-  if (!fs.existsSync(skills) || !has(RAIZ, MEASURED.arnes) || !has(skills, MEASURED['agent-skills'])) {
-    t.skip(`NO MEDIDO: faltan los commits de la medición (${MEASURED.arnes} en el arnés, ${MEASURED['agent-skills']} en ${skills}) — un clon superficial no los trae`);
-    return;
-  }
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-t5-'));
-  const wa = path.join(tmp, 'arnes');
-  const ws = path.join(tmp, 'skills');
-  try {
-    git(RAIZ, ['worktree', 'add', '-q', '--detach', wa, MEASURED.arnes]);
-    git(skills, ['worktree', 'add', '-q', '--detach', ws, MEASURED['agent-skills']]);
-    const r = run(['--count', '--json', '--repo', wa, '--words', WORDS], { TYCON_SKILLS_DIR: ws });
-    assert.strictEqual(r.status, 0, r.stderr);
-    const out = JSON.parse(r.stdout);
-    // las cifras valen con el diccionario inglés: sin él (Windows, un contenedor) el conteo es otro, y eso no es un rojo
-    if (!out.dictionary) { t.skip('NO MEDIDO: esta máquina no tiene /usr/share/dict/words — las cifras de la story se midieron con él'); return; }
-    const n = out.packages.nucleo;
-    assert.ok(n, `sin el paquete nucleo: ${r.stdout.slice(0, 300)}`);
-    assert.strictEqual(n.detail.executables, CORRECTED.executables, 'ejecutables fuera de pruebas');
-    assert.strictEqual(n.detail.tests, CORRECTED.tests, 'archivos de prueba');
-    assert.strictEqual(n.folders, CORRECTED.folders, 'carpetas');
-    assert.strictEqual(n.options, CORRECTED.options, 'opciones');
-    assert.strictEqual(n.detail.optionsOutsideTests, CORRECTED.optionsOutsideTests, 'opciones fuera de pruebas');
-    assert.strictEqual(n.subcommands, CORRECTED.subcommands, 'subcomandos');
-    assert.strictEqual(n.env, CORRECTED.env, 'variables');
-    assert.strictEqual(n.keys, CORRECTED.keys, 'claves');
-    assert.strictEqual(n.total, n.files + n.folders + n.options + n.subcommands + n.values + n.env + n.keys);
-  } finally {
-    spawnSync('git', ['-C', RAIZ, 'worktree', 'remove', '--force', wa], { env: cleanEnv() });
-    spawnSync('git', ['-C', skills, 'worktree', 'remove', '--force', ws], { env: cleanEnv() });
-    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 

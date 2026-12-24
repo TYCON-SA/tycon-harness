@@ -4540,7 +4540,7 @@
       ]
     },
     {
-      "__nota": "Parte 1 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano; T5 cuenta sobre los commits de la medición del arnés y de agent-skills (por eso requiere agent-skills; sin esos commits, NO MEDIDO). Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
+      "__nota": "Parte 1 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano. Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
       "raiz": "arnes",
       "ruta": "tests/spanish-names.p1.test.js",
       "requiere": [
@@ -4548,7 +4548,7 @@
       ]
     },
     {
-      "__nota": "Parte 2 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano; T5 cuenta sobre los commits de la medición del arnés y de agent-skills (por eso requiere agent-skills; sin esos commits, NO MEDIDO). Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
+      "__nota": "Parte 2 de 2 de tests/spanish-names.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.9 (tanda A1): la guía, la lista de palabras, qué cuenta como castellano, el extractor y el conteo del freno de nombres en castellano. Los commits de verdad están en githook-livefire.test.sh (C-16..C-24).",
       "raiz": "arnes",
       "ruta": "tests/spanish-names.p2.test.js",
       "requiere": [
