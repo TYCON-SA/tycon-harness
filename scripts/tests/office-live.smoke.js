@@ -184,8 +184,8 @@ async function taskNumbers(playwright) {
   session('s2', 'Funes'); doing('s2', 'T-2 · la búsqueda de la oficina');
   session('s3', 'Pinola', 'idle'); doing('s3', 'espera el click', { waitingFor: 'la coordinadora', waitingSince: new Date(Date.now() - 60000).toISOString() });
   session('s4', 'Rita'); doing('s4', 'el carril de Rita');
-  // Olvido se cerró sin que Claude Code avisara: queda su archivo de estado, con el pid de un proceso que ya terminó
-  const deadPid = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+  // Olvido se cerró sin que Claude Code avisara: queda su archivo de estado, con un número de proceso que no existe
+  const deadPid = require('./lib/dead-process.js').deadPid();
   fs.mkdirSync(path.join(sdir, 'sessions'), { recursive: true });
   const olvidoFile = path.join(sdir, 'sessions', 's8.json');
   fs.writeFileSync(olvidoFile, JSON.stringify({ schema: 1, session: 's8', tool: 'claude', name: 'Olvido', pid: deadPid, updatedAt: new Date(Date.now() - 5 * 60000).toISOString() }));

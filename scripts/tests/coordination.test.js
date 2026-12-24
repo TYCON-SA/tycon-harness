@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process'); // spawn: un proceso vivo ajeno (T47)
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 // Nor the real git configuration: the git commands of these cases (the helpers and the ones coordination.js runs) read
@@ -3670,7 +3671,7 @@ test('T16 AdversarialTurn_BigOrManyGates_PassWaits @story-8.286 @ac-6 @ac-7: un 
   }
   // (e) el de (a) con su proceso ya muerto no frena
   const e = coordToy();
-  const dead = require('child_process').spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const dead = String(deadPid());
   gateRec(e, { pid: Number(dead), suites: 60, what: '60 suites de repo' });
   assert.strictEqual(ask(e), null);
 });

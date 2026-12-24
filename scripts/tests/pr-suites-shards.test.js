@@ -884,9 +884,15 @@ test('T5 PrShards_EachJobRecordsSuiteTimes_WithoutTheCommandSaysSo — cada trab
 // Estas pruebas corren la plantilla del PRIVADO (pipelines/templates/run-suites.yml), que reintenta la cortada (la marca
 // `cut.txt`). Una plantilla sin el reintento es roja, no «no medida».
 const nowMs = 'node -e "process.stdout.write(String(Date.now()))"';
-/** Una suite de juguete que anota cuándo arranca y cuándo termina cada pasada, y duerme `seconds` (o lo de su pasada). */
-const timed = (seconds, { exit = 0, then = null } = {}) => [
+/**
+ * Una suite de juguete que anota cuándo arranca y cuándo termina cada pasada, y duerme `seconds` (o lo de su pasada).
+ * Con el reloj de juguete del plazo (`deadline`), su primera pasada lo adelanta `takes` segundos al arrancar: lo que esa
+ * pasada le come al plazo del trabajo.
+ */
+const timed = (seconds, { exit = 0, then = null, takes = 0 } = {}) => [
   'N=$(basename "$0"); C="@DIR@/count.$N"; n=$(cat "$C" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$C"',
+  // antes que nada que arranque un programa: una pasada cortada en su tope ya se comió lo suyo
+  takes ? `if [ "$n" = 1 ] && [ -f "@DIR@/clock" ]; then echo $(( $(cat "@DIR@/clock") + ${takes} )) > "@DIR@/clock"; fi` : '',
   `echo "start $N $n $(${nowMs})" >> "@DIR@/events"`,
   then ? `if [ "$n" -ge 2 ]; then ${then}; fi` : '',
   `sleep ${seconds}`,
@@ -910,8 +916,27 @@ function cutJob(suites, { caps = null, extraRegistry = [], times = false } = {})
   if (caps) fs.writeFileSync(path.join(plan, 'caps.tsv'), Object.entries(caps).map(([n, s]) => `${n}\t${s}\tmedido:5\n`).join(''));
   return dir;
 }
-/** Las variables del plazo: el trabajo arrancó hace un rato y le quedan `left` segundos (sin margen). */
-const deadline = (left, minStart = 2) => ({ SUITES_JOB_STARTED: String(Math.floor(Date.now() / 1000) - 60 + left), SUITES_JOB_MINUTES: '1', SUITES_JOB_MARGIN: '0', SUITES_MIN_START: String(minStart) });
+/**
+ * Las variables del plazo: el trabajo arrancó hace un rato y le quedan `left` segundos (sin margen), con un reloj de
+ * juguete. El paso pregunta la hora con `date +%s`; en el juguete la contesta el archivo `clock`, y lo mueven sólo las
+ * suites de juguete (`takes` de `timed`, o la que escribe la hora a propósito). Con el reloj de la máquina, la
+ * preparación del paso (varios node antes de la primera suite) se comía el plazo con la máquina cargada, y el caso
+ * medía la carga en vez del plazo (T-1978). El corte de cada pasada lo sigue haciendo run-capped.js con su reloj.
+ */
+const CLOCK_START = 1767225600;
+const REAL_DATE = BASH.path ? String(spawnSync(BASH.path, ['-c', 'command -v date'], { encoding: 'utf8' }).stdout || '').trim() : '';
+function deadline(dir, left, minStart = 2) {
+  const clock = path.join(dir, 'clock');
+  fs.writeFileSync(clock, `${CLOCK_START}\n`);
+  fs.writeFileSync(path.join(dir, 'bin', 'date'), [
+    '#!/usr/bin/env bash',
+    '# date de juguete (pr-suites-shards.test.js): la hora del plazo sale del reloj del caso; el resto, el date de verdad.',
+    `if [ "$#" = 1 ] && [ "$1" = +%s ]; then cat "${slash(clock)}"; exit 0; fi`,
+    `exec "${REAL_DATE}" "$@"`,
+    '',
+  ].join('\n'), { mode: 0o755 });
+  return { SUITES_JOB_STARTED: String(CLOCK_START - 60 + left), SUITES_JOB_MINUTES: '1', SUITES_JOB_MARGIN: '0', SUITES_MIN_START: String(minStart) };
+}
 const events = (dir) => (fs.existsSync(path.join(dir, 'events')) ? fs.readFileSync(path.join(dir, 'events'), 'utf8') : '').split('\n').filter(Boolean)
   .map((l) => { const [kind, name, pass, ms] = l.split(' '); return { kind, name, pass: Number(pass), ms: Number(ms) }; });
 const shardFile = (r, f) => (fs.existsSync(path.join(r.artifact, f)) ? fs.readFileSync(path.join(r.artifact, f), 'utf8') : '');
@@ -964,9 +989,9 @@ test('T11 RunSuites_CutTwice_NotMeasured — cortada dos veces: no medida, con l
 });
 
 test('T12 RunSuites_NoTimeForRetry_NotMeasured — sin tiempo para el tope doble, no se reintenta', { skip: NO_BASH }, () => {
-  // tope 3: arranca con 5 a 7 s de plazo (según lo que tardó la preparación), se corta en 3, y no quedan 6
-  const dir = cutJob([['lab-hang.test.sh', timed(10)]], { caps: { 'lab-hang.test.sh': 3 } });
-  const r = runShard(dir, 1, 1, { env: deadline(8, 1) });
+  // tope 3: arranca con 8 s de plazo, se corta en 3 (se come 3 del reloj), y no quedan 6
+  const dir = cutJob([['lab-hang.test.sh', timed(10, { takes: 3 })]], { caps: { 'lab-hang.test.sh': 3 } });
+  const r = runShard(dir, 1, 1, { env: deadline(dir, 8, 1) });
   assert.strictEqual(r.code, 0, r.out);
   assert.strictEqual(events(dir).filter((e) => e.kind === 'start').length, 1, 'una sola pasada');
   assert.deepStrictEqual(shardFile(r, 'failures.txt').split('\n').filter(Boolean), ['lab-hang.test.sh(no-medida)']);
@@ -976,8 +1001,8 @@ test('T12 RunSuites_NoTimeForRetry_NotMeasured — sin tiempo para el tope doble
 
 test('T13 RunSuites_PassCappedByJobDeadline — ninguna pasada pasa el plazo del trabajo', { skip: NO_BASH }, () => {
   // de a una: la primera se come el plazo, y la segunda llega sin tiempo
-  const dir = cutJob([['lab-a-long.test.sh', timed(10)], ['lab-b-late.test.sh', timed(0)]], { caps: { 'lab-a-long.test.sh': 60, 'lab-b-late.test.sh': 60 } });
-  const r = runShard(dir, 1, 1, { env: { ...deadline(6), SUITES_JOBS: '1' } });
+  const dir = cutJob([['lab-a-long.test.sh', timed(10, { takes: 6 })], ['lab-b-late.test.sh', timed(0)]], { caps: { 'lab-a-long.test.sh': 60, 'lab-b-late.test.sh': 60 } });
+  const r = runShard(dir, 1, 1, { env: { ...deadline(dir, 6), SUITES_JOBS: '1' } });
   assert.strictEqual(r.code, 0, r.out);
   assert.deepStrictEqual(finished(dir, 'lab-a-long.test.sh'), [], 'la primera se corta en el plazo, no en su tope de 60 s: no llega a sus 10 s');
   assert.deepStrictEqual(shardFile(r, 'failures.txt').split('\n').filter(Boolean).sort(), ['lab-a-long.test.sh(no-medida)', 'lab-b-late.test.sh(no-medida)']);
@@ -988,8 +1013,8 @@ test('T13 RunSuites_PassCappedByJobDeadline — ninguna pasada pasa el plazo del
   assert.ok(fs.existsSync(path.join(r.artifact, 'finished')), 'el trabajo termina y publica');
   // Sin caps.tsv y sin poder calcularlo (el juguete no trae las suites con tope propio del juego pr): sin tope propio,
   // la pasada queda acotada por el plazo.
-  const bare = cutJob([['lab-a-long.test.sh', timed(10)]]);
-  const rb = runShard(bare, 1, 1, { env: deadline(6) });
+  const bare = cutJob([['lab-a-long.test.sh', timed(10, { takes: 6 })]]);
+  const rb = runShard(bare, 1, 1, { env: deadline(bare, 6) });
   assert.strictEqual(rb.code, 0, rb.out);
   assert.deepStrictEqual(finished(bare, 'lab-a-long.test.sh'), [], 'sin tope, el plazo la corta: no llega a sus 10 s');
   assert.match(rb.out, /no llegaron los topes de Validar: los calculo por peso/);
@@ -1022,9 +1047,10 @@ test('T14 RunSuites_CapsFromValidar_UsedOrFallback — usa los topes de Validar;
 
 test('T19 RunSuites_DeadlineCutPass_NotInTimes — al registro de tiempos sólo va lo que midió a la suite', { skip: NO_BASH }, () => {
   // de a una: verde, cortada por su tope, recortada por el plazo, y una que llega sin tiempo
-  const dir = cutJob([['lab-a-green.test.sh', timed(0)], ['lab-b-cut.test.sh', timed(10)], ['lab-c-deadline.test.sh', timed(10)], ['lab-d-late.test.sh', timed(0)]],
+  // (la cortada se come sus 2 s del reloj, y la recortada los 8 que quedan)
+  const dir = cutJob([['lab-a-green.test.sh', timed(0)], ['lab-b-cut.test.sh', timed(10, { takes: 2 })], ['lab-c-deadline.test.sh', timed(10, { takes: 8 })], ['lab-d-late.test.sh', timed(0)]],
     { caps: { 'lab-a-green.test.sh': 60, 'lab-b-cut.test.sh': 2, 'lab-c-deadline.test.sh': 60, 'lab-d-late.test.sh': 60 }, times: true });
-  const r = runShard(dir, 1, 1, { env: { ...deadline(10), SUITES_JOBS: '1' } });
+  const r = runShard(dir, 1, 1, { env: { ...deadline(dir, 10), SUITES_JOBS: '1' } });
   assert.strictEqual(r.code, 0, r.out);
   const tsv = shardFile(r, 'times.tsv').split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, , e]) => [n, e]);
   assert.deepStrictEqual(tsv.sort(), [['lab-a-green.test.sh', '0'], ['lab-b-cut.test.sh', '124']]);
@@ -1035,16 +1061,17 @@ test('T19 RunSuites_DeadlineCutPass_NotInTimes — al registro de tiempos sólo 
 test('T22 RunSuites_RedRetry_RespectsJobDeadline — la 2ª pasada de una roja tampoco pasa el plazo', { skip: NO_BASH }, () => {
   // Roja en la 1ª y su 2ª más larga que lo que queda: la corta el plazo y la roja queda firme con la salida de la 1ª.
   const dir = cutJob([['lab-red-long.test.sh', timed(0, { exit: 1, then: 'sleep 10' })]], { caps: { 'lab-red-long.test.sh': 60 } });
-  const r = runShard(dir, 1, 1, { env: deadline(8) });
+  const r = runShard(dir, 1, 1, { env: deadline(dir, 8) });
   assert.strictEqual(r.code, 0, r.out);
   assert.deepStrictEqual(shardFile(r, 'failures.txt').split('\n').filter(Boolean), ['lab-red-long.test.sh']);
   assert.match(fs.readFileSync(path.join(r.artifact, 'red-output', 'lab-red-long.test.sh.txt'), 'utf8'), /pasada 1 de/, 'la salida es la de la 1ª');
   assert.deepStrictEqual(JSON.parse(shardFile(r, 'retries.json')), { 'lab-red-long.test.sh': { primera: 'rojo', segunda: 'rojo' } });
   // Roja que termina con menos de lo mínimo para arrancar: no se reintenta, y no entra en las dos pasadas.
-  // La suite espera hasta 1 s antes del plazo (lo lee de las variables del trabajo, que hereda) y sale roja.
-  const UNTIL_LATE = 'D=$((SUITES_JOB_STARTED + SUITES_JOB_MINUTES * 60 - 1)); while [ "$(date +%s)" -lt "$D" ]; do sleep 0.2; done\necho "MAL — tarde"; exit 1\n';
+  // La suite se come el plazo hasta 1 s antes de que venza (lo lee de las variables del trabajo, que hereda, y lo
+  // escribe en el reloj de juguete) y sale roja.
+  const UNTIL_LATE = 'echo $((SUITES_JOB_STARTED + SUITES_JOB_MINUTES * 60 - 1)) > "@DIR@/clock"\necho "MAL — tarde"; exit 1\n';
   const late = cutJob([['lab-red-late.test.sh', UNTIL_LATE]], { caps: { 'lab-red-late.test.sh': 60 } });
-  const r2 = runShard(late, 1, 1, { env: deadline(6) });
+  const r2 = runShard(late, 1, 1, { env: deadline(late, 6) });
   assert.strictEqual(r2.code, 0, r2.out);
   assert.match(r2.out, /lab-red-late\.test\.sh — no quedaba tiempo en el trabajo para reintentarla/);
   assert.deepStrictEqual(shardFile(r2, 'failures.txt').split('\n').filter(Boolean), ['lab-red-late.test.sh']);
@@ -1636,7 +1663,8 @@ test('T48 PrShards_BenchThatHangs_IsCutByItsOwnCapAndTheJobGoesOn — un banco c
   assert.strictEqual(asked.status, 0, asked.stderr);
   const capOf = new Map(asked.stdout.trim().split('\n').map((l) => l.split('\t')).map(([name, seconds]) => [name, Number(seconds)]));
   for (const name of alone) assert.ok(capOf.get(name) > 0, `${name} corre sola y el repartidor le da un tope`);
-  const BENCH_CAP = SOLAS ? 1200 : 600;
+  // con Solas, el tope del paso es 1200 o 1500: el banco del privado va con 1500 hasta el 30/12 (T-2233); si es otro, cae abajo
+  const BENCH_CAP = SOLAS ? ([1200, 1500].find((s) => stepBody(BENCH_STEP).includes(`CAP="\${BENCH_CAP_SECONDS:-${s}}"`)) ?? 1200) : 600;
   // con Solas, el banco no comparte trabajo con las que corren solas: entra en 25 de sus 30 min (5 de preparación)
   if (SOLAS) assert.ok(BENCH_CAP <= 25 * 60, `el banco no entra en su trabajo: ${BENCH_CAP} s`);
   const worst = (SOLAS ? 0 : BENCH_CAP) + alone.reduce((sum, name) => sum + capOf.get(name), 0);

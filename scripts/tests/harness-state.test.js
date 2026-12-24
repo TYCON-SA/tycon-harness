@@ -3573,11 +3573,8 @@ test('8.13.1 · T2 · un source, un kind o un reference fuera de lugar es un est
 // Un candado de dueño muerto no puede trabar los arranques: si sólo se mirara su edad, cada arranque diría «otra sesión está actualizando (candado,
 // pid N) — me voy» aunque el PID ya no viva, y el arnés quedaría atrasado.
 
-/** Un PID que seguro ya no vive: el de un proceso que terminó. */
-function deadPid() {
-  const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
-  return parseInt(r.stdout, 10);
-}
+/** Un PID que no existe: el de un proceso que terminó lo puede reusar otro enseguida. */
+const { deadPid } = require('./lib/dead-process.js');
 
 test('T38 · Lock_DeadPidTakenAtOnce_LivePidWaits_UnknownOrReusedPidByAge', () => {
   const lock = mod('lock');
