@@ -24,7 +24,9 @@ Disparada automáticamente por el hook `scripts/on-story-create.js` (PostToolUse
 PostToolUse Write sobre archivos `.md` que:
 - Tengan frontmatter Mary+GOLD válido (`epic:`, `story:`, `status:`).
 - Tengan campo `followup_of:` con al menos un entry.
-- Tengan al menos una padre que NO tenga el back-link `followed_up_by:` recíproco.
+- Tengan al menos una padre que NO tenga el back-link `followed_up_by:` recíproco. La padre se busca en todo el repo
+  de la hija, por su `story:`; sólo cuenta un id con forma de número de historia, con el criterio
+  del repo: una ruta o un texto suelto en `followup_of:` no es una padre.
 
 Si todas las padres ya tienen el back-link → silent skip (no-op, idempotente).
 
@@ -33,6 +35,8 @@ Si todas las padres ya tienen el back-link → silent skip (no-op, idempotente).
 - Stories sin frontmatter (markdown libre).
 - Stories Mary+GOLD sin `followup_of:` (no son follow-ups — son stories independientes o solo `depends_on:`).
 - Archivos bajo `~/.claude/**` o del propio arnés (docs/templates, no stories reales).
+- Sin el arnés a la vista (las skills en una carpeta aparte y ningún arnés instalado): la lectura del campo es la de
+  `scripts/lib/followup-of.js` del arnés, y sin ella el hook no dice nada.
 - Edits posteriores al primer Write (PostToolUse matcher es Write, no Edit) — re-escrituras no re-disparan. Si se cambia el `followup_of:` después, correr `tycon-backfill-followups.js` a mano.
 
 ## Cómo convive con `tycon-story-work-item`

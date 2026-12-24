@@ -29,11 +29,14 @@
 #         programa nuevo y la salud en verde, suma lo que le faltaba (T-1530).
 #   T13 · también: con el candado tomado por un proceso vivo, ni bootstrap.js ni el respaldo en shell tocan el diario
 #         (T-1535); con el dueño muerto, el arranque siguiente repara.
+#   CA  · una actualización cortada después del cambio de carpetas y antes de grabar el estado: el arranque adopta la
+#         versión nueva que quedó en harness/, corre su salud y no marca como fallida a la anterior (el respaldo en
+#         shell sólo vuelve atrás; uno hacia adelante no es él).
 #
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|TT]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|TT]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -640,6 +643,54 @@ fs.writeFileSync(p.join(a, "scripts/setup/harness/lab-extra.json"), "{ \"lab\": 
   [ -f "$EXTRA" ] && ok "el arranque siguiente, con el programa nuevo y la salud en verde, la puso al día" || mal "la copia fija sigue sin el archivo nuevo: $(tail -3 "$(LOG)")"
   [ "$(estado "'program/harness/lab-extra.json' in d['bootstrap']['sha256']")" = True ] && ok "y el estado registra su sha256" || mal "el estado no registra el archivo nuevo"
   grep -q "copia fija no traía" "$(LOG)" && ok "el registro lo dice" || mal "el registro no lo dice: $(tail -3 "$(LOG)")"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CA ───────────────────────────────────────
+# una actualización cortada DESPUÉS del cambio de carpetas y antes de grabar el estado (con el aplicador a mitad): harness/
+# ya es la versión nueva y el estado sigue diciendo la anterior. El respaldo en shell nunca avanza, así que no es él
+if corre CA; then
+  echo "CA · una actualización cortada tras el cambio de carpetas: el arranque adopta la nueva sin marcar fallida a la anterior"
+  harness_lab_create "$BASE/labca" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "actualizada a 2026.10.07.2" || mal "update salió $rc: $out"
+  # el corte: el estado vuelve a ser el de antes de la actualización (la versión, la fuente y la última salud de la .1),
+  # con las carpetas ya cambiadas (harness/ la .2, previous/ la .1) y la marca de la salud pendiente de la .2
+  python3 - "$(ESTADO)" "$(TYCON_DIR)/previous/.tycon-release.json" <<'PY'
+import json, sys
+f, prev = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
+d = json.load(open(f, encoding='utf-8'))
+cur = d['version']['number']
+cur_commit = [s for s in d['sources'] if s.get('kind') == 'release'][0]['commit']
+for s in d['sources']:
+    if s.get('kind') == 'release':
+        s.update({'commit': prev['commit'], 'tree': prev['tree'], 'version': prev['version']})
+d['version']['number'] = prev['version']
+d['last_health_version'] = prev['version']
+# la marca que graba la actualización antes de correr la salud: la versión nueva, con la salud pendiente
+d['failed'] = {'commit': cur, 'sources': {'harness': cur_commit}, 'reason': 'interrupted', 'pending': 'health'}
+json.dump(d, open(f, 'w', encoding='utf-8'), indent=2)
+PY
+  [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.2 ] \
+    && ok "el corte armado: el estado dice 2026.10.07.1 y harness/ es la 2026.10.07.2" || mal "no pude armar el corte: estado $(estado "d['version']['number']")"
+  antes="$(grep -c "el respaldo volvió atrás" "$(LOG)" 2>/dev/null)"
+  node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el arranque adoptó lo que hay en harness/ (2026.10.07.2)" || mal "el estado dice $(estado "d['version']['number']")"
+  # 🔴 mutación: sin mirar el orden de las versiones, la anterior quedaba como fallida y doctor en rojo hasta otra versión
+  [ "$(estado "d.get('failed')")" = None ] && ok "nada quedó como fallido (la 2026.10.07.1 no falló: se cortó la actualización)" || mal "quedó como fallida: $(estado "d.get('failed')")"
+  [ "$(grep -c "el respaldo volvió atrás" "$(LOG)" 2>/dev/null)" = "$antes" ] && ok "el registro no dice que volvió el respaldo" || mal "el registro dice «el respaldo volvió atrás» por un corte hacia adelante"
+  grep -q "la actualización se cortó antes de grabar el estado" "$(LOG)" && ok "el registro dice que la actualización se cortó" || mal "el registro no lo dice: $(tail -3 "$(LOG)")"
+  [ "$(estado "d.get('last_health_version')")" = 2026.10.07.2 ] && ok "y la salud de la 2026.10.07.2 corrió en ese arranque" || mal "la última salud es de $(estado "d.get('last_health_version')")"
+  case "$(estado "d.get('notice') or ''")" in *"quedó a medias (2026.10.07.1 → 2026.10.07.2"*) ok "el aviso dice que la actualización se cortó y se retomó" ;; *) mal "el aviso: $(estado "d.get('notice')")" ;; esac
+  node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
+  case "$(estado "d.get('notice') or ''")" in *"quedó a medias"*) mal "el aviso del corte sigue en el arranque siguiente: $(estado "d.get('notice')")" ;; *) ok "el arranque siguiente ya no lo repite" ;; esac
+  out="$(harness doctor 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "doctor sin rojos después" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep -v '✓' | head -4)"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

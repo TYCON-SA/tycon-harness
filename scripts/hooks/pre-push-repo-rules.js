@@ -52,7 +52,7 @@
  * la entrada que git le da al gancho. Si el empuje es del arnés (la misma respuesta del freno, `concernsHarness`, a
  * cualquier remoto), corre las reglas sobre cada commit que viaja: en el árbol si está limpio y su HEAD es ese commit;
  * si no, en una copia temporal (`git worktree add --detach`) que se borra al terminar. Una suite que no viaja en ese
- * commit se saltea y lo dice. Tope total de 60 s, que crece con la carga de la máquina hasta 240 s (`capFor`).
+ * commit se saltea y lo dice. Tope total de 90 s, que crece con la carga de la máquina hasta 360 s (`capFor`).
  *
  * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
  * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` fija el tope, para las pruebas.
@@ -146,13 +146,14 @@ function casesInFile(suite, texto) {
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
 /**
- * El tope de las reglas: 60 s con la máquina holgada, y más cuanto más cargada esté. Las reglas recorren el árbol y
- * leen miles de archivos: con la carga de un minuto por encima de los núcleos (8 sesiones, o fseventsd y replicatord
- * indexando el disco) tardan de 3 a 5 veces más sin estar rotas, y un tope fijo de 60 s frenaba empujes sanos (T-1328).
- * Crece con la carga por núcleo hasta 4 veces (240 s): más allá, algo está colgado y no lento. Se mide una vez, al
+ * El tope de las reglas: 90 s con la máquina holgada, y más cuanto más cargada esté. En una Mac de 8 núcleos con la
+ * carga en 8,4, las reglas sanas pasan de 60 s: 90 les deja lugar. Recorren el árbol y leen miles de archivos: con la
+ * carga de un minuto por encima de los núcleos (8 sesiones, o fseventsd y replicatord indexando el disco) tardan de 3
+ * a 5 veces más sin estar rotas, y un tope fijo frena empujes sanos.
+ * Crece con la carga por núcleo hasta 4 veces (360 s): más allá, algo está colgado y no lento. Se mide una vez, al
  * arrancar el gancho. `TYCON_PRE_PUSH_RULES_CAP_MS` lo fija tal cual, para las pruebas.
  */
-const BASE_CAP_MS = 60000;
+const BASE_CAP_MS = 90000;
 const MAX_LOAD_FACTOR = 4;
 function capFor({ env = process.env, carga = os.loadavg()[0], nucleos = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length } = {}) {
   if (Number(env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0) return { ms: Number(env.TYCON_PRE_PUSH_RULES_CAP_MS), carga: null, nucleos: null };
