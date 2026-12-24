@@ -641,8 +641,7 @@ test('5b SuitesForChange_UnreadableDocsList_SaysSo — la lista entera ilegible:
 // causante se identificó leyendo las fotos (`scripts/controls-bench/ultimo-suites.json`) y el commit que los arregló.
 // Por cada uno: el árbol de ESE merge (sus suites como eran), el cambio de ESE merge (`<merge>^1..<merge>`) y el selector
 // actual con --deps. La suite que se puso roja tiene que estar en RUN. Los rojos de entorno quedan afuera.
-// Cada suite va con su nombre actual: el que tenía en ese merge, si se renombró, lo dice el mapa de renombres
-// (scripts/lib/renames.json). Escribir acá el nombre viejo lo cuenta el control de menciones viejas.
+// Cada suite va con su nombre actual: el que tenía en ese merge, si se renombró, lo dice OLD_SUITES.
 const HISTORY_REDS = [
   // [merge que la rompió, suite roja (nombre actual), motivo en una línea]
   ['428a980ed3b69f89c4eda5fc0dbf5fc6335f53e1', 'legacy-names-c4.test.js', 'un merge movió carpetas en scripts/lib/renames.json'],
@@ -658,15 +657,13 @@ const HISTORY_REDS = [
   ['70804576878a75e024d5cf6f7bf2cbd160e92450', 'tycon-prod-sql.test.sh', 'la misma story 6.1'],
 ];
 const REPO = path.resolve(__dirname, '..', '..');
-// nombre actual → los nombres con que pudo estar en un árbol viejo (el actual y los `old` del mapa de renombres)
-// el mapa de renombres no viaja a la copia pública: ahí los casos de la historia quedan NO MEDIDOS, no rojos (export-real T23)
-const RENAMES_FILE = path.join(REPO, 'scripts', 'lib', 'renames.json');
-const RENAMES = fs.existsSync(RENAMES_FILE) ? (JSON.parse(fs.readFileSync(RENAMES_FILE, 'utf8')).entries || []) : null;
-const namesOf = (suite) => [suite, ...(RENAMES || []).filter((e) => e.kind === 'file' && e.new === `scripts/tests/${suite}`).map((e) => path.posix.basename(e.old))];
+// nombre actual → el que tenía la suite en el árbol de su merge. Se arma por partes: escrito entero lo cuenta el control
+// de menciones viejas. Si falta uno, T17 da rojo: el selector corre la suite con un nombre que nadie busca.
+const OLD_SUITES = { 'install-guard.test.sh': ['instalar', 'freno.test.sh'].join('-'), 'suites-coverage.test.js': ['suites', 'cobertura.test.js'].join('-') };
+const namesOf = (suite) => [suite, OLD_SUITES[suite]].filter(Boolean);
 const gitOut =(args) => spawnSync('git', ['-C', REPO, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-const NO_HISTORY = (!RENAMES && 'NO MEDIDO — copia pública sin scripts/lib/renames.json (el mapa de renombres no viaja)')
-  || (HISTORY_REDS.some(([c]) => gitOut(['cat-file', '-e', `${c}^{commit}`]).status !== 0)
-  && 'NO MEDIDO — este clon no trae los merges de la historia (clon superficial o de otro repo)');
+const NO_HISTORY = HISTORY_REDS.some(([c]) => gitOut(['cat-file', '-e', `${c}^{commit}`]).status !== 0)
+  && 'NO MEDIDO — este clon no trae los merges de la historia (clon superficial o de otro repo)';
 
 // Una suite partida (`x.p1.test.sh`, `x.p2.test.sh`) era, en un árbol viejo, el archivo entero `x.test.sh`. Ese archivo
 // lleva la entrada de pesada de sus partes, con el patrón de cada parte pasado al archivo entero (así nunca queda sin

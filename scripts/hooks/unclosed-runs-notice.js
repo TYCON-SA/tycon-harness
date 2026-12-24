@@ -90,8 +90,8 @@ function storyOf(d) {
   if (fs.existsSync(d.storyPath)) return d.storyPath;
   if (!d.repoCommon || !d.storyRel) return null;
   // si vence el plazo (en Windows, al arrancar, el antivirus revisando cada git.exe), un segundo intento más largo
-  const correr = (ms) => require('child_process').spawnSync('git', ['--git-dir', d.repoCommon, 'worktree', 'list', '--porcelain'],
-    { encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const correr = (ms) => require('../lib/clean-git-env.js').spawnGit(null, ['--git-dir', d.repoCommon, 'worktree', 'list', '--porcelain'],
+    { timeout: ms, maxBuffer: 1024 * 1024 });
   let r = correr(5000);
   // los segundos intentos de este proceso suman como mucho 7 s (una pasada mira varias deudas)
   if (r.error && r.error.code === 'ETIMEDOUT' && reintentosGastados < 7000) {
