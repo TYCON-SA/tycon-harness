@@ -27,7 +27,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 const PR = require('../lib/pr-messages.js');
 const ES = require('../lib/env-switches.js');
 
@@ -121,9 +121,9 @@ function readLists(root) {
 function closesOfRange(root, range) {
   const m = /^(.+?)\.\.\.(.+)$/.exec(String(range || ''));
   if (!m) return { ok: false, error: `--range pide <base>...<punta> y recibió «${range}»` };
-  const r = spawnSync('git', ['-C', root, 'log', PR.LOG_FORMAT, `${m[1]}..${m[2]}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) return { ok: false, error: `git log no listó el rango ${range}: ${String(r.stderr || r.error || '').trim().split('\n').pop()}` };
-  return { ok: true, closes: PR.closesOf(PR.commitsOfLog(r.stdout).map((c) => c.message)) };
+  const r = runGit(root, ['log', PR.LOG_FORMAT, `${m[1]}..${m[2]}`]);
+  if (!r.ok) return { ok: false, error: `git log no listó el rango ${range}: ${r.err.split('\n').pop()}` };
+  return { ok: true, closes: PR.closesOf(PR.commitsOfLog(r.raw).map((c) => c.message)) };
 }
 
 function main(argv) {

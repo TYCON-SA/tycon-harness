@@ -55,6 +55,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { runGit } = require('./path-resolver.js');
 
 const RUNNER = path.join(__dirname, 'run-suites-json.js');
 // El corte por tope es el del repo de este guion, como en la base: los árboles que se miden no siempre lo traen.
@@ -72,8 +73,10 @@ const DEFAULTS = { max: 3, timeout: 600, lockWait: 900, fetchTimeout: 120 };
 // depende del tope de lo que se corre en la copia: el atajo no corre nada.
 const SHORTCUT_MAX_REDS = 3;
 
-const g = (dir, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { windowsHide: true, encoding: 'utf8' });
-const lastLine = (r) => String((r && (r.stderr || r.stdout)) || '').trim().split('\n').pop().slice(0, 200);
+const gitSinLimpieza = (dir, args, timeout) => runGit(dir, ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { timeout });
+// diez minutos de tope: arma y limpia un árbol entero
+const g = (dir, ...a) => gitSinLimpieza(dir, a, 10 * 60 * 1000);
+const lastLine = (r) => (r.err || r.out).split('\n').pop().slice(0, 200);
 const alive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const sleep = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) { /* sin espera: se sondea seguido */ } };
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '??:??' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -101,7 +104,7 @@ function sessionOf() {
 function mainRepoOf(tree) {
   const r = g(tree, 'rev-parse', '--git-common-dir');
   if (r.status !== 0) return null;
-  const common = r.stdout.trim();
+  const common = r.out;
   if (!common) return null;
   return realpath(path.dirname(path.isAbsolute(common) ? common : path.resolve(tree, common)));
 }
@@ -265,7 +268,7 @@ function closeIfGreen(state, sha, { esMasNueva } = {}) {
 function prepareCopy(tree, paths, sha) {
   const dir = paths.copy;
   const isTree = fs.existsSync(dir) && g(dir, 'rev-parse', '--is-inside-work-tree').status === 0
-    && realpath(g(dir, 'rev-parse', '--show-toplevel').stdout.trim() || dir) === realpath(dir);
+    && realpath(g(dir, 'rev-parse', '--show-toplevel').out || dir) === realpath(dir);
   if (fs.existsSync(dir) && !isTree) {
     if (fs.readdirSync(dir).length) return { ok: false, motivo: `la carpeta de la copia existe y no es un árbol de git (${dir})` };
     fs.rmSync(dir, { recursive: true, force: true });
@@ -364,11 +367,10 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
   if (!fallas.length) return done(null);
   const mainRepo = mainRepoOf(tree);
   if (!mainRepo) return all('el árbol no es un repo de git');
-  const fetch = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', tree, 'fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'],
-    { windowsHide: true, encoding: 'utf8', timeout: fetchS * 1000 });
-  if (fetch.status !== 0) return all(`no pude traer origin/main (${fetch.error ? fetch.error.message : lastLine(fetch) || `git salió ${fetch.status}`})`);
+  const fetch = gitSinLimpieza(tree, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], fetchS * 1000);
+  if (!fetch.ok) return all(`no pude traer origin/main (${lastLine(fetch) || `git salió ${fetch.status}`})`);
   const rev = g(tree, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}');
-  const sha = rev.status === 0 ? rev.stdout.trim() : '';
+  const sha = rev.ok ? rev.out : '';
   if (!sha) return all('no hay origin/main después de traerlo');
   const paths = statePaths(mainRepo, home);
 
@@ -390,9 +392,9 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
   const errors = {};
   let toMeasure = [];
   if (pending.length) {
-    const head = g(tree, 'rev-parse', 'HEAD').stdout.trim();
+    const head = g(tree, 'rev-parse', 'HEAD').out;
     const dirty = g(tree, 'status', '--porcelain');
-    if (atajo && head === sha && dirty.status === 0 && !dirty.stdout.trim()) {
+    if (atajo && head === sha && dirty.ok && !dirty.out) {
       // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope).
       // Más de SHORTCUT_MAX_REDS rojos en la corrida (también los ya guardados) pueden ser de la máquina (memoria, un
       // servicio caído) y no de main: el atajo no los da por main ni los guarda. Quedan «no sé», el portón sale rojo como siempre, y otra
@@ -441,7 +443,7 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
             } else {
               if (copy.created) lines.push(`main-check: copia de main armada en ${copy.dir} (se reusa en las próximas mediciones)`);
               // el árbol que se mide puede ser una subcarpeta del repo: en la copia, la misma
-              const prefix = g(tree, 'rev-parse', '--show-prefix').stdout.trim();
+              const prefix = g(tree, 'rev-parse', '--show-prefix').out;
               const copyRoot = prefix ? path.join(copy.dir, prefix) : copy.dir;
               const list = suitesOf(copyRoot);
               missing.forEach((f, i) => {
@@ -678,11 +680,10 @@ function wait({ repo, id, interval, max, home, session, readMemory, now = Date.n
     const rec = st.broken.find((r) => r && r.id === id);
     if (!rec) return { code: 2, line: `main-check wait: no hay un registro ${id} de main roto en ${mainRepo}` };
     if (rec.closed) return { code: 0, line: `main pasó: ${rec.closedSha}; traé main y repetí el portón` };
-    const fetch = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', repo, 'fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'],
-      { windowsHide: true, encoding: 'utf8', timeout: DEFAULTS.fetchTimeout * 1000 });
+    const fetch = gitSinLimpieza(repo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], DEFAULTS.fetchTimeout * 1000);
     const rev = g(repo, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}');
-    const sha = rev.status === 0 ? rev.stdout.trim() : '';
-    if (fetch.status !== 0 || !sha) log(`main-check wait: no pude traer origin/main (${fetch.error ? fetch.error.message : lastLine(fetch) || 'sin punta'}): vuelvo a probar`);
+    const sha = rev.ok ? rev.out : '';
+    if (!fetch.ok || !sha) log(`main-check wait: no pude traer origin/main (${lastLine(fetch) || 'sin punta'}): vuelvo a probar`);
     else if (sha !== rec.sha && sha !== medido) {
       const mem = memoriaParaMedir(readMemory);
       if (mem.texto) log(`main-check wait: ${mem.texto}${mem.bajo ? ': postergo la medición' : ''}`);

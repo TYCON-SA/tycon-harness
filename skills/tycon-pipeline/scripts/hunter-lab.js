@@ -69,6 +69,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { runGit } = require('./lib/path-resolver.js');
 
 const MARCA = '.tycon-lab.json';
 const PREFIJO = 'tycon-lab.';
@@ -116,9 +117,10 @@ const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { retu
 const mismaRuta = (a, b, platform = process.platform) => (platform === 'win32' || platform === 'darwin'
   ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
 
+// diez minutos de tope: algunas escriben un árbol entero
 function git(args, opts = {}) {
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts, env: opts.env || sinGitAjeno(process.env) });
-  return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: unaLinea(r.stderr) || (r.error && r.error.message) || `salió ${r.status}` };
+  const { ok, out, err, status } = runGit(null, args, { env: opts.env || sinGitAjeno(process.env), timeout: 10 * 60 * 1000 });
+  return { ok, out, err: unaLinea(err) || `salió ${status}` };
 }
 
 // el git del laboratorio: sin ganchos (los de la persona no son del laboratorio), sin firma y con una identidad propia

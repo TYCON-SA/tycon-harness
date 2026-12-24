@@ -92,11 +92,7 @@ function main() {
   } catch { repoDeLaCorrida = null; }   // sin marcador legible, queda sólo la carpeta de la llamada
   // La carpeta de la llamada vale sólo si es un repo git (su raíz): desde la carpeta de la persona o desde la de la
   // configuración de la herramienta no se escribe.
-  let repoDeLaCarpeta = null;
-  try {
-    repoDeLaCarpeta = require('child_process').execFileSync('git', ['-C', process.cwd(), 'rev-parse', '--show-toplevel'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
-  } catch { repoDeLaCarpeta = null; }
+  const repoDeLaCarpeta = require('./lib/path-resolver.js').gitOut(process.cwd(), ['rev-parse', '--show-toplevel']);
   const raices = [repoDeLaCorrida, repoDeLaCarpeta].filter(Boolean).map(real).filter(Boolean);
   const destinoReal = real(abs);
   const adentro = destinoReal && raices.some((r) => destinoReal === r || destinoReal.startsWith(r + path.sep));
