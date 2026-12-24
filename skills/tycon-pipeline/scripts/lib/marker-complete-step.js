@@ -379,7 +379,8 @@ function cierreSuposicionesDelPlan(c) {
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
   // (plan-assumptions.js). Sin plan escrito no se mira acá: eso lo dice «Aprobar el plan».
-  if (nuevo && ids.includes('plan')) {
+  // en una corrida de un repo de producto no se pide (decisión 110): la revisión del plan mira lo mismo
+  if (nuevo && ids.includes('plan') && !(marker.repoPath && require('./story-gate-io.js').isProductRepo(marker.repoPath))) {
     const plan = planDeLaCorrida(marker);
     let texto = null;
     try { texto = plan.file ? fs.readFileSync(plan.file, 'utf8') : null; } catch (_) { texto = null; }
@@ -498,8 +499,8 @@ function cierreAprobarElPlan(c) {
     if (!approved && !enTerminal && !autoRevision) {
       console.error(`marker.js complete-step ${n} BLOQUEADO — falta la aprobación del plan.`);
       if (sinRevision) console.error(`  No se aprueba sin click: ${sinRevision}`);
-      console.error(`  marker.js complete-step ${n} --approved "<cita textual de la aprobación del user>"`);
-      console.error(`  No se aprueba el plan sin decir QUIÉN aprobó. Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
+      console.error(`  marker.js complete-step ${n} --approved "<qué se aprueba, en una línea>"`);
+      console.error(`  Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
       process.exit(1);
     }
     // ── En una story con pantalla, la maqueta y su aprobación (también con LOW) ──

@@ -48,7 +48,12 @@ function escribir(repo, rel, texto) {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), texto);
 }
-function lab(t) {
+// el freno de lo que sale sin carril y la pregunta del git que no se lee son de los repos del arnés (T-2136): el
+// laboratorio lo es por su remoto, una identidad inventada en la variable de identidades, y empuja al repo desnudo local.
+// Con `enElArnes: false`, un producto
+const ARNES = 'https://github.com/equipo-de-prueba/arnes-de-prueba';
+process.env.TYCON_HARNESS_IDENTITIES = ARNES;
+function lab(t, { enElArnes = true } = {}) {
   const casa = casaDePrueba('lectura-git');
   t.after(casa.limpiar);
   const home = fs.realpathSync(casa.home);
@@ -67,6 +72,10 @@ function lab(t) {
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'switch', '-q', '-c', RAMA);
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
+  if (enElArnes) {
+    git(repo, 'remote', 'set-url', 'origin', ARNES);
+    git(repo, 'remote', 'set-url', '--push', 'origin', origen);
+  }
   return { home, repo, repos };
 }
 // un commit que cambia la ruta de riesgo alto, en la rama `rama` nueva (sin empujar), y vuelta a la rama de trabajo
@@ -239,5 +248,11 @@ test('T6 EmpujeQueNoSeLee_FueraDeUnaEjecucion_Pregunta @T-1906', (t) => {
     'node pending.js create --title "el freno deja pasar git push" --detail "git -C $X push"']) {
     const d = decide(L, cmd);
     assert.ok(!d || (!d.pregunta && !d.texto), `${cmd}: ${JSON.stringify(d)}`);
+  }
+  // en un producto, el git que no se lee no pregunta, como antes del 14/12 (T-2136)
+  const P = lab(t, { enElArnes: false });
+  for (const cmd of [`git -C "$X" push origin ${RAMA}`, 'watch -n 60 git push']) {
+    const d = decide(P, cmd);
+    assert.ok(!d || (!d.pregunta && !d.texto), `${cmd} en un producto: ${JSON.stringify(d)}`);
   }
 });

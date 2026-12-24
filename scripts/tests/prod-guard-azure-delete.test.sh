@@ -163,7 +163,7 @@ const herramienta = (c) => (/^(Remove|Invoke)-/.test(c) ? 'PowerShell' : 'Bash')
 // ── T15: el vocabulario y su copia ───────────────────────────────────────────────────────────────────────────────
 {
   const mal = [];
-  for (const rel of ['scripts/lib/guard-record.js', 'scripts/production/guard-libs/lib/guard-record.js']) {
+  for (const rel of ['scripts/lib/guard-record.js']) {
     delete require.cache[path.join(AQUI, rel)];
     const lib = require(path.join(AQUI, rel));
     if (!lib.FRENOS['prod-access-guard'].reglas.includes('borrado-de-azure')) mal.push(`${rel} no lista la regla`);

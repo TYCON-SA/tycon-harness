@@ -89,7 +89,8 @@ Sin ella, vacía, con un renglón sin su `archivo:línea`, o con un archivo o un
 `complete-step plan` no cierra y dice en una línea qué falta y cómo se escribe. Un plan de puro texto (guías,
 historias, configuración) no la lleva. La ruta va relativa a la raíz de su repo: el de la ejecución o un hermano (una
 historia del repo de historias cita el código del repo hermano). Un plan que no da nada por cierto, porque sólo crea
-archivos nuevos, lo dice con un único renglón `- Ninguna: <por qué>`.
+archivos nuevos, lo dice con un único renglón `- Ninguna: <por qué>`. En una ejecución de un repo de producto el
+cierre no la pide (decisión 110 del dueño): la revisión del plan mira lo mismo. En el arnés, sí.
 
 ## Pasada de suposiciones, antes de cerrar el plan
 

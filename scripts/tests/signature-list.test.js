@@ -562,7 +562,8 @@ test('Llave_Apagada_YGuias (T16) — @story-8.153 @ac-16', (t) => {
   assert.match(sl.siguiente(opts(mala, { sesion: 'ses-a' })).texto, /No pude leer la llave/);
   assert.match(abiertos(mala).problemas.join(' '), /no pude leer la llave/);
   assert.strictEqual(sl.llave({ casa: prendida.casa, arnes: prendida.arnes, env: {} }).problema, null);
-  const copia = require('../production/guard-libs/lib/tycon-config.js');
+  // la copia del freno, cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
+  const copia = require('./lib/guard-opt.js').guardLib('lib/tycon-config.js');
   const conLaCopia = casaNueva(t);
   assert.ok(!copia.cargar({ home: conLaCopia.casa, arnes: conLaCopia.arnes, env: {} }).errores.some((e) => /signature_list/.test(String(e.clave))), 'la copia del freno la acepta');
 

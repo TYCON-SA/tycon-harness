@@ -191,6 +191,22 @@ function sobreCupoDeUnaPersona({ perfil, env, casa, arnes, carril, sesion, repos
   return null;
 }
 
+/**
+ * ¿Por qué los repos de las carpetas `raices` no son todos de los del arnés que nombra team-repos.json? null si lo son,
+ * cada uno por su `origin` (`porQueNoEsDelArnes`). Uno de un producto entre ellos, ninguno, o el archivo sin leer: el
+ * motivo. Lo preguntan los avisos al dueño que en los repos del arnés quedan sólo en el registro (T-2200).
+ */
+function porQueNoSonDelArnes(raices, { arnes } = {}) {
+  if (!Array.isArray(raices) || !raices.length) return 'no sé en qué repos cae: no sé si son repos del arnés';
+  const ids = identidadesDelArnes(arnes);
+  if (!ids.length) return 'no pude leer los repos del arnés en team-repos.json';
+  for (const r of raices) {
+    const n = porQueNoEsDelArnes(r, ids);
+    if (n) return n;
+  }
+  return null;
+}
+
 /** ¿Se lee la huella de esta máquina? Sin ella no hay firma de trámite: la constancia la nombra. */
 function huellaLegible(huella) {
   try {
@@ -362,6 +378,8 @@ const delegacion = Object.freeze({
   delegaSinVentana: (o) => DS().delegaSinVentana(o),
   /** Pasar el tope del camino corto: por qué lo aprueba una persona, o null con las dos mitades (`sobreCupoDeUnaPersona`). */
   sobreCupoDeUnaPersona: (o) => sobreCupoDeUnaPersona(o),
+  /** ¿Son todos repos del arnés que nombra team-repos.json? null si lo son, o por qué no (`porQueNoSonDelArnes`). */
+  porQueNoSonDelArnes: (raices, o) => porQueNoSonDelArnes(raices, o),
   /** ¿El perfil deja `firma` sólo al dueño (`approvals.owner_only`)? */
   soloDelDueno: (firma, o) => DS().soloDelDueno(firma, o),
   /** ¿La coordinadora firmaría `firma` sólo de fábrica? */

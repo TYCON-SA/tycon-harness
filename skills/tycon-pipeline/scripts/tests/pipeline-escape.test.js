@@ -439,7 +439,10 @@ function laboratorioOtraSesion(t) {
   };
   lab.comando = (args) => `node ${MARKER} ${args.map(comillas).join(' ')}`;
   lab.vigentes = () => { try { return fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')); } catch (_) { return []; } };
-  lab.gates = () => { try { return fs.readFileSync(path.join(estadoDir, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  // los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+  const pasos = () => { try { return fs.readFileSync(path.join(estadoDir, 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+  const firmadas = () => require('../../../../scripts/lib/signature-log.js').firmas(estadoDir).firmas.map((f) => f.renglon);
+  lab.gates = () => [...pasos().filter((g) => !/-signed$/.test(g.name)), ...firmadas()];
   lab.aprobaciones = (sid) => {
     const runDir = require(path.join(SCRIPTS, 'pipeline.js')).resolveRunDir(repo, sid === DESTINO ? '9.91' : '9.92', false, stories[sid]);
     try { return fs.readFileSync(path.join(runDir, 'approvals.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; }

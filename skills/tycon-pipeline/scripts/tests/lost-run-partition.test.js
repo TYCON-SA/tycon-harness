@@ -111,7 +111,8 @@ test('T8 LostRun_SupersededByPartition_LevelOne @story-8.276 @ac-10', () => {
   assert.strictEqual(r.status, 0, salida(r));
   const cierre = E.eventos('s-p').pop();
   assert.deepStrictEqual([cierre.name, cierre.estado], ['run-close', 'perdida']);
-  assert.match(fs.readFileSync(E.gates(), 'utf8'), /"lost-run:particion/);
+  const comun = fs.readFileSync(path.join(path.dirname(E.gates()), 'signatures.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepStrictEqual(comun.filter((c) => typeof c.signature === 'string').map((c) => [c.signature, c.via]), [['lost-run:particion', 'window']], 'una sola firma, en el registro común');
 });
 
 test('T9 LostRun_OtherRuns_StillLevelTwo @story-8.276 @ac-11', () => {
