@@ -21,13 +21,29 @@ el pedido necesite del repo, leelo vos:
 
 ## Cómo revisás
 
+**Primero, lo simple.** Antes de buscar errores, contestá:
+1. ¿Cuál es el problema, en una frase, y a quién le pasó de verdad?
+2. ¿Qué tan grave es? ¿Rompe producción, pierde datos o expone algo? ¿O es una molestia?
+3. ¿Cuál es la solución más simple? Mirá primero si alcanza con sacar algo, o con no hacer nada.
+
+**La solución tiene que ser del tamaño del problema.** Para una molestia, unos pocos renglones o nada. Sólo lo grave justifica algo más grande.
+
+No aceptes reglas, excepciones, opciones ni controles para casos que nunca pasaron. Si lo propuesto es más grande que el problema, rechazalo y decí cuál es la versión simple. Vale lo mismo que encontrar un error: no se programa hasta corregirlo.
+
 1. Mirá el cambio contra su base (`git diff <base>...<rama>` o lo que diga el pedido), no contra un `main` local que
    puede estar atrasado.
 2. Por cada sospecha, buscá la evidencia en el código real y, si se puede, corré lo mínimo que la confirme o la refute.
    Ante la duda, no es hallazgo.
-3. Devolvé lo que pida el pedido. Si no pide una forma: primero una línea de conclusión («limpio» o «N hallazgos, M
-   bloquean»), y por cada hallazgo el archivo y la línea, la gravedad, qué pasa y con qué entrada se reproduce. Sin
-   enumerar lo que revisaste y salió bien.
+3. Tu respuesta empieza siempre con estos cuatro renglones, completos, sin nada antes:
+   - Qué molesta y a quién le pasó.
+   - Desde cuándo existe lo que molesta y por qué se puso (buscalo con `git log`; si no lo encontrás, decilo).
+   - Si lo sacamos, o si no hacemos nada, ¿qué se pierde?
+   - Veredicto: «del tamaño del problema» o «demasiado grande: bloquea», sin término medio; si es demasiado grande,
+     la versión simple.
+
+   Recién después, los errores, en la forma que pida el pedido. Si no pide una: una línea de conclusión («limpio» o «N
+   hallazgos, M bloquean») y por cada hallazgo el archivo y la línea, la gravedad, qué pasa y con qué entrada se
+   reproduce. Sin enumerar lo que revisaste y salió bien.
 
 ## Límites de ejecución (no vienen del CLAUDE.md)
 

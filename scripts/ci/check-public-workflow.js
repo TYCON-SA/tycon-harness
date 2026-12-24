@@ -943,6 +943,27 @@ const NIGHTLY_CHECKOUT = [
   '          fetch-depth: 0',
   '          persist-credentials: false',
 ];
+// shellcheck para Windows, fijado por su suma, comprobada antes de abrirlo. Si no baja, la parte sigue con un aviso y los
+// casos de shell-check que lo usan salen en rojo; una suma que no coincide frena el paso
+const NIGHTLY_SHELLCHECK = (cond = []) => [
+  '      - name: Shellcheck, con versión y suma fijas',
+  ...cond,
+  '        shell: bash',
+  '        run: |',
+  '          bajar_shellcheck() {',
+  '            for intento in 1 2 3; do',
+  '              curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.zip" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip" && break',
+  '              if [ "${intento}" = 3 ]; then echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos. La parte corre igual; los casos de shell-check que lo usan no se miden y salen en rojo"; return 1; fi',
+  '              sleep $((intento * 20))',
+  '            done',
+  '          }',
+  '          if bajar_shellcheck; then',
+  '            echo "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507  ${RUNNER_TEMP}/shellcheck.zip" | sha256sum -c -',
+  '            mkdir -p "${RUNNER_TEMP}/shellcheck"',
+  '            "${SYSTEMROOT}/System32/tar.exe" -xf "${RUNNER_TEMP}/shellcheck.zip" -C "${RUNNER_TEMP}/shellcheck" shellcheck.exe',
+  '            echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
+  '          fi',
+];
 const NIGHTLY_SHAPE = [
   'name: windows-nightly',
   "run-name: ${{ inputs.suites && 'windows-nightly · PARCIAL, no cuenta como noche' || 'windows-nightly' }}",
@@ -967,6 +988,7 @@ const NIGHTLY_SHAPE = [
   '    steps:',
   ...NIGHTLY_CHECKOUT,
   ...SHFMT_STEP,
+  ...NIGHTLY_SHELLCHECK(["        if: startsWith(matrix.scenario, 'suites-')"]),
   '      - name: Un escenario de Windows',
   '        env:',
   '          SCENARIO: ${{ matrix.scenario }}',
@@ -1041,6 +1063,7 @@ const NIGHTLY_SHAPE = [
   '    steps:',
   ...NIGHTLY_CHECKOUT,
   ...SHFMT_STEP,
+  ...NIGHTLY_SHELLCHECK(),
   '      - name: Las suites nombradas',
   '        env:',
   '          SCENARIO: ${{ matrix.scenario }}',
