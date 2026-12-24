@@ -431,7 +431,8 @@ else no "T10 perfil remoto (rc $RC): $(grep -i 'respaldo' "$BASE/t10c.out" | cut
 # un cuerpo más corto que su Content-Length) se reintenta hasta 3 veces y, si sigue fallando, T31 queda NO MEDIDO a la
 # vista. Sólo es rojo un archivo bajado entero que no es igual byte a byte, o uno que ya no está publicado (404).
 RAW="https://raw.githubusercontent.com/TYCON-SA/harness-team-profile-example/main"
-if "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:8000},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on("error",()=>process.exit(1)).on("timeout",function(){this.destroy();process.exit(1)})' "$RAW/team-layer.json" 2>/dev/null; then
+# la sonda sólo mira si hay red: cualquier respuesta (también un 404, un 429 o un 5xx) sigue, y lo decide cada archivo
+if "$REAL_NODE" -e 'require("https").get(process.argv[1],{timeout:8000},r=>{r.resume();process.exit(0)}).on("error",()=>process.exit(1)).on("timeout",function(){this.destroy();process.exit(1)})' "$RAW/team-layer.json" 2>/dev/null; then
   DIFF=""; UNMEASURED=""
   for f in team-layer.json team-profile.json team-repos.json; do
     # sale 0 bajado entero (200), 4 si ya no está (404), 1 si no se pudo bajar tras los intentos (el motivo, por stderr)
