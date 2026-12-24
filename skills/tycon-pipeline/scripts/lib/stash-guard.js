@@ -50,28 +50,8 @@ function git(dir, args) {
 // Las piezas del arnés: la lib de sesiones vive en scripts/ del mismo árbol (skills/tycon-pipeline/scripts/lib → raíz).
 const libDelArnes = (nombre) => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', nombre));
 
-/** Las palabras de una sentencia como las ve la consola: una comilla puede abrir en medio (`--message="a b"`, `-m"a b"`). */
-function palabras(s) {
-  const out = [];
-  let cur = null;
-  let comilla = null;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (comilla) {
-      if (c === comilla) comilla = null;
-      // en comillas dobles la barra sólo escapa $ " \ ` y el salto de línea; cualquier otra queda literal ("C:\Users")
-      else if (c === '\\' && comilla === '"' && s[i + 1] === '\n') i++;   // barra y salto: la consola saca los dos
-      else if (c === '\\' && comilla === '"' && i + 1 < s.length && '$"\\`'.includes(s[i + 1])) cur += s[++i];
-      else cur += c;
-    } else if (c === '"' || c === "'") { comilla = c; cur = cur || ''; }
-    else if (c === '\\' && s[i + 1] === '\n') i++;   // la línea sigue en la de abajo: no es una letra
-    else if (c === '\\' && i + 1 < s.length) cur = (cur || '') + s[++i];
-    else if (/\s/.test(c)) { if (cur !== null) out.push(cur); cur = null; }
-    else cur = (cur || '') + c;
-  }
-  if (cur !== null) out.push(cur);
-  return out;
-}
+// Las palabras de una sentencia: el lector es uno solo, y vive con los avisos que muestran un pedido (critical-display.js).
+const palabras = (s) => require('./critical-display.js').palabrasDe(s);
 
 const citar = (f) => (/^[\w./@+:=-]+$/.test(f) ? f : `'${f.replace(/'/g, `'\\''`)}'`);
 // los nombres de git separados por NUL: con renglones, un nombre con acento o espacio sale citado y con escapes

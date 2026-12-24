@@ -32,7 +32,7 @@ const TEXTOS = (() => {
   const alLado = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js');
   const t = fs.existsSync(alLado) ? require(alLado) : require('./harness-path.js').lib('scripts/lib/shell-parse-texts.js');
   const usadas = ['anotarFallas', 'guionDeSedSinEfectos', 'programaDePerlSoloSustituye', 'paraVerSiCorreTexto', 'sinMayoresDeEcho',
-    'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
+    'sinOrdenesDeEcho', 'editorQueCorre', 'carpetasDelEditor', 'forDelShell', 'palabrasDeSedsSinI', 'rutasDePowerShell'];
   const faltan = t ? usadas.filter((n) => typeof t[n] !== 'function') : usadas;
   if (faltan.length) throw new Error(`scripts/lib/shell-parse-texts.js, lo que el lector común lee de los textos, no está entero: falta ${faltan.join(', ')}`);
   t.anotarFallas(logHookError);
@@ -642,8 +642,8 @@ const CORRE_ARCHIVO = /^(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-n
 // lo que el guion escribe se lee entero hasta este tamaño; más grande, cuenta si nombra una historia o una constancia
 const GUION_TOPE = 512 * 1024;
 const GUION_TOPE_DURO = 64 * 1024 * 1024;
-// el recorrido de los módulos locales: lo medido sobre los despachadores sin partir (marker.js, 127 módulos en 14
-// niveles) por dos. Lo que queda más allá no se corta callado: se juzga como un guion que no se lee entero
+// el recorrido de los módulos locales: hasta cuántos niveles, y cuántos archivos que no son los de main. Lo que queda más
+// allá no se corta callado: se juzga como un guion que no se lee entero
 const RECORRIDO_NIVELES = 28;
 const RECORRIDO_ARCHIVOS = 254;
 // lo que un comando puede hacerle leer al freno entre todos sus guiones y módulos (lo medido en los despachadores son
