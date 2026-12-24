@@ -177,10 +177,10 @@ test('AutomaticSigning_ElGuionFirmaConLaConstanciaDelArnes', (t) => {
   assert.strictEqual(r.via, 'delegacion');
   assert.strictEqual(r.automatica, true);
   assert.match(avisos, /firma de trámite, la dio el arnés/);
-  const g = leer(casa, 'gates.log').filter((x) => x.name === 'plan-approval-signed');
-  assert.strictEqual(g.length, 1);
-  assert.strictEqual(g[0].via, 'automatica');
-  const c = leer(casa, 'signatures.jsonl').filter((x) => x.signature === 'plan-approval');
+  // lo que leen los frenos: la firma del registro común
+  const g = require('../lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon);
+  assert.deepStrictEqual(g.map((x) => [x.name, x.via]), [['plan-approval-signed', 'automatica']]);
+  const c =leer(casa, 'signatures.jsonl').filter((x) => x.signature === 'plan-approval');
   assert.strictEqual(c.length, 1);
   assert.strictEqual(c[0].via, 'automatic');
   assert.strictEqual(c[0].signer, A.FIRMANTE);

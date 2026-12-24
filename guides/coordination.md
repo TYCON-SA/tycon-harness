@@ -1113,7 +1113,10 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   del equipo; pedir más se niega, y el freno da el cuadro para el dueño); el arreglo nunca toca lo sensible (la lista de
   `scripts/lib/signatures.js`: firmas, frenos, avisos, permisos, el perfil), que va con la firma del dueño; y antes de
   abrirlo le llega al dueño una línea por los canales de los avisos, con la sesión, el motivo y el cupo: sin
-  entrega, no hay arreglo. La designada no se lo declara a sí misma.
+  entrega, no hay arreglo. En los repos del arnés que nombra `team-repos.json` esa línea no sale (decisión 99): queda un
+  renglón en `adhoc.log` y la cuenta el parte del día (`scripts/metrics/daily-control-changes.js`), con cuántos y
+  cuáles; sin el renglón escrito, no hay arreglo. Ampliar la lista sin otra firma, lo mismo. Una lista con un archivo de
+  un producto, o que no se sabe de qué repo es, avisa como siempre. La designada no se lo declara a sí misma.
 - **Desde otra máquina.** La coordinadora de otra máquina se lo pide, por mensaje, a la designada de la máquina destino,
   que lo declara como arriba. El mensaje es un pedido, no una autorización: lo que autoriza es el perfil del equipo y la
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
@@ -1156,7 +1159,9 @@ ci-wait` espera la compilación y, con verde, cierra el arreglo.
 la rama de cada repo del carril: si la rama está empujada y tiene un pedido abierto, lo espera como el cierre de una
 historia, y si sale en rojo avisa «Camino corto (rama …)» con el comando del arreglo (`--ci-red <pedido>`). Sin empujar,
 sin pedido o sin respuesta de la plataforma en 10 segundos, no espera nada y lo deja en `gates.log`. El cierre no espera
-ni falla por esto.
+ni falla por esto. En los repos del arnés, con una coordinadora viva, el resultado (y el de la espera del arreglo de un
+rojo) no sale por los canales: queda en `gates.log` con `aviso: 'cuidador'`, y la coordinadora lo recibe del cuidador
+de pedidos. Sin coordinadora viva, o con un repo de un producto entre los del camino corto, avisa como siempre.
 
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico

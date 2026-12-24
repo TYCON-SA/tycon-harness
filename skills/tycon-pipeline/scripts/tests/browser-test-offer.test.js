@@ -131,6 +131,8 @@ function setup(home, sid, repo, args, bin, extraEnv = {}, { ventana = true } = {
 
 const stateOf = (home) => path.join(home, '.claude', '.tycon-pipeline');
 const gatesDe = (home) => { try { return fs.readFileSync(path.join(stateOf(home), 'gates.log'), 'utf8'); } catch (_e) { return ''; } };
+// las firmas viven en el registro común
+const firmasDe = (home) => require('../../../../scripts/lib/signature-log.js').firmas(stateOf(home)).firmas.map((f) => f.renglon);
 const cierre3 = `node ${path.join(SCRIPTS, 'marker.js')} complete-step 3 --approved "dale"`;
 
 /** La oferta en pantalla y después el «no» de la persona, anotado con e2e-setup.js defer. */
@@ -279,7 +281,7 @@ test('Prepare_SinVentana_PreparaIgual @story-8.67 @ac-3', () => {
   assert.equal(bt.repoReady(repo).ready, true);
   const lineas = gatesDe(home).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.ok(lineas.some((g) => g.name === 'browser-test-decided' && g.via === 'historia'), gatesDe(home));
-  assert.ok(!lineas.some((g) => g.name === 'browser-test-signed'), 'no hay firma');
+  assert.deepStrictEqual(firmasDe(home), [], 'no hay firma');
   assert.match(gatesDe(home), /"name":"browser-test-prepared"[^\n]*"via":"historia"/);
 });
 
@@ -467,7 +469,7 @@ test('Defer_ForSession_SeAnotaParaLaSesionDestino @story-8.142 @ac-2 @ac-3', () 
   const anotado = lineas.find((g) => g.name === bt.DEFERRED);
   assert.deepEqual([anotado.sessionId, anotado.via], ['s-dest', 'historia']);
   assert.ok(lineas.some((g) => g.name === 'browser-test-decided' && g.destino === 's-dest'));
-  assert.ok(!lineas.some((g) => g.name === 'browser-test-signed'), 'no hay firma');
+  assert.deepStrictEqual(firmasDe(home), [], 'no hay firma');
   assert.ok(!fs.existsSync(ow.carpeta(home)) || fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')).length === 0, 'la ventana no dejó registro');
   assert.ok(!fs.existsSync(path.join(stateOf(home), 'active', 's-coord.json')), 'no le nació marcador a la coordinadora');
 });
@@ -566,8 +568,7 @@ test('Cierre_SinElOkDeLaPersona_Frena @story-8.67 @ac-7', () => {
   // la marca y la constancia, sin ninguna firma: alcanza, lo decide la historia
   const c = tienda();
   assert.equal(ofertaYNo(home, 's-borrada', bin, c).status, 0);
-  const log = path.join(stateDir, 'gates.log');
-  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /"name":"browser-test-signed"/);
+  assert.ok(!firmasDe(home).some((g) => g.name === 'browser-test-signed'));
   assert.equal(bt.debtDeclared({ stateDir, storyPath: c.story, home }).declared, true);
   // la conversación ya no hace falta (otra máquina): vale
   const d = tienda();
