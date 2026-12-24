@@ -260,6 +260,20 @@ test('T6d IlegibleNombreTomado: con una sesión ilegible, open no repite el nomb
   assert.match(otro.message, /puede quedar corta/);
 });
 
+// 🔴 Falla con: otra apertura poda el renglón viejo de una sesión ilegible, y la siguiente le repite el nombre.
+test('T6e IlegibleRenglonViejo: con una sesión sin leer, la poda no saca el renglón de más de un día', () => {
+  const t = toy({ cap: 5, busy: 1 });
+  C.noteLaunched({ home: t.home, now: NOW - 25 * 3600000, name: 'Vieja', cwd: t.root, por: 'coord-sid' });
+  fs.writeFileSync(path.join(claudeDir(t.home), 'sessions', 'ilegible.json'), '{roto');
+  const abrir = (name) => C.open({ home: t.home, env: { ...t.env, ...caller(t) }, now: NOW, cwd: t.root, name, task: 'hola', launcher: toyLauncher(t) });
+  const otra = abrir('Otra');
+  assert.strictEqual(otra.ok, true, otra.message);
+  assert.ok(C.readLaunched(t.home).some((r) => r.name === 'Vieja'), 'la apertura de otra no poda el renglón viejo');
+  const vieja = abrir('Vieja');
+  assert.strictEqual(vieja.ok, false, vieja.message);
+  assert.match(vieja.message, /«Vieja» puede estar tomado/);
+});
+
 test('T7 NoPudeContar_ComandoQueNoAbre_Deja @story-8.178 @ac-7: con el estado ilegible, lo que no abre pasa', () => {
   const t = toy({ cap: 5, busy: 1 });
   fs.mkdirSync(C.coordinationDir(t.home), { recursive: true });

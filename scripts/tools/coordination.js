@@ -4910,14 +4910,16 @@ function withJobStart(home, s) {
  */
 function pruneLaunched({ home, now, drop = null, sessions = null }) {
   const list = readLaunched(home);
-  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
+  const sinLeer = [];
+  const live = [...(sessions || sessionsBySid(path.join(claudeDir(home), 'sessions'), sinLeer, null)).values()].filter((s) => s.alive).map((s) => withJobStart(home, s));
   const dropped = (r) => drop !== null && typeof r.name === 'string' && r.name === drop;
   // una viva con su nombre y su archivo de trabajo ilegible puede ser la relanzada de ese renglón: se guarda, ante la duda
   const quizas = (r, s) => s.jobUnreadable && typeof r.name === 'string' && listedName(r.name) === s.name;
   // la que cayó también lo guarda mientras el registro de fondo la nombra, para que el freno del cierre la vea (T-2191);
-  // sin poder leer las caídas (null) no se poda ningún renglón viejo
+  // sin poder leer las caídas (null) o alguna sesión (`sinLeer`: puede ser la viva de un renglón viejo, y open le
+  // repetiría el nombre) no se poda ningún renglón viejo; quien pasa `sessions` ya las leyó todas
   const caidas = (() => { try { return retiredLib().fallenJobs({ home, now }); } catch { return null; } })();
-  const cayo = (r) => caidas === null || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
+  const cayo = (r) => caidas === null || sinLeer.length > 0 || (typeof r.name === 'string' && r.cwd && caidas.some((j) => listedName(j.name) === listedName(r.name) && realDir(j.cwd) === realDir(r.cwd)));
   const keep = list.filter((r) => r && !dropped(r) && (now - r.at < LAUNCHED_KEEP_MS || live.some((s) => launchedMatches(r, s) || quizas(r, s)) || cayo(r)));
   if (keep.length !== list.length) writeJson(launchedFile(home), keep);
   return keep;
