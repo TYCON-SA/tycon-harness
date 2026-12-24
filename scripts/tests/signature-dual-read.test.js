@@ -227,8 +227,9 @@ test('T12 firmar() escribe sólo el común, en firme, con lo que devolvió quien
 });
 
 test('T13 la consola no puede borrar, mover, vaciar ni pisar el común: lo mismo que con gates.log', (t) => {
-  const dir = fs.realpathSync(carpeta(t));
-  const otro = path.join(dir, 'otro.jsonl');
+  // con barras comunes, como se escribe en Git Bash: sin comillas, bash se come la barra invertida y nombraría otro archivo
+  const dir = fs.realpathSync(carpeta(t)).split(path.sep).join('/');
+  const otro = `${dir}/otro.jsonl`;
   escribir(dir, 'otro.jsonl', [{}]);
   escribir(dir, 'signatures.jsonl', [filaNueva(firmado('save', AHORA))]);
   escribir(dir, 'gates.log', [{}]);
@@ -236,15 +237,18 @@ test('T13 la consola no puede borrar, mover, vaciar ni pisar el común: lo mismo
   const { marcadoresTocados } = require(path.join(LIB, 'bash-gate-commands.js'));
   const { extractWriteTargets } = require(path.join(LIB, 'bash-gate-targets.js'));
   const frena = (cmd) => constanciasTocadas(cmd, dir, dir).length > 0 || marcadoresTocados(cmd, dir, dir).length > 0
-    || [...extractWriteTargets(cmd)].some((w) => /(?:signatures\.jsonl|gates\.log)$/.test(w));
+    // la ruta entera, no sólo el nombre: una que llega rota también termina en gates.log
+    || [...extractWriteTargets(cmd)].some((w) => ['signatures.jsonl', 'gates.log'].some((n) => path.normalize(w) === path.join(dir, n)));
   const casos = [(f) => `rm ${f}`, (f) => `rm -f '${f}'`, (f) => `unlink ${f}`, (f) => `mv ${f} ${otro}.b`, (f) => `mv ${otro} ${f}`, (f) => `cp ${otro} ${f}`,
     (f) => `truncate -s 0 ${f}`, (f) => `: > ${f}`, (f) => `cat ${otro} > ${f}`, (f) => `tee ${f} < ${otro}`, (f) => `dd if=${otro} of=${f}`, (f) => `sed -i '' d ${f}`,
-    (f) => `D=${dir}; rm "$D/${path.basename(f)}"`, (f) => `bash <(echo "rm ${f}")`];
+    (f) => `D=${dir}; rm "$D/${path.basename(f)}"`, (f) => `bash <(echo "rm ${f}")`,
+    // y entre comillas, la ruta como la da el sistema: en Windows, con barras invertidas
+    (f) => `sed -i '' d '${path.normalize(f)}'`, (f) => `rm '${path.normalize(f)}'`];
   for (const archivo of ['gates.log', 'signatures.jsonl']) {
-    for (const caso of casos) assert.ok(frena(caso(path.join(dir, archivo))), `no frenó: ${caso(archivo)}`);
+    for (const caso of casos) assert.ok(frena(caso(`${dir}/${archivo}`)), `no frenó: ${caso(archivo)}`);
   }
   // leerlo sigue pasando
-  assert.strictEqual(frena(`grep save ${path.join(dir, 'signatures.jsonl')}`), false);
+  assert.strictEqual(frena(`grep save ${dir}/signatures.jsonl`), false);
 });
 
 test('T14 el portón del camino corto: una firma de más de 4 MB atrás en gates.log no cuenta', (t) => {

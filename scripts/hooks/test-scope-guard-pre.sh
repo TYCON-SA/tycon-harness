@@ -265,6 +265,8 @@ if [[ "$CMD" =~ TYCON_FULL_SUITE=[\"\']?1 ]]; then
 fi
 HUBO_ESCAPE="${HUBO_ESCAPE:-0}"
 
+# $1 = comando · $2 = motivo · $3 = cómo seguir: los dos salen del reglamento (scripts/lib/command-rules.json). Sin ellos
+# (sin Node, o el reglamento no contestó), el cartel corto.
 block() {
   # Con el escape declarado, el comportamiento es el de siempre: sale 0, sin mensaje.
   if [[ "${HUBO_ESCAPE:-0}" == "1" ]]; then
@@ -296,8 +298,7 @@ las pruebas de lo tocado como la CI del pedido y las corre con la casa vacía)."
 
 Comando: $1
 
-Motivo: comando de test SIN scope. La suite completa sin filtro corre en paralelo en casi todos los
-núcleos, y en una máquina de 8 núcleos y 16 GB ya la dejó congelada 2 veces (se quedó sin memoria).
+Motivo: ${2:-comando de test SIN scope.}
 ${_variable}
 Regla (test-execution-discipline.md):
   - Iterando → SOLO el archivo tocado, con filtro:
@@ -310,7 +311,7 @@ Regla (test-execution-discipline.md):
     lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía
     (guides/test-execution-discipline.md).
 
-Cómo seguir: corré sólo las pruebas de lo que tocaste, con el filtro de arriba.${_arnes}
+Cómo seguir: ${3:-corré sólo las pruebas de lo que tocaste, con el filtro de arriba.}${_arnes}
 EOF
   constancia suite-completa bloqueo
   exit 2
@@ -362,16 +363,17 @@ fi
 shopt -u nocasematch
 
 # El lector en Node corta el comando como el shell: prefijos, agrupaciones, envoltorios (`bash -c`, `ssh`, `docker
-# exec`, `pwsh -Command`…), otros gestores y las opciones de cada herramienta. Su primer renglón es el veredicto; el
-# segundo, el comando que lo decidió. Si no está o falla, se sigue con el corte de abajo, que frena de más.
+# exec`, `pwsh -Command`…), otros gestores y las opciones de cada herramienta. Su primer renglón es el veredicto, ya
+# contestado por el reglamento; el segundo, el comando que lo decidió; el resto, el texto del cartel. Si no está o falla,
+# se sigue con el corte de abajo, que frena de más.
 _LECTOR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-scope.js"
 if [[ "$HAS_NODE" == "1" && -f "$_LECTOR" ]]; then
   _HERRAMIENTA="$(read_field tool_name 2>/dev/null)" || _HERRAMIENTA=""
   _CWD="$(read_field cwd 2>/dev/null)" || _CWD=""
   if _R="$(printf '%s' "$CMD" | "$HNODE" "$_LECTOR" --tool "${_HERRAMIENTA:-Bash}" --cwd "$_CWD" 2>/dev/null)"; then
-    _VEREDICTO="${_R%%$'\n'*}"; _QUE="${_R#*$'\n'}"; _QUE="${_QUE%$'\n'}"
+    _VEREDICTO="${_R%%$'\n'*}"; _QUE="${_R#*$'\n'}"; _TEXT="${_QUE#*$'\n'}"; _QUE="${_QUE%%$'\n'*}"
     case "$_VEREDICTO" in
-      frena) HUBO_ESCAPE=0; block "$_QUE" ;;
+      frena) HUBO_ESCAPE=0; block "$_QUE" "${_TEXT%%$'\x1e'*}" "${_TEXT#*$'\x1e'}" ;;
       escape) anotar_full_suite; constancia suite-completa escape; exit 0 ;;
       sobra-pasa) aviso_sobra; constancia suite-completa paso; exit 0 ;;
       sobra-nada) aviso_sobra; exit 0 ;;
