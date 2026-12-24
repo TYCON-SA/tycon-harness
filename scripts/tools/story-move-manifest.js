@@ -26,13 +26,13 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 
 // la carpeta de los manifiestos es la que lee la regla de la mudanza (el portón y el lint del commit)
 const { CARPETA } = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
 
-function git(repo, args, opts) {
-  return execFileSync('git', ['-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...(opts || {}), windowsHide: true });
+function git(repo, args) {
+  return gitOrThrow(repo, args, { timeout: 'none', binary: true, maxBuffer: 256 * 1024 * 1024 });
 }
 
 /** Los blobs de un árbol: `Map<id del blob, [rutas]>`. */

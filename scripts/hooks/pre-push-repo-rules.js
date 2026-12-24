@@ -181,7 +181,7 @@ function frenar(texto) {
   return 1;
 }
 function git(cwd, args) {
-  return spawnSync('git', args, { windowsHide: true, cwd, encoding: 'utf8' });
+  return require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).spawnGit(cwd, args, { timeout: 'none' });
 }
 
 /**
