@@ -1460,8 +1460,8 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   noDelegada(pedir({ archivo: 'src/combo/clientes.js', cwd: null, destino: 'ses-b', extra: ' --repo producto' }));
   const conRepo = pedir({ archivo: 'src/combo/clientes.js', cwd: toy.raiz, destino: 'ses-b', extra: ' --repo producto' });
   assert.deepStrictEqual([conRepo.tipo, conRepo.delegada, conRepo.destino, conRepo.delegadaEnMac], [...POR_DELEGACION, 'ses-b', true], JSON.stringify(conRepo));
-  // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y los otros motivos del freno
-  // (más archivos que el cupo, motivo vago) también
+  // la regla misma, sin owner-next: lo que no se puede leer o medir lo abre una persona, y el otro motivo del freno
+  // (más archivos que el cupo) también
   const DR = require('../lib/delegation-routing.js');
   // con el perfil que delega el camino corto (no sólo de fábrica): el riesgo bajo no se exige (T-1026)
   const de = (comando, cwd = repo, destino = 'ses-a') => DR.deUnaPersona({ firma: 'adhoc-lane', casa: toy.casa, destino, palabras: comando ? palabras(comando) : null, cwd, soloRiesgoBajo: false });
@@ -1473,8 +1473,11 @@ test('OwnerNext_CaminoCortoDeRiesgoAlto_NoSeLeDelegaALaCoordinadora — @fix-T-8
   assert.match(String(de(`${carril('src/auth/login.js')} --for-session ses-b`)), /riesgo alto/);
   const muchos = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglo del combo de clientes', maxFiles: 50, datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
   assert.match(String(de(muchos)), /archivos/);
-  const vago = `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: ['src/combo/clientes.js'] })}'`;
-  assert.notStrictEqual(de(vago), null);
+  // el motivo no se juzga por sus palabras: uno vago de riesgo bajo se delega, y con una ruta de riesgo alto lo sigue
+  // abriendo una persona
+  const vago = (archivo) => `node ${MARKER} adhoc set '${JSON.stringify({ reason: 'arreglos varios', datos: 'sin-cambio', allowedFiles: [archivo] })}'`;
+  assert.strictEqual(de(vago('src/combo/clientes.js')), null);
+  assert.match(String(de(vago('src/auth/login.js'))), /riesgo alto/);
   // si medir falla con un error, lo abre una persona y el motivo lleva la causa: nunca «se delega»
   const OW = require('../lib/owner-window.js');
   const medir = OW.adhocDeUnaPersona;

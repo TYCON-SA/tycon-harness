@@ -1006,8 +1006,7 @@ un archivo de la lista, la evidencia de `.advisors/` y la memoria de `.engram/`.
 
 Lo que no se delega (ni lo abre «hecho y avisado» una pestaña sin permisos), y entonces lo abre una persona:
 
-- un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón), vago («varios», «arreglos»,
-  «pendientes», «etc.») o con varios temas («;», «+», varias comas, o una coma y después una «y»);
+- un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón);
 - un segundo camino rápido delegado sobre el mismo repo: hay uno por repo;
 - un camino rápido que toca una ruta de riesgo alto.
 
