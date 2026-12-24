@@ -1224,7 +1224,7 @@ function cmdAdhoc(sub, payloadJson) {
       const a = !(registro && registro.via === 'avisado') && viaPedida === 'delegacion' && soloAlRegistro() ? anotarSinAviso('abrio', texto, deRiesgoAlto)
         : so.avisar({ texto, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
       const sinAviso = LISTA.negativaDelegada('sin-aviso', a.ok ? null : `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})`);
-      if (!sinAviso && deRiesgoAlto) console.error(`marker.js adhoc set: la coordinadora lo abre por delegación con ${LISTA.textoDelRiesgo(riesgoDeLaLista, { cwd: carpetaDeLaLista })}: quedó en adhoc.log con la regla y el archivo; nombráselo al dueño`);
+      if (!sinAviso && deRiesgoAlto) console.error(`marker.js adhoc set: la coordinadora lo abre por delegación con ${LISTA.textoDelRiesgo(riesgoDeLaLista, { cwd: carpetaDeLaLista })}: quedó en adhoc.log con la regla y el archivo; nombráselos a la persona en el chat`);
       return sinAviso ? { codigo: 1, motivo: sinAviso } : null;
     };
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero

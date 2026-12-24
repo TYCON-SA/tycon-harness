@@ -632,7 +632,7 @@ test('AdhocSet_ReposDelArnes_RiesgoAlto_LoAbreLaCoordinadoraConElRenglon — T-2
   assert.equal(abre.status, 0, `${abre.stdout}${abre.stderr}`);
   assert.doesNotMatch(abre.stderr, /riesgo alto (no lo abre la coordinadora|lo abre una persona)|sin aviso a la persona/);
   // a la coordinadora, que se lo nombra al dueño en el chat (decisión 98): la regla y el archivo, en el mensaje de la apertura
-  assert.match(abre.stderr, /riesgo alto \(regla: produccion, [^)]*install-guard\.sh\)[^\n]*nombr[aá]selo al due[ñn]o/);
+  assert.match(abre.stderr, /riesgo alto \(regla: produccion, [^)]*install-guard\.sh\)[^\n]*nombr[aá]selos a la persona/);
   assert.equal(declaracion(arnes.home, destino).via, 'delegacion');
   const [renglon, ...otros] = avisos(arnes.home);
   assert.deepStrictEqual(otros, []);
