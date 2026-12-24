@@ -741,8 +741,8 @@ for c in sorted(c.get("command","") for ev in s.get("hooks",{}).values() for h i
   for i in 1 2 3; do TYCON_CODEX=1 own_applier harness_lab_isolated "$LAB_TREE" >/dev/null 2>&1 || mal "T30 el aplicador salió con error después del corte (ejecución $i)"; done
   cmp -s "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" && ok "T30 settings.json: byte a byte el de antes del corte" \
     || mal "T30 settings.json cambió: $(diff "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" | head -6)"
-  SALIDA="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
-  [ "$RC" = 0 ] && ok "T30 los hooks del arnés son los mismos por nombre y por valor (profile-equivalence.js --settings sale 0)" || mal "T30 profile-equivalence.js --settings salió $RC: $(printf '%s\n' "$SALIDA" | head -6)"
+  SALIDA="$(node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$BASE/t30-settings-before.json" "$TYCON_SETTINGS_PATH" 2>&1)"; RC=$?
+  [ "$RC" = 0 ] && ok "T30 los hooks del arnés son los mismos por nombre y por valor (settings-hooks-diff.js sale 0)" || mal "T30 settings-hooks-diff.js salió $RC: $(printf '%s\n' "$SALIDA" | head -6)"
   [ "$(fixed_path_hooks)" = "$FIXED_BEFORE" ] && ok "T30 los hooks que nombran la ruta fija ~/.claude/agent-skills siguen igual" || mal "T30 los hooks de la ruta fija cambiaron: $(diff <(printf '%s\n' "$FIXED_BEFORE") <(fixed_path_hooks) | head -6)"
   cmp -s "$BASE/t30-codex-hooks-before.json" "$CODEX_HOME/hooks.json" && ok "T30 ~/.codex/hooks.json: byte a byte el de antes del corte" \
     || mal "T30 ~/.codex/hooks.json cambió (¿el desplegador pasó a leer las skills del propio clon?): $(diff "$BASE/t30-codex-hooks-before.json" "$CODEX_HOME/hooks.json" | head -6)"
@@ -1440,7 +1440,7 @@ if suite_part 6 && corre S16B; then
 fi
 
 # ── RELOCATE: después de `relocate`, el aplicador REAL no vuelve a agregar ningún hook y
-# los hooks del arnés son los mismos (profile-equivalence --settings da 0) — la única red contra «relocate deja un hook
+# los hooks del arnés son los mismos (settings-hooks-diff.js da 0) — la única red contra «relocate deja un hook
 # que el aplicador no reconoce y registra otra vez». La máquina registra los hooks
 # por el nombre viejo como la de una persona que corrió el aplicador por el enlace viejo: se arma con `--reroot` de la
 # ruta real al nombre viejo.
@@ -1476,13 +1476,13 @@ for groups in d.get("hooks", {}).values():
         for h in g.get("hooks", []):
             if "command" in h: h["command"]=re.sub(chr(34) + "([^" + chr(34) + "]*/run-sh-hook[.]js)" + chr(34), by_place, h["command"])
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$TYCON_SETTINGS_PATH" "$BASE/trel-after.json" "$REL_PLACE" || mal "RELOCATE no pude preparar la comparación"
-  EQ="$(node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$BASE/trel-before.json" "$BASE/trel-after.json" 2>&1)"; RC=$?
+  EQ="$(node "$RAIZ/scripts/tests/lib/settings-hooks-diff.js" "$BASE/trel-before.json" "$BASE/trel-after.json" 2>&1)"; RC=$?
   # los mismos hooks del arnés (por evento, matcher, nombre y valor): lo único que cambia es la raíz del comando, del
   # nombre viejo al lugar (en esta máquina estaban todos por el viejo; en una real, los de la ruta real dan 0)
   EQ_OTHER="$(printf '%s\n' "$EQ" | grep '^❌' | grep -v 'diferencia(s) en los hooks' | tr '\\' '/' | grep -v "cambió el comando: «[^»]*/\.claude/$LEGACY_PLACE_NAME/[^»]*» → «[^»]*/\.claude/$PLACE_NAME/" | head -3)"
   EQ_COUNTS="$(printf '%s\n' "$EQ" | grep -o 'antes [0-9]* (.*después [0-9]*' | sed -E 's/antes ([0-9]+) .*después ([0-9]+)/\1 \2/')"
   [ "$RC" -le 1 ] && [ -z "$EQ_OTHER" ] && [ "${EQ_COUNTS% *}" = "${EQ_COUNTS#* }" ] && [ -n "$EQ_COUNTS" ] \
-    && ok "RELOCATE profile-equivalence --settings: los mismos hooks del arnés ($EQ_COUNTS); sólo cambió la raíz, del viejo al lugar" || mal "RELOCATE profile-equivalence (rc $RC, $EQ_COUNTS): $EQ_OTHER"
+    && ok "RELOCATE settings-hooks-diff.js: los mismos hooks del arnés ($EQ_COUNTS); sólo cambió la raíz, del viejo al lugar" || mal "RELOCATE settings-hooks-diff.js (rc $RC, $EQ_COUNTS): $EQ_OTHER"
   fi
 fi
 

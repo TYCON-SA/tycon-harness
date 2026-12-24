@@ -1319,8 +1319,6 @@ const LEGACY_READERS = new Set([
   // los controles del commit: la copia propia del repo privado busca los guiones de las skills también en la carpeta de
   // antes del renombre, para un arnés atrasado; sale con el retiro de los nombres viejos
   '.githooks/pre-commit-checks',
-  // compara contra una base de antes del renombre y corre los archivos de esa base por el nombre que tenían
-  'scripts/publishing/profile-equivalence.js',
   // el termómetro mide también los commits de la medición (T5), donde el archivo de esquema del intérprete tenía su
   // nombre viejo: `schemaFiles` lista los dos (cada árbol tiene uno solo). Sale con el retiro, no con la escritura doble.
   'scripts/lib/spanish-words.json',

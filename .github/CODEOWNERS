@@ -41,7 +41,6 @@
 /guides/coordination.md @TYCON-SA/harness-owners
 /integrations/azure-devops/integration.json @TYCON-SA/harness-owners
 /integrations/azure-devops/scripts/command-reader.js @TYCON-SA/harness-owners
-/integrations/azure-devops/scripts/validate-pipeline-in-ado.sh @TYCON-SA/harness-owners
 /integrations/clickup/integration.json @TYCON-SA/harness-owners
 /integrations/clockify/scripts/install-mcp.sh @TYCON-SA/harness-owners
 /integrations/gcs/integration.json @TYCON-SA/harness-owners
@@ -56,7 +55,6 @@
 /pipelines/azure-pipelines-maintainers-pr.yml @TYCON-SA/harness-owners
 /scripts/ci/** @TYCON-SA/harness-owners
 /scripts/ci/audit-dependencies.js @TYCON-SA/harness-owners
-/scripts/ci/azure-only.js @TYCON-SA/harness-owners
 /scripts/ci/bench-against-base.js @TYCON-SA/harness-owners
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
@@ -79,7 +77,6 @@
 /scripts/ci/integration-guide-pairs.js @TYCON-SA/harness-owners
 /scripts/ci/legacy-files.js @TYCON-SA/harness-owners
 /scripts/ci/legacy-options.js @TYCON-SA/harness-owners
-/scripts/ci/legacy-options.sh @TYCON-SA/harness-owners
 /scripts/ci/lint-baseline.js @TYCON-SA/harness-owners
 /scripts/ci/modeled-files.js @TYCON-SA/harness-owners
 /scripts/ci/neutrality-allowlist.json @TYCON-SA/harness-owners
@@ -159,7 +156,6 @@
 /scripts/instincts/instinct-dirs.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-draft.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-model.js @TYCON-SA/harness-owners
-/scripts/instincts/instinct-observer.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-upload.js @TYCON-SA/harness-owners
 /scripts/lib/agent-silence.js @TYCON-SA/harness-owners
 /scripts/lib/agents-loaded.js @TYCON-SA/harness-owners
@@ -401,7 +397,6 @@
 /scripts/publishing/internal-history.json @TYCON-SA/harness-owners
 /scripts/publishing/names-ceiling.json @TYCON-SA/harness-owners
 /scripts/publishing/new-names.js @TYCON-SA/harness-owners
-/scripts/publishing/profile-equivalence.js @TYCON-SA/harness-owners
 /scripts/publishing/public-copy.js @TYCON-SA/harness-owners
 /scripts/publishing/public-name-exceptions.json @TYCON-SA/harness-owners
 /scripts/publishing/public-repos.json @TYCON-SA/harness-owners
