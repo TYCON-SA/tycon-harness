@@ -36,6 +36,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 const RC = require(path.join(__dirname, '..', 'lib', 'retro-coverage.js'));
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 const { writeAtomic } = require(path.join(__dirname, '..', 'setup', 'harness', 'state.js'));
@@ -69,7 +70,7 @@ function args(argv) {
 }
 
 function git(cwd, argv, env = process.env) {
-  return spawnSync('git', ['-C', cwd, ...argv], { env, windowsHide: true, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+  return spawnGit(String(cwd), argv, { env, timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
 }
 
 /**
@@ -132,7 +133,7 @@ function obtain(repo, clones) {
   const env = cabecera ? conCabecera(process.env, `https://${host}/`, cabecera) : process.env;
   const r = fs.existsSync(path.join(dir, '.git'))
     ? git(dir, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], env)
-    : (fs.mkdirSync(clones, { recursive: true }), spawnSync('git', ['clone', '--quiet', '--no-checkout', repo.fuente, dir], { env, windowsHide: true, encoding: 'utf8', timeout: 600000 }));
+    : (fs.mkdirSync(clones, { recursive: true }), spawnGit(null, ['clone', '--quiet', '--no-checkout', repo.fuente, dir], { env, timeout: 600000 }));
   // sin salida de git (un corte por tiempo, una señal), el motivo es el de la falla del proceso
   const porque = firstLine(r.stderr) || (r.error && (r.error.code || r.error.message)) || (r.signal ? `señal ${r.signal}` : `git salió ${r.status}`);
   if (r.status !== 0) return { motivo: `no se pudo bajar: ${String(porque).replace(/(bearer|basic) \S+/gi, '$1 ***')}` };
@@ -200,7 +201,7 @@ function dashboardFromGit(dir, ref) {
   if (ls.status !== 0) return { records: [], motivo: `no se pudo listar .dashboard/ de main: ${clean(firstLine(ls.stderr))}` };
   const names = ls.stdout.split('\0').filter((f) => /\.json$/.test(f));
   if (!names.length) return { records: [], motivo: null };
-  const cat = spawnSync('git', ['-C', dir, 'cat-file', '--batch'], { windowsHide: true, input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
+  const cat = spawnGit(dir, ['cat-file', '--batch'], { binary: true, timeout: 'none', input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
   if (cat.status !== 0) return { records: [], motivo: `no se pudo leer .dashboard/ de main: ${clean(firstLine(cat.stderr))}` };
   const buf = cat.stdout;
   const out = [];

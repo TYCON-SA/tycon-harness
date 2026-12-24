@@ -244,7 +244,7 @@ TCG="${BASE}/tcg"
 mkdir -p "${TCG}/scripts/metrics" "${TCG}/scripts/lib" "${TCG}/scripts/hooks" "${TCG}/.dashboard" "${TCG}/integrations/azure-devops/scripts"
 cp "${LATIDO}" "${RAIZ}/scripts/metrics/heartbeat-rounds.js" "${TCG}/scripts/metrics/"
 cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${TCG}/integrations/azure-devops/scripts/"
-cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${TCG}/scripts/lib/"
+cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${RAIZ}/scripts/lib/clean-git-env.js" "${TCG}/scripts/lib/"
 cp "${RAIZ}/scripts/hooks/retro-pending.js" "${TCG}/scripts/hooks/"
 # la regla de rutas, que carga el gancho
 mkdir -p "${TCG}/skills/tycon-pipeline/scripts/lib"
@@ -564,7 +564,7 @@ fi
   mkdir -p "${H20}/integrations/azure-devops/scripts"
   cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${H20}/integrations/azure-devops/scripts/"
   cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" \
-     "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${H20}/scripts/lib/"
+     "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${RAIZ}/scripts/lib/clean-git-env.js" "${H20}/scripts/lib/"
   cp "${RAIZ}/integrations/github/scripts/command-reader.js" "${H20}/integrations/github/scripts/"
   G20() { git -C "${P20}" -c user.email=p@example.invalid -c user.name=p "$@"; }
   git init -q -b main "${P20}"

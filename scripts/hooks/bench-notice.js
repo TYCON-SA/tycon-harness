@@ -395,13 +395,13 @@ const TOPE_MS = 4000;
 const TOPE_PEDIDOS = 5;
 function desdeLaUltimaVerde(rojas, rep, foto) {
   if (!foto.espera || !NOCHE || !rojas.length) return [];
-  const { spawnSync } = require('child_process');
+  const { spawnGit } = require('../lib/clean-git-env.js');
   const hasta = Date.now() + TOPE_MS;
   let agotado = false;
   const git = (args) => {
     const resta = hasta - Date.now();
     if (resta <= 0) { agotado = true; return null; }
-    const r = spawnSync('git', ['-C', NOCHE.dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: resta, maxBuffer: 16 * 1024 * 1024 });
+    const r = spawnGit(String(NOCHE.dir), args, { timeout: resta, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) { agotado = agotado || Date.now() >= hasta; return null; }
     return String(r.stdout);
   };

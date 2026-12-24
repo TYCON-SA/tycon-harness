@@ -190,7 +190,7 @@ unset TYCON_HARNESS_IDENTITIES
 mkdir -p "$BASE/sin-origen/scripts/lib" "$BASE/sin-skills"
 cp "$J" "$BASE/sin-origen/scripts/lib/harness-repo.js"
 cp "$TCG/scripts/lib/skills-dir.js" "$BASE/sin-origen/scripts/lib/"   # la lib copiada lleva su vecina: sin ella caería al default de agent-skills, que sí tiene origin
-cp "$TCG/scripts/lib/legacy-names.js" "$BASE/sin-origen/scripts/lib/"   # y la de los nombres renombrados, que carga al arrancar
+cp "$TCG/scripts/lib/legacy-names.js" "$TCG/scripts/lib/clean-git-env.js" "$BASE/sin-origen/scripts/lib/"   # y las dos que carga: la de los nombres renombrados y la que llama a git
 con_tycon_home "$BASE/sin-origen"
 export TYCON_SKILLS_DIR="$BASE/sin-skills"   # tampoco agent-skills aporta identidad: no hay ninguna que leer
 # con tycon-home.js al lado la biblioteca lee lo que declara la máquina: una casa vacía, para que la de quien corre la
@@ -206,7 +206,7 @@ repo "$BASE/canonico2" "$ARNES"
 git clone -q "$BASE/canonico2" "$BASE/clon-propio"
 mkdir -p "$BASE/clon-propio/scripts/lib"
 cp "$J" "$BASE/clon-propio/scripts/lib/harness-repo.js"
-cp "$TCG/scripts/lib/skills-dir.js" "$TCG/scripts/lib/legacy-names.js" "$BASE/clon-propio/scripts/lib/"
+cp "$TCG/scripts/lib/skills-dir.js" "$TCG/scripts/lib/legacy-names.js" "$TCG/scripts/lib/clean-git-env.js" "$BASE/clon-propio/scripts/lib/"
 con_tycon_home "$BASE/clon-propio"
 export TYCON_SKILLS_DIR="$BASE/sin-skills"   # que agent-skills no aporte identidad: lo que se mide es el propio clon
 espera "T14 propio clon con origin local → se sigue hasta el remoto y reconoce al arnés" "$BASE/scratchpad/tcg" "true remoto" "$BASE/clon-propio/scripts/lib/harness-repo.js"
@@ -228,7 +228,7 @@ espera "T15 este mismo clon del arnés, por su propio origin" "$TCG" "true remot
 #    La referencia suma SIEMPRE el `origin` de lo instalado en `~/.claude/agent-skills` (salvo que la variable
 #    diga dónde están las skills: ahí manda la variable, como en todo el arnés).
 # Sin identidades inyectadas y con HOME de juguete: lo que se mide es de dónde saca la biblioteca su referencia.
-LIBS="harness-repo.js skills-dir.js legacy-names.js canonical-path.js"
+LIBS="harness-repo.js skills-dir.js legacy-names.js canonical-path.js clean-git-env.js"
 own_clone() { # $1=dir $2=origin $3=unified|split → un clon del arnés de juguete, con la biblioteca adentro
   repo "$1" "$2"; mkdir -p "$1/scripts/lib"
   for f in $LIBS; do cp "$TCG/scripts/lib/$f" "$1/scripts/lib/" || bad "T16 no pude copiar scripts/lib/$f"; done

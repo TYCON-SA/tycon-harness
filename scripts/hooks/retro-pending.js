@@ -177,6 +177,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
+const { gitOrThrow, IDIOMA_DE_GIT } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 // La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
 // vienen y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
 // que falta adentro de ella, u otra falla, sigue saliendo. Se carga acá, fuera de todo try: una regla presente pero rota
@@ -290,14 +291,14 @@ function sessionIdOf(event) {
   return event.session_id || process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || process.env.CODEX_SESSION_ID || '_nosession';
 }
 function git(cwd, args) {
-  try { return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); }
+  try { return gitOrThrow(String(cwd), args, { timeout: 3000, maxBuffer: 1024 * 1024 }).trim(); }
   catch { return ''; }
 }
 // Igual que `git`, pero "falló" es null y no '' — para las preguntas donde un vacío significa "exento"
 // y un fallo tiene que significar "no sé" (o sea, registrar): un `git log` que revienta por tamaño o por
 // tiempo no puede leerse como "no cambió ningún status".
 function gitOrNull(cwd, args) {
-  try { return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 16 * 1024 * 1024 }).trim(); }
+  try { return gitOrThrow(String(cwd), args, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }).trim(); }
   catch { return null; }
 }
 // La sha de la rama que va a mergear un pedido, o null. Primero la del remoto: el pedido mergea lo que hay allá, y la rama
@@ -318,16 +319,10 @@ function puntaDelRemoto(root, corta) {
   if (process.env.TYCON_RETRO_ASK_REMOTE === '0') return null;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GIT_ASKPASS' && k !== 'SSH_ASKPASS'));
   const ssh = env.GIT_SSH_COMMAND || git(root, ['config', '--get', 'core.sshCommand']) || (env.GIT_SSH ? `"${env.GIT_SSH}"` : 'ssh');
-  // el idioma de git (scripts/lib/clean-git-env.js), si la biblioteca está al lado: acá no se lee el error de git, así
-  // que sin ella la pregunta sale igual
-  let idioma = {};
-  try { idioma = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).IDIOMA_DE_GIT; } catch (e) {
-    if (!e || e.code !== 'MODULE_NOT_FOUND') throw e;   // sin biblioteca, sigue; una biblioteca rota no se calla
-  }
-  Object.assign(env, idioma, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+  Object.assign(env, IDIOMA_DE_GIT, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
     GIT_SSH_COMMAND: `${ssh} ${/plink/i.test(ssh) ? '-batch' : '-oBatchMode=yes -oConnectTimeout=5'}` });
   const preguntar = (args) => {
-    try { return execFileSync('git', ['-C', root, '-c', 'core.askPass=', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: REMOTO_MS, env }).trim(); }
+    try { return gitOrThrow(String(root), ['-c', 'core.askPass=', ...args], { timeout: REMOTO_MS, maxBuffer: 1024 * 1024, env }).trim(); }
     catch { return null; }
   };
   const ref = `refs/heads/${corta}`;
@@ -746,7 +741,7 @@ function lineaDeMain(dir, destino) {
     : gitOrNull(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${destino}`]) ? destino : null;
   if (!ref) return null;
   let lista = null;
-  try { lista = execFileSync('git', ['-C', dir, 'rev-list', '--first-parent', ref], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024 * 1024 }); } catch { lista = null; }
+  try { lista = gitOrThrow(String(dir), ['rev-list', '--first-parent', ref], { timeout: 10000, maxBuffer: 256 * 1024 * 1024 }); } catch { lista = null; }
   const linea = { ref, shas: lista === null ? null : new Set(lista.split('\n').filter(Boolean).map((s) => s.slice(0, 12))) };
   lineasDeMain.set(clave, linea);
   return linea;

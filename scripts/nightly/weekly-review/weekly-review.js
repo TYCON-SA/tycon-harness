@@ -58,6 +58,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
+const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 const SWEEP = require(path.join(ROOT, 'scripts', 'metrics', 'retro-sweep.js'));
 const RC = require(path.join(ROOT, 'scripts', 'lib', 'retro-coverage.js'));
 const { writeAtomic } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
@@ -122,7 +123,7 @@ function orgConfig(file) {
 }
 
 function git(cwd, argv) {
-  return spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8', timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
+  return spawnGit(String(cwd), argv, { timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
 }
 const recortar = (t, n) => { const s = String(t || ''); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -157,7 +158,7 @@ function retrosDe(dir, ref, into, ilegibles) {
   if (ls.status !== 0) { ilegibles.push(`${path.basename(dir)}: no se pudo listar .dashboard/ (${SWEEP.clean(String(ls.stderr).trim().split('\n').pop())})`); return; }
   const names = ls.stdout.split('\n').filter((f) => /\.json$/.test(f) && /metrics-/.test(path.basename(f)));
   if (!names.length) return;
-  const cat = spawnSync('git', ['-C', dir, 'cat-file', '--batch'], { input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024 });
+  const cat = spawnGit(dir, ['cat-file', '--batch'], { binary: true, timeout: 'none', input: names.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024 });
   if (cat.status !== 0) { ilegibles.push(`${path.basename(dir)}: no se pudieron leer sus ${names.length} retros (${SWEEP.clean(String(cat.stderr).trim().split('\n').pop())})`); return; }
   const buf = cat.stdout;
   let rotas = 0;

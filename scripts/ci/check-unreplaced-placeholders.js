@@ -14,6 +14,9 @@
 //   · `{{SERVER_URL}}` o `{{SQL_HOST}}` en un CLAUDE.md → una instrucción que se lee como
 //     decidida y manda a un servidor que no existe.
 //
+// QUIÉN LO USA. Ningún programa del arnés lo llama: lo manda correr la skill que da de alta un producto, que viaja en el
+// paquete de cada organización, y lo corre `scripts/tests/product-parity.test.sh` sobre un alta de prueba.
+//
 // QUÉ BUSCA: `{{NOMBRE_EN_MAYUSCULAS}}` — dos llaves, letras mayúsculas, dígitos y guión bajo.
 // El patrón es angosto A PROPÓSITO: `{{a:number}}` de JSDoc, `{{ .Values.x }}` de Helm y
 // `{{ variable }}` de las plantillas de Azure Pipelines NO son marcadores de alta y no se marcan.
