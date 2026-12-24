@@ -5234,6 +5234,18 @@ test('T-Oauto2 OwnerNext_DuenoAusente_AvisaSegunAwayNotify', () => {
   assert.match(C.ownerNextText(r, 's-coord', null, null, 'never'), /AskUserQuestion/);
 });
 
+test('T98h Status_RecienDespertadaPorUnMensaje_NoSaleTrabada @ficha-T-2239', () => {
+  // 🔴 mutación: contar desde su último paso y no desde que pasó a ocupada (la que esperaba un click y le llegó un mensaje
+  // sale «¿trabada?» en el mismo segundo en que despierta)
+  const t = toy();
+  session(t, 's-desperto', 'Desperto', { status: 'busy', statusUpdatedAt: mins(1) });
+  conversacionQuieta(t, 's-desperto', { minutos: 106 });
+  session(t, 's-trabada', 'Trabada', { status: 'busy', statusUpdatedAt: mins(106) });
+  conversacionQuieta(t, 's-trabada', { minutos: 106 });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual(s.busySilent.map((b) => b.session), ['Trabada']);
+});
+
 // ── T-731: las fichas de una sesión parada quedan sin dueño y a la vista ────────────────────────────────────────────────
 
 test('T-731B1 FreeRows_SesionParada_SusFichasQuedanSinSesion @t-731 — sólo las abiertas a su nombre; en curso pasa a espera; qué falta lo dice sin perder lo que decía', () => {

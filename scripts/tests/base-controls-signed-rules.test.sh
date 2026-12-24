@@ -1237,10 +1237,13 @@ printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"
 printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"
 printf 'limpio\n' > "${R}/docs/otro.txt"; commit "${R}"
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t948.out" 2>&1
-has "T-948 pending avisa que el banco puede pedir la firma de los archivos sin firmar" "${T}/t948.out" "el banco puede pedir una firma sobre los archivos del pedido que el dueño todavía no firmó (3 de 3)"
+# (T-2190) la del banco trae también el archivo de control: es la única firma que se pide.
+# 🔴 Falla con: dos comandos de firma, uno para los controles y otro para el banco: dos clicks del dueño
+has "T-948 pending da una sola firma para el banco y los controles" "${T}/t948.out" "una sola firma, la de los archivos del pedido que el dueño todavía no firmó (3 de 3), cubre al banco y a los archivos de control"
 has "T-948 …nombra el gancho tocado" "${T}/t948.out" "(scripts/hooks/toy-hook.js)"
-has "T-948 …arma el comando del banco con todos los archivos" "${T}/t948.out" '{"path":"docs/otro.txt"'
-has "T-948 …y sigue dando el de los archivos de control" "${T}/t948.out" "o, sin nombrar los archivos"
+has "T-948 …arma el comando con todos los archivos" "${T}/t948.out" '{"path":"docs/otro.txt"'
+has "T-948 …y dice que la de los controles va en ésa" "${T}/t948.out" "la firma de los archivos de control va en la del banco"
+lacks "T-948 …sin un segundo comando para los controles" "${T}/t948.out" "o, sin nombrar los archivos"
 # sólo el gancho, sin archivos de control: igual avisa
 R="${T}/t948b"; banco_base "${R}"; pr "${R}"
 printf '%s\n' '// otro' 'process.exit(0);' > "${R}/scripts/hooks/toy-hook.js"; commit "${R}"

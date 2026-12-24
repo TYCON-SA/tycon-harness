@@ -1,22 +1,16 @@
 'use strict';
 
 /**
- * public-copy.js — funciones puras con que el exportador arma la copia pública.
+ * public-copy.js — funciones puras con que el exportador clasifica lo que sale en la copia pública.
  *
  * Sin git, sin disco, sin dependencias: reciben texto y devuelven texto o hallazgos. Las llama `export.js` dentro de
- * `transformar` (transformaciones `internal-blocks`, `skill-rename`, `public-third-party`) y de `controles` (`links`,
- * `readmePaths`, `attributions`, `skillRenameLeft`, y el error «marcador fuera de un `.md`» con `markerLines`).
+ * `transformar` (transformaciones `internal-blocks`, `skill-rename`, `public-third-party`, y el error «marcador fuera
+ * de un `.md`» con `markerLines`), y el control de historia interna (`internal-history.js`) lee con ellas las rutas.
  *
  * Rutas: siempre con `/` y desde la raíz del repo de la copia. En la copia de dos repos el exportador las lleva con la
  * carpeta de su fuente adelante (`arnes/…`, `agent-skills/…`): estas funciones la reconocen y la sacan donde comparan
- * contra una ruta fija (el `NOTICE`, el manifiesto de terceros, el README de la raíz).
- *
- * `files` (en `brokenLinks`, `readmePaths` y `renameLeft`) es la copia entera: un `Map` ruta → texto (o `Buffer`), un
- * objeto con esa forma, una lista de pares `[ruta, texto]` o una lista de `{ file, text }`. Un `Buffer` con un byte 0
- * es binario y no se mira.
+ * contra una ruta fija (el manifiesto de terceros).
  */
-
-const path = require('path');
 
 // Los marcadores se arman por partes: ninguna línea de este archivo es exactamente un marcador.
 const INTERNAL_START = '<!-- ' + 'tycon:internal-start -->';
@@ -161,21 +155,6 @@ function inRepo(file) {
 
 const lastPiece = (p) => String(p).replace(/\/+$/, '').split('/').pop();
 
-/** Texto de un archivo de la copia; `null` si es binario. */
-function asText(content) {
-  if (Buffer.isBuffer(content)) return content.includes(0) ? null : content.toString('utf8');
-  return typeof content === 'string' ? content : null;
-}
-
-/** La copia como lista de `[ruta, texto]` (ver la cabecera: cuatro formas aceptadas). */
-function fileEntries(files) {
-  let list;
-  if (files instanceof Map) list = [...files.entries()];
-  else if (Array.isArray(files)) list = files.map((x) => (Array.isArray(x) ? x : [x.file, x.text]));
-  else list = Object.entries(files || {});
-  return list.map(([f, c]) => [f, asText(c)]);
-}
-
 /** Un cerco de código (CommonMark): abre con 3+ ``` o ~~~ y cierra con el MISMO carácter, al menos igual de largo y
  *  sin nada más en la línea. Devuelve el cerco abierto después de la línea (el mismo criterio que `export.js`). */
 function fence(line, open) {
@@ -184,18 +163,6 @@ function fence(line, open) {
   if (!open) return m[1][0] === '`' && m[2].includes('`') ? null : { ch: m[1][0], len: m[1].length };
   return m[1][0] === open.ch && m[1].length >= open.len && !m[2].trim() ? null : open;
 }
-
-/** Recorre las líneas fuera de los cercos de código: `fn(línea, número)` (los números empiezan en 1). */
-function eachProseLine(text, fn) {
-  let open = null;
-  text.split('\n').forEach((line, i) => {
-    const before = open;
-    open = fence(line, open);
-    if (!before && !open) fn(line, i + 1);
-  });
-}
-
-const CODE_SPAN = /(`+)([\s\S]*?[^`])\1(?!`)/g;
 
 // ── internal-blocks ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -270,130 +237,15 @@ function markerLines(text) {
   return found;
 }
 
-// ── links ────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// el destino admite paréntesis balanceados de un nivel (`notas(2026).md`), como CommonMark
-const LINK = /\]\(\s*(<[^>\n]*>|[^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
-const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-
-/**
- * Enlaces relativos de Markdown `](x)` de los `.md` de la copia que apuntan a algo que no está. Fuera de cercos y de
- * código en línea; ignora esquemas (`https:`, `mailto:`…), `//…`, `/…` y `#…`; quita `#…` y `?…` y resuelve contra
- * la carpeta del archivo. `exists(ruta)` dice si la ruta es un archivo o una carpeta de la copia.
- * @returns {{file: string, line: number, target: string, resolved: string}[]}
- */
-function brokenLinks(files, exists) {
-  const found = [];
-  for (const [file, text] of fileEntries(files)) {
-    if (text === null || !/\.md$/i.test(file)) continue;
-    const dir = path.posix.dirname(file);
-    let enComentario = false;   // un comentario HTML no se muestra: sus enlaces no cuentan (puede ocupar varias líneas)
-    const sinComentarios = (s) => {
-      let out = '';
-      let rest = s;
-      while (rest) {
-        if (enComentario) {
-          const fin = rest.indexOf('-->');
-          if (fin === -1) return out;
-          rest = rest.slice(fin + 3); enComentario = false;
-        } else {
-          const ini = rest.indexOf('<!--');
-          if (ini === -1) return out + rest;
-          out += rest.slice(0, ini); rest = rest.slice(ini + 4); enComentario = true;
-        }
-      }
-      return out;
-    };
-    eachProseLine(text, (line, n) => {
-      const prose = sinComentarios(line.replace(CODE_SPAN, (m) => ' '.repeat(m.length)));
-      for (const m of prose.matchAll(LINK)) {
-        const target = m[1].replace(/^<|>$/g, '');
-        if (!target || SCHEME.test(target) || target.startsWith('#') || target.startsWith('/')) continue;
-        let bare = target.replace(/[#?].*$/, '');
-        if (!bare) continue;
-        try { bare = decodeURIComponent(bare); } catch { /* un % suelto: se resuelve tal cual */ }
-        const resolved = path.posix.normalize(path.posix.join(dir, bare)).replace(/\/+$/, '');
-        if (resolved === '.' || resolved === '') continue;
-        if (!exists(resolved)) found.push({ file, line: n, target, resolved });
-      }
-    });
-  }
-  return found;
-}
-
-// ── readme-paths ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-const ROOT_DOCS = new Set(['README.md', 'INSTALL.md', 'arnes/README.md', 'arnes/INSTALL.md']);
-
-function globToRegExp(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
-      re += glob[i + 2] === '/' ? '(?:.*/)?' : '.*';
-      i += glob[i + 2] === '/' ? 2 : 1;
-    } else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
-}
-
-/**
- * Rutas entre comillas invertidas del `README.md` y el `INSTALL.md` de la raíz del arnés (en la copia de dos repos,
- * `arnes/README.md` y `arnes/INSTALL.md`) que no están en la copia. Cuenta el código en línea fuera de cercos cuyo
- * primer pedazo (antes de la primera `/`, en su primera palabra) es una entrada de `firstLevel`, salvo `.tycon`; quita
- * `:N`, `:N-M` y `#…`; con `<` o `{` se saltea; con `*` o `?` es un glob que tiene que coincidir con alguna ruta (o
- * carpeta) de `files`; si no, pregunta `exists(ruta)`.
- * @returns {{file: string, line: number, path: string}[]}
- */
-function readmePaths(files, firstLevel, exists) {
-  const entries = fileEntries(files);
-  const first = new Set(firstLevel);
-  first.delete('.tycon');
-  let candidates = null;
-  const anyMatch = (re) => {
-    if (!candidates) {
-      candidates = new Set();
-      for (const [f] of entries) {
-        const parts = inRepo(f).split('/');
-        for (let k = 1; k <= parts.length; k++) candidates.add(parts.slice(0, k).join('/'));
-      }
-    }
-    for (const c of candidates) if (re.test(c)) return true;
-    return false;
-  };
-
-  const found = [];
-  for (const [file, text] of entries) {
-    if (text === null || !ROOT_DOCS.has(file)) continue;
-    eachProseLine(text, (line, n) => {
-      for (const m of line.matchAll(CODE_SPAN)) {
-        const token = m[2].trim().split(/\s+/)[0];
-        if (!token || /[<{]/.test(token) || !first.has(token.split('/')[0])) continue;
-        const p = token.replace(/#.*$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/\/+$/, '');
-        if (!p) continue;
-        const ok = /[*?]/.test(p) ? anyMatch(globToRegExp(p)) : exists(p);
-        if (!ok) found.push({ file, line: n, path: p });
-      }
-    });
-  }
-  return found;
-}
-
 // ── not-in-copy ──────────────────────────────────────────────────────────────────────
-
-/** La marca que lleva al lado una ruta del repo del equipo que la copia no trae. Un solo lugar: la usan la transformación
- *  y el control `pathsNotInCopy` del exportador. */
-const NOT_IN_COPY_MARK = ' _(del repo del equipo; no está en esta copia)_';
 
 /**
  * El código en línea de la prosa de un `.md`, leído como CommonMark:
  * fuera de los cercos, párrafo por párrafo (un renglón en blanco corta), una tanda de comillas invertidas abre y la cierra
  * la próxima tanda del MISMO largo — puede estar en el renglón siguiente del párrafo—; una tanda sin pareja es texto y no
  * se come la apertura de un código posterior. El contenido: los saltos de renglón pasan a espacio y, si empieza y termina
- * con espacio (y no es sólo espacios), se le saca uno de cada lado. Lo comparten la marca y su control: los dos leen el
- * mismo código en línea, y cada uno decide por su cuenta qué hace con él.
+ * con espacio (y no es sólo espacios), se le saca uno de cada lado. Lo usa el control de historia interna
+ * (`internal-history.js`).
  * @returns {{ end: number, line: number, content: string }[]} `end`: la posición después de la tanda que cierra; `line`:
  *   el renglón (desde 1) donde cierra.
  */
@@ -451,74 +303,6 @@ function codePath(code, installPrefixes = []) {
  *  todo lo de adentro; sin ella, sólo esa ruta exacta (`specs` es la carpeta suelta, no `specs/story-…`). */
 function isReaderConvention(p, conventions) {
   return (conventions || []).some((c) => (c.endsWith('/') ? p === c.slice(0, -1) || p.startsWith(c) : p === c));
-}
-
-/**
- * Marca en un `.md` cada ruta entre comillas invertidas, en prosa (fuera de los cercos), que existe en el repo del equipo
- * —desde la raíz, relativa a la carpeta del archivo, o con un prefijo de instalación de `installPrefixes`— y no en la copia: le pone `NOT_IN_COPY_MARK` al lado y deja la
- * ruta tal cual. No marca: una ruta de la copia (desde la raíz o desde la carpeta del archivo), lo que no existe en el
- * repo, un ancla al registro de incidentes, las convenciones del repo del lector, ni el README y el INSTALL de la raíz (los
- * mira `readmePaths`). Idempotente. `inRepo(p)` / `inCopy(p)`: ¿la ruta (desde la raíz de su repo, archivo o carpeta) está
- * en el repo del equipo / en la copia?
- * @returns {{ text: string, changed: boolean, marked: {line: number, path: string}[] }}
- */
-function markPathsNotInCopy(text, file, opts) {
-  const { inRepo: teamHas, inCopy: copyHas, conventions = [], installPrefixes = [] } = opts;
-  const marked = [];
-  if (!/\.md$/i.test(file) || ROOT_DOCS.has(file)) return { text, changed: false, marked };
-  const dir = path.posix.dirname(inRepo(file));
-  const cortes = [];
-  for (const s of proseCodeSpans(text)) {
-    const cp = codePath(s.content, installPrefixes);
-    if (!cp || text.startsWith(NOT_IN_COPY_MARK, s.end)) continue;
-    const p = cp.path;
-    if (cp.anchor && p === 'guides/maintaining/incident-log.md') continue;
-    const relativa = !cp.rootOnly && dir !== '.' ? path.posix.normalize(`${dir}/${p}`) : null;
-    if (copyHas(p) || (relativa && copyHas(relativa))) continue;
-    // la vecina del archivo es la lectura más específica: gana sobre una convención suelta que se llama igual (`tasks`)
-    const esDelEquipo = (x) => x && teamHas(x) && !isReaderConvention(x, conventions);
-    const delEquipo = esDelEquipo(relativa) ? relativa : esDelEquipo(p) ? p : null;
-    if (!delEquipo) continue;
-    cortes.push(s.end);
-    marked.push({ line: s.line, path: delEquipo });
-  }
-  if (!cortes.length) return { text, changed: false, marked };
-  let out = '';
-  let last = 0;
-  for (const c of cortes) { out += text.slice(last, c) + NOT_IN_COPY_MARK; last = c; }
-  out += text.slice(last);
-  return { text: out, changed: true, marked };
-}
-
-// ── attributions ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * El `NOTICE` contra las entradas `derived` del manifiesto (con su `target` como queda en la copia, después de
- * `skill-rename`). Cada atribución es una línea que empieza con `* <ruta>` (la ruta puede ir entre comillas
- * invertidas). Falta la línea de un `derived` que sale; sobra la que nombra algo que no es un `derived` que sale, y la
- * repetida. `ships` es un `Set`/lista de rutas o una función `(ruta, entrada) → boolean`.
- * @returns {{file: string, line: number, path: string, why: string}[]}
- */
-function attributions(noticeText, derived, ships) {
-  const shipsFn = typeof ships === 'function' ? ships : ((s) => (p) => s.has(p))(new Set(ships));
-  const expected = new Set((derived || []).filter((d) => shipsFn(d.target, d)).map((d) => d.target));
-  const known = new Set((derived || []).map((d) => d.target));
-  const found = [];
-  const listed = new Set();
-  noticeText.split('\n').forEach((raw, i) => {
-    const m = /^\* +`?([^`\s]+)`?/.exec(raw.replace(/\r$/, ''));
-    if (!m) return;
-    const p = m[1].replace(/\/+$/, '');
-    if (listed.has(p)) found.push({ file: 'NOTICE', line: i + 1, path: p, why: 'atribución repetida' });
-    else if (!expected.has(p)) {
-      found.push({ file: 'NOTICE', line: i + 1, path: p, why: known.has(p) ? 'nombra algo que no sale en la copia' : 'nombra algo que no sale como entrada derived del manifiesto' });
-    }
-    listed.add(p);
-  });
-  for (const p of expected) {
-    if (!listed.has(p)) found.push({ file: 'NOTICE', line: 0, path: p, why: 'falta su atribución en el NOTICE' });
-  }
-  return found;
 }
 
 // ── JSON que conserva el formato: se ubica cada valor y se edita el texto, nunca se re-serializa ─────────────────
@@ -655,37 +439,6 @@ function renameSkill(text, file, rule) {
   return { text: out, changed: out !== text };
 }
 
-/**
- * Lo que quedó con el nombre viejo después de `renameSkill`: cada línea que lo nombra (fuera de las excepciones y de
- * los dos campos del manifiesto) y cada ruta que lo lleva (con `line: 0`). `exceptions` reemplaza la lista cerrada
- * (por defecto, `renameExceptions(rule)`).
- * @returns {{file: string, line: number, text: string}[]}
- */
-function renameLeft(files, rule, exceptions = renameExceptions(rule)) {
-  const oldId = lastPiece(rule.from);
-  const skip = new Set(exceptions);
-  const found = [];
-  for (const [file, text] of fileEntries(files)) {
-    const f = inRepo(file);
-    // el nombre viejo en cualquier parte de la ruta (una carpeta entera o dentro del nombre de un archivo): el renombre
-    // sólo mueve la carpeta de la skill, así que cualquier otra ruta que lo lleve quedó con el nombre viejo
-    if (f.includes(oldId)) found.push({ file, line: 0, text: file });
-    if (text === null || skip.has(f) || !text.includes(oldId)) continue;
-    const keep = f === MANIFEST ? manifestRanges(text, rule).keep : [];
-    let offset = 0;
-    text.split('\n').forEach((line, i) => {
-      for (let k = line.indexOf(oldId); k !== -1; k = line.indexOf(oldId, k + 1)) {
-        const at = offset + k;
-        if (keep.some(([s, e]) => at >= s && at < e)) continue;
-        found.push({ file, line: i + 1, text: line.trim() });
-        break;
-      }
-      offset += line.length + 1;
-    });
-  }
-  return found;
-}
-
 // ── public-third-party ───────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -730,11 +483,8 @@ function publicThirdParty(jsonText, shippedSkills) {
 
 module.exports = {
   INTERNAL_START, INTERNAL_END, PUBLIC_START, PUBLIC_END,
-  internalBlocks, markerLines, brokenLinks, readmePaths, attributions,
-  renameSkill, renameLeft, renameExceptions, publicThirdParty,
-  // la marca de las rutas que no viajan (la usan la transformación y el control del exportador)
-  NOT_IN_COPY_MARK, markPathsNotInCopy, proseCodeSpans, ROOT_DOCS,
-  // el control de historia interna (internal-history.js) busca las rutas del equipo con los mismos
-  // lectores que la marca
-  codePath, isReaderConvention,
+  internalBlocks, markerLines,
+  renameSkill, renameExceptions, publicThirdParty,
+  // el control de historia interna (internal-history.js) lee con estas las rutas del código en línea
+  proseCodeSpans, codePath, isReaderConvention,
 };

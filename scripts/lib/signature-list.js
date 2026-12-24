@@ -654,11 +654,13 @@ function limpiar(casa, { ahora = Date.now(), s = sesiones(casa), huerfanos = nul
  * Los clicks de la persona ya gastados de sesiones que se cerraron, que nadie más va a decir (T-1344). Dos maneras: el
  * pedido de la ventana que el freno escribió con el click y que ningún guion consumió (H5), y lo anotado en
  * `perdidos/<sesión>.jsonl`, que el freno dice sólo en el próximo comando de esa sesión (H6). Cada uno se aparta al
- * leerlo, así se dice una vez. Sólo con la sesión cerrada de seguro: sin dato de si vive, se espera. No tira.
+ * leerlo, así se dice una vez. Sólo con la sesión cerrada de seguro: sin dato de si vive, se espera, y la de fondo parada
+ * que se puede relanzar (`paradaDe`) tampoco cuenta como cerrada. No tira.
  */
 function gastadosDeCerradas(casa, s, ahora = Date.now()) {
   const salen = [];
-  const cerrada = (sid) => SESION.test(String(sid || '')) && vive(s, sid) === false;
+  // la de fondo parada que se puede relanzar no está cerrada: al relanzarla usa su click (T-1920)
+  const cerrada = (sid) => SESION.test(String(sid || '')) && vive(s, sid) === false && !paradaDe(casa, sid);
   const w = ow();
   const dir = w.carpeta(casa);
   let nombres = [];

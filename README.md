@@ -83,7 +83,6 @@ and stories—; then, story by story.
   - Without an open short path or a story, the harness **does not let you write code**.
   - The short path has a **file cap**: one if the coordinating session approved it, another if you did. Each organization sets the caps; by default, 5 and 8. Past it, the harness
     **closes it** and recommends a story. To stay on the short path, you ask with a separate click, which is recorded; the coordinating session cannot.
-  - A short path with several topics in its reason **cannot be approved by the coordinating session**.
 - **Risk decides who approves.**
   - **High risk** is when the change touches something sensitive in the repo, such as production, a migration or
     security. Also when it brings a decision for you or your organization: scope, security, a new dependency, money,
