@@ -1636,7 +1636,8 @@ test('T48 PrShards_BenchThatHangs_IsCutByItsOwnCapAndTheJobGoesOn — un banco c
   assert.strictEqual(asked.status, 0, asked.stderr);
   const capOf = new Map(asked.stdout.trim().split('\n').map((l) => l.split('\t')).map(([name, seconds]) => [name, Number(seconds)]));
   for (const name of alone) assert.ok(capOf.get(name) > 0, `${name} corre sola y el repartidor le da un tope`);
-  const BENCH_CAP = SOLAS ? 1200 : 600;
+  // con Solas, el tope del paso es 1200 o 1500: el banco del privado va con 1500 hasta el 30/12 (T-2233); si es otro, cae abajo
+  const BENCH_CAP = SOLAS ? ([1200, 1500].find((s) => stepBody(BENCH_STEP).includes(`CAP="\${BENCH_CAP_SECONDS:-${s}}"`)) ?? 1200) : 600;
   // con Solas, el banco no comparte trabajo con las que corren solas: entra en 25 de sus 30 min (5 de preparación)
   if (SOLAS) assert.ok(BENCH_CAP <= 25 * 60, `el banco no entra en su trabajo: ${BENCH_CAP} s`);
   const worst = (SOLAS ? 0 : BENCH_CAP) + alone.reduce((sum, name) => sum + capOf.get(name), 0);
