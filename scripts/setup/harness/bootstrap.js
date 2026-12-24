@@ -153,12 +153,14 @@ function lockMkdir() {
   if (lockMkdirChoice) return lockMkdirChoice;
   // la que falta, no carga o no trae la función: la que sigue
   let why = null;
-  const from = (load) => { try { const m = load(); if (m && typeof m.mkdirExclusive === 'function') return m.mkdirExclusive; why = 'no trae mkdirExclusive'; } catch (e) { why = e && e.message; } return null; };
+  // el motivo, en un renglón corto: va al registro tal cual
+  const reasonOf = (e) => String((e && e.message) || e || 'sin motivo').replace(/[\r\n][\s\S]*/, '').slice(0, 200);
+  const from = (load) => { try { const m = load(); if (m && typeof m.mkdirExclusive === 'function') return m.mkdirExclusive; why = 'no trae mkdirExclusive'; } catch (e) { why = reasonOf(e); } return null; };
   const fromProgram = from(() => require(path.join(__dirname, 'program', 'harness', 'lock.js')));
   const programWhy = why;
   const fn = fromProgram || from(() => require(path.join(__dirname, 'lock.js')));
   // el lock.js del programa está y no sirve: que el registro lo diga, porque sin él no se reintenta el EPERM
-  if (!fromProgram && fs.existsSync(path.join(__dirname, 'program', 'harness', 'lock.js'))) log(`el lock.js de la copia fija del programa no sirve (${String(programWhy).split('\n')[0]}): el candado se toma con ${fn ? 'el lock.js de al lado' : 'el mkdir propio, sin reintento'}`);
+  if (!fromProgram && fs.existsSync(path.join(__dirname, 'program', 'harness', 'lock.js'))) log(`el lock.js de la copia fija del programa no sirve (${programWhy}): el candado se toma con ${fn ? 'el lock.js de al lado' : 'el mkdir propio, sin reintento'}`);
   return (lockMkdirChoice = fn ? { from: 'lock.js', fn } : { from: 'propia', fn: ownMkdirExclusive });
 }
 function mkdirExclusive(p) { return lockMkdir().fn(p); }

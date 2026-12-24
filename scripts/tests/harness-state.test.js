@@ -980,6 +980,14 @@ test('T8e BootstrapLock_WithoutUsableLockJs_OwnMkdirNoRetry @T-2237 — sin lock
     assert.match(r.reason, /no pude tomar harness\.lock: EPERM/, `${name}: ${JSON.stringify(r)}`);
     assert.strictEqual(eperms, 1, `${name}: el mkdir propio reintentó el EPERM (${eperms} intentos)`);
   }
+  // el del programa roto, con un mensaje de varios renglones, y uno que sirve al lado: se usa el de al lado, y el
+  // registro lo dice en un solo renglón
+  const { boot, programDir } = fixedBootstrapFor(casa('t8e-2237-lado'), { 'lock.js': 'throw new Error("roto\\nsegundo renglón");\n' });
+  fs.writeFileSync(path.join(programDir, '..', '..', 'lock.js'), 'module.exports = { mkdirExclusive() { return true; } };\n');
+  assert.strictEqual(boot.lockMkdir().from, 'lock.js', 'con el del programa roto, el lanzador no usó el lock.js de al lado');
+  const startupLog = fs.readFileSync(path.join(programDir, '..', '..', 'startup.log'), 'utf8');
+  assert.match(startupLog, /no sirve \(roto\): el candado se toma con el lock\.js de al lado\n/, `el registro no lo dice en un renglón: ${startupLog}`);
+  assert.doesNotMatch(startupLog, /segundo renglón/, 'el registro copió el error entero');
 });
 
 test('T10 Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts @story-8.223 @ac-4 — el desplazado no suelta el candado del nuevo', () => {
