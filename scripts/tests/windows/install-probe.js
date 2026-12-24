@@ -486,10 +486,20 @@ function measureUninstall({ v, home, clone, env, finding }) {
   return out;
 }
 
+/**
+ * Con el perfil `full` ya aplicado, CLAUDE.md tiene que traer las reglas del arnés entre sus marcas: sin ellas Claude Code
+ * trabaja sin las reglas y nada más lo dice. En `minimal` no va ningún bloque, así que ahí no se mira. `null` = está bien.
+ */
+function blocksProblem(v, facts) {
+  if (v.profile !== 'full' || !(facts.profile_switch && facts.profile_switch.applied)) return null;
+  if (!facts.claude_md || !facts.claude_md.exists) return 'la instalación con el perfil full no dejó CLAUDE.md: Claude Code no recibe las reglas del arnés';
+  return facts.claude_md.blocks > 0 ? null : 'CLAUDE.md no trae ningún bloque del arnés con el perfil full: Claude Code no recibe las reglas';
+}
+
 function measure({ lab, out, fence, platform = process.platform, disposable = false, allowTemp = false, baseEnv = process.env, rec }) {
   const source = path.join(lab, 'source');
   const scratch = path.join(lab, 'scratch');
-  const finding = (id, kind, detail, closes) => rec.finding(id, kind, detail, closes);
+  const finding = (id, kind, detail, closes, extra) => rec.finding(id, kind, detail, closes, extra);
   const cover = L.readUnattendedCover(source, { fence });
   if (cover.problem) return { status: L.STATUS.error, reason: `no pude medir: ${cover.problem}` };
   const redact = L.redactor({ publicUrl: cover.url, secrets: L.secretValues(baseEnv) });
@@ -567,6 +577,8 @@ function measure({ lab, out, fence, platform = process.platform, disposable = fa
       else if (!facts.profile_switch.applied) finding(`install:${v.id}:profile-${v.profile}-not-applied`, 'install', `harness.js install --profile ${v.profile} --yes salió 0 pero el estado dice perfil ${facts.profile_switch.installed || `sin constancia (${facts.profile_switch.state_problem || 'no lo registra'})`}`, 'W4');
     }
     Object.assign(facts, measureResult({ v, home, clone, env, platform, pwsh, out, finding, redact }));
+    const noBlocks = blocksProblem(v, facts);
+    if (noBlocks) finding(`install:${v.id}:claude-md-without-blocks`, 'rules', noBlocks, 'W4', { severity: 'loses-control' });
     const leaked = photoDiff(before, realHomePhoto(realHome));
     if (leaked.length) { facts.wrote_to_real_home = leaked; finding('homes:wrote-to-real-home', 'homes', `la instalación escribió en la carpeta de usuario real: ${leaked.join(' · ')}`, 'W4'); }
     if (facts.settings && facts.settings.hooks_total > 0) usable.push({ id: v.id, home, clone, settings: path.join(home, '.claude', 'settings.json'), env: extra, path_first: pathFirst });
@@ -658,4 +670,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, VARIANTS, LINKS, measure, judgeUninstallDryRun, uninstallFootprint, measureStartupTiming, measureMailboxUpload, findClone, runBlock, seenHomes, shellFilesWithCr, measureLinks, photoDiff };
+module.exports = { NAME, VARIANTS, LINKS, measure, blocksProblem, judgeUninstallDryRun, uninstallFootprint, measureStartupTiming, measureMailboxUpload, findClone, runBlock, seenHomes, shellFilesWithCr, measureLinks, photoDiff };

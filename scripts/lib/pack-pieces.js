@@ -159,7 +159,7 @@ function missingPackHint(origin) {
 /**
  * Las reglas siempre cargadas que traen los paquetes: los `.md` de `packs/<p>/claude-md-blocks/`. Cada una se escribe en el
  * CLAUDE.md (y en el AGENTS.md de Codex) como el bloque `packs/<p>/<nombre>`, sólo mientras la organización activa ese
- * paquete; los sincronizadores quitan el bloque de un paquete que dejó de estar activo o que ya no lo trae. Sólo los `.md`
+ * paquete; `agents-md-blocks.js` quita el bloque de un paquete que dejó de estar activo o que ya no lo trae. Sólo los `.md`
  * de esa carpeta, sin subcarpetas: un bloque de paquete no tiene variantes por herramienta ni por estilo.
  */
 const PACK_BLOCKS_DIR = 'claude-md-blocks';
@@ -210,8 +210,8 @@ function configReader() { try { return require('./tycon-config.js'); } catch (_)
 
 module.exports = { packsDirOf, listPacks, piecesOf, agentDirInPacks, linkedTo, orgActive, missingPackHint, blocksOf, packOfBlock, blockSource, PACK_BLOCKS_DIR, PACK_BLOCK_PREFIX, valueText, folderProblem, configReader, retiredLine, WHERE_TO_ACTIVATE, RETIRED_PHRASE, RETIRED_RX };
 
-// `node pack-pieces.js blocks --json [--tree <árbol>]`: los bloques de los paquetes activos, para los sincronizadores que no
-// son de Node (sync-claude-md-blocks.sh y .ps1, el plan de install-tycon-hooks.ps1). Sale 0 siempre que contestó; 2 por uso.
+// `node pack-pieces.js blocks --json [--tree <árbol>]`: los bloques de los paquetes activos, para quien no es de Node (las
+// pruebas de bash). `agents-md-blocks.js`, que los escribe, llama a `blocksOf`. Sale 0 siempre que contestó; 2 por uso.
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const ti = argv.indexOf('--tree');

@@ -118,11 +118,11 @@ if ($TyconPsMajor -lt 7) {
 }
 
 # ============================================================
-# La carpeta de usuario: UNA función, la misma en los tres .ps1 que la buscan
+# La carpeta de usuario: UNA función, la misma en los dos .ps1 que la buscan
 # ============================================================
 # Los guiones de Node que este archivo llama usan os.homedir(). Con HOME distinta de USERPROFILE (Git Bash la pone así en
 # Windows), usar $env:USERPROFILE para settings.json y $HOME para el CLAUDE.md repartiría la instalación en dos
-# carpetas. La función es copia exacta en sync-claude-md-blocks.ps1 y harness/bootstrap-fallback.ps1 (lo controla
+# carpetas. La función es copia exacta en harness/bootstrap-fallback.ps1 (lo controla
 # installer-ps1.test.sh, sección x): el respaldo vive fuera del árbol y no puede cargar una biblioteca.
 # Lo mismo que os.homedir() de Node: en Windows USERPROFILE si esta puesta y, si no, la carpeta del perfil; en Linux y
 # Mac HOME y, si no, la del perfil. -Platform es para las pruebas.
@@ -323,7 +323,7 @@ if (-not $Check -and $env:TYCON_HARNESS_LOCK_HELD -ne '1' -and (Test-Path $LockJ
 # Con -ReportJson <archivo>, cada pieza del arnés que queda en la máquina al terminar (la que escribió esta corrida Y la que
 # ya estaba) se anota `kind<TAB>where<TAB>id` en un temporal; Write-PieceReport arma el arreglo JSON `[{kind, where, id}]`
 # sin duplicados y lo escribe atómico — también en la salida temprana de «sin cambios en settings.json», que no llega al
-# sync de CLAUDE.md ni a Codex (lo que Windows hace). sync-claude-md-blocks.ps1 anota sus bloques y el espejo por
+# sync de CLAUDE.md ni a Codex (lo que Windows hace). agents-md-blocks.js anota sus bloques y el AGENTS.md por
 # TYCON_REPORT_PIECES. La lista declarada (con qué hace Windows): scripts/tests/fixtures/harness-managed-pieces.json.
 # Con -Check no se escribe nada; sin la opción, ni el temporal existe.
 $PiecesTmp = $null
@@ -340,8 +340,8 @@ function Record-Piece([string]$Kind, [string]$Where, [string]$Id) {
 # El plan para un programa (espejo del .sh)
 # ============================================================
 # Con -Check -PlanJson <archivo>, cada pieza que esta corrida escribiría, sacaría o dejaría como está se anota
-# `kind<TAB>where<TAB>id<TAB>action` (add · update · remove · keep) en un temporal; canonical-path.js anota los enlaces por
-# TYCON_PLAN_PIECES. Write-PlanJson arma `[{kind, where, id, action}]` sin repetidos y lo escribe atómico; una pieza que
+# `kind<TAB>where<TAB>id<TAB>action` (add · update · remove · keep) en un temporal; canonical-path.js anota los enlaces, y agents-md-blocks.js
+# los bloques, por TYCON_PLAN_PIECES. Write-PlanJson arma `[{kind, where, id, action}]` sin repetidos y lo escribe atómico; una pieza que
 # no se pudo anotar deja el plan sin escribir (sale 1). Lo lee `harness.js install`. Con -Check no se escribe nada más.
 $PlanTmp = $null
 $PlanIncomplete = $false
@@ -386,163 +386,6 @@ function Write-PlanJson {
         Remove-Item -LiteralPath $script:PlanTmp -ErrorAction SilentlyContinue
     }
 }
-# Los bloques de CLAUDE.md en el plan: con -Check el sync corre también con -Check y no anota nada, así que se calculan acá
-# con la regla del cuerpo del sync: entero en su lugar → keep; el marcador está y el cuerpo no → update; no está → add. Un bloque que pide una integración apagada no se anota (el sync no lo escribe).
-# Los marcadores de las primeras líneas de un bloque y su cuerpo (la regla de read_block del sync .sh y de Read-SyncBlock
-# del sync .ps1): `requires-integration` y `requires-profile`, uno de cada uno como mucho y en
-# cualquier orden; un marcador casi bien escrito (o repetido) es «no se pudo saber» y tampoco se copia.
-function Get-BlockMarkers([string]$Text) {
-    $lines = $Text.Split([char]10)
-    $req = $null; $prof = $null; $bad = $false; $i = 0
-    while ($i -lt $lines.Count) {
-        $m = [regex]::Match($lines[$i], '^<!--\s*requires-integration:\s*([a-z]+)\s*-->\s*$')
-        $p = [regex]::Match($lines[$i], '^<!--\s*requires-profile:\s*([a-z]+(?:\s*,\s*[a-z]+)*)\s*-->\s*$')
-        if ($m.Success -and $null -eq $req) { $req = $m.Groups[1].Value }
-        elseif ($p.Success -and $null -eq $prof) {
-            $prof = @($p.Groups[1].Value.Split(',') | ForEach-Object { $_.Trim() })
-            if (@($prof | Where-Object { @('minimal', 'full') -notcontains $_ }).Count) { $bad = $true }
-        }
-        elseif ($m.Success -or $p.Success) { $bad = $true }
-        else { break }
-        $i++
-    }
-    $rest = @(if ($i -lt $lines.Count) { $lines[$i..($lines.Count - 1)] })
-    if (-not $bad) {
-        for ($idx = 0; $idx -lt $rest.Count; $idx++) {
-            if (-not $rest[$idx].Trim()) { continue }
-            if ([regex]::IsMatch($rest[$idx], '^\s*<!--\s*requires-(integration|profile)\b', 'IgnoreCase')) {
-                $bad = $true
-                $rest = @(for ($k = 0; $k -lt $rest.Count; $k++) { if ($k -ne $idx) { $rest[$k] } })
-            }
-            break
-        }
-    }
-    return @{ Body = ($rest -join "`n").Trim("`n"); Requires = $req; Profiles = $prof; Bad = $bad }
-}
-# cómo contesta el asistente (idioma, estilo y tope), leído UNA vez del lector; $null si no se pudo saber
-$script:PlanResponse = $null
-function Get-PlanResponse([string]$Tree) {
-    if ($null -eq $script:PlanResponse) {
-        $script:PlanResponse = $false
-        try {
-            # lo leyó la tanda de la lectura (sin otro proceso de Node); sin tanda, una pregunta propia
-            if ($script:ReadBatch -and $script:ReadBatch['response']) { $rc = $script:ReadBatch['response'].Rc; $out = (Split-NativeLines (Get-ChunkText $script:ReadBatch['response'].Chunks 'o')) }
-            else { $out = & node (Join-Path (Join-Path (Join-Path $Tree 'scripts') 'lib') 'tycon-config.js') response --json 2>$null; $rc = $LASTEXITCODE }
-            if ($rc -eq 0) { $d = ($out | Out-String) | ConvertFrom-Json; if ($d -and $d.style -and $d.language -and $d.max_chars) { $script:PlanResponse = $d } }
-        } catch { }   # sin saber, el plan dice «keep» (lo que va a hacer el sync); el motivo lo dice el sync al correr
-
-    }
-    if ($script:PlanResponse) { return $script:PlanResponse } else { return $null }
-}
-function Record-BlocksPlan {
-    if (-not $script:PlanTmp -or $env:TYCON_NO_CLAUDEMD_SYNC -eq '1') { return }
-    try {
-        $tree = Split-Path -Parent $PSScriptRoot
-        $blocksDir = Join-Path $tree 'claude-md-blocks'
-        $target = $env:CLAUDE_MD_PATH
-        if (-not $target) { $target = Join-Path $script:TyconClaudeDir 'CLAUDE.md' }
-        if (-not (Test-Path $blocksDir)) { return }
-        # con \r\n pasados a \n, como los lee el sync: si no, un bloque con \r\n saldría «update» siempre
-        $content = if (Test-Path $target) { [IO.File]::ReadAllText($target).Replace("`r`n", "`n") } else { '' }
-        # cada bloque es un `.md` de la raíz; uno que declara `<!-- variants: response -->` toma su texto de
-        # la carpeta del mismo nombre, como lo lee el sync; orden por código de carácter, como el sync
-        $list = New-Object System.Collections.Generic.List[object]
-        foreach ($f in @(Get-ChildItem -Path $blocksDir -Filter '*.md' -File)) {
-            $isVariant = [bool]([regex]::Match([IO.File]::ReadAllText($f.FullName).Replace("`r`n", "`n"), '^(?:<!--\s*requires-(?:integration|profile):[^\n]*-->\n)*<!--\s*variants:\s*response\s*-->\s*(?:\n|$)').Success)
-            $list.Add([pscustomobject]@{ Name = [IO.Path]::GetFileNameWithoutExtension($f.Name); Path = $f.FullName; Variant = $isVariant })
-        }
-        # los bloques de los paquetes activos (`packs/<p>/<n>`), como los lista el sync; uno de paquete escrito que ya no
-        # corresponde es un «remove»; sin saber qué paquetes activa la organización, «keep»
-        $packRe = '<!--\s*TYCON_BLOCK:(packs/[^/\s>]+/[^/\s>]+)\s+START'
-        $packFiles = @(Get-ChildItem -Path (Join-Path $tree 'packs') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -Path (Join-Path $_.FullName 'claude-md-blocks') -Filter '*.md' -File -ErrorAction SilentlyContinue })
-        $packData = $null; $packAsked = $false
-        if ([regex]::IsMatch($content, $packRe) -or $packFiles.Count) {
-            $packAsked = $true
-            try {
-                $pout = & node (Join-Path (Join-Path (Join-Path $tree 'scripts') 'lib') 'pack-pieces.js') blocks --json --tree $tree 2>$null
-                if ($LASTEXITCODE -eq 0) { $pd = ($pout | Out-String) | ConvertFrom-Json; if ($pd -and $null -ne $pd.active) { $packData = $pd } }
-            } catch { }
-            if ($packData) { foreach ($b in @($packData.blocks)) { if ($b.name -and $b.file) { $list.Add([pscustomobject]@{ Name = [string]$b.name; Path = [string]$b.file; Variant = $false }) } } }
-        }
-        $list.Sort([Comparison[object]] { param($a, $b) [string]::CompareOrdinal($a.Name, $b.Name) })
-        $entries = $list.ToArray()   # (@($list) sobre una List genérica falla en pwsh)
-        $listed = @($entries | ForEach-Object { $_.Name })
-        foreach ($m in [regex]::Matches($content, $packRe)) {
-            $n = $m.Groups[1].Value
-            if ($listed -ccontains $n) { continue }
-            Record-Plan 'block' $target "TYCON_BLOCK:$n" $(if ($packAsked -and $packData) { 'remove' } else { 'keep' })
-        }
-        foreach ($e in $entries) {
-            $name = $e.Name
-            $present = $content.Contains("<!-- TYCON_BLOCK:$name START")
-            $blockFile = $e.Path; $fill = $null
-            $activeProfile = if ($ProfileState -eq 'ok') { if ($ProfileValue) { $ProfileValue } else { 'full' } } else { $null }
-            if ($e.Variant) {
-                # primero las condiciones del bloque (su archivo trae los marcadores), como el sync: apagado se saca, sin saber
-                # queda; recién prendido importa el texto que elige la configuración
-                $mkStub = Get-BlockMarkers ([IO.File]::ReadAllText($e.Path).Replace("`r`n", "`n"))
-                $stubOff = ($mkStub.Requires -and -not (Integ-Prendida $mkStub.Requires)) -or ($mkStub.Profiles -and $activeProfile -and ($mkStub.Profiles -notcontains $activeProfile))
-                if (-not $mkStub.Bad -and $stubOff) { if ($present) { Record-Plan 'block' $target "TYCON_BLOCK:$name" 'remove' }; continue }
-                if ($mkStub.Bad -or ($mkStub.Profiles -and -not $activeProfile) -or ($mkStub.Requires -and $IntegEstado -ne 'ok')) { if ($present) { Record-Plan 'block' $target "TYCON_BLOCK:$name" 'keep' }; continue }
-                # el texto que elige la configuración; sin poder elegirlo, el sync deja el bloque como estaba
-                $resp = Get-PlanResponse $tree
-                $blockFile = if ($resp) { Join-Path (Join-Path $blocksDir $name) "$($resp.style).$($resp.language).md" } else { $null }
-                if (-not $blockFile -or -not (Test-Path $blockFile)) { if ($present) { Record-Plan 'block' $target "TYCON_BLOCK:$name" 'keep' }; continue }
-                $fill = [long]$resp.max_chars
-            }
-            $mk = Get-BlockMarkers ([IO.File]::ReadAllText($blockFile).Replace("`r`n", "`n"))
-            # con la integración apagada, o el perfil activo fuera de la lista, el sync lo saca si ya estaba escrito: eso es
-            # un «remove» (espejo del .sh); con el perfil sin saber (o un marcador casi bien escrito) no se agrega ni se saca
-            $activeProfile = if ($ProfileState -eq 'ok') { if ($ProfileValue) { $ProfileValue } else { 'full' } } else { $null }
-            $off = ($mk.Requires -and -not (Integ-Prendida $mk.Requires)) -or ($mk.Profiles -and $activeProfile -and ($mk.Profiles -notcontains $activeProfile))
-            if (-not $mk.Bad -and $off) {
-                if ($present) { Record-Plan 'block' $target "TYCON_BLOCK:$name" 'remove' }
-                continue
-            }
-            if (($mk.Bad -or ($mk.Profiles -and -not $activeProfile)) -and -not $present) { continue }
-            $body = $mk.Body
-            if ($null -ne $fill) { $body = $body.Replace('{{max_chars}}', "$fill").Replace('{{max_lines}}', "$([long][Math]::Floor(($fill + 50) / 100))") }
-            # las filas con su integración, como las escribe el sync: prendida queda, apagada no; sin saber,
-            # queda si ya estaba en el CLAUDE.md
-            $end0 = "<!-- TYCON_BLOCK:$name END -->"
-            $i0 = $content.IndexOf("<!-- TYCON_BLOCK:$name START"); $j0 = if ($i0 -ge 0) { $content.IndexOf($end0, $i0) } else { -1 }
-            $prev = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-            if ($j0 -ge 0) { foreach ($l in $content.Substring($i0, $j0 - $i0).Split([char]10)) { [void]$prev.Add($l) } }
-            # el lugar de las filas de las herramientas de horas, como lo arma el sync: las filas de tabla de cada una, marcadas
-            # con su integracion; la elegida queda; la que no se pudo leer, si ya estaba
-            $timeTools = @(); $timeUnknown = @()
-            foreach ($d in @(Get-ChildItem -Path (Join-Path $PSScriptRoot '..\integrations') -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
-                if ($d.Name -cnotmatch '^[a-z0-9-]+\z' -or -not (Test-Path (Join-Path $d.FullName 'integration.json'))) { continue }
-                try { $mj = [IO.File]::ReadAllText((Join-Path $d.FullName 'integration.json')) | ConvertFrom-Json; if ($mj -isnot [array] -and $mj.kind -ceq 'timeTracking' -and $mj.name -ceq $d.Name) { $timeTools += $d.Name } }
-                catch { $timeTools += $d.Name; $timeUnknown += $d.Name }
-            }
-            $body = (@(foreach ($line in $body.Split([char]10)) {
-                if ($line.TrimEnd([char]13) -notmatch '^<!--\s*time-tool-rows\s*-->\s*$') { $line; continue }
-                foreach ($n in $timeTools) {
-                    $f = Join-Path (Join-Path (Join-Path $PSScriptRoot '..\integrations') $n) 'tool-names.md'
-                    if (-not (Test-Path $f)) { continue }
-                    try { foreach ($r in [IO.File]::ReadAllText($f).Split([char]10)) { $r = $r.TrimEnd(); if ($r -match '^\|.*\|\s*$' -and -not $r.Contains('<!--')) { "$r <!-- integration: $n -->" } } } catch { }
-                }
-            }) -join "`n")
-            $body = (@(foreach ($line in $body.Split([char]10)) {
-                $m = [regex]::Match($line, '^(.*\|)[ \t]*<!--\s*integration:\s*([a-z0-9-]+)\s*-->\s*$')
-                if (-not $m.Success) { $line; continue }
-                $row = $m.Groups[1].Value.TrimEnd()
-                $who = $m.Groups[2].Value
-                if ($timeTools -contains $who) {
-                    $planTool = [string]$Integ['timeTracking']
-                    if ($IntegEstado -eq 'ok' -and $planTool -cmatch '^[a-z0-9-]+\z' -and $timeUnknown -notcontains $who) { if ($planTool -ceq $who) { $row } } elseif ($prev.Contains($row)) { $row }
-                    continue
-                }
-                if ($IntegEstado -eq 'ok') { if (Integ-Prendida $who) { $row } } elseif ($prev.Contains($row)) { $row }
-            }) -join "`n")
-            $src = if ($name -match '^packs/([^/]+)/([^/]+)$') { "packs/$($Matches[1])/claude-md-blocks/$($Matches[2]).md" } else { "claude-md-blocks/$name.md" }
-            $start = "<!-- TYCON_BLOCK:$name START — generado por scripts/setup/sync-claude-md-blocks.sh del arnés · NO EDITAR A MANO (se pisa en el próximo SessionStart); editá $src y commiteá -->"
-            $action = if ($content.Contains("$start`n$body`n<!-- TYCON_BLOCK:$name END -->")) { 'keep' } elseif ($present) { 'update' } else { 'add' }
-            Record-Plan 'block' $target "TYCON_BLOCK:$name" $action
-        }
-    } catch { $script:PlanIncomplete = $true }
-}
 function Write-PieceReport {
     if (-not $script:PiecesTmp) { return }
     try {
@@ -568,7 +411,7 @@ function Write-PieceReport {
         $script:PiecesTmp = $null
     }
 }
-# Cada corrida llega a sync-claude-md-blocks.ps1, que es quien anota los bloques (no hay salida temprana que los salte).
+# Cada corrida llega a agents-md-blocks.js, que es quien anota los bloques (no hay salida temprana que los salte).
 # La prueba es T18 F10 de harness-uninstall.test.sh, por ejecución.
 
 # ── El lugar del arnés: tycon-harness en la carpeta de Claude Code, y el nombre viejo (espejo del .sh) ──
@@ -612,8 +455,6 @@ if (-not $Link) {
     if (Test-Path $cfgJs) {
         $readSteps += @{ id = 'integrations'; script = 'tycon-config'; args = @('integrations', '--json') }
         $readSteps += @{ id = 'profile'; script = 'tycon-config'; args = @('get', 'install.profile') }
-        # cómo contesta el asistente: lo usan el plan y el sync de bloques, en la misma tanda
-        $readSteps += @{ id = 'response'; script = 'tycon-config'; args = @('response', '--json') }
     }
     if (-not $ClaudeOff -and $script:PiecesTmp -and (Test-Path $rutaCanonica)) {
         $readSteps += @{ id = 'pieces'; script = 'canonical-path'; args = @('--place-pieces', '--home', (Get-TyconHome)) }
@@ -970,8 +811,6 @@ if ($PiecesTmp -and $env:TYCON_THIRD_PARTY -ne '0') {
 # ============================================================
 $IntegEstado = 'sin-lector'
 $Integ = @{}
-# lo que contestó el lector (su código y su salida), para el sync de bloques: no vuelve a preguntar
-$CfgIntegRc = $null; $CfgIntegOut = $null
 if ((Test-Path $cfgJs) -and (Get-Command node -ErrorAction SilentlyContinue)) {
     try {
         if ($ReadBatch -and $ReadBatch['integrations']) {
@@ -987,7 +826,6 @@ if ((Test-Path $cfgJs) -and (Get-Command node -ErrorAction SilentlyContinue)) {
             try { $out = & node $cfgJs integrations --json 2>$errTmp; $rc = $LASTEXITCODE } finally { $ErrorActionPreference = $eap }
             $err = if (Test-Path $errTmp) { (Get-Content $errTmp -Raw -ErrorAction SilentlyContinue); Remove-Item $errTmp -ErrorAction SilentlyContinue } else { '' }
         }
-        $CfgIntegRc = $rc; $CfgIntegOut = ($out | Out-String)
         if ($rc -eq 0) {
             $j = ($out | Out-String) | ConvertFrom-Json
             foreach ($p in $j.PSObject.Properties) { $Integ[$p.Name] = $p.Value }
@@ -1016,16 +854,14 @@ function Integ-Prendida([string]$k) {
 # su variable en `1`. Rota o sin lector: lo que depende del perfil QUEDA COMO ESTÁ (ni se registra ni se saca), y se dice.
 # Este instalador filtra SUS listas: lo que en Windows no registra en full tampoco aparece en minimal.
 $ProfileState = 'sin-lector'; $ProfileValue = $null
-$CfgProfileRc = $null; $CfgProfileOut = $null   # para el sync de bloques, como $CfgIntegRc
 if ((Test-Path $cfgJs) -and (Get-Command node -ErrorAction SilentlyContinue)) {
     if ($ReadBatch -and $ReadBatch['profile']) {
         # lo leyó la tanda de la lectura (más arriba): la misma llamada
         $pOut = ((Split-NativeLines (Get-ChunkText $ReadBatch['profile'].Chunks 'o')) | Out-String).Trim(); $pRc = $ReadBatch['profile'].Rc
-        $CfgProfileRc = $pRc; $CfgProfileOut = $pOut
     } else {
         $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         # con catch: un try/finally solo dejaría pasar lo que tira y mataría el instalador con el candado tomado
-        try { $pOut = ((& node $cfgJs get install.profile 2>$null) | Out-String).Trim(); $pRc = $LASTEXITCODE; $CfgProfileRc = $pRc; $CfgProfileOut = $pOut }
+        try { $pOut = ((& node $cfgJs get install.profile 2>$null) | Out-String).Trim(); $pRc = $LASTEXITCODE }
         catch { $pOut = ''; $pRc = -1 } finally { $ErrorActionPreference = $eap }
     }
     if ($pRc -eq 3) { $ProfileState = 'ok' }
@@ -1188,7 +1024,6 @@ if ($Check) {
         Write-Host "⚠ tycon: $($Removed.Count) hooks reemplazados o apagados siguen en settings.json — corré install-tycon-hooks.ps1"
         foreach ($r in $Removed) { Write-Host "  - $($r.event) → $($r.relpath)  [$($r.why)]" }
     }
-    Record-BlocksPlan   # el plan de los bloques de CLAUDE.md: el sync con -Check no anota nada
 } else {
     if ($Added.Count -gt 0) {
         Write-Host "✓ tycon: instalé $($Added.Count) hook(s) en ~/.claude/settings.json"
@@ -1244,22 +1079,20 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
 
 # ============================================================
 # Bloques team-wide de ~/.claude/CLAUDE.md.
-# Ver el header de sync-claude-md-blocks.sh para el porqué. Quirúrgico sobre sus
-# propios marcadores TYCON_BLOCK:<nombre>; fail-open. Opt-out: TYCON_NO_CLAUDEMD_SYNC=1.
+# Los escribe setup/agents-md-blocks.js --claude, el mismo programa en Mac, Linux y Windows (ahí están las reglas): sólo toca
+# lo que está entre sus marcadores TYCON_BLOCK:<nombre>. Anota él sus piezas y su parte del plan, y sale 0 aunque no haya
+# podido (lo dice). Otra salida es que Node no lo corrió: se dice, y el plan queda incompleto. Apagar: TYCON_NO_CLAUDEMD_SYNC=1.
 # ============================================================
-$syncBlocks = Join-Path (Join-Path $PSScriptRoot 'setup') 'sync-claude-md-blocks.ps1'
-if (Test-Path $syncBlocks) {
-    # con -Check revisa sin escribir: dice qué bloque está desactualizado
-    # lo que el lector de configuración ya contestó: el sync no vuelve a preguntarle a Node. Sólo si este sync
-    # sabe recibirlo (una copia parcial con el sync de antes lo llamaría con un parámetro que no conoce y no correría).
-    $syncGiven = @{}
-    if ($null -ne $CfgProfileRc) { $syncGiven.ProfileRc = $CfgProfileRc; $syncGiven.ProfileOut = $CfgProfileOut }
-    if ($null -ne $CfgIntegRc) { $syncGiven.IntegRc = $CfgIntegRc; $syncGiven.IntegOut = $CfgIntegOut }
-    if ($script:ReadBatch -and $script:ReadBatch['response']) { $syncGiven.RespRc = $script:ReadBatch['response'].Rc; $syncGiven.RespOut = ((Split-NativeLines (Get-ChunkText $script:ReadBatch['response'].Chunks 'o')) | Out-String) }
-    $syncArgs = @{}
-    if ($Check) { $syncArgs.Check = $true }
-    try { if ($syncGiven.Count -and (Get-Command $syncBlocks -ErrorAction Stop).Parameters.ContainsKey('Given')) { $syncArgs.Given = $syncGiven } } catch { }
-    try { & $syncBlocks @syncArgs } catch { }
+$blocksJs = Join-Path (Join-Path $PSScriptRoot 'setup') 'agents-md-blocks.js'
+if ($env:TYCON_NO_CLAUDEMD_SYNC -ne '1') {   # si el programa falta, node sale con error y se dice abajo
+    $blArgs = @('--claude'); if ($Check) { $blArgs += '--check' }   # con -Check mira sin escribir: dice qué bloque está desactualizado
+    $blRc = -1
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & node $blocksJs @blArgs; $blRc = $LASTEXITCODE } catch { } finally { $ErrorActionPreference = $eap }
+    if ($blRc -ne 0) {
+        Write-Host "⚠ tycon: los bloques de CLAUDE.md no se pusieron al día (node salió $blRc)"
+        $PlanIncomplete = $true
+    }
 }
 
 # La línea de ~/.claude/CLAUDE.md que carga el índice de guías: el índice es INDEX.md y README.md es la
