@@ -132,7 +132,10 @@ const pedir = (casa, cmd, o = {}) => ow.decidir({ plataforma: 'darwin', evento: 
 const CONTROL_DEL_GUION = () => null;
 const registros =(casa) => { try { return fs.readdirSync(ow.carpeta(casa)); } catch (_) { return []; } };
 const vigentes = (casa) => registros(casa).filter((f) => f.endsWith('.json'));
-const gates = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// los pasos de gates.log y, detrás, las firmas, que viven en el registro común
+const pasos = (casa) => { try { return fs.readFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+const firmadas = (casa) => require('../lib/signature-log.js').firmas(path.join(casa, '.claude', '.tycon-pipeline')).firmas.map((f) => f.renglon);
+const gates = (casa) => [...pasos(casa).filter((g) => !/-signed$/.test(g.name)), ...firmadas(casa)];
 
 // cada firma `guion` con su forma canónica: [firma, comando, argv del guion]
 // la ventana de runtime-waiver muestra los criterios de una historia de verdad
@@ -1871,7 +1874,7 @@ test('OwnerWindow_MarcaDeLaVentanaPuestaAMano_NoFirma', (t) => {
   for (const k of ['CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
   const plan = spawnSync(process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'ses-w'], { cwd: repo, env, encoding: 'utf8', input: 'gato luna reloj\n', timeout: 60000 });
   assert.strictEqual(plan.status, 2, `${plan.stdout}${plan.stderr}`);
-  assert.ok(!fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').includes('plan-approval-signed'), 'no firmó el plan');
+  assert.ok(!gates(home).some((g) => g.name === 'plan-approval-signed'), 'no firmó el plan');
   // el portón, con los argumentos por el ambiente como los pasa la ventana: los lee, y sin la ventana nueva no firma
   const argv = JSON.stringify(['approve', '--root', repo, '--file', 'specs/story-9.97-ventana.md', '--terminal']);
   const ctl = spawnSync('bash', [CONTROLES, 'approve'], { cwd: repo, env: { ...env, BASE_CONTROLS_WINDOW_ARGS: argv }, encoding: 'utf8', input: 'gato luna reloj\n', timeout: 60000 });
@@ -3626,11 +3629,13 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
   // con un «aprobado» escrito, que sigue con la revisión de la consola (con un click, el guion no la mira)
   const pedido = '{"reason":"subir el tope ñandú","maxFiles":9}';
   const cmd = `node ${MARKER} adhoc set '${pedido}' --for-session ses-a`;
-  const sin = pedirWin(casaNueva(t), cmd, { evento: DE_LA_PROPIA });
+  const casaSin = casaNueva(t);
+  const sin = pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA });
   assert.strictEqual(sin.decision, 'deny', sin.texto);
   assert.deepStrictEqual(sin.firmas, [SOBRE_CUPO]);
   assert.ok(sin.cuadro && sin.cuadro.clickDelDueno && sin.texto.includes(sin.cuadro.pregunta), 'trae el cuadro entero');
-  assert.match(sin.texto, /--terminal/, 'ofrece la terminal');
+  assert.doesNotMatch(sin.texto, /--terminal/, 'la primera vez, sólo el cuadro');
+  assert.match(pedirWin(casaSin, cmd, { evento: DE_LA_PROPIA }).texto, /--terminal/, 'el mismo cuadro otra vez: ofrece la terminal');
   const casa = casaNueva(t);
   const r = pedirWin(casa, cmd, { evento: DE_LA_PROPIA, aprobaciones: conMensaje() });
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], r.texto);
@@ -3641,12 +3646,15 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
 
 test('Windows_SinAprobacion_NiegaConElCuadroYLaTerminal_NuncaLaVentana', (t) => {
   const casa = casaNueva(t);
-  for (const modo of ['default', 'acceptEdits', 'plan', 'bypassPermissions']) {
+  // el mismo cuadro pedido otra vez en la misma casa: la terminal sale desde el segundo pedido, nunca en el primero
+  for (const [vez, modo] of ['default', 'acceptEdits', 'plan', 'bypassPermissions'].entries()) {
     const r = pedirWin(casa, W_ADHOC, { evento: { permission_mode: modo } });
     assert.strictEqual(r.decision, 'deny', `${modo}: ni ventana ni hecho y avisado`);
     assert.match(r.texto, /en Windows la ventana de permiso no firma/);
     assert.ok(r.cuadro && r.texto.includes(r.cuadro.pregunta), 'da el cuadro');
-    assert.match(r.texto, /adhoc set --reason "<motivo>" \[--max-files N\] --data sin-cambio --file <ruta> --terminal --for-session <id>/, 'y el comando de la terminal');
+    const terminal = /adhoc set --reason "<motivo>" \[--max-files N\] --data sin-cambio --file <ruta> --terminal --for-session <id>/;
+    if (vez === 0) assert.doesNotMatch(r.texto, terminal, 'la primera vez, sólo el cuadro');
+    else assert.match(r.texto, terminal, 'y el comando de la terminal');
   }
   assert.strictEqual(vigentes(casa).length, 0, 'no queda un pedido escrito');
 });
@@ -5131,7 +5139,8 @@ test('OwnerWindow_Box_ShowsMeasuredWithinCut @story-8.260 @ac-25', () => {
 // avisa si lo tenía o si no se pudo saber. Nada de lo que se acepta cambia: lo atado a la terminal sigue ahí y la delegación
 // no firma lo delicado.
 
-const firmasDe = (casa) => { try { return fs.readFileSync(require('../lib/signature-log.js').logPath(casa), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// las firmas del registro común, sin los sucesos (la designación y las respuestas también viven ahí)
+const firmasDe = (casa) => { try { return fs.readFileSync(require('../lib/signature-log.js').logPath(casa), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((r) => r.event == null); } catch (_) { return []; } };
 /** El registro de sesión del proceso, donde Claude Code anota `bridgeSessionId` con el control remoto encendido. */
 function conProceso(casa, sesion, { pid = 100, bridge = true } = {}) {
   const dir = path.join(casa, '.claude', 'sessions');

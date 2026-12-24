@@ -303,7 +303,7 @@ El freno que impide **promover a producción un paquete MENOR que el instalado**
 
 _(scripts/ci/growth-census.js + scripts/ci/growth-census.json + scripts/tests/growth-census.test.js)_
 
-¿El arnés creció? Cuenta el árbol real —líneas y archivos de código, renglones copiados, funciones repetidas, archivos
+¿El arnés creció? Cuenta el árbol real —líneas de código, renglones copiados, funciones repetidas, archivos
 que llaman a git por su cuenta, controles, ganchos, bibliotecas del freno de escrituras, los cuatro archivos más
 grandes— y compara cada número con su techo. 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en
 rojo si un contador pasa su techo. Por qué: la regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los
@@ -596,13 +596,9 @@ Un `ls` a la carpeta equivocada devuelve **vacío**, y ese vacío se lee como *�
 
 Al abrir la sesión, le dice al modelo qué código del repo está deprecado, con su nivel y su motivo, y la regla. Un agente que busca «cómo se hace X acá» encuentra el código viejo y lo copia. Si el repo lo declara (clave `deprecated` de `.tycon/advisors.yaml`, commiteada), el arranque lo dice antes de que busque. Una vez por día y repo avisa las entradas que ya no apuntan a nada o pasaron su fecha de revisión.
 
-## scripts/hooks/deprecated-read-notice.js
-
-Cuando el agente lee un archivo deprecado, le agrega el motivo y que no lo use de ejemplo. La lista del arranque se pierde entre muchas cosas; el aviso llega justo cuando el archivo entra en la conversación. Una vez por archivo y sesión.
-
 ## skills/tycon-pipeline/scripts/lib/deprecated.js
 
-Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo. Una sola respuesta para todos los que la necesitan: el arranque, el aviso al leer, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
+Contesta «¿esta ruta está deprecada?»: la lista commiteada del repo y la marca `harness-deprecated:` en la cabecera de un archivo. Una sola respuesta para todos los que la necesitan: el arranque, los revisores, el validador (VAL-C9), mech-check (DEPR-W1), el freno de edición y la noche. Lo que no puede mirar no clasifica nada.
 
 ## skills/tycon-pipeline/scripts/on-deprecated-edit.js
 

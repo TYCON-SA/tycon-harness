@@ -302,3 +302,25 @@ test('ControlesDelDia_LaLineaDelParteEntraEnElResumenDeLaManana', (t) => {
   assert.strictEqual(seccionExtra(mala, 1), 'Controles que cambiaron en main: ?');
   for (const malos of [['--line', '--json'], ['--since', '2026-11-09'], ['--controls']]) assert.throws(() => dc.parseArgs([...malos, '--repo', r.repo]));
 });
+
+// 🔴 Falla con: un camino corto del arnés abierto o ampliado sin aviso al dueño que no sale en el parte, uno de otro día que
+//    sale, otro renglón de adhoc.log contado, o un registro que no se leyó publicado como 0 (T-2200).
+test('ControlesDelDia_ElParteCuentaLosCaminosCortosSinAviso — T-2200', (t) => {
+  const { casa, estado } = casaNueva(t);
+  const r = repoNuevo(t, casa);
+  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
+  assert.strictEqual(dc.parte(p).caminos_sin_aviso, null, 'sin el registro: no medido');
+  assert.match(dc.textoDelParte(dc.parte(p)), /sin aviso al dueño, en esta máquina: no medido\./);
+  const motivo = 'T-1: arreglo del aviso';
+  escribir(estado, 'adhoc.log', jsonl([
+    { ts: '2026-11-09T10:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'abrio', destino: 'ses-a', reason: motivo, texto: 'Arreglo rápido: la coordinadora abrió…' },
+    { ts: '2026-11-09T11:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'sumo', destino: 'ses-a', reason: motivo },
+    { ts: '2026-11-08T11:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'abrio', destino: 'ses-b', reason: 'el de ayer' },
+    { ts: '2026-11-09T12:00:00Z', kind: 'ADHOC_SET', reason: 'otro renglón' },
+    'un renglón roto',
+  ]));
+  const m = dc.parte(p);
+  assert.deepStrictEqual(m.caminos_sin_aviso, { total: 2, cuales: [{ destino: 'ses-a', que: 'abrio', reason: motivo }, { destino: 'ses-a', que: 'sumo', reason: motivo }] });
+  assert.match(dc.textoDelParte(m), /^- Caminos cortos del arnés abiertos o ampliados sin aviso al dueño, en esta máquina: 2 \(sesión ses-a \(abierto\): «T-1: arreglo del aviso»; sesión ses-a \(ampliado\): «T-1: arreglo del aviso»\)\.$/m);
+  assert.match(dc.textoDelParte(dc.parte({ ...p, desde: '2026-11-10', hasta: '2026-11-10' })), /sin aviso al dueño, en esta máquina: 0\./, 'con el registro y nada ese día: 0');
+});

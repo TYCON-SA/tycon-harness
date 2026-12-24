@@ -135,8 +135,8 @@ DE_INTEGRACION="engram-pre-commit.sh engram-drift-notice.js integrations/clockif
 CASA9="$T/casa9"; mkdir -p "$CASA9"
 # la herramienta de horas va con su llave de hoy: sin ella, una llave vieja del perfil del equipo agrega su aviso a la
 # salida que se compara
-# los cinco avisos que nacen apagados (optin con default off, T-1323) se registran en Codex sólo con su variable en 1
-OPTIN_APAGADOS="TYCON_PUSH_GHOST TYCON_WAIT_NOTICE TYCON_MISSING_PATH_NOTICE TYCON_DEPRECATED_READ_NOTICE TYCON_FAILED_QUERY_NOTICE"
+# los cuatro avisos que nacen apagados (optin con default off, T-1323) se registran en Codex sólo con su variable en 1
+OPTIN_APAGADOS="TYCON_PUSH_GHOST TYCON_WAIT_NOTICE TYCON_MISSING_PATH_NOTICE TYCON_FAILED_QUERY_NOTICE"
 APAGADAS="TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TRACKING=none TYCON_NIGHTLY=0 TYCON_CODEGRAPH=0 TYCON_MAILBOX=0 TYCON_INSTINCTS=0$(for v in $OPTIN_APAGADOS; do printf ' %s=0' "$v"; done)"
 PRENDIDAS="TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"
 desplegar_arbol() { # <codex home> <VAR=valor…>: el despliegue del árbol de verdad
@@ -159,7 +159,7 @@ else
   mal "C-09 salida $RC; quedaron registrados:${SOBRAN:- (ninguno)}; safety-guard $(cuantos safety-guard-pre.sh "$T/h9/hooks.json") y codegraph $(cuantos codegraph-session-hook.sh "$T/h9/hooks.json") vez/veces"; tail -3 "$T/out9"
 fi
 
-# C-10 · con las cuatro prendidas y los cinco avisos opt-in en 1, el fragmento entero, más los hooks de Codex de la integración de horas elegida
+# C-10 · con las cuatro prendidas y los cuatro avisos opt-in en 1, el fragmento entero, más los hooks de Codex de la integración de horas elegida
 # (Clockify, por la llave vieja) y los de los instintos, que declaran sus manifiestos
 de_codex() { node -e 'const m=require(process.argv[1]);console.log(m.hooks.filter((h)=>!h.tools||h.tools.includes("codex")).length)' "$1"; }
 DE_HORAS=$(de_codex "$RAIZ/integrations/clockify/integration.json")
@@ -195,14 +195,14 @@ fi
 
 # C-13 · la paridad Claude↔Codex espera lo MISMO que se despliega: sobre el Codex de C-09, la superficie de hooks en
 # verde y diciendo cuántos no van por su integración apagada (los dos de Solidtime cuentan: sin herramienta de horas
-# elegida, tampoco van) o por su variable apagada (los cinco avisos opt-in: 12 + 5)
+# elegida, tampoco van) o por su variable apagada (los cuatro avisos opt-in: 12 + 4)
 # shellcheck disable=SC2086
 PAR="$(env -u TYCON_ENGRAM_HOOK HOME="$CASA9" USERPROFILE="$CASA9" CODEX_HOME="$T/h9" $APAGADAS node -e '
   const p = require(process.argv[1]);
   const s = p.collect(p.buildCtx({ tools: ["claude", "codex"], recorded: true })).find((x) => x.name === "hooks");
   console.log(`${s.ok}|${s.detail}`);' "$RAIZ/scripts/lib/harness-parity.js" 2>&1)"
 case "$PAR" in
-  "true|"*"17 sin registrar por su integración o su variable apagada"*) ok "C-13 la paridad da verde la superficie de hooks y cuenta los 17 que no van ($PAR)" ;;
+  "true|"*"16 sin registrar por su integración o su variable apagada"*) ok "C-13 la paridad da verde la superficie de hooks y cuenta los 16 que no van ($PAR)" ;;
   *) mal "C-13 la paridad de hooks dice: $PAR" ;;
 esac
 

@@ -372,7 +372,7 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 ## scripts/metrics/daily-control-changes.js
 
-**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron, qué renglón se sumó a qué lista y qué formas de las que firma el dueño toca cada entrada. Los lunes suma los clicks de la semana.
+**Qué es:** El parte del día: los controles que cambiaron ayer en main, con o sin constancia, los que se borraron, qué renglón se sumó a qué lista y qué formas de las que firma el dueño toca cada entrada, y cuántos caminos cortos de los repos del arnés se abrieron o ampliaron sin aviso al dueño en esta máquina, y cuáles. Los lunes suma los clicks de la semana.
 
 **Por qué existe:** Para pedir menos firmas hace falta ver al día siguiente qué control entró sin una. Sólo lee, y lo que no pudo medir sale «no medido».
 
@@ -455,16 +455,6 @@ _(pipelines/azure-pipelines-tablero.yml + scripts/nightly/dashboard/seal.js + sc
 **Dónde se prueba:** sin suite propia
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscontrols-benchreport-namejs)
-
-## scripts/hooks/pending-outside-notice.js
-
-**Qué es:** Avisa al abrir la sesión si un commit de los últimos 7 días escribió una deuda o una propuesta de guía en `tasks/todo.md` o en `guides/guide-update-proposals.md`, congelados desde la mudanza de los pendientes (T-596).
-
-**Por qué existe:** El tablero es la única fuente de los pendientes: lo que se escribe en el archivo viejo no lo ve nadie.
-
-**Quién la usa:** El arranque, en el repo de la sesión. Compara por clave con el commit anterior: reescribir, cerrar o mover no cuenta. Medido contra el mes anterior: ningún falso, por eso no va en sombra. Se apaga con `TYCON_PENDING_OUTSIDE_NOTICE=0`.
-
-**Dónde se prueba:** `scripts/tests/pending-outside-door.test.js`
 
 ## scripts/tools/pending.js
 

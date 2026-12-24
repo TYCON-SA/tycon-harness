@@ -423,7 +423,8 @@ function archivoQueCorre(argv, { cwd, raiz }) {
   if (chdir) cwd = path.resolve(cwd, raiz ? String(chdir).split('{raiz}').join(raiz) : String(chdir));
   const toks = sinEnvoltura.map((a) => (raiz ? String(a).split('{raiz}').join(raiz) : String(a)));
   let i = 0;
-  if (toks[0] && INTERPRETES.test(path.basename(toks[0]))) {
+  // el nombre del programa con la regla común del freno: sin la carpeta, en minúsculas y sin `.exe` (en Windows, `node.exe`)
+  if (toks[0] && INTERPRETES.test(require('./bash-gate-expansions.js').nombreDeComando(toks[0]))) {
     i = 1;
     // las opciones del intérprete, con su valor cuando lo llevan aparte (`node -r ./setup.js tool.js`)
     while (toks[i] && toks[i].startsWith('-')) i += CON_VALOR.has(toks[i]) ? 2 : 1;
@@ -1428,7 +1429,7 @@ if (require.main === module) {
         const r = require('./run-dir.js').rutasDeLaCorrida(m);
         const abs = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : null);
         const repo = abs(r.repoPath);
-        runDir = abs(r.runDir) || (m.storyId && repo ? require('../pipeline.js').resolveRunDir(repo, String(m.storyId), true, abs(r.storyPath) || undefined, { marker: m }) : null);
+        runDir = abs(r.runDir) || (m.storyId && repo ? require('./run-dir.js').resolveRunDir(repo, String(m.storyId), true, abs(r.storyPath) || undefined, { marker: m }) : null);
       } catch (_) { runDir = null; }
     }
     if (!runDir) {

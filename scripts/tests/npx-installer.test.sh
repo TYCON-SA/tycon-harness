@@ -314,9 +314,11 @@ else no "8.46 T14 la línea con una URL con credencial (rc $RC): $(brief "$BASE/
 run_ix "--team=https://persona:CLAVE${A}CON-ARROBA${A}dev.azure.com/acme/proy/_git/perfil" > "$BASE/t14eq.out" 2>&1; RC=$?
 run_ix --team "HTTPS://persona:CLAVE-MAYUS${A}github.com/acme/perfil" --packs "it's" > "$BASE/t14may.out" 2>&1; RC2=$?
 run_ix --repo "https://persona:CLAVE-REPO${A}github.com/acme/arnes" > "$BASE/t14repo.out" 2>&1; RC3=$?
+# la comilla simple, como la lee la consola de cada sistema: PowerShell la dobla, bash la cierra y la escapa
+COMILLA="'it'\\''s'"; [ "$EN_WINDOWS" = 1 ] && COMILLA="'it''s'"
 if ! grep -q 'CLAVE' "$BASE/t14eq.out" && [ "$RC" -eq 2 ] && grep -qF 'https://dev.azure.com/acme/proy/_git/perfil' "$BASE/t14eq.out" \
    && ! grep -q 'CLAVE-REPO' "$BASE/t14repo.out" && [ "$RC3" -eq 2 ] && grep -qF 'https://github.com/acme/arnes' "$BASE/t14repo.out" \
-   && ! grep -q 'CLAVE-MAYUS' "$BASE/t14may.out" && [ "$RC2" -eq 2 ] && grep -qF "'it'\\''s'" "$BASE/t14may.out"; then ok "8.46 T14 tampoco con --team=URL, una clave con @ o el esquema en mayúsculas; una comilla simple queda bien entrecomillada"
+   && ! grep -q 'CLAVE-MAYUS' "$BASE/t14may.out" && [ "$RC2" -eq 2 ] && grep -qF -- "$COMILLA" "$BASE/t14may.out"; then ok "8.46 T14 tampoco con --team=URL, una clave con @ o el esquema en mayúsculas; una comilla simple queda bien entrecomillada"
 else no "8.46 T14 credencial en --team=URL, --repo o mayúsculas (rc $RC/$RC2/$RC3): $(brief "$BASE/t14eq.out" 200) | $(brief "$BASE/t14may.out" 200)"; fi
 # (T12) sin Claude Code ni Codex: 1 con las órdenes, sin bajar nada; con --tool no se mira
 harness_lab_tools none; harness_lab_tools_fresh_home; fresh846; : > "$LAB_RELEASE_LOG"

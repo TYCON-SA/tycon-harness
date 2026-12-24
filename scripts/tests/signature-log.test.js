@@ -6,7 +6,7 @@
  * También los escapes (`appendEscape`, `readEscapes`): el renglón tal cual en bypass.log y, en el común de la misma
  * carpeta, un renglón de suceso `{ ts, event: 'escape', escape }`. Cada escritor pasa por esa función y nadie más escribe
  * bypass.log; ningún lector de firmas cuenta un escape (la poda, la lista de espera, run-signatures, el costo del dueño, la
- * tabla de controles y la lectura doble de los frenos); los informes leen los dos sin contar dos veces el mismo escape, y
+ * tabla de controles y los frenos); los informes leen los dos sin contar dos veces el mismo escape, y
  * una máquina con sólo el bypass.log de antes ve lo mismo.
  *
  * Las firmas, en proceso: la casa, la hora y la huella de la máquina se pasan como parámetros. Los escapes, con carpetas
@@ -166,13 +166,12 @@ test('el registro común no se escribe a mano: el freno de la carpeta de estado 
 
 // --- las firmas de los guiones pasan por firmar() de owner-window --------------------------------------------------
 
-test('firmar por la ventana deja su renglón -signed en gates.log y el renglón común', (t) => {
+test('firmar por la ventana deja la firma sólo en el registro común, y gates.log no se escribe', (t) => {
   const casa = casaNueva(t);
   ow.firmar({ firma: 'save', via: 'ventana', sesion: 'ses-c', destino: 'ses-a', resumen: 'guardar', casa, ahora: AHORA, huella: HUELLA, persona: 'acme' });
   const estado = path.dirname(log.logPath(casa));
-  const gates = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x));
-  assert.strictEqual(gates.length, 1);
-  assert.strictEqual(gates[0].name, 'save-signed');
+  assert.strictEqual(fs.existsSync(path.join(estado, 'gates.log')), false);
+  assert.deepStrictEqual(log.firmas(estado).firmas.map((f) => f.renglon.name), ['save-signed']);
   const [l] = renglones(casa);
   assert.strictEqual(l.signature, 'save');
   assert.strictEqual(l.via, 'window');
@@ -220,15 +219,15 @@ test('el guion que anota en su propio gates.log (sin casa) deja el renglón com�
   assert.strictEqual(escritos[0].home, casa);
 });
 
-test('si el registro común no se puede escribir, la firma sigue y avisa', (t) => {
+// 🔴 Falla con: una firma que sigue sin quedar en el único registro donde los frenos la buscan.
+test('si el registro común no se puede escribir, la firma no se da: el comando falla a la vista', (t) => {
   const casa = casaNueva(t);
-  const propio = [];
-  const avisos = [];
-  ow.firmar({ firma: 'save', via: 'ventana', sesion: 'ses-c', destino: 'ses-a', casa, ahora: AHORA, huella: HUELLA, persona: 'acme',
-    anotar: (r) => propio.push(r), appendSignature: () => ({ ok: false, error: 'disco lleno' }), avisar: (m) => avisos.push(m) });
-  assert.strictEqual(propio.length, 1);
-  assert.strictEqual(avisos.length, 1);
-  assert.match(avisos[0], /disco lleno/);
+  assert.throws(() => ow.firmar({ firma: 'save', via: 'ventana', sesion: 'ses-c', destino: 'ses-a', casa, ahora: AHORA, huella: HUELLA, persona: 'acme',
+    anotar: (r) => r, appendSignature: () => ({ ok: false, error: 'disco lleno' }) }), /la firma no quedó en el registro común de firmas: disco lleno/);
+  // con el registro de verdad y una carpeta en su lugar, igual
+  fs.mkdirSync(log.logPath(casa), { recursive: true });
+  assert.throws(() => ow.firmar({ firma: 'save', via: 'ventana', sesion: 'ses-c', destino: 'ses-a', casa, ahora: AHORA, huella: HUELLA, persona: 'acme' }),
+    /no quedó en el registro común de firmas/);
 });
 
 // 🔴 Mutaciones: no escribir la clave del pedido, escribirla aunque no la pasen, o que `exigir` la calcule con
@@ -501,7 +500,7 @@ test('W5 marker.js: el modo previo escribe los dos sólo si el comando se niega;
 // ── los lectores de firmas ────────────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: un escape que deja viva una corrida para la poda, cierra un renglón de la lista, entra a las firmas de
-//    una ejecución o al costo del dueño, o corre el corte de la lectura doble.
+//    una ejecución o al costo del dueño, o vale como firma para un freno.
 test('L1 ningún lector de firmas cuenta un escape, aunque el escape nombre a la sesión', (t) => {
   const home = tmpDir(t, 'escapes-home-');
   const state = stateDirOf(home);
@@ -514,10 +513,13 @@ test('L1 ningún lector de firmas cuenta un escape, aunque el escape nombre a la
   // la poda
   assert.deepStrictEqual(log.lastSignatureFor('ses-a', { paths: [path.join(state, 'signatures.jsonl')], now: NOW }), { ts: null });
   assert.deepStrictEqual(log.signedSince('ses-a', state, NOW - 3600000), { viva: false });
-  // la lectura doble de los frenos: sin v 2 de una firma, lee lo mismo que antes
+  // los frenos: sólo la firma, que estaba en gates.log
   const gates = [{ ts: iso(NOW - 90000), name: 'manual-test-signed', status: 'ok', via: 'ventana', sesion: 'ses-a', destino: 'ses-a', resumen: 'x' }];
-  assert.strictEqual(log.conFirmasDelComun(state, gates), gates);
-  assert.deepStrictEqual(log.conFirmasDelComun(state, gates, { cualquiera: true }), gates);
+  const otra = tmpDir(t, 'escapes-firmas-');
+  fs.copyFileSync(path.join(state, 'signatures.jsonl'), path.join(otra, 'signatures.jsonl'));
+  assert.deepStrictEqual(log.firmas(otra, { cualquiera: true }).firmas, []);
+  fs.writeFileSync(path.join(otra, 'gates.log'), JSON.stringify(gates[0]));
+  for (const opciones of [{}, { cualquiera: true }]) assert.deepStrictEqual(log.firmas(otra, opciones).firmas.map((f) => f.renglon), gates);
   // run-signatures, la tabla de controles (y el informe mensual, que la usa) y el costo del dueño: un común con sólo
   // escapes dice lo mismo que una casa sin el común («no hay registro», no «cero firmas»)
   const rs = require(path.join(LIB, 'run-signatures.js'));

@@ -375,12 +375,8 @@
 /scripts/nightly/weekly-review/weekly-review.js @TYCON-SA/harness-owners
 /scripts/production/** @TYCON-SA/harness-owners
 /scripts/production/guard-libs-check.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/guard-record.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/legacy-names.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/repos-root.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/lib/skills-dir.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/lib/tycon-config.js @TYCON-SA/harness-owners
-/scripts/production/guard-libs/setup/harness/tycon-home.js @TYCON-SA/harness-owners
 /scripts/production/guard-libs/sources.json @TYCON-SA/harness-owners
 /scripts/production/install-guard.sh @TYCON-SA/harness-owners
 /scripts/production/lint-production-json.js @TYCON-SA/harness-owners
@@ -571,9 +567,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-constancy-names.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-memo.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-decision-record.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-dollar-quotes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-editor-words.js @TYCON-SA/harness-owners
-/skills/tycon-pipeline/scripts/lib/bash-gate-env-functions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-expansions.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-folders.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-archive.js @TYCON-SA/harness-owners
@@ -784,6 +778,7 @@
 /skills/tycon-pipeline/scripts/lib/status-comment-writer.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/step-runners.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/steps.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/steps.json @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-claim-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-discovery.js @TYCON-SA/harness-owners

@@ -379,7 +379,8 @@ function cierreSuposicionesDelPlan(c) {
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
   // (plan-assumptions.js). Sin plan escrito no se mira acá: eso lo dice «Aprobar el plan».
-  if (nuevo && ids.includes('plan')) {
+  // en una corrida de un repo de producto no se pide (decisión 110): la revisión del plan mira lo mismo
+  if (nuevo && ids.includes('plan') && !(marker.repoPath && require('./story-gate-io.js').isProductRepo(marker.repoPath))) {
     const plan = planDeLaCorrida(marker);
     let texto = null;
     try { texto = plan.file ? fs.readFileSync(plan.file, 'utf8') : null; } catch (_) { texto = null; }
@@ -498,8 +499,8 @@ function cierreAprobarElPlan(c) {
     if (!approved && !enTerminal && !autoRevision) {
       console.error(`marker.js complete-step ${n} BLOQUEADO — falta la aprobación del plan.`);
       if (sinRevision) console.error(`  No se aprueba sin click: ${sinRevision}`);
-      console.error(`  marker.js complete-step ${n} --approved "<cita textual de la aprobación del user>"`);
-      console.error(`  No se aprueba el plan sin decir QUIÉN aprobó. Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
+      console.error(`  marker.js complete-step ${n} --approved "<qué se aprueba, en una línea>"`);
+      console.error(`  Ver steps/${STEPS_LIB.byId('approve-plan').file}.`);
       process.exit(1);
     }
     // ── En una story con pantalla, la maqueta y su aprobación (también con LOW) ──
@@ -1008,7 +1009,7 @@ function cierreHallazgosCriticos(c) {
     let motivo = null;
     try {
       const storyAbs78 = resolveStoryPath(marker.storyPath, marker) || undefined;
-      rd = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs78, { marker });
+      rd = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs78, { marker });
       if (!rd) motivo = 'no encontré la carpeta de la corrida';
     } catch (e) { motivo = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
     // Un salteo firmado del pase (mark-adversarial-skipped o set-size liviana) se sostiene sólo si su constancia sigue
@@ -1144,7 +1145,7 @@ function cierreComparacionConMain(c) {
   let noMedido = null;
   if (storyAbs) {
     try {
-      const rdc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
+      const rdc = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
       // los hermanos, tengan o no cambios: un archivo cuyo cambio ya entró a su main no es «sin repo»
       f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), hermanos: hermanosDeLaCorrida(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
     } catch (e) { noMedido = String(e.message || e).split('\n')[0]; }
@@ -1180,7 +1181,7 @@ function cierreCriticosAbiertos(c) {
   const rr = require('./review-rounds.js');
   let rd8 = null;
   let noMirado = null;
-  try { rd8 = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
+  try { rd8 = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
   const h = rr.hallazgosDe(rd8);
   // «no pude mirar» no es «no quedó nada abierto»: sin poder calcular la carpeta no se cierra. Un findings.json que
   // falta o no se lee lo frena el control de findings.json que sigue, con su propio mensaje.
@@ -1543,7 +1544,7 @@ function bloqueoDeLaGuiaDelTester(c, previo, maqueta) {
   if (!blocked && qaStoryPath) {
     try {
       const esPantalla = markerStoryHasScreens(marker) || !!(marker.mockupApproval && maqueta.compare);
-      const rdMc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
+      const rdMc = require('./run-dir.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
       const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla, marker });
       appendLog('gates.log', { name: 'manual-checks', status: f.status, story: marker.storyId, ...(f.faltan.length ? { faltan: f.faltan } : {}) });
       if (f.status === 'blocked') {

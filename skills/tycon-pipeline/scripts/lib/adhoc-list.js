@@ -569,7 +569,7 @@ const NEGATIVAS_DELEGADAS = Object.freeze({
   'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
   'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
   'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
-  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
+  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo; en los repos del arnés, sin el renglón de adhoc.log que reemplaza el aviso (T-2200)' },
 });
 
 /**
@@ -648,8 +648,12 @@ function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   if (deLista) return { riesgo: deLista, lista: todo, deLaRama };
   if (!m || (m.fallas && m.fallas.length)) return { riesgo: { regla: 'no-pude-saber', archivo: archivos[0] }, lista: todo, deLaRama };
   const { riesgoDeArchivos } = require('./risk-paths.js');
+  // del riesgo, lo sin versionar que no está en la lista no cuenta: al abrir no hay comando que lo suba (adhoc-base.js
+  // `rutasDe` «riesgo»)
+  const delRiesgo = m.porRepo ? base.rutasDe(m, { allowedFiles: archivos, files: [] }, { como: 'riesgo' }) : {};
   for (const repo of Object.keys(rutas)) {
-    const propios = deLaRama.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f));
+    const cuenta = new Set(delRiesgo[repo] || []);
+    const propios = deLaRama.filter(R.insideOf(repo, { strict: true })).map((f) => path.relative(repo, f)).filter((rel) => cuenta.has(rel.replace(/\\/g, '/')));
     if (!propios.length) continue;
     let r;
     try { r = riesgoDeArchivos(propios, { repo, carril: 'corto' }); } catch (_) { return { riesgo: { regla: 'no-pude-saber', archivo: path.join(repo, propios[0]) }, lista: todo, deLaRama }; }

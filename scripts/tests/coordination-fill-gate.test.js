@@ -187,6 +187,9 @@ test('T4 FillGate_OtraSesion_NoHaceNada @story-8.307 @ac-4: otra sesión, ningun
   busy(t, 's-a', 'Uno');
   snapshot(t, [proyecto([story('8.232')])]);
   const before = () => JSON.stringify(fs.readdirSync(t.state).sort()) + JSON.stringify((fs.existsSync(path.join(t.state, 'coordination')) ? fs.readdirSync(path.join(t.state, 'coordination')) : []).sort());
+  // la designación sembrada en gates.log se pasa al registro común en la primera lectura de cualquiera; lo que se mira
+  // es que el gancho no escriba nada suyo
+  require(path.join(ROOT, 'scripts', 'lib', 'signature-log.js')).convertirSucesos(t.state);
   const snap = before();
   const other = runHook(t, stopEvent(t, 's-a'));
   assert.strictEqual(other.code, 0, other.err);
@@ -1001,4 +1004,301 @@ test('NadieQuieto_EsperaDeTurno_NoEsQuieta @T-1227: la que anotó que espera su 
     const d = idleRun(t, { transcript: transcript(t) }).stdout;
     assert.match(d, /"block"/, `${k}: frena`);
   }
+});
+
+// ── Las caídas sin decidir (T-2191) ─────────────────────────────────────────────────────────────────────────────────
+// Una sesión de fondo que Claude Code cerró: su renglón en el registro de fondo, su ficha y, si la abrió la coordinación,
+// su renglón en launched.json (como lo deja `open`).
+function fallen(t, short, name, { minutesAgo = 40, launched = true, sid = `${short}-sesion`, rowAgoMin = 120 } = {}) {
+  fs.appendFileSync(path.join(claudeDir(t.home), 'daemon.log'), `[${iso(t.nowMs - minutesAgo * 60000)}] [bg] bg retire ${short}: idle-prompt, idle 27m [low memory]\n`);
+  fs.mkdirSync(path.join(claudeDir(t.home), 'jobs', short), { recursive: true });
+  fs.writeFileSync(path.join(claudeDir(t.home), 'jobs', short, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: sid, daemonShort: short, cwd: t.root, createdAt: iso(t.nowMs - 3 * 3600000), respawnFlags: ['--permission-mode', 'bypassPermissions'] }));
+  if (!launched) return;
+  const f = path.join(t.state, 'coordination', 'launched.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const list = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [];
+  fs.writeFileSync(f, JSON.stringify([...list, { name, cwd: t.root, at: t.nowMs - rowAgoMin * 60000, por: COORD }]));
+}
+// la conversación de la coordinadora con el turno que empezó otra sesión, como la escribe Claude Code
+function sessionTurn(t, to = null) {
+  const f = path.join(t.root, 'coord-sesion.jsonl');
+  const rows = [{ type: 'user', isMeta: true, message: { role: 'user', content: 'Another Claude session sent a message:\n<cross-session-message from="uds:/run/cc-socks/1.sock" from-name="Ana">listo</cross-session-message>' } }];
+  if (to) rows.push({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'SendMessage', input: { to, message: 'tomá esto' } }] } });
+  fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  return f;
+}
+const fallenRun = (t, extra = {}) => G.run({ event: stopEvent(t, COORD, { transcript_path: extra.transcript || sessionTurn(t) }), home: t.home, arnes: t.arnes, env: t.env, now: extra.now || t.nowMs, readMemory: mem(10), refreshLauncher: () => {} });
+const blocked = (r) => (r.stdout ? JSON.parse(r.stdout).decision === 'block' : false);
+const keepBase = (t, extra = {}) => ({ home: t.home, arnes: t.arnes, env: t.env, now: t.nowMs, sessionId: COORD, ...extra });
+const hhmmAt = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+// 🔴 Falla con: el freno del cierre no mira las caídas → la de las 9:06 esperó 251 min sin que nadie decidiera
+test('T-2191 Caida_SinDecidir_Frena: una que abrió la coordinación y cerró Claude Code frena el cierre, sin trabajo liviano, y dice las tres salidas', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  const r = fallenRun(t);
+  assert.ok(blocked(r), r.stderr);
+  const { reason } = JSON.parse(r.stdout);
+  assert.match(reason, /se cayeron sesiones que abriste y nadie decidió qué hacer: Uma \(la cerró Claude Code a las \d\d:\d\d, hace 40 min\)/);
+  assert.match(reason, /relaunch --id <id>/);
+  assert.match(reason, /close --id <id>/);
+  assert.match(reason, /keep-idle --reason "<por qué>" --until HH:MM \(hasta 4 h/);
+  assert.match(reason, /Ids: aaaa1111\./);
+  assert.doesNotMatch(reason, /trabajo liviano/, 'sin quietas no habla de lo liviano');
+});
+
+// 🔴 Falla con: contar como caída la relanzada, la cerrada o la que tiene su espera con hora → el freno no tiene salida
+test('T-2191 Caida_RelanzadaCerradaOConHora_NoFrena: levantada, sin ficha o con su espera anotada no frena; la hora pasa de 4 h o no se entiende, no se anota', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  fs.appendFileSync(path.join(claudeDir(t.home), 'daemon.log'), `[${iso(t.nowMs - 60000)}] [bg] bg claimed-spare aaaa1111 (fleet)\n`);
+  assert.ok(!blocked(fallenRun(t)), 'relanzada con su número');
+  const t2 = toy({ nowMs: Date.now() });
+  fallen(t2, 'bbbb2222', 'Beto');
+  fs.rmSync(path.join(claudeDir(t2.home), 'jobs', 'bbbb2222'), { recursive: true });
+  assert.ok(!blocked(fallenRun(t2)), 'cerrada: sin ficha de fondo');
+  const t3 = toy({ nowMs: Date.now() });
+  fallen(t3, 'cccc3333', 'Ceci');
+  assert.strictEqual(C.keepIdle(keepBase(t3, { reason: 'espero que entre el pedido de la otra', until: hhmmAt(t3.nowMs + 5 * 3600000) })).code, 2, 'más de 4 h');
+  assert.strictEqual(C.keepIdle(keepBase(t3, { reason: 'espero que entre el pedido de la otra', until: '25:00' })).code, 2, 'una hora que no es');
+  assert.ok(!fs.existsSync(path.join(t3.state, 'coordination', 'idle-reason.json')), 'nada anotado');
+  const k = C.keepIdle(keepBase(t3, { reason: 'espero que entre el pedido de la otra', until: hhmmAt(t3.nowMs + 2 * 3600000) }));
+  assert.strictEqual(k.code, 0, k.message);
+  assert.match(k.message, /Cubre también 1 que cerró Claude Code, hasta las \d\d:\d\d/);
+  assert.ok(!blocked(fallenRun(t3)), 'con su espera anotada');
+});
+
+// 🔴 Falla con: la espera con hora vale para siempre → la caída vuelve a quedar sin decidir y nadie se entera
+test('T-2191 Caida_EsperaVencida_VuelveAFrenar: pasada la hora anotada, el freno vuelve; sin --until la caída vale 30 min', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma', { minutesAgo: 5 });
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espero que entre el pedido de la otra', until: hhmmAt(t.nowMs + 90 * 60000) })).code, 0);
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 60 * 60000 })), 'a la hora, sigue cubierta');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 95 * 60000 })), 'pasada la hora, frena');
+  const t2 = toy({ nowMs: Date.now() });
+  fallen(t2, 'bbbb2222', 'Beto', { minutesAgo: 5 });
+  assert.strictEqual(C.keepIdle(keepBase(t2, { reason: 'la miro en un rato, primero lo otro' })).code, 0);
+  assert.ok(!blocked(fallenRun(t2, { now: t2.nowMs + 20 * 60000 })));
+  assert.ok(blocked(fallenRun(t2, { now: t2.nowMs + 31 * 60000 })));
+});
+
+// 🔴 Falla con: pedir un motivo por cada caída → la caída masiva (13 en el mismo minuto) pide 13 comandos
+test('T-2191 Caidas_TreceJuntas_UnMotivo: trece caídas salen en un solo bloqueo y un keep-idle las cubre a todas', () => {
+  const t = toy({ nowMs: Date.now() });
+  const ids = Array.from({ length: 13 }, (_, i) => `d0d0d0${String(i).padStart(2, '0')}`);
+  ids.forEach((id, i) => fallen(t, id, `Caida${i}`));
+  const r = fallenRun(t);
+  assert.ok(blocked(r));
+  for (const id of ids) assert.match(JSON.parse(r.stdout).reason, new RegExp(id));
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'se cayeron por memoria, las levanto de a dos', until: hhmmAt(t.nowMs + 60 * 60000) })).code, 0);
+  assert.ok(!blocked(fallenRun(t)));
+});
+
+// 🔴 Falla con: al cuarto cierre queda sólo la historia del motivo, no el vigente (Fable 4) → el turno siguiente frena
+//    tres veces más por lo mismo
+test('T-2191 Caida_AlCuartoCierre_QuedaUnMotivoVigente: tres bloqueos, el cuarto deja cerrar y el turno siguiente no frena', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  for (let i = 1; i <= G.MAX_BLOCKS; i++) assert.match(fallenRun(t).stdout, new RegExp(`Bloqueo ${i}/${G.MAX_BLOCKS}`));
+  const cuarto = fallenRun(t);
+  assert.strictEqual(cuarto.stdout, '');
+  assert.match(cuarto.stderr, /nadie quieto: 3 bloqueos seguidos, dejo cerrar; quedaron quietas Uma/);
+  const vigente = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'idle-reason.json'), 'utf8'));
+  assert.deepStrictEqual(vigente.sids, ['aaaa1111']);
+  assert.strictEqual(vigente.reason, 'cerró sin darles trabajo ni motivo');
+  assert.strictEqual(fallenRun(t).stdout, '', 'el turno siguiente no frena');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 31 * 60000 })), 'vencido, vuelve');
+});
+
+// 🔴 Falla con: sin launched.json se cuentan todas (Fable 6) → las sesiones que abrió el dueño frenan a la coordinadora
+test('T-2191 Caida_SinRegistroDeLanzadas_NoCuenta: sin launched.json no frena; con el registro, la que no abrió la coordinación tampoco', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'DelDueno', { launched: false });
+  assert.ok(!fs.existsSync(path.join(t.state, 'coordination', 'launched.json')));
+  const sin = fallenRun(t);
+  assert.ok(!blocked(sin), 'sin registro');
+  // lo único que dice es lo del trabajo listo (la máquina de juguete no tiene lectura de proyectos): no un error
+  assert.deepStrictEqual(sin.stderr.split('\n').filter((l) => l && !/^coordination-fill-gate: no freno \(sin-trabajo\)/.test(l)), [], 'sin registro no frena por no contarla, no por un error');
+  fallen(t, 'bbbb2222', 'Coordinada');
+  const r = fallenRun(t);
+  assert.ok(blocked(r));
+  assert.doesNotMatch(JSON.parse(r.stdout).reason, /DelDueno/);
+});
+
+// 🔴 Falla con: relanzada con otro modo o modelo vuelve con otro id (Fable 5) → la vieja sigue contando como caída
+test('T-2191 Caida_RetomadaConOtroId_NoCuenta: con su retomada anotada, o viva otra vez con su nombre en su carpeta, no frena', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+  fs.appendFileSync(path.join(t.state, 'coordination', 'resumed.jsonl'), `${JSON.stringify({ de: 'aaaa1111-sesion', a: 'nueva-uma', por: COORD, cwd: t.root, ts: iso(t.nowMs - 60000) })}\n`);
+  assert.ok(!blocked(fallenRun(t)), 'con la retomada anotada');
+  const t2 = toy({ nowMs: Date.now() });
+  fallen(t2, 'bbbb2222', 'Beto');
+  session(t2, 'otra-de-beto', 'Beto', { status: 'busy', statusUpdatedAt: t2.nowMs, startedAt: t2.nowMs - 60000, jobId: 'cccc9999' });
+  assert.ok(!blocked(fallenRun(t2)), 'viva con su nombre en su carpeta, arrancada después');
+  const t3 = toy({ nowMs: Date.now() });
+  fallen(t3, 'dddd4444', 'Dani');
+  session(t3, 'vieja-dani', 'Dani', { status: 'busy', statusUpdatedAt: t3.nowMs, startedAt: t3.nowMs - 5 * 3600000, jobId: 'eeee5555' });
+  assert.ok(blocked(fallenRun(t3)), 'una homónima que ya estaba antes de la caída no la decide');
+});
+
+// 🔴 Falla con: un renglón de launched.json de más de 24 h se poda aunque su sesión esté caída (Fable 1) → el freno
+//    no la reconoce como de la coordinación
+test('T-2191 Caida_RenglonDeMasDe24h_SeGuarda: abrir otra sesión no poda el renglón viejo de una caída, y el freno la sigue viendo', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma', { rowAgoMin: 30 * 60 });
+  const viejo = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'launched.json'), 'utf8'));
+  fs.writeFileSync(path.join(t.state, 'coordination', 'launched.json'), JSON.stringify([...viejo, { name: 'Vieja', cwd: t.root, at: t.nowMs - 30 * 3600000, por: COORD }]));
+  C.noteLaunched({ home: t.home, now: t.nowMs, name: 'Nueva', cwd: t.root, por: COORD });
+  const names = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'launched.json'), 'utf8')).map((r) => r.name);
+  assert.ok(names.includes('Uma'), names.join(','));
+  assert.ok(!names.includes('Vieja'), 'el de más de un día sin sesión viva ni caída se poda como siempre');
+  assert.ok(blocked(fallenRun(t)));
+});
+
+// 🔴 Falla con: frenar en un turno que empezó la persona → la respuesta de la coordinadora deja de ser lo último que ve
+test('T-2191 Caida_TurnoDeLaPersona_NoFrena: un turno que empezó la persona no frena por la caída, aunque a mitad llegue otra sesión o una tarea de fondo; uno de otra sesión o de una tarea, sí', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  assert.ok(!blocked(fallenRun(t, { transcript: transcript(t) })), 'el «seguí» de la persona');
+  const write = (rows) => { const f = path.join(t.root, `${Math.random()}.jsonl`); fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n')); return f; };
+  const peer = { type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'peer', name: 'Ana' }, prompt: '<cross-session-message from="uds:/x">listo</cross-session-message>' } };
+  const persona = { type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', prompt: '¿qué pasó con Uma?' } };
+  const tarea = { type: 'user', message: { role: 'user', content: '<task-notification><task-id>x</task-id></task-notification>' } };
+  const freno = { type: 'user', isMeta: true, message: { role: 'user', content: 'Stop hook feedback: se cayeron sesiones' } };
+  const seguí = { type: 'user', message: { role: 'user', content: 'seguí' } };
+  // el turno anterior termina así en la conversación
+  const fin = { type: 'system', subtype: 'turn_duration', durationMs: 1000 };
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, fin, peer]) })), 'un turno que empezó otra sesión');
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, fin, tarea]) })), 'un turno que empezó una tarea de fondo');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, peer]) })), 'otra sesión a mitad del turno de la persona');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, tarea]) })), 'una tarea de fondo a mitad del turno de la persona');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, fin, peer, persona]) })), 'la persona escribió a mitad de turno');
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, freno]) })), 'el aviso del freno no cambia de quién es el turno');
+  // así queda un cierre en la conversación: con lo que frenó otro gancho por la salida de error, o limpio
+  const cierre = (hookErrors) => ({ type: 'system', subtype: 'stop_hook_summary', hookCount: 3, hookErrors, preventedContinuation: false });
+  assert.ok(!blocked(fallenRun(t, { transcript: write([seguí, cierre(['⛔ otro gancho']), peer]) })), 'un cierre que frenó otro gancho no termina el turno');
+  assert.ok(blocked(fallenRun(t, { transcript: write([seguí, cierre([]), peer]) })), 'un cierre limpio sí');
+});
+
+// 🔴 Falla con: el freno frena un cierre del turno de la persona por una quieta y el cierre siguiente frena por la caída
+test('T-2191 Caida_TurnoDeLaPersonaFrenadoPorUnaQuieta_SigueSiendoSuyo: frenado una vez por una quieta, el cierre siguiente del mismo turno no frena por la caída', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  session(t, 's-b', 'Beto');
+  const write = (rows) => { const f = path.join(t.root, `${Math.random()}.jsonl`); fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n')); return f; };
+  const seguí = { type: 'user', message: { role: 'user', content: 'seguí' } };
+  const primero = idleRun(t, { transcript: write([seguí]) });
+  assert.ok(blocked(primero), 'Beto quieta frena');
+  const motivo = JSON.parse(primero.stdout).reason;
+  assert.doesNotMatch(motivo, /Uma/);
+  const aBeto = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu9', name: 'SendMessage', input: { to: 'Beto', message: 'tomá esto' } }] } };
+  // así queda en la conversación el cierre que frenó este freno: su motivo en hookErrors, y el aviso de vuelta
+  const frenado = [{ type: 'user', isMeta: true, message: { role: 'user', content: `Stop hook feedback:\n${motivo}` } }, { type: 'system', subtype: 'stop_hook_summary', hookErrors: [motivo] }];
+  assert.ok(!blocked(idleRun(t, { transcript: write([seguí, ...frenado, aBeto]) })));
+});
+
+// 🔴 Falla con: con un archivo de sesión ilegible, una caída que ya volvió con otro número parece sin decidir y frena
+test('T-2191 Caida_SesionIlegible_NoFrena: sin poder leer todas las sesiones vivas, la caída no frena', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  fs.writeFileSync(path.join(claudeDir(t.home), 'sessions', 'rota.json'), '{roto');
+  const r = fallenRun(t);
+  assert.ok(!blocked(r), r.stdout);
+  assert.doesNotMatch(r.stderr, /Uma/);
+  // el número de sesión de una ficha de fondo que se leería como opción de `claude --resume` no se usa
+  const dir = path.join(claudeDir(t.home), 'jobs', 'bbbb2222');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ respawnFlags: ['--permission-mode', 'default'], sessionId: '--print' }));
+  assert.strictEqual(C.jobInfo(claudeDir(t.home), 'bbbb2222').sessionId, null);
+});
+
+// 🔴 Falla con: un keep-idle sin hora, o el motivo del cuarto cierre, reescriben el motivo y borran la espera de la caída
+test('T-2191 Caida_OtroMotivoSinHora_NoBorraSuEspera: la hora anotada de una caída sobrevive a un keep-idle sin --until y al motivo del cuarto cierre', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs + 2 * 3600000) })).code, 0);
+  assert.strictEqual(C.keepIdle(keepBase(t, { now: t.nowMs + 60000, reason: 'Beto espera a la persona, sin trabajo' })).code, 0);
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 40 * 60000 })), 'pasados los 30 min del segundo, sigue la hora del primero');
+  C.noteIdleReason(t.home, { at: t.nowMs + 50 * 60000, expiresAt: t.nowMs + 80 * 60000, sid: COORD, reason: 'cerró sin darles trabajo ni motivo', sids: ['s-b'] });
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 90 * 60000 })), 'el motivo del cuarto cierre tampoco la borra');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 2 * 3600000 + 60000 })), 'al vencer la hora, vuelve');
+});
+
+// 🔴 Falla con: un motivo ilegible cubre a la caída, o el motivo nuevo hereda una hora que no se pudo leer
+test('T-2191 Caida_MotivoIlegible_NoLaCubre: con el motivo ilegible la caída frena, y el motivo siguiente no hereda su hora', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs + 2 * 3600000) })).code, 0);
+  const f = path.join(t.state, 'coordination', 'idle-reason.json');
+  fs.writeFileSync(f, '{roto');
+  const r = fallenRun(t, { now: t.nowMs + 10 * 60000 });
+  assert.ok(blocked(r), 'ilegible no cubre a nadie');
+  assert.match(r.stderr, /el motivo de las quietas/);
+  C.noteIdleReason(t.home, { at: t.nowMs + 20 * 60000, expiresAt: t.nowMs + 50 * 60000, sid: COORD, reason: 'Uma espera la CI', sids: ['aaaa1111'] });
+  assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).retiredUntil, undefined, 'no hereda la hora ilegible');
+  assert.ok(!blocked(fallenRun(t, { now: t.nowMs + 40 * 60000 })), 'cubierta por el motivo nuevo');
+  assert.ok(blocked(fallenRun(t, { now: t.nowMs + 60 * 60000 })), 'vencidos sus 30 min, vuelve');
+});
+
+// 🔴 Falla con: un registro de fondo que no se entiende deja podar el renglón de una caída, o el freno calla sin decirlo
+test('T-2191 Caida_RegistroDeFondoIlegible_NoPodaYLoDice: el registro de lanzadas no se poda, y el freno dice que no pudo leer las caídas', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma', { rowAgoMin: 30 * 60 });
+  fs.appendFileSync(path.join(claudeDir(t.home), 'daemon.log'), '[no es una fecha] [bg] bg retire bbbb2222: idle-prompt, idle 8h\n');
+  const CR = require(path.join(ROOT, 'scripts', 'lib', 'claude-retired.js'));
+  assert.strictEqual(CR.fallenJobs({ home: t.home, now: t.nowMs }), null);
+  C.noteLaunched({ home: t.home, now: t.nowMs, name: 'Nueva', cwd: t.root, por: COORD });
+  const names = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'launched.json'), 'utf8')).map((x) => x.name);
+  assert.ok(names.includes('Uma'), names.join(','));
+  const r = fallenRun(t);
+  assert.ok(!blocked(r), r.stdout);
+  assert.match(r.stderr, /no pude leer: .*las caídas \(no entiendo un renglón del registro de fondo/);
+});
+
+// 🔴 Falla con: una hora ya pasada se lee como de hoy → la espera vence en el acto, o se anota una de casi un día
+test('T-2191 Caida_HoraYaPasada_EsDeManana: --until con una hora que ya pasó es la de mañana, y keep-idle la rechaza por pasar de 4 h', () => {
+  const CR = require(path.join(ROOT, 'scripts', 'lib', 'claude-retired.js'));
+  const now = new Date(2026, 11, 23, 10, 0, 0).getTime();
+  assert.strictEqual(CR.untilMs('09:00', now), new Date(2026, 11, 24, 9, 0, 0).getTime());
+  assert.strictEqual(CR.untilMs('11:30', now), new Date(2026, 11, 23, 11, 30, 0).getTime());
+  assert.strictEqual(CR.untilMs('9h', now), null);
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  const r = C.keepIdle(keepBase(t, { reason: 'espera el merge del pedido de Uma', until: hhmmAt(t.nowMs - 3600000) }));
+  assert.strictEqual(r.code, 2);
+  assert.match(r.message, /pasa de 4 h/);
+});
+
+// 🔴 Falla con: sin trabajo liviano, el freno de una caída nombra también a la quieta; o con las dos, calla una parte
+test('T-2191 Caida_ConUnaQuieta_CadaParteSiCorresponde: sin trabajo liviano sólo nombra la caída; con él, las dos', () => {
+  const t = toy({ nowMs: Date.now() });
+  fallen(t, 'aaaa1111', 'Uma');
+  session(t, 's-b', 'Beto');
+  const vacia = path.join(t.root, 'vacia.md');
+  fs.writeFileSync(vacia, '# Lista\n\n- ~~hecho~~\n');
+  const run = (lista) => G.run({ event: stopEvent(t, COORD, { transcript_path: sessionTurn(t) }), home: t.home, arnes: t.arnes, env: { ...t.env, TYCON_COORDINATION_LIGHT_LIST: lista }, now: t.nowMs, readMemory: mem(10), refreshLauncher: () => {} });
+  const sola = run(vacia);
+  assert.ok(blocked(sola), sola.stderr);
+  const a = JSON.parse(sola.stdout).reason;
+  assert.match(a, /se cayeron sesiones que abriste/);
+  assert.doesNotMatch(a, /Beto|trabajo liviano/, 'sin trabajo liviano, la quieta no se nombra');
+  const dos = run(listaLiviana(t));
+  assert.ok(blocked(dos), dos.stderr);
+  const b = JSON.parse(dos.stdout).reason;
+  assert.match(b, /se cayeron sesiones que abriste y nadie decidió qué hacer: Uma/);
+  assert.match(b, /no dejes quieta a ninguna sesión con trabajo liviano a mano\. Sin un mensaje tuyo en este turno: Beto/);
+  assert.match(b, /Lo liviano de la fila: /);
+});
+
+// 🔴 Falla con: algo de lo nuevo corre sin coordinadora → una máquina sin coordinadora ve otro texto o frena
+test('T-2191 SinCoordinadora_TodoIgual: sin coordinadora designada, con caídas, quietas y lista, el gancho sale igual que siempre: nada por ninguna salida', () => {
+  const t = toy({ nowMs: Date.now(), designated: null });
+  fallen(t, 'aaaa1111', 'Uma');
+  session(t, 's-b', 'Beto');
+  assert.deepStrictEqual(fallenRun(t), { code: 0, stdout: '', stderr: '' });
+  assert.deepStrictEqual(idleRun(t, { transcript: transcript(t) }), { code: 0, stdout: '', stderr: '' });
+  const h = runHook(t, stopEvent(t, COORD, { transcript_path: sessionTurn(t) }));
+  assert.deepStrictEqual([h.code, h.out, h.err], [0, '', '']);
+  assert.strictEqual(C.keepIdle(keepBase(t, { reason: 'espero que entre el pedido de la otra', until: hhmmAt(t.nowMs + 3600000) })).code, 1);
 });

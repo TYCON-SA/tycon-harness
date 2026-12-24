@@ -654,19 +654,22 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   // vueltas mucho más lentas sin cambiar lo que se mide
   const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
   delete env.NODE_V8_COVERAGE;
-  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 1000)`, ROOT, casa], {
+  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 1500)`, ROOT, casa], {
     encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
   const { heap, fin } = JSON.parse(r.stdout);
   assert.match(fin, /ya no es la coordinadora confirmada/, 'terminó por las vueltas pedidas, no por una novedad');
-  assert.ok(heap.length >= 1000, `midió ${heap.length} vueltas`);
-  // la segunda quinta parte contra la última: la primera es el arranque. Se compara lo más bajo de cada parte, lo que
-  // queda después de juntar la basura: el promedio depende de cuándo la junta node (en Windows, más tarde) y subía sin
-  // que nada quedara retenido. Una espera que no cede, o algo retenido en cada vuelta, sube también lo más bajo
-  const quinto = Math.floor(heap.length / 5);
+  assert.ok(heap.length >= 1500, `midió ${heap.length} vueltas`);
+  // las primeras 500 vueltas son el arranque: cargar y compilar las piezas sube la memoria una vez, y a veces termina
+  // pasada la vuelta 400 (medido en T-2191). De las 1000 que siguen, la primera quinta parte contra la última. Se compara
+  // lo más bajo de cada parte, lo que queda después de juntar la basura: el promedio depende de cuándo la junta node (en
+  // Windows, más tarde) y subía sin que nada quedara retenido. Una espera que no cede, o algo retenido en cada vuelta,
+  // sube también lo más bajo
+  const medidas = heap.slice(500);
+  const quinto = Math.floor(medidas.length / 5);
   const minimo = (xs) => Math.min(...xs) / 1048576;
-  const crecio = minimo(heap.slice(-quinto)) - minimo(heap.slice(quinto, 2 * quinto));
+  const crecio = minimo(medidas.slice(-quinto)) - minimo(medidas.slice(0, quinto));
   assert.ok(crecio < 4, `la memoria de JavaScript que queda tras juntar la basura creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
 });
 
@@ -695,4 +698,38 @@ test('T-1458 TurnWait_NombraElTurnoSinDeclararlo_LaCoordinadoraLoLeeUnaVez', () 
   // sin ninguna, el estado no trae el campo
   const limpio = toy();
   assert.ok(!('turnOutsideQueue' in C.status(limpio.opts)));
+});
+
+// 🔴 Falla con: owner-wait dice la caída una sola vez (T-2191) → la de las 9:06 esperó 251 min sin que nadie la decidiera
+test('T-2191 OwnerWait_CaidaSinDecidir_VuelveCada30MinOAlVencerSuEspera', () => {
+  const t = toy();
+  daemon(t, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
+  const at = (min) => C.ownerWaitOnce({ ...t.opts, now: NOW + min * 60000 }).lines;
+  assert.strictEqual(at(0).length, 1, 'la primera vez, como siempre');
+  assert.deepStrictEqual(at(29), [], 'antes de los 30 min no vuelve');
+  const otra = at(31);
+  assert.strictEqual(otra.length, 1);
+  assert.match(otra[0], /^trabajo-norte: la cerró Claude Code .* Sigue sin decidir \(cayó hace 32 min\): relanzala, cerrala con coordination\.js close --id aaaabbbb, o anotá por qué espera: keep-idle --reason "<por qué>" --until HH:MM \(hasta 4 h\)\.$/);
+  // con su espera anotada hasta una hora, no vuelve antes de esa hora
+  fs.writeFileSync(path.join(C.coordinationDir(t.home), 'idle-reason.json'), JSON.stringify({ at: NOW + 31 * 60000, expiresAt: NOW + 61 * 60000, retiredUntil: NOW + 150 * 60000, sid: COORD, reason: 'espero el pedido', sids: ['aaaabbbb'] }));
+  assert.deepStrictEqual(at(100), [], 'cubierta por la espera');
+  assert.strictEqual(at(151).length, 1, 'vencida la espera, vuelve');
+});
+
+// 🔴 Falla con: repetir también las que no abrió la coordinación, o las de sin registro (Fable 6) → el aviso nombra cada
+//    30 min las sesiones del dueño
+test('T-2191 OwnerWait_SinRegistroOAjena_NoVuelve: sin launched.json la caída sale una vez y no vuelve; la de otro nombre no sale', () => {
+  const t = toy();
+  daemon(t, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  assert.strictEqual(C.ownerWaitOnce(t.opts).lines.length, 1);
+  assert.deepStrictEqual(C.ownerWaitOnce({ ...t.opts, now: NOW + 40 * 60000 }).lines, []);
+  const t2 = toy();
+  daemon(t2, [retire(mins(1), 'aaaabbbb', 27)]);
+  job(t2, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t2, 'otra-sesion');
+  assert.deepStrictEqual(C.ownerWaitOnce(t2.opts).lines, []);
+  assert.deepStrictEqual(C.ownerWaitOnce({ ...t2.opts, now: NOW + 40 * 60000 }).lines, []);
 });

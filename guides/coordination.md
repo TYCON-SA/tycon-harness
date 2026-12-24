@@ -34,6 +34,12 @@ podría confirmar, así que no se anota: primero se retira a la confirmada. Si l
 cerró), otra sesión la retira con `marker.js withdraw-relay --session <su id>`, con el click del dueño; el comando se
 niega si la lista de sesiones no se puede leer bien o si esa sesión sigue viva.
 
+La designación, su confirmación y su retiro quedan en el registro común de las firmas (`signatures.jsonl`, en la
+carpeta del estado), con una copia en `gates.log` para una versión anterior del arnés. Vaciar `gates.log` ya no saca a
+la coordinadora ni las respuestas a una revisión: las saca borrar el registro común. Para empezar de cero se borran los
+tres: `gates.log`, `signatures.jsonl` y `signatures-converted.json`. Si falta sólo el registro común y `gates.log` tiene
+copias de lo que había, el arnés no adivina: dice que el registro no se puede leer.
+
 Al designarse, la sesión recibe la orden de leer esta guía, y la recibe otra vez después de compactar o de limpiar su
 conversación, porque ahí se pierde. **Limpiar la conversación le quita la designación**: para el arnés es otra
 conversación. La sesión recibe cómo recuperarla, pero no la recupera sola: el dueño tiene que volver a pedírselo y dar
@@ -263,7 +269,8 @@ vuelve a quedar libre. Al cerrar, un puesto se suelta, no se borra. Nada crea pu
 
 ## Cerrar una sesión
 
-La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`. Antes de
+La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`, o con
+`--id <id de fondo>` la que ya cerró Claude Code, que no tiene archivo de sesión. Antes de
 cerrar mira cinco cosas, y si falta una no cierra y dice cuál:
 
 1. Que esté quieta: una con un comando corriendo tampoco se cierra.
@@ -474,6 +481,17 @@ proyectos vencida el freno no frena por historias y la manda a refrescar de fond
 o medir la memoria, tampoco. Las ejecuciones detenidas no entran: las sigue proponiendo el aviso de la fila larga del
 portón. No tiene interruptor: la salida es el motivo, que queda escrito. Con trabajo listo, `keep-free` anota siempre:
 si en ese momento el freno no frenaría (la memoria, la revisión llena o las recién abiertas), lo dice y anota igual.
+
+**Una sesión que se cayó no queda sin decidir.** Con una sesión que abrió la coordinación y Claude Code cerró (falta de
+memoria, horas quieta), el mismo freno del cierre del turno no deja cerrar hasta que la coordinadora decida: la relanza
+(`coordination.js relaunch --id <id>`), la cierra si quedó limpia (`coordination.js close --id <id>`, que la encuentra
+por su ficha de fondo aunque ya no tenga archivo de sesión) o anota por qué espera y hasta qué hora
+(`coordination.js keep-idle --reason "<por qué>" --until HH:MM`, como mucho 4 h; uno vale para todas las caídas de ese
+momento). Cuentan todas las que abrió la coordinación, sin adivinar si les quedó trabajo; las que abrió el dueño no, y
+sin el registro de las lanzadas no cuenta ninguna. Una relanzada, también con otro número, ya está decidida. No frena un
+turno que empezó la persona, aunque a mitad llegue otra sesión o una tarea de fondo, ni el cierre siguiente si lo
+frenó otra cosa: su respuesta queda como lo último que ve. Una espera anotada con hora no la borra otro motivo sin hora. owner-wait la vuelve a decir cada 30 minutos, o
+al vencer su espera, hasta que se decida. Tres bloqueos seguidos y al cuarto deja cerrar con un motivo de 30 min.
 
 **Una épica congelada no ofrece sus historias.** Congelar una épica la decide quien prioriza el trabajo y se escribe en
 su descripción, en `epics-intro.md` (la misma carpeta que las historias): un renglón que empieza con `Congelada:` y
@@ -1086,7 +1104,10 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   del equipo; pedir más se niega, y el freno da el cuadro para el dueño); el arreglo nunca toca lo sensible (la lista de
   `scripts/lib/signatures.js`: firmas, frenos, avisos, permisos, el perfil), que va con la firma del dueño; y antes de
   abrirlo le llega al dueño una línea por los canales de los avisos, con la sesión, el motivo y el cupo: sin
-  entrega, no hay arreglo. La designada no se lo declara a sí misma.
+  entrega, no hay arreglo. En los repos del arnés que nombra `team-repos.json` esa línea no sale (decisión 99): queda un
+  renglón en `adhoc.log` y la cuenta el parte del día (`scripts/metrics/daily-control-changes.js`), con cuántos y
+  cuáles; sin el renglón escrito, no hay arreglo. Ampliar la lista sin otra firma, lo mismo. Una lista con un archivo de
+  un producto, o que no se sabe de qué repo es, avisa como siempre. La designada no se lo declara a sí misma.
 - **Desde otra máquina.** La coordinadora de otra máquina se lo pide, por mensaje, a la designada de la máquina destino,
   que lo declara como arriba. El mensaje es un pedido, no una autorización: lo que autoriza es el perfil del equipo y la
   designación que el dueño confirmó. Sin designada en la máquina destino, el atajo se aprueba en la ventana de la
@@ -1129,7 +1150,9 @@ ci-wait` espera la compilación y, con verde, cierra el arreglo.
 la rama de cada repo del carril: si la rama está empujada y tiene un pedido abierto, lo espera como el cierre de una
 historia, y si sale en rojo avisa «Camino corto (rama …)» con el comando del arreglo (`--ci-red <pedido>`). Sin empujar,
 sin pedido o sin respuesta de la plataforma en 10 segundos, no espera nada y lo deja en `gates.log`. El cierre no espera
-ni falla por esto.
+ni falla por esto. En los repos del arnés, con una coordinadora viva, el resultado (y el de la espera del arreglo de un
+rojo) no sale por los canales: queda en `gates.log` con `aviso: 'cuidador'`, y la coordinadora lo recibe del cuidador
+de pedidos. Sin coordinadora viva, o con un repo de un producto entre los del camino corto, avisa como siempre.
 
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico
@@ -1254,6 +1277,8 @@ de fondo,** con la ruta completa que da su aviso. Mira cada 2 segundos y termina
   horas quieta», a las que pasan 8 h sin un mensaje, aunque hayan anotado que esperan su turno o las corridas de la
   noche. Ninguno de los dos se puede evitar desde el arnés. La coordinadora decide si la levanta: levantarla vuelve a
   ocupar memoria y cuenta para el tope. La que esperaba su turno se levanta cuando le toca: la línea dice qué esperaba.
+  Si la abrió la coordinación y nadie la decide, la línea vuelve cada 30 minutos con «Sigue sin decidir»: relanzarla,
+  cerrarla (`close --id`) o anotar su espera con `keep-idle --until`.
 
 - «un permiso para la persona: «<sesión>» pide «<herramienta>» en «<carpeta>» (<renglón>). Te da el cuadro owner-next…»:
   el permiso de una sesión de fondo llegó como cuadro (la sección que sigue). Cada renglón se anuncia una vez.
@@ -1848,6 +1873,7 @@ la de un producto. Cada una, con su porqué.
 | Una sesión que espera una firma recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera algo de afuera, con hasta tres filas livianas del tablero; a la que dejó su ficha en un pedido, no, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
 | Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint, `todo.md`, las líneas de base ni el censo de crecimiento. También suma lo de afuera (T-2097): las sesiones de la otra máquina, que llegan con la foto de su oficina al sitio y vuelven por el pedido firmado del tablero («Kiko (máquina B)»), y las ramas `wt/*` empujadas que no entraron a main, con un commit de los últimos 7 días («la rama wt/X (empujada, sin entrar a main)»). `marker.js adhoc set` lo dice antes de la firma de la lista; con el sitio caído dice «no pude mirar la otra máquina» y sigue. No frena ni ordena: el orden lo decide la coordinadora (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
+| Una sesión que abrió la coordinación y cerró Claude Code se decide | freno | El mismo gancho del cierre del turno: con una caída sin decidir no deja cerrar hasta relanzarla, cerrarla (`close --id`) o anotar su espera con hora (`keep-idle --until`, hasta 4 h). Sin el registro de las lanzadas, o en un turno que empezó la persona, no frena; tres bloqueos y al cuarto deja cerrar con un motivo de 30 min. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |
 | Comprobar un mensaje para el equipo | nadie | El mensaje sale por fuera de la máquina. |

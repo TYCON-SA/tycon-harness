@@ -350,12 +350,7 @@ t('un valor REAL sin declararse no medida pasa: la regla no prohíbe medir cero'
 
 // ── T23 · R3_Lib_MovedRequires ─────────────────────────────────────────────────────────
 // La serie vive en scripts/lib/: compila desde ahí, pide su vecino `dashboard-metrics.js` sin `lib/` adelante, valida
-// un directorio de juguete y, sin `--dir`, sigue leyendo el `.dashboard/` del clon (no uno inventado bajo scripts/). En la
-// ruta de siempre queda el reemplazo generado —lo llaman dos pipelines y el capturador de retrospectivas—; esa ruta sale
-// del mapa, y la copia pública, que no lo lleva, lo dice.
-// Sólo la copia pública —que no lleva el mapa— se saltea. Con el mapa presente, ilegible o sin la entrada es un rojo
-// (leer «sin entrada» como «copia pública» dejaría pasar en verde un reemplazo que falta).
-const MAP_PATH = path.join(RAIZ, 'scripts', 'lib', 'renames.json');
+// un directorio de juguete y, sin `--dir`, lee la carpeta de estado de la casa, no el `.dashboard/` del clon.
 
 t('T23 R3_Lib_MovedRequires — la serie compila desde scripts/lib/ y su vecino resuelve', () => {
   execFileSync(process.execPath, ['--check', SERIES], { encoding: 'utf8' });
@@ -484,18 +479,6 @@ if (process.platform === 'win32' || esRoot) {
     } finally { fs.chmodSync(merges, 0o755); fs.rmSync(d, { recursive: true, force: true }); }
   });
 }
-
-if (fs.existsSync(MAP_PATH)) {
-  t('T23 R3_Lib_MovedRequires — en la ruta de siempre queda el reemplazo generado que lanza el de lib/', () => {
-    const L = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
-    const R3_SERIES = JSON.parse(fs.readFileSync(MAP_PATH, 'utf8')).entries
-      .find((e) => e && e.batch === 'R3' && e.new === 'scripts/lib/dashboard-series.js');
-    assert.ok(R3_SERIES, 'el mapa no tiene la entrada de scripts/lib/dashboard-series.js');
-    const viejo = path.join(RAIZ, R3_SERIES.old);
-    assert.ok(fs.existsSync(viejo) && L.isGeneratedShim(R3_SERIES.old, fs.readFileSync(viejo, 'utf8')), `${R3_SERIES.old} es el reemplazo generado, tal cual`);
-    assert.strictEqual(path.resolve(L.shimTarget(viejo)), SERIES, `${R3_SERIES.old} lanza el de scripts/lib/`);
-  });
-} else console.log('  NO MEDIDO — copia pública sin el mapa (T23: el reemplazo de la serie)');
 
 // Sin la lista de repos de la organización, las fichas que la usan dicen que falta (o que no se lee), con su ruta: un
 // «no medido» que no nombra el archivo se confunde con una organización sin productos.

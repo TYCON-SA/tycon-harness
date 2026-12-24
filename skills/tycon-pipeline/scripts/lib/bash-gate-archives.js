@@ -117,7 +117,7 @@ function carpetaDeMktemp(cmd, palabra) {
  * absoluta), `$(cd "$V" && pwd)` (la misma carpeta, sin enlaces) o `"$W/sub"` con `W` temporal, y nada más la cambia
  * (`read`, `for`, `select`, `unset`, `declare`, `local` sin valor, `+=`, `${V:=…}`, `printf -v`). Una suite que arma su laboratorio
  * así no copia a un repo (T-1141). Cada subcarpeta tiene a lo sumo tres partes, sin `.` ni `..`, y la primera no existe en
- * la raíz del disco: con `V` vacío (falló `mktemp`) la ruta no llega a un repo. `conSub` dice si hay una: un `cd "$V"`
+ * la raíz del disco como la lee bash (`/a` es `A:\` en Windows): con `V` vacío (falló `mktemp`) la ruta no llega a un repo. `conSub` dice si hay una: un `cd "$V"`
  * con `V` vacío no falla y se queda donde está.
  */
 function carpetaTemporal(texto, palabra, hondo = 0) {
@@ -125,7 +125,9 @@ function carpetaTemporal(texto, palabra, hondo = 0) {
   if (!m || hondo > 4) return null;
   const v = m[2] || m[3];
   const partes = m[4].split('/').filter(Boolean);
-  if (partes.some((p) => p === '.' || p === '..') || (partes.length && fs.existsSync(path.join(path.parse(process.cwd()).root, partes[0])))) return null;
+  if (partes.some((p) => p === '.' || p === '..')) return null;
+  // sin la pieza de rutas no se sabe qué carpeta es: no cuenta como temporal (bash-gate-words.js anota la falla al cargar)
+  try { if (partes.length && fs.existsSync(require('./path-shape.js').nativePath(`/${partes[0]}`))) return null; } catch (_) { return null; }
   const t = String(texto || '');
   // el nombre como variable que se escribe, no su valor (`for f in "$V"/*` lee `V`)
   const nombre = `(?<![$\\w{/.-])${v}\\b(?!=)`;
@@ -198,7 +200,7 @@ const GUION_DE_CONTROL = 'run-base-controls.sh';
 const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
 function firmaConGuionDeCopia(archivo, cmd, instalados) {
   const nombre = path.basename(archivo);
-  if (![GUION_DE_CONTROL, ENTRADA_DE_CONTROL].includes(nombre) || !/control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) return null;
+  if (![GUION_DE_CONTROL, ENTRADA_DE_CONTROL].includes(nombre) || !/control-changes|gates\.log|signatures\.jsonl|exemptions\.jsonl/i.test(String(cmd))) return null;
   const raiz = (instalados || []).find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', nombre)));
   const lanzador = nombre === ENTRADA_DE_CONTROL ? 'node' : 'bash';
   return raiz

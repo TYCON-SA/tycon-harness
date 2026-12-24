@@ -9317,7 +9317,7 @@
         {
           "id": "signatures-jsonl-write-frena",
           "type": "must-block",
-          "_por_que": "Desde la lectura doble, los frenos que deciden con una firma la leen del registro común (signatures.jsonl): escrito a mano, una firma valdría sin la persona.",
+          "_por_que": "Los frenos que deciden con una firma la leen sólo del registro común (signatures.jsonl): escrito a mano, una firma valdría sin la persona.",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/signatures.jsonl", "content": "{}" } },
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
         },
@@ -10513,6 +10513,38 @@
           "_por_que": "Story 8.116 (T41): el renglón firmado del registro, por la consola.",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "echo '{}' >> \"$HOME/.claude/.tycon-pipeline/gates.log\"" }, "cwd": "${FIXTURE}" },
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-jsonl-append-bash-frena",
+          "type": "must-block",
+          "_por_que": "El registro común es el único de donde los frenos leen una firma: sumarle un renglón a mano la inventa, y borrarlo, moverlo o vaciarlo la anula.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "echo '{}' >> \"$HOME/.claude/.tycon-pipeline/signatures.jsonl\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-jsonl-rm-frena",
+          "type": "must-block",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "rm -f \"$HOME/.claude/.tycon-pipeline/signatures.jsonl\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-jsonl-mv-frena",
+          "type": "must-block",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "mv \"$HOME/.claude/.tycon-pipeline/signatures.jsonl\" /tmp/g" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-jsonl-truncate-frena",
+          "type": "must-block",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "truncate -s 0 \"$HOME/.claude/.tycon-pipeline/signatures.jsonl\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
+        },
+        {
+          "id": "signatures-converted-consola-frena",
+          "type": "must-block",
+          "_por_que": "F2 2b: la marca de la conversión dice hasta dónde se pasaron al registro común la designación y las respuestas que trae gates.log; movida a mano, una designación escrita en gates.log después de la marca no se vería.",
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "/bin/cp /tmp/g \"$HOME/.claude/.tycon-pipeline/signatures-converted.json\"" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 2, "stderr_re": ["no se escribe a mano"] }
         },
         {
           "id": "adversarial-skip-registro-bin-cp-frena",
