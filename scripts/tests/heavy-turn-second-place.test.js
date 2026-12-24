@@ -385,3 +385,29 @@ test('HTS12 MaxHeavyRuns_PorQueNoEntra_ElTexto — decisión 134: el tope dice c
     assert.strictEqual(C.closedText({ closedBy: 'tope', limit: 3 }), 'no pude medir la memoria libre');
   } finally { require.cache[ruta] = real; }
 });
+
+// 🔴 mutación: sacar la suma de los portones en `besideReserve` (el «arrancá» se da con un portón ajeno al lado y el
+// portón después contesta «esperá»), o contar el portón de la dueña de la reserva o el de quien recibe el lugar.
+test('HTS13 BesideReserve_GrantedGate_SameCount @T-1773 — un portón anotado de otra sesión ocupa el lugar de al lado', (t) => {
+  const reserva = { what: '204 suites de repo', sid: 's-uma' };
+  const conPortonDe = (sid, to = null) => {
+    const m = toy();
+    const r = HT.gateStarted({ home: m.home, env: { CLAUDE_CODE_SESSION_ID: sid }, arnes: m.arnes, pid: otherProcess(t), what: '30 suites de repo', suites: 30 });
+    assert.ok(r.file, `el portón de ${sid} quedó anotado (${r.error})`);
+    return HT.besideReserve({ home: m.home, env: {}, arnes: m.arnes, reserve: reserva, readMemory: memory(60), running: [], passInFlight: false, to });
+  };
+  const ajeno = conPortonDe('s-otra', 's-ana');
+  assert.strictEqual(ajeno.open, false);
+  assert.match(ajeno.why, /ya hay dos trabajos pesados: la reserva y Otra \(30 suites, desde las \d\d:\d\d\)/);
+  assert.strictEqual(conPortonDe('s-uma', 's-ana').open, true, 'el portón de la dueña es de la reserva');
+  assert.strictEqual(conPortonDe('s-ana', 's-ana').open, true, 'el portón de quien recibe el lugar es lo que va a correr');
+  assert.strictEqual(conPortonDe('s-ana').open, false, 'sin decir quién lo recibe, el portón de otra sesión ocupa el lugar');
+  // el «arrancá» se niega con el mismo texto: no se da un segundo lugar que el portón después no deja usar
+  const m = toy();
+  reserveFor(m, 's-uma', 'revisores de la 9.9');
+  assert.ok(HT.gateStarted({ home: m.home, env: { CLAUDE_CODE_SESSION_ID: 's-otra' }, arnes: m.arnes, pid: otherProcess(t), what: '30 suites de repo', suites: 30 }).file);
+  const g = grantTo(m, 's-ana', 55);
+  assert.strictEqual(g.ok, false);
+  assert.match(g.message, /no hay segundo lugar: ya hay dos trabajos pesados: la reserva y Otra \(30 suites/);
+  assert.match(g.message, /termine lo que corre al lado/);
+});

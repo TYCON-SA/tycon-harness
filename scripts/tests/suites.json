@@ -1158,6 +1158,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que contestan el gancho de enlaces entre historias y la herramienta de enlaces sobre los mismos casos, con el texto entero fijado. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/followup-links.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/lint-story-frontmatter.test.js",
       "requiere": []

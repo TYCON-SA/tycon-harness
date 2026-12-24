@@ -2488,18 +2488,29 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
       else log(`startup: la conversión a la forma con enlaces sigue trabada (intento ${lc.attempts}, desde ${lc.since}): ${cv.reason}`);
     } else log(`startup: la conversión a la forma con enlaces no se pudo (${cv.reason})`);
   }
-  // el respaldo en shell pudo volver a previous/ sin tocar el estado: lo que hay en harness/ manda, y la versión que
-  // se cayó queda como `failed` para no volver a bajarla sola
+  // harness/ y el estado no dicen la misma versión: lo que hay en harness/ manda. Más vieja que el estado: el respaldo en
+  // shell volvió a previous/ sin tocar el estado, y la versión que se cayó queda como `failed` para no volver a bajarla
+  // sola. Más nueva: el respaldo nunca avanza, así que es una actualización cortada después del cambio de carpetas y
+  // antes de grabar el estado. Esa versión no falló: se adopta sin `failed`, y la terminan el aplicador y la salud de este
+  // arranque (la salud corre porque la última sana es de otra versión, `healthDueAtStartup`).
   const src0 = S.releaseSource(state);
   const onDisk = readManifest(own.harness);
   if (onDisk && onDisk.commit && src0 && onDisk.commit !== src0.commit) {
-    log(`startup: harness/ es ${onDisk.version} (${sha7(onDisk.commit)}) y el estado decía ${src0.version} (${sha7(src0.commit)}): el respaldo volvió atrás; se registra`);
-    state.failed = { commit: src0.version, sources: { harness: src0.commit }, at: nowIso(), log: S.paths(ctx.home).log, reason: 'fallback' };
+    if (VO.compare(onDisk.version, src0.version) === 1) {
+      log(`startup: harness/ es ${onDisk.version} (${sha7(onDisk.commit)}) y el estado decía ${src0.version} (${sha7(src0.commit)}): la actualización se cortó antes de grabar el estado; este arranque la termina`);
+      // la marca de fallida de esa misma versión no vale: la juzga la salud de este arranque
+      if (state.failed && state.failed.sources && state.failed.sources.harness === onDisk.commit) state.failed = null;
+      // la frase abre con «la actualización quedó a medias»: es de las que cada arranque recalcula, así se dice una vez
+      notice = `la actualización quedó a medias (${src0.version} → ${onDisk.version}, se cortó antes de grabar el estado) y este arranque la retomó — harness.js doctor lo detalla`;
+    } else {
+      log(`startup: harness/ es ${onDisk.version} (${sha7(onDisk.commit)}) y el estado decía ${src0.version} (${sha7(src0.commit)}): el respaldo volvió atrás; se registra`);
+      state.failed = { commit: src0.version, sources: { harness: src0.commit }, at: nowIso(), log: S.paths(ctx.home).log, reason: 'fallback' };
+      notice = `la versión ${state.failed.commit} no arrancaba y el respaldo volvió a ${onDisk.version}; esa versión no se reintenta sola (cuando cambie la punta, o con ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
+    }
     Object.assign(src0, { ref: onDisk.ref || src0.ref, commit: onDisk.commit, tree: onDisk.tree, version: onDisk.version });
     state.version.number = onDisk.version;
     // …y la capa del equipo es la del árbol que quedó
     if (require('./team.js').syncStateWithTree(state, own.harness)) log('startup: la capa del equipo del estado pasó a ser la del árbol que quedó');
-    notice = `la versión ${state.failed.commit} no arrancaba y el respaldo volvió a ${onDisk.version}; esa versión no se reintenta sola (cuando cambie la punta, o con ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
   }
   // `state.team` refleja SIEMPRE la capa que hay en harness/, sin red y antes de mirar: un arranque que
   // murió entre refrescar la capa y grabar el estado no deja el estado en otro commit para siempre
