@@ -252,7 +252,7 @@ const TRANSFORMACIONES = Object.freeze([
   { nombre: 'traducciones-codex', que: 'adapters/codex/agents*/*.toml: se REGENERAN con build/generate.js desde los .md ya reemplazados (no se reemplazan); la que queda distinta de su blob va al listado' },
   { nombre: 'skill-rename', que: 'allowlist.json → skillRenames: la skill sale con otro nombre — su carpeta, el name: de su SKILL.md y el identificador en cada archivo de texto que sale —, salvo el NOTICE, el NOTICE.md y el LICENSE de su carpeta y, en el manifiesto de terceros, based_on y license_source (su why pasa al texto fijo de la regla)' },
   { nombre: 'public-third-party', que: `${MANIFIESTO_TERCEROS}: en third_party quedan sólo las «download» con licencia MIT o Apache-2.0 que usa algo que sale (directa o indirectamente) o que traen publish: true; own, derived y el resto, byte a byte` },
-  { nombre: 'not-in-copy', que: 'todo .md que sale (con el núcleo; salvo el README y el INSTALL de la raíz): una ruta entre comillas invertidas, en prosa, que existe en el repo del equipo y no en la copia lleva al lado la marca de public-copy.js (NOT_IN_COPY_MARK). No se marcan las convenciones del repo del lector (allowlist.json → readerConventions), las anclas al registro de incidentes ni lo que está dentro de un cerco. Va después de internal-blocks y antes de los reemplazos y de regenerar las traducciones a Codex' },
+  { nombre: 'not-in-copy', que: 'todo .md que sale (con el núcleo; salvo el README y el INSTALL de la raíz): una ruta entre comillas invertidas, en prosa, que existe en el repo del equipo y no en la copia lleva al lado una marca. No se marcan las convenciones del repo del lector (allowlist.json → readerConventions), las anclas al registro de incidentes ni lo que está dentro de un cerco. Va después de internal-blocks y antes de los reemplazos y de regenerar las traducciones a Codex' },
   { nombre: 'internal-blocks', que: 'todo .md: sale el bloque interno con sus marcadores y queda visible el sólo-público sin los suyos; un marcador sin par, anidado, en un cerco, entre dos filas de una tabla o fuera de un .md sale 2' },
   { nombre: 'public-name', que: `los sintéticos: {{public-org}} y {{public-repo}} pasan al nombre público de ${PUBLIC_REPOS} (o --public-repos); otro {{public-…}} sale 2` },
   { nombre: 'merged-gitignore', que: '--single-repo: el .gitignore de la copia son las líneas de los dos, primero las del arnés, sin repetir. Desde el repo unido (story 8.18) no hace nada: el .gitignore ya es uno y sale como está' },
@@ -477,7 +477,7 @@ function validarLista(lista, ruta) {
     else if (!Number.isInteger(e.count) || e.count < 1) errores.push(`publicTexts ${quien}: "count" tiene que ser un entero ≥ 1 (cuántas veces aparece)`);
     else if (!e.reason || !String(e.reason).trim()) errores.push(`publicTexts ${quien}: sin motivo («reason»)`);
   }
-  // las convenciones del repo del lector, que la marca de las rutas que no viajan respeta
+  // las convenciones del repo del lector, que el control de historia interna respeta
   if (lista.readerConventions !== undefined && !Array.isArray(lista.readerConventions)) errores.push('readerConventions: tiene que ser una lista de { "path", "reason" }');
   for (const c of Array.isArray(lista.readerConventions) ? lista.readerConventions : []) {
     const quien = c && c.path ? c.path : JSON.stringify(c);
@@ -2169,7 +2169,7 @@ module.exports = {
   // los nombres viejos del mapa de renombres (su prueba fuerza el mapa roto)
   nombresViejos, mencionesViejas,
   // las formas con que una guía nombra un archivo del arnés instalado (internal-history.js las
-  // reconoce igual que la marca de las rutas que no viajan)
+  // reconoce como rutas del repo)
   installPrefixes,
   // el paquete por su nombre nuevo en una lista blanca de antes del renombre (new-names.js)
   paquetesConNombresNuevos,
