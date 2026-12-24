@@ -32,7 +32,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { runGit } = require('../lib/clean-git-env.js');
 
 const HOOKS_LIST = 'scripts/setup/hooks-list.json';
 const CASES_DIR = 'scripts/controls-bench/cases/hooks';
@@ -106,24 +106,24 @@ function benchFacts(defs) {
   return { withCase, declaredOut };
 }
 
-const git = (root, args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 60 * 1000 });
+const git = (root, args) => runGit(root, args, { timeout: 60 * 1000 });
 
 /** Lo que cambió el rango: `{ ok, changed: Set, baseBrakes: Map }` o `{ ok: false, error }`. */
 function rangeFacts(root, range) {
   const m = /^(.+?)\.\.\.(.+)$/.exec(String(range || ''));
   if (!m) return { ok: false, error: `--range pide <base>...<punta> y recibió «${range}»` };
   const d = git(root, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', `${m[1]}...${m[2]}`]);
-  if (d.status !== 0) return { ok: false, error: `git diff no listó el rango ${range}: ${String(d.stderr || d.error || '').trim().split('\n').pop()}` };
-  const changed = new Set(d.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
+  if (!d.ok) return { ok: false, error: `git diff no listó el rango ${range}: ${d.err.split('\n').pop()}` };
+  const changed = new Set(d.out.split('\n').map((l) => l.trim()).filter(Boolean));
   // la lista de la base, del merge-base: lo que la punta suma a la lista entra como freno nuevo
   const mb = git(root, ['merge-base', m[1], m[2]]);
-  if (mb.status !== 0) return { ok: false, error: `git merge-base no resolvió el rango ${range}: ${String(mb.stderr || mb.error || '').trim().split('\n').pop()}` };
-  const base = mb.stdout.trim();
+  if (!mb.ok) return { ok: false, error: `git merge-base no resolvió el rango ${range}: ${mb.err.split('\n').pop()}` };
+  const base = mb.out;
   const has = git(root, ['cat-file', '-e', `${base}:${HOOKS_LIST}`]);
-  if (has.status !== 0) return { ok: true, changed, baseBrakes: new Map() };
+  if (!has.ok) return { ok: true, changed, baseBrakes: new Map() };
   const show = git(root, ['show', `${base}:${HOOKS_LIST}`]);
-  if (show.status !== 0) return { ok: false, error: `no pude leer ${HOOKS_LIST} de la base: ${String(show.stderr || '').trim().split('\n').pop()}` };
-  const b = brakesOf(show.stdout, `${HOOKS_LIST} de la base`);
+  if (!show.ok) return { ok: false, error: `no pude leer ${HOOKS_LIST} de la base: ${show.err.split('\n').pop()}` };
+  const b = brakesOf(show.raw, `${HOOKS_LIST} de la base`);
   if (!b.ok) return b;
   return { ok: true, changed, baseBrakes: b.brakes };
 }

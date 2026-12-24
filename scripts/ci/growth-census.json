@@ -9,7 +9,7 @@
 
     "repeated-functions": { "ceiling": 41 },
 
-    "direct-git-files": { "ceiling": 189, "day4": 80 },
+    "direct-git-files": { "ceiling": 171, "day4": 80 },
 
     "legacy-shims": { "ceiling": 0 },
 
@@ -23,7 +23,7 @@
 
     "hook-files": { "ceiling": 80, "day4": 62 },
 
-    "startup-hooks": { "ceiling": 35, "day4": 15 },
+    "startup-hooks": { "ceiling": 6, "day4": 15 },
 
     "write-guards": { "ceiling": 2, "day4": 1 },
 

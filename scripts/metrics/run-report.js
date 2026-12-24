@@ -45,6 +45,7 @@ const ESPERA_LARGA_MS = 4 * 3600 * 1000;
 // el nombre de cada tipo de hallazgo de la revisión del plan, para la persona
 const LENTES = {
   'suposicion-falsa': 'el plan supuso algo falso del código que ya existe',
+  'demasiado-complicado': 'el plan era más grande que el problema',
   'cambio-de-historia': 'el plan cambió lo que pide la historia',
 };
 const lente = (l) => LENTES[l] || l;

@@ -20,7 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { gitOut } = require('./path-resolver.js');
 const { stateDir } = require('./state-dir.js');
 
 const SALIDA = { ok: 0, invalid: 2, read: 3 };
@@ -82,11 +82,9 @@ function latest(home, storyPath) {
 /** El repo de historias: el que se pasa, o la raíz de git de la carpeta del spec. */
 function repoDe(storyPath, repo) {
   if (repo) return path.resolve(repo);
-  try {
-    return execFileSync('git', ['-C', path.dirname(path.resolve(storyPath)), 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch (_) {
-    throw Object.assign(new Error(`el spec ${storyPath} no está en un repo de git: pasá --repo <repo de historias>`), { code: SALIDA.invalid });
-  }
+  const raiz = gitOut(path.dirname(path.resolve(storyPath)), ['rev-parse', '--show-toplevel']);
+  if (raiz === null) throw Object.assign(new Error(`el spec ${storyPath} no está en un repo de git: pasá --repo <repo de historias>`), { code: SALIDA.invalid });
+  return raiz;
 }
 
 const sinHoras = (motivo) => ({ code: SALIDA.ok, result: { ok: false, reason: 'sin_horas', motivo } });

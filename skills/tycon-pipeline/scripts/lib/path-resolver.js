@@ -54,12 +54,17 @@ try { shape = require('./path-shape.js'); } catch (e) {
 }
 const { nativePath, nativeEvent, nativeRecord, slashPath, driveSlashPath } = shape;
 
-// se carga al usarla: este archivo contesta también donde no está scripts/lib (las skills sueltas)
-const cleanGit = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'));
+// se carga al usarla: este archivo contesta también donde no está scripts/lib. Con las skills en un clon aparte, la del
+// arnés instalado (harness-path.js); una que está al lado y no carga no se reemplaza
+const CLEAN_GIT = path.join('scripts', 'lib', 'clean-git-env.js');
+function cleanGit() {
+  const beside = path.join(__dirname, '..', '..', '..', '..', CLEAN_GIT);
+  return require(fs.existsSync(beside) ? beside : path.join(require('./harness-path.js').rutaArnes(), CLEAN_GIT));
+}
 
 /**
  * La función única de git del arnés (scripts/lib/clean-git-env.js, que dice qué devuelve cada una). Un archivo del
- * pipeline que sólo necesita llamar a git la pide acá, y no suma otro cruce a scripts/lib. Sin scripts/lib, tiran.
+ * pipeline que sólo necesita llamar a git la pide acá, y no suma otro cruce a scripts/lib. Sin el arnés, tiran.
  */
 const runGit = (...args) => cleanGit().runGit(...args);
 const gitOut = (...args) => cleanGit().gitOut(...args);
