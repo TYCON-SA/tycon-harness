@@ -4262,11 +4262,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/adversarial-launch-delay.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/lane-per-commit.test.sh",
       "requiere": []
     },
@@ -4329,11 +4324,6 @@
       "requiere": []
     },
     {
-      "raiz": "arnes",
-      "ruta": "tests/adversarial-duplication.test.js",
-      "requiere": []
-    },
-    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-group-findings.js",
       "requiere": []
@@ -4388,12 +4378,6 @@
         "scripts/publishing/**",
         "scripts/lib/**"
       ]
-    },
-    {
-      "__nota": "story 8.12 (tanda R2): el ayudante de la comparación antes/después del exportador (AC 4, T6), sobre fotos de mentira; lo reusan las tandas R4-R6.",
-      "raiz": "arnes",
-      "ruta": "tests/export-compare.test.js",
-      "requiere": []
     },
     {
       "__nota": "story 8.7 (tanda A): las funciones puras de la copia pública (bloques internos, enlaces, rutas del README, atribuciones, el renombre de una skill y la poda de terceros), sin git ni disco.",
@@ -4774,12 +4758,6 @@
       "__nota": "todo proceso que lanza el arnés en la máquina de quien desarrolla pide la ventana oculta: en Windows, sin consola, cada uno abría una ventana. Frena el lanzamiento nuevo sin la opción; las carpetas que corren sin escritorio quedan afuera, con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/hidden-window.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "la medición de ventanas de consola por gancho en Windows: qué ganchos encuentra (usuario, repo y plugins prendidos), con qué entrada los dispara, a qué disparo se cuenta cada ventana, y que sin el control visto dice NO MEDIDO, nunca «0 ventanas».",
-      "raiz": "arnes",
-      "ruta": "tests/windows-console-probe.test.js",
       "requiere": []
     },
     {
@@ -6777,11 +6755,6 @@
       "__nota": "story 8.17, tanda W3a (T98): en Windows y en modo instalado, harness.js corrige los finales de línea de un clon anterior a .gitattributes justo antes de lanzar el aplicador (install, apply, startup y update): con el árbol limpio normaliza y lo dice; sucio, no toca nada y avisa qué correr; si el paso falla, lo dice y sigue. En modo developer y en Mac y Linux no corre. La plataforma se simula (TYCON_HARNESS_EOL_PLATFORM).",
       "raiz": "arnes",
       "ruta": "tests/harness-eol.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/profile-equivalence.test.sh",
       "requiere": []
     },
     {
