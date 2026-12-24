@@ -49,7 +49,6 @@ const { spawnSync } = require('child_process');
 const CV = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
 const SP = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'shell-parse.js'));
 const { fakeHomeEnv } = require('./lib/fake-home.js');
-const { systemBash } = require(path.join(RAIZ_ARNES, 'scripts', 'tests', 'lib', 'real-shell.js'));
 const NO = 'no sé';
 const FIN = '__fin__';
 const PREVIO = '/previo';
