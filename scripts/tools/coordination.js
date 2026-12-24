@@ -1286,7 +1286,7 @@ function modeMismatchLines(opts, sid, problems) {
 
 /**
  * Las sesiones de fondo que arrancaron con la lista de agentes a medias (T-1510, scripts/lib/agents-loaded.js): un renglón
- * por sesión, una vez por lo que le falta, con el comando que lo arregla. Cuenta como faltante sólo el agente instalado
+ * por sesión, una vez por lo que le falta, con qué hacer: esperar, porque relanzarla la vuelve a cero (T-2169). Cuenta como faltante sólo el agente instalado
  * que otra sesión viva sí cargó: uno que no cargó ninguna (su archivo no sirve) no es una falla de esa sesión. La lectura
  * de cada conversación sigue desde donde quedó la anterior, anotada en `agents-loaded/<sesión>.json` de la carpeta de estado.
  */
@@ -1330,8 +1330,7 @@ function shortAgentLines(opts, sid, problems) {
     const name = label(m.s.name || m.sid.slice(0, 8));
     const shown = m.missing.slice(0, 3).join(', ');
     const more = m.missing.length > 3 ? ` y ${m.missing.length - 3} más` : '';
-    const id = m.s.jobId || m.sid.slice(0, 8);
-    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). No puede lanzar esos revisores, y no se completa sola: antes de su tanda de revisores o de su pase, parala y relanzala (coordination.js stop --name ${name} y después coordination.js relaunch --id ${id}).`;
+    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). Claude Code la completa sola al rato de arrancar, y relanzarla la vuelve a cero: no la relances. Que espere a tenerla entera para lanzar su tanda de revisores o su pase.`;
   });
 }
 

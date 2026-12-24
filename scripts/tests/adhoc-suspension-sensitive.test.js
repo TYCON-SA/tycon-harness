@@ -82,18 +82,6 @@ test('T3 LoSensibleDelInstalador_LaSuspensionLoSigueCubriendo', () => {
   }
 });
 
-// T4 MotivoDeVariosTemas_ConLaSuspension_NoVaAUnaPersona
-// 🔴 Falla con: mandarle al dueño, como cuadro, un camino corto delegado cuyo motivo nombra varias fichas o lleva «;»,
-//    con el modo suspendido vigente en el repo (T-1567).
-test('T4 MotivoDeVariosTemas_ConLaSuspension_NoVaAUnaPersona', () => {
-  for (const reason of ['arreglo de T-1567; T-1568', 'a, b y c', 'arreglos varios']) {
-    const texto = list.sinUnaPersona({ reason });
-    assert.match(String(texto), /lo abre una persona/, reason);
-    assert.strictEqual(list.negativaDelegada('motivo', texto), texto, `${reason}: sin la suspensión, una persona`);
-    assert.strictEqual(list.negativaDelegada('motivo', texto, { suspendida: { hasta: '2026-12-22' } }), null, reason);
-  }
-});
-
 // T5 LaSuspensionRigeSinRiesgo_PeroNoCubreLoSensibleDeProduccion
 // 🔴 Falla con: que la regla del motivo pida una ruta de riesgo alto para mirar la suspensión, o que la suspensión
 //    abra sin una persona una lista con un archivo sensible de producción.
@@ -104,10 +92,11 @@ test('T5 LaSuspensionRigeSinRiesgo_PeroNoCubreLoSensibleDeProduccion', () => {
   assert.strictEqual(list.suspensionRigeEnLaLista([]), null);
 });
 
-// T6 ElFrenoDelegaElMotivoDeVariosTemas_SoloPorDelegacion
-// 🔴 Falla con: que el freno y owner-next (owner-window.js pasaDelCupoDelegado) sigan mandando al dueño lo que el
-//    guion ya abre por delegación, o que lo de una pestaña sin permisos («hecho y avisado») deje de pedir un solo tema.
-test('T6 ElFrenoDelegaElMotivoDeVariosTemas_SoloPorDelegacion', (t) => {
+// T6 ElMotivoDeVariosTemas_NoLoNiegaNingunaVia — T-1971, T-2115
+// 🔴 Falla con: que el freno y owner-next (owner-window.js pasaDelCupoDelegado) vuelvan a mandarle al dueño un camino
+//    corto por el motivo (varios temas o vago), por delegación o desde una pestaña sin permisos: el motivo lo juzga
+//    quien firma, no una cuenta de palabras.
+test('T6 ElMotivoDeVariosTemas_NoLoNiegaNingunaVia', (t) => {
   // lo que ya cambió la rama de esta copia no entra: la medida es la de un pedido sobre una rama sin otros cambios
   const BASE = require.resolve(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-base.js'));
   const previa = require.cache[BASE];
@@ -118,7 +107,7 @@ test('T6 ElFrenoDelegaElMotivoDeVariosTemas_SoloPorDelegacion', (t) => {
   const pedido = JSON.stringify({ reason: 'cierra T-1567; T-1568', datos: 'sin-cambio', allowedFiles: ['scripts/tests/adhoc-suspension-sensitive.test.js'] });
   const palabras = ['marker.js', 'adhoc', 'set', pedido];
   assert.strictEqual(ow.pasaDelCupoDelegado(palabras, 5, ROOT, { porDelegacion: true }), null);
-  assert.match(String(ow.pasaDelCupoDelegado(palabras, 5, ROOT, { porDelegacion: false })), /varios temas/);
+  assert.strictEqual(ow.pasaDelCupoDelegado(palabras, 5, ROOT, { porDelegacion: false }), null);
 });
 
 // T7 LaListaUnica_DiceQueLevantaLaSuspensionYQueSigueDelDueno
