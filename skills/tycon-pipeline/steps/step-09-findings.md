@@ -286,11 +286,11 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js write-foll
 ```
 if has_critical:
     → MOSTRAR reporte completo
-    → PAUSAR SIEMPRE, con la forma de la decisión importante: "Recomiendo {corregir|eximir}: {por qué}.
+    → Con la forma de la decisión importante: "Recomiendo {corregir|eximir}: {por qué}.
       Hay N CRITICAL: {el contexto: qué encontró el revisor, en llano, y qué pasa si se deja}.
-      Corregir — {lo que gana y lo que cuesta}. Eximir — {lo que gana y lo que cuesta}.
-      ¿Querés corregir antes del commit o hacer override?"
-    → Esperar decisión del usuario
+      Corregir — {lo que gana y lo que cuesta}. Eximir — {lo que gana y lo que cuesta}."
+    → Si recomendás eximir, sin preguntar antes: waive-critical (abajo). «Sí» exime; con «No», preguntá: ¿corregir o cancelar?
+    → Si recomendás corregir: «¿Corrijo antes del commit o lo eximís?», y esperar la decisión
 elif has_warning:
     → Auto-waive (con anuncio explícito) los warnings que:
         (a) tengan su rule ID en la lista `auto_waive:` de .tycon/advisors.yaml del repo, O

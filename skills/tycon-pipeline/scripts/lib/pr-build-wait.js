@@ -139,8 +139,32 @@ function sufijoDeLaLista(lista) {
   return `ci-red-${huella}-${Number(p.numero) || 0}`;
 }
 
-/** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
-function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true, sufijo = origen }) {
+/**
+ * ¿El resultado de la CI de un camino corto queda sin aviso por los canales (T-2200)? Sí sólo si cada pedido es de uno de
+ * los repos del arnés que nombra team-repos.json (quién firma, `porQueNoSonDelArnes`) y hay una coordinadora viva: ella lo
+ * recibe del cuidador de pedidos. Un producto entre los repos, un pedido sin repo, sin coordinadora viva o lo que no se
+ * pudo leer: el aviso de siempre. `porQueNo` y `viva` los cambian las pruebas. Nunca tira.
+ */
+function soloAlCuidador(pedidos, {
+  porQueNo = (repos) => require(path.join(RAIZ, 'scripts', 'lib', 'who-signs.js')).delegacion.porQueNoSonDelArnes(repos),
+  viva = () => require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js')).coordinadoraViva(require('os').homedir()),
+} = {}) {
+  try {
+    const lista = Array.isArray(pedidos) ? pedidos : [];
+    if (!lista.length || lista.some((p) => !p || typeof p.repo !== 'string' || !p.repo)) return false;
+    if (porQueNo([...new Set(lista.map((p) => p.repo))]) !== null) return false;
+    return Boolean(viva());
+  } catch (_) { return false; }
+}
+
+/** La lista de la espera de un arreglo de un rojo (`closeAdhoc`), la de un camino corto, sólo al cuidador; la de una corrida, nunca. */
+const alCuidadorDeLaLista = (lista, deps) => Boolean(lista && lista.closeAdhoc) && soloAlCuidador(lista.pedidos, deps);
+
+/**
+ * Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Con `alCuidador` (`soloAlCuidador`), no
+ * en los canales: el renglón de `gates.log` lo dice con `aviso: 'cuidador'`. Nunca tira.
+ */
+function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true, sufijo = origen, alCuidador = false }) {
   const t = texto({ storyId, resultado, encabezado });
   const deDonde = origen ? { origen } : {};
   try {
@@ -150,9 +174,9 @@ function avisar({ stateDir, session, storyId, resultado, origen = null, encabeza
   } catch (_) { /* el aviso sale igual */ }
   try {
     fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,
-      pedidos: resultado.pedidos.map((p) => ({ repo: p.nombre, numero: p.numero, veredicto: p.veredicto, ...(p.etapa ? { etapa: p.etapa } : {}) })) })}\n`);
+      pedidos: resultado.pedidos.map((p) => ({ repo: p.nombre, numero: p.numero, veredicto: p.veredicto, ...(p.etapa ? { etapa: p.etapa } : {}) })), ...(alCuidador ? { aviso: 'cuidador' } : {}) })}\n`);
   } catch (_) { /* el aviso sale igual */ }
-  if (notificar) try {
+  if (notificar && !alCuidador) try {
     const notify = require(path.join(RAIZ, 'scripts', 'lib', 'notify.js'));
     const via = notify.canalesListos({ texto: t });
     if (!via.problema && via.canales.length) notify.avisar({ canales: via.canales, texto: t, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
@@ -198,7 +222,7 @@ function conTope(promesa, ms) {
  * `{ problema }`; `listar(rama, ms)` → la respuesta de `change-request.list`), con `topeMs` para todo eso junto, y espera
  * los que encuentra. `{ estado: 'sin-pedidos', saltadas }` si no hay ninguno, o el resultado de la espera.
  */
-async function esperarRamas({ lista, stateDir, listar, leer, puntaDe, topeMs = 10000, esperaMs = 90 * 60000, cadaMs = 60000, notificar = true }) {
+async function esperarRamas({ lista, stateDir, listar, leer, puntaDe, topeMs = 10000, esperaMs = 90 * 60000, cadaMs = 60000, notificar = true, cuidador = soloAlCuidador }) {
   const fin = Date.now() + topeMs;
   const pedidos = [];
   const saltadas = [];
@@ -223,7 +247,7 @@ async function esperarRamas({ lista, stateDir, listar, leer, puntaDe, topeMs = 1
   if (!pedidos.length) return { estado: 'sin-pedidos', saltadas };
   const resultado = await esperar({ pedidos, leer, topeMs: esperaMs, cadaMs });
   const encabezado = `Camino corto (rama ${[...new Set(pedidos.map((p) => p.rama))].join(', ')})`;
-  avisar({ stateDir, session: lista.session, storyId: null, resultado, origen: 'adhoc', encabezado, notificar });
+  avisar({ stateDir, session: lista.session, storyId: null, resultado, origen: 'adhoc', encabezado, notificar, alCuidador: notificar && cuidador(pedidos) });
   return resultado;
 }
 
@@ -286,7 +310,8 @@ async function main(argv) {
   // el del pedido; no se da por listo
   const movida = lista.closeAdhoc && resultado.estado === 'listos' ? puntaMovida(lista) : null;
   const final = movida ? { estado: 'no-medido', pedidos: resultado.pedidos.map((p) => ({ ...p, veredicto: 'no-medido', motivo: movida })) } : resultado;
-  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: sufijoDeLaLista(lista) })}\n`);
+  // el arreglo de un rojo de CI es un camino corto: en los repos del arnés con coordinadora viva, sin aviso (T-2200)
+  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: sufijoDeLaLista(lista), alCuidador: alCuidadorDeLaLista(lista) })}\n`);
   // el arreglo de un rojo de CI (marker.js adhoc ci-wait): con verde se cierra, como lo cerraría la sesión
   if (lista.closeAdhoc && final.estado === 'listos') cerrarArreglo(lista.session, { pedido: (lista.pedidos[0] || {}).numero, stateDir: stateDir() });
   return final.estado === 'listos' ? 0 : 1;
@@ -302,4 +327,4 @@ function puntaMovida(lista) {
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-build-wait: ${e.message}\n`); process.exit(2); });
 
-module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas, sufijoDeLaLista };
+module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas, sufijoDeLaLista, soloAlCuidador, alCuidadorDeLaLista };

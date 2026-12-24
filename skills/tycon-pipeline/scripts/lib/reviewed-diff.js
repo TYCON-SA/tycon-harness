@@ -18,8 +18,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync, spawnSync } = require('child_process');
-const { relativeInside, slashPath } = require('./path-resolver.js');
+const { relativeInside, slashPath, gitOut, gitOrThrow } = require('./path-resolver.js');
 const { posixRelative } = require('./path-forms.js');
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
@@ -37,8 +36,7 @@ const CONFIGURACION = /^(package(-lock)?|npm-shrinkwrap|tsconfig[\w.-]*|jsconfig
 function dondeViveLaHistoria(storyPath) {
   try {
     const dir = path.dirname(storyPath);
-    const [raiz, comun] = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel', '--git-common-dir'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim().split('\n');
+    const [raiz, comun] = gitOrThrow(dir, ['rev-parse', '--show-toplevel', '--git-common-dir'], { timeout: 5000 }).trim().split('\n');
     // con `/` en todos los sistemas: la constancia anotada se compara con la que arma la corrida y con la de las pruebas
     return { storyRel: posixRelative(real(raiz), real(storyPath)), repoCommon: path.resolve(dir, comun) };
   } catch (_e) {
@@ -56,8 +54,7 @@ function rutaDeLaHistoriaEn(repo, storyAbs) {
   const donde = dondeViveLaHistoria(storyAbs);
   if (!donde.storyRel || !donde.repoCommon) return null;
   try {
-    const comun = execFileSync('git', ['-C', repo, 'rev-parse', '--git-common-dir'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim();
+    const comun = gitOrThrow(repo, ['rev-parse', '--git-common-dir'], { timeout: 5000 }).trim();
     return real(path.resolve(repo, comun)) === real(donde.repoCommon) ? slashPath(donde.storyRel) : null;
   } catch (_e) { return null; }
 }
@@ -79,9 +76,9 @@ function sinCodigoParaLaVuelta(marker, storyAbs) {
       if (storyRel && rel === slashPath(storyRel)) return false;
       if (rel.split('/').some((p) => p.startsWith('.')) || CONFIGURACION.test(path.posix.basename(rel))) return false;
       if (rc.cuentaSiempre(abs)) return false;
-      const ls = spawnSync('git', ['-C', repo, 'ls-tree', tree, '--', rel], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-      if (ls.error || ls.status !== 0) return false;
-      const modo = String(ls.stdout || '').split(' ')[0];
+      const ls = gitOut(repo, ['ls-tree', tree, '--', rel], { timeout: 10000 });
+      if (ls === null) return false;
+      const modo = ls.split(' ')[0];
       // borrado (sin entrada) o un archivo común: lo demás cuenta
       if (modo && modo !== '100644') return false;
       if (rc.pideOtraVuelta(abs, { storyPath: storyAbs || marker.storyPath, repoPath: marker.repoPath })) return false;
@@ -114,11 +111,10 @@ function sueltoAjeno(marker) {
   const propios = new Set([...(Array.isArray(marker && marker.filesTouched) ? marker.filesTouched : []),
     ...(Array.isArray(marker && marker.fileEvents) ? marker.fileEvents.map((e) => e && e.path) : [])]
     .filter((p) => typeof p === 'string' && p).map((p) => path.resolve(p)));
-  const { spawnSync } = require('child_process');
   // ¿git lo lista? true / false, o null si git no contestó (falla al lanzarlo o sale con error): entonces no es ajeno
   const lista = (repo, args) => {
-    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return r.error || r.status !== 0 ? null : String(r.stdout || '').trim() !== '';
+    const out = gitOut(repo, args);
+    return out === null ? null : out !== '';
   };
   const { isCodeFile } = require('./story-checks.js');
   return (repo, rel) => {

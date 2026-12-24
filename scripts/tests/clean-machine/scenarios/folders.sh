@@ -59,12 +59,22 @@ else no "T26 (carpetas reales) lo sembrado no sobrevivió a la instalación (set
 check_install "T26 (carpetas reales)" minimal
 # minimal (T51): los hooks del arnés son los de la lista de efectos para minimal —diez que anotan (uno devuelve el click de un comando que no corrió), los tres que dicen los
 # avisos (al arrancar, después de un comando y después de uno que falló), el que tapa los secretos, el freno de comandos,
-# el portón de edición y el aviso de llegada—
+# el portón de edición y el aviso de llegada—. Los que la lista de ganchos marca para el arranque único no se registran
+# sueltos: va él, en dos eventos, y ellos en su lista. La cuenta y los nombres salen de las dos listas, no del aplicador
 WANT="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).effects;
   console.log(e.filter((x) => x.kind === "hook" && x.profiles.includes("minimal") && ["always", "optin:TYCON_SAFETY_GUARD"].includes(x.when)).length)' "${CLONE}/scripts/setup/install-effects.json" 2>/dev/null)"
+REG="$(node -e 'const read = (f) => JSON.parse(require("fs").readFileSync(f, "utf8"));
+  const single = read(process.argv[2]).hooks.filter((h) => h.event === "SessionStart" && h.dispatch === "startup").map((h) => h.event + ":" + h.spec);
+  const mine = read(process.argv[1]).effects.filter((x) => x.kind === "hook" && x.profiles.includes("minimal") && ["always", "optin:TYCON_SAFETY_GUARD"].includes(x.when)).map((x) => x.id);
+  const together = mine.filter((id) => single.includes(id));
+  console.log((mine.length - together.length + (together.length ? 2 : 0)) + "|" + together.map((id) => id.split("@tcg:")[1]).sort().join(","))' "${CLONE}/scripts/setup/install-effects.json" "${CLONE}/scripts/setup/hooks-list.json" 2>/dev/null)"
+NAMES="${REG#*|}"; REG="${REG%%|*}"
+LISTED="$(json "$(dirname "${STATE_FILE}")/startup-notices.claude.json" 'd.notices.map((n) => n.name).sort().join(",")')"
 GOT="$(json "${HOME}/.claude/settings.json" 'Object.values(d.hooks || {}).flat().flatMap((m) => m.hooks || []).filter((h) => /tycon-claude-guides|agent-skills|\/skills\/|scripts\/hooks/.test(h.command || "") && !/bootstrap\.js/.test(h.command || "")).length')"
-if [ -n "${WANT}" ] && [ "${GOT}" = "${WANT}" ] && [ "${WANT}" = 17 ]; then ok "T51 (carpetas reales) minimal: ${GOT} hooks del arnés (diez que anotan, los tres de los avisos, el que tapa los secretos, el freno de comandos, el portón de edición y el aviso de llegada)"
-else no "T51 (carpetas reales) minimal: ${GOT:-?} hooks del arnés (esperado ${WANT:-?}, que tienen que ser 17)"; fi
+if [ -n "${REG}" ] && [ "${GOT}" = "${REG}" ] && [ "${WANT}" = 17 ]; then ok "T51 (carpetas reales) minimal: ${GOT} ganchos registrados para los ${WANT} hooks de la lista de efectos (diez que anotan, los tres de los avisos, el que tapa los secretos, el freno de comandos, el portón de edición y el aviso de llegada)"
+else no "T51 (carpetas reales) minimal: ${GOT:-?} ganchos registrados (esperados ${REG:-?}) para ${WANT:-?} hooks de la lista de efectos, que tienen que ser 17"; fi
+if [ -n "${NAMES}" ] && [ "${LISTED}" = "${NAMES}" ]; then ok "T51 (carpetas reales) minimal: el arranque único corre exactamente sus avisos (${LISTED})"
+else no "T51 (carpetas reales) minimal: el arranque único corre «${LISTED:-ninguno}» (esperados «${NAMES:-?}»)"; fi
 if ! grep -q 'TYCON_BLOCK:' "${HOME}/.claude/CLAUDE.md"; then ok "T51 (carpetas reales) minimal: ningún bloque de reglas en CLAUDE.md"
 else no "T51 (carpetas reales) minimal: hay bloques en CLAUDE.md: $(grep -o 'TYCON_BLOCK:[a-z-]* START' "${HOME}/.claude/CLAUDE.md" | tr '\n' ' ')"; fi
 

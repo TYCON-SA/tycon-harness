@@ -247,12 +247,16 @@ function expectedFromList(clone, { integrations = {}, env = {}, home = '', exist
     platform: platform === 'win32' ? 'windows' : 'posix',
     has: (need) => need === 'telegram-plugin' && exists(path.join(home, '.claude', 'plugins', 'cache', 'claude-plugins-official', 'telegram')),
   });
-  const active = new Set(decision.active);
-  const hooks = decision.active.map((h) => ({ event: h.event, matcher: h.matcher, relpath: h.spec, origin: h.when.startsWith('optin:') ? 'optin' : 'canonical' }));
+  // con el arranque único prendido, sus avisos no se registran sueltos: se espera ese gancho y no cada aviso. Un clon que no lo
+  // conoce se mide como siempre
+  const final = mod.withStartupDispatch ? mod.withStartupDispatch(decision, { on: mod.startupDispatchOn(env), list }).decision : decision;
+  const active = new Set(final.active);
+  const hooks = final.active.map((h) => ({ event: h.event, matcher: h.matcher, relpath: h.spec, origin: h.when.startsWith('optin:') ? 'optin' : 'canonical' }));
   const skipped = list.hooks.filter((h) => !active.has(h)).map((h) => ({
     relpath: h.spec,
     why: platform === 'win32' && h.platforms.windows === false ? 'fuera en Windows (scripts/setup/windows-support.json → excluded)'
       : decision.leave.has(h.spec) ? 'el perfil de instalación no se pudo leer: el aplicador lo deja como está'
+        : final.dispatched && final.dispatched.has(h.spec) ? 'lo corre el arranque único (startup-notices.js)'
         : decision.profileOff.has(h.spec) ? 'fuera del perfil minimal'
           : h.when.startsWith('integration:') ? `integración ${h.when.slice('integration:'.length)} apagada`
             : h.when.startsWith('time:') ? `la integración de horas elegida no es ${h.when.slice('time:'.length)}` : `opt-in apagado (${h.when})`,

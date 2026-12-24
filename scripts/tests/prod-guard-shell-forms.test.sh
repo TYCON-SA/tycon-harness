@@ -72,7 +72,9 @@ const protegidos = () => ({
 });
 mundo();
 
-const paraElFreno = (s) => nombres(s).replace(/<P>/g, '~/.claude/.tycon-pipeline').replace(/<R>/g, R);
+// la carpeta del repo va con barras, que bash y node leen igual: en Windows, sin comillas, bash se come las invertidas
+const R_EN_COMANDO = R.split(path.sep).join('/');
+const paraElFreno = (s) => nombres(s).replace(/<P>/g, '~/.claude/.tycon-pipeline').replace(/<R>/g, R_EN_COMANDO);
 function corre(cmd) {
   const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: '/tmp', tool_input: { command: cmd } });
   const r = spawnSync('node', [HOOK], {

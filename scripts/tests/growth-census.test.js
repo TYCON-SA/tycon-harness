@@ -29,8 +29,9 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'growth-census.js');
 const census = require(SCRIPT);
 
+// sin la limpieza que git lanza de fondo tras un commit: escribe en .git mientras la prueba borra su carpeta
 const git = (repo, ...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid',
-  '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' });
+  '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' });
 const write = (repo, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), text);
@@ -47,7 +48,9 @@ function lab(t, files = {}, ceilings = {}) {
   const all = {
     [census.CEILINGS]: ceilingsFile(ceilings),
     'scripts/ci/controls-from-base.json': JSON.stringify({ controls: [{ name: 'a', rules: ['x', { path: 'y', sign_on_change: true }] }] }),
-    'scripts/setup/hooks-list.json': JSON.stringify({ hooks: [{ event: 'SessionStart' }, { event: 'Stop' }] }),
+    'scripts/setup/hooks-list.json': JSON.stringify({ hooks: [{ event: 'SessionStart' }, { event: 'SessionStart', dispatch: 'startup' }, { event: 'SessionStart', dispatch: 'startup' }, { event: 'Stop' }] }),
+    // el aplicador es el que sabe qué se registra: el gancho único en lugar de los avisos que corre
+    'scripts/setup/apply-hooks.js': "module.exports = { startupDispatchOn: () => true, withStartupDispatch: (d, { on }) => ({ decision: { active: on ? [{ event: 'SessionStart' }, ...d.active.filter((h) => !h.dispatch)] : d.active } }) };\n",
     'scripts/lib/signatures.js': 'module.exports = { ids: () => ["uno", "dos"] };\n',
     ...files,
   };
@@ -129,8 +132,8 @@ test('Contar_CadaCosaEnSuLugar — pruebas, vendor y lo que no está en git no c
   write(repo, 'scripts/hooks/sin-sumar.js', 'x();\n');
   const n = census.count(repo);
   const expected = {
-    'code-lines': 12, 'direct-git-files': 1, 'legacy-shims': 1, controls: 1, 'signature-files': 1, 'signature-types': 2,
-    'signed-line-readers': 1, 'hook-files': 1, 'startup-hooks': 1, 'write-guards': 2, 'write-guard-libraries': 1, 'write-guard-lines': 3,
+    'code-lines': 13, 'direct-git-files': 1, 'legacy-shims': 1, controls: 1, 'signature-files': 1, 'signature-types': 2,
+    'signed-line-readers': 1, 'hook-files': 1, 'startup-hooks': 2, 'write-guards': 2, 'write-guard-libraries': 1, 'write-guard-lines': 3,
     'command-reader-copies': 2, 'giant-command-reader': 1, 'giant-coordination': 0,
   };
   assert.deepStrictEqual(Object.fromEntries(Object.keys(expected).map((id) => [id, n[id]])), expected);

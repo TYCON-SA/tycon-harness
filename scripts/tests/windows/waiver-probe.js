@@ -29,7 +29,7 @@
  *  11. sin perfil del equipo, la coordinadora ordena y no firma: `coordination-without-profile.test.js` corre en Windows, y
  *      si sale rojo queda como hallazgo.
  *  12. el comando de la firma de un cambio de control que imprime `run-base-controls.sh pending`, con el guion en una
- *      carpeta con espacio y apóstrofo: lleva la ruta completa con barras `/` (`/c/…` o `C:/…`) y corre en Git Bash desde
+ *      carpeta con espacio (y apóstrofo, fuera de Windows): lleva la ruta completa con barras `/` (`/c/…` o `C:/…`) y corre en Git Bash desde
  *      otra carpeta (con `classify`, que no firma nada). En Windows entra por node, con la entrada que está al lado del
  *      guion: es la forma que el click firma desde una pestaña.
  * Si la ventana ni siquiera arranca el comando en este agente, el paso 2 lo dice como hallazgo (no se probó la espera).
@@ -39,6 +39,7 @@
 const fs = require('fs');
 const path = require('path');
 const L = require('./lab.js');
+const { logPath } = require('../../lib/signature-log.js');
 
 const NAME = 'waiver';
 const SKILLS = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts');
@@ -83,6 +84,8 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
   const env = Object.assign({}, baseEnv, { HOME: x.home, USERPROFILE: x.home, TF_BUILD: '', CLAUDE_CODE_SESSION_ID: 'waiver-probe' });
   delete env.TYCON_WAIVER_IN_WINDOW;
   delete env.TYCON_WAIVER_PLATFORM;
+  // con una casa propia declarada, los comandos usarían ese estado y no el de la casa de juguete
+  delete env.TYCON_HOME;
   // con estas variables la firma se corta antes de abrir la ventana, y esta sonda no mediría nada de lo que dice medir
   delete env.CI;
   delete env.GITHUB_ACTIONS;
@@ -171,7 +174,7 @@ function measure({ lab, platform = process.platform, baseEnv = process.env, rec 
 
 /**
  * Un pedido que afloja la regla de un control de juguete (el inventario mínimo de base-controls.test.sh), el guion copiado
- * a una carpeta con espacio y apóstrofo, y el comando que imprime `pending` corrido desde otra carpeta, como lo copia una
+ * a una carpeta con espacio (y apóstrofo, fuera de Windows), y el comando que imprime `pending` corrido desde otra carpeta, como lo copia una
  * sesión parada en otro puesto. Corre con `classify` en lugar de `approve`: mismo guion y mismos argumentos, sin firmar.
  */
 function comandoDeControles({ dir, env, rec }) {
@@ -179,7 +182,8 @@ function comandoDeControles({ dir, env, rec }) {
   if (!bash) { rec.finding('waiver:control-change-command-not-measured', 'waiver', 'no encuentro bash en este agente: el comando impreso no se pudo correr'); return; }
   const base = path.join(dir, 'ruta del guion');
   const repo = path.join(base, 'repo');
-  const copia = path.join(base, "arnés de O'Brien", 'scripts', 'ci', 'run-base-controls.sh');
+  // en Windows, sin apóstrofo: para que el comando falle hace falta una máquina sin arnés y una carpeta con apóstrofo; nunca pasó
+  const copia = path.join(base, process.platform === 'win32' ? 'arnés de OBrien' : "arnés de O'Brien", 'scripts', 'ci', 'run-base-controls.sh');
   const otro = path.join(base, 'otro puesto');
   for (const d of [path.join(repo, '.githooks'), path.join(repo, 'scripts', 'ci'), path.join(repo, '.github', 'workflows'), path.join(repo, 'docs'), path.dirname(copia), otro]) fs.mkdirSync(d, { recursive: true });
   const FECHA = '2026-01-01T10:00:00';
@@ -360,7 +364,7 @@ function desdePowerShell({ dir, env, rec }) {
  *   b. como el agente (la marca de la ventana y las tres palabras por la entrada): no firma;
  *   c. sin persona: la ventana nueva se abre, vence y no firma;
  *   d. `--commit` en una carpeta de Windows: lo consume el próximo commit de ese repo.
- * Los permisos y pedidos viven en la casa de la cuenta del agente: la sonda borra lo suyo al terminar.
+ * Los permisos viven en la casa de la cuenta del agente y los pedidos, en la de HOME: la sonda borra lo suyo al terminar.
  */
 function emergencia({ dir, env, rec }) {
   const S = require(path.join(__dirname, '..', '..', 'lib', 'harness-sign.js'));
@@ -371,9 +375,11 @@ function emergencia({ dir, env, rec }) {
   // la sonda hace de persona: el registro de mentira y el origen dado por bueno (en Windows el árbol no se mira)
   const nadie = { append: () => ({ ok: true, path: '(sonda)' }), signer: 'sonda', levels: {}, origen: () => ({ ok: true }) };
   // la terminal de mentira contesta «s» a «¿Firmás? (s/n)»
-  const firmo = (opts) => S.sign({ ...nadie, ...opts, tty: { hay: () => true, preguntar: () => 's' } });
+  // el freno corre con la casa de juguete y deja ahí el pedido; el permiso va a la casa de la cuenta
+  const casaDelPedido = env.HOME;
+  const firmo = (opts) => S.sign({ ...nadie, casaDelPedido, ...opts, tty: { hay: () => true, preguntar: () => 's' } });
   const limpiar = () => {
-    for (const d of [S.carpeta(), path.join(S.carpeta(), 'pedidos')]) {
+    for (const d of [S.carpeta(), path.join(S.carpeta(), 'pedidos'), S.carpetaPedidos(casaDelPedido)]) {
       let fs0 = [];
       try { fs0 = fs.readdirSync(d); } catch { continue; }
       for (const f of fs0) { const p = path.join(d, f); try { if (fs.statSync(p).isFile() && leer(p).includes(marca)) fs.rmSync(p); } catch { /* ya no está */ } }
@@ -411,16 +417,18 @@ function emergencia({ dir, env, rec }) {
     rec.fact('emergency_texts', vistos);
 
     // b · como el agente: la marca de la ventana y las tres palabras por la entrada
-    const pedidoB = S.pedir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_agente"` });
+    const pedidoB = S.pedir({ casa: casaDelPedido, comando: `sqlcmd -Q "DROP DATABASE ${marca}_agente"` });
     const b = L.run(process.execPath, [HARNESS, 'sign', 'emergency', '--reason', 'sonda', '--request', pedidoB.numero], {
       env: Object.assign({}, env, { TYCON_WAIVER_IN_WINDOW: '1' }), input: 'gato luna reloj\nfirmo\n', timeoutMs: 120000,
     });
     const firmoB = S.consumir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_agente"` });
     rec.fact('emergency_agent_like', { exit: b.exit, signed: Boolean(firmoB && firmoB.ok) });
     if (firmoB && firmoB.ok) rec.finding('waiver:emergency-agent-signed', 'waiver', 'con la marca y las palabras por la entrada, la emergencia SE FIRMÓ: el candado no frena al agente', null, LOSES);
+    // sólo cuenta si la negó el candado de la ventana: un pedido que no se encuentra tampoco firma, y no mide nada
+    else if (b.exit !== 2 || !/aquí no hay una/.test(`${b.stdout || ''}${b.stderr || ''}`)) rec.finding('waiver:emergency-agent-not-measured', 'waiver', `no se firmó, pero no la negó el candado: no se midió (salió ${b.exit}): ${String(b.stderr || '').slice(0, 200)}`, null, LOSES);
 
     // c · sin persona: la ventana se abre, vence y no firma
-    const pedidoC = S.pedir({ comando: `sqlcmd -Q "DROP DATABASE ${marca}_nadie"` });
+    const pedidoC = S.pedir({ casa: casaDelPedido, comando: `sqlcmd -Q "DROP DATABASE ${marca}_nadie"` });
     const c = L.run(process.execPath, [HARNESS, 'sign', 'emergency', '--reason', 'sonda', '--request', pedidoC.numero], {
       env: Object.assign({}, env, { TYCON_WAIVER_TIMEOUT_S: '25' }), timeoutMs: 180000,
     });
@@ -440,6 +448,11 @@ function emergencia({ dir, env, rec }) {
     rec.fact('emergency_commit', { firma: d.code, consumo: consumo.exit });
     if (d.code !== 0 || consumo.exit !== 0) rec.finding('waiver:emergency-commit-mismatch', 'waiver', `--commit en ${repo}: firma ${d.code}, consumo ${consumo.exit}: el repo del commit no coincide con el de la firma`);
   } finally { limpiar(); }
+}
+
+/** ¿Quedó firmado el plan en esa casa? Lo dice el registro común de firmas, en la ruta que usa quien las escribe. */
+function planFirmado(home) {
+  return /"signature":"plan-approval"/.test(leer(logPath(home)));
 }
 
 /** Una corrida parada en «Aprobar el plan» (sesión waiver-owner) y su story commiteada, para las firmas por terminal. */
@@ -462,7 +475,7 @@ function firmasPorTerminal({ dir, x, env, rec }) {
   for (const k of ['CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) delete owner[k];
   const bash = L.scanPath('bash', { env })[0];
   const casos = [
-    ['approve-plan', process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'waiver-owner'], () => /plan-approval-signed/.test(leer(path.join(x.home, '.claude', '.tycon-pipeline', 'gates.log')))],
+    ['approve-plan', process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'waiver-owner'], () => planFirmado(x.home)],
     ['control-change', bash, [CONTROLES, 'approve', '--root', repo, '--file', 'regla.txt', '--out', '.tycon/control-changes.jsonl', '--terminal'], () => fs.existsSync(path.join(repo, '.tycon', 'control-changes.jsonl'))],
     ['adhoc-json', process.execPath, [MARKER, ...ADHOC_SONDAS.json], () => fs.existsSync(path.join(activos, '..', 'adhoc', 'waiver-adhoc.json'))],
     ['adhoc-banderas', process.execPath, [MARKER, ...ADHOC_SONDAS.banderas], () => fs.existsSync(path.join(activos, '..', 'adhoc', 'waiver-adhoc.json'))],
@@ -499,4 +512,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, measure, emergencia, comandoDeControles, ADHOC_SONDAS };
+module.exports = { NAME, measure, emergencia, comandoDeControles, firmasPorTerminal, ADHOC_SONDAS };

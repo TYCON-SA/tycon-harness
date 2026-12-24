@@ -186,7 +186,12 @@ const COUNTERS = {
     count: (t) => matching(t, () => true, /-signed['"`]/) },
   'hook-files': { what: 'archivos de ganchos', count: (t) => paths(t, (p) => /^scripts\/hooks\/[^/]+$/.test(p)).length },
   'startup-hooks': { what: 'ganchos registrados al arrancar',
-    count: (t) => dataOf(t, 'scripts/setup/hooks-list.json').hooks.filter((h) => h.event === 'SessionStart').length },
+    // como los registra el aplicador de fábrica: los avisos que corre el gancho único no suman uno cada uno
+    count: (t) => {
+      const list = dataOf(t, 'scripts/setup/hooks-list.json');
+      const A = require(path.join(t.root, 'scripts/setup/apply-hooks.js'));
+      return A.withStartupDispatch({ active: list.hooks, known: [] }, { on: A.startupDispatchOn({}), list }).decision.active.filter((h) => h.event === 'SessionStart').length;
+    } },
   'write-guards': { what: 'mecanismos que deciden si una escritura por consola pasa',
     count: (t) => paths(t, (p) => p.startsWith(`${PIPELINE}on-bash-write-`)).length },
   'write-guard-libraries': { what: 'bibliotecas del freno de escrituras', count: (t) => paths(t, (p) => inGate(p) && p.includes('/lib/')).length },

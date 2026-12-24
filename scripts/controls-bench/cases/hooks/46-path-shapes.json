@@ -3232,6 +3232,88 @@
           }
         }
       ]
+    },
+    {
+      "hook": "agile-pass-turn.js, un pase sin turno con la carpeta del bash de Git",
+      "__doc": "Con una coordinadora designada y viva, una sesión sin corrida que lanza un Workflow sin el «arrancá» ni una reserva frena, y la carpeta del evento (con la que mira si el repo tiene el modo suspendido) llega como la escribe el bash de Git: el freno la recibe igual (T-2192). El par: la coordinadora misma lanza el mismo Workflow, que no pide turno. Lo demás lo cubre scripts/tests/agile-pass-turn.test.js.",
+      "script": "${TCG}/scripts/hooks/agile-pass-turn.js",
+      "event": "PreToolUse",
+      "matcher": "Agent|Task|Workflow",
+      "tools": [
+        "claude"
+      ],
+      "asymmetry": "Codex no tiene las herramientas Agent ni Workflow y no coordina: el gancho no se registra de su lado; la declaración está en adapters/codex/hooks.json.",
+      "cases": [
+        {
+          "id": "pase-sin-turno-frena-msys",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "__doc": "Una sesión que no es la coordinadora lanza un Workflow sin turno: frena y la deja en la fila. ROJO PREVIO: sin el freno, varios pases a la vez dejan la máquina sin procesos.",
+          "env": {
+            "TYCON_PROFILE": "${FIXTURE}/perfil.json",
+            "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos"
+          },
+          "files": {
+            "perfil.json": "{\"approvals\":{\"relay_session\":\"coordinadora\"},\"coordination\":{\"max_working\":6}}"
+          },
+          "setup": [
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-coord\\\",\\\"name\\\":\\\"Coordinadora\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\",\\\"kind\\\":\\\"interactive\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-coord.json\"",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline';fs.mkdirSync(d,{recursive:true});fs.appendFileSync(d+'/gates.log',JSON.stringify({ts:new Date().toISOString(),name:'relay-designation',status:'ok',sesion:'s-coord',rol:'coordinadora',quien:'el dueño',cita:'Esta sesión es la coordinadora'})+'\\n');\""
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-pase",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Workflow",
+            "tool_input": {
+              "script": "export const meta = { name: 'x' }"
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "\"permissionDecision\"\\s*:\\s*\"deny\"",
+              "sin el turno de tarea pesada"
+            ]
+          }
+        },
+        {
+          "id": "la-coordinadora-no-pide-turno-msys",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "__doc": "La coordinadora lanza el mismo Workflow con la misma carpeta: no pide turno y no frena.",
+          "env": {
+            "TYCON_PROFILE": "${FIXTURE}/perfil.json",
+            "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos"
+          },
+          "files": {
+            "perfil.json": "{\"approvals\":{\"relay_session\":\"coordinadora\"},\"coordination\":{\"max_working\":6}}"
+          },
+          "setup": [
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-coord\\\",\\\"name\\\":\\\"Coordinadora\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\",\\\"kind\\\":\\\"interactive\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-coord.json\"",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline';fs.mkdirSync(d,{recursive:true});fs.appendFileSync(d+'/gates.log',JSON.stringify({ts:new Date().toISOString(),name:'relay-designation',status:'ok',sesion:'s-coord',rol:'coordinadora',quien:'el dueño',cita:'Esta sesión es la coordinadora'})+'\\n');\""
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-coord",
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Workflow",
+            "tool_input": {
+              "script": "export const meta = { name: 'x' }"
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": [
+              "permissionDecision"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

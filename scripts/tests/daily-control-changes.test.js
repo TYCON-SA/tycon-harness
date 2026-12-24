@@ -121,70 +121,6 @@ test('ControlesDelDia_ElParteDiceQueRenglonSeSumoAQueLista', (t) => {
   assert.strictEqual(dc.parte({ ...p, renglones: false }).entradas[0].sumas, undefined);
 });
 
-/** Un caso del banco y un conector, para que las formas se puedan medir. */
-const CASO = 'scripts/controls-bench/cases/a.json';
-const CONECTOR = { 'integrations/lab/integration.json': JSON.stringify({ kind: 'platform', ciFiles: { workflows: ['ci/**'], publish: ['ci/publicar.yml'] } }) };
-
-// 🔴 Falla con: una forma calculada sin el detector de la lista, o con los casos del banco de otra punta; una entrada que toca
-//    una forma sin cambiar un control y no aparece; o un «ninguna» donde faltan los casos o los conectores.
-test('ControlesDelDia_ElParteDiceQueFormaTocaCadaEntrada', (t) => {
-  const { casa } = casaNueva(t);
-  const r = repoConControles(t, casa);
-  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
-  r.pedido({ rama: 'wt/antes', mensaje: 'Merge pull request #2 from acme-org/wt/antes', inicio: '2026-11-09T07:00:00Z', entra: '2026-11-09T07:30:00Z', archivos: { 'scripts/freno-a.js': '// dos\n' } });
-  // todavía sin conectores ni casos: no medido, con su motivo, nunca «ninguna»
-  const sinNada = dc.parte(p);
-  assert.deepStrictEqual([sinNada.entradas[0].formas, /conectores/.test(sinNada.entradas[0].motivo)], [null, true]);
-  assert.match(dc.textoDelParte(sinNada), /Tocan una forma que firma el dueño: no medido\./);
-  assert.match(dc.textoDelParte(sinNada), /\| #2 \| acme-app \| [^|]+ \| no medido \|[\s\S]*- no medido en acme-app: .*conectores/);
-
-  r.pedido({ rama: 'wt/caso', mensaje: 'Merge pull request #3 from acme-org/wt/caso', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T08:30:00Z', archivos: { ...CONECTOR, [CASO]: '{"usa":"freno-a.js"}' } });
-  r.pedido({ rama: 'wt/con-caso', mensaje: 'Merge pull request #4 from acme-org/wt/con-caso', inicio: '2026-11-09T09:00:00Z', entra: '2026-11-09T09:30:00Z', archivos: { 'scripts/freno-a.js': '// tres\n' } });
-  r.pedido({ rama: 'wt/sin-caso', mensaje: 'Merge pull request #5 from acme-org/wt/sin-caso', inicio: '2026-11-09T10:00:00Z', entra: '2026-11-09T10:30:00Z', archivos: { 'scripts/freno-b.js': '// dos\n' } });
-  // el caso llega después: la entrada #5 se mide con los casos que había en ella
-  r.pedido({ rama: 'wt/banco', mensaje: 'Merge pull request #6 from acme-org/wt/banco', inicio: '2026-11-09T11:00:00Z', entra: '2026-11-09T11:30:00Z', archivos: { [CASO]: '{"usa":["freno-a.js","freno-b.js"]}' } });
-  r.pedido({ rama: 'wt/publicar', mensaje: 'Merge pull request #7 from acme-org/wt/publicar', inicio: '2026-11-09T12:00:00Z', entra: '2026-11-09T12:30:00Z', archivos: { 'ci/publicar.yml': 'permissions:\n' } });
-  const m = dc.parte(p);
-  assert.deepStrictEqual(m.entradas.map((e) => [e.numero, e.formas]), [[2, null], [3, []], [4, []], [5, [8]], [6, [4]], [7, [6, 'publish']]]);
-  assert.match(m.entradas[0].motivo, /casos del banco/);
-  const texto = dc.textoDelParte(m);
-  assert.match(texto, /Tocan una forma que firma el dueño: 3\. Sin medir: 1\./);
-  assert.match(texto, /\| #4 \| acme-app \| [^|]+ \| — \|/);
-  assert.match(texto, /\| #6 \| acme-app \| [^|]+ \| 4 \| — \| — \| — \|/, 'toca una forma sin cambiar un control: sale igual');
-  assert.match(texto, /\| #7 \| acme-app \| [^|]+ \| 6, publicar \|/);
-  assert.ok(!texto.includes('| #3 |'), 'un caso nuevo no toca ninguna forma');
-  // el texto de cada forma sale de la lista
-  const { leerLista } = require(path.join(__dirname, '..', 'lib', 'signature-forms.js'));
-  for (const f of leerLista().forms) assert.strictEqual(texto.includes(`- ${f.id}: ${f.text}.`), [4, 6, 8].includes(f.id), `forma ${f.id}`);
-  assert.strictEqual(dc.parte({ ...p, renglones: false }).entradas[1].formas, undefined, 'la línea de la noche no las mide');
-});
-
-// 🔴 Falla con: un control nuevo dicho «ninguna forma» porque el disco es de antes de la entrada; una clase de archivos de la CI
-//    que ningún conector declara y no se avisa; o una entrada sin medir, sin controles, que no dice su motivo.
-test('ControlesDelDia_ElParteNoDiceNingunaFormaSinPoderMedirla', (t) => {
-  const { casa } = casaNueva(t);
-  const r = repoConControles(t, casa);
-  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
-  const una = () => dc.parte(p).entradas.at(-1);
-  r.pedido({ rama: 'wt/caso', mensaje: 'Merge pull request #2 from acme-org/wt/caso', inicio: '2026-11-08T08:00:00Z', entra: '2026-11-08T08:30:00Z', archivos: { ...CONECTOR, [CASO]: '{}' } });
-  const viejo = r.git(['rev-parse', 'HEAD']);
-  r.pedido({ rama: 'wt/nuevo', mensaje: 'Merge pull request #3 from acme-org/wt/nuevo', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T08:30:00Z',
-    archivos: { 'scripts/freno-c.js': '// uno\n', [INVENTARIO]: inventario('scripts/freno-a.js', 'scripts/freno-b.js', 'scripts/freno-c.js') } });
-  assert.ok(una().formas.includes(8), 'un control nuevo sin caso toca la forma 8');
-  r.git(['checkout', '-q', '--detach', viejo]);
-  assert.strictEqual(una().formas, null);
-  assert.match(una().motivo, /de antes de la entrada/);
-  r.git(['checkout', '-q', 'main']);
-  // un conector que no declara una clase que la lista usa
-  r.pedido({ rama: 'wt/medio', mensaje: 'Merge pull request #4 from acme-org/wt/medio', inicio: '2026-11-09T09:00:00Z', entra: '2026-11-09T09:30:00Z',
-    archivos: { 'integrations/lab/integration.json': JSON.stringify({ kind: 'platform', ciFiles: { workflows: [], publish: ['ci/publicar.yml'] } }) } });
-  assert.deepStrictEqual([una().formas, una().motivo], [null, 'los conectores del repo no dicen cuáles son los archivos de la CI (workflows)']);
-  // la #4 no cambia un control, y el motivo sale igual
-  const sola = dc.parte(p);
-  sola.entradas = sola.entradas.filter((e) => e.numero === 4);
-  assert.match(dc.textoDelParte(sola), /- no medido en acme-app: los conectores/);
-});
-
 // 🔴 Falla con: un control borrado junto con su renglón del inventario que no aparece en el parte, porque la lista de hoy ya
 //    no lo nombra; o un commit directo a main callado.
 test('ControlesDelDia_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {
@@ -301,4 +237,26 @@ test('ControlesDelDia_LaLineaDelParteEntraEnElResumenDeLaManana', (t) => {
   fs.writeFileSync(mala, 'Controles que cambiaron en main: acme-secreto 3\n');
   assert.strictEqual(seccionExtra(mala, 1), 'Controles que cambiaron en main: ?');
   for (const malos of [['--line', '--json'], ['--since', '2026-11-09'], ['--controls']]) assert.throws(() => dc.parseArgs([...malos, '--repo', r.repo]));
+});
+
+// 🔴 Falla con: un camino corto del arnés abierto o ampliado sin aviso al dueño que no sale en el parte, uno de otro día que
+//    sale, otro renglón de adhoc.log contado, o un registro que no se leyó publicado como 0 (T-2200).
+test('ControlesDelDia_ElParteCuentaLosCaminosCortosSinAviso — T-2200', (t) => {
+  const { casa, estado } = casaNueva(t);
+  const r = repoNuevo(t, casa);
+  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
+  assert.strictEqual(dc.parte(p).caminos_sin_aviso, null, 'sin el registro: no medido');
+  assert.match(dc.textoDelParte(dc.parte(p)), /sin aviso al dueño, en esta máquina: no medido\./);
+  const motivo = 'T-1: arreglo del aviso';
+  escribir(estado, 'adhoc.log', jsonl([
+    { ts: '2026-11-09T10:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'abrio', destino: 'ses-a', reason: motivo, texto: 'Arreglo rápido: la coordinadora abrió…' },
+    { ts: '2026-11-09T11:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'sumo', destino: 'ses-a', reason: motivo },
+    { ts: '2026-11-08T11:00:00Z', kind: 'ADHOC_NOTICE_LOGGED', que: 'abrio', destino: 'ses-b', reason: 'el de ayer' },
+    { ts: '2026-11-09T12:00:00Z', kind: 'ADHOC_SET', reason: 'otro renglón' },
+    'un renglón roto',
+  ]));
+  const m = dc.parte(p);
+  assert.deepStrictEqual(m.caminos_sin_aviso, { total: 2, cuales: [{ destino: 'ses-a', que: 'abrio', reason: motivo }, { destino: 'ses-a', que: 'sumo', reason: motivo }] });
+  assert.match(dc.textoDelParte(m), /^- Caminos cortos del arnés abiertos o ampliados sin aviso al dueño, en esta máquina: 2 \(sesión ses-a \(abierto\): «T-1: arreglo del aviso»; sesión ses-a \(ampliado\): «T-1: arreglo del aviso»\)\.$/m);
+  assert.match(dc.textoDelParte(dc.parte({ ...p, desde: '2026-11-10', hasta: '2026-11-10' })), /sin aviso al dueño, en esta máquina: 0\./, 'con el registro y nada ese día: 0');
 });

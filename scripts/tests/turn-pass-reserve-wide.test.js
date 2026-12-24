@@ -8,8 +8,10 @@
  *   TPW2  el freno del pase con el turno en la mano espera a que termine la ejecución grande de otra sesión (T-1217).
  *   TPW3  el freno del pase, con el turno libre, espera a que owner-wait le ponga la reserva antes de frenar, y lee el
  *         «arrancá» de su propia sesión (T-1247).
- *   TPW4  el turno de sesión (T-1255): cubre todas las tandas de la sesión, ocupa un lugar mientras dure, vence a su hora,
- *         se renueva y se suelta con release --grant.
+ *   TPW4  el turno de sesión (T-1255): cubre todas las tandas de la sesión, entre tandas no ocupa lugar (T-2192), vence a
+ *         su hora, se renueva y se suelta con release --grant.
+ *   TPW5  grant y take hacen la misma pregunta (`fits`, T-2192): grant no promete lo que take niega, y lo dice con la hora.
+ *   TPW6  una máquina sin coordinadora no nota nada.
  * 🔴 Nada toca el HOME real: la máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -150,11 +152,13 @@ test('TPW3 los lectores del freno ven el «arrancá» de su sesión, no el más 
   assert.ok(Date.now() - t0 < 1000);
 });
 
-test('TPW4 el turno de sesión cubre todas las tandas y ocupa un lugar mientras dure (T-1255)', (t) => {
+// 🔴 mutación (T-2192): que el turno de sesión ocupe un lugar entre tandas (el 23/12, con dos dados, nadie corría con la
+// máquina libre); o que su tanda vaya de segunda sin mirar la memoria.
+test('TPW4 el turno de sesión cubre todas las tandas, y entre tandas no ocupa lugar (T-1255, T-2192)', (t) => {
   const m = toy(t);
   const g = grantTo(m, 's-ana', { wide: true, hours: 2 });
   assert.strictEqual(g.ok, true, g.message);
-  assert.match(g.message, /turno de sesión para Ana: cubre todas sus tandas pesadas/);
+  assert.match(g.message, /turno de sesión para Ana: cubre todas sus tandas pesadas.*entre tandas no ocupa ninguno/);
   // dos tandas seguidas con el mismo turno: no se gasta
   for (let i = 0; i < 2; i += 1) {
     const pid = proc(t);
@@ -165,17 +169,26 @@ test('TPW4 el turno de sesión cubre todas las tandas y ocupa un lugar mientras 
     HT.release({ home: m.home, pid });
   }
   assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-ana' }).wide, true);
-  // entre tandas, ocupa un lugar: el otro es para otra sesión, con memoria
-  const ws = HT.wideHolders({ home: m.home, sid: 's-uma' });
-  assert.deepStrictEqual(ws.map((w) => w.sid), ['s-ana']);
-  assert.strictEqual(takeAs(m, 's-uma', proc(t), '204 suites de repo', 10).taken, false, 'debajo del piso no va de segunda');
-  // la frenada quedó en la fila: con su «arrancá», toma el otro lugar (el turno de sesión de otra no lo tapa)
-  assert.strictEqual(grantTo(m, 's-uma').ok, true);
-  const u = takeAs(m, 's-uma', proc(t));
-  assert.strictEqual(u.taken, true, u.message);
-  const e = takeAs(m, 's-eva', proc(t));
-  assert.strictEqual(e.taken, false);
-  assert.match(e.message, /Ya corren dos .*turno de sesión/);
+  assert.strictEqual(HT.readWait(m.home, 's-ana', Date.now(), { keep: true }), null, 'su tanda frenada no la pone en la fila');
+  // entre tandas no ocupa lugar: Uma y Eva toman los dos
+  assert.strictEqual(takeAs(m, 's-uma', proc(t), '204 suites de repo', 10).taken, true, 'el primero, sin mirar la memoria');
+  const eva = proc(t);
+  assert.strictEqual(takeAs(m, 's-eva', eva).taken, true);
+  const full = takeAs(m, 's-ana', proc(t));
+  assert.strictEqual(full.taken, false);
+  assert.match(full.message, /^Tenés el turno de sesión, pero los dos lugares están ocupados: Uma .* y Eva /);
+  // con uno libre, su tanda va de segunda con la memoria en el piso, como cualquiera
+  HT.release({ home: m.home, pid: eva });
+  // el «arrancá» sin tomar de otra ocupa el lugar libre: la tanda no se lo lleva
+  assert.strictEqual(grantTo(m, 's-eva').ok, true);
+  const pend = takeAs(m, 's-ana', proc(t));
+  assert.strictEqual(pend.taken, false);
+  assert.match(pend.message, /los dos lugares están ocupados: Uma .* y Eva \(«arrancá» sin tomar/);
+  assert.strictEqual(HT.releaseGrant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-eva' }).ok, true);
+  const low = takeAs(m, 's-ana', proc(t), '204 suites de repo', 10);
+  assert.strictEqual(low.taken, false);
+  assert.match(low.message, /^Tenés el turno de sesión, pero corre Uma .* y la memoria libre está en 10 %/);
+  assert.strictEqual(takeAs(m, 's-ana', proc(t)).taken, true);
   // el estado de la coordinadora lo dice con su hora
   const s = C.status({ home: m.home, arnes: m.arnes, env: envOf(COORD), readMemory: memory(90) });
   const wide = s.turnGrants.find((x) => x.to === 's-ana');
@@ -198,7 +211,45 @@ test('TPW4 el turno de sesión vence a su hora, se renueva, se suelta y tiene to
   assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-ana' }), null);
   assert.strictEqual(grantTo(m, 's-ana', { wide: true }).ok, true);
   assert.strictEqual(HT.releaseGrant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-ana' }).ok, true);
-  assert.deepStrictEqual(HT.wideHolders({ home: m.home }), []);
+  assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-ana' }), null);
+});
+
+// 🔴 mutación (T-2192): que grant dé el «arrancá» que take después niega: con la memoria debajo del piso, con dos
+// corriendo, o con otro «arrancá» sin tomar que ya ocupa el segundo lugar; o que lo niegue sin el motivo y la hora.
+test('TPW5 grant y take hacen la misma pregunta, y grant niega con el motivo y la hora (T-2192)', (t) => {
+  const m = toy(t);
+  assert.strictEqual(takeAs(m, 's-uma', proc(t)).taken, true);
+  const low = grantTo(m, 's-ana', { readMemory: memory(10) });
+  assert.strictEqual(low.ok, false);
+  assert.match(low.message, /^No doy el «arrancá»: corre Uma \(204 suites de repo, desde las \d\d:\d\d\) y la memoria libre está en 10 %/);
+  const ana = grantTo(m, 's-ana');
+  assert.strictEqual(ana.ok, true, ana.message);
+  assert.match(ana.message, /el segundo lugar \(memoria libre 90 %/);
+  // el «arrancá» de Ana sin tomar ocupa el segundo lugar: el de Eva no se promete
+  const g = HT.grantInForce({ home: m.home, sid: 's-ana' });
+  const vence = new Date(g.at + HT.GRANT_MS);
+  const hora = `${String(vence.getHours()).padStart(2, '0')}:${String(vence.getMinutes()).padStart(2, '0')}`;
+  const eva = grantTo(m, 's-eva');
+  assert.strictEqual(eva.ok, false);
+  assert.ok(eva.message.includes(`los dos lugares están ocupados: Uma (204 suites de repo, desde las `) && eva.message.includes(`Ana («arrancá» sin tomar, vence a las ${hora})`), eva.message);
+  // el que da owner-wait solo espera a que la primera lleve 5 min corriendo, y lo dice con la hora
+  assert.strictEqual(HT.releaseGrant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-ana' }).ok, true);
+  const auto = HT.grant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-eva', priorityHead: null, readMemory: memory(90), auto: true, load: () => 0 });
+  assert.strictEqual(auto.ok, false);
+  assert.match(auto.message, /todavía no lleva 5 min\. Eva no lo podría tomar: se lo das a las \d\d:\d\d, cuando se libera/);
+  assert.strictEqual(takeAs(m, 's-eva', proc(t), '204 suites de repo', 10).taken, false, 'con la memoria baja, take dice lo mismo que grant');
+});
+
+// 🔴 mutación (T-2192): que una máquina sin coordinadora note algo: take pide la fila, o el portón chico escribe en la
+// carpeta de la coordinación.
+test('TPW6 sin coordinadora, take y el portón chico no anotan nada (T-2192)', (t) => {
+  const m = toy(t);
+  fs.rmSync(path.join(m.state, 'gates.log'));
+  const r = takeAs(m, 's-ana', proc(t), '204 suites de repo', 5);
+  assert.deepStrictEqual([r.ok, r.taken], [true, false], r.message);
+  assert.strictEqual(HT.gateStarted({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), pid: proc(t), what: 'test-changed: 3 suite(s)', suites: 3 }).file, null);
+  assert.ok(!fs.existsSync(path.join(m.state, 'coordination')), 'nada en la carpeta de la coordinación');
+  assert.strictEqual(grantTo(m, 's-ana').ok, false, 'sin coordinadora no hay «arrancá»');
 });
 
 test('TPW4 con dos lugares ocupados no se da el turno de sesión, y su pase espera una ejecución ajena', (t) => {
