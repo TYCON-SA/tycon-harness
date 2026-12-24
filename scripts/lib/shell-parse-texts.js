@@ -605,10 +605,13 @@ function rutasDePowerShell(texto, soloVariables) {
 // `(Join-Path <base> "<resto>")` o `$(…)`, también con `-Path`/`-ChildPath`: la casa (`$HOME`, `$env:HOME`,
 // `$env:USERPROFILE`, `~`) o la carpeta actual (`(Get-Location)`, `$PWD`, `.`) y un texto escrito
 const JOIN_PATH = /^\$?\(\s*Join-Path\s+(?:-Path\s+)?(\$HOME|\$\{HOME\}|\$env:(?:HOME|USERPROFILE)|~|\(Get-Location\)|\$PWD|\.)\s+(?:-ChildPath\s+)?(['"]?)([^'"\s$()`]+)\2\s*\)$/i;
+// Las barras, con la regla de rutas del pipeline; sin esa pieza, el Join-Path queda como la expresión entera, como antes.
 function rutaDeJoinPath(w) {
   const m = JOIN_PATH.exec(w);
   if (!m) return w;
-  const resto = m[3].replace(/\\/g, '/').replace(/^\/+/, '');
+  let forma;
+  try { forma = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js')); } catch { return w; }
+  const resto = forma.slashPath(m[3].replace(/^[\\/]+/, ''));
   return /^(?:\(Get-Location\)|\$PWD|\.)$/i.test(m[1]) ? resto : `$HOME/${resto}`;
 }
 
