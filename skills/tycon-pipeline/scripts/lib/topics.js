@@ -37,7 +37,7 @@ const path = require('path');
 const SS = require('./source-signals.js');
 const { matchGlob } = require('./match-glob.js');
 const { recordado } = require('./bash-gate-decision-memo.js');
-const { runGit, slashPath } = require('./path-resolver.js');
+const { slashPath, spawnGit } = require('./path-resolver.js');
 
 const NUCLEO = 'núcleo';
 const TEXTO_MAX = 200;
@@ -414,10 +414,10 @@ function cargar({ packsDir } = {}) {
 }
 
 function gitPorDefecto(repo, args) {
-  const r = runGit(String(repo), ['-c', 'core.quotepath=false', ...args], { timeout: 10000, maxBuffer: SALIDA_MAX });
+  const r = spawnGit(String(repo), ['-c', 'core.quotepath=false', ...args], { timeout: 10000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(`git ${args[0]} en ${repo}: ${r.err.split('\n')[0] || `salió con ${r.status}`}`);
-  return r.raw;
+  if (r.status !== 0) throw new Error(`git ${args[0]} en ${repo}: ${String(r.stderr || '').split('\n')[0] || `salió con ${r.status}`}`);
+  return r.stdout;
 }
 
 /** Las terminaciones que mira cada tema en un repo. */

@@ -603,3 +603,33 @@ test('T19 RunGit_GitQueNoTermina_SeCortaAlTopeYBorraLaEntrada', { skip: WINDOWS 
   assert.throws(() => withTempDir(scratch, () => gitOrThrow(scratch, ['hash-object', '--stdin'], { env, input: 'contenido\n', timeout: 500 })), { code: 'ETIMEDOUT' });
   assert.deepStrictEqual(fs.readdirSync(scratch), [], 'la entrada se borra también al cortarse');
 });
+
+// las skills instaladas solas, sin scripts/ al lado ni un arnés que encontrar: ahí `runGit` y `gitOut` de path-resolver.js
+// tiran RutaArnesError, y `spawnGit` y `gitOrThrow` lanzan git directo
+test('T20 SkillsSueltas_SinElArnes_LaListaDeCambiosSigueContestando', (t) => {
+  const repo = tmp(t, 'git-sueltas-repo-');
+  git(repo, ['init', '-q']);
+  escribir(repo, 'a.txt', 'uno\n');
+  git(repo, ['add', 'a.txt']);
+  git(repo, ['commit', '-q', '-m', 'inicio']);
+  escribir(repo, 'a.txt', 'dos\n');
+  escribir(repo, 'nuevo.txt', 'x\n');
+  const sueltas = tmp(t, 'git-sueltas-');
+  const lib = path.join(sueltas, 'tycon-pipeline', 'scripts', 'lib');
+  fs.cpSync(path.join(REPO, 'skills', 'tycon-pipeline', 'scripts', 'lib'), lib, { recursive: true });
+  const env = entornoLimpio({ HOME: sueltas, USERPROFILE: sueltas });
+  for (const k of Object.keys(env)) if (/^(TYCON_|TCG$|CLAUDE_CONFIG_DIR$)/.test(k)) delete env[k];
+  const guion = `
+    const lib = ${JSON.stringify(lib)} + '/';
+    let sinArnes = false;
+    try { require(lib + 'path-resolver.js').runGit(null, ['--version']); } catch (e) { sinArnes = e.name === 'RutaArnesError'; }
+    const cambiados = require(lib + 'ui-signal.js').changedFiles(${JSON.stringify(repo)});
+    const temas = require(lib + 'topics.js').changeFromGit({ repo: ${JSON.stringify(repo)}, base: 'HEAD' }).files.map((f) => f.file);
+    console.log(JSON.stringify({ sinArnes, cambiados, temas }));`;
+  const r = spawnSync(process.execPath, ['-e', guion], { cwd: sueltas, encoding: 'utf8', env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const dicho = JSON.parse(r.stdout);
+  assert.strictEqual(dicho.sinArnes, true, 'el laboratorio encontró un arnés: no mide las skills sueltas');
+  assert.deepStrictEqual(dicho.cambiados, ['a.txt', 'nuevo.txt']);
+  assert.deepStrictEqual(dicho.temas.sort(), ['a.txt', 'nuevo.txt']);
+});

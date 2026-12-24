@@ -28,7 +28,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
 // la tabla de los pasos: nombres, orden, equivalencia con el marcador viejo
 const STEPS_LIB = require('./steps.js');
-const { gitOrThrow, nativePath, nativeRecord, runGit } = require('./path-resolver.js');
+const { gitOrThrow, nativePath, nativeRecord, spawnGit } = require('./path-resolver.js');
 const { posixRelative } = require('./path-forms.js');   // rutas relativas al repo con `/`, también en Windows
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -774,8 +774,8 @@ function comprobarLoRevisado(marker, quien) {
         try {
           if (fs.existsSync(abs)) return require('./bash-gate-expansions.js').estadoDeHistoria(abs) !== null;
           if (!sello) return false;
-          const blob = runGit(String(repo), ['show', `${sello}:${f}`], { timeout: 'none', maxBuffer: 8 * 1024 * 1024 });
-          return blob.status === 0 && require('./save-ok.js').declaraHistoriaElTexto(blob.raw);
+          const blob = spawnGit(String(repo), ['show', `${sello}:${f}`], { timeout: 'none', maxBuffer: 8 * 1024 * 1024 });
+          return blob.status === 0 && require('./save-ok.js').declaraHistoriaElTexto(blob.stdout);
         } catch (e) {
           console.error(`  (no pude saber si ${f} es una historia: ${(e && e.message) || e}; la trato como historia)`);
           return true;
@@ -786,7 +786,7 @@ function comprobarLoRevisado(marker, quien) {
         const historias = todos.filter((f) => esHistoria(repo, sello, f));
         const archivos = todos.filter((f) => !historias.includes(f));
         for (const f of historias) {
-          const enElSello = !!sello && runGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0;
+          const enElSello = !!sello && spawnGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0;
           if (enElSello) {
             console.error(`     git -C ${citar(repo)} show ${citar(`${sello}:${f}`)}`);
             console.error(`       (sólo lee) y volvé ${f} a ese texto con Edit/Write: una historia no se repone por consola.`);
@@ -796,8 +796,8 @@ function comprobarLoRevisado(marker, quien) {
         }
         if (!archivos.length) continue;
         // lo que git no sigue (un archivo nuevo sin agregar) no lo vuelve `restore`: lo saca el stash
-        const conocido = (f) => runGit(String(repo), ['ls-files', '--error-unmatch', '--', f], { timeout: 'none' }).status === 0
-          || (!!sello && runGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0);
+        const conocido = (f) => spawnGit(String(repo), ['ls-files', '--error-unmatch', '--', f], { timeout: 'none' }).status === 0
+          || (!!sello && spawnGit(String(repo), ['cat-file', '-e', `${sello}:${f}`], { timeout: 'none' }).status === 0);
         const seguidos = archivos.filter(conocido);
         // comillas simples: dentro de ellas el shell no expande nada (un `$` o una comilla invertida en un nombre)
         const mensaje = `${marker.storyId || 'historia'}: lo cambiado después de la vuelta ${hechas}`;
