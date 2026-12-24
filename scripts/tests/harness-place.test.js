@@ -171,7 +171,7 @@ test('T1 PlaceNames_EnglishIdentifiers_NoRealNames_PublicRepoNameUnwritten', () 
 // los archivos que toman el nombre de place.js
 const AC3_FILES = ['scripts/lib/canonical-path.js', 'scripts/setup/harness.js', 'scripts/setup/harness/remove.js',
   'scripts/setup/harness/shared.js', 'scripts/setup/harness/snapshot.js', 'scripts/setup/harness/channel.js', 'scripts/setup/harness/report.js',
-  'scripts/instincts/instinct-draft.js', 'scripts/publishing/export.js', 'scripts/publishing/profile-equivalence.js'];
+  'scripts/instincts/instinct-draft.js', 'scripts/publishing/export.js', 'scripts/tests/lib/settings-hooks-diff.js'];
 test('T3 PlaceConstant_SingleDefinition_SamePathWin32', () => {
   // los dos nombres y sus rutas se definen en tycon-home.js (la raíz de todas las rutas del arnés, sin
   // dependencias); place.js es su fachada y no carga nada más
@@ -236,6 +236,46 @@ test('T4 PlaceNames_LiteralCopies_MatchConstant_DriftFails_GeneratedByMark', () 
   for (const f of shims) assert.ok(!placeNamesIn(read(f)).has(PLACE.LEGACY_PLACE_NAME), `${f}: el envoltorio nombra el viejo (regenerar con legacy-names.js --write-shims)`);
 });
 
+// ── T12b ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// el comparador que usan las pruebas del instalador y del perfil: si dijera «iguales» de más, quedarían ciegas
+test('T12b SettingsHooksDiff_SeesEveryDifference_IgnoresForeign', () => {
+  const dir = tmp('harness-place-t12b-');
+  const cmd = (...p) => `node "${path.join(dir, '.claude', PLACE.PLACE_NAME, ...p)}"`;
+  const hook = (command, extra) => ({ matcher: 'Bash', hooks: [{ type: 'command', command, ...extra }] });
+  const own = hook(cmd('scripts', 'hooks', 'x.js'));
+  const clocki = hook('node "/lab/agent-skills/skills/clocki/scripts/on-prompt.js"');
+  const pipeline = hook('node "/lab/agent-skills/skills/tycon-pipeline/scripts/on-prompt.js"');
+  const foreign = hook('node "/lab/otro/x.js"');
+  let n = 0;
+  const file = (text) => { const f = path.join(dir, `${n++}.json`); fs.writeFileSync(f, text); return f; };
+  const settings = (...groups) => file(JSON.stringify({ hooks: { PreToolUse: groups } }));
+  const diff = (a, b) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tests', 'lib', 'settings-hooks-diff.js'), a, b], { encoding: 'utf8' });
+  const base = settings(own, clocki, pipeline);
+  assert.strictEqual(diff(base, settings(foreign, pipeline, own, clocki)).status, 0, 'lo ajeno y el orden no cuentan');
+  for (const [what, other, says] of [
+    ['uno de menos', settings(own, pipeline), /clocki.*falta en después/],
+    ['uno de más', settings(own, clocki, pipeline, hook(cmd('scripts', 'hooks', 'y.js'))), /hooks\/y\.js · sobra en después/],
+    ['otro comando', settings(hook(`${cmd('scripts', 'hooks', 'x.js')} --other`), clocki, pipeline), /hooks\/x\.js · cambió el comando/],
+    ['otro async', settings(hook(cmd('scripts', 'hooks', 'x.js'), { async: true }), clocki, pipeline), /hooks\/x\.js · cambió async/],
+    ['otro matcher', settings({ ...own, matcher: 'Edit|Write' }, clocki, pipeline), /\(Bash\) · hooks\/x\.js · falta en después/],
+    ['otro evento', file(JSON.stringify({ hooks: { PreToolUse: [clocki, pipeline], PostToolUse: [own] } })), /PreToolUse \(Bash\) · hooks\/x\.js · falta en después/],
+    ['uno repetido', settings(own, own, clocki, pipeline), /hooks\/x\.js · sobra en después/],
+  ]) {
+    const r = diff(base, other);
+    assert.strictEqual(r.status, 1, `${what}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, says, what);
+  }
+  // un clon con otro nombre se reconoce por su instalador
+  const clone = path.join(dir, 'otra-carpeta');
+  fs.mkdirSync(path.join(clone, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(clone, 'scripts', 'install-tycon-hooks.sh'), '');
+  const inClone = (name) => hook(`node "${path.join(clone, 'scripts', 'hooks', name)}"`);
+  assert.strictEqual(diff(settings(inClone('x.js'), inClone('y.js')), settings(inClone('x.js'))).status, 1, 'a un clon en otra carpeta le falta un hook');
+  assert.strictEqual(diff(base, file('{ roto')).status, 2, 'un archivo ilegible no es «sin diferencias»');
+  assert.strictEqual(diff(base, path.join(dir, 'no-existe.json')).status, 2, 'un archivo ausente, tampoco');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ── T13 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   const home = tmp('harness-place-t13-');
@@ -243,11 +283,11 @@ test('T13 Recognizers_BothNamesAsSegments_LegacyOnlyDeclared', () => {
   const placeHook = `node "${path.join(home, '.claude', PLACE.PLACE_NAME, 'scripts', 'hooks', 'x.js')}"`;
   const legacyHook = `node "${path.join(home, '.claude', PLACE.LEGACY_PLACE_NAME, 'scripts', 'hooks', 'x.js')}"`;
   const tempHook = `node "${path.join(os.tmpdir(), `${PLACE.PLACE_NAME}-report-x`, 'scripts', 'hooks', 'x.js')}"`;
-  // profile-equivalence: un hook del arnés por cualquiera de los dos nombres; el temporal no
-  const pe = require(path.join(ROOT, 'scripts', 'publishing', 'profile-equivalence.js'));
-  assert.strictEqual(pe.isHarnessHook(placeHook), true, 'profile-equivalence: el lugar');
-  assert.strictEqual(pe.isHarnessHook(legacyHook), true, 'profile-equivalence: el viejo');
-  assert.strictEqual(pe.isHarnessHook(tempHook), false, 'profile-equivalence: el temporal no es el arnés');
+  // settings-hooks-diff: un hook del arnés por cualquiera de los dos nombres; el temporal no
+  const pe = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'settings-hooks-diff.js'));
+  assert.strictEqual(pe.isHarnessHook(placeHook), true, 'settings-hooks-diff: el lugar');
+  assert.strictEqual(pe.isHarnessHook(legacyHook), true, 'settings-hooks-diff: el viejo');
+  assert.strictEqual(pe.isHarnessHook(tempHook), false, 'settings-hooks-diff: el temporal no es el arnés');
   // harness-repo: la carpeta del clon por su nombre (respaldo sin origin)
   const hr = require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js'));
   assert.strictEqual(hr.porNombreDeCarpeta(at(PLACE.PLACE_NAME, 'a.js')), true, 'harness-repo: el nombre público');
