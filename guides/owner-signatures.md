@@ -456,7 +456,9 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. La firma con la lista de archivos y sin base (la que pide el banco de
   la base) los lee de los commits de la rama, desde donde salió de main, sin los que trajo al mezclar main. Y antes de
   darte el cuadro, el freno compara esa lista con la punta del pedido: si no coinciden, no hay cuadro, y la sesión pide
-  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
+  el comando de nuevo (T-976). Antes, el guion la negaba recién después de tu click. Esa misma firma cubre también los
+  archivos de control del pedido: cuando el banco la pide, `pending` da un solo comando y no dos, y la revisión la acepta
+  para los controles mientras cada archivo siga como lo firmaste (T-2190). Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». El cuadro
   muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el

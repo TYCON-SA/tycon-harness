@@ -1033,7 +1033,7 @@ if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; t
 En Claude Code la emergencia también se firma con un click: la sesión pide el cuadro con owner-decisions.js request emergency (scripts/lib del arnés)."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
-    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más."
+    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más. ¿Sólo leías? La biblioteca se lee con un grep, cat o head suelto, sin bucle, variable ni programa que la cargue, o con la herramienta de lectura. La frase de la firma no puede ir en el comando: buscá otro pedazo del texto. Un bucle o un programa que las nombra frena a propósito."
 fi
 
 # `TYCON_PROD_LINT=0` ya no apaga la revisión del catálogo de producción (la salida es la emergencia del commit): no se
