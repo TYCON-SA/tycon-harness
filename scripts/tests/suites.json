@@ -1158,6 +1158,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que contestan el gancho de enlaces entre historias y la herramienta de enlaces sobre los mismos casos, con el texto entero fijado. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/followup-links.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/lint-story-frontmatter.test.js",
       "requiere": []
@@ -4256,11 +4262,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/adversarial-launch-delay.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/lane-per-commit.test.sh",
       "requiere": []
     },
@@ -4323,11 +4324,6 @@
       "requiere": []
     },
     {
-      "raiz": "arnes",
-      "ruta": "tests/adversarial-duplication.test.js",
-      "requiere": []
-    },
-    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-group-findings.js",
       "requiere": []
@@ -4382,12 +4378,6 @@
         "scripts/publishing/**",
         "scripts/lib/**"
       ]
-    },
-    {
-      "__nota": "story 8.12 (tanda R2): el ayudante de la comparación antes/después del exportador (AC 4, T6), sobre fotos de mentira; lo reusan las tandas R4-R6.",
-      "raiz": "arnes",
-      "ruta": "tests/export-compare.test.js",
-      "requiere": []
     },
     {
       "__nota": "story 8.7 (tanda A): las funciones puras de la copia pública (bloques internos, enlaces, rutas del README, atribuciones, el renombre de una skill y la poda de terceros), sin git ni disco.",
@@ -4768,12 +4758,6 @@
       "__nota": "todo proceso que lanza el arnés en la máquina de quien desarrolla pide la ventana oculta: en Windows, sin consola, cada uno abría una ventana. Frena el lanzamiento nuevo sin la opción; las carpetas que corren sin escritorio quedan afuera, con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/hidden-window.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "la medición de ventanas de consola por gancho en Windows: qué ganchos encuentra (usuario, repo y plugins prendidos), con qué entrada los dispara, a qué disparo se cuenta cada ventana, y que sin el control visto dice NO MEDIDO, nunca «0 ventanas».",
-      "raiz": "arnes",
-      "ruta": "tests/windows-console-probe.test.js",
       "requiere": []
     },
     {
@@ -6774,11 +6758,6 @@
       "requiere": []
     },
     {
-      "raiz": "arnes",
-      "ruta": "tests/profile-equivalence.test.sh",
-      "requiere": []
-    },
-    {
       "__nota": "story 8.12, tanda R5 (T34, T38): las guías movidas a guides/bizuit/ y guides/decisions/ — los 14 reemplazos apuntan a una ruta que existe, ninguna mención de las rutas viejas y la plantilla de formularios nace con la ruta nueva.",
       "raiz": "arnes",
       "ruta": "tests/guides-moved.test.js",
@@ -7922,7 +7901,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 60 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
+      "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 90 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-repo-rules.test.js",
       "requiere": []

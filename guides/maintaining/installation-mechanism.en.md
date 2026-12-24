@@ -531,7 +531,9 @@ as files** (`kind: release`). It is used by the new machines that install with `
 - **The swap with a journal**: `~/.tycon/swap.json` is written before moving; `harness/` → `previous/`, `incoming/<v>/` →
   `harness/`. A cut is repaired by the next startup (also `bootstrap.js` and the shell fallbacks, without git or Node).
   A `previous/` that is still there is set aside to `trash/`; if it cannot be (Windows, a held file) the update
-  waits. Red health → it goes back to `previous/` and the version stays `failed`.
+  waits. Red health → it goes back to `previous/` and the version stays `failed`. A cut after the swap and before the
+  state is saved leaves `harness/` newer than the state: the next startup adopts it and runs its health, marking nothing
+  as `failed` (only an older `harness/` is the fallback going back).
 - **Commands**: `update --check` (0 up to date · 3 new · 2 could not look, with the reason: no network, proxy not answering, no
   permission, 404, the cap with its time), `rollback` (the swap the other way round, downloading nothing; without `previous/` it sends you to `install --version`),
   `doctor` (each file against its manifest `.tycon-release.json`; without git; network only with `--fetch`), `uninstall` (it also removes
