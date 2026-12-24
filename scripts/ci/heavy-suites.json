@@ -88,7 +88,9 @@
         "scripts/tests/fixtures/layer-lab-table.json",
         "scripts/tests/fixtures/release-api-baseline-token.txt",
         "scripts/tests/fixtures/team-init-example/**",
-        "scripts/tests/fixtures/platform-golden/**"
+        "scripts/tests/fixtures/platform-golden/**",
+        "scripts/tests/fixtures/shell-corpus.jsonl",
+        "scripts/tests/fixtures/shell-readers.json"
       ]
     }
   },
@@ -108,7 +110,7 @@
       ]
     },
     "installer-ps1.p1.test.sh": {
-      "why": "Una de las dos partes de installer-ps1.test.sh (partida el 2026-10-14); el criterio es el de la suite entera, que sigue: ~251 s en la validación 170 #11961 (2026-10-05). Corre el instalador de verdad (o el programa harness.js con su aplicador): hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra, más las que nombra el instalador fuera de `shared` (scripts/metrics/, scripts/production/ y la lista de suites). Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-07 (story 8.22, tramo E, AC 33): skills/** y agents/** propios — el instalador real los instala listando la carpeta, y el lector no ve skills/ (es demasiado ancha para él) ni sigue un listado. De scripts/ ve lo que el instalador nombra. `deps`: \"graph\" — el grep de la suite es sobre la salida de sus pruebas, no sobre el repo: usa lo que el lector encuentra en su código, sin el «depende de todo». graph_whole_lines: 4 y graph_whole_sha: la cantidad y la huella de las líneas de su código que recorren algo cuando se revisó (2026-10-07): si cambian, vuelve a depender de todo hasta que alguien la mire.",
+      "why": "Una de las dos partes de installer-ps1.test.sh (partida el 2026-10-14); el criterio es el de la suite entera, que sigue: ~251 s en la validación 170 #11961 (2026-10-05). Corre el instalador de verdad (o el programa harness.js con su aplicador): hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra, más las que nombra el instalador fuera de `shared` (scripts/metrics/, scripts/production/ y la lista de suites). Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-07 (story 8.22, tramo E, AC 33): skills/** y agents/** propios — el instalador real los instala listando la carpeta, y el lector no ve skills/ (es demasiado ancha para él) ni sigue un listado. De scripts/ ve lo que el instalador nombra. `deps`: \"graph\" — el grep de la suite es sobre la salida de sus pruebas, no sobre el repo: usa lo que el lector encuentra en su código, sin el «depende de todo». graph_whole_lines: 9 y graph_whole_sha: la cantidad y la huella de las líneas de su código que recorren algo cuando se revisó (2026-12-24): si cambian, vuelve a depender de todo hasta que alguien la mire.",
       "deps": "graph",
       "patterns": [
         "scripts/tests/installer-ps1.p1.test.sh",
@@ -123,11 +125,11 @@
         "skills/**",
         "agents/**"
       ],
-      "graph_whole_lines": 7,
-      "graph_whole_sha": "0c76eba37e5b"
+      "graph_whole_lines": 9,
+      "graph_whole_sha": "43b25699a5bf"
     },
     "installer-ps1.p2.test.sh": {
-      "why": "Una de las dos partes de installer-ps1.test.sh (partida el 2026-10-14); el criterio es el de la suite entera, que sigue: ~251 s en la validación 170 #11961 (2026-10-05). Corre el instalador de verdad (o el programa harness.js con su aplicador): hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra, más las que nombra el instalador fuera de `shared` (scripts/metrics/, scripts/production/ y la lista de suites). Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-07 (story 8.22, tramo E, AC 33): skills/** y agents/** propios — el instalador real los instala listando la carpeta, y el lector no ve skills/ (es demasiado ancha para él) ni sigue un listado. De scripts/ ve lo que el instalador nombra. `deps`: \"graph\" — el grep de la suite es sobre la salida de sus pruebas, no sobre el repo: usa lo que el lector encuentra en su código, sin el «depende de todo». graph_whole_lines: 4 y graph_whole_sha: la cantidad y la huella de las líneas de su código que recorren algo cuando se revisó (2026-10-07): si cambian, vuelve a depender de todo hasta que alguien la mire.",
+      "why": "Una de las dos partes de installer-ps1.test.sh (partida el 2026-10-14); el criterio es el de la suite entera, que sigue: ~251 s en la validación 170 #11961 (2026-10-05). Corre el instalador de verdad (o el programa harness.js con su aplicador): hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra, más las que nombra el instalador fuera de `shared` (scripts/metrics/, scripts/production/ y la lista de suites). Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-07 (story 8.22, tramo E, AC 33): skills/** y agents/** propios — el instalador real los instala listando la carpeta, y el lector no ve skills/ (es demasiado ancha para él) ni sigue un listado. De scripts/ ve lo que el instalador nombra. `deps`: \"graph\" — el grep de la suite es sobre la salida de sus pruebas, no sobre el repo: usa lo que el lector encuentra en su código, sin el «depende de todo». graph_whole_lines: 9 y graph_whole_sha: la cantidad y la huella de las líneas de su código que recorren algo cuando se revisó (2026-12-24): si cambian, vuelve a depender de todo hasta que alguien la mire.",
       "deps": "graph",
       "patterns": [
         "scripts/tests/installer-ps1.p2.test.sh",
@@ -142,8 +144,8 @@
         "skills/**",
         "agents/**"
       ],
-      "graph_whole_lines": 7,
-      "graph_whole_sha": "0c76eba37e5b"
+      "graph_whole_lines": 9,
+      "graph_whole_sha": "43b25699a5bf"
     },
     "harness-install.p1.test.sh": {
       "why": "Una de las 8 partes de harness-install.test.sh; el criterio es el de la suite entera. Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado; decisión del dueño, 2026-10-08, story 8.22 tramo G). Sus patrones son los del grupo más su propio archivo. Hasta ese día corría también por `shared` y por lo que usa su código.",
@@ -587,11 +589,11 @@
       ]
     },
     "prod-access-guard.test.sh": {
-      "why": "~21 s en la validación 170 #11961 (2026-10-05). Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus cinco líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 5 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
+      "why": "~21 s en la validación 170 #11961 (2026-10-05). Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
       "reads_md": true,
       "deps": "graph",
-      "graph_whole_lines": 5,
-      "graph_whole_sha": "fa54ccd0efa6",
+      "graph_whole_lines": 6,
+      "graph_whole_sha": "16b7b638ffa3",
       "patterns": [
         "scripts/tests/prod-access-guard.test.sh",
         "scripts/tests/lib/**",

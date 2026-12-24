@@ -19,10 +19,17 @@
  * El nombre de una sesión: el que tiene viva en `<claude>/sessions/`, el que le dio la coordinadora al abrirla, el de su
  * carpeta de trabajo (`…--wt-Lechuza` → «Lechuza») o la carpeta del repo, en ese orden.
  *
- * Lo que NO hace, a propósito: no escribe nada, no frena nada, no adivina trabajos que nadie nombró.
+ * Con `--messages`, en vez del mapa: por día y por sesión, los mensajes entre la coordinadora y sus sesiones, en cinco
+ * clases (estado, firma, traba, decisión y traspaso), y cuántos le escribió la persona a la coordinadora. Quién coordinó
+ * sale del registro común (`signatures.jsonl`); los mensajes, de la conversación de cada coordinadora. Sirve para ver
+ * cuántos mensajes de estado se cruzan: se cuentan, no se prohíben.
  *
- * Uso:   node week-map.js [--days N | --since <fecha>] [--now <fecha>] [--json]
- * Salida: 0 armó el mapa · 2 no medido (sin `doing.log` o ilegible, o un argumento roto). «No medido» nunca sale 0.
+ * Lo que NO hace, a propósito: no escribe nada, no frena nada, no avisa, no adivina trabajos que nadie nombró.
+ *
+ * Uso:   node week-map.js [--messages] [--days N | --since <fecha>] [--now <fecha>] [--json]
+ * Salida: 0 armó el mapa · 2 no medido (sin `doing.log` o ilegible, o un argumento roto; con `--messages`, sin el
+ * registro común o sin la conversación de una coordinadora de la ventana, y entonces muestra lo que sí midió).
+ * «No medido» nunca sale 0.
  * Casos: scripts/tests/week-map.test.js
  */
 const fs = require('fs');
@@ -193,12 +200,153 @@ function render(map) {
   return out.join('\n');
 }
 
+// ── Los mensajes entre la coordinadora y sus sesiones (`--messages`) ─────────────────────────────────────────────
+// Se leen de la conversación de cada coordinadora de la ventana: lo que le llegó de otra sesión (`origin.kind: 'peer'`,
+// una vez aunque haya llegado encolado) y lo que mandó por SendMessage (no a sus agentes). La clase sale de las primeras
+// palabras (del resumen, en lo que manda la coordinadora), en este orden; lo que no dice ninguna es estado. Es una cuenta
+// aproximada, y la tabla lo dice. Nunca sale el texto de un mensaje.
+const W = (s) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${s})(?![\\p{L}\\p{N}])`, 'iu');
+const CLASSES = [
+  ['traspaso', W('traspas\\p{L}*|hand-off|cuidador|lista? para encolar')],
+  ['firma', W('firma\\p{L}*|constancia|aprob\\p{L}*')],
+  ['traba', W('trab(?:a|as|ado|ada|ó|é)|fren(?:a|ó|o|aron)|fall(?:a|as|ó)|rojos?|no puedo|no anda')],
+  ['decision', W('decid\\p{L}*|decisi(?:ón|ones)|turno|opci(?:ón|ones)|eleg\\p{L}*|el sí')],
+];
+const classOf = (text) => {
+  const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const hit = CLASSES.find(([, re]) => re.test(t));
+  return hit ? hit[0] : (t.includes('¿') ? 'decision' : 'estado');
+};
+const NOT_A_SESSION = /^(?:a[0-9a-f]{12,}|main)$/;
+const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const noClasses = () => ({ estado: 0, firma: 0, traba: 0, decision: 0, traspaso: 0, total: 0 });
+
+// Quién coordinó y cuándo: cada designación confirmada del registro común, hasta la de otra sesión o su retiro.
+function coordinatorSpans(state, now) {
+  const rows = readJsonLines(path.join(state, 'signatures.jsonl'), { required: true })
+    .filter((r) => r && r.event === 'designation' && r.designation && r.designation.sesion)
+    .map((r) => ({ ...r.designation, t: Date.parse(r.designation.ts) })).filter((g) => Number.isFinite(g.t)).sort((a, b) => a.t - b.t);
+  const spans = [];
+  for (const g of rows) {
+    const open = spans.length && spans[spans.length - 1].hasta == null ? spans[spans.length - 1] : null;
+    if (g.name === 'relay-designation' && g.status === 'retirada') { if (open && open.sid === g.sesion) open.hasta = g.t; continue; }
+    // como la regla (critical-waivers.js): vale la confirmada y, sin ella, la última designada
+    const confirma = g.name === 'relay-designation-confirmed';
+    if (!confirma && !(g.name === 'relay-designation' && g.status === 'ok')) continue;
+    if (open && open.sid === g.sesion) { open.confirmada = open.confirmada || confirma; continue; }
+    if (open && open.confirmada && !confirma) continue;
+    if (open) open.hasta = g.t;
+    spans.push({ sid: String(g.sesion), desde: g.t, hasta: null, confirmada: confirma });
+  }
+  for (const s of spans) if (s.hasta == null) s.hasta = now;
+  return spans;
+}
+
+// La misma conversación puede estar en dos carpetas de proyecto: se lee una.
+function transcriptOf(home, sid) {
+  const dir = path.join(claudeDir(home), 'projects');
+  let folders = [];
+  try { folders = fs.readdirSync(dir); } catch { return null; }
+  for (const f of folders) { const p = path.join(dir, f, `${sid}.jsonl`); if (fs.existsSync(p)) return p; }
+  return null;
+}
+
+// Lo que se cuenta de una conversación, de atrás para adelante hasta una hora antes del tramo (un mensaje encolado se
+// anota tarde). La persona, con el lector común y sin resúmenes automáticos.
+function readCoordinator(file, from) {
+  const { eachLineBackward, personOf } = require(path.join(__dirname, '..', 'lib', 'session-transcript.js'));
+  const seen = new Set();
+  const names = new Map();
+  const events = [];
+  const person = [];
+  // un renglón de mensaje que no se lee es un mensaje sin contar; el último del archivo puede estar a medio escribir
+  let last = true;
+  let ilegibles = 0;
+  eachLineBackward(file, { maxBytes: Infinity }, (line) => {
+    const tail = last;
+    last = false;
+    if (!line.includes('"kind":"peer"') && !line.includes('"SendMessage"') && !line.includes('"kind":"human"')) return false;
+    let d;
+    try { d = JSON.parse(line); } catch { if (!tail) ilegibles += 1; return false; }
+    const t = d && !d.isSidechain && ['user', 'assistant', 'attachment'].includes(d.type) ? Date.parse(d.timestamp) : NaN;
+    if (!Number.isFinite(t)) return false;
+    if (t < from - 60 * 60 * 1000) return true;
+    const o = d.type === 'user' ? d.origin : (d.attachment && d.attachment.type === 'queued_command' ? d.attachment.origin : null);
+    if (o && o.kind === 'peer' && o.name) {
+      if (o.from) names.set(String(o.from), String(o.name));
+      const key = o.msg_id ? `p:${o.msg_id}` : `p:${o.from}|${o.body}`;
+      if (!seen.has(key)) { seen.add(key); events.push({ t, quien: String(o.name), lejos: /^bridge:/.test(String(o.from || '')), dir: 'deLaSesion', texto: o.body }); }
+    } else if (d.type === 'assistant' && d.message && Array.isArray(d.message.content)) {
+      for (const c of d.message.content) {
+        if (!c || c.type !== 'tool_use' || c.name !== 'SendMessage' || !c.input || seen.has(`s:${c.id}`)) continue;
+        seen.add(`s:${c.id}`);
+        const a = String(c.input.to || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+        if (a && !NOT_A_SESSION.test(a)) events.push({ t, a, lejos: /^bridge:/.test(a), dir: 'deLaCoordinadora', texto: c.input.summary || c.input.message });
+      }
+    } else if (!d.isCompactSummary && personOf(d) && !seen.has(`h:${d.uuid}`)) {
+      seen.add(`h:${d.uuid}`);
+      person.push(t);
+    }
+    return false;
+  });
+  return { events, names, person, ilegibles };
+}
+
+function buildMessages({ home, now, since }) {
+  const spans = coordinatorSpans(stateDir(home), now).filter((s) => s.hasta >= since && s.desde <= now);
+  if (!spans.length) throw new NotMeasured('el registro común no tiene ninguna coordinadora designada en la ventana');
+  const rows = new Map();
+  const person = new Map();
+  const faltan = [];
+  for (const span of spans) {
+    const file = transcriptOf(home, span.sid);
+    if (!file) { faltan.push({ coordinadora: span.sid.slice(0, 8), desde: new Date(span.desde).toISOString(), hasta: new Date(span.hasta).toISOString() }); continue; }
+    const from = Math.max(since, span.desde);
+    const to = Math.min(now, span.hasta);
+    const r = readCoordinator(file, from);
+    if (r.ilegibles) faltan.push({ coordinadora: span.sid.slice(0, 8), desde: new Date(from).toISOString(), hasta: new Date(to).toISOString(), ilegibles: r.ilegibles });
+    for (const t of r.person) if (t >= from && t <= to) person.set(dayOf(t), (person.get(dayOf(t)) || 0) + 1);
+    for (const e of r.events) {
+      if (e.t < from || e.t > to) continue;
+      const quien = e.quien || r.names.get(e.a) || (/^(?:uds|bridge):/.test(e.a) ? 'sin nombre' : e.a);
+      const k = `${dayOf(e.t)}\u0000${quien}`;
+      if (!rows.has(k)) rows.set(k, { dia: dayOf(e.t), sesion: quien, otraMaquina: e.lejos, deLaSesion: noClasses(), deLaCoordinadora: noClasses() });
+      const c = rows.get(k)[e.dir];
+      c[classOf(e.texto)] += 1;
+      c.total += 1;
+    }
+  }
+  return {
+    desde: new Date(since).toISOString(),
+    hasta: new Date(now).toISOString(),
+    filas: [...rows.values()].sort((a, b) => a.dia.localeCompare(b.dia) || a.sesion.localeCompare(b.sesion)),
+    persona: [...person.entries()].sort().map(([dia, mensajes]) => ({ dia, mensajes })),
+    faltan,
+  };
+}
+
+function renderMessages(m) {
+  const day = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const cls = (c) => `${c.total} (estado ${c.estado} · firma ${c.firma} · traba ${c.traba} · decisión ${c.decision} · traspaso ${c.traspaso})`;
+  const out = [`Mensajes con la coordinadora (${when(m.desde)} a ${when(m.hasta)}, por día de esta máquina). La clase sale de las primeras palabras de cada mensaje: es una cuenta aproximada.`];
+  if (!m.filas.length) out.push('Ningún mensaje entre la coordinadora y sus sesiones en la ventana.');
+  for (const f of m.filas) out.push(`  ${day(f.dia)} ${f.sesion}${f.otraMaquina ? ' (coordinadora de otra máquina)' : ''}: de la sesión ${cls(f.deLaSesion)} · de la coordinadora ${cls(f.deLaCoordinadora)}`);
+  if (m.persona.length) out.push('', 'De la persona a la coordinadora (sin resúmenes automáticos, mensajes de otras sesiones ni lo escrito desde la oficina):');
+  for (const p of m.persona) out.push(`  ${day(p.dia)}: ${p.mensajes}`);
+  for (const f of m.faltan) {
+    const what = f.ilegibles ? `${f.ilegibles} renglón(es) de mensaje que no se leen en la conversación de la coordinadora` : 'no está la conversación de la coordinadora';
+    out.push('', `no medido: ${what} ${f.coordinadora} (${when(f.desde)} a ${when(f.hasta)}).`);
+  }
+  return out.join('\n');
+}
+
 function parseArgs(argv) {
-  const o = { json: false, days: 7, since: null, now: null };
+  const o = { json: false, messages: false, days: 7, since: null, now: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new NotMeasured(`${a} sin valor`); return v; };
     if (a === '--json') o.json = true;
+    else if (a === '--messages') o.messages = true;
     else if (a === '--days') { o.days = Number(val()); if (!(o.days > 0)) throw new NotMeasured('--days tiene que ser un número mayor que cero'); }
     else if (a === '--since') { o.since = Date.parse(val()); if (!Number.isFinite(o.since)) throw new NotMeasured('--since no es una fecha'); }
     else if (a === '--now') { o.now = Date.parse(val()); if (!Number.isFinite(o.now)) throw new NotMeasured('--now no es una fecha'); }
@@ -212,11 +360,12 @@ function main(argv) {
   let o;
   try {
     o = parseArgs(argv);
-    if (o.help) { process.stdout.write('Uso: node week-map.js [--days N | --since <fecha>] [--now <fecha>] [--json]\n'); return 0; }
+    if (o.help) { process.stdout.write('Uso: node week-map.js [--messages] [--days N | --since <fecha>] [--now <fecha>] [--json]\n'); return 0; }
     const now = o.now ?? Date.now();
-    const map = buildMap({ home: os.homedir(), now, since: o.since ?? now - o.days * DAY });
-    process.stdout.write(o.json ? `${JSON.stringify(map, null, 2)}\n` : `${render(map)}\n`);
-    return 0;
+    const since = o.since ?? now - o.days * DAY;
+    const map = o.messages ? buildMessages({ home: os.homedir(), now, since }) : buildMap({ home: os.homedir(), now, since });
+    process.stdout.write(o.json ? `${JSON.stringify(map, null, 2)}\n` : `${o.messages ? renderMessages(map) : render(map)}\n`);
+    return o.messages && map.faltan.length ? 2 : 0;
   } catch (e) {
     if (!(e instanceof NotMeasured)) throw e;
     const msg = `no medido: ${e.message}`;
@@ -225,6 +374,6 @@ function main(argv) {
   }
 }
 
-module.exports = { buildMap, render };
+module.exports = { buildMap, render, buildMessages, renderMessages, classOf };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

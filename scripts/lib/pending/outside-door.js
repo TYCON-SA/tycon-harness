@@ -25,7 +25,7 @@
  * `{ ok: false, motivo }` (sin git, un repo que no se pudo leer: «no medido», nunca «ninguno»).
  * Casos: scripts/tests/pending-outside-door.test.js
  */
-const { spawnSync } = require('child_process');
+const { spawnGit, idiomaFijo } = require('../clean-git-env.js');
 
 const TODO = 'tasks/todo.md';
 const PROPOSALS = 'guides/guide-update-proposals.md';
@@ -91,7 +91,8 @@ function abiertos(file, antes, despues) {
 
 function git(repo, args) {
   // el error se lee por su texto (`contenido`): git en inglés, en cualquier máquina
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024, timeout: 60000, env: require('../clean-git-env.js').idiomaFijo() });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(repo), args, { maxBuffer: 256 * 1024 * 1024, timeout: 60000, env: idiomaFijo() });
   if (r.error) return { ok: false, motivo: r.error.code || r.error.message };
   return r.status === 0 ? { ok: true, out: r.stdout } : { ok: false, motivo: (r.stderr || '').split('\n')[0] || `salió ${r.status}` };
 }

@@ -19,7 +19,9 @@ const SES = 'ses-decide-1';
 const pedido = (o = {}) => JSON.stringify({ reason: 'arreglar el aviso del cuadro que sale cortado', datos: 'sin-cambio', allowedFiles: ['scripts/lib/a.js', 'scripts/lib/b.js'], ...o });
 const ARGS = ['adhoc', 'set', pedido()];
 const SIEMPRE = () => ({ ok: true });
-const HERRAMIENTA = { pid: 123, nombre: 'claude' };
+// el proceso de la prueba hace de la herramienta: el pase lo busca entre los procesos vivos, como el freno
+const HERRAMIENTA = { pid: process.pid, nombre: 'claude' };
+const TS = '2026-12-15T16:00:00.000Z';
 
 function casaNueva(t) {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-decisions-'));
@@ -28,10 +30,51 @@ function casaNueva(t) {
 }
 const pedir = (casa, o = {}) => od.pedir({ casa, tipo: 'adhoc-lane', args: ARGS, cwd: casa, sesion: SES, comprobar: SIEMPRE, ...o });
 const salida = (pregunta, respuesta) => ({ answers: { [pregunta]: respuesta } });
-// lo que hace el gancho con el click: lo anota como siempre y después lo pasa a las decisiones
-function clickDelGancho(casa, pregunta, respuesta = oa.APRUEBA) {
-  if (respuesta === oa.APRUEBA) oa.anotar(casa, { tipo: 'click', sesion: SES, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't1', pregunta, respuesta, herramienta: HERRAMIENTA });
+/**
+ * La conversación de la sesión con el cuadro contestado, como la escribe Claude Code: la pregunta, las opciones que mostró
+ * el agente y quién contestó (`source`: la persona, o un gancho). Es lo que mira el freno para saber que el click es de la
+ * persona; el de una decisión se comprueba igual.
+ */
+function conversacion(casa, pregunta, { sesion = SES, tool = 't1', source = 'user_temporary', ts = TS } = {}) {
+  const q = od.cuadroDe(pregunta).questions[0];
+  const dir = path.join(casa, '.claude', 'projects', 'proyecto');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, `${sesion}.jsonl`), [
+    { type: 'assistant', timestamp: ts, message: { role: 'assistant', content: [{ type: 'tool_use', id: tool, name: 'AskUserQuestion', input: { questions: [q] } }] } },
+    { type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: 'ok' }] },
+      toolUseResult: { questions: [q], answers: { [pregunta]: oa.APRUEBA } }, permissionDecision: { decision: 'accept', source } },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
 }
+// lo que hace el gancho con el click: lo anota como siempre y después lo pasa a las decisiones. La conversación dice que lo
+// contestó la persona, salvo que la prueba diga otra cosa
+function clickDelGancho(casa, pregunta, respuesta = oa.APRUEBA, { source = 'user_temporary', sinConversacion = false } = {}) {
+  if (respuesta !== oa.APRUEBA) return;
+  oa.anotar(casa, { tipo: 'click', sesion: SES, ts: TS, tool_use_id: 't1', pregunta, respuesta, herramienta: HERRAMIENTA });
+  if (!sinConversacion) conversacion(casa, pregunta, { source });
+}
+/**
+ * La pestaña viva de la coordinadora que contestó el cuadro (D2): su proceso de la herramienta, el archivo de su sesión y
+ * la conversación con el click. El pase confirma un click de otra sesión por su proceso, como el freno.
+ */
+function coordinadoraConElClick(casa, pregunta, coord) {
+  const pid = 4343;
+  fs.mkdirSync(path.join(casa, '.claude', 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ sessionId: coord, cwd: casa }));
+  const herramienta = { pid, nombre: 'claude' };
+  oa.anotar(casa, { tipo: 'click', sesion: coord, ts: TS, tool_use_id: 't9', pregunta, respuesta: oa.APRUEBA, herramienta });
+  conversacion(casa, pregunta, { sesion: coord, tool: 't9' });
+  return { herramienta, arbol: [{ pid, ppid: 1, comando: 'claude', ejecutable: '/usr/local/bin/claude' }] };
+}
+// el pase que daría el guion de la decisión, con el click del gancho ya anotado
+function paseConElClick(casa, r, { firma = 'adhoc-lane', args = ARGS, guion = 'marker.js' } = {}) {
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    pase = od.paseDelGuion({ codigo: r.codigo, firma, argv: [guion, ...args], casa, sesion: SES, cwd: casa });
+    return { ok: pase.ok, status: pase.ok ? 0 : 1 };
+  } });
+  return pase;
+}
+const sinUsar = (casa, pregunta) => oa.leerSesion(casa, SES).filter((x) => x.tipo === 'click' && x.pregunta === pregunta).every((x) => !oa.usada(casa, x.id));
 
 test('pedir: el cuadro lleva el sello con el código y las dos opciones, y la decisión queda pendiente', (t) => {
   const casa = casaNueva(t);
@@ -152,6 +195,86 @@ test('paseDelGuion: sin el click de la persona anotado por el gancho no hay pase
   assert.equal(pase.ok, false);
   assert.match(pase.motivo, /no hay un click de la persona/);
   assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+});
+
+// --- el click de una decisión se comprueba igual que el de una firma (owner-approvals.js `confirmarClick`) ----------------
+
+test('paseDelGuion: el cuadro que contestó un gancho no firma, y el click no se gasta', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta, oa.APRUEBA, { source: 'hook' });
+  const pase = paseConElClick(casa, r);
+  assert.equal(pase.ok, false);
+  assert.match(pase.motivo, /lo contestó un gancho, no la persona/);
+  assert.ok(sinUsar(casa, r.pregunta));
+  assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+});
+
+test('paseDelGuion: con un gancho ajeno que escucha el cuadro, el click de la persona no firma', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: 'node /otro/contesta-solo.js' }] }] } }));
+  clickDelGancho(casa, r.pregunta);
+  const pase = paseConElClick(casa, r);
+  assert.equal(pase.ok, false);
+  assert.match(pase.motivo, /un gancho que no es del arnés escucha el cuadro/);
+  assert.ok(sinUsar(casa, r.pregunta));
+});
+
+test('paseDelGuion: sin la conversación de la sesión no se sabe quién contestó, y no firma', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta, oa.APRUEBA, { sinConversacion: true });
+  const pase = paseConElClick(casa, r);
+  assert.equal(pase.ok, false);
+  assert.match(pase.motivo, /transcripción/);
+  assert.ok(sinUsar(casa, r.pregunta));
+});
+
+test('paseDelGuion: la llave del dueño, contestada por un gancho, no firma; contestada por la persona, sí', (t) => {
+  const casa = casaNueva(t);
+  const hasta = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const args = ['on', '--until', hasta, '--repos', 'tycon-harness'];
+  const r = pedir(casa, { tipo: 'owner-key', args });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta, oa.APRUEBA, { source: 'hook' });
+  const deUnGancho = paseConElClick(casa, r, { firma: 'owner-key', args, guion: 'owner-key.js' });
+  assert.equal(deUnGancho.ok, false);
+  assert.match(deUnGancho.motivo, /lo contestó un gancho/);
+  const otra = pedir(casa, { tipo: 'owner-key', args });
+  assert.equal(otra.ok, true, otra.motivo);
+  fs.rmSync(path.join(casa, '.claude', 'projects'), { recursive: true, force: true });
+  conversacion(casa, r.pregunta);
+  const dePersona = paseConElClick(casa, otra, { firma: 'owner-key', args, guion: 'owner-key.js' });
+  assert.equal(dePersona.ok, true, dePersona.motivo);
+});
+
+test('request no muestra un cuadro que no firma: dice el camino que sirve, y no guarda nada', (t) => {
+  const casa = casaNueva(t);
+  const err = [];
+  const out = [];
+  const escribirErr = process.stderr.write;
+  const escribirOut = process.stdout.write;
+  const casaAntes = process.env.HOME;
+  process.env.HOME = casa;
+  process.stderr.write = (x) => { err.push(String(x)); return true; };
+  process.stdout.write = (x) => { out.push(String(x)); return true; };
+  let codigos;
+  try {
+    codigos = [['adhoc-lane', ...ARGS], ['emergency', 'emergency', '--reason', 'r', '--commit'], ['owner-key', 'on', '--until', '2027-01-01', '--repos', 'x']]
+      .map(([tipo, ...args]) => od.main(['request', tipo, '--', ...args]));
+  } finally {
+    process.stderr.write = escribirErr;
+    process.stdout.write = escribirOut;
+    process.env.HOME = casaAntes;
+  }
+  assert.deepEqual(codigos, [1, 1, 1]);
+  assert.deepEqual(out, [], 'ningún cuadro');
+  assert.match(err[0], /no pregunté nada.*corré el comando de siempre \(marker\.js adhoc set …\) y mostrá el cuadro que da el freno/s);
+  assert.match(err[1], /en su terminal, con `harness\.js sign emergency/);
+  assert.match(err[2], /owner-key\.js on .*--terminal/);
+  assert.equal(fs.existsSync(od.carpeta(casa)), false);
 });
 
 test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo intento se niega', (t) => {
@@ -389,14 +512,14 @@ test('D2 (N2): el click de la coordinadora confirmada aplica la decisión de una
   const casa = casaNueva(t);
   const r = pedir(casa);
   const COORD = 'ses-coord-1';
-  oa.anotar(casa, { tipo: 'click', sesion: COORD, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't9', pregunta: r.pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  const { herramienta, arbol } = coordinadoraConElClick(casa, r.pregunta, COORD);
   const argv = ['marker.js', ...ARGS];
   let pase;
   let sinCoordinadora;
-  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, coordinadora: () => COORD, correr: ({ d }) => {
+  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta, coordinadora: () => COORD, correr: ({ d }) => {
     assert.equal(d.sesion, SES);
-    sinCoordinadora = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => null });
-    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => COORD });
+    sinCoordinadora = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => null, arbol });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => COORD, arbol });
     return { ok: true, status: 0 };
   } });
   assert.match(sinCoordinadora.motivo, /no es la coordinadora confirmada/);
@@ -713,11 +836,11 @@ test('salteos (D2): el click de la coordinadora confirmada aplica el salteo de u
   const COORD = 'ses-coord-1';
   const r = od.pedir({ casa, tipo: 'adversarial-skip', args: SALTEOS[0].args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
   assert.equal(r.ok, true, r.motivo);
-  oa.anotar(casa, { tipo: 'click', sesion: COORD, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't9', pregunta: r.pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  const { herramienta, arbol } = coordinadoraConElClick(casa, r.pregunta, COORD);
   let pase;
-  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, coordinadora: () => COORD, correr: ({ d }) => {
+  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta, coordinadora: () => COORD, correr: ({ d }) => {
     assert.equal(d.sesion, SES);
-    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adversarial-skip', argv: ['/x/marker.js', ...SALTEOS[0].args], casa, sesion: SES, cwd: casa, coordinadora: () => COORD });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adversarial-skip', argv: ['/x/marker.js', ...SALTEOS[0].args], casa, sesion: SES, cwd: casa, coordinadora: () => COORD, arbol });
     return { ok: true, status: 0 };
   } });
   assert.equal(pase.ok, true, pase.motivo);

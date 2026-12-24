@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# installer-ps1.test.sh — el instalador de Windows (`install-tycon-hooks.ps1`) y su sync de bloques
-# (`setup/sync-claude-md-blocks.ps1`), por EJECUCIÓN con `pwsh`.
+# installer-ps1.test.sh — el instalador de Windows (`install-tycon-hooks.ps1`), por EJECUCIÓN con `pwsh`.
 #
 # La falla que caza: el `.ps1` se escribe «por lectura», sin máquina Windows, y sus pruebas sólo lo leen. Así pasa
 # sin que nadie lo vea: en una máquina limpia `-Check` sale 1 con un error de PowerShell
@@ -31,8 +30,8 @@
 #   · sección (z): el clon y la HOME en «usuario de práctica» y la consola
 #     de pwsh puesta en Latin1 antes de llamar al `.ps1` —lo que Windows hace solo cuando lo lanza harness.js o un hook—:
 #     `-Check` tiene que encontrar la carpeta de skills igual, porque el `.ps1` fija UTF-8 él mismo.
-#   · el sync `.ps1` corre sobre los mismos bloques de juguete que el `.sh` y el `CLAUDE.md` se compara BYTE A BYTE
-#     (un marcador `requires-integration` casi bien escrito no es un bloque común).
+#   · los bloques de CLAUDE.md: el instalador entero, sobre bloques de juguete, deja el mismo `CLAUDE.md` BYTE A BYTE que
+#     el guion de Mac (los dos llaman a `setup/agents-md-blocks.js`), anota los mismos bloques, y dice si no pudo.
 #   · (T90 a T93): el `.ps1` podría registrar menos controles que el `.sh` en una máquina
 #     del equipo (entre otros, los dos frenos de comandos) sin que nadie lo notara.
 #     Acá lo esperado NO sale de la lista de hooks sino de una lista escrita en esta prueba, control por control
@@ -1357,12 +1356,12 @@ if [ "$RC" -eq 0 ] && cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && gre
   ok "(v) -Check sobre la de antes: sale 0, no escribe y nombra la entrada única que lleva al freno"
 else no "(v) -Check sobre la de antes (rc $RC): $(grep -m1 'pre-bash' "$T/n5.out" | cut -c1-200) · $(cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && echo 'sin escribir' || echo 'ESCRIBIÓ')"; fi
 
-# ═══ el sync de bloques: un marcador `requires-integration` CASI bien escrito ═══════════════
-# Los seis bloques de juguete de integrations-off.test.sh (T32), por el .sh y por el .ps1: el CLAUDE.md, byte a byte.
+# ═══ los bloques de CLAUDE.md: el instalador llama a agents-md-blocks.js ═══════════════
+# Los seis bloques de juguete de integrations-off.test.sh (T32), por el guion de Mac y por el instalador de Windows entero:
+# el CLAUDE.md, byte a byte. Qué escribe cada caso lo miden T32 y agents-md-blocks.test.js; acá, que Windows lo llame bien.
 SLAB="$T/sync-lab"
 SYNC_ENV=(TYCON_NO_CLAUDEMD_SYNC=0)   # SAFE lo apaga para el instalador; acá es lo que se mide
 sync_sh() { local h="$1"; shift; lab_env "$h" "${SYNC_ENV[@]}" "$@" -- bash "$SLAB/scripts/setup/sync-claude-md-blocks.sh"; }
-sync_ps1() { local h="$1"; shift; lab_env "$h" "${SYNC_ENV[@]}" "$@" -- pwsh -NoProfile -NonInteractive -File "$SLAB/scripts/setup/sync-claude-md-blocks.ps1"; }
 sync_home() { # <nombre> [seed]: una HOME con `.claude`; con `seed`, un CLAUDE.md a mano con tres bloques viejos
   local h; h="$(new_home "$1")" && mkdir -p "$h/.claude" || return 1
   if [ "${2:-}" = seed ]; then
@@ -1371,73 +1370,66 @@ sync_home() { # <nombre> [seed]: una HOME con `.claude`; con `seed`, un CLAUDE.m
   fi
   echo "$h"
 }
-has_block() { grep -q "TYCON_BLOCK:$2 START" "$1" 2>/dev/null; }   # <archivo> <bloque>
 names() { awk -F'\t' '$1 == "block" { sub(/^TYCON_BLOCK:/, "", $3); print $3 }' "$1" 2>/dev/null | LC_ALL=C sort | tr '\n' ' '; }   # <archivo de piezas>: los bloques anotados
-same_as_sh() { # <caso> <home del .sh> <home del .ps1> <salida .sh> <salida .ps1>: el CLAUDE.md byte a byte, y lo que dijeron
-  if [ -f "$2/.claude/CLAUDE.md" ] && cmp -s "$2/.claude/CLAUDE.md" "$3/.claude/CLAUDE.md"; then ok "sync · $1: el CLAUDE.md del .ps1 es byte a byte el del .sh"
-  else no "sync · $1: el CLAUDE.md del .ps1 no es el del .sh: $(diff "$2/.claude/CLAUDE.md" "$3/.claude/CLAUDE.md" 2>&1 | head -6 | tr '\n' ' ' | cut -c1-300)"; fi
-  if [ "$(grep -v 'backup en' "$4")" = "$(grep -v 'backup en' "$5")" ]; then ok "sync · $1: el .ps1 dice lo mismo que el .sh"
-  else no "sync · $1: el .ps1 no dice lo mismo que el .sh: $(diff <(grep -v 'backup en' "$4") <(grep -v 'backup en' "$5") | head -4 | tr '\n' ' ' | cut -c1-300)"; fi
+block_lines() { grep "tycon: bloque CLAUDE.md '" "$1"; }   # <salida>: lo que se dijo de los bloques
+same_as_sh() { # <caso> <home del .sh> <home del instalador> <salida .sh> <salida del instalador>: el CLAUDE.md byte a byte, y lo que dijeron de los bloques
+  if [ -s "$2/.claude/CLAUDE.md" ] && cmp -s "$2/.claude/CLAUDE.md" "$3/.claude/CLAUDE.md"; then ok "bloques · $1: el CLAUDE.md del instalador es byte a byte el del .sh"
+  else no "bloques · $1: el CLAUDE.md del instalador no es el del .sh: $(diff "$2/.claude/CLAUDE.md" "$3/.claude/CLAUDE.md" 2>&1 | head -6 | tr '\n' ' ' | cut -c1-300)"; fi
+  if [ -n "$(block_lines "$4")" ] && [ "$(block_lines "$4")" = "$(block_lines "$5")" ]; then ok "bloques · $1: el instalador dice de los bloques lo mismo que el .sh"
+  else no "bloques · $1: el instalador no dice lo mismo que el .sh: $(diff <(block_lines "$4") <(block_lines "$5") | head -4 | tr '\n' ' ' | cut -c1-300)"; fi
+}
+sync_lab() { # <carpeta>: el .sh con el programa que escribe y sus lectores
+  mkdir -p "$1/scripts/setup" "$1/claude-md-blocks"
+  cp -R "$ROOT/scripts/lib" "$1/scripts/lib"; cp -R "$ROOT/scripts/setup/harness" "$1/scripts/setup/harness"
+  cp "$ROOT/scripts/setup/sync-claude-md-blocks.sh" "$ROOT/scripts/setup/agents-md-blocks.js" "$1/scripts/setup/"
 }
 sync_section() {
-  mkdir -p "$SLAB/scripts/setup" "$SLAB/claude-md-blocks"
-  cp -R "$ROOT/scripts/lib" "$SLAB/scripts/lib"
-  cp "$ROOT/scripts/setup/sync-claude-md-blocks.sh" "$ROOT/scripts/setup/sync-claude-md-blocks.ps1" "$SLAB/scripts/setup/"
+  sync_lab "$SLAB"
   printf '<!-- requires-integration: ADO -->\n# regla\ntexto de upper\n' > "$SLAB/claude-md-blocks/upper.md"
   printf '<!-- requires-integration: ado-org -->\n# regla\ntexto de dashed\n' > "$SLAB/claude-md-blocks/dashed.md"
   printf '<!-- requires-integration: ado, clockify -->\n# regla\ntexto de multi\n' > "$SLAB/claude-md-blocks/multi.md"
   printf '\n<!-- requires-integration: ado -->\n# regla\ntexto de blank\n' > "$SLAB/claude-md-blocks/blank.md"
   printf '\357\273\277<!-- requires-integration: ado -->\n# regla\ntexto de bom\n' > "$SLAB/claude-md-blocks/bom.md"
-  printf '<!-- una nota cualquiera -->\n# regla común\ntexto de plain\n' > "$SLAB/claude-md-blocks/plain.md"
+  printf '<!-- una nota cualquiera -->\r\n# regla común\r\ntexto de plain\r\n' > "$SLAB/claude-md-blocks/plain.md"   # con \r\n, como un clon de Windows
+  local BCL S P RC RC2 WANT; BCL="$(blocks_clone sync "$SLAB/claude-md-blocks")"
 
-  # bloque ausente, Azure DevOps apagado
-  S1="$(sync_home marker-absent-sh)"; P1="$(sync_home marker-absent-ps1)"
-  sync_sh "$S1" > "$T/s1.sh.out" 2>&1; sync_ps1 "$P1" > "$T/s1.ps1.out" 2>&1; RC=$?
-  MD="$P1/.claude/CLAUDE.md"; BAD=""
-  [ "$RC" -eq 0 ] || BAD="$BAD salió $RC;"
-  for b in upper dashed multi blank; do
-    has_block "$MD" "$b" && BAD="$BAD $b(se escribió)"
-    [ "$(grep -c "bloque CLAUDE.md '$b': su marcador requires-integration está mal escrito (.*; va en la primera línea, exacto: <!-- requires-integration: nombre -->): no se agrega\$" "$T/s1.ps1.out")" = 1 ] || BAD="$BAD $b(sin su línea)"
-  done
-  if [ -z "$BAD" ] && ! grep -q 'requires-integration' "$MD" 2>/dev/null; then ok "sync .ps1 · un marcador casi bien escrito (mayúsculas, guion, dos nombres, fuera de la primera línea): el bloque no se agrega, el comentario no se copia y UNA línea lo dice"
-  else no "sync .ps1 · marcador casi bien escrito:$BAD · $(grep -c 'requires-integration' "$MD" 2>/dev/null) comentario(s) copiado(s) · $(brief "$T/s1.ps1.out" 200)"; fi
-  if ! has_block "$MD" bom && ! grep -q "'bom'" "$T/s1.ps1.out"; then ok "sync .ps1 · un BOM delante del marcador no cambia nada: apagada, el bloque no se escribe (y sin aviso: está bien escrito)"
-  else no "sync .ps1 · con BOM delante del marcador: $(has_block "$MD" bom && echo 'el bloque se escribió') $(grep "'bom'" "$T/s1.ps1.out" | head -1 | cut -c1-160)"; fi
-  if has_block "$MD" plain && grep -q '^<!-- una nota cualquiera -->$' "$MD"; then ok "sync .ps1 · el espejo: un bloque cuya primera línea es OTRO comentario es un bloque común (se escribe entero)"
-  else no "sync .ps1 · el espejo: un bloque con otro comentario en su primera línea no se escribió entero"; fi
-  same_as_sh "bloques ausentes, Azure DevOps apagado" "$S1" "$P1" "$T/s1.sh.out" "$T/s1.ps1.out"
+  # una máquina sin CLAUDE.md, Azure DevOps apagado; y prendido
+  S="$(sync_home blocks-new-sh)"; P="$(sync_home blocks-new-ps1)"
+  sync_sh "$S" > "$T/s1.sh.out" 2>&1
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" > "$T/s1.ps1.out" 2>&1
+  same_as_sh "sin CLAUDE.md, Azure DevOps apagado" "$S" "$P" "$T/s1.sh.out" "$T/s1.ps1.out"
+  S="$(sync_home blocks-on-sh)"; P="$(sync_home blocks-on-ps1)"
+  sync_sh "$S" TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/s3.sh.out" 2>&1
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/s3.ps1.out" 2>&1
+  same_as_sh "sin CLAUDE.md, Azure DevOps prendido" "$S" "$P" "$T/s3.sh.out" "$T/s3.ps1.out"
 
-  # bloque presente (viejo), Azure DevOps apagado: el mal escrito queda y se actualiza; el bien escrito (con BOM) se va
-  S2="$(sync_home marker-present-sh seed)"; P2="$(sync_home marker-present-ps1 seed)"
-  sync_sh "$S2" "TYCON_REPORT_PIECES=$T/s2.sh.pieces" > "$T/s2.sh.out" 2>&1; sync_ps1 "$P2" "TYCON_REPORT_PIECES=$T/s2.ps1.pieces" > "$T/s2.ps1.out" 2>&1
-  MD="$P2/.claude/CLAUDE.md"
-  if has_block "$MD" upper && grep -q '^texto de upper$' "$MD" && has_block "$MD" blank && grep -q '^texto de blank$' "$MD" && ! grep -q '^VIEJO$' "$MD" \
-     && ! grep -q 'requires-integration' "$MD" && ! has_block "$MD" bom \
-     && [ "$(grep "'upper'" "$T/s2.ps1.out" | grep -c 'mal escrito.*: queda donde está$')" = 1 ]; then
-    ok "sync .ps1 · marcador mal escrito y bloque presente: queda, se actualiza sin el comentario y una línea lo dice; el bien escrito con BOM se quita (apagada)"
-  else no "sync .ps1 · marcador mal escrito y bloque presente: $(brief "$T/s2.ps1.out" 240)"; fi
-  same_as_sh "bloques presentes, Azure DevOps apagado" "$S2" "$P2" "$T/s2.sh.out" "$T/s2.ps1.out"
-
-  # Azure DevOps prendido: el bloque con BOM entra, sin el marcador ni el BOM
-  S3="$(sync_home marker-on-sh)"; P3="$(sync_home marker-on-ps1)"
-  sync_sh "$S3" TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/s3.sh.out" 2>&1; sync_ps1 "$P3" TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/s3.ps1.out" 2>&1
-  MD="$P3/.claude/CLAUDE.md"
-  if has_block "$MD" bom && grep -q '^texto de bom$' "$MD" && ! grep -q 'requires-integration' "$MD" && ! LC_ALL=C grep -q "$(printf '\357\273\277')" "$MD" && ! has_block "$MD" upper; then
-    ok "sync .ps1 · el espejo: con la integración prendida el bloque bien escrito (con BOM) se escribe, sin el marcador ni el BOM; el mal escrito sigue sin agregarse"
-  else no "sync .ps1 · con la integración prendida: $(brief "$T/s3.ps1.out" 240)"; fi
-  same_as_sh "Azure DevOps prendido" "$S3" "$P3" "$T/s3.sh.out" "$T/s3.ps1.out"
-
-  # el registro de lo instalado (-ReportJson) anota «en su lugar» los mismos bloques que el sync .sh. No hay
-  # salida temprana «sin cambios en settings.json»: cada corrida llega al sync, que anota los bloques. Se mide por ejecución, con el instalador entero sobre un clon con
-  # estos bloques de juguete: dos corridas sobre el mismo CLAUDE.md sembrado; la segunda, sin nada que cambiar, anota lo
-  # mismo que la primera.
+  # bloques viejos ya escritos, y el registro de lo instalado (-ReportJson): anota «en su lugar» los mismos bloques que
+  # el .sh, también en la segunda ejecución, sin nada que cambiar
+  S="$(sync_home blocks-old-sh seed)"; P="$(sync_home blocks-old-ps1 seed)"
+  sync_sh "$S" "TYCON_REPORT_PIECES=$T/s2.sh.pieces" > "$T/s2.sh.out" 2>&1
   WANT="$(names "$T/s2.sh.pieces")"
-  local BCL P4; BCL="$(blocks_clone sync "$SLAB/claude-md-blocks")"; P4="$(sync_home marker-present-installer seed)"
-  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P4" "${HELD[@]}" "${SYNC_ENV[@]}" -- -ReportJson "$T/s4a.report.json" > "$T/s4a.out" 2>&1; RC=$?
-  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P4" "${HELD[@]}" "${SYNC_ENV[@]}" -- -ReportJson "$T/s4b.report.json" > "$T/s4b.out" 2>&1; RC2=$?
-  if [ -n "$WANT" ] && [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$(report_blocks "$T/s4a.report.json")" = "$WANT" ] && [ "$(report_blocks "$T/s4b.report.json")" = "$WANT" ] && [ "$(names "$T/s2.ps1.pieces")" = "$WANT" ]; then
-    ok "el registro del .ps1 (-ReportJson, dos ejecuciones: la segunda sin nada que cambiar) y el sync .ps1 anotan «en su lugar» los mismos bloques que el sync .sh ($WANT)"
-  else no "el registro de los bloques: el sync .sh anota «${WANT}», el sync .ps1 «$(names "$T/s2.ps1.pieces")», el instalador .ps1 «$(report_blocks "$T/s4a.report.json")» y en la segunda corrida «$(report_blocks "$T/s4b.report.json")» (rc $RC y $RC2) $(brief "$T/s4b.out" 160)"; fi
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" -- -ReportJson "$T/s4a.report.json" > "$T/s4a.out" 2>&1; RC=$?
+  same_as_sh "bloques viejos ya escritos" "$S" "$P" "$T/s2.sh.out" "$T/s4a.out"
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" -- -ReportJson "$T/s4b.report.json" > "$T/s4b.out" 2>&1; RC2=$?
+  if [ -n "$WANT" ] && [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$(report_blocks "$T/s4a.report.json")" = "$WANT" ] && [ "$(report_blocks "$T/s4b.report.json")" = "$WANT" ]; then
+    ok "el registro del .ps1 (-ReportJson, dos ejecuciones: la segunda sin nada que cambiar) anota «en su lugar» los mismos bloques que el .sh ($WANT)"
+  else no "el registro de los bloques: el .sh anota «${WANT}», el instalador .ps1 «$(report_blocks "$T/s4a.report.json")» y en la segunda corrida «$(report_blocks "$T/s4b.report.json")» (rc $RC y $RC2) $(brief "$T/s4b.out" 160)"; fi
+
+  # un CLAUDE.md que no está en UTF-8: el instalador no lo toca, lo dice y termina bien
+  P="$(sync_home blocks-latin)"; printf 'acci\363n de la persona\n' > "$P/.claude/CLAUDE.md"; cp "$P/.claude/CLAUDE.md" "$T/s5.before"
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" > "$T/s5.out" 2>&1; RC=$?
+  if [ "$RC" -eq 0 ] && cmp -s "$T/s5.before" "$P/.claude/CLAUDE.md" && grep -q 'no está en UTF-8: no lo toco' "$T/s5.out"; then ok "bloques · un CLAUDE.md que no está en UTF-8 queda byte a byte, y el instalador lo dice"
+  else no "bloques · CLAUDE.md que no está en UTF-8 (rc $RC): $(cmp "$T/s5.before" "$P/.claude/CLAUDE.md" 2>&1 | head -1) · $(brief "$T/s5.out" 200)"; fi
+
+  # el programa sale con error: el instalador lo dice y sigue; con -Check -PlanJson, un plan sin los bloques no se escribe
+  # 🔴 callado, la máquina se quedaría con las reglas viejas y el plan se mostraría como entero
+  printf 'process.exit(3);\n' > "$BCL/scripts/setup/agents-md-blocks.js"
+  P="$(sync_home blocks-broken)"
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" > "$T/s6.out" 2>&1; RC=$?
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" -- -Check -PlanJson "$T/s6.plan.json" > "$T/s6b.out" 2>&1; RC2=$?
+  if [ "$RC" -eq 0 ] && grep -q 'los bloques de CLAUDE.md no se pusieron al día (node salió 3)' "$T/s6.out" && [ "$RC2" -eq 1 ] && [ ! -s "$T/s6.plan.json" ]; then
+    ok "bloques · si agents-md-blocks.js sale con error, el instalador lo dice y termina; el plan incompleto no se escribe"
+  else no "bloques · agents-md-blocks.js con error (rc $RC; con el plan $RC2, $( [ -s "$T/s6.plan.json" ] && echo 'lo escribió' || echo 'no lo escribió')): $(brief "$T/s6.out" 200)"; fi
 }
 blocks_clone() { # <nombre> <carpeta de bloques> → una copia del clon de laboratorio con ESOS bloques de CLAUDE.md
   local c="$T/clone-blocks-$1"; rm -rf "$c"; cp -R "$CLONE" "$c" && rm -rf "$c/claude-md-blocks" && cp -R "$2" "$c/claude-md-blocks" && echo "$c"
@@ -1445,7 +1437,6 @@ blocks_clone() { # <nombre> <carpeta de bloques> → una copia del clon de labor
 report_blocks() { # <reporte de -ReportJson> → los bloques que anota, como `names`
   node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const p of r)if(p.kind==="block")console.log(String(p.id).replace(/^TYCON_BLOCK:/,""))}catch(e){}' "$1" | LC_ALL=C sort -u | tr '\n' ' '
 }
-# el .sh es la referencia y corre con python3: sin él no hay contra qué comparar
 # ── (v) T26 · Applier_Ps1_PlanJson_ByExecution ───────────────────────────────────────
 # `-Check -PlanJson <archivo>` escribe `[{kind, where, id, action}]` y nada más: en una HOME vacía todo es `add`; después de
 # instalar, los hooks son `keep`; la HOME queda igual por hash; `-PlanJson` sin `-Check` sale 2. Lo lee harness.js install.
@@ -1591,42 +1582,29 @@ if [ "$RC" -eq 0 ] && cmp -s <(ps1_ids "$HW3/.claude/settings.json") "$T/w3-full
 else no "(w) T39 configuración rota (rc $RC): $(diff "$T/w3-full.txt" <(ps1_ids "$HW3/.claude/settings.json") | grep '^[<>]' | head -4 | tr '\n' ' ') · $(brief "$T/w4.out" 200)"; fi
 
 sync_profile_section() {
-  local SLAB="$T/sync-lab-profile"
-  mkdir -p "$SLAB/scripts/setup" "$SLAB/claude-md-blocks"
-  cp -R "$ROOT/scripts/lib" "$SLAB/scripts/lib"
-  cp "$ROOT/scripts/setup/sync-claude-md-blocks.sh" "$ROOT/scripts/setup/sync-claude-md-blocks.ps1" "$SLAB/scripts/setup/"
+  local SLAB="$T/sync-lab-profile" WANT BCL S P RC RC2
+  sync_lab "$SLAB"
   printf '<!-- requires-profile: full -->\n# de full\ntexto de full\n' > "$SLAB/claude-md-blocks/de-full.md"
   printf '<!-- requires-integration: ado -->\n<!-- requires-profile: full -->\n# los dos\ntexto de los dos\n' > "$SLAB/claude-md-blocks/los-dos.md"
   printf '<!--requires-profile full-->\n# casi\ntexto de casi\n' > "$SLAB/claude-md-blocks/casi.md"
   printf '# común\ntexto común\n' > "$SLAB/claude-md-blocks/comun.md"
-  local modo
-  for modo in minimal full medio; do
-    local S P; S="$(sync_home "prof-$modo-sh")"; P="$(sync_home "prof-$modo-ps1")"
-    sync_sh "$S" TYCON_INSTALL_PROFILE=$modo TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/sp-$modo.sh.out" 2>&1
-    sync_ps1 "$P" TYCON_INSTALL_PROFILE=$modo TYCON_ADO_ORG=https://dev.azure.com/acme > "$T/sp-$modo.ps1.out" 2>&1
-    same_as_sh "T39 requires-profile, perfil ${modo}" "$S" "$P" "$T/sp-$modo.sh.out" "$T/sp-$modo.ps1.out"
-  done
-  # de full a minimal sobre lo ya escrito: el .ps1 lo quita igual que el .sh
-  S="$(sync_home prof-switch-sh)"; P="$(sync_home prof-switch-ps1)"
-  sync_sh "$S" TYCON_INSTALL_PROFILE=full > /dev/null 2>&1; sync_ps1 "$P" TYCON_INSTALL_PROFILE=full > /dev/null 2>&1
-  sync_sh "$S" TYCON_INSTALL_PROFILE=minimal > "$T/sp-sw.sh.out" 2>&1; sync_ps1 "$P" TYCON_INSTALL_PROFILE=minimal > "$T/sp-sw.ps1.out" 2>&1
-  same_as_sh "T39 requires-profile, de full a minimal" "$S" "$P" "$T/sp-sw.sh.out" "$T/sp-sw.ps1.out"
-  # el registro del instalador anota «en su lugar» un bloque con el marcador del perfil (lo que el sync deja en full).
-  # Cada corrida llega al sync, que anota: se mide por ejecución, el instalador entero con -ReportJson, dos veces
-  # (la segunda, sin nada que cambiar)
+  # el registro del instalador anota «en su lugar» un bloque con el marcador del perfil, en dos ejecuciones (la segunda,
+  # sin nada que cambiar); y de full a minimal lo quita igual que el .sh
   S="$(sync_home prof-record)"; sync_sh "$S" TYCON_INSTALL_PROFILE=full "TYCON_REPORT_PIECES=$T/sp-rec.sh.pieces" > /dev/null 2>&1
-  local WANT BCL P RC RC2; WANT="$(names "$T/sp-rec.sh.pieces")"
+  WANT="$(names "$T/sp-rec.sh.pieces")"
   BCL="$(blocks_clone profile "$SLAB/claude-md-blocks")"; P="$(sync_home prof-record-installer)"
   LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" TYCON_INSTALL_PROFILE=full -- -ReportJson "$T/sp-rec1.report.json" > "$T/sp-rec1.out" 2>&1; RC=$?
   LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" TYCON_INSTALL_PROFILE=full -- -ReportJson "$T/sp-rec2.report.json" > "$T/sp-rec.out" 2>&1; RC2=$?
   if printf '%s' "$WANT" | grep 'de-full' >/dev/null && [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$(report_blocks "$T/sp-rec1.report.json")" = "$WANT" ] && [ "$(report_blocks "$T/sp-rec2.report.json")" = "$WANT" ]; then
     ok "(w) T39 el registro del instalador .ps1 (dos ejecuciones) anota «en su lugar» los bloques con requires-profile ($WANT)"
   else no "(w) T39 bloques con requires-profile en su lugar: el sync .sh «${WANT}», el instalador .ps1 «$(report_blocks "$T/sp-rec1.report.json")» y en la segunda corrida «$(report_blocks "$T/sp-rec2.report.json")» (rc $RC y $RC2) $(brief "$T/sp-rec.out" 160)"; fi
+  sync_sh "$S" TYCON_INSTALL_PROFILE=minimal > "$T/sp-sw.sh.out" 2>&1
+  LAB_INSTALLER="$BCL/scripts/install-tycon-hooks.ps1" installer "$P" "${HELD[@]}" "${SYNC_ENV[@]}" TYCON_INSTALL_PROFILE=minimal > "$T/sp-sw.ps1.out" 2>&1
+  same_as_sh "T39 requires-profile, de full a minimal" "$S" "$P" "$T/sp-sw.sh.out" "$T/sp-sw.ps1.out"
 }
 
-if command -v python3 >/dev/null 2>&1; then sync_section; sync_profile_section
-else echo "⏭ installer-ps1: NO MEDIDO — el sync .ps1 contra el .sh: no hay python3 en esta máquina"; fi
-# el plan del .ps1 con el perfil: un bloque de full escrito sale «remove» en minimal (Record-BlocksPlan, con su regla)
+sync_section; sync_profile_section
+# el plan del .ps1 con el perfil: un bloque de full escrito sale «remove» en minimal
 HWP="$(prof_home w-plan-min minimal)"
 installer "$HWP" TYCON_NO_CLAUDEMD_SYNC=0 -- > /dev/null 2>&1
 printf '{ "install": { "profile": "full" } }\n' > "$HWP/.claude/tycon.json"; installer "$HWP" TYCON_NO_CLAUDEMD_SYNC=0 -- > /dev/null 2>&1
@@ -1636,16 +1614,16 @@ ACT="$(python3 -c "import json,sys; print(next((x['action'] for x in json.load(o
 [ "$RC" -eq 0 ] && [ "$ACT" = remove ] && ok "(w) T39 el plan del .ps1 en minimal trae «remove» para el bloque de estilo escrito" || no "(w) T39 plan del .ps1 en minimal (rc $RC): acción «${ACT}» · $(brief "$T/wp.out" 200)"
 
 # ═══ (x) una sola carpeta de usuario y los defectos conocidos (T48, T49) ═══════════════
-# La guarda de PowerShell 7 en los tres .ps1 la mide ps1-readable.test.js (T7 y T8): leída en cada uno y, en el
+# La guarda de PowerShell 7 en los dos .ps1 la mide ps1-readable.test.js (T7 y T8): leída en cada uno y, en el
 # respaldo del arranque, por ejecución. Lo que el .ps1 deja de hacer con settings.json (el «ya está» y las fechas o
 # claves con mayúsculas) lo mide apply-hooks.test.js: el .ps1 ya no lee ni escribe settings.json.
 w4_home_section() {
   local W="$T/w4" f fn first="" same=1 h u rc
   mkdir -p "$W"
-  # (x1) los tres .ps1 que buscan la carpeta de usuario usan LA MISMA función, y nada más la busca por su cuenta
+  # (x1) los dos .ps1 que buscan la carpeta de usuario usan LA MISMA función, y nada más la busca por su cuenta
   # 🔴 Si el instalador usara $env:USERPROFILE para settings.json, $HOME para el CLAUDE.md y el respaldo $env:HOME, la instalación se partiría en carpetas distintas.
   local strays=""
-  for f in scripts/install-tycon-hooks.ps1 scripts/setup/sync-claude-md-blocks.ps1 scripts/setup/harness/bootstrap-fallback.ps1; do
+  for f in scripts/install-tycon-hooks.ps1 scripts/setup/harness/bootstrap-fallback.ps1; do
     fn="$(awk '/^function Get-TyconHome/{p=1} p{print} p&&/^}/{exit}' "$ROOT/$f")"
     if [ -z "$fn" ]; then same=0; strays="$strays ${f##*/}(sin la función)"; continue; fi
     if [ -z "$first" ]; then first="$fn"; elif [ "$fn" != "$first" ]; then same=0; strays="$strays ${f##*/}(otra versión de la función)"; fi
@@ -1654,7 +1632,7 @@ w4_home_section() {
     own="$(awk '/^function Get-TyconHome/{p=1} !p{print NR": "$0} p&&/^}/{p=0}' "$ROOT/$f" | grep -vE '^[0-9]+: *#' | grep -E '\$env:USERPROFILE|\$env:HOME|\$HOME\b|GetFolderPath\(' | head -2 | tr '\n' ' ')"
     [ -n "$own" ] && { same=0; strays="$strays ${f##*/}: $own"; }
   done
-  [ "$same" = 1 ] && ok "(x) AC 33 · los tres .ps1 (instalador, bloques, respaldo del arranque) usan la misma Get-TyconHome y ninguno lee HOME o USERPROFILE por su cuenta" \
+  [ "$same" = 1 ] && ok "(x) AC 33 · los dos .ps1 (instalador, respaldo del arranque) usan la misma Get-TyconHome y ninguno lee HOME o USERPROFILE por su cuenta" \
     || no "(x) AC 33 · la carpeta de usuario no sale de una sola función:$strays"
   # (x2) la función devuelve lo mismo que os.homedir() de Node: en Windows USERPROFILE (si no, la del perfil); en
   # Linux y Mac HOME. La rama de Windows se prueba pasándole la plataforma.
@@ -1787,29 +1765,6 @@ w4_defects_section() {
   if [ "$rc" -eq 2 ] && [ "$(grep -c '' "$W/x5b.out")" = 1 ] && grep -qx 'install-tycon-hooks.ps1: -Link necesita node y scripts/lib/canonical-path.js' "$W/x5b.out"; then
     ok "(x) AC 36 · -Link sin la biblioteca de enlaces: sale 2 con una línea limpia"
   else no "(x) AC 36 · -Link sin la biblioteca de enlaces (rc $rc): $(grep -c '' "$W/x5b.out") renglón(es) · $(brief "$W/x5b.out" 240)"; fi
-  # (x6) un bloque con \r\n (lo que deja un clon de Windows con autocrlf) deja el MISMO CLAUDE.md que el .sh, byte
-  # a byte; también sobre un CLAUDE.md que ya traía \r\n. Y la segunda corrida no toca nada.
-  # 🔴 El .sh lee con saltos universales (python: \r\n → \n); si el .ps1 copiara los \r al CLAUDE.md, los dos diferirían.
-  if ! command -v python3 >/dev/null 2>&1; then echo "⏭ installer-ps1: NO MEDIDO — (x) AC 36 bloque con \\r\\n: no hay python3 (el .sh es la referencia)"; return; fi
-  local SL="$W/sync-lab"; mkdir -p "$SL/scripts/setup" "$SL/claude-md-blocks"
-  cp -R "$ROOT/scripts/lib" "$SL/scripts/lib"; cp "$ROOT/scripts/setup/sync-claude-md-blocks.sh" "$ROOT/scripts/setup/sync-claude-md-blocks.ps1" "$SL/scripts/setup/"
-  printf '# regla de Windows\r\nlínea uno\r\n\r\nlínea dos\r\n' > "$SL/claude-md-blocks/crlf.md"
-  printf '# regla común\nlínea\n' > "$SL/claude-md-blocks/lf.md"
-  local mode s p
-  for mode in fresh seeded; do
-    s="$(new_home "w4-crlf-$mode-sh")"; p="$(new_home "w4-crlf-$mode-ps1")"; mkdir -p "$s/.claude" "$p/.claude"
-    if [ "$mode" = seeded ]; then
-      for h in "$s" "$p"; do printf '# notas del dev\r\n\r\nuna regla a mano\r\n\r\n<!-- TYCON_BLOCK:crlf START -->\r\nVIEJO\r\n<!-- TYCON_BLOCK:crlf END -->\r\n' > "$h/.claude/CLAUDE.md"; done
-    fi
-    lab_env "$s" TYCON_NO_CLAUDEMD_SYNC=0 -- bash "$SL/scripts/setup/sync-claude-md-blocks.sh" > "$W/x6-$mode.sh.out" 2>&1
-    lab_env "$p" TYCON_NO_CLAUDEMD_SYNC=0 -- pwsh -NoProfile -NonInteractive -File "$SL/scripts/setup/sync-claude-md-blocks.ps1" > "$W/x6-$mode.ps1.out" 2>&1
-    if [ -f "$s/.claude/CLAUDE.md" ] && cmp -s "$s/.claude/CLAUDE.md" "$p/.claude/CLAUDE.md"; then ok "(x) AC 36 · bloque con \\r\\n ($mode): el CLAUDE.md del .ps1 es byte a byte el del .sh"
-    else no "(x) AC 36 · bloque con \\r\\n ($mode): el CLAUDE.md del .ps1 no es el del .sh: $(cmp "$s/.claude/CLAUDE.md" "$p/.claude/CLAUDE.md" 2>&1 | head -1) · \\r en el del .ps1: $(LC_ALL=C grep -c $'\r' "$p/.claude/CLAUDE.md" 2>/dev/null)"; fi
-    cp "$p/.claude/CLAUDE.md" "$W/x6-$mode.before"
-    lab_env "$p" TYCON_NO_CLAUDEMD_SYNC=0 -- pwsh -NoProfile -NonInteractive -File "$SL/scripts/setup/sync-claude-md-blocks.ps1" > "$W/x6-$mode.again.out" 2>&1
-    if cmp -s "$W/x6-$mode.before" "$p/.claude/CLAUDE.md" && [ ! -s "$W/x6-$mode.again.out" ]; then ok "(x) AC 36 · bloque con \\r\\n ($mode): la segunda ejecución del .ps1 no toca nada y calla"
-    else no "(x) AC 36 · bloque con \\r\\n ($mode): la segunda corrida cambió el CLAUDE.md o habló: $(brief "$W/x6-$mode.again.out" 200)"; fi
-  done
 }
 w4_home_section
 w4_defects_section
@@ -2446,22 +2401,15 @@ ab_pair fresh "$CLONE_NB" ab_fresh TYCON_NO_CLAUDEMD_SYNC=0
 ab_same fresh "$AB_A" "$AB_B" "T6 máquina por estrenar con el sync de bloques, con la tanda y sin ella"
 AB_FRESH_A="$AB_A"
 
-# ── T8 · Sync_UsesGivenConfig_NoNode: el sync llamado por el aplicador no le pregunta a Node; suelto, sí ─────────────
-TC_A=$(grep -c -x -F -- tycon-config.js "$T/ab-fresh-a.counted" 2>/dev/null || true)
-if [ "$TC_A" = 0 ]; then ok "T8 con el sync prendido, ninguna ejecución de tycon-config.js en un proceso propio (la configuración se lee una vez, en la tanda)"
-else no "T8 con el sync prendido, tycon-config.js arrancó $TC_A vez/veces en un proceso propio"; fi
-SYNC_H="$(new_home ab-sync)"; ab_fresh "$SYNC_H"
-: > "$COUNTED"
-lab_env "$SYNC_H" TYCON_NO_CLAUDEMD_SYNC=0 "NODE_OPTIONS=--require $COUNTER" -- pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/setup/sync-claude-md-blocks.ps1" > "$T/ab-sync.out" 2>&1
-TC_S=$(count_of tycon-config.js)
-if [ "${TC_S:-0}" -ge 1 ]; then ok "T8 el sync corrido suelto le pregunta a tycon-config.js como antes ($TC_S vez/veces)"
-else no "T8 el sync corrido suelto no le preguntó a tycon-config.js · $(brief "$T/ab-sync.out" 200)"; fi
-# el espejo: después de la corrida del aplicador (su sync usó lo que el aplicador leyó), el sync suelto —que le pregunta
-# a Node él mismo— sobre esa misma HOME no tiene nada que cambiar
+# ── T8 · Blocks_OneNodeProcess: los bloques cuestan un solo proceso de Node, que lee la configuración él mismo ───────
+TC_A=$(grep -c -x -F -- tycon-config.js "$T/ab-fresh-a.counted" 2>/dev/null || true); BL_A=$(grep -c -x -F -- agents-md-blocks.js "$T/ab-fresh-a.counted" 2>/dev/null || true)
+if [ "$TC_A" = 0 ] && [ "$BL_A" = 1 ]; then ok "T8 con los bloques prendidos, agents-md-blocks.js arranca una vez y tycon-config.js ninguna en un proceso propio"
+else no "T8 con los bloques prendidos, agents-md-blocks.js arrancó $BL_A vez/veces (esperaba 1) y tycon-config.js $TC_A (esperaba 0)"; fi
+# corrido suelto sobre esa misma HOME no tiene nada que cambiar
 cp "$AB_FRESH_A/.claude/CLAUDE.md" "$T/ab-fresh-claude.md" 2>/dev/null
-lab_env "$AB_FRESH_A" TYCON_NO_CLAUDEMD_SYNC=0 -- pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/setup/sync-claude-md-blocks.ps1" > "$T/ab-sync2.out" 2>&1
-if [ -s "$T/ab-fresh-claude.md" ] && cmp -s "$T/ab-fresh-claude.md" "$AB_FRESH_A/.claude/CLAUDE.md"; then ok "T8 el sync suelto, preguntando él mismo, no cambia nada de lo que dejó el sync del aplicador con lo que el aplicador leyó"
-else no "T8 el sync suelto cambió el CLAUDE.md que dejó el del aplicador · $(diff "$T/ab-fresh-claude.md" "$AB_FRESH_A/.claude/CLAUDE.md" | head -4 | tr '\n' ' ' | cut -c1-200)"; fi
+lab_env "$AB_FRESH_A" TYCON_NO_CLAUDEMD_SYNC=0 -- node "$CLONE/scripts/setup/agents-md-blocks.js" --claude > "$T/ab-sync2.out" 2>&1
+if [ -s "$T/ab-fresh-claude.md" ] && cmp -s "$T/ab-fresh-claude.md" "$AB_FRESH_A/.claude/CLAUDE.md"; then ok "T8 el programa corrido suelto no cambia nada de lo que dejó el instalador"
+else no "T8 corrido suelto cambió el CLAUDE.md que dejó el instalador · $(diff "$T/ab-fresh-claude.md" "$AB_FRESH_A/.claude/CLAUDE.md" | head -4 | tr '\n' ' ' | cut -c1-200)"; fi
 
 # ── T7 · Ps1_WithoutBatch_SeparateCalls: una tanda que sale 1 sin su resultado deja lo mismo que sin la tanda ──────────
 ab_pair badbatch "$CLONE_BAD" ab_fresh TYCON_NO_CLAUDEMD_SYNC=0

@@ -26,7 +26,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnGit } = require('../lib/clean-git-env.js');
 
 const ARNES = path.resolve(__dirname, '..', '..');
 
@@ -47,7 +47,7 @@ function readJson(file) {
 // La carpeta principal de un repo (la de `.git`), o el motivo por el que no se pudo saber.
 function mainFolder(dir) {
   if (!fs.existsSync(dir)) return { problem: 'no existe' };
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 'none' });
   if (r.error || r.status !== 0) return { problem: 'no es un repo de git' };
   const common = r.stdout.trim();
   if (path.basename(common) !== '.git') return { problem: 'es un repo sin carpeta de trabajo' };

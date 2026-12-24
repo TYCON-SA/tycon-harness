@@ -120,7 +120,6 @@
   "scripts/production/",
   "scripts/nightly/open-prs/open-prs.js",
   "scripts/tools/release-notes-parity.js",
-  "scripts/setup/sync-claude-md-blocks.ps1",
   "scripts/setup/sync-claude-md-blocks.sh",
   "scripts/nightly/dashboard/prune.js",
   "scripts/nightly/dashboard/reducer.js",

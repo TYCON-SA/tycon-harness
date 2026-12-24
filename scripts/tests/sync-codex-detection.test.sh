@@ -103,12 +103,18 @@ B="$(t21_list_baks)"
 [[ "$B" == *AGENTS.md.bak.*CLAUDE.md.bak.* ]] && ok "T21 suelto el sync deja el .bak de CLAUDE.md y el del espejo, como hoy" \
   || no "T21 suelto faltan los .bak: quedaron «${B}»"
 
-# ── 6. T21 los .ps1 por lectura (sin máquina Windows): cada copia .bak.<ts> que escriben el aplicador y el sync de Windows
-# está detrás de TYCON_HARNESS_SNAPSHOT_DIR (el settings.json del aplicador; CLAUDE.md y el espejo del sync). El
-# .ps1 no escribe settings.json: lo escribe scripts/setup/apply-hooks.js, que se mira abajo.
-if python3 - "$AQUI/scripts/install-tycon-hooks.ps1" "$AQUI/scripts/setup/sync-claude-md-blocks.ps1" <<'PY'
+# …y con --check no escribe ninguno de los dos, aunque los dos estén desactualizados
+t21_seed; cp "$TMP/CLAUDE.md" "$TMP/claude.antes"; cp "$TMP/AGENTS.md" "$TMP/agents.antes"
+CLAUDE_MD_PATH="$TMP/CLAUDE.md" CODEX_AGENTS_MD_PATH="$TMP/AGENTS.md" TYCON_CODEX="" bash "$SYNC" --check > "$TMP/check.out" 2>&1
+if cmp -s "$TMP/CLAUDE.md" "$TMP/claude.antes" && cmp -s "$TMP/AGENTS.md" "$TMP/agents.antes" && [ -z "$(t21_list_baks)" ] && grep -q 'AGENTS.md.*desactualizado' "$TMP/check.out"; then
+  ok "con --check, el sync dice qué está desactualizado y no escribe ni CLAUDE.md ni el espejo"
+else no "con --check el sync escribió algo o no dijo nada del espejo: $(head -c 300 "$TMP/check.out" | tr '\n' ' ')"; fi
+
+# ── 6. T21 por lectura: el instalador de Windows no escribe ninguna copia .bak.<ts>. Las de CLAUDE.md y AGENTS.md son de
+# agents-md-blocks.js (medidas arriba, el mismo programa en Windows) y la de settings.json, de apply-hooks.js (abajo).
+if python3 - "$AQUI/scripts/install-tycon-hooks.ps1" <<'PY'
 import re, sys
-want = {sys.argv[1]: 0, sys.argv[2]: 2}
+want = {sys.argv[1]: 0}
 bad = []
 for path, n in want.items():
     lines = open(path, encoding="utf-8").read().split("\n")
@@ -122,8 +128,8 @@ for b in bad:
     print("   " + b)
 sys.exit(1 if bad else 0)
 PY
-then ok "T21 los .ps1 (instalador y sync) sólo escriben sus .bak sin TYCON_HARNESS_SNAPSHOT_DIR"
-else no "T21 un .ps1 escribe su .bak también bajo harness.js"; fi
+then ok "T21 el instalador de Windows no escribe copias .bak por su cuenta"
+else no "T21 el instalador de Windows escribe un .bak propio"; fi
 # …y el aplicador de settings.json (el de los dos instaladores): una sola copia, detrás de la variable
 if node -e '
   const t = require("fs").readFileSync(process.argv[1], "utf8");

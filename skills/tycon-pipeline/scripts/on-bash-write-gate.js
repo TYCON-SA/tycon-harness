@@ -543,7 +543,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     const SH = require('./lib/bash-gate-shell-test.js');
     guionesDeShell = SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots);
     const deShell = SH.renglonesQueLanzan(guionesDeShell);
-    for (const g of [cmd, ...deShell].flatMap((t) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots))) {
+    for (const g of [cmd, ...deShell].flatMap((t, n) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots, undefined, n === 0))) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
       // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
       const aqui = g.carpeta || cwd;

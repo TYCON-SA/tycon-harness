@@ -50,7 +50,7 @@ BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-failures || exit 1
 GRUPOS=""   # los grupos de procesos que lanzó esta prueba: se matan al salir (sólo los propios, por su número)
 trap 'for g in $GRUPOS; do kill -9 -- "-$g" 2>/dev/null; done; chmod -R u+w "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
-REAL_GIT="$(command -v git)"; REAL_PY="$(command -v python3)"
+REAL_GIT="$(command -v git)"; REAL_PY="$(command -v python3)"; REAL_NODE="$(command -v node)"
 
 j() { "$REAL_PY" -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }
 ESTADO() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"; }
@@ -263,23 +263,23 @@ PY
   SIN_GANCHO="$(veces)"
   [ -n "$GANCHO" ] || mal "T2 no encontré un gancho del arnés en settings.json para sacar"
   CLAUDE_ANTES="$(cat "$CLAUDE_MD_PATH" 2>/dev/null)"
-  # En Windows `harness.js apply` corre install-tycon-hooks.ps1, que arma los bloques sin python: el testigo no se
-  # dispara nunca, y entre settings.json y los bloques no hay otro comando del PATH que marque el momento del corte.
+  # En Windows `harness.js apply` corre install-tycon-hooks.ps1, y PowerShell no toma como `node` un guion de shell sin
+  # extensión: el testigo no se dispara nunca, y sin él no hay cómo marcar el momento del corte.
   T2_WINDOWS=""; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) T2_WINDOWS=1 ;; esac
   if [ -n "$T2_WINDOWS" ]; then
-    no_medido "T2 el corte entre settings.json y los bloques" "en Windows el aplicador (.ps1) arma los bloques sin un comando del PATH donde cortarlo"
+    no_medido "T2 el corte entre settings.json y los bloques" "en Windows el aplicador (.ps1) no toma el node testigo, que es un guion de shell"
   else
-  # el testigo: pasa todo al python3 real; la llamada de los bloques (`python3 - <bloques> <destino> 0 …/tycon-config.js`)
-  # deja la señal y espera ANTES de pasarla: settings.json ya está escrito y los bloques todavía no
+  # el testigo: pasa todo al node real; la llamada que escribe los bloques (`node …/agents-md-blocks.js --claude`, sin
+  # `--check`) deja la señal y espera ANTES de pasarla: settings.json ya está escrito y los bloques todavía no
   mkdir -p "$BASE/t2/bin"; SENAL="$BASE/t2/bloques.llego"
-  cat > "$BASE/t2/bin/python3" <<SH
+  cat > "$BASE/t2/bin/node" <<SH
 #!/bin/sh
-if [ "\${1:-}" = "-" ] && [ "\${4:-}" = "0" ]; then
-  case "\${5:-}" in */tycon-config.js) : > "$SENAL"; sleep 120 ;; esac
+if [ "\${2:-}" = "--claude" ] && [ "\${3:-}" != "--check" ]; then
+  case "\${1:-}" in */agents-md-blocks.js) : > "$SENAL"; sleep 120 ;; esac
 fi
-exec "$REAL_PY" "\$@"
+exec "$REAL_NODE" "\$@"
 SH
-  chmod +x "$BASE/t2/bin/python3"
+  chmod +x "$BASE/t2/bin/node"
   set -m
   ( PATH="$(bash_path "$BASE/t2/bin"):$PATH" "${AISLADO[@]}" node "$DEV/scripts/setup/harness.js" apply > "$BASE/t2/apply.out" 2>&1 ) &
   CORTADO=$!; GRUPOS="$GRUPOS $CORTADO"
