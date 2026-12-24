@@ -595,7 +595,9 @@ const Q_ENTERA = new RegExp(`^${Q_CON_ANSI_C}$`);
  * la deja bash: sus escapes decodificados (`$'sp\x65cs'` es `specs`) y cortada en el primer NUL.
  */
 function palabras(tramo) {
-  return (String(tramo).match(Q_TODAS) || []).map((w) => {
+  const t = String(tramo);
+  // una `\` sin comillas al final del renglón une dos renglones: bash no se la da a ningún programa
+  return [...t.matchAll(Q_TODAS)].filter((m) => m[0] !== '\\' || t[m.index + 1] !== '\n').map(([w]) => {
     const mm = w.match(Q_ENTERA);
     if (!mm) return null;
     if (mm[1] === undefined) return tok(mm, 2);

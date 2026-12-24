@@ -501,20 +501,19 @@ const REQUIERE_SENSIBLE = Object.freeze([...LISTA_SENSIBLE.requires_sensitive]);
  * como texto (ya leída) o como `{ texto, literal }`. Una palabra que no se lee hasta correr, o un cupo que no se entiende,
  * cuenta como sobre cupo. Sin número sigue la firma común: conserva el cupo que tenía el carril. `tope`: el de la
  * organización (lo lee el borde, una vez, para el freno y el guion); sin él, el de fábrica. `cwd`: la carpeta del pedido;
- * con ella, `<Nombre>/<ruta>` de un repo hermano se cuenta sin el prefijo, como en su repo.
+ * con ella, `<Nombre>/<ruta>` de un repo hermano se cuenta sin el prefijo, como en su repo. `esCodigo(ruta, { cwd })`:
+ * quién dice qué archivo de la lista es código (el `esCodigoRel` de la lista del camino corto, que pasa quien llama).
  */
-function firmaDelPedidoAdhoc(args = [], tope = TOPE, { cwd = null } = {}) {
+function firmaDelPedidoAdhoc(args = [], tope = TOPE, { cwd = null, esCodigo = null } = {}) {
   if (args.some((w) => w && typeof w === 'object' && !w.literal)) return SOBRE_CUPO;
   const a = args.map((w) => String(w && typeof w === 'object' ? w.texto : w));
   const limite = Number.isInteger(tope) && tope > 0 ? tope : TOPE;
   const dentro = (n) => Number.isInteger(n) && n <= limite;
   // la lista de archivos cuenta como el cupo pedido: más código que el tope es pasar el tope, aunque no diga maxFiles.
-  // Si no se puede contar (falta el módulo de la lista), cuenta como sobre cupo
+  // Si no se puede contar (sin `esCodigo`, o falla), cuenta como sobre cupo
   const codigoDe = (rutas) => {
-    try {
-      const L = require(require('path').join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-list.js'));
-      return rutas.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length;
-    } catch (_) { return Infinity; }
+    if (typeof esCodigo !== 'function') return Infinity;
+    try { return rutas.filter((f) => typeof f === 'string' && esCodigo(f, { cwd })).length; } catch (_) { return Infinity; }
   };
   if (String(a[0] || '').startsWith('--')) {
     if (a.some((w) => w.startsWith('--max-files=') || w.startsWith('--file='))) return SOBRE_CUPO;

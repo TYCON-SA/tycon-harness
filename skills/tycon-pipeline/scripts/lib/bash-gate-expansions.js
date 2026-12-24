@@ -419,8 +419,8 @@ function archivoDeTar(args) {
  */
 function contenidoDelArchivo(c, args, tramo, abs) {
   const { spawnSync } = require('child_process');
-  const correr = (bin, argv, input) => {
-    const r = spawnSync(bin, argv, { windowsHide: true, input, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
+  const correr = (bin, argv, input, cwd) => {
+    const r = spawnSync(bin, argv, { cwd, windowsHide: true, input, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 32 * 1024 * 1024 });
     return r.error || r.status !== 0 ? null : String(r.stdout).split(/\r?\n/).filter(Boolean);
   };
   if (c === 'cpio') {
@@ -437,7 +437,8 @@ function contenidoDelArchivo(c, args, tramo, abs) {
   }
   const archivo = archivoDeTar(args);
   if (!archivo || !fs.existsSync(abs(archivo))) return null;
-  return correr(c, ['-tf', abs(archivo)]);
+  // desde la carpeta del archivo y con su nombre solo: así lee bien la ruta en Windows
+  return correr(c, ['-tf', path.basename(abs(archivo))], undefined, path.dirname(abs(archivo)));
 }
 
 // vive en bash-gate-constancy-names.js, para que este módulo quede debajo del tope de tamaño
@@ -448,7 +449,8 @@ const PALABRA_DEL_SHELL = /^(?:(?:\{|then|do|else|elif|if|while|until|!|time)\s+
 
 /** El tramo sin sus prefijos ni las palabras del shell que van delante del comando. */
 function sinPalabrasDelShell(tramo) {
-  let t = String(tramo).trim();
+  // la `\` sin comillas que cierra el renglón antes de un `&&` o un `;` une renglones: no es una palabra
+  let t = String(tramo).replace(/\\\n\s*$/, '').trim();
   for (;;) {
     const n = t.replace(PREFIJO, '').replace(PALABRA_DEL_SHELL, '').trim();
     if (n === t) return t;
