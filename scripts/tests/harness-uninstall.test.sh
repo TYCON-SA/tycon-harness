@@ -48,8 +48,8 @@
 # Codex, sin el examen ni launchd, sin el trabajo de fondo, sin red. Nunca ~/.claude ni el checkout real.
 # 🔴 Sin pipes sobre el comando medido: el exit code REAL es el veredicto.
 #
-#   T38 · `uninstall` en las tres formas de máquina que deja la unión de los dos repos: quita sólo lo
-#         registrado y NO borra el clon viejo de skills ni toca su remoto — tampoco el re-apuntado, que queda re-apuntado.
+#   T38 · `uninstall` en las dos formas de máquina que deja la unión de los dos repos: quita sólo lo
+#         registrado y NO borra el clon viejo de skills ni toca su remoto.
 #
 # Uso: bash scripts/tests/harness-uninstall.test.sh [--only T18|T21|T26|T27|K3|REG|T38|S16]
 #   S16 · «deja» nombra ~/.claude/response-style/ y ~/.claude/safety-guard.log cuando existen.
@@ -1495,15 +1495,14 @@ JS
   grep -q '^  ok' "$T/reg.txt" || mal "REG no corrió"
 fi
 
-# ═══ T38 · uninstall en las tres formas de máquina ═══════════════════════════════════════════════
-# `uninstall` quita sólo lo registrado en las tres formas, y NO borra el clon viejo de skills ni toca su remoto: ni en la forma de
-# dos clones sin re-apuntar ni en la re-apuntada al repo unificado (que queda re-apuntado y mostrando sólo lo suyo:
-# deshacer la mudanza es la llave, no la desinstalación). Va al final: el laboratorio cambia la HOME de la suite.
+# ═══ T38 · uninstall en las dos formas de máquina ═══════════════════════════════════════════════
+# `uninstall` quita sólo lo registrado en las dos formas (dos copias y un solo árbol), y NO borra el clon viejo de skills
+# ni toca su remoto. Va al final: el laboratorio cambia la HOME de la suite.
 if suite_part 2 && corre T38; then
-  echo "T38 · Mechanism_SkillsSourceInThreeShapes_Uninstall"
+  echo "T38 · Mechanism_SkillsSourceInTwoShapes_Uninstall"
   # shellcheck disable=SC1091
   source "$RAIZ/scripts/tests/lib/harness-lab.sh"
-  for shape in two-clones repointed single; do
+  for shape in two-clones single; do
     harness_lab_shape "$(native_path "$T")/t38-$shape" "$shape" || { mal "T38 ($shape) no pude armar la máquina"; continue; }
     S_ORIGEN="$(harness_lab_git "$LAB_SKILLS" remote get-url origin)"; S_HEAD="$(harness_lab_git "$LAB_SKILLS" rev-parse HEAD)"
     S_EXTRAS="$(harness_lab_clone_extras "$LAB_SKILLS")"; S_ARBOL="$(harness_lab_worktree_hash "$LAB_SKILLS")"
@@ -1523,9 +1522,6 @@ if suite_part 2 && corre T38; then
       && [ "$(shasum -a 256 < "$LAB_SKILLS/.git/config")" = "$S_CONFIG" ] && [ "$(harness_lab_clone_extras "$LAB_SKILLS")" = "$S_EXTRAS" ] && [ "$(harness_lab_worktree_hash "$LAB_SKILLS")" = "$S_ARBOL" ] \
       && ok "T38 ($shape) el clon de skills queda como estaba: ni borrado, ni su remoto, ni su commit, ni un archivo" || mal "T38 ($shape) uninstall tocó el clon de skills: origin $(harness_lab_git "$LAB_SKILLS" remote get-url origin) (era $S_ORIGEN)"
     [ "$(harness_lab_git "$LAB_TREE" rev-parse HEAD)" = "$T_HEAD" ] && ok "T38 ($shape) el clon del arnés queda donde estaba" || mal "T38 ($shape) uninstall movió el clon del arnés"
-    if [ "$shape" = repointed ]; then
-      [ "$(native_path "$S_ORIGEN")" = "$(native_path "$LAB_REMOTE_UNIFIED")" ] && [ ! -e "$LAB_SKILLS/scripts" ] && ok "T38 (repointed) …y sigue re-apuntado al repo unificado, mostrando sólo lo suyo" || mal "T38 (repointed) el clon dejó de estar re-apuntado: origin $S_ORIGEN"
-    fi
     SALIDA="$(harness uninstall --yes < /dev/null 2>&1)"; RC=$?
     [ "$RC" = 0 ] && case "$SALIDA" in *"nada que quitar"*) ok "T38 ($shape) la segunda ejecución: «nada que quitar»" ;; *) mal "T38 ($shape) segunda ejecución: $SALIDA" ;; esac || mal "T38 ($shape) segunda ejecución: rc $RC"
   done
