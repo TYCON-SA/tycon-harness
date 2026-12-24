@@ -1336,7 +1336,7 @@ test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.2
   assert.doesNotMatch(sinSello(perdida), RUTA_ABSOLUTA);
   assert.ok(!perdida.pregunta.includes('…'), perdida.pregunta);
   assert.ok(enElDetalle(perdida, 'El comando:').includes(`${lejos}repo`), JSON.stringify(perdida.detalle));
-  const escape = ow.cuadroPara({ firma: 'escape:TYCON_SAFETY_OFF', comando: `TYCON_SAFETY_OFF=1 rm -rf ${lejos}x`, palabras: null, destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
+  const escape = ow.cuadroPara({ firma: 'escape:TYCON_NEW_NAMES', comando: `TYCON_NEW_NAMES=0 rm -rf ${lejos}x`, palabras: null, destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
   assert.ok(escape.pregunta, escape.error);
   assert.doesNotMatch(sinSello(escape), RUTA_ABSOLUTA);
   assert.ok(!escape.pregunta.includes('…'), escape.pregunta);
@@ -1483,7 +1483,7 @@ test('SignatureQuestion_EveryFirma_FitsPhoneCap (T10) @story-8.275 @ac-10 @ac-11
     'adhoc-lane:sobre-cupo': { queHace: largas(2), cita: 'x'.repeat(400) },
     'escape:rojo-esperado-de-la-matriz': { criterios, queHace: largas(3), completo, que: `llevar al commit los AC ${criterios.join(', ')} sin evidencia en vivo (pruebas ${pruebas}), hasta el 2026-12-01` },
     'designation-set': { queHace: largas(2) },
-    'escape:TYCON_SAFETY_OFF': { queHace: largas(1) },
+    'escape:TYCON_NEW_NAMES': { queHace: largas(1) },
   };
   for (const [id, c] of Object.entries(campos)) {
     const s = sig.SIGNATURES.find((x) => x.id === id);

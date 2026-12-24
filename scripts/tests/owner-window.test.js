@@ -628,8 +628,6 @@ test('OwnerWindow_FirmaDelFreno_VentanaSinRegistro (T34)', (t) => {
     // cada comando de la consola corre en su propio shell: `export` como primer tramo es la misma asignación, a la vista
     ['escape:TYCON_TEST_GATE', 'export TYCON_TEST_GATE=1; bash scripts/test-gate.sh /r /r/s.md'],
     ['escape:TYCON_TEST_GATE', 'export TYCON_TEST_GATE=1 && bash scripts/test-gate.sh /r /r/s.md'],
-    ['escape:TYCON_SAFETY_OFF', 'TYCON_SAFETY_OFF=1 git push --force origin x'],
-    ['escape:TYCON_PROD_LINT', 'TYCON_PROD_LINT=0 git commit -m x'],
     ['escape:set-autonomous', `node ${MARKER} set-autonomous false`],
     ['escape:cerrar-la-ejecucion', `node ${MARKER} clear`],
     ['escape:no-deep-review', `node ${PIPELINE} start --story s.md --no-deep-review`],
@@ -1530,7 +1528,7 @@ test('SignFile_OtroArchivo_Niega_YNoVence (T45) @story-8.139 @ac-43', (t) => {
   }
   // una firma que no es de archivo no se pide con sign-file
   const casa = casaNueva(t);
-  assert.strictEqual(pedir(casa, SIGN_FILE('TYCON_SAFETY_OFF', '/r/x.md')).decision, 'none');
+  assert.strictEqual(pedir(casa, SIGN_FILE('TYCON_NEW_NAMES', '/r/x.md')).decision, 'none');
   assert.throws(() => ow.firmarArchivo({ firma: 'plan-approval', via: 'ventana', sesion: 'ses-a', archivo: '/r/x.md', casa }), /no es una firma sobre un archivo/);
 });
 
@@ -1959,7 +1957,7 @@ test('EscapePhrases_SinLasDosFirmas (T17) @story-8.142 @ac-9', (t) => {
   // el grupo de delegated_signing no las trae; el de owner_only, sí
   const grupo = cat.expand('escape-phrases');
   assert.ok(!grupo.includes('escape:force-manual') && !grupo.includes('escape:trust-ran'), grupo.join(', '));
-  assert.ok(grupo.includes('escape:TYCON_SAFETY_OFF'));
+  assert.ok(grupo.includes('escape:TYCON_NEW_NAMES'));
   const restringe = cat.expand('escape-phrases', { restringe: true });
   assert.ok(restringe.includes('escape:force-manual') && restringe.includes('escape:trust-ran'));
   // un perfil que delega el grupo no delega trust-ran para otra sesión: pide la ventana
@@ -3324,17 +3322,6 @@ test('Aprobacion_DeOtraSesionNoCoordinadora_SeNiega', (t) => {
   assert.strictEqual(r.decision, 'allow', `en la pestaña de la coordinadora sí: ${r.texto}`);
 });
 
-test('Aprobacion_LoIrreversibleSigueEnLaTerminal', (t) => {
-  for (const [nombre, cmd] of [['TYCON_SAFETY_OFF', 'TYCON_SAFETY_OFF=1 rm -rf build'], ['TYCON_PROD_LINT', 'TYCON_PROD_LINT=off sqlcmd -Q x']]) {
-    const casa = casaNueva(t);
-    anotarAprobacion(casa, 'ses-coord');
-    const r = pedirSinVentana(casa, cmd, { escapes: [`escape:${nombre}`] });
-    assert.strictEqual(r.decision, 'deny', `${nombre}: ${r.texto}`);
-    assert.doesNotMatch(r.texto, /cuadro de opciones/, nombre);
-    assert.match(r.texto, /terminal/, nombre);
-    assert.ok(oaReal.buscar({ casa, sesion: 'ses-coord', ahora: AHORA, cuadro: { pregunta: 'p', sello: 's' }, validar: () => ({ ok: true }) }).ok, `${nombre}: la aprobación no se gastó`);
-  }
-});
 
 test('Aprobacion_SesionDeFondo_SinAprobacionSeNiega_ConAprobacionFirma', (t) => {
   const fondo = [...BASE,
@@ -3732,7 +3719,7 @@ test('Windows_Herramienta_SinPantalla_OLanzadaPorUnaConsola_Niega', (t) => {
 
 test('Windows_UnEscapeYUnGuionDeConsola_VanALaTerminal', (t) => {
   const casa = casaNueva(t);
-  const escape = pedirWin(casa, 'TYCON_SAFETY_OFF=1 ls', { escapes: ['escape:TYCON_SAFETY_OFF'], aprobaciones: conClick() });
+  const escape = pedirWin(casa, 'TYCON_TEST_GATE=1 ls', { escapes: ['escape:TYCON_TEST_GATE'], aprobaciones: conClick() });
   assert.strictEqual(escape.decision, 'deny');
   assert.match(escape.texto, /en Windows un escape no se aprueba en la pestaña/);
   const sh = pedirWin(casa, `bash ${CONTROLES} approve`, { aprobaciones: conClick() });
@@ -4303,7 +4290,7 @@ test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, 'DOD_BYPASS=1 git commit -m x', { escapes: ['escape:DOD_BYPASS'] }));
   casa = casaDeLista(t);
-  nada(casa, pedirConLista(casa, 'TYCON_SAFETY_OFF=1 rm x', { escapes: ['escape:TYCON_SAFETY_OFF'] }));
+  nada(casa, pedirConLista(casa, 'TYCON_NEW_NAMES=0 git commit -m x', { escapes: ['escape:TYCON_NEW_NAMES'] }));
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, MANUAL_T, { evento: { turn_id: 't1' } }));
   // una sesión que pasa --for-session con su propio id sí lo deja
@@ -5179,20 +5166,8 @@ test('T6 SoloTerminal_ClickConControlRemoto_NoFirma @story-8.304 @ac-9', (t) => 
     clickCon(casa, true);
     return casa;
   };
-  for (const [nombre, cmd] of [['escape:TYCON_SAFETY_OFF', 'TYCON_SAFETY_OFF=1 rm -rf build'], ['escape:TYCON_PROD_LINT', 'TYCON_PROD_LINT=0 sqlcmd -Q x']]) {
-    // sin ventana, el click no alcanza y se manda a la terminal
-    const casa = conClickAnotado();
-    const r = pedirSinVentana(casa, cmd, { escapes: [nombre] });
-    assert.strictEqual(r.decision, 'deny', `${nombre}: ${r.texto}`);
-    assert.match(r.texto, /terminal/, nombre);
-    assert.doesNotMatch(r.texto, /cuadro de opciones/, nombre);
-    assert.deepStrictEqual(firmasDe(casa), [], `${nombre}: no se firmó nada`);
-    // con ventana, la pide como hoy: el click tampoco la reemplaza
-    const conVentana = conClickAnotado();
-    const v = pedir(conVentana, cmd, { evento: DE_LA_COORD, escapes: [nombre], aprobaciones: aprobacionesDePrueba() });
-    assert.strictEqual(v.decision, 'ask', `${nombre}: ${v.texto}`);
-    assert.deepStrictEqual(firmasDe(conVentana), [], `${nombre}: la ventana todavía no firmó`);
-  }
+  // los dos escapes que ya no apagaban nada salieron del catálogo: en la lista queda sólo la emergencia
+  assert.deepStrictEqual([...require('../lib/signatures.js').ONLY_IN_TERMINAL], ['emergency']);
   // `emergency` está en la lista, pero no es una firma que se pida por la consola
   const emergencia = pedirSinVentana(conClickAnotado(), 'ls', { escapes: ['emergency'] });
   assert.strictEqual(emergencia.decision, 'deny', emergencia.texto);

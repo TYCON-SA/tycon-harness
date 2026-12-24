@@ -111,7 +111,7 @@ const path = require('path');
 // archivo viaja suelto (al banco, a laboratorios de pruebas); ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 // La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
 // vienen, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla,
 // sigue saliendo. Se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de
@@ -150,7 +150,7 @@ function sessionIdOf(event) {
 // `strict`: un git que sale con error también sube. Lo usan los tres git que deciden todas las ramas del repo: si uno
 // falla, el repo sale «no escaneado», nunca «sin remoto» ni «nada sin subir».
 function git(cwd, args, timeout = GIT_TIMEOUT_MS, { strict = false } = {}) {
-  try { return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout, maxBuffer: GIT_MAX_BUFFER }).trim(); }
+  try { return gitOrThrow(cwd, args, { timeout, maxBuffer: GIT_MAX_BUFFER }).trim(); }
   catch (e) { if (strict || (e && (e.signal || /ETIMEDOUT/.test(String(e.message))))) throw e; return ''; }
 }
 function gitSafe(cwd, args) { try { return git(cwd, args); } catch { return ''; } }

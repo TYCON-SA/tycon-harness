@@ -390,9 +390,21 @@ function tramoDeUnGuionQueLaNombra(w) {
   return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--files');
 }
 
-// Un heredoc cuyo delimitador el lector no parte como el shell (`<<\EOF`, `<<$'EOF'`), o un `<<` dentro de `${…}`, que
-// el shell no abre: el lector se tragaría los renglones que siguen como si fueran el cuerpo
-const HEREDOC_QUE_NO_SE_LEE = /<<-?[ \t]*[^\s'"<>;&|()]*[\\$]|\$\{[^}]*<</;
+// Un heredoc cuyo delimitador el lector no parte como el shell (`<<\EOF`, `<<$'EOF'`, con comillas que no envuelven la
+// palabra entera o con una barra entre comillas dobles), o un `<<` dentro de `${…}`, que el shell no abre: el lector se
+// tragaría los renglones que siguen como si fueran el cuerpo
+const HEREDOC_QUE_NO_SE_LEE = /<<-?[ \t]*[^\s'"<>;&|()]*[\\$]|(?<!<)<<-?[ \t]*(?:[^\s'"<>;&|()]+['"]|['"][^'"\s]*['"][^\s<>;&|()]|"[^"\s]*\\)|\$\{[^}]*<</;
+// Una expansión que el shell evalúa como código o como cuenta y que este lector no lee como un comando no cuenta como
+// lectura: no se sabe qué corre. Se busca fuera de los cuerpos de heredoc con el delimitador entre comillas, que el
+// shell no evalúa
+const EXPANSION_QUE_NO_SE_LEE = /\$\{\(|\$\[|\$\{[^}]*@P\}|\$\{[\s|]/;
+
+function sinCuerposCitados(texto, t) {
+  const cuerpos = t.tramos.flatMap((tr) => (tr.cuerpos || []).filter((c) => c.citado && c.cerrado));
+  let resto = texto;
+  for (const c of cuerpos.sort((a, b) => b.desde - a.desde)) resto = resto.slice(0, c.desde) + resto.slice(c.hasta);
+  return resto;
+}
 
 /**
  * Lo que dice un comando de la biblioteca: `{ ilegible }`, o `{ nombra, todoLee }`. `nombra`: alguna palabra, heredoc o
@@ -403,7 +415,7 @@ function lectura(texto, profundidad, noLaCorre = tramoQueNoLaCorre) {
   if (profundidad > 4 || texto.includes('\r') || /\|\s*$/.test(texto) || HEREDOC_QUE_NO_SE_LEE.test(texto)) return { ilegible: true };
   let t;
   try { t = tramos(texto, 'bash'); } catch { return { ilegible: true }; }
-  if (t.abierta) return { ilegible: true };
+  if (t.abierta || EXPANSION_QUE_NO_SE_LEE.test(sinCuerposCitados(texto, t))) return { ilegible: true };
   let nombra = t.tramos.some((tr) => tr.palabras.some((p) => nombraLaFirma(p.texto)) || tr.heredocs.some(nombraLaFirma));
   let todoLee = t.tramos.every(noLaCorre);
   for (const sub of t.subs) {

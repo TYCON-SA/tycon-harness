@@ -329,15 +329,43 @@ test('HT6 SuiteTurn_PortablesFull_StopsForReal — las portables enteras, con el
   assert.strictEqual(JSON.parse(fs.readFileSync(HT.turnFile(m.home), 'utf8')).pid, other, 'el turno ajeno sigue');
 });
 
-test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin un turno muerto: uno solo lo tiene', { timeout: 120000 }, async () => {
+// Lo primero que contesta un proceso, `{ said, notes }`, o cómo terminó sin contestar, `{ died }`. Esperar sólo la
+// respuesta deja la prueba colgada si el proceso se cae. `notes()` da lo que escribió en el canal de errores, desde el
+// error (arriba, Node repite el código fuente) y en un renglón. A uno vivo y mudo lo corta el plazo de quien llama.
+function answerOrDeath(c) {
+  let err = '';
+  c.stderr.on('data', (d) => { err += d; });
+  const notes = () => (/^\w*Error\b[^]*/m.exec(err) || [err])[0].trim().replace(/\s*\n\s*/g, ' | ').slice(0, 1500) || '(nada en el canal de errores)';
+  return new Promise((resolve) => {
+    c.stdout.once('data', (d) => resolve({ said: String(d), notes }));
+    c.once('error', (e) => resolve({ died: `no arrancó: ${e.code || e.message}` }));
+    c.once('close', (code, signal) => resolve({ died: `salió ${code}${signal ? ` (${signal})` : ''} sin contestar: ${notes()}` }));
+  });
+}
+
+test('HT7a AnswerOrDeath_ProcessThatDies_SaysHowAndEnds — el que contesta da su respuesta; el que se cae, su salida y su error', { timeout: 30000 }, async () => {
+  const run = (code) => answerOrDeath(spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] }));
+  const fine = await run("console.error('una nota'); setTimeout(() => process.stdout.write('1'), 200)");
+  assert.deepStrictEqual([fine.said, fine.notes()], ['1', 'una nota']);
+  assert.deepStrictEqual(await run("console.error('ocupado'); process.exitCode = 3"), { died: 'salió 3 sin contestar: ocupado' });
+  const thrown = await run("throw Object.assign(new Error('EPERM: ocupado'), { code: 'EPERM' })");
+  assert.match(thrown.died, /^salió 1 sin contestar: Error: EPERM: ocupado \| at .*code: 'EPERM'/);
+});
+
+test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin un turno muerto: uno solo lo tiene', { timeout: 120000 }, async (t) => {
   const m = toy();
+  // también si vence el plazo: con uno vivo, el proceso de la prueba no termina nunca
+  const alive = new Set();
+  const killAll = () => { for (const c of alive) c.kill('SIGKILL'); alive.clear(); };
+  t.after(killAll);
   const mod = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
   const env = { ...machineEnv(m), ...ONE_TURN, TYCON_SUITE_TURN: '1' };
   // cada uno espera la misma hora, intenta y dice si lo tomó. Sigue vivo hasta que probaron todos: si muere antes, otro
   // toma legítimamente un turno muerto y parecería un segundo dueño (con la máquina cargada, el arranque tarda).
   const racer = (at) => {
-    const c = spawn(process.execPath, ['-e', `const H=require(${JSON.stringify(mod)});setTimeout(()=>{const r=H.take({what:'x'});process.stdout.write(r.ok&&r.taken?'1':'0');setInterval(()=>{},1000);},Math.max(0,${at}-Date.now()));`], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-    return { c, said: new Promise((resolve) => c.stdout.once('data', (d) => resolve(String(d)))) };
+    const c = spawn(process.execPath, ['-e', `const H=require(${JSON.stringify(mod)});setTimeout(()=>{const r=H.take({what:'x'});process.stdout.write(r.ok&&r.taken?'1':'0');setInterval(()=>{},1000);},Math.max(0,${at}-Date.now()));`], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    alive.add(c);
+    return answerOrDeath(c);
   };
   const dead = deadPid();
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
@@ -347,9 +375,14 @@ test('HT7 SuiteTurn_TakenAtOnce_OneOwner — varios procesos a la vez, con o sin
       if (withDead) fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: dead, what: 'vieja', at: Date.now() }));
       const at = Date.now() + 350;
       const racers = Array.from({ length: 6 }, () => racer(at));
-      const got = await Promise.all(racers.map((r) => r.said));
-      for (const r of racers) r.c.kill('SIGKILL');
-      assert.strictEqual(got.filter((g) => g === '1').length, 1, `${withDead ? 'con un turno muerto' : 'sin turno'}, ronda ${round}: ${got.join(',')}`);
+      const got = await Promise.all(racers);
+      const fell = [...alive].filter((c) => c.exitCode !== null || c.signalCode !== null).length;
+      killAll();
+      const where = `${withDead ? 'con un turno muerto' : 'sin turno'}, ronda ${round}`;
+      const died = got.map((g, i) => (g.died ? `el ${i + 1} de ${got.length} ${g.died}` : '')).filter(Boolean);
+      assert.deepStrictEqual(died, [], `${where}: ${died.join(' · ')}`);
+      assert.strictEqual(got.filter((g) => g.said === '1').length, 1, `${where}: ${got.map((g) => `${g.said} (${g.notes()})`).join(', ')}`);
+      assert.strictEqual(fell, 0, `${where}: ${fell} contestaron y se cayeron antes de que terminara la ronda: ${got.map((g) => g.notes()).join(' · ')}`);
     }
   }
   assert.deepStrictEqual(fs.readdirSync(path.dirname(HT.turnFile(m.home))).filter((f) => /\.(tmp|evict)$/.test(f)), [], 'no deja temporales');

@@ -424,18 +424,18 @@ test('T1138 GitSinContestar_SeRepiteUnaVez', () => {
   ];
   const spawn = (...args) => { llamadas.push(args); return respuestas[llamadas.length - 1]; };
   const problems = [];
-  const names = U.__test.trackedRuns('/repo', problems, { spawn });
+  const names = U.__test.trackedRuns('/repo', problems, { git: spawn });
   assert.strictEqual(llamadas.length, 2, 'se le preguntó otra vez');
   assert.deepStrictEqual([...names], ['5.2-20261018120000']);
   assert.deepStrictEqual(problems, []);
   // un git que contestó con error no se repite, y se dice
   const otra = [];
   const noRepo = (...args) => { otra.push(args); return { status: 128, stdout: '', stderr: 'fatal: not a git repository\n' }; };
-  assert.strictEqual(U.__test.trackedRuns('/repo', problems, { spawn: noRepo }), null);
+  assert.strictEqual(U.__test.trackedRuns('/repo', problems, { git: noRepo }), null);
   assert.strictEqual(otra.length, 1);
   assert.match(problems[0], /not a git repository/);
   // dos veces sin contestar: se dice, sin inventar la lista
   const problems2 = [];
-  assert.strictEqual(U.__test.trackedRuns('/repo', problems2, { spawn: () => respuestas[0] }), null);
+  assert.strictEqual(U.__test.trackedRuns('/repo', problems2, { git: () => respuestas[0] }), null);
   assert.match(problems2[0], /ETIMEDOUT/);
 });

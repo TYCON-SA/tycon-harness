@@ -29,8 +29,8 @@ const DE_LA_STORY = ['plan-approval', 'extra-round', 'refresh-after-main', 'cont
   'runtime-waiver', 'compare-waiver', 'manual-test', 'browser-test', 'lost-run', 'lost-run:particion', 'adversarial-skip', 'atdd-skip', 'review-skip', 'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno',
   // volver al modo autónomo una ejecución detenida: el click o la terminal de la persona, o la coordinadora (T-949)
   'autonomy-resume',
-  'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE',
-  'escape:DOD_BYPASS', 'escape:TYCON_NO_DEEP_REVIEW', 'escape:TYCON_STATUS_GATE',
+  'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE',
+  'escape:DOD_BYPASS', 'escape:TYCON_STATUS_GATE',
   // lo que da por buena la evidencia sin verificarla: los mutantes (la variable y la bandera) y la revisión de la historia
   'escape:TYCON_MUTATION_CHECK', 'escape:TYCON_STORY_REVIEW', 'escape:no-mutation',
   'escape:story-skill-bypass', 'escape:red-control-test-edit', 'escape:set-autonomous', 'escape:cerrar-la-ejecucion', 'escape:cerrar-como-deuda',
@@ -83,10 +83,7 @@ test('8.139 T1 SignaturesGuide_UnaFilaPorFirma', () => {
   assert.deepStrictEqual(filas.map((f) => f[0]), ids.map((id) => `\`${id}\``), 'una fila por firma, en el orden del catálogo');
   for (const [i, s] of cat.SIGNATURES.entries()) {
     const otra = cat.ONLY_IN_TERMINAL.includes(s.id) ? 'no, sólo en tu terminal' : OTRA_SESION[s.otherSession];
-    // un escape retirado: ya nada lo pide, y en la terminal queda la emergencia
-    const esperada = s.retired
-      ? [`\`${s.id}\``, s.approves, 'retirada: ya no apaga nada; la salida es la emergencia', otra, `\`${s.retired}\``]
-      : [`\`${s.id}\``, s.approves, `\`${s.command}\``, otra, s.terminal === null ? '—' : `\`${s.terminal}\``];
+    const esperada = [`\`${s.id}\``, s.approves, `\`${s.command}\``, otra, s.terminal === null ? '—' : `\`${s.terminal}\``];
     assert.deepStrictEqual(filas[i], esperada, s.id);
   }
   const grupos = tabla(texto, '## Los grupos de la 8.116');
@@ -266,7 +263,7 @@ const TABLA_DE_NIVELES = [
   ['escape:TYCON_MUTATION_CHECK', 2, ['dev', 'mant']], ['escape:TYCON_STORY_REVIEW', 2, ['dev', 'mant']],
   ['escape:story-skill-bypass', 2, ['dev', 'mant']], ['escape:advisors_exempt', 2, ['dev', 'mant']], ['escape:red-control-test-edit', 2, ['dev', 'mant']], ['escape:set-autonomous', 2, ['dev', 'mant']],
   ['designation-confirm', 2, ['dev', 'mant']], ['designation-set', 2, ['dev', 'mant']], ['designation-withdraw', 2, ['dev', 'mant']],
-  ['control-change', 3, ['mant']], ['escape:TYCON_SAFETY_OFF', 3, ['dev', 'mant']], ['escape:TYCON_PROD_LINT', 3, ['dev', 'mant']],
+  ['control-change', 3, ['mant']],
   ['escape:TYCON_NEW_NAMES', 3, ['mant']], ['emergency', 3, ['dev', 'mant']], ['escape:merge-bypass', 3, ['dev', 'mant']],
   ['escape:external-pr', 3, ['dev', 'mant']],
   ['escape:TYCON_PRIVATE_PR_PUBLISH', 3, ['dev', 'mant']],
@@ -276,14 +273,13 @@ const TABLA_DE_NIVELES = [
   ['owner-key', 3, ['dev', 'mant']],
 ];
 
-// Lo que cubre cada firma de hoy que no es su propio id de la tabla: las tres que se parten y los siete escapes que se
+// Lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que se parten y los ocho escapes que se
 // unen a otra firma. Las demás cubren el id de la tabla con su mismo nombre.
 const CUBRE = {
   'save': ['save', 'save:sensible'],
   'browser-test': ['browser-test:prepare', 'browser-test:no'],
   'escape:dod_runtime_exempt': ['runtime-waiver'],
   'escape:ALLOW_DOD_EVIDENCE_WRITE': ['manual-test'],
-  'escape:TYCON_NO_DEEP_REVIEW': ['adversarial-skip'],
   'escape:no-deep-review': ['adversarial-skip'],
   'escape:cerrar-la-ejecucion': ['lost-run'],
   'escape:cerrar-como-deuda': ['lost-run'],
@@ -298,7 +294,7 @@ test('niveles T1 Catalogo_TablaDeNiveles', () => {
   const cat = require(CATALOGO);
   assert.deepStrictEqual(cat.LEVELS.map((l) => [l.id, l.level, [...l.profiles]]), TABLA_DE_NIVELES);
   const cuenta = [1, 2, 3].map((n) => cat.LEVELS.filter((l) => l.level === n).length);
-  assert.deepStrictEqual(cuenta, [8, 28, 11], '8 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 28 de excepción (con extra-round, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 11 irreversibles (con external-pr, la publicación del privado, origin-change, global-git-config y owner-key)');
+  assert.deepStrictEqual(cuenta, [8, 28, 9],'8 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 28 de excepción (con extra-round, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 9 irreversibles (con external-pr, la publicación del privado, origin-change, global-git-config y owner-key)');
   for (const l of cat.LEVELS) assert.ok(typeof l.approves === 'string' && l.approves.trim(), `${l.id}: falta qué aprueba`);
 });
 
@@ -326,7 +322,7 @@ test('niveles T3 Catalogo_NivelPorDelegacion', () => {
   const cat = require(CATALOGO);
   const esperado = { 'save': 1, 'adhoc-lane': 1, 'adhoc-lane:ci-rojo': 1, 'plan-approval': 1, 'refresh-after-main': 1,
     'extra-round': 2, 'compare-waiver': 1, 'lost-run:particion': 1, 'browser-test': 2, 'runtime-waiver': 2, 'escape:force-manual': 2, 'escape:trust-ran': 2,
-    'escape:no-deep-review': 2, 'control-change': 3, 'escape:TYCON_SAFETY_OFF': 3 };
+    'escape:no-deep-review': 2, 'control-change': 3, 'escape:TYCON_NEW_NAMES': 3 };
   for (const [id, n] of Object.entries(esperado)) assert.strictEqual(cat.delegatedLevel(id), n, id);
   assert.strictEqual(cat.delegatedLevel('no-existe'), null);
 });

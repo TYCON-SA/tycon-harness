@@ -356,10 +356,10 @@ folder, with Edit, Write and through the shell, just like the permission window'
 itself the permission: it is the same limit those records have. Closing it requires a separate process with another
 owner, which is left for later.
 
-`escape:TYCON_SAFETY_OFF` and `escape:TYCON_PROD_LINT` remain in the signatures catalog, marked as retired: they no
-longer turn anything off, nothing asks for them anymore, and their row in [the owner's signatures](owner-signatures.en.md)
-gives the emergency as the way out. They stay there because without them a team profile that names them in
-`approvals.owner_only` would read as broken; removing them requires migrating that profile.
+`escape:TYCON_SAFETY_OFF` and `escape:TYCON_PROD_LINT` are no longer signatures in the catalog: they no longer turned
+anything off and nothing asked for them. The way out of both brakes is the emergency. They stay in the list of retired
+signatures, so a team profile that names them in `approvals.owner_only` is still read: the reader takes them out of the
+list, warns that they can be deleted and leaves the other signatures as they were.
 
 ### Three brakes that run only in the harness
 
