@@ -1909,22 +1909,6 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
 fi
 
 
-# ── la lista de proyectos de Azure DevOps para failed-query-notice.js ─────────────
-# La segunda mirada del hook (--project inexistente) sólo habla si hay lista cacheada, y sin refresco automático la
-# lista sólo existe donde el dev corrió --refresh a mano. Cada 7 días, en
-# segundo plano (sale a la red: nunca bloquea el arranque), si hay `az`. Vencida a los 30 días el
-# hook la ignora. Off: TYCON_NO_AZ_PROJECTS_REFRESH=1.
-# Sólo con Azure DevOps prendida (ado.org configurada): afuera, con `az` instalado por otro motivo,
-# el instalador no le pregunta a ninguna organización. La organización se le pasa: la del lector, no la de `az devops configure`.
-# Corre también sin Claude Code: el mismo aviso lo usa Codex.
-if [[ "$TYCON_INTEG_ADO" == "1" && "${TYCON_NO_AZ_PROJECTS_REFRESH:-0}" != "1" && "$CHECK_ONLY" != "1" ]] && command -v az >/dev/null 2>&1; then
-  AZ_CACHE="$STATE_DIR/az-projects.json"
-  if [[ ! -f "$AZ_CACHE" ]] || [[ -n "$(find "$AZ_CACHE" -mtime +7 2>/dev/null)" ]]; then
-    _ORG_REFRESCO="$(node "$SCRIPT_DIR/lib/tycon-config.js" get ado.org 2>/dev/null)" || _ORG_REFRESCO=""
-    ( node "$SCRIPT_DIR/hooks/failed-query-notice.js" --refresh ${_ORG_REFRESCO:+--org "$_ORG_REFRESCO"} >/dev/null 2>&1 & ) 2>/dev/null
-  fi
-fi
-
 # ── una línea con el estado de las ocho integraciones (la lee T9) ─────────────────────
 if [[ "$INTEG_ESTADO" == "ok" ]]; then
   _PREND=""; _APAG=""

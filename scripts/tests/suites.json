@@ -5814,12 +5814,6 @@
       "requiere": []
     },
     {
-      "__nota": "El aviso de consultas fallidas es neutro: qué comando de una plataforma es una consulta, el aviso del proyecto que no existe y el refresco de su lista los trae el conector en scripts/query-notice.js. Sin red: una casa de juguete con la lista guardada.",
-      "raiz": "arnes",
-      "ruta": "tests/failed-query-connectors.test.js",
-      "requiere": []
-    },
-    {
       "__nota": "El pedido de trabajo de la historia por la capa de plataforma: crear, activar y cerrar con Azure DevOps (las mismas llamadas a az de los pasos) y con GitHub (issue, etiquetas, horas en un comentario), el campo work_item con su alias, la configuración con su nombre viejo y lo que GitHub no tiene. Sin red: el az y el gh de mentira.",
       "raiz": "arnes",
       "ruta": "tests/platform-work-item.test.js",
@@ -7156,7 +7150,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
+      "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete y el marcador de live-fire.js en Node. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
       "requiere": []

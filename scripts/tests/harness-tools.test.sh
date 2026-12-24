@@ -329,13 +329,12 @@ if suite_part 1 && runs T48; then
 fi
 
 if suite_part 1 && runs T54; then
-  echo "T54 · CodexSolo_LoQueSuma — el refresco de Azure, engram y sqlite3, el AGENTS.md puntero y las pruebas rápidas de las skills"
+  echo "T54 · CodexSolo_LoQueSuma — engram y sqlite3, el AGENTS.md puntero y las pruebas rápidas de las skills"
   # un árbol de laboratorio: el de este repo sin las pruebas, con las piezas de mentira (anotan que corrieron, sin red ni
   # servicios), y unido (skills/ con tycon-pipeline y agents/), como una versión bajada
   TREE54="$BASE/tree54"; mkdir -p "$TREE54"
   copy_scripts "$ROOT" "$TREE54"
   anota54() { printf 'require("fs").appendFileSync(require("path").join(process.env.HOME, "corrio.txt"), "%s\\n");\n' "$1"; }
-  anota54 refresco-azure > "$TREE54/scripts/hooks/failed-query-notice.js"
   for f in check-engram-version ensure-sqlite3 check-engram-project; do
     printf '#!/usr/bin/env bash\necho %s >> "$HOME/corrio.txt"\n' "$f" > "$TREE54/scripts/setup/$f.sh"
   done
@@ -349,9 +348,7 @@ if suite_part 1 && runs T54; then
   PATH="$H/bin:$PATH" real_applier_off "$TREE54" "$H" TYCON_ENGRAM=1 TYCON_ADO_ORG=https://dev.azure.com/acme \
     TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 T54_RAN_FILE="$H/corrio.txt"; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sin Claude Code sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
-  # el refresco va de fondo
-  for _ in $(seq 1 40); do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
-  for f in refresco-azure check-engram-version ensure-sqlite3 check-engram-project pruebas-rapidas; do
+  for f in check-engram-version ensure-sqlite3 check-engram-project pruebas-rapidas; do
     grep -qx "$f" "$H/corrio.txt" 2>/dev/null && ok "corrió $f" || bad "no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
   done
   grep -q 'puntero' "$P54/AGENTS.md" 2>/dev/null && ok "dejó el AGENTS.md puntero en el repo del proyecto" || bad "sin AGENTS.md puntero: $(ls -A "$P54" | tr '\n' ' ') · $(grep -i agents "$H/applier.out" | head -2)"

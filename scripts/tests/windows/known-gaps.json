@@ -35,12 +35,6 @@
       "note": "@tcg:unpushed-work-notice.js frena (el banco le pide frenar) y el banco no trae, para PostToolUse, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
     },
     {
-      "id": "fire:no-portable-case:PostToolUse:@tcg:failed-query-notice.js",
-      "step": "fire-registered",
-      "closes": "W1",
-      "note": "@tcg:failed-query-notice.js frena (el banco le pide frenar) y el banco no trae, para PostToolUse, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
-    },
-    {
       "id": "fire:no-portable-case:PreToolUse:tycon-pipeline/scripts/on-pre-commit.js",
       "step": "fire-registered",
       "closes": "W1",
@@ -174,20 +168,6 @@
       "closes": "T-1463",
       "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Su caso es uno de PostToolUse que sale con 2 (no un freno antes de una herramienta): la forma por el lanzador no lo alcanza y el hueco sigue abierto."
-    },
-    {
-      "id": "fire:pwsh:missing-path-notice.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "until": "2027-03-15",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
-    },
-    {
-      "id": "fire:pwsh:failed-query-notice.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "until": "2027-03-15",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:correr.sh",

@@ -57,7 +57,6 @@ correr(){ # $1 ruta del hook  $2 comando
 
 SG="$AQUI/scripts/hooks/safety-guard-pre.sh"
 TS="$AQUI/scripts/hooks/test-scope-guard-pre.sh"
-PF="$AQUI/scripts/hooks/push-phantom-ref-notice.js"
 P2="$AQUI/scripts/hooks/pr-auto-complete-guard.js"
 
 # ── T1 — una línea por decisión, con sus campos ───────────────────────────────────────────────
@@ -100,9 +99,9 @@ fi
 # ── T3 — lo que no compete no se anota ────────────────────────────────────────────────────────
 mundo
 for c in 'ls -la' 'cat README.md' 'git status --short'; do
-  for h in "$SG" "$TS" "$PF" "$P2"; do correr "$h" "$c" >/dev/null; done
+  for h in "$SG" "$TS" "$P2"; do correr "$h" "$c" >/dev/null; done
 done
-if [ "$(lineas)" = "0" ]; then ok "T3 tres comandos inocentes × cinco frenos → cero líneas"
+if [ "$(lineas)" = "0" ]; then ok "T3 tres comandos inocentes × tres frenos → cero líneas"
 else no "T3 el denominador se infló: $(lineas) línea(s) por comandos que no competen"; fi
 
 # ── T4 — la línea no lleva el contenido ───────────────────────────────────────────────────────
@@ -513,11 +512,6 @@ printf '#!/bin/sh\necho "[]"\n' > "$SES_LAB/bin/az"; chmod +x "$SES_LAB/bin/az"
 node "$AQUI/scripts/tests/lib/fake-tool.js" shim "$SES_LAB/bin/az" || no "T16 no pude armar el az de mentira"   # en Windows, Node lanza sólo un .exe
 # este proceso con el número que ve node: en el bash de Git, `$$` es un número propio que Windows no conoce
 SES_PID="$(cat "/proc/$$/winpid" 2>/dev/null || echo "$$")"
-# un repo con `origin` y un commit sin empujar que nombra un archivo
-SES_PUSH="$SES_LAB/push"; git init -q --bare -b main "$SES_LAB/origen.git"; git init -q -b main "$SES_PUSH"
-echo a > "$SES_PUSH/a.txt"; git -C "$SES_PUSH" add -A; git -C "$SES_PUSH" -c user.email=a@a -c user.name=a commit -q -m a
-git -C "$SES_PUSH" remote add origin "$SES_LAB/origen.git"; git -C "$SES_PUSH" push -q -u origin main 2>/dev/null
-echo 'require("./x.js")' > "$SES_PUSH/b.js"; git -C "$SES_PUSH" add -A; git -C "$SES_PUSH" -c user.email=a@a -c user.name=a commit -q -m b
 # un repo con la memoria prendida y un índice con marcadores de conflicto: el freno avisa que no pudo medir
 SES_ENG="$SES_LAB/eng"; mkdir -p "$SES_ENG/.engram"; git -C "$SES_ENG" init -q -b main; echo proj > "$SES_ENG/.engram-project"
 printf '<<<<<<< a\n{}\n=======\n{}\n>>>>>>> b\n' > "$SES_ENG/.engram/manifest.json"
@@ -540,7 +534,6 @@ SES_FRENOS=(
   "test-scope-guard|$TS|npm test -- scripts/tests/uno.test.ts|$AQUI|"
   "pr-sin-auto-complete|$P2|az repos pr create --source-branch x --target-branch main --title t|$AQUI|"
   "public-push-guard|$AQUI/scripts/hooks/public-push-guard.js|gh pr create --title t --body b|$SES_PUB|TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC=$SES_LAB/remoto-publico"
-  "push-referencia-fantasma|$PF|git push origin HEAD|$SES_PUSH|"
   "engram-manifest|$AQUI/scripts/hooks/engram-pre-commit.sh|git commit -m cambio-secreto|$SES_ENG|TYCON_ENGRAM_HOOK=1 ENGRAM_BIN=/usr/bin/true"
   "session-cap-guard|$AQUI/scripts/hooks/session-cap-guard.js|claude --bg -n x -- y|$SES_LAB|TYCON_PROFILE=$SES_LAB/perfil.json"
   "on-pre-commit|$AQUI/skills/tycon-pipeline/scripts/on-pre-commit.js|git commit -m cierre-secreto|$SES_PC|"

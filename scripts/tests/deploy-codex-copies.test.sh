@@ -135,8 +135,8 @@ DE_INTEGRACION="engram-pre-commit.sh engram-drift-notice.js integrations/clockif
 CASA9="$T/casa9"; mkdir -p "$CASA9"
 # la herramienta de horas va con su llave de hoy: sin ella, una llave vieja del perfil del equipo agrega su aviso a la
 # salida que se compara
-# los cuatro avisos que nacen apagados (optin con default off, T-1323) se registran en Codex sólo con su variable en 1
-OPTIN_APAGADOS="TYCON_PUSH_GHOST TYCON_WAIT_NOTICE TYCON_MISSING_PATH_NOTICE TYCON_FAILED_QUERY_NOTICE"
+# el aviso que nace apagado (optin con default off, T-1323) se registra en Codex sólo con su variable en 1
+OPTIN_APAGADOS="TYCON_WAIT_NOTICE"
 # los avisos de arranque, registrados de a uno: así se ve cuáles saca cada llave (de fábrica van en uno solo, C-10b)
 APAGADAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=0 TYCON_CLOCKIFY=0 TYCON_TIME_TRACKING=none TYCON_NIGHTLY=0 TYCON_CODEGRAPH=0 TYCON_MAILBOX=0 TYCON_INSTINCTS=0$(for v in $OPTIN_APAGADOS; do printf ' %s=0' "$v"; done)"
 PRENDIDAS="TYCON_STARTUP_DISPATCH=0 TYCON_ENGRAM=1 TYCON_CLOCKIFY=1 TYCON_NIGHTLY=1 TYCON_CODEGRAPH=1 TYCON_MAILBOX=1 TYCON_INSTINCTS=1$(for v in $OPTIN_APAGADOS; do printf ' %s=1' "$v"; done)"

@@ -58,7 +58,6 @@ const PENDIENTES = {
   'scripts/hooks/pre-push-ci-queue.js': 2,
   'scripts/hooks/pre-push-repo-rules.js': 1,
   'scripts/hooks/public-push-guard.js': 3,
-  'scripts/hooks/push-phantom-ref-notice.js': 1,
   'scripts/hooks/stuck-pr-notice.js': 2,
   'scripts/hooks/wait-notice.js': 1,
   'scripts/lib/deferred-notice.js': 1,
