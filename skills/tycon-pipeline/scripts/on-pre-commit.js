@@ -1458,6 +1458,48 @@ function formasDeFirmarLaHistoria(sesion) {
 // ============================================================
 // Main
 // ============================================================
+/**
+ * Qué contesta el reglamento por un hecho de git al guardar (scripts/lib/command-rules.json, con `answer` de
+ * scripts/lib/shadow-mode.js). Una regla que el perfil del equipo puso en sombra queda anotada ahí y contesta `pass`. Sin
+ * la función o sin la tabla, `stop` sin regla y un cartel corto que nombra el hecho: quien pregunta sigue frenando o
+ * preguntando.
+ */
+function reglamento(facts, event) {
+  let r;
+  try {
+    const SM = require('../../../scripts/lib/shadow-mode.js');
+    r = SM.answer(facts);
+    if (r.rule && r.answer !== 'pass' && !SM.blocks({ guard: 'on-pre-commit', rule: r.rule, cmd: event.tool_input.command, session: event.session_id })) return { ...r, answer: 'pass' };
+  } catch (e) { r = r || { answer: 'stop', rule: '', why: `no pude cargar el reglamento (${String((e && e.message) || e).split('\n')[0]})` }; }
+  return r.rule ? r : { ...r, why: `«${facts.fact}» sin respuesta: ${r.why}`, next: '/tycon-harness dice si el arnés quedó bien instalado.' };
+}
+
+/** Frena con lo que contestó el reglamento, y lo anota. `seguir`: cómo empieza el renglón de la alternativa. */
+function frenarPorRegla(r, event, seguir = 'Cómo seguir: ') {
+  try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla: r.rule, veredicto: 'bloqueo', cmd: event.tool_input.command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+  process.stderr.write(`🔒 ${r.why}\n${r.next ? `${seguir}${r.next}\n` : ''}`);
+  process.exit(2);
+}
+
+/**
+ * Mira una regla de git al guardar y hace lo que contesta el reglamento por su hecho. `leer` devuelve lo que encontró, o
+ * nada; `detalle` arma con eso los nombres del cartel; `falta`: su lector no cargó, y ya se dijo. Con el lector caído o
+ * ausente y sin una respuesta clara, no frena. Estas reglas no tienen ventana: un `ask` acá frena.
+ */
+function aplicarRegla(facts, event, { que, leer, detalle, falta = false, seguir }) {
+  let visto = null; let caida = null;
+  if (!falta) { try { visto = leer(); } catch (e) { caida = e; } }
+  if (!falta && !caida && !visto) return;
+  const r = reglamento({ ...facts, read: falta ? 'missing' : caida ? 'failed' : 'ok', detail: visto ? detalle(visto) : {} }, event);
+  if (r.answer === 'pass' || (!visto && !r.rule)) {
+    if (caida) process.stderr.write(`⚠️  la regla ${que} no pudo mirar (${caida.message}): no frenó.\n`);
+    return;
+  }
+  if (!visto) { r.why = `la regla ${que} no pudo mirar${caida ? ` (${caida.message})` : ''}, y sin mirar el reglamento no deja pasar.`; r.next = ''; }
+  if (r.answer === 'warn') { process.stderr.write(`⚠️  ${r.why}\n`); return; }
+  frenarPorRegla(r, event, seguir);
+}
+
 /** En qué paso está el análisis, para el reloj (lib/gate-clock.js): si tarda o lo cortan, el registro lo dice. Sin el reloj, nada. */
 function paso(texto) {
   try { require('./lib/gate-clock.js').anotarPaso(texto); } catch { /* sin reloj, no hay a quién decírselo */ }
@@ -1509,19 +1551,18 @@ function main() {
       process.exit(2);
     }
     if (freno && freno.aviso) process.stderr.write(`⚠️  ${freno.aviso}\n`);
-    // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, pregunta, salvo que
-    // el perfil del equipo lo ponga en sombra (scripts/lib/shadow-mode.js: anota lo que habría preguntado, con su fecha de
-    // salida y quién decide, y no le dice nada al agente). Sin poder preguntarle a la sombra, pregunta. Sin el dato del
-    // modo no pregunta (no se sabe si la ventana le llega a alguien), y en Codex tampoco: ahí la pregunta sale como
-    // negativa y frenaría cada commit
+    // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, contesta el
+    // reglamento. Sin una respuesta clara, pregunta. Sin el dato del modo no pregunta (no se sabe si la ventana le llega a
+    // alguien), y en Codex tampoco: ahí la pregunta sale como negativa y frenaría cada commit
     if (freno && freno.sombra) {
       const modo = event.permission_mode == null ? null : String(event.permission_mode);
       let codex = false;
       try { codex = require('../../../scripts/lib/hook-ask.js').esCodex(event); } catch (_) { codex = false; }
       if (!codex && modo !== null && ['default', 'acceptEdits', 'plan'].includes(modo)) {
-        let frena;
-        try { frena = require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: freno.sombra.regla, cmd: command, session: event.session_id }); } catch (_) { frena = true; }
-        if (frena && !freno.pregunta) freno.pregunta = '¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.';
+        const r = reglamento({ fact: 'commit-outside-run' }, event);
+        if (r.answer === 'stop' && r.rule) frenarPorRegla(r, event);
+        if (r.answer === 'warn') process.stderr.write(`⚠️  ${r.why}\n`);
+        else if (r.answer !== 'pass' && !freno.pregunta) freno.pregunta = r.rule ? r.why : `¿COMMITEO? ${r.why}.`;
       }
     }
     if (freno && freno.pregunta) {
@@ -1536,42 +1577,21 @@ function main() {
     }
   }
 
-  // La historia que otros ya bajaron no se reescribe, y lo que entra a main entra con su commit de merge
-  // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de otra rama sobre
-  // main sin `--no-ff` frenan, dentro o fuera de una ejecución, salvo que el perfil del equipo ponga la regla en sombra
-  // (scripts/lib/shadow-mode.js: anota y deja pasar). Si el lector se cae, no frena: no saber no es una violación, y lo dice.
+  // La historia que otros ya bajaron no se reescribe, lo que entra a main entra con su commit de merge
+  // (lib/git-history-rules.js) y el trabajo de una sesión no se guarda ni se empuja desde la copia compartida
+  // (lib/shared-clone-rule.js), dentro o fuera de una ejecución. Qué contesta cada una y con qué texto lo dice el
+  // reglamento. Si el lector de una regla se cae, no frena (su celda `failed`): no saber no es una violación, y lo dice.
   paso('mirando la historia de git y la copia compartida');
   {
     let hist = null;
     try { hist = require('./lib/git-history-rules.js'); } catch (e) { process.stderr.write(`⚠️  no pude cargar las reglas de la historia de git (${e.message}): no las miré.\n`); }
-    const anotar = (regla) => { try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla, veredicto: 'bloqueo', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ } };
-    // ¿frena, o la regla está en sombra? Sin poder preguntarle a la sombra, frena
-    const frena = (regla) => { try { return require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: regla, cmd: command, session: event.session_id }); } catch (_) { return true; } };
-    let amend = null; let merge = null;
-    try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (e) { amend = null; process.stderr.write(`⚠️  la regla del amend sobre lo empujado no pudo mirar (${e.message}): no frenó.\n`); }
-    if (amend && frena('amend-empujado')) {
-      anotar('amend-empujado');
-      process.stderr.write(`🔒 amend sobre un commit empujado (en ${amend.dir}): ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
-        + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado.\n'
-        + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
-      process.exit(2);
-    }
-    try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (e) { merge = null; process.stderr.write(`⚠️  la regla del merge sin --no-ff no pudo mirar (${e.message}): no frenó.\n`); }
-    if (merge && frena('merge-sin-no-ff')) {
-      anotar('merge-sin-no-ff');
-      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto.\n`
-        + `Cómo seguir: git merge --no-ff ${merge.comando || merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
-      process.exit(2);
-    }
-    // El commit y el empuje de una rama de trabajo no se hacen desde la copia compartida de un repo, la carpeta principal
-    // de la que cuelgan worktrees de trabajo (lib/shared-clone-rule.js): el trabajo de cada sesión va en un worktree propio.
-    let copia = null;
-    try { copia = require('./lib/shared-clone-rule.js').copiaCompartida(command, { cwd: event.cwd || process.cwd() }); } catch (e) { copia = null; process.stderr.write(`⚠️  la regla de la copia compartida no pudo mirar (${e.message}): no frenó.\n`); }
-    if (copia && frena('copia-compartida')) {
-      anotar('copia-compartida');
-      process.stderr.write(require('./lib/shared-clone-rule.js').mensaje(copia));
-      process.exit(2);
-    }
+    const donde = { cwd: event.cwd || process.cwd() };
+    aplicarRegla({ fact: 'amend-pushed' }, event, { que: 'del amend sobre lo empujado', falta: !hist, leer: () => hist.amendEmpujado(command, donde),
+      detalle: (a) => ({ dir: a.dir, sha: a.sha.slice(0, 9), remotes: a.remotas.slice(0, 3).join(', ') }) });
+    aplicarRegla({ fact: 'merge-without-no-ff' }, event, { que: 'del merge sin --no-ff', falta: !hist, leer: () => hist.mergeSinNoFf(command, donde),
+      detalle: (m) => ({ branch: m.rama, dir: m.dir, what: m.que, command: m.comando || m.que }) });
+    aplicarRegla({ fact: 'commit-from-shared-clone' }, event, { que: 'de la copia compartida', seguir: '', leer: () => require('./lib/shared-clone-rule.js').copiaCompartida(command, donde),
+      detalle: (c) => require('./lib/shared-clone-rule.js').detalle(c) });
   }
 
   // Detectar `git commit` (no amend a un commit existente, no log, no status).

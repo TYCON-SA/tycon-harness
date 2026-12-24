@@ -58,8 +58,10 @@ function target(env = process.env, { byDefault = env.TYCON_SUITE_RUNNER === 'tes
   return { file: path.join(stateDir(home), 'suite-times.jsonl'), why: 'la carpeta de estado' };
 }
 
-/** El sha de 12 de HEAD del repo, o null. */
-const headOf = (repo) => gitOut(repo, ['rev-parse', '--short=12', 'HEAD']);
+/** El sha de 12 de HEAD del repo, o null: también sin el arnés que trae la función de git, para no perder los tiempos. */
+function headOf(repo) {
+  try { return gitOut(repo, ['rev-parse', '--short=12', 'HEAD']); } catch (_) { return null; }
+}
 
 // La máquina de mentira de las pruebas que lanzan un proceso: TYCON_FAKE_MACHINE=<núcleos>/<carga>[/<carga después>].
 // La tercera cifra es la carga que ve la espera después del arranque. Un valor que no tiene esa forma se dice.

@@ -81,7 +81,7 @@ function conSombra(t, reglas) {
   const pre = path.join(dir, 'sombra.js');
   const sm = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js');
   fs.writeFileSync(pre, `const fs = require('fs'); const p = require.resolve(${JSON.stringify(sm)});
-require.cache[p] = { id: p, filename: p, loaded: true, exports: { blocks: (o) => { fs.appendFileSync(${JSON.stringify(log)}, o.rule + '\\n'); return !${JSON.stringify(reglas)}.includes(o.rule); } } };
+require.cache[p] = { id: p, filename: p, loaded: true, exports: { ...require(p), blocks: (o) => { fs.appendFileSync(${JSON.stringify(log)}, o.rule + '\\n'); return !${JSON.stringify(reglas)}.includes(o.rule); } } };
 `);
   return { pre, preguntas: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []) };
 }
@@ -457,4 +457,104 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   const SM = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js'));
   const e = { guard: 'on-pre-commit', rule: 'commit-fuera', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés', why: 'medida contra el mes' };
   assert.strictEqual(SM.decide({ guard: 'on-pre-commit', rule: 'commit-fuera', entries: [e], now: Date.parse('2026-12-10') }).shadow, true);
+});
+
+// Un precargado con otro reglamento: `cambio` es el cuerpo de una función que recibe la función de verdad (`SM`) y los
+// hechos (`f`); sin `cambio`, la biblioteca no carga.
+function conReglamento(t, cambio) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-reglamento-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pre = path.join(dir, 'reglamento.js');
+  const sm = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js');
+  fs.writeFileSync(pre, cambio
+    ? `const p = require.resolve(${JSON.stringify(sm)}); const SM = require(p);
+require.cache[p].exports = { ...SM, answer: (f) => { ${cambio} } };
+`
+    : `const M = require('module'); const cargar = M._load;
+M._load = function (r, ...x) { if (/shadow-mode\\.js$/.test(r)) throw new Error('no carga'); return cargar.call(this, r, ...x); };
+`);
+  return pre;
+}
+// una celda cambiada en la fila de un hecho
+const celda = (t, fact, cambios) => conReglamento(t, `const table = SM.rulesTable().map((r) => (r.fact === ${JSON.stringify(fact)} ? { ...r, ...${JSON.stringify(cambios)} } : r)); return SM.answer(f, { table });`);
+// las cuatro reglas: el hecho, el comando que la dispara, la rama y el modo de la pestaña
+const CUATRO = [
+  ['amend-pushed', 'git commit --amend --no-edit', RAMA, 'bypassPermissions'],
+  ['merge-without-no-ff', `git merge ${RAMA}`, 'main', 'bypassPermissions'],
+  ['commit-from-shared-clone', 'git commit --allow-empty -m x', RAMA, 'bypassPermissions'],
+  ['commit-outside-run', 'git commit --allow-empty -m x', RAMA, 'default'],
+];
+const disparar = (L, [fact, command, rama, modo], pre) => {
+  git(L.repo, 'switch', '-q', rama);
+  const wt = `${L.repo}--wt-otra`;
+  if (fact === 'commit-from-shared-clone' && !fs.existsSync(wt)) git(L.repo, 'worktree', 'add', '-q', '-B', 'wt/otra', wt);
+  if (fact !== 'commit-from-shared-clone' && fs.existsSync(wt)) git(L.repo, 'worktree', 'remove', '--force', wt);
+  return gancho(L, command, modo, pre);
+};
+
+// T6 Reglas_Foto @T-1987
+// 🔴 Falla con: un cartel que cambia de letra al salir del reglamento (el de la copia compartida va en su prueba).
+test('T6 Reglas_Foto @T-1987 — los carteles del amend, del merge y del commit fuera, letra por letra', (t) => {
+  const L = lab(t);
+  const sha = git(L.repo, 'rev-parse', 'HEAD').slice(0, 9);
+  assert.strictEqual(disparar(L, CUATRO[0]).stderr, `🔒 amend sobre un commit empujado (en ${L.repo}): ${sha} ya está en origin/${RAMA}. `
+    + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado.\n'
+    + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
+  assert.strictEqual(disparar(L, CUATRO[1]).stderr, `🔒 merge sin --no-ff sobre main (en ${L.repo}): «${RAMA}» entraría sin su commit de merge, y la historia de main no diría qué entró junto.\n`
+    + `Cómo seguir: git merge --no-ff ${RAMA} (guides/git-commit-conventions.md §Merges a main).\n`);
+  const fuera = JSON.parse(disparar(L, CUATRO[3], conSombra(t, []).pre).stdout).hookSpecificOutput;
+  assert.strictEqual(fuera.permissionDecision, 'ask');
+  assert.ok(fuera.permissionDecisionReason.includes('¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.'), fuera.permissionDecisionReason);
+});
+
+// T7 Reglas_LaTablaManda @T-1987
+// 🔴 Falla con: un reglamento de adorno: se cambia una celda o un texto y el gancho sigue igual.
+test('T7 Reglas_LaTablaManda @T-1987 — cambiar la celda o el texto de cada regla cambia lo que hace el gancho', (t) => {
+  const L = lab(t);
+  for (const caso of CUATRO) {
+    const [fact] = caso;
+    const pasa = disparar(L, caso, celda(t, fact, { answer: 'pass' }));
+    assert.strictEqual(pasa.status, 0, `${fact} en «pass» pasa: ${pasa.stderr}`);
+    assert.doesNotMatch(pasa.stdout, VENTANA, fact);
+    const avisa = disparar(L, caso, celda(t, fact, { answer: 'warn', why: 'otro motivo' }));
+    assert.strictEqual(avisa.status, 0, `${fact} en «warn» avisa: ${avisa.stderr}`);
+    assert.match(avisa.stderr, /⚠️ {2}otro motivo/, fact);
+    const frena = disparar(L, caso, celda(t, fact, { answer: 'stop', why: 'otro motivo', next: 'otra salida' }));
+    assert.strictEqual(frena.status, 2, `${fact} en «stop» frena`);
+    assert.match(frena.stderr, /^🔒 otro motivo\n(Cómo seguir: )?otra salida\n$/, fact);
+  }
+});
+
+// T8 Reglas_SinReglamentoSiguenFrenando @T-1987
+// 🔴 Falla con: una tabla rota o ausente que deja pasar, o un lector caído que frena.
+test('T8 Reglas_SinReglamentoSiguenFrenando @T-1987 — sin la tabla o sin la función, las cuatro frenan o preguntan; con el lector caído pasan y lo dicen', (t) => {
+  const L = lab(t);
+  let anotados = 0;
+  for (const [que, pre] of [['sin la tabla', conReglamento(t, "return SM.answer(f, { file: '/no-existe.json' });")], ['sin la función', conReglamento(t)]]) {
+    for (const caso of CUATRO) {
+      const r = disparar(L, caso, pre);
+      const texto = `«${caso[0]}» sin respuesta: no pude `;
+      if (caso[0] === 'commit-outside-run') {
+        assert.match(r.stdout, VENTANA, `${que}: ${caso[0]} pregunta`);
+        assert.ok(r.stdout.includes(texto), r.stdout);
+      } else {
+        assert.strictEqual(r.status, 2, `${que}: ${caso[0]} frena`);
+        assert.ok(r.stderr.startsWith(`🔒 ${texto}`), r.stderr);
+        anotados += 1;
+        assert.strictEqual(frenos(L.home).length, anotados, `${que}: ${caso[0]} queda en el registro de frenos`);
+      }
+    }
+  }
+  // el lector caído: la celda `failed` deja pasar, y el gancho lo dice; en «stop», frena
+  const caido = (extra) => {
+    const pre = conReglamento(t, `const table = SM.rulesTable().map((r) => ({ ...r, ...${JSON.stringify(extra)} })); return SM.answer(f, { table });`);
+    fs.appendFileSync(pre, `const h = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'git-history-rules.js'))}); h.amendEmpujado = () => { throw new Error('se cayó'); };\n`);
+    return disparar(L, CUATRO[0], pre);
+  };
+  const pasa = caido({});
+  assert.strictEqual(pasa.status, 0, pasa.stderr);
+  assert.match(pasa.stderr, /⚠️ {2}la regla del amend sobre lo empujado no pudo mirar \(se cayó\): no frenó\./);
+  const frena = caido({ failed: 'stop' });
+  assert.strictEqual(frena.status, 2);
+  assert.match(frena.stderr, /^🔒 la regla del amend sobre lo empujado no pudo mirar \(se cayó\)/);
 });

@@ -31,6 +31,11 @@ const SCRIPTS = path.join(__dirname, '..');
 process.env.TYCON_PACKS_DEFAULT = 'all';
 const HOOK = path.join(SCRIPTS, 'on-pre-commit.js');
 const REGLA = () => require(path.join(SCRIPTS, 'lib', 'shared-clone-rule.js'));
+// el cartel como lo arma el gancho: el texto del reglamento con el detalle de la regla
+const cartel = (c) => {
+  const r = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js')).answer({ fact: 'commit-from-shared-clone', detail: REGLA().detalle(c) });
+  return `🔒 ${r.why}\n${r.next}\n`;
+};
 const SID = 'ses-copia-compartida';
 // una carpeta en el texto de un comando de bash, con barras normales: la `\` de Windows sin comillas, bash se la come
 const { slashPath } = require('../../../../scripts/tests/lib/path-forms.js');
@@ -83,7 +88,7 @@ function conSombra(t, reglas) {
   const pre = path.join(dir, 'sombra.js');
   const sm = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js');
   fs.writeFileSync(pre, `const p = require.resolve(${JSON.stringify(sm)});
-require.cache[p] = { id: p, filename: p, loaded: true, exports: { blocks: (o) => !${JSON.stringify(reglas)}.includes(o.rule) } };
+require.cache[p] = { id: p, filename: p, loaded: true, exports: { ...require(p), blocks: (o) => !${JSON.stringify(reglas)}.includes(o.rule) } };
 `);
   return pre;
 }
@@ -122,8 +127,8 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.ok(REGLA().copiaCompartida(`git -C ${slashPath(L.repo)} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
   assert.match(r.stderr, /stash push -u -m[\s\S]*switch[\s\S]*worktree add[\s\S]*stash apply/, "los pasos, en orden");
   assert.match(r.stderr, /ejecución del pipeline abierta[\s\S]*coordinadora/);
-  assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
-  assert.match(REGLA().mensaje(c), /git stash list --format='%H %gs'[\s\S]*git stash apply <ese %H>/, 'el stash se aplica por su identificador');
+  assert.ok(!/\bmain\b/.test(cartel(c)), 'el mensaje no fija el nombre de la rama principal');
+  assert.match(cartel(c), /git stash list --format='%H %gs'[\s\S]*git stash apply <ese %H>/, 'el stash se aplica por su identificador');
   // el valor de -m no es una opción
   assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "--dry-run"', { cwd: L.repo }), '-m "--dry-run"');
 });
@@ -154,7 +159,7 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   }
   // la rama nace en el comando frenado: la copia sigue en main (se saltea volver) y el worktree la crea con -b
   const nueva = REGLA().copiaCompartida('git switch -c wt/nueva && git commit --allow-empty -m x', { cwd: L.repo });
-  const texto = REGLA().mensaje(nueva);
+  const texto = cartel(nueva);
   assert.match(texto, /ya está en main: salteá/);
   assert.match(texto, /worktree add -b wt\/nueva /);
   assert.match(texto, /stash push -u -m <nombre> -- <tus archivos>/, 'el stash nombra los archivos (GIT-C6)');
@@ -172,8 +177,8 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   git(L.repo, 'branch', 'wt/ya-existe');
   const ya = REGLA().copiaCompartida('git push origin wt/ya-existe', { cwd: L.repo });
   assert.ok(ya && ya.existe === true, JSON.stringify(ya));
-  assert.match(REGLA().mensaje(ya), /worktree add \S+ wt\/ya-existe/);
-  assert.doesNotMatch(REGLA().mensaje(ya), /worktree add -b/);
+  assert.match(cartel(ya), /worktree add \S+ wt\/ya-existe/);
+  assert.doesNotMatch(cartel(ya), /worktree add -b/);
   // `switch -` vuelve a la rama anterior: la de trabajo
   git(L.repo, 'switch', '-q', '-c', 'wt/previa');
   git(L.repo, 'switch', '-q', 'main');
@@ -282,4 +287,31 @@ test('T4 CopiaCompartida_SinCertezaNoJuzgaYSombraDejaPasar @T-606', (t) => {
   assert.strictEqual(REGLA().copiaCompartida('cd "$LAB" && git commit -m x', { cwd: os.tmpdir() }), null);
   const pre = conSombra(t, ['copia-compartida']);
   assert.strictEqual(gancho(L, 'git commit --allow-empty -m "en sombra"', L.repo, pre).status, 0);
+});
+
+// T5 CopiaCompartida_Foto @T-1987
+// 🔴 Falla con: un cartel que cambia de letra al salir del reglamento, o un detalle que no llena sus nombres.
+test('T5 CopiaCompartida_Foto @T-1987 — el cartel entero, letra por letra', (t) => {
+  const L = lab(t);
+  git(L.repo, 'switch', '-q', '-c', 'wt/historia');
+  // en Windows git contesta la carpeta con «/» y el sistema con «\»: se comparan emparejadas
+  const parejo = (x) => x.replace(/\\/g, '/');
+  const esperado = (que, paso2, paso3) => parejo([
+    `🔒 ${que} de la rama wt/historia desde la copia compartida de ${L.repo}: es la carpeta principal del repo y de ella cuelgan 1 worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de trabajo ahí le cambia el piso a las demás.`,
+    'Si en esta copia hay una ejecución del pipeline abierta, no sigas: avisá a la coordinadora o a la persona. El marcador de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
+    'Si no, cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
+    `  1. git -C ${L.repo} stash push -u -m <nombre> -- <tus archivos>      (sólo si hay algo tuyo sin commitear; nombrá tus archivos uno por uno, archivos que existen: en la copia compartida puede haber cambios de otra sesión)`,
+    paso2, paso3,
+    `  4. cd ${L.repo}--wt-<nombre>, git stash list --format='%H %gs' (el tuyo es la línea con <nombre>) y git stash apply <ese %H>      (por su identificador: el número cambia si otra sesión guarda algo en el medio)`,
+    '  5. commiteá y empujá desde el worktree (guides/git-worktrees.md §«La copia compartida»).', '',
+  ].join('\n'));
+  const volver = `  2. git -C ${L.repo} switch <rama principal>      (la copia vuelve a la rama principal)`;
+  const usar = `  3. git -C ${L.repo} worktree add ${L.repo}--wt-<nombre> wt/historia`;
+  assert.strictEqual(parejo(gancho(L, 'git commit --allow-empty -m x').stderr), esperado('commit', volver, usar));
+  // antes va el aviso del freno de guardar, que no es de esta regla
+  const empuje = gancho(L, 'git push -u origin wt/historia').stderr;
+  assert.strictEqual(parejo(empuje.slice(empuje.indexOf('🔒'))), esperado('empuje', volver, usar));
+  git(L.repo, 'switch', '-q', 'main'); git(L.repo, 'branch', '-q', '-D', 'wt/historia');
+  assert.strictEqual(parejo(gancho(L, 'git switch -c wt/historia && git commit --allow-empty -m x').stderr), esperado('commit', '  2. la copia ya está en main: salteá este paso.',
+    `  3. git -C ${L.repo} worktree add -b wt/historia ${L.repo}--wt-<nombre> origin/<rama principal>      (la rama todavía no existe)`));
 });
