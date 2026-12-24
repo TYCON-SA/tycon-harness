@@ -475,7 +475,7 @@ test('T35 Notice_Cap_NotWritableOrBadFile_Repeats @story-8.122 @ac-35: sin poder
 
 // ── What the review round found ──────────────────────────────────────────────────────────────────────────────────
 
-const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+const { deadPid } = require('./lib/dead-process.js');
 
 test('T13b DeepReviewGate_CoordinatorGone_Silent @story-8.122 @ac-20: con la coordinadora designada ya cerrada, el portón no manda a pedir turno', () => {
   const t = toy();

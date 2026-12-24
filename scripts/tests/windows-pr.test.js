@@ -671,7 +671,7 @@ test('T18b @ficha-T-1739 partialSuites lee lo que midió cada verde, y la verde 
 
 // la anotación de ejemplo de T19 y T19b: la arman ellas, para que arreglar una suite de verdad no las rompa
 const KNOWN_EXAMPLE = [
-  { scenario: 'suites', step: 'suite:bash-write-nested.test.js', task: 'T-1108', why: 'ejemplo de la prueba', match: '^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)' },
+  { scenario: 'suites', step: 'suite:bash-write-nested.p1.test.js', task: 'T-1108', why: 'ejemplo de la prueba', match: '^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)' },
   { scenario: 'suites', step: 'suite:bash-gate-clock.test.js', task: 'T-1108', why: 'ejemplo de la prueba', match: '^\\S+ \\(exit \\d+\\)' },
 ];
 
@@ -683,7 +683,7 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
   const list = W.readKnown();
   assert.ok(list.known, list.problem);
   const r = W.newReport(W.BRAKE_SCENARIOS[0], W.modeFor(W.BRAKE_SCENARIOS[0], 'block'));
-  W.step(r, 'suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49');
+  W.step(r, 'suite:bash-write-nested.p1.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.p1.test.js (exit 1) — ✖ T49');
   W.step(r, 'suite:bash-write-otra.test.js', 'finding', 'x.test.js (exit 1)');
   W.step(r, 'portable-suites', 'ok', '60 corridas');
   const v = W.verdict(r, { known: KNOWN_EXAMPLE, isWin: true });
@@ -716,7 +716,7 @@ test('T19b @fix-T-1544 en las suites de los frenos una roja sin anotar frena; la
   assert.deepStrictEqual([W.newBlocks(brake, 'block'), W.newBlocks(brake, 'warn'), W.newBlocks('edges', 'block'), W.newBlocks(W.SUITE_SCENARIOS[0], 'block')], [true, false, false, false]);
   const list = W.readKnown();
   assert.ok(list.known, list.problem);
-  const KNOWN_RED = ['suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'];
+  const KNOWN_RED = ['suite:bash-write-nested.p1.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.p1.test.js (exit 1) — ✖ T49'];
   const build = (...steps) => {
     const r = W.newReport(brake, W.modeFor(brake, 'block'), { newBlocks: W.newBlocks(brake, 'block') });
     for (const s of steps) W.step(r, ...s);
@@ -744,7 +744,7 @@ test('T19b @fix-T-1544 en las suites de los frenos una roja sin anotar frena; la
   // y no tapa a la que sí falló
   assert.strictEqual(verdictOf(build(cut, ['suite:bash-gate-t1504.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-gate-t1504.test.js (exit 1)'])).code, 1);
   // una anotada que dio verde: la anotación sobra y se dice, sin frenar
-  const stale = verdictOf(build(['suite:bash-write-nested.test.js', 'ok', 'bash-write-nested.test.js dio verde']));
+  const stale = verdictOf(build(['suite:bash-write-nested.p1.test.js', 'ok', 'bash-write-nested.p1.test.js dio verde']));
   assert.deepStrictEqual([stale.code, stale.staleBlocks.length], [0, 1]);
   // sin `new_blocks` (el ci.yml en `warn`) nada de esto frena
   const warned = W.newReport(brake, W.modeFor(brake, 'warn'), { newBlocks: W.newBlocks(brake, 'warn') });

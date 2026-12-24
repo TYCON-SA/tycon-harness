@@ -134,9 +134,15 @@ printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
 run "${R}" "${T}/t8a.out"
 is "T8 aflojar sin la constancia del dueño: rojo" "1" "${RC}"
 has "T8 el rojo dice que es un aflojamiento y cómo firmarlo" "${T}/t8a.out" "afloja un control sin la constancia del dueño"
-bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev HEAD --terminal < /dev/null > "${T}/t8-approve.out" 2>&1; RC=$?
-is "T8 approve --terminal sin terminal se niega (exit 2)" "2" "${RC}"
-has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pide una terminal"
+# `approve --terminal` sin terminal: en Windows no lee la terminal, abre una ventana nueva para la firma (run-base-controls.sh,
+# approveInNewWindow). Con CI=true no la abre, y sin firma sale 1 con «no se firmó nada»; en Mac y Linux pide la terminal (2)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) SIN_TERMINAL_RC=1; SIN_TERMINAL_DICE="no se firmó nada"; PIDE_LA_FIRMA="Abro una ventana nueva para la firma" ;;
+  *) SIN_TERMINAL_RC=2; SIN_TERMINAL_DICE="pide una terminal"; PIDE_LA_FIRMA="pide una terminal" ;;
+esac
+CI=true bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev HEAD --terminal < /dev/null > "${T}/t8-approve.out" 2>&1; RC=$?
+is "T8 approve --terminal sin terminal se niega (exit ${SIN_TERMINAL_RC})" "${SIN_TERMINAL_RC}" "${RC}"
+has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "${SIN_TERMINAL_DICE}"
 [ ! -e "${R}/.tycon/control-changes.jsonl" ] && ok "T8 approve sin terminal no escribe nada" || no "T8 approve sin terminal escribió la constancia"
 # `pending` dice qué cambia y el comando de la firma, nunca la constancia lista para pegar
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
@@ -887,9 +893,9 @@ BASE_CONTROLS_STDIN_INTERACTIVE=1 bash "${SCRIPT}" approve --root "${T}/t18-vaci
 is "T18 approve sobre algo que no es un repo: no pude (exit 2)" "2" "${RC}"
 has "T18 …y lo dice" "${T}/t18e.out" "no pude leer la punta"
 # --file con --rev fuera de HEAD firma esa versión: el chequeo de la punta no aplica (llega a pedir la firma)
-bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev main --terminal < /dev/null > "${T}/t18f.out" 2>&1
+CI=true bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev main --terminal < /dev/null > "${T}/t18f.out" 2>&1
 lacks "T18 approve --file --rev no choca con el chequeo de la punta" "${T}/t18f.out" "no coinciden con la punta"
-has "T18 …y pide la terminal como siempre" "${T}/t18f.out" "pide una terminal"
+has "T18 …y pide la firma como siempre" "${T}/t18f.out" "${PIDE_LA_FIRMA}"
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════

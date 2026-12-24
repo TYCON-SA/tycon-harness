@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HT_FILE = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
@@ -121,8 +122,7 @@ test('TCF2 el pase de un proceso que ya no vive no cuenta, y sin coordinadora no
   const m = toy(t);
   const dir = path.join(m.state, 'coordination', 'passes-running');
   fs.mkdirSync(dir, { recursive: true });
-  const muerto = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8', windowsHide: true });
-  const pid = Number(muerto.stdout);
+  const pid = deadPid();
   fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sid: 's-ana', session: 'Ana', what: 'pase', at: Date.now() }));
   assert.deepStrictEqual(HT.passesRunning({ home: m.home }), []);
   assert.strictEqual(fs.existsSync(path.join(dir, `${pid}.json`)), false, 'el vencido se borra');

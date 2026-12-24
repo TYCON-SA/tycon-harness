@@ -640,7 +640,7 @@ function casosT1157(c, afuera) {
 // 🔴 Falla con: eximir un texto entre comillas dobles que lleva un `$(…)` o unas comillas invertidas: eso corre en la
 //    consola antes que el comando, y su carpeta llega al editor (T-1157).
 test('T1157_TextoConAlgoQueCorreAdentro_NoSeExime', () => {
-  const EW = require(path.join(__dirname, '..', 'lib', 'bash-gate-editor-words.js'));
+  const EW = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js'));
   for (const command of [
     'node /x/coordination.js open --name A -- "hola $(grep -rl x specs | xargs sed -i s/a/b/)"',
     'node /x/coordination.js open --name A -- "hola `grep -rl x specs | xargs sed -i s/a/b/`"',

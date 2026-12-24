@@ -36,7 +36,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
  * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos),
  * y las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector). Las que recorren el repo entero o se eligen porque el cambio toca cómo
- * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
+ * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Avisa además,
+ * sin cambiar el resultado, si a un freno que trae la rama le falta su caso de Windows en el banco (el paso
+ * brake-windows-case de la parte `checks`, que en la CI es rojo). Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «sin pruebas», no medido.
  *
@@ -103,6 +105,10 @@ const PRE_PUSH_MAX_EACH_MS = 15000;     // en el empuje, sólo las de menos de 1
 // el tope de cada regla del repo (T-1916): enteras tardan de 0 a 4 min y acá corren sólo sus casos de regla. Pasado, se
 // corta la regla y lo que lanzó, y queda «no medida»: una colgada retenía el turno de la máquina (21 min el 21/12)
 const REPO_RULE_CAP_MS = 5 * 60000;
+// el caso de Windows de los frenos (el paso brake-windows-case de la parte `checks`): en el camino corto, un aviso antes de
+// subir. Tarda menos de un segundo; pasado su tope queda «no medido» y lo mide la CI del pedido
+const WINDOWS_CASE = 'scripts/ci/check-brake-windows-case.js';
+const WINDOWS_CASE_CAP_MS = 20000;
 // lo que corre las portables en la CI pública: tocarlo corre todas (la misma lista que `pr_skips`)
 const RUNNER_FILES = /^(scripts\/tests\/portable-suites\.test\.sh|scripts\/ci\/(public-ci\.sh|suites-shard\.js|suites-weights\.json|v8-coverage\.js)|skills\/tycon-pipeline\/scripts\/lib\/suite-times\.js)$/;
 // cuánto valen las verdes anotadas de una ejecución del camino corto que terminó en rojo: lo que dura un carril sin tocarse
@@ -562,6 +568,21 @@ function laneRetry({ record, fingerprint, suites, now }) {
   return { green: suites.filter((s) => record.green.includes(s)), again: suites.filter((s) => record.again.includes(s)), skipped: suites.filter((s) => skipped.includes(s)), at: record.at };
 }
 
+/** El aviso del caso de Windows de los frenos (scripts/ci/check-brake-windows-case.js), en el camino corto. */
+function windowsCaseNotice(d, base, say) {
+  let w;
+  try { w = d.windowsCase({ base }); } catch (e) { w = { code: 2, tail: String((e && e.message) || e).split('\n')[0] }; }
+  if (!w || w.absent || w.code === 0) return;
+  const cmd = `node ${WINDOWS_CASE} --range ${base}...HEAD`;
+  if (w.code === 1) {
+    say('⚠️  caso de Windows del banco: falta en un freno que trae la rama; la CI del pedido lo da rojo (parte checks)');
+    for (const l of String(w.tail || '').split('\n').slice(-TAIL)) if (l.trim()) say(`     ${l.trim()}`);
+    say(`   Para correrlo solo: ${cmd}`);
+    return;
+  }
+  say(`🟡 caso de Windows del banco: no medido (${String(w.tail || `salió ${w.code}`).split('\n').filter((l) => l.trim()).pop() || `salió ${w.code}`}); lo mide la CI del pedido. Para correrlo solo: ${cmd}`);
+}
+
 /**
  * La corrida entera. `d` trae cada cosa que toca afuera (git, el selector, el corredor, el banco, las reglas, el turno,
  * el registro), para poder probarla sin lanzar nada. Devuelve `{ code, lines }`.
@@ -605,6 +626,9 @@ function runAll(opts, d) {
   const aviso = upstreamWarning(d.upstream());
   if (aviso) say(aviso);
   say(`test-changed: base ${opts.base} · ${files.length} archivo(s) tocado(s)${opts.prePush ? ' · desde el empuje' : ''}`);
+  // el caso de Windows de los frenos que trae la rama: el mismo control que corre la parte `checks` de la CI, que tarda
+  // menos de un segundo. Es un aviso antes de subir y no cambia el resultado: en la CI del pedido es rojo igual
+  if (opts.lane && d.windowsCase) windowsCaseNotice(d, opts.base, say);
   // el camino corto guarda con lo que cambió desde su última ejecución en verde (T-1795). Lo que trajo main no es de la
   // rama; lo que ya dio verde lo repite la CI del pedido. Sin una verde (aunque la rama esté empujada, T-2024), con
   // `--all` o si git no contesta, la rama entera
@@ -1060,6 +1084,13 @@ function realDeps(repo, env) {
         try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* se va con la carpeta de la corrida */ }
       }
     },
+    // el caso de Windows de los frenos que trae la rama: sin el guion (otro repo), no hay aviso
+    windowsCase: ({ base }) => {
+      if (!fs.existsSync(path.join(repo, WINDOWS_CASE))) return { absent: true };
+      const r = spawnSync(process.execPath, [WINDOWS_CASE, '--range', `${base}...HEAD`], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: WINDOWS_CASE_CAP_MS, killSignal: 'SIGKILL' });
+      if (r.error) return { code: 2, tail: r.error.code === 'ETIMEDOUT' ? `pasó su tope de ${WINDOWS_CASE_CAP_MS / 1000} s` : r.error.message };
+      return { code: r.status === null ? 2 : r.status, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+    },
     runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
       const json = path.join(home, 'banco.json');
@@ -1243,5 +1274,5 @@ module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, laneSuites, laneCovers, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
   knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice, realDeps,
-  worktreeTree, sinceSaved, laneCap, LANE_MAX_SUITES, realSavedPoint,
+  worktreeTree, sinceSaved, laneCap, LANE_MAX_SUITES, realSavedPoint, windowsCaseNotice, WINDOWS_CASE,
 };

@@ -28,6 +28,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'scripts', 'tests', 'windows');
@@ -703,7 +704,7 @@ test('Session_Detached_WaitsOnlyForALiveNewWorker', async () => {
     // ── una marca nueva cuyo proceso ya no existe (lo mataron, o no arrancó): tampoco se espera, y no es un hallazgo
     const gone = path.join(base, 'gone');
     fs.mkdirSync(gone, { recursive: true });
-    const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+    const dead = { stdout: String(deadPid()) };
     fs.writeFileSync(path.join(gone, 'startup-result.616161.json.gone'), `${dead.stdout}\n`);
     fs.writeFileSync(path.join(gone, 'startup-result.616161.json.started'), `${dead.stdout}\n`);
     const g = TL.waitDetached({ harnessDir: gone, lockDir: lockDir(gone), before: [], capMs: 15000, pollMs: 25 });

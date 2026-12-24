@@ -213,11 +213,20 @@ case "${PART}" in
     PORTABLE_SHARD="${SHARD_I}/${SHARD_N}" ;;
   *) echo "public-ci: TYCON_PUBLIC_CI_PART=${PART} no es una parte: checks, controls-bench, controls-bench-base, installer-floor o suites-<i>-of-<n>, con i entre 1 y n" >&2; usage 2 ;;
 esac
+# La parte checks corta (TYCON_PUBLIC_CI_SHORT=1, sólo con --range): la pone ci.yml cuando el commit sólo suma una
+# constancia y la ejecución de la punta anterior salió entera en verde (integrations/github/scripts/ci-fast-path.js).
+# Saltea los pasos que miran sólo el contenido del árbol, que es el de esa punta más un JSON de constancia que ninguno de
+# ellos lee, y que ya salieron verdes ahí. Corren los que miran el rango y los commits: la firma y el portón (repo-lint),
+# los nombres, la versión y los demás.
+TREE_ONLY_STEPS=" node-check build-check build-generate lint shell suites-coverage agent-skills-suites clean-machine "
+SHORT=0
+if [ "${PART}" = checks ] && [ "${TYCON_PUBLIC_CI_SHORT:-}" = 1 ] && [ "${WITH_RANGE}" -eq 1 ]; then SHORT=1; fi
 # wants <paso> → 0 si el paso le toca a esta parte
 wants() {
   case "${PART}" in
     "") return 0 ;;
-    checks) [ "$1" != portable-suites ] && [ "$1" != controls-bench ] && [ "$1" != controls-bench-base ] ;;
+    checks) [ "$1" != portable-suites ] && [ "$1" != controls-bench ] && [ "$1" != controls-bench-base ] \
+      && { [ "${SHORT}" -eq 0 ] || [[ "${TREE_ONLY_STEPS}" != *" $1 "* ]]; } ;;
     controls-bench) [ "$1" = controls-bench ] ;;
     controls-bench-base) [ "$1" = controls-bench-base ] ;;
     *) [ "$1" = portable-suites ] ;;   # suites-<i>-of-<n> e installer-floor: sólo las portables
@@ -986,7 +995,8 @@ floor_untouched() {
 # ── la corrida ─────────────────────────────────────────────────────────────────────────────────────
 case "${PART}" in
   "") ;;
-  checks) echo "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench (las portables van en las partes suites-<i>-of-<n>, el banco en la suya)" ;;
+  checks) echo "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench (las portables van en las partes suites-<i>-of-<n>, el banco en la suya)"
+    [ "${SHORT}" -eq 0 ] || echo "public-ci: corta — este commit sólo suma una constancia y la punta anterior salió entera en verde: no corren${TREE_ONLY_STEPS% } (miran sólo el árbol, que es el de esa punta)" ;;
   controls-bench) echo "public-ci: parte controls-bench — sólo el banco de controles (los demás pasos van en la parte checks)" ;;
   controls-bench-base)
     echo "public-ci: parte controls-bench-base — sólo el banco con los casos de la base (los demás pasos van en la parte checks)"

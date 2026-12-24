@@ -669,7 +669,7 @@ test('T24 ExpresionDePowerShell_EsUnaSolaPalabra', () => {
     return r && r.block ? r.block : '';
   };
   const linea = 'Add-Content -LiteralPath (Join-Path $HOME "corrio.txt") -Value "x"';
-  const { rutasDePowerShell } = require(path.join(__dirname, '..', 'lib', 'bash-gate-text-args.js'));
+  const { rutasDePowerShell } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'shell-parse-texts.js'));
   for (const soloVariables of [true, false]) {
     const r = rutasDePowerShell(`${linea}; Set-Content -Path $("$HOME/x") -Value ($a + $b)`, soloVariables);
     assert.ok(!r.includes('$HOME') && !r.includes('$a') && !r.includes('$b'), `lo de adentro del paréntesis no es una ruta: ${r}`);

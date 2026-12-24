@@ -18,7 +18,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
@@ -27,6 +27,14 @@ const SIN_GRUPOS = process.platform === 'win32' && 'en Windows no hay grupos de 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
 const leerPid = (f) => { try { return Number(fs.readFileSync(f, 'utf8').trim()) || null; } catch { return null; } };
+// Lo que dice `ps` de un proceso: su estado («S», «R», «Z»…), o vacío si ya no está.
+const estadoDe = (pid) => String(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', windowsHide: true }).stdout || '').trim();
+// Un proceso muerto sin recoger (zombi) todavía contesta a `kill 0`, pero ya no retiene nada: no cuenta como vivo.
+const vivoDeVerdad = (pid) => vivo(pid) && !/^Z/.test(estadoDe(pid));
+// Los hijos directos de un proceso que encabezan su propio grupo (lanzados con `detached`: la suite y el guardián; un
+// comando de paso del que reparte queda en el grupo de él), por `ps`.
+const hijosDe = (pid) => String(spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', windowsHide: true }).stdout || '')
+  .split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([p, pp, pg]) => pp === pid && pg === p).map(([p]) => p);
 
 async function esperar(cond, ms) {
   const hasta = Date.now() + ms;
@@ -164,10 +172,16 @@ test('T4 MatarAlQueRepartaConSIGKILL_NoDejaVivaLaSuite — el corte por memoria 
   // Un sistema sin memoria mata con SIGKILL, que no llega a ningún `process.on`: sin el guardián, la suite y su hijo
   // quedan vivos en su propio grupo, reteniendo memoria.
   // 🔴 mutación: no lanzar el guardián, o no avisarle el grupo de cada suite que arranca.
+  // Se espera al guardián, no a un reloj: con la máquina muy cargada, 10 s no alcanzaban para que arrancara, leyera su
+  // entrada y matara el grupo (T-2171). Salido el guardián, el SIGKILL ya está mandado: la suite y su hijo mueren en el
+  // acto, o quedan muertos sin recoger, que cuentan como muertos.
   const m = await enMarcha(t);
+  const guardian = hijosDe(m.reparte).filter((p) => p !== m.suite);
+  assert.strictEqual(guardian.length, 1, `el que reparte no tiene un guardián al lado de la suite (hijos: ${hijosDe(m.reparte).join(', ') || 'ninguno'})\n${m.c.salida()}`);
   process.kill(m.reparte, 'SIGKILL');
-  const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
-  assert.ok(limpio, `quedaron vivos: suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
+  await mientrasViva(() => vivoDeVerdad(guardian[0]), () => false);
+  const limpio = await esperar(() => !vivoDeVerdad(m.suite) && !vivoDeVerdad(m.hijo), 10000);
+  assert.ok(limpio, `salió el guardián y quedaron vivos: suite ${estadoDe(m.suite) || 'no está'} · hijo de la suite ${estadoDe(m.hijo) || 'no está'}\n${m.c.salida()}`);
 });
 
 test('T5 CorteAnotaLoQueMidio — lo terminado y cuánto llevaba lo que no terminó quedan en el registro de tiempos (T-907)', { skip: SIN_GRUPOS }, async (t) => {

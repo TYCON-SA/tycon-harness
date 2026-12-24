@@ -128,7 +128,6 @@
     "scripts/tests/harness-profile.test.sh",
     "scripts/tests/harness-release.test.sh",
     "scripts/tests/harness-repo.test.sh",
-    "scripts/tests/harness-repoint.test.sh",
     "scripts/tests/harness-reroot.test.js",
     "scripts/tests/harness-sign.test.js",
     "scripts/tests/harness-snapshot.test.js",

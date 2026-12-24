@@ -30,6 +30,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('./lib/dead-process.js');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO, 'scripts', 'hooks', 'temp-sweep.js');
@@ -677,7 +678,7 @@ test('T29 8.164-SesionMuertaYVieja_SeBorra @story-8.164 @ac-8 — la carpeta de 
   dormir(30);
   const nueva = sesion(L.root, 'aaaaaaaa-0000-4000-8000-000000000002');
   fs.writeFileSync(path.join(tocada, 'tasks', 'b2.output'), 'recién\n');
-  const muerto = spawnSync(process.execPath, ['-e', '']).pid;
+  const muerto = deadPid();
   rastros(L.home, { sesiones: [{ sessionId: sid(2), pid: muerto }, { sessionId: sid(4), pid: process.pid }], marcadores: [sid(5)], estacionadas: [sid(9)] });
   const life = lifeSigns(L.home);
   assert.strictEqual(life.error, null, life.error);

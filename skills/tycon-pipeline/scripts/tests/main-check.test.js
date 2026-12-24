@@ -17,6 +17,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { deadPid } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'dead-process.js'));
 const { spawnSync, spawn } = require('child_process');
 
 const SCRIPTS = path.resolve(__dirname, '..');
@@ -246,8 +247,7 @@ test('MC2 Copy_ReusedNotMergeTree_Locked @story-8.294 @ac-2 — una copia que se
   assert.match(veredicto(leer(f3), A).motivo, /otra sesión está midiendo main/);
   assert.notEqual(sha(l.copia), otraPunta, 'tocó la copia con el candado tomado');
   // el candado de un proceso que ya no existe se rompe, se dice, y el juicio mide
-  const muerto = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
-  fs.writeFileSync(path.join(dir, lock), JSON.stringify({ pid: muerto.pid, session: 'muerta', since: ahora, touched: ahora }));
+  fs.writeFileSync(path.join(dir, lock), JSON.stringify({ pid: deadPid(), session: 'muerta', since: ahora, touched: ahora }));
   const f4 = resumen(l, [[A, ['a-1']]]);
   const r4 = aplicar(l, f4);
   assert.equal(r4.status, 78, r4.stderr);

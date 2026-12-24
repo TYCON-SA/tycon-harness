@@ -282,11 +282,16 @@ test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T1
   assert.match(path.basename(repoDir), /^tycon-reglas-/, repoDir);
   assert.strictEqual(path.basename(repoDir), path.basename(cwd), 'no corrió sobre la copia del commit que viaja');
   // colgado: el tope lo corta, el empuje sale y lo dice (la variable de las pruebas baja también este tope)
+  // the same cap bounds the four toy rules first, and on Windows they alone take more than 3 s: it comes from what the
+  // first run took on this machine (twice that, 3 s at least)
+  const cap = Math.max(3000, 2 * r.ms);
   const colgado = laboratorio(t, conComando('cuelga'));
-  const c = correr(colgado, { env: { TYCON_PRE_PUSH_RULES_CAP_MS: '3000' } });
+  const c = correr(colgado, { env: { TYCON_PRE_PUSH_RULES_CAP_MS: String(cap) } });
   assert.strictEqual(c.code, 0, c.err);
   assert.match(c.err, /pruebas de lo tocado: pasaron su tope/);
-  assert.ok(c.ms < 20000, `el tope no cortó: tardó ${c.ms} ms`);
+  // the cap bounds the rules and then the touched tests: 20 s as before, or twice the cap plus a margin if it grew
+  const limit = Math.max(20000, 2 * cap + 10000);
+  assert.ok(c.ms < limit, `el tope no cortó: tardó ${c.ms} ms (primera corrida ${r.ms} ms, tope ${cap} ms, límite ${limit} ms)`);
 });
 
 test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17 de la 10.3: un rojo o un no medido no frenan, se dicen', (t) => {
@@ -414,10 +419,10 @@ test('T25 PrePushRules_SiteCloudText_RunsBeforePush_RedStops — el texto del si
 
 // los casos de juguete de una suite de la que corren sólo algunos: cada uno pasa salvo los de `rojos`; el otro caso,
 // siempre rojo, no tiene que correr. Los nombres van entre comillas simples tal cual: sólo letras, cifras, puntos,
-// guiones bajos y espacios
+// guiones, arrobas y espacios
 const casosDeJuguete = (casos, { rojos = [] } = {}) => "const test = require('node:test'); const assert = require('node:assert');\n" +
   casos.map((c) => {
-    assert.match(c, /^[A-Za-z0-9_. ]+$/, `un nombre de caso que no se puede escribir tal cual: ${c}`);
+    assert.match(c, /^[A-Za-z0-9_. @-]+$/, `un nombre de caso que no se puede escribir tal cual: ${c}`);
     return `test('${c}Juguete', () => { assert.ok(${rojos.includes(c) ? 'false' : 'true'}, 'el contrato de ${c.trim()} no se cumple'); });\n`;
   }).join('') +
   "test('Z9 OtroCaso_QueNoCorreAlEmpujar', () => { assert.fail('corrió un caso que no es una regla'); });\n";
@@ -467,6 +472,10 @@ test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos d
 // los controles rápidos de todo el árbol (T-1007): sus rojos salían recién en la CI (#2704, #2711)
 const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git-language.test.js', 'scripts/tests/test-house.test.js', 'scripts/tests/no-hardcoded-paths.test.js'];
 
+// las reglas que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos (unos 9 s entre las siete),
+// y el censo de las comparaciones de rutas de los frenos
+const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js'];
+
 // la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
 const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
 // el control de CODEOWNERS (T-1333), por la entrada de node de run-base-controls.sh y con sus argumentos detrás
@@ -509,7 +518,7 @@ test('T23 PrePushRules_WholeTreeChecks_RunBeforePush_RedStops — los controles 
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
   // todas las del gancho verdes: el empuje sale y las cuenta a todas
-  const todas = [...SUITES, ...TODO_EL_ARBOL, GUARD_LIBS, CODE_OWNERS];
+  const todas = [...SUITES, ...TODO_EL_ARBOL, ...DE_LA_CI, GUARD_LIBS, CODE_OWNERS];
   assert.deepStrictEqual([...todas].sort(), [...DEL_GANCHO].sort(), 'las suites de esta prueba ya no son las del gancho');
   // con el guion que trae `code-owners`: sin él, esa regla se saltea (T27)
   const verde = laboratorioEnCasa(t, { ...Object.fromEntries(todas.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE])),
@@ -592,4 +601,19 @@ test('T26 PrePushRules_CapGrowsWithLoad — el tope crece con la carga por núcl
   assert.strictEqual(capFor({ env: {}, carga: NaN, nucleos: 10 }).ms, 60000, 'sin carga medida, el tope de siempre');
   assert.strictEqual(capFor({ env: {}, carga: 30, nucleos: 0 }).ms, 60000, 'sin núcleos medidos, el tope de siempre');
   assert.strictEqual(capFor({ env: { TYCON_PRE_PUSH_RULES_CAP_MS: '1500' }, carga: 54, nucleos: 10 }).ms, 1500, 'la variable de las pruebas lo fija tal cual');
+});
+
+// 🔴 Falla con: una de las reglas que más rojos daban en la CI fuera de la lista del empuje (su rojo vuelve a salir recién
+//    en el pedido), o corrida entera cuando la regla es sólo su caso (tarda más y frena por casos que no son la regla).
+test('T28 PrePushRules_CiRedsRunBeforePush_RedStops — las reglas de la CI que más rojos daban corren al empujar y un rojo frena', (t) => {
+  const { SUITES: DEL_GANCHO } = require(GUION);
+  for (const suite of DE_LA_CI) {
+    assert.ok(DEL_GANCHO.includes(suite), `${suite} no está entre las reglas del empuje`);
+    const caso = CASES[suite] ? casosDeJuguete(CASES[suite], { rojos: [CASES[suite][CASES[suite].length - 1]] }) : ROJA;
+    const rojo = laboratorioEnCasa(t, { [suite]: caso });
+    assert.notStrictEqual(rojo.code, 0, `${suite}: el empuje salió con la regla en rojo\n${rojo.err}`);
+    assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
+  }
+  // sólo su caso: los demás casos de la suite no son la regla
+  for (const suite of DE_LA_CI.filter((s) => s !== 'scripts/tests/repo-papers.test.js')) assert.ok(CASES[suite] && CASES[suite].length, `${suite} corre entera`);
 });

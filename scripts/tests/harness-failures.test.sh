@@ -45,7 +45,7 @@ FALLOS=0; NO_MEDIDOS=0
 ok()  { suite_check; echo "  ok   — $1"; }
 mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 no_medido() { suite_check; echo "  ⏭   — $1 NO MEDIDO: $2"; NO_MEDIDOS=$((NO_MEDIDOS+1)); }
-# en Windows, `C:/…` (native-path.sh): la forma en que el arnés escribe las rutas que la prueba compara (el origin de T9/repoint)
+# en Windows, `C:/…` (native-path.sh): la forma en que el arnés escribe las rutas que la prueba compara
 BASE="$(native_path "$(mktemp -d "${TMPDIR:-/tmp}/harness-failures.XXXXXX")")"
 node "$RAIZ/scripts/tests/lib/lab-guard.js" "$BASE" harness-failures || exit 1
 GRUPOS=""   # los grupos de procesos que lanzó esta prueba: se matan al salir (sólo los propios, por su número)
@@ -469,50 +469,6 @@ PY
       t9_falla uninstall 1
     fi
   else mal "T9/uninstall el corte no dejó ninguna copia abierta"; fi
-
-  # repoint (la mudanza del clon de skills, por la llave update.skills_source) que falla: un git testigo hace fallar su
-  # `merge --ff-only`. Después, el mismo repoint que sale bien: cierra sólo la suya (no corre el aplicador)
-  harness_lab_team_machine "$BASE/t9r" toy >/dev/null
-  [ -n "${LAB_HOME:-}" ] && [ "$HOME" = "$LAB_HOME" ] && case "$LAB" in */t9r) true ;; *) false ;; esac || { echo "❌ harness-failures: la HOME no es la del laboratorio (${HOME}): corto"; exit 1; }
-  harness install --yes >/dev/null 2>&1
-  harness_lab_cut >/dev/null 2>&1
-  TYCON_UPDATE_APPLY=auto harness update >/dev/null 2>&1
-  if [ "$(head_de "$LAB_TREE")" = "$LAB_COMMIT_UNION" ] && [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ]; then
-    mkdir -p "$BASE/t9r-bin"
-    cat > "$BASE/t9r-bin/git" <<SH
-#!/bin/sh
-case " \$* " in *" merge -q --ff-only --no-overwrite-ignore "*) echo "fatal: no pude (git de laboratorio)" >&2; exit 128 ;; esac
-exec "$REAL_GIT" "\$@"
-SH
-    chmod +x "$BASE/t9r-bin/git"
-    # en Windows node busca git.exe: el testigo lleva su .exe al lado (como el de T3)
-    if ! node "$RAIZ/scripts/tests/lib/fake-tool.js" shim "$BASE/t9r-bin/git" > /dev/null 2> "$BASE/t9r-shim.err"; then
-      no_medido "T9/repoint" "no pude armar el .exe del git de juguete: $(tail -1 "$BASE/t9r-shim.err")"
-    else
-    corte_apply t9-repoint
-    if [ -n "$CORTADA" ]; then
-      t9_antes
-      SALIDA="$(PATH="$(bash_path "$BASE/t9r-bin"):$PATH" TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
-      [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_SKILLS" ] && case "$SALIDA" in *"merge --ff-only"*) true ;; *) false ;; esac \
-        && ok "T9/repoint el merge --ff-only falló y el clon quedó como estaba (rc $RC)" || mal "T9/repoint el fallo no fue el del merge (rc $RC): $(printf '%s' "$SALIDA" | tail -3)"
-      t9_falla repoint 1
-      t9_nuevas | awk '{print $2}' | grep -x repoint >/dev/null && ok "T9/repoint la que quedó «failed» es la del repoint" || mal "T9/repoint sin copia del repoint: $(t9_nuevas | tr '\n' ';')"
-    else mal "T9/repoint el corte no dejó ninguna copia abierta"; fi
-    fi
-    corte_apply t9-repoint-ok
-    if [ -n "$CORTADA" ]; then
-      t9_antes
-      SALIDA="$(TYCON_UPDATE_APPLY=auto TYCON_UPDATE_SKILLS_SOURCE=unified harness update 2>&1)"; RC=$?
-      NUEVAS="$(t9_nuevas)"
-      [ "$(harness_lab_git "$LAB_SKILLS" remote get-url origin)" = "$LAB_REMOTE_UNIFIED" ] && printf '%s\n' "$NUEVAS" | awk '$2=="repoint" && $3=="closed" && $4!="failed"' | grep . >/dev/null \
-        && ok "T9/repoint-ok re-apuntado, con su copia cerrada sin «failed» (rc $RC)" || mal "T9/repoint-ok (rc $RC) origin $(harness_lab_git "$LAB_SKILLS" remote get-url origin), copias: $(printf '%s' "$NUEVAS" | tr '\n' ';'): $(printf '%s' "$SALIDA" | tail -2)"
-      abierta "$CORTADA" && ok "T9/repoint-ok la copia cortada ($CORTADA) sigue abierta" || mal "T9/repoint-ok el repoint cerró la cortada $CORTADA: closed_by=$(campo "$CORTADA" closed_by)"
-      # el arranque que mira el aviso, con la llave puesta (sin ella desharía el re-apuntado)
-      LAB_APPLIER_FAIL=1 TYCON_UPDATE_SKILLS_SOURCE=unified harness startup >/dev/null 2>&1
-      case "$(aviso)" in *"a medias:"*"rollback --to $CORTADA"*) ok "T9/repoint-ok el aviso de la cortada sigue ($CORTADA)" ;;
-        *) mal "T9/repoint-ok el aviso no nombra la cortada $CORTADA: «$(aviso)»" ;; esac
-    else mal "T9/repoint-ok el corte no dejó ninguna copia abierta"; fi
-  else mal "T9/repoint no pude armar la máquina del equipo después del corte: arnés $(head_de "$LAB_TREE"), origin de skills $(harness_lab_git "$LAB_SKILLS" remote get-url origin)"; fi
 
   # install --tool y uninstall --tool que salen bien, después de un corte: enchufan o desenchufan una herramienta sin
   # correr el aplicador completo, así que cierran sólo la suya. Se miden en una máquina con versión bajada (es la forma
