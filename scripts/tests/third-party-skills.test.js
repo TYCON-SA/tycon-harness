@@ -315,6 +315,10 @@ test('T6 AgentSkillsPreCommit_StopsForeignCopy — frena la skill ajena copiada;
   // el control le pide el nombre de la carpeta de Claude Code a tycon-home.js: va con él, como en el árbol
   fs.mkdirSync(path.join(lab, 'scripts', 'setup', 'harness'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'), path.join(lab, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  // y lee los globs con el detector de publicación y llama a git con la función única: van con él, como en el árbol
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'publishing', 'detector.js'), path.join(lab, 'scripts', 'publishing', 'detector.js'));
+  fs.mkdirSync(path.join(lab, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'), path.join(lab, 'scripts', 'lib', 'clean-git-env.js'));
   const manifestPath = path.join(lab, 'scripts', 'publishing', 'third-party-skills.json');
   fs.writeFileSync(manifestPath, JSON.stringify(baseManifest({ own: [...baseManifest().own, { glob: 'notes/*', why: 'prueba' }] }), null, 2));
   const repo = toyRepo({ ...EMPTY_REPO_FILES, 'skills/acme-helper/SKILL.md': 'h\n', 'skills/acme-story/SKILL.md': 's\n' });

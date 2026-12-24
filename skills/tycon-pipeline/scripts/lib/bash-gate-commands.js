@@ -168,7 +168,7 @@ function* tramosConPrograma(cmd) {
 }
 
 /**
- * Lo que el comando borra (`rm`, `del`, `Remove-Item` y sus alias, `git rm`) o deshace (`git checkout [<ref>] [--]
+ * Lo que el comando borra (`rm`, `trash`, `del`, `Remove-Item` y sus alias, `git rm`) o deshace (`git checkout [<ref>] [--]
  * <ruta>`, `git restore <ruta>`): `[{ raw, kind: 'delete'|'restore', base?, quizas?, git? }]`. `base` es la carpeta de un
  * `git -C`. `quizas`: un `git checkout <nombre>` sin `--`, que es una ruta si existe y si no una rama. `git`: lo borra un
  * `git rm`, que deja el borrado en el índice. Cada entrada de git lleva su `tramo`. Lo que sólo toca el
@@ -178,7 +178,7 @@ function* tramosConPrograma(cmd) {
 function destinosBorrados(cmd) {
   const out = [];
   for (const { tramo, words, c } of tramosConPrograma(cmd)) {
-    if (['rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink'].includes(c)) {
+    if (['rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink', 'trash'].includes(c)) {
       for (let i = 1; i < words.length; i++) {
         const w = words[i];
         if (/^-(?:path|literalpath)$/i.test(w)) { if (words[i + 1]) out.push({ raw: words[++i], kind: 'delete' }); continue; }
