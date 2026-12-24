@@ -17,13 +17,14 @@
 //   3. Resuelve el lugar del arnés (placePath de tycon-home.js) y, si no resuelve, el nombre viejo (legacyPlacePath);
 //      ninguno → sale 1. Comprueba que exista <tree>/scripts/setup/harness.js (si no → sale 1).
 //      Los dos nombres van ESCRITOS acá (copia declarada en scripts/tests/fixtures/harness-place-names.json): esta copia
-//      no carga nada del árbol, tampoco scripts/setup/harness/place.js.
+//      no depende del árbol, tampoco de scripts/setup/harness/place.js.
 //   4. Lanza `node <tree>/scripts/setup/harness.js <argv, o startup>` con el mismo PATH y devuelve su exit code.
 //   `rollback` y `uninstall` van ANTES de todo esto por `program/harness.js` de esta misma carpeta —la copia
 //   del programa que pasó la salud—: no dependen de que el árbol arranque ni de que exista.
 //   Cualquier fallo → exit ≠ 0 (y una línea en startup.log con el motivo), para que la línea caiga al respaldo.
 //
-// 🔴 AUTÓNOMO: cero `require` del árbol — sólo módulos de Node. Es lo que sobrevive al árbol roto. Se refresca desde el
+// 🔴 AUTÓNOMO: cero `require` del árbol — sólo módulos de Node. Es lo que sobrevive al árbol roto. De al lado toma sólo
+// tycon-home.js y el `mkdir` del candado de lock.js, si están y cargan; sin ellos, lo suyo. Se refresca desde el
 // árbol sólo cuando un `update` pasó la comprobación de salud o en `install`; `doctor` compara su sha256 con el estado.
 
 const NODE_FLOOR = 20;
@@ -43,7 +44,7 @@ const { spawnSync } = require('child_process');
 const HOME = os.homedir();
 // Dónde vive el estado: una máquina sin Claude Code vive entera en la casa propia del arnés, y su
 // estado es `~/.tycon/state` (o `TYCON_HOME/state`). La regla es la de scripts/setup/harness/tycon-home.js —si esa
-// carpeta existe, es ésa; si no, la de siempre—, ESCRITA acá: esta copia no carga nada del árbol.
+// carpeta existe, es ésa; si no, la de siempre—, ESCRITA acá: esta copia no depende del árbol.
 const OWN_HOME = process.env.TYCON_HOME && path.isAbsolute(process.env.TYCON_HOME) ? process.env.TYCON_HOME : path.join(HOME, '.tycon');
 const OWN_STATE = path.join(OWN_HOME, 'state');
 const livesInOwnHome = (() => { try { return fs.statSync(OWN_STATE).isDirectory(); } catch (_) { return false; } })();
@@ -88,7 +89,8 @@ const LEGACY_PLACE_NAME = 'tycon-claude-guides';
 // sin la carpeta de Claude Code (casa propia y sin places.json) no hay lugar que mirar: el árbol sale del estado
 const LINK = fromTh('placePath') || absOrNull(PLACES.place) || (CLAUDE_DIR ? path.join(CLAUDE_DIR, PLACE_NAME) : null);
 const LEGACY_LINK = fromTh('legacyPlacePath') || absOrNull(PLACES.legacy_place) || (CLAUDE_DIR ? path.join(CLAUDE_DIR, LEGACY_PLACE_NAME) : null);
-// La regla del candado es la de lock.js (que esta copia no puede cargar); una prueba compara las dos y sus constantes.
+// La regla del candado es la de lock.js, escrita acá: sin lock.js al lado el lanzador decide igual. Una prueba compara
+// las dos y sus constantes.
 const STALE_MS = 10 * 60 * 1000;            // dueño de otra máquina o ilegible: la edad de siempre
 const HARD_STALE_MS = 2 * 60 * 60 * 1000;   // dueño que parece vivo: el tope para un pid reusado sin reinicio
 const BOOT_MARGIN_MS = 5 * 60 * 1000;       // el margen sobre la hora de arranque de la máquina
@@ -130,7 +132,7 @@ function lockOwner() {
 }
 /**
  * ¿El dueño del candado ya no existe? El mismo criterio que lock.js, escrito acá porque esta copia no
- * carga nada del árbol: sólo en esta máquina (el formato sin máquina es de ésta) y sólo con `ESRCH`.
+ * depende del árbol: sólo en esta máquina (el formato sin máquina es de ésta) y sólo con `ESRCH`.
  */
 function lockOwnerDead() {
   const o = lockOwner();
@@ -139,7 +141,29 @@ function lockOwnerDead() {
 }
 function olderThan(p, ms) { try { return Date.now() - fs.statSync(p).mtimeMs > ms; } catch (_) { return false; } }
 function mtimeOf(p) { try { return fs.statSync(p).mtimeMs; } catch (_) { return null; } }
-function mkdirExclusive(p) { try { fs.mkdirSync(p); return true; } catch (e) { if (e && e.code === 'EEXIST') return false; throw e; } }
+function ownMkdirExclusive(p) { try { fs.mkdirSync(p); return true; } catch (e) { if (e && e.code === 'EEXIST') return false; throw e; } }
+/**
+ * El `mkdir` del candado: el de lock.js, que reintenta el EPERM pasajero de Windows, buscado como tycon-home.js (en la
+ * copia fija del programa o al lado) la primera vez que se toma el candado. Cargarlo no escribe nada: la guarda que le
+ * pone a state.js sólo actúa dentro de su `withLock`, que acá no corre. Sin lock.js, si no carga o si no trae la
+ * función (una copia fija de antes), el propio, sin reintento. Devuelve `{ from: 'lock.js' | 'propia', fn }`.
+ */
+let lockMkdirChoice = null;
+function lockMkdir() {
+  if (lockMkdirChoice) return lockMkdirChoice;
+  // la que falta, no carga o no trae la función: la que sigue
+  let why = null;
+  // el motivo, en un renglón corto (el primero con letras): va al registro tal cual
+  const reasonOf = (e) => (String((e && e.message) || e || '').split(/[\r\n]+/).find((l) => l.trim()) || 'sin motivo').slice(0, 200);
+  const from = (load) => { try { const m = load(); if (m && typeof m.mkdirExclusive === 'function') return m.mkdirExclusive; why = 'no trae mkdirExclusive'; } catch (e) { why = reasonOf(e); } return null; };
+  const fromProgram = from(() => require(path.join(__dirname, 'program', 'harness', 'lock.js')));
+  const programWhy = why;
+  const fn = fromProgram || from(() => require(path.join(__dirname, 'lock.js')));
+  // el lock.js del programa está y no sirve: que el registro lo diga, porque sin él no se reintenta el EPERM
+  if (!fromProgram && fs.existsSync(path.join(__dirname, 'program', 'harness', 'lock.js'))) log(`el lock.js de la copia fija del programa no sirve (${programWhy}): el candado se toma con ${fn ? 'el lock.js de al lado' : 'el mkdir propio, sin reintento'}`);
+  return (lockMkdirChoice = fn ? { from: 'lock.js', fn } : { from: 'propia', fn: ownMkdirExclusive });
+}
+function mkdirExclusive(p) { return lockMkdir().fn(p); }
 /**
  * Por qué se pisa un candado cuyo dueño no murió: null, 'boot', 'hard-cap' o 'age'. La misma función que
  * `orphanReason` de lock.js: con el dueño vivo en esta máquina la edad de 10 minutos no cuenta; lo liberan el arranque
@@ -284,7 +308,7 @@ function repairRelease() {
 /**
  * El Node con que se lanza harness.js: el propio del arnés, `<casa>/node/current`, sólo si
  * `--version` contesta `v<n>` con n ≥ 20 en menos de 5 s; si no (no está, no arranca, se cuelga), el que corre esta copia. Un `current` roto nunca hace caer la línea al respaldo, que volvería atrás una versión sana. La ruta es la
- * regla de scripts/setup/harness/tycon-home.js#harnessNode ESCRITA acá (esta copia no carga nada del árbol; copia
+ * regla de scripts/setup/harness/tycon-home.js#harnessNode ESCRITA acá (esta copia no depende del árbol; copia
  * declarada en scripts/tests/fixtures/harness-node-copies.json). TYCON_HARNESS_NODE=0 lo apaga.
  */
 function harnessNodeOr(fallback) {
@@ -342,4 +366,4 @@ if (require.main === module) {
   process.exitCode = code;
 }
 
-module.exports = { main, recoverDeveloper, NODE_FLOOR, acquireLock, releaseLock, orphanReason, STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS };
+module.exports = { main, recoverDeveloper, NODE_FLOOR, acquireLock, releaseLock, lockMkdir, orphanReason, STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS };

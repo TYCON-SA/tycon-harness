@@ -1,20 +1,13 @@
 'use strict';
 
 /**
- * public-copy.test.js — las funciones puras con que el exportador arma la copia pública.
+ * public-copy.test.js — las funciones puras con que el exportador clasifica lo que sale en la copia pública.
  *
  * Lo que no se puede perder:
  *   · `internalBlocks`: el bloque interno sale entero con sus marcadores; el sólo-público queda visible sin sus dos
  *     líneas; un marcador sin par, anidado, dentro de un cerco o entre dos filas de tabla es un error con archivo y
  *     línea. `markerLines` encuentra el marcador que quedó fuera de un `.md`.
- *   · `brokenLinks`: un enlace relativo de Markdown a algo que no está en la copia es hallazgo; los de un cerco, los de
- *     código en línea, `https://`, `mailto:` y `#ancla` no cuentan.
- *   · `readmePaths`: una ruta entre comillas invertidas del README o del INSTALL de la raíz que empieza con una entrada
- *     de primer nivel y no está en la copia es hallazgo; `:N` y `#…` se quitan, un glob tiene que coincidir con algo,
- *     `<placeholder>`, `{…}` y `.tycon/` se saltean.
- *   · `attributions`: el NOTICE nombra exactamente los `derived` que salen: ni uno de menos ni uno de más.
- *   · `renameSkill` / `renameLeft`: el identificador viejo se reemplaza en todo texto salvo la lista cerrada de
- *     excepciones; lo que queda es hallazgo con archivo y línea.
+ *   · `renameSkill`: el identificador viejo se reemplaza en todo texto salvo la lista cerrada de excepciones.
  *   · `publicThirdParty`: quedan sólo las `download` usadas (cierre transitivo) con licencia MIT o Apache-2.0; el resto
  *     del manifiesto, byte a byte.
  *
@@ -34,7 +27,6 @@ const PS = '<!-- ' + 'tycon:public-only';
 const PE = '-' + '->';
 const FENCE = '`'.repeat(3);
 const lines = (...l) => l.join('\n');
-const existsIn = (...paths) => (p) => paths.some((x) => x === p || x.startsWith(`${p}/`));
 
 // ── internalBlocks ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -167,246 +159,7 @@ test('MarkerLines_WholeMarkerInCodeIsSeen_PartsAndBareCloserAreNot', () => {
   assert.deepStrictEqual(pc.markerLines(lines(byParts, "const E = '<!-- tycon:' + 'internal-end -->';", "const P = '<!-- tycon:' + 'public-only';", PE, 'nada')), []);
 });
 
-// ── brokenLinks ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-test('BrokenLinks_MissingTarget_Reported', () => {
-  const files = new Map([['guides/a.md', lines('# A', 'ver [la otra](b.md) y [falta](no-esta.md#seccion)')]]);
-  const r = pc.brokenLinks(files, existsIn('guides/b.md'));
-  assert.deepStrictEqual(r.map(({ file, line, target }) => ({ file, line, target })), [
-    { file: 'guides/a.md', line: 2, target: 'no-esta.md#seccion' },
-  ]);
-});
-
-test('BrokenLinks_InsideFenceOrInlineCode_Ignored', () => {
-  const files = [['README.md', lines(FENCE + 'md', '[x](falta1.md)', FENCE, 'el código `[x](falta2.md)` no cuenta', '~~~', '[y](falta3.md)', '~~~')]];
-  assert.deepStrictEqual(pc.brokenLinks(files, () => false), []);
-});
-
-test('BrokenLinks_SchemesAnchorsMailto_Ignored', () => {
-  const files = { 'README.md': lines('[w](https://example.com/x.md) [h](http://x) [m](mailto:info@example.com)', '[a](#ancla) [p](//cdn.example.com/x)') };
-  assert.deepStrictEqual(pc.brokenLinks(files, () => false), []);
-});
-
-test('BrokenLinks_ResolvesAgainstFileFolder', () => {
-  const seen = [];
-  const exists = (p) => { seen.push(p); return true; };
-  const files = [{ file: 'guides/bizuit/x.md', text: lines('[1](../maintaining/incident-log.md#caso) [2](./y.md?plain=1) [3](../../scripts/tools/) [4](<con espacio.md>) [5](mi%20guia.md "título")', '![img](../img/a.png)') }];
-  assert.deepStrictEqual(pc.brokenLinks(files, exists), []);
-  assert.deepStrictEqual(seen, ['guides/maintaining/incident-log.md', 'guides/bizuit/y.md', 'scripts/tools', 'guides/bizuit/con espacio.md', 'guides/bizuit/mi guia.md', 'guides/img/a.png']);
-});
-
-test('BrokenLinks_SiblingRepoInTwoRepoLayout_Resolves', () => {
-  const files = new Map([['arnes/guides/a.md', '[s](../../agent-skills/skills/tycon-pipeline/SKILL.md)']]);
-  assert.deepStrictEqual(pc.brokenLinks(files, existsIn('agent-skills/skills/tycon-pipeline/SKILL.md')), []);
-});
-
-test('BrokenLinks_OnlyMarkdownFiles', () => {
-  const files = new Map([['scripts/x.js', '// [x](falta.md)'], ['a.md', Buffer.from('[y](falta.md)')]]);
-  assert.deepStrictEqual(pc.brokenLinks(files, () => false).map((h) => h.file), ['a.md']);
-});
-
-// ── readmePaths ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-const FIRST = ['scripts', 'guides', 'skills', 'README.md', '.tycon', 'INSTALL.md'];
-
-test('ReadmePaths_MissingPath_Reported', () => {
-  const files = new Map([
-    ['README.md', lines('# R', 'leé `guides/sale.md` y `guides/no-sale.md`', 'y `scripts/tools/x.js [--measured]`')],
-    ['guides/sale.md', 'x'],
-    ['scripts/tools/x.js', 'x'],
-  ]);
-  const r = pc.readmePaths(files, FIRST, existsIn('guides/sale.md', 'scripts/tools/x.js'));
-  assert.deepStrictEqual(r, [{ file: 'README.md', line: 2, path: 'guides/no-sale.md' }]);
-});
-
-test('ReadmePaths_LineSuffixAndAnchor_Stripped', () => {
-  const files = new Map([['INSTALL.md', '`scripts/a.sh:184` `scripts/a.sh:12-20` `guides/g.md#seccion` `guides/g.md`']]);
-  const seen = [];
-  const r = pc.readmePaths(files, FIRST, (p) => { seen.push(p); return true; });
-  assert.deepStrictEqual(r, []);
-  assert.deepStrictEqual(seen, ['scripts/a.sh', 'scripts/a.sh', 'guides/g.md', 'guides/g.md']);
-});
-
-test('ReadmePaths_Glob_MustMatch', () => {
-  const files = new Map([
-    ['README.md', lines('`scripts/tests/*.test.js`', '`skills/tycon-*`', '`guides/**/*.yaml`')],
-    ['scripts/tests/uno.test.js', 'x'],
-    ['skills/tycon-pipeline/SKILL.md', 'x'],
-  ]);
-  const r = pc.readmePaths(files, FIRST, () => { throw new Error('un glob no se pregunta a exists'); });
-  assert.deepStrictEqual(r, [{ file: 'README.md', line: 3, path: 'guides/**/*.yaml' }]);
-});
-
-test('ReadmePaths_PlaceholderTyconAndNotFirstLevel_Skipped', () => {
-  const files = new Map([['README.md', lines(
-    '`guides/<guía>.md` `scripts/{a,b}.js` `.tycon/ado-config.yaml` `~/.claude/settings.json`',
-    '`node scripts/no-esta.js` `npm test` `otra/cosa.md` `TYCON_PACKS_DEFAULT`',
-  )]]);
-  assert.deepStrictEqual(pc.readmePaths(files, FIRST, () => false), []);
-});
-
-test('ReadmePaths_InsideFence_Ignored', () => {
-  const files = new Map([['README.md', lines(FENCE + 'bash', 'ver `scripts/no-esta.js`', FENCE)]]);
-  assert.deepStrictEqual(pc.readmePaths(files, FIRST, () => false), []);
-});
-
-test('ReadmePaths_OnlyRootReadmeAndInstall', () => {
-  const files = new Map([
-    ['guides/README.md', '`scripts/no-esta.js`'],
-    ['skills/x/INSTALL.md', '`scripts/no-esta.js`'],
-    ['NOTES.md', '`scripts/no-esta.js`'],
-  ]);
-  assert.deepStrictEqual(pc.readmePaths(files, FIRST, () => false), []);
-});
-
-test('ReadmePaths_TwoRepoLayout_HarnessReadme', () => {
-  const files = new Map([
-    ['arnes/README.md', lines('`skills/tycon-*` `scripts/x.js`', '`skills/nada-*`')],
-    ['agent-skills/README.md', '`scripts/no-esta.js`'],
-    ['agent-skills/skills/tycon-pipeline/SKILL.md', 'x'],
-    ['arnes/scripts/x.js', 'x'],
-  ]);
-  const r = pc.readmePaths(files, new Set(FIRST), (p) => p === 'scripts/x.js');
-  assert.deepStrictEqual(r, [{ file: 'arnes/README.md', line: 2, path: 'skills/nada-*' }]);
-});
-
-// ── not-in-copy ────────────────────────────────────────────────────────────────
-// Una ruta entre comillas invertidas, en prosa de un .md, que existe en el repo del equipo y no en la copia lleva la
-// marca a su lado. No la llevan: lo que está en la copia, lo que no existe en el repo, un bloque de código, un ancla al
-// registro de incidentes, el README y el INSTALL, ni las convenciones del repo del lector.
-test('PublicCopy_PathThatDoesNotTravel_IsMarked', () => {
-  const repo = existsIn('tasks/plan-x.md', 'tasks/todo.md', '.tycon/x', 'specs/story-1.2-algo.md', 'scripts/a.js', 'scripts/b.js',
-    'guides/maintaining/incident-log.md', 'guides/a.md', 'inbox', 'skills/s/steps/paso.md');
-  const copia = existsIn('scripts/b.js', 'guides/a.md', 'skills/s/steps/paso.md');
-  const opts = { inRepo: repo, inCopy: copia, conventions: ['tasks/todo.md', '.tycon/', 'specs'] };
-  const M = pc.NOT_IN_COPY_MARK;
-  assert.ok(typeof M === 'string' && M.trim().length > 0 && M.length <= 60, 'una marca corta, definida en un solo lugar');
-  const texto = lines(
-    'El plan vive en `tasks/plan-x.md` y la carpeta `inbox`.',            // 1: dos que no viajan
-    'Está en la copia: `scripts/b.js`; no existe: `scripts/zzz.js`.',      // 2: nada
-    'Convenciones: `tasks/todo.md`, `.tycon/x`, `specs`.',                 // 3: nada
-    'Una story del equipo: `specs/story-1.2-algo.md`; un ejemplo: `specs/story-9.9-ejemplo.md`.', // 4: sólo la primera
-    'El caso: `guides/maintaining/incident-log.md#un-caso-2026-01-01`.',              // 5: nada
-    'Con línea: `scripts/a.js:12`.',                                        // 6: marcada
-    FENCE,
-    'node scripts/a.js',
-    '`scripts/a.js` dentro del cerco',                                      // 9: nada (cerco)
-    FENCE,
-    'Relativa a su carpeta: `steps/paso.md`.',                              // 11: nada (no existe en la raíz)
-  );
-  const r = pc.markPathsNotInCopy(texto, 'skills/s/SKILL.md', opts);
-  assert.deepStrictEqual(r.marked.map(({ line, path: p }) => [line, p]),
-    [[1, 'tasks/plan-x.md'], [1, 'inbox'], [4, 'specs/story-1.2-algo.md'], [6, 'scripts/a.js']]);
-  const ls = r.text.split('\n');
-  assert.strictEqual(ls[0], `El plan vive en \`tasks/plan-x.md\`${M} y la carpeta \`inbox\`${M}.`);
-  assert.strictEqual(ls[5], `Con línea: \`scripts/a.js:12\`${M}.`);
-  for (const i of [1, 2, 4, 6, 7, 8, 9, 10]) assert.strictEqual(ls[i], texto.split('\n')[i], `la línea ${i + 1} queda igual`);
-  // idempotente: una ruta que ya lleva la marca no se marca dos veces
-  assert.strictEqual(pc.markPathsNotInCopy(r.text, 'skills/s/SKILL.md', opts).text, r.text);
-  // el README y el INSTALL los gobierna readmePaths; un archivo que no es .md no se toca
-  for (const f of ['README.md', 'INSTALL.md', 'arnes/README.md', 'scripts/notas.txt']) {
-    assert.deepStrictEqual(pc.markPathsNotInCopy(texto, f, opts).marked, [], f);
-  }
-  // una ruta que el archivo nombra relativa a su carpeta y que está en la copia desde ahí no se marca aunque exista en la raíz
-  const relativa = existsIn('pipelines', 'plantilla/pipelines');
-  const r2 = pc.markPathsNotInCopy('La subcarpeta `pipelines`.', 'plantilla/README-plantilla.md',
-    { inRepo: relativa, inCopy: existsIn('plantilla/pipelines'), conventions: [] });
-  assert.deepStrictEqual(r2.marked, []);
-});
-
-// Una ruta escrita relativa a la carpeta del archivo, que existe en el repo del equipo desde ahí y no en la copia,
-// también lleva la marca (no sólo se mira desde la raíz).
-test('PublicCopy_NotInCopy_RelativeTeamPath_IsMarked', () => {
-  const opts = { inRepo: existsIn('guides/vecina.md', 'guides/a.md'), inCopy: existsIn('guides/a.md'), conventions: [] };
-  const r = pc.markPathsNotInCopy('Ver `vecina.md` y `a.md`.', 'guides/a.md', opts);
-  assert.deepStrictEqual(r.marked.map((m) => m.path), ['guides/vecina.md']);
-  assert.strictEqual(r.text, `Ver \`vecina.md\`${pc.NOT_IN_COPY_MARK} y \`a.md\`.`);
-});
-
-// La forma con que las skills nombran un archivo del arnés instalado (un prefijo
-// de `installPrefixes`, que el exportador arma con el nombre del lugar) es una ruta del repo. Acá, prefijos de mentira.
-test('PublicCopy_NotInCopy_HarnessInstallPrefix_IsMarked', () => {
-  const opts = { inRepo: existsIn('tasks/plan.md', 'skills/s/x.md', 'guides/a.md'), inCopy: existsIn('guides/a.md'), conventions: [],
-    installPrefixes: ['~/.claude/acme-lugar/', [/^~\/\.claude\/acme-sk\//, 'skills/']] };
-  const r = pc.markPathsNotInCopy('Ver `~/.claude/acme-lugar/tasks/plan.md`, `~/.claude/acme-sk/s/x.md` y `~/.claude/acme-lugar/guides/a.md`.', 'skills/s/SKILL.md', opts);
-  assert.deepStrictEqual(r.marked.map((m) => m.path), ['tasks/plan.md', 'skills/s/x.md']);
-  // otra cosa bajo ~ (la carpeta de estado, una config del usuario) no es del repo
-  assert.deepStrictEqual(pc.markPathsNotInCopy('`~/.claude/otra-cosa/tasks/plan.md`', 'guides/b.md', opts).marked, []);
-  // sin prefijos declarados, nada bajo ~ es una ruta del repo
-  assert.deepStrictEqual(pc.markPathsNotInCopy('`~/.claude/acme-lugar/tasks/plan.md`', 'guides/b.md', { ...opts, installPrefixes: [] }).marked, []);
-});
-
-// El código en línea se lee como CommonMark: una tanda de comillas
-// invertidas sin su pareja de igual largo es texto, y no se come la apertura de un código en línea posterior.
-test('PublicCopy_NotInCopy_UnbalancedBackticks_FollowCommonMark', () => {
-  const opts = { inRepo: existsIn('scripts/y.js', 'tasks/x.md'), inCopy: () => false, conventions: [] };
-  const marcadas = (t) => pc.markPathsNotInCopy(t, 'guides/z.md', opts).marked.map((m) => m.path);
-  assert.deepStrictEqual(marcadas('el cerco abre con ``` y `scripts/y.js` lo lee'), ['scripts/y.js']);
-  assert.deepStrictEqual(marcadas('El título (```) y `tasks/x.md`.'), ['tasks/x.md']);
-  assert.deepStrictEqual(marcadas('ver ``scripts/y.js:3-4` acá'), [], 'sin pareja de igual largo no hay código en línea');
-  assert.deepStrictEqual(marcadas('ver `` `scripts/y.js` `` acá'), [], 'un código en línea con comillas adentro: su contenido no es una ruta');
-  assert.deepStrictEqual(marcadas('dos: ``tasks/x.md`` y `scripts/y.js`'), ['tasks/x.md', 'scripts/y.js']);
-});
-
-// Un código en línea que empieza en un renglón y termina en el siguiente (mismo
-// párrafo) no despareja las comillas de lo que sigue.
-test('PublicCopy_NotInCopy_CodeSpanAcrossLines_IsMarked', () => {
-  const opts = { inRepo: existsIn('scripts/secret.js'), inCopy: () => false, conventions: [] };
-  const r = pc.markPathsNotInCopy('dice `algo\nsigue` y `scripts/secret.js` fin', 'guides/z.md', opts);
-  assert.deepStrictEqual(r.marked.map(({ line, path: p }) => [line, p]), [[2, 'scripts/secret.js']]);
-  assert.strictEqual(r.text, `dice \`algo\nsigue\` y \`scripts/secret.js\`${pc.NOT_IN_COPY_MARK} fin`);
-  // un párrafo nuevo (renglón en blanco) corta: la comilla suelta del primero no se empareja con la del segundo
-  const r2 = pc.markPathsNotInCopy('una `suelta\n\ny `scripts/secret.js` acá', 'guides/z.md', opts);
-  assert.deepStrictEqual(r2.marked.map((m) => m.line), [3]);
-});
-
-// Una carpeta vecina del archivo que se llama igual que una
-// convención suelta del lector (`tasks`) y que es del equipo se marca: la lectura relativa a la carpeta es la más
-// específica. La convención sigue valiendo cuando no hay tal vecina.
-test('PublicCopy_NotInCopy_NeighbourNamedLikeConvention_IsMarked', () => {
-  const opts = { inRepo: existsIn('tasks/todo.md', 'guides/sub/tasks/secreto.md', 'guides/sub/doc.md', 'guides/otra/doc.md'), inCopy: existsIn('guides/sub/doc.md', 'guides/otra/doc.md'), conventions: ['tasks', 'tasks/todo.md'] };
-  const r = pc.markPathsNotInCopy('La carpeta `tasks` y `tasks/todo.md`.', 'guides/sub/doc.md', opts);
-  assert.deepStrictEqual(r.marked.map((m) => m.path), ['guides/sub/tasks']);
-  assert.deepStrictEqual(pc.markPathsNotInCopy('La carpeta `tasks`.', 'guides/otra/doc.md', opts).marked, [], 'sin vecina, es la convención');
-});
-
-// ── attributions ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-const DERIVED = [
-  { target: 'scripts/tools/rules-distill.js', repo: 'tycon-claude-guides', license: 'MIT' },
-  { target: 'skills/acme-made-story', repo: 'agent-skills', license: 'MIT' },
-  { target: 'scripts/no-sale.js', repo: 'tycon-claude-guides', license: 'MIT' },
-];
-const SHIPS = new Set(['scripts/tools/rules-distill.js', 'skills/acme-made-story']);
-const notice = (...attr) => lines('Producto', 'Copyright 2026 TYCON', '', 'Atribuciones', '', ...attr, '', 'Permission is hereby granted...');
-
-test('Attributions_AllPresent_Empty', () => {
-  const n = notice('* scripts/tools/rules-distill.js — ECC, MIT', '* `skills/acme-made-story` — basada en acme-make-story');
-  assert.deepStrictEqual(pc.attributions(n, DERIVED, SHIPS), []);
-  assert.deepStrictEqual(pc.attributions(n, DERIVED, (p) => SHIPS.has(p)), []);
-});
-
-test('Attributions_MissingLine_Reported', () => {
-  const r = pc.attributions(notice('* scripts/tools/rules-distill.js — ECC'), DERIVED, SHIPS);
-  assert.strictEqual(r.length, 1);
-  assert.strictEqual(r[0].file, 'NOTICE');
-  assert.strictEqual(r[0].path, 'skills/acme-made-story');
-  assert.match(r[0].why, /falta/);
-});
-
-test('Attributions_ExtraLine_Reported', () => {
-  const n = notice('* scripts/tools/rules-distill.js', '* skills/acme-made-story', '* scripts/no-sale.js — no sale');
-  const r = pc.attributions(n, DERIVED, SHIPS);
-  assert.deepStrictEqual(r.map(({ file, line, path: p }) => ({ file, line, path: p })), [{ file: 'NOTICE', line: 8, path: 'scripts/no-sale.js' }]);
-  assert.match(r[0].why, /no sale/);
-});
-
-test('Attributions_DuplicateLine_Reported', () => {
-  const n = notice('* scripts/tools/rules-distill.js', '* skills/acme-made-story', '* scripts/tools/rules-distill.js');
-  assert.deepStrictEqual(pc.attributions(n, DERIVED, SHIPS).map((h) => h.line), [8]);
-});
-
-// ── renameSkill / renameLeft ──────────────────────────────────────────────────────────────────────────────────────
+// ── renameSkill ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 const RULE = {
   source: 'agent-skills',
@@ -482,44 +235,6 @@ test('RenameSkill_Manifest_KeepsBasedOnAndLicenseSource_FixedWhy', () => {
 
 test('RenameSkill_InvalidManifest_Throws', () => {
   assert.throws(() => pc.renameSkill('{ "derived": [', 'scripts/publishing/third-party-skills.json', RULE), /third-party-skills\.json/);
-});
-
-test('RenameLeft_Leftover_ReportedWithFileAndLine', () => {
-  const files = new Map([
-    ['skills/tycon-pipeline/x.js', lines('uno', "const S = 'acme-make-story';", 'tres acme-make-story acme-make-story')],
-    ['README.md', 'limpio'],
-  ]);
-  const r = pc.renameLeft(files, RULE);
-  assert.deepStrictEqual(r.map(({ file, line }) => [file, line]), [['skills/tycon-pipeline/x.js', 2], ['skills/tycon-pipeline/x.js', 3]]);
-});
-
-test('RenameLeft_Exceptions_NotReported', () => {
-  const renamed = pc.renameSkill(MANIFEST, 'scripts/publishing/third-party-skills.json', RULE).text;
-  const files = new Map([
-    ['NOTICE', 'basada en acme-make-story'],
-    ['skills/acme-made-story/NOTICE.md', 'adentro se llama acme-make-story'],
-    ['skills/acme-made-story/LICENSE', 'acme-make-story'],
-    ['scripts/publishing/third-party-skills.json', renamed],
-    ['bin.png', Buffer.from([0x89, 0x50, 0x00, 0x62, 0x6d, 0x61, 0x64])],
-  ]);
-  assert.deepStrictEqual(pc.renameLeft(files, RULE), []);
-});
-
-test('RenameLeft_ManifestOtherField_Reported', () => {
-  const renamed = pc.renameSkill(MANIFEST, 'scripts/publishing/third-party-skills.json', RULE).text;
-  const broken = renamed.replace('"used_by": ["tycon-pipeline"]', '"used_by": ["acme-make-story"]');
-  const r = pc.renameLeft(new Map([['scripts/publishing/third-party-skills.json', broken]]), RULE);
-  assert.deepStrictEqual(r.map((h) => h.line), [10]);
-});
-
-test('RenameLeft_PathWithOldName_Reported', () => {
-  const r = pc.renameLeft(new Map([['skills/acme-make-story/steps/a.md', 'limpio']]), RULE);
-  assert.deepStrictEqual(r.map(({ file, line }) => [file, line]), [['skills/acme-make-story/steps/a.md', 0]]);
-});
-
-test('RenameLeft_CustomExceptions_ReplaceTheList', () => {
-  const files = new Map([['NOTICE', 'acme-make-story'], ['otro.md', 'acme-make-story']]);
-  assert.deepStrictEqual(pc.renameLeft(files, RULE, ['otro.md']).map((h) => h.file), ['NOTICE']);
 });
 
 // ── publicThirdParty ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -626,23 +341,6 @@ test('PublicThirdParty_PublishFlag_KeptOnlyIfFreeDownload', () => {
 
 test('PublicThirdParty_InvalidJson_Throws', () => {
   assert.throws(() => pc.publicThirdParty('{ "third_party": [', []), /third-party-skills\.json/);
-});
-
-// El nombre viejo dentro del NOMBRE de un archivo (no sólo como una
-// carpeta entera) también es un resto que el renombre no movió.
-test('RenameLeft_OldIdInsideFileName_Flagged', () => {
-  const rule = { from: 'skills/acme-make-story', to: 'skills/acme-made-story' };
-  const r = pc.renameLeft(new Map([['skills/tycon-pipeline/acme-make-story.md', 'limpio\n'], ['docs/acme-make-story-notes.txt', 'x'], ['skills/ok/a.md', 'nada\n']]), rule);
-  assert.deepStrictEqual(r.map(({ file, line }) => [file, line]).sort(), [['docs/acme-make-story-notes.txt', 0], ['skills/tycon-pipeline/acme-make-story.md', 0]]);
-});
-
-// Un enlace a un archivo con paréntesis balanceados en el nombre es válido
-// en CommonMark y resuelve; un enlace dentro de un comentario HTML no se muestra y no cuenta.
-test('BrokenLinks_ParensInNameAndHtmlComments', () => {
-  const files = new Map([['guides/a.md', ['Ver [la guía](notas(2026).md).', '<!-- [viejo](no-existe.md) -->', '<!--', '[otro viejo](tampoco.md)', '-->', '[roto](falta.md)'].join('\n')]]);
-  const hay = new Set(['guides/a.md', 'guides/notas(2026).md']);
-  const r = pc.brokenLinks(files, (p) => hay.has(p));
-  assert.deepStrictEqual(r.map(({ line, target }) => [line, target]), [[6, 'falta.md']]);
 });
 
 // Esta prueba viaja en la copia, y el renombre real de la skill (skillRenames de la lista

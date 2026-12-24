@@ -65,18 +65,6 @@ function escribir(raiz, archivos) {
 }
 
 const clonar = (x) => JSON.parse(JSON.stringify(x));
-/**
- * Un .gitignore de la copia de un solo repo, partido donde empieza el bloque de las carpetas de las que no sale nada
- *: `{ own, folders }` — lo que viene del repo, tal cual, y las carpetas que sumó el exportador. El
- * comentario del bloque se le pide al exportador: si cambia, estas pruebas lo siguen.
- */
-function splitPrivateBlock(texto) {
-  const note = `${require(EXPORTAR).PRIVATE_FOLDERS_NOTE.join('\n')}\n`;
-  const at = texto.indexOf(note);
-  if (at === -1) return { own: texto, folders: [] };
-  return { own: texto.slice(0, at), folders: texto.slice(at + note.length).split('\n').filter(Boolean) };
-}
-
 // ── contenido de la fixture ────────────────────────────────────────────────────────────────────────
 // (el del medio es un revisor de paquete de juguete: los revisores reales del stack viven en su paquete, en la capa)
 const REVISORES = ['revisor-nucleo', 'revisor-del-paquete', 'revisor-cliente'];
@@ -297,8 +285,6 @@ test('Exporter_TermHasPair_TheTableDecides', () => {
   // un par CON mayusculas sólo sus formas: un término sin caja escrito en otra caja no queda tapado
   const sinCaja = { patron: 'zorblax', categoria: 'cliente', palabra: true };
   assert.ok(!ex.termHasPair(sinCaja, compilar([{ real: 'Zorblax', categoria: 'cliente', palabra: true, mayusculas: true, formas: [{ texto: 'Zorblax', anonimo: 'Zenit' }] }])));
-  assert.deepStrictEqual(ex.termsWithoutPair([conMayusculas, sinCaja], compilar([{ real: 'Zorblax', categoria: 'cliente', palabra: true, mayusculas: true, formas: [{ texto: 'Zorblax', anonimo: 'Zenit' }] }])),
-    [{ indice: 1, categoria: 'cliente' }], 'por su posición y su categoría');
 });
 
 // ── el atajo de los reemplazos no cambia nada ─────────────────────────
@@ -408,47 +394,22 @@ test('WhatShips_InternalBlocks_FrenosSeeWholeFile', () => {
   }
 });
 
-test('Export_VersionJson_OnlyWhenTreeChanged_Deterministic_VerifyIgnores — los bytes: una función, la misma entrada da los mismos bytes', () => {
-  // 🔴 Falla con: «ex.versionFileBytes is not a function» (export.js sin la función ni VERSION_FILE)
+test('Export_VersionFile_NameAndShape — el nombre del archivo de la versión y la forma de su número', () => {
   const ex = require(EXPORTAR);
-  const A = 'a'.repeat(40);
-  const B = 'b'.repeat(40);
   assert.strictEqual(ex.VERSION_FILE, 'version.json', 'el nombre del archivo, exportado: no se escribe en otro lado');
-  const bytes = ex.versionFileBytes({ version: '2026.10.03.2', source: { harness: A, agent_skills: B } });
-  assert.ok(Buffer.isBuffer(bytes), 'devuelve bytes, no un objeto que cada uno serializa a su modo');
-  assert.strictEqual(bytes.toString('utf8'),
-    `{\n  "version": "2026.10.03.2",\n  "source": {\n    "harness": "${A}",\n    "agent_skills": "${B}"\n  }\n}\n`,
-    'la forma exacta: dos espacios de sangría, este orden de claves y un salto de línea al final');
-  // el orden en que llegan los datos no cambia los bytes, y dos llamadas dan lo mismo
-  assert.ok(bytes.equals(ex.versionFileBytes({ source: { agent_skills: B, harness: A }, version: '2026.10.03.2' })));
-  const leido = JSON.parse(bytes.toString('utf8'));
-  assert.deepStrictEqual(Object.keys(leido), ['version', 'source']);
-  assert.deepStrictEqual(Object.keys(leido.source), ['harness', 'agent_skills']);
-  assert.ok(!('built_at' in leido) && !('channel' in leido), 'sin built_at (la fecha de la ejecución) ni channel (el mismo archivo llega a main)');
-  // `source` es un mapa de fuente → commit: se escriben las claves que llegan (hoy son esas dos; la función no las cuenta)
-  assert.deepStrictEqual(Object.keys(JSON.parse(ex.versionFileBytes({ version: '2026.10.03.2', source: { harness: A } }).toString('utf8')).source), ['harness']);
   // la forma del número, exportada: la usa quien lee el archivo
   assert.ok(ex.VERSION_SHAPE instanceof RegExp);
   for (const sano of ['2026.10.03.1', '2026.01.31.10', '1999.12.01.250']) assert.ok(ex.VERSION_SHAPE.test(sano), `${sano} tiene la forma`);
-  // lo que no tiene forma no se escribe: tira, no arma un archivo a medias
-  const source = { harness: A, agent_skills: B };
   const mal = [
-    ['sin número de orden', { version: '2026.10.03', source }],
-    ['orden cero', { version: '2026.10.03.0', source }],
-    ['orden con cero adelante', { version: '2026.10.03.01', source }],
-    ['mes de un dígito', { version: '2026.9.03.1', source }],
-    ['mes 13', { version: '2026.13.03.1', source }],
-    ['la versión derivada (+sha7)', { version: '2026.10.03+abc1234', source }],
-    ['con un salto de línea', { version: '2026.10.03.1\n', source }],
-    ['sin versión', { source }],
-    ['un sha corto', { version: '2026.10.03.1', source: { harness: 'abc1234', agent_skills: B } }],
-    ['un sha que no es hexadecimal', { version: '2026.10.03.1', source: { harness: A, agent_skills: 'z'.repeat(40) } }],
-    ['sin ninguna fuente', { version: '2026.10.03.1', source: {} }],
-    ['sin `source`', { version: '2026.10.03.1' }],
-    ['`source` no es un mapa', { version: '2026.10.03.1', source: [A, B] }],
-    ['una clave que no es un nombre', { version: '2026.10.03.1', source: { 'con espacio': A } }],
+    ['sin número de orden', '2026.10.03'],
+    ['orden cero', '2026.10.03.0'],
+    ['orden con cero adelante', '2026.10.03.01'],
+    ['mes de un dígito', '2026.9.03.1'],
+    ['mes 13', '2026.13.03.1'],
+    ['la versión derivada (+sha7)', '2026.10.03+abc1234'],
+    ['con un salto de línea', '2026.10.03.1\n'],
   ];
-  for (const [que, datos] of mal) assert.throws(() => ex.versionFileBytes(datos), ex.NoPudo, `${que}: tira`);
+  for (const [que, version] of mal) assert.ok(!ex.VERSION_SHAPE.test(version), `${que}: no tiene la forma`);
 });
 
 // ── el archivo que dice cuál es el remoto público ───────────────────────────────────
@@ -573,37 +534,6 @@ test('Export_GetHarness_InPlace_WithThePublicName — los dos guiones en su luga
 // sale de lo que el exportador hizo en esa corrida (sus `ajustes` y los reemplazos, contra el blob interno), nunca de una
 // lista escrita a mano. La mitad de mirror.js (la sincronización la escribe y `verify` la comprueba) está en mirror.test.js.
 
-// ── la marca y su control ──────────────────────────────────
-// La marca y su control cuentan lo mismo sobre el mismo corpus — sobre el texto sin marcar, el control encuentra exactamente lo que la marca
-// marca; sobre el texto marcado, nada. Así no pueden desincronizarse en silencio ni frenar algo que la marca no arregla.
-test('Exporter_PathsNotInCopy_AgreesWithMarkOnCorpus', () => {
-  const ex = require(EXPORTAR);
-  const pc = require(path.join(RAIZ, 'scripts', 'publishing', 'public-copy.js'));
-  const equipo = new Set(['tasks', 'tasks/x.md', 'scripts', 'scripts/y.js', 'guides', 'guides/vecina.md', 'guides/a.md', 'guides/maintaining/incident-log.md',
-    '.tycon', '.tycon/advisors.yaml', 'inbox', 'specs', 'specs/story-1.2-algo.md', 'guides/sub', 'guides/sub/specs', 'guides/sub/specs/x.md', 'skills', 'skills/s', 'skills/s/steps', 'skills/s/steps/p.md']);
-  const copia = new Set(['guides', 'guides/a.md', 'skills', 'skills/s', 'skills/s/steps', 'skills/s/steps/p.md']);
-  const opts = { inRepo: (p) => equipo.has(p), inCopy: (p) => copia.has(p), conventions: ['.tycon/', 'specs', 'tasks/todo.md'], installPrefixes: ['~/.claude/acme-lugar/', [/^~\/\.claude\/acme-sk\//, 'skills/']] };
-  const corpus = [
-    ['guides/a.md', 'Ver `tasks/x.md`, `vecina.md`, `a.md`, `inbox` y `scripts/zzz.js`.\nLa config: `.tycon/advisors.yaml`; `specs`; `specs/story-1.2-algo.md`.\n'],
-    ['guides/a.md', 'El caso: `guides/maintaining/incident-log.md#x-2026-01-01` y `guides/maintaining/incident-log.md`.\nCon línea `scripts/y.js:3-4`, `~/.claude/acme-lugar/tasks/x.md` y `~/.claude/acme-sk/s/steps/q.md`.\n'],
-    ['guides/a.md', 'el cerco abre con ``` y `scripts/y.js` lo lee\nver ``scripts/y.js:3-4` acá\n(`````scripts/y.js:3-4```\n````tasks/x.md```` y `` `scripts/y.js` ``\n'],
-    ['guides/a.md', 'dice `algo\nsigue` y `scripts/y.js` fin\n\nuna `suelta\n\ny `tasks/x.md` acá\n'],
-    ['skills/s/SKILL.md', 'Paso: `steps/p.md` y `steps/q.md`.\n```\n`scripts/y.js` en un cerco\n```\n'],
-    ['README.md', 'El README: `tasks/x.md`.\n'],
-    // una vecina del equipo que se llama como una convención suelta
-    ['guides/sub/doc.md', 'La carpeta `specs` de acá y `tasks/todo.md`.\n'],
-  ];
-  for (const [archivo, texto] of corpus) {
-    const m = pc.markPathsNotInCopy(texto, archivo, opts);
-    const antes = ex.pathsNotInCopy([[archivo, texto]], opts).map((h) => [h.linea, h.ruta]);
-    assert.deepStrictEqual(antes, m.marked.map((x) => [x.line, x.path]), `${archivo}: el control ve exactamente lo que la marca marca\n${texto}`);
-    assert.deepStrictEqual(ex.pathsNotInCopy([[archivo, m.text]], opts), [], `${archivo}: con la marca puesta, el control da 0\n${m.text}`);
-  }
-  // y el corpus no es vacío: la marca encontró algo en cada clase que tiene que marcar
-  const total = corpus.reduce((n, [a, t]) => n + pc.markPathsNotInCopy(t, a, opts).marked.length, 0);
-  assert.ok(total >= 10, `el corpus ejercita la marca (${total})`);
-});
-
 // ── una lista de convenciones mal escrita es una configuración rota
 test('Exporter_ReaderConventions_Invalid_Exits2', () => {
   const fx = fixture();
@@ -625,54 +555,8 @@ test('Exporter_ReaderConventions_Invalid_Exits2', () => {
 });
 
 // ── el exportador más rápido, con el mismo resultado ───────────────────────────────────
-// Compilar los ~400 .js de la copia con un proceso de node por archivo, y volver a calcular, para cada archivo, qué
-// busca el atajo de cada par de reemplazo, cuestan segundos de más sobre el núcleo real.
-test('T44 Export_CompileCheck_InProcessSameReport — los CommonJS se compilan en el mismo proceso, y el informe es el de `node --check` archivo por archivo', () => {
-  const exp = require(EXPORTAR);
-  const copia = fs.mkdtempSync(path.join(os.tmpdir(), 'export-t44-'));
-  const aux = fs.mkdtempSync(path.join(os.tmpdir(), 'export-t44-aux-'));
-  try {
-    const files = {
-      'scripts/sano.js': "'use strict';\nconst a = require('fs');\nmodule.exports = () => a;\n",
-      'scripts/con-guion.js': '#!/usr/bin/env node\nconsole.log(1);\n',
-      'scripts/vuelve-arriba.js': "if (process.argv.length < 9) return;\nconsole.log('un return suelto vale en CommonJS');\n",
-      'scripts/sano.cjs': 'module.exports = 1;\n',
-      'scripts/roto.js': "'use strict';\nconst x = {;\n",
-      'scripts/roto-dos.cjs': 'function ( {\n',
-      'scripts/modulo.mjs': "import fs from 'node:fs';\nexport default fs;\n",
-      'scripts/modulo-roto.mjs': 'export default {;\n',
-      'paquete/package.json': '{ "type": "module" }\n',
-      'paquete/esm.js': "import fs from 'node:fs';\nexport const y = fs;\n",
-      'paquete/adentro/tambien-esm.js': 'export const z = 1;\n',
-      'paquete/esm-roto.js': 'export const = 1;\n',
-      'scripts/guion.sh': 'echo hola\n',
-      'scripts/guion-roto.sh': 'if true; then\n',
-      'notas.md': '# no se compila\n',
-    };
-    for (const [rel, body] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(copia, rel)), { recursive: true });
-      fs.writeFileSync(path.join(copia, rel), body);
-    }
-    const rutas = Object.keys(files);
-    const before = { spawned: [] };
-    const after = { spawned: [] };
-    const reference = exp.compilan(copia, rutas, aux, { inProcess: false, ...before });
-    const got = exp.compilan(copia, rutas, aux, after);
-    assert.deepStrictEqual(got, reference, 'las mismas fallas, con el mismo texto y en el mismo orden');
-    assert.deepStrictEqual(got.map((f) => f.archivo), ['scripts/roto.js', 'scripts/roto-dos.cjs', 'scripts/modulo-roto.mjs', 'paquete/esm-roto.js', 'scripts/guion-roto.sh'],
-      'frenan los cinco rotos; el .mjs sano y los dos del paquete declarado módulo no se dan por rotos');
-    assert.ok(got.every((f) => f.detalle && !f.detalle.includes(copia)), 'el detalle no lleva la carpeta temporal');
-    // lo que no lanza un proceso: los CommonJS sanos. Lo demás se compila con un proceso por archivo.
-    const base = (list) => list.map((p) => path.relative(copia, p).split(path.sep).join('/')).sort();
-    assert.deepStrictEqual(base(before.spawned), rutas.filter((r) => !r.endsWith('.md') && !r.endsWith('.json')).sort(), 'antes: un proceso por archivo de código');
-    assert.deepStrictEqual(base(after.spawned), ['paquete/adentro/tambien-esm.js', 'paquete/esm-roto.js', 'paquete/esm.js', 'scripts/guion-roto.sh', 'scripts/guion.sh', 'scripts/modulo-roto.mjs', 'scripts/modulo.mjs', 'scripts/roto-dos.cjs', 'scripts/roto.js'],
-      'después: los rotos (para el mismo detalle), los módulos y los .sh; ningún CommonJS sano');
-  } finally {
-    fs.rmSync(copia, { recursive: true, force: true });
-    fs.rmSync(aux, { recursive: true, force: true });
-  }
-});
-
+// Volver a calcular, para cada archivo, qué busca el atajo de cada par de reemplazo cuesta segundos de más sobre el
+// núcleo real.
 test('T45 Export_PairShortcut_ComputedOncePerPair — el atajo de los reemplazos contesta lo mismo que el cálculo de siempre, par por par y texto por texto', () => {
   const exp = require(EXPORTAR);
   const detector = require(DETECTOR);
@@ -734,117 +618,6 @@ test('Export_ReadObjects_InBatchesUnderTheCap', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-// Con una marca de orden de bytes (BOM) delante del `#!`, node no carga el archivo
-// (el `#!` sólo vale en el primer carácter). Un atajo que sacara el BOM y después el `#!` lo daría por compilado.
-test('T44 — un .js con BOM delante del `#!` no se da por compilado en el mismo proceso: decide `node --check`, con el mismo informe', () => {
-  const exp = require(EXPORTAR);
-  const copia = fs.mkdtempSync(path.join(os.tmpdir(), 'export-t44b-'));
-  const aux = fs.mkdtempSync(path.join(os.tmpdir(), 'export-t44b-aux-'));
-  try {
-    fs.mkdirSync(path.join(copia, 'scripts'), { recursive: true });
-    fs.writeFileSync(path.join(copia, 'scripts', 'bom-y-guion.js'), '\uFEFF#!/usr/bin/env node\nconsole.log(1);\n');
-    fs.writeFileSync(path.join(copia, 'scripts', 'solo-bom.js'), "\uFEFF'use strict';\nmodule.exports = 1;\n");
-    fs.writeFileSync(path.join(copia, 'scripts', 'solo-guion.js'), '#!/usr/bin/env node\nconsole.log(1);\n');
-    const rutas = ['scripts/bom-y-guion.js', 'scripts/solo-bom.js', 'scripts/solo-guion.js'];
-    const after = { spawned: [] };
-    const reference = exp.compilan(copia, rutas, aux, { inProcess: false });
-    assert.deepStrictEqual(exp.compilan(copia, rutas, aux, after), reference, 'el mismo informe que un proceso por archivo');
-    assert.deepStrictEqual(after.spawned.map((p) => path.basename(p)), ['bom-y-guion.js'], 'el del BOM con guion va a node --check; los otros dos, en el mismo proceso');
-  } finally {
-    fs.rmSync(copia, { recursive: true, force: true });
-    fs.rmSync(aux, { recursive: true, force: true });
-  }
-});
-
-// ── T83 ───────────────────────────────────────────────
-// Se le pregunta a git, parado en la copia real, por cada carpeta de primer nivel sin nada
-// público: el .gitignore de la copia tiene que ignorarlas todas. Si `gitignore-publico` sólo sacara líneas «!…»
-// y nadie agregara las carpetas que el repo fuente trae y la copia no, en el repo que nace de esa copia un `git add`
-// común las subiría.
-// Sin los ignorados de la máquina de quien corre: sin `core.excludesFile` git lee igual `~/.config/git/ignore`, y una
-// carpeta ignorada ahí daría verde sin que el .gitignore de la copia la nombre.
-const NO_MACHINE_IGNORES = ['-c', 'core.excludesFile=/dev/null'];
-/** ¿git ignora esta ruta, parado en ese repo? (0 sí · 1 no), por lo que dice el repo y nada más. */
-const ignoredIn = (repo, rel) => gitFx(repo, [...NO_MACHINE_IGNORES, 'check-ignore', '-q', rel], { tolerar: true }).status;
-
-// Los nombres raros, sobre la función misma (un árbol con esos nombres no se puede armar en disco en Windows): lo que git
-// leería como patrón va escapado y de verdad ignora ESA carpeta; un salto de línea no se puede escribir y frena.
-test('PublicGitignore_FolderNames_EscapedOrRefused — un nombre con caracteres de patrón se escapa; con un salto de línea, la copia no sale', () => {
-  const ex = require(EXPORTAR);
-  const shape = (texto) => new Map([['.gitignore', { fuente: 'arnes', ruta: '.gitignore', destino: '.gitignore', modo: '100644', datos: Buffer.from(texto, 'utf8') }],
-    ['scripts/hola.js', { fuente: 'arnes', ruta: 'scripts/hola.js', destino: 'scripts/hola.js', modo: '100644', datos: Buffer.from('1\n') }]]);
-  const treeOf = (...rutas) => ({ arboles: { arnes: rutas.map((ruta) => ({ ruta })), 'agent-skills': [] } });
-  // (en Windows `\`, `*`, `?` y un espacio final no pueden estar en el nombre de una carpeta, y git lee `\` como barra:
-  // ahí se mide con los que sí puede haber)
-  const raras = ['con[corchetes]', '#numeral', '!negada', ...(process.platform === 'win32' ? [] : ['con*asterisco', 'con?pregunta', 'con\\barra', 'termina en espacio '])];
-
-  const forma = shape('node_modules/');   // sin salto final: el bloque no se pega a la última línea
-  const ajustes = [];
-  ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'suelto.txt', ...raras.map((d) => `${d}/nota.md`)), forma, ajustes);
-  const texto = forma.get('.gitignore').datos.toString('utf8');
-  assert.ok(texto.startsWith(`node_modules/\n${ex.PRIVATE_FOLDERS_NOTE[0]}\n`), `la línea del repo queda entera y el bloque arranca en la suya:\n${texto}`);
-  assert.strictEqual(ajustes.length, 1, 'un ajuste');
-  // se le pregunta a git, en un repo vacío con ese .gitignore: ignora cada carpeta rara, y no ignora a sus vecinas
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'exportador-ignorados-'));
-  creados.push(repo);
-  gitFx(repo, ['init', '-q', '-b', 'main']);
-  fs.writeFileSync(path.join(repo, '.gitignore'), texto);
-  for (const d of raras) assert.strictEqual(ignoredIn(repo, `${d}/algo-nuevo.txt`), 0, `«${d}/» queda ignorada\n${texto}`);
-  for (const d of ['scripts', 'conXasterisco', 'con1', 'termina en espacio', 'numeral', 'negada', 'otra/con[corchetes]']) {
-    assert.strictEqual(ignoredIn(repo, `${d}/algo-nuevo.txt`), 1, `«${d}/» no es ninguna de las privadas: no se ignora\n${texto}`);
-  }
-
-  // un salto de línea en el nombre (o un retorno de carro): no se escribe media línea ni se saltea la carpeta en silencio
-  const antes = shape('node_modules/\n');
-  for (const nombre of ['con\nsalto', 'con\rretorno']) {
-    assert.throws(() => ex.ignorePrivateFolders(treeOf('scripts/hola.js', `${nombre}/nota.md`), antes, []), /salto de línea/, JSON.stringify(nombre));
-  }
-  assert.strictEqual(antes.get('.gitignore').datos.toString('utf8'), 'node_modules/\n', 'y el .gitignore queda como estaba');
-
-  // las carpetas salen de las DOS fuentes lógicas: una privada que sólo está del lado de agent-skills entra igual
-  const dosFuentes = shape('node_modules/\n');
-  ex.ignorePrivateFolders({ arboles: { arnes: [{ ruta: 'scripts/hola.js' }, { ruta: 'del-arnes/nota.md' }], 'agent-skills': [{ ruta: 'de-skills/nota.md' }] } }, dosFuentes, []);
-  assert.deepStrictEqual(splitPrivateBlock(dosFuentes.get('.gitignore').datos.toString('utf8')).folders, ['/de-skills/', '/del-arnes/']);
-
-  // un .gitignore vacío: el bloque, sin una línea en blanco delante
-  const vacio = shape('');
-  ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'privada/nota.md'), vacio, []);
-  assert.strictEqual(vacio.get('.gitignore').datos.toString('utf8'), `${ex.PRIVATE_FOLDERS_NOTE.join('\n')}\n/privada/\n`);
-  // lo que el .gitignore ya traía queda BYTE A BYTE: saltos de Windows, y bytes que no son UTF-8 (pasarlo por texto los
-  // cambia por el carácter de reemplazo, y esa línea deja de ignorar lo suyo). El bloque va detrás, siempre.
-  const bloque = Buffer.from(`${ex.PRIVATE_FOLDERS_NOTE.join('\n')}\n/privada/\n`, 'utf8');
-  for (const [que, bytes] of [['saltos de Windows y la línea ya escrita', Buffer.from('node_modules/\r\n/privada/\r\n')],
-    ['un byte que no es UTF-8', Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from('/\n')])],
-    ['sin salto final', Buffer.from('node_modules/')]]) {
-    const forma2 = shape('');
-    forma2.set('.gitignore', { ...forma2.get('.gitignore'), datos: bytes });
-    ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'privada/nota.md'), forma2, []);
-    const pegamento = bytes[bytes.length - 1] === 0x0a ? Buffer.alloc(0) : Buffer.from('\n');
-    assert.ok(forma2.get('.gitignore').datos.equals(Buffer.concat([bytes, pegamento, bloque])), `${que}: lo de antes, intacto, y el bloque detrás`);
-  }
-
-  // una carpeta privada que sólo difiere en mayúsculas de una que sale: en Mac y en Windows git aplica el .gitignore sin
-  // distinguir la caja, y su línea ignoraría la pública entera. No se escribe: la copia no sale, nombrando las dos.
-  const caja = shape('node_modules/\n');
-  assert.throws(() => ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'Scripts/nota.md'), caja, []), /Scripts.*scripts|scripts.*Scripts/);
-  assert.strictEqual(caja.get('.gitignore').datos.toString('utf8'), 'node_modules/\n', 'y el .gitignore queda como estaba');
-  // el .gitignore unido de dos repos físicos no es de ninguna fuente: su ajuste se anota del lado del arnés
-  const unido = shape('node_modules/\n');
-  unido.set('.gitignore', { ...unido.get('.gitignore'), fuente: null });
-  const ajustesUnido = [];
-  ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'privada/nota.md'), unido, ajustesUnido);
-  assert.deepStrictEqual(ajustesUnido.map((a) => `${a.transformacion} ${a.archivo}`), ['gitignore-publico arnes/.gitignore']);
-
-  // nada que sumar (todo lo del árbol sale), o sin .gitignore en la copia: ni cambio ni ajuste
-  const igual = shape('node_modules/\n');
-  const sinAjustes = [];
-  ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'suelto.txt'), igual, sinAjustes);
-  assert.strictEqual(igual.get('.gitignore').datos.toString('utf8'), 'node_modules/\n');
-  const sinArchivo = new Map([['scripts/hola.js', igual.get('scripts/hola.js')]]);
-  ex.ignorePrivateFolders(treeOf('scripts/hola.js', 'privada/nota.md'), sinArchivo, sinAjustes);
-  assert.ok(!sinArchivo.has('.gitignore') && sinAjustes.length === 0, 'sin .gitignore en la copia no se inventa uno');
 });
 
 // ── T36 · el exportador es un control: clasifica y no arma ──────────────────────────────────

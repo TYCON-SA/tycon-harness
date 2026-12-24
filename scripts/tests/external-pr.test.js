@@ -1031,3 +1031,21 @@ test('T38 ConsultasQueSoloLeen_NombranMerge_NoFrenan — y las órdenes siguen f
     assert.ok(l.length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
   }
 });
+
+// 🔴 Falla con (T-1956): que un `gh` de lectura lanzado por la palabra de un bucle (`for … do gh run list …`) cuente como
+//    lanzado por otro programa, y el comando frene como un merge que no se lee entero sólo por nombrar «merge» en un campo.
+//    Y con que el arreglo suelte el merge, el encolado o la escritura por la API dentro del mismo bucle.
+test('T39 Bucle_GhQueSoloLee_ConLaPalabraMerge_NoFrena — y lo que mergea en el bucle sigue frenando — @fix-T-1956', () => {
+  const leer = require(LECTOR).leer;
+  for (const cmd of [
+    'for s in queued in_progress; do gh run list -R acme/arnes -s $s --json event --jq \'.[]|select(.event!="merge_group")\'; done',
+    'for r in 11 12; do gh run view $r -R acme/arnes --log | grep -c merge; done',
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+  for (const cmd of [
+    'for n in 1 2; do gh pr merge $n -R acme/arnes --merge; done',
+    'for n in 1 2; do gh api graphql -f query=\'mutation{enqueuePullRequest(input:{pullRequestId:"PR_x"}){clientMutationId}}\'; done',
+    'ls | xargs -I{} gh pr merge {} -R acme/arnes',
+    'for v in merge; do gh pr $v 5 -R acme/arnes; done',
+    'for n in 5; do gh api -X PUT repos/acme/arnes/pulls/$n/merge; done',
+  ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
+});
