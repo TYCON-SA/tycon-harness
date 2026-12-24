@@ -323,13 +323,16 @@ function linkResolvesTo(ctx, tree) {
  * Una biblioteca vieja no conoce la opción y contesta con su aviso de siempre: sólo vale una ruta que
  * existe. Sin poder preguntar, null: es un dato de `doctor`, no decide nada.
  */
+/** `{ dir }` con la copia vieja, `{}` sin ella, o `{ reason }` si no se pudo mirar: «no pude» no es «no hay». */
 function separateSkills(ctx, tree) {
   const lib = path.join(tree, 'scripts', 'lib', 'canonical-path.js');
-  if (!fs.existsSync(lib)) return null;
+  if (!fs.existsSync(lib)) return {};
   const r = spawnSync(process.execPath, [lib, '--separate-skills-clone', '--clone', tree, '--home', ctx.home], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 30000 });
+  if (r.error || r.status !== 0) return { reason: r.error ? (r.error.code || r.error.message) : `canonical-path.js salió ${r.status}${r.signal ? ` (${r.signal})` : ''}` };
   const out = String(r.stdout || '').trim();
-  if (r.status !== 0 || !out || out.includes('\n') || !path.isAbsolute(out)) return null;
-  try { return fs.statSync(out).isDirectory() ? out : null; } catch (_) { return null; }
+  if (!out) return {};
+  if (out.includes('\n') || !path.isAbsolute(out)) return { reason: `canonical-path.js contestó algo que no es una ruta: ${out.split('\n')[0].slice(0, 120)}` };
+  try { return fs.statSync(out).isDirectory() ? { dir: out } : {}; } catch (e) { return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? {} : { reason: `${out}: ${e.code || e.message}` }; }
 }
 
 /**
@@ -342,9 +345,10 @@ function separateSkills(ctx, tree) {
 function twoCopiesItems(ctx, tree, state) {
   const items = [];
   const separate = separateSkills(ctx, tree);
-  if (separate) {
+  if (separate.reason) items.push({ level: 'warn', text: `no pude mirar si esta máquina tiene una copia vieja de las skills aparte del árbol ${tree}: ${separate.reason}` });
+  else if (separate.dir) {
     const first = state.mode === 'developer' ? 'harness.js link --managed y después ' : '';
-    items.push({ level: 'warn', text: `dos copias de las skills: esta máquina las lee de ${separate} (la copia vieja de agent-skills), aparte del árbol ${tree}. Ya no se pasan solas a una sola copia: ${first}harness.js migrate --to-home deja una, con lo personal adentro` });
+    items.push({ level: 'warn', text: `dos copias de las skills: esta máquina las lee de ${separate.dir} (la copia vieja de agent-skills), aparte del árbol ${tree}. Ya no se pasan solas a una sola copia: ${first}harness.js migrate --to-home deja una, con lo personal adentro` });
   }
   const skills = ((state && state.sources) || []).find((s) => s && s.name === 'agent_skills');
   if (!skills || !skills.dir) return items;

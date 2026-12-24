@@ -2474,6 +2474,16 @@ test('T38·módulo · los avisos de dos copias: el camino del modo desarrollador
   const bare = path.join(home, 'bare-tree');
   fs.mkdirSync(bare, { recursive: true });
   assert.deepStrictEqual(H.twoCopiesItems(ctx, bare, { mode: 'managed', sources: [] }), []);
+  // canonical-path que falla o contesta algo que no es una ruta: «no pude mirar», no «no hay»; espejo: contesta nada
+  const answering = (name, body) => {
+    const dir = path.join(home, name);
+    fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'canonical-path.js'), body);
+    return text(H.twoCopiesItems(ctx, dir, { mode: 'managed', sources: [] }));
+  };
+  assert.match(answering('failing-tree', 'process.exit(3);\n'), /^warn:no pude mirar si esta máquina tiene una copia vieja de las skills .*salió 3/);
+  assert.match(answering('relative-tree', 'console.log("relativa/skills");\n'), /^warn:no pude mirar si esta máquina tiene una copia vieja .*no es una ruta/);
+  assert.strictEqual(answering('silent-tree', '\n'), '', 'sin respuesta: no hay copia vieja');
   // la fuente agent_skills es un bucle de enlaces: realpath no da ENOENT, se dice «no pude mirar»
   const loopA = path.join(home, 'loop-a'), loopB = path.join(home, 'loop-b');
   fs.symlinkSync(loopB, loopA); fs.symlinkSync(loopA, loopB);
@@ -2503,6 +2513,9 @@ test('T38·módulo · un módulo retirado de la copia fija: sólo con la lista d
   fs.mkdirSync(path.join(fixedDir, 'program', 'harness'), { recursive: true });
   fs.writeFileSync(piece('still.js').where, '// sigue\n');
   assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, piece('still.js')), false, 'si está en el disco no es retirado: lo saca copyBootstrap');
+  // un archivo donde va la carpeta (ENOTDIR): el módulo tampoco está
+  const asFile = { kind: 'file', where: path.join(fixedDir, 'program', 'harness', 'still.js', 'gone.js'), id: 'program/harness/still.js/gone.js' };
+  assert.strictEqual(H.retiredFixedCopyPiece(ctx, withList, asFile), true, 'ENOTDIR también es «no está»');
   if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
     // la carpeta no se deja mirar: no es «no está»
     const locked = path.join(fixedDir, 'program', 'harness');
@@ -2543,6 +2556,10 @@ test('T38·módulo · pasteArg: comillas sólo cuando hacen falta, las mismas qu
   assert.strictEqual(sources.pasteArg('con espacio.md'), '"con espacio.md"');
   assert.strictEqual(sources.pasteArg('a;$(rm -rf x).md'), "'a;$(rm -rf x).md'");
   assert.strictEqual(sources.pasteArg("it's $x"), "'it'\\''s $x'");
+  // adelante, `~` y `=` los expande el shell: van entre comillas; en el medio, no
+  assert.strictEqual(sources.pasteArg('~x.md'), '"~x.md"');
+  assert.strictEqual(sources.pasteArg('=ls'), '"=ls"');
+  assert.strictEqual(sources.pasteArg('a=b~c.md'), 'a=b~c.md');
   assert.strictEqual(sources.gitAt('/c/con espacio', 'darwin'), 'git -C "/c/con espacio"', 'gitAt no cambió');
   assert.strictEqual(sources.gitAt('/plain/dir', 'darwin'), 'git -C /plain/dir');
 });

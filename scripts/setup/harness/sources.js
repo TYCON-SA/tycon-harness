@@ -86,10 +86,11 @@ function slashed(p, platform) {
 function gitAt(dir, platform = process.platform) {
   return `git -C ${pasteArg(platform === 'win32' ? slashed(dir, platform) : String(dir))}`;
 }
-/** Un argumento de un comando para pegar, con comillas sólo si las necesita (las mismas reglas que `gitAt`). */
+/** Un argumento de un comando para pegar, con comillas sólo si las necesita (las mismas reglas que `gitAt`). Un `~` o
+ *  un `=` adelante los expande el shell (zsh: `=x` es la ruta de un comando): esos van siempre entre comillas. */
 function pasteArg(text) {
   const d = String(text);
-  if (/^[\p{L}\p{M}\p{N}_@%+=:./~-]+$/u.test(d)) return d;
+  if (/^[\p{L}\p{M}\p{N}_@%+:./-][\p{L}\p{M}\p{N}_@%+=:./~-]*$/u.test(d)) return d;
   return /["$`\\!]/.test(d) ? `'${d.replace(/'/g, "'\\''")}'` : `"${d}"`;
 }
 
