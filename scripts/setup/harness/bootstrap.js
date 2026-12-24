@@ -23,7 +23,8 @@
 //   del programa que pasó la salud—: no dependen de que el árbol arranque ni de que exista.
 //   Cualquier fallo → exit ≠ 0 (y una línea en startup.log con el motivo), para que la línea caiga al respaldo.
 //
-// 🔴 AUTÓNOMO: cero `require` del árbol — sólo módulos de Node. Es lo que sobrevive al árbol roto. Se refresca desde el
+// 🔴 AUTÓNOMO: cero `require` del árbol — sólo módulos de Node. Es lo que sobrevive al árbol roto. De al lado toma sólo
+// tycon-home.js y el `mkdir` del candado de lock.js, si están y cargan; sin ellos, lo suyo. Se refresca desde el
 // árbol sólo cuando un `update` pasó la comprobación de salud o en `install`; `doctor` compara su sha256 con el estado.
 
 const NODE_FLOOR = 20;
@@ -88,7 +89,8 @@ const LEGACY_PLACE_NAME = 'tycon-claude-guides';
 // sin la carpeta de Claude Code (casa propia y sin places.json) no hay lugar que mirar: el árbol sale del estado
 const LINK = fromTh('placePath') || absOrNull(PLACES.place) || (CLAUDE_DIR ? path.join(CLAUDE_DIR, PLACE_NAME) : null);
 const LEGACY_LINK = fromTh('legacyPlacePath') || absOrNull(PLACES.legacy_place) || (CLAUDE_DIR ? path.join(CLAUDE_DIR, LEGACY_PLACE_NAME) : null);
-// La regla del candado es la de lock.js (que esta copia no puede cargar); una prueba compara las dos y sus constantes.
+// La regla del candado es la de lock.js, escrita acá: sin lock.js al lado el lanzador decide igual. Una prueba compara
+// las dos y sus constantes.
 const STALE_MS = 10 * 60 * 1000;            // dueño de otra máquina o ilegible: la edad de siempre
 const HARD_STALE_MS = 2 * 60 * 60 * 1000;   // dueño que parece vivo: el tope para un pid reusado sin reinicio
 const BOOT_MARGIN_MS = 5 * 60 * 1000;       // el margen sobre la hora de arranque de la máquina
@@ -139,7 +141,22 @@ function lockOwnerDead() {
 }
 function olderThan(p, ms) { try { return Date.now() - fs.statSync(p).mtimeMs > ms; } catch (_) { return false; } }
 function mtimeOf(p) { try { return fs.statSync(p).mtimeMs; } catch (_) { return null; } }
-function mkdirExclusive(p) { try { fs.mkdirSync(p); return true; } catch (e) { if (e && e.code === 'EEXIST') return false; throw e; } }
+function ownMkdirExclusive(p) { try { fs.mkdirSync(p); return true; } catch (e) { if (e && e.code === 'EEXIST') return false; throw e; } }
+/**
+ * El `mkdir` del candado: el de lock.js, que reintenta el EPERM pasajero de Windows, buscado como tycon-home.js (en la
+ * copia fija del programa o al lado) la primera vez que se toma el candado. Cargarlo no escribe nada: la guarda que le
+ * pone a state.js sólo actúa dentro de su `withLock`, que acá no corre. Sin lock.js, si no carga o si no trae la
+ * función (una copia fija de antes), el propio, sin reintento. Devuelve `{ from: 'lock.js' | 'propia', fn }`.
+ */
+let lockMkdirChoice = null;
+function lockMkdir() {
+  if (lockMkdirChoice) return lockMkdirChoice;
+  // la que falta, no carga o no trae la función: la que sigue
+  const from = (load) => { try { const m = load(); return m && typeof m.mkdirExclusive === 'function' ? m.mkdirExclusive : null; } catch (_) { return null; } };
+  const fn = from(() => require(path.join(__dirname, 'program', 'harness', 'lock.js'))) || from(() => require(path.join(__dirname, 'lock.js')));
+  return (lockMkdirChoice = fn ? { from: 'lock.js', fn } : { from: 'propia', fn: ownMkdirExclusive });
+}
+function mkdirExclusive(p) { return lockMkdir().fn(p); }
 /**
  * Por qué se pisa un candado cuyo dueño no murió: null, 'boot', 'hard-cap' o 'age'. La misma función que
  * `orphanReason` de lock.js: con el dueño vivo en esta máquina la edad de 10 minutos no cuenta; lo liberan el arranque
@@ -342,4 +359,4 @@ if (require.main === module) {
   process.exitCode = code;
 }
 
-module.exports = { main, recoverDeveloper, NODE_FLOOR, acquireLock, releaseLock, orphanReason, STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS };
+module.exports = { main, recoverDeveloper, NODE_FLOOR, acquireLock, releaseLock, lockMkdir, orphanReason, STALE_MS, HARD_STALE_MS, BOOT_MARGIN_MS };

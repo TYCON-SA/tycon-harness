@@ -885,6 +885,96 @@ test('T8 BootstrapLock_SameRuleAsLockJs @story-8.223 @ac-1 @ac-2 @ac-3 @ac-4 @ac
   assert.ok(!fs.existsSync(p.lockDir), 'el lanzador no soltó su propio candado');
 });
 
+test('T8c BootstrapLock_UsesLockJsMkdir_RetriesWindowsEperm @T-2237 — con lock.js al lado, el lanzador toma el candado con su mkdir, que reintenta el EPERM pasajero de Windows', () => {
+  const lock = mod('lock');
+  const home = casa('t8c-2237');
+  const boot = bootstrapFor(home);
+  const choice = boot.lockMkdir();
+  assert.strictEqual(choice.from, 'lock.js', `el lanzador no usa el mkdir de lock.js: ${choice.from}`);
+  assert.strictEqual(choice.fn, lock.mkdirExclusive, 'el lanzador usa otra función, no la de lock.js');
+  const lockDir = mod('state').paths(home).lockDir;
+  const saved = { ...lock.forTests };
+  let epermLeft = 2;
+  try {
+    lock.forTests.platform = () => 'win32';
+    lock.forTests.nap = () => {};
+    lock.forTests.mkdir = (p) => {
+      if (p === lockDir && epermLeft > 0) { epermLeft -= 1; throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); }
+      return fs.mkdirSync(p);
+    };
+    const r = boot.acquireLock();
+    assert.strictEqual(r.ok, true, `el lanzador no reintentó el EPERM: ${JSON.stringify(r)}`);
+    assert.strictEqual(epermLeft, 0, 'el mkdir de lock.js no pasó por los dos EPERM');
+    boot.releaseLock(r);
+  } finally { Object.assign(lock.forTests, saved); }
+  assert.ok(!fs.existsSync(lockDir), 'el lanzador no soltó su candado');
+});
+
+/**
+ * El lanzador como copia fija en el estado de siempre (<home>/.claude/.tycon-pipeline/harness/bootstrap.js), con lo que
+ * diga `program` en program/harness/ (nombre → texto), cargado con HOME en `home`.
+ */
+function fixedBootstrapFor(home, program) {
+  const fixedDir = path.join(home, '.claude', '.tycon-pipeline', 'harness');
+  fs.mkdirSync(path.join(fixedDir, 'program', 'harness'), { recursive: true });
+  const file = path.join(fixedDir, 'bootstrap.js');
+  fs.copyFileSync(path.join(MODULES, 'bootstrap.js'), file);
+  for (const [name, text] of Object.entries(program)) fs.writeFileSync(path.join(fixedDir, 'program', 'harness', name), text);
+  const restoreHome = ponerCarpetaPersonal(home);
+  const savedTyconHome = process.env.TYCON_HOME; delete process.env.TYCON_HOME;
+  try { return { boot: require(file), programDir: path.join(fixedDir, 'program', 'harness') }; } finally {
+    restoreHome();
+    if (savedTyconHome === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = savedTyconHome;
+  }
+}
+const epermError = () => Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+
+test('T8d BootstrapLock_FixedCopy_UsesProgramLockJs @T-2237 — en la copia fija, el lanzador usa el mkdir del lock.js de program/harness y reintenta el EPERM', () => {
+  const home = casa('t8d-2237');
+  const program = {};
+  for (const name of ['tycon-home.js', 'state.js', 'lock.js']) program[name] = fs.readFileSync(path.join(MODULES, name), 'utf8');
+  const { boot, programDir } = fixedBootstrapFor(home, program);
+  const fixedLock = require(path.join(programDir, 'lock.js'));
+  const choice = boot.lockMkdir();
+  assert.strictEqual(choice.from, 'lock.js', `el lanzador de la copia fija no usa el mkdir de lock.js: ${choice.from}`);
+  assert.strictEqual(choice.fn, fixedLock.mkdirExclusive, 'el lanzador de la copia fija no usa el lock.js de su programa');
+  const saved = { ...fixedLock.forTests };
+  let epermLeft = 2;
+  let r;
+  try {
+    fixedLock.forTests.platform = () => 'win32';
+    fixedLock.forTests.nap = () => {};
+    fixedLock.forTests.mkdir = (p) => {
+      if (path.basename(p) === 'harness.lock' && epermLeft > 0) { epermLeft -= 1; throw epermError(); }
+      return fs.mkdirSync(p);
+    };
+    r = boot.acquireLock();
+  } finally { Object.assign(fixedLock.forTests, saved); }
+  assert.strictEqual(r.ok, true, `el lanzador de la copia fija no reintentó el EPERM: ${JSON.stringify(r)}`);
+  assert.strictEqual(epermLeft, 0, 'el mkdir de lock.js no pasó por los dos EPERM');
+  boot.releaseLock(r);
+});
+
+test('T8e BootstrapLock_WithoutUsableLockJs_OwnMkdirNoRetry @T-2237 — sin lock.js, con uno viejo sin la función o con uno roto: el mkdir propio, y un EPERM no se reintenta', () => {
+  for (const [name, program] of [['sin-lock', {}], ['lock-viejo', { 'lock.js': 'module.exports = { acquire() {} };\n' }], ['lock-roto', { 'lock.js': 'throw new Error("roto");\n' }]]) {
+    const { boot } = fixedBootstrapFor(casa(`t8e-2237-${name}`), program);
+    assert.strictEqual(boot.lockMkdir().from, 'propia', `${name}: el lanzador no usó su mkdir propio`);
+    const realMkdir = fs.mkdirSync;
+    let eperms = 0;
+    let r;
+    try {
+      fs.mkdirSync = function mkdirWithEperm(p, ...rest) {
+        if (path.basename(p) === 'harness.lock') { eperms += 1; throw epermError(); }
+        return realMkdir.call(fs, p, ...rest);
+      };
+      r = boot.acquireLock();
+    } finally { fs.mkdirSync = realMkdir; }
+    assert.strictEqual(r.ok, false, `${name}: tomó el candado con el EPERM: ${JSON.stringify(r)}`);
+    assert.match(r.reason, /no pude tomar harness\.lock: EPERM/, `${name}: ${JSON.stringify(r)}`);
+    assert.strictEqual(eperms, 1, `${name}: el mkdir propio reintentó el EPERM (${eperms} intentos)`);
+  }
+});
+
 test('T10 Lock_DisplacedOwner_ReleaseKeepsNewLock_WriteAborts @story-8.223 @ac-4 — el desplazado no suelta el candado del nuevo', () => {
   const lock = mod('lock');
   const home = casa('t10-8223');
