@@ -50,7 +50,10 @@ SEC="secu""rity"
 # ── el mundo: HOME falso, un repo con el catálogo y un repo de juguete con guiones guardados ──────
 # 🔴 El repo de juguete NO va en una carpeta temporal: ahí el freno ya lee los guiones con el análisis de siempre y esta
 # suite daría verde sin medir la capa de los guiones guardados. Va dentro de la copia del repo o, si la copia misma está
-# en una carpeta temporal (el árbol armado para medir), en el HOME. Si no hay ninguna, no se mide.
+# en una carpeta temporal (el árbol armado para medir), en el HOME. Si no hay ninguna, no se mide. Lleva el prefijo común
+# de esas carpetas (scripts/tests/lib/repo-test-area.js): la prueba que mira si la raíz de la copia quedó como estaba la
+# saltea cuando las dos corren a la vez.
+AREA_PREFIJO="$(node "$AQUI/scripts/tests/lib/repo-test-area.js" prefix)" || { echo "❌ prod-saved: no pude leer el prefijo de las carpetas de prueba"; exit 1; }
 es_temporal(){ case "$1" in /tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*|*/scratchpad/*) return 0 ;; esac
   [ -n "${TMPDIR:-}" ] && case "$1" in "${TMPDIR%/}"/*) return 0 ;; esac; return 1; }
 FUERA=""
@@ -58,7 +61,7 @@ for base in "$AQUI" "${HOME:-}"; do
   [ -n "$base" ] && [ -d "$base" ] && [ -w "$base" ] || continue
   base="$(cd "$base" && pwd -P)"
   es_temporal "$base/" && continue
-  FUERA="$(mktemp -d "$base/.prod-saved-XXXXXX")" && break
+  FUERA="$(mktemp -d "$base/${AREA_PREFIJO}prod-saved-XXXXXX")" && break
 done
 if [ -z "$FUERA" ]; then
   echo "⏭ prod-saved: NO MEDIDO — no encontré una carpeta que el freno no tome por temporal (ni la copia del repo ni el HOME)."

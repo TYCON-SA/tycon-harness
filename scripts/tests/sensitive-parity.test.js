@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { isRepoArea } = require('./lib/repo-test-area.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'run-base-controls.sh');
@@ -88,9 +89,10 @@ test('T9 SensitiveParity_CIyFrenoLocal_MismaDecision @story-8.347 @ac-9: la CI y
   const trackedFiles = new Set(tracked.stdout.split('\0').filter(Boolean));
   const skipped = [];
   for (const rel of [...new Set(ls.stdout.split('\0').filter(Boolean))]) {
-    // la carpeta de trabajo que prod-saved-scripts.test.sh arma en la raíz del repo mientras corre (con un guion sin
-    // permiso de lectura, a propósito) no es del arnés: si las dos suites caen en la misma tanda, copiarla da EACCES
-    if (/^\.prod-saved-/.test(rel) && !trackedFiles.has(rel)) { skipped.push(rel); continue; }
+    // las carpetas que otras pruebas arman en la raíz del repo mientras corren (scripts/tests/lib/repo-test-area.js; la de
+    // prod-saved-scripts.test.sh, con un guion sin permiso de lectura a propósito) no son del arnés: si las dos suites
+    // caen en la misma tanda, copiarla da EACCES
+    if (isRepoArea(rel) && !trackedFiles.has(rel)) { skipped.push(rel); continue; }
     const src = path.join(ROOT, rel);
     let st;
     try { st = fs.lstatSync(src); } catch (_) { continue; }

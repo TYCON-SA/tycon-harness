@@ -25,6 +25,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { sh } = require('./lib/shell-path.js');
+const { makeRepoArea } = require('./lib/repo-test-area.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
@@ -43,7 +44,9 @@ const SALTEAR = (CASAS_DEL_ARNES.some((c) => raiz === path.resolve(c) || raiz.st
   && `NO MEDIDO — el repo vive en una carpeta del arnés de la casa (${raiz}): no escribo archivos de juguete ahí`)
   || (enTemporal && `NO MEDIDO — el repo vive en la carpeta temporal (${raiz}): ahí el freno lee todo y no se ve la diferencia`);
 const CASA = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-content-casa-'));
-const AREA = SALTEAR ? null : fs.mkdtempSync(path.join(ROOT, '.prod-guard-stale-content-'));
+// con el prefijo común de esas carpetas: la prueba que mira si la raíz de la copia quedó como estaba la saltea cuando
+// las dos corren a la vez
+const AREA = SALTEAR ? null : makeRepoArea(ROOT, 'prod-guard-stale-content');
 test.after(() => {
   if (AREA) fs.rmSync(AREA, { recursive: true, force: true });
   fs.rmSync(CASA, { recursive: true, force: true });
