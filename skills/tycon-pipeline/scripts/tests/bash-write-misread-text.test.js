@@ -743,6 +743,12 @@ test('T25 JoinPath_DecideComoLaRutaQueArma @ficha-T-2114', () => {
   assert.strictEqual(decide('PowerShell', 'Set-Content -Path (Join-Path $HOME "notas.txt") -Value x'), 'pasa', 'un archivo suelto en la casa pasa');
 });
 
+/**
+ * Una ruta de Windows en la forma que la lee la consola: bash toma cada `\` sin comillas como un escape (`C:\Users\x`
+ * le llega como `C:Usersx`), y un agente en Windows la escribe con `/`. En Mac y Linux queda igual.
+ */
+const conBarras = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
+
 /** Una casa de prueba con la casa del arnés (`<HOME>/.tycon`, con su estado) y quien juzga un comando adentro de ella. */
 function harnessHomeScene(e, name) {
   const lab = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba(name);
@@ -766,7 +772,7 @@ test('T26 CasaDelArnes_NoEsCarpetaDeConstancias', () => {
   const { harnessHome, judge } = harnessHomeScene(e, 'texto-mal-leido-casa');
   const repoRecords = path.join(e.producto, '.tycon');
   fs.mkdirSync(repoRecords, { recursive: true });
-  const readIn = (d) => `cd ${d} && ls -la; for l in harness previous; do echo "$l -> $(readlink $l)"; node -e 'console.log(process.argv[1])' ${d}/$l/.tycon-release.json; done`;
+  const readIn = (dir) => { const d = conBarras(dir); return `cd ${d} && ls -la; for l in harness previous; do echo "$l -> $(readlink $l)"; node -e 'console.log(process.argv[1])' ${d}/$l/.tycon-release.json; done`; };
   for (const d of [harnessHome, '~/.tycon']) assert.ok(!judge(readIn(d)).includes(CONSTANCIA), `leer parado en la casa del arnés (${d}): ${judge(readIn(d))}`);
   assert.ok(judge(readIn(repoRecords)).includes(CONSTANCIA), 'parado en la carpeta .tycon de un repo sigue frenando');
   // la casa de la persona que es un repo: su `.tycon` es también la de un repo, y cuenta
@@ -784,34 +790,36 @@ test('T27 CarpetaTrash_NoEsElProgramaQueBorra', () => {
   const e = escena();
   const { harnessHome, stateDir, judge } = harnessHomeScene(e, 'texto-mal-leido-trash');
   const BORRADO = 'BORRADO DEL ESTADO DEL PIPELINE';
-  const trashDir = path.join(harnessHome, 'trash');
+  const trashDir = conBarras(path.join(harnessHome, 'trash'));
+  const state = conBarras(stateDir);
+  const stateHarness = conBarras(path.join(stateDir, 'harness'));
   for (const c of [
-    `ls -la ${path.join(stateDir, 'harness')} ${trashDir}; ls ${stateDir} | grep -i -E "swap|journal|link"`,
+    `ls -la ${stateHarness} ${trashDir}; ls ${state} | grep -i -E "swap|journal|link"`,
     'ls ~/.tycon/trash; ls ~/.tycon/state',
-    `du -sh ${trashDir} ${stateDir}`,
+    `du -sh ${trashDir} ${state}`,
   ]) assert.ok(!judge(c).includes(BORRADO), `una lectura no borra el estado: ${c}`);
   for (const c of [
-    `trash ${stateDir}`,
-    `/usr/bin/trash ${stateDir}`,
-    `sudo /bin/rm -rf ${stateDir}`,
-    `ls ${trashDir}; /bin/rm -rf ${stateDir}`,
-    `ls ${trashDir} && /bin/mv ${stateDir} ${trashDir}`,
-    `echo /bin/rm -rf ${stateDir} | sh`,
-    `printf '/usr/bin/trash ${stateDir}' | bash`,
-    `eval "$(echo /bin/rm -rf ${stateDir})"`,
-    `$(echo /bin/rm) -rf ${stateDir}`,
-    `\`ls /bin/rm\` -rf ${stateDir}`,
-    `echo /bin/rm -rf ${stateDir} > borra.sh; sh borra.sh`,
-    `X=";ls" /bin/rm -rf ${stateDir}`,
-    `rg --pre /bin/rm a ${stateDir}`,
-    `eval "$(true; echo /bin/rm -rf ${stateDir})"`,
-    `$(:; echo /bin/rm) -rf ${stateDir}`,
-    `\`:; echo /bin/rm\` -rf ${stateDir}`,
-    `bash <(:; echo /bin/rm -rf ${stateDir})`,
-    `echo >a.sh /bin/rm -rf ${stateDir}; sh a.sh`,
-    `env V=a\\;ls /bin/rm -rf ${stateDir}`,
-    `{\necho /bin/rm -rf ${stateDir}\n} | sh`,
-    `ls ${stateDir} | xargs /bin/rm -rf`,
-    `alias ls=/bin/rm; ls ${stateDir}`,
+    `trash ${state}`,
+    `/usr/bin/trash ${state}`,
+    `sudo /bin/rm -rf ${state}`,
+    `ls ${trashDir}; /bin/rm -rf ${state}`,
+    `ls ${trashDir} && /bin/mv ${state} ${trashDir}`,
+    `echo /bin/rm -rf ${state} | sh`,
+    `printf '/usr/bin/trash ${state}' | bash`,
+    `eval "$(echo /bin/rm -rf ${state})"`,
+    `$(echo /bin/rm) -rf ${state}`,
+    `\`ls /bin/rm\` -rf ${state}`,
+    `echo /bin/rm -rf ${state} > borra.sh; sh borra.sh`,
+    `X=";ls" /bin/rm -rf ${state}`,
+    `rg --pre /bin/rm a ${state}`,
+    `eval "$(true; echo /bin/rm -rf ${state})"`,
+    `$(:; echo /bin/rm) -rf ${state}`,
+    `\`:; echo /bin/rm\` -rf ${state}`,
+    `bash <(:; echo /bin/rm -rf ${state})`,
+    `echo >a.sh /bin/rm -rf ${state}; sh a.sh`,
+    `env V=a\\;ls /bin/rm -rf ${state}`,
+    `{\necho /bin/rm -rf ${state}\n} | sh`,
+    `ls ${state} | xargs /bin/rm -rf`,
+    `alias ls=/bin/rm; ls ${state}`,
   ]) assert.ok(judge(c).includes(BORRADO), `borrar o mover el estado sigue frenando: ${c} → ${judge(c).split('\n')[0]}`);
 });
