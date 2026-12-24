@@ -142,6 +142,18 @@ t('qué habría que cambiar: la historia describe los archivos supuestos mal, el
   assert.ok(!/atdd-preedit/.test(todo), 'un freno que frenó una sola vez no es un patrón');
 });
 
+t('qué le faltó: un plan rechazado por demasiado complicado se nombra en palabras de la persona (T-2220)', () => {
+  const { estado, runDir } = escenario();
+  const res = path.join(estado, 'plan-review', 'revisora', 'resultados');
+  for (const f of fs.readdirSync(res)) {
+    const p = path.join(res, f);
+    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').split('suposicion-falsa').join('demasiado-complicado'));
+  }
+  const inf = R.informe({ runDir, stateDir: estado });
+  assert.strictEqual(inf.plan.lente_principal, 'demasiado-complicado');
+  assert.match(inf.falto.join('\n'), /lo que más se repitió: el plan era más grande que el problema/);
+});
+
 t('sin la revisión del plan registrada, dice «no medido» y no inventa cero rechazos', () => {
   const { estado, runDir } = escenario({ conRevisiones: false });
   const inf = R.informe({ runDir, stateDir: estado });

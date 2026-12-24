@@ -438,8 +438,8 @@ function decide(list, ctx) {
 // y en UserPromptSubmit para entregar lo que terminó de fondo). Cuáles corre lo decide `decide`, con las reglas de
 // siempre, y se escribe en la lista de la carpeta del estado (startup-notices.claude.json). Apagada, queda todo como
 // antes: cada aviso con su registro, y el gancho único se saca si estaba.
-// Por ahora nace apagada (STARTUP_DISPATCH_DEFAULT): se prende por máquina con TYCON_STARTUP_DISPATCH=1.
-const STARTUP_DISPATCH_DEFAULT = false;
+// Nace prendida (STARTUP_DISPATCH_DEFAULT): se apaga por máquina con TYCON_STARTUP_DISPATCH=0.
+const STARTUP_DISPATCH_DEFAULT = true;
 const STARTUP_SPEC = '@tcg:startup-notices.js';
 const STARTUP_DISPATCHER = Object.freeze([
   Object.freeze({ event: 'SessionStart', matcher: '', spec: STARTUP_SPEC, when: 'always', platforms: Object.freeze({ windows: true }), effect: 'warns', label: 'gancho único de los avisos de arranque (corre los avisos en un solo proceso)' }),

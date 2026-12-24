@@ -1927,6 +1927,7 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
   const C = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
   const D = path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js');
   const { arbolDelGuion } = require('./lib/window-passed.js');
+  const { logPath } = require(path.join(RAIZ, 'scripts', 'lib', 'signature-log.js'));
   // cada firma `guion` con su comando completo, en la forma canónica que la ventana reconoce
   const GUIONES = [
     ['plan-approval', ['node', M, 'complete-step', 'approve-plan', '--approved', 'dale, seguí']],
@@ -1983,7 +1984,7 @@ test('T28 FrenoDeSeguridad_RenglonForjado_NoApruebaNada @story-8.139 @ac-28 — 
     const w = ow.verificar({ plataforma: 'win32', firma, argv: palabras.slice(1), pid: 301, arbol: arbolDelGuion(home, cmd, 'win32'), casa: home });
     assert.ok(!w.ok, `${firma} (Windows): firmó`);
     assert.match(w.motivo, negada, `${firma} (Windows): ${w.motivo}`);
-    assert.ok(!fs.existsSync(path.join(require(path.join(LIB, 'state-dir.js')).stateDir(home), 'gates.log')), `${firma}: escribió en el registro`);
+    assert.ok(!fs.existsSync(logPath(home)), `${firma}: escribió en el registro`);
   }
 });
 

@@ -931,7 +931,7 @@ test('T13 8.215-ModoPlan_SinCambios @story-8.215 @ac-7', async () => {
       if (prompt.includes(`LENTE DEL PLAN: ${muerta}`)) return null;
       return { lens: 'x', findings: [] };
     });
-  assert.equal(pedidos.length, 4, 'las cuatro lentes del plan');
+  assert.equal(pedidos.length, 5, 'las cinco lentes del plan');
   for (const p of pedidos) {
     assert.doesNotMatch(p, /caza-|status --porcelain|CONTRA QUÉ SE COMPARA/, 'el plan no pide base ni prueba guardada');
   }

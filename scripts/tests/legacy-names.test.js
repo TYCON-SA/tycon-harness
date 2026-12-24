@@ -836,8 +836,11 @@ test('T21 LegacyNames_ShimMarkerExempt', () => {
     const p = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'harness-parity.js'))});
     const pol = require(${JSON.stringify(path.join(RAIZ, 'build', 'deploy-codex-hooks.js'))});
     const ctx = p.buildCtx();
-    // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van
-    const esperado = pol.substitute(pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment.hooks, pol.TCG, pol.SKILLS);
+    // lo que el desplegador registra en esta casa: el fragmento más los hooks de las integraciones que van, con los avisos
+    // de arranque juntos en el gancho único, como los despliega
+    const active = pol.activeFragment(JSON.parse(require('fs').readFileSync(pol.FRAGMENT, 'utf8'))).fragment;
+    const on = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'))}).startupDispatchOn(process.env);
+    const esperado = pol.substitute(pol.withStartupDispatch(active, { on, tcg: pol.TCG }).fragment.hooks, pol.TCG, pol.SKILLS);
     const first = Object.values(esperado)[0][0].hooks[0];
     // el guion del hook es la última ruta del comando: en Windows va detrás del lanzador, y las rutas llevan su disco
     const guion = first.command.match(/(?:[A-Za-z]:)?\\/[^\\s"']+\\.(?:sh|js)/g).pop();

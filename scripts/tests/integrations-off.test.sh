@@ -76,7 +76,12 @@ afuera() { # <casa> [VAR=val ...] -- <cmd...>   (exit code REAL, sin pipes sobre
 }
 # las rutas de settings.json, con `/`: en Windows el instalador de consola las escribe con `\\`, y un nombre con carpeta
 # no aparecería nunca (tampoco el de un gancho que no tenía que estar)
-registrado() { sed 's#\\\\#/#g' "$1/.claude/settings.json" 2>/dev/null | grep "$2" >/dev/null; }
+# Un aviso de arranque cuenta como registrado si está en la lista del arranque único, que lo corre en su lugar.
+registrado() {
+  local lists=("$1/.tycon/state/startup-notices.claude.json" "$1/.claude/.tycon-pipeline/startup-notices.claude.json")
+  # siempre falta una de las dos listas: que falte no es «no registrado»
+  { cat "$1/.claude/settings.json" "${lists[@]}" 2>/dev/null || true; } | sed 's#\\\\#/#g' | grep "$2" >/dev/null
+}
 esperar_llamada() { # <patrón> <segundos>: espera a que aparezca en el registro (las tandas son de fondo)
   local i=0; while [ "$i" -lt "$2" ]; do grep -q "$1" "$LLAMADAS" 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1
 }
@@ -303,9 +308,10 @@ BAK="$(ls -t "$C6/.claude/"settings.json.bak.* 2>/dev/null | head -1)"
 if [ -n "$BAK" ] && cmp -s "$BAK" "$T/antes-de-prender.json"; then ok "T1 (Task 0) antes de re-insertar el instalador guardó el settings.json anterior, recuperable tal cual"
 else no "T1 (Task 0) no hay backup de la corrida que re-insertó, o no es el archivo anterior (${BAK:-sin backup})"; fi
 
-# T2 · un hook ajeno en el medio del bloque del arnés no se mueve
+# T2 · un hook ajeno en el medio del bloque del arnés no se mueve (con los avisos registrados de a uno: el arranque
+# único no deja uno que se apague y se prenda en el medio de ese bloque)
 C7="$(casa ajeno)"
-afuera "$C7" "${LLAVES_ON[@]}" -- bash "$INST" > /dev/null 2>&1
+afuera "$C7" TYCON_STARTUP_DISPATCH=0 "${LLAVES_ON[@]}" -- bash "$INST" > /dev/null 2>&1
 python3 - "$C7/.claude/settings.json" <<'PY'
 import json, sys
 p = sys.argv[1]; s = json.load(open(p))
@@ -328,8 +334,8 @@ for ev, bloques in s["hooks"].items():
 PY
 }
 P_ANTES="$(posicion "$C7")"
-afuera "$C7" -- bash "$INST" > /dev/null 2>&1
-afuera "$C7" "${LLAVES_ON[@]}" -- bash "$INST" > /dev/null 2>&1
+afuera "$C7" TYCON_STARTUP_DISPATCH=0 -- bash "$INST" > /dev/null 2>&1
+afuera "$C7" TYCON_STARTUP_DISPATCH=0 "${LLAVES_ON[@]}" -- bash "$INST" > /dev/null 2>&1
 P_DESPUES="$(posicion "$C7")"
 if [ -n "$P_ANTES" ] && [ "$P_ANTES" = "$P_DESPUES" ]; then ok "T2 el hook ajeno queda donde estaba ($P_ANTES) tras apagar y prender"
 else no "T2 el hook ajeno se movió: antes=${P_ANTES:-ausente} después=${P_DESPUES:-ausente}"; fi
