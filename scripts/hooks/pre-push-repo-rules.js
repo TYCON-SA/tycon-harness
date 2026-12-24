@@ -42,7 +42,8 @@
  *     proceso lanzado esconde su ventana en Windows), cuatro de `human-words.test.js` (palabras de los textos),
  *     `repo-papers.test.js` entero (las frases de las portadas), T30 de `steps-scheme.test.js`, T1 de
  *     `home-command.test.js` (el comando impreso con su casa) y el núcleo neutral de `platform-texts.test.js`. Unos 9 s
- *     entre las siete.
+ *     entre las siete. Y los dos T25 de `brakes-path-shape.test.js`: el censo de las comparaciones de rutas hechas a
+ *     mano en los frenos, que sólo baja, y su caso sembrado (1,3 s).
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -94,6 +95,7 @@ const SUITES = [
   'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js',
   'scripts/tests/home-command.test.js',
   'scripts/tests/platform-texts.test.js',
+  'scripts/tests/brakes-path-shape.test.js',
 ];
 // los argumentos que van detrás de la ruta: el control de CODEOWNERS no es una suite, es un subcomando del guion
 const ARGS = {
@@ -121,6 +123,7 @@ const CASES = {
   'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js': ['T30 Steps_NoOldNumbersInWhatAgentsRead '],
   'scripts/tests/home-command.test.js': ['T1 ComandoImpreso_ConHome_EnLasLineas '],
   'scripts/tests/platform-texts.test.js': ['Texts_NeutralInCore '],
+  'scripts/tests/brakes-path-shape.test.js': ['@story-10.25 @ac-26 T25 '],
 };
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // lo que va delante de la ruta al correr la suite con node: el filtro de esos casos

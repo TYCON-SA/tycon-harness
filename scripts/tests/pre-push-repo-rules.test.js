@@ -414,10 +414,10 @@ test('T25 PrePushRules_SiteCloudText_RunsBeforePush_RedStops — el texto del si
 
 // los casos de juguete de una suite de la que corren sólo algunos: cada uno pasa salvo los de `rojos`; el otro caso,
 // siempre rojo, no tiene que correr. Los nombres van entre comillas simples tal cual: sólo letras, cifras, puntos,
-// guiones bajos y espacios
+// guiones, arrobas y espacios
 const casosDeJuguete = (casos, { rojos = [] } = {}) => "const test = require('node:test'); const assert = require('node:assert');\n" +
   casos.map((c) => {
-    assert.match(c, /^[A-Za-z0-9_. ]+$/, `un nombre de caso que no se puede escribir tal cual: ${c}`);
+    assert.match(c, /^[A-Za-z0-9_. @-]+$/, `un nombre de caso que no se puede escribir tal cual: ${c}`);
     return `test('${c}Juguete', () => { assert.ok(${rojos.includes(c) ? 'false' : 'true'}, 'el contrato de ${c.trim()} no se cumple'); });\n`;
   }).join('') +
   "test('Z9 OtroCaso_QueNoCorreAlEmpujar', () => { assert.fail('corrió un caso que no es una regla'); });\n";
@@ -467,8 +467,9 @@ test('T22 PrePushRules_ContractCases_OnlyTheirCases_RedStops — los contratos d
 // los controles rápidos de todo el árbol (T-1007): sus rojos salían recién en la CI (#2704, #2711)
 const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git-language.test.js', 'scripts/tests/test-house.test.js', 'scripts/tests/no-hardcoded-paths.test.js'];
 
-// las reglas que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos (unos 9 s entre las siete)
-const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js'];
+// las reglas que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos (unos 9 s entre las siete),
+// y el censo de las comparaciones de rutas de los frenos
+const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js'];
 
 // la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
 const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
