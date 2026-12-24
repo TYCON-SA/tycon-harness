@@ -27,6 +27,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { spawnGit } = require('./clean-git-env.js');
 
 const INVENTORY = 'scripts/ci/controls-from-base.json';
 const FORMS = '.tycon/internal-forms.json';
@@ -72,7 +73,8 @@ function sinRepo() {
 function paso(args) { return args.find((a, i) => a !== '-c' && args[i - 1] !== '-c') || args[0]; }
 function git(root, args, timeout, { input, env, ajeno = false } = {}) {
   if (!(Number.isFinite(timeout) && timeout > 0)) throw new Error(`git ${paso(args)} sin tope de tiempo: no lo corro`);
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, encoding: 'utf8', env: { ...(ajeno ? sinRepo() : process.env), ...(env || {}) }, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout });
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const r = spawnGit(String(root), ['-c', 'core.quotePath=false', ...args], { input, env: { ...(ajeno ? sinRepo() : process.env), ...(env || {}) }, maxBuffer: 256 * 1024 * 1024, timeout });
   if (cortado(r)) throw errorDeCorte(`git ${paso(args)}`, r);
   if (r.error) throw new Error(`git ${paso(args)}: ${r.error.message}`);
   return r;
