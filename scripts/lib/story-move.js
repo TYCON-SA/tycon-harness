@@ -27,7 +27,7 @@
  */
 const crypto = require('crypto');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('./clean-git-env.js');
 
 // la carpeta de los manifiestos; el nombre sale en la salida del portón: sólo letras, números, punto, guion y guion bajo
 const CARPETA = '.tycon/story-moves';
@@ -159,8 +159,10 @@ function numerosEn(git, refs) {
  * commit); sin HEAD (el primer commit) se compara contra el árbol vacío.
  */
 function mudadasDelIndice(raiz, env) {
-  const git = (args, opts) => execFileSync('git', ['-C', raiz, '-c', 'core.quotepath=false', ...args], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(env ? { env } : {}), ...(opts || {}),
+  // `encoding: 'buffer'` (los bytes de una historia) es `binary` de la función
+  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+  const git = (args, { encoding, ...opts } = {}) => gitOrThrow(String(raiz), ['-c', 'core.quotepath=false', ...args], {
+    timeout: 5000, maxBuffer: 64 * 1024 * 1024, ...(env ? { env } : {}), ...(encoding === 'buffer' ? { binary: true } : {}), ...opts,
   });
   let viejo = 'HEAD';
   try { git(['rev-parse', '-q', '--verify', 'HEAD^{commit}']); } catch { viejo = null; }

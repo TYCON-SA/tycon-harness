@@ -22,7 +22,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { gitOrThrow } = require('../lib/clean-git-env.js');
 
 // con `/` en todos los sistemas: es la ruta del repo que nombran los avisos (path.join(root, LISTA) la lee igual)
 const LISTA = 'docs/signature-model/modeled-files.json';
@@ -52,7 +52,8 @@ function leerLista(root) {
 function archivosDelRango(root, rango) {
   if (!/^[^-\s]\S*\.\.\.\S+$/.test(rango)) throw new Error(`--range pide <base>...<punta> y recibió «${rango}»`);
   try {
-    return execFileSync('git', ['-C', root, 'diff', '--name-only', rango], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
+    return gitOrThrow(String(root), ['diff', '--name-only', rango], { timeout: 'none', maxBuffer: 1024 * 1024 })
       .split('\n').filter(Boolean);
   } catch (e) {
     throw new Error(`git diff no pudo listar el rango ${rango} (${String((e.stderr || e.message || e)).trim().split('\n')[0]})`);

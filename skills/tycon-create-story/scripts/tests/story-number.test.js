@@ -68,7 +68,11 @@ function repos() {
 function correr(repo, ...extra) {
   const r = spawnSync(process.execPath, [GUION, 'next', '--repo', repo, '--epic', '8', ...extra], { env: ENV, encoding: 'utf8' });
   let json = null;
-  try { json = JSON.parse(r.stdout); } catch (_) { /* sin JSON */ }
+  try { json = JSON.parse(r.stdout); } catch (_) { /* sin JSON: lo dice la línea de abajo */ }
+  // con un repo que existe siempre contesta: si no, se cayó, y el rojo dice con qué salió y qué escribió, desde el error
+  // (arriba, Node repite el código fuente) y en un renglón
+  const why = (/^\w*Error\b[^]*/m.exec(r.stderr || '') || [r.stderr || ''])[0].trim().replace(/\s*\n\s*/g, ' | ').slice(0, 1500);
+  assert.ok(json, `la herramienta no contestó (salió ${r.status}, señal ${r.signal}${r.error ? `, ${r.error.code || r.error.message}` : ''}) con ${JSON.stringify(extra)}: ${why || '(nada en el canal de errores)'}${r.stdout ? ` · contestó: ${r.stdout.slice(0, 500)}` : ''}`);
   return { status: r.status, json, stderr: r.stderr };
 }
 

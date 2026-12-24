@@ -64,6 +64,7 @@ const RC = require(path.join(ROOT, 'scripts', 'lib', 'retro-coverage.js'));
 const { writeAtomic } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 const TEAM = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
 const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
+const { readOptions } = require(path.join(ROOT, 'scripts', 'lib', 'cli-options.js'));
 
 const PROMPT = path.join(__dirname, 'prompt.md');
 const INFORME = path.join('.dashboard', 'weekly-review', 'latest.json');
@@ -85,25 +86,15 @@ const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-h
 function args(argv) {
   const a = { repos: [], out: null, teamRepos: null, orgConfig: null, clones: null, maxChars: null, budget: null, model: 'opus',
     ifDue: false, stamp: null, push: true, error: null };
-  for (let i = 0; i < argv.length; i++) {
-    const k = argv[i];
-    const v = () => { const x = argv[++i]; if (x === undefined) a.error = `${k} pide un valor`; return x; };
-    if (k === '--repo') {
-      const x = v() || '';
-      const at = x.indexOf('=');
-      if (at <= 0) a.error = `--repo pide <nombre>=<carpeta|url>: ${x}`; else a.repos.push({ nombre: x.slice(0, at), fuente: x.slice(at + 1) });
-    } else if (k === '--out') a.out = v();
-    else if (k === '--team-repos') a.teamRepos = v();
-    else if (k === '--org-config') a.orgConfig = v();
-    else if (k === '--clone-dir') a.clones = v();
-    else if (k === '--max-chars') a.maxChars = Number(v());
-    else if (k === '--budget') a.budget = Number(v());
-    else if (k === '--model') a.model = v();
-    else if (k === '--stamp') a.stamp = v();
-    else if (k === '--if-due') a.ifDue = true;
-    else if (k === '--no-push') a.push = false;
-    else a.error = `opción desconocida: ${k}`;
-  }
+  readOptions(argv, a, {
+    values: {
+      '--repo': (v) => a.repos.push(SWEEP.namedRepo(v)), '--out': 'out', '--team-repos': 'teamRepos', '--org-config': 'orgConfig', '--clone-dir': 'clones',
+      '--max-chars': (v) => { a.maxChars = Number(v); }, '--budget': (v) => { a.budget = Number(v); }, '--model': 'model', '--stamp': 'stamp',
+    },
+    flags: { '--if-due': 'ifDue', '--no-push': () => { a.push = false; } },
+    check: SWEEP.valueProblem,
+    unknown: (k) => `opción desconocida: ${k}`,
+  });
   if (!a.error && !a.out) a.error = 'falta --out (el clon de mantenimiento)';
   if (!a.error && a.maxChars !== null && !(Number.isInteger(a.maxChars) && a.maxChars > 0)) a.error = '--max-chars pide un entero';
   if (!a.error && a.budget !== null && !(a.budget > 0)) a.error = '--budget pide un monto en dólares mayor que 0';

@@ -18,6 +18,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const AREAS = require('./lib/repo-test-area.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CATALOGO = path.join(RAIZ, 'scripts', 'lib', 'signatures.js');
@@ -187,7 +188,7 @@ test('8.141 T7 Signatures_AdhocLane_FueraDeLosGrupos', () => {
 function archivosDelRepo(dir = RAIZ, rel = '') {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', '.advisors', '.codegraph'].includes(e.name) || e.name.startsWith('.prod-saved-')) continue;
+    if (['node_modules', '.git', '.advisors', '.codegraph'].includes(e.name) || AREAS.isRepoArea(e.name)) continue;
     const r = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) out.push(...archivosDelRepo(path.join(dir, e.name), r));
     else if (/\.(js|sh|ps1|json|md|yaml|yml|html)$/.test(e.name)) out.push(r);
@@ -195,7 +196,8 @@ function archivosDelRepo(dir = RAIZ, rel = '') {
   return out;
 }
 
-// prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer.
+// prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer (las
+// carpetas de las pruebas en la copia: scripts/tests/lib/repo-test-area.js).
 // 🔴 Falla con: un recorrido que entra a esa carpeta (da rojo cuando las dos suites corren a la vez).
 test('T-1198 ArchivosDelRepo_SalteaElJugueteDeProdSaved', () => {
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'signatures-guide-'));

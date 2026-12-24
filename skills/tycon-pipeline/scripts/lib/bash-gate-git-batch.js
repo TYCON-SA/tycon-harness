@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnGit } = require('./path-resolver.js');
 
 // isInsideReal vive en bash-gate-words.js, que carga este módulo: se pide al usarla, no al cargar
 const isInsideReal = (dir, p) => require('./bash-gate-words.js').isInsideReal(dir, p);
@@ -111,7 +112,6 @@ function versionadoSinMemo(real, memo) {
   })();
   if (!conGit) return true;
   const rel = path.relative(arbol, real);
-  const { spawnSync } = require('child_process');
   // sin el repo de quien llama: un GIT_DIR heredado haría contestar a otro repo; la ruta, literal: `orq-[x].js` no
   // es un patrón que encuentre a `orq-x.js`. Sin los reemplazos de objetos: `refs/replace/<punta de main>` haría pasar
   // otro commit por main
@@ -119,7 +119,7 @@ function versionadoSinMemo(real, memo) {
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
   // sin el programa que el clon configure para vigilar archivos: lo correría el freno, y puede mostrar limpio un guion
   // editado. Sin el índice de archivos tocados por commit: si lo reescriben, esconde el commit local que tocó el guion
-  const git = (args) => spawnSync('git', ['-C', arbol, '-c', 'core.fsmonitor=false', '-c', 'commitGraph.readChangedPaths=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 3000, env, maxBuffer: 64 * 1024 * 1024 });
+  const git = (args) => spawnGit(arbol, ['-c', 'core.fsmonitor=false', '-c', 'commitGraph.readChangedPaths=false', ...args], { timeout: 3000, env, maxBuffer: 64 * 1024 * 1024 });
   // lo versionado y lo cambiado del árbol entero, leído una vez por llamada del freno: un guion carga a veces más de cien
   // archivos, y dos git por archivo pasan el tope del freno. Si no se pudo leer así, se pregunta archivo por archivo
   const lote = loteDelArbol(arbol, git, memo);
@@ -440,8 +440,7 @@ function rutasDeDiffGit(resto) {
 
 /** La raíz de la copia de trabajo de `dir` según git, o null. */
 function raizDeTrabajo(dir) {
-  const r = require('child_process').spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  const r = spawnGit(dir, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
   return r.status === 0 && String(r.stdout).trim() ? path.resolve(String(r.stdout).trim()) : null;
 }
 
@@ -457,8 +456,8 @@ function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } 
   // una fuente que empieza con `-` la leería git como una opción (`--output=<archivo>` escribe ese archivo): no se le pasa
   if (fuente && String(fuente).startsWith('-')) return { destinos, ilegibles: [`${tramo.trim()} (una fuente que empieza con «-»: ${String(fuente).slice(0, 60)})`] };
   // `-z`: los nombres salen tal cual, sin comillas ni escapes octales (los que llevan acentos)
-  const r = require('child_process').spawnSync('git', ['-C', dir, 'diff', '--name-only', '-z', '--no-renames', ...(sinLoQueFalta ? ['--diff-filter=a'] : []), '--end-of-options', ...(fuente ? [fuente] : []), '--', ...rutas],
-    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnGit(dir, ['diff', '--name-only', '-z', '--no-renames', ...(sinLoQueFalta ? ['--diff-filter=a'] : []), '--end-of-options', ...(fuente ? [fuente] : []), '--', ...rutas],
+    { timeout: 10000, maxBuffer: 16 * 1024 * 1024 });
   const raiz = r.status === 0 ? raizDeTrabajo(dir) : null;
   if (raiz) {
     for (const p of String(r.stdout).split('\0').filter(Boolean)) destinos.push(path.join(raiz, p));
@@ -481,8 +480,7 @@ function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } 
  */
 function vuelvenALaBase(dir, raiz, fuente, rutas, destinos) {
   if (!destinos.length) return [];
-  const cp = require('child_process');
-  const git = (args) => cp.spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+  const git = (args) => spawnGit(dir, args, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
   if (fuente) {
     const commit = (ref) => { const r = git(['rev-parse', '--verify', '-q', '--end-of-options', `${ref}^{commit}`]); return r.status === 0 ? String(r.stdout).trim() : null; };
     const h = commit('HEAD');
@@ -648,8 +646,7 @@ function opcionesDelGit(sub, dir) {
   if (OPCIONES_DEL_GIT.has(sub)) return OPCIONES_DEL_GIT.get(sub);
   let lista = null;
   try {
-    const r = require('child_process').spawnSync('git', [sub, '--git-completion-helper-all'],
-      { cwd: dir || process.cwd(), windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const r = spawnGit(dir, [sub, '--git-completion-helper-all'], { timeout: 5000 });
     const dichas = String(r.stdout || '').split(/\s+/).filter((w) => /^--[A-Za-z0-9][\w-]*=?$/.test(w));
     if (r.status === 0 && dichas.length) lista = dichas;
   } catch (_) { /* sin git: queda la lista de siempre */ }
@@ -791,10 +788,8 @@ function archivosDeReponer(sub, args, dir, tramo) {
       // un comodín es una ruta para git (`git checkout '*.js'` repone lo que casa), y en el patrón de abajo casaría con
       // cualquier rama
       if (/[*?[\\]/.test(x)) return false;
-      const cp = require('child_process');
-      if (cp.spawnSync('git', ['-C', dir, 'rev-parse', '--verify', '-q', '--end-of-options', `${x}^{commit}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 }).status === 0) return true;
-      const remota = cp.spawnSync('git', ['-C', dir, 'for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${x}`],
-        { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+      if (spawnGit(dir, ['rev-parse', '--verify', '-q', '--end-of-options', `${x}^{commit}`], { timeout: 5000 }).status === 0) return true;
+      const remota = spawnGit(dir, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/*/${x}`], { timeout: 5000 });
       return remota.status === 0 && String(remota.stdout).trim() !== '';
     };
     if (!posicionales.length) return { destinos: [], ilegibles: [] };

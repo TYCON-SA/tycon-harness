@@ -46,18 +46,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
-const { slashPath } = require('./path-resolver.js');
+const { slashPath, spawnGit } = require('./path-resolver.js');
 const { memo } = require('./git-stamp.js');
 
 const NOMBRES = ['advisors.yaml', 'advisors.yml'];
 const _cache = new Map();
 
 function git(repoRoot, args) {
-  return spawnSync('git', ['-C', repoRoot, ...args], {
-    windowsHide: true,
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
-  });
+  return spawnGit(repoRoot, args, { timeout: 3000, maxBuffer: 1024 * 1024 });
 }
 
 /** El yaml tal como está en la CARPETA de trabajo, o null. */

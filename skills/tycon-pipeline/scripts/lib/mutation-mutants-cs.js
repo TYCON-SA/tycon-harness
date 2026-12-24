@@ -89,7 +89,7 @@ function escanear(line, abierto = null) {
 
 const codeMask = (line) => escanear(line).mask;
 
-// Una letra, un dígito o el guion bajo, en cualquier alfabeto.
+// Una letra, un dígito o el guion bajo, en cualquier alfabeto: «señor» es una sola palabra.
 const PALABRA = /[\p{L}\p{N}_]/u;
 
 function findCodeToken(line, mask, token, { prevNot = [], nextNot = [], word = false, spaced = false } = {}) {
@@ -107,6 +107,7 @@ function findCodeToken(line, mask, token, { prevNot = [], nextNot = [], word = f
   return -1;
 }
 
+/** El operador que cambia el primer `token` de código de la línea por `repl`. Lo usan también los mutantes de Python. */
 function tokenSwap(token, repl, guards) {
   return (line, mask) => {
     const i = findCodeToken(line, mask, token, guards);
@@ -166,4 +167,4 @@ function generateMutants(entries) {
   return out;
 }
 
-module.exports = { generateMutants, mutantsForFile, applyMutant, codeMask, OPERATOR_ORDER };
+module.exports = { generateMutants, mutantsForFile, applyMutant, codeMask, tokenSwap, OPERATOR_ORDER };
