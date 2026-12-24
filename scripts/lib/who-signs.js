@@ -120,8 +120,12 @@ function porQueNoEsDelArnes(raiz, ids) {
     // sale 1 sin ninguna
     if (reescrita.status === 0) return `${nombre} tiene una reescritura de direcciones de git (insteadOf): no se le cree a su origin`;
     if (reescrita.status !== 1) return noContesta(reescrita);
-    // el del repo y el de la copia de trabajo (config.worktree, si el repo lo usa; si no, `--worktree` es el mismo del repo)
-    const leer = (clave) => ['--local', '--worktree'].flatMap((donde) => {
+    // el del repo y, si el repo prendió la configuración por copia (extensions.worktreeConfig), el de la copia de trabajo.
+    // Sin ella git no lee config.worktree, y con más de una copia `--worktree` sale 128: alcanza con el del repo
+    const ext = git(['config', '--local', '--type=bool', '--get', 'extensions.worktreeConfig']);
+    if (ext.status !== 0 && ext.status !== 1) return noContesta(ext);
+    const lugares = ext.status === 0 && String(ext.raw).trim() === 'true' ? ['--local', '--worktree'] : ['--local'];
+    const leer = (clave) => lugares.flatMap((donde) => {
       const r = git(['config', donde, '--get-all', clave]);
       if (r.status === 1) return [];
       if (r.status !== 0) throw noContesta(r);
